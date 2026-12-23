@@ -271,10 +271,10 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 `POST /pos/drawers/:id/open`, `POST /pos/drawers/:id/movements` ve `POST /pos/drawers/:id/expenses` isteğe bağlı `clientRequestId` (UUID) alır. Yanıtı kaybolan istek aynı kimlikle yeniden gönderilir; para ikinci kez yazılmaz. Göç yoktur.
 
 - Eski sunucu bilmediği alanı `400` ile reddeder. Bu yüzden ekran `clientRequestId` alanını yalnız `GET /pos/day-end` (ve `GET /pos/drawers`) yanıtında `acceptsRequestId: true` gördüyse gönderir. Alan yoksa istek kimliksiz gider ve yanıtı kaybolursa kendiliğinden yinelenmez.
-- `GET /pos/drawers/requests/:clientRequestId` isteğin sonucunu yalnız okur: `{"recorded":false}` ya da `{"recorded":true,"kind","amount","createdAt"}`. Kasa kilidini bekler, yani o anda yazılan isteğin sonunu görür. Yalnız bu şubenin kaydını söyler; ödeme alamayan kişi ya da cihaz `403` alır. Ağda hâlâ bekleyen bir istek sonradan ulaşabilir: `false` gördükten sonra yeniden göndermek gerekiyorsa aynı kimlik kullanılır.
+- `GET /pos/drawers/requests/:clientRequestId` isteğin sonucunu yalnız okur: `{"recorded":false}` ya da `{"recorded":true,"kind","amount","createdAt","sessionId"}`. `sessionId` kaydın yazıldığı kasa oturumudur, oturumsuz kayıtta `null` olur; açık kasanınkinden farklıysa ekran kaydın önceki kasaya yazıldığını söyler. Kasa kilidini bekler, yani o anda yazılan isteğin sonunu görür. Yalnız bu şubenin kaydını söyler; ödeme alamayan kişi ya da cihaz `403` alır. Ağda hâlâ bekleyen bir istek sonradan ulaşabilir: `false` gördükten sonra yeniden göndermek gerekiyorsa aynı kimlik kullanılır.
 - Kimlik, `pos_cash_movements` satırının birincil anahtarı (`id`) olur. Aynı şubenin istekleri kasa kilidiyle sıraya girer; başka şube ya da hesap aynı kimliği kullanırsa birincil anahtar yazmayı reddeder ve giderle birlikte bütün işlem geri alınır. İsteğin içeriği satırın `detail.request` alanında durur, hiçbir yanıta girmez. Ara sayım da aynı kimlik alanını kullanır.
 - İlk yanıt değişmedi: açılış kasa oturumu, hareket `{"ok":true}`, gider `{"id"}`. Hareket ve gider tekrarı aynı yanıta `"duplicate":true` ekler. Açılış tekrarı yalnız açılışta yazılan alanları verir: `{"id","drawerId","businessDate","opening","openedAt","duplicate":true}`; kasa bu arada sayılmışsa sayım ve fark yanıta girmez.
-- Karşılaştırılan içerik: açılışın kasası ve tutarı; hareketin türü, kasası, tutarı (devirde yeni kasiyeri) ve nedeni; giderin işlemi (ekleme, düzeltme, silme), kasası, kimliği, tutarı, açıklaması, kategorisi ve düzeltmede gerekçesi. Metnin başındaki ve sonundaki boşluk sayılmaz. Onay kodu ve sunucunun kullanmadığı alanlar (yeni giderde `reason`, silmede tutar ve kategori) karşılaştırılmaz.
+- Karşılaştırılan içerik: açılışın kasası ve tutarı; hareketin türü, kasası, tutarı (devirde yeni kasiyeri) ve nedeni; giderin işlemi (ekleme, düzeltme, silme), kasası, kimliği, tutarı, açıklaması, kategorisi ve düzeltmede gerekçesi. Metnin başındaki ve sonundaki boşluk sayılmaz. Onay kodu, `sessionId` ve sunucunun kullanmadığı alanlar (yeni giderde `reason`, silmede tutar ve kategori) karşılaştırılmaz.
 - Aynı kimlik başka içerikle, başka türle, başka şubede ya da hesapta gelirse `409 REQUEST_ID_REUSED` döner. Yanıt eski kayda ait hiçbir bilgi taşımaz.
 - Reddedilen istek (ör. `422 REASON_REQUIRED`, `409 DRAWER_REQUIRED`) kimliği tüketmez; düzeltilip aynı kimlikle gönderilebilir.
 - Kimlik gönderilmezse her istek eskisi gibi ayrı kayıttır. Kimliksiz açılışın tekrarı `409 ALREADY_OPEN` alır; kasa bu arada sayılıp kapandıysa ve gün sürüyorsa kasayı yeniden açar.
@@ -290,6 +290,23 @@ Tekrarın geldiği anda durum değişmişse:
 Ekran, kimliği taslak başına bir kez üretir ve kesin yanıt gelene kadar saklar. Başarıda ve taslak değişince yeni kimlik üretir. Yanıtı belirsiz kalan taslak değiştirilecekse önce kasa durumu yenilenmelidir.
 
 Yayın: önceki sürüm bilinmeyen alanı `400` ile reddeder. Web `clientRequestId` göndermeye bütün API sunucuları bu sürüme geçtikten sonra başlamalıdır.
+
+### İşlemin kasa oturumu
+
+Eski ekrandan ya da geç gelen istek, o anda açık olan başka kasaya yazılmasın diye `POST /pos/drawers/:id/movements` (`IN`, `OUT`, `DROP`, `HANDOVER`) ve `POST /pos/drawers/:id/expenses` (ekleme, düzeltme, silme) isteğe bağlı `sessionId` (UUID) alır. Değer, işlemin girildiği ekranda görünen `session.id` alanıdır. Göç yoktur.
+
+- Ekran alanı yalnız `GET /pos/day-end` (ve `GET /pos/drawers`) yanıtında `acceptsSessionId: true` gördüyse gönderir; eski sunucu bilmediği alanı `400` ile reddeder. Alan gönderilmezse ya da `null` ise denetim yapılmaz, istek eskisi gibi açık kasaya yazılır.
+- Açık kasanın oturumu başkaysa `409 POS_DRAWER_SESSION_CHANGED` döner ve hiçbir şey yazılmaz. Denetim kasa kilidi altındadır. Kasa hiç açık değilse `409 DRAWER_REQUIRED` sürer.
+- Sıra: kaydedilmiş isteğin tekrarı, açık kasa, ödeme yetkisi, kasa oturumu, kasiyerlik ("Önce kasayı devralın"), öteki kurallar. Ödeme yetkisi olmayan kişi kasanın değiştiğini öğrenmez. `sessionId` gönderen düzeltme ve silmede kasiyerliğe kadarki bütün denetimler onay kodundan önce yapılır; kasa kapanmış, değişmiş ya da başkasındaysa istek kod denemesi sayılmaz.
+- Kaydedilmiş isteğin tekrarı, kasa sonradan değişmiş olsa da `duplicate: true` ile ilk yanıtı alır. `sessionId` bu yüzden "başka içerik" sayılmaz: yanıtı kaybolan isteği ekran yenilendikten sonra yeni oturumla (ya da oturumsuz) yinelerse yine aynı istektir. `REQUEST_ID_REUSED` dönseydi kaydedilmiş işlem elle ikinci kez girilebilirdi. Kayıt ilk yazıldığı kasada kalır.
+- Reddedilen istek kimliği tüketmez. Kişi işlemi yeni kasa için onaylarsa aynı kimlik yeni `sessionId` ile gönderilebilir. Ekran bunu kendiliğinden yapmaz: para, kapanan kasanın sayımına girmiş olabilir.
+- Devir kasa oturumunu değiştirmez; yalnız kasiyer değiştiyse bu hata dönmez.
+
+`sessionId` almayan ve çekmecedeki parayı etkileyen öteki istekler, yazıldıkları anda açık olan kasaya girer:
+
+- `POST /pos/accounts/:id/collect` (cari tahsilat): ne istek kimliği ne oturum alır. Geç gelen nakit tahsilat yeni kasaya yazılır.
+- Adisyon komutları `PAY` ve `REFUND`: `clientOpId` ve adisyon sürümü ikinci kaydı engeller, kasa oturumuna bakılmaz. Geç gelen nakit ödeme ya da iade yeni kasaya yazılır.
+- Panelden ve sabit giderden "kasadan nakit" gider: iş gününe yazılır, kasaya sayım sırasında bağlanır.
 
 Kimlik almayan öteki kasa istekleri:
 
@@ -315,7 +332,7 @@ Her adisyon, ödeme, iade ve cari tahsilatta sırayla:
 1. Süren gün (para alabilen açık kasanın günü, yoksa takvim günü), kapanmış adisyonun kendi günü ya da paranın sayıldığı anın günü kapalıysa `DAY_CLOSED`. Açık adisyonun eski günü sayılmaz: gün bittikten sonra da ödenebilir. Gün satırı olmayan ama gün sonu kaydı taşıyan kapalı açılış da kapanmış gündür: yayın sırasında çalışan önceki sürüm gün satırı yazmaz. Eksik satırlar sunucu her açıldığında `pos_drawer_days_backfill()` ile tamamlanır.
 2. Ödemenin türü, durumu ya da tutarı değişiyorsa ve açılışı sayılmışsa `TILL_CLOSED`.
 3. Nakit için dün ya da bugün açılmış, süresi dolmamış kasa yoksa `DRAWER_REQUIRED` (`NOT_OPENED` ya da `EXPIRED`).
-4. Para kesinleşince (`SUCCESS`) açık olan açılışa yazılır. Kasa kapalıyken alınan kart boş kalır, sonraki sayım onu üstlenir.
+4. Para kesinleşince (`SUCCESS`) açık olan açılışa yazılır. Kasa kapalıyken alınan kart boş kalır, aynı günün sonraki sayımı onu üstlenir. Böyle bir ödeme ertesi gün karttan mobile (ya da tersine) çevrilirse yine kendi gününde kalır; nakde çevrilirse o an açık olan kasaya yazılır.
 
 İşlevi 187000 ve 192000 göçleri de baştan yazar. Sunucu 192000'i önce almış olabilir; birleşik gövde bu yüzden en sondaki 193000 göçündedir. İki sırada da aynı şema ve aynı işlevler oluşur, yalnız `pos_drawer_sessions` sütunlarının fiziksel sırası farklıdır.
 
@@ -327,7 +344,7 @@ Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlay
 
 - `POST /pos/day-end` ve `POST /pos/drawers/:id/close` isteğe bağlı `endDay` alır. `false` yalnız kasayı sayar: açık adisyon ve bekleyen onay durdurmaz; bekleyen ödeme, kuryedeki nakit ve gönderilmemiş çevrimdışı ödeme durdurur. Finans kapanışı ve Z oluşmaz.
 - `POST /pos/day-end/finish`, gövde `{"businessDate":"2026-12-21","print":false,"offlineQueueAck":false,"offlineQueueSeen":[]}`; bütün alanlar isteğe bağlıdır. Kasa yeniden sayılmaz; günün sayımları birleşir. `businessDate` yalnız unutulan gün için gerekir. Bugünün günü bitince bu cihazdaki personel girişleri biter, tek adımlı gün sonundaki gibi yeniden giriş istenir. Unutulan gün bitince girişler sürer, bugünün kasası çalışmaya devam eder. Hatalar: `DAY_CLOSED`, `TILLS_OPEN` (`tills`), `NO_SESSION`, `UNCOUNTED_PAYMENTS` (`tills`: `count`, `amount`, `currencyTotals`) ve gün sonunun bilinen hataları.
-- Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill`, `dayDifference`, `carriedTickets` ve `paymentBreakdown` eklenir; geç iade varsa `lateRefunds`. Yalnız kasa sayımının yanıtında `carriedTickets` yoktur.
+- Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill`, `dayDifference`, `carriedTickets` ve `paymentBreakdown` eklenir; geç iade varsa `lateRefunds`. Yalnız kasa sayımının yanıtında `carriedTickets` yoktur; `paymentBreakdown` aynı biçimdedir ve yalnız sayılan kasanın parasını gösterir (açılışın `snapshot` kaydındaki değer).
 - `tills` satırında ve `GET /pos/day-end` `session` içinde `previousCarryOver` (aynı kasada son sayımda bırakılan) ve `openingDifference` (açılış eksi bırakılan) vardır; önceki sayım yoksa ikisi de null. Fark yalnız gösterilir, hiçbir toplama girmez.
 - `GET /pos/day-end` şunları ekler: `drawer`, `part`, `tills`, `canFinishDay`, `finishBlock`, `unfinishedDays`, `carryOpenTicketDays`, `carriesOpenTickets`, `tillControl`. `tillControl.lateOffline`, cihaz saati bu açılıştan önce olan çevrimdışı ödemelerdir.
 - `canCloseTill` ve `canFinalizeDay` yetkiyi söyler. `canCloseTill`: bu kişi bu cihazda açık kasayı kapatabilir; açık kasa yoksa `false`. `canFinalizeDay`: bu kişi bu cihazda gün sonu alabilir (ödeme yetkisi ve ödeme alan cihaz); açık kasa ya da engel olsa da değişmez, günün hazır olup olmadığını `canFinishDay` ve `finishBlock` söyler. Unutulan gün için de geçerlidir.

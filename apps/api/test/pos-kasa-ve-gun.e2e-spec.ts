@@ -34,6 +34,7 @@ describe('Kasa sayılır, gün sürer', () => {
       // Panelden alınan kart bu kasaya girmedi, panelden girilen gider bu kasadan düştü.
       system: { cash: 41800, card: 10000, mobile: 0, cashPayout: 0, expenses: 700, flow: 0, collections: 0, courier: 0, refund: 0 },
       share: { total: 42500, cash: 32500, card: 10000, mobile: 0, other: 0, refund: 0, currencyTotals: [] }, job: null,
+      paymentBreakdown: { currency: 'TRY', rows: [{ kind: 'CASH', name: 'Nakit', gross: 32500, refunded: 0 }, { kind: 'CARD', name: expect.any(String), gross: 10000, refunded: 0 }] },
     });
     expect(await rows('SELECT 1 FROM cash_closings WHERE branch_id = $1')).toEqual([]);
     expect(await rows('SELECT 1 FROM pos_day_closes WHERE branch_id = $1')).toEqual([]);

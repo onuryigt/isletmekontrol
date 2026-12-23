@@ -45,6 +45,10 @@ type Stats = Awaited<ReturnType<typeof report>>['stats'];
 const logged = (stats: Stats) => stats.currencies.length > 1 ? 0 : stats.revenue;
 
 const missing = () => new NotFoundException('Kasa kaydı bulunamadı.');
+/** Ekranın gördüğü kasa bu arada kapanıp yenisi açıldıysa işlem yeni kasaya yazılmaz. */
+function sameSession(open: PosDrawerSession, seen?: string) {
+  if (seen && seen.toLowerCase() !== open.id) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.'));
+}
 const permission = (ctx: StaffCtx, key: string) => ctx.access.coversBranch(key, { id: ctx.branchId, businessId: ctx.businessId });
 const scope = (ctx: StaffCtx) => ({ accountId: ctx.accountId, branchId: ctx.branchId });
 const active = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
@@ -147,11 +151,14 @@ export class DrawerService {
   constructor(private db: PrismaService, private fiscal: FiscalEnd, private receipts: PosReceiptsService,
     private queue: PosPrintQueueService, private storage: FinanceDocumentStorage, private events: PosEventsService) {}
 
-  private async current(tx: Tx, ctx: StaffCtx, drawerId?: string) {
+  /** `seen`: işlemin girildiği ekranda açık görünen oturum. Verilmezse bakılmaz. */
+  private async current(tx: Tx, ctx: StaffCtx, drawerId?: string, seen?: string) {
     const s = await active(tx, ctx.branchId);
     if (!s) refuse({ ...tillRequired(), message: tmsg('Önce kasayı başlatın.') });
     if (drawerId && drawerId !== s.drawerId) throw missing();
     if (!await canPayHere(tx, ctx)) throw new ForbiddenException();
+    // "Kasayı devralın" demeden önce: ekran eskiyse kişi işlemi yeni kasaya yazmasın.
+    sameSession(s, seen);
     if (!holdsTill(ctx, s.cashierId)) throw new ForbiddenException('Önce kasayı devralın.');
     return s;
   }
@@ -217,7 +224,7 @@ export class DrawerService {
         spotCounts: counts.map(c => c.view), currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed, till,
         fiscalZ: closed ? days.map(d => snapshotOf(d)?.fiscalZ).find(Boolean) : undefined,
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: (counted ?? previous)?.carryOver ?? null,
-        canReport, canSpotCount: !!session && canSpotCount(ctx, session.cashierId), acceptsRequestId: true, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
+        canReport, canSpotCount: !!session && canSpotCount(ctx, session.cashierId), acceptsRequestId: true, acceptsSessionId: true, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
         people: people.map(m => ({ id: m.membershipId, name: m.fullName, approve: m.access.coversBranch('POS_APPROVE', site) })),
         terminals, control: { ...control, issues: issues.length, offline }, expenses, categories, denominations: DENOMINATIONS,
         timeline: canReport ? await history(tx, accountId, branchId, p.from, p.to) : [],
@@ -284,7 +291,7 @@ export class DrawerService {
     return this.db.run(ctx, async tx => {
       await lock(tx, ctx.branchId);
       if (!await canPayHere(tx, ctx)) throw new ForbiddenException();
-      const row = await tx.posCashMovement.findFirst({ where: { id: clientRequestId, branchId: ctx.branchId }, select: { kind: true, amount: true, createdAt: true } });
+      const row = await tx.posCashMovement.findFirst({ where: { id: clientRequestId, branchId: ctx.branchId }, select: { kind: true, amount: true, createdAt: true, sessionId: true } });
       return row ? { recorded: true, ...row } : { recorded: false };
     });
   }
@@ -295,7 +302,7 @@ export class DrawerService {
       await lock(tx, ctx.branchId);
       // Kasa bu arada devredilmiş ya da kapanmış olabilir; tekrar bu yüzden açık kasadan önce aranır.
       if (await findRepeat(tx, ctx.branchId, key, () => canPayHere(tx, ctx))) return { ok: true, duplicate: true };
-      const session = await this.current(tx, ctx, id);
+      const session = await this.current(tx, ctx, id, body.sessionId);
       const why = reason(body.reason);
       if (body.kind === 'HANDOVER') {
         if (!body.cashierId || session.cashierId === body.cashierId) throw new BadRequestException('Yeni kasiyeri seçin.');
@@ -361,8 +368,13 @@ export class DrawerService {
       return row && { id: row.reference!, duplicate: true };
     };
     const pin = body.approval;
-    // Kaydedilmiş düzeltmenin tekrarı onay kodu yeniden sorulmadan yanıtlanır.
-    const earlier = key && body.id && pin ? await this.db.run(ctx, repeat) : null;
+    // Kaydedilmiş düzeltmenin tekrarı onay kodu yeniden sorulmadan yanıtlanır; eski ekranın isteğinde de kod denenmez.
+    const earlier = body.id && pin && (key || body.sessionId) ? await this.db.run(ctx, async tx => {
+      if (body.sessionId) await lock(tx, ctx.branchId);
+      const saved = await repeat(tx);
+      if (!saved && body.sessionId) await this.current(tx, ctx, id, body.sessionId);
+      return saved;
+    }) : null;
     if (earlier) return earlier;
     const approver = body.id && pin && pin.membershipId !== ctx.membershipId
       ? await verifyPin(this.db, ctx, pin.membershipId, pin.pin, action, null) : null;
@@ -370,7 +382,7 @@ export class DrawerService {
       await lock(tx, ctx.branchId);
       const saved = await repeat(tx);
       if (saved) return saved;
-      const session = await this.current(tx, ctx, id);
+      const session = await this.current(tx, ctx, id, body.sessionId);
       const { accountId, businessId, branchId, membershipId, staffName } = ctx;
       const scopeDay = { accountId, businessId, branchId, businessDate: session.businessDate };
       const data = { categoryId: body.categoryId!, description: body.description?.trim(), amount: body.amount! };
@@ -619,7 +631,7 @@ export class DrawerService {
     const { system, count, part, late } = counted;
     await this.saveCount(tx, ctx, s, counted, input.carryOver, now, coversUntil);
     await log(tx, ctx, s, 'TILL_CLOSE', count.cash, count.note, undefined, { diff: count.diff, totalDiff: count.totalDiff, ...(queues.length ? { offlineQueue: queues } : {}) });
-    return { dayEnded: false as const, sessionId: s.id, drawer: { id: s.drawerId, name: MAIN_TILL }, ...countView(count), note: count.note ?? null, system, share: part, job: null, ...late };
+    return { dayEnded: false as const, sessionId: s.id, drawer: { id: s.drawerId, name: MAIN_TILL }, ...countView(count), note: count.note ?? null, system, share: part, job: null, ...late, paymentBreakdown: counted.paymentBreakdown };
   }
 
   private saveCount(tx: Tx, ctx: StaffCtx, s: PosDrawerSession, { system, count, part, late, paymentBreakdown }: Awaited<ReturnType<DrawerService['countSession']>>, carryOver: number, now: Date, coversUntil: Date | null) {

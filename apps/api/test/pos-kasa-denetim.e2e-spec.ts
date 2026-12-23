@@ -271,6 +271,36 @@ describe('Kapanmış günün adisyonu', () => {
   });
 });
 
+describe('Dün kasasız alınan kart', () => {
+  let k: Till;
+  beforeAll(async () => { k = await tillKit('Kasası açılmayan gün'); await freeMethods(k); });
+  afterAll(async () => k?.close());
+
+  it('bugün düzeltilince kendi gününde kalır, bugünkü kasada aranmaz; nakde çevrilen çekmecede sayılır', async () => {
+    const { M, kit, items, methods, dayBack, open, sell, count, finish, payment } = k;
+    const edit = (t: any, method: { id: string }) => kit.cmd(M(), t, { type: 'PAYMENT_EDIT', paymentId: t.payments[0].id, paymentMethodId: method.id, externalCardConfirmed: true });
+    // Dünün kasası sayıldıktan sonra iki kart alındı; dünün gün sonu bekliyor.
+    const a = await open(0);
+    await count(a.id, { endDay: false });
+    const mobile = await sell(items.tatli, methods.card, { externalCardConfirmed: true, amount: 10000 });
+    const cash = await sell(items.cay, methods.card, { externalCardConfirmed: true, amount: 2000 });
+    await dayBack();
+    const today = await sell(items.cay, methods.card, { externalCardConfirmed: true, amount: 2000 });
+
+    const b = await open(0);
+    await edit(mobile, methods.mobile);
+    await edit(cash, methods.cash);
+    await edit(today, methods.mobile);
+    expect(await payment(mobile.id)).toMatchObject({ kind: 'MOBILE', drawer_session_id: null });
+    expect(await payment(cash.id)).toMatchObject({ kind: 'CASH', drawer_session_id: b.id });
+    expect(await payment(today.id)).toMatchObject({ kind: 'MOBILE', drawer_session_id: b.id });
+    expect(await count(b.id, { cash: 2000, mobile: 2000, endDay: false })).toMatchObject({ totalDiff: 0, system: { cash: 2000, card: 0, mobile: 2000 } });
+    expect(await finish({ businessDate: new Date(Date.parse(istDay()) - 86400_000).toISOString().slice(0, 10) }))
+      .toMatchObject({ totalDiff: 0, z: { total: 12000 }, noTill: { count: 1, mobile: 10000 } });
+    expect(await finish()).toMatchObject({ totalDiff: 0, z: { total: 2000 } });
+  });
+});
+
 describe('Bırakılan para ve açılış', () => {
   let k: Till;
   beforeAll(async () => { k = await tillKit('Eksik açılan kasa', ['FINANCE']); });

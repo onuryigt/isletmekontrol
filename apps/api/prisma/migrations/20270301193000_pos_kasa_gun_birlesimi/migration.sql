@@ -108,6 +108,10 @@ BEGIN
   IF NEW.drawer_id IS NULL THEN
     NEW.drawer_id := coalesce(did,(SELECT id FROM pos_drawers WHERE account_id=NEW.account_id AND branch_id=bid));
   END IF;
+  -- Önceki günün kasasız alınmış kartı ya da mobili düzeltilince kendi gününde kalır; bugünkü kasada karşılığı yoktur.
+  IF TG_OP='UPDATE' AND TG_TABLE_NAME='pos_ticket_payments' AND NOT cash AND pos_business_day(NEW.account_id,bid,moment AT TIME ZONE 'UTC') < till THEN
+    RETURN NEW;
+  END IF;
   IF final AND NEW.drawer_session_id IS NULL THEN NEW.drawer_session_id := sid; END IF;
   RETURN NEW;
 END $$;

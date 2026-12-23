@@ -114,8 +114,8 @@ describe('Kasa hareketi ve gider tekrarı', () => {
     await W.post(url + '/movements').send(move).expect(200);
     await W.post(url + '/expenses').send(paid).expect(200);
     const after = await everything();
-    expect((await result(move.clientRequestId).expect(200)).body).toEqual({ recorded: true, kind: 'OUT', amount: 45, createdAt: expect.any(String) });
-    expect((await result(paid.clientRequestId, M).expect(200)).body).toMatchObject({ recorded: true, kind: 'EXPENSE', amount: 610 });
+    expect((await result(move.clientRequestId).expect(200)).body).toEqual({ recorded: true, kind: 'OUT', amount: 45, createdAt: expect.any(String), sessionId });
+    expect((await result(paid.clientRequestId, M).expect(200)).body).toMatchObject({ recorded: true, kind: 'EXPENSE', amount: 610, sessionId });
     expect(await everything()).toBe(after);
     await result('x').expect(400);
   });
