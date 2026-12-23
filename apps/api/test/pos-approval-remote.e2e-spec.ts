@@ -272,6 +272,49 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     expect((await lookup(id)).decision).toBe('WITHDRAWN');
   });
 
+  it('isteyen sonradan onay yetkisi alsa da kendi uzaktan talebini onaylayamaz', async () => {
+    const { id } = await prepare();
+    expect((await lookup(id)).recipients).toEqual([manager.membershipId]);
+    const override = '/members/' + seller.membershipId + '/permission-overrides/POS_APPROVE';
+    await api(a).put(override).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    try {
+      await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: manager.membershipId }, { membershipId: seller.membershipId }] }).expect(200);
+      // Alıcılara girse bile: yetkisi ve onaycı seçimi tamken tek engel talebin kendisinin olmasıdır.
+      await db.query('UPDATE pos_approval_requests SET recipients=array_append(recipients,$2) WHERE id=$1', [id, seller.membershipId]);
+      const seen = async (p: Person) => (await api(p).get('/pos/approvals').expect(200)).body.rows.find((r: { id: string }) => r.id === id);
+      expect(await seen(seller)).toMatchObject({ own: true, canDecide: false });
+      const own = await api(seller).post('/pos/approvals/' + id + '/decision').send({ decision: 'APPROVED' }).expect(403);
+      expect(own.body.code).toBe('not_approver');
+      expect(await lookup(id)).toMatchObject({ decision: 'PENDING', result: null });
+      expect(await seen(manager)).toMatchObject({ own: false, canDecide: true });
+      await decide(id).expect(200);
+      expect(await lookup(id)).toMatchObject({ decision: 'APPROVED', result: 'APPLIED', decided_by: manager.membershipId });
+    } finally {
+      await api(a).put(settings()).send(policy()).expect(200);
+      await api(a).delete(override).expect(200);
+    }
+  });
+
+  it('panel listesinin canlı akışı şubede yeni talebi iki saniye içinde haber verir', async () => {
+    const controller = new AbortController();
+    try {
+      const stream = await fetch((await app.getUrl()) + '/pos/approvals/stream', { signal: controller.signal,
+        headers: { Authorization: 'Bearer ' + manager.token, 'X-Account-Id': a.accountId } });
+      expect(stream.status).toBe(200);
+      const reader = stream.body!.getReader();
+      let data = '';
+      const until = async (text: string) => { while (!data.includes(text)) { const c = await reader.read(); if (c.done) break; data += new TextDecoder().decode(c.value); } };
+      const timeout = setTimeout(() => controller.abort(), 2000);
+      try {
+        await until('event: hello');
+        expect(data).not.toContain('event: approval');
+        await prepare();
+        await until('event: approval');
+        expect(data).toContain('event: approval');
+      } finally { clearTimeout(timeout); }
+    } finally { controller.abort(); }
+  });
+
   it('zayide not zorunlu, ret gerekçesi ve kanal kayda girer', async () => {
     const { id } = await prepare(true);
     expect((await decide(id).expect(422)).body.code).toBe('note_required');

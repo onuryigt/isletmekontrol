@@ -417,6 +417,41 @@ describe('yapay zekâ sayfası', () => {
     await waitFor(() => expect(api.find('POST', '/ai/connections/k-1/revoke')).toHaveLength(1));
   });
 
+  it('gelişmiş bağlantı: süre seçenekleri 7 ile 90 gün; anahtar, adres, başlık, komut ve Desktop ayarı kopyalanır', async () => {
+    const user = userEvent.setup();
+    const list = { connectionsEnabled: true, canManage: true, maxActive: 10, maxDays: 90, items: [], totals: { active: 0, revoked: 0, expired: 0, archived: 0 }, recentCalls: [] };
+    const { api } = renderApp('/panel/yapay-zeka?sekme=baglantilar', {
+      ...signedIn,
+      routes: routes({ 'GET /ai/connections': list, 'POST /ai/connections': reply(201, { token: 'ikm_gizli', connection: { id: 'k-9', name: 'Kasa', expiresAt: '2026-12-31T08:00:00Z' } }) }),
+    });
+    const copied = async (scope: HTMLElement, label: string) => {
+      await user.click(within(scope).getByRole('button', { name: `${label} kopyala` }));
+      const text = await navigator.clipboard.readText();
+      expect(within(scope).getByLabelText(label)).toHaveValue(text);
+      return text;
+    };
+    const url = `${window.location.origin}/api/mcp`;
+    const check = async (scope: HTMLElement, key: string) => {
+      expect(await copied(scope, 'Sunucu adresi')).toBe(url);
+      expect(await copied(scope, 'Yetkilendirme başlığı')).toBe(`Authorization: Bearer ${key}`);
+      expect(await copied(scope, 'Claude Code komutu')).toBe(`claude mcp add --transport http isletmekontrol ${url} --header "Authorization: Bearer ${key}"`);
+      expect(JSON.parse(await copied(scope, 'Claude Desktop yapılandırması')).mcpServers.isletmekontrol.args).toEqual(['-y', 'mcp-remote', url, '--header', `Authorization: Bearer ${key}`]);
+    };
+    await check(await screen.findByRole('region', { name: 'Gelişmiş' }), 'ANAHTARINIZ');
+
+    await user.click(screen.getAllByRole('button', { name: 'Asistan bağla' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Asistan bağla' });
+    await user.type(within(dialog).getByLabelText(/Bağlantı adı/), 'Kasa');
+    await user.click(within(dialog).getByLabelText('Geçerlilik'));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['7 gün', '30 gün', '60 gün', '90 gün']);
+    await user.click(screen.getByRole('option', { name: '7 gün' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Anahtar oluştur' }));
+    const shown = await screen.findByRole('dialog', { name: 'Bağlantı anahtarı hazır' });
+    expect(api.find('POST', '/ai/connections')[0].body).toMatchObject({ name: 'Kasa', days: 7 });
+    expect(await copied(shown, 'Bağlantı anahtarı')).toBe('ikm_gizli');
+    await check(shown, 'ikm_gizli');
+  });
+
   it('kendi anahtarı: kaydeder ve sınar, anahtarı geri göstermez, kullanır ve onayla kaldırır', async () => {
     const KEY = 'sk-ant-api03-GIZLIANAHTARGIZLIANAHTAR1234';
     const activeList = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true, requestCount: 3, inputUnits: 300, outputUnits: 20, lastUsedAt: '2026-12-13T09:00:00Z' });

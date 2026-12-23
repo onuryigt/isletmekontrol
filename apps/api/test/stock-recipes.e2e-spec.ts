@@ -773,4 +773,24 @@ describe('stok 2', () => {
       expect(other.body.stock.transfers).toEqual([]);
     });
   });
+
+  it('veri API anahtarıyla denenen satış stoğa dokunmaz; yazılan satış reçeteyle bir kez düşülür', async () => {
+    await api(A).put('/modules/API_ACCESS').send({ enabled: true }).expect(200);
+    const { key } = (await api(A).post('/api-access/keys').send({ name: 'Eski kasa', scope: 'READ_WRITE', branchIds: [A.branchId] }).expect(201)).body;
+    const body = { sales: [{ externalId: 'V1', soldAt: recently(), total: 180, items: [{ name: 'Latte', quantity: 2, unitPrice: 90, category: 'Kahve' }] }] };
+    const send = async (dryRun?: string) => (await request(app.getHttpServer()).post('/v1/sales').set('Authorization', `Bearer ${key}`)
+      .query({ branchId: A.branchId, ...(dryRun ? { dryRun } : {}) }).send(body).expect(200)).body;
+    const before = await level(merkezDepo, bardak);
+
+    expect(await send('1')).toEqual({ received: 1, dryRun: true, created: 1, updated: 0 });
+    expect(await syncOf('V1')).toBeNull();
+    expect(await level(merkezDepo, bardak)).toBe(before);
+
+    expect(await send()).toMatchObject({ received: 1, created: 1, updated: 0 });
+    expect(await saleMoves('V1')).toEqual({ [kahve]: -0.036, [bardak]: -2, [sut]: -0.4 });
+    // Deneme artık kaydı bulur; aynı fiş yeniden yazılınca ikinci kez düşülmez.
+    expect(await send('1')).toMatchObject({ created: 0, updated: 1 });
+    await send();
+    expect(await level(merkezDepo, bardak)).toBe(before - 2);
+  });
 });

@@ -182,4 +182,31 @@ describe('Kişiye özel izin istisnaları', () => {
       await db.end();
     }
   });
+
+  it('rol kaydeden kendinde olmayan izni ya da geniş kapsamı role yazamaz; verebildiğini yazar', async () => {
+    const save = (permissions: object[]) => api(roleAdmin).post('/roles').send({ name: 'Rapor Bakan', permissions });
+    // Hiç sahip olmadığı izin ve kendisininkinden geniş kapsam.
+    await save([{ permission: 'FINANCE_VIEW', scope: 'BRANCH' }]).expect(403);
+    await save([{ permission: 'REPORT_VIEW', scope: 'ACCOUNT' }]).expect(403);
+    const role = (await save([{ permission: 'REPORT_VIEW', scope: 'BRANCH' }]).expect(201)).body;
+    for (const permissions of [[{ permission: 'FINANCE_VIEW', scope: 'BRANCH' }], [{ permission: 'REPORT_VIEW', scope: 'ACCOUNT' }]]) {
+      await api(roleAdmin).patch(`/roles/${role.id}`).send({ permissions }).expect(403);
+    }
+    const saved = (await api(A).get('/roles').expect(200)).body.find((r: any) => r.id === role.id);
+    expect(saved.permissions).toEqual([{ permission: 'REPORT_VIEW', scope: 'BRANCH' }]);
+    await api(roleAdmin).patch(`/roles/${role.id}`).send({ permissions: [{ permission: 'MEMBER_VIEW', scope: 'BRANCH' }] }).expect(200);
+  });
+
+  it('kişisi olan rol silinemez; kişi başka role taşınınca silinir', async () => {
+    const make = async (name: string) => (await api(A).post('/roles').send({ name, permissions: [{ permission: 'REPORT_VIEW', scope: 'BRANCH' }] }).expect(201)).body.id as string;
+    const used = await make('Kullanılan Rol');
+    const next = await make('Yeni Rol');
+    const person = await invite({ id: used }, [{ branchId: A.branchId }], 'Taşınacak Kişi');
+    const res = await api(A).delete(`/roles/${used}`).expect(409);
+    expect(res.body.message).toBe('Bu role atanmış kişiler var. Önce başka role taşıyın.');
+    expect((await api(A).get('/roles').expect(200)).body.find((r: any) => r.id === used)._count.memberships).toBe(1);
+    await api(A).patch(`/members/${person.membershipId}`).send({ roleId: next }).expect(200);
+    await api(A).delete(`/roles/${used}`).expect(200);
+    expect((await api(A).get('/roles').expect(200)).body.map((r: any) => r.id)).not.toContain(used);
+  });
 });

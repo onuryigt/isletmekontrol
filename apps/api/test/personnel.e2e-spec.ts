@@ -288,6 +288,18 @@ describe('personel kartı ve özlük dosyası', () => {
       await api(mgr).put(`/personnel/people/${ali.membershipId}/profile`).send({ nationalId: TCKN }).expect(403);
     });
 
+    it('eğitim durumu, en yüksek eğitim ve son okul saklanır; listede olmayan seçenek reddedilir', async () => {
+      const path = `/personnel/people/${ali.membershipId}/profile`;
+      const education = { educationStatus: 'STUDENT', educationLevel: 'BACHELOR', lastSchool: 'Örnek Üniversitesi' };
+      await api(mgr).put(path).send(education).expect(200);
+      expect((await api(mgr).get(path).expect(200)).body).toMatchObject(education);
+      expect((await api(mgr).put(path).send({ educationStatus: 'TERK' }).expect(400)).body.message).toContain('Eğitim durumu seçeneği geçersiz.');
+      expect((await api(mgr).put(path).send({ educationLevel: 'KURS' }).expect(400)).body.message).toContain('Eğitim seviyesi seçeneği geçersiz.');
+      // Biri boşaltılınca öbürleri kalır.
+      await api(mgr).put(path).send({ educationStatus: '' }).expect(200);
+      expect((await api(mgr).get(path).expect(200)).body).toMatchObject({ ...education, educationStatus: null });
+    });
+
     it('doğrulama: kimlik numarası, IBAN, yaş ve seçenekler', async () => {
       const put = (body: object) => api(A).put(`/personnel/people/${ali.membershipId}/profile`).send(body);
       expect((await put({ nationalId: '12345678901' }).expect(400)).body.message).toContain('kimlik');
