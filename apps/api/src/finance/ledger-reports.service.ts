@@ -6,7 +6,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { requireAny } from './finance-common';
 import { changePct, INVOICE_KIND_LABEL, InvoiceKind, readBreakdown, VatBucket } from './ledger';
-import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, tableFile, tagsOf, tl } from './ledger-common';
+import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, searchForms, tableFile, tagsOf, tl } from './ledger-common';
 import { InvoiceLineQueryDto, LedgerBusinessQueryDto, VatReportQueryDto } from './ledger.dto';
 import { t, type Lang } from '../i18n/dictionary';
 
@@ -53,7 +53,6 @@ export class LedgerReportsService {
   private async lineWhere(tx: Tx, branchIds: string[], q: InvoiceLineQueryDto): Promise<Prisma.LedgerInvoiceLineWhereInput> {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
-    const contains = term ? { contains: term, mode: 'insensitive' as const } : undefined;
     let tagged: Prisma.LedgerInvoiceLineWhereInput = {};
     if (q.tagId) {
       const [lineIds, invoiceIds] = await Promise.all([ownersWithTag(tx, 'INVOICE_LINE', q.tagId), ownersWithTag(tx, 'INVOICE', q.tagId)]);
@@ -70,7 +69,17 @@ export class LedgerReportsService {
       },
       ...(q.vatRate !== undefined ? { vatRate: q.vatRate } : {}),
       ...(q.productName ? { productName: { equals: q.productName.trim(), mode: 'insensitive' } } : {}),
-      AND: [tagged, contains ? { OR: [{ productName: contains }, { invoice: { documentNo: contains } }] } : {}],
+      AND: [
+        tagged,
+        term
+          ? {
+              OR: [
+                ...searchForms(term).map((form) => ({ productName: { contains: form, mode: 'insensitive' as const } })),
+                { invoice: { documentNo: { contains: term, mode: 'insensitive' } } },
+              ],
+            }
+          : {},
+      ],
     };
   }
 

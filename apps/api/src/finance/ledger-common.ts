@@ -31,6 +31,17 @@ export const clean = (v: string | null | undefined) => {
 export const nameKey = (v: string) => v.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
 
 /**
+ * Aranan metnin Türkçe yazılışları: olduğu gibi, küçük, büyük ve baş harfleri büyük.
+ * Sunucu veritabanının dil kuralı Türkçe değildir (I harfinin küçüğünü i sayar);
+ * tek yazılışla arayınca "Faturalı", "FATURALI" kaydını bulmaz.
+ */
+export function searchForms(term: string): string[] {
+  const lower = term.toLocaleLowerCase('tr-TR');
+  const title = lower.replace(/(^|\s)(\S)/g, (_, gap: string, c: string) => gap + c.toLocaleUpperCase('tr-TR'));
+  return [...new Set([term, lower, term.toLocaleUpperCase('tr-TR'), title])];
+}
+
+/**
  * İzinlerden biriyle görülen şubeler ve işletmeleri. `businessId` verilirse
  * yalnızca o işletme; kapsam dışıysa 403.
  */

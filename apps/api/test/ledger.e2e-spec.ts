@@ -870,6 +870,8 @@ describe('cari ve fatura', () => {
       try {
         const list = (await api(A).get('/finance/invoice-lines').query({ q: 'Faturalı' }).expect(200)).body;
         expect(list.totals.count).toBe(8_001);
+        // Küçük harfle yazınca da hem "Işık" hem "IŞIK" bulunur; sonuç veritabanının dil kuralına bağlı değildir.
+        expect((await api(A).get('/finance/invoice-lines').query({ q: 'faturalı ışık' }).expect(200)).body.totals.count).toBe(8_001);
         expect(list.items[0]).toMatchObject({ unitNet: 100, previousUnitNet: 80, changePct: 25 });
         expect(list.items[0].previousDate < list.items[0].documentDate).toBe(true);
         const csv = await api(A).get('/finance/invoice-lines/export').query({ format: 'csv', q: 'Faturalı' }).expect(200);
