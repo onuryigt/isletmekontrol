@@ -59,11 +59,13 @@ module.exports = {
     // yalnız alt bölümde, üst menüye konmaz
     ['gelistirici', 'Geliştiriciler', 'Yazılımcınız için veri API’si'],
   ],
-  // Eski tanıtım sayfaları → yeni karşılıkları. /ozellikler, /fiyatlar, /kullanim-kosullari ve /kvkk aynı adreste kalır.
+  // Eski tanıtım sayfaları → yeni karşılıkları.
   eski: {
     '/urunler': '/ozellikler', '/entegrasyonlar': '/baglantilar', '/ornek-kasa': '/kasa/index.html?ilk=satis&ad=kasa', '/mobil-pos': '/garson-telefonu',
     '/yapay-zeka': '/asistan', '/ekranlar': '/kiosk-ve-ekranlar', '/kimler-icin': '/#tur', '/sss': '/sorular', '/ek-moduller': '/fiyatlar',
   },
+  // Adresi değişmeyen eski sayfalar. Uygulama büyük küçük harf ayırmıyordu: /Fiyatlar da /fiyatlar'a gider.
+  kalan: ['/ozellikler', '/fiyatlar', '/kullanim-kosullari', '/kvkk'],
   // Ana adreste uygulamanın açtığı yollar (altlarıyla birlikte). apps/web rotalarıyla aynı olduğunu test denetler.
   uygulama: ['/giris', '/kayit', '/sifremi-unuttum', '/sifre-yenile', '/davet', '/mutabakat', '/itiraz', '/eposta-dogrula', '/eposta-degistir', '/hesaplar', '/baglan',
     '/panel', '/yonetim', '/goruntule', '/m', '/siparis-takip', '/mutfak', '/numarator', '/satis', '/sadakat', '/uye', '/menu', '/kiosk', '/belge-onay-kaydi',

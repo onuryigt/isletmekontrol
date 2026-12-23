@@ -25,7 +25,7 @@ async function ac(t, ayar = {}, { srv = t + '/srv', deneme = false } = {}) {
   fs.mkdirSync(d + '/kurallar');
   for (const f of fs.readdirSync(t + '/site/kurallar')) fs.writeFileSync(`${d}/kurallar/${f}`, degistir(fs.readFileSync(`${t}/site/kurallar/${f}`, 'utf8'), [['root * /site', `root * ${t}/site`], ['root /srv', `root ${srv}`]]));
   fs.writeFileSync(d + '/Caddyfile', degistir(oku('deploy/Caddyfile'), [['api:3000', '127.0.0.1:' + api.address().port], ['root * /srv', `root * ${srv}`], ['health_uri /health', ''], ['health_interval 15s', ''],
-    ['import /site/kurallar', `import ${d}/kurallar`], ['email {$ACME_EMAIL}', 'admin off\n\tpersist_config off\n\tauto_https off']]));
+    ['import "/site/kurallar', `import "${d}/kurallar`], ['email {$ACME_EMAIL}', 'admin off\n\tpersist_config off\n\tauto_https off']]));
   if (deneme) fs.writeFileSync(d + '/deneme', degistir(oku('deploy/roofpos/deneme/web.Caddyfile'), [['/etc/caddy/Caddyfile', d + '/Caddyfile'], ['http://:8080', 'http://:' + on], ['127.0.0.1:80 ', `127.0.0.1:${kapi} `]]));
   const c = spawn(process.env.CADDY || 'caddy', ['run', '--adapter', 'caddyfile', '--config', d + (deneme ? '/deneme' : '/Caddyfile')], { cwd: d, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env,
     SITE_ADDRESS: `http://app.roofpos.com:${kapi}`, STAFF_SITE_ADDRESS: '', EXTRA_SITE_ADDRESSES: ['roofpos.com', 'pos.roofpos.com', 'menu.roofpos.com', 'kasa.example.com'].map(a => `http://${a}:${kapi}`).join(' '),
@@ -36,7 +36,7 @@ async function ac(t, ayar = {}, { srv = t + '/srv', deneme = false } = {}) {
     const p = []; y.on('data', x => p.push(x)); y.on('end', () => r({ kod: y.statusCode, b: y.headers, m: Buffer.concat(p).toString() }));
   }).on('error', h));
   for (let i = 0; ; i++) {
-    try { await al('/'); break; } catch (e) { if (i > 100 || c.exitCode !== null) throw Error('Caddy açılmadı: ' + gunluk); await new Promise(r => setTimeout(r, 50)); }
+    try { await al('/'); break; } catch (e) { if (i > 100 || c.exitCode !== null) { c.kill(); api.close(); throw Error('Caddy açılmadı: ' + gunluk); } await new Promise(r => setTimeout(r, 50)); }
   }
   return { port, al, kapat: async () => { const b = new Promise(r => c.on('exit', r)); c.kill(); await b; api.close(); } };
 }

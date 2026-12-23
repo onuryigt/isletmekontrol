@@ -6,8 +6,15 @@
 @site_uzanti {
 	host roofpos.com
 	path_regexp site_uzanti ^/(@@SAYFALAR@@)(?:\.html|/)$
+	expression `{query} == ""`
 }
 redir @site_uzanti /{re.site_uzanti.1} 302
+@site_uzantis {
+	host roofpos.com
+	path_regexp site_uzantis ^/(@@SAYFALAR@@)(?:\.html|/)$
+	expression `{query} != ""`
+}
+redir @site_uzantis /{re.site_uzantis.1}?{query} 302
 
 # Asıl dosyada kendi kuralı olan ya da uygulamada karşılığı bulunan adresler iç yola alınır.
 @site_ana {

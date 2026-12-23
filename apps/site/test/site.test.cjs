@@ -13,11 +13,14 @@ const rotalar = () => new Set(['routes.tsx', 'pages/pos/routes.tsx', 'pages/pos/
 const eskiTanitim = () => [...oku('apps/web/src/pages/site/LandingPage.tsx').match(/sitePages = \{([\s\S]*?)\}/)[1].matchAll(/'(\/[\w-]+)'/g)].map(x => x[1]);
 
 test('anahtar kapalıyken ya da yanlış yazılınca ana adres bugünkü gibidir', async () => {
-  for (const s of [eski, await ac(t, { MARKETING_SITE: 'açık' })]) {
-    for (const u of ['/', '/fiyatlar', '/kafe', '/olmayan', '/urunler', '/kvkk', '/giris', '/index.html']) { const y = await s.al(u); assert.deepEqual([y.kod, y.m, y.b['content-security-policy']], [200, 'UYGULAMA', undefined], u); }
-    assert.equal((await s.al('/sw.js')).m, 'ASIL-SW');
-    assert.match((await s.al('/sitemap.xml')).m, /roofpos\.com\/fiyatlar/);
-    if (s !== eski) await s.kapat();
+  // Boşluklu değer de sunucuyu durdurmamalı: aynı sunucu bütün adresleri verir.
+  for (const ayar of [{}, { MARKETING_SITE: 'açık' }, { MARKETING_SITE: 'acik ', MARKETING_SIGNUP: 'kapali' }, { MARKETING_SITE: 'acik evet' }]) {
+    const s = await ac(t, ayar);
+    try {
+      for (const u of ['/', '/fiyatlar', '/kafe', '/olmayan', '/urunler', '/kvkk', '/giris', '/index.html']) { const y = await s.al(u); assert.deepEqual([y.kod, y.m, y.b['content-security-policy']], [200, 'UYGULAMA', undefined], u); }
+      assert.equal((await s.al('/sw.js')).m, 'ASIL-SW');
+      assert.match((await s.al('/sitemap.xml')).m, /roofpos\.com\/fiyatlar/);
+    } finally { await s.kapat(); }
   }
 });
 
@@ -40,7 +43,7 @@ test('uygulamanın yolları listede ve iki konumda da uygulamayı açar', async 
 });
 
 test('eski adresler ve .html adresleri yeni sayfaya gider', async () => {
-  const kalan = ['/ozellikler', '/fiyatlar', '/kullanim-kosullari', '/kvkk'];
+  const { kalan } = S;
   assert.deepEqual([...eskiTanitim(), '/ek-moduller', '/fiyatlar'].filter(x => !kalan.includes(x)).sort(), Object.keys(S.eski).sort());
   for (const [e, y] of Object.entries(S.eski)) {
     for (const u of [e, e + '/']) { const r = await yeni.al(u); assert.deepEqual([r.kod, r.b.location], [302, y], u); }
@@ -48,6 +51,9 @@ test('eski adresler ve .html adresleri yeni sayfaya gider', async () => {
     if (!y.includes('?')) assert.equal((await yeni.al(e + '?utm_source=a&b=1')).b.location, y.replace(/(#.*)?$/, '?utm_source=a&b=1$1'));
   }
   for (const a of sayfalar) for (const u of [`/${a}.html`, `/${a}/`]) { const r = await yeni.al(u); assert.deepEqual([r.kod, r.b.location], [302, '/' + a], u); }
+  for (const u of ['/kafe.html', '/kafe/']) assert.equal((await yeni.al(u + '?utm_source=a&b=1')).b.location, '/kafe?utm_source=a&b=1', u);
+  // Uygulama adreste büyük küçük harf ayırmıyordu; aynı adreste kalan eski sayfalar da öyle açılmalı.
+  for (const a of kalan) for (const u of [a.toUpperCase(), a[0] + a[1].toUpperCase() + a.slice(2)]) { const r = await yeni.al(u + '?x=1'); assert.deepEqual([r.kod, r.b.location], [302, a + '?x=1'], u); }
 });
 
 test('her sayfa açılır; başlığı, adresi ve güvenlik başlıkları doğrudur', async () => {

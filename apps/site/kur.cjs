@@ -152,7 +152,7 @@ function atiflar() {
   const li = (eser, kisi, sayfa, ek) => `<li><a href="${esc(sayfa)}">${esc(eser)}</a>, ${esc(kisi)}. ${esc(ek)}</li>`;
   return `<section id="fotograflar"><h2>Fotoğraf kaynakları</h2><p>Sitedeki aşağıdaki fotoğraflar <a href="https://creativecommons.org/licenses/by/2.0/">Creative Commons Atıf 2.0 (CC BY 2.0)</a> lisansıyla kullanılır.</p>
 <ul>${site.map(x => li(x.eser, x.yazar, x.sayfa, x.degisiklik + '.')).join('')}</ul>
-<details><summary>Örnek kasadaki ürün fotoğrafları</summary><p>Hepsi aynı lisansladır. Kare kırpıldı, küçültüldü, parlaklık ve renkleri ayarlandı.</p>
+<details><summary>Örnek kasadaki ve ekran görüntülerindeki ürün fotoğrafları</summary><p>Hepsi aynı lisansladır. Kare kırpıldı, küçültüldü, parlaklık ve renkleri ayarlandı.</p>
 <ul>${kasa.map(s => li(s[2], s[3].replace(/^\[(.*)\]\(.*\)$/, '$1'), s[5], s[0] + '.')).join('')}</ul></details></section>`;
 }
 
@@ -174,8 +174,8 @@ for (const f of dosyalar) yaz(f.startsWith('kasa/') ? f : `varlik/${OZET}/${f}`,
 const adlar = Object.keys(sayfalar).filter(a => a !== '404'), kural = fs.readFileSync(K + '/kurallar.caddy', 'utf8');
 const doldur = (s, d) => s.replace(/@@(\w+)@@/g, (_, x) => { if (!(x in d)) throw Error('Kuralda bilinmeyen ad: ' + x); return d[x]; });
 /* 302: anahtar kapatılınca eski sayfalar geri gelir, tarayıcı yönlendirmeyi kalıcı saymamalı. */
-const eskiler = Object.entries(S.eski).map(([e, y], i) => {
-  const m = (ad, q) => `@site_eski${i}${ad} {\n\thost roofpos.com\n\tpath ${e} ${e}/\n\texpression \`{query} ${q} ""\`\n}\n`, [d, c] = y.split('#');
+const eskiler = [...Object.entries(S.eski), ...S.kalan.map(e => [e, e])].map(([e, y], i) => {
+  const m = (ad, q) => `@site_eski${i}${ad} {\n\thost roofpos.com\n\tpath ${e} ${e}/\n${e === y ? `\tnot path_regexp ^${e}/?$\n` : ''}\texpression \`{query} ${q} ""\`\n}\n`, [d, c] = y.split('#');
   return y.includes('?') ? `@site_eski${i} {\n\thost roofpos.com\n\tpath ${e} ${e}/\n}\nredir @site_eski${i} ${y} 302` : `${m('', '==')}redir @site_eski${i} ${y} 302\n${m('s', '!=')}redir @site_eski${i}s ${d}?{query}${c ? '#' + c : ''} 302`;
 }).join('\n');
 for (const hal of ['acik', 'kapali']) {
