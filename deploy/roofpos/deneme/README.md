@@ -132,7 +132,7 @@ yedekte yoktur, geçişler onlara dokunmaz. Yedekler sunucunun dışına çıkma
 ## Durum sayfası (status.roofpos.com)
 
 `durum.py` uygulama kapsayıcılarından bağımsızdır: site kapansa da sayfa açılır ve kesintiyi gösterir. Kurulum root ile bir kez yapılır,
-soru sormaz, yinelenebilir; son satırı `SONUÇ:` ile başlar. `<commit>` klasörü yukarıdaki komutlarla iner.
+soru sormaz, yinelenebilir; son satırı `SONUÇ:` ile başlar. İlk ölçümde hiçbir adrese ulaşılamazsa kurmaz, eski sayfayı geri koyar. `<commit>` klasörü yukarıdaki komutlarla iner.
 
 ```sh
 python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/durum.py kur

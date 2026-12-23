@@ -141,6 +141,16 @@ footer{border-top:1px solid var(--cizgi);padding:26px 0 48px;color:var(--ikinci)
   })
   addEventListener('resize', kapat)
 
+  // Yalnız değişen parça yazılır: her dakika bütün sayfa yazılsa ekran okuyucu yerini, okuyan seçtiği metni yitirir.
+  function parcalar(belge, d) { return belge.getElementById(d).querySelectorAll('header,main>*,footer') }
+  function kaynak(belge, d) { return Array.prototype.map.call(parcalar(belge, d), function (p) { return p.outerHTML }) }
+  var yazili = { tr: kaynak(document, 'tr'), en: kaynak(document, 'en') }
+  function degistir(yeni, d) {
+    var eski = yazili[d], simdi = yazili[d] = kaynak(yeni, d), yer = parcalar(document, d)
+    if (eski.length !== simdi.length) document.getElementById(d).innerHTML = yeni.getElementById(d).innerHTML
+    else simdi.forEach(function (p, i) { if (p !== eski[i]) yer[i].outerHTML = p })
+  }
+
   function yenile() {
     if (sorgu) return
     sorgu = true
@@ -159,12 +169,12 @@ footer{border-top:1px solid var(--cizgi);padding:26px 0 48px;color:var(--ikinci)
       var gunu = yer ? Array.prototype.indexOf.call(yer.children, yer.querySelector('.bu')) : -1
       var odak = govde.contains(document.activeElement) && document.activeElement !== govde
         ? Array.prototype.indexOf.call(document.querySelectorAll('a,.g'), document.activeElement) : -1
-      ;['tr', 'en'].forEach(function (d) { document.getElementById(d).innerHTML = yeni.getElementById(d).innerHTML })
+      ;['tr', 'en'].forEach(function (d) { degistir(yeni, d) })
       document.querySelector('meta[name="olcum"]').content = meta(yeni, 'olcum')
       ;['baslik-tr', 'baslik-en'].forEach(function (a) { govde.setAttribute('data-' + a, yeni.body.getAttribute('data-' + a)) })
       kapat()
       hazirla()
-      if (odak >= 0) { var hedef = document.querySelectorAll('a,.g')[odak]; if (hedef) hedef.focus({ preventScroll: true }) }
+      if (odak >= 0 && document.activeElement === govde) { var hedef = document.querySelectorAll('a,.g')[odak]; if (hedef) hedef.focus({ preventScroll: true }) }
       if (satir >= 0) { var g = document.querySelectorAll('.g')[satir]; goster(g, g.children[gunu]) }  // okunan gün açık kalsın
     }).catch(function () {}).then(function () { clearTimeout(sure); sorgu = false; bayatMi() })
   }

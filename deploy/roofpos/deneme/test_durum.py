@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess as sp
 import sys
@@ -99,6 +100,34 @@ class Gecmis(unittest.TestCase):
         kosu(o, gece + 150)
         self.assertEqual(self.gun(o)[:2], [90, 30])
         self.assertEqual(self.gun(o, gun='2026-12-25')[:2], [150, 150])
+
+    def gecmis(self, o, duyurular=()):
+        parca = D.govde(o, list(duyurular), 'tr').split('Geçmiş olaylar')[1].split('<footer')[0]
+        return [re.sub('<[^>]+>+', ' ', g).split() for g in parca.split('<div class="gun">')[1:]]
+
+    def test_gece_yarisini_asan_olay_ertesi_gun_de_anilir(self):
+        gece = D.gun_basi('2026-12-25')
+        o = kosu(D.bos_olcum(), gece - 2 * D.GUN)
+        for t in range(int(gece - 180), int(gece + 180), 60):
+            kosu(o, t, menu=kotu(t) if t >= gece - 120 else None)
+        yirmibes, yirmidort, _ = map(' '.join, self.gecmis(o))
+        self.assertIn('Süren olay yukarıda.', yirmibes)
+        self.assertIn('Süren olay yukarıda.', yirmidort)
+        kosu(o, gece + 180)
+        yirmibes, yirmidort, _ = map(' '.join, self.gecmis(o))
+        self.assertIn('Önceki günden süren olay aşağıda.', yirmibes)
+        self.assertIn('Kesinti 5 dakika sürdü.', yirmidort)
+        self.assertEqual((self.gun(o)[1], self.gun(o, gun='2026-12-25')[1]), (120, 180))
+
+    def test_olculmeyen_gune_olay_yok_denmez(self):
+        o = kosu(kosu(D.bos_olcum(), T0), T0 + 2 * D.GUN)
+        self.assertEqual([' '.join(g[3:]) for g in self.gecmis(o)], ['Olay yok.', 'Ölçüm yok', 'Olay yok. Kayıtlar bu tarihte başladı.'])
+
+    def test_es_zamanli_eski_olcum_yenisini_ezmez(self):
+        o = kosu(kosu(D.bos_olcum(), T0), T0 + 60)
+        once = copy.deepcopy(o)
+        kosu(o, T0 + 30, menu=kotu(T0 + 30))
+        self.assertEqual(o, once)
 
     def test_betik_calismadiysa_acik_sayilmaz(self):
         o = kosu(kosu(D.bos_olcum(), T0), T0 + 60)
@@ -231,6 +260,7 @@ class Yoklama(unittest.TestCase):
         for bolum, yanit in (('satis', ('pos', '/assets/a-1.js', 200, 'text/html', self.KABUK)),
                              ('panel', ('app', '/giris', 502, 'text/html', '<html></html>')),
                              ('menu', ('menu', '/api/pos/qr/m/durum-olcumu', 502, 'text/html', 'x')),
+                             ('menu', ('menu', '/api/pos/qr/m/durum-olcumu', 404, 'application/json', '{"message":"Cannot GET /pos/qr/m/durum-olcumu","statusCode":404}')),
                              ('api', ('api', '/v1/me', 200, '', '')),
                              ('site', ('', '/', 200, 'text/html', self.KABUK[:60]))):
             with self.subTest(bolum):
@@ -262,6 +292,16 @@ class Yoklama(unittest.TestCase):
         s = D.bolum_olc(lambda: False, sure=.05, bekle=lambda _: None)
         self.assertFalse(s['iyi'])
         self.assertEqual(D.bolum_olc(lambda: True)['hata'], 0)
+
+    def test_ad_sunucusu_gec_yanit_verirse_kesinti_sayilmaz(self):
+        gecen = [0]
+
+        def yavas():
+            gecen[0] += 14
+            raise D.Olculemedi
+        with mock.patch.object(D.time, 'monotonic', lambda: gecen[0]):
+            self.assertIsNone(D.bolum_olc(yavas, sure=40, bekle=lambda _: None)['iyi'])
+        self.assertEqual(gecen[0], 14)
 
     def test_takilan_yoklama_olcumu_durdurmaz(self):
         with mock.patch.object(D, 'DENEME_SURESI', -14.8):
@@ -305,6 +345,12 @@ class Sayfa(unittest.TestCase):
             self.assertNotIn(yasak, s)
         self.assertNotRegex(s, r'(?:src|href)="https?://(?!roofpos\.com")')
         self.assertEqual(set(D.M['tr']), set(D.M['en']))
+
+    def test_adlar_cumlede_duzgun_dizilir(self):
+        self.assertEqual(D.bolum_basligi(['panel'], 'tr', True), 'Yönetim paneli ve personel telefonu çalışmıyor')
+        self.assertEqual(D.bolum_basligi(['satis', 'panel'], 'tr', True), 'Satış ekranı, yönetim paneli ve personel telefonu çalışmıyor')
+        self.assertEqual(D.bolum_basligi(['panel', 'menu', 'api'], 'tr', True), 'Yönetim paneli, personel telefonu ve 2 bölüm daha çalışmıyor')
+        self.assertEqual(D.bolum_basligi(['satis', 'menu', 'api'], 'en', True), 'Sales screen and 2 other services down')
 
     def test_kacis(self):
         kotu_metin = '<script>alert(1)</script>"\'&{{TR}}'
@@ -373,9 +419,12 @@ class Dosya(unittest.TestCase):
 
     def test_bozuk_duyuru_olcumu_durdurmaz(self):
         self.olc()
-        (D.VERI / 'duyuru.json').write_text('{"duyurular":[{"no":3}]}')
-        self.olc()
-        self.assertIn('Bütün sistemler', D.SAYFA.read_text())
+        ortak = {'no': 'd1', 'basla': 1, 'bolumler': [], 'asamalar': []}
+        for d in ({'no': 3}, {**ortak, 'tur': 'ek'}, {**ortak, 'tur': 'bakim', 'bitis': 2, 'baslik': {'tr': 'x'}}):
+            with self.subTest(d):
+                (D.VERI / 'duyuru.json').write_text(json.dumps({'duyurular': [d]}))
+                self.olc()
+                self.assertIn('Bütün sistemler', D.SAYFA.read_text())
 
     def test_disk_dolu(self):
         self.olc(2)
@@ -460,10 +509,11 @@ if (k / 'bozuk').exists() and (k / 'bozuk').read_text() in sys.argv: sys.exit(1)
 if sys.argv[1] == 'start':
     komut = re.search('ExecStart=(.*)', (k / 'etc/systemd/system' / sys.argv[2]).read_text())[1].split()
     sys.exit(subprocess.run([sys.executable, '-c', """
-import sys, time, runpy
+import os, pathlib, sys, time
+k = pathlib.Path(os.environ['ROOFPOS_DURUM_KOKU'])
 sys.path.insert(0, sys.argv[1].rpartition('/')[0]); sys.argv = sys.argv[1:]
 import durum
-durum.hepsini_olc = lambda: (time.time(), {{b: dict(iyi=True, ilk=None, hata=0, son=time.time()) for b in durum.BOLUMLER}})
+durum.hepsini_olc = lambda: (time.time(), {{b: dict(iyi=not (k / 'kapali').exists(), ilk=None, hata=0, son=time.time()) for b in durum.BOLUMLER}})
 sys.exit(durum.main(sys.argv[1:]))""", *komut[2:]]).returncode)
 if sys.argv[1] == 'is-active': print('active')
 '''
@@ -540,6 +590,16 @@ class Kurulum(unittest.TestCase):
             self.assertEqual(self.sayfa.read_text(), 'eski sayfa')
             self.assertFalse((self.k / 'etc/systemd/system/roofpos-durum.timer').exists())
         (self.k / 'bozuk').unlink()
+        self.assertEqual(self.calistir('kur')[0], 0)
+
+    def test_ilk_olcumde_hicbirine_ulasilamazsa_kirmizi_yayinlanmaz(self):
+        (self.k / 'kapali').touch()
+        kod, cikti = self.calistir('kur')
+        self.assertEqual((kod, self.sayfa.read_text()), (1, 'eski sayfa'), cikti)
+        self.assertIn('hiçbirine ulaşamadı', cikti)
+        (self.k / 'kapali').unlink()
+        self.assertEqual(self.calistir('kur')[0], 0)
+        (self.k / 'kapali').touch()  # sonraki kurulumda gerçek kesinti yenilemeyi durdurmaz
         self.assertEqual(self.calistir('kur')[0], 0)
 
     def test_yeni_surum_kendiliginden_gelir_bozugu_gelmez(self):

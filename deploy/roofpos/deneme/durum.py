@@ -123,7 +123,7 @@ def ekran(ad, yol):
 def menu_yaniti():
     """Olmayan bir menü adresini veritabanında aratır; "yok" yanıtı menünün çalıştığını gösterir."""
     durum, veri = json_iste('menu.roofpos.com', '/api/pos/qr/m/durum-olcumu')
-    return durum in (200, 404) and bool(veri)
+    return durum in (200, 404) and bool(veri) and 'Cannot GET' not in str(veri.get('message'))  # adresin kendisi yoksa menü de yoktur
 
 
 def api_yaniti():
@@ -165,7 +165,8 @@ def bolum_olc(yoklama, sure=None, saat=time.time, bekle=time.sleep):
         if iyi is False:
             hata += 1
             ilk = an if ilk is None else ilk
-        if iyi or time.monotonic() - bas + TEKRAR_ARASI > sure:
+        # Ölçen taraftaki sorun az denenir: süresi dolup çalışmıyor sayılmasın.
+        if iyi or time.monotonic() - bas + TEKRAR_ARASI > (sure / 3 if iyi is None else sure):
             return {'iyi': iyi, 'ilk': ilk, 'hata': hata, 'son': saat()}
         bekle(TEKRAR_ARASI)
 
@@ -208,6 +209,8 @@ def isle(olcum, an, sonuclar):
     """Bir ölçümü geçmişe ekler."""
     gerek(an >= EN_ERKEN, 'Sunucunun saati yanlış, ölçüm yazılmadı')
     onceki = olcum.get('son')
+    if onceki is not None and 0 < onceki - an <= 60:
+        return  # aynı anda çalışan ve sonra başlayan ölçüm yazılmış; eskisi onu ezmez
     olcum.setdefault('basladi', an)
     surekli = onceki is not None and 0 < an - onceki <= BOSLUK  # saat geri alındıysa da süre sayılmaz
     for ad, s in sonuclar.items():
@@ -298,6 +301,8 @@ def duyuru_gecerli(v):
         gerek(d['tur'] == 'ek' or metin_gecerli(d['baslik']), 'biçim')
         gerek(isinstance(d['bolumler'], list) and all(isinstance(b, str) for b in d['bolumler']), 'biçim')
         gerek(d['tur'] != 'duyuru' or d['asamalar'], 'biçim')
+        gerek(d['tur'] != 'bakim' or metin_gecerli(d['metin']), 'biçim')
+        gerek(d['tur'] != 'ek' or isinstance(d['bagli'], str), 'biçim')
         for a in d['asamalar']:
             gerek(sayi(a['an']) and a['asama'] in ASAMALAR and metin_gecerli(a['metin']), 'biçim')
 
@@ -394,7 +399,7 @@ M = {
         'satis': 'Satış ekranı', 'panel': 'Yönetim paneli ve personel telefonu', 'menu': 'QR menü', 'api': 'Bağlantılar (API)', 'site': 'Tanıtım sitesi',
         'iyi': 'Çalışıyor', 'kesinti': 'Çalışmıyor', 'supheli': 'Yeniden kontrol ediliyor', 'yok': 'Ölçülemiyor', 'bakim': 'Bakımda', 'bilinmiyor': 'Bilinmiyor',
         'hepsi_iyi': 'Bütün sistemler çalışıyor', 'hepsi_kotu': 'Roof POS çalışmıyor', 'calismiyor': '{} çalışmıyor', 'calismadi': '{} çalışmadı',
-        'hepsi_kotuydu': 'Roof POS çalışmadı', 've': ' ve ', 've_bolum': '{} ve {} bölüm', 'bir_bolum': '{} ve bir bölüm',
+        'hepsi_kotuydu': 'Roof POS çalışmadı', 've': ' ve ', 've_bolum': '{} ve {} bölüm daha',
         'supheli_bas': '{} yeniden kontrol ediliyor', 'supheli_cok': 'Bazı bölümler yeniden kontrol ediliyor',
         'yok_bas': 'Bazı bölümler şu an ölçülemiyor', 'yok_hepsi': 'Şu an ölçüm yapılamıyor', 'bakim_bas': 'Planlı bakım sürüyor',
         'son_kontrol': 'Son kontrol {}. Sayfa her dakika yenilenir.',
@@ -403,7 +408,7 @@ M = {
         'kesinti_yok': 'Kesinti yok', 'kisa': 'Kısa kesinti', 'uzun': '30 dakikadan uzun ya da süren kesinti', 'olcum_yok': 'Ölçüm yok',
         'gun_kesinti': '{} kesinti', 'gun_suruyor': '{} kesinti, sürüyor', 'gun_eksik': 'Günün {} kadarı ölçüldü', 'baslangic': 'Ölçüm {} tarihinde başladı.',
         'ozet_yok': 'Ölçülen günlerde kesinti yok.', 'ozet': 'Kesinti olan günler: {}.', 'gun_sec': '{}, gün seçin',
-        'gecmis': 'Geçmiş olaylar', 'olay_yok': 'Olay yok.', 'suren_ustte': 'Süren olay yukarıda.', 'kayit_basi': 'Kayıtlar bu tarihte başladı.',
+        'gecmis': 'Geçmiş olaylar', 'olay_yok': 'Olay yok.', 'suren_ustte': 'Süren olay yukarıda.', 'onceki_gun': 'Önceki günden süren olay aşağıda.', 'kayit_basi': 'Kayıtlar bu tarihte başladı.',
         'basladi': 'Başladı', 'bitti': 'Bitti', 'basladi_c': '{} yanıt vermiyor.', 'basladi_g': '{} yanıt vermedi.', 'bitti_c': 'Kesinti {} sürdü.',
         'belirsiz_c': 'Bu saatte yeniden çalıştığı görüldü. Arada ölçüm yapılamadığı için bitiş anı kesin değil.',
         'inceleniyor': 'İnceleniyor', 'bulundu': 'Nedeni bulundu', 'izleniyor': 'İzleniyor', 'cozuldu': 'Çözüldü', 'tamam': 'Tamamlandı',
@@ -414,7 +419,7 @@ M = {
         'satis': 'Sales screen', 'panel': 'Management panel and staff phone', 'menu': 'QR menu', 'api': 'Integrations (API)', 'site': 'Website',
         'iyi': 'Operational', 'kesinti': 'Down', 'supheli': 'Checking again', 'yok': 'Cannot be measured', 'bakim': 'Under maintenance', 'bilinmiyor': 'Unknown',
         'hepsi_iyi': 'All systems operational', 'hepsi_kotu': 'Roof POS is down', 'calismiyor': '{} down', 'calismadi': '{} outage',
-        'hepsi_kotuydu': 'Roof POS outage', 've': ' and ', 've_bolum': '{} and {} other services', 'bir_bolum': '{} and one other service',
+        'hepsi_kotuydu': 'Roof POS outage', 've': ' and ', 've_bolum': '{} and {} other services',
         'supheli_bas': '{}: checking again', 'supheli_cok': 'Checking some services again',
         'yok_bas': 'Some services cannot be measured right now', 'yok_hepsi': 'Measurements are unavailable right now', 'bakim_bas': 'Scheduled maintenance in progress',
         'son_kontrol': 'Last checked {}. This page refreshes every minute.',
@@ -423,7 +428,7 @@ M = {
         'kesinti_yok': 'No downtime', 'kisa': 'Short outage', 'uzun': 'Outage over 30 minutes or ongoing', 'olcum_yok': 'Not measured',
         'gun_kesinti': '{} of downtime', 'gun_suruyor': '{} of downtime, ongoing', 'gun_eksik': 'About {} of the day was measured', 'baslangic': 'Measurement started on {}.',
         'ozet_yok': 'No downtime on measured days.', 'ozet': 'Days with downtime: {}.', 'gun_sec': '{}, choose a day',
-        'gecmis': 'Past incidents', 'olay_yok': 'No incidents.', 'suren_ustte': 'The ongoing incident is shown above.', 'kayit_basi': 'Records start on this date.',
+        'gecmis': 'Past incidents', 'olay_yok': 'No incidents.', 'suren_ustte': 'The ongoing incident is shown above.', 'onceki_gun': 'The incident that continued from the previous day is below.', 'kayit_basi': 'Records start on this date.',
         'basladi': 'Started', 'bitti': 'Ended', 'basladi_c': 'Not responding: {}.', 'basladi_g': 'Stopped responding: {}.', 'bitti_c': 'The outage lasted {}.',
         'belirsiz_c': 'Seen working again at this time. The exact end is unknown because no measurement was possible in between.',
         'inceleniyor': 'Investigating', 'bulundu': 'Identified', 'izleniyor': 'Monitoring', 'cozuldu': 'Resolved', 'tamam': 'Completed',
@@ -464,7 +469,7 @@ def yuzde(olculen, kesinti, dil):
 
 def adlar(bolumler, dil):
     """Cümle içinde: Satış ekranı, QR menü ve tanıtım sitesi"""
-    a = [M[dil][b] for b in BOLUMLER if b in bolumler]
+    a = [ad for b in BOLUMLER if b in bolumler for ad in M[dil][b].split(M[dil]['ve'])]  # iki "ve" yan yana gelmesin
     a[1:] = [x if x[1].isupper() else x[0].lower() + x[1:] for x in a[1:]]
     return a[0] if len(a) == 1 else ', '.join(a[:-1]) + M[dil]['ve'] + a[-1] if a else ''
 
@@ -473,7 +478,7 @@ def kisa_adlar(bolumler, dil):
     a, m = [b for b in BOLUMLER if b in bolumler], M[dil]
     if len(a) <= 2:
         return adlar(a, dil)
-    return m['ve_bolum'].format(m[a[0]], len(a) - 1)
+    return m['ve_bolum'].format(adlar(a[:1], dil).replace(m['ve'], ', '), len(a) - 1)
 
 
 def bolum_basligi(bolumler, dil, suruyor):
@@ -492,7 +497,7 @@ def cevir(metin, dil):
 
 
 def olay_listesi(olcum, duyurular, an, dil):
-    """Ölçülen kesintiler ve yazılan duyurular, tek biçimde: {basla, acik, baslik, asamalar, no}"""
+    """Ölçülen kesintiler ve yazılan duyurular, tek biçimde: {basla, son, acik, baslik, asamalar, no}"""
     m, hepsi = M[dil], []
     ekler = {}
     for d in duyurular:
@@ -507,7 +512,7 @@ def olay_listesi(olcum, duyurular, an, dil):
         if not acik:
             satir.append((o['bitti'], m['bitti'], k(m['belirsiz_c'] if o.get('belirsiz') else m['bitti_c'].format(sure(o['bitti'] - o['basladi'], dil)))))
         suren = [b for b, p in o['parcalar'].items() if p[1] is None]
-        hepsi.append({'no': o['no'], 'basla': o['basladi'], 'acik': acik, 'tur': 'olcum', 'bolumler': suren, 'son_asama': None,
+        hepsi.append({'no': o['no'], 'basla': o['basladi'], 'son': o['bitti'], 'acik': acik, 'tur': 'olcum', 'bolumler': suren, 'son_asama': None,
                       'baslik': k(bolum_basligi(suren or bolumler, dil, acik)), 'asamalar': satir})
     for d in duyurular:
         if d['tur'] == 'ek':
@@ -515,14 +520,14 @@ def olay_listesi(olcum, duyurular, an, dil):
         etki = ' ' + k(m['etkilenen'].format(adlar(d['bolumler'], dil))) if adlar(d['bolumler'], dil) else ''
         satir = [(a['an'], m['tamam' if d['tur'] == 'bakim' and a['asama'] == 'cozuldu' else a['asama']], cevir(a['metin'], dil)) for a in d['asamalar']]
         cozuldu = any(a['asama'] == 'cozuldu' for a in d['asamalar'])
-        acik = not cozuldu
+        acik, son = not cozuldu, d['asamalar'][-1]['an'] if d['asamalar'] else d['basla']
         if d['tur'] == 'bakim':
             aralik = f"{tarih_saat(d['basla'], dil)} – " + (saat if gun_adi(d['basla']) == gun_adi(d['bitis']) else tarih_saat)(d['bitis'], dil)
             satir.append((None, m['planli'], f"{k(aralik)}. {cevir(d['metin'], dil)}{etki}"))
-            acik = acik and an < d['bitis']
+            acik, son = acik and an < d['bitis'], d['bitis'] if acik else min(son, d['bitis'])
         else:
             satir[0] = (*satir[0][:2], satir[0][2] + etki)
-        hepsi.append({'no': d['no'], 'basla': d['basla'], 'acik': acik, 'tur': d['tur'], 'bolumler': d['bolumler'],
+        hepsi.append({'no': d['no'], 'basla': d['basla'], 'son': son, 'acik': acik, 'tur': d['tur'], 'bolumler': d['bolumler'],
                       'son_asama': d['asamalar'][-1]['asama'] if d['asamalar'] else None, 'baslik': cevir(d['baslik'], dil), 'asamalar': satir})
     for o in hepsi:
         o['asamalar'].sort(key=lambda s: s[0] or 0, reverse=True)
@@ -624,10 +629,15 @@ def govde(olcum, duyurular, dil):
             gunluk.setdefault(gun_adi(o['basla']), []).append(o)
     ilk = gun_adi(basi)
     son_gunler = [g for g in (gun_adi(gun_basi(bugun) + 3600 - i * GUN) for i in range(3)) if g >= ilk]
-    suren = {gun_adi(o['basla']) for o in olaylar if o['acik'] and o['basla'] <= an}
+
+    def gun_notu(g):
+        """O gün başlayan kapanmış olay yoksa ne yazılır? Olay başka günde yazılıysa ya da ölçüm yoksa "Olay yok" denmez."""
+        suren = {o['acik'] for o in olaylar if gun_adi(o['basla']) <= g and o['basla'] <= an and (o['acik'] or gun_adi(o['son']) >= g)}
+        olculdu = any(g in b['gunler'] for b in olcum['bolumler'].values())
+        return m['suren_ustte' if True in suren else 'onceki_gun' if suren else 'olay_yok' if olculdu else 'olcum_yok']
     sinir = gun_adi(gun_basi(bugun) - SAYFADA_GUN * GUN)
     for g in sorted({*son_gunler, *(g for g in gunluk if sinir < g <= bugun)}, reverse=True):
-        icerik = ''.join(f'<article><h3>{o["baslik"]}</h3>{asama_html(o, dil)}</article>' for o in gunluk.get(g, [])) or f'<p>{m["suren_ustte" if g in suren else "olay_yok"]}</p>'
+        icerik = ''.join(f'<article><h3>{o["baslik"]}</h3>{asama_html(o, dil)}</article>' for o in gunluk.get(g, [])) or f'<p>{gun_notu(g)}</p>'
         if g == ilk != bugun:
             icerik += f'<p class="ikinci">{m["kayit_basi"]}</p>'
         gecmis.append(f'<div class="gun"><span>{tarih(gun_basi(g), dil)}</span><div>{icerik}</div></div>')
@@ -1045,6 +1055,9 @@ def kur():
         an = time.time()
         calistir('systemctl', 'start', f'{AD}.service')
         gerek(bizim_sayfa() and SAYFA.stat().st_mtime >= an - 90, 'Ölçüm çalıştı ama sayfa oluşmadı')
+        # Hiçbirine ulaşılamıyorsa sorun büyük olasılıkla ölçümdedir: herkese yanlış kırmızı gösterilmesin.
+        gerek(not ilk or any(b['hal'] == 'iyi' for b in oku('olcum', olcum_gecerli, bos_olcum, False)['bolumler'].values()),
+              'Sunucu kendi dış adreslerinin hiçbirine ulaşamadı (roofpos.com, pos, app, menu, api)')
         calistir('systemctl', 'enable', '--now', f'{AD}.timer', f'{AD}-yenile.timer')
         calistir('systemctl', 'is-active', f'{AD}.timer', f'{AD}-yenile.timer')
         eski_kopyalar(ad, eski)
