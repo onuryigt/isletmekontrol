@@ -293,6 +293,7 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
   it('fiyat değişiminde açıklama zorunluluğu: ayar açıkken açıklamasız 422 NOTE_REQUIRED ve fiyat değişmez; açıklamayla değişir ve saklanır; kapalıyken istenmez', async () => {
     let t = await ticketWith(S(), [[kebapId, 1]]);
     const price = (unitPrice: number, extra: Record<string, unknown> = {}) => ({ type: 'PRICE_OVERRIDE', lineId: t.lines[0].id, unitPrice, reason: 'Pazarlık', ...extra });
+    expect((await cmd(S(), t, price(28_000, { reason: undefined }), 400)).code).toBe('POS_REASON_REQUIRED');
     await putSettings({ noteOnPriceChange: true });
     expect(await cmd(S(), t, price(28_000), 422)).toMatchObject({ code: 'NOTE_REQUIRED', kind: 'PRICE' });
     expect((await S().get(`/pos/tickets/${t.id}`).expect(200)).body).toMatchObject({ total: 30_000, version: t.version });

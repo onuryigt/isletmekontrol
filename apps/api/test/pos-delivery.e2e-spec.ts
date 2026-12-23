@@ -158,6 +158,24 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
     await a.post('/orders', a.order(), 400);
     await a.save('/settings', defaults.branch);
   });
+  it('otomatik servis paket türü seçiliyken paket siparişe eklenir, gel-ala eklenmez; seçili değilken pakete de eklenmez', async () => {
+    const auto = (serviceChargeAuto: boolean, types: string[]) => a.api.put('/pos/ops/policy').send({ businessId: a.businessId, serviceChargeType: serviceChargeAuto ? 'PERCENT' : 'NONE', serviceChargeValue: serviceChargeAuto ? 1000 : 0, serviceChargeAuto, serviceChargeOrderTypes: types, allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
+    // Ayrı müşteri: ortak müşterinin adres sınırı öteki testlere kalır.
+    await a.post('/customer', { ...a.customer, phone: '05000000077' });
+    const [c] = (await a.post('/customers', { query: '05000000077' })).body;
+    const address = { customerId: c.id, addressId: c.addresses[0].id };
+    const service = async (orderType: string) => {
+      const { ticketId } = (await a.post('/orders', a.order({ ...(orderType === 'DELIVERY' ? address : {}), orderType }))).body;
+      const t = (await a.t.get('/pos/tickets/' + ticketId).expect(200)).body;
+      return [t.orderType, t.serviceChargeTotal, t.total];
+    };
+    await auto(true, ['DELIVERY']);
+    expect(await service('DELIVERY')).toEqual(['DELIVERY', 1000, 11000]);
+    expect(await service('TAKEAWAY')).toEqual(['TAKEAWAY', 0, 10000]);
+    await auto(true, ['DINE_IN', 'TAKEAWAY']);
+    expect(await service('DELIVERY')).toEqual(['DELIVERY', 0, 10000]);
+    await auto(false, ['DINE_IN']);
+  });
   it('başka hesap adresi, siparişi, fiyatı, paneli ve çağrısı okunamaz veya değiştirilemez', async () => {
     const address = await a.address();
     const { id } = (await a.post('/orders', a.order(address))).body;

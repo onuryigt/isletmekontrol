@@ -395,6 +395,18 @@ describe('masa planı (POS-3)', () => {
     expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
   });
 
+  it('ayar değişince açık ekran yeni ayarı kendiliğinden uygular: başlangıç ekranı masalara dönünce masa planı açılır', async () => {
+    const live = liveChannel();
+    let cfg = cfgOf({ startPage: 'QUICK' });
+    renderPos(baseRoutes(cfg, () => floorOf([table({})]), { 'GET /pos/terminal/settings': () => cfg }), live);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+    await waitFor(() => expect(live.opened).toBe(1));
+    expect(screen.queryByRole('button', { name: /^Masa 1, Boş/ })).toBeNull();
+    cfg = cfgOf({ startPage: 'TABLES' });
+    live.push('settings', { type: 'settings' });
+    expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ }, { timeout: 2000 })).toBeInTheDocument();
+  });
+
   it('akış yokken (bağlantı kurulamıyor) "Bağlantı zayıf" görünür ve 5 sn yoklama yapılır', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

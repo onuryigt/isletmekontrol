@@ -370,6 +370,12 @@ describe('POS-4b kalem işlemleri', () => {
     await auto(['TAKEAWAY']);
     expect(await openTable(L(), 'M14', [[kebapId, 1]], 2)).toMatchObject({ orderType: 'DINE_IN', serviceCharge: null, serviceChargeTotal: 0, total: 30_000 });
     expect(await quick(L(), [[kebapId, 1]])).toMatchObject({ orderType: 'TAKEAWAY', serviceChargeTotal: 3_000, total: 33_000 });
+    // Sabit tutar ürün sayısıyla çoğalmaz; otomatik ekleme kapalıyken seçili türe de eklenmez.
+    const fixed = (serviceChargeAuto: boolean) => policy({ serviceChargeType: 'FIXED', serviceChargeValue: 1_500, serviceChargeAuto, serviceChargeOrderTypes: ['TAKEAWAY'] });
+    await fixed(true);
+    expect(await quick(L(), [[kebapId, 1], [cayId, 2]])).toMatchObject({ serviceChargeTotal: 1_500, total: 35_500 });
+    await fixed(false);
+    expect(await quick(L(), [[kebapId, 1]])).toMatchObject({ serviceCharge: null, serviceChargeTotal: 0, total: 30_000 });
     await policy({});
   });
 

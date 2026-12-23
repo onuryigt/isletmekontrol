@@ -268,6 +268,9 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
       const b = await make('Küçük paket');
       await api(kmgr).post('/stock/product-requests/merge').send({ ids: [a, b] }).expect(200);
       expect((await notesOf(bm, a))[un]).toBe('Beyaz un · Küçük paket');
+      // Aynı ürün ve birim tek satırda toplanır.
+      const sums = (await api(bm).get(`/stock/product-requests/${a}`).expect(200)).body.lines.map((l: any) => [l.productId, l.quantity]);
+      expect(sums).toEqual([[un, 2], [sut, 2]]);
       await api(kmgr).post(`/stock/product-requests/${a}/cancel`).send({}).expect(200);
     });
 
