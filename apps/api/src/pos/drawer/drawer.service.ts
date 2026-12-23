@@ -292,7 +292,8 @@ export class DrawerService {
     const { accountId, branchId } = ctx;
     const session = await active(tx, branchId);
     const now = new Date();
-    const p = await period(tx, site, now, session && query.scope !== 'branch' ? dayOf(session.businessDate) : undefined, query);
+    // Açık kasa varsa onun günü: süresi dolan kasada da kapatılacak gün okunur, takvim günü değil.
+    const p = await period(tx, site, now, session ? dayOf(session.businessDate) : undefined, query);
     const filter = query.scope === 'branch' ? query : { ...query, memberId: query.memberId ?? ctx.membershipId };
     if (!query.from && session && query.scope !== 'branch') {
       const handover = await tx.posCashMovement.findFirst({ where: { sessionId: session.id, kind: 'HANDOVER' }, orderBy: { createdAt: 'desc' } });

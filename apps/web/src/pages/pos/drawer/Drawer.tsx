@@ -110,6 +110,8 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
         const raw = k === '⌫' ? prev.slice(0,-1) : (prev === '0,00' ? '' : prev) + k;
         if ((focus.startsWith('coin') ? /^\d{0,6}$/ : /^-?\d{0,8}([,.]\d{0,2})?$/).test(raw)) set(focus, raw);
       }}>{k}</Button>)}
+    {/^(bank|mobile)/.test(focus) && <Button variant="outlined" aria-label={t('Eksi ya da artı yap', 'Toggle minus')} sx={{ minHeight: 46, fontSize: 19, gridColumn: '1 / -1' }}
+      onClick={() => { const prev = values[focus] ?? ''; set(focus, prev.startsWith('-') ? prev.slice(1) : '-' + prev); }}>±</Button>}
   </Box>;
   const expired = !!state?.session && state.till?.expired === true && state.till.businessDate === state.day;
   const view = state && !state.session && !['history','report'].includes(tab) ? 'cash' : tab;
@@ -180,8 +182,10 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
         {view === 'history' && <DrawerHistory currency={currency} rows={state.timeline} tz={state.timezone}/>}
         {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 236px' } }}>
           <Stack spacing={2}>
-            {view === 'cash' && (!s ? state.closed ? state.fiscalZ ? <ZReport currency={currency} z={state.fiscalZ}/> :
-              <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert> : <>
+            {view === 'cash' && (!s ? state.closed ? <>
+              {(!state.fiscalZ || state.fiscalZ.status === 'NOT_CONFIGURED') && <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert>}
+              {state.fiscalZ && <ZReport currency={currency} z={state.fiscalZ}/>}
+            </> : <>
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
               {input('opening', amountLabel(t('Açılış tutarı', 'Opening amount')))}
               {state.suggested !== null && <Alert severity={decimal(state.suggested) === values.opening ? 'info' : 'warning'}>

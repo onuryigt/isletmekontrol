@@ -580,6 +580,7 @@ export class ClosingsService {
       const countedCash = denominations.length ? denominationTotal(denominations) : dto.countedCash!;
       if (dto.carryOver > countedCash) throw new BadRequestException('Devreden kasa, sayılan nakitten büyük olamaz.');
 
+      const { seesSystem } = this.perms(access, branch);
       const byId = new Map(d.lines.map((l) => [l.id, l]));
       const declaredOf = new Map<string, number>();
       for (const l of dto.lines) {
@@ -587,7 +588,8 @@ export class ClosingsService {
         if (!def) throw new BadRequestException('Ödeme kalemi bu işletmeye ait değil ya da arşivlenmiş.');
         if (def.kind === 'CASH') throw new BadRequestException('Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.');
         if (declaredOf.has(l.lineId)) throw new BadRequestException('Aynı ödeme kalemi iki kez gönderildi.');
-        if (l.declared < 0 && !(posSnapshot(existing) && l.declared === def.declared)) throw new BadRequestException('Kalem beyanı eksi olamaz.');
+        // Önceki günün iadesi kalemi eksiye düşürür: kayıttaki tutar ya da sistem tutarını görenin yazdığı, sistemdekiyle aynı tutar kabul edilir.
+        if (l.declared < 0 && l.declared !== def.declared && !(seesSystem && l.declared === d.system?.byLine.get(l.lineId))) throw new BadRequestException('Kalem beyanı eksi olamaz.');
         declaredOf.set(l.lineId, l.declared);
       }
       // Arşivlenmiş kalem yalnızca daha önce beyan edildiyse ve hâlâ tutarı varsa saklanır.

@@ -122,14 +122,16 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const countedKurus = mode === 'grid' ? denominationTotal(counts) : (kurusOf(counted) ?? 0);
   const openingKurus = kurusOf(opening) ?? 0;
   const carryKurus = kurusOf(carry) ?? 0;
-  // Eksi beyan yalnız kayıttaki tutar aynen duruyorsa geçerlidir; yenisi girilemez (sunucu da kabul etmez).
+  const recorded = new Map((c?.lines ?? []).map((l) => [l.lineId, l]));
+  // Eksi beyan (önceki günün iadesi) yalnız kayıttaki tutarla ya da sistem tutarıyla aynıysa geçerlidir; sunucu da öyle bakar.
+  // Kapanış henüz kaydedilmediyse kalemin sistem tutarı burada bilinmez, kararı sunucu verir.
   const lineAmount = (l: (typeof otherLines)[number]) => {
     const v = signedKurusOf(declared[l.lineId] ?? '');
-    return v !== null && v < 0 && v !== l.declared ? null : v;
+    const known = v === null || v >= 0 || v === l.declared || (p.seesSystem && (!c || v === recorded.get(l.lineId)?.system));
+    return known ? v : null;
   };
   const lineKurus = otherLines.map((l) => lineAmount(l) ?? 0);
   const summary = closingSummary({ openingFloat: openingKurus + (c?.cashAdjustment ?? 0), countedCash: countedKurus, carryOver: carryKurus, cashExpenses: form.cashExpensesTotal, otherLines: lineKurus });
-  const recorded = new Map((c?.lines ?? []).map((l) => [l.lineId, l]));
   // Tutar değiştirilince kalemi artık bir kişi beyan etmiştir; sayılmadı işareti kalkar.
   const lineUndeclared = otherLines.map((l, i) => {
     const r = recorded.get(l.lineId);

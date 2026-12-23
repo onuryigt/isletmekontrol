@@ -135,6 +135,12 @@ describe('günler arası adisyon tahsilatı', () => {
     const table = await pay(await ticket('kebap'), 'cash', 10_000);
     await moveBack(3);
     expect((await pay(table, 'card')).status).toBe('PAID');
+    // Gün sonu bekleyen kasanın şube raporu, takvim gününü değil kapatılacak günü gösterir.
+    const x = (await M().get('/pos/reports/x?scope=branch').expect(200)).body;
+    const state = (await M().get('/pos/day-end').expect(200)).body;
+    expect(state.till.expired).toBe(true);
+    expect([x.from, x.to]).toEqual([state.from, state.to]);
+    expect(x.paymentBreakdown.rows).toEqual([{ kind: 'CASH', name: 'Nakit', gross: 10_000, refunded: 0 }]);
     expect(await end({ cash: 10_000 })).toMatchObject({ totalDiff: 0, carriedTickets: 0, z: { total: 0 } });
     await open();
     expect(await end({ cash: 0, card: 20_000 })).toMatchObject({ totalDiff: 0, z: { total: 30_000 } });
@@ -212,6 +218,30 @@ describe('günler arası adisyon tahsilatı', () => {
     // Gönderilmiş eski kapanışta açıklama yoktur; okuma değişmez.
     await k.db.query(`UPDATE cash_closings SET system_snapshot=system_snapshot-'carriedCollections' WHERE id=$1`, [sent.id]);
     expect(await diffs(1)).toBe(10_000);
+  });
+
+  it('kasa açılmayan günde önceki günün kart iadesi: panelden girilen eksi tutar sistemdekiyle aynıysa kabul edilir', async () => {
+    await setup('Kartlı iade');
+    const sale = await pay(await ticket('tatli'), 'card');
+    await moveBack(4);
+    const table = await pay(await ticket('kebap'), 'card', 3_000);
+    await pay(await ticket('cay'), 'card');
+    await k.kit.cmd(M(), sale, { type: 'REFUND', reason: 'Ürün hatalı', restock: false });
+    await moveBack(1);
+    expect((await pay(table, 'card')).status).toBe('PAID');
+    const before = await form(1);
+    expect(before).toMatchObject({ system: { total: -8_000 }, carriedCollections: { total: 3_000 } });
+    const card = before.lines.find((l: any) => l.kind === 'CARD').lineId;
+    const put = (api: ReturnType<typeof panel>, declared: number, submit = false) => api.put('/finance/closings').send({ branchId: k.A.branchId, businessDate: day(1),
+      openingFloat: 0, countedCash: 0, carryOver: 0, lines: [{ lineId: card, declared }], submit, acknowledgeWarnings: true });
+    await put(panel(), -4_000).expect(400);
+    // Sistem tutarını görmeyen kişiye eksi tutarın doğru olup olmadığı söylenmez.
+    const clerk = k.kit.api(await k.kit.invite('Vardiya Sorumlusu', [{ branchId: k.A.branchId }], 'Kapanış Giren'));
+    await put(clerk, -5_000).expect(400);
+    expect((await put(panel(), -5_000).expect(200)).body).toMatchObject({ status: 'DRAFT', declaredTotal: -5_000, totalDiff: 0, verdict: 'OK' });
+    // Yöneticinin yazdığı tutarı değiştirmeden gönderebilir.
+    expect((await put(clerk, -5_000, true).expect(200)).body).toMatchObject({ status: 'SUBMITTED', declaredTotal: -5_000, totalDiff: null });
+    expect(await diffs(1)).toBe(0);
   });
 
   it('gün bitmeden gönderilen panel kapanışı düzeltilince sonradan alınan kısmi ödeme de sayılır', async () => {
@@ -311,6 +341,12 @@ describe('günler arası adisyon tahsilatı', () => {
       countedCash: 9_700, carryOver: 0, note: 'Sayımda eksik', submit: true, acknowledgeWarnings: true, lines });
     const others = closing.lines.filter((l: any) => l.kind !== 'CASH');
     await send(others.map((l: any) => ({ lineId: l.lineId, declared: l.name === 'Garanti POS' ? -4_999 : l.declared }))).expect(400);
+    // Yanlışlıkla 0 kaydedilen kalem sistemdeki eksi tutara geri döndürülebilir.
+    const garanti = (declared: number, submit: boolean) => panel().put('/finance/closings').send({ branchId: k.A.branchId, businessDate: day(3), openingFloat: 0, countedCash: 9_700, carryOver: 0,
+      submit, acknowledgeWarnings: true, lines: others.map((l: any) => ({ lineId: l.lineId, declared: l.name === 'Garanti POS' ? declared : l.declared })) });
+    expect((await garanti(0, false).expect(200)).body).toMatchObject({ status: 'REOPENED', totalDiff: 4_700 });
+    await garanti(-4_999, false).expect(400);
+    check((await garanti(-5_000, false).expect(200)).body);
     check((await send(others.map((l: any) => ({ lineId: l.lineId, declared: l.declared }))).expect(200)).body);
     const text = mail().sent.slice(before).find(m => m.to === k.A.email)!.text;
     for (const [label, amount] of [['Garanti POS', -5_000], ['Yemek kartı', 10_000], ['Cari hesap', -2_000], ['Beyan toplamı', 12_700], ['Beyanın sayılmayan kısmı', 8_000],

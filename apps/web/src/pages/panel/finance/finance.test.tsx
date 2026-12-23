@@ -729,4 +729,37 @@ describe('Günler arası adisyon tahsilatı', () => {
     expect(await within(dialog).findByText('Garanti POS için geçerli bir tutar girin.')).toBeInTheDocument();
     expect(api.find('PUT', '/finance/closings')).toHaveLength(1);
   });
+
+  it.each([['kayıtta 0', 0, -5050, true], ['kayıtta 0, sistemden farklı', 0, -5000, false], ['kapanış henüz yok', null, -5050, true]] as const)(
+    'önceki günün iadesi için eksi beyan: %s', async (_, saved, typed, sent) => {
+      const user = userEvent.setup();
+      const line = (declared: number, system: number | null) => ({ lineId: 'l-bank', name: 'Garanti POS', kind: 'CARD' as const, kindLabel: 'Kart', archived: false, declared, system, undeclared: 0, diff: null });
+      const system = { ...closing().system!, total: -5050 };
+      const record = saved === null ? null : closing({ openingFloat: 0, countedCash: 0, carryOver: 0, cashExpenses: 0, denominations: [], lines: [line(saved, -5050)], system });
+      const { api } = renderApp('/panel/finans/kasa-kapanisi', {
+        ...signedIn,
+        routes: {
+          ...baseRoutes(financeAccess()),
+          'GET /finance/closings': closingList(approverPerms, true),
+          'GET /finance/closings/form': form({ closing: record, lines: [line(saved ?? 0, null)], system, cashExpenses: [], cashExpensesTotal: 0, permissions: { ...approverPerms, canWrite: true } }),
+          'PUT /finance/closings': closing(),
+        },
+      });
+      await user.click(within(await screen.findByRole('table', { name: 'Kasa kapanışları' })).getByRole('button', { name: /12 Ara 2026 kapanışını aç/ }));
+      const dialog = await screen.findByRole('dialog', { name: /Kasa kapanışı: Kadıköy/ });
+      if (saved === null) {
+        await user.click(within(dialog).getByRole('button', { name: 'Toplam tutar' }));
+        await user.clear(within(dialog).getByLabelText('Açılış kasası'));
+        await user.clear(within(dialog).getByLabelText('Yarına kasada bırakılan'));
+      }
+      const bank = within(dialog).getByLabelText('Garanti POS');
+      await user.clear(bank);
+      await user.type(bank, fmtMoney(typed).replace(/[^\d,-]/g, ''));
+      await user.click(within(dialog).getByRole('button', { name: saved === null ? 'Taslak kaydet' : 'Değişiklikleri kaydet' }));
+      if (sent) await waitFor(() => expect(api.find('PUT', '/finance/closings')[0]?.body).toMatchObject({ lines: [{ lineId: 'l-bank', declared: typed }] }));
+      else {
+        expect(await within(dialog).findByText('Garanti POS için geçerli bir tutar girin.')).toBeInTheDocument();
+        expect(api.find('PUT', '/finance/closings')).toHaveLength(0);
+      }
+    });
 });
