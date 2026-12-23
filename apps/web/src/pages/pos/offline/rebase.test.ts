@@ -88,6 +88,10 @@ describe('yeniden uygulama kuralları (rebase, §3)', () => {
 
 describe('ödeme çakışması (POS-10b)', () => {
   const pay = { type: 'PAY', paymentMethodId: 'pm-cash', amount: 2000, mode: 'AMOUNT', tendered: 2000, expectedRemaining: 2000 } as const;
+  it('hesap başka kasada kapanmışsa "bulunamadı" değil "kapandı" yazar (sunucu sürüm farkı bildirse de)', () => {
+    const d = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'TICKET_VERSION', { ticket: { ...ticket(), status: 'PAID' } }), opts);
+    expect(d).toMatchObject({ action: 'conflict', conflict: { message: expect.stringContaining('başka cihazda kapandı'), pay: { closed: true } } });
+  });
   const open = (total: number, paidTotal = 0) => ({ id: 't1', number: 12, version: 7, status: 'OPEN', total, paidTotal, lines: [] }) as unknown as Ticket;
   const money = (k: number) => `${(k / 100).toFixed(2)} ₺`;
 

@@ -235,7 +235,7 @@ function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpErro
   if (err.code === 'DAY_CLOSED') return conflict('Ödeme işlenemedi: bu iş günü kapandı (gün sonu alındı). Alınan nakit kasa farkı olarak yazılır.', diffs);
   if (err.code === 'POS_PENDING_COURSES') return conflict('Ödeme işlenemedi: adisyonda bekleyen marş var. Marşı gönderin ya da atlayın, sonra yeniden deneyin.', ['retry', ...diffs]);
   if (err.status === 403 && err.code && TRANSIENT_403.has(err.code)) return conflict(err.message || 'Sunucu şu an ödemeyi kabul etmiyor.', ['retry', ...diffs]);
-  if (closed) return conflict(err.code === 'TICKET_CLOSED' ? 'Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı ya da iptal edildi.' : 'Ödeme işlenemedi: adisyon sunucuda bulunamadı.', diffs);
+  if (closed) return conflict(err.code === 'TICKET_CLOSED' || ticket ? 'Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı ya da iptal edildi.' : 'Ödeme işlenemedi: adisyon sunucuda bulunamadı.', diffs);
   if (err.code === 'POS_OFFLINE_PAY_STALE' || err.code === 'PAYMENT_EXCEEDS_REMAINING') {
     if (remaining === 0) return conflict('Ödeme işlenemedi: adisyonun kalanı bu arada başka cihazda ödendi.', diffs);
     const changed = pay.expectedRemaining !== null && remaining !== null && pay.expectedRemaining !== remaining ? 'Adisyon bu arada başka cihazda değişti.' : 'Alınan tutar adisyonun kalanından fazla.';

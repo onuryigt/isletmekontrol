@@ -23,7 +23,7 @@ it('başka kasanın kapattığı hesap canlı bildirimle listeden düşer, kesin
     if (!String(input).endsWith('/pos/stream') || srv.net.down) return srv.fetchImpl(input, init);
     return new Response(new ReadableStream<Uint8Array>({ start: (c) => { akis = c; } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
   }) as typeof fetch;
-  renderPos({ ...srv, fetchImpl }, { signedIn: true });
+  renderPos(Object.assign(srv, { fetchImpl }), { signedIn: true });
   await screen.findByRole('button', { name: 'Bekleyenler (1)' }, { timeout: 20_000 });
   await waitFor(() => expect(akis).toBeTruthy());
 
