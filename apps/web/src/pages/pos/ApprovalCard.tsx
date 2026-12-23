@@ -5,17 +5,19 @@ import { errorText } from '../../components/common';
 import { fmtMoney } from '../../lib/format';
 import { countdownText } from '../../lib/posPanel';
 import { actions, channels, dailyText, type Decide, failures, type RequestRow, states, waitingForVoid, waitText } from './approvals';
-import { useLanguage } from './terminalLanguage';
+import { tx } from '../../i18n';
+import { useSharedLocale, useSharedText } from './terminalLanguage';
 import { useClock } from './hooks';
 
 const paymentStates: Record<string, string> = {
-  SUCCESS: 'Alındı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING: 'Bekliyor', PENDING_DEVICE_VOID: states.WAITING_POS,
+  SUCCESS: tx('Alındı'), FAILED: tx('Başarısız'), VOIDED: tx('Silindi'), PENDING: tx('Bekliyor'), PENDING_DEVICE_VOID: states.WAITING_POS,
 };
 
 export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withdraw, pin }: {
   row: RequestRow; decide: Decide; expanded: boolean; onToggle(): void; cancel?: boolean; withdraw?(): Promise<void>; pin?(): void;
 }) {
-  const { t } = useLanguage();
+  const t = useSharedText();
+  const locale = useSharedLocale();
   const s = r.snapshot;
   const pointsBack = r.action === 'REFUND' && !!s?.payments.some(p => p.kind === 'LOYALTY' && p.requestedRefund);
   const now = useClock().getTime();
@@ -28,7 +30,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   const [error, setError] = useState('');
   const pending = r.decision === 'PENDING';
   const expired = pending && Date.parse(r.expiresAt) <= now;
-  const time = (date?: string) => date ? new Date(date).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }) : '';
+  const time = (date?: string) => date ? new Date(date).toLocaleString(locale, { timeZone: 'Europe/Istanbul' }) : '';
   async function send(decision: string) {
     setBusy(true);
     setError('');
@@ -40,51 +42,51 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   }
   return <Stack component="article" spacing={1} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', overflowWrap: 'anywhere' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
-      <Typography fontWeight={700}>{actions[r.action]} · {fmtMoney(r.amount)}{pointsBack && ` (${t('puan dahil', 'points included')})`}</Typography>
-      <Chip color={expired || r.failureCode ? 'error' : pending ? 'warning' : 'default'} label={expired ? states.EXPIRED : states[r.decision]} />
+      <Typography fontWeight={700}>{t(actions[r.action])} · {fmtMoney(r.amount)}{pointsBack && ` (${t('puan dahil', 'points included')})`}</Typography>
+      <Chip color={expired || r.failureCode ? 'error' : pending ? 'warning' : 'default'} label={t(expired ? states.EXPIRED : states[r.decision] ?? '')} />
     </Stack>
-    {waitingForVoid(r) && <Chip label={states.WAITING_POS} />}
-    {r.result && <Alert severity={r.failureCode ? 'error' : 'success'}>{states[r.result]} {r.failureCode && failures[r.failureCode]}</Alert>}
-    {r.action === 'REFUND' && r.decision === 'APPROVED' && !r.failureCode && <Chip label={r.result ? 'İade izni verildi' : 'İade sonucu bekleniyor'} />}
+    {waitingForVoid(r) && <Chip label={t(states.WAITING_POS)} />}
+    {r.result && <Alert severity={r.failureCode ? 'error' : 'success'}>{t(states[r.result] ?? '')} {r.failureCode && t(failures[r.failureCode] ?? '')}</Alert>}
+    {r.action === 'REFUND' && r.decision === 'APPROVED' && !r.failureCode && <Chip label={r.result ? t('İade izni verildi') : t('İade sonucu bekleniyor')} />}
     {s && <Typography>{s.branchName} · {s.tableName || s.terminalName} · #{s.number}</Typography>}
     <Typography variant="body2">{r.summary}</Typography>
     <Typography variant="body2" color="text.secondary">{r.requesterName} · {time(r.createdAt)}</Typography>
     {pending && !expired && r.waitedSeconds != null && <Stack direction="row" spacing={1} alignItems="center">
-      <Chip size="small" color={r.longWait ? 'error' : 'default'} variant={r.longWait ? 'filled' : 'outlined'} label={waitText(r.waitedSeconds, now - loadedAt)} />
-      {r.longWait && <Typography variant="body2" color="error.main" fontWeight={600}>Uzun süredir bekliyor</Typography>}
+      <Chip size="small" color={r.longWait ? 'error' : 'default'} variant={r.longWait ? 'filled' : 'outlined'} label={waitText(r.waitedSeconds, now - loadedAt, t)} />
+      {r.longWait && <Typography variant="body2" color="error.main" fontWeight={600}>{t('Uzun süredir bekliyor')}</Typography>}
     </Stack>}
     {pending && !expired && <Typography color="warning.main" fontWeight={600}>
-      {r.smsSentAt ? 'SMS gönderildi' : r.scheduled ? 'Zamanlanmış onay bekliyor' : 'Onay bekliyor'} · {countdownText(r.expiresAt, now)}
-      {r.smsAt && !r.smsSentAt && r.smsAt !== r.expiresAt && ' · SMS yedeği ' + countdownText(r.smsAt, now)}
+      {r.smsSentAt ? t('SMS gönderildi') : r.scheduled ? t('Zamanlanmış onay bekliyor') : t('Onay bekliyor')} · {countdownText(r.expiresAt, now)}
+      {r.smsAt && !r.smsSentAt && r.smsAt !== r.expiresAt && ' · ' + t('SMS yedeği') + ' ' + countdownText(r.smsAt, now)}
     </Typography>}
     {s && <Button sx={{ minHeight: 48 }} aria-expanded={expanded} onClick={onToggle}>{expanded ? t('Ayrıntıyı kapat', 'Hide details') : t('Talep ayrıntısı', 'Request details')}</Button>}
     {expanded && s && <>
       {s.suspicious && <Alert severity="warning">{t('Şüpheli işlem', 'Suspicious transaction')}</Alert>}
-      <Typography>Talep anı · sürüm {s.version} · {fmtMoney(s.total)}</Typography>
+      <Typography>{t('Talep anı')} · {t('sürüm {n}', { n: s.version })} · {fmtMoney(s.total)}</Typography>
       {(s.targetTable || s.targetNumber) && <Typography fontWeight={600}>
-        Hedef · {s.targetTable} {s.targetNumber && `#${s.targetNumber} · sürüm ${s.targetVersion} · ${fmtMoney(s.targetTotal ?? 0)}`}
+        {t('Hedef')} · {s.targetTable} {s.targetNumber && `#${s.targetNumber} · ${t('sürüm {n}', { n: s.targetVersion ?? '' })} · ${fmtMoney(s.targetTotal ?? 0)}`}
       </Typography>}
       {s.lines.map(l => <Box key={l.id} sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: l.selected ? 700 : 400 }}>
-        <span>{l.quantity} × {l.name}{!!l.requestedQuantity && ` · İstenen ${l.requestedQuantity}`}{!!l.refundedQuantity && ` · İade edilen ${l.refundedQuantity}`}</span><span>{fmtMoney(l.unitPrice)}</span>
+        <span>{l.quantity} × {l.name}{!!l.requestedQuantity && ` · ${t('İstenen')} ${l.requestedQuantity}`}{!!l.refundedQuantity && ` · ${t('İade edilen')} ${l.refundedQuantity}`}</span><span>{fmtMoney(l.unitPrice)}</span>
       </Box>)}
-      <Typography>Adisyon indirimi {fmtMoney(s.discountTotal)}</Typography>
-      {s.paid != null && <Typography>Ödenen {fmtMoney(s.paid)} · Bekleyen {fmtMoney(s.pending ?? 0)}</Typography>}
+      <Typography>{t('Adisyon indirimi')} {fmtMoney(s.discountTotal)}</Typography>
+      {s.paid != null && <Typography>{t('Ödenen')} {fmtMoney(s.paid)} · {t('Bekleyen')} {fmtMoney(s.pending ?? 0)}</Typography>}
       {s.payments.map(p => <Typography key={p.id} fontWeight={p.selected ? 700 : 400}>
-        {p.selected && 'Seçilen ödeme · '}{p.name} · {fmtMoney(p.amount)}
-        {p.status && ' · ' + (paymentStates[p.status] ?? p.status)}{!!p.refunded && ' · İade ' + fmtMoney(p.refunded)}
-        {!!p.requestedRefund && ` · ${p.kind === 'LOYALTY' ? t('Puan olarak dönecek', 'Returned as points') : 'İade talebi'} ` + fmtMoney(p.requestedRefund)}
+        {p.selected && t('Seçilen ödeme') + ' · '}{p.name} · {fmtMoney(p.amount)}
+        {p.status && ' · ' + t(paymentStates[p.status] ?? p.status)}{!!p.refunded && ' · ' + t('İade') + ' ' + fmtMoney(p.refunded)}
+        {!!p.requestedRefund && ' · ' + (p.kind === 'LOYALTY' ? t('Puan olarak dönecek', 'Returned as points') : t('İade talebi')) + ' ' + fmtMoney(p.requestedRefund)}
       </Typography>)}
       {r.action === 'REFUND' && s.refundable != null && <Alert severity="info">
-        İade edilebilir {fmtMoney(s.refundable)} · Önceki iade {fmtMoney(s.refunded ?? 0)} · {s.restock ? 'Stoğa dönecek' : 'Stoğa dönmeyecek'}
+        {t('İade edilebilir')} {fmtMoney(s.refundable)} · {t('Önceki iade')} {fmtMoney(s.refunded ?? 0)} · {s.restock ? t('Stoğa dönecek') : t('Stoğa dönmeyecek')}
       </Alert>}
-      {s.unitPrice != null && <Typography>Yeni birim fiyat {fmtMoney(s.unitPrice)}</Typography>}
-      {s.discountValue != null && <Typography>İstenen indirim {s.discountType === 'PERCENT' ? '%' + s.discountValue / 100 : fmtMoney(s.discountValue)}</Typography>}
+      {s.unitPrice != null && <Typography>{t('Yeni birim fiyat')} {fmtMoney(s.unitPrice)}</Typography>}
+      {s.discountValue != null && <Typography>{t('İstenen indirim')} {s.discountType === 'PERCENT' ? '%' + s.discountValue / 100 : fmtMoney(s.discountValue)}</Typography>}
       <Typography>{[s.reason, s.note].filter(Boolean).join(' · ')}</Typography>
-      <Typography variant="body2">Bugünkü iptal ve zayi · {dailyText(s.voids)}<br />Bugünkü ikram · {dailyText(s.treats)}</Typography>
-      {r.decidedAt && <Typography>{r.decidedName} · {channels[r.decidedVia ?? '']} · {time(r.decidedAt)}<br />{r.decisionNote}</Typography>}
+      <Typography variant="body2">{t('Bugünkü iptal ve zayi')} · {dailyText(s.voids, t)}<br />{t('Bugünkü ikram')} · {dailyText(s.treats, t)}</Typography>
+      {r.decidedAt && <Typography>{r.decidedName} · {t(channels[r.decidedVia ?? ''] ?? '')} · {time(r.decidedAt)}<br />{r.decisionNote}</Typography>}
       {pending && !expired && r.canDecide && <>
         <NoteKeyboard value={note} onChange={setNote} label={t('Karar notu', 'Decision note')} maxLength={500} disabled={busy}>
-          <TextField label={t('Karar notu', 'Decision note')} value={note} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 500 }} helperText={r.action === 'WASTE' ? 'Zayi onayında zorunlu' : note.length + ' / 500'} />
+          <TextField label={t('Karar notu', 'Decision note')} value={note} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 500 }} helperText={r.action === 'WASTE' ? t('Zayi onayında zorunlu') : note.length + ' / 500'} />
         </NoteKeyboard>
         <Stack direction="row" spacing={1}>
           <Button disabled={busy || (r.action === 'WASTE' && !note.trim())} fullWidth variant="contained" sx={{ minHeight: 48 }} onClick={() => void send('APPROVED')}>{t('Onayla', 'Approve')}</Button>

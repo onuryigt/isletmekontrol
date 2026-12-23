@@ -39,7 +39,7 @@ const sozluk: Record<string, string> = {
   "Adisyon": "Счёт гостя",
   "Adisyon açık değil.": "Счёт гостя не открыт.",
   "Adisyon başka bir işlemle değişti; güncel hali yüklendi.": "Счёт гостя изменён другой операцией; загружена актуальная версия.",
-  "Adisyon bu ödemeden sonra başka cihazda değişti: kalan {remaining}, cihazda {expectedRemaining} görünüyordu.": "После этого платежа счёт гостя изменился на другом устройстве: остаток {remaining}, на устройстве отображалось {expectedRemaining}.",
+  "Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.": "Платёж не записан: по счёту осталось {remaining}, на устройстве отображалось {expectedRemaining}.",
   "Adisyon bu şubede değil.": "Счёт гостя не относится к этому филиалу.",
   "Adisyon bulunamadı.": "Счёт гостя не найден.",
   "Adisyon kapandı.": "Счёт гостя закрыт.",

@@ -9,6 +9,7 @@ import { buildXlsx } from '../../timesheet/xlsx';
 import type { CustomerDto } from './delivery.dto';
 import { connectionId, Scope } from './drivers';
 import { settings } from './settings';
+import { foldTr } from '../../db/tr-search';
 
 export function phoneOf(raw: string) {
   const number = normalizeMobile(raw);
@@ -31,7 +32,7 @@ export async function customers(tx: Tx, s: Scope, query = '', all = false) {
   const list = rows.map(({ id, name, kind, phoneCipher, addresses }) => ({
     id, name, kind, phone: openConnectionSecret<string>(connectionId(s, id), phoneCipher),
     addresses: addresses.map(a => ({ id: a.id, address: a.address, note: a.note, location: a.location, expiresAt: a.expiresAt, label: a.label, contact: addressContact(s, a) })),
-  })).filter(c => number || (digits && c.phone.includes(digits)) || [c.name, c.kind].some(v => v.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr'))));
+  })).filter(c => number || (digits && c.phone.includes(digits)) || [c.name, c.kind].some(v => foldTr(v).includes(foldTr(q))));
   if (all) return list;
   const result = list.slice(0, 30);
   const orders = await tx.posDelivery.findMany({

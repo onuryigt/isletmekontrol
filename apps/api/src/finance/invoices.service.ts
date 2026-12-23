@@ -74,6 +74,7 @@ import {
 import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { invoiceKindL } from './finance-i18n';
+import { escapeLike, trContains } from '../db/tr-search';
 
 /** 50. aşama: depo transferinden oluşan belge yalnızca transferden yönetilir. */
 const TRANSFER_LOCKED = tmsg('Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.');
@@ -263,7 +264,6 @@ export class InvoicesService {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
     const tagged = q.tagId ? await invoicesWithTag(tx, q.tagId) : null;
-    const contains = term ? { contains: term, mode: 'insensitive' as const } : undefined;
     return {
       branchId: { in: branchIds },
       deletedAt: null,
@@ -272,14 +272,14 @@ export class InvoicesService {
       ...(q.status === 'UNAPPROVED' ? { status: { in: ['DRAFT', 'PENDING', 'REJECTED'] } } : q.status ? { status: q.status } : {}),
       ...(q.partyId ? { partyId: q.partyId } : {}),
       ...(tagged ? { id: { in: tagged } } : {}),
-      ...(contains
+      ...(term
         ? {
             OR: [
-              { documentNo: contains },
-              { description: contains },
-              { party: { name: contains } },
-              { counterBranch: { name: contains } },
-              { lines: { some: { productName: contains } } },
+              trContains('documentNo', term),
+              trContains('description', term),
+              { party: trContains('name', term) },
+              { counterBranch: trContains('name', term) },
+              { lines: { some: trContains('productName', term) } },
             ],
           }
         : {}),
@@ -683,7 +683,7 @@ export class InvoicesService {
       where: {
         businessId: o.businessId,
         kind: o.kind,
-        documentNo: { equals: o.documentNo, mode: 'insensitive' },
+        documentNo: { equals: escapeLike(o.documentNo), mode: 'insensitive' },
         partyId: o.partyId,
         counterBranchId: o.counterBranchId,
         deletedAt: null,

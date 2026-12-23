@@ -40,6 +40,7 @@ import { countReceipt, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-s
 import type { ReceiveTransferDto } from './stock-shipping.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const STATUS_LABEL = { IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal' } as const;
@@ -674,7 +675,7 @@ export class StockTransfersService {
       transferDate: { gte: range.from, lte: range.to },
       ...(q.status ? { status: q.status } : {}),
       ...(q.direction ? side(q.direction) : { OR: [side('OUT'), side('IN')] }),
-      ...(text ? { AND: [{ OR: [{ documentNo: { contains: text, mode: 'insensitive' } }, { note: { contains: text, mode: 'insensitive' } }, { lines: { some: { product: { name: { contains: text, mode: 'insensitive' } } } } }] }] } : {}),
+      ...(text ? { AND: [{ OR: [trContains('documentNo', text), trContains('note', text), { lines: { some: { product: trContains('name', text) } } }] }] } : {}),
     };
     return { where, branches, range };
   }

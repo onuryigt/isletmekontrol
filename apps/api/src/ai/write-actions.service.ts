@@ -41,6 +41,7 @@ import {
 } from './write-tools';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import { trContains } from '../db/tr-search';
 
 export interface WriteToolOutput {
   text: string;
@@ -273,7 +274,7 @@ export class AiWriteActionsService {
     return this.db.run(access, async (tx) => {
       if (tur === 'sube') {
         const rows = await tx.branch.findMany({
-          where: { archivedAt: null, ...(ara ? { name: { contains: ara, mode: 'insensitive' } } : {}) },
+          where: { archivedAt: null, ...(ara ? trContains('name', ara) : {}) },
           select: { id: true, name: true, businessId: true, business: { select: { name: true } } },
           orderBy: { name: 'asc' },
           take: 200,
@@ -291,7 +292,7 @@ export class AiWriteActionsService {
           where: {
             archivedAt: null,
             ...(all ? {} : { businessId: { in: ids } }),
-            ...(ara ? { OR: [{ name: { contains: ara, mode: 'insensitive' } }, { taxId: ara }] } : {}),
+            ...(ara ? { OR: [trContains('name', ara), { taxId: ara }] } : {}),
           },
           select: { id: true, name: true, businessId: true, isSupplier: true, isCustomer: true, taxId: true },
           orderBy: { name: 'asc' },
@@ -308,7 +309,7 @@ export class AiWriteActionsService {
       if (tur === 'personel') {
         if (!access.has('SHIFT_MANAGE')) throw new WriteInputError('Personel arama yetkiniz yok.');
         const rows = await tx.membership.findMany({
-          where: { status: 'ACTIVE', ...(ara ? { user: { fullName: { contains: ara, mode: 'insensitive' } } } : {}) },
+          where: { status: 'ACTIVE', ...(ara ? { user: trContains('fullName', ara) } : {}) },
           select: { id: true, user: { select: { fullName: true } } },
           orderBy: { user: { fullName: 'asc' } },
           take: 20,

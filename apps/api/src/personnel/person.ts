@@ -10,6 +10,7 @@ import type { Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
 import { isoDay, seniority, seniorityText } from './validators';
+import { foldTr } from '../db/tr-search';
 
 export const DEFAULT_TZ = 'Europe/Istanbul';
 
@@ -129,14 +130,14 @@ export function personView(ctx: PersonCtx, today: string) {
   };
 }
 
-/** Arama: ad, e-posta ve telefon içinde, Türkçe büyük/küçük harf duyarsız. */
+/** Arama: ad, e-posta ve telefon içinde, ortak arama kuralıyla (`foldTr`). */
 export function matchesQuery(m: { user: { fullName: string; email: string; phone: string | null } }, q: string): boolean {
-  const needle = q.trim().toLocaleLowerCase('tr');
+  const needle = foldTr(q);
   if (!needle) return true;
   const digits = needle.replace(/\D+/g, '');
   return (
-    m.user.fullName.toLocaleLowerCase('tr').includes(needle) ||
-    m.user.email.toLocaleLowerCase('tr').includes(needle) ||
+    foldTr(m.user.fullName).includes(needle) ||
+    foldTr(m.user.email).includes(needle) ||
     (digits.length >= 3 && !!m.user.phone && m.user.phone.replace(/\D+/g, '').includes(digits))
   );
 }

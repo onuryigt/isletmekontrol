@@ -69,6 +69,23 @@ describe('giriş', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/hesaplar');
   });
 
+  it('destek talebi bağlantısıyla gelen kişi girişten sonra aynı sayfaya döner', async () => {
+    const access = ownerAccess();
+    access.permissions.SUPPORT_CREATE = 'ACCOUNT';
+    renderApp('/panel/destek', {
+      routes: {
+        ...signedInRoutes(access),
+        'GET /support/tickets': { items: [], seesAll: true },
+        'POST /auth/login': { accessToken: 'tok', user, accounts: [accountSummary(access)] },
+      },
+    });
+    await screen.findByRole('button', { name: 'Giriş yap' });
+    expect(screen.getByTestId('location')).toHaveTextContent('/giris');
+    await login();
+    expect(await screen.findByRole('button', { name: 'Yeni destek talebi' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/panel/destek');
+  });
+
   it('hatalı parolada mesaj gösterir', async () => {
     renderApp('/giris', { routes: { 'POST /auth/login': reply(401, { message: 'E-posta veya parola hatalı.' }) } });
     await login();
@@ -182,6 +199,81 @@ describe('davet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Katıl' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/m'));
     expect(api.find('POST', '/invitations/accept')[0].body).toMatchObject({ token, fullName: 'Mehmet Kaya', password: 'parola-123', acceptTerms: true, acceptPrivacyNotice: true });
+  });
+});
+
+describe('davet: hesabı olan kişi ve kullanılamayan bağlantı', () => {
+  const token = `${ACCOUNT_ID}.inv.secret`;
+  const preview = { accountName: 'Yılmaz Gıda', email: user.email, roleName: 'Personel', expiresAt: '2026-12-30T00:00:00Z', hasUser: true };
+
+  it('hesabı olan kişi parolasıyla girip daveti kabul eder ve o hesaba geçer', async () => {
+    const access = staffAccess();
+    const other = { ...accountSummary(ownerAccess()), id: '99999999-9999-4999-8999-999999999999', name: 'Eski İşyeri' };
+    let joined = false;
+    const { api } = renderApp(`/davet#${token}`, {
+      routes: {
+        ...signedInRoutes(access),
+        'GET /me': () => ({ user, accounts: joined ? [other, accountSummary(access)] : [other] }),
+        'GET /invitations/preview': preview,
+        'POST /auth/login': { accessToken: 'tok', user, accounts: [other] },
+        'POST /invitations/accept': () => { joined = true; return { accountId: ACCOUNT_ID }; },
+      },
+    });
+    expect(await screen.findByRole('heading', { name: 'Giriş yapıp katılın' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Ad soyad')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Parola'), 'gizli-parola');
+    await userEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Daveti kabul et' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/m'));
+    expect(api.find('POST', '/auth/login')[0].body).toEqual({ email: user.email, password: 'gizli-parola' });
+    const accept = api.find('POST', '/invitations/accept');
+    expect(accept).toHaveLength(1);
+    expect(accept[0].body).toEqual({ token });
+    expect(accept[0].headers.Authorization).toBe('Bearer tok');
+    expect(localStorage.getItem('ik.account')).toBe(ACCOUNT_ID);
+  });
+
+  it('yönetici rolüyle davet edilen kişi panele girer', async () => {
+    const access = ownerAccess();
+    renderApp(`/davet#${token}`, { token: 'tok', routes: { ...signedInRoutes(access), 'GET /invitations/preview': { ...preview, roleName: 'Şube Müdürü' }, 'POST /invitations/accept': { accountId: ACCOUNT_ID } } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Daveti kabul et' }));
+    expect(await screen.findByRole('heading', { name: 'Merhaba Ayşe' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/);
+  });
+
+  it('başka hesapla girilmişse söyler, kabul ettirmez; çıkış yapınca davet açık kalır', async () => {
+    const { api } = renderApp(`/davet#${token}`, {
+      token: 'tok',
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /invitations/preview': { ...preview, email: 'mehmet@ornek.com', hasUser: false }, 'POST /auth/logout': {} },
+    });
+    expect(await screen.findByText('Şu an ayse@ornek.com ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Daveti kabul et' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Çıkış yap ve devam et' }));
+    expect(await screen.findByRole('heading', { name: 'Ekibe katılın' })).toBeInTheDocument();
+    expect(localStorage.getItem('ik.token')).toBeNull();
+    expect(api.find('POST', '/invitations/accept')).toHaveLength(0);
+  });
+
+  it.each([
+    ['geçersiz ya da süresi dolmuş', `/davet#${token}`, 'Davet geçersiz', /bulunamadı, kullanılmış ya da süresi dolmuş/],
+    ['eksik', '/davet', 'Davet bağlantısı eksik', /Bağlantının tamamını açtığınızdan emin olun/],
+  ])('%s bağlantıda ne yapılacağını söyler, form göstermez', async (_, path, title, text) => {
+    renderApp(path, { routes: { 'GET /invitations/preview': reply(404, { message: 'Davet bulunamadı veya süresi doldu.' }) } });
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+    expect(screen.getByText(text)).toHaveTextContent('yeni bir bağlantı isteyin');
+    expect(document.querySelector('form')).toBeNull();
+  });
+});
+
+describe('işletmesi olmayan kişi', () => {
+  it('hesap seçiminden çıkış yapar', async () => {
+    const { api } = renderApp('/hesaplar', { token: 'tok', routes: { 'GET /me': { user, accounts: [] }, 'POST /auth/logout': {} } });
+    expect(await screen.findByText('Henüz bir hesaba üye değilsiniz')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Yeni hesap aç' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Çıkış yap' }));
+    expect(await screen.findByRole('button', { name: 'Giriş yap' })).toBeInTheDocument();
+    expect(api.find('POST', '/auth/logout')[0].headers.Authorization).toBe('Bearer tok');
+    expect(localStorage.getItem('ik.token')).toBeNull();
   });
 });
 

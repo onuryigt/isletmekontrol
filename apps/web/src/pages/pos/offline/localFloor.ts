@@ -35,11 +35,15 @@ function localFloorTicket(open: OutboxEntry, entries: OutboxEntry[]): FloorTicke
   };
 }
 
+/** Ödemesi kuyrukta olup cihazda kapanan adisyonlar. */
+const closedIds = (entries: OutboxEntry[]) => new Set(entries.filter((e) => e.closes && e.cmd?.type === 'PAY').map((e) => e.ticketId));
+
 /** Kuyruktaki açılışları masa planına ekler (aynı kimlik zaten varsa dokunmaz). */
 export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[]): FloorView | null {
   if (!floor) return floor;
   floor = withoutClosed(floor, entries);
-  const opens = entries.filter((e) => e.kind === 'OPEN' && e.open);
+  const closed = closedIds(entries);
+  const opens = entries.filter((e) => e.kind === 'OPEN' && e.open && !closed.has(e.ticketId));
   if (!opens.length) return floor;
   const known = new Set([...floor.quickTickets.map((t) => t.id), ...floor.areas.flatMap((a) => a.tables.flatMap((t) => t.tickets.map((x) => x.id)))]);
   const fresh = opens.filter((e) => !known.has(e.ticketId));
@@ -72,7 +76,7 @@ export function withLocalTickets(floor: FloorView | null, entries: OutboxEntry[]
  * alınca masa kuralı — temizlenecek ya da boş — sunucudan gelir).
  */
 export function withoutClosed(floor: FloorView, entries: OutboxEntry[]): FloorView {
-  const closed = new Set(entries.filter((e) => e.closes && e.cmd?.type === 'PAY').map((e) => e.ticketId));
+  const closed = closedIds(entries);
   if (!closed.size) return floor;
   return {
     ...floor,

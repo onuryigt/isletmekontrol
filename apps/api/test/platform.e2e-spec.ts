@@ -372,6 +372,29 @@ describe('platform yöneticisi paneli', () => {
       await agent.post(route).send({ reason, code: expired }).expect(403);
     });
 
+    it('kod 10 dakika geçerli; 60 dakikalık izin bağlanınca başlar', async () => {
+      const ownerApi = as(app, tenant.token, tenant.accountId);
+      const ask = async () => (await ownerApi.post('/support/access').send({ minutes: 60 }).expect(200)).body.code as string;
+      /** Kod `minutes` dakika önce verilmiş gibi: verilen süre değişmez, saat ilerler. */
+      const age = (minutes: number) =>
+        owner.query("UPDATE support_access_codes SET expires_at = expires_at - $2 * interval '1 minute' WHERE account_id = $1", [tenant.accountId, minutes]);
+      const connect = (code: string) => pf(support, supportSession).post('/platform/support/access').send({ reason: 'Süre denemesi', code });
+
+      const late = await ask();
+      await age(11);
+      expect((await ownerApi.get('/support/access').expect(200)).body.pending).toBeNull();
+      await connect(late).expect(403);
+
+      const code = await ask();
+      await age(9);
+      expect((await ownerApi.get('/support/access').expect(200)).body.pending).toMatchObject({ minutes: 60 });
+      const view = (await connect(code).expect(200)).body;
+      const mins = (Date.parse(view.expiresAt) - Date.now()) / 60_000;
+      expect(mins).toBeGreaterThan(59);
+      expect(mins).toBeLessThanOrEqual(60);
+      await ownerApi.post('/support/access/revoke').expect(200);
+    });
+
     it('neden ister, süreli jeton verir', async () => {
       await pf(support, supportSession).post(`/platform/accounts/${tenant.accountId}/view`).send({ reason: 'Kod olmadan' }).expect(404);
       await pf(support, supportSession).post('/platform/support/access').send({ reason: 'Kod olmadan' }).expect(400);

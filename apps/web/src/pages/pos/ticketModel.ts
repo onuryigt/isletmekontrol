@@ -19,6 +19,10 @@ import {
   setSelectionFromPicks,
   setUnitPrice,
 } from '../../lib/posOptions';
+import type { PriceRules } from './automaticPricing';
+import { childrenTotal, reprice } from './ticketPricing';
+
+export { vatOf } from '../../lib/posPricing/money';
 
 export interface PendingOp {
   opId: string;
@@ -29,6 +33,8 @@ export interface PendingOp {
   outbox?: boolean;
   /** POS-10b: bu ödeme adisyonu cihazda kapatır (kalan sıfırlandı ve otomatik kapanış açık). */
   closes?: boolean;
+  /** Komutun verildiği an: kampanya saati buna göre. */
+  createdAt?: string;
 }
 
 /**
@@ -39,35 +45,6 @@ export interface PendingOp {
 export type ViewLine = TicketLine & { pending?: boolean; queued?: true };
 /** POS-10a: çevrimdışı açılan adisyonun geçici numarası (`number` 0). */
 export type TicketView = Omit<Ticket, 'lines'> & { lines: ViewLine[]; tempNumber?: number; localOnly?: true };
-
-/** KDV dahil tutarın içindeki KDV (oran on binde). */
-export function vatOf(gross: number, rateBp: number): number {
-  if (rateBp <= 0 || gross === 0) return 0;
-  const g = Math.abs(gross);
-  const net = Math.floor((g * 10_000 * 2 + (10_000 + rateBp)) / ((10_000 + rateBp) * 2));
-  return Math.sign(gross) * (g - net);
-}
-
-/**
- * İyimser toplam. POS-4: ikram kalem 0, kalem indirimi düşülür; adisyon
- * indirimi ve servis ücreti sunucunun son tutarıyla yaklaşık eklenir (yanıt
- * gelince sunucunun toplamı geçer).
- */
-function retotal(lines: ViewLine[], base?: Pick<Ticket, 'discount' | 'serviceChargeTotal' | 'promoTotal' | 'lines'> | null): { total: number; taxTotal: number; itemCount: number } {
-  let total = 0;
-  let taxTotal = 0;
-  let itemCount = 0;
-  for (const l of lines) {
-    const t = l.treat ? 0 : Math.max(0, shownTotal(l) - (l.discount?.amount ?? 0) - (l.promo?.amount ?? 0));
-    total += t;
-    taxTotal += vatOf(t, l.taxRateBp);
-    itemCount += l.quantity;
-  }
-  // Adisyon kapsamlı promosyon: toplam promosyondan kalem promosyonları düşülünce kalan.
-  const ticketPromo = Math.max(0, (base?.promoTotal ?? 0) - (base?.lines ?? []).reduce((a, l) => a + (l.promo?.amount ?? 0), 0));
-  total = Math.max(0, total - ticketPromo - (base?.discount?.amount ?? 0)) + (base?.serviceChargeTotal ?? 0);
-  return { total, taxTotal, itemCount };
-}
 
 const EMPTY: TicketView = {
   id: '',
@@ -130,7 +107,7 @@ function optionChildren(gs: readonly SaleOptionGroup[], sel: OptionSelection, qt
         priceDelta: o.priceDelta,
         quantity: uq * qty,
         unitQuantity: uq,
-        total: unitPrice * uq * qty,
+        total: lineTotal(unitPrice, uq * qty),
         children: [],
       });
     }
@@ -180,33 +157,68 @@ function configuredLine(item: SaleItem, picks: { options?: OptionPick[]; compone
 
 /** Alt satırların adedi üst satırın adediyle değişir. */
 function scaleChildren(children: readonly TicketChildLine[], qty: number): TicketChildLine[] {
-  return children.map((c) => ({ ...c, quantity: c.unitQuantity * qty, total: c.unitPrice * c.unitQuantity * qty, children: scaleChildren(c.children, qty) }));
+  return children.map((c) => ({ ...c, quantity: c.unitQuantity * qty, total: lineTotal(c.unitPrice, c.unitQuantity * qty), children: scaleChildren(c.children, qty) }));
 }
 
-/** Sunucu adisyonu + bekleyen komutlar → ekranda gösterilecek adisyon. */
+/** Kalemin yeni adetle tutarları: alt satırlar sunucudaki gibi ayrı ayrı yuvarlanır. */
+function scaledLine(l: ViewLine, quantity: number): ViewLine {
+  const tree = l.total + childrenTotal(l.children) === shownTotal(l);
+  const total = lineTotal(l.unitPrice, quantity);
+  const children = scaleChildren(l.children ?? [], quantity);
+  return { ...l, quantity, total, displayTotal: tree ? total + childrenTotal(children) : lineTotal(shownUnitPrice(l), quantity), netTotal: scaledNet(l, quantity), children };
+}
+
+/**
+ * Sunucu adisyonu + bekleyen komutlar → ekranda gösterilecek adisyon.
+ * `rules`: sunucunun servis ve kampanya kuralları (null: cihazda yok, tutar
+ * doğrulanamaz; verilmezse yalnız kalem görünümü).
+ */
 export function applyOptimistic(
   ticket: Ticket | null,
   pending: PendingOp[],
   items: ReadonlyMap<string, SaleItem>,
   groups: ReadonlyMap<string, SaleOptionGroup> = NO_GROUPS,
+  rules?: PriceRules | null,
+): TicketView | null {
+  // Kuyruktaki ilk ödemeden sonra sunucu kampanyaları değiştirmez.
+  const pay = pending.findIndex((p) => p.outbox && p.cmd.type === 'PAY');
+  if (pay < 0 || pay === pending.length - 1) return applyBatch(ticket, pending, items, groups, rules);
+  return applyBatch(applyBatch(ticket, pending.slice(0, pay + 1), items, groups, rules), pending.slice(pay + 1), items, groups, rules);
+}
+
+function applyBatch(
+  ticket: Ticket | null,
+  pending: PendingOp[],
+  items: ReadonlyMap<string, SaleItem>,
+  groups: ReadonlyMap<string, SaleOptionGroup>,
+  rules?: PriceRules | null,
 ): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
+  let base = ticket ?? EMPTY;
   let touched = false;
-  for (const { opId, cmd, queued } of pending) {
+  // Menüde olmayan ürünün ya da yeni müşterinin fiyata etkisi bilinmez.
+  let unknown = false;
+  for (const { opId, cmd, queued, createdAt } of pending) {
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
     if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
       const item = items.get(cmd.menuItemId);
-      if (!item) continue;
+      if (!item) {
+        unknown = touched = true;
+        continue;
+      }
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
-        lines.push(pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark));
+        lines.push(pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark, createdAt));
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
       const item = items.get(cmd.menuItemId);
-      if (!item) continue;
+      if (!item) {
+        unknown = touched = true;
+        continue;
+      }
       const qty = cmd.quantity ?? 1;
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       // Seçimsiz ürün aynı seçimsiz kalemle birleşir; seçimli kalemin birleşmesine sunucu karar verir.
@@ -219,11 +231,11 @@ export function applyOptimistic(
       if (same >= 0) {
         const l = lines[same];
         const quantity = l.quantity + qty;
-        lines[same] = { ...l, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity), ...(queued ? { queued: true } : {}) };
+        lines[same] = { ...scaledLine(l, quantity), ...(queued ? { queued: true } : {}) };
       } else {
         const price = cmd.unitPrice ?? item.price;
         const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
-        lines.push(pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark));
+        lines.push(pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark, createdAt));
       }
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
@@ -233,11 +245,12 @@ export function applyOptimistic(
         const item = l.menuItemId ? items.get(l.menuItemId) : undefined;
         const note = cmd.note !== undefined ? { note: cmd.note?.trim() || null } : {};
         // Seçim değiştiyse ad, fiyat ve alt satırlar yeniden; yalnız adet değiştiyse ölçeklenir.
+        if (!item && (cmd.options || cmd.components)) unknown = true;
         if (item && (cmd.options || cmd.components)) {
           const p = configuredLine(item, cmd, groups, quantity);
-          return { ...l, ...note, ...mark, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: lineTotal(p.unit, quantity), netTotal: undefined };
+          return { ...l, ...note, ...mark, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: configuredTotal(item, p, quantity), netTotal: undefined };
         }
-        return { ...l, ...note, ...mark, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity), netTotal: scaledNet(l, quantity), children: scaleChildren(l.children ?? [], quantity) };
+        return { ...scaledLine(l, quantity), ...note, ...mark };
       });
       touched = true;
     } else if (cmd.type === 'SET_NOTE') {
@@ -249,21 +262,25 @@ export function applyOptimistic(
           ? lines.filter((l) => l.id !== cmd.lineId)
           : lines.map((l) =>
               l.id === cmd.lineId
-                ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(shownUnitPrice(l), cmd.quantity), netTotal: scaledNet(l, cmd.quantity), children: scaleChildren(l.children ?? [], cmd.quantity), ...(queued ? { queued: true } : {}) }
+                ? { ...scaledLine(l, cmd.quantity), ...(queued ? { queued: true } : {}) }
                 : l,
             );
       touched = true;
     } else if (cmd.type === 'REMOVE_LINE') {
       lines = lines.filter((l) => l.id !== cmd.lineId);
       touched = true;
+    } else if (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) {
+      base = { ...base, guestCount: cmd.guestCount };
+      touched = true;
+    } else if (cmd.type === 'SET_CUSTOMER' && rules?.autoPromotions?.items.some((p) => p.requireCustomer)) {
+      unknown = touched = true;
     }
   }
-  const base = ticket ?? EMPTY;
   const pays = pending.filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } => p.cmd.type === 'PAY' && !!p.outbox);
   if (!touched && !pays.length) return base;
-  const totals = touched ? retotal(lines, ticket) : null;
+  const totals = touched ? { ...reprice(lines, base, items, rules, pending.filter((p) => p.cmd.type !== 'PAY').at(-1)?.createdAt), ...(unknown ? { localPriceIssue: 'INCOMPLETE' as const } : {}) } : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
-  const next: TicketView = totals ? { ...base, lines, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : base;
+  const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : base;
   return pays.length ? applyQueuedPayments(next, pays) : next;
 }
 
@@ -305,7 +322,7 @@ export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Ex
   }
   const pendingTotal = t.pendingTotal ?? 0;
   const remaining = Math.max(0, t.total - paid - pendingTotal);
-  const closed = t.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && t.total > 0 && pays.some((p) => p.closes !== false);
+  const closed = t.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && t.total > 0 && !t.localPriceIssue && pays.some((p) => p.closes !== false);
   return {
     ...t,
     payments,
@@ -317,6 +334,10 @@ export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Ex
   };
 }
 
+/** Seçimli kalemin toplamı: tartılı üründe her satır ayrı yuvarlanır; set fiyatı sunucuda bileşenlere paylaştırılır. */
+const configuredTotal = (item: SaleItem, p: { unitPrice: number; unit: number; children: TicketChildLine[] }, qty: number) =>
+  item.kind === 'SET' ? lineTotal(p.unit, qty) : lineTotal(p.unitPrice, qty) + childrenTotal(p.children);
+
 function pendingLine(
   item: SaleItem,
   id: string,
@@ -324,6 +345,7 @@ function pendingLine(
   qty: number,
   note: string | null | undefined,
   mark: Pick<ViewLine, 'pending' | 'queued'> = { pending: true },
+  createdAt?: string,
 ): ViewLine {
   return {
     id,
@@ -341,7 +363,8 @@ function pendingLine(
     configKey: null,
     children: p.children,
     displayUnitPrice: p.unit,
-    displayTotal: lineTotal(p.unit, qty),
+    displayTotal: configuredTotal(item, p, qty),
+    ...(createdAt ? { createdAt } : {}),
     ...mark,
   };
 }

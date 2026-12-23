@@ -4,7 +4,7 @@ import './order-entry.css';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
-import { readSheetFile } from '../../../lib/sheet';
+import { importAddressFile } from './addressFile';
 import type { Client, Customer, Address } from './types';
 
 const empty = { name: '', kind: 'Bireysel', phone: '', address: '', location: '', note: '', label: '', contact: '' };
@@ -59,15 +59,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
       {download && <><button onClick={download}>XLSX indir</button><label>XLSX yükle
         <input type="file" accept=".xlsx" onChange={e => {
           const file = e.target.files?.[0];
-          if (file) void run(async () => {
-            const table = await readSheetFile(file);
-            if (table[0]?.slice(0, 6).join('|') !== 'Ad|Tip|Telefon|Adres|Not|Konum') throw new Error('İndirilen adres şablonunu kullanın.');
-            const rows = table.slice(1).map(row => {
-              const [name, kind, phone, address, note, location, label, contact] = Array.from({ length: 8 }, (_, i) => String(row[i] ?? ''));
-              return { name, kind, phone, address: address || undefined, note, location, ...(table[0].length >= 8 ? { label, contact } : {}) };
-            });
-            await api.post('/import', { rows });
-          }, '');
+          if (file) void run(() => importAddressFile(api, file), '');
         }} />
       </label></>}
     </div>
