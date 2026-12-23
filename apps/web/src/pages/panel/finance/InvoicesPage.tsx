@@ -10,7 +10,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { StatTile, StatusBadge } from '../../../components/ui';
+import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
 import { EBELGE_PATHS } from '../../../lib/ebelge';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
@@ -161,7 +161,7 @@ export function InvoicesPage() {
         ))}
       </Tabs>
 
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
         <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
         <TextField select size="small" label={translate('Belge türü')} value={kind} onChange={(e) => setKind(e.target.value as InvoiceKind | '')} sx={{ minWidth: 160 }}>
           <MenuItem value="">{translate('Bütün türler')}</MenuItem>

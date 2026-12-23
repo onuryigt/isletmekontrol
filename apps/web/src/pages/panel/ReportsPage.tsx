@@ -30,7 +30,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { AttendanceReport, LeaveReport, PunctualityReport, TaskReport, TaskReportRow } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { SectionCard, StatTile, StatusBadge, type Status } from '../../components/ui';
+import { filterRowSx, SectionCard, StatTile, StatusBadge, type Status } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, fmtDuration, fmtPct, LEAVE_TYPE_LABEL } from '../../lib/format';
@@ -222,7 +222,7 @@ export function ReportsPage() {
             />
           ))}
         </Stack>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap sx={filterRowSx}>
           <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (

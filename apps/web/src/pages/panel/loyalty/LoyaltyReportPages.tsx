@@ -7,7 +7,7 @@ import { Box, Card, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, Tabl
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
+import { filterRowSx, Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../../lib/format';
 import { balanceLabel, pointsLabel, TX_KIND_LABEL, type TxKind, useLoyaltyReport, useLoyaltyTransactions } from '../../../lib/loyalty';
 import { DayField } from '../finance/common';
@@ -31,7 +31,7 @@ export function LoyaltyTransactionsPage() {
   return (
     <>
       <PageHeader title={translate('Sadakat hareketleri')} subtitle={translate('Kazanım, kullanım, düzeltme ve süre dolumu. Satış iptal edilince kazanım geri alınır.')} />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-hareket-suzgec">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-hareket-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label={translate('Bütün şubeler')} />}
         <TextField select size="small" label={translate('İşlem')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 150 }}>
@@ -124,7 +124,7 @@ export function LoyaltyReportPage() {
   return (
     <>
       <PageHeader title={translate('Sadakat raporu')} subtitle={translate('Etkin üye, kazanılan ve kullanılan puan, verilen indirim ve geri gelme oranı. Varsayılan aralık son 30 gün.')} />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-rapor-suzgec">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-rapor-suzgec">
         <UnitSelects units={units} showBranch={!scope.all} />
         {units.businessBranches.length > 1 && <FormControlLabel control={<Switch checked={scope.all} onChange={(e) => scope.setAll(e.target.checked)} />} label={translate('Bütün şubeler')} />}
         <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => setRange({ ...range, from })} />
