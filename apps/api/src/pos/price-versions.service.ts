@@ -52,8 +52,8 @@ const bad = (code: string, message: string) => new BadRequestException({ statusC
 type Scope = { accountId: string; businessId: string };
 type VersionRow = PosPriceVersion;
 
-/** Versiyon yazımları işletme içinde sıraya girer (taslak açma, yayın, geri çekme). */
-async function lockVersions(tx: Tx, businessId: string) {
+/** Versiyon yazımları işletme içinde sıraya girer (taslak açma, yayın, geri çekme). Ürün kilidinden (`lockItems`) önce alınır. */
+export async function lockVersions(tx: Tx, businessId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-price-versions:' + businessId}, 0))`;
 }
 
@@ -61,6 +61,11 @@ async function lockVersions(tx: Tx, businessId: string) {
 export async function priceVersioningOn(tx: Tx, businessId: string): Promise<boolean> {
   const s = await tx.posSettings.findUnique({ where: { businessId }, select: { priceVersioning: true } });
   return !!s?.priceVersioning;
+}
+
+/** Fiyatı taslağa yazabilecek işlem, ürünleri kilitlemeden önce versiyon kilidini alır (yayınla aynı sıra). */
+export async function lockDrafting(tx: Tx, businessId: string) {
+  if (await priceVersioningOn(tx, businessId)) await lockVersions(tx, businessId);
 }
 
 /** İşletmenin açık taslağı; yoksa açılır. Çağıran `lockVersions` almış olmalı. */
@@ -411,7 +416,7 @@ export class PosPriceVersionsService {
       const lines = (await tx.posPriceVersionItem.findMany({ where: { versionId: id }, orderBy: { createdAt: 'asc' } })).sort((a, b) => (a.branchId ? 0 : 1) - (b.branchId ? 0 : 1));
       if (!lines.length) throw bad('POS_VERSION_EMPTY', tmsg('Versiyonda kalem yok; önce fiyat ekleyin.'));
       if (lines.some((l) => l.channel && !l.branchId)) throw bad('POS_VERSION_CHANNEL_BRANCH', tmsg('Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.'));
-      const items = await pricedItems(tx, v.businessId, lines.map((l) => l.itemId));
+      const items = await pricedItems(tx, scope, lines.map((l) => l.itemId));
       const archived = [...items.values()].filter((i) => i.archivedAt).map((i) => i.name);
       if (archived.length || items.size !== new Set(lines.map((l) => l.itemId)).size) {
         throw bad('POS_VERSION_ARCHIVED', archived.length ? tmsg('Arşivdeki ya da silinmiş ürün kalemleri var: {items}. Bu kalemleri silip yeniden deneyin.', { items: archived.slice(0, 5).join(', ') }) : tmsg('Arşivdeki ya da silinmiş ürün kalemleri var. Bu kalemleri silip yeniden deneyin.'));

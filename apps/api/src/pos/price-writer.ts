@@ -45,9 +45,23 @@ const allWritten = (count: number, expected: number) => {
   if (count !== expected) throw new NotFoundException('Kayıt bulunamadı.');
 };
 
-/** Ürünler bütün şube fiyatlarıyla (`include` binlerce üründe sorguyu taşırır, bkz. catalog-rows). */
-export async function pricedItems(tx: Tx, businessId: string, ids: string[]) {
+/**
+ * Fiyatı yazılacak ürünleri işlem bitene kadar kilitler; okumadan önce çağrılır.
+ * Okunan fiyata göre hesaplanan yazım, arada kaydedilen fiyatı ya da satış
+ * durumunu ezmez. Kilit sırası kimliğe göredir: iki toplu yazım birbirini
+ * kilitlemez. Satış kaydı bu kilidi beklemez. Fiyat sürümü kilidi de gerekiyorsa
+ * o önce alınır (`lockVersions`).
+ */
+export async function lockItems(tx: Tx, accountId: string, ids: string[]) {
+  await tx.$executeRaw`
+    SELECT id FROM pos_menu_items WHERE id = ANY(${ids}::uuid[]) AND account_id = ${accountId}::uuid
+    ORDER BY id FOR NO KEY UPDATE`;
+}
+
+/** Yazılacak ürünler, kilitli ve bütün şube fiyatlarıyla (`include` binlerce üründe sorguyu taşırır, bkz. catalog-rows). */
+export async function pricedItems(tx: Tx, { accountId, businessId }: Scope, ids: string[]) {
   const where = [...new Set(ids)];
+  await lockItems(tx, accountId, where);
   const items = await tx.posMenuItem.findMany({ where: { id: { in: where }, businessId } });
   const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { itemId: { in: where } }, select: { itemId: true, branchId: true, price: true, available: true } }));
   return new Map(items.map((i) => [i.id, { ...i, prices: pricesOf(i.id) as BranchPrice[] }]));

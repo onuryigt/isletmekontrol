@@ -35,8 +35,8 @@ import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, norma
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
 import { applyDuePrices } from './price-schedule';
-import { draftChannelPrice, draftPrice, draftPrices, priceVersioningOn } from './price-versions.service';
-import { PricedItem, saveBranchPrices } from './price-writer';
+import { draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
+import { lockItems, PricedItem, saveBranchPrices } from './price-writer';
 import { applyChannel } from './delivery/channels';
 import { dailyLimits } from './daily-limits.service';
 import { noteUsage, packageNote, rankNotes } from './note-presets';
@@ -727,9 +727,11 @@ export class PosCatalogService {
   /** Şube fiyatı ve satış durumu. */
   setBranchPrice(access: Access, itemId: string, branchId: string, dto: BranchPriceDto) {
     return this.db.run(access, async (tx) => {
+      const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true } });
+      if (branch && typeof dto.price === 'number') await lockDrafting(tx, branch.businessId);
+      await lockItems(tx, access.accountId, [itemId]);
       const item = await tx.posMenuItem.findUnique({ where: { id: itemId }, include: { prices: { where: { branchId } } } });
       if (!item) throw new NotFoundException('Ürün bulunamadı.');
-      const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true } });
       if (!branch || branch.businessId !== item.businessId || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
       return (await applyBranchPrices(tx, access, item.businessId, [{ item, branchId, dto }], await actorName(tx, access)))[0];

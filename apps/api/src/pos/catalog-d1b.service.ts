@@ -452,16 +452,16 @@ export class PosCatalogD1bService {
       let cancelled = 0;
       const skipped: string[] = [];
       const all = (Array.isArray(b.entries) ? b.entries : []) as unknown as PriceBatchEntry[];
-      const items = await pricedItems(tx, b.businessId, all.map((e) => e.itemId));
-      const entries = all.filter((e) => items.has(e.itemId));
       // Bekleyen ileri tarihli fiyatlar iptal edilir; uygulanmış olanların fiyatı geri alınır.
       const ownIds = async (ids: { id: string; itemId: string }[]) => {
         const rows = new Map((await tx.posMenuPriceSchedule.findMany({ where: { id: { in: ids.map((x) => x.id) }, businessId: b.businessId }, select: { id: true, itemId: true } })).map((x) => [x.id, x.itemId]));
         return ids.filter((x) => rows.get(x.id) === x.itemId).map((x) => x.id);
       };
-      const schedules = await ownIds(entries.flatMap((e) => (e.scheduleId ? [{ id: e.scheduleId, itemId: e.itemId }] : [])));
+      const schedules = await ownIds(all.flatMap((e) => (e.scheduleId ? [{ id: e.scheduleId, itemId: e.itemId }] : [])));
       const stopped = new Set(schedules.length ? (await tx.posMenuPriceSchedule.updateManyAndReturn({ where: { id: { in: schedules }, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now }, select: { id: true } })).map((x) => x.id) : []);
       const done = new Set(schedules.length ? (await tx.posMenuPriceSchedule.findMany({ where: { id: { in: schedules }, appliedAt: { not: null } }, select: { id: true } })).map((x) => x.id) : []);
+      const items = await pricedItems(tx, a, all.map((e) => e.itemId));
+      const entries = all.filter((e) => items.has(e.itemId));
       const w = await PriceWriter.open(tx, a);
       const rates: { id: string; rate: number }[] = [];
       const revived: { id: string; itemId: string }[] = [];

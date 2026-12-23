@@ -26,7 +26,7 @@ import { applyDuePrices } from './price-schedule';
 import { PriceActor, PricedItem, pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
-import { DraftLine, draftPrices, priceVersioningOn } from './price-versions.service';
+import { DraftLine, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
 import { applyBranchPrices } from './catalog.service';
 import { PosEventsService } from './events.service';
 import { ancestors, categoryPath, descendants, flattenTree, PATH_SEPARATOR } from './menu-tree';
@@ -168,10 +168,11 @@ export class PosCatalogToolsService {
       await this.ownBusiness(tx, dto.businessId);
       const at = this.future(dto.effectiveFrom, now);
       await lockPriceBatches(tx, dto.businessId);
+      await lockDrafting(tx, dto.businessId);
       await applyDuePrices(tx, access.accountId, dto.businessId, now);
       const ids = [...new Set(dto.items.map((i) => i.id))];
       if (ids.length !== dto.items.length) throw bad('POS_BULK_INVALID', tmsg('Bir ürün listede iki kez geçiyor.'));
-      const byId = await pricedItems(tx, dto.businessId, ids);
+      const byId = await pricedItems(tx, { accountId: access.accountId, businessId: dto.businessId }, ids);
       if (byId.size !== ids.length) throw bad('POS_BULK_INVALID', tmsg('Listede bu işletmeye ait olmayan ürün var.'));
       const a = await this.actor(tx, access, dto.businessId);
       const draft = await this.versioning(tx, dto.businessId, at, dto.items.some((x) => x.price !== undefined && x.price !== byId.get(x.id)!.price));
@@ -324,7 +325,10 @@ export class PosCatalogToolsService {
     return this.db.run(access, async (tx) => {
       await this.ownBusiness(tx, dto.businessId);
       const at = this.future(dto.effectiveFrom, now);
-      if (!dto.dryRun) await lockPriceBatches(tx, dto.businessId);
+      if (!dto.dryRun) {
+        await lockPriceBatches(tx, dto.businessId);
+        await lockDrafting(tx, dto.businessId);
+      }
       await applyDuePrices(tx, access.accountId, dto.businessId, now);
       const rows = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, archivedAt: null } });
       const [prices, barcodes] = await Promise.all([
@@ -451,20 +455,28 @@ export class PosCatalogToolsService {
       if (dto.dryRun) return { summary, rows: results, applied: 0, ...(draft ? { priceDraft: true } : {}) };
       const a = await this.actor(tx, access, dto.businessId);
       const reason = dto.priceReason?.trim() || 'Excel ile fiyat';
-      const { entries, ...r } = await this.applyChanges(tx, access, a, changes, reason, at, now, draft);
+      const scope = { accountId: access.accountId, businessId: dto.businessId };
+      // Satırlar eşlenirken kaydedilen fiyat ezilmesin: değişecek ürünler kilitlenip yeniden okunur.
+      const latest = await pricedItems(tx, scope, [...changes, ...branchChanges].map((c) => c.item.id));
+      const current = (rows: typeof latest, id: string) => {
+        const item = rows.get(id);
+        if (!item) throw new NotFoundException('Kayıt bulunamadı.');
+        return item;
+      };
+      const { entries, ...r } = await this.applyChanges(tx, access, a, changes.map((c) => ({ ...c, item: current(latest, c.item.id) })), reason, at, now, draft);
       // M6: şube fiyatı ve satış durumu (ürün kartındaki şube fiyatıyla aynı kural: versiyon açıksa fiyat taslağa).
       const branchApplied = branchChanges.length;
       if (branchApplied) {
-        const fresh = await pricedItems(tx, dto.businessId, branchChanges.map((c) => c.item.id));
+        const fresh = await pricedItems(tx, scope, branchChanges.map((c) => c.item.id));
         await applyBranchPrices(
           tx,
           access,
           dto.businessId,
-          branchChanges.map(({ item, branchId, price, available }) => {
-            const now = fresh.get(item.id);
-            if (!now) throw new NotFoundException('Kayıt bulunamadı.');
-            return { item: now, branchId, dto: { ...(price !== undefined ? { price } : {}), ...(available !== undefined ? { available } : {}), priceReason: reason } };
-          }),
+          branchChanges.map(({ item, branchId, price, available }) => ({
+            item: current(fresh, item.id),
+            branchId,
+            dto: { ...(price !== undefined ? { price } : {}), ...(available !== undefined ? { available } : {}), priceReason: reason },
+          })),
           a.changedByName ?? (await actorName(tx, access)),
         );
         this.events?.publish([...new Set(branchChanges.map((c) => c.branchId))], { type: 'menu' });

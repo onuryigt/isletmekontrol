@@ -31,7 +31,7 @@ export async function applyDuePrices(tx: Tx, accountId: string, businessId: stri
   if (!locked.length) return 0;
   const claimed = new Map((await tx.posMenuPriceSchedule.updateManyAndReturn({ where: { id: { in: locked.map((l) => l.id) } }, data: { appliedAt: now } })).map((s) => [s.id, s]));
   const due = locked.flatMap((l) => claimed.get(l.id) ?? []);
-  const items = await pricedItems(tx, businessId, due.map((s) => s.itemId));
+  const items = await pricedItems(tx, { accountId, businessId }, due.map((s) => s.itemId));
   const open = new Set((await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true } })).map((b) => b.id));
   const w = await PriceWriter.open(tx, { accountId, businessId }, due.flatMap((s) => (s.channel && s.branchId ? [{ itemId: s.itemId, branchId: s.branchId }] : [])));
   let n = 0;
