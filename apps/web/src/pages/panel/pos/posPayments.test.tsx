@@ -335,12 +335,15 @@ describe('ödeme raporları', () => {
 
     await user.click(screen.getByLabelText('Durum'));
     await user.click(await screen.findByRole('option', { name: 'Başarısız' }));
+    await user.click(screen.getByLabelText('Banka'));
+    await user.click(await screen.findByRole('option', { name: 'Garanti' }));
     await user.click(screen.getByLabelText('Silinmiş'));
     await user.click(await screen.findByRole('option', { name: 'Silinenler dahil' }));
     await waitFor(() => {
       const search = new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '');
       expect(search.get('durum')).toBe('FAILED');
       expect(search.get('silinen')).toBe('include');
+      expect(search.get('banka')).toBe('Garanti');
     });
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('status') === 'FAILED' && c.query.get('deleted') === 'include')).toBe(true));
 
@@ -350,6 +353,8 @@ describe('ödeme raporları', () => {
     await waitFor(() => expect(api.find('GET', '/pos-admin/reports/payments').some((c) => c.query.get('format') === 'csv')).toBe(true));
     const csv = api.find('GET', '/pos-admin/reports/payments').find((c) => c.query.get('format') === 'csv')!;
     expect(csv.query.get('status')).toBe('FAILED');
+    expect(csv.query.get('bank')).toBe('Garanti');
+    expect(api.find('GET', '/pos-admin/reports/payments').some((c) => !c.query.get('format') && c.query.get('bank') === 'Garanti')).toBe(true);
     expect(csv.query.get('limit')).toBeNull();
   });
 
