@@ -114,3 +114,42 @@ it.each([{ cash: null }, { cash: 17000 }, { id: 'v2' }, { active: 1 }])('ekran y
   if ('cash' in change) expect(screen.queryByText(/₺150,50/)).toBeNull();
   expect(post).not.toHaveBeenCalled();
 });
+
+const carrying = { ...shift, active: 2, canHandOver: true };
+const routeBoard = { ...board, couriers: [carrying] };
+
+it('yoldaki siparişlerle sadece nakdi devreder ve yeni vardiyayı gösterir', async () => {
+  const { get, post } = start(routeBoard);
+  fireEvent.click(await screen.findByRole('button', { name: 'Nakdi devret' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('Yoldaki 2 paket kuryenin üzerinde kalır');
+  expect(dialog).toHaveTextContent('₺150,50');
+  post.mockImplementationOnce(async () => {
+    get.mockResolvedValue({ ...board, couriers: [{ ...carrying, id: 'yeni', cash: 0, canHandOver: false }] });
+    return { ...carrying, movedDeliveries: 2 };
+  });
+  fireEvent.click(within(dialog).getByText(confirm));
+  expect(await screen.findByText(/2 paket yeni vardiyaya/)).toBeVisible();
+  expect(post).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledWith('/shift/close', { membershipId: 'm', shiftId: 'v', expectedCash: 15050 });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByText(/₺0,00 nakit/)).toBeVisible();
+  expect(screen.queryByText(/₺150,50/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Nakdi devret' })).toBeDisabled();
+});
+
+it.each([{ active: 3 }, { active: 0 }, { canHandOver: false }, { cash: 0 }])('devir öncesi durum değişince eski onayı reddeder (%j)', async patch => {
+  const { get, post } = start(routeBoard);
+  fireEvent.click(await screen.findByRole('button', { name: 'Nakdi devret' }));
+  const dialog = await screen.findByRole('dialog');
+  get.mockResolvedValue({ ...board, couriers: [{ ...carrying, ...patch }] });
+  fireEvent.click(within(dialog).getByText(confirm));
+  expect(await screen.findByText(/Vardiya bilgileri değişti/)).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([{ active: 0, canHandOver: false }, { active: 1 }, { active: 1, canHandOver: true, cash: 0 },
+  { active: 1, canHandOver: true, cash: null }, { active: -1, canHandOver: true }])('yetkisiz veya tutarsız vardiyada devri kapatır (%j)', async patch => {
+  start({ ...board, couriers: [{ ...shift, ...patch }] });
+  expect(await screen.findByRole('button', { name: /^Nakdi devret/ })).toBeDisabled();
+});

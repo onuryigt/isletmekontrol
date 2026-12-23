@@ -1,3 +1,4 @@
+import { ApiError } from '../../../api/client';
 import { CourierShifts } from './CourierShifts';
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -132,6 +133,11 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
       setApproval(undefined); await refresh();
     } catch (e) {
       if (onFatal(e)) return;
+      if (action === 'deliver' && e instanceof ApiError && e.status === 409 && e.code === 'DRAWER_REQUIRED') {
+        const reason = (e.details as { reason?: string } | undefined)?.reason;
+        if (reason === 'EXPIRED') return setError('Kasa süresi doldu. Kurye nakdini devralıp gün sonunu tamamlayın. Yeni kasayı açtıktan sonra teslimatı kaydedin.');
+        if (reason === 'NOT_OPENED') return setError('Yeni kasayı açın ve ardından teslimatı kaydedin.');
+      }
       if (action === 'deliver' && ['FISCAL_UNAVAILABLE', 'FISCAL_DEPARTMENT'].includes(errorCode(e) ?? '')) return setReceiptError(errorText(e));
       if (errorCode(e) === 'POS_DELIVERY_RECEIPT') return setReceiptError(errorText(e));
       if (pin) throw e;

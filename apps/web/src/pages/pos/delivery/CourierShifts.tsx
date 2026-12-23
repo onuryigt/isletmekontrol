@@ -15,7 +15,10 @@ function validCash(c: Shift) {
   return c.cash != null && Number.isSafeInteger(c.cash) && c.cash >= 0;
 }
 function canClose(c: Shift) {
-  return !!c.id && c.active === 0 && validCash(c);
+  if (!c.id || !Number.isSafeInteger(c.active) || c.active < 0 || !validCash(c)) return false;
+  // Eski sunucu yalnız yolda paketi olmayan kuryenin vardiyasını kapatabilir.
+  if (c.canHandOver === undefined) return c.active === 0;
+  return c.canHandOver === true && (c.active === 0 || (c.cash ?? 0) > 0);
 }
 function current(b: Board, id: string) {
   return b.couriers.find(c => c.membershipId === id && !c.closedAt);
@@ -27,17 +30,20 @@ function matches(board: Board, selection: Selection, member: string) {
   const updated = current(board, id);
   return board.branch.assign && (board.canManage || id === member) &&
     board.staff.some(m => m.membershipId === id && m.name === person.name) &&
-    updated?.id === shift?.id && updated?.cash === shift?.cash && (!updated || canClose(updated));
+    updated?.id === shift?.id && updated?.cash === shift?.cash && updated?.active === shift?.active && (!updated || canClose(updated));
 }
 
 export function CourierShifts({ board, api, courier, membershipId, visible, stale, onFatal, readLatest }: Props) {
   const [review, setReview] = useState<Selection>();
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState('');
+  const [message, setMessage] = useState('');
   const locked = useRef(false);
   const session = useRef(0);
   useLayoutEffect(() => {
     setReview(undefined);
+    setMessage('');
+    setWarning('');
     return () => { session.current++; };
   }, [api, visible, courier, membershipId]);
   // Periyodik yenileme açık onayı da geçersiz kılar. Eski tutarı ekranda bırakma.
@@ -53,6 +59,7 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
     const token = session.current;
     locked.current = true;
     setBusy(true);
+    setMessage('');
     setWarning('');
     try {
       const latest = await readLatest();
@@ -67,8 +74,14 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
         return;
       }
       try {
-        if (shift) await api.post('/shift/close', { membershipId: id, shiftId: shift.id, expectedCash: shift.cash });
-        else await api.post('/shift/open', { membershipId: id });
+        if (shift) {
+          const result = await api.post<{ movedDeliveries?: number }>('/shift/close',
+            { membershipId: id, shiftId: shift.id, expectedCash: shift.cash });
+          const moved = result?.movedDeliveries;
+          if (token === session.current && moved && Number.isSafeInteger(moved) && moved > 0) {
+            setMessage(`${person.name} nakdi devretti. ${moved} paket yeni vardiyaya aktarıldı.`);
+          }
+        } else await api.post('/shift/open', { membershipId: id });
       } catch (err) {
         if (token !== session.current || onFatal(err)) return;
         setWarning(errorCode(err) === 'POS_COURIER_SHIFT_CHANGED'
@@ -84,6 +97,7 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
 
   return <section className="card stack">
     <h2>Kurye vardiyaları</h2>
+    {message && <p role="status">{message}</p>}
     {warning && <p role="alert">{warning}</p>}
     {stale && <button disabled={busy} onClick={() => void readLatest()}>Vardiyaları yenile</button>}
     {board.staff.filter(m => !courier || m.membershipId === membershipId).map(person => {
@@ -95,16 +109,17 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
           <small>Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.</small>}
         {(board.canManage || person.membershipId === membershipId) &&
           <button disabled={stale || busy || (!!c && !canClose(c))} onClick={() => { if (c) setReview({ person, shift: c }); else void submit({ person }); }}>
-            {c ? 'Nakdi devret ve kapat' : 'Vardiya aç'}
+            {!c ? 'Vardiya aç' : c.active > 0 && c.canHandOver !== undefined ? 'Nakdi devret' : 'Nakdi devret ve kapat'}
           </button>}
       </div>;
     })}
     {!board.staff.length && <p>Teslimat ayarlarından bir personeli kurye olarak seçin.</p>}
     <Dialog open={!!review} onClose={() => !busy && setReview(undefined)} aria-labelledby="shift-review">
-      <DialogTitle id="shift-review">Kurye vardiyasını kapat</DialogTitle>
+      <DialogTitle id="shift-review">{review?.shift?.active ? 'Kurye nakdini devret' : 'Kurye vardiyasını kapat'}</DialogTitle>
       <DialogContent>
         <strong>{review?.person.name}</strong>
         {review?.shift?.cash != null && <p>Devredilecek nakit · {fmtMoney(review.shift.cash)}</p>}
+        {!!review?.shift?.active && <p>Yoldaki {review.shift.active} paket kuryenin üzerinde kalır ve teslim edildiği güne yazılır.</p>}
         <p>Nakit teslimini kontrol ettikten sonra onaylayın.</p>
       </DialogContent>
       <DialogActions>

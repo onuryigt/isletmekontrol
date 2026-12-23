@@ -26,7 +26,7 @@ export interface Panel {
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
   targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
 }
-export type Shift = Staff & { id: string; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
+export type Shift = Staff & { id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
   remoteCancelled?: boolean;
   ticketId?: string;

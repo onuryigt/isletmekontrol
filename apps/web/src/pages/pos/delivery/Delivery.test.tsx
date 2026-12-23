@@ -464,3 +464,16 @@ it.each([1,2])('%i uygun kurye varken yalnız kesin seçimi önerir ve atama iç
   fireEvent.click(screen.getByRole('button',{name:'Kurye çağır · Ece'}));
   await waitFor(()=>expect(post).toHaveBeenCalledWith('/orders/d', expect.objectContaining({action:'call',shiftId:'s0'})));
 });
+
+it.each([['EXPIRED', /gün sonunu tamamlayın/], ['NOT_OPENED', /Yeni kasayı açın/]] as const)('nakit teslimde kasa uyarısı doğru sırayı gösterir (%s)', async (reason, label) => {
+  const orders = [{ ...row, status: 'ARRIVED', remoteCancelled: false, nextActions: ['deliver'] }];
+  const { api, post } = setup(undefined, { ...board, orders });
+  render(<DeliveryScreen {...props} api={api} />);
+  fireEvent.click(await screen.findByText(/Acil · 11 dk/));
+  post.mockRejectedValueOnce(new ApiError(409, 'Kasa gerekli', 'DRAWER_REQUIRED', { reason }));
+  fireEvent.click(screen.getByText('Teslim edildi'));
+  expect(await screen.findByText(label)).toBeVisible();
+  expect(post.mock.calls.filter(([path]) => path === '/orders/d')).toEqual([
+    ['/orders/d', expect.objectContaining({ action: 'deliver' })],
+  ]);
+});
