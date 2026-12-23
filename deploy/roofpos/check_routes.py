@@ -8,6 +8,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import os
+import random
 import re
 import socket
 import subprocess
@@ -39,9 +40,7 @@ class Probe(BaseHTTPRequestHandler):
 def test_routes():
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Probe) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        with closing(socket.socket()) as sock:
-            sock.bind(('127.0.0.1', 0))
-            port = sock.getsockname()[1]
+        port = free_port()
         config = edge_config(port)
         path = Path(tmp) / 'Caddyfile'
         path.write_text('{\n admin off\n persist_config off\n default_bind 127.0.0.1\n}\n' + config)
@@ -121,10 +120,21 @@ class Echo(BaseHTTPRequestHandler):
         pass
 
 
+# Outside the range the kernel gives to outgoing connections: otherwise another connection
+# can take the port before Caddy listens on it.
+PORTS = random.sample(range(20000, 30000), 2000)
+
+
 def free_port():
-    with closing(socket.socket()) as sock:
-        sock.bind(('127.0.0.1', 0))
-        return sock.getsockname()[1]
+    while PORTS:
+        port = PORTS.pop()
+        with closing(socket.socket()) as sock:
+            try:
+                sock.bind(('', port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError('No free port')
 
 
 def chain(extra, trusted, probe):
@@ -169,11 +179,11 @@ def chain(extra, trusted, probe):
                 path.write_text(text)
                 children.append(subprocess.Popen(
                     [os.environ.get('CADDY', 'caddy'), 'run', '--adapter', 'caddyfile', '--config', str(path)],
-                    env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                    env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=(Path(tmp) / f'{name}.log').open('w')))
             for port in (inner, edge):
                 for _ in range(80):
                     if any(child.poll() is not None for child in children):
-                        raise RuntimeError('Caddy exited')
+                        raise RuntimeError('Caddy exited: ' + '\n'.join((Path(tmp) / f'{name}.log').read_text()[-2000:] for name in ('inner', 'edge')))
                     try:
                         get(port, 'app.roofpos.com', '/')
                         break
@@ -263,6 +273,13 @@ def test_log():
                             time.sleep(.05)
                         finally:
                             connection.close()
+                    else:
+                        raise RuntimeError('Caddy did not answer: ' + out.read_text()[-2000:])
+                    # The record is written after the answer is sent.
+                    for _ in range(100):
+                        if f'"logger":"{logger}' in out.read_text():
+                            break
+                        time.sleep(.05)
                 finally:
                     child.terminate()
                     child.wait(timeout=5)
