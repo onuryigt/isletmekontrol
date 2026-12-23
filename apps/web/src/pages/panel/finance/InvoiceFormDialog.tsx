@@ -30,7 +30,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
@@ -135,12 +135,12 @@ export function unitPriceInput(kurus: number): string {
 
 /** Tam sayfa formda yazılan yeni belge tarayıcıda saklanır; sayfa kapanırsa geri yüklenebilir. */
 const draftKey = (accountId: string | null, kind: string) => `ik.invoiceDraft.${accountId ?? '-'}.${kind}`;
-function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string } | null {
+function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string; requestId: string | null } | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string };
-    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '' } : null;
+    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string; requestId?: string | null };
+    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '', requestId: v.requestId ?? null } : null;
   } catch {
     return null;
   }
@@ -419,14 +419,17 @@ export function InvoiceFormDialog(props: {
   };
 
   // Tam sayfa yeni belge: yazılanlar tarayıcıda saklanır, sayfadan çıkarken uyarılır.
-  useEffect(() => {
+  /** Sonucu bilinmeyen kaydın kimliği taslakla saklanır: geri yüklenen taslak ikinci belge açmaz. */
+  const requestId = useRef<string | null>(null);
+  const store = useCallback(() => {
     if (!page || invoice || !dirty) return;
     try {
-      localStorage.setItem(storeKey, JSON.stringify({ d, incomingId, savedAt: new Date().toISOString() }));
+      localStorage.setItem(storeKey, JSON.stringify({ d, incomingId, savedAt: new Date().toISOString(), requestId: requestId.current }));
     } catch {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
   }, [page, invoice, dirty, d, incomingId, storeKey]);
+  useEffect(store, [store]);
   useEffect(() => {
     if (!page || !dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -486,7 +489,13 @@ export function InvoiceFormDialog(props: {
     });
   };
 
-  const safe = useSafePost({ keepAfterSuccess: true });
+  const safe = useSafePost({
+    keepAfterSuccess: true,
+    onHold: (id) => {
+      requestId.current = id;
+      store();
+    },
+  });
   const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
     const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await safe.post<InvoiceDetail>(api, '/finance/invoices', body);
     if (file && saved?.id) {
@@ -653,6 +662,10 @@ export function InvoiceFormDialog(props: {
                 onClick={() => {
                   setD({ ...stored.d, lines: stored.d.lines.map((l) => ({ ...l, key: ++lineKey })) });
                   setIncomingId(stored.incomingId);
+                  if (stored.requestId) {
+                    requestId.current = stored.requestId;
+                    safe.resume('/finance/invoices', stored.requestId);
+                  }
                   setDirty(true);
                   setStored(null);
                 }}

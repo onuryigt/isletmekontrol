@@ -42,6 +42,7 @@ Panel bu uçlarda ayrı bir yetenek alanı sormaz.
 - Pencere tek kayıt içindir: kayıt yazılıp yalnız dosya yüklemesi başarısız olduysa yeniden kaydetmek aynı kaydı bulur ve dosyayı yükler.
 - `duplicate: true` olağan başarı gibi bir kez gösterilir.
 - 409 `REQUEST_ID_REUSED` alan kişiye ilk halin kaydedildiği söylenir; sonraki basış ayrı kayıttır.
-- Kimlik açık pencerede yaşar. Pencere kapatılır ya da sayfa yenilenirse yeni kimlik üretilir; ileti bu yüzden önce listeyi kontrol etmeyi söyler.
+- Kimlik açık pencerede yaşar. Pencere kapatılır ya da sayfa yenilenirse yeni kimlik üretilir; ileti bu yüzden önce listeyi kontrol etmeyi söyler. Yanıt kaybolunca arkadaki liste yenilenir, yazılan kayıt orada görünür.
+- Tam sayfa belge formu taslağı tarayıcıda sakladığı için kimliği de saklar: "Geri yükle" sonrası kaydetmek ikinci belge açmaz.
 
 Satış ekranındaki cari tahsilat ayrı akıştır (`apps/web/src/pages/pos/payment/collectionDraft.ts`): sonuç sunucudan sorulur, belirsiz taslağın alanları kilitlenir ve pencere kapatılsa da taslak bellekte kalır.

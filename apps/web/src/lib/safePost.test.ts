@@ -71,6 +71,21 @@ describe('form başına istek kimliği', () => {
     expect(new Set(once.ids()).size).toBe(1);
   });
 
+  it('saklanan kimlik istek gitmeden bildirilir, kesin rette bırakılır; geri verilince aynı istek sürer', async () => {
+    const seen: (string | null)[] = [];
+    const no = new ApiError(400, 'Eksik.');
+    const p = post(no, lost(), {});
+    const safe = createSafePost({ keepAfterSuccess: true, onHold: (id) => seen.push(id) });
+    await expect(safe.post(p.api, '/a', A)).rejects.toBe(no);
+    expect(seen).toEqual([p.ids()[0], null]);
+    await expect(safe.post(p.api, '/a', B)).rejects.toThrow();
+    expect(seen.at(-1)).toBe(p.ids()[1]);
+    const later = createSafePost();
+    later.resume('/a', seen.at(-1)!);
+    await later.post(p.api, '/a', A);
+    expect(p.ids()[2]).toBe(p.ids()[1]);
+  });
+
   it('başka uç başka taslaktır', async () => {
     const p = post(lost(), {});
     const safe = createSafePost();

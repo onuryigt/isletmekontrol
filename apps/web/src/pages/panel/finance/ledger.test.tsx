@@ -483,6 +483,31 @@ describe('faturalar', () => {
     await waitFor(() => expect(api.find('POST', '/finance/invoices/i1/submit')).toHaveLength(1));
   });
 
+  it('tam sayfa belge: sayfa yanıt gelmeden kapanırsa geri yüklenen taslak aynı istek kimliğiyle gider', async () => {
+    const user = userEvent.setup();
+    const routes = {
+      ...baseRoutes(ledgerAccess()),
+      'POST /finance/invoices': (r: FakeRequest) => reply(201, detail({ id: 'i9', status: 'DRAFT', statusLabel: 'Taslak', ...(r.body as object) })),
+      'GET /finance/invoices/i9': detail({ id: 'i9', status: 'DRAFT', statusLabel: 'Taslak' }),
+    };
+    const page = '/panel/finans/faturalar/yeni?tur=alis';
+    const first = renderApp(page, { ...signedIn, routes: { ...routes, 'POST /finance/invoices': () => new Promise(() => {}) } });
+    await user.click(await screen.findByRole('combobox', { name: /Belge türü/ }));
+    await user.click(await screen.findByRole('option', { name: 'Ödeme' }));
+    await user.click(screen.getByRole('combobox', { name: /Tedarikçi/ }));
+    await user.click(await screen.findByRole('option', { name: 'Toptancı Ahmet' }));
+    await user.type(screen.getByLabelText(/^Tutar/), '55,5');
+    await user.click(screen.getByRole('button', { name: 'Taslak kaydet' }));
+    await waitFor(() => expect(first.api.find('POST', '/finance/invoices')).toHaveLength(1));
+    first.unmount();
+
+    const second = renderApp(page, { ...signedIn, routes });
+    await user.click(await screen.findByRole('button', { name: 'Geri yükle' }));
+    await user.click(screen.getByRole('button', { name: 'Taslak kaydet' }));
+    await waitFor(() => expect(second.api.find('POST', '/finance/invoices')).toHaveLength(1));
+    expect(second.api.find('POST', '/finance/invoices')[0].body).toEqual(first.api.find('POST', '/finance/invoices')[0].body);
+  });
+
   it('yeni gider faturası: toplam anında hesaplanır, kalemler kuruş olarak gönderilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/finans/faturalar', {
