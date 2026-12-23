@@ -185,6 +185,20 @@ describe('planlama ayarları', () => {
       await api(A).post('/shifts').send(shiftBody(ece, 5, 10, 14)).expect(201);
       await setRules({});
     });
+
+    it('haftalık saat sınırı engel kipindeki kurallardan etkilenmez: uyarır, onayla yazılır', async () => {
+      const limit = (weeklyLimitMinutes: number) => api(A).put('/timesheet/settings').send({ businessId: A.businessId, dailyLimitMinutes: null, weeklyLimitMinutes, weeklyRestDay: 7 }).expect(200);
+      await setRules({ restMode: 'BLOCK', maxConsecutiveDays: 6, consecutiveMode: 'BLOCK' });
+      await limit(10 * 60);
+      await api(A).post('/shifts').send(shiftBody(ali, 21, 9, 17)).expect(201);
+      const warned = await api(A).post('/shifts').send(shiftBody(ali, 23, 9, 17)).expect(409);
+      expect(warned.body.code).toBe('SHIFT_WARNING');
+      expect(warned.body.issues).toEqual([expect.objectContaining({ kind: 'WEEKLY_HOURS', severity: 'WARN', plannedMinutes: 16 * 60, limitMinutes: 10 * 60 })]);
+      const forced = await api(A).post('/shifts').send(shiftBody(ali, 23, 9, 17, { allowWarnings: true })).expect(201);
+      expect(forced.body.warnings.map((w: any) => w.kind)).toEqual(['WEEKLY_HOURS']);
+      await limit(45 * 60);
+      await setRules({});
+    });
   });
 
   describe('kadro kuralları', () => {

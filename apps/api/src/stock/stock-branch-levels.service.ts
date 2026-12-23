@@ -16,6 +16,7 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, trContains } from '../db/tr-search';
 
 const PRODUCT_LIMIT = 3000;
 const tlCost = (cost: number | null) => (cost === null ? '' : Math.round(cost) / 100);
@@ -74,7 +75,7 @@ export class StockBranchLevelsService {
         archivedAt: null,
         ...(q.categoryId ? { categoryId: q.categoryId } : {}),
         ...(text
-          ? { OR: [{ name: { contains: text, mode: 'insensitive' } }, { code: { contains: text, mode: 'insensitive' } }, { brand: { contains: text, mode: 'insensitive' } }, { barcodes: { some: { barcode: { contains: text } } } }] }
+          ? { OR: [trContains('name', text), trContains('code', text), trContains('brand', text), { barcodes: { some: { barcode: { contains: escapeLike(text) } } } }] }
           : {}),
       },
       select: PRODUCT_SELECT,

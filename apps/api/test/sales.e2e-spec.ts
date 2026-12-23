@@ -235,6 +235,9 @@ describe('satışlar', () => {
     it('fiş ayrıntısı', async () => {
       const list = await api(A).get('/sales?kind=ALL&limit=10').expect(200);
       const p1 = list.body.rows.find((r: any) => r.externalId === 'P1');
+      // Eşleme satırı sonradan günceller ve veritabanı onu tabloda başka yere taşıyabilir; burada taşınma zorlanır.
+      await db.query(`WITH tasinan AS (DELETE FROM sale_items WHERE sale_id = $1 AND name = 'Latte' RETURNING *)
+        INSERT INTO sale_items SELECT * FROM tasinan`, [p1.id]);
       const detail = await api(A).get(`/sales/${p1.id}`).expect(200);
       expect(detail.body.items).toEqual([
         expect.objectContaining({ name: 'Latte', quantity: 2, unitPrice: 5000, total: 10000 }),

@@ -10,6 +10,7 @@
 import { lineTotal, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { mergeUnits } from '../../../../lib/posOptions';
+import type { PriceRules } from '../../automaticPricing';
 import { applyOptimistic, vatOf } from '../../ticketModel';
 import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
 import type { HubLine, HubTicket } from './protocol';
@@ -28,6 +29,8 @@ export const pendingLineId = (opId: string) => `tmp-${opId}`;
  */
 /** Ana kasanın kendi menü paketi (başka cihazın eklediği kalemi tamamlamak için). */
 export interface HubMenu {
+  /** Servis ve kampanya kuralları (son bilinen). */
+  rules?: PriceRules | null;
   items: ReadonlyMap<string, SaleItem>;
   groups: ReadonlyMap<string, SaleOptionGroup>;
 }
@@ -109,6 +112,10 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     }
   }
   const label = hubLabel(base);
+  // Kalan ana kasanın kendi ekranındaki tutardan: servis, indirim ve kampanya dahil.
+  const ops = entries.flatMap((e) => (e.cmd ? [{ opId: e.opId, cmd: e.cmd, createdAt: e.createdAt, queued: true, outbox: true, closes: false }] : []));
+  const priced = menu && !lines.some((l) => l.incomplete) ? applyOptimistic(base, ops, menu.items, menu.groups, menu.rules) : base;
+  const adjusted = !!priced && (!!priced.localPriceIssue || !!priced.serviceCharge?.value || !!priced.discount || !!priced.promoTotal || priced.lines.some((l) => l.treat || l.discount));
   const ticket: HubTicket = {
     id: base.id,
     tableId: base.tableId ?? null,
@@ -117,7 +124,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(base.number ? { number: base.number } : {}),
     version: base.version + entries.length,
     lines,
-    total: lines.reduce((n, l) => n + (l.total ?? 0), 0),
+    total: adjusted ? priced.total : lines.reduce((n, l) => n + (l.total ?? 0), 0),
+    ...(adjusted ? { priceIncomplete: true as const } : {}),
     paid,
     ...(Object.keys(paidOps).length ? { paidOps } : {}),
     lockedBy: null,
@@ -171,6 +179,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     localOnly: true,
     fromHub: true,
+    ...(h.priceIncomplete ? { localPriceIssue: 'INCOMPLETE' as const } : {}),
     status: 'OPEN',
     version: 0,
     orderType: h.tableId ? 'DINE_IN' : 'TAKEAWAY',

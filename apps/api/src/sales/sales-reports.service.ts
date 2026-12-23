@@ -29,6 +29,7 @@ import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import { trContains } from '../db/tr-search';
 
 const LIST_INCLUDE = {
   payments: { select: { method: true, label: true, amount: true } },
@@ -121,7 +122,7 @@ export interface StaffSalesRow {
   /** İkram edilen kalem adedi ve liste değeri (ciroya katılmaz). */
   treatQty: number;
   treatValue: number;
-  /** Fişten silinen kalemler: adet, satış fiyatıyla tutar ve bunun atık olan kısmı. */
+  /** Fişten silinen kalemler (atık hariç): adet ve satış fiyatıyla tutar; atık tutarı ayrı durur (Gün Defteri'yle aynı tanım). */
   removedQty: number;
   removedValue: number;
   wasteValue: number;
@@ -472,7 +473,7 @@ export class SalesReportsService {
       LEFT JOIN LATERAL (SELECT SUM(i.quantity) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
         SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)) FILTER (WHERE i.treat) AS treat_value
         FROM sale_items i WHERE i.sale_id = s.id) q ON true
-      LEFT JOIN LATERAL (SELECT SUM(r.quantity) AS qty, SUM(r.total) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
+      LEFT JOIN LATERAL (SELECT SUM(r.quantity) FILTER (WHERE NOT r.waste) AS qty, SUM(r.total) FILTER (WHERE NOT r.waste) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
         FROM sale_removed_items r WHERE r.sale_id = s.id) rm ON true
       WHERE ${this.ids(scope)} AND ${this.range(scope.period)} AND ${DONE}
       GROUP BY 1, 2`);
@@ -756,7 +757,7 @@ export class SalesReportsService {
               : kind === 'OPEN'
                 ? { status: 'OPEN' }
                 : {}),
-      ...(text ? { OR: [{ receiptNo: { contains: text, mode: 'insensitive' } }, { externalId: { contains: text, mode: 'insensitive' } }] } : {}),
+      ...(text ? { OR: [trContains('receiptNo', text), trContains('externalId', text)] } : {}),
       ...(q.method ? { payments: { some: { method: q.method } } } : {}),
       ...(q.staffId ? { staffMembershipId: q.staffId } : {}),
     };
@@ -937,7 +938,7 @@ export class SalesReportsService {
       const s = await tx.sale.findUnique({
         where: { id },
         include: {
-          items: { include: { staffMember: { select: { user: { select: { fullName: true } } } } } },
+          items: { orderBy: { lineNo: 'asc' }, include: { staffMember: { select: { user: { select: { fullName: true } } } } } },
           payments: true,
           removedItems: true,
           voidPayments: true,

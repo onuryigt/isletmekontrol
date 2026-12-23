@@ -30,6 +30,7 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike } from '../db/tr-search';
 
 /** Satır ikinci sayım ister mi: fark tutarı (mutlak, kuruş) eşiğe ulaşıyor ve henüz ikinci kez sayılmamış. */
 export function needsRecount(diffAmount: number | null, threshold: number | null, recountedAt: Date | null): boolean {
@@ -513,7 +514,7 @@ export class StockCountsService {
       const text = code.trim();
       if (!text) throw new BadRequestException('Barkod ya da stok kodu yazın.');
       const p = await tx.stockProduct.findFirst({
-        where: { businessId: c.businessId, archivedAt: null, OR: [{ barcodes: { some: { barcode: text } } }, { code: { equals: text, mode: 'insensitive' } }] },
+        where: { businessId: c.businessId, archivedAt: null, OR: [{ barcodes: { some: { barcode: text } } }, { code: { equals: escapeLike(text), mode: 'insensitive' } }] },
         select: { id: true, name: true, code: true, unitId: true },
       });
       if (!p) throw new NotFoundException('Bu barkodla ürün bulunamadı.');

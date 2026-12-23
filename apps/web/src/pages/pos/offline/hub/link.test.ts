@@ -12,7 +12,7 @@ import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
 import { type HubAssignment, HubLink, type HubLinkDeps, relayable } from './link';
 import { type CommandRequest, HUB_LIMITS, type HubTicket } from './protocol';
-import { answerState, idbRelayLog, type HubStateRecord } from './server';
+import { answerState, idbRelayLog, type HubStateRecord, payStale } from './server';
 import { memStore, uuid } from './testkit';
 
 const SECRET = 'c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3JldA';
@@ -138,6 +138,8 @@ interface Device {
 }
 
 interface DeviceOpts {
+  /** Yeniden denemenin bekleme tabanı (ms); denemeler tek tek sayılacaksa uzun verilir. */
+  backoffBaseMs?: number;
   role: 'hub' | 'client' | null;
   cloud: ReturnType<typeof fakeCloud>;
   clock: { t: number };
@@ -178,7 +180,7 @@ function device(o: DeviceOpts): Device {
     onEvent: () => undefined,
     newId: uuid,
     assignTempNumber: async () => ++temp,
-    backoffBaseMs: 1,
+    backoffBaseMs: o.backoffBaseMs ?? 1,
     holdEntry: (e) => holder.link?.holds(e) ?? false,
     isHub: () => holder.link?.role === 'hub',
   });
@@ -803,7 +805,8 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
   it('§24: aktarılmış ödemenin kalıcı reddi kaydı takılı bırakmaz (yöneticide, kuyruktan çıkar); yarış sınırlı denenir', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
-    const hub = device({ role: 'hub', cloud, clock });
+    // 1 ms beklemede yavaş makine aynı gönderimde ikinci denemeye de ulaşır; denemeler burada tek tek sayılır.
+    const hub = device({ role: 'hub', cloud, clock, backoffBaseMs: 60_000 });
     await hub.outbox.ready;
     const payCmd = { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 100, expectedRemaining: 100, offline: true } as never;
     const P1 = '77777777-7777-4777-8777-777777777771';
@@ -1013,6 +1016,20 @@ describe('ana kasa yayını: başka cihazın kalemleri', () => {
     expect(t.lines[0]).toMatchObject({ name: 'Latte', taxRateBp: 1000, total: 18000, menuItemId: 'latte' });
     expect(t.lines[1].name).toMatch(/eksik bilgi/);
     expect(t.tableName).toBe('Masa 4');
+  });
+
+  it('servis ücretli adisyonda kalan ana kasanın tutarıdır; ikinci kasa tutarı kalemlerden bulamaz, ödeme almaz', async () => {
+    const { hubView } = await import('./adapt');
+    const base = { id: 't1', number: 5, status: 'OPEN', version: 2, orderType: 'DINE_IN', lines: [], payments: [], tableId: 'm1', tableName: 'Masa 4', paidTotal: 0, serviceCharge: { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false } } as unknown as Ticket;
+    const items = new Map([['latte', { id: 'latte', name: 'Latte', price: 9000, taxRateBp: 1000, kind: 'ITEM', saleUnit: 'PIECE', groupIds: [], code: null } as never]]);
+    const a = { ...entry({ ticketId: 't1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte', quantity: 2 } as never }), seq: 1, state: 'queued', attempts: 0 } as OutboxEntry;
+    const v = hubView(base, [a], () => undefined, { items, groups: new Map() });
+    expect(v.ticket).toMatchObject({ total: 19800, priceIncomplete: true });
+    expect(payStale({ amount: 18000, expectedRemaining: 18000 }, v)).toMatch(/Hesap değişmiş/);
+    expect(payStale({ amount: 19800, expectedRemaining: 19800 }, v)).toBeNull();
+    expect(fromHubTicket(v.ticket).localPriceIssue).toBe('INCOMPLETE');
+    // Servissiz, indirimsiz adisyon eskisi gibi ödenir.
+    expect(fromHubTicket(hubView({ ...base, serviceCharge: null }, [a], () => undefined, { items, groups: new Map() }).ticket)).not.toHaveProperty('localPriceIssue');
   });
 });
 

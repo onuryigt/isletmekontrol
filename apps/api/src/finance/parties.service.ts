@@ -42,6 +42,7 @@ import { CreatePartyDto, PartyListQueryDto, StatementQueryDto, UpdatePartyDto } 
 import { posAccountSummary, posStatementRows } from '../pos/accounts';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, trContains } from '../db/tr-search';
 
 type PartyRow = Prisma.LedgerPartyGetPayload<{ include: { business: { select: { name: true } } } }>;
 const PARTY_INCLUDE = { business: { select: { name: true } } } satisfies Prisma.LedgerPartyInclude;
@@ -107,15 +108,15 @@ export class PartiesService {
       businessId: { in: scope.businessIds },
       archivedAt: q.archived ? { not: null } : null,
       ...(q.role === 'SUPPLIER' ? { isSupplier: true } : q.role === 'CUSTOMER' ? { isCustomer: true } : {}),
-      ...(q.city ? { city: { equals: q.city.trim(), mode: 'insensitive' } } : {}),
+      ...(q.city ? { city: { equals: escapeLike(q.city.trim()), mode: 'insensitive' } } : {}),
       ...(tagged ? { id: { in: tagged } } : {}),
       ...(term
         ? {
             OR: [
-              { name: { contains: term, mode: 'insensitive' } },
-              { contactName: { contains: term, mode: 'insensitive' } },
-              { phone: { contains: term } },
-              ...(digits ? [{ taxId: { contains: digits } }] : []),
+              trContains('name', term),
+              trContains('contactName', term),
+              { phone: { contains: escapeLike(term) } },
+              ...(digits ? [{ taxId: { contains: escapeLike(digits) } }] : []),
             ],
           }
         : {}),
@@ -277,10 +278,16 @@ export class PartiesService {
    * maliyetler bu karta işaret eder.
    */
   private async linkByName(tx: Tx, businessId: string, partyId: string, name: string): Promise<{ expenses: number; recurringCosts: number }> {
-    const match = { businessId, supplierId: null, supplierName: { equals: name, mode: 'insensitive' as const } };
+    const free = { businessId, supplierId: null };
+    const like = { ...free, ...trContains('supplierName', name) };
+    const same = (rows: { supplierName: string | null }[]) => ({ ...free, supplierName: { in: rows.flatMap((r) => (r.supplierName && nameKey(r.supplierName) === nameKey(name) ? [r.supplierName] : [])) } });
+    const [expenseNames, costNames] = await Promise.all([
+      tx.expense.findMany({ where: like, select: { supplierName: true }, distinct: ['supplierName'] }),
+      tx.recurringCost.findMany({ where: like, select: { supplierName: true }, distinct: ['supplierName'] }),
+    ]);
     const [expenses, recurringCosts] = await Promise.all([
-      tx.expense.updateMany({ where: match, data: { supplierId: partyId } }),
-      tx.recurringCost.updateMany({ where: match, data: { supplierId: partyId } }),
+      tx.expense.updateMany({ where: same(expenseNames), data: { supplierId: partyId } }),
+      tx.recurringCost.updateMany({ where: same(costNames), data: { supplierId: partyId } }),
     ]);
     return { expenses: expenses.count, recurringCosts: recurringCosts.count };
   }

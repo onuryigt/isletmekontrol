@@ -27,7 +27,7 @@ import { EMAIL_RE } from '../party-relations/letter-mail';
 import { dayIn } from '../../workforce/dates';
 import { actorName, financeRuns, requireAny } from '../finance-common';
 import { readBreakdown } from '../ledger';
-import { dayOf, LEDGER_READERS } from '../ledger-common';
+import { dayOf, LEDGER_READERS, nameKey, productNameForms } from '../ledger-common';
 import { comparablePrevious, DEFAULT_CONTROLS, deviationPct, DUE_SEND_MAX_ATTEMPTS, DUE_SEND_STALE_MS, dueReminderText, dueSendRetryAt, monthsBetween, overThreshold, plusDaysIso, VatCadence, vatPeriodRange } from './controls';
 import { tmsg } from '../../i18n/msg';
 import { t, type Lang } from '../../i18n/dictionary';
@@ -107,7 +107,7 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
   const names = [...new Set(inv.lines.filter((l) => !l.stockProductId).map((l) => l.productName))];
   const or: Prisma.LedgerInvoiceLineWhereInput[] = [];
   if (stockIds.length) or.push({ stockProductId: { in: stockIds } });
-  if (names.length && inv.partyId) or.push({ productName: { in: names, mode: 'insensitive' }, invoice: { partyId: inv.partyId } });
+  if (names.length && inv.partyId) or.push({ productName: { in: await productNameForms(tx, names, Prisma.sql`i.party_id = ${inv.partyId}::uuid`) }, invoice: { partyId: inv.partyId } });
   if (!or.length) return { threshold: pct, items: [] };
   const history = await tx.ledgerInvoiceLine.findMany({
     where: {
@@ -126,7 +126,7 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
   for (const l of inv.lines) {
     const prev = l.stockProductId
       ? history.find((h) => h.stockProductId === l.stockProductId)
-      : history.find((h) => h.invoice.partyId === inv.partyId && h.productName.toLocaleLowerCase('tr-TR') === l.productName.toLocaleLowerCase('tr-TR'));
+      : history.find((h) => h.invoice.partyId === inv.partyId && nameKey(h.productName) === nameKey(l.productName));
     if (!prev) continue;
     const unitNet = unitNetOf(l);
     // Önceki fiyat bu satırın birimine çevrilir (g ↔ kg); çevrilemiyorsa sapma hesaplanmaz.

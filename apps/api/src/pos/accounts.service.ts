@@ -17,6 +17,7 @@ import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
 import type { CollectDto, CreatePosAccountDto } from './pos5-extras.dto';
+import { escapeLike, trContains } from '../db/tr-search';
 
 const LIST_LIMIT = 200;
 const ENTRY_LIMIT = 300;
@@ -116,7 +117,7 @@ export class PosAccountsService {
         ...(initial ? { AND: [{ OR: [initial.toLocaleUpperCase('tr'), initial.toLocaleLowerCase('tr')].map((startsWith) => ({ name: { startsWith } })) }] } : {}),
         posAccount: true,
         archivedAt: null,
-        ...(term ? { OR: [{ name: { contains: term, mode: 'insensitive' } }, { phone: { contains: term.replace(/\s/g, '') } }, { phone: { contains: term } }] } : {}),
+        ...(term ? { OR: [trContains('name', term), { phone: { contains: escapeLike(term.replace(/\s/g, '')) } }, { phone: { contains: escapeLike(term) } }] } : {}),
       },
       orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
       take: LIST_LIMIT,

@@ -5,6 +5,7 @@
  */
 import { POS_TIMER_COLORS } from '../design/tokens';
 import { currentLocale, t as translate, tx } from '../i18n';
+import { searchKey } from './searchKey';
 
 // ---- Roller ve ayarlar (sunucu `pos/settings.ts`) ----
 
@@ -591,11 +592,10 @@ export const isMine = (t: FloorTable, membershipId: string) => t.tickets.some((x
 
 /** Masa kartı ve listede aramak için: "5", "bahçe 3" gibi. */
 export function matchTable(t: { name: string }, area: { name: string }, q: string): boolean {
-  const n = (s: string) => s.toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
-  const query = n(q);
+  const query = searchKey(q);
   if (!query) return true;
-  const name = n(t.name);
-  const all = `${n(area.name)} ${name}`;
+  const name = searchKey(t.name);
+  const all = `${searchKey(area.name)} ${name}`;
   // Her kelime eşleşmeli; sayı masa numarasıyla tam eşleşir ("3" Masa 13'ü bulmaz).
   return query.split(' ').every((w) => (/^\d+$/.test(w) ? name.replace(/\D/g, '') === w || name === w : all.includes(w)));
 }

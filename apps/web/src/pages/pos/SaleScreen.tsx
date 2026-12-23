@@ -18,7 +18,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -64,7 +64,7 @@ import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
 import { usePayments } from './payment/usePayments';
-import { classifyPosError, conflictTicket, type PosApi } from './posApi';
+import { classifyPosError, conflictTicket, isRetryable, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
@@ -74,6 +74,7 @@ import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { SaleCamera } from './SaleCamera';
+import { usePosBarHeight } from './usePosBarHeight';
 import { useTicket } from './useTicket';
 import { type BarcodeChoice, BarcodeChoiceDialog, barcodeCandidatesOf } from './BarcodeChoiceDialog';
 import type { BarcodeCandidate } from '../../lib/pos';
@@ -113,8 +114,11 @@ export function SaleScreen({
   initialTicket = null,
   onFloor,
   onOccupied,
+  onTableTicket,
 }: {
   onOccupied?(value: boolean): void;
+  /** Ekrandaki masa adisyonu (yoksa null): sayfa yenilenince adresten aynı masaya dönülür. */
+  onTableTicket?(id: string | null): void;
   initialTool?: Tool;
   api: PosApi;
   session: StaffSession;
@@ -147,6 +151,8 @@ export function SaleScreen({
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
   const [receipt, setReceipt] = useState(false);
+  const saleBar = usePosBarHeight('--pos-sale-bar', phone);
+  const sendHintId = useId();
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
@@ -177,8 +183,16 @@ export function SaleScreen({
   const lines = view?.lines ?? NO_LINES;
 
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.
+  // Yalnız masasız hızlı satış saklanır: masadan çıkıp Hızlı satış'a basınca masanın adisyonu açılmaz.
   const activeKey = `ik.pos.active.${terminal.id}`;
+  const isQuick = (t: Ticket | null | undefined): t is Ticket =>
+    !!t && t.status === 'OPEN' && !t.tableId && t.orderType === 'TAKEAWAY' &&
+    // Paket ve gel-al siparişinde garson yoktur (null); hızlı satışta açan kişidir.
+    t.waiterMembershipId !== null && (!t.terminalName || t.terminalName === terminal.name) &&
+    !(t as { fromHub?: true }).fromHub && !rt.outbox.closedTickets().has(t.id);
   const restored = useRef(false);
+  const occupiedRef = useRef(false);
+  occupiedRef.current = !!(ticket.server ?? view);
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
@@ -194,21 +208,38 @@ export function SaleScreen({
     void (async () => {
       await rt.outbox.ready;
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
-      const known = open ? rt.localTicket(open) : (rt.engine.knownTicket(want) ?? (await rt.snapshots.ticket(want)));
-      if (known && known.status === 'OPEN' && !ticket.server) ticket.switchTo(known);
-    })();
+      let known = open ? rt.localTicket(open) : (rt.engine.knownTicket(want) ?? (await rt.snapshots.ticket(want)));
+      if (known && !open && !rt.offline) {
+        // Cihazdaki kopya eski olabilir: bu arada kapanan ya da masaya taşınan satış geri gelmez.
+        try {
+          known = await api.getTicket(want);
+        } catch (err) {
+          if (onFatal(err)) return;
+          if (!isRetryable(err)) known = null;
+        }
+      }
+      if (isQuick(known)) {
+        if (!occupiedRef.current) ticket.switchTo(known);
+      } else if (sessionStorage.getItem(activeKey) === want) sessionStorage.removeItem(activeKey);
+    })().catch(() => undefined);
     // yalnız açılışta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const activeTicketId = ticket.server?.id ?? null;
+  const quickId = isQuick(ticket.server) ? ticket.server.id : null;
+  const tableTicketId = ticket.server?.tableId ? ticket.server.id : null;
+  const lastQuick = useRef<string | null>(null);
   useEffect(() => {
     try {
-      if (activeTicketId) sessionStorage.setItem(activeKey, activeTicketId);
-      else if (restored.current) sessionStorage.removeItem(activeKey);
+      if (quickId) sessionStorage.setItem(activeKey, quickId);
+      // Bitirilen, bekletilen ya da masaya aktarılan hızlı satışın kaydı silinir; masaya bakmak yarım satışın kaydını silmez.
+      else if (sessionStorage.getItem(activeKey) === (activeTicketId ?? lastQuick.current)) sessionStorage.removeItem(activeKey);
     } catch {
       /* depolama kapalı */
     }
-  }, [activeTicketId, activeKey]);
+    lastQuick.current = quickId;
+  }, [activeTicketId, quickId, activeKey]);
+  useEffect(() => onTableTicket?.(tableTicketId), [tableTicketId, onTableTicket]);
 
   // ---- POS-3: masadan açılan adisyon, düzenleme kirası, canlı tazeleme ----
   // POS-10a: sunucuya henüz ulaşmamış (çevrimdışı açılmış) adisyonda kira yok.
@@ -240,7 +271,7 @@ export function SaleScreen({
   useEffect(
     () =>
       liveHub.subscribe((e) => {
-        if (e.type === 'menu') void refreshPkg();
+        if (e.type === 'menu' || e.type === 'reconnected') void refreshPkg();
         const cur = serverRef.current;
         if (!cur || cur.localOnly) return;
         // Başka bir terminal bu adisyonu değiştirdi (ya da bağlantı yeniden kuruldu): güncel hal okunur.
@@ -456,8 +487,10 @@ export function SaleScreen({
   // POS-8: sunucu nakdi açık kasa olmadan almaz. Kesikken nakit yalnız son eşitlemede kasa açıksa (ya da sunucuda kasa kuralı yoksa).
   const drawerState = useSyncExternalStore(rt.onDrawer, () => rt.drawer.state);
   const drawerOk = drawerState === 'open' || drawerState === 'none';
-  const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
-  const cashQueued = queueActive && rt.policy.allowCash && drawerOk;
+  // Servis ya da kampanya kuralı cihazda yoksa tahminle para alınmaz.
+  const priceBlock = queueActive && view?.localPriceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
+  const cashBlock = priceBlock ?? (!drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null);
+  const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !priceBlock;
   const payHint = !payAllowed
     ? null
     : ticketConflict
@@ -892,7 +925,7 @@ export function SaleScreen({
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
     runPay: ticket.runPay,
-    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk, cardLater: rt.policy.cardLater, cashBlock },
+    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk && !priceBlock, cardLater: rt.policy.cardLater && !priceBlock, cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
@@ -934,6 +967,10 @@ export function SaleScreen({
   const panelMember = useContext(PanelMember);
   const queued = ticket.pendingCount ?? 0;
   const orderBlocked = sending || ticket.busy || queued > 0 || !!ticket.server?.localOnly || !online;
+  /** Kesintide mutfak fişi kasadan basılabiliyor ("Mutfağa gönder" düğmesi). */
+  const canSendLocal = !online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending);
+  /** Kesintide kapalı "Gönder" düğmesinin nedeni. */
+  const sendHint = !online && lines.length && !readOnly && !canSendLocal ? tr('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.', 'No connection. You can send the order once reconnected.') : null;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
   const opsCan = opsCtl.ops?.can;
   const anyOpsRight = !!opsCan && (opsCan.treat || opsCan.void || opsCan.waste || opsCan.discount || opsCan.priceOverride || opsCan.moveTable || opsCan.mergeTable || opsCan.moveLines);
@@ -1611,7 +1648,7 @@ export function SaleScreen({
               {ticket.server && !ticket.server.localOnly && (
                 <Box sx={{ px: 2 }}><FiscalBadge id={ticket.server.id} /></Box>
               )}
-              {!online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending) && (
+              {canSendLocal && (
                 <Box sx={{ px: 2, pb: 1 }}>
                   <Button fullWidth variant="contained" size="large" disabled={ticket.busy || sendingLocal} onClick={() => void sendLocal()}>
                     {tr('Mutfağa gönder (kasadan basılır)', 'Send to kitchen (prints at the till)')}
@@ -1684,6 +1721,7 @@ export function SaleScreen({
                 />
               )}
           </>}
+          sendHint={phone ? null : sendHint}
           tableFooter={tableMode ? {
             busy: orderBlocked,
             readOnly,
@@ -1701,7 +1739,8 @@ export function SaleScreen({
 
       {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       <TerminalTools initialTool={initialTool} onFloor={backToFloor} onDelivery={delivery} onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
-      {phone && <Box component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
+      {phone && <Box ref={saleBar} component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
+        {sendHint && <Typography id={sendHintId} variant="body2" sx={{ gridColumn: '1 / -1', color: ds.warn }}>{sendHint}</Typography>}
         <Button color="inherit" sx={{ minHeight: 48, px: 1 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
         <Button sx={{ minHeight: 52, px: 1, gap: 0.5, borderRadius: '10px', flexWrap: 'wrap', fontWeight: 700 }} variant={receipt ? 'outlined' : 'contained'} onClick={() => setReceipt(!receipt)}>
           {receipt ? tr('Ürünler', 'Products') : <>
@@ -1710,7 +1749,7 @@ export function SaleScreen({
             {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0))}</Box>}
           </>}
         </Button>
-        <Button sx={{ minHeight: 48, px: 1 }} variant={receipt ? 'contained' : 'outlined'} disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
+        <Button sx={{ minHeight: 48, px: 1 }} variant={receipt ? 'contained' : 'outlined'} disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
       {choice &&
@@ -1888,7 +1927,8 @@ export function SaleScreen({
           </Button>
         </DialogActions>
       </Dialog>
-      <Snackbar open={!!notice} autoHideDuration={notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+      <Snackbar open={!!notice} autoHideDuration={notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        sx={{ bottom: 'calc(var(--pos-sale-bar, 0px) + 12px)' }}>
         {notice ? (
           <Alert severity={notice.severity} variant="filled" onClose={() => setNotice(null)} sx={{ minWidth: 320, fontSize: 15 }}>
             {notice.text}

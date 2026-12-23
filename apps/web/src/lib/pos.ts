@@ -669,6 +669,8 @@ export interface TicketLine {
   /** Kalem indirimi ve ikram sonrası tutar (adisyon indirimi hariç). */
   netTotal?: number;
   addedByMembershipId?: string | null;
+  /** Kesintide verilen siparişte sipariş anı, yoksa kayıt anı. */
+  orderedAt?: string | null;
   createdAt?: string;
   /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
   sent?: boolean;
@@ -730,6 +732,8 @@ export interface ManualPromotion {
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
 export interface LineDiscount {
+  /** Yüzde indirimin en çok tutarı (kuruş). */
+  maxAmount?: number | null;
   type: DiscountType;
   value: number;
   name: string | null;
@@ -755,6 +759,7 @@ export interface RemovedLine {
 }
 
 export interface TicketChildLine {
+  taxRateBp?: number;
   id: string;
   /** OPTION, PORTION, COMPONENT. */
   kind: string;
@@ -867,6 +872,8 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  /** Yalnız cihazda: kesintideki tutar doğrulanamadı, ödeme alınmaz. */
+  localPriceIssue?: 'INCOMPLETE';
   id: string;
   number: number;
   status: TicketStatus;
@@ -917,6 +924,8 @@ export interface Ticket {
   /** Otomatik promosyonların toplamı. */
   promoTotal?: number;
   promotions?: TicketPromotion[];
+  /** Kampanyaların son hesaplandığı an. */
+  promotionsAt?: string | null;
   // ---- POS-5 (eski sunucuda yok) ----
   /** Terminalde bekleyen (PENDING) ödemeler. */
   pendingTotal?: number;
@@ -1085,9 +1094,11 @@ export function cashSuggestions(due: number, max = 4): number[] {
   return [...out].sort((a, b) => a - b).slice(0, max);
 }
 
-/** Eksik nakit de seçilebilir. Ödeme penceresi kalan tutarı ayrıca gösterir. */
+/** Ödeme penceresindeki hızlı tutarlar: hepsi borcu karşılar (en çok altı). Eksik nakit elle yazılır. */
 export function cashButtons(due: number): number[] {
-  return [...new Set([...cashSuggestions(due), 10_000, 15_000, 20_000])];
+  if (due <= 0) return [];
+  const round = [50_000, 100_000].map((step) => Math.ceil(due / step) * step);
+  return [...new Set([...cashSuggestions(due), 10_000, 15_000, 20_000, ...round])].filter((v) => v >= due).sort((a, b) => a - b).slice(0, 6);
 }
 
 /** "%10" */

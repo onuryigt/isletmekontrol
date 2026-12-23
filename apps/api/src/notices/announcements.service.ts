@@ -35,6 +35,7 @@ import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { notifyLocalized } from './localized-notify';
 import { PANEL_USERS } from '../members/login-type';
+import { trContains } from '../db/tr-search';
 
 const DAY = 86_400_000;
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -298,7 +299,7 @@ export class AnnouncementsService {
       const rows = await tx.announcement.findMany({
         where: {
           AND: [
-            q.q ? { OR: [{ title: { contains: q.q, mode: 'insensitive' } }, { body: { contains: q.q, mode: 'insensitive' } }] } : {},
+            q.q ? { OR: [trContains('title', q.q), trContains('body', q.q)] } : {},
             q.branchId ? { branchIds: { has: q.branchId } } : {},
             from ? { createdAt: { gte: new Date(from.getTime() - DAY) } } : {},
             to ? { createdAt: { lt: new Date(to.getTime() + 2 * DAY) } } : {},

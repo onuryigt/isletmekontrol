@@ -2,14 +2,16 @@
 
 test_chain runs both proxies in a row: this directory's edge Caddyfile in front of
 deploy/Caddyfile, the way the 8110 listener is used."""
-from contextlib import closing
+from contextlib import closing, nullcontext, suppress
 import http.client
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import os
+import random
 import re
 import socket
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -39,9 +41,7 @@ class Probe(BaseHTTPRequestHandler):
 def test_routes():
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Probe) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        with closing(socket.socket()) as sock:
-            sock.bind(('127.0.0.1', 0))
-            port = sock.getsockname()[1]
+        port = free_port()
         config = edge_config(port)
         path = Path(tmp) / 'Caddyfile'
         path.write_text('{\n admin off\n persist_config off\n default_bind 127.0.0.1\n}\n' + config)
@@ -122,13 +122,19 @@ class Echo(BaseHTTPRequestHandler):
 
 
 def free_port():
-    with closing(socket.socket()) as sock:
-        sock.bind(('127.0.0.1', 0))
-        return sock.getsockname()[1]
+    """Below the range outgoing connections use, or one of those may take it before the proxy starts."""
+    while True:
+        port = random.randrange(12000, 32000)
+        with closing(socket.socket()) as sock, suppress(OSError):
+            sock.bind(('0.0.0.0', port))
+            return port
 
 
-def chain(extra, trusted, probe):
-    """Edge -> deploy/Caddyfile -> API. The visitor connects from 127.0.0.9, the edge from 127.0.0.1."""
+def chain(extra, trusted, probe, front=None):
+    """Edge -> deploy/Caddyfile -> API. The visitor connects from 127.0.0.9, the edge from 127.0.0.1.
+
+    front: context manager given the inner port, yields the port of another edge that
+    already speaks TLS (check_nginx.py). Without it the edge is this directory's Caddyfile."""
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Echo) as api:
         threading.Thread(target=api.serve_forever, daemon=True).start()
         edge, inner = free_port(), free_port()
@@ -145,7 +151,7 @@ def chain(extra, trusted, probe):
                          'email {$ACME_EMAIL}': 'admin off\n\tpersist_config off\n\tauto_https off'}.items():
             assert old in config, old
             config = config.replace(old, new)
-        front = '{\n admin off\n persist_config off\n}\n' + edge_config(edge)
+        edge_text = '{\n admin off\n persist_config off\n}\n' + edge_config(edge)
         env = dict(os.environ, SITE_ADDRESS=f'http://kasa.example.com:{inner}', STAFF_SITE_ADDRESS='',
                    EXTRA_SITE_ADDRESSES=' '.join(f'http://{name}:{inner}' for name in extra),
                    APP_RELEASE='a1b2c3d4e5f6', TRUSTED_PROXY_ADDRESSES=trusted, ROOF_UPSTREAM=f'127.0.0.1:{inner}',
@@ -156,6 +162,9 @@ def chain(extra, trusted, probe):
             last.clear()
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3, source_address=('127.0.0.9', 0))
             try:
+                if front and port != inner:
+                    connection.connect()
+                    connection.sock = ssl._create_unverified_context().wrap_socket(connection.sock, server_hostname=host)
                 connection.request('GET', uri, headers={'Host': host, 'X-Forwarded-For': '198.51.100.66'})
                 response = connection.getresponse()
                 last.update(response.getheaders())
@@ -164,22 +173,23 @@ def chain(extra, trusted, probe):
                 connection.close()
 
         try:
-            for name, text in (('inner', config), ('edge', front)):
-                path = Path(tmp) / name
-                path.write_text(text)
-                children.append(subprocess.Popen(
-                    [os.environ.get('CADDY', 'caddy'), 'run', '--adapter', 'caddyfile', '--config', str(path)],
-                    env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-            for port in (inner, edge):
-                for _ in range(80):
-                    if any(child.poll() is not None for child in children):
-                        raise RuntimeError('Caddy exited')
-                    try:
-                        get(port, 'app.roofpos.com', '/')
-                        break
-                    except ConnectionRefusedError:
-                        time.sleep(.05)
-            probe(lambda site, uri: get(edge, site, uri), lambda uri: get(inner, 'kasa.example.com', uri), last)
+            with front(inner) if front else nullcontext(edge) as edge:
+                for name, text in (('inner', config), ('edge', edge_text))[:1 if front else 2]:
+                    path = Path(tmp) / name
+                    path.write_text(text)
+                    children.append(subprocess.Popen(
+                        [os.environ.get('CADDY', 'caddy'), 'run', '--adapter', 'caddyfile', '--config', str(path)],
+                        env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                for port in (inner, edge):
+                    for _ in range(80):
+                        if any(child.poll() is not None for child in children):
+                            raise RuntimeError('Caddy exited')
+                        try:
+                            get(port, 'app.roofpos.com', '/')
+                            break
+                        except ConnectionRefusedError:
+                            time.sleep(.05)
+                probe(lambda site, uri: get(edge, site, uri), lambda uri: get(inner, 'kasa.example.com', uri), last)
         finally:
             for child in children:
                 child.terminate()
@@ -187,7 +197,7 @@ def chain(extra, trusted, probe):
             api.shutdown()
 
 
-def test_chain():
+def test_chain(front=None):
     names = tuple(name + '.roofpos.com' for name in ('hq', 'team', 'app', 'pos', 'menu', 'api', 'status'))
 
     def ready(get, direct, last):
@@ -224,9 +234,9 @@ def test_chain():
     def untrusted(get, *_):
         assert json.loads(get('hq.roofpos.com', '/api/health/ready')[1])['ip'] == '127.0.0.1'
 
-    chain((*names, 'roofpos.com'), '127.0.0.1/32', ready)
-    chain((), '127.0.0.1/32', missing)
-    chain(names, '', untrusted)
+    chain((*names, 'roofpos.com'), '127.0.0.1/32', ready, front)
+    chain((), '127.0.0.1/32', missing, front)
+    chain(names, '', untrusted, front)
     print('Edge and app proxy chain OK')
 
 

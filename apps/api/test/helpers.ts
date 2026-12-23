@@ -51,6 +51,13 @@ export async function createTestApp(
   return app;
 }
 
+/** Bildirim gibi arka plan işleri bitene kadar bekler; sabit süre beklemek yavaş makinede yetmez. */
+export async function backgroundDone(app: INestApplication) {
+  const { PrismaService } = await import('../src/db/prisma.service');
+  const left = await app.get(PrismaService).settleBackground();
+  if (left) throw new Error(`Arka planda bitmeyen iş: ${left}`);
+}
+
 let counter = 0;
 export function uniqueEmail(prefix = 'kisi') {
   counter += 1;

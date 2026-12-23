@@ -3,14 +3,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
+import { t } from '../../../i18n';
 import { parseKg, kgText } from '../../../lib/posCatalog';
 import { allergenName } from '../../../lib/allergens';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
+import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
+import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
@@ -54,9 +57,10 @@ export const local = (text: string, names: Names | undefined, lang: string) => (
 
 function locationOf(): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('Cihaz konum bilgisi sağlayamıyor.'));
+    if (!navigator.geolocation) return reject(new UserError(t('Cihaz konum bilgisi sağlayamıyor.')));
     navigator.geolocation.getCurrentPosition(p => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      () => reject(new Error('Sipariş ve çağrı için konum izni verin.')), { timeout: 10000 });
+      // 1: izin yok; 2 ve 3: izin var ama konum bulunamadı ya da süre doldu.
+      e => reject(new UserError(e?.code > 1 ? t('Cihaz konum bilgisi sağlayamıyor.') : t('Sipariş ve çağrı için konum izni verin.'))), { timeout: 10000 });
   });
 }
 function RepeatCount({ label, name, max }: { label: string; name: string; max: number }) {
@@ -183,10 +187,10 @@ export function searchText(i: Pick<Item, 'name' | 'names' | 'category' | 'catego
  * sırası; bölüm içinde menü sırası korunur). Arama ad ve kategori yolunda.
  */
 export function menuSections<T extends Pick<Item, 'categoryPath' | 'category'>>(items: T[], text: (i: T) => string, search: string) {
-  const q = search.trim().toLocaleLowerCase('tr');
+  const q = searchKey(search);
   const out = new Map<string, T[]>();
   for (const i of items) {
-    if (q && !(text(i) + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(q)) continue;
+    if (q && !searchKey(text(i) + ' ' + (i.category ?? '')).includes(q)) continue;
     const key = pathOf(i);
     out.set(key, [...(out.get(key) ?? []), i]);
   }

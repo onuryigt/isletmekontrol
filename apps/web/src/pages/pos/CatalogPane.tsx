@@ -150,17 +150,23 @@ export function filterItems(items: SaleItem[], categoryId: string, query: string
   return items.filter((i) => i.categoryId === target);
 }
 
+const exactKey = (s: string) => s.toLocaleLowerCase('tr-TR').normalize('NFC').trim();
+
 /** Birden fazla sonuç varsa yalnız benzersiz tam eşleşmeyi ekle. */
 export function bestMatch(items: SaleItem[], query: string): SaleItem | null {
   const raw = query.trim();
   if (!raw) return null;
-  const key = searchKey(raw);
-  const exact = items.filter(i => matchesBarcode(i, raw) || (i.code && searchKey(i.code) === key));
+  const typed = exactKey(raw);
+  const exact = items.filter(i => matchesBarcode(i, raw) || (i.code && exactKey(i.code) === typed));
   if (exact.length) return exact.length === 1 ? exact[0] : null;
   const matches = filterItems(items, ALL, raw);
   if (matches.length === 1) return matches[0];
-  const names = matches.filter(i => searchKey(i.name) === key);
-  return names.length === 1 ? names[0] : null;
+  // Önce yazıldığı gibi ("Şiş", "Sis"ten ayrılır), yoksa sade yazılışıyla ("cay" → "Çay").
+  for (const same of [exactKey, searchKey]) {
+    const names = matches.filter(i => same(i.name) === same(raw));
+    if (names.length) return names.length === 1 ? names[0] : null;
+  }
+  return null;
 }
 
 /** Alt kategori çipleri: ilki üst kategorinin kendi ürünleri. */
@@ -279,10 +285,10 @@ function categoryIcon(id: string, name: string) {
   if (id === ALL) return GridViewOutlinedIcon;
   if (id === FAVORITES) return StarBorderIcon;
   const key = searchKey(name);
-  if (/içecek|kahve|çay|drink|coffee|beverage/.test(key)) return LocalCafeOutlinedIcon;
-  if (/tatlı|pasta|dessert|cake/.test(key)) return CakeOutlinedIcon;
-  if (/çorba|soup/.test(key)) return SoupKitchenOutlinedIcon;
-  if (/yemek|ana öğün|food|meal|main/.test(key)) return RoomServiceOutlinedIcon;
+  if (/icecek|kahve|cay|drink|coffee|beverage/.test(key)) return LocalCafeOutlinedIcon;
+  if (/tatli|pasta|dessert|cake/.test(key)) return CakeOutlinedIcon;
+  if (/corba|soup/.test(key)) return SoupKitchenOutlinedIcon;
+  if (/yemek|ana ogun|food|meal|main/.test(key)) return RoomServiceOutlinedIcon;
   return CategoryOutlinedIcon;
 }
 

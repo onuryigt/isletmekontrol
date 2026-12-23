@@ -116,6 +116,21 @@ describe('fiyat versiyonu: kanal fiyatı kalemi', () => {
     expect(await basePrice()).toBe(10_500);
   });
 
+  it('aynı ürünün şube fiyatı ve iki kanal fiyatı birlikte ileri tarihe yayınlanır, birlikte geçer', async () => {
+    const id = (await price(14_500)).body.draft.versionId;
+    await price(14_700, 'GETIR');
+    await a.api.put(`/pos/price-versions/${id}/items`).send({ itemId: a.item, branchId: a.branchId, price: 9_900 }).expect(200);
+    await a.api.post(`/pos/price-versions/${id}/publish`).send({ at: new Date(Date.now() + 2 * DAY).toISOString() }).expect(200);
+    await db.query(`UPDATE pos_menu_price_schedules SET effective_from = $1 WHERE account_id = $2 AND applied_at IS NULL AND cancelled_at IS NULL`, [new Date(Date.now() - 60_000), a.accountId]);
+    expect([await basePrice(), await channelPrice(), await channelPrice('GETIR')]).toEqual([9_900, 14_500, 14_700]);
+    // Sonraki testler önceki fiyatlarla sürer.
+    await setting(false);
+    await price(14_000);
+    await price(null, 'GETIR');
+    await a.api.put(`/pos/menu/items/${a.item}/branches/${a.branchId}`).send({ price: null }).expect(200);
+    await setting(true);
+  });
+
   it('taslağı atmak kanal kalemini uygulamaz', async () => {
     const id = (await price(15_000)).body.draft.versionId;
     expect((await a.api.delete(`/pos/price-versions/${id}`).expect(200)).body).toMatchObject({ status: 'DISCARDED' });

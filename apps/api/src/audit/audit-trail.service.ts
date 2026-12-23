@@ -20,6 +20,7 @@ import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS } from './audit';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, foldTr, trWhere } from '../db/tr-search';
 
 const LABELS = AUDIT_ACTIONS as Record<string, string>;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
@@ -51,10 +52,6 @@ function isPlatform(meta: unknown) {
   return !!meta && typeof meta === 'object' && (meta as Record<string, unknown>).platform === true;
 }
 
-function trLower(s: string) {
-  return s.toLocaleLowerCase('tr-TR');
-}
-
 @Injectable()
 export class AuditTrailService {
   constructor(private readonly db: PrismaService) {}
@@ -69,7 +66,7 @@ export class AuditTrailService {
     const and: Prisma.AuditLogWhereInput[] = [];
     if (q.actorUserId) and.push({ actorUserId: q.actorUserId });
     if (q.action) and.push(q.action.endsWith('.') ? { action: { startsWith: q.action } } : { action: q.action });
-    if (q.entityType) and.push({ entityType: { equals: q.entityType, mode: 'insensitive' } });
+    if (q.entityType) and.push({ entityType: { equals: escapeLike(q.entityType), mode: 'insensitive' } });
     if (q.entityId) and.push({ entityId: q.entityId });
     if (q.branchId) {
       and.push({ OR: [{ entityType: { equals: 'branch', mode: 'insensitive' }, entityId: q.branchId }, { meta: { path: ['branchId'], equals: q.branchId } }] });
@@ -80,15 +77,15 @@ export class AuditTrailService {
     if (q.before) createdAt.lt = q.to && new Date(q.to) < new Date(q.before) ? new Date(q.to) : new Date(q.before);
     if (Object.keys(createdAt).length) and.push({ createdAt });
     if (q.q) {
-      const needle = trLower(q.q);
+      const needle = foldTr(q.q);
       const actions = Object.entries(LABELS)
-        .filter(([key, label]) => trLower(label).includes(needle) || key.includes(needle))
+        .filter(([key, label]) => foldTr(label).includes(needle) || key.includes(needle))
         .map(([key]) => key);
       and.push({
         OR: [
           ...(actions.length ? [{ action: { in: actions } }] : []),
-          { meta: { path: ['name'], string_contains: q.q } },
-          { meta: { path: ['title'], string_contains: q.q } },
+          trWhere(q.q, ({ contains, mode }) => ({ meta: { path: ['name'], string_contains: contains, mode } })),
+          trWhere(q.q, ({ contains, mode }) => ({ meta: { path: ['title'], string_contains: contains, mode } })),
         ],
       });
     }

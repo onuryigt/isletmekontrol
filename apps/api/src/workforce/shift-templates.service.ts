@@ -29,6 +29,7 @@ import {
   TemplateSlot,
 } from './shift-template';
 import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadBranch, visibility } from './workplace';
+import { escapeLike } from '../db/tr-search';
 
 /** Bir şubede en fazla bu kadar şablon. */
 const MAX_TEMPLATES_PER_BRANCH = 20;
@@ -277,7 +278,7 @@ export class ShiftTemplatesService {
   }
 
   private async assertNameFree(tx: Tx, branchId: string, name: string, exceptId?: string) {
-    const clash = await tx.shiftTemplate.findFirst({ where: { branchId, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) } });
+    const clash = await tx.shiftTemplate.findFirst({ where: { branchId, name: { equals: escapeLike(name), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) } });
     if (clash) throw new ConflictException('Bu şubede aynı adla bir şablon var.');
   }
 
