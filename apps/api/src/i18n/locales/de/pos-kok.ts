@@ -39,7 +39,7 @@ const sozluk: Record<string, string> = {
   "Adisyon": "Bon",
   "Adisyon açık değil.": "Der Bon ist nicht offen.",
   "Adisyon başka bir işlemle değişti; güncel hali yüklendi.": "Der Bon wurde durch einen anderen Vorgang geändert; der aktuelle Stand wurde geladen.",
-  "Adisyon bu ödemeden sonra başka cihazda değişti: kalan {remaining}, cihazda {expectedRemaining} görünüyordu.": "Der Bon wurde nach dieser Zahlung auf einem anderen Gerät geändert: Restbetrag {remaining}, auf dem Gerät wurde {expectedRemaining} angezeigt.",
+  "Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.": "Zahlung nicht erfasst: Auf dem Bon sind {remaining} offen, das Gerät zeigte {expectedRemaining}.",
   "Adisyon bu şubede değil.": "Der Bon gehört nicht zu dieser Filiale.",
   "Adisyon bulunamadı.": "Bon nicht gefunden.",
   "Adisyon kapandı.": "Der Bon wurde geschlossen.",

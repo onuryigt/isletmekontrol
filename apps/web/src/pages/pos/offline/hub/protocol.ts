@@ -224,6 +224,8 @@ export interface HubTicket {
   paid?: number;
   /** `paid` içindeki kuyruk ödemeleri (`opId` → tutar): cihaz kendi ödemesini iki kez saymasın. */
   paidOps?: Record<string, number>;
+  /** Hesapta servis, indirim, ikram ya da kampanya var: ikinci kasa tutarı kalemlerden bulamaz, ödeme almaz. */
+  priceIncomplete?: true;
   lockedBy: HubLease | null;
 }
 

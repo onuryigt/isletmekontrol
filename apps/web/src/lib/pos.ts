@@ -669,6 +669,8 @@ export interface TicketLine {
   /** Kalem indirimi ve ikram sonrası tutar (adisyon indirimi hariç). */
   netTotal?: number;
   addedByMembershipId?: string | null;
+  /** Kesintide verilen siparişte sipariş anı, yoksa kayıt anı. */
+  orderedAt?: string | null;
   createdAt?: string;
   /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
   sent?: boolean;
@@ -730,6 +732,8 @@ export interface ManualPromotion {
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
 export interface LineDiscount {
+  /** Yüzde indirimin en çok tutarı (kuruş). */
+  maxAmount?: number | null;
   type: DiscountType;
   value: number;
   name: string | null;
@@ -755,6 +759,7 @@ export interface RemovedLine {
 }
 
 export interface TicketChildLine {
+  taxRateBp?: number;
   id: string;
   /** OPTION, PORTION, COMPONENT. */
   kind: string;
@@ -867,6 +872,8 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  /** Yalnız cihazda: kesintideki tutar doğrulanamadı, ödeme alınmaz. */
+  localPriceIssue?: 'INCOMPLETE';
   id: string;
   number: number;
   status: TicketStatus;
@@ -917,6 +924,8 @@ export interface Ticket {
   /** Otomatik promosyonların toplamı. */
   promoTotal?: number;
   promotions?: TicketPromotion[];
+  /** Kampanyaların son hesaplandığı an. */
+  promotionsAt?: string | null;
   // ---- POS-5 (eski sunucuda yok) ----
   /** Terminalde bekleyen (PENDING) ödemeler. */
   pendingTotal?: number;

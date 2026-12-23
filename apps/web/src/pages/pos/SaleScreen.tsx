@@ -484,8 +484,10 @@ export function SaleScreen({
   // POS-8: sunucu nakdi açık kasa olmadan almaz. Kesikken nakit yalnız son eşitlemede kasa açıksa (ya da sunucuda kasa kuralı yoksa).
   const drawerState = useSyncExternalStore(rt.onDrawer, () => rt.drawer.state);
   const drawerOk = drawerState === 'open' || drawerState === 'none';
-  const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
-  const cashQueued = queueActive && rt.policy.allowCash && drawerOk;
+  // Servis ya da kampanya kuralı cihazda yoksa tahminle para alınmaz.
+  const priceBlock = queueActive && view?.localPriceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
+  const cashBlock = priceBlock ?? (!drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null);
+  const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !priceBlock;
   const payHint = !payAllowed
     ? null
     : ticketConflict
@@ -920,7 +922,7 @@ export function SaleScreen({
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
     runPay: ticket.runPay,
-    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk, cardLater: rt.policy.cardLater, cashBlock },
+    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk && !priceBlock, cardLater: rt.policy.cardLater && !priceBlock, cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
