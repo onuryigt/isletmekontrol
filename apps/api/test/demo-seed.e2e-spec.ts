@@ -293,8 +293,9 @@ describe('Demo verisi', () => {
   it('hazır notlar yalnız ilgili bölümde çıkar: çayda "Soğansız" yok', async () => {
     const { notes, drinks } = await db.run({ accountId }, async (tx) => ({
       notes: await tx.posNotePreset.findMany({ select: { text: true, itemIds: true, categoryIds: true } }),
-      drinks: (await tx.posMenuCategory.findMany({ select: { id: true, name: true } })).filter((c) => /içecek|tatlı/i.test(c.name)).map((c) => c.id),
+      drinks: (await tx.posMenuCategory.findMany({ select: { id: true, name: true } })).filter((c) => /içecek|tatlı/.test(c.name.toLocaleLowerCase('tr'))).map((c) => c.id),
     }));
+    expect(drinks.length).toBeGreaterThan(1);
     const onion = notes.filter((n) => n.text === 'Soğansız');
     expect(onion.length).toBeGreaterThan(0);
     for (const n of onion) {

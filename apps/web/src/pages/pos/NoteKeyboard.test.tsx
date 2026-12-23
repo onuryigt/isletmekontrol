@@ -205,3 +205,26 @@ it('silme tuşuna basılı tutunca harfler art arda silinir, bırakınca durur',
     vi.useRealTimers();
   }
 });
+
+it.each<[string, (key: HTMLElement) => void]>([
+  ['parmak tuştan kayınca', (key) => void fireEvent.pointerLeave(key)],
+  ['tarayıcı dokunuşu kesince', (key) => void fireEvent.pointerCancel(key)],
+  ['pencere değişince', () => void fireEvent.blur(window)],
+])('basılı tutarken %s silme durur, sonraki klavye basışı bir harf siler', (_, end) => {
+  render(<Note save={vi.fn()} hide/>);
+  show();
+  const back = screen.getByLabelText('Geri sil'), draft = () => (screen.getByLabelText('Not metni') as HTMLTextAreaElement).value;
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerDown(back);
+    act(() => void vi.advanceTimersByTime(410));
+    expect(draft()).toBe('Az tu');
+    act(() => end(back));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(draft()).toBe('Az tu');
+    fireEvent.click(back);
+    expect(draft()).toBe('Az t');
+  } finally {
+    vi.useRealTimers();
+  }
+});
