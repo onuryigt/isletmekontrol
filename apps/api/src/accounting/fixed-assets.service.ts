@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, RequestKey, requestKey, seenRequest } from '../db/request-repeat';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, mustDay, visibleBranches } from '../finance/finance-common';
 import { CsvColumn } from '../reports/csv';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
@@ -189,8 +190,10 @@ export class FixedAssetsService {
   }
 
   create(access: Access, dto: CreateAssetDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['fixed-asset'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await coveredBranch(tx, access, dto.branchId, WRITE, { active: true });
+      if (request && (await seenRequest(tx, access, request))) return { ...(await this.detailIn(tx, access, request.id)), duplicate: true };
       const day = mustDay(dto.acquisitionDate, 'Alış tarihi');
       if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli demirbaş girilemez.');
       const method = dto.method ?? 'STRAIGHT_LINE';
@@ -211,9 +214,10 @@ export class FixedAssetsService {
         sourceInvoiceId: null,
         sourceInvoiceLineId: null,
         assignee: dto.assignee?.name?.trim() ? { name: dto.assignee.name.trim(), membershipId: dto.assignee.membershipId ?? null } : null,
+        request,
       });
       return this.detailIn(tx, access, id);
-    });
+    }));
   }
 
   private async insert(
@@ -234,13 +238,14 @@ export class FixedAssetsService {
       sourceInvoiceId: string | null;
       sourceInvoiceLineId: string | null;
       assignee: { name: string; membershipId: string | null } | null;
+      request?: RequestKey;
     },
   ) {
     const actor = await actorName(tx, access);
     const code = await this.nextCode(tx, branch.businessId);
-    const { assignee, acquisitionDate, ...rest } = v;
+    const { assignee, acquisitionDate, request, ...rest } = v;
     const row = await tx.fixedAsset.create({
-      data: { accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, code, ...rest, acquisitionDate: dbDate(acquisitionDate), createdById: access.userId ?? null, createdByName: actor },
+      data: { id: request?.id, accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, code, ...rest, acquisitionDate: dbDate(acquisitionDate), createdById: access.userId ?? null, createdByName: actor },
     });
     if (assignee) {
       await tx.fixedAssetAssignment.create({ data: { accountId: access.accountId, assetId: row.id, membershipId: assignee.membershipId, assigneeName: assignee.name, assignedAt: dbDate(acquisitionDate), assignedByName: actor } });
@@ -250,6 +255,7 @@ export class FixedAssetsService {
       entityType: 'FIXED_ASSET',
       entityId: row.id,
       meta: { code, name: v.name, cost: v.cost, branchName: branch.name, fromInvoice: !!v.sourceInvoiceLineId },
+      request,
     });
     return row.id;
   }
