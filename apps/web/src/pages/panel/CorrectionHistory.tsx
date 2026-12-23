@@ -25,7 +25,7 @@ export function CorrectionHistory({ recordId }: { recordId: string }) {
       </Typography>
       <Stack spacing={1}>
         {rows.map((h) => (
-          <Box key={h.id} sx={{ borderLeft: 3, borderColor: h.status === 'PENDING' ? 'warning.main' : 'divider', pl: 1.5 }}>
+          <Box key={h.id} sx={{ bgcolor: h.status === 'PENDING' ? 'warning.light' : 'background.default', borderRadius: '10px', p: 1.5 }}>
             <Typography variant="body2" fontWeight={600}>
               {h.kindLabel} · {h.statusLabel}
             </Typography>

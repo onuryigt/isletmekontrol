@@ -478,7 +478,7 @@ function SummaryDialog({ promotion, onClose }: { promotion: Promotion; onClose()
                         <td>{fmtMoney(d.discount)}</td>
                         <td>{fmtMoney(d.revenue)}</td>
                         <td aria-hidden style={{ width: 80 }}>
-                          <Box sx={{ height: 8, borderRadius: 999, bgcolor: ds.accent, width: `${(d.discount / max) * 100}%`, ml: 'auto' }} />
+                          <Box sx={{ height: 8, borderRadius: '4px', bgcolor: ds.accent, width: `${(d.discount / max) * 100}%`, ml: 'auto' }} />
                         </td>
                       </tr>
                     ))}

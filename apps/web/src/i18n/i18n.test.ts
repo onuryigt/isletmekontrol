@@ -254,5 +254,10 @@ describe('panel dili: çalışma', () => {
     expect(flipDeclaration('text-align', 'left')).toEqual(['text-align', 'right']);
     expect(flipDeclaration('margin', '1px 2px 3px 4px')).toEqual(['margin', '1px 4px 3px 2px']);
     expect(flipDeclaration('color', 'red')).toEqual(['color', 'red']);
+    // Kutu etiketi ve anahtar düğmesi pikselle kayar; ortalama yüzdesi yön değiştirmez.
+    expect(flipDeclaration('transform', 'translate(14px, -9px) scale(0.75)')).toEqual(['transform', 'translate(-14px, -9px) scale(0.75)']);
+    expect(flipDeclaration('transform', 'translateX(-20px)')).toEqual(['transform', 'translateX(20px)']);
+    expect(flipDeclaration('transform', 'translate(-50%, -50%)')).toEqual(['transform', 'translate(-50%, -50%)']);
+    expect(flipDeclaration('transform-origin', 'top left')).toEqual(['transform-origin', 'top right']);
   });
 });

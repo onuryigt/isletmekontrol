@@ -72,8 +72,8 @@ export function closingSummaryMail(p: ClosingSummaryMail, lang: Lang = 'tr'): Re
     rows
       .map(
         ([k, v]) =>
-          `<tr><td style="padding:6px 0;border-bottom:1px solid #e5e7eb">${escapeHtml(k)}</td>` +
-          `<td style="padding:6px 0;border-bottom:1px solid #e5e7eb;text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(v)}</td></tr>`,
+          `<tr><td style="padding:6px 0;border-bottom:1px solid #dcdbd5">${escapeHtml(k)}</td>` +
+          `<td style="padding:6px 0;border-bottom:1px solid #dcdbd5;text-align:right;font-variant-numeric:tabular-nums">${escapeHtml(v)}</td></tr>`,
       )
       .join('') +
     '</table>';

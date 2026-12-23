@@ -349,24 +349,24 @@ export function renderDigest(input: DigestInput, data: DigestData, lang: Lang = 
   lines.push(t(lang, 'Ayrıntılar için: {link}', { link: input.link }), '', footer.replace('{app}', () => input.appName));
   const text = lines.join('\n');
 
-  const cell = 'padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:left;font-size:14px';
+  const cell = 'padding:6px 10px;border-bottom:1px solid #dcdbd5;text-align:left;font-size:14px';
   const tables = list
     .map((b) => {
       const body = b.rows.length
         ? b.rows.map((r) => `<tr>${r.map((c) => `<td style="${cell}">${escapeHtml(c)}</td>`).join('')}</tr>`).join('')
         : `<tr><td style="${cell}" colspan="${b.head.length}">${escapeHtml(b.empty)}</td></tr>`;
-      return `<h2 style="font-size:16px;margin:20px 0 8px">${escapeHtml(b.title)}</h2><table role="presentation" style="border-collapse:collapse;width:100%"><thead><tr>${b.head.map((h) => `<th style="${cell};color:#6b7280;font-weight:600">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+      return `<h2 style="font-size:16px;margin:20px 0 8px">${escapeHtml(b.title)}</h2><table role="presentation" style="border-collapse:collapse;width:100%"><thead><tr>${b.head.map((h) => `<th style="${cell};color:#596468;font-weight:600">${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
     })
     .join('');
   const html = [
-    '<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:640px">',
-    input.test ? `<p style="background:#fef3c7;padding:8px 12px;border-radius:6px">${escapeHtml(t(lang, 'Bu bir deneme gönderimidir.'))}</p>` : '',
+    '<div style="font-family:Arial,Helvetica,sans-serif;color:#16262c;max-width:640px">',
+    input.test ? `<p style="background:#fff0c9;padding:8px 12px;border-radius:6px">${escapeHtml(t(lang, 'Bu bir deneme gönderimidir.'))}</p>` : '',
     `<h1 style="font-size:20px;margin:0 0 4px">${escapeHtml(input.name)}</h1>`,
-    `<p style="margin:0;color:#4b5563">${escapeHtml(t(lang, 'Dönem: {period}', { period }))} · ${escapeHtml(t(lang, 'Kapsam: {scope}', { scope: input.scopeLabel }))}${data.compare ? ` · ${escapeHtml(t(lang, 'Karşılaştırma: {period}', { period: periodLabel(data.compare) }))}` : ''}</p>`,
+    `<p style="margin:0;color:#596468">${escapeHtml(t(lang, 'Dönem: {period}', { period }))} · ${escapeHtml(t(lang, 'Kapsam: {scope}', { scope: input.scopeLabel }))}${data.compare ? ` · ${escapeHtml(t(lang, 'Karşılaştırma: {period}', { period: periodLabel(data.compare) }))}` : ''}</p>`,
     noSales ? `<p>${escapeHtml(t(lang, 'Bu dönemde satış kaydı yok.'))}</p>` : '',
     tables,
     `<p style="margin-top:24px"><a href="${escapeHtml(input.link)}">${escapeHtml(t(lang, 'Ayrıntıları panelde aç'))}</a></p>`,
-    `<p style="color:#6b7280;font-size:12px">${escapeHtml(footer).replace('{app}', () => escapeHtml(input.appName))}</p>`,
+    `<p style="color:#596468;font-size:12px">${escapeHtml(footer).replace('{app}', () => escapeHtml(input.appName))}</p>`,
     '</div>',
   ].join('');
   return { subject, text, html };
@@ -416,19 +416,19 @@ export function salesChartSvg(name: string, data: DigestData, lang: Lang = 'tr')
       const x = left + i * slot + (slot - bar) / 2;
       const y0 = y(Math.max(p.value, 0));
       const h = Math.abs(y(p.value) - y(0));
-      const text = i % step === 0 ? `<text x="${(x + bar / 2).toFixed(1)}" y="${H - bottom + 18}" font-size="11" text-anchor="middle" fill="#4b5563">${escapeHtml(p.label)}</text>` : '';
-      return `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bar.toFixed(1)}" height="${Math.max(h, p.value ? 1 : 0).toFixed(1)}" fill="${p.value < 0 ? '#dc2626' : '#2563eb'}"><title>${escapeHtml(`${p.label}: ${moneyText(p.value, unit)}`)}</title></rect>${text}`;
+      const text = i % step === 0 ? `<text x="${(x + bar / 2).toFixed(1)}" y="${H - bottom + 18}" font-size="11" text-anchor="middle" fill="#596468">${escapeHtml(p.label)}</text>` : '';
+      return `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bar.toFixed(1)}" height="${Math.max(h, p.value ? 1 : 0).toFixed(1)}" fill="${p.value < 0 ? '#a3271b' : '#16262c'}"><title>${escapeHtml(`${p.label}: ${moneyText(p.value, unit)}`)}</title></rect>${text}`;
     })
     .join('');
   const total = ch.points.reduce((a, p) => a + p.value, 0);
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`${ch.title}, ${periodLabel(data.period)}`)}" font-family="Arial, Helvetica, sans-serif">`,
     `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
-    `<text x="${left}" y="24" font-size="16" font-weight="700" fill="#111827">${escapeHtml(name)} · ${escapeHtml(ch.title)}</text>`,
-    `<text x="${left}" y="42" font-size="12" fill="#4b5563">${escapeHtml(periodLabel(data.period))} · ${escapeHtml(t(lang, 'toplam {amount}', { amount: moneyText(total, unit) }))}</text>`,
-    `<line x1="${left}" y1="${y(0).toFixed(1)}" x2="${W - right}" y2="${y(0).toFixed(1)}" stroke="#9ca3af"/>`,
-    `<text x="${left - 6}" y="${(y(max) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#4b5563">${escapeHtml(label(max))}</text>`,
-    min < 0 ? `<text x="${left - 6}" y="${(y(min) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#4b5563">${escapeHtml(label(min))}</text>` : '',
+    `<text x="${left}" y="24" font-size="16" font-weight="700" fill="#16262c">${escapeHtml(name)} · ${escapeHtml(ch.title)}</text>`,
+    `<text x="${left}" y="42" font-size="12" fill="#596468">${escapeHtml(periodLabel(data.period))} · ${escapeHtml(t(lang, 'toplam {amount}', { amount: moneyText(total, unit) }))}</text>`,
+    `<line x1="${left}" y1="${y(0).toFixed(1)}" x2="${W - right}" y2="${y(0).toFixed(1)}" stroke="#737f83"/>`,
+    `<text x="${left - 6}" y="${(y(max) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#596468">${escapeHtml(label(max))}</text>`,
+    min < 0 ? `<text x="${left - 6}" y="${(y(min) + 4).toFixed(1)}" font-size="11" text-anchor="end" fill="#596468">${escapeHtml(label(min))}</text>` : '',
     bars,
     '</svg>',
   ].join('');

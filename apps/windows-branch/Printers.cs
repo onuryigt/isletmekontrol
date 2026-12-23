@@ -221,7 +221,7 @@ internal sealed class Printers : Form
     {
         var b = bridge();
         if (b == null) {
-            status.ForeColor = Color.FromArgb(170, 90, 0);
+            status.ForeColor = Color.FromArgb(22, 38, 44);
             status.Text = "Kasa henüz eşlenmedi. Önce satış ekranında eşleme kodunu girin; yazıcılar ardından kendiliğinden bağlanır.";
             list.Items.Clear();
             shown = null;
@@ -230,10 +230,10 @@ internal sealed class Printers : Form
         }
         var printers = b.Printers;
         var ready = printers.Count(p => p.Problem == null && p.Offline == null);
-        if (b.Blocked) { status.ForeColor = Color.Firebrick; status.Text = b.LastError; }
-        else if (!b.Connected) { status.ForeColor = Color.Firebrick; status.Text = "Panele bağlı değil. " + (b.LastError ?? "Bağlanılıyor…"); }
+        if (b.Blocked) { status.ForeColor = Color.FromArgb(163, 39, 27); status.Text = b.LastError; }
+        else if (!b.Connected) { status.ForeColor = Color.FromArgb(163, 39, 27); status.Text = "Panele bağlı değil. " + (b.LastError ?? "Bağlanılıyor…"); }
         else {
-            status.ForeColor = ready > 0 ? Color.FromArgb(0, 110, 70) : Color.FromArgb(170, 90, 0);
+            status.ForeColor = Color.FromArgb(22, 38, 44);
             status.Text = (ready > 0 ? "Bağlı. " + ready + " yazıcı hazır." : "Bağlı, ancak kullanılabilir yazıcı yok.") +
                 "  Basılan: " + b.PrintedCount + "  Sırada: " + b.Waiting + (b.PendingAcks > 0 ? "  Onay bekleyen: " + b.PendingAcks : "");
         }
@@ -246,7 +246,7 @@ internal sealed class Printers : Form
         list.Items.Clear();
         foreach (var p in printers) {
             var item = new ListViewItem(new[] { p.Name, p.Where, p.State }) { Tag = p };
-            item.ForeColor = p.Problem == null && p.Offline == null ? SystemColors.WindowText : Color.Firebrick;
+            item.ForeColor = p.Problem == null && p.Offline == null ? SystemColors.WindowText : Color.FromArgb(163, 39, 27);
             if (p.Id == chosen) item.Selected = true;
             list.Items.Add(item);
         }

@@ -3,6 +3,7 @@ import { NoteKeyboard } from '../NoteKeyboard';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../../api/client';
+import { brandColors } from '../../../design/tokens';
 import { ErrorAlert } from '../../../components/common';
 import type { Ticket, TicketCommand } from '../../../lib/pos';
 import type { PosSettingsValues } from '../../../lib/posFloor';
@@ -141,7 +142,7 @@ export function CallBadge({ id }: { id: string }) {
   const call = calls.find(c => c.tableId === id);
   return <>
     {ready?.[id] && <Box component="span" sx={{ bgcolor: 'success.main', color: 'success.contrastText', px: 1 }}>{ready[id]} hazır</Box>}
-    {call ? <Box component="span" sx={{ bgcolor: 'warning.main', color: 'black', px: 1, '@keyframes zil': { '50%': { opacity: 0.5 } }, '@media (prefers-reduced-motion: no-preference)': { animation: 'zil 1.5s infinite' } }}>{call.kindLabel}</Box> : null}</>;
+    {call ? <Box component="span" sx={{ bgcolor: brandColors.saffron, color: brandColors.ink, px: 1, '@keyframes zil': { '50%': { opacity: 0.5 } }, '@media (prefers-reduced-motion: no-preference)': { animation: 'zil 1.5s infinite' } }}>{call.kindLabel}</Box> : null}</>;
 }
 
 export function useKitchenTicket(api: PosApi, ticket: Ticket | null | undefined, paying: boolean, paid: Ticket | null) {

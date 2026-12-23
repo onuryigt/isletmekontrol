@@ -326,7 +326,7 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
               {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal)}` : ''}
             </Typography>
             {!zero && <Box sx={{ mt: 2, px: { xs: 3, sm: 6 }, py: 3, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
-              <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>PARA ÜSTÜ</Typography>
+              <Typography sx={{ fontWeight: 600, color: ds.ink2 }}>Para üstü</Typography>
               <Typography aria-label="Verilecek para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 64, sm: 96 }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
                 {fmtMoney(change)}
               </Typography>
