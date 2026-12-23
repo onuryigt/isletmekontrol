@@ -47,7 +47,12 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     item = (await api(a).post('/pos/menu/items').send({ businessId: a.businessId, name: 'Deneme Ürün', price: 2000, taxRateBp: 1000 }).expect(201)).body.id;
     await api(a).put(settings()).send(policy()).expect(200);
   });
-  afterAll(async () => { await db?.end(); await app?.close(); });
+  afterAll(async () => {
+    await db?.end();
+    // Yarıda bırakılan canlı akıştan sonra fetch hiç istek göndermediği bir bağlantı açık bırakabiliyor; kapanış onu beklerdi.
+    app?.getHttpServer().closeAllConnections();
+    await app?.close();
+  });
 
   async function prepare(waste = false) {
     const open = await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200);
