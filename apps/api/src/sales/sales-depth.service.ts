@@ -2014,8 +2014,8 @@ export class SalesDepthService {
         COUNT(*) FILTER (WHERE r.sent_to_kitchen)::int AS kitchen, COUNT(DISTINCT s.id)::int AS receipts
       ${J} WHERE ${W}`);
     const cards: Card[] = [
-      { key: 'lines', label: 'Silinen kalem', value: num(t.n), kind: 'number', hint: `${num(t.receipts)} adisyonda` },
-      { key: 'total', label: 'Silinen tutar', value: num(t.total), kind: 'money', hint: 'Satış fiyatıyla' },
+      { key: 'lines', label: 'Kalem', value: num(t.n), kind: 'number', hint: `${num(t.receipts)} adisyonda` },
+      { key: 'total', label: 'Silinen + atık', value: num(t.total), kind: 'money', hint: 'Satış fiyatıyla' },
       { key: 'waste', label: 'Atık', value: num(t.waste), kind: 'money', hint: 'Hazırlandıktan sonra silinen; maliyeti stok aşamasında' },
       { key: 'kitchen', label: 'Mutfağa gitmişti', value: num(t.kitchen), kind: 'number' },
     ];
@@ -2055,7 +2055,7 @@ export class SalesDepthService {
   }
 
   /**
-   * Silen personel × iş günü matrisi: hücrede silinen tutar, altında kalem sayısı.
+   * Silen personel × iş günü matrisi: hücrede silinen ve atık tutarının toplamı, altında kalem sayısı.
    * Hücreye tıklayınca o kişinin o günkü silme satırları açılır (`_cells`).
    */
   private async removedMatrix(ctx: Ctx, range: DayRange, J: Sql, W: Sql, t: Row, cards: Card[], notes: string[]): Promise<ReportResult> {
@@ -2087,7 +2087,7 @@ export class SalesDepthService {
       totals,
       cards: [...cards, { key: 'worst', label: 'En çok silinen gün', value: worst, kind: 'text', hint: worst ? `${(num(totals[`b_${worst}`]) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` : undefined }],
       chart: { labels: days, series: rows.slice(0, 8).map((r) => ({ name: String(r.label), values: days.map((d) => num(r[`b_${d}`])) })), kind: 'money' },
-      notes: [...notes, 'Hücrede silinen tutar, altında kalem sayısı. Hücreye tıklayınca o kişinin o gün sildiği kalemler açılır. Silen bilgisi gelmeyen satırlarda inme yapılamaz.'],
+      notes: [...notes, 'Hücrede silinen ve atık tutarının toplamı, altında kalem sayısı. Hücreye tıklayınca o kişinin o gün sildiği kalemler açılır. Silen bilgisi gelmeyen satırlarda inme yapılamaz.'],
     };
   }
 

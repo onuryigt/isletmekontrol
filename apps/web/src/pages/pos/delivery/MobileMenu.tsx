@@ -3,10 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
+import { t } from '../../../i18n';
 import { parseKg, kgText } from '../../../lib/posCatalog';
 import { allergenName } from '../../../lib/allergens';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
+import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { useRead } from './shared';
@@ -54,9 +56,10 @@ export const local = (text: string, names: Names | undefined, lang: string) => (
 
 function locationOf(): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('Cihaz konum bilgisi sağlayamıyor.'));
+    if (!navigator.geolocation) return reject(new UserError(t('Cihaz konum bilgisi sağlayamıyor.')));
     navigator.geolocation.getCurrentPosition(p => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      () => reject(new Error('Sipariş ve çağrı için konum izni verin.')), { timeout: 10000 });
+      // 1: izin yok; 2 ve 3: izin var ama konum bulunamadı ya da süre doldu.
+      e => reject(new UserError(e?.code > 1 ? t('Cihaz konum bilgisi sağlayamıyor.') : t('Sipariş ve çağrı için konum izni verin.'))), { timeout: 10000 });
   });
 }
 function RepeatCount({ label, name, max }: { label: string; name: string; max: number }) {

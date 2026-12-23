@@ -240,7 +240,7 @@ export function SaleScreen({
   useEffect(
     () =>
       liveHub.subscribe((e) => {
-        if (e.type === 'menu') void refreshPkg();
+        if (e.type === 'menu' || e.type === 'reconnected') void refreshPkg();
         const cur = serverRef.current;
         if (!cur || cur.localOnly) return;
         // Başka bir terminal bu adisyonu değiştirdi (ya da bağlantı yeniden kuruldu): güncel hal okunur.
