@@ -3,14 +3,14 @@ import { AbandonedCash, cashKind, cashLabel, PendingCash, useAlertFocus } from '
 import { useCloseGuard } from './useCloseGuard';
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
-import { useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useEffect, useRef, useState, type RefObject } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { isRetryable, newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { RegisterReport } from './RegisterReport';
 import { countMoney } from './countMoney';
-import { AwaitingClose, carriesTickets, ClosePrompt, type CloseChoice, countBlocked, dayPaymentBlock, sameCarry, finishBlocked, pendingQueues, splitClose, TillInformation } from './DayClosing';
+import { AwaitingClose, carriesTickets, ClosePrompt, type CloseChoice, countBlocked, dayPaymentBlock, sameCarry, finishBlocked, pendingQueues, queuesCovered, refusedQueues, seenQueues, splitClose, TillInformation, withQueues } from './DayClosing';
 import { ApiError } from '../../../api/client';
 import { CountPad, validCount } from './CountPad';
 import { SpotCountForm, allowsSpot } from './SpotCountForm';
@@ -105,6 +105,13 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const [choice, setChoice] = useState<CloseChoice>();
   const [finished, setFinished] = useState<Count>();
   const [queueAck, setQueueAck] = useState(false);
+  const ackField = useRef<HTMLInputElement>(null);
+  const askAgain = useRef(false);
+  useLayoutEffect(() => {
+    if (busy || !askAgain.current) return;
+    askAgain.current = false;
+    ackField.current?.focus({ preventScroll: true });
+  }, [busy]);
 
   const previous = useRef<State | undefined>(undefined);
   const running = useRef(false);
@@ -117,13 +124,14 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     return () => { active.current = false; cashContext.current = null; };
   }, [api]);
   const refresh = useCallback(async () => {
-    // Yeni bir kuyruk veya yetki listesi eskiden verilen onayı devralmaz.
+    // Yeni bir yetki listesi eskiden verilen onayı devralmaz.
     setConfirmClose(false);
-    setQueueAck(false);
     setManager('');
     setPin('');
     const data = await api.drawer.get<State>('/day-end');
     const before = previous.current;
+    // Kuyruk onayı yalnız görülen cihaz ve tutarlar aynı kaldıkça ya da azaldıkça sürer.
+    if (!before || !sameShift(before, data) || !pendingQueues(data).length || !queuesCovered(before, data)) setQueueAck(false);
     previous.current = data;
     setState(data);
     if (!before || !sameShift(before, data) || before.currency !== data.currency) {
@@ -422,7 +430,19 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const control = state?.control;
   const queued = state ? pendingQueues(state) : [];
   const acknowledged = queueAck && queued.length > 0;
-  const sameQueues = (fresh: State) => JSON.stringify(pendingQueues(fresh)) === JSON.stringify(queued);
+  const sameQueues = (fresh: State) => !!state && queuesCovered(state, fresh);
+  /** Kayıt anında kuyruk değişmişse hiçbir şey yazılmamıştır: güncel liste gösterilir, onay yeniden istenir. */
+  const reviewQueues = async (e: unknown) => {
+    if (!(e instanceof ApiError) || e.status !== 409 || e.code !== 'POS_OFFLINE_QUEUE_CHANGED') return;
+    const rows = refusedQueues(e.details);
+    if (rows && previous.current) {
+      previous.current = withQueues(previous.current, rows);
+      setState(previous.current);
+    } else await refresh().catch(() => undefined);
+    setQueueAck(false);
+    askAgain.current = true;
+    throw new Error(t('Gönderilmemiş çevrimdışı ödemeler değişti. Listeyi inceleyip yeniden onaylayın.', 'Unsent offline payments changed. Review the list and confirm again.'));
+  };
   const countedCarry = waiting && !s && !state.closed && state.canFinishDay && carriesTickets(state, state.day);
   const carryNotice = (countedCarry || (expired && (legacy || state?.canFinalizeDay))) && !!control?.open.length && <Alert severity="info">
     {t('Sonraki kasaya devredilecek açık adisyon', 'Open checks to carry over')} · {control.open.length}
@@ -458,10 +478,13 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     await onDayEnd(api.drawer.post<Count>('/day-end', {
       sessionId: s.id, reason: diffReason, print: !tillOnly && print, banks: rows,
       ...(tillOnly ? { endDay: false } : {}),
-      ...(acknowledged ? { offlineQueueAck: true } : {}),
+      ...(acknowledged ? { offlineQueueAck: true } : {}), ...seenQueues(state),
       carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
-    }).then(data => ({ ...data, currency: data.currency ?? currency, businessDate: data.businessDate ?? state.day })), false, recheckClosing);
+    }).then(data => ({ ...data, currency: data.currency ?? currency, businessDate: data.businessDate ?? state.day })), false, recheckClosing).catch(async e => {
+      if (active.current) await reviewQueues(e);
+      throw e;
+    });
   };
   const confirmCountAndDay = () => run(async () => {
     if (!state) return;
@@ -503,7 +526,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     } else if (!fresh.unfinishedDays?.includes(choice.day)) throw changed();
     try {
       const request = api.drawer.post<Count>('/day-end/finish', {
-        businessDate: choice.day, print: printReceipt, offlineQueueAck: acknowledged,
+        businessDate: choice.day, print: printReceipt, offlineQueueAck: acknowledged, ...seenQueues(state),
       }).then(data => ({ ...data, currency: data.currency ?? fresh.currency, businessDate: choice.day }));
       // Bugünün Z işlemi personel oturumlarını sonlandırdı. Geçersiz oturumla özet isteme.
       if (current) {
@@ -512,8 +535,11 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       }
       // Önceki günü kapatmak bugünkü kasayı ve oturumu etkilemez.
       setFinished(await request);
+      // Onay bu günün Z'si içindi. Başka gün yeniden sorar.
+      setQueueAck(false);
       setState({ ...fresh, unfinishedDays: fresh.unfinishedDays?.filter(day => day !== choice.day) });
     } catch (e) {
+      if (active.current) await reviewQueues(e);
       if (!current && (isRetryable(e) || (e instanceof ApiError && e.status === 408))) {
         await refresh().catch(() => undefined);
         throw new Error(t('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.', 'Closing may have been recorded. Check the report.'));
@@ -636,7 +662,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
             </>}
             {view === 'close' && waiting && <AwaitingClose state={state} acknowledged={acknowledged} choose={day => setChoice({ kind: 'day', day })}/>}
             {view === 'close' && (canCount || waiting) && control?.offline && <OfflineChecks expired={expired} currency={currency}
-              data={{ ...control.offline, queues: queued }} ack={queueAck} onAck={setQueueAck} t={t}/>}
+              data={{ ...control.offline, queues: queued }} ack={queueAck} onAck={setQueueAck} field={ackField} t={t}/>}
             {view === 'close' && canCount && s && control && <>
               <Typography variant="h6">{t('1 · Kapanış kontrolleri','1 · Closing checks')}</Typography>
               {carryNotice}
@@ -729,7 +755,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
 }
 
 /** POS-10b: gün sonunda çevrimdışı ödemeler (docs/pos-cevrimdisi.md §16). */
-function OfflineChecks({ data, ack, onAck, t, currency, expired }: { expired: boolean; currency: string; data: OfflineDay; ack: boolean; onAck(v: boolean): void; t(tr: string, en: string): string }) {
+function OfflineChecks({ data, ack, onAck, field, t, currency, expired }: { field: RefObject<HTMLInputElement | null>; expired: boolean; currency: string; data: OfflineDay; ack: boolean; onAck(v: boolean): void; t(tr: string, en: string): string }) {
   const { queues, payments, unmatched, diffs } = data;
   if (!queues.length && !payments.count && !unmatched.count && !diffs.count) return null;
   return <Stack spacing={1}>
@@ -739,7 +765,7 @@ function OfflineChecks({ data, ack, onAck, t, currency, expired }: { expired: bo
       <Typography variant="body2">{expired
         ? t('Bu kasanın süresi doldu. Gönderilemeyen nakit ödemeleri kontrol edin. Kapatmak için kutuyu işaretleyin, günü kapatın ve yeni kasa açın. Çakışmalar ekranından yeniden deneyin. Bu ödemeler kapanan güne yazılamaz.', 'This register expired. Review unsent cash payments. To proceed, tick the box, close the day and open a new register. Retry from Conflicts. These payments cannot be posted to the closed day.')
         : t('Cihazı internete bağlayıp kuyruğun gitmesini bekleyin. Z alınırsa bu ödemeler bu güne yazılamaz; cihazda kasa farkı olarak kaydedilir.','Connect the device and wait for its queue. After Z these payments cannot be written to this day and become cash differences.')}</Typography>
-      <FormControlLabel control={<Checkbox checked={ack} onChange={e => onAck(e.target.checked)}/>} label={t('Bekleyemiyorum, bilerek kapat','Close anyway')}/>
+      <FormControlLabel sx={{ minHeight: 48 }} control={<Checkbox checked={ack} inputRef={field} onChange={e => onAck(e.target.checked)}/>} label={t('Bekleyemiyorum, bilerek kapat','Close anyway')}/>
     </Alert>}
     {(!!payments.count || !!unmatched.count || !!diffs.count) && <Alert severity={unmatched.count ? 'warning' : 'info'}>
       {!!payments.count && <Typography variant="body2">{t('Çevrimdışı alınan ödemeler','Offline payments')}: {payments.count} · {fmtMoney(payments.amount, currency)} ({t('beklenen tutara dahil','included in expected')})</Typography>}

@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { fmtDate } from '../../../lib/format';
 import { useLanguage } from '../terminalLanguage';
 import { countMoney } from './countMoney';
-import type { Count, MoneyShare, State } from './types';
+import { OpenList } from './Report';
+import type { Count, MoneyShare, OfflineDay, State } from './types';
 
 export function splitClose(state: State) {
   // Özellikle eski sunucuda endDay alanı tanınmazsa gün yanlışlıkla kapanır.
@@ -15,10 +16,50 @@ export function splitClose(state: State) {
     typeof state.canCloseTill === 'boolean' && typeof state.canFinalizeDay === 'boolean';
 }
 
+type Queue = OfflineDay['queues'][number];
+// Onay cihaz, ödeme sayısı ve tutar içindir. Cihazın bildirim saati ya da adı değişince bozulmaz.
+const sameQueue = (a: Queue, b: Queue) => a.terminalId === b.terminalId && a.payments === b.payments && a.amount === b.amount;
+
 export function pendingQueues(state: State) {
   const queues = state.control.offline?.queues ?? [];
   const extra = state.tillControl?.offline?.queues ?? [];
-  return [...queues, ...extra.filter(q => !queues.some(row => JSON.stringify(row) === JSON.stringify(q)))];
+  return [...queues, ...extra.filter(q => !queues.some(row => sameQueue(row, q)))];
+}
+
+/** Yeni durumda görülmemiş kuyruk yok. Boşalan cihaz onayı düşürmez. */
+export function queuesCovered(seen: State, now: State) {
+  const rows = pendingQueues(seen);
+  return pendingQueues(now).every(q => rows.some(row => sameQueue(row, q)));
+}
+
+/** Ekranda görülen kuyruk. Alanı tanımayan sunucu isteği reddeder; `carryOpenTicketDays` desteği gösterir. */
+export function seenQueues(state: State) {
+  if (!Array.isArray(state.carryOpenTicketDays)) return {};
+  return { offlineQueueSeen: pendingQueues(state).map(({ terminalId, payments, amount }) => ({ terminalId, payments, amount })) };
+}
+
+/** Sunucunun 409 ile döndürdüğü güncel kuyruk; biçimi tanınmıyorsa undefined. */
+export function refusedQueues(details: unknown): Queue[] | undefined {
+  const rows = (details as { queues?: unknown } | null | undefined)?.queues;
+  if (!Array.isArray(rows)) return undefined;
+  return rows.every(q => q && typeof q.terminalId === 'string' && typeof q.name === 'string' &&
+    Number.isSafeInteger(q.payments) && Number.isSafeInteger(q.amount)) ? rows : undefined;
+}
+
+export function withQueues(state: State, queues: Queue[]): State {
+  const none = { payments: { count: 0, amount: 0 }, unmatched: { count: 0, amount: 0 }, diffs: { count: 0, kept: 0, refunded: 0 } };
+  return { ...state, control: { ...state.control, offline: { ...none, ...state.control.offline, queues } },
+    ...(state.tillControl && { tillControl: { ...state.tillControl, offline: { ...state.tillControl.offline, queues } } }) };
+}
+
+/**
+ * Geçmiş günü durduran açık adisyonlar: o iş günü bitmeden açılanlar. Yalnız
+ * gösterim içindir, kararı sunucu verir; gün sınırı `from` değerinden sayılır.
+ */
+export function ticketsBlocking(state: State, day: string) {
+  if (!Array.isArray(state.carryOpenTicketDays) || carriesTickets(state, day)) return [];
+  const end = Date.parse(state.from) + Date.parse(day) + 86_400_000 - Date.parse(state.day);
+  return state.control.open.filter(row => Date.parse(row.openedAt) < end);
 }
 
 export function countBlocked(state: State, acknowledged = false) {
@@ -126,9 +167,20 @@ export function AwaitingClose({ state, choose, acknowledged }: { state: State; a
     </Stack>}
     {!!state.unfinishedDays?.length && <Stack spacing={1}>
       <Typography variant="subtitle1" fontWeight={700}>{t('Kapanmamış iş günleri', 'Unfinished business days')}</Typography>
-      {state.unfinishedDays.map(day => <Button key={day} disabled={!!queues.length && !acknowledged} variant="outlined" onClick={() => choose(day)}>
-        {fmtDate(day)} · {t('Günü bitir', 'Finish business day')}
-      </Button>)}
+      {state.unfinishedDays.map(day => {
+        const open = ticketsBlocking(state, day);
+        return <Stack key={day} spacing={1} role="group" aria-label={fmtDate(day)}>
+          <Button sx={{ minHeight: 48 }} disabled={!!queues.length && !acknowledged} variant="outlined" onClick={() => choose(day)}>
+            {fmtDate(day)} · {t('Günü bitir', 'Finish business day')}
+          </Button>
+          {!!open.length && <>
+            <Typography variant="body2">
+              {t('Günü bitirmek için bu adisyonları kapatın. Kapanmazsa sonraki iş günü bitince devredilebilir.', 'Close these checks to finish the day. After the next business day ends, they can be carried over.')}
+            </Typography>
+            <OpenList currency={state.currency} rows={open} t={t}/>
+          </>}
+        </Stack>;
+      })}
     </Stack>}
   </>;
 }
