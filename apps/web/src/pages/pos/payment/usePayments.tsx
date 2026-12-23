@@ -883,6 +883,8 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
     const tk = sp.ticket;
     specialLayer = (
       <RefundDialog
+        key={JSON.stringify([tk.id, tk.version])}
+        loadPreview={api.refundPreview}
         ticket={tk}
         reasons={reasonsFor(reasonsOps, 'REFUND')}
         hint={hint(can.refund)}

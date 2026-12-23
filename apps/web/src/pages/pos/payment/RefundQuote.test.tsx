@@ -1,0 +1,64 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
+import type { Ticket } from '../../../lib/pos';
+import { RefundDialog } from './RefundDialog';
+import { readQuote } from './useRefundQuote';
+
+const ticket = {
+  id: 't', version: 7, number: 1, total: 48200, refundableTotal: 46200,
+  lines: [
+    { id: 'a', name: 'Pide', quantity: 2, total: 42000, refundable: { quantity: 2, amount: 42000, service: 4200 } },
+    { id: 'b', name: 'Su', quantity: 1, total: 2000, refundable: { quantity: 1, amount: 0, service: 0 } },
+  ],
+  payments: [
+    { id: 'c', kind: 'CARD', status: 'SUCCESS', amount: 26200, cardLast4: '1234' },
+    { id: 'n', kind: 'CASH', status: 'SUCCESS', amount: 20000 },
+  ],
+} as unknown as Ticket;
+
+const quote = (quantity = 2, kind = 'FULL') => ({
+  version: 7, kind, amount: 23100 * quantity, service: 2100 * quantity,
+  lines: [{ lineId: 'a', amount: 21000 * quantity, service: 2100 * quantity, quantity }],
+  payments: [{ paymentId: 'n', kind: 'CASH', amount: 20000 }, { paymentId: 'c', kind: 'CARD', amount: 23100 * quantity - 20000 }],
+});
+
+const button = (name: string) => screen.getByRole('button', { name });
+const props = { ticket, reasons: ['Hata'], onSubmit: vi.fn(), onClose: vi.fn() };
+
+it('servis dahil tutarı, bölünmüş ödemeyi ve kalan tüm ürünleri sunucudan alır', async () => {
+  const load = vi.fn().mockResolvedValueOnce(quote()).mockResolvedValueOnce(quote(1, 'PARTIAL')).mockResolvedValueOnce(quote(2, 'PARTIAL'));
+  render(<RefundDialog {...props} loadPreview={load} />);
+  await screen.findByText('İade et · ₺462,00');
+  expect(load).toHaveBeenCalledWith('t', {});
+  await userEvent.click(button('Kalem seç'));
+  expect(screen.queryByText('Su')).toBeNull();
+  await userEvent.click(button('Pide iade adedi artır'));
+  expect(load).toHaveBeenLastCalledWith('t', { lines: [{ lineId: 'a', quantity: 1 }] });
+  expect(screen.getByRole('region', { name: 'İade dağılımı' })).toHaveTextContent('Nakit₺200,00Kart •••• 1234₺31,00');
+  expect(screen.getByText('₺21,00')).toBeVisible();
+  expect(button('İade et · ₺231,00')).toBeEnabled();
+  await userEvent.click(button('Pide iade adedi artır'));
+  await userEvent.click(screen.getByRole('radio', { name: 'Hata' }));
+  await userEvent.click(button('İade et · ₺462,00'));
+  expect(props.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ lineId: 'a', quantity: 2 }] }), ticket.refundableTotal);
+});
+
+it('geç yanıtı atar, sürüm değişince tekrar sorar ve yalnız 404 için eski hesaba döner', async () => {
+  let finish!: (v: unknown) => void;
+  const load = vi.fn().mockReturnValueOnce(new Promise(r => { finish = r; })).mockRejectedValueOnce(new ApiError(500, 'Hata')).mockRejectedValueOnce(new ApiError(404, 'Yok'));
+  const view = render(<RefundDialog {...props} loadPreview={load} />);
+  expect(button('Hesaplanıyor…')).toBeDisabled();
+  view.rerender(<RefundDialog {...props} ticket={{ ...ticket, version: 8 }} loadPreview={load} />);
+  await screen.findByText('Tekrar dene');
+  await act(async () => finish(quote()));
+  expect(button('İade et')).toBeDisabled();
+  await userEvent.click(button('Tekrar dene'));
+  expect(button('İade et · ₺462,00')).toBeEnabled();
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+it.each([{ version: 6 }, { service: 10 }, { payments: [] }, { payments: [{ paymentId: 'x', kind: 'CARD', amount: 46200 }] }])('uyuşmayan önizlemeyi reddeder %j', bad => {
+  expect(() => readQuote({ ...quote(), ...bad }, ticket)).toThrow();
+});
