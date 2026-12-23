@@ -12,6 +12,7 @@ import { clean, coversAnyBranch } from './ledger-common';
 import { applyMultiplier, codeKeyOf, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
 import { tmsg } from '../i18n/msg';
+import { escapeLike, foldTr, trContains } from '../db/tr-search';
 
 /** Eşleşmeleri görmek ve yönetmek: fatura giren kişi. */
 export const LINE_MATCH_PERMS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
@@ -240,11 +241,11 @@ export class LineMatchesService {
         ...(term
           ? {
               OR: [
-                { lineText: { contains: term, mode: 'insensitive' } },
-                { textKey: { contains: textKeyOf(term) ?? term } },
-                { barcode: { contains: term.toUpperCase() } },
-                { supplierCode: { contains: term.toUpperCase() } },
-                { supplierTaxId: { contains: term } },
+                trContains('lineText', term),
+                trContains('textKey', textKeyOf(term) ?? term),
+                { barcode: { contains: escapeLike(term.toUpperCase()) } },
+                { supplierCode: { contains: escapeLike(term.toUpperCase()) } },
+                { supplierTaxId: { contains: escapeLike(term) } },
               ],
             }
           : {}),
@@ -297,8 +298,9 @@ export class LineMatchesService {
           cur.code ??= r.code;
         } else merged.set(key, { name: r.name, supplierTaxId: r.tax_id, supplierName: r.supplier, barcode: r.barcode, code: r.code, count: Number(r.n), lastDate: last });
       }
-      const term = textKeyOf(q.q);
-      let items = [...merged.values()].filter((m) => !term || (textKeyOf(m.name) ?? '').includes(term) || (m.supplierName ?? '').toLocaleLowerCase('tr-TR').includes(term) || (m.supplierTaxId ?? '').includes(term));
+      const term = foldTr(textKeyOf(q.q) ?? '');
+      const supplier = foldTr(q.q ?? '');
+      let items = [...merged.values()].filter((m) => !term || foldTr(textKeyOf(m.name) ?? '').includes(term) || foldTr(m.supplierName ?? '').includes(supplier) || (m.supplierTaxId ?? '').includes(term));
       // Eşleşmesi olanlar listeden çıkar (tedarikçiye göre ayrı ayrı çözülür).
       const out: (typeof items[number] & { suggestion: ResolvedLine['suggestion'] })[] = [];
       const byTax = new Map<string, typeof items>();

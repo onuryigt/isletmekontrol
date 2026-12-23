@@ -29,6 +29,7 @@ import { recipeCost } from '../stock/stock-calc';
 import type { RecipeData } from '../stock/stock-recipe-data';
 import { ArchiveDto, BusinessQueryDto, CategoryDto, DecideVersionDto, FromMenuDto, LineDto, LineQueryDto, ProposeVersionDto, RecipeSettingsDto, RecipeStepDto, RecipeStepsDto, RejectVersionDto, UpdateCategoryDto, UpdateLineDto } from './production.dto';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 export const PRODUCTION_READERS = ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
 export const PRODUCTION_WRITERS = ['PRODUCTION_MANAGE', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -90,7 +91,7 @@ export class ProductionSetupService {
     return this.db.run(access, async (tx) => {
       await this.writeBusiness(tx, access, dto.businessId);
       const name = clean(dto.name)!;
-      const dup = await tx.stockRecipeCategory.findFirst({ where: { businessId: dto.businessId, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+      const dup = await tx.stockRecipeCategory.findFirst({ where: { businessId: dto.businessId, name: { equals: escapeLike(name), mode: 'insensitive' } }, select: { id: true } });
       if (dup) throw new ConflictException('Bu adla bir kategori zaten var.');
       const row = await tx.stockRecipeCategory.create({ data: { accountId: access.accountId, businessId: dto.businessId, name, sortOrder: dto.sortOrder ?? 0 } });
       await audit(tx, access, { action: 'production.category_saved', entityType: 'STOCK_RECIPE_CATEGORY', entityId: row.id, meta: { name, created: true } });
@@ -105,7 +106,7 @@ export class ProductionSetupService {
       await this.writeBusiness(tx, access, row.businessId);
       const name = dto.name !== undefined ? clean(dto.name)! : row.name;
       if (name !== row.name) {
-        const dup = await tx.stockRecipeCategory.findFirst({ where: { businessId: row.businessId, id: { not: id }, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+        const dup = await tx.stockRecipeCategory.findFirst({ where: { businessId: row.businessId, id: { not: id }, name: { equals: escapeLike(name), mode: 'insensitive' } }, select: { id: true } });
         if (dup) throw new ConflictException('Bu adla bir kategori zaten var.');
       }
       const saved = await tx.stockRecipeCategory.update({ where: { id }, data: { name, ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}) } });
@@ -701,7 +702,7 @@ export class ProductionSetupService {
       const { warehouse } = await coveredWarehouse(tx, access, dto.warehouseId, ['PRODUCTION_MANAGE'], { active: true });
       if (warehouse.branchId !== branch.id) throw new BadRequestException('Hattın deposu aynı şubede olmalı.');
       const name = clean(dto.name)!;
-      const dup = await tx.productionLine.findFirst({ where: { branchId: branch.id, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+      const dup = await tx.productionLine.findFirst({ where: { branchId: branch.id, name: { equals: escapeLike(name), mode: 'insensitive' } }, select: { id: true } });
       if (dup) throw new ConflictException('Bu şubede aynı adla bir hat var.');
       const row = await tx.productionLine.create({ data: { accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, warehouseId: warehouse.id, name, dailyMinutes: dto.dailyMinutes, note: clean(dto.note) } });
       await audit(tx, access, { action: 'production.line_saved', entityType: 'PRODUCTION_LINE', entityId: row.id, meta: { name, dailyMinutes: dto.dailyMinutes, created: true } });
@@ -721,7 +722,7 @@ export class ProductionSetupService {
       }
       const name = dto.name !== undefined ? clean(dto.name)! : row.name;
       if (name !== row.name) {
-        const dup = await tx.productionLine.findFirst({ where: { branchId: row.branchId, id: { not: id }, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+        const dup = await tx.productionLine.findFirst({ where: { branchId: row.branchId, id: { not: id }, name: { equals: escapeLike(name), mode: 'insensitive' } }, select: { id: true } });
         if (dup) throw new ConflictException('Bu şubede aynı adla bir hat var.');
       }
       await tx.productionLine.update({

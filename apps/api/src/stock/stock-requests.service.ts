@@ -34,6 +34,7 @@ import type { ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { NoticeText, requestApprovedNotice, requestRejectedNotice, requestShippedNotice } from './stock-notices';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 const REQUESTERS = ['STOCK_REQUEST', 'STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
 const SUPPLIERS = ['STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
@@ -462,7 +463,7 @@ export class StockRequestsService {
       createdAt: { gte: range.from, lt: end },
       ...(status ? { status } : {}),
       ...(q.direction ? side(q.direction) : { OR: [side('IN'), side('OUT')] }),
-      ...(text ? { AND: [{ OR: [{ documentNo: { contains: text, mode: 'insensitive' } }, { note: { contains: text, mode: 'insensitive' } }, { requestedByName: { contains: text, mode: 'insensitive' } }] }] } : {}),
+      ...(text ? { AND: [{ OR: [trContains('documentNo', text), trContains('note', text), trContains('requestedByName', text)] }] } : {}),
     };
     return { where, branches, range };
   }

@@ -26,6 +26,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { assertUsable, businessDayOf, resolveEmployee, usageRows, usageState, type UsageRow } from './corporate-db';
 import { addMonths, companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, employeeLimitOf, fillPercent, isValidCode, monthBounds, monthIn, monthsBetween, normalizeCode, remainingOf, type SubsidyType } from './corporate';
 import type { CompanyFieldsDto, CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, StatementQueryDto, UsageQueryDto } from './corporate.dto';
+import { escapeLike, trContains } from '../../db/tr-search';
 
 const tlNum = (k: number) => k / 100;
 const dbDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
@@ -152,7 +153,7 @@ export class CorporateService {
         where: {
           businessId,
           ...(status === 'active' ? { active: true } : status === 'passive' ? { active: false } : {}),
-          ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' } }, { taxId: { contains: term } }, { contactName: { contains: term, mode: 'insensitive' } }] } : {}),
+          ...(term ? { OR: [trContains('title', term), { taxId: { contains: escapeLike(term) } }, trContains('contactName', term)] } : {}),
         },
         orderBy: [{ active: 'desc' }, { title: 'asc' }],
         take: 500,

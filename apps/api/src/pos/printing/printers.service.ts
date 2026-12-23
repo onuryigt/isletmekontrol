@@ -20,6 +20,7 @@ import { BRIDGE_CONNECTIONS, jobView, PosPrintQueueService, printerHealth } from
 import { testDocument } from './print-queue-docs';
 import { TerminalPrintDto, CreatePrinterDto, PRINTER_COLUMNS, PrinterOrderDto, PrinterQueryDto, PrintJobQueryDto, UpdatePrinterDto } from './printers.dto';
 import { tmsg } from '../../i18n/msg';
+import { escapeLike } from '../../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 
@@ -283,7 +284,7 @@ export class PosPrintersService {
       where: {
         branchId,
         archivedAt: null,
-        name: { equals: f.name, mode: 'insensitive' },
+        name: { equals: escapeLike(f.name), mode: 'insensitive' },
         ...(selfId ? { id: { not: selfId } } : {}),
       },
       select: { id: true },
@@ -541,7 +542,7 @@ export class PosPrintersService {
         where: {
           branchId: p0.branchId,
           archivedAt: null,
-          name: { equals: p0.name, mode: 'insensitive' },
+          name: { equals: escapeLike(p0.name), mode: 'insensitive' },
         },
         select: { id: true },
       });

@@ -26,6 +26,7 @@ import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './re
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
 import { autoPromotions } from './promo-ops';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -205,7 +206,7 @@ export class PosOpsService {
         await this.notify(tx, dto.businessId);
         return { id: w.id };
       }
-      const clash = await tx.posReason.findFirst({ where: { businessId: dto.businessId, kind: dto.kind, archivedAt: null, name: { equals: dto.name, mode: 'insensitive' } } });
+      const clash = await tx.posReason.findFirst({ where: { businessId: dto.businessId, kind: dto.kind, archivedAt: null, name: { equals: escapeLike(dto.name), mode: 'insensitive' } } });
       if (clash) throw bad('POS_REASON_EXISTS', tmsg('Bu sebep zaten var.'));
       const max = await tx.posReason.aggregate({ where: { businessId: dto.businessId, kind: dto.kind }, _max: { sortOrder: true } });
       const r = await tx.posReason.create({ data: { accountId: access.accountId, businessId: dto.businessId, kind: dto.kind, name: dto.name, needsNote: dto.needsNote ?? dto.name.toLocaleLowerCase('tr-TR') === 'diğer', sortOrder: (max._max.sortOrder ?? -1) + 1 } });

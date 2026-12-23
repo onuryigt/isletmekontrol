@@ -35,6 +35,7 @@ import { PAID_STATUSES } from './payments';
 import { priceOf } from './pricing';
 import { serviceOf } from './refund-quote';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const PERM = 'SALES_VIEW';
 const DAY_MS = 86_400_000;
@@ -243,7 +244,7 @@ export class PosPaymentReportsService {
     if (q.deleted === 'only') and.push({ status: { in: DELETED } });
     if (q.methodId) and.push({ paymentMethodId: q.methodId });
     if (q.kind) and.push({ kind: q.kind as never });
-    if (q.bank) and.push({ bankName: { contains: q.bank.trim(), mode: 'insensitive' } });
+    if (q.bank) and.push(trContains('bankName', q.bank.trim()));
     if (q.source) and.push({ source: q.source });
     if (q.provider) and.push({ provider: q.provider });
     if (q.offline === 'only') and.push({ offline: true });
@@ -254,7 +255,7 @@ export class PosPaymentReportsService {
     }
     if (q.q?.trim()) {
       const text = q.q.trim();
-      const or: Prisma.PosTicketPaymentWhereInput[] = [{ authCode: { contains: text, mode: 'insensitive' } }, { referenceNo: { contains: text, mode: 'insensitive' } }, { cardLast4: text }];
+      const or: Prisma.PosTicketPaymentWhereInput[] = [trContains('authCode', text), trContains('referenceNo', text), { cardLast4: text }];
       if (/^\d{1,9}$/.test(text)) or.push({ ticket: { number: Number(text) } });
       and.push({ OR: or });
     }
@@ -811,7 +812,7 @@ export class PosPaymentReportsService {
     if (q.discounted === 'no') and.push({ discountType: null, promoDiscount: 0 });
     if (q.staff?.trim()) and.push({ addedByName: q.staff.trim() });
     if (q.removedBy?.trim()) and.push({ removedByName: q.removedBy.trim() });
-    if (q.q?.trim()) and.push({ OR: [{ name: { contains: q.q.trim(), mode: 'insensitive' } }, { code: { contains: q.q.trim(), mode: 'insensitive' } }] });
+    if (q.q?.trim()) and.push({ OR: [trContains('name', q.q.trim()), trContains('code', q.q.trim())] });
     const where: Prisma.PosTicketLineWhereInput = { AND: and };
     const sumOf = (extra: Prisma.PosTicketLineWhereInput) => tx.posTicketLine.aggregate({ where: { AND: [...and, extra] }, _sum: { total: true }, _count: { _all: true } });
     const [rows, count, all, treat, voids, waste, staffOpts, removerOpts] = await Promise.all([

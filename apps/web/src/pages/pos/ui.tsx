@@ -72,8 +72,7 @@ export function useFocusRing() {
   return { '&:focus-visible': { outline: `3px solid ${ds.accent}`, outlineOffset: 2 } } as const;
 }
 
-/** Türkçe büyük/küçük harf duyarsız arama anahtarı. */
-export const searchKey = (s: string) => s.toLocaleLowerCase('tr-TR').normalize('NFC').trim();
+export { searchKey } from '../../lib/searchKey';
 
 /** Personel baş harfleri dairesi. */
 export function Initials({ text, size = 40, muted }: { text: string; size?: number; muted?: boolean }) {
