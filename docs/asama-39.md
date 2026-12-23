@@ -195,7 +195,8 @@ yalnızca başka bir etkin kişinin kartında görünür.
 - Eski sahip seçtiği sahip olmayan role geçer; yeni sahip sahip rolünü alır.
 - Yeni sahibin satış ekranı PIN'ini bir yönetici vermişse PIN kaldırılır
   (yanıtta `pinRemoved: true`); yeni sahip PIN'ini kendisi belirler. Kendi
-  belirlediği PIN durur.
+  belirlediği PIN durur. `PATCH /members/:id` ile Hesap Sahibi rolü verilen
+  kişide de aynısı olur; PIN kaldırıldıysa yanıtta `pinRemoved: true` gelir.
 - Hesap kapatma süreci başlamışsa, hedef kişi etkin değilse ya da kişi
   kendisini seçtiyse reddedilir.
 - İşlem kaydına yazılır (`account.ownership_transferred`), iki tarafa da

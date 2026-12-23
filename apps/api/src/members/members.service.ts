@@ -16,7 +16,7 @@ import { onCommit } from '../db/request-context';
 import { lockRow } from '../db/row-lock';
 import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
-import { choosePin, endTillSessions, lockAccountPins, removeStaffPin, sellBranches } from '../pos/pin-assign';
+import { choosePin, endTillSessions, lockAccountPins, removeGivenPin, removeStaffPin, sellBranches } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
@@ -103,17 +103,18 @@ export class MembersService {
   }
 
   /** Kişinin işlem açılmadan önceki hali: hesabın PIN kilidi gerekecek mi? */
-  private async peek(access: Access, membershipId: string) {
-    const m = await this.db.run(access, (tx) =>
-      tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true, user: { select: { tillAccountId: true } } } }),
-    );
-    return { till: !!m && loginTypeOf(m.user) === 'TILL', departed: !!m?.leftOn };
+  private async peek(access: Access, membershipId: string, roleId?: string) {
+    const [m, role] = await this.db.run(access, async (tx) => [
+      await tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true, user: { select: { tillAccountId: true } } } }),
+      roleId ? await tx.role.findUnique({ where: { id: roleId }, select: { isOwner: true } }) : null,
+    ]);
+    return { till: !!m && loginTypeOf(m.user) === 'TILL', departed: !!m?.leftOn, toOwner: !!role?.isOwner };
   }
 
   async update(access: Access, membershipId: string, dto: UpdateMemberDto) {
-    const seen = await this.peek(access, membershipId);
+    const seen = await this.peek(access, membershipId, dto.roleId);
     const lang = await requestLanguage();
-    const pins = seen.till || (dto.status === 'ACTIVE' && seen.departed);
+    const pins = seen.till || seen.toOwner || (dto.status === 'ACTIVE' && seen.departed);
     const work = async (tx: Tx) => {
       // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı. Kişi kilitlerden sonra okunur.
       if (pins) await lockAccountPins(tx, access.accountId);
@@ -192,6 +193,8 @@ export class MembersService {
       // Pasif kişi kasadan düşer, PIN'i durur (pasiflik geçicidir). Yeniden işe alınana yeni PIN verilir.
       if (rehired) await removeStaffPin(tx, access.accountId, target.id);
       else if (dto.status === 'DISABLED') await endTillSessions(tx, target.id);
+      // Sahiplik devrindeki gibi: hesap sahibi olan kişi, başkasının verdiği PIN'le kalmaz.
+      const pinRemoved = seen.toOwner && !target.role.isOwner && (await removeGivenPin(tx, access.accountId, target.id));
       if (newUnits) {
         await tx.membershipUnit.deleteMany({ where: { membershipId: target.id } });
         if (newUnits.length) {
@@ -215,11 +218,12 @@ export class MembersService {
           ...(newUnits ? { unitsChanged: true } : {}),
           ...(renamed ? { nameChanged: true } : {}),
           ...(rehired ? { rehired: true } : {}),
+          ...(pinRemoved ? { pinRemoved: true } : {}),
         },
       });
       if (!after) return after;
       const { user: _user, ...rest } = after;
-      return { ...rest, units: unitViews(access, after), version: memberVersion(after) };
+      return { ...rest, units: unitViews(access, after), version: memberVersion(after), ...(pinRemoved ? { pinRemoved } : {}) };
     };
     return pins ? runPinTx(this.db, access, work) : this.db.run(access, work);
   }

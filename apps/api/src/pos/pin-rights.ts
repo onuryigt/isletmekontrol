@@ -9,7 +9,7 @@
  *    POS_MANAGE ile kapsar ve kişinin bütün izinlerini en az aynı kapsamla
  *    taşır (rolü ve kişiye özel istisnalarıyla; `Access.holdsAllOf`).
  *  - Kişi kasada başkasının işlemini onaylayabiliyor ya da kasayı
- *    yönetebiliyorsa, bunu yapabildiği şubelerin hepsi yetkilide de olmalıdır:
+ *    yönetebiliyorsa, bunu yapabildiği açık şubelerin hepsi yetkilide de olmalıdır:
  *    izin aynı olsa da iki şubenin müdürü tek şubenin müdüründen geniştir.
  *    Kasiyer ve garsonda aranmaz; iki şubede çalışanın PIN'ini iki müdür de
  *    verebilir.
@@ -29,6 +29,6 @@ export function pinRight(access: Access, target: { membershipId: string; access:
   if (!sells.some((b) => access.coversBranch('POS_MANAGE', b))) return 'NOT_COVERED';
   if (access.isOwner) return 'OK';
   // Modülün bir şubede kapalı olması yetkiyi daraltmaz: iki tarafta da yalnız kapsama bakılır.
-  const reaches = AUTHORITY.every((p) => sells.every((b) => !target.access.scopeCoversBranch(p, b) || access.scopeCoversBranch(p, b)));
+  const reaches = AUTHORITY.every((p) => branches.every((b) => !target.access.scopeCoversBranch(p, b) || access.scopeCoversBranch(p, b)));
   return reaches && access.holdsAllOf(target.access) ? 'OK' : 'WIDER_RIGHTS';
 }

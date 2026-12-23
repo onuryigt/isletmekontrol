@@ -60,6 +60,28 @@ describe('PIN yönetme yetkisi', () => {
     expect(right(person('BUSINESS_MANAGER', [M1]), person('BUSINESS_MANAGER', [M1, K1]))).toBe('WIDER_RIGHTS');
   });
 
+  it('onay ve kasa yönetimi izinlerinin her biri tek başına da sayılır', () => {
+    for (const permission of ['POS_APPROVE', 'POS_MANAGE']) {
+      const grant = { overrides: [{ permission, effect: 'GRANT', scope: 'BRANCH' }] } satisfies Partial<AccessInput>;
+      expect(right(person('BRANCH_MANAGER', [M1]), person('STAFF', [M1, M2], grant))).toBe('WIDER_RIGHTS');
+      expect(right(person('BRANCH_MANAGER', [M1, M2]), person('STAFF', [M1, M2], grant))).toBe('OK');
+    }
+  });
+
+  it('hesap sahibi, rolünün kayıtlı izinleri eksik olsa da yalnız hesap sahibince yönetilir', () => {
+    const owner = person('OWNER', [M1], { permissions: [] });
+    expect(person('BUSINESS_MANAGER', [M1]).access.holdsAllOf(owner.access)).toBe(false);
+    expect(person('OWNER', []).access.holdsAllOf(owner.access)).toBe(true);
+  });
+
+  it('kişinin satış yapmadan onay verdiği şube de sayılır', () => {
+    // K işletmesindeki şubesi kapatılmış: K1'de satış yapmaz ama işletme kapsamıyla orada onay verir.
+    const permissions = ROLE_TEMPLATES.find((r) => r.key === 'BUSINESS_MANAGER')!.permissions.map(([permission, scope]) => ({ permission, scope: permission === 'POS_SELL' ? ('BRANCH' as const) : scope }));
+    const target = person('BUSINESS_MANAGER', [M1, { id: 'kapali', businessId: 'K' }], { permissions });
+    expect(right(person('BUSINESS_MANAGER', [M1]), target)).toBe('WIDER_RIGHTS');
+    expect(right(person('BUSINESS_MANAGER', [M1, K1]), target)).toBe('OK');
+  });
+
   it('satış ekranının yetkilide kapalı göründüğü şube yetkiyi daraltmaz', () => {
     const actor = person('BRANCH_MANAGER', [M1, M2], { branchBlocks: [{ branchId: 'm2', blocked: ['POS'] }] });
     expect(right(actor, person('BRANCH_MANAGER', [M1, M2]))).toBe('OK');

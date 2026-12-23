@@ -156,6 +156,61 @@ describe('personel yetki kuralları', () => {
       expect(await heirs(false)).toEqual({ pinRemoved: true, hasPin: false });
       expect(await heirs(true)).toEqual({ pinRemoved: false, hasPin: true });
     });
+
+    it('rolü Hesap Sahibi yapılan kişide de aynı kural; işaretsiz eski PIN’de verenin adına bakılır', async () => {
+      const B = await signup(app, 'Ortak Kafe');
+      await api(B, B).put('/modules/POS').send({ enabled: true }).expect(200);
+      const ownerRole = (await api(B, B).get('/roles').expect(200)).body.find((r: { isOwner: boolean }) => r.isOwner).id;
+      const partner = async (name: string, prepare: (p: Person) => Promise<unknown>) => {
+        const p = await invite('Şube Müdürü', [{ branchId: B.branchId }], name, B);
+        await prepare(p);
+        const { body } = await api(B, B).patch(`/members/${p.membershipId}`).send({ roleId: ownerRole }).expect(200);
+        return { pinRemoved: body.pinRemoved, hasPin: !!(await pinRow(p.membershipId)) };
+      };
+      const given = (p: Person) => api(B, B).put(`/pos/staff/${p.membershipId}/pin`).send({ generate: true }).expect(200);
+      expect(await partner('Verilen Ortak', given)).toEqual({ pinRemoved: true, hasPin: false });
+      expect(
+        await partner('Eski Ortak', async (p) => {
+          await given(p);
+          await db.query('UPDATE pos_staff_pins SET temporary = false WHERE membership_id = $1', [p.membershipId]);
+        }),
+      ).toEqual({ pinRemoved: true, hasPin: false });
+      expect(await partner('Kendi Ortak', (p) => api(p, B).put('/pos/me/pin').send({ pin: '593028' }).expect(200))).toEqual({ hasPin: true });
+      expect(await partner('Pinsiz Ortak', async () => undefined)).toEqual({ hasPin: false });
+      // Adı PIN'i verenle aynı olan kişi: işaretli PIN yine kaldırılır.
+      expect(await partner('Hesap Sahibi', given)).toEqual({ pinRemoved: true, hasPin: false });
+      // Zaten hesap sahibi olanın formu aynı rolle kaydedilince PIN'i durur.
+      const p = await invite('Şube Müdürü', [{ branchId: B.branchId }], 'Eski Sahip', B);
+      const save = () => api(B, B).patch(`/members/${p.membershipId}`).send({ roleId: ownerRole }).expect(200);
+      await save();
+      await given(p);
+      expect((await save()).body.pinRemoved).toBeUndefined();
+      expect(await pinRow(p.membershipId)).toMatchObject({ temporary: true });
+    });
+
+    it('hesap sahibi yapılırken önce PIN kilidi alınır, kişi satırı beklerken kilitli kalmaz', async () => {
+      const C = await signup(app, 'Kilit Kafe');
+      const ownerRole = (await api(C, C).get('/roles').expect(200)).body.find((r: { isOwner: boolean }) => r.isOwner).id;
+      const p = await invite('Şube Müdürü', [{ branchId: C.branchId }], 'Beklenen', C);
+      const holder = new Client({ connectionString: testEnv().ownerUrl });
+      await holder.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query("SELECT pg_advisory_xact_lock(hashtextextended('pos-pin:' || $1, 0))", [C.accountId.toLowerCase()]);
+        const sent = api(C, C).patch(`/members/${p.membershipId}`).send({ roleId: ownerRole }).then((r) => r);
+        let waiting = false;
+        for (let i = 0; i < 160 && !waiting; i += 1) {
+          await new Promise((r) => setTimeout(r, 25));
+          waiting = (await db.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'")).rows.length > 0;
+        }
+        expect(waiting).toBe(true);
+        await holder.query('SELECT id FROM memberships WHERE id = $1 FOR UPDATE NOWAIT', [p.membershipId]);
+        await holder.query('COMMIT');
+        expect((await sent).status).toBe(200);
+      } finally {
+        await holder.end();
+      }
+    });
   });
 
   describe('işten çıkış ve yeniden işe alma', () => {
@@ -286,6 +341,7 @@ describe('personel yetki kuralları', () => {
       expect(await stored()).toBe(before);
       await api(A).patch(`/roles/${id}`).set('Accept-Language', 'ru').send({ description: 'Bizim denetçimiz' }).expect(200);
       expect(await stored()).toBe('Bizim denetçimiz');
+      expect((await api(A).get('/roles').set('Accept-Language', 'ru').expect(200)).body.find((r: { id: string }) => r.id === id).description).toBe('Bizim denetçimiz');
     });
   });
 });

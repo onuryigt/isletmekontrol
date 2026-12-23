@@ -17,7 +17,7 @@ import { PrismaService } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { emailText, loginTypeOf, PANEL_USERS } from '../members/login-type';
 import { NotificationsService } from '../notifications/notifications.service';
-import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
+import { lockAccountPins, removeGivenPin } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
 import { TransferOwnershipDto } from './personnel.dto';
 
@@ -83,8 +83,7 @@ export class OwnershipService {
       await tx.membership.update({ where: { id: target.id }, data: { roleId: ownerRole.id } });
       await tx.membership.update({ where: { id: me.id }, data: { roleId: newRole.id } });
       // PIN'ini başkası vermişse o kişi artık hesap sahibi olarak kasaya girebilirdi: yeni sahip PIN'ini kendisi belirler.
-      const pinRemoved = (await tx.posStaffPin.count({ where: { membershipId: target.id, temporary: true } })) > 0;
-      if (pinRemoved) await removeStaffPin(tx, access.accountId, target.id);
+      const pinRemoved = await removeGivenPin(tx, access.accountId, target.id);
       // Birimi olmayan eski sahip, yeni rolünde hiçbir işletmeyi kapsamazdı:
       // bütün işletmelere atanır; yeni sahip sonradan daraltabilir.
       let unitsAssigned = 0;

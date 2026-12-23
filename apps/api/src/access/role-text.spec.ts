@@ -16,6 +16,8 @@ describe('hazır rol açıklaması ve izin adları', () => {
     expect(roleDescription({ templateKey: 'BRANCH_MANAGER', description: manager }, 'en')).toBe('Manages the branches they are assigned to.');
     expect(roleDescription({ templateKey: 'BRANCH_MANAGER', description: manager }, 'tr')).toBe(manager);
     expect(roleDescription({ templateKey: 'BRANCH_MANAGER', description: 'Bizim müdür' }, 'en')).toBe('Bizim müdür');
+    // Sözlükte karşılığı olan bir metin bile olsa işletmenin yazdığı çevrilmez.
+    expect(roleDescription({ templateKey: 'BRANCH_MANAGER', description: 'Kasa' }, 'en')).toBe('Kasa');
     expect(roleDescription({ templateKey: null, description: manager }, 'en')).toBe(manager);
     expect(roleDescription({ templateKey: null, description: null }, 'en')).toBeNull();
     expect(permissionLabel('TASK_MANAGE', 'de')).toBe('Aufgaben und Checklisten verwalten');

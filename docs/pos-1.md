@@ -85,8 +85,8 @@ kaldırmak (`PUT/DELETE /pos/staff/:membershipId/pin`) bu yüzden şu kurala ba�
   taşır **ve** kişinin bütün izinlerine en az aynı genişlikte sahiptir. Kişiye
   özel istisnalar iki tarafta da sayılır. "Kendisi" kapsamındaki izinler
   (kendi mesaisi, izni, primi) başkasına yetki vermediği için sayılmaz.
-- Kişi `POS_MANAGE` ya da `POS_APPROVE` taşıyorsa yetkili onun satış yaptığı
-  bütün şubelerde bu izni taşımalıdır. Bu izni olmayan kasiyer ve garson birden
+- Kişi `POS_MANAGE` ya da `POS_APPROVE` taşıyorsa yetkili de bu izni onun
+  taşıdığı bütün açık şubelerde taşımalıdır. Bu izni olmayan kasiyer ve garson birden
   çok şubede çalışsa da her şubesinin müdürü PIN'ini yönetir.
 
 Aynı şubedeki hazır roller:
