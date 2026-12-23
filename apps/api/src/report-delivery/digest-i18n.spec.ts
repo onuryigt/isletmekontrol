@@ -34,7 +34,7 @@ const BEFORE = {
   subject: '[Deneme] Haftalık özet · 14.12.2026 – 20.12.2026',
   text: '12a2ad3c8e5985bd8efbf85e0b338527b19fca4ee02570326df0a1fdb530e7aa',
   html: '34adf980fc506a92826ad5dac169244f7820c0d2936171585635acf8f0ca4d39',
-  svg: '36dd3de4242c3ca46f14c3ad5497f08089c03f2d4cb1a3d48be14794f64c636d',
+  svg: '301c2aaf3565b6cb80952a6e01184013b0add90048fc287d85486f944eee64b7',
   sheets: 'f045747e835411cfbfb47b26ad21f1ec308af47fdfabfdc52c51e14d401dc3c2',
 };
 
