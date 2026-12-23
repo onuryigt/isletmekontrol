@@ -301,7 +301,14 @@ export function SaleScreen({
   const [waiting, setWaiting] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [drawer, setDrawer] = useState<DrawerMode | null>(null);
+  const [drawer, setDrawerMode] = useState<DrawerMode | null>(null);
+  // Aynı görünüm yeniden açılsa bile eski isteğin sonucu yeni listeye ait değildir.
+  const drawerRequest = useRef(0);
+  const setDrawer = useCallback((mode: DrawerMode | null) => {
+    drawerRequest.current += 1;
+    setDrawerMode(mode);
+  }, []);
+  useEffect(() => () => { drawerRequest.current += 1; }, []);
   const [drawerTickets, setDrawerTickets] = useState<Ticket[] | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<unknown>(null);
@@ -500,7 +507,7 @@ export function SaleScreen({
   /** POS-10b: ödemesi kuyrukta olup cihazda kapanan adisyonlar açık listelerde görünmez. */
   const stillOpen = useCallback((list: Ticket[]) => {
     const closedHere = rt.outbox.closedTickets();
-    return closedHere.size ? list.filter((t) => !closedHere.has(t.id)) : list;
+    return list.filter(t => t.status === 'OPEN' && !closedHere.has(t.id));
   }, [rt]);
   const lastKnownOpen = useCallback(async (): Promise<Ticket[]> => {
     const snap = await rt.snapshots.openTickets();
@@ -1092,12 +1099,14 @@ export function SaleScreen({
   const showDrawer = useCallback(
     async (mode: DrawerMode) => {
       setDrawer(mode);
+      const request = drawerRequest.current;
       setDrawerTickets(null);
       setDrawerError(null);
       setDrawerLoading(true);
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const rows = await api.listTickets(mode);
+        if (request !== drawerRequest.current) return;
         const all = mode === 'OPEN' ? stillOpen([...rows, ...rt.localTickets()]) : rows;
         setDrawerTickets(all);
         if (mode === 'OPEN') {
@@ -1105,19 +1114,20 @@ export function SaleScreen({
           void rt.snapshots.saveOpenTickets(rows);
         }
       } catch (err) {
-        if (onFatal(err)) return;
+        if (onFatal(err) || request !== drawerRequest.current) return;
         if (classifyPosError(err) === 'network') {
           if (mode === 'OPEN') {
             const rows = await lastKnownOpen();
+            if (request !== drawerRequest.current) return;
             setDrawerTickets(rows);
             setOpenTickets(rows);
           } else setDrawerError(new ApiError(0, tr('İnternet gerekli: son satışlar bağlantı gelince listelenir.', 'Internet required'), 'OFFLINE'));
         } else setDrawerError(err);
       } finally {
-        setDrawerLoading(false);
+        if (request === drawerRequest.current) setDrawerLoading(false);
       }
     },
-    [api, onFatal, rt, lastKnownOpen, stillOpen],
+    [api, onFatal, rt, lastKnownOpen, stillOpen, setDrawer],
   );
 
   const resume = useCallback(
@@ -1142,6 +1152,11 @@ export function SaleScreen({
       } catch (err) {
         if (classifyPosError(err) === 'network') {
           const known = rt.engine.knownTicket(t.id) ?? (await rt.snapshots.ticket(t.id)) ?? t;
+          if (known.status !== 'OPEN' || rt.outbox.closedTickets().has(known.id)) {
+            setNotice({ severity: 'warning', text: tr(`Adisyon #${known.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(known.number)) });
+            void loadOpen();
+            return;
+          }
           ticket.switchTo(known);
           setSelectedLineId(null);
           setNotice({ severity: 'info', text: tr(`Çevrimdışı: Adisyon ${ticketLabel(known)} son bilinen haliyle açıldı.`, 'Last saved ticket') + (language === 'tr' ? '' : ' ' + ticketLabel(known)) });
@@ -1150,7 +1165,7 @@ export function SaleScreen({
         fail(err);
       }
     },
-    [api, ticket, fail, loadOpen, rt],
+    [api, ticket, fail, loadOpen, rt, setDrawer, language, tr],
   );
 
   const saveCustomer = useCallback(async (customer: string | null) => {

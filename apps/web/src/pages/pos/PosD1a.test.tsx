@@ -576,6 +576,27 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     online.mockRestore();
   });
 
+  it.each(['kayıt', 'hata'])('geç gelen son satış yanıtı bekleyen adisyonları değiştirmez (%s)', async kind => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const open = s.ticket!;
+    let finish!: (rows: Ticket[] | ReturnType<typeof reply>) => void;
+    const recent = new Promise<Ticket[] | ReturnType<typeof reply>>(resolve => { finish = resolve; });
+    s.routes['GET /pos/tickets'] = (req: FakeRequest) => req.query.get('view') === 'RECENT' ? recent : [open];
+    const api = renderPos(s.routes);
+    await screen.findByRole('button', { name: 'Bekleyenler (1)' });
+    await userEvent.click(screen.getByRole('button', { name: 'Son satışlar' }));
+    await waitFor(() => expect(api.find('GET', '/pos/tickets').some(r => r.query.get('view') === 'RECENT')).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await screen.findByRole('button', { name: 'Adisyon #12 devam et' });
+    await act(async () => { finish(kind === 'hata' ? reply(400, { message: 'Geç hata' }) : [{ ...open, id: 'closed', number: 99, status: 'PAID' }]); });
+    expect(screen.queryByRole('button', { name: 'Adisyon #99 devam et' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Adisyon #12 devam et' })).toBeVisible();
+  });
+
   it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {
     const s = server();
     s.routes['GET /pos/tickets'] = () => (s.ticket && s.ticket.status === 'OPEN' ? [s.ticket] : []);
