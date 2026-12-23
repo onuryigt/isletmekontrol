@@ -96,6 +96,8 @@ type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; 
 let dialogSeq = 0;
 
 const OPEN_POLL_MS = 30_000;
+/** Canlı değişiklikten sonra liste en geç bu sürede tazelenir (art arda değişiklikler tek okumada birleşir). */
+const OPEN_LIVE_MS = 1_000;
 /** Adisyon yokken kalem listesi: her çizimde yeni dizi olmasın (ürün ızgarası `memo`su için). */
 const NO_LINES: ViewLine[] = [];
 
@@ -554,8 +556,21 @@ export function SaleScreen({
   useEffect(() => {
     void loadOpen();
     const t = setInterval(() => void loadOpen(), OPEN_POLL_MS);
-    return () => clearInterval(t);
-  }, [loadOpen]);
+    // Başka kasanın kapattığı hesap listede kalırsa, hemen ardından gelen kesintide yeniden tahsil edilir.
+    let soon: ReturnType<typeof setTimeout> | null = null;
+    const off = liveHub.subscribe((e) => {
+      if (soon || (e.type !== 'ticket' && e.type !== 'reconnected')) return;
+      soon = setTimeout(() => {
+        soon = null;
+        void loadOpen();
+      }, OPEN_LIVE_MS);
+    });
+    return () => {
+      clearInterval(t);
+      off();
+      if (soon) clearTimeout(soon);
+    };
+  }, [loadOpen, liveHub]);
   const activeId = ticket.server?.id ?? null;
   const openCount = openTickets.filter((t) => t.id !== activeId).length;
 
