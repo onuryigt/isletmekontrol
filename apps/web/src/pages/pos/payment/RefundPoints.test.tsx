@@ -106,3 +106,39 @@ it('listedeki hesap eskiyse güncel hesabı okuyup tutarı yeniden sorar', async
   expect(await screen.findByRole('button', { name: 'İade et · ₺400,00 (puan dahil)' })).toBeEnabled();
   expect(getTicket).toHaveBeenCalledOnce();
 });
+
+const other = { ...ticket, version: 8, refundedTotal: 10000, refundableTotal: 30000,
+  lines: [ticket.lines[0], { ...ticket.lines[1], refundedQuantity: 1, refundable: { quantity: 0, amount: 0, service: 0 } }],
+  payments: [{ ...ticket.payments[0], refundedAmount: 3000 }, { ...ticket.payments[1], refundedAmount: 7000 }] } as unknown as Ticket;
+
+it('onaydan önce başka kasa iade yaptıysa eski tutarla göndermez, yeni tutarı yeniden sorar', async () => {
+  const command = vi.fn();
+  const refundPreview = vi.fn().mockResolvedValueOnce(full()).mockResolvedValue(quote('FULL', [['k', 30000]], 9000, 21000, 8));
+  mount({ getTicket: vi.fn().mockResolvedValue(other), refundPreview, command });
+  await screen.findByRole('button', { name: 'İade et · ₺400,00 (puan dahil)' });
+  await userEvent.click(screen.getAllByRole('radio')[0]);
+  await userEvent.click(screen.getByRole('button', { name: /^İade et ·/ }));
+  expect(await screen.findByRole('button', { name: 'İade et · ₺300,00 (puan dahil)' })).toBeEnabled();
+  expect(screen.getByText(/Adisyon bu sırada değişti/)).toBeVisible();
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('seçili kalem başka kasada iade edildiyse seçimden düşer, pencere kilitlenmez', async () => {
+  const command = vi.fn();
+  const refundPreview = vi.fn().mockImplementation(async (_id, body) => body.lines
+    ? body.lines.some((l: { lineId: string }) => l.lineId === 'd') && getTicket.mock.calls.length ? Promise.reject(new ApiError(400, 'olmaz')) : quote('PARTIAL', body.lines.map((l: { lineId: string }) => [l.lineId, l.lineId === 'k' ? 30000 : 10000]), 3000 * (body.lines[0].lineId === 'k' ? 3 : 1), 7000 * (body.lines[0].lineId === 'k' ? 3 : 1), getTicket.mock.calls.length ? 8 : 7)
+    : full());
+  const getTicket = vi.fn().mockResolvedValue(other);
+  mount({ getTicket, refundPreview, command });
+  await screen.findByRole('button', { name: /^İade et ·/ });
+  await userEvent.click(screen.getByRole('button', { name: 'Kalem seç' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Tatlı iade adedi artır' }));
+  await screen.findByRole('button', { name: 'İade et · ₺100,00 (puan dahil)' });
+  await userEvent.click(screen.getAllByRole('radio')[0]);
+  await userEvent.click(screen.getByRole('button', { name: /^İade et ·/ }));
+  await screen.findByText(/Adisyon bu sırada değişti/);
+  expect(screen.queryByText(/İade tutarı doğrulanamadı/)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Kebap iade adedi artır' }));
+  expect(await screen.findByRole('button', { name: 'İade et · ₺300,00 (puan dahil)' })).toBeEnabled();
+  expect(command).not.toHaveBeenCalled();
+});

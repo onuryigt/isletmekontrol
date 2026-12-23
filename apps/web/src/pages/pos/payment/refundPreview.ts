@@ -64,3 +64,10 @@ export function pointsSplit(parts: { kind: string; amount: number }[]) {
   const points = sum('LOYALTY');
   return points > 0 ? { points, cash: sum('CASH') } : null;
 }
+
+/** İade tutarını belirleyen bilgiler. Yalnız sürümü artıran işlem (fiş gibi) yeniden onay istetmez. */
+export const refundBasis = (t: Ticket) => JSON.stringify([
+  t.status, t.total, t.refundedTotal ?? 0, t.refundableTotal ?? null,
+  t.payments?.map((p) => [p.id, p.kind, p.status, p.amount, p.refundedAmount ?? 0]) ?? [],
+  t.lines.map((l) => [l.id, l.quantity, l.refundedQuantity ?? 0]),
+]);

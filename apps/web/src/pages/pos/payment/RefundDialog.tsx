@@ -43,9 +43,11 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   const fullAmount = ticket.refundableTotal ?? Math.max(0, ticket.total - (ticket.refundedTotal ?? 0));
   const returned = new Map<string, number>();
   for (const r of ticket.refunds ?? []) for (const l of r.lines) returned.set(l.lineId, (returned.get(l.lineId) ?? 0) + l.amount);
-  const share = (l: TicketLine) => refundShare(l, qty.get(l.id) ?? 0, returned.get(l.id));
+  // Hesap yenilenince seçim, kalemin yeni kalanını aşamaz.
+  const pickedOf = (l: TicketLine) => Math.min(qty.get(l.id) ?? 0, refundable(l));
+  const share = (l: TicketLine) => refundShare(l, pickedOf(l), returned.get(l.id));
   const partialAmount = Math.min(fullAmount, lines.reduce((a, l) => a + share(l), 0));
-  const picked = [...qty.entries()].filter(([, q]) => q > 0).map(([lineId, quantity]) => ({ lineId, quantity }));
+  const picked = lines.map((l) => ({ lineId: l.id, quantity: pickedOf(l) })).filter((x) => x.quantity > 0);
   const pending = (ticket.refundAttempts ?? []).filter((a) => a.status === 'PENDING');
   const failed = (ticket.refundAttempts ?? []).filter((a) => a.status === 'FAILED');
   const waiting = !!pending.length || unsettled === ticket;
@@ -94,7 +96,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
         <Box component="ul" aria-label="İade edilecek kalemler" sx={{ listStyle: 'none', m: 0, p: 0, mb: 1 }}>
           {lines.map((l) => {
             const max = refundable(l);
-            const q = qty.get(l.id) ?? 0;
+            const q = pickedOf(l);
             return (
               <Stack component="li" key={l.id} direction="row" alignItems="center" spacing={1} sx={{ py: 0.75, borderBottom: `1px solid ${ds.line}` }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>

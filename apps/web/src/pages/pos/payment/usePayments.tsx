@@ -48,7 +48,7 @@ import {
 import { PendingPayments } from './PendingPayments';
 import { ReasonPrompt, reasonsFor } from './ReasonPrompt';
 import { RefundDialog, type RefundInput } from './RefundDialog';
-import { pointsSplit } from './refundPreview';
+import { pointsSplit, refundBasis } from './refundPreview';
 import { StaffPurchase } from './StaffPurchase';
 import { TerminalWait } from './TerminalWait';
 import { UnpaidDialog } from './UnpaidDialog';
@@ -730,7 +730,13 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
   const direct = useCallback(
     async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
       // Listedeki sürüm eski olabilir: güncel hal okunur.
-      ticket = await api.getTicket(ticket.id).catch(() => ticket);
+      const now = await api.getTicket(ticket.id).catch(() => ticket);
+      // Ekrandaki iade tutarı başka hesaba uygulanmaz: değiştiyse yeni tutar yeniden onaylanır.
+      if (action === 'REFUND' && refundBasis(now) !== refundBasis(ticket)) {
+        setFresh(now);
+        throw new ApiError(409, t('Adisyon bu sırada değişti. Yeni tutarı kontrol edip yeniden onaylayın.', 'The ticket has changed. Check the new amount and confirm again.'));
+      }
+      ticket = now;
       return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`, undefined,
         { ticket, cmd, sent: () => { onClose(); notify({ severity: 'info', text: `#${ticket.number} için onay istendi.` }); } }).catch((err) => {
         // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
@@ -738,7 +744,7 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
         throw err;
       });
     },
-    [api, retryDelays, approval, onClose, notify],
+    [api, retryDelays, approval, onClose, notify, t],
   );
 
   let specialLayer: ReactNode;
