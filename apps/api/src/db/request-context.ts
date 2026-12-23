@@ -10,6 +10,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export interface DbContext {
   userId?: string;
   accountId?: string;
+  /** Biliniyorsa işlemin şubesi: bağlantı sırası için (bkz. `Turns`); yetki ve süzgeçte kullanılmaz. */
+  branchId?: string;
   /** İşlem başarıyla bitince çalışacak işler (bkz. `onCommit`). İçeride doldurulur. */
   afterCommit?: (() => unknown)[];
 }
