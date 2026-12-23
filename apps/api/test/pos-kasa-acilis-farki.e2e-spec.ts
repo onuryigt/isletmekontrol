@@ -65,6 +65,8 @@ describe('kasa açılış farkı ve sayım gizliliği', () => {
     expect(Object.keys(theirs).sort()).toEqual(['cashier', 'drawerId', 'name', 'sessionId', 'share']);
     expect(mine).toMatchObject({ sessionId: second.id, cash: 0, totalDiff: 0, openingDifference: 0 });
     expect(JSON.stringify(res)).not.toContain('-500');
+    // Müdürün fark nedeni Z kaydının notundan da okunmaz.
+    expect(JSON.stringify(res)).not.toContain('Eksik para');
     // Kayıt tamdır: yönetici panelde her şeyi görür, geçmişte kapanış ve Z farkı yazar.
     const data = await panel();
     expect(data.sessions.find((s: any) => s.id === first.id).snapshot).toMatchObject({ cash: 2500, totalDiff: -500 });

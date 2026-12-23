@@ -38,6 +38,7 @@ import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
 import { lineTotal } from './money';
 import { loadMenuDefs } from './option-defs';
+import { OPEN_RETURN, refundParts } from './payments';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { applyDuePrices } from './price-schedule';
@@ -329,7 +330,7 @@ export class PosPanelTicketsService {
     const [ticket, events, refunds, locked, methods] = await Promise.all([
       this.tickets.get(ctx, id),
       tx.posTicketEvent.findMany({ where: { ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] }),
-      tx.posRefund.findMany({ where: { ticketId: id, saleId: { not: null } }, orderBy: { seq: 'asc' } }),
+      tx.posRefund.findMany({ where: { ticketId: id, OR: [{ saleId: { not: null } }, { kind: OPEN_RETURN }] }, orderBy: { seq: 'asc' } }),
       this.closingLocked(tx, head),
       tx.posPaymentMethod.findMany({
         where: { businessId: head.businessId, archivedAt: null },
@@ -374,7 +375,8 @@ export class PosPanelTicketsService {
           payload: eventPayloadFor(e.type, payload, showCost),
         };
       }),
-      refunds: refunds.map((r) => ({
+      // Sonucu gelmeyen ya da cihazın reddettiği iade para çıkarmadı.
+      refunds: refunds.filter((r) => r.saleId || refundParts(r).every((p) => p.status === 'SUCCESS')).map((r) => ({
         id: r.id,
         seq: r.seq,
         kind: r.kind,

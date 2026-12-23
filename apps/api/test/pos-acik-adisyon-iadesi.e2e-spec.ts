@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Till, tillKit } from './pos-kasa-gun-kit';
 import { istDay } from './pos5-kit';
+import { setup as fiscalSetup } from './pos9-kit';
 
 jest.setTimeout(240000);
 const REASON = 'Müşteri iade etti';
@@ -257,5 +258,39 @@ describe('açık adisyonda ödeme iadesi', () => {
     expect(done).toMatchObject({ paidTotal: 0, payments: [{ status: 'RETURNED' }] });
     const events = (await kit.api(A).get(url).expect(200)).body.events;
     expect(events.at(-1)).toMatchObject({ type: 'PAYMENT_RETURN', label: 'Ödeme iade edildi', amount: 5000 });
+  });
+
+  it('gece yarısını geçen kasadan yapılan iade raporda o kasanın gününde, panelde adisyonun iadelerinde görünür', async () => {
+    await setup('Gece iadesi');
+    const { open, pay, count, methods, items, M, kit, A } = k;
+    const first = await open();
+    let t = await pay(await k.ticketWith(M(), [[items.kebap, 1]]), methods.cash, { mode: 'AMOUNT', amount: 5000 });
+    await count(first.id, { cash: 5000, endDay: false });
+    const second = await open(5000);
+    await k.dayBack();
+    t = await get(t.id);
+    await back(t, t.payments[0].id);
+    expect(await k.rows('SELECT drawer_session_id FROM pos_refunds WHERE branch_id = $1')).toEqual([{ drawer_session_id: second.id }]);
+    const report = async (day: string) => (await kit.api(A).get('/pos-admin/reports/refunds').query({ businessId: A.businessId, branchId: A.branchId, from: day, to: day }).expect(200)).body.rows;
+    expect(await report(istDay(1))).toEqual([expect.objectContaining({ kind: 'OPEN_RETURN', amount: 5000, businessDate: istDay(1) })]);
+    expect(await report(istDay())).toEqual([]);
+    const detail = (await kit.api(A).get('/pos-admin/tickets/' + t.id).expect(200)).body;
+    expect(detail.refunds).toEqual([expect.objectContaining({ kind: 'OPEN_RETURN', amount: 5000, seq: 1 })]);
+  });
+
+  it('açık adisyon iadesi sonradan kesilen fişin iptalini engellemez', async () => {
+    await setup('Fişli masa', []);
+    const f = await fiscalSetup(k);
+    await f.set('OK'); await f.cfg();
+    const first = await k.open();
+    let t = await k.pay(await k.ticketWith(k.M(), [[k.items.cay, 1]]), k.methods.cash, { mode: 'AMOUNT', amount: 500 });
+    await k.count(first.id, { cash: 500, endDay: false });
+    await k.open(500);
+    t = await get(t.id);
+    t = (await back(t, t.payments[0].id)).ticket;
+    t = await k.pay(t, k.methods.cash);
+    expect((await f.detail(t.id)).documents).toEqual([expect.objectContaining({ kind: 'RECEIPT', amount: 2000 })]);
+    await f.act(t.id, 'VOID');
+    expect((await f.detail(t.id)).documents[0].status).toBe('VOID');
   });
 });

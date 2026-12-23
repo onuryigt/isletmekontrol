@@ -98,14 +98,15 @@ const tillView = (s: PosDrawerSession, count: Pick<SessionCount, 'cash' | 'diff'
  * Gün sonunun yanıtı. Başkasının sayımı ve onu ele veren gün toplamı yalnız rapor
  * yetkisi olana gider; kasiyer kendi kasasını ve şimdi saydığını (`counted`) görür.
  */
-function dayView<T extends SessionCount & { tills: Till[]; system: System }>(ctx: StaffCtx, { tills, ...day }: T, counted?: string) {
+function dayView<T extends SessionCount & { tills: Till[]; system: System; z: { note: string | null } }>(ctx: StaffCtx, { tills, ...day }: T, counted?: string) {
   const all = permission(ctx, 'POS_REPORTS_VIEW');
   const seen = tills.map(({ cashierId, ...till }) => all || cashierId === ctx.membershipId || till.sessionId === counted ? till
     : { drawerId: till.drawerId, name: till.name, sessionId: till.sessionId, cashier: till.cashier, share: till.share });
   if (seen.every(till => 'cash' in till)) return { ...day, tills: seen };
   const { cash, banks, card, mobile, denominations, diff, note, totalDiff, system, ...rest } = day;
   void [cash, banks, card, mobile, denominations, diff, note, totalDiff, system];
-  return { ...rest, tills: seen, countHidden: true as const };
+  // Z kaydının notu da kasaların fark nedenlerini taşır.
+  return { ...rest, z: { ...day.z, note: null }, tills: seen, countHidden: true as const };
 }
 const countView = ({ cash, banks, card, mobile, denominations, diff, note, totalDiff }: SessionCount) => ({ cash, banks, card, mobile, denominations, diff, note, totalDiff });
 

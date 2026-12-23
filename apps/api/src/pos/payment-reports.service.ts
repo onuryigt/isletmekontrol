@@ -407,22 +407,23 @@ export class PosPaymentReportsService {
 
   private async refunds(tx: Tx, access: Access, q: PaymentReportQuery, exporting: boolean): Promise<ReportOut> {
     const s = await this.scope(tx, access, q);
+    // Açık adisyon iadesinin satışı yoktur: paranın çıktığı kasanın günündedir.
+    const day = Prisma.sql`COALESCE(s.business_date, pos_business_day(r.account_id, r.branch_id, r.created_at AT TIME ZONE 'UTC'))`;
     const base = Prisma.sql`
       FROM pos_refunds r
       JOIN pos_tickets t ON t.id = r.ticket_id
       JOIN branches br ON br.id = r.branch_id
-      JOIN businesses b ON b.id = r.business_id
       LEFT JOIN sales s ON s.id = r.sale_id
       LEFT JOIN pos_approvals a ON a.id = r.approval_id
       WHERE r.branch_id = ANY(${s.branchIds}::uuid[])
         AND (r.sale_id IS NOT NULL OR (r.kind = ${OPEN_RETURN} AND NOT r.payments @> '[{"status":"PENDING"}]'::jsonb AND NOT r.payments @> '[{"status":"FAILED"}]'::jsonb))
-        AND COALESCE(s.business_date, ((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))::date) BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
+        AND ${day} BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const { skip, take } = this.page(q, exporting);
     const [rows, totals] = await Promise.all([
       tx.$queryRaw<Row[]>(Prisma.sql`
         SELECT r.id, r.created_at, r.ticket_id, t.number AS ticket_number, t.sale_id AS ticket_sale_id, r.sale_id, r.seq, r.kind, r.amount, r.payments, r.lines,
           r.reason, r.note, r.by_name, r.restock, br.id AS branch_id, br.name AS branch_name, a.approver_name,
-          to_char(COALESCE(s.business_date, ((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))::date), 'YYYY-MM-DD') AS business_date
+          to_char(${day}, 'YYYY-MM-DD') AS business_date
         ${base}
         ORDER BY r.created_at DESC, r.id
         LIMIT ${take} OFFSET ${skip}`),
