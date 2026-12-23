@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ApiError } from '../../../api/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveBlob } from '../../../lib/download';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
@@ -570,5 +571,183 @@ describe('Süresi dolan kasa', () => {
     show('close', { till: { ...till, expired: false }, control: { ...control, open } });
     expect(await screen.findByText('Sayımı kaydet ve Z al')).toBeDisabled();
     expect(screen.queryByText(/Sonraki kasaya devredilecek/)).toBeNull();
+  });
+});
+
+describe('yanıt kaybı', () => {
+  it.each(['gider','hareket','açılış'])('%s için ikinci dokunuş aynı kaydı bulur', async kind => {
+    const { post } = show(kind === 'gider' ? 'expense' : 'cash', { acceptsRequestId: true, ...(kind === 'açılış' ? { session: null } : {}) });
+    const records = new Set<string>();
+    post.mockImplementation(async (_url, body) => {
+      records.add(body.clientRequestId ?? 'anonymous-' + post.mock.calls.length);
+      if (post.mock.calls.length === 1) throw new TypeError('lost');
+      return kind === 'hareket' ? { ok: true, duplicate: true } : { id: 'g', duplicate: true };
+    });
+    if (kind === 'gider') {
+      fireEvent.click(await screen.findByText('Sarf'));
+      fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
+    } else if (kind === 'hareket') {
+      fireEvent.change(await screen.findByLabelText('Tutar (₺)'), { target: { value: '120' } });
+      fireEvent.change(screen.getByLabelText('Neden'), { target: { value: 'Avans' } });
+    }
+    const button = await screen.findByText(kind === 'gider' ? 'Gider ekle' : kind === 'hareket' ? 'Kaydet' : 'Kasayı aç');
+    fireEvent.click(button);
+    await screen.findByText(/Sonuç alınamadı/);
+    fireEvent.click(button);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(records.size).toBe(1);
+    expect(post.mock.calls[0][1]).toEqual(post.mock.calls[1][1]);
+    if (kind === 'açılış') expect(screen.getByText(/Güncel kasa oturumunu/)).toBeVisible();
+  });
+});
+
+describe('kasa kayıt sınırları', () => {
+  it('onaydan sonra aynı tutarlı yeni gider için farklı kimlik gönderir', async () => {
+    const { post } = show('expense', { acceptsRequestId: true });
+    for (let n = 0; n < 2; n++) {
+      fireEvent.click(await screen.findByText('Sarf'));
+      fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
+      fireEvent.click(screen.getByText('Gider ekle'));
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(n + 1));
+    }
+    expect(post).toHaveBeenCalledTimes(2);
+    const ids = post.mock.calls.map(call => call[1].clientRequestId);
+    expect(ids.every(id => typeof id === 'string' && id.length === 36)).toBe(true);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it('belirsiz yanıtta başka türde bir işlem göndermez', async () => {
+    const { post } = show('cash', { acceptsRequestId: true });
+    post.mockRejectedValueOnce(new TypeError('lost'));
+    fireEvent.change(await screen.findByLabelText('Tutar (₺)'), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText('Neden'), { target: { value: 'Avans' } });
+    fireEvent.click(screen.getByText('Kaydet'));
+    await screen.findByText(/Sonuç alınamadı/);
+    fireEvent.click(screen.getByRole('tab', { name: /Gider/ }));
+    fireEvent.click(await screen.findByText('Sarf'));
+    fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
+    await act(async () => fireEvent.click(screen.getByText('Gider ekle')));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Önce bekleyen işlemi/)).toBeVisible();
+  });
+});
+
+it('kasa ekranı kapanıp yeniden açıldığında giderin işlem numarası korunur', async () => {
+  const post = vi.fn().mockRejectedValueOnce(new TypeError('lost')).mockResolvedValue({ id: 'g', duplicate: true });
+  const get = vi.fn().mockResolvedValue({ ...state, id: 'retry', acceptsRequestId: true });
+  const api = { drawer: { get, post } } as unknown as PosApi;
+  for (let i = 1; i <= 2; i++) {
+    const view = render(<Drawer api={api} memberId="u" initial="expense" dismiss={vi.fn()} lock={vi.fn()} onDayEnd={vi.fn()}/>);
+    fireEvent.click(await screen.findByText('Sarf'));
+    fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
+    fireEvent.click(screen.getByText('Gider ekle'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(i));
+    view.unmount();
+  }
+  expect(post.mock.calls[0][1].clientRequestId).toBeTruthy();
+  expect(post.mock.calls[0][1].clientRequestId).toBe(post.mock.calls[1][1].clientRequestId);
+});
+
+it('eski sunucuda kayıp yanıttan sonra kimliksiz tekrar yerine hareketleri yeniler', async () => {
+  const { post, get } = show('expense', { id: 'old' });
+  post.mockRejectedValueOnce(new TypeError('lost'));
+  fireEvent.click(await screen.findByText('Sarf'));
+  fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
+  fireEvent.click(screen.getByText('Gider ekle'));
+  expect(await screen.findByText(/Tekrar kaydetmeden önce/)).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0][1]).not.toHaveProperty('clientRequestId');
+  expect(screen.getByRole('tab', { name: 'Hareketler' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByText('Kontrol ettim'));
+});
+
+describe('yanıt belirsizliği', () => {
+  async function startExpense(id: string, supported = true, canReport = true) {
+    const controls = show('expense', { id, acceptsRequestId: supported, canReport });
+    controls.post.mockRejectedValueOnce(new TypeError('lost'));
+    fireEvent.click(await screen.findByText('Sarf'));
+    fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
+    fireEvent.click(screen.getByText('Gider ekle'));
+    await screen.findByText(/Sonuç alınamadı/);
+    return controls;
+  }
+
+  it.each([401, 403, 429])('ikinci istek %i alırsa ilk işlem numarası korunur', async status => {
+    const { post } = await startExpense('retry-' + status);
+    post.mockRejectedValueOnce(new ApiError(status, 'Bekle'));
+    fireEvent.click(screen.getByText('Gider ekle'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+    fireEvent.click(screen.getByText('Gider ekle'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(new Set(post.mock.calls.map(call => call[1].clientRequestId)).size).toBe(1);
+  });
+
+  it('hareketleri görmeyen kasiyere görmediği listeyi onaylatmaz', async () => {
+    const { post } = await startExpense('restricted', false, false);
+    expect(screen.queryByText('Kontrol ettim')).toBeNull();
+    expect(screen.getByText(/yetkili/)).toBeVisible();
+    fireEvent.click(screen.getByText('Yetkili ile kontrol ettim'));
+    expect(screen.getByLabelText('Gider tutarı (₺)')).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: /Açıklama/ })).toHaveValue('');
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('eski sunucuya dönüşte kaydı kimliksiz yenilemez', async () => {
+    const { get, post } = await startExpense('rollback');
+    get.mockResolvedValue({ ...state, id: 'rollback' });
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByText('Gider ekle'));
+    await screen.findByText(/Önce bekleyen işlemi/);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('sonucu öğren', () => {
+  async function missingReceipt(id: string) {
+    const { post, get } = show('expense', { id, acceptsRequestId: true });
+    post.mockRejectedValueOnce(new TypeError('lost'));
+    fireEvent.click(await screen.findByText('Sarf'));
+    fireEvent.change(screen.getByLabelText('Gider tutarı (₺)'), { target: { value: '120' } });
+    fireEvent.click(screen.getByText('Gider ekle'));
+    await screen.findByText('Sonucu öğren');
+    return { post, get, key: post.mock.calls[0][1].clientRequestId };
+  }
+
+  it('yalnız okur, sonucu tutar ve şube saatiyle gösterir, sekme uyarısını kaldırır', async () => {
+    const { get, post, key } = await missingReceipt('found');
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+    get.mockResolvedValueOnce({ recorded: true, kind: 'EXPENSE', amount: 12000, createdAt: from });
+    fireEvent.click(screen.getByText('Sonucu öğren'));
+    expect(await screen.findByText(/Kayıt bulundu · Gider · .*120,00.*05:00/)).toBeVisible();
+    expect(get.mock.calls.map(call => call[0])).toEqual(['/day-end', '/drawers/requests/' + key, '/day-end']);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Sonucu öğren')).toBeNull();
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+  });
+
+  it('kayıt yoksa kendiliğinden yazmaz, ayrı dokunuşla aynı kimliği gönderir', async () => {
+    const { get, post, key } = await missingReceipt('missing');
+    get.mockResolvedValueOnce({ recorded: false });
+    fireEvent.click(screen.getByText('Sonucu öğren'));
+    await screen.findByText(/Kaydedilmemiş görünüyor/);
+    expect(post).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Gideri tekrar gönder'));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][1].clientRequestId).toBe(key);
+  });
+
+  it('sorgu da kaybolursa aynı numarayı tekrar sorgular', async () => {
+    const { get, post, key } = await missingReceipt('lost-query');
+    get.mockRejectedValueOnce(new Error('Kesinti')).mockResolvedValueOnce({ recorded: false });
+    fireEvent.click(screen.getByText('Sonucu öğren'));
+    await screen.findByText('Kesinti');
+    fireEvent.click(screen.getByText('Sonucu öğren'));
+    await screen.findByText(/Kaydedilmemiş görünüyor/);
+    expect(get.mock.calls.slice(-2)).toEqual(Array(2).fill(['/drawers/requests/' + key]));
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });
