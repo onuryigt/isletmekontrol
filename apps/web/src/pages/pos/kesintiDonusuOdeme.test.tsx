@@ -59,7 +59,7 @@ describe.each([['tek tek gönderilirken', false], ['toplu gönderilirken', true]
     const kart = yontem !== 'Nakit';
     const kaydet = await waitFor(() => pencere().getByRole('button', { name: kart ? /Cihaz kaydını doğruladım/ : /^Ödemeyi al(?! \(kuyruğa)/ }), uzun);
     izle.disconnect();
-    expect([...gorulen].filter((x) => /değişti|kontrol edin\. İşlem onaylıysa/.test(x))).toEqual([]);
+    expect([...gorulen].filter((x) => /değişti|Cihazda onaylandıysa/.test(x))).toEqual([]);
     expect(srv.applied.filter((c) => c.type === 'PAY')).toEqual([]);
     fireEvent.click(kaydet);
     await waitFor(() => expect(srv.applied.filter((c) => c.type === 'PAY')).toHaveLength(1), uzun);

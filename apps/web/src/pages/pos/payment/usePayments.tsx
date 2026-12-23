@@ -123,7 +123,8 @@ interface Wait {
 
 const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
 
-const CHECK_CARD = 'Kartı yeniden çekmeyin. Ödeme cihazı kaydını ve adisyonu kontrol edin. İşlem onaylıysa önce doğru adisyonun ödeme geçmişini ve bekleyen kayıtları kontrol edin. Kayıt yoksa yalnızca doğrulanan tutarı harici kart olarak kaydedin.';
+const CHECK_CARD = 'Kartı yeniden çekmeyin. Cihazda onaylandıysa önce ödeme geçmişine ve bekleyen ödemelere bakın. Kayıt yoksa aynı kart yöntemini yeniden seçin ve kartı çekmeden cihazdaki tutarı kaydedin.';
+const CHECK_CARD_EN = 'Do not charge the card again. If the device approved it, first check the payment history and pending payments. If there is no record, select the same card method again and record the amount from the device without charging the card.';
 const CHECK_PAYMENT = 'Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.';
 type ScopedStep = PayStep & { ticket: Ticket; expired?: boolean };
 
@@ -194,6 +195,7 @@ function correctionValid(action: Correction, d: PaymentDeps) {
 export function usePayments(d: PaymentDeps) {
   const onDrawer = usePosShell()?.onDrawer;
   const { t: tr } = useLanguage();
+  const checkCard = tr(CHECK_CARD, CHECK_CARD_EN);
   const ref = useRef(d);
   ref.current = d;
   const approval = useApproval(d.api, d.online);
@@ -343,12 +345,12 @@ export function usePayments(d: PaymentDeps) {
 
   /** Ödeme sonrası: bekleyen/başarısız terminal ödemesi, kapanış ya da kalan bildirimi. */
   const after = useCallback(
-    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null) => {
+    (res: Ticket, before: Set<string>, retry: Wait['retry'], amount: number, ticketId: string, paymentId?: string | null, cardTaken = false) => {
       const dd = ref.current;
       const resolvedId = dd.resolveTicket?.(ticketId) ?? ticketId;
       if ((dd.server?.id !== ticketId && dd.server?.id !== resolvedId) || (res.id !== ticketId && res.id !== resolvedId)) {
         closeAll();
-        dd.notify({ severity: 'warning', text: CHECK_PAYMENT });
+        dd.notify({ severity: 'warning', text: cardTaken ? checkCard : CHECK_PAYMENT, ...(cardTaken ? { sticky: true } : {}) });
         return;
       }
       // Undefined is a legacy response. Explicit null means lookup failed:
@@ -382,13 +384,15 @@ export function usePayments(d: PaymentDeps) {
       else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
       else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left) });
     },
-    [closeAll],
+    [closeAll, checkCard],
   );
 
   /** PAY: kuyruktan; onay gerekirse yerinde onay. Hata fırlatır (pencere gösterir). */
   const pay = useCallback(
     async (method: Method, intent: PayIntent, extra: Partial<Extract<TicketCommand, { type: 'PAY' }>> & { tip?: number } = {}, override?: { label: string; request: ApprovalRequest }, force = false): Promise<Ticket | null> => {
       const dd = ref.current;
+      // Kart ayrı cihazda çekilmiş olabilir: kayıt olmazsa kasiyer kartı yeniden çekmemeli, tutarı kaydetmeli.
+      const cardTaken = !!extra.matchLater || !!extra.externalCardConfirmed;
       const recordCard = !!extra.matchLater && !!dd.queue?.cardLater && method.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(method.kind);
       const viaQueue = (!!dd.queue?.active || recordCard) && !!dd.runPay;
       // Bir bağlantı değişikliği, haricen tahsil edilmiş bir kartı yeniden cihaza göndermemeli.
@@ -431,12 +435,12 @@ export function usePayments(d: PaymentDeps) {
           setStep(null);
           setSpecial(null);
           if (!r.queued) {
-            after(r.ticket, before, null, intent.amount, cur.id);
+            after(r.ticket, before, null, intent.amount, cur.id, undefined, cardTaken);
             return r.ticket;
           }
           const current = ref.current;
           if (!current.server || !sameSale(cur, current.server, current) || !sameSale(cur, r.ticket, current)) {
-            current.notify({ severity: 'warning', text: CHECK_PAYMENT });
+            current.notify({ severity: 'warning', text: cardTaken ? checkCard : CHECK_PAYMENT, ...(cardTaken ? { sticky: true } : {}) });
             return null;
           }
           if (r.ticket.status === 'PAID') {
@@ -463,12 +467,12 @@ export function usePayments(d: PaymentDeps) {
           override?.request,
         );
         if (!result) return null;
-        after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId);
+        after(result.ticket, before, isTerminalMethod(method) ? { method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur.id, result.paymentId, cardTaken);
         return result.ticket;
       } catch (err) {
         if (err instanceof ApiError && ['POS_PAY_REVIEW', 'POS_PAY_UNKNOWN', 'POS_PAYMENT_CHANGED'].includes(err.code ?? '')) {
           closeAll();
-          dd.notify({ severity: 'warning', text: err.message });
+          dd.notify({ severity: 'warning', text: !cardTaken ? err.message : err.code === 'POS_PAYMENT_CHANGED' ? checkCard : `${err.message} ${checkCard}`, ...(cardTaken ? { sticky: true } : {}) });
           return null;
         }
         if ((err as { code?: string }).code === 'DRAWER_REQUIRED') dd.onDrawerStatus?.(false);
@@ -489,7 +493,7 @@ export function usePayments(d: PaymentDeps) {
           setSpecial(null);
           // Pencere kapandı: ana kasanın yanıtı, kasiyer görüp kapatana kadar ekranda durur.
           const hub = err instanceof ApiError && err.code?.startsWith('POS_HUB_');
-          dd.notify({ severity: 'warning', text: payErrorText(err, tr), ...(hub ? { sticky: true } : {}) });
+          dd.notify({ severity: 'warning', text: `${payErrorText(err, tr)}${cardTaken ? ` ${checkCard}` : ''}`, ...(hub || cardTaken ? { sticky: true } : {}) });
           return null;
         }
         throw err;
@@ -498,7 +502,7 @@ export function usePayments(d: PaymentDeps) {
         setPaying(false);
       }
     },
-    [approval, after, closeAll, onDrawer, tr],
+    [approval, after, closeAll, onDrawer, tr, checkCard],
   );
 
   /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
@@ -626,16 +630,16 @@ export function usePayments(d: PaymentDeps) {
       if (!step || waitingItems) return;
       if (step.matchLater && (!ref.current.runPay || !ref.current.queue?.cardLater ||
           (!step.recordedOffline && !ref.current.queue.active))) {
-        throw new ApiError(409, CHECK_CARD, 'POS_CARD_ROUTE_CHANGED');
+        throw new ApiError(409, checkCard, 'POS_CARD_ROUTE_CHANGED');
       }
       if (step.expired || !paymentScopeValid(step.ticket, step.method, ref.current)) {
-        throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
+        throw new ApiError(409, step.matchLater || isExternalCard(step.method) ? checkCard : CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
       }
       await pay(step.method, { mode: r.mode, amount: r.amount, splitLabel: r.mode === 'SPLIT' ? step.splitLabel : undefined, lines: r.mode === 'ITEMS' || r.mode === 'SPLIT' ? step.lines : undefined }, { ...(r.tendered !== undefined ? { tendered: r.tendered } : {}), ...(r.tip ? { tip: r.tip } : {}),
         ...(step.matchLater ? { matchLater: true } : isExternalCard(step.method) ? { externalCardConfirmed: true } : {}),
       }, undefined, !!r.force);
     },
-    [step, pay, waitingItems],
+    [step, pay, waitingItems, checkCard],
   );
 
   // ---- Bölme, kapatma ----
@@ -881,7 +885,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (step.matchLater || isExternalCard(step.method) ? CHECK_CARD : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (step.matchLater || isExternalCard(step.method) ? checkCard : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait
