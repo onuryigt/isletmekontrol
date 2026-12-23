@@ -128,8 +128,7 @@ export function StaffPurchase({
           return;
         }
         if (!['APPROVED', 'CONFIRMED', 'COMPLETED', 'PAID'].includes(st)) return;
-        // Tamamlama yanıtı kaybolduysa aynı isteği tekrarlama, kesin durumu bekle.
-        if (awaitingResult && (st === 'APPROVED' || st === 'CONFIRMED')) return;
+        // Durum hâlâ onaylıysa önceki istek ulaşmamıştır: yeniden gönderilir (sunucu aynı alımı bir kez öder).
         awaitingResult = true;
         onPending?.(true);
         setBusy(true);
@@ -243,10 +242,10 @@ export function StaffPurchase({
             <Typography sx={{ fontWeight: 700, mb: 1 }}>Gereken: {points.toLocaleString('tr-TR')} puan</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Günlük içecek hakkı varsa personel tanındığında düşülür.</Typography>
             <ToggleButtonGroup exclusive value={tab} onChange={(_, v) => v && setTab(v)} size="small" sx={{ mb: 1.5 }} aria-label="Doğrulama yolu">
-              <ToggleButton value="pin" sx={{ minHeight: 44, px: 2 }} disabled={!!purchase}>
+              <ToggleButton value="pin" sx={{ minHeight: 48, px: 2 }} disabled={!!purchase}>
                 PIN ile
               </ToggleButton>
-              <ToggleButton value="qr" sx={{ minHeight: 44, px: 2 }}>
+              <ToggleButton value="qr" sx={{ minHeight: 48, px: 2 }}>
                 QR ile
               </ToggleButton>
             </ToggleButtonGroup>
@@ -254,7 +253,7 @@ export function StaffPurchase({
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }} role="radiogroup" aria-label="Personel">
                   {staff.map((s) => (
-                    <Chip key={s.membershipId} role="radio" aria-checked={who === s.membershipId} label={s.name} onClick={() => setWho(s.membershipId)} color={who === s.membershipId ? 'primary' : 'default'} variant={who === s.membershipId ? 'filled' : 'outlined'} sx={{ minHeight: 44 }} />
+                    <Chip key={s.membershipId} role="radio" aria-checked={who === s.membershipId} label={s.name} onClick={() => setWho(s.membershipId)} color={who === s.membershipId ? 'primary' : 'default'} variant={who === s.membershipId ? 'filled' : 'outlined'} sx={{ minHeight: 48 }} />
                   ))}
                 </Stack>
                 <RegisterTextField

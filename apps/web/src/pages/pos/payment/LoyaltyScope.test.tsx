@@ -144,7 +144,7 @@ it.each(['geç onay', 'yanlış yanıt', 'başka masa'])('puan tamamlama beklerk
   } finally { vi.useRealTimers(); }
 });
 
-it('QR tamamlama yanıtı kaybolunca kesin durum gelene dek bekler ve ikinci kez tamamlamaz', async () => {
+it('QR tamamlama isteği yolda kaybolursa durum hâlâ onaylıyken yeniden gönderir, sonuç gelince bir kez işler', async () => {
   vi.useFakeTimers();
   try {
     const approved = { id: 'qr', status: 'CONFIRMED', ticketId: initial.id };
@@ -162,10 +162,37 @@ it('QR tamamlama yanıtı kaybolunca kesin durum gelene dek bekler ve ikinci kez
     await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
     expect(screen.getByRole('button', { name: /iptal et/ })).toBeDisabled();
     expect(adopt).not.toHaveBeenCalled();
+    // İstek sunucuya hiç ulaşmamış olabilir: aynı alım yeniden gönderilir (sunucu aynı alımı bir kez öder).
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(complete.mock.calls.every(([id]) => id === 'qr')).toBe(true);
     status.mockResolvedValue({ ...approved, status: 'COMPLETED', ticket: { ...initial, version: 8 } });
     await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
-    expect(complete).toHaveBeenCalledOnce();
+    expect(complete).toHaveBeenCalledTimes(2);
     expect(adopt).toHaveBeenCalledOnce();
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+  } finally { vi.useRealTimers(); }
+});
+
+it('QR tamamlama ikinci gönderimde ulaşırsa pencere kapanır; yanıt beklerken üst üste gönderilmez', async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (r: unknown) => void;
+    const complete = vi.fn().mockRejectedValueOnce(new TypeError('offline'))
+      .mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { adopt, notify } = await open({ id: 'staff', name: 'Personel puanı', kind: 'STAFF_POINTS' }, {
+      staffEligible: async () => [{ lineId: 'l', unpaidQuantity: 1, points: 10, eligible: true }],
+      staffPurchase: async () => ({ id: 'qr' }),
+      staffPurchaseStatus: async () => ({ id: 'qr', status: 'CONFIRMED', ticketId: initial.id }), completeStaffPurchase: complete,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'QR ile' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'QR oluştur' })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_500); });
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Yeniden tahsil etmeyin/);
+    await act(async () => { finish({ ticket: { ...initial, version: 8 } }); });
+    expect(adopt).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(complete).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
 });
