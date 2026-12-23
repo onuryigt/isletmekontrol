@@ -103,7 +103,7 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
           Bekleyen ödemeler
         </Typography>
         <Button onClick={() => void load()} sx={{ minHeight: 48 }}>Yenile</Button>
-        <IconButton onClick={onClose} aria-label="Kapat">
+        <IconButton onClick={onClose} aria-label="Kapat" sx={{ width: 48, height: 48 }}>
           <CloseIcon />
         </IconButton>
       </Stack>
