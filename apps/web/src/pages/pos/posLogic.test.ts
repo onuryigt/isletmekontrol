@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../api/client';
-import type { SaleItem, SaleOptionGroup, Ticket, TicketLine } from '../../lib/pos';
+import { cashButtons, type SaleItem, type SaleOptionGroup, type Ticket, type TicketLine } from '../../lib/pos';
 import { CommandQueue } from './commandQueue';
 import { classifyPosError, newOpId } from './posApi';
 import { childRows } from './TicketPanel';
@@ -274,5 +274,19 @@ describe('iyimser adisyon: bekleyen kalemin alt satırları (POS-2b)', () => {
     expect(v.lines[0]).toMatchObject({ pending: true, quantity: 3, note: 'Sıcak', displayUnitPrice: 11_700, displayTotal: 35_100 });
     expect(childRows(v.lines[0].children).map((r) => r.text)).toEqual(['+ Yulaf sütü']);
     expect(v.total).toBe(35_100);
+  });
+});
+
+describe('hızlı nakit tutarları', () => {
+  it('yalnız borcu karşılayan tutarlar çıkar; 500 ve 1.000 TL borç büyüyünce listeye girer', () => {
+    expect(cashButtons(50_000)).toEqual([50_000, 60_000, 100_000]);
+    expect(cashButtons(13_000)).toEqual([13_000, 14_000, 15_000, 20_000, 50_000, 100_000]);
+    expect(cashButtons(1_500)).toEqual([1_500, 2_000, 5_000, 10_000, 15_000, 20_000]);
+    expect(cashButtons(110_000)).toEqual([110_000, 120_000, 150_000, 200_000]);
+    expect(cashButtons(0)).toEqual([]);
+    for (const due of [1, 9_999, 15_050, 20_000, 99_999, 250_000]) {
+      expect(cashButtons(due)[0]).toBe(due);
+      expect(cashButtons(due).every((v) => v >= due)).toBe(true);
+    }
   });
 });

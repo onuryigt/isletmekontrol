@@ -30,6 +30,7 @@ import { expenseTagFits, LEDGER_READERS, ownersWithTag, resolveSupplier, setTags
 import { tmsg } from '../i18n/msg';
 import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 export interface UploadedDocument {
   buffer: Buffer;
@@ -131,7 +132,7 @@ export class ExpensesService {
       ...(q.paymentMethod ? { paymentMethod: q.paymentMethod } : {}),
       ...(q.source ? { source: q.source } : {}),
       ...(term
-        ? { OR: [{ description: { contains: term, mode: 'insensitive' as const } }, { supplierName: { contains: term, mode: 'insensitive' as const } }] }
+        ? { OR: [trContains('description', term), trContains('supplierName', term)] }
         : {}),
     };
   }

@@ -479,6 +479,7 @@ const sozluk: Record<string, string> = {
   "Söz günü, sözün alındığı günden önce olamaz.": "The promised date cannot be before the day the promise was made.",
   "Söz zaten iptal edilmiş.": "The promise has already been cancelled.",
   "Süzgece uyan {limit} belgeden fazlası var; yalnız en yeni {limit} belge alındı. Tarih aralığını daraltın.": "More than {limit} documents match the filter; only the latest {limit} documents were included. Narrow the date range.",
+  "Süzgece uyan {limit} kalemden fazlası var; yalnız en yeni {limit} kalem alındı. Tarih aralığını daraltın.": "More than {limit} line items match the filter; only the latest {limit} were included. Narrow the date range.",
   "Sıra partideki bütün belgeleri bir kez içermeli.": "The order must contain every document in the batch exactly once.",
   "T.C. kimlik numarası geçerli değil.": "The T.C. identity number is not valid.",
   "TL hesabına kur girilmez.": "No exchange rate is entered for a TL account.",

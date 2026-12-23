@@ -431,6 +431,17 @@ describe('yetki', () => {
 describe('diller', () => {
   // Fişteki ve listedeki veri adları çevrilmez; kalan metinde Türkçe kaynak görülmez.
   const source = /Ürün satış|Açık adisyonlar|Seçenekleri göster|Bütün liste|Servis ücreti|Ciro dışı|Kurye özeti|Teslimat|Çevrimiçi|Ortalama süre|Eldeki nakit|Devredilen|teslim edilemedi|yolda|Kurye seçilmemiş|Platform kuryesi|İkram|arasında fark/;
+  it('ürün araması ekran dili Türkçe değilken de Türkçe harfleri tanır', async () => {
+    await setLanguage('en', { remember: false });
+    const list = { ...products, categories: [{ ...products.categories[0], products: [row({ name: 'KIRMIZI ŞERBET' }), row({ name: 'Mocha' })] }] };
+    const { container } = render(<Report panel data={stats({ products: list })}/>);
+    fireEvent.click(container.querySelectorAll('[aria-pressed]')[0]);
+    for (const value of ['kırmızı', 'kirmizi serbet']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+      expect(screen.getAllByRole('rowheader').map((x) => x.textContent)).toEqual([expect.stringContaining('KIRMIZI ŞERBET')]);
+    }
+  });
+
   it.each<PanelLanguage>(['en', 'ar', 'de', 'ru', 'fr', 'es'])('panel %s dilinde listeler çevrilir', async language => {
     await setLanguage(language, { remember: false });
     const { container } = render(<Report panel data={stats({ products: { ...products, reconcile: { ...products.reconcile, difference: 5 } } })}/>);

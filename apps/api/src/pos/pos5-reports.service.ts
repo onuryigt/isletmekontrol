@@ -25,6 +25,7 @@ import { allocate, lineTotal } from './money';
 import type { AllocationRow } from './payment-kinds';
 import type { PaymentReportQueryDto } from './pos5-extras.dto';
 import type { StaffItem } from './staff-points';
+import { trMatch } from '../db/tr-search';
 
 const PERM = 'SALES_VIEW';
 const DEFAULT_DAYS = 30;
@@ -273,7 +274,7 @@ export class PosStaffAccountReportsService {
         )
         SELECT * FROM cards WHERE (${!q.verified} OR verified=${q.verified ?? ''})
           AND (${!q.campaign} OR campaign=${q.campaign ?? ''})
-          AND strpos(lower(customer || ' ' || code || ' ' || COALESCE(email,'')), lower(${q.q?.trim() ?? ''}))>0
+          AND ${trMatch(Prisma.sql`(customer || ' ' || code || ' ' || COALESCE(email,''))`, q.q ?? '')}
         ORDER BY customer, id`);
       return { rows };
     });
@@ -312,7 +313,7 @@ export class PosStaffAccountReportsService {
         FROM movements a LEFT JOIN loyalty_members m ON m.id=a.member_id AND m.account_id=${access.accountId}::uuid
           AND m.business_id=${q.businessId}::uuid AND m.deleted_at IS NULL
         WHERE (${!q.status} OR a.status=${q.status ?? ''}) AND (
-          strpos(lower(COALESCE(m.name,'Anonim')),lower(${term}))>0 OR (${!!digits} AND strpos(m.phone,${digits})>0))
+          ${trMatch(Prisma.sql`COALESCE(m.name,'Anonim')`, term)} OR (${!!digits} AND strpos(m.phone,${digits})>0))
         ORDER BY a.created_at DESC, a.id`);
       return { rows };
     });
@@ -349,7 +350,7 @@ export class PosStaffAccountReportsService {
             AND f.business_date BETWEEN ${s.from}::date AND ${s.to}::date
           GROUP BY t.id, f.id, b.name
         )
-        SELECT * FROM receipts WHERE strpos(lower(customer || ' #' || "ticketNumber"), lower(${q.q?.trim() ?? ''})) > 0
+        SELECT * FROM receipts WHERE ${trMatch(Prisma.sql`(customer || ' #' || "ticketNumber")`, q.q ?? '')}
         ORDER BY "createdAt" DESC, id`);
       return { from: s.from, to: s.to, rows, totals: loyaltyTotals(rows) };
     });

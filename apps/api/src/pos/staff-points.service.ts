@@ -31,6 +31,7 @@ import { freeItemsToday, drinkPlan, effectivePoints, monthlyLimitState, staffIte
 import { PosTicketsService } from './tickets.service';
 import { tmsg } from '../i18n/msg';
 import { customerUrl } from '../platform/portal';
+import { trContains } from '../db/tr-search';
 
 export const STAFF_PURCHASE_TTL_MS = 5 * 60_000;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -371,7 +372,7 @@ export class PosStaffPointsService {
       const policy = await this.policy(tx, q.businessId);
       const term = q.q?.trim();
       const items = await tx.posMenuItem.findMany({
-        where: { businessId: q.businessId, archivedAt: null, ...(q.categoryId ? { menuCategoryId: q.categoryId } : {}), ...(term ? { name: { contains: term, mode: 'insensitive' } } : {}) },
+        where: { businessId: q.businessId, archivedAt: null, ...(q.categoryId ? { menuCategoryId: q.categoryId } : {}), ...(term ? trContains('name', term) : {}) },
         select: { id: true, name: true, price: true, active: true, staffAllowed: true, staffPoints: true, updatedByName: true, menuCategoryId: true, menuCategory: { select: { name: true } } },
         orderBy: [{ name: 'asc' }],
         take: 2000,

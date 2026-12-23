@@ -50,6 +50,7 @@ import {
 import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, trContains } from '../db/tr-search';
 
 type LineRow = Prisma.BankStatementLineGetPayload<object>;
 
@@ -505,10 +506,10 @@ export class BankService {
       ...(text
         ? {
             OR: [
-              { description: { contains: text, mode: 'insensitive' } },
-              { counterpartyName: { contains: text, mode: 'insensitive' } },
-              { counterpartyIban: { contains: text.replace(/\s/g, '').toUpperCase() } },
-              { reference: { contains: text, mode: 'insensitive' } },
+              trContains('description', text),
+              trContains('counterpartyName', text),
+              { counterpartyIban: { contains: escapeLike(text.replace(/\s/g, '').toUpperCase()) } },
+              trContains('reference', text),
               ...(asAmount && Number.isFinite(asAmount) ? [{ amount: { in: [Math.abs(asAmount), -Math.abs(asAmount)] } }] : []),
             ],
           }

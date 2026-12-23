@@ -56,6 +56,7 @@ import {
 import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { notifyLocalized } from './localized-notify';
+import { trContains } from '../db/tr-search';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -753,7 +754,7 @@ export class RemindersService {
             { createdAt: { gte: start, lt: end } },
             q.kind ? { kind: q.kind } : {},
             q.branchId ? { branchId: q.branchId } : {},
-            q.q ? { summary: { contains: q.q, mode: 'insensitive' } } : {},
+            q.q ? trContains('summary', q.q) : {},
           ],
         },
         orderBy: { createdAt: 'desc' },

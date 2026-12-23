@@ -69,7 +69,8 @@ export function explainAccess(access: Access, roleName: string, need: AccessNeed
   for (const m of offModules) {
     reasons.push({ code: 'MODULE', text: t(lang, '"{modul}" modülü bu hesapta kapalı. Açmak hesap sahibinin işidir.', { modul: getModule(m)?.label ?? m }) });
   }
-  const hasPermission = permissions.length === 0 || permissions.some((p) => access.has(p));
+  // Rolünde olup modülü kapalı olduğu için geçmeyen izin rol eksiği değildir; nedeni yukarıda yazıldı.
+  const hasPermission = permissions.length === 0 || permissions.some((p) => access.has(p) || !!access.blockedByModule(p));
   if (!hasPermission) {
     const labels = permissions.map((p) => `"${getPermission(p)?.label ?? p}"`).join(` ${t(lang, 'ya da')} `);
     reasons.push({ code: 'PERMISSION', text: t(lang, 'Rolünüz ({rol}) bu sayfa için gereken {izinler} iznini içermiyor.', { rol: roleName, izinler: labels }) });

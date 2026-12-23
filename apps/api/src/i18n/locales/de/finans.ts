@@ -479,6 +479,7 @@ const sozluk: Record<string, string> = {
   "Söz günü, sözün alındığı günden önce olamaz.": "Das zugesagte Datum darf nicht vor dem Tag der Zusage liegen.",
   "Söz zaten iptal edilmiş.": "Die Zusage wurde bereits storniert.",
   "Süzgece uyan {limit} belgeden fazlası var; yalnız en yeni {limit} belge alındı. Tarih aralığını daraltın.": "Mehr als {limit} Dokumente entsprechen dem Filter; nur die neuesten {limit} Dokumente wurden übernommen. Grenzen Sie den Zeitraum ein.",
+  "Süzgece uyan {limit} kalemden fazlası var; yalnız en yeni {limit} kalem alındı. Tarih aralığını daraltın.": "Mehr als {limit} Positionen entsprechen dem Filter; nur die neuesten {limit} Positionen wurden übernommen. Grenzen Sie den Zeitraum ein.",
   "Sıra partideki bütün belgeleri bir kez içermeli.": "Die Reihenfolge muss jedes Dokument des Stapels genau einmal enthalten.",
   "T.C. kimlik numarası geçerli değil.": "Die T.C.-Identitätsnummer ist ungültig.",
   "TL hesabına kur girilmez.": "Für ein TL-Konto wird kein Kurs eingegeben.",

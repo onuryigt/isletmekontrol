@@ -578,6 +578,56 @@ describe('gider ekranları', () => {
     }
   });
 
+  it('raporlar: kasa kapanış giderleri kategoriye ve açıklamaya göre, tek tek ve kasa açığıyla görünür; Excel iner', async () => {
+    const user = userEvent.setup();
+    const item = { branchId: BRANCH_ID, branchName: 'Kadıköy', supplierName: null, createdByName: 'Ali Kaya', closingStatus: 'APPROVED', closingStatusLabel: 'Onaylandı' };
+    const { api } = renderApp('/panel/finans/raporlar', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/reports/closing-expenses': {
+          from: '2026-12-11', to: '2026-12-12',
+          items: [
+            { ...item, id: 'e1', businessDate: '2026-12-12', categoryName: 'Mutfak', description: 'Ekmek', amount: 15000 },
+            { ...item, id: 'e2', businessDate: '2026-12-11', categoryName: 'Temizlik', description: 'Ekmek', amount: 5000 },
+          ],
+          total: { amount: 20000, count: 2, shortage: 9950, surplus: 1200 },
+          byClosing: [
+            { branchId: BRANCH_ID, branchName: 'Kadıköy', businessDate: '2026-12-12', expenses: 15000, expenseCount: 1, closingStatus: 'APPROVED', closingStatusLabel: 'Onaylandı', diff: -9950, shortage: 9950, surplus: 0, verdictLabel: 'Fark var' },
+            { branchId: BRANCH_ID, branchName: 'Kadıköy', businessDate: '2026-12-11', expenses: 5000, expenseCount: 1, closingStatus: 'APPROVED', closingStatusLabel: 'Onaylandı', diff: 1200, shortage: 0, surplus: 1200, verdictLabel: 'Fark var' },
+          ],
+          byCategory: [{ name: 'Mutfak', amount: 15000, count: 1 }, { name: 'Temizlik', amount: 5000, count: 1 }],
+          byDescription: [{ name: 'Ekmek', amount: 20000, count: 2, categories: ['Mutfak', 'Temizlik'], sharePct: 100 }],
+        },
+        'GET /finance/reports/closing-expenses/export': 'dosya',
+      },
+    });
+    await user.click(await screen.findByRole('tab', { name: 'Kasa kapanış giderleri' }));
+    const days = await screen.findByRole('table', { name: 'Kasa günleri: gider, açık ve fazla' });
+    const text = within(days).getAllByRole('row').slice(1).map((r) => r.textContent);
+    expect(text).toEqual([
+      expect.stringMatching(/12.*Kadıköy₺150,00₺99,50–/),
+      expect.stringMatching(/11.*Kadıköy₺50,00–₺12,00/),
+      expect.stringMatching(/^Toplam₺200,00₺99,50₺12,00/),
+    ]);
+    const group = screen.getByRole('region', { name: 'Kategoriye göre' });
+    expect(group).toHaveTextContent('Mutfak (1)₺150,00Temizlik (1)₺50,00');
+    await user.click(screen.getByRole('tab', { name: 'Açıklamaya göre' }));
+    expect(await screen.findByRole('region', { name: 'Açıklamaya göre' })).toHaveTextContent('Ekmek (2)Mutfak, Temizlik₺200,00');
+    const single = within(screen.getByRole('table', { name: 'Kasa kapanış giderleri' })).getAllByRole('row').slice(1).map((r) => r.textContent);
+    expect(single).toEqual([
+      expect.stringMatching(/12.*KadıköyEkmekMutfak · Ali Kaya₺150,00Onaylandı$/),
+      expect.stringMatching(/11.*KadıköyEkmekTemizlik · Ali Kaya₺50,00Onaylandı$/),
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(api.find('GET', '/finance/reports/closing-expenses/export')).toHaveLength(1));
+    const { format, ...range } = Object.fromEntries(api.find('GET', '/finance/reports/closing-expenses/export')[0].query);
+    expect(format).toBe('xlsx');
+    expect(range).toEqual(Object.fromEntries(api.find('GET', '/finance/reports/closing-expenses').at(-1)!.query));
+    expect(range.from).toBeTruthy();
+  });
+
   it('raporlar: stok açıkken fire maliyeti özete, şube ve gün satırlarına ve gün dökümüne girer (57. aşama)', async () => {
     const user = userEvent.setup();
     const cell = { branchId: BRANCH_ID, revenue: 300000, revenueSource: 'TILL', receipts: 84, manualIgnored: false, expenses: 45000, cashExpenses: 15000, net: 255000, closingStatus: 'SUBMITTED', closingId: 'cl-1', diff: 0, verdict: 'OK', wasteCost: 12000, wasteCount: 2, wasteUnpriced: 0 };

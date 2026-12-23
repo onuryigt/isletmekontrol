@@ -14,6 +14,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { barcodeOwner } from './catalog-extras';
 import { BulkItemsDto, BulkMoveDto } from './catalog-bulk.dto';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 
@@ -103,7 +104,7 @@ export class PosCatalogBulkService {
   /** Arşivdeki ürünün kodu ya da barkodlarından biri satıştaki başka üründe mi. */
   private async clash(tx: Tx, businessId: string, r: { id: string; code: string | null; barcode: string | null; barcodes: { barcode: string }[] }) {
     if (r.code) {
-      const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, id: { not: r.id }, code: { equals: r.code, mode: 'insensitive' } }, select: { name: true } });
+      const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, id: { not: r.id }, code: { equals: escapeLike(r.code), mode: 'insensitive' } }, select: { name: true } });
       if (hit) return `${r.code} kısa kodu "${hit.name}" ürününde kullanılıyor.`;
     }
     for (const code of [...(r.barcode ? [r.barcode] : []), ...r.barcodes.map((b) => b.barcode)]) {

@@ -281,11 +281,24 @@ describe('personel kartı ve özlük dosyası', () => {
           .send({ birthDate: '1994-05-17', nationality: 'tr', maritalStatus: 'SINGLE', city: ' İstanbul ', emergencyName: 'Veli Çalışkan', emergencyPhone: '0532 111 22 33', salaryDay: 5 })
           .expect(200)
       ).body;
-      expect(saved).toMatchObject({ birthDate: '1994-05-17', nationality: 'TR', maritalStatus: 'SINGLE', city: 'İstanbul', salaryDay: 5 });
+      expect(saved).toMatchObject({ birthDate: '1994-05-17', nationality: 'TR', maritalStatus: 'SINGLE', city: 'İstanbul', emergencyName: 'Veli Çalışkan', salaryDay: 5 });
+      expect(saved.emergencyPhone).toBeTruthy();
       expect(saved.age).toBeGreaterThanOrEqual(31);
       expect(saved.sensitive.nationalId).toEqual({ set: false, masked: null });
       await api(mgr).put(`/personnel/people/${ali.membershipId}/profile`).send({ iban: IBAN }).expect(403);
       await api(mgr).put(`/personnel/people/${ali.membershipId}/profile`).send({ nationalId: TCKN }).expect(403);
+    });
+
+    it('eğitim durumu, en yüksek eğitim ve son okul saklanır; listede olmayan seçenek reddedilir', async () => {
+      const path = `/personnel/people/${ali.membershipId}/profile`;
+      const education = { educationStatus: 'STUDENT', educationLevel: 'BACHELOR', lastSchool: 'Örnek Üniversitesi', childCount: 2 };
+      await api(mgr).put(path).send(education).expect(200);
+      expect((await api(mgr).get(path).expect(200)).body).toMatchObject(education);
+      expect((await api(mgr).put(path).send({ educationStatus: 'TERK' }).expect(400)).body.message).toContain('Eğitim durumu seçeneği geçersiz.');
+      expect((await api(mgr).put(path).send({ educationLevel: 'KURS' }).expect(400)).body.message).toContain('Eğitim seviyesi seçeneği geçersiz.');
+      // Biri boşaltılınca öbürleri kalır.
+      await api(mgr).put(path).send({ educationStatus: '' }).expect(200);
+      expect((await api(mgr).get(path).expect(200)).body).toMatchObject({ ...education, educationStatus: null });
     });
 
     it('doğrulama: kimlik numarası, IBAN, yaş ve seçenekler', async () => {

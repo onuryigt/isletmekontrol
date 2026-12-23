@@ -16,6 +16,7 @@ import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
 import { droppedNotesText } from '../droppedNotes';
+import { openingService } from '../automaticPricing';
 import { Snapshots } from './snapshots';
 import { remainingPaymentId, type OpStatus, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
@@ -429,6 +430,7 @@ export class OfflineRuntime {
     this.stops.push(() => this.hub.stop());
     // Ana kasada başka cihazın masası için kendi planı (masa adı) baştan bellekte olsun.
     void this.snapshots.load('floor').catch(() => null);
+    void this.snapshots.load('ops').catch(() => null);
     this.stops.push(this.conn.subscribe((s) => this.onConn(s)));
     if (typeof window !== 'undefined') {
       const on = () => this.conn.setBrowserOnline(true);
@@ -607,7 +609,7 @@ export class OfflineRuntime {
     const n = Date.now();
     if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
     const pkg = readCachedPackage(this.terminalId || undefined);
-    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])) } : undefined;
+    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])), rules: this.snapshots.peek('ops') } : undefined;
     this.menuCache = { at: n, menu };
     return menu;
   }
@@ -658,6 +660,7 @@ export class OfflineRuntime {
     const o = e.open!;
     // Başka cihazdan aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi planından.
     const table = o.tableName ? null : this.tableInfo(o.tableId);
+    const orderType = o.tableId ? 'DINE_IN' : 'TAKEAWAY';
     return {
       id: e.ticketId,
       number: 0,
@@ -665,7 +668,7 @@ export class OfflineRuntime {
       localOnly: true,
       status: 'OPEN',
       version: 0,
-      orderType: o.tableId ? 'DINE_IN' : 'TAKEAWAY',
+      orderType,
       openedAt: e.createdAt,
       openedByName: e.staffName,
       closedAt: null,
@@ -686,6 +689,7 @@ export class OfflineRuntime {
       tableName: o.tableName ?? table?.tableName ?? null,
       areaName: o.areaName ?? table?.areaName ?? null,
       guestCount: o.guestCount ?? null,
+      serviceCharge: openingService(this.snapshots.peek('ops')?.policy, orderType, o.guestCount),
       customerName: o.customerName ?? null,
       waiterMembershipId: e.membershipId,
       waiterName: e.staffName,

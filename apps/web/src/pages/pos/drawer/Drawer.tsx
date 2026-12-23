@@ -618,7 +618,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {view === 'report' && state.canReport && <RegisterReport key={JSON.stringify([state.id, memberId, state.day, state.session?.id, state.session?.cashierId])}
           api={api} state={state} memberId={memberId} lock={lock}/>}
-        {view === 'history' && <DrawerHistory currency={currency} terminal rows={state.timeline} tz={state.timezone}/>}
+        {view === 'history' && <DrawerHistory currency={currency} rows={state.timeline} tz={state.timezone}/>}
         {view === 'spot' && s && <SpotCountForm key={JSON.stringify([state.id, state.day, s.id, s.cashierId, state.currency])} state={state} api={api} memberId={memberId}
           refresh={refresh} sameShift={sameShift} run={run} busy={busy}/>}
         {view !== 'spot' && view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) auto' } }}>

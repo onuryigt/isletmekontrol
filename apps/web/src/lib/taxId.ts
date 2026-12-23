@@ -17,7 +17,7 @@ export type TaxIdResult =
   | { ok: false; reason: TaxIdReason; message: string };
 
 function invalid(reason: TaxIdReason): TaxIdResult {
-  return { ok: false, reason, message: messages[reason] }; // i18n-ignore: yalnız satış ekranında (pages/pos/FiscalTools) gösterilir; o ekran kendi dil altyapısını kullanır
+  return { ok: false, reason, message: messages[reason] }; // i18n-ignore: çizildiği yerde (pages/pos/FiscalTools) çevrilir
 }
 
 /** Cari ve fatura müşterisi için yalnız boşluk ve tireyi ayraç kabul eder. */

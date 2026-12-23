@@ -26,6 +26,7 @@ import { sha256, TERMINAL_TOKEN_PREFIX } from './pos-auth.service';
 import { PosEventsService } from './events.service';
 import { parseLayer } from './profiles.service';
 import { readLayer } from './settings';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 export const PAIRING_TTL_MS = 15 * 60_000;
@@ -158,7 +159,7 @@ export class PosTerminalsService {
     if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubeye terminal ekleme yetkiniz yok.');
     await requirePosBranch(tx, access.accountId, branch.id);
     const name = dto.name.trim();
-    const dup = await tx.posTerminal.findFirst({ where: { branchId: branch.id, revokedAt: null, name: { equals: name, mode: 'insensitive' } }, select: { id: true } });
+    const dup = await tx.posTerminal.findFirst({ where: { branchId: branch.id, revokedAt: null, name: { equals: escapeLike(name), mode: 'insensitive' } }, select: { id: true } });
     if (dup) throw new BadRequestException('Bu şubede aynı adlı bir terminal var.');
     const t = await tx.posTerminal.create({ data: { accountId: access.accountId, branchId: branch.id, name, createdById: access.userId } });
     await audit(tx, access, { action: 'pos.terminal_created', entityType: 'PosTerminal', entityId: t.id, meta: { branchId: branch.id, name } });

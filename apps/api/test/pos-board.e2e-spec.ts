@@ -80,6 +80,21 @@ describe('POS-6 numaratör', () => {
     }
   });
 
+  it('süre verilmeden açılan panoda hazır numara 9. dakikada durur, 10 dakika dolunca kalkar', async () => {
+    const created = (await S.admin().post('/pos/order-boards').send({ branchId: S.A.branchId, name: 'Süresiz' }).expect(201)).body;
+    expect(created.board.readyMinutes).toBe(10);
+    const t = await S.ticket(S.W(), [id.burger]);
+    const [item] = await kitchenItems(db, t.id);
+    await S.K().post(`/pos/kds/items/${item.id}/status`).send({ status: 'READY', version: item.version }).expect(200);
+    const shownAfter = async (min: number) => {
+      await db.query(`UPDATE pos_kitchen_items SET ready_at = (now() AT TIME ZONE 'UTC') - $2::int * interval '1 minute' WHERE id = $1`, [item.id, min]);
+      return (await pub(created.key).expect(200)).body.columns.ready.some((x: any) => x.number === String(t.number));
+    };
+    expect(await shownAfter(9)).toBe(true);
+    expect(await shownAfter(11)).toBe(false);
+    await S.admin().patch(`/pos/order-boards/${created.board.id}`).send({ archived: true }).expect(200);
+  });
+
   it('kapalı pano 404 POS_BOARD_INACTIVE; anahtar yenilenince eski adres 404 POS_BOARD_NOT_FOUND; uyarı', async () => {
     await S.admin().patch(`/pos/order-boards/${boardId}`).send({ active: false }).expect(200);
     expect((await pub(key).expect(404)).body.code).toBe('POS_BOARD_INACTIVE');
