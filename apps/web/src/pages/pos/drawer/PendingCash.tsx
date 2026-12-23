@@ -58,7 +58,7 @@ export function PendingCash({ label, missing, canLookup, canRetry, canReport, re
   const { t } = useLanguage();
   const [asking, setAsking] = useState(false);
   const guard = useCloseGuard(asking);
-  return <Alert severity="warning" sx={{ mb: 1, '& .MuiAlert-message': { width: '100%', py: 0 } }}>
+  return <Alert severity="warning" sx={{ mb: 1, '& .MuiAlert-message': { width: '100%', py: 0, overflow: 'visible' } }}>
     <Box role="group" aria-label={t('Bekleyen işlem', 'Pending transaction')}>
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
         <Box sx={{ flex: '1 1 140px' }}>

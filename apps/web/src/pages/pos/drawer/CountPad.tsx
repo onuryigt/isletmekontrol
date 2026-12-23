@@ -15,9 +15,9 @@ export function CountPad({ whole, signed, value = '', change }: {
   }
   return <Box aria-label={t('Tuş takımı', 'Keypad')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 0.75 }}>
     {['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(key =>
-      <Button variant="outlined" key={key} disabled={key === ',' && whole} sx={{ minHeight: 46, fontSize: 19 }}
+      <Button variant="outlined" key={key} disabled={key === ',' && whole} sx={{ minHeight: 48, fontSize: 19 }}
         onClick={() => enter(key)}>{key}</Button>)}
-    {signed && <Button variant="outlined" aria-label={t('Eksi ya da artı yap', 'Toggle minus')} sx={{ minHeight: 46, fontSize: 19, gridColumn: '1 / -1' }}
+    {signed && <Button variant="outlined" aria-label={t('Eksi ya da artı yap', 'Toggle minus')} sx={{ minHeight: 48, fontSize: 19, gridColumn: '1 / -1' }}
       onClick={() => change(value.startsWith('-') ? value.slice(1) : '-' + value)}>±</Button>}
   </Box>;
 }

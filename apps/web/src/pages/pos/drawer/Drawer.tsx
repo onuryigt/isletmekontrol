@@ -42,7 +42,7 @@ export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dism
       document.removeEventListener('visibilitychange', hidden);
     };
   }, [dismiss, data]);
-  return <Dialog open maxWidth="md" fullWidth onClose={dismiss} aria-labelledby="closing-title">
+  return <Dialog open maxWidth="md" fullWidth sx={touch} onClose={dismiss} aria-labelledby="closing-title">
     <DialogTitle id="closing-title">{t('Kasa ve gün sonu', 'Register and day end')}</DialogTitle>
     <DialogContent dividers>
       {data === 'pending' ? <Typography role="status">{t('Kapanış sonucu bekleniyor…', 'Waiting for closing result…')}</Typography> : <Result data={data} currency={data.currency}/>}
@@ -65,6 +65,9 @@ function singleClose(state: State) {
 function expiredTill(state: State) {
   return !!state.session && state.till?.expired === true && state.till.businessDate === state.day;
 }
+
+// Dokunma hedefleri en az 48 piksel.
+const touch = { '& .MuiButton-root, & .MuiFormControlLabel-root, & .MuiChip-clickable': { minHeight: 48 } } as const;
 
 function startField(tab: DrawerView, state: State, count: boolean) {
   if (!state.session) return 'opening';
@@ -555,6 +558,9 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       maxHeight: { xs: '100dvh', sm: 'calc(100% - 64px)' }, height: { xs: '100dvh', sm: 'auto' } },
     '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } },
   } : {
+    ...touch,
+    '& .MuiTab-root, & .MuiDialogContent-root .MuiInputBase-root, & .MuiIconButton-root': { minHeight: 48, minWidth: 48 },
+    '& .MuiInputLabel-root:not(.MuiInputLabel-shrink)': { mt: '4px' },
     '& .MuiDialog-paper': { mx: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' } },
     '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } },
   }} onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
@@ -721,7 +727,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
         </Box>}
       </Box>}
     </DialogContent>
-    {confirmClose && state && <Dialog open maxWidth="xs" fullWidth
+    {confirmClose && state && <Dialog open maxWidth="xs" fullWidth sx={touch}
       {...closeGuard.dialog}
       onClose={(_, reason) => {
         if (reason === 'backdropClick' && !closeGuard.ready) return;
@@ -742,7 +748,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       </DialogActions>
     </Dialog>}
     {choice && state && <ClosePrompt carry={carriesTickets(state, choice.day)} choice={choice} busy={busy} cancel={() => setChoice(undefined)} accept={confirm}/>}
-    {finished && <Dialog open maxWidth="sm" fullWidth onClose={() => setFinished(undefined)} aria-labelledby="finished-day-title">
+    {finished && <Dialog open maxWidth="sm" fullWidth sx={touch} onClose={() => setFinished(undefined)} aria-labelledby="finished-day-title">
       <DialogTitle id="finished-day-title">{t('Gün sonu', 'Day end')}</DialogTitle>
       <DialogContent dividers><Result data={finished}/></DialogContent>
       <DialogActions><Button onClick={() => setFinished(undefined)}>{t('Kapat', 'Close')}</Button></DialogActions>

@@ -119,7 +119,8 @@ export function ClosePrompt({ choice, busy, cancel, accept, carry }: {
   const [print, setPrint] = useState(false);
   const guard = useCloseGuard(true);
   const till = choice.kind === 'till';
-  return <Dialog open {...guard.dialog} fullWidth maxWidth="xs" onClose={busy ? undefined : cancel} aria-labelledby="confirm-day-title">
+  return <Dialog open {...guard.dialog} fullWidth maxWidth="xs" onClose={busy ? undefined : cancel}
+    sx={{ '& .MuiButton-root, & .MuiFormControlLabel-root': { minHeight: 48 } }} aria-labelledby="confirm-day-title">
     <DialogTitle id="confirm-day-title">{till ? t('Yalnız kasayı kapat', 'Close register only') : t('Günü bitir', 'Finish business day')}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={1.5}>
