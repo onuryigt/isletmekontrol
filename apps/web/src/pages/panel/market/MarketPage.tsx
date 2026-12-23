@@ -1,5 +1,5 @@
 import ApiOutlined from '@mui/icons-material/ApiOutlined';
-import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import AssistantIcon from '@mui/icons-material/ChatBubbleOutline';
 import CallOutlined from '@mui/icons-material/CallOutlined';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import CloudSyncOutlined from '@mui/icons-material/CloudSyncOutlined';
@@ -41,7 +41,7 @@ export interface Recommendations {
 
 const icons: Record<string, typeof ApiOutlined> = {
   POS: PointOfSaleOutlined, SALES: TrendingUp, BONUS: LoyaltyOutlined, POS_HUB: CloudSyncOutlined,
-  AI: AutoAwesomeOutlined, API_ACCESS: ApiOutlined, FINANCE: PaymentsOutlined, STOCK: Inventory2Outlined,
+  AI: AssistantIcon, API_ACCESS: ApiOutlined, FINANCE: PaymentsOutlined, STOCK: Inventory2Outlined,
   LOYALTY: LoyaltyOutlined, QR_MENU: QrCode2Outlined, ANDROID_CALLER_ID: CallOutlined,
   GETIR: RestaurantOutlined, YEMEKSEPETI: RestaurantOutlined, TRENDYOL: RestaurantOutlined, MIGROS: RestaurantOutlined,
   GOPOS: CloudSyncOutlined, GOPOS_CUSTOMERS: CloudSyncOutlined, LOCAL_AGENT: CloudSyncOutlined, KARDO: CloudSyncOutlined,
@@ -180,7 +180,7 @@ function Market() {
     <Box sx={{ borderRadius: 2, bgcolor: brandColors.ink, color: darkTokens.ink, p: { xs: 2, sm: 2.5 } }}>
       <Stack direction={{ xs: 'column', md: 'row' }} gap={2} alignItems={{ md: 'center' }} justifyContent="space-between">
         <Box>
-          <Typography fontWeight={700} sx={{ color: brandColors.mint }}>{t('Şube kurulumları')}</Typography>
+          <Typography fontWeight={650}>{t('Şube kurulumları')}</Typography>
           <Typography variant="body2" sx={{ mt: 0.5 }}>
             {!id ? t('Kurulumları görmek için bir şube seçin.') : snapshot
               ? t('{kurulum} kurulum · {guncelleme} güncelleme', { kurulum: installed.size, guncelleme: updates.length })

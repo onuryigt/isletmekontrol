@@ -31,7 +31,7 @@ export function absoluteLink(link: string | null | undefined, base = appUrl()): 
 export function button(href: string, label: string): string {
   return (
     `<p style="margin:24px 0"><a href="${escapeHtml(href)}" ` +
-    `style="background:#3f51b5;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block;font-weight:600">` +
+    `style="background:#ffc233;color:#16262c;text-decoration:none;padding:12px 20px;border-radius:12px;display:inline-block;font-weight:600">` +
     `${escapeHtml(label)}</a></p>`
   );
 }
@@ -43,17 +43,19 @@ export function para(text: string): string {
 export function layout(opts: { heading: string; preheader: string; body: string; footer: string; lang?: Lang }): string {
   const name = escapeHtml(appName());
   const lang = opts.lang ?? 'tr';
+  // Görsel kapalıysa ürün adı yazıyla kalır.
+  const mark = `<img src="${escapeHtml(absoluteLink('/icons/eposta-isaret.png')!)}" width="24" height="24" alt="" style="vertical-align:middle;margin-inline-end:8px">`;
   return [
     '<!doctype html>',
     `<html lang="${lang}"${lang === 'ar' ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`,
     `<title>${escapeHtml(opts.heading)}</title></head>`,
-    '<body style="margin:0;padding:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1f2933">',
+    '<body style="margin:0;padding:0;background:#efeeea;font-family:Arial,Helvetica,sans-serif;color:#16262c">',
     `<span style="display:none;max-height:0;overflow:hidden">${escapeHtml(opts.preheader)}</span>`,
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;padding:24px 0"><tr><td align="center">',
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:8px;padding:28px">',
-    `<tr><td style="font-size:13px;color:#6b7280;padding-bottom:12px">${name}</td></tr>`,
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#efeeea;padding:24px 0"><tr><td align="center">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;padding:28px">',
+    `<tr><td style="font-size:15px;font-weight:600;color:#16262c;padding-bottom:16px">${mark}${name}</td></tr>`,
     `<tr><td><h1 style="font-size:20px;margin:0 0 16px">${escapeHtml(opts.heading)}</h1>${opts.body}</td></tr>`,
-    `<tr><td style="font-size:12px;color:#6b7280;padding-top:20px;border-top:1px solid #e5e7eb">${escapeHtml(opts.footer)}</td></tr>`,
+    `<tr><td style="font-size:13px;color:#596468;padding-top:20px;border-top:1px solid #dcdbd5">${escapeHtml(opts.footer)}</td></tr>`,
     '</table></td></tr></table></body></html>',
   ].join('');
 }
@@ -191,11 +193,11 @@ export function digestMail(p: { name: string; items: MailNotificationItem[]; tim
     .map((i) => {
       const link = absoluteLink(i.link);
       const title = link
-        ? `<a href="${escapeHtml(link)}" style="color:#3f51b5;text-decoration:none;font-weight:600">${escapeHtml(i.title)}</a>`
+        ? `<a href="${escapeHtml(link)}" style="color:#16262c;text-decoration:underline;font-weight:600">${escapeHtml(i.title)}</a>`
         : `<strong>${escapeHtml(i.title)}</strong>`;
-      const at = i.createdAt ? `<span style="color:#6b7280;font-size:12px">${escapeHtml(formatTime(i.createdAt, tz, lang))}</span><br>` : '';
+      const at = i.createdAt ? `<span style="color:#596468;font-size:12px">${escapeHtml(formatTime(i.createdAt, tz, lang))}</span><br>` : '';
       const body = i.body ? `<br><span style="font-size:14px">${escapeHtml(i.body)}</span>` : '';
-      return `<tr><td style="padding:10px 0;border-bottom:1px solid #e5e7eb">${at}${title}${body}</td></tr>`;
+      return `<tr><td style="padding:10px 0;border-bottom:1px solid #dcdbd5">${at}${title}${body}</td></tr>`;
     })
     .join('');
   const html = layout({

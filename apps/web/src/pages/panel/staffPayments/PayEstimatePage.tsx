@@ -35,7 +35,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatTile } from '../../../components/ui';
+import { filterRowSx, StatTile } from '../../../components/ui';
 import { fmtDate, fmtDuration, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import {
@@ -269,7 +269,7 @@ export function PayEstimatePage() {
         {translate('Tahmindir, resmi bordro değildir. Vergi, SGK primi ve yasal kesintiler hesaplanmaz; tutar, ücret kaydına girilen tutar üzerinden çıkar.')}
       </Alert>
 
-      <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')}>
         <Stack direction="row" alignItems="center">
           <IconButton aria-label={translate('Önceki ay')} onClick={() => patch({ ay: shiftMonth(month, -1) })}>
             <ChevronLeftIcon />

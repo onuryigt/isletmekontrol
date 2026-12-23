@@ -72,7 +72,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
             gap: 0.5,
             px: 1,
             py: 0.25,
-            borderRadius: '999px',
+            borderRadius: '6px',
             fontSize: 12.5,
             fontWeight: 600,
             border: `1px solid ${missing ? ds.warn : 'transparent'}`,
@@ -159,7 +159,7 @@ export const OptionGroupSection = forwardRef<HTMLElement, OptionGroupSectionProp
                   {o.name}
                 </Box>
                 {soldOut ? (
-                  <Box component="span" sx={{ fontSize: 12, fontWeight: 700, color: ds.crit, mt: 0.25, letterSpacing: '0.02em' }}>
+                  <Box component="span" sx={{ fontSize: 12, fontWeight: 700, color: ds.crit, mt: 0.25 }}>
                     Tükendi
                   </Box>
                 ) : (

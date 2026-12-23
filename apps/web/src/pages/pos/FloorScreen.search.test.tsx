@@ -85,6 +85,12 @@ it('şubede gün sonu alındığında uyarır, sonraki iş gününde uyarı kalk
   expect(screen.queryByText(/Bu şubede iş günü kapandı/)).toBeNull();
   view.rerender(<FloorScreen {...props} floor={{ ...floor, dayClosed: true }} />);
   expect(screen.getByText(/Bu şubede iş günü kapandı/)).toBeVisible();
+  view.rerender(<FloorScreen {...props} dayStatusStale floor={{ ...floor, dayClosed: true }} />);
+  expect(screen.queryByText(/Bu şubede iş günü kapandı/)).toBeNull();
+  expect(screen.getByText(/Son kontrolde iş günü kapalıydı/)).toBeVisible();
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Yenile' }));
+  expect(props.onRetry).toHaveBeenCalledOnce();
   view.rerender(<FloorScreen {...props} floor={{ ...floor, dayClosed: false }} />);
+  expect(screen.queryByText(/Son kontrolde iş günü kapalıydı/)).toBeNull();
   expect(screen.queryByText(/Bu şubede iş günü kapandı/)).toBeNull();
 });

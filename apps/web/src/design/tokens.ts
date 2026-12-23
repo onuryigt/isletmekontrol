@@ -1,17 +1,26 @@
-/** Marka ve kasa aynı renk ailesini kullanır. Açık yüzeylerde koyu mint
- * seçilir. Neon mint üzerinde yalnızca koyu yazı kullanılır. */
+/**
+ * Taş zemin, beyaz kutu, mürekkep gezinme alanı ve tek vurgu rengi safran
+ * (docs/tasarim-dili.md). Safranın üstündeki yazı her zaman mürekkeptir;
+ * safran açık zeminde yazı ya da ince çizgi olmaz.
+ */
 export const brandColors = {
-  mint: '#00F5B8',
-  mintHover: '#62FFD8',
-  ink: '#062A20',
-  graphite: '#111314',
-  deepMint: '#006E51',
+  ink: '#16262C',
+  ink2: '#2D4048',
+  ink3: '#42575F',
+  onInk: '#FFFFFF',
+  onInk2: '#B3C1C5',
+  night: '#0A1113',
+  stone: '#EFEEEA',
+  saffron: '#FFC233',
+  saffronPressed: '#EDA90C',
+  saffronSoft: '#FFF0C9',
+  saffronNight: '#4A3B14',
 } as const;
 
 // Saydam görseller JPEG'e çevrilirken zemin, seçili temadan bağımsız kalır.
 export const JPEG_MATTE = '#FFFFFF';
 
-export const demoColors = { background: '#ffdfaf', text: '#462406' } as const;
+export const demoColors = { background: brandColors.saffronSoft, text: brandColors.ink } as const;
 
 export interface DesignTokens {
   /** Sayfa zemini. */
@@ -55,50 +64,50 @@ export interface DesignTokens {
 }
 
 export const lightTokens: DesignTokens = {
-  bg: '#F3F6F5',
+  bg: brandColors.stone,
   surface: '#FFFFFF',
-  surface2: '#F6F9F8',
-  line: '#DFE6E3',
-  line2: '#C4D0CC',
-  controlLine: '#778782',
-  ink: '#12231F',
-  ink2: '#425A54',
-  ink3: '#536B65',
-  accent: brandColors.deepMint,
-  accentSoft: '#DBF6ED',
-  series1: brandColors.deepMint,
-  series0: '#748580',
-  good: '#196B35',
-  goodSoft: '#E6F3E9',
-  warn: '#8A5300',
-  warnSoft: '#FBF1DA',
-  crit: '#B42318',
-  critSoft: '#FCEBE9',
-  button: brandColors.deepMint,
-  buttonText: '#FFFFFF',
+  surface2: brandColors.stone,
+  line: '#DCDBD5',
+  line2: '#C6C5BD',
+  controlLine: '#737F83',
+  ink: brandColors.ink,
+  ink2: '#596468',
+  ink3: '#596468',
+  accent: brandColors.ink,
+  accentSoft: '#E6E5DF',
+  series1: brandColors.ink,
+  series0: '#737F83',
+  good: brandColors.ink,
+  goodSoft: '#E6E5DF',
+  warn: brandColors.ink,
+  warnSoft: brandColors.saffronSoft,
+  crit: '#A3271B',
+  critSoft: '#F7E4DF',
+  button: brandColors.saffron,
+  buttonText: brandColors.ink,
 };
 
 export const darkTokens: DesignTokens = {
-  bg: brandColors.graphite,
-  surface: '#1B2022',
-  surface2: '#252C30',
-  line: '#333B3D',
-  line2: '#465152',
-  controlLine: '#788886',
-  ink: '#F8FAFA',
-  ink2: '#C2C9C9',
-  ink3: '#A2ABAB',
-  accent: '#52E2B7',
-  accentSoft: '#173A32',
-  series1: brandColors.mint,
-  series0: '#849592',
-  good: '#86DB8C',
-  goodSoft: '#14281A',
-  warn: '#E9B04A',
-  warnSoft: '#2E240F',
-  crit: '#FF928B',
-  critSoft: '#331816',
-  button: brandColors.mint,
+  bg: '#111A1D',
+  surface: '#1D2A2E',
+  surface2: '#162124',
+  line: '#314147',
+  line2: '#42575F',
+  controlLine: '#85959B',
+  ink: '#F1F3F3',
+  ink2: '#A5B2B6',
+  ink3: '#A5B2B6',
+  accent: '#F1F3F3',
+  accentSoft: '#2D3D43',
+  series1: brandColors.saffron,
+  series0: '#85959B',
+  good: '#F1F3F3',
+  goodSoft: '#2D3D43',
+  warn: brandColors.saffron,
+  warnSoft: brandColors.saffronNight,
+  crit: '#FFA597',
+  critSoft: '#4A2420',
+  button: brandColors.saffron,
   buttonText: brandColors.ink,
 };
 
@@ -106,13 +115,36 @@ export type ColorMode = 'light' | 'dark';
 
 export const tokensFor = (mode: ColorMode): DesignTokens => (mode === 'dark' ? darkTokens : lightTokens);
 
+/** Koyu gezinme alanı: açık görünümde mürekkep, koyu görünümde sayfadan daha koyu. */
+export const navTokens = (mode: ColorMode): DesignTokens => ({
+  ...darkTokens,
+  bg: mode === 'dark' ? brandColors.night : brandColors.ink,
+  surface: mode === 'dark' ? brandColors.night : brandColors.ink,
+  surface2: mode === 'dark' ? '#233136' : brandColors.ink2,
+  line: mode === 'dark' ? '#233136' : brandColors.ink2,
+  line2: brandColors.ink3,
+  ink: brandColors.onInk,
+  ink2: brandColors.onInk2,
+  ink3: brandColors.onInk2,
+  accent: brandColors.onInk,
+  accentSoft: mode === 'dark' ? '#233136' : brandColors.ink2,
+});
+
+/** Bir bütünün payları (ödeme türü, ürün): yan yana dilimler açıklık farkıyla ayrılır. */
+export const shareScale = (mode: ColorMode): readonly string[] => mode === 'dark'
+  ? [brandColors.saffron, '#7F8F95', '#F1F3F3', '#C9A24A', '#637880', '#A5B2B6']
+  : [brandColors.ink, brandColors.saffron, '#737F83', '#C6C5BD', '#42575F', '#B98A1E'];
+
 /** İkiden çok seride ek kategoriler için komşu tonları birbirinden uzak tut. */
 export const extraSeriesColor = (mode: ColorMode, index: number) =>
   `hsl(${(30 + index * 137.5) % 360}, 60%, ${mode === 'dark' ? 66 : 38}%)`;
 
-/** Yazı aileleri: gövde Inter, başlık ve büyük rakamlar Inter Tight. */
-export const FONT_BODY = '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-export const FONT_DISPLAY = '"Inter Tight Variable", "Inter Tight", "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+/**
+ * Yazı ailesi: Onest (Latin, Türkçe ve Kiril), Arapçada Noto Sans Arabic.
+ * İkisi de `design/font` içinden gelir; sonrası dosya yüklenene kadarki yedektir.
+ */
+export const FONT_BODY = '"Onest Variable", "Noto Sans Arabic Variable", system-ui, -apple-system, "Segoe UI", Roboto, Tahoma, Arial, sans-serif';
+export const FONT_DISPLAY = FONT_BODY;
 
 /** WCAG göreli parlaklık ve karşıtlık oranı (testler ve araçlar için). */
 export function contrastRatio(a: string, b: string): number {
@@ -136,7 +168,7 @@ export const POS_LOYALTY_COLORS = {
 } as const;
 
 /** İşletmenin seçtiği özel zeminde de en az 4,5:1 karşıtlık sağla. */
-export const loyaltyCardInk = (bg: string) => contrastRatio(bg, lightTokens.buttonText) >= 4.5 ? lightTokens.buttonText : '#000000';
+export const loyaltyCardInk = (bg: string) => contrastRatio(bg, brandColors.onInk) >= 4.5 ? brandColors.onInk : '#000000';
 
 /** TV'de şubenin seçtiği tema ve mutfak ekranında yerel gece kipi panel temasından bağımsızdır. */
 export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: string }> = {
@@ -145,7 +177,7 @@ export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: 
   CONTRAST: { bg: '#000000', ink: '#FFFFFF', ready: '#FFFF00' },
   BLUE_ORANGE: { bg: '#092d56', ink: '#f9fbff', ready: '#ffae54' },
   WARM: { bg: '#fff2df', ink: '#47200e', ready: '#a63309' },
-  BRAND: { bg: brandColors.graphite, ink: darkTokens.ink, ready: brandColors.mint },
+  BRAND: { bg: brandColors.ink, ink: brandColors.onInk, ready: brandColors.saffron },
 };
 /** Numaratörde sipariş türü rozetlerinin varsayılan renkleri, rozet yazısı ve logodan renk önerisinin sabitleri. */
 export const POS_BOARD_BADGE_COLORS = {
@@ -155,7 +187,7 @@ export const POS_BOARD_SUGGEST = {
   white: '#FFFFFF', black: '#000000', ready: '#FFD166',
 } as const;
 export const POS_KDS_NIGHT = {
-  bg: darkTokens.bg, surface: darkTokens.surface2, ink: darkTokens.ink, accent: brandColors.mint,
+  bg: darkTokens.bg, surface: darkTokens.surface, ink: darkTokens.ink, accent: brandColors.saffron,
 } as const;
 
 /**
@@ -165,34 +197,28 @@ export const POS_KDS_NIGHT = {
  */
 export const POS_TILE_COLORS = ['#1F5FBF', '#0F7A2E', '#B42318', '#8A5300', '#6D28D9', '#0E7490', '#BE185D', '#5C5A55'] as const;
 
-/** Kasa, panelden bağımsız olarak aydınlık ve loş servis alanlarına uyarlanır. */
-export const mandarin = { action: '#FF7824', pressed: '#EF6916', ink: '#1C1D27', link: '#A33A00' } as const;
-const registerLight: DesignTokens = {
-  ...lightTokens, bg: '#F6F6F8', surface2: '#F5F5F7', line: '#E4E4E9', line2: '#CDCDD5',
-  ink: mandarin.ink, ink2: '#474852', ink3: '#60616C', controlLine: '#80818B',
-  accent: mandarin.link, accentSoft: '#FFF0E6', button: mandarin.action, buttonText: mandarin.ink,
-  series1: mandarin.link, series0: '#777883',
-};
-const registerDark: DesignTokens = {
-  ...darkTokens, bg: '#14151A', surface: '#1D1E25', surface2: '#272830', line: '#363740', line2: '#484953',
-  ink2: '#C9CAD2', ink3: '#ADAEB8', accent: '#FF995B', accentSoft: '#3C291F',
-  button: mandarin.action, buttonText: mandarin.ink, series1: mandarin.action,
-};
-export const registerTokens = (mode: ColorMode): DesignTokens => mode === 'dark' ? registerDark : registerLight;
+/**
+ * Kasada hata ve sonuç renksizdir: ne olduğu ve ne yapılacağı yazıyla
+ * söylenir, dikkat isteyen satır açık safran zemindedir. Panelde silme ve
+ * hata için kırmızı kalır (bkz. `crit`).
+ */
+export const registerTokens = (mode: ColorMode): DesignTokens => mode === 'dark'
+  ? { ...darkTokens, crit: darkTokens.ink, critSoft: brandColors.saffronNight }
+  : { ...lightTokens, crit: lightTokens.ink, critSoft: brandColors.saffronSoft };
 
 export const registerActions = {
-  ticketDark: registerDark.surface, ticketLight: registerLight.surface,
-  panel: mandarin.ink, ink: '#13242D', cash: '#BCEACA', card: '#B9D9FF', payment: '#FFC483',
+  ticketDark: darkTokens.surface, ticketLight: lightTokens.surface,
+  panel: brandColors.ink, ink: brandColors.ink, cash: brandColors.saffron, card: brandColors.stone, payment: brandColors.saffron,
 } as const;
 
+/** Görselin üstündeki yazı, geçişsiz koyu şeritte durur. */
 export const customerDisplayColors = {
-  background: '#101918', light: '#ffffff', dark: '#000000',
-  header: 'linear-gradient(#000d, #0009 65%, transparent)',
-  caption: 'linear-gradient(transparent, #000b 40%, #000e)',
+  background: brandColors.ink, light: '#ffffff', dark: '#000000',
+  header: '#16262CD9', caption: '#16262CD9',
 } as const;
 
-/** Fotoğraf üzerindeki beyaz menü ve başlık için koyu örtü. */
-export const storefrontShade = `linear-gradient(180deg, ${brandColors.graphite}, transparent 28%)`;
+/** Fotoğraf üzerindeki beyaz menü ve başlık için düz koyu örtü. */
+export const storefrontShade = '#16262C73';
 
 /**
  * Temadan bağımsız "kâğıt" renkleri: yazdırılan barkod, indirilen grafik
@@ -202,7 +228,7 @@ export const storefrontShade = `linear-gradient(180deg, ${brandColors.graphite},
 export const PAPER_COLORS = { paper: '#FFFFFF', ink: '#000000' } as const;
 
 /** Asistan yanıtındaki küçük çubuk grafiğin artı ve eksi renkleri. */
-export const ASSISTANT_CHART_COLORS = { positive: '#2F6FDF', negative: '#C0504D' } as const;
+export const ASSISTANT_CHART_COLORS = { positive: '#737F83', negative: '#B5493D' } as const;
 
 /** Takvim gövdesinde gün sütunlarını ayıran ince çizgiler. */
 export const columnStripes = (line: string, span: number) => `repeating-linear-gradient(to right, ${line} 0 1px, transparent 1px calc(100% / ${span}))`;
@@ -210,15 +236,14 @@ export const columnStripes = (line: string, span: number) => `repeating-linear-g
 /** Salon krokisinde döşeme, mobilya ve hesap durumu renkleri. */
 export const floorPalette = {
   light: {
-    floor: '#f8f5ef', wall: '#bfb8ae', grout: '#69532d0d', chair: '#e7dac8', frame: '#d4c4af',
-    bill: { bg: '#eaf2ff', fg: '#215bb1', border: '#5584ce' },
+    floor: brandColors.stone, wall: '#C6C5BD', grout: '#16262c0a', chair: '#DCDBD5', frame: '#C6C5BD',
+    bill: { bg: brandColors.saffron, fg: brandColors.ink, border: brandColors.saffronPressed },
   },
   dark: {
-    floor: '#252425', wall: '#514d49', grout: '#ffffff08', chair: '#61554c', frame: '#786b60',
-    bill: { bg: '#1c304e', fg: '#a2c8ff', border: '#739fe0' },
+    floor: '#162124', wall: '#42575F', grout: '#ffffff08', chair: '#314147', frame: '#42575F',
+    bill: { bg: brandColors.saffron, fg: brandColors.ink, border: brandColors.saffronPressed },
   },
-  leaf: '#52795c', leafLight: '#80a378', leafShadow: '#0002', frameShadow: '#20130124',
-  edgeShadow: '#20130112', planShadow: '#2113001a', cardShadow: '#2113000a',
+  leaf: '#737F83', leafLight: '#A5B2B6', leafShadow: '#0002', frameShadow: '#16262c24',
+  edgeShadow: '#16262c12', planShadow: '#16262c1a', cardShadow: '#16262c0a',
 } as const;
 export const floorTiles = (tile: string) => `linear-gradient(${tile} 1px, transparent 1px), linear-gradient(90deg, ${tile} 1px, transparent 1px)`;
-export const loginShade = 'linear-gradient(180deg, rgba(0,0,0,.58), transparent 45%, rgba(0,0,0,.76))';

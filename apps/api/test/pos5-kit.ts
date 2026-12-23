@@ -38,8 +38,8 @@ export interface Pos5 {
   close: () => Promise<void>;
 }
 
-export async function pos5Setup(name: string, extraModules: string[] = [], startDrawer = true): Promise<Pos5> {
-  const app = await createTestApp();
+export async function pos5Setup(name: string, extraModules: string[] = [], startDrawer = true, connections?: number): Promise<Pos5> {
+  const app = await createTestApp({ connections });
   const db = new Client({ connectionString: testEnv().ownerUrl });
   await db.connect();
   let A!: SignedUp;

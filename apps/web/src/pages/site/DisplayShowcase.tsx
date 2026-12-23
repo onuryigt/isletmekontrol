@@ -27,7 +27,7 @@ export function DisplayShowcase() {
     <Container component="section" id="ekranlar" maxWidth="lg" sx={{ py: { xs: 6, md: 10 } }}>
       <Box sx={{
         position: 'relative', isolation: 'isolate', overflow: 'hidden', borderRadius: '32px',
-        bgcolor: brandColors.graphite, color: darkTokens.ink, display: 'grid', alignItems: 'center',
+        bgcolor: brandColors.ink, color: darkTokens.ink, display: 'grid', alignItems: 'center',
         gridTemplateColumns: { md: '1fr 1.55fr' }, gap: { xs: 4, md: 5 }, p: { xs: 2.5, sm: 5, md: 6 },
         '&::before': {
           content: '""', position: 'absolute', inset: -30, zIndex: -1, background: 'url(/kafe.webp) center/cover',
@@ -41,7 +41,7 @@ export function DisplayShowcase() {
           <Stack spacing={1} role="group" aria-label="Ekran seçimi">
             {displays.map(({ id, title }, i) => (
               <ButtonBase key={id} onClick={() => setIndex(i)} aria-pressed={i === index} aria-controls="ekran-ornegi" sx={{
-                color: i === index ? brandColors.ink : 'white', bgcolor: i === index ? brandColors.mint : 'rgba(255,255,255,.10)',
+                color: i === index ? brandColors.ink : 'white', bgcolor: i === index ? brandColors.saffron : 'rgba(255,255,255,.10)',
                 borderRadius: '16px', p: 2, minHeight: 54, border: '1px solid rgba(255,255,255,.24)',
                 justifyContent: 'flex-start', fontSize: 16, fontWeight: 600, '&:focus-visible': { outline: '2px solid white' },
               }}>{title}</ButtonBase>

@@ -1,0 +1,395 @@
+---
+baslik: Geliştiriciler | Roof POS
+aciklama: Roof POS veri API’si. Anahtar alma, ilk istek, uçlar, satış gönderme, sayfalama, sınırlar ve hata kodları.
+betik: gelistirici.js
+---
+<section class="kap ikili hepsi-bas">
+  <h1>Geliştiriciler için veri API’si</h1>
+  <div>
+    <p class="lead">Satış, ödeme, stok ve vardiya kayıtlarını kendi yazılımınıza alın. Başka bir kasanın satışlarını Roof POS’a gönderin.</p>
+    <p class="eylem"><a class="dug" href="#ilk">İlk isteği yapın</a><a class="bag" href="#yok">Henüz olmayanlar</a></p>
+  </div>
+</section>
+
+<div class="kap g57 hepsi gelis">
+  <nav class="icindekiler" aria-label="Bu sayfadakiler">
+    <a href="#neler">Neler yapılır</a>
+    <a href="#anahtar">Anahtar alma</a>
+    <a href="#ilk">İlk istek</a>
+    <a href="#uclar">Uçlar</a>
+    <a href="#satis">Satış gönderme</a>
+    <a href="#bicim">Sayfa, tarih, tutar</a>
+    <a href="#hatalar">Sınırlar ve hatalar</a>
+    <a href="#asistan">Asistan bağlantısı</a>
+    <a href="#yok">Henüz olmayanlar</a>
+    <a href="#yardim">Deneme ve yardım</a>
+  </nav>
+  <div>
+
+    <section class="grup" id="neler">
+      <h2>Neler yapılır</h2>
+      <p>İşinize göre bir anahtar türü seçin. Her anahtar yalnız kendi uçlarında çalışır.</p>
+      <table class="tablo yigin">
+        <thead><tr><th scope="col">İşiniz</th><th scope="col">Anahtar</th><th scope="col">Uçlar</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Rapor ya da muhasebe için veri okumak</th><td>Veri API’si, <code>ika_</code> ile başlar</td><td><code>/v1</code></td></tr>
+          <tr><th scope="row">Roof POS kasasının satışlarını ürün ürün okumak</th><td>Yalnızca POS okuma, <code>ikpos_</code> ile başlar</td><td><code>/v1/pos</code></td></tr>
+          <tr><th scope="row">Başka bir kasanın satışlarını göndermek</th><td>Kasa bağlantısı, <code>ikp_</code> ile başlar</td><td><code>/integrations/sales</code></td></tr>
+          <tr><th scope="row">Tek şubenin günlük cirosunu ya da menüsünü göstermek</th><td>Şube anahtarı, <code>iko_</code> ile başlar</td><td><code>/external/v1</code></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="grup" id="anahtar">
+      <h2>Anahtar alma</h2>
+      <p>Anahtarı işletme sahibi panelden oluşturur. Siz işletme için çalışıyorsanız ondan isteyin.</p>
+      <ol class="adimlar">
+        <li>Panelde Yönetim › Modüller sayfasında “Veri API’si ve dış bağlantılar” açık olmalı. Satış verisi için Satış ve kasa, stok için Stok modülü de gerekir.</li>
+        <li>Panelde “API ve dış bağlantılar” sayfasını açın, Anahtar oluştur’a basın.</li>
+        <li>Kapsamı seçin: Yalnızca POS okuma, Okuma ya da Okuma ve yazma. Gerekenden genişini seçmeyin.</li>
+        <li>Şubeleri seçin. İsterseniz bitiş tarihi ve günlük istek sınırı koyun.</li>
+        <li>Anahtarı hemen saklayın. Yalnız bir kez gösterilir, sonra panelden de okunamaz.</li>
+      </ol>
+      <p>Kapsam, şube ve bitiş tarihi sonradan değişmez, yeni anahtar gerekir. İptal edilen anahtar bir sonraki istekte 401 alır.</p>
+      <dl class="durumlar">
+        <div><dt>Kim oluşturabilir</dt><dd>Veri API’si anahtarı için hazır rollerden yalnız hesap sahibinin yetkisi var. Kasa bağlantısı anahtarını, satış kaynaklarını yöneten kişi de oluşturur.</dd></div>
+        <div><dt>Kasa bağlantısı</dt><dd>“Satış kaynakları” sayfasında kasa bağlantısı türünde bir kaynak ekleyin, sonra her şube için ayrı anahtar oluşturun.</dd></div>
+        <div><dt>Şube anahtarı</dt><dd>Market sayfasındaki “Şube API anahtarları” bölümünden alınır, en çok 365 gün geçerlidir. Veri API’si, Satış ve kasa, Satış ekranı modüllerinin üçü de açık olmalı. Anahtarı oluşturan kişi yetkisini kaybederse anahtar da çalışmaz.</dd></div>
+        <div><dt>Nerede saklanır</dt><dd>Kendi sunucunuzda. Anahtarı web sayfasına ya da telefon uygulamasına koymayın.</dd></div>
+      </dl>
+    </section>
+
+    <section class="grup" id="ilk">
+      <h2>İlk istek</h2>
+      <p>Bütün adresler <code>https://app.roofpos.com/api</code> ile başlar. Anahtar <code>Authorization</code> başlığında gider. Örneklerdeki anahtar, kimlik ve tutarlar uydurmadır.</p>
+      <div class="kod" data-ad="Anahtarı denemek"><pre><code>curl "https://app.roofpos.com/api/v1/me" \
+  -H "Authorization: Bearer ika_ANAHTARINIZ"</code></pre></div>
+      <p>Yanıt, anahtarın neye izni olduğunu söyler. <code>branchIds</code> boşsa anahtar bütün şubeleri görür.</p>
+      <div class="kod" data-ad="Yanıt, 200"><pre><code>{
+  "account": { "name": "Örnek Kafe" },
+  "key": {
+    "prefix": "ika_Ab12Cd",
+    "scope": "READ",
+    "branchIds": [],
+    "allBranches": true
+  },
+  "readOnly": false,
+  "modules": { "SALES": true, "STOCK": true },
+  "limits": { "maxPageSize": 200, "maxRangeDays": 93 },
+  "serverTime": "2026-12-20T09:15:00.000Z"
+}</code></pre></div>
+      <p>Sonra şube kimliklerini alın, satış özetini isteyin.</p>
+      <div class="kod" data-ad="Bir haftanın satış özeti"><pre><code>curl "https://app.roofpos.com/api/v1/sales/summary?from=2026-12-14&amp;to=2026-12-20" \
+  -H "Authorization: Bearer ika_ANAHTARINIZ"</code></pre></div>
+      <div class="kod" data-ad="Yanıt, 200"><pre><code>{
+  "from": "2026-12-14",
+  "to": "2026-12-20",
+  "currency": "TRY",
+  "items": [
+    {
+      "branchId": "3f0c2a7e-5b1d-4c8e-9a62-7d41e0b95c13",
+      "businessDate": "2026-12-14",
+      "receipts": 84,
+      "grossTotal": 27450,
+      "returnsTotal": 330,
+      "returnCount": 1,
+      "netTotal": 27120,
+      "discountTotal": 610.5,
+      "cancelledCount": 2,
+      "cancelledTotal": 485,
+      "guests": 131
+    }
+  ]
+}</code></pre></div>
+    </section>
+
+    <section class="grup" id="uclar">
+      <h2>Uçlar</h2>
+      <h3 id="uc-v1">Veri API’si</h3>
+      <p>Okuma ve Okuma ve yazma anahtarlarıyla çalışır. <code>branchId</code> okuma uçlarında isteğe bağlıdır.</p>
+      <table class="tablo yigin uc">
+        <thead><tr><th scope="col">Uç</th><th scope="col">Ne döner</th><th scope="col">Gereken</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>GET /v1/me</code></th><td>Anahtarın kapsamı, açık modüller, sınırlar</td><td>Okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/branches</code></th><td>Şubelerin kimliği, adı, işletmesi, saat dilimi</td><td>Okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/staff</code></th><td>Çalışanın adı, görevi, şubeleri. İletişim bilgisi gelmez</td><td>Okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/shifts</code><small>from, to</small></th><td>Planlanan vardiyalar</td><td>Okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/attendance</code><small>from, to</small></th><td>Giriş ve çıkış saatleri</td><td>Okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/sales/summary</code><small>from, to</small></th><td>Şube ve gün başına satış, iade, indirim, iptal toplamı</td><td>Okuma, Satış ve kasa</td></tr>
+          <tr><th scope="row"><code>GET /v1/sales/receipts</code><small>from, to</small></th><td>Fişler, ürün satırları ve ödemeleriyle</td><td>Okuma, Satış ve kasa</td></tr>
+          <tr><th scope="row"><code>GET /v1/stock/levels</code></th><td>Depo ve ürün başına miktar, kritik seviye</td><td>Okuma, Stok</td></tr>
+          <tr><th scope="row"><code>POST /v1/sales</code><small>branchId zorunlu</small></th><td>Alınan, yeni yazılan ve güncellenen fiş sayısı</td><td>Okuma ve yazma, Satış ve kasa</td></tr>
+        </tbody>
+      </table>
+      <p>Liste yanıtlarında kayıtlar <code>items</code> içinde gelir. Boş alan <code>null</code> döner.</p>
+      <div class="kod" data-ad="Şubeler, 200"><pre><code>{
+  "items": [
+    {
+      "id": "3f0c2a7e-5b1d-4c8e-9a62-7d41e0b95c13",
+      "name": "Merkez",
+      "businessId": "b81e6d04-92fa-4b57-8c3d-15a7f0e2496b",
+      "businessName": "Örnek Kafe",
+      "timezone": "Europe/Istanbul",
+      "currency": "TRY",
+      "archived": false
+    }
+  ],
+  "nextCursor": null
+}</code></pre></div>
+      <div class="kod" data-ad="Fişler, 200"><pre><code>{
+  "items": [
+    {
+      "id": "5c2f8b19-7e40-4d3a-b6c1-08e9a4d7f352",
+      "branchId": "3f0c2a7e-5b1d-4c8e-9a62-7d41e0b95c13",
+      "sourceId": "e7a3901c-4f6b-4285-9d10-c2b85f6e1a47",
+      "externalId": "kasa1-20261220-0042",
+      "receiptNo": "0042",
+      "soldAt": "2026-12-20T11:32:00.000Z",
+      "businessDate": "2026-12-20",
+      "type": "SALE",
+      "status": "COMPLETED",
+      "total": 330,
+      "discountTotal": 0,
+      "taxTotal": null,
+      "currency": "TRY",
+      "tableName": "Bahçe 4",
+      "guestCount": 2,
+      "channel": null,
+      "orderType": "DINE_IN",
+      "staffName": null,
+      "items": [
+        { "name": "Latte", "category": "Kahve", "code": null,
+          "quantity": 2, "unitPrice": 95, "total": 190,
+          "discountTotal": 0, "taxRate": 10 },
+        { "name": "Cheesecake", "category": "Tatlı", "code": null,
+          "quantity": 1, "unitPrice": 140, "total": 140,
+          "discountTotal": 0, "taxRate": 10 }
+      ],
+      "payments": [
+        { "method": "CARD", "label": "CARD", "amount": 330 }
+      ]
+    }
+  ],
+  "nextCursor": null
+}</code></pre></div>
+      <p>Aynı uçta satılan, iade edilen, iptal edilen ve açık fişler birlikte gelir. <code>type</code> ve <code>status</code> alanlarına göre ayırın. İade fişinde <code>total</code> artı değerdir, cirodan siz düşün.</p>
+      <table class="tablo yigin alanlar-t">
+        <thead><tr><th scope="col">Uç</th><th scope="col">Kayıttaki alanlar</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>/v1/staff</code></th><td><code>id</code> <code>fullName</code> <code>role</code> <code>status</code> <code>shiftEnabled</code> <code>hiredOn</code> <code>leftOn</code> <code>units</code><small>units içinde businessId ve branchId bulunur. Yalnız çalışanlar gelir, ayrılanlar için status=ALL ekleyin.</small></td></tr>
+          <tr><th scope="row"><code>/v1/shifts</code></th><td><code>id</code> <code>branchId</code> <code>membershipId</code> <code>startsAt</code> <code>endsAt</code> <code>stationId</code> <code>confirmedAt</code><small>membershipId, çalışan listesindeki id değeridir.</small></td></tr>
+          <tr><th scope="row"><code>/v1/attendance</code></th><td><code>id</code> <code>branchId</code> <code>membershipId</code> <code>clockInAt</code> <code>clockOutAt</code> <code>clockInMethod</code> <code>clockOutMethod</code> <code>clockOutMissing</code> <code>source</code></td></tr>
+          <tr><th scope="row"><code>/v1/stock/levels</code></th><td><code>id</code> <code>branchId</code> <code>warehouseId</code> <code>warehouseName</code> <code>productId</code> <code>productCode</code> <code>productName</code> <code>productArchived</code> <code>quantity</code> <code>unit</code> <code>criticalLevel</code> <code>criticalLevelSource</code> <code>cardCriticalLevel</code> <code>maxLevel</code> <code>updatedAt</code><small>quantity ve seviye değerleri yazı olarak gelir.</small></td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="uc-pos">Yalnızca POS okuma</h3>
+      <p>Roof POS’un kendi satış ekranında kesilen fişler gelir. <code>branchId</code> her istekte zorunludur, kimliği panelde anahtarın altında yazar. Satış ekranı ile Satış ve kasa modülleri açık olmalı.</p>
+      <table class="tablo yigin uc">
+        <thead><tr><th scope="col">Uç</th><th scope="col">Ne döner</th><th scope="col">Gereken</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>GET /v1/pos/catalog</code></th><td>Şubede satışa açık ürünler, kategori, liste fiyatı, KDV oranı</td><td>POS okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/pos/sales</code><small>from, to</small></th><td>Fiş toplamları, indirim, bahşiş, KDV</td><td>POS okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/pos/payments</code><small>from, to</small></th><td>Ödeme yöntemi, tutar, saat</td><td>POS okuma</td></tr>
+          <tr><th scope="row"><code>GET /v1/pos/products</code><small>from, to</small></th><td>Satılan ürün satırları, miktar, tutar, ikram bilgisi</td><td>POS okuma</td></tr>
+        </tbody>
+      </table>
+      <p>Her kayıtta <code>branchId</code> ve <code>currency</code> de bulunur.</p>
+      <table class="tablo yigin alanlar-t">
+        <thead><tr><th scope="col">Uç</th><th scope="col">Kayıttaki alanlar</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>/v1/pos/catalog</code></th><td><code>id</code> <code>productKey</code> <code>code</code> <code>name</code> <code>category</code> <code>saleUnit</code> <code>openPrice</code> <code>listPrice</code> <code>taxRate</code><small>listPrice, varsa şube fiyatıdır. Kampanya ve ileri tarihli fiyatı içermez.</small></td></tr>
+          <tr><th scope="row"><code>/v1/pos/sales</code></th><td><code>id</code> <code>businessDate</code> <code>type</code> <code>status</code> <code>soldAt</code> <code>orderType</code> <code>total</code> <code>nonRevenueTotal</code> <code>discountTotal</code> <code>tipTotal</code> <code>taxTotal</code><small>Bahşiş, total değerinin dışındadır.</small></td></tr>
+          <tr><th scope="row"><code>/v1/pos/payments</code></th><td><code>id</code> <code>saleId</code> <code>businessDate</code> <code>type</code> <code>status</code> <code>method</code> <code>amount</code> <code>paidAt</code><small>Bölünen hesapta aynı fiş için birden çok satır gelir.</small></td></tr>
+          <tr><th scope="row"><code>/v1/pos/products</code></th><td><code>id</code> <code>saleId</code> <code>businessDate</code> <code>type</code> <code>status</code> <code>productKey</code> <code>name</code> <code>quantity</code> <code>unitPrice</code> <code>total</code> <code>treat</code> <code>nonRevenue</code><small>treat, ikram demektir.</small></td></tr>
+        </tbody>
+      </table>
+      <p>Ödeme ve ürün satırındaki <code>saleId</code>, fişin <code>id</code> değeridir. İkisini fişe bağlamadan önce ayrı ayrı toplayın, yoksa bölünen hesapta tutar iki kez sayılır.</p>
+      <p>Ciro için <code>status</code> değeri <code>COMPLETED</code> olan kayıtları alın. <code>SALE</code> kayıtlarında <code>total</code> değerinden <code>nonRevenueTotal</code> değerini çıkarıp toplayın, <code>RETURN</code> kayıtlarında aynı farkı düşün.</p>
+
+      <h3 id="uc-sube">Şube anahtarı</h3>
+      <p>Şube anahtardan bilinir, <code>branchId</code> gönderilmez. Bu iki uçta tutarlar kuruştur.</p>
+      <table class="tablo yigin uc">
+        <thead><tr><th scope="col">Uç</th><th scope="col">Ne döner</th><th scope="col">Gereken</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>GET /external/v1/summary</code></th><td>Bugünün cirosu ve fiş sayısı</td><td><code>sales:read</code></td></tr>
+          <tr><th scope="row"><code>GET /external/v1/products</code><small>limit, after</small></th><td>Ürün adı, kategori, fiyat</td><td><code>products:read</code></td></tr>
+        </tbody>
+      </table>
+      <p>Özet isteğine hiçbir parametre eklemeyin, 400 döner. Saatler şubenin saatidir, bitiş dahil değildir. Fiyatı kasada girilen ürünün <code>price</code> değeri <code>null</code> olur.</p>
+      <div class="kod" data-ad="Günlük özet, 200"><pre><code>{
+  "branchId": "3f0c2a7e-5b1d-4c8e-9a62-7d41e0b95c13",
+  "currency": "TRY",
+  "localFrom": "2026-12-20T05:00",
+  "localTo": "2026-12-21T05:00",
+  "revenue": 2712000,
+  "receipts": 84
+}</code></pre></div>
+      <div class="kod" data-ad="Ürünler, 200"><pre><code>{
+  "branchId": "3f0c2a7e-5b1d-4c8e-9a62-7d41e0b95c13",
+  "currency": "TRY",
+  "items": [
+    { "id": "9d4b70e2-1c85-4f36-a7e9-63b2d8f0c514",
+      "name": "Latte", "category": "Kahve", "price": 9500 },
+    { "id": "a16e3c58-0b72-4d9f-8e45-f7c91a2d6b03",
+      "name": "Günün pastası", "category": "Tatlı", "price": null }
+  ],
+  "nextCursor": null
+}</code></pre></div>
+    </section>
+
+    <section class="grup" id="satis">
+      <h2>Satış gönderme</h2>
+      <p>Başka bir kasadan ya da kendi yazılımınızdan fiş gönderirsiniz. Kasa bağlantısı anahtarı şubeyi bilir, <code>branchId</code> gerekmez. Önce <code>dryRun=1</code> ile deneyin, hiçbir şey kaydedilmez.</p>
+      <div class="kod" data-ad="Bir fişi denemek"><pre><code>curl -X POST "https://app.roofpos.com/api/integrations/sales?dryRun=1" \
+  -H "Authorization: Bearer ikp_ANAHTARINIZ" \
+  -H "Content-Type: application/json" \
+  -d '{
+  "sales": [
+    {
+      "externalId": "kasa1-20261220-0042",
+      "receiptNo": "0042",
+      "soldAt": "2026-12-20T14:32:00+03:00",
+      "type": "SALE",
+      "status": "COMPLETED",
+      "orderType": "DINE_IN",
+      "table": "Bahçe 4",
+      "guestCount": 2,
+      "total": 330,
+      "items": [
+        { "name": "Latte", "category": "Kahve", "quantity": 2, "unitPrice": 95, "total": 190, "taxRate": 10 },
+        { "name": "Cheesecake", "category": "Tatlı", "quantity": 1, "unitPrice": 140, "total": 140, "taxRate": 10 }
+      ],
+      "payments": [
+        { "method": "CARD", "amount": 330 }
+      ]
+    }
+  ]
+}'</code></pre></div>
+      <div class="kod" data-ad="Deneme yanıtı"><pre><code>{ "received": 1, "dryRun": true, "created": 1, "updated": 0 }</code></pre></div>
+      <p>Sonuç doğruysa adresten <code>?dryRun=1</code> kısmını çıkarıp yeniden gönderin.</p>
+      <dl class="durumlar">
+        <div><dt>Zorunlu alanlar</dt><dd>Fişte <code>externalId</code>, <code>soldAt</code> ve <code>total</code>. Ürün satırında <code>name</code>, <code>quantity</code> ve <code>unitPrice</code>. Ödemede <code>method</code> ve <code>amount</code>.</dd></div>
+        <div><dt>Aynı fişi yeniden göndermek</dt><dd>Aynı kaynakta aynı <code>externalId</code> ikinci bir fiş açmaz, eskisinin yerine geçer. Fişi hep eksiksiz gönderin, yazmadığınız alan boşalır.</dd></div>
+        <div><dt>İptal ve iade</dt><dd>İptalde fişi aynı kimlikle, <code>status</code> alanı <code>CANCELLED</code> olarak gönderin. İade yeni bir fiştir, <code>type</code> alanı <code>RETURN</code> olur.</dd></div>
+        <div><dt>Açık masa</dt><dd>Önce <code>OPEN</code>, hesap kapanınca aynı kimlikle <code>COMPLETED</code> gönderin.</dd></div>
+        <div><dt>Toplam</dt><dd>KDV dahil, indirim düşülmüş tutar. Servis ücreti toplamın içinde, bahşiş dışındadır.</dd></div>
+        <div><dt>Ödeme yöntemi</dt><dd><code>CASH</code>, <code>CARD</code>, <code>MEAL_CARD</code>, <code>ONLINE</code>, <code>OTHER</code> ya da kasanızdaki ad. Kart numarası göndermeyin, <code>cardLast4</code> yalnız son dört haneyi alır.</dd></div>
+        <div><dt>Bir istekte en çok</dt><dd>500 fiş, fiş başına 500 ürün satırı ve 20 ödeme. Tanınmayan alan varsa istek reddedilir. Bir fiş hatalıysa istekteki hiçbir fiş yazılmaz.</dd></div>
+      </dl>
+      <p>Anahtarı denemek için <code>GET /integrations/sales/me</code> isteği yapın, bağlı şubeyi ve kaynağı döner.</p>
+      <p>Okuma ve yazma anahtarıyla aynı gövdeyi <code>POST /v1/sales?branchId=ŞUBE_KİMLİĞİ</code> adresine de gönderebilirsiniz.</p>
+      <h3 id="fiyat-gun-sonu">Fiyat değişikliği ve gün sonu raporu</h3>
+      <p>Fiyat değişikliklerini <code>POST /integrations/sales/price-changes</code>, gün sonu raporlarını <code>POST /integrations/sales/z-reports</code> alır. İkisi de kasa bağlantısı anahtarıyla gider, tutarlar KDV dahildir. <code>dryRun=1</code> burada da çalışır. Yanıtta <code>received</code> gelen, <code>saved</code> kaydedilen satır sayısıdır.</p>
+      <div class="kod" data-ad="Fiyat değişikliği"><pre><code>{
+  "priceChanges": [
+    {
+      "externalId": "fiyat-20261220-07",
+      "product": "Latte",
+      "oldPrice": 90,
+      "newPrice": 95,
+      "changedAt": "2026-12-20T08:10:00+03:00"
+    }
+  ]
+}</code></pre></div>
+      <p>Örnekteki beş alan zorunludur. <code>code</code>, <code>category</code>, <code>reason</code> ve <code>changedBy</code> isteğe bağlıdır. Bir istekte en çok 500 kayıt gider. Aynı <code>externalId</code> yeniden gelirse atlanır.</p>
+      <div class="kod" data-ad="Gün sonu raporu"><pre><code>{
+  "zReports": [
+    {
+      "businessDate": "2026-12-20",
+      "zNo": "0318",
+      "total": 27120,
+      "receiptCount": 84,
+      "cashTotal": 9870,
+      "cardTotal": 17250
+    }
+  ]
+}</code></pre></div>
+      <p>Yalnız <code>businessDate</code> ve <code>total</code> zorunludur. <code>total</code>, iadeler düşülmüş net satıştır. Bir istekte en çok 62 rapor gider. Aynı gün ve <code>zNo</code> yeniden gelirse rapor güncellenir. Kasa bağlantı merkezi modülü de açık olmalı.</p>
+    </section>
+
+    <section class="grup" id="bicim">
+      <h2>Sayfa, tarih ve tutar</h2>
+      <h3>Sayfalama</h3>
+      <p><code>/v1</code> listeleri siz belirtmezseniz 100 kayıtla gelir, <code>limit</code> en çok 200 olur. Yanıttaki <code>nextCursor</code> değerini aynı süzgeçlerle <code>cursor</code> olarak geri gönderin. <code>null</code> gelince liste bitmiştir. Satış özeti sayfalanmaz. Şube anahtarının ürün listesinde değer <code>after</code> ile gönderilir, liste 50 kayıtla gelir ve <code>limit</code> en çok 100 olur.</p>
+      <div class="kod" data-ad="Sonraki sayfa"><pre><code>curl -G "https://app.roofpos.com/api/v1/sales/receipts" \
+  -H "Authorization: Bearer ika_ANAHTARINIZ" \
+  -d from=2026-12-14 -d to=2026-12-20 -d limit=200 \
+  --data-urlencode "cursor=ÖNCEKİ_YANITTAKİ_nextCursor"</code></pre></div>
+      <h3>Tarih ve saat</h3>
+      <p><code>from</code> ve <code>to</code> YYYY-AA-GG biçimindedir, iki gün de dahildir. Bir istekte en çok 93 gün istenir. Yanıttaki saatler UTC’dir.</p>
+      <table class="tablo yigin">
+        <thead><tr><th scope="col">Uç</th><th scope="col">Gün nasıl sayılır</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Satış özeti ve <code>/v1/pos</code></th><td>Şubenin iş günü. Gece yarısından sonra kapanan servis önceki güne yazılabilir.</td></tr>
+          <tr><th scope="row">Fişler, vardiyalar, giriş ve çıkışlar</th><td>UTC günü. Türkiye saatiyle 03.00’te başlar.</td></tr>
+        </tbody>
+      </table>
+      <p>Fişleri şubenin iş gününe göre toplayacaksanız aralığı iki yandan birer gün geniş isteyin, sonra <code>businessDate</code> alanına göre ayırın. Geçmiş fişler sonradan değişebilir. Son günleri yeniden okuyun, kaydı <code>id</code> ile güncelleyin.</p>
+      <h3>Tutar</h3>
+      <p><code>/v1</code> ve satış göndermede tutar ana para birimidir, 32.5 değeri 32 lira 50 kuruştur. <code>/external/v1</code> uçlarında aynı tutar 3250 gelir. Stok miktarı yazı olarak döner, sayıya siz çevirin.</p>
+    </section>
+
+    <section class="grup" id="hatalar">
+      <h2>Sınırlar ve hatalar</h2>
+      <table class="tablo yigin">
+        <thead><tr><th scope="col">Anahtar</th><th scope="col">İstek sınırı</th><th scope="col">Sınır aşılınca, 429</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Veri API’si ve POS okuma</th><td>Anahtar başına dakikada 120. Günlük sınır koyduysanız o da sayılır, İstanbul saatiyle gece yarısı sıfırlanır.</td><td><code>Retry-After</code> başlığı ve <code>code</code></td></tr>
+          <tr><th scope="row">Kasa bağlantısı</th><td>IP adresi başına 15 dakikada 600</td><td><code>Retry-After</code> başlığı ve gövdede <code>retryAfterSec</code></td></tr>
+          <tr><th scope="row">Şube anahtarı</th><td>Anahtar başına dakikada 60, IP adresi başına dakikada 120</td><td>Gövdede <code>retryAfterSec</code>. Başlık her zaman gelmez</td></tr>
+        </tbody>
+      </table>
+      <p><code>Retry-After</code> ve <code>retryAfterSec</code> kaç saniye bekleyeceğinizi söyler. Kasa bağlantısında ve şube anahtarında 429 yanıtında <code>code</code> yoktur.</p>
+      <div class="kod" data-ad="Hata, 401"><pre><code>{
+  "statusCode": 401,
+  "code": "KEY_INVALID",
+  "message": "Geçersiz API anahtarı. Authorization: Bearer başlığı gerekli."
+}</code></pre></div>
+      <p>Programınızda HTTP durum koduna, varsa <code>code</code> değerine bakın. <code>message</code> dile göre değişir, doğrulama hatasında liste olarak da gelebilir. Dili <code>Accept-Language</code> başlığıyla seçersiniz, göndermezseniz Türkçe gelir. Şube anahtarı uçlarında ve bazı sorgu hatalarında <code>code</code> bulunmaz.</p>
+      <table class="tablo yigin kodlar">
+        <thead><tr><th scope="col">Durum</th><th scope="col">Kod</th><th scope="col">Ne yapmalı</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">400</th><td><code>VALIDATION</code> <code>BAD_RANGE</code> <code>BAD_DATE</code></td><td>Alanları ve tarih aralığını düzeltin.</td></tr>
+          <tr><th scope="row">401</th><td><code>KEY_INVALID</code> <code>KEY_REVOKED</code> <code>KEY_EXPIRED</code></td><td>Yeni anahtar isteyin.</td></tr>
+          <tr><th scope="row">401</th><td><code>SOURCE_ARCHIVED</code></td><td>Anahtarın bağlı olduğu satış kaynağı kapatılmış. Yeni kaynak ve anahtar gerekir.</td></tr>
+          <tr><th scope="row">403</th><td><code>SCOPE</code> <code>BRANCH_SCOPE</code></td><td>Anahtarın kapsamı ya da şubesi yetmiyor.</td></tr>
+          <tr><th scope="row">403</th><td><code>BRANCH_ARCHIVED</code></td><td>Şube kapatılmış, satış kabul edilmez.</td></tr>
+          <tr><th scope="row">403</th><td><code>MODULE_DISABLED</code></td><td>İşletme gerekli modülü panelden açmalı.</td></tr>
+          <tr><th scope="row">403</th><td><code>ACCOUNT_READ_ONLY</code> <code>ACCOUNT_SUSPENDED</code></td><td>İşletme aboneliğini kontrol etmeli. Salt okunur hesapta Veri API’si okur, yazmaz. Şube anahtarı bu hesapta 401 alır.</td></tr>
+          <tr><th scope="row">404</th><td><code>NOT_FOUND</code></td><td>Satış gönderirken yazdığınız şube bulunamadı. Kimliğini kontrol edin.</td></tr>
+          <tr><th scope="row">423</th><td><code>SOURCE_PAUSED</code></td><td>Kaynak panelden durdurulmuş. Fişleri saklayın, sonra gönderin.</td></tr>
+          <tr><th scope="row">429</th><td><code>RATE_LIMIT</code> <code>DAILY_LIMIT</code></td><td>Bekleyip yeniden deneyin.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="grup" id="asistan">
+      <h2>Asistan bağlantısı</h2>
+      <p>Henüz canlı değil. MCP destekleyen asistan uygulamaları için bir bağlantı hazırlıyoruz. Asistan, bağlayan kişinin yetkisiyle satış, gelir ve gider, personel ve operasyon verisini okuyacak. Yazma izni ayrıca verilecek ve yalnız taslak oluşturacak.</p>
+      <p>Açılınca bağlantı adresini ve adımları burada yazacağız. Bugün panelin içinde neler yapılabildiği <a href="asistan.html">asistan sayfasında</a> yazar.</p>
+    </section>
+
+    <section class="grup" id="yok">
+      <h2>Henüz olmayanlar</h2>
+      <dl class="durumlar">
+        <div><dt>Webhook</dt><dd>Yeni satışta size haber gönderen bir çağrı yok. Belirli aralıklarla siz okursunuz.</dd></div>
+        <div><dt>Adisyon açma</dt><dd>API’den masa açılmaz, sipariş ya da ürün eklenmez.</dd></div>
+        <div><dt>Menü ve fiyat yazma</dt><dd>Ürünler okunur. Değişiklik panelden ya da dosya yükleyerek yapılır.</dd></div>
+        <div><dt>Stok ve personel yazma</dt><dd>Bu kayıtlar yalnız okunur.</dd></div>
+        <div><dt>Hazır kitaplık</dt><dd>Bir programlama dili için paket yayımlamadık. Uçlar düz HTTP ve JSON’dur.</dd></div>
+        <div><dt>Ayrı test ortamı</dt><dd>Yok. Deneme hesabı ve <code>dryRun=1</code> kullanın.</dd></div>
+      </dl>
+    </section>
+
+    <section class="grup" id="yardim">
+      <h2>Deneme ve yardım</h2>
+      <p>Hesap 14 gün ücretsizdir, kart istenmez, bütün modüller denenebilir. Denemeden sonra Veri API’si modülü şube başına ayda <span data-f="api_access">₺190</span> + KDV’dir.</p>
+      <p>Takılırsanız panelden destek talebi açın. Hesabınız yoksa <a href="mailto:destek@roofpos.com">destek@roofpos.com</a> adresine yazın. İsteğin saatini, yolunu, durum kodunu ve yanıttaki <code>X-Request-Id</code> değerini yazın. Anahtarı yazmayın.</p>
+      <p class="eylem">{{kayit Deneme hesabı açın}}<a class="bag" href="{{dis destek}}">Destek talebi açın</a></p>
+    </section>
+
+  </div>
+</div>
+
+{{ilgili | İlgili sayfalar | baglantilar gecis asistan destek}}

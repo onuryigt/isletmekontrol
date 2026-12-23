@@ -1,0 +1,87 @@
+---
+baslik: Yetki ve onay: kasada kim ne yapabilir | Roof POS
+aciklama: Rolleri, indirim ve ikram sınırlarını siz koyarsınız. Sınırı aşan işlem onayınıza gelir, kasada olmasanız da panelden karar verirsiniz.
+---
+<section class="acilis">
+  <div class="kap">
+    <h1>Kasada kimin ne yapacağını siz belirlersiniz</h1>
+    <div class="soz">
+      <p>Herkes kendi PIN’iyle çalışır. Garson sipariş alır, kasiyer hesap kapatır, indirimi ve iptali izin verdiğiniz kişi yapar.</p>
+      <p class="eylem">{{kayit}}</p>
+    </div>
+  </div>
+  <div class="kap acilis-ekran">{{ekran yetki | Roller ve yetkiler sayfası: yönetici, şube müdürü, kasiyer ve garsonun yapabildikleri | (max-width:699px) 100vw, 91vw}}</div>
+</section>
+
+<section class="kap pay" aria-labelledby="yirmi">
+  <div class="ikili"><h2 id="yirmi">Yüzde 20 indirim istenince</h2><p>Kasiyere yüzde 10’a kadar indirim izni verdiniz. Cumartesi akşamı bir müşteri geciken yemeği için daha fazlasını istiyor, siz de dükkânda değilsiniz.</p></div>
+  <ol class="saatler sahne">
+    <li><time>20.41</time><div><h3>Kasiyer indirimi yazar</h3><p>Masa 7’nin ₺1.250’lik hesabına yüzde 20 girer, “yemek gecikti” sebebini seçer. Sınırı aştığı için kasa onay ister.</p></div></li>
+    <li><time>20.41</time><div><h3>İstek panelinize düşer</h3><p>Telefonunuzda açarsınız. Masa, ₺250’lik tutar, sebep ve isteyen kişi yazar. Kasiyer bu sırada başka masalara bakabilir.</p></div></li>
+    <li><time>20.43</time><div><h3>Kararı verirsiniz</h3><p>Onaylarsanız indirim hesaba işlenir. Reddederken sebebini yazarsınız, kasiyer ekranında okur.</p></div></li>
+    <li><time>20.51</time><div><h3>Yanıt vermezseniz</h3><p>İstek açık kalmaz. Koyduğunuz süre dolunca kendiliğinden reddedilir. Dükkânda yetkili biri varsa kasada kendi PIN’iyle de onaylar.</p></div></li>
+  </ol>
+  <p class="altyazi">Saatler ve tutarlar örnektir. Kimse kendi istediği işlemi kendisi onaylayamaz.</p>
+</section>
+
+<section class="tasli" aria-labelledby="rol"><div class="kap">
+  <div class="ikili"><h2 id="rol">Dört kişilik bir düzen</h2><p>Hazır rollerle başlar, adını ve içindekileri değiştirirsiniz. İşletmenize uymuyorsa yeni rol açarsınız.</p></div>
+  <table class="tablo roller">
+    <thead><tr><th scope="col">Rol</th><th scope="col">Kendisi yapar</th><th scope="col">Onay ister</th><th scope="col">Göremez</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Garson</th><td data-ad="Kendisi">Sipariş alır, mutfağa gönderir</td><td data-ad="Onay">Yetkisi yoksa istek de açamaz</td><td data-ad="Göremez">Ciro, raporlar, ücretler</td></tr>
+      <tr><th scope="row">Kasiyer</th><td data-ad="Kendisi">Ödeme alır, gün sonunu sayar</td><td data-ad="Onay">İndirim, gönderilmiş ürünün iptali</td><td data-ad="Göremez">Raporlar, ücretler</td></tr>
+      <tr><th scope="row">Şube müdürü</th><td data-ad="Kendisi">İndirim, iptal, menü ve fiyat</td><td data-ad="Onay">Kasadaki istekleri o karara bağlar</td><td data-ad="Göremez">Başka şubeler, personel ücretleri</td></tr>
+      <tr><th scope="row">Yönetici</th><td data-ad="Kendisi">Hepsini, rolleri de değiştirir</td><td data-ad="Onay">Onay istemez</td><td data-ad="Göremez">Gizli bölüm yok</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="kap pay" aria-labelledby="sinir">
+  <h2 id="sinir">Hangi işlemlere sınır konur</h2>
+  <dl class="satirlar sahne">
+    <div><dt>İndirim ve fiyat düşürme</dt><dd>Role göre en çok yüzde ya da tutar. Üstü onaya düşer.</dd></div>
+    <div><dt>İkram ve iptal</dt><dd>Kişi başına günlük tutar ve adet. Barmen akşam boyunca ₺500’lük ikram verebilir, sonrakinde sorar.</dd></div>
+    <div><dt>İade ve ödeme düzeltme</dt><dd>Kapanmış hesabı yeniden açmak, alınmış ödemeyi silmek ya da değiştirmek ayrı yetkilerdir.</dd></div>
+    <div><dt>Şubeye göre fark</dt><dd>Bir şubede ₺200, diğerinde ₺500 üstü onay isteyebilir. Kuralı açmadan önce son 30 günde kaç işlemin onaya düşeceğini görürsünüz.</dd></div>
+  </dl>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="gecmis">
+  <div class="metin">
+    <h2 id="gecmis">“Bu fiyatı kim değiştirdi”</h2>
+    <p>Panelde yapılan değişiklik kişisi, saati ve eski değeriyle kayda geçer. Kişiye, şubeye ya da işleme göre süzer, isterseniz Excel olarak indirirsiniz.</p>
+    <p>Kasadaki onaylar ve retler de sebebiyle birlikte ayrı bir listede durur. Kayıtları kimse silemez, personel bu sayfayı görmez.</p>
+  </div>
+  <table class="tablo">
+    <caption>İşlem geçmişinden üç satır, örnek</caption>
+    <thead><tr><th scope="col">Saat</th><th scope="col">İşlem</th><th scope="col">Kim</th></tr></thead>
+    <tbody>
+      <tr><td>09.12</td><th scope="row">Latte ₺105 iken ₺110 yapıldı</th><td>Selin</td></tr>
+      <tr><td>11.30</td><th scope="row">Kerem’in rolü kasiyer yapıldı</th><td>Ayşe</td></tr>
+      <tr><td>20.43</td><th scope="row">Masa 7, ₺250 indirim onaylandı</th><td>Ayşe</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="kap pay ikili" aria-labelledby="giris">
+  <h2 id="giris">Panelin kapısı da kilitli</h2>
+  <div class="metin">
+    <p>Cirosunu ve personel ücretlerini gören hesaplar için iki adımlı girişi açın. Parolanın yanında telefondaki doğrulama uygulamasının kodu istenir. Yönetici rolü için zorunlu da yapabilirsiniz.</p>
+    <p>Telefonu kaybolan ya da işten ayrılan kişinin açık oturumlarını kapatır, erişimini kaldırırsınız. Kasadaki PIN’i de o anda geçersiz olur.</p>
+  </div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Yetki verirken sorulanlar</h2>
+  <div>
+    <details><summary>PIN’ini başkasına söyleyen olursa?</summary><p>İşlem PIN’in sahibine yazılır, bunu ekibe baştan söyleyin. Şüphelenirseniz PIN’i panelden değiştirirsiniz. Üst üste beş hatalı denemede kişi bir süre kilitlenir.</p></details>
+    <details><summary>İki dükkânım var, müdürler birbirini görür mü?</summary><p>Görmez. Yetkiyi kişiye şubesiyle birlikte verirsiniz. <a href="cok-sube.html">Çok şube</a></p></details>
+    <details><summary>İnternet yokken onay gelir mi?</summary><p>Gelmez, indirim ve iptal bağlantıyı bekler. <a href="internet-kesintisi.html">Kesintide neler çalışır</a></p></details>
+    <details><summary>Onay için telefona SMS mi geliyor?</summary><p>Hayır. İstek paneldeki bildirimlerde ve onaylar sayfasında görünür.</p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | satis-ekrani odeme-gun-sonu raporlar prim-gorev}}
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Önce indirim sınırını koyun</h2><p>Bir garson, bir kasiyer ekleyip kendi PIN’leriyle deneyin.</p></div><p class="eylem">{{kayit}}</p></section>

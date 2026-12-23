@@ -1,0 +1,10 @@
+.grup .modul{font-size:17px;margin:-14px 0 0;max-width:620px}
+.grup>picture,.grup>img{margin-top:28px;display:block}
+.grup .git{display:flex;flex-wrap:wrap;gap:4px 28px;margin-top:28px}
+.ustsuz{margin-top:0}
+.yoklar{list-style:none;font-size:20px;line-height:1.4}
+.yoklar li{padding:16px 0;border-top:1px solid #cfcec7}
+.yoklar li:last-child{border-bottom:1px solid #cfcec7}
+.listesonu{padding-top:0}
+@media(max-width:899px){.yoklar{margin-top:28px;font-size:18px}}
+@media(max-width:899px){.hepsi-bas .lead{margin-top:16px}.tasli .ikili>p{margin-top:16px}}

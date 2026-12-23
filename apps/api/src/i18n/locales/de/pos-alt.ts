@@ -658,6 +658,7 @@ const sozluk: Record<string, string> = {
   "Şubeye varsayılan yazıcı atayın veya yazdırmadan kapatın.": "Weisen Sie der Filiale einen Standarddrucker zu oder schließen Sie ohne Drucken ab.",
   "Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.": "Wählen Sie die Filiale und einen Drucker mit derselben Breite wie die Vorschau.",
   "Şubeyi yönetme yetkiniz yok.": "Sie sind nicht berechtigt, die Filiale zu verwalten.",
+  "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.": "In dieser Filiale ist keine Registrierkasse (ÖKC) eingerichtet; es wird kein Z-Bericht erwartet.",
   "“{ifade}” kullanılamaz. Yer tutucu yalnız şunlar olabilir: {liste}.": "„{ifade}“ kann nicht verwendet werden. Zulässige Platzhalter sind nur: {liste}.",
   "“{secenek}” seçeneği iki kez yazılmış.": "Die Option „{secenek}“ wurde zweimal eingegeben.",
   "“{soru}” sorusu zorunlu.": "Die Frage „{soru}“ ist ein Pflichtfeld.",

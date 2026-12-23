@@ -38,6 +38,7 @@ import { documentsOf } from './expenses.service';
 import { copyTags, expenseTagFits, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
 import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
 import { tmsg } from '../i18n/msg';
+import { assertExpenseTillOpen } from '../pos/drawer/days';
 
 const COST_INCLUDE = {
   branch: { select: { name: true } },
@@ -552,7 +553,10 @@ export class RecurringCostsService {
       if (o.expenseId) {
         const e = await tx.expense.findUnique({ where: { id: o.expenseId } });
         if (e && !e.deletedAt) {
-          if (e.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
+          if (e.paymentMethod === 'CASH_REGISTER') {
+            await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
+            await assertExpenseTillOpen(tx, e);
+          }
           await tx.expense.update({ where: { id: e.id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: name } });
         }
       }

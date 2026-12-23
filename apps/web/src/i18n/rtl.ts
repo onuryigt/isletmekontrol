@@ -6,12 +6,13 @@ interface Element { type: string; props: unknown; children: unknown; return: str
  * sağa, sağdakini sola çevirir. Yalnız bu uygulamada geçen biçimler: yön
  * adı içeren özellikler (margin-left, padding-right, border-left-color,
  * left/right, border-top-left-radius), text-align/float/clear değerleri ve
- * dört değerli margin/padding kısaltması. Dönüşüm (transform) ve gölge
- * dokunulmaz; simgeler ayrıca çevrilmez.
+ * dört değerli margin/padding kısaltması. Dönüşümde yalnız pikselle verilen
+ * yatay kayma çevrilir (kutu etiketi, anahtar düğmesi); ortalama için kullanılan
+ * yüzdeler ve gölge dokunulmaz. Simgeler ayrıca çevrilmez.
  */
 const swapWord = (s: string) => s.replace(/left|right/g, (m) => (m === 'left' ? 'right' : 'left'));
 
-const VALUE_SWAP = new Set(['text-align', 'float', 'clear', 'justify-self']);
+const VALUE_SWAP = new Set(['text-align', 'float', 'clear', 'justify-self', 'transform-origin']);
 const FOUR = new Set(['margin', 'padding', 'border-width', 'border-color', 'border-style', 'inset']);
 
 export function flipDeclaration(prop: string, value: string): [string, string] {
@@ -20,6 +21,9 @@ export function flipDeclaration(prop: string, value: string): [string, string] {
     return [swapWord(prop), value];
   }
   if (VALUE_SWAP.has(prop)) return [prop, value.replace(/\b(left|right)\b/g, (m) => (m === 'left' ? 'right' : 'left'))];
+  if (prop === 'transform') {
+    return [prop, value.replace(/\b(translate(?:X|3d)?\()(-?)(\d*\.?\d+)px/g, (all, fn, sign, n) => (Number(n) === 0 ? all : `${fn}${sign ? '' : '-'}${n}px`))];
+  }
   if (FOUR.has(prop)) {
     const parts = value.trim().split(/\s+(?![^(]*\))/);
     if (parts.length === 4 && !/!important/.test(value)) return [prop, [parts[0], parts[3], parts[2], parts[1]].join(' ')];

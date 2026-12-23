@@ -35,7 +35,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { SectionCard, StatusBadge } from '../../../components/ui';
+import { filterRowSx, SectionCard, StatusBadge } from '../../../components/ui';
 import type { MenuAdmin, NotePresetAdmin, OptionGroupAdmin, SetSlotAdmin } from '../../../lib/pos';
 import {
   deltaText,
@@ -203,7 +203,7 @@ function ListToolbar({
   const narrow = useNarrow();
   const { includeActive, setIncludeActive } = useListParams();
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
       <TextField size="small" label={translate('Ara')} placeholder={placeholder} value={search} onChange={(e) => onSearch(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { type: 'search' } }} />
       <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => onShowArchived(e.target.checked)} />} label={translate('Arşivdekileri göster')} sx={{ minHeight: 44 }} />
       {showArchived && (

@@ -260,10 +260,12 @@ export class Connectivity {
       let timedOut = false;
       if (!stream && !init?.signal && typeof AbortController !== 'undefined') {
         ctrl = new AbortController();
+        // Sunucunun 20 saniyelik kapanış işlemi tamamlanmadan bağlantıyı kesme.
+        const closing = init?.method === 'POST' && /\/pos\/day-end(?:\/finish)?(?:\?|$)/.test(url);
         timer = setTimeout(() => {
           timedOut = true;
           ctrl!.abort();
-        }, this.o.requestTimeoutMs);
+        }, closing ? Math.max(this.o.requestTimeoutMs, 30_000) : this.o.requestTimeoutMs);
       }
       const t0 = this.now();
       try {

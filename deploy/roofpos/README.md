@@ -106,6 +106,8 @@ Geri dönüş: kök ve `www` kayıtlarını eski değerlerine çevirin, `sudo py
 
 `SITE_ADDRESS` bu adımda değişmez. E-postalardaki doğrulama ve davet bağlantıları `APP_URL` üzerinden bu adresi kullandığı için eski adresi açmayı sürdürür. Yeni adresten kayıt alınmaya başlamadan önce bu değişiklik ayrı planlanmalı, çünkü çalışan kasanın adresi de odur.
 
+Ana adresteki yeni tanıtım sitesi kapalı gelir. Açma, kapatma ve öncesinde tamamlanacaklar: [apps/site/README.md](../../apps/site/README.md).
+
 ## Adresler
 
 | Alt alan | İşlev |

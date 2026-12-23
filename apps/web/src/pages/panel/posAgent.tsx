@@ -37,7 +37,7 @@ import { useState } from 'react';
 
 import type { Branch, Business, ErrorGuideEntry, PosAgentInfo, PosAgentSetupResult, PosSource, SourceEventKind, SourceEventOutcome, SourceEventPage } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../components/common';
-import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import {
   AGENT_STATUS,
   dayEdge,
@@ -388,7 +388,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
 
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={filterRowSx}>
         <TextField select size="small" label={t('Kaynak')} value={sourceId} onChange={(e) => go({ kaynak: e.target.value || null })} sx={{ minWidth: 200 }}>
           <MenuItem value="">{t('Tümü')}</MenuItem>
           {pushSources.map((s) => (
@@ -445,7 +445,7 @@ export function EventsTab({ sources, params, go }: { sources: PosSource[]; param
               <Stack spacing={1}>
                 {first.reasons.map((r) => (
                   <Stack key={r.code} direction="row" spacing={1} alignItems="center" data-testid={`pos-reason-${r.code}`}>
-                    <Button size="small" variant={code === r.code ? 'contained' : 'text'} onClick={() => go({ kod: code === r.code ? null : r.code })}>
+                    <Button size="small" aria-pressed={code === r.code} variant={code === r.code ? 'contained' : 'text'} onClick={() => go({ kod: code === r.code ? null : r.code })}>
                       {r.title || r.code}
                     </Button>
                     <Typography variant="body2" color="text.secondary">

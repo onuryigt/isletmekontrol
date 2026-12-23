@@ -205,7 +205,12 @@ export interface ReportReceiptData {
   timezone: string;
   /** Birden çok para biriminde tutarlar boştur, adetler basılır. */
   categories: { name: string; quantity: number; total: number | null }[];
+  /** Ödeme türlerinin iade öncesi (brüt) tutarı. */
   payments: { name: string; quantity?: number; total: number | null }[];
+  /** Türlere göre başarılı iadeler; iade yoksa verilmez, net satırı da basılmaz. */
+  refunds?: { name: string; total: number }[];
+  /** Brüt listede olup tahsil edilmeyen tutar (ödenmez, puan); netten düşülür. */
+  uncollected?: number;
   summary: { label: string; value: string }[];
   /** Dönemde köprünün başarıyla onayladığı satışsız açılış sayısı. */
   noSaleOpened?: number;

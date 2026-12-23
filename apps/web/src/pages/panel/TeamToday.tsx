@@ -84,7 +84,7 @@ function Initials({ name }: { name: string }) {
   return (
     <Box
       aria-hidden
-      sx={{ width: 32, height: 32, borderRadius: 999, flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 600, bgcolor: ds.surface2, color: ds.ink2, border: `1px solid ${ds.line}` }}
+      sx={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 600, bgcolor: ds.surface2, color: ds.ink2, border: `1px solid ${ds.line}` }}
     >
       {text}
     </Box>
