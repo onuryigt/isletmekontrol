@@ -283,10 +283,10 @@ export interface ManualRevenueDay {
 export type ClosingStatus = 'NOT_ENTERED' | 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REOPENED';
 export type ClosingVerdict = 'OK' | 'SHIFTED' | 'DIFF' | 'NO_SYSTEM';
 
-/** Kapanış günü dışında alınan ya da kapanan adisyonların tahsilatı, kuruş. `total` işaretlidir. */
 /** Kasada bırakılandan farklı tutarla açılan kasa; farka girmez. */
 export interface OpeningDifferenceRow { sessionId: string; name: string; openedBy: string; openedAt: string; previousCarryOver: number; opening: number; openingDifference: number }
 
+/** Kapanış günü dışında alınan ya da kapanan adisyonların tahsilatı, kuruş. `total` işaretlidir. */
 export interface CarriedCollections {
   total: number;
   open: number;
