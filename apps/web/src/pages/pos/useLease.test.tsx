@@ -193,6 +193,20 @@ describe('Masa kilidi · gönderme', () => {
     hook.unmount();
     expect(unlocks('a')).toBe(1);
   });
+
+  it.each([
+    ['kilit boş ve bütün ürünler gönderilmişse sipariş kayıtlıdır', null, true, true],
+    ['kilit boş ama gönderilmemiş ürün varsa kayıtlı sayılmaz', null, false, false],
+    ['kilit başkasındaysa kayıtlı sayılmaz', { membershipId: 'x', name: 'Görevli İki' }, true, false],
+  ])('ilk yanıt kaybolup istek yinelenince: %s', async (_ad, kilit, sent, ok) => {
+    const hook = mount();
+    await wait(0);
+    const saved = { ...A, lock: kilit, lines: [{ id: 'l1', sent }] } as unknown as Ticket;
+    unlock.mockResolvedValueOnce({ ticket: saved, released: false });
+    const result = await send(hook);
+    expect(result.ok).toBe(ok);
+    hook.unmount();
+  });
 });
 
 describe('Masa kilidi · gönderme yanıtı geç gelirse', () => {

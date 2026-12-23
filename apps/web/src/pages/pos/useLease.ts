@@ -81,6 +81,9 @@ async function unlock(api: PosApi, editor: Editor) {
   finally { if (closing.get(editor.key) === task) closing.delete(editor.key); }
 }
 
+/** Kilit kimsede değil ve gönderilmemiş ürün yok: sipariş kayıtlı. */
+const alreadySaved = (t: Ticket) => t.lock === null && t.lines.length > 0 && t.lines.every((l) => l.sent === true);
+
 function finishExit(api: PosApi, editor: Editor, off: { rt: OfflineRuntime } | null) {
   if (editor.active || editor.pending.size || editors.get(editor.key) !== editor) return;
   editors.delete(editor.key);
@@ -263,7 +266,8 @@ export function useLease(
       try {
         saved = await unlock(api, editor);
         // Sunucu kilidi bırakmadıysa sipariş gitmemiştir; sonraki deneme yine istek göndermeli.
-        if (!saved.released) throw new ApiError(409, 'Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'POS_ORDER_NOT_SAVED');
+        // İlk isteğin yanıtı kaybolup istek yinelendiyse kilit zaten boştur ve bütün ürünler gönderilmiştir.
+        if (!saved.released && !alreadySaved(saved.ticket)) throw new ApiError(409, 'Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'POS_ORDER_NOT_SAVED');
       } catch (err) {
         // Yenilemeden önce çıkılırsa bu ekranın kendi kilidini bırakabilmesini sağla.
         // Devralınmış ya da değişmiş bir oturumun kilidine dokunma.
