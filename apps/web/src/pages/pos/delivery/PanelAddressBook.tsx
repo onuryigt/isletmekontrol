@@ -24,7 +24,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { readSheetFile } from '../../../lib/sheet';
+import { importAddressFile } from './addressFile';
 import type { Address, Client, Customer } from './types';
 
 const KINDS = ['Bireysel', 'Kurumsal'];
@@ -106,6 +106,8 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
   const [removing, setRemoving] = useState<Row | null>(null);
   const [removeError, setRemoveError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<unknown>(null);
   const n = useRef(0);
 
   async function load(q: string) {
@@ -171,20 +173,17 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
   }
 
   async function upload(file: File) {
+    setUploading(true);
     setMessage('');
+    setUploadError(null);
     try {
-      const table = await readSheetFile(file);
-      if (table[0]?.slice(0, 6).join('|') !== 'Ad|Tip|Telefon|Adres|Not|Konum') throw new Error('İndirilen adres şablonunu kullanın.');
-      const body = table.slice(1).map((row) => {
-        const [name, kind, phone, address, note, location, label, contact] = Array.from({ length: 8 }, (_, i) => String(row[i] ?? ''));
-        return { name, kind, phone, address: address || undefined, note, location, ...(table[0].length >= 8 ? { label, contact } : {}) };
-      });
-      if (!body.length) throw new Error('Dosyada satır yok.');
-      await api.post('/import', { rows: body });
-      setMessage(`${body.length} satır içe aktarıldı.`);
-      await load(query);
+      const count = await importAddressFile(api, file);
+      setMessage(`${count} satır içe aktarıldı.`);
     } catch (e) {
-      setError(e);
+      setUploadError(e);
+    } finally {
+      await load(query); // yarıda kalan yüklemede kaydedilen satırlar da görünsün
+      setUploading(false);
     }
   }
 
@@ -223,9 +222,9 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
           {download && (
             <>
               <Button variant="outlined" sx={touch} onClick={download}>XLSX indir</Button>
-              <Button variant="outlined" sx={touch} component="label">
+              <Button variant="outlined" sx={touch} component="label" disabled={uploading}>
                 XLSX yükle
-                <input hidden type="file" accept=".xlsx" aria-label="XLSX dosyası seç" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+                <input hidden type="file" accept=".xlsx" disabled={uploading} aria-label="XLSX dosyası seç" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
               </Button>
             </>
           )}
@@ -244,6 +243,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
       />
 
       {message && <Typography role="status" variant="body2" color="success.main">{message}</Typography>}
+      <ErrorAlert error={uploadError} />
       <ErrorAlert error={error} onRetry={() => void load(query)} />
 
       {list === null && !error ? (

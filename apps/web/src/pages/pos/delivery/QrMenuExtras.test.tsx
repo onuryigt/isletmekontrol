@@ -168,11 +168,31 @@ it('konum sınırı açıkken misafirin konumu siparişle gider; izin verilmezse
     await waitFor(() => expect(screen.getByText('Garson onayına gönder')).toBeEnabled());
     allowed = false;
     fireEvent.click(screen.getByText('Garson onayına gönder'));
-    // Bugün genel hata çıkıyor; izin istenmesi gerektiği QrKonumIzni.kirmizi.txt içinde.
-    expect(await screen.findByText(/Bir sorun oluştu|konum izni verin/)).toBeVisible();
+    expect(await screen.findByText('Sipariş ve çağrı için konum izni verin.')).toBeVisible();
     expect(post).not.toHaveBeenCalledWith('/order', expect.anything());
     allowed = true;
     fireEvent.click(screen.getByText('Garson onayına gönder'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/order', expect.objectContaining({ latitude: 41, longitude: 29 })));
+  } finally { Reflect.deleteProperty(navigator, 'geolocation'); }
+});
+
+it('konum izni vermeyen misafire ne yapacağı söylenir', async () => {
+  const post = vi.fn().mockResolvedValue({});
+  // İzin verilmemiş konum: tarayıcı hata geri çağrısını çalıştırır.
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (_ok: unknown, no: () => void) => no() } });
+  try {
+    render(<GuestMenu menu={{ ...guestMenu, style: { orders: true, gps: true }, items: [{ ...guestMenu.items[0], groups: [] }] } as unknown as Menu} api={{ get: vi.fn(), post }} />);
+    fireEvent.click(screen.getByText('Çay · Sepete ekle'));
+    expect(await screen.findByText('Sipariş ve çağrı için konum izni verin.')).toBeVisible();
+  } finally { Reflect.deleteProperty(navigator, 'geolocation'); }
+});
+
+it('izin varken konum bulunamazsa misafirden yeniden izin istenmez', async () => {
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (_ok: unknown, no: (e: object) => void) => no({ code: 3, message: 'Timeout expired' }) } });
+  try {
+    render(<GuestMenu menu={{ ...guestMenu, style: { orders: true, gps: true }, items: [{ ...guestMenu.items[0], groups: [] }] } as unknown as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+    fireEvent.click(screen.getByText('Çay · Sepete ekle'));
+    expect(await screen.findByText('Cihaz konum bilgisi sağlayamıyor.')).toBeVisible();
+    expect(screen.queryByText(/konum izni verin|Timeout/)).toBeNull();
   } finally { Reflect.deleteProperty(navigator, 'geolocation'); }
 });

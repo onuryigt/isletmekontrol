@@ -1,4 +1,5 @@
 import { t as translate } from '../i18n';
+import { UserError } from './userError';
 /**
  * Kasa programlarının dışa aktardığı satış dosyalarını tarayıcıda okur:
  * CSV/TXT (noktalı virgül, virgül ya da sekme ayraçlı; UTF-8 ya da
@@ -14,7 +15,7 @@ export type Table = Cell[][];
 
 export const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
-export class SheetError extends Error {}
+export class SheetError extends UserError {}
 
 // ---------------------------------------------------------------------------
 // Metin ve CSV
