@@ -369,6 +369,23 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Business day": ["Bedrijfsdag", "Рабочий день", "Ish kuni", "Dzień roboczy", "Zi de lucru", "Poslovni dan"],
   "Branch": ["Vestiging", "Филиал", "Filial", "Oddział", "Locație", "Poslovnica"],
   "Couriers": ["Koeriers", "Курьеры", "Kuryerlar", "Kurierzy", "Curieri", "Kuriri"],
+  'Amount to refund': ['Terug te betalen bedrag', 'Сумма к возврату', 'Qaytariladigan summa', 'Kwota do zwrotu', 'Suma de rambursat', 'Iznos za povraćaj'],
+  'Amount to refund (points included)': ['Terug te betalen bedrag (incl. punten)', 'Сумма к возврату (включая баллы)', 'Qaytariladigan summa (ballar bilan)', 'Kwota do zwrotu (z punktami)', 'Suma de rambursat (cu puncte)', 'Iznos za povraćaj (sa bodovima)'],
+  'points included': ['incl. punten', 'включая баллы', 'ballar bilan', 'z punktami', 'cu puncte', 'sa bodovima'],
+  'Refund pending': ['Terugbetaling in behandeling', 'Возврат в обработке', 'Qaytarish kutilmoqda', 'Zwrot w toku', 'Rambursare în așteptare', 'Povraćaj na čekanju'],
+  'Calculating…': ['Berekenen…', 'Расчёт…', 'Hisoblanmoqda…', 'Obliczanie…', 'Se calculează…', 'Računanje…'],
+  'Refund breakdown': ['Verdeling van de terugbetaling', 'Распределение возврата', 'Qaytarish taqsimoti', 'Podział zwrotu', 'Detalierea rambursării', 'Raspodela povraćaja'],
+  'Returned as points': ['Terug als punten', 'Вернётся баллами', 'Ball sifatida qaytadi', 'Wróci jako punkty', 'Se returnează ca puncte', 'Vraća se kao bodovi'],
+  'Cash to give the customer': ['Contant terug aan de klant', 'Наличными клиенту', 'Mijozga beriladigan naqd pul', 'Gotówka dla klienta', 'Numerar de dat clientului', 'Gotovina za kupca'],
+  'Customer account': ['Klantrekening', 'Счёт клиента', 'Mijoz hisobi', 'Konto klienta', 'Cont client', 'Račun kupca'],
+  'Bank QR': ['Bank-QR', 'QR банка', 'Bank QR', 'QR bankowy', 'QR bancar', 'Bankovni QR'],
+  'Meal card': ['Maaltijdkaart', 'Карта питания', 'Ovqat kartasi', 'Karta lunchowa', 'Card de masă', 'Kartica za obroke'],
+  'Other payment': ['Andere betaling', 'Другая оплата', 'Boshqa to‘lov', 'Inna płatność', 'Altă plată', 'Drugo plaćanje'],
+  'The refund amount could not be confirmed. Check the ticket.': ['Het bedrag kon niet worden bevestigd. Controleer de rekening.', 'Не удалось подтвердить сумму возврата. Проверьте счёт.', 'Qaytarish summasi tasdiqlanmadi. Hisobni tekshiring.', 'Nie udało się potwierdzić kwoty zwrotu. Sprawdź rachunek.', 'Suma de rambursat nu a putut fi confirmată. Verificați nota.', 'Iznos povraćaja nije potvrđen. Proverite račun.'],
+  'Service charge included in the total': ['Servicekosten inbegrepen in het totaal', 'Сервисный сбор включён в сумму', 'Jami summaga xizmat haqi kiritilgan', 'Opłata serwisowa wliczona w sumę', 'Taxa de servicii inclusă în total', 'Naknada za uslugu uključena u ukupan iznos'],
+  'Wait for the device to confirm. Do not hand over cash before it finishes.': ['Wacht op bevestiging van het apparaat. Geef daarvoor geen contant geld.', 'Дождитесь подтверждения терминала. До этого не выдавайте наличные.', 'Qurilma tasdig‘ini kuting. Yakunlanmaguncha naqd pul bermang.', 'Poczekaj na potwierdzenie z urządzenia. Wcześniej nie wydawaj gotówki.', 'Așteptați confirmarea dispozitivului. Nu dați numerar înainte de finalizare.', 'Sačekajte potvrdu uređaja. Ne dajte gotovinu pre završetka.'],
+  'For external payments, confirm the transfer in that system as well.': ['Controleer externe betalingen ook in het betreffende systeem.', 'Для внешних оплат проверьте перевод и в соответствующей системе.', 'Tashqi to‘lovlarda pul o‘tkazilishini o‘sha tizimda ham tekshiring.', 'Przy płatnościach zewnętrznych potwierdź przelew także w tamtym systemie.', 'Pentru plățile externe, confirmați transferul și în sistemul respectiv.', 'Za spoljna plaćanja potvrdite prenos i u tom sistemu.'],
+  'The refund breakdown could not be confirmed. Check the payment records.': ['De verdeling kon niet worden bevestigd. Controleer de betalingen.', 'Не удалось подтвердить распределение возврата. Проверьте платежи.', 'Qaytarish taqsimoti tasdiqlanmadi. To‘lov yozuvlarini tekshiring.', 'Nie udało się potwierdzić podziału zwrotu. Sprawdź płatności.', 'Detalierea rambursării nu a putut fi confirmată. Verificați plățile.', 'Raspodela povraćaja nije potvrđena. Proverite evidenciju plaćanja.'],
 };
 export function translate(language: PosLanguage, tr: string, english: string): string {
   if (language === 'tr') return tr;

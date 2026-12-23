@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Ticket } from '../../../lib/pos';
+import { refundDestination, refundPreview } from './refundPreview';
+import type { Ticket, TicketPayment } from '../../../lib/pos';
 import { RefundDialog } from './RefundDialog';
 
 const ticket = { number: 12, total: 1500, refundableTotal: 0, lines: [], refunds: [] } as unknown as Ticket;
@@ -22,5 +23,51 @@ describe('iade denemeleri', () => {
     render(<RefundDialog ticket={{ ...ticket, refundableTotal: 1500, refundAttempts: [{ id: 'a', seq: 1, amount: 1500, status: 'FAILED' }] }} reasons={[]} onSubmit={vi.fn()} onClose={() => {}} />);
     expect(screen.getByText(/iade cihaz tarafından reddedildi/)).toHaveTextContent('₺15,00');
     expect(screen.getByRole('button', { name: /İade et/ })).toBeEnabled();
+  });
+});
+
+describe('İade dağılımı', () => {
+  const cash = { id: 'a', kind: 'CASH', amount: 10000, refundedAmount: 0, status: 'SUCCESS', createdAt: '2026-12-22T12:00:00Z' } as TicketPayment;
+  const card = { ...cash, id: 'b', kind: 'CARD', amount: 6000, refundedAmount: 1000, source: 'TERMINAL', cardLast4: '1234', createdAt: '2026-12-22T12:02:00Z' } as TicketPayment;
+  const mixed = { ...ticket, total: 16000, refundedTotal: 1000, refundableTotal: 15000, payments: [card, cash] };
+  it('tam ve kısmi iade arasında dağılımı yeniden hesaplar, seçim ödeme göndermez', async () => {
+    const submit = vi.fn();
+    render(<RefundDialog ticket={{ ...mixed, lines: [{ id: 'food', name: 'Tost', quantity: 1, total: 7000 } as Ticket['lines'][number]] }} reasons={['Hata']} onSubmit={submit} onClose={() => {}} />);
+    const preview = () => screen.getByRole('region', { name: 'İade dağılımı' });
+    expect(preview()).toHaveTextContent('Nakit₺100,00');
+    expect(preview()).toHaveTextContent('Kart •••• 1234₺50,00');
+    expect(preview()).toHaveTextContent('Cihaz onayını bekleyin');
+    await userEvent.click(screen.getByRole('button', { name: 'Kalem seç' }));
+    expect(screen.queryByRole('region', { name: 'İade dağılımı' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Tost iade adedi artır' }));
+    expect(preview()).toHaveTextContent('Kart •••• 1234₺50,00Nakit₺20,00');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('ödeme sırasını tarihten alır, tahsil edilmeyen satırları atlar', () => {
+    const ignored: TicketPayment[] = [{ ...cash, kind: 'STAFF_POINTS' }, { ...cash, kind: 'UNPAID' }, { ...cash, status: 'VOIDED' }, { ...cash, status: 'PENDING' }];
+    expect(refundPreview({ ...mixed, payments: [...ignored, card, cash] }, 5001)).toEqual([{ payment: card, amount: 5000 }, { payment: cash, amount: 1 }]);
+    expect(refundPreview(mixed, 1)).toEqual([{ payment: card, amount: 1 }]);
+  });
+
+  it('belirsiz sıra, eksik tahsilat, ödül veya bozuk kuruş için dağılım uydurmaz', () => {
+    for (const row of [{ ...card, createdAt: cash.createdAt }, { ...card, createdAt: '' }, { ...card, kind: 'LOYALTY' as const }, { ...card, amount: 1.5 }, { ...card, refundedAmount: -1 }, { ...card, id: cash.id }]) {
+      expect(refundPreview({ ...mixed, payments: [row, cash] }, 5000)).toBeNull();
+    }
+    expect(refundPreview({ ...mixed, payments: [cash] }, 5000)).toBeNull();
+    expect(refundPreview(mixed, 15001)).toBeNull();
+    expect(refundPreview({ ...mixed, payments: [cash, { ...card, kind: 'LOYALTY' }] }, 15000)).toHaveLength(2);
+  });
+
+  it('yalnız son dört haneyi gösterir, cari ve QR iadelerini ayırır', () => {
+    expect(refundDestination({ ...card, cardLast4: '12345678' })).toBe('Kart');
+    expect(refundDestination({ ...card, source: 'QR' })).toBe('Banka QR');
+    expect(refundDestination({ ...card, kind: 'ACCOUNT', partyName: 'Deniz' })).toBe('Cari hesap · Deniz');
+  });
+
+  it('manuel kartta otomatik aktarım sözü vermez', () => {
+    render(<RefundDialog ticket={{ ...mixed, payments: [cash, { ...card, source: 'MANUAL' }] }} reasons={[]} onSubmit={vi.fn()} onClose={() => {}} />);
+    expect(screen.getByText(/ayrıca doğrulayın/)).toBeVisible();
+    expect(screen.queryByText(/Cihaz onayını/)).toBeNull();
   });
 });

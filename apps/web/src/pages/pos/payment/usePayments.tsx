@@ -18,9 +18,10 @@ import { payDirectly } from '../../../lib/posD1a';
 import { fmtMoney } from '../../../lib/format';
 import type { PayMode, TerminalHome, Ticket, TicketCommand, TicketLine, TicketPayment } from '../../../lib/pos';
 import type { PosSettingsValues } from '../../../lib/posFloor';
-import type { ApprovalAction, ApprovalRequest, TerminalOps } from '../../../lib/posTicketOps';
+import { type ApprovalAction, type ApprovalRequest, errorCode, type TerminalOps } from '../../../lib/posTicketOps';
 import { type PayConfirm, PaymentDialog, type PayStep } from '../PaymentDialog';
 import { conflictTicket, type PosApi } from '../posApi';
+import { useLanguage } from '../terminalLanguage';
 import { AccountPicker } from './AccountPicker';
 import { AccountsScreen } from './AccountsScreen';
 import { sendDirect } from './directCommand';
@@ -47,6 +48,7 @@ import {
 import { PendingPayments } from './PendingPayments';
 import { ReasonPrompt, reasonsFor } from './ReasonPrompt';
 import { RefundDialog, type RefundInput } from './RefundDialog';
+import { pointsSplit } from './refundPreview';
 import { StaffPurchase } from './StaffPurchase';
 import { TerminalWait } from './TerminalWait';
 import { UnpaidDialog } from './UnpaidDialog';
@@ -703,6 +705,25 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
     onClose(): void;
   }) {
   const approval = useApproval(api);
+  const { t } = useLanguage();
+  // Listedeki adisyon eski olabilir: iade tutarı güncel hesapla gösterilir.
+  const [fresh, setFresh] = useState<Ticket | null>(null);
+  const current = fresh?.id === sp.ticket.id ? fresh : sp.ticket;
+  const loadPreview = useMemo(() => api.refundPreview && (async (id: string, body: Parameters<PosApi['refundPreview']>[1]) => {
+    const reread = async (stale: (now: Ticket) => boolean) => {
+      const now = await api.getTicket(id).catch(() => null);
+      if (now && stale(now)) setFresh(now);
+    };
+    const waits = (x: Ticket) => (x.refundAttempts ?? []).filter((a) => a.status === 'PENDING').length;
+    try {
+      const res = await api.refundPreview(id, body);
+      if ((res as { version?: number } | null)?.version !== current.version) await reread((now) => now.version !== current.version);
+      return res;
+    } catch (err) {
+      await reread((now) => now.version !== current.version || waits(now) !== waits(current));
+      throw err;
+    }
+  }), [api, current]);
   const reasonsOps = ops as unknown as { reasons?: Record<string, { name: string }[] | undefined> } | null;
   const hint = (has: boolean) => (has ? null : 'Yetkiniz yok: yönetici onayı gerekir.');
   // ---- Kapanmış adisyon: iade, yeniden açma ----
@@ -722,20 +743,26 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
 
   let specialLayer: ReactNode;
   if (sp.kind === 'refund') {
-    const tk = sp.ticket;
+    const tk = current;
     specialLayer = (
       <RefundDialog
         ticket={tk}
+        loadPreview={loadPreview}
         reasons={reasonsFor(reasonsOps, 'REFUND')}
         hint={hint(can.refund)}
         onClose={onClose}
-        onSubmit={async (v: RefundInput) => {
-          const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', tk.total);
+        onSubmit={async (v: RefundInput, confirmed) => {
+          const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', confirmed).catch(async (err) => {
+            // Cihaz sonucu bekliyor: hesap yeniden okunur, pencere bekleyen iadeyi gösterir.
+            if (errorCode(err) === 'POS_REFUND_PENDING') await api.getTicket(tk.id).then(setFresh).catch(() => undefined);
+            throw err;
+          });
           if (!res) return;
           onClose();
           onRefunded?.(res);
           const amount = (res.refundedTotal ?? 0) - (tk.refundedTotal ?? 0);
-          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)})` : ''}.` });
+          const split = pointsSplit((res.refunds ?? []).at(-1)?.payments ?? []);
+          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)}${split ? ', ' + t('puan dahil', 'points included') : ''})` : ''}.${split ? ` ${t('Müşteriye verilecek nakit', 'Cash to give the customer')}: ${fmtMoney(split.cash)}.` : ''}` });
         }}
       />
     );
