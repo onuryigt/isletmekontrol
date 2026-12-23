@@ -37,13 +37,29 @@ function LateNotice({ canReport }: { canReport: boolean }) {
   </>;
 }
 
-/** Vazgeçilen işlemin tutarı, yenisi girilirken görünür kalır. */
-export function AbandonedCash({ label, canReport, dismiss }: { label: string; canReport: boolean; dismiss(): void }) {
+/** Vazgeçilen ya da önceki kasaya yazılmamış işlemin tutarı, yenisi girilirken görünür kalır. */
+export function AbandonedCash({ label, past, canReport, dismiss }: { label: string; past?: boolean; canReport: boolean; dismiss(): void }) {
   const { t } = useLanguage();
-  return <Alert severity="warning" onClose={dismiss} aria-label={t('Vazgeçilen işlem', 'Cancelled transaction')}
+  const title = past ? t('Kaydedilmemiş işlem', 'Unsaved transaction') : t('Vazgeçilen işlem', 'Cancelled transaction');
+  return <Alert severity="warning" onClose={dismiss} aria-label={title}
     sx={{ mb: 1, '& .MuiAlert-action .MuiIconButton-root': { minWidth: 48, ...touch } }}>
-    <b>{t('Vazgeçilen işlem', 'Cancelled transaction')}{label && ' · ' + label}</b>
+    <b>{title}{label && ' · ' + label}</b>
     <LateNotice canReport={canReport}/>
+  </Alert>;
+}
+
+/** Kasa kapanıp açılınca sonucu bilinmeyen işlem kaybolmaz. Yalnız sorulur, yeni kasaya gönderilmez ve orayı kilitlemez. */
+export function PastCash({ label, check }: { label: string; check(): void }) {
+  const { t } = useLanguage();
+  return <Alert severity="warning" aria-label={t('Önceki kasadaki işlem', 'Transaction from the previous register session')}
+    sx={{ mb: 1, '& .MuiAlert-message': { width: '100%', py: 0 } }}>
+    <Box role="group" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
+      <Box sx={{ flex: '1 1 140px' }}>
+        {t('Önceki kasadaki işlemin sonucu bilinmiyor.', 'A transaction from the previous register session is unconfirmed.')}
+        <Typography fontWeight={700}>{label}</Typography>
+      </Box>
+      <Button sx={touch} onClick={check}>{t('Sonucu öğren', 'Check result')}</Button>
+    </Box>
   </Alert>;
 }
 

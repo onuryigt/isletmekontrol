@@ -53,6 +53,22 @@ export function cashAmount(value: string) {
   return amount && /^\d{1,10}$/.test(amount) ? Number(amount) : undefined;
 }
 
+/**
+ * Kasa değişince bu kişinin önceki kasada sonucu bilinmeyen işlemi. `prefix` kişiyi ve
+ * kasayı taşır. Açılış aranmaz: kasanın açılıp açılmadığı zaten görünür.
+ */
+export function pastCash(api: PosApi, prefix: string, current: string) {
+  const local = attempts.get(api);
+  const keys = new Set(local?.keys());
+  try { for (let i = 0; i < sessionStorage.length; i++) keys.add(sessionStorage.key(i)!); } catch { /* Bellekteki kayıtlar yeter. */ }
+  for (const key of keys) {
+    if (key === current || !key.startsWith(prefix)) continue;
+    const value = readCash(api, key);
+    if (cashRequestId(value) && !value.startsWith('OPEN|')) return { key, value };
+  }
+  return undefined;
+}
+
 export async function cashAttempt(action: string, body: object, previous: string) {
   const data = JSON.stringify(body, (key, value) => key === 'approval' ? undefined : value);
   let digest = '';

@@ -363,6 +363,75 @@ describe('işlemin kasa oturumu', () => {
     fireEvent.click(screen.getByText('Sonucu öğren'));
     expect(await screen.findByText(/Kayıt bulundu .* Önceki kasaya yazıldı/)).toBeVisible();
   });
+
+  describe('sonucu bilinmeyen işlem varken kasa kapanıp yeniden açılır', () => {
+    async function loseThenReopen(changes: Partial<State> = {}) {
+      const controls = setup('cash', opened);
+      await screen.findByLabelText('Tutar (₺)');
+      controls.server.answer = lost;
+      await move();
+      await screen.findByText('Sonucu öğren');
+      controls.server.answer = { ok: true };
+      controls.server.state = { ...controls.server.state, session: { ...base.session!, id: 's2' }, ...changes };
+      return controls;
+    }
+    const past = () => screen.findByRole('alert', { name: 'Önceki kasadaki işlem' });
+
+    it.each(['yenileme', 'sayfa yenileme'])('%s bekleyen işlemi sessizce düşürmez', async way => {
+      const controls = await loseThenReopen();
+      if (way === 'yenileme') fireEvent.click(screen.getByText('Yenile'));
+      else { controls.view.unmount(); controls.reload(); }
+      expect(await past()).toHaveTextContent(/sonucu bilinmiyor.*Para girişi · ₺10,00/);
+      await ready();
+      fireEvent.click(screen.getByText('Sonucu öğren'));
+      const unsaved = await screen.findByRole('alert', { name: 'Kaydedilmemiş işlem' });
+      expect(unsaved).toHaveTextContent('Para girişi · ₺10,00');
+      expect(unsaved).toHaveTextContent(/ikinci kez yazmayın/);
+      expect(screen.queryByText('Sonucu öğren')).toBeNull();
+      expect(sessionStorage.length).toBe(0);
+      expect(controls.post).toHaveBeenCalledOnce();
+    });
+
+    it('önceki kasaya yazılmışsa bunu söyler, yeni kasadaki yazıyı silmez', async () => {
+      const controls = await loseThenReopen();
+      fireEvent.click(screen.getByText('Yenile'));
+      await past();
+      await ready();
+      fireEvent.change(screen.getByLabelText('Tutar (₺)'), { target: { value: '7' } });
+      controls.server.lookup = { recorded: true, kind: 'IN', amount: 1000, createdAt: at, sessionId: 's' };
+      fireEvent.click(screen.getByText('Sonucu öğren'));
+      expect(await screen.findByText(/Kayıt bulundu .* Önceki kasaya yazıldı/)).toBeVisible();
+      expect(screen.getByLabelText('Tutar (₺)')).toHaveValue('7');
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it('sorgu yanıtsız kalırsa uyarı durur, yeni kasada işlem yapılabilir', async () => {
+      const controls = await loseThenReopen();
+      fireEvent.click(screen.getByText('Yenile'));
+      await past();
+      await ready();
+      controls.server.lookup = new TypeError('lost');
+      fireEvent.click(screen.getByText('Sonucu öğren'));
+      await waitFor(() => expect(lookups(controls)).toHaveLength(1));
+      await ready();
+      expect(await past()).toBeVisible();
+      await move();
+      expect(await screen.findByText('Kasa hareketi kaydedildi.')).toBeVisible();
+      expect(controls.post.mock.calls[1][1].sessionId).toBe('s2');
+      expect(controls.post.mock.calls[1][1].clientRequestId).not.toBe(controls.post.mock.calls[0][1].clientRequestId);
+      expect(await past()).toBeVisible();
+    });
+
+    it('kasa kapalıyken de görünür; sorgu bilmeyen sunucuda gösterilmez', async () => {
+      const controls = await loseThenReopen({ session: null });
+      fireEvent.click(screen.getByText('Yenile'));
+      expect(await past()).toBeVisible();
+      controls.server.state = { ...controls.server.state, acceptsRequestId: undefined };
+      await ready();
+      fireEvent.click(screen.getByText('Yenile'));
+      await waitFor(() => expect(screen.queryByRole('alert', { name: 'Önceki kasadaki işlem' })).toBeNull());
+    });
+  });
 });
 
 it('bekleyen işlem metinleri altı dilde vardır', () => {

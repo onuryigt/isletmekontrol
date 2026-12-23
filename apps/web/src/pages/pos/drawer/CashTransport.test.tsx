@@ -84,24 +84,27 @@ it('aşağı kaydırılan gider formunda belirsizliği ve sonucu başa getirir',
   await waitFor(() => expect(content.scrollTop).toBe(0));
 });
 
-it('aynı cihazda bekleyen gideri yalnız ilk görevli ve aynı kasa oturumu görür', async () => {
+it('bekleyen gideri yalnız ilk görevli görür; kasa oturumu değiştiyse yeni kasanın işlemi sayılmaz, önceki kasadaki işlem diye görünür', async () => {
   const { routes, server, view, mount } = await start(() => { throw new TypeError('lost'); });
   view.unmount();
   const original = routes['GET /pos/day-end'] as { session: { id: string } };
-  for (const [member, change] of [
-    ['other', {}], ['u', { id: 'another' }], ['u', { day: '2026-01-03' }],
-    ['u', { session: { ...original.session, id: 'other' } }],
-    ['u', { session: { ...original.session, cashierId: 'other' } }],
+  for (const [member, change, past] of [
+    ['other', {}, false], ['u', { id: 'another' }, false], ['u', { day: '2026-01-03' }, true],
+    ['u', { session: { ...original.session, id: 'other' } }, true],
+    ['u', { session: { ...original.session, cashierId: 'other' } }, true],
   ] as const) {
     routes['GET /pos/day-end'] = { ...original, ...change };
     const other = mount(member);
     await screen.findByText('Sarf');
-    expect(screen.queryByText('Sonucu öğren')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Bekleyen işlem' })).toBeNull();
+    expect(screen.queryAllByRole('alert', { name: 'Önceki kasadaki işlem' })).toHaveLength(past ? 1 : 0);
+    expect(screen.queryAllByText('Sonucu öğren')).toHaveLength(past ? 1 : 0);
     other.unmount();
   }
   routes['GET /pos/day-end'] = original;
   mount();
   expect(await screen.findByText('Sonucu öğren')).toBeVisible();
+  expect(screen.getByRole('group', { name: 'Bekleyen işlem' })).toBeVisible();
   expect(server.calls.filter(c => c.method === 'POST')).toHaveLength(1);
 });
 

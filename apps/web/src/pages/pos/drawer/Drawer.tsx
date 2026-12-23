@@ -1,5 +1,5 @@
-import { cashAttempt, cashRequestId, keepDraft, readCash, readDraft, writeCash, type CashAction, type CashBody } from './pendingCash';
-import { AbandonedCash, cashKind, cashLabel, PendingCash, useAlertFocus } from './PendingCash';
+import { cashAttempt, cashRequestId, keepDraft, pastCash, readCash, readDraft, writeCash, type CashAction, type CashBody } from './pendingCash';
+import { AbandonedCash, cashKind, cashLabel, PastCash, PendingCash, useAlertFocus } from './PendingCash';
 import { useCloseGuard } from './useCloseGuard';
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -218,18 +218,20 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const path = '/drawers/' + state?.id;
   const scope = JSON.stringify([memberId, path, state?.day, state?.session?.id, state?.session?.cashierId]);
   const marker = 'pos.cash.pending.' + scope;
+  const ownPrefix = 'pos.cash.pending.' + JSON.stringify([memberId, path]).slice(0, -1) + ',';
   const [pending, setPending] = useState('');
   const contentRef = useRef<HTMLDivElement>(null);
   const [missing, setMissing] = useState(false);
-  const [abandoned, setAbandoned] = useState<{ label: string }>();
+  const [abandoned, setAbandoned] = useState<{ label: string; past?: boolean }>();
+  const [past, setPast] = useState<{ key: string; value: string }>();
   const pendingFocus = useAlertFocus(busy);
   const lookupId = state?.acceptsRequestId === true ? cashRequestId(pending) : undefined;
   useEffect(() => {
-    if (!pending) return;
+    if (!pending && !past) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [pending]);
+  }, [pending, past]);
   // Yatay telefonda kaydet düğmesine kadar kaydırılmış form, sonucu gizlemesin.
   useLayoutEffect(() => {
     if (!busy && (pending || notice || error) && contentRef.current) contentRef.current.scrollTop = 0;
@@ -239,8 +241,9 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     setMissing(false);
     setAbandoned(undefined);
     setPending(readCash(api, marker));
+    setPast(pastCash(api, ownPrefix, marker));
     setReview(false);
-  }, [api, marker]);
+  }, [api, marker, ownPrefix]);
   function mark(value: string) {
     setMissing(false);
     setPending(value);
@@ -332,11 +335,33 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     setMove('IN');
     if (!state?.session) set('opening', decimal(state?.suggested ?? 0));
   };
+  const askServer = async (value: string) => {
+    const result = await api.drawer.get<{ recorded: false } | { recorded: true; kind: string; amount: number | null; createdAt: string; sessionId?: string | null }>(
+      '/drawers/requests/' + cashRequestId(value));
+    if (result.recorded !== false && (result.recorded !== true || result.kind !== value.split('|')[0] ||
+      typeof result.createdAt !== 'string' || !Number.isFinite(Date.parse(result.createdAt)) ||
+      (result.amount !== null && !Number.isSafeInteger(result.amount)))) {
+      throw new Error(t('Kayıt doğrulanamadı.', 'Could not verify the record.'));
+    }
+    return result;
+  };
+  const foundText = (result: { kind: string; amount: number | null; createdAt: string }) => [t('Kayıt bulundu','Record found'), cashKind(result.kind, t),
+    result.amount === null ? '' : countMoney(result.amount, state?.currency),
+    localInput(result.createdAt, state!.timezone).replace('T', ' ')].filter(Boolean).join(' · ');
+  const previousTill = () => ' · ' + t('Önceki kasaya yazıldı', 'Saved to the previous register session');
+  const checkPast = async () => {
+    if (!past || !state) return;
+    const result = await askServer(past.value);
+    if (!currentCashier()) return;
+    writeCash(api, past.key, '');
+    setPast(pastCash(api, ownPrefix, marker));
+    if (result.recorded === false) setAbandoned({ label: cashLabel(past.value, state.currency, t), past: true });
+    else setNotice(foundText(result) + (result.sessionId && result.sessionId !== state.session?.id ? previousTill() : ''));
+  };
   const checkResult = async (abandon = false) => {
     if (!lookupId || !state) return;
     setMissing(false);
-    const result = await api.drawer.get<{ recorded: false } | { recorded: true; kind: string; amount: number | null; createdAt: string; sessionId?: string | null }>(
-      '/drawers/requests/' + lookupId);
+    const result = await askServer(pending);
     if (!currentCashier()) return;
     if (result.recorded === false && abandon) {
       // Formdaki yeni tutar kalır, sonraki kayıt yeni kimlikle gider.
@@ -350,21 +375,14 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       setReview(false);
       return;
     }
-    if (result.recorded !== true || result.kind !== pending.split('|')[0] ||
-      typeof result.createdAt !== 'string' || !Number.isFinite(Date.parse(result.createdAt)) ||
-      (result.amount !== null && !Number.isSafeInteger(result.amount))) {
-      throw new Error(t('Kayıt doğrulanamadı.', 'Could not verify the record.'));
-    }
-    const details = [t('Kayıt bulundu','Record found'), cashKind(result.kind, t),
-      result.amount === null ? '' : countMoney(result.amount, state.currency),
-      localInput(result.createdAt, state.timezone).replace('T', ' ')].filter(Boolean).join(' · ');
+    const details = foundText(result);
     finishReview();
     setNotice(details);
     if (result.kind === 'HANDOVER') return lock();
     try {
       const fresh = await refresh();
       if (result.sessionId && result.sessionId !== fresh.session?.id) {
-        setNotice(details + ' · ' + t('Önceki kasaya yazıldı', 'Saved to the previous register session'));
+        setNotice(details + previousTill());
       }
     }
     catch { throw new Error(t('Kayıt doğrulandı. Güncel liste için Yenile’ye basın.', 'Record confirmed. Tap Refresh for the current list.')); }
@@ -582,7 +600,9 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
           history={() => { pendingFocus.hold(); void run(checkHistory); }}
           retry={() => { pendingFocus.hold(); void run(retryPending); }}
           abandon={() => { pendingFocus.hold(); void run(() => checkResult(true)); }}/>}
-        {abandoned && <AbandonedCash label={abandoned.label} canReport={!!state?.canReport} dismiss={() => setAbandoned(undefined)}/>}
+        {past && !busy && state?.acceptsRequestId === true && <PastCash label={cashLabel(past.value, state.currency, t)}
+          check={() => { pendingFocus.hold(); void run(checkPast); }}/>}
+        {abandoned && <AbandonedCash label={abandoned.label} past={abandoned.past} canReport={!!state?.canReport} dismiss={() => setAbandoned(undefined)}/>}
       </Box>
       {expired && <Alert severity="warning">{t('Kasanın süresi doldu. Nakit almak için gün sonunu tamamlayıp yeni kasa açın.', 'Register expired. Close the day and open a new register before taking cash.')}</Alert>}
       {busy && <CircularProgress size={24}/>}
