@@ -3,6 +3,14 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Beklenen nakit': 'النقد المتوقع',
+  'Fark': 'الفرق',
+  'Ara sayım': 'جرد مرحلي',
+  '1–48 saat. Boş bırakırsanız yalnızca iş günü bitince uyarı verilir.': 'من ساعة إلى 48 ساعة. اتركه فارغًا للتنبيه عند نهاية يوم العمل فقط.',
+  'Açık kasa uyarısı (saat)': 'تنبيه الصندوق المفتوح (بالساعات)',
+  'Kasa açık kalma süresini aştı.': 'تجاوز الصندوق مدة الفتح المحددة.',
+  'Kasa önceki iş gününden açık kaldı.': 'لا يزال الصندوق مفتوحًا منذ يوم العمل السابق.',
+  '{n} kasa en az {saat} saattir açık': 'عدد الصناديق المفتوحة منذ {saat} ساعة على الأقل: {n}',
   ' · {limitMinutes} dakikayı geçti': ' · تم تجاوز {limitMinutes} دقيقة',
   ' · {seatsLeft} yer kaldı': ' · بقي {seatsLeft} مقعدًا',
   ' · Günlük hak kullanıldı': ' · تم استخدام الحد اليومي',

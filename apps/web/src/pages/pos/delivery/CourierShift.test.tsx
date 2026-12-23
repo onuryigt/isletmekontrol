@@ -103,3 +103,14 @@ it('son anda gelen tahsilatı yeni onay olmadan devretmez', async () => {
   fireEvent.click(within(again).getByText(confirm));
   await waitFor(() => expect(post).toHaveBeenLastCalledWith('/shift/close', { membershipId: 'm', shiftId: 'v', expectedCash: 17000 }));
 });
+
+it.each([{ cash: null }, { cash: 17000 }, { id: 'v2' }, { active: 1 }])('ekran yenilenince eski onayı ve tutarı kaldırır (%j)', async change => {
+  const { get, post } = start();
+  const dialog = await review();
+  expect(dialog).toHaveTextContent('₺150,50');
+  get.mockResolvedValue({ ...board, couriers: [{ ...shift, ...change }] });
+  fireEvent.click(screen.getByText('Yenile'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  if ('cash' in change) expect(screen.queryByText(/₺150,50/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});

@@ -21,6 +21,15 @@ function current(b: Board, id: string) {
   return b.couriers.find(c => c.membershipId === id && !c.closedAt);
 }
 
+function matches(board: Board, selection: Selection, member: string) {
+  const { person, shift } = selection;
+  const id = person.membershipId;
+  const updated = current(board, id);
+  return board.branch.assign && (board.canManage || id === member) &&
+    board.staff.some(m => m.membershipId === id && m.name === person.name) &&
+    updated?.id === shift?.id && updated?.cash === shift?.cash && (!updated || canClose(updated));
+}
+
 export function CourierShifts({ board, api, courier, membershipId, visible, stale, onFatal, readLatest }: Props) {
   const [review, setReview] = useState<Selection>();
   const [busy, setBusy] = useState(false);
@@ -31,6 +40,12 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
     setReview(undefined);
     return () => { session.current++; };
   }, [api, visible, courier, membershipId]);
+  // Periyodik yenileme açık onayı da geçersiz kılar. Eski tutarı ekranda bırakma.
+  useLayoutEffect(() => {
+    if (!review || (matches(board, review, membershipId) && !stale)) return;
+    setReview(undefined);
+    if (!busy && !stale) setWarning(changed);
+  }, [board, review, membershipId, stale, busy]);
   if (!visible) return null;
 
   async function submit({ person, shift }: Selection) {
@@ -47,10 +62,7 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
         return;
       }
       const id = person.membershipId;
-      const updated = current(latest, id);
-      if (!latest.branch.assign || (!latest.canManage && id !== membershipId) ||
-        !latest.staff.some(m => m.membershipId === id && m.name === person.name) ||
-        updated?.id !== shift?.id || updated?.cash !== shift?.cash || (updated && !canClose(updated))) {
+      if (!matches(latest, { person, shift }, membershipId)) {
         setWarning(changed);
         return;
       }
