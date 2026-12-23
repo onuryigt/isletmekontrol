@@ -372,8 +372,7 @@ export class DrawerService {
     const earlier = body.id && pin && (key || body.sessionId) ? await this.db.run(ctx, async tx => {
       if (body.sessionId) await lock(tx, ctx.branchId);
       const saved = await repeat(tx);
-      const open = !saved && body.sessionId ? await active(tx, ctx.branchId) : null;
-      if (open && await canPayHere(tx, ctx)) sameSession(open, body.sessionId);
+      if (!saved && body.sessionId) await this.current(tx, ctx, id, body.sessionId);
       return saved;
     }) : null;
     if (earlier) return earlier;
