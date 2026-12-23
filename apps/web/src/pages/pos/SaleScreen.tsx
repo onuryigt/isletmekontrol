@@ -96,8 +96,8 @@ type ChoiceResult = SelectionPayload & { note: string | null; quantity: number; 
 let dialogSeq = 0;
 
 const OPEN_POLL_MS = 30_000;
-/** Canlı değişiklikten sonra liste en geç bu sürede tazelenir (art arda değişiklikler tek okumada birleşir). */
-const OPEN_LIVE_MS = 1_000;
+/** Canlı değişiklikten sonra liste bu kadar sonra tazelenir (salon ekranı gibi); art arda değişiklikler tek okumada birleşir. */
+const OPEN_LIVE_MS = 120;
 /** Adisyon yokken kalem listesi: her çizimde yeni dizi olmasın (ürün ızgarası `memo`su için). */
 const NO_LINES: ViewLine[] = [];
 
