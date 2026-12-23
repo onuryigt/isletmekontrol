@@ -242,17 +242,20 @@ export function useLease(
       // Yanıt beklerken ekran kapanırsa temizleme ikinci bir istek yollamasın.
       const beforeRelease = held.current;
       held.current = null;
-      const saved = await unlock(api, editor).catch(err => {
+      const same = () => current.current === editor && generation.current === request;
+      let saved: Awaited<ReturnType<PosApi['unlock']>>;
+      try {
+        saved = await unlock(api, editor);
+        // Sunucu kilidi bırakmadıysa sipariş gitmemiştir; sonraki deneme yine istek göndermeli.
+        if (!saved.released) throw new ApiError(409, 'Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'POS_ORDER_NOT_SAVED');
+      } catch (err) {
         // Yenilemeden önce çıkılırsa bu ekranın kendi kilidini bırakabilmesini sağla.
         // Devralınmış ya da değişmiş bir oturumun kilidine dokunma.
-        if (current.current === editor && generation.current === request && !lockedReason(err)) {
-          held.current = beforeRelease;
-        }
+        if (same() && !lockedReason(err)) held.current = beforeRelease;
         throw err;
-      });
-      if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
-      if (current.current !== editor || request !== generation.current) throw new ApiError(409, 'Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'POS_LEASE_CHANGED');
-      editor.phase = 'released';
+      }
+      // Sipariş kayda geçti: ekran bu arada kapandıysa da sonuç başarılıdır, yalnız oturuma dokunulmaz.
+      editor.phase = same() ? 'released' : 'editing';
       return saved.ticket;
     } catch (err) {
       editor.phase = 'editing';

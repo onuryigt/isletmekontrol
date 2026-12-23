@@ -249,6 +249,13 @@ export function SaleScreen({
   const refreshing = useRef('');
   const serverRef = useRef(ticket.server);
   serverRef.current = ticket.server;
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
+  // Geç gelen yanıt, kapanmış ekranda ya da başka adisyona geçilmişken yönlendirme yapmasın.
+  const stillOn = (id: string) => openRef.current && serverRef.current?.id === id;
   const busyRef = useRef(ticket.busy);
   busyRef.current = ticket.busy;
   useEffect(
@@ -403,10 +410,13 @@ export function SaleScreen({
         setNotice({ severity: 'warning', text: err instanceof ApiError ? err.message : tr('Adisyonu başka biri düzenliyor.', 'Another user is editing this ticket.') });
         return;
       }
+      const code = errorCode(err);
+      if (code === 'POS_LEASE_CHANGED') return setNotice({ severity: 'warning', text: tr('Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'Sending stopped. Reopen the ticket and check which items were sent.') });
+      if (code === 'POS_ORDER_NOT_SAVED') return setNotice({ severity: 'error', text: tr('Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'The order was not saved. Reopen the ticket.') });
       if (conflictTicket(err)) setNotice({ severity: 'warning', text: err instanceof ApiError ? err.message : tr('Adisyon güncellendi.', 'Ticket updated.') });
       else setNotice({ severity: 'error', text: errorText(err) });
     },
-    [onFatal, lease],
+    [onFatal, lease, tr],
   );
 
   const send = useCallback((cmd: TicketCommand) => ticket.run(cmd), [ticket]);
@@ -1328,8 +1338,9 @@ export function SaleScreen({
     // Kesikken taslaklar kalıcı kuyrukta kalır. Sunucudan onay ya da silme istenmez.
     if (!online || readOnly || !ticket.server) return next();
     if (basket.length) return setLeave({ next, id: ticket.server.id, version: ticket.server.version });
+    const id = ticket.server.id;
     setSending(true);
-    void lease.release().then(next, fail).finally(() => setSending(false));
+    void lease.release().then(() => { if (stillOn(id)) next(); }, fail).finally(() => setSending(false));
   }
 
   async function decideLeave(discard: boolean) {
@@ -1346,7 +1357,7 @@ export function SaleScreen({
         for (const line of basket) await send({ type: 'REMOVE_LINE', lineId: line.id });
       }
       await lease.sendOrder(leave.id);
-      leave.next();
+      if (stillOn(leave.id)) leave.next();
     } catch (err) { fail(err); }
     finally {
       opsCtl.suppressRemoveUndo(false);
@@ -1513,10 +1524,13 @@ export function SaleScreen({
 
   async function sendOrder() {
     if (!ticket.server || orderBlocked || readOnly || !lines.length) return;
+    const id = ticket.server.id;
     setSending(true);
     try {
       // Kira bırakılınca sunucu taslakları kayda geçirir.
-      ticket.adopt(await lease.sendOrder(ticket.server.id));
+      const saved = await lease.sendOrder(id);
+      if (!stillOn(id)) return;
+      ticket.adopt(saved);
       if (settings.afterOrder === 'PIN') onLock();
       else if (settings.afterOrder === 'STAY' || !onFloor || !tableMode) {
         await lease.retry();

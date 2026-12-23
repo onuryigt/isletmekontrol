@@ -424,6 +424,8 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Business day": ["Bedrijfsdag", "Рабочий день", "Ish kuni", "Dzień roboczy", "Zi de lucru", "Poslovni dan"],
   "Branch": ["Vestiging", "Филиал", "Filial", "Oddział", "Locație", "Poslovnica"],
   "Couriers": ["Koeriers", "Курьеры", "Kuryerlar", "Kurierzy", "Curieri", "Kuriri"],
+  "Sending stopped. Reopen the ticket and check which items were sent.": ["Verzenden gestopt. Open de rekening opnieuw en controleer welke producten zijn verzonden.", "Отправка остановлена. Откройте счёт снова и проверьте отправленные товары.", "Yuborish to‘xtadi. Hisobni qayta ochib, yuborilgan mahsulotlarni tekshiring.", "Wysyłanie przerwane. Otwórz rachunek ponownie i sprawdź wysłane pozycje.", "Trimiterea s-a oprit. Redeschide nota și verifică produsele trimise.", "Slanje je prekinuto. Ponovo otvorite račun i proverite poslate stavke."],
+  "The order was not saved. Reopen the ticket.": ["De bestelling is niet opgeslagen. Open de rekening opnieuw.", "Заказ не сохранён. Откройте счёт снова.", "Buyurtma saqlanmadi. Hisobni qayta oching.", "Zamówienie nie zostało zapisane. Otwórz rachunek ponownie.", "Comanda nu a fost salvată. Redeschide nota.", "Porudžbina nije sačuvana. Ponovo otvorite račun."],
 };
 export function translate(language: PosLanguage, tr: string, english: string): string {
   if (language === 'tr') return tr;

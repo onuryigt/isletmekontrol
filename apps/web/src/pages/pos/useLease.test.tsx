@@ -195,6 +195,45 @@ describe('Masa kilidi · gönderme', () => {
   });
 });
 
+describe('Masa kilidi · gönderme yanıtı geç gelirse', () => {
+  /** Gönderir; bırakma yanıtı testin elinde kalır. */
+  async function pendingSend(hook: Hook) {
+    await wait(0);
+    const answer = pendingCall<{ ticket: Ticket; released: boolean }>();
+    unlock.mockReturnValueOnce(answer.promise);
+    const result = hook.result.current.sendOrder('a').then(() => 'gönderildi', (e: ApiError) => e.code);
+    await wait(SEND_WAIT);
+    return { answer, result };
+  }
+
+  it('ekran başka adisyona geçtiyse gönderilmiş sayılır, yeni adisyonun kilidine dokunulmaz', async () => {
+    const hook = mount();
+    const { answer, result } = await pendingSend(hook);
+    hook.rerender({ ticket: B });
+    await wait(0);
+    await act(async () => { answer.resolve({ ticket: A, released: true }); });
+    expect(await result).toBe('gönderildi');
+    expect(unlocks('a')).toBe(1);
+    const before = locks('b');
+    await wait(2 * RENEW);
+    expect(locks('b')).toBe(before + 2);
+    hook.unmount();
+    expect(unlocks('b')).toBe(1);
+  });
+
+  it('ekran başka adisyona geçmişken kayda geçmezse hata döner, yeni adisyonun kilidi yine bırakılır', async () => {
+    const hook = mount();
+    const { answer, result } = await pendingSend(hook);
+    hook.rerender({ ticket: B });
+    await wait(0);
+    await act(async () => { answer.resolve({ ticket: A, released: false }); });
+    expect(await result).toBe('POS_ORDER_NOT_SAVED');
+    hook.unmount();
+    expect(unlocks('b')).toBe(1);
+    expect(unlocks('a')).toBe(1);
+  });
+});
+
 describe('Masa kilidi · geç gelen yanıt', () => {
   it('ilk kilit yanıtı ekrandan çıkınca gelirse masa bir kez bırakılır', async () => {
     const answer = pendingCall<{ ticket: Ticket }>();
