@@ -112,6 +112,10 @@ describe('Büyük katalog', () => {
     await timed('fiyat dosyası ön izleme', k.api.post('/pos/menu/price-import').send({ ...biz, dryRun: true, rows: [{ row: 2, name: 'Ürün 1-1', price: '12' }] }).expect(200));
     await timed('kurulum durumu', k.api.get(`/pos/onboarding/${k.branchId}/readiness`).expect(200));
 
+    const board = (await timed('tükenenler panosu', k.api.get('/pos/branch-stock-outs/board').query({ branchId: k.branchId }).expect(200))).body.items;
+    expect(board).toHaveLength(9_001);
+    expect(board.find((i: any) => i.name === 'Ürün 1-1').groupIds).toEqual([group]);
+
     const table = await k.table();
     await k.save('/menu', { ...defaults.qr, published: true, orders: true });
     const token = (await k.api.get(k.panel).expect(200)).body.links.find((l: { id: string }) => l.id === table).url.split('#')[1];
