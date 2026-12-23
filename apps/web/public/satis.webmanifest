@@ -7,8 +7,8 @@
   "scope": "/satis",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#F3F6F5",
-  "theme_color": "#F3F6F5",
+  "background_color": "#efeeea",
+  "theme_color": "#efeeea",
   "icons": [
     {
       "src": "/icons/icon-192.png",

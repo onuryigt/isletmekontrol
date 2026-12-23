@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="connect-src 'self'; worker-src 'self'; form-action 'none'; object-src 'none'; base-uri 'none'">
-  <meta name="theme-color" content="#142c26">
+  <meta name="theme-color" content="#16262c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Deneme Kasa">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -17,28 +17,28 @@
   <title>Deneme Kasası · Karaali Pilot</title>
   <style>
     :root{--bar:44px;--app-h:calc(100dvh - var(--bar) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
-    body{margin:0;background:#142c26;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-    #test-info{font:500 14px system-ui;display:flex;align-items:center;justify-content:center;gap:12px;background:#142c26;color:#d9fff4;height:var(--bar)}
+    body{margin:0;background:#16262c;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+    #test-info{font:500 14px system-ui;display:flex;align-items:center;justify-content:center;gap:12px;background:#16262c;color:#ffffff;height:var(--bar)}
     #test-info button,#install-help button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0 10px;min-height:44px;min-width:44px}
-    #test-info #install{color:#63ffd1;font-weight:650;display:flex;align-items:center;gap:5px}
+    #test-info #install{color:#ffc233;font-weight:650;display:flex;align-items:center;gap:5px}
     #test-info #install[hidden]{display:none}
     #test-info #reset{border-left:1px solid #ffffff26}
     #root{height:var(--app-h);overflow:auto;position:relative}
-    #install-help{width:min(400px,90vw);border:none;border-radius:18px;padding:24px;font:16px/1.5 system-ui;background:#fcfdfd;color:#152922}
+    #install-help{width:min(400px,90vw);border:none;border-radius:18px;padding:24px;font:16px/1.5 system-ui;background:#ffffff;color:#16262c}
     #install-help::backdrop{background:#10191899}
     #install-help h2{margin:0;font-size:22px}
     #install-help ol{padding-left:22px}
     #install-help li{margin:8px 0}
-    #install-help p{font-size:14px;color:#435750}
-    #install-help button{width:100%;background:#142c26;color:#8cffdc;border-radius:10px;min-height:48px}
-    @media(prefers-color-scheme:dark){#install-help{background:#202927;color:#f5fffb}#install-help p{color:#c1d2ce}#install-help button{background:#56faca;color:#142c26}}
+    #install-help p{font-size:14px;color:#596468}
+    #install-help button{width:100%;background:#ffc233;color:#16262c;border-radius:10px;min-height:48px}
+    @media(prefers-color-scheme:dark){#install-help{background:#1d2a2e;color:#f1f3f3}#install-help p{color:#a5b2b6}#install-help button{background:#ffc233;color:#16262c}}
     @media(max-width:570px){#test-info{font-size:12px;gap:3px}#test-info button{padding:0 6px}.long{display:none}}
-    #modules{display:flex;align-items:center}#modules button{color:#63ffd1;font-weight:650}
+    #modules{display:flex;align-items:center}#modules button{color:#ffc233;font-weight:650}
     @media(max-width:640px){#test-info{justify-content:space-evenly}#test-info .long,#install svg{display:none}#test-info button{padding:0 4px}}
     @media(max-width:350px){#install svg{display:none}}
     @media(max-width:380px){#test-info{font-size:12px;gap:0}#test-info button{padding:0 4px}}
     @media(display-mode:standalone){#test-info #install{display:none}}
-    #test-info #setup{color:#63ffd1;font-weight:650}
+    #test-info #setup{color:#ffc233;font-weight:650}
     @media(max-width:510px){#test-info:has(#setup:not([hidden]))>span{display:none}}
     @media(max-width:365px){#test-info{gap:0}}
   </style>
