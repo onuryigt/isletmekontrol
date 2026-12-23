@@ -33,6 +33,14 @@ describe('Kasa hareketi ve gider tekrarı', () => {
     M = k.kit.terminal(k.deviceToken, await k.kit.login(k.deviceToken, k.manager.membershipId, '8642'));
   };
 
+  it('kasa durumu, isteklerin tekrar kimliği kabul ettiğini açık kasada da kapalı kasada da bildirir', async () => {
+    expect((await W.get('/pos/day-end').expect(200)).body).toMatchObject({ session: { id: sessionId }, acceptsRequestId: true });
+    const other = await pos5Setup('Kapalı kasa kafe', ['FINANCE'], false);
+    try {
+      expect((await other.W().get('/pos/day-end').expect(200)).body).toMatchObject({ session: null, acceptsRequestId: true });
+    } finally { await other.close(); }
+  });
+
   it.each([['IN', 4000], ['OUT', -2500], ['DROP', -1500]])('%s tekrarı tek hareket yazar, beklenen nakit bir kez değişir', async (kind, effect) => {
     const [cash, before] = [await inTill(), (await moves()).length];
     const body = { clientRequestId: randomUUID(), kind, amount: Math.abs(effect), reason: ' Bozuk para ' };
