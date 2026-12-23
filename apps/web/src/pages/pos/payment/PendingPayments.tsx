@@ -10,8 +10,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney, timeOf } from '../../../lib/format';
-import type { PosApi } from '../posApi';
-import { listOf, ticketOf } from './directCommand';
+import { ApiError } from '../../../api/client';
+import { isRetryable, type PosApi } from '../posApi';
+import { useLanguage } from '../terminalLanguage';
+import { ticketOf } from './directCommand';
 import { payErrorText } from './paymentModel';
 
 export interface PendingRow {
@@ -45,11 +47,15 @@ export function usePendingPayments(api: PosApi, enabled: boolean) {
   const [rows, setRows] = useState<PendingRow[] | null>(null);
   const [refunds, setRefunds] = useState<PendingRefund[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** Yanıtta ödeme ya da iade listesi yok: gelenler gösterilir, "bekleyen yok" denmez. */
+  const [partial, setPartial] = useState(false);
   const load = useCallback(async () => {
     try {
       const result = await api.pendingPayments();
-      setRows(listOf<PendingRow>(result, 'payments', 'items', 'rows'));
-      setRefunds(Array.isArray(result) ? [] : listOf<PendingRefund>(result, 'refunds'));
+      const { payments, refunds: back } = (result ?? {}) as { payments?: unknown; refunds?: unknown };
+      setRows(Array.isArray(payments) ? payments as PendingRow[] : []);
+      setRefunds(Array.isArray(back) ? back as PendingRefund[] : []);
+      setPartial(!Array.isArray(payments) || !Array.isArray(back));
       setError(null);
     } catch (err) {
       setError(payErrorText(err));
@@ -58,12 +64,14 @@ export function usePendingPayments(api: PosApi, enabled: boolean) {
   useEffect(() => {
     if (enabled) void load();
   }, [enabled, load]);
-  return { rows, refunds, error, load };
+  return { rows, refunds, partial, error, load };
 }
 
 export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: PosApi; open: boolean; onClose(): void; onOpenTicket?(ticketId: string): void }) {
   const ds = useDs();
-  const { rows, refunds, error, load } = usePendingPayments(api, open);
+  const { t } = useLanguage();
+  const { rows, refunds, partial, error, load } = usePendingPayments(api, open);
+  const unread = t('Bekleyen işlemlerin tamamı okunamadı. Yenileyin.', 'Not all pending transactions could be read. Refresh the list.');
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -79,7 +87,10 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
       else setMsg({ ok: false, text: 'Ödeme sonucu henüz doğrulanmadı.' });
       await load();
     } catch (err) {
-      setMsg({ ok: false, text: payErrorText(err) });
+      // İptal sunucuya ulaşmış olabilir: yeniden denetme, güncel listeyi göster.
+      const unknown = kind === 'cancel' && (isRetryable(err) || (err instanceof ApiError && err.status === 408));
+      setMsg({ ok: false, text: unknown ? t('İptal sonucu belli değil. Listeye bakın.', 'The cancellation result is unknown. Check the list.') : payErrorText(err) });
+      if (unknown) await load();
     } finally {
       setBusy(null);
     }
@@ -91,7 +102,7 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
         <Typography id="pos-pending-title" component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }}>
           Bekleyen ödemeler
         </Typography>
-        <Button onClick={() => void load()} sx={{ minHeight: 44 }}>Yenile</Button>
+        <Button onClick={() => void load()} sx={{ minHeight: 48 }}>Yenile</Button>
         <IconButton onClick={onClose} aria-label="Kapat">
           <CloseIcon />
         </IconButton>
@@ -102,6 +113,9 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
             {msg.text}
           </Alert>
         )}
+        {partial && !error && !!(rows?.length || refunds.length) && (
+          <Alert severity="warning" role="status" sx={{ mb: 1 }}>{unread}</Alert>
+        )}
         {error ? (
           <Alert severity="warning">{error}</Alert>
         ) : !rows ? (
@@ -110,6 +124,8 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
               <Skeleton key={i} variant="rounded" height={96} />
             ))}
           </Stack>
+        ) : partial && !rows.length && !refunds.length ? (
+          <Alert severity="warning">{unread}</Alert>
         ) : !rows.length && !refunds.length ? (
           <Typography color="text.secondary" sx={{ textAlign: 'center', py: 6 }}>
             Terminalde bekleyen ödeme veya iade yok.
@@ -138,16 +154,16 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
                   <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                     {r.status !== 'PENDING_DEVICE_VOID' && (
                       <>
-                        <Button variant="contained" onClick={() => void act(r, 'check')} disabled={!!busy} sx={{ minHeight: 44 }}>
+                        <Button variant="contained" onClick={() => void act(r, 'check')} disabled={!!busy} sx={{ minHeight: 48 }}>
                           Kontrol et
                         </Button>
-                        <Button color="error" variant="outlined" onClick={() => void act(r, 'cancel')} disabled={!!busy} sx={{ minHeight: 44 }}>
+                        <Button color="error" variant="outlined" onClick={() => void act(r, 'cancel')} disabled={!!busy} sx={{ minHeight: 48 }}>
                           İptal et
                         </Button>
                       </>
                     )}
                     {onOpenTicket && (
-                      <Button onClick={() => onOpenTicket(r.ticketId)} disabled={!!busy} sx={{ minHeight: 44 }}>
+                      <Button onClick={() => onOpenTicket(r.ticketId)} disabled={!!busy} sx={{ minHeight: 48 }}>
                         Adisyonu aç
                       </Button>
                     )}
@@ -171,7 +187,7 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
                   </Typography>
                 ))}
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', overflowWrap: 'anywhere', mt: 1 }}>İade kimliği {r.id}</Typography>
-                {onOpenTicket && <Button onClick={() => onOpenTicket(r.ticketId)} sx={{ minHeight: 44 }}>Adisyonu aç</Button>}
+                {onOpenTicket && <Button onClick={() => onOpenTicket(r.ticketId)} sx={{ minHeight: 48 }}>Adisyonu aç</Button>}
               </Box>
             ))}
           </Stack>
