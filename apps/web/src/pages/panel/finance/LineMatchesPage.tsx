@@ -34,7 +34,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatusBadge } from '../../../components/ui';
+import { filterRowSx, StatusBadge } from '../../../components/ui';
 import { EBELGE_INVALIDATE, EBELGE_PATHS, type LineMatch, matchSummary, multiplierOf, type UnmatchedLine, useLineMatches, useUnmatchedLines } from '../../../lib/ebelge';
 import { fmtDate } from '../../../lib/format';
 import { moduleOn } from '../../../lib/modules';
@@ -221,7 +221,7 @@ export function LineMatchesPage() {
           {t('Stok kartlarını görme yetkiniz olmadığı için eşleşmeleri yalnızca görüntüleyebilirsiniz.')}
         </Alert>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
         <TextField size="small" label={t('Ara')} placeholder={t('Satır, barkod, kod ya da VKN')} value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         {view === 'rules' && <FormControlLabel control={<Switch checked={archived} onChange={(e) => setParam('arsiv', e.target.checked ? '1' : '')} />} label={t('Arşivdekiler')} />}

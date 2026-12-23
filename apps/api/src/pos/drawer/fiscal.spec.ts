@@ -1,6 +1,6 @@
 import type { Tx } from '../../db/prisma.service';
 import { Actor, FiscalService } from '../edocument/fiscal.service';
-import { FiscalEnd, zNumber } from './fiscal';
+import { FiscalEnd, zLabel, zNumber } from './fiscal';
 import { receiptTotal } from './report';
 
 const from = new Date('2031-03-02T02:00:00Z');
@@ -24,16 +24,16 @@ function setup() {
     : [{ kind: 'RECEIPT', amount: 400 }]);
   const db = {
     posFiscalConfig: { findUnique: jest.fn(async () => ({ integration: 'AUTO', profiles: {} })) },
-    posFiscalDevice: { findMany: jest.fn(async () => devices), update: jest.fn(),
+    posFiscalDevice: { findMany: jest.fn(async () => devices), count: jest.fn(async () => devices.length), update: jest.fn(),
       findFirst: jest.fn(({ where }) => devices.find(d => d.id === where.id)) },
     posTicketPayment: { count: jest.fn(async () => 0) },
     posFiscalTicket: { findMany: jest.fn(async () => [{ ticketId: 'a', deviceId: '1' }, { ticketId: 'b', deviceId: '2' }]) },
-    posFiscalDocument: { create, findMany, groupBy: jest.fn(async () => devices.map(d => ({ deviceId: d.id }))),
+    posFiscalDocument: { create, findMany, count: jest.fn(async () => 3), groupBy: jest.fn(async () => devices.map(d => ({ deviceId: d.id }))),
       findUnique: jest.fn(({ where }) => create.mock.results.find(r => r.value.key === where.accountId_key.key)?.value) },
   };
   const tx = db as unknown as Tx;
   const end = new FiscalEnd(service);
-  return { db, devices, record, create, findMany, close: (actor = ctx) => end.close(tx, actor, summary),
+  return { db, service, devices, record, create, findMany, close: (actor = ctx) => end.close(tx, actor, summary),
     retry: (plan: Awaited<ReturnType<typeof end.close>>) => end.retry(tx, ctx, plan, 'terminal') };
 }
 
@@ -78,12 +78,41 @@ describe('Gün sonu ile ÖKC mutabakatı', () => {
   });
 
   it('cihaz tanımlı değilse deneme numarası vermez', async () => {
-    const { db, close, record } = setup();
+    const { db, close, retry, record } = setup();
+    db.posFiscalConfig.findUnique.mockResolvedValue({ integration: 'NONE', profiles: {} });
+    db.posFiscalDocument.count.mockResolvedValue(0);
+    const z = await close();
+    expect(z).toMatchObject({ status: 'NOT_CONFIGURED', devices: [], message: expect.any(String) });
+    expect(zNumber(z)).toBeNull();
+    expect(zLabel(z)).toBe('Cihaz yok');
+    expect(record).not.toHaveBeenCalled();
+    // Önceden Z bekliyor kalan cihazsız gün de yeniden denenince yansız duruma geçer.
+    expect(await retry({ ...z, status: 'PENDING', message: 'ÖKC eşlemesini kontrol edin.' })).toEqual(z);
+  });
+
+  it('bağlantı açık ama şubede cihaz yoksa Z beklenmez, cihaz eklenince yeniden denenir', async () => {
+    const { db, service, devices, close, retry } = setup();
+    const all = devices.splice(0);
+    db.posFiscalDocument.count.mockResolvedValue(0);
+    db.posFiscalDocument.groupBy.mockResolvedValue([]);
+    const z = await close();
+    expect(z.status).toBe('NOT_CONFIGURED');
+    const route = jest.spyOn(service, 'route').mockResolvedValue({ device: null } as never);
+    devices.push(all[0]);
+    expect(await retry(z)).toMatchObject({ status: 'PENDING', devices: [], message: 'ÖKC eşlemesini kontrol edin.' });
+    route.mockResolvedValue({ device: all[0] } as never);
+    const later = await retry(z);
+    expect(later).toMatchObject({ status: 'OK', devices: [{ deviceId: '1', expected: 1401 }] });
+    expect(later.message).toBeUndefined();
+  });
+
+  it('gün içinde mali belge kesildiyse bağlantı kapansa da Z eksiktir', async () => {
+    const { db, close, retry } = setup();
     db.posFiscalConfig.findUnique.mockResolvedValue({ integration: 'NONE', profiles: {} });
     const z = await close();
-    expect(z).toMatchObject({ status: 'PENDING', devices: [] });
-    expect(zNumber(z)).toBeNull();
-    expect(record).not.toHaveBeenCalled();
+    expect(z).toMatchObject({ status: 'PENDING', devices: [], message: 'ÖKC eşlemesini kontrol edin.' });
+    expect(zLabel(z)).toBe('Z bekliyor');
+    expect(await retry(z)).toMatchObject({ status: 'PENDING', message: 'ÖKC bağlantısını etkinleştirin.' });
   });
 
   it('üretim kipinde deneme sürücüsü belge düzenlemez', async () => {

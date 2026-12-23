@@ -1,0 +1,10 @@
+.dar-yazi{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+.dar-yazi h1{font-size:clamp(40px,4.2vw,68px)}
+.dar-yazi>img{object-position:50% 30%;max-height:820px}
+.uclu dt{font-size:21px;font-weight:450}
+.uclu dd{white-space:normal;font-size:17px;line-height:1.5;color:var(--ikinci);margin-top:8px}
+.saatler{list-style:none}
+.saatler li{display:grid;grid-template-columns:clamp(84px,9vw,140px) minmax(0,1fr);gap:20px;padding:22px 0;border-top:1px solid #cfcec7}
+.saatler li:last-child{border-bottom:1px solid #cfcec7}
+.saatler time{font-size:clamp(22px,1.9vw,28px);letter-spacing:-.02em;line-height:1.25;font-variant-numeric:tabular-nums}
+@media(max-width:899px){.dar-yazi{grid-template-columns:minmax(0,1fr)}}

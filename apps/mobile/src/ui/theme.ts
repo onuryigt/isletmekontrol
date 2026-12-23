@@ -1,49 +1,49 @@
-/** Web ve yerel uygulamadaki marka değerleri. Açık zeminde yazı rengi koyu mint. */
+/** Web panelindeki değerlerle aynı (docs/tasarim-dili.md). Safran açık zeminde yazı rengi olmaz. */
 export const brandColors = {
-  mint: '#00F5B8',
-  ink: '#062A20',
-  graphite: '#111314',
-  deepMint: '#006E51',
+  saffron: '#FFC233',
+  saffronPressed: '#EDA90C',
+  ink: '#16262C',
+  ink2: '#2D4048',
 } as const;
 
 export const colors = {
-  primary: brandColors.deepMint,
+  primary: brandColors.ink,
   primaryDark: brandColors.ink,
-  accent: brandColors.deepMint,
-  selected: '#DBF6ED',
-  bg: '#F3F6F5',
+  accent: brandColors.ink,
+  selected: '#E6E5DF',
+  bg: '#EFEEEA',
   card: '#FFFFFF',
-  text: brandColors.graphite,
-  muted: '#50615B',
-  border: '#D6E0DC',
-  inputBorder: '#71817B',
-  disabled: '#E1E9E6',
-  success: '#0F762F',
-  danger: '#B42318',
-  warning: '#8A5300',
-  info: '#1F5FBF',
-  attendance: brandColors.deepMint,
-  shift: brandColors.deepMint,
-  tasks: brandColors.deepMint,
-  leave: brandColors.deepMint,
-  notifications: brandColors.deepMint,
-  count: brandColors.deepMint,
+  text: brandColors.ink,
+  muted: '#596468',
+  border: '#DCDBD5',
+  inputBorder: '#737F83',
+  disabled: '#E6E5DF',
+  success: brandColors.ink,
+  danger: '#A3271B',
+  warning: brandColors.ink,
+  info: brandColors.ink,
+  attendance: brandColors.ink,
+  shift: brandColors.ink,
+  tasks: brandColors.ink,
+  leave: brandColors.ink,
+  notifications: brandColors.ink,
+  count: brandColors.ink,
 } as const;
 
 export const buttonColors = {
-  primary: { bg: brandColors.mint, pressed: '#00DCA5', fg: brandColors.ink },
-  success: { bg: colors.success, pressed: '#095623', fg: colors.card },
-  danger: { bg: colors.danger, pressed: '#8A1F1F', fg: colors.card },
+  primary: { bg: brandColors.saffron, pressed: brandColors.saffronPressed, fg: brandColors.ink },
+  success: { bg: colors.success, pressed: brandColors.ink2, fg: colors.card },
+  danger: { bg: colors.danger, pressed: '#7F1D14', fg: colors.card },
   plain: { bg: 'transparent', pressed: colors.selected, fg: colors.primary },
-  inverse: { bg: 'transparent', pressed: brandColors.ink, fg: brandColors.mint },
+  inverse: { bg: 'transparent', pressed: brandColors.ink2, fg: brandColors.saffron },
   disabled: { bg: colors.disabled, pressed: colors.disabled, fg: colors.muted },
 } as const;
 
 export const banners = {
-  error: { bg: '#FDECEC', fg: '#8A1F1F' },
-  success: { bg: '#E8F6EF', fg: '#1D6B47' },
-  info: { bg: '#E8F1FB', fg: '#1D4F7A' },
-  warning: { bg: '#FDF3E6', fg: '#7A4A12' },
+  error: { bg: '#F7E4DF', fg: '#7F1D14' },
+  success: { bg: colors.selected, fg: colors.text },
+  info: { bg: colors.selected, fg: colors.text },
+  warning: { bg: '#FFF0C9', fg: colors.text },
 } as const;
 
 export const space = (n: number) => n * 8;

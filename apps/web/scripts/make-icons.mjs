@@ -6,53 +6,49 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
-// Same 32-unit geometry as src/design/BrandMark.tsx.
-const BG = [0, 245, 184];
-const FG = [6, 42, 32];
-const shapes = [
-  {x:7,y:7,w:5,h:5,r:2}, {x:7,y:14,w:5,h:11,r:2.5}, {x:20,y:19,w:6,h:6,r:3},
-];
-const bar = {x:16,y:7,w:6,h:18,r:3};
-const cos = Math.cos(Math.PI / 6);
-function inMark(x,y) {
-  const dx=x-19, dy=y-16;
-  return shapes.some(s=>inRound(x,y,s)) || inRound(19+dx*cos+dy/2,16-dx/2+dy*cos,bar);
+// Büyük çizim src/design/BrandMark.tsx ile aynı 64 birimlik ızgaradadır.
+const BG = [22, 38, 44];
+const ROOF = [[5, 20], [59, 2], [59, 13], [5, 31]];
+const RECEIPT = [[14, 34], [50, 22], [50, 55], [44, 62], [38, 55], [32, 62], [26, 55], [20, 62], [14, 55]];
+const PARTS = [[ROOF, [255, 255, 255]], [RECEIPT, [255, 194, 51]]];
+
+function inside(px, py, points) {
+  let hit = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i], [xj, yj] = points[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
 }
 
-function inRound(px, py, s) {
-  if (px < s.x || py < s.y || px >= s.x + s.w || py >= s.y + s.h) return false;
-  const cx = Math.min(Math.max(px, s.x + s.r), s.x + s.w - s.r);
-  const cy = Math.min(Math.max(py, s.y + s.r), s.y + s.h - s.r);
-  return (px - cx) ** 2 + (py - cy) ** 2 <= s.r ** 2;
+function inRound(px, py, size, r) {
+  const cx = Math.min(Math.max(px, r), size - r);
+  const cy = Math.min(Math.max(py, r), size - r);
+  return (px - cx) ** 2 + (py - cy) ** 2 <= r ** 2;
 }
 
-function render(size, { maskable }) {
-  const scale = size / 100;
-  // Maskelenebilir simgede içerik güvenli bölgeye (ortadaki %80) sığar.
-  const inset = maskable ? 10 : 0;
-  const k = maskable ? 0.8 : 1;
+/** `rounded`: köşesi yuvarlak kutu; değilse kare (köşeyi işletim sistemi keser). `margin`: işaretin çevresindeki boşluk. */
+function render(size, { rounded, margin }) {
+  const box = 64 + margin * 2;
   const px = Buffer.alloc(size * size * 4);
-  const SS = 3; // kenar yumuşatma için alt örnekleme
+  const SS = 4; // kenar yumuşatma için alt örnekleme
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      let bg = 0, fg = 0;
+      let n = 0;
+      const sum = [0, 0, 0];
       for (let sy = 0; sy < SS; sy++) {
         for (let sx = 0; sx < SS; sx++) {
-          const ux = (x + (sx + 0.5) / SS) / scale;
-          const uy = (y + (sy + 0.5) / SS) / scale;
-          const inBg = maskable || inRound(ux, uy, { x: 0, y: 0, w: 100, h: 100, r: 28.125 });
-          if (!inBg) continue;
-          bg++;
-          const gx = (ux - inset) / k, gy = (uy - inset) / k;
-          if (inMark(gx * .32, gy * .32)) fg++;
+          const ux = ((x + (sx + 0.5) / SS) / size) * box;
+          const uy = ((y + (sy + 0.5) / SS) / size) * box;
+          if (rounded && !inRound(ux, uy, box, 17)) continue;
+          n++;
+          const color = PARTS.find(([points]) => inside(ux - margin, uy - margin, points))?.[1] ?? BG;
+          for (let c = 0; c < 3; c++) sum[c] += color[c];
         }
       }
-      const n = SS * SS;
       const i = (y * size + x) * 4;
-      const a = bg / n;
-      const f = bg ? fg / bg : 0;
-      for (let c = 0; c < 3; c++) px[i + c] = Math.round(BG[c] * (1 - f) + FG[c] * f);
-      px[i + 3] = Math.round(a * 255);
+      for (let c = 0; c < 3; c++) px[i + c] = n ? Math.round(sum[c] / n) : 0;
+      px[i + 3] = Math.round((n / (SS * SS)) * 255);
     }
   }
   return png(size, size, px);
@@ -95,8 +91,9 @@ function png(w, h, rgba) {
   ]);
 }
 
-writeFileSync(join(out, 'icon-192.png'), render(192, { maskable: false }));
-writeFileSync(join(out, 'icon-512.png'), render(512, { maskable: false }));
-writeFileSync(join(out, 'icon-maskable-512.png'), render(512, { maskable: true }));
-writeFileSync(join(out, 'apple-touch-icon.png'), render(180, { maskable: true }));
+writeFileSync(join(out, 'icon-192.png'), render(192, { rounded: true, margin: 8 }));
+writeFileSync(join(out, 'icon-512.png'), render(512, { rounded: true, margin: 8 }));
+// Maskelenebilir simgede işaret güvenli bölgeye sığar.
+writeFileSync(join(out, 'icon-maskable-512.png'), render(512, { margin: 20 }));
+writeFileSync(join(out, 'apple-touch-icon.png'), render(180, { margin: 8 }));
 console.log('Simgeler yazıldı:', out);

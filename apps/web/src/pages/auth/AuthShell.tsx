@@ -5,7 +5,6 @@ import { Link as RouterLink } from 'react-router-dom';
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { BRAND } from '../../config';
 import { BrandMark } from '../../design/BrandMark';
-import { brandColors } from '../../design/tokens';
 import { currentLanguage, isPanelLanguage, LANGUAGE_NAMES, LanguageDirection, PANEL_LANGUAGES, rememberedLanguage, setLanguage, t, useLanguage } from '../../i18n';
 
 export function Logo({ size = 36 }: { size?: number }) {
@@ -71,13 +70,13 @@ export function AuthShell({ title, subtitle, children, wide }: { title: string; 
               '& svg': { flexShrink: 0 },
               '&:focus-visible': {
                 outline: '2px solid',
-                outlineColor: (theme) => theme.palette.mode === 'dark' ? brandColors.mint : brandColors.deepMint,
+                outlineColor: 'currentcolor',
                 outlineOffset: 4,
               },
             }}
           >
             <Logo />
-            <Typography variant="h6" component="span" sx={{ fontSize: 20, letterSpacing: '-0.025em' }}>
+            <Typography variant="h6" component="span" sx={{ fontSize: 20 }}>
               {BRAND}
             </Typography>
           </Stack>
@@ -90,7 +89,7 @@ export function AuthShell({ title, subtitle, children, wide }: { title: string; 
           variant="outlined"
           sx={{
             p: { xs: 0, sm: 4 },
-            borderWidth: { xs: 0, sm: 1 },
+            borderWidth: 0,
             borderRadius: { xs: 0, sm: '12px' },
             '& form .MuiOutlinedInput-root': { minHeight: 46 },
             '& form .MuiInputLabel-outlined:not(.MuiInputLabel-shrink)': { top: 3 },

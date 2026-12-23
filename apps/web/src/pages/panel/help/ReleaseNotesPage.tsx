@@ -69,7 +69,7 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
       aria-labelledby={`note-${n.id}`}
       sx={{ py: 2, borderBottom: `1px solid ${ds.line}`, display: 'flex', gap: 1.5, '&:last-of-type': { borderBottom: 0 } }}
     >
-      <Box aria-hidden sx={{ width: 8, height: 8, mt: 1, borderRadius: 999, flexShrink: 0, bgcolor: n.read ? 'transparent' : ds.accent }} />
+      <Box aria-hidden sx={{ width: 8, height: 8, mt: 1, borderRadius: '50%', flexShrink: 0, bgcolor: n.read ? 'transparent' : ds.accent }} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <NoteMeta n={n} />
         <Link id={`note-${n.id}`} component={RouterLink} to={`/panel/yenilikler/${n.slug}`} underline="hover" color="text.primary" sx={{ display: 'block', mt: 0.75, fontWeight: n.read ? 500 : 600, fontSize: 16 }}>

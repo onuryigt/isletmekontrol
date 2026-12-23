@@ -2,7 +2,7 @@ import { ScreenLogo } from '../ScreenLogo';
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '../../../components/common';
-import { POS_KDS_NIGHT } from '../../../design/tokens';
+import { brandColors, POS_KDS_NIGHT } from '../../../design/tokens';
 import { DeviceScreen, device, ring, useClock } from '../deviceScreen';
 import { useKitchen, type Item, type Order } from './useKitchen';
 
@@ -15,7 +15,7 @@ const channels: Record<string, string> = { DINE_IN: 'Masa', QUICK: 'Hızlı sat�
 const pickerSlots = { select: { MenuProps: { sx: { '& .MuiMenuItem-root': { minHeight: 48 } } } } };
 
 function KitchenNote({ label, text }: { label: string; text: string }) {
-  return <Box sx={{ my: 1, py: 0.75, px: 1.25, borderInlineStart: '4px solid', borderColor: 'warning.main', borderRadius: 1, bgcolor: 'action.hover' }}>
+  return <Box sx={{ my: 1, py: 0.75, px: 1.25, borderRadius: 1, bgcolor: 'warning.light', color: 'text.primary' }}>
     <Typography component="div" variant="body2" fontWeight={700}>{label}</Typography>
     <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</Typography>
   </Box>;
@@ -101,14 +101,14 @@ function Kitchen() {
     <Stack {...toolbar} alignItems="center" mb={2}>
       <ScreenLogo size={40} />
       <Typography variant="h5" component="h1">Mutfak</Typography>
-      <TextField size="small" select label="KDS ekranı" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={screen} onChange={e => {
+      <TextField size="small" select label="KDS ekranı" sx={{ minWidth: 160, width: { xs: '100%', sm: 'auto' } }} slotProps={pickerSlots} value={screen} onChange={e => {
         setScreen(e.target.value);
         setStation(data?.screens.find(s => s.id === e.target.value)?.stationId ?? '');
       }}>
         <MenuItem value="">Tüm ekranlar</MenuItem>
         {data?.screens.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
       </TextField>
-      <TextField size="small" select label="İstasyon" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={station} onChange={e => { setScreen(''); setStation(e.target.value); }}>
+      <TextField size="small" select label="İstasyon" sx={{ minWidth: 160, width: { xs: '100%', sm: 'auto' } }} slotProps={pickerSlots} value={station} onChange={e => { setScreen(''); setStation(e.target.value); }}>
         <MenuItem value="">Expo · Tümü</MenuItem>
         {data?.stations.map(s => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
       </TextField>
@@ -136,11 +136,11 @@ function Kitchen() {
     </Paper>}
     {data?.heldCourses.filter(c => !cancelled.some(o => o.ticketId === c.ticketId)).map(c => <Chip sx={{ mb: 2, mr: 1 }} color="warning" key={c.ticketId + c.courseName} label={'#' + c.ticketNumber + ' · ' + c.courseName + ' bekliyor'} />)}
     <Stack {...toolbar} alignItems="center" mb={2}>
-      <TextField size="small" select label="Sipariş kanalı" sx={{ minWidth: 160 }} slotProps={pickerSlots} value={channel} onChange={e => setChannel(e.target.value)}>
+      <TextField size="small" select label="Sipariş kanalı" sx={{ minWidth: 160, width: { xs: '100%', sm: 'auto' } }} slotProps={pickerSlots} value={channel} onChange={e => setChannel(e.target.value)}>
         <MenuItem value="">Tüm kanallar</MenuItem>
         {Object.entries(channels).map(([id, title]) => <MenuItem key={id} value={id}>{title}</MenuItem>)}
       </TextField>
-      {!done && <Button color="error" aria-pressed={lateOnly} variant={lateOnly ? 'contained' : 'outlined'} onClick={() => setLateOnly(!lateOnly)}>Gecikenler ({lateCards.length})</Button>}
+      {!done && <Button aria-pressed={lateOnly} variant={lateOnly ? 'contained' : 'outlined'} onClick={() => setLateOnly(!lateOnly)}>Gecikenler ({lateCards.length})</Button>}
       {(channel || (!done && lateOnly)) && <Button onClick={() => { setChannel(''); setLateOnly(false); }}>Filtreleri temizle</Button>}
     </Stack>
     {hiddenCancellations.length > 0 && <Alert severity="error" sx={{ mb: 1 }}>
@@ -153,7 +153,8 @@ function Kitchen() {
     {data && !data.orders.length && <Alert severity="info">{done ? 'Tamamlanan sipariş yok.' : 'Bekleyen sipariş yok.'}</Alert>}
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,330px),1fr))', gap: 2, alignItems: 'start' }}>
       {displayed.map(({ o, s, age, late, warn }) => {
-        const color = o.remoteCancelled ? 'error.main' : age === null ? 'success.main' : late ? 'error.main' : warn ? 'warning.main' : 'primary.main';
+        // Safran bant dikkat ister (gecikti ya da hedef yaklaşıyor); hangisi olduğunu kartta yazı söyler.
+        const color = o.remoteCancelled ? 'error.main' : warn ? brandColors.saffron : 'divider';
         const queued = o.items.filter(i => i.status === 'SENT');
         const active = o.items.filter(i => ['SENT', 'PREPARING'].includes(i.status));
         const ready = o.items.filter(i => i.status === 'READY');
@@ -166,7 +167,7 @@ function Kitchen() {
             <Typography fontWeight={800}>Platform iptali · Hazırlamayın</Typography>
             Yerel onay bekleniyor. Kasayla görüşün.
           </Alert>}
-          {warn && <Chip size="small" sx={{ mr: 1 }} color={late ? 'error' : 'warning'} label={late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
+          {warn && <Chip size="small" color="warning" sx={{ mr: 1, ...(late && { bgcolor: brandColors.saffron, color: brandColors.ink }) }} label={late ? 'Gecikti' : 'Hedef yaklaşıyor'} />}
           {[o.channel && channels[o.channel], s?.name, o.courseName, o.waiterName].filter(Boolean).join(' · ')}
           {o.ticketNote && <KitchenNote label="Sipariş notu" text={o.ticketNote} />}
           {o.items.map(i => <Box key={i.id} sx={{ py: 1, borderBottom: 1, borderColor: 'divider' }}>

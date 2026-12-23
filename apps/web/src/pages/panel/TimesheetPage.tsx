@@ -42,7 +42,7 @@ import { useNavigate } from 'react-router-dom';
 
 import type { Timesheet, TimesheetCell, TimesheetRow, TimesheetSettings, TimesheetSettingsView } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import type { DesignTokens } from '../../design/tokens';
 import { saveBlob } from '../../lib/download';
@@ -317,7 +317,7 @@ export function TimesheetPage() {
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap alignItems={{ md: 'center' }} sx={filterRowSx}>
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <IconButton aria-label={translate('Önceki ay')} onClick={() => set({ month: shiftMonth(filters.month || thisMonth, -1) })}>
               <ChevronLeftIcon />

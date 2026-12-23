@@ -30,7 +30,7 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert } from '../../../components/common';
-import { SectionCard, StatusBadge } from '../../../components/ui';
+import { filterRowSx, SectionCard, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
@@ -187,7 +187,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
         title={translate('Toplu fiyat ve KDV')}
         subtitle={translate('Satırlarda ad, barkod, fiyat ve KDV\'yi değiştirin; değişen satırlar işaretlenir. Satırı hemen kaydedebilir veya tüm değişiklikleri neden ve tarih belirterek birlikte kaydedebilirsiniz.')}
       >
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           <TextField size="small" label={translate('Ara')} placeholder={translate('Ad, kod ya da barkod')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
           <FormControlLabel control={<Checkbox checked={instant} onChange={e => setInstant(e.target.checked)} />} label={translate('Satırdan çıkınca kaydet')} />
           <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={translate('Arşivdekileri göster')} />

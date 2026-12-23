@@ -1,0 +1,105 @@
+---
+baslik: Restoran için kasa programı | Roof POS
+aciklama: Başlangıç ve ana yemeğin sırası, masa birleştirme, garson devri, sekiz kişilik hesabı bölme, bahşiş ve servis ücreti. Bir akşam servisinin Roof POS’la nasıl yürüdüğü.
+---
+<section class="acilis">
+  <div class="kap">
+    <h1>Restoran için kasa programı</h1>
+    <div class="soz">
+      <p>Çorbası bitmeyen masaya ızgara çıkmasın, sekiz kişi kalkarken hesap karışmasın. Garson siparişi masada girer, siz salonu tek ekrandan görürsünüz.</p>
+      <p class="eylem">{{kayit}}{{ornek Örnek masaları açın | masalar}}</p>
+    </div>
+  </div>
+  {{resim salon | Servis öncesi boş masaları ve açık mutfağıyla bir restoran | 100vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="sira">
+  <div class="ikili">
+    <h2 id="sira">Masa 11’in akşamı</h2>
+    <p>Altı kişi bütün siparişi baştan verir. Garson hepsini bir kerede girer, mutfak yalnız sırası gelen tabağı görür.</p>
+  </div>
+  <table class="tablo sahne saatli">
+    <thead><tr><th scope="col">Saat</th><th scope="col">Salonda</th><th scope="col">Mutfakta</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">19.42</th><td>Altı mercimek çorbası, iki karışık ızgara ve iki tavuk şiş girilir. “Bir ızgara az pişsin” notu eklenir.</td><td>Altı çorba ekrana düşer. Izgaralar bekler.</td></tr>
+      <tr><th scope="row">19.58</th><td>Çorba kâseleri toplanır. Garson telefonundan ana yemeği gönderir.</td><td>Izgara ve şiş, notuyla birlikte ızgara ekranında görünür.</td></tr>
+      <tr><th scope="row">20.20</th><td>Garsonun telefonuna haber gelir, tabakları alır.</td><td>Usta siparişi hazır olarak işaretler.</td></tr>
+      <tr><th scope="row">20.55</th><td>Masa üç künefe ister, biri kaymaklı.</td><td>Yalnız künefeler tatlı ekranına düşer. Önceki yemekler yeniden gelmez.</td></tr>
+      <tr><th scope="row">21.30</th><td>Hesap istenir, masa planda sarı olur.</td><td>Bu masadan bekleyen bir şey kalmaz.</td></tr>
+    </tbody>
+  </table>
+  <p class="altyazi">Servis sırasını ürün ya da kategori üzerinde bir kez belirlersiniz. İstemezseniz kapalı bırakırsınız, her sipariş hemen mutfağa gider.</p>
+</section>
+
+<section class="yanyana kap" aria-labelledby="garson">
+  <div class="yazi">
+    <h2 id="garson">Garson kasaya yürümez</h2>
+    <p>Telefonunun tarayıcısından masayı açar, ürüne dokunur, notu ekler ve gönderir. Müşteri fikrini değiştirirse sipariş gitmeden düzeltir.</p>
+    <p>Mesai değişince açık masaları sıradaki garsona devredersiniz. O dakikadan sonra planda yeni garsonun adı yazar.</p>
+    <p><a class="bag" href="garson-telefonu.html">Garson telefonu nasıl kurulur</a></p>
+  </div>
+  {{resim garson | Ahşap masada, Masa 6’nın siparişi açık garson telefonu | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="sekiz">
+  <h2 id="sekiz">Sekiz kişi, ₺7.400 hesap, iki kişi erken kalkıyor</h2>
+  <div class="karsi sahne">
+    <div>
+      <table class="tablo">
+        <caption>Örnek hesap</caption>
+        <thead><tr><th scope="col">Kim ödüyor</th><th scope="col">Nasıl</th><th scope="col" class="say">Tutar</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Birinci kişi, Adana ve şalgam</th><td>Kart</td><td class="say">₺445</td></tr>
+          <tr><th scope="row">İkinci kişi, köfte ve ayran</th><td>Nakit</td><td class="say">₺430</td></tr>
+          <tr><th scope="row">Kalan altı kişi, kişi başı</th><td>Eşit</td><td class="say">₺1.087,50</td></tr>
+        </tbody>
+        <tfoot><tr><th scope="row" colspan="2">Altı kişinin toplamı</th><td class="say">₺6.525</td></tr></tfoot>
+      </table>
+      <p class="ozet-yazi">Erken kalkanların ürünlerini seçip parasını alırsınız, ödenen ürünler listede kapanır. Geri kalanı altıya bölersiniz. Kuruş artarsa son kişinin payına eklenir, toplam tutar.</p>
+    </div>
+    <div>{{ekran bol | Masa 5’in hesabında iki ürün seçili, bir kişinin kartla ödediği tutar düşülmüş | (max-width:899px) 100vw, 44vw}}<p class="altyazi">Ürün seçerek ödeme ekranı, başka bir masadan örnek.</p></div>
+  </div>
+</section>
+
+<section class="tasli" aria-labelledby="bahsis"><div class="kap ikili">
+  <h2 id="bahsis">Bahşiş ve servis ücreti hesaba nasıl girer</h2>
+  <div class="metin">
+    <p>Ödeme ekranında bahşiş için yüzde 5, 10 ve 15 düğmeleri durur, başka bir tutar da yazabilirsiniz. Bahşiş satıştan ayrı görünür.</p>
+    <p>Servis ücretini yüzde, sabit tutar ya da kişi başı tanımlarsınız. İster her masaya kendiliğinden eklenir, ister kasiyer gerektiğinde ekler. Bir işletmede tek servis ücreti tanımı olur, öğle ve akşam için ayrı oran verilmez.</p>
+    <p><a class="bag" href="odeme-gun-sonu.html">Ödeme ve gün sonu</a></p>
+  </div>
+</div></section>
+
+<section class="kap pay" aria-labelledby="gec">
+  <h2 id="gec">Saat 21.00’den sonra</h2>
+  <dl class="durumlar sahne">
+    <div><dt>Masa 2 ile Masa 3 tanış çıktı, birlikte oturacaklar</dt><dd>İki masayı birleştirirsiniz, siparişler ve kişi sayısı tek hesapta toplanır. Yanlış masayı seçtiyseniz ilk yarım saat içinde geri alırsınız.</dd></div>
+    <div><dt>Bonfile üç porsiyon kaldı</dt><dd>Bittiği an tükendi olarak işaretlersiniz. Garsonların telefonunda da kapanır, kimse olmayan yemeğin siparişini almaz.</dd></div>
+    <div><dt>Müdür dışarıda, garson yüzde 20 indirim istiyor</dt><dd>İstek panele düşer. Müdür telefonundan bakıp <a href="yetki-onay.html">onaylar ya da geri çevirir</a>, indirim sebebi ve adıyla kaydedilir.</dd></div>
+  </dl>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Restoran sahiplerinin soruları</h2>
+  <div>
+    <details><summary>Kaç garson telefonu bağlayabilirim?</summary><p>Personel sayısı fiyatı değiştirmez. Garsonlar kendi telefonlarını ya da dükkânın telefonlarını kullanır, her biri kendi PIN’iyle girer.</p></details>
+    <details><summary>Her garson yalnız kendi masasını mı görür?</summary><p>Hayır, salonun tamamını görür. Masanın üstünde hangi garsonun baktığı yazar. İndirim ve iptal gibi işlemler için yetkiyi ayrı ayrı verirsiniz.</p></details>
+    <details><summary>Mutfağım kâğıt fişle çalışmak istiyor, olur mu?</summary><p>Mutfak fişi, fiş yazıcısının bağlı olduğu bir Windows kasa üzerinden basılır. Kendi yazıcınızı deneme süresinde deneyin.</p></details>
+    <details><summary>Rezervasyon defteri var mı?</summary><p>Yok. Roof POS masanın açılmasından hesabın kapanmasına kadar olan işi yürütür.</p></details>
+  </div>
+</section>
+
+<section class="fiyat" aria-labelledby="fiyat-b">
+  <div class="kap ikili">
+    <div>
+      <h2 id="fiyat-b">Bir restoran için ayda <span data-f="toplam">₺1.770</span></h2>
+      <p>Tek şube, KDV hariç. Garson telefonları ve mutfak ekranları bu fiyatın içinde.</p>
+      <p class="eylem">{{kayit}}</p>
+    </div>
+    <div><dl>
+      <div><dt>Temel paket, satış ve kasa, satış ekranı<small>Vardiya ve puantaj dahil</small></dt><dd data-f="toplam">₺1.770</dd></div>
+      <div><dt>Reçete, sayım ve satın alma isterseniz<small>Stok modülü</small></dt><dd>+<span data-f="stock">₺360</span></dd></div>
+      <div><dt>Garsona satış hedefi ve prim isterseniz<small>Prim ve hedef modülü</small></dt><dd>+<span data-f="bonus">₺190</span></dd></div>
+    </dl><p class="istege"><a href="fiyatlar.html">Bütün modüller ve hesaplama</a></p></div>
+  </div>
+</section>

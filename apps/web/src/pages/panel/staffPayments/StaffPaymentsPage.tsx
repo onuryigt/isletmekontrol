@@ -27,6 +27,7 @@ import {
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { filterRowSx } from '../../../components/ui';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useBusinesses } from '../../../lib/queries';
@@ -193,7 +194,7 @@ export function StaffPaymentsPage() {
           <Chip key={p.value} label={t(p.label)} clickable color={preset === p.value ? 'primary' : 'default'} variant={preset === p.value ? 'filled' : 'outlined'} onClick={() => patch(presetRange(p.value))} />
         ))}
       </Stack>
-      <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} sx={{ mb: 2, ...filterRowSx }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeçler')}>
         {view !== 'bakiyeler' && (
           <TextField size="small" label={t('Başlangıç')} type="date" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
         )}

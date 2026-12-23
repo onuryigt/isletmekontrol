@@ -1,0 +1,64 @@
+---
+baslik: Asistan: işletmenize soru sorun | Roof POS
+aciklama: Bugünkü ciro, azalan malzeme, geciken fatura, yarın çalışanlar. Hazır soruları seçin, yanıt kendi kayıtlarınızdan gelsin.
+---
+<section class="yanyana ters kap giris-as" aria-labelledby="bas">
+  <div class="yazi">
+    <h1 id="bas">Sorunuza kendi kayıtlarınızdan yanıt alın</h1>
+    <p class="lead">“Bu ay en çok hangi saatler yoğun?” Raporu aramadan sorarsınız. Rakam kasadan, stoktan ve vardiya planından gelir.</p>
+    <p class="eylem">{{kayit}}</p>
+  </div>
+  {{resim 08-asistan | Ahşap masada çay bardağı, defter ve asistan sayfası açık bir dizüstü bilgisayar | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="kap pay g57" aria-labelledby="aksam">
+  <div class="giris"><h2 id="aksam">Çarşamba akşamı üç soru</h2><p>Dükkândan çıkmadan önce ertesi güne bakan bir işletmecinin soruları. Kişiler ve tutarlar örnektir.</p></div>
+  <dl class="yazisma">
+    <div><dt>Vadesi geçen faturalar ne kadar?</dt><dd>Üç fatura, toplam ₺13.295. En eskisi Kasap Yıldız, 18 Aralık vadeli, ₺8.640.</dd></div>
+    <div><dt>Yarın kimler çalışıyor?</dt><dd>Selin ve Kerem 08.00’de, Deniz 12.00’de, Ayşe 16.00’da başlıyor. 16.00 vardiyasında bir kişilik yer boş.</dd></div>
+    <div><dt>Kritik seviyedeki stoklar hangileri?</dt><dd>Dana kıyma 6,5 kg, süt 18 litre, kahve çekirdeği 3,1 kg. Üçü de belirlediğiniz en az miktarın altında.</dd></div>
+  </dl>
+</section>
+
+<section class="kap pay" aria-labelledby="ekran-b">
+  <div class="ikili"><h2 id="ekran-b">Otuza yakın soru hazır gelir</h2><p>Soruyu listeden seçersiniz. Hazır sorular için ayrıca bir yapay zekâ hesabı açmanız ya da kredi almanız gerekmez. Yanıttan ilgili sayfaya geçip listeyi kendiniz de görürsünüz.</p></div>
+  <div class="sahne">{{ekran asistan | Asistan sayfasında en çok satan ürünler ve azalan stoklar, yanda hazır sorular | (max-width:699px) 100vw, 91vw}}</div>
+</section>
+
+<section class="kap pay" aria-labelledby="ornek-sorular">
+  <div class="ikili"><h2 id="ornek-sorular">Listedeki sorulardan onu</h2><p>Hazır listede böyle yazar. Parantez içindeki modül kapalıysa soru yanıt vermez.</p></div>
+  <dl class="soru-kume sahne">
+    <div><dt>Satış</dt><dd><ul><li>Bugünkü ciro ne kadar?</li><li>Bugün en çok hangi ürünler satıldı?</li><li>Bu haftanın cirosu geçen haftaya göre nasıl?</li><li>Bu ay en yoğun saatler hangileri?</li></ul></dd></div>
+    <div><dt>Ekip</dt><dd><ul><li>Bugün kim geç kaldı?</li><li>Bu hafta kimler izinli?</li><li>Onay bekleyen fazla mesailer hangileri?</li></ul></dd></div>
+    <div><dt>Para <small>(Gider ve kasa)</small></dt><dd><ul><li>Bu ayın giderleri ne kadar?</li><li>Bu ay net kâr ve kâr marjı ne kadar?</li></ul></dd></div>
+    <div><dt>Günün işi</dt><dd><ul><li>Bugün neye öncelik vermeliyim?</li></ul></dd></div>
+  </dl>
+</section>
+
+<section class="kap pay" aria-labelledby="gerekir">
+  <h2 id="gerekir">Hangisi hemen çalışır, hangisi bağlantı ister</h2>
+  <dl class="satirlar sahne genisle-as">
+    <div><dt>Hazır sorular</dt><dd>Asistan modülü açıkken çalışır. Stok, gider ya da kasa soruları için o bölümün modülü ve kayıtları da gerekir.</dd></div>
+    <div><dt>Günlük özet</dt><dd>Seçtiğiniz saatte bildirim ya da e-posta olarak gelir: günün satışı, geçen haftayla farkı ve bakılacak konular. Kapalı gelir, siz açarsınız. İsterseniz yalnız dikkat isteyen bir şey olduğunda gönderilir.</dd></div>
+    <div><dt>Kendi cümlenizle sormak</dt><dd>Claude ya da OpenAI gibi bir hizmetten aldığınız anahtarı bağlamanız gerekir. Kullanım ücretini o şirkete siz ödersiniz.</dd></div>
+    <div><dt>Menüyü ya da faturayı fotoğraftan okutmak</dt><dd>Belge okuyabilen bir yapay zekâ bağlantısı gerekir. Çıkan ürün, fiyat ve kalemler taslaktır. Kontrol edip kaydetmek size kalır.</dd></div>
+    <div><dt>Başka bir asistan uygulamasından sormak</dt><dd>Henüz canlı değil. Açılınca kendi hesabınızı bağlayıp hangi verileri okuyabileceğini siz seçeceksiniz.</dd></div>
+  </dl>
+</section>
+
+<section class="tasli" aria-labelledby="sinir"><div class="kap karsi">
+  <h2 id="sinir">Eksik kayıt yanlış yanıt verir</h2>
+  <div class="metin"><p>Girilmemiş faturayı asistan bilemez. Sayımı bir aydır yapılmayan depoda stok yanıtı da eski kalır. Şaşırtan bir rakam gördüğünüzde yanıttan ilgili listeye geçip bakın.</p><p>Asistan kendi başına sipariş vermez, ödeme yapmaz, fiyat değiştirmez. Soruyu soran kişi panelde neyi görebiliyorsa yanıtta da onu görür. Şube müdürü başka şubenin cirosunu soramaz.</p></div>
+</div></section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Asistanla ilgili sorular</h2>
+  <div>
+    <details><summary>Ücreti ne kadar?</summary><p>Yapay zekâ asistanı modülü şube başına ayda <span data-f="ai">₺240</span> + KDV. Denemede açık gelir.</p></details>
+    <details><summary>Verilerim yapay zekâ şirketine gider mi?</summary><p>Hazır sorular dışarıya bağlanmadan yanıtlanır. Kendi anahtarınızla serbest soru sorarsanız sorunuz ve yanıt için gereken veri o şirkete gönderilir.</p></details>
+    <details><summary>Bağladığım anahtarı personel görebilir mi?</summary><p>Göremez. Anahtar şifreli saklanır, sayfada yalnız son dört karakteri yazar. Yalnız yönetici ekler ya da kaldırır.</p></details>
+    <details><summary>Vardiya önerisini asistan mı yapıyor?</summary><p>Hayır. O öneri izinlere ve sizin koyduğunuz çalışma kurallarına göre hesaplanır. <a href="vardiya-puantaj.html">Vardiya ve puantaj</a></p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | raporlar stok-recete gider-cari vardiya-puantaj}}

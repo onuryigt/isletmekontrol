@@ -1,0 +1,2391 @@
+{
+ "closing": [
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "business_id": "kimlik",
+   "branch_id": "kimlik",
+   "business_date": "iş günü",
+   "status": "SUBMITTED",
+   "opening_float": 50000,
+   "denominations": [
+    {
+     "count": 5,
+     "value": 20000
+    },
+    {
+     "count": 3,
+     "value": 1000
+    }
+   ],
+   "counted_cash": 103000,
+   "carry_over": 50000,
+   "cash_expenses": 1700,
+   "note": "Sayım farkı",
+   "count_session_id": null,
+   "created_by_id": "kimlik",
+   "created_by_name": "Mine Müdür",
+   "submitted_at": "zaman",
+   "submitted_by_id": "kimlik",
+   "submitted_by_name": "Mine Müdür",
+   "approved_at": null,
+   "approved_by_id": null,
+   "approved_by_name": null,
+   "reopened_at": null,
+   "reopened_by_name": null,
+   "reopen_reason": null,
+   "stale_override_reason": null,
+   "system_snapshot": {
+    "pos": true,
+    "zNo": null,
+    "card": 120000,
+    "cash": 103000,
+    "diff": {
+     "card": -10500,
+     "cash": -12100,
+     "mobile": 0
+    },
+    "note": "Sayım farkı",
+    "banks": [
+     {
+      "name": "Garanti",
+      "amount": 90000
+     },
+     {
+      "name": "Akbank",
+      "amount": 30000
+     }
+    ],
+    "total": 274000,
+    "byLine": {
+     "kalem Yemek kartı": 27000,
+     "kalem Cari hesap": 30000,
+     "kalem Nakit": 84000,
+     "kalem Kredi kartı (banka POS)": 100000,
+     "kalem Çevrimiçi ödeme": 33000
+    },
+    "mobile": 33000,
+    "source": "TILL",
+    "system": {
+     "card": 130500,
+     "cash": 115100,
+     "flow": -19700,
+     "mobile": 33000,
+     "refund": 12000,
+     "courier": 10000,
+     "expenses": 1700,
+     "cashPayout": 500,
+     "collections": 33000
+    },
+    "fiscalZ": {
+     "to": "zaman",
+     "from": "zaman",
+     "status": "NOT_CONFIGURED",
+     "devices": [],
+     "message": "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.",
+     "expected": 274000
+    },
+    "receipts": 11,
+    "totalDiff": -22600,
+    "dayCloseId": "kimlik",
+    "undeclared": {
+     "kalem Yemek kartı": {
+      "amount": 27000,
+      "declared": 27000
+     },
+     "kalem Cari hesap": {
+      "amount": 30000,
+      "declared": 30000
+     }
+    },
+    "denominations": [
+     {
+      "count": 5,
+      "value": 20000
+     },
+     {
+      "count": 3,
+      "value": 1000
+     }
+    ],
+    "cashAdjustment": -17200
+   },
+   "summary_email_sent_at": null,
+   "created_at": "zaman",
+   "updated_at": "zaman"
+  }
+ ],
+ "lines": [
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "closing_id": "kimlik",
+   "line_id": "kalem Nakit",
+   "name": "Nakit",
+   "kind": "CASH",
+   "label_match": [],
+   "sort_order": 0,
+   "declared_amount": 0
+  },
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "closing_id": "kimlik",
+   "line_id": "kalem Kredi kartı (banka POS)",
+   "name": "Kredi kartı (banka POS)",
+   "kind": "CARD",
+   "label_match": [],
+   "sort_order": 1,
+   "declared_amount": 89500
+  },
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "closing_id": "kimlik",
+   "line_id": "kalem Yemek kartı",
+   "name": "Yemek kartı",
+   "kind": "MEAL_CARD",
+   "label_match": [],
+   "sort_order": 2,
+   "declared_amount": 27000
+  },
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "closing_id": "kimlik",
+   "line_id": "kalem Çevrimiçi ödeme",
+   "name": "Çevrimiçi ödeme",
+   "kind": "ONLINE",
+   "label_match": [],
+   "sort_order": 3,
+   "declared_amount": 33000
+  },
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "closing_id": "kimlik",
+   "line_id": "kalem Havale / EFT",
+   "name": "Havale / EFT",
+   "kind": "TRANSFER",
+   "label_match": [],
+   "sort_order": 4,
+   "declared_amount": 0
+  },
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "closing_id": "kimlik",
+   "line_id": "kalem Cari hesap",
+   "name": "Cari hesap",
+   "kind": "OTHER",
+   "label_match": [
+    "Cari hesap"
+   ],
+   "sort_order": 5,
+   "declared_amount": 30000
+  }
+ ],
+ "day": [
+  {
+   "id": "kimlik",
+   "account_id": "kimlik",
+   "business_id": "kimlik",
+   "branch_id": "kimlik",
+   "source_id": "kimlik",
+   "business_date": "iş günü",
+   "z_no": null,
+   "total": 274000,
+   "receipt_count": 11,
+   "cash_total": 84000,
+   "card_total": 100000,
+   "origin": "PUSH",
+   "note": "Satış ekranı · Sayım farkı",
+   "entered_by_id": "kimlik",
+   "entered_by_name": "Mine Müdür",
+   "notified_at": null,
+   "created_at": "zaman",
+   "updated_at": "zaman",
+   "fiscal_z": {
+    "to": "zaman",
+    "from": "zaman",
+    "status": "NOT_CONFIGURED",
+    "devices": [],
+    "message": "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.",
+    "expected": 274000
+   }
+  }
+ ],
+ "session": [
+  {
+   "business_date": "iş günü",
+   "cashier": "Mine Müdür",
+   "opened_by": "Mine Müdür",
+   "opening": 50000,
+   "counted": 103000,
+   "carry_over": 50000,
+   "closed_by": "Mine Müdür",
+   "snapshot": {
+    "pos": true,
+    "zNo": null,
+    "card": 120000,
+    "cash": 103000,
+    "diff": {
+     "card": -10500,
+     "cash": -12100,
+     "mobile": 0
+    },
+    "note": "Sayım farkı",
+    "banks": [
+     {
+      "name": "Garanti",
+      "amount": 90000
+     },
+     {
+      "name": "Akbank",
+      "amount": 30000
+     }
+    ],
+    "total": 274000,
+    "byLine": {
+     "kalem Yemek kartı": 27000,
+     "kalem Cari hesap": 30000,
+     "kalem Nakit": 84000,
+     "kalem Kredi kartı (banka POS)": 100000,
+     "kalem Çevrimiçi ödeme": 33000
+    },
+    "mobile": 33000,
+    "source": "TILL",
+    "system": {
+     "card": 130500,
+     "cash": 115100,
+     "flow": -19700,
+     "mobile": 33000,
+     "refund": 12000,
+     "courier": 10000,
+     "expenses": 1700,
+     "cashPayout": 500,
+     "collections": 33000
+    },
+    "fiscalZ": {
+     "to": "zaman",
+     "from": "zaman",
+     "status": "NOT_CONFIGURED",
+     "devices": [],
+     "message": "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.",
+     "expected": 274000
+    },
+    "receipts": 11,
+    "totalDiff": -22600,
+    "dayCloseId": "kimlik",
+    "undeclared": {
+     "kalem Yemek kartı": {
+      "amount": 27000,
+      "declared": 27000
+     },
+     "kalem Cari hesap": {
+      "amount": 30000,
+      "declared": 30000
+     }
+    },
+    "denominations": [
+     {
+      "count": 5,
+      "value": 20000
+     },
+     {
+      "count": 3,
+      "value": 1000
+     }
+    ],
+    "cashAdjustment": -17200,
+    "paymentBreakdown": {
+     "rows": [
+      {
+       "kind": "CARD",
+       "name": "Kredi kartı",
+       "gross": 100000,
+       "refunded": 10000
+      },
+      {
+       "kind": "CASH",
+       "name": "Nakit",
+       "gross": 76000,
+       "refunded": 2000
+      },
+      {
+       "kind": "MOBILE",
+       "name": "Mobil ödeme",
+       "gross": 33000,
+       "refunded": 0
+      },
+      {
+       "kind": "MEAL_CARD",
+       "name": "Multinet",
+       "gross": 27000,
+       "refunded": 0
+      },
+      {
+       "kind": "ACCOUNT",
+       "name": "Cari",
+       "gross": 30000,
+       "refunded": 0
+      },
+      {
+       "kind": "CASH",
+       "name": "Teslimde nakit",
+       "gross": 10000,
+       "refunded": 0
+      },
+      {
+       "kind": "CARD",
+       "name": "Teslimde kart",
+       "gross": 10000,
+       "refunded": 0
+      }
+     ],
+     "currency": "TRY"
+    }
+   }
+  }
+ ],
+ "response": {
+  "z": {
+   "id": "kimlik",
+   "accountId": "kimlik",
+   "businessId": "kimlik",
+   "branchId": "kimlik",
+   "sourceId": "kimlik",
+   "businessDate": "iş günü",
+   "zNo": null,
+   "fiscalZ": {
+    "to": "zaman",
+    "from": "zaman",
+    "status": "NOT_CONFIGURED",
+    "devices": [],
+    "message": "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.",
+    "expected": 274000
+   },
+   "total": 274000,
+   "receiptCount": 11,
+   "cashTotal": 84000,
+   "cardTotal": 100000,
+   "origin": "PUSH",
+   "note": "Satış ekranı · Sayım farkı",
+   "enteredById": "kimlik",
+   "enteredByName": "Mine Müdür",
+   "notifiedAt": null,
+   "createdAt": "zaman",
+   "updatedAt": "zaman"
+  },
+  "zNo": null,
+  "fiscalZ": {
+   "from": "zaman",
+   "to": "zaman",
+   "expected": 274000,
+   "status": "NOT_CONFIGURED",
+   "devices": [],
+   "message": "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor."
+  },
+  "closingId": "kimlik",
+  "system": {
+   "cash": 115100,
+   "card": 130500,
+   "mobile": 33000,
+   "cashPayout": 500,
+   "expenses": 1700,
+   "flow": -19700,
+   "collections": 33000,
+   "courier": 10000,
+   "refund": 12000
+  },
+  "cash": 103000,
+  "banks": [
+   {
+    "name": "Garanti",
+    "amount": 90000
+   },
+   {
+    "name": "Akbank",
+    "amount": 30000
+   }
+  ],
+  "card": 120000,
+  "mobile": 33000,
+  "denominations": [
+   {
+    "value": 20000,
+    "count": 5
+   },
+   {
+    "value": 1000,
+    "count": 3
+   }
+  ],
+  "diff": {
+   "cash": -12100,
+   "card": -10500,
+   "mobile": 0
+  },
+  "note": "Sayım farkı",
+  "totalDiff": -22600,
+  "job": {
+   "id": "kimlik",
+   "status": "PENDING",
+   "duplicate": false
+  },
+  "carriedTickets": 0,
+  "paymentBreakdown": {
+   "currency": "TRY",
+   "rows": [
+    {
+     "kind": "CARD",
+     "name": "Kredi kartı",
+     "gross": 100000,
+     "refunded": 10000
+    },
+    {
+     "kind": "CASH",
+     "name": "Nakit",
+     "gross": 76000,
+     "refunded": 2000
+    },
+    {
+     "kind": "MOBILE",
+     "name": "Mobil ödeme",
+     "gross": 33000,
+     "refunded": 0
+    },
+    {
+     "kind": "MEAL_CARD",
+     "name": "Multinet",
+     "gross": 27000,
+     "refunded": 0
+    },
+    {
+     "kind": "ACCOUNT",
+     "name": "Cari",
+     "gross": 30000,
+     "refunded": 0
+    },
+    {
+     "kind": "CASH",
+     "name": "Teslimde nakit",
+     "gross": 10000,
+     "refunded": 0
+    },
+    {
+     "kind": "CARD",
+     "name": "Teslimde kart",
+     "gross": 10000,
+     "refunded": 0
+    }
+   ]
+  }
+ },
+ "form": {
+  "id": "kimlik",
+  "businessId": "kimlik",
+  "branchId": "kimlik",
+  "branchName": "Merkez",
+  "businessDate": "iş günü",
+  "status": "SUBMITTED",
+  "statusLabel": "Onay bekliyor",
+  "openingFloat": 50000,
+  "cashAdjustment": -17200,
+  "denominations": [
+   {
+    "value": 20000,
+    "count": 5
+   },
+   {
+    "value": 1000,
+    "count": 3
+   }
+  ],
+  "countedCash": 103000,
+  "carryOver": 50000,
+  "handedOver": 53000,
+  "cashExpenses": 1700,
+  "cashDeclared": 71900,
+  "declaredTotal": 251400,
+  "note": "Sayım farkı",
+  "countSessionId": null,
+  "createdByName": "Mine Müdür",
+  "submittedAt": "zaman",
+  "submittedByName": "Mine Müdür",
+  "approvedAt": null,
+  "approvedByName": null,
+  "reopenedAt": null,
+  "reopenedByName": null,
+  "reopenReason": null,
+  "staleOverrideReason": null,
+  "lines": [
+   {
+    "lineId": "kalem Nakit",
+    "name": "Nakit",
+    "kind": "CASH",
+    "kindLabel": "Nakit",
+    "archived": false,
+    "declared": 71900,
+    "system": 84000,
+    "diff": -12100,
+    "undeclared": 0
+   },
+   {
+    "lineId": "kalem Kredi kartı (banka POS)",
+    "name": "Kredi kartı (banka POS)",
+    "kind": "CARD",
+    "kindLabel": "Kart (banka POS)",
+    "archived": false,
+    "declared": 89500,
+    "system": 100000,
+    "diff": -10500,
+    "undeclared": 0
+   },
+   {
+    "lineId": "kalem Yemek kartı",
+    "name": "Yemek kartı",
+    "kind": "MEAL_CARD",
+    "kindLabel": "Yemek kartı",
+    "archived": false,
+    "declared": 27000,
+    "system": 27000,
+    "diff": null,
+    "undeclared": 27000
+   },
+   {
+    "lineId": "kalem Çevrimiçi ödeme",
+    "name": "Çevrimiçi ödeme",
+    "kind": "ONLINE",
+    "kindLabel": "Çevrimiçi ödeme",
+    "archived": false,
+    "declared": 33000,
+    "system": 33000,
+    "diff": 0,
+    "undeclared": 0
+   },
+   {
+    "lineId": "kalem Havale / EFT",
+    "name": "Havale / EFT",
+    "kind": "TRANSFER",
+    "kindLabel": "Havale / EFT",
+    "archived": false,
+    "declared": 0,
+    "system": 0,
+    "diff": 0,
+    "undeclared": 0
+   },
+   {
+    "lineId": "kalem Cari hesap",
+    "name": "Cari hesap",
+    "kind": "OTHER",
+    "kindLabel": "Diğer",
+    "archived": false,
+    "declared": 30000,
+    "system": 30000,
+    "diff": null,
+    "undeclared": 30000
+   }
+  ],
+  "system": {
+   "source": "TILL",
+   "sourceLabel": "Kasa",
+   "total": 274000,
+   "receipts": 11,
+   "unallocated": 0
+  },
+  "carriedCollections": null,
+  "totalDiff": -22600,
+  "undeclaredTotal": 57000,
+  "verdict": "DIFF",
+  "verdictLabel": "Fark var",
+  "systemChanged": false
+ },
+ "x": {
+  "currency": "TRY",
+  "currencies": [
+   "TRY"
+  ],
+  "openCurrency": "TRY",
+  "currencyTotals": [],
+  "paymentCurrencies": [
+   "TRY"
+  ],
+  "voidCurrencies": [
+   "TRY"
+  ],
+  "staffDetail": [
+   {
+    "name": "Mine Müdür",
+    "receipts": 10,
+    "items": 11,
+    "total": 254000,
+    "treat": 10000,
+    "discount": 3000,
+    "waste": 0,
+    "average": 25400,
+    "perReceipt": 1.1
+   },
+   {
+    "name": "Ali Kasa",
+    "receipts": 1,
+    "items": 2,
+    "total": 32000,
+    "treat": 0,
+    "discount": 0,
+    "waste": 0,
+    "average": 32000,
+    "perReceipt": 2
+   }
+  ],
+  "duplicateStaffNames": false,
+  "tableMinutes": 60,
+  "day": "iş günü",
+  "from": "zaman",
+  "to": "zaman",
+  "timezone": "Europe/Istanbul",
+  "cards": [
+   {
+    "label": "Toplam ciro",
+    "value": 274000
+   },
+   {
+    "label": "Açık masa tutarı",
+    "value": 0
+   },
+   {
+    "label": "Ürün adedi",
+    "value": 13,
+    "count": true
+   },
+   {
+    "label": "Ürün tutarı",
+    "value": 283000
+   },
+   {
+    "label": "İkram",
+    "value": 10000
+   },
+   {
+    "label": "İptal ve iade adedi",
+    "value": 2,
+    "count": true
+   },
+   {
+    "label": "İptal ve iade tutarı",
+    "value": 12000
+   },
+   {
+    "label": "İndirim",
+    "value": 3000
+   },
+   {
+    "label": "Ödeme adedi",
+    "value": 12,
+    "count": true
+   },
+   {
+    "label": "Ödeme tutarı",
+    "value": 296000
+   }
+  ],
+  "kg": 0,
+  "open": [],
+  "revenue": 274000,
+  "receiptTotal": 274000,
+  "receipts": 11,
+  "average": 26000,
+  "categories": [
+   {
+    "name": "Kategorisiz",
+    "total": 283000,
+    "quantity": 13,
+    "percent": 100
+   }
+  ],
+  "methods": [
+   {
+    "name": "Kredi kartı",
+    "total": 100000,
+    "quantity": 3,
+    "percent": 33.8
+   },
+   {
+    "name": "Nakit",
+    "total": 76000,
+    "quantity": 3,
+    "percent": 25.7
+   },
+   {
+    "name": "Mobil ödeme",
+    "total": 33000,
+    "quantity": 1,
+    "percent": 11.1
+   },
+   {
+    "name": "Multinet",
+    "total": 27000,
+    "quantity": 1,
+    "percent": 9.1
+   },
+   {
+    "name": "Ödenmez",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.4
+   },
+   {
+    "name": "Cari",
+    "total": 30000,
+    "quantity": 1,
+    "percent": 10.1
+   },
+   {
+    "name": "Teslimde nakit",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.4
+   },
+   {
+    "name": "Teslimde kart",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.4
+   }
+  ],
+  "paymentBreakdown": {
+   "currency": "TRY",
+   "rows": [
+    {
+     "kind": "CARD",
+     "name": "Kredi kartı",
+     "gross": 100000,
+     "refunded": 10000
+    },
+    {
+     "kind": "CASH",
+     "name": "Nakit",
+     "gross": 76000,
+     "refunded": 2000
+    },
+    {
+     "kind": "MOBILE",
+     "name": "Mobil ödeme",
+     "gross": 33000,
+     "refunded": 0
+    },
+    {
+     "kind": "MEAL_CARD",
+     "name": "Multinet",
+     "gross": 27000,
+     "refunded": 0
+    },
+    {
+     "kind": "ACCOUNT",
+     "name": "Cari",
+     "gross": 30000,
+     "refunded": 0
+    },
+    {
+     "kind": "CASH",
+     "name": "Teslimde nakit",
+     "gross": 10000,
+     "refunded": 0
+    },
+    {
+     "kind": "CARD",
+     "name": "Teslimde kart",
+     "gross": 10000,
+     "refunded": 0
+    }
+   ]
+  },
+  "staff": [
+   {
+    "name": "Mine Müdür",
+    "total": 254000,
+    "quantity": 10,
+    "percent": 88.8
+   },
+   {
+    "name": "Ali Kasa",
+    "total": 32000,
+    "quantity": 1,
+    "percent": 11.2
+   }
+  ],
+  "platforms": [
+   {
+    "name": "Paket",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 50
+   },
+   {
+    "name": "Gel-al",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 50
+   }
+  ],
+  "channels": [
+   {
+    "name": "Satış ekranı",
+    "total": 266000,
+    "quantity": 9,
+    "percent": 93
+   },
+   {
+    "name": "Paket",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.5
+   },
+   {
+    "name": "Gel-al",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.5
+   }
+  ],
+  "tables": [
+   {
+    "name": "Masasız",
+    "total": 286000,
+    "quantity": 11,
+    "percent": 100
+   }
+  ],
+  "covers": [],
+  "waste": [],
+  "reasons": [
+   {
+    "name": "Sadık müşteri",
+    "total": 3000,
+    "quantity": 1,
+    "percent": 100
+   }
+  ],
+  "operations": [
+   {
+    "type": "DISCOUNT",
+    "staff": "Mine Müdür",
+    "name": "",
+    "reason": "Sadık müşteri",
+    "quantity": 1,
+    "total": 3000,
+    "cost": null
+   }
+  ],
+  "payments": [
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 30000,
+    "tip": 0,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 1
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 32000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 40000,
+    "change": 8000,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 2
+    }
+   },
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 10000,
+    "tip": 500,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 3
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 40000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 40000,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 4
+    }
+   },
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 60000,
+    "tip": 0,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 4
+    }
+   },
+   {
+    "kind": "MOBILE",
+    "name": "Mobil ödeme",
+    "amount": 33000,
+    "tip": 0,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 5
+    }
+   },
+   {
+    "kind": "MEAL_CARD",
+    "name": "Multinet",
+    "amount": 27000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 6
+    }
+   },
+   {
+    "kind": "UNPAID",
+    "name": "Ödenmez",
+    "amount": 10000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 7
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 4000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 4000,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 8
+    }
+   },
+   {
+    "kind": "ACCOUNT",
+    "name": "Cari",
+    "amount": 30000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 9
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Teslimde nakit",
+    "amount": 10000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 10000,
+    "change": 0,
+    "source": "DELIVERY",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": true,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 10
+    }
+   },
+   {
+    "kind": "CARD",
+    "name": "Teslimde kart",
+    "amount": 10000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "DELIVERY",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 11
+    }
+   }
+  ],
+  "collections": [
+   {
+    "amount": 3000,
+    "method": "CASH"
+   },
+   {
+    "amount": 30000,
+    "method": "CARD"
+   }
+  ],
+  "refunds": [
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 2000,
+    "status": "SUCCESS",
+    "paymentId": "kimlik"
+   },
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 10000,
+    "status": "SUCCESS",
+    "paymentId": "kimlik"
+   }
+  ],
+  "applied": {
+   "scope": "branch",
+   "terminalName": null,
+   "memberName": null
+  },
+  "products": {
+   "currency": "TRY",
+   "currencies": [
+    "TRY"
+   ],
+   "pieces": 13,
+   "kg": 0,
+   "categories": [
+    {
+     "name": "Kategorisiz",
+     "pieces": 13,
+     "kg": 0,
+     "total": 283000,
+     "returnedTotal": 12000,
+     "net": 271000,
+     "products": [
+      {
+       "name": "Kebap",
+       "unit": "PIECE",
+       "quantity": 5,
+       "treatQuantity": 0,
+       "total": 147000,
+       "returnedQuantity": 0,
+       "returnedTotal": 0,
+       "net": 147000,
+       "options": []
+      },
+      {
+       "name": "Büyük masa",
+       "unit": "PIECE",
+       "quantity": 1,
+       "treatQuantity": 0,
+       "total": 100000,
+       "returnedQuantity": 0,
+       "returnedTotal": 0,
+       "net": 100000,
+       "options": []
+      },
+      {
+       "name": "Tatlı",
+       "unit": "PIECE",
+       "quantity": 4,
+       "treatQuantity": 1,
+       "total": 30000,
+       "returnedQuantity": 1,
+       "returnedTotal": 10000,
+       "net": 20000,
+       "options": []
+      },
+      {
+       "name": "Çay",
+       "unit": "PIECE",
+       "quantity": 3,
+       "treatQuantity": 0,
+       "total": 6000,
+       "returnedQuantity": 1,
+       "returnedTotal": 2000,
+       "net": 4000,
+       "options": []
+      }
+     ]
+    }
+   ],
+   "reconcile": {
+    "items": 283000,
+    "returned": 12000,
+    "service": 3000,
+    "nonRevenue": 0,
+    "revenue": 274000,
+    "difference": 0
+   },
+   "currencyTotals": []
+  },
+  "couriers": {
+   "currency": "TRY",
+   "currencies": [
+    "TRY"
+   ],
+   "rows": [
+    {
+     "kind": "MEMBER",
+     "index": 1,
+     "name": "Mine Müdür",
+     "delivered": 1,
+     "total": 10000,
+     "cash": 10000,
+     "card": 0,
+     "online": 0,
+     "returnedTotal": 0,
+     "failed": 0,
+     "active": 0,
+     "averageMinutes": 0,
+     "cashOnHand": 0,
+     "cashHandedOver": 10000
+    }
+   ],
+   "totals": {
+    "delivered": 1,
+    "total": 10000,
+    "cash": 10000,
+    "card": 0,
+    "online": 0,
+    "returnedTotal": 0,
+    "failed": 0,
+    "active": 0,
+    "cashOnHand": 0,
+    "cashHandedOver": 10000,
+    "currencyTotals": []
+   }
+  }
+ },
+ "stats": {
+  "currency": "TRY",
+  "currencies": [
+   "TRY"
+  ],
+  "openCurrency": "TRY",
+  "currencyTotals": [],
+  "paymentCurrencies": [
+   "TRY"
+  ],
+  "voidCurrencies": [
+   "TRY"
+  ],
+  "staffDetail": [
+   {
+    "name": "Mine Müdür",
+    "receipts": 10,
+    "items": 11,
+    "total": 254000,
+    "treat": 10000,
+    "discount": 3000,
+    "waste": 0,
+    "average": 25400,
+    "perReceipt": 1.1
+   },
+   {
+    "name": "Ali Kasa",
+    "receipts": 1,
+    "items": 2,
+    "total": 32000,
+    "treat": 0,
+    "discount": 0,
+    "waste": 0,
+    "average": 32000,
+    "perReceipt": 2
+   }
+  ],
+  "duplicateStaffNames": false,
+  "tableMinutes": 60,
+  "day": "iş günü",
+  "from": "zaman",
+  "to": "zaman",
+  "timezone": "Europe/Istanbul",
+  "cards": [
+   {
+    "label": "Toplam ciro",
+    "value": 274000
+   },
+   {
+    "label": "Açık masa tutarı",
+    "value": 0
+   },
+   {
+    "label": "Ürün adedi",
+    "value": 13,
+    "count": true
+   },
+   {
+    "label": "Ürün tutarı",
+    "value": 283000
+   },
+   {
+    "label": "İkram",
+    "value": 10000
+   },
+   {
+    "label": "İptal ve iade adedi",
+    "value": 2,
+    "count": true
+   },
+   {
+    "label": "İptal ve iade tutarı",
+    "value": 12000
+   },
+   {
+    "label": "İndirim",
+    "value": 3000
+   },
+   {
+    "label": "Ödeme adedi",
+    "value": 12,
+    "count": true
+   },
+   {
+    "label": "Ödeme tutarı",
+    "value": 296000
+   }
+  ],
+  "kg": 0,
+  "open": [],
+  "revenue": 274000,
+  "receiptTotal": 274000,
+  "receipts": 11,
+  "average": 26000,
+  "categories": [
+   {
+    "name": "Kategorisiz",
+    "total": 283000,
+    "quantity": 13,
+    "percent": 100
+   }
+  ],
+  "methods": [
+   {
+    "name": "Kredi kartı",
+    "total": 100000,
+    "quantity": 3,
+    "percent": 33.8
+   },
+   {
+    "name": "Nakit",
+    "total": 76000,
+    "quantity": 3,
+    "percent": 25.7
+   },
+   {
+    "name": "Mobil ödeme",
+    "total": 33000,
+    "quantity": 1,
+    "percent": 11.1
+   },
+   {
+    "name": "Multinet",
+    "total": 27000,
+    "quantity": 1,
+    "percent": 9.1
+   },
+   {
+    "name": "Ödenmez",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.4
+   },
+   {
+    "name": "Cari",
+    "total": 30000,
+    "quantity": 1,
+    "percent": 10.1
+   },
+   {
+    "name": "Teslimde nakit",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.4
+   },
+   {
+    "name": "Teslimde kart",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.4
+   }
+  ],
+  "paymentBreakdown": {
+   "currency": "TRY",
+   "rows": [
+    {
+     "kind": "CARD",
+     "name": "Kredi kartı",
+     "gross": 100000,
+     "refunded": 10000
+    },
+    {
+     "kind": "CASH",
+     "name": "Nakit",
+     "gross": 76000,
+     "refunded": 2000
+    },
+    {
+     "kind": "MOBILE",
+     "name": "Mobil ödeme",
+     "gross": 33000,
+     "refunded": 0
+    },
+    {
+     "kind": "MEAL_CARD",
+     "name": "Multinet",
+     "gross": 27000,
+     "refunded": 0
+    },
+    {
+     "kind": "ACCOUNT",
+     "name": "Cari",
+     "gross": 30000,
+     "refunded": 0
+    },
+    {
+     "kind": "CASH",
+     "name": "Teslimde nakit",
+     "gross": 10000,
+     "refunded": 0
+    },
+    {
+     "kind": "CARD",
+     "name": "Teslimde kart",
+     "gross": 10000,
+     "refunded": 0
+    }
+   ]
+  },
+  "staff": [
+   {
+    "name": "Mine Müdür",
+    "total": 254000,
+    "quantity": 10,
+    "percent": 88.8
+   },
+   {
+    "name": "Ali Kasa",
+    "total": 32000,
+    "quantity": 1,
+    "percent": 11.2
+   }
+  ],
+  "platforms": [
+   {
+    "name": "Paket",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 50
+   },
+   {
+    "name": "Gel-al",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 50
+   }
+  ],
+  "channels": [
+   {
+    "name": "Satış ekranı",
+    "total": 266000,
+    "quantity": 9,
+    "percent": 93
+   },
+   {
+    "name": "Paket",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.5
+   },
+   {
+    "name": "Gel-al",
+    "total": 10000,
+    "quantity": 1,
+    "percent": 3.5
+   }
+  ],
+  "tables": [
+   {
+    "name": "Masasız",
+    "total": 286000,
+    "quantity": 11,
+    "percent": 100
+   }
+  ],
+  "covers": [],
+  "waste": [],
+  "reasons": [
+   {
+    "name": "Sadık müşteri",
+    "total": 3000,
+    "quantity": 1,
+    "percent": 100
+   }
+  ],
+  "operations": [
+   {
+    "type": "DISCOUNT",
+    "staff": "Mine Müdür",
+    "name": "",
+    "reason": "Sadık müşteri",
+    "quantity": 1,
+    "total": 3000,
+    "cost": null
+   }
+  ],
+  "payments": [
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 30000,
+    "tip": 0,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 1
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 32000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 40000,
+    "change": 8000,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 2
+    }
+   },
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 10000,
+    "tip": 500,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 3
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 40000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 40000,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 4
+    }
+   },
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 60000,
+    "tip": 0,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 4
+    }
+   },
+   {
+    "kind": "MOBILE",
+    "name": "Mobil ödeme",
+    "amount": 33000,
+    "tip": 0,
+    "bankName": "Sahte Banka",
+    "tendered": null,
+    "change": 0,
+    "source": "TERMINAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 5
+    }
+   },
+   {
+    "kind": "MEAL_CARD",
+    "name": "Multinet",
+    "amount": 27000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 6
+    }
+   },
+   {
+    "kind": "UNPAID",
+    "name": "Ödenmez",
+    "amount": 10000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 7
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 4000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 4000,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 8
+    }
+   },
+   {
+    "kind": "ACCOUNT",
+    "name": "Cari",
+    "amount": 30000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "MANUAL",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 9
+    }
+   },
+   {
+    "kind": "CASH",
+    "name": "Teslimde nakit",
+    "amount": 10000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": 10000,
+    "change": 0,
+    "source": "DELIVERY",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": true,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 10
+    }
+   },
+   {
+    "kind": "CARD",
+    "name": "Teslimde kart",
+    "amount": 10000,
+    "tip": 0,
+    "bankName": null,
+    "tendered": null,
+    "change": 0,
+    "source": "DELIVERY",
+    "takenByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "courierShift": false,
+    "cashierIndex": "sıra",
+    "ticket": {
+     "number": 11
+    }
+   }
+  ],
+  "collections": [
+   {
+    "amount": 3000,
+    "method": "CASH"
+   },
+   {
+    "amount": 30000,
+    "method": "CARD"
+   }
+  ],
+  "refunds": [
+   {
+    "kind": "CASH",
+    "name": "Nakit",
+    "amount": 2000,
+    "status": "SUCCESS",
+    "paymentId": "kimlik"
+   },
+   {
+    "kind": "CARD",
+    "name": "Kredi kartı",
+    "amount": 10000,
+    "status": "SUCCESS",
+    "paymentId": "kimlik"
+   }
+  ],
+  "products": {
+   "currency": "TRY",
+   "currencies": [
+    "TRY"
+   ],
+   "pieces": 13,
+   "kg": 0,
+   "categories": [
+    {
+     "name": "Kategorisiz",
+     "pieces": 13,
+     "kg": 0,
+     "total": 283000,
+     "returnedTotal": 12000,
+     "net": 271000,
+     "products": [
+      {
+       "name": "Kebap",
+       "unit": "PIECE",
+       "quantity": 5,
+       "treatQuantity": 0,
+       "total": 147000,
+       "returnedQuantity": 0,
+       "returnedTotal": 0,
+       "net": 147000,
+       "options": []
+      },
+      {
+       "name": "Büyük masa",
+       "unit": "PIECE",
+       "quantity": 1,
+       "treatQuantity": 0,
+       "total": 100000,
+       "returnedQuantity": 0,
+       "returnedTotal": 0,
+       "net": 100000,
+       "options": []
+      },
+      {
+       "name": "Tatlı",
+       "unit": "PIECE",
+       "quantity": 4,
+       "treatQuantity": 1,
+       "total": 30000,
+       "returnedQuantity": 1,
+       "returnedTotal": 10000,
+       "net": 20000,
+       "options": []
+      },
+      {
+       "name": "Çay",
+       "unit": "PIECE",
+       "quantity": 3,
+       "treatQuantity": 0,
+       "total": 6000,
+       "returnedQuantity": 1,
+       "returnedTotal": 2000,
+       "net": 4000,
+       "options": []
+      }
+     ]
+    }
+   ],
+   "reconcile": {
+    "items": 283000,
+    "returned": 12000,
+    "service": 3000,
+    "nonRevenue": 0,
+    "revenue": 274000,
+    "difference": 0
+   },
+   "currencyTotals": []
+  },
+  "couriers": {
+   "currency": "TRY",
+   "currencies": [
+    "TRY"
+   ],
+   "rows": [
+    {
+     "kind": "MEMBER",
+     "index": 1,
+     "name": "Mine Müdür",
+     "delivered": 1,
+     "total": 10000,
+     "cash": 10000,
+     "card": 0,
+     "online": 0,
+     "returnedTotal": 0,
+     "failed": 0,
+     "active": 0,
+     "averageMinutes": 0,
+     "cashOnHand": 0,
+     "cashHandedOver": 10000
+    }
+   ],
+   "totals": {
+    "delivered": 1,
+    "total": 10000,
+    "cash": 10000,
+    "card": 0,
+    "online": 0,
+    "returnedTotal": 0,
+    "failed": 0,
+    "active": 0,
+    "cashOnHand": 0,
+    "cashHandedOver": 10000,
+    "currencyTotals": []
+   }
+  }
+ },
+ "detail": {
+  "issues": [],
+  "sessions": [
+   {
+    "id": "kimlik",
+    "accountId": "kimlik",
+    "branchId": "kimlik",
+    "drawerId": "kimlik",
+    "terminalId": "kimlik",
+    "businessDate": "iş günü",
+    "cashierId": "kimlik",
+    "cashier": "Mine Müdür",
+    "openedAt": "zaman",
+    "openedBy": "Mine Müdür",
+    "opening": 50000,
+    "counted": 103000,
+    "carryOver": 50000,
+    "closedAt": "zaman",
+    "closedBy": "Mine Müdür",
+    "snapshot": {
+     "paymentBreakdown": {
+      "rows": [
+       {
+        "kind": "CARD",
+        "name": "Kredi kartı",
+        "gross": 100000,
+        "refunded": 10000
+       },
+       {
+        "kind": "CASH",
+        "name": "Nakit",
+        "gross": 76000,
+        "refunded": 2000
+       },
+       {
+        "kind": "MOBILE",
+        "name": "Mobil ödeme",
+        "gross": 33000,
+        "refunded": 0
+       },
+       {
+        "kind": "MEAL_CARD",
+        "name": "Multinet",
+        "gross": 27000,
+        "refunded": 0
+       },
+       {
+        "kind": "ACCOUNT",
+        "name": "Cari",
+        "gross": 30000,
+        "refunded": 0
+       },
+       {
+        "kind": "CASH",
+        "name": "Teslimde nakit",
+        "gross": 10000,
+        "refunded": 0
+       },
+       {
+        "kind": "CARD",
+        "name": "Teslimde kart",
+        "gross": 10000,
+        "refunded": 0
+       }
+      ],
+      "currency": "TRY"
+     },
+     "pos": true,
+     "zNo": null,
+     "card": 120000,
+     "cash": 103000,
+     "diff": {
+      "card": -10500,
+      "cash": -12100,
+      "mobile": 0
+     },
+     "note": "Sayım farkı",
+     "banks": [
+      {
+       "name": "Garanti",
+       "amount": 90000
+      },
+      {
+       "name": "Akbank",
+       "amount": 30000
+      }
+     ],
+     "total": 274000,
+     "byLine": {
+      "kalem Yemek kartı": 27000,
+      "kalem Cari hesap": 30000,
+      "kalem Nakit": 84000,
+      "kalem Kredi kartı (banka POS)": 100000,
+      "kalem Çevrimiçi ödeme": 33000
+     },
+     "mobile": 33000,
+     "source": "TILL",
+     "system": {
+      "card": 130500,
+      "cash": 115100,
+      "flow": -19700,
+      "mobile": 33000,
+      "refund": 12000,
+      "courier": 10000,
+      "expenses": 1700,
+      "cashPayout": 500,
+      "collections": 33000
+     },
+     "fiscalZ": {
+      "to": "zaman",
+      "from": "zaman",
+      "status": "NOT_CONFIGURED",
+      "devices": [],
+      "message": "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.",
+      "expected": 274000
+     },
+     "receipts": 11,
+     "totalDiff": -22600,
+     "dayCloseId": "kimlik",
+     "undeclared": {
+      "kalem Yemek kartı": {
+       "amount": 27000,
+       "declared": 27000
+      },
+      "kalem Cari hesap": {
+       "amount": 30000,
+       "declared": 30000
+      }
+     },
+     "denominations": [
+      {
+       "count": 5,
+       "value": 20000
+      },
+      {
+       "count": 3,
+       "value": 1000
+      }
+     ],
+     "cashAdjustment": -17200
+    },
+    "coversUntil": null,
+    "status": "SUBMITTED"
+   }
+  ],
+  "timeline": [
+   {
+    "id": "kimlik",
+    "kind": "OPEN",
+    "amount": 50000,
+    "actor": "Mine Müdür",
+    "reason": null,
+    "createdAt": "zaman"
+   },
+   {
+    "id": "kimlik",
+    "kind": "EXPENSE",
+    "amount": 500,
+    "actor": "Mine Müdür",
+    "reason": "Sarf",
+    "createdAt": "zaman"
+   },
+   {
+    "id": "kimlik",
+    "kind": "IN",
+    "amount": 1000,
+    "actor": "Mine Müdür",
+    "reason": "Gün içi",
+    "createdAt": "zaman"
+   },
+   {
+    "id": "kimlik",
+    "kind": "OUT",
+    "amount": 700,
+    "actor": "Mine Müdür",
+    "reason": "Gün içi",
+    "createdAt": "zaman"
+   },
+   {
+    "id": "kimlik",
+    "kind": "DROP",
+    "amount": 20000,
+    "actor": "Mine Müdür",
+    "reason": "Gün içi",
+    "createdAt": "zaman"
+   },
+   {
+    "id": "kimlik",
+    "kind": "X",
+    "amount": 274000,
+    "actor": "Mine Müdür",
+    "reason": null,
+    "createdAt": "zaman"
+   },
+   {
+    "id": "kimlik",
+    "kind": "Z",
+    "amount": 274000,
+    "actor": "Mine Müdür",
+    "reason": "Sayım farkı",
+    "createdAt": "zaman"
+   }
+  ],
+  "manage": true
+ },
+ "print": [
+  {
+   "document": {
+    "cut": true,
+    "lines": [
+     {
+      "bold": true,
+      "text": "Altın gün",
+      "align": "center"
+     },
+     {
+      "bold": true,
+      "text": "Z · Kasa kapanışı",
+      "align": "center"
+     },
+     {
+      "text": "Merkez",
+      "align": "center"
+     },
+     {
+      "text": "zaman - zaman",
+      "align": "center"
+     },
+     {
+      "bold": true,
+      "text": "Kategorilere göre ürünler"
+     },
+     {
+      "bold": true,
+      "text": "Kategori                    %   Adet       Tutar"
+     },
+     {
+      "text": "Kategorisiz              %100     13    2.830,00"
+     },
+     {
+      "bold": true,
+      "text": "Toplam                                  2.830,00"
+     },
+     {
+      "bold": true,
+      "text": "Ödeme türleri"
+     },
+     {
+      "text": "Kredi kartı                      %34    1.000,00"
+     },
+     {
+      "text": "Nakit                            %26      760,00"
+     },
+     {
+      "text": "Mobil ödeme                      %11      330,00"
+     },
+     {
+      "text": "Multinet                          %9      270,00"
+     },
+     {
+      "text": "Ödenmez                           %3      100,00"
+     },
+     {
+      "text": "Cari                             %10      300,00"
+     },
+     {
+      "text": "Teslimde nakit                    %3      100,00"
+     },
+     {
+      "text": "Teslimde kart                     %3      100,00"
+     },
+     {
+      "bold": true,
+      "text": "Brüt toplam                             2.960,00"
+     },
+     {
+      "text": "İade: Kredi kartı                        -100,00"
+     },
+     {
+      "text": "İade: Nakit                               -20,00"
+     },
+     {
+      "text": "Ödenmez ve puan                          -100,00"
+     },
+     {
+      "bold": true,
+      "text": "Net ödeme                               2.740,00"
+     },
+     {
+      "bold": true,
+      "text": "Tutarlar"
+     },
+     {
+      "text": "Toplam ciro                          2.740,00 TL"
+     },
+     {
+      "text": "Açık masa tutarı                         0,00 TL"
+     },
+     {
+      "text": "Ürün adedi                                    13"
+     },
+     {
+      "text": "Ürün tutarı                          2.830,00 TL"
+     },
+     {
+      "text": "İkram                                  100,00 TL"
+     },
+     {
+      "text": "İptal ve iade adedi                            2"
+     },
+     {
+      "text": "İptal ve iade tutarı                   120,00 TL"
+     },
+     {
+      "text": "İndirim                                 30,00 TL"
+     },
+     {
+      "text": "Ödeme adedi                                   12"
+     },
+     {
+      "text": "Ödeme tutarı                         2.960,00 TL"
+     },
+     {
+      "text": "Net fiş toplamı                      2.740,00 TL"
+     },
+     {
+      "text": "Açık adisyon                                   0"
+     },
+     {
+      "text": "Tartılı ürün (kg)                              0"
+     },
+     {
+      "text": "Ödenmez                                100,00 TL"
+     },
+     {
+      "text": "ÖKC                                    Cihaz yok"
+     },
+     {
+      "text": "Açılış                                 500,00 TL"
+     },
+     {
+      "text": "Gider                                   17,00 TL"
+     },
+     {
+      "text": "Cari tahsilat                          330,00 TL"
+     },
+     {
+      "text": "Kurye nakdi                            100,00 TL"
+     },
+     {
+      "text": "Nakit                                1.030,00 TL"
+     },
+     {
+      "text": "Kart                                 1.200,00 TL"
+     },
+     {
+      "text": "Garanti                                900,00 TL"
+     },
+     {
+      "text": "Akbank                                 300,00 TL"
+     },
+     {
+      "text": "Mobil                                  330,00 TL"
+     },
+     {
+      "text": "Fark                                  -226,00 TL"
+     },
+     {
+      "text": "Satışsız çekmece açılışı                       0"
+     },
+     {
+      "text": "Çıktı                           zaman"
+     }
+    ],
+    "columns": 48
+   }
+  }
+ ],
+ "pulse": {
+  "alerts": [
+   "POS_CASH_DIFF"
+  ],
+  "diff": -22600,
+  "channels": [
+   {
+    "name": "Satış ekranı",
+    "total": 274000,
+    "quantity": 13,
+    "percent": 100
+   },
+   {
+    "name": "Kasa",
+    "total": 0,
+    "quantity": 0,
+    "percent": 0
+   },
+   {
+    "name": "Pazar yeri",
+    "total": 0,
+    "quantity": 0,
+    "percent": 0
+   }
+  ],
+  "z": [
+   {
+    "zNo": null,
+    "total": 274000
+   }
+  ],
+  "closing": "SUBMITTED",
+  "total": 0
+ },
+ "before": {
+  "control": {
+   "open": [],
+   "staleMinutes": 720,
+   "couriers": 0,
+   "tableMinutes": 60,
+   "pending": 0,
+   "pendingVoid": 0,
+   "approvals": 0,
+   "manual": 1,
+   "issues": 0,
+   "offline": {
+    "queues": [],
+    "payments": {
+     "count": 0,
+     "amount": 0
+    },
+    "unmatched": {
+     "count": 0,
+     "amount": 0
+    },
+    "diffs": {
+     "count": 0,
+     "kept": 0,
+     "refunded": 0
+    }
+   }
+  },
+  "expenses": [
+   {
+    "id": "kimlik",
+    "categoryId": "kimlik",
+    "description": "Pazar",
+    "amount": 1200,
+    "createdByName": "Hesap Sahibi",
+    "createdAt": "zaman",
+    "source": "MANUAL"
+   },
+   {
+    "id": "kimlik",
+    "categoryId": "kimlik",
+    "description": "Sarf",
+    "amount": 500,
+    "createdByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "source": "POS"
+   }
+  ],
+  "suggested": null,
+  "closed": false,
+  "timeline": [
+   [
+    "OPEN",
+    50000
+   ],
+   [
+    "EXPENSE",
+    500
+   ],
+   [
+    "IN",
+    1000
+   ],
+   [
+    "OUT",
+    700
+   ],
+   [
+    "DROP",
+    20000
+   ],
+   [
+    "X",
+    274000
+   ]
+  ]
+ },
+ "after": {
+  "session": null,
+  "closed": true,
+  "suggested": null,
+  "expenses": [
+   {
+    "id": "kimlik",
+    "categoryId": "kimlik",
+    "description": "Pazar",
+    "amount": 1200,
+    "createdByName": "Hesap Sahibi",
+    "createdAt": "zaman",
+    "source": "MANUAL"
+   },
+   {
+    "id": "kimlik",
+    "categoryId": "kimlik",
+    "description": "Sarf",
+    "amount": 500,
+    "createdByName": "Mine Müdür",
+    "createdAt": "zaman",
+    "source": "POS"
+   }
+  ],
+  "timeline": [
+   [
+    "OPEN",
+    50000
+   ],
+   [
+    "EXPENSE",
+    500
+   ],
+   [
+    "IN",
+    1000
+   ],
+   [
+    "OUT",
+    700
+   ],
+   [
+    "DROP",
+    20000
+   ],
+   [
+    "X",
+    274000
+   ],
+   [
+    "Z",
+    274000
+   ]
+  ]
+ }
+}

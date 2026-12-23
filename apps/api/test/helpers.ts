@@ -11,13 +11,14 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
 
 /**
  * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
- * nesneye gider (ör. `MemoryMailSender`).
+ * nesneye gider (ör. `MemoryMailSender`). `connections` veritabanı bağlantı
+ * sayısıdır: verilmezse makinenin çekirdek sayısından çıkar, CI'da 5'e iner.
  */
 export async function createTestApp(
-  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown } = {},
+  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown; connections?: number } = {},
 ): Promise<INestApplication> {
   const { appUrl } = testEnv();
-  process.env.APP_DATABASE_URL = appUrl;
+  process.env.APP_DATABASE_URL = opts.connections ? `${appUrl}${appUrl.includes('?') ? '&' : '?'}connection_limit=${opts.connections}` : appUrl;
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
   // Özlük dosyasındaki hassas alanların şifreleme anahtarı (39. aşama): testlere özel.
   process.env.PERSONNEL_DATA_KEY ??= 'test-personnel-data-key-0123456789abcdef';

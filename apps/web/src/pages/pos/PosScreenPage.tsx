@@ -35,10 +35,10 @@ import { DemoLabel } from '../../components/DemoNotice';
 import type { Destination } from './TerminalTools';
 import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
-import { classifyPosError, createPosApi } from './posApi';
+import { classifyPosError, createPosApi, isRetryable } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { SalesKiosk } from './delivery/SalesKiosk';
-import { ClosingResult } from './drawer/Drawer';
+import { ClosingResult, UnknownClosing } from './drawer/Drawer';
 import type { Count } from './drawer/types';
 import { TerminalApp } from './TerminalApp';
 import { useSalesManifest } from './Handheld';
@@ -129,7 +129,7 @@ export interface PosScreenProps {
 
 export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryDelays, liveBackoffMs, idbFactory, pinIterations, connectivity }: PosScreenProps & { liveBackoffMs?: number[] }) {
   const [deviceToken, setDeviceToken] = useState<string | null>(() => readTerminalToken());
-  const [closing, setClosing] = useState<Count | 'pending'>();
+  const [closing, setClosing] = useState<Count | 'pending' | 'unknown'>();
   const dayEndRequest = useRef<Promise<Count> | null>(null);
   const dismissClosing = useCallback(() => {
     dayEndRequest.current = null;
@@ -213,7 +213,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     lock(true);
     if (token && !deferred) void endSession(token, api.endSession, isNetwork, !rt.offline);
   }, [lock, api, isNetwork, rt, dismissClosing]);
-  const onDayEnd = useCallback(async (request: Promise<Count>) => {
+  const onDayEnd = useCallback(async (request: Promise<Count>, staffEnded = false, recheck?: () => Promise<unknown>) => {
     // Sunucunun oturumu iptal etmesiyle kapanış yanıtı yarışabilir.
     // 401 kilidi hemen uygular, yalnız bu istek sonuç ekranını tamamlayabilir.
     dayEndRequest.current = request;
@@ -227,12 +227,24 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         lock(true);
         // Z zaten tüm eski oturumları iptal etti. Ağ hatasında geçersiz
         // jetonu çevrimdışı kilit kuyruğuna yeniden yazma.
-        void api.endSession(token).catch(() => undefined);
+        if (!staffEnded) void api.endSession(token).catch(() => undefined);
       }
       rt.onDayEnd();
       setClosing(data);
     } catch (err) {
-      if (dayEndRequest.current === request) dismissClosing();
+      if (dayEndRequest.current !== request) return;
+      if (isRetryable(err) || (err instanceof ApiError && err.status === 408)) {
+        // Yanıt kaybolmuşsa kapanışı tekrarlama. Geçerli oturumla yalnızca durumu oku.
+        // Başka bir kasanın kapanmış olması bu sayımın kaydedildiğini kanıtlamaz.
+        const refreshed = sessionRef.current && recheck && await recheck().then(() => true, () => false);
+        if (dayEndRequest.current !== request) return;
+        if (refreshed && sessionRef.current) return dismissClosing();
+        dayEndRequest.current = null;
+        if (sessionRef.current) lock();
+        setClosing('unknown');
+        return;
+      }
+      dismissClosing();
       throw err;
     }
   }, [api, lock, rt, dismissClosing]);
@@ -466,10 +478,11 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     } else screen = <LoadingScreen />;
   } else if (home.settings?.role === 'KIOSK') {
     screen = <SalesKiosk api={api.kiosk} />;
-  } else if (closing && !session) {
+  } else if (closing && closing !== 'unknown' && !session) {
     screen = <ClosingResult data={closing} dismiss={dismissClosing} />;
   } else if (!session) {
-    screen = <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} />;
+    screen = <>{closing === 'unknown' && <UnknownClosing dismiss={dismissClosing} />}
+      <PinScreen api={api} key={reload} home={home} login={login} directLogin={api.directLogin} onSession={onSession} onFatal={onFatal} offline={{ active: offline || homeOffline, available }} /></>;
   } else {
     const start = destination ?? (new URLSearchParams(window.location.search).get('ekran') === 'masalar' ? 'floor' : undefined);
     screen = <TerminalApp destination={start} key={session.sessionToken} api={api} home={home} session={session} live={live} onFatal={onStaffFatal} onLock={userLock} onDayEnd={onDayEnd} idleMs={idleMs} retryDelays={retryDelays} />;

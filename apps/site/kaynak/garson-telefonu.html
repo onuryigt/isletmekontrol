@@ -1,0 +1,72 @@
+---
+baslik: Garson telefonu: siparişi masada girin | Roof POS
+aciklama: Garson masayı telefonundan açar, siparişi masada girer, mutfağa gönderir. Hesap isteyen masa ve hazır olan servis telefonunda görünür.
+---
+<section class="bas-tas">
+  <div class="kap">
+    <div>
+      <h1>Garson siparişi masada girer</h1>
+      <p class="lead">Masada kâğıda yazıp kasada bir daha girmek yok. Garson ürünlere telefonunda dokunur, sipariş masadan mutfağa gider.</p>
+      <p class="eylem">{{kayit}}{{ornek Örnek masaları açın | masalar}}</p>
+    </div>
+    {{ekran tel-masalar | Garson telefonunda salon ve teras. Masa 5 hesap istemiş, Teras 5 garson çağırıyor | 320px | telefon}}
+  </div>
+</section>
+
+<section class="kap pay" aria-labelledby="masa4">
+  <div class="ikili">
+    <h2 id="masa4">Masa 4’e iki kişi oturdu</h2>
+    <p>Bir çorba, bir acısız Adana, iki ayran, bir künefe. Garson masadan ayrılmadan sipariş mutfakta.</p>
+  </div>
+  <ol class="sira">
+    <li>{{ekran tel-satis | Telefonda ürün listesi, seçilen ayran ve çorbanın adedi sarı kutuda | 300px | telefon}}<h3>Ürünlere dokunur</h3><p>Ürünü listeden seçer ya da adının birkaç harfini yazar. Aynı ürüne iki kez dokunmak iki adet demektir.</p></li>
+    <li>{{ekran tel-adisyon | Masa 4’ün adisyonu, Adana satırında acısız notu ve Mutfağa gönder düğmesi | 300px | telefon}}<h3>İstekleri okur, gönderir</h3><p>“Adana acısız, künefe dondurmalı.” Garson adisyonu masaya karşı bir kez okur, yanlışsa mutfağa gitmeden düzeltir.</p></li>
+    <li>{{ekran tel-odeme | Masa 4’ün 835 liralık hesabı, bölme, bahşiş, nakit ve kart düğmeleri | 300px | telefon}}<h3>Hesap istenince</h3><p>Telefonda ödeme almaya izin verdiyseniz nakdi ya da kartı masada kaydeder. İzin yoksa hesabı kasa alır.</p></li>
+  </ol>
+</section>
+
+<section class="yanyana ters kap" aria-labelledby="haber">
+  <div class="yazi">
+    <h2 id="haber">Mutfağa gidip bakması gerekmez</h2>
+    <p><a href="mutfak-ekrani.html">Mutfak</a> siparişi servis servis çıkarıyorsa, bir servisin bütün ürünleri hazır olunca garsonun telefonuna haber gider. Tabağı masaya bırakınca servis edildi diye işaretler.</p>
+    <p>Hesap isteyen masa ve <a href="qr-menu.html">karekoddan</a> garson çağıran misafir salon planında sarı olur.</p>
+  </div>
+  {{resim 02-garson-telefonu | Ahşap masada çorba, simit ve çayın yanında sipariş ekranı açık garson telefonu | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="serviste">
+  <h2 id="serviste">Servis sırasında</h2>
+  <dl class="durumlar sahne">
+    <div><dt>Masa 7 iki çay daha istedi</dt><dd>Masayı açıp çaya iki kez dokunur, gönderirsiniz. Bara yalnız yeni çaylar düşer, önceki sipariş tekrar gitmez.</dd></div>
+    <div><dt>Misafirler terasa geçmek istiyor</dt><dd>Boş bir teras masası seçilir, adisyon verilen siparişlerle birlikte oraya taşınır.</dd></div>
+    <div><dt>Mine’nin mesaisi bitti</dt><dd>Açık masaları Emre’ye devredilir. Hangi masaya kimin baktığı salon planında yazar.</dd></div>
+    <div><dt>Garson yüzde 20 indirim yapmak istiyor</dt><dd>Sizin koyduğunuz sınırın üstündeyse onay istenir. <a href="yetki-onay.html">Yetki ve onay</a> sayfasında anlatılıyor.</dd></div>
+  </dl>
+</section>
+
+<section class="tasli" aria-labelledby="kur"><div class="kap g57">
+  <div class="giris">
+    <h2 id="kur">Telefonu bir kez tanıtırsınız</h2>
+    <p>Mağazadan uygulama indirilmez. iPhone’da Safari’den, Android telefonda Chrome’dan açılır.</p>
+    <p>Telefon değişirse eskisinin eşlemesini panelden kaldırırsınız.</p>
+  </div>
+  <ol class="akis kurulum">
+    <li><h3>Kodu alın</h3><p>Panelde Satış ekranı, Terminaller bölümünden yeni terminal ekleyin. Ekranda çıkan kod 15 dakika geçerlidir.</p></li>
+    <li><h3>Telefonda yazın</h3><p>Satış adresini açıp kodu girin. Telefon artık o şubeye bağlıdır.</p></li>
+    <li><h3>Görevini seçin</h3><p>“Sipariş terminali” seçilen telefon ödeme alamaz, yalnız sipariş girer.</p></li>
+    <li><h3>Ana ekrana ekleyin</h3><p>Uygulama gibi tek dokunuşla açılır. Garson kendi PIN’ini yazıp başlar.</p></li>
+  </ol>
+</div></section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Garson telefonu hakkında</h2>
+  <div>
+    <details><summary>Garsonun kendi telefonu olur mu?</summary><p>Olur. Tarayıcısı güncel bir telefon yeter. İsterseniz dükkânda duran ortak bir telefonu birkaç garson kendi PIN’iyle kullanır.</p></details>
+    <details><summary>Telefon başına ücret ödüyor muyum?</summary><p>Hayır. Ücret şube başınadır, telefon ve personel sayısı tutarı değiştirmez.</p></details>
+    <details><summary>Garson başka garsonun masasını görür mü?</summary><p>Evet, salon planını herkes görür. Garsonu yalnız kendi masalarıyla sınırlayan bir ayar yok.</p></details>
+    <details><summary>Telefondan adisyon basılır mı?</summary><p>Fiş yazıcısı Windows kasaya bağlıysa telefondan istenen adisyon o yazıcıdan çıkar. Telefon yazıcıya doğrudan bağlanmaz.</p></details>
+    <details><summary>Dükkânın interneti giderse?</summary><p>Garson sipariş yazmaya devam eder ama sipariş mutfağa bağlantı gelince gider. O arada mutfağa sözle haber verilir. <a href="internet-kesintisi.html">Kesintide neler çalışır</a></p></details>
+  </div>
+</section>
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Bu akşam bir garsonla başlayın</h2><p>Bir telefonu tanıtın, tek masada deneyin. 14 gün ücretsiz.</p></div><p class="eylem">{{kayit}}</p></section>

@@ -1,14 +1,18 @@
-import {brandColors} from './tokens';
+import { brandColors } from './tokens';
 
-/** Decorative next to the configurable product name. */
-export function BrandMark({size = 32, color = brandColors.mint}: {size?: number; color?: string}) {
-  return <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false" style={{display:'block',flexShrink:0}}>
-    <rect width="32" height="32" rx="9" fill={color}/>
-    <g fill={brandColors.ink}>
-      <rect x="7" y="7" width="5" height="5" rx="2"/>
-      <rect x="7" y="14" width="5" height="11" rx="2.5"/>
-      <rect x="16" y="7" width="6" height="18" rx="3" transform="rotate(30 19 16)"/>
-      <circle cx="23" cy="22" r="3"/>
-    </g>
-  </svg>;
+/**
+ * Roof POS işareti: çatı ve altında fiş. Çatı bulunduğu yerin yazı rengini
+ * alır (açıkta mürekkep, koyuda beyaz), fiş safrandır. 48 pikselden küçükte
+ * dişleri seyrek küçük çizim kullanılır. Ürün adının yanında kutusuz durur.
+ */
+export function BrandMark({ size = 32 }: { size?: number }) {
+  const small = size < 48;
+  return (
+    <svg width={size} height={size} viewBox={small ? '0 0 24 24' : '0 0 64 64'} aria-hidden="true" focusable="false" style={{ display: 'block', flexShrink: 0 }}>
+      <path fill="currentColor" d={small ? 'M2 8L23 1L23 5L2 12Z' : 'M5 20L59 2L59 13L5 31Z'} />
+      <path fill={brandColors.saffron} d={small
+        ? 'M5 13.5L20 8.5L20 20L17.5 23L15 20L12.5 23L10 20L7.5 23L5 20Z'
+        : 'M14 34L50 22L50 55L44 62L38 55L32 62L26 55L20 62L14 55Z'} />
+    </svg>
+  );
 }

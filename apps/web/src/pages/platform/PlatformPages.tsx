@@ -160,10 +160,10 @@ export function PlatformOverviewPage() {
   );
   return (
     <>
-      <Stack gap={2} sx={{ bgcolor: brandColors.graphite, color: darkTokens.ink, p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3 }}>
+      <Stack gap={2} sx={{ bgcolor: brandColors.ink, color: darkTokens.ink, p: { xs: 2, md: 3 }, mb: 2, borderRadius: 3 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
           <Box>
-            <Typography variant="overline" sx={{ color: brandColors.mint }}>Firma yönetimi</Typography>
+            <Typography variant="overline" sx={{ color: brandColors.saffron }}>Firma yönetimi</Typography>
             <Typography variant="h4" component="h1" fontWeight={750} sx={{fontSize:{xs:22,sm:28}}}>{space.title}</Typography>
           </Box>
           <Button color="inherit" startIcon={<RefreshRounded />} disabled={q.isFetching || inbox.isFetching}
@@ -172,8 +172,8 @@ export function PlatformOverviewPage() {
           </Button>
         </Stack>
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{
-          '& .MuiButton-contained': { bgcolor: brandColors.mint, color:brandColors.ink, '&:hover':{bgcolor:brandColors.mintHover} },
-          '& .MuiButton-outlined': { bgcolor:darkTokens.surface2, color:darkTokens.ink, '&:hover':{ bgcolor:brandColors.ink, borderColor:brandColors.mint } },
+          '& .MuiButton-contained': { bgcolor: brandColors.saffron, color:brandColors.ink, '&:hover':{bgcolor:brandColors.saffronPressed} },
+          '& .MuiButton-outlined': { bgcolor:darkTokens.surface2, color:darkTokens.ink, '&:hover':{ bgcolor:brandColors.ink, borderColor:brandColors.saffron } },
           '& .MuiButton-root': { minHeight:44, borderColor:darkTokens.line2, flex:{ xs:'1 1 44%',sm:'0 0 auto' } },
         }}>
           {role !== 'OPERATIONS' && <SupportConnect />}

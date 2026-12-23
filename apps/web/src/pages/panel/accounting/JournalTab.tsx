@@ -2,7 +2,7 @@ import { Alert, Box, Card, Chip, Grid, MenuItem, Stack, Table, TableBody, TableC
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { StatTile } from '../../../components/ui';
+import { filterRowSx, StatTile } from '../../../components/ui';
 import { type JournalEntry, previousMonthRange, qs, useJournal } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { DownloadButton, TrialTable } from './shared';
@@ -87,7 +87,7 @@ export function JournalTab({ businessId }: { businessId: string }) {
       <Typography variant="body2" color="text.secondary">
         {t('Onaylı faturalar, ödeme ve tahsilatlar, giderler, kapanmış dönemlerin maliyet kapanışı ve yıl sonu amortismanı muhasebe fişine çevrilir. Her fiş borç ve alacakta dengelidir. Dosyayı muhasebecinize gönderin ya da muhasebe programının fiş aktarımıyla içe alın; canlı bağlantı gerekmez.')}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap">
+      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap" sx={filterRowSx}>
         <TextField size="small" type="date" label={t('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField size="small" type="date" label={t('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField select size="small" label={t('Dosya düzeni')} value={layout} onChange={(e) => setLayout(e.target.value)} sx={{ minWidth: 240 }}>

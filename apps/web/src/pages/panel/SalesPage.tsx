@@ -145,7 +145,7 @@ export function SalesPage() {
         }
       />
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap sx={{ '& > .MuiFormControl-root': { width: { xs: '100%', md: 'auto' }, minWidth: { md: 170 } } }}>
           <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
@@ -358,7 +358,7 @@ function Kpis({ data }: { data: SalesSummary }) {
         {cmpLabel ? translate(' · karşılaştırma {cmpLabel}', { cmpLabel }) : ''}
       </Typography>
       <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid size={{ xs: 6, md: 'grow' }}>
+        <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
           <StatTile
             label={translate('Net ciro')}
             value={fmtMoney(t.net, data.currency)}
@@ -366,16 +366,16 @@ function Kpis({ data }: { data: SalesSummary }) {
             note={changeNote(c?.change.net, cmpNote, [t.returns ? `iadeler ${fmtMoney(t.returns, data.currency)}` : '', t.nonRevenue ? translate('ciro dışı {fmtMoney} hariç', { fmtMoney: fmtMoney(t.nonRevenue, data.currency) }) : ''].filter(Boolean).join(' · ') || undefined)}
           />
         </Grid>
-        <Grid size={{ xs: 6, md: 'grow' }}>
+        <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
           <StatTile label={translate('Fiş sayısı')} value={t.receipts.toLocaleString(currentLocale())} {...changeProps(c?.change.receipts, cmpNote)} note={changeNote(c?.change.receipts, cmpNote)} />
         </Grid>
-        <Grid size={{ xs: 6, md: 'grow' }}>
+        <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
           <StatTile label={translate('Ortalama sepet')} value={fmtMoney(t.avgBasket, data.currency)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
         </Grid>
-        <Grid size={{ xs: 6, md: 'grow' }}>
+        <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
           <StatTile label={translate('İndirim')} value={fmtMoney(t.discount, data.currency)} note={t.discount ? translate('indirimsiz tutarın {oran}', { oran: fmtPct(discountRate(t)) }) : translate('indirim yok')} />
         </Grid>
-        <Grid size={{ xs: 12, md: 'grow' }}>
+        <Grid size={{ xs: 12, md: 8, lg: 'grow' }}>
           <StatTile label={translate('İptal ve iade')} value={translate('{iptal} iptal · {iade} iade', { iptal: t.cancelledCount, iade: t.returnCount })} note={t.cancelledCount || t.returnCount ? translate('{iptal} iptal · {iade} iade', { iptal: fmtMoney(t.cancelledTotal, data.currency), iade: fmtMoney(t.returns, data.currency) }) : translate('iptal ve iade yok')} />
         </Grid>
       </Grid>

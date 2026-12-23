@@ -114,6 +114,8 @@ services:
       LOT_EXPIRY_SYNC_INTERVAL_MINUTES: ${LOT_EXPIRY_SYNC_INTERVAL_MINUTES:-30}
       # Süresi dolan "tükendi" işaretini kaldırıp kasalara anlık menü olayı gönderir.
       POS_STOCK_OUT_REOPEN_INTERVAL_MINUTES: ${POS_STOCK_OUT_REOPEN_INTERVAL_MINUTES:-1}
+      # Açık kalan satış ekranı kasası için yöneticiye tek bildirim (0 kapalı).
+      POS_TILL_WARN_INTERVAL_MINUTES: ${POS_TILL_WARN_INTERVAL_MINUTES:-5}
       # Şube belgesi bitiş uyarıları (boşsa personel belgesi aralığı kullanılır).
       BRANCH_DOCUMENT_CHECK_INTERVAL_MINUTES: ${BRANCH_DOCUMENT_CHECK_INTERVAL_MINUTES:-60}
       # Muhasebe aktarım sırası (kod varsayılanı 60; 0 kapalı).
@@ -158,6 +160,9 @@ services:
       # Aynı uygulamayı gösteren başka adresler ve öndeki vekilin adresi (deploy/Caddyfile).
       EXTRA_SITE_ADDRESSES: ${EXTRA_SITE_ADDRESSES:-}
       TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES:-}
+      # roofpos.com ana adresinde yeni tanıtım sitesi (apps/site/README.md). Boşsa eski sayfalar.
+      MARKETING_SITE: ${MARKETING_SITE:-}
+      MARKETING_SIGNUP: ${MARKETING_SIGNUP:-}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL gerekli}
       # Tarayıcı hata takibi (boşsa kapalı) ve sürüm: /runtime-config.js
       WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
