@@ -541,10 +541,15 @@ export function SaleScreen({
     const ids = new Set(snap.map((t) => t.id));
     return stillOpen([...snap.map((t) => rt.engine.knownTicket(t.id) ?? t), ...rt.localTickets().filter((t) => !ids.has(t.id))]);
   }, [rt, stillOpen]);
+  /** Art arda okumalarda geç gelen eski yanıt yeni listenin (ve kesinti kopyasının) üstüne yazmasın. */
+  const openRead = useRef({ asked: 0, shown: 0 });
   const loadOpen = useCallback(async () => {
+    const n = ++openRead.current.asked;
     try {
       if (rt.offline) throw new TypeError('Çevrimdışı');
       const list = await api.listTickets('OPEN');
+      if (n < openRead.current.shown) return;
+      openRead.current.shown = n;
       setOpenTickets(stillOpen([...list, ...rt.localTickets()]));
       void rt.snapshots.saveOpenTickets(list);
     } catch (err) {
@@ -1164,11 +1169,13 @@ export function SaleScreen({
       setDrawerLoading(true);
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
+        const n = mode === 'OPEN' ? ++openRead.current.asked : 0;
         const rows = await api.listTickets(mode);
         if (request !== drawerRequest.current) return;
         const all = mode === 'OPEN' ? stillOpen([...rows, ...rt.localTickets()]) : rows;
         setDrawerTickets(all);
-        if (mode === 'OPEN') {
+        if (mode === 'OPEN' && n >= openRead.current.shown) {
+          openRead.current.shown = n;
           setOpenTickets(all);
           void rt.snapshots.saveOpenTickets(rows);
         }

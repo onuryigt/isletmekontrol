@@ -26,6 +26,13 @@ export function hubPrintedAdds(h: Pick<HubTicket, 'lines'> | undefined): Set<str
   return sent;
 }
 
+/** Bu kasanın eski kopyasında gönderilmemiş, ana kasanın yayınında mutfağa gitmiş görünen kalemler yeniden basılmaz. */
+export function sentAtHub<T extends { lines: { id: string; quantity: number; sent?: boolean }[] }>(view: T, h: Pick<HubTicket, 'lines'> | undefined): T {
+  const sent = new Map((h?.lines ?? []).filter(l => l.sent).map(l => [l.id, l.quantity]));
+  if (!view.lines.some(l => l.sent === false && !tmpOwner(l.id) && sent.get(l.id) === l.quantity)) return view;
+  return { ...view, lines: view.lines.map(l => l.sent === false && !tmpOwner(l.id) && sent.get(l.id) === l.quantity ? { ...l, sent: true } : l) };
+}
+
 export function changesPrintedLine(cmd: TicketCommand, quantity: number) {
   if (cmd.type === 'REMOVE_LINE') return true;
   if (cmd.type === 'SET_QUANTITY') return cmd.quantity < quantity;

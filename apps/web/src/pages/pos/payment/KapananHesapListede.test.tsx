@@ -12,27 +12,55 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('başka kasanın kapattığı hesap canlı bildirimle listeden düşer, kesintide yeniden açılamaz', async () => {
+async function acilis() {
   const srv = offlineServer({ replay: true });
   const sunucu = srv.fetchImpl;
   const id = crypto.randomUUID();
-  await srv.fetchImpl('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  await sunucu('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
   srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 1 });
   let akis!: ReadableStreamDefaultController<Uint8Array>;
-  const olay = (type: string, data: unknown) => akis.enqueue(new TextEncoder().encode(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
-  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (!String(input).endsWith('/pos/stream') || srv.net.down) return sunucu(input, init);
-    return new Response(new ReadableStream<Uint8Array>({ start: (c) => { akis = c; } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  /** Doluysa bir sonraki liste yanıtı, okunduktan sonra bu söz bitene kadar yolda bekler. */
+  const yol: { bekle: Promise<void> | null; bekleyen: number } = { bekle: null, bekleyen: 0 };
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/pos/stream') && !srv.net.down) {
+      return new Response(new ReadableStream<Uint8Array>({ start: (c) => { akis = c; } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    const res = await sunucu(input, init);
+    if (/\/pos\/tickets(\?|$)/.test(String(input)) && (init?.method ?? 'GET') === 'GET' && yol.bekle) {
+      const b = yol.bekle;
+      yol.bekle = null;
+      yol.bekleyen++;
+      await b;
+    }
+    return res;
   }) as typeof fetch;
-  renderPos(Object.assign(srv, { fetchImpl }), { signedIn: true });
+  renderPos(srv, { signedIn: true });
   await screen.findByRole('button', { name: 'Bekleyenler (1)' }, { timeout: 20_000 });
   await waitFor(() => expect(akis).toBeTruthy());
+  const olay = () => act(() => akis.enqueue(new TextEncoder().encode(`event: ticket\ndata: ${JSON.stringify({ ticketId: id, version: srv.tickets.get(id)!.version })}\n\n`)));
+  const kapat = () => { const t = srv.tickets.get(id)!; srv.tickets.set(id, { ...t, status: 'PAID', version: t.version + 1 }); };
+  return { srv, yol, olay, kapat };
+}
 
-  const t = srv.tickets.get(id)!;
-  srv.tickets.set(id, { ...t, status: 'PAID', version: t.version + 1 });
-  act(() => olay('ticket', { ticketId: id, version: t.version + 1 }));
+it('başka kasanın kapattığı hesap canlı bildirimle listeden düşer, kesintide yeniden açılamaz', async () => {
+  const { srv, olay, kapat } = await acilis();
+  kapat();
+  olay();
   await screen.findByRole('button', { name: 'Bekleyenler (0)' }, { timeout: 5_000 });
   srv.net.down = true;
   await screen.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 20_000 });
+  expect(screen.getByRole('button', { name: 'Bekleyenler (0)' })).toBeInTheDocument();
+}, 60_000);
+
+it('geç gelen eski liste yanıtı kapanmış hesabı geri getirmez', async () => {
+  const { yol, olay, kapat } = await acilis();
+  let birak!: () => void;
+  yol.bekle = new Promise<void>((r) => { birak = r; });
+  olay();
+  await waitFor(() => expect(yol.bekleyen).toBe(1), { timeout: 5_000 });
+  kapat();
+  olay();
+  await screen.findByRole('button', { name: 'Bekleyenler (0)' }, { timeout: 5_000 });
+  await act(async () => { birak(); await new Promise((r) => setTimeout(r, 300)); });
   expect(screen.getByRole('button', { name: 'Bekleyenler (0)' })).toBeInTheDocument();
 }, 60_000);

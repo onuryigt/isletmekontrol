@@ -11,7 +11,7 @@
  * - Çevrimdışı ayarı kapalıysa (`settings.offline.enabled === false`) her
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
-import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
+import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT, sentAtHub } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
 import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
@@ -487,7 +487,7 @@ export function useTicket(
       const print = async () => {
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
         if (rt.offline && !cmd.localPrinted) {
-          const local = await printLocally(opId, before, staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }, {
+          const local = await printLocally(opId, sentAtHub(before, rt.hub.mirror.get(tid)), staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }, {
             beforePayment: async () => {
               await rt.printReviews.begin({
                 opId, ticketId: tid, terminalId: draft.terminalId, ticket: rt.ticketName(tid),
@@ -590,7 +590,7 @@ export function useTicket(
       membershipId: staff.membershipId, staffName: staff.name, createdAt: new Date().toISOString(), offline: true,
     };
     return rt.hub.withLocalPrint(opId, async () => {
-      const view = optimisticNow();
+      const view = sentAtHub(optimisticNow(), rt.hub.mirror.get(entry.ticketId));
       const local = await printLocally(opId, view, staff.name, null, {
         beforeKitchen: async (marks, lines) => {
           // Sırayı ayır. Yazıcı sonucu alınmadan bu kayıt tamamlanmış
