@@ -1,0 +1,12 @@
+// Bugün KIRMIZI olan deneme; test koşucusu bu dosyayı okumaz.
+// Denemek için: QrMenuExtras.test.tsx sonuna ekleyip vitest ile çalıştırın.
+it('konum izni vermeyen misafire ne yapacağı söylenir', async () => {
+  const post = vi.fn().mockResolvedValue({});
+  // İzin verilmemiş konum: tarayıcı hata geri çağrısını çalıştırır.
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (_ok: unknown, no: () => void) => no() } });
+  try {
+    render(<GuestMenu menu={{ ...guestMenu, style: { orders: true, gps: true }, items: [{ ...guestMenu.items[0], groups: [] }] } as unknown as Menu} api={{ get: vi.fn(), post }} />);
+    fireEvent.click(screen.getByText('Çay · Sepete ekle'));
+    expect(await screen.findByText(/Bir sorun oluştu|konum izni verin/)).toHaveTextContent('Sipariş ve çağrı için konum izni verin.');
+  } finally { Reflect.deleteProperty(navigator, 'geolocation'); }
+});
