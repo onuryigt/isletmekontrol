@@ -45,6 +45,7 @@ export interface PayStep {
   offline?: boolean;
   /** POS-10b: kart bağımsız cihazdan çekilir, panelde "sonra eşle". */
   matchLater?: boolean;
+  recordedOffline?: boolean;
 }
 
 export interface PayConfirm {
@@ -58,6 +59,8 @@ export interface PayConfirm {
 
 export function PaymentDialog({
   step,
+  warning,
+  onRestart,
   onClose,
   onConfirm,
   // Eski çağrı biçimi (POS-1): yöntem + toplam.
@@ -65,6 +68,8 @@ export function PaymentDialog({
   total: legacyTotal,
 }: {
   step?: PayStep | null;
+  warning?: string;
+  onRestart?(): void;
   method?: Method | null;
   total?: number;
   onClose(): void;
@@ -101,7 +106,7 @@ export function PaymentDialog({
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
-  const canPay = !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
+  const canPay = !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
@@ -122,6 +127,19 @@ export function PaymentDialog({
       submitLock.current = false;
       setSubmitting(false);
     }
+  }
+
+  if (warning && method) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-changed">
+        <DialogTitle id="pos-pay-changed">{method.name} ile ödeme</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning">{warning}</Alert>
+          {onRestart && <Button onClick={onRestart} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="outlined">Güncel tutarla devam et</Button>}
+          <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">Vazgeç</Button>
+        </DialogContent>
+      </Dialog>
+    );
   }
 
   const kindText = method ? `${PAYMENT_KIND_LABEL[method.kind] ?? method.kind}${method.provider ? ` · ${method.provider}` : ''}` : '';
@@ -239,6 +257,8 @@ export function PaymentDialog({
               <Alert severity="info" icon={false}>
                 {method.kind === 'CASH'
                   ? `${fmtMoney(need)} tutarını nakit alın.`
+                  : s.recordedOffline
+                    ? `Kartı yeniden çekmeyin. Cihazda ${fmtMoney(need)} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.`
                   : s.matchLater
                     ? `Çekilecek: ${fmtMoney(need)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
                     : external
@@ -283,7 +303,7 @@ export function PaymentDialog({
                 aria-keyshortcuts="Enter"
                 autoFocus={!cash}
               >
-                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
+                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.recordedOffline ? 'Cihaz kaydını doğruladım, kaydet' : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
           </Stack>

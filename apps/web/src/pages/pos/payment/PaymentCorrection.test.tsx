@@ -1,0 +1,76 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
+import type { Ticket } from '../../../lib/pos';
+import { type PaymentDeps, usePayments } from './usePayments';
+
+function Sale({ deps }: { deps: PaymentDeps }) {
+  const payments = usePayments(deps);
+  return <><button onClick={payments.openScreen}>Ödeme</button>{payments.layer}</>;
+}
+
+const paid = {
+  id: 'first', version: 5, status: 'OPEN', total: 5000, paidTotal: 1000,
+  lines: [{ id: 'l', name: 'Kahve', quantity: 1, total: 5000 }],
+  payments: [{ id: 'p', paymentMethodId: 'cash', kind: 'CASH', name: 'Nakit', amount: 1000, status: 'SUCCESS', createdAt: '2026-12-20T08:00:00Z' }],
+} as unknown as Ticket;
+
+function start() {
+  const run = vi.fn().mockResolvedValue(paid);
+  const deps = {
+    api: {}, methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }, { id: 'card', kind: 'CARD', name: 'Kart' }],
+    ops: null, staff: { name: 'Kasiyer' }, server: paid, settings: {}, online: true, busy: false,
+    readOnly: false, payAllowed: true, isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const { rerender } = render(<Sale deps={deps} />);
+  fireEvent.click(screen.getByText('Ödeme'));
+  return { run, update: (patch: Partial<PaymentDeps>) => rerender(<Sale deps={{ ...deps, ...patch }} />) };
+}
+
+it.each([
+  ['başka adisyon', { server: { ...paid, id: 'other' } }],
+  ['başka sürüm', { server: { ...paid, version: 6 } }],
+  ['bağlantı kesildi', { online: false }],
+  ['ödeme yetkisi gitti', { payAllowed: false }],
+  ['adisyon devredildi', { readOnly: true }],
+  ['tahsilat durumu değişti', { server: { ...paid, payments: [{ ...paid.payments[0], status: 'VOIDED' }] } }],
+] as [string, Partial<PaymentDeps>][])('ödeme silme eski onayla gönderilmez (%s)', (_, patch) => {
+  const { run, update } = start();
+  fireEvent.click(screen.getByRole('button', { name: /ödemesini sil/ }));
+  const dialog = within(screen.getByRole('dialog', { name: /Ödemeyi sil/ }));
+  fireEvent.click(dialog.getByRole('radio', { name: 'Yanlış tutar' }));
+  update(patch);
+  update({});
+  const confirm = screen.queryByRole('button', { name: 'Ödemeyi sil' });
+  if (confirm) fireEvent.click(confirm);
+  expect(run).not.toHaveBeenCalled();
+  expect(confirm).toBeNull();
+});
+
+it('düzeltmede seçilen yöntem kaldırılınca eski hedefe kayıt gönderilemez', () => {
+  const { run, update } = start();
+  fireEvent.click(screen.getByRole('button', { name: /yöntemini düzelt/ }));
+  const dialog = within(screen.getByRole('dialog', { name: /Yöntemi düzelt/ }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Kart' }));
+  fireEvent.click(dialog.getByRole('radio', { name: 'Yanlış yöntem seçildi' }));
+  update({ methods: [{ id: 'cash', kind: 'CASH', name: 'Nakit' }] });
+  const confirm = screen.queryByRole('button', { name: 'Yöntemi düzelt' });
+  if (confirm) fireEvent.click(confirm);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('yönetici onayı beklenirken masa değişince önceki işlem kapatılır', async () => {
+  const { run, update } = start();
+  run.mockRejectedValueOnce(new ApiError(403, 'Onay gerekli.', 'POS_APPROVAL_REQUIRED', {
+    action: 'PAYMENT_DELETE', actionLabel: 'Ödeme silme', amount: 1000, reasons: ['PERMISSION'],
+    details: [], approvers: [{ membershipId: 'manager', name: 'Yetkili' }],
+  }));
+  fireEvent.click(screen.getByRole('button', { name: /ödemesini sil/ }));
+  const dialog = within(screen.getByRole('dialog', { name: /Ödemeyi sil/ }));
+  fireEvent.click(dialog.getByRole('radio', { name: 'Yanlış tutar' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Ödemeyi sil' }));
+  expect(await screen.findByRole('dialog', { name: 'Yönetici onayı' })).toBeVisible();
+  update({ server: { ...paid, tableId: 'other' } });
+  expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull();
+  expect(run).toHaveBeenCalledOnce();
+});

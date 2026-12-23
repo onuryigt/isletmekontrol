@@ -238,6 +238,46 @@ describe('E08 · terminal', () => {
     expect(onTicket).not.toHaveBeenCalled();
   });
 
+  it('gönderme yanıtı beklenirken ekran kapanırsa ikinci kilit bırakma gitmez', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const unlock = vi.fn(() => new Promise(resolve => { finish = () => resolve({ ticket, released: true }); }));
+    const api = { lock: vi.fn().mockResolvedValue({ ticket }), unlock } as unknown as PosApi;
+    const live = { status: 'live' as const, subscribe: () => () => undefined };
+    const hook = renderHook(() => useLease(api, ticket as unknown as Ticket, live, { terminalId: 'd', onTicket: vi.fn(), onFatal: () => false }));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    const leaving = hook.result.current.release();
+    await vi.advanceTimersByTimeAsync(500);
+    hook.unmount();
+    expect(unlock).toHaveBeenCalledTimes(1);
+    finish();
+    await leaving;
+  });
+
+  it('başarısız bırakmadan sonra tekrar dener ve satışta kalınca kirayı yeniler', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    const lock = vi.fn().mockResolvedValue({ ticket });
+    const unlock = vi.fn().mockResolvedValueOnce({ released: false }).mockResolvedValue({ ticket, released: true });
+    const api = { lock, unlock } as unknown as PosApi;
+    const live = { status: 'live' as const, subscribe: () => () => undefined };
+    const hook = renderHook(() => useLease(api, ticket as unknown as Ticket, live, { terminalId: 'd', onTicket: vi.fn(), onFatal: () => false }));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    const failed = expect(hook.result.current.release()).rejects.toThrow('Sipariş kayda geçmedi');
+    await vi.advanceTimersByTimeAsync(500);
+    await failed;
+    const again = hook.result.current.release();
+    await vi.advanceTimersByTimeAsync(500);
+    await again;
+    expect(unlock).toHaveBeenCalledTimes(2);
+    await act(async () => { await hook.result.current.retry(); });
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(lock).toHaveBeenCalledTimes(3);
+    hook.unmount();
+    expect(unlock).toHaveBeenCalledTimes(3);
+  });
+
   it('C·P3-11/04,07 · dört saniyede yeniler, bırakmadan önce yarım saniye bekler', async () => {
     vi.useRealTimers();
     vi.useFakeTimers();
@@ -253,6 +293,9 @@ describe('E08 · terminal', () => {
     expect(unlock).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await leaving;
+    // Masa listesi çizilmeden önce yenileme saati gelirse kilit geri alınmamalı.
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(lock).toHaveBeenCalledTimes(2);
     hook.unmount();
     expect(unlock).toHaveBeenCalledTimes(1);
   });
@@ -267,7 +310,7 @@ describe('E08 · satış ekranı', () => {
       ] },
       'POST /pos/tickets': { ticket: linked },
       'POST /pos/tickets/tk/lock': { ticket: linked },
-      'GET /pos/tickets/tk/loyalty': { member: { balance: 50 }, program: { type: 'POINTS' },
+      'GET /pos/tickets/tk/loyalty': { ticketId: 'tk', remaining: 6000, canPay: true, member: { balance: 50 }, program: { type: 'POINTS' },
         rewards: [{ lineId: old.id, name: old.name, amount: 1500, cost: 10 }] },
     });
     await open();

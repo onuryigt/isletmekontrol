@@ -49,7 +49,8 @@ export function useLease(
   const id = ticket && ticket.status === 'OPEN' ? ticket.id : null;
   const optsRef = useRef(opts);
   optsRef.current = opts;
-  const releasing = useRef(false);
+  const releasing = useRef<number | null>(null);
+  const released = useRef(false);
   const generation = useRef(0);
   const acquiring = useRef<number | undefined>(undefined);
   const held = useRef<string | null>(null);
@@ -62,7 +63,8 @@ export function useLease(
 
   const acquire = useCallback(
     async (ticketId: string, takeover = false) => {
-      if (releasing.current || offlineRef.current) return false;
+      if (releasing.current !== null || offlineRef.current) return false;
+      released.current = false;
       const request = ++generation.current;
       acquiring.current = request;
       try {
@@ -95,12 +97,13 @@ export function useLease(
 
   // Adisyon değişince kira al; çıkınca bırak.
   useEffect(() => {
-    releasing.current = false;
+    releasing.current = null;
+    released.current = false;
     if (!id) return;
     setReadOnly(null);
     void acquire(id);
     const renew = setInterval(() => {
-      if (!readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
+      if (!released.current && !readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
     }, optsRef.current.renewMs ?? LEASE_RENEW_MS);
     return () => {
       generation.current++;
@@ -117,7 +120,7 @@ export function useLease(
   useEffect(() => {
     const was = prevConn.current;
     prevConn.current = connState;
-    if (id && was === 'offline' && connState && connState !== 'offline') void acquire(id);
+    if (id && !released.current && was === 'offline' && connState && connState !== 'offline') void acquire(id);
   }, [connState, id, acquire]);
 
   // Devralındı: salt okunura düş.
@@ -156,19 +159,31 @@ export function useLease(
 
   // Son komutun ardından yenilemeyi durdur. Eski kilit yanıtı yeni oturuma taşınmaz.
   const sendOrder = useCallback(async (ticketId: string) => {
-    releasing.current = true;
+    if (releasing.current !== null || released.current || id !== ticketId) throw new Error('Adisyon kilidi değişti.');
     const request = ++generation.current;
+    releasing.current = request;
     try {
       await new Promise(resolve => setTimeout(resolve, 500));
       if (request !== generation.current) throw new Error('Adisyon kilidi değişti.');
-      const saved = await api.unlock(ticketId);
-      if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
-      if (held.current === ticketId) held.current = null;
+      // İstek sürerken ekran kapanabilir. Temizlik aynı kilidi ikinci kez bırakmasın.
+      const owned = held.current === ticketId;
+      if (owned) held.current = null;
+      let saved;
+      try {
+        saved = await api.unlock(ticketId);
+        if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
+      } catch (err) {
+        if (owned && request === generation.current) held.current = ticketId;
+        throw err;
+      }
+      // Masalara dönerken çalışan zamanlayıcı eski adisyonu yeniden kilitlemesin.
+      // "Satışta kal" akışında retry() açıkça yeni bir kira başlatır.
+      if (request === generation.current) released.current = true;
       return saved.ticket;
     } finally {
-      releasing.current = false;
+      if (releasing.current === request) releasing.current = null;
     }
-  }, [api]);
+  }, [api, id]);
 
   const release = useCallback(async () => {
     if (held.current) await sendOrder(held.current);

@@ -689,6 +689,7 @@ export interface TicketLine {
   netAfterDiscounts?: number;
   /** İade edilen adet. */
   refundedQuantity?: number;
+  refundable?: { quantity: number; amount: number; service: number };
 }
 
 /** POS-4: adisyona uygulanan (ya da neden uygulanmadığı) otomatik promosyon notu. */
