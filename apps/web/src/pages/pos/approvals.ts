@@ -43,7 +43,7 @@ export interface RequestList {
   rows: RequestRow[];
   /** Talep edene göre özet (eski sunucularda yok). */
   requesters?: RequesterSummary[];
-  branches: { id: string; name: string; manage?: boolean }[];
+  branches: { id: string; name: string; manage?: boolean; requesters?: RequesterSummary[] }[];
 }
 export type Decide = (id: string, decision: string, note: string) => Promise<void>;
 export const dailyText = (value: Daily) => value.count + ' işlem · ' + fmtMoney(value.amount);

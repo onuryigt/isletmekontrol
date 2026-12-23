@@ -68,6 +68,7 @@ export function ApprovalPage() {
 
   const rows = data?.rows ?? [];
   const branch = data?.branches.find(b => b.id === get('sube'));
+  const requesters = branch ? branch.requesters : data?.requesters;
   const summary = metrics(rows.filter(r => !branch || r.branchId === branch.id));
   const selected = !get('hesap') || get('hesap') === accountId ? rows.find(r => r.id === get('id')) : undefined;
   const people = new Map(rows.filter(r => r.requesterName && (!branch || r.branchId === branch.id))
@@ -169,7 +170,7 @@ export function ApprovalPage() {
         <Button size="small" onClick={() => setParams(history ? { sekme: 'gecmis' } : {})}>Süzgeçleri temizle</Button>
       </Stack>
     </>}
-    {!get('id') && history && !!data?.requesters?.length && <RequesterTable rows={data.requesters} selected={person}
+    {!get('id') && history && !!requesters?.length && <RequesterTable rows={requesters} selected={person}
       onSelect={id => { const next = new URLSearchParams(params); next.delete('kisi'); if (id) next.set('uye', id); else next.delete('uye'); setParams(next, { replace: true }); }} />}
     {get('id') && <Button onClick={() => change('id', '')}>Listeye dön</Button>}
     {error && <Alert severity="error">{errorText(error)}</Alert>}
