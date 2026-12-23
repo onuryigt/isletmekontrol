@@ -18,6 +18,7 @@ import type { Ticket } from '../../lib/pos';
 import type { TicketLock } from '../../lib/posFloor';
 import type { LiveHub } from './floorHooks';
 import { useOfflineOptional } from './offline/OfflineContext';
+import type { OfflineRuntime } from './offline/runtime';
 import type { PosApi } from './posApi';
 
 export const LEASE_RENEW_MS = 4_000;
@@ -80,10 +81,23 @@ async function unlock(api: PosApi, editor: Editor) {
   finally { if (closing.get(editor.key) === task) closing.delete(editor.key); }
 }
 
-function finishExit(api: PosApi, editor: Editor, offline: boolean) {
+function finishExit(api: PosApi, editor: Editor, off: { rt: OfflineRuntime } | null) {
   if (editor.active || editor.pending.size || editors.get(editor.key) !== editor) return;
   editors.delete(editor.key);
-  if (editor.needsRelease && !offline) void unlock(api, editor).catch(() => undefined);
+  if (!editor.needsRelease || off?.rt.conn.offline) return;
+  const release = () => void unlock(api, editor).catch(() => undefined);
+  if (!off) return release();
+  // Sunucu ürünsüz bırakılan masayı iptal eder. Ürün ya da ödeme kuyruktayken bırakma, kuyruğun bitmesini bekle.
+  const outbox = off.rt.outbox;
+  const waiting = () => outbox.forTicket(editor.id).some((e) => e.state !== 'conflict');
+  if (!waiting()) return release();
+  const stop = outbox.subscribe(() => {
+    // Bu sırada aynı adisyon yeniden açıldıysa kilit artık yeni oturumundur.
+    if (editors.has(editor.key)) return stop();
+    if (waiting()) return;
+    stop();
+    if (!off.rt.conn.offline) release();
+  });
 }
 
 export function useLease(
@@ -104,6 +118,8 @@ export function useLease(
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const off = useOfflineOptional();
+  const offRef = useRef(off);
+  offRef.current = off;
   const offlineRef = useRef(!!off?.offline);
   offlineRef.current = !!off?.offline;
   const connState = off?.conn.state;
@@ -153,7 +169,7 @@ export function useLease(
         return false;
       } finally {
         if (task) editor.pending.delete(task);
-        finishExit(api, editor, offlineRef.current);
+        finishExit(api, editor, offRef.current);
         if (acquiring.current === request) acquiring.current = undefined;
       }
     },
@@ -181,7 +197,7 @@ export function useLease(
       current.current = null;
       if (held.current === id) editor.needsRelease = true;
       held.current = null;
-      finishExit(api, editor, offlineRef.current);
+      finishExit(api, editor, offRef.current);
     };
   }, [id, api, acquire, opts.terminalId]);
 

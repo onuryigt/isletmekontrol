@@ -409,4 +409,37 @@ describe('Masa kilidi · bağlantı yokken', () => {
     await wait(5 * RENEW);
     expect(unlock).not.toHaveBeenCalled();
   });
+
+  it('kuyrukta bu adisyonun işlemi varken bırakılmaz, kuyruk bitince bir kez bırakılır', async () => {
+    const hook = mount(A, wrapper);
+    await wait(RENEW);
+    let kayit!: Awaited<ReturnType<typeof rt.outbox.add>>;
+    await act(async () => {
+      kayit = await rt.outbox.add({ opId: 'op-1', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 }, membershipId: 'm', at: new Date().toISOString() } as unknown as Parameters<typeof rt.outbox.add>[0]);
+    });
+    hook.unmount();
+    await wait(5 * RENEW);
+    expect(unlock).not.toHaveBeenCalled();
+    await act(async () => { await rt.outbox.remove(kayit.seq); });
+    await wait(5 * RENEW);
+    expect(unlocks('a')).toBe(1);
+  });
+
+  it('kuyruk bitmeden aynı masaya dönülürse yeni kilit bırakılmaz', async () => {
+    const hook = mount(A, wrapper);
+    await wait(RENEW);
+    let kayit!: Awaited<ReturnType<typeof rt.outbox.add>>;
+    await act(async () => {
+      kayit = await rt.outbox.add({ opId: 'op-2', ticketId: 'a', kind: 'COMMAND', cmd: { type: 'ADD_ITEM', menuItemId: 'x', quantity: 1 }, membershipId: 'm', at: new Date().toISOString() } as unknown as Parameters<typeof rt.outbox.add>[0]);
+    });
+    hook.unmount();
+    const yeni = mount(A, wrapper);
+    await wait(RENEW);
+    await act(async () => { await rt.outbox.remove(kayit.seq); });
+    await wait(RENEW);
+    expect(unlock).not.toHaveBeenCalled();
+    yeni.unmount();
+    await wait(RENEW);
+    expect(unlocks('a')).toBe(1);
+  });
 });
