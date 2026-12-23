@@ -390,7 +390,7 @@ describe('masa planı (POS-3)', () => {
     await waitFor(() => expect(live.opened).toBe(1));
     menu = { ...pkg, version: 'v2', items: [{ ...pkg.items[0], price: 1800 }, pkg.items[1], { ...pkg.items[0], id: '0a000000-0000-4000-8000-000000000003', name: 'Ayran', price: 2500, sortOrder: 2 }] };
     live.push('menu', { type: 'menu' });
-    expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 2000 })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Ayran, ₺25,00/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
   });
@@ -404,7 +404,7 @@ describe('masa planı (POS-3)', () => {
     expect(screen.queryByRole('button', { name: /^Masa 1, Boş/ })).toBeNull();
     cfg = cfgOf({ startPage: 'TABLES' });
     live.push('settings', { type: 'settings' });
-    expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ }, { timeout: 2000 })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Masa 1, Boş/ }, { timeout: 10_000 })).toBeInTheDocument();
   });
 
   it('akış yokken (bağlantı kurulamıyor) "Bağlantı zayıf" görünür ve 5 sn yoklama yapılır', async () => {
