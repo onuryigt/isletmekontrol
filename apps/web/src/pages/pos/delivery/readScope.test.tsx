@@ -40,3 +40,32 @@ it('eski süzgecin geç kalan yenilemesi yeni dönemin raporunu geçersiz kılam
   expect(view.result.current.data).toBe('/report?day=2');
   expect(api.get).toHaveBeenCalledTimes(2);
 });
+
+it('geç gelen eski yanıt veya hata yeni okunan listenin yerine geçmez', async () => {
+  const slow: { resolve: (v: string) => void; reject: (e: Error) => void }[] = [];
+  const api = client(() => new Promise((resolve, reject) => { slow.push({ resolve, reject }); }));
+  const view = renderHook(() => useRead<string>(api, '/orders'));
+  await waitFor(() => expect(slow).toHaveLength(1));
+  let last!: Promise<string | undefined>;
+  act(() => { void view.result.current.readLatest(); last = view.result.current.readLatest(); });
+  await act(async () => { slow[2].resolve('yeni'); await last; });
+  expect(view.result.current.data).toBe('yeni');
+  await act(async () => { slow[0].resolve('eski'); slow[1].reject(new Error('Kesinti')); });
+  expect(view.result.current.data).toBe('yeni');
+  expect(view.result.current.error).toBe('');
+});
+
+it('eski kapsamın süren okuması ve hatası yeni kapsama yazmaz, eski hata kalmaz', async () => {
+  let reject!: (e: Error) => void;
+  const first = client(() => new Promise((_, no) => { reject = no; }));
+  const second = client(() => new Promise(() => {}));
+  const view = renderHook((api: Client) => useRead<string>(api, '/orders'), { initialProps: first });
+  await waitFor(() => expect(first.get).toHaveBeenCalled());
+  const old = view.result.current;
+  act(() => old.setError('Eski uyarı'));
+  expect(view.result.current.error).toBe('Eski uyarı');
+  view.rerender(second);
+  expect(view.result.current.error).toBe('');
+  await act(async () => { old.setError('Geç uyarı'); reject(new Error('Kesinti')); });
+  expect(view.result.current.error).toBe('');
+});
