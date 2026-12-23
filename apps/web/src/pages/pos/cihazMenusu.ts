@@ -8,6 +8,12 @@
 type Fn = (...a: any[]) => any;
 const kutu = new Map<string, Record<string, string>>();
 export const menuKutulariniBosalt = () => kutu.clear();
+/** Cihazın menü kopyası silinir (bozulmuş ya da temizlenmiş depo); dönen işlev geri koyar. */
+export function menuyuSil(id: string): () => void {
+  const eski = kutu.get(id) ?? {};
+  kutu.set(id, {});
+  return () => void kutu.set(id, eski);
+}
 
 export function cihazBasinaMenu<T extends Record<string, unknown>>(asil: T): T {
   const on = asil.POS_PACKAGE_KEY as string;
