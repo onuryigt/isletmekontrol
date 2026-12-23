@@ -230,10 +230,8 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
     };
     const mine = await connect(ece, 'Ece asistanı');
     const his = await connect(can, 'Can asistanı');
-    const draft = (key: string, offset: number) => {
-      const day = istDay(offset);
-      return call(key, 'vardiya_taslagi_yaz', { subeId: A.branchId, personelId: staff.membershipId, baslangic: `${day}T09:00:00+03:00`, bitis: `${day}T17:00:00+03:00` });
-    };
+    const shift = (offset: number) => ({ subeId: A.branchId, personelId: staff.membershipId, baslangic: `${istDay(offset)}T09:00:00+03:00`, bitis: `${istDay(offset)}T17:00:00+03:00` });
+    const draft = (key: string, offset: number) => call(key, 'vardiya_taslagi_yaz', shift(offset));
     const written = (await draft(mine.key, 5)).structuredContent.actionId;
     const hisAction = (await draft(his.key, 6)).structuredContent.actionId;
 
@@ -242,13 +240,16 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
     expect(log).toMatchObject({ total: 1, canManage: false });
     expect(log.items).toEqual([expect.objectContaining({ id: written, kind: 'SHIFT_DRAFT', status: 'APPLIED', connectionName: 'Ece asistanı', personName: 'Ece Kullanan' })]);
     await api(ece).get('/ai/write-actions?all=true').expect(403);
+    const everyone = (await api(A).get('/ai/write-actions?all=true').expect(200)).body.items.map((i: any) => i.id);
+    expect(everyone).toEqual(expect.arrayContaining([written, hisAction]));
     await api(ece).post(`/ai/write-actions/${hisAction}/undo`).expect(404);
 
     // Rolden tek izin alınınca aynı anahtarla araç listeden düşer ve yazamaz; bağlantı çalışmaya devam eder.
     await api(A).patch(`/roles/${role.id}`).send({ permissions: perms(['AI_USE', 'SHIFT_VIEW']) }).expect(200);
     expect((await toolNames(mine.key)).map((t) => t.name)).not.toContain('vardiya_taslagi_yaz');
-    const refused = await mcp(mine.key).send({ jsonrpc: '2.0', id: rpcId++, method: 'tools/call', params: { name: 'vardiya_taslagi_yaz', arguments: {} } }).expect(200);
-    expect(refused.body.error ?? refused.body.result.isError).toBeTruthy();
+    // Girdi geçerlidir: tek engel alınan izindir.
+    const refused = await mcp(mine.key).send({ jsonrpc: '2.0', id: rpcId++, method: 'tools/call', params: { name: 'vardiya_taslagi_yaz', arguments: shift(7) } }).expect(200);
+    expect(refused.body.error).toMatchObject({ code: -32602, message: expect.stringContaining('yetkinizin dışındaki araç') });
     expect((await api(ece).get('/ai/write-actions').expect(200)).body.total).toBe(1);
 
     // Başkasının bağlantısını kesemez, kendisininkini keser.

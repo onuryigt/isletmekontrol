@@ -295,7 +295,8 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     }
   });
 
-  it('panel listesinin canlı akışı şubedeki yeni talebi haber verir', async () => {
+  it('panel listesinin canlı akışı şubedeki yeni talebi ve talebin geri çekilmesini haber verir', async () => {
+    const { id } = await prepare();
     const controller = new AbortController();
     try {
       const stream = await fetch((await app.getUrl()) + '/pos/approvals/stream', { signal: controller.signal,
@@ -308,6 +309,11 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
       try {
         await until('event: hello');
         expect(data).not.toContain('event: approval');
+        // Geri çekme adisyona dokunmaz: akışa düşen yalnız talebin kendi olayıdır.
+        await pos().post(endpoint + '/' + id + '/withdraw').expect(200);
+        await until('event: approval');
+        expect(data).toContain('event: approval');
+        data = '';
         await prepare();
         await until('event: approval');
         expect(data).toContain('event: approval');

@@ -197,6 +197,19 @@ describe('Kişiye özel izin istisnaları', () => {
     await api(roleAdmin).patch(`/roles/${role.id}`).send({ permissions: [{ permission: 'MEMBER_VIEW', scope: 'BRANCH' }] }).expect(200);
   });
 
+  it('kişi kendi rolünü düzenleyemez, kendine başka rol veremez', async () => {
+    const roles = async () => (await api(A).get('/roles').expect(200)).body as any[];
+    const me = async () => (await api(A).get('/members').expect(200)).body.find((m: any) => m.id === roleAdmin.membershipId);
+    const own = (await roles()).find((r) => r.name === 'Yetki Sorumlusu');
+    // İkisi de elindekinden dar yetkidir: tek engel rolün ve kaydın kendisinin olmasıdır.
+    const res = await api(roleAdmin).patch(`/roles/${own.id}`).send({ permissions: [{ permission: 'REPORT_VIEW', scope: 'BRANCH' }] }).expect(403);
+    expect(res.body.message).toBe('Kendi rolünüzü değiştiremezsiniz.');
+    const other = (await api(A).post('/roles').send({ name: 'Dar Rol', permissions: [{ permission: 'REPORT_VIEW', scope: 'BRANCH' }] }).expect(201)).body.id;
+    await api(roleAdmin).patch(`/members/${roleAdmin.membershipId}`).send({ roleId: other }).expect(403);
+    expect((await roles()).find((r) => r.id === own.id).permissions).toHaveLength(own.permissions.length);
+    expect((await me()).role.id).toBe(own.id);
+  });
+
   it('kişisi olan rol silinemez; kişi başka role taşınınca silinir', async () => {
     const make = async (name: string) => (await api(A).post('/roles').send({ name, permissions: [{ permission: 'REPORT_VIEW', scope: 'BRANCH' }] }).expect(201)).body.id as string;
     const used = await make('Kullanılan Rol');
