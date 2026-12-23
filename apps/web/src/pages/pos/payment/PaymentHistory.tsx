@@ -1,7 +1,8 @@
 /**
  * Ödeme geçmişi: her ödemenin yöntemi, tutarı, bahşişi, alınan/para üstü,
  * durum rozeti, alan kişi, saat, son 4 / onay kodu. Açık adisyonda başarılı
- * ödemede "Sil" (sebep + gerekirse yönetici onayı) ve "Yöntemi düzelt".
+ * ödemede "Sil" (sebep + gerekirse yönetici onayı) ve "Yöntemi düzelt";
+ * kasası sayılmış ödemede ikisinin yerine "İade et".
  */
 import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 
@@ -14,6 +15,7 @@ export function PaymentHistory({
   payments,
   editable,
   onVoid,
+  onReturn,
   onEdit,
   onWait,
 }: {
@@ -21,6 +23,8 @@ export function PaymentHistory({
   /** Adisyon açık: silme ve düzeltme yapılabilir. */
   editable: boolean;
   onVoid?(p: TicketPayment): void;
+  /** Kasası sayılmış ödeme: para açık kasadan geri verilir. */
+  onReturn?(p: TicketPayment): void;
   onEdit?(p: TicketPayment): void;
   /** Bekleyen ödemenin bekleme ekranı. */
   onWait?(p: TicketPayment): void;
@@ -32,6 +36,7 @@ export function PaymentHistory({
     FAILED: { bg: ds.critSoft, fg: ds.crit },
     VOIDED: { bg: ds.surface2, fg: ds.ink3 },
     PENDING_DEVICE_VOID: { bg: ds.warnSoft, fg: ds.warn },
+    RETURNED: { bg: ds.surface2, fg: ds.ink3 },
   };
   if (!payments.length)
     return (
@@ -43,7 +48,7 @@ export function PaymentHistory({
     <Box component="ul" aria-label="Ödeme geçmişi" sx={{ listStyle: 'none', m: 0, p: 0 }}>
       {payments.map((p) => {
         const st = paymentStatus(p);
-        const gone = st === 'VOIDED' || st === 'FAILED';
+        const gone = st === 'VOIDED' || st === 'FAILED' || st === 'RETURNED';
         const detail = [
           p.takenByName,
           timeOf(p.createdAt),
@@ -96,12 +101,17 @@ export function PaymentHistory({
                     Terminal durumu
                   </Button>
                 )}
-                {st === 'SUCCESS' && onEdit && !SPECIAL_KINDS.has(p.kind) && (
+                {st === 'SUCCESS' && !p.returnable && onEdit && !SPECIAL_KINDS.has(p.kind) && (
                   <Button size="small" variant="outlined" color="inherit" onClick={() => onEdit(p)} aria-label={`${p.name} ${fmtMoney(p.amount)} yöntemini düzelt`} sx={{ minHeight: 44, borderColor: ds.line2 }}>
                     Yöntemi düzelt
                   </Button>
                 )}
-                {st === 'SUCCESS' && onVoid && (
+                {p.returnable && onReturn && (
+                  <Button size="small" variant="outlined" color="error" onClick={() => onReturn(p)} aria-label={`${p.name} ${fmtMoney(p.amount)} ödemesini iade et`} sx={{ minHeight: 44 }}>
+                    İade et
+                  </Button>
+                )}
+                {st === 'SUCCESS' && !p.returnable && onVoid && (
                   <Button size="small" variant="outlined" color="error" onClick={() => onVoid(p)} aria-label={`${p.name} ${fmtMoney(p.amount)} ödemesini sil`} sx={{ minHeight: 44 }}>
                     Sil
                   </Button>

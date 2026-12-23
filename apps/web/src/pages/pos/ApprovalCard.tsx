@@ -10,7 +10,7 @@ import { useSharedLocale, useSharedText } from './terminalLanguage';
 import { useClock } from './hooks';
 
 const paymentStates: Record<string, string> = {
-  SUCCESS: tx('Alındı'), FAILED: tx('Başarısız'), VOIDED: tx('Silindi'), PENDING: tx('Bekliyor'), PENDING_DEVICE_VOID: states.WAITING_POS,
+  SUCCESS: tx('Alındı'), FAILED: tx('Başarısız'), VOIDED: tx('Silindi'), PENDING: tx('Bekliyor'), PENDING_DEVICE_VOID: states.WAITING_POS, RETURNED: tx('İade edildi'),
 };
 
 export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withdraw, pin }: {
