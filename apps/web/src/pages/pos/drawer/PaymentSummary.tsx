@@ -42,8 +42,8 @@ export function PaymentSummary({ data, currency, t, closing }: {
       {t('Bahşiş hariçtir. Önceki satışların bu dönemdeki iadeleri net tutarı eksiye düşürebilir.',
         'Excludes tips. Refunds of earlier sales can make the net amount negative.')}
     </Typography>
-    <Box sx={{ overflowX: 'auto', '& table': { width: '100%', borderCollapse: 'collapse' },
-      '& td, & th': { p: 1, textAlign: 'right', borderBottom: 1, borderColor: 'divider', fontVariantNumeric: 'tabular-nums' },
+    <Box sx={{ overflowX: 'auto', '& table': { width: '100%', borderCollapse: 'collapse', fontSize: { xs: '0.8125rem', sm: 'inherit' } },
+      '& td, & th': { p: { xs: 0.5, sm: 1 }, textAlign: 'right', borderBottom: 1, borderColor: 'divider', fontVariantNumeric: 'tabular-nums' },
       '& td': { whiteSpace: 'nowrap' }, '& th:first-of-type': { textAlign: 'left' }, '& tfoot': { fontWeight: 700 } }}>
       <table aria-label={label}>
         <thead><tr><th>{t('Yöntem', 'Method')}</th><th>{t('Brüt', 'Gross')}</th><th>{t('İade', 'Refund')}</th><th>{t('Net', 'Net')}</th></tr></thead>

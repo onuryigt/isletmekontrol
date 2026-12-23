@@ -371,7 +371,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
             ) : null}
             {(p.canSubmit || p.canManageExpenses) && c?.status !== 'APPROVED' && form.expenseCategories.length > 0 && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1.5 }} role="group" aria-label={translate('Kasadan ödenen gider ekle')}>
-                <TextField select size="small" label={translate('Kategori')} value={expCategory} onChange={(e) => setExpCategory(e.target.value)} sx={{ minWidth: 160 }}>
+                <TextField select size="small" label={translate('Kategori')} value={expCategory} onChange={(e) => setExpCategory(e.target.value)} sx={{ width: { xs: '100%', sm: 180 }, flexShrink: 0 }}>
                   {form.expenseCategories.map((k) => (
                     <MenuItem key={k.id} value={k.id}>
                       {k.name}
