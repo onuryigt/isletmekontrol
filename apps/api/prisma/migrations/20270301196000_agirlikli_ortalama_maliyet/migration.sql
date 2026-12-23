@@ -100,14 +100,18 @@ CREATE FUNCTION stock_daily_totals_diff() RETURNS bigint LANGUAGE sql STABLE AS 
 $$;
 
 -- Eski hareketler. Satır güvenliği yalnız bu okuma ve yazma için kalkar.
+-- Fiyat denetimi yalnız fiyat taşıyabilen türlerde çağrılır: hareketlerin çoğu satıştır, tablo kısa süre kilitli kalır.
 ALTER TABLE stock_movements NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE stock_transfers NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE stock_daily_totals NO FORCE ROW LEVEL SECURITY;
 INSERT INTO stock_daily_totals (account_id, business_id, branch_id, product_id, day, net_quantity, priced_quantity, priced_value)
 SELECT m.account_id, m.business_id, m.branch_id, m.product_id, m.business_date, sum(m.quantity),
-  coalesce(sum(m.quantity) FILTER (WHERE stock_movement_priced(m)), 0),
-  coalesce(sum(m.quantity * m.unit_cost) FILTER (WHERE stock_movement_priced(m)), 0)
-FROM stock_movements m
+  coalesce(sum(m.quantity) FILTER (WHERE m.priced), 0),
+  coalesce(sum(m.quantity * m.unit_cost) FILTER (WHERE m.priced), 0)
+FROM (
+  SELECT x.*, CASE WHEN x.type::text IN ('PURCHASE','PURCHASE_REVERSAL','OPENING','PRODUCTION_OUTPUT','TRANSFER_IN','TRANSFER_REVERSAL') THEN stock_movement_priced(x) ELSE false END AS priced
+  FROM stock_movements x OFFSET 0
+) m
 GROUP BY m.account_id, m.business_id, m.branch_id, m.product_id, m.business_date;
 
 DO $$
