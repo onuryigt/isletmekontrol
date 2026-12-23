@@ -48,6 +48,12 @@ class Bank {
   @IsString() @MaxLength(80) name!: string;
   @IsInt() @Min(-2_000_000_000) @Max(2_000_000_000) amount!: number;
 }
+/** Kuyruğunda gönderilmemiş ödeme olan cihaz, onay verilirken ekranda göründüğü biçimiyle. */
+class SeenQueue {
+  @IsUUID() terminalId!: string;
+  @IsInt() @Min(0) @Max(100_000) payments!: number;
+  @IsInt() @Min(0) @Max(2_000_000_000) amount!: number;
+}
 export class DayEnd {
   @IsUUID() sessionId!: string;
   @IsInt() @Min(0) @Max(2_000_000_000) carryOver!: number;
@@ -59,6 +65,8 @@ export class DayEnd {
   @IsOptional() @IsBoolean() print?: boolean;
   /** POS-10b: cihaz kuyruğunda gönderilmemiş çevrimdışı ödeme olduğu bilinerek kapat. */
   @IsOptional() @IsBoolean() offlineQueueAck?: boolean;
+  /** Onay verilirken ekranda görünen kuyruklar. Kayıt anında yeni cihaz ya da farklı tutar varsa hiçbir şey yazılmaz. */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => SeenQueue) offlineQueueSeen?: SeenQueue[];
   /** false: yalnız bu kasa sayılır, gün sürer. Verilmezse kasayla birlikte gün sonu da alınır. */
   @IsOptional() @IsBoolean() endDay?: boolean;
 }
@@ -67,6 +75,8 @@ export class FinishDay {
   @IsOptional() @Matches(/^\d{4}-\d\d-\d\d$/) @IsISO8601({ strict: true }) businessDate?: string;
   @IsOptional() @IsBoolean() print?: boolean;
   @IsOptional() @IsBoolean() offlineQueueAck?: boolean;
+  /** `DayEnd.offlineQueueSeen` ile aynı. */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => SeenQueue) offlineQueueSeen?: SeenQueue[];
 }
 
 export class ReportFilter {

@@ -30,7 +30,7 @@ import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseR
 import { checks, courierOutside, mismatches, offlineChecks, period, type Period, pulse, report, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, money, reason, refuse, sum, tillRequired } from './rules';
-import { coverAtClose, tillState } from './session-day';
+import { coverAtClose, dayExpired, tillState } from './session-day';
 import { MAIN_TILL, openMinutes, overdueTill } from './tills';
 import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, openSessionMoney, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
 import { isDayClosed, unfinishedDays } from './days';
@@ -207,7 +207,9 @@ export class DrawerService {
       const offline = await offlineChecks(tx, p);
       const today = businessToday(p.site, now);
       const payer = await canPayHere(tx, ctx);
-      const block = await this.finishBlock(tx, p, { session, counted: days.length, closed, control, past: p.day < today, expired: !!till?.expired });
+      // Kasadan bağımsızdır: günün bütün kasaları aynı süreyi kullanır (docs/pos-8.md "Açık adisyonun devri").
+      const expired = dayExpired(p.site, p.day, now);
+      const block = await this.finishBlock(tx, p, { session, counted: days.length, closed, control, past: p.day < today, expired });
       const unfinished = (await unfinishedDays(tx, accountId, [branchId])).map(d => d.businessDate).filter(d => d < today && (!session || d !== dayOf(session.businessDate)));
       const late = session ? await tx.posTicketPayment.findMany({ where: { accountId, drawerSessionId: session.id, offline: true, status: 'SUCCESS',
         clientAt: { lt: session.openedAt } }, select: { kind: true, amount: true, tip: true } }) : [];
@@ -222,9 +224,9 @@ export class DrawerService {
         drawer: { id: drawer.id, name: MAIN_TILL, main: true }, part: session?.part ?? 1,
         tills: [{ id: drawer.id, name: MAIN_TILL, main: true, countedToday: days.length, session: session && { id: session.id, cashier: session.cashier,
           openedAt: session.openedAt, businessDate: dayOf(session.businessDate), overdue: overdueTill(session, today) } }],
-        canFinishDay: !session && !closed && days.length > 0, finishBlock: block,
+        canFinishDay: !session && !closed && days.length > 0, finishBlock: block, carriesOpenTickets: expired,
         canCloseTill: !!session && payer && holdsTill(ctx, session.cashierId), canFinalizeDay: payer,
-        unfinishedDays: unfinished,
+        unfinishedDays: unfinished, carryOpenTicketDays: unfinished.filter(d => dayExpired(p.site, d, now)),
         tillControl: { pending: control.pending, pendingVoid: control.pendingVoid, couriers: control.couriers, offline: { queues: offline.queues },
           lateOffline: { count: late.length, cash: sum(late, y => y.kind === 'CASH' ? y.amount : 0) } } };
     });
@@ -542,10 +544,17 @@ export class DrawerService {
     }, { timeoutMs: 20000 });
   }
 
-  /** Cihazda gönderilmemiş çevrimdışı ödeme varken kasa ancak bilerek kapatılır. */
-  private assertQueues(queues: Awaited<ReturnType<typeof offlineChecks>>['queues'], ack?: boolean) {
+  /**
+   * Cihazda gönderilmemiş çevrimdışı ödeme varken kasa ancak bilerek kapatılır.
+   * Ekran gördüğü listeyi gönderdiyse onay yalnız o liste içindir: yeni cihaz ya
+   * da değişen tutar varsa kayıt yapılmaz, güncel liste döner.
+   */
+  private assertQueues(queues: Awaited<ReturnType<typeof offlineChecks>>['queues'], { offlineQueueAck, offlineQueueSeen: seen }: Pick<DayEnd, 'offlineQueueAck' | 'offlineQueueSeen'>) {
+    if (seen && queues.some(q => !seen.some(s => s.terminalId.toLowerCase() === q.terminalId && s.payments === q.payments && s.amount === q.amount))) {
+      conflict('POS_OFFLINE_QUEUE_CHANGED', tmsg('Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.'), { queues });
+    }
     // POS-10b: Z alınırsa o ödemeler bu güne yazılamaz (kasa farkına düşer).
-    if (queues.length && !ack) {
+    if (queues.length && !offlineQueueAck) {
       conflict('POS_OFFLINE_QUEUE', tmsg('Cihazda gönderilmemiş çevrimdışı ödeme var ({liste}). Cihazı internete bağlayıp kuyruğun gitmesini bekleyin ya da bilerek kapatın.', { liste: queues.map(q => `${q.name}: ${q.payments} ödeme, ${tl(q.amount)}`).join('; ') }));
     }
   }
@@ -605,7 +614,7 @@ export class DrawerService {
   private async countOnly(tx: Tx, ctx: StaffCtx, s: PosDrawerSession, p: Period, input: DayEnd, now: Date, coversUntil: Date | null) {
     checkEnd({ ...await checks(tx, p, now), approvals: 0, open: [] });
     const { queues } = await offlineChecks(tx, p);
-    this.assertQueues(queues, input.offlineQueueAck);
+    this.assertQueues(queues, input);
     const counted = await this.countSession(tx, s, p, input, ctx.currency);
     const { system, count, part, late } = counted;
     await this.saveCount(tx, ctx, s, counted, input.carryOver, now, coversUntil);
@@ -623,7 +632,7 @@ export class DrawerService {
     const summary = await report(tx, p, now);
     checkEnd(summary.control, tillState(p.site, s, now).expired);
     const offline = await offlineChecks(tx, p);
-    this.assertQueues(offline.queues, input.offlineQueueAck);
+    this.assertQueues(offline.queues, input);
     if (!await onlySession(tx, s)) {
       await this.saveCount(tx, ctx, s, await this.countSession(tx, s, p, input, ctx.currency), input.carryOver, now, coversUntil);
       return this.finishDay(tx, ctx, p, { summary, offline, print: input.print }, now);
@@ -660,9 +669,10 @@ export class DrawerService {
       }
       if (!sessions.length) conflict('NO_SESSION', tmsg('Bu gün için sayılmış kasa yok.'));
       const summary = await report(tx, p, now);
-      checkEnd(summary.control);
+      // Süre kasadan değil günden okunur: sonraki iş gününün sonunda açık adisyon devredilir, öteki engeller kalır.
+      checkEnd(summary.control, dayExpired(p.site, p.day, now));
       const offline = await offlineChecks(tx, p);
-      this.assertQueues(offline.queues, input.offlineQueueAck);
+      this.assertQueues(offline.queues, input);
       const result = await this.finishDay(tx, ctx, p, { summary, offline, print: input.print }, now);
       // Unutulan gün kapanırken bugünün kasası ve kasiyeri çalışmayı sürdürür.
       if (p.day === businessToday(p.site, now)) await this.endStaff(tx, ctx, now);
