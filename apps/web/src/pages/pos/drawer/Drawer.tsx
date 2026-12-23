@@ -177,7 +177,12 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const canCount = !!state?.session && (legacy || (split && state.canCloseTill));
   const permittedTab = (tab === 'close' ? !canCount && !waiting : tab === 'spot' ? !state || !allowsSpot(state) : reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
   // Kapanış yetkisi yoksa bile süresi dolmuş kasada para hareketi başlatılamaz.
-  const view = expired && (permittedTab === 'cash' || permittedTab === 'expense') ? 'close' : permittedTab;
+  const handover = expired && state.people.some(p => p.id !== state.session?.cashierId);
+  const correcting = expired && expense && state.expenses.some(r => r.id === expense.id && r.source === 'POS');
+  const view = expired && (
+    (permittedTab === 'cash' && !(tab === 'cash' && handover && move === 'HANDOVER')) ||
+    (permittedTab === 'expense' && !correcting)
+  ) ? 'close' : permittedTab;
   // Süre dolup sayım ekranına geçildiğinde tuşlar eski gider veya para girişine yazmasın.
   const countFocus = view === 'close' && !['movement', 'opening', 'expense'].includes(focus);
   const padField = countFocus || !state ? focus : startField(view, state, count);
@@ -196,6 +201,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const keypad = <CountPad whole={padField.startsWith('coin')} value={values[padField]} change={v => set(padField, v)}/>;
   const path = '/drawers/' + state?.id;
   const switchTab = (v: DrawerView) => {
+    if (expired && v === 'cash') { setMove('HANDOVER'); setNext(''); }
     setTab(v); setError(''); setNotice(''); setWhy('');
     setPin(''); setManager(''); setQueueAck(false);
     if (state) setFocus(startField(v, state, count));
@@ -204,6 +210,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     setExpense(row); setCategory(row?.categoryId ?? ''); setDescription(row?.description ?? '');
     set('expense', row ? decimal(row.amount) : ''); setWhy(''); setPhoto(undefined); setManager(''); setPin('');
     if (row) switchTab('expense');
+    else if (expired) switchTab('close');
   };
   const saveExpense = (remove: boolean) => run(async () => {
     const body = { id: expense?.id, reason: why, remove, description, categoryId: category || state?.categories[0]?.id,
@@ -227,7 +234,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     {state.expenses.map(r => <Box key={r.id} sx={{ ...wrap, borderBottom: 1, borderColor: 'divider', py: 1 }}>
       <Box sx={{ flex: 1 }}><b>{r.description}</b><Typography variant="body2">{r.createdByName} · {localInput(r.createdAt,state.timezone).replace('T',' ')}</Typography></Box>
       <b>{money(r.amount)}</b>
-      {!expired && r.source === 'POS' && <Button onClick={() => changeExpense(r)}>{t('Düzenle','Edit')}</Button>}
+      {r.source === 'POS' && <Button onClick={() => changeExpense(r)}>{t('Düzenle','Edit')}</Button>}
     </Box>)}
   </Stack>;
   const s = state?.session;
@@ -347,7 +354,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
         label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + countMoney(s.opening, state?.currency)}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
-      <Tab disabled={expired} value="cash" label={t('Kasa','Register')}/><Tab disabled={!s || expired} value="expense" label={t('Giderler','Expenses')}/>
+      <Tab disabled={expired && !handover} value="cash" label={handover ? t('Vardiya devri','Handover') : t('Kasa','Register')}/><Tab disabled={!s || (expired && view !== 'expense')} value="expense" label={t('Giderler','Expenses')}/>
       {allowsSpot(state) && <Tab value="spot" label={t('Ara sayım','Spot count')}/>}
       <Tab disabled={!expired && !canCount && !waiting} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
@@ -388,17 +395,17 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
                 await refresh(); setNotice(t('Kasa açıldı. Nakit ödeme alabilirsiniz.','Register open. Cash payments are available.'));
               })}>{t('Kasayı aç','Open register')}</Button>
             </> : <>
-              <Box sx={wrap}>
+              {!expired && <Box sx={wrap}>
                 {['IN','OUT','DROP','HANDOVER',...(state.canOpenDrawer ? ['NO_SALE'] : [])].map((k,i) =>
                   <Button key={k} variant={move === k ? 'contained' : 'outlined'} onClick={() => { setMove(k); setFocus('movement'); }}>{[t('Para girişi','Cash in'),t('Para çıkışı','Cash out'),t('Ara çekim','Cash drop'),t('Vardiya devri','Handover'),t('Çekmeceyi aç','Open drawer')][i]}</Button>)}
-              </Box>
+              </Box>}
               {move === 'HANDOVER' ? <TextField select label={t('Yeni kasiyer','New cashier')} value={next} onChange={e => setNext(e.target.value)}>
                 {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
               </TextField> : move !== 'NO_SALE' && input('movement',amountLabel(t('Tutar', 'Amount')))}
               <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
                 <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
               </NoteKeyboard>
-              <Button variant="contained" disabled={!why.trim()} onClick={() => run(async () => {
+              <Button variant="contained" disabled={!why.trim() || (move === 'HANDOVER' && !state.people.some(p => p.id === next && next !== s.cashierId))} onClick={() => run(async () => {
                 if (move === 'NO_SALE') {
                   const command = await api.drawer.post<{ status: string }>('/drawer/open', { reason: move, note: why, clientRequestId: newOpId() });
                   setNotice('Çekmece komutu · ' + command.status);
@@ -431,12 +438,12 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               </>}
               <Box sx={wrap}>
                 <Button variant="contained" onClick={() => saveExpense(false)}>{expense ? t('Düzeltmeyi onayla','Approve edit') : t('Gider ekle','Add expense')}</Button>
-                {expense && <><Button color="error" onClick={() => saveExpense(true)}>{t('Silmeyi onayla','Approve deletion')}</Button><Button onClick={() => changeExpense()}>{t('Vazgeç','Cancel')}</Button></>}
+                {expense && <>{!expired && <Button color="error" onClick={() => saveExpense(true)}>{t('Silmeyi onayla','Approve deletion')}</Button>}<Button onClick={() => changeExpense()}>{t('Vazgeç','Cancel')}</Button></>}
               </Box>
               {expenseList}
             </>}
             {view === 'close' && waiting && <AwaitingClose state={state} acknowledged={acknowledged} choose={day => setChoice({ kind: 'day', day })}/>}
-            {view === 'close' && (canCount || waiting) && control?.offline && <OfflineChecks currency={currency}
+            {view === 'close' && (canCount || waiting) && control?.offline && <OfflineChecks expired={expired} currency={currency}
               data={{ ...control.offline, queues: queued }} ack={queueAck} onAck={setQueueAck} t={t}/>}
             {view === 'close' && canCount && s && control && <>
               <Typography variant="h6">{t('1 · Kapanış kontrolleri','1 · Closing checks')}</Typography>
@@ -528,14 +535,16 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
 }
 
 /** POS-10b: gün sonunda çevrimdışı ödemeler (docs/pos-cevrimdisi.md §16). */
-function OfflineChecks({ data, ack, onAck, t, currency }: { currency: string; data: OfflineDay; ack: boolean; onAck(v: boolean): void; t(tr: string, en: string): string }) {
+function OfflineChecks({ data, ack, onAck, t, currency, expired }: { expired: boolean; currency: string; data: OfflineDay; ack: boolean; onAck(v: boolean): void; t(tr: string, en: string): string }) {
   const { queues, payments, unmatched, diffs } = data;
   if (!queues.length && !payments.count && !unmatched.count && !diffs.count) return null;
   return <Stack spacing={1}>
     {!!queues.length && <Alert severity="error" role="alert">
       <b>{t('Cihazda gönderilmemiş çevrimdışı ödeme var','Unsent offline payments on a device')}</b>
       {queues.map((q, i) => <Typography variant="body2" key={q.terminalId + i}>{q.name} · {q.payments} {t('ödeme','payments')} · {fmtMoney(q.amount, currency)}</Typography>)}
-      <Typography variant="body2">{t('Cihazı internete bağlayıp kuyruğun gitmesini bekleyin. Z alınırsa bu ödemeler bu güne yazılamaz; cihazda kasa farkı olarak kaydedilir.','Connect the device and wait for its queue. After Z these payments cannot be written to this day and become cash differences.')}</Typography>
+      <Typography variant="body2">{expired
+        ? t('Bu kasanın süresi doldu. Gönderilemeyen nakit ödemeleri kontrol edin. Kapatmak için kutuyu işaretleyin, günü kapatın ve yeni kasa açın. Çakışmalar ekranından yeniden deneyin. Bu ödemeler kapanan güne yazılamaz.', 'This register expired. Review unsent cash payments. To proceed, tick the box, close the day and open a new register. Retry from Conflicts. These payments cannot be posted to the closed day.')
+        : t('Cihazı internete bağlayıp kuyruğun gitmesini bekleyin. Z alınırsa bu ödemeler bu güne yazılamaz; cihazda kasa farkı olarak kaydedilir.','Connect the device and wait for its queue. After Z these payments cannot be written to this day and become cash differences.')}</Typography>
       <FormControlLabel control={<Checkbox checked={ack} onChange={e => onAck(e.target.checked)}/>} label={t('Bekleyemiyorum, bilerek kapat','Close anyway')}/>
     </Alert>}
     {(!!payments.count || !!unmatched.count || !!diffs.count) && <Alert severity={unmatched.count ? 'warning' : 'info'}>

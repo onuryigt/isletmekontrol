@@ -457,3 +457,43 @@ describe('Süre dolduğunda adisyon devri', () => {
     expect(await button('Yalnız kasayı kapat')).toBeEnabled();
   });
 });
+
+describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
+  const expired = { ...opened, till: { businessDate: today, acceptsUntil: opened.to, expired: true } };
+  it('sayım yetkisi yokken de yalnız devir açılır, hedef ve gerekçe olmadan gönderilmez', async () => {
+    const { post } = show('cash', { ...expired, canCloseTill: false, canFinalizeDay: false,
+      people: [{ id: 'u', name: 'Ayşe' }, { id: 'v', name: 'Deniz' }] });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Vardiya devri' }));
+    expect(screen.queryByText(/Para girişi|Para çıkışı|Ara çekim|Çekmeceyi aç/)).toBeNull();
+    const save = await button('Kaydet');
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Neden'), { target: { value: 'Vardiya sonu' } });
+    expect(save).toBeDisabled();
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    expect(screen.queryByRole('option', { name: 'Ayşe' })).toBeNull();
+    fireEvent.click(await screen.findByRole('option', { name: 'Deniz' }));
+    fireEvent.click(save);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/movements', { kind: 'HANDOVER', cashierId: 'v', reason: 'Vardiya sonu' }));
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it('eski gideri düzeltmeye izin verir, yeni gider ve silme açılmaz', async () => {
+    const { post } = show('close', { ...expired, canApprove: true, expenses: [
+      { id: 'x', description: 'Su', categoryId: 'c', createdAt: opened.from, createdByName: 'Ayşe', amount: 500, source: 'POS' },
+    ] });
+    fireEvent.click(await button('Düzenle'));
+    expect(screen.queryByText(/Gider ekle|Silmeyi onayla/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Değişiklik / silme gerekçesi'), { target: { value: 'Fiş düzeltme' } });
+    fireEvent.click(await button('Düzeltmeyi onayla'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/expenses', expect.objectContaining({ id: 'x', reason: 'Fiş düzeltme', remove: false })));
+    expect(await button('Sayımı kaydet ve Z al')).toBeVisible();
+    expect(screen.queryByText('Gider ekle')).toBeNull();
+  });
+
+  it('gönderilemeyen nakitte beklemeye yönlendirmez, onaysız kapatmaz', async () => {
+    show('close', { ...expired, control: { ...control, offline: offline([queue]) }, tillControl: { ...checks, offline: { queues: [queue] } } });
+    expect(await screen.findByText(/Çakışmalar ekranından/)).toBeVisible();
+    expect(screen.queryByText(/kuyruğun gitmesini bekleyin/)).toBeNull();
+    expect(await button('Sayımı kaydet ve Z al')).toBeDisabled();
+  });
+});
