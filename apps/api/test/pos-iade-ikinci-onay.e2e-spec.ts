@@ -1,0 +1,152 @@
+/**
+ * Büyük iadede ikinci onay: işletmenin iade kuralı onay yetkisi olan kişiye de
+ * uygulanır. Ayar, bölünmüş iade, hesap sahibi, onaycısız şube ve uzaktan onay.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { Person } from './pos-helpers';
+import { pos5Setup, Pos5 } from './pos5-kit';
+
+jest.setTimeout(180_000);
+
+const APPROVALS = '/pos/terminal/approvals/ticket/';
+
+describe('iadede ikinci onay', () => {
+  let k: Pos5;
+  let ownerId: string;
+  /** İşletme Yöneticisi: işlem kurallarını değiştirebilir, onay da verir. */
+  let boss: Person;
+  let sessionOwner: string, sessionBoss: string;
+  const cmd = (...a: Parameters<Pos5['kit']['cmd']>) => k.kit.cmd(...a);
+  const owner = () => k.kit.api(k.A);
+  const terminal = (session: string) => k.kit.terminal(k.deviceToken, session);
+  const ops = async () => (await owner().get('/pos/ops').query({ businessId: k.A.businessId }).expect(200)).body;
+  const put = (p: { token: string }, body: object) => k.kit.api(p).put('/pos/ops/rules').send({ businessId: k.A.businessId, rules: [], ...body });
+  const rule = (threshold: number, enabled = true) => ({ rules: [{ action: 'REFUND', enabled, threshold }] });
+  const remote = (p: { token: string }, body: object) => k.kit.api(p).put('/pos/approvals/settings/' + k.A.branchId).send({ minutes: 5, timeout: 'WAIT', roles: [], people: [{ membershipId: k.manager.membershipId }], rules: [], ...body });
+  const REFUND = { type: 'REFUND', reason: 'Hatalı tahsilat', restock: false };
+  const lineOf = (t: any, item: string) => t.lines.find((l: any) => l.menuItemId === item).id;
+
+  async function paid(items: [string, number][]) {
+    const t = await k.ticketWith(k.M(), items);
+    return (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id })).ticket;
+  }
+
+  beforeAll(async () => {
+    k = await pos5Setup('İkinci Onay Lokantası');
+    ownerId = (await k.db.query(`SELECT id FROM memberships WHERE account_id = $1 AND user_id = $2`, [k.A.accountId, k.A.userId])).rows[0].id;
+    boss = await k.kit.invite('İşletme Yöneticisi', [{ businessId: k.A.businessId }], 'Banu Yönetici');
+    await put(k.A, rule(50_000)).expect(200);
+  });
+  afterAll(async () => k?.close());
+
+  it('şubede başka onaycı yoksa müdüre ne olacağını söyler; hesap sahibi uzaktan onaylar', async () => {
+    let t = await paid([[k.items.buyuk, 1]]);
+    const need = await cmd(k.M(), t, REFUND, 403);
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', action: 'REFUND', actionLabel: 'İade', amount: 100_000, reasons: ['RULE'], approvers: [] });
+    expect(need.details.join(' ')).toMatch(/500,00 ₺ ve üstü onay ister.*Uzaktan onay isteyin/);
+    // Kendi PIN'i ile olmaz.
+    expect((await cmd(k.M(), t, { ...REFUND, ...k.approve() }, 400)).code).toBe('POS_APPROVER_SELF');
+
+    const { id } = (await k.M().post(APPROVALS + t.id).send({ ...REFUND, clientOpId: randomUUID(), version: t.version }).expect(201)).body;
+    const row = (await k.db.query(`SELECT recipients FROM pos_approval_requests WHERE id = $1`, [id])).rows[0];
+    expect(row.recipients.sort()).toEqual([ownerId, boss.membershipId].sort());
+    expect((await owner().post(`/pos/approvals/${id}/decision`).send({ decision: 'APPROVED' }).expect(200)).body.result).toBe('APPLIED');
+    t = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    expect((t.ticket ?? t).refundedTotal).toBe(100_000);
+  });
+
+  it('uzaktan onayda yalnız iadeyi isteyen müdür seçiliyse talep hesap sahibine gider', async () => {
+    await remote(k.A, {}).expect(200);
+    const t = await paid([[k.items.buyuk, 1]]);
+    expect((await cmd(k.M(), t, REFUND, 403)).code).toBe('POS_APPROVAL_REQUIRED');
+    const { id } = (await k.M().post(APPROVALS + t.id).send({ ...REFUND, clientOpId: randomUUID(), version: t.version }).expect(201)).body;
+    expect((await k.db.query(`SELECT recipients FROM pos_approval_requests WHERE id = $1`, [id])).rows[0].recipients).toEqual([ownerId]);
+    const list = (await owner().get('/pos/approvals').expect(200)).body.rows;
+    expect(list.find((r: any) => r.id === id).canDecide).toBe(true);
+    expect((await owner().post(`/pos/approvals/${id}/decision`).send({ decision: 'APPROVED' }).expect(200)).body.result).toBe('APPLIED');
+    await k.db.query(`DELETE FROM pos_remote_policies WHERE branch_id = $1`, [k.A.branchId]);
+  });
+
+  it('kasada başka yetkilinin PIN\'i ile onaylanır; hesap sahibi kendi iadesinde beklemez; eşik altı değişmez', async () => {
+    await owner().put(`/pos/staff/${boss.membershipId}/pin`).send({ pin: '9753' }).expect(200);
+    await owner().put(`/pos/staff/${ownerId}/pin`).send({ pin: '7531' }).expect(200);
+    sessionBoss = await k.kit.login(k.deviceToken, boss.membershipId, '9753');
+    sessionOwner = await k.kit.login(k.deviceToken, ownerId, '7531');
+
+    let t = await paid([[k.items.buyuk, 1]]);
+    const need = await cmd(k.M(), t, REFUND, 403);
+    expect(need.approvers.map((a: any) => a.membershipId).sort()).toEqual([boss.membershipId, ownerId].sort());
+    t = (await cmd(k.M(), t, { ...REFUND, approval: { membershipId: boss.membershipId, pin: '9753' } })).ticket;
+    expect(t.refundedTotal).toBe(100_000);
+    const a = (await k.db.query(`SELECT requested_by_membership_id AS by, approver_membership_id AS ok, amount, reasons FROM pos_approvals WHERE ticket_id = $1 AND status = 'APPROVED'`, [t.id])).rows;
+    expect(a).toEqual([{ by: k.manager.membershipId, ok: boss.membershipId, amount: 100_000, reasons: ['RULE'] }]);
+
+    const own = await paid([[k.items.buyuk, 1]]);
+    expect((await cmd(terminal(sessionOwner), own, REFUND)).ticket.refundedTotal).toBe(100_000);
+    const small = await paid([[k.items.kebap, 1]]);
+    expect((await cmd(k.M(), small, REFUND)).ticket.refundedTotal).toBe(30_000);
+  });
+
+  it('aynı satışın bugünkü iadeleri toplanır; dünkü iade ve başka satış sayılmaz', async () => {
+    const one = (t: any) => ({ ...REFUND, lines: [{ lineId: lineOf(t, k.items.kebap), quantity: 1 }] });
+    let t = await paid([[k.items.kebap, 3]]);
+    t = (await cmd(k.M(), t, one(t))).ticket;
+    expect(t.refundedTotal).toBe(30_000);
+    const need = await cmd(k.M(), t, one(t), 403);
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 30_000, reasons: ['RULE'] });
+    expect(need.details.join(' ')).toMatch(/bugün.*600,00 ₺/i);
+    // Başka satışın iadesi etkilenmez.
+    const other = await paid([[k.items.kebap, 1]]);
+    expect((await cmd(k.M(), other, one(other))).ticket.refundedTotal).toBe(30_000);
+    // İlk iade dün yapılmış olsaydı bugünkü toplam eşiğin altında kalırdı.
+    await k.db.query(`SET session_replication_role = replica`);
+    await k.db.query(`UPDATE pos_refunds SET created_at = created_at - INTERVAL '1 day' WHERE ticket_id = $1`, [t.id]);
+    await k.db.query(`SET session_replication_role = origin`);
+    expect((await cmd(k.M(), t, one(t))).ticket.refundedTotal).toBe(60_000);
+  });
+
+  it('onayı müdür kendisi gevşetemez: ayar, eşik, kural, şube kuralı ve uzaktan onay ayarı', async () => {
+    expect((await ops()).refundSecondApproval).toEqual({ enabled: true, canTurnOff: true });
+    expect((await k.kit.api(boss).get('/pos/ops').query({ businessId: k.A.businessId }).expect(200)).body.refundSecondApproval).toEqual({ enabled: true, canTurnOff: false });
+    const refuse = async (r: PromiseLike<{ body: any }>) => expect((await r).body).toMatchObject({ statusCode: 403, code: 'POS_REFUND_RULE_OWNER' });
+    await refuse(put(boss, { refundSecondApproval: false }));
+    await refuse(put(boss, rule(60_000)));
+    await refuse(put(boss, rule(0, false)));
+    await refuse(put(boss, { branchId: k.A.branchId, ...rule(0, false) }));
+    // Şube müdürü şubenin uzaktan onay ayarını değiştirebilir, iade kuralını gevşetemez.
+    await refuse(remote(k.manager, { rules: [{ action: 'REFUND', enabled: false, threshold: 0 }] }));
+    // Sıkılaştırma, aynı değer ve öteki kurallar serbest.
+    await put(boss, { rules: [{ action: 'REFUND', enabled: true, threshold: 40_000 }, { action: 'TREAT', enabled: false, threshold: 0 }], refundSecondApproval: true }).expect(200);
+    await remote(k.manager, { rules: [{ action: 'REFUND', enabled: true, threshold: 30_000 }] }).expect(200);
+    // Şubedeki sıkı değeri kaldırmak da gevşetmedir.
+    await refuse(remote(k.manager, {}));
+    await remote(k.A, {}).expect(200);
+    await k.db.query(`DELETE FROM pos_remote_policies WHERE branch_id = $1`, [k.A.branchId]);
+    // İşletmenin ayarıdır; şubeye özel gönderilemez.
+    await put(k.A, { branchId: k.A.branchId, refundSecondApproval: false }).expect(400);
+    await put(k.cashier, { refundSecondApproval: true }).expect(403);
+  });
+
+  it('sahip ayarı kapatınca müdür onaysız iade yapar; kural kasiyere sürer; değişiklik geçmişte', async () => {
+    await put(k.A, { refundSecondApproval: false }).expect(200);
+    const log = (await k.db.query(`SELECT meta, actor_user_id FROM audit_logs WHERE account_id = $1 AND action = 'pos.refund_second_approval_off'`, [k.A.accountId])).rows;
+    expect(log).toEqual([{ actor_user_id: k.A.userId, meta: { from: true, to: false } }]);
+    const t = await paid([[k.items.buyuk, 1]]);
+    expect((await cmd(k.W(), t, REFUND, 403)).reasons).toEqual(['PERMISSION', 'RULE']);
+    expect((await cmd(k.M(), t, REFUND)).ticket.refundedTotal).toBe(100_000);
+    // Ayar kapalıyken kural eskisi gibi değiştirilir.
+    await put(boss, rule(70_000)).expect(200);
+    await put(boss, { refundSecondApproval: true }).expect(200);
+    expect((await k.db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE account_id = $1 AND action = 'pos.refund_second_approval_on'`, [k.A.accountId])).rows[0].n).toBe(1);
+  });
+
+  it('iade kuralı kapalıyken müdür onaysız iade yapar; öteki işlemlerde onaycı bugünkü gibi beklemez', async () => {
+    const t = await paid([[k.items.buyuk, 1]]);
+    expect((await cmd(terminal(sessionBoss), t, REFUND, 403)).code).toBe('POS_APPROVAL_REQUIRED');
+    await put(k.A, { rules: [{ action: 'REFUND', enabled: false, threshold: 0 }, { action: 'TREAT', enabled: true, threshold: 0 }] }).expect(200);
+    expect((await cmd(terminal(sessionBoss), t, REFUND)).ticket.refundedTotal).toBe(100_000);
+    const open = await k.ticketWith(k.M(), [[k.items.buyuk, 1]]);
+    await cmd(k.M(), open, { type: 'TREAT', lineId: open.lines[0].id, reason: 'İşletme ikramı' });
+  });
+});

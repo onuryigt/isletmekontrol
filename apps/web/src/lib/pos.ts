@@ -689,6 +689,8 @@ export interface TicketLine {
   netAfterDiscounts?: number;
   /** İade edilen adet. */
   refundedQuantity?: number;
+  /** İade edilebilir kalan ve üstüne eklenen servis payı (eski sunucuda yok: servis dönmez). */
+  refundable?: { quantity: number; amount: number; service: number };
 }
 
 /** POS-4: adisyona uygulanan (ya da neden uygulanmadığı) otomatik promosyon notu. */
@@ -925,6 +927,7 @@ export interface Ticket {
   tipTotal?: number;
   refundedTotal?: number;
   refundableTotal?: number;
+  refundableService?: number;
   split?: TicketSplit | null;
   reopenCount?: number;
   partyId?: string | null;

@@ -177,4 +177,44 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
     expect((await db.query(`SELECT amount FROM pos_refunds WHERE ticket_id = $1`, [ticketId])).rows).toEqual([{ amount: 11000 }, { amount: 11000 }]);
     expect((await payment(paymentId)).status).toBe('REFUNDED');
   });
+
+  it('panelden iade de aynı onay kuralına uyar: müdür başka yetkilinin PIN\'i olmadan yapamaz; tam ve kısmi iade, açık ve kapalı adisyon', async () => {
+    const { ticketId, paymentId } = await tablePaid(3);
+    const boss = await a.kit.invite('İşletme Yöneticisi', [{ businessId: a.businessId }], 'Panel Yöneticisi');
+    const panel = a.kit.api(boss);
+    const approval = { membershipId: a.membershipId, pin: '8642' };
+    await a.api.put('/pos/ops/rules').send({ ...q(), rules: [{ action: 'REFUND', enabled: true, threshold: 15000 }] }).expect(200);
+    const lineId = (await panel.get(refunds(paymentId)).query(q()).expect(200)).body.lines[0].id;
+    const lines = [{ lineId, quantity: 1 }];
+    // Kapalı adisyon: ilki eşik altında, ikincisi günün toplamıyla eşiği aşar.
+    await panel.post(refunds(paymentId)).send({ ...q(), lines, reason: 'Soğuk geldi' }).expect(200);
+    const need = (await panel.post(refunds(paymentId)).send({ ...q(), lines, reason: 'Soğuk geldi' }).expect(403)).body;
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', action: 'REFUND', amount: 10000, approvers: [{ membershipId: a.membershipId }] });
+    expect(await payment(paymentId)).toMatchObject({ refunded_amount: 10000, refund_lock_at: null });
+    await panel.post(refunds(paymentId)).send({ ...q(), lines, reason: 'Soğuk geldi', approval }).expect(200);
+
+    // Açık adisyon: tutarla kısmi iade ve tam iade.
+    const open = await tablePaid(4);
+    const read = async (id: string) => { const b = (await a.t.get(`/pos/tickets/${id}`).expect(200)).body; return b.ticket ?? b; };
+    await a.t.post(`/pos/tickets/${open.ticketId}/commands`).send({ clientOpId: randomUUID(), version: (await read(open.ticketId)).version, type: 'REOPEN', reason: 'Ürün eklenecek' }).expect(200);
+    await panel.post(refunds(open.paymentId)).send({ ...q(), amount: 10000, reason: 'Eksik ürün' }).expect(200);
+    expect((await panel.post(refunds(open.paymentId)).send({ ...q(), amount: 5000, reason: 'Eksik ürün' }).expect(403)).body.code).toBe('POS_APPROVAL_REQUIRED');
+    expect(await payment(open.paymentId)).toMatchObject({ refunded_amount: 10000, refund_lock_at: null });
+    const close = (body: object, api = panel) => api.post(`/mobile-admin/payments/${open.paymentId}/close`).send({ ...q(), action: 'REFUND', reason: 'Panelden iade', ...body });
+    expect((await close({}).expect(403)).body).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 30000 });
+    expect((await close({ approval: { ...approval, pin: '1111' } }).expect(403)).body.code).toBe('POS_APPROVER_PIN_INVALID');
+    expect(await payment(open.paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 10000 });
+    expect((await close({ approval }).expect(200)).body.status).toBe('REFUNDED');
+    const log = (await db.query(`SELECT amount, approver_membership_id AS ok FROM pos_approvals WHERE ticket_id = $1 AND action = 'REFUND' AND status = 'APPROVED'`, [open.ticketId])).rows;
+    expect(log).toEqual([{ amount: 30000, ok: a.membershipId }]);
+    expect((await read(ticketId)).refundedTotal).toBe(20000);
+
+    // Hesap sahibi beklemez; kural kapalıyken yönetici de beklemez.
+    const own = await tablePaid(2);
+    await a.api.post(`/mobile-admin/payments/${own.paymentId}/close`).send({ ...q(), action: 'REFUND', reason: 'Panelden iade' }).expect(409);
+    await a.api.post(refunds(own.paymentId)).send({ ...q(), lines: [{ lineId: (await read(own.ticketId)).lines[0].id, quantity: 2 }], reason: 'Soğuk geldi' }).expect(200);
+    await a.api.put('/pos/ops/rules').send({ ...q(), rules: [{ action: 'REFUND', enabled: false, threshold: 0 }] }).expect(200);
+    const free = await tablePaid(2);
+    await panel.post(refunds(free.paymentId)).send({ ...q(), lines: [{ lineId: (await read(free.ticketId)).lines[0].id, quantity: 2 }], reason: 'Soğuk geldi' }).expect(200);
+  });
 });

@@ -94,9 +94,19 @@ Bir işlem üç sebepten yerinde onaya düşer:
 3. **Onay kuralı** (`PosApprovalRule`, işletme başına; POS-4b'den beri şube kuralı işletme kuralını ezer): Kardo'nun 7 işlemi + iade, eşik ve üstünde onay (0 = her zaman). Ödeme silme ve iade kuralları POS-5'le uygulanır.
 
 `POS_APPROVE` sahibinin durumu:
-- Kendi işleminde kurallardan ve limitlerden muaftır (Kardo'daki gibi); yine de işlemin yetkisi gerekir.
+- Kendi işleminde kurallardan ve limitlerden muaftır (Kardo'daki gibi); yine de işlemin yetkisi gerekir. **İade ayrıdır:** iade kuralı onaycıya da uygulanır (aşağıda "Büyük iadede ikinci onay").
 - Başkasının işlemini onaylayabilmesi için hem `POS_APPROVE` hem işlemin yetkisi gerekir.
 - Kendi işlemini onaylayamaz.
+
+**Büyük iadede ikinci onay** ("Müdürün iadesi de onay istesin", `PosOpsPolicy.refundSecondApproval`, varsayılan açık):
+
+- İade kuralı açık ve eşik aşılmışsa `POS_APPROVE` yetkisi olan kişi de onay ister. Onayı `POS_APPROVE` ve `POS_REFUND` yetkisi olan başka biri verir: kasada PIN'iyle ya da uzaktan. Rol limitleri onaycıya yine uygulanmaz.
+- Eşik, aynı satışın bugünkü (şube saatiyle) iadelerinin toplamıyla karşılaştırılır. Cihaz yanıtı beklenen iade sayılır, reddedilen sayılmaz. Bu toplam yetkisi az olan kişi için de geçerlidir.
+- Hesap sahibi kendi iadesinde beklemez. Kural kapalıyken ya da toplam eşiğin altındayken hiçbir şey değişmez. Öteki işlemlerde onaycı muafiyeti sürer.
+- Kasada PIN'i olan başka onaycı yoksa onay penceresi bunu ve uzaktan kimin onaylayabileceğini yazar. Uzaktan onay için seçilen kişilerden uygun kimse kalmazsa istek hesap sahibine gider; hesap sahibi iade isteğini her zaman onaylayabilir.
+- Aynı kural kasa, telefon ve panelden uygulama ödemesi iadesinde (iptal edilen gel-al paketi dahil) geçerlidir. Paket adisyonu satış ekranından iade edilmez. Bir adisyona bağlanmamış uygulama ödemesi satış sayılmaz, kurala girmez. Panelde yalnız PIN'le onay vardır; PIN'li onaycı yoksa iadeyi hesap sahibi yapar.
+- Ayar onay kurallarıyla aynı yerde ve aynı yetkiyledir (işletme genelinde `POS_MANAGE`). Kuralın bağladığı kişi onu kendisi gevşetemesin diye, ayar açıkken kapatmak, iade kuralını kapatmak ya da eşiğini yükseltmek (şube kuralı ve uzaktan onay ayarındaki kural dahil) yalnız hesap sahibine açıktır: 403 `POS_REFUND_RULE_OWNER`. Açmak ve sıkılaştırmak serbesttir.
+- Açma ve kapatma işlem geçmişine yazılır (`pos.refund_second_approval_on`, `pos.refund_second_approval_off`).
 
 Onay gerekirse 403 `POS_APPROVAL_REQUIRED` döner. Gövdede işlem, tutar, sebepler, açıklamalar ve onaylayabilecek kişiler (PIN'i olanlar) vardır. Terminal aynı komutu `approval: { membershipId, pin }` ile yeniden gönderir.
 
@@ -156,7 +166,7 @@ Stok (`stock-sales.service.ts`):
 | --- | --- |
 | `GET /pos/ops?businessId` | kuralların hepsi |
 | `PUT /pos/ops/policy` | servis ücreti, izinli indirim oranları, "yalnız tanımlı indirimler" |
-| `PUT /pos/ops/rules` | onay kuralları |
+| `PUT /pos/ops/rules` | onay kuralları; `refundSecondApproval` (isteğe bağlı, yalnız işletme geneli) |
 | `PUT /pos/ops/limits` | rol limitleri |
 | `POST /pos/ops/reasons`, `PATCH /pos/ops/reasons/:id` | sebep ekle/değiştir |
 | `POST /pos/ops/reasons/defaults/:kind` | hazır listeyi kopyala |
@@ -215,7 +225,7 @@ Kayıtlardan çıkan, planda olmayan ve bu aşamaya eklenen maddeler:
 - birleştirme hedefinde açık masa;
 - indirim türlerinin arşivlenmesi;
 - taslak kalemin onaydan muaf olması;
-- onaycı muafiyeti;
+- onaycı muafiyeti (iade kuralı hariç);
 - otomatik servis ücretinin sipariş türü.
 
 "İkramlar ortalama hesap tutarına katılmasın" ayarı ve taşıma/birleştirme/iptal yazdırma POS-6 (yazdırma) ile ele alınacak.

@@ -46,6 +46,19 @@ export function eligible(m: Pick<MemberAccess, 'access' | 'membershipId'>, branc
   return selected && !!permission && m.access.coversBranch('POS_APPROVE', branch) && m.access.coversBranch(permission, branch);
 }
 
+/**
+ * Uzaktan karar verebilir mi. İadede hesap sahibi, seçili kişiler arasında
+ * olmasa da karar verebilir; talep ona yalnız başka kimse kalmayınca gider.
+ */
+export const canDecide: typeof eligible = (m, branch, action, policy) => eligible(m, branch, action, policy) || (action === 'REFUND' && m.access.isOwner);
+
+/** Talebin gideceği kişiler: seçili onaycılar; iadede hiçbiri kalmazsa hesap sahibi. */
+export function remoteApprovers(members: MemberAccess[], branch: { id: string; businessId: string }, action: string, policy: RemotePolicyDto, allows: (m: MemberAccess) => boolean) {
+  const open = members.filter(allows);
+  const picked = open.filter(m => eligible(m, branch, action, policy));
+  return picked.length ? picked : open.filter(m => canDecide(m, branch, action, policy));
+}
+
 export function signature(row: PosApprovalRequest, member: string) {
   const key = process.env.POS_SESSION_SECRET || process.env.JWT_SECRET;
   if (!key) throw new Error('Oturum anahtarı tanımsız.');

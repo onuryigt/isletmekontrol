@@ -37,7 +37,8 @@ import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_T
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
-import { eligible, type RemotePolicyDto } from './remote-policy';
+import { refundedSince, refundSecondApproval } from './refund-rule';
+import { defaults, remoteApprovers, type RemotePolicyDto } from './remote-policy';
 import { planPriceChange, SKIP_CODE } from './price-plan';
 import { cappedDiscount, percentOf, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
@@ -248,6 +249,8 @@ interface GateInput {
   amount: number;
   percent?: number;
   summary: string;
+  /** İşlemin kendi yetkisi aranmaz, yalnız işletme kuralı tartılır (uygulama ödemesinin iadesi). */
+  ruleOnly?: boolean;
   /** POS-4b: rolü kısıtlı indirim türü: kişinin rolü listede değilse işlem onaya düşer; onaylayanın rolü listede olmalı. */
   roleOnly?: { roleIds: string[]; name: string };
 }
@@ -260,7 +263,7 @@ interface GateInput {
 async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const { tx, ctx } = env;
   const permission = ACTION_PERMISSION[i.action];
-  const hasPermission = ctx.access.coversBranch(permission, branchOf(ctx));
+  const hasPermission = !!i.ruleOnly || ctx.access.coversBranch(permission, branchOf(ctx));
   const isApprover = ctx.access.coversBranch('POS_APPROVE', branchOf(ctx));
   const isRuleAction = !(i.action in GATE_ONLY_LABEL);
   let limit: RoleLimitValues | null = null;
@@ -268,14 +271,20 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
   const policy = remote?.settings as unknown as RemotePolicyDto | undefined;
   let usedToday: { amount: number; count: number } | undefined;
-  if (isRuleAction && !isApprover) {
+  const isRefund = i.action === 'REFUND';
+  // Büyük iadede ikinci onay: kural onaycıyı da bağlar. Hesap sahibinin üstünde kimse yok; o beklemez.
+  const bindsApprover = isRefund && isApprover && !ctx.access.isOwner && (await refundSecondApproval(tx, ctx.businessId));
+  let refundedToday = 0;
+  if (isRuleAction && (!isApprover || bindsApprover)) {
     // Kaldırma yeni bir harcama oluşturmaz. Yetki ve kural eşiği yine denetlenir.
-    if (env.dto.type !== 'UNTREAT' && env.dto.type !== 'REMOVE_DISCOUNT') {
+    if (!isApprover && env.dto.type !== 'UNTREAT' && env.dto.type !== 'REMOVE_DISCOUNT') {
       limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
     }
     // POS-4b: şube kuralı varsa o işlem için işletme kuralını ezer.
     const rules = await tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, action: i.action, OR: [{ branchId: null }, { branchId: ctx.branchId }] } });
     rule = resolveRule(rules, i.action, ctx.branchId, policy?.rules);
+    // İade parçalara bölünerek eşiğin altında kalmasın.
+    if (isRefund && rule?.enabled) refundedToday = await refundedSince(tx, env.t.id, startOfDay(ctx.timezone, env.now));
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -284,7 +293,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
     }
   }
-  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule });
+  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday });
   const roleOk = (roleId: string) => !i.roleOnly || !i.roleOnly.roleIds.length || i.roleOnly.roleIds.includes(roleId);
   if (!roleOk(ctx.access.roleId)) {
     d.required = true;
@@ -300,13 +309,18 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const allows = (m: MemberAccess) => roleOk(m.access.roleId) && (!i.needsIncrease || m.access.coversBranch(ACTION_PERMISSION.PRICE_INCREASE, branchOf(ctx)));
   if (!a) {
     const approvers = await approversFor(tx, ctx, permission, allows);
-    // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir.
-    const available = approvers.length > 0 || (!!policy && (await membersWithAccess(tx, ctx.accountId))
-      .some((m) => m.membershipId !== ctx.membershipId && allows(m) && eligible(m, branchOf(ctx), i.action, policy)));
+    // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir. İadede hesap sahibi her zaman uzaktan onaylayabilir.
+    const others = (m: MemberAccess) => m.membershipId !== ctx.membershipId && allows(m);
+    const away = approvers.length || (isRefund ? !ctx.terminalId : !policy) ? [] : remoteApprovers(await membersWithAccess(tx, ctx.accountId), branchOf(ctx), i.action, policy ?? defaults, others);
+    const available = approvers.length > 0 || away.length > 0;
+    if (isRefund && away.length) d.details.push(`Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: ${away.slice(0, 3).map((m) => m.fullName).join(', ')}${away.length > 3 ? ` ve ${away.length - 3} kişi daha` : ''}.`);
+    const nobody = isRefund && !ctx.terminalId
+      ? tmsg("İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.")
+      : `${label} için yönetici onayı gerekli, ancak bu şubede bu işleme onay verebilecek kimse yok (satış ekranı PIN'i ve onay yetkisi olan). Yöneticinize başvurun.`;
     throw new ApprovalNeeded({
       statusCode: 403,
       code: available ? 'POS_APPROVAL_REQUIRED' : 'POS_NO_APPROVER',
-      message: available ? `${label} için yönetici onayı gerekli.` : `${label} için yönetici onayı gerekli, ancak bu şubede bu işleme onay verebilecek kimse yok (satış ekranı PIN'i ve onay yetkisi olan). Yöneticinize başvurun.`,
+      message: available ? `${label} için yönetici onayı gerekli.` : nobody,
       approvalRequired: true,
       action: i.action,
       actionLabel: label,
@@ -355,6 +369,19 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: env.t.id, meta: { action: i.action, amount: i.amount, approver: a.fullName, number: env.t.number } });
   env.event.approvalId = approval.id;
   return approval.id;
+}
+
+/**
+ * Panelden uygulama ödemesi iadesi (adisyonun iade komutundan geçmeyen yol):
+ * aynı iade kuralı, aynı onay kaydı. Onay gerekip verilmediyse 403.
+ */
+export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string; amount: number; approver: MemberAccess | null; requestedAt?: string }): Promise<string | null> {
+  // Aynı satışın eşzamanlı iadeleri birbirinin toplamını görsün.
+  await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${i.ticketId}::uuid FOR UPDATE`;
+  const t = await tx.posTicket.findUniqueOrThrow({ where: { id: i.ticketId } });
+  const dto = { type: 'REFUND', approval: { requestedAt: i.requestedAt } } as unknown as TicketCommandDto;
+  const env = { tx, ctx, t, dto, now: new Date(), live: [], approver: i.approver, event: { amount: null, approvalId: null } } as unknown as OpsEnv;
+  return gate(env, { action: 'REFUND', amount: i.amount, ruleOnly: true, summary: `Uygulama ödemesi iadesi #${t.number} ${tl(i.amount)}` });
 }
 
 // ---- Satır işlemleri ----

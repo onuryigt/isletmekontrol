@@ -928,6 +928,9 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "Cette note contient un paiement test. Supprimez-le avant d’enregistrer le paiement réel.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Un envoi peut contenir au maximum {REPLAY_MAX_OPS} opérations.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Le journal de synchronisation peut contenir au maximum {SYNC_DETAIL_MAX} entrées.",
+  "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Seul le titulaire du compte peut assouplir ou désactiver la validation des remboursements.",
+  "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "La seconde validation des remboursements est un réglage de l’établissement ; elle ne se choisit pas par succursale.",
+  "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "Ce remboursement demande une validation, mais aucun validateur n’a de PIN. Le titulaire du compte peut faire ce remboursement.",
 };
 
 export default sozluk;

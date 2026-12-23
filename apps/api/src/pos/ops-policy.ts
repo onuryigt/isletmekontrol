@@ -9,7 +9,8 @@
  *
  * POS_APPROVE yetkisi olan kişi (onaycı) kendi işleminde kurallardan ve rol
  * limitlerinden muaftır; yine de işlemin kendi yetkisi gerekir (yoksa başka
- * bir onaycı onaylar). Onaylayan kişide hem POS_APPROVE hem işlemin yetkisi
+ * bir onaycı onaylar). İade ayrıdır: işletme ayarı kapatmadıkça iade kuralı
+ * onaycıyı da bağlar, yalnız hesap sahibi beklemez. Onaylayan kişide hem POS_APPROVE hem işlemin yetkisi
  * bulunmalıdır ve isteyenle aynı kişi olamaz.
  */
 
@@ -89,6 +90,10 @@ export interface DecisionInput {
   /** Bugün bu kişinin aynı türde yaptıkları (günlük limit). */
   usedToday?: { amount: number; count: number };
   rule: { enabled: boolean; threshold: number } | null;
+  /** İade kuralı onay yetkisi olan bu kişiye de uygulanır. */
+  bindsApprover?: boolean;
+  /** Aynı satışta bugün daha önce iade edilen tutar: eşik toplamla karşılaştırılır. */
+  refundedToday?: number;
 }
 
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
@@ -132,9 +137,13 @@ export function decide(i: DecisionInput): Decision {
         details.push(`Rol limiti: fiyat en çok %${l.maxPriceDropPercent} düşürülebilir.`);
       }
     }
-    if (i.rule?.enabled && i.amount >= i.rule.threshold && i.amount > 0) {
+  }
+  if (!i.isApprover || (i.action === 'REFUND' && i.bindsApprover)) {
+    const before = i.action === 'REFUND' ? (i.refundedToday ?? 0) : 0;
+    if (i.rule?.enabled && before + i.amount >= i.rule.threshold && i.amount > 0) {
       reasons.add('RULE');
       details.push(i.rule.threshold > 0 ? `İşletme kuralı: ${tl(i.rule.threshold)} ve üstü onay ister.` : 'İşletme kuralı: bu işlem her zaman onay ister.');
+      if (before && i.rule.threshold > 0) details.push(`Bu satışta bugünkü iadelerin toplamı ${tl(before + i.amount)} oluyor.`);
     }
   }
   return { required: reasons.size > 0, reasons: [...reasons], details };

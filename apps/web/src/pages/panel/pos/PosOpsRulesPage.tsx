@@ -532,12 +532,16 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
   const ds = useDs();
   const base = ruleBase(data, branchId);
   const [draft, setDraft] = useState<Record<string, RuleDraft>>(base);
+  /** İade kuralı onaycıya da uygulansın (yalnız işletme kapsamında; eski sunucuda yok). */
+  const second = branchId ? undefined : data.refundSecondApproval;
+  const [secondOn, setSecondOn] = useState(second?.enabled);
   const [saved, setSaved] = useState(false);
   const save = useAccountMutation((api, body: object) => api.put('/pos/ops/rules', body), POS_OPS_INVALIDATE);
   const branch = (data.branches ?? []).find((b) => b.id === branchId);
   const key = (d: Record<string, RuleDraft>) =>
     JSON.stringify(data.rules.map((r) => [d[r.action]?.own, d[r.action]?.own ? [d[r.action]?.enabled ?? false, thresholdOf(d[r.action]?.threshold ?? '') ?? `?${d[r.action]?.threshold}`] : null]));
-  const dirty = key(draft) !== key(base);
+  const secondDirty = secondOn !== second?.enabled;
+  const dirty = secondDirty || key(draft) !== key(base);
   useReportDirty(dirty, onDirtyChange);
   const bad = data.rules.filter((r) => draft[r.action].own && thresholdOf(draft[r.action]?.threshold ?? '') === null);
   const problem = bad.length ? translate('{etiket} eşiğini TL olarak yazın (ör. 250 ya da 99,90; boş = her zaman).', { etiket: bad[0].label }) : null;
@@ -559,7 +563,7 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
       if (branchId && !d.own) return { action: r.action, inherit: true };
       return { action: r.action, enabled: d.enabled, threshold: thresholdOf(d.threshold)! };
     });
-    save.mutate({ businessId: data.business.id, ...(branchId ? { branchId } : {}), rules }, { onSuccess: () => setSaved(true) });
+    save.mutate({ businessId: data.business.id, ...(branchId ? { branchId } : {}), rules, ...(secondDirty ? { refundSecondApproval: secondOn } : {}) }, { onSuccess: () => setSaved(true) });
   };
   const required = approverRequired(save.error);
   const noApprover = branchId ? branch?.approverCount === 0 : data.approverCount === 0;
@@ -579,7 +583,7 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
       >
         <Alert severity="info" icon={false} sx={{ mb: 2 }}>
           <Typography sx={{ fontSize: 13.5 }}>
-            {translate('Onay satış ekranında, yanındaki yönetici kendi PIN\'ini girerek verir. Uzaktan (telefondan) onay POS-10 aşamasında gelecek. "İşlemleri onaylama" yetkisi olan roller (onaycılar) kurallardan ve rol limitlerinden muaftır. Yetkisi olmayan kişi de işlemi yapabilir ama her seferinde onay gerekir.')}
+            {translate('Onayı satış ekranında, yanındaki yönetici kendi PIN\'ini girerek ya da uzaktan verir. "İşlemleri onaylama" yetkisi olan roller (onaycılar) kurallardan ve rol limitlerinden muaftır; "Müdürün iadesi de onay istesin" açıksa iade kuralı onlara da uygulanır. Yetkisi olmayan kişi de işlemi yapabilir ama her seferinde onay gerekir.')}
           </Typography>
           <Typography sx={{ fontSize: 13.5, mt: 0.75 }}>
             {withPart(translate('Eşik kapsam içindeki herkes için aynıdır; roller arasında fark koymak için aşağıdaki {baglanti} kullanın.', { baglanti: PART }), (
@@ -644,6 +648,15 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
                       {translate('Şube kuralı: {kurallar}', { kurallar: overrides.map((o) => `${o.branchName ?? translate('şube')} (${o.enabled ? thresholdText(o.threshold).toLocaleLowerCase('tr') : translate('kapalı')})`).join('; ') })}
                     </Typography>
                   )}
+                  {r.action === 'REFUND' && second && d.enabled && (
+                    <PolicySwitch
+                      label={translate('Müdürün iadesi de onay istesin')}
+                      hint={second.canTurnOff ? translate('Onayı başka bir yetkili verir. Hesap sahibi onay beklemez.') : translate('Onayı başka bir yetkili verir. Bu ayarı yalnız hesap sahibi kapatabilir.')}
+                      checked={!!secondOn}
+                      disabled={save.isPending || (second.enabled && !second.canTurnOff)}
+                      onChange={(v) => { setSaved(false); save.reset(); setSecondOn(v); }}
+                    />
+                  )}
                 </Box>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }} flexWrap="wrap" useFlexGap>
                   {d.own && (
@@ -690,7 +703,7 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
         <ErrorAlert error={save.error} />
       )}
       <RulesPreview businessId={data.business.id} branchId={branchId || undefined} rules={previewRules} labels={Object.fromEntries(data.rules.map((r) => [r.action, r.label]))} />
-      <SaveBar dirty={dirty} problem={problem} busy={save.isPending} saved={saved} label={translate('Kuralları kaydet')} onReset={() => setDraft(base)} />
+      <SaveBar dirty={dirty} problem={problem} busy={save.isPending} saved={saved} label={translate('Kuralları kaydet')} onReset={() => { setDraft(base); setSecondOn(second?.enabled); }} />
     </Box>
   );
 }

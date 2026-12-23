@@ -19,8 +19,9 @@ import { quoteRefund } from './refund-quote';
 import { PAID_TICKET_COMMANDS } from './payments';
 import { approvalTargets, assertUnchanged } from './remote-targets';
 import { SELLING_ROLES } from './settings';
+import { assertRefundRuleKept } from './refund-rule';
 import { startOfDay } from './ticket-ops';
-import { ApprovalDevices, approvalError, assertPending, canDecideHere, deadlines, deviceFor, DecisionDto, defaults, eligible, failureCode, RemotePolicyDto, signature, validSignature } from './remote-policy';
+import { ApprovalDevices, approvalError, assertPending, canDecide, canDecideHere, deadlines, deviceFor, DecisionDto, defaults, eligible, failureCode, remoteApprovers, RemotePolicyDto, signature, validSignature } from './remote-policy';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
@@ -85,6 +86,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         if (!update.people.length && !update.roles.length || update.people.some(p => !members.some(m => m.membershipId === p.membershipId) ||
             p.terminalId && !terminals.some(t => t.id === p.terminalId)) || update.roles.some(id => !roles.some(r => r.id === id)) ||
             update.rules.some(r => r.enabled && !members.some(m => eligible(m, branch, r.action, update)))) throw required();
+        await assertRefundRuleKept(tx, access, branch.businessId, { branch, overrides: update.rules });
         const settings = json(update);
         await tx.posRemotePolicy.upsert({ where: { branchId }, create: { accountId: access.accountId, branchId, settings }, update: { settings } });
         await audit(tx, access, { action: 'pos.approval_rules_updated', entityType: 'Branch', entityId: branchId,
@@ -139,7 +141,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         const policy = byBranch.get(r.branchId) ?? defaults;
         const permitted = !!branch && recipients.includes(access.membershipId) &&
           canDecideHere(policy, access.membershipId, terminal?.terminalId) &&
-          eligible({ access, membershipId: access.membershipId }, branch, r.action, policy);
+          canDecide({ access, membershipId: access.membershipId }, branch, r.action, policy);
         // Diğer garsonlar açık talebin yalnız işlem özetini görür.
         if (terminal && !own && !permitted) return { id: r.id, ticketId: r.ticketId, summary: r.summary, decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: r.amount };
         const local = !terminal || r.terminalId === terminal.terminalId;
@@ -167,10 +169,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const policy = await policyFor(tx, branchId);
       const branch = { id: branchId, businessId: ctx.businessId };
       const terminals = await approvalTerminals(tx, accountId, branchId);
-      const recipients = (await membersWithAccess(tx, accountId)).filter(m => {
+      const recipients = remoteApprovers(await membersWithAccess(tx, accountId), branch, gate.action, policy, m => {
         const device = deviceFor(policy, m.membershipId);
-        return m.membershipId !== requesterId && gate.allows(m) && eligible(m, branch, gate.action, policy) &&
-          (!device || terminals.some(t => t.id === device));
+        return m.membershipId !== requesterId && gate.allows(m) && (!device || terminals.some(t => t.id === device));
       }).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
@@ -250,7 +251,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         !(await approvalTerminals(tx, accountId, r.branchId)).some(t => t.id === terminal.terminalId))) throw forbidden();
       if (!branch || membershipId === r.requesterId || !member ||
         (via !== 'POS_PIN' && !r.recipients.includes(membershipId)) ||
-        !eligible(member, branch, r.action, via === 'POS_PIN' ? defaults : policy)) throw forbidden();
+        !canDecide(member, branch, r.action, via === 'POS_PIN' ? defaults : policy)) throw forbidden();
       const now = new Date();
       assertPending(r, now);
       if (dto.signature != null && (!r.smsSentAt || !validSignature(r, membershipId, dto.signature))) throw forbidden();
@@ -289,7 +290,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         const manager = people.find(p => p.membershipId === r.decidedBy);
         if (!actor?.access.coversBranch('POS_SELL', b) || !manager) throw forbidden();
         const policy = r.decidedVia === 'POS_PIN' ? defaults : await policyFor(tx, branchId);
-        if (!eligible(manager, b, r.action, policy)) throw forbidden();
+        if (!canDecide(manager, b, r.action, policy)) throw forbidden();
         const snapshot = r.snapshot as { fingerprint?: string; decisionTerminalId?: string };
         if (r.decidedVia === 'TERMINAL' && (!snapshot.decisionTerminalId ||
             deviceFor(policy, manager.membershipId) !== snapshot.decisionTerminalId ||
@@ -372,7 +373,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
             const branch = await tx.branch.findFirst({ where: { id: r.branchId, archivedAt: null } });
             const policy = await policyFor(tx, r.branchId);
             const ids = (await membersWithAccess(tx, accountId, { ids: r.recipients }))
-              .filter(m => branch && eligible(m, branch, r.action, policy)).map(m => m.membershipId);
+              .filter(m => branch && canDecide(m, branch, r.action, policy)).map(m => m.membershipId);
             const people = await tx.membership.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true, user: { select: { phone: true } } } });
             for (const p of people) if (p.user.phone) {
               const lang = await recipientLanguage(tx, { accountId, membershipId: p.id });

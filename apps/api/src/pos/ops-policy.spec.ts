@@ -35,6 +35,23 @@ describe('POS-4 yetki, rol limiti ve onay kuralı', () => {
     expect(decide({ action: 'DISCOUNT', amount: 9000, percent: 90, hasPermission: false, isApprover: true, limit, rule: null }).reasons).toEqual(['PERMISSION']);
   });
 
+  it('iadede kural onaycıyı da bağlar (ayar açıkken); öteki işlemler ve rol limiti bağlamaz', () => {
+    const base = { hasPermission: true, isApprover: true, limit: null, rule: { enabled: true, threshold: 50_000 } };
+    expect(decide({ ...base, action: 'REFUND', amount: 93_500, bindsApprover: true }).reasons).toEqual(['RULE']);
+    expect(decide({ ...base, action: 'REFUND', amount: 49_999, bindsApprover: true }).required).toBe(false);
+    expect(decide({ ...base, action: 'REFUND', amount: 93_500, bindsApprover: true, rule: { enabled: false, threshold: 0 } }).required).toBe(false);
+    expect(decide({ ...base, action: 'REFUND', amount: 93_500 }).required).toBe(false);
+    expect(decide({ ...base, action: 'DISCOUNT', amount: 93_500, bindsApprover: true }).required).toBe(false);
+  });
+
+  it('iade eşiği aynı satışın bugünkü iadeleriyle birlikte tartılır', () => {
+    const base = { action: 'REFUND' as const, hasPermission: true, isApprover: false, limit: null, rule: { enabled: true, threshold: 50_000 } };
+    expect(decide({ ...base, amount: 20_000, refundedToday: 29_999 }).required).toBe(false);
+    const d = decide({ ...base, amount: 20_000, refundedToday: 30_000 });
+    expect(d.reasons).toEqual(['RULE']);
+    expect(d.details.join(' ')).toContain('500,00 ₺');
+  });
+
   it('fiyat artışı kurala düşmez (tutar 0), düşüş yüzde limitine tabidir', () => {
     const limit = { ...noLimit, maxPriceDropPercent: 20 };
     expect(decide({ action: 'PRICE_DROP', amount: 0, percent: 0, hasPermission: true, isApprover: false, limit, rule: { enabled: true, threshold: 0 } }).required).toBe(false);

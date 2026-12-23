@@ -323,7 +323,7 @@ describe('işlem kuralları sayfası', () => {
     // POS-5 ile ödeme silme ve iade kuralları etkin: "sonraki aşama" notu çıkmaz.
     expect(within(list).queryAllByText('Ödeme aşamasıyla (POS-5) etkin olur')).toHaveLength(0);
     expect(screen.getByText(/yerindeki|yanındaki yönetici kendi PIN'ini/)).toBeInTheDocument();
-    expect(screen.getByText(/POS-10/)).toBeInTheDocument();
+    expect(screen.getByText(/uzaktan verir/)).toHaveTextContent('iade kuralı onlara da uygulanır');
     const treat = within(list).getByRole('listitem', { name: 'İkram' });
     expect(within(treat).getByLabelText('İkram eşiği')).toBeDisabled();
     await user.click(within(treat).getByRole('switch', { name: 'İkram' }));
@@ -339,6 +339,29 @@ describe('işlem kuralları sayfası', () => {
     expect(body.rules.find((r: { action: string }) => r.action === 'TREAT')).toEqual({ action: 'TREAT', enabled: true, threshold: 25000 });
     expect(body.rules.find((r: { action: string }) => r.action === 'TICKET_CANCEL')).toEqual({ action: 'TICKET_CANCEL', enabled: true, threshold: 0 });
     expect(body.rules.find((r: { action: string }) => r.action === 'REFUND')).toEqual({ action: 'REFUND', enabled: false, threshold: 0 });
+  });
+
+  it('müdürün iadesi de onay istesin: iade kuralının altında, varsayılan açık; sahip kapatır, sahip olmayan kapatamaz', async () => {
+    const user = userEvent.setup();
+    const withRefund = (canTurnOff: boolean) => {
+      const base = ops({ refundSecondApproval: { enabled: true, canTurnOff } });
+      return { ...base, rules: base.rules.map((r) => (r.action === 'REFUND' ? { ...r, enabled: true, threshold: 50000 } : r)) };
+    };
+    const { api, unmount } = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': withRefund(true), 'PUT /pos/ops/rules': { ok: true } }) });
+    const name = 'Müdürün iadesi de onay istesin';
+    const refund = await screen.findByRole('listitem', { name: 'İade' });
+    const sw = within(refund).getByRole('switch', { name });
+    expect(sw).toBeChecked();
+    expect(sw).toHaveAccessibleDescription(/Hesap sahibi onay beklemez/);
+    await user.click(sw);
+    await user.click(screen.getByRole('button', { name: 'Kuralları kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/pos/ops/rules')).toHaveLength(1));
+    expect(api.find('PUT', '/pos/ops/rules')[0].body.refundSecondApproval).toBe(false);
+    unmount();
+    renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': withRefund(false) }) });
+    const other = within(await screen.findByRole('listitem', { name: 'İade' })).getByRole('switch', { name });
+    expect(other).toBeDisabled();
+    expect(other).toHaveAccessibleDescription(/yalnız hesap sahibi kapatabilir/);
   });
 
   it('rol limitlerinde boş alan null (sınırsız) gider; onaycı rol düzenlenmez', async () => {

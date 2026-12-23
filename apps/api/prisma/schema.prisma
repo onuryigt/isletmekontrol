@@ -8925,6 +8925,8 @@ model PosOpsPolicy {
   branchStaffPoints       Boolean  @default(false) @map("branch_staff_points")
   /// Personel puanla alımda ek ücretli seçenekleri puanla alamaz (yalnız ürünün kendisi).
   staffNoFreeExtras       Boolean  @default(false) @map("staff_no_free_extras")
+  /// İade kuralı onay yetkisi olan kişiye de uygulanır (hesap sahibi hariç).
+  refundSecondApproval    Boolean  @default(true) @map("refund_second_approval")
   updatedByName           String?  @map("updated_by_name")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")

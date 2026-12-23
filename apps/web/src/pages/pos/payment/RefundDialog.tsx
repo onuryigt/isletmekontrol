@@ -7,6 +7,7 @@ import { Alert, Box, Checkbox, FormControlLabel, Stack, ToggleButton, ToggleButt
 import { useState } from 'react';
 
 import { useDs } from '../../../design/ds';
+import { t as translate } from '../../../i18n';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket, TicketLine } from '../../../lib/pos';
 import { qtyText } from '../ticketModel';
@@ -35,8 +36,12 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
   const returned = new Map<string, number>();
   for (const r of ticket.refunds ?? []) for (const l of r.lines) returned.set(l.lineId, (returned.get(l.lineId) ?? 0) + l.amount);
   const share = (l: TicketLine) => refundShare(l, qty.get(l.id) ?? 0, returned.get(l.id));
-  const partialAmount = Math.min(fullAmount, lines.reduce((a, l) => a + share(l), 0));
+  // Servis payı sunucudan gelir. Kalan bütün kalemler seçilince iade tama döner.
+  const service = lines.reduce((a, l) => a + lineSelectionAmount({ net: l.refundable?.service ?? 0, quantity: refundable(l), paid: false }, qty.get(l.id) ?? 0), 0);
+  const closing = !!lines.some((l) => l.refundable) && lines.every((l) => (qty.get(l.id) ?? 0) >= refundable(l));
+  const partialAmount = closing ? fullAmount : Math.min(fullAmount, lines.reduce((a, l) => a + share(l), 0) + service);
   const picked = [...qty.entries()].filter(([, q]) => q > 0).map(([lineId, quantity]) => ({ lineId, quantity }));
+  const serviceKept = mode === 'PARTIAL' && picked.length > 0 && !closing && !service && (ticket.refundableService ?? ticket.serviceChargeTotal ?? 0) > 0;
   const pending = (ticket.refundAttempts ?? []).filter((a) => a.status === 'PENDING');
   const failed = (ticket.refundAttempts ?? []).filter((a) => a.status === 'FAILED');
   const amount = mode === 'FULL' ? fullAmount : partialAmount;
@@ -85,6 +90,7 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
           })}
         </Box>
       )}
+      {serviceKept && <Typography variant="body2" role="status" sx={{ mb: 1 }}>{translate('Bu iadede servis ücreti geri verilmez.')}</Typography>}
       <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label="Ürünleri stoğa geri al" sx={{ minHeight: 44 }} />
     </ReasonPrompt>
   );

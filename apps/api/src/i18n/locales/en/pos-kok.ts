@@ -900,6 +900,9 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "This bill has a test payment. Remove it before recording the actual payment.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "You can submit up to {REPLAY_MAX_OPS} operations at once.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "The sync log can contain up to {SYNC_DETAIL_MAX} entries.",
+  "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Only the account owner can loosen or turn off refund approval.",
+  "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Second approval for refunds is a business setting; it cannot be chosen per branch.",
+  "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "This refund needs approval, but there is no approver with a PIN. The account owner can make this refund.",
 };
 
 export default sozluk;

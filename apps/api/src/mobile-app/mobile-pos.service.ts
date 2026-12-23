@@ -18,13 +18,14 @@ import { OrdersService } from '../pos/delivery/orders.service';
 import { settings as deliverySettings } from '../pos/delivery/settings';
 import { GROUPS } from '../pos/delivery/workflow';
 import type { CartLineDto } from '../pos/delivery/delivery.dto';
+import { verifyPin } from '../pos/pin-check';
 import type { StaffCtx } from '../pos/pos-auth.service';
-import type { TicketCommandDto } from '../pos/pos.dto';
+import type { ApprovalPinDto, TicketCommandDto } from '../pos/pos.dto';
 import { cartOf, checkMinimum, quote, validateCart } from '../pos/qr/cart';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
 import { quoteRefund, refundablePayments } from '../pos/refund-quote';
-import { reasonOptions } from '../pos/ticket-ops';
+import { gateAppRefund, reasonOptions } from '../pos/ticket-ops';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
@@ -327,25 +328,35 @@ export class MobilePosService {
    * komutu çalışır (yetki ve onay kuralları geçerli). Gel-al siparişinde paket iptal edilmiş olmalı.
    * Sağlayıcı iadesinden önce çağrılır: silinemezse para da iade edilmez.
    */
-  async beforeRefund(access: Access, businessId: string, paymentId: string, why: string) {
+  async beforeRefund(access: Access, businessId: string, paymentId: string, why: string, approval?: ApprovalPinDto) {
     requireMobilePay(this.app.pay);
+    const staff = await this.refundStaff(access, businessId, paymentId, approval);
     const prep = await this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
       if (p.status !== 'PAID') return null;
+      const gate = async () => { if (staff) await gateAppRefund(tx, staff.ctx, { ticketId: staff.ticketId, amount: p.amount - p.refundedAmount, approver: staff.approver, requestedAt: approval?.requestedAt }); };
       const order = await tx.mobileOrder.findFirst({ where: { paymentId: p.id } });
       if (order?.kind === 'PICKUP' && order.deliveryId) {
         const d = await tx.posDelivery.findFirst({ where: { id: order.deliveryId }, select: { status: true } });
         if (d && GROUPS[d.status] !== 'CANCELLED') throw new ConflictException('Gel-al siparişi açık: önce paket panosunda siparişi reddedin ya da iptal edin, sonra iade edin.');
+        await gate();
         return null;
       }
-      if (!p.ticketPaymentId || !p.ticketId) return null;
+      if (!p.ticketPaymentId || !p.ticketId) {
+        await gate();
+        return null;
+      }
       const row = await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } });
-      if (!row || row.status !== 'SUCCESS') return null;
+      if (!row || row.status !== 'SUCCESS') {
+        await gate();
+        return null;
+      }
       const t = await tx.posTicket.findFirstOrThrow({ where: { id: p.ticketId }, select: { status: true, version: true, branchId: true } });
       if (t.status !== 'OPEN') throw new ConflictException('Adisyon kapandı: önce satış ekranında adisyonu yeniden açın ya da iadeyi adisyondan yapın.');
+      await gate();
       const branch = await tx.branch.findFirstOrThrow({ where: { id: t.branchId }, select: branchSelect });
       const reasons = await reasonOptions(tx, branch.businessId, 'PAYMENT_VOID');
       const reason = (reasons.find((r) => /iade|müşteri/i.test(r.name)) ?? reasons[0])?.name;
@@ -357,11 +368,27 @@ export class MobilePosService {
     try {
       await this.tickets.command(ctx, prep.ticketId, {
         clientOpId: opId('void:' + prep.ticketPaymentId), version: prep.t.version, type: 'PAYMENT_VOID', paymentId: prep.ticketPaymentId,
-        reason: prep.reason, reasonNote: `Uygulama ödemesi geri alındı: ${why}`.slice(0, 200),
+        reason: prep.reason, reasonNote: `Uygulama ödemesi geri alındı: ${why}`.slice(0, 200), ...(approval ? { approval } : {}),
       } as TicketCommandDto);
     } finally {
       await this.tickets.unlock(ctx, prep.ticketId).catch(() => undefined);
     }
+  }
+
+  /** İadenin bağlı olduğu satış, işlemi yapan ve (verildiyse) PIN'i doğrulanmış onaylayan. Adisyona bağlı olmayan ödemede null. */
+  private async refundStaff(access: Access, businessId: string, paymentId: string, approval?: ApprovalPinDto) {
+    const at = await this.db.run(access, async (tx) => {
+      await this.app.business(tx, access, businessId);
+      const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId }, select: { ticketId: true } });
+      const t = p?.ticketId ? await tx.posTicket.findFirst({ where: { id: p.ticketId }, select: { id: true, number: true, branchId: true } }) : null;
+      if (!t) return null;
+      return { t, branch: await tx.branch.findFirstOrThrow({ where: { id: t.branchId }, select: branchSelect }), staffName: (await actorName(tx, access)) || 'Panel' };
+    });
+    if (!at) return null;
+    const ctx = ctxOf(access.accountId, at.branch, at.staffName, access, { membershipId: access.membershipId, userId: access.userId });
+    if (approval && approval.membershipId === access.membershipId) throw new BadRequestException({ statusCode: 400, code: 'POS_APPROVER_SELF', message: tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.') });
+    const approver = approval ? await verifyPin(this.db, ctx, approval.membershipId, approval.pin, 'REFUND', at.t) : null;
+    return { ctx, ticketId: at.t.id, approver };
   }
 
   // ---------- k4-sadakat 6: kısmi iade ----------
@@ -421,11 +448,13 @@ export class MobilePosService {
    * kendi iade komutu (kalem seçimiyle, uygulama ödemesinden) çalışır. İkisi de panel kullanıcısının
    * yetkisi, onay kuralları ve kasa denetimleriyle.
    */
-  async partialRefund(access: Access, businessId: string, paymentId: string, dto: { amount?: number; lines?: { lineId: string; quantity: number }[]; reason: string }) {
+  async partialRefund(access: Access, businessId: string, paymentId: string, dto: { amount?: number; lines?: { lineId: string; quantity: number }[]; reason: string; approval?: ApprovalPinDto }) {
     requireMobilePay(this.app.pay);
     const reason = dto.reason.trim().slice(0, 200);
     if (reason.length < 2) throw new BadRequestException('İade nedenini yazın.');
     if (!!dto.amount === !!dto.lines?.length) throw new BadRequestException('Tutar ya da kalem seçin (ikisi birden değil).');
+    const { approval } = dto;
+    const staff = await this.refundStaff(access, businessId, paymentId, approval);
     const prep = await this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
@@ -479,6 +508,8 @@ export class MobilePosService {
       if (!lock.count) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_BUSY', message: 'Bu ödemede başka bir iade sürüyor; biraz sonra yeniden deneyin.' });
       const branch = view.ticket ? await tx.branch.findFirstOrThrow({ where: { id: (await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket.id }, select: { branchId: true } })).branchId }, select: branchSelect }) : null;
       const kind = view.posted ? (view.closed ? 'REFUND' as const : 'PAYMENT_VOID' as const) : null;
+      // Kapalı adisyonda aynı kuralı adisyonun iade komutu uygular.
+      if (kind !== 'REFUND' && staff) await gateAppRefund(tx, staff.ctx, { ticketId: staff.ticketId, amount, approver: staff.approver, requestedAt: approval?.requestedAt });
       const reasons = kind ? await reasonOptions(tx, businessId, kind) : [];
       const ticketReason = kind ? (reasons.find((r) => /iade|müşteri/i.test(r.name)) ?? reasons[0])?.name : undefined;
       return { p, view, lines, amount, branch, kind, ticketReason, staffName: (await actorName(tx, access)) || 'Panel' };
@@ -498,7 +529,7 @@ export class MobilePosService {
         try {
           if (kind === 'REFUND') {
             await this.tickets.command(ctx, ticketId, {
-              clientOpId: opId(`part-refund:${p.id}:${p.refundedAmount}`), version, type: 'REFUND', reason: ticketReason, reasonNote: note, restock: false,
+              clientOpId: opId(`part-refund:${p.id}:${p.refundedAmount}`), version, type: 'REFUND', reason: ticketReason, reasonNote: note, restock: false, ...(approval ? { approval } : {}),
               lines: lines!.map((l) => ({ lineId: l.lineId, quantity: l.quantity })),
             } as TicketCommandDto);
             // Kalem tutarları indirim ve servis payıyla sunucuda yeniden hesaplanır; iade edilen tutar budur.
@@ -509,7 +540,7 @@ export class MobilePosService {
             ticketRef = doc.id;
           } else {
             await this.tickets.command(ctx, ticketId, {
-              clientOpId: opId(`part-void:${p.ticketPaymentId}`), version, type: 'PAYMENT_VOID', paymentId: p.ticketPaymentId!, reason: ticketReason, reasonNote: note,
+              clientOpId: opId(`part-void:${p.ticketPaymentId}`), version, type: 'PAYMENT_VOID', paymentId: p.ticketPaymentId!, reason: ticketReason, reasonNote: note, ...(approval ? { approval } : {}),
             } as TicketCommandDto);
             ticketRef = p.ticketPaymentId;
             voided = true;

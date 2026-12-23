@@ -934,6 +934,9 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "В счёте есть тестовый платёж. Удалите его перед регистрацией реального платежа.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "За раз можно отправить не более {REPLAY_MAX_OPS} операций.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Журнал синхронизации может содержать не более {SYNC_DETAIL_MAX} записей.",
+  "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Ослабить или отключить подтверждение возврата может только владелец аккаунта.",
+  "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Второе подтверждение возврата — настройка всего заведения; для отдельного филиала её выбрать нельзя.",
+  "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "Для возврата нужно подтверждение, но нет подтверждающего с PIN. Этот возврат может сделать владелец аккаунта.",
 };
 
 export default sozluk;
