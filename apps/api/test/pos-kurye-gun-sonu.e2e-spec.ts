@@ -164,6 +164,70 @@ describe('süresi dolan kasada kurye nakdi', () => {
     expect((await db.query('SELECT shift_id FROM pos_deliveries WHERE id=$1', [id])).rows).toEqual([{ shift_id: rows[1].id }]);
   });
 
+  describe('ekranda onaylanan vardiya ve tutar', () => {
+    const send = (body: object, status: number, t: Terminal = a.t) => t.post(root + '/shift/close').send({ membershipId: a.membershipId, ...body }).expect(status);
+    const closedAt = async (id: string) => (await db.query(`SELECT closed_at, cash FROM pos_courier_shifts WHERE id=$1`, [id])).rows[0];
+
+    it('tutar ya da vardiya değiştiyse kapatmaz; güncel onayla kapatır', async () => {
+      const shift = await open(a.membershipId);
+      await act(await road(shift), 'deliver');
+      const seen = (await courier(a.membershipId)).cash as number;
+      expect(seen).toBeGreaterThan(0);
+      await act(await road(shift), 'deliver');
+      const late = (await send({ shiftId: shift, expectedCash: seen }, 409)).body;
+      expect(late.code).toBe('POS_COURIER_SHIFT_CHANGED');
+      expect(late).not.toHaveProperty('shift');
+      const theirs = await open(second);
+      expect((await send({ shiftId: theirs, expectedCash: 0 }, 409)).body.code).toBe('POS_COURIER_SHIFT_CHANGED');
+      expect((await closedAt(shift)).closed_at).toBeNull();
+      expect((await closedAt(theirs)).closed_at).toBeNull();
+      await send({ shiftId: 'olmaz' }, 400);
+      await send({ shiftId: shift, expectedCash: -1 }, 400);
+      const { cash } = await courier(a.membershipId);
+      expect((await send({ shiftId: shift, expectedCash: cash }, 201)).body).toMatchObject({ id: shift, cash });
+    });
+
+    it('yinelenen istek aynı kapanışı döner, sonradan açılan vardiyaya dokunmaz', async () => {
+      const shift = await open(a.membershipId);
+      await act(await road(shift), 'deliver');
+      const { cash } = await courier(a.membershipId);
+      const answers = await Promise.all([1, 2, 3].map(() => send({ shiftId: shift, expectedCash: cash }, 201)));
+      expect(answers.filter((r) => !r.body.alreadyClosed)).toHaveLength(1);
+      const first = (await closedAt(shift)).closed_at;
+      const next = await open(a.membershipId);
+      const again = (await send({ shiftId: shift, expectedCash: cash }, 201)).body;
+      expect(again).toMatchObject({ id: shift, cash, alreadyClosed: true });
+      expect((await closedAt(shift)).closed_at).toEqual(first);
+      expect((await closedAt(next)).closed_at).toBeNull();
+      expect((await send({ shiftId: shift, expectedCash: cash + 1 }, 409)).body.code).toBe('POS_COURIER_SHIFT_CHANGED');
+    });
+
+    it('süresi dolan kasada yoldaki paketle devir yinelenirse taşınan yeni vardiya açık kalır', async () => {
+      const shift = await open(a.membershipId);
+      await act(await road(shift), 'deliver');
+      await road(shift);
+      await expire();
+      const { cash } = await courier(a.membershipId);
+      expect((await send({ shiftId: shift, expectedCash: cash }, 201)).body).toMatchObject({ id: shift, cash, movedDeliveries: 1 });
+      expect((await send({ shiftId: shift, expectedCash: cash }, 201)).body).toMatchObject({ id: shift, alreadyClosed: true });
+      expect(await courier(a.membershipId)).toMatchObject({ cash: 0, active: 1 });
+    });
+
+    it('onay, süren teslimatla yarışınca görülmeyen nakit devralınmaz', async () => {
+      const shift = await open(a.membershipId);
+      await act(await road(shift), 'deliver');
+      const { cash } = await courier(a.membershipId);
+      const last = await road(shift);
+      const [done, handed] = await Promise.all([
+        a.t.post(`${root}/orders/${last}`).send({ action: 'deliver' }),
+        a.t.post(root + '/shift/close').send({ membershipId: a.membershipId, shiftId: shift, expectedCash: cash }),
+      ]);
+      expect(done.status).toBe(201);
+      expect(handed.status).toBe(409);
+      expect((await courier(a.membershipId)).cash).toBeGreaterThan(cash);
+    });
+  });
+
   it('nakdi olmayan kurye gün sonunu durdurmaz; vardiyası ve paketi yeni güne geçer', async () => {
     const shift = await open(a.membershipId);
     const id = await road(shift);
