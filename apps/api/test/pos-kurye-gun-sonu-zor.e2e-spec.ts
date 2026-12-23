@@ -299,7 +299,7 @@ describe('süresi dolan kasada kurye nakdi, zor durumlar', () => {
     await act(one, 'deliver', {}, 201, t);
     // İlk kapanış altı gün öncesine, süren kasa üç gün öncesine gider.
     await db.query(`UPDATE pos_drawer_sessions SET business_date=business_date-3, opened_at=opened_at-interval '3 days', closed_at=closed_at-interval '3 days', covers_until=covers_until-interval '3 days' WHERE branch_id=$1 AND closed_at IS NOT NULL`, [a.branchId]);
-    for (const table of ['cash_closings', 'pos_day_closes']) await db.query(`UPDATE ${table} SET business_date=business_date-3 WHERE branch_id=$1`, [a.branchId]);
+    for (const table of ['cash_closings', 'pos_day_closes', 'pos_drawer_days']) await db.query(`UPDATE ${table} SET business_date=business_date-3 WHERE branch_id=$1`, [a.branchId]);
     await expire();
     expect((await close(a.membershipId, 201, t)).body).toMatchObject({ cash: 10_000, movedDeliveries: 1 });
     expect(await end(t, 10_000)).toMatchObject({ totalDiff: 0, carriedTickets: 1, system: { cash: 10_000 }, z: { total: 10_000 } });
