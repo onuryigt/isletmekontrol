@@ -50,6 +50,8 @@ export function useLease(
   const optsRef = useRef(opts);
   optsRef.current = opts;
   const releasing = useRef(false);
+  /** Kilit bırakıldı: ekran kapanana ya da kilit açıkça istenene kadar yenilenmez. */
+  const left = useRef(false);
   const generation = useRef(0);
   const acquiring = useRef<number | undefined>(undefined);
   const held = useRef<string | null>(null);
@@ -63,6 +65,7 @@ export function useLease(
   const acquire = useCallback(
     async (ticketId: string, takeover = false) => {
       if (releasing.current || offlineRef.current) return false;
+      left.current = false;
       const request = ++generation.current;
       acquiring.current = request;
       try {
@@ -96,11 +99,12 @@ export function useLease(
   // Adisyon değişince kira al; çıkınca bırak.
   useEffect(() => {
     releasing.current = false;
+    left.current = false;
     if (!id) return;
     setReadOnly(null);
     void acquire(id);
     const renew = setInterval(() => {
-      if (!readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
+      if (!left.current && !readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
     }, optsRef.current.renewMs ?? LEASE_RENEW_MS);
     return () => {
       generation.current++;
@@ -164,6 +168,7 @@ export function useLease(
       const saved = await api.unlock(ticketId);
       if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
       if (held.current === ticketId) held.current = null;
+      left.current = true;
       return saved.ticket;
     } finally {
       releasing.current = false;
