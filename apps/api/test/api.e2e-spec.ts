@@ -297,6 +297,23 @@ describe('API', () => {
       await request(server()).get('/invitations/preview').query({ token: inv.body.token }).expect(404);
     });
 
+    it('süresi dolmuş davet ne gösterilir ne kabul edilir', async () => {
+      const api = as(app, A.token, A.accountId);
+      const staff = (await api.get('/roles').expect(200)).body.find((r: any) => r.name === 'Personel');
+      const inv = await api.post('/invitations').send({ email: uniqueEmail('dolmus'), roleId: staff.id, units: [{ branchId: A.branchId }] }).expect(201);
+      const db = new Client({ connectionString: testEnv().ownerUrl });
+      await db.connect();
+      try {
+        await db.query("UPDATE invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", [inv.body.token.split('.')[1]]);
+      } finally {
+        await db.end();
+      }
+      await request(server()).get('/invitations/preview').query({ token: inv.body.token }).expect(404);
+      const res = await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Geç Kalan', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.body.message).toMatch(/süresi/);
+    });
+
     it('kayıtlı e-postaya giden davette hasUser doğrudur', async () => {
       const roles = await as(app, A.token, A.accountId).get('/roles').expect(200);
       const staff = roles.body.find((r: any) => r.name === 'Personel');

@@ -3,10 +3,11 @@
  * hesaplar arası ayrım ve dış kanallara (e-posta, SMS…) teslim.
  */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
 import { MemoryChannel } from '../src/notifications/channels';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const at = (days: number, hour: number) => {
@@ -249,6 +250,42 @@ describe('bildirimler', () => {
     await api(mgr).post('/notifications/access-request').send({ permissions: ['TASK_MANAGE'], path: '/panel/gorevler', label: 'Görevler' }).expect(400);
     await api(A).post('/notifications/access-request').send({ ...body, path: '/panel/abonelik' }).expect(400);
     await api(s1).post('/notifications/access-request').send({ ...body, path: 'https://kotu.example/panel' }).expect(400);
+  });
+
+  it('kapalı modülün sayfası için istek hesap sahibine modül adıyla gider; modül açılınca istenmez', async () => {
+    const need = { permissions: ['SALES_VIEW'], module: 'SALES' };
+    await api(A).put('/modules/SALES').send({ enabled: false }).expect(200);
+    const why = (await api(mgr).post('/notifications/access-explain').send(need).expect(200)).body;
+    expect(why).toMatchObject({ canRequest: true });
+    expect(why.reasons.map((r: any) => r.code)).toContain('MODULE');
+    const ask = (path: string) => api(mgr).post('/notifications/access-request').send({ ...need, path, label: 'Satış raporları' });
+    expect((await ask('/panel/satis').expect(200)).body).toMatchObject({ sent: true });
+    const got = (await api(A).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'ACCESS_REQUEST' && n.entityId === mgr.membershipId);
+    expect(got).toHaveLength(1);
+    expect(got[0].title).toContain('Satış raporları');
+    expect(got[0].body).toContain('"Satış ve kasa" modülü bu hesapta kapalı');
+    await api(A).put('/modules/SALES').send({ enabled: true }).expect(200);
+    await ask('/panel/satis-raporlari').expect(400);
+  });
+
+  it('tümünü okundu sayma yüklenmemiş sayfaları da kapsar; başkasının bildirimine dokunmaz', async () => {
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      for (const p of [s1, s2]) {
+        await db.query(`INSERT INTO notifications (id, account_id, membership_id, kind, title)
+          SELECT gen_random_uuid(), $1, $2, 'TASK_ASSIGNED', 'Toplu ' || n FROM generate_series(1, 60) n`, [A.accountId, p.membershipId]);
+      }
+    } finally {
+      await db.end();
+    }
+    const page = (await api(s1).get('/notifications?limit=50').expect(200)).body;
+    expect(page.items).toHaveLength(50);
+    expect(page.unread).toBeGreaterThanOrEqual(60);
+    const others = (await api(s2).get('/notifications/unread-count').expect(200)).body.unread;
+    await api(s1).post('/notifications/read-all').expect(200);
+    expect((await api(s1).get('/notifications?unread=true').expect(200)).body).toMatchObject({ unread: 0, items: [] });
+    expect((await api(s2).get('/notifications/unread-count').expect(200)).body.unread).toBe(others);
   });
 
   describe('telefon kaydı (push)', () => {
