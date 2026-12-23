@@ -233,6 +233,14 @@ describe('davet: hesabı olan kişi ve kullanılamayan bağlantı', () => {
     expect(localStorage.getItem('ik.account')).toBe(ACCOUNT_ID);
   });
 
+  it('yönetici rolüyle davet edilen kişi panele girer', async () => {
+    const access = ownerAccess();
+    renderApp(`/davet#${token}`, { token: 'tok', routes: { ...signedInRoutes(access), 'GET /invitations/preview': { ...preview, roleName: 'Şube Müdürü' }, 'POST /invitations/accept': { accountId: ACCOUNT_ID } } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Daveti kabul et' }));
+    expect(await screen.findByRole('heading', { name: 'Merhaba Ayşe' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/);
+  });
+
   it('başka hesapla girilmişse söyler, kabul ettirmez; çıkış yapınca davet açık kalır', async () => {
     const { api } = renderApp(`/davet#${token}`, {
       token: 'tok',

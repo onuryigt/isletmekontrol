@@ -310,7 +310,7 @@ describe('API', () => {
       }
       await request(server()).get('/invitations/preview').query({ token: inv.body.token }).expect(404);
       const res = await request(server()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Geç Kalan', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true });
-      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBe(404);
       expect(res.body.message).toMatch(/süresi/);
     });
 

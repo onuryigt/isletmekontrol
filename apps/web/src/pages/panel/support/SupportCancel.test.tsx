@@ -108,6 +108,30 @@ describe('destek talebi sayacı ve iptal', () => {
     }
   });
 
+  it('sekme süzgeci sunucuya gider; kapanan talep yazılınca yeniden açılır', async () => {
+    const closed = ticket({ status: 'CLOSED', cancellable: false, closedAt: '2026-12-21T08:00:00Z' });
+    let current = closed;
+    const { api } = renderApp('/panel/destek', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(owner()),
+        'GET /support/tickets': (r: { query: URLSearchParams }) => ({ items: r.query.get('status') === 'closed' ? [closed] : [], seesAll: true }),
+        [`GET /support/tickets/${TICKET}`]: () => current,
+        [`POST /support/tickets/${TICKET}/messages`]: () => (current = ticket({ status: 'OPEN' })),
+      },
+    });
+    expect(await screen.findByText('Talep yok')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'İptal edilen' }));
+    expect(await screen.findByText('İptal ettiğiniz talep yok.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Kapanan' }));
+    await userEvent.click(await screen.findByRole('link', { name: /#7 Yazıcı tanımı/ }));
+    expect(api.find('GET', '/support/tickets').map((r) => r.query.get('status'))).toEqual(['active', 'cancelled', 'closed']);
+    await userEvent.type(await screen.findByLabelText('Mesajınız'), 'Yine oldu.');
+    await userEvent.click(screen.getByRole('button', { name: 'Yaz ve yeniden aç' }));
+    expect(await screen.findByRole('button', { name: 'Talebi kapat' })).toBeInTheDocument();
+    expect(screen.queryByText(/Yazarsanız yeniden açılır/)).not.toBeInTheDocument();
+  });
+
   it('başlık metni', () => {
     expect(supportTitle(undefined)).toBe('Destek talepleri');
     expect(supportTitle({ open: 0, answered: 0, total: 4 })).toBe('Destek talepleri (4)');

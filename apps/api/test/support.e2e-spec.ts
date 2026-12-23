@@ -169,6 +169,8 @@ describe('Destek talebi', () => {
     expect(m.body.messages[2].attachments).toHaveLength(1);
     const closed = await api(branchMgr).post(`/support/tickets/${ticketId}/close`).expect(200);
     expect(closed.body.status).toBe('CLOSED');
+    expect((await api(branchMgr).get('/support/tickets?status=closed').expect(200)).body.items.map((t: any) => t.id)).toEqual([ticketId]);
+    expect((await api(branchMgr).get('/support/tickets?status=active').expect(200)).body.items).toHaveLength(0);
     const reopened = await api(branchMgr).post(`/support/tickets/${ticketId}/messages`).send({ body: 'Yine oldu.' }).expect(200);
     expect(reopened.body.status).toBe('OPEN');
     const st = await pf(helperSession).post(`/platform/support/tickets/${ticketId}/status`).send({ status: 'CLOSED' }).expect(200);
@@ -222,7 +224,7 @@ describe('Destek talebi', () => {
     await api(branchMgr).post(`/support/tickets/${ticketId}/cancel`).expect(400);
   });
 
-  it('ortalama ilk yanıt süresi son 90 günün yanıtlarından; hedefi aşan yanıt ve bekleyen talep gecikmiş sayılır', async () => {
+  it('ortalama ilk yanıt süresi son 90 günde açılan taleplerden; hedefi aşan yanıt ve bekleyen talep gecikmiş sayılır', async () => {
     const C = await signup(app, 'Süre Kafe');
     const owner = api(C, C);
     const open = async (category: string, subject: string) =>
@@ -265,6 +267,9 @@ describe('Destek talebi', () => {
     expect(ok.body.messages[0].attachments[0].sizeBytes).toBe(limit);
     const over = await send(limit + 1);
     expect([400, 413]).toContain(over.status);
+    // Talep başına tek dosya.
+    const two = await api(branchMgr).post('/support/tickets').field('category', 'TECHNICAL').field('subject', 'Büyük dosya').field('body', 'İki dosya.').attach('file', PNG, 'a.png').attach('file', PNG, 'b.png');
+    expect(two.status).toBe(400);
     expect((await api(branchMgr).get('/support/tickets').expect(200)).body.items.filter((t: any) => t.subject === 'Büyük dosya')).toHaveLength(1);
   });
 

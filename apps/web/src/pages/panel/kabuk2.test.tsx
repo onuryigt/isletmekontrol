@@ -178,6 +178,7 @@ describe('kabukta çizim', () => {
       expect(within(sheet).getByText('Bu sayfayı göster')).toBeInTheDocument();
       expect(within(sheet).getByText('Öneri gönder')).toBeInTheDocument();
       expect(within(sheet).getByText('Her yerde ara')).toBeInTheDocument();
+      expect(within(sheet).queryByText(/Rehberler|Yardım merkezi/)).not.toBeInTheDocument();
       await userEvent.click(within(sheet).getByText('Destek talebi'));
       await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/destek'));
       expect(screen.getByTestId('location')).toHaveAttribute('data-search', `?yeni=1&sayfa=${encodeURIComponent('/panel/kisiler')}`);

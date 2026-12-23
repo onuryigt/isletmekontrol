@@ -302,6 +302,7 @@ describe('görüntüleme sekmesi', () => {
       renderApp('/hesaplar', { routes: { ...base, 'GET /me': () => revoked ? reply(401, { message: 'Görüntüleme bitti.', code: 'PLATFORM_VIEW_ENDED' }) : base['GET /me'] } });
       const banner = await screen.findByRole('region', { name: 'Salt okunur görüntüleme' });
       expect(banner).toHaveTextContent(`Oturum ${timeOf(expiresAt)} saatinde kapanır.`);
+      expect(banner).toHaveStyle({ position: 'fixed', bottom: '0px' });
       await act(() => vi.advanceTimersByTimeAsync(16_000));
       expect(sessionStorage.getItem(VIEW_KEY)).not.toBeNull();
       revoked = true;
