@@ -5,7 +5,7 @@ export interface Line extends UnitSelection { menuItemId: string; quantity: numb
 export type Address = { label?: string; contact?: string; id: string; address: string; note: string; location: string; expiresAt: string };
 export interface Customer {
   id: string; name: string; kind: string; phone: string; addresses: Address[];
-  last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number } };
+  last?: { items: Line[]; addressId?: string; paymentChannel: string; note: string; createdAt: string; ticket: { orderType: string; total: number | null } } | null;
 }
 export type Staff = { membershipId: string; name: string };
 export type Branch = { scheduledOrders?: boolean; phone: boolean; assign: boolean; requireMinutes: boolean; printOnAccept: boolean; alertMinutes: number; minimum: number; retention: number; couriers: string[] };
@@ -27,7 +27,7 @@ export interface Panel {
   platforms: Platform[]; items: Product[]; links: { id: string | null; name: string; url: string }[];
   targets: { target: string; name: string; price: number }[]; prices: { channel: string; target: string; price: number }[];
 }
-export type Shift = Staff & { id: string; cash: number; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
+export type Shift = Staff & { id: string; canHandOver?: boolean; cash: number | null; closedAt: string | null; active: number; daily: number; averageMinutes: number | null };
 export type Order = {
   remoteCancelled?: boolean;
   ticketId?: string;

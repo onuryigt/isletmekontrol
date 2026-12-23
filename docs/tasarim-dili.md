@@ -1,76 +1,96 @@
-# Ürün ailesinin tasarım dili · Neon mint
+# Tasarım dili
 
-İşletme Kontrol çalışma adıdır. Ortak işaret, ad kesinleşene kadar kullanılan taslaktır. Kullanıcı tercih ettiği marka rengini neon mint olarak belirledi.
+Panel, kasa, telefon, e-posta ve PDF aynı renkleri ve işareti kullanır. Yazı tipi Onest'tir; e-posta alıcının Arial yazısıyla, PDF gömülü Inter ile çizilir. Tasarım sade, minimal ve şıktır; hız görünüş kadar önemlidir: bir değişiklik tıklama eklemez, dokunma alanını küçültmez.
 
-## Karar ilkeleri
+## 1. Renk
 
-- **Kasa** siparişe ve adisyon toplamına yer açar. Kategori seçimini çizgiyle, seçilen ürün miktarını rakamla gösterir. Nakit ve kartı metin ve simgeyle ayırır.
-- **İşletme paneli** seçili işletmeyi ve şubeyi görünür tutar. Ciro ve sapmaların hangi döneme ait olduğunu gösterir.
-- **Firma paneli** müşteriyi ve operatörün yetkisini görünür tutar. Şirket işlemleri ve müşteri işlemlerinin kapsamını karıştırmaz.
-- **Tanıtım sitesi** ilk ekranda gerçek kullanım biçimini örnek verilerle anlatır. Örnek adisyon tarayıcı belleğinde kalır. Sipariş, tahsilat veya kayıt oluşturmaz.
-- **Hata ve sonuçlar** renk dışında açıklama ve mümkünse düzeltme adımı taşır. Başarılı işlem ile seçili öğenin görünümü farklıdır.
+Dört renk vardır: **taş** zemin, **beyaz** kutu, **mürekkep** yazı ve gezinme alanı, **safran** tek vurgu. Değerlerin tek kaynağı `apps/web/src/design/tokens.ts`.
 
-## Renkler
-
-Neon mint `#00F5B8` üzerinde `#062A20` mürekkep kullanılır. Açık zeminde metin ve eylemler için koyu mint tercih edilir. Yüksek kontrast, işletmenin seçtiği ürün renkleri ve sadakat kartı temaları korunur.
-
-| Değişken | Açık | Koyu | Kullanım |
+| Değişken | Açık | Koyu | Nerede |
 |---|---|---|---|
-| bg | #F3F6F5 | #111314 | Sayfa zemini |
-| surface | #FFFFFF | #1B2022 | Kart, tablo ve menü |
-| surface2 | #F6F9F8 | #252C30 | İkincil yüzey |
-| line | #DFE6E3 | #333B3D | Ayırıcı |
-| controlLine | #778782 | #788886 | Etkileşimli alan kenarı |
-| ink | #12231F | #F8FAFA | Ana metin |
-| ink2 | #425A54 | #C2C9C9 | Açıklama |
-| ink3 | #536B65 | #A2ABAB | Etiket |
-| button | #006E51 | #00F5B8 | Birincil eylem |
-| buttonText | #FFFFFF | #062A20 | Birincil eylemin yazısı |
-| accent | #006E51 | #52E2B7 | Bağlantı ve odak |
-| good | #196B35 | #86DB8C | Başarılı sonuç |
-| warn | #8A5300 | #E9B04A | Dikkat |
-| crit | #B42318 | #FF928B | Hata ve kritik işlem |
+| bg, surface2 | `#EFEEEA` | `#111A1D`, `#162124` | Sayfa zemini, geri planda kalan yüzey |
+| surface | `#FFFFFF` | `#1D2A2E` | Üzerinde iş yapılan kutu, menü, pencere |
+| accentSoft | `#E6E5DF` | `#2D3D43` | Basılı, üzerine gelinmiş, nötr etiket |
+| line, line2 | `#DCDBD5`, `#C6C5BD` | `#314147`, `#42575F` | Ayırıcı; ikincil düğme kenarı |
+| controlLine | `#737F83` | `#85959B` | Yazı alanı, onay kutusu ve anahtar kenarı (en az 3:1) |
+| ink, accent, good | `#16262C` | `#F1F3F3` | Yazı, simge, seçili dolgu, olumlu sonuç |
+| ink2, ink3 | `#596468` | `#A5B2B6` | İkincil yazı |
+| button | `#FFC233` | `#FFC233` | Ana düğme; basılı `#EDA90C`; yazısı her zaman `#16262C` |
+| warnSoft | `#FFF0C9` | `#4A3B14` | Dikkat isteyen satır ve etiket |
+| crit, critSoft | `#A3271B`, `#F7E4DF` | `#FFA597`, `#4A2420` | Yalnız panelde: silme ve hata |
+| `navTokens` | `#16262C` | `#0A1113` | Sol menü, PIN ve giriş ekranının koyu alanı, kasa kategorileri |
 
-## Yazı
-- Gövde: **Inter**; başlık ve büyük rakamlar: **Inter Tight** (600, harf aralığı -0.015/-0.035em).
-- Ölçek: ana rakam 48–52 · sayfa başlığı 24 · kart rakamı 22–26 · bölüm başlığı 15–16 (600) · gövde 14 · tablo 13 · etiket 12 (500, ink3).
-- Tablolarda ve hizalanan sütunlarda `font-variant-numeric: tabular-nums`; tek büyük rakamda değil.
-- Türkçe biçim: ₺186.420 · %23,3 · +%8,4 · 12 Aralık · 21:40. Eksende "₺10 bin".
+Kurallar:
 
-## Bileşenler (MUI eşlemesi)
-- **Düğmeler** için birincil eylem dolu, ikincil eylem çerçeveli ve geri dönüş sade metin olarak sunulur. Standart yükseklik 36 px, dokunmatik hedef en az 44 px, mobil uygulama hedefi en az 48 birimdir.
-- **Segment (Bugün/Hafta/Ay):** surface2 kap, seçili öğe surface + line halka. MUI ToggleButtonGroup override.
-- **Form alanı** kalıcı bir etiket, belirgin kenar ve klavyeyle izlenebilen odak halkası taşır.
-- **Rozet (StatusBadge):** 22–24px hap; Önde (dolu daire, good), Yolunda (boş daire, nötr), Geride (üçgen, warn), Kritik (kare, crit), Paket dışı (kesik kenar + kilit). MUI Chip yerine kendi bileşenimiz.
-- **Kart:** surface, 1px line, radius 12–14, gölge yok, padding 16–24.
-- **İstatistik kutusu (StatTile):** etiket (12/500 ink3) · rakam (Inter Tight 22–26) · fark (+%5,1 good / -% crit) + "neye göre" ink3.
-- **İlerleme (Meter):** 6–10px, iz accentSoft, dolgu series1; "bu saatte beklenen" = ink renkli 2px dikey işaret.
-- **Tablo:** başlık surface2, 12/500 ink3; satır 13px, sadece alt çizgi; seçili satır accentSoft + soldan 2px series1; toplamlar tfoot'ta, üstte line2. Mobilde yatay kaydırma kutusu.
-- **Sekmeler:** alt çizgili, aktif = ink + 2px alt çizgi.
-- **Sol menü** aktif bölümü ikon ve yazı ile belirtir. Dar ekranda çekmeceye dönüşür.
-- **Uyarı akışı (Dikkat isteyenler):** satır = durum ikon+etiket+şube / tek cümle / eylem bağlantısı.
+- **Safran yalnız** ana düğmede, koyu alandaki seçili öğede ve dikkat isteyen yerde bulunur. Bir ekranda bir ana düğme. Açık zeminde safran yazı ya da ince çizgi yoktur (karşıtlık 1,6).
+- Yazı karşıtlığı en az 4,5; kenar ve grafik çizgisi en az 3. `design.test.tsx` bütün görünümlerde ölçer.
+- Açık zeminde seçili öğe mürekkep dolgu ve beyaz yazıdır; koyu görünümde beyaz dolgu ve mürekkep yazı. Bu, açık anahtar ve seçim için kullanılan düğme için de geçerlidir: seçim düğmesine `aria-pressed` ya da `aria-current` verilir, tema onu safrandan ayırır.
+- Bildirim ve onay sayısı bekleyen iştir: safran zemin, mürekkep rakam.
+- Safran zeminde duran her yazı, koyu görünümde de `#16262C` olur; `ds.ink` orada kullanılmaz.
+- Başarı için ayrı renk yoktur; sonuç yazıyla ve işaretle söylenir.
+- Dikkat açık safran zemin ve mürekkep yazıdır.
 
-## Grafik kuralları
-- Çizgi 2px, sütun ≤24px ve tepesi 4px yuvarlak, nokta ≥8px + 2px surface halkası, alan dolgusu %10.
-- Izgara 1px line, kesiksiz. Referans çizgi (hedef, gereken günlük puan) 1.5px kesikli ink3 + adı ve rakamı.
-- ≥2 seri → lejant. Her noktaya rakam yazma; sadece uç/zirve. Hover'da tooltip; erişilebilir aria-label.
-- Güncel seriyi mint, karşılaştırmayı gri ve açıklayıcı etiketlerle ayırın. Her grafikte tek değer ekseni kullanın.
+### Hata ve silme
 
-## Metin dili
-- Sade Türkçe, cümle düzeninde büyük harf ("Prim ve hedefler", "Dikkat isteyenler").
-- Düğme fiille başlar: "Vardiyayı yayınla", "Sayımı aç", "Açık vardiyaya çıkar".
-- Uyarı neyi, nerede, ne kadar söyler: "Kör sayımda ₺340 açık. Kasayı Seda Çelik kapattı."
+Kasada hata renksizdir: açık safran satırda ne olduğu ve ne yapılacağı yazar (`registerTokens`). Panelde ise **tek bir kiremit kırmızısı** kaldı. Gerekçe: panelde geri alınamayan işler (silme, iptal) ve form hataları var; yazıyı okumadan önce ayırt edilmeleri gerekir. Safran bunu yapamaz, çünkü ana düğmenin rengidir ve açık zeminde yazı olarak okunmaz. Mürekkep de öteki düğmelerden ayrılmaz. Kırmızı yalnız silme düğmesinde, hata yazısında ve eksi sapmada kullanılır; yanında her zaman yazı ya da işaret durur.
 
-## Kodda nerede
-- Tokenlar (tek kaynak): `apps/web/src/design/tokens.ts`. Ekran dosyalarında `#rrggbb` ve degrade yasak; `src/design/design.test.tsx` yakalar.
-- MUI teması: `apps/web/src/theme.ts` → `makeTheme('light' | 'dark')`. Tokenlara bileşenden `useDs()` ya da sx içinde `(t) => dsOf(t).series1` ile ulaşılır (`src/design/ds.ts`).
-- Görünüm seçimi (Açık / Koyu / Cihaz ayarı): `src/lib/colorMode.tsx`, tarayıcıda `gorunum` anahtarıyla saklanır. Panelde kullanıcı menüsünde, personel ekranında Verilerim sayfasında. Kiosk her zaman açık temadadır (`FixedColorMode`).
-- Ortak parçalar: `src/components/ui` → `StatusBadge`, `StatTile`, `Meter`, `SectionCard`. Biçimler: `fmtMoneyWhole` (₺186.420), `fmtPct` (%23,3), `fmtSignedPct` (+%8,4) `src/lib/format.ts`.
-- Yazı tipleri: `@fontsource-variable/inter` ve `@fontsource-variable/inter-tight` (OFL), `main.tsx` içinde yüklenir; sunucuya bağımlılık yok.
-- Mobil (Expo): `apps/mobile/src/ui/theme.ts` açık tema değerlerini kullanır.
+### Renk nerede işletmenindir
 
-## Tasarım incelemesi ve doğrulama
+Ürün ve kategori rengi, masa süre renkleri, numaratör görünümü, müşteri ekranı zemini, sadakat kartı ve QR menü teması işletmenin seçimidir; bu kurallar onlara uygulanmaz. İşletmenin yüklediği logo ve PIN görseli de aynen gösterilir.
 
-[Mahalle POS](https://mahalle.app/) ürünü ilk ekranda tanıtıyor. [Simpra](https://simprasuite.com.tr/) satış ve donanım çözümlerini, [Kardo POS](https://kardopos.com/) işletme türlerini ve modülleri öne çıkarıyor. İnceleme herkese açık içerikler ve kullanıcının paylaştığı POS görselleriyle sınırlı. İşaret, örnek kasa ve arayüz bileşenleri bu ürün için oluşturuldu.
+## 2. Yazı
 
-Ortak bileşenler değiştiğinde `npm run test:units -- product` ile tasarım, katalog, tanıtım ve not girişini kontrol edin. Açık ve koyu temada 320, 390, 768, 1024 ve 1366 piksel genişlikleri inceleyin. Masaüstü simgesi için `apps/web/scripts/make-icons.mjs`, web için `BrandMark.tsx` ve mobil için `apps/mobile/src/ui/BrandMark.tsx` aynı işareti kullanır.
+- Tek aile **Onest** (Latin, Türkçe, Kiril). Arapçada **Noto Sans Arabic**. İkisi de `apps/web/src/design/font/` içindedir, lisansları yanındadır (SIL OFL 1.1); dışarıdan yazı çekilmez. Tarayıcı yalnız gereken parçayı indirir.
+- Ölçü: sayfa başlığı 24 (650) · bölüm başlığı 17-20 (650) · gövde 15 · ikincil 14 · en küçük 13.
+- Cümle düzeni: büyük harfe çevirme, harf aralığı açma, eğik yazı ve slogan yok.
+- Alt alta gelen tutarlarda ve tabloda rakamlar eş genişliktedir (`tabular-nums`). Tek başına duran büyük rakamda kullanılmaz; Onest bu ayarda 1 rakamının yanında boşluk bırakır.
+- Türkçe biçim: ₺186.420 · %23,3 · +%8,4 · 12 Aralık · 21:40.
+
+## 3. İşaret
+
+Çatı ve altında fiş. Çatı bulunduğu yerin yazı rengini alır, fiş safrandır. Kaynak `design/BrandMark.tsx`; telefonda `apps/mobile/src/ui/BrandMark.tsx`.
+
+- 48 pikselden küçükte dişleri seyrek küçük çizim kullanılır (bileşen kendisi seçer).
+- Ürün adının yanında kutusuz durur. Koyu kutulu hali yalnız uygulama ve sekme simgesidir.
+- Safran zemine ve fotoğrafın üstüne konmaz, eğilmez, renklendirilmez.
+- Uygulama simgelerini `npm run icons -w apps/web` üretir.
+
+## 4. Parçalar
+
+| Parça | Kural |
+|---|---|
+| Kutu | Beyaz, köşe 12. Taş zeminde kenar çizgisi yok, tek gölge `0 1px 2px`. Kutu içindeki kutu ince çizgilidir. Koyu görünümde gölge yok. |
+| Ana düğme | Safran, mürekkep yazı, köşe 10. Yükseklik 40, büyük 48, küçük 32; dokunmatik ekranda en az 44. |
+| İkincil düğme | Beyaz, ince kenar. Üçüncül düğme yalnız yazıdır. |
+| Pasif düğme | Düz zemin, ikincil yazı; soluklaştırma yok. |
+| Form alanı | Köşe 10, `controlLine` kenar, kalıcı etiket. Odakta 2 piksel çerçeve. |
+| Süzgeç | Bilgisayarda tek satırda yan yana, kutular kendi genişliğinde; telefonda alt alta. `FilterBar` ve `Filters` kullanılır; elle yazılan satıra `filterRowSx` verilir. |
+| Durum (`StatusBadge`) | Küçük işaret ve yazı. Zemin, kenar ve hap yok. Anlam işaretin biçiminde ve yazıdadır. |
+| Etiket (Chip) | Köşe 6, nötr zemin. Dikkat açık safran, hata açık kırmızı. |
+| Sayı kutusu (`StatTile`) | Etiket 14, rakam 20 (650), altında fark ve neye göre olduğu. |
+| Sol menü | Koyu alan. Simge yalnız ana satırda. Bulunulan sayfa safran. Alt başlıklar normal yazıyla. |
+| Tablo | Satırlar ince çizgiyle ayrılır; başlık 13, gövde 14; toplam satırı kalın. |
+| Sekme | Alt çizgili, seçili mürekkep. |
+| Pencere | Köşe 14, tek ana düğme. |
+| Grafik | Bu dönem `series1`, karşılaştırma gri. Paylarda `shareScale`; adı ve rakamı yanında yazar. |
+
+## 5. Olmayacaklar
+
+Renk geçişi, parlama, bulanık cam, neon, parıltı simgesi, emoji, her yerde hap, sol kenarda renkli çizgi, renkli kutucuk içinde simge, büyük harfli aralıklı başlık, eğik vurgu, süs hareketi. Hareket yalnız basılma tepkisidir (0,1 sn).
+
+`src/design/design.test.tsx` renk karşıtlığını, `.ts`, `.tsx` ve `.css` dosyalarındaki sabit rengi, geçişi, eski neon renkleri ve bu listenin ölçülebilen maddelerini denetler. İki desen işlevseldir ve ayrı tutulur: masa planının döşemesi ve vardiya çizelgesinin saat çizgileri. Tanıtım sitesi (`pages/site`) kendi işinde yenilenir.
+
+## 6. Kodda nerede
+
+- `design/tokens.ts` renk ve yazı, `theme.ts` MUI parçaları, `design/ds.ts` bileşenden erişim (`useDs()`, `dsOf(t)`).
+- `makeTheme(mode)` panel ve telefon, `makeTheme(mode, registerTokens(mode))` kasa, `makeNavTheme(mode)` koyu menü.
+- Ortak parçalar `components/ui`; biçimler `lib/format.ts`; görünüm seçimi `lib/colorMode.tsx`.
+- Dokunma ölçüsü `design/touch.ts`.
+- E-posta `apps/api/src/mail/templates.ts`, PDF `apps/api/src/pdf/pdf.ts` aynı değerleri elle taşır: birini değiştirince ötekine de bakın. Windows uygulamaları (`apps/windows-*`), `deploy/private-rc6/login.html` ve `deploy/roofpos/status/index.html` de öyledir.
+
+## 7. Bir ekranı bitirmeden önce
+
+1. 1440 ve 390 genişlikte, açık ve koyu görünümde, Türkçe ve Arapça açıp bakın.
+2. Yana taşma, kesik yazı ve 44 pikselin altında dokunma alanı arayın.
+3. Aynı işin tıklama sayısını öncekiyle karşılaştırın.
+4. Renkleri kapatınca durum hâlâ anlaşılıyor mu, bakın.

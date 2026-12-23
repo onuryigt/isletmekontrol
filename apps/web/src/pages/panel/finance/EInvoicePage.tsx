@@ -40,7 +40,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
+import { filterRowSx, SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { financeQs } from '../../../lib/finance';
 import {
@@ -919,7 +919,7 @@ export function EInvoicePage() {
           <Tab key={t.value} value={t.value} label={t.count ? `${t.label} (${t.count})` : t.label} />
         ))}
       </Tabs>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
         <TextField size="small" label={translate('Ara')} placeholder={translate('Gönderen ya da fatura no')} value={filter.q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
         <TextField size="small" label={translate('Gönderen VKN')} value={filter.senderTaxId} onChange={(e) => setParam('vkn', e.target.value.replace(/\D/g, ''))} slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }} sx={{ width: 160 }} />
         <PartySelect businessId={businessId} role="SUPPLIER" value={filter.partyId || null} onChange={(p) => setParam('cari', p?.id ?? '')} label={translate('Tedarikçi')} sx={{ width: 220 }} />

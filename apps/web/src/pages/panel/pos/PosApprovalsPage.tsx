@@ -247,7 +247,7 @@ function SummaryCards({ summary }: { summary: ApprovalSummary }) {
                     <Box component="dt" sx={{ fontSize: 13.5 }}>
                       {a.label}
                     </Box>
-                    <Box component="dd" aria-hidden sx={{ m: 0, height: 8, borderRadius: 999, bgcolor: ds.surface2, overflow: 'hidden' }}>
+                    <Box component="dd" aria-hidden sx={{ m: 0, height: 8, borderRadius: '4px', bgcolor: ds.surface2, overflow: 'hidden' }}>
                       <Box sx={{ height: 1, width: `${(a.count / maxAction) * 100}%`, bgcolor: ds.accent }} />
                     </Box>
                     <Box component="dd" sx={{ m: 0, fontSize: 13.5, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>

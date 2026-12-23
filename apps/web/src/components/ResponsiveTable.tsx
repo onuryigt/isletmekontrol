@@ -132,7 +132,7 @@ function EmptyBlock({ empty }: { empty: ReactNode }) {
   return typeof empty === 'string' ? <EmptyState title={empty} /> : <>{empty}</>;
 }
 
-const TONE_COLOR = { error: 'error.main', warning: 'warning.main', success: 'success.main', info: 'info.main' } as const;
+const TONE_COLOR = { error: 'error.light', warning: 'warning.light', success: 'background.paper', info: 'background.paper' } as const;
 
 export function CardList({ label, cards }: { label: string; cards: { key: string; spec: CardSpec }[] }) {
   return (
@@ -204,8 +204,7 @@ export function RowCard({ spec }: { spec: CardSpec }) {
       aria-label={name}
       variant="outlined"
       sx={{
-        borderLeftWidth: spec.tone ? 4 : undefined,
-        borderLeftColor: spec.tone ? TONE_COLOR[spec.tone] : undefined,
+        ...(spec.tone ? { bgcolor: TONE_COLOR[spec.tone] } : {}),
         ...(spec.select?.checked ? { bgcolor: 'action.selected' } : {}),
       }}
     >

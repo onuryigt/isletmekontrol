@@ -11,7 +11,7 @@ import { Alert, Box, Chip, Stack, Table, TableBody, TableCell, TableHead, TableR
 import { useMemo, useState } from 'react';
 
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
-import { SectionCard } from '../../../components/ui';
+import { filterRowSx, SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
 import { type BranchMatrix, cellText, DEVIATION_ALERT_BP, deviationText, filterMatrix, MATRIX_FILTERS, type MatrixCell, type MatrixFilter } from '../../../lib/posMenuUstun';
@@ -48,7 +48,7 @@ export function BranchPriceMatrix({ businessId }: { businessId: string }) {
       title={t('Şube fiyatları')}
       subtitle={t('Her ürünün şubelerdeki geçerli fiyatı ve satış durumu. Kalın fiyat şubeye özeldir; merkez fiyatından %{oran} ve fazla sapan fiyat vurgulanır. Üstü çizili: şubede tükendi.', { oran: DEVIATION_ALERT_BP / 100 })}
     >
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5, ...filterRowSx }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
         <TextField size="small" label={t('Ürün ara')} value={query} onChange={(e) => setQuery(e.target.value)} sx={{ minWidth: { sm: 240 } }} />
         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeç')}>
           {MATRIX_FILTERS.map((f) => (

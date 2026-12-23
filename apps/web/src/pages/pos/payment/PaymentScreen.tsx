@@ -484,7 +484,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
               {p.blocked && <Alert severity="warning">{p.blocked}</Alert>}
 
               {a.remaining === 0 ? (
-                <Box sx={{ p: 2, textAlign: 'center', bgcolor: a.pending ? ds.warnSoft : ds.goodSoft, borderInlineStart: `3px solid ${a.pending ? ds.warn : ds.good}` }}>
+                <Box sx={{ p: 2, textAlign: 'center', bgcolor: a.pending ? ds.warnSoft : ds.goodSoft, borderRadius: '12px' }}>
                   <Typography sx={{ fontWeight: 700, fontSize: 18 }}>{a.pending > 0 ? 'Terminalde bekleyen ödeme var.' : 'Ödenecek tutar kalmadı.'}</Typography>
                   {closable && (
                     <Button variant="contained" size="large" onClick={() => void p.onCloseTicket().catch((err) => setError(err instanceof Error ? err.message : 'Kapatılamadı.'))} disabled={p.busy} sx={{ mt: 1.5, minHeight: 56, minWidth: 240, fontWeight: 700 }}>

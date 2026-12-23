@@ -1,9 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="9" fill="#FF7824"/>
-  <g fill="#1C1D27">
-    <rect x="7" y="7" width="5" height="5" rx="2"/>
-    <rect x="7" y="14" width="5" height="11" rx="2.5"/>
-    <rect x="16" y="7" width="6" height="18" rx="3" transform="rotate(30 19 16)"/>
-    <circle cx="23" cy="22" r="3"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="17" fill="#16262c"/><g transform="translate(8 8)"><path fill="#ffffff" d="M5 20L59 2L59 13L5 31Z"/><path fill="#ffc233" d="M14 34L50 22L50 55L44 62L38 55L32 62L26 55L20 62L14 55Z"/></g></svg>

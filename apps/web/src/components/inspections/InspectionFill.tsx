@@ -262,7 +262,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
               sx={{ maxWidth: 200 }}
             />
             {a.allowNa && (
-              <Button size="small" variant={a.na ? 'contained' : 'outlined'} onClick={() => save.mutate(a.na ? { clear: true } : { na: true })} disabled={busy} sx={{ mt: 0.5 }}>
+              <Button size="small" aria-pressed={!!a.na} variant={a.na ? 'contained' : 'outlined'} onClick={() => save.mutate(a.na ? { clear: true } : { na: true })} disabled={busy} sx={{ mt: 0.5 }}>
                 {translate('Uygulanmaz')}
               </Button>
             )}
@@ -284,7 +284,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
             />
             {a.allowNa && (
               <Box>
-                <Button size="small" variant={a.na ? 'contained' : 'outlined'} onClick={() => save.mutate(a.na ? { clear: true } : { na: true })} disabled={busy}>
+                <Button size="small" aria-pressed={!!a.na} variant={a.na ? 'contained' : 'outlined'} onClick={() => save.mutate(a.na ? { clear: true } : { na: true })} disabled={busy}>
                   {translate('Uygulanmaz')}
                 </Button>
               </Box>

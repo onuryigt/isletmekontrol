@@ -74,7 +74,7 @@ function AccountLinks({ signedIn, desktop = false }: { signedIn: boolean; deskto
         </Button>
       )}
       {(signedIn || !readDemo()) && <Button component={RouterLink} to={signedIn ? siteLinks.panel : siteLinks.signup} variant="contained"
-        sx={{ bgcolor: brandColors.mint, color: brandColors.ink, px: 2.5, '&:hover': { bgcolor: 'white' } }}>
+        sx={{ bgcolor: brandColors.saffron, color: brandColors.ink, px: 2.5, '&:hover': { bgcolor: 'white' } }}>
         {signedIn ? 'Panele git' : 'Ücretsiz deneyin'}
       </Button>}
     </Stack>
@@ -111,7 +111,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
           position: 'fixed', insetInline: 0, top: { xs: 'calc(12px + var(--rp-demo-height, 0px))', md: 'calc(22px + var(--rp-demo-height, 0px))' }, zIndex: 'appBar', color: 'white',
           '& .MuiButton-root, & .MuiIconButton-root': { borderRadius: 99, minHeight: 44 },
           '& .MuiButton-text:hover, & .MuiIconButton-root:hover': { bgcolor: alpha(darkTokens.ink, .12) },
-          '& :focus-visible': { outlineColor: brandColors.mint },
+          '& :focus-visible': { outlineColor: brandColors.saffron },
         }}>
         <Box sx={{
           position: 'relative', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -120,9 +120,9 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
           isolation: 'isolate',
           '&::before': {
             content: '""', position: 'absolute', inset: 0, zIndex: -1, borderRadius: 'inherit',
-            bgcolor: alpha(brandColors.graphite, .76), backdropFilter: 'blur(22px)',
+            bgcolor: alpha(brandColors.ink, .76), backdropFilter: 'blur(22px)',
           },
-          boxShadow: `0 6px 30px ${alpha(brandColors.graphite, .10)}`,
+          boxShadow: `0 6px 30px ${alpha(brandColors.ink, .10)}`,
         }}>
           <Wordmark />
           <Stack component="nav" aria-label={desktop ? 'Ana menü' : 'Mobil menü'} direction="row">
@@ -145,7 +145,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
                 maxHeight: 'calc(var(--rp-screen-height, 100dvh) - 120px)', overflow: 'auto', overscrollBehavior: 'contain',
                 p: { xs: 1.25, md: 2 }, borderRadius: '24px', bgcolor: alpha(darkTokens.bg, .88),
                 backdropFilter: 'blur(28px) saturate(140%)',
-                border: 1, borderColor: darkTokens.line2, boxShadow: `0 18px 54px ${alpha(brandColors.graphite, .24)}`,
+                border: 1, borderColor: darkTokens.line2, boxShadow: `0 18px 54px ${alpha(brandColors.ink, .24)}`,
               }}>
                 {roofStorefront && !desktop && (
                   <Box sx={{ mb: 1 }}><AccountLinks signedIn={signedIn} /></Box>
@@ -157,7 +157,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
                         flexDirection: { xs: 'column', sm: 'row' }, justifyContent: { xs: 'center', sm: 'flex-start' },
                         textAlign: { xs: 'center', sm: 'left' }, bgcolor: alpha(darkTokens.ink, .06),
                         borderRadius: '14px', '&:hover': { bgcolor: darkTokens.surface2 } }}>
-                      <Icon sx={{ color: brandColors.mint }} />
+                      <Icon sx={{ color: brandColors.saffron }} />
                       <Box component="span">
                         <Typography component="span" fontWeight={600} sx={{ fontSize: { xs: 13, md: 15 } }}>{label}</Typography>
                         {desktop && <Typography component="span" display="block" variant="body2" color={darkTokens.ink2}>{detail}</Typography>}
@@ -193,9 +193,9 @@ function Footer() {
     ] },
   ];
   return (
-    <Box component="footer" sx={{ bgcolor: brandColors.graphite, color: 'white', pt: { xs: 5, md: 9 }, pb: 3 }}>
+    <Box component="footer" sx={{ bgcolor: brandColors.ink, color: 'white', pt: { xs: 5, md: 9 }, pb: 3 }}>
       <Container component="nav" aria-label="Alt menü" maxWidth="lg"
-        sx={{ '& .MuiLink-root': { color: darkTokens.ink2, '&:hover': { color: brandColors.mint } } }}>
+        sx={{ '& .MuiLink-root': { color: darkTokens.ink2, '&:hover': { color: brandColors.saffron } } }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: '2fr repeat(3, 1fr)' }, gap: 4, pb: 5 }}>
           <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}><Wordmark /></Box>
           {groups.map(({ title, links }) => (
@@ -213,7 +213,7 @@ function Footer() {
             <Link key={path} component={RouterLink} to={path} variant="body2" underline="hover">{title}</Link>
           ))}
           <IconButton component={RouterLink} to="#" aria-label="Sayfa başına dön" color="inherit"
-            sx={{ border: 1, borderColor: darkTokens.line2, borderRadius: '50%', '&:hover': { color: brandColors.mint } }}>
+            sx={{ border: 1, borderColor: darkTokens.line2, borderRadius: '50%', '&:hover': { color: brandColors.saffron } }}>
             <ArrowUpwardRounded fontSize="small" />
           </IconButton>
         </Stack>

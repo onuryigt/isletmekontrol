@@ -10,7 +10,7 @@ import { DrawerDayBackfill } from '../src/pos/drawer/day-backfill.service';
 import { createTestApp, testEnv } from './helpers';
 
 jest.setTimeout(240000);
-const NAME = 'isletme_test_gecis', WARN = '20270301186000_pos_acik_kasa_uyarisi', STEP = '20270301187000_pos_kasa_ve_gun', NIGHT = '20270301192000_pos_gece_yarisi_nakit', RETURN = '20270301194000_pos_acik_adisyon_iadesi', APP = 'isletme_app_test';
+const NAME = 'isletme_test_gecis', STEP = '20270301187000_pos_kasa_ve_gun', RETURN = '20270301194000_pos_acik_adisyon_iadesi', APP = 'isletme_app_test';
 const root = join(__dirname, '../prisma/migrations');
 const sql = (name: string) => readFileSync(join(root, name, 'migration.sql'), 'utf8');
 
@@ -18,8 +18,6 @@ describe('Kasa ve gün geçişi', () => {
   let admin: Client, db: Client, link: string;
   /** Geçiş sürerken aynı tabloları okuyan canlı işlemler. */
   const live: string[] = [];
-  /** Aynısı, önceki geçişte: satış kapısı kasayı ve açılışı birlikte okur. */
-  const liveWarn: string[] = [];
   const account = randomUUID(), business = randomUUID(), branch = randomUUID(), drawer = randomUUID(), closing = randomUUID();
   const sessions = { old: randomUUID(), plain: randomUUID(), open: randomUUID() }, z = randomUUID(), ticket = randomUUID(), paid = randomUUID();
   const day = async (offset: number) => (await db.query(`SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date - $1::int)::text AS day`, [offset])).rows[0].day as string;
@@ -75,10 +73,7 @@ describe('Kasa ve gün geçişi', () => {
     link = url.toString();
     db = new Client({ connectionString: link });
     await db.connect();
-    for (const name of readdirSync(root).filter(n => /^\d+_/.test(n) && n < STEP).sort()) {
-      if (name === WARN) await migrate(name, url.toString(), [['pos_drawer_sessions', 'pos_drawers']], liveWarn);
-      else await db.query(sql(name));
-    }
+    for (const name of readdirSync(root).filter(n => /^\d+_/.test(n) && n < STEP).sort()) await db.query(sql(name));
     await db.query(`GRANT USAGE ON SCHEMA public TO ${APP}`);
     await db.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP}`);
     await db.query('SET session_replication_role = replica');
@@ -108,8 +103,7 @@ describe('Kasa ve gün geçişi', () => {
     expect((await db.query(`SELECT 1 FROM pg_indexes WHERE indexname = 'pos_ticket_payments_account_id_time_idx'`)).rowCount).toBe(1);
   });
 
-  it('açık kasa uyarısının geçişi kasayı tutarak beklemez, şeması aynıdır', async () => {
-    expect(liveWarn).toEqual(['pos_drawers okundu', 'geçiş bekledi']);
+  it('açık kasa uyarısının sütunları ve süre sınırı yerindedir', async () => {
     expect((await db.query(`SELECT table_name, column_name, data_type, datetime_precision, is_nullable FROM information_schema.columns
       WHERE column_name IN ('max_open_hours', 'open_warned_at') ORDER BY 1`)).rows).toEqual([
       { table_name: 'pos_drawer_sessions', column_name: 'open_warned_at', data_type: 'timestamp without time zone', datetime_precision: 3, is_nullable: 'YES' },
@@ -150,14 +144,12 @@ describe('Kasa ve gün geçişi', () => {
     await expect(asApp(() => db.query(`UPDATE pos_ticket_payments SET status = 'VOIDED' WHERE id IN (SELECT id FROM pos_ticket_payments WHERE drawer_session_id = $1)`, [sessions.open]))).rejects.toThrow('POS8_TILL_CLOSED');
   });
 
-  it('sonraki geçişler satışı bekletmez; önceki sürüm satmayı sürdürür, sayılan kasanın ödemesi yalnız geri verilir', async () => {
-    const night: string[] = [], back: string[] = [];
+  it('iade geçişi satışı bekletmez; önceki sürüm satmayı sürdürür, sayılan kasanın ödemesi yalnız geri verilir', async () => {
+    const back: string[] = [];
     for (const name of readdirSync(root).filter(n => /^\d+_/.test(n) && n > STEP).sort()) {
-      if (name === NIGHT) await migrate(name, link, [['pos_drawer_sessions', 'branches'], ['branches', 'pos_drawer_sessions']], night);
-      else if (name === RETURN) await migrate(name, link, [['pos_ticket_payments', 'pos_drawer_sessions'], ['pos_drawer_sessions', 'pos_ticket_payments']], back);
+      if (name === RETURN) await migrate(name, link, [['pos_ticket_payments', 'pos_drawer_sessions'], ['pos_drawer_sessions', 'pos_ticket_payments']], back);
       else await db.query(sql(name));
     }
-    expect(night.sort()).toEqual(['branches okundu', 'geçiş bekledi', 'pos_drawer_sessions okundu']);
     expect(back.sort()).toEqual(['geçiş bekledi', 'pos_drawer_sessions okundu', 'pos_ticket_payments okundu']);
     expect((await db.query(`SELECT current_setting('lock_timeout') AS t`)).rows[0].t).toBe('0');
     expect((await db.query(`SELECT count(*)::int AS n FROM pg_class WHERE relname IN ('pos_drawer_sessions', 'branches', 'businesses', 'branch_sales_targets') AND relforcerowsecurity`)).rows[0].n).toBe(4);

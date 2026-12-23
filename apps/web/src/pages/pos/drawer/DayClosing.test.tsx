@@ -1,3 +1,4 @@
+import { DeliveryScreen } from '../delivery/DeliveryScreen';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
@@ -592,6 +593,49 @@ describe('Son kontrolde nakit ve adisyon devri', () => {
     expect(screen.queryByText(/Masa 7 ·/)).toBeNull();
     expect(post).not.toHaveBeenCalled();
   });
+});
+
+it.each([true, false])('kurye devrinin yanıtı kaybolunca Z kararı güncel kasa kaydına bağlıdır (kaydedildi %s)', async saved => {
+  const held = { ...opened, till: { businessDate: today, acceptsUntil: opened.to, expired: true },
+    control: { ...control, couriers: 1 }, tillControl: { ...checks, couriers: 1 } };
+  const before = show('close', held);
+  expect(await button('Sayımı kaydet ve Z al')).toBeDisabled();
+  expect(before.post).not.toHaveBeenCalled();
+  before.unmount();
+
+  const person = { membershipId: 'u', name: 'Deniz' };
+  const shift = { ...person, id: 'shift-9', active: 0, daily: 2, cash: 15050, canHandOver: true };
+  let handedOver = false;
+  const delivery = {
+    get: vi.fn(async () => ({ staff: [person], branch: { assign: true }, orders: [], platforms: [],
+      counts: { ALL: 0 }, couriers: handedOver ? [] : [shift], urgent: [], canManage: true })),
+    post: vi.fn(async () => {
+      handedOver = saved;
+      throw new ApiError(0, 'Bağlantı kesildi.');
+    }),
+  };
+  const driver = render(<DeliveryScreen courier api={{ delivery } as unknown as PosApi} membershipId="u"
+    onFatal={() => false} onLock={vi.fn()} />);
+  fireEvent.click(await button('Nakdi devret ve kapat'));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('₺150,50');
+  twice(within(dialog).getByRole('button', { name: 'Devri onayla' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(delivery.post.mock.calls).toEqual([['/shift/close', { membershipId: 'u', shiftId: 'shift-9', expectedCash: 15050 }]]);
+  expect(await button(saved ? 'Vardiya aç' : 'Nakdi devret ve kapat')).toBeEnabled();
+  driver.unmount();
+
+  const after = show('close', handedOver ? { ...held, control, tillControl: checks } : held);
+  const finish = await button('Sayımı kaydet ve Z al');
+  if (!saved) {
+    expect(finish).toBeDisabled();
+    expect(after.post).not.toHaveBeenCalled();
+    return;
+  }
+  typeCash('160,50');
+  await endWithCount();
+  await waitFor(() => expect(after.post).toHaveBeenCalledTimes(1));
+  expect(after.post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ cash: 16050, sessionId: 's' }));
 });
 
 describe('Onaylanan çevrimdışı kuyruk', () => {

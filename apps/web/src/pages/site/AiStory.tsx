@@ -13,7 +13,7 @@ const drinks = [
   { name: 'Limonata', price: '80', position: '66.667% 0%' },
 ];
 const prices = drinks.map((drink) => drink.price);
-const { mint } = brandColors;
+const { saffron } = brandColors;
 const glassLine = '1px solid ' + alpha(dark.ink, 0.16);
 const steps = ['Menü fotoğrafı', 'Fiyatları düzenleyin', 'Örnek menünüz hazır'];
 const validPrice = (value: string) => /^\d{1,5}([,.]\d{1,2})?$/.test(value) && Number(value.replace(',', '.')) > 0;
@@ -24,13 +24,13 @@ function ScanFrame() {
       {['2px 0 0 2px', '2px 2px 0 0', '0 0 2px 2px', '0 2px 2px 0'].map((borderWidth, i) => (
         <Box key={borderWidth} sx={{
           position: 'absolute', [i < 2 ? 'top' : 'bottom']: 0, [i % 2 ? 'right' : 'left']: 0,
-          width: 24, height: 24, border: 'solid ' + mint, borderWidth,
+          width: 24, height: 24, border: 'solid ' + saffron, borderWidth,
           borderRadius: ['12px 0 0', '0 12px 0 0', '0 0 0 12px', '0 0 12px'][i],
         }} />
       ))}
       <Box sx={{
-        position: 'absolute', top: '20%', left: 0, right: 0, height: 2, bgcolor: mint,
-        boxShadow: '0 0 12px 2px ' + alpha(mint, 0.75),
+        position: 'absolute', top: '20%', left: 0, right: 0, height: 2, bgcolor: saffron,
+        boxShadow: '0 0 12px 2px ' + alpha(saffron, 0.75),
         '@media (prefers-reduced-motion: no-preference)': { animation: 'menuScan 2s ease-in-out 2 alternate' },
         '@keyframes menuScan': { from: { top: '20%' }, to: { top: '95%' } },
       }} />
@@ -59,7 +59,7 @@ function MenuDemo() {
       boxShadow: '0 24px 56px ' + alpha(dark.bg, 0.5), backdropFilter: 'blur(16px)',
     }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2.5 }}>
-        {step === 2 ? <CheckRounded sx={{ color: mint }} /> : <AutoAwesomeRounded sx={{ color: mint }} />}
+        {step === 2 ? <CheckRounded sx={{ color: saffron }} /> : <AutoAwesomeRounded sx={{ color: saffron }} />}
         <Typography aria-live="polite" fontWeight={650}>{steps[step]}</Typography>
         <Box sx={{ flex: 1 }} />
         <Typography variant="body2" sx={{ color: dark.ink2 }}>0{step + 1} / 03</Typography>
@@ -92,7 +92,7 @@ function MenuDemo() {
                   sx={{
                     font: 'inherit', fontSize: 16, width: { xs: 68, sm: 98 }, textAlign: 'right',
                     borderRadius: '10px', border: '1px solid ' + dark.controlLine, p: 1,
-                    bgcolor: dark.surface2, color: dark.ink, '&:focus': { outline: '2px solid ' + mint },
+                    bgcolor: dark.surface2, color: dark.ink, '&:focus': { outline: '2px solid ' + saffron },
                     '&[aria-invalid=true]': { borderColor: dark.crit },
                   }} />
               ) : <span>{Number(draft[i].replace(',', '.')).toLocaleString('tr-TR')}</span>}
@@ -108,7 +108,7 @@ function MenuDemo() {
       <Button fullWidth variant="contained" aria-disabled={invalid} onClick={advance}
         startIcon={photo ? <DocumentScannerOutlined /> : editing ? <CheckRounded /> : <ReplayRounded />}
         sx={{
-          mt: 2.5, minHeight: 48, borderRadius: '14px', bgcolor: mint, color: dark.buttonText,
+          mt: 2.5, minHeight: 48, borderRadius: '14px', bgcolor: saffron, color: dark.buttonText,
           '&:hover': { bgcolor: dark.accent }, '&[aria-disabled=true]': { opacity: 0.55, cursor: 'default' },
           '&:focus-visible': { outline: '2px solid ' + dark.ink, outlineOffset: 3 },
         }}>
@@ -122,20 +122,20 @@ export function AiStory() {
   return (
     <Box component="section" id="yapay-zeka" aria-labelledby="ai-story-title" sx={{
       bgcolor: dark.bg, color: dark.ink, py: { xs: 7, md: 13 }, scrollMarginTop: 80,
-      backgroundImage: 'radial-gradient(ellipse at 72% 55%, ' + alpha(mint, 0.16) + ', transparent 52%)',
+      backgroundImage: 'radial-gradient(ellipse at 72% 55%, ' + alpha(saffron, 0.16) + ', transparent 52%)',
     }}>
       <Container maxWidth="lg" sx={{
         display: 'grid', alignItems: 'center', gridTemplateColumns: { md: '1fr 1fr' }, gap: { xs: 4, md: 8 },
       }}>
         <Box>
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ color: mint, mb: 2.5 }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ color: saffron, mb: 2.5 }}>
             <AutoAwesomeRounded fontSize="small" />
             <Typography fontWeight={650}>Yapay zekâ ile kurulum</Typography>
           </Stack>
           <Typography id="ai-story-title" component="h2" variant="h2" sx={{
             fontSize: { xs: 38, sm: 52, md: 60 }, lineHeight: 1.06, letterSpacing: '-.04em', textWrap: 'balance',
           }}>
-            Menünüzü çekin. <Box component="span" sx={{ color: mint }}>Taslağı inceleyin.</Box>
+            Menünüzü çekin. <Box component="span" sx={{ color: saffron }}>Taslağı inceleyin.</Box>
           </Typography>
           <Typography sx={{ mt: 3, color: dark.ink2, fontSize: { xs: 17, md: 19 }, lineHeight: 1.6, maxWidth: 465 }}>
             Yapay zekâ menü fotoğrafından ürün adlarını ve fiyatları çıkarır. Siz taslağı kontrol eder, gerekli değişiklikleri yapıp onaylarsınız.

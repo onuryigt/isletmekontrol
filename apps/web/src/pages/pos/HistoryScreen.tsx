@@ -429,7 +429,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   const ds = useDs();
   return (
     <Box component="section" aria-label={title} sx={{ mt: 2 }}>
-      <Typography variant="overline" sx={{ color: ds.ink2, fontWeight: 700, letterSpacing: '0.06em' }}>
+      <Typography variant="overline" sx={{ color: ds.ink2, fontWeight: 600 }}>
         {title}
       </Typography>
       {children}
@@ -499,7 +499,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
                   </Typography>
                 ))}
                 {l.note && (
-                  <Typography variant="caption" component="p" sx={{ pl: 1.5, fontStyle: 'italic', color: ds.ink2 }}>
+                  <Typography variant="caption" component="p" sx={{ pl: 1.5, color: ds.ink2 }}>
                     Not: {l.note}
                   </Typography>
                 )}

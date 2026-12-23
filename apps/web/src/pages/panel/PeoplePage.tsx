@@ -344,14 +344,14 @@ export function PeoplePage() {
           <Loading />
         ) : (
           <>
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap sx={{ mb: 1.5, flexWrap: { md: 'wrap' }, '& > .MuiFormControl-root': { width: { xs: '100%', md: 'auto' }, minWidth: { md: 190 } } }}>
               <TextField
                 size="small"
                 label={translate('Ara')}
                 placeholder={translate('İsim, e-posta ya da telefon')}
                 value={filter.query}
                 onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
-                sx={{ flex: 1 }}
+                sx={{ flex: { md: '1 1 260px' } }}
               />
               {(branches.data?.length ?? 0) > 1 && (
                 <BranchSelect

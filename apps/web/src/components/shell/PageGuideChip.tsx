@@ -53,7 +53,7 @@ export function PageGuideChip({ access, compact, groups }: { access: MyAccess | 
           </IconButton>
         </Tooltip>
       ) : (
-        <Badge variant="dot" color="info" invisible={!unfinished} overlap="circular" sx={{ mr: 1, flexShrink: 0 }}>
+        <Badge variant="dot" color="info" invisible={!unfinished} overlap="rectangular" sx={{ mr: 1, flexShrink: 0 }}>
           <Chip
             size="small"
             variant="outlined"
