@@ -179,9 +179,11 @@ export interface LedgerFile {
   mime: string;
   body: string | Buffer;
   meta: Record<string, unknown>;
+  /** Satır sınırına takıldı, dosya eksik (`X-Truncated` başlığı). */
+  truncated?: boolean;
 }
 
-/** CSV ya da Excel dosyası; `footer` toplam satırıdır (Excel ve CSV'nin sonuna eklenir). */
+/** CSV ya da Excel dosyası; `footer` toplam ya da uyarı satırıdır (Excel ve CSV'nin sonuna eklenir). */
 export function tableFile<T>(
   format: 'csv' | 'xlsx' | undefined,
   base: string,

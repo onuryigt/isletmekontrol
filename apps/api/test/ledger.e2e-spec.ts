@@ -16,7 +16,6 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 import request from 'supertest';
 
-import { PrismaService } from '../src/db/prisma.service';
 import { vknCheckDigit } from '../src/finance/ledger';
 import { MemoryMailSender } from '../src/mail/mail';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
@@ -830,18 +829,54 @@ describe('cari ve fatura', () => {
            FROM ledger_invoice_lines, generate_series(1, 20004) n WHERE invoice_id = $1`,
         [inv.id],
       );
-      // Sınanan satır sınırıdır: yoğun makinede 5 sn'lik işlem süresi araya girmesin.
-      const prisma = app.get(PrismaService);
-      const run = prisma.run.bind(prisma);
-      const patient = jest.spyOn(prisma, 'run').mockImplementation((ctx, fn, opts) => run(ctx, fn, { timeoutMs: 60_000, ...opts }));
       try {
         const list = (await api(A).get('/finance/invoice-lines').query({ q: 'Sınır Kalemi' }).expect(200)).body;
         expect([list.items.length, list.truncated, list.totals.count, list.totals.total]).toEqual([1_000, true, 20_005, 20_005 * 120]);
-        const csv = (await file('csv', 'Sınır Kalemi')).body.toString().split('\r\n').filter(Boolean);
-        expect(csv).toHaveLength(1 + 20_000);
+        // Kesilen dosya bunu hem başlıkta hem son satırında söyler; tam dosya söylemez.
+        const warning = 'Süzgece uyan 20000 kalemden fazlası var; yalnız en yeni 20000 kalem alındı. Tarih aralığını daraltın.';
+        const cut = await file('csv', 'Sınır Kalemi');
+        const csv = cut.body.toString().split('\r\n').filter(Boolean);
+        expect(csv).toHaveLength(1 + 20_000 + 1);
+        expect(csv[20_001]).toBe(`"${warning}"`);
+        expect(cut.headers['x-truncated']).toBe('true');
+        // Aynı sorgu art arda da hızlı kalır (hazır plan 5. çalıştırmadan sonra değişebilir).
+        for (let i = 0; i < 7; i++) await api(A).get('/finance/invoice-lines').query({ q: 'Sınır Kalemi' }).expect(200);
+        const cutXlsx = await file('xlsx', 'Sınır Kalemi');
+        expect(cutXlsx.body.toString('utf8')).toContain(warning);
+        expect(cutXlsx.headers['x-truncated']).toBe('true');
+        expect(xlsx.headers['x-truncated']).toBeUndefined();
+        expect(sheet).not.toContain('Süzgece uyan');
       } finally {
-        patient.mockRestore();
         await db.query('DELETE FROM ledger_invoice_lines WHERE invoice_id = $1 AND sort_order > 0', [inv.id]);
+      }
+    });
+
+    it('kalemler binlerce ayrı faturadan gelince de liste ve dosya açılır; önceki fiyat bulunur', async () => {
+      const inv = await create(purchase({ lines: [line('Çok Faturalı Işık', 1, 100)] }));
+      await approve(inv.id);
+      const clones = "document_no LIKE 'COK-%' AND account_id = $1";
+      await db.query(
+        `INSERT INTO ledger_invoices SELECT (jsonb_populate_record(i, jsonb_build_object('id', gen_random_uuid(), 'document_no', 'COK-' || n, 'document_date', i.document_date - n))).*
+           FROM ledger_invoices i, generate_series(1, 8000) n WHERE i.id = $1`,
+        [inv.id],
+      );
+      await db.query(
+        `INSERT INTO ledger_invoice_lines SELECT (jsonb_populate_record(l, jsonb_build_object('id', gen_random_uuid(), 'invoice_id', i.id, 'product_name', 'ÇOK FATURALI IŞIK', 'net', 80))).*
+           FROM ledger_invoice_lines l, ledger_invoices i WHERE l.invoice_id = $2 AND i.${clones.replace('AND account_id', 'AND i.account_id')}`,
+        [A.accountId, inv.id],
+      );
+      // Gerçekte bu belgeler yıllar içinde birikir; istatistik o arada kendiliğinden güncellenir.
+      await db.query('ANALYZE ledger_invoices, ledger_invoice_lines');
+      try {
+        const list = (await api(A).get('/finance/invoice-lines').query({ q: 'Faturalı' }).expect(200)).body;
+        expect(list.totals.count).toBe(8_001);
+        expect(list.items[0]).toMatchObject({ unitNet: 100, previousUnitNet: 80, changePct: 25 });
+        expect(list.items[0].previousDate < list.items[0].documentDate).toBe(true);
+        const csv = await api(A).get('/finance/invoice-lines/export').query({ format: 'csv', q: 'Faturalı' }).expect(200);
+        expect(csv.text.trim().split('\r\n')).toHaveLength(8_002);
+        expect(csv.headers['x-truncated']).toBeUndefined();
+      } finally {
+        await db.query(`DELETE FROM ledger_invoices WHERE ${clones}`, [A.accountId]);
       }
     });
 
