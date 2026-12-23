@@ -21,6 +21,7 @@ import { actorName } from '../stock/stock-common';
 import { buildXlsx } from '../timesheet/xlsx';
 import { detectImage } from '../workforce/task-photo-storage';
 import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, MAX_ITEM_IMAGE_BYTES, priceCellToKurus, readImage, removeImage, saveImage, taxCellToBp } from './catalog-extras';
+import { byItem } from './catalog-rows';
 import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
@@ -315,7 +316,13 @@ export class PosCatalogToolsService {
       const at = this.future(dto.effectiveFrom, now);
       if (!dto.dryRun) await lockPriceBatches(tx, dto.businessId);
       await applyDuePrices(tx, access.accountId, dto.businessId, now);
-      const items = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, archivedAt: null }, include: { prices: true, barcodes: { select: { barcode: true } } } });
+      const rows = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, archivedAt: null } });
+      const [prices, barcodes] = await Promise.all([
+        tx.posMenuItemPrice.findMany({ where: { itemId: { in: rows.map((i) => i.id) } } }),
+        tx.posMenuItemBarcode.findMany({ where: { businessId: dto.businessId }, select: { itemId: true, barcode: true } }),
+      ]);
+      const [pricesOf, barcodesOf] = [byItem(prices), byItem(barcodes)];
+      const items = rows.map((i) => ({ ...i, prices: pricesOf(i.id), barcodes: barcodesOf(i.id) }));
       const byId = new Map(items.map((i) => [i.id, i]));
       // M6: şube sütunları yalnız yetkili olunan açık şubelere yazılır.
       const branchRows = dto.rows.some((r) => r.branches?.length) ? await tx.branch.findMany({ where: { businessId: dto.businessId, archivedAt: null }, select: { id: true, name: true, businessId: true } }) : [];

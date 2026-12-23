@@ -34,6 +34,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
+import { byItem } from './catalog-rows';
 import { lockPriceBatches, salesPeriod } from './catalog-d1b.service';
 import { applyBranchPrice, applyChannelPrice, applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
 import { LABELS } from './delivery/workflow';
@@ -259,11 +260,13 @@ export class PosPriceVersionsService {
       v = await tx.posPriceVersion.findUniqueOrThrow({ where: { id } });
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id }, orderBy: { createdAt: 'asc' } });
       const channelLines = lines.filter((l) => l.channel && l.branchId);
-      const [items, branches, schedules, settingOn, channelRows] = await Promise.all([
+      const itemIds = [...new Set(lines.map((l) => l.itemId))];
+      const [items, prices, branches, schedules, settingOn, channelRows] = await Promise.all([
         tx.posMenuItem.findMany({
-          where: { id: { in: [...new Set(lines.map((l) => l.itemId))] } },
-          select: { id: true, name: true, code: true, price: true, archivedAt: true, menuCategory: { select: { name: true } }, prices: { select: { branchId: true, price: true } } },
+          where: { id: { in: itemIds } },
+          select: { id: true, name: true, code: true, price: true, archivedAt: true, menuCategory: { select: { name: true } } },
         }),
+        tx.posMenuItemPrice.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, branchId: true, price: true } }),
         tx.branch.findMany({ where: { businessId: v.businessId }, select: { id: true, name: true, archivedAt: true }, orderBy: { name: 'asc' } }),
         tx.posMenuPriceSchedule.findMany({ where: { id: { in: lines.map((l) => l.scheduleId).filter((x): x is string => !!x) } }, select: { id: true, appliedAt: true, cancelledAt: true } }),
         priceVersioningOn(tx, v.businessId),
@@ -271,7 +274,8 @@ export class PosPriceVersionsService {
           ? tx.posChannelPrice.findMany({ where: { branchId: { in: [...new Set(channelLines.map((l) => l.branchId!))] }, target: { in: [...new Set(channelLines.map((l) => itemTarget(l.itemId)))] } }, select: { branchId: true, channel: true, target: true, price: true } })
           : [],
       ]);
-      const byItem = new Map(items.map((i) => [i.id, i]));
+      const itemOf = new Map(items.map((i) => [i.id, i]));
+      const pricesOf = byItem(prices);
       const channelPrice = new Map(channelRows.map((r) => [`${r.branchId}:${r.channel}:${r.target}`, r.price]));
       const bySchedule = new Map(schedules.map((s) => [s.id, s]));
       return {
@@ -280,8 +284,8 @@ export class PosPriceVersionsService {
         maxScheduleDays: MAX_SCHEDULE_DAYS,
         branches: branches.filter((b) => !b.archivedAt).map((b) => ({ id: b.id, name: b.name })),
         items: lines.map((l) => {
-          const item = byItem.get(l.itemId);
-          const own = l.branchId ? item?.prices.find((p) => p.branchId === l.branchId)?.price ?? null : null;
+          const item = itemOf.get(l.itemId);
+          const own = l.branchId ? pricesOf(l.itemId).find((p) => p.branchId === l.branchId)?.price ?? null : null;
           const s = l.scheduleId ? bySchedule.get(l.scheduleId) : undefined;
           // Kanal kalemi: şu anki kanal fiyatı; yoksa şubenin geçerli fiyatı (miras).
           const ch = l.channel && l.branchId ? (channelPrice.get(`${l.branchId}:${l.channel}:${itemTarget(l.itemId)}`) ?? null) : null;
@@ -444,13 +448,16 @@ export class PosPriceVersionsService {
       const b = await this.ensureBusiness(tx, v.businessId);
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id } });
       const channelLines = lines.filter((l) => l.channel && l.branchId);
-      const [items, branches, channelRows] = await Promise.all([
-        tx.posMenuItem.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.itemId))] } }, select: { id: true, productKey: true, price: true, prices: { select: { branchId: true, price: true } } } }),
+      const itemIds = [...new Set(lines.map((l) => l.itemId))];
+      const [items, prices, branches, channelRows] = await Promise.all([
+        tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, productKey: true, price: true } }),
+        tx.posMenuItemPrice.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, branchId: true, price: true } }),
         tx.branch.findMany({ where: { businessId: v.businessId, archivedAt: null }, select: { id: true } }),
         channelLines.length
           ? tx.posChannelPrice.findMany({ where: { branchId: { in: [...new Set(channelLines.map((l) => l.branchId!))] }, target: { in: [...new Set(channelLines.map((l) => itemTarget(l.itemId)))] } }, select: { branchId: true, channel: true, target: true, price: true } })
           : [],
       ]);
+      const pricesOf = byItem(prices);
       const keyOf = new Map(items.map((i) => [i.productKey, i.id]));
       const { today, from } = salesPeriod(now, days, b.timezone);
       const day = Prisma.sql`COALESCE(s.business_date, ((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${b.timezone})::date)`;
@@ -492,7 +499,7 @@ export class PosPriceVersionsService {
             i.id,
             {
               price: i.price,
-              branchPrices: new Map(i.prices.filter((p) => p.price !== null).map((p) => [p.branchId, p.price as number])),
+              branchPrices: new Map(pricesOf(i.id).filter((p) => p.price !== null).map((p) => [p.branchId, p.price as number])),
               channelPrices: new Map(channelRows.filter((r) => r.target === itemTarget(i.id)).map((r) => [`${r.branchId}:${r.channel}`, r.price])),
             },
           ]),
