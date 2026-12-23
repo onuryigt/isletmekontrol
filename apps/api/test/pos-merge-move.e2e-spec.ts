@@ -60,7 +60,7 @@ describe('POS-4 masa taşıma, birleştirme ve kalem taşıma', () => {
     cayId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Çay', price: 2_000, taxRateBp: 1000 }).expect(201)).body.id;
     kebapId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Kebap', price: 30_000, taxRateBp: 1000 }).expect(201)).body.id;
     const area = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Salon' }).expect(201)).body;
-    const saved = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: Array.from({ length: 16 }, (_, i) => tbl(`M${i + 1}`, i % 10, Math.floor(i / 10))), fixtures: [] }).expect(200)).body;
+    const saved = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: Array.from({ length: 20 }, (_, i) => tbl(`M${i + 1}`, i % 10, Math.floor(i / 10))), fixtures: [] }).expect(200)).body;
     tables = Object.fromEntries(saved.tables.map((t: any) => [t.name, t.id]));
     device1 = (await pairedTerminal(A, A.branchId, 'Salon 1')).deviceToken;
     device2 = (await pairedTerminal(A, A.branchId, 'Salon 2')).deviceToken;
@@ -125,6 +125,36 @@ describe('POS-4 masa taşıma, birleştirme ve kalem taşıma', () => {
     expect(await saleCount(src.id)).toBe(1);
     // İkinci kez geri alınamaz.
     expect((await cmd(L1(), undo.ticket, { type: 'UNDO_MERGE', targetTicketId: src.id }, 400)).code).toBe('POS_UNDO_INVALID');
+  });
+
+  it('birleştirme yetkisi olmayan garson durdurulur ve adisyonlar değişmez; yönetici onayıyla birleşir', async () => {
+    const src = await openTable(W(), 'M17', [[kebapId, 1]]);
+    const target = await openTable(W(), 'M18', [[cayId, 2]]);
+    const need = await cmd(W(), src, { type: 'MERGE', targetTicketId: target.id }, 403);
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', action: 'MERGE', reasons: ['PERMISSION'] });
+    expect(await get(W(), src.id)).toMatchObject({ status: 'OPEN', total: 30_000 });
+    expect(await get(W(), target.id)).toMatchObject({ status: 'OPEN', total: 4_000 });
+    const ok = await cmd(W(), src, { type: 'MERGE', targetTicketId: target.id, approval: { membershipId: manager.membershipId, pin: '8642' } });
+    expect(ok.ticket.status).toBe('MERGED');
+    const merged = await get(W(), target.id);
+    expect(merged.total).toBe(34_000);
+    // Geri alma da aynı yetkiyi ister.
+    expect((await cmd(W(), merged, { type: 'UNDO_MERGE', targetTicketId: src.id }, 403)).action).toBe('MERGE');
+  });
+
+  it('birleştirme 30 dakika sonra geri alınamaz (409 POS_UNDO_EXPIRED), 29. dakikada alınır', async () => {
+    const src = await openTable(L1(), 'M19', [[kebapId, 1]]);
+    const target = await openTable(L1(), 'M20', [[cayId, 1]]);
+    await cmd(L1(), src, { type: 'MERGE', targetTicketId: target.id });
+    const mergedAgo = (min: number) => db.query(`UPDATE pos_tickets SET closed_at = (now() AT TIME ZONE 'UTC') - $2::int * interval '1 minute' WHERE id = $1`, [src.id, min]);
+    const undo = async (status: number) => cmd(L1(), await get(L1(), target.id), { type: 'UNDO_MERGE', targetTicketId: src.id }, status);
+    await mergedAgo(31);
+    const late = await undo(409);
+    expect(late).toMatchObject({ code: 'POS_UNDO_EXPIRED', message: expect.stringContaining('30 dakika') });
+    expect((await get(L1(), src.id)).status).toBe('MERGED');
+    await mergedAgo(29);
+    expect((await undo(200)).ticket.total).toBe(2_000);
+    expect(await get(L1(), src.id)).toMatchObject({ status: 'OPEN', total: 30_000 });
   });
 
   it('birleştirme hedefi başka personelin kirasındaysa 409 TICKET_LOCKED; indirimli adisyon önce indirimi kaldırmalı', async () => {
