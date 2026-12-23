@@ -137,13 +137,15 @@ describe('kişi sürümü', () => {
       expect(res.body).toMatchObject({ status: 'ACTIVE', leftOn: null, version: await version(p.id) });
     });
 
-    it('sürüm göndermeyen istemci önceki gibi çalışır', async () => {
+    it('sürüm göndermeyen istemci önceki gibi çalışır; yalnız kayıtlı ayrılışı geri alamaz', async () => {
       const p = await add();
       await patch(p.id, { status: 'DISABLED' }).expect(200);
       const { expectedVersion: _none, ...old } = staleForm('');
       expect((await patch(p.id, old).expect(200)).body.status).toBe('ACTIVE');
       await depart(p.id).expect(200);
-      expect((await patch(p.id, old).expect(200)).body).toMatchObject({ status: 'ACTIVE', leftOn: null });
+      const before = await stored(p.id);
+      expect((await patch(p.id, old).expect(409)).body.code).toBe('MEMBER_DEPARTED');
+      expect(await stored(p.id)).toEqual(before);
     });
 
     it('yetkisi olmayan kişi sürümden değişiklik öğrenemez; ileti istek dilinde döner', async () => {
@@ -212,7 +214,7 @@ describe('kişi sürümü', () => {
         ['ayrılış', () => depart(p.id)],
         ['yeniden işe alma', () => rehire(p.id, { hiredOn: '2026-01-05' })],
         ['ikinci ayrılış', () => depart(p.id)],
-        ['etkinleştirerek işe alma', () => patch(p.id, { status: 'ACTIVE', fullName: 'Dördüncü Ad' })],
+        ['etkinleştirerek işe alma', () => patch(p.id, { status: 'ACTIVE', fullName: 'Dördüncü Ad', expectedVersion: seen[seen.length - 1] })],
       ];
       for (const [name, step] of steps) {
         const { body } = await step().expect(200);

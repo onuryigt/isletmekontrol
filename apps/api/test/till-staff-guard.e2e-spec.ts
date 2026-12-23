@@ -247,8 +247,9 @@ describe('kasa personeli: yarışlar ve sınırlar', () => {
       expect(res.status).toBe(409);
       expect(res.body).toEqual({ statusCode: 409, code: 'MEMBER_CHANGED', message: 'Kişinin işten ayrılışı az önce kaydedildi. Sayfayı yenileyip yeniden deneyin.' });
       expect(await count('memberships', "id = $1 AND status = 'DISABLED' AND left_on IS NOT NULL", id)).toBe(1);
-      // Ayrılmış olduğu bilinerek yapılan etkinleştirme önceki gibi yeniden işe alır.
-      await patch(id, { status: 'ACTIVE' }).expect(200);
+      // Ayrılış kayıtlıyken sürümsüz etkinleştirme de geçmez; yeniden işe alma kendi ucundan yapılır.
+      expect((await patch(id, { status: 'ACTIVE' }).expect(409)).body.code).toBe('MEMBER_DEPARTED');
+      await api(A).post(`/personnel/people/${id}/rehire`).send({}).expect(200);
     });
 
     it('iki ayrılış aynı anda gelirse ikincisi kayıtlı ayrılışı görür', async () => {

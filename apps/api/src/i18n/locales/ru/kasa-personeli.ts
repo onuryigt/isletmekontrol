@@ -16,6 +16,10 @@ const sozluk: Record<string, string> = {
   "Şu anda başka personel ve PIN işlemleri sürüyor. Biraz sonra yeniden deneyin.": "Сейчас выполняются другие изменения персонала и PIN-кодов. Повторите попытку чуть позже.",
   "Kişinin bilgileri siz düzenlerken değişti. Sayfayı yenileyip yeniden deneyin.": "Данные этого человека изменились, пока вы их редактировали. Обновите страницу и повторите попытку.",
   "Kişinin çalıştığı şubelerden birinde PIN yönetme yetkiniz yok; kişiyi o şubeden çıkaramazsınız.": "У вас нет права управлять PIN-кодами в одном из филиалов этого человека, поэтому убрать его из этого филиала нельзя.",
+  "Başka bir şube": "Другой филиал",
+  "Bu kişinin yetkileri sizinkinden geniş. PIN'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.": "У этого сотрудника права шире Ваших. PIN может задать он сам или руководитель с более широкими правами.",
+  "Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.": "Уход этого сотрудника зарегистрирован. Если он снова будет работать, примите его обратно в его карточке.",
+  "Bu kişi yetkiniz dışındaki bir şubede de çalışıyor. Bu işlemi bütün şubelerini yöneten biri yapabilir.": "Этот сотрудник работает и в филиале вне Ваших прав. Это может сделать тот, кто управляет всеми его филиалами.",
 };
 
 export default sozluk;

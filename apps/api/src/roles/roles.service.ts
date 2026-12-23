@@ -2,9 +2,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 
 import { Access } from '../access/access';
 import { getPermission, isScopeAllowed, PERMISSIONS } from '../access/permissions';
+import { roleDescription, storedRoleDescription } from '../access/role-text';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { CreateRoleDto, RolePermissionDto, UpdateRoleDto } from './dto';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 
 @Injectable()
@@ -15,13 +17,15 @@ export class RolesService {
     return PERMISSIONS;
   }
 
-  list(access: Access) {
-    return this.db.run(access, (tx) =>
+  async list(access: Access) {
+    const lang = await requestLanguage();
+    const roles = await this.db.run(access, (tx) =>
       tx.role.findMany({
         include: { permissions: { select: { permission: true, scope: true } }, _count: { select: { memberships: true } } },
         orderBy: { createdAt: 'asc' },
       }),
     );
+    return roles.map((r) => ({ ...r, description: roleDescription(r, lang) }));
   }
 
   private validate(perms: RolePermissionDto[]) {
@@ -60,6 +64,7 @@ export class RolesService {
         throw new ForbiddenException('Sahip olmadığınız bir izni role ekleyemezsiniz.');
       }
     }
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const role = await tx.role.findUnique({ where: { id } });
       if (!role) throw new NotFoundException('Rol bulunamadı.');
@@ -67,7 +72,7 @@ export class RolesService {
       if (!access.isOwner && role.id === access.roleId) {
         throw new ForbiddenException('Kendi rolünüzü değiştiremezsiniz.');
       }
-      await tx.role.update({ where: { id }, data: { name: dto.name, description: dto.description } });
+      await tx.role.update({ where: { id }, data: { name: dto.name, description: storedRoleDescription(role, dto.description) } });
       if (dto.permissions) {
         await tx.rolePermission.deleteMany({ where: { roleId: id } });
         await tx.rolePermission.createMany({
@@ -80,7 +85,8 @@ export class RolesService {
         entityId: id,
         meta: { name: dto.name ?? role.name, ...(dto.name && dto.name !== role.name ? { nameFrom: role.name } : {}), ...(dto.permissions ? { permissions: dto.permissions } : {}) },
       });
-      return tx.role.findUnique({ where: { id }, include: { permissions: true } });
+      const after = await tx.role.findUniqueOrThrow({ where: { id }, include: { permissions: true } });
+      return { ...after, description: roleDescription(after, lang) };
     });
   }
 

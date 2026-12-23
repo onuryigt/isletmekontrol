@@ -285,4 +285,16 @@ export class Access {
       return mine !== undefined && SCOPE_RANK[mine] >= SCOPE_RANK[scope];
     });
   }
+
+  /**
+   * Bu kişi, diğerinin bütün yetkilerini en az aynı genişlikte taşıyor mu?
+   * İki tarafta da kişiye özel istisnalar sayılır; hesap sahibinin yetkisini
+   * yalnız hesap sahibi taşır. "Kendisi" kapsamındaki izinler (kendi mesaisi,
+   * kendi izni) başkası üzerinde yetki vermediği için karşılaştırılmaz.
+   */
+  holdsAllOf(other: Access): boolean {
+    if (this.isOwner) return true;
+    if (other.isOwner) return false;
+    return this.canGrant([...other.rolePerms].filter(([, scope]) => scope !== 'OWN').map(([permission, scope]) => ({ permission, scope })));
+  }
 }
