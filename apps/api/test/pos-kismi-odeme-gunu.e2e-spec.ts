@@ -210,4 +210,21 @@ describe('günler arası adisyon tahsilatı', () => {
     await k.db.query(`UPDATE cash_closings SET system_snapshot=system_snapshot-'carriedCollections' WHERE id=$1`, [sent.id]);
     expect(await diffs(1)).toBe(10_000);
   });
+
+  it('gün bitmeden gönderilen panel kapanışı düzeltilince sonradan alınan kısmi ödeme de sayılır', async () => {
+    await setup('Erken gönderilen');
+    await pay(await ticket('cay'), 'card');
+    const card = (await form()).lines.find((l: any) => l.kind === 'CARD').lineId;
+    const put = async (ago: number, declared: number) => (await panel().put('/finance/closings').send({ branchId: k.A.branchId, businessDate: day(ago),
+      openingFloat: 0, countedCash: 0, carryOver: 0, lines: [{ lineId: card, declared }], submit: true, acknowledgeWarnings: true }).expect(200)).body;
+    expect(await put(0, 2_000)).toMatchObject({ totalDiff: 0, carriedCollections: null });
+    const table = await pay(await ticket('kebap'), 'card', 10_000);
+    await moveBack(1);
+    await k.db.query('UPDATE cash_closings SET business_date=$2 WHERE branch_id=$1', [k.A.branchId, day(1)]);
+    expect((await pay(table, 'card')).status).toBe('PAID');
+    expect(await put(1, 12_000)).toMatchObject({ totalDiff: 0, verdict: 'OK', carriedCollections: { total: 10_000 } });
+    expect(await diffs(1)).toBe(0);
+    expect(await put(1, 11_000)).toMatchObject({ totalDiff: -1_000, verdict: 'DIFF', carriedCollections: { total: 10_000 } });
+    expect(await diffs(1)).toBe(-1_000);
+  });
 });

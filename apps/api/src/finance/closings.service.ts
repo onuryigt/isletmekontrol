@@ -407,8 +407,11 @@ export class ClosingsService {
     return rest;
   }
 
-  /** Bir şube-günün kapanışla ilgili bütün verisi. */
-  private async dayData(tx: Tx, accountId: string, branch: FinBranch, day: string, useTill: boolean) {
+  /**
+   * Bir şube-günün kapanışla ilgili bütün verisi. Kaydederken (`saving`) günler
+   * arası tahsilat yeniden hesaplanır: gönderildikten sonra alınan ödeme de sayılır.
+   */
+  private async dayData(tx: Tx, accountId: string, branch: FinBranch, day: string, useTill: boolean, saving = false) {
     const [settingsMap, active, closing, expenses, tills, manuals] = [
       await settingsOf(tx, [branch.id]),
       await paymentLines(tx, accountId, branch.businessId),
@@ -434,7 +437,7 @@ export class ClosingsService {
       cashExpenses: expenses.reduce((a, e) => a + e.amount, 0),
       till,
       manual,
-      system: posSystem(closing) ?? withCarried(comparable(lines, till, manual), await carriedOf(tx, branch, day, closing, till, this.now()), lines),
+      system: posSystem(closing) ?? withCarried(comparable(lines, till, manual), await carriedOf(tx, branch, day, saving ? null : closing, till, this.now()), lines),
       warnings: posSnapshot(closing) ? [] : [
         ...(posOpen ? [{ code: 'POS_OPEN' as const, message: 'Açık adisyon sayısı ' + posOpen + '. Önce satış ekranında kapatın.', blocksApproval: true }] : []),
         ...await this.warnings(tx, branch, day, settings, useTill, till, manual),
@@ -547,7 +550,7 @@ export class ClosingsService {
         throw new ForbiddenException(tmsg('En fazla {days} gün geriye kapanış girebilirsiniz. Daha eski gün için düzenleme yetkisi gerekir.', { days: SUBMIT_BACK_DAYS }));
       }
       const useTill = access.moduleEnabled('SALES');
-      const d = await this.dayData(tx, access.accountId, branch, day, useTill);
+      const d = await this.dayData(tx, access.accountId, branch, day, useTill, true);
       const existing = d.closing;
       if (d.warnings.some(w => w.code === 'POS_OPEN')) throw new ConflictException('Önce açık adisyonları kapatın.');
       if (await tx.posDrawerSession.findFirst({ where: { branchId: branch.id, businessDate: dbDate(day), closedAt: null } })) {
