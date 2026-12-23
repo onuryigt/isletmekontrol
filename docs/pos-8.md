@@ -242,7 +242,7 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 ## Ara sayım ve açık kalan kasa
 
-Çok kasa sözleşmesinin 1. ve 2. dilimi. Şubede hâlâ tek kasa vardır; gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`.
+Çok kasa sözleşmesinin 1. ve 2. dilimi. Şubede hâlâ tek kasa vardır; gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`; kasa tablolarını 187000 gibi kısa bekleyerek kilitler ("Yayın").
 
 ### Ara sayım
 
@@ -346,6 +346,10 @@ Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlay
 - `POST /pos/day-end/finish`, gövde `{"businessDate":"2026-12-21","print":false,"offlineQueueAck":false,"offlineQueueSeen":[]}`; bütün alanlar isteğe bağlıdır. Kasa yeniden sayılmaz; günün sayımları birleşir. `businessDate` yalnız unutulan gün için gerekir. Bugünün günü bitince bu cihazdaki personel girişleri biter, tek adımlı gün sonundaki gibi yeniden giriş istenir. Unutulan gün bitince girişler sürer, bugünün kasası çalışmaya devam eder. Hatalar: `DAY_CLOSED`, `TILLS_OPEN` (`tills`), `NO_SESSION`, `UNCOUNTED_PAYMENTS` (`tills`: `count`, `amount`, `currencyTotals`) ve gün sonunun bilinen hataları.
 - Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill`, `dayDifference`, `carriedTickets` ve `paymentBreakdown` eklenir; geç iade varsa `lateRefunds`. Yalnız kasa sayımının yanıtında `carriedTickets` yoktur; `paymentBreakdown` aynı biçimdedir ve yalnız sayılan kasanın parasını gösterir (açılışın `snapshot` kaydındaki değer).
 - `tills` satırında ve `GET /pos/day-end` `session` içinde `previousCarryOver` (aynı kasada son sayımda bırakılan) ve `openingDifference` (açılış eksi bırakılan) vardır; önceki sayım yoksa ikisi de null. Fark yalnız gösterilir, hiçbir toplama girmez.
+- Aynı iki alan `GET /pos-admin/drawers/:id` yanıtının `sessions` satırlarında da vardır. Finans kapanışının formu ve liste satırları `openingDifferences: [{ sessionId, name, openedBy, openedAt, previousCarryOver, opening, openingDifference }] | null` taşır: o gün bırakılandan farklı tutarla açılan kasalar, yoksa boş dizi; sistem tutarını göremeyen kişiye null. Kayda yazılmaz, `totalDiff` ve `dayDifference` değişmez.
+- Gün sonu yanıtında sayılan tutar ve fark yalnız `POS_REPORTS_VIEW` yetkisi olana, kasanın kasiyerine ve o kasayı bu istekle sayana gider. Görülmeyen `tills` satırında yalnız `drawerId`, `name`, `sessionId`, `cashier` ve `share` kalır. Böyle bir satır varsa `countHidden: true` gelir ve günün `cash`, `banks`, `card`, `mobile`, `denominations`, `diff`, `totalDiff`, `note` ve `system` alanları gelmez. Kayıt ve basılan Z fişi değişmez.
+- Kasa geçmişinde `COUNT`, `TILL_CLOSE` ve `Z` satırları toplam farkı `diff` alanında taşır. Geçmiş yalnız rapor yetkisi olana gider.
+- Unutulan günün gün sonu yanıtı kaybolursa ekran durumu yeniler: gün `unfinishedDays` içinde değilse ve o günün kasası yeniden açılmadıysa "<tarih> · Gün sonu alındı." yazar, değilse raporu kontrol ettirir.
 - `GET /pos/day-end` şunları ekler: `drawer`, `part`, `tills`, `canFinishDay`, `finishBlock`, `unfinishedDays`, `carryOpenTicketDays`, `carriesOpenTickets`, `tillControl`. `tillControl.lateOffline`, cihaz saati bu açılıştan önce olan çevrimdışı ödemelerdir.
 - `canCloseTill` ve `canFinalizeDay` yetkiyi söyler. `canCloseTill`: bu kişi bu cihazda açık kasayı kapatabilir; açık kasa yoksa `false`. `canFinalizeDay`: bu kişi bu cihazda gün sonu alabilir (ödeme yetkisi ve ödeme alan cihaz); açık kasa ya da engel olsa da değişmez, günün hazır olup olmadığını `canFinishDay` ve `finishBlock` söyler. Unutulan gün için de geçerlidir.
 - `GET /pos-admin/mobile/notices` yanıtına, kasası sayılmış ama gün sonu alınmamış gün varsa `unfinishedDays` eklenir.
@@ -400,7 +404,7 @@ Unutulan gün yeni günün satışını durdurmaz: bugünün kasası açılır, 
 
 ### Yayın
 
-- Göç altı tabloyu tek seferde, kısa bekleyerek kilitler. Alamazsa hepsini bırakıp yeniden dener; satış o anda bekler, hata almaz. Süren gün sonu ve rapor işlemleri biter, sonra göç başlar.
-- Uzun süren bir işlem ya da yedek yüzünden bir iki dakika içinde kilit alınamazsa göç "Kasa tabloları kilitlenemedi" hatasıyla durur ve veritabanında hiçbir şey değişmemiş olur. Yedeğin bittiğini doğrulayın, `migrate` konteynerinde `npx prisma migrate resolve --rolled-back 20270301187000_pos_kasa_ve_gun` çalıştırın ve yayını yeniden başlatın. Yine alınamazsa API'yi kısa süre durdurup deneyin.
+- 187000 göçü altı, 186000 göçü iki tabloyu tek seferde, kısa bekleyerek kilitler. Alamazsa hepsini bırakıp yeniden dener; satış o anda bekler, hata almaz. Süren gün sonu ve rapor işlemleri biter, sonra göç başlar.
+- Uzun süren bir işlem ya da yedek yüzünden bir iki dakika içinde kilit alınamazsa göç "Kasa tabloları kilitlenemedi" hatasıyla durur ve veritabanında hiçbir şey değişmemiş olur. Yedeğin bittiğini doğrulayın, `migrate` konteynerinde `npx prisma migrate resolve --rolled-back <göçün adı>` (`20270301186000_pos_acik_kasa_uyarisi`, `20270301187000_pos_kasa_ve_gun` ya da `20270301194000_pos_acik_adisyon_iadesi`; hata iletisinde yazar) çalıştırın ve yayını yeniden başlatın. Yine alınamazsa API'yi kısa süre durdurup deneyin.
 - `pos_drawer_days_backfill()` bütün hesapların satırlarını görmelidir: tabloların sahibi süper kullanıcı ya da `BYPASSRLS` yetkili olmalıdır (kurulumdaki rol böyledir). Değilse işlev sessizce boş dönmez, `POS8_BACKFILL_ROLE` hatası verir ve sunucu günlüğüne yazılır. Eksik günler o durumda da kapalı sayılır.
 - Önceki sürüm göçten sonra da satış yapar ve gün kapatır. Kasayı yalnız sayan `endDay=false` çağrısını bütün sunucular yeni sürüme geçtikten sonra kullanın; önceki sürüm sayılmış kasayı kapanmış gün sanar.
