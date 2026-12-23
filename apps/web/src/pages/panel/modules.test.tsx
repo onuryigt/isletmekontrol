@@ -71,6 +71,29 @@ describe('modül kapalıyken menü ve sayfalar', () => {
     expect(screen.queryByRole('link', { name: 'Modüller' })).not.toBeInTheDocument();
   });
 
+  it('hesap ayarı izni olmayan kişi modülü hesap sahibinden ister; tekrar isterse bunu öğrenir', async () => {
+    const a = salesOff();
+    a.role.isOwner = false;
+    delete a.permissions.ACCOUNT_MANAGE;
+    let first = true;
+    const routes = {
+      ...signedInRoutes(a),
+      'POST /notifications/access-request': () => { const sent = first; first = false; return { sent, reason: sent ? null : 'RECENT' }; },
+    };
+    const { api, unmount } = renderApp('/panel/satis-kaynaklari', { ...signedIn, routes });
+    await userEvent.click(await screen.findByRole('button', { name: 'Hesap sahibinden açmasını iste' }));
+    expect(await screen.findByText('İsteğiniz hesap sahibine bildirim olarak gitti.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hesap sahibinden açmasını iste' })).not.toBeInTheDocument();
+    const sent = api.find('POST', '/notifications/access-request');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toEqual({ permissions: ['SALES_MANAGE'], module: 'SALES', path: '/panel/satis-kaynaklari', label: 'Satış kaynakları' });
+    unmount();
+
+    renderApp('/panel/satis-kaynaklari', { ...signedIn, routes });
+    await userEvent.click(await screen.findByRole('button', { name: 'Hesap sahibinden açmasını iste' }));
+    expect(await screen.findByText('Bu sayfa için son 24 saatte zaten istek gönderdiniz.')).toBeInTheDocument();
+  });
+
   it('modül açıkken eskisi gibi: menüde satışlar var', async () => {
     const a = ownerAccess();
     a.modules = { SALES: true };

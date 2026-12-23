@@ -173,6 +173,27 @@ describe('destek talebi', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/panel/destek/${TICKET}`));
   });
 
+  it('yeni talep teknik destekle açılır, altı tür sunar; sınır bildirilmezse 10 MB uygulanır', async () => {
+    renderApp(supportLink('/panel/puantaj'), {
+      ...signedIn,
+      routes: { ...signedInRoutes(owner()), 'GET /support/tickets': { items: [], seesAll: true } },
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Yeni destek talebi' });
+    const type = within(dialog).getByRole('combobox', { name: 'Talep türü' });
+    expect(type).toHaveTextContent('Teknik destek');
+    await userEvent.click(type);
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Acil', 'Teknik destek', 'Kurulum', 'Eğitim', 'Yeni özellik isteği', 'Muhasebe ve ödeme']);
+    await userEvent.click(options[1]);
+    expect(dialog).toHaveTextContent('en fazla 10 MB');
+    const pick = (size: number) => fireEvent.change(within(dialog).getByTestId('support-file'), { target: { files: [{ name: 'ekran.png', size }] } });
+    pick(10 * 1024 ** 2 + 1);
+    expect(dialog).toHaveTextContent('Dosya en fazla 10 MB olabilir.');
+    pick(10 * 1024 ** 2);
+    expect(within(dialog).getByText('ekran.png (10,0 MB)')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('Dosya en fazla 10 MB olabilir.');
+  });
+
   it('talebe yazar ve onayla kapatır', async () => {
     const { api } = renderApp(`/panel/destek/${TICKET}`, {
       ...signedIn,

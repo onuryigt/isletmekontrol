@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -140,6 +140,57 @@ describe('kabukta çizim', () => {
     await userEvent.click(await screen.findByText('Yardım balonunu göster'));
     expect(await screen.findByTestId('help-bubble')).toBeInTheDocument();
     expect(readBubbleHidden('m-owner')).toBe(false);
+  });
+
+  it('yardım balonundaki satırlar kendi sayfasını açar; destek ve öneriye bulunulan sayfa eklenir', async () => {
+    renderApp('/panel/kisiler', { ...signedIn, routes: signedInRoutes(financeOwner()) });
+    const from = encodeURIComponent('/panel/kisiler');
+    const place = () => { const l = screen.getByTestId('location'); return l.textContent + l.getAttribute('data-search')!; };
+    const pick = async (row: RegExp) => {
+      await userEvent.click(await screen.findByTestId('help-bubble'));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: row }));
+    };
+    await pick(/^Her yerde ara/);
+    const search = await screen.findByRole('combobox', { name: 'Komut paletinde ara' });
+    await userEvent.type(search, 'kişiler{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    for (const [row, to] of [
+      [/^Bu sayfa için destek talebi/, `/panel/destek?yeni=1&sayfa=${from}`],
+      [/^Öneri ya da geri bildirim/, `/panel/oneriler?yeni=1&sayfa=${from}`],
+      [/^Rehberler/, '/panel/rehberler'],
+      [/^Yardım merkezi/, '/panel/yardim'],
+    ] as const) {
+      cleanup();
+      renderApp('/panel/kisiler', { ...signedIn, routes: signedInRoutes(financeOwner()) });
+      await pick(row);
+      await waitFor(() => expect(place()).toBe(to));
+    }
+  });
+
+  it('telefonda yardım simgesi kısa listeyi açar; destek talebine götürür, gizlenir', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...original(query), matches: query.includes('max-width') })) as typeof window.matchMedia;
+    try {
+      const { unmount } = renderApp('/panel/kisiler', { ...signedIn, routes: signedInRoutes(financeOwner()) });
+      await userEvent.click(await screen.findByTestId('help-bubble-phone'));
+      expect(screen.queryByTestId('help-bubble')).not.toBeInTheDocument();
+      const sheet = await screen.findByRole('dialog', { name: 'Kişiler' });
+      expect(within(sheet).getByText('Bu sayfayı göster')).toBeInTheDocument();
+      expect(within(sheet).getByText('Öneri gönder')).toBeInTheDocument();
+      expect(within(sheet).getByText('Her yerde ara')).toBeInTheDocument();
+      await userEvent.click(within(sheet).getByText('Destek talebi'));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/destek'));
+      expect(screen.getByTestId('location')).toHaveAttribute('data-search', `?yeni=1&sayfa=${encodeURIComponent('/panel/kisiler')}`);
+      unmount();
+
+      renderApp('/panel/kisiler', { ...signedIn, routes: signedInRoutes(financeOwner()) });
+      await userEvent.click(await screen.findByTestId('help-bubble-phone'));
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Kişiler' })).getByText('Balonu gizle'));
+      expect(screen.queryByTestId('help-bubble-phone')).not.toBeInTheDocument();
+      expect(readBubbleHidden('m-owner')).toBe(true);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('yardım balonundan sayfa turu başlar', async () => {
