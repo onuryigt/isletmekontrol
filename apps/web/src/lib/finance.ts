@@ -423,6 +423,13 @@ export interface ClosingForm {
   blindCount: { sessionId: string; countedCash: number; countedByName: string | null; submittedAt: string | null; cashOuts: { amount: number; note: string | null }[] } | null;
   /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
   deliveries?: { channel: string; label: string; count: number; total: number; online: number }[];
+  /** Kapanış günü dışında alınan ödemeler için işaretli düzeltme, kuruş. */
+  carriedCollections?: {
+    total: number;
+    open: number;
+    earlier: number;
+    tickets: { ticketId: string; number: number; open: number; earlier: number }[];
+  } | null;
   system: ClosingSystem | null;
   canSaveAsRevenue: boolean;
   revenueFromClosing: boolean;

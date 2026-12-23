@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { Member, PermissionDef, Role } from '../../api/types';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes, staffAccess } from '../../test/fakeApi';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { scopeOptions } from './RolesPage';
 import { copyPermissions, membersOfRole, permissionMatrix, sensitiveOf } from './roleInsights';
@@ -89,4 +89,40 @@ describe('roller ekranı (derinlik)', () => {
       ],
     });
   });
+});
+
+it('doğrudan adres ile yetkisiz erişimde rol ve izin içeriğini istemez', async () => {
+  const access = ownerAccess();
+  access.role.isOwner = false;
+  delete access.permissions.ROLE_VIEW;
+  delete access.permissions.ROLE_MANAGE;
+  const { api } = renderApp('/panel/roller', { ...signedIn, routes: {
+    ...signedInRoutes(access), 'GET /roles': reply(403, {}), 'GET /permissions': reply(403, {}),
+  } });
+  expect(await screen.findByText('Bu işlem için yetkiniz yok.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Yeni rol' })).toBeNull();
+  expect(api.find('GET', '/roles')).toHaveLength(0);
+  expect(api.find('GET', '/permissions')).toHaveLength(0);
+});
+
+it('rol listesi hatası sayfayı kapatmaz, yeniden deneme ile liste gelir', async () => {
+  let fail = true;
+  renderApp('/panel/roller', { ...signedIn, routes: {
+    ...signedInRoutes(ownerAccess()), 'GET /permissions': catalog,
+    'GET /roles': () => fail ? reply(503, { message: 'Liste alınamadı' }) : [manager],
+  } });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
+  expect(screen.queryByRole('button', { name: 'Yeni rol' })).toBeNull();
+  fail = false;
+  await userEvent.click(retry);
+  expect(await screen.findByText(manager.name)).toBeVisible();
+});
+
+it('rol izni sunucuda kaldırıldığında listeden işlem başlatmaz', async () => {
+  renderApp('/panel/roller', { ...signedIn, routes: {
+    ...signedInRoutes(ownerAccess()), 'GET /permissions': reply(403, {}), 'GET /roles': [manager],
+  } });
+  expect(await screen.findByRole('button', { name: 'Tekrar dene' })).toBeVisible();
+  expect(screen.queryByText(manager.name)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Yeni rol' })).toBeNull();
 });

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { Access, anyBranchWhere } from '../access/access';
+import { seesMember } from '../access/member-visibility';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { digitsOf, normalizeQuery, PER_TYPE, rankHits, SearchHit, SearchType, TYPE_LABEL } from './search';
 
@@ -62,9 +63,8 @@ export class SearchService {
       },
       take: 60,
     });
-    const all = access.scopeOf('MEMBER_VIEW') === 'ACCOUNT';
     return rows
-      .filter((m) => all || m.userId === access.userId || m.units.some((u) => access.coversUnit('MEMBER_VIEW', { businessId: u.businessId, branchId: u.branchId }, u.branch?.businessId)))
+      .filter((m) => seesMember(access, m))
       .map((m) => ({
         type: 'person' as SearchType,
         id: m.id,

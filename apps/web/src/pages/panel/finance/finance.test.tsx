@@ -617,3 +617,45 @@ describe('gider ekranları', () => {
     expect(within(dialog).getByText(/Bozulma · Ana Depo · Ayşe Yılmaz · Kesildi/)).toBeInTheDocument();
   });
 });
+
+describe('Günler arası adisyon tahsilatı', () => {
+  it.each([
+    ['birinci gün kısmi ödeme', 10000, 0, 10000, true, 'Fark yok'],
+    ['ikinci gün kalan ödeme', 20000, 30000, -10000, true, 'Fark yok'],
+    ['ikinci gün gerçek eksik', 19700, 30000, -10000, true, '3,00 eksik'],
+    ['birinci gün gerçek fazla', 10300, 0, 10000, true, '3,00 fazla'],
+    ['eski sunucu', 20000, 30000, undefined, true, '100,00 eksik'],
+    ['devir bilgisi yok', 30000, 30000, null, true, 'Fark yok'],
+    ['sıfır devir', 30000, 30000, 0, true, 'Fark yok'],
+    ['kör sayım', 10000, 0, 10000, false, null],
+  ] as const)('%s', async (_, countedCash, total, carry, seesSystem, expected) => {
+    const system = { ...closing().system!, total };
+    const lines = form().lines.map(l => ({ ...l, declared: l.kind === 'CASH' ? countedCash : 0 }));
+    const record = closing({ countedCash, openingFloat: 0, carryOver: 0, cashExpenses: 0, cashDeclared: countedCash, declaredTotal: countedCash, system, lines });
+    const open = Math.max(carry ?? 0, 0);
+    const earlier = Math.max(-(carry ?? 0), 0);
+    const permissions = seesSystem ? approverPerms : submitterPerms;
+    renderApp('/panel/finans/kasa-kapanisi', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/closings': closingList(permissions, true),
+        'GET /finance/closings/form': form({
+          closing: record, lines, system, cashExpenses: [], cashExpensesTotal: 0, permissions: { ...permissions, canWrite: true },
+          carriedCollections: carry == null ? carry : {
+            total: carry, open, earlier, tickets: [{ ticketId: 't', number: 18, open, earlier }],
+          },
+        }),
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Kasa kapanışları' });
+    await userEvent.click(within(table).getByRole('button', { name: /12 Ara 2026 kapanışını aç/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Kasa kapanışı: Kadıköy/ });
+    const summary = within(await within(dialog).findByRole('region', { name: 'Özet' }));
+    const row = summary.queryByText('Günler arası adisyon tahsilatı');
+    if (expected === null) expect(summary.queryByText('Fark')).toBeNull();
+    else expect(summary.getByText('Fark').parentElement).toHaveTextContent(expected);
+    if (carry == null || !seesSystem) expect(row).toBeNull();
+    else expect(row?.parentElement).toHaveTextContent(fmtMoney(carry));
+  });
+});

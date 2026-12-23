@@ -477,3 +477,18 @@ describe('k4-muhasebe 49–50: tüketimden eyleme', () => {
     expect(api.find('PUT', '/stock/sale-deduction/settings')[0].body).toMatchObject({ usageDeviationAlert: 15, saleDeduction: true });
   });
 });
+
+it.each([new Date(2026, 11, 22, 11, 25, 45).toISOString(), '2026-12-22', 'geçersiz'])('son maliyet tarihi %s iken liste ve ayrıntı açılır', async lastChangeAt => {
+  const row = { id: 'r', kind: 'MENU', name: 'Vitrin keki', cost: 3000, costMin: 3000, costMax: 3000,
+    grossProfit: null, margin: null, markup: null, salePrice: null, previousCost: 2500, lastChangeAt, lastChangeReason: 'Alış güncellendi' };
+  renderApp('/panel/stok/maliyet', { ...signedIn, routes: {
+    ...baseRoutes(stockAccess()),
+    'GET /stock/costs': { items: [row], total: { count: 1, averageMargin: null, lowMargin: 0, incomplete: 0 } },
+    'GET /stock/costs/r': { ...row, lines: [], history: [], groups: [] },
+  } });
+  const product = await screen.findByText('Vitrin keki');
+  const cell = screen.getByText('Alış güncellendi').closest('td');
+  expect(cell).toHaveTextContent(lastChangeAt === 'geçersiz' ? '–' : '22 Ara 2026');
+  await userEvent.click(product);
+  expect(await screen.findByRole('dialog', { name: 'Maliyet: Vitrin keki' })).toBeVisible();
+});
