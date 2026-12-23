@@ -49,6 +49,7 @@ export function shortcutMethods(methods: Method[]): { cash?: Method; card?: Meth
 const NO_LINES: ViewLine[] = [];
 
 export function TicketPanel({
+  awaitingPrices,
   ticket,
   methods,
   selectedLineId,
@@ -79,6 +80,7 @@ export function TicketPanel({
   headerAction, quickActions,
   offlineHint,
   offlineOk,
+  offlineSplit,
   confirmPayment,
   fKeys,
   onPayScreen,
@@ -88,6 +90,7 @@ export function TicketPanel({
   onPromotions,
   pendingLines,
 }: {
+  awaitingPrices?: boolean;
   ticket: TicketView | null;
   methods: Method[];
   selectedLineId: string | null;
@@ -137,6 +140,7 @@ export function TicketPanel({
   offlineHint?: string | null;
   /** POS-10b: kesikken bu yöntemle ödeme kuyruğa yazılabilir (nakit; ayarla kart "sonra eşle"): düğmesi `offlineHint`e rağmen açık. */
   offlineOk?(m: Method | null): boolean;
+  offlineSplit?: boolean;
   // ---- POS-5 ----
   /** Yöntem → kısayol (F1–F12); verilmezse F8 nakit / F9 kart. */
   confirmPayment?: boolean;
@@ -187,6 +191,8 @@ export function TicketPanel({
   const tableName = tableFooter && ticket?.tableName;
   const showTableName = tableName && title?.startsWith(tableName + ' · ');
   const total = ticket?.total ?? 0;
+  const unverified = awaitingPrices || !!ticket?.localPriceIssue;
+  const estimate = !awaitingPrices && unverified && total > 0 && !ticket?.hubUnpricedLines?.length;
   const tax = ticket?.taxTotal ?? 0;
   // D1-4: yöntemler paketteki (panelde sıralanan) sırayla; D1-10: kısayol tuşları yönteme göre.
   const keys = fKeys ? new Map([...fKeys].map(([k, m]) => [m.id, k])) : methodKeys(methods);
@@ -204,7 +210,7 @@ export function TicketPanel({
   const remaining = ticket ? (typeof ticket.remaining === 'number' ? Math.max(0, ticket.remaining) : Math.max(0, total - paid - pending)) : 0;
   const partlyPaid = paid > 0 || pending > 0;
   // Kalan 0: ödeme alınmış ya da tamamı ikram/indirimli (0 ₺ ile kapanır; yalnız POS-5 sunucusunda).
-  const settled = !!ticket && ticket.status === 'OPEN' && hasLines && remaining === 0 && (partlyPaid || (total === 0 && typeof ticket.remaining === 'number'));
+  const settled = !unverified && !!ticket && ticket.status === 'OPEN' && hasLines && remaining === 0 && (partlyPaid || (total === 0 && typeof ticket.remaining === 'number'));
   const listRef = useRef<HTMLUListElement>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const breakdownId = useId();
@@ -357,9 +363,9 @@ export function TicketPanel({
             <Box>
               <ReceiptLongOutlinedIcon sx={{ fontSize: 36, color: ds.ink3, mb: 0.5 }} />
               <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
-                {hasLines ? (selectedTab === 'basket' ? t('Sepet boş', 'Empty basket') : t('Gönderilmiş ürün yok', 'No sent items')) : t('Adisyon boş', 'Empty ticket')}
+                {awaitingPrices ? t('Bekleyen ürünler fiyat onayından sonra görünür.', 'Pending items will appear after price confirmation.') : hasLines ? (selectedTab === 'basket' ? t('Sepet boş', 'Empty basket') : t('Gönderilmiş ürün yok', 'No sent items')) : t('Adisyon boş', 'Empty ticket')}
               </Typography>
-              {!hasLines && <Typography variant="body2">{t('Ürün ekleyin veya barkod okutun.', 'Add an item or scan a barcode.')}</Typography>}
+              {!hasLines && !awaitingPrices && <Typography variant="body2">{t('Ürün ekleyin veya barkod okutun.', 'Add an item or scan a barcode.')}</Typography>}
             </Box>
           </Box>
         )}
@@ -381,18 +387,18 @@ export function TicketPanel({
         maxHeight: { md: '54%' }, overflowY: 'auto', pt: 1.5, borderTop: '1px dashed '+ds.line2, pb: { xs: 'max(16px, env(safe-area-inset-bottom))', lg: 2.5 } }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ gap: 1, mb: 1.25 }}>
           <ButtonBase onClick={() => setBreakdownOpen(o => !o)} aria-label={t('Toplam dökümü', 'Total breakdown')}
-            aria-expanded={breakdownOpen} aria-controls={breakdownId}
+            disabled={unverified} aria-expanded={!unverified && breakdownOpen} aria-controls={breakdownId}
             sx={{ color: ds.ink, minHeight: 44, gap: 0.5, borderRadius: 1, fontSize: 18, fontWeight: 700, ...ring }}>
-            {t('Toplam', 'Total')}
-            {breakdownOpen ? <ExpandLessIcon fontSize="small" aria-hidden /> : <ExpandMoreIcon fontSize="small" aria-hidden />}
+            {estimate ? t('Tahmini toplam', 'Estimated total') : t('Toplam', 'Total')}
+            {unverified ? null : breakdownOpen ? <ExpandLessIcon fontSize="small" aria-hidden /> : <ExpandMoreIcon fontSize="small" aria-hidden />}
           </ButtonBase>
           <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, color: ds.ink, fontWeight: 800, letterSpacing: '-.045em', fontSize: { xs: 25, md: 29 }, lineHeight: 1.1,
             textAlign: 'right', overflowWrap: 'anywhere', minWidth: 0,
             ...(fmtMoney(total).length > 10 && { fontSize: 'clamp(19px, 7.5cqw, 28px)' }) }}>
-            {fmtMoney(total)}
+            {unverified && !estimate ? '—' : fmtMoney(total)}
           </Typography>
         </Stack>
-        <Box id={breakdownId} hidden={!breakdownOpen} sx={{ mb: 1 }}>
+        <Box id={breakdownId} hidden={unverified || !breakdownOpen} sx={{ mb: 1 }}>
           {ticket && hasAdjustments(ticket) ? <TotalsBreakdown ticket={ticket} /> : (
             <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
               <Typography component="dt" variant="body2">{t('Ara toplam (KDV hariç)', 'Subtotal before VAT')}</Typography>
@@ -409,7 +415,7 @@ export function TicketPanel({
               {pending ? ` · bekleyen ${fmtMoney(pending)}` : ''}
             </Typography>
             <Typography variant="body2" aria-label="Kalan" sx={{ color: remaining ? ds.ink : ds.good, fontWeight: 700 }}>
-              Kalan {fmtMoney(remaining)}
+              Kalan {ticket?.localPriceIssue ? '—' : fmtMoney(remaining)}
             </Typography>
           </Box>
         )}
@@ -418,7 +424,8 @@ export function TicketPanel({
         {canPay && !settled && (!!fastMethods.length || onSplit) && <Stack direction="row" gap={0.75} sx={{ mb: 1, '& .MuiButton-endIcon': { display: 'none' } }}>
           {fastMethods.map(payButton)}
           {onSplit && <Button variant="outlined" color="inherit" startIcon={<CallSplitIcon />} onClick={onSplit}
-            disabled={!ticket?.id || !hasLines || busy || locked || !!offlineHint || !!payBlocked}
+            disabled={!ticket?.id || !hasLines || busy || locked || (!!offlineHint && !offlineSplit) || !!payBlocked}
+            aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
         <Stack direction="row" gap={0.75} sx={{ '& > *':  { flex: 1, minWidth: 0 } }}>

@@ -9,7 +9,9 @@
  * Bellekte bir aynası tutulur: ekran kuyruğu eşzamanlı okur; yazımlar
  * sırayla (tek zincir) IndexedDB'ye gider.
  */
+import { ApiError } from '../../../api/client';
 import type { TicketCommand } from '../../../lib/pos';
+import { paymentPrintMarks, type PendingPaymentPrint } from './tillPrint';
 import type { PosDb } from './idb';
 import type { CashDiffBody } from './sync';
 import type { ConflictInfo } from './rebase';
@@ -86,11 +88,16 @@ export interface OutboxEntry {
    * ile `origin` (asıl cihaz, imza) taşıyarak gönderir.
    */
   relayed?: true;
+  /** Kayıtlı nakdin adisyonu aşan bölümü. İmzalı komut eşitleme için aynen korunur. */
+  hubExcess?: number;
+  hubUnverified?: true;
   origin?: OutboxOrigin;
   /** İkinci kasada: ana kasaya iletim işareti (`relayed` olunca kendi eşitleyicisi göndermez). */
   relay?: OutboxRelay;
   /** Ana kasada: aktarılan gönderimin fiş niyeti ve sonucu. */
   hubPrint?: HubPrintIntent;
+  /** Geç gelen sonucu ilk aktarımdan önce okunacak ödeme fişi veya çekmece. */
+  pendingPaymentPrint?: PendingPaymentPrint[];
   /**
    * §24 ana kasa: işaretsiz kabul edilen ödemenin fiş sonucunu bekleme başlangıcı
    * (bu sürece buluta gitmez; `PAY_MARK_WAIT_MS` dolunca bekleme biter, fişi sunucu basar).
@@ -145,6 +152,8 @@ export interface OutboxRelay {
  * yeniden basılmaz, `unsure` olur ve işaret yazılır (§23.9 "Mutfak fişi").
  */
 export interface HubPrintIntent {
+  /** Yerel baskı sürerken SEND henüz oluşmadı. Yarım kalırsa kayıt bu sırada tamamlanır. */
+  localSend?: boolean;
   state: 'printing' | 'done' | 'unsure';
   /** Basım tam olursa yazılacak işaretler. */
   marks: string[];
@@ -222,6 +231,15 @@ export function movedFromHub(e: Pick<OutboxEntry, 'relay' | 'noRelay'>): Partial
   return e.relay?.maybeRelayed || e.relay?.relayState === 'relayed' || e.noRelay ? { relay: undefined, noRelay: true } : {};
 }
 
+/** İlk gönderimde kesinleştir. Tekrar aynı içerikle gitmeli. */
+export function resolvePaymentPrint(e: OutboxEntry, store?: Pick<Storage, 'getItem' | 'setItem'>) {
+  const jobs = e.pendingPaymentPrint;
+  const cmd = e.cmd;
+  if (!jobs?.length || cmd?.type !== 'PAY' || !cmd.localPrinted || e.maybeSent || e.relay?.maybeRelayed) return {};
+  const localPrinted = paymentPrintMarks(cmd.localPrinted, jobs, store);
+  return { cmd: { ...cmd, localPrinted }, pendingPaymentPrint: undefined };
+}
+
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
 
 export class OutboxFullError extends Error {
@@ -234,6 +252,15 @@ export class OutboxFullError extends Error {
 
 const TMP = /^tmp-/;
 export const isTmpLine = (id: string | undefined | null): id is string => !!id && TMP.test(id);
+
+/** Yalnız adisyona yansıyan tutar. Alınan nakit ve imza kuyrukta aynen kalır. */
+export function ticketCommand(e: Pick<OutboxEntry, 'cmd' | 'hubExcess'>): TicketCommand | undefined {
+  const cmd = e.cmd;
+  if (cmd?.type !== 'PAY' || !e.hubExcess) return cmd;
+  const amount = (cmd.amount ?? 0) - e.hubExcess;
+  if (amount <= 0) return undefined;
+  return { ...cmd, amount, ...(cmd.tendered != null ? { tendered: cmd.tendered - e.hubExcess } : {}) };
+}
 
 /** Komutun hedef kalemi (varsa). */
 export function cmdLineId(cmd: TicketCommand | undefined): string | undefined {
@@ -255,7 +282,7 @@ export class Outbox {
   private snapshot: OutboxEntry[] = [];
   readonly ready: Promise<void>;
 
-  constructor(private readonly db: PosDb) {
+  constructor(private readonly db: PosDb, private readonly alias: (id: string) => string = id => id) {
     this.ready = this.db
       .getAll<OutboxEntry>('outbox')
       .then((rows) => {
@@ -315,13 +342,34 @@ export class Outbox {
     return run;
   }
 
+  private checkPayments(ticketId: string, rows: Omit<OutboxEntry, 'seq'>[]) {
+    const ticket = this.alias(ticketId);
+    const isPayment = (e: Omit<OutboxEntry, 'seq'>) => e.cmd?.type === 'PAY' && this.alias(e.ticketId) === ticket;
+    const known = new Set(this.list.filter(isPayment).map(e => e.opId));
+    const stored = rows.filter(isPayment);
+    if (stored.length !== known.size || stored.some(e => !known.has(e.opId))) {
+      throw new ApiError(409, 'Bu adisyonun ödemesi başka sekmede değişti. Para almadan önce kasayı yenileyip kalan tutarı kontrol edin.', 'POS_PAY_CHANGED');
+    }
+  }
+
+  /** Fiziksel baskıdan önce de kontrol et. Son söz ekleme anındaki disk kaydında. */
+  async verifyPayments(ticketId: string) {
+    await this.ready;
+    await this.flush();
+    this.checkPayments(ticketId, await this.db.getAll<OutboxEntry>('outbox'));
+  }
+
   /** Kuyruğa yazar (kalıcı). Kuyruk doluysa `OutboxFullError`. */
   add(entry: NewOutboxEntry): Promise<OutboxEntry> {
     return this.serial(async () => {
       await this.ready;
       if (this.list.length >= OUTBOX_LIMIT) throw new OutboxFullError();
       const value = { ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 } as Omit<OutboxEntry, 'seq'>;
-      const seq = (await this.db.put('outbox', value)) as number;
+      // Başka kasadan aktarılan tahsilat zaten gerçekleşmiştir. O kaydı
+      // kaybetme. Burada yalnız bu ekrandaki yeni tahsilatı denetle.
+      const seq = (entry.cmd?.type === 'PAY' && !entry.relayed
+        ? await this.db.put('outbox', value, undefined, rows => this.checkPayments(entry.ticketId, rows))
+        : await this.db.put('outbox', value)) as number;
       const stored = { ...value, seq } as OutboxEntry;
       this.list = [...this.list, stored].sort((a, b) => a.seq - b.seq);
       this.emit();

@@ -34,7 +34,7 @@ export interface PosDb {
   /** Anahtar sırasıyla bütün kayıtlar. */
   getAll<T>(store: StoreName): Promise<T[]>;
   /** Kendiliğinden artan depolarda (`outbox`, `synclog`) anahtar kayıttadır; diğerlerinde `key` verilir. */
-  put<T>(store: StoreName, value: T, key?: IDBValidKey): Promise<IDBValidKey>;
+  put<T>(store: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void): Promise<IDBValidKey>;
   delete(store: StoreName, key: IDBValidKey | IDBValidKey[]): Promise<void>;
   /**
    * Kendiliğinden artan depoda kaydı yalnız hâlâ duruyorsa yazar (aynı işlemde
@@ -74,7 +74,8 @@ export function memoryDb(): PosDb {
     async getAll<T>(s: StoreName) {
       return [...m(s).entries()].sort(([a], [b]) => compareKeys(a, b)).map(([, v]) => clone(v as T));
     },
-    async put<T>(s: StoreName, value: T, key?: IDBValidKey) {
+    async put<T>(s: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void) {
+      if (check) check(clone([...m(s).values()]) as T[]);
       const field = AUTO_KEY[s];
       let k = key;
       let stored: unknown = value;
@@ -227,16 +228,36 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       if (fallback) return fallback.getAll<T>(s);
       return ((await withStore<T[]>(s, 'readonly', (st) => st.getAll() as IDBRequest<T[]>)) ?? []) as T[];
     },
-    async put<T>(s: StoreName, value: T, key?: IDBValidKey) {
+    async put<T>(s: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void) {
       await ready;
-      if (fallback) return fallback.put(s, value, key);
+      if (fallback) return fallback.put(s, value, key, check);
       const field = AUTO_KEY[s];
       const v = field && (value as Record<string, unknown>)[field] === undefined ? (() => {
         const copy = { ...(value as object) } as Record<string, unknown>;
         delete copy[field];
         return copy;
       })() : value;
-      return (await withStore<IDBValidKey>(s, 'readwrite', (st) => (field ? st.put(v) : st.put(v, key)))) as IDBValidKey;
+      if (!check) return (await withStore<IDBValidKey>(s, 'readwrite', (st) => (field ? st.put(v) : st.put(v, key)))) as IDBValidKey;
+      // Okuma ve ekleme aynı yazma işleminde. Başka sekme araya girip
+      // aynı bakiye üzerinden ikinci bir ödeme ekleyemez.
+      const tx = transaction(s, 'readwrite');
+      const done = txDone(tx);
+      const store = tx.objectStore(s);
+      const rows = store.getAll();
+      let failure: unknown;
+      let saved!: IDBValidKey;
+      rows.onsuccess = () => {
+        try {
+          check(rows.result as T[]);
+          const write = field ? store.put(v) : store.put(v, key);
+          write.onsuccess = () => { saved = write.result; };
+        } catch (err) {
+          failure = err;
+          tx.abort();
+        }
+      };
+      await done.catch(err => { throw failure ?? err; });
+      return saved;
     },
     async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
       await ready;

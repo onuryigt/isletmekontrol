@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
+import { t } from '../../i18n';
 import type { Ticket } from '../../lib/pos';
 import type { TicketLock } from '../../lib/posFloor';
 import type { LiveHub } from './floorHooks';
@@ -38,6 +39,53 @@ export function lockedReason(err: unknown): ReadOnlyReason | null {
   return { kind: 'locked', name: lock?.name ?? null, terminalName: lock?.terminalName ?? null };
 }
 
+// Kilidi bırakmak aynı zamanda mutfağa gönderir. Eski ekran, aynı masanın
+// yeni düzenleme oturumunu yanlışlıkla kapatmamalı.
+type Editor = {
+  key: string;
+  id: string;
+  active: boolean;
+  needsRelease: boolean;
+  pending: Set<Promise<unknown>>;
+  sendingAfter?: number;
+  phase: 'editing' | 'sending' | 'released';
+};
+const editors = new Map<string, Editor>();
+const closing = new Map<string, Promise<unknown>>();
+
+// Ağda takılı kalan bir yenileme satış ekranını süresiz bekletmesin.
+async function waitForLock(editor: Editor) {
+  const pending = [...editor.pending];
+  const previous = closing.get(editor.key);
+  if (previous) pending.push(previous);
+  const delay = new Promise(resolve => setTimeout(resolve, 500));
+  if (!pending.length) return delay;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.all([delay, ...pending.map(task => task.catch(() => undefined))]),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new ApiError(0, t('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'))), LEASE_RENEW_MS * 2);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function unlock(api: PosApi, editor: Editor) {
+  const task = api.unlock(editor.id);
+  closing.set(editor.key, task);
+  try { return await task; }
+  finally { if (closing.get(editor.key) === task) closing.delete(editor.key); }
+}
+
+function finishExit(api: PosApi, editor: Editor, offline: boolean) {
+  if (editor.active || editor.pending.size || editors.get(editor.key) !== editor) return;
+  editors.delete(editor.key);
+  if (editor.needsRelease && !offline) void unlock(api, editor).catch(() => undefined);
+}
+
 export function useLease(
   api: PosApi,
   ticket: Ticket | null,
@@ -49,8 +97,7 @@ export function useLease(
   const id = ticket && ticket.status === 'OPEN' ? ticket.id : null;
   const optsRef = useRef(opts);
   optsRef.current = opts;
-  const releasing = useRef<number | null>(null);
-  const released = useRef(false);
+  const current = useRef<Editor | null>(null);
   const generation = useRef(0);
   const acquiring = useRef<number | undefined>(undefined);
   const held = useRef<string | null>(null);
@@ -63,13 +110,29 @@ export function useLease(
 
   const acquire = useCallback(
     async (ticketId: string, takeover = false) => {
-      if (releasing.current !== null || offlineRef.current) return false;
-      released.current = false;
+      const editor = current.current;
+      if (!editor || editor.id !== ticketId || editor.phase !== 'editing' || offlineRef.current) return false;
       const request = ++generation.current;
       acquiring.current = request;
+      let task: ReturnType<PosApi['lock']> | undefined;
       try {
-        const res = await api.lock(ticketId, takeover);
-        if (request !== generation.current) return false;
+        const previous = closing.get(editor.key);
+        if (previous) {
+          await previous.catch(() => undefined);
+          if (request !== generation.current || offlineRef.current) return false;
+        }
+        task = api.lock(ticketId, takeover);
+        editor.pending.add(task);
+        const res = await task;
+        if (!editor.active) {
+          editor.needsRelease = true;
+          return false;
+        }
+        if (request !== generation.current) {
+          // Gönderim önceki yenilemenin yanıtını beklerken çıkış olursa kilit yine bırakılmalı.
+          if (editor.sendingAfter === request && request + 1 === generation.current) held.current = ticketId;
+          return false;
+        }
         held.current = ticketId;
         setReadOnly(null);
         optsRef.current.onTicket(res.ticket);
@@ -89,6 +152,8 @@ export function useLease(
         if (takeover) throw err;
         return false;
       } finally {
+        if (task) editor.pending.delete(task);
+        finishExit(api, editor, offlineRef.current);
         if (acquiring.current === request) acquiring.current = undefined;
       }
     },
@@ -97,30 +162,35 @@ export function useLease(
 
   // Adisyon değişince kira al; çıkınca bırak.
   useEffect(() => {
-    releasing.current = null;
-    released.current = false;
     if (!id) return;
+    const editor: Editor = {
+      key: JSON.stringify([opts.terminalId, id]), id, active: true,
+      needsRelease: false, pending: new Set(), phase: 'editing',
+    };
+    current.current = editor;
+    editors.set(editor.key, editor);
     setReadOnly(null);
     void acquire(id);
     const renew = setInterval(() => {
-      if (!released.current && !readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
+      if (!readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
     }, optsRef.current.renewMs ?? LEASE_RENEW_MS);
     return () => {
       generation.current++;
       clearInterval(renew);
-      if (held.current === id) {
-        held.current = null;
-        if (!offlineRef.current) void api.unlock(id).catch(() => undefined);
-      }
+      editor.active = false;
+      current.current = null;
+      if (held.current === id) editor.needsRelease = true;
+      held.current = null;
+      finishExit(api, editor, offlineRef.current);
     };
-  }, [id, api, acquire]);
+  }, [id, api, acquire, opts.terminalId]);
 
   // POS-10a: bağlantı geri geldi: kira hemen yeniden alınır (yerelde tutulan kira sunucuda düşmüş olabilir).
   const prevConn = useRef(connState);
   useEffect(() => {
     const was = prevConn.current;
     prevConn.current = connState;
-    if (id && !released.current && was === 'offline' && connState && connState !== 'offline') void acquire(id);
+    if (id && !readOnlyRef.current && was === 'offline' && connState && connState !== 'offline') void acquire(id);
   }, [connState, id, acquire]);
 
   // Devralındı: salt okunura düş.
@@ -159,41 +229,51 @@ export function useLease(
 
   // Son komutun ardından yenilemeyi durdur. Eski kilit yanıtı yeni oturuma taşınmaz.
   const sendOrder = useCallback(async (ticketId: string) => {
-    if (releasing.current !== null || released.current || id !== ticketId) throw new Error('Adisyon kilidi değişti.');
+    const editor = current.current;
+    if (!editor || editor.id !== ticketId || editor.phase !== 'editing') throw new ApiError(409, 'Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'POS_LEASE_CHANGED');
+    editor.phase = 'sending';
+    editor.sendingAfter = acquiring.current;
     const request = ++generation.current;
-    releasing.current = request;
+
     try {
-      await new Promise(resolve => setTimeout(resolve, 500));
-      if (request !== generation.current) throw new Error('Adisyon kilidi değişti.');
-      // İstek sürerken ekran kapanabilir. Temizlik aynı kilidi ikinci kez bırakmasın.
-      const owned = held.current === ticketId;
-      if (owned) held.current = null;
-      let saved;
-      try {
-        saved = await api.unlock(ticketId);
-        if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
-      } catch (err) {
-        if (owned && request === generation.current) held.current = ticketId;
+      // Yenileme ağda bekliyorsa, bırakma isteğinin önüne geçmesine izin verme.
+      await waitForLock(editor);
+      if (request !== generation.current || current.current !== editor) throw new ApiError(409, 'Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'POS_LEASE_CHANGED');
+      // Yanıt beklerken ekran kapanırsa temizleme ikinci bir istek yollamasın.
+      const beforeRelease = held.current;
+      held.current = null;
+      const saved = await unlock(api, editor).catch(err => {
+        // Yenilemeden önce çıkılırsa bu ekranın kendi kilidini bırakabilmesini sağla.
+        // Devralınmış ya da değişmiş bir oturumun kilidine dokunma.
+        if (current.current === editor && generation.current === request && !lockedReason(err)) {
+          held.current = beforeRelease;
+        }
         throw err;
-      }
-      // Masalara dönerken çalışan zamanlayıcı eski adisyonu yeniden kilitlemesin.
-      // "Satışta kal" akışında retry() açıkça yeni bir kira başlatır.
-      if (request === generation.current) released.current = true;
+      });
+      if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
+      if (current.current !== editor || request !== generation.current) throw new ApiError(409, 'Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'POS_LEASE_CHANGED');
+      editor.phase = 'released';
       return saved.ticket;
-    } finally {
-      if (releasing.current === request) releasing.current = null;
+    } catch (err) {
+      editor.phase = 'editing';
+      throw err;
     }
   }, [api, id]);
+
+  // Aynı masada kalındığında satış ekranı açıkça yeni bir düzenleme başlatır.
+  const retry = useCallback(() => {
+    const editor = current.current;
+    if (!id || editor?.id !== id || editor.phase === 'sending') return Promise.resolve(false);
+    editor.phase = 'editing';
+    return acquire(id);
+  }, [id, acquire]);
 
   const release = useCallback(async () => {
     if (held.current) await sendOrder(held.current);
   }, [sendOrder]);
 
-  // Başka hesaba geçiş sonuçlanmadıysa yalnız bizim bıraktığımız kilidi iste.
-  // Bir başka terminalin devraldığı hesabı zorla geri alma.
   const restoreReleased = useCallback(() => {
-    if (id && released.current && !readOnlyRef.current && !offlineRef.current) void acquire(id);
-  }, [acquire, id]);
-
-  return { restoreReleased, sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
+    if (current.current?.phase === 'released' && !readOnlyRef.current) void retry();
+  }, [retry]);
+  return { restoreReleased, sendOrder, readOnly, takingOver, takeover, markLocked, release, retry, local: !!id && !!off?.offline };
 }

@@ -6,7 +6,7 @@
  * yanlış tipte alan `HUB_BAD_REQUEST` ile reddedilir. Yerel ağdan gelen gövde
  * imzalı olsa da (imza C# tarafında denetlenir) içerik burada ayrıca denetlenir.
  */
-import type { TicketCommand } from '../../../../lib/pos';
+import type { LineDiscount, Ticket, TicketCommand } from '../../../../lib/pos';
 import type { LineBase, NewOutboxEntry, OpenSpec } from '../outbox';
 import { QUEUEABLE_COMMANDS } from '../rebase';
 
@@ -187,7 +187,17 @@ export interface CommandRequest extends HubEnvelope {
   entry: HubEntry;
 }
 
+export type HubDiscount = Pick<LineDiscount, 'type' | 'value' | 'amount' | 'maxAmount' | 'name'>;
+
 export interface HubLine {
+  /** Birleşen eklemelerin kaynağı. Gönderen cihaz kendi adedini ikinci kez eklemez. */
+  mergedAdds?: { opId: string; quantity: number }[];
+  taxParts?: { unit: number; rate: number }[];
+  /** Kalem indirimi, kampanya ve ikram sonrası, adisyon indirimi öncesi. */
+  net?: number;
+  discount?: HubDiscount | null;
+  treat?: true;
+  promo?: number;
   id: string;
   name: string;
   quantity: number;
@@ -212,6 +222,20 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  orderType?: string;
+  manualPromotion?: true;
+  /** Yoksa ana kasanın net tutarı doğrulanamamıştır. */
+  net?: number;
+  remaining?: number;
+  priceIncomplete?: true;
+  subtotal?: number;
+  discountTotal?: number;
+  treatTotal?: number;
+  discount?: HubDiscount | null;
+  promoTotal?: number;
+  serviceCharge?: Ticket['serviceCharge'];
+  guestCount?: number | null;
+  taxTotal?: number;
   id: string;
   tableId: string | null;
   label: string;
@@ -224,6 +248,8 @@ export interface HubTicket {
   paid?: number;
   /** `paid` içindeki kuyruk ödemeleri (`opId` → tutar): cihaz kendi ödemesini iki kez saymasın. */
   paidOps?: Record<string, number>;
+  /** Birleşen satıra kesin adet verildi veya satır silindi. Bu eklemeyi yeniden uygulama. */
+  adjustedAdds?: string[];
   lockedBy: HubLease | null;
 }
 
@@ -232,6 +258,11 @@ export interface CommandResponse extends HubEnvelope {
   result: 'accepted' | 'duplicate' | 'rejected';
   code?: HubRejectCode;
   message?: string;
+  /** PAY_BUSY: ana kasa kendi tahsilatını sürdürüyor, ikinci kasa uyarıyı atlayamaz. */
+  paymentInProgress?: true;
+  paymentTerminal?: string;
+  paymentUncertain?: true;
+  pendingAmount?: number;
   /** Ana kasanın verdiği geçici numara (OPEN). */
   tempNumber?: number;
   /** TABLE_BUSY: masadaki adisyon. */
@@ -371,9 +402,12 @@ function command(v: unknown, where: string): TicketCommand {
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
     if (typeof o.amount !== 'number' || !(o.amount > 0) || !relayablePay(o)) throw new Bad('HUB_BAD_REQUEST', `${where}: yalnız tutarla nakit ödeme`);
+    // Mutfağa henüz gönderilmemiş ürünleri kasa, kapanış sırasında
+    // mutfak fişiyle birlikte basabilir. SEND yine yalnız mutfak içindir.
     const marks = o.localPrinted;
-    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !PAY_MARK.test(m)))) {
-      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş/çekmece işareti listesi bekleniyor`);
+    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS ||
+      marks.some(m => typeof m !== 'string' || (!PAY_MARK.test(m) && !KITCHEN_MARK.test(m))))) {
+      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş, mutfak veya çekmece işaretleri bekleniyor`);
     }
     return o as unknown as TicketCommand;
   }

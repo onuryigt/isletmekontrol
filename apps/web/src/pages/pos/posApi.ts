@@ -251,6 +251,13 @@ export function classifyPosError(err: unknown): PosErrorKind {
   return 'other';
 }
 
+/** Yalnız okuma için. Geçit bir yazma isteğini sunucuya iletmiş olabilir. */
+export function canReadSnapshot(err: unknown): boolean {
+  if (classifyPosError(err) === 'network') return true;
+  return err instanceof ApiError && (err.status === 502 || err.status === 503 || err.status === 504) &&
+    (!err.code || ['BAD_GATEWAY', 'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT'].includes(err.code));
+}
+
 /** Aynı `clientOpId` ile yeniden denenebilir mi (sunucuya ulaşılamadı ya da geçici sunucu hatası). */
 export function isRetryable(err: unknown): boolean {
   if (err instanceof ApiError) return err.status === 0 || err.status >= 500;

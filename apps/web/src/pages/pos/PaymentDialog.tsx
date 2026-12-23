@@ -155,7 +155,15 @@ export function PaymentDialog({
       slotProps={{ paper: { sx: { m: { xs: 1, sm: 3 }, width: 'calc(100% - 16px)', maxHeight: 'calc(100% - 16px)' } }, transition: { onEntered: () => { if (!cash || !touchKeyboardDevice()) (cashRef.current ?? confirmRef.current)?.focus(); } } }}
     >
       {s && method && (
-        <Box component="form" onSubmit={submit} noValidate sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Box component="form" onSubmit={submit} noValidate
+          onKeyDownCapture={(e) => {
+            // Pencereyi açan Enter basılı kalırsa ikinci bir onay saymayın.
+            if (e.key === 'Enter' && e.repeat) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+          sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <DialogTitle id="pos-pay-title" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
             {method.name} ile ödeme
           </DialogTitle>
@@ -269,7 +277,7 @@ export function PaymentDialog({
               </Alert>
             )}
 
-            {!!error && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
+            {!!error && s.mode !== 'SPLIT' && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
               // §24: bilgi, engel değil: kasiyer önce öteki kasaya sorar, gerekirse yine de alır.
               <Alert
                 severity="warning"
@@ -313,6 +321,17 @@ export function PaymentDialog({
   );
 }
 
+
+// Kısa ekranda uyarıların, para üstünün ve yeni satışın birlikte görünmesi gerekir.
+const shortScreen = '@media (max-height: 680px)';
+const paidWarningSx = {
+  textAlign: 'left', fontSize: 16, overflowWrap: 'anywhere',
+  [shortScreen]: { px: 1.5, py: 0, fontSize: 15, '& .MuiAlert-message': { py: 0.75 } },
+};
+function focusWithoutScroll(button: HTMLButtonElement | null) {
+  button?.focus({ preventScroll: true });
+}
+
 /**
  * Ödeme alındı: fiş no, tutar ve para üstü çok büyük; Enter ile yeni satış.
  * POS-5: bütün ödemeler (yöntem, tutar, bahşiş, alınan), bahşiş toplamı;
@@ -323,36 +342,42 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
   const change = lastChange(ticket);
+  const changeLabel = fmtMoney(change);
+  // 640 px iç genişlikten veya dar ekranda kalan alandan kartın iki kenarını düş.
+  const changeSize = `calc((min(100vw - 48px, 640px) - 34px) / ${changeLabel.length * 0.68})`;
   const zero = ticket?.total === 0 && !ticket.paidTotal;
   const tipTotal = ticket?.tipTotal ?? 0;
   return (
     <Dialog open={!!ticket} fullScreen onClose={onNew} aria-labelledby="pos-paid-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
       {ticket && (
-        <Box sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: 3, textAlign: 'center' }}>
-          <Stack alignItems="center" spacing={1.5} sx={{ maxWidth: 640, width: '100%' }}>
-            <CheckCircleRoundedIcon sx={{ fontSize: 72, color: ds.good }} />
-            <Typography id="pos-paid-title" variant="h4" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
+        <Box sx={{ minHeight: '100%', flexShrink: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', p: 3, textAlign: 'center', [shortScreen]: { p: 1.5 } }}>
+          <Stack alignItems="center" sx={{ gap: 1.5, maxWidth: 640, width: '100%', [shortScreen]: { gap: 1 } }}>
+            <CheckCircleRoundedIcon sx={{ fontSize: 72, color: ds.good, [shortScreen]: { display: 'none' } }} />
+            <Typography id="pos-paid-title" variant="h4" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, [shortScreen]: { fontSize: 24 } }}>
               {zero ? (ticket.treatTotal ? 'İkramla kapatıldı' : 'Adisyon kapatıldı') : 'Ödeme alındı'}
             </Typography>
             {ticket.queuedClose && (
-              <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={{ textAlign: 'left', fontSize: 16 }}>
-                <b>Kapandı (kuyrukta).</b> Ödeme bu cihazda kayıtlı; bağlantı gelince sunucuya gönderilir, fiş o zaman basılır. Adisyon açık listelerden çıktı.
+              <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={paidWarningSx}>
+                <b>Kapandı (kuyrukta).</b> Ödeme bu cihazda kayıtlı. Bağlantı gelince sunucuya gönderilecek.
               </Alert>
             )}
-            <Typography color="text.secondary" sx={{ fontSize: 18 }}>
+            {ticket.localPrintWarning && (
+              <Alert severity="warning" sx={paidWarningSx}>{ticket.localPrintWarning}</Alert>
+            )}
+            <Typography color="text.secondary" sx={{ fontSize: 18, [shortScreen]: { fontSize: 16 } }}>
               Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total)}
               {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ödeme` : ''}
               {payments.length === 1 && payment?.tendered ? ` · Alınan ${fmtMoney(payment.tendered)}` : ''}
               {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal)}` : ''}
             </Typography>
-            {!zero && <Box sx={{ mt: 2, px: { xs: 3, sm: 6 }, py: 3, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
+            {!zero && <Box sx={{ maxWidth: '100%', px: 2, py: 3, [shortScreen]: { py: 1 }, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
               <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>PARA ÜSTÜ</Typography>
-              <Typography aria-label="Verilecek para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 64, sm: 96 }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
-                {fmtMoney(change)}
+              <Typography aria-label="Verilecek para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: `min(64px, ${changeSize})`, sm: `min(96px, ${changeSize})` }, [shortScreen]: { fontSize: `min(48px, ${changeSize})` }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
+                {changeLabel}
               </Typography>
             </Box>}
             {payments.length > 1 && (
-              <Box component="ul" aria-label="Ödemeler" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1, width: '100%', maxWidth: 420, textAlign: 'left' }}>
+              <Box component="ul" aria-label="Ödemeler" sx={{ listStyle: 'none', p: 0, m: 0, width: '100%', maxWidth: 420, textAlign: 'left' }}>
                 {payments.map((p) => (
                   <Box component="li" key={p.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: 0.5, borderBottom: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
                     <span>
@@ -370,8 +395,8 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
                 ))}
               </Box>
             )}
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 3 }}>
-              <Button variant="contained" size="large" onClick={onNew} autoFocus aria-keyshortcuts="Enter" sx={{ minWidth: 260, minHeight: 60, fontSize: 18, fontWeight: 700 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <Button variant="contained" size="large" onClick={onNew} ref={focusWithoutScroll} aria-keyshortcuts="Enter" sx={{ minWidth: 260, minHeight: 60, fontSize: 18, fontWeight: 700 }}>
                 Yeni satış
                 <Kbd sx={{ ml: 1.5, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>

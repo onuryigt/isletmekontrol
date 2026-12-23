@@ -15,20 +15,20 @@ import { errorText } from '../../components/common';
 import { Box } from '@mui/material';
 import { useDs } from '../../design/ds';
 import type { StaffSession, TerminalHome, Ticket } from '../../lib/pos';
-import { readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
+import { readCachedPackage } from '../../lib/posTerminal';
 import { canTakePayment, canSell, type FloorArea, type FloorTable, type FloorTicket, tableState } from '../../lib/posFloor';
 import { type LiveHub, useFloor, useTerminalSettings } from './floorHooks';
 import { KitchenEvents } from './kds/TerminalKitchen';
 import { useFloorMoves } from './FloorMoves';
 import { FloorScreen, PendingTickets } from './FloorScreen';
 import { useTerminalOps } from './opsHooks';
-import { useIdleHold, useIdleLock } from './hooks';
+import { useIdleHold, useIdleLock, useTerminalMenus } from './hooks';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { withLocalTickets } from './offline/localFloor';
 import { withHubTickets } from './offline/hub/adapt';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
-import { classifyPosError, newOpId, type PosApi } from './posApi';
+import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
@@ -38,6 +38,8 @@ import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
+import { InterruptedPayment } from './payment/InterruptedPayment';
+import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
 import { ClosedTicketAction, type ClosedAction } from './payment/usePayments';
@@ -45,7 +47,7 @@ import { HistoryScreen } from './HistoryScreen';
 import { OskProvider } from './OnScreenKeyboard';
 import { type PosShell, PosShellContext, shellNav } from './PosShell';
 
-type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number };
+type View = { kind: 'floor' } | { kind: 'sale'; ticket: Ticket | null; key: number; freshQuick?: boolean };
 
 let viewSeq = 0;
 
@@ -97,8 +99,7 @@ export function TerminalApp({
   const setCanTest = off.setCanTest;
   useEffect(() => {
     rt.setStaff({ membershipId: session.staff.membershipId, name: session.staff.name });
-    // Deneme kipi yöneticiye (onay yetkisi olan) açık; işlem ayarı hiç alınamadıysa herkese.
-    void rt.snapshots.load('ops').then((o) => setCanTest(o ? !!o.can.approve : true));
+    return () => setCanTest(false);
   }, [rt, session.staff.membershipId, session.staff.name, setCanTest]);
 
   // D1-14 (kuyruk kısmı): kuyruktaki işlem gönderilirken hareketsizlik kilidi bekler. Kesikte kuyruk
@@ -107,22 +108,8 @@ export function TerminalApp({
   useIdleLock(onLock, idleMs ?? settings.autoLockSec * 1000, true);
   useIdleHold(off.pending > 0 && off.conn.state !== 'offline');
 
-  // POS-10a: satış paketi cihazda yoksa açılışta (masa planındayken de) bir kez indirilir; yoksa
-  // satış ekranı hiç açılmadan kesinti başlarsa çevrimdışı katalog boş kalır (§5 anlık görüntüler).
-  useEffect(() => {
-    let stopped = false;
-    const warm = (channel: 'TAKEAWAY' | 'DINE_IN') => {
-      if (readCachedPackage(home.terminal.id, channel)) return;
-      const request = channel === 'DINE_IN' ? api.delivery.menu(channel) : api.menu();
-      void request.then(p => {
-        if (!stopped && p?.terminal?.id === home.terminal.id && Array.isArray(p.items) &&
-            !readCachedPackage(home.terminal.id, channel)) writeCachedPackage(p, channel);
-      }, () => undefined);
-    };
-    warm('TAKEAWAY');
-    if (tableSales) warm('DINE_IN');
-    return () => { stopped = true; };
-  }, [api, home.terminal.id, tableSales]);
+  // Masa planı kapalı bir kasa da bekleyen masa adisyonunu açabilir.
+  const menus = useTerminalMenus(api, home.terminal.id, live, sells, online, fatal);
 
   const [route] = useState(() => new URLSearchParams(window.location.search).get('ekran'));
   const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || route === 'masalar' || (settings.startPage === 'TABLES' && !(route === 'hizli' && settings.quickSales))) ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));
@@ -153,7 +140,7 @@ export function TerminalApp({
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, historyOpen || (tableSales && view.kind === 'floor'));
+  const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
@@ -169,7 +156,7 @@ export function TerminalApp({
     setView({ kind: 'floor' });
     void floor.refresh();
   }, [floor]);
-  const goQuick = useCallback(() => setView({ kind: 'sale', ticket: null, key: ++viewSeq }), []);
+  const goQuick = useCallback(() => setView({ kind: 'sale', ticket: null, freshQuick: true, key: ++viewSeq }), []);
 
   /** POS-10a: kesikken son bilinen hal (ya da kuyruktaki yerel adisyon). */
   const lastKnown = useCallback(
@@ -196,7 +183,7 @@ export function TerminalApp({
         setView({ kind: 'sale', ticket: fresh, key: ++viewSeq });
       } catch (err) {
         if (onFatal(err)) return;
-        if (classifyPosError(err) === 'network') {
+        if (canReadSnapshot(err)) {
           const known = await lastKnown(t.id);
           if (known) {
             setView({ kind: 'sale', ticket: known, key: ++viewSeq });
@@ -408,6 +395,7 @@ export function TerminalApp({
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
+      <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
       {drawerView && <Drawer initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: theme => theme.zIndex.modal - 1, top: 'var(--rp-demo-height, 0px)', right: 0 }} onClose={() => setStartShift(false)}
@@ -416,7 +404,7 @@ export function TerminalApp({
       </Alert>}
       <ServiceNotices api={api} onFatal={onFatal} watchMarketplace={online && settings.marketplaceWatch}>
       {view.kind === 'floor' ? (
-        <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+        <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: opsState.canRetry ? 'auto auto minmax(0,1fr) auto' : 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
             branchName={home.terminal.branchName}
             terminalName={home.terminal.name}
@@ -433,6 +421,7 @@ export function TerminalApp({
             onStockOut={cfg.can?.stockOut ? () => setStockOpen(true) : undefined}
             connection={<ConnectionIndicator />}
           />
+          {opsState.canRetry && <OpsRetry refresh={opsState.refresh} />}
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
               floor={floorView}
@@ -460,7 +449,7 @@ export function TerminalApp({
           <TerminalTools initialTool={firstTool.current} onFloor={goFloor} onPendingTickets={setPendingTickets} api={api} live={live} onFatal={onFatal} />
         </Box>
       ) : (
-        <SaleScreen initialTool={firstTool.current}
+        <SaleScreen menus={menus} initialTool={firstTool.current}
           onOccupied={setOccupied}
           key={view.key}
           api={api}
@@ -473,6 +462,7 @@ export function TerminalApp({
           live={live}
           staff={home.staff}
           initialTicket={view.ticket}
+          freshQuick={view.freshQuick}
           onFloor={tableSales ? goFloor : undefined}
         />
       )}
@@ -491,7 +481,7 @@ export function TerminalApp({
           onSubmit={(v) => void createTicket(opening.table, v)}
         />
       )}
-      {stockOpen && view.kind === 'floor' && cfg.can?.stockOut && <FloorStockOut api={api} live={live} terminalId={home.terminal.id} onFatal={onFatal} onClose={() => setStockOpen(false)} />}
+      {stockOpen && view.kind === 'floor' && cfg.can?.stockOut && <FloorStockOut api={api} menu={menus.quick} onFatal={onFatal} onClose={() => setStockOpen(false)} />}
       {chooser && (
         <TicketChooser
           open
