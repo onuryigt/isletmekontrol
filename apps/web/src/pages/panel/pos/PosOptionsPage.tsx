@@ -953,9 +953,9 @@ function NoteRow({ note, handle, rowProps, onArchive, busy, scope, onScope }: { 
           </Box>
         </Box>
       ) : (
-        <Stack direction="row" alignItems="center" spacing={1}>
+        <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap={{ xs: 'wrap', sm: 'nowrap' }}>
           {handle}
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box sx={{ flex: { xs: '1 1 calc(100% - 56px)', sm: 1 }, minWidth: 0 }}>
             <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
               {note.text}
             </Typography>

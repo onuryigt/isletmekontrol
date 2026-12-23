@@ -612,7 +612,7 @@ export function EAdisyonButton({ rows, selected = [], onDone, disabled, onMixedC
             onChange={(e) => setCompanyCode(e.target.value)}
             error={codeError}
             helperText={codeError ? translate('En çok 4 harf ya da rakam.') : undefined}
-            sx={{ width: 130 }}
+            sx={{ width: 160 }}
             slotProps={{ htmlInput: { maxLength: 4 } }}
           />
           <Button

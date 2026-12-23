@@ -39,8 +39,8 @@ export function PaymentsTab({ id }: PersonTabProps) {
           </Grid>
         </Grid>
       )}
-      <Stack direction="row" spacing={1} sx={{ mb: 2 }} alignItems="center">
-        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} alignItems="center">
+        <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 240px' }}>
           {t('Bu kişiye yazılan hak edişler ve yapılan ödemeler.')}
         </Typography>
         <Button size="small" component={RouterLink} to={`${PAYMENTS_PATH}?kisi=${id}`}>

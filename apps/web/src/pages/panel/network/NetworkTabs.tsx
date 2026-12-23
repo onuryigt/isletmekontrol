@@ -265,7 +265,7 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
 
 function RegionLine({ r, canEdit, onEdit, onArchive }: { r: NetworkOverview['regions'][number]; canEdit: boolean; onEdit(): void; onArchive(): void }) {
   return (
-    <Stack direction="row" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
+    <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{ py: 0.5 }}>
       <Typography fontWeight={r.parentId ? 400 : 600}>{r.name}</Typography>
       {r.code && <Chip size="small" label={r.code} />}
       <Typography variant="body2" color="text.secondary">{translate('{n} şube', { n: r.branchCount })}{r.managerName ? ` · ${r.managerName}` : ''}</Typography>
@@ -370,12 +370,12 @@ function ProjectCard({ p }: { p: OpeningProject }) {
         </Box>
       ))}
       {p.canEdit && p.status === 'ACTIVE' && (
-        <Stack component="form" direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ mt: 2 }} onSubmit={(e: FormEvent) => {
+        <Stack component="form" direction={{ xs: 'column', md: 'row' }} spacing={1} useFlexGap flexWrap={{ md: 'wrap' }} sx={{ mt: 2 }} onSubmit={(e: FormEvent) => {
           e.preventDefault();
           add.mutate({ phase: step.phase, title: step.title, dueOn: step.dueOn || null, assigneeMembershipId: step.assigneeMembershipId || null }, { onSuccess: () => setStep({ phase: step.phase, title: '', dueOn: '', assigneeMembershipId: '' }) });
         }}>
           <TextField size="small" required label={translate('Aşama')} value={step.phase} onChange={(e) => setStep({ ...step, phase: e.target.value })} />
-          <TextField size="small" required label={translate('Adım')} value={step.title} onChange={(e) => setStep({ ...step, title: e.target.value })} sx={{ flex: 1 }} />
+          <TextField size="small" required label={translate('Adım')} value={step.title} onChange={(e) => setStep({ ...step, title: e.target.value })} sx={{ flex: { md: '1 1 240px' } }} />
           <TextField size="small" type="date" label={translate('Son gün')} value={step.dueOn} onChange={(e) => setStep({ ...step, dueOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField size="small" select label={translate('Sorumlu')} value={step.assigneeMembershipId} onChange={(e) => setStep({ ...step, assigneeMembershipId: e.target.value })} sx={{ minWidth: 160 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
             <MenuItem value="">—</MenuItem>

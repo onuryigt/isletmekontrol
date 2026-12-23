@@ -350,12 +350,12 @@ export function StaffEntryDialog(props: {
           {entry ? (
             <StaffDocuments entryId={entry.id} documents={entry.documents} canManage={entry.canManage} />
           ) : (
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <Button component="label" size="small" variant="outlined">
                 {t('Dekont ya da makbuz seç')}
                 <input type="file" hidden accept={ACCEPT} aria-label={t('Dekont ya da makbuz dosyası')} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
               </Button>
-              <Typography variant="body2" color="text.secondary" noWrap>
+              <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 0 }}>
                 {file ? file.name : t('İsteğe bağlı: görsel ya da PDF')}
               </Typography>
             </Stack>

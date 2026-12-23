@@ -296,7 +296,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         </CardContent>
       </Card>
 
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+      <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <IconButton aria-label={translate('Önceki dönem')} disabled={!r.previous} onClick={() => r.previous && setDay(r.previous)}>
           <ChevronLeftIcon />
         </IconButton>
@@ -312,7 +312,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
           <Chip size="small" label={translate('Dönem bitti')} />
         )}
         {!r.period.ended && (
-          <Box sx={{ flex: 1, maxWidth: 260, ml: 1 }}>
+          <Box sx={{ flex: '1 1 160px', maxWidth: 260 }}>
             <PeriodMeter start={r.period.start} end={r.period.end} ended={r.period.ended} />
           </Box>
         )}

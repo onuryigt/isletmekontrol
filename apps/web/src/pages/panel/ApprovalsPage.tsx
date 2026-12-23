@@ -199,7 +199,7 @@ export function ApprovalsPage() {
                         <TableCell>
                           <Chip size="small" label={i.kindLabel} />
                         </TableCell>
-                        <TableCell>
+                        <TableCell sx={{ minWidth: 200 }}>
                           <Typography variant="body2">{[approvalWhen(i), i.detail].filter(Boolean).join(' · ')}</Typography>
                           {i.warning && (
                             <Typography variant="caption" color="warning.main" display="block">
@@ -210,7 +210,7 @@ export function ApprovalsPage() {
                             {translate('Ayrıntı')}
                           </Link>
                         </TableCell>
-                        <TableCell sx={{ maxWidth: 260 }}>
+                        <TableCell sx={{ minWidth: 160, maxWidth: 260 }}>
                           <Typography variant="body2" color={i.note ? 'text.primary' : 'text.secondary'}>
                             {i.note ?? translate('Not yok')}
                           </Typography>

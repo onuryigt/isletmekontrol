@@ -251,7 +251,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
               {translate('Kişi seçmezseniz satır açık vardiya olarak yayınlanır; personel başvurur, siz seçersiniz. Bitiş başlangıçtan önceyse vardiya ertesi gün biter.')}
             </Typography>
             {rows.map((r, i) => (
-              <Stack key={r.key} direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }} component="fieldset" aria-label={translate('{sira}. satır', { sira: i + 1 })} sx={{ border: 0, p: 0, m: 0 }}>
+              <Stack key={r.key} direction={{ xs: 'column', md: 'row' }} spacing={1} useFlexGap flexWrap={{ md: 'wrap' }} alignItems={{ md: 'center' }} component="fieldset" aria-label={translate('{sira}. satır', { sira: i + 1 })} sx={{ border: 0, p: 0, m: 0 }}>
                 <TextField select size="small" label={translate('Gün')} value={r.weekday} onChange={(e) => update(r.key, { weekday: Number(e.target.value) })} sx={{ minWidth: 130 }}>
                   {WEEKDAYS.map((d, idx) => (
                     <MenuItem key={d} value={idx + 1}>
@@ -269,7 +269,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
                   disabled={!!r.membershipId}
                   onChange={(e) => update(r.key, { headcount: Number(e.target.value) })}
                   slotProps={{ htmlInput: { min: 1, max: 20 } }}
-                  sx={{ width: 110 }}
+                  sx={{ width: { md: 110 } }}
                 />
                 <TextField size="small" label={translate('Görev')} placeholder={translate('Örn. Kasa')} value={r.label} onChange={(e) => update(r.key, { label: e.target.value })} slotProps={{ htmlInput: { maxLength: 40 } }} />
                 <TextField select size="small" label={translate('Kişi')} value={r.membershipId} onChange={(e) => update(r.key, { membershipId: e.target.value })} sx={{ minWidth: 170 }}>
