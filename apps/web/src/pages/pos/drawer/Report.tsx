@@ -1,9 +1,12 @@
+import { PaymentSummary } from './PaymentSummary';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { paymentCurrency, reportCurrency, salesCurrency } from './types';
 import { tx, useLanguage as usePanelLanguage } from '../../../i18n';
 import { CourierSales, ProductSales } from './ReportLists';
 import { ReportPrint, type Printing } from './ReportPrint';
 import type { ReportSection, Selection, Translate } from './ReportLists.types';
+import { CountSummary } from './CountSummary';
+import { countMoney } from './countMoney';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
@@ -12,13 +15,13 @@ import { Count, Entry, FiscalZ, localInput, OpenTicket, Stats } from './types';
 
 export const wrap = { display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' } as const;
 const labels: Record<string, string> = {
-  OPEN: tx('Kasa açılışı'), HANDOVER: tx('Vardiya devri'), IN: tx('Giriş'), OUT: tx('Çıkış'), DROP: tx('Ara çekim'), NO_SALE: tx('Satışsız açılış'),
+  TILL_CLOSE: tx('Kasa sayıldı'), OPEN: tx('Kasa açılışı'), HANDOVER: tx('Vardiya devri'), IN: tx('Giriş'), OUT: tx('Çıkış'), DROP: tx('Ara çekim'), NO_SALE: tx('Satışsız açılış'),
   X: tx('X raporu'), Z: tx('Z raporu'), EXPENSE: tx('Gider'), EXPENSE_DELETE: tx('Gider silindi'), EXPENSE_EDIT: tx('Gider düzeltildi'), RESOLVE: tx('Uzlaştırma'),
   TREAT: tx('İkram'), VOID_LINE: tx('Ürün iptali'), WASTE_LINE: tx('Zayi'), DISCOUNT: tx('İndirim'), PRICE_OVERRIDE: tx('Fiyat değişikliği'),
   APPLY_PROMOTION: tx('Kampanya / kupon'), CANCEL_TICKET: tx('Adisyon iptali'),
 };
 
-export function Timeline({ rows, tz, currency }: { currency?: string; rows: Entry[]; tz: string }) {
+export function Timeline({ rows, tz, currency }: { currency?: string | null; rows: Entry[]; tz: string }) {
   const t = useSharedText();
   const [person, setPerson] = useState('');
   return <Stack spacing={1}>
@@ -29,8 +32,11 @@ export function Timeline({ rows, tz, currency }: { currency?: string; rows: Entr
     {!rows.length && <Alert severity="info">{t('Bu aralıkta kasa hareketi yok.')}</Alert>}
     {rows.filter(r => !person || r.actor === person).map(r => <Box key={r.id} sx={{ ...wrap, py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <Typography variant="body2" color="text.secondary">{localInput(r.createdAt, tz).replace('T', ' ')}</Typography>
-      <Chip label={t(labels[r.kind] ?? r.kind)}/><b>{r.actor}</b><span>{r.reason}</span>
-      {!!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount, currency)}</Box>}
+      <Chip label={r.kind === 'COUNT' ? t('Ara sayım', 'Spot count') : t(labels[r.kind] ?? r.kind)}/><b>{r.actor}</b><span>{r.reason}</span>
+      {r.kind === 'COUNT' ? <Box sx={{ marginInlineStart: 'auto' }}>
+        {countMoney(r.amount, currency)}
+        {r.diff != null && <> · {t('Fark', 'Difference')} {countMoney(r.diff, currency)}</>}
+      </Box> : !!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount, currency)}</Box>}
     </Box>)}
   </Stack>;
 }
@@ -47,8 +53,11 @@ export function OpenList({ rows, currency, t = tr => tr }: { rows: OpenTicket[];
 export function ZReport({ z, retry, currency }: { currency?: string; z: FiscalZ; retry?: () => void }) {
   const t = useSharedText();
   const money = (amount: number) => fmtMoney(amount, currency);
+  if (z.status === 'NOT_CONFIGURED') return <Alert severity="info">
+    {t('Mali cihaz tanımlı değil. Z raporu alınmadı.', 'No fiscal device configured. No Z report issued.')}
+  </Alert>;
   const pending = z.status !== 'OK';
-  const mismatch = z.devices.some(d => d.difference);
+  const mismatch = !!z.difference || z.devices.some(d => d.difference);
   return <Alert severity={z.status === 'ERROR' ? 'error' : pending || mismatch ? 'warning' : 'success'}>
     <Typography variant="subtitle1">
       {pending ? t('Kasa kapandı · Z bekliyor') : mismatch ? t('Z alındı · Tutar uyuşmazlığı') : t('Z alındı · Tutarlar eşleşti')}
@@ -70,15 +79,18 @@ export function ZReport({ z, retry, currency }: { currency?: string; z: FiscalZ;
 
 export function Result({ data, retry, currency }: { currency?: string; data: Count; retry?: () => void }) {
   const t = useSharedText();
-  const money = (amount: number) => fmtMoney(amount, currency);
+  const money = (amount: number) => amount == null ? '–' : countMoney(amount, currency ?? data.currency);
   return <Stack spacing={1}>
-    {data.fiscalZ ? <ZReport currency={currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">{t('Z')} · {data.zNo}</Typography>}
+    <CountSummary data={data}/>
+    {data.fiscalZ ? <ZReport currency={currency ?? data.currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">{t('Z')} · {data.zNo}</Typography>}
+    <Typography variant="subtitle2">{t('Kasa sayımı', 'Drawer count')}</Typography>
     <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>{t('Toplam fark')} {money(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
     {(['cash','card','mobile'] as const).map((k,i) => <Typography key={k}>
       <b>{[t('Nakit'),t('Kart'),t('Mobil')][i]}</b> · {t('Sayılan')} {money(data[k])} · {t('Beklenen')} {money(data.system[k])} · {t('Fark')} {money(data.diff[k])}
     </Typography>)}
     {data.banks.map(b => <Typography key={b.name}>{b.name} · {money(b.amount)}</Typography>)}
     <Typography variant="body2">{t('Cari tahsilat')} {money(data.system.collections)} · {t('Kurye nakdi')} {money(data.system.courier)} · {t('Kasadan bahşiş')} {money(data.system.cashPayout)} · {t('Gider')} {money(data.system.expenses)} · {t('İade')} {money(data.system.refund)} · {t('Net giriş')} {money(data.system.flow)}</Typography>
+    <PaymentSummary data={data.paymentBreakdown} currency={currency ?? data.currency} t={t} closing till={data.dayEnded === false}/>
   </Stack>;
 }
 
@@ -212,8 +224,11 @@ export function Report({ data, panel = false, printing, view }: {
     <Box sx={{ ...wrap, justifyContent: 'space-between' }}>
       <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
         <Typography variant="subtitle2">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
-        {scope && <Typography variant="body2" color="text.secondary">
+        {scope && <Typography variant="subtitle1" fontWeight={700}>
           {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device].filter(Boolean).join(' · ')}
+        </Typography>}
+        {scope === 'shift' && <Typography variant="body2" color="warning.main">
+          {t('Yalnız sizin vardiyanız gösteriliyor. Tüm kasalar için Şube geneli seçin.', 'Only your shift is shown. Select Whole branch for all registers.')}
         </Typography>}
       </Box>
       {printing && data.products && <ReportPrint {...printing} products={data.products} couriers={courierView}
@@ -244,6 +259,7 @@ export function Report({ data, panel = false, printing, view }: {
     <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(5,1fr)' } }}>
       {data.cards.map((c,i) => <Card variant="outlined" key={c.label} sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
         <Typography color="text.secondary" variant="body2">{label(c.label)}</Typography>
+        {c.label === 'Ödeme tutarı' && <Typography variant="caption">{t('Brüt · iadeler düşülmedi', 'Gross · before refunds')}</Typography>}
         {i === 1 ? <Button aria-expanded={open} onClick={() => setOpen(!open)}>{fmtMoney(c.value, openCurrency)} ›</Button> :
           <Typography variant="h6">{c.count ? c.value : money(c.value, cardUnit(c.label))}</Typography>}
       </Card>)}
@@ -266,6 +282,13 @@ export function Report({ data, panel = false, printing, view }: {
     {active === 'COURIERS' && data.couriers && <CourierSales {...common} data={data.couriers}
       shift={scope === 'shift'} terminal={!!device || !!printing?.query.terminalId}/>}
     {currency !== null && active === 'SUMMARY' && <>
+    {key === 'methods' && <>
+      <Typography variant="body2" color="text.secondary">
+        {t('Ödenmez kayıtları üstteki ödeme tutarına dahildir. Net dökümde yer almaz.', 'The payment amount above includes unpaid entries. The net breakdown excludes them.')}
+      </Typography>
+      <PaymentSummary data={data.paymentBreakdown} currency={payment} t={t} />
+      <Typography variant="subtitle2">{t('Brüt ödeme payları · iadeler düşülmedi', 'Gross payment shares · before refunds')}</Typography>
+    </>}
     <Box sx={{ overflow: 'auto', '& table': { width: '100%', textAlign: 'left' }, '& td, & th': { p: 1, borderBottom: 1, borderColor: 'divider' } }}>
       {key === 'staff' && data.duplicateStaffNames && <Typography variant="body2" color="text.secondary">
         {t('Aynı isimli çalışanların sıra numaraları bu rapora özeldir.', 'Numbers for staff with identical names apply only to this report.')}

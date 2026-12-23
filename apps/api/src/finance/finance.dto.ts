@@ -244,7 +244,8 @@ export class DenominationDto {
 
 export class ClosingLineDto {
   @IsUUID() lineId!: string;
-  @IsInt() @Min(0) @Max(MAX_AMOUNT) declared!: number;
+  /** Eksi tutar yalnız kayıttaki beyanla ya da sistem tutarıyla aynıysa kabul edilir (önceki günün iadesi). */
+  @IsInt() @Min(-MAX_AMOUNT) @Max(MAX_AMOUNT) declared!: number;
 }
 
 export class SaveClosingDto {

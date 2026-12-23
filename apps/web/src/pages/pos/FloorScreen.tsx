@@ -87,6 +87,7 @@ const VIEW_KEY = 'ik.pos.floorView';
 export interface FloorScreenProps {
   floor: FloorView | null;
   loading: boolean;
+  dayStatusStale?: boolean;
   error: unknown;
   /** Sunucu saatine göre şimdi. */
   now(): number;
@@ -115,7 +116,7 @@ function readView(): 'plan' | 'list' | null {
   }
 }
 
-export function FloorScreen({ floor, loading, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
+export function FloorScreen({ floor, loading, dayStatusStale, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
   const ds = useDs();
   const theme = useTheme();
   // D3-9: dar ekranda (telefon, el terminali) yan panel yerine "Açık adisyonlar" düğmesi ve çekmece.
@@ -289,8 +290,12 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   return (
     <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) clamp(268px, 23vw, 340px)' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
       <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-        {floor.dayClosed && <Alert severity="warning" sx={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0 }}>
-          {tr('Bu şubede iş günü kapandı. Yeni satış için sonraki iş gününü bekleyin.', 'This branch is closed for the business day. Sales resume next business day.')}
+        {floor.dayClosed && <Alert severity="warning"
+          action={dayStatusStale && <Button color="inherit" sx={{ minHeight: 44 }} onClick={onRetry}>{tr('Yenile', 'Refresh')}</Button>}
+          sx={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0 }}>
+          {dayStatusStale
+            ? tr('Son kontrolde iş günü kapalıydı. Güncel durum doğrulanamadı.', 'The business day was closed at last check. Current status is unavailable.')
+            : tr('Bu şubede iş günü kapandı. Yeni satış için sonraki iş gününü bekleyin.', 'This branch is closed for the business day. Sales resume next business day.')}
         </Alert>}
         <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ px: 2, pt: { xs: 1, sm: 2 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           <Box sx={{ flex: 1, minWidth: 110 }}>
