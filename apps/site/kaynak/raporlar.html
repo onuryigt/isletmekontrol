@@ -1,0 +1,76 @@
+---
+baslik: Satış raporları: ciro, ürün, saat, garson | Roof POS
+aciklama: Bugünün cirosunu geçen haftayla karşılaştırın, hangi ürünün ve saatin çalıştığını görün, iptal ve indirimleri izleyin. Excel olarak indirin.
+---
+<section class="bas-tas"><div class="kap">
+  <div>
+    <h1>Dükkânda değilken de günün nasıl geçtiğini görün</h1>
+    <p class="lead">Telefonunuzun tarayıcısında paneli açarsınız. O ana kadarki satış, geçen haftanın aynı günü ve bakmanız gereken konular ilk ekrandadır.</p>
+    <p class="eylem">{{kayit}}{{ornek Örnek paneli açın | panel}}</p>
+  </div>
+  {{ekran tel-panel-bugun | Telefonda bugünkü satış 45.610 lira, saat saat grafik ve bakılacaklar | 320px | telefon}}
+</div></section>
+
+<section class="kap pay" aria-labelledby="sorular-t">
+  <div class="ikili"><h2 id="sorular-t">Hangi soru için neye bakılır</h2><p>Rapor adını ezberlemeniz gerekmez. İşletmede sorulan soruyla başlayın.</p></div>
+  <table class="tablo sahne buyuk">
+    <thead><tr><th scope="col">Soru</th><th scope="col">Rapor</th><th scope="col">Sonra ne yaparsınız</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Salı öğleden sonra iki garson fazla mı?</th><td>Saatlere göre satış</td><td>Bir kişinin vardiyasını akşama kaydırırsınız</td></tr>
+      <tr><th scope="row">Menüde satmayan ne var?</th><td>Ürünlere göre satış</td><td>Üç aydır iki adet satan yemeği kaldırırsınız</td></tr>
+      <tr><th scope="row">Yulaf sütünü kaç kişi istiyor?</th><td>Seçeneklere göre satış</td><td>Haftalık siparişi ona göre verirsiniz</td></tr>
+      <tr><th scope="row">Kart mı, yemek kartı mı daha çok?</th><td>Ödeme türleri</td><td>Hesaba geçecek tutarı ayrı takip edersiniz</td></tr>
+      <tr><th scope="row">Dün neden dokuz iptal var?</th><td>İptal ve silinen ürünler</td><td>Kimin, hangi sebeple iptal ettiğini okursunuz</td></tr>
+      <tr><th scope="row">Kim daha çok satıyor?</th><td>Garsonlara göre satış</td><td>Hedefi ve primi buna göre belirlersiniz</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="kap pay" aria-labelledby="ay">
+  <div class="sahne ilk">{{ekran satis-rapor | Son 30 günün yoğun saatleri, garson satışları ve kategori ciroları | (max-width:699px) 100vw, 91vw}}</div>
+  <div class="ikili alt-yazi">
+    <h2 id="ay">Cumartesi 13.00 en dolu saat</h2>
+    <div><p>Örnekteki son 30 günde öğle saatleri her gün hareketli, hafta sonu 11.00’de başlıyor. Kahvaltı kategorisinde serpme kahvaltı 41 kez satılmış, kategori ₺88.150 getirmiş. Çayda ise 6.100 bardak satılmış, bütün çaylar ₺189.000 tutmuş.</p><p class="ikinci-p">Adedi ve ciroyu birlikte okuyunca çok satan ürünle çok kazandıran kategoriyi karıştırmazsınız.</p></div>
+  </div>
+</section>
+
+<section class="yanyana ters kap" aria-labelledby="gun">
+  <div class="yazi">
+    <h2 id="gun">Bugünü geçen çarşambayla karşılaştırın</h2>
+    <p>Çarşambayı salıyla karşılaştırmak yanıltır. Panel bugünün satışını düne ve geçen haftanın aynı gününe göre, aynı saate kadar gösterir.</p>
+    <p>17.40’ta ₺45.610 satış var, geçen çarşamba bu saatte ₺41.510 idi. Bugün yüzde 10 fazla.</p>
+  </div>
+  {{ekran bugun | Bugünün saatlik satışı ve geçen çarşambanın çizgileri | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="tasli" aria-labelledby="supheli"><div class="kap g57">
+  <div class="giris"><h2 id="supheli">Size haber verilen işlemler</h2><p>Her fişi okumanız gerekmez. Sınırları siz koyarsınız, aşan işlem bildirim olarak gelir. Bildirim kimseyi suçlamaz, bakılacak fişi gösterir.</p><p><a class="bag" href="yetki-onay.html">Kasada kim ne yapabilir</a></p></div>
+  <dl class="satirlar">
+    <div><dt>Hesap kapandıktan sonra iptal</dt><dd>Ödemesi alınmış bir fiş sonradan iptal edilirse ayrıca belirtilir.</dd></div>
+    <div><dt>Yüksek indirim</dt><dd>Başlangıçta yüzde 20 ve üstü. Oranı değiştirebilirsiniz.</dd></div>
+    <div><dt>İade ve iptal</dt><dd>En az tutarı siz belirlersiniz, küçük düzeltmeler sizi meşgul etmez.</dd></div>
+  </dl>
+</div></section>
+
+<section class="kap pay g57" aria-labelledby="pzt">
+  <div class="giris"><h2 id="pzt">Pazartesi sabahı on dakikada bakılacaklar</h2><p>Dükkân açılmadan, kahvenizi içerken. Beşi de telefonda okunur.</p><p><a class="bag" href="asistan.html">Aynı soruları asistana sormak</a></p></div>
+  <ol class="akis satirli">
+    <li><h3>Geçen haftanın cirosu</h3><p>Önceki haftayla yan yana koyun. Fark varsa hangi günden geldiğine bakın.</p></li>
+    <li><h3>En zayıf gün ve saat</h3><p>Salı 15.00 iki haftadır boşsa bu haftanın vardiyasını ona göre yazın.</p></li>
+    <li><h3>Satışı düşen üç ürün</h3><p>Fiyatı mı değişti, tükendi diye mi kapalı kaldı, önce onu kontrol edin.</p></li>
+    <li><h3>İptal, ikram ve indirim</h3><p>Toplamına değil sebebine bakın. Aynı sebep on kez yazılmışsa mutfakla konuşun.</p></li>
+    <li><h3>Kasa farkları</h3><p>Yedi <a href="odeme-gun-sonu.html">gün sonu</a> alt alta durur. Hep aynı vardiyada eksik çıkıyorsa görürsünüz.</p></li>
+  </ol>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Raporlarla ilgili sorular</h2>
+  <div>
+    <details><summary>Gece 01.00’deki satış hangi güne yazılır?</summary><p>Gününüzün kaçta bittiğini siz belirlersiniz. 04.00 seçerseniz gece yarısından sonraki satışlar önceki güne yazılır.</p></details>
+    <details><summary>Raporu ortağıma nasıl veririm?</summary><p>Excel olarak indirip gönderirsiniz ya da ona yalnız rapor görme yetkisi olan bir hesap açarsınız.</p></details>
+    <details><summary>Ürünün kârını da görebilir miyim?</summary><p>Reçetesini girdiyseniz evet. Bunun için Stok modülü açık olmalıdır, maliyet son alış fiyatından gelir. <a href="stok-recete.html">Reçete nasıl girilir</a></p></details>
+    <details><summary>Eski kasamın raporları buraya taşınır mı?</summary><p>Satışlarını dosyayla aktarabilirsiniz. Eski programın hazır raporları taşınmaz. <a href="gecis.html">Başka programdan geçiş</a></p></details>
+  </div>
+</section>
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Örnek haftanın rakamlarına bakın</h2><p>Kayıt olmadan açılır, tutarlar örnektir.</p></div><p class="eylem">{{kayit}}{{ornek Örnek paneli açın | panel}}</p></section>

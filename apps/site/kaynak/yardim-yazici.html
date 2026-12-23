@@ -1,0 +1,87 @@
+---
+baslik: Yazıcı ve çekmece yardımı | Roof POS
+aciklama: Windows kasa uygulaması, fiş ve mutfak yazıcısı, para çekmecesi, kâğıt genişliği ve yazıcı fiş basmadığında bakılacaklar.
+---
+<section class="kap ikili hepsi-bas"><h1>Yazıcı ve çekmece</h1><p class="lead">Fişleri şubedeki bir Windows bilgisayar basar. Tablet ve telefonlar yazıcıya onun üzerinden ulaşır. Bu bilgisayara kurulan uygulama henüz deneme sürümü.</p></section>
+<div class="kap g57 hepsi">
+  <nav class="icindekiler" aria-label="Bu sayfadaki yazılar"><a href="#windows-kasa">Windows kasa uygulamasını kurmak</a><a href="#yazici-ekleme">Fiş yazıcısını eklemek</a><a href="#mutfak-yazicisi">Siparişi mutfağa ya da bara basmak</a><a href="#cekmece">Para çekmecesini bağlamak</a><a href="#kagit-genisligi">Kâğıt genişliğini ayarlamak</a><a href="#basmiyor">Yazıcı fiş basmıyorsa</a><a class="geri" href="destek.html#ara">Yardımda arayın</a></nav>
+  <div>
+<section class="grup" id="windows-kasa" data-ara="program indirme exe bilgisayar kurulum eşleme kodu terminal sunucu adresi deneme sürümü"><h2>Windows kasa uygulamasını kurmak</h2>
+<p><b>Uygulama henüz deneme sürümü.</b> Gerçek satışta ve gerçek ödemede kullanmayın, deneme hesabınızda sınayın. Yazıcısı olmayan dükkânda uygulamaya ihtiyacınız yok, kasa tarayıcıda açılır.</p>
+<p>Windows 10 ya da 11, 64 bit bir bilgisayar gerekir. Microsoft Edge WebView2 ve .NET Framework 4.8 yüklü olmalı.</p>
+<ol>
+  <li>Panelde <b>Yardım ve destek › İndirme merkezi</b>’ni açıp kasa uygulamasını indirin.</li>
+  <li>Paketi yönetici izniyle <b>Program Files</b> altında yeni bir klasöre tamamen çıkarın. Masaüstünden ya da paketin içinden çalıştırmayın.</li>
+  <li><b>KasaSube</b> klasöründeki uygulamaya sağ tıklayıp <b>Yönetici olarak çalıştır</b>’ı seçin. Adres kutusuna yalnız <b>https://pos.roofpos.com</b> yazın. Sonuna <b>/satis</b> eklerseniz kaydetmez.</li>
+  <li>Alttaki kutu, adresin ayrı bir test sunucusu olduğunu onaylamanızı ister. Deneme hesabınızla kuruyorsanız işaretleyin. <b>Adresi kaydet</b> ancak o zaman açılır. Basın, çıkan soruya <b>Evet</b> deyin.</li>
+  <li>Uygulamayı bu kez normal biçimde açın.</li>
+  <li>Panelde <b>Satış ekranı › Terminaller ve PIN’ler</b> sayfasında <b>Terminal ekle</b>’ye, sonra <b>Ekle ve kod al</b>’a basın.</li>
+  <li>Kodu 15 dakika içinde kasaya yazın, şubenin adını kontrol edip eşlemeyi tamamlayın.</li>
+</ol>
+<p>İndirme merkezinde kasa uygulamasını görmüyorsanız <a href="{{dis destek}}">destek talebi açın</a>. Dosyayı yalnız panelden indirin. Uygulama henüz imzalı değil, Windows ilk açılışta uyarabilir.</p>
+<p>Bilgisayar açılınca kasa da açılsın isterseniz <b>Yazıcılar</b> penceresindeki <b>Windows açılınca kasayı başlat</b> kutusunu işaretleyin.</p>
+</section>
+<section class="grup" id="yazici-ekleme" data-ara="usb ethernet ağ ip adresi termal deneme fişi tanıtma bağlama"><h2>Fiş yazıcısını eklemek</h2>
+<p>USB yazıcıyı önce Windows’a ekleyin. Ağ yazıcısı bilgisayarla aynı ağda olmalı.</p>
+<ol>
+  <li>Kasa uygulamasının üstündeki <b>Yazıcılar</b> düğmesine basın. USB yazıcının adını alttaki listeden seçip <b>Adı kopyala</b>’ya, ağ yazıcısı içinse <b>Ağda yazıcı ara</b>’ya basın.</li>
+  <li>Panelde <b>Satış ekranı › Yazıcılar ve mutfak ekranları</b>’nda <b>Yeni yazıcı</b>’yı açın, yazıcıya bir ad verin.</li>
+  <li>Bağlantıda <b>USB</b> ya da <b>Ethernet</b>’i seçin. USB için kopyaladığınız adı, Ethernet için bulunan IP adresini yazıp <b>Oluştur</b>’a basın.</li>
+  <li>Aynı sayfada <b>Terminale göre baskı</b> bölümünden kasanın fiş yazıcısını seçip kaydedin.</li>
+  <li>Kasadaki pencerede yazıcı hazır görününce <b>Deneme fişi bas</b>’a basın. Kâğıt çıkmalı, Türkçe harfler düzgün olmalı.</li>
+</ol>
+<p>Piyasadaki her yazıcıyı deneme imkânımız olmadı. Kendi yazıcınızı deneme süresinde bağlayıp görün.</p>
+</section>
+<section class="grup" id="mutfak-yazicisi" data-ara="istasyon yönlendirme mutfak fişi bar yazıcısı kategori sipariş girilince yazdır"><h2>Siparişi mutfağa ya da bara basmak</h2>
+<p>Önce mutfaktaki yazıcıyı yukarıdaki adımlarla ekleyin. Sonra hangi ürünün nereden çıkacağını seçin.</p>
+<ol>
+  <li>Panelde <b>Satış ekranı › Mutfak istasyonları</b>’nda Sıcak, Bar gibi istasyonlarınızı ekleyin.</li>
+  <li><b>Yazıcılar ve mutfak ekranları</b>’nda yazıcıyı düzenleyip <b>Mutfak istasyonu</b>’nu seçin.</li>
+  <li><b>Mutfak istasyonları</b>’ndaki <b>Ürün ve kategori yönlendirmesi</b>’nde kategoriyi istasyona bağlayıp <b>Yönlendirmeyi kaydet</b>’e basın.</li>
+  <li><b>Yazdırma ayarları</b>’nda <b>Sipariş girilince yazdır</b> açık olsun.</li>
+  <li>Kasadan bir çorba ve bir ayran gönderip iki fişin doğru yazıcıdan çıktığına bakın.</li>
+</ol>
+<p>Kâğıt yerine ekran kullanacaksanız aynı yönlendirme mutfak ekranı için de geçerlidir. <a href="mutfak-ekrani.html">Mutfak ekranı</a></p>
+</section>
+<section class="grup" id="cekmece" data-ara="kasa çekmecesi açılmıyor nakit çekmece"><h2>Para çekmecesini bağlamak</h2>
+<p>Çekmece kendi kablosuyla fiş yazıcısına takılır, komutu yazıcıdan alır.</p>
+<ol>
+  <li>Kasa uygulamasında <b>Yazıcılar</b> penceresini açın, yazıcıyı seçip <b>Çekmeceyi aç</b>’a basın.</li>
+  <li>Panelde <b>Satış ekranı › Ödeme yöntemleri</b>’nde Nakit’i açıp <b>Çekmeceyi aç</b>’ı işaretleyin.</li>
+  <li><b>Yazıcılar ve mutfak ekranları</b>’nda, <b>Terminale göre baskı</b> bölümünde kasanın çekmece kutusunu da işaretleyip kaydedin.</li>
+  <li>Küçük bir nakit satış yapıp çekmecenin açıldığını görün.</li>
+</ol>
+<p>Satış yapmadan açmak için satış ekranında <b>⋮ › Kasa ve vardiya</b>’dan <b>Çekmeceyi aç</b>’ı seçin. Nedeni sorulur, açılış kaydı panelde durur.</p>
+</section>
+<section class="grup" id="kagit-genisligi" data-ara="58 mm 80 mm sütun satır kayıyor yazı kesik taşma türkçe karakter bozuk"><h2>Kâğıt genişliğini ayarlamak</h2>
+<p>Tutarlar alt satıra kayıyor ya da fişin sağı boş kalıyorsa sütun sayısı kâğıda uymuyordur.</p>
+<ol>
+  <li>Panelde <b>Satış ekranı › Yazıcılar ve mutfak ekranları</b>’nda yazıcıyı düzenleyin.</li>
+  <li><b>Sütun</b> için 58 mm kâğıtta 32, 80 mm kâğıtta 48 ile başlayın. 48 taşarsa 42’yi deneyin.</li>
+  <li><b>Kaydet</b>’e, ardından <b>Deneme çıktısı</b>’na basıp fişe bakın.</li>
+</ol>
+<p>Türkçe harfler bozuk çıkıyorsa kasa uygulamasındaki <b>Yazıcılar</b> penceresinde o yazıcının fiş biçimini <b>hep resim</b> yapın.</p>
+</section>
+<section class="grup" id="basmiyor" data-ara="yazıcı çalışmıyor çıkmıyor basmadı fiş gelmiyor kuyruk teslim belirsiz kağıt bitti çevrimdışı"><h2>Yazıcı fiş basmıyorsa</h2>
+<p>Sırayla bakın, her adımdan sonra bir deneme fişi basın.</p>
+<ol>
+  <li>Windows bilgisayarda kasa uygulaması açık mı? Kapalıyken gelen fişler bekler, uygulama açılınca basılır.</li>
+  <li>Kâğıt var mı, kapağı kapalı mı, yazıcının ışığı yanıyor mu?</li>
+  <li>Kasa uygulamasındaki <b>Yazıcılar</b> düğmesi turuncuysa açın. Her yazıcının yanında nedeni yazar.</li>
+  <li>Ağ yazıcısında modemi ve kabloyu kontrol edin. USB yazıcıda kabloyu çıkarıp yeniden takın.</li>
+  <li>Deneme fişi çıkıyor ama sipariş fişi çıkmıyorsa ürünün <a href="#mutfak-yazicisi">istasyon yönlendirmesine</a> bakın.</li>
+  <li>Panelde <b>Satış ekranı › Yazdırma kuyruğu</b>’nda hatalı fişi açın. <b>Yeniden dene</b> ya da başka yazıcı seçip <b>Aktar</b>.</li>
+</ol>
+<p><b>Teslim belirsiz</b> yazan fiş kâğıda çıkmış olabilir. Yeniden basmadan mutfağa sorun, aynı yemek iki kez yapılmasın.</p>
+<p>Yarım saatten çok bekleyen mutfak fişi ve iki saatten çok bekleyen adisyon kendiliğinden basılmaz. Gerekirse kuyruktan siz bastırırsınız.</p>
+<p>Çözülmezse <b>Yazıcılar</b> penceresinin ekran görüntüsünü destek talebine ekleyin.</p>
+</section>
+  </div>
+</div>
+
+<section class="tasli" aria-labelledby="olmadi"><div class="kap ikili">
+  <h2 id="olmadi">Bu yazılar işinizi çözmediyse</h2>
+  <div><p class="lead">Panelden destek talebi açın. Yaptığınız adımı ve ekranda yazan uyarıyı ekleyin.</p><p class="eylem"><a class="dug" href="{{dis destek}}">Destek talebi açın</a> <a class="bag" href="destek.html#yazin">Talepte ne sorulur</a></p></div>
+</div></section>
+
+<nav class="kap ilgili" aria-label="Öteki yardım konuları"><h2>Öteki konular</h2><ul><li><a href="yardim-kasa.html">Kasa ve adisyon<small>Kasayı açma, masa, indirim, iptal ve iade</small></a></li><li><a href="yardim-gun-sonu.html">Gün sonu<small>Sayım, fark, yanlış ödeme türü</small></a></li><li><a href="yardim-menu-stok.html">Menü ve stok<small>Excel, fiyat, reçete ve fatura</small></a></li><li><a href="yardim-ekip.html">Ekip ve vardiya<small>Davet, rol, PIN ve giriş çıkış</small></a></li><li><a href="yardim-paket-qr.html">Paket, QR ve kiosk<small>Telefon siparişi, kurye, masa kodları</small></a></li><li><a href="kurulum.html">Kurulum<small>Hesap açmaktan ilk deneme satışına</small></a></li></ul></nav>

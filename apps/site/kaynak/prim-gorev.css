@@ -1,0 +1,17 @@
+.prim tbody>tr>*{font-size:21px}
+.prim-alt{margin-top:clamp(28px,3vw,48px)}
+.liste{background:#fff;border-radius:8px;padding:clamp(22px,2.4vw,36px)}
+.liste ul{list-style:none;margin-top:14px}
+.liste li{position:relative;padding:14px 0 14px 42px;border-top:1px solid var(--cizgi);font-size:19px;line-height:1.35}
+.liste li:last-child{border-bottom:1px solid var(--cizgi)}
+.liste li::before{content:"";position:absolute;left:0;top:15px;width:24px;height:24px;border:1.5px solid #8b9599;border-radius:6px}
+.liste .oldu::before{border-color:var(--safran);background:var(--safran) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316262c' stroke-width='2'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center/22px}
+.liste small{display:block;font-size:16px;color:var(--ikinci)}
+.liste>p{font-size:16px;margin-top:14px}
+@media(max-width:899px){.prim-alt p{margin-top:12px}}
+@media(max-width:699px){
+  .prim thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .prim tr{display:block;padding:16px 0;border-top:1px solid var(--cizgi)}.prim tr:last-child{border-bottom:1px solid var(--cizgi)}
+  .prim tbody>tr>*,.prim tbody .say{display:block;border:0!important;padding:2px 0;font-size:17px;text-align:left}
+  .prim tbody th{font-size:21px}.prim td::before{content:attr(data-ad);display:inline-block;width:92px;color:var(--ikinci)}.prim .say::before{content:"Primi"}
+}

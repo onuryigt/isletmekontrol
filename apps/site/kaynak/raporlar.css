@@ -1,0 +1,19 @@
+.buyuk{margin-top:clamp(32px,3.6vw,56px)}
+.buyuk tbody th{font-size:21px;line-height:1.35;width:42%}
+.buyuk tbody td{padding-top:17px;color:var(--ikinci)}
+.buyuk tbody td:nth-child(2){color:var(--ink);width:24%}
+.ilk{margin-top:0}
+.alt-yazi{margin-top:clamp(28px,3vw,48px)}
+.ikinci-p{margin-top:16px}
+@media(max-width:699px){
+  .buyuk thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .buyuk,.buyuk tbody{display:block}
+  .buyuk tr{display:block;padding:16px 0;border-top:1px solid var(--cizgi)}
+  .buyuk tr:last-child{border-bottom:1px solid var(--cizgi)}
+  .buyuk tr>*{display:block;width:auto!important;border:0!important;padding:2px 0!important}
+  .buyuk tbody th{font-size:19px}
+}
+@media(max-width:899px){.alt-yazi>div{margin-top:16px}}
+@media(max-width:699px){.yanyana>.ekran{display:none}}
+.satirli>li{padding:22px 0;border-top:1px solid var(--cizgi)}
+.satirli>li:last-child{border-bottom:1px solid var(--cizgi)}
