@@ -10,7 +10,7 @@ import { DrawerDayBackfill } from '../src/pos/drawer/day-backfill.service';
 import { createTestApp, testEnv } from './helpers';
 
 jest.setTimeout(240000);
-const NAME = 'isletme_test_gecis', STEP = '20270301187000_pos_kasa_ve_gun', APP = 'isletme_app_test';
+const NAME = 'isletme_test_gecis', WARN = '20270301186000_pos_acik_kasa_uyarisi', STEP = '20270301187000_pos_kasa_ve_gun', APP = 'isletme_app_test';
 const root = join(__dirname, '../prisma/migrations');
 const sql = (name: string) => readFileSync(join(root, name, 'migration.sql'), 'utf8');
 
@@ -18,6 +18,8 @@ describe('Kasa ve gün geçişi', () => {
   let admin: Client, db: Client;
   /** Geçiş sürerken aynı tabloları okuyan canlı işlemler. */
   const live: string[] = [];
+  /** Aynısı, önceki geçişte: satış kapısı kasayı ve açılışı birlikte okur. */
+  const liveWarn: string[] = [];
   const account = randomUUID(), business = randomUUID(), branch = randomUUID(), drawer = randomUUID(), closing = randomUUID();
   const sessions = { old: randomUUID(), plain: randomUUID(), open: randomUUID() }, z = randomUUID(), ticket = randomUUID(), paid = randomUUID();
   const day = async (offset: number) => (await db.query(`SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date - $1::int)::text AS day`, [offset])).rows[0].day as string;
@@ -35,6 +37,31 @@ describe('Kasa ve gün geçişi', () => {
     try { const value = await run(); await db.query('COMMIT'); return value; } catch (e) { await db.query('ROLLBACK'); throw e; }
   };
 
+  /** Geçişi, her biri ilk tabloyu okumuş ve bitmemiş işlemler varken çalıştırır; geçiş beklerken ikinci tabloyu okurlar. */
+  const migrate = async (name: string, url: string, orders: string[][], log: string[]) => {
+    const readers = await Promise.all(orders.map(async tables => {
+      const client = new Client({ connectionString: url });
+      await client.connect();
+      await client.query('BEGIN');
+      await client.query(`SELECT count(*) FROM ${tables[0]}`);
+      return { client, tables };
+    }));
+    let done = false;
+    const step = db.query(sql(name)).finally(() => { done = true; });
+    step.catch(() => {});
+    try {
+      for (let i = 0; i < 400 && !(await admin.query(`SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`, [NAME])).rowCount; i++) await new Promise(r => setTimeout(r, 10));
+      await Promise.all(readers.map(async ({ client, tables }) => {
+        await client.query(`SELECT count(*) FROM ${tables[1]}`).then(() => log.push(`${tables[1]} okundu`), e => log.push((e as Error).message));
+      }));
+      // Okuyanlar bitmeden geçiş hiçbir tabloyu tutmaz.
+      log.push(done ? 'geçiş bitti' : 'geçiş bekledi');
+    } finally {
+      for (const { client } of readers) await client.end();
+    }
+    await step;
+  };
+
   beforeAll(async () => {
     const { ownerUrl } = testEnv();
     admin = new Client({ connectionString: ownerUrl });
@@ -45,7 +72,10 @@ describe('Kasa ve gün geçişi', () => {
     url.pathname = '/' + NAME;
     db = new Client({ connectionString: url.toString() });
     await db.connect();
-    for (const name of readdirSync(root).filter(n => /^\d+_/.test(n) && n < STEP).sort()) await db.query(sql(name));
+    for (const name of readdirSync(root).filter(n => /^\d+_/.test(n) && n < STEP).sort()) {
+      if (name === WARN) await migrate(name, url.toString(), [['pos_drawer_sessions', 'pos_drawers']], liveWarn);
+      else await db.query(sql(name));
+    }
     await db.query(`GRANT USAGE ON SCHEMA public TO ${APP}`);
     await db.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP}`);
     await db.query('SET session_replication_role = replica');
@@ -61,27 +91,7 @@ describe('Kasa ve gün geçişi', () => {
     await db.query(`INSERT INTO pos_ticket_payments(id, account_id, ticket_id, kind, name, amount, taken_by_name, status, source) VALUES ($1, $2, $3, 'CASH', 'Nakit', 100, 'Ayşe', 'SUCCESS', 'MANUAL')`, [paid, account, ticket]);
     await db.query('SET session_replication_role = DEFAULT');
     // Biri gün sonu ekranının, öteki finans kapanışının okuma sırasıyla: ilk tabloyu tutar, geçiş beklerken ikincisini ister.
-    const readers = await Promise.all([['pos_drawer_sessions', 'pos_ticket_payments'], ['cash_closings', 'expenses']].map(async tables => {
-      const client = new Client({ connectionString: url.toString() });
-      await client.connect();
-      await client.query('BEGIN');
-      await client.query(`SELECT count(*) FROM ${tables[0]}`);
-      return { client, tables };
-    }));
-    let done = false;
-    const step = db.query(sql(STEP)).finally(() => { done = true; });
-    step.catch(() => {});
-    try {
-      for (let i = 0; i < 400 && !(await admin.query(`SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`, [NAME])).rowCount; i++) await new Promise(r => setTimeout(r, 10));
-      await Promise.all(readers.map(async ({ client, tables }) => {
-        await client.query(`SELECT count(*) FROM ${tables[1]}`).then(() => live.push(`${tables[1]} okundu`), e => live.push((e as Error).message));
-      }));
-      // Okuyanlar bitmeden geçiş hiçbir tabloyu tutmaz.
-      live.push(done ? 'geçiş bitti' : 'geçiş bekledi');
-    } finally {
-      for (const { client } of readers) await client.end();
-    }
-    await step;
+    await migrate(STEP, url.toString(), [['pos_drawer_sessions', 'pos_ticket_payments'], ['cash_closings', 'expenses']], live);
   });
   afterAll(async () => {
     await db?.end();
@@ -93,6 +103,15 @@ describe('Kasa ve gün geçişi', () => {
     expect(live.sort()).toEqual(['expenses okundu', 'geçiş bekledi', 'pos_ticket_payments okundu']);
     expect((await db.query(`SELECT current_setting('lock_timeout') AS t`)).rows[0].t).toBe('0');
     expect((await db.query(`SELECT 1 FROM pg_indexes WHERE indexname = 'pos_ticket_payments_account_id_time_idx'`)).rowCount).toBe(1);
+  });
+
+  it('açık kasa uyarısının geçişi kasayı tutarak beklemez, şeması aynıdır', async () => {
+    expect(liveWarn).toEqual(['pos_drawers okundu', 'geçiş bekledi']);
+    expect((await db.query(`SELECT table_name, column_name, data_type, datetime_precision, is_nullable FROM information_schema.columns
+      WHERE column_name IN ('max_open_hours', 'open_warned_at') ORDER BY 1`)).rows).toEqual([
+      { table_name: 'pos_drawer_sessions', column_name: 'open_warned_at', data_type: 'timestamp without time zone', datetime_precision: 3, is_nullable: 'YES' },
+      { table_name: 'pos_drawers', column_name: 'max_open_hours', data_type: 'integer', datetime_precision: null, is_nullable: 'YES' }]);
+    expect((await db.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'pos_drawers_max_open_hours_check'`)).rows).toEqual([{ d: 'CHECK (((max_open_hours >= 1) AND (max_open_hours <= 48)))' }]);
   });
 
   it('kapalı her açılış kapanmış gün olur, açık kasa ve eski ödemeler yerinde kalır', async () => {
