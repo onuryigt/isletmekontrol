@@ -1,0 +1,12 @@
+.tarif{margin-top:clamp(28px,3vw,48px);border-bottom:1px solid var(--cizgi)}
+.tarif>div{display:grid;grid-template-columns:minmax(120px,3fr) minmax(0,8fr);gap:24px;padding:20px 0;border-top:1px solid var(--cizgi)}
+.tarif dt{font-size:20px}
+.tarif dd{white-space:normal;font-size:17px;line-height:1.5;color:var(--ikinci)}
+.adimlar{list-style:none;counter-reset:q;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,4fr) minmax(0,4fr) minmax(0,3fr);gap:32px clamp(24px,3vw,56px);margin-top:clamp(36px,4.4vw,72px);padding-top:22px;border-top:1px solid var(--ink)}
+.adimlar li{counter-increment:q}
+.adimlar h3::before{content:counter(q) ". "}
+.adimlar p{margin-top:8px;font-size:17px;line-height:1.5}
+.tablo tfoot .not{font-weight:400}
+@media(max-width:899px){.adimlar{grid-template-columns:minmax(0,1fr);gap:22px}}
+@media(max-width:699px){.tarif>div{grid-template-columns:minmax(0,1fr);gap:4px}}
+@media(max-width:899px){.tasli .ikili>p,.ikili>.metin{margin-top:16px}}

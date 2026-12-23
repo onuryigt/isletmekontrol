@@ -1,0 +1,8 @@
+.sira{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:48px clamp(28px,5vw,96px);margin-top:clamp(36px,4.4vw,72px)}
+.sira .telefon{width:100%;max-width:300px;aspect-ratio:780/1688;margin-bottom:28px}
+.sira li:nth-child(2){padding-top:clamp(0px,5vw,80px)}
+.sira h3{font-size:24px;letter-spacing:-.02em;font-weight:450}
+.sira p{margin-top:8px;font-size:17px;line-height:1.5;max-width:380px}
+.kurulum>li{padding:22px 0;border-top:1px solid #cfcec7}
+.kurulum>li:last-child{border-bottom:1px solid #cfcec7}
+@media(max-width:899px){.sira{grid-template-columns:minmax(0,1fr)}.sira li:nth-child(2){padding-top:0}.sira .telefon{max-width:236px;margin-bottom:22px}}

@@ -1,0 +1,8 @@
+.gunler td,.gunler th{font-size:19px;padding-block:18px}
+.gunler caption,.gunler thead th{font-size:16px}
+@media(max-width:699px){.tablo th,.tablo td{padding-right:12px}.gunler td,.gunler th{font-size:16px}.tablo td.say+td.say,.tablo th.say+th.say{padding-left:8px}}
+.g57>.tablo{align-self:start}
+@media(max-width:899px){.hepsi-bas p{margin-top:20px}}
+@media(max-width:699px){.tablo tbody th{white-space:nowrap}}
+.gunler thead th:last-child{white-space:normal}
+@media(max-width:359px){.gunler td,.gunler th{font-size:14px;padding-right:6px}}

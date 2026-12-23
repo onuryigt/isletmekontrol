@@ -113,6 +113,11 @@ Bağlantıya tıklayan kişinin tarayıcısı dış sayfa açabilir. Panele giri
 
 Bütün adreslerde `X-Robots-Tag: noindex` ve her şeyi kapatan `robots.txt`; site haritası yoktur. Kural `web.Caddyfile` içindedir, öteki kurulumlar değişmez.
 
+## Tanıtım sitesi
+
+roofpos.com şimdilik eski tanıtım sayfalarını gösterir. Yeni siteyi açmak için `/opt/roofpos-deneme/.env` dosyasına `MARKETING_SITE=acik` yazıp 2. komutu aynı commit ile yineleyin.
+Hesap açma kapalı olduğu için düğmeler destek@roofpos.com adresine yazdırır. Ayrıntı: [apps/site/README.md](../../../apps/site/README.md).
+
 ## Sınama
 
 ```sh
