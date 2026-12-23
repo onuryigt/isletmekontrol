@@ -6,7 +6,7 @@ import { brandColors, type ColorMode, type DesignTokens, FONT_BODY, FONT_DISPLAY
 /**
  * Panel, kasa ve telefon aynı temayı kullanır (docs/tasarim-dili.md).
  * `primary` okunur renktir (açıkta mürekkep, koyuda beyaz): yazı, simge ve
- * seçili dolgu. Safran yalnız dolu ana düğme ve açık anahtardadır.
+ * seçili dolgu. Safran yalnız dolu ana düğme ve bekleyen iş sayısındadır.
  */
 declare module '@mui/material/styles' {
   interface Palette {
@@ -36,7 +36,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
       warning: status(t.warn, t.warnSoft),
       error: status(t.crit, t.critSoft),
       background: { default: t.bg, paper: t.surface },
-      text: { primary: t.ink, secondary: t.ink2, disabled: alpha(t.ink3, 0.7) },
+      text: { primary: t.ink, secondary: t.ink2, disabled: t.ink3 },
       divider: t.line,
       action: {
         hover: alpha(t.ink, dark ? 0.06 : 0.04),
@@ -71,6 +71,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
         styleOverrides: {
           // Tarayıcı düğmeye ve kutuya kendi yazı tipini verir; hepsi sayfanınkini kullanır.
           'button, input, select, textarea, optgroup': { fontFamily: 'inherit' },
+          // Bileşensiz bağlantı tarayıcının mavisini almaz.
+          ':where(a)': { color: 'inherit' },
           html: { '--pos-bg': t.bg, '--pos-paper': t.surface, '--pos-ink': t.ink,
             '--pos-sub': t.ink2, '--pos-line': t.line, '--pos-accent': action,
             '--pos-soft': t.accentSoft, '--pos-button': t.button, '--pos-button-text': t.buttonText,
@@ -104,19 +106,23 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
           containedPrimary: {
             backgroundColor: t.button, color: t.buttonText,
             '&:hover, &:active': { backgroundColor: brandColors.saffronPressed },
+            // Seçim düğmesi (sekme, süzgeç, gün) ana düğme değildir: mürekkep dolgu.
+            '&[aria-pressed="true"]:not(.Mui-disabled), &[aria-current="page"]:not(.Mui-disabled)': { backgroundColor: action, color: onAction },
           },
           outlined: {
             backgroundColor: t.surface,
             borderColor: t.line2,
             color: t.ink,
             '&:hover': { backgroundColor: t.accentSoft, borderColor: t.line2 },
+            '&.Mui-disabled': { backgroundColor: 'transparent', color: t.ink2, borderColor: t.line },
           },
           outlinedError: { color: t.crit, '&:hover': { backgroundColor: t.critSoft, borderColor: t.crit } },
-          text: { color: t.ink, '&:hover': { backgroundColor: alpha(t.ink, dark ? 0.08 : 0.05) } },
+          text: { color: t.ink, '&.Mui-disabled': { color: t.ink2 }, '&:hover': { backgroundColor: alpha(t.ink, dark ? 0.08 : 0.05) } },
           textPrimary: { '&:hover': { backgroundColor: t.accentSoft } },
           textError: { color: t.crit, '&:hover': { backgroundColor: t.critSoft } },
           textInherit: { color: 'inherit' },
           containedError: { backgroundColor: t.crit, color: onAction },
+          containedInherit: { backgroundColor: t.surface2, color: t.ink, '&:hover': { backgroundColor: t.accentSoft } },
         },
       },
       MuiIconButton: {
@@ -287,13 +293,16 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
         styleOverrides: { tooltip: { backgroundColor: t.ink, color: t.surface, fontSize: 13, fontWeight: 500, borderRadius: 8 }, arrow: { color: t.ink } },
       },
       MuiDivider: { styleOverrides: { root: { borderColor: t.line } } },
+      // Sayı bekleyen iştir, hata değil: safran zemin, mürekkep rakam.
+      MuiBadge: { styleOverrides: { colorError: { '&.MuiBadge-standard': { backgroundColor: brandColors.saffron, color: brandColors.ink } } } },
       MuiAvatar: { styleOverrides: { root: { fontWeight: 600 } } },
       MuiSnackbarContent: { styleOverrides: { root: { backgroundColor: t.ink, color: t.surface, borderRadius: 12, boxShadow: 'none' } } },
       MuiSwitch: {
         styleOverrides: {
           switchBase: {
-            '&.Mui-checked:not(.Mui-disabled)': { color: dark ? t.ink : t.buttonText },
-            '&.Mui-checked:not(.Mui-disabled) + .MuiSwitch-track': { opacity: 1, backgroundColor: t.button },
+            // Açık anahtar seçili öğedir: mürekkep dolgu (koyuda beyaz), safran değil.
+            '&.Mui-checked:not(.Mui-disabled) .MuiSwitch-thumb': { color: onAction, border: `3px solid ${action}` },
+            '&.Mui-checked:not(.Mui-disabled) + .MuiSwitch-track': { opacity: 1, backgroundColor: action },
           },
           track: { backgroundColor: t.controlLine, opacity: 1 },
         },
@@ -305,10 +314,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
 }
 
 /** Koyu gezinme alanı (panel menüsü): sayfa açıkken de koyu yüzeyde okunur parçalar. */
-export const makeNavTheme = (mode: ColorMode): Theme => createTheme(makeTheme('dark', navTokens(mode)), {
-  // Menüdeki sayı bekleyen iştir, hata değil: safran.
-  components: { MuiBadge: { styleOverrides: { colorError: { backgroundColor: brandColors.saffron, color: brandColors.ink } } } },
-});
+export const makeNavTheme = (mode: ColorMode): Theme => makeTheme('dark', navTokens(mode));
 
 /** Açık tema: testler ve tek tema isteyen yerler için. */
 export const theme = makeTheme('light');

@@ -1,6 +1,6 @@
 # Tasarım dili
 
-Panel, kasa, telefon, e-posta ve PDF aynı renkleri, yazıyı ve işareti kullanır. Tasarım sade, minimal ve şıktır; hız görünüş kadar önemlidir: bir değişiklik tıklama eklemez, dokunma alanını küçültmez.
+Panel, kasa, telefon, e-posta ve PDF aynı renkleri ve işareti kullanır. Yazı tipi Onest'tir; e-posta alıcının Arial yazısıyla, PDF gömülü Inter ile çizilir. Tasarım sade, minimal ve şıktır; hız görünüş kadar önemlidir: bir değişiklik tıklama eklemez, dokunma alanını küçültmez.
 
 ## 1. Renk
 
@@ -24,7 +24,9 @@ Kurallar:
 
 - **Safran yalnız** ana düğmede, koyu alandaki seçili öğede ve dikkat isteyen yerde bulunur. Bir ekranda bir ana düğme. Açık zeminde safran yazı ya da ince çizgi yoktur (karşıtlık 1,6).
 - Yazı karşıtlığı en az 4,5; kenar ve grafik çizgisi en az 3. `design.test.tsx` bütün görünümlerde ölçer.
-- Açık zeminde seçili öğe mürekkep dolgu ve beyaz yazıdır; koyu görünümde beyaz dolgu ve mürekkep yazı.
+- Açık zeminde seçili öğe mürekkep dolgu ve beyaz yazıdır; koyu görünümde beyaz dolgu ve mürekkep yazı. Bu, açık anahtar ve seçim için kullanılan düğme için de geçerlidir: seçim düğmesine `aria-pressed` ya da `aria-current` verilir, tema onu safrandan ayırır.
+- Bildirim ve onay sayısı bekleyen iştir: safran zemin, mürekkep rakam.
+- Safran zeminde duran her yazı, koyu görünümde de `#16262C` olur; `ds.ink` orada kullanılmaz.
 - Başarı için ayrı renk yoktur; sonuç yazıyla ve işaretle söylenir.
 - Dikkat açık safran zemin ve mürekkep yazıdır.
 
@@ -62,7 +64,7 @@ Kasada hata renksizdir: açık safran satırda ne olduğu ve ne yapılacağı ya
 | İkincil düğme | Beyaz, ince kenar. Üçüncül düğme yalnız yazıdır. |
 | Pasif düğme | Düz zemin, ikincil yazı; soluklaştırma yok. |
 | Form alanı | Köşe 10, `controlLine` kenar, kalıcı etiket. Odakta 2 piksel çerçeve. |
-| Süzgeç | Bilgisayarda tek satırda yan yana, kutular kendi genişliğinde; telefonda alt alta. `FilterBar` ve `Filters` kullanılır. |
+| Süzgeç | Bilgisayarda tek satırda yan yana, kutular kendi genişliğinde; telefonda alt alta. `FilterBar` ve `Filters` kullanılır; elle yazılan satıra `filterRowSx` verilir. |
 | Durum (`StatusBadge`) | Küçük işaret ve yazı. Zemin, kenar ve hap yok. Anlam işaretin biçiminde ve yazıdadır. |
 | Etiket (Chip) | Köşe 6, nötr zemin. Dikkat açık safran, hata açık kırmızı. |
 | Sayı kutusu (`StatTile`) | Etiket 14, rakam 20 (650), altında fark ve neye göre olduğu. |
@@ -84,7 +86,7 @@ Renk geçişi, parlama, bulanık cam, neon, parıltı simgesi, emoji, her yerde 
 - `makeTheme(mode)` panel ve telefon, `makeTheme(mode, registerTokens(mode))` kasa, `makeNavTheme(mode)` koyu menü.
 - Ortak parçalar `components/ui`; biçimler `lib/format.ts`; görünüm seçimi `lib/colorMode.tsx`.
 - Dokunma ölçüsü `design/touch.ts`.
-- E-posta `apps/api/src/mail/templates.ts`, PDF `apps/api/src/pdf/pdf.ts` aynı değerleri elle taşır: birini değiştirince ötekine de bakın.
+- E-posta `apps/api/src/mail/templates.ts`, PDF `apps/api/src/pdf/pdf.ts` aynı değerleri elle taşır: birini değiştirince ötekine de bakın. Windows uygulamaları (`apps/windows-*`), `deploy/private-rc6/login.html` ve `deploy/roofpos/status/index.html` de öyledir.
 
 ## 7. Bir ekranı bitirmeden önce
 

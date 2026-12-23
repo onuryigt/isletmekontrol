@@ -64,6 +64,12 @@ describe('tasarım tokenları', () => {
     expect(contrastRatio(brandColors.ink, brandColors.saffronPressed)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(['light', 'dark'] as const)('%s temada seçili düğme ana düğmeye benzemez: safran değil, yazı renginde dolgu', (mode) => {
+    const { ds } = makeTheme(mode).palette;
+    render(<ThemeProvider theme={makeTheme(mode)}><Button variant="contained" aria-pressed>Açık</Button><Button variant="contained" aria-current="page">Görevler</Button></ThemeProvider>);
+    for (const name of ['Açık', 'Görevler']) expect(screen.getByRole('button', { name })).toHaveStyle({ backgroundColor: ds.ink, color: mode === 'dark' ? brandColors.ink : '#FFFFFF' });
+  });
+
   it('safran açık zeminde yazı rengi olmaz', () => {
     for (const t of [lightTokens, registerTokens('light')]) {
       const { button, buttonText: _, ...text } = t;
@@ -150,6 +156,18 @@ describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
 
   it('eski neon nane, turuncu ve mor geri gelmez', () => {
     expect(offenders(/#(00F5B8|00DCA5|006E51|91FADA|56FACA|72FFDB|063B2B|062A20|FF7824|FFAE7C)\b|\b(mint|deepMint|mandarin)\b/i)).toEqual([]);
+  });
+
+  it('Windows kabukları ve sunucu sayfaları eski neon rengi taşımaz; yazı lisansı derlemeye girer', () => {
+    const repo = join(root, '../../..');
+    const shells = readdirSync(join(repo, 'apps')).filter((d) => d.startsWith('windows-'))
+      .flatMap((d) => readdirSync(join(repo, 'apps', d)).filter((n) => /\.(cs|py)$/.test(n)).map((n) => join(repo, 'apps', d, n)));
+    expect(shells.length).toBeGreaterThan(3);
+    for (const file of [...shells, join(repo, 'deploy/private-rc6/login.html'), join(repo, 'deploy/roofpos/status/index.html')])
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/\b0, *245, *184\b|#(00F5B8|00DCA5|FF7824)\b/i);
+    const build = readFileSync(join(repo, 'apps/windows-pos/build.py'), 'utf8');
+    expect(build).toContain('apps/web/src/design/font');
+    expect(build).not.toContain('@fontsource');
   });
 
   it('cam, büyük harfli başlık, parıltı simgesi ve hap yok', () => {

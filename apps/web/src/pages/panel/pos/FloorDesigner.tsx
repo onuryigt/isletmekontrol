@@ -748,7 +748,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
                           height: '100%',
                           borderRadius: f.shape === 'ROUND' ? '50%' : 1,
                           border: `${isSel ? 2 : 1}px dashed ${wrong ? ds.crit : isSel ? ds.accent : ds.ink3}`,
-                          bgcolor: wrong ? ds.critSoft : ds.line,
+                          bgcolor: wrong ? ds.critSoft : ds.accentSoft,
                           color: wrong ? ds.crit : ds.ink2,
                           display: 'flex',
                           alignItems: 'center',

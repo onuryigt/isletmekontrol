@@ -64,8 +64,14 @@ function NewChip() {
  * bir satır "bu sayfa" olarak işaretlenir.
  */
 function ItemLink({ item, badge, onNavigate, indent, current }: { item: MenuItemView; badge?: Common['badge']; onNavigate(): void; indent?: boolean; current: boolean }) {
+  const row = useRef<HTMLAnchorElement>(null);
+  // Uzun menüde bulunulan sayfa görünmeyen yerde kalmasın.
+  useEffect(() => {
+    if (current) row.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [current]);
   return (
     <ListItemButton
+      ref={row}
       component={RouterLink}
       to={item.to}
       aria-current={current ? 'page' : undefined}

@@ -240,7 +240,7 @@ function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { to
         <Button size="small" onClick={onSnooze}>
           {t('Sonra')}
         </Button>
-        <Button size="small" variant="contained" onClick={onStart}>
+        <Button size="small" variant="outlined" onClick={onStart}>
           {t('Turu başlat')}
         </Button>
       </Stack>

@@ -98,6 +98,12 @@ export function StatusBadge({ status, label }: { status: Status; label?: string 
   );
 }
 
+/**
+ * Elle yazılan süzgeç satırı: bilgisayarda kutular kendi genişliğinde yan
+ * yana, telefonda alt alta.
+ */
+export const filterRowSx = { '& > .MuiFormControl-root': { width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 170 } } } as const;
+
 export type Trend = 'good' | 'bad' | 'neutral';
 
 /** Etiket, büyük rakam ve isteğe bağlı fark satırı. */
