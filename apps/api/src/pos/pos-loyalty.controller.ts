@@ -20,6 +20,7 @@ import { productRules } from './loyalty-products';
 import { campaignReady, prepareVerification, runLoyalty, verificationMail, verifyEmailRequired } from './loyalty-control';
 import { requestLanguage } from '../i18n/language';
 import { CARD_SORTS, type CardSort, cardOrder, cardsFile, hasRange, historyFile, productTotals, rangeOf, ticketsFile } from './loyalty-records';
+import { escapeLike, trContains, trMatch } from '../db/tr-search';
 
 /** Kart temaları (web `POS_LOYALTY_COLORS` ile aynı adlar). */
 export const LOYALTY_THEMES = [
@@ -211,11 +212,10 @@ export class PosLoyaltyController {
   /** E-postayla arama yalnız kampanyaya açık (izinli ve gerekiyorsa doğrulanmış) adreslerde. */
   private search(dto: RecordsDto, verifyEmail = false): Prisma.LoyaltyMemberWhereInput {
     const term = dto.q?.trim() ?? '';
-    const contains = { contains: term, mode: 'insensitive' as const };
-    const wallet = { email: contains, consentAt: { not: null }, ...(verifyEmail ? { verifiedAt: { not: null } } : {}) };
+    const wallet = { ...trContains('email', term), consentAt: { not: null }, ...(verifyEmail ? { verifiedAt: { not: null } } : {}) };
     return {
       businessId: dto.businessId, deletedAt: null, ...(dto.memberId ? { id: dto.memberId } : {}),
-      ...(term ? { OR: [{ name: contains }, { phone: { contains: term.replace(/\s/g, '') } }, { code: contains }, { posWallet: wallet }] } : {}),
+      ...(term ? { OR: [trContains('name', term), { phone: { contains: escapeLike(term.replace(/\s/g, '')) } }, trContains('code', term), { posWallet: wallet }] } : {}),
     };
   }
 
@@ -343,7 +343,7 @@ export class PosLoyaltyController {
         JOIN loyalty_members m ON m.account_id=t.account_id AND m.business_id=t.business_id AND m.deleted_at IS NULL
           AND m.id=COALESCE((t.loyalty_snapshot->>'memberId')::uuid, pay.member_id, e.member_id, ref.id)
         WHERE t.account_id=${access.accountId}::uuid AND t.business_id=${businessId}::uuid
-          AND (t.number=${number} OR strpos(lower(m.name), lower(${term})) > 0)
+          AND (t.number=${number} OR ${trMatch(Prisma.sql`m.name`, term)})
           ${dto.memberId ? Prisma.sql`AND m.id=${dto.memberId}::uuid` : Prisma.empty}
           ${range.gte ? Prisma.sql`AND t.opened_at >= ${range.gte}` : Prisma.empty}
           ${range.lt ? Prisma.sql`AND t.opened_at < ${range.lt}` : Prisma.empty}

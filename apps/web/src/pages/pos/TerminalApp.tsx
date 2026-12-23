@@ -68,7 +68,7 @@ export function TerminalApp({
   live: LiveHub;
   onFatal(err: unknown): boolean;
   onLock(): void;
-  onDayEnd(request: Promise<Count>): Promise<void>;
+  onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void>;
   /** Testler için hareketsizlik süresi; verilmezse terminal ayarı. */
   idleMs?: number;
   retryDelays?: number[];
@@ -216,8 +216,8 @@ export function TerminalApp({
   useEffect(() => {
     if (restored.current || !linkedTicket || !tableSales || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(linkedTicket)) return;
     restored.current = true;
-    void openTicket({ id: linkedTicket });
-  }, [linkedTicket, tableSales, openTicket]);
+    void rt.outbox.ready.then(() => openTicket({ id: linkedTicket }));
+  }, [linkedTicket, tableSales, openTicket, rt]);
 
   const createTicket = useCallback(
     async (table: FloorTable, v: { guestCount: number | null; customerName: string | null }) => {
@@ -307,7 +307,8 @@ export function TerminalApp({
     if (destination === 'cash' || destination === 'expense') return destination;
     if (!destination) return route === 'kasa' ? 'cash' : route === 'giderler' ? 'expense' : undefined;
   });
-  const activeId = view.kind === 'sale' && view.ticket?.tableId && !('localOnly' in view.ticket && view.ticket.localOnly) ? view.ticket.id : null;
+  const [tableTicket, setTableTicket] = useState<string | null>(null);
+  const activeId = view.kind === 'sale' ? tableTicket : null;
   const page = drawerView === 'cash' ? 'kasa' : drawerView === 'expense' ? 'giderler'
     : activeId ? 'adisyon'
     : view.kind === 'floor' ? (settings.startPage === 'TABLES' ? null : 'masalar')
@@ -435,6 +436,7 @@ export function TerminalApp({
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
               floor={floorView}
+              dayStatusStale={!online || floor.dayStatusStale}
               loading={floor.loading}
               error={floor.error}
               now={floor.now}
@@ -461,6 +463,7 @@ export function TerminalApp({
       ) : (
         <SaleScreen initialTool={firstTool.current}
           onOccupied={setOccupied}
+          onTableTicket={setTableTicket}
           key={view.key}
           api={api}
           session={session}

@@ -1,0 +1,201 @@
+# roofpos.com deneme kurulumu
+
+Sahip ve çalışanların ürünü gezip denemesi için. Gerçek satış, gerçek para, gerçek müşteri bilgisi yok.
+Çalışan kasa (`kasa`, 8110) ve test sitesiyle (`isletme`, 8100) aynı sunucuda durur ama onlardan ayrıdır:
+kendi klasörü (`/opt/roofpos-deneme`), proje adı (`roofpos-deneme`), veritabanı, birimleri, parolaları ve yerel kapısı (`127.0.0.1:8120`).
+
+**Kurulu denemeyi güncellemek ve otomatik yayını açmak için tek komut: [Otomatik yayın](#otomatik-yayın).** Aşağıdaki üç komut yalnız ilk kurulum içindir.
+
+## Kurulum: üç komut
+
+Üçü de sunucuda root olarak, sırayla yapıştırılır. Her birinin son satırı `SONUÇ:` ile başlar; çıktının tamamını gönderin.
+`<commit>` incelenen sürümün 40 haneli kimliğidir ve hazır komutlarda dolu gelir.
+
+**1. Kontrol.** Hiçbir siteyi değiştirmez; yalnız `/root/roofpos-kur` klasörüne o sürümün kopyasını indirir. Deneme ve nginx birlikte bakılır.
+
+```sh
+(S=<commit>; D=/root/roofpos-kur; umask 077; mkdir -p $D/$S && { [ -d $D/depo.git ] || git init -q --bare $D/depo.git; } &&
+GIT_TERMINAL_PROMPT=0 git -C $D/depo.git fetch -q --depth 1 https://github.com/onuryigt/isletmekontrol.git $S &&
+git -C $D/depo.git archive $S deploy | tar -x -C $D/$S && python3 -IB $D/$S/deploy/roofpos/deneme/kur.py kontrol)
+```
+
+**2. Kurulum.** `SONUÇ: HAZIR` görüldükten sonra. Önce iki parolayı sorar (hesap sahibi ve örnek personel), sonrasında soru yoktur.
+
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/kur.py kur
+```
+
+Derler, kurar, örnek işletmeyi doldurur, kendini sınar. Yaklaşık 30-120 dakika sürer. Bağlantı koparsa iş sürer; aynı komut
+kaldığı yerden devam eder ya da "zaten sürüyor" der. Süren işi durdurmak için aşağıdaki `kaldir` komutu yeter. Site bu adımdan sonra yalnız sunucunun içinden açıktır.
+
+**3. Adresler.** `SONUÇ: DENEME KURULDU` görüldükten sonra:
+
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/nginx_kur.py --kur hepsi --bekle 180
+```
+
+Önce 80 numaralı kapıyı hazırlar ve `80 HAZIR` yazıp bekler. **DNS ancak bu yazıdan sonra çevrilir**: önce çevrilirse nginx adları
+tanımadığı için ziyaretçi başka bir işletmenin sitesini görür. DNS gelince 13 adresin sertifikasını alıp açar. Pencere kapanırsa ya da
+süre dolarsa aynı komut yinelenir.
+
+DNS (Hostinger): kök A kaydı ve `hq team app pos menu market support partners developers api status` için A kayıtları bu sunucuya.
+`www` zaten köke bağlı, değişmez. MX, TXT ve ötekilere dokunulmaz. Kökün eski değeri ve TTL'i önce not edilir. nginx IPv6 dinlemiyorsa AAAA açılmaz.
+
+### Geri alma
+
+DNS'i eski haline getirin, sonra:
+
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/nginx_kur.py --geri-al
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/kur.py kaldir
+```
+
+İlki eklenen nginx dosyalarını, ikincisi yalnız denemeyi (veritabanı, yedekleri ve otomatik yayın dahil, onay sorarak) kaldırır. İkisi de kurulum hâlâ sürüyorsa önce onu durdurur,
+yarım kalmış kurulumu da temizler; derleme sırasında bile kullanılabilir. İndirilen kopya için: `rm -r /root/roofpos-kur`.
+
+### Öteki komutlar
+
+`kur.py` aynı klasörde: `durum` sağlığı ve kapalılığı yeniden sınar, `ornek-yenile` örnek işletmeyi yeni parolalarla baştan kurar
+(parola unutulursa da bu). `kur.py kur` dolu bir denemenin sürümünü değiştirmez; yeni sürümü aşağıdaki otomatik yayın kurar.
+Betik `DURDUM:` yazarsa bir koşul tutmamıştır; nedeni yanındadır. Elle zorlamayın.
+
+## Otomatik yayın
+
+### Açmak: tek komut
+
+Root olarak bir kez yapıştırılır. Soru sormaz, 30-90 dakika sürebilir; son satırı `SONUÇ:` ile başlar. Bağlantı koparsa iş sürer, aynı komut yinelenir.
+
+```sh
+(S=<commit>; D=/root/roofpos-kur; umask 077; mkdir -p $D/$S && { [ -d $D/depo.git ] || git init -q --bare $D/depo.git; } && GIT_TERMINAL_PROMPT=0 git -C $D/depo.git fetch -q --depth 1 https://github.com/onuryigt/isletmekontrol.git $S && git -C $D/depo.git archive -o $D/$S.tar $S deploy && tar -xf $D/$S.tar -C $D/$S && rm $D/$S.tar && exec python3 -IB $D/$S/deploy/roofpos/deneme/otomatik.py kur; echo 'SONUÇ: BAŞLAMADI. Sürüm GitHub'\''dan indirilemedi, siteye dokunulmadı. Aynı komutu yineleyin.')
+```
+
+Önce yalnız bakar: kurulu sürüm sağlıklı mı, yeni sürüm onun devamı ve `test/pos` dalında mı, bellek ve disk yeter mi. Biri tutmazsa
+siteye dokunmadan `SONUÇ: BAŞLAMADI` yazar. Kasa ya da test sitesinin yayını sürüyorsa bitmesini kendisi bekler. Sonra yedeği alır, siteyi yeni sürüme geçirir ve zamanlayıcıyı açar. Parolalar ve veriler korunur.
+
+Bundan sonra sunucu 5 dakikada bir GitHub'daki `release/roofpos` dalına bakar ve dal ilerlediyse o sürümü kurar.
+**Bu dal yalnız CI'ı ve denetimi geçmiş commit'e ilerletilir**; dala yazabilen kişi siteye kod gönderebilir, dal GitHub'da korunmalıdır.
+Sunucuya dışarıdan bağlantı açılmaz, GitHub'da sunucunun anahtarı yoktur. Depo gizliye alınırsa sunucu dalı okuyamaz; `durum` "GitHub okunamadı" der, site çalışmayı sürdürür.
+
+### Bakmak ve durdurmak
+
+| Komut (root) | Ne yapar |
+| --- | --- |
+| `roofpos-otomatik durum` | Yalnız okur: kurulu sürüm, son bakış, yedekler, varsa sorun |
+| `roofpos-otomatik yeniden-dene` | Başarısız sayılan sürümü bir kez daha denetir |
+| `roofpos-otomatik geri-al` | Bir önceki sürüme döner; ne silineceğini yazar ve onay sorar |
+| `systemctl disable --now roofpos-otomatik.timer` | Otomatik yayını kapatır (süren yayını kesmez) |
+
+Kayıtlar `/var/lib/roofpos-otomatik`, ayrıntılı günlük `journalctl -u roofpos-otomatik` içindedir.
+
+### Onay ne zaman gerekir?
+
+Root olarak çalışan kod, yukarıdaki komutla onaylanan kopyadır; indirilen yeni kod yalnız kapsayıcı içinde derlenir ve çalışır. Yeni sürümde
+`kur.py`, `otomatik.py`, `compose.yml`, `derle.js`, `.env.example`, iki Caddyfile, iki Dockerfile, `deploy/docker-compose.yml` ya da `.dockerignore`
+değişmişse sürüm kurulmaz, `durum` "ONAY BEKLİYOR" yazar ve doldurulmuş komutu gösterir. Değişiklik incelendikten sonra o tek komut hem sürümü kurar
+hem yeni kopyayı onaylı kopya yapar.
+
+### Bir yayında ne olur?
+
+1. **Kontrol.** Yalnız ileri yönde, `test/pos` içinde bulunan commit kabul edilir. Kasa ya da test sitesinin yayını sürüyorsa, bellek ya da disk azsa beklenir.
+2. **Derleme.** Site eski sürümle açıkken; aşağıdaki derleme sınırlarıyla, en düşük öncelikle.
+3. **Yedek ve prova.** Veritabanının yedeği alınır, ayrı bir veritabanına geri yüklenir, yeni geçişler
+   önce orada çalıştırılır, yeni API o kopyaya bağlanıp dışarıya kapalı açılır. Prova geçmezse siteye dokunulmaz ve kesinti olmaz.
+4. **Geçiş.** Uyumluysa veritabanı geçişi site açıkken çalışır, kesinti yalnız API'nin yeniden açılması kadardır (provada 6-12 saniye). Uyumsuzsa site önce kapanır.
+5. **Sınama.** Sürüm, sağlık, dışarıya kapalılık iki kez denetlenir; geçmezse önceki sürüme kendisi döner ve o sürümü bir daha denemez.
+
+Derleme ya da indirme gibi yarıda kalan işler aynı commit için en çok 3 kez, en az yarım saat arayla denenir. Yeni commit gelince sayaç sıfırlanır.
+
+### Veritabanı kuralları
+
+Geçişler yalnız ileri yönde uygulanır, geri sarılmaz. Önceki sürüme dönmek iki ayrı yoldan olur:
+
+- **Uyumlu geçiş** (yeni tablo, yeni isteğe bağlı ya da varsayılanlı sütun, yeni dizin, tür, fonksiyon): eski uygulama yeni şemada çalışır.
+  Dönüşte yalnız uygulama döner, veritabanı olduğu gibi kalır, **hiçbir kayıt silinmez**.
+- **Uyumsuz geçiş** (silme, ad ya da tür değiştirme, yeni kısıt, veri düzeltme; tanınmayan her şey): site kapatılır, son yedek site kapalıyken alınır,
+  yeni sürüm dışarıya açılmadan baştan sona sınanır. Geçmezse o yedek yüklenir; arada kimse bir şey giremediği için kayıp olmaz
+  (yalnız API'nin o birkaç dakikadaki kendi zamanlayıcı kayıtları gider, onlar yinelenir).
+- Uyumsuz geçişten sonra **site açıldıysa yedek kendiliğinden yüklenmez**, çünkü açıldıktan sonra girilenleri silerdi. Sorun çıkarsa `durum`
+  "ELLE BAKILMALI" der. `geri-al` kaç satışın silineceğini yazar ve onay bekler; onaydan sonra siteyi kapatır,
+  bugünkü hâlin yedeğini alır ve ancak ondan sonra eski yedeği yükler. Silinen kayıtlar o dosyada durur.
+- Geçiş yarıda kaldıysa ve site bu arada başka bir yoldan açıldıysa yedek yine yüklenmez. Yarım geçiş varken `kur.py kur` ve `kur.py ornek-yenile` çalışmaz.
+
+Hangisi olduğuna `otomatik.py` dosyadaki SQL'e bakarak karar verir, emin olamadığını uyumsuz sayar. Elle incelenip uyumlu bulunan geçiş
+`uyumlu-gecisler.txt` dosyasına, dosyanın özetiyle yazılır; o zaman site kapanmaz.
+
+**Yarıda kalan geçiş** (Prisma "failed" yazar ve sonraki hiçbir geçişi çalıştırmaz): Prisma her geçişi tek işlem olarak çalıştırdığı için hata yazılmışsa
+veritabanı onu bütünüyle geri almıştır; sonraki sürümde "geri alındı" diye işaretlenip yeniden çalışır. Bağlantı ya da elektrik kesildiyse sonucu
+belli değildir: yalnız ekleme yapan geçişte iki olasılık kopyada denenir. Kendi `BEGIN/COMMIT`'i olan ya da veri değiştiren geçiş yarıda kalırsa durulur, elle bakılır.
+
+Yedekler `/var/backups/roofpos-deneme` içindedir, yalnız root okur, son 5'i ve geri dönüş için gereken saklanır. Yüklenen dosyalar (görev fotoğrafları)
+yedekte yoktur, geçişler onlara dokunmaz. Yedekler sunucunun dışına çıkmaz. Çalışan ve bir önceki sürümün imajları saklanır.
+
+## Öteki siteler nasıl korunuyor?
+
+- **Test sitesine bağlı değildir.** Üç imaj (`roofpos-deneme-api`, `-web`, `-migrate`) burada, `git archive` ile alınan kopyadan derlenir.
+  Test sitesinin güncelleyicisine, imajlarına ve `/opt/isletmekontrol` klasörüne bakılmaz. Test sitesi bozuksa yalnız not yazılır.
+- **Derleme sınırı.** İmajlar tek tek, 2304 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
+  `--memory` seçeneğini sessizce yok saydığı için sürüme güvenilmez: küçük bir derlemenin içinden sınır okunur, uygulanmıyorsa durulur.
+- **Bellek ve disk.** Her derlemeden önce 3204 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın, boş disk 2000 MB'ın altına inerse ya da takas 1 GB artarsa
+  derleme bırakılır. Çalışan denemenin üst sınırı 1024 MB, örnek işletme dolarken 2048 MB. Bellek biterse çekirdek önce denemeyi kapatır.
+- **Yayınlar.** Kasa ya da test sitesi yayını sürüyorsa beklenir; derleme sırasında başlarsa derleme bırakılır, o bitince sürer.
+- **Temizlik.** Yalnız denemenin kendi izini taşıyan ara katmanlar ve eski sürümler silinir. `node`, `caddy`, `postgres` imajları yalnız sunucuda yoksa
+  indirilir, varsa yenilenmez. BuildKit ile derlenirse ortak derleme önbelleği silinmez, birkaç GB yer tutabilir.
+- **Karşılaştırma.** İşlem sonunda öteki bütün kapsayıcıların kimliği ve açılış anı öncekiyle karşılaştırılır.
+
+API `nest build` ile derlenmez, çünkü o 4 GB'tan fazla bellek ister. `derle.js` dosyaları tür denetimi yapmadan tek tek dönüştürür (yaklaşık 300 MB).
+Tür denetimini aynı commit için CI yapar; bu yüzden **CI'ı geçmemiş commit kurmayın**.
+
+`kur` kendisi şunları sınar: sağlık, deneme işareti, noindex, kapalı kayıt ve asistan girişi, API'nin dışarı yolu olmadığı, girilen parolalarla
+sahip ve personel girişi, belgelerdeki örnek parolanın reddi, örnek işletmenin doluluğu, ikinci çalıştırmanın hiçbir şeyi değiştirmediği.
+
+Depo gizliye alınırsa 1. komuttaki adres çalışmaz. O zaman sürüm önce sunucudaki kopyaya, o klasörün sahibi olan kullanıcıyla indirilir
+(`git -C /opt/isletmekontrol fetch --no-write-fetch-head origin <dal>`), 1. komutta GitHub adresi yerine
+`--upload-pack "runuser -u $(stat -c %U /opt/isletmekontrol) -- git-upload-pack" /opt/isletmekontrol` yazılır (git, başka kullanıcının klasörünü root'a doğrudan okutmaz).
+
+## Giriş
+
+- Sahip: `demo@kiyikahve.test`. Personel: `ad.soyad@kiyikahve.test`, ör. `mert.yilmaz@kiyikahve.test` (şube müdürü), `elif.koc@kiyikahve.test` (kasiyer). Bütün örnek personelin parolası aynıdır.
+- Panel `app.roofpos.com`, satış ekranı `pos.roofpos.com`. Terminal eşleme kodu panelden alınır.
+- Hazır PIN yoktur. Satış ekranına girecek herkese panelden siz PIN verin, önce kendinize. Kimse kendi iadesini onaylayamaz; iade denemek için şube müdürüne de PIN verin.
+- Örnek hesap 60 günlük deneme süresiyle açılır. Süre dolarsa `kur.py ornek-yenile` yeni süreyle baştan kurar.
+- Dışarıdan hesap açma kapalıdır. Çalışanı davet bağlantısıyla ekleyin; e-posta gitmediği için bağlantıyı kendiniz iletin.
+- Kişiler, telefonlar ve satışlar uydurmadır. **Gerçek müşteri ya da çalışan bilgisi girmeyin.** Yedek yalnız sürüm değişirken alınır ve sunucuda kalır.
+
+## Dışarıya ne gidebilir?
+
+Hiçbir şey. Üç kat vardır: ayarlarda bütün sağlayıcılar kapalı; API sürecinde kendi veritabanı dışına bağlantı kapalı
+(`APP_ENVIRONMENT=demo`, `apps/api/src/common/demo-egress.ts`); Docker ağında API ve veritabanının dışarıya yolu yok.
+
+| Alan | Denemede |
+| --- | --- |
+| Kart terminali, banka QR | Bağlı cihaz yok. Kart ödemesi yalnız kayıttır; program "ayrı cihazda onaylandı" diye sorar, gerçek banka cihazından **kart çekmeyin** |
+| Yazar kasa (Hugin, GMP3), e-belge | Kapalı, mali belge oluşmaz |
+| Abonelik ödemesi, fatura | Kapalı |
+| E-posta, SMS, telefon bildirimi | Gitmez. Doğum günü iletisi zamanlayıcısı kapalı |
+| Tarayıcı bildirimi, kendi yapay zekâ anahtarı, GoPOS/Kardo bağlantısı, bağlantıdan menü okuma | Panelden ayarlanabilir ama bağlantı engellenir, ekranda "bağlanılamadı" görünür |
+| Dış asistan bağlantısı (Claude, ChatGPT) | Dışarıdan bağlanıp veri okuyan yol. Giriş kapısında kapalı, bağlantı kurulamaz |
+| Yemek platformları, muhasebe programları | Gerçek bağlantı açılamaz |
+| Hata takibi, dış yedek | Kapalı |
+
+Mümkün kalan: panelden açılan veri API'si anahtarını ya da kasa ajanını alan kişi, onunla deneme verisini kendi bilgisayarından okuyabilir ve yazabilir; anahtarı kimseye vermeyin.
+Şubedeki bilgisayara kurulan yazdırma köprüsü kendi ağındaki yazıcıya fiş basabilir, para çekmecesini açabilir.
+Bağlantıya tıklayan kişinin tarayıcısı dış sayfa açabilir. Panele girilen anahtar gönderilmez ama denemenin veritabanında şifreli durur; gerçek anahtar girmeyin.
+
+## Arama motorları
+
+Bütün adreslerde `X-Robots-Tag: noindex` ve her şeyi kapatan `robots.txt`; site haritası yoktur. Kural `web.Caddyfile` içindedir, öteki kurulumlar değişmez.
+
+## Tanıtım sitesi
+
+roofpos.com şimdilik eski tanıtım sayfalarını gösterir. Yeni siteyi açmak için `/opt/roofpos-deneme/.env` dosyasına `MARKETING_SITE=acik` yazıp 2. komutu aynı commit ile yineleyin.
+Hesap açma kapalı olduğu için düğmeler destek@roofpos.com adresine yazdırır. Ayrıntı: [apps/site/README.md](../../../apps/site/README.md).
+
+## Sınama
+
+```sh
+python3 -B deploy/roofpos/deneme/test_kur.py
+python3 -B deploy/roofpos/deneme/test_otomatik.py
+```
+
+İkisi de sahte docker kullanır ve CI'da koşar. `test_otomatik.py` geçişin her adımında hatayı ve sürecin ölmesini dener; her seferinde sitenin açık
+kaldığını ve girilen hiçbir satışın kaybolmadığını arar.

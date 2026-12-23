@@ -63,6 +63,7 @@ import { CompleteDto, CreateWorkOrderDto, MovePlanItemDto, PlanDto, PlanItemsDto
 import { PRODUCTION_READERS } from './production-setup.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 export const PRODUCTION_SOURCE = 'PRODUCTION';
 const OPEN_STATUSES: WorkOrderStatus[] = ['PLANNED', 'IN_PROGRESS', 'PAUSED'];
@@ -234,9 +235,9 @@ export class ProductionOrdersService {
       ...(q.from || q.to ? { plannedDate: { ...(q.from ? { gte: dbDay(q.from) } : {}), ...(q.to ? { lte: dbDay(q.to) } : {}) } } : {}),
     };
     if (text) {
-      const recipes = await tx.stockRecipe.findMany({ where: { kind: 'SEMI', name: { contains: text, mode: 'insensitive' } }, select: { id: true }, take: 200 });
+      const recipes = await tx.stockRecipe.findMany({ where: { kind: 'SEMI', ...trContains('name', text) }, select: { id: true }, take: 200 });
       const asNo = /^\d+$/.test(text.replace('#', '')) ? Number(text.replace('#', '')) : null;
-      where.OR = [{ recipeId: { in: recipes.map((r) => r.id) } }, ...(asNo ? [{ no: asNo }] : []), { lotNo: { contains: text, mode: 'insensitive' } }];
+      where.OR = [{ recipeId: { in: recipes.map((r) => r.id) } }, ...(asNo ? [{ no: asNo }] : []), trContains('lotNo', text)];
     }
     const [rows, counts] = await Promise.all([
       tx.productionWorkOrder.findMany({ where, orderBy: [{ plannedDate: 'desc' }, { no: 'desc' }], take: LIST_LIMIT + 1 }),

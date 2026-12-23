@@ -11,9 +11,11 @@ import { PAID_STATUSES } from '../payments';
 import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
+import { branchTills } from './tills';
 import type { ReportFilter } from './drawer.dto';
 import { soldOptions } from './option-items';
 import { dayWindow } from './session-day';
+import { paymentBreakdown } from './breakdown';
 
 export function group(rows: { name: string; total: number; quantity?: number }[]) {
   const groups = new Map<string, { name: string; total: number; quantity: number }>();
@@ -196,6 +198,74 @@ export function staffLabels(records: StaffRef[]) {
 
 const VOIDS = ['VOID_LINE', 'CANCEL_TICKET'];
 
+/** Para satırlarının seçimi: `y` ödeme, `t` adisyon, `r` iade, `s` iadenin satışı. */
+export interface TenderWhere { payments: Prisma.Sql; refunds: Prisma.Sql; collections: Prisma.PosAccountEntryWhereInput }
+
+interface RefundRow { paymentId?: string; kind: string; name?: string; amount: number; status: string }
+/** Şubenin seçilen ödeme, iade ve cari tahsilat satırları. `noTill`: para hiçbir kasaya girmedi (pos_payment_no_till, pos_refund_no_till). */
+export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
+  const payments = await tx.$queryRaw<(TicketPayment & { noTill: boolean })[]>(Prisma.sql`
+    SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
+      y.taken_by_name AS "takenByName", y.taken_by_membership_id AS "takenByMembershipId", y.created_at AS "createdAt",
+      t.number, d.shift_id IS NOT NULL AS "courierShift", x.currency, pos_payment_no_till(y.kind::text, y.source, y.terminal_id) AS "noTill"
+    FROM pos_tickets t
+    JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
+    LEFT JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
+    LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
+    WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)}) ${where.payments}
+    ORDER BY y.created_at, y.id
+  `);
+  const refunds = await tx.$queryRaw<{ payments: Prisma.JsonValue; currency: string | null; noTill: boolean; outside: boolean[] }[]>(Prisma.sql`
+    SELECT r.payments, s.currency, pos_refund_no_till(r.account_id, r.payments, r.terminal_id) AS "noTill",
+      ARRAY(SELECT pos_refund_part_no_till(r.account_id, q) FROM jsonb_array_elements(r.payments) WITH ORDINALITY x(q, n) ORDER BY n) AS outside
+    FROM pos_refunds r
+    LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
+    WHERE r.branch_id = ${branchId}::uuid ${where.refunds}
+    ORDER BY r.created_at, r.id
+  `);
+  const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, ...where.collections }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { amount: true, method: true, terminalId: true } });
+  return { payments, collections, refunds: refunds.map(({ payments: parts, outside, ...r }) => ({ ...r,
+    parts: (parts as unknown as RefundRow[]).map((part, i) => ({ ...part, noTill: Boolean(outside?.[i]) })) })) };
+}
+
+/** İş gününün para satırları. Onaylanan iade satışla aynı zaman aralığında sayılır; satış kaydı olmayan eski iade istek zamanını kullanır. */
+export const dayRows = ({ from, to }: Pick<Period, 'from' | 'to'>): TenderWhere => ({
+  payments: Prisma.sql`AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}`,
+  refunds: Prisma.sql`AND COALESCE(s.sold_at, r.created_at) >= ${from} AND COALESCE(s.sold_at, r.created_at) < ${to}`,
+  collections: { createdAt: { gte: from, lt: to } },
+});
+
+/** Aralığın ödeme, iade ve cari tahsilat satırları. Gün sonu, X ve ara sayım kasadaki parayı bu satırlardan hesaplar. */
+export async function tenders(tx: Tx, p: Period, { memberId, terminalId }: ReportFilter = {}) {
+  const w = dayRows(p);
+  const only = (column: Prisma.Sql, id?: string) => id ? Prisma.sql`AND ${column} = ${id}::uuid` : Prisma.empty;
+  const rows = await tenderRows(tx, p.site.id, {
+    payments: Prisma.sql`${w.payments} ${only(Prisma.sql`t.terminal_id`, terminalId)} ${only(Prisma.sql`y.taken_by_membership_id`, memberId)}`,
+    refunds: Prisma.sql`${w.refunds} ${only(Prisma.sql`r.terminal_id`, terminalId)} ${only(Prisma.sql`r.by_membership_id`, memberId)}`,
+    collections: { ...w.collections, terminalId, byMembershipId: memberId },
+  });
+  return {
+    payments: rows.payments.map(({ noTill: _, ...payment }): TicketPayment => payment),
+    refunds: rows.refunds.flatMap(r => r.parts.map(({ noTill: _, ...part }) => ({ ...part, currency: r.currency }))),
+    collections: rows.collections.map(({ amount, method }) => ({ amount, method })),
+  };
+}
+
+/** Vardiyası süren kuryelerin üzerindeki teslimat nakdi. Beklenen kasa nakdine dahildir, para henüz çekmecede değildir. */
+export async function courierOutside(tx: Tx, p: Period) {
+  const [row] = await tx.$queryRaw<{ cash: number }[]>(Prisma.sql`
+    SELECT COALESCE(SUM(y.amount), 0)::float8 AS cash
+    FROM pos_tickets t
+    JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
+    JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
+    JOIN pos_courier_shifts c ON c.id = d.shift_id AND c.account_id = d.account_id AND c.closed_at IS NULL
+    WHERE t.branch_id = ${p.site.id}::uuid AND y.kind = 'CASH' AND y.source = 'DELIVERY' AND y.status IN (${Prisma.join(PAID_STATUSES)})
+      AND COALESCE(y.settled_at, y.created_at) >= ${p.from} AND COALESCE(y.settled_at, y.created_at) < ${p.to}
+  `);
+  return money(row.cash);
+}
+
 /** `all`: aralığın önceden okunmuş satışları; verilmezse burada okunur. */
 export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter = {}, all?: Sale[]) {
   const { from, to, site } = p;
@@ -234,34 +304,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
       paidBy.some(v => v.memberId === memberId) : (t?.openedByMembershipId ?? r.staffMembershipId) === memberId));
   });
   const completed = rows.filter(s => s.type === 'SALE');
-  const payments = await tx.$queryRaw<TicketPayment[]>(Prisma.sql`
-    SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
-      y.taken_by_name AS "takenByName", y.taken_by_membership_id AS "takenByMembershipId", y.created_at AS "createdAt",
-      t.number, d.shift_id IS NOT NULL AS "courierShift", x.currency
-    FROM pos_tickets t
-    JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
-    LEFT JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
-    LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
-    WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)})
-      AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}
-      ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
-      ${memberId ? Prisma.sql`AND y.taken_by_membership_id = ${memberId}::uuid` : Prisma.empty}
-    ORDER BY y.created_at
-  `);
-  // Onaylanan iadeyi satışla aynı zaman aralığında say. Eski iade satış kaydı yoksa istek zamanını kullan.
-  const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue }[]>(Prisma.sql`
-    SELECT r.payments
-    FROM pos_refunds r
-    LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
-    WHERE r.branch_id = ${branchId}::uuid
-      AND COALESCE(s.sold_at, r.created_at) >= ${from}
-      AND COALESCE(s.sold_at, r.created_at) < ${to}
-      ${terminalId ? Prisma.sql`AND r.terminal_id = ${terminalId}::uuid` : Prisma.empty}
-      ${memberId ? Prisma.sql`AND r.by_membership_id = ${memberId}::uuid` : Prisma.empty}
-  `);
-  const refunds = refundRows.flatMap(r => r.payments as unknown as { kind: string; amount: number; status: string }[]);
-  const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, createdAt: range, terminalId, byMembershipId: memberId },
-    select: { amount: true, method: true } });
+  const { payments, refunds, collections } = await tenders(tx, p, filter);
   const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId }, createdAt: range, terminalId, membershipId: memberId,
     type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
     select: { type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
@@ -351,6 +394,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
     categories: group(items.map(i => ({ name: i.category ?? 'Kategorisiz', quantity: options.has(i) ? 0 : Number(i.quantity), total: i.total }))),
     methods: group(payments.map(t => ({ name: t.name, total: t.amount }))),
+    paymentBreakdown: paymentBreakdown(payments, refunds,
+      units.openCurrency, units.currencies.length > 1),
     staff: group(staffDetail.filter(r => r.receipts).map(r => ({ name: r.name, total: r.total, quantity: r.receipts }))),
     hours: group(completed.map(s => ({ name: hourly(s), total: net(s) }))).sort((a, b) => a.name.localeCompare(b.name)),
     platforms: group(completed.filter(s => s.orderType === 'DELIVERY' || deliveries.has(s.externalId)).map(s => ({ name: channel(s), total: net(s) }))),
@@ -363,7 +408,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
       const { number, takenByMembershipId: _id, currency: _currency, ...rest } = payment;
       const person = label(cashier(payment));
       return { ...rest, cashierIndex: person.index, takenByName: person.name, ticket: { number } };
-    }), collections, refunds,
+    }), collections, refunds: refunds.map(({ currency: _, ...part }) => part),
   };
   return { stats, control, rows };
 }
@@ -374,8 +419,9 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   const settings = await tx.posSettings.findUnique({ where: { businessId: site.businessId } });
   const { staleMinutes } = effectiveSettings({ business: settings?.settings }).values;
   const staleCount = await tx.posTicket.count({ where: { branchId, status: 'OPEN', openedAt: { lte: new Date(+now - staleMinutes * 60000) } } });
-  const session = await tx.posDrawerSession.findFirst({ where: { branchId, businessDate: new Date(day), closedAt: { not: null } }, select: { snapshot: true } });
-  const snapshot = session?.snapshot as { totalDiff: number; diff: Record<string,number> } | null;
+  // Gün içinde kasa birden çok kez sayılmış olabilir; fark bütün sayımların toplamıdır.
+  const counted = (await tx.posDrawerSession.findMany({ where: { branchId, businessDate: new Date(day), closedAt: { not: null } }, select: { snapshot: true } }))
+    .flatMap(s => s.snapshot ? [s.snapshot as unknown as { totalDiff: number; diff: Record<string, number> }] : []);
   const drawer = await tx.posDrawer.findUnique({ where: { branchId } });
   const history = await tx.sale.aggregate({ where: { branchId, type: 'SALE', status: 'COMPLETED', source: { kind: 'POS' },
     businessDate: { gte: new Date(addDays(day, -28)), lt: new Date(day) } }, _sum: { total: true, treatTotal: true } });
@@ -385,12 +431,14 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   const ratio = rate(current._sum.treatTotal ?? 0, current._sum.total ?? 0);
   const past = rate(history._sum.treatTotal ?? 0, history._sum.total ?? 0);
   const noSale = await tx.posDeviceCommand.count({ where: { branchId, type: 'DRAWER_OPEN', status: 'OK', reason: 'NO_SALE', createdAt: { gte: p.from, lt: p.to } } });
-  const alerts: ('POS_LONG_OPEN' | 'POS_TREAT_RATE' | 'POS_NO_SALE' | 'POS_CASH_DIFF')[] = [];
+  const { tills, late } = await branchTills(tx, site, now, drawer);
+  const alerts: ('POS_LONG_OPEN' | 'POS_TREAT_RATE' | 'POS_NO_SALE' | 'POS_CASH_DIFF' | 'POS_TILL_OPEN')[] = [];
   if (staleCount) alerts.push('POS_LONG_OPEN');
   if (treatWarning(ratio, past, drawer?.treatPoints ?? 5, drawer?.deviation ?? 50)) alerts.push('POS_TREAT_RATE');
   if (noSale > (drawer?.noSaleLimit ?? 3)) alerts.push('POS_NO_SALE');
-  if (snapshot && Object.values(snapshot.diff).some(Boolean)) alerts.push('POS_CASH_DIFF');
-  return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: snapshot?.totalDiff ?? 0, drawer };
+  if (counted.some(c => Object.values(c.diff).some(Boolean))) alerts.push('POS_CASH_DIFF');
+  if (late.length) alerts.push('POS_TILL_OPEN');
+  return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: sum(counted, c => c.totalDiff), drawer, tills, late };
 }
 
 // Aynı ürün gün içinde farklı fişlere girmiş olabilir. Takipsiz ürün sayısı tekildir.
@@ -410,7 +458,7 @@ export async function pulse(tx: Tx, p: Period, now: Date) {
   const branchId = site.id;
   const { open } = await checks(tx, p, now);
   const rows = await sales(tx, p);
-  const warning = await warnings(tx, p, now);
+  const { late, ...warning } = await warnings(tx, p, now);
   const syncs = await tx.stockSaleSync.findMany({ where: { branchId, businessDate: new Date(day), status: { not: 'REVERSED' } }, select: { lines: true } });
   const missing = sum(syncs, r => Array.isArray(r.lines) ? r.lines.filter(l => (l as { status?: string } | null)?.status === 'NO_RECIPE').length : 0);
   const units = await drawerCurrency(tx, site.businessId, rows);
@@ -424,7 +472,7 @@ export async function pulse(tx: Tx, p: Period, now: Date) {
   const closing = await tx.cashClosing.findFirst({ where: { branchId, businessDate: new Date(day) }, select: { status: true } });
   const z = await tx.posDayClose.findMany({ where: { branchId, businessDate: new Date(day) }, select: { zNo: true, total: true } });
   const issues = await mismatches(tx, branchId, rows);
-  return { ...units, currencyTotals, branchId, name: site.name, timezone: site.tz, day, open, ...pulseCounts(open, syncs), ...warning, drawer: warning.drawer && { noSaleLimit: warning.drawer.noSaleLimit, treatPoints: warning.drawer.treatPoints,
-      deviation: warning.drawer.deviation, resetStock: warning.drawer.resetStock }, total: sum(open, t => t.total), unpaid: sum(open, t => t.unpaid),
+  return { ...units, currencyTotals, branchId, name: site.name, timezone: site.tz, day, open, ...pulseCounts(open, syncs), ...warning, openTooLong: late.length, drawer: warning.drawer && { noSaleLimit: warning.drawer.noSaleLimit, treatPoints: warning.drawer.treatPoints,
+      deviation: warning.drawer.deviation, resetStock: warning.drawer.resetStock, maxOpenHours: warning.drawer.maxOpenHours }, total: sum(open, t => t.total), unpaid: sum(open, t => t.unpaid),
     channels, missing, z, closing: closing?.status, issues };
 }

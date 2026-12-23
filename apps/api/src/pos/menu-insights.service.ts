@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { byItem } from './catalog-rows';
 import { PosCatalogService, effectivePrice } from './catalog.service';
 import { CHANNELS } from './delivery/delivery.dto';
 
@@ -85,15 +86,16 @@ export class PosMenuInsightsService {
       const ids = branches.map((b) => b.id);
       const items = await tx.posMenuItem.findMany({
         where: { businessId, archivedAt: null, ...(itemId ? { id: itemId } : {}) },
-        select: { id: true, name: true, code: true, price: true, active: true, archivedAt: true, menuCategoryId: true, prices: { where: { branchId: { in: ids } }, select: { branchId: true, price: true, available: true } } },
+        select: { id: true, name: true, code: true, price: true, active: true, archivedAt: true, menuCategoryId: true },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       });
       if (itemId && !items.length) throw new NotFoundException('Ürün bulunamadı.');
       const outs = await tx.posStockOut.findMany({ where: { branchId: { in: ids }, menuItemId: { in: items.map((i) => i.id) } }, select: { branchId: true, menuItemId: true, remaining: true, reason: true, reopenAt: true } });
+      const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { branchId: { in: ids }, ...(itemId ? { itemId } : {}) }, select: { itemId: true, branchId: true, price: true, available: true } }));
       const outOf = new Map(outs.map((o) => [`${o.menuItemId}|${o.branchId}`, o]));
       const rows = items.map((i) => {
         const cells = branches.map((b) => {
-          const p = i.prices.find((x) => x.branchId === b.id);
+          const p = pricesOf(i.id).find((x) => x.branchId === b.id);
           const e = effectivePrice(i, p);
           const out = outOf.get(`${i.id}|${b.id}`);
           // Kalan adet sayacı (>0) tükendi değildir; yalnız sayaçsız işaret ya da 0.
@@ -152,12 +154,14 @@ export class PosMenuInsightsService {
         ? await tx.posLabelPrint.findMany({ where: { businessId: v.businessId, menuItemId: { in: itemIds } }, orderBy: { createdAt: 'desc' }, distinct: ['menuItemId', 'branchId'], select: { menuItemId: true, branchId: true, price: true } })
         : [];
       const current = itemIds.length
-        ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, price: true, active: true, archivedAt: true, prices: { select: { branchId: true, price: true, available: true } } } })
+        ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, price: true, active: true, archivedAt: true } })
         : [];
+      const currentOf = new Map(current.map((x) => [x.id, x]));
+      const pricesOf = byItem(itemIds.length ? await tx.posMenuItemPrice.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, branchId: true, price: true, available: true } }) : []);
       const priceOf = (itemId: string, branchId: string | null) => {
-        const i = current.find((x) => x.id === itemId);
+        const i = currentOf.get(itemId);
         if (!i) return null;
-        return effectivePrice(i, branchId ? i.prices.find((p) => p.branchId === branchId) : undefined).price;
+        return effectivePrice(i, branchId ? pricesOf(itemId).find((p) => p.branchId === branchId) : undefined).price;
       };
       const stale = prints.filter((p) => (p.branchId === null || branches.some((b) => b.id === p.branchId)) && priceOf(p.menuItemId, p.branchId) !== null && priceOf(p.menuItemId, p.branchId) !== p.price);
       return {

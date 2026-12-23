@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { StockInvoiceEffect } from '../stock/stock-invoices';
 import { balanceEffect, closingTotal, InvoiceKind, isMoneyDoc, PartyType, sideOf } from './ledger';
 
@@ -126,8 +127,9 @@ export class InvoiceEffects {
     const balance = this.balanceEffectOf(inv);
     if (balance) reverted.push({ key: 'BALANCE', text: 'Cari bakiyedeki etkisi geri alındı.', meta: balance.meta });
 
-    const expense = await tx.expense.findUnique({ where: { invoiceId: inv.id }, select: { id: true, deletedAt: true, amount: true } });
+    const expense = await tx.expense.findUnique({ where: { invoiceId: inv.id }, select: { id: true, accountId: true, branchId: true, deletedAt: true, amount: true, paymentMethod: true } });
     if (expense && !expense.deletedAt) {
+      if (expense.paymentMethod === 'CASH_REGISTER') await assertExpenseTillOpen(tx, expense);
       await tx.expense.update({ where: { id: expense.id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: actor } });
       reverted.push({ key: 'EXPENSE', text: `Açılan gider kaydı silindi: ${money(expense.amount)}.`, meta: { expenseId: expense.id, amount: expense.amount } });
     }

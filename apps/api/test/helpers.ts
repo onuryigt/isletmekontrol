@@ -11,13 +11,14 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
 
 /**
  * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
- * nesneye gider (ör. `MemoryMailSender`).
+ * nesneye gider (ör. `MemoryMailSender`). `connections` veritabanı bağlantı
+ * sayısıdır: verilmezse makinenin çekirdek sayısından çıkar, CI'da 5'e iner.
  */
 export async function createTestApp(
-  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown } = {},
+  opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown; connections?: number } = {},
 ): Promise<INestApplication> {
   const { appUrl } = testEnv();
-  process.env.APP_DATABASE_URL = appUrl;
+  process.env.APP_DATABASE_URL = opts.connections ? `${appUrl}${appUrl.includes('?') ? '&' : '?'}connection_limit=${opts.connections}` : appUrl;
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
   // Özlük dosyasındaki hassas alanların şifreleme anahtarı (39. aşama): testlere özel.
   process.env.PERSONNEL_DATA_KEY ??= 'test-personnel-data-key-0123456789abcdef';
@@ -49,6 +50,13 @@ export async function createTestApp(
   const app = configureApp(moduleRef.createNestApplication());
   await app.init();
   return app;
+}
+
+/** Bildirim gibi arka plan işleri bitene kadar bekler; sabit süre beklemek yavaş makinede yetmez. */
+export async function backgroundDone(app: INestApplication) {
+  const { PrismaService } = await import('../src/db/prisma.service');
+  const left = await app.get(PrismaService).settleBackground();
+  if (left) throw new Error(`Arka planda bitmeyen iş: ${left}`);
 }
 
 let counter = 0;
@@ -96,6 +104,21 @@ export async function setBusinessModel(accountId: string, model: 'SINGLE' | 'MUL
   await db.connect();
   try {
     await db.query(`UPDATE accounts SET business_model = $2::"AccountBusinessModel" WHERE id = $1`, [accountId, model]);
+  } finally {
+    await db.end();
+  }
+}
+
+/**
+ * Rapor zamanlayıcısı veritabanındaki bütün hesapları gezer; db testleri aynı
+ * veritabanını paylaşır. Zamanlayıcıyı elle çalıştıran test, önceki dosyalardan
+ * kalan abonelikleri kapatır ki yalnız kendi hesabının postasını görsün.
+ */
+export async function pauseOtherReportSubscriptions(accountId: string) {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query('UPDATE report_subscriptions SET active = false WHERE account_id <> $1 AND active', [accountId]);
   } finally {
     await db.end();
   }

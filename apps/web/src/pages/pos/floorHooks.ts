@@ -87,6 +87,7 @@ export function useTerminalSettings(api: PosApi, initial: TerminalSettings | und
 
 export interface FloorState {
   floor: FloorView | null;
+  dayStatusStale: boolean;
   error: unknown;
   loading: boolean;
   /** Sunucu saatine göre şimdi (ms). */
@@ -102,6 +103,7 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   const [floor, setFloor] = useState<FloorView | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  const [dayStatusStale, setDayStatusStale] = useState(false);
   const clockRef = useRef<(local?: number) => number>(() => Date.now());
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
@@ -121,9 +123,11 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
         const f = await api.floor();
         clockRef.current = serverClock(f.serverNow, Date.now());
         setFloor(f);
+        setDayStatusStale(false);
         setError(null);
         void rt?.snapshots.save('floor', f);
       } catch (err) {
+        setDayStatusStale(true);
         fatalRef.current(err);
         const snap = rt && classifyPosError(err) === 'network' ? await rt.snapshots.load('floor') : null;
         if (snap) {
@@ -172,5 +176,5 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
   }, [enabled, live.status, refresh, floor?.dayClosed]);
 
   const now = useCallback(() => clockRef.current(), []);
-  return { floor, error, loading: loading && !floor, now, refresh };
+  return { floor, dayStatusStale, error, loading: loading && !floor, now, refresh };
 }

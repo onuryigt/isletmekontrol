@@ -27,6 +27,7 @@ import { estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from '.
 import { CloseRecallDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto } from './stock-lots.dto';
 import { cleanFileName, detectRecallDoc, MAX_RECALL_DOC_BYTES, MAX_RECALL_DOCS, StockRecallDocsStorage } from './stock-recall-docs-storage';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 /** Yüklenen belge (çok parçalı istekten). */
 export interface UploadedDoc {
@@ -92,7 +93,7 @@ export class StockLotsService {
         branchId: { in: branches.map((b) => b.id) },
         ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
         ...(q.productId ? { productId: q.productId } : {}),
-        ...(text ? { OR: [{ lotNo: { contains: text, mode: 'insensitive' } }, { product: { name: { contains: text, mode: 'insensitive' } } }, { product: { code: { contains: text, mode: 'insensitive' } } }] } : {}),
+        ...(text ? { OR: [trContains('lotNo', text), { product: trContains('name', text) }, { product: trContains('code', text) }] } : {}),
       };
       const soonLimit = new Date(today.getTime() + soonDays * 86_400_000);
       const state = q.state ?? 'ACTIVE';

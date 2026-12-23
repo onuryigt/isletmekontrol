@@ -218,6 +218,48 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
     expect(csv.text).not.toContain('Süt Çiftliği');
   });
 
+  it('yönetici olmayan kişi yalnız kendi bağlantısını ve yazmalarını görür, keser; rolden alınan izin bir sonraki çağrıda geçerlidir', async () => {
+    const perms = (keys: string[]) => keys.map((permission) => ({ permission, scope: 'BRANCH' }));
+    const role = (await api(A).post('/roles').send({ name: 'Asistan Kullanan', permissions: perms(['AI_USE', 'SHIFT_VIEW', 'SHIFT_MANAGE']) }).expect(201)).body;
+    const ece = await inviteInto(app, A, role.name, [{ branchId: A.branchId }], 'Ece Kullanan');
+    const can = await inviteInto(app, A, role.name, [{ branchId: A.branchId }], 'Can Kullanan');
+    const connect = async (p: Person, name: string) => {
+      const { token: key, connection } = (await api(p).post('/ai/connections').send({ name }).expect(201)).body;
+      await api(p).put(`/ai/connections/${connection.id}/write`).send({ enabled: true }).expect(200);
+      return { key, id: connection.id as string };
+    };
+    const mine = await connect(ece, 'Ece asistanı');
+    const his = await connect(can, 'Can asistanı');
+    const shift = (offset: number) => ({ subeId: A.branchId, personelId: staff.membershipId, baslangic: `${istDay(offset)}T09:00:00+03:00`, bitis: `${istDay(offset)}T17:00:00+03:00` });
+    const draft = (key: string, offset: number) => call(key, 'vardiya_taslagi_yaz', shift(offset));
+    const written = (await draft(mine.key, 5)).structuredContent.actionId;
+    const hisAction = (await draft(his.key, 6)).structuredContent.actionId;
+
+    // Kendi yazmasını izler; başkasınınkini ve hesabın tamamını göremez.
+    const log = (await api(ece).get('/ai/write-actions').expect(200)).body;
+    expect(log).toMatchObject({ total: 1, canManage: false });
+    expect(log.items).toEqual([expect.objectContaining({ id: written, kind: 'SHIFT_DRAFT', status: 'APPLIED', connectionName: 'Ece asistanı', personName: 'Ece Kullanan' })]);
+    await api(ece).get('/ai/write-actions?all=true').expect(403);
+    const everyone = (await api(A).get('/ai/write-actions?all=true').expect(200)).body.items.map((i: any) => i.id);
+    expect(everyone).toEqual(expect.arrayContaining([written, hisAction]));
+    await api(ece).post(`/ai/write-actions/${hisAction}/undo`).expect(404);
+
+    // Rolden tek izin alınınca aynı anahtarla araç listeden düşer ve yazamaz; bağlantı çalışmaya devam eder.
+    await api(A).patch(`/roles/${role.id}`).send({ permissions: perms(['AI_USE', 'SHIFT_VIEW']) }).expect(200);
+    expect((await toolNames(mine.key)).map((t) => t.name)).not.toContain('vardiya_taslagi_yaz');
+    // Girdi geçerlidir: tek engel alınan izindir.
+    const refused = await mcp(mine.key).send({ jsonrpc: '2.0', id: rpcId++, method: 'tools/call', params: { name: 'vardiya_taslagi_yaz', arguments: shift(7) } }).expect(200);
+    expect(refused.body.error).toMatchObject({ code: -32602, message: expect.stringContaining('yetkinizin dışındaki araç') });
+    expect((await api(ece).get('/ai/write-actions').expect(200)).body.total).toBe(1);
+
+    // Başkasının bağlantısını kesemez, kendisininkini keser.
+    await api(ece).post(`/ai/connections/${his.id}/revoke`).expect(404);
+    await toolNames(his.key);
+    await api(ece).post(`/ai/connections/${mine.id}/revoke`).expect(200);
+    await mcp(mine.key).send({ jsonrpc: '2.0', id: rpcId++, method: 'ping' }).expect(401);
+    expect((await api(ece).get('/ai/connections').expect(200)).body.items.map((c: any) => [c.id, c.status])).toEqual([[mine.id, 'REVOKED']]);
+  });
+
   it('yazma kapatılınca araçlar kaybolur', async () => {
     await api(A).put(`/ai/connections/${connId}/write`).send({ enabled: false }).expect(200);
     expect((await toolNames(token)).map((t) => t.name)).not.toContain('cari_kart_oner');

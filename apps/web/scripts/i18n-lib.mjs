@@ -28,6 +28,68 @@ export const PHASE1_SCOPE = [
 const SKIP_DIRS = ['pages/pos/', 'pages/site/', 'pages/kiosk/', 'pages/platform/', 'i18n/locales/', 'test/', 'design/', 'lib/printRender/'];
 
 /**
+ * `pages/pos/` içinde durup panelde çizilen dosyalar: denetim bunları panel
+ * sayfası gibi tarar. Panelden erişilen her `pages/pos/` dosyası bu listede ya
+ * da nedeniyle `POS_TERMINAL_FILES` içinde olmalı (`src/i18n/i18n.test.ts`).
+ * Terminalle ortak bileşen metnini `useSharedText()` ile alır.
+ */
+export const POS_PANEL_FILES = [
+  'pages/pos/ApprovalCard.tsx',
+  'pages/pos/ApprovalNotices.tsx',
+  'pages/pos/ApprovalPage.tsx',
+  'pages/pos/ApprovalSettings.tsx',
+  'pages/pos/FiscalTools.tsx',
+  'pages/pos/NoteKeyboard.tsx',
+  'pages/pos/NoteKeys.tsx',
+  'pages/pos/RequesterTable.tsx',
+  'pages/pos/approvals.ts',
+  'pages/pos/delivery/CallerDevices.tsx',
+  'pages/pos/delivery/DeliveryPanel.tsx',
+  'pages/pos/delivery/FeedbackForms.tsx',
+  'pages/pos/delivery/OrderHistory.tsx',
+  'pages/pos/delivery/PanelAddressBook.tsx',
+  'pages/pos/delivery/ProductHours.tsx',
+  'pages/pos/delivery/QrMenuTools.tsx',
+  'pages/pos/delivery/Reconcile.tsx',
+  'pages/pos/delivery/Settings.tsx',
+  'pages/pos/delivery/Settlement.tsx',
+  'pages/pos/delivery/addressFile.ts',
+  'pages/pos/delivery/shared.tsx',
+  'pages/pos/delivery/statement.ts',
+  'pages/pos/delivery/types.ts',
+  'pages/pos/drawer/CountSummary.tsx',
+  'pages/pos/drawer/DrawerHistory.tsx',
+  'pages/pos/drawer/Panel.tsx',
+  'pages/pos/drawer/countMoney.ts',
+  'pages/pos/drawer/PaymentSummary.tsx',
+  'pages/pos/drawer/Report.tsx',
+  'pages/pos/drawer/ReportLists.tsx',
+  'pages/pos/rolePresets.ts',
+];
+
+/** Panelden erişilse de panel diline çevrilmeyen `pages/pos/` dosyaları ve nedeni. */
+export const POS_TERMINAL_FILES = {
+  'pages/pos/CatalogPane.tsx': 'panelde satış ekranının önizlemesi; kasadaki görünümle aynı kalır',
+  'pages/pos/OnScreenKeyboard.tsx': 'terminal klavyesi; NoteKeyboard yalnız terminalde açar',
+  'pages/pos/PosShell.tsx': 'terminal kabuğu; FiscalTools yalnız terminal bölümünde kullanır',
+  'pages/pos/board/BoardView.tsx': 'numaratör ekranının önizlemesi; cihazdaki görünümle aynı kalır',
+  'pages/pos/delivery/GuestFeedbackForm.tsx': 'misafir ekranı; panel yalnız türünü alır',
+  'pages/pos/display/DisplayStage.tsx': 'müşteri ekranının önizlemesi; cihazdaki görünümle aynı kalır',
+  'pages/pos/drawer/ReportPrint.tsx': 'yalnız kasa ekranındaki rapor yazdırır',
+  'pages/pos/drawer/ReportLists.types.ts': 'yalnız tür',
+  'pages/pos/drawer/types.ts': 'tür ve kasa ekranının tutar denetimi',
+  'pages/pos/editNote.ts': 'metin göstermez',
+  'pages/pos/floorHooks.ts': 'terminal kancaları',
+  'pages/pos/hooks.ts': 'metin göstermez',
+  'pages/pos/keyboardPolicy.ts': 'metin göstermez',
+  'pages/pos/liveStream.ts': 'metin göstermez',
+  'pages/pos/pos6Routes.tsx': 'yalnız adresler',
+  'pages/pos/posApi.ts': 'terminal istemcisi',
+  'pages/pos/terminalLanguage.ts': 'terminal dili; dil adları kendi dilinde yazılır',
+  'pages/pos/ui.tsx': 'terminal çizim parçaları',
+};
+
+/**
  * Menü verisi dosyaları: modül düzeyindeki metin (menü adı, alt başlık,
  * açıklama) çizimde çevrilir; anahtarları menüden çalışma anında toplanır
  * (`src/i18n/i18n.test.ts`). Bu dosyalarda modül düzeyi sarılmamış sayılmaz.
@@ -294,7 +356,7 @@ export function scanFile(path, text, opts = {}) {
 }
 
 export const inScope = (file, scope = PHASE1_SCOPE) => scope.some((s) => (s.endsWith('/') ? file.startsWith(s) : file === s));
-export const skipped = (file) => SKIP_DIRS.some((d) => file.startsWith(d));
+export const skipped = (file) => SKIP_DIRS.some((d) => file.startsWith(d)) && !POS_PANEL_FILES.includes(file);
 
 /** Sayfa alanı: pages/panel/<alan>/…, components, lib … */
 export function areaOf(file) {

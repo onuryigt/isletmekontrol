@@ -26,6 +26,7 @@ import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './se
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
 import { t, type Lang } from '../../i18n/dictionary';
 import { tmsg } from '../../i18n/msg';
+import { trContains } from '../../db/tr-search';
 
 /** Gelen e-Faturaları görmek: fatura giren, onaylayan ya da gider yöneten. */
 export const EINVOICE_READERS = ['FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const satisfies readonly PermissionKey[];
@@ -573,7 +574,7 @@ export class EInvoiceService {
       const term = q.q?.trim();
       const base: Prisma.IncomingEInvoiceWhereInput = {
         businessId: q.businessId,
-        ...(term ? { OR: [{ senderName: { contains: term, mode: 'insensitive' } }, { documentNo: { contains: term, mode: 'insensitive' } }] } : {}),
+        ...(term ? { OR: [trContains('senderName', term), trContains('documentNo', term)] } : {}),
         ...(q.senderTaxId ? { senderTaxId: { contains: normalizeTaxId(q.senderTaxId) ?? '' } } : {}),
         ...(q.partyId ? { partyId: q.partyId } : {}),
         ...(dateWhere(range) ? { issueDate: dateWhere(range) } : {}),

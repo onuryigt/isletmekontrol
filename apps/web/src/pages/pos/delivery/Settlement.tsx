@@ -1,19 +1,21 @@
 import { useRef, useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
+import { t, tx } from '../../../i18n';
 import { parseSettlement } from './statement';
 import type { Client, Platform } from './types';
 
+// i18n-ignore-next-line: ayrıştırıcının tanıdığı dosya biçimi
 const template = 'Sipariş No;Brüt;İade;Komisyon;Kesinti;Hakediş\nABC-1;120,50;20,50;10;2;88\nABC-2;50;50;0;5;-5';
 const issues = {
-  MISSING: 'Sipariş kasada bulunamadı.',
-  NOT_ONLINE: 'Bu siparişte tahsilatı platform yapmamış.',
-  OPEN: 'Sipariş henüz kapanmadı.',
-  CANCELLED: 'Sipariş iptal edilmiş. İade durumunu kontrol edin.',
-  GROSS: 'Brüt tutar kasadan farklı.',
-  REFUND: 'İade tutarı kasadan farklı.',
-  COMMISSION: 'Komisyon, kasa tahmininden farklı.',
-  NET: 'Hakediş, rapordaki tutarlarla hesaplanan netten farklı.',
-  CONFLICT: 'Aynı sipariş numarasında çelişen kayıt var.',
+  MISSING: tx('Sipariş kasada bulunamadı.'),
+  NOT_ONLINE: tx('Bu siparişte tahsilatı platform yapmamış.'),
+  OPEN: tx('Sipariş henüz kapanmadı.'),
+  CANCELLED: tx('Sipariş iptal edilmiş. İade durumunu kontrol edin.'),
+  GROSS: tx('Brüt tutar kasadan farklı.'),
+  REFUND: tx('İade tutarı kasadan farklı.'),
+  COMMISSION: tx('Komisyon, kasa tahmininden farklı.'),
+  NET: tx('Hakediş, rapordaki tutarlarla hesaplanan netten farklı.'),
+  CONFLICT: tx('Aynı sipariş numarasında çelişen kayıt var.'),
 };
 type Input = ReturnType<typeof parseSettlement>[number];
 type Row = Input & {
@@ -21,7 +23,7 @@ type Row = Input & {
   calculatedNet: number; issues: (keyof typeof issues)[];
 };
 const columns = ['gross', 'refund', 'commission', 'deductions', 'net'] as const;
-const titles = ['Brüt', 'İade', 'Komisyon', 'Kesinti', 'Hakediş'];
+const titles = [tx('Brüt'), tx('İade'), tx('Komisyon'), tx('Kesinti'), tx('Hakediş')];
 const partial = (row: Row) => (row.refund > 0 && row.refund < row.gross) ||
   (row.localRefund !== null && row.localGross !== null && row.localRefund > 0 && row.localRefund < row.localGross);
 const negative = (row: Row) => row.net < 0 || row.calculatedNet < 0;
@@ -69,7 +71,7 @@ export function Settlement({ api, channel }: { api: Client; channel: Platform })
       rows = parseSettlement(text).map(({ externalId, gross, refund, commission, deductions, net }) =>
         ({ externalId, gross, refund, commission, deductions, net }));
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'CSV biçimini kontrol edin.');
+      setMessage(e instanceof Error ? e.message : t('CSV biçimini kontrol edin.'));
       return;
     }
     const current = ++generation.current;
@@ -80,33 +82,31 @@ export function Settlement({ api, channel }: { api: Client; channel: Platform })
       if (!verified(report?.rows, rows)) throw Error();
       setResult(report.rows);
     } catch {
-      if (generation.current === current) setMessage('Hakediş raporu doğrulanamadı. Şubeyi ve platformu kontrol edip yeniden deneyin.');
+      if (generation.current === current) setMessage(t('Hakediş raporu doğrulanamadı. Şubeyi ve platformu kontrol edip yeniden deneyin.'));
     } finally {
       if (generation.current === current) setBusy(false);
     }
   }
   return <>
-    <p className="hint">Yalnızca platformun çevrimiçi tahsil ettiği siparişleri ekleyin. Her sipariş için ilk brüt tutarı ve
-      bugüne kadarki toplam iade, komisyon, diğer kesinti ve hakedişi tek satırda yazın.</p>
+    <p className="hint">{t('Yalnızca platformun çevrimiçi tahsil ettiği siparişleri ekleyin. Her sipariş için ilk brüt tutarı ve bugüne kadarki toplam iade, komisyon, diğer kesinti ve hakedişi tek satırda yazın.')}</p>
     <div className="grid">
-      <label>Hakediş raporu (CSV)
+      <label>{t('Hakediş raporu (CSV)')}
         <textarea rows={6} aria-describedby="settlement-hint" autoComplete="off" spellCheck={false}
           style={{ resize: 'vertical', width: '100%' }} value={text} onChange={e => edit(e.target.value)} />
       </label>
       <div>
-        <h3>Örnek şablon</h3>
+        <h3>{t('Örnek şablon')}</h3>
         <pre className="p7-admin__notice" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 14 }}>{template}</pre>
-        <p className="hint">Tutarları TL olarak yazın. Kuruş için virgül kullanın. Yalnızca hakediş negatif olabilir.</p>
+        <p className="hint">{t('Tutarları TL olarak yazın. Kuruş için virgül kullanın. Yalnızca hakediş negatif olabilir.')}</p>
       </div>
     </div>
-    <p className="hint" id="settlement-hint">En fazla 500 sipariş ekleyin. Müşteri bilgisi, banka bilgisi veya fazladan sütun eklemeyin.
-      Sadece bu satırlar kontrol edilir. Sonuç banka ödeme kanıtı değildir.</p>
+    <p className="hint" id="settlement-hint">{t('En fazla 500 sipariş ekleyin. Müşteri bilgisi, banka bilgisi veya fazladan sütun eklemeyin. Sadece bu satırlar kontrol edilir. Sonuç banka ödeme kanıtı değildir.')}</p>
     {message && <p className="card warn" role="alert">{message}</p>}
     <div className="row">
       <button type="button" className="go" disabled={busy || !text.trim()} onClick={() => void compare()}>
-        {busy ? 'Hakediş karşılaştırılıyor…' : 'Hakedişi karşılaştır'}
+        {busy ? t('Hakediş karşılaştırılıyor…') : t('Hakedişi karşılaştır')}
       </button>
-      {text && <button type="button" onClick={() => edit('')}>Raporu temizle</button>}
+      {text && <button type="button" onClick={() => edit('')}>{t('Raporu temizle')}</button>}
     </div>
     {result && <SettlementResult rows={result} />}
   </>;
@@ -117,36 +117,35 @@ function SettlementResult({ rows }: { rows: Row[] }) {
   const review = rows.filter(needsReview);
   const sum = (key: typeof columns[number] | 'calculatedNet') => rows.reduce((total, row) => total + row[key], 0);
   return <div className="stack rule">
-    <h3>Hakediş karşılaştırması</h3>
+    <h3>{t('Hakediş karşılaştırması')}</h3>
     <div className="row" role="status">
-      <strong>{rows.length} satır kontrol edildi</strong>
-      <span className={review.length ? 'band warn' : undefined}>{review.length} inceleme gerekli</span>
-      <span>{rows.filter(partial).length} kısmi iade</span>
+      <strong>{t('{n} satır kontrol edildi', { n: rows.length })}</strong>
+      <span className={review.length ? 'band warn' : undefined}>{t('{n} inceleme gerekli', { n: review.length })}</span>
+      <span>{t('{n} kısmi iade', { n: rows.filter(partial).length })}</span>
     </div>
-    <div className="row" aria-label="Rapor toplamları">
-      {columns.map((key, i) => <span key={key}>{titles[i]} · {fmtMoney(sum(key))}</span>)}
-      <strong>Hesaplanan net · {fmtMoney(sum('calculatedNet'))}</strong>
+    <div className="row" aria-label={t('Rapor toplamları')}>
+      {columns.map((key, i) => <span key={key}>{t(titles[i])} · {fmtMoney(sum(key))}</span>)}
+      <strong>{t('Hesaplanan net')} · {fmtMoney(sum('calculatedNet'))}</strong>
     </div>
-    <p className="hint">Net tutar, rapordaki brütten iade, komisyon ve diğer kesintiler çıkarılarak hesaplanır.
-      Diğer kesintiler yalnızca rapordan alınır ve bağımsız olarak doğrulanmaz. Kasa komisyon tahmini, sipariş anındaki oranı kasadaki iade sonrası tutara uygular.</p>
+    <p className="hint">{t('Net tutar, rapordaki brütten iade, komisyon ve diğer kesintiler çıkarılarak hesaplanır. Diğer kesintiler yalnızca rapordan alınır ve bağımsız olarak doğrulanmaz. Kasa komisyon tahmini, sipariş anındaki oranı kasadaki iade sonrası tutara uygular.')}</p>
     {!!review.length && <label><input type="checkbox" checked={reviewOnly} onChange={e => setReviewOnly(e.target.checked)} />
-      Yalnızca inceleme gerekenleri göster</label>}
-    <ul className="stack scroll" aria-label="Hakediş satırları" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '54dvh' }}>
+      {t('Yalnızca inceleme gerekenleri göster')}</label>}
+    <ul className="stack scroll" aria-label={t('Hakediş satırları')} style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '54dvh' }}>
       {(reviewOnly ? review : rows).map(row => <li key={row.externalId} className="rule">
         <div className="row spread">
           <strong style={{ overflowWrap: 'anywhere' }}><bdi>{row.externalId}</bdi></strong>
-          <span>Hakediş · {fmtMoney(row.net)} / Hesaplanan net · {fmtMoney(row.calculatedNet)}</span>
+          <span>{t('Hakediş')} · {fmtMoney(row.net)} / {t('Hesaplanan net')} · {fmtMoney(row.calculatedNet)}</span>
         </div>
         <div className="row">
-          <span>Brüt · {fmtMoney(row.gross)} / Kasa · {amount(row.localGross)}</span>
-          <span>İade · {fmtMoney(row.refund)} / Kasa · {amount(row.localRefund)}</span>
-          <span>Komisyon · {fmtMoney(row.commission)} / Tahmin · {amount(row.estimatedCommission)}</span>
-          <span>Diğer kesinti · {fmtMoney(row.deductions)}</span>
+          <span>{t('Brüt')} · {fmtMoney(row.gross)} / {t('Kasa')} · {amount(row.localGross)}</span>
+          <span>{t('İade')} · {fmtMoney(row.refund)} / {t('Kasa')} · {amount(row.localRefund)}</span>
+          <span>{t('Komisyon')} · {fmtMoney(row.commission)} / {t('Tahmin')} · {amount(row.estimatedCommission)}</span>
+          <span>{t('Diğer kesinti')} · {fmtMoney(row.deductions)}</span>
         </div>
-        {partial(row) && <span className="band warn">Kısmi iade</span>}
-        {negative(row) && <span className="band warn">Negatif hakediş</span>}
-        {!needsReview(row) && <span>Hesap tutarlı</span>}
-        {row.issues.map(code => <p key={code} style={{ color: 'var(--crit)' }}>{issues[code]}</p>)}
+        {partial(row) && <span className="band warn">{t('Kısmi iade')}</span>}
+        {negative(row) && <span className="band warn">{t('Negatif hakediş')}</span>}
+        {!needsReview(row) && <span>{t('Hesap tutarlı')}</span>}
+        {row.issues.map(code => <p key={code} style={{ color: 'var(--crit)' }}>{t(issues[code])}</p>)}
       </li>)}
     </ul>
   </div>;

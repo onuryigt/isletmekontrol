@@ -24,6 +24,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { applyPromotions, conditionsOf, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 
@@ -154,7 +155,7 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
   let p: PosPromotion | null = null;
   const viaCoupon = !!dto.couponCode;
   if (dto.couponCode) {
-    p = await tx.posPromotion.findFirst({ where: { businessId: ctx.businessId, applyMode: 'COUPON', couponCode: { equals: dto.couponCode.trim(), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
+    p = await tx.posPromotion.findFirst({ where: { businessId: ctx.businessId, applyMode: 'COUPON', couponCode: { equals: escapeLike(dto.couponCode.trim()), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
     if (!p) throw couponError('NOT_FOUND', tmsg('Kupon kodu bulunamadı.'));
   } else if (dto.promotionId) {
     p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: ctx.businessId } });

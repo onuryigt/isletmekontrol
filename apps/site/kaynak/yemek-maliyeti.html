@@ -1,0 +1,77 @@
+---
+baslik: Yemek maliyeti hesaplama | Roof POS
+aciklama: Malzeme, miktar ve ayıklama kaybını girin; porsiyon maliyetini, KDV hariç kalanı ve hedefinize göre satış fiyatını görün. Ücretsiz, üyelik istemez.
+betik: yemek-maliyeti.js
+---
+<section class="hesap kap" aria-labelledby="y-b">
+  <div class="giris">
+    <h1 id="y-b">Yemek maliyeti hesaplama</h1>
+    <p>Kutularda örnek bir menemen var. Üstüne kendi malzemenizi ve alış fiyatınızı yazın, sonuç anında değişir.</p>
+  </div>
+  <div class="hesap-ic genis-form">
+    <form id="yemek" aria-label="Malzemeler ve satış" autocomplete="off">
+      <div class="malz-bas" aria-hidden="true"><span>Malzeme</span><span>Alış fiyatı, ₺</span><span>Birimi</span><span>Miktar</span><span>Kayıp, %</span><span>Tutar</span></div>
+      <div id="malz">
+        <fieldset class="malz"><legend>1. malzeme</legend><label class="ad"><span>Malzeme</span><input data-a="ad" value="Domates"></label><label><span>Alış, ₺</span><input data-a="fiyat" inputmode="decimal" value="45"></label><label><span>Birimi</span><select data-a="birim"><option value="1000g">kg</option><option value="1000ml">litre</option><option value="1">adet</option></select></label><label><span>Miktar</span><i data-olcu>g</i><input data-a="miktar" inputmode="decimal" value="250"></label><label><span>Kayıp, %</span><input data-a="fire" inputmode="decimal" value="8"></label><output>₺12,23</output><button type="button" hidden aria-label="1. malzemeyi sil">Sil</button></fieldset>
+        <fieldset class="malz"><legend>2. malzeme</legend><label class="ad"><span>Malzeme</span><input data-a="ad" value="Sivri biber"></label><label><span>Alış, ₺</span><input data-a="fiyat" inputmode="decimal" value="70"></label><label><span>Birimi</span><select data-a="birim"><option value="1000g">kg</option><option value="1000ml">litre</option><option value="1">adet</option></select></label><label><span>Miktar</span><i data-olcu>g</i><input data-a="miktar" inputmode="decimal" value="80"></label><label><span>Kayıp, %</span><input data-a="fire" inputmode="decimal" value="15"></label><output>₺6,59</output><button type="button" hidden aria-label="2. malzemeyi sil">Sil</button></fieldset>
+        <fieldset class="malz"><legend>3. malzeme</legend><label class="ad"><span>Malzeme</span><input data-a="ad" value="Yumurta"></label><label><span>Alış, ₺</span><input data-a="fiyat" inputmode="decimal" value="6"></label><label><span>Birimi</span><select data-a="birim"><option value="1000g">kg</option><option value="1000ml">litre</option><option value="1" selected>adet</option></select></label><label><span>Miktar</span><i data-olcu>adet</i><input data-a="miktar" inputmode="decimal" value="2"></label><label><span>Kayıp, %</span><input data-a="fire" inputmode="decimal" value="0"></label><output>₺12,00</output><button type="button" hidden aria-label="3. malzemeyi sil">Sil</button></fieldset>
+        <fieldset class="malz"><legend>4. malzeme</legend><label class="ad"><span>Malzeme</span><input data-a="ad" value="Tereyağı"></label><label><span>Alış, ₺</span><input data-a="fiyat" inputmode="decimal" value="480"></label><label><span>Birimi</span><select data-a="birim"><option value="1000g">kg</option><option value="1000ml">litre</option><option value="1">adet</option></select></label><label><span>Miktar</span><i data-olcu>g</i><input data-a="miktar" inputmode="decimal" value="20"></label><label><span>Kayıp, %</span><input data-a="fire" inputmode="decimal" value="0"></label><output>₺9,60</output><button type="button" hidden aria-label="4. malzemeyi sil">Sil</button></fieldset>
+        <fieldset class="malz"><legend>5. malzeme</legend><label class="ad"><span>Malzeme</span><input data-a="ad" value="Ekmek sepeti"></label><label><span>Alış, ₺</span><input data-a="fiyat" inputmode="decimal" value="8"></label><label><span>Birimi</span><select data-a="birim"><option value="1000g">kg</option><option value="1000ml">litre</option><option value="1" selected>adet</option></select></label><label><span>Miktar</span><i data-olcu>adet</i><input data-a="miktar" inputmode="decimal" value="1"></label><label><span>Kayıp, %</span><input data-a="fire" inputmode="decimal" value="0"></label><output>₺8,00</output><button type="button" hidden aria-label="5. malzemeyi sil">Sil</button></fieldset>
+      </div>
+      <p class="ekle" hidden><button type="button" id="ekle" class="bag">Malzeme ekleyin</button><button type="button" id="temizle" class="bag">Örneği silip boş başlayın</button></p>
+      <div class="alanlar">
+        <label class="alan"><span>Bu tariften çıkan porsiyon<small>Tencere yemeğinde toplam porsiyonu yazın</small></span><input id="porsiyon" inputmode="decimal" value="1"></label>
+        <label class="alan"><span>Menüdeki fiyat, KDV dahil</span><input id="satis" inputmode="decimal" value="185"></label>
+        <label class="alan"><span>KDV oranı, yüzde<small>Alkollü içkide farklıdır, muhasebecinize sorun</small></span><input id="kdv" inputmode="decimal" value="10"></label>
+        <label class="alan"><span>Hedeflediğiniz malzeme oranı, yüzde<small>Satışın en çok ne kadarı malzemeye gitsin</small></span><input id="hedef" inputmode="decimal" value="30"></label>
+      </div>
+    </form>
+    <aside class="ozet" aria-label="Sonuç">
+      <p class="net"><span>Porsiyon maliyeti</span><b id="s-mal">₺48,42</b></p>
+      <dl class="sonuc">
+        <div><dt>KDV hariç satış</dt><dd id="s-net">₺168,18</dd></div>
+        <div><dt>Malzemeden sonra kalan</dt><dd id="s-kalan">₺119,77</dd></div>
+        <div><dt>Malzemenin payı</dt><dd id="s-oran">%28,8</dd></div>
+        <div><dt id="s-hedef-ad">%30 pay için satış fiyatı</dt><dd id="s-oneri">₺177,53</dd></div>
+      </dl>
+      <p class="not" id="s-not" role="status">Bu fiyatla hedefinizin altındasınız.</p>
+      <p class="not">Yazdıklarınız bu sayfada kalır, hiçbir yere gönderilmez. Sayfayı kapatınca silinir.</p>
+      <noscript><p class="not">Hesabın değişmesi için tarayıcınızda JavaScript açık olmalı. Gördüğünüz sonuç örnektir.</p></noscript>
+    </aside>
+  </div>
+</section>
+
+<section class="kap pay" aria-labelledby="nasil">
+  <h2 id="nasil">Hesap nasıl yapılıyor</h2>
+  <dl class="durumlar sahne">
+    <div><dt>Domatesin 250 gramı neden ₺11,25 değil, ₺12,23</dt><dd>Kilosu ₺45 olan domatesin 250 gramı ₺11,25 eder. Ama sapını ve kabuğunu atarken yüzde 8’i gider. Tabağa 250 gram koymak için 272 gram alırsınız. Alış tutarını yüzde 92’ye böleriz: 11,25 ÷ 0,92 = 12,23.</dd></div>
+    <div><dt>Satış fiyatından önce KDV çıkar</dt><dd>₺185’in içindeki KDV sizin geliriniz değildir. 185 ÷ 1,10 = 168,18. Malzemeyi bu tutarla karşılaştırırız. Alış fiyatlarını da KDV hariç yazın, yoksa maliyet olduğundan yüksek çıkar.</dd></div>
+    <div><dt>Hedefe göre fiyat</dt><dd>Malzeme satışın yüzde 30’u olsun istiyorsanız 48,42 ÷ 0,30 yaklaşık 161,40 eder. Üstüne KDV eklenince menü fiyatı 177,50 lira civarında çıkar. Bunu menünüze göre yuvarlarsınız.</dd></div>
+  </dl>
+</section>
+
+<section class="tasli" aria-labelledby="kalan"><div class="kap ikili">
+  <h2 id="kalan">Kalan para kâr değildir</h2>
+  <div class="metin"><p>Kira, maaş, elektrik, tüp ve kart komisyonu bu tutardan ödenir. İki yemeği karşılaştırırken yalnız yüzdeye bakmayın. Malzeme payı yüzde 40 olan bir bonfile, yüzde 20 olan bir çorbadan daha çok para bırakabilir.</p><p>Paket satıyorsanız kutu, poşet ve peçeteyi de birer malzeme olarak ekleyin. Platform kesintisi için <a href="paket-komisyonu.html">paket komisyonu hesabını</a> kullanın.</p></div>
+</div></section>
+
+<section class="kap pay karsi" aria-labelledby="recete">
+  {{ekran recete-kesit | Roof POS’ta ızgara köftenin malzemeleri, miktarları, son alış fiyatları ve maliyeti | (max-width:899px) 100vw, 44vw}}
+  <div class="metin">
+    <h2 id="recete">Otuz yemeği her hafta yeniden hesaplamayın</h2>
+    <p>Roof POS’ta reçeteyi bir kez yazarsınız. Yeni alış faturasını girdiğinizde kıymanın fiyatı değişir, köftenin maliyeti de yeni fiyattan görünür. Her satışta malzeme stoktan düşer.</p>
+    <p>Reçete ve maliyet Stok modülündedir, tek şube için ayda <span data-f="stock">₺360</span>. 14 günlük denemede açıktır.</p>
+    <p class="eylem">{{kayit}}<a class="bag" href="stok-recete.html">Stok ve reçete</a></p>
+  </div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Hesapla ilgili sorular</h2>
+  <div>
+    <details><summary>Kayıp yüzdesini nereden bileceğim?</summary><p>Bir kilo biberi tartın, ayıklayın, yeniden tartın. 850 gram kaldıysa kayıp yüzde 15’tir. Ette pişme sırasında giden suyu değil, attığınız yağ ve siniri yazın.</p></details>
+    <details><summary>Malzeme payı yüzde kaç olmalı?</summary><p>Her işletme için geçerli tek bir oran yok. Kiranız, kadronuz ve sattığınız ürün bunu değiştirir. Kutudaki yüzde 30 yalnız örnektir, kendi gider hesabınıza göre yazın.</p></details>
+    <details><summary>Mercimek çorbasını tencereyle yapıyorum, nasıl gireyim?</summary><p>Tencereye giren bütün malzemeyi yazın. Kırk kâse çıkıyorsa porsiyona 40 yazın, sonuç bir kâsenin maliyeti olur.</p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | stok-recete paket-komisyonu menu-ve-kampanya satin-alma-fatura}}

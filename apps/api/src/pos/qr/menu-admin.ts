@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
+import { byItem } from '../catalog-rows';
 import { effectivePrice } from '../catalog.service';
 import { i18nOf } from '../catalog-extras';
 import type { BranchScope } from '../delivery/settings';
@@ -123,11 +124,12 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
   const { qr } = await settings(tx, s);
   const view = opts.viewId ? await findView(tx, s, opts.viewId) : null;
   const parents = await categoryParents(tx, s.businessId);
-  const [rows, categories, branch, slug] = await Promise.all([
+  const [rows, prices, categories, branch, slug] = await Promise.all([
     tx.posMenuItem.findMany({
       where: { businessId: s.businessId, active: true, archivedAt: null, openPrice: false },
-      include: { prices: { where: { branchId: s.branchId } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     }),
+    tx.posMenuItemPrice.findMany({ where: { branchId: s.branchId }, select: { itemId: true, price: true, available: true } }),
     tx.posMenuCategory.findMany({ where: { businessId: s.businessId, archivedAt: null }, select: { id: true, name: true, nameI18n: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
     tx.branch.findFirst({ where: { id: s.branchId }, select: { name: true, business: { select: { name: true } } } }),
     tx.posQrMenuSlug.findFirst({ where: { accountId: s.accountId, branchId: s.branchId, viewId: view?.id ?? null, retiredAt: null } }),
@@ -136,15 +138,16 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
   const local = (name: string, names: unknown) => lang === 'tr' ? name : ((i18nOf(names) as Record<string, string>)[lang] || name);
   const groups = new Map<string, { name: string; items: { name: string; price: number; description?: string; allergens?: string; calories?: number; hours?: string }[] }>();
   const order = new Map(categories.map((c, i) => [c.id, i]));
+  const pricesOf = byItem(prices);
   const sorted = rows.map(r => ({ r, meta: qr.products.find(p => p.itemId === r.id) }))
-    .filter(({ r, meta }) => !meta?.hidden && effectivePrice(r, r.prices[0]).available && viewAllows(view, r, parents))
+    .filter(({ r, meta }) => !meta?.hidden && effectivePrice(r, pricesOf(r.id)[0]).available && viewAllows(view, r, parents))
     .sort((a, b) => (order.get(a.r.menuCategoryId ?? '') ?? 1e6) - (order.get(b.r.menuCategoryId ?? '') ?? 1e6) || (a.meta?.rank ?? a.r.sortOrder) - (b.meta?.rank ?? b.r.sortOrder));
   for (const { r, meta } of sorted) {
     const cat = categories.find(c => c.id === r.menuCategoryId);
     const key = cat?.id ?? '-';
     const group = groups.get(key) ?? { name: cat ? local(cat.name, cat.nameI18n) : (lang === 'tr' ? 'Diğer' : 'Other'), items: [] };
     group.items.push({
-      name: local(r.name, r.nameI18n), price: effectivePrice(r, r.prices[0]).price,
+      name: local(r.name, r.nameI18n), price: effectivePrice(r, pricesOf(r.id)[0]).price,
       description: opts.description ? meta?.description || undefined : undefined,
       allergens: opts.allergens ? meta?.allergens || undefined : undefined,
       calories: opts.calories ? meta?.calories ?? undefined : undefined,

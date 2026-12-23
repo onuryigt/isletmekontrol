@@ -91,6 +91,52 @@ describe('Kasada sadakat denetimi', () => {
     expect(api.find('POST', '/pos-admin/loyalty/control/reset')[0].body).toEqual({ businessId });
   }, 20000);
 
+  it('sıfırlamadan sonra kurulum ilk adıma döner, program kapalı ve üyeler yerinde görünür', async () => {
+    const user = userEvent.setup();
+    let done = false;
+    const before = routes['GET /pos-admin/loyalty'];
+    renderApp('/panel/sadakat/kasa', { token: 'oturum', accountId: ACCOUNT_ID, routes: {
+      ...routes,
+      'GET /loyalty/program': () => ({ ...routes['GET /loyalty/program'], active: !done }),
+      'GET /pos-admin/loyalty': () => done ? { ...before, rules: null } : before,
+      'POST /pos-admin/loyalty/control/reset': () => { done = true; return { reset: true, membersKept: 4 }; },
+    } });
+    await user.click(await screen.findByRole('tab', { name: 'Kart görünümü' }));
+    expect(screen.getByRole('tab', { name: 'Kart görünümü' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByText('Sadakat programı henüz kurulmadı')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Kurulumu sıfırla' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kurulum sıfırlansın mı?' });
+    expect(dialog).toHaveTextContent('Üyeler ve bakiyeleri korunur');
+    await user.click(within(dialog).getByRole('button', { name: 'Sıfırla' }));
+    expect(await screen.findByText('Sadakat programı henüz kurulmadı')).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('tab', { name: 'Mod seçimi' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('4 etkin üye')).toBeVisible();
+    expect(screen.getByText(/Toplam bakiye 12\.000 · Program kapalı/)).toBeVisible();
+  }, 20000);
+
+  it('sıfırlamadan sonra kurulum formu da sıfırlanır: "Program etkin" kapalı görünür', async () => {
+    const user = userEvent.setup();
+    let done = false;
+    const before = { ...routes['GET /pos-admin/loyalty'], qrTopUp: true, methods: [{ id: 'pm1', name: 'Yemek kartı', loyaltyAllowed: false }] };
+    const { api } = renderApp('/panel/sadakat/kasa', { token: 'oturum', accountId: ACCOUNT_ID, routes: {
+      ...routes,
+      'GET /loyalty/program': () => ({ ...routes['GET /loyalty/program'], active: !done }),
+      'GET /pos-admin/loyalty': () => done ? { ...before, rules: null, qrTopUp: false, methods: [{ id: 'pm1', name: 'Yemek kartı', loyaltyAllowed: true }] } : before,
+      'POST /pos-admin/loyalty/control/reset': () => { done = true; return { reset: true, membersKept: 4 }; },
+      'PUT /pos-admin/loyalty': { saved: true },
+    } });
+    await user.click(await screen.findByRole('button', { name: 'Kurulumu sıfırla' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sıfırla' }));
+    expect(await screen.findByText('Sadakat programı henüz kurulmadı')).toBeVisible();
+    // Onay penceresi kapanana kadar sayfa erişilebilirlik ağacında gizlidir.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('switch', { name: 'Program etkin' })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Kurulumu tamamla' }));
+    await waitFor(() => expect(api.find('PUT', '/pos-admin/loyalty')).toHaveLength(1));
+    expect(api.find('PUT', '/pos-admin/loyalty')[0].body).toMatchObject({ name: 'Üyelik', active: false, theme: 'Kahve', earn: [], rewards: [], excluded: [], qrTopUp: false, locationBranchId: null });
+  }, 20000);
+
   it('denetim sekmesi: onay, uyarı incelemesi, dondurma ve eşik ayarı', async () => {
     const user = userEvent.setup();
     const { api } = setup();

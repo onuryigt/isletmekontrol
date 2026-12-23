@@ -8,6 +8,7 @@ import type { BranchScope } from '../delivery/settings';
 import type { ComplaintActionDto, ComplaintCreateDto } from './complaints.dto';
 import { listAttachments } from './complaint-attachments';
 import { businessModel, complaintSettings, defaultAssignee, dueAt as dueFor, hoursFor, useTemplate } from './complaint-extras';
+import { trContains } from '../../db/tr-search';
 
 /** Varsayılan açıklama süresi; şube ayarından okunur (complaint-extras). Süre dolunca şikâyet devredilir. */
 export const RESPONSE_HOURS = 24;
@@ -61,7 +62,7 @@ export async function listComplaints(tx: Tx, s: BranchScope, tab: string = 'ALL'
   const base = { accountId: s.accountId, branchId: s.branchId };
   const q = query.trim().slice(0, 100);
   const search: Prisma.PosComplaintWhereInput = q
-    ? /^\d{1,7}$/.test(q) ? { OR: [{ number: Number(q) }, { summary: { contains: q, mode: 'insensitive' } }] } : { summary: { contains: q, mode: 'insensitive' } }
+    ? /^\d{1,7}$/.test(q) ? { OR: [{ number: Number(q) }, trContains('summary', q)] } : trContains('summary', q)
     : {};
   const rows = await tx.posComplaint.findMany({
     where: { ...base, ...tabWhere(t, now), ...search },

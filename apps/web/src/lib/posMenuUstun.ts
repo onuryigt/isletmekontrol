@@ -5,6 +5,7 @@
  */
 import type { SaleCategory, SaleItem } from './pos';
 import { currentLocale, t, tx } from '../i18n';
+import { searchKey } from './searchKey';
 
 export type PreviewChannel = 'TAKEAWAY' | 'DINE_IN' | 'DELIVERY' | 'QR_ORDER';
 export const PREVIEW_CHANNELS: { value: PreviewChannel; label: string }[] = [
@@ -63,9 +64,9 @@ export const MATRIX_FILTERS: { value: MatrixFilter; label: string }[] = [
 ];
 
 export function filterMatrix(items: MatrixItem[], filter: MatrixFilter, query = ''): MatrixItem[] {
-  const q = query.trim().toLocaleLowerCase('tr');
+  const q = searchKey(query);
   return items
-    .filter((i) => !q || i.name.toLocaleLowerCase('tr').includes(q) || (i.code ?? '').toLocaleLowerCase('tr').includes(q))
+    .filter((i) => !q || searchKey(i.name).includes(q) || searchKey(i.code ?? '').includes(q))
     .filter((i) => {
       if (filter === 'differs') return i.spread > 0 || i.closedIn > 0;
       if (filter === 'alert') return i.cells.some((c) => c.available && Math.abs(c.deviationBp ?? 0) >= DEVIATION_ALERT_BP);

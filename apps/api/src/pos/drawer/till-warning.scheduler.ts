@@ -1,0 +1,42 @@
+import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+
+import { TillWarningService } from './till-warning.service';
+
+/**
+ * İş günü bittiği halde açık kalan kasayı yöneticiye bir kez bildirir.
+ * `POS_TILL_WARN_INTERVAL_MINUTES` verilmezse kapalıdır (testler için); kapalıyken
+ * de uyarı satış ekranında, panelde ve ana sayfada görünür. Önerilen: 5.
+ */
+@Injectable()
+export class TillWarningScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger('PosTillWarning');
+  private timer?: NodeJS.Timeout;
+  private running = false;
+
+  constructor(private readonly warnings: TillWarningService) {}
+
+  onApplicationBootstrap() {
+    const minutes = Number(process.env.POS_TILL_WARN_INTERVAL_MINUTES ?? 0);
+    if (!Number.isFinite(minutes) || minutes <= 0) return;
+    this.timer = setInterval(() => void this.tick(), minutes * 60_000);
+    this.timer.unref();
+    this.logger.log(`Açık kalan kasalar her ${minutes} dakikada bir denetlenecek.`);
+  }
+
+  onApplicationShutdown() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async tick() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      const n = await this.warnings.run();
+      if (n) this.logger.log(`${n} açık kasa için bildirim gitti.`);
+    } catch (e) {
+      this.logger.error(`Açık kasa denetimi çalışmadı: ${(e as Error).message}`);
+    } finally {
+      this.running = false;
+    }
+  }
+}

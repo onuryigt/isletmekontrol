@@ -27,11 +27,12 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
   const { t } = useLanguage();
   const compact = useMediaQuery('(max-width:599px)');
   const [expanded, setExpanded] = useState(false);
-  const [filter, setFilter] = useState<Filter>(() => ({
+  const dayFilter: Filter = {
     from: localInput(state.from, state.timezone), to: localInput(state.to, state.timezone),
     memberId: '', terminalId: '',
-  }));
-  const [request, setRequest] = useState<Request>(() => ({ query: { scope: 'shift' }, filter }));
+  };
+  const [filter, setFilter] = useState<Filter>(dayFilter);
+  const [request, setRequest] = useState<Request>(() => ({ query: { scope: state.canApprove && state.canReport ? 'branch' : 'shift' }, filter }));
   const [ready, setReady] = useState<{ request: Request; stats: Stats }>();
   const [error, setError] = useState('');
   const [legacyBusy, setLegacyBusy] = useState(false);
@@ -98,6 +99,12 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
   };
   const dirty = (Object.keys(filter) as (keyof Filter)[]).some(key => request.filter[key] !== filter[key]);
   const disabled = loading || legacyBusy;
+  const shift = request.query.scope === 'shift';
+  const branchDay = !shift && !request.query.from && !request.query.to && !request.query.memberId && !request.query.terminalId;
+  const changeScope = (scope: ReportQuery['scope']) => {
+    setFilter(dayFilter);
+    load({ scope }, dayFilter);
+  };
   return <Stack spacing={1.75} sx={{ minWidth: 0 }}>
     {(!compact || expanded) && <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 195px), 1fr))' }}>
       {(['from', 'to'] as const).map((key, i) =>
@@ -113,7 +120,10 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
     <Box sx={wrap}>
       {compact && <Button variant="outlined" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t('Filtreler', 'Filters')}</Button>}
       {(!compact || expanded) && <Button variant="contained"  disabled={disabled} onClick={() => load(branchQuery(filter))}>{t('Filtrele', 'Filter')}</Button>}
-      <Button variant="outlined" disabled={disabled} onClick={() => load({ scope: 'shift' })}>{t('Vardiyam', 'My shift')}</Button>
+      <Button variant={branchDay ? 'contained' : 'outlined'} aria-pressed={branchDay} disabled={disabled}
+        onClick={() => changeScope('branch')}>{t('Şube geneli', 'Whole branch')}</Button>
+      <Button variant={shift ? 'contained' : 'outlined'} aria-pressed={shift} disabled={disabled}
+        onClick={() => changeScope('shift')}>{t('Vardiyam', 'My shift')}</Button>
       <IconButton aria-label={t('Yenile', 'Refresh')} sx={{ height: 44, width: 44 }} disabled={disabled}
         onClick={() => load(request.query, request.filter)}><RefreshIcon/></IconButton>
       {!data?.products && <Button disabled={!data || disabled || !!pending} onClick={oldPrint}>{t('Yazdır', 'Print')}</Button>}
