@@ -27,7 +27,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { CallBadge as KitchenCallBadge } from './kds/TerminalKitchen';
+import { CallBadge as KitchenCallBadge, useStationEvents } from './kds/TerminalKitchen';
 import { FONT_DISPLAY, darkTokens, floorPalette, floorTiles } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import {
@@ -755,6 +755,9 @@ export function TableCard({
   const locked = t.tickets.map((x) => x.lock).find((l) => lockActive(l, now));
   const pending = useContext(PendingTickets);
   const approval = t.tickets.some(x => pending.has(x.id)) ? tr('Onay bekliyor', 'Pending approval') : null;
+  // Marş hazırsa kartta adıyla yazar ("Ana yemek hazır"), ikinci yazı eklenmez.
+  const { ready: readyCourses } = useStationEvents();
+  const ready = !readyCourses?.[t.id] && t.tickets.some((x) => x.ready) ? tr('Hazır', 'Ready') : null;
   const lockedByOther = locked && locked.membershipId !== membershipId;
   const mine = isMine(t, membershipId);
   const warnings = [...new Set(t.tickets.flatMap((x) => ticketWarnings(x, now, settings.staleMinutes)))];
@@ -773,6 +776,7 @@ export function TableCard({
     timer ? 'renk eşiği aşıldı' : null,
     recentBill ? tr('Hesap yazdırıldı', 'Bill printed') : null,
     approval,
+    ready,
   ]
     .filter(Boolean)
     .join(', ');
@@ -843,6 +847,7 @@ export function TableCard({
           <KitchenCallBadge id={t.id} />
           <CallBadge tableId={t.id} />
           {approval && badge(approval, 'warn')}
+          {ready && badge(ready, 'info')}
           <Stack direction="row" spacing={0.5} aria-hidden sx={{ '&:empty': { display: 'none' } }}>
             {warnings.length > 0 && badge(<WarningAmberIcon sx={{ fontSize: 13 }} />, 'warn')}
             {lockedByOther && badge(<LockOutlinedIcon sx={{ fontSize: 13 }} />, 'crit')}
@@ -906,12 +911,14 @@ export function TableCard({
 function OpenTicketRow({ ticket, label, now, membershipId, onOpen, staleMin }: { ticket: FloorTicket; label: string; now: number; membershipId: string; onOpen(): void; staleMin?: number }) {
   const ds = useDs();
   const ring = useFocusRing();
+  const { t: tr } = useLanguage();
+  const ready = ticket.ready ? tr('Hazır', 'Ready') : null;
   const minutes = minutesSince(ticket.openedAt, now);
   const other = lockActive(ticket.lock, now) && ticket.lock!.membershipId !== membershipId;
   const warnings = ticketWarnings(ticket, now, staleMin);
   return (
     <li>
-      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'left', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, ...ring }}>
+      <ButtonBase onClick={onOpen} aria-label={`Adisyon ${ticketLabel(ticket)}, ${label}, ${fmtMoney(ticket.total)}, ${durationText(minutes)}${ready ? `, ${ready}` : ''}`} sx={{ width: '100%', justifyContent: 'stretch', textAlign: 'left', px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}`, display: 'grid', gridTemplateColumns: '1fr auto', gap: 0.25, ...ring }}>
         <Typography fontWeight={700} noWrap>
           {label}
         </Typography>
@@ -920,6 +927,7 @@ function OpenTicketRow({ ticket, label, now, membershipId, onOpen, staleMin }: {
         </Typography>
         <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <ReceiptLongOutlinedIcon sx={{ fontSize: 13 }} />{ticketLabel(ticket)} · {durationText(minutes)}
+          {ready && <b> · {ready}</b>}
           {ticket.waiterName ? ` · ${ticket.waiterName}` : ''}
         </Typography>
         <Typography variant="caption" sx={{ color: other ? ds.crit : ds.ink3, textAlign: 'right' }}>

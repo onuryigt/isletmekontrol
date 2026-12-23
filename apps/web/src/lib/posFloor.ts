@@ -473,6 +473,8 @@ export interface FloorTicket {
   billPrintedAt?: string | null;
   billRequestedAt: string | null;
   payingAt: string | null;
+  /** Mutfakta hazır olup servis edilmemiş kalem var. */
+  ready?: boolean;
   lock: TicketLock | null;
   /** POS-10a: çevrimdışı açılmış (sunucuya henüz ulaşmamış) adisyonun geçici numarası (`number` 0). */
   tempNumber?: number;

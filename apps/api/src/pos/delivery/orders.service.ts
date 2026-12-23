@@ -9,7 +9,7 @@ import { PosCatalogService } from '../catalog.service';
 import { runKitchenHook } from '../kitchen/kitchen-hook';
 import type { MemberAccess } from '../members';
 import { verifyPin } from '../pin-check';
-import type { StaffCtx } from '../pos-auth.service';
+import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { droppedNotesOf, PosTicketsService } from '../tickets.service';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
 import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './bridge';
@@ -323,6 +323,23 @@ export class OrdersService {
     else if (action === 'reject') await platform?.reject(externalId, reason);
     else await platform?.updateStatus(externalId, action, reason);
     return { id, status, courierReceipt };
+  }
+
+  /**
+   * Mutfak bir kalemi hazır dedi. Siparişin bütün mutfak kalemleri hazırsa
+   * kasadaki "Hazır" düğmesinin adımı uygulanır; onaylanmış sipariş dışında
+   * (kuryede, iptal, platformda durdurulmuş) hiçbir şey değişmez.
+   */
+  async kitchenReady(ctx: TerminalCtx, id: string) {
+    await this.db.run({ accountId: ctx.accountId }, async tx => {
+      await settings(tx, ctx, true);
+      const d = await tx.posDelivery.findFirst({ where: { id, branchId: ctx.branchId }, include: { externalOrders: { select: { raw: true } } } });
+      if (!d || !nextActions(d).includes('prepared') || d.externalOrders.some(row => wasCancelled(row.raw))) return;
+      const items = await tx.posKitchenItem.findMany({ where: { branchId: ctx.branchId, ticketId: d.ticketId, status: { not: 'VOIDED' } }, select: { status: true } });
+      if (!items.length || items.some(i => i.status !== 'READY' && i.status !== 'SERVED')) return;
+      // Bu adım kişi yetkisine bakmaz; geçmişte mutfak ekranının adı görünür.
+      await this.act(tx, { ...ctx, staffName: ctx.terminalName } as StaffCtx, id, { action: 'prepared' });
+    }, { timeoutMs: 20000 });
   }
 
   async shift(tx: Tx, ctx: StaffCtx, membershipId: string, close: boolean) {

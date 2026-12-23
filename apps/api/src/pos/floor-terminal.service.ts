@@ -69,6 +69,9 @@ export class PosFloorTerminalService {
           },
         }),
       ]);
+      const readyTickets = new Set(tickets.length ? (await tx.posKitchenItem.findMany({
+        where: { ticketId: { in: tickets.map((t) => t.id) }, status: 'READY' }, select: { ticketId: true }, distinct: ['ticketId'],
+      })).map((i) => i.ticketId) : []);
       const { day } = await period(tx, await finBranch(tx, ctx.branchId), new Date(now));
       const dayClosed = await isDayClosed(tx, ctx.accountId, ctx.branchId, day);
       const summary = (t: (typeof tickets)[number]) => ({
@@ -89,6 +92,8 @@ export class PosFloorTerminalService {
         billPrintedAt: t.billPrintedAt,
         billRequestedAt: t.billRequestedAt,
         payingAt: t.payingAt,
+        /** Mutfakta hazır olup servis edilmemiş kalem var. */
+        ready: readyTickets.has(t.id),
         lock: lockView(t, now),
       });
       const byTable = new Map<string, ReturnType<typeof summary>[]>();

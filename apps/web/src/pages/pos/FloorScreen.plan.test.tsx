@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type FloorArea, type FloorTable } from '../../lib/posFloor';
+import { DEFAULT_SETTINGS, type FloorArea, type FloorTable, type FloorTicket } from '../../lib/posFloor';
 import { FloorScreen } from './FloorScreen';
 import { floorTracks } from './FloorFurniture';
 
@@ -37,4 +37,23 @@ it('opens the same table from its plan and list, keeping capacity and fixture la
   fireEvent.click(screen.getByRole('button', { name: /Teras 4, Boş, 4 kişilik/ }));
   expect(onTable).toHaveBeenCalledTimes(2);
   expect(onTable).toHaveBeenLastCalledWith(table, area);
+});
+
+it('mutfakta hazır kalemi olan masa ve masasız adisyon "Hazır" yazar, ötekiler yazmaz', () => {
+  const at = new Date().toISOString();
+  const ticket = { id: 'a1', number: 7, version: 1, tableId: 't', total: 1000, itemCount: 1, openedAt: at, lastOrderAt: at, lock: null, ready: true } as FloorTicket;
+  const busy = { ...table, state: 'OPEN' as const, tickets: [ticket] };
+  const waiting = { ...table, id: 't2', name: 'Teras 5', state: 'OPEN' as const, tickets: [{ ...ticket, id: 'a2', ready: false }] };
+  render(<FloorScreen floor={{ areas: [{ ...area, showPlan: false, tables: [busy, waiting] }], quickTickets: [{ ...ticket, id: 'a3', tableId: null }], settingsVersion: '1', serverNow: at }}
+    loading={false} error={null} now={Date.now} settings={DEFAULT_SETTINGS} membershipId="server"
+    onRetry={vi.fn()} onTable={vi.fn()} onTicket={vi.fn()} onClean={vi.fn()} />);
+  const card = screen.getByRole('button', { name: /^Teras 4, .*Hazır/ });
+  expect(within(card).getByText('Hazır')).toBeVisible();
+  const rows = screen.getAllByRole('button', { name: /^Adisyon/ });
+  expect(rows).toHaveLength(3);
+  for (const button of [...rows, screen.getByRole('button', { name: /^Teras 5/ })]) {
+    const waits = /Teras 5/.test(button.getAttribute('aria-label')!);
+    expect(/Hazır/.test(button.textContent!)).toBe(!waits);
+    expect(/Hazır/.test(button.getAttribute('aria-label')!)).toBe(!waits);
+  }
 });

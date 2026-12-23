@@ -21,6 +21,8 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { onCommit } from '../../db/request-context';
 import { PosAuthService, type StaffCtx, type TerminalCtx } from '../pos-auth.service';
+import { OrdersService } from '../delivery/orders.service';
+import { PosEventsService } from '../events.service';
 import { PosPrintQueueService } from '../printing/print-queue.service';
 import { DEFAULT_PRINT_SETTINGS } from '../printing/print-settings';
 import { PosReceiptsService } from '../printing/receipts.service';
@@ -132,6 +134,8 @@ export class PosKdsService {
     private readonly events: PosKitchenEventsService,
     private readonly queue: PosPrintQueueService,
     private readonly receipts: PosReceiptsService,
+    private readonly terminals: PosEventsService,
+    private readonly orders: OrdersService,
   ) {}
 
   /** Cihaz anahtarı + rol: yalnız "Mutfak ekranı" (403 TERMINAL_ROLE). */
@@ -310,7 +314,7 @@ export class PosKdsService {
       }
       await this.kitchen.recomputeOrders(tx, [item.orderId], now);
       const fresh = await tx.posKitchenItem.findUniqueOrThrow({ where: { id } });
-      await this.afterStatus(tx, ctx, [fresh]);
+      await this.afterStatus(tx, ctx, [fresh], [item]);
       return { item: fresh, changed: true };
     });
     return { item: itemView(res.item), changed: res.changed };
@@ -336,7 +340,7 @@ export class PosKdsService {
       }
       await this.kitchen.recomputeOrders(tx, [...new Set(items.map((i) => i.orderId))], now);
       const fresh = await tx.posKitchenItem.findMany({ where: { id: { in: items.map((i) => i.id) } }, orderBy: { createdAt: 'asc' } });
-      if (moved.length) await this.afterStatus(tx, ctx, fresh.filter((i) => moved.includes(i.id)));
+      if (moved.length) await this.afterStatus(tx, ctx, fresh.filter((i) => moved.includes(i.id)), items.filter((i) => moved.includes(i.id)));
       return { updated: moved.length, items: fresh.map(itemView) };
     });
   }
@@ -354,6 +358,7 @@ export class PosKdsService {
       await this.kitchen.recomputeOrders(tx, [order.id], now);
       const fresh = await tx.posKitchenOrder.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_INCLUDE });
       this.publish(ctx.branchId, fresh.ticketId, [fresh.id], [fresh.stationId], 'RECALL');
+      if (ready.some((i) => i.status === 'READY')) this.publishReady(ctx.branchId, order.ticketId);
       return { order: { id: fresh.id, status: fresh.status, items: fresh.items.map(itemView) } };
     });
   }
@@ -391,11 +396,23 @@ export class PosKdsService {
     onCommit(() => this.events.publish(branchId, { type: 'kitchen', ticketId, orderIds, stationIds, reason }));
   }
 
-  /** Durum değişiminden sonra: yayın ve "marş hazır" (yalnız garson terminallerine). */
-  private async afterStatus(tx: Tx, ctx: TerminalCtx, items: ItemRow[]) {
+  /** Masa kartındaki "Hazır" yazısı değişti: masa planı yenilenir. */
+  private publishReady(branchId: string, ticketId: string) {
+    onCommit(() => this.terminals.publish(branchId, { type: 'floor', ticketId }));
+  }
+
+  /** Durum değişiminden sonra: yayın, paket siparişinin durumu ve "marş hazır" (yalnız garson terminallerine). */
+  private async afterStatus(tx: Tx, ctx: TerminalCtx, items: ItemRow[], before: ItemRow[]) {
     const byTicket = new Map<string, ItemRow[]>();
     for (const i of items) byTicket.set(i.ticketId, [...(byTicket.get(i.ticketId) ?? []), i]);
     for (const [ticketId, rows] of byTicket) this.publish(ctx.branchId, ticketId, [...new Set(rows.map((r) => r.orderId))], [...new Set(rows.map((r) => r.stationId))], 'STATUS');
+    for (const ticketId of new Set([...before, ...items].filter((i) => i.status === 'READY').map((i) => i.ticketId))) this.publishReady(ctx.branchId, ticketId);
+    const done = [...new Set(items.filter((i) => i.status === 'READY' || i.status === 'SERVED').map((i) => i.ticketId))];
+    if (done.length) {
+      // Platforma bildirim gidebilir: mutfağın işlemi beklemez, bildirim gitmezse sipariş kasadaki düğmeyle ilerler.
+      const deliveries = await tx.posDelivery.findMany({ where: { branchId: ctx.branchId, ticketId: { in: done }, status: 'ACCEPTED' }, select: { id: true } });
+      for (const { id } of deliveries) onCommit(() => this.orders.kitchenReady(ctx, id));
+    }
     const readyCourses = items.filter((i) => i.status === 'READY' && i.course !== null);
     if (!readyCourses.length) return;
     const values = { ...DEFAULT_PRINT_SETTINGS, ...(await this.receipts.printSettings(tx, ctx.businessId)).values };
