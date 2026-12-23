@@ -230,6 +230,53 @@ def test_chain():
     print('Edge and app proxy chain OK')
 
 
+HEADERS = ('X-Pos-Session', 'X-Platform-Session', 'X-Member-Session', 'X-App-Token', 'X-Menu-Token', 'Authorization')
+
+
+def test_log():
+    """Log fields of deploy/Caddyfile, for an answered request and for one the API never answers."""
+    config = (ROOT.parent / 'Caddyfile').read_text()
+    for old, new in {'health_uri /health': '', 'health_interval 15s': '',
+                     'email {$ACME_EMAIL}': 'admin off\n\tpersist_config off\n\tauto_https off'}.items():
+        assert old in config, old
+        config = config.replace(old, new)
+    with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Echo) as api:
+        threading.Thread(target=api.serve_forever, daemon=True).start()
+        for upstream, status, logger in ((api.server_port, 200, 'http.log.access'), (free_port(), 502, 'http.log.error')):
+            port, path, out = free_port(), Path(tmp) / 'Caddyfile', Path(tmp) / f'log-{status}'
+            path.write_text(config.replace('api:3000', f'127.0.0.1:{upstream}'))
+            env = dict(os.environ, SITE_ADDRESS=f'http://kasa.example.com:{port}', STAFF_SITE_ADDRESS='', EXTRA_SITE_ADDRESSES='',
+                       TRUSTED_PROXY_ADDRESSES='', XDG_DATA_HOME=tmp, XDG_CONFIG_HOME=tmp)
+            with out.open('w') as sink:
+                child = subprocess.Popen([os.environ.get('CADDY', 'caddy'), 'run', '--adapter', 'caddyfile', '--config', str(path)],
+                                         env=env, cwd=tmp, stdout=sink, stderr=sink)
+                try:
+                    for _ in range(80):
+                        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                        try:
+                            connection.request('GET', '/api/health', headers={
+                                'Host': 'kasa.example.com', 'User-Agent': 'deneme', **{name: 'deger-' + name.lower() for name in HEADERS}})
+                            assert connection.getresponse().status == status
+                            break
+                        except ConnectionRefusedError:
+                            time.sleep(.05)
+                        finally:
+                            connection.close()
+                finally:
+                    child.terminate()
+                    child.wait(timeout=5)
+            text = out.read_text()
+            rows = [json.loads(line) for line in text.splitlines() if line.startswith('{')]
+            assert any(row.get('logger', '').startswith(logger) for row in rows), (status, logger)
+            kept = [row['request']['headers'] for row in rows if 'request' in row]
+            # The rest of the record stays useful.
+            assert kept and all(row['User-Agent'] == ['deneme'] for row in kept), status
+            assert not [name for name in HEADERS if 'deger-' + name.lower() in text], status
+        api.shutdown()
+    print('Log fields OK')
+
+
 if __name__ == '__main__':
     test_routes()
     test_chain()
+    test_log()
