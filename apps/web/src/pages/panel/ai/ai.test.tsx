@@ -7,6 +7,7 @@ import type { AiConnection, AiConnectionList, AiMessage, AiOverview, AskResponse
 import { claudeCodeCommand, desktopConfig, filterPresets, modelsByProvider, readAttachment } from '../../../lib/ai';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+import type { CreditPacks, CreditPurchase } from './AiCreditPurchase';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
@@ -373,6 +374,98 @@ describe('yapay zekâ sayfası', () => {
     expect(q.get('membershipId')).toBe('m-ali');
   });
 
+  it('kredi: ek kredi kutusu; dönem ve özellik süzgeçleri adrese ve sorguya yazılır, Excel aynı süzgeçle iner', async () => {
+    const usage: UsageList = {
+      from: '', to: '', truncated: false, people: [], totals: { used: 20, granted: 0, expired: 0, count: 1 },
+      items: [{ id: 'l2', createdAt: '2026-11-10T09:00:00Z', kind: 'USAGE', kindLabel: 'Kullanım', feature: 'ASSISTANT', featureLabel: 'Asistan', membershipId: 'm-ali', personName: 'Ali Demir', model: null, amount: -20, balanceAfter: 1230, note: null }],
+      byPerson: [{ membershipId: 'm-ali', personName: 'Ali Demir', credits: 20, count: 3 }],
+      byFeature: [{ feature: 'ASSISTANT', label: 'Asistan', credits: 20, count: 3 }],
+    };
+    const { api } = renderApp('/panel/yapay-zeka?sekme=kredi', {
+      ...signedIn,
+      routes: routes({ 'GET /ai': overview({ balance: { ...overview().balance, balance: 1230, extra: 750 } }), 'GET /ai/usage': usage }),
+    });
+    const extra = await screen.findByRole('region', { name: 'Ek kredi' });
+    expect(extra).toHaveTextContent('750 kredi');
+    expect(extra).toHaveTextContent('Aydan aya devreder');
+    expect(await screen.findByRole('row', { name: 'Ali Demir 3 işlem 20 kredi' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'Asistan 3 kez 20 kredi' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Dönem' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Geçen ay' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Özellik' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Fatura okuma' }));
+    const search = new URLSearchParams(screen.getByTestId('location').getAttribute('data-search') ?? '');
+    expect([search.get('donem'), search.get('ozellik')]).toEqual(['gecen-ay', 'INVOICE_READ']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excel indir' }));
+    await waitFor(() => expect(api.find('GET', '/ai/usage/export')).toHaveLength(1));
+    const now = new Date();
+    const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const want = { from: day(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: day(new Date(now.getFullYear(), now.getMonth(), 0)), feature: 'INVOICE_READ' };
+    await waitFor(() => expect(Object.fromEntries(api.find('GET', '/ai/usage').at(-1)!.query)).toEqual(want));
+    expect(Object.fromEntries(api.find('GET', '/ai/usage/export')[0].query)).toEqual({ ...want, format: 'xlsx' });
+  });
+
+  const packs = (over: Partial<CreditPacks> = {}): CreditPacks => ({
+    hidden: false, canBuy: true, owner: true, provider: { enabled: true, testMode: false }, usage: { last30Days: 900, monthlyFree: 500 }, recommended: 'M',
+    packs: [
+      { key: 'S', label: 'Küçük paket', credits: 500, bonus: 0, netKurus: 10_000, taxKurus: 2_000, totalKurus: 12_000, daysCovered: 37 },
+      { key: 'M', label: 'Orta paket', credits: 1_500, bonus: 150, netKurus: 25_000, taxKurus: 5_000, totalKurus: 30_000, daysCovered: 124 },
+    ],
+    ...over,
+  });
+
+  it('kredi satın alma: paket fiyatı, hediye, süre ve öneri; sahip alır, geçmiş ve fatura no görünür', async () => {
+    let history: CreditPurchase[] = [];
+    const { api } = renderApp('/panel/yapay-zeka?sekme=kredi', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai/credit-packs': packs(),
+        'GET /ai/credit-packs/purchases': () => history,
+        'POST /ai/credit-packs/purchase': () => {
+          history = [{ id: 'cp1', pack: 'M', credits: 1_650, status: 'SUCCEEDED', totalKurus: 30_000, failureReason: null, createdAt: '2026-12-13T08:00:00Z', invoice: { status: 'SENT', number: 'IKM2026000000042' } }];
+          return { status: 'DONE', credits: 1_650 };
+        },
+      }),
+    });
+    const small = await screen.findByRole('region', { name: 'Küçük paket' });
+    expect(small).toHaveTextContent('Kullanım hızınızla yaklaşık 37 gün yeter');
+    expect(small).not.toHaveTextContent(/hediye|Size önerilen/);
+    const medium = screen.getByRole('region', { name: 'Orta paket' });
+    for (const text of ['Size önerilen', '1.650 kredi', '150 kredi hediye dahil', '₺300,00 (KDV dahil; KDV hariç ₺250,00)', 'yaklaşık 124 gün yeter']) expect(medium).toHaveTextContent(text);
+    expect(screen.queryByRole('table', { name: 'Kredi satın alma geçmişi' })).not.toBeInTheDocument();
+
+    await userEvent.click(within(medium).getByRole('button', { name: '₺300,00 öde' }));
+    expect(await screen.findByText('1.650 kredi bakiyenize yüklendi.')).toBeInTheDocument();
+    expect(api.find('POST', '/ai/credit-packs/purchase').map((c) => c.body)).toEqual([{ pack: 'M', expectedTotalKurus: 30_000 }]);
+    const row = within(await screen.findByRole('table', { name: 'Kredi satın alma geçmişi' })).getByRole('row', { name: /Orta paket/ });
+    expect(row).toHaveTextContent(/1\.650₺300,00YüklendiIKM2026000000042$/);
+  });
+
+  it('kredi satın alma: hesap sahibi olmayan yönetici paketleri görür ama alamaz', async () => {
+    renderApp('/panel/yapay-zeka?sekme=kredi', { ...signedIn, routes: routes({ 'GET /ai/credit-packs': packs({ canBuy: false, owner: false }), 'GET /ai/credit-packs/purchases': [] }) });
+    expect(await screen.findByText('Kredi satın almayı yalnız hesap sahibi yapabilir.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '₺120,00 öde' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '₺300,00 öde' })).toBeDisabled();
+  });
+
+  it('bağlantı: etkin bağlantı sayısı, üç not ve iki asistanın kurulum adımları sırayla görünür', async () => {
+    const list: AiConnectionList = { connectionsEnabled: true, canManage: true, maxActive: 7, maxDays: 45, items: [], totals: { active: 3, revoked: 0, expired: 0, archived: 0 }, recentCalls: [] };
+    renderApp('/panel/yapay-zeka?sekme=baglantilar', { ...signedIn, routes: routes({ 'GET /ai/connections': list }) });
+    expect(await screen.findByText('3 etkin bağlantı (en çok 7).')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Önce okur, yazmayı siz açarsınız' })).toHaveTextContent('Bağlantı yalnız okuyarak başlar.');
+    expect(screen.getByRole('region', { name: 'Sizin yetkinizle' })).toHaveTextContent('görebildiğinden fazlasını göremez');
+    expect(screen.getByRole('region', { name: 'Anahtarı paylaşmayın' })).toHaveTextContent('en çok 45 gün geçerlidir');
+    const steps = (name: string) => within(screen.getByRole('region', { name })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(steps('ChatGPT ile bağlama')).toEqual([
+      expect.stringContaining('özel bağlayıcı ekleyin'), expect.stringContaining('OAuth seçin'), expect.stringContaining('onay ekranında'), expect.stringContaining('dünkü ciro ne kadardı?'),
+    ]);
+    expect(steps('Claude ile bağlama')).toEqual([
+      expect.stringContaining('sunucu adresini ekleyin'), expect.stringContaining('tek satırlık komutu'), expect.stringContaining('JSON parçasını'), expect.stringContaining('araç listesinde "isletmekontrol"'), expect.stringContaining('bu araçları kendisi çağırır'),
+    ]);
+  });
+
   it('bağlantı: anahtarı bir kez gösterir, iptali onaylatır, son erişimleri listeler', async () => {
     const conn: AiConnection = {
       id: 'k-1', name: 'Telefondaki ChatGPT', prefix: 'ikm_ab12cd', categories: ['SALES'], membershipId: 'm-owner', personName: 'Ayşe Yılmaz', mine: true,
@@ -415,6 +508,41 @@ describe('yapay zekâ sayfası', () => {
     expect(api.find('POST', '/ai/connections/k-1/revoke')).toHaveLength(0);
     await userEvent.click(within(confirm).getByRole('button', { name: 'İptal et' }));
     await waitFor(() => expect(api.find('POST', '/ai/connections/k-1/revoke')).toHaveLength(1));
+  });
+
+  it('gelişmiş bağlantı: süre seçenekleri 7 ile 90 gün; anahtar, adres, başlık, komut ve Desktop ayarı kopyalanır', async () => {
+    const user = userEvent.setup();
+    const list = { connectionsEnabled: true, canManage: true, maxActive: 10, maxDays: 90, items: [], totals: { active: 0, revoked: 0, expired: 0, archived: 0 }, recentCalls: [] };
+    const { api } = renderApp('/panel/yapay-zeka?sekme=baglantilar', {
+      ...signedIn,
+      routes: routes({ 'GET /ai/connections': list, 'POST /ai/connections': reply(201, { token: 'ikm_gizli', connection: { id: 'k-9', name: 'Kasa', expiresAt: '2026-12-31T08:00:00Z' } }) }),
+    });
+    const copied = async (scope: HTMLElement, label: string) => {
+      await user.click(within(scope).getByRole('button', { name: `${label} kopyala` }));
+      const text = await navigator.clipboard.readText();
+      expect(within(scope).getByLabelText(label)).toHaveValue(text);
+      return text;
+    };
+    const url = `${window.location.origin}/api/mcp`;
+    const check = async (scope: HTMLElement, key: string) => {
+      expect(await copied(scope, 'Sunucu adresi')).toBe(url);
+      expect(await copied(scope, 'Yetkilendirme başlığı')).toBe(`Authorization: Bearer ${key}`);
+      expect(await copied(scope, 'Claude Code komutu')).toBe(`claude mcp add --transport http isletmekontrol ${url} --header "Authorization: Bearer ${key}"`);
+      expect(JSON.parse(await copied(scope, 'Claude Desktop yapılandırması')).mcpServers.isletmekontrol.args).toEqual(['-y', 'mcp-remote', url, '--header', `Authorization: Bearer ${key}`]);
+    };
+    await check(await screen.findByRole('region', { name: 'Gelişmiş' }), 'ANAHTARINIZ');
+
+    await user.click(screen.getAllByRole('button', { name: 'Asistan bağla' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Asistan bağla' });
+    await user.type(within(dialog).getByLabelText(/Bağlantı adı/), 'Kasa');
+    await user.click(within(dialog).getByLabelText('Geçerlilik'));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['7 gün', '30 gün', '60 gün', '90 gün']);
+    await user.click(screen.getByRole('option', { name: '7 gün' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Anahtar oluştur' }));
+    const shown = await screen.findByRole('dialog', { name: 'Bağlantı anahtarı hazır' });
+    expect(api.find('POST', '/ai/connections')[0].body).toMatchObject({ name: 'Kasa', days: 7 });
+    expect(await copied(shown, 'Bağlantı anahtarı')).toBe('ikm_gizli');
+    await check(shown, 'ikm_gizli');
   });
 
   it('kendi anahtarı: kaydeder ve sınar, anahtarı geri göstermez, kullanır ve onayla kaldırır', async () => {
@@ -461,6 +589,30 @@ describe('yapay zekâ sayfası', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaldır' }));
     await waitFor(() => expect(api.find('DELETE', '/ai/own-keys/claude')).toHaveLength(1));
     expect(await screen.findByText(/kendi anahtarınız kullanılmıyor/i)).toBeInTheDocument();
+  });
+
+  it('kendi anahtarı: canlı model listesi seçeneklere eklenir; kayıtlı anahtar yenisiyle değiştirilir', async () => {
+    const saved = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true });
+    let current = saved;
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai/own-keys': () => current,
+        'GET /ai/own-keys/claude/models': { models: ['claude-opus-5-5', 'claude-canli-model'] },
+        'PUT /ai/own-keys/claude': () => (current = ownKeys({ ...saved.providers[0], hint: '••••9876', model: 'claude-canli-model' })),
+      }),
+    });
+    const card = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Anahtarın modellerini getir' }));
+    expect(await within(card).findByText('Anahtarınızla 2 model erişilebilir; listeye eklendi.')).toBeInTheDocument();
+    await userEvent.clear(within(card).getByRole('combobox', { name: 'Model' }));
+    await userEvent.type(within(card).getByRole('combobox', { name: 'Model' }), 'canli');
+    await userEvent.click(await screen.findByRole('option', { name: /claude-canli-model · anahtarınızla erişilebilir/ }));
+    await userEvent.type(within(card).getByLabelText('Yeni anahtar (değiştirmek için)'), 'sk-ant-YENIANAHTAR9876');
+    await userEvent.click(within(card).getByRole('button', { name: 'Kaydet ve sına' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude').map((c) => c.body)).toEqual([{ apiKey: 'sk-ant-YENIANAHTAR9876', model: 'claude-canli-model' }]));
+    expect(await screen.findByText(/Kayıtlı anahtar: ••••9876/)).toBeInTheDocument();
+    expect(screen.queryByText(/••••1234/)).not.toBeInTheDocument();
   });
 
   it('kendi anahtarı: reddedilen etkin anahtar açık uyarı verir, Kullan sınanmamış anahtarda kapalıdır', async () => {

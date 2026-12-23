@@ -120,6 +120,21 @@ describe('personel kartı', () => {
     expect(api.find('PUT', `/personnel/people/${ID}/profile`)[0].body).toEqual({ city: 'İzmir' });
   });
 
+  it('eğitim durumu ve en yüksek eğitim okunur adla görünür, seçilip kaydedilir', async () => {
+    const { api } = renderApp(`/panel/kisiler/${ID}?sekme=ozluk`, { ...signedIn, routes: { ...detailRoutes(ownerAccess(), card()), [`PUT /personnel/people/${ID}/profile`]: profile() } });
+    expect(await screen.findByText('Mezun')).toBeVisible();
+    expect(screen.getByText('Lise')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Bilgileri düzenle' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByLabelText('Eğitim durumu'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Öğrenci' }));
+    await userEvent.click(within(dialog).getByLabelText('Tamamlanan en yüksek eğitim'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Yüksek lisans' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', `/personnel/people/${ID}/profile`)).toHaveLength(1));
+    expect(api.find('PUT', `/personnel/people/${ID}/profile`)[0].body).toEqual({ educationStatus: 'STUDENT', educationLevel: 'MASTER' });
+  });
+
   it('onay bekleyen düzeltme: seçilen alanlar onaylanır; hassas alanı yetkisiz yönetici seçemez', async () => {
     const pending = change({ can: { decide: true, decideSensitive: false, reveal: false } });
     const { api } = renderApp(`/panel/kisiler/${ID}?sekme=ozluk`, {

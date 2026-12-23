@@ -8,7 +8,7 @@ import request from 'supertest';
 import { Client } from 'pg';
 
 import { ReportDeliveryScheduler } from '../src/report-delivery/report-delivery.scheduler';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, pauseOtherReportSubscriptions, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const istDay = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - back * DAY));
@@ -272,6 +272,7 @@ describe('okuma uçlarında şube sınırı', () => {
 
     it('zamanlı gönderim kayıtlı bütün alıcılara gider', async () => {
       const sub = (await api(mgr).get('/report-subscriptions').expect(200)).body.find((s: { id: string }) => s.id === subId);
+      await pauseOtherReportSubscriptions(A.accountId);
       sent.length = 0;
       await app.get(ReportDeliveryScheduler).tick(new Date(new Date(sub.nextRunAt).getTime() + 60_000));
       expect(sent.map((m) => m.to.toLowerCase()).sort()).toEqual([mgr.email, two.email, A.email].map((e) => e.toLowerCase()).sort());

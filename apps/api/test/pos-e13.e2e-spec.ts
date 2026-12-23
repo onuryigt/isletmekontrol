@@ -188,6 +188,9 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     const wallet = '/pos-admin/staff-points/wallets/' + id;
     await api(a).put(wallet).send({ businessId: a.businessId, dailyPoints: 0, drinkItemId: other }).expect(404);
     await api(a).put(wallet).send({ businessId: a.businessId, dailyPoints: 0, drinkItemId: item }).expect(200);
+    // Çalışanın Puanım ekranı kalan ücretsiz hakkı bu yanıttan yazar.
+    const right = async () => (await api(manager).get('/me/staff-points').query({ businessId: a.businessId }).expect(200)).body;
+    expect(await right()).toMatchObject({ drinkItemId: item, freeItemLeft: 1, drinkUsed: false });
     async function request() {
       const t = await ticket(item, 1);
       const r = (await pos().post('/pos/tickets/' + t.id + '/staff-purchase').send({ lines: [{ lineId: t.lines[0].id }] }).expect(200)).body;
@@ -212,6 +215,7 @@ describe('Kasada sadakat, cari ve personel alımı', () => {
     expect((await api(manager).get(asks[ok].path).expect(200)).body.status).toBe('COMPLETED');
     const spend = await db.query("SELECT points, daily_points, drink_item_id FROM pos_staff_point_txs WHERE membership_id=$1 AND kind='SPEND' AND reversed_at IS NULL", [id]);
     expect(spend.rows).toEqual([{ points: 0, daily_points: 0, drink_item_id: item }]);
+    expect(await right()).toMatchObject({ drinkItemId: item, freeItemLeft: 0, drinkUsed: true });
     const retry = asks[ok];
     await pos().post(retry.complete).expect(200);
     expect((await db.query("SELECT count(*)::int AS n FROM pos_staff_point_txs WHERE membership_id=$1 AND kind='SPEND' AND reversed_at IS NULL", [id])).rows[0].n).toBe(1);

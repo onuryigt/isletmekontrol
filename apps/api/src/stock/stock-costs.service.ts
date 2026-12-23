@@ -26,6 +26,7 @@ import { lastSalePrices, loadRecipeData, RecipeData, RecipeRow, toShape } from '
 import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { foldTr } from '../db/tr-search';
 
 export { COST_READERS };
 
@@ -181,8 +182,8 @@ export class StockCostsService {
       include: { groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } }, lines: { orderBy: { sortOrder: 'asc' } }, costs: { orderBy: { createdAt: 'desc' }, take: 2 } },
       orderBy: { name: 'asc' },
     });
-    const text = q.q?.trim().toLocaleLowerCase('tr-TR');
-    const filtered = text ? recipes.filter((r) => r.name.toLocaleLowerCase('tr-TR').includes(text) || (r.category ?? '').toLocaleLowerCase('tr-TR').includes(text)) : recipes;
+    const text = foldTr(q.q ?? '');
+    const filtered = text ? recipes.filter((r) => foldTr(r.name).includes(text) || foldTr(r.category ?? '').includes(text)) : recipes;
     const prices = await lastSalePrices(tx, q.businessId, filtered.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
     const units = await unitMap(tx);
     const { costJumpPct } = await controlsOf(tx, q.businessId);

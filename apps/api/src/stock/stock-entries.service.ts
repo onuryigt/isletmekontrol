@@ -20,6 +20,7 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 export interface EntryInput {
   warehouse: Pick<WarehouseRow, 'id' | 'businessId'>;
@@ -285,7 +286,7 @@ export class StockEntriesService {
       entryDate: { gte: range.from, lte: range.to },
       ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
       ...(q.status ? { status: q.status } : {}),
-      ...(supplier ? { supplierName: { contains: supplier, mode: 'insensitive' } } : {}),
+      ...(supplier ? trContains('supplierName', supplier) : {}),
     };
     const where: Prisma.StockEntryLineWhereInput = {
       entry,
@@ -293,11 +294,11 @@ export class StockEntriesService {
       ...(text
         ? {
             OR: [
-              { product: { name: { contains: text, mode: 'insensitive' } } },
-              { product: { code: { contains: text, mode: 'insensitive' } } },
-              { brand: { contains: text, mode: 'insensitive' } },
-              { entry: { invoiceNo: { contains: text, mode: 'insensitive' } } },
-              { entry: { supplierName: { contains: text, mode: 'insensitive' } } },
+              { product: trContains('name', text) },
+              { product: trContains('code', text) },
+              trContains('brand', text),
+              { entry: trContains('invoiceNo', text) },
+              { entry: trContains('supplierName', text) },
             ],
           }
         : {}),

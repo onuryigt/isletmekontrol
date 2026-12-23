@@ -1,0 +1,71 @@
+---
+baslik: Paket, QR ve kiosk yardımı | Roof POS
+aciklama: Telefon siparişi, kurye vardiyası ve nakdi, QR menü, masa kodları ve sipariş kiosku kurma adımları.
+---
+<section class="kap ikili hepsi-bas"><h1>Paket, QR ve kiosk</h1><p class="lead">Masada oturmayan müşterinin siparişi ve misafirin kendi telefonundan açtığı menü.</p></section>
+<div class="kap g57 hepsi">
+  <nav class="icindekiler" aria-label="Bu sayfadaki yazılar"><a href="#telefon-siparisi">Telefonla gelen siparişi almak</a><a href="#kurye">Kurye tanımlamak ve nakdini almak</a><a href="#qr-menu">QR menüyü yayına almak</a><a href="#masa-kodlari">Masa kodlarını bastırmak</a><a href="#siparis-kiosku">Sipariş kiosku kurmak</a><a class="geri" href="destek.html#ara">Yardımda arayın</a></nav>
+  <div>
+<section class="grup" id="telefon-siparisi" data-ara="paket sipariş gel al adres müşteri kaydı ileri saat teslimat"><h2>Telefonla gelen siparişi almak</h2>
+<ol>
+  <li>Satış ekranında <b>Paket servis</b>’i açıp <b>Yeni telefon siparişi</b>’ne dokunun.</li>
+  <li><b>Paket</b> ya da <b>Gel-al</b>’ı seçin.</li>
+  <li>Arayanın numarasını yazıp arayın. Kayıtlıysa adresinin yanındaki <b>Bu adrese gönder</b>’e dokunun, değilse <b>Yeni müşteri</b>’yi seçin. Aynı siparişi istiyorsa <b>Aynısını tekrarla</b>.</li>
+  <li>Ürünleri ekleyin, ödeme yöntemini seçin. Sonraya istiyorsa <b>Teslim saati ekle</b>’ye dokunun.</li>
+  <li><b>Siparişi aç</b>’a dokunun.</li>
+</ol>
+<p>Telefon siparişi düğmesi yoksa panelde <b>Satış ekranı › Teslimat ayarları</b>’nda <b>Telefon siparişi</b>’ni açıp şube kurallarını kaydedin.</p>
+<p>Yemek platformlarının siparişleri kasaya kendiliğinden düşmez, bağlantılar henüz canlı değil.</p>
+</section>
+<section class="grup" id="kurye" data-ara="kurye ekleme yola çıkarma teslim edildi kapıda ödeme kurye parası devret"><h2>Kurye tanımlamak ve nakdini almak</h2>
+<p>Kurye panelde personel olarak kayıtlı olmalı. Telefonunu garson telefonu gibi bir kez şubeye eşler, sonra kendi PIN’iyle girer.</p>
+<ol>
+  <li>Panelde <b>Satış ekranı › Teslimat ayarları</b>’nda <b>Kendi kuryeme ata</b>’yı açın, <b>Kurye olarak çalışanlar</b>’dan kişileri seçip kaydedin.</li>
+  <li>Paket servis ekranında <b>Kurye hesabı</b>’nı açıp kuryenin yanındaki <b>Vardiya aç</b>’a dokunun.</li>
+  <li>Sipariş hazır olunca kuryeyi seçin, paketi verince <b>Kuryeye teslim et</b>’e dokunun.</li>
+  <li>Kurye kapıda telefonundan <b>Teslim edildi</b>’ye dokunur. Aldığı nakit onun üzerinde görünür.</li>
+  <li>Akşam parayı sayıp <b>Nakdi devret ve kapat</b>’a dokunun. Üzerinde açık paket varken bu düğme çalışmaz.</li>
+</ol>
+<p>Paketi kimin götürdüğünü izlemeyecekseniz <b>Kendi kuryeme ata</b>’yı kapalı bırakın. Siparişi kasadan <b>Yola çıkar</b> ile gönderir, teslimatı da kasadan işaretlersiniz.</p>
+{{ekran tel-kurye | Kuryenin telefonunda adres, teslimat ve üzerindeki nakit | 280px | telefon}}
+</section>
+<section class="grup" id="qr-menu" data-ara="karekod menü misafir telefonu masadan sipariş garson çağırma wifi"><h2>QR menüyü yayına almak</h2>
+<p>QR menü ürünleri satış kataloğunuzdan okur, fiyatı iki yerde değiştirmezsiniz.</p>
+<ol>
+  <li>Panelde <b>Satış ekranı › QR ve mobil menü</b>’yü açıp şubeyi seçin.</li>
+  <li><b>Yayında</b>’yı ve isterseniz <b>Fiyatları göster</b>’i açın. Logo, kapak ve rengi ekleyin.</li>
+  <li>Misafir masadan sipariş versin isterseniz <b>Masadan sipariş</b>’i, garson çağırsın isterseniz <b>Garson çağırma</b>’yı açın.</li>
+  <li><b>Menüyü kaydet</b>’e basın, kendi telefonunuzla bakın.</li>
+</ol>
+<p>Masadan gelen sipariş önce garsonun onayına düşer. <b>Masadan doğrudan mutfağa gönder</b>’i açarsanız onay beklemez.</p>
+<p>Ödeme misafirin telefonundan alınmaz, hesabı garson ya da kasa kapatır. <a href="qr-menu.html">QR menüde neler var</a></p>
+</section>
+<section class="grup" id="masa-kodlari" data-ara="karekod yazdırma pdf svg matbaa masa qr çıktı"><h2>Masa kodlarını bastırmak</h2>
+<p>Önce masalarınızı <b>Satış ekranı › Salon ve masalar</b>’da ekleyin. Her masanın kodu ayrıdır.</p>
+<ol>
+  <li><b>QR ve mobil menü</b> sayfasının altındaki <b>Kalıcı masa kodları</b>’na inin.</li>
+  <li>Kendi yazıcınız için <b>Toplu QR PDF indir</b>’e, matbaa için <b>Toplu SVG indir (zip)</b>’e basın.</li>
+  <li>Kodları masalara yerleştirin. İki masayı okutup doğru masa adının çıktığına bakın.</li>
+</ol>
+<p>Menüde fiyat ya da ürün değişince kod değişmez, yeniden bastırmanız gerekmez.</p>
+</section>
+<section class="grup" id="siparis-kiosku" data-ara="self servis tablet kiosk müşteri kendi siparişi"><h2>Sipariş kiosku kurmak</h2>
+<p>Kioskta ödeme alınmaz. Müşteri siparişini verir, sipariş mutfağa gider, parasını kasada öder.</p>
+<ol>
+  <li>Panelde <b>Satış ekranı › QR ve mobil menü</b>’de <b>Kiosk siparişlerini aç</b>’ı işaretleyip <b>Menüyü kaydet</b>’e basın.</li>
+  <li><b>Ayarlar ve profiller</b>’de <b>Profil ekle</b>’ye basıp rolü <b>Kiosk</b> seçin.</li>
+  <li><b>Terminaller ve PIN’ler</b>’de tablet için <b>Terminal ekle</b>’ye basıp çıkan kodu tablete yazın. Tabletin satırında bu profili seçin.</li>
+  <li><b>Yazdırma ayarları</b>’nda <b>Hızlı satışta ürün yazdır</b> açık olsun, sipariş mutfağa düşsün.</li>
+  <li>Tablette <b>Siparişe başla</b>’ya dokunup bir deneme siparişi verin, mutfakta ve kasada göründüğüne bakın.</li>
+</ol>
+<p>Müşteri siparişi yarım bırakırsa kiosk bir buçuk dakika sonra başa döner. <a href="kiosk-ve-ekranlar.html">Kiosk almadan önce bilmeniz gerekenler</a></p>
+</section>
+  </div>
+</div>
+
+<section class="tasli" aria-labelledby="olmadi"><div class="kap ikili">
+  <h2 id="olmadi">Bu yazılar işinizi çözmediyse</h2>
+  <div><p class="lead">Panelden destek talebi açın. Yaptığınız adımı ve ekranda yazan uyarıyı ekleyin.</p><p class="eylem"><a class="dug" href="{{dis destek}}">Destek talebi açın</a> <a class="bag" href="destek.html#yazin">Talepte ne sorulur</a></p></div>
+</div></section>
+
+<nav class="kap ilgili" aria-label="Öteki yardım konuları"><h2>Öteki konular</h2><ul><li><a href="yardim-kasa.html">Kasa ve adisyon<small>Kasayı açma, masa, indirim, iptal ve iade</small></a></li><li><a href="yardim-yazici.html">Yazıcı ve çekmece<small>Windows uygulaması, mutfak fişi, kâğıt</small></a></li><li><a href="yardim-gun-sonu.html">Gün sonu<small>Sayım, fark, yanlış ödeme türü</small></a></li><li><a href="yardim-menu-stok.html">Menü ve stok<small>Excel, fiyat, reçete ve fatura</small></a></li><li><a href="yardim-ekip.html">Ekip ve vardiya<small>Davet, rol, PIN ve giriş çıkış</small></a></li><li><a href="kurulum.html">Kurulum<small>Hesap açmaktan ilk deneme satışına</small></a></li></ul></nav>

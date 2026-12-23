@@ -1,8 +1,37 @@
 # Roof POS giriş adresleri
 
+**Şu anki iş deneme kurulumudur; komutları [deneme/README.md](deneme/README.md) içindedir.** nginx kuralları adresleri denemenin kapısına (8120) verir. Aşağıdaki "Geçiş sırası" gerçek yayına geçiş içindir ve denemede uygulanmaz.
+
 Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Çalışan kasa, test kurulumu ve CRM için mevcut yayın sözleşmesi korunur. DNS yönetimi ve dış HTTPS vekili, Docker web imajının dışındadır.
 
+Sunucunun dış HTTPS kapısı **nginx**'tir (certbot ile). Çalışan kasa, CRM, test sitesi ve başka işletmelerin siteleri aynı nginx'i kullanır. Kullanılacak dosyalar:
+
+| Dosya | Ne işe yarar |
+| --- | --- |
+| `nginx_kur.py` | Sunucuda çalıştırılan tek betik: kontrol, kurulum, geri alma |
+| `nginx/` | nginx kuralları. Elle kopyalanmaz, betik yerleştirir |
+| `status/index.html` | Durum sayfası |
+| `Caddyfile`, `Caddyfile.site` | **Sunucuda kullanılmaz.** `check_nginx.py` nginx'i bunlarla karşılaştırır; dış kapısı Caddy olan başka bir sunucuya geçilirse de kullanılır. Bir kural değişirse ikisi birlikte değişir, test farkı yakalar |
+
+## nginx kurulumu
+
+Betik var olan hiçbir nginx dosyasını değiştirmez, yalnız yeni dosya ekler. Beklenmeyen bir durum görürse başlamadan durur. Asıl klasöre yazmadan önce ayarı bir kopyada dener. nginx yeniden başlatılmaz, yalnız ayarı yeniden okur. Her değişiklikten sonra sunucudaki bütün siteleri öncekiyle karşılaştırır, kasa, CRM ve test sitesinin sağlık yanıtını arar; biri bozulursa eski hale kendisi döner.
+
+Dosyalar ve sıra deneme/README.md içindedir. `--kur hepsi --bekle 180` tek komutta 13 adresi açar: 80 numaralı kapı, DNS beklemesi, her ad için ayrı sertifika, 443. DNS'i hazır olmayan ad ötekileri etkilemez. Ana adres, app ve pos açılmadan açılmaz. Bekleme sırasında DNS doğrudan alan adının kendi sunucusuna sorulur; aradaki önbellek beklenmez. Parçalı kurulum için `--kur alt` (11 alt adres) ve `--kur ana` (roofpos.com ve www) da vardır.
+
+Yenilemeyi sunucudaki mevcut certbot zamanlayıcısı yapar. Yeni sertifika gelirse nginx'e ayarını bir kez yeniden okutur. Denemek için: `certbot renew --dry-run --cert-name app.roofpos.com`.
+
+**Geri alma:** `sudo python3 -IB nginx_kur.py --geri-al` hepsini, `--geri-al ana` yalnız ana adresi ve www'yu kaldırır. Yarıda kesilmiş bir kurulumu da bu komut toplar. Başka bir sitenin diskte bekleyen, nginx'in henüz okumadığı değişikliği varsa kurulum da geri alma da durur; çünkü reload onu da açardı. Yedekler `/var/backups/roofpos-nginx` içindedir. Kurulu bir adın sertifikasını `certbot delete` ile silmeyin; önce geri alın, yoksa nginx bir sonraki açılışta başlamaz.
+
+HTTP/2 bilerek açılmadı: aynı kapıyı kullanan bütün siteler için birden açılır. Kontrol çıktısı "HTTP/2: yok" derse tarayıcı bir adrese en çok altı bağlantı açar ve canlı akış kullanan her sekme birini tutar. Açmak ayrı bir karardır.
+
 ## Geçiş sırası
+
+Başlamadan önce sunucunun durumunu okuyun. Betik hiçbir şeyi değiştirmez, parola ve anahtar yazmaz:
+
+```sh
+sudo bash deploy/roofpos/sunucu-kontrol.sh
+```
 
 `docker-compose.yml` ya da `Caddyfile` değiştiğinde test sitesinin otomatik güncelleyicisi bilerek durur ("Dağıtım dosyası değişti. Elle inceleyin"). Bu dosyalar sunucuda elle güncellenene kadar test sitesi yeni sürüm almaz.
 
@@ -15,9 +44,9 @@ Ardından `update.py check` çalıştırın. `SUNUCU_OK` yazarsa zamanlayıcıy�
 
 1. API ve web sürümlerini birlikte test edin. Veritabanı geçişini ve uygulama izinlerini standart yayın süreciyle uygulayın. Yeni tek satırlık sahip tablosu başlangıçta boştur. Bu durumda eski yönetim adresi çalışır, yeni HQ ve Team erişimi kapalıdır.
 2. DNS bölgesini yedekleyin. Aşağıdaki 11 adı üretim HTTPS sunucusuna bağlayın. Mevcut MX, TXT, kök, www ve özel kayıtları koruyun. Kök ve www aşağıdaki ayrı adımda taşınır. Çakışan adresleri elle inceleyin. Her iki kurumsal alan adının posta alımını doğrulayın.
-3. Önce 443 portunun hangi hizmet tarafından dinlendiğini doğrulayın. Dış vekil Caddy ise bu dizindeki Caddyfile dosyasını mevcut ana yapılandırmaya import edin. İkinci dinleyici başlatmayın. Başka bir vekil varsa aynı kuralları ona uyarlayın. Durum sayfasını /srv/roofpos-status/index.html yoluna koyun. Asıl Host başlığının API’ye kadar korunduğunu, bilinmeyen hostların reddedildiğini ve TLS sertifikalarını doğrulayın. İstemciden gelen yönlendirme başlıkları ile portal seçilmez.
+3. Dış kapıyı yukarıdaki "nginx kurulumu" bölümüyle hazırlayın. Asıl Host başlığının API’ye kadar korunduğunu ve TLS sertifikalarını doğrulayın. İstemciden gelen yönlendirme başlıkları ile portal seçilmez.
 
-   Uygulamanın kendi Caddy'si (8110) de yeni adları tanımalı. `deploy/Caddyfile` kullanılıyorsa `deploy/.env` dosyasına ekleyin; sunucuda ayrı bir Caddyfile varsa aynı iki ayarı ona uygulayın:
+   Uygulamanın kendi Caddy'si (8110) de yeni adları tanımalı. Bizim sunucuda bunu elle yapmayın: `ops/kasa-release-2` dalındaki `deploy/kasa-release/sunucu_dosyalari.py` adresi ölçer, iki ayarı yazar ve sorun olursa geri alır. Başka bir kurulumda `deploy/Caddyfile` kullanılıyorsa `deploy/.env` dosyasına ekleyin; ayrı bir Caddyfile varsa aynı iki ayarı ona uygulayın:
 
    ```sh
    EXTRA_SITE_ADDRESSES="http://hq.roofpos.com http://team.roofpos.com http://app.roofpos.com http://pos.roofpos.com http://menu.roofpos.com http://api.roofpos.com http://status.roofpos.com"
@@ -26,7 +55,7 @@ Ardından `update.py check` çalıştırın. `SUNUCU_OK` yazarsa zamanlayıcıy�
 
    Kasalar ile personel uygulaması yeni adrese **birlikte** geçmeli. Kasa pos.roofpos.com'dan, çalışan eski adresten açıksa uygulama içi tarayıcı kasanın alışveriş ve giriş kodlarını okumaz; mesai kodları her adreste çalışır.
 
-   Tanınmayan ad **boş gövdeyle 200** döner; bu yüzden kontrolde `{"status":"ok","database":"ok"}` gövdesini arayın. `TRUSTED_PROXY_ADDRESSES` boş kalırsa bütün ziyaretçiler dış vekilin adresiyle görünür: IP başına giriş ve parola yenileme sınırları ortak olur, işlem kaydına yanlış IP yazılır. Değeri tahmin etmeyin; web konteynerinin erişim günlüğündeki `remote_ip` alanından okuyun ve yalnız o adresi yazın. Sonra kendi bağlantınızla bir istek yapıp aynı kayıttaki `client_ip` alanının gerçek adresiniz olduğunu doğrulayın.
+   Tanınmayan ad **boş gövdeyle 200** döner; bu yüzden kontrolde `{"status":"ok","database":"ok"}` gövdesini arayın. `TRUSTED_PROXY_ADDRESSES` boş kalırsa bütün ziyaretçiler dış vekilin adresiyle görünür: IP başına giriş ve parola yenileme sınırları ortak olur, işlem kaydına yanlış IP yazılır. Değeri tahmin etmeyin; `nginx_kur.py` kontrolü adayı yazar. Web konteynerinin erişim günlüğündeki `remote_ip` alanı da aynı olmalı; yalnız o adresi yazın. Bu ayar kasa ve CRM için de geçerlidir: kontrol çıktısı bu iki sitede "X-Forwarded-For yazılmıyor" uyarısı veriyorsa önce o düzeltilmeli. Sonra kendi bağlantınızla bir istek yapıp aynı kayıttaki `client_ip` alanının gerçek adresiniz olduğunu doğrulayın.
 4. Şirket sahibinin doğrulanmış kurumsal adresiyle tek bir etkin ADMIN kaydı bulunmalı. Kullanıcı henüz yoksa mevcut platform-admin.js olustur akışını güvenli yönetim terminalinde kullanın. Parola belirleme bağlantısını günlüğe veya sohbete yazmayın. Eski CRM girişinde hesap sahibinin parolası ve iki adımlı doğrulaması ile giriş yaptığını doğrulayın. Yeni çalışanlara müşteri hesabı açılması gerekmez. İşletmesiz personel de platform-admin.js ile oluşturulabilir.
 5. Üretim projesinin migrate konteynerinde aşağıdaki kontrolü çalıştırın. HQ adresi yalnızca ilk kurulumda verilir. Uygulama rolü bağlamayı yazamaz.
 
@@ -66,16 +95,18 @@ Sahip bağlandıktan sonra `platform-admin.js`, hiçbir kapıdan giremeyecek ki�
 
 Alt adresler çalıştıktan sonra yapın. Bu adım alt adreslere, çalışan kasaya ve postaya dokunmaz.
 
-1. Uygulamanın kendi Caddy'sine ana adresi tanıtın: `EXTRA_SITE_ADDRESSES` değerinin sonuna `http://roofpos.com` ekleyin. `www` eklenmez, onu dış vekil yönlendirir. Eklenmezse ana adres boş gövdeyle 200 döner.
-2. Dış vekilde `Caddyfile.site` dosyasını `Caddyfile` satırından sonra import edin. `(roof_proxy)` tanımı oradan gelir.
-3. DNS'te yalnız kök ve `www` kayıtlarını (A, varsa AAAA) bu sunucuya çevirin. Önce eski değerlerini not edin. MX, TXT ve diğer kayıtlar değişmez.
+1. Uygulamanın kendi Caddy'sine ana adresi tanıtın. Bizim sunucuda: `sunucu_dosyalari.py kasa apply --ana-adres`. Başka bir kurulumda `EXTRA_SITE_ADDRESSES` değerinin sonuna `http://roofpos.com` ekleyin. `www` eklenmez, onu dış vekil yönlendirir. Eklenmezse ana adres boş gövdeyle 200 döner.
+2. `sudo python3 -IB nginx_kur.py --kur ana` çalıştırın. Alt adresler ya da uygulama hazır değilse başlamaz.
+3. DNS'te yalnız kök ve `www` kayıtlarını (A, varsa AAAA) bu sunucuya çevirin. Önce eski değerlerini not edin. MX, TXT ve diğer kayıtlar değişmez. Hemen ardından 2. adımdaki komutu yeniden çalıştırın; sertifika o zaman alınır. Bu birkaç dakikada ana adres açılmaz.
 4. Kontrol edin: `https://roofpos.com/api/health/ready` gövdesi `{"status":"ok","database":"ok"}` olmalı. `https://www.roofpos.com/fiyatlar` ana adrese gitmeli. `https://roofpos.com/sitemap.xml` yalnız roofpos.com adreslerini yazmalı. Kurumsal posta alımını yeniden deneyin.
 
 Ana adreste giriş, kayıt, parola, davet, hesap seçimi, `/panel` ve personel ekranı (`/m`) app.roofpos.com'a, `/satis` pos.roofpos.com'a gider. Oturum ve kasa anahtarı tarayıcıda adrese bağlı saklandığı için bu ekranlar tek adreste kalmalı.
 
-Geri dönüş: kök ve `www` kayıtlarını eski değerlerine çevirin, `Caddyfile.site` import'unu kaldırın.
+Geri dönüş: kök ve `www` kayıtlarını eski değerlerine çevirin, `sudo python3 -IB nginx_kur.py --geri-al ana` çalıştırın.
 
 `SITE_ADDRESS` bu adımda değişmez. E-postalardaki doğrulama ve davet bağlantıları `APP_URL` üzerinden bu adresi kullandığı için eski adresi açmayı sürdürür. Yeni adresten kayıt alınmaya başlamadan önce bu değişiklik ayrı planlanmalı, çünkü çalışan kasanın adresi de odur.
+
+Ana adresteki yeni tanıtım sitesi kapalı gelir. Açma, kapatma ve öncesinde tamamlanacaklar: [apps/site/README.md](../../apps/site/README.md).
 
 ## Adresler
 
@@ -99,8 +130,12 @@ Pazaryeri, destek, iş ortaklığı ve geliştirici bağlantıları app.roofpos.
 
 Rota testi iki bölümdür: dış vekilin kuralları (ana adres ve www dahil) ve dış vekil ile `deploy/Caddyfile` arka arkaya. `caddy` PATH'te değilse yolunu `CADDY` ile verin.
 
+`check_nginx.py` aynı istekleri gerçek nginx'e ve Caddy'ye gönderip yanıtları karşılaştırır; canlı akış, büyük yükleme, WebSocket ve uygulamanın Caddy'siyle zinciri de dener. `test_nginx_kur.py` kurulum betiğini sahte bir sunucu kökünde, araya hata sokarak dener. nginx yolu `ROOF_NGINX` ile verilir; Ubuntu 22.04'ün 1.18 sürümüyle ve güncel bir sürümle çalıştırın.
+
 ```sh
 python3 deploy/roofpos/check_routes.py
+python3 deploy/roofpos/check_nginx.py --uzun
+python3 deploy/roofpos/test_nginx_kur.py
 npm run test:db -w apps/api -- --runTestsByPath test/roofpos-portals.e2e-spec.ts test/rls-coverage.e2e-spec.ts
 npm test -w apps/web -- src/pages/platform/roof src/pages/platform/staffSite
 ```

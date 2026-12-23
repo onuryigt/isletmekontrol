@@ -51,6 +51,13 @@ export async function createTestApp(
   return app;
 }
 
+/** Bildirim gibi arka plan işleri bitene kadar bekler; sabit süre beklemek yavaş makinede yetmez. */
+export async function backgroundDone(app: INestApplication) {
+  const { PrismaService } = await import('../src/db/prisma.service');
+  const left = await app.get(PrismaService).settleBackground();
+  if (left) throw new Error(`Arka planda bitmeyen iş: ${left}`);
+}
+
 let counter = 0;
 export function uniqueEmail(prefix = 'kisi') {
   counter += 1;
@@ -96,6 +103,21 @@ export async function setBusinessModel(accountId: string, model: 'SINGLE' | 'MUL
   await db.connect();
   try {
     await db.query(`UPDATE accounts SET business_model = $2::"AccountBusinessModel" WHERE id = $1`, [accountId, model]);
+  } finally {
+    await db.end();
+  }
+}
+
+/**
+ * Rapor zamanlayıcısı veritabanındaki bütün hesapları gezer; db testleri aynı
+ * veritabanını paylaşır. Zamanlayıcıyı elle çalıştıran test, önceki dosyalardan
+ * kalan abonelikleri kapatır ki yalnız kendi hesabının postasını görsün.
+ */
+export async function pauseOtherReportSubscriptions(accountId: string) {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query('UPDATE report_subscriptions SET active = false WHERE account_id <> $1 AND active', [accountId]);
   } finally {
     await db.end();
   }

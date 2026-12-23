@@ -29,6 +29,7 @@ import { CreateRecipeDto, IgnoreProductDto, RecipeLineDto, RecipeQueryDto, SaleP
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { foldTr } from '../db/tr-search';
 
 const READERS = [...COST_READERS] as const;
 const clean = (v: string | null | undefined) => (v ? v.trim().replace(/\s+/g, ' ') : '') || null;
@@ -197,13 +198,13 @@ export class StockRecipesService {
       for (const r of recipes) if (!semiProducts.some((p) => p.id === r.stockProductId)) rows.push(recipeView(r));
     }
     for (const r of rows) r.margin = r.cost !== null ? profitOf(r.salePrice, r.cost).margin : null;
-    const text = q.q?.trim().toLocaleLowerCase('tr-TR');
+    const text = foldTr(q.q ?? '');
     const status = q.status ?? 'all';
     // 49–50: "Reçeteyi düzelt" — yalnız bu malzemeyi kullanan reçeteler.
     const using = q.ingredientId ? new Set(recipes.filter((r) => r.lines.some((l) => l.productId === q.ingredientId)).map((r) => r.id)) : null;
     return rows
       .filter((r) => !using || (r.recipeId !== null && using.has(r.recipeId)))
-      .filter((r) => !text || r.name.toLocaleLowerCase('tr-TR').includes(text) || (r.category ?? '').toLocaleLowerCase('tr-TR').includes(text))
+      .filter((r) => !text || foldTr(r.name).includes(text) || foldTr(r.category ?? '').includes(text))
       .filter((r) => status === 'all' || (status === 'recipe' && r.status === 'RECIPE') || (status === 'missing' && r.status === 'MISSING') || (status === 'ignored' && r.status === 'IGNORED'));
   }
 

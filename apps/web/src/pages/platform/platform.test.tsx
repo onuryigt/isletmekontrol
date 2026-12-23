@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { timeOf } from '../../lib/format';
 import { VIEW_KEY } from '../../lib/session';
 import { ACCOUNT_ID, accountSummary, ownerAccess, reply, Route, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
@@ -289,6 +290,31 @@ describe('görüntüleme sekmesi', () => {
     expect(sessionStorage.getItem(VIEW_KEY)).toBeNull();
     // Kişinin kendi oturumu yerinde kalır.
     expect(localStorage.getItem('ik.token')).toBe('admin-own-token');
+  });
+
+  it('şerit bitiş saatini yazar; müşteri erişimi kesince sekme 15 saniyelik yoklamada kapanır', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const expiresAt = future(30);
+      sessionStorage.setItem(VIEW_KEY, JSON.stringify({ token: 'view-jwt', accountId: ACCOUNT_ID, accountName: 'Yılmaz Gıda', expiresAt, sessionId: 'vs1' }));
+      let revoked = false;
+      const base = routes();
+      const { api } = renderApp('/hesaplar', { routes: { ...base, 'GET /me': () => revoked ? reply(401, { message: 'Görüntüleme bitti.', code: 'PLATFORM_VIEW_ENDED' }) : base['GET /me'] } });
+      const banner = await screen.findByRole('region', { name: 'Salt okunur görüntüleme' });
+      expect(banner).toHaveTextContent(`Oturum ${timeOf(expiresAt)} saatinde kapanır.`);
+      expect(banner).toHaveStyle({ position: 'fixed', bottom: '0px' });
+      // En kötü an: erişim, bir yoklamanın hemen ardından kesilir.
+      const polls = () => api.find('GET', '/me').length;
+      const before = polls();
+      for (let i = 0; i < 80 && polls() === before; i++) await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(polls()).toBe(before + 1);
+      expect(sessionStorage.getItem(VIEW_KEY)).not.toBeNull();
+      revoked = true;
+      await act(() => vi.advanceTimersByTimeAsync(15_100));
+      expect(sessionStorage.getItem(VIEW_KEY)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('görüntüleme sekmesinde yönetici paneli açılmaz', async () => {

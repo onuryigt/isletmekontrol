@@ -117,7 +117,7 @@ export class QrService {
       const { businessId } = branch;
       const rows = await tx.posMenuItem.findMany({
         where: { businessId, active: true, archivedAt: null, openPrice: false },
-        include: { prices: { where: { branchId: s.branchId } }, menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
+        include: { menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
       await applyChannel(tx, s.branchId, 'QR_ORDER', defs);
@@ -143,15 +143,24 @@ export class QrService {
         }))
       }));
       const ticket = table && await tx.posTicket.findFirst({ where: { branchId: s.branchId, tableId: table.id, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
+      // Kategori bilgisi ürün başına değil kategori başına bir kez hesaplanır.
+      const placeOf = new Map([...new Set(rows.map((r) => r.menuCategoryId))].map((id) => {
+        const categoryId = id && live.has(id) ? id : null;
+        return [id, {
+          hidden: hiddenByCategory(hiddenCats, id), closed: categoryClosedText(cats, id, now, timezone),
+          path: categoryNames(cats, categoryId), names: categoryNameTranslations(cats, categoryId, i18nOf),
+        }] as const;
+      }));
+      const metaOf = new Map(qr.products.map((p) => [p.itemId, p]));
       const items = rows.flatMap(row => {
         const def = defs.items.get(row.id);
-        const meta = qr.products.find(p => p.itemId === row.id);
-        if (!def || meta?.hidden || hiddenByCategory(hiddenCats, row.menuCategoryId) || !effectivePrice(row, row.prices[0]).available) return [];
+        const meta = metaOf.get(row.id);
+        const place = placeOf.get(row.menuCategoryId)!;
+        if (!def || meta?.hidden || place.hidden || !effectivePrice(row, defs.rows.get(row.id)?.prices[0]).available) return [];
         if (!viewAllows(view, row, parents)) return [];
         const timed = hasWindow(meta) && !windowOpen(meta, now, timezone);
         // M10: kategorinin saat aralığı dışındaysa ürün "şu saatlerde" diye listelenir, sipariş edilemez.
-        const catClosed = categoryClosedText(cats, row.menuCategoryId, now, timezone);
-        const availableAt = viewClosed && view ? windowText(viewWindow(view)) : timed ? windowText(meta!) : (catClosed ?? undefined);
+        const availableAt = viewClosed && view ? windowText(viewWindow(view)) : timed ? windowText(meta!) : (place.closed ?? undefined);
         if (def.kind === 'SET' && !setSellable(def.slots)) return [];
         if (def.kind !== 'SET' && pausedGroupBlocker(def.groups)) return [];
         const gross = def.price;
@@ -162,17 +171,13 @@ export class QrService {
         const ownText = meta?.description?.trim();
         const ownAllergens = meta?.allergens?.trim();
         const catalogText = i18nOf(row.descriptionI18n);
-        const categoryId = row.menuCategoryId && live.has(row.menuCategoryId) ? row.menuCategoryId : null;
         return [{
           id: row.id, saleUnit: row.saleUnit, name: row.name, names: row.nameI18n, category: row.menuCategory?.name,
           categoryNames: row.menuCategory?.nameI18n ?? undefined, ...(availableAt ? { availableAt } : {}),
           // M11: kökten yaprağa kategori yolu (derin ağaçta misafir menüsü bununla gruplar).
-          categoryPath: categoryNames(cats, categoryId),
+          categoryPath: place.path,
           // Yol adlarının çevirileri: misafir kendi dilinde üst kategori adıyla da arayabilsin.
-          ...(() => {
-            const tr = categoryNameTranslations(cats, categoryId, i18nOf);
-            return tr.some((n) => Object.keys(n).length) ? { categoryPathNames: tr } : {};
-          })(),
+          ...(place.names.some((n) => Object.keys(n).length) ? { categoryPathNames: place.names } : {}),
           // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
           imageUrl: imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
           tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
@@ -200,7 +205,7 @@ export class QrService {
           style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
       return { name: branch.name, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
-    });
+    }, { timeoutMs: 15_000 });
   }
 
   guest(token: string, kind: 'visit' | 'call', input: GuestDto) {

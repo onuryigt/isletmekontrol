@@ -1,0 +1,50 @@
+.gelis{grid-template-columns:minmax(0,3fr) minmax(0,9fr)}
+.gelis .icindekiler a{font-size:17px;min-height:42px}
+.grup>p{max-width:720px}
+.grup>p+p,.grup>table+p,.grup>dl+p,.grup>ol+p{margin-top:18px}
+.grup>p+table,.grup>p+dl{margin-top:24px}
+.grup h3{font-size:22px;margin:52px 0 12px;scroll-margin-top:100px}
+.grup h2+h3{margin-top:0}
+code{font:400 .88em/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;overflow-wrap:anywhere}
+.adimlar{margin:24px 0 0;padding-left:26px;max-width:720px;display:grid;gap:12px}
+.kod{margin:24px 0;background:var(--tas);border-radius:8px;overflow:hidden}
+.kod+.kod{margin-top:-8px}
+.kod-ust{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;padding:0 8px 0 20px;border-bottom:1px solid var(--cizgi);font-size:16px;color:var(--ikinci)}
+.kod-ust button{min-height:44px;padding:0 12px;border:0;background:none;border-radius:8px;font:500 16px Onest,sans-serif;color:var(--ink);cursor:pointer}
+.kod-ust button:hover{text-decoration:underline;text-underline-offset:5px}
+.kod pre{margin:0;padding:18px 20px 20px;overflow-x:auto;tab-size:2}
+.kod pre:focus-visible{outline-offset:-3px}
+.kod code{font-size:15px;line-height:1.65;overflow-wrap:normal;white-space:pre}
+.yigin{table-layout:fixed}
+.yigin tbody th{font-weight:500}
+.yigin td{color:var(--ikinci)}
+.uc thead th:first-child{width:39%}
+.uc thead th:last-child{width:23%}
+.uc small{display:block;font-size:15px;font-weight:400;color:var(--ikinci);margin-top:2px}
+.alanlar-t thead th:first-child{width:28%}
+.alanlar-t td code{display:inline-block;margin-right:12px;color:var(--ink)}
+.alanlar-t small{display:block;font-size:15px;line-height:1.45;margin-top:6px}
+.kod+p,.alanlar-t+p{margin-top:24px}
+.uc+p{margin-top:24px}
+.grup>p+.alanlar-t{margin-top:24px}
+.kodlar thead th:first-child{width:12%}
+.kodlar td code{display:block}
+@media(max-width:1099px){.gelis{column-gap:36px}}
+@media(max-width:899px){
+  .gelis{grid-template-columns:minmax(0,1fr)}
+  .hepsi-bas .lead{margin-top:16px}
+  .gelis .icindekiler a{font-size:16px;min-height:44px}
+  .grup{padding-bottom:52px}
+}
+@media(max-width:699px){
+  .yigin thead{display:none}
+  .yigin,.yigin tbody,.yigin tr,.yigin th,.yigin td{display:block}
+  .yigin tr{border-top:1px solid var(--cizgi);padding:16px 0}
+  .yigin tr:last-child{border-bottom:1px solid var(--cizgi)}
+  .yigin th,.yigin td,.yigin tr:last-child>*{border:0;padding:0}
+  .yigin tbody th{margin-bottom:4px}
+  .yigin td+td{margin-top:4px;color:var(--ink)}
+  .kod-ust{padding-left:16px}
+  .kod pre{padding:16px}
+  .kod code{font-size:14px}
+}

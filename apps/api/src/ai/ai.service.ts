@@ -40,6 +40,7 @@ import { AiToolsService, ToolResult } from './tools';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import { trContains } from '../db/tr-search';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -422,7 +423,7 @@ export class AiService {
       const archived = q.archived === '1';
       const base: Prisma.AiConversationWhereInput = {
         membershipId: access.membershipId,
-        ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { id: { in: await this.conversationsMatching(tx, access, term) } }] } : {}),
+        ...(term ? { OR: [trContains('title', term), { id: { in: await this.conversationsMatching(tx, access, term) } }] } : {}),
       };
       const rows = await tx.aiConversation.findMany({
         where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}) },
@@ -457,7 +458,7 @@ export class AiService {
     const mine = await tx.aiConversation.findMany({ where: { membershipId }, select: { id: true } });
     if (!mine.length) return [];
     const hits = await tx.aiMessage.findMany({
-      where: { conversationId: { in: mine.map((m) => m.id) }, content: { contains: term, mode: 'insensitive' },
+      where: { conversationId: { in: mine.map((m) => m.id) }, ...trContains('content', term),
         OR: [{ role: 'USER' }, { data: { path: ['scope'], equals: conversationScope(access) } }] },
       select: { conversationId: true },
       distinct: ['conversationId'],

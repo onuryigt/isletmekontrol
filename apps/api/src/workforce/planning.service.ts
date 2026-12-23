@@ -27,6 +27,7 @@ import {
 } from './phase41.dto';
 import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleWindow, staffingLabel } from './planning-rules';
 import { branchTimeZone, loadBranch } from './workplace';
+import { escapeLike } from '../db/tr-search';
 
 type StationRow = { id: string; businessId: string; name: string; color: string | null; sortOrder: number; archivedAt: Date | null };
 type QuickShiftRow = { id: string; businessId: string; name: string; startMinute: number; endMinute: number; stationId: string | null; sortOrder: number; archivedAt: Date | null };
@@ -101,7 +102,7 @@ export class PlanningService {
   }
 
   private async assertUniqueName(tx: Tx, kind: 'station' | 'quickShift', businessId: string, name: string, exceptId?: string) {
-    const where = { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' as const }, ...(exceptId ? { id: { not: exceptId } } : {}) };
+    const where = { businessId, archivedAt: null, name: { equals: escapeLike(name), mode: 'insensitive' as const }, ...(exceptId ? { id: { not: exceptId } } : {}) };
     const hit = kind === 'station' ? await tx.station.findFirst({ where, select: { id: true } }) : await tx.quickShift.findFirst({ where, select: { id: true } });
     if (hit) {
       throw new ConflictException({

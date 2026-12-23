@@ -1,7 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
 
-import { createTestApp, signup, SignedUp } from './helpers';
+import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
 
 jest.setTimeout(120_000);
@@ -101,6 +102,67 @@ describe('Kasada sadakat kayıt süzgeçleri ve ürün raporu', () => {
     await records({ view: 'cards', from: '2020-01-01T00:00:00.000Z', to: '2021-06-01T00:00:00.000Z' }).expect(400);
     await records({ view: 'cards', sort: 'phone' }).expect(400);
     await records({ view: 'history', kind: 'GIFT' }).expect(400);
+  });
+
+  it('hareketler şubeye, düzeltme ve süre dolumu türlerine göre de süzülür', async () => {
+    const { businessId } = a;
+    const second = (await api(a).post('/branches').send({ businessId, name: 'İkinci şube' }).expect(201)).body.id as string;
+    const m = await customer('Şube üyesi', 700);
+    for (const [branchId, amount] of [[a.branchId, 10_000], [second, 20_000]] as const) {
+      await api(a).post('/loyalty/members/' + m.id + '/earn').send({ branchId, amount }).expect(201);
+    }
+    // Program 30 gün hareketsizlikte puanı düşürür; üyenin son hareketi 40 gün önceye alınır.
+    await api(a).put('/loyalty/program').send({ businessId, type: 'POINTS', active: true, name: 'Deneme kartı', expiryDays: 30 }).expect(200);
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try { await db.query("UPDATE loyalty_members SET last_activity_at = now() - interval '40 days' WHERE id = $1", [m.id]); } finally { await db.end(); }
+    expect((await api(a).get('/loyalty/members/' + m.id).expect(200)).body.balance).toBe(0);
+
+    type Tx = { kind: string; points: number; branchId: string | null; branchName: string | null };
+    const list = async (query: Record<string, string>) => (await api(a).get('/loyalty/transactions').query({ businessId, memberId: m.id, ...query }).expect(200)).body as { total: number; items: Tx[] };
+    const all = await list({});
+    expect(all.items.map((t) => t.kind).sort()).toEqual(['ADJUST', 'EARN', 'EARN', 'EXPIRE']);
+    const here = await list({ branchId: second });
+    expect(here.total).toBe(1);
+    expect(here.items).toEqual([expect.objectContaining({ kind: 'EARN', points: 1_000, branchName: 'İkinci şube' })]);
+    expect((await list({ branchId: a.branchId })).items.map((t) => t.points)).toEqual([500]);
+    expect((await list({ kind: 'ADJUST' })).items).toEqual([expect.objectContaining({ kind: 'ADJUST', points: 700 })]);
+    expect((await list({ kind: 'EXPIRE' })).items).toEqual([expect.objectContaining({ kind: 'EXPIRE', points: -2_200 })]);
+    // Kasadaki "Hareketler" listesi de aynı türleri ayırır.
+    for (const [kind, points] of [['ADJUST', 700], ['EXPIRE', -2_200]] as const) {
+      const rows = (await records({ view: 'history', memberId: m.id, kind }).expect(200)).body.items;
+      expect(rows).toEqual([expect.objectContaining({ kind, points, status: 'SUCCESS' })]);
+    }
+  });
+
+  it('hareketler duruma göre süzülür: beklemede, tamamlandı, geri alındı ve reddedildi; art arda ret uyarı listesine düşer', async () => {
+    const m = await customer('Durum üyesi', 300);
+    const redeem = async (status: string) => (await records({ view: 'history', memberId: m.id, kind: 'REDEEM', status }).expect(200)).body.items.map((r: { points: number; status: string }) => [r.points, r.status]);
+    const g = await ticket(gift, m.code);
+    const line = { mode: 'ITEMS', lines: [{ lineId: g.lines[0].id, quantity: 1 }] };
+    const part = (await cmd(pos(), g, { type: 'ADD_ITEM', menuItemId: item, quantity: 1 })).ticket;
+    const used = (await cmd(pos(), part, { type: 'PAY', paymentMethodId: points, ...line })).ticket;
+    expect(await redeem('PENDING')).toEqual([[-300, 'PENDING']]);
+    for (const status of ['SUCCESS', 'REVERSED', 'REJECTED']) expect(await redeem(status)).toEqual([]);
+    const paid = (await cmd(pos(), used, { type: 'PAY', paymentMethodId: cash })).ticket;
+    expect(paid.status).toBe('PAID');
+    expect(await redeem('SUCCESS')).toEqual([[-300, 'SUCCESS']]);
+    expect(await redeem('PENDING')).toEqual([]);
+    await cmd(pos(), paid, { type: 'REFUND', reason: 'Müşteri iade etti' });
+    expect(await redeem('REVERSED')).toEqual([[-300, 'REVERSED']]);
+    expect(await redeem('SUCCESS')).toEqual([]);
+
+    // Bakiyesi olmayan üyenin üç denemesi reddedilir.
+    const poor = await customer('Reddedilen üye');
+    const t = await ticket(gift, poor.code);
+    const flagged = async () => (await api(a).get(root + '/control/flags').query({ businessId: a.businessId }).expect(200)).body.items.filter((f: { memberId: string }) => f.memberId === poor.id);
+    const attempt = () => cmd(pos(), t, { type: 'PAY', paymentMethodId: points, mode: 'ITEMS', lines: [{ lineId: t.lines[0].id, quantity: 1 }] }, 422);
+    for (let i = 0; i < 2; i++) await attempt();
+    expect(await flagged()).toEqual([]);
+    await attempt();
+    const rejected = (await records({ view: 'history', memberId: poor.id, status: 'REJECTED' }).expect(200)).body.items;
+    expect(rejected.map((r: { name: string; status: string }) => [r.name, r.status])).toEqual(Array(3).fill(['Reddedilen üye', 'REJECTED']));
+    expect(await flagged()).toEqual([expect.objectContaining({ rule: 'REJECTED', count: 3, memberName: 'Reddedilen üye', review: null })]);
   });
 
   it('kart dışa aktarımı izinsiz üyenin e-postasını yazmaz ve hesap dışına kapalıdır', async () => {

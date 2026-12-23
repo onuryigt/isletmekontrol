@@ -4,13 +4,14 @@ import { Access, anyBranchWhere } from '../access/access';
 import { seesMember } from '../access/member-visibility';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { digitsOf, normalizeQuery, PER_TYPE, rankHits, SearchHit, SearchType, TYPE_LABEL } from './search';
+import { escapeLike, trContains } from '../db/tr-search';
 
 const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'];
 
 /**
  * Komut paletinin kayıt araması. Her tür kendi izniyle ve kişinin şube
- * kapsamıyla süzülür; izni olmayan tür hiç sorgulanmaz. Arama büyük-küçük
- * harf duyarsızdır (ILIKE). Modülü kapalı türler (cari, fatura, stok)
+ * kapsamıyla süzülür; izni olmayan tür hiç sorgulanmaz. Arama ortak
+ * kurala uyar (db/tr-search). Modülü kapalı türler (cari, fatura, stok)
  * izin haritasında olmadığından kendiliğinden düşer.
  */
 @Injectable()
@@ -20,17 +21,16 @@ export class SearchService {
   async search(access: Access, raw: string | undefined) {
     const q = normalizeQuery(raw);
     if (!q) return { q: raw ?? '', groups: [], total: 0 };
-    const like = { contains: q, mode: 'insensitive' as const };
     return this.db.run(access, async (tx) => {
       const results = await Promise.all([
-        this.people(tx, access, q, like),
-        this.businesses(tx, access, like),
-        this.branches(tx, access, like),
-        this.tasks(tx, access, like),
+        this.people(tx, access, q),
+        this.businesses(tx, access, q),
+        this.branches(tx, access, q),
+        this.tasks(tx, access, q),
         this.receipts(tx, access, q),
-        this.parties(tx, access, like),
-        this.invoices(tx, access, like),
-        this.products(tx, access, like),
+        this.parties(tx, access, q),
+        this.invoices(tx, access, q),
+        this.products(tx, access, q),
       ]);
       const groups = results
         .filter((g) => g.length > 0)
@@ -48,13 +48,13 @@ export class SearchService {
     });
   }
 
-  private async people(tx: Tx, access: Access, q: string, like: { contains: string; mode: 'insensitive' }): Promise<SearchHit[]> {
+  private async people(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
     if (!access.has('MEMBER_VIEW')) return [];
     const digits = digitsOf(q);
     const rows = await tx.membership.findMany({
       where: {
         status: 'ACTIVE',
-        user: { OR: [{ fullName: like }, { email: like }, ...(digits ? [{ phone: { contains: digits } }] : [])] },
+        user: { OR: [trContains('fullName', q), trContains('email', q), ...(digits ? [{ phone: { contains: digits } }] : [])] },
       },
       include: {
         user: { select: { fullName: true, email: true } },
@@ -74,30 +74,30 @@ export class SearchService {
       }));
   }
 
-  private async businesses(tx: Tx, access: Access, like: { contains: string; mode: 'insensitive' }): Promise<SearchHit[]> {
+  private async businesses(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
     const vis = access.visibleBusinessIds('BUSINESS_VIEW');
     if (!vis) return [];
-    const rows = await tx.business.findMany({ where: { name: like, archivedAt: null, ...(vis === 'ALL' ? {} : { id: { in: vis } }) }, select: { id: true, name: true }, take: 20 });
+    const rows = await tx.business.findMany({ where: { ...trContains('name', q), archivedAt: null, ...(vis === 'ALL' ? {} : { id: { in: vis } }) }, select: { id: true, name: true }, take: 20 });
     return rows.map((b) => ({ type: 'business' as SearchType, id: b.id, title: b.name, subtitle: null, link: '/panel/isletmeler' }));
   }
 
-  private async branches(tx: Tx, access: Access, like: { contains: string; mode: 'insensitive' }): Promise<SearchHit[]> {
+  private async branches(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
     const where = access.branchWhere('BRANCH_VIEW');
     if (!where) return [];
     const rows = await tx.branch.findMany({
-      where: { AND: [where, { name: like, archivedAt: null }] },
+      where: { AND: [where, { archivedAt: null }, trContains('name', q)] },
       select: { id: true, name: true, business: { select: { name: true } } },
       take: 20,
     });
     return rows.map((b) => ({ type: 'branch' as SearchType, id: b.id, title: b.name, subtitle: b.business.name, link: '/panel/subeler' }));
   }
 
-  private async tasks(tx: Tx, access: Access, like: { contains: string; mode: 'insensitive' }): Promise<SearchHit[]> {
+  private async tasks(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
     if (!access.has('TASK_VIEW') && !access.has('TASK_MANAGE')) return [];
     const branches = await this.coveredBranches(tx, access, ['TASK_VIEW', 'TASK_MANAGE']);
     const covered = branches.filter((b) => access.coversBranch('TASK_VIEW', b) || access.coversBranch('TASK_MANAGE', b));
     const rows = await tx.task.findMany({
-      where: { title: like, OR: [{ branchId: { in: covered.map((b) => b.id) } }, { assigneeId: access.membershipId }] },
+      where: { ...trContains('title', q), OR: [{ branchId: { in: covered.map((b) => b.id) } }, { assigneeId: access.membershipId }] },
       select: { id: true, title: true, status: true, branch: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
       take: 20,
@@ -119,7 +119,7 @@ export class SearchService {
     const scope = access.scopeOf('SALES_VIEW');
     if (scope === 'OWN') return [];
     const rows = await tx.sale.findMany({
-      where: { receiptNo: { contains: q, mode: 'insensitive' }, branch: where },
+      where: { ...trContains('receiptNo', q), branch: where },
       select: { id: true, receiptNo: true, soldAt: true, total: true, type: true, branch: { select: { name: true } } },
       orderBy: { soldAt: 'desc' },
       take: 20,
@@ -136,7 +136,7 @@ export class SearchService {
     });
   }
 
-  private async parties(tx: Tx, access: Access, like: { contains: string; mode: 'insensitive' }): Promise<SearchHit[]> {
+  private async parties(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
     if (!LEDGER_READERS.some((p) => access.has(p))) return [];
     const ids = new Set<string>();
     let all = false;
@@ -146,7 +146,7 @@ export class SearchService {
       else v?.forEach((id) => ids.add(id));
     }
     const rows = await tx.ledgerParty.findMany({
-      where: { archivedAt: null, OR: [{ name: like }, { taxId: { contains: like.contains } }], ...(all ? {} : { businessId: { in: [...ids] } }) },
+      where: { archivedAt: null, OR: [trContains('name', q), { taxId: { contains: escapeLike(q) } }], ...(all ? {} : { businessId: { in: [...ids] } }) },
       select: { id: true, name: true, isSupplier: true, isCustomer: true, business: { select: { name: true } } },
       take: 20,
     });
@@ -159,13 +159,13 @@ export class SearchService {
     }));
   }
 
-  private async invoices(tx: Tx, access: Access, like: { contains: string; mode: 'insensitive' }): Promise<SearchHit[]> {
+  private async invoices(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
     if (!LEDGER_READERS.some((p) => access.has(p))) return [];
     const branches = await this.coveredBranches(tx, access, LEDGER_READERS);
     const ids = branches.filter((b) => LEDGER_READERS.some((p) => access.coversBranch(p, b))).map((b) => b.id);
     if (!ids.length) return [];
     const rows = await tx.ledgerInvoice.findMany({
-      where: { branchId: { in: ids }, deletedAt: null, documentNo: like },
+      where: { branchId: { in: ids }, deletedAt: null, ...trContains('documentNo', q) },
       select: { id: true, documentNo: true, documentDate: true, party: { select: { name: true } }, branch: { select: { name: true } } },
       orderBy: { documentDate: 'desc' },
       take: 20,
@@ -179,11 +179,11 @@ export class SearchService {
     }));
   }
 
-  private async products(tx: Tx, access: Access, like: { contains: string; mode: 'insensitive' }): Promise<SearchHit[]> {
+  private async products(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
     const vis = access.visibleBusinessIds('STOCK_VIEW');
     if (!vis) return [];
     const rows = await tx.stockProduct.findMany({
-      where: { archivedAt: null, OR: [{ name: like }, { code: like }], ...(vis === 'ALL' ? {} : { businessId: { in: vis } }) },
+      where: { archivedAt: null, OR: [trContains('name', q), trContains('code', q)], ...(vis === 'ALL' ? {} : { businessId: { in: vis } }) },
       select: { id: true, name: true, code: true, business: { select: { name: true } } },
       take: 20,
     });
