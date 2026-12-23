@@ -14,9 +14,9 @@ import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './hel
 // eslint-disable-next-line import/order
 import { DEPTH_REPORTS, NETWORK_REPORTS } from '../src/sales/dto';
 
-/** Excel'in ilk sayfası: satır satır hücre değerleri (metin ya da sayı). */
-const xlsxRows = (body: Buffer) => {
-  const xml = Buffer.from(unzipSync(new Uint8Array(body))['xl/worksheets/sheet1.xml']).toString('utf8');
+/** Excel'in n'inci sayfası: satır satır hücre değerleri (metin ya da sayı). */
+const xlsxRows = (body: Buffer, n = 1) => {
+  const xml = Buffer.from(unzipSync(new Uint8Array(body))[`xl/worksheets/sheet${n}.xml`]).toString('utf8');
   return [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((r) => [...r[1].matchAll(/<c [^>]*?(?:\/>|>(.*?)<\/c>)/gs)].map((c) => {
     const text = c[1]?.match(/<t[^>]*>(.*?)<\/t>/s)?.[1];
     const value = c[1]?.match(/<v>(.*?)<\/v>/)?.[1];
@@ -511,7 +511,7 @@ describe('satış derinliği', () => {
 
     it('kanal raporu: ortalama hesap kanalın cirosunun fiş sayısına bölümüdür', async () => {
       const r = await report('channels', merkez);
-      expect(r.rows.map((x: any) => [x.label, x.receipts, x.net, x.avg])).toEqual([['Salon (masada)', 4, 45000, 11250], ['Paket · komisyonsuz', 1, 15000, 15000]]);
+      expect(r.rows.map((x: any) => [x.label, x.receipts, x.net, x.share, x.avg])).toEqual([['Salon (masada)', 4, 45000, 75, 11250], ['Paket · komisyonsuz', 1, 15000, 25, 15000]]);
     });
 
     it('personel özeti: ikram, silinen ve atık fişin garsonuna yazılır', async () => {
@@ -526,6 +526,15 @@ describe('satış derinliği', () => {
       const r = (await get(dayOf(-91)).expect(200)).body;
       expect(r.columns.filter((c: any) => c.key.startsWith('b_'))).toHaveLength(92);
       expect((await get(dayOf(-92)).expect(400)).body.message).toContain('en fazla 92 gün');
+    });
+
+    it("günlük satış Excel'i: her gün kendi sayfasında, yalnız o günün satışıyla", async () => {
+      const file = await api(A).get('/sales-reports/matrix/export').query({ ...range, ...merkez, dim: 'product', bucket: 'day', sheets: 'day', format: 'xlsx' }).buffer(true).parse(binary).expect(200);
+      const names = [...Buffer.from(unzipSync(new Uint8Array(file.body as Buffer))['xl/workbook.xml']).toString('utf8').matchAll(/<sheet [^>]*?name="([^"]*)"/g)].map((m) => m[1]);
+      expect(names).toEqual(['Bütün günler', D, D1]);
+      const latte = (n: number) => xlsxRows(file.body as Buffer, n).find((x) => x[0] === 'Latte')?.slice(1);
+      expect([latte(1), latte(2), latte(3)]).toEqual([[2, 160, 0], [2, 160], undefined]);
+      expect(xlsxRows(file.body as Buffer, 3)).toHaveLength(2);
     });
 
     it('ödeme karşılaştırma: fiş ve kişi sayısı da kıyaslanır; Excel aynı satırları taşır', async () => {
@@ -569,11 +578,14 @@ describe('satış derinliği', () => {
         expect(r.rows.map((x: any) => [x.period, x.guests, x.receipts, x.gross, x.perGuest, x.unknown])).toEqual([[String(Y - 1), 5, 2, 30000, 6000, 1], [String(Y - 2), 3, 1, 12000, 4000, 0]]);
       });
 
-      it('ödeme tipleri yıllık görünümde 1830 günü açar, 1831 günü açmaz', async () => {
-        const get = (from: string) => api(A).get('/sales-reports/matrix').query({ ...merkez, dim: 'payment', bucket: 'year', from, to: dayOf(0) });
+      it('ödeme tipleri hafta, ay ve yıl görünümünde 1830 günü, gün görünümünde 92 günü aşmaz', async () => {
+        const get = (from: string, bucket = 'year') => api(A).get('/sales-reports/matrix').query({ ...merkez, dim: 'payment', bucket, from, to: dayOf(0) });
         const r = (await get(dayOf(-1829)).expect(200)).body;
         expect(r.rows.find((x: any) => x.label === 'Nakit')).toMatchObject({ [`b_${Y - 2}`]: 12000, [`b_${Y - 1}`]: expect.any(Number) });
-        expect((await get(dayOf(-1830)).expect(400)).body.message).toContain('en fazla 1830 gün');
+        for (const [bucket, days] of [['week', 1830], ['month', 1830], ['year', 1830], ['day', 92]] as const) {
+          await get(dayOf(1 - days), bucket).expect(200);
+          expect((await get(dayOf(-days), bucket).expect(400)).body.message).toContain(`en fazla ${days} gün`);
+        }
       });
 
       it('ikram güne göre: her iş günü ayrı satır, yeni gün üstte, pay toplamdan', async () => {

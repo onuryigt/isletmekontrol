@@ -603,7 +603,11 @@ describe('gider ekranları', () => {
     expect(group).toHaveTextContent('Mutfak (1)₺150,00Temizlik (1)₺50,00');
     await user.click(screen.getByRole('tab', { name: 'Açıklamaya göre' }));
     expect(await screen.findByRole('region', { name: 'Açıklamaya göre' })).toHaveTextContent('Ekmek (2)Mutfak, Temizlik₺200,00');
-    expect(within(screen.getByRole('table', { name: 'Kasa kapanış giderleri' })).getAllByRole('row')).toHaveLength(3);
+    const single = within(screen.getByRole('table', { name: 'Kasa kapanış giderleri' })).getAllByRole('row').slice(1).map((r) => r.textContent);
+    expect(single).toEqual([
+      expect.stringMatching(/12.*KadıköyEkmekMutfak · Ali Kaya₺150,00Onaylandı$/),
+      expect.stringMatching(/11.*KadıköyEkmekTemizlik · Ali Kaya₺50,00Onaylandı$/),
+    ]);
 
     await user.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => expect(api.find('GET', '/finance/reports/closing-expenses/export')).toHaveLength(1));

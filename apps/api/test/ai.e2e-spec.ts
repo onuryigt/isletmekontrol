@@ -467,6 +467,8 @@ describe('yapay zekâ asistanı (deneme sağlayıcısı)', () => {
     const ratings = async () => (await api(C).get('/ai').expect(200)).body.ratings;
     const summary = await ratings();
     expect(summary).toMatchObject({ up: 1, down: 1 });
+    // Özet yalnız yöneticiye gider.
+    expect((await api(lead).get('/ai').expect(200)).body.ratings).toBeNull();
     expect(summary.byModel).toHaveLength(2);
     expect(summary.byModel).toEqual(expect.arrayContaining([{ model: 'fake-dengeli', up: 1, down: 0 }, { model: 'fake-derin', up: 0, down: 1 }]));
     const age = (days: number) => db.query(`UPDATE ai_messages SET rated_at = now() - make_interval(days => $2) WHERE id = $1`, [answers[1].id, days]);

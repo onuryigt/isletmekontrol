@@ -44,19 +44,36 @@ const reportRoute = (req: FakeRequest) => {
 };
 
 describe('pano dağılım kartları', () => {
-  it('canlı rozet dağılım kartlarını da tazeler', async () => {
-    const user = userEvent.setup();
-    const { api } = renderApp('/panel', {
+  const REPORTS = ['open-checks', 'sell-counts', 'register'];
+  const setup = async () => {
+    let push: (text: string) => void = () => undefined;
+    const stream = () => new Response(new ReadableStream<Uint8Array>({ start: (c) => { push = (s) => c.enqueue(new TextEncoder().encode(s)); } }), { headers: { 'Content-Type': 'text/event-stream' } });
+    const view = renderApp('/panel', {
       ...signedIn,
-      routes: { ...signedInRoutes(ownerAccess()), 'GET /overview/period': period('today'), 'GET /sales-reports/register': reportRoute, 'GET /sales-reports/sell-counts': reportRoute, 'GET /sales-reports/open-checks': reportRoute },
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /overview/pano-stream': stream, 'GET /overview/period': period('today'), 'GET /sales-reports/register': reportRoute, 'GET /sales-reports/sell-counts': reportRoute, 'GET /sales-reports/open-checks': reportRoute },
     });
     const badge = await screen.findByTestId('pano-live-badge');
     await waitFor(() => expect(badge).toHaveTextContent(/^Canlı · /));
-    await waitFor(() => expect(api.find('GET', '/sales-reports/open-checks')).toHaveLength(1));
-    const before = api.find('GET', '/overview/period').length;
-    await user.click(badge);
-    await waitFor(() => expect(api.find('GET', '/overview/period')).toHaveLength(before + 1));
-    await waitFor(() => expect(api.find('GET', '/sales-reports/open-checks')).toHaveLength(2));
-    expect(api.find('GET', '/sales-reports/sell-counts')).toHaveLength(2);
+    const counts = () => REPORTS.map((slug) => view.api.find('GET', '/sales-reports/' + slug).length);
+    await waitFor(() => expect(Math.min(...counts())).toBeGreaterThan(0));
+    return { ...view, badge, counts, before: counts(), changed: () => push('event: changed\ndata: {}\n\n') };
+  };
+
+  it('canlı rozete tıklayınca dağılım kartları da tazelenir', async () => {
+    const { api, badge, counts, before, unmount } = await setup();
+    const periods = api.find('GET', '/overview/period').length;
+    await userEvent.click(badge);
+    await waitFor(() => expect(api.find('GET', '/overview/period')).toHaveLength(periods + 1));
+    await waitFor(() => expect(counts().every((n, i) => n > before[i])).toBe(true));
+    unmount();
+  });
+
+  it('canlı olay gelince dağılım kartları da tazelenir', async () => {
+    const { api, counts, before, changed, unmount } = await setup();
+    const periods = api.find('GET', '/overview/period').length;
+    changed();
+    await waitFor(() => expect(api.find('GET', '/overview/period')).toHaveLength(periods + 1));
+    await waitFor(() => expect(counts().every((n, i) => n > before[i])).toBe(true));
+    unmount();
   });
 });

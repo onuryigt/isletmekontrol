@@ -131,7 +131,11 @@ describe('Asistan günlük işleri', () => {
     expect(await panel.findByText('Ciro 1.000 TL.')).toBeVisible();
     expect(panel.queryByRole('button', { name: 'Son iki yanıtı karşılaştır' })).toBeNull();
     await userEvent.type(panel.getByLabelText('Sorunuzu yazın'), 'Dünkü ciro ve fiş sayısı?{Enter}');
-    await userEvent.click(await panel.findByRole('button', { name: 'Son iki yanıtı karşılaştır' }));
+    const compare = await panel.findByRole('button', { name: 'Son iki yanıtı karşılaştır' });
+    // Eski yanıt sohbette kalır.
+    expect(panel.getByText('Ciro 1.000 TL.')).toBeVisible();
+    expect(panel.getByText('Ciro 1.000 TL, 20 fiş.')).toBeVisible();
+    await userEvent.click(compare);
     const dialog = within(await screen.findByRole('dialog', { name: 'Son iki yanıtı karşılaştır' }));
     const side = (title: string) => dialog.getByRole('heading', { name: title }).parentElement!;
     expect(side('Önceki yanıt')).toHaveTextContent(`${fmtDateTime(at('10'))} · Derin`);

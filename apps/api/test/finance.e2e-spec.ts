@@ -1125,6 +1125,9 @@ describe('gider ve kasa', () => {
       await add(newer, 'Diğer', 'su damacana', 2_000);
       await add(newer, 'Diğer', undefined, 1_500);
       await add(newer, 'Malzeme ve hammadde', 'Ekmek', 2_500);
+      // Gider formu çift boşluğu kayıtta teke indirir; başka yoldan yazılmış kayıt da aynı satırda toplanmalı.
+      const spaced = await db.query(`UPDATE expenses SET description = 'Su  Damacana' WHERE account_id = $1 AND business_date = $2 AND description ILIKE 'su%damacana'`, [A.accountId, older]);
+      expect(spaced.rowCount).toBe(1);
       // Kasadan ödenmeyen gider bu rapora girmez.
       await add(newer, 'Diğer', 'Ekmek', 9_000, 'BANK_TRANSFER');
       const q = { from: older, to: newer };
