@@ -1,6 +1,6 @@
 import { translate } from '../terminalWords';
 import { it, expect } from 'vitest';
-import { cashAttempt } from './pendingCash';
+import { cashAttempt } from './cashRequests';
 
 it('onay kodu saklanmaz, değişen tutar veya gerekçeyle belirsiz işlem tekrarlanmaz', async () => {
   const body = { amount: 14567, reason: 'Kırtasiye', approval: { pin: 'ornek-onay' } };

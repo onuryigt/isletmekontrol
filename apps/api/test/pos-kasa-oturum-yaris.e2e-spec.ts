@@ -19,7 +19,8 @@ describe('Kasa oturumu: yarış, geç istek ve başka işletme', () => {
   const total = async () => (await k.rows('SELECT (SELECT count(*) FROM pos_cash_movements WHERE branch_id=$1)::int AS m, (SELECT count(*) FROM expenses WHERE branch_id=$1)::int AS e'))[0];
 
   beforeAll(async () => {
-    k = await tillKit('Yarış kafe', ['FINANCE']);
+    // Aynı kilitte dokuz istek bekletilir; her biri bir bağlantı tutar.
+    k = await tillKit('Yarış kafe', ['FINANCE'], 12);
     url = '/pos/drawers/' + k.drawerId;
     const { deviceToken } = await k.kit.pairedTerminal(k.A, k.A.branchId, 'İkinci cihaz');
     spare = k.kit.terminal(deviceToken, await k.kit.login(deviceToken, k.manager.membershipId, '8642'));

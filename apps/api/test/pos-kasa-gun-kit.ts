@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { Pos5, pos5Setup } from './pos5-kit';
 
 export type Till = Awaited<ReturnType<typeof tillKit>>;
-export async function tillKit(name: string, modules: string[] = []) {
-  const k: Pos5 = await pos5Setup(name, modules, false);
+export async function tillKit(name: string, modules: string[] = [], connections?: number) {
+  const k: Pos5 = await pos5Setup(name, modules, false, connections);
   const { kit, A, db, methods, items } = k;
   const staff = { M: k.M(), W: k.W() };
   /** Kasa kapanınca cihazın oturumu biter; testler yeniden giriş yapar. */
