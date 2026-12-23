@@ -15,8 +15,8 @@ import { StaffCtx } from './pos-auth.service';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import { PosTicketsService } from './tickets.service';
 import { guard as guardFiscal } from './edocument/fiscal.service';
-import { distributeRefund } from './split';
-import { PAID_TICKET_COMMANDS, refundablePayments } from './payments';
+import { quoteRefund } from './refund-quote';
+import { PAID_TICKET_COMMANDS } from './payments';
 import { approvalTargets, assertUnchanged } from './remote-targets';
 import { SELLING_ROLES } from './settings';
 import { startOfDay } from './ticket-ops';
@@ -181,8 +181,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       };
       const voids = await daily(['VOID_LINE', 'CANCEL_TICKET', 'WASTE_LINE']);
       const treats = await daily(['TREAT']);
-      const parts = gate.action === 'REFUND' ? distributeRefund(gate.amount, refundablePayments(ticket).collectible
-        .map(p => ({ id: p.id, available: p.amount - p.refundedAmount }))).parts : [];
+      // Onaycı, iade komutunun dağıtacağı ödemeleri görür. Biten iadede bütün parçalar başarılıdır; fiş kimliği aranmaz.
+      const parts = gate.action === 'REFUND' ? quoteRefund(ticket, ticket.refunds.map(r => ({ ...r, saleId: null })), command.lines).parts : [];
       const snapshot = json({
         branchName: ctx.branchName, terminalName: ctx.terminalName, tableName: ticket.table?.name, number: ticket.number,
         ...targets.snapshot, version: ticket.version, total: ticket.total, discountTotal: ticket.discountTotal,

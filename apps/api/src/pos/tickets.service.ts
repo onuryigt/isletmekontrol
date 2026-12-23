@@ -53,7 +53,7 @@ import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from './selection';
-import { OpenTicketDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
+import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
 import { audit } from '../audit/audit';
@@ -61,6 +61,7 @@ import { PosEventsService } from './events.service';
 import { terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
+import { openLines, quoteRefund, serviceOf, type RefundLine } from './refund-quote';
 import { AfterOps, applyChargeResult, emptyAfter, finishTotals, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, runPayment, splitView, voidPaymentRow } from './payments';
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
@@ -158,6 +159,9 @@ export function ticketView(t: TicketRow) {
   const sums = paymentSums(t.payments);
   const remaining = Math.max(0, pricing.total - sums.paid - sums.pending);
   const names = t.partyNames ?? {};
+  // Kapanmış adisyonda iade edilebilir tutarlar (cihaz iadesi sürerken yenisi başlatılamaz).
+  const refundableTotal = t.refunds.some(refundInProgress) ? 0 : refundablePayments(t).left;
+  const refundable = t.status === 'PAID' && refundableTotal > 0 ? openLines(t, t.refunds, pricing) : null;
   return {
     id: t.id,
     number: t.number,
@@ -218,7 +222,9 @@ export function ticketView(t: TicketRow) {
     remaining,
     tipTotal: t.tipTotal,
     refundedTotal: t.refundedTotal,
-    refundableTotal: t.refunds.some(refundInProgress) ? 0 : refundablePayments(t).left,
+    refundableTotal,
+    /** `refundableTotal` içindeki servis ücreti. */
+    refundableService: refundable ? Math.min(refundableTotal, refundable.serviceOpen) : 0,
     split: splitView(t, pricing, remaining),
     reopenCount: t.reopenCount,
     reopenedAt: t.reopenedAt,
@@ -235,12 +241,14 @@ export function ticketView(t: TicketRow) {
       seq: r.seq,
       kind: r.kind,
       amount: r.amount,
+      /** `amount` içindeki servis ücreti. */
+      service: serviceOf(r.lines as unknown as RefundLine[]),
       reason: r.reason,
       note: r.note,
       restock: r.restock,
       byName: r.byName,
       createdAt: r.createdAt,
-      lines: (r.lines as { lineId: string; name: string; quantity: number; amount: number }[]).map((x) => ({ lineId: x.lineId, name: x.name, quantity: x.quantity, amount: x.amount })),
+      lines: (r.lines as unknown as RefundLine[]).map((x) => ({ lineId: x.lineId, name: x.name, quantity: x.quantity, amount: x.amount, ...(x.service ? { service: x.service } : {}) })),
       payments: r.payments,
     })),
     lines: active.map((l) => {
@@ -248,6 +256,7 @@ export function ticketView(t: TicketRow) {
       const lineTotal = l.total + children.reduce((a, c) => a + subtreeTotal(c), 0);
       const qty = Number(l.quantity);
       const p = pricing.tops.get(l.id);
+      const back = refundable?.lines.find((x) => x.line.id === l.id);
       return {
         id: l.id,
         menuItemId: l.menuItemId,
@@ -288,6 +297,8 @@ export function ticketView(t: TicketRow) {
         unpaidNet: unpaidNetOf({ id: l.id, net: p ? p.net : lineTotal, quantity: qty, paidQuantity: Number(l.paidQuantity), paidAmount: l.paidAmount }),
         netAfterDiscounts: p?.net ?? lineTotal,
         refundedQuantity: Number(l.refundedQuantity),
+        /** İade edilebilir kalan: ürün tutarı ve üstüne eklenecek servis payı (kısmi adette kesin tutar `refund-preview`). */
+        ...(back ? { refundable: { quantity: back.open, amount: back.amount, service: back.serviceFor(back.open) } } : {}),
       };
     }),
     /** Bu adisyondan iptal ya da zayi ile çıkarılan kalemler (iz). */
@@ -632,6 +643,26 @@ export class PosTicketsService {
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, 'OPEN', dto.id, dto.id ? idTakenError : undefined);
       throw e;
     }
+  }
+
+  /** İadeden önce ekranda gösterilecek tutarlar; iade komutunun hesabı, bir şey yazılmaz. */
+  refundPreview(ctx: StaffCtx, id: string, dto: RefundPreviewDto) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      const t = await this.load(tx, ctx, id);
+      if (t.status !== 'PAID' || t.refunds.some(refundInProgress)) throw new BadRequestException({ statusCode: 400, code: 'POS_REFUND_INVALID', message: tmsg('İade edilecek tahsilat kalmadı.') });
+      const { kind, amount, service, lines, parts } = quoteRefund(t, t.refunds, dto.lines);
+      return {
+        version: t.version,
+        kind,
+        amount,
+        service,
+        lines: lines.map((l) => ({ lineId: l.lineId, name: l.name, quantity: l.quantity, amount: l.amount, service: l.service ?? 0 })),
+        payments: parts.map((part) => {
+          const p = t.payments.find((x) => x.id === part.id)!;
+          return { paymentId: p.id, kind: p.kind, name: p.name, amount: part.amount };
+        }),
+      };
+    });
   }
 
   get(ctx: StaffCtx, id: string) {
