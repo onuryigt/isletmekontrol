@@ -509,6 +509,16 @@ describe('satış derinliği', () => {
       expect(pick(await report('removed', { ...merkez, groupBy: 'product' }))).toEqual([['Tost', 1, 1, 9000, 9000, 75], ['Çay', 1, 1, 3000, 0, 25]]);
     });
 
+    it('"Silinen" üç raporda aynı anlama gelir: atık içinde değildir, yanında ayrı durur', async () => {
+      const day = (await report('ledger', merkez)).rows.find((x: any) => x.day === D);
+      const ali = (await api(A).get('/sales/breakdown').query({ ...range, ...merkez }).expect(200)).body.staff.find((x: any) => x.name === 'Ali Garson');
+      expect([day.removed, day.waste]).toEqual([3000, 9000]);
+      expect([ali.removedValue, ali.wasteValue]).toEqual([3000, 9000]);
+      // Silinen Ürünler listesi ikisini birlikte gösterir; toplamının adı da bunu söyler.
+      const cards = (await report('removed', merkez)).cards.map((x: any) => [x.label, x.value]);
+      expect(cards).toEqual([['Kalem', 2], ['Silinen + atık', 12000], ['Atık', 9000], ['Mutfağa gitmişti', 1]]);
+    });
+
     it('kanal raporu: ortalama hesap kanalın cirosunun fiş sayısına bölümüdür', async () => {
       const r = await report('channels', merkez);
       expect(r.rows.map((x: any) => [x.label, x.receipts, x.net, x.share, x.avg])).toEqual([['Salon (masada)', 4, 45000, 75, 11250], ['Paket · komisyonsuz', 1, 15000, 25, 15000]]);
@@ -517,7 +527,7 @@ describe('satış derinliği', () => {
     it('personel özeti: ikram, silinen ve atık fişin garsonuna yazılır', async () => {
       const { staff } = (await api(A).get('/sales/breakdown').query({ ...range, ...merkez }).expect(200)).body;
       const of = (name: string) => staff.find((x: any) => x.name === name);
-      expect(of('Ali Garson')).toMatchObject({ net: 30000, share: 50, receipts: 1, avgBasket: 30000, itemsPerReceipt: 4, discount: 3000, treatQty: 1, treatValue: 2000, removedQty: 2, removedValue: 12000, wasteValue: 9000 });
+      expect(of('Ali Garson')).toMatchObject({ net: 30000, share: 50, receipts: 1, avgBasket: 30000, itemsPerReceipt: 4, discount: 3000, treatQty: 1, treatValue: 2000, removedQty: 1, removedValue: 3000, wasteValue: 9000 });
       expect(of('Veli Garson')).toMatchObject({ net: 10000, receipts: 1, treatQty: 0, treatValue: 0, removedQty: 0, removedValue: 0, wasteValue: 0 });
     });
 
