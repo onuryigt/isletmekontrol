@@ -95,6 +95,10 @@
 		respond `window.__APP_ERROR_DSN__="{$WEB_SENTRY_DSN}";window.__APP_RELEASE__="{$APP_RELEASE}";window.__APP_ENV__="{$APP_ENVIRONMENT:production}";window.__APP_SITE_HOST__="{$SITE_ADDRESS}";window.__APP_STAFF_HOST__="{$STAFF_SITE_ADDRESS}";` 200
 	}
 
+	# roofpos.com'un yeni tanıtım sitesi (apps/site). Kuralları imajın içindedir ve yalnız
+	# MARKETING_SITE=acik iken alınır; boşsa ya da yanlış yazılmışsa dosya bulunmaz, eski sayfalar sürer.
+	import "/site/kurallar/{$MARKETING_SITE}-{$MARKETING_SIGNUP}.cadd?"
+
 	# Arama motorları: robots.txt ve site haritası, istenen adresin kendi
 	# adıyla burada üretilir (aynı uygulamayı birden çok alan adı gösterebilir).
 	# Yalnızca herkese açık tanıtım sayfaları listelenir; panel ve personel

@@ -1,0 +1,14 @@
+.fiyat-gun>li{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+.fiyat-gun p{max-width:600px}
+.kamp{margin-top:clamp(28px,3vw,48px)}
+.kamp tbody th{width:28%;font-size:21px;line-height:1.35}
+.kamp td{width:36%;padding-right:clamp(20px,3vw,56px)}
+.tuk{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:clamp(32px,6vw,112px);align-items:start}
+@media(max-width:899px){.tuk{grid-template-columns:minmax(0,1fr);row-gap:28px}.tasli .ikili>p,.ikili>.metin{margin-top:16px}.fiyat-gun>li{grid-template-columns:minmax(0,1fr);row-gap:8px}}
+@media(max-width:699px){
+  .kamp thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .kamp tr,.kamp td,.kamp tbody th{display:block;width:auto}
+  .kamp td,.kamp tbody th{border:0!important;padding:0 0 6px}
+  .kamp tr{border-top:1px solid #cfcec7;padding:18px 0 12px}
+  .kamp td:last-child{color:var(--ikinci)}
+}

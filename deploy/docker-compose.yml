@@ -160,6 +160,9 @@ services:
       # Aynı uygulamayı gösteren başka adresler ve öndeki vekilin adresi (deploy/Caddyfile).
       EXTRA_SITE_ADDRESSES: ${EXTRA_SITE_ADDRESSES:-}
       TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES:-}
+      # roofpos.com ana adresinde yeni tanıtım sitesi (apps/site/README.md). Boşsa eski sayfalar.
+      MARKETING_SITE: ${MARKETING_SITE:-}
+      MARKETING_SIGNUP: ${MARKETING_SIGNUP:-}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL gerekli}
       # Tarayıcı hata takibi (boşsa kapalı) ve sürüm: /runtime-config.js
       WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
