@@ -38,12 +38,15 @@ describe('Demo verisi', () => {
   }, 120_000);
 
   afterAll(async () => {
-    await removeDemo(db);
-    await app.close();
-    if (previousUploadDir === undefined) delete process.env.UPLOAD_DIR;
-    else process.env.UPLOAD_DIR = previousUploadDir;
-    rmSync(uploadDir, { recursive: true, force: true });
-  });
+    try {
+      await removeDemo(db);
+    } finally {
+      await app.close();
+      if (previousUploadDir === undefined) delete process.env.UPLOAD_DIR;
+      else process.env.UPLOAD_DIR = previousUploadDir;
+      rmSync(uploadDir, { recursive: true, force: true });
+    }
+  }, 300_000);
 
   let token = '';
   let accountId = '';

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { verifyPassword } from '../src/auth/password';
 import { PrismaService } from '../src/db/prisma.service';
 import { DEMO_OWNER_EMAIL, DEMO_OWNER_PHONE, DEMO_PASSWORD } from '../src/demo/demo-data';
-import { demoInternals, demoState, removeDemo, runDemoSeed } from '../src/demo/demo-seed';
+import { demoState, removeDemo, runDemoSeed } from '../src/demo/demo-seed';
 import { as, createTestApp } from './helpers';
 
 /** Demo kurulumunun parola, yarıda kalma ve gece yarısı durumları; her biri örnek işletmeyi baştan kurar. */
@@ -17,7 +17,6 @@ describe('Demo verisi: yarıda kalan ve yeniden kurulan', () => {
   let db: PrismaService;
   // Uçlar gerçek saati kullanır (ör. sayım yalnızca bugün/dün): demo da gerçek saatle kurulur.
   const now = new Date();
-  const today = demoInternals.localDay(now);
 
   const uploadDir = mkdtempSync(join(tmpdir(), 'demo-gorsel-'));
   const previousUploadDir = process.env.UPLOAD_DIR;
