@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
@@ -91,13 +92,7 @@ export class MembersService {
         orderBy: { createdAt: 'asc' },
       });
       return members
-        .filter((m) => {
-          if (m.userId === access.userId) return true;
-          if (access.scopeOf('MEMBER_VIEW') === 'ACCOUNT') return true;
-          return this.toResolved(m.units).some((u) =>
-            access.coversUnit('MEMBER_VIEW', u, u.branchBusinessId),
-          );
-        })
+        .filter((m) => seesMember(access, m))
         .map((m) => ({
           id: m.id,
           status: m.status,

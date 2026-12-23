@@ -10,6 +10,7 @@ export interface FiscalZ {
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
 export interface State {
+  till?: { businessDate: string; acceptsUntil: string; expired: boolean } | null;
   currency?: string;
   fiscalZ?: FiscalZ;
   unmatched?: { id: string; number: number; reason?: string }[];
@@ -20,6 +21,7 @@ export interface State {
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
 export interface Count {
+  carriedTickets?: number;
   currency?: string;
   receipts?: number;
   zNo?: string | null; fiscalZ?: FiscalZ;

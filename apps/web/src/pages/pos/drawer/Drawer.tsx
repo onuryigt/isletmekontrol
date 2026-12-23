@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
@@ -30,6 +30,7 @@ export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dism
   return <Dialog open maxWidth="md" fullWidth onClose={dismiss} aria-labelledby="closing-title">
     <DialogTitle id="closing-title">{t('Kasa ve gün sonu', 'Register and day end')}</DialogTitle>
     <DialogContent dividers>
+      {data !== 'pending' && !!data.carriedTickets && <Alert severity="info">{t('Devredilen açık adisyon', 'Open checks carried over')} · {data.carriedTickets}</Alert>}
       {data === 'pending' ? <Typography role="status">{t('Kapanış sonucu bekleniyor…', 'Waiting for closing result…')}</Typography> : <Result data={data} currency={data.currency}/>}
     </DialogContent>
     <DialogActions><Button onClick={dismiss}>{t('PIN ekranına dön', 'Return to PIN')}</Button></DialogActions>
@@ -59,17 +60,30 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [print, setPrint] = useState(false);
   const [diffReason, setDiffReason] = useState('');
   const [confirmClose, setConfirmClose] = useState<'waiting' | 'ready' | null>(null);
-  // İkinci dokunuş, açılan pencerede aynı konuma gelen gün sonu düğmesine düşebilir.
+  // Erken basıp bekleyen parmak, düğme açıldığında onay vermiş sayılmaz.
+  const [touchRound, setTouchRound] = useState(0);
+  const pressedReady = useRef(false);
+  const readyAfter = useRef(Infinity);
+  // Zamanlayıcı gecikebilir. Dokunuşu, düğmenin gerçekten etkinleştiği anda değerlendir.
+  useLayoutEffect(() => {
+    readyAfter.current = confirmClose === 'ready' ? performance.now() : Infinity;
+  }, [confirmClose]);
   useEffect(() => {
     if (confirmClose !== 'waiting') return;
-    const timer = setTimeout(() => setConfirmClose('ready'), 600);
+    pressedReady.current = false;
+    const timer = setTimeout(() => setConfirmClose('ready'), 750);
     return () => clearTimeout(timer);
-  }, [confirmClose]);
+  }, [confirmClose, touchRound]);
   const [queueAck, setQueueAck] = useState(false);
 
   const refresh = useCallback(async () => {
     const data = await api.drawer.get<State>('/day-end');
     setState(data);
+    if (data.session && data.till?.expired === true && data.till.businessDate === data.day) {
+      setTab(v => v === 'expense' || v === 'cash' ? 'close' : v);
+      setFocus('coin0');
+      return;
+    }
     setFocus(!data.session ? 'opening' : initial === 'expense' ? 'expense' : initial === 'close' ? 'coin0' : 'movement');
     setValues(old => ({ opening: decimal(data.suggested ?? 0), ...old }));
   }, [api, initial]);
@@ -97,6 +111,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
         if ((focus.startsWith('coin') ? /^\d{0,6}$/ : /^-?\d{0,8}([,.]\d{0,2})?$/).test(raw)) set(focus, raw);
       }}>{k}</Button>)}
   </Box>;
+  const expired = !!state?.session && state.till?.expired === true && state.till.businessDate === state.day;
   const view = state && !state.session && !['history','report'].includes(tab) ? 'cash' : tab;
   const path = '/drawers/' + state?.id;
   const switchTab = (v: DrawerView) => {
@@ -122,13 +137,16 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
     {state.expenses.map(r => <Box key={r.id} sx={{ ...wrap, borderBottom: 1, borderColor: 'divider', py: 1 }}>
       <Box sx={{ flex: 1 }}><b>{r.description}</b><Typography variant="body2">{r.createdByName} · {localInput(r.createdAt,state.timezone).replace('T',' ')}</Typography></Box>
       <b>{money(r.amount)}</b>
-      {r.source === 'POS' && <Button onClick={() => changeExpense(r)}>{t('Düzenle','Edit')}</Button>}
+      {!expired && r.source === 'POS' && <Button onClick={() => changeExpense(r)}>{t('Düzenle','Edit')}</Button>}
     </Box>)}
   </Stack>;
   const s = state?.session;
   const control = state?.control;
   const queued = control?.offline?.queues ?? [];
-  const blocked = control && !!(control.open.length || control.pending || control.pendingVoid || control.couriers || control.approvals || (queued.length && !queueAck));
+  const carryNotice = expired && !!control?.open.length && <Alert severity="info">
+    {t('Sonraki kasaya devredilecek açık adisyon', 'Open checks to carry over')} · {control.open.length}
+  </Alert>;
+  const blocked = control && !!((!expired && control.open.length) || control.pending || control.pendingVoid || control.couriers || control.approvals || (queued.length && !queueAck));
   const coins = (state?.denominations ?? []).map((value,i) => ({ value, count: Number(values['coin'+i] || 0) }));
   const end = () => run(async () => {
     const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
@@ -146,12 +164,13 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
     <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
       {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + money(s.opening)}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_, v: DrawerView) => switchTab(v)}>
-      <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
+      <Tab disabled={expired} value="cash" label={t('Kasa','Register')}/><Tab disabled={!s || expired} value="expense" label={t('Giderler','Expenses')}/>
       <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
       {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}
     </Tabs>}
     <DialogContent dividers>
+      {expired && <Alert severity="warning">{t('Kasanın süresi doldu. Nakit almak için gün sonunu tamamlayıp yeni kasa açın.', 'Register expired. Close the day and open a new register before taking cash.')}</Alert>}
       {busy && <CircularProgress size={24}/>}
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
@@ -221,7 +240,8 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
             </>}
             {view === 'close' && control && <>
               <Typography variant="h6">{t('1 · Kapanış kontrolleri','1 · Closing checks')}</Typography>
-              <OpenList currency={currency} rows={control.open}/>
+              {carryNotice}
+              <OpenList currency={currency} rows={control.open} t={t}/>
               <Box sx={wrap}>{[t('Bekleyen ödeme / iade','Pending payment / refund'),t('Cihaz iptali','Device reversal'),t('Yönetici onayı','Manager approval'),t('Kurye nakdi bekliyor','Pending courier cash'),t('Tutarı tutmayan fiş','Receipt mismatch'),t('Entegrasyonsuz ödeme','Manual payment')].map((label,i) => {
                 const n = [control.pending, control.pendingVoid, control.approvals, control.couriers ?? 0, control.issues, control.manual][i];
                 return <Chip key={label} color={n ? i < 4 ? 'error' : 'warning' : 'success'} label={label + ' · ' + n}/>;
@@ -231,8 +251,8 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
                 {state.unmatched.map(row => <Typography variant="body2" key={row.id}>#{row.number} · {row.reason}</Typography>)}
               </Alert>}
               {control.offline && <OfflineChecks currency={currency} data={control.offline} ack={queueAck} onAck={setQueueAck} t={t}/>}
-              {blocked && <Alert severity="warning">{t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
-              {expenseList}<Button onClick={() => switchTab('expense')}>{t('Gider ekle','Add expense')}</Button>
+              {blocked && <Alert severity="warning">{expired ? t('Bekleyen işlemleri sonuçlandırın.', 'Resolve pending operations.') : t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
+              {expenseList}{!expired && <Button onClick={() => switchTab('expense')}>{t('Gider ekle','Add expense')}</Button>}
               <Typography variant="h6">{t('2 · Kör sayım','2 · Blind count')}</Typography>
               <FormControlLabel control={<Checkbox checked={count} onChange={e => { setCount(e.target.checked); setFocus(e.target.checked ? 'coin0' : 'cash'); }}/>} label={t('Küpür adediyle say','Count by denomination')}/>
               {count ? <><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 1.5 }}>
@@ -257,6 +277,14 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       </Box>}
     </DialogContent>
     {confirmClose && state && <Dialog open maxWidth="xs" fullWidth
+      onPointerDownCapture={event => {
+        pressedReady.current = confirmClose === 'ready' && event.timeStamp >= readyAfter.current;
+        if (!pressedReady.current) {
+          setConfirmClose('waiting');
+          setTouchRound(n => n + 1);
+        }
+      }}
+      onPointerCancelCapture={() => { pressedReady.current = false; }}
       onClose={(_, reason) => {
         if (reason === 'backdropClick' && confirmClose !== 'ready') return;
         setConfirmClose(null);
@@ -265,12 +293,18 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       <DialogTitle id="end-day-title">{t('İş günü kapatılsın mı?', 'Close this business day?')}</DialogTitle>
       <DialogContent id="end-day-message">
         <Typography>{state.day} · {s?.cashier}</Typography>
+        {carryNotice}
         <Alert severity="warning" sx={{ mt: 2 }}>{t('Gün sonu alındığında bu şubede aynı iş günü içinde tekrar satış yapılamaz.', 'After closing, this branch cannot make more sales for this business day.')}</Alert>
       </DialogContent>
       <DialogActions>
         <Button autoFocus onClick={() => setConfirmClose(null)}>{t('Vazgeç','Cancel')}</Button>
         <Button color="error" variant="contained" disabled={confirmClose !== 'ready' || busy || !!blocked || !s || state.closed}
-          onClick={() => { setConfirmClose(null); void end(); }}>{t('Günü kapat','Close day')}</Button>
+          onClick={event => {
+            if (event.detail > 0 && !pressedReady.current) return;
+            pressedReady.current = false;
+            setConfirmClose(null);
+            void end();
+          }}>{t('Günü kapat','Close day')}</Button>
       </DialogActions>
     </Dialog>}
     <DialogActions>

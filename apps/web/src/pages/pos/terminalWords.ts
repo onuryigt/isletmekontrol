@@ -2,6 +2,17 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  'Open checks carried over': ['Overgedragen open rekeningen', 'Перенесено открытых счетов', 'O‘tkazilgan ochiq hisoblar', 'Przeniesione otwarte rachunki', 'Note deschise transferate', 'Preneti otvoreni računi'],
+  'Open checks to carry over': ['Over te dragen open rekeningen', 'Открытые счета к переносу', 'O‘tkaziladigan ochiq hisoblar', 'Otwarte rachunki do przeniesienia', 'Note deschise de transferat', 'Otvoreni računi za prenos'],
+  'Resolve pending operations.': ['Rond openstaande acties af.', 'Завершите ожидающие операции.', 'Kutilayotgan amallarni yakunlang.', 'Zakończ oczekujące operacje.', 'Finalizați operațiunile în așteptare.', 'Završite radnje na čekanju.'],
+  'Register expired. Close the day and open a new register before taking cash.': [
+    'De kassasessie is verlopen. Sluit de dag af en open een nieuwe sessie voordat u contant geld aanneemt.',
+    'Срок кассовой смены истёк. Закройте день и откройте новую смену перед приёмом наличных.',
+    'Kassa muddati tugadi. Naqd pul olishdan oldin kunni yakunlab, yangi kassa oching.',
+    'Sesja kasy wygasła. Przed przyjęciem gotówki zamknij dzień i otwórz nową sesję kasy.',
+    'Sesiunea casei a expirat. Închideți ziua și deschideți o nouă sesiune înainte de a încasa numerar.',
+    'Sesija kase je istekla. Pre prijema gotovine završite dan i otvorite novu sesiju kase.',
+  ],
   'Close this business day?': ['Deze werkdag afsluiten?', 'Закрыть операционный день?', 'Ish kuni yopilsinmi?', 'Zamknąć dzień sprzedaży?', 'Închideți ziua de lucru?', 'Zatvoriti poslovni dan?'],
   'Close day': ['Dag afsluiten', 'Закрыть день', 'Kunni yopish', 'Zamknij dzień', 'Închide ziua', 'Zatvori dan'],
   'After closing, this branch cannot make more sales for this business day.': ['Na afsluiting kan deze vestiging deze werkdag niets meer verkopen.', 'После закрытия в этом филиале нельзя будет проводить продажи за этот операционный день.', 'Kun yopilgach, ushbu filialda shu ish kuni uchun boshqa savdo qilib bo‘lmaydi.', 'Po zamknięciu dnia ten lokal nie będzie mógł rejestrować kolejnych sprzedaży w tym dniu.', 'După închidere, această unitate nu mai poate înregistra vânzări în aceeași zi de lucru.', 'Nakon zatvaranja dana u ovoj poslovnici više nije moguća prodaja za taj poslovni dan.'],

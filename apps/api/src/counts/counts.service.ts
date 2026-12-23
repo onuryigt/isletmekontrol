@@ -477,9 +477,8 @@ export class CountsService {
       if (!filter) return empty;
       const rows = await tx.countSession.findMany({
         where: {
-          ...filter,
-          ...(q.businessId ? { businessId: q.businessId } : {}),
-          ...(q.branchId ? { branchId: q.branchId } : {}),
+          // Süzgeçler yetki kapsamıyla kesişir; istenen şube ya da işletme kapsamı genişletmez.
+          AND: [filter, q.businessId ? { businessId: q.businessId } : {}, q.branchId ? { branchId: q.branchId } : {}],
           ...(q.templateId ? { templateId: q.templateId } : {}),
           ...(q.includeVoided === 'true' ? {} : { status: 'ACTIVE' as const }),
           businessDate: { gte: fromD, lte: toD },
