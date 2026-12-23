@@ -408,6 +408,19 @@ describe('kişi sürümü', () => {
       }
     });
 
+    it('listede düzenlenebilir bilgisi kaydetme kuralıyla aynıdır: kişinin bütün şubeleri kapsanmalı', async () => {
+      const boss = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Dar Müdür');
+      const both = await add({ roleId: cashierRole, branchIds: [A.branchId, kadikoy] });
+      const one = await add({ roleId: cashierRole, branchIds: [A.branchId] });
+      const panel = await invite('Personel', [{ branchId: A.branchId }, { branchId: kadikoy }], 'İki Şubeli');
+      for (const [id, manageable] of [[both.id, false], [one.id, true], [panel.membershipId, false]] as const) {
+        expect((await row(id, boss)).manageable).toBe(manageable);
+        expect((await api(boss).get(`/personnel/people/${id}`).expect(200)).body.can).toMatchObject({ manageAccount: true, editMember: manageable });
+        await patch(id, { status: 'ACTIVE' }, boss).expect(manageable ? 200 : 403);
+      }
+      expect((await row(both.id)).manageable).toBe(true);
+    });
+
     it('panel üyesinde şube bırakmak PIN yetkisi istemez', async () => {
       const m = await invite('Personel', [{ branchId: A.branchId }, { branchId: kadikoy }], 'İki Şubeli Panel');
       expect(flags((await row(m.membershipId, hr)).units)).toEqual({ merkez: '', kadikoy: '' });

@@ -52,7 +52,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
         title={t('Hesap ve rol')}
         subtitle={t('Rol, kişinin ne görebileceğini; birimler hangi işletme ve şubelerde çalıştığını belirler.')}
         action={
-          card.can.manageAccount && (
+          (card.can.editMember ?? card.can.manageAccount) && (
             <Button onClick={() => setDialog('member')}>{t('Rol ve birimleri düzenle')}</Button>
           )
         }

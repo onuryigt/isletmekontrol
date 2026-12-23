@@ -222,6 +222,7 @@ export class PersonnelService {
         },
         can: {
           manageAccount: rights.manageAccount,
+          editMember: rights.editMember,
           depart: rights.depart,
           fileView: rights.fileView,
           fileManage: rights.fileManage,

@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { seesMember } from '../access/member-visibility';
+import { coversAllUnits, seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
@@ -76,9 +76,7 @@ export class MembersService {
   }
 
   private unitsCovered(access: Access, permission: string, units: ResolvedUnit[]) {
-    if (access.scopeOf(permission) === 'ACCOUNT') return true;
-    if (units.length === 0) return false;
-    return units.every((u) => access.coversUnit(permission, u, u.branchBusinessId));
+    return coversAllUnits(access, permission, units);
   }
 
   private toResolved(units: { businessId: string | null; branchId: string | null; branch: { businessId: string; archivedAt?: Date | null } | null }[]) {

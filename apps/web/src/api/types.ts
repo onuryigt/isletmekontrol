@@ -223,6 +223,8 @@ export interface Member {
   user: User;
   role: { id: string; name: string; isOwner: boolean };
   units: Unit[];
+  /** Kişinin bütün birimlerini yönetebilir mi? Eski sunucu göndermez. */
+  manageable?: boolean;
   /** Personel kartı (39. aşama). Eski sunucu göndermez. */
   hiredOn?: string | null;
   shiftEnabled?: boolean;
@@ -293,6 +295,8 @@ export interface PersonTabState {
 
 export interface PersonRights {
   manageAccount: boolean;
+  /** Rol ve birim değişikliği; eski sunucu göndermezse `manageAccount` geçerlidir. */
+  editMember?: boolean;
   depart: boolean;
   fileView: boolean;
   fileManage: boolean;
