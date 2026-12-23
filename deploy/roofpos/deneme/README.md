@@ -129,6 +129,36 @@ belli değildir: yalnız ekleme yapan geçişte iki olasılık kopyada denenir. 
 Yedekler `/var/backups/roofpos-deneme` içindedir, yalnız root okur, son 5'i ve geri dönüş için gereken saklanır. Yüklenen dosyalar (görev fotoğrafları)
 yedekte yoktur, geçişler onlara dokunmaz. Yedekler sunucunun dışına çıkmaz. Çalışan ve bir önceki sürümün imajları saklanır.
 
+## Durum sayfası (status.roofpos.com)
+
+`durum.py` uygulama kapsayıcılarından bağımsızdır: site kapansa da sayfa açılır ve kesintiyi gösterir. Kurulum root ile bir kez yapılır,
+soru sormaz, yinelenebilir; son satırı `SONUÇ:` ile başlar. `<commit>` klasörü yukarıdaki komutlarla iner.
+
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/durum.py kur
+```
+
+| Komut (root) | Ne yapar |
+| --- | --- |
+| `roofpos-durum bak` | Son ölçüm, betiğin sürümü, açık olaylar |
+| `roofpos-durum olay ac --baslik "Fişler geç basılıyor" --metin "Nedenine bakıyoruz." --bolum satis` | Duyuru açar ve numarasını yazar |
+| `roofpos-durum olay ekle <no> --asama cozuldu --metin "Fişler yeniden basılıyor."` | Aşama ekler: `inceleniyor`, `bulundu`, `izleniyor`, `cozuldu` (kapatır). Ölçülen kesintiye de eklenir |
+| `roofpos-durum olay bakim --baslik "Sunucu bakımı" --metin "Ekranlar birkaç dakika açılmayabilir." --basla "2026-12-28 03:00" --bitis "2026-12-28 04:00"` | Planlı bakım (Türkiye saati) |
+| `roofpos-durum olay liste`, `olay sil <no>` | Kayıtlar; yalnız elle yazılan silinir |
+| `roofpos-durum kaldir` | Zamanlayıcıları kaldırır, eski sayfayı geri koyar. Ölçüm kayıtları kalır |
+
+Yazılan metni herkes görür. `--baslik-en` ve `--metin-en` verilmezse İngilizce sayfada Türkçesi çıkar.
+
+- **Ölçüm.** Dakikada bir, dışarıdan görünen HTTPS adreslerinden: sayfa, çağırdığı kod dosyası ve veritabanı yanıtı birlikte aranır. Hatada 5 saniyede bir
+  yeniden denenir. Üst üste iki dakika hata kesintidir ve başlangıcı ilk hatadır. Daha kısa aksama olay açmaz ama günün süresine ve yüzdeye yazılır; tek kopan istek sayılmaz.
+  Ölçümler arasına düşen birkaç saniyelik kesinti görülmeyebilir. Panel ile personel telefonu aynı adres ve kod olduğu için tek satırdır.
+- **Sınırı.** Ölçen de sayfayı sunan da bu sunucudur. Sunucunun tamamı kapanırsa sayfa da açılmaz; o süre sonradan "ölçüm yok" görünür, açık sayılmaz.
+- **Kayıtlar** `/var/lib/roofpos-durum` içindedir: `olcum.json` (günlük süreler, 120 gün; ölçülen olaylar), `duyuru.json` (elle yazılanlar; biçimi `duyuru_gecerli` denetler).
+  Bozulan dosya `.bozuk` adıyla saklanır, son yedekle sürülür. Günlük: `journalctl -u roofpos-durum`.
+- **Yenilenme.** Otomatik yayın yeni sürümü kurunca `roofpos-durum-yenile` betiği ve `status/sablon.html` şablonunu o sürümden alır, yetkisiz kullanıcıyla gerçek kayıtlar üzerinde
+  sınar ve ölçüme verir. Sınamayı geçmeyen ya da ölçüm yapamayan sürümde son iyi kopya sürer. İndirilen betik root olarak hiç çalışmaz; root'un çalıştırdığı kopya
+  ve systemd birimleri yalnız `kur` yinelenince değişir.
+
 ## Öteki siteler nasıl korunuyor?
 
 - **Test sitesine bağlı değildir.** Üç imaj (`roofpos-deneme-api`, `-web`, `-migrate`) burada, `git archive` ile alınan kopyadan derlenir.
@@ -195,7 +225,8 @@ Hesap açma kapalı olduğu için düğmeler destek@roofpos.com adresine yazdır
 ```sh
 python3 -B deploy/roofpos/deneme/test_kur.py
 python3 -B deploy/roofpos/deneme/test_otomatik.py
+python3 -B deploy/roofpos/deneme/test_durum.py
 ```
 
-İkisi de sahte docker kullanır ve CI'da koşar. `test_otomatik.py` geçişin her adımında hatayı ve sürecin ölmesini dener; her seferinde sitenin açık
+İlk ikisi sahte docker kullanır ve CI'da koşar. `test_otomatik.py` geçişin her adımında hatayı ve sürecin ölmesini dener; her seferinde sitenin açık
 kaldığını ve girilen hiçbir satışın kaybolmadığını arar.
