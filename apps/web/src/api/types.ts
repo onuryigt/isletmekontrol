@@ -1973,7 +1973,7 @@ export interface StaffSalesRow {
   itemsPerReceipt: number;
   discount: number;
   share: number;
-  /** İkram adedi ve liste değeri; silinen kalem adedi, tutarı ve atık tutarı (kuruş). */
+  /** İkram adedi ve liste değeri; silinen kalem adedi ve tutarı (atık hariç), atık tutarı (kuruş). */
   treatQty: number;
   treatValue: number;
   removedQty: number;

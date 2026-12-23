@@ -100,7 +100,7 @@ export const useRecentEntries = (branchId?: string, enabled = true) =>
   useAccountQuery<RecentEntries>('pano-recent-entries', `/overview/recent-entries${qs({ branchId })}`, enabled, [branchId]);
 
 /** Pano sorgularının adları: tazelik rozeti bunları birlikte tazeler. */
-export const PANO_QUERY_NAMES = ['pano-period', 'pano-freshness', 'pano-stock-pulse', 'pano-people', 'pano-recent-entries', 'stock-overview', 'activity'];
+export const PANO_QUERY_NAMES = ['pano-period', 'pano-freshness', 'pano-stock-pulse', 'pano-people', 'pano-recent-entries', 'stock-overview', 'activity', 'sales-report'];
 
 /** Kapsama notu: "12/15 kalemin maliyeti biliniyor". */
 export const coverageText = (c: { items: number; known: number }) => `${c.known}/${c.items} kalemin maliyeti biliniyor`;

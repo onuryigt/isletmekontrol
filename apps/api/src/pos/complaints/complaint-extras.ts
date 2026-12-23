@@ -30,6 +30,7 @@ import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { recipientsByLanguage } from '../../sales/notify-language';
+import { escapeLike } from '../../db/tr-search';
 
 /** Süre aşımı bildiriminin başlığı (alıcının dilinde; Türkçede eski metinle aynı). */
 export function escalatedTitle(lang: Lang, number: number | string, branchName: string | null) {
@@ -178,7 +179,7 @@ function requireScope(s: BranchScope, a: Access, scope: 'BRANCH' | 'BUSINESS') {
 }
 
 async function uniqueName(tx: Tx, s: BranchScope, name: string, except?: string) {
-  const same = await tx.posComplaintTemplate.findFirst({ where: { ...visible(s), archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(except ? { id: { not: except } } : {}) }, select: { id: true } });
+  const same = await tx.posComplaintTemplate.findFirst({ where: { ...visible(s), archivedAt: null, name: { equals: escapeLike(name), mode: 'insensitive' }, ...(except ? { id: { not: except } } : {}) }, select: { id: true } });
   if (same) throw new ConflictException('Bu adla bir şablon zaten var.');
 }
 

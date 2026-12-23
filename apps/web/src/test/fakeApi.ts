@@ -37,6 +37,8 @@ export function fakeApi(routes: Record<string, Route>) {
     else {
       // Yol işlevi söz (Promise) dönebilir: yanıt gelene kadar "yükleniyor" durumunu sınamak için.
       const value = await (typeof route === 'function' ? (route as (r: FakeRequest) => unknown)(req) : route);
+      // Canlı akış (SSE) gibi JSON olmayan yanıtlar olduğu gibi döner.
+      if (value instanceof Response) return value;
       out = isReply(value) ? value : reply(200, value);
     }
     return new Response(out.body === undefined ? null : JSON.stringify(out.body), {

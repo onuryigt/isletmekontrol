@@ -1,7 +1,7 @@
 /** Anasayfa: stok nabzı kırılımı, izinler, doğum günleri, son muhasebe kayıtları ve tazelik rozeti. */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { HomePeople, RecentEntries, StockPulse } from '../../../lib/panoHome';
 import { birthdayText, coverageText, pulseHref } from '../../../lib/panoHome';
@@ -184,6 +184,64 @@ describe('anasayfa kartları', () => {
     await waitFor(() => expect(api.calls.filter((c) => c.path === '/overview/stock-pulse').length).toBeGreaterThan(before));
     expect(n).toBeGreaterThan(1);
     void BRANCH_ID;
+  });
+
+  const freshness = (stale: number) => ({ asOf: '2026-12-21T10:00:00Z', sources: [], counts: { OK: 1, STALE: stale, ERROR: 0, NEVER: 0, PAUSED: 0 } });
+  const count = (api: ReturnType<typeof renderApp>['api'], path: string) => api.find('GET', path).length;
+
+  it('canlı akıştan "değişti" gelince pano hemen, tıklamadan tazelenir', async () => {
+    let push: (text: string) => void = () => undefined;
+    const stream = () => new Response(new ReadableStream<Uint8Array>({ start: (c) => { push = (s) => c.enqueue(new TextEncoder().encode(s)); } }), { headers: { 'Content-Type': 'text/event-stream' } });
+    const { api, unmount } = renderApp('/panel', { ...signedIn, routes: homeRoutes({ 'GET /overview/pano-stream': stream }) });
+    await waitFor(() => expect(screen.getByTestId('pano-live-badge')).toHaveTextContent(/^Canlı · \d{2}:\d{2}$/));
+    expect(count(api, '/overview/pano-stream')).toBe(1);
+    const before = count(api, '/overview/stock-pulse');
+    push('event: ping\ndata: {}\n\n');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(count(api, '/overview/stock-pulse')).toBe(before);
+    push('event: changed\ndata: {}\n\n');
+    await waitFor(() => expect(count(api, '/overview/stock-pulse')).toBe(before + 1));
+    unmount();
+  });
+
+  it('kendiliğinden yenilenir: uyarılar 2, pano 5 dakikada bir', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    try {
+      const { api, unmount } = renderApp('/panel', { ...signedIn, routes: homeRoutes({ 'GET /overview/today': { asOf: '2026-12-21T10:00:00Z', presence: null, attention: { total: 0, items: [] } } }) });
+      await waitFor(() => expect(screen.getByTestId('pano-live-badge')).toHaveTextContent(/^Canlı · \d{2}:\d{2}$/));
+      await waitFor(() => expect(count(api, '/overview/today')).toBeGreaterThan(0));
+      const [alerts, pano] = [count(api, '/overview/today'), count(api, '/overview/stock-pulse')];
+      await vi.advanceTimersByTimeAsync(110_000);
+      expect([count(api, '/overview/today'), count(api, '/overview/stock-pulse')]).toEqual([alerts, pano]);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await waitFor(() => expect(count(api, '/overview/today')).toBe(alerts + 1));
+      expect(count(api, '/overview/stock-pulse')).toBe(pano);
+      await vi.advanceTimersByTimeAsync(180_000);
+      await waitFor(() => expect(count(api, '/overview/stock-pulse')).toBe(pano + 1));
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('kasa verisi gecikince rozetin rengi değişir ve nedeni yazılır', async () => {
+    const dot = async (stale: number) => {
+      const view = renderApp('/panel', { ...signedIn, routes: homeRoutes({ 'GET /overview/freshness': freshness(stale) }) });
+      await waitFor(() => expect(count(view.api, '/overview/freshness')).toBeGreaterThan(0));
+      const badge = await screen.findByTestId('pano-live-badge');
+      await waitFor(() => expect(badge).toHaveTextContent(/^Canlı · /));
+      const late = /bazı kasa kaynaklarından veri gecikiyor/;
+      if (stale) await waitFor(() => expect(badge).toHaveAccessibleName(late));
+      else expect(badge).not.toHaveAccessibleName(late);
+      const color = getComputedStyle(badge.querySelector('[aria-hidden]')!.firstElementChild ?? badge.querySelector('[aria-hidden]')!).backgroundColor;
+      view.unmount();
+      return color;
+    };
+    const ok = await dot(0);
+    const late = await dot(1);
+    expect(ok).toMatch(/^rgb/);
+    expect(late).toMatch(/^rgb/);
+    expect(late).not.toBe(ok);
   });
 });
 

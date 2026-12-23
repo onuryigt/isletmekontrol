@@ -47,7 +47,12 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     item = (await api(a).post('/pos/menu/items').send({ businessId: a.businessId, name: 'Deneme Ürün', price: 2000, taxRateBp: 1000 }).expect(201)).body.id;
     await api(a).put(settings()).send(policy()).expect(200);
   });
-  afterAll(async () => { await db?.end(); await app?.close(); });
+  afterAll(async () => {
+    await db?.end();
+    // Yarıda bırakılan canlı akıştan sonra fetch hiç istek göndermediği bir bağlantı açık bırakabiliyor; kapanış onu beklerdi.
+    app?.getHttpServer().closeAllConnections();
+    await app?.close();
+  });
 
   async function prepare(waste = false) {
     const open = await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200);
@@ -272,6 +277,55 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     expect((await lookup(id)).decision).toBe('WITHDRAWN');
   });
 
+  it('isteyen sonradan onay yetkisi alsa da kendi uzaktan talebini onaylayamaz', async () => {
+    const { id } = await prepare();
+    expect((await lookup(id)).recipients).toEqual([manager.membershipId]);
+    const override = '/members/' + seller.membershipId + '/permission-overrides/POS_APPROVE';
+    await api(a).put(override).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    try {
+      await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: manager.membershipId }, { membershipId: seller.membershipId }] }).expect(200);
+      // Alıcılara girse bile: yetkisi ve onaycı seçimi tamken tek engel talebin kendisinin olmasıdır.
+      await db.query('UPDATE pos_approval_requests SET recipients=array_append(recipients,$2) WHERE id=$1', [id, seller.membershipId]);
+      const seen = async (p: Person) => (await api(p).get('/pos/approvals').expect(200)).body.rows.find((r: { id: string }) => r.id === id);
+      expect(await seen(seller)).toMatchObject({ own: true, canDecide: false });
+      const own = await api(seller).post('/pos/approvals/' + id + '/decision').send({ decision: 'APPROVED' }).expect(403);
+      expect(own.body.code).toBe('not_approver');
+      expect(await lookup(id)).toMatchObject({ decision: 'PENDING', result: null });
+      expect(await seen(manager)).toMatchObject({ own: false, canDecide: true });
+      await decide(id).expect(200);
+      expect(await lookup(id)).toMatchObject({ decision: 'APPROVED', result: 'APPLIED', decided_by: manager.membershipId });
+    } finally {
+      await api(a).put(settings()).send(policy()).expect(200);
+      await api(a).delete(override).expect(200);
+    }
+  });
+
+  it('panel listesinin canlı akışı şubedeki yeni talebi ve talebin geri çekilmesini haber verir', async () => {
+    const { id } = await prepare();
+    const controller = new AbortController();
+    try {
+      const stream = await fetch((await app.getUrl()) + '/pos/approvals/stream', { signal: controller.signal,
+        headers: { Authorization: 'Bearer ' + manager.token, 'X-Account-Id': a.accountId } });
+      expect(stream.status).toBe(200);
+      const reader = stream.body!.getReader();
+      let data = '';
+      const until = async (text: string) => { while (!data.includes(text)) { const c = await reader.read(); if (c.done) break; data += new TextDecoder().decode(c.value); } };
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      try {
+        await until('event: hello');
+        expect(data).not.toContain('event: approval');
+        // Geri çekme adisyona dokunmaz: akışa düşen yalnız talebin kendi olayıdır.
+        await pos().post(endpoint + '/' + id + '/withdraw').expect(200);
+        await until('event: approval');
+        expect(data).toContain('event: approval');
+        data = '';
+        await prepare();
+        await until('event: approval');
+        expect(data).toContain('event: approval');
+      } finally { clearTimeout(timeout); }
+    } finally { controller.abort(); }
+  });
+
   it('zayide not zorunlu, ret gerekçesi ve kanal kayda girer', async () => {
     const { id } = await prepare(true);
     expect((await decide(id).expect(422)).body.code).toBe('note_required');
@@ -332,6 +386,35 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
       }
       await limited.query('ROLLBACK');
     } finally { await limited.end(); }
+  });
+
+  it('talep edene göre özet şubeye ayrılır; yetki dışındaki şubeden kişi ve sayı dönmez', async () => {
+    const other = (await api(a).post('/branches').send({ businessId: a.businessId, name: 'Sahil' }).expect(201)).body.id;
+    const elsewhere = randomUUID();
+    for (const [branchId, requesterId, name] of [[a.branchId, seller.membershipId, 'Satıcı Bir'], [other, seller.membershipId, 'Satıcı Bir'], [other, elsewhere, 'Sahil Satıcı']]) {
+      await db.query(
+        `INSERT INTO pos_approval_requests (id, account_id, branch_id, terminal_id, ticket_id, client_op_id, requester_id, requester_name, action, amount, summary, command, snapshot, recipients, decision, created_at, sms_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'TREAT', 1000, 'İkram', '{}', '{}', '{}', 'APPROVED', $9, $9, $9)`,
+        [randomUUID(), a.accountId, branchId, randomUUID(), randomUUID(), randomUUID(), requesterId, name, '2025-03-05T10:00:00Z'],
+      );
+    }
+    const query = { from: '2025-03-01T00:00:00+03:00', to: '2025-03-31T23:59:59+03:00' };
+    const list = async (who: Parameters<typeof api>[0]) => (await api(who).get('/pos/approvals').query(query).expect(200)).body;
+    type Summary = { requesterId: string; approved: number };
+    const approved = (rows: Summary[], id: string) => rows.find(r => r.requesterId === id)?.approved;
+    const owner = await list(a);
+    const summaries = new Map<string, Summary[]>(owner.branches.map((b: { id: string; requesters: Summary[] }) => [b.id, b.requesters]));
+    expect(approved(owner.requesters, seller.membershipId)).toBe(2);
+    expect(approved(summaries.get(a.branchId)!, seller.membershipId)).toBe(1);
+    expect(approved(summaries.get(a.branchId)!, elsewhere)).toBeUndefined();
+    expect(approved(summaries.get(other)!, seller.membershipId)).toBe(1);
+    expect(approved(summaries.get(other)!, elsewhere)).toBe(1);
+
+    const limited = await list(manager);
+    expect(limited.branches.map((b: { id: string }) => b.id)).toEqual([a.branchId]);
+    expect(approved(limited.requesters, seller.membershipId)).toBe(1);
+    expect(approved(limited.branches[0].requesters, seller.membershipId)).toBe(1);
+    expect(JSON.stringify(limited)).not.toContain('Sahil');
   });
 
   it('süreli QR döner, bir kez giriş verir ve kilitleme sunucuda oturumu iptal eder', async () => {

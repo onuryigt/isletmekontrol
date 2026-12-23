@@ -246,7 +246,7 @@ export function RoleDialog({
   const [copyNote, setCopyNote] = useState<string | null>(() => (startFrom ? copyNoteOf(copyOf(startFrom)) : null));
   const bases = roles.filter((r) => !r.isOwner);
   if (!role && catalog.some(d => d.key === 'POS_SELL')) {
-    bases.push(...posRolePresets.filter(p => !roles.some(r => r.name === p.name)));
+    bases.push(...posRolePresets.filter(p => !roles.some(r => r.name === p.name || r.name === t(p.name))).map(p => ({ ...p, name: t(p.name) })));
   }
   function startWith(id: string) {
     setBase(id);
@@ -261,7 +261,7 @@ export function RoleDialog({
       setCopyNote(null);
       return;
     }
-    if (posRolePresets.includes(source)) setName(source.name);
+    if (posRolePresets.some(p => p.id === source.id)) setName(source.name);
     const c = copyOf(source);
     setPerms(c.perms);
     setCopyNote(copyNoteOf(c));

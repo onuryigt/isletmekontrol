@@ -65,6 +65,7 @@ import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
 import { PANEL_USERS } from '../members/login-type';
+import { foldTr, trContains } from '../db/tr-search';
 
 const MANAGE = 'DOC_ACK_MANAGE';
 const VIEW = 'DOC_ACK_VIEW';
@@ -584,7 +585,7 @@ export class AckDocumentsService {
       const where: Prisma.AckDocumentWhereInput = {};
       if (q.status) where.status = q.status;
       if (q.type) Object.assign(where, UUID_RE.test(q.type) ? { typeId: q.type } : { typeCode: q.type.toUpperCase() });
-      if (q.q?.trim()) where.title = { contains: q.q.trim(), mode: 'insensitive' };
+      if (q.q?.trim()) Object.assign(where, trContains('title', q.q));
       const rows = await tx.ackDocument.findMany({ where, include: DOC_INCLUDE, orderBy: [{ createdAt: 'desc' }], take: MAX_DOCUMENTS });
       const docs = rows.filter((d) => this.canSee(access, d, ctx));
       const names = await this.nameMaps(tx);
@@ -1268,14 +1269,14 @@ export class AckDocumentsService {
         ),
       );
     }
-    const needle = q.q?.trim().toLocaleLowerCase('tr');
+    const needle = foldTr(q.q ?? '');
     const filtered = rows.filter(
       (r) =>
         (!q.status || (r.inAudience && r.state === q.status)) &&
         (!q.roleId || r.roleId === q.roleId) &&
         (!q.branchId || r.branchIds.includes(q.branchId)) &&
         (!q.businessId || r.businessIds.includes(q.businessId)) &&
-        (!needle || r.name.toLocaleLowerCase('tr').includes(needle)),
+        (!needle || foldTr(r.name).includes(needle)),
     );
     const order: Record<string, number> = { OVERDUE: 0, REJECTED: 1, PENDING: 2, CONFIRMED: 3, INFO: 4 };
     filtered.sort((a, b) => Number(b.inAudience) - Number(a.inAudience) || order[a.state] - order[b.state] || a.name.localeCompare(b.name, 'tr'));

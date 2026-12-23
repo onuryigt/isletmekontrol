@@ -4,6 +4,7 @@ import { fmtMoney } from '../../../lib/format';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { reportCurrency } from './types';
 import type { Reconciliation, CourierList, CourierTotals, MoneyValue, ProductList, Selection, Translate } from './ReportLists.types';
+import { searchKey } from '../../../lib/searchKey';
 
 const tableStyle = {
   width: '100%', maxWidth: '100%', overflowX: 'auto', fontVariantNumeric: 'tabular-nums', containerType: 'inline-size',
@@ -99,12 +100,12 @@ export function ProductSales(props: ProductProps) {
   const currency = reportCurrency(data, data.currencyTotals, props.currency);
   const money = displayMoney(currency);
   const number = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }), [locale]);
-  const needle = search.trim().toLocaleLowerCase(locale);
+  const needle = searchKey(search);
   const filtered = useMemo(() => data.categories.flatMap(category => {
     if (selection.categories.length && !selection.categories.includes(category.name)) return [];
-    const rows = needle ? category.products.filter(product => product.name.toLocaleLowerCase(locale).includes(needle)) : category.products;
+    const rows = needle ? category.products.filter(product => searchKey(product.name).includes(needle)) : category.products;
     return rows.length ? [{ category, rows }] : [];
-  }), [data, selection.categories, needle, locale]);
+  }), [data, selection.categories, needle]);
   const pieces = t('adet', 'pcs');
   const qty = (n: number, u: string) => number.format(n) + ' ' + (u === 'KG' ? 'kg' : u === 'LODGING' ? t('gece', 'nights') : pieces);
   const entries = (rec: Reconciliation & { net?: MoneyValue }): [string, MoneyValue][] => [

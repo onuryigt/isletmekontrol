@@ -12,6 +12,7 @@ import { ApiError } from '../api/client';
 import { fmtMoney } from './format';
 import type { DiscountType, Ticket, TicketCommand, TicketLine } from './pos';
 import type { PosSettingsValues } from './posFloor';
+import type { PromotionDef } from './posPricing/promotions';
 import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- Tipler (GET /pos/terminal/ops) ----
@@ -97,6 +98,11 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
+  /** Kesintide aynı hesabı yapmak için otomatik kampanyalar. */
+  autoPromotions?: {
+    timezone: string;
+    items: (Omit<PromotionDef, 'startsAt' | 'endsAt'> & { startsAt: string | null; endsAt: string | null; used: number | null })[];
+  };
   local?: Partial<Record<ApprovalAction, Approver[]>>;
   reasons: Partial<Record<ReasonKind, OpsReason[]>>;
   discounts: OpsDiscount[];

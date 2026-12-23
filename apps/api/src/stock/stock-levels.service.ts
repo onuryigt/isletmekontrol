@@ -55,6 +55,7 @@ import { ExportFile, exportFile } from './stock-products.service';
 import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, trContains } from '../db/tr-search';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -131,7 +132,7 @@ export class StockLevelsService {
         ...(q.includeArchived ? {} : { archivedAt: null }),
         ...(q.categoryId ? { categoryId: q.categoryId } : {}),
         ...(text
-          ? { OR: [{ name: { contains: text, mode: 'insensitive' } }, { code: { contains: text, mode: 'insensitive' } }, { brand: { contains: text, mode: 'insensitive' } }, { barcodes: { some: { barcode: { contains: text } } } }] }
+          ? { OR: [trContains('name', text), trContains('code', text), trContains('brand', text), { barcodes: { some: { barcode: { contains: escapeLike(text) } } } }] }
           : {}),
       },
       select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, criticalLevel: true, maxLevel: true, lastCost: true, lastCostAt: true, archivedAt: true, category: { select: { id: true, name: true, sortOrder: true } } },
@@ -350,10 +351,10 @@ export class StockLevelsService {
       ...(text
         ? {
             OR: [
-              { product: { name: { contains: text, mode: 'insensitive' } } },
-              { product: { code: { contains: text, mode: 'insensitive' } } },
-              { note: { contains: text, mode: 'insensitive' } },
-              { createdByName: { contains: text, mode: 'insensitive' } },
+              { product: trContains('name', text) },
+              { product: trContains('code', text) },
+              trContains('note', text),
+              trContains('createdByName', text),
             ],
           }
         : {}),

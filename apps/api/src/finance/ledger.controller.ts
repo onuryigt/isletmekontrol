@@ -59,6 +59,7 @@ export class LedgerController {
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
+    if (file.truncated) res.setHeader('X-Truncated', 'true');
     res.end(file.body);
   }
 

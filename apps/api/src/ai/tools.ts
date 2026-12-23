@@ -38,6 +38,7 @@ import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
 import type { Period } from './period';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 import { FIXED_REVENUE } from './report-questions';
+import { escapeLike, trContains } from '../db/tr-search';
 
 export interface ToolSource {
   label: string;
@@ -676,8 +677,8 @@ export class AiToolsService {
         const select = { id: true, receiptNo: true, soldAt: true, total: true, type: true, status: true, branchId: true, tableName: true, currency: true } as const;
         const inBranches = { branchId: { in: branches.map((b) => b.id) } };
         // Önce birebir numara; yoksa numarayı içeren fişler.
-        let rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { equals: q, mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
-        if (!rows.length) rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { contains: q, mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
+        let rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { equals: escapeLike(q), mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
+        if (!rows.length) rows = await tx.sale.findMany({ where: { ...inBranches, ...trContains('receiptNo', q) }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
         const branch = new Map(branches.map((b) => [b.id, b]));
         if (!rows.length) return { text: `"${q}" numaralı fiş görebildiğiniz şubelerde bulunamadı.`, sources, data: { query: q, sales: [] } };
         const when = (r: (typeof rows)[number]) => {

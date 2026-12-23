@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -163,6 +163,23 @@ describe('stok hareketleri ve tanımlar', () => {
     await user.click(screen.getByText('Elle düzeltme: 1'));
     await waitFor(() => expect(api.find('GET', '/stock/movements').some((c) => c.query.get('types') === 'ADJUSTMENT')).toBe(true));
     expect(screen.getByTestId('location').dataset.search).toContain('tur=ADJUSTMENT');
+  });
+
+  it('hareketler: tarih aralığı ve arama sorguya yazılır; ters aralık istenmez', async () => {
+    const user = userEvent.setup();
+    const list = { from: '2026-12-01', to: '2026-12-13', page: 1, pageSize: 100, count: 1, items: [movement()], byType: [], types: [] };
+    const { api } = renderApp('/panel/stok/hareketler', { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/movements': list } });
+    await screen.findByRole('table', { name: 'Stok hareketleri' });
+    const last = () => Object.fromEntries(api.find('GET', '/stock/movements').at(-1)!.query);
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2026-11-05' } });
+    await waitFor(() => expect(last()).toMatchObject({ from: '2026-11-05' }));
+    fireEvent.change(screen.getByLabelText('Bitiş'), { target: { value: '2026-11-20' } });
+    await waitFor(() => expect(last()).toMatchObject({ from: '2026-11-05', to: '2026-11-20' }));
+    await user.type(screen.getByLabelText('Ara'), 'akşam sayımı');
+    await waitFor(() => expect(last()).toMatchObject({ from: '2026-11-05', to: '2026-11-20', q: 'akşam sayımı' }));
+    fireEvent.change(screen.getByLabelText('Bitiş'), { target: { value: '2026-11-01' } });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(api.find('GET', '/stock/movements').some((c) => c.query.get('to') === '2026-11-01')).toBe(false);
   });
 
   it('tanımlar: satış deposu değiştirmek onay ister; şubede tek satış deposu olduğu anlatılır', async () => {

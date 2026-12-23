@@ -72,6 +72,7 @@ export function TicketPanel({
   canPay = true,
   context,
   tableFooter,
+  sendHint,
   tools,
   title,
   onLineActions,
@@ -120,6 +121,8 @@ export function TicketPanel({
   /** Başlığın altındaki masa bilgisi (masa, kişi, garson, durum). */
   context?: ReactNode;
   tableFooter?: ComponentProps<typeof TableFooter>;
+  /** Masa siparişi gönderilemiyorsa nedeni; düğmelerin üstünde yazar. */
+  sendHint?: string | null;
   /** Adisyona bağlı ikincil kontroller. */
   tools?: ReactNode;
   /** Başlık ("Masa 3 · #12"); verilmezse adisyon no. */
@@ -208,6 +211,7 @@ export function TicketPanel({
   const listRef = useRef<HTMLUListElement>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const breakdownId = useId();
+  const sendHintId = useId();
 
   const payButton = (m: Method) => {
     const key = keys.get(m.id);
@@ -421,8 +425,9 @@ export function TicketPanel({
             disabled={!ticket?.id || !hasLines || busy || locked || !!offlineHint || !!payBlocked}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
+        {tableFooter && sendHint && <Typography id={sendHintId} variant="body2" sx={{ color: ds.warn, mb: 1 }}>{sendHint}</Typography>}
         <Stack direction="row" gap={0.75} sx={{ '& > *':  { flex: 1, minWidth: 0 } }}>
-          {tableFooter ? <TableFooter {...tableFooter} layout="primary" emphasize={!canPay || sendFirst} /> : (
+          {tableFooter ? <TableFooter {...tableFooter} hintId={sendHint ? sendHintId : undefined} layout="primary" emphasize={!canPay || sendFirst} /> : (
             onSend && <Button variant={!canPay || sendFirst ? 'contained' : 'outlined'} color="inherit" onClick={onSend} startIcon={<SendOutlinedIcon />}
               disabled={busy || locked} aria-label={t('Adisyona ekle', 'Add to ticket')}
               sx={!canPay || sendFirst ? primary : secondary}>

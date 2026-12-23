@@ -16,6 +16,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { branchTimeZone, loadBranch } from '../workforce/workplace';
+import { byItem } from './catalog-rows';
 import { counterFields, counterState } from './stock-counter';
 import { nextReason, readReason, summarizeReasons } from './stock-out-reasons';
 import { PosEventsService } from './events.service';
@@ -91,9 +92,10 @@ export class PosStockOutAdminService {
       const categories = await tx.posMenuCategory.findMany({ where: { businessId: b.businessId, archivedAt: null }, select: { id: true, name: true, parentId: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
       const items = await tx.posMenuItem.findMany({
         where: { businessId: b.businessId, archivedAt: null, active: true },
-        select: { id: true, name: true, menuCategoryId: true, saleUnit: true, optionGroups: { select: { groupId: true } } },
+        select: { id: true, name: true, menuCategoryId: true, saleUnit: true },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       });
+      const groupsOf = byItem(await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: items.map((i) => i.id) } }, select: { itemId: true, groupId: true } }));
       const groups = await tx.posOptionGroup.findMany({
         where: { businessId: b.businessId, archivedAt: null },
         select: { id: true, name: true, options: { where: { archivedAt: null, active: true }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
@@ -103,7 +105,7 @@ export class PosStockOutAdminService {
       return {
         branch: { id: b.id, name: b.name, timezone: branchTimeZone(b) },
         categories,
-        items: items.map((i) => ({ id: i.id, name: i.name, categoryId: i.menuCategoryId, saleUnit: i.saleUnit, groupIds: i.optionGroups.map((o) => o.groupId) })),
+        items: items.map((i) => ({ id: i.id, name: i.name, categoryId: i.menuCategoryId, saleUnit: i.saleUnit, groupIds: groupsOf(i.id).map((o) => o.groupId) })),
         optionGroups: groups.filter((g) => g.options.length),
         marks: marks.map(markView),
       };

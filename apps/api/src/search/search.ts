@@ -1,6 +1,8 @@
 /**
  * Komut paletinin kayıt araması (51. aşama, saf mantık).
  */
+import { foldTr } from '../db/tr-search';
+
 export const SEARCH_MIN = 2;
 export const SEARCH_MAX = 60;
 /** Her türden en çok bu kadar sonuç. */
@@ -27,7 +29,7 @@ export interface SearchHit {
   link: string;
 }
 
-/** Aranacak metni temizler: boşlukları sadeleştirir, LIKE özel karakterlerinden arındırır. */
+/** Aranacak metni temizler: boşlukları sadeleştirir. */
 export function normalizeQuery(raw: string | undefined): string | null {
   const q = (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, SEARCH_MAX);
   if (q.length < SEARCH_MIN) return null;
@@ -42,9 +44,9 @@ export function digitsOf(q: string): string | null {
 
 /** Sonucu sıralar: başlığı sorguyla başlayan önce, sonra içeren; Türkçe abece. */
 export function rankHits(hits: SearchHit[], q: string): SearchHit[] {
-  const needle = q.toLocaleLowerCase('tr');
+  const needle = foldTr(q);
   const score = (h: SearchHit) => {
-    const t = h.title.toLocaleLowerCase('tr');
+    const t = foldTr(h.title);
     if (t === needle) return 0;
     if (t.startsWith(needle)) return 1;
     if (t.split(/\s+/).some((w) => w.startsWith(needle))) return 2;

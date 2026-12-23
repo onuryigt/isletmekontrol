@@ -2,14 +2,14 @@ import { CacheProvider } from '@emotion/react';
 import createCache from '@emotion/cache';
 import { arSA, deDE, enUS, esES, frFR, ruRU, trTR, type Localization } from '@mui/material/locale';
 import { createTheme, ThemeProvider, type Theme } from '@mui/material/styles';
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { createContext, Fragment, type ReactNode, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { type Dictionary, directionOf, isPanelLanguage, LANGUAGE_LOCALES, PANEL_LANGUAGES, type PanelLanguage } from './languages';
 import { rtlPlugin } from './rtl';
 
 export * from './languages';
 
-type Vars = Readonly<Record<string, string | number>>;
+export type Vars = Readonly<Record<string, string | number>>;
 
 /**
  * Sözlük dil ve alan parçalarına bölünür: `locales/<dil>/<alan>.ts`
@@ -133,7 +133,7 @@ export function dateFormat(opts: Intl.DateTimeFormatOptions = {}): Intl.DateTime
   return f;
 }
 
-function format(text: string, vars?: Vars): string {
+export function format(text: string, vars?: Vars): string {
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 }
@@ -218,6 +218,11 @@ export function useLanguage() {
 /** Kısa yol: `const t = useT();` */
 export const useT = () => useLanguage().t;
 
+const PanelTree = createContext(false);
+
+/** Bileşen panel (`LanguageDirection`) içinde mi çiziliyor? Satış terminaliyle ortak bileşenler dili buna göre seçer. */
+export const useInPanel = () => useContext(PanelTree);
+
 const rtlCache = createCache({ key: 'ikrtl', stylisPlugins: [rtlPlugin as never] });
 
 /**
@@ -258,7 +263,7 @@ export function LanguageDirection({ children }: { children: ReactNode }) {
   );
   // Dil değişince alt ağaç yeniden kurulur: çizimde global `t()` kullanan her
   // bileşen (sayfa gövdeleri dahil) yeni dille çizilsin. Dil seyrek değişir.
-  const body = <ThemeProvider theme={withLanguage}><Fragment key={language}>{children}</Fragment></ThemeProvider>;
+  const body = <ThemeProvider theme={withLanguage}><PanelTree.Provider value><Fragment key={language}>{children}</Fragment></PanelTree.Provider></ThemeProvider>;
   if (dir === 'ltr') return body;
   return <CacheProvider value={rtlCache}>{body}</CacheProvider>;
 }
