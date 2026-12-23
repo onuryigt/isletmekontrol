@@ -115,6 +115,29 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await sent()).toEqual([[true]]);
   });
 
+  it('kapanan adisyon yeniden açılışta kapalı bilinir; yeniden açılan listeye döner, eski kayıtlar düşer', async () => {
+    const factory = new IDBFactory();
+    let now = Date.parse('2026-12-13T10:00:00Z');
+    const ac = () => new Snapshots(createPosDb(factory), () => now);
+    const t = (id: string, version: number, status: string) => ({ id, version, status, number: 1, lines: [] }) as never;
+    const a = ac();
+    await a.saveTicket(t('a', 1, 'OPEN'));
+    await a.saveTicket(t('a', 2, 'PAID'));
+    await a.saveTicket(t('b', 5, 'CANCELLED'));
+    // Yolda geciken eski hal ve açık listesi kapanmış adisyonu geri getirmez.
+    await a.saveTicket(t('a', 1, 'OPEN'));
+    await a.saveOpenTickets([t('a', 1, 'OPEN')]);
+    const bilinen = async (s: Snapshots) => (await s.closedTickets()).map((x) => [x.id, x.status, x.version]);
+    expect(await ac().openTickets()).toEqual([]);
+    expect(await bilinen(ac())).toEqual([['a', 'PAID', 2], ['b', 'CANCELLED', 5]]);
+    const b = ac();
+    await b.saveTicket(t('a', 3, 'OPEN'));
+    expect(await bilinen(ac())).toEqual([['b', 'CANCELLED', 5]]);
+    expect((await ac().openTickets()).map((x) => x.id)).toEqual(['a']);
+    now += 25 * 3600_000;
+    expect(await bilinen(ac())).toEqual([]);
+  });
+
   it('günlük son 500 kaydı tutar; kesinti sayaçları kalıcıdır ve rapor üretir', async () => {
     const factory = new IDBFactory();
     let now = Date.parse('2026-12-13T10:00:00Z');

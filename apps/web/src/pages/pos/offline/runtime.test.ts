@@ -27,6 +27,22 @@ describe('çalışma ortamı (runtime)', () => {
     }
   });
 
+  it('kapanan adisyon uygulama yeniden açılınca da kapalı bilinir (ana kasa ona ödeme kabul etmesin)', async () => {
+    const idbFactory = new IDBFactory();
+    const ac = () => new OfflineRuntime({ apiBase: '/api', idbFactory, fetchImpl: vi.fn(async () => { throw new TypeError('ağ yok'); }), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+    const once = ac();
+    once.noteTicket({ id: 'tk', version: 4, status: 'PAID', lines: [], payments: [] } as never);
+    await once.snapshots.closedTickets();
+    once.stop();
+    const rt = ac();
+    try {
+      rt.start();
+      await vi.waitFor(() => expect(rt.engine.knownTicket('tk')).toMatchObject({ status: 'PAID', version: 4 }));
+    } finally {
+      rt.stop();
+    }
+  });
+
   it('ödeme kararı gönderim onayından önce masaya eklenmiş gibi gösterilmez', async () => {
     const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
     try {

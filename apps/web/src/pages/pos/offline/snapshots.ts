@@ -29,6 +29,10 @@ interface Stored<T> {
 }
 
 const TICKETS = 'tickets';
+/** Kapanan adisyonlar: yeniden başlayan kasa, başka kasanın eski listesinden gelen ödemeyi kabul etmesin. */
+const CLOSED = 'closedTickets';
+const CLOSED_TTL = 24 * 60 * 60 * 1000;
+const CLOSED_LIMIT = 200;
 export const OPS_TTL = 24 * 60 * 60 * 1000;
 
 function opsKey(terminalId: string, membershipId: string): `ops:${string}` {
@@ -42,9 +46,10 @@ export const losesSent = (prev: Ticket, next: Ticket): boolean =>
 export class Snapshots {
   private cache = new Map<string, Stored<unknown>>();
   private tickets: Record<string, Ticket> | null = null;
+  private closed: Record<string, { ticket: Ticket; at: number }> | null = null;
   private ticketChain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly db: PosDb) {}
+  constructor(private readonly db: PosDb, private readonly now: () => number = Date.now) {}
 
   // Yerel ağdaki rol, kasa uygulamasının bağlantı yapılandırması değildir.
   // Sunucunun yanıtını veya adres, parola ve anahtarlarını burada saklama.
@@ -138,12 +143,31 @@ export class Snapshots {
     return this.tickets;
   }
 
-  private writeTickets(mutate: (m: Record<string, Ticket>) => void): Promise<void> {
+  private async closedMap() {
+    if (this.closed) return this.closed;
+    try {
+      this.closed = (await this.db.get<NonNullable<Snapshots['closed']>>('snapshots', CLOSED)) ?? {};
+    } catch {
+      this.closed = {};
+    }
+    return this.closed;
+  }
+
+  private writeTickets(mutate: (m: Record<string, Ticket>, closed: NonNullable<Snapshots['closed']>) => void): Promise<void> {
     const run = this.ticketChain.then(async () => {
       const m = { ...(await this.ticketMap()) };
-      mutate(m);
+      const before = await this.closedMap();
+      let closed = { ...before };
+      mutate(m, closed);
       this.tickets = m;
+      const ids = Object.keys(closed);
+      const closedChanged = ids.length !== Object.keys(before).length || ids.some((id) => closed[id] !== before[id]);
+      if (closedChanged) {
+        closed = Object.fromEntries(Object.entries(closed).filter(([, c]) => this.now() - c.at < CLOSED_TTL).sort((x, y) => x[1].at - y[1].at).slice(-CLOSED_LIMIT));
+        this.closed = closed;
+      }
       try {
+        if (closedChanged) await this.db.put('snapshots', closed, CLOSED);
         await this.db.put('snapshots', m, TICKETS);
       } catch {
         /* bellekte kalır */
@@ -155,10 +179,16 @@ export class Snapshots {
 
   /** Adisyonun son hali (açık değilse silinir). Yalnız daha yeni sürüm yazılır. */
   saveTicket(t: Ticket): Promise<void> {
-    return this.writeTickets((m) => {
+    return this.writeTickets((m, closed) => {
+      const gone = closed[t.id];
       if (t.status !== 'OPEN') {
         delete m[t.id];
+        if (!gone || t.version >= gone.ticket.version) closed[t.id] = { ticket: t, at: this.now() };
         return;
+      }
+      if (gone) {
+        if (t.version <= gone.ticket.version) return;
+        delete closed[t.id];
       }
       const prev = m[t.id];
       if (!prev || t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) m[t.id] = t;
@@ -167,11 +197,16 @@ export class Snapshots {
 
   /** Sunucunun açık adisyon listesi: listede olmayan (kapanmış) eski kayıtlar düşer. */
   saveOpenTickets(list: Ticket[]): Promise<void> {
-    return this.writeTickets((m) => {
+    return this.writeTickets((m, closed) => {
       const ids = new Set(list.map((t) => t.id));
       for (const id of Object.keys(m)) if (!ids.has(id)) delete m[id];
       for (const t of list) {
         if (t.status !== 'OPEN') continue;
+        const gone = closed[t.id];
+        if (gone) {
+          if (t.version <= gone.ticket.version) continue;
+          delete closed[t.id];
+        }
         const prev = m[t.id];
         // Liste özeti kalemsiz gelebilir: elde daha zengin hal varsa korunur.
         if (!prev || ((t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
@@ -195,9 +230,16 @@ export class Snapshots {
     return Object.values(await this.ticketMap()).filter((t) => t.status === 'OPEN');
   }
 
+  /** Son bir günde bu cihazda kapandığı görülen adisyonlar. */
+  async closedTickets(): Promise<Ticket[]> {
+    await this.ticketChain;
+    return Object.values(await this.closedMap()).filter((c) => this.now() - c.at < CLOSED_TTL).map((c) => c.ticket);
+  }
+
   async clear(): Promise<void> {
     this.cache.clear();
     this.tickets = {};
+    this.closed = {};
     try {
       await this.db.clear('snapshots');
     } catch {
