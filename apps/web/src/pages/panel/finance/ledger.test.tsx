@@ -651,7 +651,8 @@ describe('fatura kalemleri, etiketler ve KDV', () => {
       },
     });
     await screen.findByRole('table', { name: 'Fatura kalemleri' });
-    const day = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - back * 86_400_000));
+    // Panelde "bugün" cihazın günüdür.
+    const day = (back: number) => new Intl.DateTimeFormat('en-CA').format(new Date(Date.now() - back * 86_400_000));
     const range = { from: day(89), to: day(0) };
     const sent = (path: string) => api.find('GET', path).map((c) => ({ from: c.query.get('from'), to: c.query.get('to') }));
     expect(sent('/finance/invoice-lines')).toEqual([range]);
