@@ -17,7 +17,11 @@ const uuid = (value?: string) => value?.toLowerCase() ?? null;
 
 export const openingKey = (drawerId: string, b: Opening): RepeatKey | undefined =>
   b.clientRequestId ? { id: b.clientRequestId, content: ['OPEN', uuid(drawerId), b.opening] } : undefined;
-/** Yalnız sonucu değiştiren alanlar karşılaştırılır; sunucunun kullanmadığı alan tekrarı bozmaz. */
+/**
+ * Yalnız sonucu değiştiren alanlar karşılaştırılır; sunucunun kullanmadığı alan tekrarı bozmaz.
+ * `sessionId` de karşılaştırılmaz: yanıtı kaybolan isteği ekran, yenilendikten sonra yeni kasa
+ * oturumuyla yineleyebilir. Kayıt ilk yazıldığı kasada kalır, yeni kasaya geçmez.
+ */
 export function movementKey(drawerId: string, b: Movement): RepeatKey | undefined {
   return b.clientRequestId ? { id: b.clientRequestId, content: [b.kind, uuid(drawerId),
     ...(b.kind === 'HANDOVER' ? [uuid(b.cashierId)] : [b.amount ?? null]), text(b.reason)] } : undefined;

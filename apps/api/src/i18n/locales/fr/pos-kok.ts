@@ -940,6 +940,7 @@ const sozluk: Record<string, string> = {
   "Şubelerin personel puanı belirlemesi işletme ayarında kapalı.": "La définition des points du personnel par les établissements est désactivée dans les réglages de l’entreprise.",
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "Certaines lignes de prix par canal n’ont pas d’établissement ; supprimez ces lignes et réessayez.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'La caisse a été fermée puis rouverte entre-temps. Recomptez l’argent.',
+  'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'La caisse a été fermée puis rouverte entre-temps. Cette opération n’a pas été enregistrée. Actualisez l’écran de caisse et saisissez-la à nouveau.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'Cet identifiant de requête a déjà été utilisé. Vérifiez les mouvements de caisse ; si l’opération n’y figure pas, saisissez-la à nouveau.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Les paiements hors ligne non envoyés ont changé. Vérifiez la liste à jour et confirmez à nouveau.",
 };
