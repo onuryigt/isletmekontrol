@@ -137,11 +137,10 @@ export class MembersService {
       const unitsChange = !!dto.units && unitKeys(dto.units) !== unitKeys(target.units);
       const statusChanges = !!dto.status && dto.status !== target.status;
       const disables = statusChanges && dto.status === 'DISABLED';
-      // Yalnız pasife almada işten çıkıştaki kural: kapatılmış şubeye bakılmaz.
+      // Yalnız pasife almada işten çıkıştaki kural da yeter: kapatılmış şubeye bakılmaz.
       const covered =
-        disables && !roleChanges && !unitsChange && !renamed
-          ? coversWhole(access, 'MEMBER_MANAGE', target)
-          : this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units));
+        this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units)) ||
+        (disables && !roleChanges && !unitsChange && !renamed && coversWhole(access, 'MEMBER_MANAGE', target));
       if (!covered) throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
       await assertMayChange(tx, access, target.id, ...(roleChanges || unitsChange ? (['RIGHTS'] as const) : []), ...(statusChanges ? (['EMPLOYMENT'] as const) : []));
 

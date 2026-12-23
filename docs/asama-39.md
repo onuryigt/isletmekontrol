@@ -152,7 +152,7 @@ Bu, kişinin kendi belgeleridir (hijyen eğitimi, sertifika, ehliyet).
   kaynakları) kaydeder. Kapatılmış şubeye bakılmaz; açık birimi kalmayan kişiyi
   yalnız hesap kapsamı kaydeder. Şubelerinden yalnız birini yöneten 403 alır;
   kartta `can.depart` ona `false` gelir ve iki düğme de görünmez. Pasife almada
-  da kişinin bütün birimleri aranır.
+  da kişinin bütün açık birimleri aranır (aşağıda).
 - **Ayrılış denetimi** (`GET …/departure-check`) şubelerden yalnız birini
   yönetene de açıktır. Kapsamadığı şubedeki açık mesai ve açık kasalar için
   şube adı, kasa adı ve açılış saati dönmez: `branchName` "Başka bir şube",
@@ -167,6 +167,10 @@ Bu, kişinin kendi belgeleridir (hijyen eğitimi, sertifika, ehliyet).
   - `hasPin` yalnız kişinin PIN'ini yönetebilene söylenir, diğerlerine `null`.
 - Eski "Pasif" anahtarı aynen çalışır: pasif, ayrılış kaydı olmayan devre dışı
   üyeliktir.
+  Yalnız pasife alırken de kapatılmış şubeye bakılmaz. Açık birimi kalmayan
+  kişiyi, kapatılan şubenin işletmesini yöneten de pasife alabilir (ayrılışını
+  yalnız hesap kapsamı kaydeder). Rol, birim ya da ad değişikliği ve yeniden
+  etkinleştirme bütün birimleri kapsamayı ister.
 
 ### Açık kurye vardiyası
 

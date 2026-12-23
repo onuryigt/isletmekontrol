@@ -131,6 +131,18 @@ describe('yetki değişikliğinin sınırları', () => {
       expect((await api(A).patch(`/roles/${id}`).send({ description: 'Yalnız açıklama' }).expect(200)).body.pinRemoved).toBeUndefined();
     });
 
+    it('satış ekranı kapalıyken kazanılan yetki de sayılır: modül açılınca eski PIN geçerli olmaz', async () => {
+      const p = await invite('Personel', here(), 'Modül Kapalıyken');
+      await give(p.membershipId);
+      await db.query("UPDATE account_modules SET enabled = false WHERE module = 'POS' AND account_id = $1", [A.accountId]);
+      try {
+        expect((await patch(p.membershipId, { roleId: roles['Şube Müdürü'] }).expect(200)).body.pinRemoved).toBe(true);
+      } finally {
+        await db.query("UPDATE account_modules SET enabled = true WHERE module = 'POS' AND account_id = $1", [A.accountId]);
+      }
+      expect(await hasPin(p.membershipId)).toBe(false);
+    });
+
     it('davet: PIN kasiyere geçer, onay ya da kasa yönetimi yetkisiyle katılana geçmez', async () => {
       const kasa = await newRole('Davet Rolü', [['POS_SELL', 'BRANCH']]);
       const join = async (roleId: string, posPin: string, before?: () => Promise<unknown>) => {
@@ -178,9 +190,14 @@ describe('yetki değişikliğinin sınırları', () => {
 
     it('PIN oturumunun yetkisi yalnız kasada kullanılan izinleri taşır', async () => {
       const { PosAuthService } = await import('../src/pos/pos-auth.service');
+      const { PosHubService } = await import('../src/pos/hub.service');
       const p = await invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'Geniş Yetkili');
       const session = await login(device, p.membershipId, await give(p.membershipId));
-      const { access } = await app.get(PosAuthService).staff(`Bearer ${device}`, session);
+      const ctx = await app.get(PosAuthService).staff(`Bearer ${device}`, session);
+      // Merkez kasanın aktardığı işlem de aynı yetkiyle yürür.
+      const hub = app.get(PosHubService) as unknown as { staffFor: (c: typeof ctx, id: string) => Promise<typeof ctx> };
+      expect((await hub.staffFor(ctx, p.membershipId)).access.permissionMap()).toEqual(ctx.access.permissionMap());
+      const { access } = ctx;
       expect(access.has('POS_APPROVE') && access.has('POS_MANAGE') && access.has('POS_SELL')).toBe(true);
       for (const panel of ['MEMBER_VIEW', 'MEMBER_MANAGE', 'PERSONNEL_VIEW', 'PAYROLL_VIEW', 'FINANCE_VIEW', 'ROLE_VIEW', 'AUDIT_VIEW', 'BUSINESS_VIEW', 'BRANCH_VIEW', 'SALES_VIEW']) {
         expect({ panel, has: access.has(panel) }).toEqual({ panel, has: false });
@@ -234,6 +251,13 @@ describe('yetki değişikliğinin sınırları', () => {
         expect({ role, status: moved.status }).toEqual({ role, status: role === 'Personel' ? 200 : 403 });
         await api(ik).delete(`/members/${p.membershipId}`).expect(200);
       }
+    });
+
+    it('geniş yetkili kişinin istisnasını kaldıramaz da, izin kendisinde olsa bile', async () => {
+      const m = await invite('Şube Müdürü', here(), 'İstisnalı Müdür');
+      await override(m.membershipId, 'REPORT_VIEW', { effect: 'REVOKE' }).expect(200);
+      expect((await clearOverride(m.membershipId, 'REPORT_VIEW', yetkili).expect(403)).body).toEqual(wider);
+      await clearOverride(m.membershipId, 'REPORT_VIEW').expect(200);
     });
 
     it('bölge sorumlusunun bölgesindeki şubeler de yetkisidir', async () => {
@@ -296,6 +320,12 @@ describe('yetki değişikliğinin sınırları', () => {
       await patch(p.membershipId, { status: 'DISABLED', roleId: roles['Personel'], units }, mudur).expect(200);
       await patch(p.membershipId, { status: 'ACTIVE' }).expect(200);
       await patch(p.membershipId, { status: 'DISABLED', roleId: roles['Vardiya Sorumlusu'] }, mudur).expect(403);
+      await patch(p.membershipId, { status: 'DISABLED', units: here() }, mudur).expect(403);
+      // Yalnız kapatılmış şubede çalışan kişiyi o işletmeyi yöneten pasife alabilir, şubesi olmayan müdür alamaz.
+      const isletmeci = await invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'Kapanışı Yapan');
+      const kalan = await invite('Personel', [{ branchId: eski }], 'Kapanan Şubede Kalan');
+      await patch(kalan.membershipId, { status: 'DISABLED' }, mudur).expect(403);
+      await patch(kalan.membershipId, { status: 'DISABLED' }, isletmeci).expect(200);
     });
   });
 

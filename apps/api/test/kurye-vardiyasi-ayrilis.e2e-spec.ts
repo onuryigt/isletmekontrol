@@ -182,6 +182,47 @@ describe('açık kurye vardiyası olan kişi', () => {
     expect(await shiftRow(shift)).toEqual({ closed: false, cash: 5000 });
   });
 
+  // Panel, açık kasa ya da paket varken satış ekranını kapattırmaz; paket süresi bitince ya da eski kayıtta böyle olabilir.
+  it.each([
+    ['işletme kapatılınca', 'UPDATE businesses SET archived_at = now() WHERE account_id = $1', 'UPDATE businesses SET archived_at = NULL WHERE account_id = $1'],
+    ['şubede satış ekranı kapatılınca', "INSERT INTO branch_module_policies (account_id, branch_id, blocked, revision) SELECT account_id, id, '{POS}', 1 FROM branches WHERE account_id = $1", 'DELETE FROM branch_module_policies WHERE account_id = $1'],
+    ['satış modülü kapatılınca', "UPDATE account_modules SET enabled = false WHERE module = 'POS' AND account_id = $1", "UPDATE account_modules SET enabled = true WHERE module = 'POS' AND account_id = $1"],
+  ])('%s vardiya engellemez, listede görünmez; paketi olan kayıt durur', async (name, close, reopen) => {
+    const p = await open('Kapalı ' + name);
+    await send(p.shiftId);
+    await depart(p.id).expect(409);
+    await db.query(close, [a.accountId]);
+    try {
+      expect(await check(p.id)).toEqual([]);
+      await depart(p.id).expect(200);
+    } finally {
+      await db.query(reopen, [a.accountId]);
+    }
+    expect(await shiftRow(p.shiftId)).toEqual({ closed: false, cash: 0 });
+    // Kasa yeniden açılınca yönetici, ayrılmış kuryenin paketini ve vardiyasını da sonuçlandırabilir.
+    const order = (await db.query('SELECT id FROM pos_deliveries WHERE shift_id = $1', [p.shiftId])).rows[0].id as string;
+    await finish(order);
+    await a.post('/shift/close', { membershipId: p.id });
+    expect(await shiftRow(p.shiftId)).toEqual({ closed: true, cash: 10000 });
+    drop(p.id);
+  });
+
+  it('satış yetkisi zaten olmayan kişinin rolü değişir; pasife alma rolle birlikte gelirse boş vardiya bir kez kapanır', async () => {
+    const p = await open('Yetkisiz Kalan');
+    await db.query('UPDATE pos_courier_shifts SET cash = 5000 WHERE id = $1', [p.shiftId]);
+    await db.query('UPDATE memberships SET role_id = $2 WHERE id = $1', [p.id, roles['Satışsız']]);
+    await patch(p.id, { roleId: roles['Denetçi'] }).expect(200);
+    await patch(p.id, { status: 'DISABLED' }).expect(409);
+    await a.post('/shift/close', { membershipId: p.id });
+    drop(p.id);
+
+    const empty = await open('İkisi Birden');
+    await patch(empty.id, { status: 'DISABLED', roleId: roles['Satışsız'] }).expect(200);
+    expect(await shiftRow(empty.shiftId)).toEqual({ closed: true, cash: 0 });
+    expect((await db.query("SELECT 1 FROM audit_logs WHERE action = 'pos.courier_shift_closed' AND entity_id = $1", [empty.shiftId])).rows).toHaveLength(1);
+    drop(empty.id);
+  });
+
   it('sahiplik devri: satış yetkisini yitirecek eski sahip elindeki nakitle devredemez', async () => {
     const O = await signup(app, 'Devir Kafe');
     const kit = posKit(() => app, () => O);
