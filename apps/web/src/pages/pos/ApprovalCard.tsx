@@ -17,6 +17,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
 }) {
   const { t } = useLanguage();
   const s = r.snapshot;
+  const pointsBack = r.action === 'REFUND' && !!s?.payments.some(p => p.kind === 'LOYALTY' && p.requestedRefund);
   const now = useClock().getTime();
   // Sunucunun ölçtüğü bekleme süresine satırın geldiği andan beri geçen süre eklenir.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -39,7 +40,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
   }
   return <Stack component="article" spacing={1} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', overflowWrap: 'anywhere' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
-      <Typography fontWeight={700}>{actions[r.action]} · {fmtMoney(r.amount)}</Typography>
+      <Typography fontWeight={700}>{actions[r.action]} · {fmtMoney(r.amount)}{pointsBack && ` (${t('puan dahil', 'points included')})`}</Typography>
       <Chip color={expired || r.failureCode ? 'error' : pending ? 'warning' : 'default'} label={expired ? states.EXPIRED : states[r.decision]} />
     </Stack>
     {waitingForVoid(r) && <Chip label={states.WAITING_POS} />}
@@ -71,7 +72,7 @@ export function ApprovalCard({ row: r, decide, expanded, onToggle, cancel, withd
       {s.payments.map(p => <Typography key={p.id} fontWeight={p.selected ? 700 : 400}>
         {p.selected && 'Seçilen ödeme · '}{p.name} · {fmtMoney(p.amount)}
         {p.status && ' · ' + (paymentStates[p.status] ?? p.status)}{!!p.refunded && ' · İade ' + fmtMoney(p.refunded)}
-        {!!p.requestedRefund && ' · İade talebi ' + fmtMoney(p.requestedRefund)}
+        {!!p.requestedRefund && ` · ${p.kind === 'LOYALTY' ? t('Puan olarak dönecek', 'Returned as points') : 'İade talebi'} ` + fmtMoney(p.requestedRefund)}
       </Typography>)}
       {r.action === 'REFUND' && s.refundable != null && <Alert severity="info">
         İade edilebilir {fmtMoney(s.refundable)} · Önceki iade {fmtMoney(s.refunded ?? 0)} · {s.restock ? 'Stoğa dönecek' : 'Stoğa dönmeyecek'}
