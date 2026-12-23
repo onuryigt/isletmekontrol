@@ -367,21 +367,21 @@ export function RoleDialog({
                   {sub.title}
                 </Typography>
               )}
-              <Stack spacing={1}>
+              <Stack spacing={{ xs: 2, sm: 1 }}>
                 {sub.defs.map((def) => {
                   const options = scopeOptions(def, access);
                   const value = perms[def.key] ?? '';
                   const locked = options.length === 0 && !value;
                   return (
-                    <Stack key={def.key} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} justifyContent="space-between">
-                      <Typography sx={{ flex: 1 }}>{def.label}</Typography>
+                    <Stack key={def.key} direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0.5, sm: 2 }} alignItems={{ sm: 'center' }} justifyContent="space-between">
+                      <Typography sx={{ flex: { sm: 1 }, minWidth: 0 }}>{def.label}</Typography>
                       <TextField
                         select
                         size="small"
                         value={value}
                         onChange={(e) => setPerms((p) => ({ ...p, [def.key]: e.target.value as Scope | '' }))}
                         disabled={locked}
-                        sx={{ minWidth: 220 }}
+                        sx={{ width: { xs: '100%', sm: 240 }, flexShrink: 0 }}
                         slotProps={{ htmlInput: { 'aria-label': def.label } }}
                       >
                         <MenuItem value="">{t('Yok')}</MenuItem>
