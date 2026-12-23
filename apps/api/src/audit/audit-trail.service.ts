@@ -17,7 +17,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { auditMetaWithoutCost, costBranches, seesCost } from '../stock/cost-access';
 import { toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
-import { audit, AUDIT_ACTIONS } from './audit';
+import { audit, AUDIT_ACTIONS, publicMeta } from './audit';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 
@@ -126,7 +126,7 @@ export class AuditTrailService {
         label: LABELS[r.action] ?? r.action,
         entityType: r.entityType,
         entityId: r.entityId,
-        meta: showCost ? r.meta : auditMetaWithoutCost(r.action, r.meta),
+        meta: publicMeta(showCost ? r.meta : auditMetaWithoutCost(r.action, r.meta)),
         actor,
         branch: b ? { id: b, name: branchName.get(b) ?? null } : null,
         ip: platform ? null : r.ip,

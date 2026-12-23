@@ -64,6 +64,12 @@ export class SetPinDto {
   @IsString() @Matches(/^\d{4,6}$/, { message: 'PIN 4 ile 6 arasında rakamdan oluşmalı.' }) pin!: string;
 }
 
+/** Yönetici PIN'i yazar ya da sisteme ürettirir; ikisinden tam biri. */
+export class SetStaffPinDto {
+  @IsOptional() @IsString() @Matches(/^\d{4,6}$/, { message: 'PIN 4 ile 6 arasında rakamdan oluşmalı.' }) pin?: string;
+  @IsOptional() @IsBoolean() generate?: boolean;
+}
+
 export class PinLoginDto {
   @IsUUID() membershipId!: string;
   @IsString() @Length(1, 12) pin!: string;
@@ -727,4 +733,9 @@ export class TicketCommandDto {
 export class RenewPairingDto {
   @IsOptional() @IsDateString({strict:true}) expectedPairedAt?:string|null;
   @IsOptional() @IsDateString({strict:true}) expectedExpiresAt?:string|null;
+}
+
+/** İade önizlemesi: seçilen kalemler; boşsa kalanın tamamı. */
+export class RefundPreviewDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MoveLineDto) lines?: MoveLineDto[];
 }

@@ -33,6 +33,7 @@ import { EmailVerificationService, markEmailVerified } from './email-verificatio
 import { SessionsService } from '../account/sessions.service';
 import { TwoFactorService } from '../account/two-factor.service';
 import { t } from '../i18n/dictionary';
+import { emailText } from '../members/login-type';
 
 const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
@@ -426,7 +427,7 @@ export class AuthService {
         }
         await tx.invitation.update({ where: { id: inv.id }, data: { acceptedAt: new Date(), posPinHash: null } });
         // D1b: davette belirlenen satış ekranı PIN'i kişiye geçer.
-        if (inv.posPinHash) await tx.posStaffPin.create({ data: { accountId, membershipId: membership.id, pinHash: inv.posPinHash, setByName: 'Davette belirlendi' } });
+        if (inv.posPinHash) await tx.posStaffPin.create({ data: { accountId, membershipId: membership.id, pinHash: inv.posPinHash, setByName: 'Davette belirlendi', temporary: true } });
         const joined = await tx.user.findUnique({ where: { id: userId }, select: { fullName: true } });
         // Davette doldurulan özlük bilgileri yönetici onayına düşer (39. aşama).
         if (dto.profile) {
@@ -464,10 +465,10 @@ export class AuthService {
 }
 
 /** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
-function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
+function publicUser(u: { id: string; email: string | null; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
   return {
     id: u.id,
-    email: u.email,
+    email: emailText(u.email),
     fullName: u.fullName,
     phone: u.phone,
     emailVerified: !!u.emailVerifiedAt,

@@ -788,7 +788,7 @@ export class SalesDepthService {
           COALESCE(SUM(${REVENUE}) FILTER (WHERE ${DONE} AND s.type = 'RETURN'), 0)::float8 AS returns,
           COALESCE(SUM(s.discount_total) FILTER (WHERE ${DONE}), 0)::float8 AS discount,
           COALESCE(SUM(s.treat_total) FILTER (WHERE ${DONE}), 0)::float8 AS treat,
-          COALESCE(SUM(s.service_charge) FILTER (WHERE ${DONE}), 0)::float8 AS service,
+          COALESCE(SUM(${signed(sql`s.service_charge`)}) FILTER (WHERE ${DONE}), 0)::float8 AS service,
           COALESCE(SUM(s.tip_total) FILTER (WHERE ${DONE}), 0)::float8 AS tip,
           COUNT(*) FILTER (WHERE s.status = 'CANCELLED')::int AS cancelled_n,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'CANCELLED'), 0)::float8 AS cancelled,

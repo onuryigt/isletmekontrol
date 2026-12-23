@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { addDays, localClock, zonedInstant } from '../src/common/clock';
+import { readZip } from '../src/pos-hub/zip';
 import { DeliveryClock } from '../src/pos/delivery/dispatch';
 import { defaults } from '../src/pos/delivery/settings';
 import { PosEventsService, type PosEvent } from '../src/pos/events.service';
@@ -24,6 +25,30 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
     expect(x.headers['content-type']).toContain('spreadsheetml');
     await a.post('/address/' + id + '/remove', {});
     expect((await a.post('/customers', { query: '905000000000' })).body[0].addresses).toHaveLength(1);
+  });
+  it('inen XLSX her adresi kendi satırında taşır ve başka şubeye yüklenince aynı müşteriler oluşur', async () => {
+    const cells = (xml: string) => [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map(([, row]) => [...row.matchAll(/<c r="([A-Z]+)\d+"[^>]*?(?:\/>|>(.*?)<\/c>)/gs)]
+      .reduce<string[]>((out, [, col, body]) => { out[col.charCodeAt(0) - 65] = (body ?? '').replace(/<[^>]+>/g, ''); return out; }, []));
+    const sheet = async (k: DeliveryKit) => {
+      const x = await k.api.get(k.panel + '/export').buffer(true).parse((r, cb) => { const parts: Buffer[] = []; r.on('data', (c: Buffer) => parts.push(c)); r.on('end', () => cb(null, Buffer.concat(parts))); }).expect(200);
+      return cells(readZip(x.body as Buffer).find((e) => e.name === 'xl/worksheets/sheet1.xml')!.data.toString('utf8')).map((row) => Array.from({ length: 8 }, (_, i) => row[i] ?? ''));
+    };
+    const c = await deliveryKit(app, 'Dosya şubesi'), d = await deliveryKit(app, 'Dosya alan şube');
+    const ece = { name: 'Ece Örnek', kind: 'Kurumsal', phone: '0533 000 00 11' };
+    await c.save('/import', { rows: [
+      { ...ece, address: 'Birinci Sk. 1', note: 'Kat 2', location: 'Moda', label: 'Ev', contact: '0533 000 00 12' },
+      { ...ece, address: 'İkinci Cd. 5', label: 'İş' }, { name: 'Gel Al', kind: 'Bireysel', phone: '0533 000 00 13' },
+    ] });
+    const [head, ...rows] = await sheet(c);
+    expect(head).toEqual(['Ad', 'Tip', 'Telefon', 'Adres', 'Not', 'Konum', 'Adres adı', 'İrtibat telefonu']);
+    expect(rows.sort((x, y) => x[3].localeCompare(y[3], 'tr'))).toEqual([
+      ['Gel Al', 'Bireysel', '905330000013', '', '', '', '', ''],
+      ['Ece Örnek', 'Kurumsal', '905330000011', 'Birinci Sk. 1', 'Kat 2', 'Moda', 'Ev', '905330000012'],
+      ['Ece Örnek', 'Kurumsal', '905330000011', 'İkinci Cd. 5', '', '', 'İş', ''],
+    ]);
+    // Panelin yükleme sırasında gönderdiği biçim: boş adres hiç gönderilmez.
+    await d.save('/import', { rows: rows.map(([name, kind, phone, address, note, location, label, contact]) => ({ name, kind, phone, address: address || undefined, note, location, label, contact })) });
+    expect((await sheet(d)).slice(1).sort((x, y) => x[3].localeCompare(y[3], 'tr'))).toEqual(rows);
   });
   it('gelen çağrı ve kapalı cihaz bildirimi bir kez, jeton hatası üç kez', async () => {
     const bad = await a.post('/push', { token: 'fake-error' });
@@ -157,6 +182,24 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
     await a.save('/settings', { ...defaults.branch, minimum: 10001 });
     await a.post('/orders', a.order(), 400);
     await a.save('/settings', defaults.branch);
+  });
+  it('otomatik servis paket türü seçiliyken paket siparişe eklenir, gel-ala eklenmez; seçili değilken pakete de eklenmez', async () => {
+    const auto = (serviceChargeAuto: boolean, types: string[]) => a.api.put('/pos/ops/policy').send({ businessId: a.businessId, serviceChargeType: serviceChargeAuto ? 'PERCENT' : 'NONE', serviceChargeValue: serviceChargeAuto ? 1000 : 0, serviceChargeAuto, serviceChargeOrderTypes: types, allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
+    // Ayrı müşteri: ortak müşterinin adres sınırı öteki testlere kalır.
+    await a.post('/customer', { ...a.customer, phone: '05000000077' });
+    const [c] = (await a.post('/customers', { query: '05000000077' })).body;
+    const address = { customerId: c.id, addressId: c.addresses[0].id };
+    const service = async (orderType: string) => {
+      const { ticketId } = (await a.post('/orders', a.order({ ...(orderType === 'DELIVERY' ? address : {}), orderType }))).body;
+      const t = (await a.t.get('/pos/tickets/' + ticketId).expect(200)).body;
+      return [t.orderType, t.serviceChargeTotal, t.total];
+    };
+    await auto(true, ['DELIVERY']);
+    expect(await service('DELIVERY')).toEqual(['DELIVERY', 1000, 11000]);
+    expect(await service('TAKEAWAY')).toEqual(['TAKEAWAY', 0, 10000]);
+    await auto(true, ['DINE_IN', 'TAKEAWAY']);
+    expect(await service('DELIVERY')).toEqual(['DELIVERY', 0, 10000]);
+    await auto(false, ['DINE_IN']);
   });
   it('başka hesap adresi, siparişi, fiyatı, paneli ve çağrısı okunamaz veya değiştirilemez', async () => {
     const address = await a.address();

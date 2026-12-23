@@ -83,6 +83,8 @@ export class CreateExpenseDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID(undefined, { each: true }) tagIds?: string[];
   /** Kasa kapanışı formundan eklendi. */
   @IsOptional() @IsBoolean() fromClosing?: boolean;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class UpdateExpenseDto {
@@ -195,6 +197,8 @@ export class CreateOtherPaymentDto {
   @IsString() @Length(1, 300) description!: string;
   @IsIn(METHODS) paymentMethod!: MethodKey;
   @IsInt() @Min(1) @Max(MAX_AMOUNT) amount!: number;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class UpdateOtherPaymentDto {
@@ -244,7 +248,8 @@ export class DenominationDto {
 
 export class ClosingLineDto {
   @IsUUID() lineId!: string;
-  @IsInt() @Min(0) @Max(MAX_AMOUNT) declared!: number;
+  /** Eksi tutar yalnız kayıttaki beyanla ya da sistem tutarıyla aynıysa kabul edilir (önceki günün iadesi). */
+  @IsInt() @Min(-MAX_AMOUNT) @Max(MAX_AMOUNT) declared!: number;
 }
 
 export class SaveClosingDto {

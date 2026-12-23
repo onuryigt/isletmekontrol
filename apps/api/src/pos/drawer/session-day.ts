@@ -15,9 +15,14 @@ import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/financ
 
 type Till = { businessDate: Date; closedAt: Date | null; coversUntil: Date | null };
 
+/** İş gününün süresi: sonraki iş gününün sonu. Kasanın ne zaman sayıldığına bakmaz, günün bütün kasaları için aynıdır. */
+const dayLimit = (site: FinBranch, day: string) => dayEnd(site, addDays(day, 1));
+/** Süresi dolan günün gün sonu açık adisyonu beklemez. */
+export const dayExpired = (site: FinBranch, day: string, now: Date) => now >= dayLimit(site, day);
+
 /** Kasanın para alabildiği son an (hariç). */
 export const tillLimit = (site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>) =>
-  s.coversUntil ?? dayEnd(site, addDays(dayOf(s.businessDate), 1));
+  s.coversUntil ?? dayLimit(site, dayOf(s.businessDate));
 
 /** Kasanın nakit alıp alamadığı ve süresi; ekrana ve hata yanıtına aynı alanlar gider. */
 export function tillState(site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>, now: Date) {
@@ -82,4 +87,15 @@ export async function movesToOpenDay(tx: Tx, accountId: string, branchId: string
   return !!await tx.posDrawerSession.findFirst({ where: { branchId, OR: [
     { businessDate: new Date(day), closedAt: { not: null } }, { businessDate: new Date(today), closedAt: null },
   ] }, select: { id: true } });
+}
+
+/**
+ * Açık kasa var ama süresi dolmuş: nakit kapısının (`pos_check_drawer`) EXPIRED
+ * yanıtıyla aynı kural. Teslim edilemeyen paket varken kurye nakdi bu durumda devredilebilir.
+ */
+export async function tillExpired(tx: Tx, accountId: string, branchId: string): Promise<boolean> {
+  const [row] = await tx.$queryRaw<{ expired: boolean | null }[]>(Prisma.sql`
+    SELECT max(business_date) < pos_calendar_day(${accountId}::uuid, ${branchId}::uuid, now()) - 1 AS expired
+    FROM pos_drawer_sessions WHERE account_id = ${accountId}::uuid AND branch_id = ${branchId}::uuid AND closed_at IS NULL`);
+  return row?.expired === true;
 }

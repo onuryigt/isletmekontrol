@@ -14,9 +14,11 @@ import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import { fmtMoney, timeOf } from '../../../lib/format';
 import { errorCode } from '../../../lib/posTicketOps';
+import { t } from '../../../i18n';
 import type { PosApi } from '../posApi';
 import { displayNumberSx, useFocusRing } from '../ui';
 import { limitText, NewAccount, type PosAccount } from './AccountPicker';
+import { acceptTill, dropCollection, newCollection, pendingCollection, sendCollection, type CollectCaps, type CollectDraft } from './collectionDraft';
 import { listOf } from './directCommand';
 import { parseAmount, payErrorText } from './paymentModel';
 
@@ -164,27 +166,38 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
   );
 }
 
+/** Kuruş → alanın kabul ettiği metin ("125,50"). */
+const moneyText = (kurus: number) => (kurus / 100).toFixed(2).replace('.', ',');
+
 function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosAccount; onChanged(): void }) {
   const ds = useDs();
   const [acc, setAcc] = useState<PosAccount>(account);
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [amount, setAmount] = useState('');
-  const [discount, setDiscount] = useState('');
-  const [method, setMethod] = useState<string>('CASH');
-  const [note, setNote] = useState('');
+  /** Kesin yanıt alınmamış tahsilat: alanlar kilitlidir, yalnız aynı istek sürer. */
+  const [draft, setDraft] = useState<CollectDraft | undefined>(() => pendingCollection(account.id));
+  const [amount, setAmount] = useState(draft ? moneyText(draft.content.amount) : '');
+  const [discount, setDiscount] = useState(draft?.content.discount ? moneyText(draft.content.discount) : '');
+  const [method, setMethod] = useState<string>(draft?.content.method ?? 'CASH');
+  const [note, setNote] = useState(draft?.content.note ?? '');
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
+  /** Kişinin gördüğü kasa; gönderirken arkada yenilenmez. */
+  const [caps, setCaps] = useState<CollectCaps | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<CollectCaps | null> => {
     try {
-      const r = (await api.account(account.id)) as (PosAccount & { entries?: Entry[] }) | { account: PosAccount; entries?: Entry[] };
+      const r = (await api.account(account.id)) as ((PosAccount & { entries?: Entry[] }) | { account: PosAccount; entries?: Entry[] }) & CollectCaps;
       const a = 'account' in r ? r.account : r;
+      const seen: CollectCaps = { acceptsRequestId: r.acceptsRequestId, acceptsSessionId: r.acceptsSessionId, drawerSessionId: r.drawerSessionId };
       setAcc(a);
       setEntries(listOf<Entry>(r, 'entries', 'movements'));
+      setCaps(seen);
+      return seen;
     } catch (err) {
       setError(payErrorText(err));
-      setEntries([]);
+      setEntries((old) => old ?? []);
+      return null;
     }
   }, [api, account.id]);
   useEffect(() => {
@@ -195,25 +208,57 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
   const cut = discount ? parseAmount(discount) : 0;
   const net = value && cut !== null ? value - cut : 0;
   const invalid = net <= 0 || (!!cut && (value ?? 0) > -acc.balance);
-  const collect = async () => {
-    if (!value || invalid || busy) return;
+  const run = async (work: () => Promise<Omit<CollectDraft, 'state'> | null>) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     setOk(null);
     try {
-      await api.collect(account.id, { amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}) });
-      setOk(`${fmtMoney(net)} tahsil edildi.`);
-      setAmount('');
-      setDiscount('');
-      setNote('');
-      await load();
-      onChanged();
-    } catch (err) {
-      setError(payErrorText(err));
+      const request = await work();
+      if (!request) return;
+      const result = await sendCollection(api, account.id, request);
+      setDraft(pendingCollection(account.id));
+      if (result.kind === 'done') {
+        const taken = request.content.amount - (request.content.discount ?? 0);
+        setOk([t('{tutar} tahsil edildi.', { tutar: fmtMoney(taken) }), result.otherTill ? t('Tahsilat önceki kasaya yazıldı.') : ''].filter(Boolean).join(' '));
+        setAmount('');
+        setDiscount('');
+        setNote('');
+        await load();
+        onChanged();
+      } else if (result.kind === 'reused') {
+        await load();
+        setError(t('Bu tahsilat doğrulanamadı. Hareketleri kontrol edin; tahsilat yoksa yeniden girin.'));
+      } else if (result.kind === 'till') {
+        await load();
+      } else if (result.kind === 'unknown') {
+        await load();
+        setError(t('Tahsilatın sonucu alınamadı; kaydedilmiş olabilir. Yeniden girmeden önce hareketleri kontrol edin.'));
+      } else if (result.kind === 'failed') {
+        setError(payErrorText(result.error));
+      }
     } finally {
       setBusy(false);
     }
   };
+  const collect = () =>
+    run(async () => {
+      if (draft) return draft.state === 'uncertain' ? draft : null;
+      if (!value || invalid) return null;
+      // Cari hiç okunamadıysa sunucunun tekrar koruması bilinmez: önce okunur.
+      const seen = caps ?? (await load());
+      return seen && newCollection(account.id, { amount: value, ...(cut ? { discount: cut } : {}), method, ...(note.trim() ? { note: note.trim() } : {}) }, seen);
+    });
+  const confirmTill = () =>
+    run(async () => {
+      if (!draft || !caps) return null;
+      return acceptTill(draft, caps);
+    });
+  const cancelTill = () => {
+    dropCollection(account.id);
+    setDraft(undefined);
+  };
+  const locked = busy || !!draft;
 
   const lim = limitText(acc);
   return (
@@ -233,25 +278,43 @@ function AccountDetail({ api, account, onChanged }: { api: PosApi; account: PosA
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void collect(); }} sx={{ p: 1.5, borderRadius: '12px', bgcolor: ds.surface, border: `1px solid ${ds.line}` }}>
         <Typography sx={{ fontWeight: 700, mb: 1 }}>Tahsilat al</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <RegisterTextField label="Tutar" value={amount} onValue={v => setAmount(v)} mode="decimal" error={!!amount && value === null} />
-          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" value={discount} onValue={v => setDiscount(v)} error={!!discount && invalid} mode="decimal" />}
-          <TextField select label="Yöntem" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }}>
+          <RegisterTextField label="Tutar" value={amount} onValue={v => setAmount(v)} mode="decimal" error={!!amount && value === null} disabled={locked} />
+          {acc.canDiscount && <RegisterTextField label="İndirim (TL)" value={discount} onValue={v => setDiscount(v)} error={!!discount && !draft && invalid} mode="decimal" disabled={locked} />}
+          <TextField select label="Yöntem" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 180 }} disabled={locked}>
             {COLLECT_METHODS.map((m) => (
               <MenuItem key={m.value} value={m.value}>
                 {m.label}
               </MenuItem>
             ))}
           </TextField>
-          <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={busy}>
-            <RegisterTextField label="Not" value={note} onValue={v => setNote(v)} fullWidth />
+          <NoteKeyboard value={note} onChange={setNote} label="Not" maxLength={200} disabled={locked}>
+            <RegisterTextField label="Not" value={note} onValue={v => setNote(v)} fullWidth disabled={locked} />
           </NoteKeyboard>
-          <Button type="submit" variant="contained" disabled={!value || invalid || busy} sx={{ minHeight: 56, flex: 'none' }}>
-            {busy ? 'Kaydediliyor…' : 'Tahsil et'}
+          <Button type="submit" variant="contained" disabled={busy || (draft ? draft.state === 'till' : !value || invalid)} sx={{ minHeight: 56, flex: 'none' }}>
+            {busy ? 'Kaydediliyor…' : draft?.state === 'uncertain' ? t('Yeniden gönder') : 'Tahsil et'}
           </Button>
         </Stack>
-        {!!discount && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
+        {!!discount && !draft && <Typography sx={{ mt: 1 }} color={invalid ? 'error' : undefined}>
           {invalid ? 'İndirim tutardan küçük olmalı ve brüt tutar borcu aşmamalı.' : 'Net tahsilat ' + fmtMoney(net) + ' · Son bakiye ' + fmtMoney(acc.balance + (value ?? 0))}
         </Typography>}
+        {draft?.state === 'uncertain' && !busy && (
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            {t('Tahsilatın sonucu alınamadı; kaydedilmiş olabilir. "Yeniden gönder" ile güvenle sürdürün: ikinci tahsilat yazılmaz.')}
+          </Alert>
+        )}
+        {draft?.state === 'till' && !busy && (
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            {caps?.drawerSessionId ? t('Siz bu ekrandayken kasa kapanıp yeniden açıldı. Tahsilat kaydedilmedi. Şimdi açık olan kasaya yazılsın mı?') : t('Siz bu ekrandayken kasa kapandı. Tahsilat kaydedilmedi. Açık kasa olmadan kaydedilsin mi?')}
+            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+              <Button variant="contained" onClick={() => void confirmTill()} disabled={!caps} sx={{ minHeight: 48 }}>
+                {t('Onayla ve kaydet')}
+              </Button>
+              <Button onClick={cancelTill} sx={{ minHeight: 48 }}>
+                {t('Vazgeç')}
+              </Button>
+            </Stack>
+          </Alert>
+        )}
         {ok && (
           <Alert severity="success" sx={{ mt: 1 }}>
             {ok}

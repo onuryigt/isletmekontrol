@@ -9,7 +9,7 @@ import request from 'supertest';
 
 import { MemoryMailSender } from '../src/mail/mail';
 import { totpCode } from '../src/platform/totp';
-import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 
 // Sunucu betiği (CommonJS).
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -161,6 +161,13 @@ describe('platform yöneticisi paneli', () => {
     expect(detail.body.members[0]).toMatchObject({ email: tenant.email, isOwner: true });
     expect(detail.body.branches).toHaveLength(1);
     await pf(support, supportSession).get('/platform/accounts/00000000-0000-4000-8000-000000000000').expect(404);
+  });
+
+  it('hesap ayrıntısında e-postasız kasa personeli boş e-posta ve giriş biçimiyle görünür', async () => {
+    const till = await addTillPerson(other, 'Kasım Kasa');
+    const detail = await pf(support, supportSession).get(`/platform/accounts/${other.accountId}`).expect(200);
+    expect(detail.body.members.find((m: { id: string }) => m.id === till.membershipId)).toMatchObject({ fullName: 'Kasım Kasa', email: '', phone: null, loginType: 'TILL', emailVerified: false });
+    expect(detail.body.members[0]).toMatchObject({ email: other.email, loginType: 'PANEL' });
   });
 
   it('portföyde şube arar, süreyi ve kapasiteyi tüm listeye uygular, destekten mali filtreleri gizler', async () => {
@@ -370,6 +377,29 @@ describe('platform yöneticisi paneli', () => {
       const expired = await issue(tenant);
       await owner.query("UPDATE support_access_codes SET expires_at = now() - interval '1 minute' WHERE account_id = $1", [tenant.accountId]);
       await agent.post(route).send({ reason, code: expired }).expect(403);
+    });
+
+    it('kod 10 dakika geçerli; 60 dakikalık izin bağlanınca başlar', async () => {
+      const ownerApi = as(app, tenant.token, tenant.accountId);
+      const ask = async () => (await ownerApi.post('/support/access').send({ minutes: 60 }).expect(200)).body.code as string;
+      /** Kod `minutes` dakika önce verilmiş gibi: verilen süre değişmez, saat ilerler. */
+      const age = (minutes: number) =>
+        owner.query("UPDATE support_access_codes SET expires_at = expires_at - $2 * interval '1 minute' WHERE account_id = $1", [tenant.accountId, minutes]);
+      const connect = (code: string) => pf(support, supportSession).post('/platform/support/access').send({ reason: 'Süre denemesi', code });
+
+      const late = await ask();
+      await age(11);
+      expect((await ownerApi.get('/support/access').expect(200)).body.pending).toBeNull();
+      await connect(late).expect(403);
+
+      const code = await ask();
+      await age(9);
+      expect((await ownerApi.get('/support/access').expect(200)).body.pending).toMatchObject({ minutes: 60 });
+      const view = (await connect(code).expect(200)).body;
+      const mins = (Date.parse(view.expiresAt) - Date.now()) / 60_000;
+      expect(mins).toBeGreaterThan(59);
+      expect(mins).toBeLessThanOrEqual(60);
+      await ownerApi.post('/support/access/revoke').expect(200);
     });
 
     it('neden ister, süreli jeton verir', async () => {

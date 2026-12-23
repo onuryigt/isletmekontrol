@@ -1,0 +1,14 @@
+KIRMIZI TEST (çalıştırılmaz): Excel ile 5.000 ürün kaydedilemiyor.
+
+importProducts() 5.000 satıra izin verir ama kaydı Prisma'nın varsayılan 5 saniyelik işleminde
+satır satır yazar (src/pos/catalog-import.service.ts, this.db.run çağrısında timeoutMs yok).
+Ölçüm: 2.000 satır 3,7 sn, 3.000 satır 5,2 sn, 4.000 ve 5.000 satır 500 (P2028, hiçbir satır yazılmaz).
+Düzeltilince aşağıdaki test pos-catalog-import.e2e-spec.ts içine alınır.
+
+  it('5.000 satırlık dosya kaydedilir', async () => {
+    const rows = Array.from({ length: 5_000 }, (_, i) => ({ row: i + 2, category: 'Toplu', name: `Toplu ürün ${i + 1}`, price: '10,50' }));
+    const res = await api(B, B).post('/pos/menu/items-import').send({ businessId: B.businessId, dryRun: false, rows }).expect(200);
+    expect(res.body.created).toBe(5_000);
+    const items = (await api(B, B).get('/pos/menu').query({ businessId: B.businessId }).expect(200)).body.items;
+    expect(items.find((i: any) => i.name === 'Toplu ürün 5000').price).toBe(1_050);
+  });

@@ -40,14 +40,19 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     seller = await invite('Deneme Satış', [{ branchId: a.branchId }], 'Satıcı Bir');
     manager = await invite('Şube Müdürü', [{ branchId: a.branchId }], 'Yönetici Bir');
     await db.query('UPDATE users SET phone=$1 WHERE id=(SELECT user_id FROM memberships WHERE id=$2)', ['900000000001', manager.membershipId]);
-    for (const p of [seller, manager]) await api(a).put('/pos/staff/' + p.membershipId + '/pin').send({ pin: '2864' }).expect(200);
+    for (const [p, pin] of [[seller, '5829'], [manager, '2864']] as const) await api(a).put('/pos/staff/' + p.membershipId + '/pin').send({ pin }).expect(200);
     device = await pairedTerminal(a, a.branchId);
-    sellerToken = await login(device.deviceToken, seller.membershipId, '2864');
+    sellerToken = await login(device.deviceToken, seller.membershipId, '5829');
     managerToken = await login(device.deviceToken, manager.membershipId, '2864');
     item = (await api(a).post('/pos/menu/items').send({ businessId: a.businessId, name: 'Deneme Ürün', price: 2000, taxRateBp: 1000 }).expect(201)).body.id;
     await api(a).put(settings()).send(policy()).expect(200);
   });
-  afterAll(async () => { await db?.end(); await app?.close(); });
+  afterAll(async () => {
+    await db?.end();
+    // Yarıda bırakılan canlı akıştan sonra fetch hiç istek göndermediği bir bağlantı açık bırakabiliyor; kapanış onu beklerdi.
+    app?.getHttpServer().closeAllConnections();
+    await app?.close();
+  });
 
   async function prepare(waste = false) {
     const open = await pos().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200);
@@ -270,6 +275,55 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     await pos().post(endpoint + '/' + id + '/withdraw').expect(200);
     await decide(id).expect(409);
     expect((await lookup(id)).decision).toBe('WITHDRAWN');
+  });
+
+  it('isteyen sonradan onay yetkisi alsa da kendi uzaktan talebini onaylayamaz', async () => {
+    const { id } = await prepare();
+    expect((await lookup(id)).recipients).toEqual([manager.membershipId]);
+    const override = '/members/' + seller.membershipId + '/permission-overrides/POS_APPROVE';
+    await api(a).put(override).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    try {
+      await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: manager.membershipId }, { membershipId: seller.membershipId }] }).expect(200);
+      // Alıcılara girse bile: yetkisi ve onaycı seçimi tamken tek engel talebin kendisinin olmasıdır.
+      await db.query('UPDATE pos_approval_requests SET recipients=array_append(recipients,$2) WHERE id=$1', [id, seller.membershipId]);
+      const seen = async (p: Person) => (await api(p).get('/pos/approvals').expect(200)).body.rows.find((r: { id: string }) => r.id === id);
+      expect(await seen(seller)).toMatchObject({ own: true, canDecide: false });
+      const own = await api(seller).post('/pos/approvals/' + id + '/decision').send({ decision: 'APPROVED' }).expect(403);
+      expect(own.body.code).toBe('not_approver');
+      expect(await lookup(id)).toMatchObject({ decision: 'PENDING', result: null });
+      expect(await seen(manager)).toMatchObject({ own: false, canDecide: true });
+      await decide(id).expect(200);
+      expect(await lookup(id)).toMatchObject({ decision: 'APPROVED', result: 'APPLIED', decided_by: manager.membershipId });
+    } finally {
+      await api(a).put(settings()).send(policy()).expect(200);
+      await api(a).delete(override).expect(200);
+    }
+  });
+
+  it('panel listesinin canlı akışı şubedeki yeni talebi ve talebin geri çekilmesini haber verir', async () => {
+    const { id } = await prepare();
+    const controller = new AbortController();
+    try {
+      const stream = await fetch((await app.getUrl()) + '/pos/approvals/stream', { signal: controller.signal,
+        headers: { Authorization: 'Bearer ' + manager.token, 'X-Account-Id': a.accountId } });
+      expect(stream.status).toBe(200);
+      const reader = stream.body!.getReader();
+      let data = '';
+      const until = async (text: string) => { while (!data.includes(text)) { const c = await reader.read(); if (c.done) break; data += new TextDecoder().decode(c.value); } };
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      try {
+        await until('event: hello');
+        expect(data).not.toContain('event: approval');
+        // Geri çekme adisyona dokunmaz: akışa düşen yalnız talebin kendi olayıdır.
+        await pos().post(endpoint + '/' + id + '/withdraw').expect(200);
+        await until('event: approval');
+        expect(data).toContain('event: approval');
+        data = '';
+        await prepare();
+        await until('event: approval');
+        expect(data).toContain('event: approval');
+      } finally { clearTimeout(timeout); }
+    } finally { controller.abort(); }
   });
 
   it('zayide not zorunlu, ret gerekçesi ve kanal kayda girer', async () => {

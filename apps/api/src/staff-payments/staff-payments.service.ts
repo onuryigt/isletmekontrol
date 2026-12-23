@@ -23,6 +23,7 @@ import { Prisma, StaffLedgerEntry } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { detectDocument, maxDocumentBytes } from '../finance/finance-document-storage';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -467,12 +468,20 @@ export class StaffPaymentsService {
     if (!parseDay(dto.entryDate)) throw new BadRequestException('Tarih geçersiz.');
     const period = this.period(dto.periodStart, dto.periodEnd);
     const payment = dto.kind === 'PAYMENT';
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['staff-payment'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const m = await this.person(tx, access, PAYROLL_MANAGE, dto.membershipId);
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.staffLedgerEntry.findUnique({ where: { id: request.id } });
+        if (!old || old.deletedAt) return requestReused();
+        const bank = await this.bankExtras(tx, [old]);
+        return { ...this.view(old, m.user.fullName, (await this.docsOf(tx, [old.id])).get(old.id) ?? [], true, { name: old.bankAccountId ? (bank.names.get(old.bankAccountId) ?? null) : null, lineId: bank.lines.get(old.id) ?? null }), duplicate: true };
+      }
       const name = await this.actorName(tx, access);
       const bankAccountId = await this.bankAccountFor(tx, access, dto.bankAccountId, dto.kind, payment ? (dto.method ?? null) : null);
       const row = await tx.staffLedgerEntry.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           membershipId: dto.membershipId,
           kind: dto.kind,
@@ -494,10 +503,11 @@ export class StaffPaymentsService {
         entityType: 'STAFF_PAYMENT',
         entityId: row.id,
         meta: { membershipId: dto.membershipId, member: m.user.fullName, kind: dto.kind, category: dto.category, entryDate: dto.entryDate, bankAccountId },
+        request,
       });
       const bx = await this.bankExtras(tx, [row]);
       return this.view(row, m.user.fullName, [], true, { name: bankAccountId ? (bx.names.get(bankAccountId) ?? null) : null, lineId: null });
-    });
+    }));
   }
 
   private async load(tx: Tx, id: string) {

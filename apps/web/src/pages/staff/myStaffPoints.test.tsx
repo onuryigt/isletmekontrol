@@ -68,6 +68,20 @@ describe('Puanım (/m/puanim)', () => {
     expect(within(history).getByText('Puan yüklendi')).toBeInTheDocument();
   });
 
+  it.each([
+    ['tek hak', { freeItemLeft: 1, drinkUsed: false }, 'Bugün bir adet ücretsiz', 'Alabilirsiniz'],
+    ['birden çok hak', { freeItemLeft: 3, drinkUsed: false }, 'Bugün 3 adet ücretsiz', 'Alabilirsiniz'],
+    ['hak bitti', { freeItemLeft: 0, drinkUsed: true }, '70 puan · Günlük hak kullanıldı', '30 puan eksik'],
+  ])('günlük ücretsiz hak ürünün satırında yazar: %s', async (_, wallet, text, chip) => {
+    renderApp('/m/puanim', { ...signedIn, routes: { ...signedInRoutes(seller()), 'GET /me/staff-points': my({ drinkItemId: 'i2', ...wallet }) } });
+    const list = await screen.findByRole('list', { name: 'Puanla alınabilen ürünler' });
+    // Puanı yetmese de hakkı varken alabilir.
+    const free = within(list).getByRole('listitem', { name: 'Cheesecake' });
+    expect(within(free).getByText(text)).toBeVisible();
+    expect(within(free).getByText(chip)).toBeVisible();
+    expect(within(list).getByRole('listitem', { name: 'Filtre kahve' })).toHaveTextContent('30 puan');
+  });
+
   it('personel puanı tanımlı değilse açıklayıcı boş durum', async () => {
     renderApp('/m/puanim', { ...signedIn, routes: { ...signedInRoutes(seller()), 'GET /me/staff-points': my({ business: null, businesses: [], items: [], transactions: [] }) } });
     expect(await screen.findByText('Personel puanı tanımlı değil')).toBeInTheDocument();

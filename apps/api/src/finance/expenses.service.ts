@@ -6,6 +6,7 @@ import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
@@ -28,6 +29,7 @@ import { detectDocument, FinanceDocumentStorage, maxDocumentBytes } from './fina
 import { CreateExpenseDto, ExpenseListQueryDto, UpdateExpenseDto } from './finance.dto';
 import { expenseTagFits, LEDGER_READERS, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
 import { tmsg } from '../i18n/msg';
+import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { t, type Lang } from '../i18n/dictionary';
 
 export interface UploadedDocument {
@@ -227,8 +229,15 @@ export class ExpensesService {
    */
   create(access: Access, dto: CreateExpenseDto) {
     requireAny(access, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['expense'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT'], { active: true });
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.expense.findUnique({ where: { id: request.id }, include: EXPENSE_INCLUDE });
+        if (!old || old.deletedAt) return requestReused();
+        const ids = [old.id];
+        return { ...this.view(old, await documentsOf(tx, 'EXPENSE', ids), access.coversBranch('FINANCE_MANAGE', branch), (await tagsOf(tx, 'EXPENSE', ids)).get(old.id) ?? []), duplicate: true };
+      }
       const day = mustDay(dto.businessDate);
       const today = businessToday(branch, this.now());
       if (day > today) throw new BadRequestException('İleri tarihli gider girilemez. Beklenen ödemeler için sabit maliyet tanımlayın.');
@@ -250,6 +259,7 @@ export class ExpensesService {
       if (dto.tagIds?.length && !manager) throw new ForbiddenException('Etiket takmak için gider yönetme yetkisi gerekir.');
       const row = await tx.expense.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           businessId: branch.businessId,
           branchId: branch.id,
@@ -271,11 +281,12 @@ export class ExpensesService {
         entityType: 'EXPENSE',
         entityId: row.id,
         meta: { branchName: branch.name, businessDate: day, category: category.name, amount: dto.amount, paymentMethod: dto.paymentMethod },
+        request,
       });
       await setTags(tx, access.accountId, branch.businessId, 'EXPENSE', row.id, dto.tagIds, expenseTagFits);
       const tags = dto.tagIds?.length ? await tagsOf(tx, 'EXPENSE', [row.id]) : new Map<string, TagView[]>();
       return this.view(row, new Map(), manager, tags.get(row.id) ?? []);
-    });
+    }));
   }
 
   /** Bu gideri değiştirebilir ya da silebilir mi? */
@@ -313,6 +324,8 @@ export class ExpensesService {
       if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli gider girilemez.');
       // Kasadan ödenen gider, eski ve yeni gününün onaylı kapanışını bozamaz.
       const moneyChanged = dto.amount !== undefined && dto.amount !== e.amount;
+      const moved = day !== oldDay || method !== e.paymentMethod;
+      if (e.paymentMethod === 'CASH_REGISTER' && (moneyChanged || moved)) await assertExpenseTillOpen(tx, e);
       if (e.paymentMethod === 'CASH_REGISTER' && (moneyChanged || day !== oldDay || method !== 'CASH_REGISTER')) await assertCashDayOpen(tx, e.branchId, oldDay);
       if (method === 'CASH_REGISTER' && (moneyChanged || day !== oldDay || e.paymentMethod !== 'CASH_REGISTER')) await assertCashDayOpen(tx, e.branchId, day);
       let categoryId = e.categoryId;
@@ -367,7 +380,10 @@ export class ExpensesService {
       await this.assertCanChange(tx, access, e);
       if (e.occurrence) throw new ConflictException('Bu gider bir sabit maliyet ödemesinden oluştu. Silmek için sabit maliyetler sayfasında ödemeyi geri alın.');
       await assertPeriodOpen(tx, e.businessId, dayOf(e.businessDate));
-      if (e.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
+      if (e.paymentMethod === 'CASH_REGISTER') {
+        await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
+        await assertExpenseTillOpen(tx, e);
+      }
       const name = await actorName(tx, access);
       await tx.expense.update({ where: { id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: name } });
       await audit(tx, access, {

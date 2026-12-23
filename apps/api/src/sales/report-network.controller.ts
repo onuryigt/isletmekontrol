@@ -20,6 +20,7 @@ import { requireBranches } from '../accounts/business-model';
 import { audit } from '../audit/audit';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { ALL_TIME, rateOnDay, rateToBp } from './network-reports';
 import { SalesReportSettingsController, SalesReportSettingsService } from './sales-report-settings';
 import { tmsg } from '../i18n/msg';
@@ -87,6 +88,11 @@ export class CreateChannelSettlementDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional()
+  @IsUUID()
+  clientRequestId?: string | null;
 }
 
 export class ChannelSettlementQueryDto {
@@ -237,13 +243,19 @@ export class ReportNetworkService {
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw new BadRequestException('Dönem tarihi geçersiz.');
     if (from > to) throw new BadRequestException('Dönem başı, dönem sonundan sonra olamaz.');
     if (to.getTime() - from.getTime() > 92 * 86_400_000) throw new BadRequestException('Bir hakediş kaydı en çok 92 günü kapsayabilir.');
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['channel-settlement'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await tx.branch.findUnique({ where: { id: dto.branchId }, select: { id: true, businessId: true, name: true, archivedAt: true } });
       if (!branch || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch('SALES_MANAGE', { id: branch.id, businessId: branch.businessId })) throw new ForbiddenException('Bu şubenin hakedişini giremezsiniz.');
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = (await tx.channelSettlement.findUnique({ where: { id: request.id }, select: { id: true } })) ?? requestReused();
+        return { id: old.id, duplicate: true };
+      }
       const me = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
       const row = await tx.channelSettlement.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           branchId: branch.id,
           platform,
@@ -262,9 +274,10 @@ export class ReportNetworkService {
         entityType: 'BRANCH',
         entityId: branch.id,
         meta: { branch: branch.name, platform, from: dto.periodFrom, to: dto.periodTo, payout: dto.payoutAmount },
+        request,
       });
       return { id: row.id };
-    });
+    }));
   }
 
   removeSettlement(access: Access, id: string) {

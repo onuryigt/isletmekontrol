@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 import type { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { unfinishedDays } from '../pos/drawer/days';
 import { branchPolicy, expandBlocked } from './branch-policy';
 import { loadModuleState } from './module-state';
 import { MODULE_KEYS, type ModuleKey } from './modules';
@@ -37,14 +38,15 @@ type Item = {
 async function openOperations(tx: Tx, accountId: string, ids: string[]) {
   if (!ids.length) return new Set<string>();
   const where = { accountId, branchId: { in: ids } };
-  const [tickets, deliveries, drawers] = await Promise.all([
+  const [tickets, deliveries, drawers, days] = await Promise.all([
     tx.posTicket.groupBy({ by: ['branchId'], where: { ...where, status: 'OPEN' } }),
     tx.posDelivery.groupBy({
       by: ['branchId'], where: { ...where, status: { notIn: ['DELIVERED', 'FAILED', 'CANCELLED', 'REJECTED'] } },
     }),
     tx.posDrawerSession.groupBy({ by: ['branchId'], where: { ...where, closedAt: null } }),
+    unfinishedDays(tx, accountId, ids),
   ]);
-  return new Set([...tickets, ...deliveries, ...drawers].map(row => row.branchId));
+  return new Set([...tickets, ...deliveries, ...drawers, ...days].map(row => row.branchId));
 }
 
 export async function branchBatch(tx: Tx, access: Access, dto: PreviewBranchBatch | ApplyBranchBatch) {

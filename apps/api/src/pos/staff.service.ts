@@ -1,25 +1,28 @@
 /**
  * Personel PIN'i ve terminalde giriş (POS-1).
  *
- * PIN'i yönetici (POS_MANAGE, kişinin satış yaptığı şubeyi kapsamalı) ya da
- * kişinin kendisi (POS_SELL) belirler. Terminalde şubede POS_SELL yetkisi
+ * PIN'i yönetici (POS_MANAGE; kural `pin-rights`tadır) ya da kişinin kendisi
+ * (POS_SELL) belirler. Terminalde şubede POS_SELL yetkisi
  * olan ve PIN'i bulunan kişiler listelenir; kişi adına dokunup PIN'ini girer.
  * 5 hatalı denemede PIN 15 dakika kilitlenir; yöneticinin PIN'i yenilemesi
- * kilidi açar.
+ * kilidi açar. PIN'in şube içinde tek olması ve üretilmesi `pin-assign`dedir.
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { hashPassword, verifyPassword } from '../auth/password';
+import { verifyPassword } from '../auth/password';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
-import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
+import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
+import { assignPin, lockAccountPins } from './pin-assign';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
+import { runPinTx } from './pin-queue';
+import { pinRight } from './pin-rights';
 import { sha256, type TerminalCtx } from './pos-auth.service';
 import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
@@ -39,11 +42,6 @@ const directLocked = (until: Date) =>
     HttpStatus.LOCKED,
   );
 
-function assertPin(pin: string) {
-  const problem = pinProblem(pin);
-  if (problem) throw new BadRequestException({ statusCode: 400, code: 'POS_PIN_WEAK', message: problem });
-}
-
 @Injectable()
 export class PosStaffService {
   constructor(private readonly db: PrismaService) {}
@@ -56,6 +54,7 @@ export class PosStaffService {
       const members = (await membersWithAccess(tx, access.accountId)).filter((m) => m.access.coversBranch(SELL, branch));
       const pins = await tx.posStaffPin.findMany({ where: { membershipId: { in: members.map((m) => m.membershipId) } } });
       const pinOf = new Map(pins.map((p) => [p.membershipId, p]));
+      const branches = await this.openBranches(tx);
       const now = Date.now();
       return members
         .map((m) => {
@@ -70,30 +69,48 @@ export class PosStaffService {
             setByName: p?.setByName ?? null,
             pinSetAt: p?.updatedAt ?? null,
             lastUsedAt: p?.lastUsedAt ?? null,
+            /** Bakan kişi bu PIN'i belirleyebilir, yenileyebilir ve kaldırabilir mi? */
+            canManage: pinRight(access, m, branches) === 'OK',
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
     });
   }
 
-  private async writePin(tx: Tx, accountId: string, membershipId: string, pin: string, setByName: string) {
-    assertPin(pin);
-    const pinHash = await hashPassword(pin);
-    await tx.posStaffPin.upsert({
-      where: { membershipId },
-      create: { accountId, membershipId, pinHash, setByName, pinLength: pin.length },
-      update: { pinHash, setByName, failedAttempts: 0, lockedUntil: null, pinLength: pin.length },
-    });
+  /**
+   * Panel: yönetici kişinin PIN'ini belirler ya da yeniler (kilidi açar, eski
+   * oturumlar düşer). Sistemin ürettiği PIN yalnız bu yanıtta bir kez döner.
+   */
+  async setPin(access: Access, membershipId: string, dto: { pin?: string; generate?: boolean }) {
+    const generate = dto.generate === true;
+    const typed = dto.pin ?? undefined;
+    if (generate === (typed !== undefined)) throw new BadRequestException({ statusCode: 400, code: 'POS_PIN_INPUT', message: tmsg('PIN yazın ya da sistemin üretmesini seçin.') });
+    const pin = await this.givePin(access, membershipId, typed);
+    return { ok: true, pin: generate ? pin : null };
   }
 
-  /** Panel: yönetici kişinin PIN'ini belirler ya da yeniler (kilidi açar, eski oturumlar düşer). */
-  setPin(access: Access, membershipId: string, pin: string) {
-    return this.db.run(access, async (tx) => {
-      await this.assertManages(tx, access, membershipId);
-      await this.writePin(tx, access.accountId, membershipId, pin, await actorName(tx, access));
-      await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: membershipId });
-      return { ok: true };
+  private async givePin(access: Access, membershipId: string, pin: string | undefined, own = false): Promise<string> {
+    const self = membershipId === access.membershipId;
+    const r = await runPinTx(this.db, access, async (tx) => {
+      // Yetki kilitten sonra okunur: o sırada rolü değişen kişiye eski yetkisine göre PIN verilmez.
+      await lockAccountPins(tx, access.accountId);
+      if (!own) await this.assertManages(tx, access, membershipId);
+      const given = await assignPin(tx, {
+        accountId: access.accountId,
+        membershipId,
+        pin,
+        actorUserId: access.userId,
+        setByName: await actorName(tx, access),
+        temporary: !self || pin === undefined,
+        self: own,
+      });
+      if (given instanceof Error) return given;
+      await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: membershipId, meta: { ...(self ? { self: true } : {}), ...(pin === undefined ? { generated: true } : {}) } });
+      return given;
     });
+    // Kullanılan PIN'in denetim kaydı kalsın diye hata işlem bittikten sonra atılır.
+    if (r instanceof Error) throw r;
+    return r.pin;
   }
 
   clearPin(access: Access, membershipId: string) {
@@ -114,25 +131,24 @@ export class PosStaffService {
     });
   }
 
-  setMyPin(access: Access, pin: string) {
+  async setMyPin(access: Access, pin: string) {
     if (!access.has(SELL)) throw new ForbiddenException('Satış ekranı yetkiniz yok.');
-    return this.db.run(access, async (tx) => {
-      await this.writePin(tx, access.accountId, access.membershipId, pin, await actorName(tx, access));
-      await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: access.membershipId, meta: { self: true } });
-      return { ok: true };
-    });
+    await this.givePin(access, access.membershipId, pin, true);
+    return { ok: true };
   }
 
-  /** Yönetici, kişinin satış yaptığı şubelerden en az birini POS_MANAGE ile kapsamalı. */
+  private openBranches(tx: Tx) {
+    return tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true } });
+  }
+
   private async assertManages(tx: Tx, access: Access, membershipId: string) {
     const [m] = await membersWithAccess(tx, access.accountId, { ids: [membershipId] });
     if (!m) throw new NotFoundException('Kişi bulunamadı ya da pasif.');
-    if (m.membershipId === access.membershipId && access.has(SELL)) return;
-    const branches = await tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true } });
-    const ok = branches.some((b) => m.access.coversBranch(SELL, b) && access.coversBranch(MANAGE, b));
-    if (!ok) {
-      if (!branches.some((b) => m.access.coversBranch(SELL, b))) throw new BadRequestException('Bu kişinin satış ekranı yetkisi yok. Önce rolüne "Satış ekranında satış yap" iznini verin.');
-      throw new ForbiddenException('Bu kişinin PIN\'ini yönetme yetkiniz yok.');
+    const right = pinRight(access, m, await this.openBranches(tx));
+    if (right === 'NOT_SELLER') throw new BadRequestException('Bu kişinin satış ekranı yetkisi yok. Önce rolüne "Satış ekranında satış yap" iznini verin.');
+    if (right === 'NOT_COVERED') throw new ForbiddenException('Bu kişinin PIN\'ini yönetme yetkiniz yok.');
+    if (right === 'WIDER_RIGHTS') {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_PIN_WIDER_RIGHTS', message: 'Bu kişinin yetkileri sizinkinden geniş. PIN\'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.' });
     }
   }
 
@@ -210,9 +226,10 @@ export class PosStaffService {
       const checks = await Promise.all(candidates.map(async (p) => ((await verifyPassword(pin, p.pinHash)) ? p : null)));
       let hits = checks.filter((p): p is NonNullable<typeof p> => !!p);
       if (hits.length === 1) {
-        // Karşılaştırma sürerken kişi adla denemelerde kilitlenmiş ya da PIN'i değişmiş olabilir.
+        // Karşılaştırma sürerken kişi adla denemelerde kilitlenmiş, PIN'i değişmiş ya da kendisi pasif yapılmış olabilir.
         const cur = await lockPin(tx, hits[0].membershipId);
-        hits = cur && cur.pinHash === hits[0].pinHash && !pinLockedUntil(cur, now) ? [cur] : [];
+        const [m] = cur ? await membersWithAccess(tx, ctx.accountId, { ids: [cur.membershipId] }) : [];
+        hits = cur && m?.access.coversBranch(SELL, branch) && cur.pinHash === hits[0].pinHash && !pinLockedUntil(cur, now) ? [cur] : [];
       }
       if (!hits.length) {
         const fails = (term?.directPinFails ?? 0) + 1;

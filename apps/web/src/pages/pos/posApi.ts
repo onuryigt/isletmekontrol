@@ -186,7 +186,9 @@ export function createPosApi(deps: PosApiDeps) {
     createAccount: (body: { name: string; surname: string; phone: string }) => api.post<unknown>('/pos/accounts', body, staff()),
     topUp: (id: string, amount: number) => api.post<{ id: string; qr: string; amount: number; status: string }>('/pos/accounts/' + encodeURIComponent(id) + '/top-up', { amount }, staff()),
     topUpStatus: (id: string) => api.get<{ status: string }>('/pos/balance-requests/' + encodeURIComponent(id), staff()),
-    collect: (id: string, body: { amount: number; discount?: number; method: string; note?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
+    /** Yanıtı kaybolan cari tahsilat yazıldı mı (yalnız okur). */
+    collectionResult: (requestId: string) => api.get<{ recorded: boolean; sessionId?: string | null }>(`/pos/accounts/requests/${encodeURIComponent(requestId)}`, staff()),
+    collect: (id: string, body: { amount: number; discount?: number; method: string; note?: string; clientRequestId?: string; sessionId?: string }) => api.post<unknown>(`/pos/accounts/${encodeURIComponent(id)}/collect`, body, staff()),
     loyaltyQuote: (ticketId: string) => api.get<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/loyalty`, staff()),
     staffEligible: (ticketId: string) => api.get<unknown>(`/pos/staff-points/eligible?ticketId=${encodeURIComponent(ticketId)}`, staff()),
     staffPurchase: (ticketId: string, lines: { lineId: string; quantity?: number }[]) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(ticketId)}/staff-purchase`, { lines }, staff()),

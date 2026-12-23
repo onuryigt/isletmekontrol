@@ -263,6 +263,8 @@ export function paymentFixBlocker(d: {
  */
 export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: string, dto: PaymentFixDto) {
   if (!canFixPayment(access, s)) throw new ForbiddenException('Ödeme düzeltme yetkiniz yok.');
+  // Vardiya kapanışı ve teslimle aynı sıra: önce şube kilidi, sonra sipariş satırı. Aşağıda okunan vardiya işlem bitene dek kapanamaz.
+  await settings(tx, s, true);
   await tx.$queryRaw`SELECT id FROM pos_deliveries WHERE account_id = ${s.accountId}::uuid AND branch_id = ${s.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
   const d = await tx.posDelivery.findFirst({ where: { branchId: s.branchId, id }, include: { ticket: { select: { id: true, number: true, status: true, total: true, saleId: true, businessDate: true, refundedTotal: true } }, shift: { select: { closedAt: true } } } });
   if (!d) throw new NotFoundException('Sipariş bulunamadı.');
@@ -289,7 +291,7 @@ export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: str
   }
   if (d.shiftId && d.shift && !d.shift.closedAt) {
     const delta = (to === 'CASH' ? p.amount : 0) - (from === 'CASH' ? p.amount : 0);
-    if (delta) await tx.posCourierShift.update({ where: { id: d.shiftId, branchId: s.branchId }, data: { cash: { increment: delta } } });
+    if (delta) await tx.posCourierShift.update({ where: { id: d.shiftId, branchId: s.branchId, closedAt: null }, data: { cash: { increment: delta } } });
   }
   await tx.posDelivery.update({ where: { id: d.id }, data: { paymentChannel: to, collected: true } });
   await audit(tx, access, {

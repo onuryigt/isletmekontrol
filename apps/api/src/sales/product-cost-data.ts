@@ -168,6 +168,8 @@ interface PartRow {
   day: string;
   treat: boolean;
   is_return: boolean;
+  /** Kasadaki iadenin stoğa dönüp dönmediği; başka satırlarda boş. */
+  restocked: boolean | null;
   taxed: boolean;
   companions: number[] | null;
   lines: number;
@@ -204,18 +206,21 @@ export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: stri
         JOIN sale_items o ON r.rule ? o.product_key
         WHERE o.account_id = s.account_id AND o.sale_id = s.id) END`
     : sql`NULL::int[]`;
+  // Kasadaki iadede kasiyerin seçimi geçerlidir (stoğa alınmayan kalem 0 adettir); ayar kapalıyken atlanmış eski iade dönmemiştir.
+  const restocked = sql`CASE WHEN s.type = 'RETURN' AND EXISTS (SELECT 1 FROM sales_sources o WHERE o.account_id = s.account_id AND o.id = s.source_id AND o.kind = 'POS')
+    THEN NOT EXISTS (SELECT 1 FROM stock_sale_syncs y WHERE y.sale_id = s.id AND y.status = 'SKIPPED') END`;
   // Metinler bayt sırasıyla gruplanır (COLLATE "C"): bir yıllık satışta dil kurallı sıralama saniyeler ekliyor.
   const bytes = (x: Sql) => sql`(${x}) COLLATE "C"`;
   const rows = await tx.$queryRaw<PartRow[]>(sql`
-    SELECT x.label, x.business_id::text AS business_id, x.product_key, MAX(x.name) AS name, UPPER(BTRIM(x.currency)) AS currency, x.day::text AS day, x.treat, x.is_return, x.taxed, x.companions,
+    SELECT x.label, x.business_id::text AS business_id, x.product_key, MAX(x.name) AS name, UPPER(BTRIM(x.currency)) AS currency, x.day::text AS day, x.treat, x.is_return, x.restocked, x.taxed, x.companions,
       COUNT(*)::int AS lines, SUM(x.quantity)::float8 AS quantity, SUM(x.revenue)::float8 AS revenue, SUM(x.base)::float8 AS base
     FROM (
-      SELECT ${bytes(q.label)} AS label, s.business_id, ${bytes(sql`s.currency`)} AS currency, s.business_date AS day, ${bytes(sql`i.product_key`)} AS product_key, i.name, i.treat, s.type = 'RETURN' AS is_return, i.tax_rate_bp IS NOT NULL AS taxed,
+      SELECT ${bytes(q.label)} AS label, s.business_id, ${bytes(sql`s.currency`)} AS currency, s.business_date AS day, ${bytes(sql`i.product_key`)} AS product_key, i.name, i.treat, s.type = 'RETURN' AS is_return, ${restocked} AS restocked, i.tax_rate_bp IS NOT NULL AS taxed,
         ${companions} AS companions, i.quantity, ${q.revenue} AS revenue, ${q.base} AS base
       ${q.from} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id ${q.join ?? Prisma.empty}
       WHERE ${q.sales} AND ${q.items} AND NOT i.non_revenue
     ) x
-    GROUP BY x.day, x.product_key, x.companions, x.label, x.business_id, x.currency, x.treat, x.is_return, x.taxed, CASE WHEN x.product_key IS NULL THEN x.name END`);
+    GROUP BY x.day, x.product_key, x.companions, x.label, x.business_id, x.currency, x.treat, x.is_return, x.restocked, x.taxed, CASE WHEN x.product_key IS NULL THEN x.name END`);
 
   const soldKeys = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -240,7 +245,7 @@ export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: stri
       : costs.get(r.business_id)!.of(r.product_key, rule?.first ? found.slice(0, 1) : found, r.day);
     return {
       label: r.label, businessId: r.business_id, productKey: r.product_key, name: r.name, treat: r.treat, isReturn: r.is_return, taxed: r.taxed,
-      lines: Number(r.lines), quantity: Number(r.quantity), revenue: Number(r.revenue), base: Number(r.base), unit, restock: restock.has(r.business_id),
+      lines: Number(r.lines), quantity: Number(r.quantity), revenue: Number(r.revenue), base: Number(r.base), unit, restock: r.restocked ?? restock.has(r.business_id),
     };
   });
 }

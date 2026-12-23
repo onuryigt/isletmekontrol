@@ -73,12 +73,41 @@ aşamaların (POS-2 …) dayanacağı parçaları anlatır.
 - **Demo.** `demo/demo-pos.ts`: modülü açar, demo satışlarındaki ürünleri
   kategori kategori kataloğa alır, her şubeye bir terminal ekler.
 
+## Kim kimin PIN'ini yönetir
+
+PIN'i bilen kişi kasada o kişinin adına oturum açar. PIN belirlemek, üretmek ve
+kaldırmak (`PUT/DELETE /pos/staff/:membershipId/pin`) bu yüzden şu kurala bağlıdır
+(`src/pos/pin-rights.ts`):
+
+- Kişi kendi PIN'ini her zaman yönetir.
+- Hesap sahibinin PIN'ini yalnız hesap sahibi yönetir.
+- Diğerlerinde yetkili, kişinin satış yaptığı en az bir şubede `POS_MANAGE`
+  taşır **ve** kişinin bütün izinlerine en az aynı genişlikte sahiptir. Kişiye
+  özel istisnalar iki tarafta da sayılır. "Kendisi" kapsamındaki izinler
+  (kendi mesaisi, izni, primi) başkasına yetki vermediği için sayılmaz.
+- Kişi `POS_MANAGE` ya da `POS_APPROVE` taşıyorsa yetkili de bu izni onun
+  taşıdığı bütün açık şubelerde taşımalıdır. Bu izni olmayan kasiyer ve garson birden
+  çok şubede çalışsa da her şubesinin müdürü PIN'ini yönetir.
+
+Aynı şubedeki hazır roller:
+
+| Yetkili | Personel (kasiyer, garson, kurye) | Vardiya Sorumlusu | Şube Müdürü | İşletme Yöneticisi | Hesap Sahibi |
+| --- | --- | --- | --- | --- | --- |
+| Şube Müdürü | evet | evet | aynı şubelerdeyse evet, daha çok şubedeyse hayır | hayır | hayır |
+| İşletme Yöneticisi | evet | evet | evet | aynı işletmelerdeyse evet | hayır |
+| Hesap Sahibi | evet | evet | evet | evet | evet |
+
+Denetçi satış yapmaz, PIN'i olmaz. Yalnız PIN'le çalışan kasa personelinin
+taşıyabildiği izinler sınırlıdır; şube müdürü hepsini yönetir. Yetki yetmezse
+403 `POS_PIN_WIDER_RIGHTS` döner. `GET /pos/staff` satırında ve
+`GET /pos/staff/:id/pin-status` yanıtında `canManage` aynı kuralı söyler.
+
 ## API
 
 | Uç | Kim | Ne |
 | --- | --- | --- |
 | `GET/POST /pos/terminals`, `POST /pos/terminals/pair-here`, `PATCH/DELETE /pos/terminals/:id`, `POST /pos/terminals/:id/pairing-code` | POS_MANAGE (şube) | Terminaller |
-| `GET /pos/staff?branchId`, `PUT/DELETE /pos/staff/:membershipId/pin` | POS_MANAGE (şube) | Personel PIN'leri |
+| `GET /pos/staff?branchId`, `PUT/DELETE /pos/staff/:membershipId/pin` | POS_MANAGE (şube) | Personel PIN'leri; listede kişi başına `canManage` |
 | `GET/PUT /pos/me/pin` | POS_SELL | Kendi PIN'i |
 | `GET /pos/menu`, `GET /pos/menu/link-options`, `POST /pos/menu/categories`, `PATCH /pos/menu/categories/:id`, `PUT /pos/menu/categories/order`, `POST /pos/menu/items`, `PATCH /pos/menu/items/:id`, `PUT /pos/menu/items/order`, `POST /pos/menu/import` | POS_MANAGE (işletme) | Katalog |
 | `PUT /pos/menu/items/:id/branches/:branchId` | POS_MANAGE (şube) | Şube fiyatı ve satış durumu |

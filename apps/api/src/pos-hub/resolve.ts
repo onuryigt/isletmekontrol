@@ -107,7 +107,7 @@ export async function discover(tx: Tx, scope: Scope, opts: { full?: boolean } = 
     )
     INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, updated_at)
     SELECT gen_random_uuid(), ${scope.accountId}::uuid, ${scope.sourceId}::uuid, kind, key, left(COALESCE(NULLIF(btrim(label), ''), key), 200), n, now()
-      FROM found
+      FROM found ORDER BY kind, key COLLATE "C"
     ON CONFLICT (source_id, kind, external_key) DO UPDATE SET ${seen}, last_seen_at = now()
     RETURNING id, kind, external_key, external_label, (xmax = 0) AS inserted
   `);

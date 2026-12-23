@@ -483,6 +483,31 @@ describe('faturalar', () => {
     await waitFor(() => expect(api.find('POST', '/finance/invoices/i1/submit')).toHaveLength(1));
   });
 
+  it('tam sayfa belge: sayfa yanıt gelmeden kapanırsa geri yüklenen taslak aynı istek kimliğiyle gider', async () => {
+    const user = userEvent.setup();
+    const routes = {
+      ...baseRoutes(ledgerAccess()),
+      'POST /finance/invoices': (r: FakeRequest) => reply(201, detail({ id: 'i9', status: 'DRAFT', statusLabel: 'Taslak', ...(r.body as object) })),
+      'GET /finance/invoices/i9': detail({ id: 'i9', status: 'DRAFT', statusLabel: 'Taslak' }),
+    };
+    const page = '/panel/finans/faturalar/yeni?tur=alis';
+    const first = renderApp(page, { ...signedIn, routes: { ...routes, 'POST /finance/invoices': () => new Promise(() => {}) } });
+    await user.click(await screen.findByRole('combobox', { name: /Belge türü/ }));
+    await user.click(await screen.findByRole('option', { name: 'Ödeme' }));
+    await user.click(screen.getByRole('combobox', { name: /Tedarikçi/ }));
+    await user.click(await screen.findByRole('option', { name: 'Toptancı Ahmet' }));
+    await user.type(screen.getByLabelText(/^Tutar/), '55,5');
+    await user.click(screen.getByRole('button', { name: 'Taslak kaydet' }));
+    await waitFor(() => expect(first.api.find('POST', '/finance/invoices')).toHaveLength(1));
+    first.unmount();
+
+    const second = renderApp(page, { ...signedIn, routes });
+    await user.click(await screen.findByRole('button', { name: 'Geri yükle' }));
+    await user.click(screen.getByRole('button', { name: 'Taslak kaydet' }));
+    await waitFor(() => expect(second.api.find('POST', '/finance/invoices')).toHaveLength(1));
+    expect(second.api.find('POST', '/finance/invoices')[0].body).toEqual(first.api.find('POST', '/finance/invoices')[0].body);
+  });
+
   it('yeni gider faturası: toplam anında hesaplanır, kalemler kuruş olarak gönderilir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/finans/faturalar', {
@@ -632,6 +657,36 @@ describe('fatura kalemleri, etiketler ve KDV', () => {
     expect(await within(dialog).findByText(/en uygun fiyat: Hal Sebze/)).toBeInTheDocument();
     expect(within(dialog).getByRole('table', { name: 'Hal Sebze alışları' })).toBeInTheDocument();
     expect(api.find('GET', '/finance/invoice-lines/price-history')[0].query.get('productName')).toBe('Süt');
+  });
+
+  it('kalem listesi bugün dahil son 90 günle açılır; Excel ve CSV aynı süzgeçle iner', async () => {
+    const user = userEvent.setup();
+    const file = () => new Response('dosya', { headers: { 'Content-Disposition': 'attachment; filename="fatura-kalemleri.csv"' } });
+    const { api } = renderApp('/panel/finans/fatura-kalemleri', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/invoice-lines': {
+          items: [{ id: 'l1', invoiceId: 'i1', documentNo: 'A-100', documentDate: '2026-12-10', kind: 'PURCHASE', kindLabel: 'Gider faturası', isReturn: false, partyId: 'p1', partyName: 'Toptancı Ahmet', branchName: 'Kadıköy',
+            productName: 'Süt', quantity: 1, unit: 'lt', unitNet: 1200, vatRate: 20, base: 1200, vat: 240, total: 1440, previousUnitNet: null, previousDate: null, changePct: null, tags: [] }],
+          truncated: false,
+          totals: { count: 1, base: 1200, vat: 240, total: 1440 },
+        },
+        'GET /finance/invoice-lines/export': file,
+      },
+    });
+    await screen.findByRole('table', { name: 'Fatura kalemleri' });
+    const day = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - back * 86_400_000));
+    const range = { from: day(89), to: day(0) };
+    const sent = (path: string) => api.find('GET', path).map((c) => ({ from: c.query.get('from'), to: c.query.get('to') }));
+    expect(sent('/finance/invoice-lines')).toEqual([range]);
+    expect(screen.getByLabelText('Başlangıç')).toHaveValue(range.from);
+    expect(screen.getByLabelText('Bitiş')).toHaveValue(range.to);
+    for (const [name, format] of [[/Excel/, 'xlsx'], [/CSV/, 'csv']] as const) {
+      await user.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(api.find('GET', '/finance/invoice-lines/export').at(-1)?.query.get('format')).toBe(format));
+    }
+    expect(sent('/finance/invoice-lines/export')).toEqual([range, range]);
   });
 
   it('etiket eklenir; arşivleme onay ister', async () => {

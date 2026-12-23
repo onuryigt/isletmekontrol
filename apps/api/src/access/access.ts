@@ -8,6 +8,7 @@ import { PermissionScope } from '@prisma/client';
 
 import { MODULE_KEYS, ModuleKey, moduleOfPermission } from '../modules/modules';
 import { SCOPE_RANK } from './permissions';
+import { applyTillCeiling } from './till-permissions';
 
 export interface AccessInput {
   userId: string;
@@ -32,6 +33,12 @@ export interface AccessInput {
    * dolanlar yükleyici tarafından gönderilmez. Hesap sahibinde yok sayılır.
    */
   overrides?: { permission: string; effect: 'GRANT' | 'REVOKE'; scope?: PermissionScope | null }[];
+  /**
+   * Kasa personeli (users.till_account_id dolu): rol ve istisnalar birleştikten
+   * sonra yalnız kasa izinleri, en çok şube kapsamıyla kalır. Üyelikten yetki
+   * kuran her yer bunu verir.
+   */
+  tillOnly?: boolean;
 }
 
 export interface BranchRef {
@@ -79,13 +86,13 @@ export class Access {
     this.accountId = input.accountId;
     this.membershipId = input.membershipId;
     this.roleId = input.roleId;
-    this.isOwner = input.isOwner;
+    this.isOwner = input.isOwner && !input.tillOnly;
     this.modules = new Set(input.modules ?? MODULE_KEYS);
     for (const { permission, scope } of input.permissions) {
       const prev = this.rolePerms.get(permission);
       if (!prev || SCOPE_RANK[scope] > SCOPE_RANK[prev]) this.rolePerms.set(permission, scope);
     }
-    if (!input.isOwner) {
+    if (!this.isOwner) {
       for (const o of input.overrides ?? []) {
         if (o.effect === 'REVOKE') {
           if (this.rolePerms.delete(o.permission)) this.overridden.set(o.permission, 'REVOKE');
@@ -96,6 +103,12 @@ export class Access {
             this.overridden.set(o.permission, 'GRANT');
           }
         }
+      }
+    }
+    if (input.tillOnly) {
+      applyTillCeiling(this.rolePerms);
+      for (const [permission, effect] of this.overridden) {
+        if (effect === 'GRANT' && !this.rolePerms.has(permission)) this.overridden.delete(permission);
       }
     }
     for (const [permission, scope] of this.rolePerms) {
@@ -194,9 +207,18 @@ export class Access {
 
   /** İzin bu şube üzerinde geçerli mi? */
   coversBranch(permission: string, branch: BranchRef): boolean {
-    if (this.restrictedBranches?.has(branch.id.toLowerCase())) return false;
     const module=moduleOfPermission(permission);
     if(module&&this.excluded.get(module)?.has(branch.id.toLowerCase()))return false;
+    return this.scopeCoversBranch(permission, branch);
+  }
+
+  /**
+   * İznin kapsamı bu şubeyi içeriyor mu? `coversBranch`ten farkı: modülün
+   * yalnız bu şubede kapatılmış olmasına bakmaz. Orada iş yapmaya değil,
+   * oradan bir şey kaldırmaya izin verirken kullanılır.
+   */
+  scopeCoversBranch(permission: string, branch: BranchRef): boolean {
+    if (this.restrictedBranches?.has(branch.id.toLowerCase())) return false;
     const scope = this.perms.get(permission);
     if (scope === 'ACCOUNT') return true;
     if (scope === 'BUSINESS') return this.memberBusinessIds.has(branch.businessId);
@@ -262,5 +284,17 @@ export class Access {
       const mine = this.rolePerms.get(permission);
       return mine !== undefined && SCOPE_RANK[mine] >= SCOPE_RANK[scope];
     });
+  }
+
+  /**
+   * Bu kişi, diğerinin bütün yetkilerini en az aynı genişlikte taşıyor mu?
+   * İki tarafta da kişiye özel istisnalar sayılır; hesap sahibinin yetkisini
+   * yalnız hesap sahibi taşır. "Kendisi" kapsamındaki izinler (kendi mesaisi,
+   * kendi izni) başkası üzerinde yetki vermediği için karşılaştırılmaz.
+   */
+  holdsAllOf(other: Access): boolean {
+    if (this.isOwner) return true;
+    if (other.isOwner) return false;
+    return this.canGrant([...other.rolePerms].filter(([, scope]) => scope !== 'OWN').map(([permission, scope]) => ({ permission, scope })));
   }
 }

@@ -19,6 +19,7 @@ import { PositionDto, TaskDoneDto } from '../workforce/dto';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { TasksService, UploadedPhoto } from '../workforce/tasks.service';
 import { membersWithAccess } from './members';
+import { lockPin, pinLockedUntil } from './pin-guard';
 import { requirePosBranch } from './branch-availability';
 import { PosAuthService, sha256 } from './pos-auth.service';
 import type { PosHeaders } from './remote-approval.controller';
@@ -158,8 +159,10 @@ export class TerminalAccessController {
       const code = await tx.posAccessGrant.findFirst({ where: { digest, kind: 'QR', membershipId: null, expiresAt: { gt: new Date() } } });
       if (!code) throw expired();
       const terminal = await tx.posTerminal.findFirst({ where: { id: code.terminalId, revokedAt: null, tokenHash: { not: null } }, include: { branch: true } });
-      const pin = await tx.posStaffPin.findUnique({ where: { membershipId: access.membershipId } });
-      if (!terminal || !pin || (pin.lockedUntil && pin.lockedUntil > new Date()) || !access.coversBranch('POS_SELL', terminal.branch)) throw new ForbiddenException();
+      // Üyelik PIN satırı kilitlendikten sonra okunur: bu arada pasif yapılan kişi onaylayamaz.
+      const pin = await lockPin(tx, access.membershipId);
+      const [member] = await membersWithAccess(tx, access.accountId, { ids: [access.membershipId] });
+      if (!terminal || !pin || pinLockedUntil(pin, Date.now()) || !member || !access.coversBranch('POS_SELL', terminal.branch)) throw new ForbiddenException();
       await requirePosBranch(tx, access.accountId, terminal.branchId);
       const hit = await tx.posAccessGrant.updateMany({ where: { digest, membershipId: null, expiresAt: { gt: new Date() } }, data: { membershipId: access.membershipId } });
       if (!hit.count) throw expired();
@@ -178,9 +181,10 @@ export class TerminalAccessController {
       const code = await tx.posAccessGrant.findFirst({ where: { digest, kind: 'QR', terminalId, expiresAt: { gt: new Date() } } });
       if (!code) throw expired();
       if (!code.membershipId) return { pending: true };
+      // Üyelik PIN satırı kilitlendikten sonra okunur: bu arada pasif yapılan kişiye oturum açılmaz.
+      const pin = await lockPin(tx, code.membershipId);
       const [member] = await membersWithAccess(tx, accountId, { ids: [code.membershipId] });
-      const pin = await tx.posStaffPin.findUnique({ where: { membershipId: code.membershipId } });
-      if (!member || !pin || (pin.lockedUntil && pin.lockedUntil > new Date()) ||
+      if (!member || !pin || pinLockedUntil(pin, Date.now()) ||
         !member.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw expired();
       const hit = await tx.posAccessGrant.deleteMany({ where: { digest, terminalId, expiresAt: { gt: new Date() } } });
       if (!hit.count) throw expired();

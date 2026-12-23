@@ -200,6 +200,24 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     await api(A).put('/pos/ops/limits').send({ businessId: A.businessId, limits: [{ roleId: seniorRoleId, maxDiscountPercent: null }] }).expect(200);
   });
 
+  it('rol tutar sınırı: sınırdaki indirim onaysız geçer, bir kuruş fazlası onaya gider ve yönetici onayıyla uygulanır', async () => {
+    const limit = (maxDiscountAmount: number | null) => api(A).put('/pos/ops/limits').send({ businessId: A.businessId, limits: [{ roleId: seniorRoleId, maxDiscountAmount }] }).expect(200);
+    await limit(3_000);
+    let t = await ticketWith(S(), [[kebapId, 1]]);
+    const off = (discountValue: number, extra: Record<string, unknown> = {}) => ({ type: 'DISCOUNT', lineId: t.lines[0].id, discountType: 'AMOUNT', discountValue, reason: 'Sadık müşteri', ...extra });
+    const need = await cmd(S(), t, off(3_001), 403);
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', reasons: ['LIMIT'], amount: 3_001 });
+    expect(need.details).toEqual([expect.stringContaining('30,00')]);
+    // Yüzdeyle verilen indirim de lira karşılığıyla tartılır (%11 = 33 TL).
+    expect((await cmd(S(), t, { ...off(1_100), discountType: 'PERCENT' }, 403)).reasons).toEqual(['LIMIT']);
+    t = (await cmd(S(), t, off(3_000))).ticket;
+    expect(t.total).toBe(27_000);
+    t = (await cmd(S(), t, { type: 'REMOVE_DISCOUNT', lineId: t.lines[0].id })).ticket;
+    t = (await cmd(S(), t, off(3_001, approve()))).ticket;
+    expect(t.total).toBe(26_999);
+    await limit(null);
+  });
+
   it('tanımlı indirim türü, izinli oranlar ve "yalnız tanımlı indirim"; adisyon indirimi kalem indiriminden sonra', async () => {
     const d = (await api(A).post('/pos/ops/discounts').send({ businessId: A.businessId, name: 'Öğrenci', type: 'PERCENT', value: 2000, scope: 'TICKET' }).expect(201)).body;
     await api(A).put('/pos/ops/policy').send({ businessId: A.businessId, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [5, 10], onlyDefinedDiscounts: false }).expect(200);
@@ -270,6 +288,22 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
       [7_550, 'Açık fiyat'],
     ]);
     await api(A).put('/pos/ops/rules').send({ businessId: A.businessId, rules: [{ action: 'PRICE_DROP', enabled: false, threshold: 0 }] }).expect(200);
+  });
+
+  it('fiyat değişiminde açıklama zorunluluğu: ayar açıkken açıklamasız 422 NOTE_REQUIRED ve fiyat değişmez; açıklamayla değişir ve saklanır; kapalıyken istenmez', async () => {
+    let t = await ticketWith(S(), [[kebapId, 1]]);
+    const price = (unitPrice: number, extra: Record<string, unknown> = {}) => ({ type: 'PRICE_OVERRIDE', lineId: t.lines[0].id, unitPrice, reason: 'Pazarlık', ...extra });
+    expect((await cmd(S(), t, price(28_000, { reason: undefined }), 400)).code).toBe('POS_REASON_REQUIRED');
+    await putSettings({ noteOnPriceChange: true });
+    expect(await cmd(S(), t, price(28_000), 422)).toMatchObject({ code: 'NOTE_REQUIRED', kind: 'PRICE' });
+    expect((await S().get(`/pos/tickets/${t.id}`).expect(200)).body).toMatchObject({ total: 30_000, version: t.version });
+    t = (await cmd(S(), t, price(28_000, { reasonNote: 'müdürle konuşuldu' }))).ticket;
+    expect(t.total).toBe(28_000);
+    const ev = (await db.query(`SELECT * FROM pos_ticket_events WHERE ticket_id = $1 AND type = 'PRICE_OVERRIDE'`, [t.id])).rows;
+    expect(ev).toHaveLength(1);
+    expect(JSON.stringify(ev[0])).toContain('müdürle konuşuldu');
+    await putSettings({ noteOnPriceChange: null });
+    expect((await cmd(S(), t, price(27_000))).ticket.total).toBe(27_000);
   });
 
   it('servis ücreti: kişi başı ve otomatik; kaldırmak indirim yetkisi ister; ödeme indirim ve servis sonrası tutarla', async () => {

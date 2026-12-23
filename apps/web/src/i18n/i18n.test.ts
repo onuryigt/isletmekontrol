@@ -59,6 +59,18 @@ describe('panel dili: sözlükler', () => {
     for (const l of LANGS) expect({ l, parts: partsOf(src, l) }).toEqual({ l, parts: en });
   });
 
+  it('bütün dillerde aynı metinler çevrili: hiçbirinde eksik ya da fazla satır yok', () => {
+    const keys = (lang: string) => readLanguage(src, lang).merged;
+    const en = keys('en');
+    expect(en.size).toBeGreaterThan(18_000);
+    for (const lang of LANGS) {
+      const dict = keys(lang);
+      const missing = [...en.keys()].filter((k) => !dict.get(k)?.trim());
+      const extra = [...dict.keys()].filter((k) => !en.has(k));
+      expect({ lang, missing, extra }).toEqual({ lang, missing: [], extra: [] });
+    }
+  });
+
   it('birinci aşama kapsamında (kabuk, menü, ortak bileşenler, giriş/kayıt) sarılmamış metin yok', () => {
     const left = scans.filter((s) => inScope(s.file)).flatMap((s) => s.unwrapped.map((u) => `${s.file}:${u.line} ${u.text}`));
     expect(left).toEqual([]);
