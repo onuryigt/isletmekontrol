@@ -46,8 +46,12 @@ export function OpenList({ rows, currency, t = tr => tr }: { rows: OpenTicket[];
 
 export function ZReport({ z, retry, currency }: { currency?: string; z: FiscalZ; retry?: () => void }) {
   const money = (amount: number) => fmtMoney(amount, currency);
+  const { t } = useLanguage();
+  if (z.status === 'NOT_CONFIGURED') return <Alert severity="info">
+    {t('Mali cihaz tanımlı değil. Z raporu alınmadı.', 'No fiscal device configured. No Z report issued.')}
+  </Alert>;
   const pending = z.status !== 'OK';
-  const mismatch = z.devices.some(d => d.difference);
+  const mismatch = !!z.difference || z.devices.some(d => d.difference);
   return <Alert severity={z.status === 'ERROR' ? 'error' : pending || mismatch ? 'warning' : 'success'}>
     <Typography variant="subtitle1">
       {pending ? 'Kasa kapandı · Z bekliyor' : mismatch ? 'Z alındı · Tutar uyuşmazlığı' : 'Z alındı · Tutarlar eşleşti'}
@@ -271,6 +275,9 @@ export function Report({ data, panel = false, printing, view }: {
       shift={scope === 'shift'} terminal={!!device || !!printing?.query.terminalId}/>}
     {currency !== null && active === 'SUMMARY' && <>
     {key === 'methods' && <>
+      <Typography variant="body2" color="text.secondary">
+        {t('Ödenmez kayıtları üstteki ödeme tutarına dahildir. Net dökümde yer almaz.', 'The payment amount above includes unpaid entries. The net breakdown excludes them.')}
+      </Typography>
       <PaymentSummary data={data.paymentBreakdown} currency={payment} t={t} />
       <Typography variant="subtitle2">{t('Brüt ödeme payları · iadeler düşülmedi', 'Gross payment shares · before refunds')}</Typography>
     </>}

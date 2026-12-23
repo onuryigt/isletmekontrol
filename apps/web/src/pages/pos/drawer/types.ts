@@ -6,7 +6,7 @@ export interface Entry { terminal?: string; note?: string; status?: string; erro
 export interface Expense { id: string; description: string; categoryId: string; createdAt: string; createdByName: string; amount: number; source: string }
 type ZStatus = 'OK' | 'PENDING' | 'ERROR';
 export interface FiscalZ {
-  status: ZStatus; expected: number; amount?: number; difference?: number; message?: string;
+  status: ZStatus | 'NOT_CONFIGURED'; expected: number; amount?: number; difference?: number; message?: string;
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
 export interface State {

@@ -7,7 +7,7 @@ import type { PosApi } from '../posApi';
 import { translate } from '../terminalWords';
 import { Drawer } from './Drawer';
 import { RegisterReport } from './RegisterReport';
-import { Report, Result } from './Report';
+import { Report, Result, ZReport } from './Report';
 import type { CourierList, CourierTotals, ProductList, ProductRow } from './ReportLists.types';
 import type { State, Stats } from './types';
 
@@ -879,5 +879,40 @@ describe('Şube, vardiya ve iade ayrımı', () => {
     expect(screen.getByText(/Toplam fark/)).toHaveTextContent('₺0,00');
     expect(screen.getByText('Cari satış').closest('tr')).toHaveTextContent('₺75,00');
     expect(screen.getByText('Yemek kartı').closest('tr')).toHaveTextContent('₺79,00');
+  });
+});
+
+describe('Gün sonu bilgi durumları', () => {
+  it('cihaz yapılandırılmadığında başarı, bekleme veya tekrar deneme sunmaz', () => {
+    render(<ZReport retry={vi.fn()} z={{ status: 'NOT_CONFIGURED', expected: 0, devices: [] }}/>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Mali cihaz tanımlı değil. Z raporu alınmadı.');
+    expect(screen.queryByText(/Z bekliyor|Z alındı/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('cihaz satırları boşken toplam farkı gizlemez', () => {
+    render(<ZReport z={{ status: 'OK', expected: 1200, amount: 1000, difference: -200, devices: [] }}/>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Tutar uyuşmazlığı');
+  });
+
+  it('tahsilatsız dönem ile eksik dökümü ayırır, Ödenmez kapsamını açıklar', () => {
+    render(<Report data={stats({ paymentBreakdown: { currency: 'TRY', rows: [] } })}/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Ödeme türleri' }));
+    expect(screen.getByText(/Ödenmez kayıtları/)).toBeVisible();
+    expect(screen.getByText('Bu dönemde tahsilat veya iade yok.')).toBeVisible();
+    expect(screen.queryByText(/net döküm alınamadı/)).toBeNull();
+    expect(screen.queryByRole('table', { name: 'İade sonrası ödemeler' })).toBeNull();
+  });
+
+  it.each(POS_LANGUAGES.filter(l => l !== 'tr'))('ödeme özeti %s dilinde Türkçeye düşmez', language => {
+    for (const key of ['Method', 'Gross', 'Payments after refunds', 'Drawer count', 'Whole branch',
+      'Net payment details unavailable.', 'No collected payments or refunds in this period.',
+      'The payment amount above includes unpaid entries. The net breakdown excludes them.',
+      'No fiscal device configured. No Z report issued.', 'Gross · before refunds',
+      'The count covers only cash, card and mobile. Net payment details unavailable.',
+      'Gross payment shares · before refunds', 'Only your shift is shown. Select Whole branch for all registers.',
+      'Excludes tips. Refunds of earlier sales can make the net amount negative.']) {
+      expect(translate(language, 'eksik', key), key).not.toBe('eksik');
+    }
   });
 });

@@ -5,7 +5,7 @@ import type { PaymentBreakdown } from './types';
 
 function totals(data: PaymentBreakdown | null | undefined, currency?: string | null) {
   if (!data || currency === null || !/^[A-Z]{3}$/.test(data.currency) || (currency && currency !== data.currency) ||
-      !Array.isArray(data.rows) || !data.rows.length) return null;
+      !Array.isArray(data.rows)) return null;
   let gross = 0;
   let refunded = 0;
   for (const row of data.rows) {
@@ -27,6 +27,9 @@ export function PaymentSummary({ data, currency, t, closing }: {
     {closing ? t('Sayım yalnız nakit, kart ve mobili kapsar. Ödeme türlerine göre net döküm alınamadı.',
       'The count covers only cash, card and mobile. Net payment details unavailable.')
       : t('Ödeme türlerine göre net döküm alınamadı.', 'Net payment details unavailable.')}
+  </Typography>;
+  if (!data.rows.length) return <Typography variant="body2" color="text.secondary">
+    {t('Bu dönemde tahsilat veya iade yok.', 'No collected payments or refunds in this period.')}
   </Typography>;
   const money = (n: number) => fmtMoney(n, data.currency);
   const label = t('İade sonrası ödemeler', 'Payments after refunds');
