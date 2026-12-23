@@ -12,6 +12,7 @@ import { platformAudit } from '../platform/platform-audit';
 import { isRelevant, KIND_LABEL, noteState, notifyAudience, RELATED_PATH_RE, ReleaseKind, ReleaseScope, SCOPE_LABEL, slugify, SLUG_RE } from './release-notes';
 import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
+import { trContains } from '../db/tr-search';
 
 export interface ReleaseNoteListQuery {
   q?: string;
@@ -103,7 +104,7 @@ export class ReleaseNotesService {
         ...(q.scope ? { scope: q.scope } : {}),
         ...(q.module ? { moduleKey: q.module === 'GENEL' ? null : q.module } : {}),
         ...(search
-          ? { OR: [{ title: { contains: search, mode: 'insensitive' } }, { summary: { contains: search, mode: 'insensitive' } }, { body: { contains: search, mode: 'insensitive' } }] }
+          ? { OR: [trContains('title', search), trContains('summary', search), trContains('body', search)] }
           : {}),
       };
       const [rows, reads, all] = await Promise.all([
@@ -235,7 +236,7 @@ export class ReleaseNotesService {
     return this.admin(actor, async (tx) => {
       const search = q.q?.trim();
       const rows = await tx.releaseNote.findMany({
-        where: search ? { OR: [{ title: { contains: search, mode: 'insensitive' } }, { summary: { contains: search, mode: 'insensitive' } }] } : {},
+        where: search ? { OR: [trContains('title', search), trContains('summary', search)] } : {},
         orderBy: [{ updatedAt: 'desc' }],
         take: 500,
       });

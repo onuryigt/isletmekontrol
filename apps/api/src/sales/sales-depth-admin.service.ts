@@ -17,6 +17,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { SaveReportGroupDto, SetDayRuleDto } from './dto';
 import { productKeyOf } from './normalized';
+import { escapeLike, trMatch } from '../db/tr-search';
 
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
@@ -108,7 +109,7 @@ export class SalesDepthAdminService {
   }
 
   private async assertFreeName(tx: Tx, name: string, exceptId?: string) {
-    const clash = await tx.productReportGroup.findFirst({ where: { archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    const clash = await tx.productReportGroup.findFirst({ where: { archivedAt: null, name: { equals: escapeLike(name), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (clash) throw new ConflictException('Bu adla bir rapor grubu zaten var.');
   }
 
@@ -168,12 +169,12 @@ export class SalesDepthAdminService {
     if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       const branchIds = (await tx.branch.findMany({ where, select: { id: true } })).map((b) => b.id);
-      const term = q?.trim() ? `%${q.trim().replace(/[\\%_]/g, '\\$&')}%` : null;
+      const term = q?.trim();
       const rows = await tx.$queryRaw<{ key: string; name: string; code: string | null; category: string | null; quantity: number }[]>(Prisma.sql`
         SELECT i.product_key AS key, MAX(i.name) AS name, MAX(i.product_code) AS code, MAX(i.category) AS category, COALESCE(SUM(i.quantity), 0)::float8 AS quantity
         FROM sale_items i JOIN sales s ON s.id = i.sale_id
         WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND s.business_date >= (CURRENT_DATE - 180) AND i.product_key IS NOT NULL
-          ${term ? Prisma.sql`AND (i.name ILIKE ${term} OR i.product_code ILIKE ${term})` : Prisma.empty}
+          ${term ? Prisma.sql`AND (${trMatch(Prisma.sql`i.name`, term)} OR ${trMatch(Prisma.sql`i.product_code`, term)})` : Prisma.empty}
         GROUP BY i.product_key ORDER BY 2 LIMIT 500`);
       return rows.map((r) => ({ key: r.key, name: r.name, code: r.code, category: r.category, quantity: Math.round(Number(r.quantity) * 1000) / 1000 }));
     });

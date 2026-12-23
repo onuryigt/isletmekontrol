@@ -44,6 +44,7 @@ import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } 
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import { trMatch } from '../db/tr-search';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -148,7 +149,6 @@ const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) 
 const change = (now: number, before: number): number | null => (before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null);
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + n * DAY_MS).toISOString().slice(0, 10);
 const daySpan = (r: DayRange) => Math.round((Date.parse(r.toDay) - Date.parse(r.fromDay)) / DAY_MS) + 1;
-const like = (s: string) => `%${s.trim().replace(/[\\%_]/g, '\\$&')}%`;
 
 const FROM = sql`FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id`;
 const LOCAL = sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
@@ -384,7 +384,7 @@ export class SalesDepthService {
     const keys = productKeys(q.products);
     if (keys.length) p.push(sql`i.product_key = ANY(${keys}::text[])`);
     if (q.groupId) p.push(sql`i.product_key IN (SELECT gi.product_key FROM product_report_group_items gi WHERE gi.account_id=s.account_id AND gi.group_id = ${q.groupId}::uuid)`);
-    if (q.q?.trim()) p.push(sql`(i.name ILIKE ${like(q.q)} OR i.product_code ILIKE ${like(q.q)} OR ${RECEIPT} ILIKE ${like(q.q)})`);
+    if (q.q?.trim()) p.push(sql`(${trMatch(sql`i.name`, q.q)} OR ${trMatch(sql`i.product_code`, q.q)} OR ${trMatch(RECEIPT, q.q)})`);
     return p;
   }
 
@@ -724,8 +724,7 @@ export class SalesDepthService {
     if (ctx.q.method) parts.push(sql`p.method = ${ctx.q.method}`);
     if (ctx.q.payState) parts.push(sql`p.state = ${ctx.q.payState.toUpperCase()}`);
     if (ctx.q.q?.trim()) {
-      const l = like(ctx.q.q);
-      parts.push(sql`(${RECEIPT} ILIKE ${l} OR p.reference_no ILIKE ${l} OR p.auth_code ILIKE ${l} OR p.bank_name ILIKE ${l} OR p.label ILIKE ${l} OR p.terminal_id ILIKE ${l})`);
+      parts.push(sql`(${trMatch(RECEIPT, ctx.q.q)} OR ${trMatch(sql`p.reference_no`, ctx.q.q)} OR ${trMatch(sql`p.auth_code`, ctx.q.q)} OR ${trMatch(sql`p.bank_name`, ctx.q.q)} OR ${trMatch(sql`p.label`, ctx.q.q)} OR ${trMatch(sql`p.terminal_id`, ctx.q.q)})`);
     }
     const W = and(parts);
     const J = sql`${FROM} JOIN ${P} ON p.sale_id = s.id`;
@@ -1904,7 +1903,7 @@ export class SalesDepthService {
   private async tablesNone(ctx: Ctx): Promise<ReportResult> {
     const range = await this.tableRange(ctx);
     const parts = [this.ids(ctx.scope), this.days(range), DONE, sql`s.table_key IS NULL`, ...this.saleFilters(ctx.q)];
-    if (ctx.q.q?.trim()) parts.push(sql`(${RECEIPT} ILIKE ${like(ctx.q.q)} OR s.staff_name ILIKE ${like(ctx.q.q)} OR s.channel ILIKE ${like(ctx.q.q)})`);
+    if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(RECEIPT, ctx.q.q)} OR ${trMatch(sql`s.staff_name`, ctx.q.q)} OR ${trMatch(sql`s.channel`, ctx.q.q)})`);
     const W = and(parts);
     const TYPE = sql`COALESCE(s.order_type, 'UNKNOWN')`;
     const [rows, [t], types, chans, [all]] = await Promise.all([
@@ -2006,7 +2005,7 @@ export class SalesDepthService {
     if (ctx.q.line === 'waste') parts.push(sql`r.waste`);
     if (ctx.q.line === 'plain') parts.push(sql`NOT r.waste`);
     if (ctx.q.category) parts.push(sql`COALESCE(r.category, 'Kategorisiz') = ${ctx.q.category}`);
-    if (ctx.q.q?.trim()) parts.push(sql`(r.name ILIKE ${like(ctx.q.q)} OR r.reason ILIKE ${like(ctx.q.q)} OR r.removed_by_name ILIKE ${like(ctx.q.q)} OR ${RECEIPT} ILIKE ${like(ctx.q.q)})`);
+    if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`r.name`, ctx.q.q)} OR ${trMatch(sql`r.reason`, ctx.q.q)} OR ${trMatch(sql`r.removed_by_name`, ctx.q.q)} OR ${trMatch(RECEIPT, ctx.q.q)})`);
     const W = and(parts);
     const J = sql`${FROM} JOIN sale_removed_items r ON r.sale_id = s.id`;
     const [t] = await ctx.tx.$queryRaw<Row[]>(sql`
@@ -2099,7 +2098,7 @@ export class SalesDepthService {
     this.setMoney(ctx, this.settings(ctx));
     const AT = sql`((pc.changed_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
     const parts = [sql`pc.branch_id = ANY(${ctx.scope.branchIds}::uuid[])`, sql`${AT}::date >= ${range.fromDay}::date AND ${AT}::date <= ${range.toDay}::date`];
-    if (ctx.q.q?.trim()) parts.push(sql`(pc.product_name ILIKE ${like(ctx.q.q)} OR pc.product_code ILIKE ${like(ctx.q.q)} OR pc.changed_by_name ILIKE ${like(ctx.q.q)})`);
+    if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`pc.product_name`, ctx.q.q)} OR ${trMatch(sql`pc.product_code`, ctx.q.q)} OR ${trMatch(sql`pc.changed_by_name`, ctx.q.q)})`);
     if (ctx.q.category) parts.push(sql`COALESCE(pc.category, 'Kategorisiz') = ${ctx.q.category}`);
     const W = and(parts);
     const J = sql`FROM sale_price_changes pc JOIN branches br ON br.id = pc.branch_id JOIN businesses b ON b.id = pc.business_id`;

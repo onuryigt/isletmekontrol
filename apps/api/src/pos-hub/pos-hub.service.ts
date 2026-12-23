@@ -39,6 +39,7 @@ import { discover, MAPPING_KINDS, resolve } from './resolve';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
 import { syncStateOf } from './sync-state';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const PERM = 'POS_HUB_MANAGE';
 const LONG_MS = 120_000;
@@ -497,7 +498,7 @@ export class PosHubService {
     return this.db.run(access, async (tx) => {
       const s = await this.loadSource(tx, access, sourceId);
       const where: Prisma.PosMappingWhereInput = { sourceId, ...(q.kind ? { kind: q.kind } : {}) };
-      if (q.q) where.externalLabel = { contains: q.q.trim(), mode: 'insensitive' };
+      if (q.q) Object.assign(where, trContains('externalLabel', q.q));
       const rows = await tx.posMapping.findMany({
         where,
         include: { category: { select: { name: true, archivedAt: true } }, membership: { select: { status: true, user: { select: { fullName: true } } } } },

@@ -32,6 +32,7 @@ import { branchNames, canManageBranch, canOversee, canPerform, canSee, canStartA
 import { InspectionPhotoStorage } from './inspection-photo-storage';
 import { AnswerDto, CompleteInspectionDto, CorrectiveTaskDto, CreateInspectionDto, InspectionListQueryDto, UpdateInspectionDto } from './inspections.dto';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const PAGE_SIZE = 50;
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -219,7 +220,7 @@ export class InspectionsService {
     if (q.result === 'critical') and.push({ status: 'COMPLETED', criticalFailed: { gt: 0 } });
     if (q.q?.trim()) {
       const t = q.q.trim();
-      and.push({ OR: [{ formName: { contains: t, mode: 'insensitive' } }, { branch: { name: { contains: t, mode: 'insensitive' } } }, { summary: { contains: t, mode: 'insensitive' } }] });
+      and.push({ OR: [trContains('formName', t), { branch: trContains('name', t) }, trContains('summary', t)] });
     }
     return { AND: and };
   }

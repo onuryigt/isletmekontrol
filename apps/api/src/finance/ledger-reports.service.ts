@@ -6,9 +6,10 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { requireAny } from './finance-common';
 import { changePct, INVOICE_KIND_LABEL, InvoiceKind, readBreakdown, VatBucket } from './ledger';
-import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, searchForms, tableFile, tagsOf, tl } from './ledger-common';
+import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, productNameForms, tableFile, tagsOf, tl } from './ledger-common';
 import { InvoiceLineQueryDto, LedgerBusinessQueryDto, VatReportQueryDto } from './ledger.dto';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains, trNameKey } from '../db/tr-search';
 
 const LINE_INCLUDE = {
   invoice: {
@@ -68,14 +69,14 @@ export class LedgerReportsService {
         ...(q.partyId ? { partyId: q.partyId } : {}),
       },
       ...(q.vatRate !== undefined ? { vatRate: q.vatRate } : {}),
-      ...(q.productName ? { productName: { equals: q.productName.trim(), mode: 'insensitive' } } : {}),
+      ...(q.productName ? { productName: { in: await productNameForms(tx, [q.productName], Prisma.sql`i.branch_id = ANY(${branchIds}::uuid[])`) } } : {}),
       AND: [
         tagged,
         term
           ? {
               OR: [
-                ...searchForms(term).map((form) => ({ productName: { contains: form, mode: 'insensitive' as const } })),
-                { invoice: { documentNo: { contains: term, mode: 'insensitive' } } },
+                trContains('productName', term),
+                { invoice: trContains('documentNo', term) },
               ],
             }
           : {},
@@ -92,7 +93,6 @@ export class LedgerReportsService {
     const names = [...new Set(rows.map((r) => r.productName))];
     const parties = [...new Set(rows.map((r) => r.invoice.partyId).filter((p): p is string => !!p))];
     if (!names.length || !parties.length) return new Map();
-    const key = (name: Prisma.Sql) => Prisma.sql`lower(translate(regexp_replace(btrim(${name}), '\\s+', ' ', 'g'), 'Iİ', 'ıi'))`;
     // Dizilerin boyu her çağrıda değişir: hazır (genel) plan 10 elemana göre seçilir ve binlerce kalemde dakikalar sürer.
     await tx.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`;
     const history = await tx.$queryRaw<{ id: string; net: number; quantity: number; date: Date }[]>(Prisma.sql`
@@ -101,8 +101,8 @@ export class LedgerReportsService {
         FROM ledger_invoice_lines l JOIN ledger_invoices i ON i.id = l.invoice_id AND i.account_id = l.account_id
         WHERE l.account_id = ${access.accountId}::uuid AND i.branch_id = ANY(${branchIds}::uuid[]) AND i.party_id = ANY(${parties}::uuid[])
           AND i.deleted_at IS NULL AND i.status = 'APPROVED' AND NOT i.is_return
-          AND ${key(Prisma.sql`l.product_name`)} IN (SELECT ${key(Prisma.sql`n`)} FROM unnest(${names}::text[]) n)
-        WINDOW w AS (PARTITION BY i.party_id, i.kind, ${key(Prisma.sql`l.product_name`)} ORDER BY i.document_date, i.created_at, l.sort_order)
+          AND ${trNameKey(Prisma.sql`l.product_name`)} IN (SELECT ${trNameKey(Prisma.sql`n`)} FROM unnest(${names}::text[]) n)
+        WINDOW w AS (PARTITION BY i.party_id, i.kind, ${trNameKey(Prisma.sql`l.product_name`)} ORDER BY i.document_date, i.created_at, l.sort_order)
       ) h WHERE date IS NOT NULL AND id = ANY(${rows.map((r) => r.id)}::uuid[])`);
     return new Map(history.map((h) => [h.id, { unitNet: unitNetOf(h), date: dayOf(h.date) }]));
   }
@@ -229,7 +229,7 @@ export class LedgerReportsService {
       if (q.stockProductId && (!stock || !scope.businessIds.includes(stock.businessId))) throw new NotFoundException('Stok kartı bulunamadı.');
       const rows = await tx.ledgerInvoiceLine.findMany({
         where: {
-          ...(stock ? { stockProductId: stock.id } : { productName: { equals: name as string, mode: 'insensitive' } }),
+          ...(stock ? { stockProductId: stock.id } : { productName: { in: await productNameForms(tx, [name as string], Prisma.sql`i.branch_id = ANY(${scope.branchIds}::uuid[])`) } }),
           invoice: {
             branchId: { in: scope.branchIds },
             deletedAt: null,

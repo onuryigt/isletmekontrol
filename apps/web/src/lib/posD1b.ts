@@ -12,6 +12,7 @@ import { POS_PATHS } from './posPanel';
 import { useSession } from './session';
 import { ancestors } from './menuTree';
 import { tx } from '../i18n';
+import { searchKey } from './searchKey';
 
 // ---- Kategori tipi ----
 
@@ -39,9 +40,9 @@ export const categoryPath = (id: string, businessId: string) => `${POS_PATHS.cat
  * harfler (İ/ı) gözetilmez.
  */
 export function matchesCatalogSearch(item: Pick<MenuItem, 'name' | 'code' | 'barcode' | 'barcodes' | 'menuCategoryId'>, query: string, categories: Pick<MenuCategory, 'id' | 'name' | 'parentId'>[]): boolean {
-  const t = query.trim().toLocaleLowerCase('tr');
+  const t = searchKey(query);
   if (!t) return true;
-  const has = (s: string | null | undefined) => !!s && s.toLocaleLowerCase('tr').includes(t);
+  const has = (s: string | null | undefined) => !!s && searchKey(s).includes(t);
   if (has(item.name) || has(item.code) || has(item.barcode) || (item.barcodes ?? []).some(has)) return true;
   const cat = categories.find((c) => c.id === item.menuCategoryId);
   if (!cat) return false;

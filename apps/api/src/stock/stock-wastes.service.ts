@@ -19,6 +19,7 @@ import { findRepeat, refuseReused, rememberRequest, wasteKey } from './stock-rep
 import { CancelDto, CreateWastesDto, WasteQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
@@ -159,10 +160,10 @@ export class StockWastesService {
       ...(text
         ? {
             OR: [
-              { product: { name: { contains: text, mode: 'insensitive' } } },
-              { product: { code: { contains: text, mode: 'insensitive' } } },
-              { note: { contains: text, mode: 'insensitive' } },
-              { createdByName: { contains: text, mode: 'insensitive' } },
+              { product: trContains('name', text) },
+              { product: trContains('code', text) },
+              trContains('note', text),
+              trContains('createdByName', text),
             ],
           }
         : {}),

@@ -14,6 +14,7 @@ import { ApprovalNotices } from './ApprovalNotices';
 import { ApprovalSettings } from './ApprovalSettings';
 import { RequesterTable } from './RequesterTable';
 import { connectLive } from './liveStream';
+import { searchKey } from '../../lib/searchKey';
 
 export function ApprovalPage() {
   const { api, token, accountId, fetchImpl, user } = useSession();
@@ -95,7 +96,7 @@ export function ApprovalPage() {
     const date = new Date(r.createdAt!).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
     return (!branch || r.branchId === branch.id) && (!get('durum') || r.decision === get('durum') || r.result === get('durum') ||
       (get('durum') === 'WAITING_POS' && waitingForVoid(r))) &&
-      (!get('islem') || r.action === get('islem')) && (!get('kisi') || r.requesterName?.toLocaleLowerCase('tr').includes(get('kisi').toLocaleLowerCase('tr'))) &&
+      (!get('islem') || r.action === get('islem')) && (!get('kisi') || searchKey(r.requesterName ?? '').includes(searchKey(get('kisi')))) &&
       date >= range.from && date <= range.to;
   });
   // u-pano: bekleyenler sekmesinde varsayılan sıra en uzun bekleyenden başlar (süresi dolanlar sona).

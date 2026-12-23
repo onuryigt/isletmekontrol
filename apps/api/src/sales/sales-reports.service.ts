@@ -29,6 +29,7 @@ import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import { trContains } from '../db/tr-search';
 
 const LIST_INCLUDE = {
   payments: { select: { method: true, label: true, amount: true } },
@@ -756,7 +757,7 @@ export class SalesReportsService {
               : kind === 'OPEN'
                 ? { status: 'OPEN' }
                 : {}),
-      ...(text ? { OR: [{ receiptNo: { contains: text, mode: 'insensitive' } }, { externalId: { contains: text, mode: 'insensitive' } }] } : {}),
+      ...(text ? { OR: [trContains('receiptNo', text), trContains('externalId', text)] } : {}),
       ...(q.method ? { payments: { some: { method: q.method } } } : {}),
       ...(q.staffId ? { staffMembershipId: q.staffId } : {}),
     };

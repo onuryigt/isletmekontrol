@@ -44,6 +44,7 @@ import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 
@@ -379,7 +380,7 @@ export class PosCatalogService {
   private async checkUnique(tx: Tx, businessId: string, exceptId: string | null, f: { code?: string | null; barcode?: string | null; barcodes?: string[] }) {
     const not = exceptId ? { id: { not: exceptId } } : {};
     if (f.code) {
-      const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, code: { equals: f.code, mode: 'insensitive' }, ...not }, select: { name: true } });
+      const hit = await tx.posMenuItem.findFirst({ where: { businessId, archivedAt: null, code: { equals: escapeLike(f.code), mode: 'insensitive' }, ...not }, select: { name: true } });
       if (hit) throw new BadRequestException(tmsg('Bu kod katalogda başka bir üründe kullanılıyor. ({name})', { name: hit.name }));
     }
     // POS-1b: asıl ve ek barkodlar, porsiyon barkodlarıyla birlikte işletmede tekil (409 BARCODE_TAKEN).

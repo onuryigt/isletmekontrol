@@ -13,6 +13,7 @@ import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
+import { searchKey } from '../../../lib/searchKey';
 
 type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
@@ -186,10 +187,10 @@ export function searchText(i: Pick<Item, 'name' | 'names' | 'category' | 'catego
  * sırası; bölüm içinde menü sırası korunur). Arama ad ve kategori yolunda.
  */
 export function menuSections<T extends Pick<Item, 'categoryPath' | 'category'>>(items: T[], text: (i: T) => string, search: string) {
-  const q = search.trim().toLocaleLowerCase('tr');
+  const q = searchKey(search);
   const out = new Map<string, T[]>();
   for (const i of items) {
-    if (q && !(text(i) + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(q)) continue;
+    if (q && !searchKey(text(i) + ' ' + (i.category ?? '')).includes(q)) continue;
     const key = pathOf(i);
     out.set(key, [...(out.get(key) ?? []), i]);
   }
