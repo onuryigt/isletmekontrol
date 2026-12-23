@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AccountModule, MyAccess } from '../../api/types';
 import { moduleBlocking, moduleOn } from '../../lib/modules';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -60,6 +60,26 @@ describe('modül kapalıyken menü ve sayfalar', () => {
     expect(await screen.findByText(/Satış ve kasa modülü bu hesapta kapalı/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Modüller' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/ayarlar/moduller'));
+  });
+
+  it('Satış ekranı modülü kapalıyken QR menü ekranları kilitlidir, menüde yalnız kilitli bağlantı kalır', async () => {
+    const a = ownerAccess();
+    a.modules = { POS: false };
+    const { api, unmount } = renderApp('/panel/satis-ekrani/paket/menu', { ...signedIn, routes: signedInRoutes(a) });
+    expect(await screen.findByText(/Satış ekranı modülü bu hesapta kapalı/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Paket ve QR' })).not.toBeInTheDocument();
+    expect(api.calls.some((c) => c.path.startsWith('/pos/'))).toBe(false);
+    const nav = await openMenu();
+    expect(within(nav).queryByText('QR menü')).not.toBeInTheDocument();
+    expect(within(nav).getAllByRole('link').filter((l) => l.getAttribute('href') === '/panel/ayarlar/moduller?modul=POS')).toHaveLength(1);
+    unmount();
+    // Modül açılınca aynı adres ekranı gösterir.
+    const on = ownerAccess();
+    on.modules = { POS: true };
+    on.permissions.POS_MANAGE = 'ACCOUNT';
+    renderApp('/panel/satis-ekrani/paket/menu', { ...signedIn, routes: { ...signedInRoutes(on), 'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId: BUSINESS_ID, businessName: 'Deneme' }] } });
+    expect(await screen.findByRole('heading', { name: 'Paket ve QR' })).toBeInTheDocument();
+    expect(screen.queryByText(/modülü bu hesapta kapalı/)).not.toBeInTheDocument();
   });
 
   it('hesap ayarı izni olmayan kişiye sahibiyle görüşmesi söylenir', async () => {

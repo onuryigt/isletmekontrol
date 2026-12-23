@@ -1,7 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
 
-import { createTestApp, signup, SignedUp } from './helpers';
+import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
 
 jest.setTimeout(120_000);
@@ -101,6 +102,37 @@ describe('Kasada sadakat kayıt süzgeçleri ve ürün raporu', () => {
     await records({ view: 'cards', from: '2020-01-01T00:00:00.000Z', to: '2021-06-01T00:00:00.000Z' }).expect(400);
     await records({ view: 'cards', sort: 'phone' }).expect(400);
     await records({ view: 'history', kind: 'GIFT' }).expect(400);
+  });
+
+  it('hareketler şubeye, düzeltme ve süre dolumu türlerine göre de süzülür', async () => {
+    const { businessId } = a;
+    const second = (await api(a).post('/branches').send({ businessId, name: 'İkinci şube' }).expect(201)).body.id as string;
+    const m = await customer('Şube üyesi', 700);
+    for (const [branchId, amount] of [[a.branchId, 10_000], [second, 20_000]] as const) {
+      await api(a).post('/loyalty/members/' + m.id + '/earn').send({ branchId, amount }).expect(201);
+    }
+    // Program 30 gün hareketsizlikte puanı düşürür; üyenin son hareketi 40 gün önceye alınır.
+    await api(a).put('/loyalty/program').send({ businessId, type: 'POINTS', active: true, name: 'Deneme kartı', expiryDays: 30 }).expect(200);
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try { await db.query("UPDATE loyalty_members SET last_activity_at = now() - interval '40 days' WHERE id = $1", [m.id]); } finally { await db.end(); }
+    expect((await api(a).get('/loyalty/members/' + m.id).expect(200)).body.balance).toBe(0);
+
+    type Tx = { kind: string; points: number; branchId: string | null; branchName: string | null };
+    const list = async (query: Record<string, string>) => (await api(a).get('/loyalty/transactions').query({ businessId, memberId: m.id, ...query }).expect(200)).body as { total: number; items: Tx[] };
+    const all = await list({});
+    expect(all.items.map((t) => t.kind).sort()).toEqual(['ADJUST', 'EARN', 'EARN', 'EXPIRE']);
+    const here = await list({ branchId: second });
+    expect(here.total).toBe(1);
+    expect(here.items).toEqual([expect.objectContaining({ kind: 'EARN', points: 1_000, branchName: 'İkinci şube' })]);
+    expect((await list({ branchId: a.branchId })).items.map((t) => t.points)).toEqual([500]);
+    expect((await list({ kind: 'ADJUST' })).items).toEqual([expect.objectContaining({ kind: 'ADJUST', points: 700 })]);
+    expect((await list({ kind: 'EXPIRE' })).items).toEqual([expect.objectContaining({ kind: 'EXPIRE', points: -2_200 })]);
+    // Kasadaki "Hareketler" listesi de aynı türleri ayırır.
+    for (const [kind, points] of [['ADJUST', 700], ['EXPIRE', -2_200]] as const) {
+      const rows = (await records({ view: 'history', memberId: m.id, kind }).expect(200)).body.items;
+      expect(rows).toEqual([expect.objectContaining({ kind, points, status: 'SUCCESS' })]);
+    }
   });
 
   it('kart dışa aktarımı izinsiz üyenin e-postasını yazmaz ve hesap dışına kapalıdır', async () => {

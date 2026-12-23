@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
 import { currentLanguage, setLanguage, t, LANGUAGE_NAMES, PANEL_LANGUAGES } from '../../i18n';
 
@@ -50,6 +50,31 @@ it('üye olmadan önce içerik, duyuru ve kampanya görünür; üye olunca kart 
   expect(localStorage.getItem('uye-uygulama')).toBe(TOKEN);
   // Duyuru bir kez gösterilir.
   expect(Object.keys(localStorage).some((k) => k.startsWith('uye-duyuru:p1'))).toBe(true);
+});
+
+it('açılış duyurusu görsel ve bağlantıyla bir kez çıkar; sayfa yeniden açılınca çıkmaz, duyuru değişince yine çıkar', async () => {
+  const open = (updatedAt = '2026-12-01T00:00:00Z') => renderApp('/uye#' + TOKEN, { routes: {
+    'GET /mobile-app/home': { ...home, popup: content('p1', 'Açılışa özel', { imageUrl: 'https://cdn.example.com/duyuru.webp', linkUrl: 'https://ornek.example.com/kampanya', body: 'İlk kahve bizden', updatedAt }) },
+    'POST /mobile-app/contents/p1/view': {},
+  } });
+  const first = open();
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('İlk kahve bizden');
+  expect(dialog.querySelector('img')).toHaveAttribute('src', 'https://cdn.example.com/duyuru.webp');
+  expect(within(dialog).getByRole('link', { name: 'İncele' })).toHaveAttribute('href', 'https://ornek.example.com/kampanya');
+  await waitFor(() => expect(first.api.find('POST', '/mobile-app/contents/p1/view')).toHaveLength(1));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Tamam' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  first.unmount();
+
+  const second = open();
+  expect(await screen.findByRole('heading', { name: 'Deneme Kahve' })).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(second.api.find('POST', '/mobile-app/contents/p1/view')).toHaveLength(0);
+  second.unmount();
+
+  open('2026-12-05T00:00:00Z');
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Açılışa özel');
 });
 
 it('girişli üye geçmişi görür ve puan hediye eder', async () => {
@@ -299,4 +324,37 @@ it('üye dili değişirken açık sipariş ve kasada ödeme tercihi korunur, pan
     await waitFor(() => expect(currentLanguage()).toBe('fr'));
     await setLanguage('tr');
   }
+});
+
+it('panel: açılış duyurusu görsel, bağlantı ve yayın tarihleriyle eklenir; görüntülenme sayısı listede görünür', async () => {
+  const base = ownerAccess();
+  const access = { ...base, permissions: { ...base.permissions, LOYALTY_MANAGE: 'ACCOUNT' }, modules: { LOYALTY: true } } as MyAccess;
+  let contents: Record<string, unknown>[] = [];
+  const { api } = renderApp('/panel/sadakat/mobil-uygulama', { token: 'tok', accountId: ACCOUNT_ID, routes: {
+    ...signedInRoutes(access),
+    'GET /loyalty/scope': { items: [{ branchId: 'br', branchName: 'Merkez', businessId: 'bz', businessName: 'Deneme', canManage: true }], businesses: [{ id: 'bz', name: 'Deneme', canManage: true, programActive: true, programType: 'POINTS', programName: 'Kart' }], smsEnabled: false },
+    'GET /mobile-admin': () => ({ business: 'Deneme', program: { active: true, name: 'Kart', type: 'POINTS' }, appToken: 'imza', stats: { members: 5, appUsers: 2, withDevice: 1 }, contents, pushDriver: 'http', payDriver: 'FAKE', campaigns: [] }),
+    'POST /mobile-admin/contents': (r: { body: Record<string, unknown> }) => { contents = [{ ...r.body, id: 'yeni', frames: [], viewCount: 7 }]; return contents[0]; },
+  } });
+  const heading = await screen.findByRole('heading', { name: 'Açılış duyurusu' });
+  const card = heading.closest('.MuiCard-root') as HTMLElement;
+  fireEvent.click(within(card).getByRole('button', { name: /ekle/i }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  const type = (label: RegExp | string, value: string) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+  type(/Başlık/, 'Yılbaşı');
+  type('Metin', 'Akşam açığız');
+  type('Görsel', 'https://cdn.example.com/y.webp');
+  type('Bağlantı (isteğe bağlı)', '/menu');
+  type('Yayın başlangıcı', '2020-01-01T10:00');
+  type('Yayın bitişi', '2099-01-02T23:30');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() => expect(api.find('POST', '/mobile-admin/contents')).toHaveLength(1));
+  expect(api.find('POST', '/mobile-admin/contents')[0]!.body).toMatchObject({
+    businessId: 'bz', kind: 'POPUP', title: 'Yılbaşı', body: 'Akşam açığız', imageUrl: 'https://cdn.example.com/y.webp', linkUrl: '/menu', active: true,
+    startsAt: new Date(2020, 0, 1, 10, 0).toISOString(), endsAt: new Date(2099, 0, 2, 23, 30).toISOString(),
+  });
+  const row = (await within(card).findByText('Yılbaşı')).closest('tr, li, .MuiCard-root') as HTMLElement;
+  expect(row).toHaveTextContent('Yayında');
+  expect(row).toHaveTextContent('7');
 });

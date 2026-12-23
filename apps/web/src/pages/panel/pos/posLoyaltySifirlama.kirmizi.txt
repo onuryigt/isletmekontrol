@@ -1,0 +1,18 @@
+// Bugün KIRMIZI olan deneme; test koşucusu bu dosyayı okumaz.
+// Denemek için: posLoyaltyControl.test.tsx içindeki "Kasada sadakat denetimi" bölümüne ekleyip vitest ile çalıştırın.
+it('sıfırlamadan sonra kurulum formu da sıfırlanır: "Program etkin" kapalı görünür', async () => {
+  const user = userEvent.setup();
+  let done = false;
+  const before = routes['GET /pos-admin/loyalty'];
+  renderApp('/panel/sadakat/kasa', { token: 'oturum', accountId: ACCOUNT_ID, routes: {
+    ...routes,
+    'GET /loyalty/program': () => ({ ...routes['GET /loyalty/program'], active: !done }),
+    'GET /pos-admin/loyalty': () => done ? { ...before, rules: null } : before,
+    'POST /pos-admin/loyalty/control/reset': () => { done = true; return { reset: true, membersKept: 4 }; },
+  } });
+  await user.click(await screen.findByRole('button', { name: 'Kurulumu sıfırla' }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sıfırla' }));
+  expect(await screen.findByText('Sadakat programı henüz kurulmadı')).toBeVisible();
+  // Form eski kuralları ve açık anahtarı tutuyor; "Kurulumu tamamla" silinen kuralları ve açık programı geri yazar.
+  expect(screen.getByRole('switch', { name: 'Program etkin' })).not.toBeChecked();
+});
