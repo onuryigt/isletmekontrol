@@ -99,6 +99,21 @@ export async function loadRecipeData(tx: Tx, businessId: string): Promise<Recipe
   return { products: productMap, semiByProduct, menuByKey, optionsByKey, lookup, semi };
 }
 
+/** Reçetelerin yarı mamuller dahil bütün malzemeleri. */
+export function recipeIngredients(recipes: Iterable<RecipeRow>, semiByProduct: RecipeData['semiByProduct']): Set<string> {
+  const out = new Set<string>();
+  const walk = (r: RecipeRow) => {
+    for (const l of r.lines) {
+      if (out.has(l.productId)) continue;
+      out.add(l.productId);
+      const semi = semiByProduct.get(l.productId);
+      if (semi) walk(semi);
+    }
+  };
+  for (const r of recipes) walk(r);
+  return out;
+}
+
 export type ItemConsumptionStatus = 'DEDUCTED' | 'OPTION' | 'NO_RECIPE' | 'IGNORED' | 'SKIPPED';
 
 /** Fişteki ana ürünlerin seçilmiş opsiyonları (kasadan ayrı satır olarak gelenler). `keys`: fişin ürün anahtarları. */

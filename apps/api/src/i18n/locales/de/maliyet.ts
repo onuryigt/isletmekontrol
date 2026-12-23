@@ -24,6 +24,14 @@ const sozluk: Record<string, string> = {
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "Die Rezeptkosten sind geschätzt: Sie beruhen auf dem letzten Einkaufspreis am Verkaufstag und dem heutigen Rezept. Produkte ohne Rezept oder mit fehlenden Kosten zählen nicht zu den „Positionen mit bekannten Kosten“.",
   "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "Für diesen Artikel gibt es einen Preisverlauf; die Bestandseinheit kann nicht mehr geändert werden. Sie können die Anzeigeeinheit ändern oder einen neuen Artikel anlegen.",
   "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "Für diesen Artikel gibt es einen Preisverlauf; die Bestandseinheit kann nicht geändert werden.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Geschätzte Kosten: gewichteter Durchschnitt am Verkaufstag und heutiges Rezept. Zutaten ohne Durchschnitt: {yedek}. Positionen mit bekannten Kosten {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Geschätzte Kosten: gewichteter Durchschnitt am Verkaufstag (eigene Einkäufe der Filiale) und heutiges Rezept. Zutaten ohne Durchschnitt: {yedek}. Positionen mit bekannten Kosten {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Geschätzte Kosten: letzter Einkaufspreis am Verkaufstag (eigene Einkäufe der Filiale) und heutiges Rezept. Positionen mit bekannten Kosten {bilinen}/{toplam}.",
+  "Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Geschätzte Kosten: eigene Kostenmethode jedes Betriebs und heutiges Rezept. Zutaten ohne Durchschnitt: {yedek}. Positionen mit bekannten Kosten {bilinen}/{toplam}.",
+  "Bu şubenin maliyetini göremezsiniz.": "Sie können die Kosten dieser Filiale nicht sehen.",
+  "Şube maliyeti (TL)": "Filialkosten (TRY)",
+  "Şube farkı (TL)": "Abweichung der Filiale (TRY)",
+  "Şube fiyatı olan malzeme": "Zutaten mit Filialpreis",
 };
 
 export default sozluk;

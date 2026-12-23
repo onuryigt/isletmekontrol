@@ -35,7 +35,7 @@ import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport } from './dt
 import { businessModelOf } from '../accounts/business-model';
 import { BRANCH_ONLY, buildNetwork, NETWORK_CATALOG } from './network-reports';
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
-import { CostInfo, CostPart, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
+import { CostInfo, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
 import { loadCostParts } from './product-cost-data';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
@@ -117,7 +117,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'branches', title: 'Şube gelir raporu (ciro)', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, servis ücreti, zayi, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
   { slug: 'register', title: 'Kasa özeti', group: GROUPS.records, description: 'Dönemin kasası tek bakışta; ödeme tipine, kanala, satış türüne, cihaza, kasiyere ya da bankaya göre kırılım.', filters: ['range', 'groupBy'] },
   { slug: 'open-checks', title: 'Açık adisyonlar', group: GROUPS.records, description: 'Henüz kapanmamış adisyonlar: masa, kişi, garson, tutar ve ne kadar süredir açık olduğu.', filters: ['range'], paged: true },
-  { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q', 'cost'] },
+  { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q', 'cost', 'costMethod', 'costScope'] },
   { slug: 'channels', title: 'Kanal payları', group: GROUPS.records, description: 'Salon, gel-al, self servis ve paket servisin cirodaki payı; paket siparişlerde pazaryeri ile komisyonsuz kanal ayrımı, tahmini komisyon ve günlük yığılmış kanal grafiği.', filters: ['range'] },
   { slug: 'matrix', title: 'Zaman kırılımı', group: GROUPS.products, description: 'Ürün, kategori, garson, ödeme tipi ya da kanal; saat, haftanın günü, gün, hafta, ay ya da yıl sütunlarında. Yıllık görünüm beş yıla kadar geri gider.', filters: ['range', 'dim', 'bucket', 'measure', 'category', 'group', 'products', 'staffs', 'devices', 'minQty'] },
   { slug: 'category-compare', title: 'Kategori karşılaştırma', group: GROUPS.compare, description: 'İki serbest tarih aralığını kategori ya da ürün bazında yan yana koyar: adet, tutar, fark.', filters: ['range', 'range2', 'groupBy'] },
@@ -1279,9 +1279,8 @@ export class SalesDepthService {
     const first = { product: 'Ürün', category: 'Kategori', group: 'Rapor grubu', accounting: 'Muhasebe kodu' }[by]!;
     // Maliyet yalnız istenince okunur ve yalnız ekrandaki satırların tamamlanmış satışlarından hesaplanır.
     const costState = ctx.q.cost === 'yes' ? await this.costState(ctx) : null;
-    const costs = costState === 'OK'
-      ? productCosts(await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and(this.itemFilters(ctx.q)), join), rows.map((r) => String(r.label)), grouped)
-      : null;
+    const found = costState === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and(this.itemFilters(ctx.q)), join) : null;
+    const costs = found ? productCosts(found.parts, rows.map((r) => String(r.label)), grouped, found.basis) : null;
     const columns = [
       c('label', first), ...(by === 'product' ? [c('code', 'Kod'), c('category', 'Kategori')] : [c('products', 'Ürün çeşidi', 'number')]), c('quantity', 'Adet', 'number'), c('treatQty', 'İkram adedi', 'number'),
       c('bundleQty', 'Menü içinde', 'number'), c('bundleExtra', 'Menü ek ücreti', 'money'), c('revenue', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('treatValue', 'İkram değeri', 'money'), c('avgPrice', 'Ortalama fiyat', 'money'), c('receipts', 'Fiş', 'number'), c('share', 'Pay', 'percent'),
@@ -2237,10 +2236,9 @@ export class SalesDepthService {
     // Yetkisi yetmeyen kişinin yanıtında maliyet alanları hiç bulunmaz.
     const hidden = state === 'NO_PERMISSION';
     // Ürün satış raporunun `treatCost` sütunuyla aynı hesap.
-    const costs = productCosts(
-      state === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and([sql`i.treat`, ...this.itemFilters(ctx.q)])) : [],
-      sorted.map((r) => r.label),
-    );
+    const found = state === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and([sql`i.treat`, ...this.itemFilters(ctx.q)])) : null;
+    const costs = productCosts(found?.parts ?? [], sorted.map((r) => r.label), false, found?.basis);
+    const { method, byBranch } = costs.info;
     const foreign = costs.totals.reasons.includes('OTHER_CURRENCY');
     const rows = sorted.map((r) => {
       const x = costs.of(r.label);
@@ -2270,7 +2268,9 @@ export class SalesDepthService {
       chart: { labels: rows.slice(0, 10).map((r) => r.label), series: [{ name: 'Liste değeri', values: rows.slice(0, 10).map((r) => r.value) }, ...(stockOn && known ? [{ name: 'Reçete maliyeti', values: rows.slice(0, 10).map((r) => r.cost ?? null) }] : [])], kind: 'money' },
       notes: [
         'İkram, müşteriden alınmayan üründür: ciroya katılmaz, liste fiyatıyla ayrı gösterilir.',
-        stockOn ? 'Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.'
+        stockOn ? method === 'LAST' && byBranch === undefined
+          ? 'Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.'
+          : costs.info.text
           : hidden ? COST_PERMISSION_NOTE : 'Reçete maliyeti için stok modülü gerekir; açıldığında maliyet ve kapsama sütunları görünür.',
         ...(foreign ? [COST_CURRENCY_NOTE] : []),
       ],
@@ -2287,9 +2287,10 @@ export class SalesDepthService {
   }
 
   /** Raporun satış kalemleri, satış günündeki birim maliyetleriyle (bkz. product-cost-data.ts). */
-  private costParts(ctx: Ctx, label: Sql, sales: Sql, items: Sql, join?: Sql): Promise<CostPart[]> {
+  private costParts(ctx: Ctx, label: Sql, sales: Sql, items: Sql, join?: Sql) {
     const businesses = [...new Map(ctx.scope.branches.map((b) => [b.businessId, { id: b.businessId, currency: b.currency }])).values()];
-    return loadCostParts(ctx.tx, { label, from: FROM, join, sales, items, revenue: signed(ITEM_REVENUE), base: ITEM_BASE }, businesses, ctx.money.currency);
+    const { costMethod: method, costScope } = ctx.q;
+    return loadCostParts(ctx.tx, { label, from: FROM, join, sales, items, revenue: signed(ITEM_REVENUE), base: ITEM_BASE, method, byBranch: costScope && costScope === 'BRANCH' }, businesses, ctx.money.currency);
   }
 
   // ---- t-rapor2: kanal payları (s-rapor: gerçekleşen hakediş) ----

@@ -24,6 +24,14 @@ const sozluk: Record<string, string> = {
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "Себестоимость по рецепту — оценка: берётся последняя закупочная цена на день продажи и сегодняшний рецепт. Товары без рецепта или с неполной себестоимостью не входят в число «позиций с известной себестоимостью».",
   "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "У этого товара есть история цен; складскую единицу больше нельзя изменить. Вы можете изменить единицу отображения или создать новый товар.",
   "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "У этого товара есть история цен; складскую единицу нельзя изменить.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Оценочная себестоимость: средневзвешенная цена на день продажи и сегодняшний рецепт. Ингредиентов без средней цены: {yedek}. Позиций с известной себестоимостью {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Оценочная себестоимость: средневзвешенная цена на день продажи (собственные закупки филиала) и сегодняшний рецепт. Ингредиентов без средней цены: {yedek}. Позиций с известной себестоимостью {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Оценочная себестоимость: последняя закупочная цена на день продажи (собственные закупки филиала) и сегодняшний рецепт. Позиций с известной себестоимостью {bilinen}/{toplam}.",
+  "Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Оценочная себестоимость: собственный метод каждого заведения и сегодняшний рецепт. Ингредиентов без средней цены: {yedek}. Позиций с известной себестоимостью {bilinen}/{toplam}.",
+  "Bu şubenin maliyetini göremezsiniz.": "Вы не можете видеть себестоимость этого филиала.",
+  "Şube maliyeti (TL)": "Себестоимость филиала (TRY)",
+  "Şube farkı (TL)": "Отклонение филиала (TRY)",
+  "Şube fiyatı olan malzeme": "Ингредиенты с ценой филиала",
 };
 
 export default sozluk;

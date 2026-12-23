@@ -18,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { COST_METHODS, type CostMethod } from './daily-costs';
 import { MAX_PRICE, MAX_QUANTITY } from './stock';
 import { MAX_GROUP_OPTIONS, MAX_RECIPE_GROUPS, MAX_RECIPE_LINES } from './stock-calc';
 import { RangeQueryDto, ScopeQueryDto } from './stock.dto';
@@ -102,6 +103,8 @@ export class SaleProductQueryDto {
 
 export class CostQueryDto {
   @IsUUID() businessId!: string;
+  /** Verilirse her ürüne bu şubenin kendi alış fiyatlarıyla maliyeti eklenir. */
+  @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['MENU', 'SEMI']) kind?: 'MENU' | 'SEMI';
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
@@ -135,6 +138,10 @@ export class SaleSettingsDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000_000) recountAmount?: number | null;
   /** Tüketim raporunda ürün sapması (%) bu eşiği aşınca "Sayım iste" ve "Reçeteyi düzelt" görünür (boş: kapalı). */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(500) usageDeviationAlert?: number | null;
+  /** Satış raporundaki maliyet yöntemi; verilmezse kayıtlı değer kalır. */
+  @IsOptional() @IsIn(COST_METHODS) costMethod?: CostMethod;
+  /** Her şube kendi alış fiyatıyla; verilmezse kayıtlı değer kalır. */
+  @IsOptional() @IsBoolean() costByBranch?: boolean;
 }
 
 export class SaleSyncQueryDto extends RangeQueryDto {

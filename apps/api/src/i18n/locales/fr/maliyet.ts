@@ -24,6 +24,14 @@ const sozluk: Record<string, string> = {
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "Le coût de recette est une estimation : il utilise le dernier prix d'achat au jour de la vente et la recette actuelle. Les produits sans recette ou au coût incomplet ne comptent pas dans les « lignes au coût connu ».",
   "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "Ce produit a un historique de prix ; son unité de stock ne peut plus être modifiée. Vous pouvez modifier l’unité d’affichage ou créer un nouveau produit.",
   "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "Ce produit a un historique de prix ; son unité de stock ne peut pas être modifiée.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coût estimé : moyenne pondérée au jour de la vente et recette actuelle. Ingrédients sans moyenne : {yedek}. Lignes au coût connu {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coût estimé : moyenne pondérée au jour de la vente (achats propres à la succursale) et recette actuelle. Ingrédients sans moyenne : {yedek}. Lignes au coût connu {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coût estimé : dernier prix d'achat au jour de la vente (achats propres à la succursale) et recette actuelle. Lignes au coût connu {bilinen}/{toplam}.",
+  "Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coût estimé : méthode de coût propre à chaque établissement et recette actuelle. Ingrédients sans moyenne : {yedek}. Lignes au coût connu {bilinen}/{toplam}.",
+  "Bu şubenin maliyetini göremezsiniz.": "Vous ne pouvez pas voir les coûts de cette succursale.",
+  "Şube maliyeti (TL)": "Coût de la succursale (TRY)",
+  "Şube farkı (TL)": "Écart de la succursale (TRY)",
+  "Şube fiyatı olan malzeme": "Ingrédients avec prix de la succursale",
 };
 
 export default sozluk;

@@ -20,6 +20,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { COST_METHODS, type CostMethod } from '../stock/daily-costs';
+
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Saat dilimi içeren ISO 8601 anı. */
 const TZ_RE = /(Z|[+-]\d{2}:?\d{2})$/;
@@ -450,8 +452,10 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minTreat?: number;
   /** Satış sayılarında maliyet ve brüt kâr sütunları. */
   @IsOptional() @IsIn(['yes', 'no']) cost?: 'yes' | 'no';
-  /** Maliyet yöntemi: şimdilik yalnız son alış fiyatı. */
-  @IsOptional() @IsIn(['LAST']) costMethod?: 'LAST';
+  /** Maliyet yöntemi; verilmezse işletmenin ayarı. */
+  @IsOptional() @IsIn(COST_METHODS) costMethod?: CostMethod;
+  /** Malzeme fiyatı işletmenin mi, satışı yapan şubenin mi; verilmezse işletmenin ayarı. */
+  @IsOptional() @IsIn(['BUSINESS', 'BRANCH']) costScope?: 'BUSINESS' | 'BRANCH';
   @IsOptional() @IsString() @MaxLength(80) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;

@@ -147,6 +147,11 @@ export interface CostRow {
   costChangePct?: number | null;
   costJump?: boolean;
   costJumpPct?: number;
+  /** Yalnız şube süzgecinde: şubenin kendi alış fiyatlarıyla maliyet. Eksik fiyatta null. */
+  branchCost?: number | null;
+  branchDifference?: number | null;
+  /** Şubenin kendi fiyatı olan malzeme / bütün malzemeler ("2/3"). */
+  branchPricedIngredients?: string;
 }
 
 export interface CostList {
@@ -187,6 +192,10 @@ export interface ProductInsights {
   lastCostAt: string | null;
   averageCost90: number | null;
   purchaseQuantity90: number;
+  /** Bugünkü ağırlıklı ortalama; fiyatlı alış yoksa null. */
+  movingAverageCost: number | null;
+  /** İşletmenin satış raporunda kullandığı yöntem. */
+  costMethod: CostMethod;
   recipeCost: number | null;
   semiRecipeId: string | null;
   usedIn: { recipeId: string; recipeName: string; kind: RecipeKind; option: string | null; quantity: number; unit: string; baseQuantity: number; soldQuantity: number; consumed: number; share: number | null }[];
@@ -207,6 +216,9 @@ export interface SaleProduct {
 export type SaleLineStatus = 'DEDUCTED' | 'OPTION' | 'NO_RECIPE' | 'IGNORED' | 'INSUFFICIENT' | 'SKIPPED';
 export type SaleSyncStatus = 'DEDUCTED' | 'PARTIAL' | 'NO_RECIPE' | 'SKIPPED' | 'REVERSED';
 
+/** Satış raporundaki maliyet: son alış fiyatı ya da ağırlıklı ortalama. */
+export type CostMethod = 'LAST' | 'AVERAGE';
+
 export interface SaleSettings {
   saleDeduction: boolean;
   allowNegative: boolean;
@@ -216,6 +228,9 @@ export interface SaleSettings {
   recountAmount?: number | null;
   /** Tüketim raporunda ürün sapma eşiği (%; boş: kapalı). */
   usageDeviationAlert?: number | null;
+  costMethod: CostMethod;
+  /** Her şube kendi alış fiyatıyla hesaplanır. */
+  costByBranch: boolean;
   updatedByName: string | null;
   updatedAt: string | null;
   canManage: boolean;
@@ -701,7 +716,7 @@ export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: 
 export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe', `/stock/recipes/${id}`, !!id);
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>
   useQ<{ items: SaleProduct[] }>('stock-sale-products', `/stock/recipes/sale-products${stockQs({ businessId, q })}`, enabled && !!businessId, true);
-export const useCosts = (f: { businessId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
+export const useCosts = (f: { businessId?: string; branchId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
 export const useCost = (id: string | null) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}`, !!id);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);

@@ -24,6 +24,14 @@ const sozluk: Record<string, string> = {
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "Recipe cost is an estimate: it uses the last purchase price on the day of sale and today's recipe. Products without a recipe or with missing cost are not counted in \"items with known cost\".",
   "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "This product has a price history; its stock unit can no longer be changed. You can change the display unit or create a new product.",
   "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "This product has a price history; its stock unit cannot be changed.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Estimated cost: weighted average on the day of sale and today's recipe. Ingredients without an average: {yedek}. Items with known cost {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Estimated cost: weighted average on the day of sale (the branch's own purchases) and today's recipe. Ingredients without an average: {yedek}. Items with known cost {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Estimated cost: last purchase price on the day of sale (the branch's own purchases) and today's recipe. Items with known cost {bilinen}/{toplam}.",
+  "Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Estimated cost: each business's own cost method and today's recipe. Ingredients without an average: {yedek}. Items with known cost {bilinen}/{toplam}.",
+  "Bu şubenin maliyetini göremezsiniz.": "You cannot see this branch's costs.",
+  "Şube maliyeti (TL)": "Branch cost (TRY)",
+  "Şube farkı (TL)": "Branch difference (TRY)",
+  "Şube fiyatı olan malzeme": "Ingredients with a branch price",
 };
 
 export default sozluk;
