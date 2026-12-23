@@ -141,4 +141,6 @@ export class AdjustPointsDto {
   @IsString() @Length(3, 200) reason!: string;
   /** Puanın yazılacağı gün (dönemini belirler). Verilmezse bugün. */
   @IsOptional() @Matches(DAY_RE, { message: 'businessDate YYYY-AA-GG olmalı.' }) businessDate?: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
