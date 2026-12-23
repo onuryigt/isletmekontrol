@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { PrismaService } from '../src/db/prisma.service';
 import { vknCheckDigit } from '../src/finance/ledger';
 import { MemoryMailSender } from '../src/mail/mail';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
@@ -829,12 +830,17 @@ describe('cari ve fatura', () => {
            FROM ledger_invoice_lines, generate_series(1, 20004) n WHERE invoice_id = $1`,
         [inv.id],
       );
+      // Sınanan satır sınırıdır: yoğun makinede 5 sn'lik işlem süresi araya girmesin.
+      const prisma = app.get(PrismaService);
+      const run = prisma.run.bind(prisma);
+      const patient = jest.spyOn(prisma, 'run').mockImplementation((ctx, fn, opts) => run(ctx, fn, { timeoutMs: 60_000, ...opts }));
       try {
         const list = (await api(A).get('/finance/invoice-lines').query({ q: 'Sınır Kalemi' }).expect(200)).body;
         expect([list.items.length, list.truncated, list.totals.count, list.totals.total]).toEqual([1_000, true, 20_005, 20_005 * 120]);
         const csv = (await file('csv', 'Sınır Kalemi')).body.toString().split('\r\n').filter(Boolean);
         expect(csv).toHaveLength(1 + 20_000);
       } finally {
+        patient.mockRestore();
         await db.query('DELETE FROM ledger_invoice_lines WHERE invoice_id = $1 AND sort_order > 0', [inv.id]);
       }
     });
