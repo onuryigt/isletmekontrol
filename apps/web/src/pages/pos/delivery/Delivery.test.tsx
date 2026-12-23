@@ -477,3 +477,39 @@ it.each([['EXPIRED', /gün sonunu tamamlayın/], ['NOT_OPENED', /Yeni kasayı a�
     ['/orders/d', expect.objectContaining({ action: 'deliver' })],
   ]);
 });
+
+it('süzgeç değişirken yanıt beklenir: ekran sökülmez, acil zili yeniden çalmaz, bildirim kaydı yinelenmez', async () => {
+  const tone = { frequency: { value: 0 }, connect: (x: unknown) => x, start: vi.fn(), stop: vi.fn(), onended: null };
+  const gain = { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn() };
+  const audio = vi.fn(function () { return { currentTime: 0, destination: {}, createOscillator: () => tone, createGain: () => gain, close: vi.fn() }; });
+  vi.stubGlobal('AudioContext', audio);
+  try {
+    const { api, get, post } = setup(undefined, { ...board, urgent: ['d'] });
+    render(<DeliveryScreen {...props} api={api} />);
+    await screen.findByText(/Acil · 11 dk/);
+    expect(audio).toHaveBeenCalledTimes(1);
+    const read = get.getMockImplementation()!;
+    let answer!: () => void;
+    get.mockImplementation((path: string) => path === '/inbox' ? read(path)
+      : new Promise(resolve => { answer = () => resolve({ ...board, urgent: ['d'], orders: [] }); }));
+    fireEvent.click(screen.getByRole('button', { name: /^Bekleyen · 26/ }));
+    expect(screen.getByRole('button', { name: /^Bekleyen · 26/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Yükleniyor…')).toBeNull();
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    await act(async () => { answer(); });
+    expect(await screen.findByText('Bu grupta sipariş yok.')).toBeVisible();
+    expect(audio).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls.filter(([path]) => path === '/push')).toHaveLength(1);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('hesap değişince süzgeç için tutulan liste gösterilmez', async () => {
+  const first = setup();
+  const view = render(<DeliveryScreen {...props} api={first.api} />);
+  await screen.findByText(/Acil · 11 dk/);
+  const second = setup();
+  second.get.mockImplementation(() => new Promise(() => {}));
+  view.rerender(<DeliveryScreen {...props} api={second.api} />);
+  expect(screen.queryByText(/Acil · 11 dk/)).toBeNull();
+  expect(screen.getByText('Yükleniyor…')).toBeVisible();
+});

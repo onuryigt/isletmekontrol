@@ -73,7 +73,13 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
   const [page, setPage] = useState(0);
   const read = useRead<Board>(api, (terminal ? '' : '/orders') + '?filter=' + filter + '&page=' + page + (mine ? '&mine=1' : '') + (period ? '&from=' + encodeURIComponent(period.from) + '&to=' + encodeURIComponent(period.to) : ''), 10000, onFatal);
   const [id, select] = useState('');
-  const data = read.data;
+  // Yalnız süzgeç ya da sayfa değişirken son liste durur; ekran sökülmez, zil ve bildirimler baştan başlamaz.
+  // Hesap, şube ve dönem değişince tutulan liste bırakılır.
+  const from = period?.from, to = period?.to;
+  const source = useMemo(() => ({ api, mine, from, to }), [api, mine, from, to]);
+  const held = useRef<{ source: typeof source; data: Board }>(undefined);
+  if (read.data) held.current = { source, data: read.data };
+  const data = read.data ?? (held.current?.source === source ? held.current.data : undefined);
   const order = data?.orders.find(o => o.id === id);
   const tabs = data && <nav aria-label={t('Sipariş durumları')}>
     {Object.entries(data.counts).filter(([key, n]) => (key !== 'REMOTE_STOP' && (key !== 'SCHEDULED' || data.branch.scheduledOrders !== false)) || n > 0 || filter === key).map(([key, n]) => <button key={key} aria-pressed={key === filter} className={(key === 'LATE' || key === 'REMOTE_STOP') && n ? 'warn' : ''} onClick={() => { setFilter(key); setPage(0); select(''); }}>{t(statuses[key])} · {n}</button>)}
@@ -94,7 +100,7 @@ export function useBoard(api: Client, terminal: boolean, onFatal?: (err: unknown
     </div>
     {pagination}
   </div>;
-  return { ...read, tabs, list, order, pagination, select: (id: string) => { setFilter('ALL'); setPage(0); select(id); } };
+  return { ...read, data, tabs, list, order, pagination, select: (id: string) => { setFilter('ALL'); setPage(0); select(id); } };
 }
 export function Detail({ o, b }: { o: Order; b: Board }) {
   const t = useSharedText();
