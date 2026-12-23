@@ -76,11 +76,13 @@ test('fiyatGoster true olunca fiyatlı site ve hesaplayıcı geri gelir', async 
 
 test('yayımlanan sayfalarda boş yer, avukat notu ve taslak sözleşme yoktur', async () => {
   for (const [f, m] of yayimlanan(t + '/site')) if (/^(acik|kapali)\/.*\.html$/.test(f)) {
-    assert.doesNotMatch(m, /AVUKAT|TASLAK|-taslak|<!--\/?(?:fiyat|kayit)|\{\{/, f); assert.doesNotMatch(gorunen(m.replace(/<(pre|code)\b[\s\S]*?<\/\1>|<section id="fotograflar">[\s\S]*?<\/section>/g, '')), /\[/, f); // kod örnekleri ve fotoğrafların özgün adları dışında
+    assert.doesNotMatch(m, /AVUKAT|TASLAK|-taslak|<!--\/?(?:fiyat|kayit|metin)|\{\{/, f); assert.doesNotMatch(gorunen(m.replace(/<(pre|code)\b[\s\S]*?<\/\1>|<section id="fotograflar">[\s\S]*?<\/section>/g, '')), /\[/, f); // kod örnekleri ve fotoğrafların özgün adları dışında
   }
   for (const s of [yeni, kapali]) for (const a of ['/kullanim-kosullari', '/kvkk']) {
     const { m } = await s.al(a); assert.match(m, /şirketi kuruluş aşamasında/); assert.match(m, /Gerçek müşteri bilgisi girilmez/); assert.match(m, /<section><h2>İletişim<\/h2><p><a href="mailto:destek@roofpos\.com">/); assert.doesNotMatch(m, /<h2>\d+\. /);
   }
+  // Olmayan metin varmış gibi anlatılmaz.
+  for (const s of [yeni, kapali]) for (const u of ['/sorular', (await s.al('/destek')).m.match(/\/varlik\/\w+\/destek-veri[\w-]*\.js/)[0]]) { const { m } = await s.al(u); assert.match(m, /Aydınlatma metni şirket kurulunca yayımlanacak/, u); assert.doesNotMatch(m, /Hangi verinin neden işlendiği/, u); }
 });
 
 test('KVKK sayfasında yazdığı gibi sitede form gönderimi, çerez ve ölçüm yoktur', async () => {
@@ -96,6 +98,7 @@ test('yasal metindeki boşluklar dolunca sözleşme kendiliğinden geri gelir', 
   const f = kur({ metin: m => m.replace(/\[AVUKAT:[^\]]*\]/g, '').replace(/\[(\d+)\]/g, '$1').replace(/\[[A-ZÇĞİÖŞÜ][^\]\n]*\]/g, 'DOLU').replace('{ DOLU }', '[TERMS, PRIVACY_NOTICE]').replace('LEGAL_TEXTS = DOLU', 'LEGAL_TEXTS = [TERMS, PRIVACY_NOTICE]') });
   try {
     const m = fs.readFileSync(f + '/site/acik/kullanim-kosullari.html', 'utf8'), k = fs.readFileSync(f + '/site/kapali/kvkk.html', 'utf8');
+    assert.match(fs.readFileSync(f + '/site/kapali/sorular.html', 'utf8'), /Hangi verinin neden işlendiği <a href="\/kvkk">/);
     assert.ok(m.includes('11. Uygulanacak hukuk ve yetki') && k.includes('9. Başvuru')); assert.doesNotMatch(m + k, /kuruluş aşamasında/); assert.ok(m.includes('id="fotograflar"'));
     assert.ok(oku('apps/web/src/pages/legal/LegalPage.tsx').includes(m.match(/TASLAK\.<\/b> (.*?)<\/p>/)[1]));
   } finally { fs.rmSync(f, { recursive: true }); }

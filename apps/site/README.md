@@ -56,6 +56,7 @@ Yayındaki sayfalar elle yazılmaz. `kaynak/AD.html` değişir; üst menü, alt 
 | `{{yaz bize yazın \| dug \| Konu}}` | destek@roofpos.com adresine yazdıran bağlantı. Sınıf ve e-posta konusu isteğe bağlıdır |
 | `<!--fiyatli-->A<!--fiyatsiz-->B<!--/fiyat-->` | Fiyat gösteriliyorsa A, gizliyse B. Fiyat ya da fiyat vaadi içeren her cümle böyle yazılır |
 | `<!--kayitli-->A<!--kayitsiz-->B<!--/kayit-->` | Yeni hesap açılabiliyorsa A, kapalıysa B |
+| `<!--metinli-->A<!--metinsiz-->B<!--/metin-->` | Koşullar ve KVKK metni yayımdaysa A, yerinde ara metin duruyorsa B |
 | `{{dis destek}}` | Adres: kayit, giris, kasa, destek, yardim, kosul, kvkk |
 | `{{ilgili \| Başlık \| sayfa sayfa}}` | Sayfa sonundaki bağlantılar |
 

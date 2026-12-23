@@ -178,7 +178,7 @@ function atiflar() {
 const uygulama = S.uygulama.flatMap(x => [x, x + '/*']).join(' '), oncelik = a => a === 'index' ? '1.0' : a === 'fiyatlar' ? '0.9' : /^(kullanim|kvkk)/.test(a) ? '0.3' : '0.7';
 const sayfaAdresi = a => KOK + (a === 'index' ? '/' : '/' + a);
 /* Arama verisi iki hal için ayrı üretilir; sonuçlar da uzantısız adrese gider. */
-const HAL = { acik: { fiyat: FIYAT, kayit: true }, kapali: { fiyat: FIYAT, kayit: false } }, uretilen = {};
+const HAL = { acik: { fiyat: FIYAT, kayit: true, metin: !YASAL_BOS }, kapali: { fiyat: FIYAT, kayit: false, metin: !YASAL_BOS } }, uretilen = {};
 for (const [f, s] of [['destek-veri.js', HAL.acik], ['destek-veri-kapali.js', HAL.kapali]]) { const y = arama(s); uretilen[f] = y.js.replace(/"u":"([\w-]+)\.html/g, '"u":"/$1'); if (!y.listeGuncel) uyari.push('Yardım konu listesi eski. Çalıştırın: node apps/site/arama.cjs'); }
 /* Hesaplayıcı fiyat gizliyken yayımlanmaz. */
 const dosyalar = fs.readdirSync(K + '/dosya', { recursive: true }).filter(f => fs.statSync(`${K}/dosya/${f}`).isFile() && (FIYAT || f !== 'fiyat.js')).concat(Object.keys(uretilen)).sort();
