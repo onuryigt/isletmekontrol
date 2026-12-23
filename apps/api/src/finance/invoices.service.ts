@@ -836,8 +836,8 @@ export class InvoicesService {
     return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
       if (request && (await seenRequest(tx, access, request))) {
-        const old = await tx.ledgerInvoice.findUnique({ where: { id: request.id }, select: { deletedAt: true } });
-        if (!old || old.deletedAt) return requestReused();
+        const old = await tx.ledgerInvoice.findUnique({ where: { id: request.id }, select: { deletedAt: true, status: true } });
+        if (!old || old.deletedAt || old.status === 'CANCELLED') return requestReused();
         return { ...(await this.detailOf(tx, access, await this.load(tx, request.id))), duplicate: true };
       }
       const kind = dto.kind as InvoiceKind;
