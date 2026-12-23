@@ -686,7 +686,7 @@ export class NotificationsService {
   ) {
     const pushChannel = this.channels.find((c) => c.name === 'push');
     return {
-      categories: CATEGORIES.filter(c => (!c.permission || access.has(c.permission)) && (c.code !== BRIEF_KIND || access.has('SALES_VIEW'))).map((c) => ({
+      categories: CATEGORIES.filter(c => (!c.permission || [c.permission].flat().some(p => access.has(p))) && (c.code !== BRIEF_KIND || access.has('SALES_VIEW'))).map((c) => ({
         code: c.code,
         label: c.label,
         description: c.description,

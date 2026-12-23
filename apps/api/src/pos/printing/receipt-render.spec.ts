@@ -379,3 +379,15 @@ describe('sütunlu satırlarda büyük tutar kesilmez', () => {
     expect(out.find(l => l.startsWith('Kategorisiz'))).toHaveLength(42);
   });
 });
+
+describe('ödeme türlerinde brüt, iade ve net', () => {
+  const lines = (d: ReportReceiptData, columns: 32 | 42 | 48) =>
+    documentToText(renderReceipt('REPORT', defaultBlocks('REPORT'), d, columns)).split('\n').map((l) => l.replace(/ {2,}/g, ' ').trim());
+  it.each([32, 42, 48] as const)('%s sütunda iade ve tahsil edilmeyen tutar düşülür, satırlar nete ulaşır', (columns) => {
+    const out = lines({ ...sampleReport(), refunds: [{ name: 'Nakit', total: 20_000 }, { name: 'Kredi kartı', total: 62_000 }], uncollected: 100_000 }, columns);
+    expect(out).toEqual(expect.arrayContaining(['Brüt toplam 19.820,00', 'İade: Nakit -200,00', 'İade: Kredi kartı -620,00', 'Ödenmez ve puan -1.000,00', 'Net ödeme 18.000,00']));
+  });
+  it('iade yoksa net satırı basılmaz', () => {
+    expect(lines(sampleReport(), 42).join('\n')).not.toMatch(/Net ödeme|İade:/);
+  });
+});
