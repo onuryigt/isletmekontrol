@@ -40,7 +40,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { ApiKeyList, ApiKeyScope, ApiRequestPage, ApiUsage, ApiWritePage, CreatedApiKey, DataApiKey } from '../../api/types';
 import { BarChart } from '../../components/charts/BarChart';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
+import { filterRowSx, SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
 import { dayEdge, durationText, EVENT_KIND_LABEL, KEY_STATUS, query, SCOPE_LABEL, shortDay } from '../../lib/apiAccess';
 import { fmtDateTime, fmtNumber } from '../../lib/format';
@@ -745,7 +745,7 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
       <Typography variant="body2" color="text.secondary">
         {translate('Kasa anahtarlarının ve veri API\'si anahtarlarının hesaba yazdığı her kayıt. "Onaylayan", anahtarı oluşturan kişidir. Tarih seçilmezse son 30 gün gösterilir.')}
       </Typography>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap">
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={filterRowSx}>
         <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => go({ bas: e.target.value || null })} InputLabelProps={{ shrink: true }} />
         <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => go({ bit: e.target.value || null })} InputLabelProps={{ shrink: true }} />
         <TextField select size="small" label={translate('Onaylayan')} value={approvedById} onChange={(e) => go({ onaylayan: e.target.value || null })} sx={{ minWidth: 180 }}>

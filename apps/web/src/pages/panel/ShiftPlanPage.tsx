@@ -103,7 +103,7 @@ function AvailabilityCell({ day }: { day: AvailabilityDay | undefined }) {
 const fmtHours = (h: number) => translate('{saat} sa', { saat: fmtNumber(Math.round(h * 10) / 10, 1) });
 
 /**
- * Plandaki vardiya bloğu: saat aralığı ve süre, solda ince bir şerit.
+ * Plandaki vardiya bloğu: saat aralığı ve süre.
  * Müsaitlik uyarısı kritik, açık talep dikkat tonunda; renk tek başına
  * anlam taşımaz (uyarıda ikon, ipucunda açıklama).
  */
@@ -117,7 +117,6 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
       aria-label={onClick ? translate('{personName} {label} vardiyasını düzenle', { personName: shift.personName, label }) : undefined}
       sx={(t) => {
         const ds = dsOf(t);
-        const stripe = tone === 'crit' ? ds.crit : tone === 'warn' ? ds.warn : ds.series1;
         return {
           display: 'flex',
           alignItems: 'center',
@@ -128,11 +127,10 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
           py: 0.5,
           borderRadius: 1.5,
           border: `1px solid ${ds.line}`,
-          borderLeft: `3px solid ${stripe}`,
           bgcolor: tone === 'crit' ? ds.critSoft : tone === 'warn' ? ds.warnSoft : ds.surface,
           color: ds.ink,
           textAlign: 'left',
-          '&:hover': { borderColor: ds.line2, borderLeftColor: stripe },
+          '&:hover': { borderColor: ds.line2 },
           '&.Mui-disabled': { color: ds.ink },
           '&.Mui-focusVisible': { outline: `2px solid ${ds.accent}`, outlineOffset: 1 },
         };
@@ -140,7 +138,7 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
     >
       {tone === 'crit' && <WarningIcon aria-label={translate('Müsaitlik uyarısı')} sx={{ fontSize: 14 }} />}
       <Box component="span" sx={{ lineHeight: 1.2 }}>
-        <Box component="span" sx={{ display: 'block', fontSize: 12.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+        <Box component="span" sx={{ display: 'block', fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', letterSpacing: '-0.02em' }}>
           {label}
         </Box>
         <Box component="span" sx={{ display: 'block', fontSize: 11, color: 'text.secondary' }}>

@@ -40,7 +40,7 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { DocumentTrackingRow, PersonnelDocumentType } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { StatTile, StatusBadge } from '../../components/ui';
+import { filterRowSx, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtDate } from '../../lib/format';
 import { can, scopeOf } from '../../lib/permissions';
@@ -139,7 +139,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
           </Grid>
         </Grid>
       )}
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="c-belge-suzgec">
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="c-belge-suzgec">
         <TextField select label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
           {STATUS_FILTERS.map((s) => (
             <MenuItem key={s.value} value={s.value}>

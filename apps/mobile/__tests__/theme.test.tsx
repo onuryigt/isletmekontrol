@@ -16,7 +16,7 @@ function contrast(a: string, b: string) {
 
 it('marka, işlem ve durum renklerinde normal ve basılı metin kontrastını korur', () => {
   for (const [name, { fg, bg, pressed }] of Object.entries(buttonColors)) {
-    const base = name === 'inverse' ? brandColors.graphite : colors.bg;
+    const base = name === 'inverse' ? brandColors.ink : colors.bg;
     expect(contrast(fg, bg === 'transparent' ? base : bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(fg, pressed)).toBeGreaterThanOrEqual(4.5);
   }
@@ -31,7 +31,7 @@ it('işlem sürerken düğmenin başlığı okunabilir ve ikinci dokunuş çalı
   const action = jest.fn();
   await render(<Button title="Kaydet" loading onPress={action} />);
   const button = screen.getByRole('button', { name: 'Kaydet', busy: true, disabled: true });
-  expect(button).toHaveStyle({ minHeight: 48, backgroundColor: brandColors.mint });
+  expect(button).toHaveStyle({ minHeight: 48, backgroundColor: brandColors.saffron });
   await fireEvent.press(button);
   expect(action).not.toHaveBeenCalled();
 });

@@ -28,7 +28,7 @@ import {
 import { useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatTile, StatusBadge } from '../../../components/ui';
+import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
 import { financeQs, kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
@@ -181,7 +181,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
     <Card
       variant="outlined"
       component="li"
-      sx={{ listStyle: 'none', borderColor: overdue ? 'error.main' : e.state === 'SOON' ? 'warning.main' : undefined, borderLeftWidth: overdue || e.state === 'SOON' ? 4 : 1 }}
+      sx={{ listStyle: 'none', bgcolor: overdue ? 'error.light' : e.state === 'SOON' ? 'warning.light' : undefined }}
       aria-label={t('{title}, vade {tarih}, {durum}', { title: e.title, tarih: fmtDate(e.dueDate), durum: t(TAX_STATE_LABEL[e.state]) })}
     >
       <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
@@ -303,7 +303,7 @@ export function TaxCalendarPage() {
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={businessId} onChange={scope.setBusinessId} />
         <TextField select size="small" label={t('Yıl')} value={year} onChange={(e) => setYear(Number(e.target.value))} sx={{ minWidth: 110 }}>
           {[thisYear - 1, thisYear, thisYear + 1].map((y) => (

@@ -197,7 +197,7 @@ function Inbox({ branch, master, owner, writable }: {
               </Stack>
               <Typography variant="body2" color="text.secondary">{i.businessName} · {i.branchName} · {fmtDateTime(i.createdAt)} · {t('Ödeyen taraf · {taraf}', { taraf: t(payers[i.payer]) })}</Typography>
               <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{i.reason}</Typography>
-              {i.decisionNote && <Box sx={{ borderLeft: 3, borderColor: 'divider', pl: 1.5 }}>
+              {i.decisionNote && <Box sx={{ bgcolor: 'background.default', borderRadius: '10px', p: 1.5 }}>
                 <Typography variant="caption">{t('Merkez yanıtı')}{' '}{i.decidedAt && ' · ' + fmtDateTime(i.decidedAt)}</Typography>
                 <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{i.decisionNote}</Typography>
               </Box>}
