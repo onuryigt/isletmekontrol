@@ -5,28 +5,31 @@
 
 ## Yayına alma
 
-Site her web imajının içindedir ama **kapalı gelir**. Açmak için kod değişmez, sunucudaki ayar dosyasına tek satır yazılır:
+Site her web imajının içindedir. Görünüp görünmeyeceğini sunucudaki iki ayar belirler, kod değişmez:
 
-| Ayar | Değer | Ne olur |
+| `MARKETING_SITE` | `MARKETING_SIGNUP` | roofpos.com ne gösterir |
 | --- | --- | --- |
-| `MARKETING_SITE` | boş | Eski tanıtım sayfaları |
-| | `acik` | Yeni site |
-| `MARKETING_SIGNUP` | boş | Düğmeler kayıt sayfasına gider |
-| | `kapali` | Yeni hesap açılmıyordur: düğmeler ve sayfa başındaki not destek@roofpos.com adresine yazdırır |
+| boş | `kapali` | Yeni site. Hesap açılmıyordur: düğmeler ve sayfa başındaki not destek@roofpos.com adresine yazdırır |
+| `acik` | `kapali` | Aynısı |
+| `acik` | boş | Yeni site. Düğmeler kayıt sayfasına gider |
+| boş | boş | Eski tanıtım sayfaları |
+| `kapali` | ne olursa olsun | Eski tanıtım sayfaları |
 
 Değer yanlış yazılırsa (ör. `açık`) eski sayfalar görünmeyi sürdürür, sunucu durmaz.
 
-- **Deneme kurulumu:** `/opt/roofpos-deneme/.env` dosyasına `MARKETING_SITE=acik` yazın, sonra çalışan sürümün `kur.py kur` komutunu yineleyin.
-  Kayıt orada kapalı olduğu için `MARKETING_SIGNUP` sabittir, elle yazılmaz. Arama motorlarına kapalılık sürer.
+- **Deneme kurulumu:** kayıt orada kapalıdır (`MARKETING_SIGNUP` sabit), `MARKETING_SITE` boştur. Bu yüzden site kendiliğinden açıktır, sunucuda komut gerekmez.
+  Kapatmak için `/opt/roofpos-deneme/.env` dosyasına `MARKETING_SITE=kapali` yazın, sonra çalışan sürümün `kur.py kur` komutunu yineleyin. Arama motorlarına kapalılık sürer.
 - **`deploy/docker-compose.yml` ile kurulan sunucu:** `deploy/.env` içine yazın, web'i çalışan sürümle yeniden oluşturun: `docker compose up -d --no-build --no-deps web`.
-- **Kapatmak:** satırı boşaltıp aynı adımı yineleyin. Yönlendirmeler geçicidir (302), tarayıcıda kalmaz.
+- **Kapatmak:** `MARKETING_SITE=kapali` yazıp aynı adımı yineleyin. Yönlendirmeler geçicidir (302), tarayıcıda kalmaz.
 
 Kontrol: `https://roofpos.com/kafe` açılmalı, `https://roofpos.com/olmayan` 404 vermeli, `https://app.roofpos.com/giris` değişmemeli.
 
-Açmadan önce Onur'un tamamlaması gerekenler:
+## Şirket kurulunca
 
-1. Fiyatların onayı. Sayfadaki tutarlar sunucudaki ayarla değişir; betik çalışmazsa sayfada yazan tutar görünür.
-2. Koşullar ve KVKK metnindeki köşeli parantezli şirket bilgileri ve avukat incelemesi. Metnin tek yeri `apps/web/src/pages/legal/texts.ts`; burada da "TASLAK" uyarısıyla görünür.
+1. **Fiyatlar.** Şu an hiçbir sayfada fiyatımız yazmaz, yerine "Bize yazın" durur. Açmak için `site.cjs` içinde `fiyatGoster = true` yapılır. Fiyatlı cümleler, hesaplayıcı ve sunucudaki güncel tutarlar geri gelir.
+   Betik çalışmazsa sayfada yazan tutar görünür, önce onlar onaylanmalı.
+2. **Koşullar ve KVKK.** Metnin tek yeri `apps/web/src/pages/legal/texts.ts`. Orada köşeli parantezli tek bir yer bile kaldıkça sitede kısa bir ara metin görünür. Hepsi dolunca sözleşme kendiliğinden yayımlanır.
+   "TASLAK" uyarısı `kur.cjs` ve uygulamadaki `LegalPage.tsx` içindedir, avukat incelemesinden sonra ikisinden birlikte kaldırılır.
 3. Fotoğrafların Flickr sayfalarında lisansın bir kez kontrolü. Yazar, kaynak ve lisans listesi Kullanım Koşulları'nın sonundadır (`foto-kaynak.json` ve `dosya/kasa/lisans`).
 
 ## Nasıl çalışır?
@@ -50,10 +53,13 @@ Yayındaki sayfalar elle yazılmaz. `kaynak/AD.html` değişir; üst menü, alt 
 | `{{ekran AD \| alt metin \| sizes \| sınıf}}` | Ekran görüntüsü |
 | `{{kayit}}`, `{{kayit Yazı}}` | Sarı düğme. Kayıt kapalıysa kendiliğinden destek adresine döner |
 | `{{ornek Yazı \| mutfak}}` | Örnek ekran: `satis`, `masalar`, `mutfak`, `panel`, `gun-sonu` |
+| `{{yaz bize yazın \| dug \| Konu}}` | destek@roofpos.com adresine yazdıran bağlantı. Sınıf ve e-posta konusu isteğe bağlıdır |
+| `<!--fiyatli-->A<!--fiyatsiz-->B<!--/fiyat-->` | Fiyat gösteriliyorsa A, gizliyse B. Fiyat ya da fiyat vaadi içeren her cümle böyle yazılır |
+| `<!--kayitli-->A<!--kayitsiz-->B<!--/kayit-->` | Yeni hesap açılabiliyorsa A, kapalıysa B |
 | `{{dis destek}}` | Adres: kayit, giris, kasa, destek, yardim, kosul, kvkk |
 | `{{ilgili \| Başlık \| sayfa sayfa}}` | Sayfa sonundaki bağlantılar |
 
-- Yardım yazısı, kurulum, sorular ya da kesinti sayfası değiştiyse önce `node apps/site/arama.cjs` (arama verisi).
+- Yardım yazısı eklendiyse ya da başlığı değiştiyse önce `node apps/site/arama.cjs` (destek merkezindeki konu listesi). Arama verisi her kurulumda kendiliğinden üretilir.
 - Programın yapamadığı iş yazılmaz. Hazır olmayan şey "henüz canlı değil" diye söylenir. Uydurma müşteri, sayı ve rozet, başka firma metni ya da görseli konmaz.
 - Kullanılmayan görsel eklenmez, yeni fotoğrafın kaynağı `foto-kaynak.json` içine yazılır; ikisini de derleme ve test denetler.
 

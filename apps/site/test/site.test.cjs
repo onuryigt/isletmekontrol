@@ -6,7 +6,7 @@ const { oku, kur, ac, bosKapi } = require('./sunucu.cjs'), S = require('../site.
 const sayfalar = [...fs.readdirSync(__dirname + '/../kaynak').filter(f => /\.html$/.test(f)).map(f => f.slice(0, -5)).filter(a => a !== '404' && a !== 'index'), 'kullanim-kosullari', 'kvkk'];
 const KAYIT = /app\.roofpos\.com\/kayit/;
 let t, eski, yeni, kapali;
-before(async () => { t = kur(); eski = await ac(t); yeni = await ac(t, { MARKETING_SITE: 'acik' }); kapali = await ac(t, { MARKETING_SITE: 'acik', MARKETING_SIGNUP: 'kapali' }, { deneme: true }); });
+before(async () => { t = kur(); eski = await ac(t); yeni = await ac(t, { MARKETING_SITE: 'acik' }); kapali = await ac(t, { MARKETING_SIGNUP: 'kapali' }, { deneme: true }); }); // deneme kurulumunun bugünkü ayarı
 after(async () => { for (const s of [eski, yeni, kapali]) await s?.kapat(); if (t) fs.rmSync(t, { recursive: true }); });
 
 /* apps/web rotalarının ilk parçası: /menu/:slug → /menu */
@@ -15,7 +15,7 @@ const eskiTanitim = () => [...oku('apps/web/src/pages/site/LandingPage.tsx').mat
 
 test('anahtar kapalıyken ya da yanlış yazılınca ana adres bugünkü gibidir', async () => {
   // Boşluklu değer de sunucuyu durdurmamalı: aynı sunucu bütün adresleri verir.
-  for (const ayar of [{}, { MARKETING_SITE: 'açık' }, { MARKETING_SITE: 'acik ', MARKETING_SIGNUP: 'kapali' }, { MARKETING_SITE: 'acik evet' }]) {
+  for (const ayar of [{}, { MARKETING_SITE: 'açık' }, { MARKETING_SITE: 'acik ', MARKETING_SIGNUP: 'kapali' }, { MARKETING_SITE: 'acik evet' }, { MARKETING_SITE: 'kapali', MARKETING_SIGNUP: 'kapali' }, { MARKETING_SITE: 'kapali' }]) {
     const s = await ac(t, ayar);
     try {
       for (const u of ['/', '/fiyatlar', '/kafe', '/olmayan', '/urunler', '/kvkk', '/giris', '/index.html']) { const y = await s.al(u); assert.deepEqual([y.kod, y.m, y.b['content-security-policy']], [200, 'UYGULAMA', undefined], u); }
@@ -23,6 +23,85 @@ test('anahtar kapalıyken ya da yanlış yazılınca ana adres bugünkü gibidir
       assert.match((await s.al('/sitemap.xml')).m, /roofpos\.com\/fiyatlar/);
     } finally { await s.kapat(); }
   }
+});
+
+test('kayıt kapalıyken MARKETING_SITE boş da olsa acik yazılmış gibi açıktır', async () => {
+  const s = await ac(t, { MARKETING_SITE: 'acik', MARKETING_SIGNUP: 'kapali' }, { deneme: true });
+  try {
+    for (const u of ['/', ...sayfalar.map(a => '/' + a), '/olmayan', '/urunler', '/giris', '/menu/kiyi-kahve', '/sw.js', '/kasa/index.html', '/api/v1/me', '/robots.txt', '/runtime-config.js']) assert.deepEqual(ayikla(await kapali.al(u)), ayikla(await s.al(u)), u);
+    assert.match((await kapali.al('/kafe')).m, /kayit-kapali/);
+    for (const ad of ['app.roofpos.com', 'pos.roofpos.com', 'menu.roofpos.com']) for (const u of ['/', '/kafe', '/fiyatlar', '/giris']) assert.equal((await kapali.al(u, ad)).m, 'UYGULAMA', ad + u);
+  } finally { await s.kapat(); }
+  assert.deepEqual(fs.readdirSync(t + '/site/kurallar').sort(), ['-kapali.caddy', 'acik-.caddy', 'acik-kapali.caddy']);
+});
+
+/* Yayımlanan metin dosyaları: [yol, içerik] */
+const yayimlanan = kok => fs.readdirSync(kok, { recursive: true }).filter(f => /\.(html|js|css|json|txt|xml|svg|caddy|webmanifest)$/.test(f)).map(f => [f.replace(/^varlik\/\w+\//, 'varlik/'), fs.readFileSync(`${kok}/${f}`, 'utf8')]);
+/* Ziyaretçinin ve arama motorunun okuduğu yazı: etiketler çıkar, açıklama ve etiket yazıları kalır. */
+const gorunen = h => [h.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' '), ...[...h.matchAll(/\b(?:content|alt|aria-label|title|placeholder|value)="([^"]*)"/g)].map(x => x[1])].join('\n');
+/* Kendi fiyatlarımız hesaplayıcının dosyasından okunur; toplamlar sayfalarda yazdığı gibi eklenir. */
+const F = vm.runInNewContext(fs.readFileSync(__dirname + '/../dosya/fiyat.js', 'utf8').match(/const FIYAT = (\{[\s\S]*?\});/)[1].replace(/^/, '(') + ')');
+const TUTAR = [F.tek, F.cok, F.fazla, ...Object.values(F.modul), 1770, 2060, 2124, 2130, 2470, 6280];
+const SAYI = new RegExp(`(?<![\\d.,])(?:${[...new Set(TUTAR.flatMap(n => [String(n), n.toLocaleString('tr-TR')]))].join('|').replace(/\./g, '\\.')})(?!\\d|[.,]\\d)`, 'g');
+const SOZ = /data-f=|billing\/plans|fiyat\.js|monthlyPerBranch|\+ KDV|bedava|[Kk]urulum ücreti|şube başına ayda|ayda (?:<[^>]*>)?₺|sayısı (?:fiyatı|ücreti|tutarı) |temel paket ucuzlar|ücreti düşer|Tek şube, (?:aylık|KDV)|data-sube|data-mod/;
+/* Aynı sayının örnek satış ve üretim rakamı olarak geçtiği yerler. */
+const ORNEK = { gelistirici: ['190', '190'], 'menu-ve-kampanya': ['240'], 'pastane-firin': ['240', '240'] };
+const fiyatlar = kok => yayimlanan(kok).flatMap(([f, m]) => {
+  const a = f.match(/^(?:acik|kapali)\/(.+)\.html$/)?.[1], l = SOZ.test(m) && !f.startsWith('kasa/') ? [`${f}: ${m.match(SOZ)[0]}`] : [];
+  if (/\.(css|svg|caddy)$/.test(f) || f.startsWith('kasa/')) return l; // örnek kasadaki tutarlar ürün fiyatıdır
+  const s = (a ? gorunen(m) : m).match(SAYI) || []; for (const x of ORNEK[a] || []) if (s.includes(x)) s.splice(s.indexOf(x), 1);
+  return l.concat(s.map(x => `${f}: ${x}`));
+});
+
+test('fiyat gizliyken yayımlanan hiçbir dosyada kendi fiyatımız yoktur', async () => {
+  assert.equal(S.fiyatGoster, false); assert.equal(TUTAR.length, 18);
+  assert.deepEqual(fiyatlar(t + '/site'), []);
+  for (const s of [yeni, kapali]) {
+    const m = (await s.al('/fiyatlar')).m, govde = m.slice(m.indexOf('<main'), m.indexOf('</main>'));
+    assert.doesNotMatch(govde, /<(?:form|input|button)\b|₺/); assert.equal([...govde.matchAll(/<a class="(?:tut|dug)" href="mailto:destek@roofpos\.com\?subject=[^"]+"[^>]*>Bize yazın<\/a>/g)].length, 11);
+    for (const ad of Object.keys(F.modul)) { const [, b, k] = fs.readFileSync(__dirname + '/../kaynak/fiyatlar.html', 'utf8').match(new RegExp(`data-mod="${ad}"[^>]*><span><b>(.*?)</b><small>(.*?)</small>`)); assert.ok(govde.includes(`<b>${b}</b><small>${k}</small>`), b); }
+    for (const a of ['', 'kafe', 'bar', 'sorular', 'stok-recete', 'fast-food']) assert.match((await s.al('/' + a)).m, /<a [^>]*href="mailto:destek@roofpos\.com\?subject=Roof%20POS%20fiyat%C4%B1"[^>]*>[Bb]ize yazın<\/a>/, a);
+  }
+});
+
+test('fiyatGoster true olunca fiyatlı site ve hesaplayıcı geri gelir', async () => {
+  const f = kur({ fiyatli: true }), s = await ac(f, { MARKETING_SITE: 'acik' });
+  try {
+    const bul = fiyatlar(f + '/site').join('\n'); // aynı tarayıcı fiyatlı sitede her birini yakalar
+    for (const n of TUTAR) assert.match(bul, new RegExp(`: ${n.toLocaleString('tr-TR').replace('.', '\\.')}(\n|$)`), String(n));
+    const m = (await s.al('/fiyatlar')).m; assert.match(m, /2<\/span> ay bedava/); assert.match(m, /data-sube="1"/); assert.equal((await s.al(m.match(/\/varlik\/\w+\/fiyat\.js/)[0])).kod, 200);
+    assert.match((await s.al('/')).m, /Kasa dahil ayda <span data-f="toplam">₺1\.770/); assert.match((await s.al('/')).m, /Kurulum ücreti yok/); assert.match(fs.readFileSync(`${f}/site/varlik/${m.match(/varlik\/(\w+)/)[1]}/site.js`, 'utf8'), /billing\/plans/);
+  } finally { await s.kapat(); fs.rmSync(f, { recursive: true }); }
+});
+
+test('yayımlanan sayfalarda boş yer, avukat notu ve taslak sözleşme yoktur', async () => {
+  for (const [f, m] of yayimlanan(t + '/site')) if (/^(acik|kapali)\/.*\.html$/.test(f)) {
+    assert.doesNotMatch(m, /AVUKAT|TASLAK|-taslak|<!--\/?(?:fiyat|kayit)|\{\{/, f); assert.doesNotMatch(gorunen(m.replace(/<(pre|code)\b[\s\S]*?<\/\1>|<section id="fotograflar">[\s\S]*?<\/section>/g, '')), /\[/, f); // kod örnekleri ve fotoğrafların özgün adları dışında
+  }
+  for (const s of [yeni, kapali]) for (const a of ['/kullanim-kosullari', '/kvkk']) {
+    const { m } = await s.al(a); assert.match(m, /şirketi kuruluş aşamasında/); assert.match(m, /Gerçek müşteri bilgisi girilmez/); assert.match(m, /<section><h2>İletişim<\/h2><p><a href="mailto:destek@roofpos\.com">/); assert.doesNotMatch(m, /<h2>\d+\. /);
+  }
+});
+
+test('KVKK sayfasında yazdığı gibi sitede form gönderimi, çerez ve ölçüm yoktur', async () => {
+  assert.match((await kapali.al('/kvkk')).m, /form, çerez ya da ziyaret ölçümü yok/);
+  for (const [f, m] of yayimlanan(t + '/site')) {
+    assert.doesNotMatch(m, /document\.cookie|sendBeacon|XMLHttpRequest|\bfetch\(|WebSocket|<form[^>]*\b(?:action|method)=/, f);
+  }
+  for (const u of ['/', '/kvkk', '/kasa/index.html']) assert.equal((await kapali.al(u)).b['set-cookie'], undefined, u);
+  assert.match(oku('deploy/Caddyfile'), /\tlog \{\n\t\toutput stdout/); // "teknik kayıt tutulur" cümlesinin dayanağı
+});
+
+test('yasal metindeki boşluklar dolunca sözleşme kendiliğinden geri gelir', async () => {
+  const f = kur({ metin: m => m.replace(/\[AVUKAT:[^\]]*\]/g, '').replace(/\[(\d+)\]/g, '$1').replace(/\[[A-ZÇĞİÖŞÜ][^\]\n]*\]/g, 'DOLU').replace('{ DOLU }', '[TERMS, PRIVACY_NOTICE]').replace('LEGAL_TEXTS = DOLU', 'LEGAL_TEXTS = [TERMS, PRIVACY_NOTICE]') });
+  try {
+    const m = fs.readFileSync(f + '/site/acik/kullanim-kosullari.html', 'utf8'), k = fs.readFileSync(f + '/site/kapali/kvkk.html', 'utf8');
+    assert.ok(m.includes('11. Uygulanacak hukuk ve yetki') && k.includes('9. Başvuru')); assert.doesNotMatch(m + k, /kuruluş aşamasında/); assert.ok(m.includes('id="fotograflar"'));
+    assert.ok(oku('apps/web/src/pages/legal/LegalPage.tsx').includes(m.match(/TASLAK\.<\/b> (.*?)<\/p>/)[1]));
+  } finally { fs.rmSync(f, { recursive: true }); }
+  // Tek bir boş yer bile kalsa ara metin durur.
+  const y = kur({ metin: m => m.replace(/\[AVUKAT:[^\]]*\]/g, '').replace(/\[(?!90)(\d+)\]/g, '$1').replace(/\[(?!TERMS)[A-ZÇĞİÖŞÜ][^\]\n]*\]/g, 'DOLU') });
+  try { assert.match(fs.readFileSync(y + '/site/acik/kullanim-kosullari.html', 'utf8'), /kuruluş aşamasında/); } finally { fs.rmSync(y, { recursive: true }); }
 });
 
 test('seçilen kapıyı bu arada başka program aldıysa sunucu yeni kapıyla açılır', async () => {
@@ -101,8 +180,10 @@ test('bütün bağlantı, resim ve betikler sunucuda vardır', async () => {
   }
   // Depoya kullanılmayan görsel girmesin.
   const adlar = [...bakilan].join('\n'); for (const d of ['foto', 'gorsel', 'ekran', 'logo', 'font']) for (const f of fs.readdirSync(`${__dirname}/../dosya/${d}`)) assert.ok(adlar.includes(`/${d}/${f}`), 'kullanılmıyor: ' + f);
-  const arama = JSON.parse(fs.readFileSync(__dirname + '/../dosya/destek-veri.js', 'utf8').match(/YARDIM = ([\s\S]*);/)[1]);
-  for (const { u } of arama) { const [y, c] = u.split('#'), r = sunulan.get('/' + y.replace('.html', '')); assert.ok(r && (!c || r.m.includes(`id="${c}"`)), u); }
+  for (const [s, ad] of [[yeni, 'destek-veri'], [kapali, 'destek-veri-kapali']]) {
+    const d = (await s.al('/destek')).m.match(new RegExp(`/varlik/\\w+/${ad}\\.js`))[0], arama = JSON.parse((await s.al(d)).m.match(/YARDIM = ([\s\S]*);/)[1]); assert.ok(arama.length > 70);
+    for (const { u, t: yazi } of arama) { const [y, c] = u.split('#'), r = sunulan.get(y); assert.ok(r && (!c || r.m.includes(`id="${c}"`)), u); assert.doesNotMatch(yazi, /<!--|\{\{| [.,] /, u); }
+  }
 });
 
 test('önbellek: özetli dosya uzun saklanır, eski özet saklanmaz, örnek kasa pencerede açılabilir', async () => {
@@ -123,6 +204,7 @@ test('hesap açma kapalıysa hiçbir düğme kayda gitmez; açıksa kayıt uygul
   for (const a of ['', ...sayfalar]) {
     const k = (await kapali.al('/' + a)).m, n = (await yeni.al('/' + a)).m;
     assert.doesNotMatch(k, KAYIT, a); assert.doesNotMatch(k, /<a[^>]*>(?:<span[^>]*>)?(?:14 gün ücretsiz|Ücretsiz|Deneme hesabı aç)/, a); assert.match(k, /Yeni hesap açma şu an kapalı[^<]*<a href="mailto:destek@roofpos\.com/, a);
+    assert.doesNotMatch(k, /14 gün(?:lük)?(?: boyunca| ücretsiz)|[Hh]esap açınca|[Kk]ayıt olduğunuzda|Hesap açın,/, a);
     assert.match(n, KAYIT, a); assert.doesNotMatch(n, /kayit-kapali/, a); for (const m of [k, n]) assert.match(m, /href="https:\/\/app\.roofpos\.com\/giris"/, a);
   }
   assert.doesNotMatch(fs.readFileSync(__dirname + '/../dosya/fiyat.js', 'utf8'), KAYIT);
@@ -134,11 +216,10 @@ test('deneme kurulumu: arama motorlarına kapalı, düğme ayarı sabit', async 
   assert.match(oku('deploy/roofpos/deneme/compose.yml'), /MARKETING_SIGNUP: kapali/); assert.match(oku('deploy/docker-compose.yml'), /MARKETING_SITE: \$\{MARKETING_SITE:-\}/);
 });
 
-test('fotoğraf kaynakları koşulların içindedir; taslak uyarısı uygulamadakiyle aynıdır', async () => {
+test('fotoğraf kaynakları koşulların içindedir', async () => {
   const m = (await yeni.al('/kullanim-kosullari')).m, b = m.slice(m.indexOf('id="fotograflar"'));
   assert.equal([...b.matchAll(/<li><a href="https:\/\/www\.flickr\.com\/photos\//g)].length, 6 + fs.readdirSync(__dirname + '/../dosya/kasa/foto').length);
-  assert.match(b, /creativecommons\.org\/licenses\/by\/2\.0/); assert.ok(m.includes('11. Uygulanacak hukuk ve yetki'));
-  assert.ok(oku('apps/web/src/pages/legal/LegalPage.tsx').includes(m.match(/TASLAK\.<\/b> (.*?)<\/p>/)[1]));
+  assert.match(b, /creativecommons\.org\/licenses\/by\/2\.0/);
 });
 
 test('hizmet çalışanı yalnız uygulamanın yollarına karışır', async () => {

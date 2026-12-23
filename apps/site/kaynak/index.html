@@ -1,7 +1,8 @@
 ---
 baslik: Roof POS: kafe ve restoran için kasa programı
-aciklama: Siparişi masada alın, mutfağa gönderin, hesabı kapatın. Tek şube, kasa dahil ayda ₺1.770 + KDV. 14 gün ücretsiz, kart bilgisi istenmez.
-betik: ek.js
+aciklama: Siparişi masada alın, mutfağa gönderin, hesabı kapatın.<!--fiyatli--> Tek şube, kasa dahil ayda ₺1.770 + KDV.<!--fiyatsiz--> Garson telefonu, mutfak ekranı, stok ve vardiya aynı yerde.<!--/fiyat--><!--kayitli--> 14 gün ücretsiz, kart bilgisi istenmez.
+betik<!--kayitsiz-->
+betik<!--/kayit-->: ek.js
 ---
 <section class="acilis">
   <div class="kap">
@@ -9,7 +10,7 @@ betik: ek.js
     <div class="soz">
       <p>Siparişi masada alın, mutfağa gönderin, hesabı kapatın.</p>
       <p class="eylem"><a class="dug" href="https://app.roofpos.com/kayit">14 gün ücretsiz deneyin</a><a class="bag" href="kasa/index.html?ilk=satis&amp;ad=kasa" data-ornek>Örnek kasayı açın</a></p>
-      <p class="tutar">Bir şube için <a href="#fiyat">ayda <span data-f="toplam">₺1.770</span></a>, KDV hariç. Kart bilgisi istenmez.</p>
+      <p class="tutar"><!--fiyatli-->Bir şube için <a href="#fiyat">ayda <span data-f="toplam">₺1.770</span></a>, KDV hariç. Kart bilgisi istenmez.<!--fiyatsiz-->Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p>
     </div>
   </div>
   {{resim 01-kasa-genis | Kafe tezgâhında satış ekranı açık kasa, fiş yazıcısı ve bir fincan kahve | 100vw}}
@@ -98,7 +99,7 @@ betik: ek.js
 </section>
 
 <section class="kap pay g57" aria-labelledby="tur">
-  <div class="giris"><h2 id="tur">Sizin işletmenizde nasıl kullanılır</h2><p>Her sayfada o işletmenin bir günü, gereken modüller ve fiyatı var.</p></div>
+  <div class="giris"><h2 id="tur">Sizin işletmenizde nasıl kullanılır</h2><p>Her sayfada o işletmenin bir günü, <!--fiyatli-->gereken modüller ve fiyatı var.<!--fiyatsiz-->ve gereken modüller var.<!--/fiyat--></p></div>
   <ul class="turler-liste">
     <li><a href="kafe.html">Kafe<small>Tezgâhta sıra, masada servis, damga kartı</small></a></li>
     <li><a href="restoran.html">Restoran<small>Servis sırası, garson devri, hesap bölme</small></a></li>
@@ -174,7 +175,7 @@ betik: ek.js
 <section class="kap pay g57" id="kurulum" aria-labelledby="kur">
   <div class="giris"><h2 id="kur">Kurulum ve destek</h2><p>Kurulumu kendiniz yapabilirsiniz. Takıldığınız yerde panelden bize yazarsınız.</p><p class="eylem">{{kayit}}<a class="bag" href="destek.html">Destek merkezi</a></p></div>
   <dl class="satirlar">
-      <div><dt>Hesabınızı açın</dt><dd>İşletmenizin adını yazarsınız, ilk şubeniz hesapla birlikte açılır.</dd></div>
+      <div><dt>Hesabınızı açın</dt><dd><!--kayitli-->İşletmenizin adını yazarsınız, ilk<!--kayitsiz-->Hesap için bize yazarsınız, ilk<!--/kayit--> şubeniz hesapla birlikte açılır.</dd></div>
       <div><dt>Menünüzü yükleyin</dt><dd>Kategori, ürün ve fiyat sütunları olan Excel ya da CSV dosyası yeterlidir.</dd></div>
       <div><dt>Masalarınızı çizin</dt><dd>Salon, bahçe ve teras gibi bölümleri ekleyip masaları yerleştirirsiniz.</dd></div>
       <div><dt>Ekibinizi ekleyin</dt><dd>Personelinizi davet eder, rolünü seçersiniz. Herkes kasada kendi PIN’iyle çalışır.</dd></div>
@@ -185,15 +186,17 @@ betik: ek.js
 <section class="fiyat" id="fiyat" aria-labelledby="fiyat-b">
   <div class="kap ikili">
     <div>
-      <h2 id="fiyat-b">Kasa dahil ayda <span data-f="toplam">₺1.770</span></h2>
-      <p>Tek şube için, KDV hariç. Kurulum ücreti yok. Personel sayısı fiyatı değiştirmez.</p>
+      <h2 id="fiyat-b"><!--fiyatli-->Kasa dahil ayda <span data-f="toplam">₺1.770</span></h2>
+      <p>Tek şube için, KDV hariç. Kurulum ücreti yok. Personel sayısı fiyatı değiştirmez.</p><!--fiyatsiz-->Kasa için temel paket ve iki modül yeter</h2>
+      <p>Fiyatları henüz yayımlamadık. Şube sayınızı ve istediğiniz modülleri yazın, yanıtlayalım.</p>
+      <p class="eylem">{{yaz Bize yazın | dug}}</p><!--/fiyat-->
     </div>
     <div><dl>
-      <div><dt>Temel paket<small>Vardiya, puantaj ve izin</small></dt><dd data-f="tek">₺990</dd></div>
-      <div><dt>Satış ve kasa<small>Satış raporları ve günlük ciro</small></dt><dd data-f="sales">₺290</dd></div>
-      <div><dt>Satış ekranı<small>Masalar, garson telefonu ve mutfak ekranı</small></dt><dd data-f="pos">₺490</dd></div>
+      <div><dt>Temel paket<small>Vardiya, puantaj ve izin</small></dt><!--fiyatli--><dd data-f="tek">₺990</dd><!--fiyatsiz--><!--/fiyat--></div>
+      <div><dt>Satış ve kasa<small>Satış raporları ve günlük ciro</small></dt><!--fiyatli--><dd data-f="sales">₺290</dd><!--fiyatsiz--><!--/fiyat--></div>
+      <div><dt>Satış ekranı<small>Masalar, garson telefonu ve mutfak ekranı</small></dt><!--fiyatli--><dd data-f="pos">₺490</dd><!--fiyatsiz--><!--/fiyat--></div>
     </dl>
-    <p class="istege">Stok, gider ve sadakat gibi modüller isteğe bağlıdır. <a href="fiyatlar.html">Kendi fiyatınızı hesaplayın</a></p></div>
+    <p class="istege">Stok, gider ve sadakat gibi modüller isteğe bağlıdır. <a href="fiyatlar.html"<!--fiyatli-->>Kendi fiyatınızı hesaplayın</a><!--fiyatsiz-->>Bütün modüller</a><!--/fiyat--></p></div>
   </div>
 </section>
 
@@ -212,8 +215,9 @@ betik: ek.js
 <section class="basla" aria-labelledby="basla">
   <img src="foto/fincan-1000.webp" srcset="foto/fincan-1000.webp 1000w, foto/fincan-2200.webp 2200w" sizes="100vw" width="2200" height="1381" loading="lazy" alt="Kafe tezgahında servise hazır iki latte">
   <div class="yazi">
-    <h2 id="basla">14 gün ücretsiz deneyin</h2>
-    <p>Bütün modüller açıktır. Kart bilgisi istenmez.</p>
+    <h2 id="basla"><!--kayitli-->14 gün ücretsiz deneyin</h2>
+    <p>Bütün modüller açıktır. Kart bilgisi istenmez.</p><!--kayitsiz-->Roof POS’u denemek ister misiniz?</h2>
+    <p>Bize yazın, yanıtlayalım.</p><!--/kayit-->
     <a class="dug" href="https://app.roofpos.com/kayit">Ücretsiz hesap açın</a>
   </div>
 </section>
