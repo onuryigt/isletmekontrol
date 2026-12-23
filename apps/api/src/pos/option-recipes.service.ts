@@ -16,6 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
 import { grossQuantity } from '../stock/stock-calc';
+import { lockRows } from '../stock/stock-locks';
 import { wasteKeeper } from '../stock/stock-recipe-data';
 import { OptionRecipeLineDto, OptionRecipeDto } from './options-extra.dto';
 import { tmsg } from '../i18n/msg';
@@ -163,6 +164,8 @@ export class PosOptionRecipesService {
     }
     if (!recipes.size) throw bad(tmsg('Grup hiçbir ürüne bağlı değil; malzeme ürünün reçetesine yazılır. Önce grubu bir ürüne bağlayın.'));
 
+    // Aynı reçeteye aynı anda gelen kayıtlar sıraya girer: satır iki kez yazılmaz.
+    await lockRows(tx, 'stock_recipes', recipes.keys());
     const existing = await tx.stockRecipeOption.findMany({
       where: { accountId: access.accountId, recipeId: { in: [...recipes.keys()] }, saleKey: { in: options.map((o) => o.saleKey) } },
       select: { id: true, recipeId: true, saleKey: true },

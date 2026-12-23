@@ -23,6 +23,7 @@ import { convertQuantity, Dec, dec, UnitMismatchError } from './stock';
 import { grossQuantity, MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, unitsFor } from './stock-common';
 import { COST_READERS, StockCostsService } from './stock-costs.service';
+import { lockRows } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, lastSalePrices, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, PreviewRecipeDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
@@ -48,23 +49,23 @@ async function storedWaste(tx: Tx, recipeId: string): Promise<WasteLine[]> {
   return lines.map((l) => ({ key: lineKey(l.option?.name ?? '', l.productId), name: l.option ? `${l.product.name} (${l.option.name})` : l.product.name, wastePercent: l.wastePercent }));
 }
 
-/** Geçmişe yazılan fark: "Kıyma firesi %0 → %20; İşçilik 0,00 → 2,50 TL". Fark yoksa boş. */
-function costInputChanges(before: { waste: WasteLine[]; extras: ExtraCosts }, after: { waste: WasteLine[]; extras: ExtraCosts }): string {
+/** Geçmişe yazılan fark: fire ("Kıyma firesi %0 → %20") ve ek kalemler ("İşçilik 0,00 → 2,50 TL"). Fark yoksa boş. */
+function costInputChanges(before: { waste: WasteLine[]; extras: ExtraCosts }, after: { waste: WasteLine[]; extras: ExtraCosts }): { waste: string[]; extras: string[] } {
   const wasteOf = (lines: WasteLine[]) => {
     const out = new Map<string, { name: string; values: string[] }>();
-    for (const l of lines) out.set(l.key, { name: l.name, values: [...(out.get(l.key)?.values ?? []), `%${Number(l.wastePercent).toLocaleString('tr-TR')}`] });
+    for (const l of lines) out.set(l.key, { name: l.name, values: [...(out.get(l.key)?.values ?? []), ...(l.wastePercent.isZero() ? [] : [`%${Number(l.wastePercent).toLocaleString('tr-TR')}`])] });
     return out;
   };
   const old = wasteOf(before.waste);
-  const parts: string[] = [];
+  const waste: string[] = [];
   for (const [key, now] of wasteOf(after.waste)) {
-    const was = old.get(key)?.values.join(' + ') ?? '%0';
-    const is = now.values.join(' + ');
-    if (was !== is) parts.push(`${now.name} firesi ${was} → ${is}`);
+    const was = old.get(key)?.values.join(' + ') || '%0';
+    const is = now.values.join(' + ') || '%0';
+    if (was !== is) waste.push(`${now.name} firesi ${was} → ${is}`);
   }
   const money = (kurus: number) => (kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  for (const k of Object.keys(EXTRA_LABEL) as (keyof ExtraCosts)[]) if (before.extras[k] !== after.extras[k]) parts.push(`${EXTRA_LABEL[k]} ${money(before.extras[k])} → ${money(after.extras[k])} TL`);
-  return parts.join('; ');
+  const extras = (Object.keys(EXTRA_LABEL) as (keyof ExtraCosts)[]).filter((k) => before.extras[k] !== after.extras[k]).map((k) => `${EXTRA_LABEL[k]} ${money(before.extras[k])} → ${money(after.extras[k])} TL`);
+  return { waste, extras };
 }
 
 @Injectable()
@@ -497,6 +498,8 @@ export class StockRecipesService {
 
   update(access: Access, id: string, dto: UpdateRecipeDto) {
     return this.db.run(access, async (tx) => {
+      // Aynı anda gelen iki kayıt sıraya girer; yoksa ikisinin satırları da kalır ve stok iki kat düşer.
+      await lockRows(tx, 'stock_recipes', [id]);
       const r = await tx.stockRecipe.findUnique({ where: { id }, select: { businessId: true, archivedAt: true } });
       if (!r) throw new NotFoundException('Reçete bulunamadı.');
       await this.manage(tx, access, r.businessId);
@@ -514,7 +517,8 @@ export class StockRecipesService {
     const stored = await storedWaste(tx, id);
     const prepared = await this.prepareContent(tx, r, dto, stored);
     const extras = mergeExtraCosts(dto, r);
-    const changes = created ? '' : costInputChanges({ waste: stored, extras: extraCostsOf(r) }, { waste: prepared.waste, extras });
+    const diff = created ? { waste: [], extras: [] } : costInputChanges({ waste: stored, extras: extraCostsOf(r) }, { waste: prepared.waste, extras });
+    const changes = [...diff.waste, ...diff.extras].join('; ');
     const content = await this.writeContent(tx, access.accountId, r, prepared);
     await tx.stockRecipe.update({
       where: { id },
@@ -535,7 +539,7 @@ export class StockRecipesService {
     await this.costs.snapshot(tx, access.accountId, data, created ? 'Reçete oluşturuldu' : `Reçete değiştirildi${changes ? `: ${changes}` : ''}`.slice(0, 300), { recipeIds: [id], force: !!changes });
     // Bu yarı mamulü kullanan menü reçetelerinin maliyeti de değişmiş olabilir.
     if (r.kind === 'SEMI' && r.stockProductId) await this.costs.snapshot(tx, access.accountId, data, `${r.name} reçetesi değişti`, { touching: new Set([r.stockProductId]) });
-    await audit(tx, access, { action: 'stock.recipe_saved', entityType: 'STOCK_RECIPE', entityId: id, meta: { name: r.name, kind: r.kind, created, ...content, ...(changes ? { changes: changes.slice(0, 1000) } : {}) } });
+    await audit(tx, access, { action: 'stock.recipe_saved', entityType: 'STOCK_RECIPE', entityId: id, meta: { name: r.name, kind: r.kind, created, ...content, ...(diff.waste.length ? { wasteChanges: diff.waste.join('; ').slice(0, 1000) } : {}), ...(diff.extras.length ? { extraCostChanges: diff.extras.join('; ') } : {}) } });
     return this.detailIn(tx, access, id);
   }
 

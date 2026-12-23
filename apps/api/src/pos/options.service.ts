@@ -20,6 +20,7 @@ import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
 import { I18nError, i18nOf, normalizeI18n } from './catalog-extras';
 import { grossQuantity, recipeCost } from '../stock/stock-calc';
+import { lockRows } from '../stock/stock-locks';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import {
   CopyNameDto,
@@ -494,6 +495,7 @@ export class PosOptionsService {
       // 3. Ürünlere bağ ve reçete opsiyonu.
       let linked = 0;
       let recipesCreated = 0;
+      await lockRows(tx, 'stock_recipes', (await tx.stockRecipe.findMany({ where: { businessId: dto.businessId, productKey: { in: items.map((i) => i.productKey) } }, select: { id: true } })).map((r) => r.id));
       for (const it of items) {
         const has = await tx.posMenuItemOptionGroup.findUnique({ where: { itemId_groupId: { itemId: it.id, groupId: group.id } }, select: { id: true } });
         if (!has) {

@@ -22,6 +22,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { convertQuantity, Dec, dec, UnitMismatchError } from '../stock/stock';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, requireAny, unitMap, unitsFor, visibleBranches, warehousesOf } from '../stock/stock-common';
 import { StockCostsService } from '../stock/stock-costs.service';
+import { lockRows } from '../stock/stock-locks';
 import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, wasteKeeper } from '../stock/stock-recipe-data';
 import { RecipeLineDto } from '../stock/stock2.dto';
 import { COST_NOTE_PCT, costPreview, MAX_VERSION_LINES, normalizeSteps, RouteStep, stepDiff, VERSION_STATUSES, VersionStatus } from './production';
@@ -456,6 +457,7 @@ export class ProductionSetupService {
   fromMenu(access: Access, dto: FromMenuDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, [...PRODUCTION_WRITERS]);
+      await lockRows(tx, 'stock_recipes', [dto.menuRecipeId]);
       const menu = await tx.stockRecipe.findUnique({ where: { id: dto.menuRecipeId }, include: { lines: { where: { optionId: null }, orderBy: { sortOrder: 'asc' } } } });
       if (!menu || menu.kind !== 'MENU') throw new BadRequestException('Menü reçetesi bulunamadı.');
       await this.writeBusiness(tx, access, menu.businessId);
