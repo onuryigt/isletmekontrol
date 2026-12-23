@@ -8158,7 +8158,7 @@ model PosTicketPayment {
   takenByName         String            @map("taken_by_name")
   createdAt           DateTime          @default(now()) @map("created_at")
   // ---- POS-5 ----
-  /// PENDING (terminal yanıtı bekleniyor), SUCCESS, FAILED, VOIDED (silindi), PENDING_DEVICE_VOID (cihazda iptal bekleniyor).
+  /// PENDING (terminal yanıtı bekleniyor), SUCCESS, FAILED, VOIDED (silindi), PENDING_DEVICE_VOID (cihazda iptal bekleniyor), RETURNED (kasası sayıldıktan sonra açık adisyonda geri verildi).
   status              String            @default("SUCCESS")
   /// Bahşiş (kuruş): adisyon toplamına sayılmaz; kartta tutarla birlikte çekilir, nakitte alınandan düşer.
   tip                 Int               @default(0)
@@ -8247,7 +8247,7 @@ model PosRefund {
   ticketId       String   @map("ticket_id") @db.Uuid
   /// Adisyonda iade sırası (1'den).
   seq            Int
-  /// FULL ya da PARTIAL.
+  /// FULL, PARTIAL ya da OPEN_RETURN (açık adisyonda geri verilen ödeme: kalemi ve satışı yoktur).
   kind           String
   /// İade edilen kalemler: [{lineId, name, quantity, amount, productKey, taxRateBp}].
   lines          Json

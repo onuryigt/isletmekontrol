@@ -50,6 +50,8 @@ export function useLease(
   const optsRef = useRef(opts);
   optsRef.current = opts;
   const releasing = useRef(false);
+  /** Kilidi bırakılan adisyon: ekrandan çıkılana ya da kilit açıkça istenene kadar yenilenmez. */
+  const left = useRef<string | null>(null);
   const generation = useRef(0);
   const acquiring = useRef<number | undefined>(undefined);
   const held = useRef<string | null>(null);
@@ -63,6 +65,7 @@ export function useLease(
   const acquire = useCallback(
     async (ticketId: string, takeover = false) => {
       if (releasing.current || offlineRef.current) return false;
+      left.current = null;
       const request = ++generation.current;
       acquiring.current = request;
       try {
@@ -96,14 +99,16 @@ export function useLease(
   // Adisyon değişince kira al; çıkınca bırak.
   useEffect(() => {
     releasing.current = false;
+    left.current = null;
     if (!id) return;
     setReadOnly(null);
     void acquire(id);
     const renew = setInterval(() => {
-      if (!readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
+      if (!left.current && !readOnlyRef.current && !offlineRef.current && acquiring.current === undefined) void acquire(id);
     }, optsRef.current.renewMs ?? LEASE_RENEW_MS);
     return () => {
       generation.current++;
+      left.current = null;
       clearInterval(renew);
       if (held.current === id) {
         held.current = null;
@@ -157,6 +162,7 @@ export function useLease(
   // Son komutun ardından yenilemeyi durdur. Eski kilit yanıtı yeni oturuma taşınmaz.
   const sendOrder = useCallback(async (ticketId: string) => {
     releasing.current = true;
+    left.current = null;
     const request = ++generation.current;
     try {
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -164,6 +170,8 @@ export function useLease(
       const saved = await api.unlock(ticketId);
       if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
       if (held.current === ticketId) held.current = null;
+      // Yanıt gelene kadar başka adisyona geçildiyse onun yenilemesini durdurma.
+      if (request === generation.current) left.current = ticketId;
       return saved.ticket;
     } finally {
       releasing.current = false;
@@ -174,5 +182,10 @@ export function useLease(
     if (held.current) await sendOrder(held.current);
   }, [sendOrder]);
 
-  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
+  /** Kilit bırakıldı ama ekran aynı adisyonda kaldı (geçilecek adisyon açılamadı): geri al. */
+  const restoreReleased = useCallback(() => {
+    if (id && left.current === id && !readOnlyRef.current) void acquire(id);
+  }, [id, acquire]);
+
+  return { restoreReleased, sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
 }

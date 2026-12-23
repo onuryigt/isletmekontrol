@@ -27,6 +27,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
+import { filterRowSx } from '../../components/ui';
 import type { AuditTrailItem } from '../../api/phase54';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { saveBlob } from '../../lib/download';
@@ -127,7 +128,7 @@ export function AuditTrailPage() {
       <ErrorAlert error={exportFile.error} />
       <ErrorAlert error={facets.error} />
       <Card sx={{ p: 2, mb: 2 }} data-tour="c-islem-gecmisi-suzgec">
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap sx={filterRowSx}>
           <TextField select size="small" label={translate('Kişi')} value={filters.actorUserId ?? ''} onChange={(e) => setFilter('actorUserId', e.target.value)} sx={{ minWidth: 180 }}>
             <MenuItem value="">{translate('Herkes')}</MenuItem>
             {(facets.data?.actors ?? []).map((a) => (

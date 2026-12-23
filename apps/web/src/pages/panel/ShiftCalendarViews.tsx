@@ -44,6 +44,7 @@ import { useQueries } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { filterRowSx } from '../../components/ui';
 import type { StaffingGaps } from '../../api/phase41';
 import type { Shift, ShiftWeekSummary, StaffPerson } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
@@ -359,7 +360,7 @@ export function ShiftCalendarPage({ plan, ShiftDialog }: { plan: PlanViewState; 
         title={translate('Vardiya planı')}
         subtitle={plan.view === 'ay' ? translate('Aylık takvim: her günün vardiya, kişi ve saat özeti.') : translate('Günün zaman çizelgesi: kim hangi saatte çalışıyor.')}
       />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2, ...filterRowSx }} useFlexGap flexWrap="wrap">
         {(branches.data?.length ?? 0) > 0 && <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} />}
         <PlanViewSwitch value={plan.view} onChange={(v) => plan.go(v, plan.date)} />
       </Stack>
@@ -543,8 +544,7 @@ export function ShiftMonthView({
                               p: 1,
                               textAlign: 'left',
                               opacity: c.out ? 0.5 : 1,
-                              bgcolor: c.today ? ds.surface2 : undefined,
-                              boxShadow: c.x.gaps.length ? `inset 3px 0 0 ${ds.warn}` : undefined,
+                              bgcolor: c.x.gaps.length ? ds.warnSoft : c.today ? ds.surface2 : undefined,
                               '&:hover': { bgcolor: ds.surface2 },
                               '&.Mui-focusVisible': { outline: `2px solid ${ds.accent}`, outlineOffset: -2 },
                             };
@@ -767,7 +767,6 @@ export function ShiftDayView({
                             data-testid={`timeline-${b.shift.id}`}
                             sx={(t) => {
                               const ds = dsOf(t);
-                              const stripe = tone === 'crit' ? ds.crit : tone === 'warn' ? ds.warn : ds.series1;
                               return {
                                 position: 'absolute',
                                 top: 6,
@@ -777,8 +776,7 @@ export function ShiftDayView({
                                 minWidth: 4,
                                 borderRadius: 1,
                                 border: `1px solid ${ds.line}`,
-                                borderLeft: `3px solid ${stripe}`,
-                                bgcolor: tone === 'crit' ? ds.critSoft : tone === 'warn' ? ds.warnSoft : ds.surface2,
+                                bgcolor: tone === 'crit' ? ds.critSoft : tone === 'warn' ? ds.warnSoft : ds.accentSoft,
                                 px: 0.5,
                                 overflow: 'hidden',
                                 whiteSpace: 'nowrap',

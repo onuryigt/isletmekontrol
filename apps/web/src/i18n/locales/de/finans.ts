@@ -1579,7 +1579,7 @@ const dict: Dictionary = {
   'Sıra {sortOrder} · {usage} kalemde kullanılıyor': 'Reihenfolge {sortOrder} · in {usage} Positionen verwendet',
   'Sıra 0 ile 1000 arasında olmalı.': 'Die Reihenfolge muss zwischen 0 und 1000 liegen.',
   'Sistem': 'System',
-  'Günler arası adisyon tahsilatı': 'Tischzahlungen über mehrere Geschäftstage',
+  'Günler arası adisyon tahsilatı': 'Bonzahlungen über mehrere Geschäftstage',
   'Sistem toplamı ({sourceLabel})': 'Systemsumme ({sourceLabel})',
   'Sistem tutarı ve fark, kapanışı onaylayan yöneticiye gösterilir.': 'Systembetrag und Differenz werden der Führungskraft angezeigt, die den Abschluss freigibt.',
   'Sistemde {tutar} · {diffLabel}': '{tutar} im System · {diffLabel}',

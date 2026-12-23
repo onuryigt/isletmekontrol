@@ -30,7 +30,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import type { AttendanceReport, LeaveReport, PunctualityReport, TaskReport, TaskReportRow } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
-import { SectionCard, StatTile, StatusBadge, type Status } from '../../components/ui';
+import { filterRowSx, SectionCard, StatTile, StatusBadge, type Status } from '../../components/ui';
 import { useDs } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
 import { addDays, dayKey, fmtDate, fmtDuration, fmtPct, LEAVE_TYPE_LABEL } from '../../lib/format';
@@ -222,7 +222,7 @@ export function ReportsPage() {
             />
           ))}
         </Stack>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap sx={filterRowSx}>
           <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
@@ -297,7 +297,7 @@ function Tiles({ tiles }: { tiles: TileSpec[] }) {
 function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson }) {
   const ds = useDs();
   if (items.length === 0) return null;
-  const dot = { good: ds.good, warn: ds.warn, crit: ds.crit, info: ds.ink3 };
+  const dot = { good: ds.ink, warn: ds.button, crit: ds.crit, info: ds.line2 };
   return (
     <SectionCard title={translate('Öne çıkanlar')} padding={2}>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -309,7 +309,7 @@ function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson 
               key={h.text}
               sx={{ display: 'flex', alignItems: 'center', gap: 1.25, fontSize: 14 }}
             >
-              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: 999, bgcolor: dot[h.tone], flexShrink: 0 }} />
+              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: dot[h.tone], flexShrink: 0 }} />
               <Box sx={{ flex: 1 }}>{h.text}</Box>
               {link && (
                 <Button size="small" endIcon={<ChevronRightIcon />} onClick={() => onOpen(h.membershipId!)} aria-label={translate('{text} Kişi kartını aç', { text: h.text })}>

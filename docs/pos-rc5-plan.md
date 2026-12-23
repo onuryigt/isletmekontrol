@@ -2,7 +2,7 @@
 
 ## Test sürümü
 
-Öncelik, masada ve paket serviste aynı kasayla çalışmak. Koyu temada ana işlem rengi neon mint (#00F5B8), açık temada okunabilirlik için koyu yeşil. Paket servisin sipariş kuyruğu, telefon siparişi, adres defteri, platform ayarları ve kurye ekranları ortak renk değişkenlerini kullanır. Kasa üst çubuğundaki paket sayacı, sipariş zili etkin olduğunda gelen açık sipariş kimliklerinden QR istekleri çıkarılarak hesaplanır.
+Öncelik, masada ve paket serviste aynı kasayla çalışmak. Renkler [tasarım dilinden](tasarim-dili.md) gelir; ana işlem safrandır. Paket servisin sipariş kuyruğu, telefon siparişi, adres defteri, platform ayarları ve kurye ekranları ortak renk değişkenlerini kullanır. Kasa üst çubuğundaki paket sayacı, sipariş zili etkin olduğunda gelen açık sipariş kimliklerinden QR istekleri çıkarılarak hesaplanır.
 
 Kontrol edilecek akışlar
 

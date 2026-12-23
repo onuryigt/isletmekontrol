@@ -19,6 +19,7 @@ import { currencyCode, resolve } from '../../sales/currency';
 import type { ReportCourierList, ReportCourierMoney, ReportProduct, ReportProductList, ReportReconcile } from '../printing/print-types';
 import { groupBy, net, staffLabels, type Period, type report, type StaffRef } from './report';
 import { money, sum } from './rules';
+import { lateTills } from './session-day';
 
 type Rows = Awaited<ReturnType<typeof report>>['rows'];
 
@@ -256,9 +257,16 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
       ${memberId ? Prisma.sql`AND c.membership_id = ${memberId}::uuid` : Prisma.empty}
   `);
   // Eldeki nakit rapor anına, devredilen nakit bu aralıkta kapanan vardiyalara aittir.
-  const shifts = terminalId ? [] : await tx.posCourierShift.findMany({
-    where: { branchId, membershipId: memberId, OR: [{ closedAt: null }, { closedAt: range }] },
+  // Süresi dolan kasaya yapılan devir, hangi gün yapılırsa yapılsın o kasanın son anına yazılır (docs/pos-8.md).
+  const late = terminalId ? [] : await lateTills(tx, p.site, p.from, p.to);
+  const own = late.filter(s => s.limit > p.from && s.limit <= p.to);
+  const shifts = terminalId ? [] : (await tx.posCourierShift.findMany({
+    where: { branchId, membershipId: memberId, OR: [{ closedAt: null }, { closedAt: range },
+      ...own.map(s => ({ closedAt: { gte: s.limit, ...(s.closedAt && { lte: s.closedAt }) } }))] },
     select: { id: true, membershipId: true, name: true, createdAt: true, cash: true, closedAt: true },
+  })).filter(({ closedAt: at }) => {
+    const till = at && late.find(s => at >= s.limit && at >= s.openedAt && (!s.closedAt || at <= s.closedAt));
+    return !till || own.includes(till);
   });
   // Vardiya nakdinin birimi saklanmaz; nakdi oluşturan teslimatların satışından okunur.
   const cashUnits = groupBy(shifts.some(s => s.cash) ? await tx.$queryRaw<{ shiftId: string; currency: string; total: number }[]>(Prisma.sql`
@@ -267,7 +275,7 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
     JOIN pos_deliveries d ON d.shift_id = c.id AND d.account_id = c.account_id AND d.status = 'DELIVERED' AND d.payment_channel = 'CASH'
     JOIN pos_tickets t ON t.id = d.ticket_id AND t.account_id = d.account_id
     JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
-    WHERE c.branch_id = ${branchId}::uuid AND d.branch_id = ${branchId}::uuid AND (c.closed_at IS NULL OR (c.closed_at >= ${p.from} AND c.closed_at < ${p.to}))
+    WHERE c.branch_id = ${branchId}::uuid AND d.branch_id = ${branchId}::uuid AND c.id = ANY(${shifts.map(s => s.id)}::uuid[])
     GROUP BY c.id, x.currency
   `) : [], u => u.shiftId);
   const shiftCash = (s: typeof shifts[number]) => {

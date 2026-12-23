@@ -34,7 +34,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { CardSortControl, ResponsiveTable } from '../../../components/ResponsiveTable';
-import { StatTile, StatusBadge } from '../../../components/ui';
+import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
 import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { LEDGER_INVALIDATE, type LedgerTag, type Party, type PartyRole, partyPath, taxIdHint, useParties } from '../../../lib/ledger';
@@ -323,7 +323,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
           </Stack>
         }
       />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
         <BusinessSelect businesses={scope.businesses} value={scope.businessId} onChange={scope.setBusinessId} />
         <TextField size="small" label={translate('Ara')} placeholder={translate('Ad, ilgili kişi, telefon ya da vergi no')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
         {(data?.cities.length ?? 0) > 0 && (

@@ -194,7 +194,7 @@ export function TasksPanelPage() {
           </Grid>
         </Grid>
       )}
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2, '& > .MuiFormControl-root': { width: { xs: '100%', md: 'auto' }, minWidth: { md: 180 } } }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
         <ToggleButtonGroup exclusive size="small" value={status} onChange={(_, v) => v && setStatus(v)} aria-label={translate('Durum')}>
           <ToggleButton value="OPEN">{live.data ? translate('Açık ({n})', { n: stats.open }) : translate('Açık')}</ToggleButton>
           <ToggleButton value="DONE">{translate('Tamamlanan')}</ToggleButton>

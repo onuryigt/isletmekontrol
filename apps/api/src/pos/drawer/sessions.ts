@@ -8,7 +8,7 @@
 import { Prisma, type PosDrawerSession } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { currencyCode } from '../../sales/currency';
-import { PAID_STATUSES } from '../payments';
+import { TAKEN_STATUSES } from '../payments';
 import { dayRows, tenderRows, type Period, type TenderWhere } from './report';
 import { money, sum, type Tender } from './rules';
 
@@ -89,7 +89,7 @@ export async function assignMoney(tx: Tx, s: PosDrawerSession, p: Period, all: b
   const set = Prisma.sql`drawer_session_id = ${s.id}::uuid, drawer_id = ${s.drawerId}::uuid`;
   const branch = Prisma.sql`${s.branchId}::uuid`;
   await tx.$executeRaw(Prisma.sql`UPDATE pos_ticket_payments y SET ${set} FROM pos_tickets t
-    WHERE t.id = y.ticket_id AND t.account_id = y.account_id AND t.branch_id = ${branch} AND y.status IN (${Prisma.join(PAID_STATUSES)}) ${w.payments}`);
+    WHERE t.id = y.ticket_id AND t.account_id = y.account_id AND t.branch_id = ${branch} AND y.status IN (${Prisma.join(TAKEN_STATUSES)}) ${w.payments}`);
   await tx.$executeRaw(Prisma.sql`UPDATE pos_refunds SET ${set} WHERE id IN (
     SELECT r.id FROM pos_refunds r LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id WHERE r.branch_id = ${branch} ${w.refunds}
     UNION SELECT r.id FROM pos_refunds r JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id WHERE r.branch_id = ${branch} ${lateRefund(p)})`);
@@ -108,7 +108,7 @@ export async function lockUnassigned(tx: Tx, branchId: string) {
   if (!oldest) return;
   await tx.$queryRaw(Prisma.sql`SELECT t.id FROM pos_tickets t
     WHERE t.branch_id = ${branchId}::uuid AND t.id IN (SELECT y.ticket_id FROM pos_ticket_payments y
-      WHERE y.drawer_session_id IS NULL AND y.status IN (${Prisma.join(PAID_STATUSES)}) AND ${PAID_AT} >= ${new Date(+oldest.businessDate - 24 * 3600_000)}::timestamp)
+      WHERE y.drawer_session_id IS NULL AND y.status IN (${Prisma.join(TAKEN_STATUSES)}) AND ${PAID_AT} >= ${new Date(+oldest.businessDate - 24 * 3600_000)}::timestamp)
     ORDER BY t.id FOR UPDATE`);
 }
 

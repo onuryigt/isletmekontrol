@@ -1,7 +1,8 @@
 'use strict';
 /* node --test apps/site/test/site.test.cjs   (CADDY=... ile gerçek Caddy) */
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), vm = require('vm');
-const { oku, kur, ac } = require('./sunucu.cjs'), S = require('../site.cjs');
+const http = require('http');
+const { oku, kur, ac, bosKapi } = require('./sunucu.cjs'), S = require('../site.cjs');
 const sayfalar = [...fs.readdirSync(__dirname + '/../kaynak').filter(f => /\.html$/.test(f)).map(f => f.slice(0, -5)).filter(a => a !== '404' && a !== 'index'), 'kullanim-kosullari', 'kvkk'];
 const KAYIT = /app\.roofpos\.com\/kayit/;
 let t, eski, yeni, kapali;
@@ -22,6 +23,13 @@ test('anahtar kapalıyken ya da yanlış yazılınca ana adres bugünkü gibidir
       assert.match((await s.al('/sitemap.xml')).m, /roofpos\.com\/fiyatlar/);
     } finally { await s.kapat(); }
   }
+});
+
+test('seçilen kapıyı bu arada başka program aldıysa sunucu yeni kapıyla açılır', async () => {
+  const dolu = http.createServer((q, y) => y.end()); await new Promise(r => dolu.listen(0, r));
+  const { port } = dolu.address(); let s;
+  try { s = await ac(t, {}, { kapilar: async () => port }); assert.notEqual(s.port, port); assert.equal((await s.al('/')).m, 'UYGULAMA'); }
+  finally { await s?.kapat(); await new Promise(r => dolu.close(r)); }
 });
 
 const ayikla = y => { const b = { ...y.b }; delete b.date; return [y.kod, y.m.replace(/:\d+"/, '"'), b]; };

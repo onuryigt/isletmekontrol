@@ -49,3 +49,22 @@ it('CSV ayırıcıyı ve tırnağı kaçırır, Excel için BOM ekler', () => {
   expect(csv).toContain('"Soğuk; ""geç"" geldi"');
   expect(csv).toContain(';M2;5;İyi;Evet;Harika;');
 });
+
+it('tarihler değiştiğinde eski raporu, müşteri yorumlarını ve indirmeyi kapatır', async () => {
+  const api = { get: vi.fn().mockResolvedValue(report), post: vi.fn() };
+  render(<MemoryRouter><Reports api={api}/></MemoryRouter>);
+  await screen.findByText('Harika');
+  const start = screen.getByLabelText('Başlangıç');
+  const end = screen.getByLabelText('Bitiş');
+  fireEvent.change(start, { target: { value: '2026-01-08' } });
+  expect(screen.queryByText('Harika')).toBeNull();
+  expect(await screen.findByText('Raporun tarih aralığı doğrulanamadı.')).toBeVisible();
+  expect(screen.queryByText('CSV indir')).toBeNull();
+  expect(screen.queryByLabelText('QR özet')).toBeNull();
+  api.get.mockResolvedValue({ ...report, range: { from: '2026-01-08', to: '2026-01-15' } });
+  fireEvent.change(end, { target: { value: '2026-01-15' } });
+  expect(await screen.findByText('CSV indir')).toBeVisible();
+  fireEvent.change(start, { target: { value: '2026-01-20' } });
+  expect(screen.queryByText('CSV indir')).toBeNull();
+  expect(screen.queryByText('Harika')).toBeNull();
+});
