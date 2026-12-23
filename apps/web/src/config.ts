@@ -14,6 +14,18 @@ export const API_BASE = isRoofDomain ? '/api' : (import.meta.env.VITE_API_URL as
 /** D1-11: satış ekranında (PIN ekranı ve ⋮ menü) gösterilen destek telefonu; boşsa yalnız yardım bağlantıları. */
 export const SUPPORT_PHONE = (import.meta.env.VITE_SUPPORT_PHONE as string | undefined)?.trim() || null;
 
+/** Fiyat ve şirket bilgisi soranların yazdığı adres. Tanıtım sitesindekiyle aynı (`apps/site/kur.cjs`). */
+export const CONTACT_EMAIL = 'destek@roofpos.com';
+export const CONTACT_ADDRESS = 'Uncubozköy Mah. 5515. Sk. No: 19/A, Yunusemre / Manisa'; // i18n-ignore: adres çevrilmez
+
+/**
+ * Herkese açık sayfalarda kendi fiyatlarımız görünsün mü? `false` iken hiçbirinde tutar
+ * yazmaz, yerine "Fiyat için bize yazın" durur. `true` yapınca fiyatlı sayfalar geri gelir.
+ * Tanıtım sitesinin karşılığı `apps/site/site.cjs` içindeki `fiyatGoster`.
+ * Panelin abonelik ekranı bu ayara bakmaz.
+ */
+export const publicSite = { showPrices: false };
+
 /** Vite `define` (vite.config.ts); testte ve eski derlemede olmayabilir. */
 declare const __APP_VERSION__: string | undefined;
 

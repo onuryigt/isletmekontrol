@@ -9,6 +9,7 @@ import {
   Chip,
   Divider,
   Grid,
+  Link,
   Slider,
   Stack,
   TextField,
@@ -21,12 +22,13 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { BillingPeriod, Plans, Quote } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
+import { publicSite } from '../../config';
 import { siteLinks } from '../../lib/roofLinks';
 import { usePageMeta } from '../../lib/pageMeta';
 import { planIntentSearch } from '../../lib/planIntent';
 import { faq } from './content';
 import { Faq } from './LandingPage';
-import { freeMonthsText, lira, tierDetail, tierLabel, usePlans, usePublicQuote } from './pricing';
+import { freeMonthsText, lira, priceMail, tierDetail, tierLabel, usePlans, usePublicQuote } from './pricing';
 import { Section, SiteLayout } from './SiteLayout';
 
 /** Temel pakette her abonelikte açık olanlar. Satış, prim ve kasa bağlantısı ayrı modüldür. */
@@ -43,15 +45,79 @@ export const INCLUDED = [
 export const PRICING_DESCRIPTION =
   'Şube başına aylık, açık fiyat. Şube sayısı arttıkça şube başı ücret düşer; yıllık ödemede indirim. Ücretsiz deneme, kart bilgisi istenmez.';
 
-/** Herkese açık fiyat sayfası. Tutarların hepsi API'den gelir. */
+type PublicPlans = Plans | undefined;
+
+function openModules(plans: PublicPlans) {
+  return plans?.modules?.filter(m => m.open !== false && !m.requires.some(key =>
+    plans.modules?.some(dep => dep.key === key && dep.open === false)));
+}
+
+/** Herkese açık fiyat sayfası; tutarların görünüp görünmeyeceği `config.ts` içindeki tek ayardadır. */
 export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) {
+  return publicSite.showPrices ? <PricedPage modulesOnly={modulesOnly} /> : <AskForPricePage modulesOnly={modulesOnly} />;
+}
+
+/** Fiyatlar yayımlanmadan önce: paket ve modüller ne işe yarar, fiyat için nereye yazılır. */
+function AskForPricePage({ modulesOnly }: { modulesOnly: boolean }) {
+  usePageMeta({
+    title: modulesOnly ? 'Ek modüller' : 'Fiyatlar',
+    description: 'Temel paket ve modüller ne işe yarar. Fiyat için bize yazın.',
+    path: modulesOnly ? '/ek-moduller' : '/fiyatlar',
+  });
+  const plans = usePlans();
+  const modules = openModules(plans.data) ?? [];
+  const rows = [
+    ...(modulesOnly ? [] : [{ key: 'temel', label: 'Temel paket', description: 'Vardiya, puantaj, izin, görev ve personelin telefon ekranı.', requires: [] as string[] }]),
+    ...modules,
+  ];
+  const name = (key: string) => modules.find((m) => m.key === key)?.label ?? key;
+  return (
+    <SiteLayout>
+      <Section
+        title={modulesOnly ? 'Ek modüller' : 'Fiyatlar'}
+        subtitle="Fiyatları henüz yayımlamadık. Şube sayınızı ve istediğiniz modülleri yazın, yanıtlayalım."
+      >
+        <Stack alignItems="center" sx={{ mb: 5 }}>
+          <Button href={priceMail()} variant="contained" size="large">Fiyat için bize yazın</Button>
+        </Stack>
+        {plans.isPending && <Loading label="Modüller yükleniyor" />}
+        <Box component="ul" sx={{ maxWidth: 820, mx: 'auto', my: 0, p: 0, listStyle: 'none', borderTop: 1, borderColor: 'divider' }}>
+          {rows.map((m) => (
+            <Stack component="li" key={m.key} direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1, sm: 3 }} alignItems={{ sm: 'center' }}
+              sx={{ py: 2, borderBottom: 1, borderColor: 'divider' }}>
+              <Box sx={{ flex: { sm: 1 }, minWidth: 0 }}>
+                <Typography variant="h6" component="h3">{m.label}</Typography>
+                <Typography color="text.secondary">{m.description}</Typography>
+                {m.requires.length > 0 && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    {m.requires.map(name).join(', ')} modülüyle birlikte alınır.
+                  </Typography>
+                )}
+              </Box>
+              <Link href={priceMail(m.label)} aria-label={`Bize yazın, ${m.label}`} sx={{ whiteSpace: 'nowrap', alignSelf: { xs: 'flex-start', sm: 'center' } }}>
+                Bize yazın
+              </Link>
+            </Stack>
+          ))}
+        </Box>
+      </Section>
+      {!modulesOnly && <IncludedSection />}
+      {!modulesOnly && (
+        <Section id="sss" title="Sıkça sorulanlar" tinted>
+          <Faq items={faq(plans.data, readDemo(), false)} />
+        </Section>
+      )}
+    </SiteLayout>
+  );
+}
+
+function PricedPage({ modulesOnly }: { modulesOnly: boolean }) {
   usePageMeta({ title: modulesOnly ? 'Ek modüller' : 'Fiyatlar', description: readDemo() ? 'Şube ve modül fiyatlarını karşılaştırın.' : PRICING_DESCRIPTION, path: modulesOnly ? '/ek-moduller' : '/fiyatlar' });
   const plans = usePlans();
   const [period, setPeriod] = useState<BillingPeriod>('MONTHLY');
   const p = plans.data && {
     ...plans.data,
-    modules: plans.data.modules?.filter(m => m.open !== false && !m.requires.some(key =>
-      plans.data?.modules?.some(dep => dep.key === key && dep.open === false))),
+    modules: openModules(plans.data),
   };
 
   if (modulesOnly) return (
@@ -106,23 +172,29 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
         </Section>
       )}
 
-      <Section id="dahil" title="Temel pakette">
-        <Grid container spacing={1.5} sx={{ maxWidth: 880, mx: 'auto' }}>
-          {INCLUDED.map((i) => (
-            <Grid key={i} size={{ xs: 12, sm: 6 }}>
-              <Stack direction="row" spacing={1.25} alignItems="flex-start">
-                <CheckIcon color="success" fontSize="small" sx={{ mt: 0.3 }} aria-hidden />
-                <Typography>{i}</Typography>
-              </Stack>
-            </Grid>
-          ))}
-        </Grid>
-      </Section>
+      <IncludedSection />
 
       <Section id="sss" title="Sıkça sorulanlar" tinted>
         <Faq items={faq(p, readDemo())} />
       </Section>
     </SiteLayout>
+  );
+}
+
+function IncludedSection() {
+  return (
+    <Section id="dahil" title="Temel pakette">
+      <Grid container spacing={1.5} sx={{ maxWidth: 880, mx: 'auto' }}>
+        {INCLUDED.map((i) => (
+          <Grid key={i} size={{ xs: 12, sm: 6 }}>
+            <Stack direction="row" spacing={1.25} alignItems="flex-start">
+              <CheckIcon color="success" fontSize="small" sx={{ mt: 0.3 }} aria-hidden />
+              <Typography>{i}</Typography>
+            </Stack>
+          </Grid>
+        ))}
+      </Grid>
+    </Section>
   );
 }
 

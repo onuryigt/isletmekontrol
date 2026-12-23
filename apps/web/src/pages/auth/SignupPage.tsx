@@ -6,6 +6,7 @@ import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorAlert } from '../../components/common';
 import { PhoneCodeInput, usePhoneVerificationRequired, validPhoneCode } from '../../components/PhoneVerification';
 import type { BusinessModel, PhoneCodeSent } from '../../api/types';
+import { CONTACT_EMAIL, publicSite } from '../../config';
 import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
@@ -185,9 +186,9 @@ function SignupPageForm() {
         </Link>
       </Typography>
       <Typography sx={{ mt: 1 }} color="text.secondary" textAlign="center" variant="body2">
-        <Link component={RouterLink} to="/fiyatlar">
-          {t('Fiyatları görün')}
-        </Link>
+        {publicSite.showPrices
+          ? <Link component={RouterLink} to="/fiyatlar">{t('Fiyatları görün')}</Link>
+          : <Link href={`mailto:${CONTACT_EMAIL}`}>{t('Fiyat için bize yazın')}</Link>}
       </Typography>
     </AuthShell>
   );

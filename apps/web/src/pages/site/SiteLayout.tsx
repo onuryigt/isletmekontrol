@@ -17,7 +17,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
-import { BRAND } from '../../config';
+import { BRAND, publicSite } from '../../config';
 import { brandColors, darkTokens } from '../../design/tokens';
 import { roofStorefront, siteLinks } from '../../lib/roofLinks';
 import { useSession } from '../../lib/session';
@@ -30,7 +30,7 @@ const PRODUCTS = [
   { label: 'Mobil POS', to: '/mobil-pos', icon: PhoneIphoneOutlined, detail: 'Masadan sipariş alın.' },
   { label: 'Yapay zekâ', to: '/yapay-zeka', icon: AutoAwesomeOutlined, detail: 'Örnek menüyü tarayın.' },
   { label: 'İşletme ekranları', to: '/ekranlar', icon: TvOutlined, detail: 'Mutfak, müşteri ve sıra ekranları.' },
-  { label: 'Ek modüller', to: '/ek-moduller', icon: ExtensionOutlined, detail: 'Modül ücretlerini karşılaştırın.' },
+  { label: 'Ek modüller', to: '/ek-moduller', icon: ExtensionOutlined, detail: publicSite.showPrices ? 'Modül ücretlerini karşılaştırın.' : 'Modüller ne işe yarar.' },
   { label: 'Entegrasyonlar', to: '/entegrasyonlar', icon: HubOutlined, detail: 'Kasa bağlantılarını inceleyin.' },
   { label: 'Tüm özellikler', to: '/ozellikler', icon: AppsRounded, detail: 'Yönetim araçlarını tanıyın.' },
 ];

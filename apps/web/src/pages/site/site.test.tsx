@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Plans, Quote } from '../../api/types';
-import { BRAND } from '../../config';
+import { BRAND, publicSite } from '../../config';
 import { planIntentFromSearch, planIntentSearch, readPlanIntent } from '../../lib/planIntent';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, type FakeRequest, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
@@ -47,6 +47,38 @@ const publicRoutes = {
   'GET /billing/plans': plans,
   'GET /billing/quote': (req: FakeRequest) => quoteFor(Number(req.query.get('branches')), req.query.get('period') as 'MONTHLY' | 'YEARLY'),
 };
+
+afterEach(() => { publicSite.showPrices = false; });
+
+describe('fiyat yayımlanmadan önce', () => {
+  const withModules = { ...plans, modules: [
+    { key: 'SALES', label: 'Satış ve kasa', description: 'Satış raporları ve günlük ciro.', requires: [], monthlyPerBranchKurus: 29_000 },
+    { key: 'POS', label: 'Satış ekranı', description: 'Masalar ve mutfak ekranı.', requires: ['SALES'], monthlyPerBranchKurus: 49_000 },
+  ] };
+  const amounts = ['990', '790', '590', '290', '490'];
+
+  it.each(['/', '/fiyatlar', '/ek-moduller', '/sss', '/ozellikler', '/kayit', '/kvkk', '/kullanim-kosullari'])('%s sayfasında fiyatımız ve köşeli parantez yok', async (path) => {
+    const { container, api } = renderApp(path, { routes: { ...publicRoutes, 'GET /billing/plans': withModules } });
+    expect((await screen.findAllByRole('heading')).length).toBeGreaterThan(0);
+    if (path === '/fiyatlar' || path === '/ek-moduller') expect(await screen.findByRole('heading', { name: 'Satış ekranı' })).toBeInTheDocument();
+    // Ana sayfadaki örnek kasa ve örnek menü, işletmenin ürün fiyatlarıdır.
+    container.querySelectorAll('[role="group"]').forEach((g) => g.remove());
+    const text = container.textContent!;
+    for (const a of amounts) expect(text).not.toMatch(new RegExp(`(^|\\D)${a}(\\D|$)`));
+    expect(text).not.toMatch(/ay bedava|\[[^\]]*\]|KDV \(|TASLAK/);
+    if (!['/', '/ek-moduller'].includes(path)) expect(text).not.toMatch(/₺/);
+    expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content') ?? '').not.toMatch(/açık fiyat|₺/);
+    expect(api.find('GET', '/billing/quote')).toHaveLength(0);
+  });
+
+  it('fiyat yerine destek adresine yazdırır; modül adı konuya yazılır', async () => {
+    renderApp('/fiyatlar', { routes: { ...publicRoutes, 'GET /billing/plans': withModules } });
+    expect(await screen.findByRole('link', { name: 'Fiyat için bize yazın' })).toHaveAttribute('href', expect.stringMatching(/^mailto:destek@roofpos\.com\?subject=/));
+    const pos = await screen.findByRole('link', { name: 'Bize yazın, Satış ekranı' });
+    expect(decodeURIComponent(pos.getAttribute('href')!)).toBe('mailto:destek@roofpos.com?subject=Roof POS fiyatı: Satış ekranı');
+    expect(screen.getByText('Satış ve kasa modülüyle birlikte alınır.')).toBeInTheDocument();
+  });
+});
 
 describe('tanıtım sayfası', () => {
   it('menüden tüm özellikler ve entegrasyonlar kendi adreslerinde açılır', async () => {
@@ -119,7 +151,8 @@ describe('tanıtım sayfası', () => {
     await actor.click(bakery);
     expect(bakery).toHaveAttribute('aria-expanded', 'false');
   });
-  it('oturumu olmayan ziyaretçi ana sayfada ürünü, özellikleri ve API fiyatını görür', async () => {
+  it('fiyat açıkken ziyaretçi ana sayfada ürünü, özellikleri ve API fiyatını görür', async () => {
+    publicSite.showPrices = true;
     renderApp('/', { routes: publicRoutes });
     expect(await screen.findByRole('heading', { level: 1, name: /Siparişten\s*gün sonuna,\s*tek ekranda/ })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
@@ -146,6 +179,7 @@ describe('tanıtım sayfası', () => {
   });
 
   it('fiyatlar yüklenemezse sayfa yine açılır, sayı uydurmaz', async () => {
+    publicSite.showPrices = true;
     renderApp('/', { routes: { 'GET /billing/plans': reply(500, {}) } });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect((await screen.findAllByText('Ücretsiz deneyin, kart bilgisi istemiyoruz.')).length).toBeGreaterThan(0);
@@ -159,7 +193,9 @@ describe('tanıtım sayfası', () => {
   });
 });
 
-describe('fiyat sayfası', () => {
+describe('fiyat sayfası (ayar açıkken)', () => {
+  beforeEach(() => { publicSite.showPrices = true; });
+
   it('kademeleri API fiyatından gösterir, yıllıkta aylık eşdeğeri verir', async () => {
     renderApp('/fiyatlar', { routes: publicRoutes });
     expect(await screen.findByRole('heading', { name: 'Tek şube' })).toBeInTheDocument();
@@ -256,6 +292,7 @@ describe('fiyat yardımcıları', () => {
 });
 
 it.each(['/', '/fiyatlar'])('deneme ortamı kayıt çağrısı yapmaz %s', async path => {
+  publicSite.showPrices = true;
   const env = window as Window & { __APP_ENV__?: string };
   const initial = env.__APP_ENV__;
   env.__APP_ENV__ = path === '/' ? 'demo' : 'Demo';

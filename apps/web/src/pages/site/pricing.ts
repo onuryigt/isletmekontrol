@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import type { BillingPeriod, Plans, Quote } from '../../api/types';
+import { CONTACT_EMAIL } from '../../config';
 import { useSession } from '../../lib/session';
 
 /**
@@ -26,6 +27,10 @@ export function usePublicQuote(branches: number, period: BillingPeriod, enabled 
     placeholderData: (prev) => prev,
   });
 }
+
+/** Fiyat gizliyken düğmelerin açtığı e-posta; konu, sorulan paketi ya da modülü yazar. */
+export const priceMail = (about?: string) =>
+  `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(about ? `Roof POS fiyatı: ${about}` : 'Roof POS fiyatı')}`;
 
 const whole = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 });
 const cents = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });

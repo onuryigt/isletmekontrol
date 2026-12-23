@@ -10,6 +10,7 @@ import { Box, Button, Container, InputAdornment, Stack, TextField, Typography } 
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 
+import { publicSite } from '../../config';
 import { lightTokens } from '../../design/tokens';
 
 interface Category {
@@ -252,7 +253,7 @@ export function ProductDirectory() {
         <Stack direction={{ xs: 'column', sm: 'row' }} alignItems="center" justifyContent="center" gap={1} sx={{ mt: 3 }}>
           <Typography color="text.secondary" textAlign="center">Bazı özellikler ek modüllerle açılır.</Typography>
           <Button component={RouterLink} to="/ek-moduller" endIcon={<ArrowIcon />}>
-            Modül fiyatlarını inceleyin
+            {publicSite.showPrices ? 'Modül fiyatlarını inceleyin' : 'Modülleri inceleyin'}
           </Button>
         </Stack>
       </Container>

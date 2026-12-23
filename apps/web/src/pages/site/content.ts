@@ -5,6 +5,8 @@
  * şube sınırı gibi sayılar API'den okunur, burada yazılmaz.
  */
 
+import { CONTACT_EMAIL, publicSite } from '../../config';
+
 export type FeatureIcon = 'branches' | 'staff' | 'sales' | 'cost' | 'target' | 'mobile' | 'roles' | 'privacy';
 
 export interface Feature {
@@ -80,8 +82,8 @@ export interface FaqItem {
   a: string;
 }
 
-/** Sıkça sorulanlar. Sayılar fiyat ayarından gelir. */
-export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent: number; yearlyFreeMonths: number } | undefined, demo = false): FaqItem[] {
+/** Sıkça sorulanlar. Sayılar fiyat ayarından gelir; `prices` kapalıyken fiyat kuralı da anlatılmaz. */
+export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent: number; yearlyFreeMonths: number } | undefined, demo = false, prices = publicSite.showPrices): FaqItem[] {
   const trial = p ? `${p.trialDays} gün` : 'deneme süresi boyunca';
   return [
     ...(demo ? [] : [{
@@ -102,11 +104,14 @@ export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent
       q: 'Personelim uygulama indirmek zorunda mı?',
       a: 'Hayır. Personel telefon uygulamasını da kullanabilir, tarayıcıdan açıp ana ekrana eklenen mobil web sürümünü de. İkisinde de vardiya, giriş-çıkış, görev ve izin var.',
     },
-    {
+    prices ? {
       q: 'Fiyat nasıl hesaplanıyor?',
       a: p
         ? `Temel paket etkin şube sayısına göre aylık hesaplanır; şube sayısı arttıkça şube başı ücret düşer. Satış, prim ve kasa bağlantısı gibi modülleri seçerseniz şube başına ayrıca eklenir. Fiyatlara KDV (%${p.vatPercent}) dahil değildir.${p.yearlyFreeMonths > 0 ? ` Yıllık ödemede ${p.yearlyFreeMonths} ay bedava.` : ''}`
         : 'Temel paket etkin şube sayısına göre aylık hesaplanır; seçtiğiniz modüller şube başına ayrıca eklenir.',
+    } : {
+      q: 'Fiyatı nasıl öğrenirim?',
+      a: `Fiyatları henüz yayımlamadık. Şube sayınızı ve istediğiniz modülleri ${CONTACT_EMAIL} adresine yazın, yanıtlayalım.`,
     },
     {
       q: 'Şube ekleyip çıkarabilir miyim? İptal edebilir miyim?',

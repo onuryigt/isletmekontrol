@@ -3,6 +3,10 @@
  * Köşeli parantezli yerler ([ŞİRKET UNVANI] gibi) şirket kurulunca doldurulacak.
  * Sürüm, sunucudaki LEGAL_DOCUMENTS sürümüyle aynı olmalı (apps/api/src/legal/legal.ts).
  */
+/** Doldurulmamış köşeli parantez ([ŞİRKET UNVANI], [90] gün, [AVUKAT: ...]) kaldı mı? */
+export const hasBlanks = (...docs: LegalText[]) =>
+  docs.some((d) => d.sections.some((s) => [s.heading, ...s.paragraphs].some((p) => /\[[^\]]*\]/.test(p))));
+
 export const LEGAL_VERSION = '2026-12-11-taslak';
 
 export type LegalSection = { heading: string; paragraphs: string[] };

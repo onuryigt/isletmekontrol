@@ -1,11 +1,14 @@
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
 import { BRAND } from '../../config';
 import { COLOR_PREF_KEY } from '../../lib/colorMode';
 import { accountSummary, ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess, user } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
+import { LegalPage } from '../legal/LegalPage';
+import { hasBlanks, type LegalText, PRIVACY_NOTICE, TERMS } from '../legal/texts';
 import { readInviteToken } from './AcceptInvitePage';
 import { validateSignup } from './SignupPage';
 
@@ -278,20 +281,32 @@ describe('işletmesi olmayan kişi', () => {
 });
 
 describe('yasal metinler', () => {
-  it('kullanım koşulları oturum açmadan okunur ve taslak olduğu yazar', async () => {
+  it('kullanım koşulları oturum açmadan açılır; şirket kurulana kadar taslak yerine ara metin durur', async () => {
     renderApp('/kullanim-kosullari', { routes: {} });
     expect(await screen.findByRole('heading', { name: 'Kullanım Koşulları' })).toBeInTheDocument();
-    expect(screen.getByText(/TASLAK\./)).toBeInTheDocument();
-    expect(screen.getByText(/avukat incelemesinden geçmedi/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Koşullar şirket kurulunca yayımlanacak' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'destek@roofpos.com' })).toHaveAttribute('href', 'mailto:destek@roofpos.com');
+    expect(document.body.textContent).not.toMatch(/\[[^\]]*\]|TASLAK|avukat/i);
     expect(screen.getByRole('link', { name: 'KVKK Aydınlatma Metni' })).toHaveAttribute('href', '/kvkk');
   });
 
-  it('KVKK aydınlatma metni hakları ve başvuru yolunu içerir', async () => {
+  it('KVKK sayfası da ara metni gösterir', async () => {
     renderApp('/kvkk', { routes: {} });
     expect(await screen.findByRole('heading', { name: 'KVKK Aydınlatma Metni' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Aydınlatma metni şirket kurulunca yayımlanacak' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\[[^\]]*\]|TASLAK|avukat/i);
+  });
+
+  it('boşluklar dolunca asıl metin kendiliğinden gelir; biri eksikse ikisi de bekler', () => {
+    const fill = (d: LegalText): LegalText => ({ ...d, sections: d.sections.map((s) => ({ ...s, paragraphs: s.paragraphs.map((p) => p.replace(/\[([^\]]*)\]/g, 'dolu')) })) });
+    const [terms, notice] = [fill(TERMS), fill(PRIVACY_NOTICE)];
+    expect(hasBlanks(TERMS, PRIVACY_NOTICE)).toBe(true);
+    const { unmount } = render(<MemoryRouter><LegalPage doc={notice} docs={[terms, notice]} /></MemoryRouter>);
     expect(screen.getByRole('heading', { name: '8. Haklarınız' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '9. Başvuru' })).toBeInTheDocument();
-    expect(screen.getAllByText(/\[ŞİRKET UNVANI\]/).length).toBeGreaterThan(0);
+    unmount();
+    render(<MemoryRouter><LegalPage doc={notice} docs={[TERMS, notice]} /></MemoryRouter>);
+    expect(screen.queryByRole('heading', { name: '8. Haklarınız' })).toBeNull();
   });
 });
 

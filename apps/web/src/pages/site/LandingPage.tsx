@@ -16,11 +16,11 @@ import {
 import { Link as RouterLink } from 'react-router-dom';
 
 import type { Plans } from '../../api/types';
-import { BRAND } from '../../config';
+import { BRAND, publicSite } from '../../config';
 import { siteLinks } from '../../lib/roofLinks';
 import { usePageMeta } from '../../lib/pageMeta';
 import { AUDIENCES, faq, type FaqItem, DEMO_STEPS, STEPS } from './content';
-import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
+import { freeMonthsText, lira, lowestPerBranch, priceMail, tierLabel, usePlans } from './pricing';
 import { RegisterSample } from './RegisterSample';
 import { brandColors } from '../../design/tokens';
 import { Section, SiteLayout } from './SiteLayout';
@@ -154,8 +154,14 @@ export function LandingPage({ page }: { page?: SitePath }) {
         </Grid>
       </Section>
 
-      <Section id="fiyat" title="Şubenize göre fiyatlandırma" subtitle="Şube sayınızı seçin, aylık ve yıllık ücretleri karşılaştırın." tinted>
-        <PriceTeaser p={p} />
+      <Section id="fiyat" tinted {...(publicSite.showPrices
+        ? { title: 'Şubenize göre fiyatlandırma', subtitle: 'Şube sayınızı seçin, aylık ve yıllık ücretleri karşılaştırın.' }
+        : { title: 'Fiyat için bize yazın', subtitle: 'Fiyatları henüz yayımlamadık. Şube sayınızı ve istediğiniz modülleri yazın, yanıtlayalım.' })}>
+        {publicSite.showPrices ? <PriceTeaser p={p} /> : (
+          <Box sx={{ textAlign: 'center' }}>
+            <Button href={priceMail()} variant="contained" size="large" sx={{ borderRadius: 99 }}>Bize yazın</Button>
+          </Box>
+        )}
       </Section>
 
       {sections['/sss']}
