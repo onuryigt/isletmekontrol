@@ -8,11 +8,10 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
 import { MemoryChannel } from '../src/notifications/channels';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, backgroundDone, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const dayOf = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
-const flush = () => new Promise((r) => setTimeout(r, 50));
 
 interface Person {
   token: string;
@@ -163,7 +162,7 @@ describe('telefonda yönetici ekranları', () => {
     it('telefon bildirimi izin talebinin kimliğini taşır', async () => {
       channel.sent.length = 0;
       const leave = (await api(staff).post('/leaves').send({ type: 'ANNUAL', startDate: dayOf(60), endDate: dayOf(60) }).expect(201)).body;
-      await flush();
+      await backgroundDone(app);
       const toMgr = channel.sent.find((n) => n.membershipId === mgr.membershipId && n.kind === 'LEAVE_REQUESTED');
       expect(toMgr).toMatchObject({ entityType: 'LEAVE', entityId: leave.id });
     });
@@ -172,7 +171,7 @@ describe('telefonda yönetici ekranları', () => {
       const task = (await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Sayım', assigneeId: staff.membershipId }).expect(201)).body;
       channel.sent.length = 0;
       await api(staff).post(`/tasks/${task.id}/complete`).send({ done: true }).expect(201);
-      await flush();
+      await backgroundDone(app);
       expect(channel.sent.find((n) => n.kind === 'TASK_COMPLETED')).toMatchObject({ membershipId: mgr.membershipId, entityType: 'TASK', entityId: task.id });
     });
   });

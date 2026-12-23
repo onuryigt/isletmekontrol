@@ -56,10 +56,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return work;
   }
 
-  async onModuleDestroy() {
-    // Do not disconnect underneath a post-commit drawer/print job. A job may
-    // finish a nested transaction that schedules more work during shutdown.
-    const deadline = Date.now() + 8000;
+  /**
+   * İşlem sonrası arka plan işlerinin bitmesini bekler; iş yeni iş doğurursa onu da.
+   * Süre dolduğunda bitmemiş iş sayısını döndürür (0: hepsi bitti).
+   */
+  async settleBackground(timeoutMs = 8000): Promise<number> {
+    const deadline = Date.now() + timeoutMs;
     while (this.pending.size && Date.now() < deadline) {
       let timer: NodeJS.Timeout | undefined;
       try {
@@ -71,7 +73,14 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         if (timer) clearTimeout(timer);
       }
     }
-    if (this.pending.size) this.logger.warn('Kapanışta tamamlanamayan işlem sonrası görev sayısı ' + this.pending.size);
+    return this.pending.size;
+  }
+
+  async onModuleDestroy() {
+    // Do not disconnect underneath a post-commit drawer/print job. A job may
+    // finish a nested transaction that schedules more work during shutdown.
+    const left = await this.settleBackground();
+    if (left) this.logger.warn('Kapanışta tamamlanamayan işlem sonrası görev sayısı ' + left);
     await this.base.$disconnect();
   }
 

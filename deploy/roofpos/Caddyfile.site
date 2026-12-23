@@ -1,3 +1,4 @@
+# NOT used on the live server (nginx is), see ./Caddyfile.
 # Main site, a SEPARATE step after the subdomains in ./Caddyfile work.
 # Import after ./Caddyfile in the same public TLS edge; it defines (roof_proxy).
 # Point only the root and www records here. Leave MX and TXT untouched.
