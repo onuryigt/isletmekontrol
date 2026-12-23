@@ -20,6 +20,7 @@ const dict: Record<string, string> = {
   "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "{name}’s shift cash ({cash}) was already collected. This confirmation did not record any new cash.",
   "{name} nakdi devretti · {cash}.": "{name} handed over the cash · {cash}.",
   "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "{name}’s shift is closed. There was no cash to hand over.",
-  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} handed over the cash. {count} deliveries moved to the new shift."
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} handed over the cash. {count} deliveries moved to the new shift.",
+  "{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.": "{name}’s shift was closed with {cash}. You confirmed {seen}. Check the difference with the courier."
 };
 export default dict;

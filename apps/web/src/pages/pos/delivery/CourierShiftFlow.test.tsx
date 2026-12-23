@@ -52,7 +52,7 @@ it('olağan devirde alınan tutarı kısa bir satırla doğrular', async () => {
 });
 
 it('nakdi olmayan vardiyada para alınmış gibi yazmaz', async () => {
-  start({ ...board, couriers: [{ ...shift, cash: 0 }] }, { ...board, couriers: [] });
+  start({ ...board, couriers: [{ ...shift, cash: 0 }] }, { ...board, couriers: [] }, { ...closed, cash: 0 });
   await handOver();
   expect(await screen.findByRole('status')).toHaveTextContent('Deniz vardiyası kapandı. Devredilecek nakit yoktu.');
 });
@@ -61,6 +61,16 @@ it('tutarı denetlemeyen eski sunucuya yalnız kuryeyi gönderir', async () => {
   const { post } = start({ ...board, couriers: [{ ...shift, canHandOver: undefined }] }, { ...board, couriers: [] });
   await handOver();
   expect(post.mock.calls).toEqual([['/shift/close', { membershipId: 'm' }]]);
+});
+
+it('tutar onay sırasında değişip farklı kaydedildiyse ekrandaki eski tutarı alındı diye yazmaz', async () => {
+  // Tutarı denetlemeyen sunucu vardiyayı o anki nakitle kapatır; kuryeden alınan para eksik kalmasın.
+  start({ ...board, couriers: [{ ...shift, canHandOver: undefined }] }, { ...board, couriers: [] }, { ...closed, cash: 25050 });
+  await handOver();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('₺250,50');
+  expect(alert).toHaveTextContent('₺150,50');
+  expect(screen.queryByRole('status')).toBeNull();
 });
 
 it('devirden sonra bir Enter daha boş vardiya açmaz', async () => {

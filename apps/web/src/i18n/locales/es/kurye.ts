@@ -20,6 +20,7 @@ const dict: Record<string, string> = {
   "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "El efectivo del turno de {name} ({cash}) ya se había recibido. Esta confirmación no registró efectivo nuevo.",
   "{name} nakdi devretti · {cash}.": "{name} entregó el efectivo · {cash}.",
   "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "El turno de {name} está cerrado. No había efectivo que entregar.",
-  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} entregó el efectivo. {count} pedidos pasaron al nuevo turno."
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} entregó el efectivo. {count} pedidos pasaron al nuevo turno.",
+  "{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.": "El turno de {name} se cerró con {cash}. Usted confirmó {seen}. Compruebe la diferencia con el repartidor."
 };
 export default dict;

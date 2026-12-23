@@ -118,9 +118,17 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
       try {
         if (shift) {
           // Tutarı denetlemeyen eski sunucu tanımadığı alanları reddeder.
-          const result = await api.post<{ movedDeliveries?: number; alreadyClosed?: boolean }>('/shift/close',
+          const result = await api.post<{ movedDeliveries?: number; alreadyClosed?: boolean; cash?: number }>('/shift/close',
             shift.canHandOver === undefined ? { membershipId: id } : { membershipId: id, shiftId: shift.id, expectedCash: shift.cash });
-          if (token === session.current) setMessage(outcome(person.name, shift.cash ?? 0, result));
+          if (token === session.current) {
+            const seen = shift.cash ?? 0;
+            const recorded = result?.cash;
+            // Tutarı denetlemeyen eski sunucu, son anda değişen nakdi ekrandakinden farklı kaydetmiş olabilir.
+            if (recorded != null && Number.isSafeInteger(recorded) && recorded !== seen) {
+              setWarning(t('{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.',
+                { name: person.name, cash: fmtMoney(recorded), seen: fmtMoney(seen) }));
+            } else setMessage(outcome(person.name, seen, result));
+          }
         } else await api.post('/shift/open', { membershipId: id });
       } catch (err) {
         if (token !== session.current || onFatal(err)) return;
