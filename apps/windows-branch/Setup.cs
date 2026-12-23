@@ -106,17 +106,17 @@ internal static class Setup
     {
         using (var form = new Form { Text = "İşletme Kontrol · Sunucu adresi", ClientSize = new Size(620, 310),
             FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
-            BackColor = Color.FromArgb(243,246,245), ForeColor = Color.FromArgb(18,35,31),
+            BackColor = Color.FromArgb(239,238,234), ForeColor = Color.FromArgb(22,38,44),
             MaximizeBox = false, Font = new Font("Segoe UI", 11), AutoScaleMode = AutoScaleMode.Dpi }) {
             var field = new TextBox { Left = 24, Top = 100, Width = 572, MaxLength = 270, Text = Read()?.Origin ?? "https://" };
             var confirm = new CheckBox { Left = 24, Top = 144, Width = 572, Height = 72,
                 Text = "Bu adresin ayrı bir test sunucusu olduğunu doğruladım. Adres değişirse eski eşleşme ve bekleyen kayıtlar bu bilgisayarda ayrı kalacak." };
             var save = new Button { Left = 374, Top = 232, Height = 54, Width = 222, Text = "Adresi kaydet", Enabled = false,
-                FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(223,230,227) };
+                FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(22,38,44), BackColor = Color.FromArgb(220,219,213) };
             save.FlatAppearance.BorderSize = 0;
-            save.FlatAppearance.MouseOverBackColor = Color.FromArgb(0,90,67);
-            save.FlatAppearance.MouseDownBackColor = Color.FromArgb(6,42,32);
-            save.EnabledChanged += (_, e) => save.BackColor = save.Enabled ? Color.FromArgb(0,110,81) : Color.FromArgb(223,230,227);
+            save.FlatAppearance.MouseOverBackColor = Color.FromArgb(237,169,12);
+            save.FlatAppearance.MouseDownBackColor = Color.FromArgb(237,169,12);
+            save.EnabledChanged += (_, e) => save.BackColor = save.Enabled ? Color.FromArgb(255,194,51) : Color.FromArgb(220,219,213);
             field.TextChanged += (_, e) => confirm.Checked = false;
             confirm.CheckedChanged += (_, e) => save.Enabled = confirm.Checked;
             save.Click += (_, e) => {

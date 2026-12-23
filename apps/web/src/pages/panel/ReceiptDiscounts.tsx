@@ -210,8 +210,8 @@ function PickLink({ text, onClick }: { text: string; onClick(): void }) {
 
 function ShareBar({ share }: { share: number }) {
   return (
-    <Box aria-hidden sx={{ width: 96, height: 8, bgcolor: (t) => dsOf(t).accentSoft, borderRadius: 999, display: 'inline-block', verticalAlign: 'middle' }}>
-      <Box sx={{ width: `${Math.max(0, Math.min(100, share))}%`, height: '100%', bgcolor: (t) => dsOf(t).series1, borderRadius: 999 }} />
+    <Box aria-hidden sx={{ width: 96, height: 8, bgcolor: (t) => dsOf(t).accentSoft, borderRadius: '4px', display: 'inline-block', verticalAlign: 'middle' }}>
+      <Box sx={{ width: `${Math.max(0, Math.min(100, share))}%`, height: '100%', bgcolor: (t) => dsOf(t).series1, borderRadius: '4px' }} />
     </Box>
   );
 }

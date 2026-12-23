@@ -21,7 +21,7 @@ import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
 import { API_BASE } from '../../config';
-import { FONT_DISPLAY, mandarin, registerTokens } from '../../design/tokens';
+import { FONT_DISPLAY, lightTokens, navTokens } from '../../design/tokens';
 import { useDs } from '../../design/ds';
 import { fmtMoney, fmtMoneyWhole } from '../../lib/format';
 import type { SaleCategory, SaleItem } from '../../lib/pos';
@@ -150,17 +150,23 @@ export function filterItems(items: SaleItem[], categoryId: string, query: string
   return items.filter((i) => i.categoryId === target);
 }
 
+const exactKey = (s: string) => s.toLocaleLowerCase('tr-TR').normalize('NFC').trim();
+
 /** Birden fazla sonuç varsa yalnız benzersiz tam eşleşmeyi ekle. */
 export function bestMatch(items: SaleItem[], query: string): SaleItem | null {
   const raw = query.trim();
   if (!raw) return null;
-  const key = searchKey(raw);
-  const exact = items.filter(i => matchesBarcode(i, raw) || (i.code && searchKey(i.code) === key));
+  const typed = exactKey(raw);
+  const exact = items.filter(i => matchesBarcode(i, raw) || (i.code && exactKey(i.code) === typed));
   if (exact.length) return exact.length === 1 ? exact[0] : null;
   const matches = filterItems(items, ALL, raw);
   if (matches.length === 1) return matches[0];
-  const names = matches.filter(i => searchKey(i.name) === key);
-  return names.length === 1 ? names[0] : null;
+  // Önce yazıldığı gibi ("Şiş", "Sis"ten ayrılır), yoksa sade yazılışıyla ("cay" → "Çay").
+  for (const same of [exactKey, searchKey]) {
+    const names = matches.filter(i => same(i.name) === same(raw));
+    if (names.length) return names.length === 1 ? names[0] : null;
+  }
+  return null;
 }
 
 /** Alt kategori çipleri: ilki üst kategorinin kendi ürünleri. */
@@ -279,10 +285,10 @@ function categoryIcon(id: string, name: string) {
   if (id === ALL) return GridViewOutlinedIcon;
   if (id === FAVORITES) return StarBorderIcon;
   const key = searchKey(name);
-  if (/içecek|kahve|çay|drink|coffee|beverage/.test(key)) return LocalCafeOutlinedIcon;
-  if (/tatlı|pasta|dessert|cake/.test(key)) return CakeOutlinedIcon;
-  if (/çorba|soup/.test(key)) return SoupKitchenOutlinedIcon;
-  if (/yemek|ana öğün|food|meal|main/.test(key)) return RoomServiceOutlinedIcon;
+  if (/icecek|kahve|cay|drink|coffee|beverage/.test(key)) return LocalCafeOutlinedIcon;
+  if (/tatli|pasta|dessert|cake/.test(key)) return CakeOutlinedIcon;
+  if (/corba|soup/.test(key)) return SoupKitchenOutlinedIcon;
+  if (/yemek|ana ogun|food|meal|main/.test(key)) return RoomServiceOutlinedIcon;
   return CategoryOutlinedIcon;
 }
 
@@ -305,6 +311,7 @@ export function CategoryRail({
   const ds = useDs();
   const ring = useFocusRing();
   const { t } = useLanguage();
+  const nav = navTokens(ds.ink === lightTokens.ink ? 'light' : 'dark');
   const rail = useRef<HTMLDivElement>(null);
   const [arrows, setArrows] = useState({ show: false, prev: false, next: false });
   const measure = () => {
@@ -340,7 +347,7 @@ export function CategoryRail({
     ...categories,
   ];
   return (
-    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: mandarin.ink, color: registerTokens('dark').ink2, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
+    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: nav.bg, color: nav.ink2, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
       <Box ref={rail} onScroll={measure} sx={{
         minWidth: 0, flex: 1, display: 'flex', flexDirection: vertical ? 'column' : 'row',
         gap: vertical ? 1 : 0.5, p: vertical ? { xs: 0.75, lg: 1.375 } : 0.75,
@@ -364,7 +371,7 @@ export function CategoryRail({
                 '&:focus-visible': { ...ring['&:focus-visible'], outlineColor: 'white', outlineOffset: -3 },
               }}
             >
-              <Icon sx={{ fontSize: vertical ? 26 : 21, color: !active && c.color ? colors.get(c.id) : 'inherit' }} />
+              <Icon sx={{ fontSize: vertical ? 26 : 21, color: !active && c.color ? `color-mix(in srgb, ${colors.get(c.id)} 40%, white)` : 'inherit' }} />
               {c.name}
             </ButtonBase>
           );

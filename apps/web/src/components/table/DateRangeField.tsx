@@ -96,7 +96,7 @@ function MonthView({
                 cursor: disabled ? 'default' : 'pointer',
                 borderRadius: edge ? 1.5 : 0,
                 bgcolor: edge ? ds.ink : inRange ? ds.accentSoft : 'transparent',
-                color: edge ? ds.buttonText : disabled ? ds.ink3 : ds.ink,
+                color: edge ? ds.surface : disabled ? ds.ink3 : ds.ink,
                 opacity: disabled ? 0.45 : 1,
                 '&:hover:not(:disabled)': { outline: `1px solid ${ds.line2}` },
                 '&:focus-visible': { outline: `2px solid ${ds.accent}` },

@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { Dec } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, RecipeShape, SemiLookup } from './stock-calc';
+import { trMatch } from '../db/tr-search';
 
 export const RECIPE_INCLUDE = {
   groups: { orderBy: { sortOrder: 'asc' }, include: { options: { orderBy: { sortOrder: 'asc' } } } },
@@ -168,7 +169,7 @@ export interface SaleProductRow {
 
 export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: string): Promise<SaleProductRow[]> {
   const since = new Date(Date.now() - days * 86_400_000);
-  const text = q?.trim() ? `%${q.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+  const text = q?.trim();
   const rows = await tx.$queryRaw<{ key: string; name: string; category: string | null; price: number; quantity: Prisma.Decimal; last: Date }[]>(Prisma.sql`
     SELECT si."product_key" AS key,
            (array_agg(si."name" ORDER BY s."sold_at" DESC))[1] AS name,
@@ -182,7 +183,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
       AND s."sold_at" >= ${since}
       AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
       AND si."product_key" IS NOT NULL
-      ${text ? Prisma.sql`AND si."name" ILIKE ${text}` : Prisma.empty}
+      ${text ? Prisma.sql`AND ${trMatch(Prisma.sql`si."name"`, text)}` : Prisma.empty}
     GROUP BY si."product_key"
     ORDER BY SUM(si."quantity") DESC
     LIMIT 3000`);

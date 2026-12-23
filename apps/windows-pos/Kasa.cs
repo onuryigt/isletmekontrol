@@ -26,13 +26,13 @@ internal sealed partial class Kasa : Form
     {
         var b = new Button {
             Dock = DockStyle.Right, Width = width, Text = text, AccessibleName = text,
-            BackColor = Color.FromArgb(17,19,20), ForeColor = Color.FromArgb(0,245,184),
+            BackColor = Color.FromArgb(22,38,44), ForeColor = Color.White,
             Font = new Font("Segoe UI", 11, FontStyle.Bold), FlatStyle = FlatStyle.Flat,
             UseVisualStyleBackColor = false, Cursor = Cursors.Hand
         };
         b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(37,44,48);
-        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(23,58,50);
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(45,64,72);
+        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(66,87,95);
         return b;
     }
 
@@ -74,7 +74,7 @@ internal sealed partial class Kasa : Form
                 Math.Min(900 * DeviceDpi / 96, area.Height * 9 / 10));
             Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
         };
-        BackColor = Color.FromArgb(17, 19, 20);
+        BackColor = Color.FromArgb(22, 38, 44);
         view.Dock = DockStyle.Fill;
         view.DefaultBackgroundColor = BackColor;
         view.CreationProperties = new CoreWebView2CreationProperties {

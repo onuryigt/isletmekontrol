@@ -6,6 +6,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CreateTaskPoolItemsDto, CreateTaskTemplateDto, TaskLibraryQueryDto, UpdateTaskPoolItemDto, UpdateTaskTemplateDto } from './dto';
 import { readItemDefs } from './task-model';
+import { escapeLike } from '../db/tr-search';
 
 type TemplateRow = Prisma.TaskTemplateGetPayload<object>;
 type PoolRow = Prisma.TaskPoolItemGetPayload<object>;
@@ -78,7 +79,7 @@ export class TaskLibraryService {
 
   private async assertTemplateName(tx: Tx, name: string, exceptId?: string) {
     const clash = await tx.taskTemplate.findFirst({
-      where: { name: { equals: name, mode: 'insensitive' }, archivedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      where: { name: { equals: escapeLike(name), mode: 'insensitive' }, archivedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) },
       select: { id: true },
     });
     if (clash) throw new ConflictException('Aynı adla bir şablon var. Başka bir ad verin ya da var olan şablonu düzenleyin.');
@@ -198,7 +199,7 @@ export class TaskLibraryService {
       const i = await this.poolItem(tx, id);
       if (i.archivedAt) throw new BadRequestException('Arşivdeki madde değiştirilemez. Önce arşivden geri alın.');
       if (dto.text && dto.text.toLocaleLowerCase('tr') !== i.text.toLocaleLowerCase('tr')) {
-        const clash = await tx.taskPoolItem.findFirst({ where: { text: { equals: dto.text, mode: 'insensitive' }, archivedAt: null, id: { not: id } }, select: { id: true } });
+        const clash = await tx.taskPoolItem.findFirst({ where: { text: { equals: escapeLike(dto.text), mode: 'insensitive' }, archivedAt: null, id: { not: id } }, select: { id: true } });
         if (clash) throw new ConflictException('Havuzda aynı madde var.');
       }
       const updated = await tx.taskPoolItem.update({
@@ -214,7 +215,7 @@ export class TaskLibraryService {
       const i = await this.poolItem(tx, id);
       if (!!i.archivedAt === archived) return this.poolView(i);
       if (!archived) {
-        const clash = await tx.taskPoolItem.findFirst({ where: { text: { equals: i.text, mode: 'insensitive' }, archivedAt: null, id: { not: id } }, select: { id: true } });
+        const clash = await tx.taskPoolItem.findFirst({ where: { text: { equals: escapeLike(i.text), mode: 'insensitive' }, archivedAt: null, id: { not: id } }, select: { id: true } });
         if (clash) throw new ConflictException('Havuzda aynı madde var; bu madde arşivde kalabilir.');
       }
       const updated = await tx.taskPoolItem.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });

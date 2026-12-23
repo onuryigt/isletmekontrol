@@ -28,7 +28,7 @@ import {
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { StatTile } from '../../../components/ui';
+import { filterRowSx, StatTile } from '../../../components/ui';
 import { ACCOUNTING_INVALIDATE, type AssetList, type FixedAsset, type InvoiceLineCandidate, parseMoney, qs, useAsset, useAssetLines, useAssets } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -427,7 +427,7 @@ export function AssetsTab({ businessId }: { businessId: string }) {
       <Typography variant="body2" color="text.secondary">
         {t('Mutfak ekipmanı, mobilya, kasa ve bilgisayar gibi demirbaşlar: alış faturasından açılır, yıllık amortismanı hesaplanır, kime zimmetli olduğu ve devir geçmişi tutulur.')}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap">
+      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} flexWrap="wrap" sx={filterRowSx}>
         <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
           {STATUS_OPTIONS.map((o) => (
             <MenuItem key={o.value} value={o.value}>

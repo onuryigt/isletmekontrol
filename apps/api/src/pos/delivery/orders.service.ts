@@ -10,6 +10,7 @@ import { runKitchenHook } from '../kitchen/kitchen-hook';
 import type { MemberAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
+import { tillExpired } from '../drawer/session-day';
 import { droppedNotesOf, PosTicketsService } from '../tickets.service';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
 import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './bridge';
@@ -325,14 +326,31 @@ export class OrdersService {
     return { id, status, courierReceipt };
   }
 
-  async shift(tx: Tx, ctx: StaffCtx, membershipId: string, close: boolean) {
+  async shift(tx: Tx, ctx: StaffCtx, membershipId: string, close: boolean, seen: { shiftId?: string; expectedCash?: number } = {}) {
     const { branchId, accountId } = ctx;
     if (!manager(ctx) && membershipId !== ctx.membershipId) throw new ForbiddenException('Yalnız kendi vardiyanızı yönetebilirsiniz.');
     const cfg = await settings(tx, ctx, true);
     const open = await tx.posCourierShift.findFirst({ where: { branchId, membershipId, closedAt: null } });
     if (close) {
-      if (!open || await tx.posDelivery.count({ where: { branchId, shiftId: open.id, completedAt: null } })) throw new ConflictException('Açık vardiya bulunamadı veya teslimat sürüyor.');
-      return tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } });
+      // Kasiyer yalnız ekranda gördüğü vardiyayı ve tutarı devralır. Yanıtı kaybolan istek yinelenirse aynı
+      // kapanış döner; kuryenin sonradan açılan vardiyasına dokunulmaz. Kilit yukarıda alındı.
+      const { shiftId, expectedCash } = seen;
+      const target = shiftId && shiftId !== open?.id
+        ? await tx.posCourierShift.findFirst({ where: { id: shiftId, branchId, membershipId, closedAt: { not: null } } })
+        : open;
+      if ((shiftId && !target) || (target && expectedCash !== undefined && target.cash !== expectedCash)) {
+        throw new ConflictException({ statusCode: 409, code: 'POS_COURIER_SHIFT_CHANGED', message: 'Vardiya ya da tutar değişti. Güncel tutarı görüp yeniden onaylayın.' });
+      }
+      if (target?.closedAt) return { ...target, alreadyClosed: true };
+      const active = open ? await tx.posDelivery.count({ where: { branchId, shiftId: open.id, completedAt: null } }) : 0;
+      // Süresi dolan kasada teslim yazılamaz ama gün sonu kurye nakdini bekler. Toplanan nakit devredilir,
+      // yoldaki paketler kuryenin yeni vardiyasına geçer ve teslim edildikleri güne yazılır (docs/pos-8.md).
+      if (!open || (active && !(open.cash > 0 && await tillExpired(tx, accountId, branchId)))) throw new ConflictException('Açık vardiya bulunamadı veya teslimat sürüyor.');
+      const closed = await tx.posCourierShift.update({ where: { id: open.id, branchId }, data: { closedAt: new Date() } });
+      if (!active) return closed;
+      const next = await tx.posCourierShift.create({ data: { branchId, accountId, membershipId, name: open.name } });
+      const moved = await tx.posDelivery.updateMany({ where: { branchId, shiftId: open.id, completedAt: null }, data: { shiftId: next.id } });
+      return { ...closed, movedDeliveries: moved.count };
     }
     if (open) return open;
     const staff = (await staffList(tx, ctx)).find(m => m.membershipId === membershipId);

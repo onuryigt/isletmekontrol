@@ -123,13 +123,13 @@ function SectionsCard({ sections, canEdit, unsectioned, selected, onSelect }: { 
       </Stack>
       <Stack spacing={0.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Bölümler')}>
         <Box component="li">
-          <Button fullWidth size="small" variant={selected === '' ? 'contained' : 'text'} onClick={() => onSelect('')} sx={{ justifyContent: 'space-between' }}>
+          <Button fullWidth size="small" aria-pressed={selected === ''} variant={selected === '' ? 'contained' : 'text'} onClick={() => onSelect('')} sx={{ justifyContent: 'space-between' }}>
             <span>{translate('Tüm sorular')}</span>
           </Button>
         </Box>
         {active.map((s, i) => (
           <Stack key={s.id} component="li" direction="row" alignItems="center" spacing={0.5}>
-            <Button fullWidth size="small" variant={selected === s.id ? 'contained' : 'text'} onClick={() => onSelect(s.id)} sx={{ justifyContent: 'space-between', minWidth: 0 }}>
+            <Button fullWidth size="small" aria-pressed={selected === s.id} variant={selected === s.id ? 'contained' : 'text'} onClick={() => onSelect(s.id)} sx={{ justifyContent: 'space-between', minWidth: 0 }}>
               <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {s.name}
               </Box>
@@ -151,7 +151,7 @@ function SectionsCard({ sections, canEdit, unsectioned, selected, onSelect }: { 
         ))}
         {unsectioned > 0 && (
           <Box component="li">
-            <Button fullWidth size="small" variant={selected === 'none' ? 'contained' : 'text'} onClick={() => onSelect('none')} sx={{ justifyContent: 'space-between' }}>
+            <Button fullWidth size="small" aria-pressed={selected === 'none'} variant={selected === 'none' ? 'contained' : 'text'} onClick={() => onSelect('none')} sx={{ justifyContent: 'space-between' }}>
               <span>{translate('Bölümsüz')}</span>
               <Box component="span" sx={numCell}>
                 {unsectioned}

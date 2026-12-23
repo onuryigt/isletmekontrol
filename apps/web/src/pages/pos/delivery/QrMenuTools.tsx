@@ -10,6 +10,7 @@ import { ProductImportStep } from '../../panel/pos/ProductImportStep';
 import { useRead } from './shared';
 import type { Client } from './types';
 import { currentLocale, dateFormat, t as translate, tx } from '../../../i18n';
+import { searchKey } from '../../../lib/searchKey';
 
 export type QrView = {
   id: string; name: string; active: boolean; categoryIds: string[]; itemIds: string[]; areaIds: string[]; tableIds: string[];
@@ -141,7 +142,7 @@ const emptyView = (): Omit<QrView, 'id' | 'updatedAt' | 'updatedByName' | 'hours
 });
 function Picks({ legend, options, value, onChange }: { legend: string; options: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
   const [search, setSearch] = useState('');
-  const shown = options.filter(o => o.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr')));
+  const shown = options.filter(o => searchKey(o.name).includes(searchKey(search)));
   return <fieldset className="stack" style={{ minWidth: 0 }}>
     <legend>{legend} · {value.length ? translate('{n} seçili', { n: value.length }) : translate('hepsi')}</legend>
     {options.length > 8 && <input type="search" aria-label={translate('{ad} ara', { ad: legend })} placeholder={translate('Ara')} value={search} onChange={e => setSearch(e.target.value)} />}

@@ -41,6 +41,8 @@ export type AttentionKind =
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'
   | 'POS_CASH_DIFF'
+  /** İş günü bittiği ya da süre sınırı dolduğu halde kapatılmayan kasa. */
+  | 'POS_TILL_OPEN'
   | 'POS_STALE';
 
 export interface AttentionItem {

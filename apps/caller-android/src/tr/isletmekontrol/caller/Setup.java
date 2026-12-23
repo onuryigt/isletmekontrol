@@ -20,15 +20,15 @@ public final class Setup extends Activity {
     private LinearLayout panel;
     private TextView status;
     private boolean busy;
-    private static final int GRAPHITE = 0xff111314, MINT = 0xff00f5b8, INK = 0xff062a20;
-    private static final int SURFACE = 0xff1b2022, BORDER = 0xff788886, PALE = 0xffc2c9c9, TEXT = 0xfff8fafa;
+    private static final int NIGHT = 0xff111a1d, SAFFRON = 0xffffc233, INK = 0xff16262c;
+    private static final int SURFACE = 0xff1d2a2e, BORDER = 0xff85959b, PALE = 0xffb3c1c5, TEXT = 0xfff1f3f3;
     private static final int[] FOCUSED = {android.R.attr.state_focused};
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(GRAPHITE);
+        scroll.setBackgroundColor(NIGHT);
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(24), dp(40), dp(24), dp(40));
@@ -65,7 +65,7 @@ public final class Setup extends Activity {
     }
     private StateListDrawable control(int fill, int border) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(FOCUSED, surface(fill, fill == MINT ? INK : MINT, 2));
+        states.addState(FOCUSED, surface(fill, fill == SAFFRON ? INK : SAFFRON, 2));
         states.addState(new int[0], surface(fill, border, 1));
         return states;
     }
@@ -83,15 +83,15 @@ public final class Setup extends Activity {
         Button b = add(new Button(this));
         b.setText(title); b.setAllCaps(false); b.setTextSize(16); b.setMinHeight(dp(54));
         b.setTextColor(main ? INK : TEXT);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(main ? 0x33062a20 : 0x3300f5b8),
-            control(main ? MINT : SURFACE, main ? MINT : BORDER), null));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(main ? 0x3316262c : 0x33ffc233),
+            control(main ? SAFFRON : SURFACE, main ? SAFFRON : BORDER), null));
         b.setPadding(dp(16), dp(12), dp(16), dp(12));
         b.setOnClickListener(v -> { if (!busy) action.run(); });
         return b;
     }
     private void draw() {
         panel.removeAllViews();
-        text("Kasa Telefonu · Pilot", 15, MINT);
+        text("Kasa Telefonu · Pilot", 15, SAFFRON);
         JSONObject session;
         try { session = Store.session(this); }
         catch (Exception e) {
@@ -148,7 +148,7 @@ public final class Setup extends Activity {
                 consent.setMinHeight(dp(48));
                 consent.setTextColor(TEXT);
                 consent.setButtonTintList(new ColorStateList(
-                    new int[][] {{android.R.attr.state_checked}, new int[0]}, new int[] {MINT, PALE}));
+                    new int[][] {{android.R.attr.state_checked}, new int[0]}, new int[] {SAFFRON, PALE}));
                 button("Aktarımı başlat", true, () -> {
                     if (!consent.isChecked() || !Store.role(this)) {
                         status.setText("Aktarımı açmak için rol ve onay gerekiyor."); return;

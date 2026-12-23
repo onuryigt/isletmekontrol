@@ -10,7 +10,11 @@ RUN npm ci --workspace apps/web --include-workspace-root=false --no-audit --no-f
 COPY apps/web apps/web
 # API aynı alan adında /api altında: VITE_API_URL boş kalır.
 RUN npm run build -w apps/web
+# roofpos.com'un tanıtım sitesi: her imajda bulunur, MARKETING_SITE=acik olmadıkça gösterilmez.
+COPY apps/site apps/site
+RUN node apps/site/kur.cjs /app/site
 
 FROM caddy:2-alpine
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/apps/web/dist /srv
+COPY --from=build /app/site /site

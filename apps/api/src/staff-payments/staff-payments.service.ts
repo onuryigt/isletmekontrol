@@ -31,6 +31,7 @@ import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workfo
 import { BONUS_SHARE_LOCKED_MESSAGE, CATEGORY_LABEL, isBonusShareEntry, KIND_LABEL, ledgerSource, MAX_STAFF_DOCUMENTS, METHOD_LABEL, SOURCE_LABEL } from './staff-payments';
 import { CreateStaffPaymentDto, StaffBalanceQueryDto, StaffPaymentListQueryDto, UpdateStaffPaymentDto } from './staff-payments.dto';
 import { StaffPaymentStorage } from './staff-payment-storage';
+import { trContains } from '../db/tr-search';
 
 export const PAYROLL_VIEW = 'PAYROLL_VIEW';
 export const PAYROLL_MANAGE = 'PAYROLL_MANAGE';
@@ -304,9 +305,9 @@ export class StaffPaymentsService {
         ...(term
           ? {
               OR: [
-                { description: { contains: term, mode: 'insensitive' } },
-                { bankName: { contains: term, mode: 'insensitive' } },
-                { membership: { user: { fullName: { contains: term, mode: 'insensitive' } } } },
+                trContains('description', term),
+                trContains('bankName', term),
+                { membership: { user: trContains('fullName', term) } },
               ],
             }
           : {}),

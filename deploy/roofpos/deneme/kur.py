@@ -10,6 +10,7 @@
 Betik, kurulacak commit'in kopyasından çalışır: /root/roofpos-kur/<commit>/deploy/roofpos/deneme.
 Kaynak /root/roofpos-kur/depo.git içinden alınır; sunucudaki çalışma klasörüne bakılmaz.
 `kur` yeniden çalıştırılabilir: kaldığı yerden sürer; parolalar, veritabanı ve örnek işletme korunur.
+Kurulu denemenin sürümünü bu betik değiştirmez; onu aynı klasördeki otomatik.py yapar (yedek alır, sorun olursa geri döner).
 Parola ve anahtar hiçbir komutta ekrana, günlüğe ya da komut satırına yazılmaz.
 """
 import contextlib
@@ -51,6 +52,12 @@ ORNEK_PAROLA = 'Demo-Kiyi-2026'  # Depoda yazılı; bu kurulumda çalışmamalı
 ORNEK_MB = 1024
 EN_AZ_BOS_MB = 1300
 EN_AZ_DISK_MB = 3000
+# Otomatik yayının (otomatik.py) sunucudaki yerleri; `kaldir` bunları da siler.
+OTO_AD = 'roofpos-otomatik'
+OTO_BIRIM = Path('/etc/systemd/system')
+OTO_DURUM = Path('/var/lib/roofpos-otomatik')
+OTO_YEDEK = Path('/var/backups/roofpos-deneme')
+OTO_KISAYOL = Path('/usr/local/sbin/roofpos-otomatik')
 KAPI = 8120  # nginx_kur.py bütün roofpos.com adreslerini buraya verir.
 # Derleme. Ölçülen en yüksek kullanım: web 1,9 GB, API 1,5 GB. Sınır derleme kapsayıcısına konur.
 YAPI_MB = 2304
@@ -105,6 +112,10 @@ def bellek():
     return {s.split(':')[0]: int(s.split()[1]) // 1024 for s in Path('/proc/meminfo').read_text().splitlines()}
 
 
+def systemctl(*komut):
+    calistir('systemctl', *komut, ad='systemctl ' + komut[0])
+
+
 def yayin():
     """Şu an çalışan yayın aracı (kasa ya da test sitesi)."""
     if not shutil.which('systemctl'):
@@ -133,7 +144,7 @@ def calistir(*komut, girdi=None, sure=120, ad=None, gunluk=None, ek=None):
     `gunluk` verilirse hatadaki çıktı, girdideki satırlar (parolalar) çıkarılarak yalnız root'un okuduğu o dosyaya gider."""
     try:
         sonuc = sp.run([str(x) for x in komut], input=(girdi or '').encode(), stdout=sp.PIPE, stderr=sp.PIPE,
-                       env=ortam(**(ek or {})), timeout=sure, check=True)
+                       env=ortam(**(ek or {})), timeout=sure, check=True, start_new_session=True)  # Ctrl-C ve kopan bağlantı komutu yarıda kesmesin
     except (sp.SubprocessError, OSError) as hata:
         kod = getattr(hata, 'returncode', type(hata).__name__)
         if gunluk:
@@ -150,14 +161,17 @@ class Kurulum:
     def __init__(self, dizin=None):
         self.dizin = Path(dizin or os.environ.get('ROOFPOS_DENEME_DIZIN') or '/opt/roofpos-deneme')
         self.ayar = self.dizin / '.env'
+        self.sunucu = '127.0.0.1'
         self.docker_kok = None  # imajların ve veritabanlarının durduğu disk; ayrı bir disk olabilir
 
     # --- docker ---
-    def dc(self, *komut, dizin=None, **secenek):
+    def dc_komutu(self, *komut, dizin=None):
         d = dizin or self.dizin
-        return calistir('docker', 'compose', '--project-name', PROJE, '--project-directory', d,
-                        '--env-file', d / '.env', '-f', d / 'docker-compose.yml', '-f', d / 'deneme.yml',
-                        *komut, ad='docker compose ' + komut[0], **secenek)
+        return ('docker', 'compose', '--project-name', PROJE, '--project-directory', d,
+                '--env-file', d / '.env', '-f', d / 'docker-compose.yml', '-f', d / 'deneme.yml', *komut)
+
+    def dc(self, *komut, dizin=None, **secenek):
+        return calistir(*self.dc_komutu(*komut, dizin=dizin), ad='docker compose ' + komut[0], **secenek)
 
     @staticmethod
     def incele(*secenek):
@@ -211,10 +225,13 @@ class Kurulum:
         return commit
 
     # --- kontrol ---
-    def bak(self):
-        """Hiçbir şeyi değiştirmez. (commit, etiket, engeller)"""
+    def bak(self, hedef=None):
+        """Hiçbir şeyi değiştirmez. (commit, etiket, engeller)
+
+        `hedef`: dolu bir denemeye kurulacak başka sürüm (otomatik.py); verilmezse betiğin kendi sürümü."""
         engel = []
         commit = self.kaynak_dogrula()
+        commit = hedef or commit
         etiket = commit[:12]
         gerek(shutil.which('docker'), 'docker yok')
         surum = calistir('docker', 'compose', 'version', '--short').strip().lstrip('v')
@@ -251,7 +268,7 @@ class Kurulum:
         yaz(f"  bellek: toplam {b['MemTotal']} MB, boşta {b['MemAvailable']} MB, takas {b['SwapTotal']} MB (kullanılan {b['SwapTotal'] - b['SwapFree']} MB)")
         # Yarım kalmış kurulumda yalnız veritabanı açık olabilir: her servis ayrı sayılır.
         acik = {k['Config']['Labels'].get('com.docker.compose.service') for k in benim if k['State']['Running']}
-        ornek = 0 if (self.dizin / 'ornek-isletme').exists() else ORNEK_MB + YAPI_DUR_MB
+        ornek = 0 if hedef or (self.dizin / 'ornek-isletme').exists() else ORNEK_MB + YAPI_DUR_MB
         esik = max(EN_AZ_BOS_MB + ornek - sum(BELLEK_MB[a] for a in ('postgres', 'api', 'web') if a in acik),
                    YAPI_MB + YAPI_PAY_MB if eksik else 0)
         if b['MemAvailable'] < esik:
@@ -328,9 +345,10 @@ class Kurulum:
             (kaynak / 'k').mkdir()
             calistir('tar', '-xf', arsiv, '-C', kaynak / 'k')
             arsiv.unlink()
-            shutil.copyfile(BURASI / 'derle.js', kaynak / 'k/apps/api/deneme-derle.js')
+            shutil.copyfile(BURASI / 'derle.js', icindeki(kaynak / 'k', 'apps/api/deneme-derle.js'))
             for ad in ('api', 'web'):
-                (kaynak / f'k/deploy/deneme-{ad}.Dockerfile').write_text(dockerfile(ad, (kaynak / f'k/deploy/{ad}.Dockerfile').read_text()))
+                metin = icindeki(kaynak / 'k', f'deploy/{ad}.Dockerfile').read_text()
+                icindeki(kaynak / 'k', f'deploy/deneme-{ad}.Dockerfile').write_text(dockerfile(ad, metin))
             for imaj in TABAN_IMAJLAR:
                 if not self.imaj_var(imaj):
                     yaz(f'  indiriliyor: {imaj}')
@@ -402,7 +420,7 @@ class Kurulum:
                 continue
             if neden:
                 raise Bellek(neden)
-            cikti = gunluk.read_text(errors='replace')
+            cikti = re.sub(r'\x1b\[[\d;]*m', '', gunluk.read_text(errors='replace'))
             if p.returncode:
                 son = '\n'.join(x[:200] for x in cikti.splitlines()[-15:])
                 raise Dur(f'{imaj} derlenemedi. Günlük: {gunluk}. Son satırlar:\n{son}')
@@ -445,10 +463,10 @@ class Kurulum:
         return [x for x in calistir('docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}}').split()
                 if re.fullmatch(rf'{PROJE}-(?:{"|".join(IMAJLAR)}):[0-9a-f]{{12}}', x)]
 
-    def eski_imajlar(self, etiket):
-        """Kurulum doğrulandıktan sonra: önceki sürümlerin imajları ve derleme ara katmanları."""
+    def eski_imajlar(self, *sakla):
+        """Kurulum doğrulandıktan sonra: saklanmayan sürümlerin imajları ve derleme ara katmanları."""
         for imaj in self.bizim_imajlar():
-            if not imaj.endswith(':' + etiket):
+            if imaj.rpartition(':')[2] not in sakla:
                 with contextlib.suppress(Dur):
                     calistir('docker', 'image', 'rm', imaj)
         calistir('docker', 'image', 'prune', '-f', '--filter', f'label={IZ}')
@@ -473,7 +491,13 @@ class Kurulum:
         os.replace(gecici.name, yol)
 
     def ayar_metni(self, etiket, kapi):
-        metin = (self.ayar if self.ayar.is_file() else BURASI / '.env.example').read_text()
+        metin = ornek = (BURASI / '.env.example').read_text()
+        if self.ayar.is_file():
+            metin = self.ayar.read_text()
+            var = set(re.findall(r'(?m)^(\w+)=', metin))
+            eksik = [s for s in ornek.splitlines() if (m := re.match(r'(\w+)=', s)) and m[1] not in var]
+            if eksik:
+                metin = metin.rstrip('\n') + '\n\n# Sonraki sürümlerle gelen ayarlar\n' + '\n'.join(eksik) + '\n'
         for ad in ('POSTGRES_PASSWORD', 'APP_DB_PASSWORD', 'JWT_SECRET'):
             metin = re.sub(rf'(?m)^{ad}=$', lambda m: ad + '=' + secrets.token_hex(32), metin)
         metin = re.sub(r'(?m)^DENEME_PORT=.*$', f'DENEME_PORT={kapi}', metin)
@@ -503,7 +527,7 @@ class Kurulum:
         self.bekle(etiket, kapi)
 
     def iste(self, kapi, yontem, yol, veri=None, ad=ADRES):
-        b = http.client.HTTPConnection('127.0.0.1', kapi, timeout=10)
+        b = http.client.HTTPConnection(self.sunucu, kapi, timeout=10)
         try:
             b.request(yontem, yol, json.dumps(veri) if veri is not None else None,
                       {'Host': ad, 'Content-Type': 'application/json', 'X-Forwarded-For': '192.0.2.1'})
@@ -618,26 +642,37 @@ class Kurulum:
         self.ornek_isletme(KAPI, parolalar, sifirla=True)
         yaz('TAMAM. Örnek işletme yenilendi.')
 
-    def iz(self):
-        """Kurulumun değişmemesi gereken hâli: açık servisler, ayar dosyaları, kayıt sayıları."""
+    def iz(self, an):
+        """Kurulumun değişmemesi gereken hâli: açık servisler, ayar dosyaları; `an` öncesi kayıtların sayısı."""
         servisler = {k['Name']: (k['Id'], k['State']['StartedAt']) for k in self.kapsayicilar(PROJE) if k['State']['Running']}
         dosyalar = {ad: hashlib.sha256((self.dizin / ad).read_bytes()).hexdigest() for ad in ('.env', 'docker-compose.yml', 'deneme.yml', 'web.Caddyfile')}
-        return servisler, dosyalar, {t: self.sql(f'SELECT count(*) FROM {t}') for t in ('users', 'accounts', 'sales')}
+        return servisler, dosyalar, {
+            t: int(self.sql(f"SELECT count(*) FROM {t} WHERE created_at <= '{an}'")) for t in ('users', 'accounts', 'sales')}
 
     def tekrar_sina(self, etiket, kapi):
-        """Aynı kurulum ikinci kez çalışınca hiçbir şey değişmemeli."""
-        once = self.iz()
+        """Aynı kurulum ikinci kez çalışınca hiçbir şey değişmemeli.
+
+        Site açıktır: bu sırada satış ya da yeni kişi girilebilir. Bu yüzden yalnız başlamadan önce var olan kayıtlar sayılır;
+        o anda işlenmekte olan bir satış sayıyı artırabilir, ama hiçbir kayıt kaybolmuş olamaz."""
+        an = self.sql("SELECT (now() AT TIME ZONE 'UTC')::text")
+        once = self.iz(an)
         gerek(len(once[0]) == 3, 'Açık servis sayısı beklenenden farklı: ' + ', '.join(once[0]))
         self.hazirla(etiket, kapi)
         self.ac(etiket, kapi)
-        gerek(self.iz() == once, 'Aynı kurulum ikinci kez çalışınca bir şey değişti')
+        sonra = self.iz(an)
+        gerek(sonra[:2] == once[:2], 'Aynı kurulum ikinci kez çalışınca bir şey değişti')
+        for tablo, sayi in once[2].items():
+            gerek(sonra[2][tablo] >= sayi, f'Aynı kurulum ikinci kez çalışınca kayıt kayboldu: {tablo} {sayi} iken {sonra[2][tablo]}')
         yaz('  doğrulandı: ikinci çalıştırma hiçbir şeyi değiştirmiyor')
 
     def kur(self):
         yaz('## 1/4 Kontrol')
         commit, etiket, engel = self.bak()
         gerek(not engel, 'Kurulum başlamadı, hiçbir şey değiştirilmedi:\n- ' + '\n- '.join(engel))
-        parolalar = None if (self.dizin / 'ornek-isletme').exists() else self.parolalari_al()
+        dolu = (self.dizin / 'ornek-isletme').exists()
+        gerek(not dolu or not self.ayar.is_file() or self.ayarlar().get('IMAGE_TAG') == etiket,
+              f'Denemede başka bir sürüm çalışıyor; hiçbir şey değiştirilmedi. Sürüm değiştirme komutu: python3 -IB {BURASI}/otomatik.py kur')
+        parolalar = None if dolu else self.parolalari_al()
         yaz('Bundan sonra sorulacak bir şey yok. Bağlantı koparsa iş sürer; aynı komut kaldığı yerden devam eder.')
         kopsa_da_surdur()
         once, fark = self.komsular(), []
@@ -695,7 +730,7 @@ class Kurulum:
                  + ['derleme artıkları'] * bool(calistir('docker', 'image', 'ls', '-q', '--filter', 'dangling=true', '--filter', f'label={IZ}').strip()
                                                 or list(KOK.glob('derleme-*'))))
         gerek(any(adlar for *_, adlar in kalan) or diger, 'Deneme kurulu değil; silinecek bir şey yok')
-        yaz('Yarım kalmış kurulum. Silinecekler (varsa veritabanı dahil):')
+        yaz('Yarım kalmış kurulum. Silinecekler (varsa veritabanı, yedekleri ve otomatik yayın dahil):')
         for ad, _, adlar in kalan:
             for x in adlar:
                 gerek(x.startswith((PROJE + '-', PROJE + '_')), f'Beklenmeyen ad: {x}. Durdum')
@@ -714,7 +749,21 @@ class Kurulum:
             self.komsu_karsilastir(once)
         yaz('KALDIRILDI. Yarım kalan denemeden bir şey kalmadı.')
 
+    @staticmethod
+    def otomatik_kaldir():
+        """Zamanlayıcı kaldırılan denemeyi yeniden kurmaya çalışmasın; yedekler de denemenin verisidir."""
+        birimler = [OTO_BIRIM / f'{OTO_AD}.{tur}' for tur in ('timer', 'service')]
+        if any(b.exists() for b in birimler):
+            systemctl('disable', '--now', OTO_AD + '.timer')
+            for b in birimler:
+                b.unlink(missing_ok=True)
+            systemctl('daemon-reload')
+        OTO_KISAYOL.unlink(missing_ok=True)
+        for yer in (OTO_DURUM, OTO_YEDEK):
+            shutil.rmtree(yer, ignore_errors=True)
+
     def son_izler(self):
+        self.otomatik_kaldir()
         self.artik_temizle()
         for imaj in self.bizim_imajlar():
             calistir('docker', 'image', 'rm', imaj)
@@ -725,7 +774,8 @@ class Kurulum:
     def kaldir(self, onay=input):
         if not all((self.dizin / ad).is_file() for ad in ('.env', 'docker-compose.yml', 'deneme.yml')):
             return self.kalanlari_kaldir(onay)
-        yaz(f'Silinecek: {PROJE} projesinin kapsayıcıları, ağları, veritabanı ve dosya birimleri, imajları ve {self.dizin} içindeki ayarlar.')
+        yaz(f'Silinecek: {PROJE} projesinin kapsayıcıları, ağları, veritabanı ve dosya birimleri, imajları, {self.dizin} içindeki ayarlar,')
+        yaz(f'  otomatik yayın zamanlayıcısı ve {OTO_YEDEK} içindeki veritabanı yedekleri.')
         yaz('Öteki kurulumlara dokunulmaz. nginx kuralları ve DNS burada kaldırılmaz.')
         gerek(onay(f'Onaylamak için {PROJE} yazın: ').strip() == PROJE, 'Onaylanmadı, hiçbir şey silinmedi')
         kopsa_da_surdur()
@@ -786,6 +836,12 @@ def parola_sor(kim):
     raise Dur('Parola belirlenmedi. Kurulum duruyor; aynı komutla sürer')
 
 
+def icindeki(kok, ad):
+    """İndirilen kaynaktaki yol. Depodaki bir simgesel bağlantı root'a sunucunun başka bir dosyasını yazdıramasın."""
+    gerek((kok / ad).resolve() == kok.resolve() / ad, 'Kaynaktaki yol dışarıyı gösteriyor: ' + ad)
+    return kok / ad
+
+
 def dockerfile(ad, metin):
     """İncelenen commit'in Dockerfile'ı; yalnız derlemeye özel dört değişiklikle.
 
@@ -842,7 +898,7 @@ def kilitle(kilit, durdurabilir, onay=input):
     if al():  # bu arada kendisi bitmiş
         return
     try:
-        gerek(pid.isdigit() and b'kur.py' in Path(f'/proc/{pid}/cmdline').read_bytes(), 'Süren işlem bulunamadı. Birkaç dakika sonra yineleyin')
+        gerek(pid.isdigit() and re.search(rb'(kur|otomatik)\.py', Path(f'/proc/{pid}/cmdline').read_bytes()), 'Süren işlem bulunamadı. Birkaç dakika sonra yineleyin')
         os.kill(int(pid), signal.SIGTERM)
     except OSError:
         pass  # tam o anda bitmiş
@@ -867,6 +923,8 @@ def main(argv):
         with open(KILIT if yazar else os.devnull, 'a+') as kilit:
             if yazar:
                 kilitle(kilit, durdurabilir=argv[0] == 'kaldir')
+                gerek(argv[0] == 'kaldir' or not (OTO_DURUM / 'gecis.json').exists(),
+                      f'Otomatik yayının yarım kalan geçişi var; önce o bitmeli. Bakmak için: python3 -IB {BURASI}/otomatik.py durum')
             return getattr(k, argv[0].replace('-', '_'))() or 0
     except Dur as hata:
         yaz(f'\nDURDUM: {hata}')

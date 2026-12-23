@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, relayMarkStorage } from './request-context';
 import { applyTenantFilter } from './tenant-filter';
+import { readLetterCase } from './tr-search';
 
 function buildClient(url?: string) {
   const base = new PrismaClient(url ? { datasourceUrl: url } : undefined);
@@ -46,6 +47,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     await this.base.$connect();
     await this.assertRowLevelSecurityEnforced();
+    await readLetterCase(this.base);
   }
 
   /** Keep detached work alive while Nest shuts down. Does not delay an HTTP response. */

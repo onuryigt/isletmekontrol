@@ -638,8 +638,8 @@ export function Bar({ value, max, width = 160 }: { value: number; max: number; w
   const ds = useDs();
   const pct = max > 0 ? Math.max(0, Math.round((value / max) * 100)) : 0;
   return (
-    <Box sx={{ width, height: 8, bgcolor: ds.accentSoft, borderRadius: 999, display: 'inline-block', verticalAlign: 'middle' }}>
-      <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: ds.series1, borderRadius: 999 }} />
+    <Box sx={{ width, height: 8, bgcolor: ds.accentSoft, borderRadius: '4px', display: 'inline-block', verticalAlign: 'middle' }}>
+      <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: ds.series1, borderRadius: '4px' }} />
     </Box>
   );
 }

@@ -21,6 +21,7 @@ import { actorName } from '../../stock/stock-common';
 import { CreateStationDto, PutRoutesDto, SeedStationsDto, StationQueryDto, UpdateStationDto } from './kitchen.dto';
 import { STATION_PRESETS, suggestStation } from './kitchen-routing';
 import { tmsg } from '../../i18n/msg';
+import { escapeLike } from '../../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -75,7 +76,7 @@ export class PosStationsService {
   }
 
   private async uniqueName(tx: Tx, businessId: string, name: string, exceptId?: string) {
-    const hit = await tx.posStation.findFirst({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    const hit = await tx.posStation.findFirst({ where: { businessId, archivedAt: null, name: { equals: escapeLike(name), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (hit) throw conflict('POS_STATION_NAME_TAKEN', tmsg('"{ad}" adlı bir istasyon zaten var.', { ad: name }));
   }
 

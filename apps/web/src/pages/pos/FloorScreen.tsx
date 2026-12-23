@@ -87,6 +87,7 @@ const VIEW_KEY = 'ik.pos.floorView';
 export interface FloorScreenProps {
   floor: FloorView | null;
   loading: boolean;
+  dayStatusStale?: boolean;
   error: unknown;
   /** Sunucu saatine göre şimdi. */
   now(): number;
@@ -115,7 +116,7 @@ function readView(): 'plan' | 'list' | null {
   }
 }
 
-export function FloorScreen({ floor, loading, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
+export function FloorScreen({ floor, loading, dayStatusStale, error, now: serverNow, settings, membershipId, onRetry, onTable, onTicket, onClean, onQuick, onTableMenu, moves, handover }: FloorScreenProps) {
   const ds = useDs();
   const theme = useTheme();
   // D3-9: dar ekranda (telefon, el terminali) yan panel yerine "Açık adisyonlar" düğmesi ve çekmece.
@@ -289,8 +290,12 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   return (
     <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) clamp(268px, 23vw, 340px)' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
       <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-        {floor.dayClosed && <Alert severity="warning" sx={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0 }}>
-          {tr('Bu şubede iş günü kapandı. Yeni satış için sonraki iş gününü bekleyin.', 'This branch is closed for the business day. Sales resume next business day.')}
+        {floor.dayClosed && <Alert severity="warning"
+          action={dayStatusStale && <Button color="inherit" sx={{ minHeight: 44 }} onClick={onRetry}>{tr('Yenile', 'Refresh')}</Button>}
+          sx={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0 }}>
+          {dayStatusStale
+            ? tr('Son kontrolde iş günü kapalıydı. Güncel durum doğrulanamadı.', 'The business day was closed at last check. Current status is unavailable.')
+            : tr('Bu şubede iş günü kapandı. Yeni satış için sonraki iş gününü bekleyin.', 'This branch is closed for the business day. Sales resume next business day.')}
         </Alert>}
         <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ px: 2, pt: { xs: 1, sm: 2 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           <Box sx={{ flex: 1, minWidth: 110 }}>
@@ -595,17 +600,17 @@ function AreaTab({ selected, onClick, label, count, total }: { selected: boolean
 export function stateColors(ds: ReturnType<typeof useDs>, s: TableState) {
   switch (s) {
     case 'EMPTY':
-      return { bg: ds.surface, fg: ds.ink3, border: ds.line2 };
+      return { bg: ds.ink === darkTokens.ink ? ds.surface2 : ds.accentSoft, fg: ds.ink2, border: ds.line2 };
     case 'DIRTY':
       return { bg: ds.surface2, fg: ds.ink2, border: ds.ink3 };
     case 'WAITING':
-      return { bg: ds.warnSoft, fg: ds.warn, border: ds.warn };
+      return { bg: ds.warnSoft, fg: ds.warn, border: ds.button };
     case 'OPEN':
-      return { bg: ds.goodSoft, fg: ds.good, border: ds.good };
+      return { bg: ds.surface, fg: ds.ink, border: ds.line2 };
     case 'BILL':
       return floorPalette[ds.ink === darkTokens.ink ? 'dark' : 'light'].bill;
     case 'PAYING':
-      return { bg: ds.accentSoft, fg: ds.accent, border: ds.accent };
+      return { bg: ds.surface, fg: ds.ink, border: ds.ink };
   }
 }
 
@@ -758,6 +763,9 @@ export function TableCard({
   const lockedByOther = locked && locked.membershipId !== membershipId;
   const mine = isMine(t, membershipId);
   const warnings = [...new Set(t.tickets.flatMap((x) => ticketWarnings(x, now, settings.staleMinutes)))];
+  // Safran masada her iki görünümde mürekkep yazı; hesap basılınca zemin nötrdür, yazı temadan gelir.
+  const onSaffron = state === 'BILL' && !printed && !recentBill;
+  const stateInk = state === 'BILL' && !onSaffron ? ds.ink : c.fg;
   const label = [
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
@@ -804,7 +812,7 @@ export function TableCard({
           userSelect: 'none',
           minWidth: 0,
           overflow: 'hidden',
-          ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${dropMark === 'BAD' ? ds.crit : dropMark === 'MERGE' ? ds.warn : ds.good}`, outlineOffset: 2 } : {}),
+          ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${dropMark === 'BAD' ? ds.crit : dropMark === 'MERGE' ? ds.button : ds.good}`, outlineOffset: 2 } : {}),
           width: '100%',
           height: compact ? 'auto' : '100%',
           minHeight: compact ? 104 : 134,
@@ -818,7 +826,8 @@ export function TableCard({
           borderRadius: round ? '50%' : '16px',
           ...(compact ? { alignItems: 'center', textAlign: 'center', justifyContent: 'center', py: round ? 2 : 1.25, gap: 0.25 } : {}),
           bgcolor: printed ? ds.surface2 : c.bg,
-          color: ds.ink,
+          color: onSaffron ? c.fg : ds.ink,
+          ...(onSaffron ? { '& .MuiTypography-root, & .MuiStack-root': { color: c.fg } } : {}),
           border: `${timer ? 2 : 1}px ${state === 'DIRTY' ? 'dashed' : 'solid'} ${timer ?? (state === 'EMPTY' ? ds.line2 : c.border)}`,
           boxShadow: timer ? `inset 0 4px 0 ${timer}`
             : compact ? `0 2px 0 ${c.border}, 0 5px 8px ${floorPalette.planShadow}` : `0 2px 4px ${floorPalette.cardShadow}`,
@@ -830,7 +839,7 @@ export function TableCard({
         }}
       >
         {compact && (
-          <Box component="span" sx={{ color: c.fg, fontSize: 11, fontWeight: 700, lineHeight: 1.2 }}>
+          <Box component="span" sx={{ color: stateInk, fontSize: 11, fontWeight: 700, lineHeight: 1.2 }}>
             <Box component="span" sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor', mr: .5 }} />
             {stateLabel(state, TABLE_STATE_LABEL[state])}
           </Box>
@@ -875,7 +884,7 @@ export function TableCard({
               {!compact && sinceLast !== null && sinceLast !== minutes && <span>son sipariş {durationText(sinceLast)}</span>}
             </Stack>
             {!compact && (
-              <Typography variant="caption" sx={{ color: c.fg, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: c.fg }} />
+              <Typography variant="caption" sx={{ color: stateInk, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor' }} />
                 {stateLabel(state, TABLE_STATE_LABEL[state])}
                 {settings.showWaiterOnCard && waiters ? <Box component="span" sx={{ color: ds.ink3, fontWeight: 500 }}> · {waiters}</Box> : null}
               </Typography>

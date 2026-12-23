@@ -1,0 +1,66 @@
+# roofpos.com tanıtım sitesi
+
+43 sayfalık durağan site, kullanım koşulları ve KVKK metni. Ana adreste (roofpos.com) uygulamanın içindeki eski tanıtım sayfalarının yerine geçer.
+`app`, `pos`, `menu` ve öteki alt adresler ile Roof POS dışındaki kurulumlar hiç etkilenmez.
+
+## Yayına alma
+
+Site her web imajının içindedir ama **kapalı gelir**. Açmak için kod değişmez, sunucudaki ayar dosyasına tek satır yazılır:
+
+| Ayar | Değer | Ne olur |
+| --- | --- | --- |
+| `MARKETING_SITE` | boş | Eski tanıtım sayfaları |
+| | `acik` | Yeni site |
+| `MARKETING_SIGNUP` | boş | Düğmeler kayıt sayfasına gider |
+| | `kapali` | Yeni hesap açılmıyordur: düğmeler ve sayfa başındaki not destek@roofpos.com adresine yazdırır |
+
+Değer yanlış yazılırsa (ör. `açık`) eski sayfalar görünmeyi sürdürür, sunucu durmaz.
+
+- **Deneme kurulumu:** `/opt/roofpos-deneme/.env` dosyasına `MARKETING_SITE=acik` yazın, sonra çalışan sürümün `kur.py kur` komutunu yineleyin.
+  Kayıt orada kapalı olduğu için `MARKETING_SIGNUP` sabittir, elle yazılmaz. Arama motorlarına kapalılık sürer.
+- **`deploy/docker-compose.yml` ile kurulan sunucu:** `deploy/.env` içine yazın, web'i çalışan sürümle yeniden oluşturun: `docker compose up -d --no-build --no-deps web`.
+- **Kapatmak:** satırı boşaltıp aynı adımı yineleyin. Yönlendirmeler geçicidir (302), tarayıcıda kalmaz.
+
+Kontrol: `https://roofpos.com/kafe` açılmalı, `https://roofpos.com/olmayan` 404 vermeli, `https://app.roofpos.com/giris` değişmemeli.
+
+Açmadan önce Onur'un tamamlaması gerekenler:
+
+1. Fiyatların onayı. Sayfadaki tutarlar sunucudaki ayarla değişir; betik çalışmazsa sayfada yazan tutar görünür.
+2. Koşullar ve KVKK metnindeki köşeli parantezli şirket bilgileri ve avukat incelemesi. Metnin tek yeri `apps/web/src/pages/legal/texts.ts`; burada da "TASLAK" uyarısıyla görünür.
+3. Fotoğrafların Flickr sayfalarında lisansın bir kez kontrolü. Yazar, kaynak ve lisans listesi Kullanım Koşulları'nın sonundadır (`foto-kaynak.json` ve `dosya/kasa/lisans`).
+
+## Nasıl çalışır?
+
+`kur.cjs` sayfaları ve sunucu kurallarını üretir, web imajı derlenirken çalışır. `deploy/Caddyfile` içindeki tek `import` satırı, ayarlara uyan kural dosyasını alır.
+
+- Ana adreste uygulamanın yolları (`site.cjs` içinde `uygulama`) her zaman uygulamaya gider: giriş, davet, parola yenileme, QR menü, üye sayfası, mutabakat ve benzerleri.
+  Uygulamaya ana adreste açılan yeni bir yol eklenirse bu listeye de yazılır; test eksikse durur.
+- Eski tanıtım adresleri `eski` listesindeki yeni sayfalara gider. Adreslerde `.html` yoktur, olanı kısa adrese yönlenir.
+- Stil, betik ve görsellerin adresinde içeriğin özeti vardır, bir yıl saklanır. Sayfalar her açılışta sunucuya sorulur.
+- Site dışarıdan hiçbir şey yüklemez; güvenlik başlığı buna izin vermez.
+- Uygulamanın hizmet çalışanı ana adreste yalnız uygulamanın yollarına karışır (`sw.js`).
+
+## Sayfa değiştirme
+
+Yayındaki sayfalar elle yazılmaz. `kaynak/AD.html` değişir; üst menü, alt bölüm ve `<head>` kendiliğinden gelir. Yalnız o sayfaya özel stil `kaynak/AD.css` içine, menü adı ve sırası `site.cjs` içine yazılır.
+
+| Etiket | Ne yapar |
+| --- | --- |
+| `{{resim AD \| alt metin \| sizes \| sınıf}}` | Fotoğraf ya da çizim (`olcu.json` içindeki ad) |
+| `{{ekran AD \| alt metin \| sizes \| sınıf}}` | Ekran görüntüsü |
+| `{{kayit}}`, `{{kayit Yazı}}` | Sarı düğme. Kayıt kapalıysa kendiliğinden destek adresine döner |
+| `{{ornek Yazı \| mutfak}}` | Örnek ekran: `satis`, `masalar`, `mutfak`, `panel`, `gun-sonu` |
+| `{{dis destek}}` | Adres: kayit, giris, kasa, destek, yardim, kosul, kvkk |
+| `{{ilgili \| Başlık \| sayfa sayfa}}` | Sayfa sonundaki bağlantılar |
+
+- Yardım yazısı, kurulum, sorular ya da kesinti sayfası değiştiyse önce `node apps/site/arama.cjs` (arama verisi).
+- Programın yapamadığı iş yazılmaz. Hazır olmayan şey "henüz canlı değil" diye söylenir. Uydurma müşteri, sayı ve rozet, başka firma metni ya da görseli konmaz.
+- Kullanılmayan görsel eklenmez, yeni fotoğrafın kaynağı `foto-kaynak.json` içine yazılır; ikisini de derleme ve test denetler.
+
+## Sınama
+
+```sh
+node apps/site/kur.cjs /tmp/site-cikti                        # metin, bağlantı ve kaynak denetimi
+CADDY=/yol/caddy node --test apps/site/test/site.test.cjs     # gerçek Caddy ile anahtar, yönlendirme, başlıklar
+CADDY=/yol/caddy WEB_DIST=apps/web/dist node apps/site/test/tarayici.cjs   # gerçek tarayıcı; playwright gerekir
+```

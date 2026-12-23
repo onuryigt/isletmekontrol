@@ -18,6 +18,7 @@ import { iso, requireAny, resolveRange, stockReportDay, STOCK_READERS, unitMap, 
 import { ExportFile, exportFile } from './stock-products.service';
 import { ConsumptionQueryDto, UsageQueryDto } from './stock2.dto';
 import { t, type Lang } from '../i18n/dictionary';
+import { trMatch } from '../db/tr-search';
 
 const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
@@ -40,11 +41,11 @@ export class StockReportsService {
     const branches = await visibleBranches(tx, access, STOCK_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
     const warehouses = (await warehousesOf(tx, branches, { includeArchived: true })).filter((w) => !q.warehouseId || w.id === q.warehouseId);
     const range = resolveRange(q.from, q.to, stockReportDay(branches), 30, 731);
-    const text = q.q?.trim() ? `%${q.q.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+    const text = q.q?.trim();
     const filter = Prisma.sql`
       ${q.categoryId ? Prisma.sql`AND p."category_id" = ${q.categoryId}::uuid` : Prisma.empty}
       ${q.productId ? Prisma.sql`AND m."product_id" = ${q.productId}::uuid` : Prisma.empty}
-      ${text ? Prisma.sql`AND (p."name" ILIKE ${text} OR p."code" ILIKE ${text})` : Prisma.empty}`;
+      ${text ? Prisma.sql`AND (${trMatch(Prisma.sql`p."name"`, text)} OR ${trMatch(Prisma.sql`p."code"`, text)})` : Prisma.empty}`;
     const wh = warehouses.length ? Prisma.join(warehouses.map((w) => Prisma.sql`${w.id}::uuid`)) : null;
     return { branches, warehouses, range, filter, wh };
   }

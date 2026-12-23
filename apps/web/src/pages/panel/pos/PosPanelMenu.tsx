@@ -70,7 +70,7 @@ export function PosPanelMenu({ items, onNavigate, children }: {
           {all ? t('Satış ekranı') : t('Tüm modüller')}
         </Button>
         {!all && launcher && (
-          <Button fullWidth variant="contained" component={NavLink} to={launcher.to} endIcon={launcher.icon}
+          <Button fullWidth variant="outlined" component={NavLink} to={launcher.to} endIcon={launcher.icon}
             onClick={onNavigate} sx={{ minHeight: 44, justifyContent: 'space-between' }}>
             {launcher.label}
           </Button>

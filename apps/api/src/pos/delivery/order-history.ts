@@ -25,6 +25,7 @@ import { connectionId } from './drivers';
 import { BranchScope, settings } from './settings';
 import { deliveryReportRange } from './reports';
 import { deliveryTimeSource, GROUPS, LABELS } from './workflow';
+import { trContains } from '../../db/tr-search';
 
 export const HISTORY_GROUPS = ['PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED'] as const;
 export const COURIER_STATES = ['UNASSIGNED', 'ASSIGNED', 'ROAD', 'DELIVERED'] as const;
@@ -94,7 +95,7 @@ export function courierWhere(states: CourierState[]): Prisma.PosDeliveryWhereInp
 async function matchingCustomers(tx: Tx, s: BranchScope, q: string) {
   const digits = /^[+()0-9 -]+$/.test(q) ? q.replace(/\D/g, '') : '';
   if (digits && digits.length < 4) return [];
-  const rows = await tx.posCustomer.findMany({ where: { branchId: s.branchId, ...(digits ? {} : { name: { contains: q, mode: 'insensitive' } }) }, select: { id: true, name: true, phoneCipher: true } });
+  const rows = await tx.posCustomer.findMany({ where: { branchId: s.branchId, ...(digits ? {} : trContains('name', q)) }, select: { id: true, name: true, phoneCipher: true } });
   if (!digits) return rows.map(r => r.id);
   return rows.filter(r => {
     try { return openConnectionSecret<string>(connectionId(s, r.id), r.phoneCipher).endsWith(digits); } catch { return false; }
@@ -120,7 +121,7 @@ export async function historyWhere(tx: Tx, s: BranchScope, f: HistoryQuery) {
     and.push({ OR: [
       ...(number !== null ? [{ ticket: { number } }] : []),
       ...(ids.length ? [{ customerId: { in: ids } }] : []),
-      { externalOrders: { some: { externalId: { contains: f.q, mode: 'insensitive' as const } } } },
+      { externalOrders: { some: trContains('externalId', f.q) } },
     ] });
   }
   return { where: { AND: and } satisfies Prisma.PosDeliveryWhereInput, range };
@@ -263,6 +264,8 @@ export function paymentFixBlocker(d: {
  */
 export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: string, dto: PaymentFixDto) {
   if (!canFixPayment(access, s)) throw new ForbiddenException('Ödeme düzeltme yetkiniz yok.');
+  // Vardiya kapanışı ve teslimle aynı sıra: önce şube kilidi, sonra sipariş satırı. Aşağıda okunan vardiya işlem bitene dek kapanamaz.
+  await settings(tx, s, true);
   await tx.$queryRaw`SELECT id FROM pos_deliveries WHERE account_id = ${s.accountId}::uuid AND branch_id = ${s.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
   const d = await tx.posDelivery.findFirst({ where: { branchId: s.branchId, id }, include: { ticket: { select: { id: true, number: true, status: true, total: true, saleId: true, businessDate: true, refundedTotal: true } }, shift: { select: { closedAt: true } } } });
   if (!d) throw new NotFoundException('Sipariş bulunamadı.');
@@ -289,7 +292,7 @@ export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: str
   }
   if (d.shiftId && d.shift && !d.shift.closedAt) {
     const delta = (to === 'CASH' ? p.amount : 0) - (from === 'CASH' ? p.amount : 0);
-    if (delta) await tx.posCourierShift.update({ where: { id: d.shiftId, branchId: s.branchId }, data: { cash: { increment: delta } } });
+    if (delta) await tx.posCourierShift.update({ where: { id: d.shiftId, branchId: s.branchId, closedAt: null }, data: { cash: { increment: delta } } });
   }
   await tx.posDelivery.update({ where: { id: d.id }, data: { paymentChannel: to, collected: true } });
   await audit(tx, access, {

@@ -7,6 +7,7 @@ import DownloadIcon from '@mui/icons-material/Download';
 import { Box, Button, Chip, InputAdornment, ListSubheader, MenuItem, Stack, TextField, type TextFieldProps, Typography } from '@mui/material';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
+import { filterRowSx } from '../../../components/ui';
 import { isMixedCurrency } from '../../../components/MixedCurrencyNotice';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
@@ -110,7 +111,7 @@ export function FilterBar(props: {
   children?: ReactNode;
 }) {
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
+    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={t('Süzgeçler')}>
       <FinanceBranchSelect branches={props.branches} value={props.branchId} onChange={props.onBranch} allLabel={t('Bütün şubeler')} />
       <DayField label={t('Başlangıç')} value={props.range.from} onChange={(from) => props.onRange({ ...props.range, from })} />
       <DayField label={t('Bitiş')} value={props.range.to} onChange={(to) => props.onRange({ ...props.range, to })} />

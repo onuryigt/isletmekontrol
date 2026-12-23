@@ -39,6 +39,7 @@ import {
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 export { optionSaleKey } from './options-source';
 
@@ -476,14 +477,14 @@ export class PosOptionsService {
         if (group.kind === 'PORTION') throw bad(tmsg('Porsiyon grubuna stok seçeneği eklenmez; bir seçenek grubu seçin.'));
       } else {
         const gname = (dto.groupName?.trim() || 'Ekstralar').slice(0, 60);
-        group = await tx.posOptionGroup.findFirst({ where: { businessId: dto.businessId, archivedAt: null, kind: 'OPTION', name: { equals: gname, mode: 'insensitive' } } });
+        group = await tx.posOptionGroup.findFirst({ where: { businessId: dto.businessId, archivedAt: null, kind: 'OPTION', name: { equals: escapeLike(gname), mode: 'insensitive' } } });
         if (!group) {
           const max = await tx.posOptionGroup.aggregate({ where: { businessId: dto.businessId }, _max: { sortOrder: true } });
           group = await tx.posOptionGroup.create({ data: { accountId: access.accountId, businessId: dto.businessId, name: gname, kind: 'OPTION', minSelect: 0, maxSelect: null, allowRepeat: false, sortOrder: (max._max.sortOrder ?? -1) + 1, updatedByName: actor } });
         }
       }
       // 2. Seçenek (aynı adla varsa güncellenir).
-      const existing = await tx.posOption.findFirst({ where: { groupId: group.id, archivedAt: null, name: { equals: optionName, mode: 'insensitive' } } });
+      const existing = await tx.posOption.findFirst({ where: { groupId: group.id, archivedAt: null, name: { equals: escapeLike(optionName), mode: 'insensitive' } } });
       const saleKey = existing?.saleKey ?? optionSaleKey(group.name, optionName);
       const option = existing
         ? await tx.posOption.update({ where: { id: existing.id }, data: { priceDelta: dto.priceDelta } })
@@ -703,7 +704,7 @@ export class PosOptionsService {
   }
 
   private async uniqueNote(tx: Tx, businessId: string, text: string, exceptId: string | null) {
-    const hit = await tx.posNotePreset.findFirst({ where: { businessId, archivedAt: null, text: { equals: text, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    const hit = await tx.posNotePreset.findFirst({ where: { businessId, archivedAt: null, text: { equals: escapeLike(text), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (hit) throw bad(tmsg('Bu not zaten listede.'));
   }
 
