@@ -345,9 +345,10 @@ class Kurulum:
             (kaynak / 'k').mkdir()
             calistir('tar', '-xf', arsiv, '-C', kaynak / 'k')
             arsiv.unlink()
-            shutil.copyfile(BURASI / 'derle.js', kaynak / 'k/apps/api/deneme-derle.js')
+            shutil.copyfile(BURASI / 'derle.js', icindeki(kaynak / 'k', 'apps/api/deneme-derle.js'))
             for ad in ('api', 'web'):
-                (kaynak / f'k/deploy/deneme-{ad}.Dockerfile').write_text(dockerfile(ad, (kaynak / f'k/deploy/{ad}.Dockerfile').read_text()))
+                metin = icindeki(kaynak / 'k', f'deploy/{ad}.Dockerfile').read_text()
+                icindeki(kaynak / 'k', f'deploy/deneme-{ad}.Dockerfile').write_text(dockerfile(ad, metin))
             for imaj in TABAN_IMAJLAR:
                 if not self.imaj_var(imaj):
                     yaz(f'  indiriliyor: {imaj}')
@@ -835,6 +836,12 @@ def parola_sor(kim):
     raise Dur('Parola belirlenmedi. Kurulum duruyor; aynı komutla sürer')
 
 
+def icindeki(kok, ad):
+    """İndirilen kaynaktaki yol. Depodaki bir simgesel bağlantı root'a sunucunun başka bir dosyasını yazdıramasın."""
+    gerek((kok / ad).resolve() == kok.resolve() / ad, 'Kaynaktaki yol dışarıyı gösteriyor: ' + ad)
+    return kok / ad
+
+
 def dockerfile(ad, metin):
     """İncelenen commit'in Dockerfile'ı; yalnız derlemeye özel dört değişiklikle.
 
@@ -916,6 +923,8 @@ def main(argv):
         with open(KILIT if yazar else os.devnull, 'a+') as kilit:
             if yazar:
                 kilitle(kilit, durdurabilir=argv[0] == 'kaldir')
+                gerek(argv[0] == 'kaldir' or not (OTO_DURUM / 'gecis.json').exists(),
+                      f'Otomatik yayının yarım kalan geçişi var; önce o bitmeli. Bakmak için: python3 -IB {BURASI}/otomatik.py durum')
             return getattr(k, argv[0].replace('-', '_'))() or 0
     except Dur as hata:
         yaz(f'\nDURDUM: {hata}')

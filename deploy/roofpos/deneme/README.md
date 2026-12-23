@@ -70,7 +70,7 @@ Root olarak bir kez yapıştırılır. Soru sormaz, 30-90 dakika sürebilir; son
 ```
 
 Önce yalnız bakar: kurulu sürüm sağlıklı mı, yeni sürüm onun devamı ve `test/pos` dalında mı, bellek ve disk yeter mi. Biri tutmazsa
-siteye dokunmadan `SONUÇ: BAŞLAMADI` yazar. Sonra yedeği alır, siteyi yeni sürüme geçirir ve zamanlayıcıyı açar. Parolalar ve veriler korunur.
+siteye dokunmadan `SONUÇ: BAŞLAMADI` yazar. Kasa ya da test sitesinin yayını sürüyorsa bitmesini kendisi bekler. Sonra yedeği alır, siteyi yeni sürüme geçirir ve zamanlayıcıyı açar. Parolalar ve veriler korunur.
 
 Bundan sonra sunucu 5 dakikada bir GitHub'daki `release/roofpos` dalına bakar ve dal ilerlediyse o sürümü kurar.
 **Bu dal yalnız CI'ı ve denetimi geçmiş commit'e ilerletilir**; dala yazabilen kişi siteye kod gönderebilir, dal GitHub'da korunmalıdır.
@@ -117,6 +117,7 @@ Geçişler yalnız ileri yönde uygulanır, geri sarılmaz. Önceki sürüme dö
 - Uyumsuz geçişten sonra **site açıldıysa yedek kendiliğinden yüklenmez**, çünkü açıldıktan sonra girilenleri silerdi. Sorun çıkarsa `durum`
   "ELLE BAKILMALI" der. `geri-al` kaç satışın silineceğini yazar ve onay bekler; onaydan sonra siteyi kapatır,
   bugünkü hâlin yedeğini alır ve ancak ondan sonra eski yedeği yükler. Silinen kayıtlar o dosyada durur.
+- Geçiş yarıda kaldıysa ve site bu arada başka bir yoldan açıldıysa yedek yine yüklenmez. Yarım geçiş varken `kur.py kur` ve `kur.py ornek-yenile` çalışmaz.
 
 Hangisi olduğuna `otomatik.py` dosyadaki SQL'e bakarak karar verir, emin olamadığını uyumsuz sayar. Elle incelenip uyumlu bulunan geçiş
 `uyumlu-gecisler.txt` dosyasına, dosyanın özetiyle yazılır; o zaman site kapanmaz.

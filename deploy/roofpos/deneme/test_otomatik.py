@@ -45,7 +45,8 @@ class Kural(unittest.TestCase):
                     "ALTER TYPE t ADD VALUE 'b'", 'CREATE OR REPLACE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql', 'DO $$ BEGIN END $$',
                     'CREATE TRIGGER t BEFORE INSERT ON x EXECUTE FUNCTION f()', 'CREATE POLICY p ON x USING (true)', 'INSERT INTO x VALUES (1)',
                     'REVOKE SELECT ON x FROM r', 'CREATE INDEX CONCURRENTLY i ON x(a)', 'CREATE TABLE y (a INT); DROP TABLE x',
-                    'DROP INDEX "i"; CREATE UNIQUE INDEX "i" ON "x"("a", "b")'):
+                    'DROP INDEX "i"; CREATE UNIQUE INDEX "i" ON "x"("a", "b")',
+                    'CREATE TABLE IF NOT EXISTS x (a INT); ALTER TABLE x DROP COLUMN b'):  # tablo zaten varsa yeni değildir
             self.assertFalse(otomatik.yalniz_ekler(sql), sql)
 
     def test_kendi_islemi(self):
@@ -137,6 +138,14 @@ class Karar(Ortak):
         self.yayin(self.eski)
         self.bekle('GÜNCEL', 'daha yeni')
 
+    def test_onay_komutu_gecmisi_kisaltsa_da_karar_dogru(self):
+        self.yayin(self.yeni)
+        self.o.karar()  # bütün geçmiş indi
+        son = self.isle('daha yeni')
+        sp.run(['git', '-C', self.t / 'depo.git', 'fetch', '-q', '--depth', '1', self.uzak.as_uri(), son], check=True)
+        self.yayin(son)
+        self.bekle('YENİ SÜRÜM', son[:12], son)
+
     def test_test_dalinda_olmayan_ve_geri_giden_surum_kurulmaz(self):
         self.g('checkout', '-q', '-b', 'yan')
         self.yayin(self.isle('yan'))
@@ -204,6 +213,8 @@ class Dunya:
         self.api, self.web, self.sema_ister = A, A, {A: {A}, B: {A, B}}
         self.yedekler, self.adim, self.boz, self.adimlar, self.sayac = {}, 0, {}, [], 0
         self.bozuk_surum = None
+        self.pg_bozan = None  # ayarlarıyla veritabanı kapsayıcısı açılmayan sürüm
+        self.pg = True
 
     def olay(self, ad):
         self.adim += 1
@@ -262,6 +273,13 @@ class Gecis(Ortak):
             d.db['sema'].add(yeni)
             d.olay('goc bitti')
 
+        def oturum_kes(**_):
+            kur.gerek(d.pg, 'veritabanı kapalı')
+
+        def postgres_ac():
+            d.pg = d.pg_bozan is None or d.pg_bozan[:12] not in o.k.ayar.read_text()
+            kur.gerek(d.pg, 'veritabanı açılmadı')
+
         def ac_api(etiket):
             surum = {A[:12]: A, B[:12]: B}[etiket]
             self.assertIn(etiket, o.k.ayar.read_text())
@@ -286,6 +304,7 @@ class Gecis(Ortak):
             if g.get('geri') == 'bitti':
                 return
             d.olay('geri yükle')
+            kur.gerek(d.pg, 'veritabanı kapalı')
             self.assertIsNone(d.web, 'kapı açıkken geri yüklenemez')
             d.db = {k: set(v) for k, v in d.yedekler[g['yedek']].items()}
             d.olay('geri yüklendi')
@@ -297,7 +316,7 @@ class Gecis(Ortak):
             kur.gerek(d.saglikli(d.api), 'kapalı sınama geçmedi')
         for ad, f in dict(yedek_al=yedek_al, yedek_yolu=lambda ad: kur.gerek(ad in d.yedekler, 'Yedek bulunamadı'), prova=prova, goc=goc, ac_api=ac_api, ac_web=ac_web, durdur=durdur, geri_yukle=geri_yukle,
                           kapali_kapida_sina=sina, yeni_ayar=lambda _: False, yedek_yeri=lambda: None, db_sil=lambda *_: None,
-                          adlar=lambda: ('a', 'b', 'c', 'd'), oturum_kes=lambda **_: None, postgres_ac=lambda: None, eski_yedekler=lambda *_: None,
+                          adlar=lambda: ('a', 'b', 'c', 'd'), oturum_kes=oturum_kes, postgres_ac=postgres_ac, web_acik=lambda: bool(d.web), eski_yedekler=lambda *_: None,
                           gecis_plani=lambda _: {'bekleyen': {B: ''}, 'uyumsuz': [] if uyumlu else [B], 'yarim': {}},
                           uclar=lambda: {otomatik.YAYIN: B}, karar=self.karar).items():
             setattr(o, ad, f)
@@ -425,6 +444,54 @@ class Gecis(Ortak):
         self.assertEqual((d.api, d.web, B in d.db['sema']), (A, A, False))
         self.assertTrue(o.durum['basarisiz']['kalici'])
 
+    def test_veritabani_kapsayicisi_acilmazsa_eski_ayarla_acilir(self):
+        d, o = self.kurulum(False)
+        d.pg_bozan, o.yeni_ayar = B, lambda _: True
+        with self.assertRaisesRegex(otomatik.Kalici, 'dönüldü'):
+            o.yokla()
+        self.bak(d, o, d.adimlar)
+        self.assertEqual((d.api, d.pg), (A, True))
+
+    def test_arada_acilan_siteye_yedek_yuklenmez(self):
+        """Geçiş yarıda öldü, site başka yoldan açıldı ve satış girildi: toparlama o satışları silemez."""
+        d, o = self.kurulum(False)
+        d.boz = {8: Oldur()}
+        with self.assertRaises(Oldur):
+            o.yokla()
+        self.assertEqual(json.loads(o.gecis_dosyasi.read_text())['asama'], 'gecis')
+        d.db['sema'].add(B)
+        d.web = d.api = B
+        d.musteri()
+        o.yokla()
+        self.bak(d, o, d.adimlar)
+        self.assertNotIn('geri yükle', d.adimlar)
+
+    def test_toparlanamayan_gecis_durumda_elle_bakilmali_gorunur(self):
+        d, o = self.kurulum(True)
+        d.boz = {5: Oldur()}
+        with self.assertRaises(Oldur):
+            o.yokla()
+        o.ac_api = mock.Mock(side_effect=kur.Dur('docker yok'))
+        for _ in range(4):
+            with self.assertRaises(otomatik.Elle):
+                o.yokla()
+        with mock.patch.object(o, 'birim_hali', lambda t: 'active' if t == 'timer' else 'inactive'):
+            o.durum_goster()
+        self.assertRegex(self.cikti.getvalue().splitlines()[-1], '^SONUÇ: ELLE BAKILMALI')
+
+    def test_geri_almada_yedek_yazilamazsa_site_hemen_acilir(self):
+        d, o = self.kurulum(False)
+        o.yokla()
+        o.k.eksik_imajlar, o.psql = lambda _: [], lambda *_: '1'
+        ad = '20261223T100000Z-' + A[:12] + '.dump'
+        d.yedekler[ad] = d.yedekler['y1']
+        o.durum_yaz(onceki={**o.durum['onceki'], 'yedek': ad})
+        o.yedek_al = mock.Mock(side_effect=OSError(28, 'No space left on device'))
+        with self.assertRaises(OSError):
+            o.geri_al(onay=lambda _: 'geri al')
+        self.bak(d, o, d.adimlar)
+        self.assertEqual(d.api, B)
+
     def test_geri_almada_silinen_her_kayit_bir_yedekte_durur(self):
         """Sahip soruyu okurken de satış girilir. Hangi adımda ölürse ölsün site açılır, her satış ya sitede ya bir yedektedir."""
         n = 0
@@ -529,6 +596,39 @@ class Gecis(Ortak):
             self.assertRegex(self.cikti.getvalue().splitlines()[-1], '^SONUÇ: ' + sonuc)
             self.assertFalse(kur.OTO_BIRIM.exists())
             self.bak(d, o, d.adimlar)
+
+
+    def calistir_kur(self, o):
+        o.pin, o.k.kaynak_dogrula = B, lambda: B
+        o.indir, o.atasi = lambda _: None, lambda x, y: x != B or y != A
+        o.degisen_dosyalar = lambda _: []
+        with mock.patch.object(otomatik, 'SISTEM', self.t), mock.patch.object(otomatik, 'Otomatik', lambda: o), \
+                mock.patch.object(otomatik.os, 'nice', lambda _: 0), mock.patch.object(otomatik.os, 'geteuid', lambda: 0), \
+                mock.patch.object(otomatik.signal, 'signal'), mock.patch.object(self.cikti, 'reconfigure', create=True):
+            self.assertEqual(otomatik.main(['kur']), 1)
+        return self.cikti.getvalue().splitlines()[-1]
+
+    def test_son_satir_sitenin_gercek_halini_soyler(self):
+        d, o = self.kurulum(True)
+        with mock.patch.object(kur, 'systemctl', side_effect=kur.Dur('systemctl enable başarısız')):
+            son = self.calistir_kur(o)
+        self.assertEqual(d.api, B)
+        self.assertRegex(son, f'^SONUÇ: OTOMATİK YAYIN AÇILAMADI. Site {B[:12]} sürümünde')
+        d, o = self.kurulum(True)
+        o.gecis_plani = mock.Mock(side_effect=ValueError('beklenmeyen çıktı'))  # hiç beklenmeyen hatada da SONUÇ yazılır
+        self.assertRegex(self.calistir_kur(o), '^SONUÇ: GÜNCELLENMEDİ. Site önceki sürümde')
+        d, o = self.kurulum(True)
+        d.boz = {5: kur.Dur('x')}
+        o.toparla = mock.Mock(side_effect=OSError(28, 'No space left on device'))
+        self.assertRegex(self.calistir_kur(o), '^SONUÇ: YARIDA KALDI')
+
+    def test_ilk_komut_oteki_yayinin_bitmesini_bekler(self):
+        d, o = self.kurulum(True)
+        o.sahip, hal = True, ['pos-test.service', '', '']
+        with mock.patch.object(kur, 'yayin', lambda: hal.pop(0) if hal else 'pos-test.service'), mock.patch.object(kur.time, 'sleep', lambda _: None):
+            o.yayinla(A, B)
+        self.bak(d, o, d.adimlar)
+        self.assertEqual(d.api, B)
 
 
 class Plan(Ortak):
@@ -648,6 +748,27 @@ class Yedek(Ortak):
         yol.write_bytes(b'bozuk')
         with self.assertRaisesRegex(kur.Dur, 'bozulmuş'):
             self.o.yedek_yolu(yol.name)
+
+    def test_yarim_yedek_diskte_kalmaz(self):
+        def dolu(*komut, girdi=None, cikti=None):
+            Path(cikti).write_bytes(b'x' * 1000)
+            raise kur.Dur('pg_dump başarısız')
+        self.o.akit = dolu
+        with self.assertRaises(kur.Dur):
+            self.o.yedek_al(A)
+        self.assertEqual(list(kur.OTO_YEDEK.iterdir()), [])
+
+    def test_yayin_hic_bitmese_de_yedek_sayisi_sinirli(self):
+        self.o.durum_yaz(onceki={'yedek': '20200101T000000Z-x.dump'})
+        self.o.gecis_yaz({}, yedek='20200102T000000Z-x.dump')
+        for i in range(1, 10):
+            for ek in ('dump', 'sha256'):
+                (kur.OTO_YEDEK).mkdir(exist_ok=True)
+                (kur.OTO_YEDEK / f'2020010{i}T000000Z-x.{ek}').write_text('')
+        self.o.yedek_al(A)
+        kalan = sorted(p.name[:8] for p in kur.OTO_YEDEK.glob('*.dump'))
+        self.assertEqual(kalan[:6], ['20200101', '20200102', '20200106', '20200107', '20200108', '20200109'])
+        self.assertEqual(len(kalan), 7)
 
     def test_disk_azsa_alinmaz(self):
         self.bos = kur.YAPI_DUR_DISK_MB + 200

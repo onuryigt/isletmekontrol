@@ -371,6 +371,29 @@ class Dosyalar(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(kur.Dur, 'otomatik.py kur'):
             self.k.kur()
 
+    def test_yarim_gecis_varken_kur_calismaz(self):
+        # Yarıda kalan geçişin yedeği varken siteyi buradan açmak, sonradan girilenleri tehlikeye atar.
+        durum = self.k.dizin / 'durum'
+        durum.mkdir()
+        (durum / 'gecis.json').write_text('{}')
+        for komut in ('kur', 'ornek-yenile'):
+            cikti = io.StringIO()
+            with mock.patch.multiple(kur, OTO_DURUM=durum, KILIT=str(self.k.dizin / 'kilit')), mock.patch.object(kur.os, 'geteuid', lambda: 0), \
+                    mock.patch.object(kur.signal, 'signal'), mock.patch.object(kur.Kurulum, komut.replace('-', '_'), side_effect=AssertionError), \
+                    contextlib.redirect_stdout(cikti), mock.patch.object(cikti, 'reconfigure', create=True):
+                self.assertEqual(kur.main([komut]), 1)
+            self.assertIn('yarım kalan', cikti.getvalue())
+
+    def test_indirilen_kaynak_baglantiyla_disariya_yazdiramaz(self):
+        kok = self.k.dizin / 'k'
+        (kok / 'deploy').mkdir(parents=True)
+        self.assertEqual(kur.icindeki(kok, 'deploy/yeni'), kok / 'deploy/yeni')
+        (kok / 'deploy/yeni').symlink_to(self.k.dizin / 'baska')
+        (kok / 'apps').symlink_to(self.k.dizin)
+        for ad in ('deploy/yeni', 'apps/x'):
+            with self.assertRaisesRegex(kur.Dur, 'dışarıyı gösteriyor'):
+                kur.icindeki(kok, ad)
+
     def test_kaldir_otomatik_yayini_da_kaldirir(self):
         t = self.k.dizin / 'sistem'
         for yol in ('birim/roofpos-otomatik.timer', 'birim/roofpos-otomatik.service', 'durum/durum.json', 'yedek/a.dump', 'sbin/roofpos-otomatik'):

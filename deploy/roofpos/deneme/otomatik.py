@@ -26,6 +26,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I bu klasörü yola koymaz; klasör yalnız root'undur
 import kur  # noqa: E402
@@ -107,7 +108,9 @@ def yalniz_ekler(sql):
 
     def guvenli(s):
         s = s.replace('public.', '')
-        if m := re.match(r'create table (?:if not exists )?([\w.]+)', s):
+        if s.startswith('create table if not exists '):
+            return True  # tablo zaten varsa yeni değildir; ardından gelen değişiklikler ayrıca denetlenir
+        if m := re.match(r'create table ([\w.]+)', s):
             yeni.add(m[1])
             return True
         if m := re.match(r'create (unique )?index (?:if not exists )?[\w.]+ on (?:only )?([\w.]+)', s):
@@ -180,6 +183,7 @@ class Otomatik:
         self.pin = kur.KAYNAK.name
         self.sahip = False    # komutu sahip mi çalıştırdı, zamanlayıcı mı
         self.basladi = False  # ağır işe geçildi mi
+        self.surum_tamam = ''  # istenen sürüm sağlam çalışıyor; geriye yalnız zamanlayıcı kaldı
 
     # --- kayıtlar ---
     @property
@@ -338,10 +342,14 @@ class Otomatik:
         ad = self.k.ayarlar()['POSTGRES_DB']
         hedef = kur.OTO_YEDEK / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{kisa(commit)}.dump"
         yarim = hedef.with_suffix('.yarim')
-        self.akit(*self.pg('pg_dump', '-Fc', db=ad), cikti=yarim)
-        self.akit('exec', '-T', 'postgres', 'pg_restore', '-f', '/dev/null', girdi=yarim)
-        sakla(hedef.with_suffix('.sha256'), f'{ozet(yarim)}  {hedef.name}\n')
-        os.replace(yarim, hedef)
+        try:
+            self.akit(*self.pg('pg_dump', '-Fc', db=ad), cikti=yarim)
+            self.akit('exec', '-T', 'postgres', 'pg_restore', '-f', '/dev/null', girdi=yarim)
+            sakla(hedef.with_suffix('.sha256'), f'{ozet(yarim)}  {hedef.name}\n')
+            os.replace(yarim, hedef)
+        finally:
+            yarim.unlink(missing_ok=True)  # dolan diskte yer tutmasın: dönüş de diske yazar
+        self.eski_yedekler((self.durum.get('onceki') or {}).get('yedek'), oku(self.gecis_dosyasi).get('yedek'))
         yaz(f'  yedek alındı ve okundu: {hedef} ({hedef.stat().st_size // 1024} KB)')
         return hedef.name
 
@@ -585,8 +593,10 @@ class Otomatik:
     def yayinla(self, eski, yeni):
         """Kontrol, derleme, yedek, prova, geçiş. Geçişe kadar çalışan siteye dokunulmaz."""
         yaz(f'## 1/4 Kontrol ({kisa(eski)} → {kisa(yeni)})')
+        if self.sahip:
+            kur.yayin_bekle()  # komut yeniden yapıştırılmasın; zamanlayıcı ise sonraki bakışta yine dener
         engel = self.k.bak(yeni)[2]
-        if servis := kur.yayin():
+        if not self.sahip and (servis := kur.yayin()):
             engel.append(f'{servis} şu an çalışıyor')
         if engel:
             raise Bekle('Başlamadı, hiçbir şey değiştirilmedi:\n- ' + '\n- '.join(engel))
@@ -682,17 +692,26 @@ class Otomatik:
             if yer.name != onceki.get('ayar'):
                 shutil.rmtree(yer, ignore_errors=True)
 
+    def web_acik(self):
+        """Dışarıya açık web çalışıyor mu? (yoklama kapsayıcıları sayılmaz)"""
+        return any(k['State']['Running'] and k['Config']['Labels'].get('com.docker.compose.service') == 'web'
+                   and k['Config']['Labels'].get('com.docker.compose.oneoff') != 'True' for k in self.k.kapsayicilar(kur.PROJE))
+
     def toparla(self, g=None):
         """Yarım kalan geçişi güvenli bir sürümde bitirir. Yeni sürümde kaldıysa True, eskiye döndüyse False."""
         g = g or oku(self.gecis_dosyasi)
         sayi = g.get('toparlama', 0) + 1
         gerek_elle = 'Yarım kalan geçiş kendiliğinden toparlanamadı; elle bakılmalı. Komut: roofpos-otomatik durum'
         if sayi > DENEME_SAYISI:
+            self.durum_yaz(elle=self.durum.get('elle') or gerek_elle)
             raise Elle(gerek_elle)
         self.gecis_yaz(g, toparlama=sayi)
         eski, yeni = g['eski'], g['yeni']
         try:
             self.k.yarim_isi_durdur()
+            if not g['uyumlu'] and g['asama'] == 'gecis' and not g.get('geri') and self.web_acik():
+                # Bu aşamada kapı kapalıydı; başka yoldan açılmış. Kayıt girilmiş olabilir, yedek yüklenmez.
+                self.gecis_yaz(g, asama='acildi')
             if g['asama'] == 'acildi':
                 try:
                     self.ac_api(kisa(yeni))  # çalışıyorsa dokunmaz; geri-al yarıda kaldıysa kapalı olabilir
@@ -704,14 +723,14 @@ class Otomatik:
                         # Kapı açıldı, yeni kayıt girilmiş olabilir. Yedeği geri yüklemek onları sessizce silerdi.
                         raise Elle(f'{kisa(yeni)} sürümü açıldıktan sonra sağlıksız kaldı. Eski sürüm bu veritabanıyla çalışamaz, yedeğe dönmek '
                                    'açıldıktan sonra girilenleri siler. Karar sahibin: roofpos-otomatik yeniden-dene ya da geri-al') from None
+            self.ayar_geri(g)
+            if not g['uyumlu']:
+                self.postgres_ac()  # yeni ayarla hiç açılmamış olabilir; yedek ancak çalışan veritabanına yüklenir
             self.oturum_kes()
             if not g['uyumlu'] and g['asama'] == 'gecis':
                 self.durdur()
                 self.geri_yukle(g)
-            self.ayar_geri(g)
-            if not g['uyumlu']:
-                self.postgres_ac()
-            else:
+            if g['uyumlu']:
                 with contextlib.suppress(Dur):  # yeni sürümün daralttığı yetkiler eski uygulamaya geri verilir
                     self.k.dc('run', '--rm', '--no-deps', '-T', 'migrate', 'sh', '-c', IZINLER, sure=300)
             self.ac_api(kisa(eski))
@@ -794,6 +813,7 @@ class Otomatik:
                 self.durum_yaz(kurulu=eski)
             else:
                 self.yayinla(eski, commit)
+            self.surum_tamam = kisa(self.kurulu())
             self.zamanlayici_kur()
             self.bakis('GÜNCEL', f'{kisa(self.kurulu())} kurulu, otomatik yayın açık')
         yaz(f'\nSONUÇ: OTOMATİK YAYIN AÇIK. Site {kisa(self.kurulu())} sürümünde; yeni sürümler kendiliğinden kurulacak. Bakmak için: roofpos-otomatik durum')
@@ -896,7 +916,7 @@ class Otomatik:
                 self.durdur()  # soruyu okurken girilenler de yedeğe girsin
                 try:
                     yaz(f'Bugünkü hâl şu dosyada: {kur.OTO_YEDEK / self.yedek_al(simdi)}')
-                except Dur:
+                except (Dur, OSError):  # OSError: ör. dolu disk
                     self.toparla(g)
                     raise
             self.gecis_yaz(g, asama='gecis')
@@ -952,8 +972,11 @@ def main(argv):
     except (KeyboardInterrupt, EOFError):
         yaz('\nSONUÇ: YARIDA KESİLDİ. ' + ('Aynı komutu yineleyin; kaldığı yerden sürer.' if argv[0] == 'kur' else 'Sonraki bakışta toparlanır.'))
         return 1
-    except (Dur, OSError) as hata:
+    except Exception as hata:  # beklenmeyen hata da görünür olmalı: komut SONUÇ yazar, zamanlayıcı kaydını günceller
         ileti = str(hata)
+        if not isinstance(hata, (Dur, OSError)):
+            satir = traceback.extract_tb(hata.__traceback__)[-1]
+            ileti = f'Beklenmeyen hata: {type(hata).__name__} ({Path(satir.filename).name}:{satir.lineno})'
         if argv[0] == 'yokla':
             kod = 'BEKLİYOR' if isinstance(hata, Bekle) else 'ELLE BAKILMALI' if isinstance(hata, Elle) else 'DURDU'
             with contextlib.suppress(OSError):
@@ -963,6 +986,10 @@ def main(argv):
         if argv[0] == 'kur':
             if isinstance(hata, Elle):
                 yaz('SONUÇ: ELLE BAKILMALI. Bu çıktının tamamını gönderin.')
+            elif o.surum_tamam:
+                yaz(f'SONUÇ: OTOMATİK YAYIN AÇILAMADI. Site {o.surum_tamam} sürümünde çalışıyor, veriler duruyor. Bu çıktının tamamını gönderin.')
+            elif o.gecis_dosyasi.exists():
+                yaz('SONUÇ: YARIDA KALDI. Veriler duruyor ama site kapalı olabilir. Aynı komutu yineleyin; kaldığı yerden sürer.')
             elif not o.basladi:
                 yaz('SONUÇ: BAŞLAMADI. Siteye dokunulmadı. Bu çıktının tamamını gönderin.')
             else:
