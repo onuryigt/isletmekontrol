@@ -76,7 +76,7 @@ test('fiyatGoster true olunca fiyatlı site ve hesaplayıcı geri gelir', async 
 
 test('yayımlanan sayfalarda boş yer, avukat notu ve taslak sözleşme yoktur', async () => {
   for (const [f, m] of yayimlanan(t + '/site')) if (/^(acik|kapali)\/.*\.html$/.test(f)) {
-    assert.doesNotMatch(m, /AVUKAT|TASLAK|-taslak|<!--\/?(?:fiyat|kayit|metin)|\{\{/, f); assert.doesNotMatch(gorunen(m.replace(/<(pre|code)\b[\s\S]*?<\/\1>|<section id="fotograflar">[\s\S]*?<\/section>/g, '')), /\[/, f); // kod örnekleri ve fotoğrafların özgün adları dışında
+    assert.doesNotMatch(m, /AVUKAT|TASLAK|-taslak|<!--\/?(?:fiyat|kayit|metin|magaza)|\{\{/, f); assert.doesNotMatch(gorunen(m.replace(/<(pre|code)\b[\s\S]*?<\/\1>|<section id="fotograflar">[\s\S]*?<\/section>/g, '')), /\[/, f); // kod örnekleri ve fotoğrafların özgün adları dışında
   }
   for (const s of [yeni, kapali]) for (const a of ['/kullanim-kosullari', '/kvkk']) {
     const { m } = await s.al(a); assert.match(m, /şirketi kuruluş aşamasında/); assert.match(m, /Gerçek müşteri bilgisi girilmez/); assert.match(m, /<section><h2>İletişim<\/h2><p><a href="mailto:destek@roofpos\.com">/); assert.doesNotMatch(m, /<h2>\d+\. /);
@@ -92,6 +92,26 @@ test('KVKK sayfasında yazdığı gibi sitede form gönderimi, çerez ve ölçü
   }
   for (const u of ['/', '/kvkk', '/kasa/index.html']) assert.equal((await kapali.al(u)).b['set-cookie'], undefined, u);
   assert.match(oku('deploy/Caddyfile'), /\tlog \{\n\t\toutput stdout/); // "teknik kayıt tutulur" cümlesinin dayanağı
+});
+
+/* Telefon uygulaması mağazalardan gelir; siteyi telefonun ekranına ekleme diye bir yol anlatılmaz. */
+const KISAYOL = /k[ıi]sayol|ana ekran(?:a|ına|ınıza)?\s+ekle|ana ekranına|uygulama gibi (?:gir|aç|kullan|tek dok)|add to home|mağazada[^.]{0,30}uygulama[^.]{0,20}yok|mağazadan[^.]{0,40}(?:gerekmez|indirmez|indirilmez)|(?:indirmeniz|indirmek)[^.]{0,20}gerek(?:mez|miyor)/i;
+test('kısayol ekleme anlatılmaz; mağazalar yayımlanınca diye söylenir, uydurma indirme bağlantısı yoktur', async () => {
+  for (const y of ['Telefona kısayol eklemek', 'Ana Ekrana Ekle’yi seçin', 'isterse ana ekranına ekler', 'Safari’den açılır, ana ekrana eklenir', 'Hayır, mağazada uygulama yok', 'Mağazadan uygulama indirmez', 'mağazadan indirmeniz gerekmez']) assert.match(y, KISAYOL, y);
+  for (const [f, m] of yayimlanan(t + '/site')) if (/\.(html|js)$/.test(f) && !f.startsWith('kasa/')) { assert.doesNotMatch(m, KISAYOL, `${f}: ${m.match(KISAYOL)?.[0]}`); assert.doesNotMatch(m, /apps\.apple\.com|play\.google\.com/, f); }
+  for (const a of ['/', '/cihazlar', '/sorular']) for (const s of [yeni, kapali]) { const { m } = await s.al(a); assert.match(m, /App Store/, a); assert.match(m, /Google Play/, a); assert.match(m, /yayımlanınca|Henüz yayımlanmadılar/, a); }
+});
+
+test('iki mağaza adresi yazılınca indirme düğmeleri ve metin kendiliğinden gelir', async () => {
+  const A = 'https://apps.apple.com/tr/app/ornek/id1', G = 'https://play.google.com/store/apps/details?id=com.ornek&hl=tr', f = kur({ magaza: [A, G] });
+  try {
+    for (const hal of ['acik', 'kapali']) for (const a of ['index', 'cihazlar']) {
+      const m = fs.readFileSync(`${f}/site/${hal}/${a}.html`, 'utf8');
+      assert.ok(m.includes(`href="${A}">App Store’dan indirin</a>`) && m.includes(`href="${G.replace('&', '&amp;')}">Google Play’den indirin</a>`), a); assert.doesNotMatch(m, /yayımlanınca buradan|Henüz yayımlanmadılar/, a);
+    }
+    for (const a of ['sorular', 'ozellikler']) assert.doesNotMatch(fs.readFileSync(`${f}/site/acik/${a}.html`, 'utf8'), /(?:H|h)enüz yayımlanmadı(?:lar)?[.<]/, a);
+  } finally { fs.rmSync(f, { recursive: true }); }
+  for (const [adresler, ne] of [[[A, ''], /magaza\.googlePlay boş/], [['', G], /magaza\.appStore boş/], [['https://ornek.com/uygulama', G], /mağaza adresi değil/]]) assert.throws(() => kur({ magaza: adresler }), e => ne.test(String(e.stderr)));
 });
 
 test('yasal metindeki boşluklar dolunca sözleşme kendiliğinden geri gelir', async () => {

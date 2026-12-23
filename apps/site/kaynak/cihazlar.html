@@ -16,29 +16,29 @@ aciklama: Roof POS iPhone, iPad, Android, Mac ve Windows’ta tarayıcıdan aç�
   <table class="tablo yigin sahne">
     <thead><tr><th scope="col">Cihaz</th><th scope="col">Kullanıldığı iş</th><th scope="col">Nasıl açılır</th></tr></thead>
     <tbody>
-      <tr><th scope="row">iPhone</th><td>Garson siparişi, paket, kurye, personelin vardiyası ve yönetim paneli</td><td>Safari’den açılır, ana ekrana eklenir</td></tr>
-      <tr><th scope="row">iPad</th><td>Kasa, mutfak ekranı, müşteri ekranı, sipariş kiosku</td><td>Safari’den açılır, ana ekrana eklenir</td></tr>
-      <tr><th scope="row">Android telefon</th><td>Garson siparişi, paket, kurye, personelin vardiyası ve yönetim paneli</td><td>Chrome’dan açılır, ana ekrana eklenir</td></tr>
-      <tr><th scope="row">Android tablet</th><td>Kasa, mutfak ekranı, müşteri ekranı, sipariş kiosku</td><td>Chrome’dan açılır, ana ekrana eklenir</td></tr>
-      <tr><th scope="row">Mac</th><td>Kasa ve yönetim paneli</td><td>Tarayıcıdan açılır</td></tr>
-      <tr><th scope="row">Windows 10 ve 11</th><td>Kasa, yönetim paneli, fiş yazıcısı ve para çekmecesi</td><td>Tarayıcıdan açılır. Yazıcı ve çekmece için kasa uygulaması kurulur</td></tr>
+      <tr><th scope="row">iPhone</th><td>Garson siparişi, paket, kurye, personelin vardiyası ve yönetim paneli</td><td>Safari’den</td></tr>
+      <tr><th scope="row">iPad</th><td>Kasa, mutfak ekranı, müşteri ekranı, sipariş kiosku</td><td>Safari’den</td></tr>
+      <tr><th scope="row">Android telefon</th><td>Garson siparişi, paket, kurye, personelin vardiyası ve yönetim paneli</td><td>Chrome’dan</td></tr>
+      <tr><th scope="row">Android tablet</th><td>Kasa, mutfak ekranı, müşteri ekranı, sipariş kiosku</td><td>Chrome’dan</td></tr>
+      <tr><th scope="row">Mac</th><td>Kasa ve yönetim paneli</td><td>Tarayıcıdan</td></tr>
+      <tr><th scope="row">Windows 10 ve 11</th><td>Kasa, yönetim paneli, fiş yazıcısı ve para çekmecesi</td><td>Tarayıcıdan. Yazıcı ve çekmece için kasa uygulaması kurulur</td></tr>
       <tr><th scope="row">Televizyon, ikinci ekran</th><td>Sipariş numaraları, müşteri ekranı</td><td>Cihazın kendi tarayıcısından ya da bağlı bilgisayardan</td></tr>
     </tbody>
   </table>
-  <p class="altyazi">Uygulama mağazasında Roof POS uygulaması yok, indirmeniz de gerekmiyor.</p>
 </section>
 
-<section class="bas-tas ust-bosluk" aria-labelledby="ekle"><div class="kap">
+<section class="bas-tas ust-bosluk" aria-labelledby="uygulama"><div class="kap">
   <div>
-    <h2 id="ekle">Telefona kısayol eklemek</h2>
-    <p class="lead">Emre ilk gününde kendi telefonunu kullanacak. Sayfayı bir kez açıp ana ekranına ekler, sonra uygulama gibi dokunarak girer.</p>
+    <h2 id="uygulama">Telefon uygulaması</h2>
+    <!--magazali--><p class="lead">iPhone ve iPad uygulaması App Store’da, Android uygulaması Google Play’de.</p>
+    {{magaza}}<!--magazasiz--><p class="lead">iPhone ve iPad uygulaması App Store’dan, Android uygulaması Google Play’den gelecek. Henüz yayımlanmadılar, yayımlanınca buradan indirebilirsiniz.</p><!--/magaza-->
     <div class="iki-liste">
-      <div><h3>iPhone ve iPad</h3><ol><li>Kasanın adresini Safari’de açın.</li><li>Paylaş düğmesine dokunun.</li><li>Ana Ekrana Ekle’yi seçin.</li></ol></div>
-      <div><h3>Android</h3><ol><li>Adresi Chrome’da açın.</li><li>Sağ üstteki menüye dokunun.</li><li>Ana ekrana ekle’yi seçin.</li></ol></div>
+      <div><h3>Personel</h3><p>Vardiyasını, izinlerini ve görevlerini görür. İşe giriş ve çıkışını telefonundan yapar.</p></div>
+      <div><h3>Yönetici</h3><p>Günün satışına bakar, izin ve vardiya taleplerini onaylar, görev verir.</p></div>
     </div>
-    <p class="metin">Garson telefonunu ayrıca bir kez şubenize eşlersiniz. Panelden aldığınız kodu telefona yazarsınız. Telefon kaybolursa eşlemeyi panelden kaldırırsınız.</p>
+    <p class="metin">Kasa, garson siparişi, mutfak ekranı ve kurye sayfası uygulamada değil, cihazın tarayıcısında açılır. Garson telefonunu bir kez şubenize eşlersiniz, panelden aldığınız kodu telefona yazarsınız. Telefon kaybolursa eşlemeyi panelden kaldırırsınız.</p>
   </div>
-  {{ekran tel-masalar | Garson telefonunda salonun masaları | 320px | telefon}}
+  {{ekran tel-vardiyam | Telefonda bugünkü vardiya, giriş saati ve gelecek günler | 320px | telefon}}
 </div></section>
 
 <section class="kap pay" aria-labelledby="yazici">

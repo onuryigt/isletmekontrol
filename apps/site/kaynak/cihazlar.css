@@ -4,8 +4,7 @@
 .yigin td{color:var(--ikinci)}
 .ust-bosluk{margin-top:var(--ara)}
 .iki-liste{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin:40px 0;max-width:640px}
-.iki-liste ol{margin-top:10px;padding-left:22px;color:var(--ikinci);font-size:17px;line-height:1.5}
-.iki-liste li{padding:4px 0}
+.iki-liste p{margin-top:10px;font-size:17px;line-height:1.5}
 .dik{border-radius:8px;aspect-ratio:1/1;object-fit:cover;object-position:50% 70%}
 .dort{table-layout:fixed}
 .dort thead td{border-top:0;width:16%}
@@ -24,4 +23,3 @@
   .dort tbody td::before{content:attr(data-b);color:var(--ikinci)}
   .iki-liste{grid-template-columns:1fr;gap:24px;margin:28px 0}
 }
-.tablo+.altyazi{max-width:none}

@@ -18,6 +18,8 @@ section p{color:var(--ikinci);text-wrap:pretty}
 .atla:focus{top:12px}
 .dug{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 26px;background:var(--safran);color:var(--ink);font-weight:500;font-size:17px;text-decoration:none;border-radius:8px}
 .dug:hover{background:#f5b51f}
+.cizgili{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 24px;border:1px solid var(--ink);border-radius:8px;font-weight:500;font-size:17px;text-decoration:none}
+.cizgili:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
 .bag{display:inline-flex;align-items:center;min-height:48px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px;font-size:17px;color:var(--ink)}
 .bag:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:6px}
 
@@ -97,7 +99,7 @@ iframe{border:0;flex:1;width:100%}
   body{font-size:17px}
   .genis{display:none!important}
   .acilis .soz>p:first-child{font-size:18px}
-  .eylem .dug{width:100%}
+  .eylem .dug,.eylem .cizgili{width:100%}
   .eylem{margin-top:20px;gap:6px}
   summary{font-size:18px}
   .fiyat .istege{max-width:none;margin:22px 0 0;font-size:17px}.istege a{color:var(--ink);text-underline-offset:4px}

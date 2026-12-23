@@ -5,8 +5,14 @@ const P = 'https://app.roofpos.com';
 // Kendi fiyatlarımız sitede görünsün mü? false: hiçbir dosyada tutar yoktur, yerine "Bize yazın" yazar.
 // true: fiyatlı sayfalar, hesaplayıcı ve sunucudaki güncel fiyat geri gelir. Başka bir şey değişmez.
 const fiyatGoster = false;
+// Telefon uygulamasının mağaza adresleri. İkisi de boşken sitede "yayımlanınca" yazar.
+// Uygulama iki mağazada da yayımlanınca adresleri yazın: metinler değişir, indirme düğmeleri gelir. Yalnız biri yazılırsa site kurulmaz.
+const magaza = {
+  appStore: '',   // https://apps.apple.com/tr/app/...
+  googlePlay: '', // https://play.google.com/store/apps/details?id=...
+};
 module.exports = {
-  fiyatGoster,
+  fiyatGoster, magaza, magazada: !!(magaza.appStore && magaza.googlePlay),
   dis: { kayit: P + '/kayit', giris: P + '/giris', kasa: 'https://pos.roofpos.com/satis', destek: P + '/panel/destek', yardim: P + '/panel/yardim',
     kosul: 'kullanim-kosullari.html', kvkk: 'kvkk.html' },
   urunler: [

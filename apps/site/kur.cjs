@@ -15,6 +15,8 @@ if (!CIKTI || (fs.existsSync(CIKTI) && fs.readdirSync(CIKTI).length)) { console.
 const esc = s => s.replace(/&(?!\w+;|#)/g, '&amp;').replace(/"/g, '&quot;');
 const hepsi = [...S.urunler.flatMap(g => g[1]), ...S.isletme, ...S.destek, ...S.duz], bul = a => hepsi.find(x => x[0] === a);
 const uyari = [];
+const MAGAZA = [['appStore', 'App Store’dan indirin', /^https:\/\/apps\.apple\.com\/[\w./?=&%-]+$/], ['googlePlay', 'Google Play’den indirin', /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[\w.&=%-]+$/]];
+if (Object.values(S.magaza).some(Boolean)) for (const [ad, , bicim] of MAGAZA) if (!bicim.test(S.magaza[ad])) { console.error(`Site kurulmadı:\n  site.cjs içindeki magaza.${ad} ${S.magaza[ad] ? 'mağaza adresi değil: ' + S.magaza[ad] : 'boş. İki mağaza adresi birlikte yazılır.'}`); process.exit(1); }
 
 function img(ad, alt, boy, sinif) {
   const o = olcu[ad]; if (!o) throw Error('Görsel yok: ' + ad);
@@ -61,6 +63,8 @@ const etiket = {
   ornek: (y, ilk) => `<a class="bag" href="kasa/${{ mutfak: 'mutfak.html?', panel: 'panel.html?', 'gun-sonu': 'gun-sonu.html?' }[ilk] || `index.html?ilk=${ilk || 'satis'}&amp;`}ad=kasa" data-ornek>${y || 'Örnek kasayı açın'}</a>`,
   /* {{yaz Yazı | sınıf | konu}}: destek adresine yazdırır. */
   yaz: (y, sinif, konu) => `<a${sinif ? ` class="${sinif}"` : ''} href="mailto:${POSTA}?subject=${encodeURIComponent(konu || 'Roof POS fiyatı')}"${sinif === 'tut' ? ` aria-label="${esc(y)}, ${esc(konu)}"` : ''}>${y}</a>`,
+  /* {{magaza}}: iki indirme düğmesi. site.cjs içinde adresler boşken hiçbir şey yazmaz. */
+  magaza: () => S.magazada ? `<p class="eylem magaza">${MAGAZA.map(([ad, y]) => `<a class="cizgili" href="${esc(S.magaza[ad])}">${y}</a>`).join('')}</p>` : '',
   dis: a => { if (!D[a]) throw Error('Dış bağlantı yok: ' + a); return D[a]; },
   ilgili: (baslik, ...l) => `<nav class="kap ilgili" aria-label="${esc(baslik)}"><h2>${baslik}</h2><ul>${l.map(a => { const x = bul(a); if (!x) throw Error('Sayfa yok: ' + a); return `<li><a href="${x[0]}.html">${x[1]}<small>${x[2]}</small></a></li>`; }).join('')}</ul></nav>`,
 };
@@ -131,7 +135,7 @@ function denetle(a, h, ham) {
 /* Bütün sayfalar kurulduktan sonra: her bağlantının karşılığı dosya ya da bölüm olarak var mı? */
 function baglantilariDenetle() {
   for (const [a, h] of Object.entries(sayfalar)) for (const y of [...h.matchAll(/\b(?:href|src)="([^"]+)"/g)].map(x => x[1]).concat([...h.matchAll(/\bsrcset="([^"]+)"/g)].flatMap(x => x[1].split(', ').map(p => p.split(' ')[0])))) {
-    if (/^(mailto:|data:)/.test(y) || /^https:\/\/((app|pos)\.)?roofpos\.com(\/|$)/.test(y) || (a === 'kullanim-kosullari' && /^https:\/\/(www\.flickr\.com|creativecommons\.org)\//.test(y))) continue;
+    if (/^(mailto:|data:)/.test(y) || (S.magazada && Object.values(S.magaza).includes(y.replace(/&amp;/g, '&'))) || /^https:\/\/((app|pos)\.)?roofpos\.com(\/|$)/.test(y) || (a === 'kullanim-kosullari' && /^https:\/\/(www\.flickr\.com|creativecommons\.org)\//.test(y))) continue;
     const [, d, c] = y.replace(/&amp;/g, '&').match(/^([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/), s = d ? d.replace(/\.html$/, '') : a;
     if (/^(https?:)?\/\//.test(y)) uyari.push(`${a}: dış adres ${y}`);
     else if (s in sayfalar ? c && !sayfalar[s].includes(`id="${c}"`) : !dosyalar.includes(d)) uyari.push(`${a}: karşılığı yok ${y}`);
@@ -178,7 +182,7 @@ function atiflar() {
 const uygulama = S.uygulama.flatMap(x => [x, x + '/*']).join(' '), oncelik = a => a === 'index' ? '1.0' : a === 'fiyatlar' ? '0.9' : /^(kullanim|kvkk)/.test(a) ? '0.3' : '0.7';
 const sayfaAdresi = a => KOK + (a === 'index' ? '/' : '/' + a);
 /* Arama verisi iki hal için ayrı üretilir; sonuçlar da uzantısız adrese gider. */
-const HAL = { acik: { fiyat: FIYAT, kayit: true, metin: !YASAL_BOS }, kapali: { fiyat: FIYAT, kayit: false, metin: !YASAL_BOS } }, uretilen = {};
+const HAL = { acik: { fiyat: FIYAT, kayit: true, metin: !YASAL_BOS, magaza: S.magazada }, kapali: { fiyat: FIYAT, kayit: false, metin: !YASAL_BOS, magaza: S.magazada } }, uretilen = {};
 for (const [f, s] of [['destek-veri.js', HAL.acik], ['destek-veri-kapali.js', HAL.kapali]]) { const y = arama(s); uretilen[f] = y.js.replace(/"u":"([\w-]+)\.html/g, '"u":"/$1'); if (!y.listeGuncel) uyari.push('Yardım konu listesi eski. Çalıştırın: node apps/site/arama.cjs'); }
 /* Hesaplayıcı fiyat gizliyken yayımlanmaz. */
 const dosyalar = fs.readdirSync(K + '/dosya', { recursive: true }).filter(f => fs.statSync(`${K}/dosya/${f}`).isFile() && (FIYAT || f !== 'fiyat.js')).concat(Object.keys(uretilen)).sort();

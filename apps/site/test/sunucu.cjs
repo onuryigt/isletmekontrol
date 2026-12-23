@@ -4,14 +4,14 @@
 const fs = require('fs'), os = require('os'), http = require('http'), yol = require('path'), { spawn, execFileSync } = require('child_process');
 const DEPO = yol.resolve(__dirname, '../../..'), oku = f => fs.readFileSync(yol.join(DEPO, f), 'utf8');
 
-/* fiyatli: site.cjs içindeki fiyatGoster açıkken; metin: yasal metin dosyasını değiştiren işlev. İkisi de deponun kopyasında denenir. */
-function kur({ fiyatli = false, metin = null } = {}) {
+/* fiyatli: site.cjs içindeki fiyatGoster açıkken; magaza: site.cjs içindeki mağaza adresleri [App Store, Google Play]; metin: yasal metin dosyasını değiştiren işlev. Hepsi deponun kopyasında denenir. */
+function kur({ fiyatli = false, metin = null, magaza = null } = {}) {
   const t = fs.mkdtempSync(yol.join(os.tmpdir(), 'site-')); let kaynak = DEPO;
-  if (fiyatli || metin) {
+  if (fiyatli || metin || magaza) {
     const yasal = 'apps/web/src/pages/legal/texts.ts'; kaynak = t + '/kopya';
     fs.cpSync(yol.join(DEPO, 'apps/site'), kaynak + '/apps/site', { recursive: true }); fs.mkdirSync(yol.dirname(`${kaynak}/${yasal}`), { recursive: true });
     fs.writeFileSync(`${kaynak}/${yasal}`, metin ? metin(oku(yasal)) : oku(yasal));
-    if (fiyatli) fs.writeFileSync(kaynak + '/apps/site/site.cjs', degistir(oku('apps/site/site.cjs'), [['const fiyatGoster = false;', 'const fiyatGoster = true;']]));
+    fs.writeFileSync(kaynak + '/apps/site/site.cjs', degistir(oku('apps/site/site.cjs'), [...(fiyatli ? [['const fiyatGoster = false;', 'const fiyatGoster = true;']] : []), ...(magaza ? [["appStore: ''", `appStore: '${magaza[0]}'`], ["googlePlay: ''", `googlePlay: '${magaza[1]}'`]] : [])]));
   }
   execFileSync(process.execPath, [yol.join(kaynak, 'apps/site/kur.cjs'), t + '/site'], { stdio: ['ignore', 'ignore', 'pipe'] });
   fs.mkdirSync(t + '/srv/icons', { recursive: true }); fs.mkdirSync(t + '/srv/assets');

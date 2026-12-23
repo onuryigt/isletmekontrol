@@ -28,6 +28,7 @@
 .henuz li{font-size:16px;line-height:1.5;color:var(--ikinci)}
 .henuz b{display:block;font-weight:500;font-size:18px;color:var(--ink);margin-bottom:4px}
 .cihaz-liste{padding-top:clamp(28px,3vw,48px)}
+#cihazlar .ikili p+p{margin-top:12px}
 .sahne.kap-genis img{max-height:none}
 @media(max-width:899px){.stok-foto>img{object-position:55% 90%}.henuz ul{grid-template-columns:repeat(2,minmax(0,1fr))}.enli .ikili p,.pay .ikili>div>p:first-child,.gun-foto .ikili>p{margin-top:16px}.gun-foto{padding-inline:0}.gun-foto>img{border-radius:0}.gun-foto .ikili{padding-inline:var(--kenar)}}
 @media(max-width:699px){.turler-liste a{grid-template-columns:minmax(0,1fr)}.turler-liste small{font-size:16px}.henuz ul{grid-template-columns:minmax(0,1fr);gap:16px}}

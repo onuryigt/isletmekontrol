@@ -30,7 +30,9 @@ Kontrol: `https://roofpos.com/kafe` açılmalı, `https://roofpos.com/olmayan` 4
    Betik çalışmazsa sayfada yazan tutar görünür, önce onlar onaylanmalı.
 2. **Koşullar ve KVKK.** Metnin tek yeri `apps/web/src/pages/legal/texts.ts`. Orada köşeli parantezli tek bir yer bile kaldıkça sitede kısa bir ara metin görünür. Hepsi dolunca sözleşme kendiliğinden yayımlanır.
    "TASLAK" uyarısı `kur.cjs` ve uygulamadaki `LegalPage.tsx` içindedir, avukat incelemesinden sonra ikisinden birlikte kaldırılır.
-3. Fotoğrafların Flickr sayfalarında lisansın bir kez kontrolü. Yazar, kaynak ve lisans listesi Kullanım Koşulları'nın sonundadır (`foto-kaynak.json` ve `dosya/kasa/lisans`).
+3. **Telefon uygulaması.** App Store ve Google Play’de yayımlanınca `site.cjs` içindeki `magaza` alanına iki adres yazılır. "Yayımlanınca" cümleleri değişir, iki indirme düğmesi gelir. Yalnız biri ya da başka bir adres yazılırsa site kurulmaz.
+   Siteyi telefonun ekranına ekleme diye bir yol anlatılmaz, test durdurur.
+4. Fotoğrafların Flickr sayfalarında lisansın bir kez kontrolü. Yazar, kaynak ve lisans listesi Kullanım Koşulları'nın sonundadır (`foto-kaynak.json` ve `dosya/kasa/lisans`).
 
 ## Nasıl çalışır?
 
@@ -56,6 +58,8 @@ Yayındaki sayfalar elle yazılmaz. `kaynak/AD.html` değişir; üst menü, alt 
 | `{{yaz bize yazın \| dug \| Konu}}` | destek@roofpos.com adresine yazdıran bağlantı. Sınıf ve e-posta konusu isteğe bağlıdır |
 | `<!--fiyatli-->A<!--fiyatsiz-->B<!--/fiyat-->` | Fiyat gösteriliyorsa A, gizliyse B. Fiyat ya da fiyat vaadi içeren her cümle böyle yazılır |
 | `<!--kayitli-->A<!--kayitsiz-->B<!--/kayit-->` | Yeni hesap açılabiliyorsa A, kapalıysa B |
+| `<!--magazali-->A<!--magazasiz-->B<!--/magaza-->` | Uygulama mağazalarda yayımdaysa A, değilse B |
+| `{{magaza}}` | İki indirme düğmesi. Adresler boşken hiçbir şey yazmaz |
 | `<!--metinli-->A<!--metinsiz-->B<!--/metin-->` | Koşullar ve KVKK metni yayımdaysa A, yerinde ara metin duruyorsa B |
 | `{{dis destek}}` | Adres: kayit, giris, kasa, destek, yardim, kosul, kvkk |
 | `{{ilgili \| Başlık \| sayfa sayfa}}` | Sayfa sonundaki bağlantılar |
