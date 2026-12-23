@@ -59,7 +59,7 @@ import {
 } from '../../../lib/ledger';
 import { can, canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
-import { useSafePost } from '../../../lib/safePost';
+import { afterSave, useSafePost } from '../../../lib/safePost';
 import { useAccess, useSession } from '../../../lib/session';
 import { useProductLookup, useWarehouses } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
@@ -492,7 +492,7 @@ export function InvoiceFormDialog(props: {
     if (file && saved?.id) {
       const form = new FormData();
       form.append('file', file);
-      await api.upload(`/finance/documents/INVOICE/${saved.id}`, form);
+      await afterSave(api.upload(`/finance/documents/INVOICE/${saved.id}`, form));
     }
     if (incomingId && saved?.id && saved.kind === 'PURCHASE') {
       try {

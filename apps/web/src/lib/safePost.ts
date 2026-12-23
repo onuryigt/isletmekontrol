@@ -27,6 +27,18 @@ export interface SafePostOptions {
 /** İsteğin yazılıp yazılmadığı bilinmiyor: ağ hatası, sunucu hatası ya da yarım kalan yanıt. */
 export const answerLost = (err: unknown): boolean => !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
 
+/** Kayıt yazıldıktan sonraki adım (dosya yükleme) başarısız olursa hata bunu taşır. */
+export async function afterSave<T>(step: Promise<T>): Promise<T> {
+  try {
+    return await step;
+  } catch (err) {
+    throw Object.assign(err instanceof Error ? err : new Error(String(err)), { recordSaved: true });
+  }
+}
+
+/** Hata görünse de sunucuda kayıt olabilir: ekrandaki liste yenilenir, kişi yazılan kaydı görür. */
+export const mayHaveSaved = (err: unknown): boolean => answerLost(err) || (err as { recordSaved?: boolean }).recordSaved === true;
+
 /** Sunucu eski: `clientRequestId` alanını tanımıyor. Doğrulamada takılan istek hiçbir şey yazmaz. */
 function unknownField(err: ApiError): boolean {
   const raw = (err.details as { message?: unknown } | undefined)?.message;

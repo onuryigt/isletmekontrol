@@ -43,7 +43,7 @@ import { saveBlob } from '../../../lib/download';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { useSafePost } from '../../../lib/safePost';
+import { afterSave, useSafePost } from '../../../lib/safePost';
 import { useSession } from '../../../lib/session';
 import {
   BANK_SUGGESTIONS,
@@ -217,7 +217,7 @@ export function StaffEntryDialog(props: {
     if (file && saved?.id) {
       const form = new FormData();
       form.append('file', file);
-      await api.upload(`/staff-payments/${saved.id}/documents`, form);
+      await afterSave(api.upload(`/staff-payments/${saved.id}/documents`, form));
     }
     return saved;
   }, STAFF_PAYMENT_INVALIDATE);

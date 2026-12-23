@@ -35,7 +35,7 @@ import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { invoicePath, type LedgerTag } from '../../../lib/ledger';
-import { useSafePost } from '../../../lib/safePost';
+import { afterSave, useSafePost } from '../../../lib/safePost';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
 
@@ -110,7 +110,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
     if (file && saved?.id) {
       const form = new FormData();
       form.append('file', file);
-      await api.upload(`/finance/documents/EXPENSE/${saved.id}`, form);
+      await afterSave(api.upload(`/finance/documents/EXPENSE/${saved.id}`, form));
     }
     return saved;
   }, FINANCE_INVALIDATE);

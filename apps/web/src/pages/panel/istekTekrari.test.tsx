@@ -101,6 +101,27 @@ describe('gider formu', () => {
     expect(up).toBe(2);
   });
 
+  it.each([
+    ['yanıt kaybolunca', lost, undefined],
+    ['fiş yüklenemeyince', (_n: number, r: FakeRequest) => reply(201, { id: 'e2', ...r.body }), () => reply(413, { message: 'Dosya çok büyük.' })],
+  ] as const)('%s liste yenilenir: kişi pencereyi kapatınca yazılan kaydı görür', async (_name, answer, upload) => {
+    const f = await expenseForm(answer, upload);
+    const reads = () => f.api.find('GET', '/finance/expenses').length;
+    if (upload) await f.user.upload(within(f.dialog).getByLabelText('Fiş ya da fatura dosyası'), new File(['x'], 'fis.png', { type: 'image/png' }));
+    const before = reads();
+    await f.save();
+    await within(f.dialog).findByRole('alert');
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it('kesin ret listeyi yeniden okutmaz', async () => {
+    const f = await expenseForm(() => reply(409, { code: 'CLOSING_LOCKED', message: 'Kapanış onaylı.' }));
+    const before = f.api.find('GET', '/finance/expenses').length;
+    await f.save();
+    await within(f.dialog).findByText('Kapanış onaylı.');
+    expect(f.api.find('GET', '/finance/expenses')).toHaveLength(before);
+  });
+
   it('kesin retten sonra tutar değişince yeni kimlik gider', async () => {
     const f = await expenseForm((n, r) => (n === 1 ? reply(409, { code: 'CLOSING_LOCKED', message: 'Kapanış onaylı.' }) : reply(201, { id: 'e2', ...r.body })));
     await f.save();
