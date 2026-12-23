@@ -4,10 +4,10 @@
  * Beklenen sonuç `foldTr` kuralıdır; kasa ekranı aynı kuralla süzer.
  */
 import { INestApplication } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
-import { PrismaService } from '../src/db/prisma.service';
+import { PrismaService, Tx } from '../src/db/prisma.service';
 import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 
 const day = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
@@ -66,20 +66,34 @@ describe('Türkçe arama', () => {
   });
 
   it('Prisma süzgeci, ham SQL ve kasadaki kural aynı sonucu verir', async () => {
-    const { foldTr, trContains, trMatch } = await import('../src/db/tr-search');
-    const words = ['ışık', 'IŞIK', 'Işık', 'ışIK', 'işik', 'ISIK', 'sısı', 'şişçi', 'ŞİŞÇİ', 'sucuk', 'ŞÜÇÜK', 'öğüt', 'OGUT', 'gİıI', 'çok ışıklı gözlük', 'COK ISIKLI GOZLUK', 'bal', 'BAL', '%', '_', 'kır', 'KİR'];
+    const { foldTr, trContains, trMatch, trNameKey, readLetterCase, setAsciiOnly } = await import('../src/db/tr-search');
+    const words = ['ışık', 'IŞIK', 'Işık', 'ışIK', 'işik', 'ISIK', 'sısı', 'şişçi', 'ŞİŞÇİ', 'sucuk', 'ŞÜÇÜK', 'öğüt', 'OGUT', 'gİıI', 'çok ışıklı gözlük', 'COK ISIKLI GOZLUK', 'bal', 'BAL', '%', '_', 'kır', 'KİR', 'KÂĞIT', 'kâğıt', "ŞEF'İN \"İĞDE\"si", 'مطعم النور', 'CAFÉ', 'café'];
     await db.query('UPDATE ledger_parties SET archived_at = now() WHERE account_id = $1', [A.accountId]);
     for (const w of words) {
       await db.query(`INSERT INTO ledger_parties (id, account_id, business_id, name, is_supplier, created_by_name, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, true, 'Sahip', now())`, [A.accountId, A.businessId, w]);
     }
-    await app.get(PrismaService).run({ accountId: A.accountId }, async (tx) => {
+    const check = async (tx: Tx) => {
       for (const q of words) {
         const expected = words.filter((w) => foldTr(w).includes(foldTr(q))).sort();
-        expect([q, names(await tx.ledgerParty.findMany({ where: { archivedAt: null, ...trContains('name', q) } }))]).toEqual([q, expected]);
-        const raw = await tx.$queryRaw<{ name: string }[]>`SELECT p.name FROM ledger_parties p WHERE p.archived_at IS NULL AND ${trMatch(Prisma.sql`p.name`, q)}`;
+        expect([q, names(await tx.ledgerParty.findMany({ where: { accountId: A.accountId, archivedAt: null, ...trContains('name', q) } }))]).toEqual([q, expected]);
+        const raw = await tx.$queryRaw<{ name: string }[]>`SELECT p.name FROM ledger_parties p WHERE p.account_id = ${A.accountId}::uuid AND p.archived_at IS NULL AND ${trMatch(Prisma.sql`p.name`, q)}`;
         expect([q, names(raw)]).toEqual([q, expected]);
       }
-    });
+      const [{ same }] = await tx.$queryRaw<{ same: number }[]>`SELECT count(*)::int AS same FROM ledger_parties p WHERE p.account_id = ${A.accountId}::uuid AND p.archived_at IS NULL AND ${trNameKey(Prisma.sql`p.name`)} = 'şişçi'`;
+      expect(same).toBe(2);
+    };
+    await app.get(PrismaService).run({ accountId: A.accountId }, check);
+    // Mac ve Windows yerel kurulumu veritabanını --locale=C ile açar: Ş, Ç, Ğ, Ü, Ö orada küçülmez.
+    await db.query('ALTER TABLE ledger_parties ALTER COLUMN name TYPE text COLLATE "C"');
+    const plainC = new PrismaClient({ datasourceUrl: testEnv().ownerUrl }); // uygulamanın hazır sorguları eski sütun türüne bağlı
+    setAsciiOnly(true);
+    try {
+      await check(plainC as unknown as Tx);
+    } finally {
+      await readLetterCase(plainC);
+      await plainC.$disconnect();
+      await db.query('ALTER TABLE ledger_parties ALTER COLUMN name TYPE text COLLATE "default"');
+    }
   });
 
   it('serbest yazılan tedarikçi adı kartına bağlanır; kır ile kir ayrı kalır', async () => {

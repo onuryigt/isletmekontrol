@@ -16,10 +16,10 @@ describe('Türkçe arama', () => {
   });
 
   it('kalıp sayısı harf sayısıyla doğru orantılı büyür', () => {
-    const forms = (term: string) => trContains('name', term).AND.reduce((n, x) => n + ('OR' in x ? x.OR.length : 1), 0);
-    expect(forms('ışık')).toBe(9); // ön süzgeç + 2^3
-    expect(forms('çığ köfte soslu üçgen')).toBeLessThanOrEqual(60);
-    expect(forms('ş'.repeat(60))).toBe(1 + 15 * 16);
+    const forms = (term: string) => JSON.stringify(trContains('name', term)).split('"contains"').length - 1;
+    expect(forms('ışık')).toBe(15); // ön süzgeç + 2 + 4 + 8
+    expect(forms('çığ köfte soslu üçgen')).toBeLessThanOrEqual(90);
+    expect(forms('ş'.repeat(60))).toBe(1 + 2 * 30 + 52 * 2);
   });
 
   it('metin araması yalnız bu yardımcıyla yazılır', () => {

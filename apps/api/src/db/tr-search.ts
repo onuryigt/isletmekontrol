@@ -5,13 +5,14 @@
  * "IŞIK", "ışIK", "isik" ve "ISIK" aynı kayıtları bulur.
  *
  * Kural veritabanının yerel ayarına bırakılamaz: C.utf8 I'nın küçüğünü i,
- * Türkçe yerel ayar ı sayar.
+ * Türkçe yerel ayar ı sayar; düz C (Mac ve Windows yerel kurulumu) Ş, Ç, Ğ, Ü,
+ * Ö harflerini hiç küçültmez.
  */
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
-/** Aynı sayılan harfler: sade yazılışı → Türkçe eşi. */
-const TWIN: Record<string, string> = { c: 'ç', g: 'ğ', i: 'ı', o: 'ö', s: 'ş', u: 'ü' };
-const PLAIN = Object.fromEntries(Object.entries(TWIN).map(([plain, tr]) => [tr, plain]));
+/** Aynı sayılan harfler: sade yazılışı → Türkçe eşinin küçüğü ve büyüğü. */
+const TWIN: Record<string, string[]> = { c: ['ç', 'Ç'], g: ['ğ', 'Ğ'], i: ['ı', 'İ'], o: ['ö', 'Ö'], s: ['ş', 'Ş'], u: ['ü', 'Ü'] };
+const PLAIN = Object.fromEntries(Object.entries(TWIN).map(([plain, [tr]]) => [tr, plain]));
 
 /** Arama anahtarı: küçük harf, Türkçe harfler sade, tek boşluk. */
 export const foldTr = (s: string): string =>
@@ -21,28 +22,55 @@ export const foldTr = (s: string): string =>
 export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, '\\$&');
 
 type Contains = { contains: string; mode: 'insensitive' };
-type Both<W> = { AND: (W | { OR: W[] })[] };
+type Both<W> = { AND: (W | Either<W>)[] };
+type Either<W> = { OR: (W | Both<W>)[] };
 
-/** Bir kalıpta yazılışı birlikte denenen harf sayısı (en çok 2^4 kalıp). */
+/** Yazılışı birlikte denenen harf sayısı (dört harfte en çok 30, düz C'de 120 kalıp). */
 const GROUP = 4;
+/** Sonraki harfler tek tek denetlenir: uzun terimde sorgu planı şişmez, aynı kalıbı iki yerde tutan metin de kalmaz. */
+const GROUPED = 8;
+
+/** Düz C yerel ayarı: ILIKE yalnız ASCII harfleri küçültür; Türkçe büyük harf ayrıca denenir. */
+let asciiOnly = false;
+export const setAsciiOnly = (on: boolean): void => void (asciiOnly = on);
+
+/** Veritabanının harf kuralını okur; açılışta bir kez (`PrismaService`). */
+export async function readLetterCase(db: Pick<PrismaClient, '$queryRaw'>): Promise<void> {
+  const [{ folds }] = await db.$queryRaw<{ folds: boolean }[]>`SELECT 'Ş' ILIKE 'ş' AS folds`;
+  setAsciiOnly(!folds);
+}
+
+/** Harfin denenecek yazılışları; tek yazılışlıysa boş. */
+const formsOf = (c: string): string[] => {
+  if (TWIN[c]) return [c, ...TWIN[c].slice(0, asciiOnly ? 2 : 1)];
+  const upper = c.toUpperCase();
+  return asciiOnly && c > '\x7f' && upper !== c && [...upper].length === 1 ? [c, upper] : [];
+};
 
 /**
- * Prisma süzgeci. İki yazılışı olan harfler önce `_` ile aranır (satırların
- * çoğunu tek karşılaştırma eler), kalan satırda harflerin kendisi denetlenir.
+ * Prisma süzgeci. Birden çok yazılışı olan harfler önce `_` ile aranır (satırların
+ * çoğunu tek karşılaştırma eler). Kalan satırda harfler soldan sağa, birer birer
+ * kesinleşir: tutmayan yazılışın devamı denenmez, "sosis" gibi her harfi iki
+ * yazılışlı terim de satır başına birkaç karşılaştırmada elenir.
  * Prisma `contains` metnini kaçışsız ILIKE kalıbı yapar; kaçış burada verilir.
  */
 export function trWhere<W>(term: string, where: (text: Contains) => W): Both<W> {
   const chars = [...foldTr(term)];
-  const twins = chars.flatMap((c, i) => (TWIN[c] ? [i] : []));
+  const variants = chars.map(formsOf);
+  const open = chars.flatMap((_, i) => (variants[i].length ? [i] : []));
   const pattern = (letters: Map<number, string>): W =>
-    where({ contains: chars.map((c, i) => (TWIN[c] ? (letters.get(i) ?? '_') : escapeLike(c))).join(''), mode: 'insensitive' });
-  const groups: { OR: W[] }[] = [];
-  for (let at = 0; at < twins.length; at += GROUP) {
-    let forms = [new Map<number, string>()];
-    for (const i of twins.slice(at, at + GROUP)) {
-      forms = forms.flatMap((f) => [chars[i], TWIN[chars[i]]].map((letter) => new Map(f).set(i, letter)));
-    }
-    groups.push({ OR: forms.map(pattern) });
+    where({ contains: chars.map((c, i) => (variants[i].length ? (letters.get(i) ?? '_') : escapeLike(c))).join(''), mode: 'insensitive' });
+  const settle = (known: Map<number, string>, [at, ...rest]: number[]): Either<W> => ({
+    OR: variants[at].map((letter) => {
+      const letters = new Map(known).set(at, letter);
+      return rest.length ? { AND: [pattern(letters), settle(letters, rest)] } : pattern(letters);
+    }),
+  });
+  const groups: Either<W>[] = [];
+  for (let at = 0; at < open.length; ) {
+    const size = at < GROUPED ? GROUP : 1;
+    groups.push(settle(new Map(), open.slice(at, at + size)));
+    at += size;
   }
   return { AND: [pattern(new Map()), ...groups] };
 }
@@ -54,8 +82,8 @@ export function trContains<F extends string>(field: F, term: string): Both<{ [K 
 
 /** Ham SQL'de aynı arama. */
 export const trMatch = (text: Prisma.Sql, term: string): Prisma.Sql =>
-  Prisma.sql`translate(${text}, 'çÇğĞıIİöÖşŞüÜ', 'ccggiiioossuu') ILIKE ${`%${escapeLike(foldTr(term))}%`}`;
+  Prisma.sql`translate(${text}, 'çÇğĞıIİöÖşŞüÜÂÎÛÉ', 'ccggiiioossuuâîûé') ILIKE ${`%${escapeLike(foldTr(term))}%`}`;
 
 /** Türkçe ad anahtarı (`nameKey`) ham SQL'de; aynı ad karşılaştırması içindir, ş ile s ayrı kalır. */
 export const trNameKey = (text: Prisma.Sql): Prisma.Sql =>
-  Prisma.sql`lower(translate(regexp_replace(btrim(${text}), '\\s+', ' ', 'g'), 'Iİ', 'ıi'))`;
+  Prisma.sql`lower(translate(regexp_replace(btrim(${text}), '\\s+', ' ', 'g'), 'IİÇĞÖŞÜÂÎÛÉ', 'ıiçğöşüâîûé'))`;
