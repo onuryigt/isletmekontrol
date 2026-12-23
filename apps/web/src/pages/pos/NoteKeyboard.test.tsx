@@ -180,3 +180,28 @@ it('mutfak notu sınırında hazır talimatı bölmez, tam sığanı kaldırırk
   fireEvent.click(button);
   expect(onChange).toHaveBeenLastCalledWith(text);
 });
+
+it('silme tuşuna basılı tutunca harfler art arda silinir, bırakınca durur', () => {
+  render(<Note save={vi.fn()} hide/>);
+  show();
+  const back = screen.getByLabelText('Geri sil'), draft = () => (screen.getByLabelText('Not metni') as HTMLTextAreaElement).value;
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerDown(back);
+    act(() => void vi.advanceTimersByTime(390));
+    expect(draft()).toBe('Az tuz');
+    act(() => void vi.advanceTimersByTime(20));
+    act(() => void vi.advanceTimersByTime(80));
+    expect(draft()).toBe('Az t');
+    fireEvent.pointerUp(back);
+    fireEvent.click(back); // bırakınca gelen tıklama bir harf daha silmez
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(draft()).toBe('Az t');
+    fireEvent.pointerDown(back);
+    fireEvent.pointerUp(back);
+    fireEvent.click(back);
+    expect(draft()).toBe('Az ');
+  } finally {
+    vi.useRealTimers();
+  }
+});

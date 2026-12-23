@@ -290,6 +290,20 @@ describe('Demo verisi', () => {
     await api.delete(`/pos/terminals/${paired.terminal.id}`).expect(200);
   }, 300_000);
 
+  it('hazır notlar yalnız ilgili bölümde çıkar: çayda "Soğansız" yok', async () => {
+    const { notes, drinks } = await db.run({ accountId }, async (tx) => ({
+      notes: await tx.posNotePreset.findMany({ select: { text: true, itemIds: true, categoryIds: true } }),
+      drinks: (await tx.posMenuCategory.findMany({ select: { id: true, name: true } })).filter((c) => /içecek|tatlı/i.test(c.name)).map((c) => c.id),
+    }));
+    const onion = notes.filter((n) => n.text === 'Soğansız');
+    expect(onion.length).toBeGreaterThan(0);
+    for (const n of onion) {
+      expect(n.categoryIds.length).toBeGreaterThan(0);
+      expect(n.categoryIds.filter((id) => drinks.includes(id))).toEqual([]);
+    }
+    expect([...new Set(notes.filter((n) => !n.itemIds.length && !n.categoryIds.length).map((n) => n.text))]).toEqual(['Paket olacak']);
+  });
+
   it('ikinci çalıştırma hesaba ve sahibinin eklediklerine dokunmaz', async () => {
     const api = as(app, token, accountId);
     const [branch] = (await api.get('/me/branches?permission=POS_MANAGE').expect(200)).body;
