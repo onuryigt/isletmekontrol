@@ -480,6 +480,19 @@ describe('masa planı (POS-3)', () => {
     expect(screen.queryByRole('heading', { name: /#42/ })).not.toBeInTheDocument();
   });
 
+  it('sunucu geçici hata verirse (502) yarım hızlı satış kaybolmaz', async () => {
+    const { routes, commands } = openTable();
+    renderPos(routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺15,00/ }));
+    await waitFor(() => expect(commands).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Masalar' }));
+    routes[`GET /pos/tickets/${commands[0].id}`] = () => reply(502, {});
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış' }));
+    expect(await screen.findByRole('heading', { name: 'Adisyon #42' })).toBeInTheDocument();
+    expect(sessionStorage.getItem(`ik.pos.active.${terminal.id}`)).toBe(commands[0].id);
+  });
+
   it.each(['TABLES', 'QUICK'] as const)('masada iken sayfa yenilenince aynı masaya dönülür (açılış sayfası %s)', async (startPage) => {
     window.history.replaceState(null, '', '/satis?ekran=masalar');
     try {

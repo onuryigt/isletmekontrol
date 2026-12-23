@@ -64,7 +64,7 @@ import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
 import { usePayments } from './payment/usePayments';
-import { classifyPosError, conflictTicket, type PosApi } from './posApi';
+import { classifyPosError, conflictTicket, isRetryable, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
@@ -215,7 +215,7 @@ export function SaleScreen({
           known = await api.getTicket(want);
         } catch (err) {
           if (onFatal(err)) return;
-          if (classifyPosError(err) !== 'network') known = null;
+          if (!isRetryable(err)) known = null;
         }
       }
       if (isQuick(known)) {
