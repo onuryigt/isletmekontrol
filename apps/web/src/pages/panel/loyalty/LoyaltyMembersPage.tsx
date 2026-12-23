@@ -39,6 +39,7 @@ import { balanceLabel, LOYALTY_INVALIDATE, LOYALTY_PATHS, type LoyaltyMember, ty
 import { moduleOn } from '../../../lib/modules';
 import { canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { useAccess } from '../../../lib/session';
 import { NUM, PartySelect } from '../finance/ledgerCommon';
 import { BalanceView, MemberCreateDialog, OperatePanel, UnitSelects, useLoyaltyUnits } from './common';
@@ -92,7 +93,8 @@ function AdjustDialog({ member, onClose }: { member: MemberDetail; onClose(): vo
   const [value, setValue] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const adjust = useAccountMutation((api, body: object) => api.post(`/loyalty/members/${member.id}/adjust`, body), LOYALTY_INVALIDATE);
+  const safe = useSafePost();
+  const adjust = useAccountMutation((api, body: object) => safe.post(api, `/loyalty/members/${member.id}/adjust`, body), LOYALTY_INVALIDATE);
   const submit = () => {
     const t = value.trim().replace(',', '.');
     if (!/^-?\d+(\.\d{1,2})?$/.test(t) || Number(t) === 0) return setError(points ? translate('Eklenecek ya da düşülecek puanı TL olarak yazın (eksi: düşer).') : translate('Eklenecek ya da düşülecek damga sayısını yazın (eksi: düşer).'));

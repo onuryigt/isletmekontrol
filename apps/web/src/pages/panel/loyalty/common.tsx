@@ -38,6 +38,7 @@ import {
   useLoyaltyScope,
 } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { useSharedBranch } from '../../../lib/sharedBranch';
 import { t } from '../../../i18n';
 
@@ -186,8 +187,10 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
   const [code, setCode] = useState('');
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const earn = useAccountMutation((api, body: object) => api.post<OpResult>(`/loyalty/members/${member.id}/earn`, body), LOYALTY_INVALIDATE);
-  const redeem = useAccountMutation((api, body: object) => api.post<OpResult>(`/loyalty/members/${member.id}/redeem`, body), LOYALTY_INVALIDATE);
+  const safeEarn = useSafePost();
+  const safeRedeem = useSafePost();
+  const earn = useAccountMutation((api, body: object) => safeEarn.post<OpResult>(api, `/loyalty/members/${member.id}/earn`, body), LOYALTY_INVALIDATE);
+  const redeem = useAccountMutation((api, body: object) => safeRedeem.post<OpResult>(api, `/loyalty/members/${member.id}/redeem`, body), LOYALTY_INVALIDATE);
   const sendCode = useAccountMutation((api, body: object) => api.post<{ sent: boolean; expiresInSeconds: number }>(`/loyalty/members/${member.id}/send-code`, body), []);
   const amountK = kurusOf(amount);
   const busy = earn.isPending || redeem.isPending;

@@ -43,6 +43,7 @@ import { saveBlob } from '../../../lib/download';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { useSession } from '../../../lib/session';
 import {
   BANK_SUGGESTIONS,
@@ -210,8 +211,9 @@ export function StaffEntryDialog(props: {
   const bankChoices = (banks.data?.items ?? []).filter((b) => !b.archived || b.id === d.bankAccountId);
   const bankLocked = !!entry?.bankLineId;
 
+  const safe = useSafePost({ keepAfterSuccess: true });
   const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
-    const saved = entry ? await api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body) : await api.post<StaffEntry>('/staff-payments', body);
+    const saved = entry ? await api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body) : await safe.post<StaffEntry>(api, '/staff-payments', body);
     if (file && saved?.id) {
       const form = new FormData();
       form.append('file', file);

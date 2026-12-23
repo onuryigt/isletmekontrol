@@ -35,6 +35,7 @@ import { fmtDate, fmtMoney, fmtPct } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { invoicePath, type LedgerTag } from '../../../lib/ledger';
+import { useSafePost } from '../../../lib/safePost';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
 import { t as translate, tx } from '../../../i18n';
 
@@ -103,8 +104,9 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
   const active = categories.data?.items ?? [];
   // Giderin kategorisi sonradan arşivlendiyse seçenekte yine görünür.
   const options = expense && categories.data && !active.some((c) => c.id === expense.categoryId) ? [...active, { id: expense.categoryId, name: `${expense.categoryName} (arşivli)` }] : active;
+  const safe = useSafePost({ keepAfterSuccess: true });
   const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
-    const saved = expense ? await api.patch<Expense>(`/finance/expenses/${expense.id}`, body) : await api.post<Expense>('/finance/expenses', body);
+    const saved = expense ? await api.patch<Expense>(`/finance/expenses/${expense.id}`, body) : await safe.post<Expense>(api, '/finance/expenses', body);
     if (file && saved?.id) {
       const form = new FormData();
       form.append('file', file);

@@ -34,6 +34,7 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { FINANCE_INVALIDATE, financeQs, kurusOf, OTHER_PAYMENT_BADGE, type OtherPayment, type PaymentMethodKey, tlInput, useFinanceMeta, useOtherPayments } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { t } from '../../../i18n';
 
@@ -73,8 +74,9 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
   );
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  const safe = useSafePost();
   const save = useAccountMutation(
-    (api, body: Record<string, unknown>) => (payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : api.post('/finance/other-payments', body)),
+    (api, body: Record<string, unknown>) => (payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : safe.post(api, '/finance/other-payments', body)),
     FINANCE_INVALIDATE,
   );
   const submit = () => {

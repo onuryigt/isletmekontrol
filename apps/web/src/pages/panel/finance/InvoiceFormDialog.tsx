@@ -59,6 +59,7 @@ import {
 } from '../../../lib/ledger';
 import { can, canAny } from '../../../lib/permissions';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { useAccess, useSession } from '../../../lib/session';
 import { useProductLookup, useWarehouses } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
@@ -485,8 +486,9 @@ export function InvoiceFormDialog(props: {
     });
   };
 
+  const safe = useSafePost({ keepAfterSuccess: true });
   const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
-    const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
+    const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await safe.post<InvoiceDetail>(api, '/finance/invoices', body);
     if (file && saved?.id) {
       const form = new FormData();
       form.append('file', file);

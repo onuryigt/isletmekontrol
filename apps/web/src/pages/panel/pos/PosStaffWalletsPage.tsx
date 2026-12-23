@@ -16,6 +16,7 @@ import { useAccess } from '../../../lib/session';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { dailyLeft, pointsOf, spendable, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffWallet, useStaffPointItems, useStaffWallets } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { t as translate, currentLocale } from '../../../i18n';
 import { mark, richText } from './richText';
@@ -261,14 +262,15 @@ function GrantDialog({ businessId, w, onClose }: { businessId: string; w: StaffW
   const [text, setText] = useState('');
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const grant = useAccountMutation((api, body: { businessId: string; points: number; note: string }) => api.post(`/pos-admin/staff-points/wallets/${w.membershipId}/grant`, body), STAFF_POINTS_INVALIDATE);
+  const safe = useSafePost();
+  const grant = useAccountMutation((api, body: { businessId: string; points: number; note: string }) => safe.post(api, `/pos-admin/staff-points/wallets/${w.membershipId}/grant`, body), STAFF_POINTS_INVALIDATE);
   const titleId = useId();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim().replace(/^\+/, '').replace(/[−–]/, '-');
     if (!/^-?\d{1,6}$/.test(t) || Number(t) === 0) return setProblem(translate('Puanı sıfırdan farklı tam sayı olarak yazın (düşmek için eksi: -50).'));
     const points = Number(t);
-    if (points < 0 && w.balance + points < 0) return setProblem(translate('En çok {fmtPts} puan düşülebilir.', { fmtPts: fmtPts(Math.max(0, w.balance)) }));
+    if (points < 0 && !safe.uncertain() && w.balance + points < 0) return setProblem(translate('En çok {fmtPts} puan düşülebilir.', { fmtPts: fmtPts(Math.max(0, w.balance)) }));
     if (!note.trim()) return setProblem(translate('Açıklama yazın (ör. ay sonu yüklemesi).'));
     setProblem(null);
     grant.mutate({ businessId, points, note: note.trim() }, { onSuccess: onClose });
