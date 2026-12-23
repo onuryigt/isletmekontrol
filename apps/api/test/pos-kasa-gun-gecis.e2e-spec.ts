@@ -10,12 +10,12 @@ import { DrawerDayBackfill } from '../src/pos/drawer/day-backfill.service';
 import { createTestApp, testEnv } from './helpers';
 
 jest.setTimeout(240000);
-const NAME = 'isletme_test_gecis', WARN = '20270301186000_pos_acik_kasa_uyarisi', STEP = '20270301187000_pos_kasa_ve_gun', APP = 'isletme_app_test';
+const NAME = 'isletme_test_gecis', WARN = '20270301186000_pos_acik_kasa_uyarisi', STEP = '20270301187000_pos_kasa_ve_gun', NIGHT = '20270301192000_pos_gece_yarisi_nakit', RETURN = '20270301194000_pos_acik_adisyon_iadesi', APP = 'isletme_app_test';
 const root = join(__dirname, '../prisma/migrations');
 const sql = (name: string) => readFileSync(join(root, name, 'migration.sql'), 'utf8');
 
 describe('Kasa ve gün geçişi', () => {
-  let admin: Client, db: Client;
+  let admin: Client, db: Client, link: string;
   /** Geçiş sürerken aynı tabloları okuyan canlı işlemler. */
   const live: string[] = [];
   /** Aynısı, önceki geçişte: satış kapısı kasayı ve açılışı birlikte okur. */
@@ -42,6 +42,8 @@ describe('Kasa ve gün geçişi', () => {
     const readers = await Promise.all(orders.map(async tables => {
       const client = new Client({ connectionString: url });
       await client.connect();
+      // Geçişin arkasında kalan satış burada hata olarak görünür.
+      await client.query(`SET lock_timeout = '5s'`);
       await client.query('BEGIN');
       await client.query(`SELECT count(*) FROM ${tables[0]}`);
       return { client, tables };
@@ -70,7 +72,8 @@ describe('Kasa ve gün geçişi', () => {
     await admin.query(`CREATE DATABASE ${NAME}`);
     const url = new URL(ownerUrl);
     url.pathname = '/' + NAME;
-    db = new Client({ connectionString: url.toString() });
+    link = url.toString();
+    db = new Client({ connectionString: link });
     await db.connect();
     for (const name of readdirSync(root).filter(n => /^\d+_/.test(n) && n < STEP).sort()) {
       if (name === WARN) await migrate(name, url.toString(), [['pos_drawer_sessions', 'pos_drawers']], liveWarn);
@@ -145,6 +148,26 @@ describe('Kasa ve gün geçişi', () => {
     await expect(asApp(() => pay())).rejects.toThrow('POS8_DRAWER_REQUIRED');
     expect((await asApp(() => pay('CARD'))).rows).toEqual([{ drawer_id: drawer, drawer_session_id: null }]);
     await expect(asApp(() => db.query(`UPDATE pos_ticket_payments SET status = 'VOIDED' WHERE id IN (SELECT id FROM pos_ticket_payments WHERE drawer_session_id = $1)`, [sessions.open]))).rejects.toThrow('POS8_TILL_CLOSED');
+  });
+
+  it('sonraki geçişler satışı bekletmez; önceki sürüm satmayı sürdürür, sayılan kasanın ödemesi yalnız geri verilir', async () => {
+    const night: string[] = [], back: string[] = [];
+    for (const name of readdirSync(root).filter(n => /^\d+_/.test(n) && n > STEP).sort()) {
+      if (name === NIGHT) await migrate(name, link, [['pos_drawer_sessions', 'branches'], ['branches', 'pos_drawer_sessions']], night);
+      else if (name === RETURN) await migrate(name, link, [['pos_ticket_payments', 'pos_drawer_sessions'], ['pos_drawer_sessions', 'pos_ticket_payments']], back);
+      else await db.query(sql(name));
+    }
+    expect(night.sort()).toEqual(['branches okundu', 'geçiş bekledi', 'pos_drawer_sessions okundu']);
+    expect(back.sort()).toEqual(['geçiş bekledi', 'pos_drawer_sessions okundu', 'pos_ticket_payments okundu']);
+    expect((await db.query(`SELECT current_setting('lock_timeout') AS t`)).rows[0].t).toBe('0');
+    expect((await db.query(`SELECT count(*)::int AS n FROM pg_class WHERE relname IN ('pos_drawer_sessions', 'branches', 'businesses', 'branch_sales_targets') AND relforcerowsecurity`)).rows[0].n).toBe(4);
+    const [counted] = (await db.query('SELECT id FROM pos_ticket_payments WHERE drawer_session_id = $1 LIMIT 1', [sessions.open])).rows;
+    const next = randomUUID();
+    await session(next, 0, false, null);
+    expect((await asApp(() => pay())).rows).toEqual([{ drawer_id: drawer, drawer_session_id: next }]);
+    await expect(asApp(() => db.query(`UPDATE pos_ticket_payments SET status = 'VOIDED' WHERE id = $1`, [counted.id]))).rejects.toThrow('POS8_TILL_CLOSED');
+    await asApp(() => db.query(`UPDATE pos_ticket_payments SET status = 'RETURNED', refunded_amount = amount WHERE id = $1`, [counted.id]));
+    expect((await db.query('SELECT drawer_session_id FROM pos_ticket_payments WHERE id = $1', [counted.id])).rows).toEqual([{ drawer_session_id: sessions.open }]);
   });
 
   it('satırları göremeyen sahip rolü günleri eksik bırakmaz, hata verir', async () => {
