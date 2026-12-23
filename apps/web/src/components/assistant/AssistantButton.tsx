@@ -2,7 +2,7 @@
  * Üst çubuktaki asistan düğmesi: AI modülü açık ve kişide AI_USE varsa
  * görünür, sağdan açılan çekmecede asistanı gösterir.
  */
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import AssistantIcon from '@mui/icons-material/ChatBubbleOutline';
 import { Box, Drawer, IconButton, Tooltip } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -23,7 +23,7 @@ export function AssistantButton() {
     <>
       <Tooltip title={t('Asistan')}>
         <IconButton aria-label={t('Asistanı aç')} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-          <AutoAwesomeIcon />
+          <AssistantIcon />
         </IconButton>
       </Tooltip>
       <Drawer anchor="right" open={open} onClose={() => setOpen(false)}

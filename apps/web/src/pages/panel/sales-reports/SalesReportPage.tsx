@@ -50,7 +50,7 @@ import { useAccess, useSession } from '../../../lib/session';
 import { ReportComparison, ReportSelection } from './ReportComparison';
 import { BarChart } from '../../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { StatTile } from '../../../components/ui';
+import { filterRowSx, StatTile } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtDate } from '../../../lib/format';
 import { isMixedCurrency } from '../../../components/MixedCurrencyNotice';
@@ -353,7 +353,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
   const kindTabs = optionReport && (GROUP_BY[slug] ?? []).some((o) => o.value === 'required');
   return (
     <Box className="no-print" sx={{ mb: 2.5 }}>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" role="group" aria-label={translate('Süzgeçler')} data-tour="rapor-donem">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={filterRowSx} role="group" aria-label={translate('Süzgeçler')} data-tour="rapor-donem">
         {((businesses.data?.length ?? 0) > 1 || !!v('businessId')) && (
           <Pick label={translate('İşletme')} value={v('businessId')} onChange={one('businessId')}
             all={translate('Bütün işletmeler')} options={(businesses.data ?? []).map((b) => ({ value: b.id, label: b.name }))} />

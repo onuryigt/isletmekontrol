@@ -12,7 +12,7 @@ import { DateRangeField } from '../../../components/table/DateRangeField';
 import { ExportMenu } from '../../../components/table/ExportMenu';
 import { toExportTable } from '../../../components/table/exportTable';
 import { useUrlFilters } from '../../../components/table/useUrlFilters';
-import { SectionCard } from '../../../components/ui';
+import { filterRowSx, SectionCard } from '../../../components/ui';
 import { isDay, presetRange } from '../../../lib/dateRange';
 import { fmtDateTime } from '../../../lib/format';
 import { type ActivityItem, useActivity } from '../../../lib/pano';
@@ -87,7 +87,7 @@ export function ActivityPage() {
       />
       <ErrorAlert error={list.error} />
       <SectionCard>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 2, ...filterRowSx }} useFlexGap flexWrap="wrap">
           <TextField select size="small" label={t('Tür')} value={values.tur} onChange={(e) => set({ tur: e.target.value })} sx={{ minWidth: 180 }}>
             <MenuItem value="">{t('Hepsi')}</MenuItem>
             {categories.map((c) => (

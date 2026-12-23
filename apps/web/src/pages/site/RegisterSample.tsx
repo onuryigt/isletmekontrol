@@ -10,7 +10,7 @@ const menu = [
 ] as const;
 const initial = [1,0,0,0,0,1];
 const money = (amount:number) => '₺'+amount.toLocaleString('tr-TR');
-const focus = {'&:focus-visible':{outline:'2px solid '+brand.mint,outlineOffset:2}};
+const focus = {'&:focus-visible':{outline:'2px solid '+brand.saffron,outlineOffset:2}};
 
 /** In-memory demonstration only. No terminal, network or shared cart. */
 export function RegisterSample(){
@@ -26,7 +26,7 @@ export function RegisterSample(){
   const next = { order: 'kitchen', kitchen: 'payment', payment: 'closed', closed: 'order' } as const;
   const action = { order: 'Mutfağa gönder', kitchen: 'Ödemeye geç', payment: 'Örnek hesabı kapat', closed: 'Tekrar dene' };
   const title = { order: 'Sipariş', kitchen: 'Mutfak', payment: 'Hesap bölme', closed: 'Adisyon kapandı' };
-  return <Box role="group"  aria-label="Örnek kasa" sx={{textAlign:'left',p:{xs:1.5,sm:2.5},color:colors.ink,bgcolor:brand.graphite,borderRadius:'22px',fontVariantNumeric:'tabular-nums',boxShadow:'0 24px 45px -30px rgba(0,0,0,.45)'}}>
+  return <Box role="group"  aria-label="Örnek kasa" sx={{textAlign:'left',p:{xs:1.5,sm:2.5},color:colors.ink,bgcolor:brand.ink,borderRadius:'22px',fontVariantNumeric:'tabular-nums',boxShadow:'0 24px 45px -30px rgba(0,0,0,.45)'}}>
     <Box sx={{display:'flex',alignItems:'center',gap:1.25,pb:2}}>
       <BrandMark size={26}/><Typography fontWeight={650}>Masa 04</Typography>
       <Typography variant="body2" sx={{ml:'auto',color:colors.ink2}}>{title[step]}</Typography>
@@ -44,12 +44,12 @@ export function RegisterSample(){
       <Box sx={{display:'flex',flexDirection:'column',borderLeft:{sm:'1px solid '+colors.line},pl:{sm:2},minWidth:0}}>
         <Typography fontWeight={650} sx={{mb:.5}}>Adisyon</Typography>
         <Box sx={{maxHeight:224,overflowY:'auto',mb:1}}>
-          {menu.map(([name,price],i)=>units[i]>0&&<ButtonBase key={name} aria-label={name+' azalt'} onClick={()=>change(i,-1)} sx={{width:'100%',minHeight:46,gap:.6,textAlign:'left',fontSize:12,borderBottom:'1px solid '+colors.line,color:colors.ink,'&:focus-visible':{boxShadow:'inset 0 0 0 2px '+brand.mint}}}>
+          {menu.map(([name,price],i)=>units[i]>0&&<ButtonBase key={name} aria-label={name+' azalt'} onClick={()=>change(i,-1)} sx={{width:'100%',minHeight:46,gap:.6,textAlign:'left',fontSize:12,borderBottom:'1px solid '+colors.line,color:colors.ink,'&:focus-visible':{boxShadow:'inset 0 0 0 2px '+brand.saffron}}}>
             <RemoveRounded sx={{fontSize:15,color:colors.ink2}}/><b>{units[i]}</b>{name}<Box sx={{ml:'auto',fontWeight:600}}>{money(price*units[i])}</Box>
           </ButtonBase>)}
           {!total&&<Typography variant="body2" sx={{py:1,color:colors.ink2}}>Menüden bir ürün seçin.</Typography>}
         </Box>
-        <Box role="status" aria-live="polite" aria-atomic="true" sx={{order:{xs:-1,sm:0},display:{xs:'flex',sm:'block'},alignItems:'center',justifyContent:'space-between',mt:'auto',pt:1,color:brand.mint,fontFamily:FONT_DISPLAY,fontWeight:650,fontSize:26}}>
+        <Box role="status" aria-live="polite" aria-atomic="true" sx={{order:{xs:-1,sm:0},display:{xs:'flex',sm:'block'},alignItems:'center',justifyContent:'space-between',mt:'auto',pt:1,color:brand.saffron,fontFamily:FONT_DISPLAY,fontWeight:650,fontSize:26}}>
           <Typography component="span" sx={{display:'block',color:colors.ink2,fontSize:13}}>Toplam</Typography>{money(total)}
         </Box>
       </Box>
@@ -63,7 +63,7 @@ export function RegisterSample(){
             {[1, 2, 3, 4].map(n => (
               <ButtonBase key={n} aria-pressed={people === n} onClick={() => setPeople(n)}
                 sx={{ p: 1.5, borderRadius: 3, minHeight: 46, ...focus,
-                  bgcolor: people === n ? brand.mint : colors.surface2, color: people === n ? brand.ink : colors.ink }}>
+                  bgcolor: people === n ? brand.saffron : colors.surface2, color: people === n ? brand.ink : colors.ink }}>
                 {n} kişi
               </ButtonBase>
             ))}
@@ -77,7 +77,7 @@ export function RegisterSample(){
             <Typography fontSize={18}>{money(amount)}</Typography>
           </Stack>
         ))}
-        <Typography role="status" fontWeight={650} fontSize={24} color={brand.mint}>
+        <Typography role="status" fontWeight={650} fontSize={24} color={brand.saffron}>
           {step === 'kitchen' ? 'Hazırlanıyor' : 'Toplam ' + money(total)}
         </Typography>
       </Stack>
@@ -89,7 +89,7 @@ export function RegisterSample(){
       <Button disabled={!total} variant="contained" onClick={() => {
         if (step === 'closed') { setUnits(initial); setPeople(1); }
         setStep(next[step]);
-      }} sx={{ bgcolor: brand.mint, color: brand.ink, minHeight: 48, borderRadius: 3, ...focus,
+      }} sx={{ bgcolor: brand.saffron, color: brand.ink, minHeight: 48, borderRadius: 3, ...focus,
         '&:hover': { bgcolor: colors.ink }, '&.Mui-disabled': { bgcolor: colors.surface2, color: colors.ink2 } }}>
         {action[step]}
       </Button>

@@ -1,4 +1,4 @@
-import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import AssistantIcon from '@mui/icons-material/ChatBubbleOutline';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
@@ -25,7 +25,7 @@ import { adminPath } from '../../lib/staffSite';
 const directory = [
   ['market', 'Market ve fiyatlar', 'Ürünler, tarifeler, tahsilat ve satıcı bilgileri', StoreMallDirectoryOutlined],
   ['iletisim', 'SMS ve e-posta', 'Gönderici hesapları ve doğrulama mesajları', SendOutlined],
-  ['yapay-zeka', 'Yapay zekâ', 'OpenAI bağlantısı, modeller ve kredi tutarları', AutoAwesomeOutlined],
+  ['yapay-zeka', 'Yapay zekâ', 'OpenAI bağlantısı, modeller ve kredi tutarları', AssistantIcon],
   ['guncellemeler', 'Kasa güncellemeleri', 'Terminal sürümleri ve özellik dağıtımı', PointOfSaleOutlined],
   ['ekip', 'Ekip yetkileri', 'Operasyon ve teknik destek erişimi', GroupsOutlined],
   ['hesaplar', 'Müşteri hesapları', 'Şubeler, modüller ve müşteriye özel ayarlar', StorefrontOutlined],

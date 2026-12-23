@@ -35,6 +35,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { filterRowSx } from '../../../components/ui';
 import { ColumnMapper, duplicateColumns, mappedRows, missingRequired, rememberedMapping, rememberMapping, sampleRow, type ColumnMapping, type MapCell, type MapField } from '../../../components/ColumnMapper';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
@@ -288,7 +289,7 @@ export function RangeFields({ range, onRange, today }: { range: { from: string; 
 
 export function Filters({ children }: { children: ReactNode }) {
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')}>
       {children}
     </Stack>
   );
