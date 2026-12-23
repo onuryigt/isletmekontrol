@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { classifyPosError } from './posApi';
 import type { SalePackage } from '../../lib/pos';
 import { normalizePackage } from '../../lib/posOptions';
-import { readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
+import { readCachedPackage, writeCachedPackage, type SaleChannel } from '../../lib/posTerminal';
 
 export function useClock(stepMs = 1000) {
   const [now, setNow] = useState(() => new Date());
@@ -87,14 +87,14 @@ export const PACKAGE_REFRESH_MS = 60_000;
  * Satış paketi: cihazdaki son paketle anında başlar, arka planda tazeler;
  * 60 sn'de bir ve pencere odağa gelince yeniden yükler.
  */
-export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void) {
+export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void, channel: SaleChannel = 'TAKEAWAY') {
   // Eşleme değiştiği ilk çizimde bile eski kasanın paketi görünmemeli.
   const initial = useMemo(() => {
-    const cached = terminalId ? readCachedPackage(terminalId) : null;
+    const cached = terminalId ? readCachedPackage(terminalId, channel) : null;
     return cached ? normalizePackage(cached) : null;
-  }, [terminalId]);
-  const [stored, setPkg] = useState(initial);
-  const pkg = terminalId && stored?.terminal.id === terminalId ? stored : null;
+  }, [terminalId, channel]);
+  const [stored, setStored] = useState({ channel, terminalId, pkg: initial });
+  const pkg = stored.channel === channel && stored.terminalId === terminalId ? stored.pkg : initial;
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const loadRef = useRef(load);
@@ -107,7 +107,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
     let stopped = false;
     let latest = 0;
     let version = initial?.version;
-    setPkg(initial);
+    setStored({ channel, terminalId, pkg: initial });
     setError(null);
     setLoading(true);
     async function refresh() {
@@ -118,9 +118,9 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
         if (!terminalId || next.terminal?.id !== terminalId) throw new Error('Ürün listesi bu kasaya ait değil.');
         setError(null);
         if (next.version !== version) {
-          setPkg(normalizePackage(next));
+          setStored({ channel, terminalId, pkg: normalizePackage(next) });
           version = next.version;
-          writeCachedPackage(next);
+          writeCachedPackage(next, channel);
         }
       } catch (err) {
         if (stopped) return;
@@ -146,7 +146,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
       clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [terminalId, initial]);
+  }, [terminalId, channel, initial]);
 
   // POS-3: canlı `menu` olayında (tükendi) beklemeden yeniden okunur.
   const refresh = useCallback(() => refreshRef.current(), []);

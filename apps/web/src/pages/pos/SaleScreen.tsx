@@ -141,7 +141,11 @@ export function SaleScreen({
   const rt = off.rt;
   const online = !off.offline;
   const now = useClock(30_000);
-  const { pkg, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = useSalePackage(initialTicket?.tableId ? () => api.delivery.menu('DINE_IN') : api.menu, terminal.id, onFatal);
+  const [tablePrices, setTablePrices] = useState(!!initialTicket?.tableId);
+  const { pkg, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = useSalePackage(
+    tablePrices ? () => api.delivery.menu('DINE_IN') : api.menu, terminal.id, onFatal,
+    tablePrices ? 'DINE_IN' : 'TAKEAWAY',
+  );
 
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
@@ -257,6 +261,8 @@ export function SaleScreen({
     [liveHub, api, ticket.adopt, refreshPkg],
   );
   const tableMode = !!ticket.server?.tableId;
+  // Bekleyen hesaba geçişte eski kanalın fiyatlarıyla bir kare bile gösterme.
+  if (tablePrices !== tableMode) setTablePrices(tableMode);
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);
   const [guestOpen, setGuestOpen] = useState(false);

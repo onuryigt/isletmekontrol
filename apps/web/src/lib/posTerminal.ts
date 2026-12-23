@@ -47,8 +47,12 @@ export function readStaffSession(now = Date.now()): StaffSession | null {
 }
 export const writeStaffSession = (s: StaffSession | null) => set(session, POS_SESSION_KEY, s ? JSON.stringify(s) : null);
 
-export function readCachedPackage(terminalId?: string): SalePackage | null {
-  const raw = get(local, POS_PACKAGE_KEY);
+export type SaleChannel = 'TAKEAWAY' | 'DINE_IN';
+const packageKey = (channel: SaleChannel) => POS_PACKAGE_KEY + '.' + channel;
+
+export function readCachedPackage(terminalId?: string, channel: SaleChannel = 'TAKEAWAY'): SalePackage | null {
+  // Eski anahtarın hangi satış türünden geldiği bilinmiyor.
+  const raw = get(local, packageKey(channel));
   if (!raw) return null;
   try {
     const pkg = JSON.parse(raw) as SalePackage;
@@ -59,4 +63,15 @@ export function readCachedPackage(terminalId?: string): SalePackage | null {
     return null;
   }
 }
-export const writeCachedPackage = (pkg: SalePackage | null) => set(local, POS_PACKAGE_KEY, pkg ? JSON.stringify(pkg) : null);
+export function writeCachedPackage(pkg: SalePackage | null, channel: SaleChannel = 'TAKEAWAY') {
+  set(local, POS_PACKAGE_KEY, null);
+  if (!pkg) {
+    set(local, packageKey('TAKEAWAY'), null);
+    set(local, packageKey('DINE_IN'), null);
+    return;
+  }
+  const key = packageKey(channel);
+  // Depolama dolduğunda eski fiyatla satışa dönme.
+  set(local, key, null);
+  set(local, key, JSON.stringify(pkg));
+}
