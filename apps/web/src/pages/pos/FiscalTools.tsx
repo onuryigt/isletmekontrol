@@ -7,7 +7,7 @@ import { validateTaxId } from '../../lib/taxId';
 import type { PosApi } from './posApi';
 import type { LiveHub } from './floorHooks';
 import { PosShellContext, usePosShell } from './PosShell';
-import { useLanguage } from './terminalLanguage';
+import { useLanguage, useSharedText } from './terminalLanguage';
 
 export type Office = {id:string; code?:string|null; name:string; city:string; version:number};
 export type FiscalDoc = {id:string; ticketId:string; number?:string; kind:string; amount:number; status:string; ettn?:string; error?:string; attempts:number; reason?:string};
@@ -78,19 +78,19 @@ export function FiscalBadge({id}:{id:string}) {
 }
 
 export function DocumentList({rows}:{rows:FiscalDoc[]}) {
-  const {t} = useLanguage();
-  const names:Record<string,string> = {ARCHIVE:'e-Arşiv',INVOICE:'e-Fatura',ADDITION:'e-Adisyon',TRANSFER:t('Aktarım','Transfer'),
+  const t = useSharedText();
+  const names:Record<string,string> = {ARCHIVE:t('e-Arşiv'),INVOICE:t('e-Fatura'),ADDITION:t('e-Adisyon'),TRANSFER:t('Aktarım','Transfer'),
     REFUND:t('İade','Refund'),RECEIPT:t('Mali fiş','Receipt'),BYPASS:t('Kesinti','Outage')};
   return <Stack spacing={1}>{rows.map(r => <Box key={r.id} sx={{overflowWrap:'anywhere'}}>
     <Typography variant="body2" fontWeight={600}>{names[r.kind] ?? r.kind} · {r.number} {fmtMoney(r.amount)} {r.status === 'VOID' && t('İptal','Void')}</Typography>
-    {r.ettn && <Typography variant="caption">ETTN {r.ettn}</Typography>}
+    {r.ettn && <Typography variant="caption">{t('ETTN')} {r.ettn}</Typography>}
     {r.error && <Alert severity="error">{r.error}</Alert>}
   </Box>)}</Stack>;
 }
 
 const emptyBuyer: BuyerFields = {
   firstName: '', middleName: '', lastName: '', title: '', phone: '', email: '',
-  city: '', district: '', country: 'Türkiye', address: '', officeId: '',
+  city: '', district: '', country: 'Türkiye', address: '', officeId: '', // i18n-ignore: belgeye yazılan değer
 };
 
 function phoneDigits(text: string) {
@@ -102,7 +102,7 @@ function maskedPhone(text: string) {
 }
 
 export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;offices:Office[];post:Post;done:()=>void}) {
-  const {t} = useLanguage();
+  const t = useSharedText();
   const [input, setInput] = useState('');
   const [who, setWho] = useState<Lookup>();
   const [fields, setFields] = useState(emptyBuyer);
@@ -163,15 +163,16 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
     return <TextField label={label} required={required} disabled={busy || (key === 'title' && !!who?.party)}
       type={phone ? 'tel' : email ? 'email' : 'text'} autoComplete="off"
       value={phone ? maskedPhone(fields.phone) : fields[key]} error={!!problem} helperText={problem}
-      placeholder={phone ? '0xxx xxx xx xx' : undefined} multiline={key === 'address'}
+      placeholder={phone ? '0xxx xxx xx xx' : undefined} // i18n-ignore: rakam kalıbı
+      multiline={key === 'address'}
       slotProps={{ htmlInput: { maxLength, list: key === 'city' ? cities : undefined } }}
       onChange={e => change(key, phone ? phoneDigits(e.target.value) : e.target.value)} />;
   }
   const registered = !!(who?.saved || who?.party);
   return <Stack spacing={1.5}>
     <Typography fontWeight={700}>{t('Fatura müşterisi','Invoice recipient')}</Typography>
-    <TextField label="VKN / TCKN" value={input} disabled={busy} onChange={e=>setInput(e.target.value)} error={!!input && !valid.ok}
-      helperText={input && !valid.ok ? valid.message : valid.ok ? person ? t('Bireysel','Individual') : t('Kurumsal','Company') : null}/>
+    <TextField label={t('VKN / TCKN')} value={input} disabled={busy} onChange={e=>setInput(e.target.value)} error={!!input && !valid.ok}
+      helperText={input && !valid.ok ? t(valid.message) : valid.ok ? person ? t('Bireysel','Individual') : t('Kurumsal','Company') : null}/>
     {who && <>
       <Typography variant="body2">{who.taxpayer ? t('Deneme · e-Fatura mükellefi','Test · Registered') : t('Deneme · e-Arşiv','Test · Archive')}</Typography>
       {registered && <Button disabled={busy} onClick={() => setInput('')}>{t('Kayıtlı alıcıyı kaldır','Clear recipient')}</Button>}
@@ -190,7 +191,7 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
       <TextField select label={t('Vergi dairesi','Tax office')} disabled={busy} value={fields.officeId} onChange={e => change('officeId', e.target.value)}>
         <MenuItem value="">—</MenuItem>
         {offices.filter(o => o.city.toLocaleLowerCase('tr') === fields.city.trim().toLocaleLowerCase('tr')).map(o =>
-          <MenuItem key={o.id} value={o.id}>{o.code ? o.code + ' · ' : ''}{o.name} · v{o.version}</MenuItem>)}
+          <MenuItem key={o.id} value={o.id}>{o.code ? o.code + ' · ' : ''}{o.name} {`· v${o.version}`}</MenuItem>)}
       </TextField>
       <Button variant="outlined" disabled={disabled} onClick={() => void submit()}>
         {who.saved ? t('Alıcı kaydını güncelle','Update recipient') : t('Alıcıyı ayrıca kaydet','Save recipient separately')}
@@ -198,9 +199,9 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
     </>}
     {error && <Alert severity="error">{error}</Alert>}
     {notice && <Alert severity="success">{notice}</Alert>}
-    {open ? <Button variant="contained" disabled={disabled} onClick={()=>void submit('ADDITION')}>e-Adisyon</Button> :
-      <Stack direction="row" spacing={1}><Button variant="contained" disabled={disabled} onClick={()=>void submit('ARCHIVE')}>e-Arşiv</Button>
-        <Button variant="outlined" disabled={disabled || !registered || !who?.taxpayer} onClick={()=>void submit('INVOICE')}>e-Fatura</Button></Stack>}
+    {open ? <Button variant="contained" disabled={disabled} onClick={()=>void submit('ADDITION')}>{t('e-Adisyon')}</Button> :
+      <Stack direction="row" spacing={1}><Button variant="contained" disabled={disabled} onClick={()=>void submit('ARCHIVE')}>{t('e-Arşiv')}</Button>
+        <Button variant="outlined" disabled={disabled || !registered || !who?.taxpayer} onClick={()=>void submit('INVOICE')}>{t('e-Fatura')}</Button></Stack>}
   </Stack>;
 }
 

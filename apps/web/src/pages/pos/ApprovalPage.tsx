@@ -5,6 +5,8 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { DateRangeField } from '../../components/table/DateRangeField';
 import { isDay, parseDay, presetRange, type DayRange } from '../../lib/dateRange';
 import { errorText } from '../../components/common';
+import { t } from '../../i18n';
+import { fmtPct } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { actions, approvalQuery, metrics, pushHandler, recentMonths, type RequestList, sortRequests, states, waitingForVoid } from './approvals';
 import { ApprovalCard } from './ApprovalCard';
@@ -109,20 +111,20 @@ export function ApprovalPage() {
       start.current = null;
     }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
-      <Typography variant="h5" component="h1">Onay talepleri</Typography>
-      <Button onClick={refresh}>Yenile</Button>
+      <Typography variant="h5" component="h1">{t('Onay talepleri')}</Typography>
+      <Button onClick={refresh}>{t('Yenile')}</Button>
     </Stack>
     {!get('id') && <>
       <Stack direction="row" gap={1} flexWrap="wrap" data-tour="f-onay-talep-olcum">
-        <Chip label={'Medyan karar süresi · ' + (summary.seconds == null ? '—' : summary.seconds + ' sn')} />
-        <Chip label={'Süresi dolan · %' + summary.expired} />
+        <Chip label={t('Medyan karar süresi') + ' · ' + (summary.seconds == null ? '—' : t('{n} sn', { n: summary.seconds }))} />
+        <Chip label={t('Süresi dolan') + ' · ' + fmtPct(summary.expired)} />
         {accountId && user?.id && <ApprovalNotices key={accountId + user.id} accountId={accountId} userId={user.id} />}
       </Stack>
-      <TextField select label="Şube" value={branch?.id ?? ''} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} onChange={e => { change('sube', e.target.value); setSettings(false); }}>
-        <MenuItem value="">Tüm şubeler</MenuItem>
+      <TextField select label={t('Şube')} value={branch?.id ?? ''} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} onChange={e => { change('sube', e.target.value); setSettings(false); }}>
+        <MenuItem value="">{t('Tüm şubeler')}</MenuItem>
         {data?.branches.map(b => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
       </TextField>
-      {branch?.manage && <Button variant="outlined" data-tour="f-onay-talep-onaycilar" onClick={() => setSettings(!settings)}>Onaycılar ve kanallar</Button>}
+      {branch?.manage && <Button variant="outlined" data-tour="f-onay-talep-onaycilar" onClick={() => setSettings(!settings)}>{t('Onaycılar ve kanallar')}</Button>}
       {settings && branch?.manage && <ApprovalSettings key={branch.id} branchId={branch.id} />}
     </>}
     <Tabs value={history ? 1 : 0} onChange={(_, v) => {
@@ -131,17 +133,17 @@ export function ApprovalPage() {
       next.set('sekme', v ? 'gecmis' : '');
       setParams(next);
     }}>
-      <Tab label="Bekleyenler" /><Tab label="Geçmiş" />
+      <Tab label={t('Bekleyenler')} /><Tab label={t('Geçmiş')} />
     </Tabs>
     {!get('id') && <>
       <Box data-tour="f-onay-talep-suzgec" sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px,100%),1fr))' }}>
-        {([['durum', 'Durum', states], ['islem', 'İşlem', actions]] as const).map(([key, label, options]) =>
+        {([['durum', t('Durum'), states], ['islem', t('İşlem'), actions]] as const).map(([key, label, options]) =>
           <TextField select key={key} label={label} value={get(key)} onChange={e => {
             if (key === 'durum') {
               const p = new URLSearchParams(params);
               p.delete('id'); p.set(key, e.target.value); p.set('sekme', e.target.value && e.target.value !== 'PENDING' ? 'gecmis' : ''); setParams(p);
             } else change(key, e.target.value);
-          }}><MenuItem value="">Tümü</MenuItem>{Object.entries(options).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}</TextField>)}
+          }}><MenuItem value="">{t('Tümü')}</MenuItem>{Object.entries(options).map(([k, v]) => <MenuItem key={k} value={k}>{t(v)}</MenuItem>)}</TextField>)}
         <Autocomplete freeSolo options={[...people.keys()]} value={person || null}
           getOptionLabel={id => people.get(id) ?? id}
           inputValue={people.get(person) ?? get('kisi')}
@@ -159,26 +161,26 @@ export function ApprovalPage() {
             next.set('uye', id);
             setParams(next, { replace: true });
           }}
-          renderInput={props => <TextField {...props} label="Talep eden" />} />
-        <TextField select label="Tarih sırası" value={ascending ? 'artan' : 'azalan'} onChange={e => change('sira', e.target.value)}>
-          <MenuItem value="azalan">Önce en yeni</MenuItem><MenuItem value="artan">{history ? 'Önce en eski' : 'Önce en uzun bekleyen'}</MenuItem>
+          renderInput={props => <TextField {...props} label={t('Talep eden')} />} />
+        <TextField select label={t('Tarih sırası')} value={ascending ? 'artan' : 'azalan'} onChange={e => change('sira', e.target.value)}>
+          <MenuItem value="azalan">{t('Önce en yeni')}</MenuItem><MenuItem value="artan">{history ? t('Önce en eski') : t('Önce en uzun bekleyen')}</MenuItem>
         </TextField>
       </Box>
       <Stack direction="row" gap={1} flexWrap="wrap">
         <DateRangeField now={now} value={range} onChange={setRange} presets={['today', 'yesterday', 'last7', 'last30', 'thisMonth', 'lastMonth']} />
-        {[2, 3, 6].map(n => <Button key={n} size="small" onClick={() => setRange(recentMonths(today, n))}>Son {n} ay</Button>)}
-        <Button size="small" onClick={() => setParams(history ? { sekme: 'gecmis' } : {})}>Süzgeçleri temizle</Button>
+        {[2, 3, 6].map(n => <Button key={n} size="small" onClick={() => setRange(recentMonths(today, n))}>{t('Son {n} ay', { n })}</Button>)}
+        <Button size="small" onClick={() => setParams(history ? { sekme: 'gecmis' } : {})}>{t('Süzgeçleri temizle')}</Button>
       </Stack>
     </>}
     {!get('id') && history && !!requesters?.length && <RequesterTable rows={requesters} selected={person}
       onSelect={id => { const next = new URLSearchParams(params); next.delete('kisi'); if (id) next.set('uye', id); else next.delete('uye'); setParams(next, { replace: true }); }} />}
-    {get('id') && <Button onClick={() => change('id', '')}>Listeye dön</Button>}
+    {get('id') && <Button onClick={() => change('id', '')}>{t('Listeye dön')}</Button>}
     {error && <Alert severity="error">{errorText(error)}</Alert>}
-    {isLoading && <Stack role="status" aria-label="Talepler yükleniyor" spacing={1}>
+    {isLoading && <Stack role="status" aria-label={t('Talepler yükleniyor')} spacing={1}>
       {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} variant="rounded" height={64} />)}
     </Stack>}
-    {!isLoading && !error && !filtered.length && <Typography role="status">{get('id') ? 'Talep bulunamadı veya bu hesapta erişiminiz yok.' :
-      history && range.from === last30.from && range.to === today ? 'Son 30 günde gösterilecek talep yok.' : 'Gösterilecek talep yok.'}</Typography>}
+    {!isLoading && !error && !filtered.length && <Typography role="status">{get('id') ? t('Talep bulunamadı veya bu hesapta erişiminiz yok.') :
+      history && range.from === last30.from && range.to === today ? t('Son 30 günde gösterilecek talep yok.') : t('Gösterilecek talep yok.')}</Typography>}
     {filtered.map(r => <ApprovalCard key={r.id} row={r} expanded={!!selected} onToggle={() => change('id', selected ? '' : r.id)}
       cancel={data?.branches.find(b => b.id === r.branchId)?.manage}
       decide={async (id, decision, note) => {

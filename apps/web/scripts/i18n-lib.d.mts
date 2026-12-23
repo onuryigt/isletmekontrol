@@ -2,6 +2,8 @@
 export const LANGS: string[];
 export const PHASE1_SCOPE: string[];
 export const DATA_FILES: string[];
+export const POS_PANEL_FILES: string[];
+export const POS_TERMINAL_FILES: Record<string, string>;
 export interface Scan { file: string; keys: string[]; unwrapped: { line: number; text: string }[]; dynamic: number; moduleLevel: number[] }
 export function listSources(root: string): string[];
 export interface ScanOptions { wide?: boolean; txNames?: Set<string> }

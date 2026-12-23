@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { errorText, ErrorAlert, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
-import { fmtMoney } from '../../../lib/format';
+import { numberFormat, t as translate, tx } from '../../../i18n';
+import { fmtMoney, fmtPct } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
 import { BranchPicker, NoUnits, usePosBranch } from '../../panel/pos/common';
 import { CallerDevices } from './CallerDevices';
@@ -13,10 +14,10 @@ import { PanelAddressBook } from './PanelAddressBook';
 import { QrMenuTools } from './QrMenuTools';
 import { BranchSettings, ChannelPrices, type CodeFormat, Connection, MenuSettings } from './Settings';
 import { Detail, useBoard, useRead } from './shared';
-import { bridgeChannels, panelPath, payments, statuses, when, carriers, type Panel, type Client, type QrReport } from './types';
+import { bridgeChannels, panelPath, payments, statuses, panelWhen as when, carriers, type Panel, type Client, type QrReport } from './types';
 import './delivery-admin.css';
 
-const sections = { siparisler: 'Paket siparişler', gecmis: 'Geçmiş siparişler', mutabakat: 'Sipariş karşılaştırma', adresler: 'Adres defteri', ayarlar: 'Teslimat ayarları', fiyatlar: 'Kanal fiyatları', menu: 'QR ve mobil menü', rapor: 'QR raporları', formlar: 'Geri bildirim formları' };
+const sections = { siparisler: tx('Paket siparişler'), gecmis: tx('Geçmiş siparişler'), mutabakat: tx('Sipariş karşılaştırma'), adresler: tx('Adres defteri'), ayarlar: tx('Teslimat ayarları'), fiyatlar: tx('Kanal fiyatları'), menu: tx('QR ve mobil menü'), rapor: tx('QR raporları'), formlar: tx('Geri bildirim formları') };
 export default function DeliveryPanel() {
   const { units, branch, setBranchId } = usePosBranch();
   const { accountId, user } = useSession();
@@ -26,10 +27,10 @@ export default function DeliveryPanel() {
   if (!branch) return <NoUnits />;
   return <main className="p7 stack p7-admin">
     <header className="p7-admin__header">
-      <div><p className="p7-admin__eyebrow">SATIŞ KANALLARI</p><h1>Paket ve QR</h1><p className="hint">Sipariş kanallarını, kurye operasyonlarını ve QR menüyü yönetin.</p></div>
-      <div className="p7-admin__branch" data-tour="c-paket-sube"><span>ÇALIŞILAN ŞUBE</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
+      <div><p className="p7-admin__eyebrow">{translate('SATIŞ KANALLARI')}</p><h1>{translate('Paket ve QR')}</h1><p className="hint">{translate('Sipariş kanallarını, kurye operasyonlarını ve QR menüyü yönetin.')}</p></div>
+      <div className="p7-admin__branch" data-tour="c-paket-sube"><span>{translate('ÇALIŞILAN ŞUBE')}</span><BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} /></div>
     </header>
-    <nav className="p7-admin__nav" aria-label="Paket ve QR yönetimi" data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{label}</Link>)}</nav>
+    <nav className="p7-admin__nav" aria-label={translate('Paket ve QR yönetimi')} data-tour="c-paket-bolumler">{Object.entries(sections).map(([key, label]) => <Link className="link" to={panelPath + key} key={key} aria-current={section === key ? 'page' : undefined}>{translate(label)}</Link>)}</nav>
     <Section key={JSON.stringify([accountId, user?.id, branch.id, section])} branchId={branch.id} businessId={branch.businessId} section={section} />
   </main>;
 }
@@ -63,7 +64,7 @@ function Section({ branchId, businessId, section }: { branchId: string; business
 /** menu2: fiyat versiyonu açıkken kanal fiyatı taslağa yazılır; kullanıcıya yayında olmadığı söylenir. */
 export function saveNotice(r: unknown): string {
   const draft = (r as { draft?: { number?: number } } | null)?.draft;
-  return draft ? `Fiyat henüz yayında değil: fiyat versiyonu #${draft.number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.` : 'Değişiklikler kaydedildi.';
+  return draft ? translate('Fiyat henüz yayında değil: fiyat versiyonu #{number} taslağına yazıldı. Yayınlamak için Fiyat versiyonları sayfasını açın.', { number: draft.number ?? '' }) : translate('Değişiklikler kaydedildi.');
 }
 function Config({ api, section, download, upload }: { api: Client; section: string; download: (card?: string, format?: CodeFormat) => void; upload: (file: File) => Promise<string> }) {
   const { data: p, error, setError, refresh } = useRead<Panel>(api, '');
@@ -82,18 +83,18 @@ function Config({ api, section, download, upload }: { api: Client; section: stri
         <CallerDevices api={api} enabled={p.branch.phone} />
       </div>
       <section className="card stack p7-admin__connections" aria-labelledby="channel-heading" data-tour="f-teslimat-baglantilar">
-        <div className="p7-admin__section-head"><div><p className="p7-admin__eyebrow">ENTEGRASYONLAR</p><h2 id="channel-heading">Kanal ve kurye bağlantıları</h2><p className="hint">Bağlantı durumunu görüntüleyin, ürün eşleştirmelerini yönetin ve kurulumu sınayın.</p></div></div>
-        <div className="p7-admin__connection-group"><h3>Sipariş platformları</h3>{p.bridgeMode
-            ? <p className="hint">Test ortamında önce şube kodunu, aracı servis anahtarını ve ürün kodlarını kaydedin. Bağlantıyı sınadıktan sonra sipariş alımını açın. Paket servis ekranı açıkken siparişler alınır.</p>
-            : <p className="hint">Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.</p>}
+        <div className="p7-admin__section-head"><div><p className="p7-admin__eyebrow">{translate('ENTEGRASYONLAR')}</p><h2 id="channel-heading">{translate('Kanal ve kurye bağlantıları')}</h2><p className="hint">{translate('Bağlantı durumunu görüntüleyin, ürün eşleştirmelerini yönetin ve kurulumu sınayın.')}</p></div></div>
+        <div className="p7-admin__connection-group"><h3>{translate('Sipariş platformları')}</h3>{p.bridgeMode
+            ? <p className="hint">{translate('Test ortamında önce şube kodunu, aracı servis anahtarını ve ürün kodlarını kaydedin. Bağlantıyı sınadıktan sonra sipariş alımını açın. Paket servis ekranı açıkken siparişler alınır.')}</p>
+            : <p className="hint">{translate('Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.')}</p>}
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => !carriers[c.platform] && (!p.bridgeMode || bridgeChannels.includes(c.platform))).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>
-        {!p.bridgeMode && <div className="p7-admin__connection-group"><h3>Kurye servisleri</h3><p className="hint">Kendi kuryeniz olmasa da her servisi ayrı açabilirsiniz.</p>
+        {!p.bridgeMode && <div className="p7-admin__connection-group"><h3>{translate('Kurye servisleri')}</h3><p className="hint">{translate('Kendi kuryeniz olmasa da her servisi ayrı açabilirsiniz.')}</p>
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>}
         <small className="p7-admin__notice">{p.bridgeMode
-          ? 'Yalnızca test şubesi ve test anahtarı kullanın. Mali fiş ve dış kurye bağlantıları hazır değil.'
-          : 'Deneme sürücüsü kullanılır. Gerçek erişim anahtarlarını bu ortamda kaydetmeyin.'}</small>
+          ? translate('Yalnızca test şubesi ve test anahtarı kullanın. Mali fiş ve dış kurye bağlantıları hazır değil.')
+          : translate('Deneme sürücüsü kullanılır. Gerçek erişim anahtarlarını bu ortamda kaydetmeyin.')}</small>
       </section>
     </div>}
 
@@ -119,44 +120,44 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
   }
   if (!b) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
-    <div className="row spread"><h2>Bugün ve açık siparişler</h2><a href="/satis/paket">Paket servise git</a></div>
+    <div className="row spread"><h2>{translate('Bugün ve açık siparişler')}</h2><a href="/satis/paket">{translate('Paket servise git')}</a></div>
     {error && <p role="alert">{error}</p>}{tabs}
-    <div className="layout" data-tour="c-paket-siparis-liste">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>Ayrıntılar için sipariş seçin.</p>}</div></div>
-    <section className="row" aria-label="Kanal raporu tarih aralığı" data-tour="c-paket-kanal-rapor">
-      <label>Başlangıç <input type="date" value={from} max={to} onChange={e => changeRange({ from: e.target.value, to })} /></label>
-      <label>Bitiş <input type="date" value={to} min={from} onChange={e => changeRange({ from, to: e.target.value })} /></label>
-      <button disabled={!download || !ready} onClick={() => void exportReport()}>Kanal raporunu CSV indir</button>
-      {invalid && <p role="alert">Başlangıç ve bitiş için en fazla 366 günlük geçerli bir aralık seçin.</p>}
+    <div className="layout" data-tour="c-paket-siparis-liste">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>{translate('Ayrıntılar için sipariş seçin.')}</p>}</div></div>
+    <section className="row" aria-label={translate('Kanal raporu tarih aralığı')} data-tour="c-paket-kanal-rapor">
+      <label>{translate('Başlangıç')} <input type="date" value={from} max={to} onChange={e => changeRange({ from: e.target.value, to })} /></label>
+      <label>{translate('Bitiş')} <input type="date" value={to} min={from} onChange={e => changeRange({ from, to: e.target.value })} /></label>
+      <button disabled={!download || !ready} onClick={() => void exportReport()}>{translate('Kanal raporunu CSV indir')}</button>
+      {invalid && <p role="alert">{translate('Başlangıç ve bitiş için en fazla 366 günlük geçerli bir aralık seçin.')}</p>}
       {exportError && <p role="alert">{exportError}</p>}
     </section>
     {!error && !invalid && !ready && (b.reportRange
-      ? <p role="status">Seçilen tarih aralığı yükleniyor…</p>
-      : <p role="alert">Raporun tarih aralığı doğrulanamadı.</p>)}
+      ? <p role="status">{translate('Seçilen tarih aralığı yükleniyor…')}</p>
+      : <p role="alert">{translate('Raporun tarih aralığı doğrulanamadı.')}</p>)}
     {ready && <>
-      <h2>Teslim edilen siparişler · {from} – {to}</h2>
-      <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{payments[r.paymentChannel]}<p className="amount">{fmtMoney(r.total)}</p></div>)}
+      <h2>{translate('Teslim edilen siparişler')} · {from} – {to}</h2>
+      <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{translate(payments[r.paymentChannel] ?? r.paymentChannel)}<p className="amount">{fmtMoney(r.total)}</p></div>)}
       </div>
-      <section className="card stack scroll"><h2>Kanal performansı · {from} – {to}</h2>
-        <p className="hint">Sipariş payı, seçilen tarihlerde oluşturulan tüm siparişlere göre hesaplanır. Brüt ciro yalnızca teslim edilen siparişleri kapsar. İadeler düşülmemiştir. Bu rapor platform ödemesini doğrulamaz.</p>
-        <table><thead><tr>{['Kanal', 'Adet', 'Sipariş payı', 'İade öncesi brüt ciro', 'Tahmini komisyon', 'Tahmini net ciro', 'Tahmini kâr', 'Kabul (sn)', 'Ret', 'İptal', 'İptal oranı'].map(t => <th key={t}>{t}</th>)}</tr></thead>
-          <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{b.labels[c.channel]}</td><td>{c.count}</td><td>%{c.shareBp / 100}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? 'Maliyet eksik' : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>%{c.cancelBp / 100}</td></tr>)}</tbody>
+      <section className="card stack scroll"><h2>{translate('Kanal performansı')} · {from} – {to}</h2>
+        <p className="hint">{translate('Sipariş payı, seçilen tarihlerde oluşturulan tüm siparişlere göre hesaplanır. Brüt ciro yalnızca teslim edilen siparişleri kapsar. İadeler düşülmemiştir. Bu rapor platform ödemesini doğrulamaz.')}</p>
+        <table><thead><tr>{[translate('Kanal'), translate('Adet'), translate('Sipariş payı'), translate('İade öncesi brüt ciro'), translate('Tahmini komisyon'), translate('Tahmini net ciro'), translate('Tahmini kâr'), translate('Kabul (sn)'), translate('Ret'), translate('İptal|sayı'), translate('İptal oranı')].map(t => <th key={t}>{t}</th>)}</tr></thead>
+          <tbody>{b.channels?.map(c => <tr key={c.channel}><td>{translate(b.labels[c.channel])}</td><td>{c.count}</td><td>{fmtPct(c.shareBp / 100, 2)}</td><td>{fmtMoney(c.gross)}</td><td>{fmtMoney(c.commission)}</td><td>{fmtMoney(c.net)}</td><td>{c.profit == null ? translate('Maliyet eksik') : fmtMoney(c.profit)}</td><td>{c.acceptSeconds ?? '—'}</td><td>{c.rejected}</td><td>{c.cancelled}</td><td>{fmtPct(c.cancelBp / 100, 2)}</td></tr>)}</tbody>
         </table>
-        <small>Tahmini net ciro için brüt cirodan kanal komisyonu düşülür. Tahmini kâr için ayrıca KDV ve reçete maliyeti düşülür.</small>
-        {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{b.labels[c.channel]} · {key.replace(/^\w+/, s => statuses[s])} × {n}</p>))}
+        <small>{translate('Tahmini net ciro için brüt cirodan kanal komisyonu düşülür. Tahmini kâr için ayrıca KDV ve reçete maliyeti düşülür.')}</small>
+        {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{translate(b.labels[c.channel])} · {key.replace(/^\w+/, s => translate(statuses[s]))} × {n}</p>))}
       </section>
     </>}
-    {(b.branch.assign || !!b.closing?.cashFromCouriers) && <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Bugünkü ve açık kurye vardiyalarını kapsar.</small></div>}
-    {b.couriers.length > 0 && <h2>Kurye teslim süreleri</h2>}{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</p>)}
+    {(b.branch.assign || !!b.closing?.cashFromCouriers) && <div className="card">{translate('Kurye nakit devri')}<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>{translate('Bugünkü ve açık kurye vardiyalarını kapsar.')}</small></div>}
+    {b.couriers.length > 0 && <h2>{translate('Kurye teslim süreleri')}</h2>}{b.couriers.map(c => <p key={c.id}>{c.name} · {translate('{n} dk', { n: c.averageMinutes ?? '—' })} · {translate('{n} paket', { n: c.daily })} · {fmtMoney(c.cash)} {c.closedAt ? translate('devredildi') : translate('kuryede')}</p>)}
   </>;
 }
-const moods: Record<string, string> = { GOOD: '🙂 İyi', OK: '😐 Orta', BAD: '🙁 Kötü' };
+const moods: Record<string, string> = { GOOD: tx('🙂 İyi'), OK: tx('😐 Orta'), BAD: tx('🙁 Kötü') };
 type Feedback = QrReport['feedback'][number];
 const negativeEntry = (f: Feedback) => (f.stars != null && f.stars <= 2) || f.mood === 'BAD' || f.recommend === false;
 const csvCell = (v: unknown) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export function feedbackCsv(rows: Feedback[], timezone: string) {
-  const head = ['Tarih', 'Masa', 'Yıldız', 'Ruh hali', 'Tavsiye', 'Görüş', 'Şikâyet no'];
-  const body = rows.map(f => [when(f.createdAt, timezone), f.table ?? '', f.stars ?? '', f.mood ? moods[f.mood].slice(3) : '',
-    f.recommend == null ? '' : f.recommend ? 'Evet' : 'Hayır', f.comment ?? '', f.complaint?.number ?? ''].map(csvCell).join(';'));
+  const head = [translate('Tarih'), translate('Masa'), translate('Yıldız'), translate('Ruh hali'), translate('Tavsiye'), translate('Görüş'), translate('Şikâyet no')];
+  const body = rows.map(f => [when(f.createdAt, timezone), f.table ?? '', f.stars ?? '', f.mood ? translate(moods[f.mood]).slice(3) : '',
+    f.recommend == null ? '' : f.recommend ? translate('Evet') : translate('Hayır'), f.comment ?? '', f.complaint?.number ?? ''].map(csvCell).join(';'));
   return '\uFEFF' + [head.join(';'), ...body].join('\n');
 }
 export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: string) => Promise<unknown> }) {
@@ -173,52 +174,52 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
   async function toComplaint(id: string) {
     if (!convert) return;
     setBusy(id); setNotice('');
-    try { await convert(id); await refresh(); setNotice('Görüş şikâyet kaydına çevrildi.'); }
+    try { await convert(id); await refresh(); setNotice(translate('Görüş şikâyet kaydına çevrildi.')); }
     catch (e) { setError(errorText(e)); }
     finally { setBusy(''); }
   }
   return <div className="stack">
-    {range && <section className="row" aria-label="QR raporu tarih aralığı">
-      <label>Başlangıç <input type="date" value={range.from} max={range.to} onChange={e => setPeriod({ from: e.target.value, to: range.to })} /></label>
-      <label>Bitiş <input type="date" value={range.to} min={range.from} onChange={e => setPeriod({ from: range.from, to: e.target.value })} /></label>
-      {invalid && <p role="alert">Başlangıç bitişten sonra olamaz.</p>}
+    {range && <section className="row" aria-label={translate('QR raporu tarih aralığı')}>
+      <label>{translate('Başlangıç')} <input type="date" value={range.from} max={range.to} onChange={e => setPeriod({ from: e.target.value, to: range.to })} /></label>
+      <label>{translate('Bitiş')} <input type="date" value={range.to} min={range.from} onChange={e => setPeriod({ from: range.from, to: e.target.value })} /></label>
+      {invalid && <p role="alert">{translate('Başlangıç bitişten sonra olamaz.')}</p>}
     </section>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {t && <div className="grid" aria-label="QR özet">
-      <div className="card">Menü açılışı<p className="amount">{t.opens}</p><small>{t.sessions} farklı oturum</small></div>
-      <div className="card">Ürün tıklaması<p className="amount">{t.clicks}</p><small>Açılış başına {t.opens ? (t.clicks / t.opens).toFixed(1) : '—'}</small></div>
-      <div className="card">Ortalama puan<p className="amount">{t.avgStars == null ? '—' : t.avgStars + ' / 5'}</p><small>{t.feedback} görüş</small></div>
-      <div className="card">Tavsiye oranı<p className="amount">{t.recommendBp == null ? '—' : '%' + t.recommendBp / 100}</p><small>🙂 {t.moods.GOOD} · 😐 {t.moods.OK} · 🙁 {t.moods.BAD}</small></div>
-      <div className="card">Şikâyete dönen<p className="amount">{t.complaints}</p><small><Link className="link" to="/panel/satis-ekrani/sikayetler">Şikâyetlere git</Link></small></div>
+    {t && <div className="grid" aria-label={translate('QR özet')}>
+      <div className="card">{translate('Menü açılışı')}<p className="amount">{t.opens}</p><small>{translate('{n} farklı oturum', { n: t.sessions })}</small></div>
+      <div className="card">{translate('Ürün tıklaması')}<p className="amount">{t.clicks}</p><small>{translate('Açılış başına {n}', { n: t.opens ? numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(t.clicks / t.opens) : '—' })}</small></div>
+      <div className="card">{translate('Ortalama puan')}<p className="amount">{t.avgStars == null ? '—' : numberFormat().format(t.avgStars) + ' / 5'}</p><small>{translate('{n} görüş', { n: t.feedback })}</small></div>
+      <div className="card">{translate('Tavsiye oranı')}<p className="amount">{t.recommendBp == null ? '—' : fmtPct(t.recommendBp / 100, 2)}</p><small>🙂 {t.moods.GOOD} · 😐 {t.moods.OK} · 🙁 {t.moods.BAD}</small></div>
+      <div className="card">{translate('Şikâyete dönen')}<p className="amount">{t.complaints}</p><small><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyetlere git')}</Link></small></div>
     </div>}
     <div className="grid">
-      <section className="card stack"><div className="row spread"><h2>Misafir görüşleri</h2>
-        {!!r.feedback?.length && <button type="button" onClick={() => saveBlob(new Blob([feedbackCsv(list, r.timezone)], { type: 'text/csv;charset=utf-8' }), `qr_gorusler_${range?.from ?? ''}_${range?.to ?? ''}.csv`)}>CSV indir</button>}</div>
-        {!!r.feedback?.length && <div className="row" role="group" aria-label="Görüş süzgeci">
-          {([['ALL', 'Tümü'], ['NEGATIVE', 'Olumsuz'], ['COMMENT', 'Yorumlu']] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
+      <section className="card stack"><div className="row spread"><h2>{translate('Misafir görüşleri')}</h2>
+        {!!r.feedback?.length && <button type="button" onClick={() => saveBlob(new Blob([feedbackCsv(list, r.timezone)], { type: 'text/csv;charset=utf-8' }), `qr_gorusler_${range?.from ?? ''}_${range?.to ?? ''}.csv`)}>{translate('CSV indir')}</button>}</div>
+        {!!r.feedback?.length && <div className="row" role="group" aria-label={translate('Görüş süzgeci')}>
+          {([['ALL', translate('Tümü')], ['NEGATIVE', translate('Olumsuz')], ['COMMENT', translate('Yorumlu')]] as const).map(([k, label]) => <button type="button" key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}
         </div>}
-        <small>Soru bazlı sonuçlar için <a className="link" href={panelPath + 'formlar'}>Geri bildirim formları</a>.</small>
-        {!r.feedback?.length && <p>Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.</p>}
-        {!!r.feedback?.length && !list.length && <p>Bu süzgece uyan görüş yok.</p>}
+        <small>{translate('Soru bazlı sonuçlar için')} <a className="link" href={panelPath + 'formlar'}>{translate('Geri bildirim formları')}</a>.</small>
+        {!r.feedback?.length && <p>{translate('Bu aralıkta görüş yok. Görüşler QR menüdeki “Geri bildirim ver” düğmesinden gelir.')}</p>}
+        {!!r.feedback?.length && !list.length && <p>{translate('Bu süzgece uyan görüş yok.')}</p>}
         {list.map((entry, i) => <article key={entry.id ?? i} className="rule">
-          <small>{when(entry.createdAt, r.timezone)}{entry.table ? ' · Masa ' + entry.table : ''}</small>
-          <p>{entry.stars && entry.stars + ' / 5 ★'} {entry.mood && moods[entry.mood]}
-            {entry.recommend != null && (entry.recommend ? ' · Tavsiye ediyor' : ' · Tavsiye etmiyor')}</p>
+          <small>{when(entry.createdAt, r.timezone)}{entry.table ? ' · ' + translate('Masa') + ' ' + entry.table : ''}</small>
+          <p>{entry.stars && entry.stars + ' / 5 ★'} {entry.mood && translate(moods[entry.mood])}
+            {entry.recommend != null && ' · ' + (entry.recommend ? translate('Tavsiye ediyor') : translate('Tavsiye etmiyor'))}</p>
           {entry.comment}
-          {entry.complaint ? <p><Link className="link" to="/panel/satis-ekrani/sikayetler">Şikâyet #{entry.complaint.number}</Link></p>
-            : convert && entry.id && <p><button type="button" disabled={busy === entry.id} onClick={() => void toComplaint(entry.id!)}>Şikâyete çevir</button></p>}
+          {entry.complaint ? <p><Link className="link" to="/panel/satis-ekrani/sikayetler">{translate('Şikâyet #{n}', { n: entry.complaint.number })}</Link></p>
+            : convert && entry.id && <p><button type="button" disabled={busy === entry.id} onClick={() => void toComplaint(entry.id!)}>{translate('Şikâyete çevir')}</button></p>}
         </article>)}
       </section>
-      <section className="card stack"><h2>Ürün ilgisi</h2><small>Çerezsiz oturumlar · Ödenen adisyonlar satış sayılır.</small>
-        {!r.products.length && <p>Bu aralıkta ürün tıklaması yok.</p>}
-        {r.products.map((p, i) => <div key={i} className="rule"><strong>{p.name}</strong>{p.category && <small> · {p.category}</small>}<p>{p.clicks != null && p.clicks + ' tıklama · '}{p.views} baktı · {p.bought} aldı · %{p.missedBp / 100} bakıp almadı</p><progress value={p.bought} max={p.views} aria-label={p.name} /></div>)}
-        <p>Ortalama çağrı yanıtı · {r.answerSeconds ?? '—'} sn</p>
+      <section className="card stack"><h2>{translate('Ürün ilgisi')}</h2><small>{translate('Çerezsiz oturumlar')} · {translate('Ödenen adisyonlar satış sayılır.')}</small>
+        {!r.products.length && <p>{translate('Bu aralıkta ürün tıklaması yok.')}</p>}
+        {r.products.map((p, i) => <div key={i} className="rule"><strong>{p.name}</strong>{p.category && <small> · {p.category}</small>}<p>{p.clicks != null && translate('{n} tıklama', { n: p.clicks }) + ' · '}{translate('{n} baktı', { n: p.views })} · {translate('{n} aldı', { n: p.bought })} · {translate('{oran} bakıp almadı', { oran: fmtPct(p.missedBp / 100, 2) })}</p><progress value={p.bought} max={p.views} aria-label={p.name} /></div>)}
+        <p>{translate('Ortalama çağrı yanıtı')} · {translate('{n} sn', { n: r.answerSeconds ?? '—' })}</p>
       </section>
-      {!!r.categories?.length && <section className="card"><h2>Kategori ilgisi</h2>
-        <table><thead><tr><th>Kategori</th><th>Tıklama</th><th>Pay</th></tr></thead><tbody>{r.categories.map(c => <tr key={c.name ?? '-'}><td>{c.name ?? 'Kategorisiz'}</td><td>{c.clicks}</td><td>%{c.shareBp / 100}</td></tr>)}</tbody></table>
+      {!!r.categories?.length && <section className="card"><h2>{translate('Kategori ilgisi')}</h2>
+        <table><thead><tr><th>{translate('Kategori')}</th><th>{translate('Tıklama')}</th><th>{translate('Pay')}</th></tr></thead><tbody>{r.categories.map(c => <tr key={c.name ?? '-'}><td>{c.name ?? translate('Kategorisiz')}</td><td>{c.clicks}</td><td>{fmtPct(c.shareBp / 100, 2)}</td></tr>)}</tbody></table>
       </section>}
-      <section className="card"><h2>Saatlik QR trafiği</h2>
-        <table><thead><tr><th>Saat</th><th>Açılış</th><th>Ürün tıklaması</th><th>Pay</th><th>Açılışta masa doluluğu</th></tr></thead><tbody>{r.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : '%' + h.shareBp / 100}</td><td>{h.occupancyBp == null ? '—' : '%' + h.occupancyBp / 100}</td></tr>)}</tbody></table>
+      <section className="card"><h2>{translate('Saatlik QR trafiği')}</h2>
+        <table><thead><tr><th>{translate('Saat')}</th><th>{translate('Açılış')}</th><th>{translate('Ürün tıklaması')}</th><th>{translate('Pay')}</th><th>{translate('Açılışta masa doluluğu')}</th></tr></thead><tbody>{r.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : fmtPct(h.shareBp / 100, 2)}</td><td>{h.occupancyBp == null ? '—' : fmtPct(h.occupancyBp / 100, 2)}</td></tr>)}</tbody></table>
       </section>
     </div>
   </div>;

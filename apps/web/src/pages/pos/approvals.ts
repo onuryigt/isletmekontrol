@@ -1,20 +1,22 @@
+import { tx } from '../../i18n';
 import { fmtMoney } from '../../lib/format';
 import type { ApprovalAction } from '../../lib/posTicketOps';
+import { type SharedText, turkishText } from './terminalLanguage';
 
 export const actions: Record<ApprovalAction, string> = {
-  TREAT: 'İkram', DISCOUNT: 'İndirim', WASTE: 'Zayi', LINE_VOID: 'Kalem iptali', TICKET_CANCEL: 'Adisyon iptali',
-  PRICE_DROP: 'Fiyat düşürme', PRICE_INCREASE: 'Fiyat artırma', PAYMENT_DELETE: 'Ödeme silme', PAYMENT_EDIT: 'Ödeme düzeltme', REOPEN: 'Yeniden açma', REFUND: 'İade', MERGE: 'Birleştirme', MOVE_LINES: 'Ürün taşıma', MOVE_TABLE: 'Masa taşıma',
+  TREAT: tx('İkram'), DISCOUNT: tx('İndirim'), WASTE: tx('Zayi'), LINE_VOID: tx('Kalem iptali'), TICKET_CANCEL: tx('Adisyon iptali'),
+  PRICE_DROP: tx('Fiyat düşürme'), PRICE_INCREASE: tx('Fiyat artırma'), PAYMENT_DELETE: tx('Ödeme silme'), PAYMENT_EDIT: tx('Ödeme düzeltme'), REOPEN: tx('Yeniden açma'), REFUND: tx('İade'), MERGE: tx('Birleştirme'), MOVE_LINES: tx('Ürün taşıma'), MOVE_TABLE: tx('Masa taşıma'),
 };
 export const states: Record<string, string> = {
-  PENDING: 'Bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', WITHDRAWN: 'Geri çekildi', CANCELED: 'İptal edildi',
-  EXPIRED: 'Süresi doldu', APPLIED: 'Uygulandı', FAILED: 'Uygulanamadı', WAITING_POS: "POS'tan iptal bekleniyor",
+  PENDING: tx('Bekliyor'), APPROVED: tx('Onaylandı'), REJECTED: tx('Reddedildi'), WITHDRAWN: tx('Geri çekildi'), CANCELED: tx('İptal edildi'),
+  EXPIRED: tx('Süresi doldu'), APPLIED: tx('Uygulandı'), FAILED: tx('Uygulanamadı'), WAITING_POS: tx("POS'tan iptal bekleniyor"),
 };
 export const failures: Record<string, string> = {
-  targets_changed: 'Adisyon değişti', receipt_closed: 'Adisyon kapandı', receipt_locked: 'Adisyon kilitli', apply_error: 'İşlem tamamlanamadı',
-  not_approver: 'Yetki yok', already_decided: 'Karar verildi', paid_amount_exceeded: 'Ödenen tutar aşılıyor', note_required: 'Not gerekli',
-  price_change_failed: 'Fiyat değişmedi', payment_removal_failed: 'Ödeme silinemedi', refund_device_failed: 'İade kaydedildi. Cihaz iadesi başarısız, ödemeyi kontrol edin.', expired: 'Süre doldu',
+  targets_changed: tx('Adisyon değişti'), receipt_closed: tx('Adisyon kapandı'), receipt_locked: tx('Adisyon kilitli'), apply_error: tx('İşlem tamamlanamadı'),
+  not_approver: tx('Yetki yok'), already_decided: tx('Karar verildi'), paid_amount_exceeded: tx('Ödenen tutar aşılıyor'), note_required: tx('Not gerekli'),
+  price_change_failed: tx('Fiyat değişmedi'), payment_removal_failed: tx('Ödeme silinemedi'), refund_device_failed: tx('İade kaydedildi. Cihaz iadesi başarısız, ödemeyi kontrol edin.'), expired: tx('Süre doldu'),
 };
-export const channels: Record<string, string> = { APP: 'Yönetici uygulaması', PANEL: 'İşletme paneli', VENUE_PANEL: 'Şube paneli', SMS_LINK: 'SMS', POS_PIN: 'Yerinde PIN', TERMINAL: 'Terminal' };
+export const channels: Record<string, string> = { APP: tx('Yönetici uygulaması'), PANEL: tx('İşletme paneli'), VENUE_PANEL: tx('Şube paneli'), SMS_LINK: tx('SMS'), POS_PIN: tx('Yerinde PIN'), TERMINAL: tx('Terminal') };
 
 interface Daily { count: number; amount: number }
 export interface RequestRow {
@@ -46,7 +48,7 @@ export interface RequestList {
   branches: { id: string; name: string; manage?: boolean; requesters?: RequesterSummary[] }[];
 }
 export type Decide = (id: string, decision: string, note: string) => Promise<void>;
-export const dailyText = (value: Daily) => value.count + ' işlem · ' + fmtMoney(value.amount);
+export const dailyText = (value: Daily, t: SharedText = turkishText) => t('{n} işlem', { n: value.count }) + ' · ' + fmtMoney(value.amount);
 
 export function waitingForVoid(r: RequestRow) {
   const payments = r.snapshot?.payments;
@@ -98,9 +100,9 @@ export function sortRequests(rows: RequestRow[], ascending: boolean, now: number
 }
 
 /** u-pano: "4 dk bekliyor" / "45 sn bekliyor"; sunucunun ölçtüğü süreye ekrandaki geçen süre eklenir. */
-export function waitText(waitedSeconds: number, elapsedMs = 0): string {
+export function waitText(waitedSeconds: number, elapsedMs = 0, t: SharedText = turkishText): string {
   const s = Math.max(0, Math.floor(waitedSeconds + elapsedMs / 1000));
-  if (s < 60) return s + ' sn bekliyor';
+  if (s < 60) return t('{s} sn bekliyor', { s });
   const m = Math.floor(s / 60);
-  return m < 60 ? m + ' dk bekliyor' : Math.floor(m / 60) + ' sa ' + (m % 60) + ' dk bekliyor';
+  return m < 60 ? t('{m} dk bekliyor', { m }) : t('{h} sa {m} dk bekliyor', { h: Math.floor(m / 60), m: m % 60 });
 }

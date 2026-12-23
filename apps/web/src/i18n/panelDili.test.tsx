@@ -1,18 +1,10 @@
-/**
- * KIRMIZI TEST (koşucu çalıştırmaz; çalıştırmak için adını
- * `panelDili.kirmizi.test.tsx` yapın).
- *
- * Hata: panel İngilizceyken /panel/satis-ekrani/onaylar sayfası Türkçe kalır.
- * src/pages/pos/ApprovalPage.tsx metinleri t() ile sarılmamıştır; dil denetimi
- * de pages/pos/ klasörünü atladığı için (scripts/i18n-lib.mjs SKIP_DIRS) bunu
- * görmez.
- */
-import { screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
+import { NoteKeyboard } from '../pages/pos/NoteKeyboard';
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import { currentLanguage } from './index';
+import { currentLanguage, LanguageDirection, setLanguage } from './index';
 
 it('İngilizce panelde onay talepleri sayfasının başlığı Türkçe kalmaz', async () => {
   const access = { ...ownerAccess(), language: 'en' };
@@ -22,4 +14,14 @@ it('İngilizce panelde onay talepleri sayfasının başlığı Türkçe kalmaz',
   await waitFor(() => expect(currentLanguage()).toBe('en'));
   expect(await screen.findByRole('button', { name: 'Open menu' })).toBeInTheDocument();
   expect(title).not.toHaveTextContent('Onay talepleri');
+});
+
+it('satış terminaliyle ortak bileşen panelde panelin dilinde, terminalde terminalin dilinde kalır', async () => {
+  const note = <NoteKeyboard label="Mutfak" value="" onChange={() => undefined}><input aria-label="Mutfak" /></NoteKeyboard>;
+  await act(() => setLanguage('fr', { remember: false }));
+  render(<LanguageDirection>{note}</LanguageDirection>);
+  expect(screen.getByRole('button', { name: 'Mutfak · Clavier à l’écran' })).toBeInTheDocument();
+  cleanup();
+  render(note);
+  expect(screen.getByRole('button', { name: 'Mutfak · Ekran klavyesi' })).toBeInTheDocument();
 });

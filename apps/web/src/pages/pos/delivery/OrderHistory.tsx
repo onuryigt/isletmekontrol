@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { errorText, Loading } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
-import { fmtMoney } from '../../../lib/format';
+import { t, tx } from '../../../i18n';
+import { fmtMoney, fmtPct } from '../../../lib/format';
 import { Detail } from './shared';
-import { carriers, payments, statuses, when, type Board, type Client, type Order } from './types';
+import { carriers, payments, statuses, panelWhen as when, type Board, type Client, type Order } from './types';
 import './order-history.css';
 
 export type CourierState = 'UNASSIGNED' | 'ASSIGNED' | 'ROAD' | 'DELIVERED' | 'NONE';
@@ -23,8 +24,8 @@ export type Period = 'today' | '7' | '30' | 'all' | 'custom';
 export interface Filters { period: Period; from: string; to: string; channels: string[]; status: string[]; courier: string[]; payment: string[]; q: string }
 
 const GROUPS = ['PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED'];
-export const courierStates: Record<string, string> = { UNASSIGNED: 'Kurye atanmamış', ASSIGNED: 'Kurye atanmış', ROAD: 'Kurye yolda', DELIVERED: 'Kurye teslim etti', NONE: 'Kurye yok' };
-const periods: [Period, string][] = [['today', 'Bugün'], ['7', 'Son 7 gün'], ['30', 'Son 30 gün'], ['all', 'Tüm zamanlar'], ['custom', 'Tarih seç']];
+export const courierStates: Record<string, string> = { UNASSIGNED: tx('Kurye atanmamış'), ASSIGNED: tx('Kurye atanmış'), ROAD: tx('Kurye yolda'), DELIVERED: tx('Kurye teslim etti'), NONE: tx('Kurye yok') };
+const periods: [Period, string][] = [['today', tx('Bugün')], ['7', tx('Son 7 gün')], ['30', tx('Son 30 gün')], ['all', tx('Tüm zamanlar')], ['custom', tx('Tarih seç')]];
 
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function emptyFilters(now = new Date()): Filters {
@@ -93,72 +94,72 @@ export function OrderHistory({ api, download }: { api: Client; download?: (query
   const labels = data?.labels ?? {};
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return <section className="stack oh" aria-labelledby="oh-heading">
-    <div className="row spread"><h2 id="oh-heading">Geçmiş siparişler</h2>
-      <button type="button" disabled={!download || !data || invalid || !data.total} onClick={() => void exportXlsx()}>Excel'e aktar</button></div>
+    <div className="row spread"><h2 id="oh-heading">{t('Geçmiş siparişler')}</h2>
+      <button type="button" disabled={!download || !data || invalid || !data.total} onClick={() => void exportXlsx()}>{t('Excel\'e aktar')}</button></div>
     {exportError && <p role="alert">{exportError}</p>}
     <div className="card stack oh-filters">
       <form className="row" role="search" onSubmit={submit}>
-        <label className="oh-search">Ara <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Sipariş no, müşteri adı ya da telefonun son 4 hanesi" /></label>
-        <button type="submit">Ara</button>
+        <label className="oh-search">{t('Ara')} <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('Sipariş no, müşteri adı ya da telefonun son 4 hanesi')} /></label>
+        <button type="submit">{t('Ara')}</button>
       </form>
-      <div className="oh-chips" role="group" aria-label="Tarih">
-        <span className="oh-chips__label">Tarih</span>
-        {periods.map(([key, text]) => <button type="button" key={key} className="oh-chip" aria-pressed={filters.period === key} onClick={() => update({ period: key })}>{text}</button>)}
+      <div className="oh-chips" role="group" aria-label={t('Tarih')}>
+        <span className="oh-chips__label">{t('Tarih')}</span>
+        {periods.map(([key, text]) => <button type="button" key={key} className="oh-chip" aria-pressed={filters.period === key} onClick={() => update({ period: key })}>{t(text)}</button>)}
       </div>
       {filters.period === 'custom' && <div className="row">
-        <label>Başlangıç <input type="date" value={filters.from} max={filters.to} onChange={e => update({ from: e.target.value })} /></label>
-        <label>Bitiş <input type="date" value={filters.to} min={filters.from} onChange={e => update({ to: e.target.value })} /></label>
-        {invalid && <p role="alert">Başlangıç bitişten sonra olamaz.</p>}
+        <label>{t('Başlangıç')} <input type="date" value={filters.from} max={filters.to} onChange={e => update({ from: e.target.value })} /></label>
+        <label>{t('Bitiş')} <input type="date" value={filters.to} min={filters.from} onChange={e => update({ to: e.target.value })} /></label>
+        {invalid && <p role="alert">{t('Başlangıç bitişten sonra olamaz.')}</p>}
       </div>}
-      {!!data?.channels.length && <Chips label="Kanal" options={data.channels.map(c => [c, labels[c] ?? c])} value={filters.channels} onChange={channels => update({ channels })} />}
-      <Chips label="Durum" options={GROUPS.map(g => [g, statuses[g]])} value={filters.status} onChange={status => update({ status })} />
-      <Chips label="Kurye" options={(['UNASSIGNED', 'ASSIGNED', 'ROAD', 'DELIVERED'] as const).map(k => [k, courierStates[k]])} value={filters.courier} onChange={courier => update({ courier })} />
-      <Chips label="Ödeme" options={Object.entries(payments)} value={filters.payment} onChange={payment => update({ payment })} />
-      {activeCount(filters) > 0 && <div className="row"><button type="button" className="link" onClick={clearAll}>Tümünü temizle ({activeCount(filters)})</button></div>}
+      {!!data?.channels.length && <Chips label={t('Kanal')} options={data.channels.map(c => [c, t(labels[c] ?? c)])} value={filters.channels} onChange={channels => update({ channels })} />}
+      <Chips label={t('Durum')} options={GROUPS.map(g => [g, t(statuses[g])])} value={filters.status} onChange={status => update({ status })} />
+      <Chips label={t('Kurye')} options={(['UNASSIGNED', 'ASSIGNED', 'ROAD', 'DELIVERED'] as const).map(k => [k, t(courierStates[k])])} value={filters.courier} onChange={courier => update({ courier })} />
+      <Chips label={t('Ödeme')} options={Object.entries(payments).map(([k, v]) => [k, t(v)])} value={filters.payment} onChange={payment => update({ payment })} />
+      {activeCount(filters) > 0 && <div className="row"><button type="button" className="link" onClick={clearAll}>{t('Tümünü temizle')} ({activeCount(filters)})</button></div>}
     </div>
 
-    {state.error && <div className="card warn" role="alert">{state.error} <button type="button" onClick={() => void load()}>Yeniden dene</button></div>}
-    {loading && !data && <Loading label="Siparişler yükleniyor" />}
-    {loading && data && <p role="status">Yükleniyor…</p>}
+    {state.error && <div className="card warn" role="alert">{state.error} <button type="button" onClick={() => void load()}>{t('Yeniden dene')}</button></div>}
+    {loading && !data && <Loading label={t('Siparişler yükleniyor')} />}
+    {loading && data && <p role="status">{t('Yükleniyor…')}</p>}
 
     {data && <>
-      <div className="grid oh-stats" aria-label="Geçmiş sipariş özeti">
-        <div className="card">Sipariş<p className="amount">{data.stats.count}</p><small>{data.range ? `${data.range.from} – ${data.range.to}` : 'Tüm zamanlar'}</small></div>
-        <div className="card">Ciro<p className="amount">{fmtMoney(data.stats.revenue)}</p><small>{data.stats.delivered} teslim edilen</small></div>
-        <div className="card">Ortalama sepet<p className="amount">{data.stats.averageBasket == null ? '—' : fmtMoney(data.stats.averageBasket)}</p><small>Teslim edilenlerden</small></div>
-        <div className="card">İptal oranı<p className="amount">%{data.stats.cancelBp / 100}</p><small>{data.stats.cancelled} iptal ya da ret</small></div>
+      <div className="grid oh-stats" aria-label={t('Geçmiş sipariş özeti')}>
+        <div className="card">{t('Sipariş')}<p className="amount">{data.stats.count}</p><small>{data.range ? `${data.range.from} – ${data.range.to}` : t('Tüm zamanlar')}</small></div>
+        <div className="card">{t('Ciro')}<p className="amount">{fmtMoney(data.stats.revenue)}</p><small>{t('{n} teslim edilen', { n: data.stats.delivered })}</small></div>
+        <div className="card">{t('Ortalama sepet')}<p className="amount">{data.stats.averageBasket == null ? '—' : fmtMoney(data.stats.averageBasket)}</p><small>{t('Teslim edilenlerden')}</small></div>
+        <div className="card">{t('İptal oranı')}<p className="amount">{fmtPct(data.stats.cancelBp / 100, 2)}</p><small>{t('{n} iptal ya da ret', { n: data.stats.cancelled })}</small></div>
       </div>
-      {data.stats.count > 0 && <details className="card"><summary>Kanal, durum ve ödeme dağılımı</summary>
+      {data.stats.count > 0 && <details className="card"><summary>{t('Kanal, durum ve ödeme dağılımı')}</summary>
         <div className="grid">
-          {([['Kanala göre', data.stats.byChannel, (k: string) => labels[k] ?? k], ['Duruma göre', data.stats.byStatus, (k: string) => statuses[k] ?? k], ['Ödemeye göre', data.stats.byPayment, (k: string) => payments[k] ?? k]] as const).map(([title, rows, name]) =>
-            <table key={title}><caption>{title}</caption><thead><tr><th>{title.split(' ')[0]}</th><th>Adet</th><th>Ciro</th></tr></thead>
-              <tbody>{rows.map(r => <tr key={r.key}><td>{name(r.key)}</td><td>{r.count}</td><td>{fmtMoney(r.revenue)}</td></tr>)}</tbody></table>)}
+          {([[t('Kanala göre'), t('Kanal'), data.stats.byChannel, labels], [t('Duruma göre'), t('Durum'), data.stats.byStatus, statuses], [t('Ödemeye göre'), t('Ödeme'), data.stats.byPayment, payments]] as const).map(([title, head, rows, names]) =>
+            <table key={title}><caption>{title}</caption><thead><tr><th>{head}</th><th>{t('Adet')}</th><th>{t('Ciro')}</th></tr></thead>
+              <tbody>{rows.map(r => <tr key={r.key}><td>{t(names[r.key] ?? r.key)}</td><td>{r.count}</td><td>{fmtMoney(r.revenue)}</td></tr>)}</tbody></table>)}
         </div>
       </details>}
       <div className="oh-layout">
         <div className="stack">
-          {!data.orders.length && <p className="card">{activeCount(filters) ? 'Bu süzgeçlere uyan sipariş yok. Süzgeçleri gevşetin ya da temizleyin.' : 'Bu aralıkta paket sipariş yok.'}</p>}
-          {!!data.orders.length && <ul className="oh-list" aria-label="Geçmiş sipariş listesi">
+          {!data.orders.length && <p className="card">{activeCount(filters) ? t('Bu süzgeçlere uyan sipariş yok. Süzgeçleri gevşetin ya da temizleyin.') : t('Bu aralıkta paket sipariş yok.')}</p>}
+          {!!data.orders.length && <ul className="oh-list" aria-label={t('Geçmiş sipariş listesi')}>
             {data.orders.map(o => <li key={o.id}>
-              <button type="button" className={'oh-row' + (o.group === 'CANCELLED' ? ' oh-row--cancelled' : '')} aria-pressed={selected === o.id} aria-label={`Sipariş ${o.number}, ${labels[o.channel] ?? o.channel}, ${statuses[o.status] ?? o.status}, ${fmtMoney(o.total)}`} onClick={() => setSelected(o.id)}>
-                <span className="oh-row__main"><strong>#{o.number}</strong> · {labels[o.channel] ?? o.channel}{o.externalId ? ' · ' + o.externalId : ''}</span>
+              <button type="button" className={'oh-row' + (o.group === 'CANCELLED' ? ' oh-row--cancelled' : '')} aria-pressed={selected === o.id} aria-label={`${t('Sipariş {n}', { n: o.number })}, ${t(labels[o.channel] ?? o.channel)}, ${t(statuses[o.status] ?? o.status)}, ${fmtMoney(o.total)}`} onClick={() => setSelected(o.id)}>
+                <span className="oh-row__main"><strong>#{o.number}</strong> · {t(labels[o.channel] ?? o.channel)}{o.externalId ? ' · ' + o.externalId : ''}</span>
                 <span className="oh-row__when">{when(o.createdAt, data.timezone)}</span>
-                <span className="oh-row__status"><span className="tag">{statuses[o.status] ?? o.status}</span> {o.courierState !== 'NONE' && courierStates[o.courierState]}{o.courierName ? ' · ' + o.courierName : ''}</span>
-                <span className="oh-row__pay">{payments[o.paymentChannel] ?? o.paymentChannel}</span>
+                <span className="oh-row__status"><span className="tag">{t(statuses[o.status] ?? o.status)}</span> {o.courierState !== 'NONE' && t(courierStates[o.courierState])}{o.courierName ? ' · ' + o.courierName : ''}</span>
+                <span className="oh-row__pay">{t(payments[o.paymentChannel] ?? o.paymentChannel)}</span>
                 <span className="oh-row__total amount">{fmtMoney(o.total)}</span>
                 {o.name && <span className="oh-row__name">{o.name}</span>}
               </button>
             </li>)}
           </ul>}
-          {data.total > data.pageSize && <nav className="row" aria-label="Sayfalar">
-            <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>Önceki</button>
-            <span>{page + 1} / {pages} · {data.total} sipariş</span>
-            <button type="button" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Sonraki</button>
+          {data.total > data.pageSize && <nav className="row" aria-label={t('Sayfalar')}>
+            <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>{t('Önceki')}</button>
+            <span>{page + 1} / {pages} · {t('{n} sipariş', { n: data.total })}</span>
+            <button type="button" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>{t('Sonraki')}</button>
           </nav>}
         </div>
         <div className="card stack oh-detail">{selected
           ? <OrderDetail key={selected} api={api} id={selected} page={data} onChanged={() => void load()} />
-          : <p>Ayrıntılar için listeden sipariş seçin.</p>}</div>
+          : <p>{t('Ayrıntılar için listeden sipariş seçin.')}</p>}</div>
       </div>
     </>}
   </section>;
@@ -176,7 +177,7 @@ function OrderDetail({ api, id, page, onChanged }: { api: Client; id: string; pa
     catch (e) { setError(errorText(e)); }
   }, [api, id]);
   useEffect(() => { void read(); }, [read]);
-  if (!o) return error ? <div role="alert">{error} <button type="button" onClick={() => void read()}>Yeniden dene</button></div> : <Loading label="Sipariş yükleniyor" rows={2} />;
+  if (!o) return error ? <div role="alert">{error} <button type="button" onClick={() => void read()}>{t('Yeniden dene')}</button></div> : <Loading label={t('Sipariş yükleniyor')} rows={2} />;
   const board = { labels: page.labels, timezone: page.timezone, branch: page.branch, couriers: o.shift ? [{ id: o.shift.id, name: o.shift.name }] : [] } as unknown as Board;
   async function fix(e: FormEvent) {
     e.preventDefault();
@@ -184,7 +185,7 @@ function OrderDetail({ api, id, page, onChanged }: { api: Client; id: string; pa
     setBusy(true); setNotice(''); setError('');
     try {
       await api.post('/history/' + id + '/payment', { paymentChannel: method, ...(reason.trim() ? { reason: reason.trim() } : {}) });
-      setNotice('Ödeme yöntemi ' + payments[method] + ' olarak düzeltildi.');
+      setNotice(t('Ödeme yöntemi {ad} olarak düzeltildi.', { ad: t(payments[method]) }));
       setMethod(''); setReason('');
       await read(); onChanged();
     } catch (err) { setError(errorText(err)); }
@@ -192,17 +193,17 @@ function OrderDetail({ api, id, page, onChanged }: { api: Client; id: string; pa
   }
   return <>
     <Detail o={o} b={board} />
-    <p className="hint">Oluşturma {when(o.createdAt, page.timezone)}{o.completedAt ? ' · Kapanış ' + when(o.completedAt, page.timezone) : ''} · {courierStates[o.courierState]}{o.courier ? ' · ' + (carriers[o.courier] ?? o.courier) : ''}</p>
+    <p className="hint">{t('Oluşturma')} {when(o.createdAt, page.timezone)}{o.completedAt ? ' · ' + t('Kapanış') + ' ' + when(o.completedAt, page.timezone) : ''} · {t(courierStates[o.courierState])}{o.courier ? ' · ' + t(carriers[o.courier] ?? o.courier) : ''}</p>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {o.canFixPayment && <form className="stack oh-fix" onSubmit={e => void fix(e)} aria-labelledby={'oh-fix-' + id}>
-      <h3 id={'oh-fix-' + id}>Ödeme atama</h3>
-      <p className="hint">Teslimde yanlış seçilen ödeme yöntemini düzeltin. Adisyon, satış kaydı ve açık kurye vardiyasının nakit toplamı birlikte güncellenir; işlem denetim kaydına yazılır. Kasa kapanışı onaylanmış günde düzeltme yapılamaz.</p>
-      <label>Doğru ödeme yöntemi <select value={method} onChange={e => setMethod(e.target.value)} required>
-        <option value="">Seçin</option>
-        {Object.entries(payments).filter(([k]) => k !== o.paymentChannel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      <h3 id={'oh-fix-' + id}>{t('Ödeme atama')}</h3>
+      <p className="hint">{t('Teslimde yanlış seçilen ödeme yöntemini düzeltin. Adisyon, satış kaydı ve açık kurye vardiyasının nakit toplamı birlikte güncellenir; işlem denetim kaydına yazılır. Kasa kapanışı onaylanmış günde düzeltme yapılamaz.')}</p>
+      <label>{t('Doğru ödeme yöntemi')} <select value={method} onChange={e => setMethod(e.target.value)} required>
+        <option value="">{t('Seçin')}</option>
+        {Object.entries(payments).filter(([k]) => k !== o.paymentChannel).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
       </select></label>
-      <label>Gerekçe (isteğe bağlı) <input value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></label>
-      <button type="submit" disabled={!method || busy}>{busy ? 'Kaydediliyor…' : 'Ödemeyi düzelt'}</button>
+      <label>{t('Gerekçe (isteğe bağlı)')} <input value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></label>
+      <button type="submit" disabled={!method || busy}>{busy ? t('Kaydediliyor…') : t('Ödemeyi düzelt')}</button>
     </form>}
   </>;
 }

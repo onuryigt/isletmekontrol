@@ -6,18 +6,19 @@
 import { Button, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 
 import { ResponsiveTable } from '../../components/ResponsiveTable';
-import { fmtMoney } from '../../lib/format';
+import { t } from '../../i18n';
+import { fmtMoney, fmtPct } from '../../lib/format';
 import type { RequesterSummary } from './approvals';
 
-const rate = (r: RequesterSummary) => (r.approvalRate == null ? '—' : `%${r.approvalRate}`);
+const rate = (r: RequesterSummary) => (r.approvalRate == null ? '—' : fmtPct(r.approvalRate));
 
 export function RequesterTable({ rows, selected, onSelect }: { rows: RequesterSummary[]; selected?: string; onSelect(id: string | null): void }) {
-  const label = 'Talep edene göre özet';
+  const label = t('Talep edene göre özet');
   const toggle = (id: string) => onSelect(selected === id ? null : id);
   return (
     <section aria-label={label}>
       <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700, mb: 1 }}>
-        Talep edene göre
+        {t('Talep edene göre')}
       </Typography>
       <ResponsiveTable
         label={label}
@@ -26,13 +27,13 @@ export function RequesterTable({ rows, selected, onSelect }: { rows: RequesterSu
         card={(r) => ({
           title: r.name,
           amount: fmtMoney(r.amount),
-          amountLabel: 'Toplam tutar',
+          amountLabel: t('Toplam tutar'),
           fields: [
-            { label: 'Talep', value: r.total },
-            { label: 'Onaylanan', value: r.approved },
-            { label: 'Reddedilen', value: r.rejected },
-            { label: 'Süresi dolan', value: r.expired },
-            { label: 'Onay oranı', value: rate(r) },
+            { label: t('Talep'), value: r.total },
+            { label: t('Onaylanan'), value: r.approved },
+            { label: t('Reddedilen'), value: r.rejected },
+            { label: t('Süresi dolan'), value: r.expired },
+            { label: t('Onay oranı'), value: rate(r) },
           ],
           onOpen: () => toggle(r.requesterId),
         })}
@@ -40,13 +41,13 @@ export function RequesterTable({ rows, selected, onSelect }: { rows: RequesterSu
         <Table size="small" aria-label={label}>
           <TableHead>
             <TableRow>
-              <TableCell>Talep eden</TableCell>
-              <TableCell align="right">Talep</TableCell>
-              <TableCell align="right">Onaylanan</TableCell>
-              <TableCell align="right">Reddedilen</TableCell>
-              <TableCell align="right">Süresi dolan</TableCell>
-              <TableCell align="right">Onay oranı</TableCell>
-              <TableCell align="right">Toplam tutar</TableCell>
+              <TableCell>{t('Talep eden')}</TableCell>
+              <TableCell align="right">{t('Talep')}</TableCell>
+              <TableCell align="right">{t('Onaylanan')}</TableCell>
+              <TableCell align="right">{t('Reddedilen')}</TableCell>
+              <TableCell align="right">{t('Süresi dolan')}</TableCell>
+              <TableCell align="right">{t('Onay oranı')}</TableCell>
+              <TableCell align="right">{t('Toplam tutar')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
