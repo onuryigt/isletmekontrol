@@ -108,6 +108,11 @@ class Ortam:
         self.yedek = self.yol('/var/backups/roofpos-nginx')
         self.sertifika = self.yol('/etc/letsencrypt')
         self.sayfa = self.yol('/srv/roofpos-status')
+        self.olcen = self.yol('/etc/systemd/system/roofpos-durum.timer')  # deneme/durum.py kurulu
+
+    def sayfa_baskasinin(self, yol):
+        """Durum sayfasını ölçüm betiği üretiyorsa ona dokunulmaz: ne eskisi yazılır ne silinir."""
+        return Path(yol) == self.sayfa / 'index.html' and self.olcen.exists() and Path(yol).is_file()
 
     def yol(self, y):
         return self.kok / y.lstrip('/') if self.kok else Path(y)
@@ -359,7 +364,7 @@ def dosyalar(o, kipler, hazir, alti, hedef):
         return {}
     y = {o.nginx / 'roofpos' / ad: (IMZA + (BURASI / 'nginx' / ad).read_text()).encode() for ad in ORTAK}
     y |= {hedef / SITE[kip]: site_metni(o, kip, hazir, alti).encode() for kip in kipler}
-    if 'alt' in kipler:
+    if 'alt' in kipler and not o.sayfa_baskasinin(o.sayfa / 'index.html'):
         y[o.sayfa / 'index.html'] = (BURASI / 'status/index.html').read_bytes()
     return y
 
@@ -668,6 +673,8 @@ class Kurulum:
             adaylar |= {str(klasor / a) for a in SITE.values()}
         for yol in sorted(adaylar | set(d['dosyalar'])):
             p = Path(yol)
+            if self.o.sayfa_baskasinin(p):
+                continue
             if p.is_symlink() or p.exists():
                 if p.is_symlink() or not p.is_file() or d['dosyalar'].get(yol) != ozet(p.read_bytes()):
                     kotu.append(yol)
@@ -829,8 +836,12 @@ class Kurulum:
                 raise
         if not geri:
             yeni = dosyalar(o, kipler, hazir, self.alti(y), self.klasor)
-        silinen = [p for p in d['dosyalar'] if Path(p) not in yeni]
+        if geri:
+            yeni = {p: v for p, v in yeni.items() if not o.sayfa_baskasinin(p)}
+        silinen = [p for p in d['dosyalar'] if Path(p) not in yeni and not o.sayfa_baskasinin(p)]
         ozetler = {str(p): ozet(v) for p, v in yeni.items()}
+        if kipler:  # ölçüm betiği kaldırılınca geri konan eski sayfa yine bizim sayılsın
+            ozetler |= {p: h for p, h in d['dosyalar'].items() if o.sayfa_baskasinin(p)}
         if not silinen and ozetler == d['dosyalar'] and not d.get('bekleyen') and all(p.is_file() for p in yeni):
             return False
         sahne = self.sahnede_dene(yeni, silinen)
