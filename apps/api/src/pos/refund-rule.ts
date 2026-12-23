@@ -49,3 +49,23 @@ export async function assertRefundRuleKept(tx: Tx, access: Access, businessId: s
     if (loosens(resolveRule(rows, 'REFUND', id, own), resolveRule(next, 'REFUND', id, change.overrides ?? own))) throw refundRuleOwnerOnly();
   }
 }
+
+/**
+ * İade onayı veren kişinin PIN'ini yalnız kendisi ya da hesap sahibi belirler.
+ * Yoksa müdür başka onaycıya PIN yazıp kendi iadesini onun adına onaylar.
+ * İkinci onay ya da kişinin şubelerindeki iade kuralı kapalıysa bugünkü gibidir.
+ */
+export async function assertApproverPinKept(tx: Tx, access: Access, target: Access, branches: { id: string; businessId: string }[]) {
+  if (access.isOwner || access.membershipId === target.membershipId) return;
+  const at = branches.filter((b) => target.coversBranch('POS_APPROVE', b) && target.coversBranch('POS_REFUND', b));
+  if (!at.length) return;
+  const businesses = [...new Set(at.map((b) => b.businessId))];
+  const [off, rows, remote] = await Promise.all([
+    tx.posOpsPolicy.findMany({ where: { businessId: { in: businesses }, refundSecondApproval: false }, select: { businessId: true } }),
+    tx.posApprovalRule.findMany({ where: { businessId: { in: businesses }, action: 'REFUND' }, select: { businessId: true, action: true, branchId: true, enabled: true, threshold: true } }),
+    tx.posRemotePolicy.findMany({ where: { branchId: { in: at.map((b) => b.id) } }, select: { branchId: true, settings: true } }),
+  ]);
+  const own = new Map(remote.map((p) => [p.branchId, (p.settings as unknown as RemotePolicyDto).rules]));
+  const bound = at.some((b) => !off.some((o) => o.businessId === b.businessId) && resolveRule(rows.filter((r) => r.businessId === b.businessId), 'REFUND', b.id, own.get(b.id))?.enabled);
+  if (bound) throw new ForbiddenException({ statusCode: 403, code: 'POS_APPROVER_PIN_OWNER', message: tmsg("Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.") });
+}

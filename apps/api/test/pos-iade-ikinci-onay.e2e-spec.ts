@@ -149,4 +149,26 @@ describe('iadede ikinci onay', () => {
     const open = await k.ticketWith(k.M(), [[k.items.buyuk, 1]]);
     await cmd(k.M(), open, { type: 'TREAT', lineId: open.lines[0].id, reason: 'İşletme ikramı' });
   });
+
+  it('müdür iade onayı verenin PIN\'ini belirleyip onun adına onaylayamaz; kendi PIN\'i, kasiyerinki ve sahibin yetkisi değişmez', async () => {
+    const pin = (p: { token: string }, membershipId: string, value: string) => k.kit.api(p).put(`/pos/staff/${membershipId}/pin`).send({ pin: value });
+    await put(k.A, rule(40_000)).expect(200);
+    for (const [who, target] of [[k.manager, ownerId], [boss, ownerId], [k.manager, boss.membershipId], [boss, k.manager.membershipId]] as const) {
+      expect((await pin(who, target, '4682').expect(403)).body.code).toBe('POS_APPROVER_PIN_OWNER');
+    }
+    const t = await paid([[k.items.buyuk, 1]]);
+    expect((await cmd(k.M(), t, { ...REFUND, approval: { membershipId: ownerId, pin: '4682' } }, 403)).code).toBe('POS_APPROVER_PIN_INVALID');
+    // PIN kaldırılıp yeniden belirlenerek de aşılamaz.
+    await k.kit.api(k.manager).delete(`/pos/staff/${ownerId}/pin`).expect(200);
+    await pin(k.manager, ownerId, '4682').expect(403);
+    await pin(k.A, ownerId, '7531').expect(200);
+    const waiter = await k.kit.invite('Personel', [{ branchId: k.A.branchId }], 'Ece Kasa');
+    await pin(k.manager, waiter.membershipId, '1597').expect(200);
+    await pin(boss, boss.membershipId, '9753').expect(200);
+    // Kural kapalıyken ya da ikinci onay kapalıyken eskisi gibi.
+    await put(k.A, rule(40_000, false)).expect(200);
+    await pin(k.manager, boss.membershipId, '9753').expect(200);
+    await put(k.A, { ...rule(40_000), refundSecondApproval: false }).expect(200);
+    await pin(k.manager, boss.membershipId, '9753').expect(200);
+  });
 });

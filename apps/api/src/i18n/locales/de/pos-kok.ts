@@ -910,6 +910,7 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Sie können maximal {REPLAY_MAX_OPS} Vorgänge auf einmal senden.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Nur der Kontoinhaber kann die Freigabe von Erstattungen lockern oder ausschalten.",
+  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Diese Person gibt Erstattungen frei. Nur sie selbst oder der Kontoinhaber kann ihre PIN festlegen.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Die zweite Freigabe bei Erstattungen gilt für den ganzen Betrieb und kann nicht pro Filiale gewählt werden.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "Die Erstattung braucht eine Freigabe, aber es gibt keine freigebende Person mit PIN. Der Kontoinhaber kann diese Erstattung vornehmen.",
 };

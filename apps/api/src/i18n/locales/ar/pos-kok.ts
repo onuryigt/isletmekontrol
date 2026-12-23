@@ -933,6 +933,7 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "يمكن إرسال {REPLAY_MAX_OPS} عملية كحد أقصى في المرة الواحدة.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "يمكن أن يحتوي سجل المزامنة على {SYNC_DETAIL_MAX} إدخالًا كحد أقصى.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "لا يمكن تخفيف موافقة المرتجع أو إيقافها إلا لصاحب الحساب.",
+  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "هذا الشخص يوافق على المرتجعات. لا يمكن تعيين رمز PIN الخاص به إلا له أو لصاحب الحساب.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "الموافقة الثانية على المرتجع إعداد على مستوى المنشأة؛ لا يمكن تحديدها لفرع بعينه.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "المرتجع يحتاج إلى موافقة، لكن لا يوجد معتمِد لديه رمز PIN. يمكن لصاحب الحساب إجراء هذا المرتجع.",
 };
