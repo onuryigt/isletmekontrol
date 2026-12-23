@@ -101,6 +101,19 @@ describe('rapor2 grafikler', () => {
     expect(screen.getByRole('group', { name: 'Net ciro grafiğini indir' })).toBeInTheDocument();
   });
 
+  it('Şube satış adetleri raporu şube başına sütun grafiği çizer; sütunun üstünde şube ve adet yazar', async () => {
+    page('branch-sell-counts', ['range', 'measure'], { chart: { kind: 'number', labels: ['Merkez', 'Kadıköy'], series: [{ name: 'Adet', values: [15, 5] }] } });
+    expect(await screen.findByRole('heading', { name: /Adet · Toplam 20/ })).toBeInTheDocument();
+    const svg = screen.getByRole('img', { name: /^Adet/ });
+    expect(within(svg).getByText('Merkez')).toBeInTheDocument();
+    expect(within(svg).getByText('Kadıköy')).toBeInTheDocument();
+    const heights = [...svg.querySelectorAll('path')].map((p) => { const [, bottom, top] = /V?M[\d.]+,([\d.]+) V([\d.]+)/.exec(p.getAttribute('d')!)!; return Number(bottom) - Number(top); });
+    expect(heights).toHaveLength(2);
+    expect(heights[0]).toBeGreaterThan(heights[1]);
+    await userEvent.hover(screen.getByTestId('bar-1'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Kadıköy5');
+  });
+
   it('dosya adı Türkçe harfleri sadeleştirir', () => {
     expect(chartFileName('Günlük şube cirosu')).toBe('gunluk-sube-cirosu');
   });

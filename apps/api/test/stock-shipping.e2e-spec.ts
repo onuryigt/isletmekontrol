@@ -9,6 +9,7 @@ import { INestApplication } from '@nestjs/common';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { Client } from 'pg';
 import request from 'supertest';
 
@@ -255,6 +256,21 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
       await api(kmgr).post('/stock/product-requests/merge').send({ ids: [r2, r1] }).expect(409);
     });
 
+    it('satır notu saklanır: talebi açan da tedarik eden de okur; düzenlemede değişir, birleşmede kaybolmaz', async () => {
+      const make = async (note: string) =>
+        (await api(kmgr).post('/stock/product-requests').send({ warehouseId: kadikoyDepo, supplyWarehouseId: merkezDepo, lines: [{ productId: un, quantity: 1, unitId: unit.kg, note }, { productId: sut, quantity: 1, unitId: unit.lt }] }).expect(201)).body.id as string;
+      const notesOf = async (who: Person, id: string) => Object.fromEntries((await api(who).get(`/stock/product-requests/${id}`).expect(200)).body.lines.map((l: any) => [l.productId, l.note]));
+      const a = await make('  Tam buğday olsun ');
+      expect(await notesOf(kmgr, a)).toEqual({ [un]: 'Tam buğday olsun', [sut]: null });
+      expect(await notesOf(bm, a)).toEqual({ [un]: 'Tam buğday olsun', [sut]: null });
+      await api(kmgr).put(`/stock/product-requests/${a}`).send({ lines: [{ productId: un, quantity: 1, unitId: unit.kg, note: 'Beyaz un' }, { productId: sut, quantity: 1, unitId: unit.lt }] }).expect(200);
+      expect((await notesOf(bm, a))[un]).toBe('Beyaz un');
+      const b = await make('Küçük paket');
+      await api(kmgr).post('/stock/product-requests/merge').send({ ids: [a, b] }).expect(200);
+      expect((await notesOf(bm, a))[un]).toBe('Beyaz un · Küçük paket');
+      await api(kmgr).post(`/stock/product-requests/${a}/cancel`).send({}).expect(200);
+    });
+
     it('tedarik eden onaylar (miktarı düşürerek), kararı geri alır, yeniden onaylar', async () => {
       const d = await api(bm).get(`/stock/product-requests/${r1}`).expect(200);
       expect(d.body.can).toMatchObject({ approve: true, edit: false });
@@ -322,6 +338,23 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
       const csv = await api(bm).get('/stock/product-requests/export').query({ format: 'csv' }).expect(200);
       expect(csv.text).toContain('Talep no');
       expect(csv.text).toContain('TLP-');
+    });
+
+    it('talep listesi Excel olarak iner: başlıklar, ürün ve sayı hücreleri', async () => {
+      const file = await api(bm).get('/stock/product-requests/export').query({ format: 'xlsx', status: 'RECEIVED' }).buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      }).expect(200);
+      expect(file.headers['content-type']).toContain('spreadsheetml');
+      expect(file.headers['content-disposition']).toContain('.xlsx');
+      const sheet = Buffer.from(unzipSync(new Uint8Array(file.body as Buffer))['xl/worksheets/sheet1.xml']).toString('utf8');
+      // Boş hücre yazılmaz; sütun harfiyle okunur (C5 → C).
+      const rows = [...sheet.matchAll(/<row[^>]*>(.*?)<\/row>/gs)].map((r) => Object.fromEntries([...r[1].matchAll(/<c r="([A-Z]+)\d+"[^>]*>(.*?)<\/c>/gs)].map((c) => [c[1], c[2].replace(/<[^>]+>/g, '')])));
+      const head = rows.find((r) => Object.values(r).includes('Talep no'))!;
+      const cell = (r: Record<string, string>, name: string) => r[Object.keys(head).find((k) => head[k] === name)!];
+      const qty = rows.filter((r) => cell(r, 'Talep no')?.startsWith('TLP-')).map((r) => [cell(r, 'Ürün'), cell(r, 'İstenen'), cell(r, 'Birim')].join(' ')).sort();
+      expect(qty).toEqual(['Süt 4 lt', 'Un 1 kg', 'Un 3000 g', 'Un 5 kg']);
     });
 
     it('başka hesap talebi göremez', async () => {

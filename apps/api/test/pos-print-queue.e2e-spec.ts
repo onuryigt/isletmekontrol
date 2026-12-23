@@ -470,6 +470,21 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
     });
   });
 
+  it('yazıcıya mesaj ayarı: kapatılınca terminal kapalı görür ve mesaj 400 ile durur; açılınca yeniden basılır', async () => {
+    const p = await createPrinter(S.admin(), { branchId: S.A.branchId, name: 'Mesaj ayarı', connection: 'CLOUD' });
+    const set = (printerMessages: boolean) => S.admin().put('/pos/print-settings').send({ businessId: S.A.businessId, values: { printerMessages } }).expect(200);
+    const shown = async () => (await S.T().get('/pos/print/status').expect(200)).body.printerMessages;
+    const message = { kind: 'MESSAGE', printerId: p.id, message: 'Masa 5 acil' };
+    expect(await shown()).toBe(true);
+    await set(false);
+    expect(await shown()).toBe(false);
+    expect((await request(message, 400)).code).toBe('POS_MESSAGE_DISABLED');
+    await set(true);
+    expect(await shown()).toBe(true);
+    const ok = await request(message);
+    expect((await settled(ok.jobs[0].id, (x) => x.status === 'PRINTED')).content).toContain('MASA 5 ACİL');
+  });
+
   it('mutfak fişini yeniden bas: "TEKRAR" bandıyla yeni iş; mutfak fişi yoksa 400; hesap fişi için varsayılan yazıcı gerekir', async () => {
     const p = await createPrinter(S.admin(), {
       branchId: S.A.branchId,

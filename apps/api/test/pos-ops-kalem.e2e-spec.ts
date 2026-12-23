@@ -103,7 +103,7 @@ describe('POS-4b kalem işlemleri', () => {
     await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
     cash = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((m: any) => m.kind === 'CASH');
     const area = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Salon' }).expect(201)).body;
-    const saved = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: Array.from({ length: 12 }, (_, i) => tbl(`M${i + 1}`, i % 10, Math.floor(i / 10))), fixtures: [] }).expect(200)).body;
+    const saved = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: Array.from({ length: 14 }, (_, i) => tbl(`M${i + 1}`, i % 10, Math.floor(i / 10))), fixtures: [] }).expect(200)).body;
     tables = Object.fromEntries(saved.tables.map((t: any) => [t.name, t.id]));
     deviceToken = (await pairedTerminal(A, A.branchId, 'Kasa')).deviceToken;
     sW = await login(deviceToken, waiter.membershipId, '1357');
@@ -359,6 +359,17 @@ describe('POS-4b kalem işlemleri', () => {
     expect((await cmd(M(), q, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' }, 400)).code).toBe('POS_GUEST_COUNT_REQUIRED');
     q = (await cmd(M(), q, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY', guestCount: 2 })).ticket;
     expect(q).toMatchObject({ guestCount: 2, serviceChargeTotal: 2_000, total: 4_000 });
+    await policy({});
+  });
+
+  it('otomatik servis yalnız seçilen satış türüne eklenir: masa seçiliyken hızlı satışa, gel-al seçiliyken masaya eklenmez', async () => {
+    const auto = (types: string[]) => policy({ serviceChargeType: 'PERCENT', serviceChargeValue: 1_000, serviceChargeAuto: true, serviceChargeOrderTypes: types });
+    await auto(['DINE_IN']);
+    expect(await openTable(L(), 'M13', [[kebapId, 1]], 2)).toMatchObject({ orderType: 'DINE_IN', serviceChargeTotal: 3_000, total: 33_000 });
+    expect(await quick(L(), [[kebapId, 1]])).toMatchObject({ orderType: 'TAKEAWAY', serviceCharge: null, serviceChargeTotal: 0, total: 30_000 });
+    await auto(['TAKEAWAY']);
+    expect(await openTable(L(), 'M14', [[kebapId, 1]], 2)).toMatchObject({ orderType: 'DINE_IN', serviceCharge: null, serviceChargeTotal: 0, total: 30_000 });
+    expect(await quick(L(), [[kebapId, 1]])).toMatchObject({ orderType: 'TAKEAWAY', serviceChargeTotal: 3_000, total: 33_000 });
     await policy({});
   });
 
