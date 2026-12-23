@@ -3,13 +3,13 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SalePackage } from '../../lib/pos';
 import { confirmLegacyMenu, reviewLegacyMenu, POS_PACKAGE_KEY, readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
-import { useSalePackage } from './hooks';
+import { canReviewPrices, PACKAGE_REFRESH_MS, useSalePackage, useTerminalMenus } from './hooks';
 
 function menu(version: string, terminal = 'kasa') {
   return { version, terminal: { id: terminal }, categories: [],
     items: [{ id: 'tea', name: 'Çay', price: version === 'old' ? 1000 : 2000, ...(version !== 'old' && { allergens: ['MILK'], calories: 0 }) }] } as unknown as SalePackage;
 }
-afterEach(() => writeCachedPackage(null));
+afterEach(() => { writeCachedPackage(null); });
 
 it('geç gelen ilk yanıt yeni fiyatı ve alerjenleri kasadan ve çevrimdışı kopyadan silmez', async () => {
   let complete!: (value: SalePackage) => void;
@@ -150,5 +150,78 @@ it('bozuk veya negatif kayıtlı fiyatları göstermez', () => {
   for (const raw of ['{', JSON.stringify(old)]) {
     localStorage.setItem(POS_PACKAGE_KEY, raw);
     expect(reviewLegacyMenu('kasa', 'DINE_IN')).toBeNull();
+  }
+});
+
+it.each(['TAKEAWAY', 'DINE_IN'] as const)('yalnız %s açıkken diğer tür de kesintiye yeni fiyatla girer', async active => {
+  for (const type of ['DINE_IN', 'TAKEAWAY'] as const) writeCachedPackage(menu('old'), type);
+  const fresh = menu('old'); // Fiyat değişse de cihazdaki sürüm etiketi korunmuş olabilir.
+  fresh.items[0].price = 1200;
+  const api = { menu: vi.fn().mockResolvedValue(fresh), delivery: { menu: vi.fn().mockResolvedValue(fresh) } };
+  const live = { status: 'live' as const, subscribe: () => () => undefined };
+  const screen = renderHook(() => {
+    const menus = useTerminalMenus(api, 'kasa', live, true, true, vi.fn());
+    return active === 'TAKEAWAY' ? menus.quick : menus.table;
+  });
+  await waitFor(() => expect(screen.result.current.pkg?.items[0].price).toBe(1200));
+  screen.unmount();
+  const other = active === 'TAKEAWAY' ? 'DINE_IN' : 'TAKEAWAY';
+  const offline = renderHook(() => useSalePackage(async () => { throw new TypeError('offline'); }, 'kasa', vi.fn(), other));
+  await waitFor(() => expect(offline.result.current.error).toBeTruthy());
+  expect(offline.result.current.pkg?.items[0].price).toBe(1200);
+  expect(api.delivery.menu).toHaveBeenCalledWith('DINE_IN');
+});
+
+it('canlı menü, odak ve süre iki türü de yeniler, geç kalan yanıtlar türler arasında fiyat taşımaz', async () => {
+  vi.useFakeTimers();
+  try {
+    let emit!: (event: {type: string}) => void;
+    const live = { status: 'live' as const, subscribe: (fn: typeof emit) => { emit = fn; return () => undefined; } };
+    let quick!: (pkg: SalePackage) => void;
+    let table!: (pkg: SalePackage) => void;
+    const api = {
+      menu: vi.fn().mockReturnValueOnce(new Promise<SalePackage>(r => { quick = r; })).mockResolvedValue(menu('quick')),
+      delivery: { menu: vi.fn().mockReturnValueOnce(new Promise<SalePackage>(r => { table = r; })).mockResolvedValue(menu('table')) },
+    };
+    const screen = renderHook(() => useTerminalMenus(api, 'kasa', live, true, true, vi.fn()));
+    await act(async () => { emit({ type: 'menu' }); });
+    await act(async () => { table(menu('old')); quick(menu('old')); });
+    expect(readCachedPackage('kasa', 'TAKEAWAY')?.version).toBe('quick');
+    expect(readCachedPackage('kasa', 'DINE_IN')?.version).toBe('table');
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PACKAGE_REFRESH_MS); });
+    expect(api.menu).toHaveBeenCalledTimes(4);
+    expect(api.delivery.menu).toHaveBeenCalledTimes(4);
+    screen.unmount();
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([401, 403, 404, 500])('menü %i dönerse kesintide de eski fiyat onayı açılmaz', status => {
+  expect(canReviewPrices(new ApiError(status, 'Hata'), true)).toBe(false);
+});
+
+it('geçici ağ geçidi hatası eşleme kaybını aşamaz', () => {
+  expect(canReviewPrices(new ApiError(503, 'Kasa değişti', 'POS_TERMINAL_NOT_PAIRED'), true)).toBe(false);
+});
+
+it.each(['DINE_IN', 'TAKEAWAY'] as const)('depolama dolduktan sonra %s menüsünü sürüm değişmeden yeniden saklar', async channel => {
+  writeCachedPackage(menu('old'), channel);
+  const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+    throw new DOMException('Yer yok', 'QuotaExceededError');
+  });
+  const screen = renderHook(() => useSalePackage(async () => menu('new'), 'kasa', vi.fn(), channel));
+  try {
+    await waitFor(() => expect(screen.result.current.pkg?.version).toBe('new'));
+    expect(readCachedPackage('kasa', channel)).toBeNull();
+    const shown = screen.result.current.pkg;
+    await act(() => screen.result.current.refresh());
+    expect(readCachedPackage('kasa', channel)?.items[0].price).toBe(2000);
+    expect(screen.result.current.pkg).toBe(shown);
+    save.mockClear();
+    await act(() => screen.result.current.refresh());
+    expect(save).not.toHaveBeenCalled();
+  } finally {
+    screen.unmount();
+    save.mockRestore();
   }
 });

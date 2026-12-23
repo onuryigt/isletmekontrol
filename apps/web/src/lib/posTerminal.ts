@@ -102,7 +102,12 @@ export function confirmLegacyMenu(pkg: SalePackage, channel: SaleChannel) {
   return saveLegacyMenu(pkg, channel);
 }
 
+// Aynı sekmedeki yazımlar storage olayı üretmez. Ana kasa fiyat belleğini anında geçersiz kılar.
+let menuRevision = 0;
+export const cachedMenuRevision = () => menuRevision;
+
 export function writeCachedPackage(pkg: SalePackage | null, channel: SaleChannel = 'TAKEAWAY') {
+  menuRevision++;
   if (!pkg) {
     set(local, POS_PACKAGE_KEY, null);
     set(local, legacyKey, null);
@@ -120,5 +125,7 @@ export function writeCachedPackage(pkg: SalePackage | null, channel: SaleChannel
   const key = packageKey(channel);
   // Depolama dolduğunda eski fiyatla satışa dönme.
   set(local, key, null);
-  set(local, key, JSON.stringify(pkg));
+  const raw = JSON.stringify(pkg);
+  set(local, key, raw);
+  return get(local, key) === raw;
 }

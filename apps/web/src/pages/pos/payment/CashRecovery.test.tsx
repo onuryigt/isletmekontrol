@@ -93,9 +93,12 @@ describe('Ödeme komutu gönderilmeden önce', () => {
     let finish!: () => void;
     let started!: () => void;
     const waiting = new Promise<void>(resolve => { started = resolve; });
-    vi.spyOn(rt.outbox, 'forTicket').mockReturnValueOnce([{} as ReturnType<typeof rt.outbox.forTicket>[number]]);
+    // Yazdırma ve ödeme kontrolleri aynı kuyruğu okur. Kayıt eşitleme tamamlanana kadar kalır.
+    let queued = true;
+    vi.spyOn(rt.outbox, 'forTicket').mockImplementation(id =>
+      queued && id === ticket.id ? [{} as ReturnType<typeof rt.outbox.forTicket>[number]] : []);
     vi.spyOn(rt.engine, 'drain').mockImplementationOnce(() => new Promise<void>(resolve => {
-      finish = resolve;
+      finish = () => { queued = false; resolve(); };
       started();
     }));
     let pending!: ReturnType<typeof result.current.runPay>;
@@ -134,7 +137,7 @@ describe('Ödeme komutu gönderilmeden önce', () => {
 });
 
 describe('Kesintide cihazdan çekilmiş kart', () => {
-  const saved = { ...pay, paymentMethodId: 'card', matchLater: true, expectedRemaining: 4500 };
+  const saved = { ...pay, paymentMethodId: 'card', matchLater: true, expectedRemaining: ticket.total - ticket.paidTotal - (ticket.pendingTotal ?? 0) };
   it('bağlantı dönünce ikinci çekim yapmadan çevrimdışı kaydı eşlemeye gönderir', async () => {
     const { rt, result, command } = setup();
     rt.policy = { ...rt.policy, cardLater: true };
@@ -146,6 +149,17 @@ describe('Kesintide cihazdan çekilmiş kart', () => {
     await act(async () => { await result.current.runPay(saved, { queue: true }); });
     expect(submit).toHaveBeenCalledOnce();
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ offline: true, ticketId: ticket.id, cmd: expect.objectContaining(saved) }));
+    expect(command).not.toHaveBeenCalled();
+  });
+  it('önceki 4500 bakiyesi ile 6500 kalan adisyona kart eklemez', async () => {
+    const { rt, result, command } = setup();
+    rt.policy = { ...rt.policy, cardLater: true };
+    const submit = vi.spyOn(rt, 'submit');
+    await act(async () => {
+      await expect(result.current.runPay({ ...saved, expectedRemaining: 4500 }, { queue: true }))
+        .rejects.toMatchObject({ code: 'POS_HUB_PAY_STALE' });
+    });
+    expect(submit).not.toHaveBeenCalled();
     expect(command).not.toHaveBeenCalled();
   });
   it.each(['izin', 'bakiye'])('son kontrolde %s değişirse kaydetmez', async kind => {

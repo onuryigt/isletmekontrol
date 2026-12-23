@@ -20,7 +20,7 @@ type Sort = 'default' | 'old' | 'new' | 'total';
 const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').trim();
 
 function matches(t: Ticket, terms: string[]) {
-  const values = [ticketLabel(t), t.tableName, t.areaName, t.customerLabel, t.openedByName, t.waiterName].filter((v): v is string => !!v).map(fold);
+  const values = [ticketLabel(t), t.tableName, t.areaName, t.customerLabel, t.customerName, t.openedByName, t.waiterName].filter((v): v is string => !!v).map(fold);
   return terms.every(term => term.startsWith('#') ? ticketLabel(t) === term : values.some(v => v.includes(term)));
 }
 
@@ -117,9 +117,9 @@ function TicketList({
                         ? `${[t.openedByName, t.waiterName !== t.openedByName && t.waiterName].filter(Boolean).join(' · ')} · ${t.itemCount.toLocaleString('tr-TR')} ürün · ${fmtDuration(minutesBetween(t.openedAt, now))}`
                         : `${t.closedAt ? timeOf(t.closedAt) : ''} · ${t.closedByName ?? ''}${payment ? ` · ${payment}` : ''}${t.changeGiven ? ` · para üstü ${fmtMoney(t.changeGiven)}` : ''}`}
                     </Typography>
-                    {t.customerLabel && (
+                    {(t.customerLabel || t.customerName) && (
                       <Typography variant="caption" sx={{ color: ds.accent }}>
-                        {t.customerLabel}
+                        {[...new Set([t.customerLabel, t.customerName].filter(Boolean))].join(' · ')}
                       </Typography>
                     )}
                   </Box>

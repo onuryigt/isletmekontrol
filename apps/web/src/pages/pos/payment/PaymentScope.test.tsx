@@ -38,6 +38,9 @@ describe.each([cash, card])('$name onayı', method => {
   it.each([
     ['aynı tutardaki başka masa', { id: 'other', tableId: 'b', payingAt: 'now' }, {}],
     ['kısmi tahsilat', { version: 6, paidTotal: 100 }, {}],
+    ['aynı tutarda farklı ürün', { lines: [{ ...initial.lines[0], name: 'Çay' }] }, {}],
+    ['aynı tutarda farklı adet', { lines: [{ ...initial.lines[0], quantity: 2 }] }, {}],
+    ['satır tutarı değişti', { lines: [{ ...initial.lines[0], total: 2500 }] }, {}],
     ['kalem değişikliği', { version: 6 }, {}],
     ['kilit kaybı', {}, { readOnly: true }],
     ['yetki kaybı', {}, { payAllowed: false }],
@@ -115,6 +118,7 @@ describe('Kuyruk boşalınca ödeme onayı', () => {
   });
 
   it.each([
+    ['kalem', { lines: [{ ...initial.lines[0], id: 'other' }] }, {}],
     ['başka adisyon', { id: 'other' }, {}],
     ['başka masa', { tableId: 'other' }, {}],
     ['müşteri', { customerLabel: 'Farklı' }, {}],

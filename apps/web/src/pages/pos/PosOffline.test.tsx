@@ -55,6 +55,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(srv.applied).toHaveLength(0);
 
     srv.net.down = false;
+    // Bildirim 5 sn görünür; aradaki denetimler yavaş makinede bundan uzun sürebilir. Göründüğü an yakalanır.
+    const arrived = screen.findByText(/^Ç-1 → #\d+: çevrimdışı açılan adisyon sunucuya ulaştı\.$/).then((el) => el.textContent);
     await waitFor(() => expect(within(lineList()).queryAllByText('Kuyrukta')).toHaveLength(0));
     expect(await indicator(/^Bağlantı: (Çevrimiçi|Bağlantı zayıf)\. /)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺90,00'));
@@ -71,12 +73,23 @@ describe('çevrimdışı satış (POS-10a)', () => {
       ['Çay', 2],
       ['Tost', 1],
     ]);
-    expect(await screen.findByText(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`)).toBeInTheDocument();
+    expect(await arrived).toBe(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`);
     expect(screen.getByRole('heading', { name: `Adisyon #${t.number}` })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
     // Kesinti raporu sunucuya gider.
     await waitFor(() => expect(srv.reports).toHaveLength(1));
     expect(srv.reports[0]).toMatchObject({ test: false, queued: 4, sent: 4, conflicts: 0 });
+  });
+
+  it.each([502, 503, 504])('sadece menü %i dönerse eski fiyatlar onaydan önce kullanılamaz', async status => {
+    const srv = offlineServer();
+    const fetch = srv.fetchImpl;
+    srv.fetchImpl = async (url, init) => String(url).includes('/pos/menu/terminal')
+      ? new Response('{}', { status }) : fetch(url, init);
+    localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify(pkg));
+    renderPos(srv, { signedIn: true });
+    expect(await screen.findByRole('button', { name: 'Eski fiyatları incele' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺/ })).toBeNull();
   });
 
   it('güncelleme sonrası kesintide eski fiyat yalnız onaylanan türde açılır ve tekrar bağlanınca doğrulanır', async () => {
@@ -92,6 +105,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify({ ...pkg, items: pkg.items.map(i => i.name === 'Çay' ? { ...i, price: 1200 } : i) }));
     renderPos(srv, { signedIn: true, factory });
     const review = await screen.findByRole('button', { name: 'Eski fiyatları incele' });
+    expect(await screen.findByText(/Bekleyen ürünler fiyat onayından sonra/)).toBeVisible();
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('—');
     expect(screen.queryByRole('button', { name: /^Tost, ₺/ })).toBeNull();
     await userEvent.click(review);
     const dialog = await screen.findByRole('dialog', { name: 'Eski fiyatları incele' });

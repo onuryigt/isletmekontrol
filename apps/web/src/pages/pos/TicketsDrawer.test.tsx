@@ -12,7 +12,7 @@ const base: Ticket = {
   itemCount: 1, customerLabel: null, hasSale: true, lines: [], payments: [],
 };
 const tickets: LocalTicket[] = [
-  { ...base, tableName: 'Masa 6', areaName: 'Bahçe', customerLabel: 'Çağrı', waiterName: 'Şükrü' },
+  { ...base, tableName: 'Masa 6', areaName: 'Bahçe', customerLabel: 'Çağrı', customerName: 'Özgür', waiterName: 'Şükrü' },
   { ...base, id: 'b', number: 123, openedAt: '2026-01-01T10:00:00Z', total: 2500 },
   { ...base, id: 'c', number: 0, localOnly: true, tempNumber: 2, terminalName: 'Kasa 4', total: 7600 },
   { ...base, id: 'active', number: 9 },
@@ -26,7 +26,8 @@ it('yalnız görünür alanlarda arar, etkin adisyonu dışarıda tutar ve doğr
   expect(buttons()).toHaveLength(3);
   search('#12');
   expect(buttons()).toHaveLength(1);
-  search('bahce masa 6 CAGRI sukru ISIL');
+  expect(screen.getByText('Çağrı · Özgür')).toBeVisible();
+  search('bahce masa 6 CAGRI sukru ISIL ozgur');
   expect(buttons()).toHaveLength(1);
   fireEvent.click(buttons()[0]);
   expect(props.onResume).toHaveBeenLastCalledWith(tickets[0]);

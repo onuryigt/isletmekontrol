@@ -1,3 +1,5 @@
+import { writeCachedPackage } from '../../../lib/posTerminal';
+import type { SalePackage } from '../../../lib/pos';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -326,4 +328,33 @@ describe('terminal kuyruk bildirimi', () => {
       expect(send).toHaveBeenCalledTimes(4);
     } finally { rt.stop(); vi.useRealTimers(); }
   });
+});
+
+it.each(['DINE_IN', 'TAKEAWAY'] as const)('ana kasa %s fiyatını menü değiştiği anda yeniler', async channel => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+  const save = (price: number) => writeCachedPackage({
+    terminal: { id: 't' }, version: String(price), categories: [], optionGroups: [],
+    items: [{ id: 'tea', name: 'Çay', price, kind: 'ITEM', taxRateBp: 0, groupIds: [], slots: [] }],
+  } as unknown as SalePackage, channel);
+  try {
+    rt.engine.stop();
+    rt.setTerminal('t');
+    rt.setStaff({ membershipId: 'm', name: 'Ali' });
+    const open = await rt.newOpenEntry(channel === 'DINE_IN' ? { tableId: 'table' } : {}, false);
+    await rt.outbox.add(open);
+    save(1000);
+    expect(rt.hub.view(open.ticketId)?.ticket.total).toBe(0);
+    save(1200);
+    await rt.outbox.add({
+      opId: crypto.randomUUID(), terminalId: 't', ticketId: open.ticketId, kind: 'COMMAND', membershipId: 'm',
+      staffName: 'Ali', createdAt: new Date().toISOString(), offline: true,
+      cmd: { type: 'ADD_ITEM', menuItemId: 'tea', quantity: 1 },
+    });
+    expect(rt.hub.view(open.ticketId)?.ticket.total).toBe(1200);
+    writeCachedPackage(null);
+    expect(rt.hub.view(open.ticketId)?.ticket.lines[0].incomplete).toBe(true);
+  } finally {
+    writeCachedPackage(null);
+    rt.stop();
+  }
 });

@@ -1,7 +1,9 @@
 /** Satış ekranının küçük kancaları: saat, çevrimiçi durumu, hareketsizlik kilidi, satış paketi. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { classifyPosError } from './posApi';
+import { ApiError } from '../../api/client';
+import type { LiveHub } from './floorHooks';
+import { classifyPosError, type PosApi } from './posApi';
 import type { SalePackage } from '../../lib/pos';
 import { normalizePackage } from '../../lib/posOptions';
 import { readCachedPackage, writeCachedPackage, type SaleChannel } from '../../lib/posTerminal';
@@ -87,7 +89,7 @@ export const PACKAGE_REFRESH_MS = 60_000;
  * Satış paketi: cihazdaki son paketle anında başlar, arka planda tazeler;
  * 60 sn'de bir ve pencere odağa gelince yeniden yükler.
  */
-export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void, channel: SaleChannel = 'TAKEAWAY') {
+export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void, channel: SaleChannel = 'TAKEAWAY', enabled = true) {
   // Eşleme değiştiği ilk çizimde bile eski kasanın paketi görünmemeli.
   const initial = useMemo(() => {
     const cached = terminalId ? readCachedPackage(terminalId, channel) : null;
@@ -105,8 +107,14 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
 
   useEffect(() => {
     let stopped = false;
+    if (!enabled) {
+      refreshRef.current = async () => undefined;
+      return;
+    }
     let latest = 0;
-    let version = initial?.version;
+    // İlk sunucu yanıtı, sürüm etiketi aynı kalsa da cihazdaki fiyatların yerini alır.
+    let version: SalePackage['version'] | null = null;
+    let saved = false;
     setStored({ channel, terminalId, pkg: initial });
     setError(null);
     setLoading(true);
@@ -120,8 +128,10 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
         if (next.version !== version) {
           setStored({ channel, terminalId, pkg: normalizePackage(next) });
           version = next.version;
-          writeCachedPackage(next, channel);
+          saved = false;
         }
+        // Yer açıldığında aynı sürümü de kaydet. Ekrandaki ürünü yeniden seçtirme.
+        if (!saved) saved = writeCachedPackage(next, channel) === true;
       } catch (err) {
         if (stopped) return;
         if (request !== latest) {
@@ -146,9 +156,35 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
       clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [terminalId, channel, initial]);
+  }, [terminalId, channel, initial, enabled]);
 
   // POS-3: canlı `menu` olayında (tükendi) beklemeden yeniden okunur.
   const refresh = useCallback(() => refreshRef.current(), []);
   return { pkg, error, loading: loading && !pkg, refresh };
+}
+
+// Ekran değişse de her satış türünün istek sırası ve son geçerli fiyatları korunur.
+export function useTerminalMenus(api: { menu: PosApi['menu']; delivery: Pick<PosApi['delivery'], 'menu'> }, id: string, live: LiveHub,
+  enableTableMenu: boolean, online: boolean, onError: (err: unknown) => void) {
+  const quick = useSalePackage(api.menu, id, onError);
+  const table = useSalePackage(() => api.delivery.menu('DINE_IN'), id, onError, 'DINE_IN', enableTableMenu);
+  const refresh = useCallback(() => {
+    void quick.refresh();
+    if (enableTableMenu) void table.refresh();
+  }, [quick.refresh, table.refresh, enableTableMenu]);
+  useEffect(() => live.subscribe(event => {
+    if (event.type === 'menu' || event.type === 'reconnected') refresh();
+  }), [live, refresh]);
+  const previous = useRef(online);
+  useEffect(() => {
+    if (!previous.current && online) refresh();
+    previous.current = online;
+  }, [online, refresh]);
+  return { quick, table };
+}
+
+export function canReviewPrices(error: unknown, offline: boolean) {
+  const kind = classifyPosError(error);
+  if (kind === 'network') return offline;
+  return kind === 'other' && error instanceof ApiError && [502, 503, 504].includes(error.status);
 }

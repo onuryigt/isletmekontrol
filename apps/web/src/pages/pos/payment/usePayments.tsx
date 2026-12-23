@@ -26,6 +26,7 @@ import { AccountPicker } from './AccountPicker';
 import { AccountsScreen } from './AccountsScreen';
 import { sendDirect } from './directCommand';
 import { LoyaltyPay } from './LoyaltyPay';
+import { OfflineSplit } from './OfflineSplit';
 import { PaymentScreen } from './PaymentScreen';
 import {
   amountsOf,
@@ -53,7 +54,7 @@ import { TerminalWait } from './TerminalWait';
 import { UnpaidDialog } from './UnpaidDialog';
 import { useApproval } from './useApproval';
 
-type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
+type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean };
 
 export interface PaymentDeps {
   lineImage?(id: string): string | null | undefined;
@@ -90,7 +91,7 @@ export interface PaymentDeps {
    * "sonra eşle" (`cardLater`) alınır; tutar kuyruktaki görünümden (`view`).
    */
   resolveTicket?(id: string): string;
-  queue?: { active: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
+  queue?: { active: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
   /** POS-10b: çevrimiçi öğrenilen kasa durumu (kesikte nakdin ön koşulu). */
   onDrawerStatus?(open: boolean): void;
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
@@ -119,14 +120,25 @@ interface Wait {
 
 const APPROVAL = (action: string, actionLabel: string, amount: number): ApprovalRequest => ({ action: action as ApprovalAction, actionLabel, amount, reasons: ['PERMISSION'], details: [], approvers: null });
 
-const CHECK_CARD = 'Kartı yeniden çekmeyin. Ödeme cihazı kaydını ve adisyonu kontrol edin.';
+const CHECK_CARD = 'Kartı yeniden çekmeyin. Ödeme cihazı kaydını ve adisyonu kontrol edin. İşlem onaylıysa önce doğru adisyonun ödeme geçmişini ve bekleyen kayıtları kontrol edin. Kayıt yoksa yalnızca doğrulanan tutarı harici kart olarak kaydedin.';
 const CHECK_PAYMENT = 'Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.';
 type ScopedStep = PayStep & { ticket: Ticket; expired?: boolean };
+
+function sameItems(opened: Ticket, current: Ticket) {
+  if (opened.lines === current.lines) return true;
+  if (opened.lines.length !== current.lines.length) return false;
+  const lines = new Map(current.lines.map(l => [l.id, l]));
+  return lines.size === current.lines.length && opened.lines.every(l => {
+    const row = lines.get(l.id);
+    return row && row.menuItemId === l.menuItemId && row.name === l.name &&
+      row.quantity === l.quantity && row.total === l.total && row.configKey === l.configKey;
+  });
+}
 
 function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
   const current = d.queue?.active && d.view ? d.view : d.server;
   if (!current || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
-    current.id !== opened.id || current.tableId !== opened.tableId ||
+    !sameItems(opened, current) || current.id !== opened.id || current.tableId !== opened.tableId ||
     current.customerLabel !== opened.customerLabel || current.total !== opened.total ||
     amountsOf(current).remaining !== amountsOf(opened).remaining) return false;
   // Hızlı ödeme pencere açıldıktan sonra masayı PAYING durumuna geçirir.
@@ -146,7 +158,7 @@ function sameSale(opened: Ticket, current: Ticket, d: PaymentDeps) {
 function canResumeCash(step: ScopedStep, d: PaymentDeps) {
   const current = d.server;
   return !!step.offline && step.method.kind === 'CASH' && !step.tip && !!current &&
-    !!d.online && !d.queue?.active && !!d.queue?.allowCash && !d.busy && sameSale(step.ticket, current, d) &&
+    !!d.online && !d.queue?.active && !!d.queue?.allowCash && !d.busy && sameSale(step.ticket, current, d) && sameItems(step.ticket, current) &&
     amountsOf(current).remaining > 0 && paymentScopeValid(current, step.method, d);
 }
 
@@ -174,6 +186,7 @@ export function usePayments(d: PaymentDeps) {
   const fKeys = useMemo(() => fKeyMap(d.methods), [d.methods]);
   const fast = useMemo(() => fastMethods(d.methods, s), [d.methods, s]);
 
+  const [cashSplitOpen, setCashSplitOpen] = useState(false);
   const [startSplit, setStartSplit] = useState(false);
   const [screen, setScreen] = useState(false);
   const [step, setStep] = useState<ScopedStep | null>(null);
@@ -263,6 +276,10 @@ export function usePayments(d: PaymentDeps) {
       setStep({ ...step, expired: true });
     }
   }
+  const paymentWarning = step?.expired && d.queue?.shared && t && sameSale(step.ticket, t, d) &&
+    amountsOf(t).remaining < amountsOf(step.ticket).remaining
+    ? 'Adisyon değişti. Başka kasada ödeme alınmış olabilir. Tekrar para almayın. Ödeme geçmişini kontrol edin.'
+    : CHECK_PAYMENT;
   const hasCustomer = !!t?.customerLabel;
   const loyaltyTicket = hasCustomer || !!t?.payments.some((p) => p.kind === 'LOYALTY' && paymentStatus(p) === 'SUCCESS');
   const states = useMemo(() => methodStates(d.methods, { can, hasCustomer, loyaltyTicket }), [d.methods, can, hasCustomer, loyaltyTicket]);
@@ -272,6 +289,8 @@ export function usePayments(d: PaymentDeps) {
     if (!d.payAllowed) return 'Bu terminal ödeme almaz.';
     if (!t) return 'Adisyon yükleniyor.';
     if (t.status !== 'OPEN') return 'Adisyon açık değil.';
+    if (queued && t.needsGuestCount) return 'Servis bedeli için kişi sayısını girin.';
+    if (t.localPriceIssue) return d.queue?.cashBlock ?? 'Net tutar doğrulanamadı. Ödeme almayın.';
     if (d.readOnly) return 'Adisyon salt okunur; önce devralın.';
     if (!t.lines.length) return 'Adisyon boş.';
     if (s.payRequiresSaved) {
@@ -280,7 +299,7 @@ export function usePayments(d: PaymentDeps) {
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft]);
+  }, [t, queued, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft, d.queue?.cashBlock]);
 
   /** POS-10b: kuyruk kipinde bu yöntemle (null: ödeme ekranı) ödeme alınabilir mi. */
   const offlineOk = (m: Method | null): boolean => {
@@ -290,7 +309,13 @@ export function usePayments(d: PaymentDeps) {
     return q.cardLater && m.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(m.kind);
   };
 
+  const splitCash = states.filter(s => !s.disabled && s.method.kind === 'CASH').map(s => s.method);
+  const offlineSplit = queued && !!d.runPay && !!d.queue?.allowCash && !!t && !t.split && !blocked &&
+    !amounts.pending && !t.payments.some(p => paymentStatus(p) === 'PENDING') &&
+    Number.isSafeInteger(amounts.remaining) && amounts.remaining >= (cashSplitOpen ? 1 : 2) && splitCash.length > 0;
+
   const closeAll = useCallback(() => {
+    setCashSplitOpen(false);
     setStep(null);
     setSpecial(null);
     setWait(null);
@@ -334,7 +359,8 @@ export function usePayments(d: PaymentDeps) {
         return;
       }
       const left = amountsOf(res).remaining;
-      if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
+      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(fresh?.amount ?? amount, left)} ${res.localPrintWarning}` });
+      else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
       else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left) });
     },
     [closeAll],
@@ -399,7 +425,9 @@ export function usePayments(d: PaymentDeps) {
             dd.onPaid(r.ticket);
           } else {
             const left = amountsOf(r.ticket).remaining;
-            dd.notify({ severity: 'success', text: `Kuyruğa yazıldı: ${method.name} ${fmtMoney(intent.amount)} alındı${left ? `, kalan ${fmtMoney(left)}` : ''}. Bağlantı gelince sunucuya gönderilir.` });
+            const saved = `Kuyruğa yazıldı: ${method.name} ${fmtMoney(intent.amount)} alındı${left ? `, kalan ${fmtMoney(left)}` : ''}. Bağlantı gelince sunucuya gönderilir.`;
+            const warning = r.ticket.localPrintWarning;
+            dd.notify(warning ? { severity: 'warning', sticky: true, text: `${saved} ${warning}` } : { severity: 'success', text: saved });
           }
           return r.ticket;
         }
@@ -434,6 +462,8 @@ export function usePayments(d: PaymentDeps) {
           closeAll();
           return null;
         }
+        // Ayırma uyarısında gelen adisyon yalnız bilgi amaçlıdır. Kararı ödeme penceresi verir.
+        if (err instanceof ApiError && err.code === 'POS_HUB_PAY_BUSY') throw err;
         // Adisyon başka cihazda değişti ya da kapandı: pencereler kapanır, güncel hal ekranda.
         if (conflictTicket(err) && (err as { code?: string }).code !== 'TICKET_UNBALANCED' && (err as { code?: string }).code !== 'PAYMENT_PENDING') {
           setStep(null);
@@ -494,7 +524,8 @@ export function usePayments(d: PaymentDeps) {
         }).catch(err => {
           // POS-10b: kasa sorusu yolda kaldı (bağlantı o an koptu): kasa son bilinen haliyle açıksa nakit alınır, ödeme kuyruğa düşer.
           if (ref.current.server?.id !== ticket) return;
-          const lost = err instanceof TypeError || (err as { status?: number }).status === 0;
+          const status = (err as { status?: number })?.status;
+          const lost = err instanceof TypeError || status === 0 || status === 502 || status === 503 || status === 504;
           if (lost && ref.current.queue?.allowCash && ref.current.runPay) return proceed();
           ref.current.notify({ severity: 'error', text: payErrorText(err) });
         }).finally(() => { drawerLock.current = false; });
@@ -536,10 +567,14 @@ export function usePayments(d: PaymentDeps) {
     const dd = ref.current;
     if (!dd.server || !dd.payAllowed) return;
     if (blocked && dd.server.status === 'OPEN' && dd.server.lines.length) return dd.notify({ severity: 'warning', text: blocked });
+    if (dd.queue?.active || !dd.online) {
+      if (split && offlineSplit) setCashSplitOpen(true);
+      return;
+    }
     setStartSplit(split);
     setScreen(true);
     if (dd.server.tableId && dd.server.status === 'OPEN' && !dd.server.payingAt && !dd.readOnly) void dd.run({ type: 'SET_STAGE', stage: 'PAYING' }).catch(() => undefined);
-  }, [blocked]);
+  }, [blocked, offlineSplit]);
 
   const closeScreen = useCallback(() => {
     setScreen(false);
@@ -781,6 +816,22 @@ export function usePayments(d: PaymentDeps) {
 
   const layer = (
     <>
+      {cashSplitOpen && <OfflineSplit ticket={t} methods={splitCash} available={offlineSplit}
+        shared={!!d.queue?.shared} busy={paying || d.busy} onClose={summary => {
+          setCashSplitOpen(false);
+          if (summary) ref.current.notify({ severity: 'info', text: summary });
+        }}
+        onPay={async (method, amount, tendered, remaining) => {
+          const dd = ref.current;
+          const seen = dd.view ?? dd.server;
+          if (!offlineSplit || !dd.queue?.active || !dd.queue.allowCash || !dd.runPay || dd.readOnly ||
+              !dd.payAllowed || dd.busy || !seen || seen.id !== t?.id || seen.status !== 'OPEN' || seen.split ||
+              amountsOf(seen).remaining !== remaining || !splitCash.some(m => m.id === method.id) ||
+              !Number.isSafeInteger(tendered) || tendered < amount || amount < 1 || amount > remaining) {
+            throw new ApiError(409, 'Kalan tutarı ve kasayı kontrol edin. Ödeme alınmadı.', 'POS_PAY_CHANGED');
+          }
+          return pay(method, { amount, mode: 'AMOUNT' }, { tendered });
+        }} />}
       <PaymentScreen
         open={screen}
         startSplit={startSplit}
@@ -809,7 +860,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} warning={checkingCard ? 'Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.' : step?.expired ? (step.matchLater || isExternalCard(step.method) ? CHECK_CARD : CHECK_PAYMENT) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} warning={checkingCard ? 'Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.' : step?.expired ? (step.matchLater || isExternalCard(step.method) ? CHECK_CARD : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait
@@ -857,9 +908,10 @@ export function usePayments(d: PaymentDeps) {
     quick,
     openScreen: () => openScreen(),
     openSplit: () => openScreen(true),
-    screenOpen: screen,
-    paying: screen || !!step || waitOn || paying,
-    dialogOpen: screen || !!step || !!special || waitOn || approval.open || pendingOpen || accountsOpen,
+    offlineSplit,
+    screenOpen: screen || cashSplitOpen,
+    paying: cashSplitOpen || screen || !!step || waitOn || paying,
+    dialogOpen: cashSplitOpen || screen || !!step || !!special || waitOn || approval.open || pendingOpen || accountsOpen,
     closeTicket: () => void closeTicket().catch((err) => ref.current.notify({ severity: 'error', text: err instanceof Error ? err.message : payErrorText(err) })),
     refund: (tk: Ticket) => setSpecial({ kind: 'refund', ticket: tk }),
     reopen: (tk: Ticket) => setSpecial({ kind: 'reopen', ticket: tk }),
