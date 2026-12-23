@@ -52,6 +52,8 @@ export interface RequestMeta {
   roofHost?: boolean;
   portalSessionId?: string;
   diagnosticTerminalAccount?: string;
+  /** İsteğin çalıştığı satış şubesi: yalnız bağlantı sırası için (bkz. `Turns`); terminal ya da adisyon bulununca yazılır. */
+  branchId?: string;
   diagnosticCode?: string;
   ip?: string;
   userAgent?: string;

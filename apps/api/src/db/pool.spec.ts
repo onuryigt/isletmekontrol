@@ -31,6 +31,19 @@ describe('Bağlantı sırası', () => {
     expect((turns as unknown as { lines: Map<string, unknown> }).lines.size).toBe(0);
   });
 
+  it('şube ve hesap sırasının bekleme süresi ortaktır', async () => {
+    const turns = new Turns(3, 300); // şube 1, hesap 2
+    const own = gate(), rest = gate();
+    const all = [turns.run({ accountId: 'A', branchId: 'a' }, () => own.wait), turns.run({ accountId: 'A' }, () => rest.wait), turns.run({ accountId: 'A' }, () => rest.wait)];
+    const at = Date.now();
+    const late = turns.run({ accountId: 'A', branchId: 'a' }, async () => undefined).catch(e => e);
+    setTimeout(own.open, 200);
+    expect(await late).toBeInstanceOf(DatabaseBusy);
+    expect(Date.now() - at).toBeLessThan(420);
+    rest.open();
+    await Promise.all(all);
+  });
+
   it('sırası gelmeyen iş hiç başlamaz; hata veren iş yerini bırakır', async () => {
     const turns = new Turns(3, 20); // şube 1
     const g = gate();

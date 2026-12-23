@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
 import { actorName } from '../finance/finance-common';
 import { OrdersService } from '../pos/delivery/orders.service';
 import { settings as deliverySettings } from '../pos/delivery/settings';
@@ -63,6 +64,7 @@ type Branch = { id: string; name: string; businessId: string; timezone: string |
 
 function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
   const absent = null as unknown as string;
+  currentRequestMeta().branchId = b.id;
   return {
     accountId, businessId: b.businessId, branchId: b.id, branchName: b.name, businessName: b.business.name,
     timezone: b.timezone ?? b.business.timezone, currency: b.business.currency,

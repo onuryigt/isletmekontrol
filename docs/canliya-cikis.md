@@ -244,7 +244,8 @@ kurulumunda 40) belirgin altında kalmalı: göç, yedek ve kurulum betikleri de
 
 Bir şubenin istekleri bağlantıların en çok üçte birini, bir hesabınkiler üçte
 ikisini tutar. Fazlası bağlantı almadan sırada bekler; gün sonu alan bir şube
-öteki işletmeleri durdurmaz. Sınır her API süreci için ayrıdır.
+öteki işletmeleri ve aynı işletmenin öteki şubelerini durdurmaz. Sınır her API
+süreci için ayrıdır: birden çok süreçte toplam bağlantı `süreç × DB_POOL_SIZE` olur.
 
 Sırası 4 saniyede gelmeyen ya da kilidi işlem süresinde (çoğu işlemde 5 saniye)
 alamayan istek `503` ve `BUSY` koduyla döner; o veritabanı işlemi hiçbir şey

@@ -40,11 +40,13 @@ export class Turns {
 
   async run<T>(scope: { accountId?: string; branchId?: string }, work: () => Promise<T>): Promise<T> {
     const { accountId, branchId } = scope;
-    const inAccount = () => (accountId ? this.enter(`hesap:${accountId}`, this.limits.account, work) : work());
-    return branchId ? this.enter(`sube:${branchId}`, this.limits.branch, inAccount) : inAccount();
+    // İki sıranın bekleme süresi ortaktır.
+    const until = Date.now() + this.waitMs;
+    const inAccount = () => (accountId ? this.enter(`hesap:${accountId}`, this.limits.account, until, work) : work());
+    return branchId ? this.enter(`sube:${branchId}`, this.limits.branch, until, inAccount) : inAccount();
   }
 
-  private async enter<T>(key: string, limit: number, work: () => Promise<T>): Promise<T> {
+  private async enter<T>(key: string, limit: number, until: number, work: () => Promise<T>): Promise<T> {
     let line = this.lines.get(key);
     if (!line) this.lines.set(key, (line = { active: 0, queue: [] }));
     const { queue } = line;
@@ -54,7 +56,7 @@ export class Turns {
         const timer = setTimeout(() => {
           queue.splice(queue.indexOf(next), 1);
           reject(new DatabaseBusy());
-        }, this.waitMs);
+        }, until - Date.now());
         const next = () => {
           clearTimeout(timer);
           resolve();

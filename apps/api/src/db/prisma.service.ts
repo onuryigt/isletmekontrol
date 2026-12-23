@@ -147,7 +147,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         : undefined),
     );
     // İşlem içinden açılan işlem sıra beklemez: dıştaki yerini tutarken kendini beklerdi.
-    const result = await (currentDbContext()?.afterCommit ? start() : this.turns.run(ctx, start)).catch((e) => {
+    const result = await (currentDbContext()?.afterCommit ? start() : this.turns.run({ accountId: ctx.accountId, branchId: ctx.branchId ?? currentRequestMeta().branchId }, start)).catch((e) => {
       throw isBusy(e) ? new DatabaseBusy(e) : e;
     });
     // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
