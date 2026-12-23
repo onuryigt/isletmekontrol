@@ -272,6 +272,7 @@ export function useTicket(
   );
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */
+  const busyPayment = useRef<string | null>(null);
   const queuePay = useCallback(
     async (cmd: PayCommand, opId: string, label?: string, force = false): Promise<{ ticket: Ticket; queued: boolean }> => {
       if (!rt.policy.enabled) throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: ödeme bağlantı gelince alınır.', 'POS_OFFLINE_DISABLED');
@@ -290,10 +291,26 @@ export function useTicket(
       // §24: ikinci kasa ana kasa yolundaysa nakit, parayı almadan (fiş, çekmece) ÖNCE ana kasadan
       // kısa süreli ayırma istenir (ödeme oluşmaz). Para alınınca kesin kayıt fiş işaretiyle gider.
       let viaHub = false;
-      if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
-        // "Yine de al": kasiyer başka kasaya sordu; ayırma uyarısı atlanır (kesin kayıt yine ana kasaya gider).
-        const r = force ? ({ kind: 'accepted' } as const) : await rt.hub.payCheck(draft);
+      const warned = busyPayment.current;
+      busyPayment.current = null;
+      const checking = rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>);
+      const review = () => new ApiError(409, 'Tutar doğrulanamadı. Para almayın. Ana kasada menüyü yenileyip ödeme geçmişini kontrol edin.', 'POS_HUB_PAY_STALE');
+      if (force && (!checking || !warned)) throw review();
+      if (checking) {
+        const answer = await rt.hub.payCheck(draft);
+        if (force && answer.kind === 'unreachable') throw review();
+        const response = answer.kind === 'rejected' ? answer.response : null;
+        const snapshot = response?.ticket;
+        if (response?.code === 'PAY_BUSY' && (!snapshot || snapshot.total - (snapshot.paid ?? 0) !== left)) throw review();
+        if (snapshot && (response?.code === 'PAY_BUSY' || response?.code === 'PAY_STALE') &&
+            (snapshot.id !== tid || snapshot.lines.some(l => l.incomplete) ||
+             !Number.isSafeInteger(snapshot.paid) || (snapshot.paid ?? -1) < 0 ||
+             !Number.isSafeInteger(snapshot.total))) throw review();
+        const key = response?.code === 'PAY_BUSY' ? JSON.stringify([tid, staff.membershipId, cmd.paymentMethodId,
+          cmd.amount, left, response.boot, response.message]) : null;
+        const r = force && key && key === warned ? { kind: 'accepted' as const } : answer;
         if (r.kind === 'rejected') {
+          busyPayment.current = key;
           const h = r.response.ticket;
           const own = new Set(rt.outbox.entries().map((e) => e.opId));
           const seen = h ? fromHubTicket(h, own) : null;
@@ -305,7 +322,7 @@ export function useTicket(
               ? 'Bu adisyon ana kasada kapanmış ya da hesabı ödenmiş. Para almayın.'
               : `Hesap ana kasada değişmiş${rest !== null ? `: kalan ${fmtMoney(rest)}` : ''}. Para almadan tutarı yeniden girin.`;
           const code = busy ? 'POS_HUB_PAY_BUSY' : r.response.code === 'TICKET_CLOSED' ? 'POS_HUB_TICKET_CLOSED' : 'POS_HUB_PAY_STALE';
-          throw new ApiError(409, text, code, seen ? { ticket: seen } : undefined);
+          throw new ApiError(409, text, code, !busy && seen ? { ticket: seen } : undefined);
         }
         if (r.kind === 'accepted') viaHub = true;
         else optsRef.current?.onLocalPrint?.('Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor, ana kasaya ya da internet gelince buluta gönderilir.');

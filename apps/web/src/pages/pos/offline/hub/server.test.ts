@@ -293,3 +293,42 @@ describe('ana kasa: durum yayını', () => {
     expect(payStale({ amount: 4000 }, null)).toBeNull();
   });
 });
+
+it.each(['bilinmiyor', 'ayrılmış', 'kısmi'] as const)('eksik fiyatla güvenli tahsilat · %s', async durum => {
+  const h = fakeHub();
+  const o = openEntry();
+  await h.server.command(req(o));
+  const v = h.tickets.get(o.ticketId)!;
+  v.ticket = { ...v.ticket, total: 3500, paid: durum === 'bilinmiyor' ? undefined : durum === 'kısmi' ? 3500 : 0,
+    lines: [{ id: '1', name: 'Çay', quantity: 1, note: null, total: 3500 },
+      { id: '2', name: 'Yeni ürün', quantity: 1, note: null, total: 0, incomplete: true }] };
+  const entry = (terminalId: string, reserve: boolean) => cmdEntry(o.ticketId, {
+    type: 'PAY', paymentMethodId: 'nakit', amount: 7500, mode: 'AMOUNT', expectedRemaining: 7500,
+    ...(reserve ? { reserve: true } : { localPrinted: [] }),
+  } as never, { origin: { terminalId, deviceTime: '2026-12-20T10:00:01.000Z', terminalName: terminalId } });
+  if (durum === 'ayrılmış') {
+    expect(body(await h.server.command(req(entry('kasa-2', true))))).toMatchObject({ result: 'accepted' });
+  }
+  expect(body(await h.server.command(req(entry('kasa-3', true))))).toMatchObject({ result: 'rejected', code: 'PAY_STALE' });
+  expect(h.queue.filter(e => e.cmd?.type === 'PAY')).toHaveLength(0);
+  const actual = entry('kasa-3', false);
+  expect(body(await h.server.command(req(actual)))).toMatchObject({ result: 'accepted' });
+  await h.server.command(req(actual));
+  expect(h.queue.filter(e => e.cmd?.type === 'PAY')).toMatchObject([{ hubUnverified: true, cmd: { amount: 7500 } }]);
+});
+
+it('menü tamamen kayıpsa kısmi ödeme sonrası durur, fiyat dönünce yalnız kalan 40 lirayı ayırır', async () => {
+  const h = fakeHub();
+  const o = openEntry();
+  await h.server.command(req(o));
+  const v = h.tickets.get(o.ticketId)!;
+  const line = { id: '1', name: 'Menü', quantity: 1, note: null, total: 0 };
+  v.ticket = { ...v.ticket, paid: 3500, total: 0, lines: [{ ...line, incomplete: true }] };
+  const reserve = async (amount: number) => body(await h.server.command(req(cmdEntry(o.ticketId, {
+    type: 'PAY', paymentMethodId: 'nakit', amount, expectedRemaining: amount, mode: 'AMOUNT', reserve: true,
+  } as never))));
+  expect(await reserve(7500)).toMatchObject({ code: 'PAY_STALE', message: expect.stringContaining('menüyü yenileyip') });
+  v.ticket = { ...v.ticket, total: 7500, lines: [{ ...line, total: 7500 }] };
+  expect(await reserve(7500)).toMatchObject({ code: 'PAY_STALE' });
+  expect(await reserve(4000)).toMatchObject({ result: 'accepted' });
+});

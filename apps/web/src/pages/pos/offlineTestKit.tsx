@@ -266,13 +266,13 @@ export function renderPos(srv: ReturnType<typeof offlineServer>, opts: { signedI
  * §24 ekran testleri: ikinci kasanın ana kasa bağlantısı (`HubLink`) sınırında taklit
  * edilir. Yol `hub`; ayırma (`payCheck`) verilen yanıtı döner, kesin kayıt (`sendPay`) kaydedilir.
  */
-export function stubHub(answer: () => Awaited<ReturnType<HubLink['payCheck']>>) {
+export function stubHub(answer: (id: string) => Awaited<ReturnType<HubLink['payCheck']>>) {
   const checks: unknown[] = [];
   const sent: string[] = [];
   vi.spyOn(HubLink.prototype, 'route', 'get').mockReturnValue('hub');
   vi.spyOn(HubLink.prototype, 'payCheck').mockImplementation(async (e) => {
     checks.push(e.cmd);
-    return answer();
+    return answer(e.ticketId);
   });
   vi.spyOn(HubLink.prototype, 'sendPay').mockImplementation(async (opId) => {
     sent.push(opId);
