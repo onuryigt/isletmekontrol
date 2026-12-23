@@ -191,7 +191,7 @@ export function ReceiptsPage() {
       </Tabs>
       {filters.tab === 'fisler' && <ReceiptTour />}
       {filters.tab === 'fisler' && (
-        <Stack direction="row" spacing={1} sx={{ mb: 1 }} aria-label={translate('Adisyon durumu')}>
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }} aria-label={translate('Adisyon durumu')}>
           {(['ALL', 'OPEN', 'SALE'] as const).map((kind, i) => (
             <Button key={kind} size="small" aria-pressed={filters.kind === kind} variant={filters.kind === kind ? 'contained' : 'outlined'}
               onClick={() => update({ kind })}>{[translate('Tümü'), translate('Açık'), translate('Kapalı')][i]}</Button>

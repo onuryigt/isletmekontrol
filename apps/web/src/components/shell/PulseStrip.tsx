@@ -90,7 +90,7 @@ export function PulseStrip() {
             ))}
           </Box>
         )}
-        <Box component="span" sx={{ ml: 'auto !important', color: 'text.secondary', whiteSpace: 'nowrap' }}>
+        <Box component="span" sx={{ ml: 'auto !important', pl: 2.5, color: 'text.secondary', whiteSpace: 'nowrap' }}>
           {translate('{saat} itibarıyla', { saat: timeOf(p.asOf) })}
         </Box>
       </Stack>

@@ -484,19 +484,19 @@ export function ChequesPage() {
 
       {t && (
         <Grid container spacing={1.5} sx={{ mb: 2 }} data-tour="h-cek-ozet">
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Portföyde')} value={fmtMoney(t.receivedPortfolio)} note={translate('{n} adet', { n: t.receivedPortfolioCount })} />
           </Grid>
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Ciro edilen')} value={fmtMoney(t.endorsed)} />
           </Grid>
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Ödenecek')} value={fmtMoney(t.issuedOutstanding)} note={translate('{n} adet', { n: t.issuedOutstandingCount })} />
           </Grid>
-          <Grid size={{ xs: 6, md: 'grow' }}>
+          <Grid size={{ xs: 6, md: 4, lg: 'grow' }}>
             <StatTile label={translate('Vadesi geçen')} value={String(t.overdueCount)} trend={t.overdueCount ? 'bad' : 'neutral'} note={t.overdueCount ? translate('adet, işlem bekliyor') : translate('adet')} />
           </Grid>
-          <Grid size={{ xs: 12, md: 'grow' }}>
+          <Grid size={{ xs: 12, md: 8, lg: 'grow' }}>
             <StatTile label={translate('Bu hafta vadeli')} value={fmtMoney(t.dueThisWeek)} />
           </Grid>
         </Grid>

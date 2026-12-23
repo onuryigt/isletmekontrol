@@ -185,7 +185,7 @@ export function NavMenu({ groups, badge, onNavigate, scope, footer }: Common & {
               </IconButton>
             ) : undefined
           }
-          sx={{ flex: 1, fontSize: 14, px: 1, py: 0.25, minHeight: 36, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', '&.Mui-focused': { borderColor: 'info.main' } }}
+          sx={{ flex: 1, fontSize: 14, px: 1, py: 0.25, minHeight: 36, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', '&.Mui-focused': { borderColor: 'info.main', boxShadow: '0 0 0 1px currentColor' } }}
         />
         {!filtering && anyOpen && (
           <Tooltip title={t('Bütün grupları daralt')}>

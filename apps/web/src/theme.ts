@@ -122,7 +122,7 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
           textError: { color: t.crit, '&:hover': { backgroundColor: t.critSoft } },
           textInherit: { color: 'inherit' },
           containedError: { backgroundColor: t.crit, color: onAction },
-          containedInherit: { backgroundColor: t.surface2, color: t.ink, '&:hover': { backgroundColor: t.accentSoft } },
+          containedInherit: { backgroundColor: t.accentSoft, color: t.ink, '&:hover': { backgroundColor: t.line2 } },
         },
       },
       MuiIconButton: {
