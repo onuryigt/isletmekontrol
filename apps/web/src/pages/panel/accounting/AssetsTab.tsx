@@ -32,6 +32,7 @@ import { StatTile } from '../../../components/ui';
 import { ACCOUNTING_INVALIDATE, type AssetList, type FixedAsset, type InvoiceLineCandidate, parseMoney, qs, useAsset, useAssetLines, useAssets } from '../../../lib/accounting';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { AssigneePicker, assigneeBody, NO_ASSIGNEE, type Assignee } from './AssigneePicker';
 import { DownloadButton } from './shared';
 import { currentLocale, t, tx } from '../../../i18n';
@@ -89,7 +90,8 @@ function CreateDialog({ list, onClose }: { list: AssetList; onClose(): void }) {
     note: '',
   });
   const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }));
-  const create = useAccountMutation((api, body: object) => api.post('/accounting/fixed-assets', body), ACCOUNTING_INVALIDATE);
+  const safe = useSafePost();
+  const create = useAccountMutation((api, body: object) => safe.post(api, '/accounting/fixed-assets', body), ACCOUNTING_INVALIDATE);
   const cost = parseMoney(f.cost);
   const salvage = f.salvage.trim() ? parseMoney(f.salvage) : 0;
   const life = Number(f.life);

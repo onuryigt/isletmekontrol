@@ -104,6 +104,8 @@ export class GrantPointsDto {
   /** Artı: puan ver (GRANT); eksi: puan düş (ADJUST). */
   @IsInt() @Min(-1_000_000) @Max(1_000_000) @NotEquals(0) points!: number;
   @Transform(trim) @IsString() @Length(1, 200) note!: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 // ---- Raporlar ----

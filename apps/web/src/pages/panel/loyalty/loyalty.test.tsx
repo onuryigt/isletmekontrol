@@ -161,7 +161,7 @@ describe('sadakat üyeleri', () => {
     expect(within(panel).getByText('Kazanılacak: 1 damga')).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: 'Puanı ver' }));
     await waitFor(() => expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/earn`)).toHaveLength(1));
-    expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/earn`)[0].body).toEqual({ branchId: BRANCH_ID, amount: 4500 });
+    expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/earn`)[0].body).toEqual({ branchId: BRANCH_ID, amount: 4500, clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(await within(panel).findByText(/1 damga eklendi/)).toBeInTheDocument();
 
     await user.click(within(panel).getByRole('button', { name: 'Ödül kullan' }));
@@ -172,7 +172,7 @@ describe('sadakat üyeleri', () => {
     await user.type(within(panel).getByLabelText('Üye kart kodu'), 'SDK-ABCD-1234');
     await user.click(within(panel).getByRole('button', { name: 'Ödülü kullan' }));
     await waitFor(() => expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/redeem`)).toHaveLength(1));
-    expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/redeem`)[0].body).toEqual({ branchId: BRANCH_ID, verification: { method: 'CARD', code: 'SDK-ABCD-1234' } });
+    expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/redeem`)[0].body).toEqual({ branchId: BRANCH_ID, verification: { method: 'CARD', code: 'SDK-ABCD-1234' }, clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(await within(panel).findByText(/Ödül verildi: Ücretsiz kahve/)).toBeInTheDocument();
   });
 
@@ -219,7 +219,7 @@ describe('kasada sadakat', () => {
     await user.type(within(panel).getByLabelText('Alışveriş tutarı (TL)'), '30');
     await user.click(within(panel).getByRole('button', { name: 'Puanı ver' }));
     await waitFor(() => expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/earn`)).toHaveLength(1));
-    expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/earn`)[0].body).toEqual({ branchId: BRANCH_ID, amount: 3000 });
+    expect(api.find('POST', `/loyalty/members/${MEMBER_ID}/earn`)[0].body).toEqual({ branchId: BRANCH_ID, amount: 3000, clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 
   it('izni olmayan personel işlem yapamaz', async () => {

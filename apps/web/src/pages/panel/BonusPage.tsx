@@ -69,6 +69,7 @@ import { fmtDate, fmtDateTime, fmtNumber } from '../../lib/format';
 import { MODULES_PATH } from '../../lib/modules';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBonusAdjustments, useBonusPlanList, useBonusResults, useBranches, useBusinesses, useMembers, useRoles } from '../../lib/queries';
+import { useSafePost } from '../../lib/safePost';
 import { DeletedPlanCard, PLAN_TAB_EMPTY, planRangeText, PlanStateTabs, type PlanTab, RangeFields, TargetFields } from './bonus/TargetKinds';
 import { useAccess } from '../../lib/session';
 import { arrangeMembers, BONUS_SORTS, type BonusSort, bonusShareOfSales, nearNextTier, nearReward, periodElapsed, projectMember, tierDistribution } from './bonusInsights';
@@ -818,7 +819,8 @@ function AdjustDialog({ r, onClose }: { r: BonusResults; onClose(): void }) {
   const [error, setError] = useState<string | null>(null);
   // Geçmiş dönemde puan dönemin son gününe yazılır.
   const businessDate = r.period.current ? undefined : r.period.end;
-  const save = useAccountMutation((api, body: object) => api.post(`/bonus/plans/${r.plan.id}/points`, body), INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: object) => safe.post(api, `/bonus/plans/${r.plan.id}/points`, body), INVALIDATE);
   function submit(e: FormEvent) {
     e.preventDefault();
     const raw = points.trim().replace(/\s/g, '');

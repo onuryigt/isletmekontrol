@@ -19,6 +19,7 @@ import QRCode from 'qrcode';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, seenRequest } from '../db/request-repeat';
 import { actorName } from '../stock/stock-common';
 import { dayIn } from '../workforce/dates';
 import { ticketPricing } from './loyalty-pay';
@@ -527,18 +528,24 @@ export class PosStaffPointsService {
 
   /** Puan ver (artı, GRANT) ya da düş (eksi, ADJUST); bakiye eksiye düşmez. */
   grant(access: Access, membershipId: string, dto: GrantPointsDto) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['staff-points', membershipId], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       this.assertBusiness(access, dto.businessId);
       const m = await this.member(tx, access, membershipId);
+      if (await seenRequest(tx, access, request)) {
+        const wallet = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: dto.businessId, membershipId } } });
+        return { membershipId, name: m.fullName, ...walletToday(wallet, dayIn(new Date(), await this.businessTz(tx, dto.businessId))), duplicate: true };
+      }
       const by = await actorName(tx, access);
       await tx.posStaffPoints.upsert({ where: { businessId_membershipId: { businessId: dto.businessId, membershipId } }, create: { accountId: access.accountId, businessId: dto.businessId, membershipId, updatedByName: by }, update: {} });
       await tx.$queryRawUnsafe('SELECT id FROM pos_staff_points WHERE business_id = $1::uuid AND membership_id = $2::uuid FOR UPDATE', dto.businessId, membershipId);
       const w = (await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: dto.businessId, membershipId } } }))!;
       if (w.balance + dto.points < 0) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_NEGATIVE', message: tmsg('Bakiye eksiye düşemez (mevcut {balance}).', { balance: w.balance }) });
       const updated = await tx.posStaffPoints.update({ where: { id: w.id }, data: { balance: { increment: dto.points }, updatedByName: by } });
-      await tx.posStaffPointTx.create({ data: { accountId: access.accountId, businessId: dto.businessId, membershipId, staffName: m.fullName, kind: dto.points > 0 ? 'GRANT' : 'ADJUST', points: dto.points, note: dto.note, byName: by } });
+      await tx.posStaffPointTx.create({ data: { id: request?.id, accountId: access.accountId, businessId: dto.businessId, membershipId, staffName: m.fullName, kind: dto.points > 0 ? 'GRANT' : 'ADJUST', points: dto.points, note: dto.note, byName: by } });
+      await audit(tx, access, { action: 'pos.staff_points_granted', entityType: 'MEMBERSHIP', entityId: membershipId, meta: { businessId: dto.businessId, points: dto.points, note: dto.note }, request });
       const s = walletToday(updated, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));
       return { membershipId, name: m.fullName, ...s };
-    });
+    }));
   }
 }

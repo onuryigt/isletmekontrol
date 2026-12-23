@@ -62,6 +62,7 @@ import type {
 } from '../api/types';
 import { useSession } from './session';
 import { t } from '../i18n';
+import { mayHaveSaved } from './safePost';
 
 /** Hesaba bağlı sorgular: anahtarda hesap kimliği var, hesap değişince yeniden yüklenir. */
 export function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
@@ -263,6 +264,9 @@ export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<t
     mutationFn: (vars: TVars) => fn(api, vars),
     onSuccess: async () => {
       await Promise.all(invalidate.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+    },
+    onError: (err) => {
+      if (mayHaveSaved(err)) for (const k of invalidate) void qc.invalidateQueries({ queryKey: [k] });
     },
   });
 }

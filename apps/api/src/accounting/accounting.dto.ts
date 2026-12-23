@@ -85,6 +85,8 @@ export class CreateAssetDto extends AssetFields {
   @Type(() => Number) @IsInt() @Min(1, { message: 'Maliyet sıfırdan büyük olmalı.' }) @Max(MAX_MONEY) cost!: number;
   @Type(() => Number) @IsInt() @Min(1) @Max(50, { message: 'Faydalı ömür 1–50 yıl olmalı.' }) usefulLifeYears!: number;
   @IsOptional() @ValidateNested() @Type(() => AssigneeDto) assignee?: AssigneeDto;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class UpdateAssetDto extends AssetFields {

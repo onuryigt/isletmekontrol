@@ -896,6 +896,30 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(api.find('POST', path).map(r => r.body)).toMatchObject([{ amount: 4000, paymentMethodId: 'pm1' }]);
   });
 
+  it('yanıtı kaybolan panel ödemesi, kalan sıfırlansa da aynı kimlikle yinelenir', async () => {
+    const user = userEvent.setup();
+    const path = `/pos-admin/tickets/${TICKET}/payments`;
+    let sent = 0;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, {
+      ...signedIn,
+      routes: posRoutes({
+        [`GET /pos-admin/tickets/by-sale/${SALE_P}`]: ticket({ panel: { ...ticket().panel, acceptsRequestId: true } }),
+        [`POST ${path}`]: () => (++sent === 1 ? reply(502, {}) : { ticket: ticket().ticket, duplicate: true }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ödeme ekle' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const save = within(drawer).getByRole('button', { name: 'Ödemeyi kaydet' });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    expect(await within(drawer).findByText(/Kayıt yapılmış olabilir/)).toBeVisible();
+    await user.click(save);
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
+    const bodies = api.find('POST', path).map((r) => r.body);
+    expect(bodies[0]).toEqual({ paymentMethodId: 'pm1', amount: 4_000, note: null, clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
   it('ödeme ekle: yöntem ve kalan tutar önerilir; kasa kapanışı onaylıysa sunucunun mesajı gösterilir', async () => {
     const user = userEvent.setup();
     let locked = false;

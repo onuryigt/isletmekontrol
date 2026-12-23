@@ -310,7 +310,7 @@ describe('personel indirimleri (cüzdan)', () => {
     await user.type(within(dialog).getByLabelText(/^Açıklama/), 'Ay sonu');
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', `/pos-admin/staff-points/wallets/${MEMBER}/grant`)).toHaveLength(1));
-    expect(api.find('POST', `/pos-admin/staff-points/wallets/${MEMBER}/grant`)[0].body).toEqual({ businessId: BUSINESS_ID, points: 100, note: 'Ay sonu' });
+    expect(api.find('POST', `/pos-admin/staff-points/wallets/${MEMBER}/grant`)[0].body).toEqual({ businessId: BUSINESS_ID, points: 100, note: 'Ay sonu', clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 });
 

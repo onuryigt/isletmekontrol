@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useBranches } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { useSession } from '../../../lib/session';
 import { t as translate } from '../../../i18n';
 
@@ -64,7 +65,8 @@ export function ChannelSettlementsDialog({
     void qc.invalidateQueries({ queryKey: ['channel-settlements'] });
     void qc.invalidateQueries({ queryKey: ['sales-report'] });
   };
-  const create = useMutation({ mutationFn: (body: Record<string, unknown>) => api.post('/sales-reports-network/channel-settlements', body), onSettled: done });
+  const safe = useSafePost();
+  const create = useMutation({ mutationFn: (body: Record<string, unknown>) => safe.post(api, '/sales-reports-network/channel-settlements', body), onSettled: done });
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/sales-reports-network/channel-settlements/${id}`), onSettled: done });
 
   const firstBranch = branches.data?.[0]?.id ?? '';
