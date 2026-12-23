@@ -28,6 +28,7 @@ import {
 } from './treasury';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 const CHEQUE_INCLUDE = {} satisfies Prisma.ChequeInclude;
 type ChequeRow = Prisma.ChequeGetPayload<{ include: typeof CHEQUE_INCLUDE }>;
@@ -140,10 +141,10 @@ export class ChequesService {
       ...(text
         ? {
             OR: [
-              { serialNo: { contains: text, mode: 'insensitive' } },
-              { bankName: { contains: text, mode: 'insensitive' } },
-              { drawerName: { contains: text, mode: 'insensitive' } },
-              { note: { contains: text, mode: 'insensitive' } },
+              trContains('serialNo', text),
+              trContains('bankName', text),
+              trContains('drawerName', text),
+              trContains('note', text),
             ],
           }
         : {}),
@@ -157,7 +158,7 @@ export class ChequesService {
       const text = clean(q.q);
       const where = this.where(q, scope.businessIds, scope.branchIds);
       if (text) {
-        const parties = await tx.ledgerParty.findMany({ where: { businessId: { in: scope.businessIds }, name: { contains: text, mode: 'insensitive' } }, select: { id: true }, take: 200 });
+        const parties = await tx.ledgerParty.findMany({ where: { businessId: { in: scope.businessIds }, ...trContains('name', text) }, select: { id: true }, take: 200 });
         if (parties.length) (where.OR as Prisma.ChequeWhereInput[]).push({ partyId: { in: parties.map((p) => p.id) } });
       }
       const rows = await tx.cheque.findMany({ where, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }], take: MAX_LIST });

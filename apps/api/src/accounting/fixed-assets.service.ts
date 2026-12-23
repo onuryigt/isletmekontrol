@@ -21,6 +21,7 @@ import { AssetFromInvoiceDto, AssetQueryDto, AssignAssetDto, CreateAssetDto, Dis
 import { assertPeriodOpen } from './period-lock';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { trContains } from '../db/tr-search';
 
 const READ = ['FINANCE_VIEW', 'FINANCE_MANAGE'] as const;
 const WRITE = ['FINANCE_MANAGE'] as const;
@@ -112,7 +113,7 @@ export class FixedAssetsService {
           branchId: { in: branches.map((b) => b.id) },
           ...(q.status && q.status !== 'ALL' ? { status: q.status } : {}),
           ...(q.category ? { category: q.category } : {}),
-          ...(text ? { OR: [{ name: { contains: text, mode: 'insensitive' } }, { code: { contains: text, mode: 'insensitive' } }, { serialNo: { contains: text, mode: 'insensitive' } }, { assignments: { some: { returnedAt: null, assigneeName: { contains: text, mode: 'insensitive' } } } }] } : {}),
+          ...(text ? { OR: [trContains('name', text), trContains('code', text), trContains('serialNo', text), { assignments: { some: { returnedAt: null, ...trContains('assigneeName', text) } } }] } : {}),
         },
         include: ASSET_INCLUDE,
         orderBy: [{ status: 'asc' }, { code: 'asc' }],
@@ -310,7 +311,7 @@ export class FixedAssetsService {
         where: {
           invoice: { branchId: { in: branches.map((b) => b.id) }, kind: 'PURCHASE', status: 'APPROVED', isReturn: false },
           stockProductId: null,
-          ...(text ? { OR: [{ productName: { contains: text, mode: 'insensitive' } }, { invoice: { documentNo: { contains: text, mode: 'insensitive' } } }, { invoice: { party: { name: { contains: text, mode: 'insensitive' } } } }] } : {}),
+          ...(text ? { OR: [trContains('productName', text), { invoice: trContains('documentNo', text) }, { invoice: { party: trContains('name', text) } }] } : {}),
         },
         select: { id: true, productName: true, quantity: true, unit: true, base: true, otv: true, invoice: { select: { id: true, documentNo: true, documentDate: true, branchId: true, party: { select: { name: true } } } } },
         orderBy: [{ invoice: { documentDate: 'desc' } }, { sortOrder: 'asc' }],

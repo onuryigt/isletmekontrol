@@ -46,6 +46,7 @@ import { reasonOptions } from './ticket-ops';
 import { pricingOf, PosTicketsService } from './tickets.service';
 import { treatCostOf } from './treat-cost';
 import { tmsg } from '../i18n/msg';
+import { foldTr } from '../db/tr-search';
 
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
@@ -859,13 +860,13 @@ export class PosPanelTicketsService {
       if (!line || line.ticketId !== id || line.parentLineId || line.removedAt) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
       const ticket = await tx.posTicket.findUniqueOrThrow({ where: { id }, select: { orderType: true } });
       const unit = line.menuItemId ? (await tx.posMenuItem.findUnique({ where: { id: line.menuItemId }, select: { saleUnit: true } }))?.saleUnit : null;
-      const needle = (q ?? '').trim().toLocaleLowerCase('tr');
+      const needle = foldTr(q ?? '');
       const rows = await tx.posMenuItem.findMany({
         where: { businessId: ctx.businessId, archivedAt: null, active: true, openPrice: false, ...(unit ? { saleUnit: unit } : {}), ...(line.menuItemId ? { id: { not: line.menuItemId } } : {}) },
         select: { id: true, name: true, code: true },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       });
-      const hits = rows.filter((x) => !needle || x.name.toLocaleLowerCase('tr').includes(needle) || (x.code ?? '').toLocaleLowerCase('tr').includes(needle)).slice(0, 40);
+      const hits = rows.filter((x) => !needle || foldTr(x.name).includes(needle) || foldTr(x.code ?? '').includes(needle)).slice(0, 40);
       if (!hits.length) return { items: [], current: { unitPrice: line.unitPrice, quantity: Number(line.quantity) } };
       const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, hits.map((h) => h.id));
       await applyChannel(tx, ctx.branchId, ticket.orderType, defs);

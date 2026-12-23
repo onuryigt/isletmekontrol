@@ -28,6 +28,7 @@ import { HqListQueryDto, HqToTaskDto, HqToTicketDto, StartConversationDto } from
 import { HQ_CATEGORY_LABELS, HqSide, otherSide, sideFor, unreadFor, waitState } from './hq-side';
 import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized, type Localized } from '../notices/localized-notify';
+import { trContains } from '../db/tr-search';
 
 type ConvRow = Prisma.HqConversationGetPayload<object>;
 type BranchInfo = BranchRef & { name: string };
@@ -140,7 +141,7 @@ export class HqMessagesService {
         where: {
           branchId: { in: ids },
           ...(status === 'closed' ? { status: 'CLOSED' } : status === 'all' ? {} : { status: 'OPEN' }),
-          ...(q.q ? { OR: [{ subject: { contains: q.q, mode: 'insensitive' } }, { createdByName: { contains: q.q, mode: 'insensitive' } }] } : {}),
+          ...(q.q ? { OR: [trContains('subject', q.q), trContains('createdByName', q.q)] } : {}),
         },
         orderBy: [{ lastMessageAt: 'desc' }],
         take: 300,

@@ -18,6 +18,7 @@ import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
 import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -172,7 +173,7 @@ export class PosProfilesService {
   }
 
   private async assertName(tx: Tx, businessId: string, name: string, exceptId?: string) {
-    const dup = await tx.posTerminalProfile.findFirst({ where: { businessId, archivedAt: null, name: { equals: name.trim(), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    const dup = await tx.posTerminalProfile.findFirst({ where: { businessId, archivedAt: null, name: { equals: escapeLike(name.trim()), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (dup) throw bad('POS_PROFILE_NAME_TAKEN', tmsg('Bu adla bir terminal profili var.'));
   }
 

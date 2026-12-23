@@ -26,6 +26,7 @@ import { workingHoursOf } from '../workforce/working-hours';
 import type { DepthQueryDto, NetworkReport } from './dto';
 import type { DayRange, SalesScope } from './sales-reports.service';
 import type { SalesThresholds } from './sales-report-settings';
+import { trMatch } from '../db/tr-search';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -113,7 +114,6 @@ const qty = (v: unknown) => Math.round(num(v) * 1000) / 1000;
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
 const hours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
 const tl = (kurus: number) => (kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const like = (s: string) => `%${s.trim().replace(/[\\%_]/g, '\\$&')}%`;
 const DAY_MS = 86_400_000;
 
 const FROM = sql`FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id`;
@@ -356,7 +356,7 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
   const range = await ctx.range(366, measure === 'revenue');
   const parts: Sql[] = [ids(ctx.scope), days(range), DONE];
   if (ctx.q.category) parts.push(sql`COALESCE(i.category, 'Kategorisiz') = ${ctx.q.category}`);
-  if (ctx.q.q?.trim()) parts.push(sql`(i.name ILIKE ${like(ctx.q.q)} OR i.product_code ILIKE ${like(ctx.q.q)})`);
+  if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`i.name`, ctx.q.q)} OR ${trMatch(sql`i.product_code`, ctx.q.q)})`);
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br,
       COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue

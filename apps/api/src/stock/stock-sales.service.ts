@@ -32,6 +32,7 @@ import { branchesNeedingLotSync, lotBlockedShortfall, syncLotBlocks } from './st
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
 import { USAGE_DEVIATION_DEFAULT } from './stock-reports.service';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 const SALE_ACTOR_NAME = 'Satıştan düşüm';
 const CHUNK = 400;
@@ -508,7 +509,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         branchId: { in: branches.map((b) => b.id) },
         businessDate: { gte: range.from, lte: range.to },
         ...(q.status ? { status: q.status } : {}),
-        ...(text ? { receiptNo: { contains: text, mode: 'insensitive' } } : {}),
+        ...(text ? trContains('receiptNo', text) : {}),
       };
       const page = q.page ?? 1;
       const [rows, count, grouped, all] = await Promise.all([

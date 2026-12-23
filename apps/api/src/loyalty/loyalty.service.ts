@@ -29,6 +29,7 @@ import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
+import { trContains } from '../db/tr-search';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
 const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -321,7 +322,7 @@ export class LoyaltyService {
       if (!manager && term.length < 3) return { total: 0, items: [], searchOnly: true };
       const or: Prisma.LoyaltyMemberWhereInput[] = [];
       if (term) {
-        or.push({ name: { contains: term, mode: 'insensitive' } });
+        or.push(trContains('name', term));
         const code = normalizeMemberCode(term);
         if (code) or.push({ code: { startsWith: code } });
         const phone = normalizeMobile(term);

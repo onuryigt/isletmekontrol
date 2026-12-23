@@ -16,6 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { CreatePaymentMethodDto, TERMINAL_TYPES, TerminalType, UpdatePaymentMethodDto } from './pos.dto';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 
@@ -193,7 +194,7 @@ export class PosPaymentMethodsService {
   }
 
   private async assertUniqueName(tx: Tx, businessId: string, name: string, exceptId?: string) {
-    const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+    const hit = await tx.posPaymentMethod.findFirst({ where: { businessId, archivedAt: null, name: { equals: escapeLike(name), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
     if (hit) throw new BadRequestException('Bu adla bir ödeme yöntemi zaten var.');
   }
 
