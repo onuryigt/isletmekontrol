@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket } from '../../lib/pos';
 import { POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { createPosDb } from './offline/idb';
+import { KIT_KEY } from './offline/localPrint';
+import { TILL_KEY } from './offline/tillPrint';
 import { type Json, offlineServer, renderPos } from './offlineTestKit';
 
 afterEach(() => {
@@ -127,6 +129,19 @@ describe('çevrimdışı satış (POS-10a)', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it('mutfak fişi kasadan basılabiliyorsa "bağlantı gelince gönderebilirsiniz" yazmaz', async () => {
+    const srv = offlineServer({ replay: true, layout: 'PHONE' });
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: 'Gönder' });
+    localStorage.setItem(KIT_KEY, JSON.stringify({ version: 1, printers: [] }));
+    localStorage.setItem(TILL_KEY, JSON.stringify({ at: Date.now() }));
+    srv.net.down = true;
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Adisyon/ }));
+    expect(await screen.findByRole('button', { name: 'Mutfağa gönder (kasadan basılır)' })).toBeEnabled();
+    expect(screen.queryByText('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.')).not.toBeInTheDocument();
   });
 
   it('sayfa yenilenince sunucudaki yarım hızlı satış geri gelir; bu arada kapandıysa, masaya, pakete ya da başka kasaya aitse gelmez', async () => {

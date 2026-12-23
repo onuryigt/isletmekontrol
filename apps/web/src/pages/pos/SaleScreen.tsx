@@ -967,8 +967,10 @@ export function SaleScreen({
   const panelMember = useContext(PanelMember);
   const queued = ticket.pendingCount ?? 0;
   const orderBlocked = sending || ticket.busy || queued > 0 || !!ticket.server?.localOnly || !online;
+  /** Kesintide mutfak fişi kasadan basılabiliyor ("Mutfağa gönder" düğmesi). */
+  const canSendLocal = !online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending);
   /** Kesintide kapalı "Gönder" düğmesinin nedeni. */
-  const sendHint = !online && lines.length && !readOnly ? tr('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.', 'No connection. You can send the order once reconnected.') : null;
+  const sendHint = !online && lines.length && !readOnly && !canSendLocal ? tr('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.', 'No connection. You can send the order once reconnected.') : null;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
   const opsCan = opsCtl.ops?.can;
   const anyOpsRight = !!opsCan && (opsCan.treat || opsCan.void || opsCan.waste || opsCan.discount || opsCan.priceOverride || opsCan.moveTable || opsCan.mergeTable || opsCan.moveLines);
@@ -1646,7 +1648,7 @@ export function SaleScreen({
               {ticket.server && !ticket.server.localOnly && (
                 <Box sx={{ px: 2 }}><FiscalBadge id={ticket.server.id} /></Box>
               )}
-              {!online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending) && (
+              {canSendLocal && (
                 <Box sx={{ px: 2, pb: 1 }}>
                   <Button fullWidth variant="contained" size="large" disabled={ticket.busy || sendingLocal} onClick={() => void sendLocal()}>
                     {tr('Mutfağa gönder (kasadan basılır)', 'Send to kitchen (prints at the till)')}
