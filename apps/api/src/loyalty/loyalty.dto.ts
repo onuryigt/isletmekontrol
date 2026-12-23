@@ -64,6 +64,8 @@ export class EarnDto {
   /** Alışveriş tutarı (kuruş, KDV dahil). */
   @IsInt() @Min(1) @Max(100_000_000) amount!: number;
   @IsOptional() @IsString() @Length(0, 200) note?: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class VerificationDto {
@@ -80,6 +82,8 @@ export class RedeemDto {
   /** Yüzde indirimde alışveriş tutarı (kuruş). */
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
   @IsOptional() @IsString() @Length(0, 200) note?: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class SendCodeDto {
@@ -90,6 +94,8 @@ export class AdjustDto {
   /** Bakiyeye eklenecek (eksi: düşülecek) damga ya da puan. */
   @IsInt() @Min(-100_000_000) @Max(100_000_000) points!: number;
   @IsString() @Length(3, 200) note!: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class TransactionQueryDto {

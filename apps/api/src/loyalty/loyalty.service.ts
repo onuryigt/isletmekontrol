@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, RequestKey, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { actorName, coveredBranch } from '../finance/finance-common';
 import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
 import { moduleDisabled } from '../modules/errors';
@@ -88,11 +89,12 @@ const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp
 export async function applyTx(
   tx: Tx,
   member: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>,
-  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date },
+  data: { id?: string; kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date },
 ) {
   const at = data.at ?? new Date();
   const row = await tx.loyaltyTransaction.create({
     data: {
+      id: data.id,
       accountId: member.accountId,
       businessId: member.businessId,
       memberId: member.id,
@@ -526,31 +528,50 @@ export class LoyaltyService {
   // Puan verme ve ödül
   // -------------------------------------------------------------------------
 
-  private async operateContext(tx: Tx, access: Access, memberId: string, branchId: string) {
+  /** İşlemi yapanın üye ve şube üstündeki yetkisi; üyenin durumuna bakmaz. */
+  private async operateScope(tx: Tx, access: Access, memberId: string, branchId: string) {
     const m = await this.loadMember(tx, access, memberId);
-    if (m.archivedAt) throw new ConflictException('Üye arşivde.');
-    if (m.frozenAt) throw new ConflictException({ statusCode: 409, code: 'MEMBER_FROZEN', message: 'Üyenin hesabı donduruldu; puan verilemez ve ödül kullanılamaz.' });
     const branch = await coveredBranch(tx, access, branchId, LOYALTY_ALL, { active: true });
     if (branch.businessId !== m.businessId) throw new BadRequestException('Şube bu üyenin işletmesinde değil.');
+    return { m, branch };
+  }
+
+  private async operateContext(tx: Tx, access: Access, memberId: string, branchId: string) {
+    const { m, branch } = await this.operateScope(tx, access, memberId, branchId);
+    if (m.archivedAt) throw new ConflictException('Üye arşivde.');
+    if (m.frozenAt) throw new ConflictException({ statusCode: 409, code: 'MEMBER_FROZEN', message: 'Üyenin hesabı donduruldu; puan verilemez ve ödül kullanılamaz.' });
     const program = await this.programOf(tx, m.businessId);
     if (!program?.active) throw new ConflictException({ statusCode: 409, code: 'PROGRAM_INACTIVE', message: 'Sadakat programı etkin değil.' });
     const member = await this.expire(tx, program, m);
     return { member, branch, program, rules: rulesOf(program) };
   }
 
+  /** Yanıtı kaybolan kazanım ya da kullanım: ilk hareket ve üyenin şimdiki durumu. */
+  private async repeated(tx: Tx, access: Access, memberId: string, branchId: string, request: RequestKey | undefined) {
+    if (!request) return null;
+    const { m, branch } = await this.operateScope(tx, access, memberId, branchId);
+    if (!(await seenRequest(tx, access, request))) return null;
+    const old = await tx.loyaltyTransaction.findUnique({ where: { id: request.id } });
+    if (!old || old.reversedAt) return requestReused();
+    return { member: this.memberView(access, m, await this.programOf(tx, m.businessId)), transaction: this.txView(old, new Map([[branch.id, branch.name]])), duplicate: true };
+  }
+
   /** Personel ekranından puan ya da damga verir (kasası bağlı olmayan ya da müşteri alanı gönderilmeyen satış için). */
   earn(access: Access, memberId: string, dto: EarnDto) {
     requireLoyalty(access, LOYALTY_ALL);
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['loyalty-earn', memberId], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
+      const old = await this.repeated(tx, access, memberId, dto.branchId, request);
+      if (old) return old;
       const { member, branch, program, rules } = await this.operateContext(tx, access, memberId, dto.branchId);
       if (!qualifies(rules, dto.amount)) throw new BadRequestException(tmsg('En az {tutar} TL harcamada puan verilir.', { tutar: (rules.minSpend / 100).toLocaleString('tr-TR') }));
       const points = earnFor(rules, dto.amount);
       const actor = await actorName(tx, access);
-      const t = await applyTx(tx, member, { kind: 'EARN', points, amount: dto.amount, branchId: branch.id, note: dto.note?.trim() || null, createdById: access.membershipId, createdByName: actor });
-      await audit(tx, access, { action: 'loyalty.points_earned', entityType: 'LOYALTY_MEMBER', entityId: member.id, meta: { code: member.code, branchName: branch.name, amount: dto.amount, points, type: program.type } });
+      const t = await applyTx(tx, member, { id: request?.id, kind: 'EARN', points, amount: dto.amount, branchId: branch.id, note: dto.note?.trim() || null, createdById: access.membershipId, createdByName: actor });
+      await audit(tx, access, { action: 'loyalty.points_earned', entityType: 'LOYALTY_MEMBER', entityId: member.id, meta: { code: member.code, branchName: branch.name, amount: dto.amount, points, type: program.type }, request });
       const fresh = (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember;
       return { member: this.memberView(access, fresh, program), transaction: this.txView(t, new Map([[branch.id, branch.name]])) };
-    });
+    }));
   }
 
   /** Ödül kullanımı için üyenin telefonuna tek kullanımlık kod gönderir. */
@@ -597,15 +618,15 @@ export class LoyaltyService {
   /** Ödül ya da indirim kullandırır. Üyenin SMS kodu ya da kart koduyla doğrulanır. */
   async redeem(access: Access, memberId: string, dto: RedeemDto) {
     requireLoyalty(access, LOYALTY_ALL);
-    // Yanlış kod denemesi sayılsın diye doğrulama ayrı işlemde yazılır.
-    const verified = await this.db.run(access, async (tx) => {
-      const { member } = await this.operateContext(tx, access, memberId, dto.branchId);
-      return this.verify(tx, member, dto.verification);
-    });
-    if (verified instanceof Error) throw verified;
-    const verifiedBy = verified;
-    return this.db.run(access, async (tx) => {
+    // Doğrulama kodu özete girmez: harcanmış kod işlem geçmişinde iz bırakmaz.
+    const request = requestKey(access, ['loyalty-redeem', memberId, dto.verification.method], { ...dto, verification: undefined } as { clientRequestId?: string | null });
+    const result = await refuseReused(request, this.db.run(access, async (tx) => {
+      const old = await this.repeated(tx, access, memberId, dto.branchId, request);
+      if (old) return { ...old, discount: old.transaction.kind === 'REDEEM' && !old.transaction.points ? old.transaction.amount : null };
       const { member, branch, program, rules } = await this.operateContext(tx, access, memberId, dto.branchId);
+      // Yanlış kod denemesi sayılsın diye hata burada fırlatılmaz; işlem kaydedildikten sonra döner.
+      const verifiedBy = await this.verify(tx, member, dto.verification);
+      if (verifiedBy instanceof Error) return verifiedBy;
       let points = 0;
       let amount: number | null = null;
       let note = dto.note?.trim() || null;
@@ -631,18 +652,26 @@ export class LoyaltyService {
         note = note ?? `${(dto.amount / 100).toLocaleString('tr-TR')} TL alışverişte %${rules.discountRateBp / 100} indirim`;
       }
       const actor = await actorName(tx, access);
-      const t = await applyTx(tx, member, { kind: 'REDEEM', points, amount, branchId: branch.id, verifiedBy, note, createdById: access.membershipId, createdByName: actor });
-      await audit(tx, access, { action: 'loyalty.reward_redeemed', entityType: 'LOYALTY_MEMBER', entityId: member.id, meta: { code: member.code, branchName: branch.name, type: program.type, points, amount, verifiedBy } });
+      const t = await applyTx(tx, member, { id: request?.id, kind: 'REDEEM', points, amount, branchId: branch.id, verifiedBy, note, createdById: access.membershipId, createdByName: actor });
+      await audit(tx, access, { action: 'loyalty.reward_redeemed', entityType: 'LOYALTY_MEMBER', entityId: member.id, meta: { code: member.code, branchName: branch.name, type: program.type, points, amount, verifiedBy }, request });
       const fresh = (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember;
       return { member: this.memberView(access, fresh, program), transaction: this.txView(t, new Map([[branch.id, branch.name]])), discount: rules.type === 'DISCOUNT' ? amount : null };
-    });
+    }));
+    if (result instanceof Error) throw result;
+    return result;
   }
 
   adjust(access: Access, memberId: string, dto: AdjustDto) {
     requireLoyalty(access, MANAGE);
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['loyalty-adjust', memberId], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const m = await this.loadMember(tx, access, memberId, MANAGE);
       if (!this.canManage(access, m.businessId)) throw new ForbiddenException('Bakiyeyi işletmenin tamamında sadakat yönetme yetkisi olan kişi düzeltir.');
+      if (request && (await seenRequest(tx, access, request))) {
+        // İlk istek ya hemen işlendi ya da ikinci yöneticinin onayına düştü; tekrar ikisini de değiştirmez.
+        const asked = await tx.loyaltyAdjustRequest.findUnique({ where: { id: request.id } });
+        return { ...this.memberView(access, m, await this.programOf(tx, m.businessId)), ...(asked ? { adjustRequest: { id: asked.id, status: asked.status, points: asked.points } } : {}), duplicate: true };
+      }
       if (dto.points === 0) throw new BadRequestException('Düzeltme sıfır olamaz.');
       if (m.balance + dto.points < 0) throw new BadRequestException('Bakiye eksiye düşemez.');
       const actor = await actorName(tx, access);
@@ -650,16 +679,16 @@ export class LoyaltyService {
       // Eşik üstü düzeltme hemen işlenmez: ikinci bir yöneticinin onayını bekler.
       if (program?.adjustApprovalLimit && Math.abs(dto.points) >= program.adjustApprovalLimit) {
         if (await tx.loyaltyAdjustRequest.count({ where: { memberId, status: 'PENDING' } })) throw new ConflictException('Bu üyenin onay bekleyen bir düzeltmesi var.');
-        const request = await tx.loyaltyAdjustRequest.create({
-          data: { accountId: access.accountId, businessId: m.businessId, memberId, points: dto.points, note: dto.note.trim(), requestedById: access.membershipId, requestedByName: actor },
+        const asked = await tx.loyaltyAdjustRequest.create({
+          data: { id: request?.id, accountId: access.accountId, businessId: m.businessId, memberId, points: dto.points, note: dto.note.trim(), requestedById: access.membershipId, requestedByName: actor },
         });
-        await audit(tx, access, { action: 'loyalty.adjust_requested', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, points: dto.points, requestId: request.id } });
-        return { ...this.memberView(access, m, program), adjustRequest: { id: request.id, status: request.status, points: request.points } };
+        await audit(tx, access, { action: 'loyalty.adjust_requested', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, points: dto.points, requestId: asked.id }, request });
+        return { ...this.memberView(access, m, program), adjustRequest: { id: asked.id, status: asked.status, points: asked.points } };
       }
-      await applyTx(tx, m, { kind: 'ADJUST', points: dto.points, note: dto.note.trim(), createdById: access.membershipId, createdByName: actor });
-      await audit(tx, access, { action: 'loyalty.points_adjusted', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, points: dto.points, note: dto.note.trim() } });
+      await applyTx(tx, m, { id: request?.id, kind: 'ADJUST', points: dto.points, note: dto.note.trim(), createdById: access.membershipId, createdByName: actor });
+      await audit(tx, access, { action: 'loyalty.points_adjusted', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, points: dto.points, note: dto.note.trim() }, request });
       return this.memberView(access, (await tx.loyaltyMember.findUnique({ where: { id: memberId } })) as LoyaltyMember, await this.programOf(tx, m.businessId));
-    });
+    }));
   }
 
   // -------------------------------------------------------------------------
