@@ -10,8 +10,12 @@
  * ile yazılır. Aynı kayıt iki terminalden aynı anda uygulanmaz: kayıt
  * `appliedAt` boşken satır kilidiyle sahiplenilir. Yazma `price-writer.ts`tedir.
  */
+import type { PosMenuPriceSchedule } from '@prisma/client';
+
 import type { Tx } from '../db/prisma.service';
 import { PriceActor, pricedItems, PriceWriter } from './price-writer';
+
+type Due = Pick<PosMenuPriceSchedule, 'id' | 'itemId' | 'branchId' | 'channel' | 'price' | 'reason' | 'effectiveFrom' | 'createdById' | 'createdByName'>;
 
 export const scheduleReason = (reason: string | null) => (reason ? `İleri tarihli fiyat: ${reason}` : 'İleri tarihli fiyat');
 
@@ -24,13 +28,14 @@ export async function applyDuePrices(tx: Tx, accountId: string, businessId: stri
   if (!(await tx.posMenuPriceSchedule.findFirst({ where, select: { id: true } }))) return 0;
   // Sahiplen: aynı anda gelen ikinci istek satır kilidinde bekler, sonra boş bulur. Kilit sırası sabittir.
   // Aynı anda şube fiyatı önce: varsayılan fiyat o şubeye ayrıca yazılmaz.
-  const locked = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id::text AS id FROM pos_menu_price_schedules
+  // Kimlikler tek dizi değişkeniyle gider: kayıt sayısı sorgunun değişken sınırını (32.767) aşabilir.
+  const due = await tx.$queryRaw<Due[]>`
+    SELECT id::text AS id, item_id::text AS "itemId", branch_id::text AS "branchId", channel, price, reason, effective_from AS "effectiveFrom", created_by_id::text AS "createdById", created_by_name AS "createdByName"
+    FROM pos_menu_price_schedules
     WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid AND applied_at IS NULL AND cancelled_at IS NULL AND effective_from <= ${now}::timestamp
     ORDER BY effective_from, branch_id NULLS LAST, created_at, id FOR UPDATE`;
-  if (!locked.length) return 0;
-  const claimed = new Map((await tx.posMenuPriceSchedule.updateManyAndReturn({ where: { id: { in: locked.map((l) => l.id) } }, data: { appliedAt: now } })).map((s) => [s.id, s]));
-  const due = locked.flatMap((l) => claimed.get(l.id) ?? []);
+  if (!due.length) return 0;
+  await tx.$executeRaw`UPDATE pos_menu_price_schedules SET applied_at = ${now}::timestamp WHERE id = ANY(${due.map((s) => s.id)}::uuid[]) AND account_id = ${accountId}::uuid`;
   const items = await pricedItems(tx, { accountId, businessId }, due.map((s) => s.itemId));
   const open = new Set((await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true } })).map((b) => b.id));
   const w = await PriceWriter.open(tx, { accountId, businessId }, due.flatMap((s) => (s.channel && s.branchId ? [{ itemId: s.itemId, branchId: s.branchId }] : [])));

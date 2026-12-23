@@ -168,6 +168,14 @@ async function updateLines(tx: Tx, accountId: string, versionId: string, rows: L
     WHERE l.id = v.id AND l.account_id = ${accountId}::uuid AND l.version_id = ${versionId}::uuid`;
 }
 
+const scheduleIds = (lines: { scheduleId: string | null }[]) => lines.map((l) => l.scheduleId).filter((x): x is string => !!x);
+
+/** Kalemlerin ileri tarihli kayıtları. Kimlikler tek dizi değişkeniyle gider: kalem sayısı sorgunun değişken sınırını (32.767) aşabilir. */
+const scheduleStates = (tx: Tx, accountId: string, ids: string[]) =>
+  tx.$queryRaw<{ id: string; appliedAt: Date | null; cancelledAt: Date | null }[]>`
+    SELECT id::text AS id, applied_at AS "appliedAt", cancelled_at AS "cancelledAt" FROM pos_menu_price_schedules
+    WHERE id = ANY(${ids}::uuid[]) AND account_id = ${accountId}::uuid`;
+
 /**
  * İleri tarihli versiyonların durumunu günceller: zamanı gelmiş fiyatlar önce
  * uygulanır, sonra her versiyonun kayıtlarına bakılır.
@@ -177,8 +185,8 @@ async function settle(tx: Tx, scope: Scope, now: Date) {
   const due = await tx.posPriceVersion.findMany({ where: { businessId: scope.businessId, status: 'SCHEDULED', effectiveAt: { lte: now } } });
   for (const v of due) {
     const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: v.id }, select: { scheduleId: true } });
-    const ids = lines.map((l) => l.scheduleId).filter((x): x is string => !!x);
-    const rows = await tx.posMenuPriceSchedule.findMany({ where: { id: { in: ids } }, select: { appliedAt: true, cancelledAt: true } });
+    const ids = scheduleIds(lines);
+    const rows = await scheduleStates(tx, scope.accountId, ids);
     const pending = rows.filter((r) => !r.appliedAt && !r.cancelledAt).length;
     if (pending > 0) continue;
     const missed = rows.filter((r) => r.cancelledAt && !r.appliedAt).length + (ids.length - rows.length) + (lines.length - ids.length);
@@ -278,7 +286,7 @@ export class PosPriceVersionsService {
       const byId = new Map(counts.map((c) => [c.versionId, c._count._all]));
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId, status: 'DRAFT' }, select: { id: true } });
       return { enabled: await priceVersioningOn(tx, businessId), draftId: draft?.id ?? null, versions: rows.map((r) => this.view(r, byId.get(r.id) ?? 0)) };
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   /** Açık taslağı döner; yoksa açar. */
@@ -318,7 +326,7 @@ export class PosPriceVersionsService {
         }),
         tx.posMenuItemPrice.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, branchId: true, price: true } }),
         tx.branch.findMany({ where: { businessId: v.businessId }, select: { id: true, name: true, archivedAt: true }, orderBy: { name: 'asc' } }),
-        tx.posMenuPriceSchedule.findMany({ where: { id: { in: lines.map((l) => l.scheduleId).filter((x): x is string => !!x) } }, select: { id: true, appliedAt: true, cancelledAt: true } }),
+        scheduleStates(tx, access.accountId, scheduleIds(lines)),
         priceVersioningOn(tx, v.businessId),
         channelLines.length
           ? tx.posChannelPrice.findMany({ where: { branchId: { in: [...new Set(channelLines.map((l) => l.branchId!))] }, target: { in: [...new Set(channelLines.map((l) => itemTarget(l.itemId)))] } }, select: { branchId: true, channel: true, target: true, price: true } })
@@ -358,7 +366,7 @@ export class PosPriceVersionsService {
           };
         }),
       };
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   // ---- Kalemler ----
@@ -472,13 +480,14 @@ export class PosPriceVersionsService {
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId: v.businessId, status: 'DRAFT' }, select: { number: true } });
       if (draft) throw bad('POS_VERSION_DRAFT_OPEN', tmsg('Açık bir taslak var (#{number}). Önce onu yayınlayın ya da atın.', { number: draft.number }));
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id }, select: { scheduleId: true } });
-      const ids = lines.map((l) => l.scheduleId).filter((x): x is string => !!x);
-      const cancelled = await tx.posMenuPriceSchedule.updateMany({ where: { id: { in: ids }, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
+      const cancelled = await tx.$executeRaw`
+        UPDATE pos_menu_price_schedules SET cancelled_at = ${now}::timestamp
+        WHERE id = ANY(${scheduleIds(lines)}::uuid[]) AND account_id = ${access.accountId}::uuid AND applied_at IS NULL AND cancelled_at IS NULL`;
       await tx.posPriceVersionItem.updateMany({ where: { versionId: id }, data: { scheduleId: null } });
       const row = await tx.posPriceVersion.update({ where: { id }, data: { status: 'DRAFT', effectiveAt: null, publishedByName: null } });
-      await audit(tx, access, { action: 'pos.price_version_unscheduled', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, cancelled: cancelled.count } });
+      await audit(tx, access, { action: 'pos.price_version_unscheduled', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, cancelled } });
       return this.view(row, lines.length);
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   /** Taslağı atar (kalemleri kayıtta kalır, uygulanmaz). */

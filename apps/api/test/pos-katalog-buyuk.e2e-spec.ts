@@ -289,5 +289,21 @@ describe('Büyük katalog', () => {
       expect((await p.api.get('/pos/price-versions').query({ ...biz, status: 'PUBLISHED' }).expect(200)).body.versions.map((v: any) => v.id)).toContain(draft.id);
       await versioning(false);
     });
+
+    it('sorgunun değişken sınırını aşan sürüm (5.000 ürün, 7 kanal) zamanlanır, geri çekilir ve kasada geçer', async () => {
+      const id = (await p.api.post('/pos/price-versions').send(biz).expect(201)).body.id;
+      const channels = ['TAKEAWAY', 'DELIVERY', 'GETIR', 'YEMEKSEPETI', 'TRENDYOL', 'MIGROS', 'QR'];
+      await db.query(`INSERT INTO pos_price_version_items (id, account_id, version_id, item_id, branch_id, channel, old_price, new_price, updated_at)
+        SELECT gen_random_uuid(), $1, $2, i, $3, c, 0, 7700, now() FROM unnest($4::uuid[]) i CROSS JOIN unnest($5::text[]) c`, [p.accountId, id, second, ids, channels]);
+      const total = N * channels.length;
+      await timed('35.000 kalemlik ileri tarihli yayın', p.api.post(`/pos/price-versions/${id}/publish`).send({ at: tomorrow() }).expect(200));
+      await timed('35.000 kalemlik zamanlamayı kaldırma', p.api.post(`/pos/price-versions/${id}/unschedule`).send({}).expect(200));
+      expect((await one('SELECT count(*)::int AS n FROM pos_menu_price_schedules WHERE business_id = $1 AND applied_at IS NULL AND cancelled_at IS NULL', [biz.businessId])).n).toBe(0);
+      await p.api.post(`/pos/price-versions/${id}/publish`).send({ at: tomorrow() }).expect(200);
+      await due();
+      await timed('zamanı gelen 35.000 kalemle kasa menüsü', p.t.get('/pos/menu/terminal').expect(200));
+      expect((await one('SELECT count(*)::int AS n FROM pos_channel_prices WHERE branch_id = $1 AND price = 7700', [second])).n).toBe(total);
+      expect((await p.api.get(`/pos/price-versions/${id}`).expect(200)).body.version).toMatchObject({ status: 'PUBLISHED', itemCount: total });
+    });
   });
 });
