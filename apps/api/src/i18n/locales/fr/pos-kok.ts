@@ -39,7 +39,7 @@ const sozluk: Record<string, string> = {
   "Adisyon": "Addition",
   "Adisyon açık değil.": "L’addition n’est pas ouverte.",
   "Adisyon başka bir işlemle değişti; güncel hali yüklendi.": "L’addition a été modifiée par une autre opération ; sa version actuelle a été chargée.",
-  "Adisyon bu ödemeden sonra başka cihazda değişti: kalan {remaining}, cihazda {expectedRemaining} görünüyordu.": "L’addition a été modifiée sur un autre appareil après ce paiement : reste {remaining}, l’appareil affichait {expectedRemaining}.",
+  "Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.": "Paiement non enregistré : il reste {remaining} sur l’addition, l’appareil affichait {expectedRemaining}.",
   "Adisyon bu şubede değil.": "L’addition n’appartient pas à cet établissement.",
   "Adisyon bulunamadı.": "Addition introuvable.",
   "Adisyon kapandı.": "L’addition est clôturée.",

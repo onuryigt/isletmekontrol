@@ -12,10 +12,10 @@ it('İngilizce panelde onay talepleri sayfasının başlığı Türkçe kalmaz',
   const access = { ...ownerAccess(), language: 'en' };
   access.permissions = { ...access.permissions, POS_APPROVE: 'ACCOUNT' };
   renderApp('/panel/satis-ekrani/onaylar', { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos/approvals': { rows: [], branches: [] } } });
-  const title = await screen.findByRole('heading', { level: 1 });
   await waitFor(() => expect(currentLanguage()).toBe('en'));
   expect(await screen.findByRole('button', { name: 'Open menu' })).toBeInTheDocument();
-  expect(title).not.toHaveTextContent('Onay talepleri');
+  // Dil gelince sayfa yeniden kurulabilir: başlık baştan bulunur, eski öğeye bakılmaz.
+  expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Approval requests');
 });
 
 it('satış terminaliyle ortak bileşen panelde panelin dilinde, terminalde terminalin dilinde kalır', async () => {

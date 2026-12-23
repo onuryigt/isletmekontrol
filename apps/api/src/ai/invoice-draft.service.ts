@@ -22,6 +22,7 @@ import { AiService } from './ai.service';
 import { draftToInvoiceBody } from './invoice-draft';
 import { AiWriteActionsService } from './write-actions.service';
 import { check, INVOICE_PERMS, WriteInputError } from './write-tools';
+import { supplierByName } from '../finance/ledger-common';
 
 const TOOL = 'asistan_fatura_taslagi';
 
@@ -62,7 +63,7 @@ export class AiInvoiceDraftService {
       const supplierName = read.draft.supplierName?.trim().slice(0, 120);
       if (kind === 'PURCHASE' && !party && supplierName) {
         const found = await this.db.run(access, (tx) =>
-          tx.ledgerParty.findFirst({ where: { businessId: branch.businessId, isSupplier: true, archivedAt: null, name: { equals: supplierName, mode: 'insensitive' } }, select: { id: true, name: true } }),
+          supplierByName(tx, branch.businessId, supplierName),
         );
         if (found) party = found;
         else {

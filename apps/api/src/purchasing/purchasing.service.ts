@@ -53,6 +53,7 @@ import {
   statusAfterReceipt,
 } from './purchasing';
 import { tmsg } from '../i18n/msg';
+import { trContains } from '../db/tr-search';
 
 export const PURCHASE_READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
 const PRICE_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -536,8 +537,8 @@ export class PurchasingService {
         ? {
             OR: [
               ...(Number.isInteger(numeric) && numeric > 0 ? [{ number: numeric }] : []),
-              { note: { contains: text, mode: 'insensitive' as const } },
-              { lines: { some: { note: { contains: text, mode: 'insensitive' as const } } } },
+              trContains('note', text),
+              { lines: { some: trContains('note', text) } },
             ],
           }
         : {}),

@@ -3,7 +3,7 @@
  * etiket bağları, hazır KDV grupları, dışa aktarma).
  */
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { LedgerTagOwner } from '@prisma/client';
+import { LedgerTagOwner, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
@@ -14,6 +14,7 @@ import { dayOf, plusDays } from './finance';
 import { dbDate, FinBranch, mustDay, readOnlyRequest, visibleBranches } from './finance-common';
 import { balanceEffect, DEFAULT_VAT_GROUPS, InvoiceKind, MAX_TAGS_PER_RECORD, sideOf, TagDirection } from './ledger';
 import { tmsg } from '../i18n/msg';
+import { trContains, trNameKey } from '../db/tr-search';
 
 /** Cari ve fatura kayıtlarını görebilenler. */
 export const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'] as const satisfies readonly PermissionKey[];
@@ -30,15 +31,18 @@ export const clean = (v: string | null | undefined) => {
 /** Türkçe büyük-küçük harf duyarsız karşılaştırma anahtarı. */
 export const nameKey = (v: string) => v.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
 
-/**
- * Aranan metnin Türkçe yazılışları: olduğu gibi, küçük, büyük ve baş harfleri büyük.
- * Sunucu veritabanının dil kuralı Türkçe değildir (I harfinin küçüğünü i sayar);
- * tek yazılışla arayınca "Faturalı", "FATURALI" kaydını bulmaz.
- */
-export function searchForms(term: string): string[] {
-  const lower = term.toLocaleLowerCase('tr-TR');
-  const title = lower.replace(/(^|\s)(\S)/g, (_, gap: string, c: string) => gap + c.toLocaleUpperCase('tr-TR'));
-  return [...new Set([term, lower, term.toLocaleUpperCase('tr-TR'), title])];
+/** Bu adı taşıyan tedarikçi kartı (kart açılırkenki aynı ad denetimiyle aynı kural: `nameKey`). */
+export async function supplierByName(tx: Tx, businessId: string, name: string): Promise<{ id: string; name: string } | null> {
+  const rows = await tx.ledgerParty.findMany({ where: { businessId, isSupplier: true, archivedAt: null, ...trContains('name', name) }, select: { id: true, name: true } });
+  return rows.find((r) => nameKey(r.name) === nameKey(name)) ?? null;
+}
+
+/** Fatura kalemlerinde bu adların (`nameKey` gibi) geçen bütün yazılışları; `scope` satır (l) ve belge (i) koşuludur. */
+export async function productNameForms(tx: Tx, names: string[], scope: Prisma.Sql): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ name: string }[]>(Prisma.sql`
+    SELECT DISTINCT l.product_name AS name FROM ledger_invoice_lines l JOIN ledger_invoices i ON i.id = l.invoice_id
+    WHERE ${scope} AND ${trNameKey(Prisma.sql`l.product_name`)} IN (SELECT ${trNameKey(Prisma.sql`n`)} FROM unnest(${names}::text[]) n)`);
+  return rows.map((r) => r.name);
 }
 
 /**
@@ -323,7 +327,7 @@ export async function resolveSupplier(
   const name = clean(input.supplierName);
   if (input.supplierId === null && input.supplierName === undefined) return { supplierId: null, supplierName: null };
   if (!name) return { supplierId: null, supplierName: null };
-  const match = await tx.ledgerParty.findFirst({ where: { businessId, isSupplier: true, archivedAt: null, name: { equals: name, mode: 'insensitive' } }, select: { id: true, name: true } });
+  const match = await supplierByName(tx, businessId, name);
   return match ? { supplierId: match.id, supplierName: match.name } : { supplierId: null, supplierName: name };
 }
 

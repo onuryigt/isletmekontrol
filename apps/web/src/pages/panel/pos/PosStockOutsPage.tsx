@@ -101,6 +101,7 @@ export function categoryPaths(categories: StockOutBoard['categories']) {
 
 /** Ürünleri kategori yolu başlıkları altında toplar; kategorisizler en sonda. */
 export function itemSections(board: StockOutBoard, query: string, onlyOut: boolean): Section[] {
+  const key = searchKey(query);
   const paths = categoryPaths(board.categories);
   const marks = new Map(board.marks.filter((m) => m.menuItemId).map((m) => [m.menuItemId!, m]));
   // Başlık sırası kategori sırasını izler.
@@ -109,7 +110,7 @@ export function itemSections(board: StockOutBoard, query: string, onlyOut: boole
   for (const i of board.items) {
     const mark = marks.get(i.id);
     if (onlyOut && !mark) continue;
-    if (query && !searchKey(i.name).includes(query)) continue;
+    if (key && !searchKey(i.name).includes(key)) continue;
     const path = i.categoryId ? paths.get(i.categoryId) : undefined;
     (path ? sections.get(path)! : none).push({ kind: 'ITEM', id: i.id, name: i.name, mark, saleUnit: i.saleUnit });
   }
@@ -119,12 +120,13 @@ export function itemSections(board: StockOutBoard, query: string, onlyOut: boole
 
 /** Seçenekleri grup başlıkları altında toplar; aramada grup adı da eşleşir. */
 export function optionSections(board: StockOutBoard, query: string, onlyOut: boolean): Section[] {
+  const key = searchKey(query);
   const marks = new Map(board.marks.filter((m) => m.optionId).map((m) => [m.optionId!, m]));
   return board.optionGroups
     .map((g) => ({
       title: g.name,
       rows: g.options
-        .filter((o) => (!onlyOut || marks.has(o.id)) && (!query || searchKey(`${g.name} ${o.name}`).includes(query)))
+        .filter((o) => (!onlyOut || marks.has(o.id)) && (!key || searchKey(`${g.name} ${o.name}`).includes(key)))
         .map((o): Target => ({ kind: 'OPTION', id: o.id, name: `${g.name}: ${o.name}`, mark: marks.get(o.id) })),
     }))
     .filter((s) => s.rows.length);
@@ -169,7 +171,7 @@ function BranchView({ branchId, branchName }: { branchId: string; branchName: st
   const [onlyOut, setOnlyOut] = useState(false);
   const [closing, setClosing] = useState<Target | null>(null);
   const [opening, setOpening] = useState<Target | null>(null);
-  const query = searchKey(q.trim());
+  const query = searchKey(q);
   const data = board.data && board.data.branch.id === branchId ? board.data : undefined;
 
   const sections = useMemo(() => (!data ? [] : tab === 'ITEM' ? itemSections(data, query, onlyOut) : optionSections(data, query, onlyOut)), [data, tab, query, onlyOut]);

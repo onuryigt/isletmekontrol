@@ -35,6 +35,7 @@ import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
+import { escapeLike, trContains } from '../db/tr-search';
 
 export interface ExportFile {
   filename: string;
@@ -149,10 +150,10 @@ export class StockProductsService {
       ...(text
         ? {
             OR: [
-              { name: { contains: text, mode: 'insensitive' } },
-              { code: { contains: text, mode: 'insensitive' } },
-              { brand: { contains: text, mode: 'insensitive' } },
-              { barcodes: { some: { barcode: { contains: text } } } },
+              trContains('name', text),
+              trContains('code', text),
+              trContains('brand', text),
+              { barcodes: { some: { barcode: { contains: escapeLike(text) } } } },
             ],
           }
         : {}),

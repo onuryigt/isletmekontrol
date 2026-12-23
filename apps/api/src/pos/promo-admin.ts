@@ -24,6 +24,7 @@ import { priceTicket } from './pricing';
 import { CouponReason, manualChoices, promoDefOf, usageCounts } from './promo-ops';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
 import { tmsg } from '../i18n/msg';
+import { escapeLike } from '../db/tr-search';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -121,7 +122,7 @@ export async function checkPromoScope(tx: Tx, businessId: string, dto: Promotion
 /** Kupon kodu işletmede (arşivde olmayanlar arasında) büyük/küçük harf duyarsız tekil. */
 export async function assertCouponFree(tx: Tx, businessId: string, code: string | null, exceptId: string | null) {
   if (!code) return;
-  const clash = await tx.posPromotion.findFirst({ where: { businessId, archivedAt: null, couponCode: { equals: code, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+  const clash = await tx.posPromotion.findFirst({ where: { businessId, archivedAt: null, couponCode: { equals: escapeLike(code), mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
   if (clash) throw bad('POS_COUPON_TAKEN', tmsg('Bu kupon kodu "{name}" promosyonunda kullanılıyor.', { name: clash.name }));
 }
 
