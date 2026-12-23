@@ -378,6 +378,15 @@ export type DepthReport = (typeof DEPTH_REPORTS)[number] | NetworkReport;
 /** Derin satış raporlarının ortak süzgeçleri. Her rapor kendi kullandığını okur, kalanını yok sayar. */
 export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['yes']) weekly?: 'yes';
+  /** Tutar aralığı (kuruş, uçlar dahil): fişin toplamı ya da tek bir ödemesi. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(2_000_000_000) amountMin?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(2_000_000_000) amountMax?: number;
+  /** Hesabı bölünmüş, başka adisyon katılmış, servis ücretli, indirimli, iadeli fişler. */
+  @IsOptional() @IsIn(['yes']) split?: 'yes';
+  @IsOptional() @IsIn(['yes']) merged?: 'yes';
+  @IsOptional() @IsIn(['yes']) service?: 'yes';
+  @IsOptional() @IsIn(['yes']) discount?: 'yes';
+  @IsOptional() @IsIn(['yes']) refunded?: 'yes';
   @IsOptional() @IsIn(['pos', 'delivery']) segment?: 'pos' | 'delivery';
   @IsOptional() @IsString() @MaxLength(120) platform?: string;
   @IsOptional() @IsString() @MaxLength(6000) categories?: string;

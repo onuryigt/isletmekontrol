@@ -1,5 +1,20 @@
 # POS-D1a satış ekranı
 
+## Kapanmış satışı bulma
+
+Kasadaki önceki adisyonlar ve panelin gün defteri (`/sales-reports/ledger`, `/ledger-day`) aynı adları kullanır:
+
+| Ad | Anlamı |
+|---|---|
+| `amountMin`, `amountMax` | Kuruş, uçlar dahil. Adisyonun toplamı ya da geçerli tek bir ödemesi. Ekranda tek tutar yazılırsa ikisi aynı gider ve tam eşleşir |
+| `split` | Kişiye bölünerek ya da ürün seçilerek ödenmiş |
+| `merged` | Başka bir adisyon bu adisyona birleştirilmiş; geri alınan birleştirme sayılmaz |
+| `service`, `discount`, `refunded` | Servis ücretli, indirimli (kampanya dahil), iadeli |
+
+Süzgeçler birlikte uygulanır; sayfa sayısı, toplamlar ve dosyalar aynı koşulu kullanır. İade panelde ayrı fiştir: satışı süzgece uyan iade de gelir, net tutar kasadakiyle aynı kalır. Gün defterinde yalnız kasada kapanan satışların bölünmüş ve birleştirilmiş bilgisi vardır.
+
+Ayrıntıdaki `entries` her kalemi kimin, ne zaman, kaçıncı siparişte girdiğini verir. Sipariş, birlikte kayda geçen kalemlerdir. Kesintide girilen kalemde saat cihazındır (`deviceTime`).
+
 ## D1d ile birleşim planı
 
 1. A·S-06 ve C·P3-15 için günlük sınırı, elle tükenmeyi, kalan adedi ve işaretleyen bilgisini satışta ve salonda birlikte koru.
