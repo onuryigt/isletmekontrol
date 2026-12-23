@@ -149,6 +149,14 @@ describe('Paket panosu', () => {
     expect(post).toHaveBeenCalledWith('/answer/2', {});
     expect(post).toHaveBeenCalledWith('/qr/q', { approve: true });
   });
+  it('çağrı yokken paket ekranında deneme aracı görünmez', async () => {
+    const { api, get } = setup({ tables: [{ id: 't7', name: 'M7' }], calls: [], requests: [] });
+    render(<ServiceNotices {...props} api={api} onPhone={vi.fn()}><p>Pano</p></ServiceNotices>);
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/inbox'));
+    await act(async () => undefined);
+    expect(screen.queryByText(/deneme/i)).toBeNull();
+    expect(screen.queryByLabelText('Servis çağrıları')).toBeNull();
+  });
   it('telefonla otomatik arama ve tek dokunuşla tekrar', async () => {
     const c = { id: '1', phone: '905000000000', name: 'Örnek', kind: 'Bireysel', addresses: [], last: { ticket: { total: 12000 } } };
     const post = vi.fn().mockResolvedValue([c]);

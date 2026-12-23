@@ -63,7 +63,7 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
     catch (e) { if (!onFatal(e)) setError(errorText(e)); }
     finally { if (phone) setClaiming(false); }
   }
-  const visible = !!(data?.calls?.length || data?.requests?.length || (onPhone && data?.tables.length));
+  const visible = !!(data?.calls?.length || data?.requests?.length);
   return <TableCalls.Provider value={data?.calls ?? []}>
     {watchMarketplace && data?.marketplace && <MarketplaceWatch api={api.delivery} refresh={tryRefresh}
       summary={data.marketplace} readFailed={!!error} onFatal={onFatal} />}
@@ -87,8 +87,6 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
         <button onClick={() => answer('/qr/' + r.id, { approve: true })}>Onayla ve gönder</button>
         <button onClick={() => answer('/qr/' + r.id, { approve: false })}>Reddet</button>
       </div>)}
-      {onPhone && data && data.tables.length > 0 && <details><summary>Wi-Fi zili denemesi</summary><div className="row">
-        {data.tables.map(t => <button key={t.id} onClick={() => answer('/bell/' + t.id)}>{t.name}</button>)}</div></details>}
     </aside>}
   </TableCalls.Provider>;
 }
