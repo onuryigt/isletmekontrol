@@ -360,6 +360,10 @@ export interface HubServerDeps {
    * boş liste "bu cihaz basamadı, ana kasa bassın" demektir (mutfak fişi yolu).
    */
   payMarks?: (opId: string, marks: string[]) => Promise<HubKitchenJob | null>;
+  /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı; verilmezse hayır). */
+  autoClose?: () => boolean;
+  /** Adisyon yalnız başka kasadan taşınan ödemeyle mi kapandı (sunucu ya da ana kasa kapatmadı). */
+  closedByRelay?: (ticketId: string) => boolean;
   /** Bekleme (test için; varsayılan `setTimeout`). */
   wait?: (ms: number) => Promise<void>;
 }
@@ -565,7 +569,10 @@ export class HubServer {
     } else {
       // 4. base denetimi.
       const verdict = (this.d.checkBase ?? checkBase)(e, this.d.ticket(e.ticketId));
-      if (!verdict.ok) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));
+      // Hesabı başka kasanın ödemesi bitirdiyse ödemeye aşağıdaki kalan denetimi karar verir: ayırma "hesap değişti" alır,
+      // geç gelen kesin nakit kaydı yine yazılır (para alınmıştır, fazlası görünür).
+      const late = !verdict.ok && verdict.code === 'TICKET_CLOSED' && e.cmd?.type === 'PAY' && !!this.d.closedByRelay?.(e.ticketId);
+      if (!verdict.ok && !late) return this.finish(e, fp, now, this.reject(e, verdict.code, verdict.message, { ticket: this.view(e.ticketId, now) }));
       // §24 iki aşama. 1) Ayırma (`reserve`): para alınmadan önce kalan ve kilit denetlenir,
       // kısa süreli ayırma tutulur; kuyruğa bir şey yazılmaz. 2) Kesin kayıt: para alınmıştır,
       // ana kasa reddetmez (karar bulutta: işlenir ya da kasa farkı); ayırma bırakılır.
@@ -611,6 +618,7 @@ export class HubServer {
       ...(hubUnverified ? { hubUnverified: true as const } : {}),
       ...(hubOtherTill ? { hubOtherTill: true as const } : {}),
       ...(hubExcess > 0 ? { hubExcess } : {}),
+      ...(this.closesBill(e, hubExcess) ? { closes: true as const } : {}),
     };
     try {
       await this.d.enqueue(queued);
@@ -649,6 +657,16 @@ export class HubServer {
       ...(job ? { print: job.report } : {}),
     }));
     return job?.done ? { ...reply, printing: job.done } : reply;
+  }
+
+  /** Ödeme hesabı bitiriyorsa adisyon ana kasada da kapanır: ekranı açık kalan kasiyer ürün ekleyip yeniden para almasın. */
+  private closesBill(e: HubEntry, excess: number): boolean {
+    const cmd = e.cmd as { type?: string; amount?: unknown } | undefined;
+    if (cmd?.type !== 'PAY' || !this.d.autoClose?.()) return false;
+    const t = this.d.ticket(e.ticketId)?.ticket;
+    const total = t ? t.net ?? t.total : 0;
+    return !!t && total > 0 && !t.priceIncomplete && !t.lines.some((l) => l.incomplete) && typeof t.paid === 'number' &&
+      typeof cmd.amount === 'number' && t.paid + cmd.amount - excess >= total;
   }
 
   private otherPaid(e: HubEntry): boolean {

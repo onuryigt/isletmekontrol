@@ -354,6 +354,7 @@ export class OfflineRuntime {
           throw this.fullError(err);
         }
       },
+      autoClose: () => this.autoCloseOnPaid,
       assignTempNumber: () => this.assignTempNumber(),
       knownTicket: (id) => this.engine.knownTicket(id),
       knownTickets: () => this.engine.knownTickets(),

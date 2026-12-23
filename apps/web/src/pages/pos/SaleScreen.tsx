@@ -412,6 +412,7 @@ export function SaleScreen({
       }
       const code = errorCode(err);
       if (code === 'POS_LEASE_CHANGED') return setNotice({ severity: 'warning', text: tr('Gönderim durdu. Adisyonu yeniden açıp gönderilen ürünleri kontrol edin.', 'Sending stopped. Reopen the ticket and check which items were sent.') });
+      if (code === 'POS_CLOSED_ELSEWHERE') return setNotice({ severity: 'warning', text: tr('Bu adisyonun ödemesi alındı ve kapandı. Yeni satış açın.', 'This ticket is paid and closed. Start a new sale.') });
       if (code === 'POS_ORDER_NOT_SAVED') return setNotice({ severity: 'error', text: tr('Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'The order was not saved. Reopen the ticket.') });
       if (conflictTicket(err)) setNotice({ severity: 'warning', text: err instanceof ApiError ? err.message : tr('Adisyon güncellendi.', 'Ticket updated.') });
       else setNotice({ severity: 'error', text: errorText(err) });

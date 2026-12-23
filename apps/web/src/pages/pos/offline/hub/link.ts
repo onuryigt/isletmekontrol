@@ -105,6 +105,8 @@ export interface HubSnapshot {
 const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, waiting: 0, tickets: [], shellCode: null, shellMessage: null, printIssue: null };
 
 export interface HubLinkDeps {
+  /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı). */
+  autoClose?: () => boolean;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
@@ -376,6 +378,11 @@ export class HubLink {
           otherPayments: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
             .some((e) => e.cmd?.type === 'PAY' && (e.origin?.terminalId ?? e.terminalId) !== terminalId),
           enqueue: (e) => this.d.enqueueRelayed(e),
+          autoClose: () => this.d.autoClose?.() !== false,
+          closedByRelay: (ticketId) => {
+            const closing = this.d.outbox.forTicket(ticketId).filter((e) => e.closes);
+            return closing.length > 0 && closing.every((e) => e.relayed) && (this.d.knownTicket(ticketId)?.status ?? 'OPEN') === 'OPEN';
+          },
           assignTempNumber: () => this.d.assignTempNumber(),
           checkBase: (entry, view) => {
             const lid = entry.cmd && 'lineId' in entry.cmd ? (entry.cmd as { lineId?: string }).lineId : undefined;

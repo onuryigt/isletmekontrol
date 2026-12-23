@@ -263,6 +263,10 @@ export function useTicket(
       let mergedLine = false;
       if (currentId && (offline || rt.outbox.forTicket(currentId).length)) {
         const view = optimisticNow();
+        // Kesintide hesabı başka kasa kapattı, bu ekran açık kaldı: kapanan adisyona ürün eklenmez, yeniden para alınmaz.
+        if (offline && view?.queuedClose) {
+          throw new ApiError(409, 'Bu adisyonun ödemesi alındı ve kapandı. Yeni satış açın.', 'POS_CLOSED_ELSEWHERE');
+        }
         const row = lineId ? view?.lines.find(l => l.id === lineId) : undefined;
         const protectedLine = lineId && (row?.sent || printedAtTill(currentId, lineId));
         if ((protectedLine && changesPrintedLine(cmd, row?.quantity ?? Infinity)) ||
