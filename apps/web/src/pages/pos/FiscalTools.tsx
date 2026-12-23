@@ -80,9 +80,9 @@ export function FiscalBadge({id}:{id:string}) {
 export function DocumentList({rows}:{rows:FiscalDoc[]}) {
   const t = useSharedText();
   const names:Record<string,string> = {ARCHIVE:t('e-Arşiv'),INVOICE:t('e-Fatura'),ADDITION:t('e-Adisyon'),TRANSFER:t('Aktarım','Transfer'),
-    REFUND:t('İade','Refund'),RECEIPT:t('Mali fiş','Receipt'),BYPASS:t('Kesinti','Outage')};
+    REFUND:t('İade','Refund'),RECEIPT:t('Mali fiş','Receipt'),BYPASS:t('Kesinti|bağlantı','Outage')};
   return <Stack spacing={1}>{rows.map(r => <Box key={r.id} sx={{overflowWrap:'anywhere'}}>
-    <Typography variant="body2" fontWeight={600}>{names[r.kind] ?? r.kind} · {r.number} {fmtMoney(r.amount)} {r.status === 'VOID' && t('İptal','Void')}</Typography>
+    <Typography variant="body2" fontWeight={600}>{names[r.kind] ?? r.kind} · {r.number} {fmtMoney(r.amount)} {r.status === 'VOID' && t('İptal|durum','Void')}</Typography>
     {r.ettn && <Typography variant="caption">{t('ETTN')} {r.ettn}</Typography>}
     {r.error && <Alert severity="error">{r.error}</Alert>}
   </Box>)}</Stack>;
@@ -172,7 +172,7 @@ export function BuyerForm({id,open,offices,post,done}:{id:string;open:boolean;of
   return <Stack spacing={1.5}>
     <Typography fontWeight={700}>{t('Fatura müşterisi','Invoice recipient')}</Typography>
     <TextField label={t('VKN / TCKN')} value={input} disabled={busy} onChange={e=>setInput(e.target.value)} error={!!input && !valid.ok}
-      helperText={input && !valid.ok ? t(valid.message) : valid.ok ? person ? t('Bireysel','Individual') : t('Kurumsal','Company') : null}/>
+      helperText={input && !valid.ok ? t(valid.message) : valid.ok ? person ? t('Bireysel|müşteri','Individual') : t('Kurumsal','Company') : null}/>
     {who && <>
       <Typography variant="body2">{who.taxpayer ? t('Deneme · e-Fatura mükellefi','Test · Registered') : t('Deneme · e-Arşiv','Test · Archive')}</Typography>
       {registered && <Button disabled={busy} onClick={() => setInput('')}>{t('Kayıtlı alıcıyı kaldır','Clear recipient')}</Button>}

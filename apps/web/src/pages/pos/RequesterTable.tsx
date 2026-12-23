@@ -32,7 +32,7 @@ export function RequesterTable({ rows, selected, onSelect }: { rows: RequesterSu
             { label: t('Talep'), value: r.total },
             { label: t('Onaylanan'), value: r.approved },
             { label: t('Reddedilen'), value: r.rejected },
-            { label: t('Süresi dolan'), value: r.expired },
+            { label: t('Süresi dolan|durum'), value: r.expired },
             { label: t('Onay oranı'), value: rate(r) },
           ],
           onOpen: () => toggle(r.requesterId),
@@ -45,7 +45,7 @@ export function RequesterTable({ rows, selected, onSelect }: { rows: RequesterSu
               <TableCell align="right">{t('Talep')}</TableCell>
               <TableCell align="right">{t('Onaylanan')}</TableCell>
               <TableCell align="right">{t('Reddedilen')}</TableCell>
-              <TableCell align="right">{t('Süresi dolan')}</TableCell>
+              <TableCell align="right">{t('Süresi dolan|durum')}</TableCell>
               <TableCell align="right">{t('Onay oranı')}</TableCell>
               <TableCell align="right">{t('Toplam tutar')}</TableCell>
             </TableRow>

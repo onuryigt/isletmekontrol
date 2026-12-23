@@ -1,7 +1,9 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
+import { DocumentList } from '../pages/pos/FiscalTools';
 import { NoteKeyboard } from '../pages/pos/NoteKeyboard';
+import { RequesterTable } from '../pages/pos/RequesterTable';
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { currentLanguage, LanguageDirection, setLanguage } from './index';
@@ -24,4 +26,15 @@ it('satış terminaliyle ortak bileşen panelde panelin dilinde, terminalde term
   cleanup();
   render(note);
   expect(screen.getByRole('button', { name: 'Mutfak · Ekran klavyesi' })).toBeInTheDocument();
+});
+
+it('eş yazılan sözcükler panelde bulundukları yerin anlamıyla çevrilir; terminalde bağlam etiketi görünmez', async () => {
+  const docs = <DocumentList rows={[{ id: 'k', kind: 'BYPASS', status: 'VOID', number: 'B-1', amount: 100 } as never]} />;
+  await act(() => setLanguage('en', { remember: false }));
+  render(<LanguageDirection>{docs}<RequesterTable rows={[]} onSelect={() => undefined} /></LanguageDirection>);
+  expect(screen.getByText(/^Outage · B-1 .* Cancelled$/)).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Expired' })).toBeInTheDocument();
+  cleanup();
+  render(docs);
+  expect(screen.getByText(/^Kesinti · B-1 .* İptal$/)).toBeInTheDocument();
 });

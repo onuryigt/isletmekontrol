@@ -29,6 +29,7 @@ import type { Address, Client, Customer } from './types';
 import { dateFormat, t as translate, tx } from '../../../i18n';
 
 const KINDS = [tx('Bireysel'), tx('Kurumsal')];
+const kindText = (kind: string) => kind === KINDS[0] ? translate('Bireysel|müşteri') : translate(kind);
 const LIMIT = 30;
 const touch = { minHeight: 44 };
 
@@ -262,7 +263,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
             <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Adresler')}>
               {rows.map((r) => (
                 <Box component="li" key={r.address?.id ?? r.customer.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
-                  <Typography fontWeight={600}>{r.customer.name} <Typography component="span" variant="body2" color="text.secondary">· {translate(r.customer.kind)}</Typography></Typography>
+                  <Typography fontWeight={600}>{r.customer.name} <Typography component="span" variant="body2" color="text.secondary">· {kindText(r.customer.kind)}</Typography></Typography>
                   <Typography variant="body2">{r.customer.phone}</Typography>
                   {r.address ? (
                     <>
@@ -282,14 +283,14 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
               <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', '& th, & td': { textAlign: 'left', verticalAlign: 'top', p: 1, borderBottom: 1, borderColor: 'divider' }, '& th': { fontWeight: 600, fontSize: 13, color: 'text.secondary' } }}>
                 <caption style={{ position: 'absolute', left: -9999 }}>{translate('Paket servis adresleri')}</caption>
                 <thead>
-                  <tr><th scope="col">{translate('Müşteri')}</th><th scope="col">{translate('Adres adı')}</th><th scope="col">{translate('Adres')}</th><th scope="col">{translate('İrtibat telefonu')}</th><th scope="col">{translate('Saklama')}</th><th scope="col">{translate('İşlemler')}</th></tr>
+                  <tr><th scope="col">{translate('Müşteri')}</th><th scope="col">{translate('Adres adı')}</th><th scope="col">{translate('Adres')}</th><th scope="col">{translate('İrtibat telefonu')}</th><th scope="col">{translate('Saklama')}</th><th scope="col">{translate('İşlemler|eylem')}</th></tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.address?.id ?? r.customer.id}>
                       <td>
                         <Typography fontWeight={600} fontSize={14}>{r.customer.name}</Typography>
-                        <Typography variant="body2" color="text.secondary">{r.customer.phone} · {translate(r.customer.kind)}</Typography>
+                        <Typography variant="body2" color="text.secondary">{r.customer.phone} · {kindText(r.customer.kind)}</Typography>
                       </td>
                       <td>{r.address ? r.address.label || '—' : '—'}</td>
                       <td>
@@ -328,7 +329,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <TextField label={translate('Ad soyad')} required value={draft.name} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, name: e.target.value })} error={!!shown('name')} helperText={shown('name')} inputProps={{ maxLength: 80 }} fullWidth />
                 <TextField select label={translate('Müşteri tipi')} required value={draft.kind} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, kind: e.target.value })} sx={{ minWidth: 160 }}>
-                  {[...new Set([...KINDS, draft.kind])].map((k) => <MenuItem key={k} value={k}>{translate(k)}</MenuItem>)}
+                  {[...new Set([...KINDS, draft.kind])].map((k) => <MenuItem key={k} value={k}>{kindText(k)}</MenuItem>)}
                 </TextField>
               </Stack>
               <TextField label={translate('Cep telefonu')} required type="tel" value={draft.phone} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} error={!!shown('phone')} helperText={shown('phone') ?? (mode === 'new' ? translate('Bu numara daha önce kayıtlıysa adresler o müşteriye eklenir.') : undefined)} inputProps={{ inputMode: 'tel', maxLength: 24 }} />

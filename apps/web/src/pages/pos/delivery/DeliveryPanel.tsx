@@ -219,7 +219,7 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
         <table><thead><tr><th>{translate('Kategori')}</th><th>{translate('Tıklama')}</th><th>{translate('Pay')}</th></tr></thead><tbody>{r.categories.map(c => <tr key={c.name ?? '-'}><td>{c.name ?? translate('Kategorisiz')}</td><td>{c.clicks}</td><td>{fmtPct(c.shareBp / 100, 2)}</td></tr>)}</tbody></table>
       </section>}
       <section className="card"><h2>{translate('Saatlik QR trafiği')}</h2>
-        <table><thead><tr><th>{translate('Saat')}</th><th>{translate('Açılış')}</th><th>{translate('Ürün tıklaması')}</th><th>{translate('Pay')}</th><th>{translate('Açılışta masa doluluğu')}</th></tr></thead><tbody>{r.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : fmtPct(h.shareBp / 100, 2)}</td><td>{h.occupancyBp == null ? '—' : fmtPct(h.occupancyBp / 100, 2)}</td></tr>)}</tbody></table>
+        <table><thead><tr><th>{translate('Saat')}</th><th>{translate('Açılış|menü')}</th><th>{translate('Ürün tıklaması')}</th><th>{translate('Pay')}</th><th>{translate('Açılışta masa doluluğu')}</th></tr></thead><tbody>{r.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : fmtPct(h.shareBp / 100, 2)}</td><td>{h.occupancyBp == null ? '—' : fmtPct(h.occupancyBp / 100, 2)}</td></tr>)}</tbody></table>
       </section>
     </div>
   </div>;

@@ -117,7 +117,7 @@ export function ApprovalPage() {
     {!get('id') && <>
       <Stack direction="row" gap={1} flexWrap="wrap" data-tour="f-onay-talep-olcum">
         <Chip label={t('Medyan karar süresi') + ' · ' + (summary.seconds == null ? '—' : t('{n} sn', { n: summary.seconds }))} />
-        <Chip label={t('Süresi dolan') + ' · ' + fmtPct(summary.expired)} />
+        <Chip label={t('Süresi dolan|durum') + ' · ' + fmtPct(summary.expired)} />
         {accountId && user?.id && <ApprovalNotices key={accountId + user.id} accountId={accountId} userId={user.id} />}
       </Stack>
       <TextField select label={t('Şube')} value={branch?.id ?? ''} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} onChange={e => { change('sube', e.target.value); setSettings(false); }}>

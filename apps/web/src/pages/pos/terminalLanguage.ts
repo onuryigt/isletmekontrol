@@ -47,7 +47,7 @@ export function useSharedText(): SharedText {
   const { t } = useLanguage();
   return useCallback((tr, second) => {
     if (inPanel) return panelText(tr, typeof second === 'object' ? second : undefined);
-    return typeof second === 'string' ? t(tr, second) : turkishText(tr, second);
+    return typeof second === 'string' ? t(splitContext(tr).text, second) : turkishText(tr, second);
   }, [inPanel, t]);
 }
 export const useSharedLocale = () => useInPanel() ? currentLocale() : 'tr-TR';
