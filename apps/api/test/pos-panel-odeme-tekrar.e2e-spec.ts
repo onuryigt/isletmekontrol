@@ -40,7 +40,7 @@ describe('Panelden adisyona ödeme tekrarı', () => {
   it('kimliksiz istek eskisi gibi ayrı ödemedir; reddedilen istek kimliği tüketmez; yetkisiz kişi öğrenemez', async () => {
     const t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
     const { clientRequestId: _, ...old } = part();
-    for (let i = 0; i < 2; i++) expect((await pay(t.id, old).expect(200)).body).not.toHaveProperty('duplicate');
+    for (const empty of [{}, { clientRequestId: null }]) expect((await pay(t.id, { ...old, ...empty }).expect(200)).body).not.toHaveProperty('duplicate');
     const body = part({ amount: 10001 });
     await pay(t.id, body).expect(422);
     await pay(t.id, { ...body, amount: 9000 }).expect(200);
@@ -50,5 +50,39 @@ describe('Panelden adisyona ödeme tekrarı', () => {
     const seen = await k.kit.api(viewer, k.A).post(`/pos-admin/tickets/${t.id}/payments`).send({ ...body, amount: 9000 });
     expect(seen.status).toBe(403);
     expect(await rows(t.id)).toHaveLength(3);
+  });
+
+  it('aynı kimlik aynı anda iki içerikle ya da iki adisyonda gelirse biri yazılır, öteki reddedilir', async () => {
+    const t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]), other = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
+    for (const [second, extra] of [[t, { amount: 7000 }], [t, { note: 'Başka' }], [other, {}]] as const) {
+      const before = (await rows(t.id)).length + (await rows(other.id)).length;
+      const body = part({ amount: 4000 });
+      const both = await Promise.all([pay(t.id, body), pay(second.id, { ...body, ...extra })]);
+      expect(both.map(r => r.status).sort()).toEqual([200, 409]);
+      expect((await rows(t.id)).length + (await rows(other.id)).length).toBe(before + 1);
+    }
+  });
+
+  it('bağlı cihazlı kart yönteminde panel ödemesi PANEL kaynaklı kalır; silinen ödemenin tekrarı onu geri getirmez', async () => {
+    const t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
+    const body = part({ paymentMethodId: k.methods.card.id, amount: 6000 });
+    await pay(t.id, body).expect(200);
+    expect(await rows(t.id)).toEqual([{ amount: 6000, note: 'Telefon', source: 'PANEL' }]);
+    const paid = (await k.db.query('SELECT id FROM pos_ticket_payments WHERE ticket_id=$1', [t.id])).rows[0].id;
+    await k.kit.api(k.A).post(`/pos-admin/tickets/${t.id}/payments/${paid}/void`).send({ reason: 'Yanlış tutar' }).expect(200);
+    expect((await pay(t.id, body).expect(200)).body).toMatchObject({ duplicate: true, ticket: { paidTotal: 0 } });
+    expect(await rows(t.id)).toHaveLength(1);
+  });
+
+  it('kasa kapanışı onaylıyken tekrar ilk ödemeyi bildirir, yeni ödeme yazılmaz', async () => {
+    const t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]), body = part({ amount: 3000 });
+    await pay(t.id, body).expect(200);
+    const { rows: [closing] } = await k.db.query(`INSERT INTO cash_closings (id, account_id, business_id, branch_id, business_date, status, created_by_name, approved_at, approved_by_name, updated_at)
+      SELECT gen_random_uuid(), account_id, business_id, branch_id, business_date, 'APPROVED', 'Sahip', now(), 'Sahip', now() FROM pos_tickets WHERE id = $1 RETURNING id`, [t.id]);
+    try {
+      expect((await pay(t.id, body).expect(200)).body).toMatchObject({ duplicate: true, ticket: { paidTotal: 3000 } });
+      expect((await pay(t.id, part()).expect(409)).body.code).toBe('CLOSING_LOCKED');
+      expect(await rows(t.id)).toHaveLength(1);
+    } finally { await k.db.query('DELETE FROM cash_closings WHERE id = $1', [closing.id]); }
   });
 });

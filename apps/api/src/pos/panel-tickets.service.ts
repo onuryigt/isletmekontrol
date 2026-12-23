@@ -128,7 +128,7 @@ interface Head {
 }
 
 export interface PaymentBody {
-  clientRequestId?: string;
+  clientRequestId?: string | null;
   paymentMethodId: string;
   amount?: number;
   note?: string | null;
@@ -452,13 +452,9 @@ export class PosPanelTicketsService {
     else Object.assign(dto, { mode: 'FULL' });
     if (body.note) Object.assign(dto, { note: body.note });
     try {
-      const res = await this.run(ctx, id, t.version, dto, body.clientRequestId);
-      await this.db.run({ accountId: access.accountId }, async (tx) => {
-        // Aynı anda gelen iki istekten sonra işleneni: içerik burada da karşılaştırılır.
-        if (res.duplicate) await this.paymentSeen(tx, access.accountId, id, body);
-        // Bağlı cihazlı yöntemde motor kaynağı TERMINAL yazar; panelden alınan ödeme PANEL sayılır.
-        else await tx.posTicketPayment.updateMany({ where: { ticketId: id, clientOpId: res.clientOpId, source: { not: 'PANEL' } }, data: { source: 'PANEL' } });
-      });
+      const res = await this.run(ctx, id, t.version, dto, body.clientRequestId ?? undefined);
+      // Aynı anda gelen iki istekten sonra işleneni: içerik burada da karşılaştırılır.
+      if (res.duplicate) await this.db.run({ accountId: access.accountId }, (tx) => this.paymentSeen(tx, access.accountId, id, body));
       return { ticket: await this.fresh(ctx, id), ...(res.duplicate ? { duplicate: true } : {}) };
     } finally {
       await this.release(ctx, id);

@@ -22,7 +22,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class PanelPaymentDto {
   /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci ödeme yazılmaz (docs/pos-8.md "Panelden ödemenin tekrarı"). */
-  @IsOptional() @IsUUID() clientRequestId?: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
   @IsUUID() paymentMethodId!: string;
   /** Kuruş; verilmezse kalanın tamamı. Kalandan büyükse 422 PAYMENT_EXCEEDS_REMAINING. */
   @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) amount?: number;

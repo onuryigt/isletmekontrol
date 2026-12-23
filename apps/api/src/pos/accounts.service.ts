@@ -269,7 +269,7 @@ export class PosAccountsService {
       const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
       const e = await tx.posAccountEntry.create({
         data: {
-          id: dto.clientRequestId,
+          id: dto.clientRequestId ?? undefined,
           accountId: ctx.accountId,
           businessId: ctx.businessId,
           partyId: p.id,
