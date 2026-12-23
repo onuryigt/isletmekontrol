@@ -1,0 +1,17 @@
+.hepsi-bas{padding-bottom:clamp(32px,3.4vw,56px)}
+.hepsi-bas .eylem{max-width:none}
+.genis-tablo{background:var(--tas);border-radius:8px;padding:clamp(22px,3vw,56px)}
+.kucuk{font-size:clamp(26px,2.4vw,36px);margin-bottom:20px}
+.genis-tablo .tablo th,.genis-tablo .tablo td{border-color:#cfcec7}
+.genis-tablo tbody>tr>*{font-size:clamp(17px,1.5vw,22px)}
+.genis-tablo .say{font-variant-numeric:tabular-nums}
+.uclu+.altyazi{margin-top:32px}
+.barkod{border:1px solid var(--cizgi);border-radius:8px;padding:clamp(20px,2.6vw,44px)}
+.rakam{display:flex;gap:.28em;font-size:clamp(27px,3.7vw,60px);letter-spacing:-.01em;line-height:1.2;font-variant-numeric:tabular-nums}
+.rakam .sec,.rakam .gr{color:var(--ink);border-bottom:4px solid var(--ink)}
+.rakam .gr{border-color:var(--safran)}
+.barkod dl{margin:28px 0 20px}
+.barkod dl>div{display:flex;justify-content:space-between;gap:20px;padding:12px 0;border-top:1px solid var(--cizgi)}
+.barkod dl>div:last-child{border-bottom:1px solid var(--cizgi);font-weight:500}
+@media(max-width:699px){.genis-tablo{margin-inline:calc(var(--kenar)*-1);border-radius:0;padding-inline:var(--kenar)}.genis-tablo .tablo{font-size:16px}.genis-tablo th{padding-right:6px}.genis-tablo thead th,.genis-tablo tbody>tr>*{font-size:15.5px}.genis-tablo .tablo td.say+td.say,.genis-tablo .tablo th.say+th.say{padding-left:10px}.pay .metin{margin-top:16px}}
+@media(max-width:899px){.hepsi-bas .lead{margin-top:16px}}

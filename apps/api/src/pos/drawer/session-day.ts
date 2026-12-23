@@ -15,9 +15,14 @@ import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/financ
 
 type Till = { businessDate: Date; closedAt: Date | null; coversUntil: Date | null };
 
+/** İş gününün süresi: sonraki iş gününün sonu. Kasanın ne zaman sayıldığına bakmaz, günün bütün kasaları için aynıdır. */
+const dayLimit = (site: FinBranch, day: string) => dayEnd(site, addDays(day, 1));
+/** Süresi dolan günün gün sonu açık adisyonu beklemez. */
+export const dayExpired = (site: FinBranch, day: string, now: Date) => now >= dayLimit(site, day);
+
 /** Kasanın para alabildiği son an (hariç). */
 export const tillLimit = (site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>) =>
-  s.coversUntil ?? dayEnd(site, addDays(dayOf(s.businessDate), 1));
+  s.coversUntil ?? dayLimit(site, dayOf(s.businessDate));
 
 /** Kasanın nakit alıp alamadığı ve süresi; ekrana ve hata yanıtına aynı alanlar gider. */
 export function tillState(site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>, now: Date) {

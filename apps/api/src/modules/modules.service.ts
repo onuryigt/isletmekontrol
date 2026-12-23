@@ -8,6 +8,7 @@ import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { PrismaService } from '../db/prisma.service';
 import type { Tx } from '../db/prisma.service';
+import { unfinishedDays } from '../pos/drawer/days';
 import { moduleNotPurchased } from './errors';
 import { loadModuleState } from './module-state';
 import { ModuleKey, moduleCategoryLabel, MODULES } from './modules';
@@ -44,6 +45,7 @@ export class ModulesService {
               OR EXISTS (SELECT 1 FROM pos_drawer_sessions WHERE account_id=${access.accountId}::uuid AND closed_at IS NULL)
               AS busy`;
           if (row.busy) throw new ConflictException('Önce tüm şubelerde açık adisyon, paket siparişi ve kasa oturumlarını tamamlayın.');
+          if ((await unfinishedDays(tx, access.accountId)).length) throw new ConflictException('Kasa sayıldı ama gün sonu alınmadı. Önce satış ekranında gün sonunu alın.');
         }
         await tx.accountModule.upsert({
           where: { accountId_module: { accountId: access.accountId, module: key } },

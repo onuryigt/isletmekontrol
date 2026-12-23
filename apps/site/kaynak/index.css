@@ -1,0 +1,33 @@
+.genis-foto+.yanyana.ilk{padding-top:0}
+.gun-foto{padding-top:var(--ara)}
+.gun-foto>img{border-radius:8px}
+.gun-foto .ikili{padding-top:clamp(32px,3.6vw,56px)}
+.gun-foto .ikili>p{max-width:520px}
+.stok-foto>img{object-position:50% 78%}
+.satirici{white-space:nowrap;color:var(--ink);text-underline-offset:5px;text-decoration-thickness:1px}
+.turler-liste{list-style:none}
+.turler-liste a{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);column-gap:32px;align-items:baseline;padding:18px 0;border-top:1px solid var(--cizgi);font-size:clamp(21px,1.75vw,26px);letter-spacing:-.018em;text-decoration:none}
+.turler-liste li:last-child a{border-bottom:1px solid var(--cizgi)}
+.turler-liste a:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
+.turler-liste small{font-size:17px;letter-spacing:0;color:var(--ikinci)}
+.oz .git{display:flex;flex-wrap:wrap;gap:4px 28px;margin-top:20px;padding:0;max-width:none}
+.dosya{margin-top:clamp(32px,3.4vw,56px);background:#fff;border-radius:8px;overflow:hidden}
+.dosya p{margin:0;padding:12px 16px;font-size:16px;color:var(--ink)}
+.dosya table{width:100%;border-collapse:collapse;font-size:16px;line-height:1.3}
+.dosya td{border:1px solid var(--cizgi);padding:9px 12px}
+.dosya tr>:first-child{border-left:0;width:40px;text-align:center;color:var(--ikinci)}
+.dosya tr>:last-child{border-right:0;text-align:right}
+.dosya tr:last-child td{border-bottom:0}
+.dosya tr:first-child td{color:var(--ikinci);text-align:center;padding-block:5px}
+.dosya tr:nth-child(2) td+td{font-weight:500}
+.giris .sonra{margin:20px 0 10px;font-size:16px}
+#baglantilar .yuklenen{border:0}
+.henuz{margin-top:clamp(48px,5vw,80px)}
+.henuz h3{font-size:24px;font-weight:450;letter-spacing:-.02em}
+.henuz ul{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px clamp(24px,3vw,48px);margin:20px 0 20px;border-top:1px solid #cfcec7;padding-top:22px}
+.henuz li{font-size:16px;line-height:1.5;color:var(--ikinci)}
+.henuz b{display:block;font-weight:500;font-size:18px;color:var(--ink);margin-bottom:4px}
+.cihaz-liste{padding-top:clamp(28px,3vw,48px)}
+.sahne.kap-genis img{max-height:none}
+@media(max-width:899px){.stok-foto>img{object-position:55% 90%}.henuz ul{grid-template-columns:repeat(2,minmax(0,1fr))}.enli .ikili p,.pay .ikili>div>p:first-child,.gun-foto .ikili>p{margin-top:16px}.gun-foto{padding-inline:0}.gun-foto>img{border-radius:0}.gun-foto .ikili{padding-inline:var(--kenar)}}
+@media(max-width:699px){.turler-liste a{grid-template-columns:minmax(0,1fr)}.turler-liste small{font-size:16px}.henuz ul{grid-template-columns:minmax(0,1fr);gap:16px}}

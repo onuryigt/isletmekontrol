@@ -594,7 +594,7 @@ function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
       return;
     }
     case 'PAYMENTS': {
-      if (!d.payments.length) return;
+      if (!d.payments.length && !d.refunds?.length) return;
       const total = d.payments.reduce((a, c) => a + (c.total ?? 0), 0);
       const currency = d.paymentCurrency === undefined ? d.currency : d.paymentCurrency;
       out.text(withUnit('Ödeme türleri', d, currency), { ...plain, bold: true, invert: b.invert });
@@ -604,7 +604,12 @@ function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
         return;
       }
       for (const p of d.payments) out.table([p.name, pct(p.total ?? 0, total), money(p.total ?? 0)], [4, 11], plain);
-      out.row('Toplam', money(total), { ...plain, bold: true });
+      out.row('Brüt toplam', money(total), { ...plain, bold: true });
+      if (d.refunds?.length) {
+        for (const r of d.refunds) out.row(`İade: ${r.name}`, money(-r.total), plain);
+        if (d.uncollected) out.row('Ödenmez ve puan', money(-d.uncollected), plain);
+        out.row('Net ödeme', money(total - (d.uncollected ?? 0) - d.refunds.reduce((a, r) => a + r.total, 0)), { ...plain, bold: true });
+      }
       return;
     }
     case 'SUMMARY':

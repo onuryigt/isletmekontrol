@@ -1,0 +1,20 @@
+.orta{font-size:clamp(28px,2.7vw,42px);margin-bottom:32px}
+.yigin{table-layout:fixed}
+.yigin thead th:first-child{width:25%}
+.yigin tbody th{font-weight:500}
+.yigin td{color:var(--ikinci)}
+.ustsuz{margin-top:0}
+.iki-yol{margin-top:clamp(36px,4.4vw,72px)}
+.iki-yol>div{border-top:1px solid var(--cizgi);padding-top:24px}
+.iki-yol .metin{max-width:none}
+.ek-not{margin-top:32px;max-width:680px}
+@media(max-width:699px){
+  .yigin thead{display:none}
+  .yigin,.yigin tbody,.yigin tr,.yigin th,.yigin td{display:block}
+  .yigin tr{border-top:1px solid var(--cizgi);padding:18px 0}
+  .yigin tr:last-child{border-bottom:1px solid var(--cizgi)}
+  .yigin th,.yigin td,.yigin tr:last-child>*{border:0;padding:0}
+  .yigin tbody th{font-size:19px;margin-bottom:4px}
+  .yigin td+td{margin-top:6px;color:var(--ink)}
+}
+@media(max-width:899px){.hepsi-bas .lead{margin-top:16px}.tasli .ikili>p{margin-top:16px}}
