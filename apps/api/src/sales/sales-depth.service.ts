@@ -163,7 +163,7 @@ const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
 const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
 /**
  * Satışı bulma süzgeçleri (kasadaki önceki adisyonlarla aynı). İade ayrı bir fiştir:
- * satışı süzgece uyan iade de gelir, böylece net tutar kasadakiyle aynı kalır.
+ * kasadaki iade kendi tutarına göre değil satışına göre gelir, böylece net tutar kasadakiyle aynı kalır.
  */
 function findFilters(q: DepthQueryDto): Sql[] {
   const ticket = (a: Sql, cond: Sql) => sql`EXISTS (SELECT 1 FROM pos_tickets t WHERE t.account_id=${a}.account_id AND t.branch_id=${a}.branch_id AND t.sale_id=${a}.id AND ${cond})`;
@@ -178,7 +178,8 @@ function findFilters(q: DepthQueryDto): Sql[] {
   if (q.refunded) conds.push((a) => sql`(${a}.type = 'RETURN' OR ${ticket(a, sql`t.refunded_total > 0`)})`);
   if (!conds.length) return [];
   const all = (a: Sql) => Prisma.join(conds.map((cond) => cond(a)), ' AND ');
-  return [sql`(${all(sql`s`)} OR (s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf
+  const refund = sql`s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf WHERE rf.account_id=s.account_id AND rf.sale_id=s.id)`;
+  return [sql`((${all(sql`s`)} AND NOT (${refund})) OR (s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf
     JOIN pos_tickets rt ON rt.account_id=rf.account_id AND rt.id=rf.ticket_id JOIN sales o ON o.account_id=rt.account_id AND o.id=rt.sale_id
     WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND ${all(sql`o`)})))`];
 }

@@ -151,6 +151,49 @@ describe('Kapanmış satışı bulma', () => {
     expect(csv.trim().split('\n')).toHaveLength(2);
   });
 
+  it('kısmi iade: iade fişi yalnız satışı süzgece uyunca gelir; defterin neti kasayla aynı kalır', async () => {
+    // 440,00 satışın 300,00'lük kalemi iade edilir: 300,00 araması iade fişini tek başına getirmez.
+    let t = await k.ticketWith(k.M(), [[k.items.kebap, 1], [k.items.cay, 7]]);
+    t = await pay(t);
+    const part = (await cmd(k.M(), t, { type: 'REFUND', reason: 'Ürün hatalı', lines: [{ lineId: t.lines[0].id, quantity: 1 }] })).ticket;
+    expect(part).toMatchObject({ total: 44_000, refundedTotal: 30_000 });
+    for (const q of [{ amountMin: 30_000, amountMax: 30_000 }, { amountMin: 44_000, amountMax: 44_000 }, { amountMin: 40_001 }, { refunded: 'yes' }, { refunded: 'yes', amountMax: 30_000 }]) {
+      const till = (await history(q)).summary;
+      expect({ q, ...(await book('ledger', q)).totals }).toMatchObject({ q, receipts: till.paidCount, gross: till.total, net: till.netTotal ?? till.total });
+    }
+    expect((await book('ledger-day', { amountMin: 44_000, amountMax: 44_000 })).rows.map((r: { total: number }) => r.total).sort()).toEqual([-30_000, 44_000]);
+  });
+
+  it('geri alınan birleştirme, yeniden açılan adisyon, kaleme indirim ve ürün seçerek ödeme', async () => {
+    const both = async (q: object, id: string) => {
+      const till = await history(q), rows = (await book('ledger-day', { ...q, limit: 200 })).rows as { receipt: string }[];
+      const row = till.rows.find((r: { id: string }) => r.id === id);
+      return [!!row, rows.some(r => r.receipt === String((made[id] as unknown as { number: number }).number))];
+    };
+    const keep = (t: Ticket) => { made[t.id] = t; return t.id; };
+    const target = await k.ticketWith(k.M(), [[k.items.tatli, 1]]), source = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+    await cmd(k.M(), source, { type: 'MERGE', targetTicketId: target.id });
+    const merged = (await k.M().get('/pos/tickets/' + target.id).expect(200)).body;
+    const undone = keep(await pay((await cmd(k.M(), merged, { type: 'UNDO_MERGE', targetTicketId: source.id })).ticket));
+    expect(await both({}, undone)).toEqual([true, true]);
+    expect(await both({ merged: 'yes' }, undone)).toEqual([false, false]);
+
+    let t = await k.ticketWith(k.M(), [[k.items.cay, 2], [k.items.tatli, 1]]);
+    t = (await cmd(k.M(), t, { type: 'DISCOUNT', lineId: t.lines[0].id, discountType: 'PERCENT', discountValue: 1000, reason: 'Sadık müşteri' })).ticket;
+    t = await pay(t, { mode: 'ITEMS', lines: [{ lineId: t.lines[1].id, quantity: 1 }] });
+    const id = keep(await pay(t));
+    for (const q of [{ discount: 'yes' }, { split: 'yes' }, { split: 'yes', discount: 'yes', amountMin: 10_000, amountMax: 10_000 }]) expect({ q, r: await both(q, id) }).toEqual({ q, r: [true, true] });
+
+    // Yeniden açılıp başka yolla ödenince eski ödeme sayılmaz.
+    t = (await cmd(k.M(), made[id], { type: 'REOPEN', reason: 'Ödeme düzeltme' })).ticket;
+    expect((await both({}, id))[0]).toBe(false);
+    for (const p of (t as unknown as { payments: { id: string; status: string }[] }).payments.filter(x => x.status === 'SUCCESS')) t = (await cmd(k.M(), t, { type: 'PAYMENT_VOID', paymentId: p.id, reason: 'Yanlış yöntem' })).ticket;
+    keep(await pay(t));
+    expect(await both({ split: 'yes' }, id)).toEqual([false, false]);
+    expect(await both({ amountMin: 10_000, amountMax: 10_000 }, id)).toEqual([false, false]);
+    expect(await both({ discount: 'yes', amountMin: 13_600, amountMax: 13_600 }, id)).toEqual([true, true]);
+  });
+
   it('başka şube, başka hesap ve yetkisiz kişi hiçbir kayıt ya da tutar alamaz', async () => {
     const q = { ...range, amountMin: 30_000, amountMax: 30_000 };
     const second = (await k.kit.api(k.A).post('/branches').send({ businessId: k.A.businessId, name: 'İkinci' }).expect(201)).body.id;
