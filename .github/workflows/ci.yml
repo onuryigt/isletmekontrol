@@ -99,9 +99,23 @@ jobs:
       - run: deploy/test-injected.sh
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh
+  sunucu-betikleri:
+    # roofpos.com sunucusunda root olarak çalışan betikler: kurulum, otomatik yayın, nginx.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B deploy/roofpos/deneme/test_kur.py
+      - run: python3 -B deploy/roofpos/deneme/test_otomatik.py
+      - name: nginx kurulum betiği
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends nginx
+          sudo systemctl disable --now nginx
+          ROOF_NGINX=/usr/sbin/nginx python3 -B deploy/roofpos/test_nginx_kur.py
   pos-ready:
     if: github.event_name == 'push' && github.repository == 'onuryigt/isletmekontrol' && github.ref == 'refs/heads/test/pos'
-    needs: [api, web, mobile, deploy]
+    needs: [api, web, mobile, deploy, sunucu-betikleri]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

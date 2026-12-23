@@ -1,0 +1,6 @@
+# Bir önceki sürüm açıkken çalıştırılabilecek veritabanı geçişleri. otomatik.py yalnız yeni tablo, yeni isteğe bağlı sütun
+# gibi eklemeleri kendisi tanır; ötekilerde site birkaç dakika kapanır. Elle incelenip önceki sürümün yeni şemada okuyup
+# yazabildiği görülen geçiş buraya yazılır: <geçiş adı> <migration.sql sha256>. Dosya sonradan değişirse satır geçmez.
+
+# Tekil anahtar genişler (kanal eklenir), hiçbir kayıt reddedilmez. Eski sürüm bu anahtara ON CONFLICT ile yazmaz.
+20270301193500_ileri_tarihli_fiyat_kanali 60d606144c4fb4005a7860a782a87aedb06eeaf8c393d5bce328e91a4f610862

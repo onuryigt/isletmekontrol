@@ -303,6 +303,11 @@ class Dosyalar(unittest.TestCase):
         gecici = tempfile.TemporaryDirectory()
         self.addCleanup(gecici.cleanup)
         self.k = kur.Kurulum(gecici.name)
+        # Kaldırma sınamaları, betiğin çalıştığı makinedeki gerçek otomatik yayına dokunmasın.
+        yok = Path(gecici.name) / 'yok'
+        oto = mock.patch.multiple(kur, OTO_BIRIM=yok, OTO_DURUM=yok, OTO_YEDEK=yok, OTO_KISAYOL=yok)
+        oto.start()
+        self.addCleanup(oto.stop)
 
     def test_ayarlar_uretilir_ve_korunur(self):
         ilk = self.k.ayar_metni(TAG, 8123)
@@ -315,6 +320,69 @@ class Dosyalar(unittest.TestCase):
             self.assertIn(g, sonra)
         self.assertIn('IMAGE_TAG=' + 'b' * 12, sonra)
         self.assertEqual(self.k.ayarlar()['DENEME_PORT'], '8123')
+
+    def test_ornekteki_yeni_ayar_guncellemede_eklenir(self):
+        ilk = self.k.ayar_metni(TAG, 8120)
+        eksik = re.sub(r'(?m)^(?:ACME_EMAIL|JWT_SECRET)=.*\n', '', ilk).replace('app.roofpos.com', 'baska.example', 1)
+        self.k.yaz_dosya(self.k.ayar, eksik)
+        self.k.yaz_dosya(self.k.ayar, self.k.ayar_metni('b' * 12, 8120))
+        yeni = self.k.ayarlar()
+        self.assertEqual(yeni['ACME_EMAIL'], 'deneme@roofpos.com')
+        self.assertRegex(yeni['JWT_SECRET'], '^[0-9a-f]{64}$')
+        self.assertEqual(yeni['SITE_ADDRESS'], 'baska.example')  # var olan değer değişmez
+        self.assertIn(yeni['POSTGRES_PASSWORD'], ilk)
+        metin = self.k.ayar.read_text()
+        self.assertEqual(self.k.ayar_metni('b' * 12, 8120), metin)  # yinelenince bir şey eklenmez
+
+    def tekrar(self, satis, kutu='k1'):
+        """tekrar_sina; ikinci bakışta (created_at, silinmiş mi) satırları `satis` olur."""
+        kutular = lambda kimlik: [{'Name': f'/{s}', 'Id': kimlik, 'State': {'Running': True, 'StartedAt': 'x'}} for s in ('postgres', 'api', 'web')]
+        for ad in ('.env', 'docker-compose.yml', 'deneme.yml', 'web.Caddyfile'):
+            (self.k.dizin / ad).write_text('x')
+        tur = []
+
+        def sql(sorgu):
+            if 'now()' in sorgu:
+                return '2026-12-23 10:00:00'
+            satirlar = ['09:00', '09:30'] if len(tur) == 1 else satis
+            an = re.search(r"created_at <= '\S+ (\d\d:\d\d)", sorgu)
+            return str(sum(s <= an[1] for s in satirlar)) if an else str(len(satirlar))
+
+        def kapsayicilar(_):
+            tur.append(1)
+            return kutular('k1' if len(tur) == 1 else kutu)
+        with mock.patch.multiple(self.k, sql=sql, kapsayicilar=kapsayicilar, hazirla=mock.Mock(), ac=mock.Mock()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.k.tekrar_sina(TAG, 8120)
+
+    def test_son_kontrol_sirasinda_satis_durdurmaz(self):
+        self.tekrar(['09:00', '09:30', '10:01'])
+        # Kaybolan kayıt, o sırada yeni satış gelse de görülür; yeniden açılan servis de.
+        with self.assertRaisesRegex(kur.Dur, 'kayıt kayboldu'):
+            self.tekrar(['09:00', '10:01', '10:02'])
+        with self.assertRaisesRegex(kur.Dur, 'bir şey değişti'):
+            self.tekrar(['09:00', '09:30'], kutu='k2')
+
+    def test_dolu_kurulumun_surumu_burada_degismez(self):
+        # Yedeksiz ve uzun kesintili yol kapalı: sürüm değişikliğini otomatik.py yapar.
+        (self.k.dizin / '.env').write_text('IMAGE_TAG=' + 'b' * 12 + '\n')
+        (self.k.dizin / 'ornek-isletme').write_text('x')
+        with mock.patch.multiple(self.k, bak=lambda: (SHA, TAG, []), derle=mock.Mock(side_effect=AssertionError)), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(kur.Dur, 'otomatik.py kur'):
+            self.k.kur()
+
+    def test_kaldir_otomatik_yayini_da_kaldirir(self):
+        t = self.k.dizin / 'sistem'
+        for yol in ('birim/roofpos-otomatik.timer', 'birim/roofpos-otomatik.service', 'durum/durum.json', 'yedek/a.dump', 'sbin/roofpos-otomatik'):
+            (t / yol).parent.mkdir(parents=True, exist_ok=True)
+            (t / yol).write_text('x')
+        komut = []
+        with mock.patch.multiple(kur, OTO_BIRIM=t / 'birim', OTO_DURUM=t / 'durum', OTO_YEDEK=t / 'yedek', OTO_KISAYOL=t / 'sbin/roofpos-otomatik'), \
+                mock.patch.object(kur, 'systemctl', lambda *a: komut.append(a)):
+            self.k.otomatik_kaldir()
+            self.k.otomatik_kaldir()
+        self.assertEqual(komut, [('disable', '--now', 'roofpos-otomatik.timer'), ('daemon-reload',)])
+        self.assertEqual([p for p in t.rglob('*') if p.is_file()], [])
 
     def test_kaldirma_onaysiz_calismaz(self):
         for ad in ('.env', 'docker-compose.yml', 'deneme.yml'):
@@ -426,8 +494,9 @@ class Dosyalar(unittest.TestCase):
         # Bağlantısı kopmuş kurulum SIGHUP'ı yok sayar; onu durdurmanın yolu kaldir'dır.
         kilit = self.k.dizin / 'kilit'
         kod = ("import sys,time;sys.path.insert(0,sys.argv[2]);import kur,signal;signal.signal(signal.SIGTERM,kur.kes)\n"
-               "f=open(sys.argv[1],'a+');kur.kilitle(f,False);signal.signal(signal.SIGHUP,signal.SIG_IGN);print('hazir',flush=True)\n"
-               "try:\n  try:time.sleep(60)\n  except kur.Dur:time.sleep(60)\nexcept KeyboardInterrupt:kur.os._exit(7)")
+               "f=open(sys.argv[1],'a+');kur.kilitle(f,False);signal.signal(signal.SIGHUP,signal.SIG_IGN)\n"
+               # 'hazir' try'ın içinde yazılır: dışında yazılsa durdurma, çocuk try'a girmeden gelebilirdi.
+               "try:\n  print('hazir',flush=True)\n  try:time.sleep(60)\n  except kur.Dur:time.sleep(60)\nexcept KeyboardInterrupt:kur.os._exit(7)")
         p = sp.Popen([kur.sys.executable, '-B', '-c', kod, kilit, kur.BURASI, 'kur.py'], stdout=sp.PIPE)
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.kill)
@@ -463,6 +532,10 @@ class Dosyalar(unittest.TestCase):
         with mock.patch.object(kur, 'calistir', sahte):
             self.k.eski_imajlar(TAG)
         self.assertEqual(silinen, [('image', 'rm', 'roofpos-deneme-api:' + 'b' * 12), ('image', 'prune', '-f', '--filter', 'label=' + kur.IZ)])
+        silinen.clear()
+        with mock.patch.object(kur, 'calistir', sahte):
+            self.k.eski_imajlar(TAG, 'b' * 12)  # geri dönüş için önceki sürüm de saklanır
+        self.assertEqual(silinen, [('image', 'prune', '-f', '--filter', 'label=' + kur.IZ)])
 
     def test_birakilan_derlemede_compose_kapsayicisi_silinmez(self):
         silinen = []
