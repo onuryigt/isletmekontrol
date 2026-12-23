@@ -64,6 +64,22 @@ describe('QR menü ekleri · ad, ürün saati, görünüm, adres, PDF, çeviri',
     expect((await guestMenu()).items.find((i: { id: string }) => i.id === a.item).availableAt).toBeUndefined();
   });
 
+  it('kategori saati dışında ürün not ile görünür ve QR siparişi reddedilir; saat içinde kabul edilir', async () => {
+    // Şube saatiyle (İstanbul) şu andan saat farkı; aralık gece yarısını geçebilir.
+    const hour = (plus: number) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() + plus * 3600_000));
+    const setWindow = (visibleFrom: string | null, visibleTo: string | null) => a.api.patch('/pos/menu/categories/' + category).send({ visibleFrom, visibleTo }).expect(200);
+    const lines = [{ ...a.line, menuItemId: drink }];
+    const [from, to] = [hour(2), hour(4)];
+    await setWindow(from, to);
+    expect((await guestMenu()).items.find((i: { id: string }) => i.id === drink).availableAt).toBe(`${from}–${to}`);
+    expect((await order({ lines }, 400)).body.message).toContain(`${from}–${to}`);
+    // Başka kategorideki (saatsiz) ürün etkilenmez; aralık içinde içecek de alınır.
+    await order({}).then(r => a.post('/qr/' + r.body.id, { approve: false }));
+    await setWindow(hour(-2), hour(2));
+    await order({ lines }).then(r => a.post('/qr/' + r.body.id, { approve: false }));
+    await setWindow(null, null);
+  });
+
   it('seçenek grubu sorusu ve seçenek adları misafir menüsünde çeviriyle gelir', async () => {
     const group = (await a.api.post('/pos/option-groups').send({
       businessId: a.businessId, name: 'Şeker', prompt: 'Şeker ister misiniz?', nameI18n: { en: 'Sugar' }, promptI18n: { en: 'Would you like sugar?' },

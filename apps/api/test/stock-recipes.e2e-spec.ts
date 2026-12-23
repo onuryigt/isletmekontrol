@@ -9,6 +9,7 @@
  * faturalıysa üç belgeyi yazar. Hesaplar arası ayrım ayrıca denenir.
  */
 import { INestApplication } from '@nestjs/common';
+import { unzipSync } from 'fflate';
 import { Client } from 'pg';
 import request from 'supertest';
 
@@ -771,6 +772,196 @@ describe('stok 2', () => {
       expect(other.body.stock.recipes).toEqual([]);
       expect(other.body.stock.counts).toEqual([]);
       expect(other.body.stock.transfers).toEqual([]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Kendi hesabında, elle hesaplanmış küçük bir dönem: üç gün önce 10 kg kahve
+  // ve 10 lt süt alınıp sayılır; dün 2 kg kahve daha alınır, satış, zayi ve
+  // ikinci sayım yapılır.
+  describe('tüketim hesabı: reçete, zayi ve sayım farkı', () => {
+    const D2 = istDay(2);
+    const D3 = istDay(3);
+    let C: SignedUp;
+    let c: ReturnType<typeof as>;
+    let depo: string;
+    let depo2: string;
+    let branch2: string;
+    let u: Record<string, string>;
+    let kat: string;
+    let katSut: string;
+    let cekirdek: string;
+    let sutC: string;
+    let reason: string;
+    const xlsxText = (body: Buffer) => Buffer.from(Object.entries(unzipSync(new Uint8Array(body))).find(([n]) => /sheet1\.xml$/.test(n))![1]).toString('utf8');
+    const binary = (r: request.Test) =>
+      r.buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (x: Buffer) => chunks.push(x));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    const card = async (name: string, unitAbbr: string, categoryId: string) =>
+      (await c.post('/stock/products').send({ businessId: C.businessId, categoryId, name, unitId: u[unitAbbr], type: 'RAW' }).expect(201)).body.id as string;
+    const entry = (warehouseId: string, entryDate: string, lines: object[]) => c.post('/stock/entries').send({ warehouseId, entryDate, lines }).expect(201);
+    const waste = (warehouseId: string, wasteDate: string, productId: string, quantity: number, unitId: string) =>
+      c.post('/stock/wastes').send({ warehouseId, wasteDate, lines: [{ productId, quantity, unitId, reasonId: reason }] }).expect(201);
+    const count = async (countDate: string, quantities: [string, number][]) => {
+      const id = (await c.post('/stock/counts').send({ warehouseIds: [depo], countDate }).expect(201)).body.created[0];
+      await c.post(`/stock/counts/${id}/entries`).send({ entries: quantities.map(([productId, quantity]) => ({ productId, quantity })) }).expect(200);
+      await c.post(`/stock/counts/${id}/submit`).expect(200);
+      await c.post(`/stock/counts/${id}/approve`).send({ approveAll: true }).expect(200);
+    };
+
+    beforeAll(async () => {
+      C = await signup(app, 'Tüketim Kafe');
+      c = api(C, C);
+      await c.put('/modules/STOCK').send({ enabled: true }).expect(200);
+      branch2 = (await c.post('/branches').send({ businessId: C.businessId, name: 'Moda' }).expect(201)).body.id;
+      u = Object.fromEntries((await c.get('/stock/units').expect(200)).body.items.map((x: any) => [x.abbreviation, x.id]));
+      const whs = (await c.get('/stock/warehouses').expect(200)).body.items;
+      depo = whs.find((w: any) => w.branchId === C.branchId && w.isSales).id;
+      depo2 = whs.find((w: any) => w.branchId === branch2 && w.isSales).id;
+      kat = (await c.post('/stock/categories').send({ businessId: C.businessId, name: 'Kahve' }).expect(201)).body.id;
+      katSut = (await c.post('/stock/categories').send({ businessId: C.businessId, name: 'Süt ürünleri' }).expect(201)).body.id;
+      cekirdek = await card('Çekirdek', 'kg', kat);
+      sutC = await card('Günlük süt', 'lt', katSut);
+      reason = (await c.get('/stock/waste-reasons').query({ businessId: C.businessId }).expect(200)).body.items[0].id;
+      await c.put('/stock/sale-deduction/settings').send({ businessId: C.businessId, saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: D3 }).expect(200);
+      const src = (await c.post('/sales-sources').send({ businessId: C.businessId, name: 'Kasa', kind: 'API' }).expect(201)).body.id;
+      const key = (await c.post(`/sales-sources/${src}/keys`).send({ branchId: C.branchId, name: 'Kasa 1' }).expect(201)).body.key;
+      await entry(depo, D3, [
+        { productId: cekirdek, quantity: 11, unitId: u.kg, unitPrice: 60_000 },
+        { productId: sutC, quantity: 10, unitId: u.lt, unitPrice: 4_000 },
+      ]);
+      await waste(depo, D3, cekirdek, 1, u.kg);
+      await count(D3, [[cekirdek, 10], [sutC, 10]]);
+      await entry(depo, D1, [{ productId: cekirdek, quantity: 2, unitId: u.kg, unitPrice: 70_000 }]);
+      const sale = (externalId: string) => ({ externalId, soldAt: noonOf(1), total: 1_800, items: [{ name: 'Filtre', quantity: 20, unitPrice: 90, category: 'Kahve' }] });
+      // İlk fiş ürünü tanıtır (reçetesiz, düşülmez); reçeteden sonra gelen fiş düşülür.
+      await push(key).send({ sales: [{ ...sale('T0'), soldAt: noonOf(4) }] }).expect(200);
+      const productKey = (await c.get('/stock/recipes').query({ businessId: C.businessId, kind: 'MENU' }).expect(200)).body.items.find((i: any) => i.name === 'Filtre').productKey;
+      await c
+        .post('/stock/recipes')
+        .send({ businessId: C.businessId, kind: 'MENU', productKey, name: 'Filtre', category: 'Kahve', lines: [{ productId: cekirdek, quantity: 100, unitId: u.g }, { productId: sutC, quantity: 100, unitId: u.ml }] })
+        .expect(201);
+      await push(key).send({ sales: [sale('T1')] }).expect(200);
+      await waste(depo, D1, cekirdek, 0.5, u.kg);
+      // Beklenen 9,5 kg ve 8 lt; sayılan 9,2 kg (0,3 eksik) ve 8,1 lt (0,1 fazla).
+      await count(D1, [[cekirdek, 9.2], [sutC, 8.1]]);
+    });
+
+    it('tüketim satış, zayi ve sayım farkına ayrılır; sapma oranı eşiğe göre işaretlenir', async () => {
+      const usage = async () => (await c.get('/stock/usage').query({ branchId: C.branchId, from: D2, to: D0, period: 'day' }).expect(200)).body;
+      const r = await usage();
+      const row = (x: any, id: string) => x.items.find((i: any) => i.productId === id);
+      expect(r.threshold).toBe(10);
+      // Kahve son alışla (700 TL): 2 kg reçete, 0,5 kg zayi, 0,3 kg sayım eksiği; sapma 0,3 / 2 = %15.
+      expect(row(r, cekirdek)).toMatchObject({ recipe: 2, waste: 0.5, count: 0.3, actual: 2.8, recipeValue: 140_000, wasteValue: 35_000, countValue: 21_000, actualValue: 196_000, deviation: 15, overThreshold: true });
+      // Süt fazla çıktı: tüketim azalır, sapma eksi ve eşiğin altında.
+      expect(row(r, sutC)).toMatchObject({ recipe: 2, waste: 0, count: -0.1, actual: 1.9, recipeValue: 8_000, countValue: -400, deviation: -5, overThreshold: false });
+      expect(r.total).toEqual({ recipeValue: 148_000, wasteValue: 35_000, countValue: 20_600, actualValue: 203_600, deviation: 13.9 });
+      expect(r.periods).toEqual([expect.objectContaining({ period: D1, recipeValue: 148_000, wasteValue: 35_000, countValue: 20_600, actualValue: 203_600, deviation: 13.9 })]);
+      await c.put('/stock/sale-deduction/settings').send({ businessId: C.businessId, saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: D3, usageDeviationAlert: 16 }).expect(200);
+      const loose = await usage();
+      expect(loose.threshold).toBe(16);
+      expect(row(loose, cekirdek)).toMatchObject({ deviation: 15, overThreshold: false });
+    });
+
+    it('stok hareketleri: açılış, kapanış, tüketim, alış ve kapanış değeri doğru tutarla döner', async () => {
+      const r = (await c.get('/stock/consumption').query({ branchId: C.branchId, from: D2, to: D0 }).expect(200)).body;
+      const row = (id: string) => r.items.find((i: any) => i.productId === id);
+      expect(row(cekirdek)).toMatchObject({
+        opening: 10, closing: 9.2, totalIn: 2, totalOut: 2.8, consumption: 2.8, consumptionValue: 196_000, purchaseValue: 140_000,
+        // Kapanış değeri son alış fiyatıyla: 9,2 kg × 700 TL.
+        closingValue: 644_000,
+        byType: { PURCHASE: { in: 2, out: 0, value: 140_000 }, SALE: { in: 0, out: 2, value: -140_000 }, WASTE: { in: 0, out: 0.5, value: -35_000 }, COUNT_CORRECTION: { in: 0, out: 0.3, value: -21_000 } },
+      });
+      expect(row(sutC)).toMatchObject({ opening: 10, closing: 8.1, consumption: 1.9, consumptionValue: 7_600, purchaseValue: 0, closingValue: 32_400 });
+      expect(r.total).toMatchObject({ products: 2, consumptionValue: 203_600, purchaseValue: 140_000, closingValue: 676_400 });
+    });
+
+    it('sayım kontrolü önceki onaylı sayımdan bu yana tüketimi verir', async () => {
+      const r = (await c.get('/stock/counts/check').query({ branchId: C.branchId, date: D1 }).expect(200)).body;
+      const cell = (id: string) => r.items.find((i: any) => i.productId === id).cells[0];
+      // Önceki sayım gününün 1 kg zayisi, alış ve sayım düzeltmesi tüketime girmez.
+      expect(cell(cekirdek)).toMatchObject({ previousCounted: 10, counted: 9.2, consumed: 2.5 });
+      expect(cell(sutC)).toMatchObject({ previousCounted: 10, counted: 8.1, consumed: 2 });
+      // Öncesinde sayım yoksa aradaki tüketim boştur.
+      const first = (await c.get('/stock/counts/check').query({ branchId: C.branchId, date: D3 }).expect(200)).body;
+      expect(first.items.find((i: any) => i.productId === cekirdek).cells[0]).toMatchObject({ previousCounted: null, consumed: null });
+    });
+
+    it('hareket defteri tarih ve arama süzgecine uyar', async () => {
+      const list = async (query: object) => (await c.get('/stock/movements').query({ branchId: C.branchId, ...query }).expect(200)).body;
+      const old = await list({ from: D3, to: D3 });
+      expect(old.items.map((m: any) => [m.productName, m.type, m.businessDate]).sort()).toEqual([
+        ['Çekirdek', 'PURCHASE', D3],
+        ['Çekirdek', 'WASTE', D3],
+        ['Günlük süt', 'PURCHASE', D3],
+      ].sort());
+      expect((await list({ from: D2, to: D2 })).count).toBe(0);
+      const milk = await list({ from: D3, to: D1, q: 'günlük SÜT' });
+      expect(milk.items.map((m: any) => m.type).sort()).toEqual(['COUNT_CORRECTION', 'PURCHASE', 'SALE']);
+      expect(new Set(milk.items.map((m: any) => m.productId))).toEqual(new Set([sutC]));
+      // Arama hareketin notunda da çalışır (sayım düzeltmesi).
+      expect((await list({ from: D3, to: D1, q: `Sayım ${D1}` })).items.map((m: any) => m.type)).toEqual(['COUNT_CORRECTION', 'COUNT_CORRECTION']);
+      await c.get('/stock/movements').query({ from: D1, to: D3 }).expect(400);
+    });
+
+    it('hafta, ay ve yıl kırılımı ile kategori süzgeci doğru döneme toplar', async () => {
+      const weekly = await card('Haftalık un', 'kg', kat);
+      const monthly = await card('Aylık un', 'kg', kat);
+      const yearly = await card('Yıllık un', 'kg', kat);
+      const shift = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+      const monday = shift(istDay(28), -((new Date(istDay(28) + 'T00:00:00Z').getUTCDay() + 6) % 7));
+      const thisMonth = D0.slice(0, 7) + '-01';
+      const prevEnd = shift(thisMonth, -1);
+      const prevMonth = prevEnd.slice(0, 7) + '-01';
+      const lastYear = istDay(366);
+      await entry(depo, lastYear, [weekly, monthly, yearly].map((productId) => ({ productId, quantity: 100, unitId: u.kg, unitPrice: 1_000 })));
+      const days: [string, string, number][] = [
+        [weekly, monday, 1], [weekly, shift(monday, 6), 2], [weekly, shift(monday, 7), 4],
+        [monthly, prevMonth, 1], [monthly, prevEnd, 2], [monthly, thisMonth, 4],
+        [yearly, lastYear, 1], [yearly, D0, 2],
+      ];
+      for (const [productId, day, quantity] of days) await waste(depo, day, productId, quantity, u.kg);
+      const periods = async (productId: string, period: string) =>
+        (await c.get('/stock/usage').query({ productId, period, from: lastYear, to: D0 }).expect(200)).body.periods.map((p: any) => [p.period, p.waste, p.wasteValue]);
+      expect(await periods(weekly, 'week')).toEqual([[monday, 3, 3_000], [shift(monday, 7), 4, 4_000]]);
+      expect(await periods(monthly, 'month')).toEqual([[prevMonth, 3, 3_000], [thisMonth, 4, 4_000]]);
+      expect(await periods(yearly, 'year')).toEqual([[lastYear.slice(0, 4) + '-01-01', 1, 1_000], [D0.slice(0, 4) + '-01-01', 2, 2_000]]);
+      for (const path of ['/stock/usage', '/stock/consumption']) {
+        const only = (await c.get(path).query({ categoryId: katSut, from: lastYear, to: D0 }).expect(200)).body;
+        expect(only.items.map((i: any) => i.productId)).toEqual([sutC]);
+      }
+    });
+
+    it('731 güne kadar açılır; daha uzun aralık 400 döner', async () => {
+      for (const path of ['/stock/consumption', '/stock/usage', '/stock/consumption/export']) {
+        await c.get(path).query({ from: istDay(730), to: D0 }).expect(200);
+        expect((await c.get(path).query({ from: istDay(732), to: D0 }).expect(400)).body.message).toContain('731 gün');
+      }
+    });
+
+    it('tüketim Excel dosyası bütün şubeleri satır sınırı olmadan tek dosyada verir', async () => {
+      await entry(depo2, D1, [{ productId: cekirdek, quantity: 3, unitId: u.kg, unitPrice: 70_000 }]);
+      const extra = 5_200;
+      await db.query(
+        `WITH p AS (
+           INSERT INTO stock_products (id, account_id, business_id, category_id, name, code, unit_id, created_by_name, updated_at)
+           SELECT gen_random_uuid(), $1, $2, $3, 'Toplu ' || g, 'TPL' || g, $4, 'Deneme', now() FROM generate_series(1, $5::int) g RETURNING id)
+         INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, balance_after, entered_quantity, entered_unit_id, business_date, source_type, created_by_name)
+         SELECT gen_random_uuid(), $1, $2, $6, $7, p.id, 'PURCHASE', 1, 1, 1, $4, $8::date, 'STOCK_ENTRY', 'Deneme' FROM p`,
+        [C.accountId, C.businessId, kat, u.kg, extra, branch2, depo2, D1],
+      );
+      const file = await binary(c.get('/stock/consumption/export').query({ from: D2, to: D0, format: 'xlsx' })).expect(200);
+      expect(file.headers['content-type']).toContain('spreadsheetml');
+      const rows = [...xlsxText(file.body as Buffer).matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((r) => [...r[1].matchAll(/<c [^>]*?(?:\/>|>(.*?)<\/c>)/gs)].map((x) => (x[1] ?? '').replace(/<[^>]+>/g, '')));
+      const row = (name: string) => Object.fromEntries(rows[0].map((h, i) => [h, rows.find((r) => r[2] === name)![i]]));
+      expect(rows.filter((r) => r[2].startsWith('Toplu '))).toHaveLength(extra);
+      // Merkez'in 9,2 kg'ı ve Moda'nın 3 kg'ı aynı satırda; tutarlar TL ve sayı olarak yazılır.
+      expect(row('Çekirdek')).toMatchObject({ Kategori: 'Kahve', Birim: 'kg', 'Dönem başı': '10', 'Dönem sonu': '12.2', Tüketim: '2.8', 'Tüketim maliyeti (TL)': '1960', 'Alış tutarı (TL)': '3500', 'Dönem sonu değeri (TL)': '8540' });
+      expect(row('Günlük süt')).toMatchObject({ 'Dönem sonu': '8.1', 'Tüketim maliyeti (TL)': '76' });
     });
   });
 });

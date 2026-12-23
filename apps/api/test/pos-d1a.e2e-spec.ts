@@ -353,4 +353,26 @@ describe('D1a satış ekranı', () => {
     expect((await item()).soldOut).toBe(true);
     expect(await item()).not.toHaveProperty('dailyLimits');
   });
+
+  it('A·S-06: her güne farklı sınır verilince yalnız bugünün sınırı uygulanır', async () => {
+    const T = terminal(deviceToken, await login(deviceToken, manager.membershipId, '4826'));
+    const id = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Günün çorbası', price: 500, taxRateBp: 1000 }).expect(201)).body.id;
+    // Sınırlar Pazartesi'den başlar; bugünün sırası şube saatiyle (İstanbul) bulunur.
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', weekday: 'short' }).format(new Date());
+    const today = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(weekday);
+    const limits = [2, 3, 4, 5, 6, 7, 8];
+    const mine = limits[today];
+    const put = (l: number[]) => T.put('/pos/daily-limits/' + id).send({ limits: l }).expect(200);
+    const item = async () => (await T.get('/pos/menu/terminal').expect(200)).body.items.find((i: any) => i.id === id);
+    await put(limits);
+    expect(await item()).toMatchObject({ dailyLimits: limits, dailyRemaining: mine, soldOut: false });
+    const t = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    expect((await cmd(T, t, { type: 'ADD_ITEM', menuItemId: id, quantity: mine + 1 }, 400)).code).toBe('POS_ITEM_UNAVAILABLE');
+    const full = (await cmd(T, t, { type: 'ADD_ITEM', menuItemId: id, quantity: mine })).ticket;
+    expect(await item()).toMatchObject({ dailyRemaining: 0, soldOut: true });
+    // Bugün sınırsız (0), diğer günler 1: ürün yeniden satılır.
+    await put(limits.map((_, i) => (i === today ? 0 : 1)));
+    expect((await item()).soldOut).toBe(false);
+    await cmd(T, full, { type: 'ADD_ITEM', menuItemId: id });
+  });
 });
