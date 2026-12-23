@@ -356,6 +356,14 @@ export class LoyaltyService {
     return m;
   }
 
+  /** Bakiyeyi değiştiren işlem üyeyi kilitleyip yeniden okur: aynı anda gelen iki işlem aynı puanı harcayamaz. */
+  private async lockMember(tx: Tx, id: string) {
+    await tx.$queryRaw`SELECT id FROM loyalty_members WHERE id = ${id}::uuid FOR UPDATE`;
+    const m = await tx.loyaltyMember.findUnique({ where: { id } });
+    if (!m || m.deletedAt) throw new NotFoundException('Üye bulunamadı.');
+    return m;
+  }
+
   member(access: Access, id: string) {
     requireLoyalty(access, LOYALTY_ALL);
     return this.db.run(access, async (tx) => {
@@ -533,11 +541,12 @@ export class LoyaltyService {
     const m = await this.loadMember(tx, access, memberId);
     const branch = await coveredBranch(tx, access, branchId, LOYALTY_ALL, { active: true });
     if (branch.businessId !== m.businessId) throw new BadRequestException('Şube bu üyenin işletmesinde değil.');
-    return { m, branch };
+    return { branch };
   }
 
   private async operateContext(tx: Tx, access: Access, memberId: string, branchId: string) {
-    const { m, branch } = await this.operateScope(tx, access, memberId, branchId);
+    const { branch } = await this.operateScope(tx, access, memberId, branchId);
+    const m = await this.lockMember(tx, memberId);
     if (m.archivedAt) throw new ConflictException('Üye arşivde.');
     if (m.frozenAt) throw new ConflictException({ statusCode: 409, code: 'MEMBER_FROZEN', message: 'Üyenin hesabı donduruldu; puan verilemez ve ödül kullanılamaz.' });
     const program = await this.programOf(tx, m.businessId);
@@ -549,8 +558,10 @@ export class LoyaltyService {
   /** Yanıtı kaybolan kazanım ya da kullanım: ilk hareket ve üyenin şimdiki durumu. */
   private async repeated(tx: Tx, access: Access, memberId: string, branchId: string, request: RequestKey | undefined) {
     if (!request) return null;
-    const { m, branch } = await this.operateScope(tx, access, memberId, branchId);
+    const { branch } = await this.operateScope(tx, access, memberId, branchId);
     if (!(await seenRequest(tx, access, request))) return null;
+    // İlk istek beklenirken bakiye değişti: üye yeniden okunur.
+    const m = await this.loadMember(tx, access, memberId);
     const old = await tx.loyaltyTransaction.findUnique({ where: { id: request.id } });
     if (!old || old.reversedAt) return requestReused();
     return { member: this.memberView(access, m, await this.programOf(tx, m.businessId)), transaction: this.txView(old, new Map([[branch.id, branch.name]])), duplicate: true };
@@ -665,14 +676,15 @@ export class LoyaltyService {
     requireLoyalty(access, MANAGE);
     const request = requestKey(access, ['loyalty-adjust', memberId], dto);
     return refuseReused(request, this.db.run(access, async (tx) => {
-      const m = await this.loadMember(tx, access, memberId, MANAGE);
-      if (!this.canManage(access, m.businessId)) throw new ForbiddenException('Bakiyeyi işletmenin tamamında sadakat yönetme yetkisi olan kişi düzeltir.');
+      const found = await this.loadMember(tx, access, memberId, MANAGE);
+      if (!this.canManage(access, found.businessId)) throw new ForbiddenException('Bakiyeyi işletmenin tamamında sadakat yönetme yetkisi olan kişi düzeltir.');
       if (request && (await seenRequest(tx, access, request))) {
         // İlk istek ya hemen işlendi ya da ikinci yöneticinin onayına düştü; tekrar ikisini de değiştirmez.
         const asked = await tx.loyaltyAdjustRequest.findUnique({ where: { id: request.id } });
-        return { ...this.memberView(access, m, await this.programOf(tx, m.businessId)), ...(asked ? { adjustRequest: { id: asked.id, status: asked.status, points: asked.points } } : {}), duplicate: true };
+        return { ...this.memberView(access, await this.loadMember(tx, access, memberId, MANAGE), await this.programOf(tx, found.businessId)), ...(asked ? { adjustRequest: { id: asked.id, status: asked.status, points: asked.points } } : {}), duplicate: true };
       }
       if (dto.points === 0) throw new BadRequestException('Düzeltme sıfır olamaz.');
+      const m = await this.lockMember(tx, memberId);
       if (m.balance + dto.points < 0) throw new BadRequestException('Bakiye eksiye düşemez.');
       const actor = await actorName(tx, access);
       const program = await this.programOf(tx, m.businessId);

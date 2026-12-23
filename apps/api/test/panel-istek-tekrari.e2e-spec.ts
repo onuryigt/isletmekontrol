@@ -146,6 +146,8 @@ describe('panel isteğinin tekrarı', () => {
       const all = await Promise.all([1, 2, 3, 4].map(() => post(c, body)));
       expect(all.map((r) => [r.status < 300, r.body.message])).toEqual(Array(4).fill([true, undefined]));
       expect(all.filter((r) => r.body.duplicate)).toHaveLength(3);
+      // Bekleyen istek de ilk kaydın son halini görür (ör. işlenmiş bakiye).
+      for (const r of all) expect({ ...r.body, duplicate: true }).toEqual({ ...all[0].body, duplicate: true });
       await wrote(1, before);
     });
 
@@ -227,6 +229,20 @@ describe('panel isteğinin tekrarı', () => {
     expect(all.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
     expect(all.filter((r) => r.status === 409).map((r) => r.body.code)).toEqual(Array(3).fill('DOCUMENT_NO_IN_USE'));
     expect(await count(c)).toBe(before + 1);
+  });
+
+  it.each(['sadakat kullanım', 'sadakat düzeltme'] as const)('%s: aynı anda gelen ayrı istekler bakiyeyi eksiye düşürmez', async (name) => {
+    const c = cases[name], memberId = c.path.split('/')[3];
+    const points = name === 'sadakat kullanım' ? 900 : -900;
+    for (let round = 0; round < 3; round++) {
+      await db.query('UPDATE loyalty_members SET balance = 900 WHERE id = $1', [memberId]);
+      const before = await count(c);
+      const all = await Promise.all(Array.from({ length: 6 }, () => post(c, { ...c.body, points, clientRequestId: randomUUID() })));
+      expect(all.filter((r) => r.status < 300).map((r) => r.status)).toHaveLength(1);
+      expect(await count(c)).toBe(before + 1);
+      expect((await db.query('SELECT balance FROM loyalty_members WHERE id = $1', [memberId])).rows[0].balance).toBe(0);
+    }
+    await db.query('UPDATE loyalty_members SET balance = 5000 WHERE id = $1', [memberId]);
   });
 
   it('SMS koduyla ödül kullanımının tekrarı kodu yeniden istemez', async () => {
