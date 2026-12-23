@@ -11,7 +11,7 @@
  * - Çevrimdışı ayarı kapalıysa (`settings.offline.enabled === false`) her
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
-import { changesPrintedLine, KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
+import { changesPrintedLine, hubPrintedAdds, KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
 import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
 import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
@@ -25,7 +25,7 @@ import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib
 import { CommandQueue, type CommandQueueOptions } from './commandQueue';
 import { requiresOnlinePrice } from './automaticPricing';
 import { useOffline } from './offline/OfflineContext';
-import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, ticketCommand } from './offline/outbox';
+import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, ticketCommand, tmpOwner } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
 import type { LocalTicket } from './offline/runtime';
 import { amountsOf } from './payment/paymentModel';
@@ -231,12 +231,17 @@ export function useTicket(
   );
 
   const opsOf = useCallback(
-    (entries: OutboxEntry[]): PendingOp[] => entries.flatMap((e): PendingOp[] => {
-      const cmd = ticketCommand(e);
-      if (e.kind !== 'COMMAND' || !cmd) return [];
-      return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}) }];
-    }),
-    [inFlight],
+    (entries: OutboxEntry[]): PendingOp[] => {
+      const printed = hubPrintedAdds(entries[0] && rt.hub.mirror.get(entries[0].ticketId));
+      // Bu kasada adedi ya da seçimi değiştirilen kalemin eski hali basılmış olabilir: eksik kalmasın diye yeniden basılır.
+      for (const { cmd } of entries) if (cmd?.type === 'SET_QUANTITY' || cmd?.type === 'UPDATE_LINE') printed.delete(tmpOwner(cmd.lineId ?? '') ?? '');
+      return entries.flatMap((e): PendingOp[] => {
+        const cmd = ticketCommand(e);
+        if (e.kind !== 'COMMAND' || !cmd) return [];
+        return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}), ...(cmd.type === 'ADD_ITEM' && printed.has(e.opId) ? { kitchenSent: true } : {}) }];
+      });
+    },
+    [inFlight, rt],
   );
 
   /** Şu anki iyimser hal (React durumu güncellenmeden önce de doğru). */
@@ -746,7 +751,7 @@ export function useTicket(
     const open = ticketEntries.find((e) => e.kind === 'OPEN');
     return open ? rt.localTicket(open) : server;
   }, [server, ticketEntries, rt, pricing]);
-  const pendingOps = useMemo(() => [...opsOf(ticketEntries), ...direct], [ticketEntries, direct, opsOf]);
+  const pendingOps = useMemo(() => [...opsOf(ticketEntries), ...direct], [ticketEntries, direct, opsOf, off.hub]);
   const local = rt.offline || ticketEntries.length > 0 || !!base?.localOnly;
   const view = useMemo(() => {
     const v = checkedView(base, pendingOps, items, groups, off.offline ? check : null, rt.hub.mirror, pricing);

@@ -22,6 +22,7 @@ import {
 } from '../../lib/posOptions';
 
 import { kitchenSend, markKitchenLines } from './offline/kitchenGuard';
+import { tmpOwner } from './offline/outbox';
 import { changesPrice, reprice } from './ticketPricing';
 export { vatOf } from '../../lib/posPricing/money';
 
@@ -35,6 +36,8 @@ export interface PendingOp {
   outbox?: boolean;
   /** POS-10b: bu ödeme adisyonu cihazda kapatır (kalan sıfırlandı ve otomatik kapanış açık). */
   closes?: boolean;
+  /** Bu eklemeyi başka kasa mutfağa bastı (ana kasanın yayınından). */
+  kitchenSent?: boolean;
 }
 
 /**
@@ -220,7 +223,17 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
   const adjusted = new Set(base.hubAdjustedAdds);
-  for (const entry of pending) {
+  // Başka kasanın bastığı eklemeler tamamlanınca satırları "kayda geçti" olur: yeniden basılmaz, sonraki ürün ayrı satıra girer.
+  const sentOps = new Set(pending.filter(p => p.kitchenSent).map(p => p.opId));
+  const lastSent = pending.reduce((n, p, i) => (p.kitchenSent ? i : n), -1);
+  const markSentElsewhere = () => {
+    lines = lines.map(l => {
+      const owner = tmpOwner(l.id);
+      return owner && sentOps.has(owner) && (l.mergedAdds ?? []).every(a => sentOps.has(a.opId)) ? { ...l, sent: true } : l;
+    });
+  };
+  for (const [i, entry] of pending.entries()) {
+    if (i === lastSent + 1 && sentOps.size) markSentElsewhere();
     const { opId, cmd, queued } = entry;
     if (cmd.type === 'REMOVE_LINE' || cmd.type === 'SET_QUANTITY' ||
         (cmd.type === 'UPDATE_LINE' && cmd.quantity !== undefined)) {
@@ -303,6 +316,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       touched = true;
     }
   }
+  if (lastSent >= 0 && lastSent === pending.length - 1) markSentElsewhere();
   if (base.hubUnpricedLines?.length && !missing.size && base.localPriceIssue === 'INCOMPLETE') {
     base = { ...base, localPriceIssue: undefined, hubUnpricedLines: undefined };
   }

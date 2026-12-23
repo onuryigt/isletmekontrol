@@ -1,4 +1,6 @@
 import type { TicketCommand } from '../../../lib/pos';
+import type { HubTicket } from './hub/protocol';
+import { tmpOwner } from './outbox';
 
 export const KITCHEN_SENT_TEXT = 'Bu ürün mutfağa basıldı. İptali internet gelince yapılır.';
 
@@ -11,6 +13,17 @@ export function kitchenSend(cmd: TicketCommand | undefined) {
 export function markKitchenLines<T extends { id: string; sent?: boolean }>(lines: T[], cmd: TicketCommand): T[] {
   const only = cmd.type === 'SEND' && cmd.lineIds?.length ? new Set(cmd.lineIds) : null;
   return lines.map(l => !only || only.has(l.id) ? { ...l, sent: true } : l);
+}
+
+/** Ana kasanın yayınında bütünüyle mutfağa gitmiş görünen eklemeler (`opId`). */
+export function hubPrintedAdds(h: Pick<HubTicket, 'lines'> | undefined): Set<string> {
+  const sent = new Set<string>();
+  const waiting = new Set<string>();
+  for (const l of h?.lines ?? []) {
+    for (const op of [tmpOwner(l.id), ...(l.mergedAdds ?? []).map(a => a.opId)]) if (op) (l.sent ? sent : waiting).add(op);
+  }
+  for (const op of waiting) sent.delete(op);
+  return sent;
 }
 
 export function changesPrintedLine(cmd: TicketCommand, quantity: number) {
