@@ -497,3 +497,54 @@ describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
     expect(await button('Sayımı kaydet ve Z al')).toBeDisabled();
   });
 });
+
+describe('Son kontrolde nakit ve adisyon devri', () => {
+  const ticket = { id: 'a', name: 'Masa 7', openedAt: opened.from, total: 600, unpaid: 300, stale: true };
+  const expired = { ...opened, till: { businessDate: today, acceptsUntil: opened.to, expired: true },
+    control: { ...control, open: [ticket] } };
+
+  it.each(['couriers', 'pending', 'pendingVoid'] as const)('kasada %s bekliyorsa sayım ile Z birlikte gönderilmez', async key => {
+    show('close', { ...opened, tillControl: { ...checks, [key]: 1 } });
+    expect(await button('Sayımı kaydet ve Z al')).toBeDisabled();
+    expect(await button('Yalnız kasayı kapat')).toBeDisabled();
+  });
+
+  it.each(['couriers', 'pending', 'pendingVoid'] as const)('şubede %s bekliyorsa sayım sonrası gün kapanmaz', async key => {
+    show('close', { ...counted, control: { ...control, [key]: 1 } });
+    expect(await button(todayButton)).toBeDisabled();
+    expect(screen.getByText(key === 'couriers' ? 'Kurye nakdi bekliyor' : 'Bekleyen ödeme / iade')).toBeVisible();
+  });
+
+  it('son kontrolde kurye nakdi gelirse sayım ile Z birlikte gönderilmez', async () => {
+    const { server, post } = show('close', expired);
+    await button('Sayımı kaydet ve Z al');
+    typeCash('45');
+    server.state = { ...expired, tillControl: { ...checks, couriers: 1 } };
+    await endWithCount();
+    expect(post).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Kapanış bilgileri değişti/)).toBeVisible();
+    expect(screen.getByText('Kurye nakdi bekliyor · 1')).toBeVisible();
+  });
+
+  it('kısmi ödeme devredilecek bakiyeyi değiştirmişse gün sonunu tekrar onaylatır', async () => {
+    const { server, post } = show('close', expired);
+    await button('Sayımı kaydet ve Z al');
+    typeCash('45');
+    server.state = { ...expired, control: { ...control, open: [{ ...ticket, unpaid: 100 }] } };
+    await endWithCount();
+    expect(post).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Kapanış bilgileri değişti/)).toBeVisible();
+  });
+
+  it('sayım sonrası başka adisyon aynı tutarla devre girmişse gün sonu göndermez', async () => {
+    const { server, post } = show('close', { ...counted, carriesOpenTickets: true, control: expired.control });
+    fireEvent.click(await button(todayButton));
+    const ask = await prompt('Günü bitir');
+    server.state = { ...server.state, control: { ...control, open: [{ ...ticket, id: 'b', name: 'Masa 9' }] } };
+    fireEvent.click(ask.getByRole('button', { name: 'Günü bitir ve Z al' }));
+    expect(await screen.findByText(/Kapanış bilgileri değişti/)).toBeVisible();
+    expect(screen.getByText(/Masa 9 ·/)).toHaveTextContent('Kalan ₺3,00');
+    expect(screen.queryByText(/Masa 7 ·/)).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+});

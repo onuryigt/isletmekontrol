@@ -32,9 +32,26 @@ export function carriesTickets(state: State, day: string) {
     : Array.isArray(state.carryOpenTicketDays) && state.carryOpenTicketDays.includes(day);
 }
 
+// Şube ve kasanın kapsamları farklı. Gün kapatılırken ikisi de temiz olmalı.
+export function dayPaymentBlock(state: State) {
+  const { control, tillControl } = state;
+  if (control.couriers || tillControl?.couriers) return 'COURIER_CASH_PENDING';
+  if (control.pending || control.pendingVoid || tillControl?.pending || tillControl?.pendingVoid) return 'PENDING_PAYMENTS';
+  return null;
+}
+
+export function sameCarry(before: State, after: State) {
+  // Sıralama ve süre uyarısı değişebilir. Onay, görülen hesaplara ve bakiyelere aittir.
+  const rows = (state: State) => state.control.open.map(row =>
+    JSON.stringify([row.id, row.name, row.total, row.unpaid, row.openedAt])).sort();
+  const old = rows(before);
+  const next = rows(after);
+  return old.length === next.length && old.every((key, index) => key === next[index]);
+}
+
 export function finishBlocked(state: State, acknowledged = false) {
   return !state.canFinalizeDay || !state.canFinishDay || !!state.finishBlock || state.closed || !!state.session ||
-    countBlocked(state, acknowledged) || (!carriesTickets(state, state.day) && !!state.control.open.length) || !!state.control.approvals ||
+    countBlocked(state, acknowledged) || !!dayPaymentBlock(state) || (!carriesTickets(state, state.day) && !!state.control.open.length) || !!state.control.approvals ||
     !state.tills?.length || state.tills.some(d => !!d.session);
 }
 
@@ -86,7 +103,7 @@ export function ClosePrompt({ choice, busy, cancel, accept, carry }: {
 export function AwaitingClose({ state, choose, acknowledged }: { state: State; acknowledged: boolean; choose(day: string): void }) {
   const { t } = useLanguage();
   if (!state.canFinalizeDay) return null;
-  const reason = state.finishBlock;
+  const reason = state.finishBlock || dayPaymentBlock(state);
   const messages: Record<string, string> = {
     UNCOUNTED_PAYMENTS: t('Kasa kapalıyken ödeme alındı. Kasayı yeniden açıp sayın.', 'Payments received after close. Reopen and count the register.'),
     OPEN_TICKETS: t('Açık adisyonları kapatın.', 'Close open tickets first.'),

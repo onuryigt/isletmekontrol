@@ -8,7 +8,7 @@ import { isRetryable, newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { RegisterReport } from './RegisterReport';
 import { countMoney } from './countMoney';
-import { AwaitingClose, carriesTickets, ClosePrompt, type CloseChoice, countBlocked, finishBlocked, pendingQueues, splitClose, TillInformation } from './DayClosing';
+import { AwaitingClose, carriesTickets, ClosePrompt, type CloseChoice, countBlocked, dayPaymentBlock, sameCarry, finishBlocked, pendingQueues, splitClose, TillInformation } from './DayClosing';
 import { ApiError } from '../../../api/client';
 import { CountPad, validCount } from './CountPad';
 import { SpotCountForm, allowsSpot } from './SpotCountForm';
@@ -242,11 +242,12 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const queued = state ? pendingQueues(state) : [];
   const acknowledged = queueAck && queued.length > 0;
   const sameQueues = (fresh: State) => JSON.stringify(pendingQueues(fresh)) === JSON.stringify(queued);
-  const carryNotice = expired && (legacy || state?.canFinalizeDay) && !!control?.open.length && <Alert severity="info">
+  const countedCarry = waiting && !s && !state.closed && state.canFinishDay && carriesTickets(state, state.day);
+  const carryNotice = (countedCarry || (expired && (legacy || state?.canFinalizeDay))) && !!control?.open.length && <Alert severity="info">
     {t('Sonraki kasaya devredilecek açık adisyon', 'Open checks to carry over')} · {control.open.length}
   </Alert>;
   const anotherOpen = (data: State) => data.tills?.some(row => row.id !== data.id && !!row.session);
-  const blocked = state && control && !!(anotherOpen(state) || (!expired && control.open.length) || control.pending || control.pendingVoid || control.couriers || control.approvals || (queued.length && !queueAck));
+  const blocked = state && control && !!(anotherOpen(state) || (!expired && control.open.length) || dayPaymentBlock(state) || control.approvals || (queued.length && !queueAck));
   const coins = (state?.denominations ?? []).map(value => ({ value, count: Number(values['coin'+value] || 0) }));
   const cashTotal = coins.reduce((total, coin) => total + coin.value * coin.count, 0);
   const invalidCoins = count && (
@@ -292,7 +293,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
           !fresh.canFinalizeDay || fresh.currency !== state.currency ||
           fresh.denominations.join() !== state.denominations.join() ||
           expiredTill(fresh) !== expired || anotherOpen(fresh) ||
-          (!expired && checks.open.length) || checks.pending || checks.pendingVoid || checks.couriers || checks.approvals ||
+          (expired ? !sameCarry(state, fresh) : checks.open.length) || dayPaymentBlock(fresh) || checks.approvals ||
           !sameQueues(fresh)) {
         throw new Error(t('Kapanış bilgileri değişti. Yeniden kontrol edin.', 'Closing details changed. Check again.'));
       }
@@ -316,7 +317,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     if (!fresh.canFinalizeDay || carriesTickets(fresh, choice.day) !== carriesTickets(state, choice.day)) throw changed();
     const current = choice.day === fresh.day;
     if (current) {
-      if (finishBlocked(fresh, acknowledged) || fresh.tills?.length !== state.tills?.length ||
+      if (finishBlocked(fresh, acknowledged) || !sameCarry(state, fresh) || fresh.tills?.length !== state.tills?.length ||
           fresh.tills?.some(d => d.countedToday !== state.tills?.find(row => row.id === d.id)?.countedToday)) throw changed();
     } else if (!fresh.unfinishedDays?.includes(choice.day)) throw changed();
     try {
@@ -442,6 +443,10 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               </Box>
               {expenseList}
             </>}
+            {view === 'close' && countedCarry && control && !!control.open.length && <>
+              {carryNotice}
+              <OpenList currency={currency} rows={control.open} t={t}/>
+            </>}
             {view === 'close' && waiting && <AwaitingClose state={state} acknowledged={acknowledged} choose={day => setChoice({ kind: 'day', day })}/>}
             {view === 'close' && (canCount || waiting) && control?.offline && <OfflineChecks expired={expired} currency={currency}
               data={{ ...control.offline, queues: queued }} ack={queueAck} onAck={setQueueAck} t={t}/>}
@@ -450,7 +455,9 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               {carryNotice}
               <OpenList currency={currency} rows={control.open} t={t}/>
               <Box sx={wrap}>{[t('Bekleyen ödeme / iade','Pending payment / refund'),t('Cihaz iptali','Device reversal'),t('Yönetici onayı','Manager approval'),t('Kurye nakdi bekliyor','Pending courier cash'),t('Tutarı tutmayan fiş','Receipt mismatch'),t('Entegrasyonsuz ödeme','Manual payment')].map((label,i) => {
-                const n = [control.pending, control.pendingVoid, control.approvals, control.couriers ?? 0, control.issues, control.manual][i];
+                const branch = [control.pending, control.pendingVoid, control.approvals, control.couriers ?? 0, control.issues, control.manual][i];
+                const local = [state.tillControl?.pending, state.tillControl?.pendingVoid, 0, state.tillControl?.couriers][i];
+                const n = branch || local || 0;
                 return <Chip key={label} color={n ? i < 4 ? 'error' : 'warning' : 'success'} label={label + ' · ' + n}/>;
               })}</Box>
               {!!state.unmatched?.length && <Alert severity="warning">
