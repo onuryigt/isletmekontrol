@@ -3,7 +3,7 @@
  * görebildiği sayfaların turları, tamamlanma durumuyla. Turlar bu sayfadan
  * yeniden başlatılır; sayfalarda tur önerisi kapatılıp açılabilir.
  */
-import { Box, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { Box, Button, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -123,13 +123,12 @@ function TeamSection({ total }: { total: number }) {
 export function GuidesPage() {
   const { data: access } = useAccess();
   const progress = useGuideProgress(true);
-  const { set, reset } = useGuideMutations();
+  const { reset } = useGuideMutations();
   const [confirm, setConfirm] = useState(false);
   const tours = toursFor(access);
   const rowOf = (t: TourDef) => progress.data?.items.find((i) => i.guideKey === t.key);
   const done = tours.filter((t) => rowOf(t)?.status === 'DONE').length;
   const perSection = sectionProgress(tours, progress.data);
-  const suggestionsOn = !progress.data?.suggestionsOff;
 
   return (
     <>
@@ -139,7 +138,7 @@ export function GuidesPage() {
           <SetupSection />
         </Box>
       )}
-      <ErrorAlert error={progress.error ?? set.error ?? reset.error} />
+      <ErrorAlert error={progress.error ?? reset.error} />
       {!progress.isPending && (
         <Box sx={{ mb: 3 }}>
           <UnfinishedSection tours={tours} rowOf={rowOf} />
@@ -153,16 +152,6 @@ export function GuidesPage() {
           subtitle={translate('{done} / {length} tur tamamlandı', { done, length: tours.length })}
           action={
             <Stack direction="row" spacing={1} alignItems="center">
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={suggestionsOn}
-                    onChange={(_, on) => (on ? reset.mutate('*') : set.mutate({ key: '*', status: 'DISMISSED' }))}
-                    disabled={set.isPending || reset.isPending}
-                  />
-                }
-                label={translate('Sayfalarda tur öner')}
-              />
               <Button size="small" color="inherit" onClick={() => setConfirm(true)} disabled={!progress.data?.items.length}>
                 {translate('İlerlemeyi sıfırla')}
               </Button>

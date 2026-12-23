@@ -100,7 +100,8 @@ export function HelpMenuButton({ access, bubbleHidden, onShowBubble, groups }: {
           <MenuItem
             onClick={() => {
               setAnchor(null);
-              startTour(tour.key);
+              const saved = progress?.items.find(i => i.guideKey === tour.key);
+              startTour(tour.key, saved?.status === 'STARTED' ? saved.step : 0);
             }}
           >
             <ListItemText primary={translate('Bu sayfanın turu')} secondary={tourTitle(tour)} />

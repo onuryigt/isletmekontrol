@@ -1,18 +1,12 @@
-/**
- * Rehber turları: sayfadaki öğeyi işaretleyen balonlar ve sayfa açılınca
- * çıkan kısa öneri kutusu. Balonda Geri, İleri/Bitir; ayrıca "Sonra
- * hatırlat" (bir gün sonra yeniden önerilir) ve "Bir daha gösterme".
- * İlerleme kişiye özeldir ve sunucuda tutulur.
- */
+/** Rehber yalnız kullanıcı isteğiyle açılır. Her adım kaydedilir, kapatınca aynı adımdan sürdürülebilir. */
 import CloseIcon from '@mui/icons-material/Close';
-import TourIcon from '@mui/icons-material/TourOutlined';
 import { alpha, Box, Button, IconButton, Paper, Portal, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { findTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { findTour, tourIsHere, type TourDef, useGuideMutations } from '../../lib/guides';
 import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
 import { t, useLanguage } from '../../i18n';
@@ -83,14 +77,13 @@ export function balloonPosition(
   return { top, left };
 }
 
-function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismiss }: {
+function TourBalloon({ tour, step, onStep, onFinish, onClose, onSkip }: {
   tour: TourDef;
   step: number;
   onStep(n: number): void;
   onFinish(): void;
   onClose(): void;
-  onSnooze(): void;
-  onDismiss(): void;
+  onSkip(): void;
 }) {
   const ds = useDs();
   const theme = useTheme();
@@ -193,11 +186,8 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
           ))}
         </Box>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
-          <Button size="small" onClick={onSnooze} sx={{ px: 0.5, minWidth: 0 }}>
-            {t('Sonra hatırlat')}
-          </Button>
-          <Button size="small" onClick={onDismiss} sx={{ px: 0.5, minWidth: 0 }} color="inherit">
-            {t('Bir daha gösterme')}
+          <Button size="small" onClick={onSkip} sx={{ px: 0.5, minWidth: 0 }} color="inherit">
+            {t('Atla')}
           </Button>
           <Box sx={{ flex: 1 }} />
           <Button size="small" variant="outlined" disabled={step === 0} onClick={() => go(step - 1)}>
@@ -212,51 +202,13 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
   );
 }
 
-function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
-  const tour = localizeTour(source);
-  return (
-    <Paper
-      role="region"
-      aria-label={t('Rehber önerisi')}
-      elevation={6}
-      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
-    >
-      <Stack direction="row" spacing={1.25} alignItems="flex-start">
-        <TourIcon color="action" sx={{ mt: 0.25 }} />
-        <Box sx={{ flex: 1 }}>
-          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{t('Kısa bir tur ister misiniz?')}</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {tour.title}: {tour.summary} {t('{n} adım.', { n: tour.steps.length })}
-          </Typography>
-        </Box>
-        <IconButton size="small" onClick={onHide} aria-label={t('Öneriyi gizle')}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </Stack>
-      <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
-        <Button size="small" color="inherit" onClick={onDismiss}>
-          {t('Bir daha gösterme')}
-        </Button>
-        <Button size="small" onClick={onSnooze}>
-          {t('Sonra')}
-        </Button>
-        <Button size="small" variant="contained" onClick={onStart}>
-          {t('Turu başlat')}
-        </Button>
-      </Stack>
-    </Paper>
-  );
-}
-
 export function TourHost({ access, groups }: { access: MyAccess | undefined; groups?: readonly MenuGroupLike[] }) {
   const { pathname, search } = useLocation();
   // Sorgu da adresin parçası: sekmesi menüde ayrı satır olan sayfanın turu (`?sekme=`) yalnız o sekmede açılır.
   const here = pathname + search;
   const navigate = useNavigate();
-  const progress = useGuideProgress(!!access);
   const { set } = useGuideMutations();
   const [active, setActive] = useState<{ tour: TourDef; step: number } | null>(null);
-  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const save = set.mutate;
 
   const begin = useCallback(
@@ -286,9 +238,9 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
 
   if (active) {
     const { tour, step } = active;
-    const end = (status: 'DONE' | 'SKIPPED' | 'SNOOZED' | 'DISMISSED') => {
+    const end = (status: 'DONE' | 'SKIPPED') => {
       setActive(null);
-      save({ key: tour.key, status, step, remindDays: status === 'SNOOZED' ? 1 : undefined });
+      save({ key: tour.key, status, step });
     };
     return (
       <TourBalloon
@@ -299,29 +251,11 @@ export function TourHost({ access, groups }: { access: MyAccess | undefined; gro
           save({ key: tour.key, status: 'STARTED', step: n });
         }}
         onFinish={() => end('DONE')}
-        onClose={() => end('SKIPPED')}
-        onSnooze={() => end('SNOOZED')}
-        onDismiss={() => end('DISMISSED')}
+        onClose={() => setActive(null)}
+        onSkip={() => end('SKIPPED')}
       />
     );
   }
 
-  const suggestion = suggestedTour(access, here, progress.data);
-  if (!suggestion || hidden.has(suggestion.key)) return null;
-  const hide = () => setHidden((h) => new Set(h).add(suggestion.key));
-  return (
-    <SuggestBox
-      tour={suggestion}
-      onStart={() => begin(suggestion)}
-      onSnooze={() => {
-        hide();
-        save({ key: suggestion.key, status: 'SNOOZED', remindDays: 1 });
-      }}
-      onDismiss={() => {
-        hide();
-        save({ key: suggestion.key, status: 'DISMISSED' });
-      }}
-      onHide={hide}
-    />
-  );
+  return null;
 }

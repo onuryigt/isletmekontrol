@@ -10,9 +10,6 @@
  * bir sayfa açılır: bu sayfanın turu, destek talebi, öneri gönder, arama ve
  * gizle.
  *
- * İlk girişte "bu sayfayı göstereyim mi?" önerisi `TourHost`taki öneri
- * kartıdır (erteleme ve "bir daha gösterme" sunucuda saklanır); balon o
- * kartın altında durur, ikisi çakışmaz.
  */
 import CloseIcon from '@mui/icons-material/Close';
 import HelpIcon from '@mui/icons-material/HelpOutline';
@@ -96,7 +93,8 @@ export function HelpBubble({ access, scope, page: source, hidden, onHide }: Help
   };
   const run = (key: string) => {
     close();
-    startTour(key);
+    const saved = progress.data?.items.find(i => i.guideKey === key);
+    startTour(key, saved?.status === 'STARTED' ? saved.step : 0);
   };
   const titleId = `yardim-balonu-${scope.replace(/[^a-zA-Z0-9]/g, '')}`;
   const feedbackLink = `/panel/oneriler?yeni=1&sayfa=${encodeURIComponent(pathname)}`;

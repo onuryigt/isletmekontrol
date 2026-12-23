@@ -67,7 +67,7 @@ describe('komut paleti', () => {
 });
 
 describe('sayfa turu', () => {
-  it('öneri kutusundan başlar; Geri, İleri ve Sonra hatırlat ilerlemeyi kaydeder', async () => {
+  it('öneriler açık olsa bile tur kendiliğinden açılmaz, yardım ile başlar ve kapatınca adım korunur', async () => {
     const user = userEvent.setup();
     const puts: FakeRequest[] = [];
     renderApp('/panel/kisiler', {
@@ -81,8 +81,12 @@ describe('sayfa turu', () => {
         },
       },
     });
-    const box = await screen.findByRole('region', { name: 'Rehber önerisi' });
-    await user.click(within(box).getByRole('button', { name: 'Turu başlat' }));
+    await screen.findByRole('heading', { name: 'Kişiler', level: 1 });
+    expect(screen.queryByRole('region', { name: 'Rehber önerisi' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Kişiler' })).toBeNull();
+    expect(puts).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Yardım menüsü' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Bu sayfanın turu/ }));
     const balloon = await screen.findByRole('dialog', { name: 'Kişiler' });
     expect(within(balloon).getByText(/Adım 1 \/ 3/)).toBeInTheDocument();
     expect(within(balloon).getByRole('button', { name: 'Geri' })).toBeDisabled();
@@ -94,13 +98,18 @@ describe('sayfa turu', () => {
     const back = await screen.findByRole('dialog', { name: 'Kişiler' });
     expect(within(back).getByText(/Adım 1 \/ 3/)).toBeInTheDocument();
 
-    await user.click(within(back).getByRole('button', { name: 'Sonra hatırlat' }));
-    await waitFor(() => expect(puts.at(-1)?.body).toEqual({ status: 'SNOOZED', step: 0, remindDays: 1 }));
-    expect(puts.map((p) => p.body.status)).toEqual(['STARTED', 'STARTED', 'STARTED', 'SNOOZED']);
-    expect(screen.queryByRole('dialog', { name: 'Kişiler' })).not.toBeInTheDocument();
+    await user.click(within(back).getByRole('button', { name: 'İleri' }));
+    const resumed = await screen.findByRole('dialog', { name: 'Davet edin' });
+    await user.click(within(resumed).getByRole('button', { name: 'Turu kapat' }));
+    await waitFor(() => expect(puts.map(p => p.body.step)).toEqual([0, 1, 0, 1]));
+    expect(puts.every(p => p.body.status === 'STARTED')).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Davet edin' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Yardım menüsü' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Bu sayfanın turu/ }));
+    expect(await screen.findByRole('dialog', { name: 'Davet edin' })).toBeVisible();
   });
 
-  it('"Bir daha gösterme" öneriyi kapatır ve kaydeder', async () => {
+  it('açık turu atlamak kararı kaydeder ve öneri açmaz', async () => {
     const user = userEvent.setup();
     const puts: FakeRequest[] = [];
     renderApp('/panel/kisiler', {
@@ -114,9 +123,15 @@ describe('sayfa turu', () => {
         },
       },
     });
-    const box = await screen.findByRole('region', { name: 'Rehber önerisi' });
-    await user.click(within(box).getByRole('button', { name: 'Bir daha gösterme' }));
-    await waitFor(() => expect(puts[0]?.body).toEqual({ status: 'DISMISSED' }));
+    await screen.findByRole('heading', { name: 'Kişiler', level: 1 });
+    expect(screen.queryByRole('region', { name: 'Rehber önerisi' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Kişiler' })).toBeNull();
+    expect(puts).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Yardım menüsü' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Bu sayfanın turu/ }));
+    const box = await screen.findByRole('dialog', { name: 'Kişiler' });
+    await user.click(within(box).getByRole('button', { name: 'Atla' }));
+    await waitFor(() => expect(puts.at(-1)?.body).toEqual({ status: 'SKIPPED', step: 0 }));
     expect(screen.queryByRole('region', { name: 'Rehber önerisi' })).not.toBeInTheDocument();
   });
 
