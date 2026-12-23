@@ -124,6 +124,18 @@ it('listeden çıkan kurye bir kez görünür, yetkisiz kişi nakdini devralamaz
   expect(screen.queryByRole('button')).toBeNull();
 });
 
+it('yenilemede satırlar yer değiştirmez, basılan düğme başka kuryeye denk gelmez', () => {
+  const ayse = { membershipId: 'a', name: 'Ayşe' }, cagri = { membershipId: 'c', name: 'Çağrı' }, deniz = board.staff[0];
+  const names = () => screen.getAllByText(/^(Ayşe|Çağrı|Deniz)$/).map(e => e.textContent);
+  const { show } = start({ ...board, staff: [deniz, cagri, ayse] });
+  expect(names()).toEqual(['Ayşe', 'Çağrı', 'Deniz']);
+  show({ ...board, staff: [cagri, ayse, deniz] });
+  expect(names()).toEqual(['Ayşe', 'Çağrı', 'Deniz']);
+  // Listeden çıkan kuryenin satırı da sona kaymaz.
+  show({ ...board, staff: [deniz, ayse], couriers: [shift, { ...shift, ...cagri, id: 'v2' }] });
+  expect(names()).toEqual(['Ayşe', 'Çağrı', 'Deniz']);
+});
+
 it('açık vardiyası olan son kurye listeden çıkınca kurye seçin demez', () => {
   start({ ...board, staff: [] });
   expect(screen.queryByText(/kurye olarak seçin/)).toBeNull();

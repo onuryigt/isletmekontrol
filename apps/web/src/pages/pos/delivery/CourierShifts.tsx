@@ -137,7 +137,9 @@ export function CourierShifts({ board, api, courier, membershipId, visible, stal
 
   // Yetkisi kalkan ya da işten ayrılan kuryenin açık vardiyası da listede kalır; yoksa gün sonu kapanamaz.
   const people: Staff[] = [...board.staff,
-    ...board.couriers.filter(c => !c.closedAt && !board.staff.some(m => m.membershipId === c.membershipId))];
+    ...board.couriers.filter(c => !c.closedAt && !board.staff.some(m => m.membershipId === c.membershipId))]
+    // Sunucu sırası yenilemeler arasında değişebilir. Satır kayarsa basılan düğme başka kuryeye denk gelir.
+    .sort((x, y) => x.name.localeCompare(y.name, 'tr') || x.membershipId.localeCompare(y.membershipId));
   return <section className="card stack">
     <h2 ref={heading} tabIndex={-1}>{t('Kurye vardiyaları')}</h2>
     {message && <p role="status">{message}</p>}
