@@ -68,6 +68,24 @@ describe('Müşteri uygulaması', () => {
     await pub().get('/mobile-app/home', { 'x-app-token': token.slice(0, -2) + 'xx' }).expect(403);
   });
 
+  it('açılış duyurusu görsel ve bağlantıyla yayın aralığında görünür, bitince kalkar; görüntülenme sayılır', async () => {
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const base = { businessId: a.businessId, kind: 'POPUP', title: 'Yılbaşı', body: 'Akşam açığız', imageUrl: 'https://cdn.example.com/y.webp', linkUrl: 'https://ornek.example.com/yilbasi' };
+    await admin().post('/mobile-admin/contents').send({ ...base, linkUrl: 'javascript:alert(1)' }).expect(400);
+    await admin().post('/mobile-admin/contents').send({ ...base, startsAt: at(60), endsAt: at(30) }).expect(400);
+    const { id } = (await admin().post('/mobile-admin/contents').send({ ...base, startsAt: at(-60), endsAt: at(60) }).expect(201)).body;
+    const popup = async () => (await pub().get('/mobile-app/home', appH()).expect(200)).body.popup;
+    expect(await popup()).toMatchObject({ id, title: base.title, body: base.body, imageUrl: base.imageUrl, linkUrl: base.linkUrl });
+    for (let i = 0; i < 2; i++) await pub().post(`/mobile-app/contents/${id}/view`, appH()).expect(200);
+    const ov = (await admin().get('/mobile-admin').query({ businessId: a.businessId }).expect(200)).body;
+    expect(ov.contents.find((c: { id: string }) => c.id === id)).toMatchObject({ viewCount: 2, active: true });
+    // Başlamamış ve bitmiş duyuru uygulamaya gönderilmez.
+    for (const [startsAt, endsAt] of [[at(30), at(60)], [at(-60), at(-1)]]) {
+      await admin().patch('/mobile-admin/contents/' + id).send({ ...base, startsAt, endsAt }).expect(200);
+      expect(await popup()).toBeNull();
+    }
+  });
+
   it('katılım oturum verir; SMS ile telefonla giriş; yanlış kod sayılır', async () => {
     const joined = (await pub().post('/mobile-app/join', appH()).send({ name: 'Ayşe Yılmaz', consent: true }).expect(201)).body;
     const me = (await pub().get('/mobile-app/me', { 'x-member-session': joined.session }).expect(200)).body;

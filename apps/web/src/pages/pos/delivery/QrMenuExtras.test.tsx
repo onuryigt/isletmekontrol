@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { GuestMenu, type Menu } from './MobileMenu';
+import { MenuSettings } from './Settings';
+import type { Panel } from './types';
 import { ProductHours } from './ProductHours';
 import { QrMenuTools, slugProblem, toSlug, type QrMenuOverview } from './QrMenuTools';
 
@@ -122,4 +124,24 @@ it('misafir: ad zorunluysa ad yazılmadan gönderilmez, ad siparişe eklenir', a
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   fireEvent.click(send);
   await waitFor(() => expect(post).toHaveBeenCalledWith('/order', expect.objectContaining({ guestName: 'Ayşe' })));
+});
+
+it('vurgu rengi ve Google yorum bağlantısı ayarda seçilir, misafir menüsünde görünür', () => {
+  const save = vi.fn();
+  const p = { items: [], receivers: [], links: [], qr: { products: [], start: '00:00', end: '00:00', theme: 'LIGHT', color: '#167461', reviews: '', logo: '', cover: '' } } as unknown as Panel;
+  const settings = render(<MenuSettings p={p} save={save} download={vi.fn()} upload={vi.fn()} />);
+  expect(screen.getByLabelText('Vurgu rengi')).toHaveValue('#167461');
+  fireEvent.change(screen.getByLabelText('Vurgu rengi'), { target: { value: '#c2410c' } });
+  fireEvent.change(screen.getByLabelText('Google yorum bağlantısı'), { target: { value: 'https://g.page/r/ornek/review' } });
+  fireEvent.click(screen.getByText('Menüyü kaydet'));
+  expect(save).toHaveBeenCalledWith('/menu', expect.objectContaining({ color: '#c2410c', reviews: 'https://g.page/r/ornek/review' }));
+  const saved = save.mock.calls[0][1];
+  settings.unmount();
+  // Kaydedilen değerlerle açılan misafir menüsü.
+  const view = render(<GuestMenu menu={{ ...guestMenu, style: saved } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  expect(screen.getByRole('main')).toHaveStyle({ borderTopColor: 'rgb(194, 65, 12)' });
+  expect(screen.getByRole('link', { name: "Google'da yorum yap" })).toHaveAttribute('href', 'https://g.page/r/ornek/review');
+  view.unmount();
+  render(<GuestMenu menu={{ ...guestMenu, style: { ...saved, reviews: '' } } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+  expect(screen.queryByRole('link', { name: "Google'da yorum yap" })).toBeNull();
 });

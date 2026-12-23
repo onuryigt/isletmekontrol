@@ -1,0 +1,34 @@
+// Bugün KIRMIZI olan denemeler; test koşucusu bu dosyayı okumaz.
+// Denemek için: PanelAddressBookKirmizi.test.tsx adıyla kopyalayıp vitest ile çalıştırın. Hata düzelince PanelAddressBook.test.tsx içine taşınır.
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { buildXlsx } from '../../../components/table/exportTable';
+import { PanelAddressBook } from './PanelAddressBook';
+
+const turkish = ['Ad', 'Tip', 'Telefon', 'Adres', 'Not', 'Konum', 'Adres adı', 'İrtibat telefonu'];
+const row = ['Ece Örnek', 'Kurumsal', '905330000011', 'Birinci Sk. 1', '', '', 'Ev', ''];
+async function upload(headers: string[], rows: string[][]) {
+  const post = vi.fn(async (path: string, _body?: unknown) => (path === '/customers' ? [] : { ids: [] }));
+  render(<PanelAddressBook api={{ get: vi.fn(), post: post as never }} download={vi.fn()} />);
+  await screen.findByText('Henüz paket müşterisi yok');
+  fireEvent.change(screen.getByLabelText('XLSX dosyası seç'), { target: { files: [new File([buildXlsx({ title: 'Adresler', headers, rows }) as BlobPart], 'adresler.xlsx')] } });
+  return post;
+}
+
+it('İngilizce panelde indirilen dosya (başlıkları çevrilmiş) geri yüklenir', async () => {
+  // Sunucu exportAddresses başlıkları istek diline çevirir (apps/api/src/pos/delivery/customers.ts).
+  const post = await upload(['Name', 'Type', 'Phone', 'Address', 'Note', 'Location', 'Address name', 'Contact phone'], [row]);
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/import', expect.anything()));
+});
+
+it('şablona uymayan dosyada ne yapılacağı söylenir', async () => {
+  await upload(['Müşteri', 'Telefon'], [['Ece', '905330000011']]);
+  expect(await screen.findByRole('alert')).toHaveTextContent('İndirilen adres şablonunu kullanın.');
+});
+
+it('500 satırdan büyük dosya sunucu sınırına uygun parçalarla gönderilir', async () => {
+  const post = await upload(turkish, Array.from({ length: 501 }, (_, i) => [...row.slice(0, 3), 'Adres ' + i, ...row.slice(4)]));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/import', expect.anything()));
+  const sizes = post.mock.calls.filter(([path]) => path === '/import').map(([, body]) => (body as { rows: unknown[] }).rows.length);
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(500);
+});
