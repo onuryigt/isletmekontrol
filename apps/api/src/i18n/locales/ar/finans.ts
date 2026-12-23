@@ -415,6 +415,7 @@ const sozluk: Record<string, string> = {
   "Nakit akışı": "التدفق النقدي",
   "Nakit kalemi arşivlenemez: kasa sayımı bu kaleme yazılır.": "لا يمكن أرشفة بند النقد: يُسجَّل عدّ الصندوق على هذا البند.",
   "Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.": "يُحسب بند النقد من العدّ؛ ولا يُصرَّح به بشكل منفصل.",
+  "Kalem beyanı eksi olamaz.": "لا يمكن أن يكون المبلغ المصرّح به للبند سالبًا.",
   "Nakit kalemine kasa ödeme adı bağlanamaz: bütün nakit satışlar bu kaleme yazılır.": "لا يمكن ربط اسم دفع من الصندوق ببند النقد: تُسجَّل جميع المبيعات النقدية على هذا البند.",
   "Net": "الصافي",
   "Net bakiye (TL)": "الرصيد الصافي (TL)",

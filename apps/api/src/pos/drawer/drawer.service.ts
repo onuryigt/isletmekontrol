@@ -24,7 +24,7 @@ import { PosReceiptsService } from '../printing/receipts.service';
 import { reportLanguage, reportWords } from '../printing/report-words';
 import { billPrinter } from '../printing/terminal-print';
 import type { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution } from './drawer.dto';
-import { FiscalEnd, FiscalZ, zNumber } from './fiscal';
+import { FiscalEnd, FiscalZ, zLabel, zNumber } from './fiscal';
 import { checks, mismatches, offlineChecks, period, pulse, report, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, dayClosed, declaration, expected, reason, refuse, sum, tillRequired } from './rules';
@@ -47,6 +47,9 @@ const active = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ whe
 /** Kasa raporu; stok değerini göremeyen kişiye ikramların reçete maliyeti boş gider. */
 const withCosts = <T extends { operations: { cost: number | null }[] }>(access: Access, branch: { id: string; businessId: string }, stats: T): T =>
   (seesCost(access, [branch]) ? stats : { ...stats, operations: stats.operations.map(o => ({ ...o, cost: null })) });
+
+/** Eski gün sonu kaydında ödeme dökümü yoktur; geçmiş alanı boş verir. */
+const withBreakdown = (snapshot: PosDrawerSession['snapshot']) => snapshot && { paymentBreakdown: null, ...snapshot as object };
 
 async function lock(tx: Tx, branchId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-kasa:' + branchId},0))`;
@@ -257,12 +260,17 @@ export class DrawerService {
       if (!mixed) return [line(c.label, c.value)];
       return c.label === 'Toplam ciro' ? stats.currencyTotals.map(t => line(`${c.label} (${moneyUnit(t.currency)})`, t.total, t.currency)) : [];
     });
+    // Türlerin brüt tutarının altına, iade varsa iadeler ve net basılır. Tahsil edilmeyen türler brüt listede kaldığından ayrıca düşülür.
+    const breakdown = paymentsMixed ? null : stats.paymentBreakdown;
+    const refunds = (breakdown?.rows ?? []).filter(r => r.refunded).map(r => ({ name: r.name, total: r.refunded }));
+    const uncollected = sum(stats.methods, m => m.total) - sum(breakdown?.rows ?? [], r => r.gross);
     const blank = <T extends { total: number }>(rows: T[], empty: boolean) => rows.map(r => ({ ...r, total: empty ? null : r.total }));
     return {
       title, branchName: ctx.branchName, businessName: ctx.businessName, from: stats.from.toISOString(), to: stats.to.toISOString(),
       printedAt: new Date().toISOString(), timezone: ctx.timezone, currency, paymentCurrency: paymentsMixed ? null : paymentUnit,
       mixed: paymentsMixed || voidsMixed, showUnit: [currency, openCurrency, ...paymentCurrencies, ...voidCurrencies].some(c => c !== 'TRY'),
       categories: blank(stats.categories, mixed), payments: blank(stats.methods, paymentsMixed),
+      ...(refunds.length ? { refunds, uncollected } : {}),
       summary: [...cards,
         ...(mixed ? [] : [line('Net fiş toplamı', stats.receiptTotal)]),
         { label: 'Açık adisyon', value: String(stats.open.length) },
@@ -389,7 +397,7 @@ export class DrawerService {
       const count = declaration(input, system);
       const fiscalZ = await this.fiscal.close(tx, ctx, summary);
       const job = input.print ? await this.print(tx, ctx, stats, 'Z · Kasa kapanışı', [
-        { label: 'ÖKC', value: zNumber(fiscalZ) ?? 'Z bekliyor' },
+        { label: 'ÖKC', value: zLabel(fiscalZ) },
         ...(fiscalZ.difference ? [{ label: 'ÖKC farkı', value: tl(fiscalZ.difference) }] : []),
         { label: 'Açılış', value: tl(s.opening) }, { label: 'Gider', value: tl(system.expenses) }, { label: 'Cari tahsilat', value: tl(system.collections) },
         { label: 'Kurye nakdi', value: tl(system.courier) }, { label: 'Nakit', value: tl(count.cash) }, { label: 'Kart', value: tl(count.card) },
@@ -404,7 +412,7 @@ export class DrawerService {
       }
       await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, kind: 'SESSION', membershipId: ctx.membershipId } });
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { staffSessionsValidAfter: now } });
-      return { ...saved, system, ...count, job, carriedTickets: control.open.length };
+      return { ...saved, system, ...count, job, carriedTickets: control.open.length, paymentBreakdown: stats.paymentBreakdown };
     }, { timeoutMs: 20000 });
     // Öteki kasa ve garson ekranları kapanış uyarısını hemen göstersin.
     this.events.publish(ctx.branchId, { type: 'floor' });
@@ -454,7 +462,7 @@ export class DrawerService {
       const issues = await mismatches(tx, id, all);
       const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
-      return { stats: { ...withCosts(access, site, stats), ...lists }, issues, sessions: sessions.map(s => ({ ...s, status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
+      return { stats: { ...withCosts(access, site, stats), ...lists }, issues, sessions: sessions.map(s => ({ ...s, snapshot: withBreakdown(s.snapshot), status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
         timeline: await history(tx, access.accountId, id, p.from, p.to), manage: access.coversBranch('POS_MANAGE', site) };
     }, { timeoutMs: 20000 });
   }

@@ -415,6 +415,7 @@ const sozluk: Record<string, string> = {
   "Nakit akışı": "Flux de trésorerie",
   "Nakit kalemi arşivlenemez: kasa sayımı bu kaleme yazılır.": "Le poste espèces ne peut pas être archivé : le comptage de caisse y est enregistré.",
   "Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.": "Le poste espèces est calculé à partir du comptage ; il n’est pas déclaré séparément.",
+  "Kalem beyanı eksi olamaz.": "Le montant déclaré d’une ligne ne peut pas être négatif.",
   "Nakit kalemine kasa ödeme adı bağlanamaz: bütün nakit satışlar bu kaleme yazılır.": "Un nom de paiement de caisse ne peut pas être lié au poste espèces : toutes les ventes en espèces y sont enregistrées.",
   "Net": "Net",
   "Net bakiye (TL)": "Solde net (TL)",

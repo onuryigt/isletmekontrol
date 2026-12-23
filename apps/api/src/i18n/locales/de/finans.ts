@@ -415,6 +415,7 @@ const sozluk: Record<string, string> = {
   "Nakit akışı": "Cashflow",
   "Nakit kalemi arşivlenemez: kasa sayımı bu kaleme yazılır.": "Die Bargeldposition kann nicht archiviert werden: Die Kassenzählung wird dieser Position zugeordnet.",
   "Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.": "Die Bargeldposition wird aus der Zählung berechnet; sie wird nicht gesondert angegeben.",
+  "Kalem beyanı eksi olamaz.": "Der angegebene Betrag eines Postens darf nicht negativ sein.",
   "Nakit kalemine kasa ödeme adı bağlanamaz: bütün nakit satışlar bu kaleme yazılır.": "Ein Kassen-Zahlungsname kann nicht mit der Bargeldposition verknüpft werden: Alle Barverkäufe werden dieser Position zugeordnet.",
   "Net": "Netto",
   "Net bakiye (TL)": "Nettosaldo (TL)",
