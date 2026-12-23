@@ -56,8 +56,9 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
   const removed: Prisma.SaleRemovedItemCreateManyInput[] = [];
   const voids: Prisma.SaleVoidPaymentCreateManyInput[] = [];
   for (const { id, sale } of pairs) {
-    for (const it of sale.items) {
+    for (const [lineNo, it] of sale.items.entries()) {
       items.push({
+        lineNo,
         accountId,
         saleId: id,
         name: it.name,
@@ -203,27 +204,28 @@ const worthWatching = (s: NormalizedSale) => s.status === 'CANCELLED' || s.type 
 /** Fiyat değişikliklerini yazar (38. aşama). Aynı kaynağın aynı kaydı ikinci kez gelirse atlanır. */
 export async function insertPriceChanges(tx: Tx, t: { accountId: string; businessId: string; branchId: string; sourceId: string }, changes: NormalizedPriceChange[]): Promise<number> {
   if (!changes.length) return 0;
-  const res = await tx.salePriceChange.createMany({
-    skipDuplicates: true,
-    data: changes.map((c) => ({
-      accountId: t.accountId,
-      businessId: t.businessId,
-      branchId: t.branchId,
-      sourceId: t.sourceId,
-      externalId: c.externalId.slice(0, 160),
-      productName: c.productName.slice(0, 200),
-      productCode: text(c.productCode, 100),
-      productKey: productKeyOf(c.productName, c.productCode),
-      category: text(c.category, 100),
-      oldPrice: c.oldPrice,
-      newPrice: c.newPrice,
-      reason: text(c.reason, 200),
-      changedByRef: staffKeyOf(c.changedById, c.changedByName),
-      changedByName: text(c.changedByName, 120),
-      changedAt: c.changedAt,
-    })),
-  });
-  return res.count;
+  const rows = changes.map((c) => ({
+    external: c.externalId.slice(0, 160),
+    name: c.productName.slice(0, 200),
+    code: text(c.productCode, 100),
+    key: productKeyOf(c.productName, c.productCode),
+    category: text(c.category, 100),
+    old: c.oldPrice,
+    price: c.newPrice,
+    reason: text(c.reason, 200),
+    ref: staffKeyOf(c.changedById, c.changedByName),
+    by: text(c.changedByName, 120),
+    at: c.changedAt,
+  }));
+  // Tek parametreyle yazılır: binlerce kayıtta createMany saniyeler sürer ve kasa menüsü bunu bekleyebilir.
+  // Kısaltmada ikiye bölünen simge JSON'da geçersizdir; UTF-8'e çevrilince yerine "�" gelir.
+  const json = JSON.stringify(rows, (_, v) => (typeof v === 'string' ? Buffer.from(v).toString() : v));
+  return tx.$executeRaw`
+    INSERT INTO sale_price_changes (id, account_id, business_id, branch_id, source_id, external_id, product_name, product_code, product_key, category, old_price, new_price, reason, changed_by_ref, changed_by_name, changed_at, created_at)
+    SELECT gen_random_uuid(), ${t.accountId}::uuid, ${t.businessId}::uuid, ${t.branchId}::uuid, ${t.sourceId}::uuid,
+      v.external, v.name, v.code, v.key, v.category, v.old, v.price, v.reason, v.ref, v.by, v.at, ${new Date()}::timestamp
+    FROM jsonb_to_recordset(${json}::jsonb) AS v(external text, name text, code text, key text, category text, old int, price int, reason text, ref text, by text, at timestamp)
+    ON CONFLICT (source_id, external_id) DO NOTHING`;
 }
 
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */

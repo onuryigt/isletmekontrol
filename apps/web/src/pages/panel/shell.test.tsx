@@ -58,6 +58,27 @@ describe('panel menüsü', () => {
     await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'));
   });
 
+  it('cihaz koyu temadaysa panel koyu açılır; üst çubuktan açık seçilir, "Cihaz ayarı" koyuya döner', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...original(query), matches: query.includes('prefers-color-scheme: dark') })) as typeof window.matchMedia;
+    const scheme = () => document.documentElement.style.colorScheme;
+    try {
+      renderApp('/panel', { ...signedIn, routes: signedInRoutes(ownerAccess()) });
+      const pick = async (from: string, to: string) => {
+        await userEvent.click(await within(screen.getByRole('banner')).findByRole('button', { name: `Görünüm: ${from}` }));
+        await userEvent.click(await screen.findByRole('menuitemradio', { name: to }));
+      };
+      await screen.findByRole('banner');
+      expect(scheme()).toBe('dark');
+      await pick('Cihaz ayarı', 'Açık');
+      expect(scheme()).toBe('light');
+      await pick('Açık', 'Cihaz ayarı');
+      expect(scheme()).toBe('dark');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('boş grup başlığı çizilmez ve "Ekle" modül sayfasına götürür', async () => {
     const mod: AccountModule = { key: 'SALES', label: 'Satış ve kasa', description: 'Kasa satışlarını içeri alır.', enabled: false, defaultEnabled: false, updatedAt: null };
     renderApp('/panel', { ...signedIn, routes: { ...signedInRoutes(salesOff()), 'GET /modules': [mod] } });

@@ -88,11 +88,11 @@ it('X-08/15 · bir kuruş eksik sepet reddedilir, sınırdaki sepet ve sıfır e
 });
 
 it('gramlar birleşir, sınır bir gram aşılamaz, yarım kg yalnız kg biriminde kabul edilir', async () => {
-  const row = { id: line.menuItemId, price: 10001, saleUnit: 'KG', active: true, prices: [], kind: 'ITEM', taxRateBp: 1000 };
+  const row = { id: line.menuItemId, price: 10001, saleUnit: 'KG', active: true, kind: 'ITEM', taxRateBp: 1000 };
   const empty = { findMany: async () => [] };
   const tx = {
     posMenuItem: { count: async () => 1, findMany: async () => [row] },
-    posMenuItemOptionGroup: empty, posChannelPrice: empty,
+    posMenuItemPrice: empty, posMenuItemOptionGroup: empty, posChannelPrice: empty,
     posStockOut: { findMany: async () => [{ menuItemId: line.menuItemId, remaining: 1, remainingMilli: 0 }] },
   } as unknown as Tx;
   const half = { ...line, quantity: 0.5 };

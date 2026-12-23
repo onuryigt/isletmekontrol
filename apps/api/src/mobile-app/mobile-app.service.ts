@@ -219,14 +219,16 @@ export class MobileAppService {
     const { accountId, businessId } = joinScope(appToken);
     return this.db.run({ accountId }, async (tx) => {
       await this.open(tx, accountId, businessId);
-      const r = await tx.mobileContent.updateMany({ where: { id, businessId, kind: { in: ['STORY', 'POPUP'] } }, data: { viewCount: { increment: 1 } } });
-      if (r.count) {
+      // Ham SQL: Prisma'nın güncellemesi updatedAt'i de değiştirir; telefon "görüldü" kaydını o değerle tutar.
+      const counted = await tx.$executeRaw`UPDATE mobile_contents SET view_count = view_count + 1
+        WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid AND id = ${id}::uuid AND kind IN ('STORY', 'POPUP')`;
+      if (counted) {
         // Rapor: günlük görüntülenme.
         await tx.$executeRaw`INSERT INTO mobile_content_view_days (account_id, business_id, content_id, day, views)
           VALUES (${accountId}::uuid, ${businessId}::uuid, ${id}::uuid, (now() AT TIME ZONE 'UTC')::date, 1)
           ON CONFLICT (account_id, content_id, day) DO UPDATE SET views = mobile_content_view_days.views + 1`;
       }
-      return { counted: r.count > 0 };
+      return { counted: counted > 0 };
     });
   }
 

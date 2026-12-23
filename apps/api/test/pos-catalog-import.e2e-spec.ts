@@ -99,6 +99,17 @@ describe('Excel ile ürün içe aktarma ve katalog dışa aktarımı', () => {
     await api(A).post('/pos/menu/items-import').send({ businessId: A.businessId, dryRun: true, rows: [{ row: 0, name: 'x' }] }).expect(400);
   });
 
+  it('5.000 satırlık dosya denenir, bir şey yazılmaz; 5.001 satır reddedilir', async () => {
+    const count = async () => (await api(B, B).get('/pos/menu').query({ businessId: B.businessId }).expect(200)).body.items.length;
+    const before = await count();
+    const rows = Array.from({ length: 5_001 }, (_, i) => ({ row: i + 2, category: 'Toplu', name: `Toplu ürün ${i + 1}`, price: '10,50' }));
+    const send = (list: object[], dryRun: boolean) => api(B, B).post('/pos/menu/items-import').send({ businessId: B.businessId, dryRun, rows: list });
+    for (const dryRun of [true, false]) await send(rows, dryRun).expect(400);
+    const preview = (await send(rows.slice(0, 5_000), true).expect(200)).body;
+    expect(preview).toMatchObject({ created: 0, summary: { create: 5_000, errors: 0, newCategories: 1 } });
+    expect(await count()).toBe(before);
+  });
+
   it('tam katalog: kategori ağacı, ek barkod, şube ve paket fiyatı, seçim grupları, arşiv ve görünürlük', async () => {
     const tatli = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Tatlılar', showOnPos: false }).expect(201)).body;
     const sutlu = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Sütlü', parentId: tatli.id }).expect(201)).body;

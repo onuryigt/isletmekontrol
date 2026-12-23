@@ -14,6 +14,7 @@
  * değişmez; onun yolu "Excel ile fiyat"tır.
  */
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -386,19 +387,20 @@ export class PosCatalogImportService {
         meta: { source: 'excel', created, categoriesCreated: plan.newCategories.length, exists: plan.summary.exists, errors: plan.summary.errors },
       });
       return { ...out, created, categoriesCreated: plan.newCategories.length };
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   private async context(tx: Tx, businessId: string): Promise<PlanContext> {
     const [categories, items, extra, portions] = await Promise.all([
       tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, name: true, parentId: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
-      tx.posMenuItem.findMany({ where: { businessId }, select: { name: true, productKey: true, code: true, barcode: true, archivedAt: true } }),
-      tx.posMenuItemBarcode.findMany({ where: { businessId, item: { archivedAt: null } }, select: { barcode: true, item: { select: { name: true } } } }),
+      tx.posMenuItem.findMany({ where: { businessId }, select: { id: true, name: true, productKey: true, code: true, barcode: true, archivedAt: true } }),
+      tx.posMenuItemBarcode.findMany({ where: { businessId }, select: { barcode: true, itemId: true } }),
       tx.posOption.findMany({ where: { archivedAt: null, barcode: { not: null }, group: { businessId } }, select: { name: true, barcode: true } }),
     ]);
     const barcodes = new Map<string, string>();
     for (const i of items) if (i.barcode && !i.archivedAt) barcodes.set(i.barcode, `"${i.name}" ürününde`);
-    for (const e of extra) if (!barcodes.has(e.barcode)) barcodes.set(e.barcode, `"${e.item.name}" ürününde (ek barkod)`);
+    const openName = new Map(items.filter((i) => !i.archivedAt).map((i) => [i.id, i.name]));
+    for (const e of extra) if (openName.has(e.itemId) && !barcodes.has(e.barcode)) barcodes.set(e.barcode, `"${openName.get(e.itemId)}" ürününde (ek barkod)`);
     for (const p of portions) if (p.barcode && !barcodes.has(p.barcode)) barcodes.set(p.barcode, `"${p.name}" porsiyonunda`);
     return {
       categories: categories.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, archived: !!c.archivedAt })),
@@ -408,56 +410,56 @@ export class PosCatalogImportService {
   }
 
   private async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan) {
-    const ids = new Map<string, string>();
+    const ids = new Map(plan.newCategories.map((c) => [c.key, randomUUID() as string]));
+    const catId = (key: string) => (key.startsWith('id:') ? key.slice(3) : ids.get(key)!);
     const catMax = await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } });
     let catOrder = (catMax._max.sortOrder ?? -1) + 1;
-    // Üst kategoriler önce (alt kategori üstünün kimliğini ister); menu2: seviyeye göre.
+    // Üst kategoriler önce (alt kategori üstünün kimliğini ister); menu2: seviyeye göre toplu yazılır.
+    const byKey = new Map(plan.newCategories.map((c) => [c.key, c]));
     const levelOf = (c: NewCategory): number => {
-      const parent = c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey) : undefined;
+      const parent = c.parentKey ? byKey.get(c.parentKey) : undefined;
       return parent ? levelOf(parent) + 1 : 0;
     };
-    const ordered = [...plan.newCategories].sort((a, b) => levelOf(a) - levelOf(b));
-    for (const c of ordered) {
-      const parentId = c.parentKey ? (c.parentKey.startsWith('id:') ? c.parentKey.slice(3) : ids.get(c.parentKey)!) : null;
-      const row = await tx.posMenuCategory.create({ data: { accountId: access.accountId, businessId, name: c.name, parentId, sortOrder: catOrder++ } });
-      ids.set(c.key, row.id);
-    }
-    const catId = (key: string) => (key.startsWith('id:') ? key.slice(3) : ids.get(key)!);
-    const reportCat = new Map((await tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, productCategoryId: true } })).map((c) => [c.id, c.productCategoryId]));
-    const orderOf = new Map<string, number>();
-    const who = await actorName(tx, access);
-    for (const i of plan.items) {
-      const menuCategoryId = catId(i.categoryKey);
-      if (!orderOf.has(menuCategoryId)) {
-        const max = await tx.posMenuItem.aggregate({ where: { businessId, menuCategoryId }, _max: { sortOrder: true } });
-        orderOf.set(menuCategoryId, (max._max.sortOrder ?? -1) + 1);
-      }
-      const sortOrder = orderOf.get(menuCategoryId)!;
-      orderOf.set(menuCategoryId, sortOrder + 1);
-      const item = await tx.posMenuItem.create({
-        data: {
-          accountId: access.accountId,
-          businessId,
-          menuCategoryId,
-          productCategoryId: reportCat.get(menuCategoryId) ?? null,
-          name: i.name,
-          code: i.code,
-          barcode: i.barcode,
-          productKey: i.productKey,
-          price: i.price,
-          taxRateBp: i.taxRateBp,
-          saleUnit: i.saleUnit,
-          ...(i.description ? { description: i.description } : {}),
-          sortOrder,
-          updatedByName: who,
-        },
+    const levels: NewCategory[][] = [];
+    for (const c of plan.newCategories) (levels[levelOf(c)] ??= []).push(c);
+    for (const level of levels) {
+      await tx.posMenuCategory.createMany({
+        data: level.map((c) => ({ id: ids.get(c.key)!, accountId: access.accountId, businessId, name: c.name, parentId: c.parentKey ? catId(c.parentKey) : null, sortOrder: catOrder++ })),
       });
-      if (i.extraBarcodes.length) {
-        // Arşivdeki ürünün ek barkodu yeni ürüne geçer (ürün formundaki davranış).
-        await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: i.extraBarcodes }, item: { archivedAt: { not: null } } } });
-        await tx.posMenuItemBarcode.createMany({ data: i.extraBarcodes.map((barcode) => ({ accountId: access.accountId, businessId, itemId: item.id, barcode })) });
-      }
     }
-    return plan.items.length;
+    const reportCat = new Map((await tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, productCategoryId: true } })).map((c) => [c.id, c.productCategoryId]));
+    const maxOrders = await tx.posMenuItem.groupBy({ by: ['menuCategoryId'], where: { businessId }, _max: { sortOrder: true } });
+    const nextOrder = new Map(maxOrders.map((m) => [m.menuCategoryId, (m._max.sortOrder ?? -1) + 1]));
+    const who = await actorName(tx, access);
+    const items = plan.items.map((i) => {
+      const menuCategoryId = catId(i.categoryKey);
+      const sortOrder = nextOrder.get(menuCategoryId) ?? 0;
+      nextOrder.set(menuCategoryId, sortOrder + 1);
+      return {
+        id: randomUUID() as string,
+        accountId: access.accountId,
+        businessId,
+        menuCategoryId,
+        productCategoryId: reportCat.get(menuCategoryId) ?? null,
+        name: i.name,
+        code: i.code,
+        barcode: i.barcode,
+        productKey: i.productKey,
+        price: i.price,
+        taxRateBp: i.taxRateBp,
+        saleUnit: i.saleUnit,
+        description: i.description,
+        sortOrder,
+        updatedByName: who,
+      };
+    });
+    if (items.length) await tx.posMenuItem.createMany({ data: items });
+    const extra = plan.items.flatMap((i, n) => i.extraBarcodes.map((barcode) => ({ accountId: access.accountId, businessId, itemId: items[n].id, barcode })));
+    if (extra.length) {
+      // Arşivdeki ürünün ek barkodu yeni ürüne geçer (ürün formundaki davranış).
+      await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: extra.map((b) => b.barcode) }, item: { archivedAt: { not: null } } } });
+      await tx.posMenuItemBarcode.createMany({ data: extra });
+    }
+    return items.length;
   }
 }

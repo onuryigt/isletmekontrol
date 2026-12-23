@@ -236,7 +236,7 @@ export class EAdisyonService {
     const sales = await tx.sale.findMany({
       where: { id: { in: ids } },
       include: {
-        items: { select: { name: true, quantity: true, unitPrice: true, total: true, taxRateBp: true, discountTotal: true, treat: true, nonRevenue: true } },
+        items: { orderBy: { lineNo: 'asc' }, select: { name: true, quantity: true, unitPrice: true, total: true, taxRateBp: true, discountTotal: true, treat: true, nonRevenue: true } },
         payments: { select: { method: true, amount: true } },
         branch: { select: { id: true, name: true, businessId: true, business: { select: { name: true, legalName: true, taxNumber: true, taxOffice: true, address: true } } } },
       },

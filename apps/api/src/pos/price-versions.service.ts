@@ -7,8 +7,8 @@
  * yayınlanır:
  *
  * - Hemen: bütün kalemler tek veritabanı işleminde uygulanır (ya hepsi ya
- *   hiçbiri; ara "yayınlanıyor" durumu yoktur). Uygulama mevcut fiyat
- *   uygulayıcısıyla (`price-schedule.ts`) yapılır; fiyat değişikliği kaydı
+ *   hiçbiri; ara "yayınlanıyor" durumu yoktur). Kalemler ortak fiyat
+ *   yazıcısıyla (`price-writer.ts`) toplu yazılır; fiyat değişikliği kaydı
  *   yazılır, kasalar menüyü ETag ile kendiliğinden yeniler.
  * - İleri tarihte: her kalem için ileri tarihli fiyat kaydı açılır; zamanı
  *   gelince mevcut uygulayıcı uygular. Versiyonun durumu okunurken
@@ -28,14 +28,17 @@
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosPriceVersion } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
+import { byItem } from './catalog-rows';
 import { lockPriceBatches, salesPeriod } from './catalog-d1b.service';
-import { applyBranchPrice, applyChannelPrice, applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
+import { applyDuePrices } from './price-schedule';
+import { itemTarget, PriceActor, pricedItems, PriceWriter } from './price-writer';
 import { LABELS } from './delivery/workflow';
 import { COUNTABLE_CHANNELS, versionImpact } from './price-version-impact';
 import { CreatePriceVersionDto, PriceVersionItemDto, PublishPriceVersionDto, UpdatePriceVersionDto, VersionStatus } from './price-versions.dto';
@@ -49,8 +52,8 @@ const bad = (code: string, message: string) => new BadRequestException({ statusC
 type Scope = { accountId: string; businessId: string };
 type VersionRow = PosPriceVersion;
 
-/** Versiyon yazımları işletme içinde sıraya girer (taslak açma, yayın, geri çekme). */
-async function lockVersions(tx: Tx, businessId: string) {
+/** Versiyon yazımları işletme içinde sıraya girer (taslak açma, yayın, geri çekme). Ürün kilidinden (`lockItems`) önce alınır. */
+export async function lockVersions(tx: Tx, businessId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-price-versions:' + businessId}, 0))`;
 }
 
@@ -58,6 +61,11 @@ async function lockVersions(tx: Tx, businessId: string) {
 export async function priceVersioningOn(tx: Tx, businessId: string): Promise<boolean> {
   const s = await tx.posSettings.findUnique({ where: { businessId }, select: { priceVersioning: true } });
   return !!s?.priceVersioning;
+}
+
+/** Fiyatı taslağa yazabilecek işlem, ürünleri kilitlemeden önce versiyon kilidini alır (yayınla aynı sıra). */
+export async function lockDrafting(tx: Tx, businessId: string) {
+  if (await priceVersioningOn(tx, businessId)) await lockVersions(tx, businessId);
 }
 
 /** İşletmenin açık taslağı; yoksa açılır. Çağıran `lockVersions` almış olmalı. */
@@ -71,22 +79,29 @@ async function openDraft(tx: Tx, scope: Scope, actor: { id: string | null; name:
   return { version, created: true };
 }
 
-/**
- * Fiyatı açık taslağa yazar (ayar açıkken fiyat yazım noktalarından çağrılır).
- * `current`: kapsamdaki şu anki fiyat. Yeni fiyat şu ankiyle aynıysa kalem
- * kaldırılır (değişiklik geri alınmış olur).
- */
-export async function draftPrice(tx: Tx, access: Access, v: { businessId: string; itemId: string; branchId: string | null; price: number; current: number; channel?: string | null }) {
-  await lockVersions(tx, v.businessId);
+/** Taslağa yazılacak fiyat. `current`: kapsamdaki şu anki fiyat. */
+export interface DraftLine {
+  itemId: string;
+  branchId: string | null;
+  price: number;
+  current: number;
+  channel?: string | null;
+}
+
+/** Fiyatı açık taslağa yazar (ayar açıkken fiyat yazım noktalarından çağrılır). */
+export function draftPrice(tx: Tx, access: Access, { businessId, ...line }: DraftLine & { businessId: string }) {
+  return draftPrices(tx, access, businessId, [line]);
+}
+
+/** Fiyatları açık taslağa toplu yazar; taslağın numarası döner. */
+export async function draftPrices(tx: Tx, access: Access, businessId: string, lines: DraftLine[]) {
+  await lockVersions(tx, businessId);
   const name = await actorName(tx, access);
-  const { version } = await openDraft(tx, { accountId: access.accountId, businessId: v.businessId }, { id: access.membershipId, name });
-  await putLine(tx, access.accountId, version.id, v.itemId, v.branchId, v.price, v.current, v.channel ?? null);
+  const { version } = await openDraft(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name });
+  await putLines(tx, access.accountId, version.id, lines);
   await tx.posPriceVersion.update({ where: { id: version.id }, data: { updatedAt: new Date() } });
   return { versionId: version.id, number: version.number };
 }
-
-/** Kanal fiyatı hedefi (ürün): `pos_channel_prices.target`. */
-export const itemTarget = (itemId: string) => `item:${itemId}`;
 
 /** Ürünün şubede o kanaldaki geçerli fiyatı: kanal fiyatı, yoksa şubenin geçerli fiyatı. */
 export async function channelCurrent(tx: Tx, item: { id: string; price: number; active: boolean; archivedAt: Date | null; prices: { branchId: string; price: number | null; available: boolean }[] }, branchId: string, channel: string) {
@@ -107,15 +122,59 @@ export async function draftChannelPrice(tx: Tx, access: Access, v: { businessId:
   return draft;
 }
 
-async function putLine(tx: Tx, accountId: string, versionId: string, itemId: string, branchId: string | null, price: number, current: number, channel: string | null = null) {
-  const line = await tx.posPriceVersionItem.findFirst({ where: { versionId, itemId, branchId, channel } });
-  if (price === current) {
-    if (line) await tx.posPriceVersionItem.delete({ where: { id: line.id } });
-    return null;
+/**
+ * Kalemleri versiyona yazar. Yeni fiyat şu ankiyle aynıysa kalem kaldırılır
+ * (değişiklik geri alınmış olur). Yeni kalemler verilen sırayla en sona eklenir:
+ * versiyon sayfası oluşturulma anına göre sıralar.
+ */
+async function putLines(tx: Tx, accountId: string, versionId: string, lines: DraftLine[]) {
+  const keyOf = (l: { itemId: string; branchId: string | null; channel?: string | null }) => `${l.itemId}:${l.branchId ?? ''}:${l.channel ?? ''}`;
+  const wanted = new Map(lines.map((l) => [keyOf(l), l]));
+  const old = new Map((await tx.posPriceVersionItem.findMany({ where: { versionId, itemId: { in: [...new Set(lines.map((l) => l.itemId))] } } })).map((l) => [keyOf(l), l.id]));
+  const removed: string[] = [];
+  const changed: LineUpdate[] = [];
+  const added: DraftLine[] = [];
+  for (const [key, l] of wanted) {
+    const id = old.get(key);
+    if (l.price === l.current) {
+      if (id) removed.push(id);
+    } else if (id) changed.push({ id, old: l.current, price: l.price });
+    else added.push(l);
   }
-  if (line) return tx.posPriceVersionItem.update({ where: { id: line.id }, data: { newPrice: price, oldPrice: current } });
-  return tx.posPriceVersionItem.create({ data: { accountId, versionId, itemId, branchId, channel, oldPrice: current, newPrice: price } });
+  if (removed.length) await tx.posPriceVersionItem.deleteMany({ where: { id: { in: removed } } });
+  await updateLines(tx, accountId, versionId, changed);
+  if (added.length) {
+    const last = await tx.posPriceVersionItem.aggregate({ where: { versionId }, _max: { createdAt: true } });
+    const first = Math.max(Date.now() - added.length + 1, (last._max.createdAt?.getTime() ?? 0) + 1);
+    await tx.posPriceVersionItem.createMany({
+      data: added.map((l, i) => ({ accountId, versionId, itemId: l.itemId, branchId: l.branchId, channel: l.channel ?? null, oldPrice: l.current, newPrice: l.price, createdAt: new Date(first + i) })),
+    });
+  }
 }
+
+/** Kalemin eski fiyatı; verilirse yeni fiyatı ve ileri tarihli kaydı. */
+interface LineUpdate {
+  id: string;
+  old: number;
+  price?: number;
+  schedule?: string;
+}
+
+async function updateLines(tx: Tx, accountId: string, versionId: string, rows: LineUpdate[]) {
+  if (!rows.length) return;
+  await tx.$executeRaw`
+    UPDATE pos_price_version_items l SET old_price = v.old, new_price = COALESCE(v.price, l.new_price), schedule_id = COALESCE(v.schedule, l.schedule_id), updated_at = ${new Date()}::timestamp
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS v(id uuid, old int, price int, schedule uuid)
+    WHERE l.id = v.id AND l.account_id = ${accountId}::uuid AND l.version_id = ${versionId}::uuid`;
+}
+
+const scheduleIds = (lines: { scheduleId: string | null }[]) => lines.map((l) => l.scheduleId).filter((x): x is string => !!x);
+
+/** Kalemlerin ileri tarihli kayıtları. Kimlikler tek dizi değişkeniyle gider: kalem sayısı sorgunun değişken sınırını (32.767) aşabilir. */
+const scheduleStates = (tx: Tx, accountId: string, ids: string[]) =>
+  tx.$queryRaw<{ id: string; appliedAt: Date | null; cancelledAt: Date | null }[]>`
+    SELECT id::text AS id, applied_at AS "appliedAt", cancelled_at AS "cancelledAt" FROM pos_menu_price_schedules
+    WHERE id = ANY(${ids}::uuid[]) AND account_id = ${accountId}::uuid`;
 
 /**
  * İleri tarihli versiyonların durumunu günceller: zamanı gelmiş fiyatlar önce
@@ -126,8 +185,8 @@ async function settle(tx: Tx, scope: Scope, now: Date) {
   const due = await tx.posPriceVersion.findMany({ where: { businessId: scope.businessId, status: 'SCHEDULED', effectiveAt: { lte: now } } });
   for (const v of due) {
     const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: v.id }, select: { scheduleId: true } });
-    const ids = lines.map((l) => l.scheduleId).filter((x): x is string => !!x);
-    const rows = await tx.posMenuPriceSchedule.findMany({ where: { id: { in: ids } }, select: { appliedAt: true, cancelledAt: true } });
+    const ids = scheduleIds(lines);
+    const rows = await scheduleStates(tx, scope.accountId, ids);
     const pending = rows.filter((r) => !r.appliedAt && !r.cancelledAt).length;
     if (pending > 0) continue;
     const missed = rows.filter((r) => r.cancelledAt && !r.appliedAt).length + (ids.length - rows.length) + (lines.length - ids.length);
@@ -227,7 +286,7 @@ export class PosPriceVersionsService {
       const byId = new Map(counts.map((c) => [c.versionId, c._count._all]));
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId, status: 'DRAFT' }, select: { id: true } });
       return { enabled: await priceVersioningOn(tx, businessId), draftId: draft?.id ?? null, versions: rows.map((r) => this.view(r, byId.get(r.id) ?? 0)) };
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   /** Açık taslağı döner; yoksa açar. */
@@ -259,19 +318,22 @@ export class PosPriceVersionsService {
       v = await tx.posPriceVersion.findUniqueOrThrow({ where: { id } });
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id }, orderBy: { createdAt: 'asc' } });
       const channelLines = lines.filter((l) => l.channel && l.branchId);
-      const [items, branches, schedules, settingOn, channelRows] = await Promise.all([
+      const itemIds = [...new Set(lines.map((l) => l.itemId))];
+      const [items, prices, branches, schedules, settingOn, channelRows] = await Promise.all([
         tx.posMenuItem.findMany({
-          where: { id: { in: [...new Set(lines.map((l) => l.itemId))] } },
-          select: { id: true, name: true, code: true, price: true, archivedAt: true, menuCategory: { select: { name: true } }, prices: { select: { branchId: true, price: true } } },
+          where: { id: { in: itemIds } },
+          select: { id: true, name: true, code: true, price: true, archivedAt: true, menuCategory: { select: { name: true } } },
         }),
+        tx.posMenuItemPrice.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, branchId: true, price: true } }),
         tx.branch.findMany({ where: { businessId: v.businessId }, select: { id: true, name: true, archivedAt: true }, orderBy: { name: 'asc' } }),
-        tx.posMenuPriceSchedule.findMany({ where: { id: { in: lines.map((l) => l.scheduleId).filter((x): x is string => !!x) } }, select: { id: true, appliedAt: true, cancelledAt: true } }),
+        scheduleStates(tx, access.accountId, scheduleIds(lines)),
         priceVersioningOn(tx, v.businessId),
         channelLines.length
           ? tx.posChannelPrice.findMany({ where: { branchId: { in: [...new Set(channelLines.map((l) => l.branchId!))] }, target: { in: [...new Set(channelLines.map((l) => itemTarget(l.itemId)))] } }, select: { branchId: true, channel: true, target: true, price: true } })
           : [],
       ]);
-      const byItem = new Map(items.map((i) => [i.id, i]));
+      const itemOf = new Map(items.map((i) => [i.id, i]));
+      const pricesOf = byItem(prices);
       const channelPrice = new Map(channelRows.map((r) => [`${r.branchId}:${r.channel}:${r.target}`, r.price]));
       const bySchedule = new Map(schedules.map((s) => [s.id, s]));
       return {
@@ -280,8 +342,8 @@ export class PosPriceVersionsService {
         maxScheduleDays: MAX_SCHEDULE_DAYS,
         branches: branches.filter((b) => !b.archivedAt).map((b) => ({ id: b.id, name: b.name })),
         items: lines.map((l) => {
-          const item = byItem.get(l.itemId);
-          const own = l.branchId ? item?.prices.find((p) => p.branchId === l.branchId)?.price ?? null : null;
+          const item = itemOf.get(l.itemId);
+          const own = l.branchId ? pricesOf(l.itemId).find((p) => p.branchId === l.branchId)?.price ?? null : null;
           const s = l.scheduleId ? bySchedule.get(l.scheduleId) : undefined;
           // Kanal kalemi: şu anki kanal fiyatı; yoksa şubenin geçerli fiyatı (miras).
           const ch = l.channel && l.branchId ? (channelPrice.get(`${l.branchId}:${l.channel}:${itemTarget(l.itemId)}`) ?? null) : null;
@@ -304,7 +366,7 @@ export class PosPriceVersionsService {
           };
         }),
       };
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   // ---- Kalemler ----
@@ -326,7 +388,9 @@ export class PosPriceVersionsService {
         if (!branch) throw new NotFoundException('Şube bulunamadı.');
         current = channel ? await channelCurrent(tx, item, dto.branchId, channel) : effectivePrice(item, item.prices.find((p) => p.branchId === dto.branchId)).price;
       }
-      const line = await putLine(tx, access.accountId, id, item.id, dto.branchId ?? null, dto.price, current, channel);
+      const scope = { itemId: item.id, branchId: dto.branchId ?? null, channel };
+      await putLines(tx, access.accountId, id, [{ ...scope, price: dto.price, current }]);
+      const line = await tx.posPriceVersionItem.findFirst({ where: { versionId: id, ...scope } });
       await tx.posPriceVersion.update({ where: { id }, data: { updatedAt: new Date() } });
       return { line: line ? { id: line.id, oldPrice: line.oldPrice, newPrice: line.newPrice } : null, removed: !line };
     });
@@ -360,9 +424,9 @@ export class PosPriceVersionsService {
       const lines = (await tx.posPriceVersionItem.findMany({ where: { versionId: id }, orderBy: { createdAt: 'asc' } })).sort((a, b) => (a.branchId ? 0 : 1) - (b.branchId ? 0 : 1));
       if (!lines.length) throw bad('POS_VERSION_EMPTY', tmsg('Versiyonda kalem yok; önce fiyat ekleyin.'));
       if (lines.some((l) => l.channel && !l.branchId)) throw bad('POS_VERSION_CHANNEL_BRANCH', tmsg('Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.'));
-      const items = await tx.posMenuItem.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.itemId))] }, businessId: v.businessId }, select: { id: true, name: true, archivedAt: true } });
-      const archived = items.filter((i) => i.archivedAt).map((i) => i.name);
-      if (archived.length || items.length !== new Set(lines.map((l) => l.itemId)).size) {
+      const items = await pricedItems(tx, scope, lines.map((l) => l.itemId));
+      const archived = [...items.values()].filter((i) => i.archivedAt).map((i) => i.name);
+      if (archived.length || items.size !== new Set(lines.map((l) => l.itemId)).size) {
         throw bad('POS_VERSION_ARCHIVED', archived.length ? tmsg('Arşivdeki ya da silinmiş ürün kalemleri var: {items}. Bu kalemleri silip yeniden deneyin.', { items: archived.slice(0, 5).join(', ') }) : tmsg('Arşivdeki ya da silinmiş ürün kalemleri var. Bu kalemleri silip yeniden deneyin.'));
       }
       const branchIds = [...new Set(lines.map((l) => l.branchId).filter((b): b is string => !!b))];
@@ -372,34 +436,36 @@ export class PosPriceVersionsService {
       const who = await actorName(tx, access);
       const a: PriceActor = { ...scope, changedById: access.membershipId, changedByName: who };
       const reason = `Fiyat versiyonu #${v.number}${v.name ? ` (${v.name})` : ''}`;
+      const note = { reason, at: now, tag: `ver-${v.id}` };
+      const w = await PriceWriter.open(tx, scope, lines.flatMap((l) => (l.channel && l.branchId ? [{ itemId: l.itemId, branchId: l.branchId }] : [])));
       let changed = 0;
-      for (const l of lines) {
-        const item = await tx.posMenuItem.findUniqueOrThrow({ where: { id: l.itemId }, include: { prices: true } });
-        const current = l.channel && l.branchId ? await channelCurrent(tx, item, l.branchId, l.channel) : l.branchId ? effectivePrice(item, item.prices.find((p) => p.branchId === l.branchId)).price : item.price;
-        if (at) {
-          // Aynı ana bekleyen fiyat varsa versiyonunki onun yerine geçer.
-          await tx.posMenuPriceSchedule.updateMany({ where: { itemId: item.id, branchId: l.branchId, channel: l.channel, effectiveFrom: at, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
-          const s = await tx.posMenuPriceSchedule.create({
-            data: { accountId: scope.accountId, businessId: scope.businessId, itemId: item.id, branchId: l.branchId, channel: l.channel, price: l.newPrice, effectiveFrom: at, reason, createdById: a.changedById, createdByName: who },
-          });
-          await tx.posPriceVersionItem.update({ where: { id: l.id }, data: { scheduleId: s.id, oldPrice: current } });
-        } else if (l.channel && l.branchId) {
-          if (await applyChannelPrice(tx, scope.accountId, item.id, l.branchId, l.channel, l.newPrice)) changed += 1;
-          await tx.posPriceVersionItem.update({ where: { id: l.id }, data: { oldPrice: current } });
-        } else {
-          const tag = `ver-${v.id}`;
-          const done = l.branchId ? await applyBranchPrice(tx, a, item, l.branchId, l.newPrice, reason, now, tag) : await applyDefaultPrice(tx, a, item, l.newPrice, reason, now, tag);
-          if (done) changed += 1;
-          await tx.posPriceVersionItem.update({ where: { id: l.id }, data: { oldPrice: current } });
-        }
-      }
+      const updates = lines.map((l): LineUpdate => {
+        const item = items.get(l.itemId)!;
+        const old = w.current(item, l.branchId, l.channel);
+        if (at) return { id: l.id, old, schedule: randomUUID() };
+        const done = l.channel && l.branchId ? w.setChannel(item.id, l.branchId, l.channel, l.newPrice) : l.branchId ? w.setBranch(a, item, l.branchId, l.newPrice, note) : w.setDefault(a, item, l.newPrice, note);
+        if (done) changed += 1;
+        return { id: l.id, old };
+      });
+      if (at) {
+        // Aynı ana bekleyen fiyat varsa versiyonunki onun yerine geçer.
+        await tx.$executeRaw`
+          UPDATE pos_menu_price_schedules s SET cancelled_at = ${now}::timestamp
+          FROM jsonb_to_recordset(${JSON.stringify(lines.map((l) => ({ item: l.itemId, branch: l.branchId, channel: l.channel })))}::jsonb) AS v(item uuid, branch uuid, channel text)
+          WHERE s.item_id = v.item AND s.branch_id IS NOT DISTINCT FROM v.branch AND s.channel IS NOT DISTINCT FROM v.channel
+            AND s.account_id = ${scope.accountId}::uuid AND s.effective_from = ${at}::timestamp AND s.applied_at IS NULL AND s.cancelled_at IS NULL`;
+        await tx.posMenuPriceSchedule.createMany({
+          data: lines.map((l, i) => ({ id: updates[i].schedule, ...scope, itemId: l.itemId, branchId: l.branchId, channel: l.channel, price: l.newPrice, effectiveFrom: at, reason, createdById: a.changedById, createdByName: who })),
+        });
+      } else await w.flush();
+      await updateLines(tx, scope.accountId, id, updates);
       const row = await tx.posPriceVersion.update({
         where: { id },
         data: at ? { status: 'SCHEDULED', effectiveAt: at, publishedByName: who } : { status: 'PUBLISHED', effectiveAt: now, publishedAt: now, publishedByName: who },
       });
       await audit(tx, access, { action: at ? 'pos.price_version_scheduled' : 'pos.price_version_published', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, lines: lines.length, changed, effectiveAt: row.effectiveAt } });
       return { version: this.view(row, lines.length), changed };
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   /** Zamanlamayı kaldırır: bekleyen ileri tarihli fiyatlar iptal edilir, versiyon taslağa döner. */
@@ -414,13 +480,14 @@ export class PosPriceVersionsService {
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId: v.businessId, status: 'DRAFT' }, select: { number: true } });
       if (draft) throw bad('POS_VERSION_DRAFT_OPEN', tmsg('Açık bir taslak var (#{number}). Önce onu yayınlayın ya da atın.', { number: draft.number }));
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id }, select: { scheduleId: true } });
-      const ids = lines.map((l) => l.scheduleId).filter((x): x is string => !!x);
-      const cancelled = await tx.posMenuPriceSchedule.updateMany({ where: { id: { in: ids }, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
+      const cancelled = await tx.$executeRaw`
+        UPDATE pos_menu_price_schedules SET cancelled_at = ${now}::timestamp
+        WHERE id = ANY(${scheduleIds(lines)}::uuid[]) AND account_id = ${access.accountId}::uuid AND applied_at IS NULL AND cancelled_at IS NULL`;
       await tx.posPriceVersionItem.updateMany({ where: { versionId: id }, data: { scheduleId: null } });
       const row = await tx.posPriceVersion.update({ where: { id }, data: { status: 'DRAFT', effectiveAt: null, publishedByName: null } });
-      await audit(tx, access, { action: 'pos.price_version_unscheduled', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, cancelled: cancelled.count } });
+      await audit(tx, access, { action: 'pos.price_version_unscheduled', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, cancelled } });
       return this.view(row, lines.length);
-    });
+    }, { timeoutMs: 60_000 });
   }
 
   /** Taslağı atar (kalemleri kayıtta kalır, uygulanmaz). */
@@ -444,13 +511,16 @@ export class PosPriceVersionsService {
       const b = await this.ensureBusiness(tx, v.businessId);
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id } });
       const channelLines = lines.filter((l) => l.channel && l.branchId);
-      const [items, branches, channelRows] = await Promise.all([
-        tx.posMenuItem.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.itemId))] } }, select: { id: true, productKey: true, price: true, prices: { select: { branchId: true, price: true } } } }),
+      const itemIds = [...new Set(lines.map((l) => l.itemId))];
+      const [items, prices, branches, channelRows] = await Promise.all([
+        tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, productKey: true, price: true } }),
+        tx.posMenuItemPrice.findMany({ where: { itemId: { in: itemIds } }, select: { itemId: true, branchId: true, price: true } }),
         tx.branch.findMany({ where: { businessId: v.businessId, archivedAt: null }, select: { id: true } }),
         channelLines.length
           ? tx.posChannelPrice.findMany({ where: { branchId: { in: [...new Set(channelLines.map((l) => l.branchId!))] }, target: { in: [...new Set(channelLines.map((l) => itemTarget(l.itemId)))] } }, select: { branchId: true, channel: true, target: true, price: true } })
           : [],
       ]);
+      const pricesOf = byItem(prices);
       const keyOf = new Map(items.map((i) => [i.productKey, i.id]));
       const { today, from } = salesPeriod(now, days, b.timezone);
       const day = Prisma.sql`COALESCE(s.business_date, ((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${b.timezone})::date)`;
@@ -492,7 +562,7 @@ export class PosPriceVersionsService {
             i.id,
             {
               price: i.price,
-              branchPrices: new Map(i.prices.filter((p) => p.price !== null).map((p) => [p.branchId, p.price as number])),
+              branchPrices: new Map(pricesOf(i.id).filter((p) => p.price !== null).map((p) => [p.branchId, p.price as number])),
               channelPrices: new Map(channelRows.filter((r) => r.target === itemTarget(i.id)).map((r) => [`${r.branchId}:${r.channel}`, r.price])),
             },
           ]),
