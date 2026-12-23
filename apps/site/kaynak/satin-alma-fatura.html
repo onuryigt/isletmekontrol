@@ -1,0 +1,69 @@
+---
+baslik: Satın alma ve fatura: sipariş, teslim, fark | Roof POS
+aciklama: Verdiğiniz siparişi, teslim aldığınız malı ve gelen faturayı aynı kayıtta karşılaştırın. e-Fatura XML dosyasını yükleyin, stok girişi iki kez yazılmasın.
+---
+<section class="kap ikili hepsi-bas">
+  <h1>Gelen fatura, aldığınız malla tutuyor mu</h1>
+  <p class="lead">Siparişi, teslim aldığınız miktarı ve faturayı yan yana görürsünüz. Eksik gelen mal ya da değişen fiyat, ödeme yapılmadan önce belli olur.</p>
+</section>
+<section class="kap" aria-label="Örnek sipariş ve fatura karşılaştırması">
+  <div class="masa"><table class="tablo ucyol">
+    <caption>Kasap Yıldız, 21 Aralık siparişi. Örnek, tutarlar KDV hariç</caption>
+    <thead><tr><th scope="col">Malzeme</th><th scope="col">Sipariş</th><th scope="col">Teslim alınan</th><th scope="col">Fatura</th><th scope="col">Fark</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Dana kıyma</th><td data-ad="Sipariş">20 kg<small>kilosu ₺620</small></td><td data-ad="Teslim alınan">18,5 kg</td><td data-ad="Fatura">20 kg<small>kilosu ₺640</small></td><td data-ad="Fark"><mark>1,5 kg eksik, fiyat ₺20 fazla</mark></td></tr>
+      <tr><th scope="row">Tavuk göğsü</th><td data-ad="Sipariş">10 kg<small>kilosu ₺210</small></td><td data-ad="Teslim alınan">10 kg</td><td data-ad="Fatura">10 kg<small>kilosu ₺210</small></td><td data-ad="Fark">Yok</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Toplam</th><td data-ad="Sipariş">₺14.500</td><td data-ad="Teslim alınan">₺13.570</td><td data-ad="Fatura">₺14.900</td><td data-ad="Fark">₺1.330</td></tr></tfoot>
+  </table></div>
+  <p class="altyazi">Teslim alınan mal sipariş fiyatıyla ₺13.570 tutuyor, fatura ₺1.330 fazla. Kasabı aradığınızda hangi iki satırı soracağınızı bilirsiniz.</p>
+</section>
+
+<section class="kap pay" aria-labelledby="yol">
+  <h2 id="yol">Dolap boşalırken başlayan kayıt</h2>
+  <div class="akis-yan dar-ekran">
+    <ol class="akis">
+      <li><h3>Mutfak talep açar</h3><p>Usta kıymanın azaldığını yazar. Kendi açtığı talebi kendisi onaylayamaz, onay size ya da yetki verdiğiniz kişiye gelir.</p></li>
+      <li><h3>Talep siparişe dönüşür</h3><p>En az seviyenin altına inen malzemeler için hazır öneri de gelir. Miktarı değiştirip tedarikçiye göre siparişi çıkarırsınız. Belirlediğiniz tutarı aşan siparişi ikinci bir kişi onaylar.</p></li>
+      <li><h3>Mal kapıda teslim alınır</h3><p>Gelen miktar satır satır yazılır ve stoğa girer. 20 kilonun 18,5’i geldiyse sipariş kısmen teslim alınmış görünür.</p></li>
+      <li><h3>Fatura siparişle eşlenir</h3><p>Miktar ve fiyat farkları gösterilir. Farklı bir faturayı yine de eşlemek isterseniz sizden not istenir.</p></li>
+    </ol>
+    <div class="yapis"><img class="ekran" src="ekran/stok-siparis-kesit.webp" width="680" height="564" loading="lazy" alt="Sipariş verilecekler: 20 kilo dana kıyma, 42 litre süt ve 8 kilo kahve çekirdeği"></div>
+  </div>
+</section>
+
+<section class="tasli" aria-labelledby="gelen"><div class="kap g57">
+  <div class="giris"><h2 id="gelen">Faturayı içeri almanın üç yolu</h2><p>Kayıt önce taslak olarak durur. Onaylayana kadar tedarikçinin borcuna ve stoğunuza dokunmaz.</p></div>
+  <dl class="satirlar">
+    <div><dt>e-Fatura XML dosyası</dt><dd>Entegratörünüzden indirdiğiniz dosyayı yüklersiniz, tedarikçi ve kalemler okunur. Aynı fatura ikinci kez yüklenirse kaydedilmez.</dd></div>
+    <div><dt>Fotoğraf ya da PDF</dt><dd>Hesabınıza belge okuyabilen bir yapay zekâ bağlantısı tanımlıysa faturadan taslak hazırlanır. Kalemleri siz kontrol edersiniz.</dd></div>
+    <div><dt>Elle giriş</dt><dd>Halden alınan kasalar için tedarikçiyi, tutarı ve kalemleri kendiniz yazarsınız.</dd></div>
+  </dl>
+</div></section>
+
+<section class="kap pay karsi" aria-labelledby="ayni">
+  <div class="metin">
+    <h2 id="ayni">Faturadaki koli, sizde litre</h2>
+    <p>Tedarikçinin faturasında “Süt 12’li koli” yazar, siz litreyle sayarsınız. Satırı bir kez kendi malzemenize bağlar, bir kolinin 12 litre olduğunu belirtirsiniz. Sonraki faturalarda aynı satır kendiliğinden eşleşir.</p>
+  </div>
+  <div class="metin">
+    <h3>Aynı mal iki kez girmez</h3>
+    <p>Malı kapıda teslim alıp stoğa yazdıysanız, siparişle eşlediğiniz fatura onu ikinci kez stoğa eklemez.</p>
+    <h3 class="ara">Hangi tedarikçi zamanında geliyor</h3>
+    <p>Geç gelen, eksik gelen ve faturası tutmayan siparişler tedarikçinin karnesinde birikir. Fiyat konuşurken bu listeye bakarsınız.</p>
+  </div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Faturayla ilgili sorular</h2>
+  <div>
+    <details><summary>Roof POS’tan e-Fatura kesebilir miyim?</summary><p>e-Fatura ve e-Arşiv gönderimi henüz yok. Resmî belgeleri bugün kullandığınız yerden kesmeye devam edersiniz, buraya gelen faturaları alırsınız.</p></details>
+    <details><summary>Sipariş tedarikçiye kendiliğinden gider mi?</summary><p>Hayır. Siparişi PDF ya da Excel olarak indirir, tedarikçinize kendiniz iletirsiniz.</p></details>
+    <details><summary>Hangi modüller gerekiyor?</summary><p>Talep, sipariş ve teslim alma Stok modülündedir, ayda <span data-f="stock">₺360</span>. Fatura ve tedarikçi borcu Gider ve kasa modülündedir, ayda <span data-f="finance">₺340</span>. İkisi de şube başına ve KDV hariçtir.</p></details>
+    <details><summary>Yanlış teslim aldım, geri alabilir miyim?</summary><p>Evet. Teslimi geri aldığınızda stok ve siparişin durumu önceki haline döner.</p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | stok-recete gider-cari asistan cok-sube}}
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Son gelen faturanızla başlayın</h2><p>Bir XML dosyası yükleyip kalemlerin nasıl geldiğine bakın.</p></div><p class="eylem">{{kayit}}</p></section>

@@ -1,0 +1,89 @@
+# apps/site/kur.cjs üretir; kaynağı apps/site/kurallar.caddy. deploy/Caddyfile bu dosyayı yalnız
+# MARKETING_SITE=acik iken alır. Her kural yalnız roofpos.com içindir; öteki adresler hiç etkilenmez.
+
+@@ESKI@@
+
+@site_uzanti {
+	host roofpos.com
+	path_regexp site_uzanti ^/(@@SAYFALAR@@)(?:\.html|/)$
+}
+redir @site_uzanti /{re.site_uzanti.1} 302
+
+# Asıl dosyada kendi kuralı olan ya da uygulamada karşılığı bulunan adresler iç yola alınır.
+@site_ana {
+	host roofpos.com
+	path /
+}
+rewrite @site_ana /_site/index.html
+@site_dosya {
+	host roofpos.com
+	path /robots.txt /sitemap.xml
+}
+rewrite @site_dosya /_site{path}
+@site_sw {
+	host roofpos.com
+	path /sw.js
+	not query asil=1
+}
+rewrite @site_sw /_site/sw.js
+
+@site {
+	host roofpos.com
+	not path /index.html /api/* /assets/* /runtime-config.js /.well-known/oauth-* @@UYGULAMA@@
+	# Uygulamanın simge, kısayol ve benzeri dosyaları.
+	not file {
+		root /srv
+		try_files {path}
+	}
+}
+handle @site {
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+	# Adında içeriğin özeti var. Eski özetin adresi yenisinin yerine saklanmasın.
+	handle /varlik/* {
+		root * /site
+		@var file
+		header @var Cache-Control "public, max-age=31536000, immutable"
+		@yok not file
+		header @yok Cache-Control "no-store"
+		file_server
+	}
+
+	# Örnek kasa sayfanın içindeki pencerede açılır: frame-ancestors, X-Frame-Options'ın yerine geçer.
+	handle /kasa/* {
+		root * /site
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		header X-Robots-Tag "noindex"
+		header Cache-Control "no-cache"
+		@agir {
+			path /kasa/foto/* /kasa/font/*
+			file
+		}
+		header @agir Cache-Control "public, max-age=604800"
+		file_server
+	}
+
+	handle_path /_site/* {
+		root * /site/@@HAL@@
+		header Cache-Control "no-cache"
+		@metin path /robots.txt
+		header @metin Content-Type "text/plain; charset=utf-8"
+		file_server
+	}
+
+	handle {
+		root * /site/@@HAL@@
+		header Cache-Control "no-cache"
+		@sayfa path_regexp ^/(@@SAYFALAR@@)$
+		handle @sayfa {
+			rewrite * {path}.html
+			file_server
+		}
+		handle {
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
+	}
+}

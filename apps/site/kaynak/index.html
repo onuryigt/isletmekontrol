@@ -1,0 +1,219 @@
+---
+baslik: Roof POS: kafe ve restoran için kasa programı
+aciklama: Siparişi masada alın, mutfağa gönderin, hesabı kapatın. Tek şube, kasa dahil ayda ₺1.770 + KDV. 14 gün ücretsiz, kart bilgisi istenmez.
+betik: ek.js
+---
+<section class="acilis">
+  <div class="kap">
+    <h1>Kafe ve restoran için kasa programı</h1>
+    <div class="soz">
+      <p>Siparişi masada alın, mutfağa gönderin, hesabı kapatın.</p>
+      <p class="eylem"><a class="dug" href="https://app.roofpos.com/kayit">14 gün ücretsiz deneyin</a><a class="bag" href="kasa/index.html?ilk=satis&amp;ad=kasa" data-ornek>Örnek kasayı açın</a></p>
+      <p class="tutar">Bir şube için <a href="#fiyat">ayda <span data-f="toplam">₺1.770</span></a>, KDV hariç. Kart bilgisi istenmez.</p>
+    </div>
+  </div>
+  {{resim 01-kasa-genis | Kafe tezgâhında satış ekranı açık kasa, fiş yazıcısı ve bir fincan kahve | 100vw}}
+</section>
+
+<section class="yanyana kap" aria-labelledby="garson">
+  <div class="yazi">
+    <h2 id="garson">Garson siparişi masada girer</h2>
+    <p>Satış ekranı telefonun tarayıcısında açılır, uygulama indirmek gerekmez. “Acısız” gibi istekler ürünün yanına yazılır.</p>
+    <p><a class="bag" href="garson-telefonu.html">Garson telefonu</a></p>
+  </div>
+  {{resim 02-garson-telefonu | Yemek masasında, sipariş ekranı açık garson telefonu | (max-width:899px) 100vw, 56vw}}
+</section>
+
+<section class="yanyana ters kap" aria-labelledby="mutfak">
+  <div class="yazi">
+    <h2 id="mutfak">Sipariş mutfak ekranına düşer</h2>
+    <p>Masa, not ve bekleme süresi birlikte görünür. Biten ürüne dokunulur, geciken sipariş sarıya döner.</p>
+    <div class="fis" role="img" aria-label="Örnek mutfak fişi. Masa 5, 17 dakika: bir Adana Kebap, acısız; iki Ayran."><div aria-hidden="true">
+      <p class="fis-bas"><b>Masa 5</b><span>17 dk</span></p>
+      <p><b>1</b><span>Adana Kebap<small>Acısız</small></span></p>
+      <p><b>2</b><span>Ayran</span></p>
+    </div></div>
+  </div>
+  {{resim 03-mutfak-ekrani | Mutfak tezgâhının üstünde duvara asılı sipariş ekranı | (max-width:899px) 100vw, 56vw}}
+</section>
+
+<section class="gun-foto kap" aria-labelledby="gun">
+  {{resim 04-gun-sonu | Açık para çekmecesinin üstünde gün sonu sayımı | 91vw}}
+  <div class="ikili">
+    <h2 id="gun">Gün sonunda önce çekmece sayılır</h2>
+    <p>Kasiyer sayımı girer, sistemdeki tutarı görmez. Sayım bitince eksik ya da fazla ortaya çıkar. Kart, yemek kartı ve cari toplamları ayrı yazılır. <a class="satirici" href="odeme-gun-sonu.html">Ödeme ve gün sonu</a></p>
+  </div>
+</section>
+
+<section class="yanyana kap" aria-labelledby="qr">
+  <div class="yazi">
+    <h2 id="qr">Menü masadaki karekodda</h2>
+    <p>Misafir kodu okutur, menüyü telefonunda açar ve garson çağırır. Siparişi de açarsanız garson onaylamadan mutfağa bir şey gitmez.</p>
+    <p><a class="bag" href="qr-menu.html">QR menü</a></p>
+  </div>
+  {{resim 05-qr-menu | Ahşap masada karekodlu menü ayaklığı ve menünün açık olduğu telefon | (max-width:899px) 100vw, 56vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="paket">
+  <div class="ikili">
+    <h2 id="paket">Telefon siparişi ve kurye aynı kasada</h2>
+    <div><p>Arayan müşterinin numarasını yazınca adresi ve son siparişi gelir. Hangi paketin mutfakta, hangisinin kuryede olduğunu tek ekrandan izlersiniz.</p><p><a class="bag" href="paket-servis.html">Paket servis</a></p></div>
+  </div>
+  <div class="sahne">{{ekran paket | Paket servis ekranında hazırlanan, hazır ve yoldaki siparişler | (max-width:699px) 100vw, 91vw}}</div>
+</section>
+
+<section class="genis-foto stok-foto" aria-labelledby="stok">
+  {{resim 06-stok-sayimi | Domates ve limon sandıklarının yanında stok sayımı yapılan tablet | 100vw}}
+  <div class="kap ikili">
+    <h2 id="stok">Köfte satılır, kıyma stoktan düşer</h2>
+    <p>Reçeteyi bir kez yazarsınız. Bir porsiyonun size kaça geldiğini ve hangi malzemenin azaldığını görürsünüz. Sayımı barkod okuyucuyla ya da destekleyen telefonlarda kamerayla yaparsınız. <a class="satirici" href="stok-recete.html">Stok ve reçete</a></p>
+  </div>
+</section>
+
+<section class="yanyana ters kap ilk" aria-labelledby="vardiya">
+  <div class="yazi">
+    <h2 id="vardiya">Haftanın vardiyası herkesin telefonunda</h2>
+    <p>Planı paylaşırsınız, personel kendi günlerini görür. Giriş ve çıkış kayıtları ay sonunda puantaja dönüşür.</p>
+    <p><a class="bag" href="vardiya-puantaj.html">Vardiya ve puantaj</a></p>
+  </div>
+  {{resim 07-vardiya | Ahşap masada fincanın yanında, haftalık vardiyayı gösteren telefon | (max-width:899px) 100vw, 56vw}}
+</section>
+
+<section class="yanyana kap" aria-labelledby="asistan">
+  <div class="yazi">
+    <h2 id="asistan">“Bugün en çok hangi ürünler satıldı?”</h2>
+    <p>Hazır soruyu seçersiniz, yanıt kendi kayıtlarınızdan gelir. Bugünkü ciro, azalan malzeme ve yarın çalışacaklar da listededir.</p>
+    <p><a class="bag" href="asistan.html">Asistan</a></p>
+  </div>
+  {{resim 08-asistan | Ahşap masada çay bardağı, defter ve asistan sayfası açık bir dizüstü bilgisayar | (max-width:899px) 100vw, 56vw}}
+</section>
+
+<section class="yanyana ters kap" aria-labelledby="kart">
+  <div class="yazi">
+    <h2 id="kart">Damga kartı cüzdanda kaybolmaz</h2>
+    <p>Müşteri kartını telefonunun tarayıcısında açar. Kasada kodunu gösterir, damga ya da puan satışla birlikte işlenir.</p>
+    <p><a class="bag" href="musteri-sadakat.html">Müşteri ve sadakat</a></p>
+  </div>
+  {{resim 10-sadakat | Ahşap masada kahve ve simidin yanında, damga kartı açık müşteri telefonu | (max-width:899px) 100vw, 56vw}}
+</section>
+
+<section class="kap pay g57" aria-labelledby="tur">
+  <div class="giris"><h2 id="tur">Sizin işletmenizde nasıl kullanılır</h2><p>Her sayfada o işletmenin bir günü, gereken modüller ve fiyatı var.</p></div>
+  <ul class="turler-liste">
+    <li><a href="kafe.html">Kafe<small>Tezgâhta sıra, masada servis, damga kartı</small></a></li>
+    <li><a href="restoran.html">Restoran<small>Servis sırası, garson devri, hesap bölme</small></a></li>
+    <li><a href="fast-food.html">Fast food<small>Seçenekli ürün, sipariş numarası, kiosk</small></a></li>
+    <li><a href="pastane-firin.html">Pastane ve fırın<small>Barkod, tartılı ürün, üretim ve tarih</small></a></li>
+    <li><a href="paket-mutfagi.html">Paket servis mutfağı<small>Telefonla sipariş ve kendi kuryeniz</small></a></li>
+    <li><a href="bar.html">Bar<small>Açık hesaplar, indirim saati, bar ekranı</small></a></li>
+    <li><a href="cok-sube.html">Birden çok şube<small>Merkez depo, şube fiyatı ve denetim</small></a></li>
+  </ul>
+</section>
+
+<section class="ozellik" id="ozellikler" aria-labelledby="ozellik-b">
+  <div class="kap">
+    <div class="ikili"><h2 id="ozellik-b">Bütün özellikler</h2><p>On üç başlıkta bugün kullanabildikleriniz. Bazıları ek modülle açılır. Ekranlardaki işletme, kişi ve tutarlar örnektir.</p></div>
+    <div class="oz">
+      <details open><summary>Masa ve adisyon</summary><div class="ic">{{ekran masalar-kesit | Dolu salonda 7 masa ve iki uyarı görünen masa planı | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Masa planı</h3><p>Salonunuzu ekranda çizersiniz. Dolu, boş ve uzun süredir bekleyen masalar renginden anlaşılır.</p></div><div class="oge"><h3>Taşıma ve birleştirme</h3><p>Adisyonu ya da seçtiğiniz ürünleri başka masaya taşır, masaları birleştirir, garsonu değiştirirsiniz.</p></div><div class="oge"><h3>Garson telefonu</h3><p>Garson siparişi masada, telefonunun tarayıcısından girer.</p></div><div class="oge"><h3>Hızlı satış ve barkod</h3><p>Masa açmadan satış yapar, ürünü barkod okuyucuyla bulursunuz. Destekleyen cihazlarda kamera da kullanılır.</p></div><div class="oge"><h3>Ürün notu ve seçenekler</h3><p>Boy, ekstra ve “acısız” gibi istekler ürünün altına yazılır, mutfağa öyle gider.</p></div><div class="oge"><h3>İndirim, ikram ve iptal</h3><p>Sebebiyle kaydedilir. Belirlediğiniz sınırın üstünde yönetici onayı istenir.</p></div></div><p class="git"><a class="bag" href="satis-ekrani.html">Satış ekranı</a><a class="bag" href="garson-telefonu.html">Garson telefonu</a></p></div></details>
+      <details><summary>Ödeme ve gün sonu</summary><div class="ic">{{ekran bol | Ürün seçerek bölünen bir hesabın ödeme ekranı | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Hesap bölme</h3><p>Hesabı kişi sayısına eşit bölersiniz ya da herkes kendi yediğini öder.</p></div><div class="oge"><h3>Nakit, kart, yemek kartı ve cari</h3><p>Bir hesap birden çok yöntemle ödenebilir. Her yöntemin toplamı ayrı görünür.</p></div><div class="oge"><h3>İade ve düzeltme</h3><p>Ödenmiş adisyonu tümüyle ya da ürün seçerek iade edersiniz.</p></div><div class="oge"><h3>Kasa sayımı</h3><p>Kasiyer çekmeceyi sayar, sistem eksik ya da fazlayı gösterir. Gün sonu raporu kasadan basılır.</p></div></div><p class="git"><a class="bag" href="odeme-gun-sonu.html">Ödeme ve gün sonu</a></p></div></details>
+      <details><summary>Mutfak ve yazdırma</summary><div class="ic">{{ekran mutfak | Geciken, hazırlanan ve biten siparişlerin göründüğü mutfak ekranı | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Mutfak ekranı</h3><p>Siparişler masa, not ve bekleme süresiyle düşer. Servis sırası açıksa, bir servisin bütün ürünleri hazır olunca garson telefonuna haber gider.</p></div><div class="oge"><h3>İstasyonlar ve servis sırası</h3><p>Izgara, bar ve tatlı kendi siparişini görür. Başlangıç ve ana yemeği sırayla çıkarırsınız.</p></div><div class="oge"><h3>Mutfak fişi ve adisyon</h3><p>Ağdaki ya da USB’deki fiş yazıcısından, Windows kasa üzerinden basılır.</p></div><div class="oge"><h3>Sipariş numarası ekranı</h3><p>Hazırlanan ve hazır siparişlerin numarası, tarayıcısı olan bir ekranda görünür.</p></div></div><p class="git"><a class="bag" href="mutfak-ekrani.html">Mutfak ekranı</a><a class="bag" href="kiosk-ve-ekranlar.html">Salon ekranları</a></p></div></details>
+      <details><summary>Paket servis ve kurye</summary><div class="ic">{{ekran paket | Hazırlanan, hazır ve yoldaki paket siparişler | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Telefon ve gel al siparişi</h3><p>Müşteriyi telefonundan bulur, kayıtlı adresini seçer, siparişi mutfağa gönderirsiniz.</p></div><div class="oge"><h3>Kurye takibi</h3><p>Siparişi kendi kuryenize verirsiniz. Kurye teslimatı telefonundan işaretler.</p></div><div class="oge"><h3>Kuryedeki nakit</h3><p>Kuryenin elindeki nakit kasadan ayrı izlenir.</p></div></div><p class="git"><a class="bag" href="paket-servis.html">Paket servis</a></p></div></details>
+      <details><summary>Menü ve QR</summary><div class="ic">{{ekran menu | Fiyatların satır içinde değiştiği menü yönetimi sayfası | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Menü yönetimi</h3><p>Ürün, fiyat, boy ve ekstraları tek yerden düzenler, şubeye göre farklı fiyat verirsiniz.</p></div><div class="oge"><h3>QR menü</h3><p>Misafir karekodu okutur, menüyü fotoğraf, fiyat ve alerjen bilgisiyle görür.</p></div><div class="oge"><h3>QR ile sipariş ve garson çağırma</h3><p>İsterseniz misafir siparişini telefonundan verir. Garson onaylayınca mutfağa gider.</p></div><div class="oge"><h3>Tükenen ürün</h3><p>Biten ürünü tek dokunuşla kaldırırsınız, seçtiğiniz saatte yeniden açılır.</p></div><div class="oge"><h3>Kampanya ve kupon</h3><p>Belirli gün ve saatlerde indirim, x al y öde ve kupon kodu tanımlarsınız.</p></div><div class="oge"><h3>Sipariş kiosku</h3><p>Müşteri siparişini kendi verir, numarasını alır, ödemeyi kasada yapar.</p></div></div><p class="git"><a class="bag" href="menu-ve-kampanya.html">Menü ve kampanya</a><a class="bag" href="qr-menu.html">QR menü</a></p></div></details>
+      <details><summary>Stok ve reçete</summary><div class="ic">{{ekran recete | Izgara köftenin reçetesi, malzeme maliyeti ve porsiyon kârı | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Stok takibi</h3><p>Her deponun stokunu ve hareketlerini görür, azalan ürün için bildirim alırsınız.</p></div><div class="oge"><h3>Reçete ve maliyet</h3><p>Reçeteyi bir kez girersiniz. Her satışta malzeme stoktan düşer, ürünün maliyeti görünür.</p></div><div class="oge"><h3>Sayım ve fire</h3><p>Sayımı barkod okuyucuyla ya da destekleyen telefonlarda kamerayla yaparsınız. Atılan ürünü sebebiyle kaydedersiniz.</p></div><div class="oge"><h3>Satın alma</h3><p>Talep, sipariş, teslim alma ve fatura aynı kayıttan ilerler. Miktar ve fiyat farkı gösterilir.</p></div><div class="oge"><h3>Transfer ve üretim</h3><p>Depolar arası sevkiyatı ve merkez mutfak üretimini takip edersiniz.</p></div><div class="oge"><h3>Son kullanma tarihi</h3><p>Ürünler parti ve tarihle izlenir, tarihi en yakın olan önce düşer.</p></div></div><p class="git"><a class="bag" href="stok-recete.html">Stok ve reçete</a><a class="bag" href="satin-alma-fatura.html">Satın alma</a></p></div></details>
+      <details><summary>Personel ve vardiya</summary><div class="ic">{{ekran puantaj | Yedi kişinin çalışma, geç kalma ve fazla mesai saatleri | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Vardiya planı</h3><p>Haftalık planı hazırlar, geçen haftayı kopyalar, personelle telefonda paylaşırsınız.</p></div><div class="oge"><h3>Giriş, çıkış ve mola</h3><p>Personel telefonundan konumla ya da işyerindeki değişen QR kodla giriş yapar.</p></div><div class="oge"><h3>Puantaj ve fazla mesai</h3><p>Geç kalma, eksik gün ve fazla mesai ay sonunda hazırdır, Excel olarak indirilir.</p></div><div class="oge"><h3>İzin ve vardiya değişimi</h3><p>Personel talebini telefondan gönderir, siz onaylarsınız.</p></div><div class="oge"><h3>Prim ve hedef</h3><p>Satış hedefi ve kademeli prim koyarsınız, personel ilerlemesini telefonunda görür.</p></div><div class="oge"><h3>Görev, duyuru ve eğitim</h3><p>Açılış ve kapanış görevlerini verir, duyurunuzu kimin okuduğunu görürsünüz.</p></div></div><p class="git"><a class="bag" href="vardiya-puantaj.html">Vardiya ve puantaj</a><a class="bag" href="prim-gorev.html">Prim ve görev</a></p></div></details>
+      <details><summary>Müşteri ve sadakat</summary><div class="ic">{{ekran musteri | Müşterilerin ziyaret, harcama ve puan listesi | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Sadakat programı</h3><p>Damga, para puan ya da indirim programı kurarsınız. Puan kasada kazanılır ve harcanır.</p></div><div class="oge"><h3>Üye sayfası</h3><p>Müşteri kartını ve puanını telefonunun tarayıcısında görür, ana ekranına ekleyebilir.</p></div><div class="oge"><h3>Müşteri görüşü</h3><p>Misafir QR menüden görüş bırakır. Olumsuz görüş, takip edilecek bir şikâyete dönüşür.</p></div><div class="oge"><h3>Anlaşmalı şirket yemeği</h3><p>Şirket çalışanı koduyla yer. Aylık limit ve şirket payı kasada hesaplanır.</p></div></div><p class="git"><a class="bag" href="musteri-sadakat.html">Müşteri ve sadakat</a></p></div></details>
+      <details><summary>Satış raporları</summary><div class="ic">{{ekran satis-rapor | Yoğun saatler, garson satışları ve kategori cirosu | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Günlük ciro</h3><p>Bugünün satışını dünle ve geçen haftanın aynı günüyle karşılaştırırsınız.</p></div><div class="oge"><h3>Ayrıntılı raporlar</h3><p>Ürün, kategori, saat, garson, ödeme ve iptal raporlarını Excel olarak indirirsiniz.</p></div><div class="oge"><h3>Şüpheli işlem uyarısı</h3><p>Alışılmadık iptal, iade ve indirimler yöneticiye bildirilir.</p></div><div class="oge"><h3>Günlük özet</h3><p>Seçtiğiniz saatte günün satışını ve dikkat isteyen konuları özet olarak alırsınız.</p></div></div><p class="git"><a class="bag" href="raporlar.html">Raporlar</a></p></div></details>
+      <details><summary>Gider, cari ve fatura</summary><div class="ic">{{ekran finans | Vadesi geçen ve bekleyen ödemeler, ayın tahmini sonucu | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Gider ve sabit ödemeler</h3><p>Kira ve elektrik gibi giderleri tanımlar, vadesi geleni görürsünüz.</p></div><div class="oge"><h3>Cari hesap</h3><p>Tedarikçi ve müşteri borcunu, ödemeleri ve ekstreyi takip edersiniz.</p></div><div class="oge"><h3>Fatura kaydı</h3><p>Alış ve satış faturalarını kaydeder, e-fatura XML dosyasından kalemleri alırsınız.</p></div><div class="oge"><h3>Kâr ve zarar</h3><p>Satış, gider ve personel maliyetinden aylık tahmini kârınızı görürsünüz.</p></div></div><p class="git"><a class="bag" href="gider-cari.html">Gider ve cari hesap</a></p></div></details>
+      <details><summary>Çok şube</summary><div class="ic">{{ekran sube | Dört şubenin satışı ve günlük hedefi | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Şubeleri birlikte görme</h3><p>Bütün şubelerin satışını ve hedefe göre durumunu tek sayfada karşılaştırırsınız.</p></div><div class="oge"><h3>Merkez ve şube hesabı</h3><p>Franchise bedelini, ortak giderleri ve şubenin merkeze borcunu takip edersiniz.</p></div><div class="oge"><h3>Şube denetimi</h3><p>Denetim formunu telefondan fotoğrafla doldurur, şubelerin puanını karşılaştırırsınız.</p></div><div class="oge"><h3>Merkezle yazışma</h3><p>Merkez ve şube panelden yazışır. Mesajı kimin gördüğü bellidir.</p></div></div><p class="git"><a class="bag" href="cok-sube.html">Birden çok şube</a></p></div></details>
+      <details><summary>Asistan</summary><div class="ic">{{ekran asistan | Satış ve stok sorularını yanıtlayan asistan sayfası | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Hazır sorular</h3><p>“Bugünkü ciro ne kadar?” ya da “Yarın kimler çalışıyor?” gibi sorular kendi kayıtlarınızdan yanıtlanır.</p></div><div class="oge"><h3>Kendi cümlenizle sorma</h3><p>Kendi Claude ya da OpenAI anahtarınızı bağlar, sorunuzu istediğiniz gibi yazarsınız.</p></div><div class="oge"><h3>Menüyü fotoğraftan çıkarma</h3><p>Menünüzün fotoğrafından ürün ve fiyat taslağı çıkar, siz kontrol edip kaydedersiniz. Yapay zekâ bağlantısı gerekir.</p></div><div class="oge"><h3>Faturayı belgeden okuma</h3><p>Fatura fotoğrafından ya da PDF’inden taslak kayıt hazırlanır, onay size kalır. Yapay zekâ bağlantısı gerekir.</p></div></div><p class="git"><a class="bag" href="asistan.html">Asistan</a></p></div></details>
+      <details><summary>Güvenlik ve internet kesintisi</summary><div class="ic">{{ekran yetki | Dört rolün hangi işlemi yapabildiğini gösteren sayfa | (max-width:699px) 100vw, 52vw}}<div class="ogeler"><div class="oge"><h3>Rol ve yetki</h3><p>Kimin hangi şubeyi, raporu ve ücret bilgisini göreceğine siz karar verirsiniz.</p></div><div class="oge"><h3>Kişiye özel PIN</h3><p>Kasada herkes kendi PIN’iyle çalışır, yapılan işlem adına yazılır.</p></div><div class="oge"><h3>Uzaktan onay</h3><p>İndirim ya da iptal onayını kasada olmadan, panelden verirsiniz.</p></div><div class="oge"><h3>İnternet kesintisi</h3><p>Sipariş girmeye ve nakit almaya devam edersiniz. Mutfağa gönderme, kart, indirim, iptal ve masa taşıma bağlantı gelene kadar bekler.</p></div></div><p class="git"><a class="bag" href="yetki-onay.html">Yetki ve onay</a><a class="bag" href="internet-kesintisi.html">Kesintide neler çalışır</a></p></div></details>
+    </div>
+    <p class="ozalt"><a class="bag" href="ozellikler.html">Özelliklerin tam listesi</a></p>
+  </div>
+</section>
+
+<section class="tasli" id="baglantilar" aria-labelledby="bag-b"><div class="kap">
+  <div class="g57">
+    <div class="giris"><h2 id="bag-b">Bağlantılar</h2><p>Menünüz Excel’den girer, muhasebecinizin dosyası panelden çıkar.</p>
+      <div class="dosya" role="img" aria-label="Örnek menü dosyası: kategori, ürün ve fiyat sütunlarında Latte 110, Cappuccino 110, Flat White 120, Mocha 130"><div aria-hidden="true"><p>menu.xlsx</p><table><tr><td></td><td>A</td><td>B</td><td>C</td></tr><tr><td>1</td><td>Kategori</td><td>Ürün</td><td>Fiyat</td></tr><tr><td>2</td><td>Kahveler</td><td>Latte</td><td>110</td></tr><tr><td>3</td><td>Kahveler</td><td>Cappuccino</td><td>110</td></tr><tr><td>4</td><td>Kahveler</td><td>Flat White</td><td>120</td></tr><tr><td>5</td><td>Kahveler</td><td>Mocha</td><td>130</td></tr></table></div></div>
+      <p class="sonra">Yükledikten sonra panelde</p>{{ekran menu-kahve | Panelin menü sayfasında aynı dört kahve, fotoğrafı ve fiyatıyla | (max-width:899px) 100vw, 36vw | yuklenen}}
+    </div>
+    <dl class="satirlar">
+      <div><dt>Excel ve CSV</dt><dd>Menünüzü dosyadan yükler, fiyat listesini ve raporları Excel olarak indirirsiniz.</dd></div>
+      <div><dt>Muhasebe dosyası</dt><dd>Muhasebeciniz için Luca, Logo ve Mikro düzeninde fiş dosyası indirirsiniz. İlk dosyayı onunla birlikte deneyin.</dd></div>
+      <div><dt>Gelen e-Fatura</dt><dd>Faturanın XML dosyasını yüklersiniz, kalemleri kayda geçer.</dd></div>
+      <div><dt>Başka kasadaki satışlar</dt><dd>Kullandığınız başka bir kasanın satışlarını dosyayla ya da aktarım programıyla panele alırsınız.</dd></div>
+      <div><dt>Veri API’si</dt><dd>Kendi yazılımınız satış, ürün, stok ve vardiya verisini şubeye özel anahtarla okur.</dd></div>
+      <div><dt>Yemek kartları</dt><dd>Ödemeyi kendi cihazınızdan alır, kasada ayrı yöntem olarak kaydedersiniz.</dd></div>
+      <div><dt>Barkod okuyucu</dt><dd>Ürünün barkodunu ve terazinin bastığı barkodu kasada okutursunuz.</dd></div>
+      <div><dt>Fiş yazıcısı ve çekmece</dt><dd>58 ya da 80 mm yazıcı Windows kasa uygulamasıyla çalışır. Uygulama deneme sürümünde.</dd></div>
+    </dl>
+  </div>
+  <div class="henuz">
+    <h3>Henüz canlı olmayanlar</h3>
+    <ul><li><b>Yemek platformları</b>Yemeksepeti, Getir Yemek, Trendyol Yemek ve Migros Yemek siparişi kasaya düşmez.</li><li><b>Yazarkasa</b>Mali fişi yazarkasanızdan kesmeye devam edersiniz.</li><li><b>Banka POS cihazı</b>Tutarı cihaza elle yazarsınız.</li><li><b>e-Fatura ve e-Arşiv gönderimi</b>Belgeyi bugünkü entegratörünüzden kesersiniz.</li></ul>
+    <p><a class="bag" href="baglantilar.html">Bağlantıların tamamı</a></p>
+  </div>
+</div></section>
+
+<section class="bolum enli" id="cihazlar" aria-labelledby="cihaz">
+  <div class="kap ikili">
+    <h2 id="cihaz">iPhone, iPad, Android, Mac ve Windows</h2>
+    <p>Elinizdeki cihazın tarayıcısında açılır. Telefonda ve tablette ana ekrana ekleyince uygulama gibi kullanılır, mağazadan indirmeniz gerekmez.</p>
+  </div>
+  <div class="sahne kap-genis">{{resim 09-cihazlar | Tablet, kasa ekranı, dizüstü bilgisayar ve telefonda açık Roof POS ekranları | 100vw}}</div>
+  <div class="kap cihaz-liste"><dl class="satirlar genisle">
+            <div><dt>iPhone ve Android telefon</dt><dd>Garson siparişi, kurye, personelin vardiyası ve yönetim paneli</dd><dd>Safari ya da Chrome’dan açılır, ana ekrana eklenir</dd></div>
+      <div><dt>iPad ve Android tablet</dt><dd>Kasa, mutfak ekranı, müşteri ekranı ve sipariş kiosku</dd><dd>Safari ya da Chrome’dan açılır, ana ekrana eklenir</dd></div>
+      <div><dt>Mac</dt><dd>Kasa ve yönetim paneli</dd><dd>Tarayıcıda açılır, kurulum gerekmez</dd></div>
+      <div><dt>Windows 10 ve 11</dt><dd>Kasa, yönetim paneli, fiş yazıcısı ve para çekmecesi</dd><dd>Tarayıcıda açılır. Yazıcı ve çekmece için kasa uygulaması kurulur</dd></div>
+      <div><dt>Televizyon ve ikinci ekran</dt><dd>Sipariş numaraları ve müşteri ekranı</dd><dd>Güncel tarayıcısı olan bir ekranda açılır</dd></div>
+  </dl><p class="ozalt"><a class="bag" href="cihazlar.html">Cihazlar ve yazıcı</a></p></div>
+</section>
+
+<section class="kap pay g57" id="kurulum" aria-labelledby="kur">
+  <div class="giris"><h2 id="kur">Kurulum ve destek</h2><p>Kurulumu kendiniz yapabilirsiniz. Takıldığınız yerde panelden bize yazarsınız.</p><p class="eylem">{{kayit}}<a class="bag" href="destek.html">Destek merkezi</a></p></div>
+  <dl class="satirlar">
+      <div><dt>Hesabınızı açın</dt><dd>İşletmenizin adını yazarsınız, ilk şubeniz hesapla birlikte açılır.</dd></div>
+      <div><dt>Menünüzü yükleyin</dt><dd>Kategori, ürün ve fiyat sütunları olan Excel ya da CSV dosyası yeterlidir.</dd></div>
+      <div><dt>Masalarınızı çizin</dt><dd>Salon, bahçe ve teras gibi bölümleri ekleyip masaları yerleştirirsiniz.</dd></div>
+      <div><dt>Ekibinizi ekleyin</dt><dd>Personelinizi davet eder, rolünü seçersiniz. Herkes kasada kendi PIN’iyle çalışır.</dd></div>
+      <div><dt>Destek isteyin</dt><dd>Talebi panelden açarsınız, yanıtlar aynı sayfada durur. İsterseniz ekranınıza bakmamız için süreli bir kod verirsiniz.</dd></div>
+  </dl>
+</section>
+
+<section class="fiyat" id="fiyat" aria-labelledby="fiyat-b">
+  <div class="kap ikili">
+    <div>
+      <h2 id="fiyat-b">Kasa dahil ayda <span data-f="toplam">₺1.770</span></h2>
+      <p>Tek şube için, KDV hariç. Kurulum ücreti yok. Personel sayısı fiyatı değiştirmez.</p>
+    </div>
+    <div><dl>
+      <div><dt>Temel paket<small>Vardiya, puantaj ve izin</small></dt><dd data-f="tek">₺990</dd></div>
+      <div><dt>Satış ve kasa<small>Satış raporları ve günlük ciro</small></dt><dd data-f="sales">₺290</dd></div>
+      <div><dt>Satış ekranı<small>Masalar, garson telefonu ve mutfak ekranı</small></dt><dd data-f="pos">₺490</dd></div>
+    </dl>
+    <p class="istege">Stok, gider ve sadakat gibi modüller isteğe bağlıdır. <a href="fiyatlar.html">Kendi fiyatınızı hesaplayın</a></p></div>
+  </div>
+</section>
+
+<section class="sorular kap ikili" id="sorular" aria-labelledby="soru-b">
+  <h2 id="soru-b">Sorular</h2>
+  <div>
+    <details><summary>Hangi cihazda çalışır?</summary><p>Bilgisayarda, tablette ve telefonda, tarayıcının içinde. Özel bir cihaz almanız gerekmez.</p></details>
+    <details><summary>İnternet kesilince ne olur?</summary><p>Sipariş girer, nakit alırsınız. Mutfağa gönderme, kart, indirim ve iptal bağlantıyı bekler. <a href="internet-kesintisi.html">Kesintide neler çalışır</a></p></details>
+    <details><summary>Yazarkasa yerine geçer mi?</summary><p>Hayır. Mali fiş kesmez, yazarkasanızı kullanmaya devam edersiniz. Yazarkasa bağlantısı gerçek bir cihazla henüz denenmedi.</p></details>
+    <details><summary>Yemeksepeti ve Getir siparişleri kasaya gelir mi?</summary><p>Henüz gelmez. Yemeksepeti, Getir Yemek, Trendyol Yemek ve Migros Yemek için canlı bağlantı yok. Örnek siparişlerle deniyoruz.</p></details>
+    <details><summary>Menümü tek tek mi gireceğim?</summary><p>Hayır. Kategori, ürün ve fiyat listenizi Excel ya da CSV dosyasından yükleyebilirsiniz.</p></details>
+    <details><summary>Deneme bitince ne olur?</summary><p>Abone olmazsanız hesabınız salt okunur olur. Veriniz silinmez, abone olunca kaldığınız yerden devam edersiniz.</p></details>
+  </div>
+</section>
+
+<section class="basla" aria-labelledby="basla">
+  <img src="foto/fincan-1000.webp" srcset="foto/fincan-1000.webp 1000w, foto/fincan-2200.webp 2200w" sizes="100vw" width="2200" height="1381" loading="lazy" alt="Kafe tezgahında servise hazır iki latte">
+  <div class="yazi">
+    <h2 id="basla">14 gün ücretsiz deneyin</h2>
+    <p>Bütün modüller açıktır. Kart bilgisi istenmez.</p>
+    <a class="dug" href="https://app.roofpos.com/kayit">Ücretsiz hesap açın</a>
+  </div>
+</section>

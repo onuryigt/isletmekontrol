@@ -1,0 +1,4 @@
+.saatli th:first-child{width:14%}.saatli td{width:43%}.saatli tbody th{font-size:24px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.saatli td:last-child{color:var(--ikinci);padding-right:0}
+.ozet-yazi{margin-top:24px;max-width:560px}
+@media(max-width:699px){.saatli thead{display:none}.saatli tr{display:block;border-top:1px solid var(--cizgi);padding:18px 0}.saatli tr>*{display:block;width:auto!important;border:0!important;padding:0 0 6px}.saatli tr:last-child{border-bottom:1px solid var(--cizgi)}.saatli td:last-child::before{content:"Mutfakta: "}}
+@media(max-width:899px){.tasli .ikili .metin{margin-top:16px}}

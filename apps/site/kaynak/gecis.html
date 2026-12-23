@@ -1,0 +1,90 @@
+---
+baslik: Başka programdan geçiş | Roof POS
+aciklama: Kullandığınız kasa programından Roof POS’a geçerken neler taşınır, neler taşınmaz ve bir haftalık geçiş nasıl planlanır.
+---
+<section class="acilis">
+  <div class="kap">
+    <h1>Kasa programınızı servisi durdurmadan değiştirin</h1>
+    <div class="soz">
+      <p>Menünüzü dosyayla taşırsınız, birkaç gün iki programı yan yana kullanırsınız. Eski programı kapatacağınız akşamı siz seçersiniz.</p>
+      <p class="eylem">{{kayit}}<a class="bag" href="#hafta">Bir haftalık plan</a></p>
+    </div>
+  </div>
+  {{resim tezgah | Kafede ahşap tezgâhın üstünde açık kasa ekranı | 100vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="hafta">
+  <div class="ikili">
+    <h2 id="hafta">Örnek bir geçiş haftası</h2>
+    <p>Tek şubeli bir kafe için. Hafta sonu yoğunluğu bitmeden geçmeyin, sakin bir güne denk getirin.</p>
+  </div>
+  <table class="tablo plan sahne">
+    <thead><tr><th scope="col">Gün</th><th scope="col">Eski programda</th><th scope="col">Roof POS’ta</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Pazartesi</th><td>Satış sürüyor. Ürün ve fiyat listesini Excel olarak indirin.</td><td>Hesabı açın, listeyi yükleyin, boy ve seçenekleri ekleyin.</td></tr>
+      <tr><th scope="row">Salı</th><td>Satış sürüyor.</td><td>Masaları çizin, ekibi davet edin, tableti ve garson telefonlarını eşleyin.</td></tr>
+      <tr><th scope="row">Çarşamba</th><td>Satış sürüyor.</td><td>Yazıcıyı bağlayın. Kapanıştan sonra ekiple beş deneme siparişi girin, birini bölün, birini iade edin.</td></tr>
+      <tr><th scope="row">Perşembe</th><td>Akşam servisi burada.</td><td>Öğlen tek bölümde, örneğin terasta kullanın. Ekip sorularını o gün sorsun.</td></tr>
+      <tr><th scope="row">Pazartesi akşamı</th><td>Açık hesapları kapatın, kasayı sayın, raporları indirip saklayın.</td><td>Hazır bekler.</td></tr>
+      <tr><th scope="row">Salı sabahı</th><td>Yalnız eski kayıtlara bakmak için açılır.</td><td>Çekmecedeki parayı açılış tutarı olarak yazın, günü buradan başlatın.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="kap pay" aria-labelledby="menu-t">
+  <h2 id="menu-t">Menüyü taşımak</h2>
+  <div class="akis-yan ters-akis">
+    <div class="yapis">{{ekran menu | Yüklenen ürünler panelde, fiyatları ve satış durumlarıyla | (max-width:899px) 100vw, 53vw}}</div>
+    <ol class="akis">
+      <li><h3>Listeyi eski programdan alın</h3><p>Ürün ya da fiyat raporunu Excel olarak indirin. Veremiyorsa yazıcı çıktısından örnek dosyaya geçirin.</p></li>
+      <li><h3>Başlıkları düzeltin</h3><p>Kategori, Ürün ve Fiyat sütunları olmalı. Barkod, KDV ve birim varsa onlar da gelir.</p></li>
+      <li><h3>Artık satmadıklarınızı silin</h3><p>Üç yıldır menüde olmayan tatlıyı taşımayın. Geçiş, listeyi temizlemek için iyi bir gün.</p></li>
+      <li><h3>Yükleyip göz gezdirin</h3><p>Hatalı satırlar nedeniyle birlikte ayrılır. En çok satan yirmi ürünün fiyatını basılı menünüzle karşılaştırın.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="tasli" aria-labelledby="ne"><div class="kap">
+  <h2 id="ne">Neler gelir, neler gelmez</h2>
+  <div class="karsi sahne">
+    <div><h3>Dosyayla gelir</h3><ul class="duz-liste"><li>Kategoriler, ürünler, fiyatlar, KDV oranları</li><li>Barkodlar ve kısa kodlar</li><li>Eski kasanın satış fişleri, dosya verebiliyorsa</li><li>Elinizdeki e-faturaların kalemleri, XML dosyasından</li></ul></div>
+    <div><h3>Gelmez, planlayın</h3><ul class="duz-liste"><li>Açık adisyonlar. Eski programda kapatılır</li><li>Eski programın hazır raporları. Excel olarak indirip saklayın</li><li>Boy ve ek seçenekleri. Panelde yeniden kurulur</li><li>Personelin eski şifreleri. Herkes yeni PIN’ini alır</li><li>Müşterilerin biriken puanları. Programı kapatmadan kullandırın ya da listesini alın</li></ul></div>
+  </div>
+</div></section>
+
+<section class="yanyana ters kap" aria-labelledby="eski">
+  <div class="yazi">
+    <h2 id="eski">Geçen yılın satışları da raporda dursun</h2>
+    <p>Eski kasadan satış raporunu Excel ya da CSV olarak alıp yüklersiniz. Fiş numarası, tarih, tutar ve ödeme sütunlarını bir kez eşlersiniz.</p>
+    <p>Uzun dönemi aylara bölerek yükleyin. Yüklemeden önce kaç yeni fiş geleceği yazar. Yükledikten sonra ayın toplamını eski programın raporuyla karşılaştırın.</p>
+    <p>Bunun için Satış ve kasa modülü yeterli. Eski kasayı bir şubede kullanmaya devam edecekseniz <a href="baglantilar.html">bağlantılar sayfasına</a> bakın.</p>
+  </div>
+  {{ekran satis-rapor | Otuz günlük satışlarda yoğun saatler, garsonlar ve kategoriler | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="hazirlik">
+  <div class="g57">
+    <h2 id="hazirlik">Son akşamdan önce</h2>
+    <ul class="satirlar liste">
+      <li><h3>Eski sözleşmeniz</h3><p>Bitiş tarihine ve kayıtlarınızı ne kadar süre açık tutacaklarına bakın.</p></li>
+      <li><h3>Yazarkasa</h3><p>Eski program yazarkasaya bağlıysa bu bağlantı burada henüz yok. Tutarı cihaza elle girersiniz, ekibe bunu önceden gösterin.</p></li>
+      <li><h3>Yemek platformları</h3><p>Siparişler eski kasaya kendiliğinden düşüyorsa platformun kendi ekranını hazır edin. Roof POS’ta bu bağlantı henüz canlı değil.</p></li>
+      <li><h3>QR menü</h3><p>Masadaki kodlar eski adrese gider. Yeni kodları geçiş gününden önce bastırın.</p></li>
+      <li><h3>Muhasebeciniz</h3><p>Değişim tarihini söyleyin. Ayın ortasında geçerseniz o ayın bir kısmı eski programdan alınır.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Geçiş soruları</h2>
+  <div>
+    <details><summary>Menüyü benim yerime taşır mısınız?</summary><p>Dosyayı siz yüklersiniz. Satırlar hata verirse panelden kurulum talebi açın, dosyanızdaki sorunu birlikte bulalım.</p></details>
+    <details><summary>İki programı aynı anda kullanmak karışıklık yapmaz mı?</summary><p>Aynı masayı iki yere girerseniz yapar. Bu yüzden bölüm bölüm ayırın: teras yenide, salon eskide. Akşam iki kasayı ayrı sayın.</p></details>
+    <details><summary>Mevcut tabletim ve yazıcım kalabilir mi?</summary><p>Tablet büyük olasılıkla kalır, tarayıcısının güncel olması yeterli. Yazıcıyı deneme süresinde bağlayıp görün. <a href="cihazlar.html">Cihazlar</a></p></details>
+    <details><summary>Vazgeçersem verilerim kalır mı?</summary><p>Deneme bitince hesabınız silinmez, salt okunur olur. Kart bilgisi vermediğiniz için ücret de alınmaz. Menünüzü ve raporlarınızı deneme bitmeden Excel olarak indirin.</p></details>
+  </div>
+</section>
+
+{{ilgili | İlgili sayfalar | kurulum cihazlar baglantilar odeme-gun-sonu}}
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Menünüzü bugün yükleyip bakın</h2><p>Eski programınız çalışmaya devam ederken deneyebilirsiniz.</p></div><p class="eylem">{{kayit}}{{ornek}}</p></section>

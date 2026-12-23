@@ -1,0 +1,18 @@
+.adimlar{margin-top:32px}
+.adimlar>li>span{font-size:clamp(28px,2.7vw,42px);letter-spacing:-.03em;line-height:1.1}
+.adimlar>li{grid-template-columns:minmax(0,1fr) minmax(0,5fr) minmax(0,6fr)}
+.hepsi-bas .lead{max-width:560px}
+.altta{margin-top:28px}
+.pay .eylem{margin-top:24px}
+.tum{grid-column:2;margin-top:20px}
+@media(min-width:700px){.dosya th:nth-child(-n+3){font-weight:500;color:var(--ink)}}
+@media(max-width:1099px){.adimlar>li{grid-template-columns:56px minmax(0,1fr)}}
+@media(max-width:899px){.tum{grid-column:1}}
+@media(max-width:699px){
+  .adimlar>li{grid-template-columns:36px minmax(0,1fr)}
+  .adimlar>li>picture,.adimlar>li>img{grid-column:1/-1;margin-top:12px}
+  .adimlar>li>picture img{max-height:420px;object-fit:cover;object-position:0 0}
+  .dosya{min-width:640px}
+}
+.altyazi{max-width:none}.hepsi-bas{align-items:start}
+@media(max-width:899px){.hepsi-bas .lead{margin-top:16px}.tasli .ikili>p{margin-top:16px}}
