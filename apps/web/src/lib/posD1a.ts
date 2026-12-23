@@ -132,6 +132,12 @@ export function defaultFilter(now = new Date(), timeZone?: string): ReceiptFilte
   return { from: today, to: today, table: '', staff: '', method: '', status: '', number: '', offline: '', amount: '', amountTo: '', marks: [], page: 1 };
 }
 
+/** Son satışlardan geçmişe geçince: son 30 gün. Aranan satış bugünün değildir. */
+export function searchFilter(now = new Date(), timeZone?: string): ReceiptFilter {
+  const f = defaultFilter(now, timeZone);
+  return { ...f, from: shiftDay(f.to, -29) };
+}
+
 /** Adresten süzgeç (geçersiz değerler varsayılana düşer). */
 export function filterFromSearch(search: string, now = new Date(), timeZone?: string): ReceiptFilter {
   const p = new URLSearchParams(search);

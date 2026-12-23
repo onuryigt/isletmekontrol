@@ -363,6 +363,8 @@ describe('önceki adisyonlar (D1-2)', () => {
     const dlg = await screen.findByRole('dialog', { name: 'Önceki adisyonlar' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Son satışlar' })).not.toBeInTheDocument());
     const last = () => api.find('GET', '/pos/receipts').at(-1)!.query;
+    // Aranan satış eski olabilir: geçmiş yalnız bugünle açılmaz.
+    await waitFor(() => expect(Date.parse(last().get('to')!) - Date.parse(last().get('from')!)).toBe(29 * 86_400_000));
 
     fireEvent.change(within(dlg).getByLabelText('Tutar'), { target: { value: '250,00' } });
     await waitFor(() => expect([last().get('amountMin'), last().get('amountMax')]).toEqual(['25000', '25000']));
