@@ -24,6 +24,18 @@ export const dayExpired = (site: FinBranch, day: string, now: Date) => now >= da
 export const tillLimit = (site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>) =>
   s.coversUntil ?? dayLimit(site, dayOf(s.businessDate));
 
+/**
+ * Bu aralıkta süresi dolduktan sonra da açık duran kasalar. Süre dolunca yapılan
+ * kurye devri o kasanın sayımına girer; raporda da takvim gününe değil kasanın gününe aittir.
+ */
+export async function lateTills(tx: Tx, site: FinBranch, from: Date, to: Date): Promise<{ openedAt: Date; closedAt: Date | null; limit: Date }[]> {
+  const tills = await tx.posDrawerSession.findMany({
+    where: { branchId: site.id, openedAt: { lt: to }, OR: [{ closedAt: null }, { closedAt: { gte: from }, coversUntil: { not: null } }] },
+    select: { businessDate: true, openedAt: true, closedAt: true, coversUntil: true },
+  });
+  return tills.map(s => ({ openedAt: s.openedAt, closedAt: s.closedAt, limit: tillLimit(site, s) })).filter(s => !s.closedAt || s.closedAt > s.limit);
+}
+
 /** Kasanın nakit alıp alamadığı ve süresi; ekrana ve hata yanıtına aynı alanlar gider. */
 export function tillState(site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>, now: Date) {
   const acceptsUntil = tillLimit(site, s);

@@ -228,6 +228,34 @@ describe('süresi dolan kasada kurye nakdi', () => {
     });
   });
 
+  it('süresi dolan kasaya devredilen nakit raporda o kasanın gününde görünür, yeni güne eklenmez', async () => {
+    const handed = async (t: Terminal) => {
+      const { totals, rows } = (await t.get('/pos/reports/x?scope=branch').expect(200)).body.couriers;
+      expect(rows[0]).toMatchObject({ cash: totals.cash, cashOnHand: totals.cashOnHand, cashHandedOver: totals.cashHandedOver });
+      return [totals.cash, totals.cashOnHand, totals.cashHandedOver];
+    };
+    const shift = await open(a.membershipId);
+    await act(await road(shift), 'deliver');
+    const id = await road(shift);
+    await expire();
+    expect(await handed(a.t)).toEqual([10_000, 10_000, 0]);
+    await close(a.membershipId);
+    expect(await handed(a.t)).toEqual([10_000, 0, 10_000]);
+    await end(a.t, 10_000);
+
+    const t = await login();
+    await start(t);
+    await act(id, 'deliver', {}, 201, t);
+    expect(await handed(t)).toEqual([10_000, 10_000, 0]);
+    await close(a.membershipId, 201, t);
+    expect(await handed(t)).toEqual([10_000, 0, 10_000]);
+    // Kapanan kasanın günü panelde de kendi devrini gösterir.
+    const [first] = (await db.query(`SELECT id, business_date::text AS day FROM pos_drawer_sessions WHERE branch_id=$1 ORDER BY business_date`, [a.branchId])).rows;
+    expect(first.day).toBe(day(3));
+    const past = (await a.api.get(`/pos-admin/drawers/${a.branchId}?from=${day(3)}T00:00&to=${day(1)}T00:00`).expect(200)).body.stats.couriers;
+    expect(past.totals).toMatchObject({ cash: 10_000, cashHandedOver: 10_000 });
+  });
+
   it('nakdi olmayan kurye gün sonunu durdurmaz; vardiyası ve paketi yeni güne geçer', async () => {
     const shift = await open(a.membershipId);
     const id = await road(shift);
