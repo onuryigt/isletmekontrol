@@ -68,6 +68,14 @@ describe('HQ açılış betiği', () => {
     expect(await count('SELECT 1 FROM platform_hq_owner')).toBe(0);
   });
 
+  it('sunucunun topladığı iki yanıtı gerçek API de aynı verir', async () => {
+    for (const host of [hq, team]) for (const origin of [hq, team]) {
+      const res = await request(app.getHttpServer()).get('/health/ready').set('Host', host).set('Origin', 'https://' + origin);
+      const beklenen = answers()[`https://${host}/api/health/ready https://${origin}`];
+      expect([res.status, res.body]).toEqual([beklenen.durum, expect.objectContaining(JSON.parse(beklenen.metin))]);
+    }
+  });
+
   it('hesap, HQ ve parola tek seferde açılır; sahip girer ve doğrulayıcıyı kurar', async () => {
     const first = open();
     expect(first).toEqual({ hq: 'HQ_TEAM_ETKIN', baglanti: expect.stringMatching(/^https:\/\/hq\.roofpos\.com\/sifre-yenile#[\w-]+\.[\w-]+$/) });
