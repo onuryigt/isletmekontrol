@@ -25,15 +25,18 @@ import {
 } from '@mui/material';
 import { FormEvent, useState } from 'react';
 
-import type { CreatedInvitation, Invitation, Member, ResentInvitation, Role, Unit } from '../../api/types';
+import type { CreatedInvitation, Invitation, Member, PersonRights, ResentInvitation, Role, Unit } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
+import { POS_PIN_STATUS_INVALIDATE } from '../../lib/posD1b';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
-import { useAccess } from '../../lib/session';
+import { useAccess, useSession } from '../../lib/session';
+import { pinRemovedText, retryIfBusy } from '../../lib/pinBusy';
+import { OpenWork, useDepartureCheck } from './person/OpenWork';
 import { usePersonConflict } from './usePersonConflict';
 import { EditTillStaff } from './TillStaff';
-import { InvitePinField, invitePinInvalid, useInvitePinAllowed } from './pos/PosPinExtras';
+import { InvitePinField, invitePinInvalid, useInvitePin } from './pos/PosPinExtras';
 import { dateFormat, t } from '../../i18n';
 import { rich, slot } from './richText';
 
@@ -134,14 +137,16 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
   const [copied, setCopied] = useState(false);
   // D1b: isteğe bağlı satış ekranı PIN'i.
   const [posPin, setPosPin] = useState('');
-  const pinAllowed = useInvitePinAllowed(choosable.find((r) => r.id === roleId));
+  const pinMode = useInvitePin(choosable.find((r) => r.id === roleId));
+  const pinAllowed = pinMode === 'field';
   const invite = useAccountMutation<void, CreatedInvitation>((api) => api.post('/invitations', { email: email.trim(), roleId, units, ...(pinAllowed && posPin ? { posPin } : {}) }), ['invitations']);
   const accountScope = access?.permissions.MEMBER_MANAGE === 'ACCOUNT';
   const unitsMissing = !accountScope && units.length === 0;
 
+  const send = () => invite.mutate(undefined, { onSuccess: setCreated });
   function submit(e: FormEvent) {
     e.preventDefault();
-    invite.mutate(undefined, { onSuccess: setCreated });
+    send();
   }
 
   if (created) {
@@ -194,7 +199,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Kişi davet et')}</DialogTitle>
         <DialogContent>
-          <ErrorAlert error={invite.error} />
+          <ErrorAlert error={invite.error} onRetry={retryIfBusy(invite.error, send)} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField label={t('E-posta')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
             <TextField select label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} helperText={choosable.find((r) => r.id === roleId)?.description ?? undefined}>
@@ -213,6 +218,11 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
               error={unitsMissing && invite.isError}
             />
             {pinAllowed && <InvitePinField value={posPin} onChange={setPosPin} />}
+            {pinMode === 'own' && (
+              <Typography variant="body2" color="text.secondary">
+                {t("Bu roldeki kişi satış ekranı PIN'ini kendisi belirler (Hesabım sayfasından).")}
+              </Typography>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -226,14 +236,16 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
   );
 }
 
-export function MemberDialog({ member: initial, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
+/** `changeRole` false ise yalnız etkin/pasif durumu değişir: rol ve birimler gösterilmez. */
+export function MemberDialog({ member: initial, roles, changeRole, onClose }: { member: Member; roles: Role[]; changeRole?: PersonRights['changeRole']; onClose(): void }) {
   const [member] = useState(initial);
   if (member.loginType === 'TILL') return <EditTillStaff member={member} onClose={onClose} />;
-  return <PanelMemberDialog member={member} roles={roles} onClose={onClose} />;
+  return <PanelMemberDialog member={member} roles={roles} changeRole={changeRole} onClose={onClose} />;
 }
 
-function PanelMemberDialog({ member, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
+function PanelMemberDialog({ member, roles, changeRole = true, onClose }: { member: Member; roles: Role[]; changeRole?: boolean; onClose(): void }) {
   const { data: access } = useAccess();
+  const { user } = useSession();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const [roleId, setRoleId] = useState(member.role.id);
@@ -243,7 +255,7 @@ function PanelMemberDialog({ member, roles, onClose }: { member: Member; roles: 
   const changedUnits = !fixed && JSON.stringify(keys(units)) !== JSON.stringify(keys(member.units));
   const [active, setActive] = useState(member.status === 'ACTIVE');
   const choosable = roles.filter((r) => !r.isOwner || access?.role.isOwner);
-  const save = useAccountMutation<void>(
+  const save = useAccountMutation<void, { pinRemoved?: boolean } | undefined>(
     (api) =>
       api.patch(`/members/${member.id}`, {
         expectedVersion: member.version,
@@ -251,36 +263,59 @@ function PanelMemberDialog({ member, roles, onClose }: { member: Member; roles: 
         units: !changedUnits ? undefined : units.map((u) => (u.branchId ? { branchId: u.branchId } : { businessId: u.businessId })),
         status: active === (member.status === 'ACTIVE') ? undefined : active ? 'ACTIVE' : 'DISABLED',
       }),
-    ['members', 'personnel-people', 'personnel-card'],
+    ['members', 'personnel-people', 'personnel-card', ...POS_PIN_STATUS_INVALIDATE],
   );
+  const submit = () => save.mutate(undefined, { onSuccess: (r) => !r?.pinRemoved && onClose() });
+  const disabling = member.status === 'ACTIVE' && !active && member.user.id !== user?.id;
+  const check = useDepartureCheck(member.id, disabling);
 
   const stale = usePersonConflict(save.error);
   const changed = changedUnits || roleId !== member.role.id || active !== (member.status === 'ACTIVE');
+  if (save.data?.pinRemoved) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+        <DialogTitle>{member.user.fullName}</DialogTitle>
+        <DialogContent>
+          <Alert severity="info">{pinRemovedText(member.user.fullName)}</Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={onClose} sx={{ minHeight: 48 }}>
+            {t('Tamam')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{member.user.fullName}</DialogTitle>
       <DialogContent>
-        <ErrorAlert error={save.error} />
+        <ErrorAlert error={save.error} onRetry={retryIfBusy(save.error, submit)} />
         <Box sx={{ pt: 1 }}>
           <Stack spacing={2}>
-            <TextField select label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} disabled={choosable.length === 0}>
-              {(choosable.some((r) => r.id === member.role.id) ? choosable : [...choosable, { ...member.role, description: null, templateKey: null, permissions: [] }]).map((r) => (
-                <MenuItem key={r.id} value={r.id}>
-                  {r.name}
-                </MenuItem>
-              ))}
-            </TextField>
-            <UnitPicker readOnly={fixed} value={units} onChange={setUnits} businesses={businesses.data ?? []} branches={branches.data ?? []} />
+            {changeRole && (
+              <>
+                <TextField select label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} disabled={choosable.length === 0}>
+                  {(choosable.some((r) => r.id === member.role.id) ? choosable : [...choosable, { ...member.role, description: null, templateKey: null, permissions: [] }]).map((r) => (
+                    <MenuItem key={r.id} value={r.id}>
+                      {r.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <UnitPicker readOnly={fixed} value={units} onChange={setUnits} businesses={businesses.data ?? []} branches={branches.data ?? []} />
+              </>
+            )}
             <FormControlLabel
               control={<Switch checked={active} onChange={(e) => setActive(e.target.checked)} />}
               label={active ? t('Etkin: hesaba girebilir') : t('Pasif: hesaba giremez')}
             />
+            {disabling && <OpenWork check={check} busy={save.isPending} leaving={false} />}
           </Stack>
         </Box>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending || stale || !changed} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={save.isPending || stale || !changed} onClick={submit}>
           {t('Kaydet')}
         </Button>
       </DialogActions>

@@ -34,7 +34,7 @@ export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () =>
       sx={{ mb: 2, alignItems: 'center' }}
       action={
         retry && (
-          <Button color="inherit" size="small" onClick={retry} sx={{ fontWeight: 600 }}>
+          <Button color="inherit" size="small" onClick={retry} sx={{ fontWeight: 600, ...(onRetry && { minHeight: 48 }) }}>
             {t('Tekrar dene')}
           </Button>
         )

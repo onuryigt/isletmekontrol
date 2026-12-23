@@ -293,6 +293,8 @@ export interface PersonTabState {
 
 export interface PersonRights {
   manageAccount: boolean;
+  /** Rolü, birimleri ve kişiye özel izinleri. Eski sunucu göndermez. */
+  changeRole?: boolean;
   depart: boolean;
   fileView: boolean;
   fileManage: boolean;
@@ -526,7 +528,10 @@ export interface InvitationPreview {
 export interface PermissionDef {
   key: string;
   label: string;
+  /** İstek dilinde; yalnız gösterilir. */
   group: string;
+  /** Grubun dilden bağımsız adı. Eski sunucu göndermez. */
+  groupKey?: string;
   scopes: Scope[];
 }
 

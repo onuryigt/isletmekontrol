@@ -9,6 +9,7 @@ import { ProfileFields } from '../../components/personnel/ProfileFields';
 import { formFromProfile, profileFormError, profilePatch, type ProfileForm } from '../../lib/personnel';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
+import { retryIfBusy } from '../../lib/pinBusy';
 import { AuthShell } from './AuthShell';
 import { t, useLanguage } from '../../i18n';
 
@@ -27,6 +28,8 @@ export function AcceptInvitePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { api, token: session, user, login, logout, adoptToken, refreshMe, selectAccount } = useSession();
+  // Adres durumunda taşınır: oturum açılınca dil değişip sayfa yeniden kurulsa da uyarı kalır.
+  const pinRemoved = (location.state as { pinRemoved?: boolean } | null)?.pinRemoved === true;
   const inviteToken = readInviteToken(location.hash, location.search);
   const accountId = inviteToken.split('.')[0];
 
@@ -82,21 +85,24 @@ export function AcceptInvitePage() {
     }
   }
 
-  const acceptAsNew = (e: FormEvent) => {
-    e.preventDefault();
+  /** Yetkili bir role geçen kişinin, başkasının verdiği PIN'i kalkar; bunu görmeden ilerlemez. */
+  const leave = (res: { pinRemoved?: boolean } | undefined) =>
+    res?.pinRemoved ? navigate('/davet', { replace: true, state: { pinRemoved: true } }) : navigate('/', { replace: true });
+
+  const acceptAsNew = () => {
     void run(async () => {
-      const res = await api.post<{ accessToken: string }>('/invitations/accept', { token: inviteToken, fullName: fullName.trim(), password, ...consentBody(consent), ...profileBody() }, { account: false });
+      const res = await api.post<{ accessToken: string; pinRemoved?: boolean }>('/invitations/accept', { token: inviteToken, fullName: fullName.trim(), password, ...consentBody(consent), ...profileBody() }, { account: false });
       await adoptToken(res.accessToken, accountId);
-      navigate('/', { replace: true });
+      leave(res);
     });
   };
 
   const acceptAsMe = () =>
     void run(async () => {
-      await api.post('/invitations/accept', { token: inviteToken, ...profileBody() }, { account: false });
+      const res = await api.post<{ pinRemoved?: boolean }>('/invitations/accept', { token: inviteToken, ...profileBody() }, { account: false });
       await refreshMe();
       selectAccount(accountId);
-      navigate('/', { replace: true });
+      leave(res);
     });
 
   const loginThenStay = (e: FormEvent) => {
@@ -108,6 +114,18 @@ export function AcceptInvitePage() {
     });
   };
 
+  if (pinRemoved) {
+    return (
+      <AuthShell title={t('Ekibe katıldınız')}>
+        <Stack spacing={2}>
+          <Alert severity="info">{t("Satış ekranı PIN'iniz kaldırıldı. Satış ekranına girmek için Hesabım sayfasından yeni PIN'inizi belirleyin.")}</Alert>
+          <Button variant="contained" size="large" fullWidth sx={{ minHeight: 48 }} onClick={() => navigate('/', { replace: true })}>
+            {t('Devam et')}
+          </Button>
+        </Stack>
+      </AuthShell>
+    );
+  }
   if (!inviteToken) {
     return (
       <AuthShell title={t('Davet bağlantısı eksik')}>
@@ -137,7 +155,7 @@ export function AcceptInvitePage() {
     return (
       <AuthShell title={t('Daveti kabul edin')} wide={withProfile}>
         {intro}
-        <ErrorAlert error={error} />
+        <ErrorAlert error={error} onRetry={retryIfBusy(error, acceptAsMe)} />
         {sameEmail ? (
           <Stack spacing={2}>
             {profileSection}
@@ -180,8 +198,14 @@ export function AcceptInvitePage() {
   return (
     <AuthShell title={t('Ekibe katılın')} wide={withProfile}>
       {intro}
-      <form onSubmit={acceptAsNew} noValidate>
-        <ErrorAlert error={error} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          acceptAsNew();
+        }}
+        noValidate
+      >
+        <ErrorAlert error={error} onRetry={retryIfBusy(error, acceptAsNew)} />
         <Stack spacing={2}>
           <TextField label={t('Ad soyad')} autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
           <TextField

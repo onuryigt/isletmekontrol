@@ -25,10 +25,14 @@ export function sensitiveOf(role: Pick<Role, 'isOwner' | 'permissions'>): string
 
 export const SCOPE_SHORT: Record<Scope, string> = { ACCOUNT: tx('Hesap'), BUSINESS: tx('İşletme'), BRANCH: tx('Şube'), OWN: tx('Kendisi') };
 
+/** Gruplama ve karşılaştırma bununla yapılır; `group` istek dilindedir. Eski sunucuda `group` hep Türkçedir. */
+export const groupKeyOf = (def: Pick<PermissionDef, 'group' | 'groupKey'>): string => def.groupKey || def.group;
+
 export interface MatrixRow {
   key: string;
   label: string;
   group: string;
+  groupKey: string;
   cells: (Scope | null)[];
   /** Roller arasında fark var mı (sahip sütunu hariç). */
   differs: boolean;
@@ -39,7 +43,7 @@ export function permissionMatrix(roles: Role[], catalog: PermissionDef[]): Matri
   return catalog.map((def) => {
     const cells = roles.map((r) => (r.isOwner ? def.scopes[0] ?? null : (r.permissions.find((p) => p.permission === def.key)?.scope ?? null)));
     const others = cells.filter((_, i) => !roles[i].isOwner);
-    return { key: def.key, label: def.label, group: def.group, cells, differs: new Set(others).size > 1 };
+    return { key: def.key, label: def.label, group: def.group, groupKey: groupKeyOf(def), cells, differs: new Set(others).size > 1 };
   });
 }
 
@@ -165,8 +169,8 @@ export const posSubgroupOf = (key: string): PosSubgroup => POS_SUBGROUP_OF[key] 
  * Grubun izinlerini alt başlıklara ayırır. Yalnız satış ekranı grubu alt
  * başlık alır; diğer gruplar tek parça (başlıksız) döner. Boş alt başlık atlanır.
  */
-export function subgroupsOf(group: string, defs: PermissionDef[]): { title: PosSubgroup | null; defs: PermissionDef[] }[] {
-  if (group !== POS_PERMISSION_GROUP) return [{ title: null, defs }];
+export function subgroupsOf(groupKey: string, defs: PermissionDef[]): { title: PosSubgroup | null; defs: PermissionDef[] }[] {
+  if (groupKey !== POS_PERMISSION_GROUP) return [{ title: null, defs }];
   const order: PosSubgroup[] = [...POS_SUBGROUPS, tx('Diğer')];
   return order.map((title) => ({ title, defs: defs.filter((d) => posSubgroupOf(d.key) === title) })).filter((g) => g.defs.length > 0);
 }
