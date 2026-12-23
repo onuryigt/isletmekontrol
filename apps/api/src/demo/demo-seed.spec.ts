@@ -1,4 +1,5 @@
-import { MENU } from './demo-data';
+import { DEFAULT_METHODS } from '../pos/payment-methods.service';
+import { MENU, PAYMENT_LABELS } from './demo-data';
 import { demoInternals } from './demo-seed';
 
 describe('Demo mesai çıkışı', () => {
@@ -15,6 +16,13 @@ describe('Demo mesai çıkışı', () => {
     const now = Date.parse('2026-12-14T19:22:00+03:00');
     expect(demoClockOut(endAt, 22, now)).toEqual(new Date('2026-12-14T16:22:00Z'));
     expect(demoClockOut(endAt, -4, now)).toEqual(new Date('2026-12-14T15:56:00Z'));
+  });
+});
+
+describe('Demo ödeme adları', () => {
+  it('nakit ve kart, satış ekranının hazır yöntemleriyle aynı addadır; raporda iki satır olmaz', () => {
+    const name = (kind: string) => DEFAULT_METHODS.find((m) => m.kind === kind)?.name;
+    expect([PAYMENT_LABELS.cash, PAYMENT_LABELS.card]).toEqual([name('CASH'), name('CARD')]);
   });
 });
 

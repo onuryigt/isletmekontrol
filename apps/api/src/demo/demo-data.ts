@@ -118,5 +118,5 @@ export const HOUR_WEIGHTS = [6, 9, 8, 6, 9, 10, 7, 5, 5, 6, 8, 9, 8, 6, 3];
 /** Haftanın günü çarpanı (getUTCDay sırası: pazar = 0). */
 export const WEEKDAY_FACTOR = [1.25, 0.85, 0.9, 0.95, 1.0, 1.15, 1.35];
 
-/** Kasadaki ödeme adları: eşleme ekranında gerçekçi görünsün. */
-export const PAYMENT_LABELS = { cash: 'Nakit', card: 'Kredi Kartı', meal: 'Multinet' };
+/** Kasadaki ödeme adları: eşleme ekranında gerçekçi görünsün. Satış ekranının hazır yöntemleriyle aynı yazılır. */
+export const PAYMENT_LABELS = { cash: 'Nakit', card: 'Kredi kartı', meal: 'Multinet' };
