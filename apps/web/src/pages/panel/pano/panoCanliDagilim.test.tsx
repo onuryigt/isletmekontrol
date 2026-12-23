@@ -1,8 +1,6 @@
 /**
- * KIRMIZI: ürün hatası, düzelince panoBreakdowns.test.tsx'e taşınacak.
- * Rozet "Canlı · 5 dakikada bir tazelenir" der; kanal, ödeme, en çok satan ve
- * açık adisyon kartları ('sales-report' sorgusu) PANO_QUERY_NAMES'te olmadığı için
- * tıklamada, canlı olayda ve 5 dakikada bir tazelenmez.
+ * Canlı rozet tıklanınca ve canlı olay gelince kanal, ödeme, en çok satan ve açık
+ * adisyon kartları ('sales-report' sorgusu) da tazelenir.
  */
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
