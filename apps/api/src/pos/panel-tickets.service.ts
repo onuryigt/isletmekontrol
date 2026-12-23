@@ -30,6 +30,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { currentRequestMeta } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
@@ -221,6 +222,7 @@ export class PosPanelTicketsService {
       select: { name: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } },
     });
     if (!branch) throw new NotFoundException('Şube bulunamadı.');
+    currentRequestMeta().branchId = t.branchId;
     return {
       accountId: access.accountId,
       businessId: t.businessId,
