@@ -154,14 +154,15 @@ describe('POS-5 ödenmez', () => {
 
     it('eski sürümde bütün kaleme oranla yazılmış ödenmez, adisyon yeniden işlenince doğru satışa döner', async () => {
       let t = await k.ticketWith(k.M(), [[k.items.kebap, 1], [k.items.tatli, 1]]);
-      t = await unpaid(t, 30_000);
+      t = await unpaid(t, 36_000);
       t = await add(t, k.items.cay, 1);
-      t = await unpaid(t, 10_000);
+      t = await unpaid(t, 5_000);
       const second = t.payments.filter((p: any) => p.kind === 'UNPAID')[1].id;
-      const old = [['Kebap', 7_143], ['Tatlı', 2_381], ['Çay', 476]].map(([name, amount]) => ({ lineId: t.lines.find((l: any) => l.name === name).id, name, amount }));
+      // 27.000 + 3.571 ve 9.000 + 1.191: iki kalemde de paylar kalemin netini aşar.
+      const old = [['Kebap', 3_571], ['Tatlı', 1_191], ['Çay', 238]].map(([name, amount]) => ({ lineId: t.lines.find((l: any) => l.name === name).id, name, amount }));
       await k.db.query(`UPDATE pos_ticket_payments SET allocation = $2 WHERE id = $1`, [second, JSON.stringify(old)]);
       t = await pay(t, { paymentMethodId: k.methods.cash.id });
-      await check(t, 2_000);
+      await check(t, 1_000);
     });
   });
 });
