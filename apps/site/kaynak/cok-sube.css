@@ -1,0 +1,11 @@
+.oku{margin-top:clamp(32px,3.6vw,56px)}
+.oku h2{font-size:clamp(28px,2.7vw,42px)}
+.acilis .kap.oku,.acilis .kap+.kap{padding-block:0}
+.acilis .kap:nth-child(2){display:block}
+.acilis .kap.oku{align-items:start}
+.dortlu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px clamp(24px,2.6vw,44px)}
+.dortlu>li{border-top:1px solid var(--ink);padding-top:18px}
+@media(max-width:1099px){.dortlu{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:899px){.oku p,.tasli .ikili p{margin-top:16px}}
+@media(max-width:699px){.dortlu{grid-template-columns:minmax(0,1fr)}.tablo th,.tablo td{padding-right:8px}.tablo td.say+td.say,.tablo th.say+th.say{padding-left:8px}}
+.g57>.tablo{align-self:start}

@@ -8,7 +8,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
 import type { MemoryMailSender as Memory } from '../src/mail/mail';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, pauseOtherReportSubscriptions, signup, SignedUp, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const istDay = (offset: number) => new Date(Date.now() + 3 * 3_600_000 - offset * DAY).toISOString().slice(0, 10);
@@ -232,6 +232,7 @@ describe('rapor3: rapor dosyaları ve e-posta abonelikleri', () => {
       const { ReportDeliveryScheduler } = await import('../src/report-delivery/report-delivery.scheduler');
       const sub = (await api(A).get('/report-subscriptions').expect(200)).body.find((s: { id: string }) => s.id === subId);
       const at = new Date(new Date(sub.nextRunAt).getTime() + 60_000);
+      await pauseOtherReportSubscriptions(A.accountId);
       const before = mail.sent.length;
       await app.get(ReportDeliveryScheduler).tick(at);
       expect(mail.sent.length - before).toBe(2);

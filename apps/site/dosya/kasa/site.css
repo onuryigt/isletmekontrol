@@ -1,0 +1,28 @@
+/* Örnek kasanın tanıtım sitesindeki eki. Dokunulmadan önce sayfa kayar, kasanın içi kaymaz. */
+html,body,#menu,#sonuclar,#kalemler,#satirlar{overscroll-behavior:auto}
+.uyku :is(#menu,#satirlar,#plan,#kat,.ray,#fisler,.gsSol,.gsSag,.kalemListe){overflow:hidden}
+.ray img.marka{height:23px;width:max-content;margin:21px 0 20px 10px;align-self:flex-start}
+.ust img.marka{height:22px;width:auto}
+/* sayfaya gömülü mutfak ve gün sonu tek başına durur, geri oku yoktur */
+.tek .don{pointer-events:none;padding-left:16px}
+.tek .don .ik{display:none}
+.fis.geldi{outline:4px solid var(--safran);outline-offset:-1px}
+.masa .durum{letter-spacing:-.02em;gap:4px}
+@media (max-width:420px){.tek .tepe .dilim button{font-size:15px;letter-spacing:-.01em}.tek .tepe .dilim button b{margin-left:3px}}
+@media (max-width:360px){
+  .telefon.odemede .girisler,.telefon.odemede .odeme{padding-left:10px;padding-right:10px;gap:4px}
+  .telefon.odemede .hesap{padding:0 10px 4px}
+  .telefon .odeme :is(.duz,.grup)>*{min-width:0;padding-left:2px;padding-right:2px}
+  .telefon .odeme .duz button{font-size:14px}
+  .telefon.odemede .odeme .grup.nakit{grid-template-columns:minmax(0,1.8fr);grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  .telefon.odemede .odeme .grup>button{min-height:50px;font-size:15px}
+  .telefon.odemede .kalemBas{height:52px}.telefon.odemede .kalemBas small{display:none}
+  .telefon.odemede .kalem{min-height:48px}
+  .telefon .odeme:not(.bahsiste) .bahsis{display:none}
+  .telefon .masa small>span:not(.soz):last-child:not(:first-child){display:none}
+  .telefon .masa{padding:6px 6px}.telefon .masa .soz{font-size:11.5px}
+  .telefon .masa.bekler .durum{display:none}
+  .gsSag .tuslar button{min-height:40px}.gsSag .tuslar{gap:4px}
+  .kupurSatir{min-height:46px;grid-template-columns:62px 0 62px minmax(0,1fr)}.kupurSatir .carpi{visibility:hidden}.kupurSatir[data-v=bozuk]{grid-template-columns:86px 0 56px minmax(0,1fr)}
+  .kupurSatir>b{font-size:15px}
+}

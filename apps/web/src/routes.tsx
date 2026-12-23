@@ -21,6 +21,7 @@ import { REQUEST_READERS } from './lib/stockRequests';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
 import { roofShortcut } from './lib/roofShortcuts';
+import { TanitimSayfasi } from './lib/tanitimSitesi';
 import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
@@ -284,10 +285,13 @@ function RequireAccount({ children, manager }: { children: ReactNode; manager?: 
   return <CameraEntry>{children}</CameraEntry>;
 }
 
+/** roofpos.com'da yeni sitenin de karşılığı olan sayfalar (apps/site). */
+const TANITIM_YOLLARI = ['/', '/fiyatlar', '/ek-moduller', TERMS.path, PRIVACY_NOTICE.path, ...sitePaths];
+
 /** Ziyaretçiye tanıtım sayfası; oturum açmış kullanıcıya kendi ana ekranı. */
 function Root() {
   const { token } = useSession();
-  if (!token) return window.location.hostname === 'app.roofpos.com' ? <Navigate to="/giris" replace /> : <LandingPage />;
+  if (!token) return window.location.hostname === 'app.roofpos.com' ? <Navigate to="/giris" replace /> : <TanitimSayfasi yollar={TANITIM_YOLLARI}><LandingPage /></TanitimSayfasi>;
   return (
     <RequireAuth>
       <Home />
@@ -537,9 +541,9 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
-        {sitePaths.map(path => <Route key={path} path={path} element={<LandingPage key={path} page={path} />} />)}
-        <Route path="/ek-moduller" element={<PricingPage modulesOnly />} />
-        <Route path="/fiyatlar" element={<PricingPage />} />
+        {sitePaths.map(path => <Route key={path} path={path} element={<TanitimSayfasi yollar={TANITIM_YOLLARI}><LandingPage key={path} page={path} /></TanitimSayfasi>} />)}
+        <Route path="/ek-moduller" element={<TanitimSayfasi yollar={TANITIM_YOLLARI}><PricingPage modulesOnly /></TanitimSayfasi>} />
+        <Route path="/fiyatlar" element={<TanitimSayfasi yollar={TANITIM_YOLLARI}><PricingPage /></TanitimSayfasi>} />
         <Route path="/giris" element={<GuestOnly><LoginPage /></GuestOnly>} />
         <Route path="/kayit" element={<GuestOnly><SignupPage /></GuestOnly>} />
         <Route path="/sifremi-unuttum" element={<GuestOnly><ForgotPasswordPage /></GuestOnly>} />
@@ -549,8 +553,8 @@ export function AppRoutes() {
         <Route path="/itiraz/:token" element={<ItirazAnswerPage />} />
         <Route path="/eposta-dogrula" element={<VerifyEmailPage />} />
         <Route path="/eposta-degistir" element={<EmailChangeConfirmPage />} />
-        <Route path={TERMS.path} element={<LegalPage doc={TERMS} />} />
-        <Route path={PRIVACY_NOTICE.path} element={<LegalPage doc={PRIVACY_NOTICE} />} />
+        <Route path={TERMS.path} element={<TanitimSayfasi yollar={TANITIM_YOLLARI}><LegalPage doc={TERMS} /></TanitimSayfasi>} />
+        <Route path={PRIVACY_NOTICE.path} element={<TanitimSayfasi yollar={TANITIM_YOLLARI}><LegalPage doc={PRIVACY_NOTICE} /></TanitimSayfasi>} />
         <Route path="/hesaplar" element={<RequireAuth><PlatformOnlyCheck><AccountPickerPage /></PlatformOnlyCheck></RequireAuth>} />
         <Route path="/baglan/yapay-zeka" element={<OAuthConsentPage />} />
         <Route

@@ -52,7 +52,8 @@ export async function seedMappings(tx: Tx, accountId: string, sourceId: string, 
   if (!rows.length) return;
   await tx.$executeRaw(Prisma.sql`
     INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, category_id, payment_method, membership_id, auto, first_seen_at, last_seen_at, created_at, updated_at)
-    VALUES ${Prisma.join(rows)}
+    -- Sıra sabittir: aynı anda kapanan iki adisyon ortak ürünleri aynı sırayla kilitler (keşif de bu sırayı kullanır).
+    SELECT * FROM (VALUES ${Prisma.join(rows)}) v(id, account_id, source_id, kind, external_key) ORDER BY kind, external_key COLLATE "C"
     ON CONFLICT (source_id, kind, external_key) DO UPDATE SET
       category_id = CASE WHEN EXCLUDED.kind = 'PRODUCT' THEN EXCLUDED.category_id ELSE pos_mappings.category_id END,
       payment_method = CASE WHEN EXCLUDED.kind = 'PAYMENT' THEN EXCLUDED.payment_method ELSE pos_mappings.payment_method END,

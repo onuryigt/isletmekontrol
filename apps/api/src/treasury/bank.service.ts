@@ -47,6 +47,7 @@ import {
   MatchLineDto,
   UpdateBankAccountDto,
 } from './treasury.dto';
+import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
@@ -783,9 +784,10 @@ export class BankService {
       if (line.expenseId && line.expenseCreated) {
         if (!access.coversBranch('FINANCE_MANAGE', { id: bank.branchId, businessId: bank.businessId })) throw new ForbiddenException('Satırdan açılan gideri silmek için gider yönetme yetkisi gerekir.');
         // s-finans: satırdan açılan gider eşlemeyle birlikte silinir (kayıt kalır, raporlara girmez).
-        const exp = await tx.expense.findUnique({ where: { id: line.expenseId }, select: { businessId: true, businessDate: true, deletedAt: true, amount: true } });
+        const exp = await tx.expense.findUnique({ where: { id: line.expenseId }, select: { id: true, accountId: true, branchId: true, businessId: true, businessDate: true, deletedAt: true, amount: true, paymentMethod: true } });
         if (exp && !exp.deletedAt) {
           await assertPeriodOpen(tx, exp.businessId, dayOf(exp.businessDate));
+          if (exp.paymentMethod === 'CASH_REGISTER') await assertExpenseTillOpen(tx, exp);
           await tx.expense.update({ where: { id: line.expenseId }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: actor } });
           await audit(tx, access, { action: 'finance.expense_deleted', entityType: 'EXPENSE', entityId: line.expenseId, meta: { businessDate: dayOf(exp.businessDate), amount: exp.amount, reason: `Banka eşlemesi geri alındı: ${reason}` } });
           effect = 'Satırdan açılan gider silindi.';

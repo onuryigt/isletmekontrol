@@ -1,0 +1,7 @@
+.alt-yazi{margin-top:clamp(24px,2.6vw,40px)}
+.talep{margin-top:36px}
+.iki{margin:36px 0 clamp(40px,4.4vw,64px)}
+.iki p{margin-top:8px!important}
+.gelis td{white-space:nowrap}.gelis td:last-child{white-space:normal}
+.bas-dik>div{justify-content:center}
+@media(max-width:699px){.gelis th,.gelis td{padding-right:12px;white-space:normal}.gelis td:last-child{padding-right:0}}
