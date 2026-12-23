@@ -365,6 +365,10 @@ describe('D1a satış ekranı', () => {
     const put = (l: number[]) => T.put('/pos/daily-limits/' + id).send({ limits: l }).expect(200);
     const item = async () => (await T.get('/pos/menu/terminal').expect(200)).body.items.find((i: any) => i.id === id);
     await put(limits);
+    // Başka şubenin sınırı bu şubeye uygulanmaz.
+    const moda = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Sınır şubesi' }).expect(201)).body.id;
+    const panel = (await api(A).put(`/pos/menu/items/${id}/daily-limits`).send({ branchId: moda, limits: Array(7).fill(1) }).expect(200)).body.branches;
+    expect(panel.map((b: any) => [b.branchId, b.remaining])).toEqual(expect.arrayContaining([[moda, 1], [A.branchId, mine]]));
     expect(await item()).toMatchObject({ dailyLimits: limits, dailyRemaining: mine, soldOut: false });
     const t = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
     expect((await cmd(T, t, { type: 'ADD_ITEM', menuItemId: id, quantity: mine + 1 }, 400)).code).toBe('POS_ITEM_UNAVAILABLE');

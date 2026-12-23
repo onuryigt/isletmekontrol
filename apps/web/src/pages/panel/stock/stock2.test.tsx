@@ -326,6 +326,32 @@ describe('envanter sayımı', () => {
     expect(api.find('POST', '/stock/counts/c-1/entries').map((c) => c.body)).toEqual([add, add]);
   });
 
+  it('sayım kontrolü: önceki sayım, aradaki tüketim, fark ve sürekli eksik çıkan ürün görünür', async () => {
+    const cell = (over: object) => ({ warehouseId: WH_MAIN, counted: 9.2, expected: 9.5, diff: -0.3, previousCounted: 10, consumed: 2.5, ...over });
+    const { api } = renderApp(`/panel/stok/sayim/kontrol?sube=${BRANCH_ID}&gun=2026-12-12`, {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/counts/check': {
+          date: '2026-12-12', branchId: BRANCH_ID, branchName: 'Kadıköy', today: '2026-12-13', blind: false,
+          warehouses: [{ id: WH_MAIN, name: 'Ana depo', countId: 'c-1', status: 'APPROVED' }],
+          items: [
+            { productId: 'p-kahve', productName: 'Çekirdek', productCode: 'STK-1', categoryName: 'Kahve', unit: 'kg', cells: [cell({})], counted: 9.2, expected: 9.5, diff: -0.3, diffAmount: -21_000, errorRate: 3.2 },
+            { productId: 'p-un', productName: 'Un', productCode: 'STK-2', categoryName: 'Kuru gıda', unit: 'kg', cells: [cell({ counted: 4, expected: 4, diff: 0, previousCounted: null, consumed: null })], counted: 4, expected: 4, diff: 0, diffAmount: 0, errorRate: 0 },
+          ],
+          recurring: [{ productId: 'p-kahve', productName: 'Çekirdek', times: 3, total: -0.9, amount: -63_000 }],
+          total: { diffAmount: -21_000, products: 2, counted: 2 },
+        },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Sayım kontrolü' });
+    const cells = (name: RegExp) => within(within(table).getByRole('row', { name })).getAllByRole('cell').slice(1).map((c) => c.textContent);
+    expect(cells(/^Çekirdek/)).toEqual(['9,2Önceki 10 · tüketim 2,5', '9,2 kg', '9,5', '-0,3', '-₺210,00']);
+    expect(cells(/^Un/)[0]).toBe('4');
+    expect(screen.getByText(/sürekli eksik çıkan ürünler: Çekirdek \(3 kez, -₺630,00\)/)).toBeInTheDocument();
+    expect(Object.fromEntries(api.find('GET', '/stock/counts/check')[0].query)).toEqual({ branchId: BRANCH_ID, date: '2026-12-12' });
+  });
+
   it('ek kart önceki sayımı beklerken miktar girişi açık kalır, eski karta gidilebilir', async () => {
     renderApp('/panel/stok/sayim/c-1', {
       ...signedIn,
@@ -448,12 +474,13 @@ describe('depo transferi', () => {
 });
 
 describe('tüketim', () => {
-  it('hareket türüne göre tüketimi gösterir', async () => {
-    renderApp('/panel/stok/tuketim', {
+  it('hareket türüne göre tüketimi gösterir; Excel seçili kategoriyle iner', async () => {
+    const { api } = renderApp('/panel/stok/tuketim?kategori=c-sut', {
       ...signedIn,
       routes: {
         ...baseRoutes(stockAccess()),
-        'GET /stock/categories': { items: [] },
+        'GET /stock/categories': { items: [{ id: 'c-sut', name: 'Süt ürünleri', archived: false }] },
+        'GET /stock/consumption/export': 'dosya',
         'GET /stock/consumption': {
           from: '2026-12-01',
           to: '2026-12-13',
@@ -476,6 +503,11 @@ describe('tüketim', () => {
     expect(within(table).getByText('+24')).toBeInTheDocument();
     expect(within(table).getByText('-20')).toBeInTheDocument();
     expect(within(table).getByText('14')).toBeInTheDocument();
+    await waitFor(() => expect(api.find('GET', '/stock/consumption').at(-1)!.query.get('categoryId')).toBe('c-sut'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Excel' }));
+    await waitFor(() => expect(api.find('GET', '/stock/consumption/export')).toHaveLength(1));
+    const sent = api.find('GET', '/stock/consumption/export')[0].query;
+    expect([sent.get('format'), sent.get('categoryId'), sent.get('branchId')]).toEqual(['xlsx', 'c-sut', null]);
   });
 });
 

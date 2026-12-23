@@ -861,7 +861,11 @@ describe('stok 2', () => {
       expect(row(r, sutC)).toMatchObject({ recipe: 2, waste: 0, count: -0.1, actual: 1.9, recipeValue: 8_000, countValue: -400, deviation: -5, overThreshold: false });
       expect(r.total).toEqual({ recipeValue: 148_000, wasteValue: 35_000, countValue: 20_600, actualValue: 203_600, deviation: 13.9 });
       expect(r.periods).toEqual([expect.objectContaining({ period: D1, recipeValue: 148_000, wasteValue: 35_000, countValue: 20_600, actualValue: 203_600, deviation: 13.9 })]);
-      await c.put('/stock/sale-deduction/settings').send({ businessId: C.businessId, saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: D3, usageDeviationAlert: 16 }).expect(200);
+      const setLimit = (usageDeviationAlert: number) => c.put('/stock/sale-deduction/settings').send({ businessId: C.businessId, saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: D3, usageDeviationAlert }).expect(200);
+      // Eşiğe eşit sapma da, eksi yönde sapma da işaretlenir.
+      await setLimit(5);
+      expect(row(await usage(), sutC)).toMatchObject({ deviation: -5, overThreshold: true });
+      await setLimit(16);
       const loose = await usage();
       expect(loose.threshold).toBe(16);
       expect(row(loose, cekirdek)).toMatchObject({ deviation: 15, overThreshold: false });
@@ -938,7 +942,7 @@ describe('stok 2', () => {
 
     it('731 güne kadar açılır; daha uzun aralık 400 döner', async () => {
       for (const path of ['/stock/consumption', '/stock/usage', '/stock/consumption/export']) {
-        await c.get(path).query({ from: istDay(730), to: D0 }).expect(200);
+        await c.get(path).query({ from: istDay(731), to: D0 }).expect(200);
         expect((await c.get(path).query({ from: istDay(732), to: D0 }).expect(400)).body.message).toContain('731 gün');
       }
     });
