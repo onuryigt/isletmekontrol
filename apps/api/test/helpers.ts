@@ -109,6 +109,21 @@ export async function setBusinessModel(accountId: string, model: 'SINGLE' | 'MUL
 }
 
 /**
+ * Rapor zamanlayıcısı veritabanındaki bütün hesapları gezer; db testleri aynı
+ * veritabanını paylaşır. Zamanlayıcıyı elle çalıştıran test, önceki dosyalardan
+ * kalan abonelikleri kapatır ki yalnız kendi hesabının postasını görsün.
+ */
+export async function pauseOtherReportSubscriptions(accountId: string) {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query('UPDATE report_subscriptions SET active = false WHERE account_id <> $1 AND active', [accountId]);
+  } finally {
+    await db.end();
+  }
+}
+
+/**
  * Kayıt olur. Testlerin çoğu davet, abonelik gibi doğrulanmış e-posta
  * isteyen işler yaptığı için e-posta doğrulanmış sayılır; doğrulama
  * akışını deneyen testler `{ verified: false }` verir.
