@@ -35,6 +35,7 @@ const SKIP_DIRS = ['pages/pos/', 'pages/site/', 'pages/kiosk/', 'pages/platform/
  */
 export const POS_PANEL_FILES = [
   'pages/pos/ApprovalCard.tsx',
+  'pages/pos/ApprovalDialog.tsx',
   'pages/pos/ApprovalNotices.tsx',
   'pages/pos/ApprovalPage.tsx',
   'pages/pos/ApprovalSettings.tsx',
@@ -61,6 +62,7 @@ export const POS_PANEL_FILES = [
   'pages/pos/drawer/Panel.tsx',
   'pages/pos/drawer/Report.tsx',
   'pages/pos/drawer/ReportLists.tsx',
+  'pages/pos/payment/useApproval.tsx',
   'pages/pos/rolePresets.ts',
 ];
 
@@ -80,6 +82,7 @@ export const POS_TERMINAL_FILES = {
   'pages/pos/hooks.ts': 'metin göstermez',
   'pages/pos/keyboardPolicy.ts': 'metin göstermez',
   'pages/pos/liveStream.ts': 'metin göstermez',
+  'pages/pos/pinRules.ts': 'metin göstermez',
   'pages/pos/pos6Routes.tsx': 'yalnız adresler',
   'pages/pos/posApi.ts': 'terminal istemcisi',
   'pages/pos/terminalLanguage.ts': 'terminal dili; dil adları kendi dilinde yazılır',
