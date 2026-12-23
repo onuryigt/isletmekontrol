@@ -279,6 +279,7 @@ export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRol
     data: {
       accountId: ctx.accountId, ticketId: t.id, kind: channel, name, amount, status: 'SUCCESS', source: 'DELIVERY',
       tendered: channel === 'CASH' ? amount : null, takenByMembershipId: ctx.membershipId, takenByName: ctx.staffName, settledAt: now,
+      terminalId: ctx.terminalId || null,
     },
   });
   // Teslim, paket panosunda açıkça verilen kapatma komutudur.
@@ -548,11 +549,14 @@ async function pay(env: PayEnv) {
       splitLabel,
       provider: method.provider,
       source,
+      // Kasa ve açılışı veritabanı kuralı bu cihazdan bulur.
+      terminalId: ctx.terminalId || null,
       requestedAt,
       settledAt,
       allocation: allocation.length ? (allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       reason: reason.reason,
-      note: reason.note,
+      // Panelden alınan ödemenin notu ödemeyle aynı işlemde yazılır.
+      note: reason.note ?? (ctx.terminalId ? null : dto.note?.trim() || null),
       ...(kind?.data ?? {}),
       // POS-10b
       clientOpId: dto.clientOpId,

@@ -38,7 +38,8 @@ export class AttentionExtrasService {
         for (const kind of w.alerts) out.push({
           id: kind + ':' + b.id, kind, severity: kind === 'POS_CASH_DIFF' ? 'critical' : 'warning',
           branchId: b.id, branchName: b.name, at: now.toISOString(), link: '/panel/satis-ekrani/kasa?sube=' + b.id,
-          data: { count: kind === 'POS_LONG_OPEN' ? w.staleCount : w.noSale, minutes: w.staleMinutes, ratio: w.ratio },
+          data: kind === 'POS_TILL_OPEN' ? { count: w.late.length, names: w.late.map(l => l.name).join(', '), hours: Math.floor(Math.max(...w.late.map(l => l.minutes)) / 60) }
+            : { count: kind === 'POS_LONG_OPEN' ? w.staleCount : w.noSale, minutes: w.staleMinutes, ratio: w.ratio },
         });
       }
       return out;

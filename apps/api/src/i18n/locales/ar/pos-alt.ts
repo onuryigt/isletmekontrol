@@ -659,6 +659,7 @@ const sozluk: Record<string, string> = {
   "Şubeye varsayılan yazıcı atayın veya yazdırmadan kapatın.": "عيّن طابعة افتراضية للفرع أو أغلق دون طباعة.",
   "Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.": "اختر الفرع وطابعة بعرض المعاينة نفسه.",
   "Şubeyi yönetme yetkiniz yok.": "ليست لديك صلاحية إدارة الفرع.",
+  "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.": "لا يوجد جهاز تسجيل ضريبي (ÖKC) معرّف في هذا الفرع؛ لا يُنتظر تقرير Z.",
   "“{ifade}” kullanılamaz. Yer tutucu yalnız şunlar olabilir: {liste}.": "لا يمكن استخدام “{ifade}”. العناصر النائبة المسموح بها فقط: {liste}.",
   "“{secenek}” seçeneği iki kez yazılmış.": "الخيار “{secenek}” مكتوب مرتين.",
   "“{soru}” sorusu zorunlu.": "السؤال “{soru}” إلزامي.",

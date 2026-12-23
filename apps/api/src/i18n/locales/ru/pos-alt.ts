@@ -659,6 +659,7 @@ const sozluk: Record<string, string> = {
   "Şubeye varsayılan yazıcı atayın veya yazdırmadan kapatın.": "Назначьте филиалу принтер по умолчанию или закройте без печати.",
   "Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.": "Выберите филиал и принтер той же ширины, что и в предпросмотре.",
   "Şubeyi yönetme yetkiniz yok.": "У Вас нет прав на управление филиалом.",
+  "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.": "В этом филиале не настроен фискальный регистратор (ÖKC); Z-отчёт не ожидается.",
   "“{ifade}” kullanılamaz. Yer tutucu yalnız şunlar olabilir: {liste}.": "«{ifade}» использовать нельзя. Допустимые заполнители: {liste}.",
   "“{secenek}” seçeneği iki kez yazılmış.": "Вариант «{secenek}» указан дважды.",
   "“{soru}” sorusu zorunlu.": "Вопрос «{soru}» обязателен.",

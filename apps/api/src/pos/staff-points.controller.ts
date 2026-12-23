@@ -78,6 +78,12 @@ export class PosPaymentExtrasTerminalController {
     return this.accounts.topUpStatus(await this.auth.staff(a, s), id);
   }
 
+  /** Yanıtı kaybolan tahsilatın sonucu; yalnız okur. */
+  @Get('accounts/requests/:id')
+  async collectResult(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string) {
+    return this.accounts.collectResult(await this.auth.staff(a, s, { write: true }), id);
+  }
+
   @Post('accounts/:id/collect')
   @HttpCode(200)
   async collect(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string, @Body() dto: CollectDto) {

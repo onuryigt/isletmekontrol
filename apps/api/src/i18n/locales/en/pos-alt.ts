@@ -659,6 +659,7 @@ const sozluk: Record<string, string> = {
   "Şubeye varsayılan yazıcı atayın veya yazdırmadan kapatın.": "Assign a default printer to the branch or close without printing.",
   "Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.": "Select the branch and a printer with the same width as the preview.",
   "Şubeyi yönetme yetkiniz yok.": "You do not have permission to manage the branch.",
+  "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.": "No fiscal register (ÖKC) is set up at this branch; no Z report is expected.",
   "“{ifade}” kullanılamaz. Yer tutucu yalnız şunlar olabilir: {liste}.": "“{ifade}” cannot be used. Placeholders can only be: {liste}.",
   "“{secenek}” seçeneği iki kez yazılmış.": "The option “{secenek}” is entered twice.",
   "“{soru}” sorusu zorunlu.": "The question “{soru}” is required.",

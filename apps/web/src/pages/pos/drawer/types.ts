@@ -6,7 +6,7 @@ export interface Entry { terminal?: string; note?: string; status?: string; erro
 export interface Expense { id: string; description: string; categoryId: string; createdAt: string; createdByName: string; amount: number; source: string }
 type ZStatus = 'OK' | 'PENDING' | 'ERROR';
 export interface FiscalZ {
-  status: ZStatus; expected: number; amount?: number; difference?: number; message?: string;
+  status: ZStatus | 'NOT_CONFIGURED'; expected: number; amount?: number; difference?: number; message?: string;
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
 export interface State {
@@ -20,8 +20,13 @@ export interface State {
   control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number; offline?: OfflineDay };
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
+export interface PaymentBreakdown {
+  currency: string;
+  rows: { kind: string; name: string; gross: number; refunded: number }[];
+}
 export interface Count {
   carriedTickets?: number;
+  paymentBreakdown?: PaymentBreakdown | null;
   currency?: string;
   receipts?: number;
   zNo?: string | null; fiscalZ?: FiscalZ;
@@ -33,6 +38,7 @@ export interface Count {
 export interface Issue { types: string[]; id: string; receipt: string; diff: number; note?: string }
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
+  paymentBreakdown?: PaymentBreakdown | null;
   applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null };
   products?: ProductList;
   couriers?: CourierList;

@@ -120,7 +120,7 @@ describe('X ve Z dökümü', () => {
       cashClosing: { findFirst: async () => null, create: jest.fn(async () => ({ id: 'd' })) },
       salesSource: { findFirst: async () => ({ id: 's' }) }, posDayClose: { create: jest.fn(async () => ({ id: 'k' })) },
       closingPaymentLine: { count: async () => 3, ...many(DEFAULT_PAYMENT_LINES.map(l => ({ ...l, id: l.kind, labelMatch: [] }))) },
-      cashClosingLine: { createMany: jest.fn() }, posDrawerSession: { update: jest.fn() },
+      cashClosingLine: { createMany: jest.fn() }, posDrawerSession: { update: jest.fn() }, posDrawerDay: { create: jest.fn() },
     };
     const payments = [{ kind: 'CASH', amount: 800, tip: 0 },{ kind: 'CARD', amount: 600, tip: 50 },
       { kind: 'MOBILE', amount: 500, tip: 10 }].map(p => ({ ...p, change: 0, name: p.kind, bankName: null, source: 'MANUAL', tendered: null }));
@@ -128,12 +128,13 @@ describe('X ve Z dökümü', () => {
     const collections = [{ method: 'CASH', amount: 300 },{ method: 'CARD', amount: 200 }];
     const system = expected(1000,[{ kind: 'DROP', amount: 400 }],80,payments,refunds,collections);
     const count = declaration({ sessionId: 'a', cash: 1560, banks: [{ name: 'Bir',amount: 750 }], mobile: 510, carryOver: 0 },system);
-    await saveClosing(tx as never, {} as never, { opening: 1000, businessDate: new Date(day) } as never,
-      { payments, refunds, collections, revenue: 1700, receiptTotal: 1800 } as never,system,count,0,
-      { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] },now,null);
+    const carried = { total: 100, open: 100, earlier: 0, tickets: [{ ticketId: 'a', number: 1, open: 100, earlier: 0 }], payments: [] };
+    await saveClosing(tx as never, {} as never, { businessDate: new Date(day), sessions: [{ id: 'a' }], stats: { receiptTotal: 1800 }, money: { payments, refunds, collections },
+      totals: { opening: 1000, carryOver: 0, system, count, noTillMobile: 0 }, closes: true, coversUntil: null, uncounted: { payments: [], refunds: [], collections: [] }, carried, detail: {},
+      fiscalZ: { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] } } as never,now);
     expect(tx.posDayClose.create).toHaveBeenCalledWith({ data: expect.objectContaining({ cashTotal: 800,cardTotal: 500,total: 1800 }) });
     expect(tx.cashClosing.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      systemSnapshot: expect.objectContaining({ cashAdjustment: -160, byLine: { CASH: 800, CARD: 500, ONLINE: 500 }, totalDiff: 0 }),
+      systemSnapshot: expect.objectContaining({ cashAdjustment: -160, byLine: { CASH: 800, CARD: 500, ONLINE: 500 }, totalDiff: 0, total: 1800, carriedCollections: carried }),
     }) });
     expect(tx.cashClosingLine.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
       expect.objectContaining({ kind: 'CARD',declaredAmount: 500 }),expect.objectContaining({ kind: 'ONLINE',declaredAmount: 500 }),

@@ -659,6 +659,7 @@ const sozluk: Record<string, string> = {
   "Şubeye varsayılan yazıcı atayın veya yazdırmadan kapatın.": "Asigne una impresora predeterminada a la sucursal o cierre sin imprimir.",
   "Şubeyi ve ön izlemeyle aynı genişlikte bir yazıcıyı seçin.": "Seleccione la sucursal y una impresora con el mismo ancho que la vista previa.",
   "Şubeyi yönetme yetkiniz yok.": "No tiene permiso para gestionar la sucursal.",
+  "Şubede tanımlı yazar kasa (ÖKC) yok; Z raporu beklenmiyor.": "No hay ninguna caja registradora fiscal (ÖKC) configurada en esta sucursal; no se espera ningún informe Z.",
   "“{ifade}” kullanılamaz. Yer tutucu yalnız şunlar olabilir: {liste}.": "No se puede usar «{ifade}». Los marcadores solo pueden ser: {liste}.",
   "“{secenek}” seçeneği iki kez yazılmış.": "La opción «{secenek}» se ha escrito dos veces.",
   "“{soru}” sorusu zorunlu.": "La pregunta «{soru}» es obligatoria.",

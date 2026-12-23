@@ -122,6 +122,27 @@ describe('Kasa ekranı', () => {
     fireEvent.click(screen.getByText('PIN ekranına dön'));
     expect(lock).toHaveBeenCalled();
   });
+  it('tuş takımı banka ve mobil tutarını eksi yapar; nakit ve küpürde eksi tuşu yoktur', async () => {
+    show('close');
+    const card = await screen.findByLabelText('Kart (₺)');
+    fireEvent.focus(screen.getAllByLabelText(/× adet/)[0]);
+    expect(screen.queryByRole('button', { name: 'Eksi ya da artı yap' })).toBeNull();
+    for (const field of [card, screen.getByLabelText('Mobil ödeme (₺)')]) {
+      fireEvent.focus(field);
+      for (const key of ['1', '0', '0']) fireEvent.click(screen.getByRole('button', { name: key }));
+      fireEvent.click(screen.getByRole('button', { name: 'Eksi ya da artı yap' }));
+      expect(field).toHaveValue('-100');
+      fireEvent.click(screen.getByRole('button', { name: ',' }));
+      expect(field).toHaveValue('-100,');
+      fireEvent.click(screen.getByRole('button', { name: 'Eksi ya da artı yap' }));
+      expect(field).toHaveValue('100,');
+    }
+  });
+  it('yazar kasası olmayan şubede de kapalı günün kapandığı yazar', async () => {
+    show('cash', { closed: true, session: null, fiscalZ: { status: 'NOT_CONFIGURED', expected: 100, devices: [] } });
+    expect(await screen.findByText('Bu iş günü kapandı.')).toBeVisible();
+    expect(screen.getByText(/Mali cihaz tanımlı değil/)).toBeVisible();
+  });
   it('eşlenmemiş adisyonun gerekçesi sayımdan önce görünür, kapanışı engellemez', async () => {
     show('close', { unmatched: [{ id: 'a', number: 12, reason: 'Bağlantı kesildi' }] });
     expect(await screen.findByText('#12 · Bağlantı kesildi')).toBeVisible();

@@ -106,8 +106,11 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { DrawerController, DrawerErrors, DrawerPanelController } from './drawer/drawer.controller';
 import { DrawerService } from './drawer/drawer.service';
 import { FiscalEnd } from './drawer/fiscal';
+import { DrawerDayBackfill } from './drawer/day-backfill.service';
+import { TillWarningScheduler } from './drawer/till-warning.scheduler';
+import { TillWarningService } from './drawer/till-warning.service';
 (POS_CONTROLLERS as unknown[]).push(DrawerController, DrawerPanelController);
-(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
+(POS_PROVIDERS as unknown[]).push(DrawerService, FiscalEnd, DrawerDayBackfill, TillWarningService, TillWarningScheduler, { provide: APP_INTERCEPTOR, useClass: DrawerErrors });
 
 // POS sadakat programı, kartlar ve ürün kuralları
 import { PosLoyaltyController } from './pos-loyalty.controller';

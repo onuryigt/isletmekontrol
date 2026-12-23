@@ -7,6 +7,11 @@ export function conflict(code: string, message: string, details: Record<string, 
   throw new ConflictException({ statusCode: 409, code, message, ...details });
 }
 
+/** Ekranın gördüğü kasa bu arada kapanıp yenisi açıldıysa işlem yeni kasaya yazılmaz. */
+export function sameSession(open: { id: string }, seen?: string) {
+  if (seen && seen.toLowerCase() !== open.id) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.'));
+}
+
 const shownDay = (day: string) => day.split('-').reverse().join('.');
 
 /**
@@ -24,11 +29,14 @@ export const dayClosed = (day?: string) => day ? {
   message: tmsg('{tarih} iş günü kapandı. Yeni satış, tahsilat ve iade sonraki iş gününde yapılır.', { tarih: shownDay(day) }),
 } : { code: 'DAY_CLOSED', message: tmsg('Bu iş günü kapandı.') };
 
+const tillClosed = { code: 'TILL_CLOSED', message: tmsg('Bu ödemenin kasası sayılıp kapandı. Ödemeyi silmek yerine iade yapın.') };
+
 /** `pos_check_drawer` tetikleyicisinin hatası; başka hataysa null. Yanıt ve çevrimdışı kuyruk aynı alanları döner. */
 export function tillRefusal(e: unknown) {
   if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
-  const found = /POS8_(DRAWER_REQUIRED|DAY_CLOSED)(?::(?:NOT_OPENED|EXPIRED))?(?::(\d{4}-\d\d-\d\d))?/.exec(e.message);
+  const found = /POS8_(DRAWER_REQUIRED|DAY_CLOSED|TILL_CLOSED)(?::(?:NOT_OPENED|EXPIRED))?(?::(\d{4}-\d\d-\d\d))?/.exec(e.message);
   if (!found) return null;
+  if (found[1] === 'TILL_CLOSED') return tillClosed;
   return found[1] === 'DAY_CLOSED' ? dayClosed(found[2]) : tillRequired(found[2]);
 }
 
@@ -76,10 +84,15 @@ export function expected(opening: number, movements: { kind: string; amount: num
   };
 }
 
-export function declaration(input: DayEnd, system: ReturnType<typeof expected>) {
+/** Sayılan nakit: ya toplam ya da küpür adetleri verilir. Gün sonu ve ara sayım aynı kuralı kullanır. */
+export function countedCash(input: Pick<DayEnd, 'cash' | 'denominations'>) {
   const denominations = normalizeDenominations(input.denominations);
   if (!denominations || (input.cash == null) === (input.denominations == null)) throw new BadRequestException('Nakit toplamını veya küpür adetlerini girin.');
-  const cash = money(input.cash ?? denominationTotal(denominations));
+  return { cash: money(input.cash ?? denominationTotal(denominations)), denominations };
+}
+
+export function declaration(input: DayEnd, system: ReturnType<typeof expected>) {
+  const { cash, denominations } = countedCash(input);
   if (input.carryOver > cash) throw new BadRequestException('Bırakılan tutar sayımı aşamaz.');
   const banks = input.banks.map(b => ({ name: b.name.trim(), amount: b.amount }));
   if (banks.some(b => !b.name) || new Set(banks.map(b => b.name.toLocaleLowerCase('tr'))).size !== banks.length)
