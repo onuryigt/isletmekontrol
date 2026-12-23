@@ -1,10 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { SupportTicketDetail } from '../../../api/phase54';
 import type { MyAccess } from '../../../api/types';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { supportTitle } from './SupportPage';
 
@@ -54,6 +54,82 @@ describe('destek talebi sayacı ve iptal', () => {
     expect(screen.getByRole('tab', { name: 'Süren (2)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Kapanan (10)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Hepsi (12)' })).toBeInTheDocument();
+  });
+
+  it('ortalama ilk yanıt süresi ve gecikme listede yazar', async () => {
+    renderApp('/panel/destek', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(owner()),
+        'GET /support/tickets': {
+          items: [
+            ticket({ timing: { targetMinutes: 60, firstReplyMinutes: null, waitingMinutes: 135, overdue: true } }),
+            ticket({ id: 'b', number: 8, subject: 'Fiş', status: 'ANSWERED', timing: { targetMinutes: 240, firstReplyMinutes: 45, waitingMinutes: null, overdue: false } }),
+          ],
+          seesAll: true,
+          avgFirstReplyMinutes: 200,
+        },
+      },
+    });
+    expect(await screen.findByText(/ortalama ilk yanıt süresi: 3 sa 20 dk$/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /#7 Yazıcı tanımı/ })).toHaveTextContent('2 sa 15 dk yanıt bekliyor · hedef 1 sa aşıldı');
+    const onTime = screen.getByRole('link', { name: /#8 Fiş/ });
+    expect(onTime).toHaveTextContent('İlk yanıt 45 dk');
+    expect(onTime).not.toHaveTextContent('hedef');
+  });
+
+  it('yazışmadaki dosya indirilir; indirilemezse nedeni yazar', async () => {
+    const attachment = { id: 'ek1', fileName: 'ekran.png', mime: 'image/png', sizeBytes: 2048 };
+    let ok = true;
+    const saved: string[] = [];
+    // jsdom'da yok; indirme bir saniye sonra adresi bıraktığı için testten sonra da durur.
+    Object.assign(URL, { createObjectURL: () => 'blob:ek', revokeObjectURL: () => undefined });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(`${this.download} ${this.href}`); });
+    try {
+      const { api } = renderApp(`/panel/destek/${TICKET}`, {
+        ...signedIn,
+        routes: {
+          ...signedInRoutes(owner()),
+          [`GET /support/tickets/${TICKET}`]: ticket({ messages: [{ id: 'm1', fromSupport: true, authorName: 'Destek ekibi', channel: 'PANEL', body: 'Ekteki gibi.', createdAt: '2026-12-20T08:00:00Z', attachments: [attachment] }] }),
+          'GET /support/attachments/ek1': () => (ok ? { icerik: 1 } : reply(404, { message: 'Dosya bulunamadı.' })),
+        },
+      });
+      const link = await screen.findByRole('button', { name: 'ekran.png (2 KB)' });
+      await userEvent.click(link);
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0]).toContain('blob:ek');
+      expect(api.find('GET', '/support/attachments/ek1')[0].headers['X-Account-Id']).toBe(ACCOUNT_ID);
+      ok = false;
+      await userEvent.click(link);
+      expect(await screen.findByText('Dosya bulunamadı.')).toBeInTheDocument();
+      expect(saved).toHaveLength(1);
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it('sekme süzgeci sunucuya gider; kapanan talep yazılınca yeniden açılır', async () => {
+    const closed = ticket({ status: 'CLOSED', cancellable: false, closedAt: '2026-12-21T08:00:00Z' });
+    let current = closed;
+    const { api } = renderApp('/panel/destek', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(owner()),
+        'GET /support/tickets': (r: { query: URLSearchParams }) => ({ items: r.query.get('status') === 'closed' ? [closed] : [], seesAll: true }),
+        [`GET /support/tickets/${TICKET}`]: () => current,
+        [`POST /support/tickets/${TICKET}/messages`]: () => (current = ticket({ status: 'OPEN' })),
+      },
+    });
+    expect(await screen.findByText('Talep yok')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'İptal edilen' }));
+    expect(await screen.findByText('İptal ettiğiniz talep yok.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Kapanan' }));
+    await userEvent.click(await screen.findByRole('link', { name: /#7 Yazıcı tanımı/ }));
+    expect(api.find('GET', '/support/tickets').map((r) => r.query.get('status'))).toEqual(['active', 'cancelled', 'closed']);
+    await userEvent.type(await screen.findByLabelText('Mesajınız'), 'Yine oldu.');
+    await userEvent.click(screen.getByRole('button', { name: 'Yaz ve yeniden aç' }));
+    expect(await screen.findByRole('button', { name: 'Talebi kapat' })).toBeInTheDocument();
+    expect(screen.queryByText(/Yazarsanız yeniden açılır/)).not.toBeInTheDocument();
   });
 
   it('başlık metni', () => {
