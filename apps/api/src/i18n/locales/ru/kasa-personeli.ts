@@ -20,6 +20,10 @@ const sozluk: Record<string, string> = {
   "Bu kişinin yetkileri sizinkinden geniş. PIN'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.": "У этого сотрудника права шире Ваших. PIN может задать он сам или руководитель с более широкими правами.",
   "Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.": "Уход этого сотрудника зарегистрирован. Если он снова будет работать, примите его обратно в его карточке.",
   "Bu kişi yetkiniz dışındaki bir şubede de çalışıyor. Bu işlemi bütün şubelerini yöneten biri yapabilir.": "Этот сотрудник работает и в филиале вне Ваших прав. Это может сделать тот, кто управляет всеми его филиалами.",
+  "Bu kişinin yetkileri sizinkinden geniş. Bu değişikliği daha yetkili bir yönetici yapabilir.": "У этого человека более широкие права, чем у вас. Это изменение может внести руководитель с более широкими правами.",
+  "Bu rolün izinleri sizinkinden geniş. Bu rolü daha yetkili bir yönetici değiştirebilir ya da silebilir.": "У этой роли более широкие права, чем у вас. Изменить или удалить её может руководитель с более широкими правами.",
+  "Bu kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, elindeki nakdi teslim alıp vardiyayı kapatın.": "У этого человека есть незакрытая курьерская смена. Сначала завершите доставки на экране продаж, примите у него наличные и закройте смену.",
+  "Bu roldeki {sayi} kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, ellerindeki nakdi teslim alıp vardiyaları kapatın.": "Сотрудников этой роли с незакрытой курьерской сменой: {sayi}. Сначала завершите доставки на экране продаж, примите у них наличные и закройте смены.",
 };
 
 export default sozluk;

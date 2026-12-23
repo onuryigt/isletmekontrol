@@ -479,7 +479,7 @@ describe('kasa personeli ekleme ve yönetme', () => {
     const levent = await newBranch('Levent');
     const p = await add({ fullName: 'Ayrılan Kişi', branchIds: [levent] });
     const url = `/personnel/people/${p.id}/departure-check`;
-    expect((await api(A).get(url).expect(200)).body).toEqual({ openAttendance: null, openDrawers: [], openTickets: 0, hasPin: true });
+    expect((await api(A).get(url).expect(200)).body).toEqual({ openAttendance: null, openDrawers: [], openTickets: 0, openTicketsElsewhere: false, openCourierShifts: [], hasPin: true });
     const till = (await pairedTerminal(A, levent, 'Levent kasa')).deviceToken;
     // Oturumu açar ve kasayı sıfır açılışla kendi adına açar.
     const session = await login(till, p.id, p.pin);
@@ -496,6 +496,8 @@ describe('kasa personeli ekleme ve yönetme', () => {
       openAttendance: { branchName: 'Levent', clockInAt: '2026-12-21T07:58:00.000Z' },
       openDrawers: [{ terminalName: 'Levent kasa', branchName: 'Levent', openedAt: expect.stringMatching(/^\d{4}-.*Z$/) }],
       openTickets: 2,
+      openTicketsElsewhere: false,
+      openCourierShifts: [],
       hasPin: true,
     });
     // Kapsamı olmayan müdür kişiyi görmez; görüp yönetemeyen ve kendisi 403 alır.

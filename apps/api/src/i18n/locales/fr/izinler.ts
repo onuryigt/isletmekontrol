@@ -105,6 +105,19 @@ const sozluk: Record<string, string> = {
   "Şubedeki vardiyayı ve görevleri takip eder.": "Suit l’équipe et les tâches de la succursale.",
   "Bağlı olduğu işletmelerin şubelerinde operasyon denetimi yapar ve sonuçları görür.": "Réalise des audits opérationnels dans les succursales de ses établissements et voit les résultats.",
   "Kendi vardiyasını, görevlerini ve mesaisini görür.": "Voit ses propres horaires, tâches et heures de travail.",
+  "İşletme ve şube": "Entreprise et établissement",
+  "Mesai": "Temps de travail",
+  "Rapor": "Rapport",
+  "Belge onayı": "Validation de documents",
+  "Duyuru": "Annonce",
+  "Gider ve kasa": "Dépenses et caisse",
+  "Stok": "Stock",
+  "Sadakat": "Fidélité",
+  "Operasyon denetimi": "Contrôle des opérations",
+  "Bağlantılar": "Connexions",
+  "Yapay zekâ": "IA",
+  "Ücret": "Rémunération",
+  "Satış ekranı": "Écran de vente",
 };
 
 export default sozluk;

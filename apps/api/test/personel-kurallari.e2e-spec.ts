@@ -83,7 +83,7 @@ describe('personel yetki kuralları', () => {
 
     it('daha geniş yetkili kişinin PIN’i belirlenemez, üretilemez, kaldırılamaz ve durumu görünmez', async () => {
       const special = await invite('Personel', [{ branchId: A.branchId }], 'İstisnalı');
-      await api(A).put(`/members/${special.membershipId}/permission-overrides/STOCK_ADJUST`).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+      await api(A).put(`/members/${special.membershipId}/permission-overrides/POS_VOID`).send({ effect: 'GRANT', scope: 'BUSINESS' }).expect(200);
       const wider: Record<string, string> = {
         'hesap sahibi': ownerId,
         'işletme yöneticisi': (await invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'İşletmeci')).membershipId,
@@ -262,6 +262,8 @@ describe('personel yetki kuralları', () => {
         openAttendance: { branchName: 'Başka bir şube', elsewhere: true, clockInAt: expect.any(String) },
         openDrawers: [{ branchName: 'Başka bir şube', terminalName: 'Kasa', elsewhere: true, openedAt: expect.any(String) }],
         openTickets: 0,
+        openTicketsElsewhere: false,
+        openCourierShifts: [],
         hasPin: true,
       });
       for (const secret of ['Gizli Kasa Adı', 'Kadıköy', '2026-12-20', '2026-12-21T07:58', kadikoy, uzak.id]) expect(text).not.toContain(secret);

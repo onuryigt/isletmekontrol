@@ -144,7 +144,10 @@ Plan sorulmadan şu varsayılanlarla uygulandı:
 
 - Yalnız "kendisi" kapsamı olan izinler istisnaya konmaz. Hesap sahibine ve
   kişinin kendisine istisna tanımlanmaz. Veren kişi yalnız kendi verebileceği
-  kapsamı verebilir.
+  kapsamı verebilir. Yetkisi kendisininkinden geniş olan kişinin istisnalarını
+  değiştiremez (`docs/asama-39.md`, "Yetkisi daha geniş olan kişi").
+- Onay ya da kasa yönetimi izni kazandıran istisnada, kişiye başkasının verdiği
+  PIN kaldırılır ve yanıtta `pinRemoved: true` gelir (`docs/pos-1.md`).
 - Hassas izin (`PERSONNEL_SENSITIVE`, `PAYROLL_*`, `FINANCE_APPROVE`) ancak
   onay kutusuyla verilir; sunucu da `confirmSensitive` ister.
 - Modülü kapalı izinde istisna etkisizdir. Süresi geçen istisna yok sayılır,

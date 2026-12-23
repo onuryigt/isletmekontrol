@@ -1,5 +1,7 @@
 import { Access, type AccessInput } from '../access/access';
+import { PERMISSIONS } from '../access/permissions';
 import { ROLE_TEMPLATES } from '../access/role-templates';
+import { PIN_PERMISSIONS } from '../access/till-permissions';
 import { pinRight, type PinRight } from './pin-rights';
 
 const M1 = { id: 'm1', businessId: 'M' };
@@ -88,7 +90,7 @@ describe('PIN yönetme yetkisi', () => {
   });
 
   it('kişiye özel istisnalar iki tarafta da sayılır; "kendisi" kapsamı sayılmaz', () => {
-    const grant = { overrides: [{ permission: 'STOCK_ADJUST', effect: 'GRANT', scope: 'BRANCH' }] } satisfies Partial<AccessInput>;
+    const grant = { overrides: [{ permission: 'POS_VOID', effect: 'GRANT', scope: 'BUSINESS' }] } satisfies Partial<AccessInput>;
     expect(right(person('BRANCH_MANAGER', [M1]), person('STAFF', [M1], grant))).toBe('WIDER_RIGHTS');
     expect(right(person('BRANCH_MANAGER', [M1], grant), person('STAFF', [M1], grant))).toBe('OK');
     const revoked = { overrides: [{ permission: 'POS_REPRINT', effect: 'REVOKE' }] } satisfies Partial<AccessInput>;
@@ -96,5 +98,17 @@ describe('PIN yönetme yetkisi', () => {
     expect(right(person('BRANCH_MANAGER', [M1], revoked), person('STAFF', [M1], revoked))).toBe('OK');
     const own = { overrides: [{ permission: 'TASK_VIEW', effect: 'REVOKE' }] } satisfies Partial<AccessInput>;
     expect(right(person('BRANCH_MANAGER', [M1], own), person('STAFF', [M1]))).toBe('OK');
+  });
+
+  it('PIN’le kullanılamayan panel izinleri sayılmaz, kasada kullanılanların her biri sayılır', () => {
+    const custom = (...keys: string[]) => person('STAFF', [M1], { permissions: keys.map((permission) => ({ permission, scope: 'BRANCH' as const })) });
+    const till = custom('POS_SELL', 'POS_MANAGE', 'POS_TAKE_PAYMENT');
+    expect(right(till, custom('POS_SELL', 'POS_TAKE_PAYMENT', 'BUSINESS_VIEW', 'BRANCH_VIEW'))).toBe('OK');
+    for (const { key } of PERMISSIONS) {
+      const target = person('STAFF', [M1], { permissions: ['POS_SELL', key].map((permission) => ({ permission, scope: 'BRANCH' as const })) });
+      const mine = ['POS_SELL', 'POS_MANAGE', 'POS_TAKE_PAYMENT'].includes(key);
+      expect({ key, right: right(till, target) }).toEqual({ key, right: mine || !PIN_PERMISSIONS.has(key) ? 'OK' : 'WIDER_RIGHTS' });
+    }
+    expect(right(till, person('OWNER', [M1]))).toBe('WIDER_RIGHTS');
   });
 });

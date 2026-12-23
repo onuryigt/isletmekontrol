@@ -6,8 +6,10 @@
  *  - Kişi kendi PIN'ini her zaman yönetir (satış yetkisi varsa).
  *  - Hesap sahibinin PIN'ini yalnız hesap sahibi yönetir.
  *  - Diğerlerinde yetkili, kişinin satış yaptığı şubelerden en az birini
- *    POS_MANAGE ile kapsar ve kişinin bütün izinlerini en az aynı kapsamla
- *    taşır (rolü ve kişiye özel istisnalarıyla; `Access.holdsAllOf`).
+ *    POS_MANAGE ile kapsar ve kişinin PIN'le kullanılabilen izinlerini en az
+ *    aynı kapsamla taşır (rolü ve kişiye özel istisnalarıyla;
+ *    `Access.holdsAllOf`). Panel izinleri sayılmaz: PIN'i bilen onlara
+ *    ulaşamaz (`PIN_PERMISSIONS`).
  *  - Kişi kasada başkasının işlemini onaylayabiliyor ya da kasayı
  *    yönetebiliyorsa, bunu yapabildiği açık şubelerin hepsi yetkilide de olmalıdır:
  *    izin aynı olsa da iki şubenin müdürü tek şubenin müdüründen geniştir.
@@ -15,11 +17,12 @@
  *    verebilir.
  */
 import type { Access, BranchRef } from '../access/access';
+import { PIN_PERMISSIONS } from '../access/till-permissions';
 
 export type PinRight = 'OK' | 'NOT_SELLER' | 'NOT_COVERED' | 'WIDER_RIGHTS';
 
 /** Kasada başkası adına karar verdiren izinler. */
-const AUTHORITY = ['POS_MANAGE', 'POS_APPROVE'] as const;
+export const PIN_AUTHORITY = ['POS_MANAGE', 'POS_APPROVE'] as const;
 
 /** `branches`: hesabın açık şubeleri. */
 export function pinRight(access: Access, target: { membershipId: string; access: Access }, branches: BranchRef[]): PinRight {
@@ -29,6 +32,6 @@ export function pinRight(access: Access, target: { membershipId: string; access:
   if (!sells.some((b) => access.coversBranch('POS_MANAGE', b))) return 'NOT_COVERED';
   if (access.isOwner) return 'OK';
   // Modülün bir şubede kapalı olması yetkiyi daraltmaz: iki tarafta da yalnız kapsama bakılır.
-  const reaches = AUTHORITY.every((p) => branches.every((b) => !target.access.scopeCoversBranch(p, b) || access.scopeCoversBranch(p, b)));
-  return reaches && access.holdsAllOf(target.access) ? 'OK' : 'WIDER_RIGHTS';
+  const reaches = PIN_AUTHORITY.every((p) => branches.every((b) => !target.access.scopeCoversBranch(p, b) || access.scopeCoversBranch(p, b)));
+  return reaches && access.holdsAllOf(target.access, (p) => PIN_PERMISSIONS.has(p)) ? 'OK' : 'WIDER_RIGHTS';
 }

@@ -159,8 +159,64 @@ Bu, kişinin kendi belgeleridir (hijyen eğitimi, sertifika, ehliyet).
   `terminalName` "Kasa", saat denetimin yapıldığı an, `elsewhere: true` olur.
   Kasaların sayısı da verilmez, hepsi tek satırdır. Kapsadığı satırlarda
   `elsewhere` alanı yoktur. Ekran `elsewhere` satırında saati göstermemelidir.
+  - `openTickets` yalnız kapsadığı şubelerdeki açık adisyonları sayar; başka
+    şubede de varsa sayı verilmeden `openTicketsElsewhere: true` gelir.
+  - `openCourierShifts`: açık kurye vardiyaları (`branchName`, `openedAt`,
+    `hasCash`, `packages`). Başka şubelerdekiler tek `elsewhere` satırıdır,
+    `hasCash` ve `packages` orada `null` gelir.
+  - `hasPin` yalnız kişinin PIN'ini yönetebilene söylenir, diğerlerine `null`.
 - Eski "Pasif" anahtarı aynen çalışır: pasif, ayrılış kaydı olmayan devre dışı
   üyeliktir.
+
+### Açık kurye vardiyası
+
+Elinde kurye nakdi ya da teslim edilmemiş paketi olan kişi sessizce çıkarılamaz.
+`DELETE /members/:id`, `PATCH /members/:id` ile pasife alma, ayrılış ve satış
+yetkisini (`POS_SELL`) o şubede kaldıran her değişiklik (rol, birim, istisna, rol
+tanımı, sahiplik devri) 409 `MEMBER_COURIER_SHIFT_OPEN` döner, hiçbir şey
+yazılmaz.
+
+- Önce paketler sonuçlandırılır, nakit teslim alınır ve vardiya satış ekranında
+  kapatılır (`POST /pos/terminal/delivery/shift/close`). Bunu kuryenin kendisi ya
+  da o şubede `POS_MANAGE` taşıyan bir yetkili yapar; kurye pasif olsa da olur.
+- Nakdi ve paketi olmayan vardiya işlemle birlikte kendiliğinden kapanır ve işlem
+  kaydına yazılır (`pos.courier_shift_closed`). Elle kapatma da boş vardiyada
+  yalnız bunu yapar; açık kalsaydı şubenin kurye ayarları kaydedilemezdi.
+- Satış ekranı artık açılamayan şubedeki vardiya (şube ya da işletme kapatılmış,
+  modül kapalı) kimseyi bağlamaz: orada nakit teslim alınamazdı. Nakdi varsa
+  kayıt olduğu gibi durur.
+- Karar, teslimatın ve vardiya kapatmanın kullandığı şube paket kilidi altında
+  verilir; o anda biten teslimatın nakdi görülür.
+
+### Yetkisi daha geniş olan kişi
+
+Kimse, yetkisi kendisininkinden geniş olan birini değiştiremez, pasife alamaz,
+ayıramaz ya da çıkaramaz: 403 `MEMBER_WIDER_RIGHTS`. Hesap sahibine yalnız hesap
+sahibi dokunur. Kural iki işte farklıdır (`src/access/person-rights.ts`):
+
+- **Yetki değişikliği** (rol, birim, istisna): kişinin, sıradan satış ekranı
+  izinleri ve hazır Personel rolü dışındaki bütün izinleri yetkilide de en az aynı
+  genişlikte olmalıdır.
+- **İstihdam** (pasife alma, etkinleştirme, ayrılış, yeniden işe alma, çıkarma):
+  hazır Vardiya Sorumlusu ve Denetçi rollerinin izinleri de sıradan sayılır. Hesap
+  genelindeki insan kaynakları rolü bu kişilerin ayrılışını kaydedebilir.
+
+Aynı yerdeki hazır roller (Y: yetki değişikliği, İ: istihdam):
+
+| Yetkili | Personel | Vardiya Sorumlusu | Denetçi | Şube Müdürü | İşletme Yöneticisi | Hesap Sahibi |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hesap genelinde yalnız `MEMBER_*` izinli özel rol (İK) | Y, İ | İ | İ | hayır | hayır | hayır |
+| Şube Müdürü | Y, İ | Y, İ | İ | Y, İ | hayır | hayır |
+| İşletme Yöneticisi | Y, İ | Y, İ | Y, İ | Y, İ | Y, İ | hayır |
+| Hesap Sahibi | Y, İ | Y, İ | Y, İ | Y, İ | Y, İ | Y, İ |
+
+Tabloda izinler gösterilir; bütün birimleri kapsama şartı ayrıca aranır. Kişinin
+bölge sorumlusu olduğu şubeler de yetkisine sayılır. Ad düzeltmek ve aynı rolü,
+birimi yeniden göndermek yetki değişikliği değildir. Kart, yetkiliye uygun
+düğmeleri `can.depart` ve `can.changeRole` ile bildirir.
+
+Rolde de aynısı geçerlidir: bugünkü izinlerinin hepsini veremeyen kişi o rolü
+düzenleyemez ve silemez (403 `ROLE_WIDER_RIGHTS`).
 
 ## Çalışan tarafı
 
@@ -197,6 +253,8 @@ yalnızca başka bir etkin kişinin kartında görünür.
   (yanıtta `pinRemoved: true`); yeni sahip PIN'ini kendisi belirler. Kendi
   belirlediği PIN durur. `PATCH /members/:id` ile Hesap Sahibi rolü verilen
   kişide de aynısı olur; PIN kaldırıldıysa yanıtta `pinRemoved: true` gelir.
+  Onay ya da kasa yönetimi yetkisi kazanan herkeste kural aynıdır
+  (`docs/pos-1.md`, "Yetki artınca verilen PIN kalkar").
 - Hesap kapatma süreci başlamışsa, hedef kişi etkin değilse ya da kişi
   kendisini seçtiyse reddedilir.
 - İşlem kaydına yazılır (`account.ownership_transferred`), iki tarafa da
@@ -220,7 +278,9 @@ yalnızca başka bir etkin kişinin kartında görünür.
 - Hazır rollerin açıklaması ve izin adları (`GET /roles` açıklaması,
   `GET /members/till/options`, `POST /members/till` ve kasa personelini
   güncellerken dönen `blockedPermissions[].label`) istek dilinde gelir. Metinler
-  `src/i18n/locales/<dil>/izinler.ts` içindedir. İşletmenin yazdığı rol
+  `src/i18n/locales/<dil>/izinler.ts` içindedir. `GET /permissions` ve istisna
+  satırlarında `label` ile `group` istek dilindedir; `groupKey` grubun değişmeyen
+  (Türkçe) anahtarıdır, ekran gruplamayı ve karşılaştırmayı onunla yapar. İşletmenin yazdığı rol
   açıklaması çevrilmez; hazır rolün çevrilmiş açıklaması formdan değişmeden geri
   gönderilirse Türkçe aslı saklanır.
 - Roller sayfası `PERSONNEL_SENSITIVE` iznini taşıyan özel rolleri "Dikkat"

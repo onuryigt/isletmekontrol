@@ -27,6 +27,12 @@ export function storedRoleDescription(role: { templateKey: string | null }, sent
   return preset && sent !== undefined && TRANSLATED_LANGUAGES.some((lang) => t(lang, preset) === sent) ? preset : sent;
 }
 
+/** İzin kaydının istek dilindeki adı ve grubu; `groupKey` grubun değişmeyen (Türkçe) adıdır. */
+export function permissionText(key: string, lang: Lang): { label: string; group: string; groupKey: string } {
+  const groupKey = getPermission(key)?.group ?? '';
+  return { label: permissionLabel(key, lang), group: groupKey && t(lang, groupKey), groupKey };
+}
+
 export const permissionLabel = (key: string, lang: Lang): string => {
   const label = getPermission(key)?.label;
   return label ? t(lang, label) : key;

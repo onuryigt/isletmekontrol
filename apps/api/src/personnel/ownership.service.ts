@@ -17,7 +17,8 @@ import { PrismaService } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { emailText, loginTypeOf, PANEL_USERS } from '../members/login-type';
 import { NotificationsService } from '../notifications/notifications.service';
-import { lockAccountPins, removeGivenPin } from '../pos/pin-assign';
+import { beginMemberChange, finishMemberChange } from '../pos/member-change';
+import { removeGivenPin } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
 import { TransferOwnershipDto } from './personnel.dto';
 
@@ -54,8 +55,8 @@ export class OwnershipService {
     if (!(await verifyPassword(dto.password, user.passwordHash))) throw new BadRequestException('Parola yanlış.');
 
     return runPinTx(this.db, access, async (tx) => {
-      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırları.
-      await lockAccountPins(tx, access.accountId);
+      // Kilit sırası her yerde aynı: hesabın PIN kilidi, şubelerin paket kilidi, sonra üyelik satırları.
+      const change = await beginMemberChange(tx, access.accountId, { ids: [access.membershipId] });
       // Aynı anda iki devir ya da sahip değişikliği yarışmasın.
       // NO KEY UPDATE: kişiyi kilitleyip işlem kaydı yazan istek (hesaba yabancı anahtar) beklemez, iki işlem birbirini kilitlemez.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR NO KEY UPDATE`);
@@ -96,6 +97,8 @@ export class OwnershipService {
           unitsAssigned = businesses.length;
         }
       }
+      // Eski sahip yeni rolünde satış yapamayacaksa elindeki kurye nakdi önce teslim edilir.
+      await finishMemberChange(tx, access, change);
       await audit(tx, access, {
         action: 'account.ownership_transferred',
         entityType: 'Account',

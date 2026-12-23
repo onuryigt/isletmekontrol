@@ -20,6 +20,10 @@ const sozluk: Record<string, string> = {
   "Bu kişinin yetkileri sizinkinden geniş. PIN'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.": "This person has broader permissions than you. Their PIN can be set by themselves or by a manager with broader permissions.",
   "Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.": "This person's departure is recorded. If they will work again, rehire them from their person card.",
   "Bu kişi yetkiniz dışındaki bir şubede de çalışıyor. Bu işlemi bütün şubelerini yöneten biri yapabilir.": "This person also works at a branch outside your permissions. Someone who manages all of their branches can do this.",
+  "Bu kişinin yetkileri sizinkinden geniş. Bu değişikliği daha yetkili bir yönetici yapabilir.": "This person has broader permissions than you. A manager with broader permissions can make this change.",
+  "Bu rolün izinleri sizinkinden geniş. Bu rolü daha yetkili bir yönetici değiştirebilir ya da silebilir.": "This role has broader permissions than you. A manager with broader permissions can change or delete it.",
+  "Bu kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, elindeki nakdi teslim alıp vardiyayı kapatın.": "This person has a courier shift that is not closed. First complete the deliveries on the sales screen, collect the cash they hold and close the shift.",
+  "Bu roldeki {sayi} kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, ellerindeki nakdi teslim alıp vardiyaları kapatın.": "People in this role with a courier shift that is not closed: {sayi}. First complete the deliveries on the sales screen, collect the cash they hold and close the shifts.",
 };
 
 export default sozluk;

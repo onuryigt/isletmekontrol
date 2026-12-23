@@ -149,6 +149,24 @@ export class Access {
     return limited;
   }
 
+  /**
+   * Aynı kişi, yalnız verilen izinlerle. PIN'le açılan kasa oturumu kişinin
+   * panel yetkisini taşımaz (`PIN_PERMISSIONS`). Birimleri, açık modüller ve
+   * şube kapamaları değişmez; hiçbir izin eklenmez.
+   */
+  only(keys: ReadonlySet<string>): Access {
+    const limited = new Access({
+      userId: this.userId, accountId: this.accountId, membershipId: this.membershipId,
+      roleId: this.roleId, isOwner: this.isOwner,
+      unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
+      modules: [...this.modules],
+      permissions: [...this.rolePerms].filter(([permission]) => keys.has(permission)).map(([permission, scope]) => ({ permission, scope })),
+    });
+    for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
+    limited.restrictedBranches = this.restrictedBranches;
+    return limited;
+  }
+
   scopeOf(permission: string): PermissionScope | undefined {
     return this.perms.get(permission);
   }
@@ -291,10 +309,11 @@ export class Access {
    * İki tarafta da kişiye özel istisnalar sayılır; hesap sahibinin yetkisini
    * yalnız hesap sahibi taşır. "Kendisi" kapsamındaki izinler (kendi mesaisi,
    * kendi izni) başkası üzerinde yetki vermediği için karşılaştırılmaz.
+   * `counted`: yalnız bu izinler karşılaştırılır.
    */
-  holdsAllOf(other: Access): boolean {
+  holdsAllOf(other: Access, counted: (permission: string) => boolean = () => true): boolean {
     if (this.isOwner) return true;
     if (other.isOwner) return false;
-    return this.canGrant([...other.rolePerms].filter(([, scope]) => scope !== 'OWN').map(([permission, scope]) => ({ permission, scope })));
+    return this.canGrant([...other.rolePerms].filter(([permission, scope]) => scope !== 'OWN' && counted(permission)).map(([permission, scope]) => ({ permission, scope })));
   }
 }
