@@ -45,5 +45,7 @@ test('Kasada kurye ata, kurye ekranında teslim et, vardiyanın kasa bakiyesini 
   expect(await screen.findByText(/Tahsil edildi/)).toBeVisible()
   expect(await screen.findByText(/0 aktif · bugün 1 paket · ₺70,00 nakit/)).toBeVisible()
   await click('Nakdi devret ve kapat')
+  expect(await screen.findByText('Devredilecek nakit · ₺70,00')).toBeVisible()
+  await click('Devri onayla')
   expect(await screen.findByRole('button',{name:'Vardiya aç'})).toBeEnabled()
 },30000)
