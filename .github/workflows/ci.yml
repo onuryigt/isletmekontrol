@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [unit, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        suite: [unit, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -81,8 +81,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
   deploy:
-    # Ağır imaj derlemesi yalnız öteki testler geçince başlar.
-    needs: [api, web, mobile]
+    # Öteki testleri beklemez; sürümün işaretlenmesi (pos-ready) hepsini bekler.
     # Üretim kurulumunun uçtan uca denemesi: imajlar, HTTPS, kayıt/giriş,
     # yedek, geri yükleme denemesi ve felaket provası (deploy/smoke-test.sh),
     # ardından otomatik yayın ve geri dönüş denemesi (deploy/deploy-test.sh).
