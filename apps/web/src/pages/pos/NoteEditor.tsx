@@ -69,7 +69,7 @@ export function NoteField({
                 sx={{
                   minHeight: 44,
                   px: 1.75,
-                  borderRadius: '999px',
+                  borderRadius: '6px',
                   border: `1px solid ${on ? ds.accent : ds.line2}`,
                   bgcolor: on ? ds.accentSoft : ds.surface,
                   fontWeight: on ? 700 : 500,

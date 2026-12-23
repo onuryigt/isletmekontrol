@@ -133,7 +133,7 @@ export function MonthCalendar({ days, today }: { days: ProfileDay[]; today: stri
               >
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Typography sx={{ fontSize: 12, fontWeight: 600, color: d.status === 'NONE' ? ds.ink3 : ds.ink }}>{Number(d.date.slice(8))}</Typography>
-                  {d.missingClockOut && <Box component="span" title={translate('Çıkış eksik')} sx={{ width: 6, height: 6, borderRadius: 999, bgcolor: ds.crit }} />}
+                  {d.missingClockOut && <Box component="span" title={translate('Çıkış eksik')} sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: ds.crit }} />}
                 </Stack>
                 <Typography sx={{ fontSize: 11, color: c.fg, fontWeight: 500, lineHeight: 1.2 }}>
                   {d.status === 'LEAVE'

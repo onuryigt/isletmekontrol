@@ -595,7 +595,7 @@ const TicketLines = memo(function TicketLines({
                 </Box>
               )}
               {l.note && (
-                <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, fontStyle: 'italic', color: ds.ink2 }}>
+                <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, color: ds.ink2 }}>
                   <StickyNote2OutlinedIcon sx={{ fontSize: 15, mt: '2px' }} aria-hidden />
                   <span>{l.note}</span>
                 </Box>

@@ -2,8 +2,8 @@
 .oh-search { display: grid; gap: 4px; flex: 1 1 260px; }
 .oh-search input { width: 100%; }
 .oh-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.oh-chips__label { min-width: 64px; color: var(--sub); font-size: 12px; font-weight: 700; }
-.oh-chip { min-height: 36px; padding: 6px 12px; border-radius: 999px; }
+.oh-chips__label { min-width: 64px; color: var(--sub); font-size: 13px; font-weight: 700; }
+.oh-chip { min-height: 36px; padding: 6px 12px; border-radius: 8px; }
 .oh-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); font-weight: 700; }
 .oh-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); align-items: start; gap: 14px; }
 .oh-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }

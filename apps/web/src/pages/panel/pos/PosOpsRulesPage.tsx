@@ -418,7 +418,7 @@ function PolicyTab({ data, onDirtyChange }: { data: OpsAdmin; onDirtyChange(d: b
                     <Box
                       key={r}
                       component="li"
-                      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, pl: 1.25, pr: 0.25, height: 32, borderRadius: 999, border: `1px solid ${ds.line2}`, fontSize: 13.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+                      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, pl: 1.25, pr: 0.25, height: 32, borderRadius: '6px', border: `1px solid ${ds.line2}`, fontSize: 13.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
                     >
                       %{r}
                       <IconButton size="small" aria-label={translate('%{oran} oranını kaldır', { oran: r })} disabled={save.isPending} onClick={() => set({ rates: draft.rates.filter((x) => x !== r) })}>

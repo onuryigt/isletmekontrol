@@ -20,7 +20,7 @@ import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import { Alert, Box, Button, ButtonBase, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useMemo, useRef, useState } from 'react';
 
-import { SectionCard } from '../../../components/ui';
+import { filterRowSx, SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { fmtMoney } from '../../../lib/format';
 import type { MenuAdmin, SaleCategory, SaleItem } from '../../../lib/pos';
@@ -142,7 +142,7 @@ export function PosPreviewTab({
           : t('Kasiyerin göreceği düzen; şube fiyatları ve satışa kapalı ürünler şubeye göre uygulanır.')
       }
     >
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} alignItems={{ sm: 'center' }} flexWrap="wrap" useFlexGap>
         {menu.branches.length === 1 && <Typography fontWeight={600}>{menu.branches[0].name}</Typography>}
         {menu.branches.length > 1 && (
           <TextField select size="small" label={t('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200, flex: '0 0 auto' }}>

@@ -748,7 +748,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
                           height: '100%',
                           borderRadius: f.shape === 'ROUND' ? '50%' : 1,
                           border: `${isSel ? 2 : 1}px dashed ${wrong ? ds.crit : isSel ? ds.accent : ds.ink3}`,
-                          bgcolor: wrong ? ds.critSoft : ds.line,
+                          bgcolor: wrong ? ds.critSoft : ds.accentSoft,
                           color: wrong ? ds.crit : ds.ink2,
                           display: 'flex',
                           alignItems: 'center',
@@ -832,7 +832,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
                           {t.seats}
                         </Typography>
                         {open > 0 && (
-                          <Box component="span" aria-hidden sx={{ position: 'absolute', top: 2, right: 2, minWidth: 16, height: 16, px: 0.5, borderRadius: 999, bgcolor: ds.warnSoft, color: ds.warn, fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Box component="span" aria-hidden sx={{ position: 'absolute', top: 2, right: 2, minWidth: 16, height: 16, px: 0.5, borderRadius: '6px', bgcolor: ds.warnSoft, color: ds.warn, fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                             {open}
                           </Box>
                         )}

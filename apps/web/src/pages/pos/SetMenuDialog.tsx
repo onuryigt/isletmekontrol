@@ -319,7 +319,7 @@ function SlotStep({
           <Typography id={headingId} component="h3" sx={{ fontWeight: 700, fontSize: 18, m: 0 }}>
             {step.title}
           </Typography>
-          <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, px: 1, py: 0.25, borderRadius: '999px', bgcolor: ds.surface2, color: ds.ink2 }}>
+          <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, px: 1, py: 0.25, borderRadius: '6px', bgcolor: ds.surface2, color: ds.ink2 }}>
             {state.badge}
           </Typography>
         </Box>
@@ -440,7 +440,7 @@ function ComponentOptions({
   if (!gs.length) return null;
   const cv = validateOptions(gs, options);
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pl: { xs: 0, sm: 2 }, borderLeft: { sm: `3px solid ${ds.line2}` } }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pl: { xs: 0, sm: 2 }, borderLeft: { sm: `1px solid ${ds.line}` } }}>
       <Typography component="h3" sx={{ fontWeight: 700, fontSize: 15, color: ds.ink2 }}>
         {comp.name} seçenekleri
       </Typography>

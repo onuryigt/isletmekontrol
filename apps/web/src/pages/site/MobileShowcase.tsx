@@ -47,7 +47,7 @@ function Phones({ selected }: { selected: number }) {
         return (
           <Box key={id} aria-hidden={!front} sx={{
             position: 'absolute', top: '3%', left: '7%', width: '45%', p: '1.25%',
-            bgcolor: brandColors.graphite, borderRadius: '15% / 6.6%',
+            bgcolor: brandColors.ink, borderRadius: '15% / 6.6%',
             boxShadow: `0 0 0 1px ${colors.controlLine}, 0 0 0 2px ${colors.line2},
               0 0 0 3px ${colors.ink2}, 0 22px 35px -10px ${alpha(brandColors.ink, 0.28)}`,
             zIndex: front ? 2 : back ? 1 : 0,
@@ -59,7 +59,7 @@ function Phones({ selected }: { selected: number }) {
           }}>
             <Box sx={{
               overflow: 'hidden', borderRadius: '13% / 5.8%',
-              bgcolor: dark ? brandColors.graphite : colors.surface,
+              bgcolor: dark ? brandColors.ink : colors.surface,
               display: 'flex', flexDirection: 'column', alignItems: 'center',
             }}>
               <Box sx={{ width: '26%', height: 'auto', aspectRatio: '5 / 1', borderRadius: 99, my: '3%', bgcolor: 'common.black' }} />
@@ -103,7 +103,7 @@ export function MobileShowcase() {
                   }}>
                   <Box component="span" sx={{
                     display: 'grid', placeItems: 'center', width: 44, height: 44, flexShrink: 0,
-                    borderRadius: '14px', bgcolor: active ? brandColors.mint : colors.bg, color: brandColors.ink,
+                    borderRadius: '14px', bgcolor: active ? brandColors.saffron : colors.bg, color: brandColors.ink,
                   }}>
                     <Icon />
                   </Box>
