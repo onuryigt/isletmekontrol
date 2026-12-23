@@ -114,7 +114,7 @@ export function TerminalApp({
     let stopped = false;
     api.menu().then(
       (p) => {
-        if (!stopped && p && Array.isArray(p.items) && !readCachedPackage(home.terminal.id)) writeCachedPackage(p);
+        if (!stopped && p?.terminal?.id === home.terminal.id && Array.isArray(p.items) && !readCachedPackage(home.terminal.id)) writeCachedPackage(p);
       },
       () => undefined,
     );
