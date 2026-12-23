@@ -49,7 +49,8 @@ export async function portalAdmin(tx: Tx, userId: string) {
   // Legacy installations remain independent until their explicit cutover.
   if (!owner) return portal || currentRequestMeta().roofHost ? null : admin;
   if (!portal || !admin.user.emailVerifiedAt) return null;
-  if (portal === 'hq' ? admin.user.email.toLowerCase() !== owner.owner_email : !isTeamEmail(admin.user.email)) return null;
+  const email = admin.user.email ?? '';
+  if (portal === 'hq' ? email.toLowerCase() !== owner.owner_email : !isTeamEmail(email)) return null;
   const allowed: Record<Portal, readonly PlatformRoleKey[]> = { hq: ['ADMIN'], team: ['SUPPORT', 'OPERATIONS'] };
   if ((portal === 'hq') !== (owner.user_id === userId) || !allowed[portal].includes(admin.role)) return null;
   return admin;

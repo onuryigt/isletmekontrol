@@ -5,10 +5,11 @@
  * dönemi iki kez göndermez. Başka hesap ve yetkisiz kişi göremez.
  */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
 import type { MemoryMailSender as Memory } from '../src/mail/mail';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const istDay = (offset: number) => new Date(Date.now() + 3 * 3_600_000 - offset * DAY).toISOString().slice(0, 10);
@@ -289,6 +290,32 @@ describe('rapor3: rapor dosyaları ve e-posta abonelikleri', () => {
       await api(kmgr).put(`/report-subscriptions/${subId}`).send(body()).expect(404);
       // Sahip hepsini görür.
       expect((await api(A).get('/report-subscriptions').expect(200)).body).toHaveLength(2);
+    });
+
+    it('e-postasız kasa personeli alıcı seçeneklerinde yoktur ve alıcı yapılamaz; kayıtta kalmışsa atlanır', async () => {
+      // Satışları görebilen bir rolde bile rapor gönderilemez: adresi yoktur.
+      const till = await addTillPerson(A, 'Kasım Kasa', { roleName: 'Şube Müdürü' });
+      const rec = await api(A).get('/report-subscriptions/recipients').expect(200);
+      expect(rec.body.map((r: { id: string }) => r.id)).toContain(ownerMemberId);
+      expect(rec.body.map((r: { id: string }) => r.id)).not.toContain(till.membershipId);
+      await api(A).post('/report-subscriptions').send(body({ memberIds: [till.membershipId], branchId: A.branchId })).expect(400);
+
+      const created = await api(A).post('/report-subscriptions').send(body({ name: 'Kasa denemesi', emails: [] })).expect(201);
+      const db = new Client({ connectionString: testEnv().ownerUrl });
+      await db.connect();
+      try {
+        await db.query('UPDATE report_subscriptions SET member_ids = array_append(member_ids, $2) WHERE id = $1', [created.body.id, till.membershipId]);
+      } finally {
+        await db.end();
+      }
+      const before = mail.sent.length;
+      const res = await api(A).post(`/report-subscriptions/${created.body.id}/test`).expect(200);
+      expect(res.body.results).toEqual([
+        expect.objectContaining({ recipient: A.email.toLowerCase(), status: 'SENT' }),
+        expect.objectContaining({ status: 'SKIPPED', error: 'Kullanıcının e-posta adresi yok.' }),
+      ]);
+      expect(mail.sent.slice(before).map((m) => m.to)).toEqual([A.email.toLowerCase()]);
+      await api(A).delete(`/report-subscriptions/${created.body.id}`).expect(204);
     });
 
     it('başka hesap göremez, değiştiremez, gönderemez', async () => {

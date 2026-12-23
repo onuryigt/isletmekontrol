@@ -57,6 +57,7 @@ import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitatio
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { InviteDialog, MemberDialog, PendingInvitations } from './PeopleDialogs';
+import { TillStaffEntry } from './TillStaff';
 import { hoursText, NowBadge } from './personShared';
 import { rateText, WageDialog } from './WageDialog';
 import { t as translate, tx } from '../../i18n';
@@ -113,13 +114,14 @@ const fold = (s: string) =>
     .replace(/[\u0300-\u036f]/g, '');
 
 /** Hızlı arama: ad, e-posta ve telefon; büyük-küçük harf ve Türkçe karakter ayrımı yapmaz. */
-export function matchesSearch(m: Pick<Member, 'user'>, q: string): boolean {
+export function matchesSearch(m: Pick<Member, 'user' | 'loginType'>, q: string): boolean {
   const needle = fold(q.trim());
   if (!needle) return true;
   const digits = needle.replace(/\D/g, '');
   return (
     fold(m.user.fullName).includes(needle) ||
-    fold(m.user.email).includes(needle) ||
+    fold(m.user.email ?? '').includes(needle) ||
+    (m.loginType === 'TILL' && fold(translate('Kasa personeli')).includes(needle)) ||
     (digits.length >= 3 && (m.user.phone ?? '').replace(/\D/g, '').includes(digits))
   );
 }
@@ -218,7 +220,7 @@ export function PeoplePage() {
   const [editing, setEditing] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
   const [wage, setWage] = useState<Member | null>(null);
-  const { api, accountId } = useSession();
+  const { api, accountId, user } = useSession();
   const canPay = can(access, 'PAYROLL_VIEW');
   const rates = useQuery({
     queryKey: ['payroll', accountId, 'current'],
@@ -300,7 +302,7 @@ export function PeoplePage() {
       const month = ov.get(m.id);
       return [
         m.user.fullName,
-        m.user.email,
+        m.user.email ?? '',
         m.user.phone ?? '',
         m.role.name,
         m.units.length ? m.units.map(label).join(', ') : translate('Bütün hesap'),
@@ -324,9 +326,14 @@ export function PeoplePage() {
         subtitle={translate('Ekibinizi davet edin; her kişinin rolü ve çalıştığı şubeler ne görebileceğini belirler. Satıra basınca personel kartı açılır.')}
         action={
           canManage && (
-            <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => setInviting(true)}>
-              {translate('Kişi davet et')}
-            </Button>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              {access?.modules?.POS !== false && can(access, 'POS_MANAGE') && (
+                <TillStaffEntry key={JSON.stringify([accountId, user?.id])} />
+              )}
+              <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => setInviting(true)}>
+                {translate('Kişi davet et')}
+              </Button>
+            </Stack>
           )
         }
       />
@@ -344,17 +351,17 @@ export function PeoplePage() {
           <Loading />
         ) : (
           <>
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 218px), 1fr))', gap: 1.5, mb: 1.5 }}>
               <TextField
                 size="small"
                 label={translate('Ara')}
                 placeholder={translate('İsim, e-posta ya da telefon')}
                 value={filter.query}
                 onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
-                sx={{ flex: 1 }}
               />
               {(branches.data?.length ?? 0) > 1 && (
                 <BranchSelect
+                  fullWidth
                   branches={branches.data ?? []}
                   businesses={businesses.data ?? []}
                   value={filter.branchId}
@@ -372,7 +379,6 @@ export function PeoplePage() {
                     const v = e.target.value as unknown as string[] | string;
                     setRoleIds(typeof v === 'string' ? v.split(',').filter(Boolean) : v);
                   }}
-                  sx={{ minWidth: { xs: '100%', md: 190 } }}
                   slotProps={{
                     select: {
                       multiple: true,
@@ -395,14 +401,14 @@ export function PeoplePage() {
                   ))}
                 </TextField>
               )}
-              <TextField select size="small" label={translate('Sırala')} value={sortBy} onChange={(e) => setSortBy(e.target.value as PeopleSort)} sx={{ minWidth: 190 }}>
+              <TextField select size="small" label={translate('Sırala')} value={sortBy} onChange={(e) => setSortBy(e.target.value as PeopleSort)}>
                 {(Object.keys(PEOPLE_SORT_LABEL) as PeopleSort[]).map((k) => (
                   <MenuItem key={k} value={k}>
                     {translate(PEOPLE_SORT_LABEL[k])}
                   </MenuItem>
                 ))}
               </TextField>
-            </Stack>
+            </Box>
             {filtering && (
               <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 1.5 }} role="group" aria-label={translate('Etkin süzgeçler')}>
                 {filter.query.trim() && <Chip size="small" label={translate('Arama: {arama}', { arama: filter.query.trim() })} onDelete={() => setFilter((f) => ({ ...f, query: '' }))} />}
@@ -502,38 +508,12 @@ export function PeoplePage() {
                         key={m.id}
                         disablePadding
                         divider={i < shown.length - 1}
-                        secondaryAction={
-                          (editable || pay) && (
-                            <Stack direction="row">
-                              {pay && (
-                                <Tooltip title={translate('Ücret')}>
-                                  <IconButton onClick={() => setWage(m)} aria-label={translate('{fullName} ücreti', { fullName: m.user.fullName })}>
-                                    <PaymentsIcon />
-                                  </IconButton>
-                                </Tooltip>
-                              )}
-                              {editable && (
-                                <Tooltip title={translate('Düzenle')}>
-                                  <IconButton onClick={() => setEditing(m)} aria-label={translate('{fullName} düzenle', { fullName: m.user.fullName })}>
-                                    <EditIcon />
-                                  </IconButton>
-                                </Tooltip>
-                              )}
-                              {editable && !self && (
-                                <Tooltip title={translate('Hesaptan çıkar')}>
-                                  <IconButton onClick={() => setRemoving(m)} aria-label={translate('{fullName} çıkar', { fullName: m.user.fullName })}>
-                                    <DeleteIcon />
-                                  </IconButton>
-                                </Tooltip>
-                              )}
-                            </Stack>
-                          )
-                        }
+                        sx={{ '@media (max-width: 480px)': { flexDirection: 'column', alignItems: 'stretch' } }}
                       >
                         <ListItemButton
                           onClick={() => navigate(`/panel/kisiler/${m.id}`)}
                           aria-label={translate('{fullName} kartını aç', { fullName: m.user.fullName })}
-                          sx={{ pr: 2 + 6 * ((pay ? 1 : 0) + (editable ? (self ? 1 : 2) : 0)), py: 1.25 }}
+                          sx={{ minWidth: 0, py: 1.25, overflowWrap: 'anywhere', '& .MuiChip-root': { maxWidth: '100%' } }}
                         >
                           <ListItemAvatar>
                             <Avatar
@@ -562,7 +542,7 @@ export function PeoplePage() {
                             }
                             secondary={
                               <>
-                                {m.user.email}
+                                <span>{m.loginType === 'TILL' ? translate('Kasa personeli') : m.user.email || '—'}</span>
                                 <br />
                                 <strong>{m.role.name}</strong>
                                 {m.units.length > 0 && ` · ${m.units.map(label).join(', ')}`}
@@ -590,6 +570,31 @@ export function PeoplePage() {
                             secondaryTypographyProps={{ component: 'div' }}
                           />
                         </ListItemButton>
+                        {(editable || pay) && (
+                          <Stack direction="row" sx={{ flexShrink: 0, justifyContent: 'flex-end', px: 1, '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}>
+                            {pay && (
+                              <Tooltip title={translate('Ücret')}>
+                                <IconButton onClick={() => setWage(m)} aria-label={translate('{fullName} ücreti', { fullName: m.user.fullName })}>
+                                  <PaymentsIcon />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {editable && (
+                              <Tooltip title={translate('Düzenle')}>
+                                <IconButton onClick={() => setEditing(m)} aria-label={translate('{fullName} düzenle', { fullName: m.user.fullName })}>
+                                  <EditIcon />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {editable && !self && (
+                              <Tooltip title={translate('Hesaptan çıkar')}>
+                                <IconButton onClick={() => setRemoving(m)} aria-label={translate('{fullName} çıkar', { fullName: m.user.fullName })}>
+                                  <DeleteIcon />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                          </Stack>
+                        )}
                       </ListItem>
                     );
                   })}
@@ -661,8 +666,7 @@ function PersonRow(props: {
               {props.self && <Chip size="small" label={translate('Siz')} />}
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
-              {m.user.email}
-              {m.user.phone ? ` · ${m.user.phone}` : ''}
+              {[m.loginType === 'TILL' ? translate('Kasa personeli') : m.user.email, m.user.phone].filter(Boolean).join(' · ') || '—'}
             </Typography>
           </Box>
         </Stack>

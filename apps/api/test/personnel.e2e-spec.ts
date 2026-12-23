@@ -17,7 +17,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { PersonnelDocumentsService } from '../src/personnel/personnel-documents.service';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { addTillPerson, as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
@@ -913,6 +913,59 @@ describe('personel kartı ve özlük dosyası', () => {
   });
 
   // ---------------------------------------------------------------------------
+  describe('e-postasız kasa personeli', () => {
+    let till: { membershipId: string; userId: string };
+
+    beforeAll(async () => {
+      till = await addTillPerson(A, 'Kasım Kasa');
+    });
+
+    it('listede ve kartta e-postası boş metindir, giriş biçimi TILL gelir', async () => {
+      const list = (await api(A).get('/personnel/people').expect(200)).body.people as any[];
+      const row = list.find((p) => p.id === till.membershipId);
+      expect(row).toMatchObject({ status: 'ACTIVE', loginType: 'TILL', user: { id: till.userId, fullName: 'Kasım Kasa', email: '', phone: null } });
+      expect(row.user).not.toHaveProperty('tillAccountId');
+      expect(list.find((p) => p.id === cem.membershipId)).toMatchObject({ loginType: 'PANEL', user: { email: cem.email } });
+      const card = (await api(mgr).get(`/personnel/people/${till.membershipId}`).expect(200)).body;
+      expect(card.person).toMatchObject({ loginType: 'TILL', user: { email: '' } });
+      const can = async (id: string) => (await api(A).get(`/personnel/people/${id}`).expect(200)).body.can;
+      expect((await can(cem.membershipId)).transferOwnership).toBe(true);
+      expect((await can(till.membershipId)).transferOwnership).toBe(false);
+    });
+
+    it('arama boş e-postada hata vermez; adla bulunur', async () => {
+      const names = async (q: string) =>
+        ((await api(A).get(`/personnel/people?q=${encodeURIComponent(q)}`).expect(200)).body.people as any[]).map((p) => p.user.fullName);
+      expect(await names('KASIM')).toEqual(['Kasım Kasa']);
+      expect(await names('@')).not.toContain('Kasım Kasa');
+      expect(await names('null')).toEqual([]);
+      const found = (await api(A).get('/personnel/documents/tracking?q=kas%C4%B1m').expect(200)).body;
+      expect(JSON.stringify(found)).not.toContain('null@');
+    });
+
+    it('özlük, ayrılış ve yeniden işe alma e-postasız kişide de çalışır', async () => {
+      await api(A).put(`/personnel/people/${till.membershipId}/profile`).send({ city: 'İzmir' }).expect(200);
+      const gone = await api(A).post(`/personnel/people/${till.membershipId}/departure`).send({ leftOn: istDay(0), reason: 'RESIGNED' }).expect(200);
+      expect(gone.body).toMatchObject({ state: 'DEPARTED', loginType: 'TILL', user: { email: '' } });
+      const back = await api(A).post(`/personnel/people/${till.membershipId}/rehire`).send({}).expect(200);
+      expect(back.body).toMatchObject({ state: 'ACTIVE', loginType: 'TILL', user: { email: '' } });
+    });
+
+    it('sahiplik adayları arasında yoktur; doğrudan istek TILL_CANNOT_OWN ile reddedilir', async () => {
+      const options = (await api(A).get('/account/ownership-transfer/options').expect(200)).body;
+      expect(options.candidates.map((c: any) => c.membershipId)).not.toContain(till.membershipId);
+      expect(options.candidates.map((c: any) => c.membershipId)).toContain(cem.membershipId);
+      const res = await api(A)
+        .post('/account/ownership-transfer')
+        .send({ membershipId: till.membershipId, password: 'parola-12345', newRoleId: roles['İşletme Yöneticisi'] })
+        .expect(400);
+      expect(res.body).toMatchObject({ code: 'TILL_CANNOT_OWN', message: 'Hesap sahipliği kasa personeline devredilemez.' });
+      const members = (await api(A).get('/members').expect(200)).body as any[];
+      expect(members.filter((m) => m.role.isOwner).map((m) => m.id)).toEqual([ownerId]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   describe('sahiplik devri', () => {
     it('yalnızca hesap sahibi başlatır; parola yeniden doğrulanır', async () => {
       const body = { membershipId: mgr.membershipId, password: 'parola-12345', newRoleId: roles['İşletme Yöneticisi'] };
@@ -955,7 +1008,7 @@ describe('personel kartı ve özlük dosyası', () => {
       expect(members.filter((m) => m.role.isOwner).map((m) => m.id)).toEqual([mgr.membershipId]);
       const old = members.find((m) => m.id === ownerId);
       expect(old.role.name).toBe('İşletme Yöneticisi');
-      expect(old.units).toEqual([{ businessId: A.businessId, branchId: null }]);
+      expect(old.units).toEqual([{ businessId: A.businessId, branchId: null, archived: false, locked: false }]);
       // Eski sahip artık sahip işlemi yapamaz; yeni sahip yapar.
       await api(A).get('/account/ownership-transfer/options').expect(403);
       await api(A).get('/account/audit-logs').expect(403);

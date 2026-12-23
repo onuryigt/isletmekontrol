@@ -64,6 +64,7 @@ import { AckFileStorage, detectDocumentFile, maxDocumentFileBytes } from './ack-
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
+import { PANEL_USERS } from '../members/login-type';
 
 const MANAGE = 'DOC_ACK_MANAGE';
 const VIEW = 'DOC_ACK_VIEW';
@@ -246,8 +247,9 @@ export class AckDocumentsService {
 
   private async context(tx: Tx): Promise<Ctx> {
     const branches = await activeBranches(tx);
+    // Kasa personeli belgeyi açıp onaylayamaz: onay beklenen kişiler arasında yer almaz.
     const rows = await tx.membership.findMany({
-      where: { status: 'ACTIVE' },
+      where: { status: 'ACTIVE', ...PANEL_USERS },
       include: {
         user: { select: { fullName: true } },
         role: { select: { name: true, isOwner: true } },
