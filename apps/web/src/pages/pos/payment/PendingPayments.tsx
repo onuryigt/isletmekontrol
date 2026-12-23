@@ -5,7 +5,7 @@
  */
 import CloseIcon from '@mui/icons-material/Close';
 import { Alert, Box, Button, Drawer, IconButton, Skeleton, Stack, Typography } from '@mui/material';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
@@ -24,6 +24,8 @@ export interface PendingRow {
   methodName?: string;
   amount: number;
   tip?: number;
+  canCheck?: boolean;
+  checkAfter?: string | null;
   requestedAt?: string | null;
   createdAt?: string;
   takenByName?: string | null;
@@ -92,7 +94,7 @@ export function usePendingPayments(api: PosApi, enabled: boolean) {
   return { rows, refunds, error, load };
 }
 
-export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: PosApi; open: boolean; onClose(): void; onOpenTicket?(ticketId: string): void }) {
+export function PendingPayments({ api, open, onClose, onOpenTicket, canOperate = true }: { canOperate?: boolean; api: PosApi; open: boolean; onClose(): void; onOpenTicket?(ticketId: string): void }) {
   const ds = useDs();
   const { rows, refunds, error, load } = usePendingPayments(api, open);
   const [busy, setBusy] = useState<string | null>(null);
@@ -107,9 +109,20 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
     return () => { active.current = null; };
   }, [open, api, load]);
 
+  // Bekleme süresinde yalnızca liste okunur. Cihaz sorgusunu kasiyer başlatır.
+  useEffect(() => {
+    if (!open || busy || !canOperate || !rows) return;
+    const now = Date.now();
+    const times = rows.filter(r => r.canCheck === false && r.status !== 'PENDING_DEVICE_VOID')
+      .map(r => Date.parse(r.checkAfter ?? '') - now).filter(ms => ms > 0 && ms <= 60_000);
+    if (!times.length) return;
+    const timer = window.setTimeout(() => void load(), Math.min(...times) + 50);
+    return () => window.clearTimeout(timer);
+  }, [open, busy, canOperate, rows, load]);
+
   const act = async (r: PendingRow, kind: 'check' | 'cancel') => {
     const session = active.current;
-    if (!session || inFlight.current || r.status === 'PENDING_DEVICE_VOID') return;
+    if (!canOperate || (kind === 'check' && r.canCheck === false) || !session || inFlight.current || r.status === 'PENDING_DEVICE_VOID') return;
     const pid = r.paymentId ?? r.id;
     inFlight.current = true;
     setBusy(pid);
@@ -118,7 +131,9 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
       const result = kind === 'check' ? await api.checkPayment(r.ticketId, pid) : await api.cancelPayment(r.ticketId, pid);
       if (active.current !== session) return;
       const ticket = ticketOf(result);
-      const payment = ticket?.id === r.ticketId ? ticket.payments?.find(p => p.id === pid) : undefined;
+      const reported = 'payment' in result ? result.payment as { id?: string; status?: string; failureMessage?: string } | null : undefined;
+      const candidate = reported === undefined ? ticket?.payments?.find(p => p.id === pid) : reported;
+      const payment = ticket?.id === r.ticketId && candidate?.id === pid ? candidate : undefined;
       if (payment?.status === 'SUCCESS') setMsg({ ok: true, text: 'Ödeme cihazda onaylandı.' });
       else if (payment?.status === 'FAILED') setMsg({ ok: false, text: payment.failureMessage ?? 'Ödeme gerçekleşmedi.' });
       else setMsg({ ok: false, text: 'Ödeme sonucu henüz doğrulanmadı.' });
@@ -183,9 +198,9 @@ export function PendingPayments({ api, open, onClose, onOpenTicket }: { api: Pos
                     <Alert severity="warning" sx={{ mt: 1 }}>Cihaz iptali doğrulanmadı. Cihaz kayıtlarını kontrol edin.</Alert>
                   )}
                   <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                    {r.status !== 'PENDING_DEVICE_VOID' && (
+                    {canOperate && r.status !== 'PENDING_DEVICE_VOID' && (
                       <>
-                        <Button variant="contained" onClick={() => void act(r, 'check')} disabled={!!busy} sx={{ minHeight: 44 }}>
+                        <Button variant="contained" onClick={() => void act(r, 'check')} disabled={!!busy || r.canCheck === false} sx={{ minHeight: 44 }}>
                           Kontrol et
                         </Button>
                         <Button color="error" variant="outlined" onClick={() => void act(r, 'cancel')} disabled={!!busy} sx={{ minHeight: 44 }}>

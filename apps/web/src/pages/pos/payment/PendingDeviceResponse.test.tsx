@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, waitFor, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
@@ -103,4 +103,35 @@ it.each([null, {}, { payments: 'bozuk' }, { payments: [null] }, { payments: [{ .
   expect(await screen.findByRole('alert')).toHaveTextContent('Bekleyen işlemler doğrulanamadı');
   expect(screen.queryByText(/bekleyen ödeme veya iade yok/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'İptal et' })).toBeNull();
+});
+
+it.each([
+  ['p', 'FAILED', 'Banka reddetti.'],
+  ['other', 'SUCCESS', 'Ödeme sonucu henüz doğrulanmadı.'],
+])('güncel işlem sonucunu eski adisyon satırıyla karıştırmaz (%s)', async (id, status, message) => {
+  const api = { pendingPayments: vi.fn().mockResolvedValue([row]), checkPayment: vi.fn().mockResolvedValue({
+    ticket: { id: 't', payments: [{ id: 'p', status: 'SUCCESS' }] },
+    payment: { id, status, failureMessage: 'Banka reddetti.' },
+  }) } as unknown as PosApi;
+  render(<PendingPayments api={api} open onClose={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+});
+
+it('kontrol süresi dolunca listeyi yeniler, bankayı kendiliğinden sorgulamaz', async () => {
+  const pendingPayments = vi.fn().mockResolvedValueOnce([{ ...row, canCheck: false, checkAfter: new Date(Date.now() + 450).toISOString() }])
+    .mockResolvedValue([{ ...row, canCheck: true }]);
+  const api = { pendingPayments, checkPayment: vi.fn() } as unknown as PosApi;
+  render(<PendingPayments api={api} open onClose={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: 'Kontrol et' })).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Kontrol et' })).toBeEnabled());
+  expect(api.checkPayment).not.toHaveBeenCalled();
+});
+
+it('ödeme izni olmayan kasada bekleyen adisyon görüntülenir ama tahsilata müdahale edilemez', async () => {
+  const api = { pendingPayments: vi.fn().mockResolvedValue([{ ...row, canClose: true }]) } as unknown as PosApi;
+  render(<PendingPayments api={api} open onClose={vi.fn()} onOpenTicket={vi.fn()} canOperate={false} />);
+  expect(await screen.findByRole('button', { name: 'Adisyonu aç' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'İptal et' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Kontrol et' })).toBeNull();
 });

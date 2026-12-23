@@ -814,7 +814,7 @@ export function usePayments(d: PaymentDeps) {
         />
       )}
       {approval.layer}
-      <PendingPayments api={d.api} open={pendingOpen} onClose={() => setPendingOpen(false)} onOpenTicket={d.onOpenTicket ? (id) => { setPendingOpen(false); setScreen(false); d.onOpenTicket!(id); } : undefined} />
+      <PendingPayments canOperate={d.payAllowed && !d.readOnly && d.online} api={d.api} open={pendingOpen} onClose={() => setPendingOpen(false)} onOpenTicket={d.onOpenTicket ? (id) => { setPendingOpen(false); setScreen(false); d.onOpenTicket!(id); } : undefined} />
       <AccountsScreen api={d.api} open={accountsOpen} onClose={() => setAccountsOpen(false)} />
     </>
   );
