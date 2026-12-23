@@ -528,6 +528,9 @@ export interface SaleCategory {
 }
 
 export interface SaleItem {
+  /** Eski çevrimdışı paketlerde bulunmayabilir. */
+  allergens?: string[];
+  calories?: number | null;
   nameI18n?: Record<string, string>;
   id: string;
   categoryId: string | null;

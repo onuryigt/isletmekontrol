@@ -29,6 +29,7 @@ import { multiplierText } from '../../lib/posCatalog';
 import { qtyText } from './ticketModel';
 import { categoryColor, displayNumberSx, Kbd, searchKey, useFocusRing } from './ui';
 
+import { productFood } from './productFood';
 import { useLanguage } from './terminalLanguage';
 
 export const ALL = 'all';
@@ -480,6 +481,7 @@ const ProductGrid = memo(function ProductGrid({
         const demoPosition = showImages && !item.imageUrl ? demoImagePosition(item.name) : undefined;
         const minus = !soldOut && !readOnly && count > 0 && count < 100 ? subtract?.get(item.id) : undefined;
         const photo = !!(showImages && item.imageUrl) || !!demoPosition;
+        const food = productFood(item, t);
         const detail = !!onDetail && !readOnly && !soldOut && !isSet && !hasOptions && !kg;
         return (
           <Box component="li" key={item.id} sx={{
@@ -527,7 +529,7 @@ const ProductGrid = memo(function ProductGrid({
                   : undefined
               }
               disabled={readOnly || soldOut}
-              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
+              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${food ? ', ' + food : ''}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
                 flex: 1, width: '100%', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', justifyContent: 'flex-start',
@@ -559,6 +561,7 @@ const ProductGrid = memo(function ProductGrid({
                       </Box>
                     )}
                   </Box>
+                  {food && <Typography component="p" variant="caption" sx={{ mt: 0.5, fontWeight: 600, color: ds.ink2, overflowWrap: 'anywhere' }}>{food}</Typography>}
                   {daily && <Typography variant="caption" component="p" fontWeight={700} color={soldOut ? 'error' : 'text.secondary'}>{daily}</Typography>}
                   {(cat || item.code) && (
                     <Typography variant="caption" sx={{ color: ds.ink3, display: 'block', mt: 0.25 }} noWrap>
