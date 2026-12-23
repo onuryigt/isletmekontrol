@@ -490,7 +490,7 @@ describe('kasa personelini düzenleme', () => {
     return within(await screen.findByRole('dialog', { name: TILL_NAME }));
   };
 
-  it('ad, şube ve durum yalnız şube birimleriyle gönderilir; PIN ve işletme seçeneği yoktur', async () => {
+  it('değişen ad, şube ve durum gönderilir, değişmeyen rol gönderilmez; PIN ve işletme seçeneği yoktur', async () => {
     const ui = userEvent.setup();
     const v = open({ routes: { [`PATCH /members/${TILL_ID}`]: {} } });
     const d = await edit(ui);
@@ -505,7 +505,7 @@ describe('kasa personelini düzenleme', () => {
     await ui.click(d.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(v.api.find('PATCH', `/members/${TILL_ID}`).map((c) => c.body)).toEqual([
-      { fullName: 'Ali Demirci', roleId: STAFF_ROLE, status: 'DISABLED', units: [{ branchId: MERKEZ }, { branchId: KADIKOY }] },
+      { fullName: 'Ali Demirci', status: 'DISABLED', units: [{ branchId: MERKEZ }, { branchId: KADIKOY }] },
     ]);
   });
 
