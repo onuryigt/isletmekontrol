@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
-import { audit } from '../audit/audit';
+import { audit, AuditEntry, auditMany } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { productKeyOf } from '../sales/normalized';
 import { seesRecipeCost } from '../stock/cost-access';
@@ -35,7 +35,8 @@ import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, norma
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
 import { applyDuePrices } from './price-schedule';
-import { draftChannelPrice, draftPrice, priceVersioningOn } from './price-versions.service';
+import { draftChannelPrice, draftPrice, draftPrices, priceVersioningOn } from './price-versions.service';
+import { PricedItem, saveBranchPrices } from './price-writer';
 import { applyChannel } from './delivery/channels';
 import { dailyLimits } from './daily-limits.service';
 import { noteUsage, packageNote, rankNotes } from './note-presets';
@@ -731,7 +732,7 @@ export class PosCatalogService {
       const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, businessId: true, archivedAt: true } });
       if (!branch || branch.businessId !== item.businessId || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
-      return applyBranchPrice(tx, access, item, branchId, dto, await actorName(tx, access));
+      return (await applyBranchPrices(tx, access, item.businessId, [{ item, branchId, dto }], await actorName(tx, access)))[0];
     });
   }
 
@@ -857,46 +858,40 @@ export class PosCatalogService {
 }
 
 /**
- * Şube fiyatı ve satış durumunu yazar (panel ürün kartı ve M6 Excel geri
- * yüklemesi ortak kullanır). Yetki ve şube denetimi çağırandadır. Fiyat
- * versiyonu açıksa fiyat taslağa yazılır; satış durumu hemen geçer.
+ * Şube fiyatı ve satış durumu, ürün kartındaki kurallarla. Fiyat versiyonu
+ * açıksa fiyat taslağa yazılır; satış durumu ve şube fiyatının kaldırılması
+ * (merkez fiyatına dönüş) hemen geçer. Değişiklikler sırayla hesaplanır, toplu
+ * yazılır; `item.prices` en az o şubenin kaydını taşır.
  */
-export async function applyBranchPrice(
-  tx: Tx,
-  access: Access,
-  item: { id: string; businessId: string; name: string; code: string | null; price: number; active: boolean; archivedAt: Date | null; prices: { price: number | null; available: boolean }[] },
-  branchId: string,
-  dto: BranchPriceDto,
-  name: string,
-) {
-  const itemId = item.id;
-  const prev = item.prices[0];
-  const before = effectivePrice(item, prev);
-  // Fiyat versiyonu açıksa şube fiyatı taslağa yazılır; satış durumu ve
-  // şube fiyatının kaldırılması (merkez fiyatına dönüş) hemen geçer.
-  const priceDraft = typeof dto.price === 'number' && dto.price !== before.price && (await priceVersioningOn(tx, item.businessId));
-  if (priceDraft) {
-    await draftPrice(tx, access, { businessId: item.businessId, itemId, branchId, price: dto.price!, current: before.price });
-    dto = { ...dto, price: undefined };
-  }
-  const next = {
-    price: dto.price !== undefined ? dto.price : (prev?.price ?? null),
-    available: dto.available !== undefined ? dto.available : (prev?.available ?? true),
-  };
-  if (next.price === null && next.available) await tx.posMenuItemPrice.deleteMany({ where: { itemId, branchId } });
-  else
-    await tx.posMenuItemPrice.upsert({
-      where: { itemId_branchId: { itemId, branchId } },
-      create: { accountId: access.accountId, itemId, branchId, price: next.price, available: next.available, updatedByName: name },
-      update: { price: next.price, available: next.available, updatedByName: name },
-    });
-  const after = effectivePrice(item, next);
-  const now = new Date();
-  if (after.price !== before.price) {
-    await recordPriceChanges(tx, { accountId: access.accountId, businessId: item.businessId }, [
-      {
+export async function applyBranchPrices(tx: Tx, access: Access, businessId: string, list: { item: PricedItem; branchId: string; dto: BranchPriceDto }[], name: string) {
+  const scope = { accountId: access.accountId, businessId };
+  const versioning = list.some((c) => typeof c.dto.price === 'number') && (await priceVersioningOn(tx, businessId));
+  const rows = new Map<string, { item: string; branch: string; price: number | null; available: boolean; name: string }>();
+  const drafts: Parameters<typeof draftPrices>[3] = [];
+  const changes: Parameters<typeof recordPriceChanges>[2] = [];
+  const now = Date.now();
+  const times = new Map<string, number>();
+  const audits: AuditEntry[] = [];
+  const results = list.map(({ item, branchId, dto }) => {
+    const itemId = item.id;
+    const key = `${itemId}:${branchId}`;
+    // Aynı şube bir istekte yeniden gelirse önceki değişikliğin üstüne yazılır.
+    const last = rows.get(key);
+    const prev = last ?? item.prices.find((p) => p.branchId === branchId);
+    const before = effectivePrice(item, prev);
+    const priceDraft = versioning && typeof dto.price === 'number' && dto.price !== before.price;
+    if (priceDraft) drafts.push({ itemId, branchId, price: dto.price!, current: before.price });
+    const price = dto.price !== undefined && !priceDraft ? dto.price : (prev?.price ?? null);
+    const available = dto.available !== undefined ? dto.available : (prev?.available ?? true);
+    rows.set(key, { item: itemId, branch: branchId, price, available, name });
+    const after = effectivePrice(item, { price, available });
+    if (after.price !== before.price) {
+      // Kayıt kimliği anla tekildir.
+      const at = times.has(key) ? times.get(key)! + 1 : now;
+      times.set(key, at);
+      changes.push({
         branchId,
-        externalId: `pos:${item.id}:${branchId}:${now.getTime()}`,
+        externalId: `pos:${itemId}:${branchId}:${at}`,
         productName: item.name,
         productCode: item.code,
         category: null,
@@ -905,12 +900,24 @@ export async function applyBranchPrice(
         reason: dto.priceReason ?? null,
         changedById: access.membershipId,
         changedByName: name,
-        changedAt: now,
-      },
-    ]);
+        changedAt: new Date(at),
+      });
+    }
+    audits.push({ action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available } } });
+    return { branchId, price, available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
+  });
+  if (drafts.length) await draftPrices(tx, access, businessId, drafts);
+  // Fiyatı da satış durumu da varsayılana dönen kayıt silinir.
+  const plain = [...rows.values()].filter((r) => r.price === null && r.available);
+  if (plain.length) {
+    await tx.$executeRaw`
+      DELETE FROM pos_menu_item_prices p USING jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
+      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid`;
   }
-  await audit(tx, access, { action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available } } });
-  return { branchId, price: next.price, available: next.available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
+  await saveBranchPrices(tx, access.accountId, [...rows.values()].filter((r) => r.price !== null || !r.available), false);
+  await recordPriceChanges(tx, scope, changes);
+  await auditMany(tx, access, audits);
+  return results;
 }
 
 /** Satış paketinde ürünün seçim tanımı (POS-2). */
