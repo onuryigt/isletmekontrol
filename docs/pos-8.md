@@ -350,6 +350,20 @@ Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlay
 - `canCloseTill` ve `canFinalizeDay` yetkiyi söyler. `canCloseTill`: bu kişi bu cihazda açık kasayı kapatabilir; açık kasa yoksa `false`. `canFinalizeDay`: bu kişi bu cihazda gün sonu alabilir (ödeme yetkisi ve ödeme alan cihaz); açık kasa ya da engel olsa da değişmez, günün hazır olup olmadığını `canFinishDay` ve `finishBlock` söyler. Unutulan gün için de geçerlidir.
 - `GET /pos-admin/mobile/notices` yanıtına, kasası sayılmış ama gün sonu alınmamış gün varsa `unfinishedDays` eklenir.
 
+### Açık adisyonda ödeme iadesi
+
+Kasası sayılmış ya da günü kapanmış ödeme silinemez ve düzeltilemez (`TILL_CLOSED`). Adisyon hâlâ açıksa ödeme `PAYMENT_RETURN` komutuyla iade edilir: `{"type":"PAYMENT_RETURN","paymentId":"…","reason":"Müşteri iade etti"}`. Panelde `POST /pos-admin/tickets/:id/payments/:paymentId/return`, gövde `{reason, reasonNote}`.
+
+- Yetki, sebep listesi ve ikinci onay iadenin kuralıdır (`POS_REFUND`, `REFUND`); uzaktan onay da çalışır. Aynı komut kimliği ya da aynı anda gelen iki istek parayı bir kez çıkarır.
+- Ödeme `RETURNED` olur ve alındığı kasada kalır. Sayım, Z, kapanış toplamları ve o günün onaylı finans kapanışı değişmez; onaylı kapanış panelden iadeyi durdurmaz.
+- Para bugünün iade belgesiyle (`pos_refunds.kind = 'OPEN_RETURN'`, `sale_id` boş, `lines` boş) o an açık olan kasadan çıkar. Adisyonun kalanı, kalem payları ve bölmesi düzelir; adisyon yeniden ödenebilir ya da iptal edilebilir. Fişin iade toplamına, ciroya ve muhasebe iade fişine girmez, mutfağa ve stoğa dokunmaz.
+- Açık kasa yoksa `DRAWER_REQUIRED` ve "Önce kasayı başlatın"; açık kasanın süresi dolduysa aynı kod `EXPIRED` nedeni ve günüyle; bugünün günü kapandıysa `DAY_CLOSED`.
+- Nakit ve elle onaylanan kart açık kasadan çıkar. Cihazdan alınan kart ya da QR önce cihazda iade edilir; yanıt gelene kadar ödeme `SUCCESS` kalır, adisyonda ödeme alınmaz (`POS_REFUND_PENDING`), cihaz reddederse hiçbir şey değişmez. Cari harcama hesaptan geri alınır, kasa istemez. Ödenmez, sadakat ve personel puanında kasadan para çıkmaz ve iade belgesi oluşmaz; puan geri verilir. Panelden iade edilen kart ve mobil ödeme hiçbir kasaya yazılmaz.
+- Bahşiş iade edilmez; dağıtılmış sayılır ve sayıldığı günde kalır.
+- Kasası sayılmamış ödeme iade edilmez, silinir (`POS_PAYMENT_VOIDABLE`). Adisyon yanıtında iade edilebilen ödeme `returnable: true` taşır.
+- Finans kapanışında: önceki gün alınıp bugün iade edilen ödeme alındığı gün `open`, iade edildiği gün `earlier` satırındadır. Aynı gün alınıp iade edilen ödeme iz bırakmaz. İki günde de fark çıkmaz.
+- Göç `20270301194000_pos_acik_adisyon_iadesi` yalnız `pos_cash_gate` tetikleyicisini değiştirir: iade edilen ödemenin durum değişikliği eski kasanın kapısından geçmez, para çıkışını `pos_refund_gate` denetler. 187000 gibi kısa kilit bekler.
+
 ### Açık adisyonun devri
 
 Açık adisyon, o günün süresi dolana kadar gün sonunu durdurur (`OPEN_TICKETS`). Süre sonraki iş gününün sonudur ve günün bütün kasaları için aynıdır; kasanın ne zaman sayıldığına bakmaz.
