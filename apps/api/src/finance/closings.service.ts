@@ -64,6 +64,7 @@ import { ApproveClosingDto, BranchDayQueryDto, ClosingListQueryDto, RangeQueryDt
 import { dayWindow } from '../pos/drawer/session-day';
 import { t } from '../i18n/dictionary';
 import { recipientLanguages } from '../i18n/language';
+import { unfinishedDays } from '../pos/drawer/days';
 import { tmsg } from '../i18n/msg';
 import { diffTextL, longDateL, shortDateL } from './finance-i18n';
 
@@ -568,6 +569,9 @@ export class ClosingsService {
       if (d.warnings.some(w => w.code === 'POS_OPEN')) throw new ConflictException('Önce açık adisyonları kapatın.');
       if (await tx.posDrawerSession.findFirst({ where: { branchId: branch.id, businessDate: dbDate(day), closedAt: null } })) {
         throw new ConflictException('Kasayı önce satış ekranında kapatın.');
+      }
+      if ((await unfinishedDays(tx, access.accountId, [branch.id])).some(u => u.businessDate === day)) {
+        throw new ConflictException('Önce satış ekranında gün sonunu alın.');
       }
       if (posSnapshot(existing) && !canEdit) throw new ForbiddenException('Kapanış düzenleme yetkisi gerekli.');
       if (existing?.status === 'APPROVED') throw new ConflictException('Bu kapanış onaylandı. Değiştirmek için önce yeniden açılmalı.');

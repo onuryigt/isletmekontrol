@@ -6,6 +6,7 @@ import { coveredBranch, visibleBranches } from '../finance/finance-common';
 import { moduleDisabled } from '../modules/errors';
 import { AttendanceService } from '../workforce/attendance.service';
 import { requirePosBranch } from './branch-availability';
+import { unfinishedDays } from './drawer/days';
 import { MobilePeriod, mobilePeriod, mobileReport, mobileSummary } from './mobile-report';
 
 @Controller('pos-admin/mobile')
@@ -29,8 +30,11 @@ export class MobilePosController {
       const orders = await tx.posDelivery.groupBy({
         by: ['branchId'], where: { accountId, branchId: { in: deliveries }, status: 'PENDING' }, _count: true,
       });
+      // Kasası sayılıp gün sonu alınmamış günler; şube ve modül bu yüzden kapatılamaz.
+      const days = await unfinishedDays(tx, accountId, drawers);
       return {
         sessions,
+        ...(days.length ? { unfinishedDays: days } : {}),
         orders: orders.map(o => ({ branchId: o.branchId, count: o._count })),
       };
     });

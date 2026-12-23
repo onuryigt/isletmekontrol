@@ -387,6 +387,11 @@ ikinci dokunuşla onaylanır.
   veritabanı hatalarını 409'a çevirir; kuyruk durmaz.
 - Nakit, eşitlendiği anda açık kasa oturumuna ve adisyonun iş gününe
   yazılır (kapanış zamanı §14); beklenen nakde ve X/Z'ye girer.
+  Cihaz saati o açılıştan önceyse `GET /pos/day-end` `tillControl.lateOffline`
+  sayar. Kasa sayılmış, gün sürüyorsa nakit yine `DRAWER_REQUIRED` alır; aynı
+  kasa yeniden açılınca işlenir (`docs/pos-8.md`, "Kasa ve gün").
+- Sayılmış kasanın ödemesini silen ya da yöntemini değiştiren komut `409
+  TILL_CLOSED` alır; müşteriye iade yapılır.
 - Gün sonu (Satış ekranı › Kasa ve gün sonu): `GET /pos/day-end`
   `control.offline` = cihaz kuyrukları, o gün çevrimdışı alınan ödemeler,
   eşlenecek kartlar, kasa farkları. Bir cihaz kuyruğunda ödeme bildirdiyse
