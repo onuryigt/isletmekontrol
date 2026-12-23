@@ -297,7 +297,7 @@ function Tiles({ tiles }: { tiles: TileSpec[] }) {
 function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson }) {
   const ds = useDs();
   if (items.length === 0) return null;
-  const dot = { good: ds.good, warn: ds.warn, crit: ds.crit, info: ds.ink3 };
+  const dot = { good: ds.ink, warn: ds.button, crit: ds.crit, info: ds.line2 };
   return (
     <SectionCard title={translate('Öne çıkanlar')} padding={2}>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -309,7 +309,7 @@ function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson 
               key={h.text}
               sx={{ display: 'flex', alignItems: 'center', gap: 1.25, fontSize: 14 }}
             >
-              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: 999, bgcolor: dot[h.tone], flexShrink: 0 }} />
+              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: dot[h.tone], flexShrink: 0 }} />
               <Box sx={{ flex: 1 }}>{h.text}</Box>
               {link && (
                 <Button size="small" endIcon={<ChevronRightIcon />} onClick={() => onOpen(h.membershipId!)} aria-label={translate('{text} Kişi kartını aç', { text: h.text })}>

@@ -28,7 +28,7 @@ import type { PosApi } from './posApi';
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { FONT_DISPLAY } from '../../design/tokens';
+import { FONT_DISPLAY, lightTokens, navTokens } from '../../design/tokens';
 import { fmtLongDay, timeOf } from '../../lib/format';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
 import { useClock } from './hooks';
@@ -137,17 +137,13 @@ export function PinScreen({
   const round = { width: 44, height: 44, border: '1px solid ' + ds.line, color: ds.ink };
 
   return (
-    <Box component="main" className="pin-screen" sx={{ bgcolor: ds.surface, color: ds.ink }}>
+    <Box component="main" className="pin-screen" sx={{ bgcolor: ds.surface, color: ds.ink, '--pin-area': navTokens(ds.ink === lightTokens.ink ? 'light' : 'dark').bg }}>
       <div className="pin-cover">
-        <img src={cover || '/servis.webp'} alt="" onError={e => {
-          if (e.currentTarget.getAttribute('src') !== '/servis.webp') e.currentTarget.src = '/servis.webp';
-        }} />
+        {/* Yalnız işletmenin kendi yüklediği görsel; yoksa düz koyu alan. */}
+        {cover && <img src={cover} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
         <div className="pin-brand">
           <ScreenLogo size={44} fallback={<Box component="img" src="/icons/icon.svg" alt={t('Satış terminali', 'Sales terminal')} width={40} height={40} />} />
           {businessName}
-        </div>
-        <div className="pin-legend" aria-hidden="true" data-name={businessName}>
-          {[branchName, name].filter(Boolean).join(' / ').toLocaleUpperCase('tr')}
         </div>
       </div>
       <div className="pin-side">
@@ -160,7 +156,7 @@ export function PinScreen({
               <ArrowBackIcon fontSize="small" />
             </IconButton>
             <Stack direction="row" sx={{ bgcolor: ds.surface2, p: '4px', borderRadius: '12px', fontSize: 14, fontWeight: 600 }}>
-              <Box aria-current="page" sx={{ display: 'grid', placeItems: 'center', minHeight: 38, minWidth: 'clamp(60px, 20vw, 82px)', borderRadius: '9px', bgcolor: ds.surface, boxShadow: '0 1px 5px #0002' }}>{t('Kasa', 'Sales terminal')}</Box>
+              <Box aria-current="page" sx={{ display: 'grid', placeItems: 'center', minHeight: 38, minWidth: 'clamp(60px, 20vw, 82px)', borderRadius: '9px', bgcolor: ds.surface }}>{t('Kasa', 'Sales terminal')}</Box>
               <ButtonBase onClick={() => shellNav.go(PANEL_HOME)} sx={{ minWidth: 'clamp(60px, 20vw, 82px)', color: ds.ink2, borderRadius: '9px' }}>CRM</ButtonBase>
             </Stack>
             {register ? <IconButton sx={round} onClick={register.toggle} aria-label={register.mode === 'dark' ? t('Açık görünüm', 'Light mode') : t('Koyu görünüm', 'Dark mode')}>

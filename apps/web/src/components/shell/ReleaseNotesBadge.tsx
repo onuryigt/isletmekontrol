@@ -13,7 +13,7 @@ export function ReleaseNotesBadge() {
     <Box
       component="span"
       aria-label={t('{unread} okunmamış yenilik', { unread })}
-      sx={{ mr: 0.5, fontSize: 11, fontWeight: 600, lineHeight: 1, px: 0.9, py: 0.45, borderRadius: 999, color: ds.accent, bgcolor: ds.accentSoft, whiteSpace: 'nowrap' }}
+      sx={{ mr: 0.5, fontSize: 11, fontWeight: 600, lineHeight: 1, px: 0.9, py: 0.45, borderRadius: '6px', color: ds.accent, bgcolor: ds.accentSoft, whiteSpace: 'nowrap' }}
     >
       {unread > 9 ? '9+' : unread}{' '}{t('yeni')}
     </Box>

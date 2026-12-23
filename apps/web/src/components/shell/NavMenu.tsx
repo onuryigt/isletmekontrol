@@ -29,6 +29,7 @@ import {
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, NavLink, useLocation } from 'react-router-dom';
 
+import { brandColors } from '../../design/tokens';
 import { NAV_KEYWORDS } from '../../lib/shellIndex';
 import { activeItem, filterMenu, groupKey, initialOpen, isNew, readOpenGroups, sectionsOf, writeOpenGroups, type MenuGroupLike, type MenuItemLike } from '../../lib/navMenu';
 import { openPalette, modKey } from './events';
@@ -52,7 +53,7 @@ interface Common {
 
 function NewChip() {
   return (
-    <Box component="span" sx={{ ml: 0.75, px: 0.75, py: 0.1, borderRadius: 999, fontSize: 10.5, fontWeight: 700, lineHeight: 1.6, letterSpacing: 0.2, color: 'info.contrastText', bgcolor: 'info.main', flexShrink: 0 }}>
+    <Box component="span" sx={{ ml: 0.75, fontSize: 13, fontWeight: 600, color: 'inherit', textDecoration: 'underline', textDecorationColor: 'currentcolor', textUnderlineOffset: '0.2em', flexShrink: 0 }}>
       {t('Yeni')}
     </Box>
   );
@@ -72,7 +73,7 @@ function ItemLink({ item, badge, onNavigate, indent, current }: { item: MenuItem
       sx={{
         mb: 0.25,
         py: 0.5,
-        pl: indent ? 2.25 : 1.5,
+        pl: indent ? 5.75 : 1.5,
         pr: 1.5,
         minHeight: 38,
         '@media (pointer: coarse)': { minHeight: 44 },
@@ -81,8 +82,8 @@ function ItemLink({ item, badge, onNavigate, indent, current }: { item: MenuItem
         ...navigationSelection,
       }}
     >
-      <ListItemIcon>{item.icon}</ListItemIcon>
-      <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 'inherit' } } }} />
+      {!indent && <ListItemIcon>{item.icon}</ListItemIcon>}
+      <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontSize: 15, fontWeight: 'inherit' } } }} />
       {isNew(item) && <NewChip />}
       {badge?.(item)}
     </ListItemButton>
@@ -95,7 +96,7 @@ function GroupItems({ group, badge, onNavigate, indent, current }: { group: Menu
       {sectionsOf(group.items).map((s) => (
         <Box key={s.section ?? '-'} role="group" aria-label={s.section}>
           {s.section && (
-            <Typography component="div" sx={{ pl: indent ? 2.25 : 1.5, pt: 0.75, pb: 0.25, fontSize: 11.5, fontWeight: 600, color: 'text.disabled', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+            <Typography component="div" sx={{ pl: indent ? 5.75 : 1.5, pt: 1, pb: 0.25, fontSize: 13, fontWeight: 500, color: 'text.secondary' }}>
               {s.section}
             </Typography>
           )}
@@ -178,7 +179,7 @@ export function NavMenu({ groups, badge, onNavigate, scope, footer }: Common & {
               </IconButton>
             ) : undefined
           }
-          sx={{ flex: 1, fontSize: 13.5, px: 1, py: 0.25, minHeight: 36, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', '&.Mui-focused': { borderColor: 'info.main' } }}
+          sx={{ flex: 1, fontSize: 14, px: 1, py: 0.25, minHeight: 36, borderRadius: 1.5, border: '1px solid', borderColor: 'divider', '&.Mui-focused': { borderColor: 'info.main' } }}
         />
         {!filtering && anyOpen && (
           <Tooltip title={t('Bütün grupları daralt')}>
@@ -231,7 +232,7 @@ export function NavMenu({ groups, badge, onNavigate, scope, footer }: Common & {
               }}
             >
               {g.icon && <ListItemIcon>{g.icon}</ListItemIcon>}
-              <ListItemText primary={g.label} slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 600 } } }} />
+              <ListItemText primary={g.label} slotProps={{ primary: { sx: { fontSize: 15, fontWeight: 550 } } }} />
               {hasNew && !isOpen && <NewChip />}
               <ExpandMoreIcon sx={{ fontSize: 18, ml: 0.5, color: 'text.secondary', transition: 'transform 150ms', transform: isOpen ? 'rotate(180deg)' : 'none' }} />
             </ListItemButton>
@@ -258,6 +259,7 @@ export function NavRail({ groups, badge, onNavigate }: Common) {
   const active = activeItem(groups, pathname, search);
   const current = anchor ? groups.find((g) => groupKey(g) === anchor.key) : undefined;
   const close = () => setAnchor(null);
+  const railSelection = { '&, &:hover': { color: brandColors.ink, bgcolor: brandColors.saffron } } as const;
   const railButton = { width: 44, height: 44, borderRadius: 1.5, color: 'text.secondary' } as const;
   return (
     <Box component="nav" aria-label={t('Daraltılmış ana menü')} sx={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, py: 1, scrollbarWidth: 'none' }}>
@@ -268,7 +270,7 @@ export function NavRail({ groups, badge, onNavigate }: Common) {
             return (
               <Tooltip key={i.to} title={i.label} placement="right">
                 <IconButton component={NavLink} to={i.to} end={i.to === '/panel' || i.end} aria-label={i.label} aria-current={on ? 'page' : undefined} onClick={onNavigate}
-                  sx={{ ...railButton, ...(on && { color: 'info.main', bgcolor: 'action.selected' }) }}>
+                  sx={{ ...railButton, ...(on && railSelection) }}>
                   {i.icon}
                 </IconButton>
               </Tooltip>
@@ -284,7 +286,7 @@ export function NavRail({ groups, badge, onNavigate }: Common) {
               aria-haspopup="menu"
               aria-expanded={anchor?.key === key}
               onClick={(e) => setAnchor({ el: e.currentTarget, key })}
-              sx={{ ...railButton, ...(on && { color: 'info.main', bgcolor: 'action.selected' }) }}
+              sx={{ ...railButton, ...(on && railSelection) }}
             >
               {g.icon ?? <Typography fontWeight={700}>{g.label.slice(0, 1)}</Typography>}
             </IconButton>
@@ -302,7 +304,7 @@ export function NavRail({ groups, badge, onNavigate }: Common) {
         {current && <ListSubheader sx={{ lineHeight: '32px', fontWeight: 700, color: 'text.primary' }}>{current.label}</ListSubheader>}
         {current &&
           sectionsOf(current.items).flatMap((s) => [
-            ...(s.section ? [<ListSubheader key={`s:${s.section}`} sx={{ lineHeight: '26px', fontSize: 11.5, textTransform: 'uppercase' }}>{s.section}</ListSubheader>] : []),
+            ...(s.section ? [<ListSubheader key={`s:${s.section}`} sx={{ lineHeight: '26px', fontSize: 13 }}>{s.section}</ListSubheader>] : []),
             ...s.items.map((i) => (
               <MenuItem
                 key={`${i.to}:${i.label}`}

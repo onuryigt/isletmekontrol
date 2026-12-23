@@ -113,7 +113,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
   const doneItems = task.checklist.filter((c) => c.done).length;
 
   return (
-    <Card component="section" aria-label={task.title} sx={{ opacity: done ? 0.7 : 1, ...(task.urgent && !done ? { borderLeft: 4, borderColor: 'error.main' } : {}) }}>
+    <Card component="section" aria-label={task.title} sx={{ opacity: done ? 0.7 : 1 }}>
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <Typography fontWeight={700} sx={{ textDecoration: done ? 'line-through' : 'none', flex: 1 }}>

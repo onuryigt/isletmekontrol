@@ -595,17 +595,17 @@ function AreaTab({ selected, onClick, label, count, total }: { selected: boolean
 export function stateColors(ds: ReturnType<typeof useDs>, s: TableState) {
   switch (s) {
     case 'EMPTY':
-      return { bg: ds.surface, fg: ds.ink3, border: ds.line2 };
+      return { bg: ds.ink === darkTokens.ink ? ds.surface2 : ds.accentSoft, fg: ds.ink2, border: ds.line2 };
     case 'DIRTY':
       return { bg: ds.surface2, fg: ds.ink2, border: ds.ink3 };
     case 'WAITING':
-      return { bg: ds.warnSoft, fg: ds.warn, border: ds.warn };
+      return { bg: ds.warnSoft, fg: ds.warn, border: ds.button };
     case 'OPEN':
-      return { bg: ds.goodSoft, fg: ds.good, border: ds.good };
+      return { bg: ds.surface, fg: ds.ink, border: ds.line2 };
     case 'BILL':
       return floorPalette[ds.ink === darkTokens.ink ? 'dark' : 'light'].bill;
     case 'PAYING':
-      return { bg: ds.accentSoft, fg: ds.accent, border: ds.accent };
+      return { bg: ds.surface, fg: ds.ink, border: ds.ink };
   }
 }
 
@@ -804,7 +804,7 @@ export function TableCard({
           userSelect: 'none',
           minWidth: 0,
           overflow: 'hidden',
-          ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${dropMark === 'BAD' ? ds.crit : dropMark === 'MERGE' ? ds.warn : ds.good}`, outlineOffset: 2 } : {}),
+          ...(dropMark ? { outline: `3px ${dropMark === 'BAD' ? 'dashed' : 'solid'} ${dropMark === 'BAD' ? ds.crit : dropMark === 'MERGE' ? ds.button : ds.good}`, outlineOffset: 2 } : {}),
           width: '100%',
           height: compact ? 'auto' : '100%',
           minHeight: compact ? 104 : 134,

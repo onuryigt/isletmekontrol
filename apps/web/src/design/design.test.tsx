@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { Button, ThemeProvider } from '@mui/material';
@@ -14,7 +14,7 @@ import { fmtMoneyWhole, fmtPct, fmtSignedPct } from '../lib/format';
 import { makeTheme } from '../theme';
 import {
   brandColors, contrastRatio, darkTokens, type DesignTokens, FONT_BODY, FONT_DISPLAY, lightTokens,
-  POS_BOARD_COLORS, POS_KDS_NIGHT, registerActions, registerTokens,
+  navTokens, POS_BOARD_COLORS, POS_KDS_NIGHT, registerActions, registerTokens, shareScale,
 } from './tokens';
 
 const MODES: [string, DesignTokens][] = [
@@ -44,17 +44,43 @@ describe('tasarım tokenları', () => {
     const theme = makeTheme(mode);
     const {palette, typography} = theme;
     const kasa = makeTheme(mode, registerTokens(mode)).palette;
-    expect(kasa.primary.main).toBe(registerTokens(mode).button);
-    expect(kasa.primary.main).not.toBe(kasa.success.main);
+    expect(kasa.primary.main).toBe(registerTokens(mode).ink);
+    // Kasada hata renksizdir; panelde silme ve hata mürekkepten ayrılır.
+    expect(kasa.error.main).toBe(registerTokens(mode).ink);
+    expect(palette.error.main).not.toBe(palette.primary.main);
     expect(contrastRatio(kasa.primary.dark, kasa.primary.contrastText)).toBeGreaterThanOrEqual(4.5);
-    expect(palette.primary.main).toBe(mode === 'dark' ? brandColors.mint : brandColors.deepMint);
-    expect(palette.primary.main).not.toBe(palette.success.main);
+    expect(palette.primary.main).toBe(mode === 'dark' ? darkTokens.ink : brandColors.ink);
     expect(typography.fontFamily).toBe(FONT_BODY);
     expect(typography.h1.fontFamily).toBe(FONT_DISPLAY);
     for (const color of [palette.primary, palette.secondary, palette.error, palette.warning, palette.success, palette.info]) {
       expect(contrastRatio(color.main, color.contrastText)).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrastRatio(palette.primary.dark, palette.primary.contrastText)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['light', 'dark'] as const)('%s temada ana düğme safran zemin ve mürekkep yazıdır', (mode) => {
+    render(<ThemeProvider theme={makeTheme(mode)}><Button variant="contained">Kaydet</Button></ThemeProvider>);
+    expect(screen.getByRole('button', { name: 'Kaydet' })).toHaveStyle({ color: brandColors.ink, backgroundColor: brandColors.saffron });
+    expect(contrastRatio(brandColors.ink, brandColors.saffronPressed)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('safran açık zeminde yazı rengi olmaz', () => {
+    for (const t of [lightTokens, registerTokens('light')]) {
+      const { button, buttonText: _, ...text } = t;
+      expect(Object.values(text)).not.toContain(button);
+    }
+  });
+
+  it.each(['light', 'dark'] as const)('%s görünümde koyu menünün yazıları ve bulunulan sayfa okunur', (mode) => {
+    const nav = navTokens(mode);
+    for (const bg of [nav.bg, nav.surface2, nav.accentSoft]) for (const fg of [nav.ink, nav.ink2]) expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(brandColors.ink, brandColors.saffron)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['light', 'dark'] as const)('%s görünümde pay şeridinin komşu dilimleri birbirinden ayrılır', (mode) => {
+    const scale = shareScale(mode);
+    expect(new Set(scale).size).toBe(scale.length);
+    scale.slice(1).forEach((c, i) => expect(contrastRatio(c, scale[i])).toBeGreaterThanOrEqual(1.5));
   });
 
   it.each(['light', 'dark'] as const)('%s temada pasif eylemin yazısı okunur ve dolgu etkin eylemden ayrıdır', (mode) => {
@@ -70,7 +96,7 @@ describe('tasarım tokenları', () => {
       expect(contrastRatio(tint, registerActions.ink)).toBeGreaterThanOrEqual(4.5);
     }
     const board = POS_BOARD_COLORS.BRAND;
-    expect(board.ready).toBe(brandColors.mint);
+    expect(board.ready).toBe(brandColors.saffron);
     expect(contrastRatio(board.ready, board.bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(POS_KDS_NIGHT.accent, POS_KDS_NIGHT.surface)).toBeGreaterThanOrEqual(4.5);
   });
@@ -79,35 +105,75 @@ describe('tasarım tokenları', () => {
     expect(makeTheme('light').palette.background.default).toBe(lightTokens.bg);
     expect(makeTheme('dark').palette.background.default).toBe(darkTokens.bg);
     expect(makeTheme('dark').palette.ds.ink).toBe(darkTokens.ink);
-    expect(makeTheme('light').palette.primary.main).toBe(lightTokens.button);
+    expect(makeTheme('light').palette.primary.main).toBe(lightTokens.ink);
   });
 });
 
 /** Ekran dosyalarında sabit renk yazılmaz: renkler tokenlardan gelir. */
-describe('sabit renk koruması', () => {
+describe('görünüm kuralları (docs/tasarim-dili.md)', () => {
   const root = join(__dirname, '..');
-  const allowed = new Set([join(root, 'design', 'tokens.ts'), join(root, 'theme.ts')]);
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
       const p = join(dir, name);
       if (statSync(p).isDirectory()) walk(p);
-      else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) files.push(p);
+      else if (/\.(tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name)) files.push(p);
     }
   };
   walk(root);
+  const rel = (f: string) => f.slice(root.length + 1).replace(/\\/g, '/');
+  /** Kuralı bozan satırlar; açıklama satırları sayılmaz. */
+  const offenders = (pattern: RegExp, skip: (file: string, line: string) => boolean = () => false) => files.flatMap((f) =>
+    readFileSync(f, 'utf8').split('\n')
+      .map((line, i) => ({ line, at: `${rel(f)}:${i + 1}` }))
+      .filter(({ line }) => pattern.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line) && !skip(rel(f), line))
+      .map(({ at }) => at));
+  // Tanıtım sitesi kendi işinde yenilenecek; burada yalnız logo ve renkler değişti.
+  const site = (f: string) => f.startsWith('pages/site/');
 
   it('kaynak dosyalarda #rrggbb renk yok', () => {
-    const offenders = files
-      .filter((f) => !allowed.has(f))
-      .flatMap((f) =>
-        readFileSync(f, 'utf8')
-          .split('\n')
-          .map((line, i) => ({ line, i }))
-          .filter(({ line }) => /['"`]#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/.test(line) || /linear-gradient/.test(line))
-          .map(({ i }) => `${f.slice(root.length + 1)}:${i + 1}`),
-      );
-    expect(offenders).toEqual([]);
+    expect(offenders(/['"`]#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/, (f) => f === 'design/tokens.ts' || f === 'theme.ts' || f.endsWith('.css'))).toEqual([]);
+  });
+
+  it('.css dosyalarında renk değişkenden gelir', () => {
+    // Yalnız yedek değer (var(--ad,#renk)) ve misafirin seçilebilen menü temaları renk taşır.
+    const fixed = files.filter((f) => f.endsWith('.css')).flatMap((f) => readFileSync(f, 'utf8').split('\n')
+      .map((line, i) => ({ line: line.replace(/var\([^()]*#[0-9a-fA-F]{3,8}\)/g, ''), raw: line, at: `${rel(f)}:${i + 1}` }))
+      .filter(({ line, raw }) => /#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(line) && !/^\.p7\.(dark|olive|sea|spice) /.test(raw))
+      .map(({ at }) => at));
+    expect(fixed).toEqual([]);
+  });
+
+  it('renk geçişi yok (döşeme ve saat çizgisi deseni dışında)', () => {
+    expect(offenders(/gradient\(/, (f, line) => site(f) || (f === 'design/tokens.ts' && /export const (columnStripes|floorTiles) /.test(line)))).toEqual([]);
+  });
+
+  it('eski neon nane, turuncu ve mor geri gelmez', () => {
+    expect(offenders(/#(00F5B8|00DCA5|006E51|91FADA|56FACA|72FFDB|063B2B|062A20|FF7824|FFAE7C)\b|\b(mint|deepMint|mandarin)\b/i)).toEqual([]);
+  });
+
+  it('cam, büyük harfli başlık, parıltı simgesi ve hap yok', () => {
+    expect(offenders(/backdropFilter|backdrop-filter/, site)).toEqual([]);
+    // Büyük harf yalnız elle yazılan kodlarda (monospace kutular) ve ay adının ilk harfinde.
+    expect(offenders(/textTransform: 'uppercase'|text-transform: *uppercase/, (_file, line) => /monospace|first-letter|autoCapitalize/.test(line))).toEqual([]);
+    expect(offenders(/AutoAwesome/, site)).toEqual([]);
+    expect(offenders(/borderRadius: *'?(99|999)(px)?\b|border-radius: *999?px/, site)).toEqual([]);
+    expect(offenders(/Georgia,|fontStyle: 'italic'/, site)).toEqual([]);
+  });
+
+  it('kartın ve satırın sol kenarında renkli çizgi yok', () => {
+    expect(offenders(/border(Left|InlineStart)(Width)?: *['`]?[34]|border-(left|inline-start): *[34]/)).toEqual([]);
+  });
+
+  it('yazı dosyaları ve lisansları ürünle gelir', () => {
+    const css = readFileSync(join(root, 'design/font/font.css'), 'utf8');
+    const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
+    expect(urls.length).toBeGreaterThanOrEqual(5);
+    for (const url of urls) expect(existsSync(join(root, 'design/font', url))).toBe(true);
+    expect(css).not.toMatch(/https?:/);
+    for (const name of ['Onest-OFL.txt', 'NotoSansArabic-OFL.txt']) expect(readFileSync(join(root, 'design/font', name), 'utf8')).toContain('SIL Open Font License');
+    // Türkçe (ğ, ş, ı, ₺), Kiril ve Arapça aralıkları.
+    for (const range of ['U+0100-02BA', 'U+20AD-20C0', 'U+0400-045F', 'U+0600-06FF']) expect(css).toContain(range);
   });
 });
 

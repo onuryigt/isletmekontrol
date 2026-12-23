@@ -189,7 +189,7 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         </Typography>
         <Box sx={{ display: 'flex', gap: 0.5, mt: 1.5 }} aria-hidden>
           {tour.steps.map((_, i) => (
-            <Box key={i} sx={{ height: 4, flex: 1, borderRadius: 999, bgcolor: i <= step ? ds.series1 : ds.line }} />
+            <Box key={i} sx={{ height: 4, flex: 1, borderRadius: '4px', bgcolor: i <= step ? ds.series1 : ds.line }} />
           ))}
         </Box>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
@@ -233,7 +233,7 @@ function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { to
           <CloseIcon fontSize="small" />
         </IconButton>
       </Stack>
-      <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
+      <Stack direction="row" spacing={0.5} justifyContent="flex-end" flexWrap="wrap" useFlexGap sx={{ mt: 1.5, '& > button': { whiteSpace: 'nowrap', paddingInline: 1.25 } }}>
         <Button size="small" color="inherit" onClick={onDismiss}>
           {t('Bir daha gösterme')}
         </Button>

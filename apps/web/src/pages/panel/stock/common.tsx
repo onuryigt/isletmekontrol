@@ -288,7 +288,7 @@ export function RangeFields({ range, onRange, today }: { range: { from: string; 
 
 export function Filters({ children }: { children: ReactNode }) {
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2, '& > .MuiFormControl-root': { width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 170 } } }} role="group" aria-label={translate('Süzgeçler')}>
       {children}
     </Stack>
   );

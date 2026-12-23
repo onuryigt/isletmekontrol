@@ -543,8 +543,7 @@ export function ShiftMonthView({
                               p: 1,
                               textAlign: 'left',
                               opacity: c.out ? 0.5 : 1,
-                              bgcolor: c.today ? ds.surface2 : undefined,
-                              boxShadow: c.x.gaps.length ? `inset 3px 0 0 ${ds.warn}` : undefined,
+                              bgcolor: c.x.gaps.length ? ds.warnSoft : c.today ? ds.surface2 : undefined,
                               '&:hover': { bgcolor: ds.surface2 },
                               '&.Mui-focusVisible': { outline: `2px solid ${ds.accent}`, outlineOffset: -2 },
                             };
@@ -767,7 +766,6 @@ export function ShiftDayView({
                             data-testid={`timeline-${b.shift.id}`}
                             sx={(t) => {
                               const ds = dsOf(t);
-                              const stripe = tone === 'crit' ? ds.crit : tone === 'warn' ? ds.warn : ds.series1;
                               return {
                                 position: 'absolute',
                                 top: 6,
@@ -777,8 +775,7 @@ export function ShiftDayView({
                                 minWidth: 4,
                                 borderRadius: 1,
                                 border: `1px solid ${ds.line}`,
-                                borderLeft: `3px solid ${stripe}`,
-                                bgcolor: tone === 'crit' ? ds.critSoft : tone === 'warn' ? ds.warnSoft : ds.surface2,
+                                bgcolor: tone === 'crit' ? ds.critSoft : tone === 'warn' ? ds.warnSoft : ds.accentSoft,
                                 px: 0.5,
                                 overflow: 'hidden',
                                 whiteSpace: 'nowrap',

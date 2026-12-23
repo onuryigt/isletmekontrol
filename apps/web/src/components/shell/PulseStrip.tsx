@@ -23,7 +23,7 @@ function Item({ label, value, to }: { label: string; value: string; to?: string 
       <Box component="span" sx={{ color: 'text.secondary' }}>
         {label}
       </Box>{' '}
-      <Box component="span" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: 'text.primary' }}>
+      <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>
         {value}
       </Box>
     </>
@@ -69,7 +69,7 @@ export function PulseStrip() {
       sx={{ borderBottom: `1px solid ${ds.line}`, bgcolor: ds.surface2, px: { xs: 2, sm: 3 }, py: 0.75, fontSize: 12.5, overflowX: 'auto' }}
     >
       <Stack direction="row" spacing={2.5} alignItems="center">
-        <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: 999, bgcolor: ds.good, flexShrink: 0 }} />
+        <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: ds.good, flexShrink: 0 }} />
         {p.inside !== null && <Item label={translate('İçeride')} value={`${p.inside} kişi`} to="/panel/giris-cikis" />}
         {mixed ? (
           <Item label={translate('Bugün ciro')} value={translate('Birden çok para birimi')} to="/panel/satislar" />

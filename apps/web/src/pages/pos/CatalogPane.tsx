@@ -21,7 +21,7 @@ import { useOskField } from './OnScreenKeyboard';
 
 import { errorText } from '../../components/common';
 import { API_BASE } from '../../config';
-import { FONT_DISPLAY, mandarin, registerTokens } from '../../design/tokens';
+import { FONT_DISPLAY, lightTokens, navTokens } from '../../design/tokens';
 import { useDs } from '../../design/ds';
 import { fmtMoney, fmtMoneyWhole } from '../../lib/format';
 import type { SaleCategory, SaleItem } from '../../lib/pos';
@@ -305,6 +305,7 @@ export function CategoryRail({
   const ds = useDs();
   const ring = useFocusRing();
   const { t } = useLanguage();
+  const nav = navTokens(ds.ink === lightTokens.ink ? 'light' : 'dark');
   const rail = useRef<HTMLDivElement>(null);
   const [arrows, setArrows] = useState({ show: false, prev: false, next: false });
   const measure = () => {
@@ -340,7 +341,7 @@ export function CategoryRail({
     ...categories,
   ];
   return (
-    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: mandarin.ink, color: registerTokens('dark').ink2, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
+    <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: nav.bg, color: nav.ink2, minHeight: 0, display: 'flex', alignItems: vertical ? 'stretch' : 'center' }}>
       <Box ref={rail} onScroll={measure} sx={{
         minWidth: 0, flex: 1, display: 'flex', flexDirection: vertical ? 'column' : 'row',
         gap: vertical ? 1 : 0.5, p: vertical ? { xs: 0.75, lg: 1.375 } : 0.75,
@@ -364,7 +365,7 @@ export function CategoryRail({
                 '&:focus-visible': { ...ring['&:focus-visible'], outlineColor: 'white', outlineOffset: -3 },
               }}
             >
-              <Icon sx={{ fontSize: vertical ? 26 : 21, color: !active && c.color ? colors.get(c.id) : 'inherit' }} />
+              <Icon sx={{ fontSize: vertical ? 26 : 21, color: !active && c.color ? `color-mix(in srgb, ${colors.get(c.id)} 40%, white)` : 'inherit' }} />
               {c.name}
             </ButtonBase>
           );

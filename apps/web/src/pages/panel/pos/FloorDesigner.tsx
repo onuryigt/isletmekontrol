@@ -832,7 +832,7 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
                           {t.seats}
                         </Typography>
                         {open > 0 && (
-                          <Box component="span" aria-hidden sx={{ position: 'absolute', top: 2, right: 2, minWidth: 16, height: 16, px: 0.5, borderRadius: 999, bgcolor: ds.warnSoft, color: ds.warn, fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <Box component="span" aria-hidden sx={{ position: 'absolute', top: 2, right: 2, minWidth: 16, height: 16, px: 0.5, borderRadius: '6px', bgcolor: ds.warnSoft, color: ds.warn, fontSize: 10, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                             {open}
                           </Box>
                         )}

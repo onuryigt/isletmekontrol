@@ -110,7 +110,7 @@ export function FilterBar(props: {
   children?: ReactNode;
 }) {
   return (
-    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={t('Süzgeçler')}>
+    <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, '& > .MuiFormControl-root': { width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 170 } } }} role="group" aria-label={t('Süzgeçler')}>
       <FinanceBranchSelect branches={props.branches} value={props.branchId} onChange={props.onBranch} allLabel={t('Bütün şubeler')} />
       <DayField label={t('Başlangıç')} value={props.range.from} onChange={(from) => props.onRange({ ...props.range, from })} />
       <DayField label={t('Bitiş')} value={props.range.to} onChange={(to) => props.onRange({ ...props.range, to })} />
