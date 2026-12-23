@@ -545,6 +545,27 @@ describe('ekran klavyesi (D1-12)', () => {
 });
 
 describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
+  it('hızlı satıştan bekleyen masaya geçince kasa fiyatının yerini masa fiyatı alır', async () => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const other = { ...s.ticket!, id: 'other', number: 98, tableId: 'table', tableName: 'Masa 5', orderType: 'DINE_IN' };
+    s.routes['GET /pos/tickets'] = [other];
+    s.routes['GET /pos/tickets/other'] = other;
+    s.routes['GET /pos/menu/terminal'] = (req: FakeRequest) => {
+      const pkg = pkgOf(METHODS);
+      return req.query.get('channel') === 'DINE_IN'
+        ? { ...pkg, items: pkg.items.map(i => ({ ...i, price: 2500 })) } : pkg;
+    };
+    renderPos(s.routes);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺25,00/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
+  });
+
   it('çevrimdışıyken göstergede kuyruktaki işlem sayısı (POS-10a göstergesi); köprü yeteneği yoksa "köprü yok"; kesikte kilit düşer, oturum iptali kuyruk gidince', async () => {
     const api = renderPos(server().routes, { signedIn: true, idleMs: 30_000 });
     const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });
@@ -574,27 +595,6 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     await waitFor(() => expect(api.find('POST', '/pos/tickets').length).toBeGreaterThan(0));
     await waitFor(() => expect(api.find('DELETE', '/pos/session')).toHaveLength(1));
     online.mockRestore();
-  });
-
-  it('hızlı satıştan bekleyen masaya geçince kasa fiyatının yerini masa fiyatı alır', async () => {
-    const s = server();
-    const first = renderPos(s.routes);
-    await addTea();
-    first.unmount();
-    const other = { ...s.ticket!, id: 'other', number: 98, tableId: 'table', tableName: 'Masa 5', orderType: 'DINE_IN' };
-    s.routes['GET /pos/tickets'] = [other];
-    s.routes['GET /pos/tickets/other'] = other;
-    s.routes['GET /pos/menu/terminal'] = (req: FakeRequest) => {
-      const pkg = pkgOf(METHODS);
-      return req.query.get('channel') === 'DINE_IN'
-        ? { ...pkg, items: pkg.items.map(i => ({ ...i, price: 2500 })) } : pkg;
-    };
-    renderPos(s.routes);
-    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeVisible();
-    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
-    expect(await screen.findByRole('button', { name: /^Çay, ₺25,00/ })).toBeVisible();
-    expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
   });
 
   it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {
