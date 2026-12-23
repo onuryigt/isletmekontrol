@@ -80,7 +80,7 @@ Kurallar:
 
 - Yalnız iki durum sayılır: aralıkta alınıp satışı sonraya kalan ve satışı aralıkta olup önceden alınan ödeme. Başka her uyuşmazlık farkta kalır. Adisyon birkaç kapanış açık kalırsa her gün yalnız kendi parasını gösterir.
 - Bahşiş sayılmaz. Ödenmez, personel puanı ve sadakat fiş toplamından zaten düşülür. İade kendi gününün satışında ve ödemesindedir; ödeme burada brüt alınır.
-- Satış ekranının kapanışı tutarı kapanış anında `CashClosing.systemSnapshot.carriedCollections` alanına yazar. Panelden girilen kapanışta (kasa açılmadan kart alınan gün, silinip yeniden girilen gün) taslakta o anki tutar okunur, gönderilince saklanır. Karşılaştırılan veri elle ciroysa ya da o gün hiç satış yoksa hesaplanmaz.
+- Satış ekranının kapanışı tutarı kapanış anında `CashClosing.systemSnapshot.carriedCollections` alanına yazar. Panelden girilen kapanışta (kasa açılmadan kart alınan gün, silinip yeniden girilen gün) taslakta o anki tutar okunur, gönderilince saklanır. Gönderilmiş kapanış yeniden kaydedilirse tutar yeniden hesaplanır; gönderildikten sonra alınan kısmi ödeme de sayılır. Karşılaştırılan veri elle ciroysa ya da o gün hiç satış yoksa hesaplanmaz.
 - Daha önce saklanan kapanışta alan yoktur; farkı eskisi gibi okunur. Yayından önce kapanan günden kalan adisyon ilk günde eski farkı gösterir, kapandığı günde fark göstermez. Göç yoktur.
 - Kapanış tek para birimlidir (işletmenin birimi); tutar o birimdedir.
 
