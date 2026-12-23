@@ -61,6 +61,7 @@ export interface PayConfirm {
 export function PaymentDialog({
   step,
   warning,
+  checking = false,
   onRestart,
   onClose,
   onConfirm,
@@ -70,6 +71,8 @@ export function PaymentDialog({
 }: {
   step?: PayStep | null;
   warning?: string;
+  /** Hesap eşitleniyor: yazılan tutar ve odak korunur, onay kısa süre bekler. */
+  checking?: boolean;
   onRestart?(): void;
   method?: Method | null;
   total?: number;
@@ -114,7 +117,7 @@ export function PaymentDialog({
 
   async function submit(e?: FormEvent, force = false) {
     e?.preventDefault();
-    if (!canPay || !s || submitLock.current) return;
+    if (!canPay || checking || !s || submitLock.current) return;
     submitLock.current = true;
     setSubmitting(true);
     setError(null);
@@ -309,11 +312,12 @@ export function PaymentDialog({
                 variant="contained"
                 color={partial ? 'warning' : 'primary'}
                 disabled={!canPay}
-                sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }}
+                aria-disabled={checking || undefined}
+                sx={{ flex: 2, ...(checking ? { opacity: 0.6 } : {}), minHeight: 52, fontSize: 16, fontWeight: 700 }}
                 aria-keyshortcuts="Enter"
                 autoFocus={!cash}
               >
-                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.recordedOffline ? 'Cihaz kaydını doğruladım, kaydet' : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
+                {submitting ? 'Ödeme alınıyor…' : checking ? t('Adisyon kontrol ediliyor…', 'Checking the ticket…') : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.recordedOffline ? 'Cihaz kaydını doğruladım, kaydet' : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
           </Stack>

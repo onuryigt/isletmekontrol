@@ -92,6 +92,8 @@ export interface PaymentDeps {
    * "sonra eşle" (`cardLater`) alınır; tutar kuyruktaki görünümden (`view`).
    */
   resolveTicket?(id: string): string;
+  /** Kesintide eklenen kalemin geçici kimliğinden sunucudaki kimliğine. */
+  resolveLine?(id: string): string;
   queue?: { active: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
   /** POS-10b: çevrimiçi öğrenilen kasa durumu (kesikte nakdin ön koşulu). */
   onDrawerStatus?(open: boolean): void;
@@ -125,22 +127,34 @@ const CHECK_CARD = 'Kartı yeniden çekmeyin. Ödeme cihazı kaydını ve adisyo
 const CHECK_PAYMENT = 'Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.';
 type ScopedStep = PayStep & { ticket: Ticket; expired?: boolean };
 
-function sameItems(opened: Ticket, current: Ticket) {
+/** Kalemler aynı mı. Kesintide eklenen kalemin geçici kimliği eşitlenince değişir ve satır birleşebilir (`resolveLine`). */
+function sameItems(opened: Ticket, current: Ticket, resolveLine?: (id: string) => string) {
   if (opened.lines === current.lines) return true;
-  if (opened.lines.length !== current.lines.length) return false;
-  const lines = new Map(current.lines.map(l => [l.id, l]));
-  return lines.size === current.lines.length && opened.lines.every(l => {
-    const row = lines.get(l.id);
-    return row && row.menuItemId === l.menuItemId && row.name === l.name &&
-      row.quantity === l.quantity && row.total === l.total && row.configKey === l.configKey;
+  const rows = new Map(current.lines.map(l => [l.id, l]));
+  if (rows.size !== current.lines.length) return false;
+  const sums = new Map<string, { quantity: number; total: number }>();
+  for (const l of opened.lines) {
+    const id = rows.has(l.id) ? l.id : resolveLine?.(l.id) ?? l.id;
+    const row = rows.get(id);
+    if (!row) return false;
+    // Geçici satırın sunucudaki eki ve adı farklı yazılabilir; ürünü aynı olmalı.
+    const same = id === l.id || !l.menuItemId ? row.menuItemId === l.menuItemId && row.name === l.name && row.configKey === l.configKey
+      : row.menuItemId === l.menuItemId;
+    if (!same) return false;
+    const sum = sums.get(id) ?? { quantity: 0, total: 0 };
+    sums.set(id, { quantity: sum.quantity + l.quantity, total: sum.total + l.total });
+  }
+  return sums.size === rows.size && [...sums].every(([id, sum]) => {
+    const row = rows.get(id)!;
+    return Math.abs(row.quantity - sum.quantity) < 0.0005 && row.total === sum.total;
   });
 }
 
 function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
   const current = d.queue?.active && d.view ? d.view : d.server;
   if (!current || !d.payAllowed || d.readOnly || current.status !== 'OPEN' ||
-    !sameItems(opened, current) || current.id !== opened.id || current.tableId !== opened.tableId ||
-    current.customerLabel !== opened.customerLabel || current.total !== opened.total ||
+    !sameItems(opened, current, d.resolveLine) || current.id !== opened.id || (current.tableId ?? null) !== (opened.tableId ?? null) ||
+    (current.customerLabel ?? null) !== (opened.customerLabel ?? null) || current.total !== opened.total ||
     amountsOf(current).remaining !== amountsOf(opened).remaining) return false;
   // Hızlı ödeme pencere açıldıktan sonra masayı PAYING durumuna geçirir.
   if (current.version !== opened.version && !(opened.tableId && !opened.payingAt &&
@@ -153,13 +167,13 @@ function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
 // Yerel kimlik ancak bu cihazın eşitleme kaydına göre değişebilir.
 function sameSale(opened: Ticket, current: Ticket, d: PaymentDeps) {
   return (opened.id === current.id || d.resolveTicket?.(opened.id) === current.id) &&
-    opened.tableId === current.tableId && opened.customerLabel === current.customerLabel;
+    (opened.tableId ?? null) === (current.tableId ?? null) && (opened.customerLabel ?? null) === (current.customerLabel ?? null);
 }
 
 function canResumeCash(step: ScopedStep, d: PaymentDeps) {
   const current = d.server;
   return !!step.offline && step.method.kind === 'CASH' && !step.tip && !!current &&
-    !!d.online && !d.queue?.active && !!d.queue?.allowCash && !d.busy && sameSale(step.ticket, current, d) && sameItems(step.ticket, current) &&
+    !!d.online && !d.queue?.active && !!d.queue?.allowCash && !d.busy && sameSale(step.ticket, current, d) && sameItems(step.ticket, current, d.resolveLine) &&
     amountsOf(current).remaining > 0 && paymentScopeValid(current, step.method, d);
 }
 
@@ -241,7 +255,10 @@ export function usePayments(d: PaymentDeps) {
   // Eşitleme, yerel kimliği ve sürümü kuyruk boşalmadan önce değiştirebilir.
   const syncing = step?.offline && t && sameSale(step.ticket, t, d) &&
     paymentScopeValid({ ...step.ticket, id: t.id, version: t.version }, step.method, d);
-  const checkingCard = !!(step?.offline && step.matchLater && !queued && !step.expired && !paying &&
+  // Son ürün gönderilirken kuyruk boş sayılır ama ekrandaki sunucu hesabı henüz eskidir: yanıt beklenir.
+  const waitingItems = !!(step?.offline && !step.expired && !paying && !queued && d.busy && d.online &&
+    t?.status === 'OPEN' && d.payAllowed && !d.readOnly && sameSale(step.ticket, t, d));
+  const checkingCard = !!(step?.offline && step.matchLater && !queued && !d.busy && !step.expired && !paying &&
     syncing && d.online && d.queue?.cardLater && d.runPay);
   const checkingId = checkingCard ? t?.id : undefined;
   const checkingVersion = checkingCard ? t?.version : undefined;
@@ -265,7 +282,7 @@ export function usePayments(d: PaymentDeps) {
     void verify();
     return () => { active = false; };
   }, [checkingId, checkingVersion, step]);
-  if (step && !step.expired && !paying) {
+  if (step && !step.expired && !paying && !waitingItems) {
     if (step.offline) {
       if (!syncing || !t || (!queued && !checkingCard && (step.matchLater || !d.online || !d.queue?.allowCash))) {
         setStep({ ...step, expired: true });
@@ -606,7 +623,7 @@ export function usePayments(d: PaymentDeps) {
 
   const confirmStep = useCallback(
     async (r: PayConfirm) => {
-      if (!step) return;
+      if (!step || waitingItems) return;
       if (step.matchLater && (!ref.current.runPay || !ref.current.queue?.cardLater ||
           (!step.recordedOffline && !ref.current.queue.active))) {
         throw new ApiError(409, CHECK_CARD, 'POS_CARD_ROUTE_CHANGED');
@@ -618,7 +635,7 @@ export function usePayments(d: PaymentDeps) {
         ...(step.matchLater ? { matchLater: true } : isExternalCard(step.method) ? { externalCardConfirmed: true } : {}),
       }, undefined, !!r.force);
     },
-    [step, pay],
+    [step, pay, waitingItems],
   );
 
   // ---- Bölme, kapatma ----
@@ -864,7 +881,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} warning={checkingCard ? 'Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.' : step?.expired ? (step.matchLater || isExternalCard(step.method) ? CHECK_CARD : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} checking={waitingItems && !step?.matchLater} warning={checkingCard || (waitingItems && step?.matchLater) ? tr('Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.', 'Checking the ticket. Do not charge the card again.') : step?.expired ? (step.matchLater || isExternalCard(step.method) ? CHECK_CARD : paymentWarning) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait

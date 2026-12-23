@@ -83,12 +83,21 @@ async function reconnect(method: Method, patch: Partial<Ticket> = {}, flags: Par
   } as unknown as PaymentDeps;
   const { rerender } = render(<Pos deps={deps} method={method} />);
   await act(async () => { fireEvent.click(screen.getByText('Öde')); });
-  rerender(<Pos method={method} deps={{ ...deps, online: true, view: synced, server: synced, resolveTicket: flags.resolveTicket }} />);
+  rerender(<Pos method={method} deps={{ ...deps, online: true, view: synced, server: synced, resolveTicket: flags.resolveTicket, resolveLine: flags.resolveLine }} />);
+  // Son ürün gönderiliyor: kuyruk boş sayılır, ekranda henüz ürünsüz eski sunucu hesabı vardır.
+  await act(async () => {
+    rerender(<Pos method={method} deps={{ ...deps, online: true, busy: true, view: null, queue: { ...queue, active: false },
+      server: { ...synced, version: 8, total: 2000, lines: [] } as Ticket, resolveTicket: flags.resolveTicket, resolveLine: flags.resolveLine }} />);
+  });
+  const beklerken = { metin: screen.getByRole('dialog').textContent, sorgu: getTicket.mock.calls.length };
+  const erken = screen.queryByRole('button', { name: /Ödemeyi al|Cihaz kaydını|kontrol ediliyor/ });
+  if (erken) await act(async () => { fireEvent.click(erken); fireEvent.submit(erken); });
+  expect(runPay).not.toHaveBeenCalled();
   await act(async () => {
     rerender(<Pos method={method} deps={{ ...deps, server: synced, view: null,
       online: true, queue: { ...queue, active: false }, ...flags }} />);
   });
-  return { run, runPay, getTicket, notify: deps.notify };
+  return { run, runPay, getTicket, notify: deps.notify, beklerken };
 }
 
 describe('Kuyruk boşalınca ödeme onayı', () => {
@@ -138,6 +147,40 @@ it('hızlı satıştaki yerel adisyonun eşleştiği sunucu kaydını kontrol ed
   expect(getTicket).toHaveBeenCalledWith('server');
   expect(screen.getByRole('button', { name: /Cihaz kaydını doğruladım/ })).toBeEnabled();
   expect(runPay).not.toHaveBeenCalled();
+});
+
+describe('kesintide eklenen ürün gönderilirken', () => {
+  const satir = initial.lines[0];
+  const yerel = { ...initial, lines: [satir, { ...satir, id: 'tmp-1', name: 'Çay', menuItemId: 'cay', configKey: null, total: 1500 }], total: 6500 } as Ticket;
+  const sunucu = { lines: [satir, { ...satir, id: 'k9', name: 'Çay', menuItemId: 'cay', configKey: 'cay|', total: 1500 }], total: 6500 } as Partial<Ticket>;
+  const resolveLine = (id: string) => (id === 'tmp-1' ? 'k9' : id);
+
+  it.each([cash, card])('$name penceresi açık kalır, "Adisyon değişti" demez; hesap gelince kayıt düğmesi çıkar', async method => {
+    const { runPay, getTicket, beklerken } = await reconnect(method, sunucu, { resolveLine }, yerel);
+    expect(beklerken.metin).toMatch(/Adisyon kontrol ediliyor/);
+    expect(beklerken.metin).not.toMatch(/değişti/);
+    expect(beklerken.sorgu).toBe(0);
+    expect(getTicket).toHaveBeenCalledTimes(method === card ? 1 : 0);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: method === card ? /Cihaz kaydını doğruladım/ : /Ödemeyi al/ })); });
+    expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ amount: 6500 }), expect.objectContaining({ queue: method === card }));
+  });
+
+  it('eklenen ürün sunucuda aynı satırla birleşirse de kart kaydedilebilir', async () => {
+    const cay = { ...satir, name: 'Çay', menuItemId: 'cay' };
+    const once = { ...initial, lines: [cay, { ...cay, id: 'tmp-1' }], total: 10_000 } as Ticket;
+    await reconnect(card, { lines: [{ ...cay, quantity: 2, total: 10_000 }], total: 10_000 }, { resolveLine: id => (id === 'tmp-1' ? 'l' : id) }, once);
+    expect(screen.getByRole('button', { name: /Cihaz kaydını doğruladım/ })).toBeEnabled();
+  });
+
+  it.each([
+    ['başka ürün geldi', { ...sunucu, lines: [satir, { ...sunucu.lines![1], menuItemId: 'limonata' }] }],
+    ['eşleşmeyen satır geldi', { ...sunucu, lines: [satir, { ...sunucu.lines![1], id: 'baska' }] }],
+    ['adet farklı', { ...sunucu, lines: [satir, { ...sunucu.lines![1], quantity: 3 }] }],
+  ] as [string, Partial<Ticket>][])('%s: eski onay sunulmaz', async (_, patch) => {
+    const { runPay } = await reconnect(card, patch, { resolveLine }, yerel);
+    expect(screen.queryByRole('button', { name: /Cihaz kaydını doğruladım/ })).toBeNull();
+    expect(runPay).not.toHaveBeenCalled();
+  });
 });
 
 it('kart eşlemesi dönüşte kapalıysa kayıt göndermez', async () => {
