@@ -57,6 +57,9 @@ export interface RecipeLineView {
   quantity: number;
   unitId: string;
   unit: string;
+  /** Fire yüzdesi. */
+  wastePercent?: number;
+  /** Fire dahil, stok birimiyle. */
   baseQuantity: number;
   baseUnit: string;
 }
@@ -79,6 +82,13 @@ export interface RecipeGroupView {
   options: RecipeOptionView[];
 }
 
+/** Reçetenin stoktan düşmeyen maliyet kalemleri (kuruş, verim miktarı için). */
+export interface ExtraCosts {
+  laborCost: number;
+  packagingCost: number;
+  otherCost: number;
+}
+
 export interface CostBreakdown {
   cost: number;
   min: number;
@@ -91,7 +101,7 @@ export interface CostBreakdown {
   markup: number | null;
 }
 
-export interface RecipeDetail {
+export interface RecipeDetail extends Partial<ExtraCosts> {
   id: string;
   businessId: string;
   kind: RecipeKind;
@@ -116,7 +126,7 @@ export interface RecipeDetail {
   canManage: boolean;
 }
 
-export interface CostRow {
+export interface CostRow extends Partial<ExtraCosts> {
   id: string;
   kind: RecipeKind;
   name: string;
@@ -165,6 +175,7 @@ export interface CostLine {
   productName: string;
   quantity: number;
   unit: string;
+  wastePercent?: number;
   baseQuantity: number;
   baseUnit: string;
   unitCost: number | null;

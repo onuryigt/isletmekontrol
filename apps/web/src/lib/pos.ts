@@ -1127,7 +1127,7 @@ export interface OptionRecipes {
     optionId: string;
     name: string;
     priceDelta: number;
-    lines: { productId: string; productName: string; quantity: number; unitId: string; unit: string }[];
+    lines: { productId: string; productName: string; quantity: number; unitId: string; unit: string; wastePercent?: number }[];
     /** Malzemesi yazılı ürün reçetesi sayısı. */
     covered: number;
     /** Ürün reçeteleri arasında malzeme farkı var. */

@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -28,14 +29,28 @@ const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
 const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
 const nullable = (_: unknown, v: unknown) => v !== null;
 const QTY = { maxDecimalPlaces: 4 } as const;
+/** 1.000.000 TL. */
+const MAX_EXTRA_COST = 100_000_000;
 const QTY_MSG = { message: 'Miktar en çok 4 ondalık haneli bir sayı olmalı.' };
 
 // --- Reçeteler ---
+
+/** Fire yüzdesi. Verilmezse kayıtlı satırın firesi kalır. */
+export const WastePercent = () =>
+  applyDecorators(IsOptional(), IsNumber({ maxDecimalPlaces: 2 }, { message: 'Fire oranı en çok 2 ondalık olabilir.' }), Min(0, { message: 'Fire oranı 0 ile 95 arasında olmalı.' }), Max(95, { message: 'Fire oranı 0 ile 95 arasında olmalı.' }));
+
+/** Stoktan düşmeyen maliyet kalemleri (kuruş, reçetenin verimi için). Verilmeyen kalem olduğu gibi kalır. */
+export class ExtraCostsDto {
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_EXTRA_COST) laborCost?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_EXTRA_COST) packagingCost?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_EXTRA_COST) otherCost?: number;
+}
 
 export class RecipeLineDto {
   @IsUUID() productId!: string;
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
   @IsUUID() unitId!: string;
+  @WastePercent() wastePercent?: number;
 }
 
 export class RecipeOptionDto {
@@ -53,7 +68,7 @@ export class RecipeGroupDto {
   @IsArray() @ArrayMinSize(1, { message: 'Opsiyon grubunda en az bir seçenek olmalı.' }) @ArrayMaxSize(MAX_GROUP_OPTIONS) @ValidateNested({ each: true }) @Type(() => RecipeOptionDto) options!: RecipeOptionDto[];
 }
 
-class RecipeBodyDto {
+class RecipeBodyDto extends ExtraCostsDto {
   @IsOptional() @IsString() @Length(1, 160) name?: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 100) category?: string | null;
   @IsOptional() @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) yieldQuantity?: number;
@@ -75,6 +90,11 @@ export class CreateRecipeDto extends RecipeBodyDto {
 }
 
 export class UpdateRecipeDto extends RecipeBodyDto {}
+
+/** Kaydetmeden deneme. `recipeId` verilirse istekte olmayan fiyat, fire ve ek kalemler o reçeteden gelir. */
+export class PreviewRecipeDto extends CreateRecipeDto {
+  @IsOptional() @IsUUID() recipeId?: string;
+}
 
 export class RecipeQueryDto {
   @IsUUID() businessId!: string;

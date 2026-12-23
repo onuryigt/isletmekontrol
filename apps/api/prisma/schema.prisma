@@ -5970,6 +5970,10 @@ model StockRecipe {
   yieldQuantity  Decimal         @default(1) @map("yield_quantity") @db.Decimal(18, 4)
   /// Yarı mamul: satışta hammaddelerine açılır (kapalıysa yarı mamulün kendi stoğu düşer).
   explodeOnSale  Boolean         @default(true) @map("explode_on_sale")
+  /// Ek maliyet kalemleri (kuruş, verim miktarı için); stoktan düşmez.
+  laborCost      Int             @default(0) @map("labor_cost")
+  packagingCost  Int             @default(0) @map("packaging_cost")
+  otherCost      Int             @default(0) @map("other_cost")
   /// Satış fiyatı (kuruş, KDV dahil). Boşsa son satış fiyatı kullanılır.
   salePrice      Int?            @map("sale_price")
   /// Stoktan düşülmez (ör. hizmet, deneme ürünü); eşleşmeyenler listesinde görünmez.
@@ -6057,8 +6061,10 @@ model StockRecipeLine {
   /// Girilen miktar ve birim.
   quantity     Decimal  @db.Decimal(18, 4)
   unitId       String   @map("unit_id") @db.Uuid
-  /// Stok birimine çevrilmiş miktar.
+  /// Stok birimine çevrilmiş brüt miktar: net ÷ (1 − fire). Stok düşümü ve maliyet bunu okur.
   baseQuantity Decimal  @map("base_quantity") @db.Decimal(18, 6)
+  /// Net miktarın hazırlanırken verdiği fire (%).
+  wastePercent Decimal  @default(0) @map("waste_percent") @db.Decimal(5, 2)
   sortOrder    Int      @default(0) @map("sort_order")
   createdAt    DateTime @default(now()) @map("created_at")
 
@@ -10917,8 +10923,10 @@ model StockRecipeVersion {
   status          String
   yieldQuantity   Decimal   @map("yield_quantity") @db.Decimal(18, 4)
   batchMinutes    Int?      @map("batch_minutes")
-  /// [{ productId, quantity, unitId, baseQuantity }]
+  /// [{ productId, quantity, unitId, baseQuantity, wastePercent? }]
   lines           Json
+  /// { laborCost, packagingCost, otherCost }; null = sürüm bu kalemleri değiştirmiyor.
+  extraCosts      Json?     @map("extra_costs")
   changeNote      String?   @map("change_note")
   submittedById   String?   @map("submitted_by_id") @db.Uuid
   submittedByName String    @map("submitted_by_name")

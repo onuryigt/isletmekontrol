@@ -32,6 +32,11 @@ const sozluk: Record<string, string> = {
   "Şube maliyeti (TL)": "Coste de la sucursal (TRY)",
   "Şube farkı (TL)": "Diferencia de la sucursal (TRY)",
   "Şube fiyatı olan malzeme": "Ingredientes con precio de la sucursal",
+  "Fire oranı 0 ile 95 arasında olmalı.": "La merma debe estar entre 0 y 95.",
+  "Fire oranı en çok 2 ondalık olabilir.": "La merma puede tener como máximo 2 decimales.",
+  "İşçilik (TL)": "Mano de obra (TL)",
+  "Paketleme (TL)": "Envasado (TL)",
+  "Diğer (TL)": "Otros (TL)",
 };
 
 export default sozluk;

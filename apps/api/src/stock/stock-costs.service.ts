@@ -23,7 +23,7 @@ import { convertUnitPrice, Dec, num, ZERO } from './stock';
 import { type CostLookup, profitOf, recipeCost, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
-import { lastSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, toShape } from './stock-recipe-data';
+import { extraCostsOf, lastSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, toShape } from './stock-recipe-data';
 import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -215,6 +215,7 @@ export class StockCostsService {
         costMin: c.min,
         costMax: c.max,
         unitCost: c.perUnit,
+        ...extraCostsOf(r),
         incomplete: c.incomplete,
         missing: c.missing,
         salePrice,
@@ -286,6 +287,11 @@ export class StockCostsService {
         { header: t(lang, 'Şube farkı (TL)'), value: (r: Row) => tl(r.branchDifference ?? null) },
         { header: t(lang, 'Şube fiyatı olan malzeme'), value: (r: Row) => r.branchPricedIngredients ?? '' },
       ] : []),
+      ...(rows.some((r) => r.laborCost || r.packagingCost || r.otherCost) ? [
+        { header: t(lang, 'İşçilik (TL)'), value: (r: Row) => tl(r.laborCost) },
+        { header: t(lang, 'Paketleme (TL)'), value: (r: Row) => tl(r.packagingCost) },
+        { header: t(lang, 'Diğer (TL)'), value: (r: Row) => tl(r.otherCost) },
+      ] : []),
       { header: t(lang, 'En düşük maliyet (TL)'), value: (r) => tl(r.costMin) },
       { header: t(lang, 'En yüksek maliyet (TL)'), value: (r) => tl(r.costMax) },
       { header: t(lang, 'Brüt kâr (TL)'), value: (r) => tl(r.grossProfit) },
@@ -322,6 +328,7 @@ export class StockCostsService {
           productName: p?.name ?? '',
           quantity: Number(l.quantity),
           unit: l.unit.abbreviation,
+          wastePercent: Number(l.wastePercent),
           baseQuantity: Number(l.baseQuantity),
           baseUnit: p ? (units.get(p.unitId)?.abbreviation ?? '') : '',
           unitCost: unit ? Math.round(Number(unit) * 100) / 100 : null,

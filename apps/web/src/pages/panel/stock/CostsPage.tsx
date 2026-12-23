@@ -13,6 +13,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
 import { BranchSelect, BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
+import { extraRows, netGross } from './recipeCosts';
 import { currentLocale, t } from '../../../i18n';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString(currentLocale())}`);
@@ -38,6 +39,11 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
             </TableCell>
             <TableCell align="right" sx={numCell}>
               {fmtQty(l.quantity)} {l.unit}
+              {!!l.wastePercent && (
+                <Typography variant="caption" color="text.secondary" display="block">
+                  {t('%{oran} fire', { oran: fmtQty(l.wastePercent) })} · {netGross(l.quantity, l.wastePercent, l.unit)}
+                </Typography>
+              )}
             </TableCell>
             <TableCell align="right" sx={numCell}>
               {l.unitCost === null ? t('Alış fiyatı yok') : `${fmtMoney(Math.round(l.unitCost))} / ${l.baseUnit}`}
@@ -110,6 +116,22 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
             <SectionCard title={t('Ana malzemeler')} padding={1.5}>
               <LinesTable lines={d.lines} label={t('Ana malzemeler')} />
             </SectionCard>
+            {extraRows(d).length > 0 && (
+              <SectionCard title={t('Ek maliyetler')} padding={1.5}>
+                <Table size="small" aria-label={t('Ek maliyetler')}>
+                  <TableBody>
+                    {extraRows(d).map((e) => (
+                      <TableRow key={e.key}>
+                        <TableCell>{e.label}</TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          {fmtMoney(e.amount)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </SectionCard>
+            )}
             {!d.groups.length && <SectionCard title={t('Seçenekler')} padding={1.5}>
               <Typography variant="body2" color="text.secondary">{t('Bu reçetede seçenek grubu yok.')}</Typography>
             </SectionCard>}

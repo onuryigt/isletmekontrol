@@ -47,7 +47,15 @@ describe('ağırlıklı ortalama ve şube maliyeti', () => {
   const report = async (q: Q = {}, p?: { token: string }) => (await api(p).get('/sales-reports/sell-counts').query({ cost: 'yes', from: istDay(30), to: istDay(0), ...(q.businessId === 'ALL' ? {} : { businessId: A.businessId }), ...Object.fromEntries(Object.entries(q).filter(([, v]) => v !== 'ALL')) }).expect(200)).body;
   const cost = async (name: string, day: string, q: Q = {}) => (await report({ from: day, to: day, ...q })).rows.find((r: any) => r.label === name)?.unitCost;
   const settings = (body: object, p?: { token: string }) => api(p).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: false, allowNegative: true, restockReturns: false, ...body });
-  const diff = async () => Number((await k.db.query('SELECT stock_daily_totals_diff() AS n')).rows[0].n);
+  /** Yalnız bu hesabın farkı: aynı veritabanındaki başka testler hareket tarihini yönetici olarak değiştirebilir. */
+  const diff = async () => {
+    await k.db.query('BEGIN');
+    await k.db.query('SET LOCAL ROLE isletme_app_test');
+    await k.db.query(`SELECT set_config('app.account_id', $1, true)`, [A.accountId]);
+    const n = Number((await k.db.query('SELECT stock_daily_totals_diff() AS n')).rows[0].n);
+    await k.db.query('ROLLBACK');
+    return n;
+  };
   const AVG = { costMethod: 'AVERAGE' };
   const OWN = { costScope: 'BRANCH' };
 

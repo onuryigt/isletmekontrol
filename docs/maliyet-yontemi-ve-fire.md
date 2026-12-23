@@ -35,3 +35,28 @@ Fiyatlı alış yapılan her gün yenilenir:
 ### Birim maliyetler
 
 `GET /stock/costs?branchId=` her reçeteye şubenin kendi son alış fiyatıyla maliyetini (`branchCost`), farkını (`branchDifference`) ve kaç malzemede şube fiyatı olduğunu (`branchPricedIngredients`, "2/3") ekler. Kişi o şubenin maliyetini göremiyorsa 403.
+
+## Fire ve ek maliyetler
+
+### Fire
+
+Reçete satırında `wastePercent` (0-95, en çok 2 ondalık). Yazılan miktar nettir; stoktan brüt düşer:
+
+`brüt = net ÷ (1 − fire)`; net 800 g ve %20 fire → 1.000 g.
+
+`stock_recipe_lines.quantity` neti, `base_quantity` stok birimiyle brütü tutar. Satış, seçenek, yarı mamul, üretim emri ve maliyet hep `base_quantity` okuduğu için fireyi ayrıca hesaplamaz; önceki sürüm de doğru miktarı düşer. Fire 0 iken `base_quantity` eskisiyle aynıdır.
+
+### Ek maliyetler
+
+`laborCost`, `packagingCost`, `otherCost` (kuruş). Menüde bir porsiyon, yarı mamul ve üretimde verim miktarı içindir. Maliyete eklenir, stok hareketi yazmaz. Birim maliyet dökümünde ve dosyasında ayrı satır ve sütundur; satış raporunda maliyetin içindedir. İkram anında saklanan maliyet yalnız malzemedir.
+
+### Kurallar
+
+- İstekte fire ya da ek kalem hiç gönderilmezse kayıtlı değer korunur (eski ekran bunları silmez). Sıfırlamak için 0 gönderilir.
+- Reçete değişikliği eski stok hareketlerine dokunmaz.
+- Fire ve ek kalem değişimi maliyet geçmişine nedeniyle yazılır ("Un firesi %0 → %20"). Onaylı üretim reçetesinde her sürüm kendi fire ve kalemlerini taşır.
+- Ek kalemler maliyettir: stok değerini göremeyen kişiye gönderilmez, o kişinin önerdiği sürüm bunlara dokunmaz.
+
+### Deneme
+
+`POST /stock/recipes/preview` reçete kaydıyla aynı içeriği alır, maliyeti ve kâr oranını döner, hiçbir şey yazmaz. Reçete düzenleme ve maliyet görme yetkisi ister.

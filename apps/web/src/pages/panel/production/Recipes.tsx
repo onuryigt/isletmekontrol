@@ -54,6 +54,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, parseQty, useProductLookup } from '../../../lib/stock';
 import { Filters, numCell, QtyField, ReasonDialog, SearchField, useUrlParam } from '../stock/common';
 import { type LineDraft, LinesEditor, linesOut, newLine, newStep, sameSteps, type StepDraft, StepsEditor, StepsList, stepsOut, stepsTotal } from './parts';
+import { costChanges, ExtraCostFields, extraDraft, extraRows, extrasOut, lineText, RecipeTrial } from '../stock/recipeCosts';
 import { t, tx } from '../../../i18n';
 
 export const FOUR_EYES_HINT = tx('Öneren kişi onaylayamaz; ikinci bir yetkili karar vermeli.');
@@ -455,7 +456,7 @@ function CostPreview({ cost }: { cost: VersionCost }) {
   );
 }
 
-function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion; canApprove: boolean; onApprove(note?: string): void; onReject(): void }) {
+function VersionCard({ v, changes, canApprove, onApprove, onReject }: { v: RecipeVersion; changes: string[]; canApprove: boolean; onApprove(note?: string): void; onReject(): void }) {
   const [note, setNote] = useState('');
   const needsNote = !!v.cost?.noteRequired;
   const tone = v.status === 'APPROVED' ? 'success' : v.status === 'PENDING' ? 'warning' : v.status === 'REJECTED' ? 'error' : 'default';
@@ -472,8 +473,13 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
         {v.changeNote}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        {v.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}`).join(' · ')}
+        {v.lines.map(lineText).join(' · ')}
       </Typography>
+      {changes.length > 0 && (
+        <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }}>
+          {changes.join(' · ')}
+        </Typography>
+      )}
       {v.steps && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {t('Rota:')}{' '}{v.steps.length ? v.steps.map((st) => `${st.stepNo}. ${st.name} ${fmtMinutes(st.minutes)}`).join(' → ') : t('adımsız')}
@@ -536,6 +542,14 @@ function VersionCard({ v, canApprove, onApprove, onReject }: { v: RecipeVersion;
   );
 }
 
+/** Sürümün, kendinden önceki geçerli sürüme (bekleyende geçerli reçeteye) göre fire ve ek kalem farkı. */
+function versionChanges(d: VersionList, v: RecipeVersion): string[] {
+  const older = d.items.filter((x) => x.versionNo < v.versionNo && x.status !== 'REJECTED').sort((a, b) => b.versionNo - a.versionNo);
+  if (v.status !== 'PENDING' && !older.length) return [];
+  const before = v.status === 'PENDING' ? { lines: d.recipe.lines, extras: d.recipe } : { lines: older[0].lines, extras: older.find((x) => x.extraCosts)?.extraCosts ?? {} };
+  return costChanges(before, { lines: v.lines, extras: v.extraCosts });
+}
+
 function VersionsDialog({ recipeId, businessId, onClose }: { recipeId: string; businessId: string; onClose(): void }) {
   const q = useVersions(recipeId);
   const d = q.data;
@@ -556,7 +570,8 @@ function VersionsDialog({ recipeId, businessId, onClose }: { recipeId: string; b
         ) : (
           <Stack spacing={1.5}>
             <Typography variant="body2" color="text.secondary">
-              {t('Geçerli reçete: verim {miktar}', { miktar: fmtQty(d.recipe.yieldQuantity) })}, {fmtMinutes(d.recipe.batchMinutes)} · {d.recipe.lines.map((l) => `${l.productName} ${fmtQty(l.quantity)} ${l.unit}`).join(' · ') || t('malzeme yok')}
+              {t('Geçerli reçete: verim {miktar}', { miktar: fmtQty(d.recipe.yieldQuantity) })}, {fmtMinutes(d.recipe.batchMinutes)} · {d.recipe.lines.map(lineText).join(' · ') || t('malzeme yok')}
+              {extraRows(d.recipe).map((e) => ` · ${e.label} ${fmtMoney(e.amount)}`).join('')}
             </Typography>
             <StepsList steps={d.recipe.steps} label={t('Geçerli rota')} />
             <ErrorAlert error={decide.error} />
@@ -567,6 +582,7 @@ function VersionsDialog({ recipeId, businessId, onClose }: { recipeId: string; b
                 <VersionCard
                   key={v.id}
                   v={v}
+                  changes={versionChanges(d, v)}
                   canApprove={d.canApprove}
                   onApprove={(note) => decide.mutate({ id: v.id, action: 'approve', body: note ? { note } : {} })}
                   onReject={() => setRejecting(v)}
@@ -615,22 +631,36 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
   const [lines, setLines] = useState<LineDraft[]>(() => (d.recipe.lines.length ? d.recipe.lines.map((l) => newLine(l)) : [newLine()]));
   const [steps, setSteps] = useState<StepDraft[]>(() => d.recipe.steps.map((st) => newStep(st)));
   const prodLines = useProductionLines({ businessId });
+  const [extras, setExtras] = useState(() => extraDraft(d.recipe));
+  /** Ek kalemler maliyettir; maliyeti göremeyene gelmez, o da değiştirmez. */
+  const seesExtras = d.recipe.laborCost !== undefined;
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<VersionList>(`/production/recipes/${d.recipe.id}/versions`, body), PRODUCTION_INVALIDATE);
-  const submit = () => {
+  const cost = () => {
     const y = parseQty(yieldQty);
-    if (!y || y <= 0) return setError(t('Verimi sıfırdan büyük bir sayı olarak girin.'));
+    if (!y || y <= 0) return t('Verimi sıfırdan büyük bir sayı olarak girin.');
+    const out = linesOut(lines, products);
+    if (typeof out === 'string') return out;
+    const e = extrasOut(extras);
+    if (typeof e === 'string') return e;
+    // Kalemler değişmediyse gönderilmez: sürüm onlara dokunmaz.
+    const changed = seesExtras && (e.laborCost !== d.recipe.laborCost || e.packagingCost !== d.recipe.packagingCost || e.otherCost !== d.recipe.otherCost);
+    return { yieldQuantity: y, lines: out, ...(changed ? e : {}) };
+  };
+  const built = cost();
+  const [initial] = useState(() => JSON.stringify(built));
+  const trial = !seesExtras || typeof built === 'string' || JSON.stringify(built) === initial ? null : { ...built, businessId, kind: 'SEMI', recipeId: d.recipe.id };
+  const submit = () => {
     const m = minutes.trim() ? Number(minutes) : null;
     if (m !== null && (!Number.isInteger(m) || m < 1 || m > 10080)) return setError(t('Süreyi 1–10080 arasında tam dakika olarak girin.'));
-    const out = linesOut(lines, products);
-    if (typeof out === 'string') return setError(out);
+    if (typeof built === 'string') return setError(built);
     const st = stepsOut(steps);
     if (typeof st === 'string') return setError(st);
     if (note.trim().length < 3) return setError(t('Değişikliğin nedenini yazın (en az 3 karakter).'));
     setError(null);
     // Adımlar değişmediyse gönderilmez: sürüm adımlara dokunmaz.
-    save.mutate({ yieldQuantity: y, batchMinutes: m, lines: out, ...(sameSteps(st, d.recipe.steps) ? {} : { steps: st }), note: note.trim() }, { onSuccess: onDone });
+    save.mutate({ ...built, batchMinutes: m, ...(sameSteps(st, d.recipe.steps) ? {} : { steps: st }), note: note.trim() }, { onSuccess: onDone });
   };
   return (
     <Stack spacing={2} sx={{ mt: 1 }} role="group" aria-label={t('Sürüm önerisi')}>
@@ -646,6 +676,8 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
             <TextField size="small" label={t('Seferlik süre (dakika)')} value={minutes} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ''))} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 5 } }} />
           </Box>
           <LinesEditor lines={lines} onChange={setLines} products={products} units={units} />
+          {seesExtras && <ExtraCostFields value={extras} onChange={setExtras} hint={t('Verim miktarı için. Maliyete eklenir, stoktan düşmez.')} />}
+          <RecipeTrial body={trial} />
           <Typography variant="subtitle2">{t('Rota (adımlar)')}</Typography>
           <StepsEditor steps={steps} onChange={setSteps} lines={prodLines.data?.items ?? []} />
         </>

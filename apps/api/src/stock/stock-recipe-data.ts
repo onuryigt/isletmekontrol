@@ -6,7 +6,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { Dec } from './stock';
+import { Dec, dec } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, RecipeShape, SemiLookup } from './stock-calc';
 import { trMatch } from '../db/tr-search';
 
@@ -17,11 +17,38 @@ export const RECIPE_INCLUDE = {
 
 export type RecipeRow = Prisma.StockRecipeGetPayload<{ include: typeof RECIPE_INCLUDE }>;
 
+/** Reçetenin stoktan düşmeyen maliyet kalemleri (kuruş, verim miktarı için). */
+export interface ExtraCosts {
+  laborCost: number;
+  packagingCost: number;
+  otherCost: number;
+}
+
+export const extraCostsOf = ({ laborCost, packagingCost, otherCost }: ExtraCosts): ExtraCosts => ({ laborCost, packagingCost, otherCost });
+export const extraCostOf = (e: ExtraCosts): Dec => dec(e.laborCost + e.packagingCost + e.otherCost);
+/** İstekte verilmeyen kalem kayıtlı değerinde kalır (bu alanları bilmeyen ekran onları silmez). */
+export const mergeExtraCosts = (input: Partial<ExtraCosts>, stored: ExtraCosts): ExtraCosts => ({
+  laborCost: input.laborCost ?? stored.laborCost,
+  packagingCost: input.packagingCost ?? stored.packagingCost,
+  otherCost: input.otherCost ?? stored.otherCost,
+});
+
+/** Fire verilmeyen satır, reçetede aynı anahtarlı satırın firesini korur (aynı malzeme birden çok satırdaysa sırayla). */
+export function wasteKeeper(stored: Iterable<{ key: string; wastePercent: Dec }>): (key: string, given: number | null | undefined) => Dec {
+  const left = new Map<string, Dec[]>();
+  for (const s of stored) left.set(s.key, [...(left.get(s.key) ?? []), s.wastePercent]);
+  return (key, given) => {
+    const kept = left.get(key)?.shift();
+    return dec(given ?? kept ?? 0);
+  };
+}
+
 export function toShape(r: RecipeRow): RecipeShape {
   return {
     id: r.id,
     yieldQuantity: r.yieldQuantity.gt(0) ? r.yieldQuantity : new Prisma.Decimal(1),
     explodeOnSale: r.explodeOnSale,
+    extraCost: extraCostOf(r),
     lines: r.lines.map((l) => ({ productId: l.productId, baseQuantity: l.baseQuantity, optionId: l.optionId })),
     groups: r.groups.map((g) => ({
       id: g.id,

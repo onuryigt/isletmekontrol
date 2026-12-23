@@ -34,7 +34,7 @@ import {
 import { deltaText, GROUP_TAB_LABEL, groupTab, POS_GROUPS_INVALIDATE, POS_PATHS, POS_SLOTS_INVALIDATE, selectionText, usePosMenu, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
 import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
 import { OPTION_SALES_DAYS, type OptionSales, shareOf } from '../../../lib/posMenuUstun';
-import { type LookupProduct, type UnitRef, useProductLookup } from '../../../lib/stock';
+import { fmtQty, type LookupProduct, type UnitRef, useProductLookup } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
 import { CopyNameDialog, groupPauseImpact, pauseImpact, touchSx, usePauseGroup, usePauseSlot } from './optionShared';
@@ -477,7 +477,7 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
             <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
               {t('Malzemeler')}{option.lines.length ? ` · ${coverage}` : ''}
             </Typography>
-            <Typography variant="body2">{option.lines.length ? option.lines.map((l) => `${l.productName} ${String(l.quantity).replace('.', ',')} ${l.unit}`).join(' · ') : t('Malzeme yok: satışta stoktan bir şey düşmez.')}</Typography>
+            <Typography variant="body2">{option.lines.length ? option.lines.map((l) => `${l.productName} ${String(l.quantity).replace('.', ',')} ${l.unit}${l.wastePercent ? ` (${t('%{oran} fire', { oran: fmtQty(l.wastePercent) })})` : ''}`).join(' · ') : t('Malzeme yok: satışta stoktan bir şey düşmez.')}</Typography>
             {option.varies && (
               <Typography variant="caption" color="warning.main" component="p" sx={{ m: 0 }}>
                 {t('Ürünlere göre farklı; kaydedince hepsine aynısı yazılır.')}
