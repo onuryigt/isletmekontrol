@@ -465,6 +465,58 @@ describe('ödeme yöntemleri', () => {
 });
 
 describe('terminaller ve PIN', () => {
+  it.each(['şube', 'işletme', 'boş anahtar', 'kaldırılmış cihaz'])('yanlış eşleme yanıtıyla kasa açılmaz · %s', async kind => {
+    const user = userEvent.setup();
+    const row = terminal(kind === 'şube' ? { branchId: BRANCH2 } : kind === 'işletme' ? { businessId: 'other' } : kind === 'kaldırılmış cihaz' ? { status: 'REVOKED' } : {});
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn, routes: routes(posAccess(), {
+        'POST /pos/terminals/pair-here': reply(201, { terminal: row, deviceToken: kind === 'boş anahtar' ? '' : 'test-device' }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Bu cihazı terminal yap' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bu cihazı terminal yap' });
+    await user.click(within(dialog).getByRole('button', { name: 'Terminal yap ve satış ekranını aç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(localStorage.getItem(POS_TERMINAL_STORAGE_KEY)).toBeNull();
+    expect(screen.getByTestId('location')).toHaveTextContent('/panel/satis-ekrani/terminaller');
+    expect(screen.getByText(/Şubeyi yeniden kontrol edin/)).toBeVisible();
+    expect(api.find('POST', '/pos/terminals/pair-here')).toHaveLength(1);
+  });
+
+  it('yanlış eşleme kodunu aynı şubenin farklı terminalinde göstermez', async () => {
+    const user = userEvent.setup();
+    const expires = new Date(Date.now() + 60000).toISOString();
+    renderApp('/panel/satis-ekrani/terminaller', { ...signedIn, routes: routes(posAccess(), {
+      'GET /pos/terminals': [terminal({ status: 'NOT_PAIRED' })],
+      [`POST /pos/terminals/${TERMINAL_ID}/pairing-code`]: {
+        terminal: terminal({ id: 'other', status: 'PAIRING' }), pairingCode: 'ABCD-EFGH', pairingExpiresAt: expires,
+      },
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Bar kasası için yeni kod' }));
+    expect(await screen.findByText(/Şubeyi yeniden kontrol edin/)).toBeVisible();
+    expect(screen.queryByText('ABCD-EFGH')).toBeNull();
+  });
+
+  it('şube değişince önceki personelin PIN bildirimi taşınmaz', async () => {
+    const user = userEvent.setup();
+    renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn, routes: routes(posAccess(), {
+        'GET /pos/staff': (req: FakeRequest) => req.query.get('branchId') === BRANCH_ID ? [staffRow()] : [],
+        [`PUT /pos/staff/${MEMBER}/pin`]: { ok: true },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Deniz Kaya için PIN belirle' }));
+    const dialog = await screen.findByRole('dialog', { name: /Deniz Kaya: PIN belirle/ });
+    await user.type(within(dialog).getByLabelText('Yeni PIN'), '2580');
+    await user.type(within(dialog).getByLabelText("PIN'i tekrar yazın"), '2580');
+    await user.click(within(dialog).getByRole('button', { name: "PIN'i kaydet" }));
+    await screen.findByText('Deniz Kaya için PIN kaydedildi.');
+    await user.click(await screen.findByRole('combobox', { name: 'Şube' }));
+    await user.click(await screen.findByRole('option', { name: 'Moda' }));
+    await screen.findByText('Satış yapabilen kişi yok');
+    expect(screen.queryByText('Deniz Kaya için PIN kaydedildi.')).toBeNull();
+  });
+
   it('terminal ekleyince büyük eşleme kodunu ve geri sayımı gösterir', async () => {
     const user = userEvent.setup();
     const expires = new Date(Date.now() + 15 * 60_000).toISOString();

@@ -174,6 +174,8 @@ const sozluk: Record<string, string> = {
   "Bu indirim yalnız kaleme uygulanır.": "لا يُطبّق هذا الخصم إلا على البند.",
   "Bu istek artık onaylanamaz.": "لم يعد بالإمكان الموافقة على طلب الموافقة هذا.",
   "Bu iş günü kapandı.": "أُغلق يوم العمل هذا.",
+  "Kasa {tarih} gününden beri açık ve süresi doldu. Önce bu günün gün sonunu alın, sonra kasayı yeniden başlatın.": "الصندوق مفتوح منذ {tarih} وانتهت مدته. أغلقوا ذلك اليوم أولًا، ثم ابدؤوا الصندوق من جديد.",
+  "{tarih} iş günü kapandı. Yeni satış, tahsilat ve iade sonraki iş gününde yapılır.": "أُغلق يوم العمل {tarih}. تُنفَّذ المبيعات والتحصيلات والمبالغ المستردة الجديدة في يوم العمل التالي.",
   "Bu işlem geri alınamaz.": "لا يمكن التراجع عن هذه العملية.",
   "Bu işlem için uzaktan onay istenemez.": "لا يمكن طلب موافقة عن بُعد لهذه العملية.",
   "Bu işlem onay gerektirmiyor.": "لا تتطلب هذه العملية موافقة.",

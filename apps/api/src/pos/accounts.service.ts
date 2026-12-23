@@ -13,6 +13,7 @@ import { tmsg } from '../i18n/msg';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, ENTRY_KIND_LABEL } from './accounts';
+import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
 import type { CollectDto, CreatePosAccountDto } from './pos5-extras.dto';
@@ -251,9 +252,8 @@ export class PosAccountsService {
         const [before] = await this.views(tx, [p]);
         if (dto.amount > -before.balance) throw new BadRequestException('İndirimli tahsilat borcu aşamaz.');
       }
-      const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true } });
-      const tz = branch?.timezone ?? ctx.timezone;
-      const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const now = new Date();
+      const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
       const e = await tx.posAccountEntry.create({
         data: {
           accountId: ctx.accountId,
@@ -268,6 +268,7 @@ export class PosAccountsService {
           byName: ctx.staffName,
           terminalId: ctx.terminalId,
           businessDate: new Date(`${day}T00:00:00.000Z`),
+          createdAt: now,
         },
       });
       if (discount) {

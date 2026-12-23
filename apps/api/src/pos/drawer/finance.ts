@@ -14,7 +14,7 @@ const POINT_KINDS = ['UNPAID', 'STAFF_POINTS', 'LOYALTY'];
 type Stats = Awaited<ReturnType<typeof report>>['stats'];
 
 export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSession, stats: Stats,
-  system: ReturnType<typeof expected>, count: ReturnType<typeof declaration>, carryOver: number, fiscalZ: FiscalZ, now: Date) {
+  system: ReturnType<typeof expected>, count: ReturnType<typeof declaration>, carryOver: number, fiscalZ: FiscalZ, now: Date, coversUntil: Date | null) {
   const { accountId, businessId, branchId, membershipId, staffName } = ctx;
   const businessDate = session.businessDate;
   const scope = { accountId, businessId, branchId, businessDate };
@@ -65,7 +65,7 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
     submittedByName: staffName, systemSnapshot: json(snapshot) } });
   await tx.cashClosingLine.createMany({ data: lines.map(l => ({ accountId, closingId: closing.id, lineId: l.id, kind: l.kind,
     name: l.name, labelMatch: l.labelMatch, sortOrder: l.sortOrder, declaredAmount: declared.get(l.id) ?? 0 })) });
-  await tx.posDrawerSession.update({ where: { id: session.id }, data: { closedAt: now, closedBy: staffName,
+  await tx.posDrawerSession.update({ where: { id: session.id }, data: { closedAt: now, coversUntil, closedBy: staffName,
     counted: count.cash, carryOver, snapshot: json(snapshot) } });
   return { z, zNo, fiscalZ, closingId: closing.id };
 }

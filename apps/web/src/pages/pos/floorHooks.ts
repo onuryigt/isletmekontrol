@@ -127,7 +127,8 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
         fatalRef.current(err);
         const snap = rt && classifyPosError(err) === 'network' ? await rt.snapshots.load('floor') : null;
         if (snap) {
-          setFloor((cur) => cur ?? snap);
+          // Önceki iş gününün kapanışını çevrimdışı kopyadan bugüne taşımayalım.
+          setFloor((cur) => cur ?? { ...snap, dayClosed: undefined });
           setError(null);
         } else setError(err);
       } finally {
@@ -163,12 +164,12 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
     };
   }, [enabled, refresh, live]);
 
-  // Akış yokken yoklama.
+  // İş günü değişimi canlı akışta olay üretmeyebilir. Yalnız kapalıyken ayrıca doğrula.
   useEffect(() => {
-    if (!enabled || live.status === 'live') return;
-    const t = setInterval(() => void refresh(), POLL_MS);
+    if (!enabled || (live.status === 'live' && !floor?.dayClosed)) return;
+    const t = setInterval(() => void refresh(), live.status === 'live' ? 45_000 : POLL_MS);
     return () => clearInterval(t);
-  }, [enabled, live.status, refresh]);
+  }, [enabled, live.status, refresh, floor?.dayClosed]);
 
   const now = useCallback(() => clockRef.current(), []);
   return { floor, error, loading: loading && !floor, now, refresh };

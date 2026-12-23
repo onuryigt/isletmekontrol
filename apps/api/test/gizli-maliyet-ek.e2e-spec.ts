@@ -6,7 +6,7 @@
 import { INestApplication } from '@nestjs/common';
 
 import { PdfReport } from '../src/pdf/pdf';
-import { createTestApp, signup, SignedUp } from './helpers';
+import { createTestApp, signup, SignedUp, secretScan } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
 jest.setTimeout(180_000);
@@ -71,7 +71,7 @@ describe('gizli ve bilinmeyen maliyet', () => {
       const t = await gonder([{ productId: un, quantity: 2, unitId: unit.kg, unitPrice: 11_100 }]);
       const r = (await duzelt(gizli, t.id, [{ productId: un, quantity: 2_000, unitId: unit.g, unitPrice: null }]).expect(200)).body;
       expect(r).toMatchObject({ totalAmount: null, lines: [{ quantity: 2_000, unitPrice: null, lineTotal: null }] });
-      expect(JSON.stringify(r)).not.toMatch(/11[.,]1|11100|22200/);
+      expect(secretScan(r)).not.toMatch(/11[.,]1|11100|22200/);
       expect(await kayit(t.id)).toMatchObject({ totalAmount: 22_200, lines: [{ lineTotal: 22_200, baseCost: 11_100, exactUnitPrice: 11.1 }] });
       // Küçük miktardan geçip geri dönmek de fiyatı yuvarlamaz.
       await duzelt(gizli, t.id, [{ productId: un, quantity: 1, unitId: unit.g, unitPrice: null }]).expect(200);
@@ -150,7 +150,7 @@ describe('gizli ve bilinmeyen maliyet', () => {
       for (const lines of [[line(2)], [line(1), line(5)]]) {
         const no = (await duzelt(gizli, t.id, lines).expect(409)).body;
         expect(no).toMatchObject({ code: 'TRANSFER_PRICE_AMBIGUOUS', message: expect.stringContaining('Un') });
-        expect(JSON.stringify(no)).not.toMatch(/5000|8000|50[.,]00|80[.,]00/);
+        expect(secretScan(no)).not.toMatch(/5000|8000|50[.,]00|80[.,]00/);
       }
       // Reddedilen istek hiçbir şeyi değiştirmez; fiyatı gören eskisi gibi kaydeder.
       expect((await kayit(t.id)).totalAmount).toBe(21_000);

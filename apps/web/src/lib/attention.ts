@@ -5,7 +5,7 @@
  */
 import type { AttentionItem, AttentionSeverity } from '../api/types';
 import type { Status } from '../components/ui';
-import { fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct, timeOf } from './format';
+import { fmtDateTime, fmtDay, fmtDuration, fmtMoney, fmtMoneyWhole, fmtPct, timeOf } from './format';
 import { t, tx } from '../i18n';
 
 export interface AttentionText {
@@ -34,11 +34,20 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
   const d = item.data;
   switch (item.kind) {
     case 'COUNT_DIFF': {
-      // Sayım farkı TL olarak gelir; kuruşa çevirip yuvarlak yazılır.
-      const diff = num(d.cashDifference);
-      const amount = fmtMoneyWhole(Math.abs(diff) * 100);
+      // Kalem sayısı nakit dışı farkları da içerir. Boş veya sıfır kasa farkı fazlalık değildir.
       const who = str(d.countedBy);
-      const what = diff < 0 ? t('Kasa sayımında {amount} açık var', { amount }) : t('Kasa sayımında {amount} fazla var', { amount });
+      const diff = num(d.cashDifference);
+      const cents = Math.round((Math.abs(diff) + Number.EPSILON) * 100);
+      const count = num(d.flagged);
+      const template = str(d.templateName)?.trim();
+      let what: string;
+      if (Number.isSafeInteger(cents) && cents > 0) {
+        const amount = cents % 100 ? fmtMoney(cents) : fmtMoneyWhole(cents);
+        what = diff < 0 ? t('Kasa sayımında {amount} açık var', { amount }) : t('Kasa sayımında {amount} fazla var', { amount });
+      } else {
+        const label = Number.isSafeInteger(count) && count > 0 ? t('Farklı kalem') + ' · ' + count : t('Sayım farkı');
+        what = template ? template + ' · ' + label : label;
+      }
       return { text: who ? t('{what}, sayan {who}', { what, who }) : what, action: t('Sayımı incele') };
     }
     case 'SALES_BEHIND': {

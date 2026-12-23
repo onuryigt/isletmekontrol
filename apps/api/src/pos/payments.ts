@@ -34,7 +34,7 @@ import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { NormalizedSale } from '../sales/normalized';
 import type { CardTerminal, TerminalResult } from './card-terminal';
-import { posTableKey, saleItemKey, SaleItemOut, saleItemsByLine, taxLabelOf } from './mirror';
+import { openShares, posTableKey, saleItemKey, SaleItemOut, saleItemsByLine, taxLabelOf } from './mirror';
 import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
 import type { PaymentProof } from './payment-proof';
@@ -48,6 +48,7 @@ import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+import { movesToOpenDay } from './drawer/session-day';
 import { clientTime, offlineCloseAt } from './offline-time';
 import { tmsg } from '../i18n/msg';
 
@@ -68,6 +69,8 @@ const requiresCardApproval = (m: { kind: string; terminalType: string }) =>
 export const CARD_LATER_KINDS = ['CARD', 'MEAL_CARD'];
 
 type PaymentRow = Prisma.PosTicketPaymentGetPayload<object>;
+/** Ödeme satırları, kalem payları okunmuş biçimde. */
+const withAllocation = (rows: PaymentRow[]) => rows.map((p) => ({ ...p, allocation: (p.allocation as { lineId: string; amount: number }[] | null) ?? null }));
 
 export interface ChargeJob {
   paymentId: string;
@@ -478,9 +481,11 @@ async function pay(env: PayEnv) {
   const topById = new Map(env.top.map((l) => [l.id, l]));
   let allocation: AllocationRow[] = [];
   if (special) {
+    // Pay, önceki ödemelerin aynı kalemlere yazılmış paylarından kalana dağılır; kalem araya eklenmiş olabilir.
+    const open = openShares(t.lines, withAllocation(t.payments), pricing);
     const rows = lineShares
       ? lineShares.map((s) => ({ lineId: s.lineId, amount: s.amount, quantity: s.quantity }))
-      : allocateOpen(amount, shares.map((s) => ({ id: s.id, open: unpaidNetOf(s) })), pricing.serviceCharge).map((r) => ({ ...r, quantity: undefined }));
+      : allocateOpen(amount, open.lines, open.service).map((r) => ({ ...r, quantity: undefined }));
     allocation = rows.map((r) => {
       const l = topById.get(r.lineId);
       return { lineId: r.lineId, name: l?.name ?? 'Servis ücreti', menuItemId: l?.menuItemId ?? null, categoryName: l?.categoryName ?? null, amount: r.amount, ...(r.quantity !== undefined ? { quantity: r.quantity } : {}) };
@@ -560,7 +565,10 @@ async function pay(env: PayEnv) {
   // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
   if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;
   if (method.kind === 'UNPAID') env.event.amount = amount;
-  const done = await finishTotals(env, total, fromQueue ? offlineCloseAt(clientAt, now, { openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt }) : undefined);
+  let closeAt = fromQueue ? offlineCloseAt(clientAt, now, { openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt }) : undefined;
+  // Para süren kasaya girer; cihaz saatindeki gün kapandıysa ya da başka günse satış da süren güne yazılır.
+  if (closeAt && closeAt < now && await movesToOpenDay(tx, ctx.accountId, ctx.branchId, closeAt, now)) closeAt = now;
+  const done = await finishTotals(env, total, closeAt);
   return {
     paymentId,
     paymentMethodId: method.id,
@@ -794,6 +802,7 @@ async function refund(env: PayEnv) {
       byName: ctx.staffName,
       terminalId: ctx.terminalId,
       approvalId,
+      createdAt: now,
     },
   });
   if (!pending) {
@@ -843,7 +852,7 @@ interface SoldRow {
 async function soldRows(env: RefundEnv): Promise<{ rows: SoldRow[]; ofLine: Map<string, number> }> {
   const { tx, t } = env;
   const active = t.lines.filter((l) => !l.removedAt).map((l) => ({ ...l, quantity: Number(l.quantity) }));
-  const payments = t.payments.map((p) => ({ ...p, allocation: (p.allocation as { lineId: string; amount: number }[] | null) ?? null }));
+  const payments = withAllocation(t.payments);
   const rows: SoldRow[] = [...saleItemsByLine(active, payments, priceOf(t))].flatMap(([lineId, items]) => items.map((item) => ({ lineId, item, weight: item.treat ? 0 : item.total, excluded: false })));
   const ofLine = new Map<string, number>();
   const sold = t.saleId ? await tx.saleItem.findMany({ where: { saleId: t.saleId, nonRevenue: true }, select: { productKey: true, note: true, inBundle: true, total: true } }) : [];

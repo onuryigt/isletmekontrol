@@ -228,7 +228,11 @@ export class WorkingHoursService {
         });
       }
       rows.sort((a, b) => a.personName.localeCompare(b.personName, 'tr'));
-      const branch = q.branchId ? await tx.branch.findUnique({ where: { id: q.branchId }, select: { name: true, business: { select: { name: true } } } }) : null;
+      const found = q.branchId ? await tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true, businessId: true, name: true, business: { select: { name: true } } } }) : null;
+      // Kapsam dışındaki şubenin adı başlıkta yazılmaz; olmayan şube gibi davranılır.
+      const units = access.directUnits();
+      const worksThere = !!found && (units.branchIds.includes(found.id) || units.businessIds.includes(found.businessId));
+      const branch = found && (shifts.length > 0 || worksThere || ['SHIFT_VIEW', 'BRANCH_VIEW'].some((p) => access.coversBranch(p, found))) ? found : null;
       const dayTotals = Object.fromEntries(p.days.map((d) => [d, { people: rows.filter((r) => r.cells[d]).length, minutes: rows.reduce((s, r) => s + (r.cells[d]?.minutes ?? 0), 0) }]));
       return {
         from: p.from,
