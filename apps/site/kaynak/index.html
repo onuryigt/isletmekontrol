@@ -9,7 +9,7 @@ betik<!--/kayit-->: ek.js
     <h1>Kafe ve restoran için kasa programı</h1>
     <div class="soz">
       <p>Siparişi masada alın, mutfağa gönderin, hesabı kapatın.</p>
-      <p class="eylem"><a class="dug" href="https://app.roofpos.com/kayit">14 gün ücretsiz deneyin</a><a class="bag" href="kasa/index.html?ilk=satis&amp;ad=kasa" data-ornek>Örnek kasayı açın</a></p>
+      <p class="eylem"><a class="dug" href="https://app.roofpos.com/kayit">14 gün ücretsiz deneyin</a>{{goster}}</p>
       <p class="tutar"><!--fiyatli-->Bir şube için <a href="#fiyat">ayda <span data-f="toplam">₺1.770</span></a>, KDV hariç. Kart bilgisi istenmez.<!--fiyatsiz-->Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p>
     </div>
   </div>
@@ -29,11 +29,7 @@ betik<!--/kayit-->: ek.js
   <div class="yazi">
     <h2 id="mutfak">Sipariş mutfak ekranına düşer</h2>
     <p>Masa, not ve bekleme süresi birlikte görünür. Biten ürüne dokunulur, geciken sipariş sarıya döner.</p>
-    <div class="fis" role="img" aria-label="Örnek mutfak fişi. Masa 5, 17 dakika: bir Adana Kebap, acısız; iki Ayran."><div aria-hidden="true">
-      <p class="fis-bas"><b>Masa 5</b><span>17 dk</span></p>
-      <p><b>1</b><span>Adana Kebap<small>Acısız</small></span></p>
-      <p><b>2</b><span>Ayran</span></p>
-    </div></div>
+    <p><a class="bag" href="mutfak-ekrani.html">Mutfak ekranı</a></p>
   </div>
   {{resim 03-mutfak-ekrani | Mutfak tezgâhının üstünde duvara asılı sipariş ekranı | (max-width:899px) 100vw, 56vw}}
 </section>
@@ -136,7 +132,7 @@ betik<!--/kayit-->: ek.js
 <section class="tasli" id="baglantilar" aria-labelledby="bag-b"><div class="kap">
   <div class="g57">
     <div class="giris"><h2 id="bag-b">Bağlantılar</h2><p>Menünüz Excel’den girer, muhasebecinizin dosyası panelden çıkar.</p>
-      <div class="dosya" role="img" aria-label="Örnek menü dosyası: kategori, ürün ve fiyat sütunlarında Latte 110, Cappuccino 110, Flat White 120, Mocha 130"><div aria-hidden="true"><p>menu.xlsx</p><table><tr><td></td><td>A</td><td>B</td><td>C</td></tr><tr><td>1</td><td>Kategori</td><td>Ürün</td><td>Fiyat</td></tr><tr><td>2</td><td>Kahveler</td><td>Latte</td><td>110</td></tr><tr><td>3</td><td>Kahveler</td><td>Cappuccino</td><td>110</td></tr><tr><td>4</td><td>Kahveler</td><td>Flat White</td><td>120</td></tr><tr><td>5</td><td>Kahveler</td><td>Mocha</td><td>130</td></tr></table></div></div>
+      <table class="tablo ornek-dosya"><caption>Örnek menü dosyası</caption><thead><tr><th scope="col">Kategori</th><th scope="col">Ürün</th><th scope="col" class="say">Fiyat</th></tr></thead><tbody><tr><td>Kahveler</td><td>Latte</td><td class="say">110</td></tr><tr><td>Kahveler</td><td>Cappuccino</td><td class="say">110</td></tr><tr><td>Kahveler</td><td>Flat White</td><td class="say">120</td></tr><tr><td>Kahveler</td><td>Mocha</td><td class="say">130</td></tr></tbody></table>
       <p class="sonra">Yükledikten sonra panelde</p>{{ekran menu-kahve | Panelin menü sayfasında aynı dört kahve, fotoğrafı ve fiyatıyla | (max-width:899px) 100vw, 36vw | yuklenen}}
     </div>
     <dl class="satirlar">

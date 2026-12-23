@@ -1,3 +1,5 @@
+.acilis .kap.acilis-ekran{display:block;padding-block:0}
+.acilis .acilis-ekran img{max-height:none}
 .plan{table-layout:fixed}
 .plan thead th:first-child{width:20%}
 .plan tbody th{font-weight:500}

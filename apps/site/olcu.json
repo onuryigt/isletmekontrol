@@ -576,36 +576,6 @@
 2000
 ]
 },
-"tezgah": {
-"yol": "foto",
-"dosya": "tezgah",
-"w": 2480,
-"h": 1130,
-"boylar": [
-1440,
-2480
-]
-},
-"tezgah-dar": {
-"yol": "foto",
-"dosya": "tezgah-dar",
-"w": 1180,
-"h": 1475,
-"boylar": [
-780,
-1180
-]
-},
-"garson": {
-"yol": "foto",
-"dosya": "garson",
-"w": 1500,
-"h": 1288,
-"boylar": [
-860,
-1500
-]
-},
 "mutfak-foto": {
 "yol": "foto",
 "dosya": "mutfak",

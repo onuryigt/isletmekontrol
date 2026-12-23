@@ -38,13 +38,6 @@ section p{color:var(--ikinci);text-wrap:pretty}
 .ters{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
 .ters>img{order:-1}
 
-.yazi .fis{margin-top:36px;max-width:340px;background:var(--tas);border-radius:8px;overflow:hidden}
-.yazi .fis p{display:flex;gap:14px;margin:0;padding:14px 18px 0;color:var(--ink);font-size:18px;line-height:1.35}
-.yazi .fis p:last-child{padding-bottom:18px}
-.fis b{font-weight:500}
-.fis small{display:block;font-size:16px;color:var(--ikinci)}
-.yazi .fis .fis-bas{justify-content:space-between;background:var(--safran);padding:11px 18px}
-
 .genis-foto{padding-top:var(--ara)}
 .genis-foto>img{max-height:760px;object-fit:cover}
 .genis-foto .kap{padding-block:clamp(36px,4.4vw,72px) var(--ara)}
@@ -74,13 +67,6 @@ details p{padding:0 48px 26px 0;max-width:600px}
 .basla .yazi{position:absolute;right:var(--kenar);bottom:clamp(36px,4.4vw,72px);color:#fff;width:min(36vw,460px)}
 .basla p{color:#fff;margin:16px 0 26px}
 
-dialog{border:0;padding:0;margin:auto;width:min(1366px,calc(100vw - 48px));height:min(860px,calc(100dvh - 48px));max-width:none;max-height:none;background:#fff;color:var(--ink);overflow:hidden}
-dialog[open]{display:flex;flex-direction:column}
-dialog::backdrop{background:rgba(22,38,44,.72)}
-.bas{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:8px 10px 8px 20px;font-size:16px;line-height:1.3}
-.bas button{font:500 16px Onest,sans-serif;color:inherit;min-height:44px;padding:0 16px;border:0;background:var(--tas);border-radius:8px;cursor:pointer}
-iframe{border:0;flex:1;width:100%}
-
 @media(max-width:1199px){
   .acilis .kap{grid-template-columns:minmax(0,1fr)}
   .acilis .soz{margin-top:20px}
@@ -107,7 +93,6 @@ dt,dd{font-size:19px}
   .basla>img{height:auto;aspect-ratio:1;object-position:30% 50%}
   .basla .yazi{position:static;width:auto;padding:40px var(--kenar) 48px}
   .basla .dug{width:100%}
-  dialog{width:100vw;height:100dvh}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 

@@ -1,5 +1,5 @@
 'use strict';
-/* Bütün sayfaları gerçek tarayıcıda, gerçek Caddy arkasında gezer: taşma, betik hatası, dış istek, klavye, menü, örnek kasa, hizmet çalışanı.
+/* Bütün sayfaları gerçek tarayıcıda, gerçek Caddy arkasında gezer: taşma, betik hatası, dış istek, klavye, menü, hizmet çalışanı.
    CADDY=/yol/caddy WEB_DIST=apps/web/dist node apps/site/test/tarayici.cjs [resim klasörü] */
 const { chromium } = require('playwright'), fs = require('fs'), yol = require('path'), { kur, ac } = require('./sunucu.cjs');
 const RESIM = process.argv[2]; let hata = 0; const ok = (ad, v, ek = '') => { if (!v) hata++; console.log(v ? 'tamam' : 'HATA ', ad, v ? '' : ek); };
@@ -34,10 +34,6 @@ const RESIM = process.argv[2]; let hata = 0; const ok = (ad, v, ek = '') => { if
           await p.locator('.menu-ac').focus(); await p.keyboard.press('Enter'); ok('telefon menüsü Enter ile açılır, arkası kapanır', await oda(() => document.querySelector('main').inert && document.activeElement.className === 'menu-kapat')); if (RESIM) await p.screenshot({ path: RESIM + '/menu-tel.png' });
           await p.keyboard.press('Escape'); ok('Escape telefon menüsünü kapatır', await oda(() => document.activeElement.className === 'menu-ac'));
         }
-        // Örnek kasa pencerede açılır (X-Frame-Options altında)
-        await p.locator('main [data-ornek]').first().click(); const kasa = p.frameLocator('#ornek iframe');
-        ok('örnek kasa pencerede açılır', await kasa.locator('#menu button').first().waitFor({ timeout: 8000 }).then(() => true, () => false)); if (RESIM) await p.screenshot({ path: `${RESIM}/ornek-${w}.png` });
-        await p.keyboard.press('Escape');
         // Fiyat gizli: hesaplayıcı yok, düğme e-posta açar. Yardım araması
         await p.goto(U + '/fiyatlar'); const d = p.locator('.ozet .dug'); ok('fiyat sayfasında "Bize yazın" görünür, hesaplayıcı yoktur', await d.isVisible() && (await d.getAttribute('href')).startsWith('mailto:destek@roofpos.com') && await p.locator('main input, main button').count() === 0 && !/₺/.test(await p.locator('main').innerText()));
         ok('sitede çerez ve kalıcı kayıt oluşmaz', !(await c.cookies()).length && await oda(() => localStorage.length) === 0);

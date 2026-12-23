@@ -71,9 +71,11 @@ module.exports = {
   ],
   // Eski tanıtım sayfaları → yeni karşılıkları.
   eski: {
-    '/urunler': '/ozellikler', '/entegrasyonlar': '/baglantilar', '/ornek-kasa': '/kasa/index.html?ilk=satis&ad=kasa', '/mobil-pos': '/garson-telefonu',
+    '/urunler': '/ozellikler', '/entegrasyonlar': '/baglantilar', '/ornek-kasa': '/satis-ekrani', '/mobil-pos': '/garson-telefonu',
     '/yapay-zeka': '/asistan', '/ekranlar': '/kiosk-ve-ekranlar', '/kimler-icin': '/#tur', '/sss': '/sorular', '/ek-moduller': '/fiyatlar',
   },
+  // Sitede bir süre duran örnek kasanın adresleri. Sayfaları kalktı, saklanmış bağlantılar o ekranı anlatan sayfaya gider.
+  kasa: { '/kasa/mutfak.html': '/mutfak-ekrani', '/kasa/panel.html': '/raporlar', '/kasa/gun-sonu.html': '/odeme-gun-sonu', '/kasa': '/satis-ekrani', '/kasa/*': '/satis-ekrani' },
   // Adresi değişmeyen eski sayfalar. Uygulama büyük küçük harf ayırmıyordu: /Fiyatlar da /fiyatlar'a gider.
   kalan: ['/ozellikler', '/fiyatlar', '/kullanim-kosullari', '/kvkk'],
   // Ana adreste uygulamanın açtığı yollar (altlarıyla birlikte). apps/web rotalarıyla aynı olduğunu test denetler.

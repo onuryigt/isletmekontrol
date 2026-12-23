@@ -49,14 +49,16 @@ aciklama: Damga, para puan ya da yüzde indirimden birini seçin. Müşteri kart
   </dl>
 </section>
 
-<section class="tasli" aria-labelledby="gorus"><div class="kap karsi">
-  <div class="metin">
+<section class="tasli" aria-labelledby="gorus"><div class="kap">
+  <div class="ikili">
     <h2 id="gorus">Memnun kalmayan müşteri size söylesin</h2>
-    <p>Misafir masadaki karekoddan görüş bırakır. “Çorba soğuk geldi” yazdığında masa numarasıyla birlikte şikâyet kaydı açılır.</p>
-    <p>Açıklama yazılmadan ve müşteriye dönüş yapılmadan kayıt kapanmaz. Geciken şikâyetler ayrı listelenir.</p>
-    <p><a class="bag" href="qr-menu.html">QR menüde neler var</a></p>
+    <div class="metin">
+      <p>Misafir masadaki karekoddan görüş bırakır. “Çorba soğuk geldi” yazdığında masa numarasıyla birlikte şikâyet kaydı açılır.</p>
+      <p>Açıklama yazılmadan ve müşteriye dönüş yapılmadan kayıt kapanmaz. Geciken şikâyetler ayrı listelenir.</p>
+      <p><a class="bag" href="qr-menu.html">QR menüde neler var</a></p>
+    </div>
   </div>
-  <blockquote class="gor"><p>Masa 9, 20.14</p><p class="alinti">Çorba soğuk geldi, ikinci kez söylememiz gerekti.</p><dl><div><dt>Açıklama</dt><dd>Mutfak, 20.40</dd></div><div><dt>Müşteriye dönüş</dt><dd>Bekliyor</dd></div></dl><footer>Örnek kayıt</footer></blockquote>
+  {{varsa sikayetler | Panelde şikâyet kayıtları, bekleyen açıklama ve müşteriye dönüş | (max-width:699px) 100vw, 91vw | sahne}}
 </div></section>
 
 <section class="kap pay karsi" aria-labelledby="sirket">

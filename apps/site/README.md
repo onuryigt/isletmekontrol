@@ -32,7 +32,7 @@ Kontrol: `https://roofpos.com/kafe` açılmalı, `https://roofpos.com/olmayan` 4
    "TASLAK" uyarısı `kur.cjs` ve uygulamadaki `LegalPage.tsx` içindedir, avukat incelemesinden sonra ikisinden birlikte kaldırılır.
 3. **Telefon uygulaması.** App Store ve Google Play’de yayımlanınca `site.cjs` içindeki `magaza` alanına iki adres yazılır. "Yayımlanınca" cümleleri değişir, iki indirme düğmesi gelir. Yalnız biri ya da başka bir adres yazılırsa site kurulmaz.
    Siteyi telefonun ekranına ekleme diye bir yol anlatılmaz, test durdurur.
-4. Fotoğrafların Flickr sayfalarında lisansın bir kez kontrolü. Yazar, kaynak ve lisans listesi Kullanım Koşulları'nın sonundadır (`foto-kaynak.json` ve `dosya/kasa/lisans`).
+4. Fotoğrafların Flickr sayfalarında lisansın bir kez kontrolü. Yazar, kaynak ve lisans listesi Kullanım Koşulları'nın sonundadır (`foto-kaynak.json` ve `urun-foto/LISANS.md`). `urun-foto` klasörü yayımlanmaz, ekran görüntülerindeki örnek menünün fotoğraflarıdır.
 
 ## Nasıl çalışır?
 
@@ -40,7 +40,7 @@ Kontrol: `https://roofpos.com/kafe` açılmalı, `https://roofpos.com/olmayan` 4
 
 - Ana adreste uygulamanın yolları (`site.cjs` içinde `uygulama`) her zaman uygulamaya gider: giriş, davet, parola yenileme, QR menü, üye sayfası, mutabakat ve benzerleri.
   Uygulamaya ana adreste açılan yeni bir yol eklenirse bu listeye de yazılır; test eksikse durur.
-- Eski tanıtım adresleri `eski` listesindeki yeni sayfalara gider. Adreslerde `.html` yoktur, olanı kısa adrese yönlenir.
+- Eski tanıtım adresleri `eski`, kaldırılan örnek kasanın adresleri `kasa` listesindeki sayfalara gider. Adreslerde `.html` yoktur, olanı kısa adrese yönlenir.
 - Stil, betik ve görsellerin adresinde içeriğin özeti vardır, bir yıl saklanır. Sayfalar her açılışta sunucuya sorulur.
 - Site dışarıdan hiçbir şey yüklemez; güvenlik başlığı buna izin vermez.
 - Uygulamanın hizmet çalışanı ana adreste yalnız uygulamanın yollarına karışır (`sw.js`).
@@ -54,7 +54,8 @@ Yayındaki sayfalar elle yazılmaz. `kaynak/AD.html` değişir; üst menü, alt 
 | `{{resim AD \| alt metin \| sizes \| sınıf}}` | Fotoğraf ya da çizim (`olcu.json` içindeki ad) |
 | `{{ekran AD \| alt metin \| sizes \| sınıf}}` | Ekran görüntüsü |
 | `{{kayit}}`, `{{kayit Yazı}}` | Sarı düğme. Kayıt kapalıysa kendiliğinden destek adresine döner |
-| `{{ornek Yazı \| mutfak}}` | Örnek ekran: `satis`, `masalar`, `mutfak`, `panel`, `gun-sonu` |
+| `{{varsa AD \| alt metin \| sizes \| sınıf}}` | `{{ekran}}` gibi. Görüntü `olcu.json` içinde yoksa hiçbir şey yazmaz, kurulumda adı sayılır |
+| `{{goster}}` | "Canlı göstermemizi isteyin", destek adresine yazdırır |
 | `{{yaz bize yazın \| dug \| Konu}}` | destek@roofpos.com adresine yazdıran bağlantı. Sınıf ve e-posta konusu isteğe bağlıdır |
 | `<!--fiyatli-->A<!--fiyatsiz-->B<!--/fiyat-->` | Fiyat gösteriliyorsa A, gizliyse B. Fiyat ya da fiyat vaadi içeren her cümle böyle yazılır |
 | `<!--kayitli-->A<!--kayitsiz-->B<!--/kayit-->` | Yeni hesap açılabiliyorsa A, kapalıysa B |
@@ -66,6 +67,7 @@ Yayındaki sayfalar elle yazılmaz. `kaynak/AD.html` değişir; üst menü, alt 
 
 - Yardım yazısı eklendiyse ya da başlığı değiştiyse önce `node apps/site/arama.cjs` (destek merkezindeki konu listesi). Arama verisi her kurulumda kendiliğinden üretilir.
 - Programın yapamadığı iş yazılmaz. Hazır olmayan şey "henüz canlı değil" diye söylenir. Uydurma müşteri, sayı ve rozet, başka firma metni ya da görseli konmaz.
+- **Sitede görünen her program ekranı çalışan programdan alınır.** HTML ile çizilmiş, elle boyanmış ya da taklit ekran konmaz, test durdurur. Görüntüsü henüz çekilmemiş ekran `{{varsa}}` ile işaretlenir, yerine çizim konmaz.
 - Kullanılmayan görsel eklenmez, yeni fotoğrafın kaynağı `foto-kaynak.json` içine yazılır; ikisini de derleme ve test denetler.
 
 ## Sınama
