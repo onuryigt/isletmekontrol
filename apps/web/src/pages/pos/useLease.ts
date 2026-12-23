@@ -189,5 +189,11 @@ export function useLease(
     if (held.current) await sendOrder(held.current);
   }, [sendOrder]);
 
-  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
+  // Başka hesaba geçiş sonuçlanmadıysa yalnız bizim bıraktığımız kilidi iste.
+  // Bir başka terminalin devraldığı hesabı zorla geri alma.
+  const restoreReleased = useCallback(() => {
+    if (id && released.current && !readOnlyRef.current && !offlineRef.current) void acquire(id);
+  }, [acquire, id]);
+
+  return { restoreReleased, sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
 }

@@ -620,6 +620,40 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(screen.queryByRole('heading', { name: 'Adisyon #98' })).toBeNull();
   });
 
+  it.each([false, true])('başka adisyon kapanmışsa eski hesabın kilidini devralmadan yeniden ister (diğer kasa %s)', async occupied => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const other = { ...s.ticket!, id: 'other', number: 98 };
+    s.routes['GET /pos/tickets'] = [other];
+    s.routes['GET /pos/tickets/other'] = { ...other, status: 'PAID' };
+    let released = false;
+    s.routes['POST /pos/tickets/t1/lock'] = () => released && occupied
+      ? reply(409, { statusCode: 409, code: 'TICKET_LOCKED', message: 'Adisyon başka kasada.', lock: { name: 'Ali Demir', terminalName: 'El 2' }, ticket: s.ticket })
+      : { ticket: s.ticket };
+    s.routes['POST /pos/tickets/t1/unlock'] = () => {
+      released = true;
+      return { ticket: s.ticket, released: true };
+    };
+    const api = renderPos(s.routes);
+    await addTea();
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(1));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    expect(await screen.findByText('Adisyon #98 artık açık değil.')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(api.find('POST', '/pos/tickets/t1/unlock')).toHaveLength(1);
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(2));
+    expect(api.find('POST', '/pos/tickets/t1/lock')[1].body.takeover).toBeFalsy();
+    if (occupied) {
+      expect(await screen.findByText(/Ali Demir .*Salt okunur/)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    } else {
+      expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled();
+    }
+  });
+
   it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {
     const s = server();
     s.routes['GET /pos/tickets'] = () => (s.ticket && s.ticket.status === 'OPEN' ? [s.ticket] : []);

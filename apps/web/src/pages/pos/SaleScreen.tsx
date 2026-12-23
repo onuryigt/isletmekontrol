@@ -1137,7 +1137,7 @@ export function SaleScreen({
   const cancelOpening = () => {
     resumeRequest.current += 1;
     setOpening(null);
-    if (ticket.server && !readOnly && !rt.offline) void lease.retry();
+    lease.restoreReleased();
   };
 
   const resume = useCallback(
@@ -1152,6 +1152,7 @@ export function SaleScreen({
         setSelectedLineId(null);
         return;
       }
+      let restore = true;
       setOpening(ticketLabel(t));
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
@@ -1163,12 +1164,14 @@ export function SaleScreen({
           return;
         }
         ticket.switchTo(fresh);
+        restore = false;
         setSelectedLineId(null);
       } catch (err) {
-        if (stale()) {
-          onFatal(err);
+        if (onFatal(err)) {
+          restore = false;
           return;
         }
+        if (stale()) return;
         if (classifyPosError(err) === 'network') {
           const known = rt.engine.knownTicket(t.id) ?? (await rt.snapshots.ticket(t.id)) ?? t;
           if (stale()) return;
@@ -1178,16 +1181,19 @@ export function SaleScreen({
             return;
           }
           ticket.switchTo(known);
+          restore = false;
           setSelectedLineId(null);
           setNotice({ severity: 'info', text: tr(`Çevrimdışı: Adisyon ${ticketLabel(known)} son bilinen haliyle açıldı.`, 'Last saved ticket') + (language === 'tr' ? '' : ' ' + ticketLabel(known)) });
           return;
         }
-        fail(err);
+        // Hata hedef hesaba ait. Kaynak hesabın kilit durumunu değiştirme.
+        setNotice({ severity: 'error', text: errorText(err) });
       } finally {
+        if (restore && !stale()) lease.restoreReleased();
         if (request === resumeRequest.current) setOpening(null);
       }
     },
-    [api, ticket, fail, loadOpen, rt, setDrawer, language, tr, onFatal],
+    [api, ticket, loadOpen, rt, setDrawer, language, tr, onFatal, lease.restoreReleased],
   );
 
   const saveCustomer = useCallback(async (customer: string | null) => {
