@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { PrismaService } from '../src/db/prisma.service';
 import { vknCheckDigit } from '../src/finance/ledger';
 import { MemoryMailSender } from '../src/mail/mail';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
@@ -802,6 +803,46 @@ describe('cari ve fatura', () => {
       await api(sl()).get('/finance/vat-report').query({ side: 'SUPPLIER' }).expect(403);
       const logs = await auditActions('report.exported');
       expect(logs.map((l) => l.entityId)).toEqual(expect.arrayContaining(['ledger-parties', 'ledger-invoices', 'ledger-invoice-lines', 'ledger-vat', 'ledger-statement']));
+    });
+
+    it('kalem dışa aktarma: Excel gerçek dosyadır; ekran 1.000, dosya en çok 20.000 satır verir', async () => {
+      const inv = await create(purchase({ lines: [line('Sınır Kalemi', 1, 100)] }));
+      await approve(inv.id);
+      const file = async (format: string, q: string) => {
+        const r = await api(A).get('/finance/invoice-lines/export').query({ format, q }).buffer(true).parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        }).expect(200);
+        return { headers: r.headers, body: r.body as Buffer };
+      };
+      const xlsx = await file('xlsx', 'Sınır Kalemi');
+      expect(xlsx.headers['content-disposition']).toContain('fatura-kalemleri.xlsx');
+      // Dosya sıkıştırılmadan yazılır; hücreler doğrudan okunur (tutar sayı olarak).
+      const sheet = xlsx.body.toString('utf8');
+      expect(xlsx.body.subarray(0, 2).toString()).toBe('PK');
+      for (const cell of ['Toplam (TL)', 'Sınır Kalemi', '<v>1.2</v>']) expect(sheet).toContain(cell);
+
+      // Aynı faturaya 20.004 satır daha: toplam 20.005.
+      await db.query(
+        `INSERT INTO ledger_invoice_lines (id, account_id, invoice_id, sort_order, product_name, quantity, unit, unit_price, vat_rate, gross, net, base, vat, total)
+         SELECT gen_random_uuid(), account_id, invoice_id, n, product_name, quantity, unit, unit_price, vat_rate, gross, net, base, vat, total
+           FROM ledger_invoice_lines, generate_series(1, 20004) n WHERE invoice_id = $1`,
+        [inv.id],
+      );
+      // Sınanan satır sınırıdır: yoğun makinede 5 sn'lik işlem süresi araya girmesin.
+      const prisma = app.get(PrismaService);
+      const run = prisma.run.bind(prisma);
+      const patient = jest.spyOn(prisma, 'run').mockImplementation((ctx, fn, opts) => run(ctx, fn, { timeoutMs: 60_000, ...opts }));
+      try {
+        const list = (await api(A).get('/finance/invoice-lines').query({ q: 'Sınır Kalemi' }).expect(200)).body;
+        expect([list.items.length, list.truncated, list.totals.count, list.totals.total]).toEqual([1_000, true, 20_005, 20_005 * 120]);
+        const csv = (await file('csv', 'Sınır Kalemi')).body.toString().split('\r\n').filter(Boolean);
+        expect(csv).toHaveLength(1 + 20_000);
+      } finally {
+        patient.mockRestore();
+        await db.query('DELETE FROM ledger_invoice_lines WHERE invoice_id = $1 AND sort_order > 0', [inv.id]);
+      }
     });
 
     it('KDV raporu aya ve orana göre toplar; süzgeç verilmezse içinde bulunulan ayı getirir', async () => {
