@@ -165,7 +165,9 @@ export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string
         continue;
       }
       if (scaled.has(product.id)) continue;
-      await tx.invoiceLineMatch.create({
+      // Aynı kuralı aynı anda başka bir onay öğrenmiş olabilir: onay düşmez, kural bir kez yazılır.
+      const { count } = await tx.invoiceLineMatch.createMany({
+        skipDuplicates: true,
         data: {
           accountId: access.accountId,
           businessId: inv.businessId,
@@ -182,7 +184,7 @@ export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string
           createdByName: actor,
         },
       });
-      learned += 1;
+      learned += count;
     } else if (cur.productId === product.id) {
       await tx.invoiceLineMatch.update({ where: { id: cur.id }, data: { useCount: { increment: 1 }, lastUsedAt: new Date() } });
     } else if (cur.source === 'LEARNED') {
