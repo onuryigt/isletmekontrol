@@ -527,17 +527,17 @@ function fullMonths(from: Date, today: Date) {
 }
 
 /**
- * Küçük grup gizleme: MIN_GROUP'tan az kişili grup gizlenir. Bir boyutta tek
- * grup gizlenirse toplamdan çıkarılarak bulunabilir; o zaman en küçük ikinci
- * grup da gizlenir.
+ * Küçük grup gizleme: MIN_GROUP'tan az kişili grup gizlenir. Gizlenenlerin
+ * toplamı görünenlerden bulunur: tek grup kalırsa ya da toplam grup sayısına
+ * eşitse (her birinde bir kişi) sayılar yine okunurdu; o zaman en küçük
+ * görünen grup da gizlenir.
  */
 export function suppress(counts: { label: string; count: number }[], min = MIN_GROUP): { label: string; count: number | null }[] {
-  const hidden = new Set(counts.filter((g) => g.count > 0 && g.count < min).map((g) => g.label));
-  if (hidden.size === 1) {
-    const next = counts.filter((g) => g.count > 0 && !hidden.has(g.label)).sort((a, b) => a.count - b.count)[0];
-    if (next) hidden.add(next.label);
-  }
-  return counts.map((g) => ({ label: g.label, count: hidden.has(g.label) ? null : g.count }));
+  const open = counts.filter((g) => g.count > 0).sort((a, b) => a.count - b.count);
+  const hidden = open.filter((g) => g.count < min);
+  const readable = () => hidden.length === 1 || (hidden.length > 0 && hidden.every((g) => g.count === 1));
+  while (readable() && hidden.length < open.length) hidden.push(open[hidden.length]);
+  return counts.map((g) => ({ label: g.label, count: hidden.some((h) => h.label === g.label) ? null : g.count }));
 }
 
 /** Çıkarılan şube küçükse, süzgeçli ve süzgeçsiz dağılımın farkı o birkaç kişiyi gösterirdi. */
