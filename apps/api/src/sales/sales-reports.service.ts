@@ -78,6 +78,8 @@ export interface SalesScope {
   period: ReportPeriod;
   branches: ScopeBranch[];
   branchIds: string[];
+  /** Yalnız bu birimdeki fişler (birim başına ayrı özet). */
+  currency?: string;
 }
 
 export interface Totals {
@@ -204,7 +206,8 @@ export class SalesReportsService {
 
   private ids(scope: SalesScope) {
     // Boş dizi: hiçbir şube eşleşmez (ANY('{}') false döner).
-    return Prisma.sql`s.branch_id = ANY(${scope.branchIds}::uuid[])`;
+    const own = Prisma.sql`s.branch_id = ANY(${scope.branchIds}::uuid[])`;
+    return scope.currency ? Prisma.sql`${own} AND UPPER(BTRIM(s.currency)) = ${scope.currency}` : own;
   }
 
   /**
@@ -373,55 +376,97 @@ export class SalesReportsService {
   }
 
   summary(access: Access, q: SalesSummaryQueryDto, now = new Date()) {
+    return this.db.run(access, async (tx) => this.plainSummary(tx, await this.scope(tx, access, q, now), q), { ...SNAPSHOT, timeoutMs: SUMMARY_TIMEOUT_MS });
+  }
+
+  /**
+   * `byCurrency=1`: kapsamda birden çok para birimi varsa 409 yerine birim
+   * başına ayrı özet. Tek birimde bugünkü gövdeye aynı özet `byCurrency`
+   * içinde de eklenir. Birimler hiçbir alanda toplanmaz.
+   */
+  summaryByCurrency(access: Access, q: SalesSummaryQueryDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
-      const asked = q.compare ? shiftPeriod(scope.period, q.compare) : null;
-      const money = await this.currency(tx, scope, asked);
-      // Başka para birimindeki dönemle karşılaştırma yapılmaz.
-      const cmp = money.comparable ? asked : null;
-      const current = await this.totals(tx, scope, scope.period);
-      const previous = cmp ? await this.totals(tx, scope, cmp) : null;
-      const totals = this.sum([...current.values()]);
-      const prevTotals = previous ? this.sum([...previous.values()]) : null;
-      const branches = this.branchRows(scope, current, previous);
-      const businesses = new Map<string, { businessId: string; businessName: string; parts: Totals[]; prev: Totals[] }>();
-      for (const b of scope.branches) {
-        const e = businesses.get(b.businessId) ?? { businessId: b.businessId, businessName: b.businessName, parts: [], prev: [] };
-        const t = current.get(b.id);
-        if (t) e.parts.push(t);
-        const p = previous?.get(b.id);
-        if (p) e.prev.push(p);
-        businesses.set(b.businessId, e);
+      const [found] = await storedCurrencies(tx, scope.branchIds, [scope.period]);
+      const { currencies } = resolve(found, scope.branches.map((b) => b.currency));
+      if (currencies.length <= 1) {
+        const plain = await this.plainSummary(tx, scope, q);
+        const { period: _period, currency, currencies: _currencies, ...body } = plain;
+        return { ...plain, byCurrency: currency ? [{ currency, ...body }] : [] };
       }
-      return {
-        period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
-        currency: money.currency,
-        currencies: money.currencies,
-        totals,
-        compare: cmp && prevTotals
-          ? {
-              kind: q.compare,
-              from: cmp.fromDay,
-              to: cmp.toDay,
-              totals: prevTotals,
-              change: { net: change(totals.net, prevTotals.net), gross: change(totals.gross, prevTotals.gross), receipts: change(totals.receipts, prevTotals.receipts), avgBasket: change(totals.avgBasket, prevTotals.avgBasket) },
-            }
-          : null,
-        branches,
-        businesses: [...businesses.values()]
-          .map((e) => {
-            const t = this.sum(e.parts);
-            const p = previous ? this.sum(e.prev) : null;
-            return { businessId: e.businessId, businessName: e.businessName, ...t, previousNet: p ? p.net : null, change: p ? change(t.net, p.net) : null };
-          })
-          .sort((a, b) => b.net - a.net),
-        days: await this.days(tx, scope),
-        hours: await this.hours(tx, scope),
-        payments: await this.payments(tx, scope),
-        products: await this.products(tx, scope, q.top ?? DEFAULT_TOP),
-        categories: await this.categories(tx, scope),
-      };
+      const cmp = q.compare ? shiftPeriod(scope.period, q.compare) : null;
+      const byCurrency = [];
+      for (const currency of currencies) byCurrency.push({ currency, ...(await this.summaryOf(tx, await this.inCurrency(tx, scope, currency, cmp), q, cmp)) });
+      return { period: this.periodView(scope), currency: null, currencies, byCurrency };
     }, { ...SNAPSHOT, timeoutMs: SUMMARY_TIMEOUT_MS });
+  }
+
+  private periodView(scope: SalesScope) {
+    return { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone };
+  }
+
+  private async plainSummary(tx: Tx, scope: SalesScope, q: SalesSummaryQueryDto) {
+    const asked = q.compare ? shiftPeriod(scope.period, q.compare) : null;
+    const money = await this.currency(tx, scope, asked);
+    // Başka para birimindeki dönemle karşılaştırma yapılmaz.
+    const body = await this.summaryOf(tx, scope, q, money.comparable ? asked : null);
+    return { period: this.periodView(scope), currency: money.currency, currencies: money.currencies, ...body };
+  }
+
+  /**
+   * Kapsamın tek birimdeki parçası: o birimde satışı olan ya da ayarı o birim
+   * olan şubeler. Ayarı sonradan değişen şube iki parçada da bulunabilir.
+   */
+  private async inCurrency(tx: Tx, scope: SalesScope, currency: string, cmp: DayRange | null): Promise<SalesScope> {
+    const sold = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT DISTINCT s.branch_id::text AS id FROM sales s
+      WHERE ${this.ids({ ...scope, currency })} AND (${this.range(scope.period)}${cmp ? Prisma.sql` OR ${this.range(cmp)}` : Prisma.empty})`);
+    const used = new Set(sold.map((r) => r.id));
+    const branches = scope.branches.filter((b) => used.has(b.id) || currencyCode(b.currency) === currency);
+    return { ...scope, branches, branchIds: branches.map((b) => b.id), currency };
+  }
+
+  /** Özetin tek para birimindeki gövdesi; `cmp` karşılaştırma dönemidir. */
+  private async summaryOf(tx: Tx, scope: SalesScope, q: SalesSummaryQueryDto, cmp: DayRange | null) {
+    const current = await this.totals(tx, scope, scope.period);
+    const previous = cmp ? await this.totals(tx, scope, cmp) : null;
+    const totals = this.sum([...current.values()]);
+    const prevTotals = previous ? this.sum([...previous.values()]) : null;
+    const branches = this.branchRows(scope, current, previous);
+    const businesses = new Map<string, { businessId: string; businessName: string; parts: Totals[]; prev: Totals[] }>();
+    for (const b of scope.branches) {
+      const e = businesses.get(b.businessId) ?? { businessId: b.businessId, businessName: b.businessName, parts: [], prev: [] };
+      const t = current.get(b.id);
+      if (t) e.parts.push(t);
+      const p = previous?.get(b.id);
+      if (p) e.prev.push(p);
+      businesses.set(b.businessId, e);
+    }
+    return {
+      totals,
+      compare: cmp && prevTotals
+        ? {
+            kind: q.compare,
+            from: cmp.fromDay,
+            to: cmp.toDay,
+            totals: prevTotals,
+            change: { net: change(totals.net, prevTotals.net), gross: change(totals.gross, prevTotals.gross), receipts: change(totals.receipts, prevTotals.receipts), avgBasket: change(totals.avgBasket, prevTotals.avgBasket) },
+          }
+        : null,
+      branches,
+      businesses: [...businesses.values()]
+        .map((e) => {
+          const t = this.sum(e.parts);
+          const p = previous ? this.sum(e.prev) : null;
+          return { businessId: e.businessId, businessName: e.businessName, ...t, previousNet: p ? p.net : null, change: p ? change(t.net, p.net) : null };
+        })
+        .sort((a, b) => b.net - a.net),
+      days: await this.days(tx, scope),
+      hours: await this.hours(tx, scope),
+      payments: await this.payments(tx, scope),
+      products: await this.products(tx, scope, q.top ?? DEFAULT_TOP),
+      categories: await this.categories(tx, scope),
+    };
   }
 
   /** Haftanın günü (1 = Pazartesi) × saat yoğunluğu ve haftanın günlerine göre ortalama. */

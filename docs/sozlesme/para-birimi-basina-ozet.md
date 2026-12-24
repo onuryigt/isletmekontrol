@@ -1,0 +1,63 @@
+# Para birimi başına ayrı özet: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Tutarlar kuruştur. Farklı para birimleri hiçbir yerde toplanmaz, kur çevirisi yapılmaz.
+
+## Bugün
+
+`GET /sales/summary` kapsamında (işletme, şube, tarih) birden çok para biriminden satış varsa `409` döner:
+
+```json
+{ "statusCode": 409, "code": "MIXED_CURRENCY", "currencies": ["EUR", "TRY"], "message": "Seçilen kapsamda birden çok para birimi var ..." }
+```
+
+Bu davranış değişmedi; `byCurrency` göndermeyen ekran aynen çalışır.
+
+## Yeni istek
+
+`GET /sales/summary?from=2027-03-01&to=2027-03-07&byCurrency=1` (`SALES_VIEW`)
+
+Öteki süzgeçler aynıdır: `businessId`, `branchId`, `compare` (`previous`, `lastYear`), `top`. `byCurrency` yalnız `1` değerini alır, başka değer `400`.
+
+**Yetenek bayrağı yoktur, `byCurrency` alanının varlığı bayraktır.** Eski sunucu bu parametreyi tanımaz ve `400` döner. Ekran önce bugünkü isteği atmalı, yalnız `409 MIXED_CURRENCY` alınca `byCurrency=1` ile yinelemeli; ikinci istek `200` değilse bugünkü uyarı kutusunu göstermelidir.
+
+### Yanıt, birden çok birim
+
+```json
+{
+  "period": { "from": "2027-03-01", "to": "2027-03-07", "timeZone": "Europe/Istanbul" },
+  "currency": null,
+  "currencies": ["EUR", "TRY"],
+  "byCurrency": [
+    { "currency": "EUR",
+      "totals": { "gross": 4000, "returns": 0, "net": 4000, "receipts": 1, "avgBasket": 4000, "discount": 0, "cancelledCount": 0, "cancelledTotal": 0, "returnCount": 0 },
+      "compare": null,
+      "branches": [ { "branchId": "uuid", "branchName": "Atina Merkez", "businessId": "uuid", "businessName": "Atina", "net": 4000, "previousNet": null, "change": null } ],
+      "businesses": [], "days": [], "hours": [], "payments": [], "products": [], "categories": [] },
+    { "currency": "TRY", "totals": { "net": 30000 } }
+  ]
+}
+```
+
+Örnek kısaltılmıştır. `byCurrency` içindeki her öğe, bugünkü özet gövdesinin `period`, `currencies` dışındaki bütün alanlarını (`totals`, `compare`, `branches`, `businesses`, `days`, `hours`, `payments`, `products`, `categories`) tam taşır; yalnız o birimdeki fişlerden hesaplanır. Sıra birim koduna göredir.
+
+- Kökte `totals`, `branches` ve öteki toplam alanları **bulunmaz**; ekran kökten toplam okumamalı, birimleri toplamamalıdır.
+- `compare` istenirse her birim kendi önceki dönemiyle karşılaştırılır.
+- Bir birimin `branches` listesinde o birimde satışı olan ya da ayarı o birim olan şubeler vardır. Ayarı sonradan değişen şube iki birimde de görünebilir.
+
+### Yanıt, tek birim ya da satış yok
+
+Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bir öğe, birimi belirsiz boş kapsamda `[]`.
+
+### Hatalar
+
+| Durum | Yanıt |
+|---|---|
+| Kişinin görmediği işletme ya da şube | `403` |
+| Başka hesabın ya da olmayan işletme, şube | `404` |
+| Geçersiz tarih ya da `byCurrency` değeri | `400` |
+
+Şube yöneticisi yalnız kendi şubelerinin birimlerini görür.
+
+## Kapsam dışı
+
+`/sales/breakdown`, `/sales/product`, `/sales/export`, `/sales-reports/*` ve `/sales-alerts/*` karışık birimde `409` dönmeyi sürdürür. Ekran bu bölümlerde birim yerine işletme ya da şube seçtirmelidir.
