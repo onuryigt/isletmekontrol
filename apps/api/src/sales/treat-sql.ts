@@ -24,12 +24,13 @@ export const TREATED_QTY = sql`(CASE WHEN i.treat THEN i.quantity ELSE 1 END)`;
 export const SALE_TREAT = sql`COALESCE((SELECT SUM(${TREATED_VALUE}) FROM sale_items i WHERE i.sale_id = s.id AND ${TREATED}), 0)::float8`;
 /**
  * Fişin "Ödenmez" tutarı. Satış ekranı bu ödemeyi satış kaydına yazmaz, kalemlere
- * paylaştırır; tutar adisyonun ödemesinden okunur. Başka kasada ödeme satırıdır.
+ * paylaştırıp ikrama ekler; tutar adisyonun ödemesinden okunur (ikramı olmayan
+ * fişte adisyona bakılmaz). Başka kasada ödeme satırıdır.
  */
 export const SALE_UNPAID = sql`(COALESCE((SELECT SUM(p.amount) FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'UNPAID'), 0)
-  + COALESCE((SELECT SUM(pp.amount) FROM pos_tickets pt JOIN pos_ticket_payments pp ON pp.ticket_id = pt.id
+  + CASE WHEN s.treat_total > 0 THEN COALESCE((SELECT SUM(pp.amount) FROM pos_tickets pt JOIN pos_ticket_payments pp ON pp.ticket_id = pt.id
       WHERE pt.id = CASE WHEN s.external_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN s.external_id::uuid END
-        AND pt.account_id = s.account_id AND pt.branch_id = s.branch_id AND pp.kind = 'UNPAID' AND pp.status IN ('SUCCESS', 'PENDING_DEVICE_VOID')), 0))::float8`;
+        AND pt.account_id = s.account_id AND pt.branch_id = s.branch_id AND pp.kind = 'UNPAID' AND pp.status IN ('SUCCESS', 'PENDING_DEVICE_VOID')), 0) ELSE 0 END)::float8`;
 
 export interface TreatTotals {
   treatValue: number;

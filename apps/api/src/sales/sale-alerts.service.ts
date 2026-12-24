@@ -28,6 +28,8 @@ import { flaggedTreats, SALE_TREAT, SALE_UNPAID } from './treat-sql';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 
+/** İkram kuralı açık şubede her fişin kalemine bakılır; yoğun sunucuda uzun dönem 5 saniyelik varsayılan süreyi aşar. */
+const READ = { timeoutMs: 20_000 } as const;
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
 const HOUR = 3_600_000;
@@ -50,10 +52,21 @@ const F_LATE = Prisma.sql`(${F_CANCEL} AND s.cancelled_after_close)`;
 const F_RETURN = Prisma.sql`(s.status = 'COMPLETED' AND s.type = 'RETURN' AND COALESCE(st.return_enabled, ${D.returnEnabled}) AND s.total >= COALESCE(st.return_min_total, ${D.returnMinTotal}))`;
 const F_DISCOUNT = Prisma.sql`(s.status = 'COMPLETED' AND s.type = 'SALE' AND COALESCE(st.discount_enabled, ${D.discountEnabled}) AND s.discount_total > 0 AND s.discount_total >= COALESCE(st.discount_min_total, ${D.discountMinTotal}) AND s.discount_total::bigint * 100 >= COALESCE(st.discount_min_pct, ${D.discountMinPct})::bigint * (s.total::bigint + s.discount_total::bigint))`;
 const PAID_SALE = Prisma.sql`s.status = 'COMPLETED' AND s.type = 'SALE'`;
-// Tutar alt sorguyla bulunur; kuralı kapalı şubede CASE sayesinde hiç çalışmaz.
-const overLimit = (enabled: Prisma.Sql, min: Prisma.Sql, amount: Prisma.Sql) => Prisma.sql`(CASE WHEN ${PAID_SALE} AND COALESCE(${enabled}, false) THEN ${amount} > 0 AND ${amount} >= COALESCE(${min}, 0) ELSE false END)`;
-const F_UNPAID = overLimit(Prisma.sql`st.unpaid_enabled`, Prisma.sql`st.unpaid_min_total`, SALE_UNPAID);
-const F_TREAT = overLimit(Prisma.sql`st.treat_enabled`, Prisma.sql`st.treat_min_total`, SALE_TREAT);
+/**
+ * Fişin ödenmez ve ikram tutarı (`v`), kuralı açık şubede bir kez okunur. OFFSET 0 olmazsa tutar her
+ * koşulda ve toplamda yeniden hesaplanır. Hiçbir şubede kural açık değilse kalemler sorguya hiç girmez.
+ */
+const VALUES_JOIN = Prisma.sql`CROSS JOIN LATERAL (SELECT
+    CASE WHEN ${PAID_SALE} AND st.unpaid_enabled THEN ${SALE_UNPAID} ELSE 0 END AS unpaid,
+    CASE WHEN ${PAID_SALE} AND st.treat_enabled THEN ${SALE_TREAT} ELSE 0 END AS treat
+  OFFSET 0) v`;
+const NO_VALUES = Prisma.sql`CROSS JOIN (SELECT 0::float8 AS unpaid, 0::float8 AS treat) v`;
+async function valuesJoin(tx: Tx, branchIds: string[]): Promise<Prisma.Sql> {
+  const on = await tx.saleAlertSettings.findFirst({ where: { branchId: { in: branchIds }, OR: [{ treatEnabled: true }, { unpaidEnabled: true }] }, select: { branchId: true } });
+  return on ? VALUES_JOIN : NO_VALUES;
+}
+const F_UNPAID = Prisma.sql`(v.unpaid > 0 AND v.unpaid >= COALESCE(st.unpaid_min_total, 0))`;
+const F_TREAT = Prisma.sql`(v.treat > 0 AND v.treat >= COALESCE(st.treat_min_total, 0))`;
 const F_ANY = Prisma.sql`(${F_CANCEL} OR ${F_RETURN} OR ${F_DISCOUNT} OR ${F_UNPAID} OR ${F_TREAT})`;
 const KIND_FILTER: Record<SuspiciousKind, Prisma.Sql> = { CANCELLED: F_CANCEL, CANCELLED_AFTER_CLOSE: F_LATE, RETURN: F_RETURN, HIGH_DISCOUNT: F_DISCOUNT, UNPAID: F_UNPAID, TREAT: F_TREAT };
 const LOCAL = Prisma.sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
@@ -273,7 +286,7 @@ export class SaleAlertsService {
         s.cancelled_at, s.cancelled_after_close, s.staff_name, s.staff_membership_id,
         rv.status::text AS review_status, rv.note AS review_note, rv.reviewer_name, rv.reviewed_at,
         ${F_RETURN} AS f_return, ${F_DISCOUNT} AS f_discount, ${F_UNPAID} AS f_unpaid, ${F_TREAT} AS f_treat, ${SALE_TREAT} AS treat_value, ${SALE_UNPAID} AS unpaid_value
-      FROM sales s ${SETTINGS_JOIN} ${REVIEW_JOIN}
+      FROM sales s ${SETTINGS_JOIN} ${await valuesJoin(tx, scope.branchIds)} ${REVIEW_JOIN}
       WHERE ${this.base(scope, q)} AND ${this.filters(q)}
       ORDER BY s.sold_at DESC, s.id
       LIMIT ${limit} OFFSET ${offset}`);
@@ -317,7 +330,7 @@ export class SaleAlertsService {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
       const count = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
-        SELECT COUNT(*)::int AS n FROM sales s ${SETTINGS_JOIN} ${REVIEW_JOIN} WHERE ${this.base(scope, q)} AND ${this.filters(q)}`);
+        SELECT COUNT(*)::int AS n FROM sales s ${SETTINGS_JOIN} ${await valuesJoin(tx, scope.branchIds)} ${REVIEW_JOIN} WHERE ${this.base(scope, q)} AND ${this.filters(q)}`);
       const [found] = await storedCurrencies(tx, scope.branchIds, [scope.period]);
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
@@ -325,7 +338,7 @@ export class SaleAlertsService {
         total: num(count[0]?.n),
         rows: await this.rows(tx, scope, q, q.limit ?? 50, q.offset ?? 0),
       };
-    });
+    }, READ);
   }
 
   /** Dönemin şüpheli işlem özeti: türlere, inceleme durumuna, kişilere ve şubelere göre. Birden çok para biriminde 409. */
@@ -344,9 +357,9 @@ export class SaleAlertsService {
         COUNT(*) FILTER (WHERE ${F_DISCOUNT})::int AS discounts,
         COALESCE(SUM(s.discount_total) FILTER (WHERE ${F_DISCOUNT}), 0)::float8 AS discount_total,
         COUNT(*) FILTER (WHERE ${F_UNPAID})::int AS unpaid,
-        COALESCE(SUM(${SALE_UNPAID}) FILTER (WHERE ${F_UNPAID}), 0)::float8 AS unpaid_total,
+        COALESCE(SUM(v.unpaid) FILTER (WHERE ${F_UNPAID}), 0)::float8 AS unpaid_total,
         COUNT(*) FILTER (WHERE ${F_TREAT})::int AS treats,
-        COALESCE(SUM(${SALE_TREAT}) FILTER (WHERE ${F_TREAT}), 0)::float8 AS treat_total,
+        COALESCE(SUM(v.treat) FILTER (WHERE ${F_TREAT}), 0)::float8 AS treat_total,
         COUNT(*) FILTER (WHERE ${F_ANY} AND rv.id IS NULL)::int AS pending,
         COUNT(*) FILTER (WHERE ${F_ANY} AND rv.status = 'OK')::int AS ok,
         COUNT(*) FILTER (WHERE ${F_ANY} AND rv.status = 'ISSUE')::int AS issue`;
@@ -368,12 +381,14 @@ export class SaleAlertsService {
         ok: num(r?.ok),
         issue: num(r?.issue),
       });
-      const from = Prisma.sql`FROM sales s ${SETTINGS_JOIN} ${REVIEW_JOIN} WHERE ${this.base(scope, q)}`;
-      const totals = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`SELECT ${counts} ${from}`);
-      const byBranch = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`SELECT s.branch_id, ${counts} ${from} GROUP BY s.branch_id`);
-      const byStaff = await tx.$queryRaw<Record<string, unknown>[]>(
-        Prisma.sql`SELECT s.staff_membership_id, CASE WHEN s.staff_membership_id IS NULL THEN s.staff_name END AS staff_name, ${counts} ${from} GROUP BY 1, 2`,
-      );
+      const staffName = Prisma.sql`CASE WHEN s.staff_membership_id IS NULL THEN s.staff_name END`;
+      const grouped = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT GROUPING(s.branch_id, s.staff_membership_id) AS level, s.branch_id, s.staff_membership_id, ${staffName} AS staff_name, ${counts}
+        FROM sales s ${SETTINGS_JOIN} ${await valuesJoin(tx, scope.branchIds)} ${REVIEW_JOIN} WHERE ${this.base(scope, q)}
+        GROUP BY GROUPING SETS ((), (s.branch_id), (s.staff_membership_id, ${staffName}))`);
+      // GROUPING: gruplanmayan sütunun biti 1'dir (3: genel toplam, 1: şube, 2: personel).
+      const level = (n: number) => grouped.filter((r) => num(r.level) === n);
+      const [totals, byBranch, byStaff] = [level(3), level(1), level(2)];
       const names = await memberNames(tx, byStaff.map((r) => r.staff_membership_id as string | null));
       const branchName = new Map(scope.branches.map((b) => [b.id, b.name]));
       return {
@@ -393,7 +408,7 @@ export class SaleAlertsService {
           .filter((r) => r.total > 0)
           .sort((a, b) => b.total - a.total || (a.name ?? '').localeCompare(b.name ?? '', 'tr')),
       };
-    }, { snapshot: true });
+    }, { ...READ, snapshot: true });
   }
 
   private async discountParts(tx: Tx, scope: SalesScope, q: SaleAlertsSummaryQueryDto) {
@@ -532,7 +547,7 @@ export class SaleAlertsService {
         filename,
         csv: toCsv([{ header: t(lang, 'Gün'), value: (r) => r.day }, { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts }, { header: head(t(lang, 'İndirim (TL)')), value: (r) => tl(r.discountTotal) }], d.days),
       };
-    }, { snapshot: true });
+    }, { ...READ, snapshot: true });
   }
 
   /**
@@ -601,7 +616,7 @@ export class SaleAlertsService {
         deviating: rows.filter((r) => r.status === 'DEVIATES').length,
         rows: rows.slice(offset, offset + (q.limit ?? 50)),
       };
-    }, { snapshot: true });
+    }, { ...READ, snapshot: true });
   }
 
   /** Kapsanan şubelerin kuralları (ayar girilmemişse varsayılanlar). */
