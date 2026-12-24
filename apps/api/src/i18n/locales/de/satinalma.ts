@@ -17,6 +17,7 @@ const sozluk: Record<string, string> = {
   "Fiyatın son günü ilk gününden önce olamaz.": "Der letzte Tag des Preises darf nicht vor dem ersten Tag liegen.",
   "Fiyat kuruş olarak en çok dört ondalık basamaklı bir sayı olmalı.": "Der Preis muss eine Zahl in Kuruş mit höchstens vier Dezimalstellen sein.",
   "Yıllık alış": "Jahreseinkäufe",
+  "Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.": "Beim aktuellen Verbrauch reicht der Höchstbestand ({miktar} {birim}) {gun} Tage; prüfen Sie Menge und Höchstbestand.",
 };
 
 export default sozluk;

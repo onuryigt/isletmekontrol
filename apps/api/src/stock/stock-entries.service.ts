@@ -31,6 +31,8 @@ export interface EntryInput {
   invoiceId?: string | null;
   invoiceNo?: string | null;
   note?: string | null;
+  /** Zaten depodaki mal sonradan yazılıyor (sipariş teslimi): kartın arşivde olması engellemez. */
+  allowArchived?: boolean;
   /** `Dec` fiyat: birim çevrimiyle hesaplanmış, kuruşun altını taşıyan fiyat (sipariş teslimi). */
   lines: (Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'brand' | 'lotNo' | 'expiryDate'> & { unitPrice?: number | Dec | null })[];
 }
@@ -182,7 +184,7 @@ export class StockEntriesService {
     const prepared = input.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
       if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
-      if (p.archivedAt && !input.invoiceId) throw new BadRequestException(tmsg('{ad} arşivde; giriş yapılamaz.', { ad: p.name }));
+      if (p.archivedAt && !input.invoiceId && !input.allowArchived) throw new BadRequestException(tmsg('{ad} arşivde; giriş yapılamaz.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let base: Dec;
       try {

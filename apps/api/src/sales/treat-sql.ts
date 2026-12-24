@@ -5,6 +5,7 @@
  */
 import { Prisma } from '@prisma/client';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { FREE_ITEM_REASON } from '../pos/mirror';
 
@@ -42,7 +43,7 @@ export async function treatTotalsOf(tx: Tx, saleIds: string[]): Promise<Map<stri
   if (!saleIds.length) return new Map();
   const rows = await tx.$queryRaw<{ id: string; treat: number; unpaid: number }[]>(sql`
     SELECT * FROM (SELECT s.id::text AS id, ${SALE_TREAT} AS treat, ${SALE_UNPAID} AS unpaid
-      FROM sales s WHERE s.id = ANY(${saleIds}::uuid[]) AND s.status = 'COMPLETED' AND s.type = 'SALE') x
+      FROM ${idList(saleIds)} JOIN sales s ON s.id = w.id WHERE s.status = 'COMPLETED' AND s.type = 'SALE') x
     WHERE x.treat > 0 OR x.unpaid > 0`);
   return new Map(rows.map((r) => [r.id, { treatValue: Number(r.treat), unpaidValue: Number(r.unpaid) }]));
 }

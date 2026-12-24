@@ -92,12 +92,14 @@ describe('Kasada puan harcama', () => {
       const tx = {
         loyaltyProgram: { findUnique: async () => ({ active: true, type: 'POINTS' }) },
         loyaltyScope: { findFirst: async () => null },
+        loyaltyTierSet: { findFirst: async () => null },
         posOpsPolicy: { findUnique: async () => null },
         loyaltyTransaction: { create: write },
         loyaltyMember: {
           findFirst: async () => { reads.push(member.balance); return { ...member }; },
           update: async ({ data }: { data: { balance: { increment: number } } }) => { member.balance += data.balance.increment; },
         },
+        $queryRaw: async () => [],
         $queryRawUnsafe: (sql: string, accountId: string, memberId: string) => {
           expect(sql).toContain('FOR UPDATE');
           expect([accountId, memberId]).toEqual(['hesap', 'üye']);

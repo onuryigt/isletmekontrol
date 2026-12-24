@@ -36,7 +36,9 @@ export type PosEventType =
   /** Terminal ayarları değişti (işletme/profil/terminal). */
   | 'settings'
   /** Kilit devralındı: eski sahibin terminaline. */
-  | 'takeover';
+  | 'takeover'
+  /** Kişiyi ilgilendiren bir şey değişti (anahtar şube değil, `personKey`). */
+  | 'person';
 
 export interface PosEvent {
   type: PosEventType;
@@ -54,7 +56,14 @@ export interface PosEvent {
   byTerminalName?: string;
   /** takeover: kira aynı kişinin başka terminaline geçti. */
   sameStaff?: boolean;
+  /** person: değişen konu (bildirim kategorisi). */
+  topic?: string;
+  /** person: kişinin zilinde yeni bildirim var. */
+  inbox?: boolean;
 }
+
+/** Kişiye özel olayların dinleme anahtarı; şube kimlikleriyle karışmaz. */
+export const personKey = (membershipId: string) => `person:${membershipId}`;
 
 type Listener = (e: PosEvent) => void;
 

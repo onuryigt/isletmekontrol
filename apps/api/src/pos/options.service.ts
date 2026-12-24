@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed, changeRows, rowsOf, type ChangeRow } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
 import { seesRecipeCost } from '../stock/cost-access';
@@ -177,6 +178,8 @@ export class PosOptionsService {
     const existing = await tx.posOption.findMany({ where: { groupId, archivedAt: null } });
     await this.checkBarcodes(tx, groupId, input);
     const keep = new Set<string>();
+    const rows: ChangeRow[] = [];
+    const audited = (o: { name: string; priceDelta: number; active: boolean; taxRateBp: number | null }) => ({ name: o.name, priceDelta: o.priceDelta, taxRateBp: o.taxRateBp, active: o.active });
     for (const [i, o] of input.entries()) {
       let saleKey: string | undefined;
       if (o.stockOptionId) saleKey = await this.linkStock(tx, access, o.stockOptionId, optionSaleKey(groupName, o.name));
@@ -189,14 +192,17 @@ export class PosOptionsService {
         keep.add(o.id);
         // Bağ kaldırılırsa seçenek kendi anahtarına döner.
         const nextKey = saleKey ?? (o.stockOptionId === null ? optionSaleKey(groupName, cur.name) : cur.saleKey);
-        await tx.posOption.update({ where: { id: o.id }, data: { ...data, saleKey: nextKey } });
+        rows.push(...rowsOf({ item: cur.name }, audited(cur), audited(await tx.posOption.update({ where: { id: o.id }, data: { ...data, saleKey: nextKey } }))));
       } else {
-        await tx.posOption.create({ data: { accountId: access.accountId, groupId, saleKey: saleKey ?? optionSaleKey(groupName, o.name), name: o.name, ...data } });
+        const made = await tx.posOption.create({ data: { accountId: access.accountId, groupId, saleKey: saleKey ?? optionSaleKey(groupName, o.name), name: o.name, ...data } });
+        rows.push(...rowsOf({ item: made.name }, null, audited(made)));
       }
     }
     // Kategoriden gelen seçenek listeden çıkarılarak silinmez (kapatılır); kaynak eşitlemesi yönetir.
     const gone = existing.filter((x) => !keep.has(x.id) && !x.sourceItemId).map((x) => x.id);
     if (gone.length) await tx.posOption.updateMany({ where: { id: { in: gone } }, data: { archivedAt: new Date() } });
+    for (const x of existing) if (gone.includes(x.id)) rows.push({ item: x.name, field: 'archived', before: false, after: true });
+    return rows;
   }
 
   /** Porsiyon barkodu: grupta, katalogdaki ürünlerde ve başka porsiyonlarda tekil. */
@@ -288,7 +294,7 @@ export class PosOptionsService {
         updatedByName: name,
       },
     });
-    if (dto.options) await this.syncOptions(tx, access, id, dto.name ?? g.name, dto.options);
+    const optionRows = dto.options ? await this.syncOptions(tx, access, id, dto.name ?? g.name, dto.options) : [];
     const sync = source ? await this.finishSource(tx, access, id, rules) : null;
     if (dto.itemIds) {
       const items = await tx.posMenuItem.findMany({ where: { id: { in: dto.itemIds }, businessId: g.businessId }, select: { id: true, kind: true, name: true } });
@@ -328,7 +334,7 @@ export class PosOptionsService {
         }
       }
     }
-    await audit(tx, access, { action: dto.archived ? 'pos.option_group_archived' : 'pos.option_group_updated', entityType: 'PosOptionGroup', entityId: id, meta: { name: dto.name ?? g.name, ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}) } });
+    await audit(tx, access, { action: dto.archived ? 'pos.option_group_archived' : 'pos.option_group_updated', entityType: 'PosOptionGroup', entityId: id, meta: { name: dto.name ?? g.name, ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}), ...changed({ ...g, archived: !!g.archivedAt }, { name: dto.name, archived: dto.archived, kind: rules.kind, minSelect: rules.minSelect, maxSelect: rules.maxSelect }), ...changeRows(optionRows) } });
     return { id, ...(sync ? { sync } : {}) };
   }
 

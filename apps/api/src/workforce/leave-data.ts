@@ -38,6 +38,8 @@ export interface LeaveConfig {
   policy: LeavePolicyValue;
   /** Hesap kendi ayarını kaydetmiş mi (yoksa varsayılanlar)? */
   customized: { types: LeaveTypeKey[]; policy: boolean };
+  /** İzin talebi reddedilirken neden zorunlu mu? */
+  rejectReasonRequired: boolean;
 }
 
 export async function loadLeaveConfig(tx: Tx): Promise<LeaveConfig> {
@@ -62,7 +64,9 @@ export async function loadLeaveConfig(tx: Tx): Promise<LeaveConfig> {
         defaultPaidWeeklyOff: policyRow.defaultPaidWeeklyOff,
       }
     : { ...DEFAULT_LEAVE_POLICY };
-  return { types, policy, customized: { types: rows.map((r) => r.type as LeaveTypeKey), policy: !!policyRow } };
+  // Satır yalnız ret nedeni ayarı için de açılmış olabilir.
+  const ownPolicy = (Object.keys(DEFAULT_LEAVE_POLICY) as (keyof LeavePolicyValue)[]).some((k) => policy[k] !== DEFAULT_LEAVE_POLICY[k]);
+  return { types, policy, customized: { types: rows.map((r) => r.type as LeaveTypeKey), policy: ownPolicy }, rejectReasonRequired: policyRow?.rejectReasonRequired ?? false };
 }
 
 export function versionView(v: {

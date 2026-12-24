@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { addDays, zonedInstant } from '../common/clock';
+import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { recordBonusAccrual, withdrawBonusAccrual } from '../staff-payments/staff-payments';
 import { dayIn, parseDay } from '../workforce/dates';
@@ -680,7 +681,7 @@ export class BonusService {
       const split = await once('bölünen', () => tx.$queryRaw<{ id: string }[]>(Prisma.sql`
         SELECT DISTINCT s.id FROM sales s JOIN sale_items i ON i.sale_id = s.id
         WHERE ${inRange} AND NOT i.treat AND i.staff_membership_id IS NOT NULL AND i.staff_membership_id IS DISTINCT FROM s.staff_membership_id`));
-      if (split.length) pick.push(Prisma.sql`s.id = ANY(${split.map((x) => x.id)}::uuid[])`);
+      if (split.length) pick.push(Prisma.sql`s.id IN (SELECT w.id FROM ${idList(split.map((x) => x.id))})`);
     }
     const bySale = new Map<string, SaleItemFact[]>();
     if (pick.length) {

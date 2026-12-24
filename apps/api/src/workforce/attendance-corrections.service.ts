@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { t } from '../i18n/dictionary';
+import { currentLanguage, prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -8,6 +9,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { membersCoveringPerson } from '../notifications/recipients';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AttendanceService } from './attendance.service';
+import { correctionReason } from './correction-reason';
 import { CorrectionQueryDto, DecideCorrectionDto, RequestCorrectionDto } from './phase41.dto';
 import { branchFilter, loadBranch, visibility, workplacesOf } from './workplace';
 
@@ -23,7 +25,7 @@ export const CORRECTION_KIND_LABEL: Record<string, string> = { CREATE: 'Kayıt e
 /** Çalışan en fazla bu kadar geriye dönük düzeltme isteyebilir. */
 const REQUEST_WINDOW_DAYS = 35;
 
-type Values = { clockInAt?: string | null; clockOutAt?: string | null; note?: string | null } | null;
+type Values = { clockInAt?: string | null; clockOutAt?: string | null; note?: string | null; department?: string | null } | null;
 type Row = {
   id: string;
   branchId: string;
@@ -56,6 +58,8 @@ export class AttendanceCorrectionsService {
   ) {}
 
   private async views(tx: Tx, access: Access, rows: Row[]) {
+    await prepareLanguage(tx);
+    const lang = currentLanguage();
     const memberIds = [...new Set(rows.map((r) => r.membershipId))];
     const branchIds = [...new Set(rows.map((r) => r.branchId))];
     const userIds = [...new Set(rows.flatMap((r) => [r.requestedById, r.decidedById]).filter((x): x is string => !!x))];
@@ -83,7 +87,7 @@ export class AttendanceCorrectionsService {
         statusLabel: CORRECTION_STATUS_LABEL[r.status] ?? r.status,
         oldValues: (r.oldValues ?? null) as Values,
         newValues: (r.newValues ?? null) as Values,
-        reason: r.reason,
+        reason: correctionReason(r, lang),
         requestedByName: r.requestedById ? (user.get(r.requestedById) ?? null) : null,
         decidedByName: r.decidedById ? (user.get(r.decidedById) ?? null) : null,
         decidedAt: r.decidedAt,

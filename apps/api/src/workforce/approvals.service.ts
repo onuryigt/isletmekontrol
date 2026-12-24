@@ -51,6 +51,8 @@ export type ApprovalItem = {
   /** Ayrıntı sayfası. */
   link: string;
   openShiftId: string | null;
+  /** Reddederken neden yazmak zorunlu mu? (izin talepleri) */
+  rejectReasonRequired: boolean;
 };
 
 const failure = (e: unknown) => (e instanceof HttpException ? (typeof e.getResponse() === 'object' ? ((e.getResponse() as { message?: string | string[] }).message ?? e.message) : e.message) : null);
@@ -78,7 +80,7 @@ export class ApprovalsService {
 
   private async load(access: Access, tab: ApprovalTab): Promise<ApprovalItem[]> {
     if (!this.available(access, tab)) return [];
-    const base = { tab, bulkable: APPROVAL_TAB[tab].bulkable, startsAt: null, endsAt: null, date: null, endDate: null, minutes: null, warning: null, expiresAt: null, openShiftId: null };
+    const base = { tab, bulkable: APPROVAL_TAB[tab].bulkable, startsAt: null, endsAt: null, date: null, endDate: null, minutes: null, warning: null, expiresAt: null, openShiftId: null, rejectReasonRequired: false };
     switch (tab) {
       case 'leaves': {
         const rows = await this.leaves.list(access, { status: 'PENDING' });
@@ -103,6 +105,7 @@ export class ApprovalsService {
               .join(' ') || null,
           createdAt: r.createdAt,
           canDecide: r.canDecide,
+          rejectReasonRequired: r.rejectReasonRequired,
           link: '/panel/izinler',
         }));
       }

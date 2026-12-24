@@ -14,8 +14,10 @@ import { missedShifts, planForRecords } from './attendance-plan';
 import { DAY, dayIn, parseDay, parseRange } from './dates';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
+import { AUTO_REASON } from './correction-reason';
 import { extractQrToken, matchesNumericCode, QrMode, qrKeyFromEnv, signConfirmTicket, verifyConfirmTicket, verifyQr } from './kiosk-qr';
 import { OvertimeService } from './overtime.service';
+import { activeDepartments, usableDepartment } from './departments.service';
 import { CodeEntryDto } from './phase41.dto';
 import { confirmForClockIn, confirmForClockOut, confirmMessage, ConfirmNeed, LOOKAHEAD_MS, minutesAfterShift } from './second-confirm';
 import { isForgottenOpen, isMissingClockOutRecord, MISSING_CLOCK_OUT_HOURS } from './open-record';
@@ -43,6 +45,8 @@ const FUTURE_SLACK_MS = 5 * 60_000;
 export const QR_DOUBLE_SCAN_MS = 60_000;
 /** Sayısal kodda yanlış denemeler bu pencere içinde sayılır. */
 const CODE_WINDOW_MS = 10 * 60_000;
+/** Kişi girişinin bölümünü bu süre içinde kendisi seçer ya da değiştirir. */
+const DEPARTMENT_CHOICE_MS = 10 * 60_000;
 
 function qrError(status: 'bad' | 'forbidden' | 'conflict', code: string, message: string) {
   const body = { statusCode: status === 'bad' ? 400 : status === 'forbidden' ? 403 : 409, code, message };
@@ -54,6 +58,7 @@ function qrError(status: 'bad' | 'forbidden' | 'conflict', code: string, message
 const RECORD_INCLUDE = {
   membership: { select: { roleId: true, role: { select: { name: true } }, user: { select: { fullName: true } } } },
   branch: { select: { name: true } },
+  department: { select: { name: true } },
   breaks: { include: BREAK_VIEW_INCLUDE, orderBy: { startedAt: 'asc' } },
 } as const;
 
@@ -75,6 +80,8 @@ type RecordRow = {
   editedById: string | null;
   membership: { roleId?: string; role?: { name: string } | null; user: { fullName: string } };
   branch: { name: string };
+  departmentId: string | null;
+  department: { name: string } | null;
   breaks: Parameters<typeof breakView>[0][];
 };
 
@@ -85,6 +92,8 @@ function recordView(r: RecordRow) {
     id: r.id,
     branchId: r.branchId,
     branchName: r.branch.name,
+    departmentId: r.departmentId,
+    departmentName: r.department?.name ?? null,
     membershipId: r.membershipId,
     personName: r.membership.user.fullName,
     // 41. aşama: listede role göre süzmek için.
@@ -154,6 +163,7 @@ export class AttendanceService {
       const breakTypes = businessIds.length
         ? await tx.breakType.findMany({ where: { businessId: { in: businessIds }, archivedAt: null }, orderBy: { createdAt: 'asc' } })
         : [];
+      const departments = businessIds.length ? await activeDepartments(tx, businessIds) : [];
       // 41. aşama: bugünkü mola hakkı ve kullanımı (açık kayıt varsa onun günü).
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { roleId: true } });
       const suggestedBranchId = open?.branchId ?? attendanceBranch(wp.branches, shifts, new Date(now));
@@ -185,6 +195,8 @@ export class AttendanceService {
           codeEntryEnabled: policyView(policies.get(b.businessId) ?? null).codeEntryEnabled,
           requiresLocation: requiresLocation(b),
           radiusM: requiresLocation(b) ? b.geofenceRadiusM : null,
+          /** Girişte seçilebilecek bölümler; boşsa sorulmaz. */
+          departments: departments.filter((d) => d.businessId === b.businessId).map((d) => ({ id: d.id, name: d.name })),
         })),
         recent: recent.map(recordView),
         upcomingShifts: shifts.slice(0,20).map((s) => shiftView(s)),
@@ -227,6 +239,7 @@ export class AttendanceService {
           tmsg('Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.', { mesafe: geo.distanceM, yaricap: geo.radiusM }),
         );
       }
+      const departmentId = await usableDepartment(tx, dto.departmentId, branch.businessId);
       const need = await this.confirmGate(tx, access, { direction: 'in', branchId: branch.id, now: new Date(), confirm: dto.confirm });
       if (open) await closeAsMissing(tx, access, open);
       const record = await createOnce(() =>
@@ -240,12 +253,37 @@ export class AttendanceService {
             clockInLat: dto.latitude ?? null,
             clockInLng: dto.longitude ?? null,
             clockInDistanceM: geo.ok ? geo.distanceM : null,
+            departmentId,
             source: 'SELF',
           },
           include: RECORD_INCLUDE,
         }),
         () => new ConflictException('Zaten giriş yaptınız. Önce çıkış yapın.'),
       );
+      return recordView(record);
+    });
+  }
+
+  /** Girişten hemen sonra bölüm seçimi: bölüm sormayan ekrandan ya da satış terminalinden giren kişi için. */
+  async chooseDepartment(access: Access, departmentId: string | null) {
+    return this.db.run(access, async (tx) => {
+      const open = await tx.attendanceRecord.findFirst({
+        where: { membershipId: access.membershipId, clockOutAt: null },
+        select: { id: true, clockInAt: true, branch: { select: { businessId: true } } },
+      });
+      if (!open) throw new ConflictException({ statusCode: 409, code: 'NOT_IN', message: 'Açık bir girişiniz yok.' });
+      if (Date.now() - open.clockInAt.getTime() > DEPARTMENT_CHOICE_MS) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'DEPARTMENT_CHOICE_CLOSED',
+          message: 'Çalışma bölümü girişten sonraki 10 dakika içinde seçilebilir. Düzeltme için yöneticinize haber verin.',
+        });
+      }
+      const record = await tx.attendanceRecord.update({
+        where: { id: open.id },
+        data: { departmentId: await usableDepartment(tx, departmentId, open.branch.businessId) },
+        include: RECORD_INCLUDE,
+      });
       return recordView(record);
     });
   }
@@ -376,7 +414,7 @@ export class AttendanceService {
     tx: Tx,
     access: Access,
     src: { deviceId: string; mode: QrMode; method: 'QR' | 'CODE' },
-    dto: { action?: 'auto' | 'in' | 'out'; breakTypeId?: string; latitude?: number; longitude?: number; confirm?: string; overtime?: boolean; overtimeNote?: string },
+    dto: { action?: 'auto' | 'in' | 'out'; breakTypeId?: string; departmentId?: string; latitude?: number; longitude?: number; confirm?: string; overtime?: boolean; overtimeNote?: string },
   ) {
     const action = dto.action ?? 'auto';
     {
@@ -447,6 +485,7 @@ export class AttendanceService {
         });
         if (last) throw qrError('conflict', 'QR_DUPLICATE', tmsg('Çıkışınız az önce kaydedildi. Yeniden giriş için biraz sonra tekrar okutun.'));
       }
+      const departmentId = await usableDepartment(tx, dto.departmentId, branch.businessId);
       const need = await this.confirmGate(tx, access, { direction: 'in', branchId: branch.id, now, confirm: dto.confirm, deviceId: device.id });
       const record = await createOnce(
         () =>
@@ -460,6 +499,7 @@ export class AttendanceService {
               clockInLat: position.lat,
               clockInLng: position.lng,
               clockInDistanceM: distanceToBranch(branch, dto),
+              departmentId,
               source: 'SELF',
               clockInMethod: src.method,
               clockInKioskId: device.id,
@@ -754,6 +794,7 @@ export class AttendanceService {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
       await this.assertNoOverlap(tx, dto.membershipId, inAt, outAt);
+      const departmentId = await usableDepartment(tx, dto.departmentId, branch.businessId);
       const record = await tx.attendanceRecord.create({
         data: {
           accountId: access.accountId,
@@ -761,6 +802,7 @@ export class AttendanceService {
           membershipId: dto.membershipId,
           clockInAt: inAt,
           clockOutAt: outAt,
+          departmentId,
           source: 'MANAGER',
           note: dto.note || null,
           editedById: access.userId,
@@ -771,14 +813,14 @@ export class AttendanceService {
         action: 'attendance.created',
         entityType: 'AttendanceRecord',
         entityId: record.id,
-        meta: { membershipId: dto.membershipId, clockInAt: inAt, clockOutAt: outAt },
+        meta: { membershipId: dto.membershipId, clockInAt: inAt, clockOutAt: outAt, ...(record.department ? { department: record.department.name } : {}) },
       });
       await this.writeHistory(tx, access, {
         record,
         kind: 'CREATE',
         oldValues: null,
-        newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note },
-        reason: dto.reason || dto.note || 'Yönetici kaydı elle ekledi',
+        newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note, ...(record.department ? { department: record.department.name } : {}) },
+        reason: dto.reason || dto.note || AUTO_REASON.CREATED,
       });
       return recordView(record);
     });
@@ -808,8 +850,13 @@ export class AttendanceService {
     });
   }
 
-  /** Kaydın saatlerini yazar; molaları yeni saatlere sığdırır (29. aşama). */
-  private async writeTimes(tx: Tx, access: Access, id: string, inAt: Date, outAt: Date | null, note: string | null | undefined, timesTouched: boolean) {
+  /**
+   * Kaydın saatlerini yazar; molaları yeni saatlere sığdırır (29. aşama).
+   * Yalnız değişen saat yazılır: açık kaydın bölümü ya da notu düzeltilirken
+   * kişi çıkış yaparsa çıkışı silinmesin.
+   */
+  private async writeTimes(tx: Tx, access: Access, current: { id: string; clockInAt: Date; clockOutAt: Date | null }, inAt: Date, outAt: Date | null, note: string | null | undefined, timesTouched: boolean, departmentId?: string | null) {
+    const id = current.id;
     const fit = fitBreaksToRecord(
       await tx.attendanceBreak.findMany({ where: { attendanceRecordId: id }, select: { id: true, startedAt: true, endedAt: true } }),
       inAt,
@@ -822,11 +869,12 @@ export class AttendanceService {
     return tx.attendanceRecord.update({
       where: { id },
       data: {
-        clockInAt: inAt,
-        clockOutAt: outAt,
+        clockInAt: inAt.getTime() === current.clockInAt.getTime() ? undefined : inAt,
+        clockOutAt: outAt?.getTime() === current.clockOutAt?.getTime() ? undefined : outAt,
         // Yönetici çıkış saatini girdiyse "çıkış eksik" işareti kalkar.
         clockOutMissing: timesTouched ? false : undefined,
         note: note === undefined ? undefined : note || null,
+        departmentId,
         editedById: access.userId,
       },
       include: RECORD_INCLUDE,
@@ -854,7 +902,7 @@ export class AttendanceService {
     const current = c.attendanceRecordId ? await tx.attendanceRecord.findUnique({ where: { id: c.attendanceRecordId } }) : null;
     if (!current) throw new ConflictException('Düzeltilmek istenen kayıt silinmiş. Talebi reddedin.');
     await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, current.id);
-    await this.writeTimes(tx, access, current.id, inAt, outAt, undefined, true);
+    await this.writeTimes(tx, access, current, inAt, outAt, undefined, true);
     await audit(tx, access, {
       action: 'attendance.updated',
       entityType: 'AttendanceRecord',
@@ -866,7 +914,7 @@ export class AttendanceService {
 
   async update(access: Access, id: string, dto: UpdateAttendanceDto) {
     return this.db.run(access, async (tx) => {
-      const current = await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true } });
+      const current = await tx.attendanceRecord.findUnique({ where: { id }, include: { branch: true, department: { select: { name: true } } } });
       if (!current) throw new NotFoundException('Kayıt bulunamadı.');
       assertCoversBranch(access, 'ATTENDANCE_MANAGE', current.branch, tmsg('Bu şubenin giriş-çıkış kayıtlarını yönetme yetkiniz yok.'));
       this.assertNotOwn(access, current.membershipId);
@@ -879,14 +927,19 @@ export class AttendanceService {
       const reason = dto.reason?.trim() ?? '';
       if (timesChanged && reason.length < 3) throw new BadRequestException('Saatleri değiştirirken düzeltme nedenini yazın.');
       await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, id);
-      const record = await this.writeTimes(tx, access, id, inAt, outAt, dto.note, timesTouched);
-      if (timesChanged || (dto.note !== undefined && (dto.note || null) !== current.note)) {
+      // Arşivlenmiş bölümü değişmeden gönderilen kayıt reddedilmez.
+      const departmentChanged = dto.departmentId !== undefined && dto.departmentId !== current.departmentId;
+      const departmentId = departmentChanged ? await usableDepartment(tx, dto.departmentId, current.branch.businessId) : undefined;
+      const record = await this.writeTimes(tx, access, current, inAt, outAt, dto.note, timesTouched, departmentId);
+      const noteChanged = dto.note !== undefined && (dto.note || null) !== current.note;
+      const department = (name: string | undefined) => (departmentChanged ? { department: name ?? null } : {});
+      if (timesChanged || noteChanged || departmentChanged) {
         await this.writeHistory(tx, access, {
           record: current,
           kind: 'UPDATE',
-          oldValues: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt, note: current.note, clockOutMissing: current.clockOutMissing },
-          newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note },
-          reason: reason || 'Not güncellendi',
+          oldValues: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt, note: current.note, clockOutMissing: current.clockOutMissing, ...department(current.department?.name) },
+          newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note, ...department(record.department?.name) },
+          reason: reason || (departmentChanged && !noteChanged ? AUTO_REASON.DEPARTMENT : AUTO_REASON.NOTE),
         });
       }
       await audit(tx, access, {
@@ -895,8 +948,8 @@ export class AttendanceService {
         entityId: id,
         meta: {
           membershipId: current.membershipId,
-          before: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt },
-          after: { clockInAt: inAt, clockOutAt: outAt },
+          before: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt, ...department(current.department?.name) },
+          after: { clockInAt: inAt, clockOutAt: outAt, ...department(record.department?.name) },
         },
       });
       return recordView(record);

@@ -54,6 +54,7 @@ import {
 } from './purchasing';
 import { mailStatus } from './order-mail';
 import { orderLineUnits, skippedBase, skippedShare } from './order-line-links';
+import { enterUnbackedReceipts, wholeInvoiceStocked } from './unbacked-receipts';
 import { loadPriceBook, priceIn } from './supplier-prices';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
@@ -886,13 +887,6 @@ export class PurchasingService {
   // Teslim alma
   // ---------------------------------------------------------------------------
 
-  /** Siparişe eşlenmiş ve stoğa girmiş fatura var mı (varsa teslim stoğa ikinci kez yazılmaz). */
-  private async invoiceStocked(tx: Tx, orderId: string) {
-    const matches = await tx.purchaseInvoiceMatch.findMany({ where: { orderId }, select: { invoiceId: true } });
-    if (!matches.length) return false;
-    return (await tx.stockEntry.count({ where: { invoiceId: { in: matches.map((m) => m.invoiceId) }, status: 'ACTIVE' } })) > 0;
-  }
-
   /** Satıra bağlı onaylı faturalarla stoğa girmiş ve önceki teslimlerde düşülmemiş miktar (sipariş birimiyle). */
   private async linkedStock(tx: Tx, order: OrderRow, lines: { id: string; quantity: Dec }[]) {
     const out = new Map<string, Dec>();
@@ -941,7 +935,7 @@ export class PurchasingService {
         const price = l.unitPrice ?? linePrice(ol);
         return { l, ol, price };
       });
-      const byInvoice = await this.invoiceStocked(tx, id);
+      const byInvoice = await wholeInvoiceStocked(tx, id);
       // Satırları faturalara bağlıysa mal satır satır düşülür: faturayla giren kadarı ikinci kez girmez.
       const skipped = byInvoice ? new Map(prepared.map(({ l, ol }) => [ol.id, dec(l.quantity)])) : await this.linkedStock(tx, order, prepared.map(({ l, ol }) => ({ id: ol.id, quantity: dec(l.quantity) })));
       const toStock = prepared.flatMap((p) => {
@@ -1017,10 +1011,10 @@ export class PurchasingService {
       if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
       if (order.invoiceLinks.length) throw new ConflictException('Siparişin satırları faturaya bağlı; önce bağları kaldırın.');
       const name = await actorName(tx, access);
-      if (r.stockEntryId) {
-        await lockRows(tx, 'stock_entries', [r.stockEntryId]);
-        const entry = await tx.stockEntry.findUnique({ where: { id: r.stockEntryId }, select: { status: true } });
-        if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, r.stockEntryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
+      for (const entryId of [...(r.stockEntryId ? [r.stockEntryId] : []), ...r.lateEntryIds]) {
+        await lockRows(tx, 'stock_entries', [entryId]);
+        const entry = await tx.stockEntry.findUnique({ where: { id: entryId }, select: { status: true } });
+        if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, entryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
       }
       for (const l of r.lines) await tx.purchaseOrderLine.update({ where: { id: l.orderLineId }, data: { receivedQuantity: { decrement: l.quantity } } });
       await tx.purchaseReceipt.update({ where: { id: receiptId }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledByName: name } });
@@ -1136,7 +1130,10 @@ export class PurchasingService {
         },
       });
       // Eşleme yeniden kurulunca önceki kaldırmanın stok koruması gereksizdir (eşleme kendisi korur).
+      const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
       await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: inv.id } });
+      // Koruma başka bir siparişindi: o siparişin teslimini artık bu fatura karşılamaz.
+      if (guard && guard.orderId !== id) await enterUnbackedReceipts(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, [guard.orderId], `${inv.documentNo} faturası ${orderNo(order.number)} siparişine eşlendi`);
       // Mal teslimle stoğa girdiyse, faturanın kendi stok girişi mükerrerdir.
       let stockEntryCancelled = false;
       const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
@@ -1165,7 +1162,9 @@ export class PurchasingService {
    * teslimden girdi) kaldırma önce uyarı döner (409 `UNMATCH_STOCK_WARNING`);
    * `confirm` ile yinelenir. `stock` KEEP (varsayılan) ise faturaya stok
    * koruması yazılır: fatura yeniden onaylansa da mal ikinci kez girmez.
-   * RELEASE ise koruma yazılmaz (fatura bu siparişin malı değildir).
+   * RELEASE ise koruma yazılmaz (fatura bu siparişin malı değildir). Mal
+   * faturayla girmiş, teslim onu atlamışsa aynı seçim geçerlidir: KEEP stoğu
+   * olduğu gibi bırakır, RELEASE teslim alınan malı ayrıca yazar.
    */
   unmatch(access: Access, matchId: string, q: UnmatchQueryDto = {}) {
     return this.db.run(access, async (tx) => {
@@ -1190,15 +1189,18 @@ export class PurchasingService {
       }
       const name = await actorName(tx, access);
       await tx.purchaseInvoiceMatch.delete({ where: { id: matchId } });
-      const guarded = received && stock === 'KEEP';
+      const taken = order.receipts.some((r) => r.status === 'ACTIVE');
+      const guarded = taken && stock === 'KEEP';
+      const reason = received ? 'teslimle stoğa girdi' : 'malı bu faturayla stoğa girdi, teslim yeniden yazmadı';
       if (guarded) {
         await tx.purchaseInvoiceStockGuard.upsert({
           where: { invoiceId: m.invoiceId },
-          create: { accountId: access.accountId, invoiceId: m.invoiceId, orderId: order.id, reason: `${orderNo(order.number)} teslimle stoğa girdi; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
-          update: { orderId: order.id, reason: `${orderNo(order.number)} teslimle stoğa girdi; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
+          create: { accountId: access.accountId, invoiceId: m.invoiceId, orderId: order.id, reason: `${orderNo(order.number)} ${reason}; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
+          update: { orderId: order.id, reason: `${orderNo(order.number)} ${reason}; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
         });
       } else {
         await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: m.invoiceId } });
+        if (taken) await enterUnbackedReceipts(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, [order.id], `${inv?.documentNo ?? ''} faturasıyla eşleme kaldırıldı`);
       }
       await audit(tx, access, { action: 'purchase.invoice_unmatched', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(order.number), invoiceId: m.invoiceId, documentNo: inv?.documentNo ?? null, received, stockGuard: guarded } });
       return { ...(await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }))), stockGuard: guarded };

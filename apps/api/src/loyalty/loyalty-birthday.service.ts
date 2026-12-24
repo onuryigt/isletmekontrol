@@ -90,6 +90,14 @@ const newGiftCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
 type Year = { year: number; month: number; day: number; hour: number };
 
+interface SaveMemberBirthday {
+  birthMonth?: number | null;
+  birthDay?: number | null;
+  birthYear?: number | null;
+  gender?: 'FEMALE' | 'MALE' | 'OTHER' | null;
+  contactConsent?: boolean;
+}
+
 @Injectable()
 export class LoyaltyBirthdayService {
   private readonly logger = new Logger('LoyaltyBirthday');
@@ -217,6 +225,8 @@ export class LoyaltyBirthdayService {
         memberId,
         birthMonth: prof?.birthMonth ?? null,
         birthDay: prof?.birthDay ?? null,
+        birthYear: prof?.birthYear ?? null,
+        gender: prof?.gender ?? null,
         contactConsentAt: m.contactConsentAt?.toISOString() ?? null,
         contactConsentSource: m.contactConsentAt ? (m.contactConsentSource ?? 'PANEL') : null,
         optedOut: prof?.autoOff ?? false,
@@ -226,30 +236,33 @@ export class LoyaltyBirthdayService {
     });
   }
 
-  saveMemberBirthday(access: Access, memberId: string, dto: { birthMonth?: number | null; birthDay?: number | null; contactConsent?: boolean }) {
+  saveMemberBirthday(access: Access, memberId: string, dto: SaveMemberBirthday) {
     requireLoyalty(access, MANAGE);
     const month = dto.birthMonth ?? null;
     const day = dto.birthDay ?? null;
     if ((month === null) !== (day === null)) throw new BadRequestException('Doğum günü için ay ve gün birlikte girilir.');
     if (month !== null && day !== null && day > new Date(Date.UTC(2000, month, 0)).getUTCDate()) throw new BadRequestException('Bu ayda bu gün yok.');
+    if (dto.birthYear && dto.birthYear > new Date().getUTCFullYear()) throw new BadRequestException('Geçerli bir tarih girin.');
     return this.db.run(access, async (tx) => {
       const m = await this.loadMember(tx, access, memberId);
-      if (dto.birthMonth !== undefined || dto.birthDay !== undefined) {
-        await tx.mobileMemberProfile.upsert({
-          where: { memberId },
-          create: { memberId, accountId: m.accountId, businessId: m.businessId, birthMonth: month, birthDay: day },
-          update: { birthMonth: month, birthDay: day },
-        });
-      }
+      // Gönderilmeyen alan olduğu gibi kalır; null siler.
+      const data = {
+        ...(dto.birthMonth !== undefined || dto.birthDay !== undefined ? { birthMonth: month, birthDay: day } : {}),
+        ...(dto.birthYear !== undefined ? { birthYear: dto.birthYear } : {}),
+        ...(dto.gender !== undefined ? { gender: dto.gender } : {}),
+      };
+      const prof = Object.keys(data).length
+        ? await tx.mobileMemberProfile.upsert({ where: { memberId }, create: { memberId, accountId: m.accountId, businessId: m.businessId, ...data }, update: data })
+        : await tx.mobileMemberProfile.findUnique({ where: { memberId } });
       let consent = m.contactConsentAt;
       if (dto.contactConsent !== undefined && dto.contactConsent !== !!m.contactConsentAt) {
         consent = dto.contactConsent ? new Date() : null;
         // k5-kapanis: izni kim verdi (panel); geri alınınca zaman ve kaynak birlikte silinir.
         await tx.loyaltyMember.update({ where: { id: memberId }, data: { contactConsentAt: consent, contactConsentSource: consent ? 'PANEL' : null } });
       }
-      await audit(tx, access, { action: 'loyalty.member_birthday_saved', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, birthday: month !== null, contactConsent: !!consent } });
+      await audit(tx, access, { action: 'loyalty.member_birthday_saved', entityType: 'LOYALTY_MEMBER', entityId: memberId, meta: { code: m.code, birthday: !!prof?.birthMonth, contactConsent: !!consent } });
       const source = consent ? (consent === m.contactConsentAt ? (m.contactConsentSource ?? 'PANEL') : 'PANEL') : null;
-      return { memberId, birthMonth: month, birthDay: day, contactConsentAt: consent?.toISOString() ?? null, contactConsentSource: source };
+      return { memberId, birthMonth: prof?.birthMonth ?? null, birthDay: prof?.birthDay ?? null, birthYear: prof?.birthYear ?? null, gender: prof?.gender ?? null, contactConsentAt: consent?.toISOString() ?? null, contactConsentSource: source };
     });
   }
 
@@ -319,7 +332,7 @@ export class LoyaltyBirthdayService {
       const appGave = await tx.mobileAutoSend.findFirst({ where: { memberId: m.id, periodKey: String(year), bonusPoints: { gt: 0 }, accountId: m.accountId }, select: { id: true, ruleId: true } });
       if (appGave && (await tx.mobileAutoRule.findFirst({ where: { id: appGave.ruleId, kind: 'BIRTHDAY' }, select: { id: true } }))) bonus = 0;
     }
-    if (bonus > 0) await applyTx(tx, m, { kind: 'ADJUST', points: bonus, note: 'Doğum günü hediyesi', createdByName: by });
+    if (bonus > 0) await applyTx(tx, m, { kind: 'ADJUST', points: bonus, note: 'Doğum günü hediyesi', source: 'BIRTHDAY', createdByName: by });
     let gift: { id: string; code: string; name: string } | null = null;
     if (p.birthdayGiftProductId && p.type !== 'DISCOUNT') {
       const g = await tx.mobileGiftProduct.findFirst({ where: { id: p.birthdayGiftProductId, businessId: m.businessId, active: true } });

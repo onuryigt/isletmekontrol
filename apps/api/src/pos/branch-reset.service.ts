@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows, rowsOf, type ChangeRow } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { actorName } from '../stock/stock-common';
@@ -101,7 +102,7 @@ export class PosBranchResetService {
         data: { accountId: access.accountId, businessId: dto.businessId, source: BRANCH_RESET, reason: dto.reason || null, entries: entries as unknown as Prisma.InputJsonValue, createdById: access.membershipId, createdByName: name },
         select: { id: true },
       });
-      await audit(tx, access, { action: 'pos.branch_prices_reset', entityType: 'Business', entityId: dto.businessId, meta: { batchId: batch.id, ...n, branchIds: [...touched] } });
+      await audit(tx, access, { action: 'pos.branch_prices_reset', entityType: 'Business', entityId: dto.businessId, meta: { batchId: batch.id, ...n, branchIds: [...touched], ...changeRows(entries.flatMap((e) => e.branches.flatMap((c) => rowsOf({ item: e.name, branchId: c.branchId }, c, { ...('price' in c ? { price: null } : {}), ...('available' in c ? { available: true } : {}) })))) } });
       return { result: { ...result, batchId: batch.id as string | null }, publish: [...touched] };
     }, LONG);
     if (publish.length) this.events.publish(publish, { type: 'menu' });
@@ -145,6 +146,7 @@ export class PosBranchResetService {
       const note: PriceNote = { reason: 'Toplu değişiklik geri alındı', at: now, tag: `undo-${b.id}` };
       const closed: { itemId: string; branchId: string }[] = [];
       const skipped = new Set<string>();
+      const rows: ChangeRow[] = [];
       let prices = 0;
       for (const e of all) {
         const item = items.get(e.itemId);
@@ -153,10 +155,14 @@ export class PosBranchResetService {
           if (c.price !== undefined) {
             if ((cur?.price ?? null) === null) {
               w.setBranch({ ...scope, changedById: access.membershipId, changedByName: who }, item!, c.branchId, c.price, note);
+              rows.push({ item: item!.name, branchId: c.branchId, field: 'price', before: null, after: c.price });
               prices += 1;
             } else if (cur!.price !== c.price) skipped.add(item!.name);
           }
-          if (c.available === false && (cur?.available ?? true)) closed.push({ itemId: e.itemId, branchId: c.branchId });
+          if (c.available === false && (cur?.available ?? true)) {
+            closed.push({ itemId: e.itemId, branchId: c.branchId });
+            rows.push({ item: item!.name, branchId: c.branchId, field: 'available', before: true, after: false });
+          }
         }
       }
       await w.flush();
@@ -166,7 +172,7 @@ export class PosBranchResetService {
         await applyBranchPrices(tx, access, b.businessId, closed.map((c) => ({ item: { ...items.get(c.itemId)!, prices: pricesOf(c.itemId) }, branchId: c.branchId, dto: { available: false } })), who);
       }
       await tx.posPriceBatch.update({ where: { id }, data: { undoneByName: who } });
-      await audit(tx, access, { action: 'pos.branch_prices_reset_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: id, prices, availability: closed.length, skipped: skipped.size } });
+      await audit(tx, access, { action: 'pos.branch_prices_reset_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: id, prices, availability: closed.length, skipped: skipped.size, ...changeRows(rows) } });
       return { result: { prices, availability: closed.length, skipped: [...skipped] }, publish: touched };
     }, LONG);
     this.events.publish(publish, { type: 'menu' });

@@ -1,0 +1,141 @@
+# Üye raporları ve sadakat kayıtları: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Yeni sorgu ve gövde alanlarının hepsi isteğe bağlıdır; bugünkü istekler aynen çalışır, yanıtlara yalnız alan eklendi. Tutarlar kuruştur. Puan alanları programın birimindedir (para puanda kuruş, damgada adet). Hiçbir okuma ucu bakiyeyi değiştirmez.
+
+**Yetenek bayrakları**
+
+- `GET /loyalty/scope` → `memberReport: true`: 1, 2 ve 3. bölüm.
+- `GET /pos-admin/loyalty?businessId=…` → `recordFilters: ["branchId", "source"]`: 4 ve 5. bölüm.
+
+Bayrak yoksa sunucu eskidir; yeni alan göndermeyin (tanımadığı alana `400` verir).
+
+**Yetki:** hepsi `LOYALTY_MANAGE`. 1. ve 2. bölümde şube yetkilisi yalnız kendi şubelerini görür. 4 ve 5. bölüm işletmenin tamamında yetki ister, bugünkü gibi.
+
+## 1. Üye raporu
+
+`GET /loyalty/member-report?businessId=…&branchId=…&from=2026-12-01&to=2026-12-31&list=all&sort=spend&dir=desc&q=&limit=50&offset=0`
+
+| Alan | Değer |
+|---|---|
+| `from`, `to` | İş günü, iki uç dahil. Verilmezse son 30 gün; en çok bir yıl |
+| `list` | `all` (varsayılan), `once` dönemde bir kez gelenler |
+| `sort` | `spend` (varsayılan) çok harcayan, `visits` çok gelen, `average`, `earned`, `redeemed`, `lastVisit`, `name` |
+| `dir` | Verilmezse `desc`; `name` için `asc` |
+| `q` | Ad, kart kodu ya da telefonun en az üç hanesi |
+| `limit` | 1-200, varsayılan 50 |
+
+```json
+{
+  "from": "2026-12-01", "to": "2026-12-31", "timezone": "Europe/Istanbul", "currency": "TRY",
+  "list": "all", "total": 2, "counts": { "all": 2, "once": 1 },
+  "sales": { "net": 160000, "receipts": 9, "members": { "net": 119000, "receipts": 6 }, "others": { "net": 41000, "receipts": 3 } },
+  "totals": { "visits": 7, "spend": 119000, "manualSpend": 40000, "earned": 15900, "redeemed": 5000, "adjusted": 0, "expired": 0 },
+  "items": [{
+    "id": "…", "name": "Ayşe Üye", "code": "12345678", "phone": "0532 123 45 67",
+    "visits": 6, "receipts": 6, "manualVisits": 0, "spend": 115000, "refunds": 30000, "average": 19167, "manualSpend": 0,
+    "earned": 11500, "redeemed": 5000, "adjusted": 0, "expired": 0, "balance": 6500, "lifetimeVisits": 14, "lastVisitAt": "2026-12-20T14:05:00.000Z"
+  }]
+}
+```
+
+- `spend`, `net` ve `receipts` satış raporuyla (`GET /sales/summary`) aynı tanımdır: iade ve ciro dışı tutar düşülmüş. `members + others` raporun toplamına eşittir. İade, asıl fişin üyesinden düşer.
+- `sales.net`, `sales.receipts` ve `sales.others` yalnız `SALES_VIEW` yetkisi olana döner. Yoksa alan hiç gelmez; ekran o satırı gizlemelidir.
+- `visits` = `receipts` + `manualVisits`. Elle verilen puan (`manualSpend`) kasa cirosunda olmadığı için `spend`'e katılmaz; ayrı sütunda gösterin.
+- `counts` arama metnine uyar, `list` seçimine uymaz: iki sekmenin sayısı için kullanın. `totals` listenin tamamıdır, sayfanın değil.
+- `earned`, `redeemed`, `adjusted`, `expired` geri alınmamış hareketlerin toplamıdır. Bu sütunlar ve `manualVisits` işletme saatindeki takvim gününe, `spend` ve `receipts` satış raporu gibi iş gününe göre toplanır: gün başlangıcı gece yarısından sonra olan işletmede 01.30'daki fişin tutarı önceki günde, puanı sonraki gündedir. Ayrıca şube seçiliyken şubesiz düzeltmeler girmez. `balance` ve `lifetimeVisits` dönemden ve şubeden bağımsızdır.
+- Silinen üyenin alışverişi `others` içindedir.
+
+**Dosya:** `GET /loyalty/member-report/export` aynı süzgeçler + `format=csv|xlsx` (varsayılan `csv`). En çok 20.000 satır; satır sayısı `X-Export-Rows` başlığındadır. Başlıklar istek dilindedir.
+
+## 2. Üyenin dönem serisi
+
+`GET /loyalty/members/:id/series?size=week&from=…&to=…&branchId=…` (`size`: `day` varsayılan, `week`, `month`). Aralık verilmezse son 30 gün, 8 hafta ya da 3 ay.
+
+```json
+{
+  "memberId": "…", "size": "week", "from": "2026-12-01", "to": "2026-12-14", "currency": "TRY",
+  "points": [{ "key": "2026-11-30", "from": "2026-12-01", "to": "2026-12-06", "visits": 2, "spend": 8000, "manualSpend": 0, "earned": 800, "redeemed": 0 }],
+  "totals": { "visits": 2, "spend": 8000, "manualSpend": 0, "earned": 800, "redeemed": 0 }
+}
+```
+
+Boş dönem de satır olarak gelir. Hafta pazartesi başlar; kenar dönemler aralığa kırpılır (`from`, `to`). Toplam, aynı aralıkta 1. bölümdeki satıra eşittir.
+
+## 3. Kişisel alanlar
+
+`GET` ve `PUT /loyalty/members/:id/birthday` yanıtına `birthYear` (sayı ya da `null`) ve `gender` (`FEMALE`, `MALE`, `OTHER` ya da `null`) eklendi.
+
+```json
+{ "birthMonth": 5, "birthDay": 3, "birthYear": 1990, "gender": "FEMALE" }
+```
+
+Gönderilmeyen alan değişmez, `null` siler. `birthYear` 1900 ile bu yıl arasıdır. İkisi de isteğe bağlıdır, ekran zorunlu göstermemelidir. **Kimlik numarası istenmez; alanı yoktur.** Üye silinince bu bilgiler de silinir.
+
+## 4. Hareketler, adisyonlar, ürünler
+
+`GET /pos-admin/loyalty/records` ucuna iki süzgeç eklendi; öteki süzgeçlerle (`kind`, `status`, `from`, `to`, `memberId`, `q`) birlikte çalışır:
+
+- `branchId`: `history`, `tickets`, `products` görünümünde işlemin şubesi, `cards` görünümünde kartın açıldığı şube.
+- `source` (yalnız `history`; `GET /loyalty/transactions` ucunda da var):
+
+| `source` | Gösterilecek ad |
+|---|---|
+| `SALE` | Satış |
+| `MANUAL` | Elle |
+| `GIFT` | Hediye |
+| `GIFT_RETURN` | Hediye iadesi |
+| `TRANSFER` | Üyeler arası puan |
+| `BIRTHDAY` | Doğum günü |
+| `REFUND` | İade |
+| `EXPIRY` | Süre dolumu |
+
+`kind` değişmedi: hediye harcaması bugünkü gibi `ADJUST` türündedir, düzeltmeden `source` ile ayrılır. Hareket satırına eklenenler (iki uçta da):
+
+```json
+{ "source": "SALE", "branchId": "…", "branchName": "Merkez", "ticketId": "…", "ticketNumber": 12,
+  "items": [{ "name": "Kebap", "quantity": 1, "total": 30000 }] }
+```
+
+- `items`: satışın ürünleri; hediyede hediyenin adı (`total: 0`); elle düzeltmede boş dizi.
+- `ticketId` başka kasadan gelen fişte `null` olabilir. Doluysa 5. bölümdeki dökümü açın.
+- Bu sürümden önce reddedilmiş kullanımların şubesi bilinmez: `branchName: null` gelir ve şube seçiliyken listelenmez. Elle düzeltmenin de şubesi yoktur.
+
+Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`, `ticketDiscount` eklendi. `productDiscount + ticketDiscount = amount`, iadeden sonra da kuruşu kuruşuna.
+
+`GET /pos-admin/loyalty/records/export` artık `view=products` için de iner (önceden `400`). Hareket dosyasına Kaynak, Şube, Adisyon no; adisyon dosyasına Ürün indirimi, Adisyon indirimi, Şube sütunları sona eklendi.
+
+## 5. Adisyon dökümü
+
+`GET /pos-admin/loyalty/records/tickets/:id?businessId=…`
+
+```json
+{
+  "id": "…", "number": 12, "status": "PAID", "createdAt": "…", "closedAt": "…", "branchId": "…", "branchName": "Merkez",
+  "memberId": "…", "name": "Ayşe Üye", "total": 36000, "refundedTotal": 0,
+  "amount": 5333, "productDiscount": 2000, "ticketDiscount": 3333,
+  "items": [{ "name": "Kebap", "quantity": 1, "total": 30000 }],
+  "discounts": [
+    { "paymentId": "…", "type": "PRODUCT", "amount": 2000, "net": 2000, "createdAt": "…", "products": [{ "name": "Çay", "quantity": 1, "amount": 2000 }] },
+    { "paymentId": "…", "type": "TICKET", "amount": 3333, "net": 3333, "createdAt": "…", "products": [] }
+  ],
+  "movements": [{ "id": "…", "kind": "REDEEM", "source": "SALE", "points": -2000, "amount": 2000, "reversed": false, "createdAt": "…" }]
+}
+```
+
+`amount` verilen indirim, `net` iadeden sonra kalandır; başlıktaki toplamlar `net`'lerin toplamıdır. İndirimler ile puan hareketlerini iki ayrı listede gösterin. Üye, listedeki satırdakiyle aynıdır; puanı yazılmamış (`missingPoints`) adisyonda `movements` boş gelir. Üyesi olmayan adisyon `404` verir. `reversed: true` olan hareket bakiyeye sayılmaz.
+
+## 6. Uyarılar
+
+`GET /pos-admin/loyalty/control/flags` yeni kural döner: `FREQUENT_CANCEL`. Üyenin 30 gün içinde üç ya da daha çok ayrı adisyonu iptal veya iade edildiyse çıkar. Aynı adisyonun ödeme silme, iptal ve iadesi bir kez sayılır. `count` adisyon sayısıdır. İnceleme ucu aynıdır; incelenen uyarı, üyenin yeni bir iptali ya da iadesi olursa yeniden açılır.
+
+`ruleLabel` ve `rules` istek dilinde gelir, ekranda ayrıca çevirmeyin. Gün ve gece (01:00-05:00) kuralları hareketin şubesinin saatiyle işler; şubesiz harekette işletmenin saati kullanılır.
+
+## Hata kodları
+
+| Durum | Ne zaman |
+|---|---|
+| `400` | Geçersiz alan, ters tarih, bir yılı aşan aralık, gelecekteki doğum yılı |
+| `403` | Yetki yok, yetki dışı ya da başka işletmenin şubesi |
+| `403 MODULE_DISABLED` | Sadakat modülü kapalı (`/loyalty/*`) |
+| `404` | İşletme, üye ya da adisyon bu hesapta yok; adisyonun üyesi yok |
+| `409 MIXED_CURRENCY` | 1 ve 2. bölüm: dönemde birden çok para birimi var; `currencies` listesi gelir. Şube ya da dönem daraltılmalı |

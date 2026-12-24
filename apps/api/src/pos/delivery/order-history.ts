@@ -10,6 +10,7 @@ import type { Prisma, SalePaymentMethod } from '@prisma/client';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
+import { changed } from '../../audit/changes';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
@@ -303,7 +304,7 @@ export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: str
   await tx.posDelivery.update({ where: { id: d.id }, data: { paymentChannel: to, collected: true } });
   await audit(tx, access, {
     action: 'pos.delivery_payment_fixed', entityType: 'PosDelivery', entityId: d.id,
-    meta: { ticketId: d.ticketId, number: d.ticket.number, from, to, amount: p.amount, ...(dto.reason?.trim() ? { reason: dto.reason.trim().slice(0, 200) } : {}) },
+    meta: { ticketId: d.ticketId, number: d.ticket.number, from, to, ...changed({ paymentMethod: from }, { paymentMethod: to }), amount: p.amount, ...(dto.reason?.trim() ? { reason: dto.reason.trim().slice(0, 200) } : {}) },
   });
   return { id: d.id, paymentChannel: to };
 }
