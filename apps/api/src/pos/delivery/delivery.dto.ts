@@ -154,6 +154,8 @@ export class MenuDto {
   @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme!: string;
   @IsOptional() @IsBoolean() kiosk?: boolean;
   @IsOptional() @IsBoolean() direct?: boolean;
+  /** false: QR menüde ürün önerisi gösterilmez. Gönderilmezse kayıtlı değer kalır. */
+  @IsOptional() @IsBoolean() suggestions?: boolean;
   /** qr2: siparişte misafir adı zorunlu. */
   @IsOptional() @IsBoolean() requireName?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(200, { each: true }) slides?: string[];
@@ -184,6 +186,8 @@ export class RequestDto extends GuestDto {
   @IsString() @MaxLength(64) ticketToken!: string;
   /** qr2: misafirin adı (yalnız ad; telefon alınmaz). */
   @IsOptional() @IsString() @MaxLength(40) guestName?: string;
+  /** Yalnız kiosk: müşterinin girdiği işaretçi ya da masa numarası. */
+  @IsOptional() @IsString() @MaxLength(40) callNumber?: string;
 }
 export class FeedbackDto extends GuestDto {
   @IsOptional() @IsInt() @Min(1) @Max(5) stars?: number;
