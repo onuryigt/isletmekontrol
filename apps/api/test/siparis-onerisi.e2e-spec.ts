@@ -64,6 +64,25 @@ describe('sipariş önerisi: tüketim ve seviye', () => {
     expect(await suggestion(id)).toBeUndefined();
   });
 
+  it('seviye sayıları şubenin kendi seviyesini görür', async () => {
+    const id = await product('Kase', {});
+    await entry(id, 50, 40);
+    const own = (criticalLevel: number | null, maxLevel: number | null) => api().put(`/stock/products/${id}/branch-levels`).send({ levels: [{ branchId: A.branchId, criticalLevel, maxLevel }] }).expect(200);
+    const counts = async () => {
+      const b = (await api().get('/purchasing/suggestions').query({ warehouseId: depo, coverDays: 7 }).expect(200)).body;
+      return { products: b.levelProductCount, tracked: b.levelTrackedCount, missing: b.levelMissingCount };
+    };
+    const start = await counts();
+    expect(start.missing).toBeGreaterThan(0);
+    await own(80, 200);
+    expect(await counts()).toEqual({ products: start.products, tracked: start.tracked + 1, missing: start.missing - 1 });
+    // 0: bu şubede izlenmez; seviyesi eksik de sayılmaz.
+    await own(0, 0);
+    expect(await counts()).toEqual({ products: start.products, tracked: start.tracked, missing: start.missing - 1 });
+    await own(null, null);
+    expect(await counts()).toEqual(start);
+  });
+
   it('azami seviye aylarca yetecek miktar istiyorsa kaç gün yeteceği yazılır', async () => {
     const id = await product('Bardak 8 oz', { criticalLevel: 300, maxLevel: 4_000 });
     await entry(id, 404, 40);

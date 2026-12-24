@@ -80,7 +80,7 @@ describe('stok biriminin değişmesi ve reçeteler', () => {
   });
 
   it('gelmeyen seviye, koli ve fiyat yeni birime çevrilir; şube seviyesi de; gelen değer olduğu gibi yazılır', async () => {
-    const levels = { criticalLevel: 5_000, maxLevel: 20_000, listPrice: 30 };
+    const levels = { criticalLevel: 5_000, maxLevel: 20_000, listPrice: 30, branchPrice: 45 };
     const seed = async (name: string) => {
       const id = await card(name, 'g');
       await api().patch(`/stock/products/${id}`).send({ ...levels, requestPackQuantity: 2_500 }).expect(200);
@@ -88,17 +88,17 @@ describe('stok biriminin değişmesi ve reçeteler', () => {
       return id;
     };
     const read = async (id: string) => {
-      const { rows } = await k.db.query(`SELECT p.critical_level::float8 AS critical, p.max_level::float8 AS max, p.list_price AS price, p.request_pack_quantity::float8 AS pack, b.critical_level::float8 AS "branchCritical", b.max_level::float8 AS "branchMax"
+      const { rows } = await k.db.query(`SELECT p.critical_level::float8 AS critical, p.max_level::float8 AS max, p.list_price AS price, p.branch_price::float8 AS "ownPrice", p.request_pack_quantity::float8 AS pack, b.critical_level::float8 AS "branchCritical", b.max_level::float8 AS "branchMax"
         FROM stock_products p JOIN stock_branch_levels b ON b.product_id = p.id WHERE p.id = $1`, [id]);
       return rows[0];
     };
-    const inKg = { critical: 5, max: 20, price: 30_000, pack: 2.5, branchCritical: 1.5, branchMax: null };
+    const inKg = { critical: 5, max: 20, price: 30_000, ownPrice: 45_000, pack: 2.5, branchCritical: 1.5, branchMax: null };
     const pirinc = await seed('Pirinç');
     await toUnit(pirinc, 'kg');
     expect(await read(pirinc)).toEqual(inKg);
     // Geri dönünce aynı sayılar.
     await toUnit(pirinc, 'g');
-    expect(await read(pirinc)).toEqual({ critical: 5_000, max: 20_000, price: 30, pack: 2_500, branchCritical: 1_500, branchMax: null });
+    expect(await read(pirinc)).toEqual({ critical: 5_000, max: 20_000, price: 30, ownPrice: 45, pack: 2_500, branchCritical: 1_500, branchMax: null });
 
     const bulgur = await seed('Bulgur');
     expect((await api().post('/stock/products/import').send({ businessId: A.businessId, dryRun: false, rows: [{ name: 'Bulgur', unit: 'kg', maxLevel: 25 }] }).expect(200)).body.summary).toMatchObject({ update: 1, error: 0 });
@@ -109,14 +109,16 @@ describe('stok biriminin değişmesi ve reçeteler', () => {
     await api().patch(`/stock/products/${nohut}`).send({ unitId: unit.kg, criticalLevel: 21 }).expect(400);
     await api().patch(`/stock/products/${nohut}`).send({ unitId: unit.kg, criticalLevel: 4, maxLevel: 8, listPrice: 45_000 }).expect(200);
     expect(await read(nohut)).toEqual({ ...inKg, critical: 4, max: 8, price: 45_000 });
+    await api().patch(`/stock/products/${nohut}`).send({ unitId: unit.g, branchPrice: 60 }).expect(200);
+    expect(await read(nohut)).toMatchObject({ price: 45, ownPrice: 60, critical: 4_000 });
 
-    // Kuruşa oturmayan fiyat yanlış yazılmaz, boşalır; 0'a yuvarlanan seviye izlemeyi kapatmaz.
+    // Kuruşa oturmayan liste fiyatı yanlış yazılmaz, boşalır; kesirli tutulan şube fiyatı korunur. 0'a yuvarlanan seviye izlemeyi kapatmaz.
     const kimyon = await card('Kimyon', 'kg');
-    await api().patch(`/stock/products/${kimyon}`).send({ listPrice: 250 }).expect(200);
+    await api().patch(`/stock/products/${kimyon}`).send({ listPrice: 250, branchPrice: 260 }).expect(200);
     await toUnit(kimyon, 'g');
     await api().patch(`/stock/products/${kimyon}`).send({ criticalLevel: 0.03 }).expect(200);
     await toUnit(kimyon, 'kg');
-    expect((await api().get('/stock/products').query({ businessId: A.businessId, q: 'Kimyon' }).expect(200)).body.items[0]).toMatchObject({ listPrice: null, criticalLevel: 0.0001 });
+    expect((await api().get('/stock/products').query({ businessId: A.businessId, q: 'Kimyon' }).expect(200)).body.items[0]).toMatchObject({ listPrice: null, branchPrice: 260, criticalLevel: 0.0001 });
   });
 
   it('başka aileye geçen birimde satır olduğu gibi kalır', async () => {
