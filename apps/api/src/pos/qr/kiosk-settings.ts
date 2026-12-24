@@ -24,7 +24,7 @@ export async function readKiosk(tx: Tx, s: BranchScope) {
   return {
     outOfService: kiosk.outOfService ?? false, idleSeconds: kiosk.idleSeconds ?? null,
     callNumber: kiosk.callNumber ?? 'OFF', callNumberKind: kiosk.callNumberKind ?? 'MARKER',
-    memberLogin: kiosk.memberLogin ?? 'OFF',
+    memberLogin: kiosk.memberLogin ?? 'OFF', memberSpend: kiosk.memberSpend ?? true,
     suggestions: kiosk.suggestions ?? true, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
     categoryIds: (kiosk.categoryIds ?? []).filter((id) => categories.has(id)),
     home: (kiosk.home ?? []).filter((h) => (h.kind === 'CATEGORY' ? categories : items).has(h.id)),
@@ -104,8 +104,11 @@ export function kioskOrder(kiosk: KioskSettings, cats: readonly VisibilityCatego
 }
 
 /** Kioskta açık olan üye girişi yolları; hiçbiri yoksa undefined. */
-export function memberLoginOf(kiosk: KioskSettings) {
-  return kiosk.memberLogin === 'CARD' ? { card: true } : undefined;
+export function memberLoginOf(kiosk: KioskSettings, smsEnabled: boolean) {
+  const mode = kiosk.memberLogin ?? 'OFF';
+  const card = mode === 'CARD' || mode === 'BOTH', sms = smsEnabled && (mode === 'SMS' || mode === 'BOTH');
+  // Harcama telefonla doğrulanan üyeye açıktır; SMS yoksa kioskta harcama da yoktur.
+  return card || sms ? { card, sms, spend: sms && kiosk.memberSpend !== false } : undefined;
 }
 
 /** Kiosk ekranına giden ayar; hiçbiri doldurulmamışsa undefined (yanıt bugünküyle aynı kalır). */

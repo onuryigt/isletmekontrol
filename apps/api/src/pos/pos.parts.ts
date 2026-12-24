@@ -195,7 +195,7 @@ import { QrMenuAdminController } from './qr/menu-admin.controller';
 // Kioska özel ayarlar (panel).
 import { KioskSettingsController } from './qr/kiosk-settings.controller';
 (POS_CONTROLLERS as unknown[]).push(KioskSettingsController);
-// Kioskta üye girişi (kart kodu).
+// Kioskta üye girişi (kart kodu, SMS kodu).
 import { KioskMembersController } from './qr/kiosk-members.controller';
 import { KioskMembersService } from './qr/kiosk-members.service';
 (POS_CONTROLLERS as unknown[]).push(KioskMembersController);

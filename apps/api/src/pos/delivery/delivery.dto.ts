@@ -218,6 +218,10 @@ export class RequestDto extends GuestDto {
   @IsOptional() @IsString() @MaxLength(40) callNumber?: string;
   /** Yalnız kiosk: sipariş bu oturumda tanınan üyeye yazılır. */
   @IsOptional() @IsBoolean() member?: boolean;
+  /** Yalnız kiosk: siparişte puanla (damga, üye indirimi) karşılanacak tutar, kuruş. */
+  @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) loyaltyAmount?: number;
+  /** Ürün puanında ödül alınacak kalemin sepetteki sırası (0'dan başlar). */
+  @IsOptional() @IsInt() @Min(0) @Max(39) loyaltyLine?: number;
 }
 export class FeedbackDto extends GuestDto {
   @IsOptional() @IsInt() @Min(1) @Max(5) stars?: number;

@@ -519,6 +519,30 @@ export class PosTicketsService {
     return { ...ticketView(await this.load(tx, ctx, id)), lineIds, ...droppedNotesOf({ lines }) };
   }
 
+  /**
+   * Kiosk: telefonuyla doğrulanan üye, aynı işlemde yazılan siparişini puanıyla öder. Kasadaki ödemeyle
+   * aynı yoldan geçer; cihaz yetkisi ve kira aranmaz. Tekrarı siparişin istek kimliği önler.
+   */
+  async payByMember(tx: Tx, ctx: StaffCtx, id: string, memberId: string, pay: Pick<TicketCommandDto, 'paymentMethodId' | 'mode' | 'amount' | 'lines'>) {
+    await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
+    const t = await this.load(tx, ctx, id);
+    if (t.status !== 'OPEN') throw closedError(t);
+    const cfg = await this.settingsFor(tx, ctx);
+    const live = t.lines.filter((l) => !l.removedAt);
+    const dto: TicketCommandDto = { ...pay, type: 'PAY', version: t.version, clientOpId: randomUUID() };
+    const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
+    if (!holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
+    const payload = await runPayment({
+      tx, ctx, t, dto, now: new Date(), settings: cfg.settings, live, top: live.filter((l) => !l.parentLineId), ticketData, effects: { menu: false, floor: false, others: [] },
+      approver: null, event: { amount: null, approvalId: null }, host: this.host, role: cfg.role, terminal: this.terminal, notifications: this.notifications, after: emptyAfter(), proof: { kioskMemberId: memberId },
+    });
+    const { version } = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: 'PAY', payload });
+    await runKitchenHook({ tx, ctx, ticketId: id, type: 'PAY', payload, before: { tableId: t.tableId, tableName: null, status: t.status, number: t.number } });
+    onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version }));
+    const view = ticketView(await this.load(tx, ctx, id));
+    return { points: -Number(payload.points ?? 0), remaining: view.remaining };
+  }
+
   /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
   async finishDelivery(tx: Tx, ctx: StaffCtx, id: string, action: string, reason: string, approver: MemberAccess | null, collection?: { channel: string; amount: number }) {
     await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;

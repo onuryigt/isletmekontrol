@@ -1,30 +1,40 @@
 /**
- * Kioskta üye girişi (simpra-musteri-baglanti-18).
+ * Kioskta üye girişi (simpra-satis-112, simpra-musteri-baglanti-18).
  *
- * Üye kart kodunu okutarak tanınır. Giriş kiosk oturumuna bağlıdır, kısa sürer
- * ve tek siparişte kullanılır. Kasada kimse bakmadığı için kart kodu yalnız
- * kazandırır. Kazanım burada yazılmaz: sipariş adisyona üyeyle düşer, puanı
- * adisyon ödenince satış kancası bir kez yazar.
+ * Üye, kart kodunu okutarak ya da telefonuna gelen kodla tanınır. Giriş kiosk
+ * oturumuna bağlıdır, kısa sürer ve tek siparişte kullanılır. Kasada kimse
+ * bakmadığı için kart kodu yalnız kazandırır; puan harcamak SMS kodu ister.
+ * Kazanım burada yazılmaz: sipariş adisyona üyeyle düşer, puanı adisyon
+ * ödenince satış kancası bir kez yazar.
  */
-import { ConflictException, HttpException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, NotFoundException } from '@nestjs/common';
 import type { LoyaltyMember, PosKioskMember } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
+import { lockRow } from '../../db/row-lock';
 import { expiresAt } from '../../loyalty/loyalty';
-import { type BranchedProgram, pooled } from '../../loyalty/loyalty-pool';
-import { normalizeMemberCode } from '../../sales/customer-ref';
+import { type BranchedProgram, holdProgram, pooled } from '../../loyalty/loyalty-pool';
+import { codeHash, codeMatches, newPhoneCode, PHONE_WINDOWS, RESEND_COOLDOWN_SECONDS, windowWait } from '../../phone/phone-code';
+import { normalizeMemberCode, phoneRefHash } from '../../sales/customer-ref';
 import { tmsg } from '../../i18n/msg';
-import { memberOfRef } from '../loyalty-pay';
-import type { TerminalCtx } from '../pos-auth.service';
-import { maskCustomer, shortName } from '../tickets.service';
+import { activeProgram, expireBalance, loyaltyQuote, memberOfRef } from '../loyalty-pay';
+import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
+import { maskCustomer, type PosTicketsService, shortName } from '../tickets.service';
+import type { KioskSettings } from './kiosk-settings.dto';
+import type { RequestDto } from '../delivery/delivery.dto';
 
+export const MAX_CODE_ATTEMPTS = 5;
+export const CODE_TTL_MS = 5 * 60_000;
 /** Tanınan üye bu kadar süre içinde sipariş vermeli (kiosk oturum anahtarının ömrü kadar). */
 export const LOGIN_TTL_MS = 15 * 60_000;
 /** Bir kioskta 15 dakikada en çok bu kadar tanınmayan kart kodu. */
 export const CARD_MISSES = 10;
 const CARD_WINDOW_MS = 15 * 60_000;
+/** Bir kiosktan saatte en çok bu kadar SMS kodu istenir. */
+export const TERMINAL_CODES_PER_HOUR = 20;
 const KEEP_MS = 2 * 86_400_000;
 
+const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 const conflict = (code: string, message: string, extra: object = {}) => new ConflictException({ statusCode: 409, code, message, ...extra });
 const tooMany = (code: string, message: string, retryAfterSec: number) => new HttpException({ statusCode: 429, code, message, retryAfterSec }, 429);
 
@@ -61,6 +71,53 @@ export async function loginByCard(tx: Tx, s: KioskSession, raw: string): Promise
   return member ?? new NotFoundException({ statusCode: 404, code: 'POS_KIOSK_MEMBER_NOT_FOUND', message: 'Bu kart koduyla üye bulunamadı.' });
 }
 
+/** SMS kodu hazırlar. Kayıtlı olmayan numara da aynı sınırlara ve yanıta uğrar; kod yalnız üyeye üretilir. */
+export async function prepareCode(tx: Tx, s: KioskSession, phone: string) {
+  const now = new Date();
+  await takeTurn(tx, s.term, now);
+  const hourAgo = new Date(now.getTime() - 3_600_000);
+  const phoneHash = phoneRefHash(phone);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-kiosk-phone:' + s.term.accountId + ':' + phoneHash},0))`;
+  const byKiosk = await tx.posKioskMember.findMany({ where: { terminalId: s.term.terminalId, method: 'SMS', createdAt: { gt: hourAgo } }, select: { createdAt: true } });
+  const byPhone = await tx.posKioskMember.findMany({ where: { accountId: s.term.accountId, phoneHash, createdAt: { gt: new Date(now.getTime() - 86_400_000) } }, select: { createdAt: true } });
+  const wait = Math.max(
+    windowWait(byKiosk.map((r) => r.createdAt), now, [{ limit: TERMINAL_CODES_PER_HOUR, ms: 3_600_000 }]),
+    windowWait(byPhone.map((r) => r.createdAt), now, PHONE_WINDOWS, RESEND_COOLDOWN_SECONDS),
+  );
+  if (wait > RESEND_COOLDOWN_SECONDS) throw tooMany('CODE_LIMIT', tmsg('Çok fazla kod istendi. {dakika} dakika sonra yeniden deneyin.', { dakika: Math.ceil(wait / 60) }), wait);
+  if (wait > 0) throw tooMany('CODE_COOLDOWN', tmsg('Yeni kod için {saniye} saniye bekleyin.', { saniye: wait }), wait);
+  const member = await memberOfRef(tx, s.term.businessId, 'p:' + phoneHash);
+  const row = await tx.posKioskMember.create({ data: {
+    ...scopeOf(s), method: 'SMS', memberId: member?.id ?? null, phoneHash, createdAt: now, expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+  } });
+  if (!member) return null;
+  const code = newPhoneCode();
+  await tx.posKioskMember.update({ where: { id: row.id }, data: { codeHash: codeHash(row.id, code) } });
+  return { id: row.id, code };
+}
+
+/** SMS kodunu dener. Yanlış deneme sayılsın diye hata fırlatılmaz, döndürülür. */
+export async function loginByCode(tx: Tx, s: KioskSession, raw: string): Promise<LoyaltyMember | Error> {
+  const expired = () => bad('CODE_EXPIRED', 'Kodun süresi doldu ya da kod istenmedi. Yeni kod gönderin.');
+  const last = await tx.posKioskMember.findFirst({ where: { ...scopeOf(s), method: 'SMS', usedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+  if (!last) return expired();
+  await lockRow(tx, 'pos_kiosk_members', last.id);
+  const row = await tx.posKioskMember.findUnique({ where: { id: last.id } });
+  const now = new Date();
+  if (!row || row.usedAt || row.expiresAt <= now) return expired();
+  if (row.attempts >= MAX_CODE_ATTEMPTS) return bad('CODE_LOCKED', 'Çok fazla yanlış deneme. Yeni kod gönderin.');
+  const digits = raw.replace(/\D/g, '');
+  if (!row.codeHash || !/^\d{6}$/.test(digits) || !codeMatches(row.id, digits, row.codeHash)) {
+    await tx.posKioskMember.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
+    return bad('WRONG_CODE', 'Kod yanlış.', { attemptsLeft: MAX_CODE_ATTEMPTS - row.attempts - 1 });
+  }
+  const member = await memberOfRef(tx, s.term.businessId, 'p:' + row.phoneHash);
+  if (!member || member.id !== row.memberId) return expired();
+  // Yanıtı kaybolan doğrulama aynı kodla yinelenebilir; süre ilk doğrulamadan sayılır.
+  if (!row.verifiedAt) await tx.posKioskMember.update({ where: { id: row.id }, data: { verifiedAt: now, expiresAt: new Date(now.getTime() + LOGIN_TTL_MS) } });
+  return member;
+}
+
 export type KioskLogin = { row: PosKioskMember; member: LoyaltyMember; ref: string; label: string };
 
 /** Oturumda en son tanınan üye. Siparişte satır kilitlenir ve bir kez harcanır (`useLogin`). */
@@ -89,6 +146,73 @@ export async function loginView(tx: Tx, member: LoyaltyMember, program: Branched
     program: { type: program.type, name: program.name, stampThreshold: program.stampThreshold, stampReward: program.stampReward, discountRateBp: program.discountRateBp },
     canSpend: spend && method === 'SMS' && !member.frozenAt, expiresInSeconds: LOGIN_TTL_MS / 1000,
   };
+}
+
+/** Harcama neden yapılamaz: ekran bu koda göre konuşur. */
+export type SpendReason = 'SPEND_OFF' | 'SMS_REQUIRED' | 'FROZEN' | 'NO_METHOD' | 'NOT_ENOUGH' | 'FREQUENCY' | 'NOT_AVAILABLE';
+type Order = { id: string; lineIds: string[] };
+type Offer = { reason: SpendReason } | { reason: null; memberId: string; methodId: string; amount: number; exact: boolean; lineId?: string; rewards?: { line: number; name: string; amount: number; points: number }[] };
+
+/** Yazılmış (ya da deneme olarak yazılıp geri alınacak) siparişte üyenin kullanabileceği en yüksek tutar. */
+async function offer(tx: Tx, ctx: StaffCtx, order: Order, login: KioskLogin, kiosk: KioskSettings, dto: RequestDto): Promise<Offer> {
+  if (kiosk.memberSpend === false) return { reason: 'SPEND_OFF' };
+  if (login.row.method !== 'SMS') return { reason: 'SMS_REQUIRED' };
+  const method = await tx.posPaymentMethod.findFirst({ where: { businessId: ctx.businessId, kind: 'LOYALTY', archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true } });
+  if (!method) return { reason: 'NO_METHOD' };
+  // Ödemenin kendisiyle aynı kilitler: iki kiosk ya da kasa aynı bakiyeyi iki kez kullanamaz.
+  await holdProgram(tx, ctx.accountId, ctx.businessId);
+  await tx.$queryRaw`SELECT id FROM loyalty_members WHERE account_id = ${ctx.accountId}::uuid AND id = ${login.member.id}::uuid FOR UPDATE`;
+  const member = await memberOfRef(tx, ctx.businessId, login.ref);
+  if (!member || member.id !== login.member.id) return { reason: 'NOT_AVAILABLE' };
+  if (member.frozenAt) return { reason: 'FROZEN' };
+  const program = await activeProgram(tx, ctx.businessId, ctx.branchId);
+  if (program) await expireBalance(tx, program, member);
+  const q = await loyaltyQuote(tx, ctx, order.id);
+  if (!q.canPay || !q.program || !q.member) return { reason: 'NOT_ENOUGH' };
+  if (q.rewards) {
+    // Ürün puanı: ödül bir kalemin bir adedidir. Sıra sepetin sırasıdır (aynı anda yazılan satırların sırası belirsizdir).
+    const balance = q.member.balance;
+    const rewards = q.rewards.filter((r) => r.cost <= balance && order.lineIds.includes(r.lineId))
+      .map((r) => ({ line: order.lineIds.indexOf(r.lineId), name: r.name, amount: r.amount, points: r.cost }))
+      .sort((x, y) => x.line - y.line);
+    const lineId = dto.loyaltyLine === undefined ? undefined : order.lineIds[dto.loyaltyLine];
+    const picked = dto.loyaltyLine === undefined ? rewards[0] : rewards.find((r) => order.lineIds[r.line] === lineId);
+    if (!picked) return { reason: 'NOT_ENOUGH' };
+    return { reason: null, memberId: member.id, methodId: method.id, amount: picked.amount, exact: true, lineId: order.lineIds[picked.line], rewards };
+  }
+  return q.suggestedAmount > 0 ? { reason: null, memberId: member.id, methodId: method.id, amount: q.suggestedAmount, exact: q.program.type !== 'POINTS' } : { reason: 'NOT_ENOUGH' };
+}
+
+const spendOn = (tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, o: Extract<Offer, { reason: null }>, amount: number) =>
+  tickets.payByMember(tx, ctx, order.id, o.memberId, { paymentMethodId: o.methodId, ...(o.lineId ? { mode: 'ITEMS', lines: [{ lineId: o.lineId, quantity: 1 }] } : { mode: 'AMOUNT', amount }) });
+
+/** Hesap: harcama gerçekten denenir (çağıran işlemi geri alır), yanıttaki sayı siparişteki sayıdır. */
+export async function quoteSpend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, login: KioskLogin, kiosk: KioskSettings, dto: RequestDto) {
+  const o = await offer(tx, ctx, order, login, kiosk, dto);
+  if (o.reason) return { canSpend: false as const, reason: o.reason };
+  const amount = o.exact ? o.amount : Math.min(dto.loyaltyAmount ?? o.amount, o.amount);
+  try {
+    const paid = await spendOn(tx, ctx, tickets, order, o, amount);
+    return { canSpend: true as const, reason: null, amount, maxAmount: o.amount, exact: o.exact, points: paid.points, remaining: paid.remaining, ...(o.rewards ? { rewards: o.rewards } : {}) };
+  } catch (e) {
+    if (!(e instanceof HttpException) || e.getStatus() >= 500) throw e;
+    const code = (e.getResponse() as { code?: string }).code;
+    return { canSpend: false as const, reason: code === 'LOYALTY_FREQUENCY' ? 'FREQUENCY' as const : 'NOT_AVAILABLE' as const };
+  }
+}
+
+/** Sipariş: üyenin ekranda gördüğü tutar geçerli değilse sipariş de yazılmaz, hesap yenilenir. */
+export async function spend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, login: KioskLogin, kiosk: KioskSettings, dto: RequestDto, amount: number) {
+  const changed = (extra: object = {}) => conflict('POS_KIOSK_LOYALTY_CHANGED', 'Kullanılabilir puan ya da tutar değişti. Hesabı yenileyin.', extra);
+  const o = await offer(tx, ctx, order, login, kiosk, dto);
+  if (o.reason) throw changed({ reason: o.reason });
+  if (o.exact ? amount !== o.amount : amount > o.amount) throw changed({ maxAmount: o.amount });
+  try {
+    await spendOn(tx, ctx, tickets, order, o, amount);
+  } catch (e) {
+    if (e instanceof HttpException && e.getStatus() < 500) throw changed({ reason: 'NOT_AVAILABLE' });
+    throw e;
+  }
 }
 
 /** Siparişin üye özeti: ilk yanıtta da yinelemede de kayıttan okunur. */
