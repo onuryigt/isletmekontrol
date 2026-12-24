@@ -26,6 +26,7 @@ import { assertStockPeriodsOpen } from '../accounting/period-lock';
 import { tmsg } from '../i18n/msg';
 import { lockProducts } from './stock-locks';
 import { criticalStockNotice } from './stock-notices';
+import { enqueueStockEvents } from '../api-access/webhook-events';
 import type { Lang } from '../i18n/dictionary';
 
 export interface MovementInput {
@@ -218,6 +219,7 @@ export class StockLedger {
       }
     }
     await this.notifyCritical(tx, actor.accountId, crossings);
+    await enqueueStockEvents(tx, actor.accountId, posted.flatMap((m) => (m ? [m.id] : [])));
     return { movements: posted, crossings };
   }
 

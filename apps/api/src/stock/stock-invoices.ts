@@ -9,7 +9,8 @@
  * hareketi yazmaz; karşı tarafı şube olan belge (depo transferinin
  * belgeleri) stoğu transferin kendisi yönettiği için hiçbir şey yazmaz.
  * Stok modülü kapalıysa etki yoktur (sonradan açılınca geriye dönük
- * yazılmaz).
+ * yazılmaz). Satırları siparişlere bağlanan faturada, teslimle giren miktar
+ * ikinci kez girmez (`purchasing/order-line-links.ts`).
  */
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -18,7 +19,8 @@ import type { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import type { AppliedEffect, EffectInvoice } from '../finance/invoice-effects';
 import { isModuleEnabled } from '../modules/module-state';
-import { convertQuantity, dec, roundCost, ZERO } from './stock';
+import { notStockedByLine, planStocked } from '../purchasing/order-line-links';
+import { convertQuantity, dec, roundCost, roundQty, ZERO } from './stock';
 import { unitsFor, unitMap } from './stock-common';
 import { StockEntriesService } from './stock-entries.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
@@ -71,6 +73,7 @@ export class StockInvoiceEffect {
           };
       }
     }
+    const byReceipt = inv.isReturn ? new Map<string, never>() : await this.settleLinks(tx, inv.id);
     const warehouse = await this.warehouseOf(tx, inv);
     if (!warehouse) return null;
     const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
@@ -80,13 +83,15 @@ export class StockInvoiceEffect {
       .filter((l) => l.stockProductId && unitOf.has(l.stockProductId))
       .map((l) => ({
         productId: l.stockProductId!,
-        quantity: l.quantity,
+        // Siparişe bağlı ve teslimle stoğa girmiş miktar düşülür.
+        quantity: byReceipt.has(l.id) ? Number(roundQty(dec(l.quantity).sub(byReceipt.get(l.id)!))) : l.quantity,
         unitId: l.stockUnitId ?? unitOf.get(l.stockProductId!)!,
         // Birim fiyat: iskontolar düşülmüş KDV hariç matrah / miktar. Kuruşa
         // yuvarlanmaz: gramla yazılan kalemin maliyeti 0 olurdu.
         unitPrice: l.quantity > 0 ? roundCost(dec(l.base).div(l.quantity)) : ZERO,
-      }));
-    if (!lines.length) return null;
+      }))
+      .filter((l) => l.quantity > 0);
+    if (!lines.length) return byReceipt.size ? { key: 'STOCK', text: 'Kalemler bağlı siparişlerin teslim alımıyla stoğa girmişti; ikinci kez girilmedi.', meta: { orderLinesLinked: byReceipt.size } } : null;
     if (!inv.isReturn) {
       const entry = await this.entries.createIn(tx, who, {
         warehouse,
@@ -121,8 +126,22 @@ export class StockInvoiceEffect {
     return { key: 'STOCK', text: `${lines.length} kalem ${warehouse.name} deposundan iade olarak düşüldü.`, meta: { warehouseId: warehouse.id, lines: lines.length } };
   }
 
+  /** Sipariş bağlarının stok payını yazar; dönen: satır başına teslimle girmiş (ya da girecek) miktar. */
+  private async settleLinks(tx: Tx, invoiceId: string) {
+    const links = await tx.purchaseInvoiceLineLink.findMany({ where: { invoiceId }, orderBy: { id: 'asc' } });
+    await lockRows(tx, 'purchase_orders', links.map((l) => l.orderId));
+    const stocked = await planStocked(tx, invoiceId, links);
+    for (const [id, q] of stocked) await tx.purchaseInvoiceLineLink.update({ where: { id }, data: { stockedQuantity: q } });
+    return notStockedByLine(links, stocked);
+  }
+
   async onReverted(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect | null> {
     if (inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER') return null;
+    const links = await tx.purchaseInvoiceLineLink.findMany({ where: { invoiceId: inv.id, stockedQuantity: { gt: 0 } }, select: { orderId: true } });
+    if (links.length) {
+      await lockRows(tx, 'purchase_orders', links.map((l) => l.orderId));
+      await tx.purchaseInvoiceLineLink.updateMany({ where: { invoiceId: inv.id }, data: { stockedQuantity: 0 } });
+    }
     const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
     const entry = await tx.stockEntry.findFirst({ where: { invoiceId: inv.id, status: 'ACTIVE' }, select: { id: true } });
     if (entry) {

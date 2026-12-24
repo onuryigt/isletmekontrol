@@ -14,15 +14,20 @@
  * değişmez; onun yolu "Excel ile fiyat"tır.
  */
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { translateText } from '../i18n/dictionary';
+import { type Lang, requestLanguage } from '../i18n/language';
+import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
-import { cleanBarcodes, priceCellToKurus, taxCellToBp } from './catalog-extras';
+import { cleanBarcodes, I18nError, type I18nNames, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
 import { ProductImportDto, ProductImportRowDto } from './catalog-import.dto';
+import { noteNewItems } from './menu-changes';
 import { categoryPath, MAX_CATEGORY_DEPTH, PATH_SEPARATOR } from './menu-tree';
 
 const PERM = 'POS_MANAGE';
@@ -80,6 +85,8 @@ export interface PlannedItem {
   saleUnit: 'PIECE' | 'KG' | 'LODGING';
   /** Menü açıklaması (QR menü ve kiosk); boşsa yazılmaz. */
   description: string | null;
+  nameI18n: I18nNames | null;
+  descriptionI18n: I18nNames | null;
   /** `id:<kimlik>` (var olan) ya da `new:…` (oluşturulacak). */
   categoryKey: string;
 }
@@ -125,6 +132,14 @@ export function unitOf(v: string | null | undefined): 'PIECE' | 'KG' | 'LODGING'
   return null;
 }
 
+/** Diğer dillerdeki metin; hatalıysa hangi dilde olduğunu da söyleyen `I18nError`. */
+function rowTexts(v: Record<string, unknown> | null | undefined, max: number, tooLong: (max: number, lang: string) => string) {
+  const long = Object.entries(v ?? {}).find(([, x]) => typeof x === 'string' && x.trim().length > max);
+  const texts = normalizeI18n(v, Infinity);
+  if (long) throw new I18nError(tooLong(max, long[0]));
+  return texts;
+}
+
 /** Ek barkod hücresi: virgül, noktalı virgül ya da boşlukla ayrılmış liste. */
 export const splitBarcodes = (v: string | null | undefined) => cleanBarcodes((v ?? '').split(/[,;\s]+/));
 
@@ -132,7 +147,7 @@ export const splitBarcodes = (v: string | null | undefined) => cleanBarcodes((v 
  * Satırları denetler ve yazılacakları çıkarır (veritabanına dokunmaz).
  * Hatalı satır yazılmaz; diğer satırları engellemez.
  */
-export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): ImportPlan {
+export function planImport(rows: ProductImportRowDto[], ctx: PlanContext, lang: Lang = 'tr'): ImportPlan {
   const open = ctx.categories.filter((c) => !c.archived);
   const roots = new Map<string, PlanCategory>();
   for (const c of open) if (!c.parentId && !roots.has(foldName(c.name))) roots.set(foldName(c.name), c);
@@ -332,11 +347,21 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       continue;
     }
 
+    let nameI18n: I18nNames | null, descriptionI18n: I18nNames | null;
+    try {
+      nameI18n = rowTexts(r.nameI18n, 120, (max, lang) => tmsg('Diğer dildeki ürün adı en çok {max} karakter olabilir ({lang}).', { max, lang }));
+      descriptionI18n = rowTexts(r.descriptionI18n, DESCRIPTION_MAX, (max, lang) => tmsg('Diğer dildeki açıklama en çok {max} karakter olabilir ({lang}).', { max, lang }));
+    } catch (e) {
+      if (!(e instanceof I18nError)) throw e;
+      fail(translateText(lang, e.message));
+      continue;
+    }
+
     out.status = 'create';
     seenKeys.set(productKey, r.row);
     if (code) seenCodes.set(foldName(code), r.row);
     for (const b of all) seenBarcodes.set(b, r.row);
-    items.push({ row: r.row, name, code, barcode, extraBarcodes: extras, productKey, price, taxRateBp: out.taxRateBp, saleUnit: unit, description, categoryKey });
+    items.push({ row: r.row, name, code, barcode, extraBarcodes: extras, productKey, price, taxRateBp: out.taxRateBp, saleUnit: unit, description, nameI18n, descriptionI18n, categoryKey });
   }
 
   // Yalnız yazılacak ürünlerin gerektirdiği kategoriler oluşturulur.
@@ -367,8 +392,9 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
 export class PosCatalogImportService {
   constructor(private readonly db: PrismaService) {}
 
-  importProducts(access: Access, dto: ProductImportDto) {
+  async importProducts(access: Access, dto: ProductImportDto) {
     if (!access.coversBusiness(PERM, dto.businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const b = await tx.business.findUnique({ where: { id: dto.businessId }, select: { archivedAt: true } });
       if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
@@ -376,7 +402,7 @@ export class PosCatalogImportService {
         // Aynı işletmeye eşzamanlı iki içe aktarma aynı ürünü iki kez açmasın.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-product-import:' + dto.businessId}, 0))`;
       }
-      const plan = planImport(dto.rows, await this.context(tx, dto.businessId));
+      const plan = planImport(dto.rows, await this.context(tx, dto.businessId), lang);
       const out = { summary: plan.summary, rows: plan.rows, newCategories: plan.newCategories.map((c) => ({ name: c.name, parent: c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey)?.name ?? null : null })) };
       if (dto.dryRun) return { ...out, created: 0, categoriesCreated: 0 };
       const created = await this.apply(tx, access, dto.businessId, plan);
@@ -449,11 +475,14 @@ export class PosCatalogImportService {
         taxRateBp: i.taxRateBp,
         saleUnit: i.saleUnit,
         description: i.description,
+        nameI18n: i.nameI18n ?? Prisma.DbNull,
+        descriptionI18n: i.descriptionI18n ?? Prisma.DbNull,
         sortOrder,
         updatedByName: who,
       };
     });
     if (items.length) await tx.posMenuItem.createMany({ data: items });
+    await noteNewItems(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name: who }, items.map((i) => i.id));
     const extra = plan.items.flatMap((i, n) => i.extraBarcodes.map((barcode) => ({ accountId: access.accountId, businessId, itemId: items[n].id, barcode })));
     if (extra.length) {
       // Arşivdeki ürünün ek barkodu yeni ürüne geçer (ürün formundaki davranış).

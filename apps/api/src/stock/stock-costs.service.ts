@@ -555,15 +555,15 @@ export class StockCostsService {
       const keys = [...new Set(lines.map((l) => l.recipe.productKey).filter((k): k is string => !!k))];
       const since = new Date(Date.now() - 90 * 86_400_000);
       const sold = keys.length
-        ? await tx.$queryRaw<{ key: string; qty: Prisma.Decimal }[]>(Prisma.sql`
-            SELECT si."product_key" AS key, SUM(si."quantity") AS qty FROM "sale_items" si JOIN "sales" s ON s."id" = si."sale_id"
+        ? await tx.$queryRaw<{ key: string; qty: Prisma.Decimal; portions: Prisma.Decimal }[]>(Prisma.sql`
+            SELECT si."product_key" AS key, SUM(si."quantity") AS qty, SUM(si."quantity" * COALESCE(si."portion_milli", 1000) / 1000) AS portions FROM "sale_items" si JOIN "sales" s ON s."id" = si."sale_id"
             WHERE s."business_id" = ${p.businessId}::uuid AND s."sold_at" >= ${since} AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
               AND si."product_key" IN (${Prisma.join(keys)})
             GROUP BY si."product_key"`)
         : [];
-      const soldOf = new Map(sold.map((s) => [s.key, Number(s.qty)]));
+      const soldOf = new Map(sold.map((s) => [s.key, { quantity: Number(s.qty), portions: Number(s.portions) }]));
       const usage = lines.map((l) => {
-        const qty = l.recipe.productKey ? (soldOf.get(l.recipe.productKey) ?? 0) : 0;
+        const { quantity, portions } = (l.recipe.productKey ? soldOf.get(l.recipe.productKey) : undefined) ?? { quantity: 0, portions: 0 };
         return {
           recipeId: l.recipe.id,
           recipeName: l.recipe.name,
@@ -572,8 +572,8 @@ export class StockCostsService {
           quantity: Number(l.quantity),
           unit: l.unit.abbreviation,
           baseQuantity: Number(l.baseQuantity),
-          soldQuantity: qty,
-          consumed: Math.round(Number(l.baseQuantity) * qty * 10_000) / 10_000,
+          soldQuantity: quantity,
+          consumed: Math.round(Number(l.baseQuantity) * portions * 10_000) / 10_000,
         };
       });
       const totalConsumed = usage.reduce((s, u) => s + u.consumed, 0);

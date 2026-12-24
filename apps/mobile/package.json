@@ -41,6 +41,7 @@
   "license": "UNLICENSED",
   "jest": {
     "preset": "jest-expo",
+    "testTimeout": 30000,
     "setupFilesAfterEnv": [
       "./jest.setup.ts"
     ],

@@ -75,7 +75,7 @@ export class BranchCopyService {
       const canCopy = this.allowedParts(access, source);
       const where = { branchId: source.id };
       const areas = await tx.posArea.findMany({ where: { ...where, archivedAt: null }, select: { id: true } });
-      const [tables, stations, prices, channelPrices, scheduledPrices, shared, active, limit] = await Promise.all([
+      const [tables, stations, prices, channelPrices, scheduledPrices, shared, active, limit, optionPrices] = await Promise.all([
         tx.posTable.count({ where: { ...where, archivedAt: null, areaId: { in: areas.map((a) => a.id) } } }),
         tx.posStation.count({ where: { ...where, archivedAt: null } }),
         tx.posMenuItemPrice.count({ where }),
@@ -84,6 +84,7 @@ export class BranchCopyService {
         this.shared(tx, source.businessId),
         countActiveBranches(tx),
         branchLimitOf(tx, access.accountId, this.pricing),
+        tx.posOptionPrice.count({ where }),
       ]);
       const team = access.has('MEMBER_MANAGE')
         ? (await tx.membership.findMany({
@@ -93,7 +94,7 @@ export class BranchCopyService {
       const grants = await this.extraGrants(tx, team.map((m) => m.id));
       return {
         source: { id: source.id, name: source.name, businessId: source.businessId },
-        copies: { areas: areas.length, tables, stations, prices, channelPrices },
+        copies: { areas: areas.length, tables, stations, prices, channelPrices, ...(optionPrices ? { optionPrices } : {}) },
         shared,
         /** İleri tarihli şube fiyatları taşınmaz: fiyat versiyonu yalnız kendi şubesinde geri alınabilir. */
         scheduledPrices,
@@ -240,7 +241,7 @@ export class BranchCopyService {
     return { stations: plan.map((p) => ({ from: p.s.name, id: p.id, name: p.name })), routes: routes.length };
   }
 
-  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı ve kanal fiyatları; binlerce satır tek komutta. */
+  /** Şubenin ürün fiyatı, satışa kapalılığı, personel puanı, kanal ve seçenek fiyatları; binlerce satır tek komutta. */
   private async copyPrices(tx: Tx, source: Source, branch: Source, by: string | null) {
     const now = new Date();
     const prices = await tx.$executeRaw`
@@ -251,7 +252,11 @@ export class BranchCopyService {
       INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price, created_at)
       SELECT gen_random_uuid(), c.account_id, ${branch.id}::uuid, c.channel, c.target, c.price, ${now}::timestamp
       FROM pos_channel_prices c WHERE c.account_id = ${source.accountId}::uuid AND c.branch_id = ${source.id}::uuid`;
-    return { prices, channelPrices };
+    const optionPrices = await tx.$executeRaw`
+      INSERT INTO pos_option_prices (id, account_id, option_id, branch_id, price_delta, updated_by_name, created_at, updated_at)
+      SELECT gen_random_uuid(), p.account_id, p.option_id, ${branch.id}::uuid, p.price_delta, ${by}, ${now}::timestamp, ${now}::timestamp
+      FROM pos_option_prices p WHERE p.account_id = ${source.accountId}::uuid AND p.branch_id = ${source.id}::uuid`;
+    return { prices, channelPrices, ...(optionPrices ? { optionPrices } : {}) };
   }
 
   /** Kişiler kilitlenir, sonra okunur: rolü ya da birimi aynı anda değişen kişi eski yetkisiyle taşınmaz. NO KEY: kişinin süren satışı beklemez. */

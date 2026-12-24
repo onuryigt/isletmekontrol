@@ -13,10 +13,14 @@
 import type { Access } from '../../access/access';
 import type { AiService } from '../../ai/ai.service';
 import type { AiProvider } from '../../ai/provider';
+import { computeInvoice, taxIdError } from '../ledger';
+import { currencyCode, currencyWarning } from './document-currency';
 import { InvoiceReader, InvoiceReaderError, InvoiceReaderInput } from './invoice-reader';
 import type { InvoiceDraft, InvoiceDraftLine } from './ubl';
 
 const MAX_LINES = 200;
+const HEAD_FIELDS = ['documentNo', 'documentDate', 'dueDate', 'supplierName', 'supplierTaxId', 'currency', 'expectedTotal', 'discount'];
+const LINE_FIELDS = ['productName', 'quantity', 'unit', 'unitPrice', 'vatRate', 'discount'];
 
 const str = (v: unknown, max: number): string | null => {
   if (typeof v !== 'string' && typeof v !== 'number') return null;
@@ -49,7 +53,10 @@ export function draftFromAiData(data: unknown): InvoiceDraft {
   const rawLines = Array.isArray(d.lines) ? d.lines : [];
   const lines: InvoiceDraftLine[] = [];
   let skipped = 0;
-  for (const raw of rawLines.slice(0, MAX_LINES)) {
+  /** Sağlayıcının emin olmadığını söylediği alanlar; bizim bulduğumuz şüpheler eklenir. */
+  const said = new Set((Array.isArray(d.uncertain) ? d.uncertain : []).filter((v): v is string => typeof v === 'string').slice(0, 1000));
+  const uncertain = new Set(HEAD_FIELDS.filter((f) => said.has(f)));
+  for (const [index, raw] of rawLines.slice(0, MAX_LINES).entries()) {
     const l = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
     const productName = str(l.productName ?? l.name, 200);
     const quantity = num(l.quantity);
@@ -59,12 +66,15 @@ export function draftFromAiData(data: unknown): InvoiceDraft {
       continue;
     }
     const vat = num(l.vatRate);
+    const vatRead = vat !== null && vat >= 0 && vat <= 100;
+    // Okunamayan birim ve KDV varsayılanla dolar: form bunu göstermezse yanlış KDV fark edilmez.
+    for (const f of LINE_FIELDS) if (said.has(`lines.${index}.${f}`) || (f === 'vatRate' && !vatRead) || (f === 'unit' && !str(l.unit, 20))) uncertain.add(`lines.${lines.length}.${f}`);
     lines.push({
       productName,
       quantity: Math.round(quantity * 1000) / 1000,
       unit: str(l.unit, 20) ?? 'Adet',
       unitPrice: Math.round(unitPrice),
-      vatRate: vat !== null && vat >= 0 && vat <= 100 ? Math.round(vat) : 0,
+      vatRate: vatRead ? Math.round(vat) : 0,
       vatIncluded: l.vatIncluded === true,
       discount: Math.max(0, Math.round(num(l.discount) ?? 0)),
       barcode: str(l.barcode, 64),
@@ -75,19 +85,37 @@ export function draftFromAiData(data: unknown): InvoiceDraft {
   if (rawLines.length > MAX_LINES) warnings.push(`Belgede ${rawLines.length} kalem var; ilk ${MAX_LINES} kalem aktarıldı.`);
   if (skipped) warnings.push(`${skipped} kalem eksik bilgi yüzünden atlandı; belgeyle karşılaştırın.`);
   const expected = num(d.expectedTotal);
+  const expectedTotal = expected !== null && expected >= 0 ? Math.round(expected) : null;
+  const discount = Math.max(0, Math.round(num(d.discount) ?? 0));
+  const currency = currencyCode(d.currency);
+  // Para birimi hiç istenmediyse (eski sağlayıcı yanıtı) şüphe sayılmaz.
+  if (d.currency !== undefined && !currency) uncertain.add('currency');
+  const documentNo = str(d.documentNo, 40);
+  const documentDate = isoDay(d.documentDate);
+  const supplierName = str(d.supplierName, 200);
+  const supplierTaxId = str(d.supplierTaxId, 11);
+  if (!documentNo) uncertain.add('documentNo');
+  if (!documentDate) uncertain.add('documentDate');
+  if (!supplierName) uncertain.add('supplierName');
+  if (!supplierTaxId || taxIdError(supplierTaxId)) uncertain.add('supplierTaxId');
+  if (expectedTotal === null || Math.abs(expectedTotal - computeInvoice(lines, { discount }).grandTotal) > 100) uncertain.add('expectedTotal');
+  if (currency && currency !== 'TRY') warnings.push(currencyWarning(currency));
   warnings.push('Kalemler yapay zekâ ile okundu; kaydetmeden önce tutarları belgeyle karşılaştırın.');
   return {
-    documentNo: str(d.documentNo, 40),
-    documentDate: isoDay(d.documentDate),
+    documentNo,
+    documentDate,
     dueDate: isoDay(d.dueDate),
-    supplierName: str(d.supplierName, 200),
-    supplierTaxId: str(d.supplierTaxId, 11),
+    supplierName,
+    supplierTaxId,
     isReturn: d.isReturn === true,
     lines,
-    expectedTotal: expected !== null && expected >= 0 ? Math.round(expected) : null,
+    expectedTotal,
     rounding: 0,
-    discount: Math.max(0, Math.round(num(d.discount) ?? 0)),
+    discount,
     warnings,
+    currency,
+    exchangeRate: null,
+    uncertainFields: [...uncertain],
   };
 }
 
@@ -114,7 +142,7 @@ export class AiInvoiceReader implements InvoiceReader {
       // Hesabın kendi anahtarı etkinse `provider` odur; yoksa platform sağlayıcısı.
       const out = await provider.readDocument({ model: model.key, kind: 'INVOICE', fileName: input.fileName, mimeType: input.mimeType, bytes: input.bytes });
       // Okunamazsa burada hata fırlar ve kredi düşülmez.
-      return { result: draftFromAiData(out.data), inputUnits: out.inputUnits, outputUnits: out.outputUnits };
+      return { result: { ...draftFromAiData(out.data), readerModel: model.key }, inputUnits: out.inputUnits, outputUnits: out.outputUnits };
     });
     return { ...result, warnings: [...result.warnings, `Bu okuma ${credits} yapay zekâ kredisi harcadı.`] };
   }

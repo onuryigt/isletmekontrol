@@ -7,7 +7,7 @@ import { moduleDisabled } from '../modules/errors';
 import { AttendanceService } from '../workforce/attendance.service';
 import { requirePosBranch } from './branch-availability';
 import { unfinishedDays } from './drawer/days';
-import { MobilePeriod, mobilePeriod, mobileReport, mobileSummary } from './mobile-report';
+import { MobilePeriod, mobilePeriod, mobileReport, mobileSummary, mobileTotal } from './mobile-report';
 
 @Controller('pos-admin/mobile')
 export class MobilePosController {
@@ -38,6 +38,19 @@ export class MobilePosController {
         orders: orders.map(o => ({ branchId: o.branchId, count: o._count })),
       };
     });
+  }
+
+  /** Satışını görebildiği, satış ekranı açık bütün şubeler tek istekte. */
+  @Get('total')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission('SALES_VIEW')
+  total(@CurrentAccess() access: Access, @Query() query: MobilePeriod) {
+    if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
+    if (!access.moduleEnabled('SALES')) throw moduleDisabled('SALES');
+    return this.db.run(access, async tx => {
+      const branches = (await visibleBranches(tx, access, ['SALES_VIEW'])).filter(b => !access.moduleBlockedAt('POS', b.id));
+      return mobileTotal(tx, access.accountId, branches, query, new Date());
+    }, { timeoutMs: 30000 });
   }
 
   @Get(':id/summary')

@@ -706,6 +706,22 @@ const sozluk: Record<string, string> = {
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "Ce numéro est déjà utilisé pour une autre commande. Vérifiez votre numéro.",
   "Numara yalnız kioskta girilir.": "Le numéro se saisit uniquement sur la borne.",
   "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "Choisissez les produits à suggérer parmi les produits en vente de cet établissement ; un produit ne peut pas être suggéré pour lui-même.",
+  "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "La taille de l'étiquette doit être A4 ou largeur x hauteur (p. ex. 58x30) ; largeur et hauteur de {en_az} à {en_cok} mm.",
+  "Bu telefon \"{ad}\" adına kayıtlı. Kayıtlı adla kaydedin ya da adı müşterinin kartından düzeltin.": "Ce numéro est enregistré au nom de \"{ad}\". Enregistrez avec ce nom ou corrigez-le depuis la fiche du client.",
+  "{n} telefon başka adla kayıtlı (ilki {satir}. satır, \"{ad}\"). Dosyadaki adları düzeltip yeniden yükleyin.": "{n} numéros sont enregistrés sous un autre nom (le premier : ligne {satir}, \"{ad}\"). Corrigez les noms dans le fichier et importez-le de nouveau.",
+  "Müşteri türü bulunamadı.": "Type de client introuvable.",
+  "Bu adda bir müşteri türü var.": "Un type de client porte déjà ce nom.",
+  "Bir işletmeye en çok 100 müşteri türü eklenir.": "Un établissement peut avoir au maximum 100 types de client.",
+  "Bu tür \"{kampanya}\" kampanyasında kullanılıyor. Önce kampanyadan çıkarın.": "Ce type est utilisé dans la promotion \"{kampanya}\". Retirez-le d'abord de la promotion.",
+  "Müşteri türünü seçin ya da yazın.": "Sélectionnez ou saisissez le type de client.",
+  "Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.": "Vous n'êtes pas autorisé à lier un client à un compte ou à un membre.",
+  "Üye bu işletmede bulunamadı.": "Membre introuvable dans cet établissement.",
+  "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "Le membre n'a pas de téléphone. Ajoutez-en un d'abord sur sa fiche.",
+  "Bu telefonla kayıtlı başka bir müşteri var.": "Un autre client est enregistré avec ce numéro.",
+  "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "Le type de client de la promotion est introuvable dans cet établissement.",
+  "Bu müşteri türünde geçerli değil.": "Non valable pour ce type de client.",
+  "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Vérifiez la date de début ; elle peut être au plus tard dans un an.",
+  "Oran girilmedi": "Taux non saisi",
 };
 
 export default sozluk;

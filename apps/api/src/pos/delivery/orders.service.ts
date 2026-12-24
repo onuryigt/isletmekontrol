@@ -13,6 +13,7 @@ import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
 import { tillExpired } from '../drawer/session-day';
 import { droppedNotesOf, PosTicketsService } from '../tickets.service';
+import { orderLinks } from './customer-card';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
 import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { DeliveryDrivers, localReasons, RemoteOrder } from './drivers';
@@ -20,6 +21,7 @@ import { vatOf } from '../money';
 import { checkZoneMinimum, resolveZone } from './zones';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
+import { orderCommission } from './commission';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
 import { carrier, GROUPS, kitchenTime, nextActions, preparation, promisedAt, transitions } from './workflow';
 
@@ -175,6 +177,7 @@ export class OrdersService {
     if (prev) return { id: prev.id, duplicate: true, ...(received ? {} : await this.droppedOf(tx, prev.id)) };
     const customer = dto.customerId ? await tx.posCustomer.findFirst({ where: { id: dto.customerId, branchId } }) : null;
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');
+    const links = customer && await orderLinks(tx, ctx, customer);
     const address = dto.addressId && customer ? await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }) : null;
     if (dto.addressId && !address) throw new NotFoundException('Adres bulunamadı.');
     const courier = dto.orderType === 'TAKEAWAY' ? 'PICKUP' : dto.courier ?? 'OWN';
@@ -187,7 +190,7 @@ export class OrdersService {
     const area = !platform && address && courier !== 'PICKUP' ? await resolveZone(tx, ctx, address) : null;
     const zone = area?.zone ?? null;
     // k4-sadakat 4: kapsam dışı hazır not yalnız personelin doldurduğu formda ayıklanır; platform ve uygulama siparişinin notu müşterinindir.
-    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null, undefined, { scopeNotes: !!opts.staffForm && !platform, fee: zone && { amount: zone.fee, taxRateBp: zone.taxRateBp } });
+    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, links?.customerRef ?? null, undefined, { scopeNotes: !!opts.staffForm && !platform, partyId: links?.partyId, customerId: customer?.id, fee: zone && { amount: zone.fee, taxRateBp: zone.taxRateBp } });
     const deliveryFee = zone?.fee ?? 0;
     if (!platform && dto.paymentChannel === 'ONLINE' && dto.confirmedOnlineKurus !== ticket.total) {
       throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ONLINE_CONFIRMATION',
@@ -203,7 +206,7 @@ export class OrdersService {
       data: {
         accountId, branchId, channel, courier, ticketId: ticket.id, clientOpId: dto.clientOpId, orderIntentHash, customerId: customer?.id, addressId: dto.addressId,
         paymentChannel: dto.paymentChannel, collected: dto.paymentChannel === 'ONLINE', items: json(dto.items), note: dto.note ?? '',
-        timeline: json([event(ctx, 'create', now)]), commissionBp: connection?.commissionBp ?? 0, cost, promisedAt: promised, createdAt: now,
+        timeline: json([event(ctx, 'create', now)]), ...(await orderCommission(tx, ctx, platform, connection, now)), cost, promisedAt: promised, createdAt: now,
         zoneId: zone?.id, zoneName: zone?.name, deliveryFee, deliveryFeeTax: zone ? vatOf(deliveryFee, zone.taxRateBp) : 0,
       }
     });
@@ -211,7 +214,7 @@ export class OrdersService {
     if (!received && connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve', minutes: connection.minutes });
     await this.drivers.notify(tx, ctx, 'ORDER', d.id);
     // k5-kapanis (9): ayıklanan kapsam dışı not yanıtta bildirilir (yalnız varsa).
-    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(zone ? { zoneName: zone.name, deliveryFee } : {}), ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
+    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(links && (links.view.party || links.view.member || links.view.hasTax) ? { customer: links.view } : {}), ...(zone ? { zoneName: zone.name, deliveryFee } : {}), ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
   }
 
   /** k5-kapanis (9): tekrar gelen (ör. çevrimdışı kuyruktan) siparişte ayıklanan notlar sipariş olayından okunur. */

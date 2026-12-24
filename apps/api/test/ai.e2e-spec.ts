@@ -633,7 +633,8 @@ describe('yapay zekâ ile belgeden okuma (55. aşamanın okuyucusu)', () => {
     expect(await status(D)).toEqual({ enabled: true, driver: 'ai' });
     const before = (await db.query(`SELECT count(*)::int AS n FROM ledger_invoices WHERE account_id = $1`, [D.accountId])).rows[0].n;
     const res = await read(D).expect(201);
-    expect(res.body.via).toBe('READER');
+    expect(res.body).toMatchObject({ via: 'READER', model: expect.stringMatching(/\S/), durationMs: expect.any(Number) });
+    expect(res.body.draft).not.toHaveProperty('readerModel');
     expect(res.body.draft).toMatchObject({ documentNo: 'YZ2027000000042', documentDate: '2027-01-15', supplierName: 'Yapay Zekâ Gıda Ltd.', expectedTotal: 300_000 });
     expect(res.body.draft.lines).toEqual([
       expect.objectContaining({ productName: 'Un (50 kg)', quantity: 2, unit: 'Çuval', unitPrice: 85_000, vatRate: 1, vatIncluded: false }),

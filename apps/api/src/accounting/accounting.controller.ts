@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -13,12 +13,14 @@ import {
   ClosePeriodDto,
   CreateAssetDto,
   DisposeAssetDto,
+  ExportBatchQueryDto,
   InvoiceLineQueryDto,
   JournalQueryDto,
   PeriodQueryDto,
   ReopenPeriodDto,
   ReturnAssetDto,
   SaveMapsDto,
+  UnmarkExportsDto,
   UpdateAssetDto,
 } from './accounting.dto';
 import { AccountingService } from './accounting.service';
@@ -92,6 +94,19 @@ export class AccountingController {
   @Get('journal/export')
   async journalExport(@CurrentAccess() access: Access, @Query() q: JournalQueryDto, @Res() res: Response) {
     await this.send(access, res, 'accounting-journal', await this.accounting.journalExport(access, q));
+  }
+
+  /** Alınan muhasebe dosyaları (belge işaretlerinden). */
+  @Get('journal/batches')
+  batches(@CurrentAccess() access: Access, @Query() q: ExportBatchQueryDto) {
+    return this.accounting.exportBatches(access, q.businessId);
+  }
+
+  /** Belgenin muhasebeye geçti işaretini kaldırır (yanlış alınan dosya, muhasebede silinen belge). */
+  @Post('journal/unmark')
+  @HttpCode(200)
+  unmark(@CurrentAccess() access: Access, @Body() dto: UnmarkExportsDto) {
+    return this.accounting.unmark(access, dto);
   }
 
   @Get('fixed-assets')

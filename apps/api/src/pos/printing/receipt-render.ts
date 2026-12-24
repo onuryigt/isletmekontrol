@@ -108,6 +108,23 @@ export function wrap(text: string, width: number): string[] {
   return out;
 }
 
+/** Yazıcının kod sayfasındaki (CP857) ASCII dışı harfler; kodlayıcıdaki tabloyla aynıdır (`apps/kasa-ajani/src/yazdirma/escpos.js`). */
+export const PAPER_LETTERS = 'ÇüéâäàåçêëèïîıÄÅÉæÆôöòûùİÖÜø£ØŞşáíóúñÑĞğ¿½¼¡«»ÁÂÀ©¢¥ãÃ¤ºªÊËÈ€ÍÎÏÌÓßÔÒõÕµ×ÚÛÙìÿ¯´±¾¶§÷°¨·¹³²';
+const ON_PAPER = new Set([...PAPER_LETTERS, ...'‘’‚“”„–—']);
+const NEAR_LETTER: Record<string, string> = { ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ʻ: "'", ʼ: "'", œ: 'oe', Œ: 'OE', ẞ: 'SS', '•': '*', '‹': "'", '›': "'", '\u2011': '-' };
+
+/** Metnin kâğıda basılabilen hâli: tabloda olmayan harf işaretsiz karşılığına döner ("ż" → "z"); karşılığı da yoksa `null`. */
+export function paperText(text: string): string | null {
+  const prints = (c: string) => (c >= ' ' && c <= '~') || ON_PAPER.has(c);
+  let out = '';
+  for (const c of text.normalize('NFC')) {
+    const near = prints(c) ? c : (NEAR_LETTER[c] ?? c.normalize('NFKD').replace(/\p{M}/gu, ''));
+    if (!near || ![...near].every(prints)) return null;
+    out += near;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Satır kurucu
 // ---------------------------------------------------------------------------
@@ -206,6 +223,14 @@ const SPACE_FEEDS = { NONE: 0, SMALL: 1, MEDIUM: 2, LARGE: 3 } as const;
 // Ana işleyici
 // ---------------------------------------------------------------------------
 
+/**
+ * Bahşiş önerisi yalnız müşteriye ödemeden önce verilen hesapta basılır: ödeme
+ * başlamışsa (kart yanıtı bekleniyorsa ya da sipariş internetten ödendiyse de)
+ * ve paket siparişinde basılmaz.
+ */
+export const tipsAllowed = (d: Pick<BillReceiptData, 'kind' | 'paidTotal' | 'paymentStarted' | 'orderType'>) =>
+  d.kind === 'BILL' && d.paidTotal === 0 && !d.paymentStarted && d.orderType !== 'DELIVERY';
+
 export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: ReceiptData, columns: number, settings: Partial<RenderSettings> = {}): PrintDocument {
   const cfg: RenderSettings = { ...pickRender(DEFAULT_PRINT_SETTINGS), ...settings };
   const cols = [32, 42, 48].includes(columns) ? columns : Math.min(64, Math.max(24, Math.round(columns) || 42));
@@ -220,6 +245,10 @@ export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: R
       out.text(label, { align: 'center', bold: true, size: 2, invert: true });
       out.feed();
     }
+  }
+  if (blocks.some((b) => b.enabled && b.type === 'ITEMS' && opt(b, 'mergeSame', false))) {
+    if (kind === 'BILL') data = { ...(data as BillReceiptData), lines: mergeLines((data as BillReceiptData).lines) };
+    else if (kitchenLike) data = { ...(data as KitchenReceiptData), items: mergeItems(data as KitchenReceiptData) };
   }
   const sections = kind === 'REPORT' ? (data as ReportReceiptData).sections : undefined;
   for (const b of sections ? sectionBlocks(blocks, sections) : blocks) {
@@ -241,6 +270,53 @@ export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: R
 
 function pickRender(v: PrintSettingsValues): RenderSettings {
   return { logoOnReceipt: v.logoOnReceipt, receiptNumber: v.receiptNumber, staffName: v.staffName, notesOnBill: v.notesOnBill, kitchenSmallFont: v.kitchenSmallFont, setMenuSingleLine: v.setMenuSingleLine, taxTableOnBill: v.taxTableOnBill };
+}
+
+/** Ayrıntının karşılaştırma anahtarı. Menü bileşeninde sıra korunur: seçim hangi bileşenin altındaysa onundur. */
+function detailKey(detail: ReceiptDetail[]): string {
+  const keys = detail.map((d) => JSON.stringify([d.kind, d.name, d.quantity ?? 1, d.group ?? null]));
+  return (detail.some((d) => d.kind === 'COMPONENT') ? keys : keys.sort()).join();
+}
+
+const countable = (x: { quantity: number; weighed?: boolean }) => !x.weighed && Number.isInteger(x.quantity) && x.quantity > 0;
+
+/** Aynı adisyon satırlarını ilkinin yerinde toplar; gelen veri değişmez. KDV oranı bildirilmemiş satır ayrı kalır. */
+function mergeLines(lines: BillReceiptData['lines']): BillReceiptData['lines'] {
+  const out: BillReceiptData['lines'] = [];
+  const seen = new Map<string, number[]>();
+  for (const l of lines) {
+    if (!countable(l) || l.unit || l.taxRateBp === undefined) {
+      out.push(l);
+      continue;
+    }
+    const key = JSON.stringify([l.name, l.unitPrice, detailKey(l.detail), l.note || null, !!l.treat, !!l.printAsSingleLine, l.taxRateBp]);
+    const places = seen.get(key) ?? [];
+    // Tutar ve indirim adet başına aynı değilse satır ayrı kalır.
+    const at = places.find((i) => out[i].total * l.quantity === l.total * out[i].quantity && (out[i].discount ?? 0) * l.quantity === (l.discount ?? 0) * out[i].quantity);
+    if (at === undefined) {
+      seen.set(key, [...places, out.length]);
+      out.push(l);
+    } else out[at] = { ...out[at], quantity: out[at].quantity + l.quantity, total: out[at].total + l.total, discount: (out[at].discount ?? 0) + (l.discount ?? 0) };
+  }
+  return out;
+}
+
+/** Mutfak kalemlerini aynı marş içinde toplar; marşı bildirilmemiş kalem ayrı kalır. Adet değişikliğinde her satır kendi eski ve yeni adedini anlatır, toplanmaz. */
+function mergeItems(d: KitchenReceiptData): KitchenReceiptData['items'] {
+  if (d.kind === 'CHANGE') return d.items;
+  const out: KitchenReceiptData['items'] = [];
+  const seen = new Map<string, number>();
+  for (const it of d.items) {
+    const mergeable = countable(it) && it.course !== undefined;
+    const key = JSON.stringify([it.name, detailKey(it.detail), it.note || null, it.course, !!it.printAsSingleLine]);
+    const at = mergeable ? seen.get(key) : undefined;
+    if (at !== undefined) out[at] = { ...out[at], quantity: out[at].quantity + it.quantity };
+    else {
+      if (mergeable) seen.set(key, out.length);
+      out.push(it);
+    }
+  }
+  return out;
 }
 
 /** Ayrıntı satırları (seçenek, porsiyon, bileşen); menü tek satırsa bileşenler yazılmaz. */
@@ -314,6 +390,20 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (d.paidTotal > 0) {
         out.row('ÖDENEN TUTAR', tl(d.paidTotal), { ...plain, bold: b.bold });
         out.row('KALAN TUTAR', tl(Math.max(0, d.total - d.paidTotal)), { ...plain, bold: b.bold });
+      }
+      const guests = d.guestCount ?? 0;
+      if (opt(b, 'perPerson', false) && guests >= 2 && d.total > 0) {
+        // Bölünmeyen kuruşlar ilk kişilere birer birer yazılır: payların toplamı hesaba eşittir.
+        const share = Math.floor(d.total / guests);
+        const extra = d.total % guests;
+        out.text(`KİŞİ BAŞI (${guests} kişi)`, { ...plain, bold: b.bold });
+        for (const [n, each] of [[extra, share + 1], [guests - extra, share]]) if (n) out.row(`${n} kişi x ${money(each)}`, money(n * each), plain);
+      }
+      if (opt(b, 'tipSuggestions', false)) {
+        // Telefondaki öneriyle aynı yuvarlama (`mobileTipOptions`).
+        const tips = (d.tipRates ?? []).map((rate) => ({ rate, amount: Math.floor((d.total * rate + 50) / 100) })).filter((t) => t.amount > 0);
+        if (tips.length) out.text('Bahşiş önerisi (isteğe bağlı)', { ...plain, bold: b.bold });
+        for (const t of tips) out.row(`%${t.rate}`, money(t.amount), plain);
       }
       return;
     }
@@ -420,12 +510,15 @@ function renderKitchen(out: Out, b: ReceiptBlock, d: KitchenReceiptData, cfg: Re
       const showOptions = opt(b, 'options');
       const showNotes = opt(b, 'notes');
       const divider = opt(b, 'productDivider');
+      const language = optText(b, 'secondLanguage');
       const plain: Style = { size: s.size, font: s.font };
       if (b.invert) out.text('AD ÜRÜNLER', { ...plain, invert: true, bold: true });
       d.items.forEach((it, i) => {
         if (i > 0 && divider) out.divider();
         const count = d.kind === 'CHANGE' && it.delta ? `${it.delta > 0 ? '+' : ''}${qty(it.delta)}` : qty(it.quantity);
         out.text(`${count} x ${it.name}${d.kind === 'CHANGE' && it.delta ? ` (şimdi ${qty(it.quantity)})` : ''}`, { ...plain, bold: b.bold });
+        const second = paperText((language && it.names?.[language]) || '');
+        if (second && second.toLocaleLowerCase('tr') !== it.name.toLocaleLowerCase('tr')) out.text(second, { ...plain, bold: b.bold }, 2);
         const single = cfg.setMenuSingleLine || !!it.printAsSingleLine;
         for (const x of detailLines(it.detail, showOptions, single)) out.text(x, plain, 2);
         if (showNotes && it.note) out.text(`NOT: ${it.note}`, plain, 2);

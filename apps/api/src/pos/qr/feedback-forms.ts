@@ -9,7 +9,7 @@ import { audit } from '../../audit/audit';
 import { localClock } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
-import { I18nError, i18nOf, normalizeI18n, type I18nNames } from '../catalog-extras';
+import { I18nError, i18nOf, mergeI18n, type I18nNames } from '../catalog-extras';
 import { deliveryReportRange } from '../delivery/reports';
 import type { BranchScope } from '../delivery/settings';
 import type { FeedbackFormDto, FormAnswerDto, FormOptionDto, QuestionKind } from './feedback-forms.dto';
@@ -23,8 +23,9 @@ const optionsOf = (v: unknown): FormOption[] => Array.isArray(v)
   ? v.flatMap(o => o && typeof o === 'object' && typeof (o as FormOption).id === 'string' && typeof (o as FormOption).label === 'string'
     ? [{ id: (o as FormOption).id, label: (o as FormOption).label, i18n: i18nOf((o as FormOption).i18n), ...((o as FormOption).archived ? { archived: true } : {}) }] : [])
   : [];
-function i18n(input: unknown, max: number) {
-  try { return normalizeI18n(input, max); }
+/** Düzenlemede kayıtlı çeviriyle birleşir; hiç gönderilmeyen alan, bildiği dilleri boş gönderen eski ekran sayılır. */
+function i18n(input: unknown, max: number, saved?: unknown) {
+  try { return mergeI18n(saved, input === undefined ? {} : input, max); }
   catch (e) { if (e instanceof I18nError) throw new BadRequestException(e.message); throw e; }
 }
 const json = (v: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull => v == null ? Prisma.DbNull : v as Prisma.InputJsonValue;
@@ -93,8 +94,9 @@ function cleanOptions(input: FormOptionDto[] | undefined, previous: FormOption[]
     const key = label.toLocaleLowerCase('tr');
     if (labels.has(key)) throw new BadRequestException(tmsg('“{secenek}” seçeneği iki kez yazılmış.', { secenek: label }));
     labels.add(key);
-    const id = o.id && previous.some(p => p.id === o.id) ? o.id : 'o' + randomBytes(5).toString('hex');
-    const names = i18n(o.i18n, 80);
+    const saved = previous.find(p => p.id === o.id);
+    const id = saved?.id ?? 'o' + randomBytes(5).toString('hex');
+    const names = i18n(o.i18n, 80, saved?.i18n);
     out.push({ id, label, ...(names ? { i18n: names } : {}) });
   }
   if (out.length < 2) throw new BadRequestException('Çoktan seçmeli soruya en az iki seçenek yazın.');
@@ -109,17 +111,21 @@ export async function saveForm(tx: Tx, s: BranchScope, a: Access, dto: FeedbackF
   const live = dto.questions.filter(q => q.label.trim());
   if (live.length !== dto.questions.length) throw new BadRequestException('Her sorunun metnini yazın.');
   if (!live.length) throw new BadRequestException('En az bir soru ekleyin.');
-  const data = {
-    name, welcome: dto.welcome?.trim() || null,
-    i18n: json(dto.i18n && { name: i18n(dto.i18n.name, 80) ?? undefined, welcome: i18n(dto.i18n.welcome, 500) ?? undefined }),
+  const dataOf = (saved: unknown) => {
+    const old = (saved ?? {}) as { name?: unknown; welcome?: unknown };
+    const names = i18n(dto.i18n === null ? null : dto.i18n?.name, 80, old.name), welcome = i18n(dto.i18n === null ? null : dto.i18n?.welcome, 500, old.welcome);
+    return {
+      name, welcome: dto.welcome?.trim() || null,
+      i18n: json(names || welcome ? { name: names ?? undefined, welcome: welcome ?? undefined } : null),
+    };
   };
   let formId = id;
   if (id) {
     await lockForm(tx, id);
-    await findForm(tx, s, id);
-    await tx.posQrFeedbackForm.update({ where: { id }, data: { ...data, updatedAt: new Date() } });
+    const form = await findForm(tx, s, id);
+    await tx.posQrFeedbackForm.update({ where: { id }, data: { ...dataOf(form.i18n), updatedAt: new Date() } });
   } else {
-    formId = (await tx.posQrFeedbackForm.create({ data: { ...data, accountId: s.accountId, branchId: s.branchId } })).id;
+    formId = (await tx.posQrFeedbackForm.create({ data: { ...dataOf(null), accountId: s.accountId, branchId: s.branchId } })).id;
   }
   const existing = id ? await tx.posQrFeedbackQuestion.findMany({ where: { accountId: s.accountId, formId: id, archivedAt: null } }) : [];
   const counts = id ? await answerCounts(tx, s, id) : { questions: new Map<string, number>(), options: new Map<string, number>() };
@@ -137,7 +143,7 @@ export async function saveForm(tx: Tx, s: BranchScope, a: Access, dto: FeedbackF
       ? cleanOptions(q.options, prev?.kind === 'CHOICE' ? optionsOf(prev.options) : [], oid => prev ? counts.options.get(prev.id + ':' + oid) ?? 0 : 0)
       : null;
     const row = {
-      kind: q.kind, label: q.label.trim(), i18n: json(i18n(q.i18n, 200)), options: json(options), required: !!q.required, sortOrder: index,
+      kind: q.kind, label: q.label.trim(), i18n: json(i18n(q.i18n, 200, prev?.i18n)), options: json(options), required: !!q.required, sortOrder: index,
     };
     if (prev) await tx.posQrFeedbackQuestion.update({ where: { id: prev.id }, data: row });
     else await tx.posQrFeedbackQuestion.create({ data: { ...row, accountId: s.accountId, formId: formId! } });

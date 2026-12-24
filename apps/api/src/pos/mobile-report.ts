@@ -4,6 +4,7 @@ import { IsIn, IsOptional, IsString } from 'class-validator';
 import { addDays, formatHm, localClock, parseHm, zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { businessToday, FinBranch, mustDay } from '../finance/finance-common';
+import { currencyCode } from '../sales/currency';
 import { valueOf } from '../stock/stock';
 import { LABELS } from './delivery/workflow';
 import { soldOptions } from './drawer/option-items';
@@ -80,6 +81,43 @@ export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch
   }));
   const receipts = rows.find(row => row.type === 'SALE')?._count ?? 0;
   return { accountId, branchId, businessId, localFrom, localTo, revenue, receipts };
+}
+
+/**
+ * Yetkili olunan şubelerin toplamı. Her şube kendi iş günü ve saatiyle okunur
+ * (`mobileReport` ile aynı ciro ve fiş tanımı); farklı para birimi toplanmaz,
+ * her birimin toplamı `currencyTotals` içindedir.
+ */
+export async function mobileTotal(tx: Tx, accountId: string, branches: FinBranch[], query: MobilePeriod, now: Date) {
+  const list = [];
+  for (const branch of branches) {
+    const { from, to, localFrom, localTo, timezone } = mobilePeriod(branch, query, now);
+    const rows = await tx.sale.groupBy({
+      by: ['type', 'currency'], where: summaryWhere(accountId, branch, from, to), _count: true, _sum: { total: true, nonRevenueTotal: true },
+    });
+    list.push({
+      branchId: branch.id, branch: branch.name, businessId: branch.businessId, business: branch.businessName, localFrom, localTo, timezone,
+      ...byCurrency(rows.map(row => ({
+        currency: currencyCode(row.currency), receipts: row.type === 'SALE' ? row._count : 0,
+        revenue: net({ type: row.type, total: row._sum.total ?? 0, nonRevenueTotal: row._sum.nonRevenueTotal ?? 0 }),
+      }))),
+    });
+  }
+  return { accountId, period: query.period, ...byCurrency(list.flatMap(b => b.currencyTotals)), branches: list };
+}
+
+function byCurrency(parts: { currency: string; revenue: number; receipts: number }[]) {
+  const currencies = [...new Set(parts.map(p => p.currency))].sort();
+  const currencyTotals = currencies.map(currency => {
+    const own = parts.filter(p => p.currency === currency);
+    return { currency, revenue: sum(own, p => p.revenue), receipts: sum(own, p => p.receipts) };
+  });
+  return {
+    currency: currencies.length === 1 ? currencies[0] : null, currencies,
+    // Birden çok birimde ortak tutar yoktur; fiş sayısı birimden bağımsızdır.
+    revenue: currencies.length > 1 ? null : sum(currencyTotals, p => p.revenue),
+    receipts: sum(currencyTotals, p => p.receipts), currencyTotals,
+  };
 }
 
 /** Satış kapanışa, kayıp işleme, paket siparişe, tahsilat ödeme zamanına göre sayılır. */
