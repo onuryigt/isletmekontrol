@@ -480,7 +480,7 @@ export class PosCatalogToolsService {
       const branchApplied = branchChanges.length;
       if (branchApplied) {
         const fresh = await pricedItems(tx, scope, branchChanges.map((c) => c.item.id));
-        await applyBranchPrices(
+        const done = await applyBranchPrices(
           tx,
           access,
           dto.businessId,
@@ -491,6 +491,28 @@ export class PosCatalogToolsService {
           })),
           a.changedByName ?? (await actorName(tx, access)),
         );
+        // Geri alma kaydı: gerçekten yazılan alanlar (taslağa giden fiyat yazılmamıştır).
+        const entryOf = new Map(entries.map((e) => [e.itemId, e]));
+        const oldOf = new Map<string, { price: number | null; available: boolean }>([...fresh.values()].flatMap((i) => i.prices.map((p) => [`${i.id}:${p.branchId}`, { price: p.price, available: p.available }] as const)));
+        branchChanges.forEach(({ item, branchId }, i) => {
+          const key = `${item.id}:${branchId}`;
+          const old = oldOf.get(key) ?? { price: null, available: true };
+          const { price, available } = done[i];
+          if (price === old.price && available === old.available) return;
+          oldOf.set(key, { price, available });
+          let entry = entryOf.get(item.id);
+          if (!entry) {
+            const now = current(fresh, item.id);
+            entry = { itemId: item.id, name: now.name, price: now.price, taxRateBp: now.taxRateBp };
+            entryOf.set(item.id, entry);
+            entries.push(entry);
+          }
+          (entry.branches ??= []).push({
+            branchId,
+            ...(price !== old.price ? { price: { from: old.price, to: price } } : {}),
+            ...(available !== old.available ? { available: { from: old.available, to: available } } : {}),
+          });
+        });
         this.events?.publish([...new Set(branchChanges.map((c) => c.branchId))], { type: 'menu' });
       }
       // D1b: geri alınabilmesi için önceki hâl saklanır.

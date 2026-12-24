@@ -165,7 +165,7 @@ export class PosCatalogExportService {
       ];
       const options = groups.flatMap((g) => g.options);
       const groupLangs = [...langColumns('Grup', groups, (g) => g.nameI18n), ...langColumns('Soru', groups, (g) => g.promptI18n)];
-      const optionLangs = langColumns('Seçenek', options, (o) => o.nameI18n);
+      const optionLangs = [...(options.some((o) => o.multiplierMilli) ? [{ header: 'Boy çarpanı', value: (o: (typeof options)[number]) => (o.multiplierMilli === null ? null : o.multiplierMilli / 1000) }] : []), ...langColumns('Seçenek', options, (o) => o.nameI18n)];
       const groupCells: (string | number | null)[][] = [['Grup', 'Soru', 'Tür', 'En az seçim', 'En çok seçim', 'Seçenek', 'Ek fiyat (TL)', 'Varsayılan', 'Satışta', 'Barkod', 'Arşivde', ...groupLangs.map((l) => l.header), ...optionLangs.map((l) => l.header)]];
       for (const g of groups) {
         const head = [g.name, g.prompt ?? '', g.kind === 'PORTION' ? 'Porsiyon' : 'Seçenek', g.minSelect, g.maxSelect ?? 'Sınırsız'];

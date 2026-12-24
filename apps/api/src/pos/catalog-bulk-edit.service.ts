@@ -16,8 +16,10 @@ import { actorName } from '../stock/stock-common';
 import { assertExpected, openBranch, openBusiness, selectedIds } from './bulk-selection';
 import { BulkEditDto, BulkEditFieldsDto } from './catalog-bulk-edit.dto';
 import { byItem } from './catalog-rows';
+import { assertGroupLimit } from './item-groups';
 import { applyBranchPrices } from './catalog.service';
 import { PosEventsService } from './events.service';
+import { trackMenu } from './menu-changes';
 import { lockItems, pricedItems } from './price-writer';
 
 const PERM = 'POS_MANAGE';
@@ -118,8 +120,11 @@ export class PosCatalogBulkEditService {
       courseNo: () => Prisma.sql`course_no = ${set.courseNo ?? null}::int`,
       description: () => Prisma.sql`description = ${set.description ?? null}::text`,
     };
-    const sets = [...columns.map((c) => sql[c]()), Prisma.sql`updated_by_name = ${await actorName(tx, access)}`, Prisma.sql`updated_at = ${new Date()}::timestamp`];
-    await tx.$executeRaw(Prisma.sql`UPDATE pos_menu_items i SET ${Prisma.join(sets)} FROM ${idList(ids)} WHERE i.id = w.id AND i.account_id = ${access.accountId}::uuid AND i.business_id = ${businessId}::uuid`);
+    const name = await actorName(tx, access);
+    const sets = [...columns.map((c) => sql[c]()), Prisma.sql`updated_by_name = ${name}`, Prisma.sql`updated_at = ${new Date()}::timestamp`];
+    const write = () => tx.$executeRaw(Prisma.sql`UPDATE pos_menu_items i SET ${Prisma.join(sets)} FROM ${idList(ids)} WHERE i.id = w.id AND i.account_id = ${access.accountId}::uuid AND i.business_id = ${businessId}::uuid`);
+    if (columns.includes('active')) await trackMenu(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name }, ids, write);
+    else await write();
   }
 
   /** Ürünün kendi istasyon yönlendirmesi (yazıcıya doğrudan yönlendirme kalır). */
@@ -162,6 +167,7 @@ export class PosCatalogBulkEditService {
       if (kept.length === own.length && !extra.length) continue;
       const broken = kept.length < own.length && kept.some((l) => l.showWhenOptionIds.some((o) => gone.has(o)));
       if (broken) throw bad('POS_GROUP_CONDITION', tmsg('{name}: başka bir grubun koşulu bu gruba bağlı; önce ürünün koşulunu kaldırın.', { name: i.name }));
+      assertGroupLimit(i.name, own.length, kept.length + extra.length);
       const last = Math.max(-1, ...own.map((l) => l.sortOrder));
       extra.forEach((groupId, n) => created.push({ itemId: i.id, groupId, sortOrder: last + 1 + n }));
       if (kept.length < own.length) dropped.push(i.id);

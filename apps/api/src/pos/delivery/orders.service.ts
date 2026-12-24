@@ -21,6 +21,7 @@ import { vatOf } from '../money';
 import { checkZoneMinimum, resolveZone } from './zones';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
+import { orderCommission } from './commission';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
 import { carrier, GROUPS, kitchenTime, nextActions, preparation, promisedAt, transitions } from './workflow';
 
@@ -205,7 +206,7 @@ export class OrdersService {
       data: {
         accountId, branchId, channel, courier, ticketId: ticket.id, clientOpId: dto.clientOpId, orderIntentHash, customerId: customer?.id, addressId: dto.addressId,
         paymentChannel: dto.paymentChannel, collected: dto.paymentChannel === 'ONLINE', items: json(dto.items), note: dto.note ?? '',
-        timeline: json([event(ctx, 'create', now)]), commissionBp: connection?.commissionBp ?? 0, cost, promisedAt: promised, createdAt: now,
+        timeline: json([event(ctx, 'create', now)]), ...(await orderCommission(tx, ctx, platform, connection, now)), cost, promisedAt: promised, createdAt: now,
         zoneId: zone?.id, zoneName: zone?.name, deliveryFee, deliveryFeeTax: zone ? vatOf(deliveryFee, zone.taxRateBp) : 0,
       }
     });

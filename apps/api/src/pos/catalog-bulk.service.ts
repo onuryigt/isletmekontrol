@@ -16,6 +16,7 @@ import { actorName } from '../stock/stock-common';
 import { openBusiness, selectedIds } from './bulk-selection';
 import { BulkItemsDto, BulkMoveDto } from './catalog-bulk.dto';
 import { byItem } from './catalog-rows';
+import { trackMenu } from './menu-changes';
 import { lockItems } from './price-writer';
 
 const PERM = 'POS_MANAGE';
@@ -51,9 +52,9 @@ export class PosCatalogBulkService {
   /** Arşiv durumunu tek sorguda yazar. */
   private async setArchived(tx: Tx, access: Access, businessId: string, ids: string[], at: Date | null, name: string | null) {
     if (!ids.length) return;
-    await tx.$executeRaw`
+    await trackMenu(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name }, ids, () => tx.$executeRaw`
       UPDATE pos_menu_items i SET archived_at = ${at}::timestamp, updated_by_name = ${name}, updated_at = ${new Date()}::timestamp
-      FROM ${idList(ids)} WHERE i.id = w.id AND i.account_id = ${access.accountId}::uuid AND i.business_id = ${businessId}::uuid`;
+      FROM ${idList(ids)} WHERE i.id = w.id AND i.account_id = ${access.accountId}::uuid AND i.business_id = ${businessId}::uuid`);
   }
 
   move(access: Access, dto: BulkMoveDto) {

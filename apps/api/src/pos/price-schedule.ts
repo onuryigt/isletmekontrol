@@ -47,9 +47,11 @@ export async function applyDuePrices(tx: Tx, accountId: string, businessId: stri
     // Kanal fiyatında şube zorunlu; kapanmış şubeye fiyat yazılmaz.
     if (s.branchId ? !open.has(s.branchId) : s.channel) continue;
     const a: PriceActor = { accountId, businessId, changedById: s.createdById, changedByName: s.createdByName };
-    const note = { reason: scheduleReason(s.reason), at: s.effectiveFrom, tag: `sch-${s.id}` };
+    const note = { reason: scheduleReason(s.reason), at: s.effectiveFrom, tag: `sch-${s.id}`,
+      // Aynı kişinin aynı ana, aynı nedenle yazdığı fiyatlar tek iştir.
+      work: { scheduled: true, reason: s.reason, batch: `at:${s.effectiveFrom.toISOString()}:${s.createdById ?? s.createdByName ?? ''}:${s.reason ?? ''}` } };
     // menu2: kanal fiyatı şubenin ürün fiyatına dokunmaz.
-    if (s.channel) w.setChannel(item.id, s.branchId!, s.channel, s.price);
+    if (s.channel) w.setChannel(a, item, s.branchId!, s.channel, s.price, note);
     else if (s.branchId) w.setBranch(a, item, s.branchId, s.price, note);
     else w.setDefault(a, item, s.price, note);
     n += 1;

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -11,7 +11,9 @@ import { StockRequestsService } from './stock-requests.service';
 import {
   ApproveRequestDto,
   CreateRequestDto,
+  DifferenceDecisionDto,
   DifferenceQueryDto,
+  DispatchTransferDto,
   PendingDemandQueryDto,
   RequestBodyDto,
   RequestCatalogQueryDto,
@@ -20,6 +22,7 @@ import {
   RequestQueryDto,
   RequestRuleDto,
   RequestSourcesQueryDto,
+  ShipmentPlanDto,
   ShipRequestsDto,
   TransferPhotoQueryDto,
 } from './stock-shipping.dto';
@@ -56,6 +59,27 @@ export class StockShippingController {
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.end(file.body);
+  }
+
+  // --- Sevkiyat aşamaları ---
+
+  /** Hazırlanan sevkiyatı gönderir: stok bu anda düşer, talep edene bildirilir. */
+  @Post('transfers/:id/dispatch')
+  @HttpCode(200)
+  dispatchTransfer(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DispatchTransferDto) {
+    return this.requests.dispatch(access, id, dto);
+  }
+
+  @Patch('transfers/:id/plan')
+  planTransfer(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ShipmentPlanDto) {
+    return this.transfers.plan(access, id, dto);
+  }
+
+  /** Teslim farkında gönderenin kararı. */
+  @Post('transfers/:id/difference-decision')
+  @HttpCode(200)
+  decideDifference(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DifferenceDecisionDto) {
+    return this.transfers.decideDifference(access, id, dto);
   }
 
   // --- Transfer teslim farkı ---

@@ -204,6 +204,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // Kardo üstünlük turu: fiyat versiyonları, kendi yapay zekâ anahtarı, vardiya taslağı.
   PosPriceVersion: 'accountId',
   PosPriceVersionItem: 'accountId',
+  PosMenuChange: 'accountId',
+  PosItemProposal: 'accountId',
   AiOwnKey: 'accountId',
   ShiftDraft: 'accountId',
   AccountingPeriod: 'accountId',
@@ -226,6 +228,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockProductRequestLine: 'accountId',
   StockProductRequestShipment: 'accountId',
   StockProductRequestRule: 'accountId',
+  StockTransferPriceRule: 'accountId',
   // İkinci tur (stok2)
   StockRecallDocument: 'accountId',
   StockRecallCount: 'accountId',
@@ -263,6 +266,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   IncomingEInvoiceLine: 'accountId',
   InvoiceLineMatch: 'accountId',
   LoyaltyProgram: 'accountId',
+  LoyaltyScope: 'accountId',
   LoyaltyMember: 'accountId',
   LoyaltyTransaction: 'accountId',
   LoyaltyRedeemCode: 'accountId',
@@ -291,6 +295,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-1b: ek barkod, ileri tarihli fiyat (docs/pos-1b.md).
   PosMenuItemBarcode: 'accountId',
   PosItemSuggestion: 'accountId',
+  PosOptionPrice: 'accountId',
   PosMenuPriceSchedule: 'accountId',
   PosPriceBatch: 'accountId',
   PosPaymentMethod: 'accountId',
@@ -373,6 +378,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-7: paket, platform, kurye ve masa istekleri.
   PosDeliverySettings: 'accountId',
   PosChannelPrice: 'accountId',
+  PosChannelCommission: 'accountId',
   PosCustomer: 'accountId',
   PosCustomerType: 'accountId',
   PosAddress: 'accountId',

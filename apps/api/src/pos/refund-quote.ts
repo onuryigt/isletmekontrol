@@ -85,6 +85,8 @@ export interface OpenLine {
   /** `amount` içinde puan olarak dönecek pay; `gift`: bunun ödül ürünü kısmı (önce o döner). */
   points: number;
   gift: number;
+  /** Önceki iadelerde dönen ürün tutarı. */
+  done: number;
   /** Kalemin servis payının tamamı (iade edilen dahil). */
   share: number;
   /** `quantity` adedin servis payı ve bunun puan olarak dönecek kısmı. */
@@ -92,10 +94,11 @@ export interface OpenLine {
   servicePointsFor(quantity: number): number;
 }
 
-/** Ödül ürünü ödemesi: puan bedeli tek kaleme yazılmıştır. */
-const giftOf = (p: TicketPayment) => {
-  const row = p.kind === 'LOYALTY' && Array.isArray(p.allocation) ? (p.allocation[0] as { lineId: string; points?: number } | undefined) : undefined;
-  return row?.points ? row.lineId : null;
+/** Ödül ödemesinin kalem payları: puan bedelli ödül tek kaleme, seçili ürünlere verilen ödül birden çok kaleme yazılmış olabilir. */
+const giftsOf = (p: TicketPayment, done: (lineId: string) => number) => {
+  const rows = p.kind === 'LOYALTY' && Array.isArray(p.allocation) ? (p.allocation as { lineId: string; amount: number; points?: number; reward?: boolean }[]) : [];
+  if (rows[0]?.points) return [{ lineId: rows[0].lineId, amount: p.amount - p.refundedAmount }];
+  return rows[0]?.reward ? rows.map((x) => ({ lineId: x.lineId, amount: Math.max(0, x.amount - done(x.lineId)) })) : [];
 };
 
 /** Üst kalemlerin iade edilebilir kalanı. */
@@ -119,8 +122,8 @@ export function openLines(t: RefundTicket, refunds: RefundRow[], pricing: Pricin
   }
   const gifts = new Map<string, number>();
   for (const p of t.payments) {
-    const lineId = p.status === 'SUCCESS' ? giftOf(p) : null;
-    if (lineId) gifts.set(lineId, (gifts.get(lineId) ?? 0) + p.amount - p.refundedAmount);
+    if (p.status !== 'SUCCESS') continue;
+    for (const g of giftsOf(p, (id) => done.get(id)?.amount ?? 0)) gifts.set(g.lineId, (gifts.get(g.lineId) ?? 0) + g.amount);
   }
   const shares = sharesOf(t, pricing);
   const of = (id: string) => shares.get(id) ?? { free: 0, points: 0 };
@@ -140,7 +143,7 @@ export function openLines(t: RefundTicket, refunds: RefundRow[], pricing: Pricin
       const amount = Math.max(0, nets[i] - (done.get(line.id)?.amount ?? 0));
       const points = Math.min(amount, Math.max(0, of(line.id).points - (done.get(line.id)?.points ?? 0)));
       return {
-        line, open: round3(quantity - back), amount, points, gift: Math.min(points, gifts.get(line.id) ?? 0), share: fees[i],
+        line, open: round3(quantity - back), amount, points, gift: Math.min(points, gifts.get(line.id) ?? 0), done: done.get(line.id)?.amount ?? 0, share: fees[i],
         serviceFor: (q) => part(fees[i], q),
         servicePointsFor: (q) => Math.min(part(feePoints[i], q), part(fees[i], q)),
       };
@@ -218,7 +221,7 @@ export function quoteRefund(t: RefundTicket, refunds: RefundRow[], picks?: { lin
   }));
   const money = collectible.filter((p) => p.kind !== 'LOYALTY').map((p) => ({ id: p.id, available: p.amount - p.refundedAmount }));
   const sums = new Map<string, number>();
-  for (const x of [...distributeRefund(back, rewardRefundOrder(points, lines)).parts, ...distributeRefund(amount - back, money).parts]) sums.set(x.id, (sums.get(x.id) ?? 0) + x.amount);
+  for (const x of [...distributeRefund(back, rewardRefundOrder(points, lines, new Map(chosen.map((c) => [c.line.id, c.done])))).parts, ...distributeRefund(amount - back, money).parts]) sums.set(x.id, (sums.get(x.id) ?? 0) + x.amount);
   // Sondan başa: önce son ödeme.
   const parts = collectible.filter((p) => sums.has(p.id)).reverse().map((p) => ({ id: p.id, amount: sums.get(p.id)! }));
   return { kind: full ? 'FULL' : 'PARTIAL', amount, service, lines, parts };

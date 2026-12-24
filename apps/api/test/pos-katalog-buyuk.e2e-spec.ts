@@ -240,7 +240,7 @@ describe('Büyük katalog', () => {
       const { batchId } = (await send(rows(45).map(({ branches: _, ...r }) => r)).expect(200)).body;
       expect((await state(45)).items).toBe(N);
       const undone = await timed('5.000 ürünün fiyatını geri alma', p.api.post(`/pos/menu/price-batches/${batchId}/undo`).send({}).expect(200));
-      expect(undone.body).toEqual({ prices: N, taxes: 0, cancelled: 0, skipped: [] });
+      expect(undone.body).toEqual({ prices: N, taxes: 0, cancelled: 0, skipped: [], branchPrices: 0, branchAvailability: 0, branchSkipped: [] });
       expect(await state(40)).toEqual({ items: N, branch: N });
     });
 
