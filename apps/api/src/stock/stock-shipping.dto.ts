@@ -127,6 +127,8 @@ export class RequestQueryDto extends RangeQueryDto {
   @IsOptional() @IsIn(REQUEST_STATUSES) status?: RequestStatusFilter;
   @IsOptional() @IsUUID() warehouseId?: string;
   @IsOptional() @IsString() @Length(1, 80) q?: string;
+  /** Yalnız arşivdekiler; verilmezse arşivdekiler gelmez. */
+  @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
 }
 
 export class PendingDemandQueryDto {

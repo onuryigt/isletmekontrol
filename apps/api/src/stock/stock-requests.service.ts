@@ -59,6 +59,8 @@ type ViewStatus = keyof typeof REQUEST_STATUS_LABEL;
 type RequestRow = Prisma.StockProductRequestGetPayload<object>;
 type LineRow = Prisma.StockProductRequestLineGetPayload<object>;
 
+/** Arşivlenebilen durumlar: iki tarafın da işi bitmiş talep. */
+const ARCHIVABLE: readonly ViewStatus[] = ['RECEIVED', 'REJECTED', 'CANCELLED'];
 const warningsJson = (v: readonly Violation[]) => (v.length ? (v as unknown as Prisma.InputJsonValue) : Prisma.DbNull);
 const warningsOf = (r: RequestRow): Violation[] => (Array.isArray(r.ruleWarnings) ? (r.ruleWarnings as unknown as Violation[]) : []);
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -349,9 +351,35 @@ export class StockRequestsService {
       // Bırakılan miktar yola çıktıysa karar geri alınamaz: yeniden onayda aynı mal ikinci kez onaylanırdı.
       await closeNextShipment(tx, access, { carriedFromRequestId: id }, { strict: true, actor: await actorName(tx, access), documentNo: r.documentNo });
       await tx.stockProductRequestLine.updateMany({ where: { requestId: id }, data: { approvedQuantity: null } });
-      await tx.stockProductRequest.update({ where: { id }, data: { status: 'PENDING', decidedAt: null, decidedByName: null, decisionNote: null } });
+      await tx.stockProductRequest.update({ where: { id }, data: { status: 'PENDING', decidedAt: null, decidedByName: null, decisionNote: null, archivedAt: null, archivedByName: null } });
       await audit(tx, access, { action: 'stock.request_reverted', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status, decidedBy: r.decidedByName } });
       return this.detailIn(tx, access, id);
+    });
+  }
+
+  /**
+   * Kapanmış talepleri arşivler ya da arşivden çıkarır: kayıt silinmez, listede
+   * ve dosyada görünmez. İki taraf da yapabilir; biri uygun değilse hiçbiri değişmez.
+   */
+  archive(access: Access, dto: RequestIdsDto, archived: boolean) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      const ids = [...new Set(dto.ids)];
+      await lockRows(tx, 'stock_product_requests', ids);
+      const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, orderBy: { documentNo: 'asc' } });
+      if (rows.length !== ids.length) throw new NotFoundException('Taleplerden biri bulunamadı.');
+      const ctx = await this.context(tx, rows);
+      const seen = rows.map((r) => ({ r, view: this.view(access, r, ctx) }));
+      for (const { r, view } of seen) {
+        const mine = REQUESTERS.some((p) => access.coversBranch(p, { id: r.branchId, businessId: r.businessId })) || SUPPLIERS.some((p) => access.coversBranch(p, { id: r.supplyBranchId, businessId: r.supplyBusinessId }));
+        if (!mine) throw new ForbiddenException('Bu talep yetki alanınızda değil.');
+        if (archived && !ARCHIVABLE.includes(view.status)) throw new ConflictException(tmsg('{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.', { documentNo: r.documentNo }));
+      }
+      const name = await actorName(tx, access);
+      const change = rows.filter((r) => !!r.archivedAt !== archived);
+      await tx.stockProductRequest.updateMany({ where: { id: { in: change.map((r) => r.id) } }, data: archived ? { archivedAt: new Date(), archivedByName: name } : { archivedAt: null, archivedByName: null } });
+      for (const r of change) await audit(tx, access, { action: archived ? 'stock.request_archived' : 'stock.request_unarchived', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo: r.documentNo } });
+      return { ids, archived };
     });
   }
 
@@ -503,6 +531,7 @@ export class StockRequestsService {
     const status = q.status === 'RECEIVED' ? 'SHIPPED' : q.status;
     const where: Prisma.StockProductRequestWhereInput = {
       createdAt: { gte: range.from, lt: end },
+      archivedAt: q.archived ? { not: null } : null,
       ...(status ? { status } : {}),
       ...(q.direction ? side(q.direction) : { OR: [side('IN'), side('OUT')] }),
       ...(text ? { AND: [{ OR: [trContains('documentNo', text), trContains('note', text), trContains('requestedByName', text)] }] } : {}),
@@ -565,6 +594,8 @@ export class StockRequestsService {
       decidedByName: r.decidedByName,
       decisionNote: r.decisionNote,
       mergedIntoId: r.mergedIntoId,
+      archivedAt: r.archivedAt,
+      archivedByName: r.archivedByName,
       transfer: tr ? { id: tr.id, documentNo: tr.documentNo, status: tr.status, hasDifference: tr.hasDifference } : null,
       /** Bütün sevkler (kısmi sevkte birden çok transfer). */
       shipments: ships.map((x) => {
@@ -583,6 +614,8 @@ export class StockRequestsService {
         revert: (r.status === 'APPROVED' || r.status === 'REJECTED') && isSupplier,
         ship: (r.status === 'APPROVED' || r.status === 'PARTIAL') && isSupplier,
         merge: r.status === 'PENDING' && (isRequester || isSupplier),
+        archive: !r.archivedAt && ARCHIVABLE.includes(status) && (isRequester || isSupplier),
+        unarchive: !!r.archivedAt && (isRequester || isSupplier),
       },
     };
   }

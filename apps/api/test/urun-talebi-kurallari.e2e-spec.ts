@@ -365,4 +365,46 @@ describe('ürün talebi: kural, kalan stok, birleştirme, arşiv', () => {
       expect(u.requestPackQuantity).toBe(2.5);
     });
   });
+
+  describe('arşiv', () => {
+    const listed = async (q: object = {}, who: Person = subeM) => (await api(who).get(PR).query(q).expect(200)).body.items.map((i: any) => i.id) as string[];
+
+    it('kapanmış talep arşivlenir: listeden ve dosyadan çıkar, silinmez, geri alınır; açık talep arşivlenmez', async () => {
+      const p = await card('Susam');
+      const open = await ask([kg(p, 1)]);
+      const closed = await ask([kg(p, 1)]);
+      await api(subeM).post(`${PR}/archive`).send({ ids: [open.id] }).expect(409);
+      await api(subeM).post(`${PR}/${closed.id}/cancel`).send({}).expect(200);
+      await api(B, B).post(`${PR}/archive`).send({ ids: [closed.id] }).expect(404);
+      // Biri açıksa hiçbiri arşivlenmez.
+      await api(subeM).post(`${PR}/archive`).send({ ids: [closed.id, open.id] }).expect(409);
+      expect(await listed()).toContain(closed.id);
+      await api(subeM).post(`${PR}/archive`).send({ ids: [closed.id] }).expect(200);
+      expect(await listed()).not.toContain(closed.id);
+      expect(await listed()).toContain(open.id);
+      expect(await listed({ archived: true })).toEqual([closed.id]);
+      const csv = (await api(subeM).get(`${PR}/export`).query({ format: 'csv' }).expect(200)).text;
+      expect(csv).not.toContain(closed.documentNo);
+      expect((await api(subeM).get(`${PR}/${closed.id}`).expect(200)).body).toMatchObject({ status: 'CANCELLED', archivedByName: 'Müdür Moda', can: { archive: false, unarchive: true } });
+      await api(subeM).post(`${PR}/unarchive`).send({ ids: [closed.id] }).expect(200);
+      expect(await listed()).toContain(closed.id);
+    });
+
+    it('arşivdeki teslim iptal edilirse ya da ret geri alınırsa talep listeye döner', async () => {
+      const p = await card('Çörek otu');
+      const r = await ask([kg(p, 2)]);
+      await api(merkezM).post(`${PR}/${r.id}/approve`).send({}).expect(200);
+      const t = (await api(merkezM).post(`${PR}/ship`).send({ ids: [r.id] }).expect(200)).body.transfers[0].transferId;
+      await api(subeM).post(`${PR}/archive`).send({ ids: [r.id] }).expect(409);
+      await api(subeM).post(`/stock/transfers/${t}/receive`).expect(200);
+      await api(subeM).post(`${PR}/archive`).send({ ids: [r.id] }).expect(200);
+      await api(A).post(`/stock/transfers/${t}/cancel`).send({ reason: 'Yanlış teslim alındı' }).expect(200);
+      expect(await listed()).toContain(r.id);
+      const x = await ask([kg(p, 1)]);
+      await api(merkezM).post(`${PR}/${x.id}/reject`).send({ reason: 'Bu hafta yok' }).expect(200);
+      await api(merkezM).post(`${PR}/archive`).send({ ids: [x.id] }).expect(200);
+      await api(merkezM).post(`${PR}/${x.id}/revert`).expect(200);
+      expect(await listed()).toContain(x.id);
+    });
+  });
 });

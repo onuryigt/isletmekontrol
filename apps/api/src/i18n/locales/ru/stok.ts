@@ -797,6 +797,7 @@ const sozluk: Record<string, string> = {
   "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun}: {miktar} {birim} не кратно коробке (коробка {koli} {kolibirim}). Ближайшее подходящее количество: {oneri} {birim}.",
   "Talep sipariş kurallarına uymuyor.": "Заявка не соответствует правилам заказа.",
   "Sipariş kuralı bulunamadı.": "Правило заказа не найдено.",
+  "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ещё открыта; архивировать можно только полученные, отклонённые или отозванные заявки.",
 };
 
 export default sozluk;

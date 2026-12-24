@@ -168,6 +168,18 @@ export class StockShippingController {
     await this.rules.remove(access, id);
   }
 
+  @Post('product-requests/archive')
+  @HttpCode(200)
+  archiveRequests(@CurrentAccess() access: Access, @Body() dto: RequestIdsDto) {
+    return this.requests.archive(access, dto, true);
+  }
+
+  @Post('product-requests/unarchive')
+  @HttpCode(200)
+  unarchiveRequests(@CurrentAccess() access: Access, @Body() dto: RequestIdsDto) {
+    return this.requests.archive(access, dto, false);
+  }
+
   @Post('product-requests/merge')
   @HttpCode(200)
   mergeRequests(@CurrentAccess() access: Access, @Body() dto: RequestIdsDto) {
