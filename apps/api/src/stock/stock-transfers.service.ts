@@ -31,12 +31,12 @@ import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn } from '../reports/csv';
 import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, formatQty, nameKey, num, roundCost, splitPrice, UnitMismatchError, ZERO } from './stock';
 import { transferLineTotal, transferNo } from './stock-calc';
-import { seesTransferCost } from './cost-access';
+import { seesRecipeCost, seesTransferCost } from './cost-access';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
-import { NO_ORIGIN, originOf, PRICE_CARD, PriceOrigin, suggestPrice, TransferSide } from './stock-transfer-suggestions';
+import { NO_ORIGIN, originOf, PRICE_CARD, PriceOrigin, loadPairRule, suggestPrice, TransferSide } from './stock-transfer-suggestions';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { daysUntil, LotShare, sentLots } from './stock-lots';
 import { findRepeat, refuseReused, rememberRequest, transferKey } from './stock-repeat';
@@ -176,6 +176,7 @@ export class StockTransfersService {
         select: { id: true, name: true, branchId: true, businessId: true, branch: { select: { name: true, archivedAt: true, business: { select: { name: true, archivedAt: true } } } } },
         orderBy: [{ isSales: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
       });
+      const ruled = new Set((await tx.stockTransferPriceRule.findMany({ where: { sourceWarehouseId: warehouse.id }, select: { targetWarehouseId: true } })).map((r) => r.targetWarehouseId));
       const items = [];
       for (const w of all) {
         if (w.branch.archivedAt || w.branch.business.archivedAt) continue;
@@ -192,9 +193,10 @@ export class StockTransfersService {
           sameBranch: w.branchId === branch.id,
           crossBusiness: w.businessId !== warehouse.businessId,
           canReceive: covers,
+          hasPriceRule: ruled.has(w.id),
         });
       }
-      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE'), acceptsLots: true, acceptsPreparing: true, acceptsPriceSuggestions: true };
+      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE'), acceptsLots: true, acceptsPreparing: true, acceptsPriceSuggestions: true, acceptsPriceRules: true };
     });
   }
 
@@ -215,11 +217,12 @@ export class StockTransfersService {
     return { warehouse: w, branch: tb };
   }
 
-  private async prepare(tx: Tx, source: TransferSide, target: TransferSide, dto: { lines: readonly PricedTransferLine[] }): Promise<Prepared[]> {
+  private async prepare(tx: Tx, source: TransferSide, target: TransferSide, day: string, dto: { lines: readonly PricedTransferLine[] }): Promise<Prepared[]> {
     const units = await unitMap(tx);
     const ids = [...new Set(dto.lines.map((l) => l.productId))];
     const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { ...PRICE_CARD, name: true, code: true, businessId: true, unitId: true, archivedAt: true } });
     const cardOf = new Map(cards.map((c) => [c.id, c]));
+    const rule = await loadPairRule(tx, source, target, day, ids);
     const cross = source.businessId !== target.businessId;
     const targetCards = cross ? await tx.stockProduct.findMany({ where: { businessId: target.businessId, archivedAt: null }, select: { id: true, name: true, code: true, unitId: true } }) : [];
     return dto.lines.map((l, i) => {
@@ -247,7 +250,7 @@ export class StockTransfersService {
         targetQty = convertQuantity(base, to, targetUnit);
       }
       // Satırın kayıtlı fiyatı, yoksa yazılan fiyat, yoksa öneri; hiçbiri yoksa fiyat bilinmiyordur.
-      const suggestion = suggestPrice(p, source, target);
+      const suggestion = suggestPrice(p, source, target, rule);
       const offered = suggestion.price ? convertUnitPrice(suggestion.price, to, from) : null;
       const typed = l.stored === undefined && l.unitPrice !== null && l.unitPrice !== undefined;
       const price = l.stored !== undefined ? l.stored : typed ? dec(l.unitPrice!) : offered;
@@ -484,21 +487,25 @@ export class StockTransfersService {
     return this.db.run(access, async (tx) => {
       const { warehouse: source, branch: sb } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER']);
       const { warehouse: target } = await this.resolveTarget(tx, access, source, dto.targetWarehouseId);
-      documentDay(dto.transferDate, sb.tz);
+      const day = iso(documentDay(dto.transferDate, sb.tz));
       const units = await unitMap(tx);
       const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: dto.lines.map((l) => l.productId) }, businessId: source.businessId }, select: { ...PRICE_CARD, name: true, unitId: true } })).map((c) => [c.id, c]));
       const show = seesTransferCost(access, { sourceBranchId: source.branchId, sourceBusinessId: source.businessId, targetBranchId: target.branchId, targetBusinessId: target.businessId });
+      const showCost = seesRecipeCost(access, [{ id: source.branchId, businessId: source.businessId }]);
+      const rule = await loadPairRule(tx, source, target, day, [...cards.keys()]);
       return {
+        /** Bu depo çiftinin oranı (on binde); yalnız gönderen şubenin maliyetini görene. */
+        markupBp: showCost ? (rule?.markupBp ?? null) : null,
         /** Kişi fiyatı göremez: alanlar boştur, gönderimde öneri yine uygulanır. */
         priceHidden: !show,
         items: dto.lines.map((l, i) => {
           const p = cards.get(l.productId);
           if (!p) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
           const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
-          const s = suggestPrice(p, source, target);
-          if (!show || !s.price) return { productId: p.id, unitId: l.unitId, source: null, unitPrice: null, exactUnitPrice: null, discountBp: null };
+          const s = suggestPrice(p, source, target, rule);
+          if (!show || !s.price) return { productId: p.id, unitId: l.unitId, source: null, unitPrice: null, exactUnitPrice: null, discountBp: null, unitCost: null };
           const price = splitPrice(convertUnitPrice(s.price, to, from));
-          return { productId: p.id, unitId: l.unitId, source: s.source, unitPrice: price.unitPrice, exactUnitPrice: num(price.exactUnitPrice), discountBp: s.discountBp };
+          return { productId: p.id, unitId: l.unitId, source: s.source, unitPrice: price.unitPrice, exactUnitPrice: num(price.exactUnitPrice), discountBp: s.discountBp, unitCost: showCost && s.cost ? Number(roundCost(convertUnitPrice(s.cost, to, from))) : null };
         }),
       };
     });
@@ -535,7 +542,7 @@ export class StockTransfersService {
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
     const day = documentDay(dto.transferDate, sb.tz);
     const seesCost = seesTransferCost(access, { sourceBranchId: sb.id, sourceBusinessId: source.businessId, targetBranchId: tb.id, targetBusinessId: target.businessId });
-    const lines = fitAmounts(await this.prepare(tx, source, target, { lines: dto.lines.map(({ id: _id, ...l }) => l) }), seesCost);
+    const lines = fitAmounts(await this.prepare(tx, source, target, iso(day), { lines: dto.lines.map(({ id: _id, ...l }) => l) }), seesCost);
     const name = await actorName(tx, access);
     const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
     await lockDocumentNumbers(tx, 'transfer', access.accountId);
@@ -609,7 +616,7 @@ export class StockTransfersService {
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
     const day = documentDay(dto.transferDate, sb.tz);
     const stored = t.lines.map((l) => ({ id: l.id, productId: l.productId, quantity: Number(l.quantity), unitId: l.unitId, discountBp: l.unpriced && !l.discountBp ? undefined : l.discountBp, lotId: l.lotId, ...(l.unpriced ? {} : { stored: l.exactUnitPrice ?? dec(l.unitPrice) }) }));
-    const lines = fitAmounts(await this.prepare(tx, source, target, { lines: stored }), seesTransferCost(access, t));
+    const lines = fitAmounts(await this.prepare(tx, source, target, iso(day), { lines: stored }), seesTransferCost(access, t));
     keepOrigins(lines, t.lines);
     const name = await actorName(tx, access);
     await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
@@ -695,7 +702,7 @@ export class StockTransfersService {
         return prev?.lotId ? { ...l, lotId: prev.lotId } : l;
       });
       const kept = keepStoredPrices(chosen, t.lines, await unitMap(tx), { seesCost, nameOf });
-      const lines = fitAmounts(await this.prepare(tx, { id: t.sourceWarehouseId, branchId: t.sourceBranchId, businessId: t.sourceBusinessId }, { id: t.targetWarehouseId, branchId: t.targetBranchId, businessId: t.targetBusinessId }, { lines: kept }), seesCost);
+      const lines = fitAmounts(await this.prepare(tx, { id: t.sourceWarehouseId, branchId: t.sourceBranchId, businessId: t.sourceBusinessId }, { id: t.targetWarehouseId, branchId: t.targetBranchId, businessId: t.targetBusinessId }, iso(day), { lines: kept }), seesCost);
       const repriced = keepOrigins(lines, t.lines);
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
@@ -1194,7 +1201,7 @@ export class StockTransfersService {
         /** Kuruşun altı varsa asıl birim fiyat (ör. 11,1 kuruş/g); yoksa boş. */
         exactUnitPrice: num(l.exactUnitPrice),
         discountBp: l.discountBp,
-        /** Fiyat nereden geldi (CARD şube fiyatı, COST maliyet, MANUAL elle); elle değiştirildiyse önerilen. Yalnız gönderen taraf görür. */
+        /** Fiyat nereden geldi (RULE depo çiftinin kuralı, CARD şube fiyatı, COST maliyet, MANUAL elle); elle değiştirildiyse önerilen. Yalnız gönderen taraf görür. */
         priceSource: l.priceSource as PriceOrigin['priceSource'],
         suggestedUnitPrice: num(l.suggestedPrice),
         suggestedDiscountBp: l.suggestedDiscountBp,

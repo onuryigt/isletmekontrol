@@ -1,6 +1,6 @@
 /**
- * Transfer satırının fiyat önerisi: kartın şube fiyatı ve indirimi.
- * Yazılan fiyat korunur, eski sevkiyat değişmez. Veritabanı ortaktır: her şey
+ * Transfer satırının fiyat önerisi: depo çiftinin kuralı (maliyet artı oran),
+ * kartın şube fiyatı ve indirimi. Yazılan fiyat korunur, eski sevkiyat değişmez. Veritabanı ortaktır: her şey
  * kendi hesabında ölçülür.
  */
 import { INestApplication } from '@nestjs/common';
@@ -140,6 +140,93 @@ describe('transferde önerilen fiyat', () => {
       expect((await patch(p, { name: 'Safran tel' })).body).toMatchObject({ branchPrice: 500, branchDiscountBp: 250 });
       expect((await patch(p, { branchPrice: null })).body).toMatchObject({ branchPrice: null });
       for (const body of [{ branchPrice: -1 }, { branchDiscountBp: 10_001 }, { branchDiscountBp: 1.5 }]) await api(A).patch(`/stock/products/${p}`).send(body).expect(400);
+    });
+  });
+
+  describe('depo çiftinin fiyat kuralı', () => {
+    const RULES = '/stock/transfer-price-rules';
+    const pair = { sourceWarehouseId: '', targetWarehouseIds: [''] };
+    const setRule = async (markupBp: number, extra: object = {}) => (await api(A).put(RULES).send({ ...pair, markupBp, ...extra }).expect(200)).body.items[0];
+    beforeAll(() => Object.assign(pair, { sourceWarehouseId: merkezDepo, targetWarehouseIds: [subeDepo] }));
+    afterEach(async () => {
+      for (const r of (await api(A).get(RULES).expect(200)).body.items) await api(A).delete(`${RULES}/${r.id}`).expect(204);
+      await api(A).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: true, restockReturns: true, costMethod: 'LAST' }).expect(200);
+    });
+
+    it('fiyat maliyete yüzde eklenerek gelir, karttaki şube fiyatından önce gelir; elle değişiklik kaydedilir', async () => {
+      const p = await card('Makarna', { branchPrice: 5_000, branchDiscountBp: 500 });
+      await setRule(1_500);
+      const t = await send([kg(p, 10), kg(p, 1, { unitPrice: 1_100 }), { productId: p, quantity: 100, unitId: unit.g }]);
+      expect(t.lines[0]).toMatchObject({ unitPrice: 1_150, discountBp: 0, lineTotal: 11_500, priceSource: 'RULE' });
+      expect(t.lines[1]).toMatchObject({ unitPrice: 1_100, priceSource: 'MANUAL', suggestedUnitPrice: 1_150, suggestedDiscountBp: 0 });
+      expect(t.lines[2]).toMatchObject({ exactUnitPrice: 1.15, lineTotal: 115, priceSource: 'RULE' });
+      const log = (await api(A).get('/account/audit-logs').query({ action: 'stock.transfer_sent', limit: 100 }).expect(200)).body.items.find((i: any) => i.entityId === t.id);
+      expect(log.meta.priceChanges).toEqual([{ product: 'Makarna', suggested: 1_150, suggestedDiscountBp: 0, price: 1_100, discountBp: 0 }]);
+      // Kural yalnız bu çiftte geçerlidir.
+      expect((await send([kg(p, 1)], { targetWarehouseId: arkaDepo })).lines[0]).toMatchObject({ unitPrice: 1_000, priceSource: 'COST' });
+    });
+
+    it('kural ve maliyet sonradan değişince eski, düzeltilen ve hazırlanan sevkiyat değişmez', async () => {
+      const p = await card('Salça');
+      await setRule(1_500);
+      const sent = await send([kg(p, 10)]);
+      const waiting = await send([kg(p, 10)], { prepare: true });
+      const rule = await setRule(5_000);
+      expect((await api(A).get(RULES).expect(200)).body.items).toEqual([expect.objectContaining({ id: rule.id, markupBp: 5_000 })]);
+      await api(A).post('/stock/entries').send({ warehouseId: merkezDepo, confirmPriceDeviation: true, lines: [{ productId: p, quantity: 1, unitId: unit.kg, unitPrice: 2_000 }] }).expect(201);
+      expect((await view(sent.id)).lines[0]).toMatchObject({ unitPrice: 1_150, lineTotal: 11_500, priceSource: 'RULE' });
+      const line = kg(p, 20, { id: sent.lines[0].id, unitPrice: 1_150, discountBp: 0 });
+      expect((await api(merkezM).put(`${TR}/${sent.id}`).send({ lines: [line, kg(p, 1)] }).expect(200)).body.lines.map((l: any) => [l.unitPrice, l.priceSource])).toEqual([[1_150, 'RULE'], [3_000, 'RULE']]);
+      expect((await api(merkezM).post(`${TR}/${waiting.id}/dispatch`).send({}).expect(200)).body.lines[0]).toMatchObject({ unitPrice: 1_150, priceSource: 'RULE' });
+    });
+
+    it('fiyat işletmenin maliyet yöntemiyle tutar: son alış ve ağırlıklı ortalama', async () => {
+      const p = await card('Zeytinyağı');
+      await api(A).post('/stock/entries').send({ warehouseId: merkezDepo, confirmPriceDeviation: true, lines: [{ productId: p, quantity: 300, unitId: unit.kg, unitPrice: 2_000 }] }).expect(201);
+      await setRule(1_000);
+      expect((await send([kg(p, 1)])).lines[0]).toMatchObject({ unitPrice: 2_200, priceSource: 'RULE' });
+      await api(A).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: true, restockReturns: true, costMethod: 'AVERAGE' }).expect(200);
+      // (100 × 1000 + 300 × 2000) ÷ 400 = 1750; yüzde 10 fazlası 1925.
+      const form = (await api(merkezM).post(`${TR}/prices`).send({ sourceWarehouseId: merkezDepo, targetWarehouseId: subeDepo, lines: [{ productId: p, unitId: unit.kg }] }).expect(200)).body;
+      expect(form).toMatchObject({ markupBp: 1_000, items: [{ source: 'RULE', unitPrice: 1_925, unitCost: 1_750 }] });
+      expect((await send([kg(p, 1)])).lines[0]).toMatchObject({ unitPrice: 1_925, priceSource: 'RULE' });
+    });
+
+    it('maliyeti bilinmeyen malda kural uygulanmaz: kartın şube fiyatı gelir, o da yoksa fiyat bilinmez', async () => {
+      const withPrice = await card('Defne', { branchPrice: 300 }, null);
+      const without = await card('Sumak', {}, null);
+      await setRule(2_000);
+      const t = await send([kg(withPrice, 1), kg(without, 1)]);
+      expect(t.lines[0]).toMatchObject({ unitPrice: 300, priceSource: 'CARD' });
+      expect(t.lines[1]).toMatchObject({ unpriced: true, priceSource: null });
+    });
+
+    it('kuralı kaynak şubede stok yöneten yazar; alan şube oranı görmez, başka hesap erişemez', async () => {
+      const rule = await setRule(1_500, { note: 'Bayi' });
+      expect(rule).toMatchObject({ markupBp: 1_500, note: 'Bayi', canEdit: true, crossBusiness: false });
+      expect((await api(subeM).get(RULES).expect(200)).body.items).toEqual([]);
+      expect((await api(depocu).get(RULES).expect(200)).body.items[0]).toMatchObject({ id: rule.id, markupBp: null, canEdit: false });
+      await api(subeM).put(RULES).send({ ...pair, markupBp: 0 }).expect(403);
+      await api(depocu).put(RULES).send({ ...pair, markupBp: 0 }).expect(403);
+      await api(subeM).delete(`${RULES}/${rule.id}`).expect(403);
+      await api(B, B).put(RULES).send({ ...pair, markupBp: 0 }).expect(404);
+      await api(B, B).delete(`${RULES}/${rule.id}`).expect(404);
+      expect((await api(B, B).get(RULES).expect(200)).body.items).toEqual([]);
+      await api(A).put(RULES).send({ ...pair, targetWarehouseIds: [merkezDepo], markupBp: 1 }).expect(400);
+      for (const markupBp of [-1, 100_001, 1.5]) await api(A).put(RULES).send({ ...pair, markupBp }).expect(400);
+      const targets = (await api(merkezM).get(`${TR}/targets`).query({ sourceWarehouseId: merkezDepo }).expect(200)).body;
+      expect(targets.acceptsPriceRules).toBe(true);
+      expect(targets.items.find((w: any) => w.id === subeDepo).hasPriceRule).toBe(true);
+      expect(targets.items.find((w: any) => w.id === arkaDepo).hasPriceRule).toBe(false);
+      const p = await card('Biber');
+      const t = await send([kg(p, 1)]);
+      expect((await view(t.id, subeM)).lines[0]).toMatchObject({ unitPrice: 1_150, priceSource: null });
+    });
+
+    it('aynı çifte aynı anda iki kayıt tek kural bırakır', async () => {
+      const r = await Promise.all([1_000, 2_000].map((markupBp) => api(A).put(RULES).send({ ...pair, markupBp })));
+      expect(r.map((x) => x.status)).toEqual([200, 200]);
+      expect((await api(A).get(RULES).expect(200)).body.items).toHaveLength(1);
     });
   });
 

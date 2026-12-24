@@ -811,6 +811,7 @@ const sozluk: Record<string, string> = {
   "Hazırlanıyor": "En préparation",
   "Sevkiyat hazırlanıyor": "Expédition en préparation",
   "Sonraki sevkiyata bırakıldı": "Reporté à la prochaine expédition",
+  "Fiyat kuralı bulunamadı.": "Règle de prix introuvable.",
 };
 
 export default sozluk;

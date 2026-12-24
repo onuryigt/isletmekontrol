@@ -14,6 +14,7 @@ import { StockRecipesService } from './stock-recipes.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockSalesService } from './stock-sales.service';
 import { StockSetupService } from './stock-setup.service';
+import { StockTransferPriceRulesService } from './stock-transfer-price-rules.service';
 import { StockTransfersService } from './stock-transfers.service';
 import { StockWastesService } from './stock-wastes.service';
 import { StockRequestRulesService } from './stock-request-rules.service';
@@ -52,6 +53,7 @@ export const STOCK_PROVIDERS = [
   StockSalesService,
   StockCountsService,
   StockTransfersService,
+  StockTransferPriceRulesService,
   StockReportsService,
   StockInvoiceEffect,
   StockLotsService,

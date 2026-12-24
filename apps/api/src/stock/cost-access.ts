@@ -29,13 +29,13 @@ export const seesTransferCost = (access: Access, t: { sourceBranchId: string; so
 export const costBranches = (tx: Tx, businessId?: string): Promise<BranchRef[]> => tx.branch.findMany({ where: businessId ? { businessId } : {}, select: { id: true, businessId: true } });
 
 /** İşlem geçmişinde stok maliyeti taşıyan alanlar. Miktar ve ad alanları kalır. */
-const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges'];
+const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges', 'markupBp'];
 
 /** İşlem kaydının ayrıntısı; stok, üretim ve satın alma kaydından maliyet alanları çıkarılarak. */
 export function auditMetaWithoutCost<T>(action: string, meta: T): T {
   if (!/^(stock|production|purchase)\./.test(action) || !meta || typeof meta !== 'object' || Array.isArray(meta)) return meta;
-  // Transfer düzeltmesinde önceki ve sonraki tutar bu adlarla yazılır; öteki kayıtlarda miktardır.
-  const hidden = action === 'stock.transfer_updated' ? [...AUDIT_COST_KEYS, 'before', 'after'] : AUDIT_COST_KEYS;
+  // Transfer düzeltmesinde önceki ve sonraki tutar, fiyat kuralında önceki oran bu adlarla yazılır; öteki kayıtlarda miktardır.
+  const hidden = action === 'stock.transfer_updated' || action.startsWith('stock.transfer_price_rule_') ? [...AUDIT_COST_KEYS, 'before', 'after'] : AUDIT_COST_KEYS;
   return Object.fromEntries(Object.entries(meta).filter(([k]) => !hidden.includes(k))) as T;
 }
 
