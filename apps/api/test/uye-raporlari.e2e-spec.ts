@@ -207,7 +207,112 @@ describe('Üye raporları ve sadakat kayıtları', () => {
     });
   });
 
+  describe('hareketler, ürünler ve adisyonlar', () => {
+    it('hareketin kaynağı ve satışın ürünleri görünür; hediye harcaması düzeltmeden ayrılır', async () => {
+      const m = await customer('Kaynak üyesi', 4_000);
+      const t = await open(one, [[kebab, 1], [tea, 2]], m.code);
+      const paid = await pay(one, (await cmd(one, t, { type: 'PAY', paymentMethodId: points, amount: 1_000, mode: 'AMOUNT' })).ticket);
+      // Uygulamanın yazdığı eski (kaynağı boş) satır da hediye sayılır; yeni satırın kaynağı mobile-extras testinde.
+      await db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, kind, points, note, created_by_name)
+        VALUES (gen_random_uuid(), $1, $2, $3, 'ADJUST', -500, 'Uygulama hediyesi: Kurabiye', 'Müşteri uygulaması')`, [a.accountId, a.businessId, m.id]);
+      const before = await balances();
+
+      for (const items of [
+        (await records({ view: 'history', memberId: m.id }).expect(200)).body.items,
+        (await api(a).get('/loyalty/transactions').query({ businessId: a.businessId, memberId: m.id, ...period }).expect(200)).body.items,
+      ]) {
+        const of = (source: string) => items.filter((r: any) => r.source === source);
+        expect(of('GIFT')).toEqual([expect.objectContaining({ kind: 'ADJUST', points: -500, items: [{ name: 'Kurabiye', quantity: 1, total: 0 }] })]);
+        expect(of('MANUAL')).toEqual([expect.objectContaining({ kind: 'ADJUST', points: 4_000, items: [] })]);
+        expect(of('SALE').map((r: any) => r.kind).sort()).toEqual(['EARN', 'REDEEM']);
+        for (const r of of('SALE')) {
+          expect(r).toMatchObject({ ticketId: paid.id, ticketNumber: paid.number, branchName: expect.any(String) });
+          expect(r.items.map((i: any) => [i.name, i.quantity])).toEqual([['Kebap', 1], ['Çay', 2]]);
+        }
+      }
+      expect((await records({ view: 'history', memberId: m.id, source: 'GIFT' }).expect(200)).body.items).toHaveLength(1);
+      expect((await records({ view: 'history', memberId: m.id, source: 'MANUAL' }).expect(200)).body.items.map((r: any) => r.points)).toEqual([4_000]);
+      expect((await records({ view: 'history', memberId: m.id, source: 'SALE' }).expect(200)).body.items).toHaveLength(2);
+      await records({ view: 'history', source: 'UYDURMA' }).expect(400);
+
+      await refund(one, paid);
+      const back = (await records({ view: 'history', memberId: m.id, source: 'REFUND' }).expect(200)).body.items;
+      expect(back).toEqual([expect.objectContaining({ kind: 'ADJUST', ticketId: paid.id, ticketNumber: paid.number })]);
+      expect(await balances()).not.toEqual(before);
+    });
+
+    it('tür, durum ve şube birlikte süzülür; reddedilen kullanım da şubesinde görünür', async () => {
+      const m = await customer('Üç süzgeç', 3_000);
+      const use = async (till: Till) => { const t = await open(till, [[tea, 1]], m.code); return (await cmd(till, t, { type: 'PAY', paymentMethodId: points, amount: 1_000, mode: 'AMOUNT' })).ticket; };
+      const first = await use(one);
+      await use(two);
+      await pay(one, first);
+      const list = async (query: Record<string, string>) => (await records({ view: 'history', memberId: m.id, ...query }).expect(200)).body.items.map((r: any) => [r.kind, r.status, r.branchId]);
+      expect(await list({ kind: 'REDEEM', status: 'SUCCESS', branchId: a.branchId })).toEqual([['REDEEM', 'SUCCESS', a.branchId]]);
+      expect(await list({ kind: 'REDEEM', status: 'PENDING', branchId: a.branchId })).toEqual([]);
+      expect(await list({ kind: 'REDEEM', status: 'PENDING', branchId: second })).toEqual([['REDEEM', 'PENDING', second]]);
+      expect(await list({ kind: 'EARN', branchId: second })).toEqual([]);
+      const poor = await customer('Reddedilen');
+      const t = await open(two, [[tea, 1]], poor.code);
+      await cmd(two, t, { type: 'PAY', paymentMethodId: points, amount: 1_000, mode: 'AMOUNT' }, 422);
+      const rejected = async (branchId: string) => (await records({ view: 'history', memberId: poor.id, status: 'REJECTED', branchId }).expect(200)).body.items.length;
+      expect([await rejected(second), await rejected(a.branchId)]).toEqual([1, 0]);
+      for (const view of ['history', 'tickets', 'products', 'cards']) {
+        await records({ view, branchId: b.branchId }).expect(403);
+        await api(a).get(root + '/records/export').query({ businessId: a.businessId, view, branchId: b.branchId }).expect(403);
+      }
+      const csv = (await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'history', memberId: m.id, branchId: second }).expect(200)).text;
+      expect(csv.trim().split('\r\n')).toHaveLength(2);
+      expect(csv).toContain('İkinci şube');
+    });
+
+    it('ürün indirimi ile adisyon indirimi ayrılır; toplamları sadakat indirimine kuruşu kuruşuna eşittir', async () => {
+      const m = await customer('İndirim üyesi', 50_000);
+      let t = await open(two, [[kebab, 1], [tea, 3]], m.code);
+      const line = t.lines.find((l: any) => l.menuItemId === tea);
+      t = (await cmd(two, t, { type: 'PAY', paymentMethodId: points, mode: 'ITEMS', lines: [{ lineId: line.id, quantity: 1 }] })).ticket;
+      t = (await cmd(two, t, { type: 'PAY', paymentMethodId: points, amount: 3_333, mode: 'AMOUNT' })).ticket;
+      t = await pay(two, t);
+      const row = async () => (await records({ view: 'tickets', memberId: m.id, branchId: second }).expect(200)).body.items[0];
+      expect(await row()).toMatchObject({ id: t.id, amount: 5_333, productDiscount: 2_000, ticketDiscount: 3_333, branchName: 'İkinci şube' });
+      expect((await records({ view: 'tickets', memberId: m.id, branchId: a.branchId }).expect(200)).body.items).toEqual([]);
+
+      const detail = async () => (await api(a).get(`${root}/records/tickets/${t.id}`).query({ businessId: a.businessId }).expect(200)).body;
+      const d = await detail();
+      expect(d).toMatchObject({ id: t.id, number: t.number, name: 'İndirim üyesi', amount: 5_333, productDiscount: 2_000, ticketDiscount: 3_333 });
+      expect(d.discounts.map((x: any) => [x.type, x.net])).toEqual([['PRODUCT', 2_000], ['TICKET', 3_333]]);
+      expect(d.discounts[0].products).toEqual([{ name: 'Çay', quantity: 1, amount: 2_000 }]);
+      expect(d.items.map((i: any) => i.name)).toEqual(['Kebap', 'Çay']);
+      expect(d.movements.map((x: any) => x.kind).sort()).toEqual(['EARN', 'REDEEM', 'REDEEM']);
+
+      // Kısmi iadeden sonra da kuruş kaybolmaz.
+      const kebabLine = t.lines.find((l: any) => l.menuItemId === kebab);
+      await cmd(two, t, { type: 'REFUND', reason: 'Müşteri iade etti', lines: [{ lineId: kebabLine.id, quantity: 1 }] });
+      const after = await row();
+      expect(after.productDiscount + after.ticketDiscount).toBe(after.amount);
+      const more = await detail();
+      expect(more.discounts.reduce((n: number, x: any) => n + x.net, 0)).toBe(after.amount);
+      expect(more.movements.some((x: any) => x.source === 'REFUND')).toBe(true);
+      await api(b, b).get(`${root}/records/tickets/${t.id}`).query({ businessId: b.businessId }).expect(404);
+      await api(b, b).get(`${root}/records/tickets/${t.id}`).query({ businessId: a.businessId }).expect(404);
+
+      const products = async (branchId: string) => (await records({ view: 'products', branchId }).expect(200)).body;
+      const there = await products(second);
+      const here = await products(a.branchId);
+      const both = (await records({ view: 'products' }).expect(200)).body;
+      expect(there.items.some((r: any) => r.name === 'Çay')).toBe(true);
+      expect(there.total + here.total).toBe(both.total);
+      const tickets = (await records({ view: 'tickets', branchId: second }).expect(200)).body.items;
+      expect(there.total).toBe(tickets.reduce((n: number, r: any) => n + r.amount, 0));
+      const file = await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'products', branchId: second }).expect(200);
+      expect(file.headers['x-export-rows']).toBe(String(there.items.length));
+      expect(file.text).toContain('Çay');
+      await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'products', format: 'xlsx' }).expect(200);
+    });
+  });
+
   it('ekran yeni alanları yetenek bayrağından tanır', async () => {
     expect((await api(a).get('/loyalty/scope').expect(200)).body).toMatchObject({ memberReport: true });
+    expect((await api(a).get(root).query({ businessId: a.businessId }).expect(200)).body).toMatchObject({ recordFilters: ['branchId', 'source'] });
   });
 });

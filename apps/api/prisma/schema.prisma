@@ -10886,6 +10886,8 @@ model PosLoyaltyRejection {
   accountId  String   @map("account_id") @db.Uuid
   clientOpId String   @map("client_op_id") @db.Uuid
   memberId   String   @map("member_id") @db.Uuid
+  /// Reddin yaşandığı şube. Eski kayıtta boş.
+  branchId   String?  @map("branch_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
   member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
 

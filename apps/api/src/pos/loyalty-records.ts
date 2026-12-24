@@ -6,7 +6,9 @@ import { type CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, type XlsxCell } from '../timesheet/xlsx';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import type { TxSource } from '../loyalty/tx-source';
 import { campaignReady } from './loyalty-control';
+import type { AllocationRow } from './payment-kinds';
 
 /** Kayıt listelerinde en uzun aralık: bir yıl (gün sınırı yuvarlamaları için bir gün pay). */
 export const MAX_RANGE_DAYS = 367;
@@ -48,9 +50,10 @@ export interface ProductRow {
  * Ürün bazında sadakat indirimi. Kaynak, kasadaki sadakat ödemelerinin kalem
  * dağıtımıdır; iade edilen kısım düşülür. Dağıtımı olmayan (adisyonun geneline
  * uygulanan yüzde indirim) ödemeler tek bir "Adisyon geneli" satırında toplanır,
- * böylece toplam hiçbir zaman ödemelerden farklı olmaz.
+ * böylece toplam hiçbir zaman ödemelerden farklı olmaz. Kısmi iadede kalan tutar
+ * kalemlere birikimli yuvarlanır: satırların toplamı ödemenin kalanına kuruşu kuruşuna eşittir.
  */
-export async function productTotals(tx: Tx, accountId: string, businessId: string, range: Range, categoryId?: string) {
+export async function productTotals(tx: Tx, accountId: string, businessId: string, range: Range, categoryId?: string, branchId?: string, limit = 500) {
   const rows = await tx.$queryRaw<{ itemId: string | null; name: string; category: string | null; quantity: string | null; uses: bigint; discount: bigint }[]>(Prisma.sql`
     WITH pay AS (
       SELECT p.id, p.amount, p.amount - p.refunded_amount AS net, p.allocation
@@ -58,13 +61,16 @@ export async function productTotals(tx: Tx, accountId: string, businessId: strin
       JOIN pos_tickets t ON t.account_id = p.account_id AND t.id = p.ticket_id
       WHERE p.account_id = ${accountId}::uuid AND t.business_id = ${businessId}::uuid
         AND p.kind = 'LOYALTY' AND p.status = 'SUCCESS' AND p.amount > 0
+        ${branchId ? Prisma.sql`AND t.branch_id = ${branchId}::uuid` : Prisma.empty}
         ${range.gte ? Prisma.sql`AND p.created_at >= ${range.gte}` : Prisma.empty}
         ${range.lt ? Prisma.sql`AND p.created_at < ${range.lt}` : Prisma.empty}
     ), parts AS (
       SELECT pay.id, (a->>'menuItemId')::uuid AS item_id, a->>'name' AS name, a->>'categoryName' AS category_name,
              (a->>'quantity')::numeric AS quantity,
-             round(COALESCE((a->>'amount')::numeric, pay.amount) * pay.net / pay.amount) AS discount
-      FROM pay CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pay.allocation) = 'array' AND jsonb_array_length(pay.allocation) > 0 THEN pay.allocation ELSE '[]'::jsonb END) a
+             round(sum(COALESCE((a->>'amount')::numeric, pay.amount)) OVER part * pay.net / pay.amount)
+               - round((sum(COALESCE((a->>'amount')::numeric, pay.amount)) OVER part - COALESCE((a->>'amount')::numeric, pay.amount)) * pay.net / pay.amount) AS discount
+      FROM pay CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pay.allocation) = 'array' AND jsonb_array_length(pay.allocation) > 0 THEN pay.allocation ELSE '[]'::jsonb END) WITH ORDINALITY x(a, i)
+      WINDOW part AS (PARTITION BY pay.id ORDER BY x.i)
       UNION ALL
       SELECT pay.id, NULL, NULL, NULL, NULL, pay.net FROM pay
       WHERE jsonb_typeof(pay.allocation) IS DISTINCT FROM 'array' OR jsonb_array_length(pay.allocation) = 0
@@ -79,13 +85,51 @@ export async function productTotals(tx: Tx, accountId: string, businessId: strin
     GROUP BY parts.item_id, mi.name, c.name
     HAVING sum(parts.discount) <> 0
     ORDER BY sum(parts.discount) DESC, 2 ASC
-    LIMIT 500
+    LIMIT ${limit}
   `);
   const items: ProductRow[] = rows.map((r) => ({
     itemId: r.itemId, name: r.name, category: r.category,
     quantity: r.quantity === null ? 0 : Number(r.quantity), uses: Number(r.uses), discount: Number(r.discount),
   }));
   return { items, total: items.reduce((n, r) => n + r.discount, 0) };
+}
+
+/**
+ * Sadakat indiriminin ürüne verilen kısmı (`pos_ticket_payments p` üstünde, iade düşülmüş).
+ * Ürüne verilen pay adedi, puanı ya da ödül işareti olan kalem dağılımıdır; tutarı adisyonun
+ * bütün kalemlerine yayılan ödeme adisyon indirimidir. Adisyon indirimi kalandan bulunur:
+ * ikisinin toplamı her zaman sadakat indirimidir. `discountSplit` aynı kuralı izler.
+ */
+export const PRODUCT_DISCOUNT = Prisma.sql`COALESCE(round((
+  SELECT sum((a->>'amount')::numeric) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p.allocation) = 'array' THEN p.allocation ELSE '[]'::jsonb END) a
+  WHERE a->>'quantity' IS NOT NULL OR a->>'points' IS NOT NULL OR a->>'reward' = 'true'
+) * (p.amount - p.refunded_amount) / NULLIF(p.amount, 0)), 0)`;
+
+export interface DiscountPart {
+  type: 'PRODUCT' | 'TICKET';
+  /** Verilen indirim ve iadeden sonra kalan (kuruş). */
+  amount: number;
+  net: number;
+  products: { name: string; quantity: number | null; amount: number }[];
+}
+
+/** Bir sadakat ödemesini ürün ve adisyon indirimine ayırır. */
+export function discountSplit(p: { amount: number; refundedAmount: number; allocation: unknown }): DiscountPart[] {
+  const rows = (Array.isArray(p.allocation) ? p.allocation : []) as AllocationRow[];
+  const own = rows.filter((r) => (r.quantity ?? null) !== null || (r.points ?? null) !== null || r.reward === true);
+  const left = p.amount - p.refundedAmount;
+  const amount = own.reduce((n, r) => n + r.amount, 0);
+  const net = Math.round((amount * left) / p.amount);
+  let given = 0;
+  const products = own.map((r) => {
+    const from = amount ? Math.round((given * net) / amount) : 0;
+    given += r.amount;
+    return { name: r.name, quantity: r.quantity ?? null, amount: (amount ? Math.round((given * net) / amount) : 0) - from };
+  });
+  return [
+    ...(own.length ? [{ type: 'PRODUCT' as const, amount, net, products }] : []),
+    ...(p.amount !== amount ? [{ type: 'TICKET' as const, amount: p.amount - amount, net: left - net, products: [] }] : []),
+  ];
 }
 
 export interface CardExportRow {
@@ -155,9 +199,13 @@ const STATUS: Record<string, string> = {
   PENDING: 'Beklemede', SUCCESS: 'Tamamlandı', REJECTED: 'Reddedildi', REVERSED: 'Geri alındı (iade)',
   OPEN: 'Açık', PAID: 'Kapandı', CANCELLED: 'İptal', MERGED: 'Birleştirildi',
 };
+const SOURCE: Record<TxSource, string> = {
+  SALE: 'Satış', MANUAL: 'Elle', GIFT: 'Hediye', GIFT_RETURN: 'Hediye iadesi', TRANSFER: 'Üyeler arası puan',
+  BIRTHDAY: 'Doğum günü', REFUND: 'İade', EXPIRY: 'Süre dolumu',
+};
 const MODE: Record<string, string> = { POINTS: 'Para puan', PRODUCT: 'Ürün puanı', STAMP: 'Damga', DISCOUNT: 'Yüzde indirim' };
 
-export interface HistoryExportRow { name: string; kind: string; points: number; amount: number | null; createdAt: Date; status: string }
+export interface HistoryExportRow { name: string; kind: string; points: number; amount: number | null; createdAt: Date; status: string; source?: TxSource; branchName?: string | null; ticketNumber?: number | null }
 
 export function historyFile(rows: HistoryExportRow[], format: Format, lang: Lang = 'tr') {
   return file<HistoryExportRow>('Hareketler', [
@@ -167,10 +215,23 @@ export function historyFile(rows: HistoryExportRow[], format: Format, lang: Lang
     { header: 'Puan / damga', value: (r) => r.points },
     { header: 'Tutar (TL)', value: (r) => tl(r.amount) },
     { header: 'Durum', value: (r) => (STATUS[r.status] ? t(lang, STATUS[r.status]) : r.status) },
+    { header: 'Kaynak', value: (r) => (r.source ? t(lang, SOURCE[r.source]) : null) },
+    { header: 'Şube', value: (r) => r.branchName },
+    { header: 'Adisyon no', value: (r) => r.ticketNumber },
   ], rows, format, lang);
 }
 
-export interface TicketExportRow { number: number; createdAt: Date; name: string; mode: string | null; total: number; refundedTotal: number; amount: number; points: number | null; status: string }
+export function productsFile(rows: ProductRow[], format: Format, lang: Lang = 'tr') {
+  return file<ProductRow>('Ürünler', [
+    { header: 'Ürün', value: (r) => (r.itemId ? r.name : t(lang, r.name)) },
+    { header: 'Kategori', value: (r) => r.category },
+    { header: 'Adet', value: (r) => r.quantity, digits: 3 },
+    { header: 'Kullanım', value: (r) => r.uses },
+    { header: 'Sadakat indirimi (TL)', value: (r) => tl(r.discount) },
+  ], rows, format, lang);
+}
+
+export interface TicketExportRow { number: number; createdAt: Date; name: string; mode: string | null; total: number; refundedTotal: number; amount: number; points: number | null; status: string; productDiscount: number; ticketDiscount: number; branchName: string }
 
 export function ticketsFile(rows: TicketExportRow[], format: Format, lang: Lang = 'tr') {
   return file<TicketExportRow>('Adisyonlar', [
@@ -183,5 +244,8 @@ export function ticketsFile(rows: TicketExportRow[], format: Format, lang: Lang 
     { header: 'Sadakat indirimi (TL)', value: (r) => tl(r.amount) },
     { header: 'Kazanılan', value: (r) => r.points },
     { header: 'Durum', value: (r) => (STATUS[r.status] ? t(lang, STATUS[r.status]) : r.status) },
+    { header: 'Ürün indirimi (TL)', value: (r) => tl(r.productDiscount) },
+    { header: 'Adisyon indirimi (TL)', value: (r) => tl(r.ticketDiscount) },
+    { header: 'Şube', value: (r) => r.branchName },
   ], rows, format, lang);
 }
