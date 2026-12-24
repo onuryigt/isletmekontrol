@@ -64,6 +64,8 @@ describe('Kasa kilidinde bekleyen şube', () => {
     // Bekleyemeyen istek açık ve yeniden denenebilir yanıt alır, hiçbir şey yazmaz.
     const late = first.filter(r => r.status !== 200);
     expect(late.length).toBeGreaterThan(0);
+    // Kasa ekranı isteği 10 saniyede keser: yanıt ondan önce gelmeli.
+    for (const r of late) expect(r.ms).toBeLessThan(9900);
     for (const r of late) expect(r).toMatchObject({ status: 503, body: { code: 'BUSY', message: expect.any(String) } });
     expect(await payments(list.map(t => t.id))).toBe(8 - late.length);
     // Kasa aynı işlem kimliğiyle yeniden gönderir: satış kaybolmaz, ikilenmez.

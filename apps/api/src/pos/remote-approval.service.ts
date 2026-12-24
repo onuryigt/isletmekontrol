@@ -5,6 +5,7 @@ import { audit } from '../audit/audit';
 import { panelOrder, waitInfo } from './approval-wait';
 import { appUrl } from '../mail/mail';
 import { Access } from '../access/access';
+import { DatabaseBusy } from '../db/pool';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -321,6 +322,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       try { await outcome(); } catch { Logger.warn('Onaylanan işlemin cihaz sonucu denetleniyor.'); }
       return await this.db.run({ accountId }, async tx => this.deviceResult(tx, await lock(tx, accountId, id)));
     } catch (err) {
+      // Yoğunluk ret değildir: onay sonuçsuz kalır, zamanlayıcı yeniden uygular.
+      if (err instanceof DatabaseBusy) return null;
       // Başarısız adisyon işlemi tamamen geri alındıktan sonra sonucu yaz.
       return this.db.run({ accountId }, async tx => {
         const r = await lock(tx, accountId, id);

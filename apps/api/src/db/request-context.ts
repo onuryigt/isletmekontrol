@@ -54,6 +54,8 @@ export interface RequestMeta {
   diagnosticTerminalAccount?: string;
   /** İsteğin çalıştığı satış şubesi: yalnız bağlantı sırası için (bkz. `Turns`); terminal ya da adisyon bulununca yazılır. */
   branchId?: string;
+  /** İsteğin bağlantı sırasında geçirdiği süre; istek içindeki işlemler aynı bekleme payını kullanır. */
+  queued?: { since: number; ms: number };
   diagnosticCode?: string;
   ip?: string;
   userAgent?: string;
