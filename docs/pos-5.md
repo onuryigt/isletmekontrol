@@ -448,7 +448,7 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 - Tahsilat geri alınırsa kapattığı adisyonlar yeniden açılır. Kasası sayılmamışsa kayıt geri alınır; sayılmışsa o sayım değişmez, para bugünkü açık kasadan eksi bir tahsilat satırıyla çıkar (`reverses_id`).
 - Vadesi geçmiş borç gerçek eşleşmeden sonra kalan tutardır.
 
-**Carinin aldığı ürünler** (`account-products.ts`): cariye yazılan ödemelerin kalem payları, iadeleri düşülmüş, iş gününe göre. Toplam, aynı dönemin cari hareketlerindeki satışa eşittir. Ürün payı kayıtlı olmayan eski harcama ayrı satırdadır.
+**Carinin aldığı ürünler** (`account-products.ts`): cariye yazılan ödemelerin kalem payları, iadeleri düşülmüş, iş gününe göre. Toplam, aynı dönemin cari hareketlerindeki satışa eşittir. Ürün payı kayıtlı olmayan eski harcama ayrı satırdadır. Kalem iadesi o kalemin para olarak dönen payından ve servis payından düşer; öteki ürünler değişmez.
 
 **Sadakat (LOYALTY)** (`loyalty-pay.ts`):
 - Adisyonda üye ve etkin program gerekir (400 `LOYALTY_NO_MEMBER`).
