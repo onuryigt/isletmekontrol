@@ -94,7 +94,8 @@ describe('notifyLocalized: alıcılar dile göre gruplanır', () => {
 
   it('Türkçe hesapta tek çağrı, metin eskisiyle aynı', async () => {
     const notify = jest.fn(async (_tx: unknown, _a: string, n: { recipients: string[] }) => n.recipients.length);
-    const self = { notify } as unknown as NotificationsService;
+    const signal = jest.fn();
+    const self = { notify, signal } as unknown as NotificationsService;
     const sent = await NotificationsService.prototype.notifyLocalized.call(self, tx({ m1: null, m2: null }, { defaultLanguage: 'tr', languages: ['tr'] }), 'acc', {
       kind: 'X',
       title: (l: Lang) => (l === 'tr' ? 'Ali davetinizi kabul etti' : `${l}`),
@@ -105,6 +106,8 @@ describe('notifyLocalized: alıcılar dile göre gruplanır', () => {
     expect(sent).toBe(2);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0][2]).toEqual({ kind: 'X', title: 'Ali davetinizi kabul etti', body: 'gövde', recipients: ['m1', 'm2'], exclude: 'm3' });
+    // İşlemi yapan bildirim almaz; öteki açık ekranı tazelenir.
+    expect(signal.mock.calls).toEqual([['ACCOUNT', ['m3']]]);
   });
 
   it('kişinin seçtiği dil hesapta açıksa o dilde, değilse hesabın varsayılanında', async () => {

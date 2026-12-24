@@ -58,7 +58,7 @@ describe('Misafir sepeti ve hesap sınırı', () => {
     const cart = [1000, 501].map((gross, i) => ({ id: String(i), menuItemId: String(i), categoryId: null,
       quantity: 1, unitGross: gross, gross, excluded: false, at: new Date('2026-12-14T13:00:00Z') }));
     const price = await quote(tx, term, cart);
-    expect(() => checkMinimum(price.total, 1500)).toThrow('alt sınır');
+    expect(() => checkMinimum(price, 1500, true)).toThrow('alt sınır');
     expect(price).toMatchObject({ total: 1351, discount: 150, amounts: [900, 451] });
   });
   it('geri bildirim puan ve metin sınırını ve hesap süzgecini korur', () => {
@@ -82,9 +82,9 @@ describe('Misafir sepeti ve hesap sınırı', () => {
 });
 
 it('X-08/15 · bir kuruş eksik sepet reddedilir, sınırdaki sepet ve sıfır eşik geçer', () => {
-  expect(() => checkMinimum(9999, 10000)).toThrow('alt sınır');
-  expect(() => checkMinimum(10000, 10000)).not.toThrow();
-  expect(() => checkMinimum(0, 0)).not.toThrow();
+  expect(() => checkMinimum({ total: 9999 }, 10000, true)).toThrow('alt sınır');
+  expect(() => checkMinimum({ total: 10000 }, 10000, true)).not.toThrow();
+  expect(() => checkMinimum({ total: 0 }, 0, true)).not.toThrow();
 });
 
 it('gramlar birleşir, sınır bir gram aşılamaz, yarım kg yalnız kg biriminde kabul edilir', async () => {

@@ -28,6 +28,7 @@ import { actorName, coveredBranch, iso, requireAny, UnitRow, unitMap, unitsFor, 
 import { StockInvoiceEffect } from '../stock/stock-invoices';
 import { lockRows } from '../stock/stock-locks';
 import { notStockedByLine, planStocked } from './order-line-links';
+import { ordersOfInvoice } from './unbacked-receipts';
 import { orderNo } from './purchasing';
 import type { SaveInvoiceLinksDto } from './purchasing.dto';
 import { checkScoreAlert } from './purchasing-score';
@@ -256,8 +257,10 @@ export class InvoiceLinksService {
       }
       await this.confirmRelease(tx, inv.id, old, next, orderOf, lines, dto.confirm === true);
 
+      const before = await ordersOfInvoice(tx, invoiceId);
       const stock = await this.write(tx, access, inv, old, next, lines, name, note);
       await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId } });
+      await this.stock.settleOrders(tx, access, inv, name, before);
       await audit(tx, access, {
         action: 'purchase.invoice_lines_linked',
         entityType: 'INVOICE',

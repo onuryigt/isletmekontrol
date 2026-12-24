@@ -15,6 +15,8 @@
  * küsurattan başlayarak birer birer dağıtılır, böylece paylar toplamı havuza
  * tam eşit olur.
  */
+import { workingHoursOf } from '../workforce/working-hours';
+
 export const SHARE_METHODS = ['EQUAL', 'HOURS', 'ROLE', 'HOURS_ROLE', 'MANUAL'] as const;
 export type ShareMethod = (typeof SHARE_METHODS)[number];
 export const HOURS_SOURCES = ['ATTENDANCE', 'SHIFTS'] as const;
@@ -102,10 +104,15 @@ export interface WorkedRecordLike {
   breaks: { startedAt: Date; endedAt: Date | null }[];
 }
 
-/** Kapanmış giriş-çıkış kaydının mola düşülmüş süresi (dakika). */
-export function workedMinutes(r: WorkedRecordLike): number {
-  if (!r.clockOutAt) return 0;
-  const gross = r.clockOutAt.getTime() - r.clockInAt.getTime();
-  const breaks = r.breaks.reduce((s, b) => s + (b.endedAt ? Math.max(0, b.endedAt.getTime() - b.startedAt.getTime()) : 0), 0);
-  return Math.max(0, Math.round((gross - breaks) / 60_000));
+/**
+ * Kişinin kapanmış giriş-çıkış kayıtlarının mola düşülmüş toplam süresi
+ * (dakika). Çalışma saatleri raporunun hesabıdır: iki ekran aynı süreyi verir.
+ */
+export function workedMinutes(records: readonly WorkedRecordLike[]): number {
+  return workingHoursOf(
+    [],
+    records.flatMap((r) =>
+      r.clockOutAt ? [{ start: r.clockInAt, end: r.clockOutAt, breaks: r.breaks.flatMap((b) => (b.endedAt ? [{ start: b.startedAt, end: b.endedAt }] : [])) }] : [],
+    ),
+  ).activeMinutes;
 }

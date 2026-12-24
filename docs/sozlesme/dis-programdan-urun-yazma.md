@@ -118,7 +118,24 @@ POST /v1/catalog/prices?branchId=…     { "prices": [ { "externalId": "U-1", "p
   "kind": "ITEM", "active": true, "archived": false, "optionGroupIds": ["…"], "updatedAt": "…", "branchPrice": 105, "available": true }
 ```
 
-`branchPrice` (`null`: varsayılan geçerli) ve `available` yalnız `branchId` ile gelir. `kind: "SET"` menü ürünüdür; bileşenleri dışarıdan yazılmaz. Grupta `id, externalId, name, prompt, kind, minSelect, maxSelect, allowRepeat, archived, updatedAt, options[{ id, externalId, name, price, isDefault, active }]`.
+`branchPrice` (`null`: varsayılan geçerli) ve `available` yalnız `branchId` ile gelir. `kind: "SET"` menü ürünüdür; bileşenleri dışarıdan yazılmaz.
+
+Seçim grubu:
+
+```json
+{ "id": "…", "externalId": "G-1", "name": "Boy", "prompt": null, "kind": "PORTION", "minSelect": 1, "maxSelect": 1, "allowRepeat": false, "archived": false, "updatedAt": "…",
+  "itemLimits": [{ "itemId": "…", "minSelect": 0, "maxSelect": 2 }],
+  "options": [{ "id": "…", "externalId": "S-1", "name": "Büyük", "price": 20, "isDefault": false, "active": true, "taxRate": null, "multiplier": 1.5, "branchPrice": 25 }] }
+```
+
+| Alan | Anlamı |
+| --- | --- |
+| `itemLimits` | Grubun sınırından ayrılan ürünler; yoksa boş liste. `minSelect` ya da `maxSelect` `null` ise o ürün için grubun sınırı geçer |
+| `options[].taxRate` | Seçeneğin kendi KDV oranı, yüzde; `null`: ürünün oranı |
+| `options[].multiplier` | Yalnız boyda (`kind: "PORTION"`): boylu fiyat = ürün fiyatı × çarpan + fark; `null`: çarpan yok |
+| `options[].branchPrice` | Şubenin fiyat farkı, lira; yalnız `branchId` ile gelir, `null`: `price` geçerli |
+
+Bu dört alan yalnız okunur (bkz. §8). Anlamları [`secenek-sinir-fiyat-boy.md`](secenek-sinir-fiyat-boy.md) ile aynıdır.
 
 ## 7. Hatalar
 
@@ -142,4 +159,4 @@ Satır (`errors[].code`): `DUPLICATE`, `ITEM_NOT_FOUND`, `ITEM_FIELDS`, `ITEM_EX
 
 ## 8. Yazılmayanlar
 
-Çok dilli ad, ek barkod, boy barkodu, görsel, menü bileşeni, kanal fiyatı, ileri tarihli fiyat, alerjen ve reçete bu uçlardan yazılmaz; ekrandaki değerleri korunur.
+Çok dilli ad, ek barkod, boy barkodu, görsel, menü bileşeni, kanal fiyatı, ileri tarihli fiyat, seçeneğin KDV oranı, boy çarpanı ve şube fiyatı, ürün başına seçim sınırı, alerjen ve reçete bu uçlardan yazılmaz; ekrandaki değerleri korunur.

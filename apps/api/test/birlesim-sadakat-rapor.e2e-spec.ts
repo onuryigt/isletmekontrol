@@ -132,6 +132,12 @@ describe('sadakat, komisyon, fiyat ve rapor özellikleri birlikte', () => {
     await k.api.put('/modules/LOYALTY').send({ enabled: true }).expect(200);
   });
 
+  it('hesap verisi dökümünde sadakat ürün seçimi vardır; başka hesabınki boştur', async () => {
+    const scopes = async (kit: DeliveryKit) => (await kit.api.get('/account/export').expect(200)).body.loyalty.scopes;
+    expect(await scopes(k)).toEqual([expect.objectContaining({ businessId: k.businessId, earn: { itemIds: [], categoryIds: [category] }, reward: { itemIds: [tea], categoryIds: [] } })]);
+    expect(await scopes(other)).toEqual([]);
+  });
+
   it('yeni tablolar hesaplar arasında okunmaz ve yazılmaz', async () => {
     const prisma = app.get(PrismaService);
     const read = (accountId: string) => prisma.run({ accountId }, async (tx) => [

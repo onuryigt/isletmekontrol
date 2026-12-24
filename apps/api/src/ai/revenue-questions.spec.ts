@@ -35,9 +35,13 @@ describe('ciro soruları', () => {
 
   it('okunamayan ya da birden çok dönem toplam almaz', () => {
     none([
-      'Geçen yıl ciro', 'Pazartesi cirosu', 'hafta sonu ne kadar sattık', '15 Mart cirosu', 'evvelsi gün ciro', 'önceki gün ciro', 'bu ay ve geçen ay ciro', 'mart ve nisan cirosu', 'dün akşamki ciro', 'öğlene kadar ciro', 'yarınki ciro', 'ay ay ciro', 'gün gün ciro', 'bu ay günlük ciro',
+      'Geçen yıl ciro', 'Pazartesi cirosu', 'hafta sonu ne kadar sattık', '15 Mart cirosu', 'evvelsi gün ciro', 'önceki gün ciro', 'bu ay ve geçen ay ciro', 'mart ve nisan cirosu', 'dün akşamki ciro', 'öğlene kadar ciro', 'yarınki ciro', 'ay ay ciro', 'bu ay günlük ciro',
       'şimdiye kadar ne kadar sattık', 'ramazanda ciro', 'son yıllarda ciro', 'marttan bu yana ciro', 'bugün ciro düne göre nasıl', 'bugün ciro geçen aya göre', '2025 cirosu', 'ayın ilk haftası ciro', 'geçen dönem ciro',
     ]);
+  });
+
+  it('gün gün istenen ciro tek toplam değil, gün dökümü alır', () => {
+    expect(matchTool('gün gün ciro')).toBe('daily_sales');
   });
 
   it('bitmiş dönemin "bu saate kadar" cirosu, dönemin tamamıyla yanıtlanmaz', () => {
@@ -83,7 +87,9 @@ describe('ciro soruları', () => {
       // Ad "şube" ile yazılırsa araç bulamadığını söyler.
       ['Bostancı şubesinin bu ayki cirosu', 'revenue_period'],
     ] as const) expect([q, matchTool(q, NAMES)]).toEqual([q, key]);
-    none(['Bostancı bu ay ciro', "Bostancı'da bugün ciro", 'Bostancı dün ne kadar sattı', 'Kadıköy bu ay en çok satan', 'Kadıköy bu ay ne sattı'], NAMES);
+    none(['Bostancı bu ay ciro', "Bostancı'da bugün ciro", 'Bostancı dün ne kadar sattı', 'Bostancı bu ay en çok satan', 'Kadıköy bu ay ne sattı'], NAMES);
+    // Ciro değil, dönemin en çok satan ürünü soruluyor.
+    expect(matchTool('Kadıköy bu ay en çok satan', NAMES)).toBe('top_products');
   });
 
   it('değişim sorusu ve komşu raporlar kendi aracında kalır', () => {

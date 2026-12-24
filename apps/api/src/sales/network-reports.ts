@@ -582,6 +582,19 @@ export function suppress(counts: { label: string; count: number }[], min = MIN_G
   return counts.map((g) => ({ label: g.label, count: hidden.some((h) => h.label === g.label) ? null : g.count }));
 }
 
+export const ALL_HIDDEN = 'Bütün gruplar (gizli)';
+
+/**
+ * Bir boyutun tablo satırları. Boyuttaki bütün gruplar gizlenmişse adlar da
+ * gizlenir: üç kişilik kadroda "Erkek (gizli), Kadın (gizli)" kimin ne olduğunu
+ * sayısız da söylerdi. Tek satır kalır; grup sayısı da yazılmaz.
+ */
+export function dimensionRows(dimension: string, groups: { label: string; count: number }[], total: number) {
+  const shown = suppress(groups);
+  if (shown.length && shown.every((g) => g.count === null)) return [{ dimension, group: ALL_HIDDEN, count: null, share: null }];
+  return shown.map((g) => ({ dimension, group: g.count === null ? `${g.label} (gizli)` : g.label, count: g.count, share: g.count === null ? null : pct(g.count, total) }));
+}
+
 /** Çıkarılan şube küçükse, süzgeçli ve süzgeçsiz dağılımın farkı o birkaç kişiyi gösterirdi. */
 async function assertDroppedLarge(ctx: NetworkCtx, kept: string[]) {
   const asked = new Set((ctx.q.excludeBranches ?? '').toLowerCase().split(','));
@@ -644,14 +657,8 @@ async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
     ['Kıdem', tally(members.map((m) => band(TENURE_BANDS, m.hiredOn ? fullMonths(m.hiredOn, today) : null)), [...TENURE_BANDS.map((x) => x[0]), UNKNOWN])],
     ['Rol', tally(members.map((m) => m.role.name), [...new Set(members.map((m) => m.role.name))].sort((a, b) => a.localeCompare(b, 'tr')))],
   ];
-  const rows: Row[] = [];
-  let hiddenAny = false;
-  for (const [dimension, groups] of dims) {
-    for (const g of suppress(groups)) {
-      if (g.count === null) hiddenAny = true;
-      rows.push({ dimension, group: g.count === null ? `${g.label} (gizli)` : g.label, count: g.count, share: g.count === null ? null : pct(g.count, total) });
-    }
-  }
+  const rows: Row[] = dims.flatMap(([dimension, groups]) => dimensionRows(dimension, groups, total));
+  const hiddenAny = rows.some((r) => r.count === null);
   const known = members.filter((m) => profile.get(m.id)?.birthDate).length;
   return {
     columns: [c('dimension', 'Boyut'), c('group', 'Grup'), c('count', 'Kişi', 'number'), c('share', 'Pay', 'percent')],

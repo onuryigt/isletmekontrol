@@ -13,8 +13,10 @@ import { StockWastesService, UploadedPhoto } from './stock-wastes.service';
 import {
   AdjustDto,
   ArchivedQueryDto,
+  BulkRequestableDto,
   BusinessQueryDto,
   CancelDto,
+  CreateCategoryDto,
   CreateEntryDto,
   CreateNamedDto,
   CreateProductDto,
@@ -31,6 +33,7 @@ import {
   ReorderDto,
   ResetDto,
   ScopeQueryDto,
+  UpdateCategoryDto,
   UpdateNamedDto,
   UpdateProductDto,
   UpdateUnitDto,
@@ -155,7 +158,7 @@ export class StockController {
 
   @Post('categories')
   @RequirePermission('STOCK_MANAGE')
-  createCategory(@CurrentAccess() access: Access, @Body() dto: CreateNamedDto) {
+  createCategory(@CurrentAccess() access: Access, @Body() dto: CreateCategoryDto) {
     return this.setup.createCategory(access, dto);
   }
 
@@ -168,7 +171,7 @@ export class StockController {
 
   @Patch('categories/:id')
   @RequirePermission('STOCK_MANAGE')
-  updateCategory(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateNamedDto) {
+  updateCategory(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateCategoryDto) {
     return this.setup.updateCategory(access, id, dto);
   }
 
@@ -236,6 +239,14 @@ export class StockController {
   @Get('products/lookup')
   lookupProducts(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
     return this.products.lookup(access, q.businessId);
+  }
+
+  /** Seçili kartları şube talebine açar ya da kapatır (hepsi ya da hiçbiri). */
+  @Post('products/bulk-requestable')
+  @HttpCode(200)
+  @RequirePermission('STOCK_MANAGE')
+  bulkRequestable(@CurrentAccess() access: Access, @Body() dto: BulkRequestableDto) {
+    return this.products.bulkRequestable(access, dto);
   }
 
   @Post('products/import')

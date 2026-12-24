@@ -64,7 +64,7 @@ QR menüde öneriyi kapatmak için `POST /pos/delivery/:branchId/menu` gövdesin
 ```
 
 - Ürün sepete eklenince: `suggestions` içinden sepette olmayanları gösterin (menü ürünü bileşeni de sepette sayılır).
-- Sepet onayında: `POST /pos/qr/quote` ve `/pos/qr/kiosk/quote` yanıtındaki `suggestions` sepetin tamamı içindir; sepettekileri sunucu düşmüştür. Alan yoksa öneri yoktur. Fiyat gizliyken `{ "total": null, "suggestions": […] }` gelir. Sepet alt sınırın altındaysa hesap `400` döner, öneri gelmez; o zaman menüdeki listeyi kullanın.
+- Sepet onayında: `POST /pos/qr/quote` ve `/pos/qr/kiosk/quote` yanıtındaki `suggestions` sepetin tamamı içindir; sepettekileri sunucu düşmüştür. Alan yoksa öneri yoktur. Fiyat gizliyken `{ "total": null, "suggestions": […] }` gelir. Sepet alt sınırın altındaysa hesap `400 QR_MINIMUM` döner (`qr-alt-sinir.md`), öneri gelmez; o zaman menüdeki listeyi kullanın.
 - Zorunlu seçimi olan ürün (`groups`, `slots`) ve kilogramlı ürün tek dokunuşla eklenmez, ürün penceresi açılır.
 - Öneri siparişi durdurmamalıdır. Tutarı sunucu hesaplar.
 - Üye uygulamasının gel-al menüsü QR menüden beslenir; ürünlerde `suggestions` orada da gelir, gel-al hesabında gelmez.

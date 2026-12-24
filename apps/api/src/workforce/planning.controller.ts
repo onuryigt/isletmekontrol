@@ -60,6 +60,13 @@ export class PlanningController {
     return this.service.quickShifts(access, q.businessId, q.archived === 'true');
   }
 
+  /** Geçmişte en sık yazılan, henüz hazır vardiyası olmayan saat aralıkları. */
+  @RequirePermission('SHIFT_MANAGE')
+  @Get('quick-shifts/suggestions')
+  quickShiftSuggestions(@CurrentAccess() access: Access, @Query() q: PlanningRulesQueryDto) {
+    return this.service.quickShiftSuggestions(access, q.businessId);
+  }
+
   @RequirePermission('SHIFT_MANAGE')
   @Post('quick-shifts')
   createQuickShift(@CurrentAccess() access: Access, @Body() dto: CreateQuickShiftDto) {

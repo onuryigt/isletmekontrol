@@ -56,6 +56,12 @@ export async function commissionOf(tx: Tx, s: Where, platform: string | null, co
   return rows.length ? rateOn(rows, dayIn(at, s.timezone)) : legacy(connection);
 }
 
+/** Kanalın verilen günde (yoksa bugün) geçerli oranı; işlem kaydındaki eski değer. */
+export async function commissionOn(tx: Tx, s: Where, connection: Connection | undefined, dto: Pick<CommissionDto, 'platform' | 'from'>, now = new Date()): Promise<number | null> {
+  const rows = await historyOf(tx, s, dto.platform);
+  return rows.length ? rateOn(rows, dto.from ?? dayIn(now, s.timezone)) : legacy(connection);
+}
+
 /**
  * Oranı verilen günden başlatır. Yazılmış oranlı siparişler değişmez; yalnız o
  * aralıkta oranı girilmemiş siparişler tamamlanır. Dönen: tamamlanan sipariş sayısı.

@@ -4,6 +4,8 @@ import type { PosTicket, PosTicketLine, PosTicketPayment, Prisma } from '@prisma
 import type { Tx } from '../db/prisma.service';
 import { earnFor, type ProgramType } from '../loyalty/loyalty';
 import { scopeAt, scopedReturn, scopedRows, scopeTest, ticketStart, type ScopedRow, type ScopedRules } from '../loyalty/loyalty-scope';
+import { bump, programAt } from '../loyalty/loyalty-pool';
+import { type EarnRule, withRule } from '../loyalty/loyalty-tiers';
 import type { Pricing } from './pricing';
 import { lineShare } from './split';
 
@@ -81,28 +83,31 @@ export async function settleProductEarn(tx: Tx, ticket: PosTicket, saleId: strin
   if (!memberId) return;
   let snapshot = ticket.loyaltySnapshot as LoyaltySnapshot | null;
   if (!snapshot) {
-    const program = await tx.loyaltyProgram.findFirst({ where });
+    // Kazanım hangi programa yazıldıysa kuralı da odur.
+    const program = await programAt(tx, ticket.businessId, earn ? earn.programBranchId : ticket.branchId);
     if (!program) return;
     const rules = program.type === 'POINTS' ? await productRules(tx, ticket.businessId) : null;
     const rows = rules && earn ? productEarn(rules, lines, pricing, payments) : [];
     // Ürün seçimi varsa kazanım yalnız seçilen kalemlerin ödenen tutarından (adisyonun açıldığı andaki seçimle).
     const side = !rules && program.type !== 'DISCOUNT' ? (await scopeAt(tx, ticket.businessId, ticketStart(ticket))).earn : null;
     const scoped = side ? scopedRows(lines, (id) => pricing.tops.get(id)?.net ?? 0, payments, await scopeTest(tx, ticket.businessId, side, lines.map((l) => l.menuItemId))) : undefined;
-    const programRules = { ...program, type: program.type as ProgramType };
+    // Oran, kazanımın yazıldığı andaki kademeninkidir.
+    const applied = earn?.earnRule && program.type === 'POINTS' ? withRule(program, earn.earnRule as EarnRule) : program;
+    const programRules = { ...applied, type: applied.type as ProgramType };
     const points = rules ? rows.reduce((n, row) => n + row.points, 0)
       : scoped ? (earn ? earnFor(programRules, Math.min(earn.amount ?? 0, scoped.reduce((a, r) => a + r.amount, 0))) : 0)
         : earn?.points ?? 0;
     if (points > 2_147_483_647) throw new UnprocessableEntityException('Kazanım sınırı aşıldı.');
     snapshot = {
       mode: rules ? 'PRODUCT' : scoped ? 'SCOPED' : program.type, rows, points, memberId, total: ticket.total,
-      ...(scoped ? { scoped, rules: { type: programRules.type, earnRateBp: program.earnRateBp, minSpend: program.minSpend } } : {}),
+      ...(scoped ? { scoped, rules: { type: programRules.type, earnRateBp: applied.earnRateBp, minSpend: applied.minSpend } } : {}),
     };
     await tx.posTicket.update({ where: { id: ticket.id }, data: { loyaltySnapshot: snapshot as Prisma.InputJsonValue } });
   }
   if (earn && LINE_MODES.includes(snapshot.mode) && earn.memberId === snapshot.memberId && earn.points !== snapshot.points) {
     const increment = snapshot.points - earn.points;
     await tx.loyaltyTransaction.update({ where: { id: earn.id }, data: { points: snapshot.points, ...(snapshot.mode === 'PRODUCT' ? { note: 'Ürün puanı' } : {}) } });
-    await tx.loyaltyMember.update({ where: { id: memberId }, data: { balance: { increment }, earnedTotal: { increment } } });
+    await bump(tx, earn, { balance: increment, earnedTotal: increment });
   }
 }
 

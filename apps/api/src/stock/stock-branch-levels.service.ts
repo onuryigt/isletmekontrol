@@ -10,6 +10,7 @@ import { ADJUST_REASONS, convertQuantity, Dec, dec, isCritical, num, UnitMismatc
 import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { BulkAdjustDto, CriticalQueryDto, CriticalTransferDto, CriticalTransferQueryDto, MatrixQueryDto, SetBranchLevelsDto } from './stock-branch-levels.dto';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, dbDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitView, visibleBranches } from './stock-common';
+import { groupScope } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
 import { StockRequestsService } from './stock-requests.service';
 import { ExportFile, exportFile } from './stock-products.service';
@@ -69,14 +70,15 @@ export class StockBranchLevelsService {
   }
 
   /** `left`: verilen şubelerin depolarında stok kalan arşivli ürünler de (ya da yalnız onlar) gelir. */
-  private products(tx: Tx, businessId: string, q: { categoryId?: string; q?: string }, left?: { mode?: 'include' | 'only'; branchIds: string[] }) {
+  private async products(tx: Tx, businessId: string, q: { categoryId?: string; q?: string }, left?: { mode?: 'include' | 'only'; branchIds: string[] }) {
     const text = q.q?.trim();
+    const categoryIds = await groupScope(tx, [businessId], q.categoryId);
     const archived: Prisma.StockProductWhereInput = { archivedAt: { not: null }, levels: { some: { quantity: { not: 0 }, warehouse: { branchId: { in: left?.branchIds ?? [] }, archivedAt: null } } } };
     return tx.stockProduct.findMany({
       where: {
         businessId,
         AND: [left?.mode === 'only' ? archived : left?.mode === 'include' ? { OR: [{ archivedAt: null }, archived] } : { archivedAt: null }],
-        ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+        ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
         ...(text
           ? { OR: [trContains('name', text), trContains('code', text), trContains('brand', text), { barcodes: { some: { barcode: { contains: escapeLike(text) } } } }] }
           : {}),
@@ -326,7 +328,7 @@ export class StockBranchLevelsService {
     return this.db.run(access, async (tx) => {
       const m = await this.loadMatrix(tx, access, q);
       const categories = m.businessId
-        ? await tx.stockCategory.findMany({ where: { businessId: m.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } })
+        ? await tx.stockCategory.findMany({ where: { businessId: m.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } })
         : [];
       return {
         businessId: m.businessId,
@@ -420,7 +422,7 @@ export class StockBranchLevelsService {
     return this.db.run(access, async (tx) => {
       const c = await this.loadCritical(tx, access, q);
       const categories = c.businessId
-        ? await tx.stockCategory.findMany({ where: { businessId: c.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } })
+        ? await tx.stockCategory.findMany({ where: { businessId: c.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } })
         : [];
       return {
         businessId: c.businessId,

@@ -17,7 +17,7 @@
 import { tmsg } from '../i18n/msg';
 import type { Tx } from '../db/prisma.service';
 import { DEFAULT_TIMESHEET_SETTINGS } from '../timesheet/timesheet';
-import { DEFAULT_PLANNING_RULES, PlanningRuleValues } from './planning-rules';
+import { DEFAULT_PLANNING_RULES, PlanningRuleValues, ruleValues } from './planning-rules';
 
 export type WorkModeKey = 'FULL_TIME' | 'PART_TIME' | 'ON_CALL';
 export const WORK_MODE_LABEL: Record<WorkModeKey, string> = { FULL_TIME: 'Tam zamanlı', PART_TIME: 'Yarı zamanlı', ON_CALL: 'Çağrı üzerine' };
@@ -218,7 +218,7 @@ export async function businessLimitsOf(tx: Tx, businessId: string): Promise<Busi
   ]);
   return {
     weeklyLimitMinutes: ts ? ts.weeklyLimitMinutes : DEFAULT_TIMESHEET_SETTINGS.weeklyLimitMinutes,
-    rules: rule ? { minRestHours: rule.minRestHours, restMode: rule.restMode, maxConsecutiveDays: rule.maxConsecutiveDays, consecutiveMode: rule.consecutiveMode } : DEFAULT_PLANNING_RULES,
+    rules: ruleValues(rule),
   };
 }
 

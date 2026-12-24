@@ -14,6 +14,7 @@ import { Prisma, type PosPromotion } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
@@ -320,7 +321,7 @@ export class PosPromoService {
       if (dto.active !== undefined) data.active = dto.active;
       if (dto.archived !== undefined) data.archivedAt = dto.archived ? (p.archivedAt ?? new Date()) : null;
       await tx.posPromotion.update({ where: { id }, data }).catch(couponClash);
-      if (dto.active !== undefined && dto.active !== p.active) await audit(tx, access, { action: 'pos.promotion_toggled', entityType: 'PosPromotion', entityId: id, meta: { name: p.name, active: dto.active } });
+      if (dto.active !== undefined && dto.active !== p.active) await audit(tx, access, { action: 'pos.promotion_toggled', entityType: 'PosPromotion', entityId: id, meta: { name: p.name, active: dto.active, ...changed({ active: p.active }, { active: dto.active }) } });
       if (dto.archived !== undefined && dto.archived !== !!p.archivedAt) {
         await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_restored', entityType: 'PosPromotion', entityId: id, meta: { name: p.name } });
       }

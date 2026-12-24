@@ -8,6 +8,7 @@ import { audit } from '../audit/audit';
 import { closedWindow, formatHm, OpenHours, parseHm } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
+import { personKey, PosEventsService } from '../pos/events.service';
 import { isValidTimeZone } from '../reports/period';
 import { DigestItem, NOTIFICATION_CHANNELS, NotificationChannel, OutgoingNotification, PushChannel } from './channels';
 import {
@@ -20,6 +21,7 @@ import {
   KIND_PATTERN,
   kindMuted,
   mutedKindMap,
+  type NotificationCategory,
   StoredPreference,
   toStored,
   withKindMute,
@@ -125,9 +127,13 @@ export interface MutedKindView {
 }
 
 export interface NotificationListQuery {
-  unread?: boolean;
+  state?: 'READ' | 'UNREAD';
+  /** Kategori kodları; boşsa hepsi. */
+  categories?: string[];
   limit?: number;
   before?: Date;
+  /** `before` anındaki son satır: aynı anda gelenler sayfa sınırında kaçmaz. */
+  beforeId?: string;
 }
 
 const MAX_TITLE = 200;
@@ -154,20 +160,36 @@ export class NotificationsService {
     private readonly db: PrismaService,
     @Inject(NOTIFICATION_CHANNELS) private readonly channels: NotificationChannel[],
     private readonly accessService: AccessService,
+    private readonly events: PosEventsService,
   ) {
     for (const ch of channels) {
       if (ch instanceof PushChannel) ch.onInvalidTokens = (accountId, tokens) => this.removeTokens(accountId, tokens);
     }
   }
 
+  /**
+   * Açık panellere "bu konuda bir şey değişti" işareti: işlem kaydolunca ve
+   * yalnız verilen kişilere gider, içerik taşımaz. Bildirim açılan değişiklikte
+   * `notify` kendisi gönderir; bu, bildirimi olmayan değişiklikler içindir.
+   */
+  signal(topic: NotificationCategory, membershipIds: (string | null | undefined)[], opts: { inbox?: boolean } = {}) {
+    const keys = [...new Set(membershipIds.filter((id): id is string => !!id))].map(personKey);
+    if (keys.length) onCommit(() => void this.events.publish(keys, { type: 'person', topic, ...(opts.inbox ? { inbox: true } : {}) }));
+  }
+
   async notify(tx: Tx, accountId: string, n: NewNotification): Promise<number> {
     const candidates = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
+    // İşlemi yapan kendi bildirimini almaz, ama kendisini ilgilendiren değişiklik öteki açık ekranını da tazeler.
+    const topic = categoryOf(n.kind);
+    if (n.recipients.includes(n.exclude)) this.signal(topic, [n.exclude]);
     if (candidates.length === 0) return 0;
     // Kişinin kapattığı kategoride bildirim hiç oluşturulmaz.
     const prefs = await tx.notificationPreference.findMany({ where: { membershipId: { in: candidates } } });
     const prefOf = new Map(prefs.map((p) => [p.membershipId, p]));
     const now = this.now();
     const recipients = candidates.filter((id) => wantsInApp(prefOf.get(id), n.kind, now));
+    // Türü sessize alan kişide bildirim oluşmaz, açık ekranı yine tazelenir.
+    this.signal(topic, candidates.filter((id) => !recipients.includes(id)));
     if (recipients.length === 0) return 0;
     const title = n.title.slice(0, MAX_TITLE);
     const body = n.body ? n.body.slice(0, MAX_BODY) : null;
@@ -183,6 +205,7 @@ export class NotificationsService {
         entityId: n.entityId ?? null,
       })),
     });
+    this.signal(topic, recipients, { inbox: true });
     if (this.channels.length && !n.inAppOnly) {
       const payload: Payload = {
         kind: n.kind,
@@ -205,6 +228,7 @@ export class NotificationsService {
    * Türkçe hesapta tek grup oluşur ve çağrı eskisiyle aynıdır.
    */
   async notifyLocalized(tx: Tx, accountId: string, n: LocalizedNotification): Promise<number> {
+    if (n.recipients.includes(n.exclude)) this.signal(categoryOf(n.kind), [n.exclude]);
     const ids = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
     if (ids.length === 0) return 0;
     const [rows, account] = await Promise.all([
@@ -414,15 +438,30 @@ export class NotificationsService {
   async list(access: Access, q: NotificationListQuery) {
     const limit = Math.min(Math.max(q.limit ?? 30, 1), 100);
     return this.db.run(access, async (tx) => {
-      const rows = await tx.notification.findMany({
+      const mine = { membershipId: access.membershipId };
+      const matching: Prisma.NotificationWhereInput = {
+        ...mine,
+        ...(q.state ? { readAt: q.state === 'READ' ? { not: null } : null } : {}),
+        // Kategori kayıtta yazmaz; kural tek yerde (`categoryOf`) kalsın diye kişinin türlerinden süzülür.
+        ...(q.categories?.length
+          ? { kind: { in: (await tx.notification.groupBy({ by: ['kind'], where: mine })).map((g) => g.kind).filter((k) => q.categories!.includes(categoryOf(k))) } }
+          : {}),
+      };
+      const found = await tx.notification.findMany({
         where: {
-          membershipId: access.membershipId,
-          ...(q.unread ? { readAt: null } : {}),
-          ...(q.before ? { createdAt: { lt: q.before } } : {}),
+          ...matching,
+          ...(q.before
+            ? q.beforeId
+              ? // Üst sınır ayrıca yazılır: dizin imleçten başlar, atlanan sayfalar yeniden okunmaz.
+                { createdAt: { lte: q.before }, OR: [{ createdAt: { lt: q.before } }, { id: { lt: q.beforeId } }] }
+              : { createdAt: { lt: q.before } }
+            : {}),
         },
-        orderBy: { createdAt: 'desc' },
-        take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
       });
+      const rows = found.slice(0, limit);
+      const last = found.length > limit ? rows[rows.length - 1] : null;
       // Kullanıcının şube erişimi kalkınca eski özetlerdeki ciroyu da gizle.
       if (rows.some(row => row.kind === BRIEF_KIND)) {
         const allowed = new Set((await briefBranches(tx, access)).map(b => b.id));
@@ -435,13 +474,18 @@ export class NotificationsService {
         }
       }
       const unread = await tx.notification.count({ where: { membershipId: access.membershipId, readAt: null } });
-      const total = await tx.notification.count({ where: { membershipId: access.membershipId } });
+      const total = await tx.notification.count({ where: mine });
       return {
         unread,
         total,
+        /** Süzgece uyanların sayısı; `unread` ve `total` süzgeçten bağımsızdır. */
+        matching: q.state || q.categories?.length ? await tx.notification.count({ where: matching }) : total,
+        /** Sonraki sayfa; son sayfada null. */
+        next: last && { before: last.createdAt, beforeId: last.id },
         items: rows.map((r) => ({
           id: r.id,
           kind: r.kind,
+          category: categoryOf(r.kind),
           title: r.title,
           body: r.body,
           link: r.link,
@@ -468,6 +512,26 @@ export class NotificationsService {
       if (!n || n.membershipId !== access.membershipId) throw new NotFoundException('Bildirim bulunamadı.');
       if (!n.readAt) await tx.notification.update({ where: { id }, data: { readAt: new Date() } });
       return { id, read: true };
+    });
+  }
+
+  /** Okunmuş bildirimi okunmadıya çevirir. Başkasınınki "bulunamadı" sayılır. */
+  async markUnread(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.updateMany({ where: { id, membershipId: access.membershipId }, data: { readAt: null } });
+      if (r.count === 0) throw new NotFoundException('Bildirim bulunamadı.');
+      return { id, read: false };
+    });
+  }
+
+  /** Seçilen bildirimleri okunmadı yapar. Başkasının bildirimi sessizce atlanır. */
+  async markManyUnread(access: Access, ids: string[]) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.updateMany({
+        where: { id: { in: [...new Set(ids)] }, membershipId: access.membershipId, readAt: { not: null } },
+        data: { readAt: null },
+      });
+      return { updated: r.count };
     });
   }
 

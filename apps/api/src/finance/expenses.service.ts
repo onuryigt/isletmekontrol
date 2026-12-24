@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
+import { inChunks, ROW_CHUNK } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -26,7 +27,7 @@ import {
 } from './finance-common';
 import { detectDocument, FinanceDocumentStorage, maxDocumentBytes } from './finance-document-storage';
 import { CreateExpenseDto, ExpenseListQueryDto, UpdateExpenseDto } from './finance.dto';
-import { expenseTagFits, LEDGER_READERS, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
+import { expenseTagFits, LEDGER_READERS, resolveSupplier, setTags, tagFilter, tagsOf, TagView } from './ledger-common';
 import { tmsg } from '../i18n/msg';
 import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { t, type Lang } from '../i18n/dictionary';
@@ -72,7 +73,7 @@ const clean = (v: string | null | undefined) => {
 export async function documentsOf(tx: Tx, ownerType: DocumentOwner, ownerIds: string[]) {
   const map = new Map<string, { id: string; mimeType: string; sizeBytes: number; uploadedByName: string; createdAt: Date }[]>();
   if (!ownerIds.length) return map;
-  const rows = await tx.financeDocument.findMany({ where: { ownerType, ownerId: { in: ownerIds } }, orderBy: { createdAt: 'asc' } });
+  const rows = await inChunks(ownerIds, (part) => tx.financeDocument.findMany({ where: { ownerType, ownerId: { in: part } }, orderBy: { createdAt: 'asc' } }));
   for (const d of rows) {
     const list = map.get(d.ownerId) ?? [];
     list.push({ id: d.id, mimeType: d.mimeType, sizeBytes: d.sizeBytes, uploadedByName: d.uploadedByName, createdAt: d.createdAt });
@@ -120,11 +121,11 @@ export class ExpensesService {
     };
   }
 
-  private where(branches: FinBranch[], range: { from: string; to: string }, q: ExpenseListQueryDto, tagged: string[] | null = null): Prisma.ExpenseWhereInput {
+  private where(branches: FinBranch[], range: { from: string; to: string }, q: ExpenseListQueryDto, tagged: { id?: { in: string[] } } = {}): Prisma.ExpenseWhereInput {
     const term = q.q?.trim();
     return {
       ...(q.supplierId ? { supplierId: q.supplierId } : {}),
-      ...(tagged ? { id: { in: tagged } } : {}),
+      ...tagged,
       branchId: { in: branches.map((b) => b.id) },
       deletedAt: null,
       businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) },
@@ -137,18 +138,47 @@ export class ExpensesService {
     };
   }
 
+  /** Bu giderleri bağlı kayıtlarıyla, verilen sırayla açar. */
+  private open(tx: Tx, ids: string[], orderBy: Prisma.ExpenseOrderByWithRelationInput[]): Promise<ExpenseRow[]> {
+    return inChunks(ids, (part) => tx.expense.findMany({ where: { id: { in: part } }, include: EXPENSE_INCLUDE, orderBy }), ROW_CHUNK);
+  }
+
+  /** Listenin ilk satırları ile kategori ve ödeme türü toplamları. */
+  private async listed(tx: Tx, where: Prisma.ExpenseWhereInput, keep: ((id: string) => boolean) | null) {
+    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'desc' }, { createdAt: 'desc' }];
+    if (!keep) {
+      return Promise.all([
+        tx.expense.findMany({ where, include: EXPENSE_INCLUDE, orderBy, take: LIST_LIMIT + 1 }),
+        tx.expense.groupBy({ by: ['categoryId'], where, _sum: { amount: true }, _count: { _all: true } }),
+        tx.expense.groupBy({ by: ['paymentMethod'], where, _sum: { amount: true }, _count: { _all: true } }),
+      ]);
+    }
+    const found = (await tx.expense.findMany({ where, select: { id: true, categoryId: true, paymentMethod: true, amount: true }, orderBy })).filter((e) => keep(e.id));
+    const groups = <K extends string>(key: (e: (typeof found)[number]) => K) => {
+      const sums = new Map<K, { _sum: { amount: number }; _count: { _all: number } }>();
+      for (const e of found) {
+        const g = sums.get(key(e)) ?? { _sum: { amount: 0 }, _count: { _all: 0 } };
+        g._sum.amount += e.amount;
+        g._count._all += 1;
+        sums.set(key(e), g);
+      }
+      return [...sums];
+    };
+    return [
+      await this.open(tx, found.slice(0, LIST_LIMIT + 1).map((e) => e.id), orderBy),
+      groups((e) => e.categoryId).map(([categoryId, g]) => ({ categoryId, ...g })),
+      groups((e) => e.paymentMethod).map(([paymentMethod, g]) => ({ paymentMethod, ...g })),
+    ] as const;
+  }
+
   /** Gider listesi, toplamlar, kategori ve ödeme türü dağılımı, ciroya oran. */
   list(access: Access, q: ExpenseListQueryDto) {
     requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
     return this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
-      const where = this.where(branches, range, q, q.tagId ? await ownersWithTag(tx, 'EXPENSE', q.tagId) : null);
-      const [rows, byCategory, byMethod] = await Promise.all([
-        tx.expense.findMany({ where, include: EXPENSE_INCLUDE, orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }], take: LIST_LIMIT + 1 }),
-        tx.expense.groupBy({ by: ['categoryId'], where, _sum: { amount: true }, _count: { _all: true } }),
-        tx.expense.groupBy({ by: ['paymentMethod'], where, _sum: { amount: true }, _count: { _all: true } }),
-      ]);
+      const tagged = await tagFilter(tx, 'EXPENSE', q.tagId);
+      const [rows, byCategory, byMethod] = await this.listed(tx, this.where(branches, range, q, tagged.where), tagged.keep);
       const total = byCategory.reduce((a, r) => a + (r._sum.amount ?? 0), 0);
       const count = byCategory.reduce((a, r) => a + r._count._all, 0);
       const names = await tx.expenseCategory.findMany({ where: { id: { in: byCategory.map((r) => r.categoryId) } }, select: { id: true, name: true } });
@@ -194,14 +224,13 @@ export class ExpensesService {
     const { rows, range } = await this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { ...q, includeArchived: true });
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
-      const rows = await tx.expense.findMany({
-        where: this.where(branches, range, q, q.tagId ? await ownersWithTag(tx, 'EXPENSE', q.tagId) : null),
-        include: EXPENSE_INCLUDE,
-        orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }],
-        take: EXPORT_LIMIT,
-      });
-      return { rows, range };
-    });
+      const { where: tagged, keep } = await tagFilter(tx, 'EXPENSE', q.tagId);
+      const orderBy: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'asc' }, { createdAt: 'asc' }];
+      // Bağlı kayıtlar satır başına iki değerle sorulur: 16 binden uzun dosya tek seferde açılamaz.
+      const found = await tx.expense.findMany({ where: this.where(branches, range, q, tagged), select: { id: true }, orderBy, ...(keep ? {} : { take: EXPORT_LIMIT }) });
+      const ids = (keep ? found.filter((e) => keep(e.id)) : found).slice(0, EXPORT_LIMIT).map((e) => e.id);
+      return { rows: await this.open(tx, ids, orderBy), range };
+    }, { timeoutMs: 30_000 });
     const columns: CsvColumn<ExpenseRow>[] = [
       { header: t(lang, 'Tarih'), value: (e) => dayOf(e.businessDate) },
       { header: t(lang, 'Şube'), value: (e) => e.branch.name },

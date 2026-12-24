@@ -58,7 +58,13 @@ describe('prim paylaşımı', () => {
 
   it('çalışma süresi molalar düşülerek hesaplanır; açık kayıt sayılmaz', () => {
     const t = (h: number, m = 0) => new Date(Date.UTC(2027, 0, 4, h, m));
-    expect(workedMinutes({ clockInAt: t(9), clockOutAt: t(17), breaks: [{ startedAt: t(12), endedAt: t(12, 30) }, { startedAt: t(15), endedAt: null }] })).toBe(450);
-    expect(workedMinutes({ clockInAt: t(9), clockOutAt: null, breaks: [] })).toBe(0);
+    expect(workedMinutes([{ clockInAt: t(9), clockOutAt: t(17), breaks: [{ startedAt: t(12), endedAt: t(12, 30) }, { startedAt: t(15), endedAt: null }] }])).toBe(450);
+    expect(workedMinutes([{ clockInAt: t(9), clockOutAt: null, breaks: [] }])).toBe(0);
+  });
+
+  it('çalışma süresi çalışma saatleri raporuyla aynıdır: toplam yuvarlanır, kaydın dışındaki mola düşülmez', () => {
+    const t = (h: number, m = 0, s = 0) => new Date(Date.UTC(2027, 0, 4, h, m, s));
+    expect(workedMinutes([8, 10, 12].map((h) => ({ clockInAt: t(h), clockOutAt: t(h + 1, 0, 20), breaks: [] })))).toBe(181);
+    expect(workedMinutes([{ clockInAt: t(9), clockOutAt: t(17), breaks: [{ startedAt: t(16, 30), endedAt: t(17, 30) }] }])).toBe(450);
   });
 });

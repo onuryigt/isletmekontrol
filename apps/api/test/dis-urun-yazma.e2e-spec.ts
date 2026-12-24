@@ -326,6 +326,35 @@ describe('dış programdan ürün, seçenek ve fiyat yazma', () => {
       expect(await links()).toEqual(['Ekran grubu']);
     });
 
+    it('okumada KDV, boy çarpanı, ürün başına sınır ve yalnız istenen şubenin fiyatı gelir; yazılamaz ve korunur', async () => {
+      await groups([sauce({ externalId: 'G-alan', name: 'Alanlı' })]);
+      await items([row('alanli', { optionGroups: ['G-alan'] }), row('sinirsiz', { optionGroups: ['G-alan'] })]);
+      const [aci, tatli] = await optionsOf('G-alan');
+      const itemId = (await itemOf('U-alanli')).id;
+      const read = async (query = '', key = reader) => (await get('option-groups' + biz() + '&limit=200' + query, key).expect(200)).body.items.find((g: any) => g.externalId === 'G-alan');
+      const plain = await read();
+      expect(plain.itemLimits).toEqual([]);
+      expect(plain.options[0]).toMatchObject({ price: 5, taxRate: null, multiplier: null });
+      expect(plain.options[0]).not.toHaveProperty('branchPrice');
+
+      await db.query('UPDATE pos_options SET tax_rate_bp = 2000, multiplier_milli = 1500 WHERE id = $1', [aci.id]);
+      await db.query('UPDATE pos_menu_item_option_groups SET min_select = 1, max_select = 3 WHERE item_id = $1', [itemId]);
+      await db.query(`INSERT INTO pos_option_prices (id, account_id, option_id, branch_id, price_delta, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 750, now()), (gen_random_uuid(), $1, $2, $4, 900, now())`, [A.accountId, aci.id, kadikoy, A.branchId]);
+      const full = await read(`&branchId=${kadikoy}`);
+      expect(full.itemLimits).toEqual([{ itemId, minSelect: 1, maxSelect: 3 }]);
+      expect(full.options.map((o: any) => [o.id, o.price, o.taxRate, o.multiplier, o.branchPrice])).toEqual([[aci.id, 5, 20, 1.5, 7.5], [tatli.id, 0, null, null, null]]);
+      expect((await read(`&branchId=${A.branchId}`)).options[0].branchPrice).toBe(9);
+      expect((await read()).options[0]).not.toHaveProperty('branchPrice');
+      // Kadıköy anahtarı Kadıköy fiyatını okur, öteki şubeninkini istemeyle de alamaz.
+      expect((await read(`&branchId=${kadikoy}`, branchWriter)).options[0].branchPrice).toBe(7.5);
+      expect((await get(`option-groups${biz()}&branchId=${A.branchId}`, branchWriter).expect(403)).body.code).toBe('BRANCH_SCOPE');
+
+      const over = (extra: object) => post('option-groups' + biz(), { groups: [sauce({ externalId: 'G-alan', name: 'Alanlı', options: [{ externalId: 'S1', name: 'Acı', price: 6, ...extra }, { externalId: 'S2', name: 'Tatlı', price: 0 }] })] });
+      await over({ multiplier: 2 }).expect(400);
+      await over({}).expect(200);
+      expect((await read(`&branchId=${kadikoy}`)).options[0]).toMatchObject({ price: 6, taxRate: 20, multiplier: 1.5, branchPrice: 7.5 });
+    });
+
     it('listeden çıkan seçenek arşivlenir, geri gelince açılır; ekrandan eklenen kalır', async () => {
       await groups([sauce({ externalId: 'G-iki', name: 'Sos iki' })]);
       const id = (await optionsOf('G-iki'))[0].group_id;

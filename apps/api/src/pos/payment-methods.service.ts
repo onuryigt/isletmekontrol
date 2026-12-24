@@ -8,7 +8,7 @@
 import { paymentMethodAvailable } from '../mobile-app/mobile-pay';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsUUID } from 'class-validator';
-import type { SalePaymentMethod } from '@prisma/client';
+import type { PosPaymentMethod, SalePaymentMethod } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -244,6 +244,11 @@ export class PosPaymentMethodsService {
     });
   }
 
+  private async auditOf(tx: Tx, m: PosPaymentMethod) {
+    const line = m.closingLineId ? await tx.closingPaymentLine.findUnique({ where: { id: m.closingLineId }, select: { name: true } }) : null;
+    return { kind: m.kind, name: m.name, ...methodFlags(m), closingLine: line?.name ?? null, archived: !!m.archivedAt };
+  }
+
   update(access: Access, id: string, dto: UpdatePaymentMethodDto) {
     return this.db.run(access, async (tx) => {
       const m = await tx.posPaymentMethod.findUnique({ where: { id } });
@@ -276,7 +281,7 @@ export class PosPaymentMethodsService {
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (m.archivedAt ?? new Date()) : null } : {}),
         },
       });
-      await audit(tx, access, { action: dto.archived ? 'pos.payment_method_archived' : 'pos.payment_method_updated', entityType: 'PosPaymentMethod', entityId: id, meta: { before: { kind: m.kind, name: m.name, ...methodFlags(m) }, after: { kind, name, ...methodFlags(row) } } });
+      await audit(tx, access, { action: dto.archived ? 'pos.payment_method_archived' : 'pos.payment_method_updated', entityType: 'PosPaymentMethod', entityId: id, meta: { name, before: await this.auditOf(tx, m), after: await this.auditOf(tx, row) } });
       return { ...row, shortcutKey: row.shortcut };
     });
   }

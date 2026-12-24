@@ -18,6 +18,7 @@ import QRCode from 'qrcode';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed, changeRows, rowsOf } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { dayIn } from '../workforce/dates';
@@ -428,7 +429,7 @@ export class PosStaffPointsService {
       if (toAllowed && toPoints === null) throw new BadRequestException({ statusCode: 400, code: 'STAFF_POINTS_REQUIRED', message: 'Personelin alabildiği ürüne puan girin.' });
       await tx.posMenuItem.update({ where: { id }, data: { staffAllowed: toAllowed, staffPoints: toPoints, updatedByName: by } });
       await this.log(tx, access, by, { businessId: item.businessId, menuItemId: id, itemName: item.name, fromPoints: item.staffPoints, toPoints, fromAllowed: item.staffAllowed, toAllowed });
-      await audit(tx, access, { action: 'pos.item_updated', entityType: 'PosMenuItem', entityId: id, meta: { staffPointsChanged: true, name: item.name, staffAllowed: toAllowed, staffPoints: toPoints } });
+      await audit(tx, access, { action: 'pos.item_updated', entityType: 'PosMenuItem', entityId: id, meta: { staffPointsChanged: true, name: item.name, staffAllowed: toAllowed, staffPoints: toPoints, ...changed(item, { staffAllowed: toAllowed, staffPoints: toPoints }) } });
       return { id, staffAllowed: toAllowed, staffPoints: toPoints };
     });
   }
@@ -453,7 +454,7 @@ export class PosStaffPointsService {
         await tx.posMenuItem.update({ where: { id: c.i.id }, data: { staffAllowed: c.toAllowed, staffPoints: c.toPoints, updatedByName: by } });
         await this.log(tx, access, by, { businessId: dto.businessId, menuItemId: c.i.id, itemName: c.i.name, fromPoints: c.i.staffPoints, toPoints: c.toPoints, fromAllowed: c.i.staffAllowed, toAllowed: c.toAllowed });
       }
-      await audit(tx, access, { action: 'pos.menu_category_updated', entityType: 'PosMenuCategory', entityId: cat.id, meta: { staffPointsApplied: true, name: cat.name, count: list.length, staffAllowed: dto.staffAllowed ?? null, staffPoints: dto.staffPoints ?? null } });
+      await audit(tx, access, { action: 'pos.menu_category_updated', entityType: 'PosMenuCategory', entityId: cat.id, meta: { staffPointsApplied: true, name: cat.name, count: list.length, staffAllowed: dto.staffAllowed ?? null, staffPoints: dto.staffPoints ?? null, ...changeRows(changes.flatMap((c) => rowsOf({ item: c.i.name }, c.i, { staffAllowed: c.toAllowed, staffPoints: c.toPoints }))) } });
       return { categoryName: cat.name, count: list.length, total: items.length, items: list, updated: list.length };
     });
   }
@@ -513,13 +514,14 @@ export class PosStaffPointsService {
       if (dto.drinkItemId && !await tx.posMenuItem.findFirst({ where: { id: dto.drinkItemId, businessId: dto.businessId, staffAllowed: true, staffPoints: { gt: 0 }, active: true, archivedAt: null } })) {
         throw new NotFoundException('Personelin alabileceği puanlı bir ürün seçin.');
       }
+      const old = await tx.posStaffPoints.findUnique({ where: { businessId_membershipId: { businessId: dto.businessId, membershipId } }, select: { monthlyLimit: true } });
       const w = await tx.posStaffPoints.upsert({
         where: { businessId_membershipId: { businessId: dto.businessId, membershipId } },
         create: { accountId: access.accountId, businessId: dto.businessId, membershipId, drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, monthlyLimit: dto.monthlyLimit === undefined ? undefined : dto.monthlyLimit === null ? null : Math.round(dto.monthlyLimit * 100), updatedByName: by },
         update: { drinkItemId: dto.drinkItemId, freeItemLimit: dto.freeItemLimit, dailyPoints: dto.dailyPoints, monthlyLimit: dto.monthlyLimit === undefined ? undefined : dto.monthlyLimit === null ? null : Math.round(dto.monthlyLimit * 100), updatedByName: by },
       });
       if (dto.monthlyLimit !== undefined) {
-        await audit(tx, access, { action: 'pos.staff_monthly_limit_set', entityType: 'MEMBERSHIP', entityId: membershipId, meta: { businessId: dto.businessId, monthlyLimit: w.monthlyLimit } });
+        await audit(tx, access, { action: 'pos.staff_monthly_limit_set', entityType: 'MEMBERSHIP', entityId: membershipId, meta: { businessId: dto.businessId, monthlyLimit: w.monthlyLimit, name: m.fullName, ...changed(old, { monthlyLimit: w.monthlyLimit }) } });
       }
       const s = walletToday(w, dayIn(new Date(), await this.businessTz(tx, dto.businessId)));
       return { membershipId, name: m.fullName, ...s };
