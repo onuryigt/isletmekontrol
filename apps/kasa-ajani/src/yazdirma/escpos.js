@@ -28,20 +28,20 @@ const CP857 = new Map(
 /** Kod sayfasında olmayan yaygın karakterlerin yakın karşılığı. */
 const YAKIN = { '₺': 'TL', '‘': "'", '’': "'", '‚': ',', '“': '"', '”': '"', '„': '"', '–': '-', '—': '-', '…': '...', '•': '*', ' ': ' ', '\t': ' ' };
 
-/** Metni CP857 baytlarına çevirir; karşılığı olmayan karakter "?" olur. */
-export function encodeCp857(text) {
-  const out = [];
+/** Metnin kâğıda basılacak hâli: her karakter bir sütun kaplar ("₺" → "TL"); karşılığı olmayan "?" olur. */
+function printable(text) {
+  let out = '';
   for (const ch of String(text ?? '')) {
     const c = ch.codePointAt(0);
-    if (c >= 0x20 && c < 0x7f) out.push(c);
-    else if (CP857.has(c)) out.push(CP857.get(c));
-    else if (YAKIN[ch]) for (const x of YAKIN[ch]) out.push(x.charCodeAt(0));
-    else if (c === 0x0a) out.push(LF);
-    else if (c < 0x20) continue;
-    else out.push(0x3f);
+    if ((c >= 0x20 && c < 0x7f) || c === LF || CP857.has(c)) out += ch;
+    else if (YAKIN[ch]) out += YAKIN[ch];
+    else if (c >= 0x20) out += '?';
   }
-  return Buffer.from(out);
+  return out;
 }
+
+/** Metni CP857 baytlarına çevirir. */
+export const encodeCp857 = (text) => Buffer.from([...printable(text)].map((ch) => CP857.get(ch.codePointAt(0)) ?? ch.charCodeAt(0)));
 
 // --- Komutlar ---------------------------------------------------------------
 
@@ -108,23 +108,51 @@ export function barcode(value) {
 
 // --- Satır kırma ------------------------------------------------------------
 
-/** Metni sözcük sınırından satırlara böler. */
+/**
+ * Hizalı satır (sunucu sütunları boşlukla dizer) genişliğe sığıyorsa olduğu gibi, taşıyorsa en geniş
+ * boşlukları kısaltılmış olarak döner; öyle de sığmıyorsa null.
+ */
+function fit(row, w) {
+  let end = row.length;
+  while (row[end - 1] === ' ') end--;
+  const line = row.slice(0, end);
+  if ([...line].length <= w) return line;
+  let parts = line.split(/( +)/);
+  if (parts.reduce((n, p) => n + (p[0] === ' ' ? 1 : [...p].length), 0) > w) return null;
+  // Satırdan geniş boşluk nasıl olsa kısalır; uzun boşluk tek tek azaltılmaz.
+  parts = parts.map((p) => (p[0] === ' ' ? p.slice(0, w) : p));
+  let over = [...parts.join('')].length - w;
+  while (over > 0) {
+    const gap = parts.reduce((best, p, i) => (p[0] === ' ' && p.length > (parts[best]?.length ?? 1) ? i : best), -1);
+    parts[gap] = parts[gap].slice(1);
+    over--;
+  }
+  return parts.join('');
+}
+
+/** Metni satırlara böler; genişliğe sığan satırın hizası korunur, sığmayan sözcük sınırından bölünür. */
 export function wrap(text, width) {
   const w = Math.max(1, width);
   const out = [];
   for (const para of String(text ?? '').split('\n')) {
+    const whole = fit(para, w);
+    if (whole !== null) {
+      out.push(whole);
+      continue;
+    }
     let line = '';
     for (const word of para.split(/ +/)) {
       if (!word) continue;
-      let wd = word;
-      while ([...wd].length > w) {
+      const chars = [...word];
+      let at = 0;
+      for (; chars.length - at > w; at += w) {
         if (line) {
           out.push(line);
           line = '';
         }
-        out.push([...wd].slice(0, w).join(''));
-        wd = [...wd].slice(w).join('');
+        out.push(chars.slice(at, at + w).join(''));
       }
+      const wd = chars.slice(at).join('');
       if (!line) line = wd;
       else if ([...line].length + 1 + [...wd].length <= w) line += ` ${wd}`;
       else {
@@ -197,7 +225,7 @@ export function encodeDocument(doc, o = {}) {
       one.push(cmd.bold(!!l.bold), cmd.size(size), cmd.invert(!!l.invert));
       // B yazı tipinde satıra yaklaşık 4/3 kat karakter sığar.
       const width = small ? Math.floor((cols * 4) / 3) : cols;
-      for (const row of wrap(l.text ?? '', widthFor(width, size))) one.push(encodeCp857(row), Buffer.from([LF]));
+      for (const row of wrap(printable(l.text), widthFor(width, size))) one.push(encodeCp857(row), Buffer.from([LF]));
       one.push(cmd.invert(false), cmd.size(1), cmd.bold(false));
       if (small) one.push(cmd.font('A'));
     }

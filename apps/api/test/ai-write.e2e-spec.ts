@@ -8,7 +8,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, secretScan } from './helpers';
 
 interface Person {
   token: string;
@@ -138,7 +138,7 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
     const audit = await db.query(`SELECT meta::text AS m FROM audit_logs WHERE account_id = $1 AND action = 'ai.write_applied'`, [A.accountId]);
     expect(audit.rows).toHaveLength(1);
     expect(audit.rows[0].m).not.toContain('Domates');
-    expect(audit.rows[0].m).not.toContain('1250');
+    expect(secretScan(audit.rows[0].m)).not.toContain('1250');
   });
 
   it('geçersiz girdi ve başka şube: hiçbir şey yazılmaz, hata kaydedilir', async () => {

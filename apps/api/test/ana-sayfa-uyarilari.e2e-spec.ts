@@ -158,9 +158,14 @@ describe('ana sayfa uyarı ayrıntısı', () => {
     const latte = await recipe('Latte', [{ productId: sut, quantity: 200, unitId: unit('ml') }], [{ name: 'Ek', required: false, options: [{ name: 'Bol sütlü', lines: [{ productId: sut, quantity: 50, unitId: unit('ml') }] }] }]);
     const borek = await recipe('Börek', [{ productId: un, quantity: 250, unitId: unit('g'), wastePercent: 7 }, { productId: tuz, quantity: 0.5, unitId: unit('g') }]);
     expect(await find('RECIPE_UNIT')).toBeUndefined();
-    // Hareketi olmayan kartın stok birimi değişir; reçete satırı eski birimde kalır.
+    // Birimi başka aileye geçen kartın satırı çevrilemez. Aynı ailede satır yeni birime çevrilir ve uyarı çıkmaz.
     await api().patch(`/stock/products/${sut}`).send({ unitId: unit('kg') }).expect(200);
     await api().patch(`/stock/products/${un}`).send({ unitId: unit('kg') }).expect(200);
+    const converted = (await k.db.query('SELECT base_quantity::float8 AS q FROM stock_recipe_lines WHERE recipe_id = $1 AND product_id = $2', [borek, un])).rows[0].q;
+    expect(converted).toBeCloseTo(0.268817, 6);
+    expect((await find('RECIPE_UNIT'))!.recipes.total).toBe(2);
+    // Eskiden bozulmuş satır (miktarı eski birimde kalmış) uyarıda kalır.
+    await k.db.query('UPDATE stock_recipe_lines SET base_quantity = 268.817204 WHERE recipe_id = $1 AND product_id = $2', [borek, un]);
     const row = (await find('RECIPE_UNIT'))!;
     expect(row).toMatchObject({ severity: 'warning', branchId: null, link: '/panel/stok/receteler', data: { count: 2, businessName: expect.any(String) } });
     expect(row.recipes).toEqual({ total: 3, items: [

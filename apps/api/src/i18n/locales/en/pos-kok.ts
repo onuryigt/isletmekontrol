@@ -109,6 +109,15 @@ const sozluk: Record<string, string> = {
   "Alınan nakit tutardan az.": "Cash received is less than the amount.",
   "Ana kasa": "Main till",
   "Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.": "The main register can only be a terminal connected with the register app (Windows).",
+  "Ara sayımı yalnız onay ve kasa raporu yetkisi olan kişi onaylayabilir.": "Only someone with approval and register report permission can approve an interim count.",
+  "Ara sayım bulunamadı.": "Interim count not found.",
+  "Bu ara sayıma daha önce karar verilmiş.": "A decision has already been made on this interim count.",
+  "Sayımı yapan kişi ya da kasanın kasiyeri onaylayamaz. Başka bir yetkili onaylamalı.": "The person who counted or the cashier of the register cannot approve. Another authorized person must approve.",
+  "Salon bulunamadı.": "Area not found.",
+  "Seçilen yazıcı bu şubede bulunamadı ya da rapor basamaz.": "The selected printer was not found in this branch or cannot print reports.",
+  "Hazır açılış tutarları liste olmalı.": "Preset opening amounts must be a list.",
+  "En çok 6 hazır açılış tutarı tanımlanabilir.": "You can define up to 6 preset opening amounts.",
+  "Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.": "A preset opening amount must be zero or a positive amount.",
   "Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.": "Only the cashier or someone with approval permission can do an interim count.",
   "Aralık en fazla {MAX_DAYS} gün olabilir.": "The range can be at most {MAX_DAYS} days.",
   "Arşivde": "Archived",
@@ -1010,6 +1019,9 @@ const sozluk: Record<string, string> = {
   "Ürünü kayıtlı olmayan satış": "Sale without recorded products",
   "Carinin aldığı ürünler": "Products bought on account",
   "Son alış tarihi": "Last purchase date",
+  "Gün bitti, {n} adisyon açık kaldı: {şube}": "Day ended with {n} open tickets: {şube}",
+  "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Unpaid balance {kalan}. Tickets: {liste}.",
+  "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Tickets: {liste}. Take payment and close them, or cancel them.",
 };
 
 export default sozluk;

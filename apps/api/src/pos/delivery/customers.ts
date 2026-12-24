@@ -31,7 +31,7 @@ export async function customers(tx: Tx, s: Scope, query = '', all = false) {
   });
   const list = rows.map(({ id, name, kind, phoneCipher, addresses }) => ({
     id, name, kind, phone: openConnectionSecret<string>(connectionId(s, id), phoneCipher),
-    addresses: addresses.map(a => ({ id: a.id, address: a.address, note: a.note, location: a.location, expiresAt: a.expiresAt, label: a.label, contact: addressContact(s, a) })),
+    addresses: addresses.map(a => ({ id: a.id, address: a.address, neighborhood: a.neighborhood, note: a.note, location: a.location, expiresAt: a.expiresAt, label: a.label, contact: addressContact(s, a) })),
   })).filter(c => number || (digits && c.phone.includes(digits)) || [c.name, c.kind].some(v => foldTr(v).includes(foldTr(q))));
   if (all) return list;
   const result = list.slice(0, 30);
@@ -63,7 +63,9 @@ export async function saveCustomers(tx: Tx, s: Scope, rows: CustomerDto[]) {
     if (row.addressId && !found) throw new NotFoundException('Adres bulunamadı.');
     const addressId = found?.id ?? randomUUID();
     const contactCipher = row.contact?.trim() ? sealConnectionSecret(connectionId(s, addressId), phoneOf(row.contact)) : null;
-    Object.assign(data, { label: row.label?.trim() ?? found?.label ?? '', contactCipher: row.contact === undefined ? found?.contactCipher : contactCipher });
+    // Eski ekran mahalleyi göndermez: adres değiştiyse eski mahalle yanlış bölge seçtirmesin.
+    const neighborhood = row.neighborhood?.trim() ?? (found?.address === address ? found.neighborhood : '');
+    Object.assign(data, { neighborhood, label: row.label?.trim() ?? found?.label ?? '', contactCipher: row.contact === undefined ? found?.contactCipher : contactCipher });
     if (found) {
       await checkAddress(tx, s, found.id);
       await tx.posAddress.update({ where: { id: found.id, accountId, branchId }, data });

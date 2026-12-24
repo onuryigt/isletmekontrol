@@ -1,9 +1,6 @@
 .giris-as{padding-top:clamp(20px,2.4vw,40px)}
 .giris-as h1{font-size:clamp(38px,3.9vw,64px)}
 .giris-as .lead{margin-top:22px}
-.yazisma>div+div{margin-top:36px}
-.yazisma dt{background:var(--ink);color:#fff;border-radius:8px;padding:14px 20px;width:fit-content;max-width:88%;margin-left:auto;font-size:19px}
-.yazisma dd{white-space:normal;margin-top:16px;max-width:560px;font-size:clamp(20px,1.7vw,25px);line-height:1.42;letter-spacing:-.01em}
 .soru-kume{border-bottom:1px solid var(--cizgi)}
 .soru-kume>div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:clamp(32px,6vw,112px);padding:22px 0;border-top:1px solid var(--cizgi)}
 .soru-kume dt{font-size:24px;letter-spacing:-.02em}

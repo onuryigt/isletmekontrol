@@ -6,7 +6,7 @@ aciklama: Tezgâhta hızlı satış, süt ve boy seçenekleri, garson telefonu, 
   <div>
     <h1>Kafe için kasa programı</h1>
     <p class="lead">Sabah tezgâhtaki sıra, öğlen dolan masalar, akşam kasa sayımı. Hepsini aynı programda, elinizdeki tablet ve telefonlarla yaparsınız.</p>
-    <p class="eylem">{{kayit}}{{ornek Örnek kasayı açın}}</p>
+    <p class="eylem">{{kayit}}{{goster}}</p>
   </div>
   {{resim fincan | Kafe tezgâhında servise hazır iki latte | (max-width:899px) 100vw, 50vw}}
 </section>
@@ -14,10 +14,10 @@ aciklama: Tezgâhta hızlı satış, süt ve boy seçenekleri, garson telefonu, 
 <section class="kap pay" aria-labelledby="gun">
   <h2 id="gun">Kafede bir gün</h2>
   <ol class="gun">
-    <li><time>07.55</time><div><h3>Dükkân açılır</h3><p>Selin telefonundan işyerindeki QR kodu okutur, girişi kaydedilir. Kahve makinesini açma, vitrini doldurma gibi açılış görevlerini tek tek işaretler. Çekmecedeki açılış parasını kasaya yazar.</p></div>{{ekran tel-vardiyam | Personelin telefonunda bugünkü vardiyası ve çıkış düğmesi | 250px | telefon}}</li>
-    <li><time>08.30</time><div><h3>İşe gidenler sıraya girer</h3><p>Masa açılmaz. Latte’ye dokunur, boyu ve sütü seçersiniz. Nakit ödemede para üstü ekranda yazar.</p><p>Sipariş numarası tezgâhın üstündeki ekranda görünür, müşteri numarası hazır olunca kahvesini alır.</p></div>{{ekran hesap-odeme | 400 liralık hesap için nakit, kart ve bölme düğmeleri | 460px | kesit}}</li>
-    <li><time>12.30</time><div><h3>Masalar dolar</h3><p>Garson siparişi masada, kendi telefonundan girer. Tost mutfağa, limonata bara düşer. Teras 5 karekoddan garson çağırırsa masa garsonun telefonunda sarı olur.</p></div>{{ekran tel-masalar | Garson telefonunda salon ve teras, iki masa sarı | 250px | telefon}}</li>
-    <li><time>15.10</time><div><h3>Çoban salata biter</h3><p>Ürünü tükendi olarak işaretlersiniz. Kasada, garson telefonunda ve misafirin açtığı QR menüde satışa kapanır. Ertesi sabah açılacağı saati şimdiden seçebilirsiniz.</p></div>{{ekran tukendi | Menü sayfasında tükendi olarak işaretlenmiş çoban salata | 460px | kesit}}</li>
+    <li><time>07.55</time><div><h3>Dükkân açılır</h3><p>Selin telefonundan işyerindeki QR kodu okutur, girişi kaydedilir. Kahve makinesini açma, vitrini doldurma gibi açılış görevlerini tek tek işaretler. Çekmecedeki açılış parasını kasaya yazar.</p></div>{{ekran tel-vardiyam | Personelin telefonunda bugünkü vardiyası ve gelecek günler | 250px | telefon}}</li>
+    <li><time>08.30</time><div><h3>İşe gidenler sıraya girer</h3><p>Masa açılmaz. Latte’ye dokunur, boyu ve sütü seçersiniz. Nakit ödemede para üstü ekranda yazar.</p><p>Sipariş numarası tezgâhın üstündeki ekranda görünür, müşteri numarası hazır olunca kahvesini alır.</p></div>{{ekran hesap-odeme | Hesap ekranında nakit, kart ve bölme düğmeleri | 460px | kesit}}</li>
+    <li><time>12.30</time><div><h3>Masalar dolar</h3><p>Garson siparişi masada, kendi telefonundan girer. Tost mutfağa, limonata bara düşer. Misafir karekoddan garson çağırırsa garsonun telefonunda o masada “Garson” yazar.</p></div>{{ekran tel-masalar | Garson telefonunda salondaki masalar, hesap isteyen Masa 3 sarı | 250px | telefon}}</li>
+    <li><time>15.10</time><div><h3>Çoban salata biter</h3><p>Ürünü tükendi olarak işaretlersiniz. Kasada, garson telefonunda ve misafirin açtığı QR menüde satışa kapanır. Ertesi sabah açılacağı saati şimdiden seçebilirsiniz.</p></div>{{ekran tukendi | Tükenen ürünler sayfasında çoban salata ve Satışa aç düğmesi | 460px | kesit}}</li>
     <li><time>23.00</time><div><h3>Kasa sayılır</h3><p>Kasiyer önce çekmecedeki parayı sayıp yazar, sistemdeki tutarı görmez. Sayım bitince 20 lira eksik varsa o an ortaya çıkar. Kart, yemek kartı ve cari toplamları ayrı yazılır.</p></div>{{ekran kapanis-kesit | Gün sonu ekranında 20 lira eksik çıkan nakit sayımı | (max-width:699px) 100vw, 38vw}}</li>
   </ol>
 </section>
@@ -31,14 +31,14 @@ aciklama: Tezgâhta hızlı satış, süt ve boy seçenekleri, garson telefonu, 
   </div>
   <table class="tablo">
     <caption>Örnek seçenekler, tutarlar örnektir</caption>
-    <thead><tr><th scope="col">Latte, ₺110</th><th scope="col">Seçenek</th><th scope="col" class="say">Fark</th></tr></thead>
+    <thead><tr><th scope="col">Latte, ₺135</th><th scope="col">Seçenek</th><th scope="col" class="say">Fark</th></tr></thead>
     <tbody>
       <tr><th scope="row" rowspan="2">Boy, biri seçilir</th><td>Orta</td><td class="say">Yok</td></tr>
       <tr><td>Büyük</td><td class="say">+₺20</td></tr>
       <tr><th scope="row" rowspan="3">Süt, biri seçilir</th><td>Tam yağlı</td><td class="say">Yok</td></tr>
-      <tr><td>Laktozsuz</td><td class="say">+₺10</td></tr>
+      <tr><td>Laktozsuz</td><td class="say">+₺15</td></tr>
       <tr><td>Yulaf</td><td class="say">+₺25</td></tr>
-      <tr><th scope="row">Ekstra, isteğe bağlı</th><td>Ekstra shot</td><td class="say">+₺25</td></tr>
+      <tr><th scope="row">Ekstra, isteğe bağlı</th><td>Ekstra shot</td><td class="say">+₺30</td></tr>
     </tbody>
   </table>
 </section>
@@ -46,11 +46,11 @@ aciklama: Tezgâhta hızlı satış, süt ve boy seçenekleri, garson telefonu, 
 <section class="bas-tas" aria-labelledby="damga"><div class="kap">
   <div class="metin">
     <h2 id="damga">Damga kartı müşterinin telefonunda durur</h2>
-    <p>Dokuz alışverişe bir kahve gibi kuralı siz koyarsınız. Müşteri kartını telefonunun tarayıcısında açar, isterse ana ekranına ekler. Uygulama indirmez.</p>
+    <p>Dokuz alışverişe bir kahve gibi kuralı siz koyarsınız. Müşteri kartını telefonunun tarayıcısında açar, uygulama indirmez. Görüntüdeki örnek işletme damga yerine puan kullanıyor.</p>
     <p>Kasada kodunu gösterir, her satışa bir damga işlenir. Kart dolunca kasiyer ödeme ekranından ödülü seçer, bir ürünün ücreti hesaptan düşer.</p>
     <p><a class="bag" href="musteri-sadakat.html">Sadakat programı</a></p>
   </div>
-  {{ekran tel-uye | Üye sayfasında yedi damgası dolmuş kahve kartı | 320px | telefon}}
+  {{ekran tel-uye | Müşterinin telefonunda üye sayfası: puanı, ziyaret sayısı ve kasada gösterdiği kod | 320px | telefon}}
 </div></section>
 
 <section class="kap pay karsi" aria-labelledby="maliyet">
@@ -63,7 +63,7 @@ aciklama: Tezgâhta hızlı satış, süt ve boy seçenekleri, garson telefonu, 
       <tr><th scope="row">Bardak ve kapak</th><td>1 adet</td><td class="say">₺6,50</td></tr>
       <tr><th scope="row">Şeker</th><td>2 adet</td><td class="say">₺1,00</td></tr>
     </tbody>
-    <tfoot><tr><th scope="row" colspan="2">Malzeme maliyeti</th><td class="say">₺33,40</td></tr><tr><th scope="row" colspan="2">₺110 satış, KDV hariç ₺100. Kalan</th><td class="say">₺66,60</td></tr></tfoot>
+    <tfoot><tr><th scope="row" colspan="2">Malzeme maliyeti</th><td class="say">₺33,40</td></tr><tr><th scope="row" colspan="2">₺135 satış, KDV hariç ₺122,73. Kalan</th><td class="say">₺89,33</td></tr></tfoot>
   </table>
   <div class="metin">
     <h2 id="maliyet">Bir latte size kaça geliyor</h2>

@@ -25,3 +25,8 @@ export type LockableTable =
 export async function lockRow(tx: Tx, table: LockableTable, id: string): Promise<void> {
   await tx.$queryRaw(Prisma.sql`SELECT id FROM ${Prisma.raw(table)} WHERE id = ${id}::uuid FOR NO KEY UPDATE`);
 }
+
+/** Birden çok satırı hep aynı sırayla kilitler: iki işlem birbirini ters sırada bekleyip kilitlenmez. */
+export async function lockRows(tx: Tx, table: LockableTable, ids: string[]): Promise<void> {
+  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM ${Prisma.raw(table)} WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`);
+}

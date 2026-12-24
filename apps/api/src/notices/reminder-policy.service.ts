@@ -77,7 +77,8 @@ export class ReminderPolicyService {
       }
       const problem = reminderPolicyProblem(next as unknown as ReminderPolicyValue);
       if (problem) throw new BadRequestException(problem);
-      const data = { ...(next as unknown as ReminderPolicyValue), updatedById: access.userId };
+      // Elle seçilmedikçe boş kalır: bugünkü ekrandan "giriş yapılmadı"yı kapatan gün sonu bildirimini de kapatmış olur.
+      const data = { ...(next as unknown as ReminderPolicyValue), noShowEnabled: dto.noShowEnabled ?? row?.noShowEnabled ?? null, updatedById: access.userId };
       const saved = await tx.reminderPolicy.upsert({
         where: { businessId },
         create: { accountId: access.accountId, businessId, ...data },

@@ -5,8 +5,14 @@ const P = 'https://app.roofpos.com';
 // Kendi fiyatlarımız sitede görünsün mü? false: hiçbir dosyada tutar yoktur, yerine "Bize yazın" yazar.
 // true: fiyatlı sayfalar, hesaplayıcı ve sunucudaki güncel fiyat geri gelir. Başka bir şey değişmez.
 const fiyatGoster = false;
+// Telefon uygulamasının mağaza adresleri. İkisi de boşken sitede "yayımlanınca" yazar.
+// Uygulama iki mağazada da yayımlanınca adresleri yazın: metinler değişir, indirme düğmeleri gelir. Yalnız biri yazılırsa site kurulmaz.
+const magaza = {
+  appStore: '',   // https://apps.apple.com/tr/app/...
+  googlePlay: '', // https://play.google.com/store/apps/details?id=...
+};
 module.exports = {
-  fiyatGoster,
+  fiyatGoster, magaza, magazada: !!(magaza.appStore && magaza.googlePlay),
   dis: { kayit: P + '/kayit', giris: P + '/giris', kasa: 'https://pos.roofpos.com/satis', destek: P + '/panel/destek', yardim: P + '/panel/yardim',
     kosul: 'kullanim-kosullari.html', kvkk: 'kvkk.html' },
   urunler: [
@@ -65,9 +71,11 @@ module.exports = {
   ],
   // Eski tanıtım sayfaları → yeni karşılıkları.
   eski: {
-    '/urunler': '/ozellikler', '/entegrasyonlar': '/baglantilar', '/ornek-kasa': '/kasa/index.html?ilk=satis&ad=kasa', '/mobil-pos': '/garson-telefonu',
+    '/urunler': '/ozellikler', '/entegrasyonlar': '/baglantilar', '/ornek-kasa': '/satis-ekrani', '/mobil-pos': '/garson-telefonu',
     '/yapay-zeka': '/asistan', '/ekranlar': '/kiosk-ve-ekranlar', '/kimler-icin': '/#tur', '/sss': '/sorular', '/ek-moduller': '/fiyatlar',
   },
+  // Sitede bir süre duran örnek kasanın adresleri. Sayfaları kalktı, saklanmış bağlantılar o ekranı anlatan sayfaya gider.
+  kasa: { '/kasa/mutfak.html': '/mutfak-ekrani', '/kasa/panel.html': '/raporlar', '/kasa/gun-sonu.html': '/odeme-gun-sonu', '/kasa': '/satis-ekrani', '/kasa/*': '/satis-ekrani' },
   // Adresi değişmeyen eski sayfalar. Uygulama büyük küçük harf ayırmıyordu: /Fiyatlar da /fiyatlar'a gider.
   kalan: ['/ozellikler', '/fiyatlar', '/kullanim-kosullari', '/kvkk'],
   // Ana adreste uygulamanın açtığı yollar (altlarıyla birlikte). apps/web rotalarıyla aynı olduğunu test denetler.

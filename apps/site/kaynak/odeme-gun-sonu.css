@@ -6,7 +6,7 @@
   .turler thead{display:none}
   .turler tr,.turler td,.turler tbody th{display:block;width:auto!important}
   .turler td,.turler tbody th{border:0!important;padding:0 0 6px}
-  .turler tr{border-top:1px solid #cfcec7;padding:18px 0}
+  .turler tr{border-top:1px solid var(--cizgi-tas);padding:18px 0}
   .turler td:last-child{color:var(--ikinci)}
 }
 .yalniz-tel{display:none;aspect-ratio:780/1000;object-fit:cover;object-position:0 0}

@@ -18,6 +18,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { PosPromotion } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { FEE_KIND } from './delivery-fee';
 import { lineTotal } from './money';
 import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
@@ -124,7 +125,8 @@ export async function branchTimezone(tx: Tx, branchId: string): Promise<string> 
 /** Adisyonun üst kalemleri promosyon motoru biçiminde (alt ağacın brüt tutarıyla). */
 export async function ticketPromoLines(tx: Tx, ticketId: string) {
   const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null } });
-  const tops = lines.filter((l) => !l.parentLineId);
+  // Teslimat ücreti kampanya koşuluna ve indirimine girmez.
+  const tops = lines.filter((l) => !l.parentLineId && l.kind !== FEE_KIND);
   const itemIds = [...new Set(tops.map((l) => l.menuItemId).filter((x): x is string => !!x))];
   const cats = itemIds.length ? await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, menuCategoryId: true } }) : [];
   const catOf = new Map(cats.map((c) => [c.id, c.menuCategoryId]));
