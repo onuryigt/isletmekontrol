@@ -17,7 +17,7 @@ ile (toplu okumada `FAILED` satırıyla) reddeder. Dosya seçiciye `.csv,.txt` e
 
 Tablo: ayırıcı noktalı virgül, sekme, dikey çizgi ya da virgül. Başlık satırında ürün adı ve birim fiyat (ya da satır
 tutarı) sütunu bulunmalı. Tanınan sütunlar Türkçe ve İngilizce adlarıyla ürün, miktar, birim, birim fiyat, KDV dahil
-fiyat, KDV oranı, iskonto tutarı, tutar, barkod, ürün koduna; belge bilgisi fatura no, tarih, vade, tedarikçi, VKN, para
+fiyat, KDV oranı, iskonto tutarı ya da yüzdesi (`%10`), tutar, barkod, ürün koduna; belge bilgisi fatura no, tarih, vade, tedarikçi, VKN, para
 birimi ve genel toplama karşılık gelir. Belge bilgisi `Fatura No;A1` ya da `Fatura No: A1` satırıyla da yazılabilir.
 
 Serbest metin: her satırda `Domates 5 kg x 40,00 TL KDV %1`.
@@ -31,7 +31,12 @@ Genel Toplam;222,20
 ```
 
 İki türlü okunabilen (`1.250`), eksik olan ya da satır tutarını tutturmayan alanlar `draft.uncertainFields` listesinde
-döner (bkz. okunan-belge-para-birimi-ve-guven.md). Bir dosyada tek fatura bulunur; en çok 1 MB ve 200 kalem.
+döner (bkz. okunan-belge-para-birimi-ve-guven.md). Satırda başlıktan çok hücre varsa (virgülle ayrılmış dosyada `40,00`)
+sütunlar kaymış olabilir: satırın alanları işaretlenir ve `draft.warnings` nedenini söyler. Bir dosyada tek fatura bulunur; en çok 1 MB ve 200 kalem.
+
+Para birimi yazılı alandan, yoksa tutarların ya da sütun başlığının yanındaki işaretten (`12,50 USD`, `€40`, `Birim Fiyat
+(USD)`) okunur. Dosyada hiç yazmıyorsa `draft.currency` null döner ve tutarlar işletmenin para biriminde sayılır; birden çok
+para birimi varsa `currency` işaretlenir.
 
 ## Hatalar (400)
 

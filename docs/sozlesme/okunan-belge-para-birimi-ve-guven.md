@@ -13,7 +13,7 @@ Toplu okuma belgesi (`GET /finance/invoice-reader/batches/:id` ve `/batches/item
 { "currency": "USD", "currencyMismatch": true, "suggestedRate": 40.5, "uncertainFields": ["documentNo", "lines.1.vatRate"] }
 ```
 
-`suggestedRate` yalnız belgenin kendisinde kur yazıyorsa doludur. Tek belge okumada (`POST
+`suggestedRate` yalnız belgenin kendisinde kur yazıyorsa ve işletme TL kullanıyorsa doludur (belgedeki kur TL karşılığıdır). Tek belge okumada (`POST
 /finance/invoice-reader/read`) aynı bilgiler `draft.currency`, `draft.exchangeRate`, `draft.uncertainFields` alanlarındadır.
 Eski okumalarda `currency` null, `uncertainFields` boştur.
 

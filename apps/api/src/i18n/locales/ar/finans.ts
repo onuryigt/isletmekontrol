@@ -744,6 +744,7 @@ const sozluk: Record<string, string> = {
   "Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "لم يُتعرَّف على نوع الملف. ارفع صورة (JPEG أو PNG أو WebP) أو PDF أو XML للفاتورة الإلكترونية أو CSV أو نصًا عاديًا.",
   "Dosyada fatura kalemi bulunamadı. Kalemleri ürün, miktar ve birim fiyat sütunlarıyla yazın ya da fotoğraf, PDF veya e-Fatura XML yükleyin.": "لم يُعثر على بنود فاتورة في الملف. اكتب البنود بأعمدة المنتج والكمية وسعر الوحدة، أو ارفع صورة أو PDF أو XML للفاتورة الإلكترونية.",
   "Dosyada birden çok fatura numarası var. Her faturayı ayrı dosya olarak yükleyin.": "يحتوي الملف على أكثر من رقم فاتورة. ارفع كل فاتورة في ملف منفصل.",
+  "Bazı satırlarda başlıktan çok sütun var; tutarlar kaymış olabilir. Ondalığı virgülle yazan dosyayı noktalı virgülle ayırın.": "تحتوي بعض الأسطر على أعمدة أكثر من سطر العناوين؛ قد تكون المبالغ قد انزاحت. إذا كان الملف يكتب الكسور بفاصلة، فافصل الأعمدة بفاصلة منقوطة.",
   "Metin dosyası en çok 1 MB olabilir.": "يجب ألا يتجاوز الملف النصي 1 ميغابايت.",
   "Gelir ve gider": "الإيرادات والمصروفات",
   "Satış ekranı (TL)": "شاشة البيع (TL)",

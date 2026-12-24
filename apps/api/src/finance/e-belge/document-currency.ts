@@ -28,6 +28,9 @@ export interface CurrencyDecision {
 
 export const currencyDiffers = (document: string | null | undefined, business: string) => !!document && document !== business;
 
+/** Belgede yazan kur TL karşılığıdır; işletme başka para kullanıyorsa önerilmez. */
+export const rateHint = (rate: number | null | undefined, business: string) => (business === 'TRY' ? (rate ?? null) : null);
+
 /** Uygulanacak kur. Para birimi farklıysa ve karar verilmediyse 409 CURRENCY_MISMATCH. */
 export function documentRate(document: string | null | undefined, business: string, d: CurrencyDecision, suggestedRate: number | null = null): number {
   if (!currencyDiffers(document, business)) return 1;
@@ -39,7 +42,7 @@ export function documentRate(document: string | null | undefined, business: stri
     message: tmsg('Belge {document} cinsinden, işletmenin para birimi {business}. Kuru yazarak aktarın ya da faturayı {business} tutarlarıyla elle girin.', { document: document as string, business }),
     documentCurrency: document,
     businessCurrency: business,
-    suggestedRate,
+    suggestedRate: rateHint(suggestedRate, business),
   });
 }
 
@@ -52,5 +55,5 @@ export function convertLineAmounts<T extends { unitPrice: number; discount?: num
 /** Taslağın bütün tutarlarını çevirir; yuvarlama önerisi yeni tutarlarda geçersizdir. */
 export function convertDraft(draft: InvoiceDraft, rate: number): InvoiceDraft {
   if (rate === 1) return draft;
-  return { ...draft, lines: draft.lines.map((l) => convertLineAmounts(l, rate)), discount: Math.round(draft.discount * rate), expectedTotal: draft.expectedTotal === null ? null : Math.round(draft.expectedTotal * rate), rounding: 0 };
+  return { ...draft, lines: draft.lines.map((l) => convertLineAmounts(l, rate)), discount: Math.round(draft.discount * rate), expectedTotal: draft.expectedTotal === null ? null : Math.round(draft.expectedTotal * rate), rounding: 0, warnings: draft.warnings.filter((w) => !draft.currency || w !== currencyWarning(draft.currency)) };
 }

@@ -872,7 +872,7 @@ export class EInvoiceService {
             senderName: row.senderName,
             branchName: prep.branchName,
             payableAmount: row.payableAmount,
-            ...(rate !== 1 ? { currency: row.currency, exchangeRate: rate } : {}),
+            ...(rate !== 1 || dto.acknowledgeCurrency ? { currency: row.currency, exchangeRate: rate } : {}),
             grandTotal: invoice.grandTotal,
             matchedLines: lines.filter((l) => l.stockProductId).length,
             createdParty: !prep.partyId,

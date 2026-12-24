@@ -38,7 +38,7 @@ import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.servi
 import { PartiesService } from '../parties.service';
 import { EInvoiceService, EINVOICE_READERS, textDraft } from './einvoice.service';
 import { decodeText } from './text-invoice';
-import { convertDraft, currencyDiffers, documentRate } from './document-currency';
+import { convertDraft, currencyDiffers, documentRate, rateHint } from './document-currency';
 import type { InvoiceDraft } from './ubl';
 import { tmsg } from '../../i18n/msg';
 
@@ -446,7 +446,7 @@ export class InvoiceBatchService {
       /** Belgenin para birimi (bilinmiyorsa null) ve işletmeninkinden farklı mı: farklıysa aktarırken kur ya da onay istenir. */
       currency: draft?.currency ?? null,
       currencyMismatch: currencyDiffers(draft?.currency, businessCurrency),
-      suggestedRate: draft?.exchangeRate ?? null,
+      suggestedRate: rateHint(draft?.exchangeRate, businessCurrency),
       /** Güvenle okunamayan alanlar (form işaretler). */
       uncertainFields: draft?.uncertainFields ?? [],
       invoiceId: i.invoiceId,
@@ -732,7 +732,7 @@ export class InvoiceBatchService {
           action: 'invoice_read.item_confirmed',
           entityType: 'INVOICE_READ_ITEM',
           entityId: id,
-          meta: { fileName: i.fileName, documentNo: prep.documentNo, branchName: prep.branchName, grandTotal: invoice.grandTotal, ...(dto.exchangeRate ? { currency: draft.currency, exchangeRate: dto.exchangeRate } : {}), matchedLines: lines.filter((l) => (l as { stockProductId?: string }).stockProductId).length, lines: lines.length },
+          meta: { fileName: i.fileName, documentNo: prep.documentNo, branchName: prep.branchName, grandTotal: invoice.grandTotal, ...(dto.exchangeRate || dto.acknowledgeCurrency ? { currency: draft.currency, exchangeRate: dto.exchangeRate } : {}), matchedLines: lines.filter((l) => (l as { stockProductId?: string }).stockProductId).length, lines: lines.length },
         });
       });
       return { invoiceId: invoice.id, batchId: i.batchId };
