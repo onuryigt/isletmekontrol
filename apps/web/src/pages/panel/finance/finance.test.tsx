@@ -683,6 +683,24 @@ describe('gider ekranları', () => {
   });
 });
 
+describe('Kasada bırakılandan farklı açılan kasa', () => {
+  const rows = [{ sessionId: 's2', name: 'Ana kasa', openedBy: 'Ayşe Yılmaz', openedAt: '2026-12-12T09:00:00Z', previousCarryOver: 10000, opening: 7000, openingDifference: -3000 }];
+  it.each([['yetkili', true, rows], ['kör sayım', false, null], ['eski sunucu', true, undefined]] as const)('%s', async (_, sees, openingDifferences) => {
+    const permissions = sees ? approverPerms : submitterPerms;
+    const base = closingList(permissions, true) as { items: object[] };
+    renderApp('/panel/finans/kasa-kapanisi', { ...signedIn, routes: { ...baseRoutes(financeAccess()),
+      'GET /finance/closings': { ...base, items: base.items.map(r => ({ ...r, openingDifferences })) },
+      'GET /finance/closings/form': form({ closing: closing(), cashExpenses: [], cashExpensesTotal: 0, permissions: { ...permissions, canWrite: true }, openingDifferences: openingDifferences as typeof rows }) } });
+    const table = await screen.findByRole('table', { name: 'Kasa kapanışları' });
+    const shown = openingDifferences ? 1 : 0;
+    expect(Math.min(1, within(table).queryAllByText(`Açılış farkı: ${fmtMoney(-3000)}`).length)).toBe(shown);
+    await userEvent.click(within(table).getByRole('button', { name: /12 Ara 2026 kapanışını aç/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Kasa kapanışı: Kadıköy/ });
+    await within(dialog).findByRole('region', { name: 'Özet' });
+    expect(within(dialog).queryAllByText(/^Ayşe Yılmaz · Önceki kasadan kalan .*100,00 · Açılış .*70,00 · Açılış farkı -.*30,00$/)).toHaveLength(shown);
+  });
+});
+
 describe('Günler arası adisyon tahsilatı', () => {
   it.each([
     ['birinci gün kısmi ödeme', 10000, 0, 10000, true, 'Fark yok'],

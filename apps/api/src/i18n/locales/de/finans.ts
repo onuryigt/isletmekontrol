@@ -249,7 +249,7 @@ const sozluk: Record<string, string> = {
   "Entegratör bağlı değil. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "Es ist kein Integrator verbunden. Sie können eingehende E-Rechnungen als XML-Dateien hochladen.",
   "Entegratör seçilmedi. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "Es ist kein Integrator ausgewählt. Sie können eingehende E-Rechnungen als XML-Dateien hochladen.",
   "Ertesi güne devreden": "Auf den nächsten Tag übertragen",
-  "Günler arası adisyon tahsilatı": "Zwischen Tagen verschobene Bonzahlungen",
+  "Günler arası adisyon tahsilatı": "Bonzahlungen über mehrere Geschäftstage",
   "Etiket adı boş olamaz.": "Der Name des Schlagworts darf nicht leer sein.",
   "Etiket bu işletmeye ait değil.": "Das Schlagwort gehört nicht zu diesem Betrieb.",
   "Etiket bulunamadı.": "Schlagwort nicht gefunden.",
@@ -730,6 +730,12 @@ const sozluk: Record<string, string> = {
   "KDV %": "KDV %",
   "KDV (%)": "KDV (%)",
   "VKN / TCKN": "VKN / TCKN",
+  "{no} numaralı alış faturası": "Eingangsrechnung {no}",
+  "{what}: kalan {amount} bugün ödenecek (fatura toplamı {total}).": "{what}: Restbetrag {amount} heute zu zahlen (Rechnungsbetrag {total}).",
+  "{what}: kalan {amount} {date} tarihinde ödenecek (fatura toplamı {total}).": "{what}: Restbetrag {amount} fällig am {date} (Rechnungsbetrag {total}).",
+  "Toplu fatura okuma bitti: {ad}": "Sammel-Rechnungserfassung abgeschlossen: {ad}",
+  "{okunan} belge okundu.": "Gelesene Belege: {okunan}.",
+  "{okunan} belge okundu, {okunamayan} belge okunamadı.": "Gelesene Belege: {okunan}, nicht lesbar: {okunamayan}.",
 };
 
 export default sozluk;

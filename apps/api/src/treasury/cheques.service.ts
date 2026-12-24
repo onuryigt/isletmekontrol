@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { actorName, businessToday, coveredBranch, dbDate, requireAny } from '../finance/finance-common';
+import { actorName, businessToday, coveredBranch, dbDate, finBranch, requireAny } from '../finance/finance-common';
 import { clean, dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
 import { CreateChequeDto, ChequeQueryDto, ChequeTransitionDto } from './treasury.dto';
 import { documentsOf } from '../finance/expenses.service';
@@ -242,6 +242,8 @@ export class ChequesService {
       if (received && !party.isCustomer) throw new BadRequestException('Alınan çek ya da senet bir müşteri carisinden gelmeli.');
       if (!received && !party.isSupplier) throw new BadRequestException('Verilen çek ya da senet bir tedarikçi carisine verilmeli.');
       const serialNo = clean(dto.serialNo) as string;
+      // Aynı anda gelen eş istekler sıraya girer; ikincisi ilk kaydı görür, cariye ikinci tahsilat ya da ödeme yazılmaz.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${['cek', branch.businessId, dto.direction, dto.partyId.toLowerCase(), serialNo].join(':')},0))`;
       const dup = await tx.cheque.findFirst({ where: { businessId: branch.businessId, direction: dto.direction, serialNo, partyId: dto.partyId, status: { notIn: ['RETURNED'] } }, select: { id: true } });
       if (dup) throw new ConflictException(tmsg('{serialNo} seri numaralı belge bu cari için zaten kayıtlı.', { serialNo }));
       const actor = await actorName(tx, access);
@@ -400,7 +402,7 @@ export class ChequesService {
     const actor = await actorName(tx, access);
     await tx.cheque.update({ where: { id: chequeId }, data: { status: back, bankAccountId: null } });
     await tx.chequeEvent.create({
-      data: { accountId: access.accountId, chequeId, fromStatus: r.status, toStatus: back, eventDate: dbDate(dayStr(this.now())), note: `Banka eşlemesi geri alındı: ${reason}`, effect: null, actorId: access.membershipId, actorName: actor },
+      data: { accountId: access.accountId, chequeId, fromStatus: r.status, toStatus: back, eventDate: dbDate(businessToday(await finBranch(tx, r.branchId), this.now())), note: `Banka eşlemesi geri alındı: ${reason}`, effect: null, actorId: access.membershipId, actorName: actor },
     });
     await audit(tx, access, { action: 'cheque.transitioned', entityType: 'CHEQUE', entityId: chequeId, meta: { serialNo: r.serialNo, from: r.status, to: back, note: reason, source: 'BANK_UNMATCH' } });
   }

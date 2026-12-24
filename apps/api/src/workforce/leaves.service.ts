@@ -1,10 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
+import { MINUTES_PER_DAY, zonedInstant } from '../common/clock';
 import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringPerson } from '../notifications/recipients';
@@ -210,7 +212,9 @@ export class LeavesService {
       const balancePeople = balanceIds.length
         ? await tx.membership.findMany({ where: { id: { in: balanceIds } }, select: { id: true, hiredOn: true } })
         : [];
-      const balances = await balancesFor(tx, balancePeople, new Date().toISOString().slice(0, 10), config);
+      const tz = (await tx.business.findFirst({ select: { timezone: true }, orderBy: { createdAt: 'asc' } }))?.timezone ?? 'Europe/Istanbul';
+      const today = todayIn(tz);
+      const balances = await balancesFor(tx, balancePeople, today, config);
       // Karar için bağlam: kişinin şubeleri, bu yıl kullandığı onaylı gün,
       // aynı şubeden aynı günlerde izinli/izin isteyen başkaları.
       // Aynı günlere düşen geçerli izinler (liste süzülmüş olsa da hepsine bakılır).
@@ -272,8 +276,6 @@ export class LeavesService {
       };
       const live = candidates.filter((c) => covered.has(c.membershipId));
       // u-rapor-isletme (52): onaylı izinde planlanan ile gerçekleşen (izinliyken giriş kaydı).
-      const tz = (await tx.business.findFirst({ select: { timezone: true }, orderBy: { createdAt: 'asc' } }))?.timezone ?? 'Europe/Istanbul';
-      const today = todayIn(tz);
       const started = visible.filter((r) => r.status === 'APPROVED' && r.startMinute == null && day(r.startDate) <= today);
       const worked = started.length
         ? await workedByDay(tx, [...new Set(started.map((r) => r.membershipId))], day(new Date(Math.min(...started.map((r) => r.startDate.getTime())))), day(new Date(Math.max(...started.map((r) => r.endDate.getTime())))))
@@ -282,13 +284,19 @@ export class LeavesService {
       for (const r of visible) {
         let shiftConflicts = 0;
         if (r.status === 'PENDING') {
-          shiftConflicts = await tx.shift.count({
+          // İzin günleri vardiyanın şubesinin saatindedir; UTC'ye göre geniş alınıp şube saatiyle süzülür.
+          const near = await tx.shift.findMany({
             where: {
               membershipId: r.membershipId,
-              startsAt: { lt: new Date(r.endDate.getTime() + DAY) },
-              endsAt: { gt: r.startDate },
+              startsAt: { lt: new Date(r.endDate.getTime() + 2 * DAY) },
+              endsAt: { gt: new Date(r.startDate.getTime() - DAY) },
             },
+            select: { startsAt: true, endsAt: true, branch: { select: { timezone: true, business: { select: { timezone: true } } } } },
           });
+          shiftConflicts = near.filter((s) => {
+            const zone = s.branch.timezone ?? s.branch.business.timezone;
+            return s.startsAt < zonedInstant(day(r.endDate), MINUTES_PER_DAY, zone) && s.endsAt > zonedInstant(day(r.startDate), 0, zone);
+          }).length;
         }
         const mine = branchesOf.get(r.membershipId) ?? new Set<string>();
         const overlaps =
@@ -341,6 +349,7 @@ export class LeavesService {
         throw new ForbiddenException('Kendi izin talebinizi onaylayamazsınız.');
       }
       if (leave.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      await lockRow(tx, 'memberships', leave.membershipId);
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {

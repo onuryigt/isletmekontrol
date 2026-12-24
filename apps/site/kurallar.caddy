@@ -56,20 +56,6 @@ handle @site {
 		file_server
 	}
 
-	# Örnek kasa sayfanın içindeki pencerede açılır: frame-ancestors, X-Frame-Options'ın yerine geçer.
-	handle /kasa/* {
-		root * /site
-		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
-		header X-Robots-Tag "noindex"
-		header Cache-Control "no-cache"
-		@agir {
-			path /kasa/foto/* /kasa/font/*
-			file
-		}
-		header @agir Cache-Control "public, max-age=604800"
-		file_server
-	}
-
 	handle_path /_site/* {
 		root * /site/@@HAL@@
 		header Cache-Control "no-cache"

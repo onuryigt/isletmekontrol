@@ -6,21 +6,21 @@ aciklama: Salonu olmayan mutfaklar için telefon siparişi, gel al, saatli sipar
   <div>
     <h1>Paket servis mutfağı için kasa programı</h1>
     <p class="lead">Masa yok, garson yok. Çalan telefon, sıradaki paketler ve yoldaki kurye var. Roof POS’ta masa planını hiç kurmadan çalışırsınız.</p>
-    <p class="eylem">{{kayit}}{{ornek Örnek kasayı açın}}</p>
+    <p class="eylem">{{kayit}}{{goster}}</p>
   </div>
-  {{ekran tel-kurye | Kuryenin telefonunda sıradaki teslimatlar, adres ve üzerindeki nakit | 320px | telefon}}
+  {{ekran tel-kurye | Kuryenin telefonunda sıradaki teslimatın adresi ve üzerindeki 960 lira nakit | 320px | telefon}}
 </div></section>
 
 <section class="kap pay" aria-labelledby="alti">
   <div class="ikili">
-    <h2 id="alti">12.40’ta altı sipariş açık</h2>
-    <p>Hazırlanan, hazır ve yolda olan paketler yan yana durur. P-39 on altı dakika önce açılmış, hazır ve kurye bekliyor. Bu yüzden sarı.</p>
+    <h2 id="alti">Saat 13.09, beş paket açık</h2>
+    <p>Biri onay bekliyor, ikisi hazırlanıyor, ikisi yolda. Her durum ayrı sekmededir. Siparişe dokununca adres, not, tutar ve sıradaki iş açılır.</p>
   </div>
-  <div class="sahne">{{ekran paket | Paket servis ekranında üç hazırlanan, iki hazır ve bir yoldaki sipariş | (max-width:699px) 100vw, 91vw}}</div>
+  <div class="sahne">{{ekran paket | Paket servis ekranında Rüzgar Toprak’ın 580 liralık siparişi, adresi ve notu | (max-width:699px) 100vw, 91vw}}</div>
   <dl class="satirlar sahne">
-    <div><dt>P-39, Zeynep Hanım altıncı kez arıyor</dt><dd>Numarasını yazınca adı ve adresi gelir. “Zil çalışmıyor, arayın” notu adresinde kayıtlıdır, yeniden sormazsınız.</dd></div>
-    <div><dt>P-42, saat 13.00’te gelip alacak</dt><dd>Alacağı saati yazarsınız. Sipariş mutfağa hemen değil, hazırlık süresi hesaplanıp zamanı gelince düşer.</dd></div>
-    <div><dt>P-38, Burak’ta ve 24 dakikadır yolda</dt><dd>Müşteri arayıp sorarsa siparişin kimde olduğunu ve ne zaman çıktığını ekranda görürsünüz. Kuryenin haritadaki yeri görünmez.</dd></div>
+    <div><dt>#29, Rüzgar Bey kapıda nakit ödeyecek</dt><dd>Numarasını yazınca adı ve adresi gelir. “Kapıda köpek var” notu adresinde kayıtlıdır, yeniden sormazsınız.</dd></div>
+    <div><dt>Saat 14.00’te gelip alacak müşteri</dt><dd>Alacağı saati yazarsınız. Sipariş mutfağa hemen değil, hazırlık süresi hesaplanıp zamanı gelince düşer.</dd></div>
+    <div><dt>#14, kurye Zeynep’te ve yolda</dt><dd>Müşteri arayıp sorarsa siparişin kimde olduğunu ve ne zaman çıktığını ekranda görürsünüz. Kuryenin haritadaki yeri görünmez.</dd></div>
   </dl>
 </section>
 
@@ -34,21 +34,20 @@ aciklama: Salonu olmayan mutfaklar için telefon siparişi, gel al, saatli sipar
 
 <section class="kap pay karsi" aria-labelledby="nakit">
   <div class="metin">
-    <h2 id="nakit">Burak dönünce ne teslim edecek</h2>
+    <h2 id="nakit">Zeynep dönünce ne teslim edecek</h2>
     <p>Kurye teslim ettiğinde telefonunda işaretler. Kapıda nakit aldıysa üzerindeki tutar artar, kart aldıysa değişmez. Dönüşte sayacağınız parayı önceden bilirsiniz.</p>
     <p>Kart için kurye kendi banka cihazınızı götürür. Tutar cihaza elle yazılır.</p>
     <p><a class="bag" href="paket-servis.html">Paket servis adım adım</a></p>
   </div>
   <table class="tablo">
-    <caption>Burak’ın turu, örnek</caption>
+    <caption>Zeynep’in turu, örnek</caption>
     <thead><tr><th scope="col">Teslimat</th><th scope="col">Kapıda</th><th scope="col" class="say">Üzerindeki nakit</th></tr></thead>
     <tbody>
-      <tr><th scope="row">İlk 11 teslimattan sonra</th><td></td><td class="say">₺1.340</td></tr>
-      <tr><th scope="row">P-38</th><td>₺1.010, nakit</td><td class="say">₺2.350</td></tr>
-      <tr><th scope="row">P-39</th><td>₺880, kart</td><td class="say">₺2.350</td></tr>
-      <tr><th scope="row">P-41</th><td>₺505, kart</td><td class="say">₺2.350</td></tr>
+      <tr><th scope="row">İlk beş paketten sonra</th><td></td><td class="say">₺960</td></tr>
+      <tr><th scope="row">#14</th><td>₺460, kart</td><td class="say">₺960</td></tr>
+      <tr><th scope="row">#29</th><td>₺580, nakit</td><td class="say">₺1.540</td></tr>
     </tbody>
-    <tfoot><tr><th scope="row" colspan="2">Dönüşte teslim edeceği</th><td class="say">₺2.350</td></tr></tfoot>
+    <tfoot><tr><th scope="row" colspan="2">Dönüşte teslim edeceği</th><td class="say">₺1.540</td></tr></tfoot>
   </table>
 </section>
 
@@ -73,4 +72,4 @@ aciklama: Salonu olmayan mutfaklar için telefon siparişi, gel al, saatli sipar
 
 {{ilgili | İlgili sayfalar | paket-servis mutfak-ekrani paket-komisyonu stok-recete}}
 
-<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Müşteri listenizle deneyin</h2><p>Tek şube ayda <span data-f="toplam">₺1.770</span> + KDV. Paket ekranı ve kurye telefonu bu fiyatın içinde.</p></div><p class="eylem">{{kayit}}</p></section>
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son"><!--kayitli-->Müşteri listenizle deneyin<!--kayitsiz-->Örnek siparişlerle deneyin<!--/kayit--></h2><p><!--fiyatli-->Tek şube ayda <span data-f="toplam">₺1.770</span> + KDV. Paket ekranı ve kurye telefonu bu fiyatın içinde.<!--fiyatsiz-->Kasa için temel paket, Satış ve kasa ile Satış ekranı yeterlidir. Paket ekranı ve kurye telefonu bunların içinde. Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p></div><p class="eylem">{{kayit}}</p></section>

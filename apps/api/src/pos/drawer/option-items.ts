@@ -4,6 +4,7 @@
  */
 import { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
+import { isFeeItem } from '../delivery-fee';
 import { optionNote } from '../mirror';
 
 const NOTE_LIMIT = 300; // Satış kaydı kalem notunu bu uzunlukta keser.
@@ -37,7 +38,8 @@ export function optionItems<I extends Item, L extends OptionRef>(items: I[], lin
 
 /** Satışlardaki seçenek kalemleri. Notlu kalem yoksa seçenek de yoktur, adisyon okunmaz. */
 export async function soldOptions<I extends Item>(tx: Tx, branchId: string, range: { from: Date; to: Date }, sales: { externalId: string; items: I[] }[]): Promise<Set<I>> {
-  const options = new Set<I>();
+  // Teslimat ücreti de ürün değildir: adedi sayılmaz, tutarı sayılır.
+  const options = new Set<I>(sales.flatMap(s => s.items.filter(isFeeItem)));
   if (!sales.some(s => s.items.some(i => i.note?.trim()))) return options;
   const byTicket = new Map<string, OptionRef[]>();
   for (const line of await tx.$queryRaw<OptionRef[]>(Prisma.sql`

@@ -133,6 +133,14 @@ export class CreateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
   /** Parti ve son kullanma takibi. */
   @IsOptional() @IsBoolean() trackLots?: boolean;
+  /** Raf ömrü (gün): tarihi yazılmayan girişin son kullanma günü bununla hesaplanır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(3650) shelfLifeDays?: number | null;
+  /** Sevkte partinin en az kalan günü. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(3650) minShipDays?: number | null;
+  /** Son kullanmasına bu kadar gün kalan parti yaklaşan sayılır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(365) expiryWarnDays?: number | null;
+  /** Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe sorulmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) priceDeviationPct?: number | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   @IsOptional() @IsBoolean() requestable?: boolean;
 }
@@ -152,6 +160,14 @@ export class UpdateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) notes?: string | null;
   /** Parti ve son kullanma takibi. */
   @IsOptional() @IsBoolean() trackLots?: boolean;
+  /** Raf ömrü (gün): tarihi yazılmayan girişin son kullanma günü bununla hesaplanır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(3650) shelfLifeDays?: number | null;
+  /** Sevkte partinin en az kalan günü. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(3650) minShipDays?: number | null;
+  /** Son kullanmasına bu kadar gün kalan parti yaklaşan sayılır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(365) expiryWarnDays?: number | null;
+  /** Fiyat sapma sınırı (yüzde). Boş: genel ayar; 0: bu üründe sorulmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(500) priceDeviationPct?: number | null;
   /** Şubeler merkezden ya da depodan talep edebilir. */
   @IsOptional() @IsBoolean() requestable?: boolean;
 }

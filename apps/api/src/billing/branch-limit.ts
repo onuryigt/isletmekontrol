@@ -30,10 +30,11 @@ export async function branchLimitOf(tx: Tx, accountId: string, pricing: PricingC
 
 /**
  * Bir şube daha açılabilir mi? Aynı anda iki şube açma isteği sınırı
- * aşmasın diye hesap satırı işlem sonuna kadar kilitlenir.
+ * aşmasın diye hesap satırı işlem sonuna kadar kilitlenir. Kilit NO KEY: hesaba
+ * bağlı satır yazan satış ve yerleşim kaydı beklemez, karşılıklı kilitlenme olmaz.
  */
 export async function assertBranchCapacity(tx: Tx, accountId: string, pricing: PricingConfig, adding = 1) {
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${accountId}::uuid FOR UPDATE`);
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${accountId}::uuid FOR NO KEY UPDATE`);
   const limit = await branchLimitOf(tx, accountId, pricing);
   if (limit === null) return;
   const active = await countActiveBranches(tx);

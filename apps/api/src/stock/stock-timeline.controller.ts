@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess } from '../common/decorators';
-import { TimelineQueryDto } from './stock-timeline.dto';
+import { BreakdownQueryDto, TimelineQueryDto } from './stock-timeline.dto';
 import { StockTimelineService } from './stock-timeline.service';
 import { requestLanguage } from '../i18n/language';
 
@@ -22,6 +22,12 @@ export class StockTimelineController {
   @Get('products/:id/timeline')
   timeline(@CurrentAccess() access: Access, @Param('id', new ParseUUIDPipe()) id: string, @Query() q: TimelineQueryDto) {
     return this.timelines.timeline(access, id, q);
+  }
+
+  /** Malzemenin satış tüketiminin ürünlere dağılımı. */
+  @Get('products/:id/consumption-breakdown')
+  breakdown(@CurrentAccess() access: Access, @Param('id', new ParseUUIDPipe()) id: string, @Query() q: BreakdownQueryDto) {
+    return this.timelines.breakdown(access, id, q);
   }
 
   @Get('products/:id/timeline/export')

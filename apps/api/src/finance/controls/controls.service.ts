@@ -8,7 +8,8 @@
  *   yazılamaz, onaylanamaz, onayı kaldırılamaz; kilitli dönemi kapsayan
  *   maliyet kapanışı geri açılamaz. Kilit, dönemde onay bekleyen belge
  *   varken konmaz ve beyannamenin dayandığı KDV toplamlarını saklar.
- * - B13: vadesi gelen taksit ve ödeme sözü için bildirim (tekil kayıtla bir kez).
+ * - B13: vadesi gelen taksit, ödeme sözü ve ödenmemiş alış faturası için bildirim
+ *   (tekil kayıtla bir kez).
  */
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -27,7 +28,7 @@ import { EMAIL_RE } from '../party-relations/letter-mail';
 import { dayIn } from '../../workforce/dates';
 import { actorName, financeRuns, requireAny } from '../finance-common';
 import { readBreakdown } from '../ledger';
-import { dayOf, LEDGER_READERS, nameKey, productNameForms } from '../ledger-common';
+import { dayOf, LEDGER_READERS, nameKey, paidAmounts, productNameForms } from '../ledger-common';
 import { comparablePrevious, DEFAULT_CONTROLS, deviationPct, DUE_SEND_MAX_ATTEMPTS, DUE_SEND_STALE_MS, dueReminderText, dueSendRetryAt, monthsBetween, overThreshold, plusDaysIso, VatCadence, vatPeriodRange } from './controls';
 import { tmsg } from '../../i18n/msg';
 import { t, type Lang } from '../../i18n/dictionary';
@@ -82,6 +83,8 @@ export interface PriceDeviation {
   previousDocumentNo: string;
   previousPartyName: string | null;
   changePct: number;
+  /** Bu kalemde geçerli sınır: ürünün kendi sınırı, yoksa genel eşik. */
+  threshold: number;
   /** Karşılaştırma tabanı: aynı stok kartı (her tedarikçi) ya da aynı cari ve ürün adı. */
   basis: 'STOCK' | 'NAME';
 }
@@ -122,6 +125,8 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
   const unitIds = [...new Set([...inv.lines, ...history].map((l) => l.stockUnitId).filter((x): x is string => !!x))];
   const units = new Map((unitIds.length ? await tx.stockUnit.findMany({ where: { id: { in: unitIds } }, select: { id: true, family: true, ratio: true } }) : []).map((u) => [u.id, { family: String(u.family), ratio: Number(u.ratio) }]));
   const priceUnit = (l: { net: number; quantity: Prisma.Decimal | number; unit: string; stockUnitId: string | null }) => ({ unitNet: unitNetOf(l), unit: l.unit, stock: l.stockUnitId ? (units.get(l.stockUnitId) ?? null) : null });
+  // Ürünün kendi sınırı genel eşikten önce gelir; 0 o üründe denetimi kapatır.
+  const limits = new Map((stockIds.length && threshold === undefined ? await tx.stockProduct.findMany({ where: { id: { in: stockIds }, priceDeviationPct: { not: null } }, select: { id: true, priceDeviationPct: true } }) : []).map((p) => [p.id, p.priceDeviationPct!]));
   const items: PriceDeviation[] = [];
   for (const l of inv.lines) {
     const prev = l.stockProductId
@@ -133,7 +138,8 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
     const previousUnitNet = comparablePrevious(priceUnit(l), priceUnit(prev));
     if (previousUnitNet === null) continue;
     const change = deviationPct(unitNet, previousUnitNet);
-    if (!overThreshold(change, pct)) continue;
+    const limit = limits.get(l.stockProductId ?? '') ?? pct;
+    if (limits.get(l.stockProductId ?? '') === 0 || !overThreshold(change, limit)) continue;
     items.push({
       lineId: l.id,
       productName: l.productName,
@@ -143,6 +149,7 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
       previousDocumentNo: prev.invoice.documentNo,
       previousPartyName: prev.invoice.party?.name ?? null,
       changePct: change as number,
+      threshold: limit,
       basis: l.stockProductId ? 'STOCK' : 'NAME',
     });
   }
@@ -592,6 +599,55 @@ export class FinanceControlsService {
     });
   }
 
+  /**
+   * Ödenmemiş alış faturasının vadesi. Ayarlanan günden vadeye kadar açık bir
+   * penceredir: o gün onaylanmamış ya da zamanlayıcısı çalışmamış fatura
+   * kaçmaz. Kalan tutar yazılır; süren ödeme planındaki fatura taksitinden
+   * bildirildiği için burada atlanır.
+   */
+  private async remindInvoices(tx: Tx, accountId: string, today: string, daysOf: (businessId: string) => number, accesses: Access[]) {
+    const res: { accountId: string; kind: string; refId: string; notified: number }[] = [];
+    const rows = await tx.ledgerInvoice.findMany({
+      where: { kind: 'PURCHASE', status: 'APPROVED', isReturn: false, deletedAt: null, partyType: { not: 'BRANCH' }, dueDate: { gte: dbDay(today), lte: dbDay(plusDaysIso(today, 14)) } },
+      select: { id: true, businessId: true, branchId: true, partyId: true, documentNo: true, dueDate: true, grandTotal: true, party: { select: { name: true } } },
+      orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
+    });
+    const inWindow = rows.filter((r) => dayOf(r.dueDate!) <= plusDaysIso(today, daysOf(r.businessId)));
+    if (!inWindow.length) return res;
+    const sent = new Set((await tx.ledgerDueReminder.findMany({ where: { kind: 'INVOICE', refId: { in: inWindow.map((r) => r.id) } }, select: { refId: true, dueDate: true } })).map((r) => `${r.refId}:${dayOf(r.dueDate)}`));
+    const due = inWindow.filter((r) => !sent.has(`${r.id}:${dayOf(r.dueDate!)}`));
+    if (!due.length) return res;
+    const paid = await paidAmounts(tx, due.map((r) => r.id));
+    const plans = await tx.ledgerPaymentPlan.findMany({ where: { status: 'ACTIVE', side: 'PAYABLE', partyId: { in: [...new Set(due.flatMap((r) => r.partyId ?? []))] } }, select: { invoiceIds: true } });
+    const planned = new Set(plans.flatMap((p) => (Array.isArray(p.invoiceIds) ? p.invoiceIds : [])));
+    for (const inv of due) {
+      const open = inv.grandTotal - (paid.get(inv.id)?.paid ?? 0);
+      if (open <= 0 || planned.has(inv.id)) continue;
+      const day = dayOf(inv.dueDate!);
+      const marker = await tx.ledgerDueReminder.createMany({ data: [{ accountId, kind: 'INVOICE', refId: inv.id, dueDate: dbDay(day) }], skipDuplicates: true });
+      if (!marker.count) continue;
+      const branch = { id: inv.branchId, businessId: inv.businessId };
+      const notified = await this.notifications.notifyLocalized(tx, accountId, {
+        kind: 'FINANCE_INVOICE_DUE',
+        title: (lang) => t(lang, 'Ödeme vadesi: {party}', { party: inv.party?.name ?? t(lang, 'Cari') }).slice(0, 120),
+        body: (lang) => {
+          const vars = { what: t(lang, '{no} numaralı alış faturası', { no: inv.documentNo }), amount: money(open), total: money(inv.grandTotal), date: day.split('-').reverse().join('.') };
+          if (open < inv.grandTotal) return day === today ? t(lang, '{what}: kalan {amount} bugün ödenecek (fatura toplamı {total}).', vars) : t(lang, '{what}: kalan {amount} {date} tarihinde ödenecek (fatura toplamı {total}).', vars);
+          return day === today ? t(lang, '{what}: {amount} bugün ödenecek.', vars) : t(lang, '{what}: {amount} {date} tarihinde ödenecek.', vars);
+        },
+        entityType: 'INVOICE',
+        entityId: inv.id,
+        link: `/panel/finans/faturalar?belge=${inv.id}`,
+        branchId: inv.branchId,
+        // Faturayı açabilen kişi: yalnız "gider yönetme" izni olan tutarı göremez.
+        recipients: accesses.filter((a) => a.coversBranch('FINANCE_VIEW', branch)).map((a) => a.membershipId),
+      });
+      await tx.ledgerDueReminder.updateMany({ where: { kind: 'INVOICE', refId: inv.id, dueDate: dbDay(day) }, data: { notified } });
+      res.push({ accountId, kind: 'INVOICE', refId: inv.id, notified });
+    }
+    return res;
+  }
+
   private async remindAccount(tx: Tx, accountId: string, today: string, now: Date): Promise<{ items: { accountId: string; kind: string; refId: string; notified: number }[]; sends: PendingSend[] }> {
     if (!(await financeRuns(tx, accountId, now))) return { items: [], sends: [] };
     const res: { accountId: string; kind: string; refId: string; notified: number }[] = [];
@@ -603,7 +659,9 @@ export class FinanceControlsService {
     };
     const daysOf = (businessId: string) => settings.find((s) => s.businessId === businessId)?.dueReminderDays ?? DEFAULT_CONTROLS.dueReminderDays;
     const horizon = dbDay(plusDaysIso(today, 14));
-    const accesses = await memberAccesses(tx, accountId);
+    // Kişiye özel izin kaldırması da sayılır: gideri göremeyen kişiye tutar gitmez.
+    const accesses = await memberAccesses(tx, accountId, true);
+    res.push(...(await this.remindInvoices(tx, accountId, today, daysOf, accesses)));
     const recipientsOf = (businessId: string) => accesses.filter((a) => a.coversBusiness('FINANCE_VIEW', businessId) || a.coversBusiness('FINANCE_MANAGE', businessId)).map((a) => a.membershipId);
 
     const installments = await tx.ledgerPaymentPlanInstallment.findMany({

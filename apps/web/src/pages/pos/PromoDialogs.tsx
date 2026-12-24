@@ -19,6 +19,7 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import type { ManualPromotion, Ticket, TicketCommand } from '../../lib/pos';
+import { t as translate } from '../../i18n';
 import { opsErrorText } from '../../lib/posTicketOps';
 import { moneyText } from './TicketOpsView';
 import { Kbd, srOnly, useFocusRing } from './ui';
@@ -85,6 +86,7 @@ export function PromoDialog({
   load,
   run,
   blocked,
+  offline = false,
   onClose,
 }: {
   ticket: Ticket;
@@ -92,6 +94,8 @@ export function PromoDialog({
   /** Komutu gönderir (onay gerekirse onay penceresi); hata fırlatırsa pencere gösterir. */
   run(cmd: TicketCommand, done: string): Promise<boolean>;
   blocked?: string | null;
+  /** Kodun başka kasada kullanılmadığı bağlantı olmadan doğrulanamaz. */
+  offline?: boolean;
   onClose(): void;
 }) {
   const ds = useDs();
@@ -152,6 +156,7 @@ export function PromoDialog({
   const coupons = (ticket.promotions ?? []).filter((n) => n.selected && n.mode === 'COUPON');
   const submitCode = () => {
     const c = code.trim();
+    if (offline) return;
     if (!c) return setCodeError('Kupon kodunu yazın.');
     void act('coupon', { type: 'APPLY_PROMOTION', couponCode: c }, `Kupon uygulandı: ${c.toUpperCase()}.`, setCodeError);
   };
@@ -174,6 +179,11 @@ export function PromoDialog({
             {blocked}
           </Alert>
         )}
+        {offline && (
+          <Alert severity="warning" sx={{ mb: 1.5 }}>
+            {translate('Bağlantı yokken kupon kodu girilemez: kodun başka kasada kullanılmadığı doğrulanamıyor.')}
+          </Alert>
+        )}
         {error && (
           <Alert severity="error" role="alert" sx={{ mb: 1.5 }}>
             {error}
@@ -189,12 +199,13 @@ export function PromoDialog({
               setCodeError(null);
             }}
             fullWidth
+            disabled={offline}
             autoComplete="off"
             error={!!codeError}
             helperText={codeError ?? ' '}
             slotProps={{ htmlInput: { autoCapitalize: 'characters', spellCheck: false }, formHelperText: { role: codeError ? 'alert' : undefined } as object }}
           />
-          <Button type="submit" variant="contained" disabled={!!busyId || !!blocked} sx={{ minHeight: 48, minWidth: 128, fontWeight: 700 }}>
+          <Button type="submit" variant="contained" disabled={!!busyId || !!blocked || offline} sx={{ minHeight: 48, minWidth: 128, fontWeight: 700 }}>
             {busyId === 'coupon' ? <CircularProgress size={20} color="inherit" aria-label="Gönderiliyor" /> : 'Kuponu uygula'}
           </Button>
         </Box>

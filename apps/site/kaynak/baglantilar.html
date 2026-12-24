@@ -28,7 +28,7 @@ aciklama: Excel, muhasebe dosyası, e-fatura yükleme, başka kasadan satış, v
     <h2 id="muh">Ay sonunda muhasebecinize tek dosya gider</h2>
     <p>Kasım bitti, muhasebeciniz satışları ve giderleri istiyor. Panelde 1 ile 30 Kasım’ı seçer, dosyanın düzenini belirler, indirirsiniz. Kayıtlar borç ve alacağı eşit muhasebe fişlerine çevrilmiş olur.</p>
     <p>Hazır düzenler Luca, Logo ve Mikro’nun yaygın fiş aktarım biçimine göredir. Bu programların kendisinde henüz denemedik. İlk dosyayı muhasebecinizle birlikte bir deneme firmasına yükleyin, sütunları karşılaştırın.</p>
-    <p>Muhasebe dosyası ve fatura yükleme Gider ve kasa modülündedir, şube başına ayda <span data-f="finance">₺340</span> + KDV.</p>
+    <p>Muhasebe dosyası ve fatura yükleme <!--fiyatli-->Gider ve kasa modülündedir, şube başına ayda <span data-f="finance">₺340</span> + KDV.<!--fiyatsiz-->Gider ve kasa modülündedir.<!--/fiyat--></p>
   </div>
   <table class="tablo">
     <caption>Bir günün satış fişi. Tutarlar ve hesap kodları örnektir</caption>
@@ -50,7 +50,7 @@ aciklama: Excel, muhasebe dosyası, e-fatura yükleme, başka kasadan satış, v
   </div>
   <div class="karsi iki-yol">
     <div class="metin"><h3>Dosyayı siz yüklersiniz</h3><p>Kasadan satış raporunu Excel ya da CSV olarak indirirsiniz. Tarih, tutar ve ödeme sütunlarını bir kez eşlersiniz, sonraki dosyalar aynı eşlemeyle okunur. Kaydetmeden önce kaç yeni fiş geleceğini görürsünüz.</p><p>Satış ve kasa modülü yeterlidir.</p></div>
-    <div class="metin"><h3>Bilgisayar kendisi gönderir</h3><p>Kasanız satışları bir klasöre dosya olarak yazabiliyorsa, o bilgisayara küçük bir aktarım programı kurulur. Program klasörü izler ve yeni satışları gönderir. İnternet yoksa dosyalar bilgisayarda bekler. Kurulum için Node.js gerekir, bu adımı bilgisayarla ilgilenen birine yaptırın.</p><p>Satış ve kasanın yanında Kasa bağlantı merkezi modülü de gerekir, şube başına ayda <span data-f="pos_hub">₺390</span> + KDV.</p></div>
+    <div class="metin"><h3>Bilgisayar kendisi gönderir</h3><p>Kasanız satışları bir klasöre dosya olarak yazabiliyorsa, o bilgisayara küçük bir aktarım programı kurulur. Program klasörü izler ve yeni satışları gönderir. İnternet yoksa dosyalar bilgisayarda bekler. Kurulum için Node.js gerekir, bu adımı bilgisayarla ilgilenen birine yaptırın.</p><p>Satış ve kasanın yanında Kasa bağlantı merkezi <!--fiyatli-->modülü de gerekir, şube başına ayda <span data-f="pos_hub">₺390</span> + KDV.<!--fiyatsiz-->modülü de gerekir.<!--/fiyat--></p></div>
   </div>
   <p class="metin ek-not">Garsonları ve kategorileri eşlemek, gün sonu raporuyla tutmayan günleri görmek de Kasa bağlantı merkezi modülündedir.</p>
 </section>
@@ -62,7 +62,7 @@ aciklama: Excel, muhasebe dosyası, e-fatura yükleme, başka kasadan satış, v
     <p>Kullandığınız başka bir asistan uygulamasını Roof POS’a bağlamak ise henüz mümkün değil.</p>
     <p><a class="bag" href="asistan.html">Paneldeki asistan ne yapar</a></p>
   </div>
-  {{resim 08-asistan | Dizüstü bilgisayarda satış özeti ve asistanın yanıtı | (max-width:899px) 100vw, 53vw}}
+  {{resim 08-asistan | Dizüstü bilgisayarda asistanın yanıtı | (max-width:899px) 100vw, 53vw}}
 </section>
 
 <section class="kap pay" aria-labelledby="hazir">
@@ -98,7 +98,7 @@ aciklama: Excel, muhasebe dosyası, e-fatura yükleme, başka kasadan satış, v
     <h2 id="api">Yazılımcınız için veri API’si</h2>
     <p>Kendi rapor ekranınız ya da merkezde kullandığınız bir program varsa verileri buradan okur. Anahtarı şube şube verir, bitiş tarihi koyar, istediğiniz an iptal edersiniz.</p>
     <p>Reddedilen istekler nedeniyle birlikte panelde listelenir. Yazılımcınız neyin takıldığını oradan anlar.</p>
-    <p>Veri API’si modülü şube başına ayda <span data-f="api_access">₺190</span> + KDV. Satış verisi için Satış ve kasa da açık olmalı.</p>
+    <p><!--fiyatli-->Veri API’si modülü şube başına ayda <span data-f="api_access">₺190</span> + KDV. Satış verisi için Satış ve kasa da açık olmalı.<!--fiyatsiz-->Bunun için Veri API’si modülü gerekir. Satış verisi için Satış ve kasa da açık olmalı. Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p>
   </div>
 </section>
 
@@ -114,4 +114,4 @@ aciklama: Excel, muhasebe dosyası, e-fatura yükleme, başka kasadan satış, v
 
 {{ilgili | İlgili sayfalar | gecis cihazlar asistan gider-cari}}
 
-<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Kendi dosyanızla deneyin</h2><p>14 gün boyunca bütün modüller açık, kart bilgisi istenmez.</p></div><p class="eylem">{{kayit}}<a class="bag" href="kurulum.html">Kurulum adımları</a></p></section>
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Kendi dosyanızla deneyin</h2><p><!--kayitli-->14 gün boyunca bütün modüller açık, kart bilgisi istenmez.<!--kayitsiz-->Menünüzün birkaç satırlık örneği yeter.<!--/kayit--></p></div><p class="eylem">{{kayit}}<a class="bag" href="kurulum.html">Kurulum adımları</a></p></section>

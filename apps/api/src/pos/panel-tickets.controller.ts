@@ -21,6 +21,8 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class PanelPaymentDto {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci ödeme yazılmaz (docs/pos-8.md "Panelden ödemenin tekrarı"). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
   @IsUUID() paymentMethodId!: string;
   /** Kuruş; verilmezse kalanın tamamı. Kalandan büyükse 422 PAYMENT_EXCEEDS_REMAINING. */
   @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) amount?: number;
@@ -143,6 +145,13 @@ export class PosPanelTicketsController {
   @RequirePermission('POS_PAYMENT_VOID')
   voidPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelReasonDto) {
     return this.panel.voidPayment(access, id, paymentId, dto);
+  }
+
+  @Post('tickets/:id/payments/:paymentId/return')
+  @HttpCode(200)
+  @RequirePermission('POS_REFUND')
+  returnPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelReasonDto) {
+    return this.panel.returnPayment(access, id, paymentId, dto);
   }
 
   @Post('tickets/:id/lines/:lineId/remove')

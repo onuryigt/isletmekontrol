@@ -147,3 +147,36 @@ describe('özetin para birimi', () => {
     expect(digestSheets(input, d).map((s) => s.name)).not.toContain('Bütçe');
   });
 });
+
+describe('aylık gönderim', () => {
+  const on = (monthDay: number) => ({ frequency: 'MONTHLY' as const, weekday: null, monthDay, sendHour: 8, timeZone: 'Europe/Istanbul' });
+
+  it('kısa ayda son güne iner, dönem önceki takvim ayıdır', () => {
+    expect(nextRunAt(on(31), new Date('2027-02-01T00:00:00Z')).toISOString()).toBe('2027-02-28T05:00:00.000Z');
+    expect(nextRunAt(on(31), new Date('2027-02-28T05:00:00Z')).toISOString()).toBe('2027-03-31T05:00:00.000Z');
+    expect(nextRunAt(on(1), new Date('2026-12-01T05:00:00Z')).toISOString()).toBe('2027-01-01T05:00:00.000Z');
+    expect(periodFor(on(5), new Date('2027-01-05T05:00:00Z'))).toEqual({ from: '2026-12-01', to: '2026-12-31', key: 'M:2026-12-01' });
+    expect(scheduleLabel(on(5))).toBe('Her ayın 5. günü 08:00');
+    expect(scheduleLabel(on(31))).toBe('Her ayın son günü 08:00');
+  });
+});
+
+describe('stok bölümleri', () => {
+  const totals = { net: 0, gross: 0, receipts: 0, avgBasket: 0, discount: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0 };
+  const row = (i: number) => ({ business: 'Kafe', branch: 'Merkez', name: `Ürün ${i}`, code: `U${i}`, category: 'Kuru', unit: 'kg', quantity: i, criticalLevel: 60, critical: i <= 60, value: i === 1 ? null : i * 100, currency: 'EUR' });
+  const base: DigestData = { period: { from: '2026-12-01', to: '2026-12-31' }, compare: null, totals, branches: [], products: [], categories: [], payments: [], hours: [], stock: Array.from({ length: 70 }, (_, i) => row(i + 1)) };
+  const input = { name: 'Stok', sections: ['totals' as const, 'stockCritical' as const, 'stockOnHand' as const], scopeLabel: 'x', appName: 'Panel', link: 'l' };
+
+  it('e-posta kısalır ve kalanı söyler, ek tamamını taşır; gizlenen bölüm hiçbirinde yoktur', () => {
+    const { text } = renderDigest(input, base);
+    expect(text).toContain('Merkez · Ürün 1 · 1 kg · 60 kg');
+    expect(text).toContain('10 satır daha var');
+    expect(text).toContain('20 satır daha var');
+    const sheets = digestSheets(input, base);
+    expect(sheets.map((s) => [s.name, s.rows.length])).toEqual([['Özet', expect.any(Number)], ['Kritik stok', 61], ['Eldeki stok', 71]]);
+
+    const hidden: DigestData = { ...base, hidden: ['totals', 'stockCritical'] };
+    expect(renderDigest(input, hidden).text).not.toMatch(/ciro|kritik|satış kaydı/i);
+    expect(digestSheets(input, hidden).map((s) => s.name)).toEqual(['Eldeki stok']);
+  });
+});

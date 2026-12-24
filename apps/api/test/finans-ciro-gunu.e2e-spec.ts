@@ -18,7 +18,7 @@ import { PanoService } from '../src/overview/pano.service';
 import { PanoHomeService } from '../src/overview/pano-home.service';
 import { readZip } from '../src/pos-hub/zip';
 import { branchDaySales, branchHourlyProfile, SalesTargetsService } from '../src/sales/targets.service';
-import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, secretScan } from './helpers';
 import { PrismaService } from '../src/db/prisma.service';
 
 const DAY = 86_400_000;
@@ -248,7 +248,7 @@ describe('ciro dışı tutar ve kayıtlı iş günü', () => {
     expect((await get('/overview/daily', { day: D3 })).sales.total.day.avgBasket).toBe(45_000);
     expect((await get('/overview/period', { preset: 'custom', ...range(D3) })).sales.total.avgBasket).toBe(45_000);
     const r = await get('/sales-reports/branches', range(D3));
-    expect(JSON.stringify(r.rows[0])).toContain('45000');
-    expect(JSON.stringify(r.rows[0])).not.toContain('55000');
+    expect(secretScan(r.rows[0])).toContain('45000');
+    expect(secretScan(r.rows[0])).not.toContain('55000');
   });
 });

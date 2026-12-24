@@ -34,6 +34,7 @@ import { effectiveAccountState } from '../billing/account-state';
 import { MemoryRateLimiter, NoopRateLimiter, RateLimiter } from '../common/rate-limit';
 import { PrismaService } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
+import { loggedPath } from '../observability/adres-maskesi';
 import { describeError } from '../pos-hub/source-events';
 import { hashApiKey } from '../sales/sources.service';
 
@@ -175,7 +176,7 @@ export class ApiKeyGuard implements CanActivate {
     res.on('finish', () => {
       this.recorder.record(
         { keyId: row.key_id, accountId: row.account_id },
-        { method: req.method, path: (req.originalUrl ?? req.url).split('?')[0], status: res.statusCode, durationMs: Date.now() - started, reason: res.locals.apiReason ?? null },
+        { method: req.method, path: loggedPath(req.originalUrl ?? req.url), status: res.statusCode, durationMs: Date.now() - started, reason: res.locals.apiReason ?? null },
       );
     });
     const fail = (status: number, code: string, message: string) => {

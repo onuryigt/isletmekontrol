@@ -23,6 +23,7 @@ import {
   PartyListQueryDto,
   PriceHintQueryDto,
   ReasonDto,
+  PartyProductsQueryDto,
   StatementQueryDto,
   SummaryQueryDto,
   UpdateInvoiceDto,
@@ -120,6 +121,16 @@ export class LedgerController {
   @Get('parties/:id/statement/export')
   async exportStatement(@CurrentAccess() access: Access, @Id() id: string, @Query() q: StatementQueryDto, @Res() res: Response) {
     await this.send(access, res, 'ledger-statement', await this.parties.statementExport(access, id, q, await requestLanguage()));
+  }
+
+  @Get('parties/:id/pos-products')
+  posProducts(@CurrentAccess() access: Access, @Id() id: string, @Query() q: PartyProductsQueryDto) {
+    return this.parties.products(access, id, q);
+  }
+
+  @Get('parties/:id/pos-products/export')
+  async exportPosProducts(@CurrentAccess() access: Access, @Id() id: string, @Query() q: PartyProductsQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'ledger-pos-products', await this.parties.productsExport(access, id, q, await requestLanguage()));
   }
 
   // --- Etiketler ---
@@ -245,7 +256,7 @@ export class LedgerController {
   @HttpCode(200)
   @RequirePermission('INVOICE_APPROVE')
   approveInvoice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApproveInvoiceDto) {
-    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true);
+    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true, dto?.confirmAgreementPrice);
   }
 
   @Post('invoices/:id/reject')

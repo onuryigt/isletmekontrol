@@ -39,6 +39,8 @@ export interface PosShell {
   /** Önceki adisyonlar ekranı. */
   onDrawer?(view: 'cash' | 'expense' | 'close'): void;
   onHistory?(): void;
+  /** Aynı ekran, son 30 günle: son satışlarda bulunamayan satış için. */
+  onHistorySearch?(): void;
   /** Ürün satış durumu (tükendi), yetkiliyse. */
   onStockOut?(): void;
   onLimits?(): void;

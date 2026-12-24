@@ -1,6 +1,6 @@
 # Roof POS giriş adresleri
 
-**Şu anki iş deneme kurulumudur; komutları [deneme/README.md](deneme/README.md) içindedir.** nginx kuralları adresleri denemenin kapısına (8120) verir. Aşağıdaki "Geçiş sırası" gerçek yayına geçiş içindir ve denemede uygulanmaz.
+**Şu anki iş deneme kurulumudur; komutları [deneme/README.md](deneme/README.md) içindedir.** nginx kuralları adresleri denemenin kapısına (8120) verir. Denemede HQ'yu açan tek komut da oradadır. Aşağıdaki "Geçiş sırası" gerçek yayına geçiş içindir ve denemede uygulanmaz.
 
 Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Çalışan kasa, test kurulumu ve CRM için mevcut yayın sözleşmesi korunur. DNS yönetimi ve dış HTTPS vekili, Docker web imajının dışındadır.
 
@@ -10,7 +10,8 @@ Sunucunun dış HTTPS kapısı **nginx**'tir (certbot ile). Çalışan kasa, CRM
 | --- | --- |
 | `nginx_kur.py` | Sunucuda çalıştırılan tek betik: kontrol, kurulum, geri alma |
 | `nginx/` | nginx kuralları. Elle kopyalanmaz, betik yerleştirir |
-| `status/index.html` | Durum sayfası |
+| `status/index.html` | İlk kurulumdaki durum sayfası. `deneme/durum.py kur` çalışınca yerini ölçümlü sayfa alır ve bu betik ona dokunmaz |
+| `status/sablon.html` | Ölçümlü durum sayfasının şablonu; `deneme/durum.py` doldurur ([deneme/README.md](deneme/README.md)) |
 | `Caddyfile`, `Caddyfile.site` | **Sunucuda kullanılmaz.** `check_nginx.py` nginx'i bunlarla karşılaştırır; dış kapısı Caddy olan başka bir sunucuya geçilirse de kullanılır. Bir kural değişirse ikisi birlikte değişir, test farkı yakalar |
 
 ## nginx kurulumu
@@ -122,7 +123,7 @@ Ana adresteki yeni tanıtım sitesi kapalı gelir. Açma, kapatma ve öncesinde 
 | partners | İş ortaklığı başvurusu için mevcut destek formu. Bağımsız bayi paneli içermez. |
 | developers | İşletmenin API erişimi ve anahtar yönetimi |
 | api | Sadece /v1/ altındaki veri API’si |
-| status | API ve veritabanı için anlık sağlık kontrolü |
+| status | Durum sayfası; `/ready` anlık sağlık kontrolü |
 
 Pazaryeri, destek, iş ortaklığı ve geliştirici bağlantıları app.roofpos.com oturumunu kullanır. QR menüye doğrudan erişim için işletmenin geçerli bağlantısı gerekir. Mevcut Windows ve tarayıcı terminallerini alan adı değiştirerek otomatik taşımayın. Tarayıcı depolaması adrese bağlıdır.
 

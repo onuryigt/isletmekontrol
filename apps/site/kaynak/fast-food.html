@@ -6,7 +6,7 @@ aciklama: Menü seçenekleri, hızlı satış, sipariş numarası ekranı, kiosk
   <div>
     <h1>Fast food için kasa programı</h1>
     <p class="lead">Öğlen yarım saatte gelen sırayı eritmek için sipariş kısa sürmeli, mutfak neyi önce yapacağını bilmeli, müşteri de numarasını görmeli.</p>
-    <p class="eylem">{{kayit}}{{ornek Örnek kasayı açın}}</p>
+    <p class="eylem">{{kayit}}{{goster}}</p>
   </div>
   {{resim siparis | Tezgâhın önünde menüye bakan bir müşteri | (max-width:899px) 100vw, 50vw}}
 </section>
@@ -39,28 +39,21 @@ aciklama: Menü seçenekleri, hızlı satış, sipariş numarası ekranı, kiosk
     <ol class="akis">
       <li><h3>12.21, sipariş</h3><p>Kasiyer hızlı satışı açar. Masa seçmeden iki menü girer, parayı alır, müşteriye 47 numarayı verir.</p></li>
       <li><h3>12.22, mutfak</h3><p>Hamburgerler ızgara ekranına, patatesler fritöz ekranına, limonata içecek ekranına düşer. Her kart kaç dakikadır beklediğini gösterir.</p></li>
-      <li><h3>12.26, hazır</h3><p>Son istasyon da işini bitirip hazır düğmesine basar. En eski sipariş hep en başta durur, süresi aşılınca kartı sarı olur.</p></li>
+      <li><h3>12.26, hazır</h3><p>Son istasyon da işini bitirip hazır düğmesine basar. En eski sipariş hep en başta durur, süresi aşılınca kartında “Gecikti” yazar.</p></li>
       <li><h3>12.27, teslim</h3><p>Televizyonda 47, hazır sütununa geçer. Müşteri tezgâha gelir, kimse salona bağırmaz.</p></li>
     </ol>
-    <div class="yapis">{{ekran mutfak | Siparişleri bekleme süresiyle sıralayan mutfak ekranı, geciken sipariş sarı | (max-width:899px) 100vw, 53vw}}<p class="altyazi">Mutfak ekranı örneği. Mutfak ve bar gibi istasyonları siz adlandırırsınız.</p></div>
+    <div class="yapis">{{ekran mutfak | Siparişleri bekleme süresiyle sıralayan mutfak ekranı, geciken siparişte Gecikti yazıyor | (max-width:899px) 100vw, 53vw}}<p class="altyazi">Mutfak ekranı örneği. Mutfak ve bar gibi istasyonları siz adlandırırsınız.</p></div>
   </div>
 </section>
 
 <section class="tasli" aria-labelledby="numara"><div class="kap">
   <div class="ikili"><h2 id="numara">Numara televizyonda, sipariş kioskta</h2><p>İkisi de ayrı bir cihaz almadan denenebilir. Tarayıcısı olan bir televizyon ya da dükkândaki bir tablet yeter.</p></div>
-  <div class="ikili sahne pano-yan">
-    <div class="pano" role="img" aria-label="Örnek sipariş numarası ekranı. Hazırlanan 48, 50, 51 ve 52. Hazır 45, 47 ve 49.">
-      <div aria-hidden="true"><p>Hazırlanıyor</p><span>48</span><span>50</span><span>51</span><span>52</span></div>
-      <div aria-hidden="true"><p>Hazır</p><span>45</span><span>47</span><span>49</span></div>
-    </div>
-    <div class="metin">
-      <h3>Sipariş numarası ekranı</h3>
-      <p>Mutfak hazır dediğinde numara yer değiştirir. Alınan siparişin numarası bir süre sonra ekrandan kendiliğinden kalkar. Bunun için mutfak ekranını kullanmanız gerekir.</p>
-      <h3>Kiosk</h3>
-      <p>Müşteri menüyü gezer, siparişini verir ve numarasını alır. Ödemeyi kasada yapar, kioskta kart geçmez. Sipariş yarım bırakılırsa ekran bir buçuk dakika sonra başa döner.</p>
-      <p><a class="bag" href="kiosk-ve-ekranlar.html">Kiosk ve salon ekranları</a></p>
-    </div>
+  {{varsa numara-ekrani | Numara ekranında sıradaki, hazırlanan ve hazır siparişler | (max-width:699px) 100vw, 91vw | sahne}}
+  <div class="ogeler">
+    <div class="oge"><h3>Sipariş numarası ekranı</h3><p>Mutfak hazır dediğinde numara yer değiştirir. Alınan siparişin numarası bir süre sonra ekrandan kendiliğinden kalkar. Bunun için mutfak ekranını kullanmanız gerekir.</p></div>
+    <div class="oge"><h3>Kiosk</h3><p>Müşteri menüyü gezer, siparişini verir ve numarasını alır. Ödemeyi kasada yapar, kioskta kart geçmez. Sipariş yarım bırakılırsa ekran bir buçuk dakika sonra başa döner.</p></div>
   </div>
+  <p class="ozalt"><a class="bag" href="kiosk-ve-ekranlar.html">Kiosk ve salon ekranları</a></p>
 </div></section>
 
 <section class="kap pay" aria-labelledby="kampanya">
@@ -88,4 +81,4 @@ aciklama: Menü seçenekleri, hızlı satış, sipariş numarası ekranı, kiosk
 
 {{ilgili | İlgili sayfalar | mutfak-ekrani kiosk-ve-ekranlar menu-ve-kampanya paket-servis}}
 
-<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Bir öğle servisinde deneyin</h2><p>Tek şube ayda <span data-f="toplam">₺1.770</span> + KDV. İlk 14 gün ücretsiz, kart bilgisi istenmez.</p></div><p class="eylem">{{kayit Ücretsiz hesap açın}}<a class="bag" href="fiyatlar.html">Fiyatlar</a></p></section>
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Bir öğle servisinde deneyin</h2><p><!--fiyatli-->Tek şube ayda <span data-f="toplam">₺1.770</span> + KDV. İlk 14 gün ücretsiz, kart bilgisi istenmez.<!--fiyatsiz-->Kasa için temel paket, Satış ve kasa ile Satış ekranı yeterlidir. Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p></div><p class="eylem">{{kayit Ücretsiz hesap açın}}<a class="bag" href="fiyatlar.html">Fiyatlar</a></p></section>

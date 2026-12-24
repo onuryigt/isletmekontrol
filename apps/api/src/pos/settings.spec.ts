@@ -101,6 +101,16 @@ describe('POS-3 masa durumu ve renk eşiği', () => {
   });
 });
 
+describe('hazır açılış tutarları', () => {
+  it('en çok 6 tutar; sıralı ve tekil döner, boş katman üsttekini alır', () => {
+    expect(DEFAULT_SETTINGS.openingPresets).toEqual([]);
+    expect(normalizePartial({ openingPresets: [100000, 0, 50000, 50000] })).toEqual({ openingPresets: [0, 50000, 100000] });
+    for (const bad of [[1, 2, 3, 4, 5, 6, 7], [-1], [1.5], ['100'], [2_000_000_001], 100, {}]) expect(() => normalizePartial({ openingPresets: bad })).toThrow(SettingsError);
+    const of = (terminal?: unknown) => effectiveSettings({ business: { openingPresets: [50000] }, terminal }).values.openingPresets;
+    expect([of(), of({ openingPresets: [70000] }), of({ openingPresets: [] }), of({ openingPresets: 'bozuk' })]).toEqual([[50000], [70000], [], [50000]]);
+  });
+});
+
 describe('POS-10a çevrimdışı ayarı', () => {
   it('eksik ya da geçersiz alan varsayılanı alır', () => {
     expect(readOffline(null)).toEqual(DEFAULT_OFFLINE);

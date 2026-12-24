@@ -15,7 +15,7 @@ import { qrKeyFromEnv, signQr } from '../workforce/kiosk-qr';
 import { effectiveSettings } from './settings';
 import { startOfLocalDay } from './approvals';
 import { AttendanceService } from '../workforce/attendance.service';
-import { PositionDto, TaskDoneDto } from '../workforce/dto';
+import { PositionDto, TaskDoneDto, TaskStartDto } from '../workforce/dto';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { TasksService, UploadedPhoto } from '../workforce/tasks.service';
 import { membersWithAccess } from './members';
@@ -250,7 +250,7 @@ export class TerminalAccessController {
     const today = calendar.format(now);
     const visible = access.has('TASK_VIEW') ? await this.tasks.list(access, { branchId }) : [];
     const tasks = visible.filter(t => t.status === 'OPEN' && t.canComplete && (!t.dueAt || calendar.format(t.dueAt) <= today))
-      .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, photoRequired: t.photoRequired, noteRequired: t.noteRequired, checklist: t.checklist.map(i => i.id) }));
+      .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, plannedStartAt: t.plannedStartAt, startedAt: t.startedAt, photoRequired: t.photoRequired, noteRequired: t.noteRequired, checklist: t.checklist.map(i => i.id) }));
     const completed = visible.filter(t => t.status === 'DONE' && t.completedAt && t.completedAt >= since)
       .map(t => ({ id: t.id, title: t.title, dueAt: t.dueAt, at: t.completedAt, by: t.completedByName }));
     return this.db.run(access, async tx => {
@@ -293,6 +293,13 @@ export class TerminalAccessController {
     const task = await this.tasks.get(ctx.access, id);
     if (task.branchId !== ctx.branchId || !task.canComplete) throw new ForbiddenException();
     return ctx.access;
+  }
+
+  @Public()
+  @Post('tasks/:id/start')
+  @HttpCode(200)
+  async startTask(@Headers() h: PosHeaders, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TaskStartDto) {
+    return this.tasks.setStarted(await this.taskAccess(h, id), id, dto.started !== false);
   }
 
   @Public()

@@ -97,13 +97,13 @@ describe('X ve Z dökümü', () => {
       { terminalId: 'kasa', memberId: 'personel' });
     const text = (part: string) => query.mock.calls.map(([q]) => q).find(q => q.text.includes(part))!;
     const paid = text('JOIN pos_ticket_payments');
-    expect(paid.text).toMatch(/COALESCE\(y.settled_at, y.created_at\) >= \$4 AND COALESCE\(y.settled_at, y.created_at\) < \$5/);
-    expect(paid.values).toEqual(['şube', 'SUCCESS', 'PENDING_DEVICE_VOID', from, to, 'kasa', 'personel']);
+    expect(paid.text).toMatch(/COALESCE\(y.settled_at, y.created_at\) >= \$5 AND COALESCE\(y.settled_at, y.created_at\) < \$6/);
+    expect(paid.values).toEqual(['şube', 'SUCCESS', 'PENDING_DEVICE_VOID', 'RETURNED', from, to, 'kasa', 'personel']);
     const refund = text('FROM pos_refunds');
     expect(refund.text).toMatch(/LEFT JOIN sales s ON s.id = r.sale_id/);
-    expect(refund.text).toMatch(/COALESCE\(s.sold_at, r.created_at\) >= \$2\s+AND COALESCE\(s.sold_at, r.created_at\) < \$3/);
-    expect(refund.text).toMatch(/r.terminal_id = \$4::uuid\s+AND r.by_membership_id = \$5::uuid/);
-    expect(refund.values).toEqual(['şube', from, to, 'kasa', 'personel']);
+    expect(refund.text).toMatch(/COALESCE\(s.sold_at, r.created_at\) >= \$3\s+AND COALESCE\(s.sold_at, r.created_at\) < \$4/);
+    expect(refund.text).toMatch(/r.terminal_id = \$5::uuid\s+AND r.by_membership_id = \$6::uuid/);
+    expect(refund.values).toEqual(['OPEN_RETURN', 'şube', from, to, 'kasa', 'personel']);
     expect(stats.refunds).toEqual(refunds);
   });
 

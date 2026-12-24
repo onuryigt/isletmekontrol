@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { fmtMoney } from './format';
+import { SALE_SEARCH_PARAMS } from './saleSearch';
 import { useSession } from './session';
 import { currentLocale, numberFormat, t, tx } from '../i18n';
 
@@ -215,6 +216,8 @@ export const FILTER_PARAMS = [
   'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'unknownKitchen', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
   // rapor3: olağandışı ikram eşiği.
   'factor', 'minTreat',
+  // Satışı bulma: tutar aralığı (kuruş) ve adisyonun özellikleri.
+  ...SALE_SEARCH_PARAMS,
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {

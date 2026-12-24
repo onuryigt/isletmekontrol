@@ -19,6 +19,9 @@ import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale } from '.
 import { allocate, totalsOf, vatOf } from './money';
 import type { Pricing } from './pricing';
 
+/** Ücretsiz ürün kuponunun satış ve kasa raporundaki nedeni. İkram raporu bu metinle tanır. */
+export const FREE_ITEM_REASON = 'Ücretsiz ürün kuponu';
+
 export interface MirrorTicket {
   id: string;
   number: number;
@@ -72,6 +75,7 @@ export interface MirrorLine {
   treat?: boolean;
   discountName?: string | null;
   discountReason?: string | null;
+  promoId?: string | null;
   promoName?: string | null;
   removeKind?: string | null;
   removeReason?: string | null;
@@ -89,7 +93,7 @@ export interface MirrorPayment {
   takenByName: string;
   createdAt: Date;
   // ---- POS-5 (verilmezse başarılı, elle alınmış) ----
-  /** PENDING, SUCCESS, FAILED, VOIDED, PENDING_DEVICE_VOID. */
+  /** PENDING, SUCCESS, FAILED, VOIDED, PENDING_DEVICE_VOID, RETURNED. */
   status?: string;
   source?: string | null;
   bankName?: string | null;
@@ -157,7 +161,9 @@ const STATUS: Record<MirrorTicket['status'], NormalizedSale['status']> = { OPEN:
 export const taxLabelOf = (rateBp: number) => `%${(rateBp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
 
 export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: MirrorPayment[], deviceName: string | null, pricing?: Pricing): NormalizedSale {
-  const active = lines.filter((l) => !l.removedAt);
+  const freePromos = new Set((Array.isArray(t.promoNotes) ? t.promoNotes : []).filter((n) => n?.applied && n.free).map((n) => n.promotionId));
+  const active = lines.filter((l) => !l.removedAt)
+    .map((l) => (l.promoId && freePromos.has(l.promoId) ? { ...l, discountReason: l.discountReason ?? FREE_ITEM_REASON } : l));
   const plain = totalsOf(active);
   // POS-4: indirim, ikram ve servis ücreti fiyatlamadan; verilmezse (eski çağrı) düz toplam.
   const totals = pricing ? { total: pricing.total, taxTotal: pricing.taxTotal } : plain;
@@ -252,7 +258,7 @@ function salePayment(p: MirrorPayment): NormalizedPayment {
     ...(p.referenceNo ? { referenceNo: p.referenceNo } : {}),
     ...(p.cardLast4 ? { cardLast4: p.cardLast4 } : {}),
     ...(st === 'PENDING' ? { state: 'PENDING' as const } : st === 'FAILED' ? { state: 'FAILED' as const } : {}),
-    ...(st === 'VOIDED' ? { removed: true, removedByName: p.voidedByName ?? null } : {}),
+    ...(st === 'VOIDED' || st === 'RETURNED' ? { removed: true, removedByName: p.voidedByName ?? null } : {}),
   };
 }
 

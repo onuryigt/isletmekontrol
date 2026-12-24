@@ -1,3 +1,4 @@
+import { recordedDayShift } from '../../common/clock';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
@@ -9,14 +10,17 @@ import { loadMenuDefs } from '../option-defs';
 import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
+import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
-export type BranchScope = Scope & { businessId: string; timezone: string };
+export type BranchScope = Scope & { businessId: string; timezone: string; /** İş günü kayması (dakika); yoksa gün gece yarısı döner. */ dayShift?: number };
 export interface Settings {
   branch: BranchDto;
   platforms: Record<string, Connection>;
   qr: MenuDto;
+  /** Kioska özel ayarlar; QR menü ayarından bağımsız yazılır. */
+  kiosk?: KioskSettings;
 }
 export const defaults: Settings = {
   branch: { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },
@@ -46,10 +50,11 @@ export async function saveSettings(tx: Tx, s: Scope, value: Settings) {
   return { ok: true };
 }
 export async function adminScope(tx: Tx, access: Access, branchId: string) {
-  const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true } } } });
+  const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } } });
   if (!branch) throw new NotFoundException('Şube bulunamadı.');
   if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Şubeyi yönetme yetkiniz yok.');
-  return { branchId: branch.id, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul' };
+  return { branchId: branch.id, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul',
+    dayShift: recordedDayShift(branch.dayCutoffHour, branch.salesTarget) };
 }
 export async function staffList(tx: Tx, s: BranchScope) {
   return (await membersWithAccess(tx, s.accountId)).filter(m => m.access.coversBranch('POS_SELL', { id: s.branchId, businessId: s.businessId }))
@@ -84,7 +89,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
     })) throw new ConflictException('Önce ilgili kuryelerin açık vardiyalarını kapatın.');
     if (cfg.branch.assign !== dto.assign || !isDeepStrictEqual([...cfg.branch.couriers].sort(), [...dto.couriers].sort()))
       await requireRetest(tx, s, 'courier');
-    cfg.branch = { ...dto, scheduledOrders: dto.scheduledOrders ?? cfg.branch.scheduledOrders };
+    cfg.branch = { ...dto, scheduledOrders: dto.scheduledOrders ?? cfg.branch.scheduledOrders,
+      courierLimit: dto.courierLimit ?? cfg.branch.courierLimit };
   } else {
     const defs = await loadMenuDefs(tx, s.businessId, s.branchId, null);
     if ('target' in dto) {
@@ -141,7 +147,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
           throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
         }
       }
-      cfg.qr = dto;
+      // Alanı göndermeyen ekran öneri tercihini silmesin.
+      cfg.qr = { ...dto, suggestions: dto.suggestions ?? cfg.qr.suggestions };
     }
   }
   return saveSettings(tx, s, cfg);

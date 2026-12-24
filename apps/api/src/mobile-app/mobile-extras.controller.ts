@@ -1,9 +1,12 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
+import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, Public } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
-import { AppConsentDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, ReplyDto, ReportQueryDto } from './mobile-app.dto';
+import { AppConsentDto, AppOrderDto, AppProfileDto, AppRateDto, AppRedeemDto, AutoRuleDto, BranchInfoDto, BusinessQueryDto, GiftProductDto, RedeemCodeDto, RatingQueryDto, ReplyDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
+import { requestLanguage } from '../i18n/language';
 import { AutoKind, MobileExtrasService } from './mobile-extras.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -28,7 +31,7 @@ export class MobileExtrasAppController {
   @Post('redemptions')
   @RateLimit({ name: 'musteri-uygulamasi-hediye', limit: 20, windowSec: 3600, by: ['ip'] })
   redeem(@Headers('x-member-session') session: string, @Body() dto: AppRedeemDto) {
-    return this.x.redeem(session, dto.productId);
+    return this.x.redeem(session, dto.productId, dto.clientRequestId);
   }
 
   @Post('redemptions/:id/cancel')
@@ -61,7 +64,7 @@ export class MobileExtrasAppController {
 /** Panel: hediye kataloğu ve teslim kodu, değerlendirmeler, otomatik bildirimler, şube bilgisi, siparişler, raporlar. */
 @Controller('mobile-admin')
 export class MobileExtrasAdminController {
-  constructor(private readonly x: MobileExtrasService) {}
+  constructor(private readonly x: MobileExtrasService, private readonly audit: AuditService) {}
 
   @Get('menu-items')
   menuItems(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
@@ -95,8 +98,8 @@ export class MobileExtrasAdminController {
   }
 
   @Get('ratings')
-  ratings(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
-    return this.x.ratings(access, q.businessId);
+  ratings(@CurrentAccess() access: Access, @Query() q: RatingQueryDto) {
+    return this.x.ratings(access, q);
   }
 
   @Post('ratings/:id/reply')
@@ -132,6 +135,16 @@ export class MobileExtrasAdminController {
 
   @Get('reports')
   reports(@CurrentAccess() access: Access, @Query() q: ReportQueryDto) {
-    return this.x.reports(access, q.businessId, q.days ?? 30);
+    return this.x.reports(access, q);
+  }
+
+  @Get('reports/export')
+  async exportReports(@CurrentAccess() access: Access, @Query() q: ReportExportQueryDto, @Res() res: Response) {
+    const file = await this.x.exportReports(access, q, await requestLanguage());
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'mobile-app', meta: file.meta });
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(file.body);
   }
 }

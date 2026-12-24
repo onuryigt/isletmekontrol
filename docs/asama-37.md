@@ -123,6 +123,41 @@ yöneticilere bildirim gider (tür: `SALES_SUSPICIOUS`, kategori: satış).
 - Telefon uygulamasında fiş inceleme ekranı yoktur. Bu bildirime
   dokunulduğunda bildirim listesi açılır; inceleme web panelden yapılır.
 
+## İkram, ödenmez ve alıcı
+
+- **Yeni iki kural, ikisi de kapalı başlar:** ikram (`TREAT`) ve ödenmez
+  (`UNPAID`). Şube açıp en az tutar verince liste, özet, dosya ve bildirim
+  bu fişleri de sayar.
+- **İkram tanımı tektir** (`treat-sql.ts`): ikram satırının liste değeri ve
+  ücretsiz ürün kuponunda bedava verilen bir adet. İkram raporu, olağandışı
+  ikram raporu ve bu kural aynı tanımı okur. Tamamı ödenmezle kapanan kalem
+  de ikramdır; böyle bir fiş listede iki türü birden taşır, bildirimde bir
+  iş sayılır.
+- **Alıcı seçimi:** şube kişi seçerse bildirim yalnız onlara gider, seçmezse
+  satışları gören herkese. Yetki gönderim anında, kişiye özel izin
+  değişikliğiyle birlikte yeniden bakılır; şubeyi artık göremeyen seçili kişi
+  almaz ve yerine başkasına gönderilmez.
+- **Bir kez:** indirim, ödenmez ve ikram bir fiş için bir kez haber verilir
+  (`sale_alert_notices`). Yeniden açılıp kapanan, tekrar gönderilen ya da iki
+  istekte aynı anda gelen fiş ikinci kez haber vermez. Alıcı bulunamadıysa
+  haber verilmiş sayılmaz. İptal ve iade her olduğunda haber verir.
+- **Satış ekranı:** adisyon satış kaydına önce açık yazılır. Kapandığı ya da
+  iptal edildiği an kurallara bakılır.
+
+## Kişinin geçmişine göre sapma
+
+`GET /sales-alerts/deviations` kişinin iptal, iade ve indirim oranını, seçilen
+dönemin öncesindeki 90 günde kendi oranıyla ve şubenin oranıyla karşılaştırır.
+
+- İptal: iptal edilen / kapanan ve iptal edilen fiş. İade: iade fişi /
+  tamamlanan satış. İndirim: indirim / indirimsiz tutar.
+- Sapma, oranın **iki geçmişin de** en az 2 katı ve en az 2 puan üstünde
+  olması ve en az 3 olay bulunmasıdır. Puan 0-100'dür, 50 ve üstü sapmadır.
+- Dönemde 20, kişinin geçmişinde 50, şubenin geçmişinde 100 fiş yoksa puan
+  verilmez, hangi verinin az olduğu sayısıyla yazılır.
+- Yapay zekâ kullanılmaz; puan gösterilen üç orandan (dönem, kendi, şube) hesaplanır.
+- İptal, fişin personeline yazılır; iptali onaylayan kişiye değil.
+
 ## API
 
 Hepsi hesap başlığı ister, satışlar modülü kapalıysa `403 MODULE_DISABLED`
@@ -132,11 +167,13 @@ döner. Tutarlar yanıtlarda kuruştur.
 | --- | --- | --- |
 | `GET /sales` | `SALES_VIEW` | Fiş listesi. `from`, `to`, `businessId`, `branchId`, `staffId`, `kind` (`ALL`, `SALE`, `CANCELLED`, `RETURN`, `DISCOUNTED`), `method` (`CASH`, `CARD`, `MEAL_CARD`, `ONLINE`, `OTHER`), `q` (fiş no), `limit`, `offset`. Yanıt: `period`, `total`, `sums`, `rows` (her satırda `flags` ve `reviewStatus`). |
 | `GET /sales/:id` | `SALES_VIEW` | Fiş ayrıntısı: kalemler, ödemeler, kaynak, `discountPct`, `flags`, `canReview`, `review`. |
-| `GET /sales-alerts` | `SALES_VIEW` | Şüpheli işlem listesi. `kind` (`ALL`, `CANCELLED`, `CANCELLED_AFTER_CLOSE`, `RETURN`, `HIGH_DISCOUNT`), `review` (`ALL`, `PENDING`, `OK`, `ISSUE`), `staffId`, tarih, şube, sayfalama. |
+| `GET /sales-alerts` | `SALES_VIEW` | Şüpheli işlem listesi. `kind` (`ALL`, `CANCELLED`, `CANCELLED_AFTER_CLOSE`, `RETURN`, `HIGH_DISCOUNT`, `UNPAID`, `TREAT`), `review` (`ALL`, `PENDING`, `OK`, `ISSUE`), `staffId`, tarih, şube, sayfalama. |
 | `GET /sales-alerts/summary` | `SALES_VIEW` | Toplamlar, şubeye ve personele göre kırılım. |
 | `GET /sales-alerts/discounts` | `SALES_VIEW` | İndirim raporu: toplamlar, oran bantları, personel, şube, gün. |
 | `GET /sales-alerts/export` | `SALES_VIEW` | CSV. `table`: `suspicious`, `discount-staff`, `discount-days`. |
 | `GET /sales-alerts/settings` | `SALES_VIEW` | Varsayılan kurallar ve görülebilen her şubenin kuralları (`custom`, `canManage`). |
+| `GET /sales-alerts/deviations` | `SALES_VIEW` | Kişinin geçmişine göre sapma. `historyDays` (28-366, varsayılan 90), `staffId`, tarih, şube, sayfalama. |
+| `GET /sales-alerts/settings/:branchId/recipients` | `SALES_MANAGE` | Bildirim alıcısı seçilebilecek kişiler. |
 | `PUT /sales-alerts/settings/:branchId` | `SALES_MANAGE` | Şubenin kurallarını yazar (tutarlar TL). |
 | `DELETE /sales-alerts/settings/:branchId` | `SALES_MANAGE` | Şubeyi varsayılan kurallara döndürür. |
 | `PUT /sales-alerts/:saleId/review` | `SALES_VIEW` | İnceleme: `status` (`OK`, `ISSUE`), `note`. Sorunlu için not zorunlu. |
@@ -148,9 +185,10 @@ döner. Tutarlar yanıtlarda kuruştur.
   olarak yeniden geldiğinde işaretlenir.
 - `sale_alert_settings`: şube başına bir satır (kurallar ve bildirim
   anahtarı). Satır yoksa varsayılanlar geçerlidir.
+- `sale_alert_notices`: fiş ve tür başına "haber verildi" kaydı.
 - `sale_reviews`: fiş başına bir inceleme (sonuç, not, inceleyen, zaman).
-- Üç yapı da hesap ayrımına (satır düzeyi güvenlik) ve kişisel veri dışa
-  aktarımına dahildir.
+- Hepsi hesap ayrımına (satır düzeyi güvenlik) dahildir. Haber verildi
+  kaydı dışındakiler kişisel veri dışa aktarımında da yer alır.
 - Denetim kaydı: `sales.reviewed`, `sales.review_cleared`,
   `sales.alert_settings_set`, `sales.alert_settings_reset`; CSV indirme
   `report.exported` olarak kaydedilir.
