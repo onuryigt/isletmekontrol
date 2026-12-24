@@ -90,6 +90,8 @@ export interface OpsEnv {
   approver: (MemberAccess & { request?: { id: string; action: string; amount: number; via: string; requestedAt: Date; decidedAt: Date } }) | null;
   /** Olay kaydının parasal etkisi ve onay kaydı. */
   event: { amount: number | null; approvalId: string | null };
+  /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
+  couponLocked?: Error | null;
   host: OpsHost;
 }
 

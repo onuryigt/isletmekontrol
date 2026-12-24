@@ -19,7 +19,8 @@ import { seesRecipeCost } from '../stock/cost-access';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
 import { I18nError, i18nOf, normalizeI18n } from './catalog-extras';
-import { recipeCost } from '../stock/stock-calc';
+import { grossQuantity, recipeCost } from '../stock/stock-calc';
+import { lockRows } from '../stock/stock-locks';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import {
   CopyNameDto,
@@ -494,6 +495,7 @@ export class PosOptionsService {
       // 3. Ürünlere bağ ve reçete opsiyonu.
       let linked = 0;
       let recipesCreated = 0;
+      await lockRows(tx, 'stock_recipes', (await tx.stockRecipe.findMany({ where: { businessId: dto.businessId, productKey: { in: items.map((i) => i.productKey) } }, select: { id: true } })).map((r) => r.id));
       for (const it of items) {
         const has = await tx.posMenuItemOptionGroup.findUnique({ where: { itemId_groupId: { itemId: it.id, groupId: group.id } }, select: { id: true } });
         if (!has) {
@@ -516,8 +518,10 @@ export class PosOptionsService {
         if (!ro) ro = await tx.stockRecipeOption.create({ data: { accountId: access.accountId, recipeId: recipe.id, groupId: rg.id, name: optionName, saleKey, extraPrice: dto.priceDelta } });
         else await tx.stockRecipeOption.update({ where: { id: ro.id }, data: { extraPrice: dto.priceDelta } });
         // Opsiyonun bu stok kartı satırı yeniden yazılır (aynı kartın eski miktarı kalmaz).
+        // Satırın firesi korunur; bu ekran fireyi değiştirmez.
+        const old = await tx.stockRecipeLine.findFirst({ where: { optionId: ro.id, productId: product.id }, select: { wastePercent: true } });
         await tx.stockRecipeLine.deleteMany({ where: { optionId: ro.id, productId: product.id } });
-        await tx.stockRecipeLine.create({ data: { accountId: access.accountId, recipeId: recipe.id, optionId: ro.id, productId: product.id, quantity: dec(dto.quantity), unitId: dto.unitId, baseQuantity } });
+        await tx.stockRecipeLine.create({ data: { accountId: access.accountId, recipeId: recipe.id, optionId: ro.id, productId: product.id, quantity: dec(dto.quantity), unitId: dto.unitId, ...(old ? { wastePercent: old.wastePercent } : {}), baseQuantity: grossQuantity(baseQuantity, old?.wastePercent ?? 0) } });
         await tx.stockRecipe.update({ where: { id: recipe.id }, data: { updatedByName: actor } });
       }
       await audit(tx, access, { action: 'pos.stock_option_added', entityType: 'PosOptionGroup', entityId: group.id, meta: { product: product.name, option: optionName, items: items.length, linked, recipesCreated } });

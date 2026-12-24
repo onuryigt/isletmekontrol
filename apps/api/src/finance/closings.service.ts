@@ -1136,15 +1136,23 @@ export const DELIVERY_CHANNEL_LABEL: Record<string, string> = {
 
 /**
  * Kasa kapanışında bilgi: iş gününde kapanmış paket servis siparişleri kanal
- * kanal (adet, toplam, çevrim içi ödenen = kasaya girmeyen kısım).
+ * kanal. `total` müşteriden alınan tutardır ve çevrim içi (kasaya girmez),
+ * kapıda nakit ve kapıda kart ayrımının toplamıdır. `net` ciroya giren kısmı,
+ * kanal raporundaki tutar; aradaki fark ciro dışı ürünlerdir.
  */
 export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
-  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number }[]>(Prisma.sql`
-    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total,
-      COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = 'ONLINE'), 0)::int AS online
+  const paid = (channel: string) => Prisma.sql`COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = ${channel}), 0)::float8`;
+  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number; cash: number; card: number; excluded: number }[]>(Prisma.sql`
+    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total,
+      ${paid('ONLINE')} AS online, ${paid('CASH')} AS cash, ${paid('CARD')} AS card,
+      COALESCE(SUM(s.non_revenue_total), 0)::float8 AS excluded
     FROM pos_deliveries d JOIN pos_tickets t ON t.id = d.ticket_id
+    LEFT JOIN sales s ON s.account_id = t.account_id AND s.id = t.sale_id
     WHERE d.branch_id = ${branchId}::uuid AND t.status = 'PAID' AND t.business_date = ${day}::date
     GROUP BY d.channel
     ORDER BY total DESC, d.channel`);
-  return rows.map((r) => ({ channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total), online: Number(r.online) }));
+  return rows.map((r) => ({
+    channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total),
+    online: Number(r.online), cash: Number(r.cash), card: Number(r.card), net: Number(r.total) - Number(r.excluded),
+  }));
 }

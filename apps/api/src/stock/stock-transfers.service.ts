@@ -24,7 +24,7 @@ import { priceDeviations } from '../finance/controls/controls.service';
 import { computeInvoice, LineInput } from '../finance/ledger';
 import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn } from '../reports/csv';
-import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, nameKey, num, roundCost, splitPrice, UnitMismatchError, ZERO } from './stock';
+import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, formatQty, nameKey, num, roundCost, splitPrice, UnitMismatchError, ZERO } from './stock';
 import { transferLineTotal, transferNo } from './stock-calc';
 import { seesTransferCost } from './cost-access';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
@@ -32,10 +32,11 @@ import { StockCostsService } from './stock-costs.service';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
+import { daysUntil, LotShare, sentLots } from './stock-lots';
 import { findRepeat, refuseReused, rememberRequest, transferKey } from './stock-repeat';
 import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
 import { ExportFile, exportFile } from './stock-products.service';
-import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
+import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferLotOptionsDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
 import { countReceipt, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
 import type { ReceiveTransferDto } from './stock-shipping.dto';
 import { tmsg } from '../i18n/msg';
@@ -78,6 +79,8 @@ interface Prepared {
   targetCost: Dec | null;
   name: string;
   unitAbbr: string;
+  /** Elle seçilen kaynak parti. */
+  lotId: string | null;
 }
 
 /** Tutar sütunları 32 bitliktir. */
@@ -151,7 +154,7 @@ export class StockTransfersService {
           canReceive: covers,
         });
       }
-      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE') };
+      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE'), acceptsLots: true };
     });
   }
 
@@ -227,6 +230,7 @@ export class StockTransfersService {
         targetCost: baseCost ? roundCost(convertUnitPrice(baseCost, to, targetUnit)) : null,
         name: p.name,
         unitAbbr: from.abbreviation,
+        lotId: l.lotId ?? null,
       };
     });
   }
@@ -239,7 +243,8 @@ export class StockTransfersService {
   }
 
   private outMovements(t: { id: string; sourceWarehouseId: string; documentNo: string }, lines: Prepared[], day: Date): MovementInput[] {
-    return lines.map((l) => ({
+    // Seçilen partiler önce düşer: sırası gelen öteki satır onları tüketmez.
+    return [...lines].sort((a, b) => Number(!a.lotId) - Number(!b.lotId)).map((l) => ({
       warehouseId: t.sourceWarehouseId,
       productId: l.productId,
       type: 'TRANSFER_OUT' as const,
@@ -250,21 +255,137 @@ export class StockTransfersService {
       sourceType: 'STOCK_TRANSFER',
       sourceId: t.id,
       note: t.documentNo,
+      lotId: l.lotId,
     }));
   }
 
+  /**
+   * Elle seçilen partiler bu depoda, bu üründe ve kullanılabilir olmalı, miktarı da yetmeli
+   * (`force` partiyi eksiye düşürmez). Kalan, ürün kilidi altında okunur.
+   */
+  private async checkLots(tx: Tx, warehouseId: string, lines: Prepared[]) {
+    const picked = lines.filter((l) => l.lotId);
+    if (!picked.length) return;
+    await lockProducts(tx, lines.map((l) => l.productId));
+    // Karantina yalnız parti satırını kilitler: o sırada karantinaya alınan parti eski haliyle okunmaz.
+    await lockRows(tx, 'stock_lots', picked.map((l) => l.lotId!));
+    const lots = await tx.stockLot.findMany({
+      where: { id: { in: [...new Set(picked.map((l) => l.lotId!))] }, warehouseId },
+      select: { id: true, lotNo: true, productId: true, remaining: true, recallId: true, quarantinedAt: true, product: { select: { trackLots: true, unit: { select: { abbreviation: true } } } } },
+    });
+    const lotOf = new Map(lots.map((l) => [l.id, l]));
+    const wanted = new Map<string, Dec>();
+    for (const l of picked) {
+      const lot = lotOf.get(l.lotId!);
+      if (!lot || lot.productId !== l.productId) throw new BadRequestException({ statusCode: 400, code: 'LOT_NOT_FOUND', message: tmsg('{ad}: seçilen parti bu depoda bulunamadı.', { ad: l.name }), productId: l.productId, lotId: l.lotId });
+      if (!lot.product.trackLots) throw new BadRequestException({ statusCode: 400, code: 'LOT_NOT_TRACKED', message: tmsg('{ad} parti takipli değil; parti seçilemez.', { ad: l.name }), productId: l.productId });
+      if (lot.recallId || lot.quarantinedAt)
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'LOT_BLOCKED',
+          message: lot.recallId ? tmsg('{ad}: {lotNo} partisi geri çağrıldı; gönderilemez.', { ad: l.name, lotNo: lot.lotNo }) : tmsg('{ad}: {lotNo} partisi karantinada; gönderilemez.', { ad: l.name, lotNo: lot.lotNo }),
+          productId: l.productId,
+          lotId: lot.id,
+        });
+      const sum = (wanted.get(lot.id) ?? ZERO).add(l.baseQuantity);
+      wanted.set(lot.id, sum);
+      if (sum.gt(lot.remaining))
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'LOT_INSUFFICIENT',
+          message: tmsg('{ad}: {lotNo} partisinde {miktar} {birim} var.', { ad: l.name, lotNo: lot.lotNo, miktar: formatQty(lot.remaining), birim: lot.product.unit.abbreviation }),
+          productId: l.productId,
+          lotId: lot.id,
+          available: Number(lot.remaining),
+        });
+    }
+  }
+
+  /** Sevkte seçilebilecek partiler, ilk biten önce; seçilemeyenler sonda nedeniyle. */
+  lotOptions(access: Access, q: TransferLotOptionsDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { warehouse, branch } = await coveredWarehouse(tx, access, q.warehouseId, ['STOCK_TRANSFER']);
+      const product = await tx.stockProduct.findUnique({ where: { id: q.productId }, select: { id: true, name: true, businessId: true, trackLots: true, minShipDays: true, unit: { select: { abbreviation: true } } } });
+      if (!product || product.businessId !== warehouse.businessId) throw new NotFoundException('Ürün bulunamadı.');
+      const today = new Date(`${stockReportDay([branch])}T00:00:00Z`);
+      const rows = product.trackLots
+        ? await tx.stockLot.findMany({ where: { warehouseId: warehouse.id, productId: product.id, remaining: { gt: 0 } }, orderBy: [{ expiryDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }], select: { id: true, lotNo: true, expiryDate: true, remaining: true, recallId: true, quarantinedAt: true }, take: 500 })
+        : [];
+      const items = rows.map((l) => {
+        const daysLeft = l.expiryDate ? daysUntil(l.expiryDate, today) : null;
+        return {
+          lotId: l.id,
+          lotNo: l.lotNo,
+          expiryDate: l.expiryDate ? iso(l.expiryDate) : null,
+          daysLeft,
+          remaining: Number(l.remaining),
+          /** Kalan gün ürünün sevk sınırından az (sınır yoksa yalnız günü geçmişse). */
+          shortLife: daysLeft !== null && daysLeft < (product.minShipDays ?? 0),
+          blocked: l.recallId ? ('RECALLED' as const) : l.quarantinedAt ? ('QUARANTINED' as const) : null,
+        };
+      });
+      return { today: iso(today), product: { id: product.id, name: product.name, unit: product.unit.abbreviation, trackLots: product.trackLots, minShipDays: product.minShipDays }, items: [...items.filter((i) => !i.blocked), ...items.filter((i) => i.blocked)] };
+    });
+  }
+
+  /** Sevk edilen partilerden son kullanmasına ürünün sevk sınırından az kalanlar. Elle seçilen partide günü geçmiş olan da söylenir. */
+  private async lotWarnings(tx: Tx, t: { id: string; targetWarehouseId: string; transferDate: Date; lines: readonly { productId: string; lotId: string | null }[] }) {
+    const productIds = [...new Set(t.lines.map((l) => l.productId))];
+    const picked = new Set(t.lines.map((l) => l.lotId));
+    const products = await tx.stockProduct.findMany({ where: { id: { in: productIds }, trackLots: true }, select: { id: true, name: true, minShipDays: true } });
+    const out = [];
+    for (const p of products) {
+      if (p.minShipDays === null && !t.lines.some((l) => l.productId === p.id && l.lotId)) continue;
+      const sent = new Map((await sentLots(tx, t.id, p.id, t.targetWarehouseId)).map((s) => [s.lotId, s.quantity]));
+      const lots = await tx.stockLot.findMany({ where: { id: { in: [...sent.keys()] }, expiryDate: { not: null } }, select: { id: true, lotNo: true, expiryDate: true }, orderBy: [{ expiryDate: 'asc' }, { lotNo: 'asc' }] });
+      for (const lot of lots) {
+        const min = p.minShipDays ?? (picked.has(lot.id) ? 0 : null);
+        const daysLeft = daysUntil(lot.expiryDate!, t.transferDate);
+        if (min !== null && daysLeft < min) out.push({ productId: p.id, productName: p.name, lotId: lot.id, lotNo: lot.lotNo, expiryDate: iso(lot.expiryDate!), daysLeft, minDays: min, quantity: Number(sent.get(lot.id)) });
+      }
+    }
+    return out;
+  }
+
+  /** Sorulmasını isteyen ekrana (`confirmShortLife: false`) sevk yazılmadan uyarı döner; işlem bütünüyle geri alınır. */
+  private async askShortLife(tx: Tx, transferId: string, confirm: boolean | undefined) {
+    if (confirm !== false) return;
+    const lotWarnings = await this.lotWarnings(tx, await tx.stockTransfer.findUniqueOrThrow({ where: { id: transferId }, include: { lines: true } }));
+    if (lotWarnings.length)
+      throw new ConflictException({ statusCode: 409, code: 'LOT_SHORT_LIFE', message: tmsg('{sayi} partinin son kullanma tarihine sevk sınırından az gün kaldı; kontrol edip onaylayın.', { sayi: lotWarnings.length }), lotWarnings });
+  }
+
+  /**
+   * Satırların kaynak partileri. Partisi seçilen satır yalnız o partiyi, aynı ürünün öteki
+   * satırları kalan partileri taşır. Üründe seçim yoksa boş: belgenin bütün partileri geçerlidir.
+   */
+  private async lotSharesOf(tx: Tx, t: { id: string; targetWarehouseId: string }, lines: Prepared[]): Promise<(LotShare[] | null)[]> {
+    const rest = new Map<string, LotShare[]>();
+    for (const productId of new Set(lines.filter((l) => l.lotId).map((l) => l.productId))) {
+      const used = (lotId: string) => lines.filter((l) => l.lotId === lotId).reduce((s, l) => s.add(l.baseQuantity), ZERO);
+      rest.set(productId, (await sentLots(tx, t.id, productId, t.targetWarehouseId)).map((s) => ({ lotId: s.lotId, quantity: s.quantity.sub(used(s.lotId)) })).filter((s) => s.quantity.gt(0)));
+    }
+    return lines.map((l) => (l.lotId ? [{ lotId: l.lotId, quantity: l.baseQuantity }] : (rest.get(l.productId) ?? null)));
+  }
+
   /** Teslim alma: hedef depoya giriş; başka işletmeye gönderimde hedef kartın maliyeti güncellenir. */
-  private async receiveIn(tx: Tx, actor: LedgerActor, t: { id: string; documentNo: string; targetWarehouseId: string; targetBusinessId: string; sourceBusinessId: string }, lines: Prepared[], day: Date) {
+  private async receiveIn(tx: Tx, actor: LedgerActor, t: { id: string; documentNo: string; targetWarehouseId: string; targetBusinessId: string; sourceBusinessId: string }, all: Prepared[], day: Date) {
+    const shares = await this.lotSharesOf(tx, t, all);
+    // Sıfır kalan satır (hiç sağlam gelmedi) yazılmaz.
+    const received = all.map((l, i) => ({ l, shares: shares[i] })).filter(({ l }) => !l.targetQuantity.isZero());
+    const lines = received.map((r) => r.l);
     const cross = t.targetBusinessId !== t.sourceBusinessId;
     await this.ledger.post(
       tx,
       actor,
-      lines.map((l) => ({
+      received.map(({ l, shares: lotShares }) => ({
         warehouseId: t.targetWarehouseId,
         productId: l.targetProductId,
         type: 'TRANSFER_IN' as const,
         quantity: l.targetQuantity,
         lotSourceProductId: l.productId,
+        lotShares,
         unitCost: cross ? (l.targetCost ?? undefined) : undefined,
         businessDate: day,
         sourceType: 'STOCK_TRANSFER',
@@ -309,6 +430,7 @@ export class StockTransfersService {
       targetCost: null,
       name: l.product.name,
       unitAbbr: l.unit.abbreviation,
+      lotId: l.lotId,
     }));
   }
 
@@ -369,7 +491,9 @@ export class StockTransfersService {
     await this.writeLines(tx, access.accountId, t.id, lines);
     // Hemen teslim alınacaksa iki tarafın kartları birlikte, sırayla kilitlenir.
     if (receiveNow) await lockProducts(tx, lines.flatMap((l) => [l.productId, l.targetProductId]));
+    await this.checkLots(tx, source.id, lines);
     await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
+    await this.askShortLife(tx, t.id, dto.confirmShortLife);
     if (receiveNow) {
       await this.receiveIn(tx, actor, t, lines, day);
       await tx.stockTransfer.update({ where: { id: t.id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name } });
@@ -402,6 +526,7 @@ export class StockTransfersService {
         discountBp: l.discountBp,
         lineTotal: l.lineTotal,
         baseCost: l.baseCost,
+        lotId: l.lotId,
         sortOrder: i,
       })),
     });
@@ -426,28 +551,54 @@ export class StockTransfersService {
       const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb.tz);
       const nameOf = (productId: string) => t.lines.find((l) => l.productId === productId)?.product.name ?? '';
       const seesCost = seesTransferCost(access, t);
-      const kept = keepStoredPrices(dto.lines, t.lines, await unitMap(tx), { seesCost, nameOf });
+      // Parti seçimini bilmeyen ekran satırı seçim alanı olmadan geri gönderir: kayıtlı seçim korunur.
+      const chosen = dto.lines.map((l) => {
+        const prev = l.lotId === undefined && l.id ? t.lines.find((o) => o.id === l.id && o.productId === l.productId) : undefined;
+        return prev?.lotId ? { ...l, lotId: prev.lotId } : l;
+      });
+      const kept = keepStoredPrices(chosen, t.lines, await unitMap(tx), { seesCost, nameOf });
       const lines = fitAmounts(await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, { lines: kept }), seesCost);
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       await lockProducts(tx, [...t.lines, ...lines].map((l) => l.productId));
-      await this.ledger.post(tx, actor, await this.reversals(tx, t, 'source', 'Transfer düzeltildi'), { allowNegative: true });
+      await this.ledger.post(tx, actor, await this.sourceReversals(tx, t, 'Transfer düzeltildi'), { allowNegative: true });
+      await this.checkLots(tx, t.sourceWarehouseId, lines);
       await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
       await this.writeLines(tx, access.accountId, id, lines);
       await tx.stockTransfer.update({ where: { id }, data: { transferDate: day, note: dto.note !== undefined ? dto.note.trim() || null : t.note, vatRate: dto.vatRate ?? t.vatRate, totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0) } });
       await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
+      await this.askShortLife(tx, id, dto.confirmShortLife);
       await audit(tx, access, { action: 'stock.transfer_updated', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, lineCount: lines.length, before: t.totalAmount, after: lines.reduce((s, l) => s + l.lineTotal, 0) } });
       return this.viewIn(tx, access, id);
     });
   }
 
-  /** Transferin bir tarafındaki hareketlerinin tersi (kart başına net). */
-  private async reversals(tx: Tx, t: { id: string; documentNo: string; sourceWarehouseId: string; targetWarehouseId: string; transferDate: Date }, side: 'source' | 'target', note: string): Promise<MovementInput[]> {
-    const warehouseId = side === 'source' ? t.sourceWarehouseId : t.targetWarehouseId;
-    const net = await tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'STOCK_TRANSFER', sourceId: t.id, warehouseId }, _sum: { quantity: true } });
+  /** Kaynak taraftaki hareketlerin tersi (kart başına net). */
+  private async sourceReversals(tx: Tx, t: { id: string; documentNo: string; sourceWarehouseId: string; transferDate: Date }, note: string): Promise<MovementInput[]> {
+    const net = await tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'STOCK_TRANSFER', sourceId: t.id, warehouseId: t.sourceWarehouseId }, _sum: { quantity: true } });
     return net
       .filter((n) => !(n._sum.quantity ?? ZERO).isZero())
-      .map((n) => ({ warehouseId, productId: n.productId, type: 'TRANSFER_REVERSAL' as const, quantity: (n._sum.quantity ?? ZERO).neg(), businessDate: t.transferDate, sourceType: 'STOCK_TRANSFER', sourceId: t.id, note: `${t.documentNo}: ${note}` }));
+      .map((n) => ({ warehouseId: t.sourceWarehouseId, productId: n.productId, type: 'TRANSFER_REVERSAL' as const, quantity: (n._sum.quantity ?? ZERO).neg(), businessDate: t.transferDate, sourceType: 'STOCK_TRANSFER', sourceId: t.id, note: `${t.documentNo}: ${note}` }));
+  }
+
+  /**
+   * Teslimin tersi: mal girdiği gün ve girdiği fiyatla geri çıkar. Böylece iptal
+   * edilen teslim o günün stoğundan da ortalama maliyetinden de bütünüyle kalkar.
+   */
+  private async receiptReversals(tx: Tx, t: { id: string; documentNo: string; sourceBusinessId: string; targetBusinessId: string; targetWarehouseId: string }, note: string): Promise<MovementInput[]> {
+    const cross = t.sourceBusinessId !== t.targetBusinessId;
+    const received = await tx.stockMovement.findMany({ where: { sourceType: 'STOCK_TRANSFER', sourceId: t.id, warehouseId: t.targetWarehouseId, type: 'TRANSFER_IN' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return received.map((m) => ({
+      warehouseId: t.targetWarehouseId,
+      productId: m.productId,
+      type: 'TRANSFER_REVERSAL' as const,
+      quantity: m.quantity.neg(),
+      unitCost: cross && m.costGiven !== false ? (m.unitCost ?? undefined) : undefined,
+      businessDate: m.businessDate,
+      sourceType: 'STOCK_TRANSFER',
+      sourceId: t.id,
+      note: `${t.documentNo}: ${note}`,
+    }));
   }
 
   /**
@@ -487,7 +638,8 @@ export class StockTransfersService {
       const shortageAction = short ? dto.shortageAction! : null;
       await lockProducts(tx, t.lines.flatMap((l) => [l.productId, l.targetProductId]));
       // Sağlam gelen miktar hedefe girer (sıfır kalan satır yazılmaz).
-      await this.receiveIn(tx, actor, t, lines.filter((l) => !l.targetQuantity.isZero()), receiveDay);
+      const lotShares = await this.lotSharesOf(tx, t, lines);
+      await this.receiveIn(tx, actor, t, lines, receiveDay);
       // Kaynak düzeltmesi: eksik geri alınırsa kaynağa giriş, fazla gelense kaynaktan ek çıkış.
       const fixes: MovementInput[] = [];
       for (const [i, c] of counted.entries()) {
@@ -503,6 +655,8 @@ export class StockTransfersService {
           sourceType: 'STOCK_TRANSFER',
           sourceId: t.id,
           note: `${t.documentNo}: ${delta.gt(0) ? 'eksik teslim kaynağa geri alındı' : 'fazla teslim kaynaktan düşüldü'}`,
+          lotShares: delta.isPositive() ? lotShares[i] : null,
+          lotId: delta.isNegative() ? l.lotId : null,
         });
       }
       if (fixes.length) await this.ledger.post(tx, actor, fixes, { allowNegative: true });
@@ -549,7 +703,7 @@ export class StockTransfersService {
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       // Talep satırları ürünlerden önce kilitlenir (sevk de bu sırayı izler).
       await lockRows(tx, 'stock_product_requests', (await requestsOfTransfer(tx, id)).map((r) => r.id));
-      const inputs = [...(await this.reversals(tx, t, 'source', reason)), ...(await this.reversals(tx, t, 'target', reason))];
+      const inputs = [...(await this.sourceReversals(tx, t, reason)), ...(await this.receiptReversals(tx, t, reason))];
       await this.ledger.post(tx, actor, inputs, { allowNegative: true });
       if (t.status === 'RECEIVED' && t.targetBusinessId !== t.sourceBusinessId) await this.costs.revertSource(tx, access.accountId, t.targetBusinessId, 'TRANSFER', t.id);
       const invoices = await tx.ledgerInvoice.updateMany({
@@ -801,6 +955,7 @@ export class StockTransfersService {
     const names = await this.names(tx, [t]);
     const units = await unitMap(tx);
     const invoices = await tx.ledgerInvoice.findMany({ where: { stockTransferId: id }, select: { id: true, kind: true, status: true, documentNo: true, branchId: true, grandTotal: true }, orderBy: { createdAt: 'asc' } });
+    const lineLots = new Map((await tx.stockLot.findMany({ where: { id: { in: t.lines.map((l) => l.lotId).filter((x): x is string => !!x) } }, select: { id: true, lotNo: true, expiryDate: true } })).map((l) => [l.id, l]));
     const coversSource = access.coversBranch('STOCK_TRANSFER', { id: t.sourceBranchId, businessId: t.sourceBusinessId });
     const coversTarget = access.coversBranch('STOCK_TRANSFER', { id: t.targetBranchId, businessId: t.targetBusinessId });
     return {
@@ -828,6 +983,10 @@ export class StockTransfersService {
         discountBp: l.discountBp,
         lineTotal: l.unpriced ? null : l.lineTotal,
         baseCost: num(l.baseCost),
+        /** Elle seçilen kaynak parti; boşsa kendiliğinden seçildi. */
+        lotId: l.lotId,
+        lotNo: lineLots.get(l.lotId ?? '')?.lotNo ?? null,
+        lotExpiryDate: lineLots.get(l.lotId ?? '')?.expiryDate ? iso(lineLots.get(l.lotId!)!.expiryDate!) : null,
         receivedQuantity: l.receivedQuantity === null ? null : Number(l.receivedQuantity),
         damagedQuantity: l.damagedQuantity === null ? null : Number(l.damagedQuantity),
         differenceReason: l.differenceReason,
@@ -838,6 +997,8 @@ export class StockTransfersService {
       shortageAction: t.shortageAction,
       shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : null,
       receiveNote: t.receiveNote,
+      /** Son kullanmasına ürünün sevk sınırından az kalan partiler (ürünün bugünkü sınırıyla). */
+      lotWarnings: t.status === 'CANCELLED' ? [] : await this.lotWarnings(tx, t),
       photos: await tx.stockTransferPhoto.findMany({ where: { transferId: id }, select: { id: true, lineId: true, createdByName: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
       requests: await requestsOfTransfer(tx, id),
       invoices: invoices.filter((i) => seen.has(i.branchId)),

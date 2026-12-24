@@ -11,8 +11,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { addDays, localClock, zonedInstant } from '../common/clock';
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import { link, loadBook, loadRows, matchBook, openDebts, releaseOver, type MatchEntry, type MatchLink } from './account-matching';
 import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
 import { corporateFor, corporateGate, recordUsage } from './corporate/corporate-db';
@@ -29,6 +31,12 @@ export const COLLECT_METHOD_LABEL: Record<CollectMethod, string> = {
   OTHER: 'Diğer',
 };
 export const ENTRY_KIND_LABEL: Record<string, string> = { CHARGE: 'Harcama', COLLECTION: 'Tahsilat', ADJUST: 'Düzeltme' };
+
+type EntryKind = { kind: string; reversesId?: string | null; reversal?: unknown };
+export const entryLabel = (e: EntryKind) => (e.reversesId ? tmsg('Tahsilat iadesi') : ENTRY_KIND_LABEL[e.kind] ?? e.kind);
+/** Geri alınan tahsilatın bilgisi ve geri veren satırın bağı; öteki satırlarda alan yoktur. */
+export const reversalView = (e: EntryKind) => ({ ...(e.reversal ? { reversal: e.reversal as CollectionReversal } : {}), ...(e.reversesId ? { reversesId: e.reversesId } : {}) });
+export interface CollectionReversal { at: string; byName: string; reason: string; entryId: string | null }
 
 /** Vade günü girilmemiş caride borcun vadesi (gün). */
 export const DEFAULT_TERM_DAYS = 30;
@@ -97,13 +105,15 @@ export async function accountSummaries(
 ): Promise<Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>> {
   const out = new Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>();
   if (!parties.length) return out;
-  const rows = await tx.posAccountEntry.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, reversedAt: null }, select: { partyId: true, amount: true, createdAt: true } });
-  const by = new Map<string, { amount: number; createdAt: Date }[]>();
-  for (const r of rows) by.set(r.partyId, [...(by.get(r.partyId) ?? []), r]);
+  const { entries: rows, links } = await loadRows(tx, parties.map((p) => p.id));
+  const by = new Map<string, MatchEntry[]>(parties.map((p) => [p.id, []]));
+  for (const r of rows) by.get(r.partyId)?.push(r);
+  const linksOf = new Map<string, MatchLink[]>(parties.map((p) => [p.id, []]));
+  for (const l of links) linksOf.get(l.partyId)?.push(l);
   for (const p of parties) {
     const list = by.get(p.id) ?? [];
     const balance = list.reduce((a, e) => a + e.amount, 0);
-    const o = overdueOf(list, p.paymentTermDays ?? DEFAULT_TERM_DAYS, now);
+    const o = overdueOf(openDebts(matchBook(list, linksOf.get(p.id) ?? [])), p.paymentTermDays ?? DEFAULT_TERM_DAYS, now);
     const last = list.reduce<Date | null>((a, e) => (!a || e.createdAt > a ? e.createdAt : a), null);
     out.set(p.id, { balance, remainingLimit: remainingLimit({ balance, allowNegative: p.allowNegative, creditLimit: p.creditLimit }), overdue: o.overdue, overdueAmount: o.overdueAmount, lastEntryAt: last });
   }
@@ -168,7 +178,7 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
       summary: `Cari limiti aşıldı: ${party.name} · ${tl(i.amount)} (bakiye ${tl(balance)} → ${tl(check.after)})`,
     });
   }
-  await tx.posAccountEntry.create({
+  const charge = await tx.posAccountEntry.create({
     data: {
       accountId: ctx.accountId,
       businessId: ticket.businessId,
@@ -185,12 +195,22 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
       businessDate: ticket.businessDate,
     },
   });
+  await useAdvance(tx, charge, ctx.staffName);
   if (gate) await recordUsage(i, gate);
   return {
     data: { partyId: party.id },
     payload: { partyId: party.id, partyName: party.name, balanceBefore: balance, balanceAfter: check.after, limitApproved: !!approvalId, ...(gate ? { corporateCompanyId: gate.resolved.company.id, corporateEmployeeId: gate.resolved.employee.id, corporateLimitApproved: !!gate.approvalId } : {}) },
     approvalId: approvalId ?? gate?.approvalId ?? null,
   };
+}
+
+/** Yeni borç, carinin duran avansından kapanır. Eşleşmemiş eski tahsilat kendiliğinden bağlanmaz. */
+async function useAdvance(tx: Tx, charge: { id: string; accountId: string; businessId: string; partyId: string }, byName: string) {
+  const { id, accountId, businessId, partyId } = charge;
+  if (!await tx.posAccountEntry.count({ where: { partyId, reversedAt: null, amount: { gt: 0 }, matching: { not: Prisma.DbNull } } })) return;
+  const book = await loadBook(tx, partyId);
+  const debt = book.debts.find((d) => d.entryId === id)!;
+  await link(tx, { accountId, businessId, partyId, byName }, book.credits.filter((c) => !c.legacy), [debt], new Map([[id, debt.remaining - debt.covered]]));
 }
 
 /** Ödeme silinince ya da iade edilince cari harcamayı (tamamen ya da kısmen) geri alır. */
@@ -203,6 +223,7 @@ export async function reverseAccountPayment(tx: Tx, ctx: Pick<StaffCtx, 'account
   if (give <= 0) return;
   if (already === 0 && give === -charge.amount) {
     await tx.posAccountEntry.update({ where: { id: charge.id }, data: { reversedAt: new Date(), note: why.slice(0, 200) } });
+    await releaseOver(tx, charge.id, 0, why);
     return;
   }
   await tx.posAccountEntry.create({
@@ -222,6 +243,7 @@ export async function reverseAccountPayment(tx: Tx, ctx: Pick<StaffCtx, 'account
       businessDate: charge.businessDate,
     },
   });
+  await releaseOver(tx, charge.id, -charge.amount - already - give, why);
 }
 
 /** Yerinde onay kaydı (ticket-ops `gate` ile aynı biçim): onay kaydını yazar, kimliğini döner. */
@@ -270,11 +292,24 @@ export async function posAccountSummary(tx: Tx, p: { id: string; posAccount: boo
  */
 export async function posStatementRows(tx: Tx, partyId: string, range: { from: string | null; to: string | null }, branchIds: string[]) {
   const scope: Prisma.PosAccountEntryWhereInput = { partyId, OR: [{ branchId: { in: branchIds } }, { branchId: null }] };
-  const start = range.from ? new Date(`${range.from}T00:00:00.000Z`) : null;
-  const end = range.to ? new Date(new Date(`${range.to}T00:00:00.000Z`).getTime() + DAY_MS) : null;
-  const opening = start ? ((await tx.posAccountEntry.aggregate({ where: { ...scope, reversedAt: null, createdAt: { lt: start } }, _sum: { amount: true } }))._sum.amount ?? 0) : 0;
+  // Hareketin günü kayıtlı iş günüdür; taşımayan eski harekette işletmenin saatindeki gün.
+  const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { business: { select: { timezone: true } } } });
+  const tz = party?.business.timezone ?? 'Europe/Istanbul';
+  const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+  const opening = range.from
+    ? ((await tx.posAccountEntry.aggregate({
+        where: { ...scope, reversedAt: null, AND: [{ OR: [{ businessDate: { lt: day(range.from) } }, { businessDate: null, createdAt: { lt: zonedInstant(range.from, 0, tz) } }] }] },
+        _sum: { amount: true },
+      }))._sum.amount ?? 0)
+    : 0;
+  const inRange: Prisma.PosAccountEntryWhereInput = {
+    OR: [
+      { businessDate: { not: null, ...(range.from ? { gte: day(range.from) } : {}), ...(range.to ? { lte: day(range.to) } : {}) } },
+      { businessDate: null, ...(range.from || range.to ? { createdAt: { ...(range.from ? { gte: zonedInstant(range.from, 0, tz) } : {}), ...(range.to ? { lt: zonedInstant(addDays(range.to, 1), 0, tz) } : {}) } } : {}) },
+    ],
+  };
   const entries = await tx.posAccountEntry.findMany({
-    where: { ...scope, ...(start || end ? { createdAt: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}) },
+    where: { ...scope, AND: [inRange] },
     orderBy: { createdAt: 'asc' },
     take: 5000,
   });
@@ -288,15 +323,16 @@ export async function posStatementRows(tx: Tx, partyId: string, range: { from: s
     if (!e.reversedAt) running += e.amount;
     return {
       id: e.id,
-      date: e.createdAt.toISOString().slice(0, 10),
+      date: e.businessDate ? e.businessDate.toISOString().slice(0, 10) : localClock(e.createdAt, tz).day,
       createdAt: e.createdAt,
       kind: e.kind,
-      kindLabel: ENTRY_KIND_LABEL[e.kind] ?? e.kind,
+      kindLabel: entryLabel(e),
       method: e.method,
       methodLabel: e.method ? (COLLECT_METHOD_LABEL[e.method as CollectMethod] ?? e.method) : null,
       ticketId: e.ticketId,
       ticketNumber: e.ticketNumber,
       saleId: e.ticketId ? (saleOf.get(e.ticketId) ?? e.saleId) : e.saleId,
+      ...reversalView(e),
       branchName: e.branchId ? (branchName.get(e.branchId) ?? null) : null,
       note: e.note,
       byName: e.byName,

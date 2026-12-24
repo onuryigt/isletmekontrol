@@ -3,7 +3,7 @@
  * indirim aynı modelin şablonlarıdır: koşul (kapsam, tetik, sepet tutarı,
  * sipariş türü, şube, müşteri) + zaman (tarih aralığı, haftanın günleri,
  * gece yarısını aşabilen günlük saat aralığı; şubenin saat diliminde) +
- * etki (yüzde, tutar, sabit fiyat, X al Y öde; kaleme ya da adisyona) +
+ * etki (yüzde, tutar, sabit fiyat, X al Y öde, ücretsiz ürün; kaleme ya da adisyona) +
  * öncelik ve birleştirilebilirlik.
  *
  * Kurallar:
@@ -21,7 +21,8 @@
  * - Uygulama biçimi: AUTO (otomatik), MANUAL (personel adisyonda seçer),
  *   COUPON (kupon koduyla seçilir). MANUAL/COUPON yalnız seçildiyse
  *   değerlendirilir; seçili olup koşulu tutmayan da nedeniyle not alır.
- * - Kullanım sınırı: ödenmiş adisyon sayısı sınıra ulaştıysa uygulanmaz.
+ * - Kullanım sınırı: hakkı tutan adisyon sayısı sınıra ulaştıysa uygulanmaz.
+ *   Müşteri başına sınır aynı sayımı müşterinin adisyonlarında yapar.
  * - Kampanya koşulları (Kardo "n birincil → m ikincil"): `effectType`
  *   CONDITIONS iken `conditions` dizisindeki her koşul ayrı değerlendirilir;
  *   her n birincil adet m ikincil adede (en ucuzdan) indirim kazandırır.
@@ -59,6 +60,9 @@ export interface PromotionDef {
   applyMode?: string;
   /** POS-4b: toplam kullanım (ödenmiş adisyon) sınırı; boş: sınırsız. */
   usageLimit?: number | null;
+  /** Müşteri başına sınır; gün boşsa tek sefer, doluysa son N günde. */
+  customerLimit?: number | null;
+  customerLimitDays?: number | null;
   /** POS-4b: kampanya koşulları (JSON; bkz. `PromoCondition`). */
   conditions?: unknown;
   /** POS-4b: haftalık program (JSON; bkz. `ScheduleSlot`). */
@@ -115,8 +119,14 @@ export interface PromoContext {
   hasCustomer: boolean;
   /** POS-4b: adisyonda seçili (elle/kupon) promosyonlar. */
   selectedIds?: string[];
-  /** POS-4b: promosyon → ödenmiş adisyonlarda kullanım sayısı (sınırlı olanlar için). */
+  /** POS-4b: promosyon → hakkı tutan adisyon sayısı (sınırlı olanlar için). */
   usage?: Map<string, number>;
+  /** Promosyon → bu müşterinin kullanımı (müşteri başına sınırı olanlar için). */
+  customerUsage?: Map<string, number>;
+  /** Seçili kuponlardan kodu artık bu adisyonda olmayanlar. */
+  lostCoupons?: string[];
+  /** Kesintide yapılan işlem: hakkı doğrulanamayan otomatik promosyon uygulanmaz. */
+  offline?: boolean;
   /** POS-4b: her promosyon için neden yaz (simülatör); yoksa otomatikte kapsam dışı sessizdir. */
   explainAll?: boolean;
 }
@@ -134,6 +144,10 @@ export interface PromoNote {
   selected?: boolean;
   /** POS-4b: indirim alan adet (kullanım sayacı). */
   quantity?: number;
+  /** Ücretsiz ürün kuponu: ikram raporunda da görünür. */
+  free?: true;
+  /** Yalnız kesinti yüzünden uygulanmadı. */
+  offline?: true;
 }
 
 export interface PromoResult {
@@ -145,6 +159,8 @@ export interface PromoResult {
 }
 
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
+/** Kullanım hakkı sayılan promosyon. */
+export const isLimited = (p: Pick<PromotionDef, 'usageLimit' | 'customerLimit'>) => p.usageLimit != null || p.customerLimit != null;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function isValidHhmm(v: string | null | undefined): boolean {
@@ -380,7 +396,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
     // Seçili promosyon ve simülatör her durumda neden yazar; otomatikte kapsam dışı sessizdir.
     const loud = isSelected || !!ctx.explainAll;
     const note = (applied: boolean, amount: number, text: string, quantity = 0) =>
-      out.notes.push({ promotionId: p.id, name: p.name, applied, amount, text, scope: p.scope, mode, selected: isSelected, ...(applied ? { quantity } : {}) });
+      out.notes.push({ promotionId: p.id, name: p.name, applied, amount, text, scope: p.scope, mode, selected: isSelected, ...(applied ? { quantity, ...(p.effectType === 'FREE_ITEM' ? { free: true as const } : {}) } : {}) });
     if (!p.active) {
       if (loud) note(false, 0, 'Promosyon kapalı (pasif ya da arşivde).');
       continue;
@@ -399,6 +415,14 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       if (loud) note(false, 0, 'Adisyonda kapsamdaki ürün yok.');
       continue;
     }
+    if (ctx.offline && mode === 'AUTO' && isLimited(p)) {
+      out.notes.push({ promotionId: p.id, name: p.name, applied: false, amount: 0, text: 'Bağlantı yokken uygulanmaz: kullanım hakkı doğrulanamıyor.', scope: p.scope, mode, selected: false, offline: true });
+      continue;
+    }
+    if (ctx.lostCoupons?.includes(p.id)) {
+      note(false, 0, 'Kupon kodunun süresi doldu; başka adisyonda kullanıldı ya da iptal edildi.');
+      continue;
+    }
     const used = ctx.usage?.get(p.id) ?? 0;
     if (p.usageLimit != null && used >= p.usageLimit) {
       note(false, 0, `Kullanım sınırı doldu (${used}/${p.usageLimit}).`);
@@ -407,6 +431,15 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
     if (p.requireCustomer && !ctx.hasCustomer) {
       note(false, 0, 'Müşteri (sadakat) tanımlı adisyonda geçerli.');
       continue;
+    }
+    if (p.customerLimit != null) {
+      const mine = ctx.customerUsage?.get(p.id) ?? 0;
+      if (!ctx.hasCustomer || mine >= p.customerLimit) {
+        note(false, 0, !ctx.hasCustomer
+          ? 'Müşteri başına sınırlı: adisyona müşteri ekleyin.'
+          : `Bu müşteri ${p.customerLimitDays ? `son ${p.customerLimitDays} günde ` : ''}hakkını kullandı (${mine}/${p.customerLimit}).`);
+        continue;
+      }
     }
     if (p.minSubtotal && subtotal < p.minSubtotal) {
       note(false, 0, `Sepet ${tl(p.minSubtotal)} ve üstünde geçerli (şu an ${tl(subtotal)}).`);
@@ -501,6 +534,15 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
         continue;
       }
       units = freeCount;
+    } else if (p.effectType === 'FREE_ITEM') {
+      // Kapsamdaki en ucuz tek adet ücretsiz.
+      const [unit] = unitsOf(free).sort((a, b) => a.price - b.price);
+      if (!unit) {
+        note(false, 0, 'Ücretsiz ürün için en az 1 adet gerekir.');
+        continue;
+      }
+      amounts.set(unit.lineId, unit.price);
+      units = 1;
     } else {
       for (const l of free) {
         const base = remaining(l);
@@ -518,7 +560,9 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       const a = Math.min(amounts.get(id) ?? 0, remaining(l));
       if (a <= 0) continue;
       const prev = out.lines.get(id);
-      out.lines.set(id, { amount: (prev?.amount ?? 0) + a, promotionId: p.id, name: prev ? `${prev.name} + ${p.name}` : p.name });
+      // İkram raporu bedava ürünü satırın kimliğinden tanır: birleşen kampanya onu değiştirmez.
+      const freeItem = prev && promos.some((x) => x.id === prev.promotionId && x.effectType === 'FREE_ITEM');
+      out.lines.set(id, { amount: (prev?.amount ?? 0) + a, promotionId: freeItem ? prev.promotionId : p.id, name: prev ? `${prev.name} + ${p.name}` : p.name });
       taken.set(id, { stackable: p.stackable && (taken.get(id)?.stackable ?? true) });
       total += a;
     }

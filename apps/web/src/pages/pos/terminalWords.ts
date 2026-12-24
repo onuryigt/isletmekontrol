@@ -557,6 +557,15 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Previous closing float": ["Wisselgeld bij vorige afsluiting", "Остаток при прошлом закрытии", "Oldingi yopilishdagi qoldiq", "Gotówka z poprzedniego zamknięcia", "Sold rămas la închiderea anterioară", "Preostali iznos sa prethodnog zatvaranja"],
   "Drawer command": ["Opdracht kassalade", "Команда денежного ящика", "Pul qutisi buyrug‘i", "Polecenie szuflady", "Comandă sertar", "Komanda za fioku"],
   "Checks not matched to the fiscal device": ["Rekeningen zonder koppeling met het fiscale apparaat", "Счета без сверки с фискальным устройством", "Fiskal qurilmaga moslanmagan hisoblar", "Rachunki niepowiązane z urządzeniem fiskalnym", "Note neasociate cu dispozitivul fiscal", "Računi koji nisu povezani sa fiskalnim uređajem"],
+  "Up to": ["Tot", "До", "Gacha", "Do", "Până la", "Do"],
+  "Split": ["Gesplitst", "Разделённый", "Bo‘lingan", "Podzielony", "Împărțită", "Podeljen"],
+  "Merged": ["Samengevoegd", "Объединённый", "Birlashtirilgan", "Połączony", "Combinată", "Spojen"],
+  "With service charge": ["Met servicekosten", "С сервисным сбором", "Xizmat haqi bilan", "Z opłatą serwisową", "Cu taxă de serviciu", "Sa naknadom za uslugu"],
+  "Discounted": ["Met korting", "Со скидкой", "Chegirmali", "Z rabatem", "Cu reducere", "Sa popustom"],
+  "Refunded": ["Terugbetaald", "С возвратом", "Qaytarilgan", "Ze zwrotem", "Rambursată", "Sa povraćajem"],
+  "Order": ["Bestelling", "Заказ", "Buyurtma", "Zamówienie", "Comandă", "Porudžbina"],
+  "device time": ["apparaattijd", "время устройства", "qurilma vaqti", "czas urządzenia", "ora dispozitivului", "vreme uređaja"],
+  "Search history": ["Zoeken in geschiedenis", "Искать в истории", "Tarixdan qidirish", "Szukaj w historii", "Caută în istoric", "Pretraži istoriju"],
 };
 export function translate(language: PosLanguage, tr: string, english: string): string {
   if (language === 'tr') return tr;

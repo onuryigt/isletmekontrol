@@ -301,6 +301,11 @@ export const AUDIT_ACTIONS = {
   'stock.lot_released': 'Parti karantinadan çıkarıldı',
   'stock.recall_document_added': 'Geri çağırmaya belge eklendi',
   'stock.recall_document_removed': 'Geri çağırma belgesi kaldırıldı',
+  'stock.recall_updated': 'Geri çağırma bilgileri değişti',
+  'stock.recall_lots_added': 'Üretilen partiler geri çağırmaya eklendi',
+  'stock.recall_task_added': 'Geri çağırmaya yapılacak iş yazıldı',
+  'stock.recall_task_updated': 'Geri çağırmanın yapılacak işi değişti',
+  'stock.recall_task_removed': 'Geri çağırmanın yapılacak işi silindi',
   'stock.recall_counted': 'Geri çağrılan parti depoda sayıldı',
   'stock.recall_count_confirmed': 'Geri çağırma sayımı onaylandı',
   'stock.branch_levels_set': 'Şubeye özel kritik/azami seviye değişti',
@@ -652,6 +657,7 @@ export const AUDIT_ACTIONS = {
   'pos.discount_archived': 'İndirim türü arşivlendi',
   'pos.ops_policy_updated': 'Servis ücreti ve indirim kuralları değişti',
   'pos.role_limits_updated': 'Satış ekranı rol limitleri değişti',
+  'pos.cash_limits_updated': 'Nakit sınırı değişti',
   'pos.approval_rules_updated': 'Satış ekranı onay kuralları değişti',
   'pos.promotion_saved': 'Promosyon kaydedildi',
   'pos.promotion_deleted': 'Promosyon kalıcı silindi',
@@ -659,6 +665,8 @@ export const AUDIT_ACTIONS = {
   // POS-4b: promosyon
   'pos.promotion_toggled': 'Promosyon açıldı/kapatıldı',
   'pos.promotion_restored': 'Promosyon arşivden çıkarıldı',
+  'pos.coupons_generated': 'Kupon kodu üretildi',
+  'pos.coupons_cancelled': 'Kupon kodu iptal edildi',
   'pos.promotion_order_updated': 'Promosyon öncelik sırası değişti',
   // POS-3 geriye dönük (D3-1)
   'pos.tables_reordered': 'Masa sırası değiştirildi',
@@ -776,6 +784,7 @@ export const AUDIT_ACTIONS = {
   'mobile.payment_refunded': 'Uygulama ödemesi iade edildi',
   // k4-sadakat 6: kısmi iade.
   'mobile.payment_partially_refunded': 'Uygulama ödemesinin bir kısmı iade edildi',
+  'mobile.payment_refund_retried': 'Uygulama ödemesinin iadesi yeniden denendi',
   'mobile.payment_cancelled': 'Uygulama ödemesi iptal edildi',
   'mobile.gift_product_saved': 'Uygulama hediye ürünü kaydedildi',
   'mobile.gift_product_deleted': 'Uygulama hediye ürünü kaldırıldı',

@@ -8,9 +8,11 @@ import { receiptIssues } from '../../pos-hub/reconcile';
 import { PLATFORMS } from '../delivery/delivery.dto';
 import { LABELS } from '../delivery/workflow';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from '../payments';
+import { FREE_ITEM_REASON } from '../mirror';
 import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
+import { tillCash } from './till-cash';
 import { branchTills } from './tills';
 import type { ReportFilter } from './drawer.dto';
 import { soldOptions } from './option-items';
@@ -335,7 +337,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     for (const n of notes.filter(n => n.applied)) operations.push({
       type: 'APPLY_PROMOTION', staff: label(seller(sale)).name, name: n.name, quantity: n.quantity ?? 1,
       total: n.amount, reason: n.mode === 'COUPON' ? 'Kupon' : 'Kampanya', cost: null,
-    });
+    }, ...(n.free ? [{ type: 'TREAT', staff: label(seller(sale)).name, name: n.name, quantity: n.quantity ?? 1, total: n.amount, reason: FREE_ITEM_REASON, cost: null }] : []));
   }
   const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: site.businessId } });
   const control = await checks(tx, p, now);
@@ -406,7 +408,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     tables: group(completed.map(s => ({ name: s.tableName ?? 'Masasız', total: net(s) }))),
     covers: group(covers.map(s => ({ name: String(byId.get(s.externalId)?.serviceChargeValue ?? 0), quantity: s.guestCount ?? 0, total: s.serviceCharge }))),
     waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
-    reasons: group(operations.map(o => ({ ...o, name: o.reason }))),
+    // Ücretsiz ürün kuponu ikram listesinde de durur; nedenlerde bir kez sayılır.
+    reasons: group(operations.filter(o => o.reason !== FREE_ITEM_REASON).map(o => ({ ...o, name: o.reason }))),
     operations, payments: payments.map(payment => {
       const { number, takenByMembershipId: _id, currency: _currency, ...rest } = payment;
       const person = label(cashier(payment));
@@ -435,13 +438,16 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   const past = rate(history._sum.treatTotal ?? 0, history._sum.total ?? 0);
   const noSale = await tx.posDeviceCommand.count({ where: { branchId, type: 'DRAWER_OPEN', status: 'OK', reason: 'NO_SALE', createdAt: { gte: p.from, lt: p.to } } });
   const { tills, late } = await branchTills(tx, site, now, drawer);
-  const alerts: ('POS_LONG_OPEN' | 'POS_TREAT_RATE' | 'POS_NO_SALE' | 'POS_CASH_DIFF' | 'POS_TILL_OPEN')[] = [];
+  const alerts: ('POS_LONG_OPEN' | 'POS_TREAT_RATE' | 'POS_NO_SALE' | 'POS_CASH_DIFF' | 'POS_TILL_OPEN' | 'POS_TILL_CASH')[] = [];
   if (staleCount) alerts.push('POS_LONG_OPEN');
   if (treatWarning(ratio, past, drawer?.treatPoints ?? 5, drawer?.deviation ?? 50)) alerts.push('POS_TREAT_RATE');
   if (noSale > (drawer?.noSaleLimit ?? 3)) alerts.push('POS_NO_SALE');
   if (counted.some(c => Object.values(c.diff).some(Boolean))) alerts.push('POS_CASH_DIFF');
   if (late.length) alerts.push('POS_TILL_OPEN');
-  return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: sum(counted, c => c.totalDiff), drawer, tills, late };
+  const session = await tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
+  const till = session && await tillCash(tx, site, session, now);
+  if (till?.over) alerts.push('POS_TILL_CASH');
+  return { ...(till ? { tillCash: till } : {}), alerts, staleCount, staleMinutes, ratio, past, noSale, diff: sum(counted, c => c.totalDiff), drawer, tills, late };
 }
 
 // Aynı ürün gün içinde farklı fişlere girmiş olabilir. Takipsiz ürün sayısı tekildir.

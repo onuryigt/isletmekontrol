@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { loggedPath, maskUrls } from './adres-maskesi';
+
 /**
  * Hata takibi: Sentry protokolüyle (envelope) olay gönderir.
  *
@@ -106,7 +108,7 @@ const URL_CRED_RE = /(\w+:\/\/)[^/\s:@]+:[^/\s@]+@/g;
 
 /** Metindeki kişisel ve gizli değerleri maskeler. */
 export function scrub(text: string): string {
-  return text
+  return maskUrls(text)
     .replace(URL_CRED_RE, '$1[gizli]@')
     .replace(JWT_RE, '[gizli]')
     .replace(BEARER_RE, '$1 [gizli]')
@@ -215,7 +217,7 @@ export class ErrorReporter {
     const fingerprintText = parts ? `${parts.type}:${message ?? parts.value}` : (message ?? '');
     event.fingerprint = [input.logger ?? '-', normalizeForFingerprint(fingerprintText)];
     if (input.request?.method || input.request?.path) {
-      event.request = { method: input.request.method, url: input.request.path };
+      event.request = { method: input.request.method, url: input.request.path && loggedPath(input.request.path) };
     }
     const tags: Record<string, string> = { ...(input.tags ?? {}) };
     if (input.request?.requestId) tags.request_id = input.request.requestId;

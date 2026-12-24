@@ -12,6 +12,7 @@ import { Prisma, SalePaymentMethod } from '@prisma/client';
 import { noticeRecipients } from '../access/notice-access';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import { lockMappings } from '../pos-hub/resolve';
 import { notifySuspicious } from '../sales/sale-alerts.service';
 import { NormalizedPriceChange, NormalizedSale, paymentKeyOf, staffKeyOf } from '../sales/normalized';
 import { runSalesBeforeDelete } from '../sales/sales-hooks';
@@ -50,6 +51,7 @@ export async function seedMappings(tx: Tx, accountId: string, sourceId: string, 
   }
   for (const s of seed.staff) rows.push(val('STAFF', staffKeyOf(s.membershipId, s.name)!, s.name, null, null, s.membershipId));
   if (!rows.length) return;
+  await lockMappings(tx, sourceId);
   await tx.$executeRaw(Prisma.sql`
     INSERT INTO pos_mappings (id, account_id, source_id, kind, external_key, external_label, seen_count, category_id, payment_method, membership_id, auto, first_seen_at, last_seen_at, created_at, updated_at)
     -- Sıra sabittir: aynı anda kapanan iki adisyon ortak ürünleri aynı sırayla kilitler (keşif de bu sırayı kullanır).
@@ -83,6 +85,7 @@ export async function writeMirror(
   opts: { existingSaleId: string | null },
 ): Promise<{ saleId: string | null; businessDate: Date | null }> {
   const sourceId = await ensurePosSource(tx, t.accountId, t.businessId, t.branchId);
+  await lockMappings(tx, sourceId);
   // POS-4: kalemi kalmamış ama iptal/zayi izi olan adisyonun kaydı silinmez.
   if (!sale.items.length && !sale.removedItems?.length) {
     if (opts.existingSaleId) {

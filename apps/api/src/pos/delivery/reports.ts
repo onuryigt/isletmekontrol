@@ -1,5 +1,5 @@
 import { cancellationReason, afterCancellation, wasCancelled } from './marketplace-cancellations';
-import { localClock, zonedInstant } from '../../common/clock';
+import { localClock, recordedClock, zonedInstant } from '../../common/clock';
 import { BadRequestException } from '@nestjs/common';
 import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Access } from '../../access/access';
@@ -37,16 +37,17 @@ export async function tables(tx: Tx, s: BranchScope) {
   return tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, orderBy: { name: 'asc' }, select: { id: true, name: true } });
 }
 
-export function deliveryReportRange(from: string | undefined, to: string | undefined, timezone: string, now = new Date()) {
-  const today = localClock(now, timezone).day;
+/** Gün aralığı; `shift` iş günü kaymasıdır (`recordedDayShift`), 0 takvim günüdür. */
+export function deliveryReportRange(from: string | undefined, to: string | undefined, timezone: string, now = new Date(), shift = 0) {
+  const today = recordedClock(now, timezone, shift).day;
   const start = from ?? today;
   const end = to ?? today;
   const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day + 'T00:00:00Z')) && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day;
   if (!validDay(start) || !validDay(end) || start > end) throw new BadRequestException('Geçerli başlangıç ve bitiş tarihi seçin.');
-  const fromAt = zonedInstant(start, 0, timezone);
+  const fromAt = zonedInstant(start, shift, timezone);
   const [year, month, day] = end.split('-').map(Number);
   const nextDay = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-  const until = zonedInstant(nextDay, 0, timezone);
+  const until = zonedInstant(nextDay, shift, timezone);
   if ((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000 >= 366) throw new BadRequestException('Rapor aralığı en fazla 366 gün olabilir.');
   return { from: start, to: end, fromAt, until };
 }
@@ -54,9 +55,10 @@ export function deliveryReportRange(from: string | undefined, to: string | undef
 export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, filter = 'ALL', page = 0, ctx?: StaffCtx, mine = false, from?: string, to?: string) {
   const cfg = await settings(tx, s);
   const now = new Date();
-  const today = zonedInstant(localClock(now, s.timezone).day, 0, s.timezone);
+  const shift = s.dayShift ?? 0;
+  const today = zonedInstant(recordedClock(now, s.timezone, shift).day, shift, s.timezone);
   const branchId = s.branchId;
-  const reportRange = deliveryReportRange(from, to, s.timezone, now);
+  const reportRange = deliveryReportRange(from, to, s.timezone, now, shift);
   const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
   const rows = await tx.posDelivery.findMany({
     where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
@@ -100,7 +102,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const assigned = all.filter(d => d.shiftId === shift.id);
     const active = activeOf(shift.id);
     return {
-      ...shift, active, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.createdAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      ...shift, active, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
       averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
     };
   });

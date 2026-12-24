@@ -28,6 +28,7 @@ import {
   CreateRecipeDto,
   CreateTransferDto,
   IgnoreProductDto,
+  PreviewRecipeDto,
   ReasonDto,
   RecalculateDto,
   RecipeQueryDto,
@@ -36,6 +37,7 @@ import {
   SaleSyncQueryDto,
   TransferBodyDto,
   TransferQueryDto,
+  TransferLotOptionsDto,
   TransferTargetsQueryDto,
   UpdateRecipeDto,
   UsageQueryDto,
@@ -103,6 +105,13 @@ export class Stock2Controller {
   @RequirePermission('STOCK_MANAGE')
   ignoreProduct(@CurrentAccess() access: Access, @Body() dto: IgnoreProductDto) {
     return this.recipes.ignore(access, dto);
+  }
+
+  /** Kaydetmeden maliyet denemesi; maliyeti görebilene. */
+  @Post('recipes/preview')
+  @HttpCode(200)
+  previewRecipe(@CurrentAccess() access: Access, @Body() dto: PreviewRecipeDto) {
+    return this.recipes.preview(access, dto);
   }
 
   @Get('recipes/:id')
@@ -305,6 +314,11 @@ export class Stock2Controller {
   @Get('transfers/targets')
   transferTargets(@CurrentAccess() access: Access, @Query() q: TransferTargetsQueryDto) {
     return this.transfers.targets(access, q);
+  }
+
+  @Get('transfers/lot-options')
+  transferLotOptions(@CurrentAccess() access: Access, @Query() q: TransferLotOptionsDto) {
+    return this.transfers.lotOptions(access, q);
   }
 
   @Post('transfers')

@@ -20,7 +20,7 @@ import type { Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { noticeRecipients } from '../access/notice-access';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
-import { applyLotMovement, LotInput } from './stock-lots';
+import { applyLotMovement, LotInput, LotShare } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
 import { assertStockPeriodsOpen } from '../accounting/period-lock';
 import { tmsg } from '../i18n/msg';
@@ -39,7 +39,7 @@ export interface MovementInput {
   /** Kullanıcının girdiği miktar ve birim. Verilmezse stok birimiyle hareketin mutlak miktarı yazılır. */
   enteredQuantity?: Dec;
   enteredUnitId?: string;
-  /** Stok birimi başına kuruş. */
+  /** Belgenin fiyatı, stok birimi başına kuruş. Verilmezse kartın son fiyatı yazılır; o fiyat ortalama maliyete girmez. */
   unitCost?: Dec | null;
   businessDate: Date;
   sourceType: string;
@@ -52,6 +52,8 @@ export interface MovementInput {
   lotId?: string | null;
   /** Transfer girişinde kaynak depodaki ürün kartı (parti eşlemesi için). */
   lotSourceProductId?: string | null;
+  /** Transferde bu satırın kaynak partileri; verilmezse belgenin bütün partileri. */
+  lotShares?: LotShare[] | null;
 }
 
 export interface PostedMovement {
@@ -164,6 +166,7 @@ export class StockLedger {
           enteredQuantity: input.enteredQuantity ?? delta.abs(),
           enteredUnitId: input.enteredUnitId ?? product.unitId,
           unitCost: input.unitCost === undefined ? product.lastCost : input.unitCost,
+          costGiven: input.unitCost !== undefined && input.unitCost !== null,
           businessDate: input.businessDate,
           sourceType: input.sourceType,
           sourceId: input.sourceId ?? null,
@@ -187,6 +190,7 @@ export class StockLedger {
           lot: input.lot,
           lotId: input.lotId,
           lotSourceProductId: input.lotSourceProductId,
+          lotShares: input.lotShares,
         });
       }
       posted.push({ id: row.id, warehouseId: warehouse.id, productId: product.id, quantity: delta, balanceAfter: updated.quantity });

@@ -129,6 +129,36 @@ belli değildir: yalnız ekleme yapan geçişte iki olasılık kopyada denenir. 
 Yedekler `/var/backups/roofpos-deneme` içindedir, yalnız root okur, son 5'i ve geri dönüş için gereken saklanır. Yüklenen dosyalar (görev fotoğrafları)
 yedekte yoktur, geçişler onlara dokunmaz. Yedekler sunucunun dışına çıkmaz. Çalışan ve bir önceki sürümün imajları saklanır.
 
+## Durum sayfası (status.roofpos.com)
+
+`durum.py` uygulama kapsayıcılarından bağımsızdır: site kapansa da sayfa açılır ve kesintiyi gösterir. Kurulum root ile bir kez yapılır,
+soru sormaz, yinelenebilir; son satırı `SONUÇ:` ile başlar. İlk ölçümde hiçbir adrese ulaşılamazsa kurmaz, eski sayfayı geri koyar. `<commit>` klasörü yukarıdaki komutlarla iner.
+
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/durum.py kur
+```
+
+| Komut (root) | Ne yapar |
+| --- | --- |
+| `roofpos-durum bak` | Son ölçüm, betiğin sürümü, açık olaylar |
+| `roofpos-durum olay ac --baslik "Fişler geç basılıyor" --metin "Nedenine bakıyoruz." --bolum satis` | Duyuru açar ve numarasını yazar |
+| `roofpos-durum olay ekle <no> --asama cozuldu --metin "Fişler yeniden basılıyor."` | Aşama ekler: `inceleniyor`, `bulundu`, `izleniyor`, `cozuldu` (kapatır). Ölçülen kesintiye de eklenir |
+| `roofpos-durum olay bakim --baslik "Sunucu bakımı" --metin "Ekranlar birkaç dakika açılmayabilir." --basla "2026-12-28 03:00" --bitis "2026-12-28 04:00"` | Planlı bakım (Türkiye saati) |
+| `roofpos-durum olay liste`, `olay sil <no>` | Kayıtlar; yalnız elle yazılan silinir |
+| `roofpos-durum kaldir` | Zamanlayıcıları kaldırır, eski sayfayı geri koyar. Ölçüm kayıtları kalır |
+
+Yazılan metni herkes görür. `--baslik-en` ve `--metin-en` verilmezse İngilizce sayfada Türkçesi çıkar.
+
+- **Ölçüm.** Dakikada bir, dışarıdan görünen HTTPS adreslerinden: sayfa, çağırdığı kod dosyası ve veritabanı yanıtı birlikte aranır. Hatada 5 saniyede bir
+  yeniden denenir. Üst üste iki dakika hata kesintidir ve başlangıcı ilk hatadır. Daha kısa aksama olay açmaz ama günün süresine ve yüzdeye yazılır; tek kopan istek sayılmaz.
+  Ölçümler arasına düşen birkaç saniyelik kesinti görülmeyebilir. Panel ile personel telefonu aynı adres ve kod olduğu için tek satırdır.
+- **Sınırı.** Ölçen de sayfayı sunan da bu sunucudur. Sunucunun tamamı kapanırsa sayfa da açılmaz; o süre sonradan "ölçüm yok" görünür, açık sayılmaz.
+- **Kayıtlar** `/var/lib/roofpos-durum` içindedir: `olcum.json` (günlük süreler, 120 gün; ölçülen olaylar), `duyuru.json` (elle yazılanlar; biçimi `duyuru_gecerli` denetler).
+  Bozulan dosya `.bozuk` adıyla saklanır, son yedekle sürülür. Günlük: `journalctl -u roofpos-durum`.
+- **Yenilenme.** Otomatik yayın yeni sürümü kurunca `roofpos-durum-yenile` betiği ve `status/sablon.html` şablonunu o sürümden alır, yetkisiz kullanıcıyla gerçek kayıtlar üzerinde
+  sınar ve ölçüme verir. Sınamayı geçmeyen ya da ölçüm yapamayan sürümde son iyi kopya sürer. İndirilen betik root olarak hiç çalışmaz; root'un çalıştırdığı kopya
+  ve systemd birimleri yalnız `kur` yinelenince değişir.
+
 ## Öteki siteler nasıl korunuyor?
 
 - **Test sitesine bağlı değildir.** Üç imaj (`roofpos-deneme-api`, `-web`, `-migrate`) burada, `git archive` ile alınan kopyadan derlenir.
@@ -151,6 +181,28 @@ sahip ve personel girişi, belgelerdeki örnek parolanın reddi, örnek işletme
 Depo gizliye alınırsa 1. komuttaki adres çalışmaz. O zaman sürüm önce sunucudaki kopyaya, o klasörün sahibi olan kullanıcıyla indirilir
 (`git -C /opt/isletmekontrol fetch --no-write-fetch-head origin <dal>`), 1. komutta GitHub adresi yerine
 `--upload-pack "runuser -u $(stat -c %U /opt/isletmekontrol) -- git-upload-pack" /opt/isletmekontrol` yazılır (git, başka kullanıcının klasörünü root'a doğrudan okutmaz).
+
+## HQ'yu açmak (şirket sahibi)
+
+`hq.roofpos.com` yalnız şirket sahibine açılır ve hazır parolası yoktur. Güncel sürüm kurulduktan sonra (`roofpos-otomatik durum` → `GÜNCEL`)
+root olarak tek komut yapıştırılır. `<commit>` hazır komutta dolu gelir; dosya, otomatik yayının indirdiği kopyadan alınır.
+
+```sh
+(S=<commit>; D=/root/roofpos-kur; umask 077; mkdir -p $D/$S && { git -C $D/depo.git cat-file -e $S^{commit} 2>/dev/null || GIT_TERMINAL_PROMPT=0 git -C $D/depo.git fetch -q --depth 1 https://github.com/onuryigt/isletmekontrol.git $S; } && git -C $D/depo.git archive -o $D/$S.tar $S deploy && tar -xf $D/$S.tar -C $D/$S && rm $D/$S.tar && exec python3 -IB $D/$S/deploy/roofpos/deneme/hq.py; echo 'SONUÇ: BAŞLAMADI. Hiçbir şey değişmedi. Aynı komutu yineleyin.')
+```
+
+Şirket e-postasını (`@theroofglobal.com`), ilk seferde adı ve onayı sorar. Hesabı açar, iki adresi denetler, HQ'yu açar ve ekrana 30 dakikalık, tek kullanımlık
+bir bağlantı yazar. Sonra: bağlantıyı aç, parola belirle, `hq.roofpos.com` adresinde gir, telefondaki doğrulayıcı uygulamayla eşle.
+**Bu komutun çıktısını kimseye göndermeyin; bağlantı parola kadar gizlidir.** Hata çıktısında (`SONUÇ: TAMAMLANMADI`) bağlantı yoktur, o gönderilebilir.
+
+- Yeniden çalıştırılabilir: parolayı, doğrulayıcıyı ve HQ'yu bozmaz, yalnız yeni bağlantı verir. Denemede e-posta gitmediği için **unutulan parola da böyle yenilenir**.
+- Otomatik yayınla aynı kilidi kullanır; güncelleme sürerken başlamaz. Site eski sürümdeyse de başlamaz: eski sürümde parola sayfası denemede kapalıdır.
+- `migrate` kapsayıcısının dış ağa yolu yoktur, açılmaz. İki adresin yanıtını sunucu HTTPS ile toplar, kararı `roofpos-owner.js` aynı kurallarla verir.
+- Hesap ve HQ bağı veritabanındadır: otomatik güncellemede ve `kur.py ornek-yenile` sonrasında kalır, yalnız `kur.py kaldir` siler.
+- Satış, işletme girişi ve otomatik yayın etkilenmez. Yalnız yönetim oturumları kapanır; `team.roofpos.com` da aynı anda çalışmaya başlar.
+
+Telefon kaybolursa doğrulayıcıyı sıfırlamak için (`/opt/roofpos-deneme` içinde, sahibin e-postasıyla):
+`docker compose -p roofpos-deneme --env-file .env -f docker-compose.yml -f deneme.yml run --rm --no-deps migrate node scripts/platform-admin.js 2fa-sifirla <e-posta>`
 
 ## Giriş
 
@@ -195,7 +247,9 @@ Hesap açma kapalı olduğu için düğmeler destek@roofpos.com adresine yazdır
 ```sh
 python3 -B deploy/roofpos/deneme/test_kur.py
 python3 -B deploy/roofpos/deneme/test_otomatik.py
+python3 -B deploy/roofpos/deneme/test_durum.py
+python3 -B deploy/roofpos/deneme/test_hq.py
 ```
 
-İkisi de sahte docker kullanır ve CI'da koşar. `test_otomatik.py` geçişin her adımında hatayı ve sürecin ölmesini dener; her seferinde sitenin açık
+Hepsi CI'da koşar; `test_durum.py` dışındakiler sahte docker kullanır. `test_otomatik.py` geçişin her adımında hatayı ve sürecin ölmesini dener; her seferinde sitenin açık
 kaldığını ve girilen hiçbir satışın kaybolmadığını arar.

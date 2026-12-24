@@ -4,6 +4,7 @@ import { LoyaltyMember, LoyaltyProgram, Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
+import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch } from '../finance/finance-common';
 import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
@@ -141,7 +142,7 @@ export class LoyaltyService {
   ) {}
 
   private async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
-    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true } });
+    const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, timezone: true } });
     if (!b) throw new NotFoundException('İşletme bulunamadı.');
     if (!(await coversAnyBranch(tx, access, businessId, perms))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
     return b;
@@ -672,14 +673,14 @@ export class LoyaltyService {
     return branches.filter((b) => access.coversBranch('LOYALTY_MANAGE', b)).map((b) => b.id);
   }
 
-  private rangeOf(from?: string, to?: string) {
-    const toDay = to ?? dayIn(new Date(), 'Europe/Istanbul');
+  /** Günler işletmenin saatindedir. */
+  private rangeOf(tz: string, from?: string, to?: string) {
+    const toDay = to ?? dayIn(new Date(), tz);
     const fromDay = from ?? new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
     if (fromDay > toDay) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
     // Kasa kayıtlarıyla aynı sınır: en çok bir yıl (aşırı sorguya karşı).
     if (Date.parse(toDay) - Date.parse(fromDay) > 366 * 86_400_000) throw new BadRequestException('Tarih aralığı en çok bir yıl olabilir.');
-    // İstanbul günü (UTC+3) sınırları.
-    return { fromDay, toDay, gte: new Date(new Date(`${fromDay}T00:00:00.000Z`).getTime() - 3 * 3_600_000), lt: new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() + 21 * 3_600_000) };
+    return { fromDay, toDay, gte: zonedInstant(fromDay, 0, tz), lt: zonedInstant(addDays(toDay, 1), 0, tz) };
   }
 
   /** Şube kapsamındaki yönetici yalnızca kendi şubelerindeki hareketleri (ve şubesiz düzeltmeleri) görür. */
@@ -693,8 +694,8 @@ export class LoyaltyService {
   transactions(access: Access, q: TransactionQueryDto) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      await this.assertBusiness(tx, access, q.businessId, MANAGE);
-      const r = this.rangeOf(q.from, q.to);
+      const { timezone } = await this.assertBusiness(tx, access, q.businessId, MANAGE);
+      const r = this.rangeOf(timezone, q.from, q.to);
       const where: Prisma.LoyaltyTransactionWhereInput = {
         businessId: q.businessId,
         createdAt: { gte: r.gte, lt: r.lt },
@@ -719,14 +720,14 @@ export class LoyaltyService {
   report(access: Access, q: ReportQueryDto) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      await this.assertBusiness(tx, access, q.businessId, MANAGE);
+      const { timezone } = await this.assertBusiness(tx, access, q.businessId, MANAGE);
       const program = await this.programOf(tx, q.businessId);
       // Süresi dolan bakiyeler raporda düşülür.
       if (program?.expiryDays) {
         const stale = await tx.loyaltyMember.findMany({ where: { businessId: q.businessId, deletedAt: null, balance: { gt: 0 }, lastActivityAt: { lt: new Date(Date.now() - program.expiryDays * 86_400_000) } }, take: 2000 });
         for (const m of stale) await this.expire(tx, program, m);
       }
-      const r = this.rangeOf(q.from, q.to);
+      const r = this.rangeOf(timezone, q.from, q.to);
       const scope = await this.txScope(tx, access, q.businessId, q.branchId);
       const where: Prisma.LoyaltyTransactionWhereInput = { businessId: q.businessId, reversedAt: null, createdAt: { gte: r.gte, lt: r.lt }, ...scope };
       const rows = await tx.loyaltyTransaction.findMany({ where, select: { memberId: true, kind: true, points: true, amount: true, createdAt: true } });
@@ -740,7 +741,7 @@ export class LoyaltyService {
       let expired = 0;
       const daily = new Map<string, { visits: number; redemptions: number }>();
       for (const t of rows) {
-        const day = dayIn(t.createdAt, 'Europe/Istanbul');
+        const day = dayIn(t.createdAt, timezone);
         const d = daily.get(day) ?? { visits: 0, redemptions: 0 };
         if (t.kind === 'EARN') {
           visits.set(t.memberId, (visits.get(t.memberId) ?? 0) + 1);
