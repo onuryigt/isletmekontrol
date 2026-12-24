@@ -92,4 +92,27 @@ describe('asistan yanıtının ayrıntısı', () => {
     await ask({ text: 'Onay bekleyen neler var?', tool: 'pending_approvals', conversationId: conversation.id });
     expect(await saved()).toBe('low');
   });
+
+  it('yanıt sağlayıcı, birim, derinlik ve süreyle döner; eski kayıtta alanlar null olur', async () => {
+    const empty = { provider: null, inputTokens: null, outputTokens: null, effort: null, durationMs: null };
+    answer = async () => {
+      await new Promise((ok) => setTimeout(ok, 40));
+      return reply('Yanıt.', 1234, 56);
+    };
+    const r = await ask({ text: 'Kısa yanıt ver', effort: 'low' });
+    const [question, given] = r.messages;
+    expect(given).toMatchObject({ provider: 'claude', inputTokens: 1234, outputTokens: 56, effort: 'low' });
+    expect(given.durationMs).toBeGreaterThanOrEqual(39);
+    expect(question).toMatchObject(empty);
+    const read = async () => (await api().get(`/ai/conversations/${r.conversation.id}`).expect(200)).body.messages;
+    expect((await read())[1]).toEqual(given);
+    // Hazır soruda sağlayıcı yoktur, süre vardır.
+    const preset = (await ask({ text: 'Onay bekleyen neler var?', tool: 'pending_approvals' })).messages[1];
+    expect(preset).toMatchObject({ provider: null, inputTokens: null, outputTokens: null, effort: null, durationMs: expect.any(Number) });
+    // Birim saymayan sağlayıcı: sıfır değil, bilinmiyor.
+    answer = () => reply('Yanıt.', 0, 0);
+    expect((await ask({ text: 'Birimsiz' })).messages[1]).toMatchObject({ provider: 'claude', inputTokens: null, outputTokens: null, effort: 'medium' });
+    await db.query('UPDATE ai_messages SET provider=NULL, input_tokens=NULL, output_tokens=NULL, effort=NULL, duration_ms=NULL WHERE conversation_id=$1', [r.conversation.id]);
+    expect((await read())[1]).toMatchObject({ content: 'Yanıt.', ...empty });
+  });
 });

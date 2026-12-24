@@ -6683,6 +6683,13 @@ model AiMessage {
   rating         Int?          @db.SmallInt
   ratingNote     String?       @map("rating_note") @db.VarChar(300)
   ratedAt        DateTime?     @map("rated_at")
+  /// Yanıtı veren sağlayıcı, saydığı birimler ve seçilen derinlik; hazır soruda ve eski yanıtta boş.
+  provider       String?       @db.VarChar(16)
+  inputTokens    Int?          @map("input_tokens")
+  outputTokens   Int?          @map("output_tokens")
+  effort         String?       @db.VarChar(8)
+  /// Yanıtın hazırlanma süresi; eski yanıtta boş.
+  durationMs     Int?          @map("duration_ms")
   createdAt      DateTime      @default(now()) @map("created_at")
 
   @@index([accountId])

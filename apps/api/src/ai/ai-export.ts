@@ -27,7 +27,7 @@ export async function ownAiExport(tx: Tx, membershipId: string) {
   const messages = conversations.length
     ? await tx.aiMessage.findMany({
         where: { conversationId: { in: conversations.map((c) => c.id) } },
-        select: { conversationId: true, role: true, content: true, sources: true, data: true, intent: true, model: true, credits: true, attachmentName: true, createdAt: true },
+        select: { conversationId: true, role: true, content: true, sources: true, data: true, intent: true, model: true, credits: true, provider: true, inputTokens: true, outputTokens: true, effort: true, durationMs: true, attachmentName: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
       })
     : [];
