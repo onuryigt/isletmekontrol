@@ -72,6 +72,28 @@ export class AiController {
     return this.ai.conversations(access, q);
   }
 
+  /** Okunmamış yanıtların toplamı (arşiv dışı). */
+  @Get('unread-count')
+  @RequirePermission('AI_USE')
+  unreadCount(@CurrentAccess() access: Access) {
+    return this.ai.unreadCount(access);
+  }
+
+  /** Bütün sohbetleri okundu sayar. */
+  @Post('conversations/read')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  readAll(@CurrentAccess() access: Access) {
+    return this.ai.markRead(access);
+  }
+
+  @Post('conversations/:id/read')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  readConversation(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.ai.markRead(access, id);
+  }
+
   @Get('conversations/:id')
   @RequirePermission('AI_USE')
   conversation(@CurrentAccess() access: Access, @Id() id: string) {

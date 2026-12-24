@@ -84,6 +84,8 @@ export class ConversationQueryDto {
   @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
   /** s-ai: "1" arşivdekiler, verilmezse arşivde olmayanlar. */
   @IsOptional() @IsIn(['0', '1']) archived?: '0' | '1';
+  /** "1" yalnız okunmamış yanıtı olanlar. */
+  @IsOptional() @IsIn(['0', '1']) unread?: '0' | '1';
 }
 
 /** s-ai: konuşmayı yeniden adlandırma, konusunu değiştirme, arşivleme. */

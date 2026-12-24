@@ -296,4 +296,43 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
     await settled(again.id);
     expect(await status(again.id)).toMatchObject({ status: 'READY', answer: { content: 'Kira sözleşmesi.', intent: 'document' } });
   });
+
+  it('yanıt görülmeden okunmamış sayılır, sohbet açılınca sıfırlanır; kişinin sorusu sayılmaz', async () => {
+    const who = await invite('Şube Müdürü');
+    const unread = async () => (await api(who).get('/ai/unread-count').expect(200)).body.unread;
+    const list = async (q = '') => (await api(who).get(`/ai/conversations${q}`).expect(200)).body;
+    const g = gate();
+    const run = await start({ text: 'Okunacak soru' }, who);
+    await g.reached;
+    expect(await unread()).toBe(0);
+    g.go();
+    await settled(run.id);
+    expect(await unread()).toBe(1);
+    // Durum ucunu yoklamak okundu saymaz.
+    await status(run.id, who);
+    expect((await list()).items[0]).toMatchObject({ id: run.conversationId, unreadCount: 1 });
+    expect((await api(who).get('/ai').expect(200)).body.unread).toBe(1);
+    await api(who).get(`/ai/conversations/${run.conversationId}`).expect(200);
+    expect(await unread()).toBe(0);
+
+    // Ekranın beklediği yanıt okunmuş sayılır.
+    await api(who).post('/ai/ask').send({ text: 'Beklenen', conversationId: run.conversationId }).expect(200);
+    expect(await unread()).toBe(0);
+
+    const made = [];
+    for (const text of ['Bir', 'İki', 'Üç']) {
+      const r = await start({ text }, who);
+      await settled(r.id);
+      made.push(r.conversationId);
+    }
+    expect((await list('?unread=1')).items.map((c: any) => c.id).sort()).toEqual([...made].sort());
+    expect((await list()).items).toHaveLength(4);
+    for (const other of [A, B]) await api(other).post(`/ai/conversations/${made[0]}/read`).expect(404);
+    await api().post('/ai/conversations/read').expect(200);
+    expect(await unread()).toBe(3);
+    expect((await api(who).post(`/ai/conversations/${made[0]}/read`).expect(200)).body).toEqual({ updated: 1, unread: 2 });
+    expect((await api(who).post('/ai/conversations/read').expect(200)).body).toEqual({ updated: 2, unread: 0 });
+    expect((await list('?unread=1')).items).toEqual([]);
+    await api(await invite('Personel')).get('/ai/unread-count').expect(403);
+  });
 });

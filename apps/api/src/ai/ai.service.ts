@@ -18,6 +18,7 @@ import { audit } from '../audit/audit';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
 import { warnIfLow } from './credit-alert';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CsvColumn } from '../reports/csv';
@@ -373,6 +374,7 @@ export class AiService {
         retentionDays: CONVERSATION_RETENTION_DAYS,
         /** Soru arka planda yanıtlanabilir (`POST /ai/runs`); ekran durumu bu aralıkla yoklar. */
         backgroundAnswers: { pollSeconds: 3 },
+        unread: await this.unread(tx, access),
         settings: canManage ? { ...settings } : null,
         ratings: canManage ? await this.ratingSummary(tx, now) : null,
       };
@@ -447,7 +449,7 @@ export class AiService {
         ...(term ? { OR: [trContains('title', term), { id: { in: await this.conversationsMatching(tx, access, term) } }] } : {}),
       };
       const rows = await tx.aiConversation.findMany({
-        where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}) },
+        where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}), ...(q.unread === '1' ? { unreadCount: { gt: 0 } } : {}) },
         orderBy: { lastMessageAt: q.sort === 'oldest' ? 'asc' : 'desc' },
         take: 200,
       });
@@ -460,6 +462,7 @@ export class AiService {
         retentionDays: CONVERSATION_RETENTION_DAYS,
         topics: TOPICS.map((t) => ({ key: t, label: TOPIC_LABEL[t], count: counts.get(t) ?? 0 })),
         archivedCount,
+        unread: await this.unread(tx, access),
         items: rows.map((c) => ({
           id: c.id,
           title: c.title,
@@ -469,6 +472,7 @@ export class AiService {
           messageCount: c.messageCount,
           creditsUsed: c.creditsUsed,
           effort: c.effort,
+          unreadCount: c.unreadCount,
           /** Yanıtı şu an arka planda hazırlanıyor. */
           running: running.has(c.id),
           lastMessageAt: c.lastMessageAt,
@@ -502,12 +506,37 @@ export class AiService {
   async conversation(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
+      // Önce okundu sayılır, sonra iletiler okunur: araya giren yanıt okunmamış kalır.
+      if (!currentRequestMeta().readOnly) await this.seen(tx, access, id);
       const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
       const runs = await tx.aiRun.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
       const visible = messages.map((m) => this.visibleMessage(access, m));
       const latest = runs.at(-1);
       await prepareLanguage(tx);
       return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, run: latest && latest.status !== 'READY' ? runView(latest) : null };
+    });
+  }
+
+  private async unread(tx: Tx, access: Access): Promise<number> {
+    const r = await tx.aiConversation.aggregate({ where: { membershipId: access.membershipId, archivedAt: null }, _sum: { unreadCount: true } });
+    return r._sum.unreadCount ?? 0;
+  }
+
+  async unreadCount(access: Access) {
+    return this.db.run(access, async (tx) => ({ unread: await this.unread(tx, access) }));
+  }
+
+  /** Sohbeti (verilmezse kişinin bütün sohbetlerini) okundu sayar. Dönen: okunmamış yanıtı olan sohbet sayısı. */
+  private async seen(tx: Tx, access: Access, id?: string): Promise<number> {
+    const { count } = await tx.aiConversation.updateMany({ where: { membershipId: access.membershipId, unreadCount: { gt: 0 }, ...(id ? { id } : {}) }, data: { unreadCount: 0 } });
+    return count;
+  }
+
+  async markRead(access: Access, id?: string) {
+    return this.db.run(access, async (tx) => {
+      if (id) await this.ownConversation(tx, access, id);
+      const updated = await this.seen(tx, access, id);
+      return { updated, unread: await this.unread(tx, access) };
     });
   }
 
@@ -830,7 +859,7 @@ export class AiService {
     const { spent } = await this.writeAnswer(tx, access, conversationId, questionId, reply, at, id);
     await tx.aiConversation.update({
       where: { id: conversationId },
-      data: { messageCount: { increment: 1 }, creditsUsed: { increment: spent }, lastMessageAt: at, ...(reply.model ? { model: reply.model } : {}) },
+      data: { messageCount: { increment: 1 }, unreadCount: { increment: 1 }, creditsUsed: { increment: spent }, lastMessageAt: at, ...(reply.model ? { model: reply.model } : {}) },
     });
     return spent;
   }

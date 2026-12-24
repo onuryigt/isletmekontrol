@@ -6650,6 +6650,8 @@ model AiConversation {
   archivedAt    DateTime? @map("archived_at")
   /// Seçilen düşünme derinliği: low, medium, high. Boş: seçilmedi.
   effort        String?  @db.VarChar(8)
+  /// Arka planda gelen, henüz görülmemiş yanıt sayısı; kişinin kendi sorusu sayılmaz.
+  unreadCount   Int      @default(0) @map("unread_count")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
