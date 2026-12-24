@@ -1,7 +1,8 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type SalePackage, writeCachedPackage } from '../../../lib/posTerminal';
+import type { SalePackage } from '../../../lib/pos';
+import { writeCachedPackage } from '../../../lib/posTerminal';
 import { deviceLock, OfflineRuntime } from './runtime';
 
 const session = (id: string, token: string) => ({ sessionToken: token, expiresAt: new Date(Date.now() + 3600_000).toISOString(), staff: { membershipId: id, name: id, initials: 'X' } });
