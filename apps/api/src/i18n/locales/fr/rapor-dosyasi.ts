@@ -43,5 +43,6 @@ const dict: Record<string, string> = {
   "Şube formatı: {liste}": "Format de succursale : {liste}",
   "Rapordan çıkarılan şubeler toplama girmez: {liste}": "Les succursales exclues du rapport ne sont pas dans le total : {liste}",
   "Şube sayfaları için şube sayısı ya da dönem çok büyük. Daha az şube ya da daha kısa dönem seçin.": "Trop de succursales ou de jours pour les feuilles par succursale. Choisissez moins de succursales ou une période plus courte.",
+  "Rapordan çıkarılan bir şubede {n} kişiden az personel var; gizlilik için bu seçimle dağılım gösterilmez.": "Une succursale exclue du rapport compte moins de {n} employés ; par confidentialité, la répartition n'est pas affichée avec cette sélection.",
 };
 export default dict;

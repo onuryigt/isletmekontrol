@@ -537,7 +537,7 @@ export class SalesDepthService {
     const model = await businessModelOf(ctx.tx, ctx.accountId);
     const thresholds = await loadThresholds(ctx.tx, ctx.accountId);
     return buildNetwork(slug, {
-      tx: ctx.tx, access: ctx.access, scope: ctx.scope, q: ctx.q, model, thresholds,
+      tx: ctx.tx, access: ctx.access, scope: ctx.scope, dropped: ctx.allBranches.filter((b) => !ctx.scope.branchIds.includes(b.id)), q: ctx.q, model, thresholds,
       range: async (maxDays, money = true) => (money ? this.range(ctx, maxDays) : this.bounds(ctx, maxDays)),
       comparable: (previous) => this.comparable(ctx, previous),
       get unit() {
@@ -628,7 +628,7 @@ export class SalesDepthService {
    * seçimi yanlışsa kaydedilirken 400/404 döner, gece gönderilirken değil.
    */
   async checkFilters(access: Access, slug: string, q: DepthQueryDto): Promise<void> {
-    if (!q.regions && !q.formats && !q.columns) return;
+    if (!q.regions && !q.formats && !q.excludeBranches && !q.columns) return;
     const entry = this.entry(slug);
     const keys = columnKeys(q.columns);
     await this.db.run(access, async (tx) => {

@@ -43,5 +43,6 @@ const dict: Record<string, string> = {
   "Şube formatı: {liste}": "Формат филиала: {liste}",
   "Rapordan çıkarılan şubeler toplama girmez: {liste}": "Исключённые из отчёта филиалы не входят в итог: {liste}",
   "Şube sayfaları için şube sayısı ya da dönem çok büyük. Daha az şube ya da daha kısa dönem seçin.": "Слишком много филиалов или дней для листов по филиалам. Выберите меньше филиалов или более короткий период.",
+  "Rapordan çıkarılan bir şubede {n} kişiden az personel var; gizlilik için bu seçimle dağılım gösterilmez.": "В исключённом из отчёта филиале меньше {n} сотрудников; из соображений конфиденциальности распределение с этим выбором не показывается.",
 };
 export default dict;

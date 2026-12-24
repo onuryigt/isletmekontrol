@@ -46,7 +46,7 @@ Seçenekler `GET /sales-reports/options` yanıtına eklendi. Yalnız kişinin g�
 
 - Döneme göre çıkan sütunlar (KDV oranı, platform, gün) seçilip o dönemde yoksa hata olmaz; yazılmadığı dosyanın altında belirtilir. Rapora ait olmayan anahtar `400` alır.
 - `staff-matrix` sütunları (`c_0`, `c_1`...) sıra numarasıdır, dönem değişince başka kategoriyi gösterebilir. Bu raporda sütun seçimi aboneliğe kaydettirilmemelidir.
-- PDF en çok 2.000 satır ve 20.000 hücredir. Geniş tabloda sığmayan sütunlar, ilk sütun ve satır numarası yinelenerek alttaki tabloya geçer.
+- PDF en çok 2.000 satır ve 20.000 hücredir; sütuna sığmayan uzun metin `…` ile kısalır, tamamı CSV ve Excel'dedir. Geniş tabloda sığmayan sütunlar, ilk sütun ve satır numarası yinelenerek alttaki tabloya geçer.
 
 Aynı seçimler `POST /report-files` (`format`, `params`) ve abonelikte `report.format` ile `report.params` içinde de geçer. Bölge ve sütun orada kaydedilirken sınanır. `GET /report-files/catalog` satırında `exportFormats`, `GET /report-subscriptions/catalog` yanıtında `reportFormats` gelir.
 
@@ -60,12 +60,13 @@ Aynı seçimler `POST /report-files` (`format`, `params`) ve abonelikte `report.
 | Kişinin göremediği şube `excludeBranches` içinde | Yok sayılır, `excluded` listesine yazılmaz |
 | Bilinmeyen sütun | `400`, `Bilinmeyen sütun: yok` |
 | Seçilen sütunların hiçbiri o dönemde yok | `400` |
+| `staff-demographics` raporunda çıkarılan şubede 3 kişiden az personel var | `400`; o kişiler farktan okunmasın diye dağılım gösterilmez |
 | Rapor PDF için uzun | `400`; ileti CSV ya da Excel önerir |
 | Şube sayfaları çok büyük (şube × gün 50.000'i aşar) | `400` |
 
 ## Kampanyalar raporu
 
-`GET /sales-reports/campaigns?from=2026-12-01&to=2026-12-07`. Kataloğa yeni satır olarak gelir; ekran genel tabloyla kendiliğinden gösterir. Ekran sözlüğüne eklenecekler (Türkçe gelir): "Kampanyalar" başlığı, sütun adları (`columns[].label`) ve iki açıklama (`notes`).
+`GET /sales-reports/campaigns?from=2026-12-01&to=2026-12-07`. Kataloğa yeni satır olarak gelir; ekran genel tabloyla kendiliğinden gösterir. Ekran sözlüğüne eklenecekler (Türkçe gelir): "Kampanyalar" başlığı, sütun adları (`columns[].label`) ve açıklamalar (`notes`; üçüncüsü yalnız 300 kampanyayı aşan hesapta çıkar).
 
 ```json
 {
@@ -82,4 +83,6 @@ Aynı seçimler `POST /report-files` (`format`, `params`) ve abonelikte `report.
 - `quantity` ve `revenue` kampanyanın kapsamındaki ürünlerin, kampanyanın şube ve satış türündeki bütün satışlarıdır (iade düşülmüş). `receipts`, `items`, `discount` yalnız kampanyanın uygulandığı fişlerdir.
 - Dönem, seçilen aralığın kampanyanın sürdüğü günleridir. Önceki dönem hemen öncesindeki aynı sayıda gündür.
 - Karşılaştırılamıyorsa `prev*`, `*Diff`, `*Change` `null` gelir ve `compare` nedeni yazar ("Karşılaştırılamıyor: ..."). Boş değer sıfır gibi gösterilmez. Önceki değer sıfırsa yalnız `*Change` `null` olur.
+- En çok indirim veren 300 kampanya gelir; kesilirse `notes` içinde yazar, `totals` hepsini sayar.
+- Süren gün de döneme girer: bugünü kapsayan aralıkta eksik gün, önceki dönemin tam günüyle karşılaşır.
 - `compare` yanıtta da dosyada da istek dilinde gelir, olduğu gibi gösterilir.

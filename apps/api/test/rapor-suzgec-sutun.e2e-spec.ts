@@ -135,7 +135,7 @@ describe('satış raporu: şube süzgeci, sütun, PDF, kampanya kıyası', () =>
 
     it('her raporda tek şubelik bölge, o şubeyi seçmekle aynı sonucu verir', async () => {
       const slugs = (await api(A).get('/sales-reports').expect(200)).body as { slug: string; exportFormats: string[] }[];
-            let checked = 0;
+      let checked = 0;
       for (const { slug, exportFormats } of slugs) {
         expect(exportFormats).toEqual(['csv', 'xlsx', 'pdf']);
         const by = await api(A).get(`/sales-reports/${slug}`).query({ ...range, regions: anadolu });
@@ -171,6 +171,24 @@ describe('satış raporu: şube süzgeci, sütun, PDF, kampanya kıyası', () =>
       const m = (await api(mgr).get('/sales-reports/options').query(range).expect(200)).body;
       expect([m.regions.map((r: any) => r.value), m.branches.map((b: any) => b.value)]).toEqual([[anadolu, marmara], [kadikoy]]);
     });
+  });
+
+  it('personel dağılımı süzülen şubelere bağlı kişileri sayar; küçük şubeyi çıkarmak o kişileri ele vermez', async () => {
+    const roles = (await api(A).get('/roles').expect(200)).body;
+    const role = roles.find((r: any) => r.name === 'Şube Müdürü').id;
+    const join = async (unit: object) => {
+      const inv = await api(A).post('/invitations').send({ email: uniqueEmail('dagilim'), roleId: role, units: [unit] }).expect(201);
+      await request(app.getHttpServer()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Kişi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200);
+    };
+    for (let i = 0; i < 3; i += 1) await join({ branchId: izmir });
+    await join({ businessId: A.businessId });
+    const total = async (q: object) => (await report('staff-demographics', q)).cards.find((c: any) => c.key === 'total').value;
+    expect(await total({ branchId: izmir })).toBe(3);
+    expect(await total({ regions: ege })).toBe(3);
+    expect(await total({ formats: avm })).toBe(4);
+    // Kadıköy'de tek kişi var: onsuz dağılım, tam dağılımla farkından okunurdu.
+    expect((await api(A).get('/sales-reports/staff-demographics').query({ ...range, excludeBranches: kadikoy }).expect(400)).body.message).toContain('gizlilik');
+    expect(await total({ formats: avm, excludeBranches: A.branchId })).toBe(4);
   });
 
   describe('sütun ve dosya', () => {
@@ -288,6 +306,8 @@ describe('satış raporu: şube süzgeci, sütun, PDF, kampanya kıyası', () =>
       await api(A).post('/report-subscriptions').send(body({ columns: 'net,yok' })).expect(400);
       await api(A).post('/report-subscriptions').send(body({ regions: foreignRegion })).expect(404);
       await api(A).post('/report-subscriptions').send(body({}, 'docx')).expect(400);
+      // Bütün şubeleri çıkaran seçim her gece boşa çalışmasın.
+      await api(A).post('/report-subscriptions').send(body({ excludeBranches: [A.branchId, kadikoy, izmir].join(',') })).expect(400);
       await api(A).delete(`/report-subscriptions/${s.id}`).expect(204);
     });
   });
@@ -377,6 +397,56 @@ describe('satış raporu: şube süzgeci, sütun, PDF, kampanya kıyası', () =>
       const gone = (await campaigns()).rows.find((x: any) => x.name === 'Ayran günü');
       expect(gone).toMatchObject({ receipts: 1, discount: 400, quantity: null, compare: expect.stringContaining('silinmiş') });
       expect((await as(app, B.token, B.accountId).get('/sales-reports/campaigns').query(range).expect(200)).body.rows).toEqual([]);
+    });
+
+    it('çakışan kampanyalar kendi günü, şubesi, satış türü ve ürünleriyle ayrı ayrı toplanır; iade düşer', async () => {
+      const F = await signup(app, 'Çakışan Büfe');
+      const f = as(app, F.token, F.accountId);
+      await f.put('/modules/POS').send({ enabled: true }).expect(200);
+      const other = (await f.post('/branches').send({ businessId: F.businessId, name: 'İkinci' }).expect(201)).body.id;
+      const src = (await f.post('/sales-sources').send({ businessId: F.businessId, name: 'Kasa', kind: 'API' }).expect(201)).body.id;
+      const items: Record<string, string> = {};
+      for (const name of ['Çay', 'Simit']) items[name] = (await f.post('/pos/menu/items').send({ businessId: F.businessId, name, price: 1000, taxRateBp: 1000 }).expect(201)).body.id;
+      const key = Object.fromEntries((await db.query('SELECT name, product_key FROM pos_menu_items WHERE account_id = $1', [F.accountId])).rows.map((r) => [r.name, r.product_key]));
+      const sales: { day: number; branch: string; type: string; order: string; product: string; qty: number }[] = [];
+      const put = async (day: number, branch: string, product: string, qty: number, order = 'DINE_IN', type = 'SALE') => {
+        const id = randomUUID();
+        await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, type, total, order_type, updated_at) VALUES ($1::uuid, $2, $3, $4, $5, $1::text, ($6::date + time '10:00')::timestamp, $7::"SaleType", $8, $9, now())`,
+          [id, F.accountId, F.businessId, branch, src, dayOf(day), type, qty * 1000, order]);
+        await db.query(`INSERT INTO sale_items (id, account_id, sale_id, name, product_key, quantity, unit_price, total) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 1000, $6)`, [F.accountId, id, product, key[product], qty, qty * 1000]);
+        sales.push({ day, branch, type, order, product, qty });
+      };
+      for (const branch of [F.branchId, other]) await put(-20, branch, 'Çay', 1);
+      for (let d = -8; d <= 0; d += 1)
+        for (const branch of [F.branchId, other]) {
+          await put(d, branch, 'Çay', 10 + d, d % 2 ? 'TAKEAWAY' : 'DINE_IN');
+          await put(d, branch, 'Simit', 2);
+        }
+      await put(-1, F.branchId, 'Çay', 3, 'TAKEAWAY', 'RETURN');
+      await put(-5, other, 'Simit', 1, 'DINE_IN', 'RETURN');
+      const plans = [
+        { name: 'Hepsi', days: 4, products: ['Çay', 'Simit'], branches: [F.branchId, other], types: [] as string[] },
+        { name: 'Gel al çay', days: 4, products: ['Çay'], branches: [F.branchId, other], types: ['TAKEAWAY'] },
+        { name: 'İkinci simit', days: 2, products: ['Simit'], branches: [other], types: [] },
+        { name: 'Üç gün ikisi', days: 3, products: ['Çay', 'Simit'], branches: [F.branchId], types: ['DINE_IN'] },
+      ];
+      for (const [n, p] of plans.entries())
+        await db.query(`INSERT INTO pos_promotions (id, account_id, business_id, name, effect_type, item_ids, branch_ids, order_types, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 'PERCENT', $4::uuid[], $5::uuid[], $6::text[], $7::timestamp, now())`,
+          [F.accountId, F.businessId, p.name, n === 0 ? [] : p.products.map((x) => items[x]), p.branches.length === 2 ? [] : p.branches, p.types, `${dayOf(1 - p.days)} 09:00`]);
+      const rows = (await f.get('/sales-reports/campaigns').query({ from: dayOf(-6), to: dayOf(0) }).expect(200)).body.rows as any[];
+      for (const p of plans) {
+        const sum = (from: number, to: number) => sales.filter((s) => s.day >= from && s.day <= to && p.products.includes(s.product) && p.branches.includes(s.branch) && (!p.types.length || p.types.includes(s.order))).reduce((a, s) => a + (s.type === 'RETURN' ? -s.qty : s.qty), 0);
+        const now = sum(1 - p.days, 0);
+        const prev = sum(1 - 2 * p.days, -p.days);
+        expect(now).toBeGreaterThan(0);
+        expect(rows.find((r) => r.name === p.name)).toMatchObject({ quantity: now, prevQuantity: prev, quantityDiff: now - prev, revenue: now * 1000, prevRevenue: prev * 1000 });
+      }
+
+      // 300'den çok kampanya sessizce kesilmez.
+      await db.query(`INSERT INTO pos_promotions (id, account_id, business_id, name, effect_type, created_at, updated_at) SELECT gen_random_uuid(), $1, $2, 'Kupon ' || g, 'PERCENT', now() - interval '1 day', now() FROM generate_series(1, 300) g`, [F.accountId, F.businessId]);
+      const many = (await f.get('/sales-reports/campaigns').query({ from: dayOf(-6), to: dayOf(0) }).expect(200)).body;
+      expect(many.rows).toHaveLength(300);
+      expect(many.notes.at(-1)).toContain('300 kampanya');
     });
   });
 });
