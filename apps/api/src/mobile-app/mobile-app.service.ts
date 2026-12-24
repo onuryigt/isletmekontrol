@@ -24,6 +24,7 @@ import { loadModuleState } from '../modules/module-state';
 import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender } from '../phone/sms';
 import { joinScope, joinToken } from '../pos/loyalty-join.controller';
+import { REFUND_LOCK_MS } from '../pos/refund-rule';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
@@ -672,8 +673,35 @@ export class MobileAppService {
     });
   }
 
-  /** İade (ödendiyse) ya da iptal. Sağlayıcı sahte: gerçek para hareketi yok. */
-  async closePayment(access: Access, businessId: string, id: string, action: 'REFUND' | 'CANCEL', reason: string) {
+  /** Ödemenin iadesini bu işleme ayırır: aynı anda gelen ikinci iade sağlayıcıya gitmeden reddedilir. */
+  async claimRefund(tx: Tx, id: string): Promise<Date> {
+    const now = new Date();
+    const lock = await tx.mobilePayment.updateMany({
+      where: { id, status: 'PAID', OR: [{ refundLockAt: null }, { refundLockAt: { lt: new Date(now.getTime() - REFUND_LOCK_MS) } }] },
+      data: { refundLockAt: now },
+    });
+    if (!lock.count) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_BUSY', message: 'Bu ödemede başka bir iade sürüyor; biraz sonra yeniden deneyin.' });
+    return now;
+  }
+
+  releaseRefund(access: Access, id: string, held: Date) {
+    return this.db.run(access, (tx) => tx.mobilePayment.updateMany({ where: { id, refundLockAt: held }, data: { refundLockAt: null } })).catch(() => undefined);
+  }
+
+  /**
+   * İade (ödendiyse) ya da iptal. Sağlayıcı sahte: gerçek para hareketi yok.
+   * `held`: iadenin kilidi (`claimRefund`); iade bitince ya da düşünce bırakılır.
+   */
+  async closePayment(access: Access, businessId: string, id: string, action: 'REFUND' | 'CANCEL', reason: string, held: Date | null = null) {
+    try {
+      return await this.closeHeld(access, businessId, id, action, reason, held);
+    } catch (e) {
+      if (held) await this.releaseRefund(access, id, held);
+      throw e;
+    }
+  }
+
+  private async closeHeld(access: Access, businessId: string, id: string, action: 'REFUND' | 'CANCEL', reason: string, held: Date | null) {
     requireMobilePay(this.pay);
     const row = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
@@ -681,8 +709,8 @@ export class MobileAppService {
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.pay, p.provider);
       if (p.status !== 'PAID') throw new ConflictException('Yalnız alınmış ödeme iade ya da iptal edilir.');
-      // k4-sadakat 6: süren kısmi iade bitmeden kapatılmaz.
-      if (p.refundLockAt && Date.now() - p.refundLockAt.getTime() < 2 * 60_000) throw new ConflictException('Bu ödemede kısmi iade sürüyor; biraz sonra yeniden deneyin.');
+      // Kilit başka bir iadedeyse (süren kısmi iade dahil) sağlayıcıya gidilmez.
+      if (!held || p.refundLockAt?.getTime() !== held.getTime()) throw new ConflictException('Bu ödemede kısmi iade sürüyor; biraz sonra yeniden deneyin.');
       return p;
     });
     // k4-sadakat 6: daha önce kısmen iade edildiyse yalnız kalan iade edilir.
@@ -690,7 +718,7 @@ export class MobileAppService {
     if (!r.ok) throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? tmsg('İade yapılamadı.') });
     return this.db.run(access, async (tx) => {
       const name = await actorName(tx, access);
-      const u = await tx.mobilePayment.updateMany({ where: { id, status: 'PAID', refundedAmount: row.refundedAmount }, data: { refundedAmount: row.amount, status: action === 'REFUND' ? 'REFUNDED' : 'CANCELLED', closedAt: new Date(), closedByName: name, closeReason: reason.trim().slice(0, 200) } });
+      const u = await tx.mobilePayment.updateMany({ where: { id, status: 'PAID', refundedAmount: row.refundedAmount }, data: { refundLockAt: null, refundedAmount: row.amount, status: action === 'REFUND' ? 'REFUNDED' : 'CANCELLED', closedAt: new Date(), closedByName: name, closeReason: reason.trim().slice(0, 200) } });
       if (!u.count) throw new ConflictException('Ödeme bu arada değişti.');
       await audit(tx, access, { action: action === 'REFUND' ? 'mobile.payment_refunded' : 'mobile.payment_cancelled', entityType: 'MOBILE_PAYMENT', entityId: id, meta: { amount: row.amount, refunded: row.amount - row.refundedAmount } });
       return tx.mobilePayment.findUnique({ where: { id } });

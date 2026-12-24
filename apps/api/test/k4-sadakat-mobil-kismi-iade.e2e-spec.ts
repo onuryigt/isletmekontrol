@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import request from 'supertest';
+import { MOBILE_PAY_PROVIDER, type MobilePayProvider } from '../src/mobile-app/mobile-pay';
 import { defaults } from '../src/pos/delivery/settings';
 import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 import { kitchenApp } from './pos6-kit';
@@ -216,6 +217,55 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
     await a.api.put('/pos/ops/rules').send({ ...q(), rules: [{ action: 'REFUND', enabled: false, threshold: 0 }] }).expect(200);
     const free = await tablePaid(2);
     await panel.post(refunds(free.paymentId)).send({ ...q(), lines: [{ lineId: (await read(free.ticketId)).lines[0].id, quantity: 2 }], reason: 'Soğuk geldi' }).expect(200);
+  });
+
+  describe('aynı anda gelen iadeler', () => {
+    let panel: DeliveryKit['api'];
+    let refund: jest.SpyInstance;
+    const close = (id: string) => panel.post(`/mobile-admin/payments/${id}/close`).send({ ...q(), action: 'REFUND', reason: 'Panelden iade' });
+    /** 100 liralık uygulama ödemesi olan yeniden açılmış adisyon. */
+    const reopened = async () => {
+      const p = await tablePaid(1);
+      const b = (await a.t.get(`/pos/tickets/${p.ticketId}`).expect(200)).body;
+      await a.t.post(`/pos/tickets/${p.ticketId}/commands`).send({ clientOpId: randomUUID(), version: (b.ticket ?? b).version, type: 'REOPEN', reason: 'Ürün eklenecek' }).expect(200);
+      return p;
+    };
+    beforeAll(async () => {
+      await a.api.put('/pos/ops/rules').send({ ...q(), rules: [{ action: 'REFUND', enabled: true, threshold: 15_000 }], refundSecondApproval: true }).expect(200);
+      panel = a.kit.api(await a.kit.invite('İşletme Yöneticisi', [{ businessId: a.businessId }], 'Eşzamanlı Yönetici'));
+    });
+    beforeEach(() => {
+      refund = jest.spyOn(app.get<MobilePayProvider>(MOBILE_PAY_PROVIDER), 'refund').mockImplementation(() => new Promise((ok) => setTimeout(() => ok({ ok: true }), 300)));
+    });
+    afterEach(() => refund.mockRestore());
+
+    it('tam iade iki kez istenirse sağlayıcıya bir kez gider', async () => {
+      const { paymentId } = await reopened();
+      const twice = await Promise.all([close(paymentId), close(paymentId)]);
+      expect(refund).toHaveBeenCalledTimes(1);
+      expect(twice.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(await payment(paymentId)).toMatchObject({ status: 'REFUNDED', refunded_amount: 10_000, refund_lock_at: null });
+    });
+
+    it('aynı satışın iki uygulama ödemesi ikinci onay sınırını birlikte aşamaz', async () => {
+      const { paymentId } = await reopened();
+      // İkinci ödeme adisyona henüz işlenmemiş: her biri sınırın altında, ikisi birlikte üstünde.
+      const other = (await db.query(`INSERT INTO mobile_payments (id, account_id, business_id, member_id, amount, provider, status, ticket_id, post_error)
+        SELECT gen_random_uuid(), account_id, business_id, member_id, amount, provider, 'PAID', ticket_id, 'Deneme' FROM mobile_payments WHERE id = $1 RETURNING id`, [paymentId])).rows[0].id as string;
+      const both = await Promise.all([close(paymentId), close(other)]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 403]);
+      expect(both.find((r) => r.status === 403)!.body).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 10_000 });
+      expect(refund).toHaveBeenCalledTimes(1);
+    });
+
+    it('sağlayıcı reddederse kilit bırakılır, iade sayılmaz ve yeniden denenir', async () => {
+      const { paymentId } = await reopened();
+      refund.mockResolvedValueOnce({ ok: false, error: 'Deneme reddi' });
+      expect((await close(paymentId).expect(409)).body.code).toBe('REFUND_FAILED');
+      expect(await payment(paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 0, refund_lock_at: null });
+      await close(paymentId).expect(200);
+      expect(await payment(paymentId)).toMatchObject({ status: 'REFUNDED', refunded_amount: 10_000, refund_lock_at: null });
+    });
   });
 
   it('kasası sayılmış uygulama ödemesi açık adisyonda iade edilirken onay bir kez istenir, tutar bir kez sayılır', async () => {

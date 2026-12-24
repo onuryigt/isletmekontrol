@@ -94,8 +94,6 @@ export interface AfterOps {
 }
 export const emptyAfter = (): AfterOps => ({ charges: [], voids: [], refunds: [] });
 
-export interface RefundGated { approvalId: string | null }
-
 export interface PayEnv extends OpsEnv {
   role: TerminalRole;
   terminal: CardTerminal;
@@ -104,8 +102,6 @@ export interface PayEnv extends OpsEnv {
   after: AfterOps;
   /** Ayrı işlemde doğrulanan personel PIN'i ya da sadakat kodu. */
   proof?: PaymentProof;
-  /** Uygulama ödemesinin iadesi için siliniyor ya da iade ediliyor: iade kapısından geçti (varsa onayıyla), tutarı uygulama iadelerinde sayılır. */
-  refundGated?: RefundGated | null;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -687,7 +683,7 @@ async function paymentVoid(env: PayEnv) {
   if (p.status !== 'SUCCESS') throw bad('POS_PAYMENT_STATE', p.status === 'PENDING' ? tmsg('Bekleyen ödeme silinmez; iptal edin.') : tmsg('Bu ödeme zaten geçersiz.'));
   const r = await takeReason(env, 'PAYMENT_VOID');
   // Yeniden açma onay istemez; para burada, ödeme silinince çıkar ve bir kez sorulur.
-  const out = !env.refundGated && paidOut(p, env.t, now);
+  const out = !env.appRefund && paidOut(p, env.t, now);
   const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, paidOut: out, tip: p.tip, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
   const device = TERMINAL_SOURCES.includes(p.source);
   if (device && !env.terminal.available) {
@@ -786,9 +782,9 @@ async function paymentReturn(env: PayEnv) {
     throw conflict('POS_REFUND_TERMINAL_UNAVAILABLE', tmsg('Cihazdan alınan ödeme iade edilmeden önce ödeme cihazı bağlanmalı.'));
   }
   const r = await takeReason(env, 'REFUND');
-  const approvalId = env.refundGated ? env.refundGated.approvalId
+  const approvalId = env.appRefund ? env.appRefund.approvalId ?? null
     : await gate(env, { action: 'REFUND', amount: p.amount, notCollected: NOT_COLLECTED.includes(p.kind), summary: `Ödeme iadesi #${t.number}: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
-  const info = { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, ...(p.tip ? { tip: p.tip } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(env.refundGated ? { appRefund: true } : {}) };
+  const info = { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, ...(p.tip ? { tip: p.tip } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(env.appRefund ? { appRefund: true } : {}) };
   env.event.amount = p.amount;
   // Ödenmez, sadakat ve personel puanında kasaya para girmedi: yalnız hareketi geri alınır.
   if (!money) {

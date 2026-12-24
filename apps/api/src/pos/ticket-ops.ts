@@ -77,6 +77,13 @@ export interface OpsHost {
   lockedError(t: TicketRowLike, held: NonNullable<ReturnType<typeof lockOf>>): Error;
 }
 
+/**
+ * Uygulama ödemesinin iadesi için gelen komut. Ödeme silinirken ya da iade edilirken iade kapısından
+ * önceden geçmiştir (varsa onayı `approvalId`), tutarı uygulama iadelerinde sayılır. Kapalı adisyonun
+ * iadesini komut kendi tartar.
+ */
+export interface AppRefund { paymentId: string; approvalId?: string | null }
+
 export interface OpsEnv {
   tx: Tx;
   ctx: StaffCtx;
@@ -91,6 +98,7 @@ export interface OpsEnv {
   approver: (MemberAccess & { request?: { id: string; action: string; amount: number; via: string; requestedAt: Date; decidedAt: Date } }) | null;
   /** Olay kaydının parasal etkisi ve onay kaydı. */
   event: { amount: number | null; approvalId: string | null };
+  appRefund?: AppRefund | null;
   host: OpsHost;
 }
 
@@ -308,7 +316,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   // Para parçalara bölünerek eşiğin altında çıkarılmasın: iade ve silinen ödeme birlikte sayılır.
   if ((isRefund && !i.notCollected && rule?.enabled) || payoutRule?.enabled) {
     const today = startOfDay(ctx.timezone, env.now);
-    refundedToday = await refundedSince(tx, env.t.id, today);
+    refundedToday = await refundedSince(tx, env.t.id, today, env.appRefund?.paymentId);
     if (second?.paymentVoidApproval) voidedToday = await voidedSince(tx, env.t.id, today);
   }
   const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule, tip: i.tip });
@@ -398,12 +406,12 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
  * ödeme adisyonda PAYMENT_RETURN ile iade edilecek; o komutun yetkisi de burada
  * bir kez tartılır, komut yeniden sormaz.
  */
-export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string; amount: number; approver: MemberAccess | null; requestedAt?: string; returned?: boolean }): Promise<string | null> {
+export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string; paymentId: string; amount: number; approver: MemberAccess | null; requestedAt?: string; returned?: boolean }): Promise<string | null> {
   // Aynı satışın eşzamanlı iadeleri birbirinin toplamını görsün.
   await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${i.ticketId}::uuid FOR UPDATE`;
   const t = await tx.posTicket.findUniqueOrThrow({ where: { id: i.ticketId } });
   const dto = { type: 'REFUND', approval: { requestedAt: i.requestedAt } } as unknown as TicketCommandDto;
-  const env = { tx, ctx, t, dto, now: new Date(), live: [], approver: i.approver, event: { amount: null, approvalId: null } } as unknown as OpsEnv;
+  const env = { tx, ctx, t, dto, now: new Date(), live: [], approver: i.approver, event: { amount: null, approvalId: null }, appRefund: { paymentId: i.paymentId } } as unknown as OpsEnv;
   return gate(env, { action: 'REFUND', amount: i.amount, ruleOnly: !i.returned, summary: `Uygulama ödemesi iadesi #${t.number} ${tl(i.amount)}` });
 }
 

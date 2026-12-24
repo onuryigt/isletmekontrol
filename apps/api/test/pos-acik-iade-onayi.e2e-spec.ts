@@ -151,4 +151,51 @@ describe('açık adisyon iadesinde ikinci onay', () => {
     expect((await back(t, 1)).ticket.paidTotal).toBe(0);
     expect(await approvals(t.id)).toEqual([]);
   });
+
+  it('onaylı iade aynı kimlikle ya da aynı anda yinelenince para ve onay bir kez yazılır; aynı anda iki parça sınırı aşamaz', async () => {
+    const first = await k.open();
+    const big = await partly([60_000]);
+    const split = await partly([30_000, 30_000]);
+    await recount(first.id);
+    const send = (t: any, n: number, extra: object = {}) => k.M().post(`/pos/tickets/${t.id}/commands`).send({ ...body(t, n), clientOpId: randomUUID(), version: t.version, ...extra });
+    const docs = async (id: string) => (await k.db.query(`SELECT amount FROM pos_refunds WHERE ticket_id = $1`, [id])).rows.map((r) => r.amount);
+
+    const t = await get(big.id);
+    const same = { clientOpId: randomUUID(), ...byBoss() };
+    // Onaysız reddedilen deneme aynı kimlikle onaylı gönderilebilir; yanıtı kaybolan tekrar yeni iade açmaz.
+    await send(t, 0, { clientOpId: same.clientOpId }).expect(403);
+    expect((await Promise.all([send(t, 0, same), send(t, 0, same)])).map((r) => r.status)).toEqual([200, 200]);
+    await send(t, 0, same).expect(200);
+    expect(await docs(t.id)).toEqual([60_000]);
+    expect(await approvals(t.id)).toHaveLength(1);
+    expect((await get(t.id)).paidTotal).toBe(0);
+
+    const s = await get(split.id);
+    expect((await Promise.all([send(s, 0), send(s, 1)])).map((r) => r.status).sort()).toEqual([200, 409]);
+    const left = (await get(s.id)).payments.findIndex((p: any) => p.status === 'SUCCESS');
+    // Uzun yoldan da geçilmez: kapat, yeniden aç, sonra iade et.
+    let r = await k.pay(await get(s.id), k.methods.cash);
+    expect(r.status).toBe('PAID');
+    r = (await k.kit.cmd(k.M(), r, { type: 'REOPEN', reason: 'Yanlış kapatıldı' })).ticket;
+    expect((await back(r, left, 403)).details.join(' ')).toMatch(/600,00 ₺/);
+    // Dün yapılan iade bugünün toplamına girmez.
+    await k.db.query('SET session_replication_role = replica');
+    await k.db.query(`UPDATE pos_refunds SET created_at = created_at - interval '1 day' WHERE ticket_id = $1`, [s.id]);
+    await k.db.query('SET session_replication_role = DEFAULT');
+    await back(await get(s.id), left);
+    expect(await docs(s.id)).toEqual([30_000, 30_000]);
+  });
+
+  it('cihaz yanıtı beklenen iade toplamda sayılır; yanıt gelmeden başka ödeme iade edilmez ve silinmez', async () => {
+    const first = await k.open();
+    const b = await partly([30_000, 30_000], k.methods.card);
+    await recount(first.id);
+    k.fake.queue('TIMEOUT');
+    expect((await back(await get(b.id), 0, 409)).code).toBe('POS_REFUND_PENDING');
+    k.fake.reset();
+    const t = await get(b.id);
+    expect((await back(t, 1, 409, byBoss())).code).toBe('POS_REFUND_PENDING');
+    expect((await k.kit.cmd(k.M(), t, { type: 'PAYMENT_VOID', paymentId: t.payments[1].id, reason: 'Yanlış tutar' }, 409)).code).toBe('POS_REFUND_PENDING');
+    expect((await get(b.id)).payments.map((p: any) => p.status)).toEqual(['SUCCESS', 'SUCCESS']);
+  });
 });
