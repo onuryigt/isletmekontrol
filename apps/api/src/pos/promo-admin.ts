@@ -52,9 +52,13 @@ export function promoData(dto: PromotionDto, timezone: string) {
   // ---- POS-4b ----
   const applyMode = dto.applyMode ?? 'AUTO';
   const code = dto.couponCode?.trim() || null;
-  if (applyMode === 'COUPON' && !code) throw invalid(tmsg('Kupon kodunu girin.'));
+  const couponKind = applyMode === 'COUPON' ? (dto.couponKind ?? 'SHARED') : 'SHARED';
+  if (couponKind === 'SINGLE' && code) throw invalid(tmsg('Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.'));
+  if (applyMode === 'COUPON' && couponKind === 'SHARED' && !code) throw invalid(tmsg('Kupon kodunu girin.'));
   if (applyMode !== 'COUPON' && code) throw invalid(tmsg('Kupon kodu yalnız kuponlu promosyonda girilir.'));
   if (code && !COUPON.test(code)) throw invalid(tmsg('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
+  if (dto.effectType === 'FREE_ITEM' && applyMode !== 'COUPON') throw invalid(tmsg('Ücretsiz ürün yalnız kupon koduyla verilir.'));
+  if (dto.effectType === 'FREE_ITEM' && !dto.itemIds?.length && !dto.categoryIds?.length) throw invalid(tmsg('Ücretsiz verilecek ürünü seçin.'));
   if (dto.customerLimitDays ? !dto.customerLimit : (dto.customerLimit ?? 1) > 1) throw invalid(tmsg('Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.'));
   const conditions = dto.conditions ?? [];
   if (dto.effectType === 'CONDITIONS' && !conditions.length) throw invalid(tmsg('Kampanyaya en az bir koşul ekleyin.'));
@@ -90,12 +94,13 @@ export function promoData(dto: PromotionDto, timezone: string) {
     dailyStart: schedule.length ? null : (dto.dailyStart ?? null),
     dailyEnd: schedule.length ? null : (dto.dailyEnd ?? null),
     effectType: dto.effectType,
-    effectValue: dto.effectType === 'BUY_X_PAY_Y' || dto.effectType === 'CONDITIONS' ? 0 : value,
+    effectValue: dto.effectType === 'BUY_X_PAY_Y' || dto.effectType === 'CONDITIONS' || dto.effectType === 'FREE_ITEM' ? 0 : value,
     buyQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.buyQty! : null,
     payQty: dto.effectType === 'BUY_X_PAY_Y' ? dto.payQty! : null,
     scope: dto.scope ?? 'LINE',
     applyMode,
-    couponCode: applyMode === 'COUPON' ? code!.toUpperCase() : null,
+    couponCode: applyMode === 'COUPON' ? code?.toUpperCase() ?? null : null,
+    couponKind,
     usageLimit: dto.usageLimit ?? null,
     customerLimit: dto.customerLimit ?? null,
     customerLimitDays: dto.customerLimitDays ?? null,

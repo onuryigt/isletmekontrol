@@ -35,6 +35,7 @@ import { PosDailyLimitsService } from './daily-limits.service';
 import { PosReceiptsService } from './receipts.service';
 import { PosApprovalsService } from './ops-approvals.service';
 import { PosPromoAdminController, PosPromoTerminalController } from './promo.controller';
+import { PosCouponCodesService } from './coupon-codes.service';
 import { PosPromoService } from './promo-admin';
 // POS-6 (docs/pos-6.md): her parça kendi dosyasında.
 import { KITCHEN_CONTROLLERS, KITCHEN_PROVIDERS } from './kitchen/kitchen.parts';
@@ -64,7 +65,7 @@ import { PosOfflineController } from './offline.controller';
 import { PosOfflineService } from './offline.service';
 
 export const POS_CONTROLLERS = [PlatformPosHealthController, DeliveryGrantController, PlatformDeliverySettingsController, PlatformAiController, ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, PlatformRolloutController, TerminalRolloutController, ReadinessController, OnboardingAiController, OnboardingApplyController, OnboardingLinkController, LegacyCustomersController, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController, PosOfflineController, PosComplaintsController];
-export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, MarketplaceClock, QrService, PosReceiptsService, PosDailyLimitsService, PosStockOutAdminService, PosCatalogD1bService, PosOptionRecipesService, PosPanelTicketsService, PosPaymentReportsService, PosOfflineService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
+export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, PosCouponCodesService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, MarketplaceClock, QrService, PosReceiptsService, PosDailyLimitsService, PosStockOutAdminService, PosCatalogD1bService, PosOptionRecipesService, PosPanelTicketsService, PosPaymentReportsService, PosOfflineService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
 
 // POS-5: cari hesap, sadakatle ödeme ve personel puanı (satış ekranı, personel telefonu, panel, raporlar).
 import { PosAccountsService } from './accounts.service';

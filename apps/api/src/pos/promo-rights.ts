@@ -30,7 +30,7 @@ export function holdsPromoRight(t: { status: string; channel: string | null; reo
 }
 
 /** Tam iade edilen adisyon hakkı bırakır: iadesiz kalan tahsilatı yoktur. */
-const HOLDS = Prisma.sql`(
+export const HOLDS = Prisma.sql`(
   (t.status = 'PAID' AND NOT (t.refunded_total > 0 AND NOT EXISTS (
     SELECT 1 FROM pos_ticket_payments y WHERE y.account_id = t.account_id AND y.ticket_id = t.id AND y.status = 'SUCCESS'
       AND y.kind NOT IN ('UNPAID', 'STAFF_POINTS') AND y.amount > y.refunded_amount)))
@@ -38,7 +38,7 @@ const HOLDS = Prisma.sql`(
     SELECT 1 FROM pos_ticket_payments y WHERE y.account_id = t.account_id AND y.ticket_id = t.id
       AND y.status IN ('SUCCESS', 'PENDING', 'PENDING_DEVICE_VOID') AND (t.reopened_at IS NULL OR y.created_at >= t.reopened_at)))))`;
 
-const applied = Prisma.sql`t.promo_notes @> jsonb_build_array(jsonb_build_object('promotionId', p.id::text, 'applied', true))`;
+export const applied = Prisma.sql`t.promo_notes @> jsonb_build_array(jsonb_build_object('promotionId', p.id::text, 'applied', true))`;
 const except = (ticketId?: string) => (ticketId ? Prisma.sql`AND t.id <> ${ticketId}::uuid` : Prisma.empty);
 
 /** Promosyon → hakkı tutan adisyon sayısı. */
@@ -90,10 +90,25 @@ export async function promoUsage(tx: Tx, businessId: string, rows: Limits[], o: 
 
 const appliedIds = (notes: unknown) => ((notes ?? []) as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId);
 
-/** Adisyonda uygulanmış, sınırı olan kampanyalar. */
+/** Adisyonda uygulanmış, hakkı sayılan kampanyalar: sınırlı ya da tek kullanımlık kodlu. */
 export async function limitedApplied(tx: Tx, businessId: string, notes: unknown): Promise<PosPromotion[]> {
   const ids = Array.isArray(notes) ? appliedIds(notes) : [];
-  return ids.length ? tx.posPromotion.findMany({ where: { businessId, id: { in: ids }, OR: [{ usageLimit: { not: null } }, { customerLimit: { not: null } }] } }) : [];
+  return ids.length ? tx.posPromotion.findMany({ where: { businessId, id: { in: ids }, OR: [{ usageLimit: { not: null } }, { customerLimit: { not: null } }, { couponKind: 'SINGLE' }] } }) : [];
+}
+
+/**
+ * Seçili tek kullanımlık kuponlardan kodu artık bu adisyonda olmayanlar: süresi
+ * dolan kodu başka adisyon almış ya da kod iptal edilmiştir. `lock`: kod,
+ * hakkı alacak işlemin sonuna dek el değiştirmez.
+ */
+export async function lostCoupons(tx: Tx, rows: Pick<PosPromotion, 'id' | 'applyMode' | 'couponKind'>[], ticketId: string | undefined, lock = false): Promise<string[]> {
+  const ids = rows.filter((p) => p.applyMode === 'COUPON' && p.couponKind === 'SINGLE').map((p) => p.id);
+  if (!ids.length) return [];
+  const held = ticketId ? await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT promotion_id::text AS id FROM pos_coupon_codes
+    WHERE ticket_id = ${ticketId}::uuid AND promotion_id = ANY(${ids}::uuid[]) AND cancelled_at IS NULL
+    ORDER BY id ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`) : [];
+  return ids.filter((id) => !held.some((h) => h.id === id));
 }
 
 /** Hak bu arada başka adisyona gitti: ödeme geri alınır, adisyon hakkı bitenler olmadan yeniden hesaplanır. */
@@ -108,7 +123,8 @@ export async function claimPromoRights(tx: Tx, t: { id: string; businessId: stri
   const rows = await limitedApplied(tx, t.businessId, t.promoNotes);
   if (!rows.length) return;
   const { usage, customerUsage } = await promoUsage(tx, t.businessId, rows, { customerRef: t.customerRef, ticketId: t.id, lock: true });
-  const lost = rows.filter((p) => (p.usageLimit != null && (usage.get(p.id) ?? 0) >= p.usageLimit)
+  const gone = await lostCoupons(tx, rows, t.id, true);
+  const lost = rows.filter((p) => gone.includes(p.id) || (p.usageLimit != null && (usage.get(p.id) ?? 0) >= p.usageLimit)
     || (p.customerLimit != null && (!t.customerRef || (customerUsage.get(p.id) ?? 0) >= p.customerLimit)));
   if (lost.length) throw new PromoRightLost(lost.map((p) => p.name));
 }

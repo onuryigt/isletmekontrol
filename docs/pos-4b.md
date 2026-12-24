@@ -121,10 +121,14 @@ Kod: `pos/promo-admin.ts`, `pos/promo-ops.ts`, `pos/promo.controller.ts`, `pos/p
 | `PATCH /pos/ops/promotions/:id` | `{active?, archived?}` |
 | `PUT /pos/ops/promotions/order` | öncelik sırası |
 | `POST /pos/ops/promotions/simulate` | örnek sepet |
+| `POST /pos/ops/promotions/:id/coupons` | `{requestId, count}`: kod partisi üretir |
+| `GET /pos/ops/promotions/:id/coupons?status=&from=&to=&ticket=&cashier=&batchId=&q=&page=` | kod listesi ve durum sayıları |
+| `GET …/:id/coupons/export?format=csv\|xlsx` | süzülen kodlar |
+| `POST …/:id/coupons/cancel` | `{ids}` ya da `{batchId}`: yalnız kullanılmamış kodlar |
 | `GET /pos/terminal/promotions?ticketId=` | elle kampanya listesi |
 | `APPLY_PROMOTION {promotionId \| couponCode}`, `REMOVE_PROMOTION {promotionId}` | elle kampanya ve kupon |
 
-Hata kodları: 400 `POS_PROMO_INVALID`, 400 `POS_COUPON_TAKEN`, 400 `POS_PROMO_ORDER_INVALID`, 400 `POS_SIMULATE_INVALID`, 400 `POS_COUPON_INVALID` (+ `reason`: `NOT_FOUND`, `CODE_REQUIRED`, `ARCHIVED`, `INACTIVE`, `EXPIRED`, `NOT_STARTED`, `WRONG_BRANCH`, `LIMIT_REACHED`), 400 `POS_PROMO_UNAVAILABLE` (aynı nedenler), `POS_PROMO_NOT_MANUAL`, `POS_PROMO_NOT_FOUND`, `POS_PROMO_ALREADY_SELECTED`, `POS_PROMO_NOT_SELECTED`.
+Hata kodları: 400 `POS_PROMO_INVALID`, 400 `POS_COUPON_TAKEN`, 400 `POS_PROMO_ORDER_INVALID`, 400 `POS_SIMULATE_INVALID`, 400 `POS_COUPON_INVALID` (+ `reason`: `NOT_FOUND`, `CODE_REQUIRED`, `ARCHIVED`, `INACTIVE`, `EXPIRED`, `NOT_STARTED`, `WRONG_BRANCH`, `LIMIT_REACHED`, `USED`, `RESERVED`, `CANCELLED`), 400 `POS_PROMO_UNAVAILABLE` (aynı nedenler), `POS_PROMO_NOT_MANUAL`, `POS_PROMO_NOT_FOUND`, `POS_PROMO_ALREADY_SELECTED`, `POS_PROMO_NOT_SELECTED`, 409 `POS_COUPON_OFFLINE`, 429 `POS_COUPON_LOCKED`, 400 `POS_COUPON_KIND`.
 
 ### Kullanım hakkı
 
@@ -135,6 +139,18 @@ Kod: `pos/promo-rights.ts`. Ayrı sayaç yoktur; hak, kampanyanın uygulandığ�
 - **Yarış:** ödeme ve kapanış, uygulanmış sınırlı kampanyaları sabit sırayla kilitler (`pg_advisory_xact_lock`) ve başka adisyonların hakkını yeniden sayar. Hak bittiyse ödeme geri alınır, adisyon o kampanya olmadan yeniden hesaplanıp kaydedilir (`PROMO_LOST` olayı) ve 409 `POS_PROMO_CHANGED` döner: gövdede güncel `ticket`, `total`, `remaining`. Kesintide alınmış ödemede aynı durum `POS_OFFLINE_PAY_STALE` olur; kasa bilinen tutar farkı akışını açar.
 - **Müşteri başına:** `customerLimit: 1` ve gün boş "tek sefer"; `customerLimit: M`, `customerLimitDays: N` "son N günde M kez". Müşteri yoksa uygulanmaz, nedeni notta yazar. Üyenin telefonu ve kart kodu tek müşteridir. Ödeme alındıktan sonra müşteri değiştirilemez (409 `POS_PROMO_CUSTOMER_FIXED`).
 - **Kesinti:** sınırlı otomatik kampanya kasada uygulanmaz (docs/pos-cevrimdisi.md §25).
+
+### Tek kullanımlık kupon
+
+Kod: `pos/coupon-codes.service.ts`; tablolar `pos_coupon_batches`, `pos_coupon_codes`.
+
+- **Tür:** kuponlu kampanyada `couponKind` = `SHARED` (tek ortak kod, varsayılan ve eski davranış) ya da `SINGLE` (toplu üretilen kodlar, `couponCode` boş). Girilen kod önce ortak kodlarda, sonra tek kullanımlıklarda aranır.
+- **Üretim:** partide 1–10.000 kod. 10 hane, güvenli rastgele, `0 O 1 I L U` yok. `requestId` aynıysa sunucu var olan partiyi döner. Girişte büyük-küçük harf, boşluk ve tire önemsizdir.
+- **Durum saklanmaz:** `USED` kodun adisyonu kullanım hakkını tutuyor ve kampanya uygulanmış; `RESERVED` ödenmemiş adisyonda ve 4 saat dolmamış; `CANCELLED` elle iptal; kalanı `AVAILABLE`. İptal, yeniden açma ve tam iade bu yüzden kodu kendiliğinden serbest bırakır. Kampanya koşulu tutmadan ödenen adisyon kodu yakmaz.
+- **Yarış:** kod girilirken satırı kilitlenir, iki kasadan biri geçer. Süresi dolan kodu başka adisyon alabilir; ilk adisyon ödemede kodunu yitirdiyse "Kullanım hakkı"ndaki 409 `POS_PROMO_CHANGED` akışı işler.
+- **Ücretsiz ürün:** `effectType: FREE_ITEM`, yalnız kuponla ve ürün ya da kategori seçilerek. Kapsamdaki en ucuz bir adet yüzde 100 indirimle verilir. Satışta indirimdir (ciroya girmez); kasa ve İkramlar raporunda "Ücretsiz ürün kuponu" olarak da görünür.
+- **Yanlış deneme:** kasa başına 10 dakikada 10 yanlış koddan sonra 429 `POS_COUPON_LOCKED`. Sayaç bellektedir; birden fazla sunucuda her biri ayrı sayar.
+- **Kesinti:** kod kabul edilmez (409 `POS_COUPON_OFFLINE`); pencere nedenini yazar.
 
 ### Ekranlar
 

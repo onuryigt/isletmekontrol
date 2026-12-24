@@ -947,6 +947,23 @@ const sozluk: Record<string, string> = {
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: límite de uso alcanzado. No se cobró ningún pago.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: límite de uso alcanzado. El nuevo total es {total}; no se cobró ningún pago.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "Se cobró un pago con una campaña por cliente. Elimine el pago antes de cambiar de cliente.",
+  "Bağlantı yokken kupon kodu kabul edilmez.": "Sin conexión no se aceptan códigos de cupón.",
+  "Bu kupon kodu kullanılmış.": "Este código de cupón ya se usó.",
+  "Bu kupon kodu başka bir adisyonda girili.": "Este código de cupón está en otra cuenta.",
+  "Bu kupon kodu iptal edilmiş.": "Este código de cupón está anulado.",
+  "Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.": "Demasiados códigos erróneos. Inténtelo de nuevo en 10 minutos.",
+  "Kod yalnız tek kullanımlık kuponlu kampanyada üretilir.": "Solo se generan códigos en campañas con cupones de un solo uso.",
+  "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "Esta solicitud se usó en otra campaña. Inténtelo de nuevo.",
+  "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "Los cupones de un solo uso no llevan código común; genere los códigos después de guardar.",
+  "Ücretsiz ürün kuponu": "Cupón de producto gratis",
+  "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "En los cupones de producto gratis solo cuenta la unidad gratis. Si la línea tiene más unidades, su coste no se incluye.",
+  "Kasiyer": "Cajero",
+  "Kuponlar": "Cupones",
+  "Kullanılmadı": "Sin usar",
+  "Kullanıldı": "Usado",
+  "Adisyonda": "En una cuenta",
+  "Ücretsiz ürün yalnız kupon koduyla verilir.": "El producto gratis solo se da con un código de cupón.",
+  "Ücretsiz verilecek ürünü seçin.": "Elija el producto que se dará gratis.",
 };
 
 export default sozluk;

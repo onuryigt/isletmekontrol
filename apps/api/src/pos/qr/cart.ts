@@ -95,13 +95,13 @@ export function checkMinimum(total: number, minimum: number) {
 export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket) {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
-  const { promos, usage, customerUsage } = await ticketPromotions(tx, businessId, selectedIds, { customerRef: ticket?.customerRef, ticketId: ticket?.id });
+  const { promos, usage, customerUsage, lostCoupons } = await ticketPromotions(tx, businessId, selectedIds, { customerRef: ticket?.customerRef, ticketId: ticket?.id });
   const existing = ticket ? (await ticketPromoLines(tx, ticket.id)).promoLines : [];
   const frozen = ticket && livePayments({ payments: await tx.posTicketPayment.findMany({
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!ticket?.customerRef, selectedIds, usage, customerUsage,
+    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!ticket?.customerRef, selectedIds, usage, customerUsage, lostCoupons,
   });
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([

@@ -928,6 +928,23 @@ const sozluk: Record<string, string> = {
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: Nutzungslimit erreicht. Es wurde keine Zahlung angenommen.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: Nutzungslimit erreicht. Neuer Betrag: {total}; es wurde keine Zahlung angenommen.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "Es wurde eine Zahlung mit einer Kampagne pro Kunde angenommen. Löschen Sie die Zahlung, bevor Sie den Kunden ändern.",
+  "Bağlantı yokken kupon kodu kabul edilmez.": "Ohne Verbindung werden keine Gutscheincodes angenommen.",
+  "Bu kupon kodu kullanılmış.": "Dieser Gutscheincode wurde bereits verwendet.",
+  "Bu kupon kodu başka bir adisyonda girili.": "Dieser Gutscheincode steht auf einem anderen Bon.",
+  "Bu kupon kodu iptal edilmiş.": "Dieser Gutscheincode wurde storniert.",
+  "Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.": "Zu viele falsche Codes. Versuchen Sie es in 10 Minuten erneut.",
+  "Kod yalnız tek kullanımlık kuponlu kampanyada üretilir.": "Codes gibt es nur für Aktionen mit Einmalgutscheinen.",
+  "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "Diese Anfrage wurde für eine andere Aktion verwendet. Versuchen Sie es erneut.",
+  "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "Einmalgutscheine haben keinen gemeinsamen Code; Codes nach dem Speichern erzeugen.",
+  "Ücretsiz ürün kuponu": "Gutschein für Gratisartikel",
+  "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "Bei Gratisartikel-Gutscheinen zählt nur das eine Gratisstück. Hat die Zeile mehr Stück, fehlen dessen Kosten.",
+  "Kasiyer": "Kassierer",
+  "Kuponlar": "Gutscheine",
+  "Kullanılmadı": "Nicht verwendet",
+  "Kullanıldı": "Verwendet",
+  "Adisyonda": "Auf einem Bon",
+  "Ücretsiz ürün yalnız kupon koduyla verilir.": "Ein Gratisartikel geht nur mit Gutscheincode.",
+  "Ücretsiz verilecek ürünü seçin.": "Wählen Sie den Gratisartikel aus.",
 };
 
 export default sozluk;

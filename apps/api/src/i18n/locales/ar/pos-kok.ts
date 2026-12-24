@@ -951,6 +951,23 @@ const sozluk: Record<string, string> = {
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: بلغ حدّ الاستخدام. لم يُستلم أي دفع.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: بلغ حدّ الاستخدام. المبلغ الجديد {total}؛ لم يُستلم أي دفع.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "استُلم دفع بحملة محدودة لكل عميل. احذفوا الدفع قبل تغيير العميل.",
+  "Bağlantı yokken kupon kodu kabul edilmez.": "لا تُقبل رموز القسائم دون اتصال.",
+  "Bu kupon kodu kullanılmış.": "رمز القسيمة هذا مُستخدم.",
+  "Bu kupon kodu başka bir adisyonda girili.": "رمز القسيمة هذا مُدخل في فاتورة أخرى.",
+  "Bu kupon kodu iptal edilmiş.": "رمز القسيمة هذا ملغى.",
+  "Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.": "رموز خاطئة كثيرة. حاول مجددًا بعد 10 دقائق.",
+  "Kod yalnız tek kullanımlık kuponlu kampanyada üretilir.": "تُنشأ الرموز فقط لحملة بقسائم للاستخدام مرة واحدة.",
+  "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "استُخدم هذا الطلب في حملة أخرى. حاول مجددًا.",
+  "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "لا رمز مشترك للقسائم ذات الاستخدام الواحد؛ أنشئ الرموز بعد الحفظ.",
+  "Ücretsiz ürün kuponu": "قسيمة منتج مجاني",
+  "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "في قسائم المنتج المجاني تُحسب الوحدة المجانية فقط. إذا كان في السطر أكثر من وحدة فلا تُحسب تكلفتها.",
+  "Kasiyer": "أمين الصندوق",
+  "Kuponlar": "القسائم",
+  "Kullanılmadı": "غير مُستخدم",
+  "Kullanıldı": "مُستخدم",
+  "Adisyonda": "في فاتورة",
+  "Ücretsiz ürün yalnız kupon koduyla verilir.": "يُقدَّم المنتج المجاني برمز قسيمة فقط.",
+  "Ücretsiz verilecek ürünü seçin.": "اختر المنتج الذي سيُقدَّم مجانًا.",
 };
 
 export default sozluk;

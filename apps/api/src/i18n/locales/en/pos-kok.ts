@@ -919,6 +919,23 @@ const sozluk: Record<string, string> = {
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: usage limit reached. No payment was taken.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: usage limit reached. The new total is {total}; no payment was taken.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "A payment was taken with a per-customer campaign. Delete the payment before changing the customer.",
+  "Bağlantı yokken kupon kodu kabul edilmez.": "Coupon codes aren't accepted offline.",
+  "Bu kupon kodu kullanılmış.": "This coupon code has been used.",
+  "Bu kupon kodu başka bir adisyonda girili.": "This coupon code is on another ticket.",
+  "Bu kupon kodu iptal edilmiş.": "This coupon code was cancelled.",
+  "Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.": "Too many wrong codes. Try again in 10 minutes.",
+  "Kod yalnız tek kullanımlık kuponlu kampanyada üretilir.": "Codes can only be generated for a campaign with single-use coupons.",
+  "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "This request was used for another campaign. Try again.",
+  "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "Single-use coupons have no shared code; generate the codes after saving.",
+  "Ücretsiz ürün kuponu": "Free item coupon",
+  "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "For free item coupons, only the one free unit counts. If the same line has more units, that unit's cost is left out.",
+  "Kasiyer": "Cashier",
+  "Kuponlar": "Coupons",
+  "Kullanılmadı": "Not used",
+  "Kullanıldı": "Used",
+  "Adisyonda": "On a ticket",
+  "Ücretsiz ürün yalnız kupon koduyla verilir.": "A free item can only be given with a coupon code.",
+  "Ücretsiz verilecek ürünü seçin.": "Select the item to give for free.",
 };
 
 export default sozluk;

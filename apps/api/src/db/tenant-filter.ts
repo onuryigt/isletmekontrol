@@ -304,6 +304,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosRemotePolicy: 'accountId',
   PosAccessGrant: 'accountId',
   PosPromotion: 'accountId',
+  PosCouponBatch: 'accountId',
+  PosCouponCode: 'accountId',
   // POS-5
   PosRefund: 'accountId',
   PosAccountEntry: 'accountId',

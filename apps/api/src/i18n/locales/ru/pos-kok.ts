@@ -953,6 +953,23 @@ const sozluk: Record<string, string> = {
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: лимит использования исчерпан. Оплата не принята.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: лимит использования исчерпан. Новая сумма: {total}; оплата не принята.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "Оплата принята по акции с лимитом на клиента. Удалите оплату, прежде чем менять клиента.",
+  "Bağlantı yokken kupon kodu kabul edilmez.": "Без связи коды купонов не принимаются.",
+  "Bu kupon kodu kullanılmış.": "Этот код купона уже использован.",
+  "Bu kupon kodu başka bir adisyonda girili.": "Этот код купона введён в другом счёте.",
+  "Bu kupon kodu iptal edilmiş.": "Этот код купона отменён.",
+  "Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.": "Слишком много неверных кодов. Повторите через 10 минут.",
+  "Kod yalnız tek kullanımlık kuponlu kampanyada üretilir.": "Коды создаются только для акции с одноразовыми купонами.",
+  "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "Этот запрос использован в другой акции. Повторите.",
+  "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "У одноразовых купонов нет общего кода; создайте коды после сохранения.",
+  "Ücretsiz ürün kuponu": "Купон на бесплатный товар",
+  "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "По купону на бесплатный товар считается одна бесплатная единица. Если в строке их несколько, её себестоимость не учитывается.",
+  "Kasiyer": "Кассир",
+  "Kuponlar": "Купоны",
+  "Kullanılmadı": "Не использован",
+  "Kullanıldı": "Использован",
+  "Adisyonda": "В счёте",
+  "Ücretsiz ürün yalnız kupon koduyla verilir.": "Бесплатный товар выдаётся только по коду купона.",
+  "Ücretsiz verilecek ürünü seçin.": "Выберите бесплатный товар.",
 };
 
 export default sozluk;

@@ -947,6 +947,23 @@ const sozluk: Record<string, string> = {
   "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name} : limite d’utilisation atteinte. Aucun paiement n’a été encaissé.",
   "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name} : limite d’utilisation atteinte. Nouveau total : {total} ; aucun paiement n’a été encaissé.",
   "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "Un paiement a été encaissé avec une campagne par client. Supprimez le paiement avant de changer de client.",
+  "Bağlantı yokken kupon kodu kabul edilmez.": "Les codes coupon ne sont pas acceptés hors connexion.",
+  "Bu kupon kodu kullanılmış.": "Ce code coupon a déjà été utilisé.",
+  "Bu kupon kodu başka bir adisyonda girili.": "Ce code coupon est sur une autre addition.",
+  "Bu kupon kodu iptal edilmiş.": "Ce code coupon a été annulé.",
+  "Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.": "Trop de codes erronés. Réessayez dans 10 minutes.",
+  "Kod yalnız tek kullanımlık kuponlu kampanyada üretilir.": "Les codes ne se génèrent que pour une campagne à coupons à usage unique.",
+  "Bu istek başka bir kampanyada kullanıldı. Yeniden deneyin.": "Cette demande a servi à une autre campagne. Réessayez.",
+  "Tek kullanımlık kuponda ortak kod girilmez; kodlar kaydettikten sonra üretilir.": "Pas de code commun pour les coupons à usage unique ; générez les codes après l'enregistrement.",
+  "Ücretsiz ürün kuponu": "Coupon article gratuit",
+  "Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.": "Pour les coupons article gratuit, seule l'unité offerte compte. Si la ligne contient plusieurs unités, son coût n'est pas compté.",
+  "Kasiyer": "Caissier",
+  "Kuponlar": "Coupons",
+  "Kullanılmadı": "Non utilisé",
+  "Kullanıldı": "Utilisé",
+  "Adisyonda": "Sur une addition",
+  "Ücretsiz ürün yalnız kupon koduyla verilir.": "Un article gratuit nécessite un code coupon.",
+  "Ücretsiz verilecek ürünü seçin.": "Choisissez l'article à offrir.",
 };
 
 export default sozluk;

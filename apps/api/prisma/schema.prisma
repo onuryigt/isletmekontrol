@@ -9089,7 +9089,7 @@ model PosPromotion {
   dailyStart         String?   @map("daily_start")
   dailyEnd           String?   @map("daily_end")
   // ---- Etki ----
-  /// PERCENT (on binde), AMOUNT (kalem başına adet tutarı; adisyonda toplam), FIXED_PRICE (birim fiyat), BUY_X_PAY_Y
+  /// PERCENT (on binde), AMOUNT (kalem başına adet tutarı; adisyonda toplam), FIXED_PRICE (birim fiyat), BUY_X_PAY_Y, FREE_ITEM (kuponla bir adet ücretsiz)
   effectType         String    @map("effect_type")
   effectValue        Int       @default(0) @map("effect_value")
   buyQty             Int?      @map("buy_qty")
@@ -9101,6 +9101,8 @@ model PosPromotion {
   applyMode          String    @default("AUTO") @map("apply_mode")
   /// Kupon kodu: işletmede büyük/küçük harf duyarsız tekil (arşivde olmayanlar arasında; göçte ifade indeksi).
   couponCode         String?   @map("coupon_code")
+  /// SHARED: tek ortak kod (`couponCode`). SINGLE: toplu üretilen tek kullanımlık kodlar (`PosCouponCode`).
+  couponKind         String    @default("SHARED") @map("coupon_kind")
   /// Toplam kullanım (ödenmiş adisyon) sınırı; boş: sınırsız.
   usageLimit         Int?      @map("usage_limit")
   /// Müşteri başına kullanım sınırı; boş: yok. Gün boşsa tek sefer, doluysa son N günde.
@@ -9118,9 +9120,60 @@ model PosPromotion {
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
 
+  couponBatches PosCouponBatch[]
+  couponCodes   PosCouponCode[]
+
+  @@unique([accountId, id])
   @@index([accountId])
   @@index([businessId])
   @@map("pos_promotions")
+}
+
+/// Tek seferde üretilen kupon partisi. `requestId`: tekrar gönderilen istek aynı partiyi bulur.
+model PosCouponBatch {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  promotionId   String   @map("promotion_id") @db.Uuid
+  requestId     String   @map("request_id") @db.Uuid
+  count         Int
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  promotion PosPromotion    @relation(fields: [accountId, promotionId], references: [accountId, id], onDelete: Cascade)
+  codes     PosCouponCode[]
+
+  @@unique([accountId, id])
+  @@unique([accountId, requestId])
+  @@index([promotionId])
+  @@map("pos_coupon_batches")
+}
+
+/// Tek kullanımlık kod. Durumu saklanmaz; ayrıldığı adisyondan ve süreden bulunur (docs/pos-4b.md).
+model PosCouponCode {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  promotionId     String    @map("promotion_id") @db.Uuid
+  batchId         String    @map("batch_id") @db.Uuid
+  code            String
+  /// Kodun ayrıldığı son adisyon.
+  ticketId        String?   @map("ticket_id") @db.Uuid
+  reservedAt      DateTime? @map("reserved_at")
+  reservedUntil   DateTime? @map("reserved_until")
+  reservedByName  String?   @map("reserved_by_name")
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelledByName String?   @map("cancelled_by_name")
+
+  promotion PosPromotion   @relation(fields: [accountId, promotionId], references: [accountId, id], onDelete: Cascade)
+  batch     PosCouponBatch @relation(fields: [accountId, batchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([businessId, code])
+  @@index([promotionId])
+  @@index([batchId])
+  @@index([ticketId])
+  @@map("pos_coupon_codes")
 }
 
 // ---- POS-6: mutfak, istasyon, KDS, yazıcı, yazdırma kuyruğu, cihaz köprüsü, fiş şablonu (docs/pos-6.md) ----

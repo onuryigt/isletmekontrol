@@ -7,20 +7,22 @@
  *   kalır ve promosyon notlarında nedeni görünür. Hatalı/bitmiş/kapalı/sınırı
  *   dolmuş kupon `400 POS_COUPON_INVALID` (`reason` ile). Otomatik promosyon
  *   gibi onay kuralına düşmez (Kardo'daki gibi): satış yetkisi yeter.
+ *   Tek kullanımlık kod da buradan girilir ve adisyona ayrılır (bkz. coupon-codes.service.ts).
  * - REMOVE_PROMOTION {promotionId}: seçimi kaldırır.
  * - Kullanım hakkı: toplam ve müşteri başına sınır (bkz. promo-rights.ts).
  * - Elle kampanya listesi (terminal) ve ürün eklerken kampanya seçenekleri
  *   (Kardo "Kampanya seçiniz"): her MANUAL promosyon için adisyonda seçilse
  *   uygulanır mı, uygulanmazsa neden.
  */
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { PosPromotion } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { lineTotal } from './money';
 import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
-import { promoUsage, usageCounts } from './promo-rights';
+import { assertCouponAttempt, couponMissed, findCoupon, freeCoupon, reserveCoupon } from './coupon-codes.service';
+import { lostCoupons, promoUsage, usageCounts } from './promo-rights';
 import { applyPromotions, conditionsOf, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
 import { tmsg } from '../i18n/msg';
@@ -28,7 +30,7 @@ import { escapeLike } from '../db/tr-search';
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 
-export type CouponReason = 'NOT_FOUND' | 'CODE_REQUIRED' | 'ARCHIVED' | 'INACTIVE' | 'EXPIRED' | 'NOT_STARTED' | 'LIMIT_REACHED' | 'WRONG_BRANCH';
+export type CouponReason = 'NOT_FOUND' | 'CODE_REQUIRED' | 'ARCHIVED' | 'INACTIVE' | 'EXPIRED' | 'NOT_STARTED' | 'LIMIT_REACHED' | 'WRONG_BRANCH' | 'USED' | 'RESERVED' | 'CANCELLED';
 /** 400 POS_COUPON_INVALID: ayrıntılı neden (`reason`) ve Türkçe metin. */
 export const couponError = (reason: CouponReason, message: string) => bad('POS_COUPON_INVALID', message, { reason });
 
@@ -43,7 +45,8 @@ export const promoDefOf = (p: PosPromotion): PromotionDef => ({ ...p, active: p.
  */
 export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: string[], o: { customerRef?: string | null; ticketId?: string; lock?: boolean; now?: Date } = {}) {
   const rows = await tx.posPromotion.findMany({ where: { businessId, OR: [{ active: true, archivedAt: null }, ...(selectedIds.length ? [{ id: { in: selectedIds } }] : [])] } });
-  return { rows, promos: rows.map(promoDefOf), ...(await promoUsage(tx, businessId, rows, o)) };
+  const usage = await promoUsage(tx, businessId, rows, o);
+  return { rows, promos: rows.map(promoDefOf), ...usage, lostCoupons: await lostCoupons(tx, rows.filter((r) => selectedIds.includes(r.id)), o.ticketId, o.lock) };
 }
 
 /**
@@ -143,9 +146,20 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
   const tz = await branchTimezone(tx, ctx.branchId);
   let p: PosPromotion | null = null;
   const viaCoupon = !!dto.couponCode;
+  let single: Awaited<ReturnType<typeof findCoupon>> = null;
   if (dto.couponCode) {
+    // Kodun başka kasada kullanılmadığı bağlantı olmadan bilinemez.
+    if (dto.offline) throw new ConflictException({ statusCode: 409, code: 'POS_COUPON_OFFLINE', message: tmsg('Bağlantı yokken kupon kodu kabul edilmez.') });
+    assertCouponAttempt(ctx);
     p = await tx.posPromotion.findFirst({ where: { businessId: ctx.businessId, applyMode: 'COUPON', couponCode: { equals: escapeLike(dto.couponCode.trim()), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
-    if (!p) throw couponError('NOT_FOUND', tmsg('Kupon kodu bulunamadı.'));
+    if (!p) {
+      single = await findCoupon(tx, ctx.businessId, dto.couponCode);
+      p = single?.promotion ?? null;
+    }
+    if (!p) {
+      couponMissed(ctx);
+      throw couponError('NOT_FOUND', tmsg('Kupon kodu bulunamadı.'));
+    }
   } else if (dto.promotionId) {
     p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: ctx.businessId } });
     if (!p || p.businessId !== ctx.businessId) throw bad('POS_PROMO_NOT_FOUND', tmsg('Promosyon bulunamadı.'));
@@ -165,9 +179,16 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
     const used = (await usageCounts(tx, ctx.businessId, [p.id], t.id)).get(p.id) ?? 0;
     if (used >= p.usageLimit) throw unavailable('LIMIT_REACHED', `${what} kullanım sınırı doldu (${used}/${p.usageLimit}).`);
   }
-  if (selected.includes(p.id)) throw bad('POS_PROMO_ALREADY_SELECTED', tmsg('{name} bu adisyonda zaten seçili.', { name: p.name }));
-  env.ticketData.selectedPromoIds = [...selected, p.id];
-  return { promotionId: p.id, name: p.name, applyMode: p.applyMode, ...(viaCoupon ? { couponCode: p.couponCode } : {}) };
+  // Kodunu yitiren adisyon aynı kampanyaya yeni kod girebilir.
+  if (selected.includes(p.id) && !(single && (await lostCoupons(tx, [p], t.id)).length)) throw bad('POS_PROMO_ALREADY_SELECTED', tmsg('{name} bu adisyonda zaten seçili.', { name: p.name }));
+  if (single) {
+    const status = await reserveCoupon(tx, single.id, t.id, ctx.staffName, now);
+    if (status === 'USED') throw couponError('USED', tmsg('Bu kupon kodu kullanılmış.'));
+    if (status === 'RESERVED') throw couponError('RESERVED', tmsg('Bu kupon kodu başka bir adisyonda girili.'));
+    if (status === 'CANCELLED') throw couponError('CANCELLED', tmsg('Bu kupon kodu iptal edilmiş.'));
+  }
+  env.ticketData.selectedPromoIds = [...new Set([...selected, p.id])];
+  return { promotionId: p.id, name: p.name, applyMode: p.applyMode, ...(viaCoupon ? { couponCode: single?.code ?? p.couponCode } : {}) };
 }
 
 /** REMOVE_PROMOTION: seçimi kaldırır. */
@@ -177,6 +198,7 @@ export async function removePromotion(env: OpsEnv): Promise<Record<string, unkno
   if (!dto.promotionId) throw bad('POS_COMMAND_INVALID', tmsg('Kaldırılacak promosyonu seçin.'));
   if (!selected.includes(dto.promotionId)) throw bad('POS_PROMO_NOT_SELECTED', tmsg('Bu promosyon adisyonda seçili değil.'));
   const p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: env.ctx.businessId }, select: { name: true, applyMode: true } });
+  await freeCoupon(tx, t.id, dto.promotionId);
   env.ticketData.selectedPromoIds = selected.filter((id) => id !== dto.promotionId);
   return { promotionId: dto.promotionId, name: p?.name ?? null, applyMode: p?.applyMode ?? null };
 }
@@ -224,11 +246,11 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const timezone = await branchTimezone(tx, ctx.branchId);
   const base = (p: PosPromotion) => ({ timezone, id: p.id, name: p.name, description: p.description, itemIds: p.itemIds, categoryIds: p.categoryIds, endsAt: p.endsAt });
   if (!ticket) return list.map((p) => ({ ...base(p), selected: false, eligible: null, amount: 0, reason: null }));
-  const { promos, usage, customerUsage } = await ticketPromotions(tx, ctx.businessId, ticket.selectedPromoIds, { customerRef: ticket.customerRef, ticketId: ticket.id });
+  const { promos, usage, customerUsage, lostCoupons } = await ticketPromotions(tx, ctx.businessId, ticket.selectedPromoIds, { customerRef: ticket.customerRef, ticketId: ticket.id });
   const { promoLines } = await ticketPromoLines(tx, ticket.id);
   return list.map((p) => {
     const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];
-    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage });
+    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage, lostCoupons });
     const note = res.notes.find((n) => n.promotionId === p.id);
     return { ...base(p), selected: ticket.selectedPromoIds.includes(p.id), eligible: !!note?.applied, amount: note?.applied ? note.amount : 0, reason: note?.applied ? null : (note?.text ?? 'Koşul sağlanmadı.') };
   });

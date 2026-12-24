@@ -41,6 +41,7 @@ import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
+import { FREE_ITEM_REASON } from '../pos/mirror';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -167,6 +168,8 @@ const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
 /** Kalemin KDV hariç tutarı; oranı bilinmeyen kalemde 0. Satış ve maliyet sorgusu aynı yuvarlamayı kullanır. */
 const ITEM_BASE = sql`(CASE WHEN i.tax_rate_bp IS NOT NULL THEN ${signed(sql`ROUND(${ITEM_REVENUE}::numeric * 10000 / (10000+i.tax_rate_bp))`)} ELSE 0 END)`;
 const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)`;
+/** Ücretsiz ürün kuponu: satırın bir adedi indirimle bedavadır, geri kalanı satıştır. */
+const FREE_ITEM = sql`(NOT i.treat AND i.discount_reason = ${FREE_ITEM_REASON})`;
 /**
  * POS-2b: menü bileşeninin adet başına ek ücreti (menü bölümündeki fiyat
  * farkı). Satış ekranının adisyonundan okunur: aynı fişte aynı ürün
@@ -2225,9 +2228,11 @@ export class SalesDepthService {
     const range = await this.range(ctx);
     const by = ['product', 'staff', 'day'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'product';
     const key = by === 'product' ? sql`i.name` : by === 'staff' ? ITEM_STAFF : sql`to_char(s.business_date, 'YYYY-MM-DD')`;
-    const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`i.treat`, ...this.itemFilters(ctx.q)]);
+    const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`(i.treat OR ${FREE_ITEM})`, ...this.itemFilters(ctx.q)]);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-      SELECT ${key} AS label, COALESCE(SUM(i.quantity), 0)::float8 AS quantity, COALESCE(SUM(${TREAT_VALUE}), 0)::float8 AS value, COUNT(DISTINCT s.id)::int AS receipts
+      SELECT ${key} AS label, COALESCE(SUM(CASE WHEN i.treat THEN i.quantity ELSE 1 END), 0)::float8 AS quantity,
+        COALESCE(SUM(CASE WHEN i.treat THEN ${TREAT_VALUE} ELSE LEAST(i.discount_total, ROUND(${TREAT_VALUE} / NULLIF(i.quantity, 0))) END), 0)::float8 AS value,
+        COUNT(*) FILTER (WHERE ${FREE_ITEM})::int AS free, COUNT(DISTINCT s.id)::int AS receipts
       ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1`);
     const sorted = raw.map((r) => ({ label: String(r.label), quantity: num(r.quantity), value: num(r.value), receipts: num(r.receipts) }))
       .sort((a, b) => (by === 'day' ? b.label.localeCompare(a.label) : b.value - a.value)).slice(0, MAX_ROWS);
@@ -2238,7 +2243,7 @@ export class SalesDepthService {
     const hidden = state === 'NO_PERMISSION';
     // Ürün satış raporunun `treatCost` sütunuyla aynı hesap.
     const costs = productCosts(
-      state === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and([sql`i.treat`, ...this.itemFilters(ctx.q)])) : [],
+      state === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and([sql`(i.treat OR (${FREE_ITEM} AND i.quantity = 1))`, ...this.itemFilters(ctx.q)])) : [],
       sorted.map((r) => r.label),
     );
     const foreign = costs.totals.reasons.includes('OTHER_CURRENCY');
@@ -2270,6 +2275,7 @@ export class SalesDepthService {
       chart: { labels: rows.slice(0, 10).map((r) => r.label), series: [{ name: 'Liste değeri', values: rows.slice(0, 10).map((r) => r.value) }, ...(stockOn && known ? [{ name: 'Reçete maliyeti', values: rows.slice(0, 10).map((r) => r.cost ?? null) }] : [])], kind: 'money' },
       notes: [
         'İkram, müşteriden alınmayan üründür: ciroya katılmaz, liste fiyatıyla ayrı gösterilir.',
+        ...(raw.some((r) => num(r.free)) ? ['Ücretsiz ürün kuponunda bedava verilen bir adet sayılır. Aynı satırda birden çok adet satıldıysa o adedin maliyeti hesaba katılmaz.'] : []),
         stockOn ? 'Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.'
           : hidden ? COST_PERMISSION_NOTE : 'Reçete maliyeti için stok modülü gerekir; açıldığında maliyet ve kapsama sütunları görünür.',
         ...(foreign ? [COST_CURRENCY_NOTE] : []),

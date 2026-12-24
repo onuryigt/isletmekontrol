@@ -1,0 +1,233 @@
+/**
+ * Tek kullanımlık kupon (docs/pos-4b.md "Tek kullanımlık kupon"): parti
+ * üretimi ve tekrar gönderilen istek, iki kasada aynı kod, ayırma / kullanıldı
+ * / geri dönüş, ücretsiz ürün kodu ve raporları, liste süzgeçleri, dışa
+ * aktarım, iptal, yanlış deneme sınırı, kesinti ve yetki.
+ */
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
+
+import { createTestApp, signup, SignedUp, testEnv } from './helpers';
+import { Person, posKit } from './pos-helpers';
+
+jest.setTimeout(120_000);
+
+describe('Tek kullanımlık kupon', () => {
+  let app: INestApplication;
+  let A: SignedUp;
+  let db: Client;
+  let manager: Person;
+  let device: string;
+  let device2: string;
+  let s1: string;
+  let s2: string;
+  let burgerId: string;
+  let kolaId: string;
+  let cash: { id: string };
+  const kit = posKit(() => app, () => A);
+  const { api, invite, pairedTerminal, terminal, login, cmd } = kit;
+  const M = () => terminal(device, s1);
+  const K = () => terminal(device2, s2);
+  const P = '/pos/ops/promotions';
+  type T = ReturnType<typeof terminal>;
+  const create = async (body: Record<string, unknown>, status = 201) => (await api(A).post(P).send({ businessId: A.businessId, effectType: 'PERCENT', effectValue: 1000, applyMode: 'COUPON', couponKind: 'SINGLE', ...body }).expect(status)).body;
+  const generate = async (id: string, count: number, requestId = randomUUID(), status = 201) => (await api(A).post(`${P}/${id}/coupons`).send({ requestId, count }).expect(status)).body;
+  const codes = async (id: string, query: Record<string, unknown> = {}) => (await api(A).get(`${P}/${id}/coupons`).query(query).expect(200)).body;
+  const some = async (id: string, n = 1): Promise<string[]> => {
+    await generate(id, n);
+    return (await codes(id, { status: 'AVAILABLE' })).rows.map((r: any) => r.code);
+  };
+  const statusOf = async (id: string, code: string) => (await codes(id, { q: code })).rows[0].status;
+  async function ticketWith(t: T, items: [string, number][]) {
+    let tk = (await t.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    for (const [id, quantity] of items) tk = (await cmd(t, tk, { type: 'ADD_ITEM', menuItemId: id, quantity })).ticket;
+    return tk;
+  }
+  const post = (t: T, tk: { id: string; version: number }, body: Record<string, unknown>) => t.post(`/pos/tickets/${tk.id}/commands`).send({ clientOpId: randomUUID(), version: tk.version, ...body });
+  const use = (couponCode: string) => ({ type: 'APPLY_PROMOTION', couponCode });
+  const payBody = (tk: { total: number }) => ({ type: 'PAY', paymentMethodId: cash.id, amount: tk.total });
+  const pay = async (t: T, tk: any) => (await cmd(t, tk, payBody(tk))).ticket;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    A = await signup(app, 'Kuponlu Büfe');
+    await api(A).put('/modules/POS').send({ enabled: true }).expect(200);
+    manager = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Mine Müdür');
+    await api(A).put(`/pos/staff/${manager.membershipId}/pin`).send({ pin: '8642' }).expect(200);
+    burgerId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Burger', price: 20_000, taxRateBp: 1000 }).expect(201)).body.id;
+    kolaId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Kola', price: 4_000, taxRateBp: 1000 }).expect(201)).body.id;
+    cash = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((m: any) => m.kind === 'CASH');
+    device = (await pairedTerminal(A, A.branchId, 'Kasa 1')).deviceToken;
+    device2 = (await pairedTerminal(A, A.branchId, 'Kasa 2')).deviceToken;
+    s1 = await login(device, manager.membershipId, '8642');
+    s2 = await login(device2, manager.membershipId, '8642');
+  });
+  afterAll(async () => {
+    await db?.end();
+    await app?.close();
+  });
+
+  it('parti: 1-10.000 kod; karışan karakter yok, tekrar gönderilen istek aynı partiyi döner', async () => {
+    const p = await create({ name: 'Broşür' });
+    const requestId = randomUUID();
+    const [a, b] = await Promise.all([generate(p.id, 10_000, requestId), generate(p.id, 10_000, requestId)]);
+    expect(a.batch).toMatchObject({ count: 10_000 });
+    expect(b.batch.id).toBe(a.batch.id);
+    expect((await generate(p.id, 10_000, requestId)).batch.id).toBe(a.batch.id);
+    const rows = (await db.query('SELECT code FROM pos_coupon_codes WHERE promotion_id = $1', [p.id])).rows.map((r) => r.code);
+    expect(rows).toHaveLength(10_000);
+    expect(new Set(rows).size).toBe(10_000);
+    expect(rows.every((c) => /^[2-9A-HJ-KM-NP-TV-Z]{10}$/.test(c))).toBe(true);
+    expect(await codes(p.id)).toMatchObject({ total: 10_000, counts: { AVAILABLE: 10_000, RESERVED: 0, USED: 0, CANCELLED: 0 } });
+    await generate(p.id, 0, randomUUID(), 400);
+    await generate(p.id, 10_001, randomUUID(), 400);
+    // Kod yalnız tek kullanımlık kuponlu kampanyada üretilir.
+    const shared = await create({ name: 'Ortak', couponKind: undefined, couponCode: 'ORTAK10' });
+    expect((await generate(shared.id, 5, randomUUID(), 400)).code).toBe('POS_COUPON_KIND');
+    expect((await create({ name: 'Kodlu', couponCode: 'TEK10' }, 400)).code).toBe('POS_PROMO_INVALID');
+  });
+
+  it('aynı kod iki kasada aynı anda: yalnız biri geçer; ayrılır, ödemede kullanıldı olur, iptalde ve süre dolunca serbest kalır', async () => {
+    const p = await create({ name: 'Tek %10', itemIds: [burgerId] });
+    const [code] = await some(p.id);
+    let [a, b] = [await ticketWith(M(), [[burgerId, 1]]), await ticketWith(K(), [[burgerId, 1]])];
+    // Küçük harf, boşluk ve tire fark etmez.
+    const typed = code.toLowerCase().replace('-', ' ');
+    const res = await Promise.all([post(M(), a, use(typed)), post(K(), b, use(code))]);
+    expect(res.map((r) => r.status).sort()).toEqual([200, 400]);
+    const won = res.find((r) => r.status === 200)!.body.ticket;
+    expect(won).toMatchObject({ total: 18_000, promoTotal: 2_000 });
+    expect(res.find((r) => r.status === 400)!.body).toMatchObject({ code: 'POS_COUPON_INVALID', reason: 'RESERVED' });
+    expect(await statusOf(p.id, code)).toBe('RESERVED');
+    if (won.id === a.id) a = won;
+    else [a, b] = [won, a];
+    const [ta, tb] = res[0].status === 200 ? [M, K] : [K, M];
+    // İptal: kod serbest kalır, öteki adisyon alır.
+    await cmd(ta(), a, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' });
+    expect(await statusOf(p.id, code)).toBe('AVAILABLE');
+    b = (await cmd(tb(), b, use(code))).ticket;
+    expect(b.total).toBe(18_000);
+    // Süre dolar: başka adisyon kodu alır; eski adisyon ödemeden önce yeni tutarı görür.
+    await db.query(`UPDATE pos_coupon_codes SET reserved_until = now() - interval '1 minute' WHERE promotion_id = $1`, [p.id]);
+    expect(await statusOf(p.id, code)).toBe('AVAILABLE');
+    let c = (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket;
+    const stale = await post(tb(), b, payBody(b));
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ code: 'POS_PROMO_CHANGED', total: 20_000, ticket: { status: 'OPEN', payments: [] } });
+    c = await pay(M(), c);
+    expect(await codes(p.id)).toMatchObject({ rows: [{ status: 'USED', ticketNumber: c.number, cashier: 'Mine Müdür' }], counts: { USED: 1 } });
+    const again = await post(M(), await ticketWith(M(), [[burgerId, 1]]), use(code));
+    expect(again.body).toMatchObject({ code: 'POS_COUPON_INVALID', reason: 'USED' });
+    // Tam iade kodu geri verir.
+    c = (await cmd(M(), c, { type: 'REFUND', lines: [{ lineId: c.lines[0].id, quantity: 1 }], reason: 'Müşteri iade etti' })).ticket;
+    expect(c.refundedTotal).toBe(18_000);
+    expect(await statusOf(p.id, code)).toBe('AVAILABLE');
+  });
+
+  it('kupon kaldırılınca kod serbest kalır; aynı kampanyanın ikinci kodu aynı adisyona girmez; tekrar gönderilen istek ikinci kodu yakmaz', async () => {
+    const p = await create({ name: 'Bir adisyona bir kod', itemIds: [burgerId] });
+    const [x, y] = await some(p.id, 2);
+    let t = await ticketWith(M(), [[burgerId, 1]]);
+    const body = { clientOpId: randomUUID(), version: t.version, ...use(x) };
+    t = (await M().post(`/pos/tickets/${t.id}/commands`).send(body).expect(200)).body.ticket;
+    expect((await M().post(`/pos/tickets/${t.id}/commands`).send(body).expect(200)).body.ticket.version).toBe(t.version);
+    expect((await post(M(), t, use(y))).body.code).toBe('POS_PROMO_ALREADY_SELECTED');
+    expect(await codes(p.id)).toMatchObject({ counts: { RESERVED: 1, AVAILABLE: 1 } });
+    t = (await cmd(M(), t, { type: 'REMOVE_PROMOTION', promotionId: p.id })).ticket;
+    expect([t.total, await statusOf(p.id, x)]).toEqual([20_000, 'AVAILABLE']);
+    // Kampanya koşulu tutmadan ödenen adisyon kodu yakmaz.
+    const other = (await cmd(M(), await ticketWith(M(), [[kolaId, 1]]), use(x))).ticket;
+    await pay(M(), other);
+    expect(await statusOf(p.id, x)).toBe('AVAILABLE');
+  });
+
+  it('ücretsiz ürün kodu ürünü yüzde 100 indirimle verir; puan istemez, ikram ve kampanya raporunda görünür', async () => {
+    expect((await create({ name: 'Ürünsüz', effectType: 'FREE_ITEM', effectValue: undefined }, 400)).code).toBe('POS_PROMO_INVALID');
+    expect((await create({ name: 'Otomatik', applyMode: 'AUTO', couponKind: undefined, effectType: 'FREE_ITEM', effectValue: undefined, itemIds: [kolaId] }, 400)).code).toBe('POS_PROMO_INVALID');
+    const p = await create({ name: 'Bedava kola', effectType: 'FREE_ITEM', effectValue: undefined, itemIds: [kolaId] });
+    const [code] = await some(p.id);
+    let t = (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket;
+    expect(t).toMatchObject({ total: 20_000, promotions: [expect.objectContaining({ applied: false })] });
+    t = (await cmd(M(), t, { type: 'ADD_ITEM', menuItemId: kolaId, quantity: 2 })).ticket;
+    expect(t).toMatchObject({ total: 24_000, promoTotal: 4_000 });
+    t = await pay(M(), t);
+    const report = (await M().get('/pos/reports/x').expect(200)).body;
+    const rows = report.operations.filter((o: any) => o.name === 'Bedava kola');
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'APPLY_PROMOTION', reason: 'Kupon', quantity: 1, total: 4_000 }),
+      expect.objectContaining({ type: 'TREAT', reason: 'Ücretsiz ürün kuponu', quantity: 1, total: 4_000 }),
+    ]));
+    const treats = (await api(A).get('/sales-reports/treats').query({ branchId: A.branchId }).expect(200)).body;
+    expect(treats.rows).toEqual([expect.objectContaining({ label: 'Kola', quantity: 1, value: 4_000 })]);
+    const row = (await api(A).get(P).query({ businessId: A.businessId }).expect(200)).body.promotions.find((x: any) => x.id === p.id);
+    expect(row.stats.allTime).toMatchObject({ tickets: 1, items: 1, discount: 4_000 });
+  });
+
+  it('liste durum, tarih, adisyon ve kasiyerle süzülür; CSV ve Excel iner; kullanılmamış kod iptal edilir', async () => {
+    const p = await create({ name: 'Süzgeç', itemIds: [burgerId] });
+    const [used, held, free, free2] = await some(p.id, 4);
+    const paid = await pay(M(), (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(used))).ticket);
+    await cmd(K(), await ticketWith(K(), [[burgerId, 1]]), use(held));
+    const found = async (q: Record<string, unknown>) => (await codes(p.id, q)).rows.map((r: any) => r.code).sort();
+    expect(await found({ status: 'USED' })).toEqual([used]);
+    expect(await found({ status: 'RESERVED' })).toEqual([held]);
+    expect(await found({ ticket: paid.number })).toEqual([used]);
+    expect(await found({ cashier: 'mine' })).toEqual([used, held].sort());
+    expect(await found({ cashier: 'başkası' })).toEqual([]);
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' });
+    const today = day.format(new Date());
+    expect(await found({ from: today, to: today })).toHaveLength(4);
+    expect(await found({ to: day.format(new Date(Date.now() - 86_400_000)) })).toEqual([]);
+
+    const list = (await codes(p.id)).rows;
+    const idOf = (code: string) => list.find((r: any) => r.code === code).id;
+    // Kullanılan ve adisyonda duran kod iptal edilmez.
+    const cancelled = (await api(A).post(`${P}/${p.id}/coupons/cancel`).send({ ids: [used, held, free].map(idOf) }).expect(200)).body;
+    expect(cancelled).toEqual({ cancelled: 1 });
+    expect(await statusOf(p.id, free)).toBe('CANCELLED');
+    expect((await post(M(), await ticketWith(M(), [[burgerId, 1]]), use(free))).body).toMatchObject({ code: 'POS_COUPON_INVALID', reason: 'CANCELLED' });
+    expect((await api(A).post(`${P}/${p.id}/coupons/cancel`).send({ batchId: list[0].batchId }).expect(200)).body).toEqual({ cancelled: 1 });
+    expect(await statusOf(p.id, free2)).toBe('CANCELLED');
+
+    const csv = await api(A).get(`${P}/${p.id}/coupons/export`).query({ format: 'csv', status: 'USED' }).expect(200);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.text.trim().split('\r\n')).toHaveLength(2);
+    expect(csv.text).toContain(used);
+    const xlsx = await api(A).get(`${P}/${p.id}/coupons/export`).query({ format: 'xlsx' }).buffer(true).parse((r, cb) => { const c: Buffer[] = []; r.on('data', (d: Buffer) => c.push(d)); r.on('end', () => cb(null, Buffer.concat(c))); }).expect(200);
+    expect((xlsx.body as Buffer).subarray(0, 2).toString()).toBe('PK');
+    expect((xlsx.body as Buffer).toString('utf8')).toContain(held);
+  });
+
+  it('kesintide kod kabul edilmez; eski ortak kod aynen çalışır; art arda yanlış kod bir süre durdurur', async () => {
+    const p = await create({ name: 'Sınırlı deneme', itemIds: [burgerId] });
+    const [code] = await some(p.id);
+    await create({ name: 'Ortak kupon', couponKind: undefined, couponCode: 'YAZ10', itemIds: [burgerId] });
+    const t = await ticketWith(K(), [[burgerId, 1]]);
+    expect((await post(K(), t, { ...use(code), offline: true, clientAt: new Date().toISOString() })).body.code).toBe('POS_COUPON_OFFLINE');
+    expect((await cmd(K(), await ticketWith(K(), [[burgerId, 1]]), use('yaz10'))).ticket.total).toBe(18_000);
+    expect((await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use('YAZ10'))).ticket.total).toBe(18_000);
+    for (let i = 0; i < 10; i++) expect((await post(K(), t, use(`YANLIS${i}`))).body).toMatchObject({ code: 'POS_COUPON_INVALID', reason: 'NOT_FOUND' });
+    const locked = await post(K(), t, use(code));
+    expect(locked.status).toBe(429);
+    expect(locked.body.code).toBe('POS_COUPON_LOCKED');
+    // Sınır denemeyi yapan kasayadır; öteki kasa çalışır.
+    expect((await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket.total).toBe(18_000);
+  });
+
+  it('başka işletme kodu göremez, kullanamaz, üretemez', async () => {
+    const p = await create({ name: 'Yalıtım', itemIds: [burgerId] });
+    const [code] = await some(p.id);
+    const B = await signup(app, 'Komşu Büfe');
+    await api(B, B).put('/modules/POS').send({ enabled: true }).expect(200);
+    await api(B, B).get(`${P}/${p.id}/coupons`).expect(404);
+    await api(B, B).post(`${P}/${p.id}/coupons`).send({ requestId: randomUUID(), count: 5 }).expect(404);
+    await api(B, B).post(`${P}/${p.id}/coupons/cancel`).send({ ids: [randomUUID()] }).expect(404);
+    await api(B, B).get(`${P}/${p.id}/coupons/export`).expect(404);
+    expect(await statusOf(p.id, code)).toBe('AVAILABLE');
+    const rls = (await db.query(`SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN ('pos_coupon_batches', 'pos_coupon_codes') ORDER BY 1`)).rows;
+    expect(rls).toEqual(['pos_coupon_batches', 'pos_coupon_codes'].map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true })));
+  });
+});

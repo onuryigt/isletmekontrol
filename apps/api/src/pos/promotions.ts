@@ -3,7 +3,7 @@
  * indirim aynı modelin şablonlarıdır: koşul (kapsam, tetik, sepet tutarı,
  * sipariş türü, şube, müşteri) + zaman (tarih aralığı, haftanın günleri,
  * gece yarısını aşabilen günlük saat aralığı; şubenin saat diliminde) +
- * etki (yüzde, tutar, sabit fiyat, X al Y öde; kaleme ya da adisyona) +
+ * etki (yüzde, tutar, sabit fiyat, X al Y öde, ücretsiz ürün; kaleme ya da adisyona) +
  * öncelik ve birleştirilebilirlik.
  *
  * Kurallar:
@@ -123,6 +123,8 @@ export interface PromoContext {
   usage?: Map<string, number>;
   /** Promosyon → bu müşterinin kullanımı (müşteri başına sınırı olanlar için). */
   customerUsage?: Map<string, number>;
+  /** Seçili kuponlardan kodu artık bu adisyonda olmayanlar. */
+  lostCoupons?: string[];
   /** Kesintide yapılan işlem: hakkı doğrulanamayan otomatik promosyon uygulanmaz. */
   offline?: boolean;
   /** POS-4b: her promosyon için neden yaz (simülatör); yoksa otomatikte kapsam dışı sessizdir. */
@@ -142,6 +144,8 @@ export interface PromoNote {
   selected?: boolean;
   /** POS-4b: indirim alan adet (kullanım sayacı). */
   quantity?: number;
+  /** Ücretsiz ürün kuponu: ikram raporunda da görünür. */
+  free?: true;
   /** Yalnız kesinti yüzünden uygulanmadı. */
   offline?: true;
 }
@@ -392,7 +396,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
     // Seçili promosyon ve simülatör her durumda neden yazar; otomatikte kapsam dışı sessizdir.
     const loud = isSelected || !!ctx.explainAll;
     const note = (applied: boolean, amount: number, text: string, quantity = 0) =>
-      out.notes.push({ promotionId: p.id, name: p.name, applied, amount, text, scope: p.scope, mode, selected: isSelected, ...(applied ? { quantity } : {}) });
+      out.notes.push({ promotionId: p.id, name: p.name, applied, amount, text, scope: p.scope, mode, selected: isSelected, ...(applied ? { quantity, ...(p.effectType === 'FREE_ITEM' ? { free: true as const } : {}) } : {}) });
     if (!p.active) {
       if (loud) note(false, 0, 'Promosyon kapalı (pasif ya da arşivde).');
       continue;
@@ -413,6 +417,10 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
     }
     if (ctx.offline && mode === 'AUTO' && isLimited(p)) {
       out.notes.push({ promotionId: p.id, name: p.name, applied: false, amount: 0, text: 'Bağlantı yokken uygulanmaz: kullanım hakkı doğrulanamıyor.', scope: p.scope, mode, selected: false, offline: true });
+      continue;
+    }
+    if (ctx.lostCoupons?.includes(p.id)) {
+      note(false, 0, 'Kupon kodunun süresi doldu; başka adisyonda kullanıldı ya da iptal edildi.');
       continue;
     }
     const used = ctx.usage?.get(p.id) ?? 0;
@@ -526,6 +534,15 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
         continue;
       }
       units = freeCount;
+    } else if (p.effectType === 'FREE_ITEM') {
+      // Kapsamdaki en ucuz tek adet ücretsiz.
+      const [unit] = unitsOf(free).sort((a, b) => a.price - b.price);
+      if (!unit) {
+        note(false, 0, 'Ücretsiz ürün için en az 1 adet gerekir.');
+        continue;
+      }
+      amounts.set(unit.lineId, unit.price);
+      units = 1;
     } else {
       for (const l of free) {
         const base = remaining(l);
