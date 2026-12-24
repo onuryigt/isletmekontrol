@@ -321,6 +321,12 @@ export class LeaveTermsService {
     });
   }
 
+  /** Kişinin izin kilidini alır (onay, ret ve geri çekmeyle aynı); durum kilitten sonra okunur. */
+  private async lockedLeave(tx: Tx, leave: { id: string; membershipId: string }) {
+    await lockRow(tx, 'memberships', leave.membershipId);
+    return tx.leaveRequest.findUniqueOrThrow({ where: { id: leave.id }, select: { status: true, workDays: true } });
+  }
+
   /** Onaylı izni iptal eder: silinmez, iptal işaretlenir, kişiye bildirilir. */
   async revoke(access: Access, id: string, dto: RevokeLeaveDto) {
     return this.db.run(access, async (tx) => {
@@ -328,7 +334,7 @@ export class LeaveTermsService {
       if (!leave) throw new NotFoundException('İzin bulunamadı.');
       await this.person(tx, access, leave.membershipId, ['LEAVE_MANAGE']);
       if (leave.membershipId === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendi izninizi iptal edemezsiniz.');
-      if (leave.status !== 'APPROVED') throw new ConflictException('Yalnızca onaylı izin iptal edilir; bekleyen talebi reddedin.');
+      if ((await this.lockedLeave(tx, leave)).status !== 'APPROVED') throw new ConflictException('Yalnızca onaylı izin iptal edilir; bekleyen talebi reddedin.');
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: { status: 'CANCELLED', cancelledById: access.userId, cancelledAt: new Date(), cancelNote: dto.note },
@@ -359,7 +365,8 @@ export class LeaveTermsService {
       const leave = await tx.leaveRequest.findUnique({ where: { id }, include: LEAVE_INCLUDE });
       if (!leave) throw new NotFoundException('İzin bulunamadı.');
       await this.person(tx, access, leave.membershipId, ['LEAVE_MANAGE']);
-      if (leave.status !== 'APPROVED' && leave.status !== 'PENDING') throw new ConflictException('Sonuçlanmış (reddedilen ya da iptal edilen) iznin süresi değiştirilemez.');
+      const now = await this.lockedLeave(tx, leave);
+      if (now.status !== 'APPROVED' && now.status !== 'PENDING') throw new ConflictException('Sonuçlanmış (reddedilen ya da iptal edilen) iznin süresi değiştirilemez.');
       const max = daysInclusive(leave.startDate, leave.endDate);
       if (dto.workDays > max) throw new BadRequestException(tmsg('İş günü takvim gününden ({gun}) fazla olamaz.', { gun: max }));
       const updated = await tx.leaveRequest.update({ where: { id }, data: { workDays: dto.workDays }, include: LEAVE_INCLUDE });
@@ -367,7 +374,7 @@ export class LeaveTermsService {
         action: 'leave.work_days_changed',
         entityType: 'LeaveRequest',
         entityId: id,
-        meta: { person: leave.membership.user.fullName, from: leave.workDays, to: dto.workDays, note: dto.note },
+        meta: { person: leave.membership.user.fullName, from: now.workDays, to: dto.workDays, note: dto.note },
       });
       return leaveView(updated, (await loadLeaveConfig(tx)).types);
     });

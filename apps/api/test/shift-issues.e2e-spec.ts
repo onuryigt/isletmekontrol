@@ -184,6 +184,44 @@ describe('vardiya çakışma ve uyarıları', () => {
     }
   });
 
+  it('iptal edilen ya da reddedilen iznin durumu, bekleyen ikinci istek tarafından ezilmez', async () => {
+    const [db, holder] = [0, 1].map(() => new Client({ connectionString: testEnv().ownerUrl }));
+    await db.connect();
+    await holder.connect();
+    try {
+      const { race, row } = raceKit(() => db, () => holder);
+      const ask = async (n: number) => {
+        const day = addDays(W3, n);
+        return (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: day, endDate: day }).expect(201)).body.id as string;
+      };
+      const decide = (id: string, decision: string) => api(mgr).post(`/leaves/${id}/decide`).send({ decision });
+      const revoke = (id: string, note: string) => () => api(A).post(`/leaves/${id}/revoke`).send({ note });
+      const half = (id: string) => () => api(A).patch(`/leaves/${id}/work-days`).send({ workDays: 0.5, note: 'Yarım gün' });
+      const kept = async (id: string) => (await db.query('SELECT status, cancel_note AS note, work_days::float8 AS days FROM leave_requests WHERE id = $1', [id])).rows[0];
+      const logs = async (id: string) => (await db.query(`SELECT action FROM audit_logs WHERE entity_id = $1 AND action IN ('leave.revoked', 'leave.work_days_changed')`, [id])).rows.map((r) => r.action);
+
+      const twice = await ask(84);
+      await decide(twice, 'APPROVED').expect(201);
+      const before = (await kept(twice)).days;
+      expect(codes(await race(row('leave_requests', twice), revoke(twice, 'Birinci neden'), revoke(twice, 'İkinci neden')))).toEqual([201, 409]);
+      expect(await kept(twice)).toEqual({ status: 'CANCELLED', note: 'Birinci neden', days: before });
+      expect(await logs(twice)).toEqual(['leave.revoked']);
+
+      const revoked = await ask(85);
+      await decide(revoked, 'APPROVED').expect(201);
+      expect(codes(await race(row('leave_requests', revoked), revoke(revoked, 'Plan değişti'), half(revoked)))).toEqual([201, 409]);
+      expect(await logs(revoked)).toEqual(['leave.revoked']);
+
+      const rejected = await ask(86);
+      expect(codes(await race(row('leave_requests', rejected), () => decide(rejected, 'REJECTED'), half(rejected)))).toEqual([201, 409]);
+      expect(await kept(rejected)).toMatchObject({ status: 'REJECTED', days: before });
+      expect(await logs(rejected)).toEqual([]);
+    } finally {
+      await db.end();
+      await holder.end();
+    }
+  });
+
   it('kapanıştan sonra açılış: uyarır, onayla yazılır ve onaylanan uyarıyı döner', async () => {
     await shift(ayse, span(W3, '16:00', '00:00', addDays(W3, 1))).expect(201);
     const s = span(addDays(W3, 1), '08:00', '16:00');
