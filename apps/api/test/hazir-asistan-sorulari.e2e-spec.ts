@@ -534,5 +534,26 @@ describe('hazır asistan soruları ve veri araçları', () => {
     });
   });
 
-  // -- sonraki satırlar --
+  describe('dış bağlantı', () => {
+    const connect = async (categories: string[], token = A.token) => (await api(token).post('/ai/connections').send({ name: `Hazır ${categories.join()}`, days: 30, categories }).expect(201)).body.token as string;
+    const rpc = async (token: string, method: string, params: object = {}) => (await request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${token}`).send({ jsonrpc: '2.0', id: 1, method, params }).expect(200)).body.result;
+
+    it('şube grubu izin grubunu değiştirmez; kişi adı içeren araçlar verilmez', async () => {
+      const names = async (categories: string[]) => (await rpc(await connect(categories), 'tools/list')).tools.map((t: { name: string }) => t.name) as string[];
+      const sales = await names(['SALES']);
+      expect(sales).toEqual(expect.arrayContaining(['branch_list', 'branch_no_sales', 'daily_sales', 'option_sales', 'delivery_sales', 'menu_suggestions']));
+      for (const key of ['discounts', 'cash_out', 'table_history', 'weekly_deviations']) expect(sales).not.toContain(key);
+      const all = await names(['SALES', 'FINANCE', 'STAFF', 'OPERATIONS']);
+      expect(all).toEqual(expect.arrayContaining(['discounts', 'cash_out', 'table_history', 'weekly_deviations']));
+      for (const key of ['staff_products', 'staff_hours', 'customer_transactions']) expect(all).not.toContain(key);
+    });
+
+    it('operasyon grubu kapalı bağlantıya maliyet ve marj verilmez', async () => {
+      const call = async (categories: string[]) => (await rpc(await connect(categories), 'tools/call', { name: 'menu_suggestions', arguments: { period: 'Eylül' } })).structuredContent;
+      const closed = await call(['SALES']);
+      expect(closed.text).toContain('izinli grupları dışında');
+      expect(closed.data.results[0].suggestions.map((x: any) => [x.product, x.marginPct])).toEqual([['Cheesecake', null], ['Limonata', null]]);
+      expect((await call(['SALES', 'OPERATIONS'])).data.results[0].suggestions[0]).toMatchObject({ product: 'Menemen', lowMargin: true, marginPct: expect.any(Number) });
+    });
+  });
 });
