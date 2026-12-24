@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { IsOptional, IsUUID, Matches } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsOptional, IsUUID, Matches } from 'class-validator';
 
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
@@ -20,6 +21,8 @@ export class TeamQueryDto {
 
 export class TodayQueryDto {
   @IsOptional() @IsUUID() branchId?: string;
+  /** Uyarının fişleri ve reçeteleri de gelsin. Verilmezse yanıt eski ekranın bildiği türlerle sınırlıdır. */
+  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() detail?: boolean;
 }
 
 /**
