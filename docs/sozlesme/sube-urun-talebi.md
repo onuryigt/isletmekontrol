@@ -68,6 +68,7 @@ Hepsinde `blocking` ve hazır cümle `message` vardır. `nextDate` ve `suggested
 - `true`: uyarıyla kaydeder; uyarılar talepte kalır.
 - Gönderilmezse (eski ekran) sormadan kaydeder.
 - Engelleyen ihlalde her zaman `409 REQUEST_RULE_BLOCKED`; onay düğmesi göstermeyin.
+- Düzeltmede kural yeniden ölçülür: son saat geçtikten sonra engelleyen kural, yalnız notu değişen talebi de durdurur; yeni gün seçtirin.
 
 ```json
 { "statusCode": 409, "code": "REQUEST_RULE_BLOCKED", "message": "Talep sipariş kurallarına uymuyor. …", "violations": [ … ] }
@@ -112,7 +113,7 @@ Talep ayrıntısında `nextShipment` ve `carriedFrom`, transfer ayrıntısında 
 
 `type`: `REQUEST` ya da `TRANSFER`. İkisi de yoksa `null`.
 
-Onay ya da teslim geri alınınca bekleyen taslak kendiliğinden kapanır. Taslak sevk edildiyse ya da başka taleple birleştirildiyse geri alma `409 NEXT_SHIPMENT_USED` (`requestId`) döner: kişiyi o talebe götürün. Kaynak ya da hedef depo arşivdeyse `NEXT_SHIPMENT` `409` alır.
+Onay ya da teslim geri alınınca bekleyen taslak kendiliğinden kapanır; taslağın kendi eksiği de bırakıldıysa ondan açılan taslaklar da kapanır. Bunlardan biri sevk edildiyse ya da başka taleple birleştirildiyse geri alma `409 NEXT_SHIPMENT_USED` döner; `requestId` engelleyen taleptir, kişiyi ona götürün. Kaynak ya da hedef depo arşivdeyse `NEXT_SHIPMENT` `409` alır.
 
 ## 5. Birleşen birimler
 

@@ -225,6 +225,67 @@ describe('ürün talebi: kural, kalan stok, birleştirme, arşiv', () => {
       const full = await api(subeM).post(`/stock/transfers/${f.transferId}/receive`).send({ shortageAction: 'NEXT_SHIPMENT' }).expect(200);
       expect(full.body).toMatchObject({ shortageAction: null, nextShipment: null });
     });
+
+    /** Onayda `given` verilir, kalanı sonraki sevkiyata bırakılır; taslağın ayrıntısı döner. */
+    const defer = async (id: string, given: number) => {
+      const lineId = (await api(merkezM).get(`${PR}/${id}`).expect(200)).body.lines[0].id;
+      const r = (await api(merkezM).post(`${PR}/${id}/approve`).send({ lines: [{ lineId, approvedQuantity: given }], deferShortage: true }).expect(200)).body;
+      return (await api(merkezM).get(`${PR}/${r.nextShipment.id}`).expect(200)).body;
+    };
+    const status = async (id: string) => (await db.query('SELECT status FROM stock_product_requests WHERE id = $1', [id])).rows[0].status as string;
+
+    it('taslağın da eksiği bırakıldıysa karar geri alınınca zincirin tamamı kapanır', async () => {
+      const p = await card('Karabuğday');
+      const r = await ask([kg(p, 10)]);
+      const first = await defer(r.id, 6);
+      await api(merkezM).post(`${PR}/${first.id}/revert`).expect(200);
+      const second = await defer(first.id, 1);
+      expect(second.lines[0].quantity).toBe(3);
+      await api(merkezM).post(`${PR}/${r.id}/revert`).expect(200);
+      expect([await status(r.id), await status(first.id), await status(second.id)]).toEqual(['PENDING', 'CANCELLED', 'CANCELLED']);
+    });
+
+    it('zincirin ucu yola çıktıysa karar geri alınamaz, aradaki taslak geri çekilmiş olsa da', async () => {
+      const p = await card('Kinoa');
+      const r = await ask([kg(p, 10)]);
+      const first = await defer(r.id, 6);
+      await api(merkezM).post(`${PR}/${first.id}/revert`).expect(200);
+      const second = await defer(first.id, 1);
+      await api(merkezM).post(`${PR}/ship`).send({ ids: [second.id] }).expect(200);
+      expect((await api(merkezM).post(`${PR}/${r.id}/revert`).expect(409)).body).toMatchObject({ code: 'NEXT_SHIPMENT_USED', requestId: second.id });
+      expect(await status(first.id)).toBe('APPROVED');
+      await api(subeM).post(`${PR}/${first.id}/cancel`).send({}).expect(200);
+      expect((await api(merkezM).post(`${PR}/${r.id}/revert`).expect(409)).body.code).toBe('NEXT_SHIPMENT_USED');
+      // Asıl talep geri çekilirse yoldaki mala dokunulmaz.
+      await api(subeM).post(`${PR}/${r.id}/cancel`).send({}).expect(200);
+      expect([await status(r.id), await status(second.id)]).toEqual(['CANCELLED', 'SHIPPED']);
+    });
+
+    it('başka taleple birleşmiş taslak geri çekildiyse teslim iptal edilebilir', async () => {
+      const p = await card('Amarant', 20);
+      const s = await sent(p, 10);
+      const got = (await api(subeM).post(`/stock/transfers/${s.transferId}/receive`).send({ lines: [{ lineId: s.lineId, receivedQuantity: 7 }], shortageAction: 'NEXT_SHIPMENT' }).expect(200)).body;
+      await api(merkezM).post(`${PR}/${got.nextShipment.id}/revert`).expect(200);
+      const other = await ask([kg(p, 2)]);
+      const into = (await api(subeM).post(`${PR}/merge`).send({ ids: [got.nextShipment.id, other.id] }).expect(200)).body;
+      expect(into).toMatchObject({ id: got.nextShipment.id, lines: [{ quantity: 5 }] });
+      const cancel = () => api(A).post(`/stock/transfers/${s.transferId}/cancel`).send({ reason: 'Yanlış teslim alındı' });
+      expect((await cancel().expect(409)).body.code).toBe('NEXT_SHIPMENT_USED');
+      await api(subeM).post(`${PR}/${into.id}/cancel`).send({}).expect(200);
+      await cancel().expect(200);
+      expect([await level(merkezDepo, p), await level(subeDepo, p)]).toEqual([20, 0]);
+    });
+
+    it('taslağın sevki ile kararın geri alınması aynı anda gelirse yalnız biri olur', async () => {
+      const p = await card('Teff', 200);
+      for (let i = 0; i < 6; i++) {
+        const r = await ask([kg(p, 10)]);
+        const draft = await defer(r.id, 6);
+        const [ship, revert] = await Promise.all([api(merkezM).post(`${PR}/ship`).send({ ids: [draft.id] }), api(merkezM).post(`${PR}/${r.id}/revert`)]);
+        expect([ship.status, revert.status].sort()).toEqual([200, 409]);
+        expect([await status(r.id), await status(draft.id)]).toEqual(ship.status === 200 ? ['APPROVED', 'SHIPPED'] : ['PENDING', 'CANCELLED']);
+      }
+    });
   });
 
   describe('sipariş kuralları', () => {

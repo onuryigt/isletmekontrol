@@ -70,28 +70,35 @@ export async function openNextShipment(
   return r;
 }
 
-const drafts = (tx: Tx, source: CarrySource) => tx.stockProductRequest.findMany({ where: { ...source, OR: [{ status: { not: 'CANCELLED' } }, { mergedIntoId: { not: null } }] } });
+/** Kaynağın taslakları ve onlardan kalanlar (taslağın eksiği de bırakılmış olabilir): kaynakla birlikte, kimlik sırasıyla kilitlensin diye. */
+export async function nextShipmentIds(tx: Tx, source: CarrySource): Promise<string[]> {
+  const ids: string[] = [];
+  for (let where: object = source; ; ) {
+    const found = (await tx.stockProductRequest.findMany({ where, select: { id: true } })).map((r) => r.id);
+    if (!found.length) return ids;
+    ids.push(...found);
+    where = { carriedFromRequestId: { in: found } };
+  }
+}
 
-/** Kaynağın taslakları: kaynak talep kilitlenirken birlikte, kimlik sırasıyla kilitlensin diye. */
-export const nextShipmentIds = async (tx: Tx, source: CarrySource) => (await tx.stockProductRequest.findMany({ where: source, select: { id: true } })).map((r) => r.id);
-
-/** Miktar başka bir talebe geçti mi? Birleştiği talep de geri çekildiyse geçmemiş sayılır. */
-async function mergedElsewhere(tx: Tx, r: { status: string; mergedIntoId: string | null }): Promise<boolean> {
-  if (r.status !== 'CANCELLED') return true;
-  if (!r.mergedIntoId) return false;
-  const into = await tx.stockProductRequest.findUnique({ where: { id: r.mergedIntoId }, select: { status: true, mergedIntoId: true } });
-  return !!into && mergedElsewhere(tx, into);
+/** Talebin miktarı hâlâ bir yerde bekliyor ya da gitti mi: kendisinde, birleştiği talepte ya da kalanının taslağında. */
+async function alive(tx: Tx, id: string): Promise<boolean> {
+  const r = await tx.stockProductRequest.findUniqueOrThrow({ where: { id }, select: { status: true, mergedIntoId: true } });
+  if (r.status !== 'CANCELLED' || (r.mergedIntoId && (await alive(tx, r.mergedIntoId)))) return true;
+  for (const next of await tx.stockProductRequest.findMany({ where: { carriedFromRequestId: id }, select: { id: true } })) if (await alive(tx, next.id)) return true;
+  return false;
 }
 
 /**
- * Bekleyen taslağı kapatır. `strict`: taslağın malı yola çıkmış ya da başka
- * taleple birleşmişse 409 (kaynağın miktarı yeniden açılacaktır).
+ * Bekleyen taslağı ve ondan kalan taslakları kapatır. `strict`: birinin malı
+ * yola çıkmış ya da başka taleple birleşmişse 409 (kaynağın miktarı yeniden
+ * açılacaktır).
  */
 export async function closeNextShipment(tx: Tx, access: Access, source: CarrySource, o: { strict: boolean; actor: string; documentNo: string }) {
-  await lockRows(tx, 'stock_product_requests', (await drafts(tx, source)).map((r) => r.id));
-  for (const r of await drafts(tx, source)) {
-    const absorbed = await tx.stockProductRequest.count({ where: { mergedIntoId: r.id } });
-    const used = r.status === 'PARTIAL' || r.status === 'SHIPPED' || absorbed > 0 || (r.status === 'CANCELLED' && (await mergedElsewhere(tx, r)));
+  await lockRows(tx, 'stock_product_requests', await nextShipmentIds(tx, source));
+  for (const r of await tx.stockProductRequest.findMany({ where: source })) {
+    const open = r.status !== 'CANCELLED';
+    const used = r.status === 'PARTIAL' || r.status === 'SHIPPED' || (open && (await tx.stockProductRequest.count({ where: { mergedIntoId: r.id } })) > 0) || (!!r.mergedIntoId && (await alive(tx, r.mergedIntoId)));
     if (used) {
       if (!o.strict) continue;
       throw new ConflictException({
@@ -101,7 +108,8 @@ export async function closeNextShipment(tx: Tx, access: Access, source: CarrySou
         requestId: r.id,
       });
     }
-    if (r.status === 'CANCELLED' || (r.status === 'REJECTED' && !o.strict)) continue;
+    await closeNextShipment(tx, access, { carriedFromRequestId: r.id }, o);
+    if (!open || (r.status === 'REJECTED' && !o.strict)) continue;
     await tx.stockProductRequest.update({ where: { id: r.id }, data: { status: 'CANCELLED', decidedAt: new Date(), decidedByName: o.actor, decisionNote: `${o.documentNo} geri alındı.` } });
     await audit(tx, access, { action: 'stock.request_cancelled', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo: r.documentNo, from: r.status, source: o.documentNo } });
   }
