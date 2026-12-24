@@ -312,7 +312,7 @@ export class TeamService {
             // Önceki günlerden kalan açık görevler (son bir hafta).
             tx.task.groupBy({
               by: ['branchId'],
-              where: { branchId: { in: ids }, status: 'OPEN', dueAt: { gte: new Date(start.getTime() - OVERDUE_DAYS * DAY), lt: isToday ? now : end } },
+              where: { branchId: { in: ids }, status: 'OPEN', submittedAt: null, dueAt: { gte: new Date(start.getTime() - OVERDUE_DAYS * DAY), lt: isToday ? now : end } },
               _count: { _all: true },
             }),
           ]);

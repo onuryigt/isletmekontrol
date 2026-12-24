@@ -62,7 +62,7 @@ function count(c: Counter, t: ReportTask, now: Date) {
     }
   } else {
     c.open += 1;
-    if (t.dueAt && t.dueAt < now) c.overdue += 1;
+    if (!t.submittedAt && t.dueAt && t.dueAt < now) c.overdue += 1;
   }
 }
 
@@ -492,7 +492,7 @@ export class TaskReportsService {
             completedByName: t.completedById ? (users.get(t.completedById)?.name ?? null) : null,
             completedAt: t.completedAt,
             onTime: t.status === 'DONE' ? finishedOnTime(t) : null,
-            overdue: t.status === 'OPEN' && !!t.dueAt && t.dueAt < now,
+            overdue: t.status === 'OPEN' && !t.submittedAt && !!t.dueAt && t.dueAt < now,
             note: t.completionNote,
             itemsDone: items.filter((i) => i.done).length,
             itemsTotal: items.length,

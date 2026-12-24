@@ -51,6 +51,7 @@ import {
   CreateTaskPoolItemsDto,
   CreateTaskTemplateDto,
   ChecklistItemUpdateDto,
+  ReturnTaskDto,
   ReviewTaskDto,
   SingleTaskStatsQueryDto,
   TaskDayQueryDto,
@@ -544,6 +545,13 @@ export class TasksController {
     return this.service.reviewQueue(access, q);
   }
 
+  /** Merkez onayı bekleyen görevler (en çok bekleyen üstte). */
+  @RequirePermission('TASK_MANAGE')
+  @Get('approval-queue')
+  approvalQueue(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
+    return this.service.approvalQueue(access, q);
+  }
+
   /** Süresi geçmiş açık görevler ve geciken değerlendirmeler (hatırlatma verisi). */
   @RequirePermission('TASK_MANAGE')
   @Get('overdue')
@@ -594,6 +602,22 @@ export class TasksController {
   @Post(':id/complete')
   complete(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: TaskDoneDto) {
     return this.service.setDone(access, id, dto.done, dto.note);
+  }
+
+  /** Merkez onayı: görev kapanır. */
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/approve')
+  @HttpCode(200)
+  approve(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.decide(access, id, null);
+  }
+
+  /** Görevi gerekçeyle şubeye geri gönderir. */
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/return')
+  @HttpCode(200)
+  returnTask(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReturnTaskDto) {
+    return this.service.decide(access, id, dto.reason);
   }
 
   /** Yönetici değerlendirmesi: 1 ile 5 arası puan ve yorum. */

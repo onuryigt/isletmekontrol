@@ -349,6 +349,8 @@ export class FixedShiftsService {
           !k.photoRequired &&
           !k.noteRequired &&
           !k.urgent &&
+          !k.approvalRequired &&
+          !k.submittedAt &&
           !readChecklist(k.checklist).length &&
           k.assigneeId === r.membershipId &&
           k.title === w.taskTitle &&

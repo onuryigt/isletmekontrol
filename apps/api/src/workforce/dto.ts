@@ -214,6 +214,8 @@ export class CreateTaskDto {
   @IsOptional() @IsBoolean() urgent?: boolean;
   /** Şablondan açılıyorsa şablon; `checklist` verilmezse maddeler şablondan gelir. */
   @IsOptional() @IsUUID() templateId?: string;
+  /** Şube bitirince kapanmaz, merkez onayı bekler. Yalnız işletme ya da hesap kapsamındaki görev yöneticisi. */
+  @IsOptional() @IsBoolean() approvalRequired?: boolean;
 }
 
 /** "Yeni acil görev" kısayolu: yalnızca başlık ve şube zorunlu; ekip görevi, tek seferlik, acil. */
@@ -233,6 +235,12 @@ export class UpdateTaskDto {
   @IsOptional() @IsBoolean() photoRequired?: boolean;
   @IsOptional() @IsBoolean() noteRequired?: boolean;
   @IsOptional() @IsBoolean() urgent?: boolean;
+  @IsOptional() @IsBoolean() approvalRequired?: boolean;
+}
+
+/** Onaya gönderilen görevi şubeye geri gönderme gerekçesi. */
+export class ReturnTaskDto {
+  @Transform(trim) @IsString() @Length(3, 1000) reason: string;
 }
 
 export class TaskDoneDto {

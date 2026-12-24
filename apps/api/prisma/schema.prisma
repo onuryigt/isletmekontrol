@@ -1298,6 +1298,16 @@ model Task {
   reviewedAt     DateTime?      @map("reviewed_at")
   /// Geciken görev için son hatırlatma zamanı.
   lastRemindedAt DateTime?      @map("last_reminded_at")
+  /// Şube bitirince kapanmaz, merkez onayını bekler. Bekleyen görev OPEN durumundadır ve submittedAt doludur.
+  approvalRequired Boolean      @default(false) @map("approval_required")
+  submittedAt    DateTime?      @map("submitted_at")
+  submittedById  String?        @map("submitted_by_id") @db.Uuid
+  approvedAt     DateTime?      @map("approved_at")
+  approvedById   String?        @map("approved_by_id") @db.Uuid
+  /// Merkezin son geri gönderişi.
+  returnedAt     DateTime?      @map("returned_at")
+  returnedById   String?        @map("returned_by_id") @db.Uuid
+  returnReason   String?        @map("return_reason")
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 

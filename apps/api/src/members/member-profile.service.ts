@@ -455,7 +455,7 @@ export class MemberProfileService {
         const [done, open, overdue] = await Promise.all([
           tx.task.count({ where: { ...base, status: 'DONE', completedAt: { gte: monthStart, lt: monthEnd } } }),
           tx.task.count({ where: { ...base, status: 'OPEN' } }),
-          tx.task.count({ where: { ...base, status: 'OPEN', dueAt: { lt: now } } }),
+          tx.task.count({ where: { ...base, status: 'OPEN', submittedAt: null, dueAt: { lt: now } } }),
         ]);
         tasks = { doneThisMonth: done, open, overdue };
       }

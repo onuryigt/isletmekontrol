@@ -8,6 +8,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { memberAccesses } from '../notifications/recipients';
 import { dayStartIn } from '../reports/period';
 import { DAY, dayIn, daysInclusive, parseDay } from './dates';
 import { describeRule, RecurrenceFrequency } from './task-recurrence';
@@ -33,6 +34,7 @@ import {
   waitingHours,
 } from './task-model';
 import { branchPeople, BranchPerson, resolveTarget, roleNames, targetMembers } from './task-targets';
+import { assertNotWaiting, checklistDefinitionChanged, CLEAR_SUBMISSION, hqOnly, isTaskHq } from './task-approval';
 import {
   assertCoversBranch,
   branchFilter,
@@ -114,7 +116,7 @@ export class TasksService {
   private async view(tx: Tx, access: Access, rows: TaskRow[], wp: Workplaces, now = new Date()) {
     const userIds = [
       ...new Set(
-        [...rows.map((r) => r.completedById), ...rows.map((r) => r.startedById), ...rows.map((r) => r.reviewedById), ...rows.flatMap((r) => r.photos.map((p) => p.uploadedById))].filter(
+        [...rows.map((r) => r.completedById), ...rows.map((r) => r.startedById), ...rows.map((r) => r.reviewedById), ...rows.flatMap((r) => [r.submittedById, r.approvedById, r.returnedById]), ...rows.flatMap((r) => r.photos.map((p) => p.uploadedById))].filter(
           (id): id is string => !!id,
         ),
       ),
@@ -124,8 +126,12 @@ export class TasksService {
       : [];
     const names = new Map(people.map((m) => [m.userId, m.user.fullName]));
     const roles = await roleNames(tx, rows.flatMap((r) => r.roleIds));
+    const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? null) : null);
     return rows.map((t) => {
-      const canManage = access.coversBranch('TASK_MANAGE', { id: t.branchId, businessId: t.branch.businessId });
+      const ref = { id: t.branchId, businessId: t.branch.businessId };
+      const waiting = t.status === 'OPEN' && !!t.submittedAt;
+      const canAct = canActOnTask(access, t, wp);
+      const canManage = access.coversBranch('TASK_MANAGE', ref);
       const photos = t.photos.map((p) => ({
         id: p.id,
         createdAt: p.createdAt,
@@ -171,7 +177,20 @@ export class TasksService {
         onTime: done ? finishedOnTime(t) : null,
         createdAt: t.createdAt,
         canManage,
-        canComplete: canActOnTask(access, t, wp),
+        /** Onay bekleyen görev bitirilemez ve değiştirilemez; geri çekilebilir (`canWithdraw`). */
+        canComplete: canAct && !waiting,
+        approvalRequired: t.approvalRequired,
+        awaitingApproval: waiting,
+        submittedAt: t.submittedAt,
+        submittedByName: nameOf(t.submittedById),
+        approvedAt: t.approvedAt,
+        approvedByName: nameOf(t.approvedById),
+        /** Merkezin son geri gönderişi. */
+        returned: t.returnedAt ? { reason: t.returnReason, at: t.returnedAt, byName: nameOf(t.returnedById) } : null,
+        canApprove: waiting && t.submittedById !== access.userId && isTaskHq(access, ref),
+        canWithdraw: waiting && canAct,
+        /** Onay koşulunu ve onaylı görevin tanımını değiştirebilir mi. */
+        canSetApproval: isTaskHq(access, ref),
         photoRequired: t.photoRequired,
         noteRequired: t.noteRequired,
         urgent: t.urgent,
@@ -191,7 +210,7 @@ export class TasksService {
         /** Kişi kendi tamamladığı görevi değerlendiremez. */
         canReview: canManage && done && t.completedById !== access.userId,
         waitingHours: done && !t.rating && t.completedAt ? waitingHours(t.completedAt, now) : null,
-        overdueHours: !done && t.dueAt && t.dueAt < now ? Math.floor((now.getTime() - t.dueAt.getTime()) / 3_600_000) : null,
+        overdueHours: !done && !waiting && t.dueAt && t.dueAt < now ? Math.floor((now.getTime() - t.dueAt.getTime()) / 3_600_000) : null,
         lastRemindedAt: t.lastRemindedAt,
       };
     });
@@ -243,7 +262,9 @@ export class TasksService {
     }
   }
 
-  private async one(tx: Tx, access: Access, id: string) {
+  /** `lock`: görevi değiştiren işler aynı kayıtta sırayla yürür (onay ile geri çekme, son fotoğraf yeri). */
+  private async one(tx: Tx, access: Access, id: string, lock = false) {
+    if (lock) await tx.$queryRaw(Prisma.sql`SELECT id FROM tasks WHERE id = ${id}::uuid FOR NO KEY UPDATE`);
     const task = await tx.task.findUnique({ where: { id }, include: TASK_INCLUDE });
     if (!task) throw new NotFoundException('Görev bulunamadı.');
     const wp = await workplacesOf(tx, access.membershipId);
@@ -273,6 +294,7 @@ export class TasksService {
     return this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'TASK_MANAGE', branch, tmsg('Bu şubeye görev verme yetkiniz yok.'));
+      if (dto.approvalRequired && !isTaskHq(access, branch)) throw hqOnly('Merkez onayını yalnız işletme ya da hesap düzeyindeki görev yöneticisi isteyebilir.');
       const people = await branchPeople(tx, branch.id);
       const target = await resolveTarget(tx, branch.id, dto, people);
       const template = dto.templateId ? await tx.taskTemplate.findUnique({ where: { id: dto.templateId } }) : null;
@@ -303,6 +325,7 @@ export class TasksService {
               plannedStartAt,
               photoRequired: dto.photoRequired ?? template?.photoRequired ?? false,
               noteRequired: dto.noteRequired ?? template?.noteRequired ?? false,
+              approvalRequired: dto.approvalRequired ?? false,
               urgent,
               groupId,
               templateId: template?.id ?? null,
@@ -345,8 +368,12 @@ export class TasksService {
 
   async update(access: Access, id: string, dto: UpdateTaskDto) {
     return this.db.run(access, async (tx) => {
-      const { task } = await this.one(tx, access, id);
+      const { task } = await this.one(tx, access, id, true);
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi değiştirme yetkiniz yok.'));
+      assertNotWaiting(task);
+      const approvalChanged = dto.approvalRequired !== undefined && dto.approvalRequired !== task.approvalRequired;
+      if (approvalChanged && !isTaskHq(access, { id: task.branchId, businessId: task.branch.businessId })) throw hqOnly('Merkez onayını yalnız işletme ya da hesap düzeyindeki görev yöneticisi isteyebilir.');
+      if (approvalChanged && task.status === 'DONE') throw new ConflictException({ statusCode: 409, code: 'TASK_DONE', message: 'Görev tamamlanmış. Onay koşulunu değiştirmek için önce yeniden açın.' });
       if (dto.assigneeId !== undefined && task.targetKind === 'ROLE') throw new BadRequestException('Rol tabanlı görev bir kişiye atanamaz. Yeni bir bireysel görev açın.');
       if (dto.roleIds !== undefined && task.targetKind !== 'ROLE') throw new BadRequestException('Roller yalnızca rol tabanlı görevde değiştirilebilir.');
       if (dto.assigneeId && dto.assigneeId !== task.assigneeId) await this.assertAssignee(tx, dto.assigneeId, task.branchId);
@@ -356,6 +383,19 @@ export class TasksService {
       }
       const previous = readChecklist(task.checklist);
       const checklist = dto.checklist ? mergeChecklist(previous, dto.checklist) : undefined;
+      if (task.approvalRequired && !isTaskHq(access, { id: task.branchId, businessId: task.branch.businessId })) {
+        // Bugünkü ekran bütün alanları gönderir: yalnız değeri gerçekten değişen alan sayılır.
+        const at = (v: string | null | undefined, old: Date | null) => v !== undefined && (v ? new Date(v).getTime() : null) !== (old?.getTime() ?? null);
+        const changed =
+          (dto.title !== undefined && dto.title !== task.title) ||
+          (dto.description !== undefined && (dto.description || null) !== task.description) ||
+          at(dto.dueAt, task.dueAt) ||
+          at(dto.plannedStartAt, task.plannedStartAt) ||
+          (dto.photoRequired !== undefined && dto.photoRequired !== task.photoRequired) ||
+          (dto.noteRequired !== undefined && dto.noteRequired !== task.noteRequired) ||
+          (!!checklist && checklistDefinitionChanged(previous, checklist));
+        if (changed) throw hqOnly('Merkez onaylı görevin içeriğini ve süresini yalnız merkez değiştirir. Görevi bir kişiye atayabilirsiniz.');
+      }
       // Listeden çıkarılan maddenin fotoğrafları görevin genel fotoğrafı olur (silinmez).
       if (checklist) {
         const kept = new Set(checklist.map((i) => i.id));
@@ -385,9 +425,11 @@ export class TasksService {
           photoRequired: dto.photoRequired,
           noteRequired: dto.noteRequired,
           urgent: dto.urgent,
+          approvalRequired: dto.approvalRequired,
         },
         include: TASK_INCLUDE,
       });
+      if (approvalChanged) await audit(tx, access, { action: 'task.approval_changed', entityType: 'TASK', entityId: id, meta: { title: updated.title, required: updated.approvalRequired } });
       const becameUrgent = updated.urgent && !task.urgent && updated.status === 'OPEN';
       const reassigned = !!updated.assigneeId && updated.assigneeId !== task.assigneeId;
       if (becameUrgent || reassigned) {
@@ -401,8 +443,9 @@ export class TasksService {
 
   async remove(access: Access, id: string) {
     const result = await this.db.run(access, async (tx) => {
-      const { task } = await this.one(tx, access, id);
+      const { task } = await this.one(tx, access, id, true);
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi silme yetkiniz yok.'));
+      if (task.approvalRequired && !isTaskHq(access, { id: task.branchId, businessId: task.branch.businessId })) throw hqOnly('Merkez onaylı görevi yalnız merkez siler.');
       await tx.task.delete({ where: { id } });
       return { deleted: true };
     });
@@ -417,8 +460,9 @@ export class TasksService {
    */
   async setStarted(access: Access, id: string, started: boolean, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const { task, wp } = await this.one(tx, access, id);
+      const { task, wp } = await this.one(tx, access, id, true);
       if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
+      assertNotWaiting(task);
       await tx.task.updateMany({
         where: { id, status: 'OPEN', ...(started ? { startedAt: null } : {}) },
         data: started ? { startedAt: now, startedById: access.userId } : { startedAt: null, startedById: null },
@@ -432,11 +476,12 @@ export class TasksService {
 
   async setDone(access: Access, id: string, done: boolean, note?: string) {
     return this.db.run(access, async (tx) => {
-      const { task, wp } = await this.one(tx, access, id);
+      const { task, wp } = await this.one(tx, access, id, true);
       if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
       const manager = access.coversBranch('TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId });
       const completionNote = note === undefined ? task.completionNote : note || null;
-      if (done && task.status !== 'DONE') {
+      const waiting = task.status === 'OPEN' && !!task.submittedAt;
+      if (done && task.status !== 'DONE' && !waiting) {
         const block = completionBlock({
           photoRequired: task.photoRequired,
           noteRequired: task.noteRequired,
@@ -446,20 +491,41 @@ export class TasksService {
         });
         if (block) throw new BadRequestException({ statusCode: 400, ...block });
       }
+      // Onay isteyen görev kapanmaz, onaya gider; bekleyen görevde tekrarlanan istek bir şey değiştirmez.
+      const submit = done && task.approvalRequired && task.status === 'OPEN';
+      if (!done && task.status === 'DONE' && task.approvedAt && !isTaskHq(access, { id: task.branchId, businessId: task.branch.businessId })) {
+        throw hqOnly('Merkezin onayladığı görevi yalnız merkez yeniden açar.');
+      }
       if (!done && task.status === 'DONE' && task.rating && !manager) {
         throw new ForbiddenException('Değerlendirilmiş görevi yalnızca yönetici yeniden açabilir.');
       }
       const updated = await tx.task.update({
         where: { id },
         data: done
-          ? task.status === 'DONE'
+          ? task.status === 'DONE' || waiting
             ? {}
+            : submit
+              ? { submittedAt: new Date(), submittedById: access.userId, completionNote }
             : { status: 'DONE', completedAt: new Date(), completedById: access.userId, completionNote }
           : // Yeniden açılan görevin değerlendirmesi düşer: yeniden tamamlanınca yeniden değerlendirilir.
-            { status: 'OPEN', completedAt: null, completedById: null, rating: null, reviewComment: null, reviewedById: null, reviewedAt: null },
+            { status: 'OPEN', ...CLEAR_SUBMISSION, completedAt: null, completedById: null, rating: null, reviewComment: null, reviewedById: null, reviewedAt: null },
         include: TASK_INCLUDE,
       });
-      if (done && task.status !== 'DONE') {
+      if (submit && !waiting) {
+        const ref = { id: task.branchId, businessId: task.branch.businessId };
+        const by = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
+        await this.notifications.notifyLocalized(tx, access.accountId, {
+          kind: 'TASK_COMPLETED',
+          title: (lang) => t(lang, 'Görev onayınızı bekliyor: {baslik}', { baslik: updated.title }),
+          body: (lang) => `${by?.user.fullName ?? t(lang, 'Bir kişi')} · ${updated.branch.name}`,
+          entityType: 'TASK',
+          entityId: updated.id,
+          branchId: updated.branchId,
+          recipients: (await memberAccesses(tx, access.accountId)).filter((a) => isTaskHq(a, ref)).map((a) => a.membershipId),
+          exclude: access.membershipId,
+        });
+      }
+      if (done && !submit && task.status !== 'DONE') {
         const creator = await tx.membership.findFirst({ where: { userId: updated.createdById, status: 'ACTIVE' }, select: { id: true } });
         const by = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
         await this.notifications.notifyLocalized(tx, access.accountId, {
@@ -478,11 +544,56 @@ export class TasksService {
     });
   }
 
+  /** Merkezin kararı: `returnReason` null ise onaylar, değilse gerekçeyle şubeye geri gönderir. */
+  async decide(access: Access, id: string, returnReason: string | null, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const { task, wp } = await this.one(tx, access, id, true);
+      if (!isTaskHq(access, { id: task.branchId, businessId: task.branch.businessId })) throw hqOnly('Görevi yalnız işletme ya da hesap düzeyindeki görev yöneticisi onaylar.');
+      if (task.status !== 'OPEN' || !task.submittedAt) throw new ConflictException({ statusCode: 409, code: 'TASK_NOT_SUBMITTED', message: 'Görev onay beklemiyor; karar verilmiş ya da geri çekilmiş olabilir.' });
+      if (task.submittedById === access.userId) throw new ForbiddenException({ statusCode: 403, code: 'TASK_OWN_SUBMISSION', message: 'Kendi bitirdiğiniz görevi onaylayamazsınız.' });
+      const approved = returnReason === null;
+      const updated = await tx.task.update({
+        where: { id },
+        data: approved
+          ? { status: 'DONE', completedAt: task.submittedAt, completedById: task.submittedById, approvedAt: now, approvedById: access.userId }
+          : { ...CLEAR_SUBMISSION, returnedAt: now, returnedById: access.userId, returnReason },
+        include: TASK_INCLUDE,
+      });
+      await audit(tx, access, { action: approved ? 'task.approved' : 'task.returned', entityType: 'TASK', entityId: id, meta: { title: task.title, submittedAt: task.submittedAt.toISOString(), ...(approved ? {} : { reason: returnReason }) } });
+      const submitter = task.submittedById ? await tx.membership.findFirst({ where: { userId: task.submittedById, status: 'ACTIVE' }, select: { id: true } }) : null;
+      await this.notifications.notifyLocalized(tx, access.accountId, {
+        kind: approved ? 'TASK_REVIEWED' : 'TASK_ASSIGNED',
+        title: (lang) => (approved ? t(lang, 'Göreviniz onaylandı: {baslik}', { baslik: task.title }) : t(lang, 'Göreviniz geri gönderildi: {baslik}', { baslik: task.title })),
+        body: [task.branch.name, returnReason].filter(Boolean).join(' · ').slice(0, 300),
+        entityType: 'TASK',
+        entityId: id,
+        branchId: task.branchId,
+        recipients: [submitter?.id ?? null, task.assigneeId],
+        exclude: access.membershipId,
+      });
+      const [view] = await this.view(tx, access, [updated], wp);
+      return view;
+    });
+  }
+
+  /** Kişinin merkez olarak kapsadığı şubelerde onay bekleyen görevler. */
+  async approvalQueue(access: Access, q: TaskQueueQueryDto, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const vis = await visibility(tx, access, 'TASK_MANAGE');
+      const scope = access.scopeOf('TASK_MANAGE');
+      if (vis.kind !== 'branches' || (scope !== 'ACCOUNT' && scope !== 'BUSINESS')) return { count: 0, tasks: [] };
+      const where: Prisma.TaskWhereInput = { AND: [branchFilter(vis) ?? {}, q.branchId ? { branchId: q.branchId } : {}], status: 'OPEN', submittedAt: { not: null } };
+      const [count, rows] = await Promise.all([tx.task.count({ where }), tx.task.findMany({ where, include: TASK_INCLUDE, orderBy: { submittedAt: 'asc' }, take: 300 })]);
+      return { count, tasks: await this.view(tx, access, rows, await workplacesOf(tx, access.membershipId), now) };
+    });
+  }
+
   /** Kontrol listesi maddesi: işaretle / işareti kaldır ve (isteğe bağlı) not yaz. */
   async setChecklistItem(access: Access, id: string, index: number, change: { done?: boolean; note?: string | null }) {
     return this.db.run(access, async (tx) => {
-      const { task, wp } = await this.one(tx, access, id);
+      const { task, wp } = await this.one(tx, access, id, true);
       if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
+      assertNotWaiting(task);
       const items = readChecklist(task.checklist);
       if (index < 0 || index >= items.length) throw new BadRequestException('Kontrol listesinde böyle bir madde yok.');
       const item = items[index];
@@ -525,8 +636,9 @@ export class TasksService {
     let written = false;
     try {
       return await this.db.run(access, async (tx) => {
-        const { task, wp } = await this.one(tx, access, id);
+        const { task, wp } = await this.one(tx, access, id, true);
         if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
+        assertNotWaiting(task);
         if (task.status === 'DONE') throw new BadRequestException('Tamamlanan göreve fotoğraf eklenemez. Önce yeniden açın.');
         if (itemId) {
           if (!readChecklist(task.checklist).some((i) => i.id === itemId)) throw new BadRequestException('Kontrol listesinde böyle bir madde yok.');
@@ -558,13 +670,14 @@ export class TasksService {
   async removePhoto(access: Access, id: string, photoId: string) {
     let key: string | null = null;
     const result = await this.db.run(access, async (tx) => {
-      const { task, wp } = await this.one(tx, access, id);
+      const { task, wp } = await this.one(tx, access, id, true);
       const photo = await tx.taskPhoto.findFirst({ where: { id: photoId, taskId: id } });
       if (!photo) throw new NotFoundException('Fotoğraf bulunamadı.');
       const manager = access.coversBranch('TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId });
       if (!manager && (photo.uploadedById !== access.userId || !canActOnTask(access, task, wp))) {
         throw new ForbiddenException('Bu fotoğrafı yalnızca yükleyen kişi ya da yönetici kaldırabilir.');
       }
+      assertNotWaiting(task);
       if (task.status === 'DONE') throw new BadRequestException('Tamamlanan görevin fotoğrafı kaldırılamaz. Önce yeniden açın.');
       await tx.taskPhoto.delete({ where: { id: photo.id } });
       key = photo.storageKey;
@@ -608,7 +721,7 @@ export class TasksService {
   /** Tamamlanan görevi 1–5 puan ve yorumla değerlendirir; tamamlayana bildirim gider. */
   async review(access: Access, id: string, dto: ReviewTaskDto) {
     return this.db.run(access, async (tx) => {
-      const { task, wp } = await this.one(tx, access, id);
+      const { task, wp } = await this.one(tx, access, id, true);
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi değerlendirme yetkiniz yok.'));
       if (task.status !== 'DONE') throw new BadRequestException('Yalnızca tamamlanan görev değerlendirilir.');
       if (task.completedById === access.userId) throw new ForbiddenException('Kendi tamamladığınız görevi değerlendiremezsiniz.');
@@ -645,7 +758,7 @@ export class TasksService {
   /** Değerlendirmeyi geri alır: görev yeniden "değerlendirme bekleyen" kuyruğuna düşer. */
   async clearReview(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const { task, wp } = await this.one(tx, access, id);
+      const { task, wp } = await this.one(tx, access, id, true);
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi değerlendirme yetkiniz yok.'));
       if (!task.rating) throw new BadRequestException('Bu görev değerlendirilmemiş.');
       const updated = await tx.task.update({
@@ -708,7 +821,7 @@ export class TasksService {
       if (vis.kind !== 'branches') return { tasks: [], lateReviews: 0, remindCooldownMinutes: REMIND_COOLDOWN_MINUTES };
       const where: Prisma.TaskWhereInput = { AND: [branchFilter(vis) ?? {}, q.branchId ? { branchId: q.branchId } : {}] };
       const [rows, lateReviews] = await Promise.all([
-        tx.task.findMany({ where: { ...where, status: 'OPEN', dueAt: { lt: now } }, include: TASK_INCLUDE, orderBy: { dueAt: 'asc' }, take: 300 }),
+        tx.task.findMany({ where: { ...where, status: 'OPEN', submittedAt: null, dueAt: { lt: now } }, include: TASK_INCLUDE, orderBy: { dueAt: 'asc' }, take: 300 }),
         tx.task.count({
           where: {
             ...where,
@@ -733,6 +846,7 @@ export class TasksService {
     return this.db.run(access, async (tx) => {
       const { task } = await this.one(tx, access, id);
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görev için hatırlatma gönderme yetkiniz yok.'));
+      assertNotWaiting(task);
       if (task.status !== 'OPEN' || !task.dueAt || task.dueAt >= now) throw new BadRequestException('Hatırlatma yalnızca süresi geçmiş açık görev için gönderilir.');
       if (task.lastRemindedAt && now.getTime() - task.lastRemindedAt.getTime() < REMIND_COOLDOWN_MINUTES * 60_000) {
         throw new ConflictException({
@@ -856,8 +970,8 @@ export class TasksService {
       const shift = (n: number) => new Date(date.getTime() + n * DAY).toISOString().slice(0, 10);
       // Rol listesi süzgeç içindir; yalnızca görev yöneticisine verilir.
       const roles = access.has('TASK_MANAGE') ? await tx.role.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [];
-      const meta = { day, today, isToday: day === today, previousDay: shift(-1), nextDay: shift(1), roles };
-      const emptySummary = { total: 0, done: 0, open: 0, overdue: 0, urgent: 0, carried: 0, reviewPending: 0, completionRate: 0, byKind: { TEAM: 0, PERSON: 0, ROLE: 0 } };
+      const meta = { day, today, isToday: day === today, previousDay: shift(-1), nextDay: shift(1), roles, acceptsApproval: true };
+      const emptySummary = { total: 0, done: 0, open: 0, overdue: 0, urgent: 0, carried: 0, awaitingApproval: 0, reviewPending: 0, completionRate: 0, byKind: { TEAM: 0, PERSON: 0, ROLE: 0 } };
       if (!scope) return { ...meta, summary: emptySummary, tasks: [] };
 
       const windows: Prisma.TaskWhereInput[] = [];
@@ -909,6 +1023,7 @@ export class TasksService {
         overdue: tasks.filter((t) => t.overdueHours !== null).length,
         urgent: tasks.filter((t) => t.urgent && t.status === 'OPEN').length,
         carried: tasks.filter((t) => t.carried).length,
+        awaitingApproval: tasks.filter((t) => t.awaitingApproval).length,
         reviewPending: tasks.filter((t) => t.reviewPending).length,
         completionRate: pct(done, tasks.length),
         byKind: {
