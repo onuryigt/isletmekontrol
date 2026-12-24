@@ -661,7 +661,6 @@ export class PosCatalogService {
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'LODGING') throw new BadRequestException('Menü ürünü konaklama olamaz.');
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'KG') throw new BadRequestException('Menü ürünü kilogramla satılamaz.');
       const allergens = dto.allergens !== undefined ? allergensInput(dto.allergens) : undefined;
-      if (dto.barcodes !== undefined) await this.writeBarcodes(tx, access.accountId, item.businessId, id, extraCodes!);
       if (dto.productKey && dto.productKey !== item.productKey) {
         const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: item.businessId, productKey: dto.productKey } }, select: { id: true, name: true } });
         if (clash) throw new BadRequestException(tmsg('Bu ürün anahtarı "{name}" ürününde kullanılıyor.', { name: clash.name }));
@@ -677,6 +676,8 @@ export class PosCatalogService {
       const texts = dto.nameI18n !== undefined || dto.descriptionI18n !== undefined ? await lockedTexts(tx, 'pos_menu_items', id) : undefined;
       const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n, texts?.description) : undefined;
       await lockItems(tx, access.accountId, [id]);
+      // Liste baştan yazılır: kilitten önce yazılsaydı aynı anda gelen iki kayıttan biri reddedilirdi.
+      if (dto.barcodes !== undefined) await this.writeBarcodes(tx, access.accountId, item.businessId, id, extraCodes!);
       const row = await trackMenu(tx, { accountId: access.accountId, businessId: item.businessId }, editor(access, name, dto.priceReason), [id], () => tx.posMenuItem.update({
         where: { id },
         data: {

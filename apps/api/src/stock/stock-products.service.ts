@@ -574,7 +574,9 @@ export class StockProductsService {
       }
       if (dto.barcodes !== undefined) {
         const barcodes = this.cleanBarcodes(dto.barcodes);
-        const current = row.barcodes.map((b) => b.barcode);
+        // Liste baştan yazılır: aynı anda iki kayıt sıraya girer, ikincisi birincinin yazdığını görür.
+        await lockProducts(tx, [id]);
+        const current = (await tx.stockProductBarcode.findMany({ where: { productId: id }, orderBy: BARCODE_ORDER, select: { barcode: true } })).map((b) => b.barcode);
         if (barcodes.join('|') !== current.join('|')) {
           await this.assertBarcodesFree(tx, row.businessId, barcodes, id);
           // Hepsi yeniden yazılır: sırası değişen ya da araya giren barkod yazıldığı yerde kalsın.
