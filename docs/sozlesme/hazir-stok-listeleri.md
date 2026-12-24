@@ -100,7 +100,7 @@ Stok kategorisi bir üst gruba bağlanabilir, en çok 4 basamak (`maxDepth`). Ye
 **Toplamlar:** üst grubun değeri altındakileri kapsar; bu satırları birbirine eklemeyin, genel toplam `total` alanındadır. Yalnız satırı olan gruplar gelir, alt grup üstünün hemen ardındadır (`depth` ile girintileyin).
 
 - `GET /stock/levels` → `categoryTotals: [{ id, name, parentId, depth, count, criticalCount, stockValue, unpricedCount }]`
-- `GET /stock/consumption` → `categoryTotals: [{ id, name, parentId, depth, products, consumptionValue, purchaseValue, closingValue }]`
+- `GET /stock/consumption` → `categoryTotals: [{ id, name, parentId, depth, products, consumptionValue, purchaseValue, closingValue, unpricedCount }]` (`unpricedCount`: fiyatı eksik ürün sayısı)
 - `GET /purchasing/yearly` → `categoryTotals: [{ id, name, parentId, depth, months: [12 tutar], total, unpricedCount }]`. Eski `categories` alanı değişmedi: her ürün yalnız kendi grubunda.
 
 `unpricedCount` 0'dan büyükse toplam eksiktir, yanında belirtin. Birimler farklı olduğundan miktar toplanmaz.

@@ -35,7 +35,9 @@ export function groupDepths(nodes: readonly GroupNode[]): Map<string, number> {
 }
 
 /** Verilen gruplar ve altlarındaki bütün gruplar. */
-export function withDescendants(nodes: readonly GroupNode[], ids: readonly string[]): string[] {
+export function withDescendants(nodes: readonly GroupNode[], given: readonly string[]): string[] {
+  // İstekteki kimlik büyük harfle de yazılabilir; ağaçta küçük harflidir.
+  const ids = given.map((id) => id.toLowerCase());
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const wanted = new Set(ids);
   return [...new Set([...ids, ...nodes.filter((n) => chain(byId, n.id).some((a) => wanted.has(a.id))).map((n) => n.id)])];
@@ -44,7 +46,7 @@ export function withDescendants(nodes: readonly GroupNode[], ids: readonly strin
 /** `id` grubunun `parentId` altına girmesi döngü kurar ya da basamak sınırını aşarsa nedeniyle reddeder. Yeni grupta `id` boştur. */
 export function assertGroupParent(nodes: readonly GroupNode[], id: string | null, parentId: string) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const above = chain(byId, parentId);
+  const above = chain(byId, parentId.toLowerCase());
   if (id && above.some((n) => n.id === id)) throw new BadRequestException({ statusCode: 400, code: 'STOCK_GROUP_CYCLE', message: 'Grup kendisinin ya da altındaki bir grubun altına alınamaz.' });
   const depths = groupDepths(nodes);
   const height = id ? Math.max(...withDescendants(nodes, [id]).map((d) => depths.get(d)!)) - depths.get(id)! + 1 : 1;

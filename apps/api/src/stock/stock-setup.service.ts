@@ -330,7 +330,7 @@ export class StockSetupService {
         await lockGroups(tx, found.businessId);
         row = await tx.stockCategory.findUniqueOrThrow({ where: { id } });
         if (dto.parentId !== row.parentId) {
-          if (dto.parentId) await this.checkParent(tx, row.businessId, id, dto.parentId);
+          if (dto.parentId) await this.checkParent(tx, row.businessId, row.id, dto.parentId);
           data.parentId = dto.parentId;
         }
       }

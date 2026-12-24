@@ -101,6 +101,22 @@ describe('kademeli stok grubu', () => {
     await api().post(`/stock/categories/${dort}/archive`).expect(200);
   });
 
+  it('büyük harfle yazılmış kimlik de döngüye, derinliğe ve süzgece takılır', async () => {
+    expect((await move(g.et, g.kanat.toUpperCase(), 400)).body.code).toBe('STOCK_GROUP_CYCLE');
+    expect((await move(g.et.toUpperCase(), g.kanat, 400)).body.code).toBe('STOCK_GROUP_CYCLE');
+    expect((await move(g.et, g.icecek.toUpperCase(), 400)).body.code).toBe('STOCK_GROUP_DEPTH');
+    const products = (await api().get('/stock/products').query({ businessId: A.businessId, categoryId: g.et.toUpperCase() }).expect(200)).body;
+    expect(names(products.items)).toEqual(['Acılı kanat', 'But', 'Kıyma']);
+  });
+
+  it('fiyatı bilinmeyen ürün tüketim grup toplamında eksik olarak sayılır', async () => {
+    const card = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: g.kanat, name: 'Fiyatsız kanat', unitId: unit }).expect(201)).body.id;
+    await api().post('/stock/entries').send({ warehouseId: depot, lines: [{ productId: card, quantity: 3, unitId: unit }] }).expect(201);
+    const r = (await api().get('/stock/consumption').query({ businessId: A.businessId }).expect(200)).body;
+    expect(total(r.categoryTotals, g.et)).toMatchObject({ products: 4, unpricedCount: 1, closingValue: 147_000 });
+    expect(total(r.categoryTotals, g.icecek)).toMatchObject({ unpricedCount: 0 });
+  });
+
   it('eski istek üst grubu değiştirmez; null en üste çıkarır', async () => {
     await api().patch(`/stock/categories/${g.kanat}`).send({ name: 'Kanatlar' }).expect(200);
     expect(total((await list()).items, g.kanat)).toMatchObject({ name: 'Kanatlar', parentId: g.tavuk });
@@ -127,6 +143,19 @@ describe('kademeli stok grubu', () => {
       const r = await Promise.all([api().patch(`/stock/categories/${x}`).send({ parentId: y }), api().patch(`/stock/categories/${y}`).send({ parentId: x })]);
       expect(r.map((a) => a.status).sort()).toEqual([200, 400]);
     }
+  });
+
+  it('arşivleme, altına taşıma ve altına ekleme yarışında arşivli üstün altında açık grup kalmaz', async () => {
+    for (let i = 0; i < 5; i++) {
+      const [ust, alt] = [(await group(`Ust${i}`)).body.id, (await group(`Alt${i}`)).body.id];
+      const r = await Promise.all([
+        api().post(`/stock/categories/${ust}/archive`),
+        api().patch(`/stock/categories/${alt}`).send({ parentId: ust }),
+        api().post('/stock/categories').send({ businessId: A.businessId, name: `Ek${i}`, parentId: ust }),
+      ]);
+      expect(r.every((x) => x.status < 500)).toBe(true);
+    }
+    expect((await db.query('SELECT 1 FROM stock_categories c JOIN stock_categories u ON u.id = c.parent_id WHERE c.account_id = $1 AND c.archived_at IS NULL AND u.archived_at IS NOT NULL', [A.accountId])).rowCount).toBe(0);
   });
 
   it('şube yetkisi yalnız okur, üst grubu değiştiremez', async () => {

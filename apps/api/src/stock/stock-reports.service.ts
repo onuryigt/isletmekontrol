@@ -125,11 +125,12 @@ export class StockReportsService {
         warehouses: r.warehouses.map((w) => ({ id: w.id, name: w.name, branchId: w.branchId })),
         items: r.items,
         /** Grup toplamları; üst grup altındakileri kapsar. Birimleri farklı olduğundan miktar toplanmaz. */
-        categoryTotals: rollUp(await loadGroups(tx, r.businessIds), r.items, (i) => i.categoryId, () => ({ products: 0, consumptionValue: 0, purchaseValue: 0, closingValue: 0 }), (sum, i) => {
+        categoryTotals: rollUp(await loadGroups(tx, r.businessIds), r.items, (i) => i.categoryId, () => ({ products: 0, consumptionValue: 0, purchaseValue: 0, closingValue: 0, unpricedCount: 0 }), (sum, i) => {
           sum.products += 1;
           sum.consumptionValue += i.consumptionValue;
           sum.purchaseValue += i.purchaseValue;
           sum.closingValue += i.closingValue ?? 0;
+          sum.unpricedCount += i.unpriced || (i.closingValue === null && i.closing !== 0) ? 1 : 0;
         }),
         total: {
           products: r.items.length,
