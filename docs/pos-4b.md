@@ -111,6 +111,7 @@ Kod: `pos/promo-admin.ts`, `pos/promo-ops.ts`, `pos/promo.controller.ts`, `pos/p
 - **Durum ve yönetim:** `ACTIVE`, `SCHEDULED`, `ENDED`, `INACTIVE`, `ARCHIVED`; `startsInMinutes`. Aktif/pasif ve arşiv tek alanlı `PATCH`. Arşivliler varsayılan gelmez (`includeArchived=true`).
 - **Ölçüm:** son 30 gün ve tüm zamanlar için adisyon, adet, indirim, ciro, ortalama adisyon (`stats`); kullanılan ve kalan hak (`usage`); bitince otomatik özet (`endSummary`); günlük ayrıntı.
 - **Simülatör:** örnek sepet; taslak promosyon ve kayıtlı promosyonlar birlikte, kalem kalem indirim ve nedenler. Veritabanına yazmaz. `excludePromotionIds` ile düzenlenen kayıt dışlanır.
+- **Notların dili:** motor notu Türkçe yazar ve adisyona öyle kaydedilir. Adisyon, terminalin kampanya listesi ve simülatör yanıtlarında istek dilinde döner (`promo-note-language.ts`). Motora yeni not eklenirse bu listeye ve altı dile de eklenir; eksikse birim testi kırılır. Kesintide cihazın kendi hesapladığı not Türkçedir.
 - **Öncelik:** `PUT order`; ilk sıradaki en yüksek öncelik.
 - **Satış ekranı:** elle seçilebilen kampanyaların listesi (uygun mu, değilse neden). Ürün eklenince onu kapsayan elle kampanyalar `campaignChoices` olarak döner (`tickets.service.ts:455-465`).
 

@@ -65,6 +65,7 @@ import { AfterOps, applyChargeResult, emptyAfter, finishTotals, OPEN_RETURN, PAI
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
+import { promoNotesView } from './promo-note-language';
 import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
@@ -86,6 +87,7 @@ import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
+import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 
 export const TICKET_INCLUDE = {
@@ -196,7 +198,7 @@ export function ticketView(t: TicketRow) {
     discountTotal: pricing.discountTotal,
     /** Otomatik promosyon indirimi ve açıklamaları ("neden bu indirim / neden uygulanmadı"). */
     promoTotal: pricing.promoTotal,
-    promotions: (t.promoNotes ?? []) as unknown as PromoNote[],
+    promotions: promoNotesView((t.promoNotes ?? []) as unknown as PromoNote[]),
     /** Kampanyaların en son hesaplandığı an; adisyon kapsamlı kampanya bu ana göredir. */
     promotionsAt: t.promoAt,
     /** POS-4b: adisyonda elle/kupon koduyla seçili promosyonlar (notlarda `selected: true`). */
@@ -448,6 +450,7 @@ export class PosTicketsService {
   private async load(tx: Tx, ctx: StaffCtx, id: string): Promise<TicketRow> {
     const t: TicketRow | null = await tx.posTicket.findUnique({ where: { id }, include: TICKET_INCLUDE });
     if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
+    await prepareLanguage(tx);
     const partyIds = [...new Set([t.partyId, ...t.payments.map((p) => p.partyId)].filter((x): x is string => !!x))];
     const qrs = t.payments.filter((p) => p.status === 'PENDING' && p.qrPayload);
     if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
@@ -660,6 +663,7 @@ export class PosTicketsService {
         orderBy: recent ? { closedAt: 'desc' } : { openedAt: 'desc' },
         take: recent ? 30 : 100,
       });
+      await prepareLanguage(tx);
       return rows.map(ticketView);
     });
   }
