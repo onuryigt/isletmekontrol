@@ -1,6 +1,6 @@
 # Malzeme tüketiminin ürünlere dağılımı ve dönem sütunlu dosya: ekran sözleşmesi
 
-Sunucu hazır, ekran yapılmadı. Miktarlar malzemenin stok birimindedir, tutarlar kuruştur. İki uç da `STOCK_VIEW` ya da `STOCK_MANAGE` ister ve yalnız kişinin gördüğü şubeleri kapsar.
+Sunucu hazır, ekran yapılmadı. Miktarlar malzemenin stok birimindedir, tutarlar kuruştur. İki uç da `STOCK_VIEW` ister (`STOCK_MANAGE` tek başına yetmez) ve yalnız kişinin gördüğü şubeleri kapsar.
 
 **Yetenek bayrağı:** `GET /stock/usage` yanıtında `periodExport: true` (iki ucu da bildirir). Bayrak yoksa sunucu eskidir.
 
@@ -27,7 +27,7 @@ Bütün alanlar isteğe bağlıdır. Tarih verilmezse son 30 gün, en çok 731 g
 
 - `items` ile `unmatched` toplamı `total`e, `total` de ürün grafiğindeki (`GET /stock/products/:id/timeline`) `totals.out.sale` değerine eşittir. Zayi, üretim ve sayım farkı bu dağılıma girmez.
 - `via: "OPTION"`: malzeme, ayrı satır olarak satılan bir seçenekten düşmüştür.
-- `soldQuantity`: malzemeyi düşen fişlerdeki net adet (iade eksi).
+- `soldQuantity`: malzemeyi düşen fişlerdeki net adet (iade ve başka güne yazılan satış düzeltmesi eksi). Aralık yalnız düzeltmeyi kapsıyorsa adet ve miktar eksi olabilir.
 - `unmatched`: fişi silinmiş ya da reçetesi sonradan değişip bu malzemeyi artık kullanmayan ürünlerin düşümü. 0 ise gösterilmez.
 - `withoutRecipe`: aynı dönemde satılıp reçetesi olmadığı için hiçbir malzeme düşmeyen ürünler. Malzemeye özgü değildir ve toplama girmez; ayrı bölümde, reçete yazma bağlantısıyla gösterilir. En çok 200 satır gelir, `count` hepsidir.
 - `seesCost: false` ise tutarlar `null` gelir.

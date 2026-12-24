@@ -179,14 +179,14 @@ export class StockReportsService {
     const measure = q.measure ?? 'actual';
     type Item = (typeof r.items)[number];
     type Row = { item: Item | null };
-    // CSV sayıları 2 basamağa yuvarlar; miktar 4 basamaklıdır ve toplamı tutmalıdır.
-    const qty = (n: number) => (q.format === 'xlsx' ? n : r4(n).toString().replace('.', ','));
+    // Miktar 4 basamaklıdır: iki basamağa yuvarlanırsa sütunların toplamı tutmaz.
+    const digits = 4;
     const columns: CsvColumn<Row>[] = [
       { header: t(lang, 'Stok kodu'), value: ({ item }) => item?.productCode ?? '' },
       { header: t(lang, 'Ürün'), value: ({ item }) => item?.productName ?? t(lang, 'Toplam') },
       { header: t(lang, 'Birim'), value: ({ item }) => item?.unit ?? '' },
-      ...usagePeriods(r.range.from, r.range.to, r.period).map((p): CsvColumn<Row> => ({ header: p.label, value: ({ item }) => (item ? qty(r.cells.get(`${item.productId}|${p.key}`)?.[measure] ?? 0) : '') })),
-      ...USAGE_MEASURES.filter((m) => m.key === measure).concat(USAGE_MEASURES.filter((m) => m.key !== measure)).map((m): CsvColumn<Row> => ({ header: `${t(lang, 'Toplam')}: ${t(lang, m.label)}`, value: ({ item }) => (item ? qty(item[m.key]) : '') })),
+      ...usagePeriods(r.range.from, r.range.to, r.period).map((p): CsvColumn<Row> => ({ header: p.label, digits, value: ({ item }) => (item ? (r.cells.get(`${item.productId}|${p.key}`)?.[measure] ?? 0) : '') })),
+      ...USAGE_MEASURES.filter((m) => m.key === measure).concat(USAGE_MEASURES.filter((m) => m.key !== measure)).map((m): CsvColumn<Row> => ({ header: `${t(lang, 'Toplam')}: ${t(lang, m.label)}`, digits, value: ({ item }) => (item ? item[m.key] : '') })),
       { header: t(lang, 'Tüketim maliyeti (TL)'), value: ({ item }) => tl(item ? item.actualValue : (r.total?.actualValue ?? 0)) },
     ];
     return exportFile(`stok-kullanim-${r.period}-${r.range.fromDay}_${r.range.toDay}`, 'Tüketim', q.format, columns, [...r.items.map((item) => ({ item })), { item: null }], { from: r.range.fromDay, to: r.range.toDay, period: r.period, measure }, lang);

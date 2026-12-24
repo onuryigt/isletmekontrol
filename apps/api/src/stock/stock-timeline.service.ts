@@ -73,7 +73,7 @@ export class StockTimelineService {
         unmatched: { quantity: unmatched.quantity / 10_000, value: seesCost ? unmatched.value : null, receipts: unmatched.receipts, share: share(unmatched.quantity) },
         withoutRecipe: { count: without.length, quantity: Math.round(without.reduce((s, r) => s + r.quantity, 0) * 1000) / 1000, items: without.slice(0, 200) },
       };
-    });
+    }, { snapshot: true, timeoutMs: 30_000 });
   }
 
   private async compute(tx: Tx, access: Access, productId: string, q: TimelineQueryDto) {
