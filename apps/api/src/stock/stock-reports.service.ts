@@ -17,6 +17,7 @@ import { CsvColumn } from '../reports/csv';
 import { MOVEMENT_TYPE_KEYS, MOVEMENT_TYPES, MovementType } from './stock';
 import { iso, requireAny, resolveRange, stockReportDay, STOCK_READERS, unitMap, visibleBranches, warehousesOf } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
+import { groupScope, loadGroups, rollUp } from './stock-category-tree';
 import { ConsumptionQueryDto, UsageExportQueryDto, UsageQueryDto } from './stock2.dto';
 import { t, type Lang } from '../i18n/dictionary';
 import { trMatch } from '../db/tr-search';
@@ -43,14 +44,16 @@ export class StockReportsService {
     const warehouses = (await warehousesOf(tx, branches, { includeArchived: true })).filter((w) => !q.warehouseId || w.id === q.warehouseId);
     const range = resolveRange(q.from, q.to, stockReportDay(branches), 30, 731);
     const text = q.q?.trim();
+    const businessIds = [...new Set(branches.map((b) => b.businessId))];
+    const categoryIds = await groupScope(tx, businessIds, q.categoryId);
     const filter = Prisma.sql`
-      ${q.categoryId ? Prisma.sql`AND p."category_id" = ${q.categoryId}::uuid` : Prisma.empty}
+      ${categoryIds ? Prisma.sql`AND p."category_id" = ANY(${categoryIds}::uuid[])` : Prisma.empty}
       ${q.productId ? Prisma.sql`AND m."product_id" = ${q.productId}::uuid` : Prisma.empty}
       ${text ? Prisma.sql`AND (${trMatch(Prisma.sql`p."name"`, text)} OR ${trMatch(Prisma.sql`p."code"`, text)})` : Prisma.empty}`;
     // Ürün kartına yalnız süzgeç bakıyorsa gidilir: istatistiği eski tabloda binlerce ürünle eşleme saniyeler sürer.
     const from = Prisma.sql`"stock_movements" m ${q.categoryId || text ? Prisma.sql`JOIN "stock_products" p ON p."id" = m."product_id"` : Prisma.empty}`;
     const wh = warehouses.length ? Prisma.join(warehouses.map((w) => Prisma.sql`${w.id}::uuid`)) : null;
-    return { branches, warehouses, range, from, filter, wh };
+    return { branches, warehouses, range, from, filter, wh, businessIds };
   }
 
   private async rows(tx: Tx, access: Access, q: ConsumptionQueryDto) {
@@ -71,7 +74,7 @@ export class StockReportsService {
     ]);
     const aggs: Agg[] = moves.map((m) => ({ productId: m.product_id, type: m.type, quantity: Number(m.quantity), value: Math.round(Number(m.value)), unpriced: Number(m.unpriced) }));
     const ids = [...new Set([...opening.map((o) => o.product_id), ...aggs.map((a) => a.productId)])];
-    const products = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true, unitId: true, lastCost: true, category: { select: { name: true } } } }) : [];
+    const products = ids.length ? await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true, unitId: true, lastCost: true, category: { select: { id: true, name: true } } } }) : [];
     const units = await unitMap(tx);
     const openOf = new Map(opening.map((o) => [o.product_id, o]));
     const types = MOVEMENT_TYPE_KEYS.filter((t) => aggs.some((a) => a.type === t));
@@ -93,6 +96,7 @@ export class StockReportsService {
           productId: p.id,
           productName: p.name,
           productCode: p.code,
+          categoryId: p.category.id,
           categoryName: p.category.name,
           unit: units.get(p.unitId)?.abbreviation ?? '',
           opening: r4(openQty),
@@ -122,6 +126,14 @@ export class StockReportsService {
         types: r.types.map((t) => ({ key: t, label: MOVEMENT_TYPES[t].label, direction: MOVEMENT_TYPES[t].direction })),
         warehouses: r.warehouses.map((w) => ({ id: w.id, name: w.name, branchId: w.branchId })),
         items: r.items,
+        /** Grup toplamları; üst grup altındakileri kapsar. Birimleri farklı olduğundan miktar toplanmaz. */
+        categoryTotals: rollUp(await loadGroups(tx, r.businessIds), r.items, (i) => i.categoryId, () => ({ products: 0, consumptionValue: 0, purchaseValue: 0, closingValue: 0, unpricedCount: 0 }), (sum, i) => {
+          sum.products += 1;
+          sum.consumptionValue += i.consumptionValue;
+          sum.purchaseValue += i.purchaseValue;
+          sum.closingValue += i.closingValue ?? 0;
+          sum.unpricedCount += i.unpriced || (i.closingValue === null && i.closing !== 0) ? 1 : 0;
+        }),
         total: {
           products: r.items.length,
           consumptionValue: r.items.reduce((s, i) => s + i.consumptionValue, 0),

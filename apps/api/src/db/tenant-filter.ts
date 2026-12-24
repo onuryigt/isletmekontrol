@@ -229,6 +229,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockProductRequestShipment: 'accountId',
   StockProductRequestRule: 'accountId',
   StockTransferPriceRule: 'accountId',
+  StockProductList: 'accountId',
+  StockProductListLine: 'accountId',
   // İkinci tur (stok2)
   StockRecallDocument: 'accountId',
   StockRecallCount: 'accountId',

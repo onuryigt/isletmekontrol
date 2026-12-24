@@ -19,6 +19,7 @@ export async function stockExport(tx: Tx) {
     warehouses: await tx.stockWarehouse.findMany({ orderBy: [{ branchId: 'asc' }, { createdAt: 'asc' }] }),
     categories: await tx.stockCategory.findMany({ orderBy: [{ businessId: 'asc' }, { sortOrder: 'asc' }] }),
     products: products.map((p) => ({ ...p, barcodes: barcodesByProduct.get(p.id) ?? [] })),
+    productLists: await tx.stockProductList.findMany({ orderBy: [{ businessId: 'asc' }, { createdAt: 'asc' }], include: { lines: { orderBy: { sortOrder: 'asc' } } } }),
     levels: await tx.stockLevel.findMany({ orderBy: [{ warehouseId: 'asc' }, { productId: 'asc' }] }),
     movements: await tx.stockMovement.findMany({ orderBy: { createdAt: 'asc' } }),
     entries: entries.map((e) => ({ ...e, lines: linesByEntry.get(e.id) ?? [] })),

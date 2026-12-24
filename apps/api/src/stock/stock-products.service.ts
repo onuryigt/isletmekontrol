@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
-import { audit } from '../audit/audit';
+import { audit, auditMany } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -36,7 +36,9 @@ import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { lockForUnitChange, rebaseBranchLevels, rebasedLevel, rebasedListPrice, rebaseRecipes, unitChangeBlocker, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
-import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
+import { groupScope } from './stock-category-tree';
+import { lockProducts } from './stock-locks';
+import { BulkRequestableDto, CreateProductDto, ImportProductsDto, PRODUCT_BULK_MAX, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
@@ -166,12 +168,12 @@ interface PlanRow {
 export class StockProductsService {
   constructor(private readonly db: PrismaService) {}
 
-  private where(q: ProductListQueryDto): Prisma.StockProductWhereInput {
+  private where(q: ProductListQueryDto, categoryIds?: string[]): Prisma.StockProductWhereInput {
     const text = q.q?.trim();
     return {
       businessId: q.businessId,
       archivedAt: q.archived ? { not: null } : null,
-      ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+      ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
       ...(q.type ? { type: q.type } : {}),
       ...(text
         ? {
@@ -191,7 +193,7 @@ export class StockProductsService {
     if (q.branchId && !branches.length) throw new BadRequestException('Şube bu işletmeye ait değil ya da yetki alanınızda değil.');
     await ensureUnits(tx, access.accountId);
     const units = await unitMap(tx);
-    const rows = await tx.stockProduct.findMany({ where: this.where(q), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
+    const rows = await tx.stockProduct.findMany({ where: this.where(q, await groupScope(tx, [q.businessId], q.categoryId)), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
     const totals = await branchTotals(tx, { product: { businessId: q.businessId }, warehouse: { branchId: { in: branches.map((b) => b.id) } } });
     const overrides = await loadBranchLevels(tx, { businessIds: [q.businessId], branchIds: branches.map((b) => b.id) });
     const items = rows.slice(0, LIST_LIMIT).map((p) => {
@@ -212,7 +214,7 @@ export class StockProductsService {
     return this.db.run(access, async (tx) => {
       const { branches, items, coverage, truncated } = await this.load(tx, access, q);
       const [categories, archivedCount] = await Promise.all([
-        tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }),
+        tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } }),
         tx.stockProduct.count({ where: { businessId: q.businessId, archivedAt: { not: null } } }),
       ]);
       return {
@@ -229,6 +231,8 @@ export class StockProductsService {
           ...coverage,
         },
         canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
+        /** Toplu işlemde bir istekteki en çok kart. */
+        bulkMax: PRODUCT_BULK_MAX,
       };
     });
   }
@@ -581,6 +585,24 @@ export class StockProductsService {
       const updated = await tx.stockProduct.update({ where: { id }, data, include: PRODUCT_INCLUDE });
       if (Object.keys(changed).length) await audit(tx, access, { action: 'stock.product_updated', entityType: 'STOCK_PRODUCT', entityId: id, meta: { name: updated.name, changed } });
       return productView(updated, units);
+    });
+  }
+
+  /** Seçili kartları talebe açar ya da kapatır. Seçimde bulunmayan, arşivli ya da yetki dışı tek kart varsa hiçbiri değişmez. */
+  bulkRequestable(access: Access, dto: BulkRequestableDto) {
+    requireAny(access, ['STOCK_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const ids = [...new Set(dto.ids.map((id) => id.toLowerCase()))];
+      await lockProducts(tx, ids);
+      const rows = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, requestable: true, archivedAt: true } });
+      if (rows.length !== ids.length) throw new NotFoundException('Seçilen ürünlerden biri bulunamadı. Listeyi yenileyip yeniden seçin.');
+      for (const businessId of new Set(rows.map((r) => r.businessId))) await coveredBusiness(tx, access, businessId, 'STOCK_MANAGE');
+      const archived = rows.find((r) => r.archivedAt);
+      if (archived) throw new ConflictException(tmsg('{ad} arşivde. Seçimden çıkarın ya da önce arşivden geri alın.', { ad: archived.name }));
+      const changed = rows.filter((r) => r.requestable !== dto.requestable);
+      if (changed.length) await tx.stockProduct.updateMany({ where: { id: { in: changed.map((r) => r.id) } }, data: { requestable: dto.requestable } });
+      await auditMany(tx, access, changed.map((r) => ({ action: 'stock.product_updated' as const, entityType: 'STOCK_PRODUCT', entityId: r.id, meta: { name: r.name, bulk: true, changed: { requestable: [r.requestable, dto.requestable] } } })));
+      return { requestable: dto.requestable, selected: rows.length, changed: changed.length };
     });
   }
 

@@ -46,6 +46,7 @@ import {
   visibleBranches,
   warehousesOf,
 } from './stock-common';
+import { groupScope, loadGroups, rollUp } from './stock-category-tree';
 import { effectiveCritical, effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { ConsumptionPair, loadConsumption, StockOutlook } from './stock-consumption';
 import { seesCost } from './cost-access';
@@ -126,11 +127,12 @@ export class StockLevelsService {
     if (q.warehouseId && !warehouses.length) throw new BadRequestException('Depo bu kapsamda değil ya da arşivlenmiş.');
     if (!businessId) return { businessId, businesses, branches, warehouses, allWarehouses, units, rows: [], coverage: levelCoverage([]), truncated: false };
     const text = q.q?.trim();
+    const categoryIds = await groupScope(tx, [businessId], q.categoryId);
     const products = await tx.stockProduct.findMany({
       where: {
         businessId,
         ...(q.includeArchived ? {} : { archivedAt: null }),
-        ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+        ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
         ...(text
           ? { OR: [trContains('name', text), trContains('code', text), trContains('brand', text), { barcodes: { some: { barcode: { contains: escapeLike(text) } } } }] }
           : {}),
@@ -212,8 +214,9 @@ export class StockLevelsService {
     return this.db.run(access, async (tx) => {
       const s = await this.loadStatus(tx, access, q);
       const categories = s.businessId
-        ? await tx.stockCategory.findMany({ where: { businessId: s.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } })
+        ? await tx.stockCategory.findMany({ where: { businessId: s.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } })
         : [];
+      const groups = s.businessId ? await loadGroups(tx, [s.businessId]) : [];
       const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
       return {
         businessId: s.businessId,
@@ -222,6 +225,13 @@ export class StockLevelsService {
         warehouses: s.allWarehouses.map((w) => ({ id: w.id, name: w.name, branchId: w.branchId, branchName: branchName.get(w.branchId) ?? '', isSales: w.isSales })),
         shownWarehouseIds: s.warehouses.map((w) => w.id),
         categories,
+        /** Gösterilen satırların grup toplamları; üst grup altındakileri kapsar. */
+        categoryTotals: rollUp(groups, s.rows, (r) => r.category.id, () => ({ count: 0, criticalCount: 0, stockValue: 0, unpricedCount: 0 }), (sum, r) => {
+          sum.count += 1;
+          sum.criticalCount += r.critical ? 1 : 0;
+          sum.stockValue += r.stockValue ?? 0;
+          sum.unpricedCount += r.lastCost === null && r.quantity !== 0 ? 1 : 0;
+        }),
         items: s.rows,
         truncated: s.truncated,
         total: {

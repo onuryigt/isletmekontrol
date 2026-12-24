@@ -207,6 +207,8 @@ export class CreateCountsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
   /** Yalnız bu ürünler sayılır (ör. tüketim raporundan "Sayım iste"). */
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsUUID('all', { each: true }) productIds?: string[];
+  /** Hazır liste: yalnız listedeki ürünler, listenin sırasıyla. `categoryIds` ve `productIds` ile birlikte verilmez. */
+  @IsOptional() @IsUUID() productListId?: string;
   @IsOptional() @IsString() @Length(0, 500) note?: string;
   /** Önizleme: kartlar açılmaz, kaç satır olacağı döner. */
   @IsOptional() @IsBoolean() dryRun?: boolean;
