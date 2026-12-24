@@ -745,6 +745,14 @@ const sozluk: Record<string, string> = {
   "Dosyada fatura kalemi bulunamadı. Kalemleri ürün, miktar ve birim fiyat sütunlarıyla yazın ya da fotoğraf, PDF veya e-Fatura XML yükleyin.": "Aucune ligne de facture trouvée dans le fichier. Écrivez les lignes avec les colonnes produit, quantité et prix unitaire, ou chargez une photo, un PDF ou un XML d'e-facture.",
   "Dosyada birden çok fatura numarası var. Her faturayı ayrı dosya olarak yükleyin.": "Le fichier contient plusieurs numéros de facture. Chargez chaque facture dans un fichier séparé.",
   "Metin dosyası en çok 1 MB olabilir.": "Le fichier texte ne peut pas dépasser 1 Mo.",
+  "Gelir ve gider": "Recettes et dépenses",
+  "Satış ekranı (TL)": "Écran de vente (TL)",
+  "Elle girilen ciro (TL)": "Chiffre d'affaires saisi (TL)",
+  "Cari tahsilat (TL)": "Encaissements clients (TL)",
+  "Elle girilen gider (TL)": "Dépenses saisies (TL)",
+  "Kasa kapanışından gider (TL)": "Dépenses de clôture de caisse (TL)",
+  "Faturadan gider (TL)": "Dépenses des factures (TL)",
+  "Giderin ciroya oranı (%)": "Dépenses sur chiffre d'affaires (%)",
 };
 
 export default sozluk;

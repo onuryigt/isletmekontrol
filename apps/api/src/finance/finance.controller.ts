@@ -429,6 +429,12 @@ export class FinanceController {
     return this.reports.expenseChart(access, q);
   }
 
+  @Get('reports/expenses/export')
+  @RequirePermission('FINANCE_VIEW')
+  async expenseChartExport(@CurrentAccess() access: Access, @Query() q: ReportQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'finance-income-expense', await this.reports.expenseChartExport(access, q, await requestLanguage()));
+  }
+
   @Get('reports/closing-expenses')
   @RequirePermission('FINANCE_VIEW')
   closingExpenses(@CurrentAccess() access: Access, @Query() q: RangeQueryDto) {
