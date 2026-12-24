@@ -103,20 +103,6 @@
 1800
 ]
 },
-"masalar": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
-],
-"dar": [
-"ekran/masalar-dar.webp",
-860,
-860
-]
-},
 "satis": {
 "yol": "ekran",
 "w": 2000,
@@ -129,24 +115,6 @@
 "ekran/satis-ekrani-dar.webp",
 780,
 1688
-]
-},
-"hesap": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
-]
-},
-"odeme": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
 ]
 },
 "bol": {
@@ -164,15 +132,6 @@
 ]
 },
 "sayim": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
-]
-},
-"kapanis": {
 "yol": "ekran",
 "w": 2000,
 "h": 1124,
@@ -396,14 +355,6 @@
 780
 ]
 },
-"tel-mutfak": {
-"yol": "ekran",
-"w": 780,
-"h": 1688,
-"boylar": [
-780
-]
-},
 "tel-odeme": {
 "yol": "ekran",
 "w": 780,
@@ -437,14 +388,6 @@
 ]
 },
 "tel-gun-sonu-kapanis": {
-"yol": "ekran",
-"w": 780,
-"h": 1688,
-"boylar": [
-780
-]
-},
-"tel-hesap": {
 "yol": "ekran",
 "w": 780,
 "h": 1688,
@@ -503,16 +446,7 @@
 "w": 992,
 "h": 509,
 "boylar": [
-1000,
 992
-]
-},
-"adisyon": {
-"yol": "ekran",
-"w": 758,
-"h": 1536,
-"boylar": [
-758
 ]
 },
 "masalar-kesit": {
@@ -529,15 +463,6 @@
 860
 ]
 },
-"satis-urunler": {
-"yol": "ekran",
-"w": 1974,
-"h": 1160,
-"boylar": [
-1000,
-1974
-]
-},
 "hesap-odeme": {
 "yol": "ekran",
 "w": 754,
@@ -552,7 +477,7 @@
 "h": 708,
 "boylar": [
 1000,
-1850
+1772
 ]
 },
 "tukendi": {
@@ -583,7 +508,7 @@
 "h": 1516,
 "boylar": [
 1000,
-2000
+1800
 ]
 },
 "mutfak-foto": {
@@ -664,6 +589,14 @@
 "boylar": [
 1000,
 2000
+]
+},
+"stok-siparis": {
+"yol": "ekran",
+"w": 922,
+"h": 434,
+"boylar": [
+922
 ]
 }
 }

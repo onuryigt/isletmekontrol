@@ -234,7 +234,7 @@ const EKRANLAR = {
     const s = await ac({ en: 1366, boy: 822, kat: 2 });
     await s.getByRole('dialog').getByText(/^Kayıtlı maliyet/).evaluate((e) => e.scrollIntoView({ block: 'end' })); await bekle(400);
     await al(s, 'recete', renk, GENIS); await al(s, 'recete-genis', renk, GENIS);
-    await al(s, 'recete-kesit', renk, GENIS, { alan: await kutu(s.getByRole('dialog')) });
+    await al(s, 'recete-kesit', renk, [['1000', 1000], ['1800', 1800]], { alan: await kutu(s.getByRole('dialog')) });
     await s.context().close();
     const d = await ac({ en: 640, boy: 507, kat: 2 }); await al(d, 'recete', renk, DAR); await d.context().close();
   },
@@ -247,7 +247,7 @@ const EKRANLAR = {
     const s = await panel(renk, '/panel/stok/genel'); await getir(s, 'Stok değeri', 150); await al(s, 'stok', renk, GENIS); await s.context().close();
     const t = await panel(renk, '/panel/stok/genel', { en: 493, boy: 635, kat: 2 }); await getir(t, 'Kritik seviyedeki ürünler', 86); await al(t, 'stok', renk, [[renk === 'koyu' ? 'dar' : 'telefon', 986]]);
     // Azalan malzemeler kutusu, satın alma sayfasında.
-    await al(t, 'stok-siparis', renk, [['kesit', 924]], { alan: await kutu(t.getByText('Kritik seviyedeki ürünler', { exact: true }).locator('xpath=ancestor::*[contains(@class,"MuiPaper")][1]')) }); await t.context().close();
+    await al(t, 'stok-siparis', renk, [['922', 922]], { alan: await kutu(t.getByText('Kritik seviyedeki ürünler', { exact: true }).locator('xpath=ancestor::*[contains(@class,"MuiPaper")][1]')) }); await t.context().close();
     const o = await panel(renk, '/panel/stok/satin-alma'); await tikla(o, 'Sipariş önerisi'); await sec(o, 'Depo', 'Alsancak · Ana Depo (satış deposu)'); await otur(o, 1200); await getir(o, dugme(o, 'Sipariş önerisi'), 90);
     await al(o, 'siparis-onerisi', renk, GENIS); await o.context().close();
   },
@@ -277,7 +277,7 @@ const EKRANLAR = {
     const tablo = s.locator('main table').first();
     await getir(s, tablo, 64);
     await al(s, 'menu', renk, GENIS);
-    await al(s, 'menu-kahve', renk, [['992', 992], ['1000', 1000]], { alan: await gorunen(s, tablo, 0.513, s.locator('main table').first().getByRole('columnheader', { name: 'Satışta' })) });
+    await al(s, 'menu-kahve', renk, [['992', 992]], { alan: await gorunen(s, tablo, 0.513, s.locator('main table').first().getByRole('columnheader', { name: 'Satışta' })) });
     await s.context().close();
     const d = await panel(renk, '/panel/satis-ekrani/katalog', { en: 900, boy: 713, kat: 2 }, { darMenu: true }); await getir(d, d.getByText('Çay', { exact: true }).last(), 150); await al(d, 'panel-menu', renk, DAR); await d.context().close();
   },
@@ -314,7 +314,7 @@ const EKRANLAR = {
       if (uzun) await al(s, 'tel-gun-sonu-kapanis', renk, TEL);
       else {
         await al(s, 'kapanis', renk, GENIS);
-        await al(s, 'kapanis-kesit', renk, [['1000', 1000], ['1850', 1850]], { alan: { x: 240, y: 104, width: 886, height: 354 } });
+        await al(s, 'kapanis-kesit', renk, [['1000', 1000], ['1772', 1772]], { alan: { x: 240, y: 104, width: 886, height: 354 } });
       }
       await s.context().close();
     }
