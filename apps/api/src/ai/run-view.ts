@@ -4,8 +4,14 @@ import { translateText } from '../i18n/dictionary';
 import { currentLanguage } from '../i18n/language';
 import { toolMeta } from './catalog';
 
+/** Aynı sorunun denemeleri: kaç kez denendi, hepsinde kaç kredi harcandı. */
+export const triesOf = (runs: AiRun[], questionId: string) => {
+  const same = runs.filter((r) => r.questionId === questionId);
+  return same.length ? { attempts: same.length, totalCredits: same.reduce((sum, r) => sum + r.credits, 0) } : null;
+};
+
 /** Arka planda hazırlanan yanıtın durumu: ekran bunu yoklar. Çağıran önce `prepareLanguage` bekler. */
-export function runView(r: AiRun) {
+export function runView(r: AiRun, runs: AiRun[]) {
   return {
     id: r.id,
     requestId: r.requestId,
@@ -19,6 +25,7 @@ export function runView(r: AiRun) {
     errorCode: r.errorCode,
     error: r.error && translateText(currentLanguage(), r.error),
     credits: r.credits,
+    ...triesOf(runs, r.questionId)!,
     createdAt: r.createdAt,
     startedAt: r.startedAt,
     finishedAt: r.finishedAt,

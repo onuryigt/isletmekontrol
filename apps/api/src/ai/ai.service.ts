@@ -11,7 +11,7 @@
  *  - Konuşmalar 90 gün saklanır; kişi kendi konuşmasını silebilir.
  */
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type AiRun, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -35,7 +35,7 @@ import { greetingFor, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALO
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
-import { runView } from './run-view';
+import { runView, triesOf } from './run-view';
 import { type Effort, thinkingLevels } from './own-key/effort';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
@@ -510,10 +510,10 @@ export class AiService {
       if (!currentRequestMeta().readOnly) await this.seen(tx, access, id);
       const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
       const runs = await tx.aiRun.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
-      const visible = messages.map((m) => this.visibleMessage(access, m));
+      const visible = messages.map((m) => this.visibleMessage(access, m, runs));
       const latest = runs.at(-1);
       await prepareLanguage(tx);
-      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, run: latest && latest.status !== 'READY' ? runView(latest) : null };
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, run: latest && latest.status !== 'READY' ? runView(latest, runs) : null };
     });
   }
 
@@ -548,12 +548,13 @@ export class AiService {
   }
 
   /** Kişinin göreceği ileti: kapsam değiştiyse eski yanıtın içeriği verilmez, açılamayan kaynak bağlantısız kalır. */
-  visibleMessage(access: Access, m: StoredMessage) {
+  visibleMessage(access: Access, m: StoredMessage, runs: AiRun[]) {
+    const tries = triesOf(runs, (m.data as { questionId?: string } | null)?.questionId ?? '');
     const previous = savedScope(m.data);
     if (m.role === 'ASSISTANT' && previous && previous !== conversationScope(access)) {
-      return messageView({ ...m, content: 'Erişim kapsamınız değişti. Güncel veriler için soruyu tekrar sorun.', data: null, sources: [] });
+      return messageView({ ...m, content: 'Erişim kapsamınız değişti. Güncel veriler için soruyu tekrar sorun.', data: null, sources: [] }, tries);
     }
-    return withOpenableSources(access, messageView(m));
+    return withOpenableSources(access, messageView(m, tries));
   }
 
   /** s-ai: yeniden adlandırma, konu değiştirme, arşivleme ve arşivden çıkarma (yalnız kendi konuşması). */
@@ -1062,7 +1063,8 @@ function titleOf(text: string): string {
 
 export type StoredMessage = { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null; provider: string | null; inputTokens: number | null; outputTokens: number | null; effort: string | null; durationMs: number | null };
 
-export function messageView(m: StoredMessage) {
+export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> = null) {
+  const answer = m.role === 'ASSISTANT';
   return {
     id: m.id,
     rating: m.rating ?? null,
@@ -1085,6 +1087,9 @@ export function messageView(m: StoredMessage) {
     outputTokens: m.outputTokens,
     effort: m.effort,
     durationMs: m.durationMs,
+    /** Aynı soru kaç kez denendi ve bütün denemelerde kaç kredi harcandı; kişinin sorusunda null. */
+    attempts: answer ? (tries?.attempts ?? 1) : null,
+    totalCredits: answer ? (tries?.totalCredits ?? m.credits) : null,
     attachmentName: m.attachmentName,
     /** Yanıtın sorusu; eski kayıtlarda ve kişinin sorusunda null. */
     questionId: (m.data as { questionId?: string } | null)?.questionId ?? null,

@@ -140,7 +140,8 @@ export class AiRunsService implements OnApplicationShutdown {
       const conv = await tx.aiConversation.findUniqueOrThrow({ where: { id: run.conversationId }, select: { id: true, title: true, topic: true, effort: true } });
       const question = await tx.aiMessage.findUniqueOrThrow({ where: { id: run.questionId } });
       const answer = run.answerId ? await tx.aiMessage.findUnique({ where: { id: run.answerId } }) : null;
-      return { ...runView(run), conversation: conv, question: messageView(question), answer: answer && this.ai.visibleMessage(access, answer) };
+      const runs = await tx.aiRun.findMany({ where: { conversationId: run.conversationId, questionId: run.questionId } });
+      return { ...runView(run, runs), conversation: conv, question: messageView(question), answer: answer && this.ai.visibleMessage(access, answer, runs) };
     });
   }
 

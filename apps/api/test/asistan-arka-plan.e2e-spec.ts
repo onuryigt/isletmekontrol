@@ -298,6 +298,42 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
     expect(await status(again.id)).toMatchObject({ status: 'READY', answer: { content: 'Kira sözleşmesi.', intent: 'document' } });
   });
 
+  it('yeniden deneme soruyu yinelemez; yanıt süreyi ve bütün denemelerin toplam kredisini verir', async () => {
+    const retry = async (id: string, body: object = {}) => (await api().post(`/ai/runs/${id}/retry`).send({ requestId: randomUUID(), ...body }).expect(202)).body;
+    answer = () => ({ status: 503, json: null });
+    const failed = await start({ text: 'Üç kez denenen soru', effort: 'low' });
+    await settled(failed.id);
+    expect(await status(failed.id)).toMatchObject({ status: 'FAILED', attempts: 1, totalCredits: 0 });
+
+    answer = () => reply('İlk yanıt.');
+    const second = await retry(failed.id);
+    await settled(second.id);
+    const one = await status(second.id);
+    expect(one).toMatchObject({ status: 'READY', attempts: 2, answer: { effort: 'low', attempts: 2 } });
+    expect(one.totalCredits).toBe(one.credits);
+
+    answer = () => reply('Derin yanıt.', 9000, 4000);
+    const requestId = randomUUID();
+    const third = await retry(second.id, { requestId, effort: 'high' });
+    await settled(third.id);
+    expect((await retry(second.id, { requestId, effort: 'high' })).id).toBe(third.id);
+    const two = await status(third.id);
+    expect(two.credits).toBeGreaterThan(one.credits);
+    expect(two.answer).toMatchObject({ content: 'Derin yanıt.', effort: 'high', credits: two.credits, attempts: 3, totalCredits: one.credits + two.credits, durationMs: expect.any(Number) });
+    // İlk yanıt, yeniden denenen sorunun geçmişine girmez.
+    expect(JSON.stringify(calls.at(-1)!.body)).not.toContain('İlk yanıt.');
+    const conv = (await api().get(`/ai/conversations/${failed.conversationId}`).expect(200)).body;
+    expect(conv.messages.map((m: any) => [m.content, m.attempts, m.totalCredits])).toEqual([
+      ['Üç kez denenen soru', null, null],
+      ['İlk yanıt.', 3, one.credits + two.credits],
+      ['Derin yanıt.', 3, one.credits + two.credits],
+    ]);
+    expect(conv).toMatchObject({ creditsUsed: one.credits + two.credits, effort: 'high' });
+    // Ekranın beklediği yanıt tek denemedir.
+    const direct = (await api().post('/ai/ask').send({ text: 'Doğrudan' }).expect(200)).body;
+    expect(direct.messages[1]).toMatchObject({ attempts: 1, totalCredits: direct.credits });
+  });
+
   it('yanıt görülmeden okunmamış sayılır, sohbet açılınca sıfırlanır; kişinin sorusu sayılmaz', async () => {
     const who = await invite('Şube Müdürü');
     const unread = async () => (await api(who).get('/ai/unread-count').expect(200)).body.unread;
