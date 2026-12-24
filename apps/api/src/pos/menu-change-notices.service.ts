@@ -4,6 +4,9 @@
  * bir bildirim alır, yalnız kendi şubelerindeki değişikliği görür; değiştiren
  * kişi almaz. Arada geri alınan değişiklik (100 → 110 → 100) bildirilmez.
  *
+ * Aynı turda zamanı gelen ileri tarihli fiyatlar da uygulanır: hiçbir kasa
+ * menüyü okumasa da fiyat ve bildirimi vaktinde çıkar.
+ *
  * Kuyruğa yalnız kurulumda (üretim kipi) kendiliğinden bakılır; testler `run()` çağırır.
  */
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
@@ -15,8 +18,10 @@ import { type Lang, t } from '../i18n/dictionary';
 import { branchBlocks } from '../modules/branch-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { currencyCode } from '../sales/currency';
+import { PosEventsService } from './events.service';
 import { membersWithAccess } from './members';
 import type { ChangeEntry } from './menu-changes';
+import { applyDuePrices } from './price-schedule';
 
 const MINUTE = 60_000;
 /** Kuyruğa bakma aralığı (ms). */
@@ -80,7 +85,7 @@ export class MenuChangeNoticesService implements OnApplicationBootstrap, OnAppli
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly db: PrismaService, private readonly notifications: NotificationsService) {}
+  constructor(private readonly db: PrismaService, private readonly notifications: NotificationsService, private readonly events: PosEventsService) {}
 
   onApplicationBootstrap() {
     if (process.env.NODE_ENV !== 'production') return;
@@ -104,11 +109,15 @@ export class MenuChangeNoticesService implements OnApplicationBootstrap, OnAppli
     }
   }
 
-  /** Bekleyen işleri bildirir; giden bildirim sayısını döner. `accountId`: yalnız o hesap (testler). */
+  /** Zamanı gelen fiyatları uygular, bekleyen işleri bildirir; giden bildirim sayısını döner. `accountId`: yalnız o hesap (testler). */
   async run(opts: { now?: Date; accountId?: string } = {}): Promise<number> {
     const now = opts.now ?? new Date();
     const mine = (r: { accountId: string }) => !opts.accountId || r.accountId === opts.accountId;
     const limit = opts.accountId ? 100_000 : BATCH;
+    const due = await this.db.run({}, (tx) => tx.$queryRaw<{ accountId: string; businessId: string }[]>(Prisma.sql`
+      SELECT account_id::text AS "accountId", business_id::text AS "businessId" FROM pos_due_price_businesses(${now}::timestamp, ${limit}::integer)`));
+    for (const d of due.filter(mine)) await this.guard('İleri tarihli fiyat uygulanamadı', d, () => this.applyPrices(d.accountId, d.businessId, now));
+
     const works = await this.db.run({}, (tx) => tx.$queryRaw<{ accountId: string; businessId: string; batch: string }[]>(Prisma.sql`
       SELECT account_id::text AS "accountId", business_id::text AS "businessId", batch
       FROM pos_menu_changes_due(${new Date(+now - QUIET_MS)}::timestamp, ${new Date(+now - MAX_WAIT_MS)}::timestamp, ${limit}::integer)`));
@@ -125,6 +134,14 @@ export class MenuChangeNoticesService implements OnApplicationBootstrap, OnAppli
       this.logger.error(`${what} (${w.businessId}): ${(e as Error).message}`);
       return undefined;
     }
+  }
+
+  private async applyPrices(accountId: string, businessId: string, now: Date) {
+    const branches = await this.db.run({ accountId }, async (tx) => {
+      const applied = await applyDuePrices(tx, accountId, businessId, now);
+      return applied ? tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true } }) : [];
+    }, { timeoutMs: 60_000 });
+    if (branches.length) this.events.publish(branches.map((b) => b.id), { type: 'menu' });
   }
 
   private async announce(tx: Tx, w: { accountId: string; businessId: string; batch: string }, now: Date): Promise<number> {

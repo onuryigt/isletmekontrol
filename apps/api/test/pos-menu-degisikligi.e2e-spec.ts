@@ -7,6 +7,7 @@ import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
 jest.setTimeout(180_000);
+const HALF_DAY = 43_200_000;
 
 describe('Fiyat ve menü değişikliği bildirimi', () => {
   let app: INestApplication, second: INestApplication, db: Client;
@@ -110,6 +111,21 @@ describe('Fiyat ve menü değişikliği bildirimi', () => {
     expect((await got()).merkez.map((n) => n.body)).toEqual(['Sütlaç ₺50,00 → ₺52,00. Değiştiren: Hesap Sahibi.']);
   });
 
+  it('ileri tarihli fiyat: yazılırken değil uygulanınca, kasa menüyü okumasa da bir kez', async () => {
+    const a = await item('Künefe', 20_000);
+    await clean();
+    const at = new Date(Date.now() + HALF_DAY);
+    await bulk([{ id: a.id, price: 22_000 }], { effectiveFrom: at.toISOString(), priceReason: 'Yaz tarifesi' }, hq).expect(200);
+    await run(later());
+    expect((await got()).all).toEqual([]);
+    await run(new Date(+at + 1000), app, second);
+    await run(new Date(+at + 60_000), app, second);
+    const g = await got();
+    expect(g.kadi.map((n) => n.body)).toEqual(['Künefe ₺200,00 → ₺220,00. İleri tarihli değişiklik uygulandı. Değiştiren: Merkez Menü. Neden: Yaz tarifesi']);
+    expect([g.merkez.length, g.both.length, g.owner.length, g.hq.length]).toEqual([1, 1, 1, 0]);
+    expect((await db.query('SELECT price FROM pos_menu_items WHERE id = $1', [a.id])).rows[0].price).toBe(22_000);
+  });
+
   it('fiyat versiyonu: taslak bildirilmez, yayın tek bildirimdir', async () => {
     const a = await item('Baklava', 15_000), b = await item('Kadayıf', 14_000);
     await clean();
@@ -162,6 +178,23 @@ describe('Fiyat ve menü değişikliği bildirimi', () => {
     const g = await got();
     expect(g.kadi.map((n) => n.body)).toEqual(['Pide ₺120,00 → ₺135,00. Değiştiren: Hesap Sahibi.']);
     expect(g.merkez).toEqual([]);
+  });
+
+  it('tercih ve izin: kategoriyi kapatan ve izni alınan almaz, metin alıcının dilindedir', async () => {
+    const a = await item('Börek', 6_000);
+    await clean();
+    const prefs = (await api(merkez).get('/notifications/preferences').expect(200)).body;
+    expect(prefs.categories.find((c: any) => c.code === 'CATALOG')).toMatchObject({ inApp: true, push: true, email: false, locked: false });
+    expect((await api(cashier).get('/notifications/preferences').expect(200)).body.categories.map((c: any) => c.code)).not.toContain('CATALOG');
+    await api(merkez).put('/notifications/preferences').send({ categories: [{ code: 'CATALOG', inApp: false, push: false }] }).expect(200);
+    await db.query(`UPDATE memberships SET language = 'en' WHERE id = $1`, [kadi.membershipId]);
+    await db.query(`UPDATE accounts SET languages = '{tr,en}' WHERE id = $1`, [A.accountId]);
+    await db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, updated_at) VALUES (gen_random_uuid(), $1, $2, 'POS_MANAGE', 'REVOKE', now())`, [A.accountId, both.membershipId]);
+    await bulk([{ id: a.id, price: 6_600 }]).expect(200);
+    await run();
+    const g = await got();
+    expect([g.merkez.length, g.both.length]).toEqual([0, 0]);
+    expect(g.kadi.map((n) => n.title)).toEqual(['Prices changed: 1 products · Kadıköy']);
   });
 
   it('menüyü değiştiren her yol tek iş olarak yazılır; fiyatı ve satışı değiştirmeyen iş yazılmaz', async () => {
