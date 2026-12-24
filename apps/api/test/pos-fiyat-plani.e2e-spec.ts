@@ -21,8 +21,8 @@ import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 jest.setTimeout(240_000);
 
 const N = 5_000;
-/** Doğru planda en uzun sorgu bunun dörtte birinden kısa sürer; listeyi satır başına tarayan plan bunu aşar. */
-const LIMIT = '2500ms';
+/** Doğru planda en uzun sorgu 0,4 sn sürer; listeyi satır başına tarayan plan 9 saniyeyi geçer. Aradaki pay yüklü makine içindir. */
+const LIMIT = '6s';
 const TABLES = ['pos_menu_items', 'pos_menu_item_prices', 'pos_menu_price_schedules', 'pos_price_versions', 'pos_price_version_items'];
 
 describe('Toplu fiyat: küçük işletmelerin istatistiğiyle büyük katalog', () => {
