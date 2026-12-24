@@ -639,7 +639,8 @@ export class FinanceControlsService {
         entityId: inv.id,
         link: `/panel/finans/faturalar?belge=${inv.id}`,
         branchId: inv.branchId,
-        recipients: accesses.filter((a) => a.coversBranch('FINANCE_VIEW', branch) || a.coversBranch('FINANCE_MANAGE', branch)).map((a) => a.membershipId),
+        // Faturayı açabilen kişi: yalnız "gider yönetme" izni olan tutarı göremez.
+        recipients: accesses.filter((a) => a.coversBranch('FINANCE_VIEW', branch)).map((a) => a.membershipId),
       });
       await tx.ledgerDueReminder.updateMany({ where: { kind: 'INVOICE', refId: inv.id, dueDate: dbDay(day) }, data: { notified } });
       res.push({ accountId, kind: 'INVOICE', refId: inv.id, notified });

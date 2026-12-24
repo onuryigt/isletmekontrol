@@ -136,10 +136,12 @@ describe('vade, toplu okuma ve gelmeyen kişi bildirimi', () => {
       expect(await run()).toEqual([]);
     });
 
-    it('gider görme izni kişiden kaldırıldıysa bildirim gitmez', async () => {
+    it('gideri göremeyen kişiye bildirim gitmez', async () => {
       const before = (await notes(manager, KIND)).length;
-      await revoke('FINANCE_VIEW', 'FINANCE_MANAGE');
+      // Yalnız "gider yönetme" izni kalan kişi faturayı açamaz; tutarı bildirimden de okumaz.
+      await revoke('FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE');
       const inv = await invoice(istDay(1), { documentNo: 'VD-YETKI' });
+      await api(manager).get(`/finance/invoices/${inv.id}`).expect(403);
       expect((await run()).map((r) => r.refId)).toEqual([inv.id]);
       expect(await notes(manager, KIND)).toHaveLength(before);
       await db.query(`DELETE FROM member_permission_overrides WHERE membership_id = $1`, [manager.membershipId]);

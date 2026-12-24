@@ -84,7 +84,7 @@ export class OpenTicketNoticeService {
           SELECT 1 FROM scheduled_notice_logs l
           WHERE l.account_id = t.account_id AND l.entity_id = t.id AND l.kind = 'OPEN_TICKET'
             AND l.created_at >= COALESCE(t.reopened_at, t.opened_at))
-      ORDER BY t.opened_at, t.id LIMIT ${BATCH}`);
+      ORDER BY t.opened_at, t.number LIMIT ${BATCH}`);
     if (!rows.length) return 0;
     const name = (r: OpenTicket) => r.table ? `#${r.number} ${r.table}` : `#${r.number}`;
     // İki sunucu aynı anda çalışsa da satırı yalnız biri yazar, bildirimi o gönderir.

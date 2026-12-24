@@ -10,7 +10,7 @@ Sunucu hazır, ekran yapılmadı. Yeni uç yoktur. Bugünkü ekran aynen çalı�
 
 | `kind` | Kime | `entityType` / `entityId` | `link` |
 |---|---|---|---|
-| `FINANCE_INVOICE_DUE` | Faturanın şubesinde `FINANCE_VIEW` ya da `FINANCE_MANAGE` olan | `INVOICE` / fatura | `/panel/finans/faturalar?belge=<fatura>` |
+| `FINANCE_INVOICE_DUE` | Faturanın şubesinde `FINANCE_VIEW` olan | `INVOICE` / fatura | `/panel/finans/faturalar?belge=<fatura>` |
 | `FINANCE_INVOICE_BATCH_READ` | Yalnız partiyi başlatan (partiyi hâlâ görebiliyorsa) | yok | `/panel/finans/toplu-fatura-okuma?parti=<parti>` |
 | `ATTENDANCE_NO_SHOW_TEAM` | Şubede `ATTENDANCE_MANAGE` olan | `BRANCH` / şube | `/panel/gec-kalanlar` |
 | `POS_OPEN_TICKETS` | Şubede `POS_MANAGE` olan | `BRANCH` / şube | `/panel/satis-ekrani/kasa?sube=<şube>` |
