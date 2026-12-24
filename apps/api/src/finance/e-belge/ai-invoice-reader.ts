@@ -142,7 +142,7 @@ export class AiInvoiceReader implements InvoiceReader {
       // Hesabın kendi anahtarı etkinse `provider` odur; yoksa platform sağlayıcısı.
       const out = await provider.readDocument({ model: model.key, kind: 'INVOICE', fileName: input.fileName, mimeType: input.mimeType, bytes: input.bytes });
       // Okunamazsa burada hata fırlar ve kredi düşülmez.
-      return { result: draftFromAiData(out.data), inputUnits: out.inputUnits, outputUnits: out.outputUnits };
+      return { result: { ...draftFromAiData(out.data), readerModel: model.key }, inputUnits: out.inputUnits, outputUnits: out.outputUnits };
     });
     return { ...result, warnings: [...result.warnings, `Bu okuma ${credits} yapay zekâ kredisi harcadı.`] };
   }

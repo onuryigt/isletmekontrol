@@ -33,6 +33,7 @@ describe('metin ve CSV fatura', () => {
     const res = (await ask(csv('CSV-1'), 'fatura.csv', 'text/csv').expect(200)).body;
     expect(res).toMatchObject({ via: 'TEXT', result: { status: 'APPLIED' } });
     expect((await api(A).get(`/finance/invoices/${res.result.invoiceId}`).expect(200)).body).toMatchObject({ status: 'DRAFT', documentNo: 'CSV-1', documentDate: day(), partyName: 'Manav Ali', grandTotal: 44_200 });
+    expect(res.reading).toMatchObject({ lineCount: 2, unmatchedLineCount: null, model: null, supplierName: 'Manav Ali', documentTotal: 44_200, durationMs: expect.any(Number) });
     const txt = (await ask(Buffer.from('Fatura No: TXT-1\nTedarikçi: Manav Ali\nMarul 10 adet x 15,00 TL KDV %1\n'), 'not.txt', 'text/plain').expect(200)).body;
     expect((await api(A).get(`/finance/invoices/${txt.result.invoiceId}`).expect(200)).body).toMatchObject({ documentNo: 'TXT-1', grandTotal: 15_150 });
   });
@@ -42,6 +43,20 @@ describe('metin ve CSV fatura', () => {
     expect(zip.body).toMatchObject({ code: 'UNSUPPORTED_DOCUMENT', message: expect.stringContaining('Excel ya da Word') });
     expect((await ask(Buffer.from([1, 2, 3, 0]), 'x.bin', 'application/octet-stream').expect(400)).body.code).toBe('UNSUPPORTED_DOCUMENT');
     expect((await ask(Buffer.from('Merhaba, faturayı yarın gönderirim.'), 'not.txt', 'text/plain').expect(400)).body.code).toBe('NO_INVOICE_IN_TEXT');
+  });
+
+  it('taslak yanıtı eşleşmeyen kalem sayısını verir; öğrenilmiş kalem stok kartıyla yazılır', async () => {
+    await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+    const kg = (await api(A).get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'kg').id;
+    const categoryId = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Manav' }).expect(201)).body.id;
+    const productId = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId, name: 'Domates kartı', unitId: kg }).expect(201)).body.id;
+    await api(A).post('/finance/line-matches').send({ businessId: A.businessId, lineText: 'Domates', productId, unitId: kg }).expect(201);
+    const res = (await ask(csv('CSV-9'), 'fatura.csv', 'text/csv').expect(200)).body;
+    expect(res.reading).toMatchObject({ lineCount: 2, unmatchedLineCount: 1 });
+    expect(res.result.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^1 kalem stok/)]));
+    const inv = (await api(A).get(`/finance/invoices/${res.result.invoiceId}`).expect(200)).body;
+    expect(inv.lines.map((l: any) => l.stockProductId ?? null)).toEqual([productId, null]);
+    expect(inv.grandTotal).toBe(44_200);
   });
 
   it('toplu okumada CSV okunur, dosyası geri iner, okunamayan nedeniyle ayrılır', async () => {

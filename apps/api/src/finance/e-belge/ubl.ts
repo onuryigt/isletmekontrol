@@ -392,6 +392,8 @@ export interface InvoiceDraft {
    * `expectedTotal` ve kalemlerde `lines.<sıra>.<alan>` (sıra bu taslaktaki sıradır). Form bunları işaretler.
    */
   uncertainFields?: string[];
+  /** Belgeyi okuyan model (yalnız yapay zekâ okuyucusunda). */
+  readerModel?: string | null;
 }
 
 const MAX_LINES = 200;

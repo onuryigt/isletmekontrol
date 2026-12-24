@@ -23,6 +23,7 @@ import { AiService } from './ai.service';
 import { draftToInvoiceBody } from './invoice-draft';
 import { AiWriteActionsService } from './write-actions.service';
 import { check, INVOICE_PERMS, WriteInputError } from './write-tools';
+import { resolveLines, type ResolvedLine } from '../finance/line-matches.service';
 import { supplierByName } from '../finance/ledger-common';
 
 const TOOL = 'asistan_fatura_taslagi';
@@ -48,7 +49,7 @@ export class AiInvoiceDraftService {
 
     const fileName = (file.originalname ?? 'belge').slice(0, 120);
     // Okuyucu: yetki, işletme kapsamı, sürücü ve kredi / kendi anahtar burada.
-    const read = (await this.einvoice.readDocument(access, branch.businessId, file)) as { via: 'XML' | 'READER' | 'TEXT'; draft: InvoiceDraft; party: { id: string; name: string } | null };
+    const read = (await this.einvoice.readDocument(access, branch.businessId, file)) as { via: 'XML' | 'READER' | 'TEXT'; model: string | null; durationMs: number; draft: InvoiceDraft; party: { id: string; name: string } | null };
     const kind = q.kind ?? 'PURCHASE';
     const now = this.now();
     const userText = `Bu faturadan ${kind === 'PURCHASE' ? 'alış' : 'satış'} faturası taslağı çıkar.`;
@@ -56,6 +57,7 @@ export class AiInvoiceDraftService {
     let answer: string;
     let sources: { label: string; path: string }[] = [];
     let result: Record<string, unknown>;
+    let resolved: ResolvedLine[] | null = null;
     try {
       // Döviz tutarı TL diye yazılmaz: kur verilmediyse taslak açılmaz, nedeni söylenir.
       const draft = convertDraft(read.draft, documentRate(read.draft.currency, branch.business.currency, { exchangeRate: q.exchangeRate }, read.draft.exchangeRate ?? null));
@@ -78,7 +80,11 @@ export class AiInvoiceDraftService {
           }
         }
       }
-      const body = draftToInvoiceBody({ draft, branchId: branch.id, kind, partyId: party?.id ?? null, fileName, today: dayIn(now, 'Europe/Istanbul'), now });
+      if (kind === 'PURCHASE' && access.moduleEnabled('STOCK'))
+        resolved = await this.db.run(access, (tx) =>
+          resolveLines(tx, branch.businessId, { taxId: read.draft.supplierTaxId ?? null, partyId: party?.id }, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null }))),
+        );
+      const body = draftToInvoiceBody({ draft, resolved, branchId: branch.id, kind, partyId: party?.id ?? null, fileName, today: dayIn(now, 'Europe/Istanbul'), now });
       body.notes.push(...extra);
       await check(CreateInvoiceDto, body.payload);
       const w = await this.writes.writeAssistantDraft(access, TOOL, 'INVOICE_DRAFT', body.payload, body.summary);
@@ -114,6 +120,22 @@ export class AiInvoiceDraftService {
       intent: 'invoice_draft',
       topic: 'FINANCE',
     });
-    return { ...exchange, via: read.via, result };
+    return {
+      ...exchange,
+      via: read.via,
+      result,
+      /** Taslak kartının alanları. Eşleşme bakılmadıysa (satış, Stok modülü kapalı, taslak açılamadı) `unmatchedLineCount` null. */
+      reading: {
+        supplierName: read.draft.supplierName,
+        documentNo: read.draft.documentNo,
+        documentTotal: read.draft.expectedTotal,
+        currency: read.draft.currency ?? null,
+        lineCount: read.draft.lines.length,
+        unmatchedLineCount: resolved ? resolved.filter((r) => !r.match).length : null,
+        uncertainFields: read.draft.uncertainFields ?? [],
+        model: read.model,
+        durationMs: read.durationMs,
+      },
+    };
   }
 }

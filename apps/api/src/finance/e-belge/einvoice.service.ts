@@ -1139,6 +1139,8 @@ export class EInvoiceService {
     const isXml = file.buffer.subarray(0, 200).toString('utf8').trimStart().startsWith('<');
     let draft: InvoiceDraft;
     let via: 'XML' | 'READER' | 'TEXT';
+    let model: string | null = null;
+    const startedAt = performance.now();
     if (isXml) {
       draft = this.draftOf(this.parseOrThrow(file.buffer).parsed);
       via = 'XML';
@@ -1150,19 +1152,22 @@ export class EInvoiceService {
       const kind = detectDocument(file.buffer)!;
       if (!this.reader.enabled) throw new ConflictException({ statusCode: 409, code: 'READER_DISABLED', message: 'Belge okuyucu bağlı değil. Faturayı elle girebilir ya da e-Fatura XML dosyasını yükleyebilirsiniz.' });
       try {
-        draft = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });
+        const { readerModel, ...read } = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });
+        draft = read;
+        model = readerModel ?? null;
       } catch (e) {
         if (e instanceof InvoiceReaderError) throw new BadRequestException(tmsg('Belge okunamadı: {reason}', { reason: e.message }));
         throw e;
       }
       via = 'READER';
     }
+    const durationMs = Math.round(performance.now() - startedAt);
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, businessId, CONVERTERS);
       const taxId = normalizeTaxId(draft.supplierTaxId);
       const party = taxId ? await tx.ledgerParty.findFirst({ where: { businessId, taxId, isSupplier: true, archivedAt: null }, select: { id: true, name: true } }) : null;
       await audit(tx, access, { action: 'einvoice.document_read', entityType: 'BUSINESS', entityId: businessId, meta: { via, lines: draft.lines.length, documentNo: draft.documentNo } });
-      return { via, draft, party };
+      return { via, model, durationMs, draft, party };
     });
   }
 }
