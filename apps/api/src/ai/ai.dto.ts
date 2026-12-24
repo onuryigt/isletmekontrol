@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -84,6 +85,8 @@ export class InvoiceDraftQueryDto {
   @IsOptional() @IsUUID() conversationId?: string;
   /** Alış (varsayılan) ya da satış faturası. */
   @IsOptional() @IsIn(['PURCHASE', 'SALES']) kind?: 'PURCHASE' | 'SALES';
+  /** Belge başka para birimindeyse kur (1 birim = ? işletme parası). */
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.000001) @Max(100_000) exchangeRate?: number;
 }
 
 export class UsageQueryDto {

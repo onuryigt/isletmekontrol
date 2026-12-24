@@ -706,6 +706,22 @@ const sozluk: Record<string, string> = {
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "هذا الرقم مستخدم حاليًا في طلب آخر. تحقّق من رقمك.",
   "Numara yalnız kioskta girilir.": "يُدخَل الرقم في الكشك فقط.",
   "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "اختر المنتجات المقترحة من منتجات هذه المنشأة المعروضة للبيع؛ لا يمكن اقتراح المنتج لنفسه.",
+  "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "يجب أن يكون مقاس الملصق A4 أو العرض x الارتفاع (مثل 58x30)؛ العرض والارتفاع من {en_az} إلى {en_cok} مم.",
+  "Bu telefon \"{ad}\" adına kayıtlı. Kayıtlı adla kaydedin ya da adı müşterinin kartından düzeltin.": "رقم الهاتف هذا مسجل باسم \"{ad}\". احفظ بالاسم المسجل أو صحح الاسم من بطاقة العميل.",
+  "{n} telefon başka adla kayıtlı (ilki {satir}. satır, \"{ad}\"). Dosyadaki adları düzeltip yeniden yükleyin.": "{n} من أرقام الهواتف مسجلة باسم مختلف (الأول: الصف {satir}، \"{ad}\"). صحح الأسماء في الملف وحمّله مجددا.",
+  "Müşteri türü bulunamadı.": "نوع العميل غير موجود.",
+  "Bu adda bir müşteri türü var.": "يوجد نوع عميل بهذا الاسم بالفعل.",
+  "Bir işletmeye en çok 100 müşteri türü eklenir.": "يمكن أن يكون للمنشأة 100 نوع عميل كحد أقصى.",
+  "Bu tür \"{kampanya}\" kampanyasında kullanılıyor. Önce kampanyadan çıkarın.": "هذا النوع مستخدم في العرض \"{kampanya}\". أزله من العرض أولا.",
+  "Müşteri türünü seçin ya da yazın.": "اختر نوع العميل أو اكتبه.",
+  "Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.": "ليس لديك صلاحية ربط العميل بحساب أو عضو.",
+  "Üye bu işletmede bulunamadı.": "لم يتم العثور على العضو في هذه المنشأة.",
+  "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "لا يوجد هاتف لهذا العضو. أضف رقما في بطاقة العضو أولا.",
+  "Bu telefonla kayıtlı başka bir müşteri var.": "يوجد عميل آخر مسجل برقم الهاتف هذا.",
+  "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "لم يتم العثور على نوع العميل المحدد في العرض في هذه المنشأة.",
+  "Bu müşteri türünde geçerli değil.": "غير صالح لنوع العميل هذا.",
+  "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "تحقق من تاريخ البدء؛ يمكن أن يكون بعد سنة واحدة كحد أقصى.",
+  "Oran girilmedi": "لم تُدخل النسبة",
 };
 
 export default sozluk;

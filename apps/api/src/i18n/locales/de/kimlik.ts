@@ -82,7 +82,6 @@ const sozluk: Record<string, string> = {
   "Bu daveti iptal etme yetkiniz yok.": "Sie dürfen diese Einladung nicht widerrufen.",
   "Bu daveti yeniden gönderme yetkiniz yok.": "Sie dürfen diese Einladung nicht erneut senden.",
   "Bu değişikliği siz yapmadıysanız hemen parolanızı sıfırlayın ve hesap sahibinize ya da destek ekibine haber verin.": "Wenn Sie diese Änderung nicht vorgenommen haben, setzen Sie sofort Ihr Passwort zurück und informieren Sie Ihren Kontoinhaber oder das Supportteam.",
-  "Bu dil hesabınızda açık değil.": "Diese Sprache ist für Ihr Konto nicht aktiviert.",
   "Bu dönemde ödenecek prim yok.": "In diesem Zeitraum sind keine Prämien auszuzahlen.",
   "Bu e-posta adresi bu arada başka bir kullanıcıya kaydedildi. Başka bir adres deneyin.": "Diese E-Mail-Adresse wurde inzwischen für einen anderen Benutzer registriert. Versuchen Sie eine andere Adresse.",
   "Bu e-posta adresiyle kayıtlı başka bir kullanıcı var.": "Es gibt bereits einen anderen Benutzer mit dieser E-Mail-Adresse.",
@@ -597,6 +596,10 @@ const sozluk: Record<string, string> = {
   "Şube bu üyenin işletmesinde değil.": "Die Filiale gehört nicht zum Betrieb dieses Mitglieds.",
   "Şube kuralı bulunamadı.": "Filialregel nicht gefunden.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "Die Filialregel hat sich geändert. Lehnen Sie den Antrag ab und erstellen Sie mit der aktuellen Regel einen neuen.",
+  "Bu dil hesabınızda açık değil.": "Diese Sprache ist für Ihr Konto nicht aktiviert.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "Das ausgewählte Produkt wurde in diesem Betrieb nicht gefunden. Aktualisieren Sie die Liste.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "Die ausgewählte Kategorie wurde in diesem Betrieb nicht gefunden. Aktualisieren Sie die Liste.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "Auf der Rechnung gibt es kein Produkt, das als Treueprämie ausgegeben werden kann.",
 };
 
 export default sozluk;

@@ -727,7 +727,7 @@ export class CountsService {
     return res.map((r) => ({ key: r.key, amount: Math.round(Number(r.amount)), receipts: Number(r.receipts), missing: Number(r.missing) }));
   }
 
-  /** Pencerelerde eşleşen ürünlerin net satılan miktarı (iadeler düşülür). */
+  /** Pencerelerde eşleşen ürünlerin net satılan miktarı (iadeler düşülür; 1,5 porsiyon 1,5 sayılır). */
   private async itemSales(tx: Tx, rows: { key: string; branchId: string; w: SalesWindow; match: string[] }[]) {
     if (!rows.length) return [];
     const values = Prisma.join(
@@ -738,7 +738,7 @@ export class CountsService {
     );
     const res = await tx.$queryRaw<{ key: string; qty: number; receipts: number }[]>(Prisma.sql`
       SELECT w.k AS key,
-        COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END), 0)::float8 AS qty,
+        COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END) * COALESCE(i.portion_milli, 1000) / 1000), 0)::float8 AS qty,
         COUNT(DISTINCT s.id)::int AS receipts
       FROM (VALUES ${values}) AS w(k, branch_id, s_from, s_to, m)
       JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.s_from AND s.sold_at < w.s_to AND s.status = 'COMPLETED'

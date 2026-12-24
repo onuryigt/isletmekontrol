@@ -13,9 +13,11 @@
  */
 import { NotFoundException } from '@nestjs/common';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { effectivePrice } from './catalog.service';
 import { byItem } from './catalog-rows';
+import { type MenuActor, MenuChanges, saleAt } from './menu-changes';
 import { recordPriceChanges } from './sales-bridge';
 
 export interface PriceActor {
@@ -35,6 +37,8 @@ export interface PriceNote {
   reason: string | null;
   at: Date;
   tag: string;
+  /** Bildirimde işin adı ve türü; verilmezse yazımın bütünü tek toplu iştir. */
+  work?: Partial<MenuActor>;
 }
 
 /** Kanal fiyatı hedefi (ürün): `pos_channel_prices.target`. */
@@ -54,8 +58,8 @@ const allWritten = (count: number, expected: number) => {
  */
 export async function lockItems(tx: Tx, accountId: string, ids: string[]) {
   await tx.$executeRaw`
-    SELECT id FROM pos_menu_items WHERE id = ANY(${ids}::uuid[]) AND account_id = ${accountId}::uuid
-    ORDER BY id FOR NO KEY UPDATE`;
+    SELECT i.id FROM ${idList(ids)} JOIN pos_menu_items i ON i.id = w.id WHERE i.account_id = ${accountId}::uuid
+    ORDER BY i.id FOR NO KEY UPDATE OF i`;
 }
 
 /** Yazılacak ürünler, kilitli ve bütün şube fiyatlarıyla (`include` binlerce üründe sorguyu taşırır, bkz. catalog-rows). */
@@ -97,8 +101,10 @@ export class PriceWriter {
   private readonly channelPrices = new Map<string, number>();
   private defaults = new Map<string, { id: string; price: number; name: string | null }>();
   private branches = new Map<string, Parameters<typeof saveBranchPrices>[2][number]>();
+  private restored = new Map<string, Parameters<typeof saveBranchPrices>[2][number]>();
   private channels = new Map<string, { branch: string; channel: string; target: string; price: number }>();
   private changes: Change[] = [];
+  private readonly menu = new MenuChanges();
 
   private constructor(
     private readonly tx: Tx,
@@ -136,6 +142,8 @@ export class PriceWriter {
     return own ?? effectivePrice(s, s.prices.find((p) => p.branchId === branchId)).price;
   }
 
+  private readonly menuActor = (a: PriceActor, n: PriceNote): MenuActor => ({ id: a.changedById, name: a.changedByName, reason: n.reason, ...n.work });
+
   private note(a: PriceActor, item: PricedItem, branchId: string, oldPrice: number, newPrice: number, n: PriceNote) {
     this.changes.push({ branchId, externalId: `pos:${item.id}:${branchId}:${n.tag}`, productName: item.name, productCode: item.code, category: null, oldPrice, newPrice, reason: n.reason, changedById: a.changedById, changedByName: a.changedByName, changedAt: n.at });
   }
@@ -149,6 +157,8 @@ export class PriceWriter {
     if (s.price === price) return false;
     const own = new Set(s.prices.filter((p) => p.price !== null).map((p) => p.branchId));
     for (const b of this.openBranches) if (!own.has(b)) this.note(a, s, b, s.price, price, n);
+    const shut = new Set(s.prices.filter((p) => p.price !== null || !p.available).map((p) => p.branchId));
+    if (s.active && !s.archivedAt) this.menu.add(this.menuActor(a, n), this.openBranches.filter((b) => !shut.has(b)), s.id, s.price, price);
     this.defaults.set(s.id, { id: s.id, price, name: a.changedByName || this.defaults.get(s.id)?.name || null });
     s.price = price;
     return true;
@@ -165,14 +175,30 @@ export class PriceWriter {
     else s.prices.push({ branchId, price, available });
     if (before === price) return false;
     this.note(a, s, branchId, before, price, n);
+    if (s.active && !s.archivedAt && available) this.menu.add(this.menuActor(a, n), [branchId], s.id, before, price);
     return true;
   }
 
+  /** Şubenin fiyatını (null: ana fiyat geçerli) ve satış durumunu birlikte yazar; boş kalan kaydı silmek çağıranın işidir. */
+  restoreBranch(a: PriceActor, item: PricedItem, branchId: string, next: { price: number | null; available: boolean }, n: PriceNote) {
+    const s = this.state(item);
+    const prev = s.prices.find((p) => p.branchId === branchId);
+    const before = effectivePrice(s, prev).price;
+    const sold = saleAt(s, branchId);
+    if (prev) Object.assign(prev, next);
+    else s.prices.push({ branchId, ...next });
+    this.restored.set(`${s.id}:${branchId}`, { item: s.id, branch: branchId, ...next, name: a.changedByName });
+    const after = effectivePrice(s, next).price;
+    if (after !== before) this.note(a, s, branchId, before, after, n);
+    this.menu.add(this.menuActor(a, n), [branchId], s.id, sold, saleAt(s, branchId));
+  }
+
   /** menu2: ürünün bir şubedeki satış kanalı fiyatı (`pos_channel_prices`). Fiyat değiştiyse `true`. */
-  setChannel(itemId: string, branchId: string, channel: string, price: number): boolean {
-    const row = { branch: branchId, channel, target: itemTarget(itemId), price };
+  setChannel(a: PriceActor, item: PricedItem, branchId: string, channel: string, price: number, n: PriceNote): boolean {
+    const row = { branch: branchId, channel, target: itemTarget(item.id), price };
     const key = `${branchId}:${channel}:${row.target}`;
     if (this.channelPrices.get(key) === price) return false;
+    if (saleAt(this.state(item), branchId) !== null) this.menu.add(this.menuActor(a, n), [branchId], item.id, this.current(item, branchId, channel), price, channel);
     this.channelPrices.set(key, price);
     this.channels.set(key, row);
     return true;
@@ -188,6 +214,7 @@ export class PriceWriter {
       allWritten(n, this.defaults.size);
     }
     await saveBranchPrices(tx, scope.accountId, [...this.branches.values()], true);
+    await saveBranchPrices(tx, scope.accountId, [...this.restored.values()], false);
     if (this.channels.size) {
       await tx.$executeRaw`
         INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price, created_at)
@@ -196,8 +223,10 @@ export class PriceWriter {
         ON CONFLICT (branch_id, channel, target) DO UPDATE SET price = EXCLUDED.price`;
     }
     await recordPriceChanges(tx, scope, this.changes);
+    await this.menu.save(tx, scope);
     this.defaults = new Map();
     this.branches = new Map();
+    this.restored = new Map();
     this.channels = new Map();
     this.changes = [];
   }

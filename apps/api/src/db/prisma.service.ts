@@ -21,6 +21,9 @@ function buildClient(url?: string) {
   return { base, extended };
 }
 
+/** Süresi en az bu kadar uzatılan toplu işler, bağlantının eski sorgu planlarıyla başlamaz. */
+const FRESH_PLANS_MS = 15_000;
+
 type Extended = ReturnType<typeof buildClient>['extended'];
 /** Bir `run` çağrısının içinde kullanılan işlem istemcisi. */
 export type Tx = Omit<Extended, '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'>;
@@ -35,6 +38,8 @@ export type Tx = Omit<Extended, '$connect' | '$disconnect' | '$on' | '$transacti
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
+  /** Sunucu kapanıyor: yeni arka plan işi alınmaz. */
+  closing = false;
   private readonly pending = new Set<Promise<unknown>>();
   private readonly base: PrismaClient;
   private readonly client: Extended;
@@ -81,6 +86,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.closing = true;
     // Do not disconnect underneath a post-commit drawer/print job. A job may
     // finish a nested transaction that schedules more work during shutdown.
     const left = await this.settleBackground();
@@ -139,6 +145,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         // Yerel merkez: aktarılan işlem uygulanıyorsa olay tetikleyicisi taşıyan ana kasayı yazar.
         const relay = relayMarkStorage.getStore();
         await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true), set_config('lock_timeout', ${String(Math.min(opts.timeoutMs ?? 5000, 8000))}, true), set_config('app.relay_op_id', ${relay?.clientOpId.toLowerCase() ?? ''}, true), set_config('app.relay_terminal_id', ${relay?.relayTerminalId ?? ''}, true)`;
+        // Bağlantı, tablo küçükken seçtiği planı hatırlar; binlerce satırlık yazımda yabancı anahtar
+        // denetimi her satır için büyümüş tabloyu baştan tarar (50.000 satır: 16 sn, 17.000 üründe 50 sn).
+        if ((opts.timeoutMs ?? 0) >= FRESH_PLANS_MS) await tx.$executeRawUnsafe('DISCARD PLANS');
         return fn(tx as Tx);
       }, {
         maxWait: 5_000,

@@ -23,6 +23,7 @@ import { differenceNotePdf, differenceOf } from './stock-difference-note';
 import { dec } from './stock';
 import { transferLineTotal } from './stock-calc';
 import { lockRows } from './stock-locks';
+import { tmsg } from '../i18n/msg';
 import { invoiceUnitPrice, StockTransfersService } from './stock-transfers.service';
 
 @Injectable()
@@ -39,6 +40,7 @@ export class StockDifferenceInvoiceService {
     if (!access.coversBranch('STOCK_TRANSFER', { id: t.targetBranchId, businessId: t.targetBusinessId }))
       throw new ForbiddenException('Fark faturası taslağını teslim alan şube açar.');
     if (t.status !== 'RECEIVED') throw new ConflictException('Fark faturası yalnız teslim alınmış transferde açılır.');
+    if (t.differenceDecision === 'PENDING') throw new ConflictException({ statusCode: 409, code: 'DIFFERENCE_PENDING', message: tmsg('Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.') });
     if (!t.invoiced) throw new ConflictException('Transfer faturalı değil; fark için yalnız iade tutanağı çıkar.');
     const rows = t.lines.map((l) => ({ l, d: differenceOf(l) })).filter((r) => r.d.missing + r.d.damaged > 0);
     if (!rows.length) throw new ConflictException('Faturaya yansıyacak eksik ya da hasarlı kalem yok.');

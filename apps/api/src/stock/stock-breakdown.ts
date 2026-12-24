@@ -13,9 +13,9 @@ import { dec, type Dec, ZERO } from './stock';
 import type { RecipeShape } from './stock-calc';
 import { chosenOptions, itemsConsumption, type RecipeData, type RecipeRow, toShape } from './stock-recipe-data';
 
-/** Aynı içerikli fişler tek satırda: ürün anahtarları ve adetleri, düşen miktar (artı: tüketim). */
+/** Aynı içerikli fişler tek satırda: ürün anahtarları, adetleri ve (adetten farklıysa) porsiyonları, düşen miktar (artı: tüketim). */
 export interface BreakdownGroup {
-  items: [string, number][] | null;
+  items: [string, number, number?][] | null;
   /** 1 tüketim, -1 geri alma (iade ya da başka güne yazılan satış düzeltmesi). */
   sign: number;
   receipts: number;
@@ -59,7 +59,7 @@ export function distribute(groups: BreakdownGroup[], data: RecipeData, productId
   /** Ürün ve fişte seçilen seçenekler → bir adedin payı: aynı ürün her fişte yeniden hesaplanmaz. */
   const units = new Map<string, { weight: number; status: ReturnType<typeof itemsConsumption>['statuses'][number] }>();
   for (const g of groups) {
-    const items = (g.items ?? []).map(([productKey, quantity]) => ({ productKey, quantity }));
+    const items = (g.items ?? []).map(([productKey, quantity, portions]) => ({ productKey, quantity, portions: portions ?? quantity }));
     const chosen = [...chosenOptions(new Set(items.map((i) => i.productKey)), data.optionsByKey)].sort().join();
     const parts = items.map((item) => {
       const id = JSON.stringify([item.productKey, chosen]);
@@ -69,7 +69,7 @@ export function distribute(groups: BreakdownGroup[], data: RecipeData, productId
         const { out, statuses } = itemsConsumption(items.map((x) => ({ productKey: x.productKey, quantity: x === item ? dec(1) : ZERO })), data, shape);
         units.set(id, (unit = { weight: Number(out.byProduct.get(productId) ?? 0), status: statuses[items.indexOf(item)] }));
       }
-      return { item, weight: unit.weight * item.quantity, status: unit.status };
+      return { item, weight: unit.weight * item.portions, status: unit.status };
     });
     let used = parts.filter((p) => p.weight > 0);
     // Fişte tek ürün varsa düşüm onundur; reçetesi sonradan değişmiş olsa da.
@@ -99,7 +99,7 @@ const uuids = (ids: string[]) => Prisma.sql`ANY(${ids}::uuid[])`;
 
 /** Malzemenin dönemdeki satış düşümü, içeriği aynı olan fişler birleştirilerek. */
 export async function breakdownGroups(tx: Tx, productId: string, warehouseIds: string[], from: Date, to: Date): Promise<BreakdownGroup[]> {
-  const rows = await tx.$queryRaw<{ items: [string, number][] | null; sign: number; receipts: number; quantity: Dec; value: Dec }[]>(Prisma.sql`
+  const rows = await tx.$queryRaw<{ items: BreakdownGroup['items']; sign: number; receipts: number; quantity: Dec; value: Dec }[]>(Prisma.sql`
     WITH posted AS (
       SELECT m."source_id" AS sale_id, -SUM(m."quantity") AS quantity, -SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value
       FROM "stock_movements" m
@@ -109,8 +109,8 @@ export async function breakdownGroups(tx: Tx, productId: string, warehouseIds: s
       HAVING SUM(m."quantity") <> 0
     ), content AS (
       SELECT p.quantity, p.value, SIGN(p.quantity)::int AS sign,
-        (SELECT jsonb_agg(jsonb_build_array(i.key, i.quantity) ORDER BY i.key) FROM (
-          SELECT si."product_key" AS key, SUM(ABS(si."quantity")) AS quantity FROM "sale_items" si
+        (SELECT jsonb_agg(CASE WHEN i.portions = i.quantity THEN jsonb_build_array(i.key, i.quantity) ELSE jsonb_build_array(i.key, i.quantity, i.portions) END ORDER BY i.key) FROM (
+          SELECT si."product_key" AS key, SUM(ABS(si."quantity")) AS quantity, SUM(ABS(si."quantity") * COALESCE(si."portion_milli", 1000) / 1000) AS portions FROM "sale_items" si
           WHERE si."sale_id" = p.sale_id AND si."product_key" IS NOT NULL AND si."quantity" <> 0 GROUP BY si."product_key"
         ) i) AS items
       FROM posted p

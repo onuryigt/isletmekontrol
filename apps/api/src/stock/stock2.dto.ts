@@ -22,6 +22,7 @@ import {
 import { COST_METHODS, type CostMethod } from './daily-costs';
 import { MAX_PRICE, MAX_QUANTITY } from './stock';
 import { MAX_GROUP_OPTIONS, MAX_RECIPE_GROUPS, MAX_RECIPE_LINES } from './stock-calc';
+import { ShipmentPlanDto } from './stock-shipping.dto';
 import { RangeQueryDto, ScopeQueryDto } from './stock.dto';
 
 const TARGET_MSG = { message: 'Hedef marj %1 ile %95 arasında olmalı.' };
@@ -259,9 +260,9 @@ export class TransferLineDto {
   @IsUUID() productId!: string;
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
   @IsUUID() unitId!: string;
-  /** Girilen birim başına kuruş (KDV hariç). Verilmezse kartın maliyeti. */
+  /** Girilen birim başına kuruş (KDV hariç). Verilmezse öneri: depo çiftinin fiyat kuralı, yoksa kartın şube fiyatı, yoksa maliyeti. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) unitPrice?: number | null;
-  /** İndirim oranı, on binde. */
+  /** İndirim oranı, on binde. Fiyatla birlikte verilmezse önerinin indirimi. */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) discountBp?: number;
   /** Kaynak depoda elle seçilen parti. Boş (`null`): ilk biten ilk çıkar. Düzeltmede hiç verilmezse kayıtlı seçim korunur. */
   @IsOptional() @ValidateIf(nullable) @IsUUID() lotId?: string | null;
@@ -273,7 +274,7 @@ export class TransferLotOptionsDto {
   @IsUUID() productId!: string;
 }
 
-export class TransferBodyDto {
+export class TransferBodyDto extends ShipmentPlanDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
   @IsOptional() @IsString() @Length(0, 500) note?: string;
   @IsOptional() @IsInt() @Min(0) @Max(100) vatRate?: number;
@@ -296,14 +297,47 @@ export class CreateTransferDto extends TransferBodyDto {
   @IsOptional() @IsBoolean() receiveNow?: boolean;
   /** İrsaliye ve faturaları da oluştur (Gider ve kasa modülü gerekir). */
   @IsOptional() @IsBoolean() invoiced?: boolean;
+  /** Sevkiyat hazırlanır: stok düşmez, `transfers/:id/dispatch` ile gönderilir. */
+  @IsOptional() @IsBoolean() prepare?: boolean;
+  /** Teslim farkını gönderen karara bağlar. Verilmezse başka şubeye hazırlanan sevkiyatta evet, ötekilerde hayır. */
+  @IsOptional() @IsBoolean() sourceDecides?: boolean;
 }
 
 export class TransferQueryDto extends RangeQueryDto {
   @IsOptional() @IsUUID() warehouseId?: string;
   @IsOptional() @IsIn(['IN', 'OUT']) direction?: 'IN' | 'OUT';
-  @IsOptional() @IsIn(['IN_TRANSIT', 'RECEIVED', 'CANCELLED']) status?: 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+  @IsOptional() @IsIn(['PREPARING', 'IN_TRANSIT', 'RECEIVED', 'CANCELLED']) status?: 'PREPARING' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+  /** Hazırlananlar da gelsin. Verilmezse gelmez: bu durumu bilmeyen ekran bugünkü listesini görür. */
+  @IsOptional() @Transform(bool) @IsBoolean() includePreparing?: boolean;
+  /** Yalnız planlanan zamanı geçmiş, teslim alınmamış olanlar (hazırlananlar dahil). */
+  @IsOptional() @Transform(bool) @IsBoolean() late?: boolean;
+  /** Yalnız farkı gönderenin kararını bekleyenler. */
+  @IsOptional() @IsIn(['PENDING']) decision?: 'PENDING';
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() groupByProduct?: boolean;
+}
+
+/** Depo çiftlerinde transfer fiyatı: kaynağın maliyetine oran eklenir. */
+export class TransferPriceRuleDto {
+  @IsUUID() sourceWarehouseId!: string;
+  /** Aynı oran birden çok hedefe bir kerede yazılır. */
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsUUID(undefined, { each: true }) targetWarehouseIds!: string[];
+  /** On binde (1500 = %15). 0: maliyetine. */
+  @IsInt() @Min(0) @Max(100_000) markupBp!: number;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+}
+
+export class TransferPriceLineDto {
+  @IsUUID() productId!: string;
+  @IsUUID() unitId!: string;
+}
+
+/** Bu depo çiftinde satırlara önerilecek fiyatlar; kayıt açmaz. */
+export class TransferPricesDto {
+  @IsUUID() sourceWarehouseId!: string;
+  @IsUUID() targetWarehouseId!: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TransferPriceLineDto) lines!: TransferPriceLineDto[];
 }
 
 export class TransferTargetsQueryDto {

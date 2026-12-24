@@ -7,6 +7,7 @@ import {
   effectivePrintSettings,
   effectiveRules,
   keysFromRules,
+  labelMm,
   normalizePrintSettings,
   normalizeRules,
   PrintSettingsError,
@@ -73,4 +74,23 @@ describe('yazdırma ayarları', () => {
     const pkg = applyPreset(DEFAULT_PRINT_SETTINGS, 'DELIVERY_KITCHEN');
     expect(targetsFor(defaultRules(pkg), 'CLOSE_QUICK', 'DELIVERY')[0].copies).toBe(2);
   });
+});
+
+describe('etiket ölçüsü ve yönü', () => {
+  it('eski iki değer ve sınırlar içindeki en x boy kabul edilir', () => {
+    for (const labelSize of ['A4', '60x40', '20x20', '150x150', '40x20', '100x150']) expect(normalizePrintSettings({ labelSize })).toEqual({ labelSize });
+    for (const labelSize of ['A5', '19x40', '40x151', '60×40', '60x40x2', '060x40', '60.5x40', ' 60x40', '', 60]) expect(() => normalizePrintSettings({ labelSize })).toThrow(PrintSettingsError);
+    expect(labelMm('58x30')).toEqual({ width: 58, height: 30 });
+    expect(labelMm('A4')).toBeNull();
+  });
+
+  it('yön yalnız yatay ya da dikeydir; verilmezse yataydır', () => {
+    expect(normalizePrintSettings({ labelOrientation: 'VERTICAL' })).toEqual({ labelOrientation: 'VERTICAL' });
+    expect(() => normalizePrintSettings({ labelOrientation: 'SIDEWAYS' })).toThrow(PrintSettingsError);
+    expect(effectivePrintSettings({ labelSize: '60x40' })).toMatchObject({ labelSize: '60x40', labelOrientation: 'HORIZONTAL' });
+  });
+});
+
+it('saklı ayarlardan biri tanınmazsa ya da bozuksa ötekiler korunur', () => {
+  expect(effectivePrintSettings({ printOnOrder: false, billCopies: 9, gelecekteki: true })).toEqual({ ...DEFAULT_PRINT_SETTINGS, printOnOrder: false });
 });

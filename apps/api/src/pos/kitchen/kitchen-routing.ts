@@ -50,8 +50,8 @@ export interface RoutePrinter {
 }
 
 export interface RouteContext {
-  /** Ürün → kategori ve menü tek satır bayrağı. */
-  items: Map<string, { menuCategoryId: string | null; printAsSingleLine: boolean }>;
+  /** Ürün → kategori ve menü tek satır bayrağı; fiş için tartılı mı ve diğer dillerdeki adları. */
+  items: Map<string, { menuCategoryId: string | null; printAsSingleLine: boolean; weighed?: boolean; names?: Record<string, string> }>;
   /** Kategori → üst kategori. */
   categories: Map<string, string | null>;
   routes: RouteRule[];

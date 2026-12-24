@@ -199,19 +199,19 @@ export class PanoHomeService {
       let salesCost = costAvailable;
       const groups: Record<'sale' | 'treat' | 'staff' | 'waste', PulseEntry[]> = { sale: [], treat: [], staff: [], waste: [] };
       if (salesBranches.length) {
-        const rows = await tx.$queryRaw<{ business_id: string; branch_id: string | null; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; day: string; qty: number; list: number; revenue: number }[]>(Prisma.sql`
+        const rows = await tx.$queryRaw<{ business_id: string; branch_id: string | null; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; day: string; qty: number; portions: number; list: number; revenue: number }[]>(Prisma.sql`
           WITH ${salesDays()},
           x AS (
             SELECT s.business_id, ${branchPriced.length ? Prisma.sql`CASE WHEN s.business_id = ANY(${branchPriced}::uuid[]) THEN s.branch_id END` : Prisma.sql`NULL::uuid`} AS branch_id, i.product_key AS key, i.name, s.business_date::text AS day,
               CASE WHEN NOT i.treat THEN 'sale' WHEN i.discount_name = ${STAFF_DISCOUNT_NAME} THEN 'staff' ELSE 'treat' END AS kind,
-              CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END AS sign, i.quantity,
+              CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END AS sign, i.quantity, CASE WHEN i.portion_milli IS NULL THEN i.quantity ELSE i.quantity * i.portion_milli / 1000 END AS portions,
               COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8) AS list,
               CASE WHEN i.non_revenue OR i.treat THEN 0 ELSE i.total END AS revenue
             FROM w JOIN sales s ON s.branch_id = w.branch_id JOIN sale_items i ON i.sale_id = s.id
             WHERE s.status = 'COMPLETED' AND s.business_date BETWEEN w.d1 AND w.d2 AND ${soldBefore}
           )
           SELECT business_id, branch_id, key, MAX(name) AS name, kind, day,
-            SUM(sign * quantity)::float8 AS qty, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue
+            SUM(sign * quantity)::float8 AS qty, SUM(sign * portions)::float8 AS portions, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue
           FROM x GROUP BY business_id, branch_id, key, kind, day, CASE WHEN key IS NULL THEN name END`);
         const settings = new Map(branches.map((b) => [b.businessId, b.currency]));
         salesCost &&= !settingDiffers(info, rows.map((r) => settings.get(r.business_id)!));
@@ -220,6 +220,7 @@ export class PanoHomeService {
             key: `${r.business_id}:${r.key ?? `ad:${r.name}`}`,
             name: r.name,
             quantity: num(r.qty),
+            portions: num(r.portions),
             value: num(r.list),
             revenue: num(r.revenue),
             unitCost: unitCost(r.business_id, r.key, r.day, r.branch_id),

@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { Equals, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, Equals, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -9,6 +9,12 @@ const int = ({ value }: { value: unknown }) => (typeof value === 'string' && /^-
 
 export class LoyaltyBusinessQueryDto {
   @IsUUID() businessId!: string;
+}
+
+/** Seçilen ürün ve kategoriler (kategori alt kategorilerini kapsar). İkisi de boşsa bütün ürünler. */
+export class LoyaltyScopeDto {
+  @IsArray() @ArrayUnique() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) itemIds!: string[];
+  @IsArray() @ArrayUnique() @ArrayMaxSize(500) @IsUUID('all', { each: true }) categoryIds!: string[];
 }
 
 export class SaveProgramDto {
@@ -28,6 +34,10 @@ export class SaveProgramDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(7) @Max(3_650) expiryDays?: number | null;
   @IsOptional() @IsIn(['QR', 'BARCODE']) codeFormat?: 'QR' | 'BARCODE';
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) cardTitle?: string | null;
+  /** Damga ve puan kazandıran ürünler; gönderilmezse seçim aynen kalır, null: bütün ürünler. */
+  @IsOptional() @ValidateNested() @Type(() => LoyaltyScopeDto) earnScope?: LoyaltyScopeDto | null;
+  /** Ödül olabilen ya da üye indirimi alan ürünler; aynı kuralla. */
+  @IsOptional() @ValidateNested() @Type(() => LoyaltyScopeDto) rewardScope?: LoyaltyScopeDto | null;
 }
 
 export class MemberQueryDto {

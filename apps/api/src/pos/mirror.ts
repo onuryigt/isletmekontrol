@@ -67,6 +67,8 @@ export interface MirrorLine {
   taxRateBp: number;
   unitPrice: number;
   quantity: number;
+  /** Bir adedin porsiyonu, binde (boşsa 1). */
+  portionMilli?: number | null;
   addedByMembershipId: string | null;
   addedByName: string;
   removedAt: Date | null;
@@ -389,6 +391,7 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<st
     productCode: l.code,
     productKey: l.productKey,
     quantity: l.quantity,
+    ...(l.portionMilli ? { portionMilli: l.portionMilli } : {}),
     unitPrice: l.unitPrice,
     total: totalsOf([l]).total,
     ...priced(l),
@@ -452,6 +455,7 @@ export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
       productCode: l.code,
       productKey: l.productKey,
       quantity: l.quantity,
+      ...(l.portionMilli ? { portionMilli: l.portionMilli } : {}),
       unitPrice: l.quantity ? Math.round(total / l.quantity) : l.unitPrice,
       total,
       waste: l.removeKind === 'WASTE',

@@ -47,6 +47,8 @@ export interface PromotionDef {
   orderTypes: string[];
   branchIds: string[];
   requireCustomer: boolean;
+  /** Yalnız bu müşteri türlerinde; boş: tür koşulu yok. */
+  customerTypeIds?: string[];
   startsAt: Date | null;
   endsAt: Date | null;
   weekdays: number[];
@@ -118,6 +120,8 @@ export interface PromoContext {
   orderType: string;
   branchId: string;
   hasCustomer: boolean;
+  /** Müşterinin tanımlı türü; bilinmiyorsa türe bağlı kampanya uygulanmaz. */
+  customerTypeId?: string | null;
   /** POS-4b: adisyonda seçili (elle/kupon) promosyonlar. */
   selectedIds?: string[];
   /** POS-4b: promosyon → hakkı tutan adisyon sayısı (sınırlı olanlar için). */
@@ -160,8 +164,8 @@ export interface PromoResult {
 }
 
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
-/** Kullanım hakkı sayılan promosyon. */
-export const isLimited = (p: Pick<PromotionDef, 'usageLimit' | 'customerLimit'>) => p.usageLimit != null || p.customerLimit != null;
+/** Hakkı ya da müşterinin türü yalnız sunucuda doğrulanan promosyon. */
+export const isLimited = (p: Pick<PromotionDef, 'usageLimit' | 'customerLimit' | 'customerTypeIds'>) => p.usageLimit != null || p.customerLimit != null || !!p.customerTypeIds?.length;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function isValidHhmm(v: string | null | undefined): boolean {
@@ -429,8 +433,12 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       note(false, 0, `Kullanım sınırı doldu (${used}/${p.usageLimit}).`);
       continue;
     }
-    if (p.requireCustomer && !ctx.hasCustomer) {
+    if ((p.requireCustomer || p.customerTypeIds?.length) && !ctx.hasCustomer) {
       note(false, 0, 'Müşteri (sadakat) tanımlı adisyonda geçerli.');
+      continue;
+    }
+    if (p.customerTypeIds?.length && !p.customerTypeIds.includes(ctx.customerTypeId ?? '')) {
+      note(false, 0, 'Bu müşteri türünde geçerli değil.');
       continue;
     }
     if (p.customerLimit != null) {

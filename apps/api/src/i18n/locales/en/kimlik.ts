@@ -79,7 +79,6 @@ const sozluk: Record<string, string> = {
   "Bu daveti iptal etme yetkiniz yok.": "You do not have permission to cancel this invitation.",
   "Bu daveti yeniden gönderme yetkiniz yok.": "You do not have permission to resend this invitation.",
   "Bu değişikliği siz yapmadıysanız hemen parolanızı sıfırlayın ve hesap sahibinize ya da destek ekibine haber verin.": "If you did not make this change, reset your password immediately and let your account owner or the support team know.",
-  "Bu dil hesabınızda açık değil.": "This language is not enabled for your account.",
   "Bu dönemde ödenecek prim yok.": "There is no bonus to pay for this period.",
   "Bu e-posta adresi bu arada başka bir kullanıcıya kaydedildi. Başka bir adres deneyin.": "This email address has meanwhile been registered to another user. Try a different address.",
   "Bu e-posta adresiyle kayıtlı başka bir kullanıcı var.": "Another user is already registered with this email address.",
@@ -582,6 +581,10 @@ const sozluk: Record<string, string> = {
   "Şube bu üyenin işletmesinde değil.": "The branch is not in this member's business.",
   "Şube kuralı bulunamadı.": "Branch rule not found.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "The branch rule has changed. Reject the request and create a new one with the current rule.",
+  "Bu dil hesabınızda açık değil.": "This language is not enabled for your account.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "The selected product was not found in this business. Refresh the list.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "The selected category was not found in this business. Refresh the list.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "The bill has no product that can be given as a loyalty reward.",
 };
 
 export default sozluk;

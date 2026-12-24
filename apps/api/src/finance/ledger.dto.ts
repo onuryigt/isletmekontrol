@@ -225,6 +225,8 @@ export class InvoiceListQueryDto {
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   /** Vade süzgeci: OVERDUE vadesi geçen, SOON yaklaşan, OPEN açık tutarı olan, PAID kapanan. */
   @IsOptional() @IsIn(['OVERDUE', 'SOON', 'OPEN', 'PAID']) due?: 'OVERDUE' | 'SOON' | 'OPEN' | 'PAID';
+  /** Muhasebeye geçme süzgeci: NONE geçmemiş onaylı belge, EXPORTED geçmiş, CHANGED geçtikten sonra değişmiş, onayı kalkmış ya da iptal edilmiş. */
+  @IsOptional() @IsIn(['NONE', 'EXPORTED', 'CHANGED']) accounting?: 'NONE' | 'EXPORTED' | 'CHANGED';
   @IsOptional() @IsIn(['date', 'amount', 'due']) sort?: 'date' | 'amount' | 'due';
   @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';

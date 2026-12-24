@@ -3,6 +3,7 @@ import { IsUUID, Matches } from 'class-validator';
 import type { Request } from 'express';
 
 import { Public } from '../common/decorators';
+import { openItems } from '../pos/open-items';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { branchBlocks } from '../modules/branch-policy';
 import { moduleDisabled } from '../modules/errors';
@@ -61,14 +62,13 @@ export class PosReadController {
   @Header('Cache-Control', 'no-store')
   catalog(@Req() req: ReadRequest, @Query() q: CatalogQuery) {
     return this.read(req.apiKey, q, async (tx, site, { id, take, limit }) => {
-      const rows = await tx.posMenuItem.findMany({
-        where: { id, businessId: site.businessId, active: true, archivedAt: null,
-          prices: { none: { branchId: q.branchId, available: false } } },
+      const rows = await openItems((after, size) => tx.posMenuItem.findMany({
+        where: { id: after ? { gt: after } : undefined, businessId: site.businessId, active: true, archivedAt: null },
         select: { id: true, productKey: true, code: true, name: true, saleUnit: true, openPrice: true, price: true,
           taxRateBp: true, menuCategory: { select: { name: true } },
-          prices: { where: { branchId: q.branchId }, select: { price: true }, take: 1 } },
-        orderBy: { id: 'asc' }, take,
-      });
+          prices: { where: { branchId: q.branchId }, select: { price: true, available: true }, take: 1 } },
+        orderBy: { id: 'asc' }, take: size,
+      }), id?.gt, take);
       const { items, nextCursor } = page(rows, limit);
       return { items: items.map(({ menuCategory, price, prices, taxRateBp, ...item }) => ({
         ...item, branchId: q.branchId, currency: site.business.currency, category: menuCategory?.name ?? null,

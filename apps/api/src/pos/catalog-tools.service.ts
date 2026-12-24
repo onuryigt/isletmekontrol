@@ -22,6 +22,7 @@ import { buildXlsx } from '../timesheet/xlsx';
 import { detectImage } from '../workforce/task-photo-storage';
 import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, MAX_ITEM_IMAGE_BYTES, priceCellToKurus, readImage, removeImage, saveImage, taxCellToBp } from './catalog-extras';
 import { byItem } from './catalog-rows';
+import { RECENT_DAYS, recentIncreases } from './recent-increases';
 import { applyDuePrices } from './price-schedule';
 import { PriceActor, PricedItem, pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
@@ -162,7 +163,8 @@ export class PosCatalogToolsService {
 
   // ---- Toplu fiyat ve KDV ----
 
-  bulkUpdate(access: Access, dto: BulkPriceDto, now = new Date()) {
+  /** `preview`: aynı denetim ve aynı hesap, yazmadan; son 7 günde fiyatı artmış ürünler uyarı olarak döner. */
+  bulkUpdate(access: Access, dto: BulkPriceDto, now = new Date(), preview = false) {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
       await this.ownBusiness(tx, dto.businessId);
@@ -176,7 +178,12 @@ export class PosCatalogToolsService {
       if (byId.size !== ids.length) throw bad('POS_BULK_INVALID', tmsg('Listede bu işletmeye ait olmayan ürün var.'));
       const a = await this.actor(tx, access, dto.businessId);
       const draft = await this.versioning(tx, dto.businessId, at, dto.items.some((x) => x.price !== undefined && x.price !== byId.get(x.id)!.price));
-      const { entries, ...r } = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now, draft);
+      const { entries, ...r } = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now, draft, preview);
+      if (preview) {
+        const priced = dto.items.filter((x) => x.price !== undefined && x.price !== byId.get(x.id)!.price).map((x) => x.id);
+        const { drafted, ...rest } = r;
+        return { ...rest, batchId: null, ...(draft ? { priceDraft: true, drafted } : {}), recentDays: RECENT_DAYS, recentIncreases: await recentIncreases(tx, { accountId: access.accountId, businessId: dto.businessId }, priced, [], now) };
+      }
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'BULK', reason: dto.priceReason?.trim() || null, effectiveFrom: at, createdByName: a.changedByName, entries });
       await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId } });
@@ -195,6 +202,7 @@ export class PosCatalogToolsService {
     at: Date | null,
     now: Date,
     draft = false,
+    preview = false,
   ) {
     let updated = 0;
     let scheduled = 0;
@@ -227,6 +235,7 @@ export class PosCatalogToolsService {
       else if (!newPrice) unchanged += 1;
       if (touched || (newPrice && !draft)) entries.push(entry);
     }
+    if (preview) return { updated, scheduled: later.length, unchanged, drafted: drafts.length, entries };
     await saveTaxRates(tx, scope, taxes, a.changedByName);
     if (drafts.length) await draftPrices(tx, access, a.businessId, drafts);
     await w.flush();
@@ -452,7 +461,10 @@ export class PosCatalogToolsService {
         notFound: results.filter((x) => x.status === 'notFound').length,
       };
       const draft = await this.versioning(tx, dto.businessId, at, changes.some((c) => c.price !== undefined));
-      if (dto.dryRun) return { summary, rows: results, applied: 0, ...(draft ? { priceDraft: true } : {}) };
+      if (dto.dryRun) {
+        const recent = await recentIncreases(tx, { accountId: access.accountId, businessId: dto.businessId }, changes.filter((c) => c.price !== undefined).map((c) => c.item.id), branchChanges.filter((c) => typeof c.price === 'number').map((c) => ({ itemId: c.item.id, branchId: c.branchId })), now);
+        return { summary, rows: results, applied: 0, ...(draft ? { priceDraft: true } : {}), recentDays: RECENT_DAYS, recentIncreases: recent };
+      }
       const a = await this.actor(tx, access, dto.businessId);
       const reason = dto.priceReason?.trim() || 'Excel ile fiyat';
       const scope = { accountId: access.accountId, businessId: dto.businessId };
@@ -468,7 +480,7 @@ export class PosCatalogToolsService {
       const branchApplied = branchChanges.length;
       if (branchApplied) {
         const fresh = await pricedItems(tx, scope, branchChanges.map((c) => c.item.id));
-        await applyBranchPrices(
+        const done = await applyBranchPrices(
           tx,
           access,
           dto.businessId,
@@ -479,6 +491,28 @@ export class PosCatalogToolsService {
           })),
           a.changedByName ?? (await actorName(tx, access)),
         );
+        // Geri alma kaydı: gerçekten yazılan alanlar (taslağa giden fiyat yazılmamıştır).
+        const entryOf = new Map(entries.map((e) => [e.itemId, e]));
+        const oldOf = new Map<string, { price: number | null; available: boolean }>([...fresh.values()].flatMap((i) => i.prices.map((p) => [`${i.id}:${p.branchId}`, { price: p.price, available: p.available }] as const)));
+        branchChanges.forEach(({ item, branchId }, i) => {
+          const key = `${item.id}:${branchId}`;
+          const old = oldOf.get(key) ?? { price: null, available: true };
+          const { price, available } = done[i];
+          if (price === old.price && available === old.available) return;
+          oldOf.set(key, { price, available });
+          let entry = entryOf.get(item.id);
+          if (!entry) {
+            const now = current(fresh, item.id);
+            entry = { itemId: item.id, name: now.name, price: now.price, taxRateBp: now.taxRateBp };
+            entryOf.set(item.id, entry);
+            entries.push(entry);
+          }
+          (entry.branches ??= []).push({
+            branchId,
+            ...(price !== old.price ? { price: { from: old.price, to: price } } : {}),
+            ...(available !== old.available ? { available: { from: old.available, to: available } } : {}),
+          });
+        });
         this.events?.publish([...new Set(branchChanges.map((c) => c.branchId))], { type: 'menu' });
       }
       // D1b: geri alınabilmesi için önceki hâl saklanır.

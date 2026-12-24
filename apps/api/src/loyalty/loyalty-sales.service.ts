@@ -1,10 +1,12 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 
 import { Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
 import { registerSalesHook } from '../sales/sales-hooks';
 import { applyTx, reverseTx } from './loyalty.service';
 import { earnFor, ProgramType, qualifies } from './loyalty';
+import { saleEligible, scopeAt } from './loyalty-scope';
 
 const SALE_ACTOR = 'Kasa (satış)';
 const CHUNK = 500;
@@ -41,8 +43,12 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
       const programOf = new Map(programs.map((p) => [p.businessId, p]));
       const sales = await tx.sale.findMany({
         where: { id: { in: ids } },
-        select: { id: true, businessId: true, branchId: true, type: true, status: true, total: true, customerRef: true, soldAt: true },
+        select: { id: true, businessId: true, branchId: true, type: true, status: true, total: true, customerRef: true, soldAt: true, openedAt: true, externalId: true, source: { select: { kind: true } } },
       });
+      // Kapanmış adisyonun kazanımı kapanıştaki kuralla donar; satış yeniden yazılınca bugünkü oranla değişmez.
+      const ticketIds = sales.filter((s) => s.source.kind === 'POS' && s.type === 'SALE' && s.customerRef && isUUID(s.externalId)).map((s) => s.externalId);
+      const tickets = ticketIds.length ? await tx.posTicket.findMany({ where: { id: { in: ticketIds }, status: 'PAID' }, select: { id: true, loyaltySnapshot: true } }) : [];
+      const frozenOf = new Map(tickets.map((t) => [t.id, t.loyaltySnapshot as { mode: string; memberId: string; points: number } | null]));
       const phoneRefs = sales.filter((s) => s.customerRef?.startsWith('p:')).map((s) => (s.customerRef as string).slice(2));
       const codeRefs = sales.filter((s) => s.customerRef?.startsWith('c:')).map((s) => (s.customerRef as string).slice(2));
       const members = phoneRefs.length || codeRefs.length
@@ -60,7 +66,14 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
         const program = programOf.get(s.businessId);
         const member = s.status === 'COMPLETED' && s.type === 'SALE' && program ? memberOf(s.businessId, s.customerRef) : undefined;
         const rules = program ? { ...program, type: program.type as ProgramType } : null;
-        const wanted = member && rules && qualifies(rules, s.total) ? { member, points: earnFor(rules, s.total) } : null;
+        let wanted = member && rules && qualifies(rules, s.total) ? { member, points: earnFor(rules, s.total) } : null;
+        const frozen = frozenOf.get(s.externalId);
+        if (wanted && frozen && ['PRODUCT', 'SCOPED'].includes(frozen.mode) && frozen.memberId === wanted.member.id) wanted = { ...wanted, points: frozen.points };
+        else if (wanted && rules && rules.type !== 'DISCOUNT' && s.source.kind !== 'POS') {
+          // Satış ekranının adisyonu kendi kalemleriyle hesaplanır (`settleProductEarn`); burada yalnız başka kasanın fişi.
+          const { earn } = await scopeAt(tx, s.businessId, s.openedAt ?? s.soldAt);
+          if (earn) wanted = { ...wanted, points: earnFor(rules, await saleEligible(tx, s, earn)) };
+        }
         const cur = existingOf.get(s.id);
         if (cur && wanted && cur.memberId === wanted.member.id && cur.points === wanted.points && cur.amount === s.total) continue;
         if (cur) await reverseTx(tx, cur);

@@ -19,6 +19,7 @@ import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { lineTotal } from './money';
 import { HHMM, PatchPromotionDto, PromotionDto, PromotionOrderDto, SimulatePromotionDto } from './ops.dto';
+import { lockTypes } from './delivery/customer-types';
 import type { StaffCtx } from './pos-auth.service';
 import { priceTicket } from './pricing';
 import { CouponReason, manualChoices, promoDefOf } from './promo-ops';
@@ -89,6 +90,7 @@ export function promoData(dto: PromotionDto, timezone: string) {
     orderTypes: dto.orderTypes ?? [],
     branchIds: dto.branchIds ?? [],
     requireCustomer: dto.requireCustomer ?? false,
+    customerTypeIds: [...new Set(dto.customerTypeIds ?? [])],
     startsAt: range.startsAt,
     endsAt: range.endsAt,
     // Haftalık program doluysa gün ve günlük saat yerine geçer (boşaltılır).
@@ -125,6 +127,9 @@ export async function checkPromoScope(tx: Tx, businessId: string, dto: Promotion
   const items = [...new Set([...(dto.itemIds ?? []), ...(dto.triggerItemIds ?? []), ...sides.flatMap((side) => side.itemIds ?? [])])];
   const categories = [...new Set([...(dto.categoryIds ?? []), ...(dto.triggerCategoryIds ?? []), ...sides.flatMap((side) => side.categoryIds ?? [])])];
   const branches = [...new Set(dto.branchIds ?? [])];
+  const types = [...new Set(dto.customerTypeIds ?? [])];
+  if (types.length) await lockTypes(tx, businessId);
+  if (types.length && await tx.posCustomerType.count({ where: { businessId, archivedAt: null, id: { in: types } } }) !== types.length) throw invalid(tmsg('Kampanyadaki müşteri türü bu işletmede bulunamadı.'));
   if (items.length && await tx.posMenuItem.count({ where: { businessId, id: { in: items } } }) !== items.length) throw invalid(tmsg('Kampanyadaki ürün bu işletmede bulunamadı.'));
   if (categories.length && await tx.posMenuCategory.count({ where: { businessId, id: { in: categories } } }) !== categories.length) throw invalid(tmsg('Kampanyadaki kategori bu işletmede bulunamadı.'));
   if (branches.length && await tx.branch.count({ where: { businessId, id: { in: branches } } }) !== branches.length) throw invalid(tmsg('Kampanyadaki şube bu işletmede bulunamadı.'));
@@ -420,7 +425,7 @@ export class PosPromoService {
       const branchId = dto.branchId ?? '';
       const evalDefs = defs.map((d) => ({ ...d, createdAt: null, ...(!dto.branchId && { branchIds: [] }) }));
       const promoLines: PromoLine[] = lines.map((l) => ({ id: l.key, menuItemId: l.item.id, categoryId: l.categoryId, quantity: l.quantity, unitGross: l.unitPrice, gross: l.gross, at: l.at, excluded: l.excluded }));
-      const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer, selectedIds: [...selected], usage, explainAll: true });
+      const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer || !!dto.customerTypeId, customerTypeId: dto.customerTypeId, selectedIds: [...selected], usage, explainAll: true });
       const pricing = priceTicket(
         lines.map((l) => ({ id: l.key, parentLineId: null, unitPrice: l.unitPrice, quantity: l.quantity, taxRateBp: l.item.taxRateBp, promoAmount: res.lines.get(l.key)?.amount ?? 0 })),
         { promoAmount: res.ticket.amount },

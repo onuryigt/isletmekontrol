@@ -28,6 +28,8 @@ import {
   EVENT_LABEL,
   KARDO_RULE_KEYS,
   keysFromRules,
+  LABEL_MM,
+  LABEL_ORIENTATIONS,
   normalizePrintSettings,
   normalizeRules,
   PRESET_INFO,
@@ -99,6 +101,8 @@ export class PosPrintSettingsService {
       channels: PRINT_CHANNELS.map((c) => ({ key: c, label: CHANNEL_LABEL[c] })),
       targets: Object.entries(TARGET_LABEL).map(([key, label]) => ({ key, label })),
       presets: PRINT_PRESETS.map((p) => ({ key: p, label: PRESET_INFO[p].label, description: PRESET_INFO[p].description })),
+      /** Yetenek bayrağı: serbest etiket ölçüsü ve yön kabul edilir. */
+      labelLimits: { ...LABEL_MM, orientations: LABEL_ORIENTATIONS },
       updatedByName: row?.updatedByName ?? null,
       updatedAt: row?.updatedAt ?? null,
       warnings,

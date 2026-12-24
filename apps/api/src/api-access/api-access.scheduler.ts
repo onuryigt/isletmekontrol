@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../db/prisma.service';
 import { API_LOG_RETENTION_DAYS } from './api-access.service';
+import { WRITE_REQUEST_RETENTION_DAYS } from './catalog-write.service';
+import { WEBHOOK_RETENTION_DAYS } from './webhooks.service';
 
 /**
  * İstek kaydı ve kasa olay günlüğü satırları 90 gün tutulur; günlük sayaçlar
@@ -18,12 +20,32 @@ export class ApiAccessScheduler implements OnApplicationBootstrap, OnApplication
   onApplicationBootstrap() {
     const hours = Number(process.env.API_LOG_PRUNE_HOURS ?? 0);
     if (!Number.isFinite(hours) || hours <= 0) return;
-    this.timer = setInterval(() => void this.prune(), hours * 3_600_000);
+    this.timer = setInterval(() => void this.prune().then(() => this.pruneWebhooks()).then(() => this.pruneWriteRequests()), hours * 3_600_000);
     this.timer.unref();
   }
 
   onApplicationShutdown() {
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Dış sisteme giden olayların içeriği 30 gün tutulur; büyük birikim parça parça silinir. */
+  pruneWebhooks(now = new Date()) {
+    return this.pruneParts('Eski bildirim kayıtları', new Date(now.getTime() - WEBHOOK_RETENTION_DAYS * 86_400_000), (before) => Prisma.sql`SELECT webhook_deliveries_prune(${before}::timestamp) AS n`);
+  }
+
+  /** `Idempotency-Key` ile gelen yazma isteklerinin yanıtları 30 gün tutulur. */
+  pruneWriteRequests(now = new Date()) {
+    return this.pruneParts('Eski yazma istekleri', new Date(now.getTime() - WRITE_REQUEST_RETENTION_DAYS * 86_400_000), (before) => Prisma.sql`SELECT api_write_requests_prune(${before}::timestamp) AS n`);
+  }
+
+  private async pruneParts(what: string, before: Date, sql: (before: Date) => Prisma.Sql) {
+    let total = 0;
+    try {
+      for (let n = -1; n !== 0; total += n) n = Number((await this.db.run({}, (tx) => tx.$queryRaw<{ n: number }[]>(sql(before))))[0]?.n ?? 0);
+    } catch (e) {
+      this.logger.error(`${what} silinemedi: ${(e as Error).message}`);
+    }
+    return total;
   }
 
   async prune(now = new Date()) {
