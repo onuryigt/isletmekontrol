@@ -1,6 +1,6 @@
 /**
  * Kasa raporunun ürün ve kurye bölümü başlıkları. Fiş yazıcısı CP857 tablosuyla
- * basar: Rusça, Lehçe, Rumence ve Sırpça harfleri bu tabloda yoktur, bu dillerde
+ * basar: Rusça, Lehçe, Rumence, Sırpça ve Arapça harfleri bu tabloda yoktur, bu dillerde
  * İngilizce basılır. Ürün, kategori ve kişi adları çevrilmez.
  */
 const tr = {
@@ -168,7 +168,89 @@ const uz: ReportWords = {
   mixedNote: "Bir nechta valyuta bor, summalar qo'shilmaydi.",
 };
 
-const WORDS = { tr, en, nl, uz };
+const de: ReportWords = {
+  report: 'Verkaufsbericht',
+  products: 'Artikelverkäufe',
+  couriers: 'Kurierübersicht',
+  noProducts: 'Keine Artikelverkäufe in diesem Zeitraum.',
+  noCouriers: 'Keine Lieferungen in diesem Zeitraum.',
+  treat: 'Aufs Haus',
+  returned: 'Erstattung',
+  night: 'Nächte',
+  pieces: 'Stk.',
+  total: 'Summe',
+  wholeList: 'Gesamte Liste',
+  items: 'Artikelverkäufe',
+  service: 'Servicegebühr',
+  nonRevenue: 'Nicht im Umsatz',
+  revenue: 'Umsatz',
+  difference: 'Differenz',
+  delivered: 'Lieferungen',
+  cash: 'Bar',
+  card: 'Karte',
+  online: 'Online',
+  failed: 'Nicht zugestellt',
+  active: 'Unterwegs',
+  average: 'Durchschnittszeit',
+  minutes: 'Min.',
+  cashOnHand: 'Bargeld beim Kurier',
+  cashHandedOver: 'Übergebenes Bargeld',
+  cashNote: 'Bargeld beim Kurier ist der Betrag zum Zeitpunkt des Berichts.',
+  platform: 'Plattformkurier',
+  unassigned: 'Kein Kurier gewählt',
+  shift: 'Schicht',
+  branch: 'Ganze Filiale',
+  staff: 'Mitarbeiter',
+  terminal: 'Terminal',
+  area: 'Bereich',
+  category: 'Kategorie',
+  printed: 'Gedruckt',
+  sharedNote: 'Ein von mehreren Personen kassierter Beleg steht vollständig in jeder Liste.',
+  mixedNote: 'Mehrere Währungen: Beträge werden nicht addiert.',
+};
+
+const fr: ReportWords = {
+  report: 'Rapport des ventes',
+  products: 'Ventes par produit',
+  couriers: 'Résumé des livreurs',
+  noProducts: 'Aucune vente de produit sur cette période.',
+  noCouriers: 'Aucune livraison sur cette période.',
+  treat: 'Offert',
+  returned: 'Remboursement',
+  night: 'nuits',
+  pieces: 'pcs',
+  total: 'Total',
+  wholeList: 'Liste complète',
+  items: 'Ventes de produits',
+  service: 'Frais de service',
+  nonRevenue: "Hors chiffre d'affaires",
+  revenue: "Chiffre d'affaires",
+  difference: 'Écart',
+  delivered: 'Livraisons',
+  cash: 'Espèces',
+  card: 'Carte',
+  online: 'En ligne',
+  failed: 'Non livré',
+  active: 'En route',
+  average: 'Temps moyen',
+  minutes: 'min',
+  cashOnHand: 'Espèces chez le livreur',
+  cashHandedOver: 'Espèces remises',
+  cashNote: 'Les espèces chez le livreur sont le montant au moment du rapport.',
+  platform: 'Livreur de la plateforme',
+  unassigned: 'Aucun livreur choisi',
+  shift: 'Service',
+  branch: "Tout l'établissement",
+  staff: 'Personnel',
+  terminal: 'Terminal',
+  area: 'Salle',
+  category: 'Catégorie',
+  printed: 'Imprimé',
+  sharedNote: 'Un ticket encaissé par plusieurs personnes figure en entier dans chaque liste.',
+  mixedNote: 'Plusieurs devises : les montants ne sont pas additionnés.',
+};
+
+const WORDS = { tr, en, nl, uz, de, fr };
 
 /** Fişte gerçekten kullanılan dil. */
 export function reportLanguage(language?: string | null): keyof typeof WORDS {

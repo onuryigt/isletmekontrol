@@ -147,4 +147,24 @@ describe('Excel ile ürün içe aktarma: satır denetimi', () => {
     const plan = planImport([{ row: 2, category: 'Soğuk', name: 'Frappe', price: '80' }], ctx({ categories: cats }));
     expect(plan.rows[0].message).toMatch(/birden çok alt kategori var/);
   });
+
+  it('çevrilmiş ad ve açıklamayı ürüne taşır; bilinmeyen dil ve uzun ad yalnız o satırı düşürür', () => {
+    const row = (n: number, name: string, extra: object) => ({ row: n, category: 'Kahveler', name, price: 40, ...extra });
+    const plan = planImport([
+      row(2, 'Mocha', { nameI18n: { de: ' Mokka ', fr: '', ar: 'موكا' }, descriptionI18n: { de: 'Mit Kakao' } }),
+      row(3, 'Cortado', { nameI18n: { xx: 'y' } }),
+      row(4, 'Ristretto', { nameI18n: { de: 'x'.repeat(121) } }),
+      row(5, 'Lungo', { descriptionI18n: { fr: 'x'.repeat(1001) } }),
+      row(6, 'Espresso', {}),
+    ], ctx());
+    expect(plan.items.map((i) => [i.name, i.nameI18n, i.descriptionI18n])).toEqual([
+      ['Mocha', { de: 'Mokka', ar: 'موكا' }, { de: 'Mit Kakao' }],
+      ['Espresso', null, null],
+    ]);
+    expect(plan.rows.filter((r) => r.status === 'error').map((r) => [r.row, r.message])).toEqual([
+      [3, 'Desteklenmeyen dil: xx'],
+      [4, 'Diğer dildeki ürün adı en çok 120 karakter olabilir (de).'],
+      [5, 'Diğer dildeki açıklama en çok 1000 karakter olabilir (fr).'],
+    ]);
+  });
 });

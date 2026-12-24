@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -54,8 +54,10 @@ export async function terminalSettings(tx: Tx, terminalId: string) {
     roleLabel: ROLE_LABEL[role],
     profile: profile ? { id: profile.id, name: profile.name } : null,
     bridge: t.bridge && !t.bridge.revokedAt ? { id: t.bridge.id, name: t.bridge.name } : null,
-    settings: values,
+    settings: { ...values, languages: legacyLanguages(values.languages) },
     source,
+    /** Kasanın bütün dilleri (ilki varsayılan). `settings.languages` eski ekranın bildikleriyle sınırlıdır. */
+    languages: values.languages,
     /** POS-10a: çevrimdışı satış (işletme düzeyi). */
     offline: readOffline(business?.offline),
   };
@@ -114,6 +116,8 @@ export class PosProfilesService {
         offline: readOffline(row?.offline),
         offlineDefaults: DEFAULT_OFFLINE,
         keys: SETTING_KEYS,
+        /** Seçilebilen kasa dilleri. */
+        languages: POS_LANGUAGES,
         updatedByName: row?.updatedByName ?? null,
         updatedAt: row?.updatedAt ?? null,
         roles: Object.entries(ROLE_LABEL).map(([key, label]) => ({ key, label })),
