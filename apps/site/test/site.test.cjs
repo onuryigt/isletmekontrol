@@ -47,8 +47,8 @@ const SOZ = /data-f=|billing\/plans|fiyat\.js|monthlyPerBranch|\+ KDV|bedava|[Kk
 /* Aynı sayının örnek satış ve üretim rakamı olarak geçtiği yerler. */
 const ORNEK = { gelistirici: ['190', '190'], 'menu-ve-kampanya': ['240'], 'pastane-firin': ['240', '240'] };
 const fiyatlar = kok => yayimlanan(kok).flatMap(([f, m]) => {
-  const a = f.match(/^(?:acik|kapali)\/(.+)\.html$/)?.[1], l = SOZ.test(m) && !f.startsWith('kasa/') ? [`${f}: ${m.match(SOZ)[0]}`] : [];
-  if (/\.(css|svg|caddy)$/.test(f) || f.startsWith('kasa/')) return l; // örnek kasadaki tutarlar ürün fiyatıdır
+  const a = f.match(/^(?:acik|kapali)\/(.+)\.html$/)?.[1], l = SOZ.test(m) ? [`${f}: ${m.match(SOZ)[0]}`] : [];
+  if (/\.(css|svg|caddy)$/.test(f)) return l;
   const s = (a ? gorunen(m) : m).match(SAYI) || []; for (const x of ORNEK[a] || []) if (s.includes(x)) s.splice(s.indexOf(x), 1);
   return l.concat(s.map(x => `${f}: ${x}`));
 });
@@ -76,7 +76,7 @@ test('fiyatGoster true olunca fiyatlı site ve hesaplayıcı geri gelir', async 
 
 test('yayımlanan sayfalarda boş yer, avukat notu ve taslak sözleşme yoktur', async () => {
   for (const [f, m] of yayimlanan(t + '/site')) if (/^(acik|kapali)\/.*\.html$/.test(f)) {
-    assert.doesNotMatch(m, /AVUKAT|TASLAK|-taslak|<!--\/?(?:fiyat|kayit|metin)|\{\{/, f); assert.doesNotMatch(gorunen(m.replace(/<(pre|code)\b[\s\S]*?<\/\1>|<section id="fotograflar">[\s\S]*?<\/section>/g, '')), /\[/, f); // kod örnekleri ve fotoğrafların özgün adları dışında
+    assert.doesNotMatch(m, /AVUKAT|TASLAK|-taslak|<!--\/?(?:fiyat|kayit|metin|magaza)|\{\{/, f); assert.doesNotMatch(gorunen(m.replace(/<(pre|code)\b[\s\S]*?<\/\1>|<section id="fotograflar">[\s\S]*?<\/section>/g, '')), /\[/, f); // kod örnekleri ve fotoğrafların özgün adları dışında
   }
   for (const s of [yeni, kapali]) for (const a of ['/kullanim-kosullari', '/kvkk']) {
     const { m } = await s.al(a); assert.match(m, /şirketi kuruluş aşamasında/); assert.match(m, /Gerçek müşteri bilgisi girilmez/); assert.match(m, /<section><h2>İletişim<\/h2><p><a href="mailto:destek@roofpos\.com">/); assert.doesNotMatch(m, /<h2>\d+\. /);
@@ -90,8 +90,86 @@ test('KVKK sayfasında yazdığı gibi sitede form gönderimi, çerez ve ölçü
   for (const [f, m] of yayimlanan(t + '/site')) {
     assert.doesNotMatch(m, /document\.cookie|sendBeacon|XMLHttpRequest|\bfetch\(|WebSocket|<form[^>]*\b(?:action|method)=/, f);
   }
-  for (const u of ['/', '/kvkk', '/kasa/index.html']) assert.equal((await kapali.al(u)).b['set-cookie'], undefined, u);
+  // Tarayıcıda saklanan tek şey görünüm seçimidir ve sayfa bunu söyler.
+  for (const [f, m] of yayimlanan(t + '/site')) if (/\.(html|js)$/.test(f) && !f.endsWith('/tema.js')) assert.doesNotMatch(m, /localStorage|sessionStorage|indexedDB/, f);
+  for (const s of [yeni, kapali]) assert.match((await s.al('/kvkk')).m, /Açık ya da Koyu görünümü seçerseniz bu tercih yalnız tarayıcınızda saklanır, bize gönderilmez\. Sistem’i seçince silinir\./);
+  for (const u of ['/', '/kvkk', '/cihazlar']) assert.equal((await kapali.al(u)).b['set-cookie'], undefined, u);
   assert.match(oku('deploy/Caddyfile'), /\tlog \{\n\t\toutput stdout/); // "teknik kayıt tutulur" cümlesinin dayanağı
+});
+
+/* Telefon uygulaması mağazalardan gelir; siteyi telefonun ekranına ekleme diye bir yol anlatılmaz. */
+const KISAYOL = /k[ıi]sayol|ana ekran(?:a|ına|ınıza)?\s+ekle|ana ekranına|uygulama gibi (?:gir|aç|kullan|tek dok)|add to home|mağazada[^.]{0,30}uygulama[^.]{0,20}yok|mağazadan[^.]{0,40}(?:gerekmez|indirmez|indirilmez)|(?:indirmeniz|indirmek)[^.]{0,20}gerek(?:mez|miyor)/i;
+test('kısayol ekleme anlatılmaz; mağazalar yayımlanınca diye söylenir, uydurma indirme bağlantısı yoktur', async () => {
+  for (const y of ['Telefona kısayol eklemek', 'Ana Ekrana Ekle’yi seçin', 'isterse ana ekranına ekler', 'Safari’den açılır, ana ekrana eklenir', 'Hayır, mağazada uygulama yok', 'Mağazadan uygulama indirmez', 'mağazadan indirmeniz gerekmez']) assert.match(y, KISAYOL, y);
+  for (const [f, m] of yayimlanan(t + '/site')) if (/\.(html|js)$/.test(f)) { assert.doesNotMatch(m, KISAYOL, `${f}: ${m.match(KISAYOL)?.[0]}`); assert.doesNotMatch(m, /apps\.apple\.com|play\.google\.com/, f); }
+  for (const a of ['/', '/cihazlar', '/sorular']) for (const s of [yeni, kapali]) { const { m } = await s.al(a); assert.match(m, /App Store/, a); assert.match(m, /Google Play/, a); assert.match(m, /yayımlanınca|Henüz yayımlanmadılar/, a); }
+});
+
+/* Programın yerine geçen çizim: sitede yalnız çalışan programdan alınmış görüntü durur. */
+test('taklit kasa, pencerede açılan örnek ve HTML ile çizilmiş ekran yoktur; eski adresleri sayfasına gider', async () => {
+  for (const [f, m] of yayimlanan(t + '/site')) { assert.ok(!f.startsWith('kasa/'), f); if (/\.(html|js|css)$/.test(f)) assert.doesNotMatch(m, /<(?:iframe|dialog|canvas)\b|data-ornek|[öÖ]rnek (?:kasa|panel|masalar|mutfak ekran)|(?:href|src)="\/?kasa\/|class="(?:fis|pano|gor|liste|yazisma|dosya)"|role="img"/, f); }
+  assert.ok(!fs.existsSync(__dirname + '/../dosya/kasa/index.html'));
+  for (const s of [yeni, kapali]) for (const [u, y] of [['/kasa', 'satis-ekrani'], ['/kasa/', 'satis-ekrani'], ['/kasa/index.html?ilk=masalar&ad=kasa', 'satis-ekrani'], ['/kasa/mutfak.html?ad=kasa', 'mutfak-ekrani'], ['/kasa/panel.html', 'raporlar'], ['/kasa/gun-sonu.html?ad=kasa', 'odeme-gun-sonu'], ['/kasa/foto/ayran.webp', 'satis-ekrani']]) {
+    const r = await s.al(u); assert.deepEqual([r.kod, r.b.location], [302, '/' + y], u); assert.equal((await s.al('/' + y)).kod, 200, y);
+  }
+  // Örneğin yerinde duran bağlantı destek adresine yazdırır.
+  for (const s of [yeni, kapali]) for (const a of ['', 'satis-ekrani', 'kafe', 'raporlar']) assert.match((await s.al('/' + a)).m, /<a class="bag" href="mailto:destek@roofpos\.com\?subject=Roof%20POS%20canl%C4%B1%20g%C3%B6sterim">Canlı göstermemizi isteyin<\/a>/, a);
+});
+
+test('iki mağaza adresi yazılınca indirme düğmeleri ve metin kendiliğinden gelir', async () => {
+  const A = 'https://apps.apple.com/tr/app/ornek/id1', G = 'https://play.google.com/store/apps/details?id=com.ornek&hl=tr', f = kur({ magaza: [A, G] });
+  try {
+    for (const hal of ['acik', 'kapali']) for (const a of ['index', 'cihazlar']) {
+      const m = fs.readFileSync(`${f}/site/${hal}/${a}.html`, 'utf8');
+      assert.ok(m.includes(`href="${A}">App Store’dan indirin</a>`) && m.includes(`href="${G.replace('&', '&amp;')}">Google Play’den indirin</a>`), a); assert.doesNotMatch(m, /yayımlanınca buradan|Henüz yayımlanmadılar/, a);
+    }
+    for (const a of ['sorular', 'ozellikler']) assert.doesNotMatch(fs.readFileSync(`${f}/site/acik/${a}.html`, 'utf8'), /(?:H|h)enüz yayımlanmadı(?:lar)?[.<]/, a);
+  } finally { fs.rmSync(f, { recursive: true }); }
+  for (const [adresler, ne] of [[[A, ''], /magaza\.googlePlay boş/], [['', G], /magaza\.appStore boş/], [['https://ornek.com/uygulama', G], /mağaza adresi değil/]]) assert.throws(() => kur({ magaza: adresler }), e => ne.test(String(e.stderr)));
+});
+
+const STIL = fs.readFileSync(__dirname + '/../dosya/stil.css', 'utf8');
+const tanim = s => Object.fromEntries([...s.matchAll(/(--[\w-]+|color-scheme):([^;}]+)/g)].map(x => [x[1], x[2]]));
+test('karanlık mod: her sayfada stilden önce çalışır, seçim menüdedir, betiksiz de sistem ayarına uyar', async () => {
+  for (const s of [yeni, kapali]) for (const a of ['', ...sayfalar, 'olmayan']) {
+    const { m, b } = await s.al('/' + a), bas = m.slice(0, m.indexOf('</head>'));
+    assert.match(b['content-security-policy'], /script-src 'self';/, a); assert.ok(bas.indexOf('/tema.js"></script>') > 0 && bas.indexOf('/tema.js"></script>') < bas.indexOf('rel="stylesheet"'), a); assert.ok(bas.lastIndexOf('name="theme-color"') < bas.indexOf('/tema.js'), a);
+    assert.deepEqual([...bas.matchAll(/name="theme-color" content="(#\w+)" media="\(prefers-color-scheme:(\w+)\)"/g)].map(x => x.slice(1)), [['#ffffff', 'light'], ['#10191d', 'dark']], a); assert.match(bas, /<meta name="color-scheme" content="light dark">/);
+    for (const [ad, ...once] of [['gorunum-ust', 'class="hesap-bag"'], ['gorunum-menu', 'id="menu"']]) { const i = m.indexOf(`name="${ad}"`); assert.ok(i > m.indexOf(once[0]), a); assert.deepEqual([...m.matchAll(new RegExp(`name="${ad}" value="(\\w+)" data-gorunum( checked)?>([^<]+)<`, 'g'))].map(x => x.slice(1)), [['sistem', ' checked', 'Sistem'], ['acik', undefined, 'Açık'], ['koyu', undefined, 'Koyu']]); }
+    assert.equal([...m.matchAll(/class="gorunum[^"]*" hidden/g)].length, 2, a); // betik açar
+  }
+});
+
+test('koyu renkler: iki tanım aynı, sayfa stillerinde renk kodu yok, karşıtlık yeterli', () => {
+  const acik = tanim(STIL.match(/:root\{color-scheme:light[^}]*\}/)[0]), sistem = tanim(STIL.match(/@media screen and \(prefers-color-scheme:dark\)\{:root:not\(\[data-tema=acik\]\)\{([^}]*)\}/)[1]), secim = tanim(STIL.match(/@media screen\{:root\[data-tema=koyu\]\{([^}]*)\}/)[1]);
+  for (const r of [acik, sistem]) for (const [k, v] of Object.entries(r)) if (k !== 'color-scheme') assert.match(v, /^#([0-9a-f]{3}|[0-9a-f]{6})$/, k);
+  assert.deepEqual(sistem, secim); assert.deepEqual(Object.keys(sistem).sort(), Object.keys(acik).sort()); assert.equal(sistem['color-scheme'], 'dark');
+  // Renk yalnız tanımlarda yazılır. Dışında kalanlar iki görünümde de değişmeyen koyu şerit, fotoğraf üstü yazı ve sarı düğmedir.
+  for (const f of ['dosya/stil.css', ...fs.readdirSync(__dirname + '/../kaynak').filter(f => f.endsWith('.css')).map(f => 'kaynak/' + f)]) for (const l of fs.readFileSync(`${__dirname}/../${f}`, 'utf8').split('\n')) {
+    if (/^(:root|@media\(prefers-color-scheme|@media screen( and \(prefers-color-scheme:dark\))?\{:root)/.test(l)) continue; const k = l.replace(/url\("[^"]*"\)/g, '');
+    for (const [r] of k.matchAll(/#[0-9a-f]{3,8}\b|\brgba?\([^)]*\)/gi)) assert.ok((/^#fff$/.test(r) && /color:#fff/.test(k) && !/background:#fff/.test(k)) || ['#f5b51f', '#120e0c'].includes(r), `${f}: ${r}`);
+    if (/background:var\(--safran\)/.test(k)) assert.doesNotMatch(k, /background:var\(--safran\)[^}]*;color:var\(--ink\)/, f);
+  }
+  const isik = h => { const [r, g, b] = (h.length === 4 ? h.replace(/\w/g, '$&$&') : h).match(/\w\w/g).map(x => { x = parseInt(x, 16) / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const oran = (a, b) => { const [x, y] = [isik(a), isik(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const [ad, r] of [['açık', acik], ['koyu', sistem]]) {
+    for (const z of ['--zemin', '--tas', '--kutu']) for (const y of ['--ink', '--ikinci']) assert.ok(oran(r[y], r[z]) >= 4.5, `${ad} ${y} ${z}`);
+    for (const z of ['--zemin', '--kutu']) for (const y of ['--kenarlik', '--kirmizi']) assert.ok(oran(r[y], r[z]) >= 3, `${ad} ${y} ${z}`);
+    for (const [c, z] of [['--cizgi', '--zemin'], ['--cizgi-tas', '--tas']]) assert.ok(oran(r[c], r[z]) > 1.2 && oran(r[c], r[z]) < 3, `${ad} ${c} ${z}`); // çizgi görünür ama öne çıkmaz
+  }
+  assert.ok(oran('#16262c', '#ffc233') >= 4.5);
+});
+
+/* İki sürümü olan ekran: deponun kopyasına bir koyu dosya konarak denenir. */
+test('koyu sürümü olan ekran iki görünümde ayrı resim verir, olmayan tek kalır', () => {
+  const f = kur({ dosya: (k, kopya) => { for (const w of [1000, 2000]) kopya(`${k}/ekran/masalar-kesit-${w}.webp`, `${k}/ekran/masalar-kesit-koyu-${w}.webp`); kopya(`${k}/ekran/tel-masalar-780.webp`, `${k}/ekran/tel-masalar-koyu-780.webp`); } });
+  try {
+    const m = fs.readFileSync(f + '/site/acik/satis-ekrani.html', 'utf8'), g = fs.readFileSync(f + '/site/acik/garson-telefonu.html', 'utf8');
+    assert.match(m, /<picture class="acikta">(?:(?!<\/picture>).)*masalar-kesit-1000\.webp(?:(?!<\/picture>).)*loading="lazy"(?:(?!<\/picture>).)*<\/picture><picture class="koyuda">(?:(?!<\/picture>).)*masalar-kesit-koyu-1000\.webp(?:(?!<\/picture>).)*loading="lazy"/);
+    assert.match(g, /<img class="ekran telefon acikta" src="[^"]*tel-masalar-780\.webp"[^>]*loading="lazy"[^>]*><img class="ekran telefon koyuda" src="[^"]*tel-masalar-koyu-780\.webp"[^>]*loading="lazy"/);
+    assert.match(m, /<img class="ekran" src="[^"]*\/satis-1000\.webp"|<img class="ekran koyuda" src="[^"]*satis-koyu/);
+  } finally { fs.rmSync(f, { recursive: true }); }
+  assert.match(STIL, /:root\[data-tema=acik\] \.koyuda,:root\[data-tema=koyu\] \.acikta\{display:none!important\}/);
 });
 
 test('yasal metindeki boşluklar dolunca sözleşme kendiliğinden geri gelir', async () => {
@@ -138,7 +216,7 @@ test('eski adresler ve .html adresleri yeni sayfaya gider', async () => {
   for (const [e, y] of Object.entries(S.eski)) {
     for (const u of [e, e + '/']) { const r = await yeni.al(u); assert.deepEqual([r.kod, r.b.location], [302, y], u); }
     assert.equal((await yeni.al(y.split('#')[0])).kod, 200, y);
-    if (!y.includes('?')) assert.equal((await yeni.al(e + '?utm_source=a&b=1')).b.location, y.replace(/(#.*)?$/, '?utm_source=a&b=1$1'));
+    assert.equal((await yeni.al(e + '?utm_source=a&b=1')).b.location, y.replace(/(#.*)?$/, '?utm_source=a&b=1$1'));
   }
   for (const a of sayfalar) for (const u of [`/${a}.html`, `/${a}/`]) { const r = await yeni.al(u); assert.deepEqual([r.kod, r.b.location], [302, '/' + a], u); }
   for (const u of ['/kafe.html', '/kafe/']) assert.equal((await yeni.al(u + '?utm_source=a&b=1')).b.location, '/kafe?utm_source=a&b=1', u);
@@ -168,14 +246,13 @@ test('olmayan sayfa 404 verir', async () => {
 test('bütün bağlantı, resim ve betikler sunucuda vardır', async () => {
   const sunulan = new Map(), bakilan = new Set();
   for (const s of [yeni, kapali]) {
-    const kuyruk = ['/', ...sayfalar.map(a => '/' + a), '/kasa/index.html', '/kasa/mutfak.html', '/kasa/panel.html', '/kasa/gun-sonu.html'].map(u => ['', u]); bakilan.clear();
+    const kuyruk = ['/', ...sayfalar.map(a => '/' + a)].map(u => ['', u]); bakilan.clear();
     while (kuyruk.length) {
       const [kim, u] = kuyruk.pop(), [y, capa] = u.replace(/&amp;/g, '&').split('#');
       if (!bakilan.has(y)) {
         bakilan.add(y); const r = await s.al(y); sunulan.set(y, r); assert.equal(r.kod, 200, `${kim} → ${y}`);
         const taban = new URL(y, 'http://roofpos.com'), ekle = l => l.forEach(x => { const v = new URL(x.replace(/&amp;/g, '&'), taban); if (v.host === 'roofpos.com' && /^http/.test(v.protocol)) kuyruk.push([y, v.pathname + v.search + v.hash]); });
         if (/html/.test(r.b['content-type'])) ekle([...r.m.matchAll(/\b(?:href|src)="([^"]+)"/g)].map(x => x[1]).concat([...r.m.matchAll(/srcset="([^"]+)"/g)].flatMap(x => x[1].split(', ').map(p => p.split(' ')[0]))));
-        else if (y.startsWith('/kasa/') && /javascript/.test(r.b['content-type'])) { assert.doesNotMatch(r.m, /\.\.\//, y); ekle([...r.m.matchAll(/\/varlik\/[\w/.-]+/g)].map(x => x[0])); if (y.endsWith('/menu.js')) ekle(fs.readdirSync(__dirname + '/../dosya/kasa/foto').map(f => { assert.ok(r.m.includes(f), f); return 'foto/' + f; })); }
         else if (/css/.test(r.b['content-type'])) ekle([...r.m.matchAll(/url\(([^)"]+)\)/g)].map(x => x[1]));
       }
       if (capa) assert.ok(sunulan.get(y).m.includes(`id="${capa}"`), `${kim} → ${u}`);
@@ -189,11 +266,10 @@ test('bütün bağlantı, resim ve betikler sunucuda vardır', async () => {
   }
 });
 
-test('önbellek: özetli dosya uzun saklanır, eski özet saklanmaz, örnek kasa pencerede açılabilir', async () => {
+test('önbellek: özetli dosya uzun saklanır, eski özet saklanmaz', async () => {
   const v = (await yeni.al('/')).m.match(/\/varlik\/[0-9a-f]{12}\/stil\.css/)[0];
   assert.equal((await yeni.al(v)).b['cache-control'], 'public, max-age=31536000, immutable');
   const y = await yeni.al('/varlik/000000000000/stil.css'); assert.deepEqual([y.kod, y.b['cache-control']], [404, 'no-store']);
-  const k = await yeni.al('/kasa/index.html?ilk=satis'); assert.match(k.b['content-security-policy'], /frame-ancestors 'self'/); assert.equal(k.b['x-robots-tag'], 'noindex');
   const e = (await yeni.al('/kafe')).b.etag; assert.equal((await yeni.al('/kafe', 'roofpos.com', { 'if-none-match': e })).kod, 304);
 });
 
@@ -214,14 +290,14 @@ test('hesap açma kapalıysa hiçbir düğme kayda gitmez; açıksa kayıt uygul
 });
 
 test('deneme kurulumu: arama motorlarına kapalı, düğme ayarı sabit', async () => {
-  for (const u of ['/', '/kafe', '/olmayan', '/kasa/index.html']) assert.match((await kapali.al(u)).b['x-robots-tag'], /noindex, nofollow/, u);
+  for (const u of ['/', '/kafe', '/olmayan']) assert.match((await kapali.al(u)).b['x-robots-tag'], /noindex, nofollow/, u);
   assert.match((await kapali.al('/robots.txt')).m, /^Disallow: \/$/m); assert.equal((await kapali.al('/sitemap.xml')).kod, 404);
   assert.match(oku('deploy/roofpos/deneme/compose.yml'), /MARKETING_SIGNUP: kapali/); assert.match(oku('deploy/docker-compose.yml'), /MARKETING_SITE: \$\{MARKETING_SITE:-\}/);
 });
 
 test('fotoğraf kaynakları koşulların içindedir', async () => {
   const m = (await yeni.al('/kullanim-kosullari')).m, b = m.slice(m.indexOf('id="fotograflar"'));
-  assert.equal([...b.matchAll(/<li><a href="https:\/\/www\.flickr\.com\/photos\//g)].length, 6 + fs.readdirSync(__dirname + '/../dosya/kasa/foto').length);
+  assert.equal([...b.matchAll(/<li><a href="https:\/\/www\.flickr\.com\/photos\//g)].length, 4 + fs.readdirSync(__dirname + '/../urun-foto').filter(f => f.endsWith('.webp')).length);
   assert.match(b, /creativecommons\.org\/licenses\/by\/2\.0/);
 });
 

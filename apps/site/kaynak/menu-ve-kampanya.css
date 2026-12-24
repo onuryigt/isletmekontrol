@@ -9,6 +9,6 @@
   .kamp thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .kamp tr,.kamp td,.kamp tbody th{display:block;width:auto}
   .kamp td,.kamp tbody th{border:0!important;padding:0 0 6px}
-  .kamp tr{border-top:1px solid #cfcec7;padding:18px 0 12px}
+  .kamp tr{border-top:1px solid var(--cizgi-tas);padding:18px 0 12px}
   .kamp td:last-child{color:var(--ikinci)}
 }

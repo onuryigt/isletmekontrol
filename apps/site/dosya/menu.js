@@ -16,7 +16,7 @@
   [ac, kapat].forEach(a => a.addEventListener('keydown', e => { if (e.key === ' ') { e.preventDefault(); a.click(); } }));
   bolum.forEach(d => d.addEventListener('toggle', () => { if (d.open) bolum.forEach(o => { if (o !== d) o.open = false; }); }));
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return; const d = bolum.find(x => x.open);
+    if (e.key !== 'Escape') return; const d = bolum.find(x => x.open);
     if (acik()) durum(false); else if (d) { d.open = false; d.firstElementChild.focus(); }
   });
   document.addEventListener('click', e => { if (genis.matches && !e.target.closest('#menu details')) bolum.forEach(d => d.open = false); if (acik() && e.target.closest('#menu a[href]:not(.menu-kapat)')) durum(false, false); });

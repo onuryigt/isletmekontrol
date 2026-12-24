@@ -1,11 +1,13 @@
+.acilis .kap.acilis-ekran{display:block;padding-block:0}
+.acilis .acilis-ekran img{max-height:none}
 .plan{table-layout:fixed}
 .plan thead th:first-child{width:20%}
 .plan tbody th{font-weight:500}
 .plan td{color:var(--ikinci)}
 .ters-akis{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
 .duz-liste{list-style:none;margin-top:16px}
-.duz-liste li{padding:14px 0;border-top:1px solid #cfcec7;color:var(--ikinci);font-size:17px;line-height:1.5}
-.duz-liste li:last-child{border-bottom:1px solid #cfcec7}
+.duz-liste li{padding:14px 0;border-top:1px solid var(--cizgi-tas);color:var(--ikinci);font-size:17px;line-height:1.5}
+.duz-liste li:last-child{border-bottom:1px solid var(--cizgi-tas)}
 @media(max-width:899px){.ters-akis{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:699px){
   .plan thead{display:none}

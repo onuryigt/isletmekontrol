@@ -9,7 +9,7 @@ aciklama: Kademeli satış primini kasadan hesaplayın, açılış ve kapanış 
     <p class="eylem">{{kayit}}</p>
     <p class="tutar">Görev, duyuru ve eğitim temel pakettedir. <!--fiyatli-->Prim ve hedef modülü şube başına ayda <span data-f="bonus">₺190</span> + KDV.<!--fiyatsiz-->Prim için Prim ve hedef modülü eklenir, fiyatı için {{yaz bize yazın}}.<!--/fiyat--></p>
   </div>
-  {{ekran tel-vardiyam | Personelin telefonunda bugünkü vardiyası, izin, değişim ve iki açık görev | 320px | telefon}}
+  {{ekran tel-vardiyam | Personelin telefonunda bugünkü ve bu haftaki vardiyası | 320px | telefon}}
 </div></section>
 
 <section class="kap pay" aria-labelledby="kademe">
@@ -37,24 +37,16 @@ aciklama: Kademeli satış primini kasadan hesaplayın, açılış ve kapanış 
   {{resim siparis | Kafe tezgâhında sipariş veren bir müşteri | (max-width:899px) 100vw, 53vw}}
 </section>
 
-<section class="tasli" aria-labelledby="kapanis"><div class="kap karsi">
-  <div class="metin">
+<section class="tasli" aria-labelledby="kapanis"><div class="kap">
+  <div class="ikili">
     <h2 id="kapanis">Dükkânı en son kapatan kim olursa olsun</h2>
-    <p>Kapanış listesini bir kez yazar, her gece 23.00 için kurarsınız. Şubedeki ekibin telefonuna düşer, işi yapan işaretler ve adı yanında yazar.</p>
-    <p>Önemli maddede fotoğraf isteyebilirsiniz. Fritözün fotoğrafı eklenmeden o satır işaretlenmez. Yapılmayan görev için hatırlatma gider, size de geciken olarak görünür.</p>
-    <p>Sabah açılışı, haftalık davlumbaz temizliği ve ayın 1’indeki tüp kontrolü de aynı yolla kurulur.</p>
+    <div class="metin">
+      <p>Kapanış listesini bir kez yazar, her gece 23.00 için kurarsınız. Şubedeki ekibin telefonuna düşer, işi yapan işaretler ve adı yanında yazar.</p>
+      <p>Önemli maddede fotoğraf isteyebilirsiniz. Fritözün fotoğrafı eklenmeden o satır işaretlenmez. Yapılmayan görev için hatırlatma gider, size de geciken olarak görünür.</p>
+      <p>Sabah açılışı, haftalık davlumbaz temizliği ve ayın 1’indeki tüp kontrolü de aynı yolla kurulur.</p>
+    </div>
   </div>
-  <div class="liste">
-    <h3>Kapanış, 23 Aralık</h3>
-    <ul>
-      <li class="oldu"><span>Izgara ve ocak kapatıldı</span><small>Kerem, 23.12</small></li>
-      <li class="oldu"><span>Fritöz kapatıldı</span><small>Kerem, 23.14, fotoğraflı</small></li>
-      <li class="oldu"><span>Açık ürünlere tarih yazıldı</span><small>Deniz, 23.20</small></li>
-      <li><span>Buzdolabı derecesi yazıldı</span><small>Bekliyor</small></li>
-      <li><span>Arka kapı kilitlendi</span><small>Bekliyor, fotoğraf ister</small></li>
-    </ul>
-    <p>Örnek liste. Üç madde tamam, iki madde bekliyor.</p>
-  </div>
+  {{varsa gorevler | Panelde şubelerin görev listesi. Karşıyaka açılış kontrolünde dört maddeden üçü işaretli | (max-width:699px) 100vw, 91vw | sahne}}
 </div></section>
 
 <section class="kap pay karsi" aria-labelledby="duyuru">
@@ -90,7 +82,7 @@ aciklama: Kademeli satış primini kasadan hesaplayın, açılış ve kapanış 
     <details><summary>Primi maaşa kendisi ekler mi?</summary><p>Tutarı hesaplar ve personel ödemelerine aktarır. Bordroyu yine muhasebeciniz hazırlar.</p></details>
     <details><summary>Ayın ortasında başlarsam eski satışlar sayılır mı?</summary><p>Satışlar kasada kayıtlıysa hedefi geçmiş bir tarihten başlatırsınız, prim o günlerden de hesaplanır.</p></details>
     <details><summary>Görevi kişiye mi, gruba mı veririm?</summary><p>İkisi de olur. Bir kişiye, bir role ya da o şubedeki ekibe verirsiniz.</p></details>
-    <details><summary>Personelin uygulama indirmesi gerekir mi?</summary><p>Hayır. Sayfasını telefonunun tarayıcısında açar ve ana ekranına ekler. E-postasıyla davet edilmiş olması gerekir.</p></details>
+    <details><summary>Personelin uygulama indirmesi gerekir mi?</summary><p>Hayır, sayfasını telefonunun tarayıcısında açar. E-postasıyla davet edilmiş olması gerekir.</p></details>
   </div>
 </section>
 
