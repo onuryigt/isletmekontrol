@@ -836,6 +836,16 @@ const sozluk: Record<string, string> = {
   "Bu grubun altında {sayi} açık grup var. Önce onları taşıyın ya da arşivleyin.": "This group has active subgroups ({sayi}). Move or archive them first.",
   "Seçilen ürünlerden biri bulunamadı. Listeyi yenileyip yeniden seçin.": "One of the selected products was not found. Refresh the list and select again.",
   "{ad} arşivde. Seçimden çıkarın ya da önce arşivden geri alın.": "{ad} is archived. Remove it from the selection or restore it first.",
+  "Hazır liste bulunamadı.": "Product list not found.",
+  "Hazır liste bu deponun işletmesine ait değil.": "The product list does not belong to the business of this warehouse.",
+  "Hazır liste arşivde.": "The product list is archived.",
+  "Hazır listedeki bütün ürünler arşivde.": "All products in the list are archived.",
+  "Bu adla bir hazır liste zaten var.": "A product list with this name already exists.",
+  "Bir işletmede en fazla {sayi} hazır liste olabilir.": "A business can have at most {sayi} product lists.",
+  "{ad} listede iki kez var.": "{ad} appears twice in the list.",
+  "Liste adı zorunlu.": "List name is required.",
+  "Hazır liste, kategori ya da ürün seçimiyle birlikte kullanılamaz.": "A product list cannot be combined with a category or product selection.",
+  "Miktar en çok 4 ondalık haneli bir sayı olmalı.": "The quantity must be a number with at most 4 decimal places.",
 };
 
 export default sozluk;

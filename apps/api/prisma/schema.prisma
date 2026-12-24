@@ -356,6 +356,8 @@ model Account {
   posWaiterCalls          PosWaiterCall[]
   posCallButtons          PosCallButton[]
   posLabelPrints          PosLabelPrint[]
+  stockProductLists StockProductList[]
+  stockProductListLines StockProductListLine[]
 
   @@map("accounts")
 }
@@ -446,6 +448,7 @@ model Business {
   posReceiptTemplates   PosReceiptTemplate[]
   posPrintSettings      PosPrintSettings?
   posSlides             PosSlide[]
+  stockProductLists StockProductList[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -4940,6 +4943,7 @@ model StockUnit {
   wastes          StockWaste[]
   recipeLines     StockRecipeLine[]
   transferLines   StockTransferLine[]
+  listLines StockProductListLine[]
 
   @@unique([accountId, id])
   @@unique([accountId, systemKey])
@@ -5071,6 +5075,7 @@ model StockProduct {
   lots                StockLot[]
   recalls             StockRecall[]
   branchLevels        StockBranchLevel[]
+  listLines           StockProductListLine[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -6292,6 +6297,47 @@ model StockSaleSync {
   @@map("stock_sale_syncs")
 }
 
+/// Hazır ürün listesi: sayım, sipariş ve transferi sırasıyla doldurur.
+model StockProductList {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  name          String
+  note          String?
+  updatedByName String    @map("updated_by_name")
+  archivedAt    DateTime? @map("archived_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account  Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business               @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  lines    StockProductListLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("stock_product_lists")
+}
+
+model StockProductListLine {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  listId    String   @map("list_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  /// Sipariş ve transferde önerilen miktar (`unitId` birimiyle). Boş: kişi yazar.
+  quantity  Decimal? @db.Decimal(18, 4)
+  unitId    String?  @map("unit_id") @db.Uuid
+  sortOrder Int      @map("sort_order")
+
+  account Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  list    StockProductList @relation(fields: [accountId, listId], references: [accountId, id], onDelete: Cascade)
+  product StockProduct     @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  unit    StockUnit?       @relation(fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([listId, productId])
+  @@index([accountId, productId])
+  @@map("stock_product_list_lines")
+}
+
 /// Envanter sayımı (depo başına sayım kartı). Kör sayımdan (CountSession) ayrı bir türdür.
 model StockCount {
   id              String           @id @default(uuid()) @db.Uuid
@@ -6303,6 +6349,8 @@ model StockCount {
   status          StockCountStatus @default(OPEN)
   /// Yalnızca bu kategoriler sayılır (boş: hepsi).
   categoryIds     String[]         @default([]) @map("category_ids") @db.Uuid
+  /// Kart bu hazır listeden açıldı.
+  productListId   String?          @map("product_list_id") @db.Uuid
   note            String?
   /// Sayımın stokla karşılaştırıldığı an (onaya gönderilme anı).
   snapshotAt      DateTime?        @map("snapshot_at")
@@ -6357,6 +6405,8 @@ model StockCountLine {
   firstCountedByName   String?   @map("first_counted_by_name")
   recountedAt          DateTime? @map("recounted_at")
   recountedByName      String?   @map("recounted_by_name")
+  /// Hazır listedeki sırası. Boş: kategori sırası.
+  sortOrder        Int?      @map("sort_order")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)

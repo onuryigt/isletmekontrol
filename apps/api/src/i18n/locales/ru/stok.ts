@@ -836,6 +836,16 @@ const sozluk: Record<string, string> = {
   "Bu grubun altında {sayi} açık grup var. Önce onları taşıyın ya da arşivleyin.": "В этой группе есть активные подгруппы ({sayi}). Сначала переместите их или отправьте в архив.",
   "Seçilen ürünlerden biri bulunamadı. Listeyi yenileyip yeniden seçin.": "Один из выбранных товаров не найден. Обновите список и выберите заново.",
   "{ad} arşivde. Seçimden çıkarın ya da önce arşivden geri alın.": "{ad} в архиве. Уберите из выбора или сначала восстановите.",
+  "Hazır liste bulunamadı.": "Готовый список не найден.",
+  "Hazır liste bu deponun işletmesine ait değil.": "Готовый список не относится к предприятию этого склада.",
+  "Hazır liste arşivde.": "Готовый список в архиве.",
+  "Hazır listedeki bütün ürünler arşivde.": "Все товары списка в архиве.",
+  "Bu adla bir hazır liste zaten var.": "Готовый список с таким названием уже есть.",
+  "Bir işletmede en fazla {sayi} hazır liste olabilir.": "Максимум готовых списков на предприятие: {sayi}.",
+  "{ad} listede iki kez var.": "{ad} указан в списке дважды.",
+  "Liste adı zorunlu.": "Укажите название списка.",
+  "Hazır liste, kategori ya da ürün seçimiyle birlikte kullanılamaz.": "Готовый список нельзя использовать вместе с выбором категорий или товаров.",
+  "Miktar en çok 4 ondalık haneli bir sayı olmalı.": "Количество должно быть числом не более чем с 4 знаками после запятой.",
 };
 
 export default sozluk;

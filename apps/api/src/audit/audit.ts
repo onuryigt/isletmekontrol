@@ -382,6 +382,8 @@ export const AUDIT_ACTIONS = {
   'stock.request_cancelled': 'Ürün talebi geri çekildi',
   'stock.request_merged': 'Ürün talepleri birleştirildi',
   'stock.transfer_price_rule_saved': 'Transfer fiyat kuralı değişti',
+  'stock.product_list_saved': 'Hazır ürün listesi eklendi ya da değişti',
+  'stock.product_list_archived': 'Hazır ürün listesi arşivlendi ya da geri alındı',
   'stock.transfer_price_rule_removed': 'Transfer fiyat kuralı silindi',
   'stock.request_rule_saved': 'Ürün talebi sipariş kuralı değişti',
   'stock.request_rule_removed': 'Ürün talebi sipariş kuralı silindi',
