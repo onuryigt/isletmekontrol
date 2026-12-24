@@ -174,5 +174,8 @@
  "uye-raporlari-sinir.e2e-spec.ts": 8,
  "uye-raporlari.e2e-spec.ts": 29,
  "uzun-kimlik-listesi.e2e-spec.ts": 8,
- "vardiya-kurallari.e2e-spec.ts": 8
+ "vardiya-kurallari.e2e-spec.ts": 8,
+ "ornek-menu.e2e-spec.ts": 8,
+ "qr-gorus-goruldu.e2e-spec.ts": 9,
+ "qr-raporu.e2e-spec.ts": 9
 }

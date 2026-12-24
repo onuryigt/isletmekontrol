@@ -631,6 +631,7 @@ export const AUDIT_ACTIONS = {
   'pos.item_restored': 'Satış kataloğundaki ürün arşivden geri alındı',
   'pos.item_relinked': 'Katalog ürününün reçete / ürün bağı değişti',
   'pos.items_imported': 'Kasadan gelen ürünler kataloğa eklendi',
+  'pos.sample_menu_added': 'Örnek menü taslak ürün olarak eklendi',
   'pos.branch_price_set': 'Ürünün şube fiyatı ya da satış durumu değişti',
   'pos.payment_corrected': 'Adisyondaki ödemenin yöntemi değişti',
   'pos.payment_method_created': 'Satış ekranına ödeme yöntemi eklendi',
@@ -784,6 +785,8 @@ export const AUDIT_ACTIONS = {
   'pos.qr_form_activated': 'QR geri bildirim formu misafirlere açıldı',
   'pos.qr_form_deactivated': 'QR geri bildirim formu kapatıldı',
   'pos.qr_form_archived': 'QR geri bildirim formu arşivlendi',
+  'pos.qr_feedback_seen': 'QR görüşü görüldü yapıldı',
+  'pos.qr_feedback_unseen': 'QR görüşünün görüldü işareti kaldırıldı',
   // Kardo üstünlük turu 2 (banka)
   'bank.account_saved': 'Banka hesabı eklendi ya da değişti',
   'bank.account_archived': 'Banka hesabı arşivlendi ya da geri alındı',

@@ -10674,6 +10674,11 @@ model PosQrFeedback {
   formId String? @map("form_id") @db.Uuid
   form PosQrFeedbackForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
   answers PosQrFeedbackAnswer[]
+  // Görüldü: ilk işaretleyen ve saati; misafir yanıtını değiştirince silinir, `changedAt` yazılır.
+  seenAt DateTime? @map("seen_at")
+  seenById String? @map("seen_by_id") @db.Uuid
+  seenByName String? @map("seen_by_name")
+  changedAt DateTime? @map("changed_at")
 
   @@unique([accountId, branchId, sessionHash])
   @@index([accountId, branchId, createdAt])

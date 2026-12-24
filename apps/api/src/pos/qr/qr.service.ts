@@ -1,7 +1,7 @@
 import { marketPaused } from '../../modules/market-runtime';
 import { branchWeekNow } from '../../settings/holiday-calendar';
 import { syncFeedbackComplaint } from '../complaints/complaints';
-import { formFeedback, guestForm, writeAnswers } from './feedback-forms';
+import { formFeedback, guestForm, sameFeedback, writeAnswers } from './feedback-forms';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -282,7 +282,10 @@ export class QrService {
       // qr2: özel form yanıtları etkin forma göre doğrulanır; yoksa sabit form aynen saklanır.
       const custom = dto.formId ? await formFeedback(tx, s, dto.formId, dto.answers) : null;
       const data = custom?.data ?? { comment, stars: dto.stars ?? null, mood: dto.mood ?? null, recommend: dto.recommend ?? null, formId: null };
-      const row = await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data, tableId: s.tableId ?? null }, update: data });
+      // Yanıtını değiştiren misafirin görüşü yeniden görülmemiş sayılır; aynı isteğin tekrarı işareti kaldırmaz.
+      const old = await tx.posQrFeedback.findUnique({ where: { accountId_branchId_sessionHash: key }, include: { answers: true } });
+      const update = old && sameFeedback(old, data, custom?.answers ?? []) ? data : { ...data, changedAt: new Date(), seenAt: null, seenById: null, seenByName: null };
+      const row = await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data, tableId: s.tableId ?? null }, update });
       await writeAnswers(tx, s, row.id, custom?.answers ?? []);
       // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
       await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);

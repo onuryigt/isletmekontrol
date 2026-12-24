@@ -6,13 +6,16 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PosCatalogExportService } from './catalog-export.service';
 import { CatalogExportQueryDto, ProductImportDto } from './catalog-import.dto';
 import { PosCatalogImportService } from './catalog-import.service';
+import { MenuSampleImportDto, MenuSamplesQueryDto } from './menu-samples.dto';
+import { PosMenuSamplesService } from './menu-samples.service';
 
-/** Excel ile yeni ürün içe aktarma ve tam katalog dışa aktarımı. */
+/** Excel ile yeni ürün içe aktarma, örnek menü ve tam katalog dışa aktarımı. */
 @Controller('pos')
 export class PosCatalogImportController {
   constructor(
     private readonly importer: PosCatalogImportService,
     private readonly exporter: PosCatalogExportService,
+    private readonly samples: PosMenuSamplesService,
   ) {}
 
   @Post('menu/items-import')
@@ -20,6 +23,19 @@ export class PosCatalogImportController {
   @RequirePermission('POS_MANAGE')
   importProducts(@CurrentAccess() access: Access, @Body() dto: ProductImportDto) {
     return this.importer.importProducts(access, dto);
+  }
+
+  @Get('menu/samples')
+  @RequirePermission('POS_MANAGE')
+  menuSamples(@CurrentAccess() access: Access, @Query() q: MenuSamplesQueryDto) {
+    return this.samples.list(access, q.businessId);
+  }
+
+  @Post('menu/samples/import')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  importSample(@CurrentAccess() access: Access, @Body() dto: MenuSampleImportDto) {
+    return this.samples.import(access, dto);
   }
 
   @Get('menu/export')
