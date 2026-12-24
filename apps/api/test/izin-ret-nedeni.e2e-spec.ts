@@ -60,6 +60,23 @@ describe('izin reddi nedeni', () => {
     expect((await api(B, B).get('/leave-settings').expect(200)).body.rejectReasonRequired).toBe(false);
   });
 
+  it('işlem geçmişi ayarı eski ve yeni değeriyle gösterir; izin nedeni izinleri görmeyene gitmez', async () => {
+    await api(A).post('/roles').send({ name: 'Kayıt gören', permissions: [{ permission: 'AUDIT_VIEW', scope: 'ACCOUNT' }] }).expect(201);
+    const viewer = await invite('Kayıt gören', 'Kayıt Gören');
+    const trail = async (action: string, who: { token: string } = A) => (await api(who).get(`/audit-trail?action=${action}`).set('Accept-Language', 'en').expect(200)).body.items;
+    const settings = (await trail('leave.settings_updated')).flatMap((r: any) => r.changes.map((c: any) => [c.field, c.label, c.from, c.to]));
+    expect(settings).toEqual([['rejectReasonRequired', 'Reason required when rejecting leave', false, true]]);
+
+    const id = await ask();
+    await decide(id, { decision: 'APPROVED' }).expect(201);
+    await api(A).post(`/leaves/${id}/revoke`).send({ note: 'Ameliyat ertelendi' }).expect((r) => expect([200, 201]).toContain(r.status));
+    expect((await trail('leave.revoked'))[0].meta).toMatchObject({ person: 'Ali Merkez', type: 'ANNUAL', note: 'Ameliyat ertelendi' });
+    const seen = (await trail('leave.revoked', viewer))[0];
+    expect(seen.meta).toMatchObject({ person: 'Ali Merkez' });
+    expect(JSON.stringify(seen)).not.toMatch(/Ameliyat|ANNUAL/);
+    expect((await api(viewer).get('/audit-trail/export?action=leave.revoked').expect(200)).text).not.toMatch(/Ameliyat|ANNUAL/);
+  });
+
   it('ayar açıkken nedensiz ret 400 döner, talep bekler; onayda not isteğe bağlıdır', async () => {
     const id = await ask();
     expect((await pending(id)).rejectReasonRequired).toBe(true);

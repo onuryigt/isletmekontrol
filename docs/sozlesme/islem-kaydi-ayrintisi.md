@@ -59,3 +59,7 @@ Sunucu tarafı hazır; ekran yapılacak (İşlem geçmişi). Bugünkü alanlar d
 ## Maliyet
 
 Bütün şubelerde stok değerini göremeyen kişiye stok, üretim ve satın alma maliyeti; bunun yanında bütün hesabın finansını da göremiyorsa alış faturası, irsaliye, bunların itirazı, gelen e-Fatura ve okunan faturanın tutarları gelmez. Alan hem `changes` hem `meta` içinden, hem de dosyadan çıkarılır; ekran "gizlendi" yazmak zorunda değildir. Satış faturasının tutarları gizlenmez.
+
+## İzin nedeni
+
+Bütün hesabın izinlerini göremeyen kişiye (`LEAVE_APPROVE` ya da `LEAVE_MANAGE` hesap kapsamında yok) `leave.*` kayıtlarının `meta.type` ve `meta.note` alanları gelmez; dosyada da yoktur. Kişi, tarih ve karar kalır. Ret nedeni işlem kaydına hiç yazılmaz.

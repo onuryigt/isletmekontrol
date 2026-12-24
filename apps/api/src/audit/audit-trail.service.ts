@@ -102,7 +102,11 @@ export class AuditTrailService {
     changesLang: Lang = lang,
   ) {
     const stock = access.isOwner || seesCost(access, await costBranches(tx));
-    const sees = { stock, invoice: stock || access.scopeOf('FINANCE_VIEW') === 'ACCOUNT' };
+    const sees = {
+      stock,
+      invoice: stock || access.scopeOf('FINANCE_VIEW') === 'ACCOUNT',
+      leave: access.scopeOf('LEAVE_APPROVE') === 'ACCOUNT' || access.scopeOf('LEAVE_MANAGE') === 'ACCOUNT',
+    };
     const shown = rows.map((r) => {
       // Eski ve yeni değerler süzülmüş ayrıntıdan okunur: gizlenen tutar burada da görünmez.
       const meta = auditMetaFor(r.action, r.meta, sees);

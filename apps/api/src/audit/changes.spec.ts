@@ -68,6 +68,15 @@ describe('işlem kaydında eski ve yeni değer', () => {
     }
   });
 
+  it('izin türü ve nedeni izinleri görmeyene gitmez; ret nedeni ayarı ve kişi kalır', () => {
+    const revoked = { person: 'Ali', type: 'SICK', startDate: '2027-01-04', note: 'Ameliyat' };
+    const sees = { stock: true, invoice: true };
+    expect(auditMetaFor('leave.revoked', revoked, { ...sees, leave: true })).toBe(revoked);
+    for (const none of [sees, { ...sees, leave: false }]) expect(auditMetaFor('leave.revoked', revoked, none)).toEqual({ person: 'Ali', startDate: '2027-01-04' });
+    const setting = changed({ rejectReasonRequired: false }, { rejectReasonRequired: true });
+    expect(auditMetaFor('leave.settings_updated', setting, { ...sees, leave: false })).toEqual(setting);
+  });
+
   it('maliyet yetkisi olmayana alış fiyatı ve stok maliyeti gitmez; satış faturası ve miktar kalır', () => {
     const none = { stock: false, invoice: false };
     const lines = changeRows([...rowsOf({ item: 'Süt' }, { quantity: 1, unitPrice: 100, lineTotal: 100 }, { quantity: 2, unitPrice: 150, lineTotal: 300 })]);

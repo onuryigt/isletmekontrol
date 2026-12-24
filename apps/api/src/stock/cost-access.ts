@@ -33,6 +33,8 @@ const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCost
 
 /** Alış belgesinde alınan malın fiyatını veren alanlar: belge ve satır tutarları. */
 const INVOICE_COST_KEYS = ['grandTotal', 'settlementDiscount', 'invoiceDiscount', 'shipping', 'rounding', 'allocated', 'unitPrice', 'lineDiscount', 'lineTotal', 'overAmount', 'effects', 'amount', 'invoiceTotal', 'payableAmount'];
+/** İzin kaydında kişinin izin türü (ör. hastalık) ve yazılan neden. */
+const LEAVE_PRIVATE_KEYS = ['type', 'note'];
 /** Türü yazılmamış belge kaydı (gelen e-Fatura, okunan fatura, eski itiraz) alış sayılır. */
 const COST_INVOICE_KINDS = ['PURCHASE', 'DISPATCH', undefined];
 
@@ -53,10 +55,12 @@ function hide(meta: Record<string, unknown>, hidden: string[]) {
 /**
  * İşlem kaydının ayrıntısı, kişinin görebildiği tutarlarla. `stock`: stok,
  * üretim ve satın alma maliyetini görür. `invoice`: alış belgesinin tutarlarını
- * görür (maliyeti ya da bütün hesabın finansını gören).
+ * görür (maliyeti ya da bütün hesabın finansını gören). `leave`: bütün hesabın
+ * izinlerini görür; görmeyene izin türü ve nedeni gitmez.
  */
-export function auditMetaFor<T>(action: string, meta: T, sees: { stock: boolean; invoice: boolean }): T {
+export function auditMetaFor<T>(action: string, meta: T, sees: { stock: boolean; invoice: boolean; leave?: boolean }): T {
   if (!isObject(meta)) return meta;
+  if (action.startsWith('leave.')) return sees.leave ? meta : (hide(meta, LEAVE_PRIVATE_KEYS) as T);
   if (/^((stock|production|purchase)\.|accounting\.period_)/.test(action)) {
     if (sees.stock) return meta;
     // Transfer düzeltmesinde önceki ve sonraki tutar, fiyat kuralında önceki oran bu adlarla yazılır; öteki kayıtlarda miktardır.
