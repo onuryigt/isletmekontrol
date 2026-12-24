@@ -10,6 +10,8 @@ import { PrismaService } from '../db/prisma.service';
 import type { Tx } from '../db/prisma.service';
 import { unfinishedDays } from '../pos/drawer/days';
 import { moduleNotPurchased } from './errors';
+import { expandBlocked } from './branch-policy';
+import { assertNotMandatory } from './franchise-rules';
 import { loadModuleState } from './module-state';
 import { ModuleKey, moduleCategoryLabel, MODULES } from './modules';
 
@@ -34,6 +36,11 @@ export class ModulesService {
       const state = await loadModuleState(tx, access.accountId);
       if (enabled && !state.entitlement.keys.includes(key)) throw moduleNotPurchased(key);
       if (state.switchedOn.includes(key) !== enabled) {
+        // Hesap anahtarı her şubede kapatır: bir şubede zorunlu olan modül (ya da onu durduran modül) kapanmaz. Zaten kapalı olan sayılmaz.
+        if (!enabled) {
+          const branches = await tx.branch.findMany({ where: { archivedAt: null, business: { archivedAt: null } }, select: { id: true } });
+          await assertNotMandatory(tx, access.accountId, branches.map((b) => b.id), expandBlocked([key]).filter((k) => state.switchedOn.includes(k)));
+        }
         // Hesap anahtarı tüm şubeleri etkiler. Şube ayarındaki kapanış
         // koruması burada da geçerli olmalı, SALES kapanınca POS da durur.
         if (!enabled && (key === 'POS' || key === 'SALES') &&

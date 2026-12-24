@@ -719,14 +719,15 @@ describe('sonucu öğren', () => {
 
   it('yalnız okur, sonucu tutar ve şube saatiyle gösterir, sekme uyarısını kaldırır', async () => {
     const { get, post, key } = await missingReceipt('found');
-    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+    // Uyarı, düğme çizildikten sonra bağlanır; yüklü makinede yazı daha önce görünebilir.
+    await waitFor(() => expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false));
     get.mockResolvedValueOnce({ recorded: true, kind: 'EXPENSE', amount: 12000, createdAt: from });
     fireEvent.click(screen.getByText('Sonucu öğren'));
     expect(await screen.findByText(/Kayıt bulundu · Gider · .*120,00.*05:00/)).toBeVisible();
     expect(get.mock.calls.map(call => call[0])).toEqual(['/day-end', '/drawers/requests/' + key, '/day-end']);
     expect(post).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Sonucu öğren')).toBeNull();
-    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    await waitFor(() => expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true));
   });
 
   it('kayıt yoksa kendiliğinden yazmaz, ayrı dokunuşla aynı kimliği gönderir', async () => {

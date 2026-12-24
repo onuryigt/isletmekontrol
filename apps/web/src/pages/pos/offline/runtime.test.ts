@@ -1,6 +1,8 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { SalePackage } from '../../../lib/pos';
+import { writeCachedPackage } from '../../../lib/posTerminal';
 import { deviceLock, OfflineRuntime } from './runtime';
 
 const session = (id: string, token: string) => ({ sessionToken: token, expiresAt: new Date(Date.now() + 3600_000).toISOString(), staff: { membershipId: id, name: id, initials: 'X' } });
@@ -325,5 +327,21 @@ describe('terminal kuyruk bildirimi', () => {
       await vi.advanceTimersByTimeAsync(600000);
       expect(send).toHaveBeenCalledTimes(4);
     } finally { rt.stop(); vi.useRealTimers(); }
+  });
+
+  it('ana kasa bağlantı kesildiği anda fiyatı kesinti kuralıyla hesaplar: saklanan menü eski bağlantı durumunu taşımaz', async () => {
+    writeCachedPackage({ items: [], categories: [] } as unknown as SalePackage);
+    const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+    const menu = () => (rt as unknown as { hubMenu(): { rules?: { offline?: boolean } | null } }).hubMenu();
+    try {
+      await rt.snapshots.save('ops', { policy: {} } as never);
+      expect(menu().rules?.offline).toBe(false);
+      rt.conn.setBrowserOnline(false);
+      expect(rt.offline).toBe(true);
+      expect(menu().rules?.offline).toBe(true);
+    } finally {
+      writeCachedPackage(null);
+      rt.stop();
+    }
   });
 });

@@ -5,6 +5,7 @@ import {
 import { Type } from 'class-transformer';
 import { ChannelSendError, CustomFields, customFields, SendFailure, smtpSender, httpSmsSender } from './custom-channels';
 import { IsObject, ValidateNested, IsBoolean, IsIn, IsInt, IsString, Length, Matches, Max, Min, ValidateIf, isEmail } from 'class-validator';
+import { isDemoEnvironment } from '../common/demo-egress';
 import { RateLimit } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { MailSender, mailSenderFromEnv, sendsRealMail } from '../mail/mail';
@@ -104,7 +105,11 @@ export async function read(tx: Tx, kind: Kind, lock=false) {
   return row;
 }
 
-const FAILURE_TEXT: Record<SendFailure,string> = {
+const DEMO_TEXT: Record<Kind,string> = {
+  mail: tmsg('Deneme kurulumunda e-posta gönderimi kapalı. Ayarları gerçek kurulumda deneyin.'),
+  sms: tmsg('Deneme kurulumunda SMS gönderimi kapalı. Ayarları gerçek kurulumda deneyin.'),
+};
+const FAILURE_TEXT: Record<Exclude<SendFailure,'demo'>,string> = {
   address: tmsg('Sunucu adresi izinli değil: yerel ya da özel ağ adreslerine bağlanılmaz.'),
   connection: tmsg('Bağlantı kurulamadı. Sunucu adını, bağlantı noktasını ve güvenli bağlantı seçimini kontrol edin.'),
   auth: tmsg('Kimlik reddedildi. Kullanıcı adını ve parolayı kontrol edin.'),
@@ -255,7 +260,9 @@ export class PlatformChannelsController {
     });
     let ok=false;
     let failure: SendFailure = 'rejected';
-    try {
+    // Dışarıya bağlanamayan kurulumda her adres aynı yerde takılır: gönderim denenmez, ayar suçlanmaz.
+    if (isDemoEnvironment()) failure = 'demo';
+    else try {
       const c=draft ?? decode(row);
       if (kind==='mail') {
         const mail=mailer(c);
@@ -265,7 +272,7 @@ export class PlatformChannelsController {
       ok=true;
     } catch (e) { failure = sendFailure(e); /* Never surface a provider payload or credential. */ }
     await this.db.run(actor,tx=>platformAudit(tx,actor.userId,{action:'channels.result',targetType:kind,meta:{ok,revision:row.revision,draft:!!draft}}));
-    if (!ok) throw new BadGatewayException({ statusCode:502, code:'CHANNEL_TEST_'+failure.toUpperCase(), reason:failure, message:FAILURE_TEXT[failure] });
+    if (!ok) throw new BadGatewayException({ statusCode:502, code:'CHANNEL_TEST_'+failure.toUpperCase(), reason:failure, message:failure==='demo' ? DEMO_TEXT[kind] : FAILURE_TEXT[failure] });
     return {ok};
   }
 }

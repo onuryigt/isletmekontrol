@@ -267,6 +267,36 @@ describe('satın alma', () => {
     expect(msg.body.note).toContain('gönderilmez');
   });
 
+  it('satırı ya da toplamı 21.474.836,47 TL üstündeki sipariş ve teslim anlaşılır 400 döner; sınırdaki geçer', async () => {
+    const order = (lines: object[]) => api(A).post('/purchasing/orders').send({ warehouseId: merkez, supplierId: supplier, lines });
+    const line = (quantity: number, unitPrice: number, productId = un) => ({ productId, unitId: unit.kg, quantity, unitPrice });
+    const LIMIT = { code: 'DOCUMENT_AMOUNT_LIMIT', message: expect.stringContaining('21.474.836,47 TL sınırını aşıyor') };
+    expect((await order([line(2, 2_000_000_000)]).expect(400)).body).toMatchObject({ ...LIMIT, message: expect.stringMatching(/^Un: /) });
+    expect((await order([line(0.5, 3_000_000_000)]).expect(400)).body).toMatchObject(LIMIT);
+    expect((await order([line(1, 2_000_000_000), line(1, 2_000_000_000, seker)]).expect(400)).body).toMatchObject(LIMIT);
+    const top = (await order([line(1, 2_147_483_647)]).expect(201)).body;
+    expect(top.totalAmount).toBe(2_147_483_647);
+    expect((await api(A).put(`/purchasing/orders/${top.id}`).send({ lines: [line(3, 2_147_483_647)] }).expect(400)).body).toMatchObject(LIMIT);
+
+    await api(manager).post(`/purchasing/orders/${top.id}/approve`).expect(201);
+    const before = await level(un);
+    const lineId = (await api(A).get(`/purchasing/orders/${top.id}`).expect(200)).body.lines[0].id;
+    const over = await api(A).post(`/purchasing/orders/${top.id}/receipts`).send({ confirmPriceDeviation: true, lines: [{ orderLineId: lineId, quantity: 2 }] }).expect(400);
+    expect(over.body).toMatchObject(LIMIT);
+    const entry = await api(A).post('/stock/entries').send({ warehouseId: merkez, confirmPriceDeviation: true, lines: [line(2, 2_000_000_000)] }).expect(400);
+    expect(entry.body).toMatchObject(LIMIT);
+    expect(await level(un)).toBe(before);
+    const en = await api(A).post('/stock/entries').set('Accept-Language', 'en').send({ warehouseId: merkez, confirmPriceDeviation: true, lines: [line(2, 2_000_000_000)] }).expect(400);
+    expect(en.body.message).toBe('Un: the unit price or line amount exceeds the limit of 21.474.836,47 TL.');
+  });
+
+  it('küçük birimin fiyatı stok birimine çevrilince sütuna sığmıyorsa giriş aynı nedenle reddedilir', async () => {
+    const gram = (unitPrice: number) => api(A).post('/stock/entries').send({ warehouseId: merkez, confirmPriceDeviation: true, lines: [{ productId: seker, unitId: unit.gr ?? unit.g, quantity: 1, unitPrice }] });
+    const before = await level(seker);
+    expect((await gram(2_000_000_000).expect(400)).body).toMatchObject({ code: 'DOCUMENT_AMOUNT_LIMIT', message: expect.stringMatching(/^Şeker: /) });
+    expect(await level(seker)).toBe(before);
+  });
+
   it('başka hesap siparişi, talebi ve faturayı göremez', async () => {
     await api(B, B).put('/modules/STOCK').send({ enabled: true }).expect(200);
     await api(B, B).get(`/purchasing/orders/${orderId}`).expect(404);

@@ -43,7 +43,9 @@ kartı çıkar.
   engellenir).
 - Liste menü ürünleri ve yarı mamuller sekmeleriyle gelir: reçeteli,
   reçetesiz, yok sayılan; 90 günlük satış adedi, maliyet aralığı, satış
-  fiyatı, marj. Reçetesiz ürünler satıştan düşüm ekranından tek tıkla
+  fiyatı, marj. Marj KDV hariç satış fiyatından hesaplanır (menü kataloğu ve
+  satış raporuyla aynı kural); hedef marjdan KDV dahil fiyat önerilir, fiyat
+  kendiliğinden değişmez. Reçetesiz ürünler satıştan düşüm ekranından tek tıkla
   açılır. Arşiv ve geri alma, CSV ve Excel dışa aktarma vardır.
 - **Yok say:** stoktan düşmeyecek kasa ürünü (ör. servis ücreti) yok
   sayılır; reçetesiz listesinde görünmez, geri alınabilir.

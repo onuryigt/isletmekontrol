@@ -918,7 +918,7 @@ describe('Gün sonu bilgi durumları', () => {
   it.each(POS_LANGUAGES.filter(l => l !== 'tr'))('ödeme özeti %s dilinde Türkçeye düşmez', language => {
     for (const key of ['Method', 'Gross', 'Payments after refunds', 'Drawer count', 'Whole branch',
       'Net payment details unavailable.', 'No collected payments or refunds in this period.',
-      'The payment amount above includes unpaid entries. The net breakdown excludes them.',
+      'The payment amount above includes No charge entries. The net breakdown excludes them.',
       'No fiscal device configured. No Z report issued.', 'Gross · before refunds',
       'The count covers only cash, card and mobile. Net payment details unavailable.',
       'Gross payment shares · before refunds', 'Only your shift is shown. Select Whole branch for all registers.',

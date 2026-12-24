@@ -10,6 +10,7 @@
  * Kısayollar kişiye aittir: kişi yalnız kendi kısayollarını görür, ekler ve
  * kaldırır. Yol yalnız panel içi adres olabilir.
  */
+import { recordedClock, recordedDayShift } from '../common/clock';
 import { EAdisyonController, EAdisyonService } from './e-adisyon';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
@@ -128,15 +129,16 @@ export function normalizePath(raw: string): string {
 export class ReportNetworkService {
   constructor(private readonly db: PrismaService) {}
 
-  royaltyRates(access: Access, today = new Date().toISOString().slice(0, 10)) {
+  royaltyRates(access: Access, now = new Date()) {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
       const where = access.branchWhere(PERM);
       if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
-      const branches = await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true, businessId: true, business: { select: { name: true } } }, orderBy: { name: 'asc' } });
+      const branches = await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true, businessId: true, timezone: true, dayCutoffHour: true, salesTarget: { select: { openHour: true, closeHour: true } }, business: { select: { name: true, timezone: true } } }, orderBy: { name: 'asc' } });
       const rates = await tx.branchRoyaltyRate.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { branchId: true, rateBp: true, validFrom: true, updatedAt: true }, orderBy: { validFrom: 'asc' } });
       return branches.map((b) => {
         const history = rates.filter((r) => r.branchId === b.id).map((r) => ({ validFrom: iso(r.validFrom), rateBp: r.rateBp, updatedAt: r.updatedAt }));
+        const today = recordedClock(now, b.timezone ?? b.business.timezone, recordedDayShift(b.dayCutoffHour, b.salesTarget)).day;
         const current = rateOnDay(history, today);
         const cur = current === undefined ? undefined : [...history].reverse().find((h) => h.validFrom <= today);
         return {

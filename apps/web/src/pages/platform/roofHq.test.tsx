@@ -36,3 +36,23 @@ it('sahip ekip rollerini yönetir, başka alan adına görev veremez', async () 
   expect(screen.getByText('Yetkiyi incele')).toBeEnabled();
   expect(api.find('POST', '/platform/staff')).toHaveLength(0);
 });
+
+it('deneme kurulumunda sunucudan verilen bağlantıyla parola belirlenir; bağlantısız sayfa kapalı kalır', async () => {
+  const env = window as Window & { __APP_ENV__?: string };
+  const initial = env.__APP_ENV__;
+  env.__APP_ENV__ = 'demo';
+  try {
+    const closed = renderApp('/sifre-yenile', { routes: {} });
+    expect(await screen.findByText(/parola yenileme e-postası gönderilmez/)).toBeVisible();
+    closed.unmount();
+    const { api } = renderApp('/sifre-yenile#kayit.gizli', { routes: { 'POST /auth/password/reset': { ok: true } } });
+    fireEvent.change(await screen.findByLabelText(/^Yeni parola \*/), { target: { value: 'uzun-parola-1' } });
+    fireEvent.change(screen.getByLabelText(/tekrar/), { target: { value: 'uzun-parola-1' } });
+    fireEvent.submit(document.querySelector('form')!);
+    expect(await screen.findByRole('link', { name: 'Giriş yap' })).toHaveAttribute('href', '/giris');
+    expect(api.find('POST', '/auth/password/reset')[0].body).toEqual({ token: 'kayit.gizli', password: 'uzun-parola-1' });
+  } finally {
+    if (initial === undefined) delete env.__APP_ENV__;
+    else env.__APP_ENV__ = initial;
+  }
+});

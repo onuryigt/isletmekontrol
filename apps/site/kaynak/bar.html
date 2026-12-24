@@ -5,20 +5,20 @@ aciklama: Gece boyu açık duran hesaplar, saatli indirim, bar ekranı, ikram ka
 <section class="gece">
   <div class="kap ikili">
     <h1>Bar için kasa programı</h1>
-    <div><p class="lead">Hesap saatlerce açık kalır, her turda biri bir şey ekler, kimin ne içtiği gece ikide sorulur. Kayıt siparişle birlikte tutulursa kapanışta tartışma çıkmaz.</p><p class="eylem">{{kayit}}{{ornek Örnek masaları açın | masalar}}</p></div>
+    <div><p class="lead">Hesap saatlerce açık kalır, her turda biri bir şey ekler, kimin ne içtiği gece ikide sorulur. Kayıt siparişle birlikte tutulursa kapanışta tartışma çıkmaz.</p><p class="eylem">{{kayit}}{{goster}}</p></div>
   </div>
-  <div class="kap">{{ekran masalar-kesit | Salon ve teras planında açık hesaplar, tutarları ve kaç dakikadır oturdukları | (max-width:699px) 100vw, 91vw}}</div>
+  <div class="kap">{{ekran masalar-kesit | Salondaki açık hesaplar, tutarları ve kaç dakikadır oturdukları | (max-width:699px) 100vw, 91vw}}</div>
 </section>
 
 <section class="kap pay" aria-labelledby="gece">
   <h2 id="gece">Bir cuma gecesi</h2>
-  <div class="sahne">{{ekran bar-ekrani | Saat 21.14’te bar ekranı: Masa 11’e iki espresso tonik, iki limonata ve iki kola hazırlanacak | (max-width:699px) 100vw, 91vw}}</div>
-  <p class="altyazi">Bara bakan tablet yalnız içecekleri gösterir. Masa 11’in siparişi dört dakikadır bekliyor.</p>
+  <div class="sahne">{{ekran bar-ekrani | Bar ekranında içecek siparişleri. B 5 iki flat white, Masa 7 şekersiz iki Türk kahvesi istemiş | (max-width:699px) 100vw, 91vw}}</div>
+  <p class="altyazi">Bara bakan tablet yalnız içecekleri gösterir. Görüntü örnek bir kafenin öğle saatinden: B 5’in iki flat white’ı üç dakikadır bekliyor, sınır beş dakika.</p>
   <ol class="gun">
     <li><time>21.10</time><div><h3>Masa 11 ilk turu söyler</h3><p><a href="garson-telefonu.html">Garson altı içeceği telefonundan girer.</a> İçecekler barın, patates mutfağın ekranına düşer. Barmen bardakları tek seferde hazırlar.</p></div></li>
     <li><time>22.35</time><div><h3>Masa bir tur daha ister</h3><p>Masayı açar, aynı içeceklere yeniden dokunur ve gönderir. Bara yalnız yeni içecekler düşer, her gönderimin saati hesapta durur.</p></div></li>
-    <li><time>00.20</time><div><h3>Bardaki müşteri masaya geçer</h3><p>Hesabını masaya taşırsınız. Yalnız kendi içtiklerini ödeyip kalkmak isteyen olursa o ürünleri seçip parasını alırsınız.</p></div>{{ekran tel-bol | Telefonda bir hesabın iki ürünü seçilmiş, bir kısmı kartla ödenmiş | 250px | telefon}}</li>
-    <li><time>01.45</time><div><h3>Son hesaplar kapanır</h3><p>Plan hâlâ açık olan masaları gösterir. Çekmeceyi sayan kişi, sayım bitene kadar sistemdeki tutarı görmez.</p></div>{{ekran kapanis-kesit | Gün sonu ekranında nakit sayımı ve öteki ödemelerin toplamı | (max-width:699px) 100vw, 38vw}}</li>
+    <li><time>00.20</time><div><h3>Bardaki müşteri masaya geçer</h3><p>Hesabını masaya taşırsınız. Yalnız kendi içtiklerini ödeyip kalkmak isteyen olursa o ürünleri seçip parasını alırsınız.</p></div>{{ekran tel-bol | Telefonda Masa 5’in hesabı, seçilen ürünler için 675 lira alınacak | 250px | telefon}}</li>
+    <li><time>01.45</time><div><h3>Son hesaplar kapanır</h3><p>Plan hâlâ açık olan masaları gösterir. Çekmeceyi sayan kişi, sayım bitene kadar sistemdeki tutarı görmez.</p></div>{{ekran kapanis-kesit | Gün sonu ekranında sayılan ve beklenen nakit, 20 lira eksik | (max-width:699px) 100vw, 38vw}}</li>
   </ol>
 </section>
 
@@ -56,7 +56,7 @@ aciklama: Gece boyu açık duran hesaplar, saatli indirim, bar ekranı, ikram ka
   <div class="metin">
     <h2 id="kadeh">Şişeden kaç kadeh çıktı</h2>
     <p>70 cl’lik şişeden 5 cl ölçüyle 14 kadeh çıkar. Reçeteyi bir kez girerseniz her satışta stoktan 5 cl düşer.</p>
-    <p>Hafta sonunda şişeleri sayarsınız. Kayıtta 3 şişe, rafta 2 şişe varsa aradaki bir şişe ya cömert ölçüdür ya yazılmamış ikramdır. Reçete ve sayım Stok modülündedir, ayda <span data-f="stock">₺360</span>.</p>
+    <p>Hafta sonunda şişeleri sayarsınız. Kayıtta 3 şişe, rafta 2 şişe varsa aradaki bir şişe ya cömert ölçüdür ya yazılmamış ikramdır. Reçete ve sayım <!--fiyatli-->Stok modülündedir, ayda <span data-f="stock">₺360</span>.<!--fiyatsiz-->Stok modülündedir.<!--/fiyat--></p>
     <p><a class="bag" href="stok-recete.html">Stok ve reçete</a></p>
   </div>
 </section>
@@ -80,6 +80,6 @@ aciklama: Gece boyu açık duran hesaplar, saatli indirim, bar ekranı, ikram ka
 </section>
 
 <section class="fiyat" aria-labelledby="fiyat-b"><div class="kap ikili">
-  <div><h2 id="fiyat-b">Kasa ayda <span data-f="toplam">₺1.770</span>, isterseniz stok <span data-f="stock">₺360</span></h2><p>Tek şube, KDV hariç. İlk 14 gün ücretsiz ve bütün modüller açık.</p><p class="eylem">{{kayit}}<a class="bag" href="fiyatlar.html">Hesaplama</a></p></div>
+  <div><h2 id="fiyat-b"><!--fiyatli-->Kasa ayda <span data-f="toplam">₺1.770</span>, isterseniz stok <span data-f="stock">₺360</span><!--fiyatsiz-->Kasa, isterseniz yanında stok<!--/fiyat--></h2><p><!--fiyatli-->Tek şube, KDV hariç. İlk 14 gün ücretsiz ve bütün modüller açık.<!--fiyatsiz-->Kasa için temel paket, Satış ve kasa ile Satış ekranı yeterlidir. Şişe sayımı için Stok eklenir. Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p><p class="eylem">{{kayit}}<a class="bag" href="fiyatlar.html"<!--fiyatli-->>Hesaplama</a><!--fiyatsiz-->>Bütün modüller</a><!--/fiyat--></p></div>
   {{resim 04-gun-sonu | Açık para çekmecesi, gün sonu sayımı açık kasa ve fiş yazıcısı | (max-width:899px) 100vw, 53vw}}
 </div></section>

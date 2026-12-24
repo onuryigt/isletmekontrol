@@ -35,6 +35,7 @@ describe('delivery channel reporting range/export', () => {
     const tx = {
       posDelivery: { findMany }, posDeliverySettings: { findFirst: async () => null },
       posAddress: empty, posCustomer: empty, posTicketLine: empty, posCourierShift: empty, membership: empty,
+      posDeliveryZone: { count: async () => 0 },
     } as unknown as Tx;
     const scope = { accountId: 'account', businessId: 'business', branchId: 'branch', timezone: 'Europe/Istanbul' };
     const result = await board(tx, scope, null!, 'PENDING', 0, undefined, false, '2027-01-01', '2027-01-03');

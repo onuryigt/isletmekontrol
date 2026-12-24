@@ -211,6 +211,29 @@ describe('Firma gönderim kanalları',()=>{
     expect(auth.text+conn.text).not.toContain(draft.secret);
   });
 
+  it('dış bağlantısı kapalı deneme kurulumunda neden adres değil deneme kurulumudur; hiçbir yere bağlanılmaz',async()=>{
+    const admin=await staff('yonetici');
+    const kinds=(await admin.get().expect(200)).body;
+    const to='recipient@example.org';
+    const draft={...mail,driver:'smtp',smtpHost:'smtp.hostinger.com',smtpPort:465,user:'bildirim@example.org',revision:kinds.mail.revision,secret:'smtp-fake-password'};
+    const transport=jest.spyOn(nodemailer,'createTransport');
+    const dns=jest.spyOn(network,'publicAddress').mockRejectedValue(new Error());
+    const before=process.env.APP_ENVIRONMENT;
+    process.env.APP_ENVIRONMENT='demo';
+    try {
+      const off=await admin.test('mail',to,{revision:draft.revision,draft}).expect(502);
+      expect(off.body).toMatchObject({code:'CHANNEL_TEST_DEMO',reason:'demo',message:expect.stringMatching(/^Deneme kurulumunda e-posta gönderimi kapalı/)});
+      // İç adres deneme kurulumunda da girilemez.
+      await admin.test('mail',to,{revision:draft.revision,draft:{...draft,smtpHost:'localhost'}}).expect(400);
+      expect(transport).not.toHaveBeenCalled();
+      expect(dns).not.toHaveBeenCalled();
+    } finally {
+      if (before===undefined) delete process.env.APP_ENVIRONMENT; else process.env.APP_ENVIRONMENT=before;
+    }
+    const inner=await admin.test('mail',to,{revision:draft.revision,draft}).expect(502);
+    expect(inner.body).toMatchObject({code:'CHANNEL_TEST_ADDRESS',message:expect.stringMatching(/^Sunucu adresi izinli değil/)});
+  });
+
     it('özel SMS yapılandırması saklanır, adres değişikliği anahtarsız reddedilir',async()=>{
     const revision=(await owner.get().expect(200)).body.sms.revision;
     const draft={...sms,revision, driver:'http_sms', user:'', endpoint:'https://sms.example.org/send',auth:'api-key',

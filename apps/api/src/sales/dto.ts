@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -19,6 +20,8 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+
+import { COST_METHODS, type CostMethod } from '../stock/daily-costs';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Saat dilimi içeren ISO 8601 anı. */
@@ -62,6 +65,8 @@ export class SalesSummaryQueryDto extends SalesQueryDto {
   /** Karşılaştırma: önceki eşit uzunlukta dönem ya da geçen yılın aynı günleri. */
   @IsOptional() @IsIn(['previous', 'lastYear']) compare?: 'previous' | 'lastYear';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) top?: number;
+  /** `1`: kapsamda birden çok para birimi varsa 409 yerine birim başına ayrı özet (`byCurrency`). */
+  @IsOptional() @IsIn(['1']) byCurrency?: '1';
 }
 
 export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories', 'staff', 'tax'] as const;
@@ -105,7 +110,7 @@ export class SalesProductQueryDto extends SalesQueryDto {
 
 // ---- Şüpheli işlemler (37. aşama) ----
 
-export const SALE_ALERT_KINDS = ['ALL', 'CANCELLED', 'CANCELLED_AFTER_CLOSE', 'RETURN', 'HIGH_DISCOUNT'] as const;
+export const SALE_ALERT_KINDS = ['ALL', 'CANCELLED', 'CANCELLED_AFTER_CLOSE', 'RETURN', 'HIGH_DISCOUNT', 'UNPAID', 'TREAT'] as const;
 export type SaleAlertKindFilter = (typeof SALE_ALERT_KINDS)[number];
 export const SALE_REVIEW_FILTERS = ['ALL', 'PENDING', 'OK', 'ISSUE'] as const;
 export type SaleReviewFilter = (typeof SALE_REVIEW_FILTERS)[number];
@@ -141,6 +146,22 @@ export class SetSaleAlertSettingsDto {
   /** İndirimin indirimsiz tutara oranı bu yüzdeye ulaşınca şüpheli (1-100). */
   @IsOptional() @IsInt() @Min(1) @Max(100) discountMinPct?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) discountMinTotal?: number;
+  /** "Ödenmez" ile kapanan tutar bu tutara ulaşınca şüpheli. */
+  @IsOptional() @IsBoolean() unpaidEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) unpaidMinTotal?: number;
+  /** Fişin ikram değeri (liste fiyatıyla) bu tutara ulaşınca şüpheli. */
+  @IsOptional() @IsBoolean() treatEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) treatMinTotal?: number;
+  /** Bildirimin gideceği üyelikler; boş dizi: şubenin satışlarını gören herkes. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true }) notifyMemberIds?: string[];
+}
+
+/** Personelin iptal, iade ve indirim oranının kendi ve şube geçmişiyle karşılaştırması. */
+export class StaffDeviationQueryDto extends SaleAlertsSummaryQueryDto {
+  /** Dönemin başından geriye kaç gün geçmiş sayılır (varsayılan 90). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(28) @Max(366) historyDays?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
 
 export class ReviewSaleDto {
@@ -378,6 +399,15 @@ export type DepthReport = (typeof DEPTH_REPORTS)[number] | NetworkReport;
 /** Derin satış raporlarının ortak süzgeçleri. Her rapor kendi kullandığını okur, kalanını yok sayar. */
 export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['yes']) weekly?: 'yes';
+  /** Tutar aralığı (kuruş, uçlar dahil): fişin toplamı ya da tek bir ödemesi. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(2_000_000_000) amountMin?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(2_000_000_000) amountMax?: number;
+  /** Hesabı bölünmüş, başka adisyon katılmış, servis ücretli, indirimli, iadeli fişler. */
+  @IsOptional() @IsIn(['yes']) split?: 'yes';
+  @IsOptional() @IsIn(['yes']) merged?: 'yes';
+  @IsOptional() @IsIn(['yes']) service?: 'yes';
+  @IsOptional() @IsIn(['yes']) discount?: 'yes';
+  @IsOptional() @IsIn(['yes']) refunded?: 'yes';
   @IsOptional() @IsIn(['pos', 'delivery']) segment?: 'pos' | 'delivery';
   @IsOptional() @IsString() @MaxLength(120) platform?: string;
   @IsOptional() @IsString() @MaxLength(6000) categories?: string;
@@ -440,7 +470,7 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['treat', 'discounted', 'bundle', 'waste', 'plain']) line?: 'treat' | 'discounted' | 'bundle' | 'waste' | 'plain';
   @IsOptional() @IsString() @MaxLength(30) groupBy?: string;
   @IsOptional() @IsIn(['hour', 'weekday', 'day', 'week', 'month', 'year']) bucket?: 'hour' | 'weekday' | 'day' | 'week' | 'month' | 'year';
-  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'payment' | 'category' | 'product';
+  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'section', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'section' | 'payment' | 'category' | 'product';
   @IsOptional() @IsIn(['revenue', 'quantity', 'receipts']) measure?: 'revenue' | 'quantity' | 'receipts';
   /** Asgari satış adedi (satış sayıları). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minQty?: number;
@@ -450,8 +480,10 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minTreat?: number;
   /** Satış sayılarında maliyet ve brüt kâr sütunları. */
   @IsOptional() @IsIn(['yes', 'no']) cost?: 'yes' | 'no';
-  /** Maliyet yöntemi: şimdilik yalnız son alış fiyatı. */
-  @IsOptional() @IsIn(['LAST']) costMethod?: 'LAST';
+  /** Maliyet yöntemi; verilmezse işletmenin ayarı. */
+  @IsOptional() @IsIn(COST_METHODS) costMethod?: CostMethod;
+  /** Malzeme fiyatı işletmenin mi, satışı yapan şubenin mi; verilmezse işletmenin ayarı. */
+  @IsOptional() @IsIn(['BUSINESS', 'BRANCH']) costScope?: 'BUSINESS' | 'BRANCH';
   @IsOptional() @IsString() @MaxLength(80) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;

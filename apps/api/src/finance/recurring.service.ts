@@ -475,6 +475,8 @@ export class RecurringCostsService {
   }
 
   private async loadOccurrence(tx: Tx, access: Access, id: string) {
+    // Aynı anda gelen iki "ödendi" isteği sıraya girer; ikincisi ödenmiş durumu görür, ikinci gider yazılmaz.
+    await tx.$queryRaw`SELECT 1 FROM recurring_cost_occurrences WHERE id = ${id}::uuid FOR UPDATE`;
     const o = await tx.recurringCostOccurrence.findUnique({ where: { id }, include: { ...OCC_INCLUDE, recurringCost: { include: { category: { select: { name: true } } } } } });
     if (!o) throw new NotFoundException('Beklenen ödeme bulunamadı.');
     const branch = await coveredBranch(tx, access, o.branchId, ['FINANCE_MANAGE']);

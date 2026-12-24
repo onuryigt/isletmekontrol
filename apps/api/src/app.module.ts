@@ -27,6 +27,7 @@ import { EmailVerificationService } from './auth/email-verification.service';
 import { BusinessesController } from './businesses/businesses.controller';
 import { AccountBusinessModelController } from './accounts/business-model.controller';
 import { AccountLanguagesController } from './accounts/languages.controller';
+import { BranchCopyService } from './businesses/branch-copy.service';
 import { BusinessesService } from './businesses/businesses.service';
 import { AuthGuard } from './common/auth.guard';
 import { PlatformAuthService } from './platform/platform-auth.service';
@@ -175,6 +176,7 @@ import { DownloadStorage } from './downloads/download-storage';
     AccessService,
     AuthService,
     BusinessesService,
+    BranchCopyService,
     RolesService,
     MembersService,
     TillStaffService,

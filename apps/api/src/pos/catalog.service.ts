@@ -13,6 +13,7 @@
  */
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { CARD_TERMINAL, type CardTerminal } from './card-terminal';
+import { FEE_KIND } from './delivery-fee';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
@@ -32,6 +33,7 @@ import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, Reord
 import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
 import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
+import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/suggestions';
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
 import { applyDuePrices } from './price-schedule';
@@ -115,7 +117,7 @@ function categoryWindowInput(from: string | null | undefined, to: string | null 
   if (f && f === t) throw badCategory(tmsg('Görünme saatinin başlangıcı ve bitişi aynı olamaz.'));
   return { visibleFrom: f, visibleTo: t };
 }
-const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'saleUnit'];
+const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'saleUnit', 'suggestedItemIds'];
 
 @Injectable()
 export class PosCatalogService {
@@ -169,6 +171,7 @@ export class PosCatalogService {
         tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: rows.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true } }),
         tx.posSetMenuItemSlot.findMany({ where: { setItemId: { in: rows.filter((i) => i.kind === 'SET').map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { setItemId: true, slotId: true, alternativeGroup: true } }),
       ]);
+      const suggestions = await loadSuggestions(tx, businessId);
       const [pricesOf, groupsOf, slotsOf, barcodesOf, schedulesOf] = [byItem(branchPrices), byItem(groupLinks), byItem(slotLinks.map((s) => ({ ...s, itemId: s.setItemId }))), byItem(extraBarcodes), byItem(schedules)];
       const items = rows.map((i) => ({ ...i, prices: pricesOf(i.id), optionGroups: groupsOf(i.id), setSlots: slotsOf(i.id), barcodes: barcodesOf(i.id), priceSchedules: schedulesOf(i.id) }));
       const delivery = new Map<string, { branchId: string; price: number }[]>();
@@ -189,6 +192,8 @@ export class PosCatalogService {
       return {
         business: { id: business.id, name: business.name, currency: business.currency },
         canEditCatalog: access.coversBusiness(PERM, businessId),
+        /** Varsa `suggestedItemIds` yazılabilir; ürün başına en çok bu kadar. */
+        suggestionLimit: SUGGESTION_LIMIT,
         branches: branches.map((b) => ({ id: b.id, name: b.name, editable: editable.some((e) => e.id === b.id) })),
         productCategories, printers, taxGroups, portions,
         categories: categories.map((c) => ({
@@ -265,6 +270,7 @@ export class PosCatalogService {
             allergens: i.allergens,
             calories: i.calories,
             kioskImageUrl: imageUrlOf(i.kioskImageKey),
+            suggestedItemIds: suggestions.get(i.id) ?? [],
             scheduledPrices: i.priceSchedules
               .filter((p) => p.branchId === null || visible.has(p.branchId))
               .map((p) => ({ id: p.id, branchId: p.branchId, price: p.price, effectiveFrom: p.effectiveFrom, reason: p.reason, createdByName: p.createdByName })),
@@ -278,7 +284,7 @@ export class PosCatalogService {
 
   /** Ürün anahtarına bağlı menü reçeteleri ve son maliyetleri (`show` kapalıysa maliyet boş). */
   async deliveryCost(tx: Tx, businessId: string, ticketId: string) {
-    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null, kind: { not: 'SET' }, asSaleLine: true } });
+    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null, kind: { notIn: ['SET', FEE_KIND] }, asSaleLine: true } });
     const costs = await this.recipeCosts(tx, businessId, lines.map(l => l.productKey));
     let total = 0;
     for (const line of lines) {
@@ -587,6 +593,7 @@ export class PosCatalogService {
       await savePrinters(tx, { accountId: access.accountId, businessId: item.businessId }, { menuItemId: item.id }, dto.printerIds);
       await this.setDeliveryPrices(tx, access, item, dto.deliveryPrices);
       if (extraCodes.length) await this.writeBarcodes(tx, access.accountId, dto.businessId, item.id, extraCodes);
+      if (dto.suggestedItemIds) await writeSuggestions(tx, item, dto.suggestedItemIds);
       await audit(tx, access, { action: 'pos.item_created', entityType: 'PosMenuItem', entityId: item.id, meta: { name: item.name, price: item.price, ...(item.favorite ? { favorite: true } : {}), ...(item.courseNo ? { courseNo: item.courseNo } : {}), ...(allergens.length ? { allergens } : {}), ...(dto.deliveryPrices?.length ? { deliveryPrices: dto.deliveryPrices } : {}) } });
       return item;
     });
@@ -660,6 +667,8 @@ export class PosCatalogService {
       });
       await savePrinters(tx, { accountId: access.accountId, businessId: item.businessId }, { menuItemId: item.id }, dto.printerIds);
       await this.setDeliveryPrices(tx, access, item, dto.deliveryPrices, true);
+      // Yukarıdaki güncelleme ürün satırını kilitledi; eşzamanlı iki kayıt sırayla yazar.
+      const suggested = dto.suggestedItemIds ? await writeSuggestions(tx, item, dto.suggestedItemIds) : null;
       if (dto.price !== undefined && dto.price !== item.price) {
         // Varsayılan fiyat değişti: kendi fiyatı olmayan şubelerde geçerli fiyat değişir.
         const branches = await tx.branch.findMany({ where: { businessId: item.businessId, archivedAt: null }, select: { id: true } });
@@ -689,8 +698,8 @@ export class PosCatalogService {
         await audit(tx, access, { action: 'pos.item_relinked', entityType: 'PosMenuItem', entityId: id, meta: { before: item.productKey, after: dto.productKey } });
       }
       const changes = changesOf(
-        { ...item, descriptionI18n: i18nOf(item.descriptionI18n) },
-        { ...dto, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
+        { ...item, descriptionI18n: i18nOf(item.descriptionI18n), suggestedItemIds: suggested?.before },
+        { ...dto, suggestedItemIds: suggested?.after, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
         ITEM_AUDIT_KEYS,
       );
       await audit(tx, access, {
@@ -910,11 +919,15 @@ export async function applyBranchPrices(tx: Tx, access: Access, businessId: stri
     return { branchId, price, available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
   });
   if (drafts.length) await draftPrices(tx, access, businessId, drafts);
-  // Fiyatı da satış durumu da varsayılana dönen kayıt silinir.
+  // Fiyatı da satış durumu da varsayılana dönen kayıt silinir; şubenin personel puanı aynı satırda durduğundan puanlı kayıt kalır.
   const plain = [...rows.values()].filter((r) => r.price === null && r.available);
   if (plain.length) {
     await tx.$executeRaw`
       DELETE FROM pos_menu_item_prices p USING jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
+      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND p.staff_points IS NULL`;
+    await tx.$executeRaw`
+      UPDATE pos_menu_item_prices p SET price = NULL, available = true, updated_by_name = ${name}, updated_at = ${new Date()}::timestamp
+      FROM jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
       WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid`;
   }
   await saveBranchPrices(tx, access.accountId, [...rows.values()].filter((r) => r.price !== null || !r.available), false);

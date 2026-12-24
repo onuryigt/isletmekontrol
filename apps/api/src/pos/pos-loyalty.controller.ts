@@ -322,7 +322,7 @@ export class PosLoyaltyController {
         SELECT t.id, t.number, t.opened_at AS "createdAt", t.total, t.status::text AS status,
                t.refunded_total AS "refundedTotal", m.id AS "memberId", m.name, t.loyalty_snapshot->>'mode' AS mode,
                COALESCE((t.loyalty_snapshot->>'points')::int, e.points) AS points,
-               COALESCE(pay.amount, 0)::int AS amount,
+               COALESCE(pay.amount, 0)::float8 AS amount,
                (t.status = 'PAID' AND e.id IS NULL AND pay.member_id IS NULL AND t.loyalty_snapshot IS NULL
                  AND t.total > 0 AND prog.type IS DISTINCT FROM 'DISCOUNT') AS "missingPoints"
         FROM pos_tickets t

@@ -16,6 +16,8 @@ import { tmsg } from '../i18n/msg';
 export interface RecipeSnapshot {
   yieldQuantity: string;
   lines: { productId: string; baseQuantity: string }[];
+  /** Verim miktarı için işçilik, paketleme ve diğer kalemler (kuruş); yoksa bulunmaz. */
+  extraCost?: string;
 }
 
 export const WORK_ORDER_STATUSES = {
@@ -137,8 +139,8 @@ export function allowedActions(status: WorkOrderStatus, produced: boolean): Work
   }
 }
 
-export function snapshotOf(yieldQuantity: Dec, lines: readonly { productId: string; baseQuantity: Dec }[]): RecipeSnapshot {
-  return { yieldQuantity: yieldQuantity.toString(), lines: lines.map((l) => ({ productId: l.productId, baseQuantity: l.baseQuantity.toString() })) };
+export function snapshotOf(yieldQuantity: Dec, lines: readonly { productId: string; baseQuantity: Dec }[], extraCost: Dec = ZERO): RecipeSnapshot {
+  return { yieldQuantity: yieldQuantity.toString(), lines: lines.map((l) => ({ productId: l.productId, baseQuantity: l.baseQuantity.toString() })), ...(extraCost.isZero() ? {} : { extraCost: extraCost.toString() }) };
 }
 
 /** Snapshot'ı doğrular (JSON sütunundan okunan değer). */
@@ -175,18 +177,21 @@ export function requirementOf(snapshot: RecipeSnapshot, quantity: Dec): Map<stri
   return out;
 }
 
+/** Üretilen miktarın payına düşen işçilik, paketleme ve diğer kalemler. */
+export const extraCostFor = (snapshot: RecipeSnapshot, quantity: Dec): Dec => (snapshot.extraCost ? dec(snapshot.extraCost).mul(quantity).div(dec(snapshot.yieldQuantity)) : ZERO);
+
 /** Birden çok ihtiyacı toplar (plan malzeme listesi). */
 export function addRequirement(into: Map<string, Dec>, add: Map<string, Dec>) {
   for (const [k, v] of add) into.set(k, (into.get(k) ?? ZERO).add(v));
 }
 
 /**
- * Üretim maliyeti: düşülen malzemelerin birim maliyetleri toplamı (kuruş).
+ * Üretim maliyeti: düşülen malzemelerin birim maliyetleri ve ek kalemlerin toplamı (kuruş).
  * Birim maliyeti bilinmeyen malzeme varsa `incomplete` ve `missing` döner;
  * toplam yalnız bilinenlerden oluşur.
  */
-export function costOf(requirement: Map<string, Dec>, unitCost: (productId: string) => Dec | null | undefined): { total: Dec; incomplete: boolean; missing: string[] } {
-  let total = ZERO;
+export function costOf(requirement: Map<string, Dec>, unitCost: (productId: string) => Dec | null | undefined, extra: Dec = ZERO): { total: Dec; incomplete: boolean; missing: string[] } {
+  let total = extra;
   const missing: string[] = [];
   for (const [productId, q] of requirement) {
     const c = unitCost(productId);

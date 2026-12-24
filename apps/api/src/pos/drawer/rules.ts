@@ -7,6 +7,11 @@ export function conflict(code: string, message: string, details: Record<string, 
   throw new ConflictException({ statusCode: 409, code, message, ...details });
 }
 
+/** Ekranın gördüğü kasa bu arada kapanıp yenisi açıldıysa işlem yeni kasaya yazılmaz. */
+export function sameSession(open: { id: string }, seen?: string) {
+  if (seen && seen.toLowerCase() !== open.id) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.'));
+}
+
 const shownDay = (day: string) => day.split('-').reverse().join('.');
 
 /**
@@ -62,15 +67,40 @@ export interface Tender {
 
 export const sum = <T>(rows: T[], value: (row: T) => number) => rows.reduce((a, r) => a + value(r), 0);
 
+/** Ara sayımda kasiyerin elindeki fiş ya da parayla sayabileceği türler. Cari, puan ve ödenmez sayılmaz. */
+export const COUNT_KINDS = ['CASH', 'CARD', 'MOBILE', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
+export type CountKind = typeof COUNT_KINDS[number];
+
+export interface KindMoney { payments: Tender[]; refunds: { kind: string; amount: number; status: string }[]; collections: { method: string | null; amount: number }[] }
+/** Bir ödeme türünde alınan net para: bahşiş ve cari tahsilat dahil, başarılı iade düşülmüş. Nakit bahşiş girmez. */
+export const kindTotal = (kind: string, { payments, refunds, collections }: KindMoney) => money(sum(payments.filter(p => p.kind === kind), p =>
+  kind === 'CASH' ? (p.tendered ?? p.amount + p.tip) - p.change - p.tip : p.amount + p.tip)
+  + sum(collections, c => c.method === kind ? c.amount : 0)
+  - sum(refunds, r => r.kind === kind && r.status === 'SUCCESS' ? r.amount : 0));
+
+export interface KindCount { kind: CountKind; expected: number; counted: number | null; diff: number | null }
+/**
+ * Ara sayımın tür satırları. Nakit her zaman ilk satırdır. Beklenen parası olup sayılmayan tür
+ * `counted: null` ile saklanır: eksik sayım farksız sayım gibi görünmez. Fark sınırlanmaz: sınırı
+ * aşınca dönen hata, beklenen tutarı bilmemesi gereken kasiyere onu deneyerek buldururdu.
+ */
+export function kindCounts(cash: { expected: number; counted: number }, counted: { kind: CountKind; amount: number }[], rows: KindMoney): { counts: KindCount[]; totalDiff: number } {
+  const counts = COUNT_KINDS.flatMap((kind): KindCount[] => {
+    if (kind === 'CASH') return [{ kind, ...cash, diff: cash.counted - cash.expected }];
+    const expected = kindTotal(kind, rows);
+    const line = counted.find(c => c.kind === kind);
+    if (line) return [{ kind, expected, counted: line.amount, diff: line.amount - expected }];
+    return expected ? [{ kind, expected, counted: null, diff: null }] : [];
+  });
+  return { counts, totalDiff: sum(counts, c => c.diff ?? 0) };
+}
+
 // Nakit bahşiş doğrudan personele gider. Kart ve mobil bahşişi çekmeceden ödenir.
 export function expected(opening: number, movements: { kind: string; amount: number }[], expenses: number,
   payments: Tender[], refunds: { kind: string; amount: number; status: string }[], collections: { method: string | null; amount: number }[]) {
   const flow = sum(movements, r => r.kind === 'IN' ? r.amount : ['OUT', 'DROP'].includes(r.kind) ? -r.amount : 0);
   const cashPayout = sum(payments, p => p.kind === 'CASH' ? 0 : p.tip);
-  const byKind = (kind: string) => money(sum(payments.filter(p => p.kind === kind), p =>
-    kind === 'CASH' ? (p.tendered ?? p.amount + p.tip) - p.change - p.tip : p.amount + p.tip)
-    + sum(collections, c => c.method === kind ? c.amount : 0)
-    - sum(refunds, r => r.kind === kind && r.status === 'SUCCESS' ? r.amount : 0));
+  const byKind = (kind: string) => kindTotal(kind, { payments, refunds, collections });
   return {
     cash: money(opening + flow - expenses - cashPayout + byKind('CASH')), card: byKind('CARD'), mobile: byKind('MOBILE'),
     cashPayout, expenses, flow, collections: sum(collections, c => c.amount),

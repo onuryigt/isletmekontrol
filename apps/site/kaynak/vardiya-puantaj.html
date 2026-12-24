@@ -7,7 +7,7 @@ aciklama: Haftalık vardiya planını hazırlayın, personel telefonunda görsü
     <h1>Vardiyayı hazırlayın, ay sonunda puantaj hazır olsun</h1>
     <p class="lead">Plan, giriş çıkış ve izin aynı yerde tutulur. Ay bittiğinde kimin kaç saat çalıştığını kâğıtlardan toplamazsınız.</p>
     <p class="eylem">{{kayit}}</p>
-    <p class="tutar">Temel pakete dahildir. Personel sayısı ücreti değiştirmez.</p>
+    <p class="tutar">Temel pakete dahildir.<!--fiyatli--> Personel sayısı ücreti değiştirmez.<!--fiyatsiz--><!--/fiyat--></p>
   </div>
   {{resim 07-vardiya | Ahşap masada fincanın yanında, haftalık vardiyayı gösteren telefon | (max-width:899px) 100vw, 50vw}}
 </section>
@@ -15,9 +15,9 @@ aciklama: Haftalık vardiya planını hazırlayın, personel telefonunda görsü
 <section class="kap pay" aria-labelledby="plan">
   <div class="ikili">
     <h2 id="plan">Pazar akşamı, gelecek haftanın planı</h2>
-    <p>Geçen haftayı kopyalar, değişen günleri düzeltirsiniz. Çakışan vardiya ya da izinli kişi varsa kaydetmeden önce uyarı görürsünüz. Boş kalan vardiyalar sarı durur.</p>
+    <p>Geçen haftayı kopyalar, değişen günleri düzeltirsiniz. Çakışan vardiya ya da izinli kişi varsa kaydetmeden önce uyarı görürsünüz. Kişi sayısı yetmeyen günde “Kadro eksik” yazar.</p>
   </div>
-  <div class="sahne"><picture><source media="(max-width:699px)" srcset="ekran/vardiya-telefon.webp" width="1000" height="1077"><img class="ekran" src="ekran/vardiya-1000.webp" srcset="ekran/vardiya-1000.webp 1000w, ekran/vardiya-2000.webp 2000w" sizes="91vw" width="2000" height="1124" loading="lazy" alt="21-27 Aralık vardiya planı. Altı kişi yazılı, perşembe ve pazar birer vardiya boş"></picture></div>
+  <div class="sahne">{{ekran vardiya | 14-20 Aralık vardiya planı, kişilerin gün gün saatleri | 91vw}}</div>
   <div class="ikili alt-yazi">
     <h3>Boş vardiyayı kim alabilir</h3>
     <p>“Öneri al” dediğinizde kadro açığına, izinlere, kişinin çalışabildiği saatlere ve dinlenme süresine bakılır. Öneri sizin koyduğunuz kurallardan çıkar, siz onaylamadan plana yazılmaz.</p>
@@ -27,14 +27,14 @@ aciklama: Haftalık vardiya planını hazırlayın, personel telefonunda görsü
 <section class="tel-yan kap pay" aria-labelledby="telefon">
   <div class="metin">
     <h2 id="telefon">Personel planı telefonunda görür</h2>
-    <p>Planı paylaştığınızda herkes kendi günlerini görür. Mağazadan uygulama indirmez, sayfayı tarayıcıda açıp ana ekranına ekler. <a href="prim-gorev.html">Görevleri, duyuruları ve satış hedefi</a> de aynı sayfadadır.</p>
+    <p>Planı paylaştığınızda herkes kendi günlerini görür. Sayfasını telefonunun tarayıcısında açar, <a href="prim-gorev.html">görevleri, duyuruları ve satış hedefi</a> de oradadır.</p>
     <dl class="satirlar talep">
       <div><dt>İzin istiyor</dt><dd>Günleri seçip gönderir. Onayladığınızda plana işlenir, kalan izin günü azalır.</dd></div>
       <div><dt>Vardiyasını değiştirmek istiyor</dt><dd>İş arkadaşına sorar. O kabul ederse talep size gelir, son sözü siz söylersiniz.</dd></div>
       <div><dt>Molaya çıkıyor</dt><dd>Molayı başlatır ve bitirir. Ücretsiz mola çalışma süresinden düşer.</dd></div>
     </dl>
   </div>
-  {{ekran tel-vardiyam | Telefonda bugünkü vardiya, giriş saati, gelecek günler, izin ve değişim talebi | 320px | telefon}}
+  {{ekran tel-vardiyam | Telefonda bugünkü vardiya, 15.00 ile 23.00 arası, ve gelecek günler | 320px | telefon}}
 </section>
 
 <section class="tasli" aria-labelledby="giris-b"><div class="kap">
@@ -59,7 +59,7 @@ aciklama: Haftalık vardiya planını hazırlayın, personel telefonunda görsü
     <h2 id="puantaj">Ayın 1’i, puantaj açılır</h2>
     <p>Gün, saat, geç kalma, fazla mesai ve izin kişi kişi hazırdır. Haftalık 45 saat sınırı hazır gelir, değiştirebilirsiniz. Bakılacak satırları kontrol edip Excel dosyasını muhasebecinize gönderirsiniz.</p>
   </div>
-  <div class="sahne">{{ekran puantaj | Kasım puantajı: yedi kişi, toplam 1.176 saat çalışma, 28 saat fazla mesai | (max-width:699px) 100vw, 91vw}}</div>
+  <div class="sahne">{{ekran puantaj | Kasım puantajı: yedi kişinin gün gün çalışma saatleri | (max-width:699px) 100vw, 91vw}}</div>
 </section>
 
 <section class="kap pay karsi" aria-labelledby="duzelt">
@@ -93,5 +93,5 @@ aciklama: Haftalık vardiya planını hazırlayın, personel telefonunda görsü
 
 <section class="kap son-resim" aria-labelledby="son">
   {{resim mutfak-foto | Mutfakta birlikte çalışan iki aşçı | 91vw}}
-  <div class="ikili"><h2 id="son">Gelecek haftayı burada planlayın</h2><div><p>Deneme süresinde bütün ekibi ekleyebilirsiniz. Kart bilgisi istenmez.</p><p class="eylem">{{kayit}}</p></div></div>
+  <div class="ikili"><h2 id="son">Gelecek haftayı burada planlayın</h2><div><p><!--kayitli-->Deneme süresinde bütün ekibi ekleyebilirsiniz. Kart bilgisi istenmez.<!--kayitsiz-->İki üç kişi ve bir haftalık planla başlayın.<!--/kayit--></p><p class="eylem">{{kayit}}</p></div></div>
 </section>

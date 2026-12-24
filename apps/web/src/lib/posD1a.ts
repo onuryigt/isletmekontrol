@@ -5,6 +5,7 @@
  * durum göstergesi (D1-15).
  */
 import type { PaymentKind } from './pos';
+import { amountRange, SALE_MARKS, type SaleMark, searchAmount } from './saleSearch';
 import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- D1-2: önceki adisyonlar ----
@@ -59,9 +60,19 @@ export interface ReceiptEvent {
   amount?: number | null;
 }
 
+export interface ReceiptEntry {
+  lineId: string;
+  byName: string;
+  at: string;
+  round: number | null;
+  deviceTime: boolean;
+}
+
 export interface ReceiptDetail extends ReceiptRow {
   ticket: import('./pos').Ticket;
   removedLines: { id: string; name: string; quantity: number; total: number; removedAt: string; removedByName: string | null; addedByName: string }[];
+  /** Kalemi kim, ne zaman, kaçıncı siparişte girdi; `deviceTime`: kesintide girildi, saat cihazın. */
+  entries?: ReceiptEntry[];
   events: ReceiptEvent[];
   priceChanges: ReceiptEvent[];
   can: { reprint: boolean; reopen: boolean; refund?: boolean };
@@ -78,10 +89,14 @@ export interface ReceiptFilter {
   number: string;
   /** POS-10b: çevrimdışı işaretli adisyonlar. */
   offline: '' | 'only' | 'exclude';
+  /** Yazıldığı gibi durur ("250,00"); yalnız `amount` doluysa tam eşleşir. */
+  amount: string;
+  amountTo: string;
+  marks: SaleMark[];
   page: number;
 }
 
-const URL_KEYS: Record<keyof ReceiptFilter, string> = { from: 'bas', to: 'bit', table: 'masa', staff: 'personel', method: 'yontem', status: 'durum', number: 'no', offline: 'cevrimdisi', page: 'sayfa' };
+const URL_KEYS: Record<keyof ReceiptFilter, string> = { from: 'bas', to: 'bit', table: 'masa', staff: 'personel', method: 'yontem', status: 'durum', number: 'no', offline: 'cevrimdisi', amount: 'tutar', amountTo: 'ust', marks: 'ozellik', page: 'sayfa' };
 export const HISTORY_SCREEN = 'onceki';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -114,7 +129,13 @@ export function shiftDay(day: string, n: number): string {
 /** Varsayılan süzgeç: bugün (şubenin saat diliminde). */
 export function defaultFilter(now = new Date(), timeZone?: string): ReceiptFilter {
   const today = localDay(now, timeZone);
-  return { from: today, to: today, table: '', staff: '', method: '', status: '', number: '', offline: '', page: 1 };
+  return { from: today, to: today, table: '', staff: '', method: '', status: '', number: '', offline: '', amount: '', amountTo: '', marks: [], page: 1 };
+}
+
+/** Son satışlardan geçmişe geçince: son 30 gün. Aranan satış bugünün değildir. */
+export function searchFilter(now = new Date(), timeZone?: string): ReceiptFilter {
+  const f = defaultFilter(now, timeZone);
+  return { ...f, from: shiftDay(f.to, -29) };
 }
 
 /** Adresten süzgeç (geçersiz değerler varsayılana düşer). */
@@ -132,6 +153,10 @@ export function filterFromSearch(search: string, now = new Date(), timeZone?: st
   f.number = /^\d{1,8}$/.test(get('number')) ? get('number') : '';
   const off = get('offline');
   f.offline = off === 'only' || off === 'exclude' ? off : '';
+  if (searchAmount(get('amount')) !== null) f.amount = get('amount');
+  if (searchAmount(get('amountTo')) !== null) f.amountTo = get('amountTo');
+  const marks = get('marks').split(',');
+  f.marks = SALE_MARKS.map((m) => m.key).filter((k) => marks.includes(k));
   const page = Number(get('page'));
   f.page = Number.isInteger(page) && page > 0 ? page : 1;
   return f;
@@ -163,6 +188,8 @@ export function filterToQuery(f: ReceiptFilter, pageSize: number): string {
   if (f.status) q.set('status', f.status);
   if (f.number) q.set('number', f.number);
   if (f.offline) q.set('offline', f.offline);
+  for (const [k, v] of Object.entries(amountRange(f.amount, f.amountTo))) q.set(k, v);
+  for (const k of f.marks) q.set(k, 'yes');
   return q.toString();
 }
 

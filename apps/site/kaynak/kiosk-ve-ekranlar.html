@@ -2,17 +2,14 @@
 baslik: Kiosk, sipariş numarası ekranı ve müşteri ekranı | Roof POS
 aciklama: Müşteri siparişini kioskta kendi verir, numarasını ekranda izler, kasada öder. Hangi ekranın ne işe yaradığı ve bugün neyin eksik olduğu.
 ---
-<section class="kap pano-bas">
+<section class="hepsi-bas kap ikili">
+  <h1>Kiosk, numara ekranı ve müşteri ekranı</h1>
   <div>
-    <h1>Kiosk, numara ekranı ve müşteri ekranı</h1>
-    <p class="lead">Tezgâhta sıra uzadığında müşterinin bakacağı üç ekran. Birini ya da hepsini kullanabilirsiniz.</p>
-    <p class="eylem">{{kayit}}</p>
-  </div>
-  <div class="pano" role="img" aria-label="Örnek sipariş numarası ekranı. Hazırlanıyor: 118, 119, 121, 122, 123, 124. Hazır: 116, 117, 120.">
-    <div><p>Hazırlanıyor</p><ul><li>118</li><li>119</li><li>121</li><li>122</li><li>123</li><li>124</li></ul></div>
-    <div class="hazir"><p>Hazır</p><ul><li>116</li><li>117</li><li>120</li></ul></div>
+    <p>Tezgâhta sıra uzadığında müşterinin bakacağı üç ekran. Birini ya da hepsini kullanabilirsiniz.</p>
+    <p class="eylem">{{kayit}}{{goster}}</p>
   </div>
 </section>
+<div class="kap">{{varsa numara-ekrani | Numara ekranında sıradaki, hazırlanan ve hazır siparişler | (max-width:699px) 100vw, 91vw}}</div>
 
 <section class="kap pay" aria-labelledby="oglen">
   <div class="ikili">
@@ -42,7 +39,7 @@ aciklama: Müşteri siparişini kioskta kendi verir, numarasını ekranda izler,
     <thead><tr><th scope="col">Ekran</th><th scope="col">Müşteri ne görür</th><th scope="col">Ne gerekir</th></tr></thead>
     <tbody>
       <tr><th scope="row">Kiosk</th><td>Menü, seçenekler ve sepet. Boşta kendi fotoğraf ve videolarınız döner. Müşteri yarım bırakıp giderse bir buçuk dakika sonra başa döner.</td><td>Dokunmatik bir tablet ve sağlam bir ayak. Tablet panelde kiosk olarak tanıtılır.</td></tr>
-      <tr><th scope="row">Numara ekranı</th><td>Hazırlanan ve hazır numaralar. Hazır numaranın kaç dakika kalacağını siz seçersiniz.</td><td>Tarayıcısı olan bir televizyon ya da ekran. Numaralar <a href="mutfak-ekrani.html">mutfak ekranındaki</a> işaretle değişir, o yüzden mutfak ekranı da kullanılmalıdır.</td></tr>
+      <tr><th scope="row">Numara ekranı</th><td>Sıradaki, hazırlanan ve hazır numaralar. Hazır numaranın kaç dakika kalacağını siz seçersiniz.</td><td>Tarayıcısı olan bir televizyon ya da ekran. Numaralar <a href="mutfak-ekrani.html">mutfak ekranındaki</a> işaretle değişir, o yüzden mutfak ekranı da kullanılmalıdır.</td></tr>
       <tr><th scope="row">Müşteri ekranı</th><td>Kasiyerin girdiği ürünler ve toplam. Yanlış bir ürün varsa müşteri ödemeden önce görür. Boşta kampanya görselleriniz döner.</td><td>Kasanın yanında, müşteriye dönük ikinci bir tablet ya da ekran.</td></tr>
     </tbody>
   </table>
@@ -71,4 +68,4 @@ aciklama: Müşteri siparişini kioskta kendi verir, numarasını ekranda izler,
 
 {{ilgili | İlgili sayfalar | fast-food mutfak-ekrani qr-menu cihazlar}}
 
-<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Bir tabletle tezgâhta deneyin</h2><p>14 gün boyunca bütün ekranlar açık. Kart bilgisi istenmez.</p></div><p class="eylem">{{kayit}}<a class="bag" href="cihazlar.html">Cihazlar</a></p></section>
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Bir tabletle tezgâhta deneyin</h2><p><!--kayitli-->14 gün boyunca bütün ekranlar açık. Kart bilgisi istenmez.<!--kayitsiz-->Tarayıcısı güncel bir tablet yeter.<!--/kayit--></p></div><p class="eylem">{{kayit}}<a class="bag" href="cihazlar.html">Cihazlar</a></p></section>

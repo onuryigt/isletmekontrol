@@ -3,11 +3,15 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Que
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { BusinessesService } from './businesses.service';
-import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
+import { BranchCopyService } from './branch-copy.service';
+import { CopyBranchDto, CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
 
 @Controller()
 export class BusinessesController {
-  constructor(private readonly service: BusinessesService) {}
+  constructor(
+    private readonly service: BusinessesService,
+    private readonly copies: BranchCopyService,
+  ) {}
 
   @RequirePermission('BUSINESS_VIEW')
   @Get('businesses')
@@ -43,14 +47,28 @@ export class BusinessesController {
     @CurrentAccess() access: Access,
     @Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string,
     @Query('archived') archived?: string,
+    @Query('summary') summary?: string,
   ) {
-    return this.service.listBranches(access, businessId, archived === 'true');
+    return this.service.listBranches(access, businessId, archived === 'true', summary === 'true');
   }
 
   @RequirePermission('BRANCH_VIEW')
   @Get('branches/:id')
   getBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
-    return this.service.getBranch(access, id);
+    return this.service.branchCard(access, id);
+  }
+
+  /** Kopyalama formu: taşınacaklar, seçilebilecek ekip ve atlanma nedenleri. */
+  @RequirePermission('BRANCH_CREATE')
+  @Get('branches/:id/copy')
+  previewCopy(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copies.preview(access, id);
+  }
+
+  @RequirePermission('BRANCH_CREATE')
+  @Post('branches/:id/copy')
+  copyBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CopyBranchDto) {
+    return this.copies.copy(access, id, dto);
   }
 
   @RequirePermission('BRANCH_CREATE')

@@ -4,6 +4,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { PosPrintQueueService } from '../printing/print-queue.service';
 import { PosReceiptsService, ReceiptScope } from '../printing/receipts.service';
 import { validateTaxId } from '../tax-id';
+import { FEE_KIND } from '../delivery-fee';
 import { priceOf } from '../pricing';
 import { allocate, vatOf } from '../money';
 import { DocumentDto, Mapping, RecipientDto } from './fiscal.dto';
@@ -48,12 +49,15 @@ export async function fiscalLines(tx: Tx, t: Ticket, exceptions: Record<string,s
   const products = await tx.posMenuItem.findMany({ where: { businessId: t.businessId, id: { in: t.lines.flatMap(l => l.menuItemId ? [l.menuItemId] : []) } },
     select: { id: true, fiscalTaxGroupId: true } });
   const rows = linesOf(t);
+  // Teslimat ücretinin ürünü yoktur: aynı KDV oranındaki departmana yazılır.
+  const fees = new Set(t.lines.filter(l => l.kind === FEE_KIND).map(l => l.id));
   return rows.map(l => {
     const parent = rows.find(r => r.id === l.parent);
     const item = products.find(p => p.id === (l.menuItemId ?? parent?.menuItemId));
     const override = exceptions[l.id] ?? (l.parent && exceptions[l.parent]);
     const id = override || item?.fiscalTaxGroupId;
-    const group = groups.find(g => g.id === id);
+    const group = id ? groups.find(g => g.id === id) : fees.has(l.id)
+      ? groups.filter(g => g.rateBp === l.rateBp && g.fiscalDepartment).sort((a, b) => a.fiscalDepartment! - b.fiscalDepartment!)[0] : undefined;
     if (!group?.fiscalDepartment) fail(422, 'FISCAL_DEPARTMENT', l.name + ' için ürün KDV grubunu ve ÖKC departmanını eşleyin.');
     const rateBp = override ? group.rateBp : l.rateBp;
     const history = group.history as {rateBp:number; fiscalDepartment:number|null}[];

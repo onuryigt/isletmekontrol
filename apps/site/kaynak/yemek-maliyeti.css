@@ -5,17 +5,17 @@
 .malz{border:0;border-top:1px solid var(--cizgi);padding:12px 0;min-width:0}
 .malz legend,.malz label>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .malz label{position:relative;display:block;min-width:0}
-.malz input,.malz select{width:100%;min-height:48px;padding:0 10px;border:1px solid #8b9599;border-radius:8px;background:#fff;color:var(--ink);font:400 17px Onest,sans-serif;text-align:right}
+.malz input,.malz select{width:100%;min-height:48px;padding:0 10px;border:1px solid var(--kenarlik);border-radius:8px;background:var(--kutu);color:var(--ink);font:400 17px Onest,sans-serif;text-align:right}
 .malz .ad input,.malz select{text-align:left}
 .malz output{font-size:17px;font-variant-numeric:tabular-nums}
 .malz button{min-height:44px;border:0;background:none;color:var(--ikinci);font:400 16px Onest,sans-serif;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
-input[aria-invalid=true]{border-color:#b3261e!important;border-width:2px!important}
+input[aria-invalid=true]{border-color:var(--kirmizi)!important;border-width:2px!important}
 .ekle{display:flex;flex-wrap:wrap;gap:0 32px;padding:10px 0 28px;border-top:1px solid var(--cizgi)}.ekle[hidden]{display:none}
 .ekle button{border:0;background:none;font-family:Onest,sans-serif;cursor:pointer}
 .ozet .net{border-top:0;margin-top:0;padding-top:0;flex-wrap:wrap}
 .sonuc{margin:18px 0}
-.sonuc>div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid #cfcec7}
-.sonuc>div:last-child{border-bottom:1px solid #cfcec7}
+.sonuc>div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--cizgi-tas)}
+.sonuc>div:last-child{border-bottom:1px solid var(--cizgi-tas)}
 .sonuc dt,.sonuc dd{font-size:17px}.sonuc dd{font-weight:500}
 .ozet .not+.not{margin-top:12px}
 .malz i{position:absolute;left:11px;bottom:12px;font-style:normal;font-size:15px;line-height:24px;color:var(--ikinci);pointer-events:none}

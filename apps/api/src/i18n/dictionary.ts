@@ -135,6 +135,31 @@ export function t(lang: Lang | null | undefined, key: string, vars?: Vars): stri
   return render(lookup(lang, key) ?? key, vars);
 }
 
+export interface CompiledText {
+  /** Metin bu anahtardan üretilmişse çevirisi, değilse `null`. `value` metinden geri okunan değeri çevirir. */
+  translate(lang: TranslatedLang, text: string, value?: (v: string) => string): string | null;
+}
+
+/**
+ * Tek anahtarın geri okunması: hangi anahtarların denendiği belliyse
+ * (kaydedilmiş notlar) sözlüğün bütün şablonları taranmaz, başka ekranın
+ * benzer cümlesi de araya girmez.
+ */
+export function compileText(key: string): CompiledText {
+  const tpl = compileTemplate(key);
+  return {
+    translate(lang, text, value = (v) => v) {
+      const vars: Vars = {};
+      if (tpl) {
+        const m = tpl.re.exec(text);
+        if (!m) return null;
+        tpl.names.forEach((n, i) => { vars[n] = value(m[i + 1]); });
+      } else if (text !== key) return null;
+      return t(lang, key, vars);
+    },
+  };
+}
+
 /**
  * Daha önce Türkçe olarak oluşturulmuş metni çevirir: önce birebir anahtar,
  * sonra şablonlar (`Stok yetersiz: {ad}` → değer metinden geri okunur).

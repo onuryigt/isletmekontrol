@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { IsIn, IsOptional, IsString } from 'class-validator';
 import { addDays, formatHm, localClock, parseHm, zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
@@ -54,6 +55,15 @@ export function operation(e: { type: string; amount: number | null; actorName: s
 
 export const mask = (last: string | null) => last && /^\d{4}$/.test(last) ? '•••• ' + last : null;
 
+const summaryWhere = (accountId: string, { id: branchId, businessId }: FinBranch, from: Date, to: Date) =>
+  ({ accountId, businessId, branchId, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: { gte: from, lt: to } }) satisfies Prisma.SaleWhereInput;
+
+/** `mobileSummary` toplamındaki satışların saklanan para birimleri; satış yoksa boş. */
+export async function summaryCurrencies(tx: Tx, accountId: string, branch: FinBranch, now: Date) {
+  const { from, to } = mobilePeriod(branch, { period: 'today' }, now);
+  return (await tx.sale.groupBy({ by: ['currency'], where: summaryWhere(accountId, branch, from, to) })).map(r => r.currency);
+}
+
 // Keep the small mobile view on the same business day and revenue definition
 // as mobileReport, without loading any ticket, line, payment or staff detail.
 export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch, now: Date) {
@@ -61,7 +71,7 @@ export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch
   const { localFrom, localTo, from, to } = mobilePeriod(branch, { period: 'today' }, now);
   const rows = await tx.sale.groupBy({
     by: ['type'],
-    where: { accountId, businessId, branchId, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: { gte: from, lt: to } },
+    where: summaryWhere(accountId, branch, from, to),
     _count: true,
     _sum: { total: true, nonRevenueTotal: true },
   });
@@ -125,7 +135,7 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
     'İndirimli ürünler': group(items.filter(i => i.discountTotal > 0).map(i => ({ ...i, total: i.discountTotal }))),
     'İptal edilenler': group(cancellations),
     'İndirim sebepleri': group(losses.filter(l => l.kind === 'İndirim').map(l => ({ ...l, name: l.reason || 'Belirtilmedi' }))),
-    'Ödeme tipleri': group(payments.filter(p => p.status === 'SUCCESS').map(p => ({ name: p.name, total: p.amount }))),
+    'Ödeme tipleri': group(payments.filter(p => p.status === 'SUCCESS' || p.status === 'RETURNED').map(p => ({ name: p.name, total: p.amount }))),
     'Kampanyalar': group(tickets.filter(t => soldIds.has(t.id)).flatMap(t => ((t.promoNotes ?? []) as unknown as PromoNote[]).filter(n => n.applied)
       .map(n => ({ name: n.name, quantity: n.quantity, total: n.amount })))),
     'Kanallar': group(sales.map(s => {

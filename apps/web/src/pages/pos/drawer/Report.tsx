@@ -33,7 +33,7 @@ export function Timeline({ rows, tz, currency }: { currency?: string | null; row
     {rows.filter(r => !person || r.actor === person).map(r => <Box key={r.id} sx={{ ...wrap, py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <Typography variant="body2" color="text.secondary">{localInput(r.createdAt, tz).replace('T', ' ')}</Typography>
       <Chip label={r.kind === 'COUNT' ? t('Ara sayım', 'Spot count') : t(labels[r.kind] ?? r.kind)}/><b>{r.actor}</b><span>{r.reason}</span>
-      {r.kind === 'COUNT' ? <Box sx={{ marginInlineStart: 'auto' }}>
+      {r.kind === 'COUNT' || r.diff != null ? <Box sx={{ marginInlineStart: 'auto' }}>
         {countMoney(r.amount, currency)}
         {r.diff != null && <> · {t('Fark', 'Difference')} {countMoney(r.diff, currency)}</>}
       </Box> : !!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount, currency)}</Box>}
@@ -84,12 +84,19 @@ export function Result({ data, retry, currency }: { currency?: string; data: Cou
     <CountSummary data={data}/>
     {data.fiscalZ ? <ZReport currency={currency ?? data.currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">{t('Z')} · {data.zNo}</Typography>}
     <Typography variant="subtitle2">{t('Kasa sayımı', 'Drawer count')}</Typography>
+    {data.countHidden ? <>
+      {data.tills?.map(row => row.cash != null && row.totalDiff != null && <Alert key={row.sessionId} severity={row.totalDiff ? 'warning' : 'success'}>
+        {row.cashier} · {t('Nakit')} {money(row.cash)} · {t('Toplam fark')} {money(row.totalDiff)}
+      </Alert>)}
+      <Typography color="text.secondary">{t('Diğer kasaların sayımını yalnız rapor yetkisi olanlar görür.', 'Only people with report access can see the other register counts.')}</Typography>
+    </> : <>
     <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>{t('Toplam fark')} {money(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
     {(['cash','card','mobile'] as const).map((k,i) => <Typography key={k}>
       <b>{[t('Nakit'),t('Kart'),t('Mobil')][i]}</b> · {t('Sayılan')} {money(data[k])} · {t('Beklenen')} {money(data.system[k])} · {t('Fark')} {money(data.diff[k])}
     </Typography>)}
     {data.banks.map(b => <Typography key={b.name}>{b.name} · {money(b.amount)}</Typography>)}
     <Typography variant="body2">{t('Cari tahsilat')} {money(data.system.collections)} · {t('Kurye nakdi')} {money(data.system.courier)} · {t('Kasadan bahşiş')} {money(data.system.cashPayout)} · {t('Gider')} {money(data.system.expenses)} · {t('İade')} {money(data.system.refund)} · {t('Net giriş')} {money(data.system.flow)}</Typography>
+    </>}
     <PaymentSummary data={data.paymentBreakdown} currency={currency ?? data.currency} t={t} closing till={data.dayEnded === false}/>
   </Stack>;
 }
@@ -284,7 +291,7 @@ export function Report({ data, panel = false, printing, view }: {
     {currency !== null && active === 'SUMMARY' && <>
     {key === 'methods' && <>
       <Typography variant="body2" color="text.secondary">
-        {t('Ödenmez kayıtları üstteki ödeme tutarına dahildir. Net dökümde yer almaz.', 'The payment amount above includes unpaid entries. The net breakdown excludes them.')}
+        {t('Ödenmez kayıtları üstteki ödeme tutarına dahildir. Net dökümde yer almaz.', 'The payment amount above includes No charge entries. The net breakdown excludes them.')}
       </Typography>
       <PaymentSummary data={data.paymentBreakdown} currency={payment} t={t} />
       <Typography variant="subtitle2">{t('Brüt ödeme payları · iadeler düşülmedi', 'Gross payment shares · before refunds')}</Typography>

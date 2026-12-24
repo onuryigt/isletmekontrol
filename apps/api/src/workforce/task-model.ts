@@ -151,6 +151,14 @@ export function finishedOnTime(t: { dueAt: Date | null; completedAt: Date | null
   return !(t.dueAt && t.completedAt && t.completedAt > t.dueAt);
 }
 
+/** Planlı ve gerçek süre (dakika) ile farkı. Başlatılmadan bitirilen görevin gerçek süresi bilinmez. */
+export function taskDurations(t: { plannedStartAt: Date | null; dueAt: Date | null; startedAt: Date | null; completedAt: Date | null }) {
+  const minutes = (a: Date | null, b: Date | null) => (a && b ? Math.max(0, Math.round((b.getTime() - a.getTime()) / 60_000)) : null);
+  const plannedMinutes = minutes(t.plannedStartAt, t.dueAt);
+  const actualMinutes = minutes(t.startedAt, t.completedAt);
+  return { plannedMinutes, actualMinutes, durationDifferenceMinutes: plannedMinutes !== null && actualMinutes !== null ? actualMinutes - plannedMinutes : null };
+}
+
 /** Değerlendirme bekleyen görev kaç saattir bekliyor. */
 export function waitingHours(completedAt: Date, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - completedAt.getTime()) / 3_600_000));

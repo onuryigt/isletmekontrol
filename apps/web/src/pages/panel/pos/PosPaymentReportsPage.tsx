@@ -168,7 +168,7 @@ const COLUMNS: Record<ReportTab, Col[]> = {
         Array.isArray(r.payments) && r.payments.length ? (
           <Box component="ul" sx={{ m: 0, pl: 2 }}>
             {(r.payments as { name: string; amount: number; statusLabel: string; status: string }[]).map((p, i) => (
-              <Box component="li" key={i} sx={p.status === 'VOIDED' || p.status === 'FAILED' ? { color: 'text.secondary', textDecoration: 'line-through' } : undefined}>
+              <Box component="li" key={i} sx={['VOIDED', 'FAILED', 'RETURNED'].includes(p.status) ? { color: 'text.secondary', textDecoration: 'line-through' } : undefined}>
                 {p.name} {fmtMoney(p.amount)} · {p.statusLabel}
               </Box>
             ))}

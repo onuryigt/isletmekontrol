@@ -6,12 +6,14 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { CostHistoryRow, costOnDay, loadCostHistory } from '../stock/cost-on-day';
-import { dec } from '../stock/stock';
+import { CostHistoryRow, costOnDay } from '../stock/cost-on-day';
+import { type CostMethod, costRules, type DailyCosts, loadDailyCosts } from '../stock/daily-costs';
+import { isFeeItem } from '../pos/delivery-fee';
+import { dec, ZERO } from '../stock/stock';
 import { CostLookup, menuUnitCost, optionUnitCost } from '../stock/stock-calc';
-import { chosenOptions, loadRecipeData, RecipeData, RecipeRow, saleRecipe, toShape } from '../stock/stock-recipe-data';
+import { chosenOptions, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleRecipe, toShape } from '../stock/stock-recipe-data';
 import { currencyCode } from './currency';
-import type { CostPart, UnitCostResult } from './product-cost';
+import type { CostBasis, CostPart, UnitCostResult } from './product-cost';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -69,27 +71,12 @@ export class UnitCosts {
     private readonly history: Map<string, CostHistoryRow[]>,
   ) {}
 
-  /** Reçetelerin yarı mamuller dahil bütün malzemeleri. */
-  static ingredients(recipes: Iterable<RecipeRow>, semiByProduct: RecipeData['semiByProduct']): Set<string> {
-    const out = new Set<string>();
-    const walk = (r: RecipeRow) => {
-      for (const l of r.lines) {
-        if (out.has(l.productId)) continue;
-        out.add(l.productId);
-        const semi = semiByProduct.get(l.productId);
-        if (semi) walk(semi);
-      }
-    };
-    for (const r of recipes) walk(r);
-    return out;
-  }
-
   /** Bu reçetenin maliyetinin değişebildiği günler, artan sırada. */
   private changes(recipe: RecipeRow): string[] {
     let list = this.days.get(recipe.id);
     if (!list) {
       const days = new Set<string>();
-      for (const id of UnitCosts.ingredients([recipe], this.data.semiByProduct)) for (const h of this.history.get(id) ?? []) days.add(h.day);
+      for (const id of recipeIngredients([recipe], this.data.semiByProduct)) for (const h of this.history.get(id) ?? []) days.add(h.day);
       this.days.set(recipe.id, (list = [...days].sort()));
     }
     return list;
@@ -114,6 +101,8 @@ export class UnitCosts {
   }
 
   private source(productKey: string, companions: string[]): (day: string) => UnitCostResult {
+    // Teslimat ücreti ürün değildir: reçetesi aranmaz, malzeme maliyeti yoktur.
+    if (isFeeItem({ productKey })) return () => ({ cost: ZERO });
     const keys = new Set([productKey, ...companions]);
     const source = saleRecipe(productKey, keys, this.data);
     if (!('recipe' in source)) {
@@ -157,11 +146,16 @@ export interface CostQuery {
   items: Sql;
   revenue: Sql;
   base: Sql;
+  /** Rapordan seçilen yöntem; verilmezse her işletmenin kendi ayarı. */
+  method?: CostMethod;
+  byBranch?: boolean;
 }
 
 interface PartRow {
   label: string;
   business_id: string;
+  /** Yalnız şube fiyatı kullanan işletmede dolu. */
+  branch_id: string | null;
   product_key: string | null;
   name: string;
   currency: string;
@@ -181,7 +175,9 @@ interface PartRow {
  * kalemi değildir; ciro dışı kalem de alınmaz. `currencyOf`: maliyetin birimi
  * (işletmenin bugünkü ayarı); satış başka birimdeyse maliyeti kullanılmaz.
  */
-export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: string; currency: string }[], reportCurrency: string | null): Promise<CostPart[]> {
+export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: string; currency: string }[], reportCurrency: string | null): Promise<{ parts: CostPart[]; basis: CostBasis }> {
+  const costing = await costRules(tx, businesses.map((b) => b.id), q);
+  const branchPriced = [...costing].filter(([, r]) => r.byBranch).map(([id]) => id);
   const recipes = new Map<string, RecipeData>();
   const rules = new Map<string, CompanionRule>();
   /** İşletme|ürün anahtarı -> fişte aranan anahtar -> sıra. */
@@ -207,15 +203,15 @@ export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: stri
   // Metinler bayt sırasıyla gruplanır (COLLATE "C"): bir yıllık satışta dil kurallı sıralama saniyeler ekliyor.
   const bytes = (x: Sql) => sql`(${x}) COLLATE "C"`;
   const rows = await tx.$queryRaw<PartRow[]>(sql`
-    SELECT x.label, x.business_id::text AS business_id, x.product_key, MAX(x.name) AS name, UPPER(BTRIM(x.currency)) AS currency, x.day::text AS day, x.treat, x.is_return, x.taxed, x.companions,
+    SELECT x.label, x.business_id::text AS business_id, x.branch_id::text AS branch_id, x.product_key, MAX(x.name) AS name, UPPER(BTRIM(x.currency)) AS currency, x.day::text AS day, x.treat, x.is_return, x.taxed, x.companions,
       COUNT(*)::int AS lines, SUM(x.quantity)::float8 AS quantity, SUM(x.revenue)::float8 AS revenue, SUM(x.base)::float8 AS base
     FROM (
-      SELECT ${bytes(q.label)} AS label, s.business_id, ${bytes(sql`s.currency`)} AS currency, s.business_date AS day, ${bytes(sql`i.product_key`)} AS product_key, i.name, i.treat, s.type = 'RETURN' AS is_return, i.tax_rate_bp IS NOT NULL AS taxed,
+      SELECT ${bytes(q.label)} AS label, s.business_id, ${branchPriced.length ? sql`CASE WHEN s.business_id = ANY(${branchPriced}::uuid[]) THEN s.branch_id END` : sql`NULL::uuid`} AS branch_id, ${bytes(sql`s.currency`)} AS currency, s.business_date AS day, ${bytes(sql`i.product_key`)} AS product_key, i.name, i.treat, s.type = 'RETURN' AS is_return, i.tax_rate_bp IS NOT NULL AS taxed,
         ${companions} AS companions, i.quantity, ${q.revenue} AS revenue, ${q.base} AS base
       ${q.from} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id ${q.join ?? Prisma.empty}
       WHERE ${q.sales} AND ${q.items} AND NOT i.non_revenue
     ) x
-    GROUP BY x.day, x.product_key, x.companions, x.label, x.business_id, x.currency, x.treat, x.is_return, x.taxed, CASE WHEN x.product_key IS NULL THEN x.name END`);
+    GROUP BY x.day, x.product_key, x.companions, x.label, x.business_id, x.branch_id, x.currency, x.treat, x.is_return, x.taxed, CASE WHEN x.product_key IS NULL THEN x.name END`);
 
   const soldKeys = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -224,23 +220,41 @@ export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: stri
   }
   const settings = soldKeys.size ? await tx.stockSettings.findMany({ where: { businessId: { in: [...soldKeys.keys()] }, restockReturns: true }, select: { businessId: true } }) : [];
   const restock = new Set(settings.map((s) => s.businessId));
+  const prices = new Map<string, DailyCosts>();
   const costs = new Map<string, UnitCosts>();
+  let withoutAverage = 0;
   for (const [id, keys] of soldKeys) {
     const data = recipes.get(id)!;
     const used = new Map<string, RecipeRow>();
     for (const k of keys) for (const r of [data.menuByKey.get(k), ...(data.optionsByKey.get(k) ?? []).map((o) => o.recipe)]) if (r) used.set(r.id, r);
-    costs.set(id, new UnitCosts(data, await loadCostHistory(tx, id, [...UnitCosts.ingredients(used.values(), data.semiByProduct)])));
+    const daily = await loadDailyCosts(tx, id, [...recipeIngredients(used.values(), data.semiByProduct)], costing.get(id)!);
+    prices.set(id, daily);
+    // Reçetesi olan yarı mamulün fiyatı malzemelerinden, fiyatı hiç olmayan malzemeninki hiçbir yerden gelir.
+    for (const p of daily.withoutAverage) if (!data.semiByProduct.get(p)?.lines.length && data.lookup(p)?.unitCost) withoutAverage++;
   }
+  const unitCosts = (businessId: string, branchId: string | null) => {
+    const key = `${businessId}|${branchId ?? ''}`;
+    let out = costs.get(key);
+    if (!out) costs.set(key, (out = new UnitCosts(recipes.get(businessId)!, prices.get(businessId)!.of(branchId))));
+    return out;
+  };
   const currencyOf = new Map(businesses.map((b) => [b.id, currencyCode(b.currency)]));
-  return rows.map((r) => {
+  const parts = rows.map((r) => {
     const rule = rules.get(`${r.business_id}|${r.product_key}`);
     const found = [...new Set(r.companions ?? [])].sort((a, z) => a - z).map((i) => rule!.keys[i]);
     const unit: UnitCostResult = (r.currency || reportCurrency) !== currencyOf.get(r.business_id)
       ? { cost: null, reason: 'OTHER_CURRENCY' }
-      : costs.get(r.business_id)!.of(r.product_key, rule?.first ? found.slice(0, 1) : found, r.day);
+      : unitCosts(r.business_id, r.branch_id).of(r.product_key, rule?.first ? found.slice(0, 1) : found, r.day);
     return {
       label: r.label, businessId: r.business_id, productKey: r.product_key, name: r.name, treat: r.treat, isReturn: r.is_return, taxed: r.taxed,
       lines: Number(r.lines), quantity: Number(r.quantity), revenue: Number(r.revenue), base: Number(r.base), unit, restock: restock.has(r.business_id),
     };
   });
+  const chosen = [...costing.values()];
+  const same = <T>(values: T[]): T | undefined => (values.every((v) => v === values[0]) ? values[0] : undefined);
+  const byBranch = same(chosen.map((r) => r.byBranch));
+  return {
+    parts,
+    basis: { method: chosen.length ? (same(chosen.map((r) => r.method)) ?? 'MIXED') : 'LAST', byBranch: chosen.length ? (byBranch ?? null) : false, withoutAverage },
+  };
 }

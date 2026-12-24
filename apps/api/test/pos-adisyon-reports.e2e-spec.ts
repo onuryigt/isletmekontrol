@@ -194,7 +194,7 @@ describe('Adisyon denetimi raporları', () => {
     await api(A).put('/modules/FINANCE').send({ enabled: true }).expect(200);
     try {
       const form = (await api(A).get('/finance/closings/form').query({ branchId: A.branchId, businessDate: day }).expect(200)).body;
-      expect(form.deliveries).toEqual([{ channel: 'GETIR', label: 'Getir', count: 1, total: 30_000, online: 30_000 }]);
+      expect(form.deliveries).toEqual([{ channel: 'GETIR', label: 'Getir', count: 1, total: 30_000, online: 30_000, cash: 0, card: 0, net: 30_000 }]);
       // Sistemi görmeyen kapanışçı kanal tutarlarını görmez.
       const sM2 = await api(manager).get('/finance/closings/form').query({ branchId: A.branchId, businessDate: day });
       if (sM2.status === 200 && !sM2.body.permissions?.seesSystem) expect(sM2.body.deliveries).toEqual([]);

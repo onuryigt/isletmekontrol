@@ -1,0 +1,26 @@
+const dict: Record<string, string> = {
+  "Kurye vardiyaları": "Turnos de repartidores",
+  "Vardiyaları yenile": "Actualizar turnos",
+  "{active} aktif · bugün {daily} paket": "{active} en curso · {daily} entregas hoy",
+  "{cash} nakit": "{cash} en efectivo",
+  "Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.": "No se puede verificar el importe en efectivo. Pida a un responsable que haga la entrega.",
+  "Vardiya aç": "Abrir turno",
+  "Nakdi devret": "Entregar efectivo",
+  "Nakdi devret ve kapat": "Entregar efectivo y cerrar",
+  "Teslimat ayarlarından bir personeli kurye olarak seçin.": "Elija a una persona como repartidor en los ajustes de entrega.",
+  "Kurye nakdini devret": "Entregar el efectivo del repartidor",
+  "Kurye vardiyasını kapat": "Cerrar el turno del repartidor",
+  "Devredilecek nakit · {cash}": "Efectivo a entregar · {cash}",
+  "Yoldaki {count} paket kuryenin üzerinde kalır ve teslim edildiği güne yazılır.": "{count} pedidos en camino siguen a cargo del repartidor y cuentan para el día en que se entreguen.",
+  "Nakit teslimini kontrol ettikten sonra onaylayın.": "Compruebe el efectivo recibido y después confirme.",
+  "Devri onayla": "Confirmar entrega",
+  "Vardiya bilgileri değişti. Güncel durumu kontrol edin.": "Los datos del turno han cambiado. Compruebe el estado actual.",
+  "Vardiya doğrulanamadı. Listeyi yenileyin.": "No se pudo verificar el turno. Actualice la lista.",
+  "İşlemi tekrarlamadan önce vardiyayı kontrol edin.": "Compruebe el turno antes de repetir la operación.",
+  "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "El efectivo del turno de {name} ({cash}) ya se había recibido. Esta confirmación no registró efectivo nuevo.",
+  "{name} nakdi devretti · {cash}.": "{name} entregó el efectivo · {cash}.",
+  "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "El turno de {name} está cerrado. No había efectivo que entregar.",
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} entregó el efectivo. {count} pedidos pasaron al nuevo turno.",
+  "{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.": "El turno de {name} se cerró con {cash}. Usted confirmó {seen}. Compruebe la diferencia con el repartidor."
+};
+export default dict;

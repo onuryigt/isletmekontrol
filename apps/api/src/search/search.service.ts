@@ -120,12 +120,12 @@ export class SearchService {
     if (scope === 'OWN') return [];
     const rows = await tx.sale.findMany({
       where: { ...trContains('receiptNo', q), branch: where },
-      select: { id: true, receiptNo: true, soldAt: true, total: true, type: true, branch: { select: { name: true } } },
+      select: { id: true, receiptNo: true, soldAt: true, businessDate: true, total: true, type: true, branch: { select: { name: true } } },
       orderBy: { soldAt: 'desc' },
       take: 20,
     });
     return rows.map((s) => {
-      const day = s.soldAt.toISOString().slice(0, 10);
+      const day = (s.businessDate ?? s.soldAt).toISOString().slice(0, 10);
       return {
         type: 'receipt' as SearchType,
         id: s.id,

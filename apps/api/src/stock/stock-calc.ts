@@ -6,6 +6,7 @@
  * Bütün miktarlar ürünün stok birimiyle, maliyetler stok birimi başına
  * kuruşla (ondalıklı) hesaplanır; ekrana giden tutarlar kuruşa yuvarlanır.
  */
+import { vatOf } from '../pos/money';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
@@ -19,7 +20,7 @@ export const MAX_GROUP_OPTIONS = 30;
 
 export interface RecipeLineShape {
   productId: string;
-  /** Stok birimiyle miktar. */
+  /** Stok birimiyle, fire dahil (brüt) miktar. */
   baseQuantity: Dec;
   optionId: string | null;
 }
@@ -45,6 +46,8 @@ export interface RecipeShape {
   explodeOnSale: boolean;
   lines: RecipeLineShape[];
   groups: RecipeGroupShape[];
+  /** İşçilik, paketleme ve diğer kalemler (kuruş, verim miktarı için). Stoktan düşmez. */
+  extraCost?: Dec;
 }
 
 export interface CostInfo {
@@ -58,6 +61,12 @@ export interface CostInfo {
 export type CostLookup = (productId: string) => CostInfo | undefined;
 
 const kurus = (d: Dec) => Number(d.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));
+
+/** Fireli (brüt) miktar: net ÷ (1 − fire). Fire 0 ise miktar aynen döner. */
+export function grossQuantity(net: Dec, wastePercent: Dec | number): Dec {
+  const waste = dec(wastePercent);
+  return waste.isZero() ? net : net.mul(100).div(dec(100).sub(waste)).toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP);
+}
 
 /** Satırların maliyeti (kuruş, ondalıklı). Maliyeti bilinmeyen kartlar `missing`e yazılır. */
 function linesCost(lines: RecipeLineShape[], lookup: CostLookup, missing: Set<string>, depth: number, seen: Set<string>): Dec {
@@ -86,7 +95,7 @@ export function unitCostOf(productId: string, lookup: CostLookup, missing: Set<s
       const pick = defaultOption(g);
       if (pick) extra = extra.add(linesCost(info.recipe.lines.filter((l) => l.optionId === pick.id), lookup, inner, depth + 1, next));
     }
-    if (!inner.size && info.recipe.lines.length) return base.add(extra).div(info.recipe.yieldQuantity);
+    if (!inner.size && info.recipe.lines.length) return base.add(extra).add(info.recipe.extraCost ?? ZERO).div(info.recipe.yieldQuantity);
     if (info.unitCost) return info.unitCost;
     for (const m of inner) missing.add(m);
     return null;
@@ -104,12 +113,15 @@ export function defaultOption(g: RecipeGroupShape): RecipeOptionShape | undefine
 }
 
 export interface RecipeCost {
-  /** Kuruş: ana reçete + zorunlu grupların varsayılan seçimi. */
+  /** Kuruş: ana reçete + zorunlu grupların varsayılan seçimi + ek kalemler. */
   cost: number;
   /** En ucuz ve en pahalı seçimlerle aralık. İsteğe bağlı gruplar yalnızca üst sınırı artırır. */
   min: number;
   max: number;
+  /** Yalnız ana malzemeler. */
   base: number;
+  /** İşçilik, paketleme ve diğer kalemler; `cost`, `min` ve `max` bunu içerir. */
+  extraCost: number;
   /** Maliyeti bilinmeyen kartlar varsa maliyet eksiktir (yaklaşık). */
   incomplete: boolean;
   missing: string[];
@@ -133,9 +145,10 @@ export function recipeCost(recipe: RecipeShape, lookup: CostLookup): RecipeCost 
   });
   const base = linesCost(mainLines, lookup, missing, 0, new Set());
   const optionCosts: Record<string, number> = {};
-  let cost = base;
-  let min = base;
-  let max = base;
+  const extraCost = recipe.extraCost ?? ZERO;
+  let cost = base.add(extraCost);
+  let min = cost;
+  let max = cost;
   for (const g of recipe.groups) {
     const costs = g.options.map((o) => {
       const c = linesCost(
@@ -160,7 +173,7 @@ export function recipeCost(recipe: RecipeShape, lookup: CostLookup): RecipeCost 
       max = max.add(hi);
     }
   }
-  return { cost: kurus(cost), min: kurus(min), max: kurus(max), base: kurus(base), incomplete: missing.size > 0, missing: [...missing].sort(), lineCosts, optionCosts };
+  return { cost: kurus(cost), min: kurus(min), max: kurus(max), base: kurus(base), extraCost: kurus(extraCost), incomplete: missing.size > 0, missing: [...missing].sort(), lineCosts, optionCosts };
 }
 
 /** Satılan bir adedin yuvarlanmamış maliyeti (kuruş). */
@@ -201,22 +214,65 @@ export function menuUnitCost(recipe: RecipeShape, lookup: CostLookup, chosenOpti
     const pick = defaultOption(g);
     if (pick) lines.push(...recipe.lines.filter((l) => l.optionId === pick.id));
   }
-  return saleLinesCost(lines, lookup, replaced);
+  const sold = saleLinesCost(lines, lookup, replaced);
+  return sold.cost && recipe.extraCost ? { ...sold, cost: sold.cost.add(recipe.extraCost) } : sold;
 }
 
 /** Ayrı satır olarak satılan seçeneğin maliyeti; `consumeOption` ile aynı satırlar. */
 export const optionUnitCost = (recipe: RecipeShape, optionId: string, lookup: CostLookup): SaleUnitCost =>
   saleLinesCost(recipe.lines.filter((l) => l.optionId === optionId), lookup, false);
 
-/** Brüt kâr, marj ve maliyet üzerine kâr. Fiyat yoksa ya da sıfırsa null. */
-export function profitOf(salePrice: number | null, cost: number): { grossProfit: number | null; margin: number | null; markup: number | null } {
-  if (salePrice === null || salePrice <= 0) return { grossProfit: null, margin: null, markup: null };
-  const grossProfit = salePrice - cost;
+export interface Profit {
+  /** KDV hariç satış fiyatı. */
+  netPrice: number | null;
+  grossProfit: number | null;
+  margin: number | null;
+  markup: number | null;
+}
+
+/**
+ * Brüt kâr, marj ve maliyet üzerine kâr: her yerde KDV hariç fiyat üzerinden
+ * (menü kataloğu ve satış raporuyla aynı kural; alış maliyeti de KDV
+ * hariçtir). `salePrice` KDV dahildir. Oranı bilinmeyen üründe KDV ayrılamaz.
+ * Fiyat yoksa ya da sıfırsa null.
+ */
+export function profitOf(salePrice: number | null, cost: number, taxRateBp: number | null): Profit {
+  const netPrice = salePrice === null ? null : salePrice - vatOf(salePrice, taxRateBp ?? 0);
+  if (netPrice === null || netPrice <= 0) return { netPrice: null, grossProfit: null, margin: null, markup: null };
+  const grossProfit = netPrice - cost;
   return {
+    netPrice,
     grossProfit,
-    margin: Math.round((grossProfit / salePrice) * 1000) / 10,
+    margin: Math.round((grossProfit / netPrice) * 1000) / 10,
     markup: cost > 0 ? Math.round((grossProfit / cost) * 1000) / 10 : null,
   };
+}
+
+export interface PriceSuggestion {
+  /** KDV dahil önerilen fiyat (kuruş); önerilemiyorsa null. */
+  suggestedPrice: number | null;
+  /** COST: maliyeti eksik ya da yok. TAX: KDV oranı bilinmiyor. */
+  suggestionBlocked: 'COST' | 'TAX' | null;
+}
+
+/**
+ * Hedef marjı tutturan en düşük KDV dahil fiyat; `step` kuruşun katına
+ * yukarı yuvarlanır. Yalnız öneridir, hiçbir fiyatı değiştirmez.
+ */
+export function suggestPrice(cost: { cost: number; incomplete: boolean }, taxRateBp: number | null, targetMargin: number, step = 1): PriceSuggestion {
+  if (cost.incomplete || cost.cost <= 0) return { suggestedPrice: null, suggestionBlocked: 'COST' };
+  if (taxRateBp === null) return { suggestedPrice: null, suggestionBlocked: 'TAX' };
+  const reaches = (price: number) => {
+    const net = price - vatOf(price, taxRateBp);
+    return net > 0 && (net - cost.cost) * 100 >= targetMargin * net;
+  };
+  // Yuvarlamanın bir kuruş altından başlanır: sonuç hedefi tutturan en düşük fiyattır.
+  const net = cost.cost / (1 - targetMargin / 100);
+  let price = Math.max(1, Math.floor(net * (1 + taxRateBp / 10_000)) - 1);
+  while (!reaches(price)) price++;
+  price = Math.ceil(price / step) * step;
+  while (!reaches(price)) price += step;
+  return { suggestedPrice: price, suggestionBlocked: null };
 }
 
 // ---------------------------------------------------------------------------

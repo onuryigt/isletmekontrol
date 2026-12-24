@@ -24,6 +24,19 @@ const sozluk: Record<string, string> = {
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "تكلفة الوصفة تقديرية: تُحسب بآخر سعر شراء في يوم البيع وبوصفة اليوم. المنتجات التي لا وصفة لها أو تكلفتها ناقصة لا تدخل في عدد «البنود معروفة التكلفة».",
   "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "لهذا المنتج سجل أسعار؛ لم يعد بالإمكان تغيير وحدة المخزون. يمكنكم تغيير وحدة العرض أو إنشاء منتج جديد.",
   "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "لهذا المنتج سجل أسعار؛ لا يمكن تغيير وحدة المخزون.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "تكلفة تقديرية: المتوسط المرجّح في يوم البيع ووصفة اليوم. مكونات بلا متوسط: {yedek}. البنود المعروفة التكلفة {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "تكلفة تقديرية: المتوسط المرجّح في يوم البيع (مشتريات الفرع نفسه) ووصفة اليوم. مكونات بلا متوسط: {yedek}. البنود المعروفة التكلفة {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "تكلفة تقديرية: آخر سعر شراء في يوم البيع (مشتريات الفرع نفسه) ووصفة اليوم. البنود المعروفة التكلفة {bilinen}/{toplam}.",
+  "Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "تكلفة تقديرية: طريقة التكلفة الخاصة بكل منشأة ووصفة اليوم. مكونات بلا متوسط: {yedek}. البنود المعروفة التكلفة {bilinen}/{toplam}.",
+  "Bu şubenin maliyetini göremezsiniz.": "لا يمكنك رؤية تكاليف هذا الفرع.",
+  "Şube maliyeti (TL)": "تكلفة الفرع (TRY)",
+  "Şube farkı (TL)": "فرق الفرع (TRY)",
+  "Şube fiyatı olan malzeme": "مكونات لها سعر في الفرع",
+  "Fire oranı 0 ile 95 arasında olmalı.": "يجب أن تكون نسبة الهدر بين 0 و95.",
+  "Fire oranı en çok 2 ondalık olabilir.": "يمكن أن تحتوي نسبة الهدر على منزلتين عشريتين كحد أقصى.",
+  "İşçilik (TL)": "أجور العمل (TL)",
+  "Paketleme (TL)": "التغليف (TL)",
+  "Diğer (TL)": "أخرى (TL)",
 };
 
 export default sozluk;

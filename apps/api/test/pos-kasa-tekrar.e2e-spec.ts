@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { signup } from './helpers';
+import { signup, secretScan } from './helpers';
 import { Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(120000);
@@ -90,7 +90,8 @@ describe('Kasa hareketi ve gider tekrarı', () => {
     const reused = async (path: string, body: object) => {
       const { body: answer } = await W.post(url + path).send(body).expect(409);
       expect(answer).toMatchObject(REUSED);
-      for (const leak of ['Gizli', '321', '700', id]) expect(JSON.stringify(answer)).not.toContain(leak);
+      expect(JSON.stringify(answer)).not.toContain(id);
+      for (const leak of ['Gizli', '321', '700']) expect(secretScan(answer)).not.toContain(leak);
     };
     for (const extra of [{ amount: 322 }, { reason: 'Başka' }, { kind: 'IN' }, { kind: 'DROP' }, { kind: 'HANDOVER', cashierId: k.manager.membershipId }])
       await reused('/movements', { ...move, ...extra });

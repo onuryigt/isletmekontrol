@@ -23,6 +23,7 @@ import { SyncLog, type SyncReport } from './syncLog';
 import type { HubMenu } from './hub/adapt';
 import { HubLink } from './hub/link';
 import { idbRelayLog } from './hub/server';
+import type { PriceRules } from '../automaticPricing';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
@@ -421,6 +422,12 @@ export class OfflineRuntime {
     return this.conn.offline;
   }
 
+  /** Fiyat kuralları ve bağlantı durumu: sınırlı kampanya kesintide uygulanmaz. */
+  pricing(): PriceRules | null {
+    const rules = this.snapshots.peek('ops');
+    return rules && { ...rules, offline: this.offline };
+  }
+
   start() {
     if (this.started) return;
     this.started = true;
@@ -607,9 +614,10 @@ export class OfflineRuntime {
    */
   private hubMenu(): HubMenu | undefined {
     const n = Date.now();
-    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
+    // Bağlantı her an kesilebilir: kurallar saklanmaz.
+    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu && { ...this.menuCache.menu, rules: this.pricing() };
     const pkg = readCachedPackage(this.terminalId || undefined);
-    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])), rules: this.snapshots.peek('ops') } : undefined;
+    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])), rules: this.pricing() } : undefined;
     this.menuCache = { at: n, menu };
     return menu;
   }
