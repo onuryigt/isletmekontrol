@@ -93,7 +93,7 @@ Aynı ad `409 NAME_TAKEN`; başka hesabın ya da kapsam dışının bölümü `4
 | `409 NOT_IN` | açık giriş yok |
 | `409 DEPARTMENT_CHOICE_CLOSED` | 10 dakika geçti; yönetici düzeltir |
 
-**Kayıtlar.** Bütün giriş kayıtlarında `departmentId` ve `departmentName` (yoksa `null`). Yönetici `POST /attendance` ve `PATCH /attendance/:id` içinde `departmentId` gönderebilir; `null` kaldırır, gönderilmezse değişmez. Yalnız bölüm değişirken neden istenmez; düzeltme geçmişindeki `oldValues.department` / `newValues.department` bölüm adıdır.
+**Kayıtlar.** Bütün giriş kayıtlarında `departmentId` ve `departmentName` (yoksa `null`). Yönetici `POST /attendance` ve `PATCH /attendance/:id` içinde `departmentId` gönderebilir; `null` kaldırır, gönderilmezse değişmez. Yalnız bölüm değişirken neden istenmez; düzeltme geçmişindeki `oldValues.department` / `newValues.department` bölüm adıdır. Neden yazılmadıysa `reason` hazır metindir ("Bölüm güncellendi", "Not güncellendi", "Yönetici kaydı elle ekledi") ve istek dilinde gelir; ekran yeniden çevirmez.
 
 **Rapor.** `GET /reports/working-hours`: her satırda ve raporun kökünde `departments`. Dönemde hiç bölüm seçilmemişse boştur. Bölümsüz süre `departmentId: null` ile en sondadır. Doluysa bölümlerin dakikaları kişinin ve raporun toplamına eşittir. Kökte ayrıca `people` vardır.
 

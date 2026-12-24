@@ -23,6 +23,9 @@ const dict: Record<string, string> = {
   "İzin reddinde neden zorunlu": "Motivo obligatorio al rechazar un permiso",
   "Giriş saati": "Hora de entrada",
   "Çıkış saati": "Hora de salida",
+  "Yönetici kaydı elle ekledi": "Registro añadido por un responsable",
+  "Not güncellendi": "Nota actualizada",
+  "Bölüm güncellendi": "Departamento actualizado",
 };
 
 export default dict;

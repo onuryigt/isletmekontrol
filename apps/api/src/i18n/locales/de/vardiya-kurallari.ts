@@ -23,6 +23,9 @@ const dict: Record<string, string> = {
   "İzin reddinde neden zorunlu": "Begründung bei Urlaubsablehnung erforderlich",
   "Giriş saati": "Kommen",
   "Çıkış saati": "Gehen",
+  "Yönetici kaydı elle ekledi": "Eintrag von einer Führungskraft hinzugefügt",
+  "Not güncellendi": "Notiz aktualisiert",
+  "Bölüm güncellendi": "Abteilung aktualisiert",
 };
 
 export default dict;

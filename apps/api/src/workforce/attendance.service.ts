@@ -14,6 +14,7 @@ import { missedShifts, planForRecords } from './attendance-plan';
 import { DAY, dayIn, parseDay, parseRange } from './dates';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
+import { AUTO_REASON } from './correction-reason';
 import { extractQrToken, matchesNumericCode, QrMode, qrKeyFromEnv, signConfirmTicket, verifyConfirmTicket, verifyQr } from './kiosk-qr';
 import { OvertimeService } from './overtime.service';
 import { activeDepartments, usableDepartment } from './departments.service';
@@ -819,7 +820,7 @@ export class AttendanceService {
         kind: 'CREATE',
         oldValues: null,
         newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note, ...(record.department ? { department: record.department.name } : {}) },
-        reason: dto.reason || dto.note || 'Yönetici kaydı elle ekledi',
+        reason: dto.reason || dto.note || AUTO_REASON.CREATED,
       });
       return recordView(record);
     });
@@ -933,7 +934,7 @@ export class AttendanceService {
           kind: 'UPDATE',
           oldValues: { clockInAt: current.clockInAt, clockOutAt: current.clockOutAt, note: current.note, clockOutMissing: current.clockOutMissing, ...department(current.department?.name) },
           newValues: { clockInAt: inAt, clockOutAt: outAt, note: record.note, ...department(record.department?.name) },
-          reason: reason || (departmentChanged && !noteChanged ? 'Bölüm güncellendi' : 'Not güncellendi'),
+          reason: reason || (departmentChanged && !noteChanged ? AUTO_REASON.DEPARTMENT : AUTO_REASON.NOTE),
         });
       }
       await audit(tx, access, {

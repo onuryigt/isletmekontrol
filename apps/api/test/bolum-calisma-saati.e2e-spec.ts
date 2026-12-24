@@ -93,6 +93,21 @@ describe('bölümler', () => {
     await db.query(`DELETE FROM attendance_records WHERE account_id = $1`, [A.accountId]);
   });
 
+  it('neden yazılmadan yapılan düzeltmenin nedeni okuyanın dilinde gelir; yazılmış neden değişmez', async () => {
+    const id = (await api(mgr).post('/attendance').send({ membershipId: ali.membershipId, branchId: A.branchId, clockInAt: ist('02:00'), clockOutAt: ist('03:00') }).expect(201)).body.id;
+    await api(mgr).patch(`/attendance/${id}`).send({ departmentId: mutfak }).expect(200);
+    await api(mgr).patch(`/attendance/${id}`).send({ note: 'Kontrol' }).expect(200);
+    await api(mgr).patch(`/attendance/${id}`).send({ note: 'Yeniden', reason: 'Vardiya uzadı' }).expect(200);
+    // Kişinin kendi yazdığı istek, metni aynı olsa da çevrilmez.
+    await api(ali).post('/attendance-corrections').send({ attendanceRecordId: id, clockInAt: ist('02:00'), clockOutAt: ist('03:30'), reason: 'Not güncellendi' }).expect(201);
+    const reasons = async (lang: string, who = mgr) => (await api(who).get(`/attendance-corrections?attendanceRecordId=${id}`).set('Accept-Language', lang).expect(200)).body.map((r: any) => r.reason);
+    expect(await reasons('tr')).toEqual(['Not güncellendi', 'Vardiya uzadı', 'Not güncellendi', 'Bölüm güncellendi', 'Yönetici kaydı elle ekledi']);
+    const en = await reasons('en', ali);
+    expect(en).toEqual(['Not güncellendi', 'Vardiya uzadı', 'Note updated', 'Department updated', 'Record added by a manager']);
+    await db.query(`DELETE FROM attendance_corrections WHERE account_id = $1`, [A.accountId]);
+    await db.query(`DELETE FROM attendance_records WHERE account_id = $1`, [A.accountId]);
+  });
+
   it('girişte bölüm seçilir; seçmeyen eski cihaz aynen girer ve sonradan seçebilir', async () => {
     const me = (await api(ali).get('/attendance/me').expect(200)).body;
     expect(me.branches[0].departments).toEqual([{ id: mutfak, name: 'Mutfak' }, { id: servis, name: 'Servis' }, expect.objectContaining({ name: 'Ana depo' })]);
