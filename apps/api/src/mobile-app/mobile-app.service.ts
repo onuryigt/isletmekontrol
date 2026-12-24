@@ -396,8 +396,8 @@ export class MobileAppService {
       if (member.balance < dto.points) throw new BadRequestException('Bakiyeniz yetmiyor.');
       const gift = await tx.mobilePointGift.create({ data: { id, accountId: member.accountId, businessId: member.businessId, fromMemberId: member.id, toMemberId: to.id, points: dto.points, note } });
       const label = `Uygulamadan hediye`;
-      await applyTx(tx, member, { kind: 'ADJUST', points: -dto.points, note: `${label}: ${to.code} kartına`, createdByName: 'Müşteri uygulaması' });
-      await applyTx(tx, to, { kind: 'ADJUST', points: dto.points, note: `${label}: ${member.code} kartından`, createdByName: 'Müşteri uygulaması' });
+      await applyTx(tx, member, { kind: 'ADJUST', points: -dto.points, note: `${label}: ${to.code} kartına`, source: 'TRANSFER', createdByName: 'Müşteri uygulaması' });
+      await applyTx(tx, to, { kind: 'ADJUST', points: dto.points, note: `${label}: ${member.code} kartından`, source: 'TRANSFER', createdByName: 'Müşteri uygulaması' });
       const after = await tx.loyaltyMember.findUnique({ where: { id: member.id }, select: { balance: true } });
       // Alıcıya giden ileti: işletmenin varsayılan dili.
       const lang = await accountLanguage(tx, member.accountId);

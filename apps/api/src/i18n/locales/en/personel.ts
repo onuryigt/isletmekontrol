@@ -901,6 +901,8 @@ const sozluk: Record<string, string> = {
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "A fixed shift must create a shift or a task: turn on the shift or enter a task name.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "A person can have at most {adet} fixed shift rows.",
   "{adet} yeni görev": "{adet} new tasks",
+  "{ad} izinli ama vardiyası duruyor": "{ad} is on leave but still has a shift",
+  "Vardiyayı kaldırın ya da başkasına verin.": "Remove the shift or give it to someone else.",
 };
 
 export default sozluk;

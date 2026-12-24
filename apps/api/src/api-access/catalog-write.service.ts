@@ -194,21 +194,32 @@ export class CatalogWriteService {
   }
 
   readOptionGroups(key: ApiKeyContext, q: CatalogReadQueryDto) {
-    return this.read(key, q, async (tx, businessId, _, cursor, limit) => {
+    return this.read(key, q, async (tx, businessId, branchId, cursor, limit) => {
       const rows = await tx.posOptionGroup.findMany({
         where: { businessId, ...cursor }, orderBy: { id: 'asc' }, take: limit + 1,
         select: {
           id: true, name: true, prompt: true, kind: true, minSelect: true, maxSelect: true, allowRepeat: true, archivedAt: true, updatedAt: true,
-          options: { where: { archivedAt: null }, orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, priceDelta: true, isDefault: true, active: true } },
+          options: { where: { archivedAt: null }, orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, priceDelta: true, isDefault: true, active: true, taxRateBp: true, multiplierMilli: true } },
         },
       });
       const p = page(rows, limit);
       const ids = p.items.map((g) => g.id);
       const codeOf = new Map([...(await loadCodes(tx, 'GROUP', [businessId])), ...(await loadCodes(tx, 'OPTION', ids))].map((c) => [c.target, c.externalId]));
+      const own = branchId ? await tx.posOptionPrice.findMany({ where: { branchId, option: { groupId: { in: ids } } }, select: { optionId: true, priceDelta: true } }) : [];
+      const ownOf = new Map(own.map((o) => [o.optionId, o.priceDelta]));
+      const limits = await tx.posMenuItemOptionGroup.findMany({
+        where: { groupId: { in: ids }, OR: [{ minSelect: { not: null } }, { maxSelect: { not: null } }] },
+        orderBy: { itemId: 'asc' }, select: { groupId: true, itemId: true, minSelect: true, maxSelect: true },
+      });
       return {
         items: p.items.map(({ archivedAt, options, ...g }) => ({
           ...g, externalId: codeOf.get(g.id) ?? null, archived: !!archivedAt,
-          options: options.map(({ priceDelta, ...o }) => ({ ...o, externalId: codeOf.get(o.id) ?? null, price: tl(priceDelta) })),
+          itemLimits: limits.filter((l) => l.groupId === g.id).map(({ groupId: _, ...l }) => l),
+          options: options.map(({ priceDelta, taxRateBp, multiplierMilli, ...o }) => ({
+            ...o, externalId: codeOf.get(o.id) ?? null, price: tl(priceDelta),
+            taxRate: taxRateBp === null ? null : taxRateBp / 100, multiplier: multiplierMilli === null ? null : multiplierMilli / 1000,
+            ...(branchId ? { branchPrice: tl(ownOf.get(o.id)) } : {}),
+          })),
         })),
         nextCursor: p.nextCursor,
       };

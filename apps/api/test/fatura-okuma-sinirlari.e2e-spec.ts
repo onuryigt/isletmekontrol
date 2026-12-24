@@ -150,10 +150,16 @@ describe('fatura eşleme ve okuma sınırları', () => {
     const inv = await invoice({ documentDate: '2025-03-10' });
     await approve(inv.id).expect(200);
     await db.query(
-      `WITH d AS (INSERT INTO ledger_invoices SELECT r.* FROM ledger_invoices s, generate_series(1, 33000) g, jsonb_populate_record(NULL::ledger_invoices, to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'document_no', 'COK' || g)) r WHERE s.id = $1 RETURNING id, account_id, business_id, decided_at)
-       INSERT INTO ledger_invoice_exports SELECT gen_random_uuid(), account_id, business_id, id, $2, 'GENEL', 'x', decided_at, now(), NULL, 'Deneme' FROM d`,
-      [inv.id, A.businessId],
+      `INSERT INTO ledger_invoices SELECT r.* FROM ledger_invoices s, generate_series(1, 33000) g, jsonb_populate_record(NULL::ledger_invoices, to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'document_no', 'COK' || g)) r WHERE s.id = $1`,
+      [inv.id],
     );
+    // Önceki test dosyası tabloyu boşalttıysa eski istatistikle işaretlerin bağ denetimi ve sayım birer dakika sürüyor: her yazımdan sonra tazelenir.
+    await db.query('ANALYZE ledger_invoices');
+    await db.query(
+      `INSERT INTO ledger_invoice_exports SELECT gen_random_uuid(), account_id, business_id, id, $2, 'GENEL', 'x', decided_at, now(), NULL, 'Deneme' FROM ledger_invoices WHERE account_id = $1 AND document_no LIKE 'COK%'`,
+      [A.accountId, A.businessId],
+    );
+    await db.query('ANALYZE ledger_invoice_exports');
     const j = (await api(A).get('/accounting/journal').query({ businessId: A.businessId, from: '2025-03-10', to: '2025-03-10' }).expect(200)).body;
     expect(j).toMatchObject({ truncated: true, exportCounts: { none: 1, exported: 33_000, changed: 0, removed: 0 }, removedDocuments: [] });
   });

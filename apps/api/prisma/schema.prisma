@@ -7448,6 +7448,8 @@ model LoyaltyTransaction {
   saleId        String?       @map("sale_id") @db.Uuid
   /// Kullanım doğrulaması: SMS ya da CARD (üye kartı kodu).
   verifiedBy    String?       @map("verified_by")
+  /// Hareketin kaynağı: SALE, MANUAL, GIFT, GIFT_RETURN, TRANSFER, BIRTHDAY, REFUND, EXPIRY (bkz. loyalty/tx-source.ts). Boş: eski kayıt, okurken çıkarılır.
+  source        String?
   note          String?
   /// Satış iptal edildi ya da geri alındı: kayıt durur, bakiyeye sayılmaz.
   reversedAt    DateTime?     @map("reversed_at")
@@ -8613,6 +8615,8 @@ model PosTicketPayment {
   @@index([ticketId])
   @@index([status, requestedAt])
   @@index([partyId])
+  /// Sadakat hareketinden ödemeye; yalnız dolu satırlar dizindedir (WHERE loyalty_tx_id IS NOT NULL).
+  @@index([loyaltyTxId])
   @@map("pos_ticket_payments")
 }
 
@@ -10439,6 +10443,7 @@ model PosExternalOrder {
   delivery   PosDelivery @relation(fields: [accountId, branchId, deliveryId], references: [accountId, branchId, id], onDelete: Cascade)
 
   @@unique([branchId, platform, externalId])
+  @@index([accountId, deliveryId])
   @@index([accountId, branchId])
   @@map("pos_external_orders")
 }
@@ -11078,6 +11083,8 @@ model PosLoyaltyRejection {
   accountId  String   @map("account_id") @db.Uuid
   clientOpId String   @map("client_op_id") @db.Uuid
   memberId   String   @map("member_id") @db.Uuid
+  /// Reddin yaşandığı şube. Eski kayıtta boş.
+  branchId   String?  @map("branch_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
   member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
 
@@ -12299,6 +12306,8 @@ model PurchaseReceipt {
   branchId        String    @map("branch_id") @db.Uuid
   warehouseId     String    @map("warehouse_id") @db.Uuid
   stockEntryId    String?   @map("stock_entry_id") @db.Uuid
+  /// Teslimde atlanan mal, onu karşılayan fatura düşünce sonradan yazılan stok girişleri.
+  lateEntryIds    String[]  @default([]) @map("late_entry_ids") @db.Uuid
   receiptDate     DateTime  @map("receipt_date") @db.Date
   /// ACTIVE, CANCELLED
   status          String    @default("ACTIVE")
@@ -14066,6 +14075,9 @@ model MobileMemberProfile {
   businessId String   @map("business_id") @db.Uuid
   birthMonth Int?     @map("birth_month")
   birthDay   Int?     @map("birth_day")
+  /// İsteğe bağlı: doğum yılı ve cinsiyet (FEMALE, MALE, OTHER).
+  birthYear  Int?     @map("birth_year")
+  gender     String?
   autoOff    Boolean  @default(false) @map("auto_off")
   updatedAt  DateTime @updatedAt @map("updated_at")
 

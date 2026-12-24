@@ -35,5 +35,6 @@ export async function stockExport(tx: Tx) {
     saleDeductions: await tx.stockSaleSync.findMany({ orderBy: { syncedAt: 'asc' } }),
     counts: await tx.stockCount.findMany({ orderBy: [{ countDate: 'asc' }, { createdAt: 'asc' }], include: { lines: true } }),
     transfers: await tx.stockTransfer.findMany({ orderBy: [{ transferDate: 'asc' }, { createdAt: 'asc' }], include: { lines: { orderBy: { sortOrder: 'asc' } } } }),
+    transferPriceRules: await tx.stockTransferPriceRule.findMany({ orderBy: { createdAt: 'asc' } }),
   };
 }

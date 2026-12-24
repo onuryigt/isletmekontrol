@@ -17,7 +17,7 @@ import { PrismaService } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx } from '../timesheet/xlsx';
 import { CatalogExportQueryDto } from './catalog-import.dto';
-import { I18N_LANGS, i18nOf } from './catalog-extras';
+import { BARCODE_ORDER, I18N_LANGS, i18nOf } from './catalog-extras';
 import { byItem } from './catalog-rows';
 import { applyDuePrices } from './price-schedule';
 import { allergenName } from './allergens';
@@ -69,7 +69,7 @@ export class PosCatalogExportService {
           where: { businessId: q.businessId, ...archived },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         }),
-        tx.posMenuItemBarcode.findMany({ where: { businessId: q.businessId }, orderBy: { createdAt: 'asc' }, select: { itemId: true, barcode: true } }),
+        tx.posMenuItemBarcode.findMany({ where: { businessId: q.businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         tx.posOptionGroup.findMany({
           where: { businessId: q.businessId, ...archived },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],

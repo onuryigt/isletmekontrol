@@ -47,8 +47,10 @@ export class StockReportsService {
       ${q.categoryId ? Prisma.sql`AND p."category_id" = ${q.categoryId}::uuid` : Prisma.empty}
       ${q.productId ? Prisma.sql`AND m."product_id" = ${q.productId}::uuid` : Prisma.empty}
       ${text ? Prisma.sql`AND (${trMatch(Prisma.sql`p."name"`, text)} OR ${trMatch(Prisma.sql`p."code"`, text)})` : Prisma.empty}`;
+    // Ürün kartına yalnız süzgeç bakıyorsa gidilir: istatistiği eski tabloda binlerce ürünle eşleme saniyeler sürer.
+    const from = Prisma.sql`"stock_movements" m ${q.categoryId || text ? Prisma.sql`JOIN "stock_products" p ON p."id" = m."product_id"` : Prisma.empty}`;
     const wh = warehouses.length ? Prisma.join(warehouses.map((w) => Prisma.sql`${w.id}::uuid`)) : null;
-    return { branches, warehouses, range, filter, wh };
+    return { branches, warehouses, range, from, filter, wh };
   }
 
   private async rows(tx: Tx, access: Access, q: ConsumptionQueryDto) {
@@ -57,13 +59,13 @@ export class StockReportsService {
     const [opening, moves] = await Promise.all([
       tx.$queryRaw<{ product_id: string; quantity: Prisma.Decimal; value: Prisma.Decimal }[]>(Prisma.sql`
         SELECT m."product_id", SUM(m."quantity") AS quantity, SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value
-        FROM "stock_movements" m JOIN "stock_products" p ON p."id" = m."product_id"
+        FROM ${s.from}
         WHERE m."warehouse_id" IN (${s.wh}) AND m."business_date" < ${s.range.from} ${s.filter}
         GROUP BY m."product_id"`),
       tx.$queryRaw<{ product_id: string; type: MovementType; quantity: Prisma.Decimal; value: Prisma.Decimal; unpriced: bigint }[]>(Prisma.sql`
         SELECT m."product_id", m."type", SUM(m."quantity") AS quantity, SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value,
                SUM(CASE WHEN m."unit_cost" IS NULL THEN 1 ELSE 0 END) AS unpriced
-        FROM "stock_movements" m JOIN "stock_products" p ON p."id" = m."product_id"
+        FROM ${s.from}
         WHERE m."warehouse_id" IN (${s.wh}) AND m."business_date" BETWEEN ${s.range.from} AND ${s.range.to} ${s.filter}
         GROUP BY m."product_id", m."type"`),
     ]);
@@ -202,7 +204,7 @@ export class StockReportsService {
     const rows = await tx.$queryRaw<{ period: string; product_id: string; type: string; quantity: Prisma.Decimal; value: Prisma.Decimal }[]>(Prisma.sql`
       SELECT to_char(date_trunc(${period}, m."business_date"::timestamp), 'YYYY-MM-DD') AS period, m."product_id", m."type",
              SUM(m."quantity") AS quantity, SUM(m."quantity" * COALESCE(m."unit_cost", 0)) AS value
-      FROM "stock_movements" m JOIN "stock_products" p ON p."id" = m."product_id"
+      FROM ${s.from}
       WHERE m."warehouse_id" IN (${s.wh}) AND m."business_date" BETWEEN ${s.range.from} AND ${s.range.to}
         AND m."type" IN ('SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'COUNT_CORRECTION') ${s.filter}
       GROUP BY 1, m."product_id", m."type"

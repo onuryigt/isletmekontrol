@@ -27,6 +27,8 @@ import {
   UpdateMemberDto,
 } from './loyalty.dto';
 import { loyaltyProducts, saveScope } from './loyalty-scope';
+import { txDetails } from './tx-details';
+import { sourceOf, sourceWhere, type TxSource } from './tx-source';
 import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
@@ -91,9 +93,11 @@ const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp
 export async function applyTx(
   tx: Tx,
   member: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>,
-  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date },
+  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date; source?: TxSource },
 ) {
   const at = data.at ?? new Date();
+  // Satışa bağlı kazanım ve süre dolumu kendini belli eder; ötekilerin kaynağını çağıran söyler.
+  const source: TxSource = data.source ?? (data.kind === 'EXPIRE' ? 'EXPIRY' : data.kind === 'EARN' && data.saleId ? 'SALE' : 'MANUAL');
   const row = await tx.loyaltyTransaction.create({
     data: {
       accountId: member.accountId,
@@ -101,6 +105,7 @@ export async function applyTx(
       memberId: member.id,
       branchId: data.branchId ?? null,
       kind: data.kind,
+      source,
       points: data.points,
       amount: data.amount ?? null,
       saleId: data.saleId ?? null,
@@ -142,7 +147,7 @@ export class LoyaltyService {
     @Inject(SMS_SENDER) private readonly sms: SmsSender,
   ) {}
 
-  private async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
+  async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
     const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, timezone: true } });
     if (!b) throw new NotFoundException('İşletme bulunamadı.');
     if (!(await coversAnyBranch(tx, access, businessId, perms))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
@@ -178,7 +183,7 @@ export class LoyaltyService {
           programName: p?.name ?? null,
         };
       });
-      return { items, businesses, smsEnabled: this.sms.enabled };
+      return { items, businesses, smsEnabled: this.sms.enabled, memberReport: true };
     });
   }
 
@@ -352,7 +357,7 @@ export class LoyaltyService {
     });
   }
 
-  private async loadMember(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
+  async loadMember(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
     const m = await tx.loyaltyMember.findUnique({ where: { id } });
     if (!m || m.deletedAt) throw new NotFoundException('Üye bulunamadı.');
     await this.assertBusiness(tx, access, m.businessId, perms);
@@ -393,6 +398,7 @@ export class LoyaltyService {
       branchId: t.branchId,
       branchName: t.branchId ? (branches.get(t.branchId) ?? null) : null,
       fromSale: !!t.saleId,
+      source: sourceOf(t),
       verifiedBy: t.verifiedBy,
       note: t.note,
       reversed: !!t.reversedAt,
@@ -518,6 +524,8 @@ export class LoyaltyService {
       await tx.sale.updateMany({ where: { businessId: m.businessId, customerRef: { in: refs } }, data: { customerRef: null } });
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
       await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
+      // Doğum günü, doğum yılı ve cinsiyet de kişisel veridir.
+      await tx.mobileMemberProfile.deleteMany({ where: { memberId: id } });
       await tx.loyaltyMember.update({
         where: { id },
         data: { name: DELETED_NAME, phone: null, phoneHash: null, note: null, partyId: null, deletedAt: new Date(), archivedAt: m.archivedAt ?? new Date() },
@@ -671,13 +679,13 @@ export class LoyaltyService {
   // Hareketler ve rapor
   // -------------------------------------------------------------------------
 
-  private async managedBranchIds(tx: Tx, access: Access, businessId: string) {
+  async managedBranchIds(tx: Tx, access: Access, businessId: string) {
     const branches = await tx.branch.findMany({ where: { businessId }, select: { id: true, businessId: true } });
     return branches.filter((b) => access.coversBranch('LOYALTY_MANAGE', b)).map((b) => b.id);
   }
 
   /** Günler işletmenin saatindedir. */
-  private rangeOf(tz: string, from?: string, to?: string) {
+  rangeOf(tz: string, from?: string, to?: string) {
     const toDay = to ?? dayIn(new Date(), tz);
     const fromDay = from ?? new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
     if (fromDay > toDay) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
@@ -687,10 +695,11 @@ export class LoyaltyService {
   }
 
   /** Şube kapsamındaki yönetici yalnızca kendi şubelerindeki hareketleri (ve şubesiz düzeltmeleri) görür. */
-  private async txScope(tx: Tx, access: Access, businessId: string, branchId?: string): Promise<Prisma.LoyaltyTransactionWhereInput> {
-    if (this.canManage(access, businessId)) return branchId ? { branchId } : {};
+  async txScope(tx: Tx, access: Access, businessId: string, branchId?: string): Promise<Prisma.LoyaltyTransactionWhereInput> {
+    // Yönetilen şubeler bu işletmenindir: başka işletmenin şubesi de reddedilir.
     const own = await this.managedBranchIds(tx, access, businessId);
     if (branchId && !own.includes(branchId)) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
+    if (this.canManage(access, businessId)) return branchId ? { branchId } : {};
     return { branchId: { in: branchId ? [branchId] : own } };
   }
 
@@ -704,6 +713,7 @@ export class LoyaltyService {
         createdAt: { gte: r.gte, lt: r.lt },
         ...(q.memberId ? { memberId: q.memberId } : {}),
         ...(q.kind ? { kind: q.kind } : {}),
+        ...(q.source ? { AND: [sourceWhere(q.source)] } : {}),
         ...(await this.txScope(tx, access, q.businessId, q.branchId)),
       };
       const [total, rows] = await Promise.all([
@@ -711,7 +721,8 @@ export class LoyaltyService {
         tx.loyaltyTransaction.findMany({ where, orderBy: { createdAt: 'desc' }, take: q.limit ?? 100, skip: q.offset ?? 0, include: { member: { select: { name: true } } } }),
       ]);
       const branches = await this.branchNames(tx, rows.map((t) => t.branchId));
-      return { total, from: r.fromDay, to: r.toDay, items: rows.map((t) => this.txView(t, branches, t.member.name)) };
+      const details = await txDetails(tx, rows, { items: true });
+      return { total, from: r.fromDay, to: r.toDay, items: rows.map((t) => ({ ...this.txView(t, branches, t.member.name), ...details.get(t.id)! })) };
     });
   }
 

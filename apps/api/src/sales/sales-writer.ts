@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import { enqueueSaleEvents, type SaleChange, saleEventOf, salesBefore } from '../api-access/webhook-events';
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { afterWrite, lockMappings } from '../pos-hub/resolve';
 import { categoryKeyOf, labelKeyOf, NormalizedPriceChange, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, tableKeyOf, taxKeyOf } from './normalized';
@@ -239,6 +240,9 @@ export async function insertPriceChanges(tx: Tx, t: { accountId: string; busines
     ON CONFLICT (source_id, external_id) DO NOTHING`;
 }
 
+/** Fişleri kimlik sırasıyla işlem sonuna kadar kilitler; kilitlenen fiş sayısını döner. */
+export const lockSales = (tx: Tx, ids: string[]) => tx.$executeRaw`SELECT s.id FROM ${idList(ids)} JOIN sales s ON s.id = w.id ORDER BY s.id FOR NO KEY UPDATE OF s`;
+
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */
 export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): Promise<{ created: number; updated: number; watch: SaleWatch }> {
   // Var olan fişler kilitten sonra okunur: aynı fişi aynı anda gönderen ikinci istek onu günceller, birbirini kilitlemez.
@@ -270,7 +274,7 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
     const ids = changed.map((c) => c.id);
     // Aynı fiş iki istekte aynı anda gelirse ikincisi ilkinin yazdığını görsün: yoksa kalemler iki kez yazılır, iptal iki kez haber verilir.
     // Kimlik değişmediği için fişe bağlanan kayıtları (inceleme, sadakat) bekletmeyen kilit yeter.
-    await tx.$queryRaw`SELECT id FROM sales WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+    await lockSales(tx, ids);
     const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true, cancelledAfterClose: true, treatTotal: true } });
     const prev = new Map(before.map((b) => [b.id, b]));
     seen = await salesBefore(tx, t.accountId, changed.flatMap((c) => (c.sale.status === 'COMPLETED' && prev.get(c.id)?.status === 'COMPLETED' ? [c.id] : [])));

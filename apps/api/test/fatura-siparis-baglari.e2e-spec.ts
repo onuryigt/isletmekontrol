@@ -237,6 +237,145 @@ describe('faturanın sipariş bağları', () => {
     await link(x, [], { revision: 'none' }).expect(409);
   });
 
+  const cancelInvoice = (id: string) => api(A).post(`/finance/invoices/${id}/cancel`).send({ reason: 'Yanlış fatura' });
+  const cancelReceipt = (id: string) => api(A).post(`/purchasing/receipts/${id}/cancel`).send({ reason: 'Yanlış teslim' });
+  /** Önce fatura onaylanır, sonra mal gelir: teslim stoğa yazmaz. */
+  const stockedByInvoice = async (ordered: number, invoiced: number, received: number) => {
+    const o = await order(ordered);
+    const inv = await invoice(line(invoiced));
+    await link(inv, [to(inv, o, invoiced)]).expect(200);
+    await approve(inv.id).expect(200);
+    const receipt = (await receive(o, received).expect(201)).body.receipt;
+    return { o, inv, receiptId: receipt.id as string };
+  };
+
+  it('teslimin atladığı mal, bağlı fatura iptal edilince stokta kalır; yeni fatura ikinci kez sokmaz, teslim geri alınınca çıkar', async () => {
+    const before = await level();
+    const { o, inv, receiptId } = await stockedByInvoice(10, 6, 4);
+    expect(await level()).toBe(before + 6);
+    await cancelInvoice(inv.id).expect(200);
+    // 4 kg depoda duruyor: faturanın 6'sı çıkar, teslimin 4'ü yazılır.
+    expect(await level()).toBe(before + 4);
+    const entry = (await db.query(`SELECT e.* FROM purchase_receipts r JOIN stock_entries e ON e.id = r.stock_entry_id WHERE r.id = $1`, [receiptId])).rows[0];
+    expect(entry).toMatchObject({ status: 'ACTIVE', invoice_id: null, supplier_id: supplier, total_amount: 4_000 });
+    const second = await invoice(line(10));
+    await link(second, [to(second, o, 10)]).expect(200);
+    await approve(second.id).expect(200);
+    expect(await level()).toBe(before + 4);
+    await receive(o, 6).expect(201);
+    expect(await level()).toBe(before + 10);
+    await cancelInvoice(second.id).expect(200);
+    expect(await level()).toBe(before + 10);
+    await cancelReceipt(receiptId).expect(201);
+    expect(await level()).toBe(before + 6);
+  });
+
+  it('onayı kalkan fatura silinince de teslim alınan mal stoğa yazılır', async () => {
+    const before = await level();
+    const { inv } = await stockedByInvoice(5, 5, 5);
+    await unapprove(inv.id).expect(200);
+    await api(A).delete(`/finance/invoices/${inv.id}`).expect((r) => expect(r.status).toBeLessThan(300));
+    expect(await level()).toBe(before + 5);
+  });
+
+  it('onaylı faturanın bağı kalkınca ya da başka siparişe taşınınca teslim alınan mal ayrıca yazılır', async () => {
+    const before = await level();
+    const a = await stockedByInvoice(5, 5, 5);
+    // Fatura bu siparişin değilmiş: faturanın malı da siparişin malı da depoda.
+    await link(a.inv, [], { confirm: true }).expect(200);
+    expect(await level()).toBe(before + 10);
+    const b = await stockedByInvoice(3, 3, 2);
+    const other = await order(3);
+    await link(b.inv, [to(b.inv, other, 3)], { confirm: true }).expect(200);
+    expect(await level()).toBe(before + 15);
+    await receive(other, 3).expect(201);
+    expect(await level()).toBe(before + 15);
+  });
+
+  it('kısmen yazılmış teslimde eksik kalan miktar tamamlanır; teslim geri alınınca ikisi de çıkar', async () => {
+    const before = await level();
+    const { o, inv, receiptId } = await stockedByInvoice(10, 6, 10);
+    expect(await level()).toBe(before + 10);
+    await cancelInvoice(inv.id).expect(200);
+    expect(await level()).toBe(before + 10);
+    expect((await api(A).get(`/purchasing/orders/${o.id}`).expect(200)).body.lines[0].receivedQuantity).toBe(10);
+    await cancelReceipt(receiptId).expect(201);
+    expect(await level()).toBe(before);
+  });
+
+  it('bütün eşleme: fatura iptal edilince, eşleme korumasız kalkınca ve korumalı fatura sonradan iptal edilince mal stokta kalır', async () => {
+    const before = await level();
+    const whole = async (ordered: number, received: number) => {
+      const o = await order(ordered);
+      const inv = await invoice(line(ordered));
+      const match = (await api(A).post(`/purchasing/orders/${o.id}/matches`).send({ invoiceId: inv.id }).expect(201)).body.match.id as string;
+      await approve(inv.id).expect(200);
+      expect((await receive(o, received).expect(201)).body.receipt).toMatchObject({ stockEntryId: null, stockSkipped: true });
+      return { o, inv, match };
+    };
+    const a = await whole(4, 4);
+    await cancelInvoice(a.inv.id).expect(200);
+    expect(await level()).toBe(before + 4);
+    const b = await whole(3, 3);
+    await api(A).delete(`/purchasing/matches/${b.match}`).query({ confirm: 1, stock: 'RELEASE' }).expect(200);
+    expect(await level()).toBe(before + 4 + 6);
+    // Koru: fatura bu siparişin; kalan teslim de stoğa ikinci kez yazılmaz.
+    const c = await whole(6, 4);
+    const kept = (await api(A).delete(`/purchasing/matches/${c.match}`).query({ confirm: 1, stock: 'KEEP' }).expect(200)).body;
+    expect(kept.stockGuard).toBe(true);
+    expect(await level()).toBe(before + 10 + 6);
+    await receive(c.o, 1).expect(201);
+    expect(await level()).toBe(before + 10 + 6);
+    await cancelInvoice(c.inv.id).expect(200);
+    expect(await level()).toBe(before + 10 + 5);
+  });
+
+  it('bütün eşlemede onay kalkıkken gelen teslim, yeniden onayda önceki teslimi eksik bırakmaz', async () => {
+    const before = await level();
+    const o = await order(10);
+    const inv = await invoice(line(10));
+    await api(A).post(`/purchasing/orders/${o.id}/matches`).send({ invoiceId: inv.id }).expect(201);
+    await approve(inv.id).expect(200);
+    await receive(o, 4).expect(201);
+    await unapprove(inv.id).expect(200);
+    await receive(o, 6).expect(201);
+    await approve(inv.id).expect(200);
+    expect(await level()).toBe(before + 10);
+  });
+
+  it('Stok modülü kapalıyken iptal edilen faturanın da teslim alınmış malı stokta kalır', async () => {
+    const before = await level();
+    const { inv } = await stockedByInvoice(3, 3, 3);
+    await api(A).put('/modules/STOCK').send({ enabled: false }).expect(200);
+    try {
+      await cancelInvoice(inv.id).expect(200);
+    } finally {
+      await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+    }
+    expect(await level()).toBe(before + 3);
+  });
+
+  it('stok biriminde sıfıra inen atlanmış miktar fatura iptalini engellemez', async () => {
+    const o = await order(1, { unitId: g, unitPrice: 1 });
+    const inv = await invoice(line(1));
+    await api(A).post(`/purchasing/orders/${o.id}/matches`).send({ invoiceId: inv.id, note: 'Fark' }).expect(201);
+    await approve(inv.id).expect(200);
+    await receive(o, 0.01).expect(201);
+    await cancelInvoice(inv.id).expect(200);
+  });
+
+  it('arşivlenen kartın teslimi fatura iptalini engellemez', async () => {
+    const o = await order(2, { productId: tuz });
+    const inv = await invoice(line(2, { stockProductId: tuz, productName: 'Tuz' }));
+    await link(inv, [to(inv, o, 2)]).expect(200);
+    await approve(inv.id).expect(200);
+    await receive(o, 2).expect(201);
+    await db.query(`UPDATE stock_products SET archived_at = now() WHERE id = $1`, [tuz]);
+    await cancelInvoice(inv.id).expect(200);
+    expect(await level(tuz)).toBe(2);
+    await db.query(`UPDATE stock_products SET archived_at = NULL WHERE id = $1`, [tuz]);
+  });
+
   it('yetki: izinsiz rol, başka şubenin yöneticisi ve başka işletme bağ kuramaz', async () => {
     const o = await order(5);
     const inv = await invoice(line(5));

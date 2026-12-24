@@ -94,7 +94,7 @@ it.each([
   ['sell-counts', '2025-12-31', '2026-01-01', 731],
   ['items', '2024-12-31', '2025-01-01', 366],
 ] as const)('%s aralığı iki uç dahil hesaplanır', async (slug, end, over, limit) => {
-  const tx = { $queryRaw: async ({ text }: { text: string }) => text.includes('SELECT COUNT(*)') || text.includes('AS lines') ? [{}] : [] };
+  const tx = { $executeRaw: async () => 0, $queryRaw: async ({ text }: { text: string }) => text.includes('SELECT COUNT(*)') || text.includes('AS lines') ? [{}] : [] };
   const read = (to: string) => reports['build'](slug, { scope, tx, limit: 20, offset: 0, q: { from: '2024-01-01', to } } as never);
   await expect(read(end)).resolves.toHaveProperty('rows');
   await expect(read(over)).rejects.toThrow(`${limit} gün`);

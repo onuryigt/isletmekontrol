@@ -15,6 +15,8 @@ import { applyTx } from '../loyalty/loyalty.service';
 import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { campaignReady, emailDigest, FLAG_RULES, flagsFor, insightsFor, prepareVerification, readEmailToken, runLoyalty, verificationMail, verifyEmailRequired } from './loyalty-control';
 import { rangeOf } from './loyalty-records';
+import { t } from '../i18n/dictionary';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 
 class FlagsQueryDto extends LoyaltyBusinessQueryDto {
@@ -97,15 +99,16 @@ export class PosLoyaltyControlController {
   }
 
   @Get('flags')
-  flags(@CurrentAccess() access: Access, @Query() q: FlagsQueryDto) {
+  async flags(@CurrentAccess() access: Access, @Query() q: FlagsQueryDto) {
+    const lang = await requestLanguage();
     const now = Date.now();
     const range = rangeOf(q.from ?? new Date(now - 30 * DAY).toISOString(), q.to ?? new Date(now + 60_000).toISOString());
     if (range.lt!.getTime() - range.gte!.getTime() > 93 * DAY) throw new BadRequestException('Uyarılar en çok üç aylık aralıkta taranır.');
     return this.run(access, q.businessId, async (tx) => {
       const program = await tx.loyaltyProgram.findUnique({ where: { businessId: q.businessId }, select: { type: true, adjustApprovalLimit: true } });
-      const all = await flagsFor(tx, q.businessId, { gte: range.gte!, lt: range.lt! }, program);
+      const all = await flagsFor(tx, q.businessId, { gte: range.gte!, lt: range.lt! }, program, lang);
       const state = q.state ?? 'open';
-      return { items: all.filter((f) => state === 'all' || (state === 'open' ? !f.review : !!f.review)), rules: FLAG_RULES };
+      return { items: all.filter((f) => state === 'all' || (state === 'open' ? !f.review : !!f.review)), rules: Object.fromEntries(Object.entries(FLAG_RULES).map(([k, v]) => [k, t(lang, v)])) };
     });
   }
 

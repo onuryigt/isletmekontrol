@@ -20,4 +20,11 @@ Yeni birim başka ailedense (lt → kg) çevrim bilinemez: değişiklik kabul ed
 | Birim bu sırada değişti | 409 | "Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin." |
 
 Dosyadan aktarmada aynı cümleler satırın `messages` alanında gelir (`action: "ERROR"`); diğer satırlar yazılır.
-Kritik seviye, azami seviye ve liste fiyatı çevrilmez: bunlar aynı formda birimle birlikte yazılır.
+
+## Seviye, koli ve liste fiyatı
+
+- İstekte (dosyada: satırda) **gelmeyen** kritik seviye, azami seviye, talep kolisi ve liste fiyatı yeni birime çevrilir (5.000 g → 5 kg; ₺0,30/g → ₺300/kg). Şubelerin kendi kritik ve azami seviyeleri her zaman çevrilir.
+- **Gelen** değer yeni birimle yazılmış sayılır, çevrilmez. Bugünkü kart formu kritik seviyeyi, azami seviyeyi ve liste fiyatını hep gönderir; bu yüzden formda ne görünüyorsa o yazılır.
+- Kuruşa yuvarlanınca yüzde birden çok sapan liste fiyatı boşalır (₺2,50/kg → g). Yeni birim başka ailedense seviye ve fiyat olduğu gibi kalır.
+
+Ekranda yapılacak: birim seçilince, aynı ailedeki eski birimden yeni birime formdaki kritik seviye, azami seviye ve liste fiyatını çevirip alanlara yazın ya da kullanıcı dokunmadıysa bu üç alanı gönderimden çıkarın. Bugünkü formda "5.000" kritik seviyesi olan karta kg seçilince alan "5.000 kg" okur.

@@ -795,7 +795,7 @@ export class PosTicketsService {
       if (e instanceof LoyaltyRefusal) {
         // Ödeme işlemi geri alındı. Yalnız reddi, komut başına bir kez kaydet.
         await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posLoyaltyRejection.createMany({
-          data: [{ accountId: ctx.accountId, clientOpId: dto.clientOpId, memberId: e.memberId }], skipDuplicates: true,
+          data: [{ accountId: ctx.accountId, clientOpId: dto.clientOpId, memberId: e.memberId, branchId: ctx.branchId }], skipDuplicates: true,
         }));
       }
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.

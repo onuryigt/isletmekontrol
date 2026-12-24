@@ -265,7 +265,7 @@ export class MobileExtrasService {
         const r = await tx.mobileGiftProduct.updateMany({ where: { id: p.id, stock: { gt: 0 } }, data: { stock: { decrement: 1 } } });
         if (!r.count) throw new ConflictException('Bu hediye tükendi.');
       }
-      await applyTx(tx, member, { kind: 'ADJUST', points: -p.points, note: `Uygulama hediyesi: ${p.name}`, createdByName: 'Müşteri uygulaması' });
+      await applyTx(tx, member, { kind: 'ADJUST', points: -p.points, note: `Uygulama hediyesi: ${p.name}`, source: 'GIFT', createdByName: 'Müşteri uygulaması' });
       const after = await tx.loyaltyMember.findUnique({ where: { id: member.id }, select: { balance: true } });
       if (!after || after.balance < 0) throw new BadRequestException('Bakiyeniz yetmiyor.');
       for (let i = 0; i < 8; i++) {
@@ -299,7 +299,7 @@ export class MobileExtrasService {
     if (!u.count) throw new ConflictException('Bu kod artık açık değil.');
     await tx.mobileGiftProduct.updateMany({ where: { id: r.productId, stock: { not: null } }, data: { stock: { increment: 1 } } });
     const member = await tx.loyaltyMember.findUnique({ where: { id: r.memberId } });
-    if (member && !member.deletedAt) await applyTx(tx, member, { kind: 'ADJUST', points: r.points, note: `Hediye iadesi (${status === 'EXPIRED' ? 'süresi doldu' : 'iptal'}): ${r.productName}`, createdByName: 'Müşteri uygulaması' });
+    if (member && !member.deletedAt) await applyTx(tx, member, { kind: 'ADJUST', points: r.points, note: `Hediye iadesi (${status === 'EXPIRED' ? 'süresi doldu' : 'iptal'}): ${r.productName}`, source: 'GIFT_RETURN', createdByName: 'Müşteri uygulaması' });
   }
 
   async rate(raw: string | undefined, dto: { kind: 'VISIT' | 'ORDER'; refId: string; stars: number; comment?: string | null }) {
@@ -763,7 +763,7 @@ export class MobileExtrasService {
           await tx.mobileAutoSend.create({ data: { accountId, ruleId: rule.id, memberId: c.id, periodKey: c.key, bonusPoints: bonus } });
           if (bonus > 0) {
             const m = await tx.loyaltyMember.findUnique({ where: { id: c.id } });
-            if (m) await applyTx(tx, m, { kind: 'ADJUST', points: bonus, note: 'Doğum günü hediyesi', createdByName: 'Müşteri uygulaması' });
+            if (m) await applyTx(tx, m, { kind: 'ADJUST', points: bonus, note: 'Doğum günü hediyesi', source: 'BIRTHDAY', createdByName: 'Müşteri uygulaması' });
           }
         }
         await tx.mobileAutoRule.update({ where: { id: rule.id }, data: { lastRunOn: new Date(t.date) } });
