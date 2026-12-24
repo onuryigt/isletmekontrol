@@ -34,10 +34,10 @@ describe('ikram: reçete maliyeti ve kapsama', () => {
 
   it('stok açıkken maliyeti bilinen kalemleri toplar, kapsamayı gösterir', async () => {
     (isModuleEnabled as jest.Mock).mockResolvedValue(true);
-    (loadCostParts as jest.Mock).mockResolvedValue([
+    (loadCostParts as jest.Mock).mockResolvedValue({ basis: undefined, parts: [
       { ...line, label: 'Çay', name: 'Çay', productKey: 'p1', lines: 2, quantity: 2, unit: { cost: new Prisma.Decimal(300) } },
       { ...line, label: 'Kek', name: 'Kek', productKey: 'p2', lines: 1, quantity: 1, unit: { cost: null, reason: 'NO_RECIPE' } },
-    ]);
+    ] });
     const r = await reports['treats'](ctx({}, () => parts));
     expect(r.columns.map((c) => c.key)).toEqual(['label', 'quantity', 'value', 'cost', 'coverage', 'receipts', 'share']);
     expect(r.rows).toEqual([

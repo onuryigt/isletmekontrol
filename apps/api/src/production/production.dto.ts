@@ -2,7 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { MAX_QUANTITY } from '../stock/stock';
-import { RecipeLineDto } from '../stock/stock2.dto';
+import { ExtraCostsDto, RecipeLineDto } from '../stock/stock2.dto';
 import { MAX_PLAN_ITEMS, MAX_STEPS, MAX_VERSION_LINES, WORK_ORDER_STATUSES } from './production';
 import { tmsg } from '../i18n/msg';
 
@@ -77,7 +77,7 @@ export class FromMenuDto {
   @IsOptional() @IsBoolean() linkMenu?: boolean;
 }
 
-export class ProposeVersionDto {
+export class ProposeVersionDto extends ExtraCostsDto {
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) yieldQuantity!: number;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(10080) batchMinutes?: number | null;
   @IsArray() @ArrayMinSize(1, { message: 'Reçeteye en az bir malzeme ekleyin.' }) @ArrayMaxSize(MAX_VERSION_LINES) @ValidateNested({ each: true }) @Type(() => RecipeLineDto) lines!: RecipeLineDto[];
@@ -146,6 +146,11 @@ export class WorkOrderQueryDto {
 
 export class PreviewQueryDto {
   @IsOptional() @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value))) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity?: number;
+}
+
+/** Reçetenin malzeme ihtiyacı: depodaki stokla. */
+export class RequirementQueryDto extends PreviewQueryDto {
+  @IsUUID() warehouseId!: string;
 }
 
 export class WorkOrderNoteDto {

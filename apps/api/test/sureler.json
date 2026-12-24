@@ -26,6 +26,7 @@
  "pos-approvals.e2e-spec.ts": 8,
  "pos-bridge.e2e-spec.ts": 9,
  "pos-catalog-extras.e2e-spec.ts": 9,
+ "pos-coupon-codes.e2e-spec.ts": 20,
  "pos-cross-account.e2e-spec.ts": 11,
  "pos-d1a.e2e-spec.ts": 11,
  "pos-day-end.e2e-spec.ts": 10,

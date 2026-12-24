@@ -47,6 +47,7 @@ import {
   APPLY_MODE_HINT,
   APPLY_MODE_LABEL,
   type ApplyMode,
+  type CouponKind,
   COND_EFFECT_LABEL,
   type CondDraft,
   type CondEffect,
@@ -76,7 +77,7 @@ import { useSession } from '../../../lib/session';
 import { PromotionCalendar } from './PromotionCalendar';
 import { salesQuery } from '../salesFilters';
 import { useNarrow } from './common';
-import { t as translate, currentLocale } from '../../../i18n';
+import { t as translate, tx, currentLocale } from '../../../i18n';
 
 type Opt = { id: string; name: string; group?: string };
 
@@ -118,7 +119,7 @@ function Section({ title, hint, children }: { title: string; hint?: ReactNode; c
 }
 
 /** Gün alanı: GG.AA.YYYY (tarayıcının yerel biçiminden bağımsız). */
-function DateField({ label, value, onChange, helperText, width = 150 }: { label: string; value: string; onChange(v: string): void; helperText?: string; width?: number | string }) {
+export function DateField({ label, value, onChange, helperText, width = 150 }: { label: string; value: string; onChange(v: string): void; helperText?: string; width?: number | string }) {
   const bad = !!value && value.length === 10 && !ymdOf(value);
   return (
     <TextField
@@ -193,7 +194,7 @@ export function PromotionDialog({
   }, [menu]);
   const branches = menu.branches.map((b) => ({ id: b.id, name: b.name }));
   const conditional = d.effectType === 'CONDITIONS';
-  const ticketOnlyEffects = d.effectType === 'FIXED_PRICE' || d.effectType === 'BUY_X_PAY_Y' || conditional;
+  const ticketOnlyEffects = d.effectType === 'FIXED_PRICE' || d.effectType === 'BUY_X_PAY_Y' || d.effectType === 'FREE_ITEM' || conditional;
   const crossesMidnight = !!d.dailyStart && !!d.dailyEnd && d.dailyEnd < d.dailyStart;
 
   const close = () => (dirty && !save.isPending ? setConfirmClose(true) : onClose());
@@ -211,7 +212,7 @@ export function PromotionDialog({
         <DialogContent dividers>
           <Stack spacing={2}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select label={translate('Promosyon türü')} value={d.kind} onChange={e => set({ kind: e.target.value as PromoKind })} sx={{ minWidth: 170 }}>
+              <TextField select label={translate('Promosyon türü')} value={d.kind} onChange={e => set({ kind: e.target.value as PromoKind })} sx={{ width: { xs: '100%', sm: 170 }, flexShrink: 0 }}>
                 {Object.entries(PROMO_KINDS).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
               </TextField>
               <TextField autoFocus label={translate('Ad')} required value={d.name} onChange={(e) => set({ name: e.target.value })} helperText={translate('Satış ekranında kalemin yanında ve fişte görünür.')} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ flex: 1 }} />
@@ -235,6 +236,19 @@ export function PromotionDialog({
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
                 {d.applyMode === 'COUPON' && (
                   <TextField
+                    select
+                    label={translate('Kupon türü')}
+                    value={d.couponKind}
+                    onChange={(e) => set({ couponKind: e.target.value as CouponKind })}
+                    helperText={d.couponKind === 'SINGLE' ? translate('Kaydettikten sonra listede "Kodlar" ile üretilir.') : undefined}
+                    sx={{ width: { xs: '100%', sm: 260 } }}
+                  >
+                    <MenuItem value="SHARED">{translate('Herkese aynı kod')}</MenuItem>
+                    <MenuItem value="SINGLE">{translate('Tek kullanımlık kodlar')}</MenuItem>
+                  </TextField>
+                )}
+                {d.applyMode === 'COUPON' && d.couponKind === 'SHARED' && (
+                  <TextField
                     label={translate('Kupon kodu')}
                     value={d.couponCode}
                     onChange={(e) => set({ couponCode: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32) })}
@@ -251,6 +265,31 @@ export function PromotionDialog({
                   slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">{translate('adisyon')}</InputAdornment> } }}
                   sx={{ width: { xs: '100%', sm: 240 } }}
                 />
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }} flexWrap="wrap" useFlexGap>
+                <TextField
+                  select
+                  label={translate('Müşteri başına')}
+                  value={d.customerLimitMode}
+                  onChange={(e) => set({ customerLimitMode: e.target.value as PromoDraft['customerLimitMode'] })}
+                  helperText={d.customerLimitMode ? translate('Müşterisi belli olmayan adisyonda uygulanmaz.') : undefined}
+                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+                  sx={{ width: { xs: '100%', sm: 260 } }}
+                >
+                  <MenuItem value="">{translate('Sınır yok')}</MenuItem>
+                  <MenuItem value="ONCE">{translate('Tek sefer')}</MenuItem>
+                  <MenuItem value="DAYS">{translate('Belirli günde belirli kez')}</MenuItem>
+                </TextField>
+                {d.customerLimitMode === 'DAYS' && ([['customerLimitDays', tx('Kaç günde'), tx('gün')], ['customerLimit', tx('Kaç kez'), tx('kez')]] as const).map(([key, label, unit]) => (
+                  <TextField
+                    key={key}
+                    label={translate(label)}
+                    value={d[key]}
+                    onChange={(e) => set({ [key]: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                    slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">{translate(unit)}</InputAdornment> } }}
+                    sx={{ width: { xs: '100%', sm: 150 } }}
+                  />
+                ))}
               </Stack>
             </Section>
 
@@ -335,14 +374,14 @@ export function PromotionDialog({
                     set({
                       effectType: t,
                       effectValue: '',
-                      scope: t === 'FIXED_PRICE' || t === 'BUY_X_PAY_Y' || t === 'CONDITIONS' ? 'LINE' : d.scope,
+                      scope: t === 'FIXED_PRICE' || t === 'BUY_X_PAY_Y' || t === 'CONDITIONS' || t === 'FREE_ITEM' ? 'LINE' : d.scope,
                       conditions: t === 'CONDITIONS' && !d.conditions.length ? [emptyCondition(1)] : d.conditions,
                     });
                   }}
                   sx={{ minWidth: 220 }}
                 >
                   {(Object.keys(EFFECT_LABEL) as PromoEffect[]).map((k) => (
-                    <MenuItem key={k} value={k}>
+                    <MenuItem key={k} value={k} disabled={k === 'FREE_ITEM' && d.applyMode !== 'COUPON'}>
                       {translate(EFFECT_LABEL[k])}
                     </MenuItem>
                   ))}
@@ -352,7 +391,7 @@ export function PromotionDialog({
                     <TextField label={translate('Al (X)')} value={d.buyQty} onChange={(e) => set({ buyQty: e.target.value.replace(/\D/g, '').slice(0, 2) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: 140 }} />
                     <TextField label={translate('Öde (Y)')} value={d.payQty} onChange={(e) => set({ payQty: e.target.value.replace(/\D/g, '').slice(0, 2) })} slotProps={{ htmlInput: { inputMode: 'numeric' } }} sx={{ width: 140 }} />
                   </>
-                ) : conditional ? null : (
+                ) : conditional || d.effectType === 'FREE_ITEM' ? null : (
                   <TextField
                     label={d.effectType === 'PERCENT' ? translate('Oran') : d.effectType === 'FIXED_PRICE' ? translate('Birim fiyat') : d.scope === 'TICKET' ? translate('Adisyondan indirim') : translate('Adet başı indirim')}
                     value={d.effectValue}
@@ -364,7 +403,7 @@ export function PromotionDialog({
                     sx={{ width: { xs: '100%', sm: 200 } }}
                   />
                 )}
-                {!conditional && (
+                {!conditional && d.effectType !== 'FREE_ITEM' && (
                   <TextField
                     select
                     label={translate('Uygulandığı yer')}
@@ -387,6 +426,8 @@ export function PromotionDialog({
                 <Typography sx={{ fontSize: 12.5, color: ds.ink3 }}>
                   {d.effectType === 'BUY_X_PAY_Y'
                     ? translate('Kapsamdaki adetler fiyatına göre sıralanır; her X adette en ucuz (X − Y) adet bedava olur.')
+                    : d.effectType === 'FREE_ITEM'
+                      ? translate('Kapsamda seçtiğiniz ürünlerden adisyondaki en ucuz bir adet ücretsiz olur. Puan istemez.')
                     : d.effectType === 'FIXED_PRICE'
                       ? translate('Kapsamdaki ürünlerin birim fiyatı bu tutara iner (fiyatı zaten düşükse değişmez).')
                       : d.scope === 'TICKET'

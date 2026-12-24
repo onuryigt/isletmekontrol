@@ -37,7 +37,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
@@ -55,6 +55,7 @@ import {
   useSaleProducts,
 } from '../../../lib/stock2';
 import { BusinessSelect, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, ProductPicker, QtyField, SearchField, sortRows, SortCell, tlInput, unitsOfFamily, useSort, useStockScope, useUrlParam } from './common';
+import { ExtraCostFields, extraDraft, extrasOut, NetGross, recipeLineDelete, recipeLineGrid, RecipeTrial, WasteField, wasteInput, wasteOf } from './recipeCosts';
 import { currentLocale, t, tx } from '../../../i18n';
 
 const STATUS_LABEL: Record<RecipeRow['status'], string> = { RECIPE: tx('Reçeteli'), MISSING: tx('Reçetesiz'), IGNORED: tx('Yok sayılıyor'), OPTION: tx('Opsiyon olarak eşli') };
@@ -70,6 +71,7 @@ interface LineDraft {
   productId: string;
   quantity: string;
   unitId: string;
+  waste: string;
 }
 interface OptionDraft {
   key: number;
@@ -88,7 +90,7 @@ interface GroupDraft {
 }
 
 let seq = 0;
-const line = (l?: { productId: string; quantity: number; unitId: string }): LineDraft => ({ key: ++seq, locked: !!l, productId: l?.productId ?? '', quantity: l ? String(l.quantity).replace('.', ',') : '', unitId: l?.unitId ?? '' });
+const line = (l?: { productId: string; quantity: number; unitId: string; wastePercent?: number }): LineDraft => ({ key: ++seq, locked: !!l, productId: l?.productId ?? '', quantity: l ? String(l.quantity).replace('.', ',') : '', unitId: l?.unitId ?? '', waste: wasteInput(l?.wastePercent) });
 const option = (isDefault = false): OptionDraft => ({ key: ++seq, name: '', saleKey: null, saleName: null, isDefault, extraPrice: '', lines: [line()] });
 const group = (): GroupDraft => ({ key: ++seq, name: '', required: true, options: [option(true), option()] });
 
@@ -106,7 +108,7 @@ function LinesEditor(props: { catalog?: boolean; lines: LineDraft[]; onChange(li
         const p = products.find((x) => x.id === l.productId);
         const options = p ? unitsOfFamily(props.units, p.family, p.displayUnitId ?? p.unitId) : [];
         return (
-          <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr 40px', md: 'minmax(220px, 3fr) 120px 110px 40px' } }}>
+          <Box key={l.key} sx={recipeLineGrid}>
             <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
               <ProductPicker
                 products={products}
@@ -125,9 +127,11 @@ function LinesEditor(props: { catalog?: boolean; lines: LineDraft[]; onChange(li
                 </MenuItem>
               ))}
             </TextField>
-            <IconButton size="small" aria-label={t('{label}: {sira}. satırı sil', { label: props.label, sira: i + 1 })} onClick={() => props.catalog && l.productId ? setRemove(l) : drop(l)} sx={{ mt: 0.25 }}>
+            <WasteField value={l.waste} onChange={(waste) => set(l.key, { waste })} disabled={!p} label={t('{label}: {sira}. satır fire (%)', { label: props.label, sira: i + 1 })} />
+            <IconButton aria-label={t('{label}: {sira}. satırı sil', { label: props.label, sira: i + 1 })} onClick={() => props.catalog && l.productId ? setRemove(l) : drop(l)} sx={recipeLineDelete}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
+            <NetGross quantity={l.quantity} waste={l.waste} unit={options.find((u) => u.id === l.unitId)?.abbreviation ?? ''} />
           </Box>
         );
       })}
@@ -180,6 +184,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
       options: g.options.map((o) => ({ key: ++seq, name: o.name, saleKey: o.saleKey, saleName: o.saleName, isDefault: o.isDefault, extraPrice: tlInput(o.extraPrice || null), lines: o.lines.length ? o.lines.map((l) => line(l)) : [line()] })),
     })),
   );
+  const [extras, setExtras] = useState(() => extraDraft(recipe));
   const [error, setError] = useState<string | null>(null);
   const [saleQ, setSaleQ] = useState('');
   const saleProducts = useSaleProducts(businessId, saleQ, kind === 'MENU' && groups.length > 0);
@@ -197,55 +202,71 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
       ),
     );
 
-  const linesOut = (list: LineDraft[], where: string): { productId: string; quantity: number; unitId: string }[] | string => {
+  const linesOut = (list: LineDraft[], where: string): { productId: string; quantity: number; unitId: string; wastePercent: number }[] | string => {
     const out = [];
     for (const [i, l] of list.filter((x) => x.productId).entries()) {
       const pname = products.find((p) => p.id === l.productId)?.name ?? t('{sira}. satır', { sira: i + 1 });
       const q = parseQty(l.quantity);
       if (!q || q <= 0) return t('{where}: {pname} için miktarı sıfırdan büyük bir sayı olarak girin.', { where, pname });
       if (!l.unitId) return t('{where}: {pname} için birimi seçin.', { where, pname });
-      out.push({ productId: l.productId, quantity: q, unitId: l.unitId });
+      const wastePercent = wasteOf(l.waste);
+      if (wastePercent === null) return t('{where}: {pname} için fire oranını 0 ile 95 arasında girin.', { where, pname });
+      out.push({ productId: l.productId, quantity: q, unitId: l.unitId, wastePercent });
     }
     return out;
   };
 
-  const submit = () => {
-    if (!name.trim() && kind === 'MENU') return setError(t('Ürün adını yazın.'));
-    if (kind === 'SEMI' && !recipe && !stockProductId) return setError(t('Reçetesi yazılan yarı mamul kartını seçin.'));
+  /** Gönderilecek içerik; eksikse ileti. Kayıt ve deneme aynı içeriği kullanır. */
+  const build = (): Record<string, unknown> | string => {
+    if (!name.trim() && kind === 'MENU') return t('Ürün adını yazın.');
+    if (kind === 'SEMI' && !recipe && !stockProductId) return t('Reçetesi yazılan yarı mamul kartını seçin.');
     const main = linesOut(lines, t('Ana malzemeler'));
-    if (typeof main === 'string') return setError(main);
+    if (typeof main === 'string') return main;
     const groupsOut = [];
     for (const g of groups) {
-      if (!g.name.trim()) return setError(t('Her opsiyon grubuna ad verin.'));
+      if (!g.name.trim()) return t('Her opsiyon grubuna ad verin.');
       const opts = [];
       for (const o of g.options) {
-        if (!o.name.trim()) return setError(t('{name}: her seçeneğe ad verin.', { name: g.name }));
+        if (!o.name.trim()) return t('{name}: her seçeneğe ad verin.', { name: g.name });
         const ol = linesOut(o.lines, `${g.name} / ${o.name}`);
-        if (typeof ol === 'string') return setError(ol);
+        if (typeof ol === 'string') return ol;
         const extra = o.extraPrice.trim() ? kurusOf(o.extraPrice) : 0;
-        if (extra === null) return setError(t('{name} / {name2}: ek fiyat geçerli bir tutar olmalı.', { name: g.name, name2: o.name }));
+        if (extra === null) return t('{name} / {name2}: ek fiyat geçerli bir tutar olmalı.', { name: g.name, name2: o.name });
         opts.push({ name: o.name.trim(), saleKey: o.saleKey, isDefault: o.isDefault, extraPrice: extra, lines: ol });
       }
-      if (opts.length === 0) return setError(t('{name}: en az bir seçenek ekleyin.', { name: g.name }));
-      if (g.required && !opts.some((o) => o.isDefault)) return setError(t('{name}: zorunlu grupta maliyete girecek varsayılan seçeneği işaretleyin.', { name: g.name }));
+      if (opts.length === 0) return t('{name}: en az bir seçenek ekleyin.', { name: g.name });
+      if (g.required && !opts.some((o) => o.isDefault)) return t('{name}: zorunlu grupta maliyete girecek varsayılan seçeneği işaretleyin.', { name: g.name });
       groupsOut.push({ name: g.name.trim(), required: g.required, options: opts });
     }
     let price: number | null = null;
     if (salePrice.trim()) {
       price = kurusOf(salePrice);
-      if (price === null) return setError(t('Satış fiyatı geçerli bir tutar olmalı.'));
+      if (price === null) return t('Satış fiyatı geçerli bir tutar olmalı.');
     }
     const yq = parseQty(yieldQty);
-    if (kind === 'SEMI' && (!yq || yq <= 0)) return setError(t('Verim miktarını sıfırdan büyük bir sayı olarak girin.'));
-    setError(null);
-    const body: Record<string, unknown> = {
+    if (kind === 'SEMI' && (!yq || yq <= 0)) return t('Verim miktarını sıfırdan büyük bir sayı olarak girin.');
+    const extraCosts = extrasOut(extras);
+    if (typeof extraCosts === 'string') return extraCosts;
+    return {
       ...(recipe ? {} : { businessId, kind, ...(kind === 'MENU' ? { productKey: target.productKey ?? undefined } : { stockProductId }) }),
       ...(kind === 'MENU' ? { name: name.trim(), category: category.trim() || null, salePrice: price } : { yieldQuantity: yq, explodeOnSale: explode }),
       note: note.trim() || null,
       lines: main,
       groups: kind === 'MENU' ? groupsOut : [],
+      ...extraCosts,
     };
-    save.mutate(body, { onSuccess: onClose });
+  };
+  const built = build();
+  const [initial] = useState(() => JSON.stringify(built));
+  const trial = typeof built === 'string' || lookup.isPending || !(built.lines as unknown[]).length || (recipe && JSON.stringify(built) === initial) ? null : { ...built, businessId, kind, ...(recipe ? { recipeId: recipe.id } : {}) };
+
+  const sending = useRef(false);
+  const submit = () => {
+    if (sending.current) return;
+    if (typeof built === 'string') return setError(built);
+    setError(null);
+    sending.current = true;
+    save.mutate(built, { onSuccess: onClose, onSettled: () => { sending.current = false; } });
   };
 
   return (
@@ -350,6 +371,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                 </Stack>
               </div>
             )}
+            <ExtraCostFields value={extras} onChange={setExtras} hint={kind === 'MENU' ? t('Bir porsiyon için. Maliyete eklenir, stoktan düşmez.') : t('Verim miktarı için. Maliyete eklenir, stoktan düşmez.')} />
             <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
             {recipe?.cost && (
               <Alert severity={recipe.cost.incomplete ? 'warning' : 'info'}>
@@ -360,6 +382,7 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                 {recipe.updatedByName ? t(' · Son değişiklik: {updatedByName}, {zaman}', { updatedByName: recipe.updatedByName, zaman: fmtDateTime(recipe.updatedAt) }) : ''}
               </Alert>
             )}
+            <RecipeTrial body={trial} unit={kind === 'SEMI' ? (recipe?.stockProductUnit ?? undefined) : undefined} />
             {error && <Alert severity="error">{error}</Alert>}
             <ErrorAlert error={save.error} />
           </Stack>

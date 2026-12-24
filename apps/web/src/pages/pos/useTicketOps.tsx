@@ -791,6 +791,7 @@ export function useTicketOps(d: TicketOpsDeps) {
         ticket={server}
         load={async () => (await d.api.promotions(server.id)).promotions ?? []}
         blocked={blocked}
+        offline={!d.online}
         onClose={close}
         run={async (cmd, done) => {
           const t = await exec(cmd, done);

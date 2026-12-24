@@ -248,6 +248,22 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(screen.queryByRole('button', { name: 'Çakışmayı aç' })).not.toBeInTheDocument();
   });
 
+  it('sınırlı kampanya kesintide uygulanmaz: ekran nedenini yazar, nakit indirimsiz tutarla alınır', async () => {
+    const limited = {
+      id: 'p1', name: 'İlk yüz tost', active: true, priority: 0, stackable: false, itemIds: [ITEM_TOST], categoryIds: [], triggerItemIds: [], triggerCategoryIds: [], triggerQty: 1,
+      minSubtotal: null, orderTypes: [], branchIds: [], requireCustomer: false, createdAt: '2026-01-01T00:00:00.000Z', startsAt: null, endsAt: null, weekdays: [], dailyStart: null, dailyEnd: null,
+      effectType: 'PERCENT', effectValue: 1000, buyQty: null, payQty: null, scope: 'LINE', applyMode: 'AUTO', usageLimit: 100, used: 3, conditions: null, schedule: null,
+    };
+    const srv = offlineServer({ replay: true, ops: { autoPromotions: { timezone: 'Europe/Istanbul', items: [limited] } } as never });
+    renderPos(srv, { signedIn: true });
+    await screen.findByRole('button', { name: /^Tost, ₺/ });
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    expect(await screen.findByText('İlk yüz tost: bağlantı yokken uygulanmaz')).toBeInTheDocument();
+    expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+  });
+
   it('kampanya kuralı cihazda yoksa kesintide eklenen üründen sonra nakit alınmaz, nedeni yazılır', async () => {
     const srv = offlineServer({ replay: true, ops: { autoPromotions: undefined } });
     renderPos(srv, { signedIn: true });
