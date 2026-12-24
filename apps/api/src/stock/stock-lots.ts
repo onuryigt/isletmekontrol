@@ -15,6 +15,7 @@
  *  - Transfer girişi, kaynak depoda bu transferle düşülen partileri hedef depoda
  *    aynı parti numarası ve son kullanma tarihiyle açar (oransal; birim farkı
  *    olan işletmeler arası transfer de doğru dağılır).
+ *  - Transfer satırında parti elle seçildiyse yalnız o parti taşınır (`lotShares`).
  *  - Kalan çıkış "ilk biten ilk çıkar" kuralıyla en yakın son kullanma tarihli
  *    partiden düşer. Geri çağrılmış ve karantinadaki partiler atlanır; yalnız
  *    açıkça o partiyi seçen kayıt (ör. geri çağrılan partinin zayi yazılması)
@@ -41,6 +42,12 @@ export interface LotInput {
   autoNo?: boolean;
 }
 
+/** Transferde satırın payına düşen kaynak partiler. */
+export interface LotShare {
+  lotId: string;
+  quantity: Dec;
+}
+
 export interface LotMovement {
   accountId: string;
   movementId: string;
@@ -56,6 +63,8 @@ export interface LotMovement {
   lotId?: string | null;
   /** Transfer girişinde kaynak depodaki ürün (işletmeler arası transferde farklı kart olabilir). */
   lotSourceProductId?: string | null;
+  /** Transferde yalnız bu kaynak partiler: girişte hedefte bunlar açılır, geri alınan miktar bunlara döner. */
+  lotShares?: LotShare[] | null;
 }
 
 export const LOT_NO_MAX = 60;
@@ -131,7 +140,8 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
     });
     const opposite = prior
       .map((p) => ({ lotId: p.lotId, net: p._sum.quantity ?? ZERO }))
-      .filter((p) => (m.delta.isPositive() ? p.net.isNegative() : p.net.isPositive()));
+      .filter((p) => (m.delta.isPositive() ? p.net.isNegative() : p.net.isPositive()))
+      .filter((p) => !m.lotShares || m.lotShares.some((s) => s.lotId === p.lotId));
     if (opposite.length) {
       const lots = await tx.stockLot.findMany({ where: { id: { in: opposite.map((o) => o.lotId) } }, select: { id: true, remaining: true, createdAt: true } });
       const lotOf = new Map(lots.map((l) => [l.id, l]));
@@ -158,12 +168,7 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
     // 3. Transfer girişi: kaynak partiler hedef depoda açılır.
     if (m.type === 'TRANSFER_IN' && m.sourceId) {
       const sourceProductId = m.lotSourceProductId ?? m.productId;
-      const sent = await tx.stockLotAllocation.groupBy({
-        by: ['lotId'],
-        where: { sourceType: m.sourceType, sourceId: m.sourceId, productId: sourceProductId, warehouseId: { not: m.warehouse.id } },
-        _sum: { quantity: true },
-      });
-      const out = sent.map((s) => ({ lotId: s.lotId, qty: (s._sum.quantity ?? ZERO).neg() })).filter((s) => s.qty.isPositive());
+      const out = (m.lotShares ?? (await sentLots(tx, m.sourceId, sourceProductId, m.warehouse.id))).map((s) => ({ lotId: s.lotId, qty: s.quantity }));
       if (out.length) {
         const srcLots = await tx.stockLot.findMany({ where: { id: { in: out.map((o) => o.lotId) } }, select: { id: true, lotNo: true, expiryDate: true, expiryComputed: true } });
         const srcOf = new Map(srcLots.map((l) => [l.id, l]));
@@ -198,7 +203,21 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
   }
 }
 
-/** Partiyi açar ya da var olanı döner. Aynı parti numarası farklı son kullanma tarihiyle gelirse reddedilir. */
+/** Transferin kaynak depodan düştüğü partiler (geri alınanlar düşülmüş). */
+export async function sentLots(tx: Tx, transferId: string, productId: string, targetWarehouseId: string): Promise<LotShare[]> {
+  const sent = await tx.stockLotAllocation.groupBy({
+    by: ['lotId'],
+    where: { sourceType: 'STOCK_TRANSFER', sourceId: transferId, productId, warehouseId: { not: targetWarehouseId } },
+    _sum: { quantity: true },
+  });
+  return sent.map((s) => ({ lotId: s.lotId, quantity: (s._sum.quantity ?? ZERO).neg() })).filter((s) => s.quantity.gt(0));
+}
+
+/**
+ * Partiyi açar ya da var olanı döner. Aynı parti numarası farklı son kullanma
+ * tarihiyle gelirse reddedilir. Raf ömründen hesaplanan gün yazılı günle
+ * çelişmez: yazılı gün geçerlidir, ikisi de hesaplanmışsa erken olan kalır.
+ */
 async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
   let lotNo = normalizeLotNo(input.lotNo);
   if (!lotNo || lotNo.length > LOT_NO_MAX) throw new BadRequestException(tmsg('Parti numarası 1–{sayi} karakter olmalı.', { sayi: LOT_NO_MAX }));

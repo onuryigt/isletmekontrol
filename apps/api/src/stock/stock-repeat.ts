@@ -25,7 +25,7 @@ const uuid = (v?: string | null) => v?.toLowerCase() ?? null;
 
 /*
  * Yalnız kaydı değiştiren alanlar karşılaştırılır. Onaylar (`force`,
- * `confirmPriceDeviation`) girmez. Gün yazılmadıysa boş kalır: gece yarısını
+ * `confirmPriceDeviation`, `confirmShortLife`) girmez. Gün yazılmadıysa boş kalır: gece yarısını
  * geçen tekrar da ilk kaydı bulur.
  */
 export const entryKey = (d: CreateEntryDto): RequestKey | null =>
@@ -56,7 +56,7 @@ export const transferKey = (d: CreateTransferDto): RequestKey | null =>
         kind: 'TRANSFER',
         content: [
           uuid(d.sourceWarehouseId), uuid(d.targetWarehouseId), d.transferDate ?? null, text(d.note), d.vatRate ?? 0, d.receiveNow ?? null, !!d.invoiced,
-          d.lines.map((l) => [uuid(l.productId), l.quantity, uuid(l.unitId), l.unitPrice ?? null, l.discountBp ?? 0]),
+          d.lines.map((l) => [uuid(l.productId), l.quantity, uuid(l.unitId), l.unitPrice ?? null, l.discountBp ?? 0, ...(l.lotId ? [uuid(l.lotId)] : [])]),
         ],
       }
     : null;
