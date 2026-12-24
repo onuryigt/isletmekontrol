@@ -107,7 +107,7 @@ export class RolesService {
         action: 'role.updated',
         entityType: 'Role',
         entityId: id,
-        meta: { name: dto.name ?? role.name, ...(dto.name && dto.name !== role.name ? { nameFrom: role.name } : {}), ...(dto.permissions ? { permissions: dto.permissions, ...changeRows(scopeChanges(role.permissions, dto.permissions)) } : {}), ...changed(role, { description: dto.description }) },
+        meta: { name: dto.name ?? role.name, ...(dto.name && dto.name !== role.name ? { nameFrom: role.name } : {}), ...(dto.permissions ? { permissions: dto.permissions, ...changeRows(scopeChanges(role.permissions, dto.permissions)) } : {}), ...changed(role, { description: dto.description }), ...(pinRemoved ? { pinRemoved } : {}) },
       });
       const after = await tx.role.findUniqueOrThrow({ where: { id }, include: { permissions: true } });
       return { ...after, description: roleDescription(after, lang), ...(pinRemoved === undefined ? {} : { pinRemoved }) };
