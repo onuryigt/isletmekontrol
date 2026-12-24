@@ -193,6 +193,22 @@ describe('ESC/POS kodlayıcı', () => {
     assert.ok(hex(b).endsWith('1b700019fa'));
   });
 
+  it('satır kâğıda basılacak hâliyle ölçülür: lira işareti "TL" olsa da tutar taşmaz', () => {
+    const rows = (text, columns) => encodeDocument({ lines: [{ text }], cut: false }, { columns }).toString('latin1').split('\n').slice(0, -1).map((r) => r.replace(/^.*\x1dB\x00/s, ''));
+    const wide = (left, right, n) => left + right.padStart(n - left.length);
+    assert.deepEqual(rows(wide('GENEL TOPLAM', '₺880,00', 32), 32), [wide('GENEL TOPLAM', 'TL880,00', 32)]);
+    assert.deepEqual(rows(wide('Latte...', '₺1,00', 32).replace('...', '…  '), 32), [wide('Latte...', 'TL1,00', 32)]);
+    // Satır sonu CR kâğıtta yer tutmaz; emoji tek "?" basılır.
+    assert.deepEqual(rows(`${wide('Latte', '135,00', 32)}\r`, 32), [wide('Latte', '135,00', 32)]);
+    assert.deepEqual(rows(`${wide('Cay 😀', '15,00', 33)}`, 32), [wide('Cay ?', '15,00', 32)]);
+  });
+  it('uzun boşluklu metin yazdırmayı bekletmez', () => {
+    const start = Date.now();
+    assert.deepEqual(wrap(`Latte${' '.repeat(60_000)}135,00`, 20), ['Latte         135,00']);
+    wrap(`${' '.repeat(60_000)}x`, 42);
+    wrap('a  '.repeat(20_000), 42);
+    assert.ok(Date.now() - start < 1500, `${Date.now() - start} ms`);
+  });
   it('satır kırma ve büyük yazıda genişlik', () => {
     assert.deepEqual(wrap('iki adet büyük boy çay', 10), ['iki adet', 'büyük boy', 'çay']);
     assert.deepEqual(wrap('abcdefghijkl', 5), ['abcde', 'fghij', 'kl']);

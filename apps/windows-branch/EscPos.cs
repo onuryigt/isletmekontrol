@@ -28,19 +28,27 @@ internal static class EscPos
         return table;
     }
 
+    // The text as it comes out on paper: every character takes one column ("₺" becomes "TL").
+    private static string Printable(string text)
+    {
+        var output = new StringBuilder();
+        var before = '\0';
+        foreach (var c in text ?? "") {
+            string near;
+            if ((c >= 0x20 && c < 0x7f) || c == '\n' || Cp857.ContainsKey(c)) output.Append(c);
+            else if (Near.TryGetValue(c, out near)) output.Append(near);
+            else if (c >= 0x20 && !char.IsSurrogatePair(before, c)) output.Append('?');
+            before = c;
+        }
+        return output.ToString();
+    }
+
     public static byte[] Text(string text)
     {
         var output = new MemoryStream();
-        foreach (var c in text ?? "") {
+        foreach (var c in Printable(text)) {
             byte high;
-            string near;
-            if (c >= 0x20 && c < 0x7f) output.WriteByte((byte)c);
-            else if (Cp857.TryGetValue(c, out high)) output.WriteByte(high);
-            else if (Near.TryGetValue(c, out near)) foreach (var n in near) output.WriteByte((byte)n);
-            else if (c == '\n') output.WriteByte(Lf);
-            else if (c < 0x20) continue;
-            else if (char.IsLowSurrogate(c)) continue;
-            else output.WriteByte(0x3f);
+            output.WriteByte(Cp857.TryGetValue(c, out high) ? high : (byte)c);
         }
         return output.ToArray();
     }
@@ -102,17 +110,25 @@ internal static class EscPos
     // gaps shrink first so the amount stays on the right. Null: words have to be split.
     private static string Fit(string row, int width)
     {
-        var line = new StringBuilder(row.TrimEnd(' '));
-        while (line.Length > width) {
-            int start = -1, longest = 1;
-            for (int i = 0, run = 0; i < line.Length; i++) {
-                run = line[i] == ' ' ? run + 1 : 0;
-                if (run > longest) { longest = run; start = i - run + 1; }
-            }
-            if (start < 0) return null;
-            line.Remove(start, 1);
+        var line = row.TrimEnd(' ');
+        if (line.Length <= width) return line;
+        var parts = Regex.Split(line, "( +)");
+        var least = 0;
+        foreach (var part in parts) least += part.StartsWith(" ", StringComparison.Ordinal) ? 1 : part.Length;
+        if (least > width) return null;
+        // A gap wider than the row has to shrink anyway; do not count it down one by one.
+        var over = -width;
+        for (var i = 0; i < parts.Length; i++) {
+            if (parts[i].Length > width) parts[i] = parts[i].Substring(0, width);
+            over += parts[i].Length;
         }
-        return line.ToString();
+        for (; over > 0; over--) {
+            var gap = -1;
+            for (var i = 0; i < parts.Length; i++)
+                if (parts[i].StartsWith(" ", StringComparison.Ordinal) && parts[i].Length > (gap < 0 ? 1 : parts[gap].Length)) gap = i;
+            parts[gap] = parts[gap].Substring(1);
+        }
+        return string.Concat(parts);
     }
 
     public static List<string> Wrap(string text, int width)
@@ -213,7 +229,7 @@ internal static class EscPos
                 if (small) Add(one, Font(true));
                 Add(one, Bold(Json.True(line, "bold")), Size(size), Invert(Json.True(line, "invert")));
                 var width = small ? cols * 4 / 3 : cols;
-                foreach (var row in Wrap(text, Math.Max(1, width / Clamp(size, 1, 3)))) Add(one, Text(row), new[] { Lf });
+                foreach (var row in Wrap(Printable(text), Math.Max(1, width / Clamp(size, 1, 3)))) Add(one, Text(row), new[] { Lf });
                 Add(one, Invert(false), Size(1), Bold(false));
                 if (small) Add(one, Font(false));
             }

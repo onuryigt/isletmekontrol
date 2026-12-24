@@ -123,6 +123,19 @@ static class BridgeTests
         Check(string.Join("|", EscPos.Wrap("GENEL TOPLAM        880,00", 22)) == "GENEL TOPLAM    880,00", "wrap narrows the gap");
         Check(string.Join("|", EscPos.Wrap("Uzun ürün adı   1.880,00", 12)) == "Uzun ürün|adı 1.880,00", "wrap splits words last");
         Check(Hex(EscPos.Text("ğİ€\u0001x\ty")) == "a798d5782079", "cp857");
+        // Rows are measured as printed: "₺" takes two columns, CR none, an emoji one.
+        Func<string, string> printed = text => {
+            var row = EscPos.Document(new Dictionary<string, object> { { "lines", new List<object> { new Dictionary<string, object> { { "text", text } } } }, { "cut", false } }, 32, 1, null);
+            var ascii = Encoding.ASCII.GetString(row);
+            var from = ascii.IndexOf("\u001dB\0", StringComparison.Ordinal) + 3;
+            return ascii.Substring(from, ascii.IndexOf("\u001dB\0", from, StringComparison.Ordinal) - from);
+        };
+        Check(printed("GENEL TOPLAM" + "₺880,00".PadLeft(20)) == "GENEL TOPLAM" + "TL880,00".PadLeft(20) + "\n", "lira sign keeps the row on one line");
+        Check(printed("Latte" + "135,00".PadLeft(27) + "\r") == "Latte" + "135,00".PadLeft(27) + "\n", "CR takes no column");
+        Check(printed("Cay \ud83d\ude00" + "15,00".PadLeft(27)) == "Cay ?" + "15,00".PadLeft(27) + "\n", "emoji takes one column");
+        Check(Hex(EscPos.Text("\ude00\ud83d\ude00\ud83d")) == "3f3f3f", "split emoji");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Check(string.Join("|", EscPos.Wrap("Latte" + new string(' ', 60000) + "135,00", 20)) == "Latte         135,00" && clock.ElapsedMilliseconds < 1500, "wide gap is quick");
 
         Check(EscPos.Status(new byte[] { 0x12, 0x12 }, 2) == null && EscPos.Status(new byte[] { 0x16, 0x12 }, 2).Code == "COVER_OPEN" &&
             EscPos.Status(new byte[] { 0x32, 0x12 }, 2).Code == "PAPER_OUT" && EscPos.Status(new byte[] { 0x12, 0x72 }, 2).Code == "PAPER_OUT" &&
