@@ -318,7 +318,9 @@ export class PosLoyaltyController {
           payments: { where: { kind: 'LOYALTY' }, select: { id: true, status: true, amount: true, refundedAmount: true, allocation: true, loyaltyTxId: true, loyaltyMemberId: true, createdAt: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         },
       });
-      if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      // Üye, listedeki satırla aynı kuralla bulunur. Üyesi olmayan adisyon sadakat kaydı değildir; satışı burada açılmaz.
+      const [row] = t ? await this.tickets(tx, access, { businessId, view: 'tickets' }, { take: 1, skip: 0 }, id) : [];
+      if (!t || !row) throw new NotFoundException('Adisyon bulunamadı.');
       const discounts = t.payments.filter((p) => p.status === 'SUCCESS' && p.amount > 0).flatMap((p) => discountSplit(p).map((d) => ({ paymentId: p.id, createdAt: p.createdAt, ...d })));
       const sales = await tx.sale.findMany({ where: { businessId, branchId: t.branch.id, source: { kind: 'POS' }, OR: [{ externalId: t.id }, { externalId: { startsWith: `${t.id}:refund:` } }] }, select: { id: true } });
       const rows = await tx.loyaltyTransaction.findMany({
@@ -327,14 +329,13 @@ export class PosLoyaltyController {
           { id: { in: t.payments.flatMap((p) => (p.loyaltyTxId ? [p.loyaltyTxId] : [])) } },
           ...t.payments.map((p) => ({ kind: 'ADJUST' as const, memberId: p.loyaltyMemberId ?? undefined, note: { endsWith: `· ödeme ${p.id}` } })),
         ] },
-        include: { member: { select: { id: true, name: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
       const details = await txDetails(tx, rows, { items: false });
       const sum = (type: string) => discounts.filter((d) => d.type === type).reduce((n, d) => n + d.net, 0);
-      const member = rows.find((r) => !r.reversedAt)?.member ?? rows[0]?.member ?? null;
       return {
         id: t.id, number: t.number, status: t.status, createdAt: t.openedAt, closedAt: t.closedAt, branchId: t.branch.id, branchName: t.branch.name,
-        memberId: member?.id ?? null, name: member?.name ?? null, total: t.total, refundedTotal: t.refundedTotal,
+        memberId: row.memberId, name: row.name, total: t.total, refundedTotal: t.refundedTotal,
         amount: discounts.reduce((n, d) => n + d.net, 0), productDiscount: sum('PRODUCT'), ticketDiscount: sum('TICKET'),
         items: t.lines.map((l) => ({ name: l.name, quantity: Number(l.quantity), total: l.total })),
         discounts,
@@ -377,7 +378,7 @@ export class PosLoyaltyController {
       branchId: r.branchId, branchName: branches.get(r.branchId ?? '') ?? null, ...details.get(r.id)! }));
   }
 
-  private async tickets(tx: Tx, access: Access, dto: RecordsDto, page: Page) {
+  private async tickets(tx: Tx, access: Access, dto: RecordsDto, page: Page, id?: string) {
     const { businessId } = dto;
     const term = dto.q?.trim() ?? '';
     const range = rangeOf(dto.from, dto.to);
@@ -415,6 +416,7 @@ export class PosLoyaltyController {
           AND m.id=COALESCE((t.loyalty_snapshot->>'memberId')::uuid, pay.member_id, e.member_id, ref.id)
         WHERE t.account_id=${access.accountId}::uuid AND t.business_id=${businessId}::uuid
           AND (t.number=${number} OR ${trMatch(Prisma.sql`m.name`, term)})
+          ${id ? Prisma.sql`AND t.id=${id}::uuid` : Prisma.empty}
           ${dto.branchId ? Prisma.sql`AND t.branch_id=${dto.branchId}::uuid` : Prisma.empty}
           ${dto.memberId ? Prisma.sql`AND m.id=${dto.memberId}::uuid` : Prisma.empty}
           ${range.gte ? Prisma.sql`AND t.opened_at >= ${range.gte}` : Prisma.empty}

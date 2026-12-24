@@ -42,7 +42,7 @@ Bayrak yoksa sunucu eskidir; yeni alan göndermeyin (tanımadığı alana `400` 
 - `sales.net`, `sales.receipts` ve `sales.others` yalnız `SALES_VIEW` yetkisi olana döner. Yoksa alan hiç gelmez; ekran o satırı gizlemelidir.
 - `visits` = `receipts` + `manualVisits`. Elle verilen puan (`manualSpend`) kasa cirosunda olmadığı için `spend`'e katılmaz; ayrı sütunda gösterin.
 - `counts` arama metnine uyar, `list` seçimine uymaz: iki sekmenin sayısı için kullanın. `totals` listenin tamamıdır, sayfanın değil.
-- `earned`, `redeemed`, `adjusted`, `expired` geri alınmamış hareketlerin toplamıdır; şube seçiliyken şubesiz düzeltmeler girmez. `balance` ve `lifetimeVisits` dönemden ve şubeden bağımsızdır.
+- `earned`, `redeemed`, `adjusted`, `expired` geri alınmamış hareketlerin toplamıdır. Bu sütunlar ve `manualVisits` işletme saatindeki takvim gününe, `spend` ve `receipts` satış raporu gibi iş gününe göre toplanır: gün başlangıcı gece yarısından sonra olan işletmede 01.30'daki fişin tutarı önceki günde, puanı sonraki gündedir. Ayrıca şube seçiliyken şubesiz düzeltmeler girmez. `balance` ve `lifetimeVisits` dönemden ve şubeden bağımsızdır.
 - Silinen üyenin alışverişi `others` içindedir.
 
 **Dosya:** `GET /loyalty/member-report/export` aynı süzgeçler + `format=csv|xlsx` (varsayılan `csv`). En çok 20.000 satır; satır sayısı `X-Export-Rows` başlığındadır. Başlıklar istek dilindedir.
@@ -122,7 +122,7 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 }
 ```
 
-`amount` verilen indirim, `net` iadeden sonra kalandır; başlıktaki toplamlar `net`'lerin toplamıdır. İndirimler ile puan hareketlerini iki ayrı listede gösterin. `reversed: true` olan hareket bakiyeye sayılmaz.
+`amount` verilen indirim, `net` iadeden sonra kalandır; başlıktaki toplamlar `net`'lerin toplamıdır. İndirimler ile puan hareketlerini iki ayrı listede gösterin. Üye, listedeki satırdakiyle aynıdır; puanı yazılmamış (`missingPoints`) adisyonda `movements` boş gelir. Üyesi olmayan adisyon `404` verir. `reversed: true` olan hareket bakiyeye sayılmaz.
 
 ## 6. Uyarılar
 
@@ -137,5 +137,5 @@ Adisyon satırına (`view=tickets`) `branchId`, `branchName`, `productDiscount`,
 | `400` | Geçersiz alan, ters tarih, bir yılı aşan aralık, gelecekteki doğum yılı |
 | `403` | Yetki yok, yetki dışı ya da başka işletmenin şubesi |
 | `403 MODULE_DISABLED` | Sadakat modülü kapalı (`/loyalty/*`) |
-| `404` | İşletme, üye ya da adisyon bu hesapta yok |
+| `404` | İşletme, üye ya da adisyon bu hesapta yok; adisyonun üyesi yok |
 | `409 MIXED_CURRENCY` | 1 ve 2. bölüm: dönemde birden çok para birimi var; `currencies` listesi gelir. Şube ya da dönem daraltılmalı |
