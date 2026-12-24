@@ -922,6 +922,7 @@ const sozluk: Record<string, string> = {
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "Es gibt Kanalpreispositionen ohne Filiale; löschen Sie diese Positionen und versuchen Sie es erneut.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'Die Kasse wurde inzwischen geschlossen und neu geöffnet. Zählen Sie das Geld erneut.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'Die Kasse wurde inzwischen geschlossen und neu geöffnet. Dieser Vorgang wurde nicht gespeichert. Aktualisieren Sie die Kassenansicht und geben Sie ihn erneut ein.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'Die Kasse wurde inzwischen geschlossen. Dieser Zahlungseingang wurde nicht gespeichert. Aktualisieren Sie die Ansicht und geben Sie ihn erneut ein.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'Diese Anfrage-ID wurde bereits verwendet. Prüfen Sie die Kassenbewegungen; falls der Vorgang fehlt, geben Sie ihn erneut ein.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Die nicht gesendeten Offline-Zahlungen haben sich geändert. Prüfen Sie die aktuelle Liste und bestätigen Sie erneut.",
   "Bu ödeme zaten iade edildi.": "Diese Zahlung wurde bereits erstattet.",

@@ -13,6 +13,7 @@ import { tmsg } from '../i18n/msg';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, ENTRY_KIND_LABEL } from './accounts';
+import { collectionResult, discountNote, findCollection, openTill, refuseReusedCollection, sameTill } from './collection-repeat';
 import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
@@ -130,7 +131,7 @@ export class PosAccountsService {
     return this.run(ctx, async (tx) => {
       await this.requireEnabled(tx, ctx);
       const items = await this.views(tx, await this.search(tx, ctx, q, initial));
-      return { items, totals: { count: items.length, debt: items.reduce((a, i) => a + Math.min(0, i.balance), 0), overdue: items.filter((i) => i.overdue).length } };
+      return { items, ...await this.collectFlags(tx, ctx), totals: { count: items.length, debt: items.reduce((a, i) => a + Math.min(0, i.balance), 0), overdue: items.filter((i) => i.overdue).length } };
     });
   }
 
@@ -168,8 +169,13 @@ export class PosAccountsService {
       const older = total > entries.length ? await tx.posAccountEntry.aggregate({ where: { partyId: id, reversedAt: null, id: { notIn: shownIds } }, _sum: { amount: true } }) : null;
       const saleOf = await saleIdsOf(tx, entries.map((e) => e.ticketId));
       const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: ctx.businessId }, select: { qrTopUp: true } });
-      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0), truncated: total > entries.length };
+      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0), truncated: total > entries.length, ...await this.collectFlags(tx, ctx) };
     });
+  }
+
+  /** Tahsilat isteğinin kabul ettiği alanlar ve ekranın göndereceği kasa oturumu (docs/pos-8.md "Cari tahsilatın tekrarı"). */
+  private async collectFlags(tx: Tx, ctx: StaffCtx) {
+    return { acceptsRequestId: true, acceptsSessionId: true, drawerSessionId: (await openTill(tx, ctx.branchId))?.id ?? null };
   }
 
   /** Satış ekranından yeni cari (müşteri kartı, satış ekranında cari açık). */
@@ -240,7 +246,13 @@ export class PosAccountsService {
   /** Tahsilat: cari bakiyesine ödeme (nakit, kart, EFT, hesaba ödeme, diğer). */
   collect(ctx: StaffCtx, id: string, dto: CollectDto) {
     this.requireManage(ctx);
-    return this.run(ctx, async (tx) => {
+    return refuseReusedCollection(this.run(ctx, async (tx) => {
+      // Cari, kasa ya da borç bu arada değişmiş olabilir; tekrar bu yüzden bütün denetimlerden önce aranır.
+      const saved = await findCollection(tx, ctx.branchId, id, dto);
+      if (saved) {
+        const [account] = await this.views(tx, [await this.party(tx, ctx, id)]);
+        return { account, discount: saved.discount, net: saved.entry.amount, entry: entryRows([saved.entry], new Map(), saved.opening)[0], duplicate: true };
+      }
       await this.requireEnabled(tx, ctx);
       const discount = dto.discount ?? 0;
       if (discount && !this.canDiscount(ctx)) throw new ForbiddenException('Tahsilat indirimi için indirim ve onay yetkisi gerekli.');
@@ -249,6 +261,7 @@ export class PosAccountsService {
       await tx.$queryRawUnsafe('SELECT id FROM ledger_parties WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', ctx.accountId, id);
       const p = await this.party(tx, ctx, id);
       if (p.archivedAt) throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_ARCHIVED', message: 'Cari arşivde.' });
+      await sameTill(tx, ctx.branchId, dto.sessionId, dto.method === 'CASH');
       if (discount) {
         const [before] = await this.views(tx, [p]);
         if (dto.amount > -before.balance) throw new BadRequestException('İndirimli tahsilat borcu aşamaz.');
@@ -257,6 +270,7 @@ export class PosAccountsService {
       const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
       const e = await tx.posAccountEntry.create({
         data: {
+          id: dto.clientRequestId ?? undefined,
           accountId: ctx.accountId,
           businessId: ctx.businessId,
           partyId: p.id,
@@ -275,14 +289,20 @@ export class PosAccountsService {
       if (discount) {
         await tx.posAccountEntry.create({ data: {
           accountId: ctx.accountId, businessId: ctx.businessId, partyId: id, branchId: ctx.branchId, kind: 'ADJUST',
-          amount: discount, note: 'Tahsilat indirimi · ' + e.id, byMembershipId: ctx.membershipId,
+          amount: discount, note: discountNote(e.id), byMembershipId: ctx.membershipId,
           byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: e.businessDate,
         } });
       }
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollection: true, name: p.name, amount: net, discount, method: dto.method, terminalId: ctx.terminalId } });
       const [view] = await this.views(tx, [p]);
       return { account: view, discount, net, entry: entryRows([e], new Map(), view.balance - dto.amount)[0] };
-    });
+    }));
+  }
+
+  /** Yanıtı kaybolan tahsilatın sonucu; hiçbir şey yazmaz. */
+  collectResult(ctx: StaffCtx, clientRequestId: string) {
+    this.requireManage(ctx);
+    return this.run(ctx, (tx) => collectionResult(tx, ctx.branchId, clientRequestId));
   }
 
   /** Ödeme ekranı: adisyonun sadakat durumu ve önerilen tutar. */

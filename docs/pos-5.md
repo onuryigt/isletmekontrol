@@ -327,7 +327,8 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `GET /pos/accounts/pick?q=` | Ödeme ekranında cari seçimi (`POS_TAKE_PAYMENT`) | `staff-points.controller.ts`, `accounts.service.ts` `pick` |
 | `GET /pos/accounts`, `GET /pos/accounts/:id` | Cari ekranı: liste, detay (`POS_ACCOUNT_MANAGE`) | `accounts.service.ts` `list`, `detail` |
 | `POST /pos/accounts` | Satış ekranından cari aç | `accounts.service.ts` `create` |
-| `POST /pos/accounts/:id/collect` | Cari tahsilat (nakit, kart, EFT, hesaba ödendi, diğer) | `accounts.service.ts` `collect` |
+| `POST /pos/accounts/:id/collect` | Cari tahsilat (nakit, kart, EFT, hesaba ödendi, diğer); `clientRequestId` ve `sessionId` için `pos-8.md` "Cari tahsilatın tekrarı" | `accounts.service.ts` `collect` |
+| `GET /pos/accounts/requests/:clientRequestId` | Yanıtı kaybolan tahsilatın sonucu; yalnız okur | `accounts.service.ts` `collectResult` |
 | `GET /pos/tickets/:id/loyalty` | Sadakatle ödeme önizlemesi (program, kullanılabilir, doğrulama türü) | `loyalty-pay.ts` `loyaltyQuote` |
 | `GET /pos/staff-points/eligible?ticketId=` | Puanla alınabilir kalemler | `staff-points.service.ts` `eligible` |
 | `POST /pos/tickets/:id/staff-purchase` | QR'la personel alımı isteği | `staff-points.service.ts` `createPurchase` |
@@ -347,7 +348,7 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `PUT /pos/payment-methods/order` | `POS_MANAGE` | Ödeme yöntemi sırası (sürükle-bırak) |
 | `PUT /pos/ops/policy` | `POS_MANAGE` | Cari açık, bahşiş dağıtımı, şube personel puanı, `staffNoFreeExtras`, ortalama ayarları |
 | `GET /pos-admin/tickets/by-sale/:saleId`, `GET /pos-admin/tickets/:id` | `SALES_VIEW` | Fişten POS adisyonu, olay günlüğü, panel bilgisi |
-| `POST /pos-admin/tickets/:id/payments` | `POS_TAKE_PAYMENT` | Ödeme ekle (yöntem, tutar ≤ kalan, not; kaynak PANEL) |
+| `POST /pos-admin/tickets/:id/payments` | `POS_TAKE_PAYMENT` | Ödeme ekle (yöntem, tutar ≤ kalan, not, isteğe bağlı `clientRequestId`; kaynak PANEL) |
 | `POST /pos-admin/tickets/:id/payments/:paymentId/return` | `POS_REFUND` | Kasası sayılmış ödemeyi açık adisyonda iade et |
 | `POST /pos-admin/tickets/:id/payments/:paymentId/void` | `POS_PAYMENT_VOID` | Ödeme sil |
 | `POST /pos-admin/tickets/:id/lines/:lineId/remove`, `…/restore` | `POS_VOID` | Kalem kaldır / 14 gün içinde geri al |

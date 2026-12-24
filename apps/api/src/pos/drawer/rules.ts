@@ -7,6 +7,11 @@ export function conflict(code: string, message: string, details: Record<string, 
   throw new ConflictException({ statusCode: 409, code, message, ...details });
 }
 
+/** Ekranın gördüğü kasa bu arada kapanıp yenisi açıldıysa işlem yeni kasaya yazılmaz. */
+export function sameSession(open: { id: string }, seen?: string) {
+  if (seen && seen.toLowerCase() !== open.id) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.'));
+}
+
 const shownDay = (day: string) => day.split('-').reverse().join('.');
 
 /**
