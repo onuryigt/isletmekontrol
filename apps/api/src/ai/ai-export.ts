@@ -14,6 +14,7 @@ export async function aiExport(tx: Tx) {
     settings: await tx.aiSettings.findMany(),
     creditEntries: await tx.aiCreditEntry.findMany({ orderBy: { createdAt: 'asc' } }),
     conversations: await tx.aiConversation.findMany({ orderBy: { createdAt: 'asc' } }),
+    assistantRuns: await tx.aiRun.findMany({ omit: { requestHash: true, requestId: true }, orderBy: { createdAt: 'asc' } }),
     connections: await tx.aiConnection.findMany({ omit: { tokenHash: true }, orderBy: { createdAt: 'asc' } }),
     connectionCalls: await tx.aiConnectionCall.findMany({ orderBy: { createdAt: 'asc' }, take: 20_000 }),
     planningLimits: await tx.planningLimit.findMany({ orderBy: { createdAt: 'asc' } }),

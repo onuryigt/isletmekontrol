@@ -63,6 +63,20 @@ export class AskDto {
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
 }
 
+/** Arka planda yanıtlanan soru. `requestId`: yinelenen istek aynı işi döndürür. */
+export class StartRunDto extends AskDto {
+  @IsUUID() requestId!: string;
+}
+
+/** Aynı sorunun yeni denemesi; verilmeyen seçimler önceki denemeden alınır. */
+export class RetryRunDto {
+  @IsUUID() requestId!: string;
+  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  /** Belgenin metni saklanmaz; belgeli soru yeniden denenirken yeniden gönderilir. */
+  @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
+}
+
 export class ConversationQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) q?: string;
   @IsOptional() @IsIn(['newest', 'oldest']) sort?: 'newest' | 'oldest';
