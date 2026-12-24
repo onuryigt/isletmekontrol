@@ -79,6 +79,15 @@ describe('POS-6 ürün etiketleri', () => {
     await pdf({ businessId, size: '60x40', items }).expect(200);
   });
 
+  it('yön bilmeyen eski ekran başka ölçü seçince yazı dönmez; ölçü de verilmezse son yön kalır', async () => {
+    const businessId = w.A.businessId;
+    const items = [{ menuItemId: w.items.Latte }];
+    await pdf({ businessId, size: '30x58', orientation: 'VERTICAL', items }).expect(200);
+    expect((await pdf({ businessId, items }).expect(200)).headers['x-label-orientation']).toBe('VERTICAL');
+    expect((await pdf({ businessId, size: '30x58', items }).expect(200)).headers['x-label-orientation']).toBe('VERTICAL');
+    expect((await pdf({ businessId, size: '60x40', items }).expect(200)).headers['x-label-orientation']).toBe('HORIZONTAL');
+  });
+
   it('"değişenleri bas": fiyatı değişen ürün listede; yeniden basınca düşer; şube fiyatı', async () => {
     await api().patch(`/pos/menu/items/${w.items.Latte}`).send({ price: 11_000 }).expect(200);
     let changed = (await api().get('/pos/labels/changed').query({ businessId: w.A.businessId }).expect(200)).body;

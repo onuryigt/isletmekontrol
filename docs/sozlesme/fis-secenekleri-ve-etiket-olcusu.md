@@ -74,7 +74,7 @@ Bugünkü `localPrint.ts` bu alanları kullanmaz. Güncellenene dek kesintide ye
 ```
 
 - `size`: `A4` ya da `EnxBoy`; tam milimetre, küçük `x`, her biri `min`–`max`. Verilmezse son kullanılan.
-- `orientation`: `VERTICAL` yazıyı etiketin boyuna çevirir, kâğıt ölçüsü değişmez. A4'te etkisi yoktur. Verilmezse son kullanılan.
+- `orientation`: `VERTICAL` yazıyı etiketin boyuna çevirir, kâğıt ölçüsü değişmez. A4'te etkisi yoktur. Verilmezse: ölçü son kullanılanla aynıysa son yön, farklıysa `HORIZONTAL`.
 - Yanıt başlıkları: `X-Label-Size`, `X-Label-Orientation`, `X-Label-Count`, `X-Page-Count`.
 - Son ölçü ve yön işletmede hatırlanır; `PUT /pos/print-settings` ile de yazılır. `GET /pos/labels/changed` yanıtındaki `size` artık `58x30` gibi bir değer de olabilir: ekran listede olmayan değeri "Özel" olarak göstermelidir.
 - Yazı etikete sığacak kadar küçülür. Küçük etikette barkod inceldiği için ekran "Barkodu okutup deneyin" diye uyarmalıdır.

@@ -116,7 +116,8 @@ export class PosLabelsService {
       const row = await tx.posPrintSettings.findUnique({ where: { businessId: sc.businessId }, select: { settings: true } });
       const values = effectivePrintSettings(row?.settings);
       const size: LabelSize = input.size ?? values.labelSize;
-      const orientation: LabelOrientation = input.orientation ?? values.labelOrientation;
+      // Son yön yalnız son ölçüye aittir: yön göndermeyen eski ekran ölçüyü değiştirince yazı dönük kalmaz.
+      const orientation: LabelOrientation = input.orientation ?? (size === values.labelSize ? values.labelOrientation : 'HORIZONTAL');
       const labels: LabelItem[] = [];
       for (const it of input.items) {
         const m = byId.get(it.menuItemId)!;

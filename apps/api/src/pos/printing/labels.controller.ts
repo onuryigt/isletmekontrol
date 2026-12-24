@@ -28,7 +28,7 @@ export class LabelsPdfDto {
   @IsOptional() @IsUUID() branchId?: string;
   /** 'A4' ya da en x boy, mm ('58x30'; sınırlar serviste). Verilmezse işletmede son kullanılan ölçü. */
   @IsOptional() @IsString() @MaxLength(10) size?: LabelSize;
-  /** Verilmezse işletmede son kullanılan yön. */
+  /** Verilmezse ölçü değişmediyse son kullanılan yön, değiştiyse HORIZONTAL. */
   @IsOptional() @IsIn([...LABEL_ORIENTATIONS]) orientation?: LabelOrientation;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => LabelItemDto) items!: LabelItemDto[];
   @IsOptional() @ValidateNested() @Type(() => LabelFieldsDto) fields?: LabelFieldsDto;
