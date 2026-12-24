@@ -333,7 +333,7 @@ export class PosPanelTicketsService {
     }
     const ctx = await this.ctxFor(tx, access, head);
     const [ticket, events, refunds, locked, methods] = await Promise.all([
-      this.tickets.get(ctx, id),
+      this.tickets.viewIn(tx, ctx, id),
       tx.posTicketEvent.findMany({ where: { ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] }),
       tx.posRefund.findMany({ where: { ticketId: id, OR: [{ saleId: { not: null } }, { kind: OPEN_RETURN }] }, orderBy: { seq: 'asc' } }),
       this.closingLocked(tx, head),

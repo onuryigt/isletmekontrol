@@ -105,6 +105,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosDayClose: 'accountId',
   SaleAlertSettings: 'accountId',
   SaleReview: 'accountId',
+  SaleAlertNotice: 'accountId',
   SaleRemovedItem: 'accountId',
   SaleVoidPayment: 'accountId',
   SalePriceChange: 'accountId',
@@ -219,6 +220,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // İkinci tur (stok2)
   StockRecallDocument: 'accountId',
   StockRecallCount: 'accountId',
+  StockRecallLot: 'accountId',
+  StockRecallTask: 'accountId',
   StockBranchLevel: 'accountId',
   // Satın alma (ikinci tur)
   PurchaseSettings: 'accountId',
@@ -311,6 +314,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosPromotion: 'accountId',
   PosCouponBatch: 'accountId',
   PosCouponCode: 'accountId',
+  PosCouponMiss: 'accountId',
   // POS-5
   PosRefund: 'accountId',
   PosAccountEntry: 'accountId',

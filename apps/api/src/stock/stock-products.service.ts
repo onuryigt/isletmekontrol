@@ -85,6 +85,10 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     criticalLevel: num(p.criticalLevel),
     maxLevel: num(p.maxLevel),
     trackLots: p.trackLots,
+    shelfLifeDays: p.shelfLifeDays,
+    minShipDays: p.minShipDays,
+    expiryWarnDays: p.expiryWarnDays,
+    priceDeviationPct: p.priceDeviationPct,
     requestable: p.requestable,
     listPrice: p.listPrice,
     /** Son alış fiyatı: stok birimi başına kuruş (ondalıklı olabilir). */
@@ -225,6 +229,8 @@ export class StockProductsService {
           family: units.get(p.unitId)!.family,
           lastCost: seesCost ? num(p.lastCost) : null,
           trackLots: p.trackLots,
+          shelfLifeDays: p.shelfLifeDays,
+          minShipDays: p.minShipDays,
           requestable: p.requestable,
         })),
         units: [...units.values()].filter((u) => !u.archivedAt).map(unitView),
@@ -394,6 +400,10 @@ export class StockProductsService {
           criticalLevel: dto.criticalLevel ?? null,
           maxLevel: dto.maxLevel ?? null,
           trackLots: dto.trackLots ?? false,
+          shelfLifeDays: dto.shelfLifeDays ?? null,
+          minShipDays: dto.minShipDays ?? null,
+          expiryWarnDays: dto.expiryWarnDays ?? null,
+          priceDeviationPct: dto.priceDeviationPct ?? null,
           requestable: dto.requestable ?? false,
           listPrice: dto.listPrice ?? null,
           brand: dto.brand?.trim() || null,
@@ -465,6 +475,12 @@ export class StockProductsService {
       if (dto.trackLots !== undefined && dto.trackLots !== row.trackLots) {
         data.trackLots = dto.trackLots;
         changed.trackLots = [row.trackLots, dto.trackLots];
+      }
+      for (const key of ['shelfLifeDays', 'minShipDays', 'expiryWarnDays', 'priceDeviationPct'] as const) {
+        const value = dto[key];
+        if (value === undefined || value === row[key]) continue;
+        data[key] = value;
+        changed[key] = [row[key], value];
       }
       if (dto.requestable !== undefined && dto.requestable !== row.requestable) {
         data.requestable = dto.requestable;

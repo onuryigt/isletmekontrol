@@ -13,19 +13,25 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { membersCoveringBranch } from '../notifications/recipients';
+import { memberAccesses } from '../notifications/recipients';
+import type { AttentionReceipt } from '../overview/attention';
 import { toCsv } from '../reports/csv';
 import { currencyCode, moneyHead, resolve, storedCurrencies } from './currency';
-import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto } from './dto';
+import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto, StaffDeviationQueryDto } from './dto';
 import { SalesReportsService, SalesScope } from './sales-reports.service';
 import type { SaleWatch } from './sales-writer';
 import { AlertEvent, alertMessage, AlertRules, DEFAULT_RULES, discountPct, flagsOf, SUSPICIOUS_LABEL, SuspiciousKind } from './suspicious';
 import { recipientsByLanguage } from './notify-language';
+import { addCounts, DEVIATION_RULES, DeviationCounts, deviationOf, NO_COUNTS } from './staff-deviation';
+import { flaggedTreats, SALE_TREAT, SALE_UNPAID } from './treat-sql';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 
+/** İkram kuralı açık şubede her fişin kalemine bakılır; yoğun sunucuda uzun dönem 5 saniyelik varsayılan süreyi aşar. */
+const READ = { timeoutMs: 20_000 } as const;
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
 const HOUR = 3_600_000;
@@ -47,7 +53,24 @@ const F_CANCEL = Prisma.sql`(s.status = 'CANCELLED' AND COALESCE(st.cancel_enabl
 const F_LATE = Prisma.sql`(${F_CANCEL} AND s.cancelled_after_close)`;
 const F_RETURN = Prisma.sql`(s.status = 'COMPLETED' AND s.type = 'RETURN' AND COALESCE(st.return_enabled, ${D.returnEnabled}) AND s.total >= COALESCE(st.return_min_total, ${D.returnMinTotal}))`;
 const F_DISCOUNT = Prisma.sql`(s.status = 'COMPLETED' AND s.type = 'SALE' AND COALESCE(st.discount_enabled, ${D.discountEnabled}) AND s.discount_total > 0 AND s.discount_total >= COALESCE(st.discount_min_total, ${D.discountMinTotal}) AND s.discount_total::bigint * 100 >= COALESCE(st.discount_min_pct, ${D.discountMinPct})::bigint * (s.total::bigint + s.discount_total::bigint))`;
-const F_ANY = Prisma.sql`(${F_CANCEL} OR ${F_RETURN} OR ${F_DISCOUNT})`;
+const PAID_SALE = Prisma.sql`s.status = 'COMPLETED' AND s.type = 'SALE'`;
+/**
+ * Fişin ödenmez ve ikram tutarı (`v`), kuralı açık şubede bir kez okunur. OFFSET 0 olmazsa tutar her
+ * koşulda ve toplamda yeniden hesaplanır. Hiçbir şubede kural açık değilse kalemler sorguya hiç girmez.
+ */
+const VALUES_JOIN = Prisma.sql`CROSS JOIN LATERAL (SELECT
+    CASE WHEN ${PAID_SALE} AND st.unpaid_enabled THEN ${SALE_UNPAID} ELSE 0 END AS unpaid,
+    CASE WHEN ${PAID_SALE} AND st.treat_enabled THEN ${SALE_TREAT} ELSE 0 END AS treat
+  OFFSET 0) v`;
+const NO_VALUES = Prisma.sql`CROSS JOIN (SELECT 0::float8 AS unpaid, 0::float8 AS treat) v`;
+async function valuesJoin(tx: Tx, branchIds: string[]): Promise<Prisma.Sql> {
+  const on = await tx.saleAlertSettings.findFirst({ where: { branchId: { in: branchIds }, OR: [{ treatEnabled: true }, { unpaidEnabled: true }] }, select: { branchId: true } });
+  return on ? VALUES_JOIN : NO_VALUES;
+}
+const F_UNPAID = Prisma.sql`(v.unpaid > 0 AND v.unpaid >= COALESCE(st.unpaid_min_total, 0))`;
+const F_TREAT = Prisma.sql`(v.treat > 0 AND v.treat >= COALESCE(st.treat_min_total, 0))`;
+const F_ANY = Prisma.sql`(${F_CANCEL} OR ${F_RETURN} OR ${F_DISCOUNT} OR ${F_UNPAID} OR ${F_TREAT})`;
+const KIND_FILTER: Record<SuspiciousKind, Prisma.Sql> = { CANCELLED: F_CANCEL, CANCELLED_AFTER_CLOSE: F_LATE, RETURN: F_RETURN, HIGH_DISCOUNT: F_DISCOUNT, UNPAID: F_UNPAID, TREAT: F_TREAT };
 const LOCAL = Prisma.sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
 /** İndirim raporu: tamamlanmış, indirimli satış fişleri. */
 const DISCOUNTED = Prisma.sql`s.status = 'COMPLETED' AND s.type = 'SALE' AND s.discount_total > 0`;
@@ -65,16 +88,11 @@ function rulesOf(row: SettingsRow | null | undefined): AlertRules {
     discountEnabled: row.discountEnabled,
     discountMinPct: row.discountMinPct,
     discountMinTotal: row.discountMinTotal,
+    unpaidEnabled: row.unpaidEnabled,
+    unpaidMinTotal: row.unpaidMinTotal,
+    treatEnabled: row.treatEnabled,
+    treatMinTotal: row.treatMinTotal,
   };
-}
-
-/** Şubelerin geçerli kuralları (ayar girilmemiş şube haritada yoktur → varsayılan). */
-export async function rulesByBranch(tx: Tx, branchIds: string[]): Promise<Map<string, AlertRules>> {
-  const out = new Map<string, AlertRules>();
-  if (!branchIds.length) return out;
-  const rows = await tx.saleAlertSettings.findMany({ where: { branchId: { in: branchIds } } });
-  for (const r of rows) out.set(r.branchId, rulesOf(r));
-  return out;
 }
 
 async function memberNames(tx: Tx, ids: (string | null)[]): Promise<Map<string, string>> {
@@ -84,15 +102,36 @@ async function memberNames(tx: Tx, ids: (string | null)[]): Promise<Map<string, 
   return new Map(rows.map((m) => [m.id, m.user.fullName]));
 }
 
+/** Aynı fiş için bir kez haber verilen türler; iptal ve iade her olduğunda haber verir. */
+const ONCE: ReadonlySet<SuspiciousKind> = new Set(['HIGH_DISCOUNT', 'UNPAID', 'TREAT']);
+
+type WatchedEvent = AlertEvent & { saleId: string; staffMembershipId: string | null };
+
+/** Daha önce haber verilmemiş olaylar; iki sunucu aynı fişi yazsa da kaydı yalnız biri açabilir. */
+async function claimOnce(tx: Tx, accountId: string, events: WatchedEvent[]): Promise<WatchedEvent[]> {
+  const once = events.filter((e) => ONCE.has(e.kind)).sort((a, b) => (a.saleId < b.saleId ? -1 : 1));
+  if (!once.length) return events;
+  const rows = await tx.$queryRaw<{ key: string }[]>(Prisma.sql`
+    INSERT INTO sale_alert_notices (account_id, sale_id, kind)
+    SELECT ${accountId}::uuid, v.sale_id, v.kind FROM unnest(${once.map((e) => e.saleId)}::uuid[], ${once.map((e) => e.kind)}::text[]) AS v(sale_id, kind)
+    ON CONFLICT DO NOTHING RETURNING sale_id::text || kind AS key`);
+  const won = new Set(rows.map((r) => r.key));
+  return events.filter((e) => !ONCE.has(e.kind) || won.has(e.saleId + e.kind));
+}
+
+/** Şubenin satışlarını şu anda görebilen üyelikler (kişiye özel izin değişiklikleri dahil). */
+const seesBranch = (members: Access[], branch: { id: string; businessId: string }) => members.filter((a) => a.coversBranch(VIEW, branch)).map((a) => a.membershipId);
+
 /**
  * Kasadan gelen (gönderilen ya da çekilen) fişlerde şüpheli işlem varsa
- * şubeyi gören yöneticilere bildirim yollar. Şube başına tek bildirim;
+ * şubeyi gören yöneticilere bildirim yollar. Şube alıcı seçtiyse yalnız
+ * onlardan, gönderim anında şubeyi hâlâ görebilenlere gider. Şube başına tek bildirim;
  * fişi giren kişi kendi işlemi için bildirim almaz. Dosyadan içe
  * aktarmada çağrılmaz (geçmiş veri).
  */
 export async function notifySuspicious(tx: Tx, notifications: NotificationsService, accountId: string, watch: SaleWatch, now = new Date()): Promise<number> {
   const late = new Set(watch.cancelledIds);
-  const ids = [...new Set([...watch.createdIds, ...watch.cancelledIds])];
+  const ids = [...new Set([...watch.createdIds, ...watch.cancelledIds, ...(watch.closedIds ?? [])])];
   if (!ids.length) return 0;
   const sales: {
     id: string;
@@ -134,30 +173,39 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
     );
   }
   if (!sales.length) return 0;
-  const rules = await rulesByBranch(tx, [...new Set(sales.map((s) => s.branchId))]);
-  const perBranch = new Map<string, { businessId: string; events: (AlertEvent & { saleId: string; staffMembershipId: string | null })[] }>();
+  const settings = new Map((await tx.saleAlertSettings.findMany({ where: { branchId: { in: [...new Set(sales.map((s) => s.branchId))] } } })).map((r) => [r.branchId, r]));
+  const treats = await flaggedTreats(tx, sales, settings);
+  const perBranch = new Map<string, { businessId: string; events: WatchedEvent[] }>();
   for (const s of sales) {
-    const r = rules.get(s.branchId) ?? DEFAULT_RULES;
+    const r = settings.get(s.branchId) ?? DEFAULT_RULES;
     if (!r.notifyEnabled) continue;
     const isLate = late.has(s.id);
     if (now.getTime() - s.soldAt.getTime() > (isLate ? LATE_CANCEL_WINDOW_MS : NEW_WINDOW_MS)) continue;
-    const kind = flagsOf(s, r)[0];
-    if (!kind) continue;
+    const { treatValue = 0, unpaidValue = 0 } = treats.get(s.id) ?? {};
+    const flags = flagsOf({ ...s, treatValue, unpaidValue }, r);
+    // İkramın tamamı ödenmezden geliyorsa aynı iş iki kez sayılmaz.
+    const kinds = flags.filter((k) => !(k === 'TREAT' && flags.includes('UNPAID') && treatValue <= unpaidValue));
+    if (!kinds.length) continue;
     // Var olan fişte yalnızca "tamamlanmışken iptale döndü" haber değeri taşır.
-    if (isLate && kind !== 'CANCELLED_AFTER_CLOSE') continue;
+    if (isLate && kinds[0] !== 'CANCELLED_AFTER_CLOSE') continue;
     const e = perBranch.get(s.branchId) ?? { businessId: s.businessId, events: [] };
-    e.events.push({ saleId: s.id, kind, receipt: s.receiptNo || s.externalId, total: s.total, discountTotal: s.discountTotal, staffName: s.staffName, staffMembershipId: s.staffMembershipId, currency: currencyCode(s.currency) });
+    for (const kind of kinds) e.events.push({ saleId: s.id, kind, ...(kind === 'TREAT' ? { amount: treatValue } : kind === 'UNPAID' ? { amount: unpaidValue } : {}), receipt: s.receiptNo || s.externalId, total: s.total, discountTotal: s.discountTotal, staffName: s.staffName, staffMembershipId: s.staffMembershipId, currency: currencyCode(s.currency) });
     perBranch.set(s.branchId, e);
   }
   if (!perBranch.size) return 0;
   const branches = await tx.branch.findMany({ where: { id: { in: [...perBranch.keys()] } }, select: { id: true, name: true } });
   const names = await memberNames(tx, [...perBranch.values()].flatMap((b) => b.events.map((e) => e.staffMembershipId)));
+  const members = await memberAccesses(tx, accountId, true);
   let sent = 0;
   for (const b of branches) {
-    const { businessId, events } = perBranch.get(b.id)!;
+    const { businessId, events: found } = perBranch.get(b.id)!;
+    const chosen = settings.get(b.id)?.notifyMemberIds ?? [];
+    const recipients = seesBranch(members, { id: b.id, businessId }).filter((id) => !chosen.length || chosen.includes(id));
+    if (!recipients.length) continue;
+    const events = await claimOnce(tx, accountId, found);
+    if (!events.length) continue;
     for (const e of events) e.staffName = (e.staffMembershipId && names.get(e.staffMembershipId)) || e.staffName;
-    const single = events.length === 1 ? events[0] : null;
-    const recipients = await membersCoveringBranch(tx, accountId, VIEW, { id: b.id, businessId });
+    const single = events.every((e) => e.saleId === events[0].saleId) ? events[0] : null;
     // Her alıcı kendi dilinde: dil başına bir bildirim.
     for (const [lang, group] of await recipientsByLanguage(tx, accountId, recipients)) {
       const msg = alertMessage(b.name, events, lang);
@@ -175,6 +223,51 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
     }
   }
   return sent;
+}
+
+/**
+ * Şubelerin incelenmemiş iptalleri: iş günü `day` olan ya da o gün iptale dönen
+ * (en çok 14 gün önceki) fişler, yeniden eskiye. Geçmişten ilk kez, zaten iptal
+ * olarak aktarılan fişin `cancelled_at`i aktarım anıdır; bugünün iptali sayılmaz. Hangi iptalin sayılacağını şubenin şüpheli işlem kuralı
+ * belirler; liste ekranındakiyle aynıdır. İptali olmayan şube haritada yoktur.
+ */
+export async function openCancellations(tx: Tx, branches: { id: string; day: string; tz: string; shift: number }[], limit: number): Promise<Map<string, { total: number; items: AttentionReceipt[] }>> {
+  const out = new Map<string, { total: number; items: AttentionReceipt[] }>();
+  if (!branches.length) return out;
+  const windows = branches.map((b) => Prisma.sql`(${b.id}::uuid, ${b.day}::date, (${zonedInstant(b.day, b.shift, b.tz).toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+  const rows = await tx.$queryRaw<{ id: string; branch_id: string; external_id: string; receipt_no: string | null; table_name: string | null; total: number; currency: string; at: Date; cancelled_after_close: boolean;
+    cancel_note: string | null; cancelled_by_name: string | null; staff_name: string | null; staff_membership_id: string | null; pos: boolean; n: number }[]>(Prisma.sql`
+    WITH w(branch_id, day, since) AS (VALUES ${Prisma.join(windows)}), hits AS (
+      SELECT s.id, s.branch_id, s.external_id, s.receipt_no, s.table_name, s.total, s.currency, COALESCE(s.cancelled_at, s.sold_at) AS at, s.cancelled_after_close,
+        s.cancel_note, s.cancelled_by_name, s.staff_name, s.staff_membership_id, src.kind = 'POS' AS pos,
+        COUNT(*) OVER (PARTITION BY s.branch_id)::int AS n,
+        ROW_NUMBER() OVER (PARTITION BY s.branch_id ORDER BY COALESCE(s.cancelled_at, s.sold_at) DESC, s.id) AS i
+      FROM w JOIN sales s ON s.branch_id = w.branch_id JOIN sales_sources src ON src.id = s.source_id ${SETTINGS_JOIN} ${REVIEW_JOIN}
+      WHERE s.business_date BETWEEN w.day - ${LATE_CANCEL_WINDOW_MS / (24 * HOUR)}::int AND w.day AND (s.business_date = w.day OR (s.cancelled_at >= w.since AND (s.cancelled_after_close OR s.created_at < w.since)))
+        AND ${F_CANCEL} AND rv.id IS NULL
+    )
+    SELECT * FROM hits WHERE i <= ${limit} ORDER BY branch_id, i`);
+  const names = await memberNames(tx, rows.map((r) => r.staff_membership_id));
+  for (const r of rows) {
+    const e = out.get(r.branch_id) ?? { total: num(r.n), items: [] };
+    e.items.push({
+      kind: r.cancelled_after_close ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED',
+      saleId: r.id,
+      ticketId: r.pos ? r.external_id : null,
+      receiptNo: r.receipt_no,
+      tableName: r.table_name,
+      personName: r.cancelled_by_name,
+      staffName: (r.staff_membership_id && names.get(r.staff_membership_id)) || r.staff_name,
+      at: r.at.toISOString(),
+      minutes: null,
+      amount: r.total,
+      currency: currencyCode(r.currency),
+      reason: r.cancel_note,
+      link: `/panel/fisler?fis=${r.id}`,
+    });
+    out.set(r.branch_id, e);
+  }
+  return out;
 }
 
 interface AlertRow {
@@ -197,6 +290,11 @@ interface AlertRow {
   reviewer_name: string | null;
   reviewed_at: Date | null;
   f_return: boolean;
+  f_discount: boolean;
+  f_unpaid: boolean;
+  f_treat: boolean;
+  treat_value: number;
+  unpaid_value: number;
 }
 
 @Injectable()
@@ -217,8 +315,7 @@ export class SaleAlertsService {
   }
 
   private filters(q: SaleAlertsQueryDto) {
-    const kind =
-      q.kind === 'CANCELLED' ? F_CANCEL : q.kind === 'CANCELLED_AFTER_CLOSE' ? F_LATE : q.kind === 'RETURN' ? F_RETURN : q.kind === 'HIGH_DISCOUNT' ? F_DISCOUNT : F_ANY;
+    const kind = q.kind && q.kind !== 'ALL' ? KIND_FILTER[q.kind] : F_ANY;
     const review =
       q.review === 'PENDING'
         ? Prisma.sql` AND rv.id IS NULL`
@@ -235,15 +332,19 @@ export class SaleAlertsService {
       SELECT s.id, s.external_id, s.receipt_no, s.branch_id, s.sold_at, s.type::text AS type, s.status::text AS status, s.total, s.discount_total, s.currency,
         s.cancelled_at, s.cancelled_after_close, s.staff_name, s.staff_membership_id,
         rv.status::text AS review_status, rv.note AS review_note, rv.reviewer_name, rv.reviewed_at,
-        ${F_RETURN} AS f_return
-      FROM sales s ${SETTINGS_JOIN} ${REVIEW_JOIN}
+        ${F_RETURN} AS f_return, ${F_DISCOUNT} AS f_discount, ${F_UNPAID} AS f_unpaid, ${F_TREAT} AS f_treat, ${SALE_TREAT} AS treat_value, ${SALE_UNPAID} AS unpaid_value
+      FROM sales s ${SETTINGS_JOIN} ${await valuesJoin(tx, scope.branchIds)} ${REVIEW_JOIN}
       WHERE ${this.base(scope, q)} AND ${this.filters(q)}
       ORDER BY s.sold_at DESC, s.id
       LIMIT ${limit} OFFSET ${offset}`);
     const names = await memberNames(tx, rows.map((r) => r.staff_membership_id));
     const branchName = new Map(scope.branches.map((b) => [b.id, b.name]));
     return rows.map((r) => {
-      const kind: SuspiciousKind = r.status === 'CANCELLED' ? (r.cancelled_after_close ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED') : r.f_return ? 'RETURN' : 'HIGH_DISCOUNT';
+      const kinds: SuspiciousKind[] =
+        r.status === 'CANCELLED'
+          ? [r.cancelled_after_close ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED']
+          : [...(r.f_return ? ['RETURN' as const] : []), ...(r.f_discount ? ['HIGH_DISCOUNT' as const] : []), ...(r.f_unpaid ? ['UNPAID' as const] : []), ...(r.f_treat ? ['TREAT' as const] : [])];
+      const kind = kinds[0];
       return {
         id: r.id,
         externalId: r.external_id,
@@ -255,6 +356,10 @@ export class SaleAlertsService {
         status: r.status,
         kind,
         kindLabel: SUSPICIOUS_LABEL[kind],
+        /** Fişin bütün türleri; `kind` ilkidir. */
+        kinds,
+        treatValue: num(r.treat_value),
+        unpaidValue: num(r.unpaid_value),
         total: r.total,
         discountTotal: r.discount_total,
         discountPct: discountPct(r.total, r.discount_total),
@@ -272,7 +377,7 @@ export class SaleAlertsService {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
       const count = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
-        SELECT COUNT(*)::int AS n FROM sales s ${SETTINGS_JOIN} ${REVIEW_JOIN} WHERE ${this.base(scope, q)} AND ${this.filters(q)}`);
+        SELECT COUNT(*)::int AS n FROM sales s ${SETTINGS_JOIN} ${await valuesJoin(tx, scope.branchIds)} ${REVIEW_JOIN} WHERE ${this.base(scope, q)} AND ${this.filters(q)}`);
       const [found] = await storedCurrencies(tx, scope.branchIds, [scope.period]);
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
@@ -280,7 +385,7 @@ export class SaleAlertsService {
         total: num(count[0]?.n),
         rows: await this.rows(tx, scope, q, q.limit ?? 50, q.offset ?? 0),
       };
-    });
+    }, READ);
   }
 
   /** Dönemin şüpheli işlem özeti: türlere, inceleme durumuna, kişilere ve şubelere göre. Birden çok para biriminde 409. */
@@ -298,6 +403,10 @@ export class SaleAlertsService {
         COALESCE(SUM(s.total) FILTER (WHERE ${F_RETURN}), 0)::float8 AS return_total,
         COUNT(*) FILTER (WHERE ${F_DISCOUNT})::int AS discounts,
         COALESCE(SUM(s.discount_total) FILTER (WHERE ${F_DISCOUNT}), 0)::float8 AS discount_total,
+        COUNT(*) FILTER (WHERE ${F_UNPAID})::int AS unpaid,
+        COALESCE(SUM(v.unpaid) FILTER (WHERE ${F_UNPAID}), 0)::float8 AS unpaid_total,
+        COUNT(*) FILTER (WHERE ${F_TREAT})::int AS treats,
+        COALESCE(SUM(v.treat) FILTER (WHERE ${F_TREAT}), 0)::float8 AS treat_total,
         COUNT(*) FILTER (WHERE ${F_ANY} AND rv.id IS NULL)::int AS pending,
         COUNT(*) FILTER (WHERE ${F_ANY} AND rv.status = 'OK')::int AS ok,
         COUNT(*) FILTER (WHERE ${F_ANY} AND rv.status = 'ISSUE')::int AS issue`;
@@ -311,16 +420,22 @@ export class SaleAlertsService {
         returnTotal: num(r?.return_total),
         discountCount: num(r?.discounts),
         discountTotal: num(r?.discount_total),
+        unpaidCount: num(r?.unpaid),
+        unpaidTotal: num(r?.unpaid_total),
+        treatCount: num(r?.treats),
+        treatTotal: num(r?.treat_total),
         pending: num(r?.pending),
         ok: num(r?.ok),
         issue: num(r?.issue),
       });
-      const from = Prisma.sql`FROM sales s ${SETTINGS_JOIN} ${REVIEW_JOIN} WHERE ${this.base(scope, q)}`;
-      const totals = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`SELECT ${counts} ${from}`);
-      const byBranch = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`SELECT s.branch_id, ${counts} ${from} GROUP BY s.branch_id`);
-      const byStaff = await tx.$queryRaw<Record<string, unknown>[]>(
-        Prisma.sql`SELECT s.staff_membership_id, CASE WHEN s.staff_membership_id IS NULL THEN s.staff_name END AS staff_name, ${counts} ${from} GROUP BY 1, 2`,
-      );
+      const staffName = Prisma.sql`CASE WHEN s.staff_membership_id IS NULL THEN s.staff_name END`;
+      const grouped = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT GROUPING(s.branch_id, s.staff_membership_id) AS level, s.branch_id, s.staff_membership_id, ${staffName} AS staff_name, ${counts}
+        FROM sales s ${SETTINGS_JOIN} ${await valuesJoin(tx, scope.branchIds)} ${REVIEW_JOIN} WHERE ${this.base(scope, q)}
+        GROUP BY GROUPING SETS ((), (s.branch_id), (s.staff_membership_id, ${staffName}))`);
+      // GROUPING: gruplanmayan sütunun biti 1'dir (3: genel toplam, 1: şube, 2: personel).
+      const level = (n: number) => grouped.filter((r) => num(r.level) === n);
+      const [totals, byBranch, byStaff] = [level(3), level(1), level(2)];
       const names = await memberNames(tx, byStaff.map((r) => r.staff_membership_id as string | null));
       const branchName = new Map(scope.branches.map((b) => [b.id, b.name]));
       return {
@@ -340,7 +455,7 @@ export class SaleAlertsService {
           .filter((r) => r.total > 0)
           .sort((a, b) => b.total - a.total || (a.name ?? '').localeCompare(b.name ?? '', 'tr')),
       };
-    }, { snapshot: true });
+    }, { ...READ, snapshot: true });
   }
 
   private async discountParts(tx: Tx, scope: SalesScope, q: SaleAlertsSummaryQueryDto) {
@@ -446,7 +561,7 @@ export class SaleAlertsService {
               { header: t(lang, 'Tarih'), value: (r) => stamp.format(r.soldAt) },
               { header: t(lang, 'Şube'), value: (r) => r.branchName },
               { header: t(lang, 'Fiş'), value: (r) => r.receiptNo || r.externalId },
-              { header: t(lang, 'Tür'), value: (r) => r.kindLabel },
+              { header: t(lang, 'Tür'), value: (r) => r.kinds.map((k) => t(lang, SUSPICIOUS_LABEL[k])).join(', ') },
               { header: head(t(lang, 'Tutar (TL)')), value: (r) => tl(r.total) },
               { header: head(t(lang, 'İndirim (TL)')), value: (r) => tl(r.discountTotal) },
               { header: t(lang, 'İndirim (%)'), value: (r) => r.discountPct },
@@ -479,7 +594,76 @@ export class SaleAlertsService {
         filename,
         csv: toCsv([{ header: t(lang, 'Gün'), value: (r) => r.day }, { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts }, { header: head(t(lang, 'İndirim (TL)')), value: (r) => tl(r.discountTotal) }], d.days),
       };
-    }, { snapshot: true });
+    }, { ...READ, snapshot: true });
+  }
+
+  /**
+   * Personelin iptal, iade ve indirim oranı, kendi ve şube geçmişine göre. Kişi
+   * birden çok şubede çalışıyorsa her şubesi ayrı satırdır. Fişin personeli
+   * satış raporlarındakiyle aynıdır; personeli bilinmeyen fiş yalnız şube geçmişine girer.
+   */
+  deviations(access: Access, q: StaffDeviationQueryDto, now = new Date(), lang: Lang = 'tr') {
+    return this.db.run(access, async (tx) => {
+      const scope = await this.reports.scope(tx, access, q, now);
+      const historyDays = q.historyDays ?? 90;
+      const dayBefore = (n: number) => new Date(scope.period.firstDay.getTime() - n * 24 * HOUR).toISOString().slice(0, 10);
+      const history = { from: dayBefore(historyDays), to: dayBefore(1) };
+      const raw = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT s.branch_id::text AS br, s.staff_membership_id::text AS member, CASE WHEN s.staff_membership_id IS NULL THEN COALESCE(s.staff_ref, s.staff_name) END AS ref,
+          MAX(s.staff_name) AS staff_name, s.business_date >= ${scope.period.fromDay}::date AS now, array_agg(DISTINCT UPPER(BTRIM(s.currency))) AS currencies,
+          COUNT(*) FILTER (WHERE ${PAID_SALE})::int AS sales,
+          COUNT(*) FILTER (WHERE s.type = 'SALE' AND s.status = 'CANCELLED')::int AS cancelled,
+          COUNT(*) FILTER (WHERE s.type = 'RETURN' AND s.status = 'COMPLETED')::int AS returns,
+          COUNT(*) FILTER (WHERE ${DISCOUNTED})::int AS discounted,
+          COALESCE(SUM(s.discount_total::bigint) FILTER (WHERE ${PAID_SALE}), 0)::float8 AS discount,
+          COALESCE(SUM(s.total::bigint) FILTER (WHERE ${PAID_SALE}), 0)::float8 AS net
+        FROM sales s
+        WHERE s.branch_id = ANY(${scope.branchIds}::uuid[]) AND s.status <> 'OPEN' AND s.business_date >= ${history.from}::date AND s.business_date <= ${scope.period.toDay}::date
+        GROUP BY 1, 2, 3, 5`);
+      const people = new Map<string, { branchId: string; membershipId: string | null; name: string | null; current: DeviationCounts; own: DeviationCounts }>();
+      const branches = new Map<string, { counts: DeviationCounts; currencies: Set<string> }>();
+      for (const r of raw) {
+        const branchId = String(r.br);
+        const counts: DeviationCounts = { sales: num(r.sales), cancelled: num(r.cancelled), returns: num(r.returns), discounted: num(r.discounted), discount: num(r.discount), net: num(r.net) };
+        const b = branches.get(branchId) ?? { counts: NO_COUNTS, currencies: new Set<string>() };
+        for (const c of (r.currencies as string[]) ?? []) if (c) b.currencies.add(c);
+        if (!r.now) b.counts = addCounts(b.counts, counts);
+        branches.set(branchId, b);
+        const membershipId = (r.member as string | null) ?? null;
+        if (!membershipId && !r.ref) continue;
+        const key = `${branchId}|${membershipId ?? `r:${String(r.ref)}`}`;
+        const p = people.get(key) ?? { branchId, membershipId, name: null, current: NO_COUNTS, own: NO_COUNTS };
+        // Kasa personelinin adı değiştiyse bugünkü adı yazılır.
+        if (r.now || !p.name) p.name = (r.staff_name as string | null) ?? p.name;
+        if (r.now) p.current = addCounts(p.current, counts);
+        else p.own = addCounts(p.own, counts);
+        people.set(key, p);
+      }
+      const seen = [...people.values()].filter((p) => p.current.sales + p.current.cancelled + p.current.returns > 0 && (!q.staffId || p.membershipId === q.staffId));
+      const names = await memberNames(tx, seen.map((p) => p.membershipId));
+      const branchName = new Map(scope.branches.map((b) => [b.id, b.name]));
+      const rows = seen
+        .map((p) => {
+          const b = branches.get(p.branchId)!;
+          return {
+            branchId: p.branchId,
+            branchName: branchName.get(p.branchId) ?? '',
+            membershipId: p.membershipId,
+            name: (p.membershipId && names.get(p.membershipId)) || p.name,
+            ...deviationOf(p.current, p.own, b.counts, lang, b.currencies.size > 1),
+          };
+        })
+        .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.name ?? '').localeCompare(b.name ?? '', 'tr') || a.branchName.localeCompare(b.branchName, 'tr'));
+      const offset = q.offset ?? 0;
+      return {
+        period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        history: { ...history, days: historyDays },
+        rules: { ...DEVIATION_RULES },
+        total: rows.length,
+        deviating: rows.filter((r) => r.status === 'DEVIATES').length,
+        rows: rows.slice(offset, offset + (q.limit ?? 50)),
+      };
+    }, { ...READ, snapshot: true });
   }
 
   /** Kapsanan şubelerin kuralları (ayar girilmemişse varsayılanlar). */
@@ -494,6 +678,7 @@ export class SaleAlertsService {
       });
       const rows = await tx.saleAlertSettings.findMany({ where: { branchId: { in: branches.map((b) => b.id) } } });
       const byBranch = new Map(rows.map((r) => [r.branchId, r]));
+      const members = rows.some((r) => r.notifyMemberIds.length) ? await memberAccesses(tx, access.accountId, true) : [];
       return {
         defaults: { ...DEFAULT_RULES },
         branches: branches.map((b) => {
@@ -506,6 +691,10 @@ export class SaleAlertsService {
             custom: !!row,
             canManage: access.coversBranch(MANAGE, { id: b.id, businessId: b.businessId }),
             rules: rulesOf(row),
+            /** Seçilen alıcılar; boşsa şubenin satışlarını gören herkes. */
+            notifyMemberIds: row?.notifyMemberIds ?? [],
+            /** Seçilenlerden bugün bildirim alabilecek kişi sayısı; alıcı seçilmediyse null. */
+            activeRecipientCount: row?.notifyMemberIds.length ? seesBranch(members, { id: b.id, businessId: b.businessId }).filter((id) => row.notifyMemberIds.includes(id)).length : null,
             updatedAt: row?.updatedAt ?? null,
           };
         }),
@@ -520,10 +709,37 @@ export class SaleAlertsService {
     return b;
   }
 
+  /** Bildirim alıcısı seçilebilecek kişiler: şubenin satışlarını görenler ve daha önce seçilip yetkisi biten kişiler. */
+  recipients(access: Access, branchId: string) {
+    return this.db.run(access, async (tx) => {
+      const b = await this.manageableBranch(tx, access, branchId);
+      const row = await tx.saleAlertSettings.findUnique({ where: { accountId_branchId: { accountId: access.accountId, branchId } } });
+      const chosen = new Set(row?.notifyMemberIds ?? []);
+      const able = new Set(seesBranch(await memberAccesses(tx, access.accountId, true), b));
+      const people = await tx.membership.findMany({ where: { id: { in: [...new Set([...able, ...chosen])] } }, select: { id: true, user: { select: { fullName: true } }, role: { select: { name: true } } } });
+      return {
+        branchId,
+        everyone: !chosen.size,
+        members: people
+          .map((m) => ({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name, selected: chosen.has(m.id), canReceive: able.has(m.id) }))
+          .sort((a, c) => a.name.localeCompare(c.name, 'tr')),
+      };
+    });
+  }
+
   setSettings(access: Access, branchId: string, dto: SetSaleAlertSettingsDto) {
     return this.db.run(access, async (tx) => {
       const b = await this.manageableBranch(tx, access, branchId);
+      if (dto.notifyMemberIds?.length) {
+        const able = new Set(seesBranch(await memberAccesses(tx, access.accountId, true), b));
+        if (dto.notifyMemberIds.some((id) => !able.has(id))) throw new BadRequestException('Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.');
+      }
       const data = {
+        ...(dto.notifyMemberIds === undefined ? {} : { notifyMemberIds: dto.notifyMemberIds }),
+        ...(dto.unpaidEnabled === undefined ? {} : { unpaidEnabled: dto.unpaidEnabled }),
+        ...(dto.unpaidMinTotal === undefined ? {} : { unpaidMinTotal: kurus(dto.unpaidMinTotal) }),
+        ...(dto.treatEnabled === undefined ? {} : { treatEnabled: dto.treatEnabled }),
+        ...(dto.treatMinTotal === undefined ? {} : { treatMinTotal: kurus(dto.treatMinTotal) }),
         ...(dto.notifyEnabled === undefined ? {} : { notifyEnabled: dto.notifyEnabled }),
         ...(dto.cancelEnabled === undefined ? {} : { cancelEnabled: dto.cancelEnabled }),
         ...(dto.cancelMinTotal === undefined ? {} : { cancelMinTotal: kurus(dto.cancelMinTotal) }),
@@ -539,7 +755,7 @@ export class SaleAlertsService {
         update: { ...data, updatedById: access.userId },
       });
       await audit(tx, this.actor(access), { action: 'sales.alert_settings_set', entityType: 'BRANCH', entityId: branchId, meta: { branchName: b.name, fields: Object.keys(data) } });
-      return { branchId, custom: true, rules: rulesOf(row) };
+      return { branchId, custom: true, rules: rulesOf(row), notifyMemberIds: row.notifyMemberIds };
     });
   }
 
@@ -549,7 +765,7 @@ export class SaleAlertsService {
       const b = await this.manageableBranch(tx, access, branchId);
       const gone = await tx.saleAlertSettings.deleteMany({ where: { branchId } });
       if (gone.count) await audit(tx, this.actor(access), { action: 'sales.alert_settings_reset', entityType: 'BRANCH', entityId: branchId, meta: { branchName: b.name } });
-      return { branchId, custom: false, rules: { ...DEFAULT_RULES } };
+      return { branchId, custom: false, rules: { ...DEFAULT_RULES }, notifyMemberIds: [] };
     });
   }
 
@@ -565,8 +781,9 @@ export class SaleAlertsService {
     return this.db.run(access, async (tx) => {
       const s = await this.reviewable(tx, access, saleId);
       if (s.staffMembershipId && s.staffMembershipId === access.membershipId) throw new ForbiddenException('Kendi fişinizi inceleyemezsiniz.');
-      const rules = (await rulesByBranch(tx, [s.branchId])).get(s.branchId) ?? DEFAULT_RULES;
-      if (!flagsOf(s, rules).length) throw new BadRequestException('Bu fiş şüpheli işlem değil; inceleme gerekmiyor.');
+      const settings = new Map((await tx.saleAlertSettings.findMany({ where: { branchId: s.branchId } })).map((r) => [r.branchId, r]));
+      const treats = await flaggedTreats(tx, [s], settings);
+      if (!flagsOf({ ...s, ...treats.get(s.id) }, settings.get(s.branchId) ?? DEFAULT_RULES).length) throw new BadRequestException('Bu fiş şüpheli işlem değil; inceleme gerekmiyor.');
       const note = dto.note?.trim() || null;
       if (dto.status === 'ISSUE' && !note) throw new BadRequestException('Sorunlu işaretlerken ne olduğunu not olarak yazın.');
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });

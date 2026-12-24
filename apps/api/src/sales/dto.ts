@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -109,7 +110,7 @@ export class SalesProductQueryDto extends SalesQueryDto {
 
 // ---- Şüpheli işlemler (37. aşama) ----
 
-export const SALE_ALERT_KINDS = ['ALL', 'CANCELLED', 'CANCELLED_AFTER_CLOSE', 'RETURN', 'HIGH_DISCOUNT'] as const;
+export const SALE_ALERT_KINDS = ['ALL', 'CANCELLED', 'CANCELLED_AFTER_CLOSE', 'RETURN', 'HIGH_DISCOUNT', 'UNPAID', 'TREAT'] as const;
 export type SaleAlertKindFilter = (typeof SALE_ALERT_KINDS)[number];
 export const SALE_REVIEW_FILTERS = ['ALL', 'PENDING', 'OK', 'ISSUE'] as const;
 export type SaleReviewFilter = (typeof SALE_REVIEW_FILTERS)[number];
@@ -145,6 +146,22 @@ export class SetSaleAlertSettingsDto {
   /** İndirimin indirimsiz tutara oranı bu yüzdeye ulaşınca şüpheli (1-100). */
   @IsOptional() @IsInt() @Min(1) @Max(100) discountMinPct?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) discountMinTotal?: number;
+  /** "Ödenmez" ile kapanan tutar bu tutara ulaşınca şüpheli. */
+  @IsOptional() @IsBoolean() unpaidEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) unpaidMinTotal?: number;
+  /** Fişin ikram değeri (liste fiyatıyla) bu tutara ulaşınca şüpheli. */
+  @IsOptional() @IsBoolean() treatEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) treatMinTotal?: number;
+  /** Bildirimin gideceği üyelikler; boş dizi: şubenin satışlarını gören herkes. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true }) notifyMemberIds?: string[];
+}
+
+/** Personelin iptal, iade ve indirim oranının kendi ve şube geçmişiyle karşılaştırması. */
+export class StaffDeviationQueryDto extends SaleAlertsSummaryQueryDto {
+  /** Dönemin başından geriye kaç gün geçmiş sayılır (varsayılan 90). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(28) @Max(366) historyDays?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
 
 export class ReviewSaleDto {
@@ -453,7 +470,7 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['treat', 'discounted', 'bundle', 'waste', 'plain']) line?: 'treat' | 'discounted' | 'bundle' | 'waste' | 'plain';
   @IsOptional() @IsString() @MaxLength(30) groupBy?: string;
   @IsOptional() @IsIn(['hour', 'weekday', 'day', 'week', 'month', 'year']) bucket?: 'hour' | 'weekday' | 'day' | 'week' | 'month' | 'year';
-  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'payment' | 'category' | 'product';
+  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'section', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'section' | 'payment' | 'category' | 'product';
   @IsOptional() @IsIn(['revenue', 'quantity', 'receipts']) measure?: 'revenue' | 'quantity' | 'receipts';
   /** Asgari satış adedi (satış sayıları). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minQty?: number;
