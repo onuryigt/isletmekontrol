@@ -2,9 +2,10 @@
  * Hareketi olmayan stok kartının birimi değişince reçetenin düşülen miktarı
  * yeni birime çevrilir: 250 g'lık satır kg'a dönen karttan 250 kg düşmez.
  */
+import { Client } from 'pg';
 import request from 'supertest';
 
-import { SignedUp } from './helpers';
+import { SignedUp, testEnv } from './helpers';
 import { istDay, pos5Setup, Pos5 } from './pos5-kit';
 
 jest.setTimeout(180_000);
@@ -116,6 +117,38 @@ describe('stok biriminin değişmesi ve reçeteler', () => {
         api().put(`/stock/recipes/${id}`).send({ lines: [{ productId: tuz, quantity: 20 + i, unitId: unit.g }] }).expect(200),
       ]);
       expect(await base(id, tuz)).toEqual([to === 'kg' ? (20 + i) / 1000 : 20 + i]);
+    }
+  });
+
+  it('birim değişirken açılan üretim emri eski birimin miktarıyla donmaz', async () => {
+    const irmik = await card('İrmik', 'g');
+    const helva = await card('Helva', 'g', 'SEMI');
+    const id = await make('/stock/recipes', { kind: 'SEMI', stockProductId: helva, yieldQuantity: 1_000, explodeOnSale: true, lines: [{ productId: irmik, quantity: 250, unitId: unit.g }] });
+    const holder = new Client({ connectionString: testEnv().ownerUrl });
+    await holder.connect();
+    try {
+      // Emir işletme kilidinde bekler; birim o arada değişir.
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM businesses WHERE id = $1 FOR UPDATE', [A.businessId]);
+      const order = api().post('/production/work-orders').send({ recipeId: id, sourceWarehouseId: depot, plannedDate: istDay(0), quantity: 1 }).then((r) => r);
+      for (let n = 0; n < 100 && !Number((await k.db.query(`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].n); n++) await new Promise((r) => setTimeout(r, 20));
+      const changed = (await api().patch(`/stock/products/${irmik}`).send({ unitId: unit.kg })).status;
+      await holder.query('COMMIT');
+      const wo = await order;
+      expect([changed, wo.status]).toEqual([200, 201]);
+      const [saved] = (await k.db.query('SELECT recipe_snapshot FROM production_work_orders WHERE id = $1', [wo.body.order.id])).rows;
+      expect(Number(saved.recipe_snapshot.lines[0].baseQuantity)).toBe(0.25);
+      // Satış düşümü malzemeyi tutarken reçete kaydı beklemez.
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM stock_products WHERE id = $1 FOR NO KEY UPDATE', [irmik]);
+      const saved2 = await Promise.race([
+        api().put(`/stock/recipes/${id}`).send({ yieldQuantity: 1_000, lines: [{ productId: irmik, quantity: 300, unitId: unit.g }] }).then((r) => r.status),
+        new Promise((r) => setTimeout(() => r('bekledi'), 3_000)),
+      ]);
+      await holder.query('COMMIT');
+      expect(saved2).toBe(200);
+    } finally {
+      await holder.end();
     }
   });
 

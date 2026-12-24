@@ -25,10 +25,14 @@ export async function lockForUnitChange(tx: Tx, productIds: string[]): Promise<v
   await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_products WHERE id = ANY(${productIds}::uuid[]) ORDER BY id FOR UPDATE`);
 }
 
-/** Reçete satırı yazan işlem kartları paylaşımlı kilitler: birim, miktar çevrildikten sonra değişmez. */
+/**
+ * Reçete satırı ya da üretim emri yazan işlem kartları paylaşımlı kilitler:
+ * birim, miktar çevrildikten sonra değişmez. `KEY SHARE` yalnız birim
+ * değişikliğini (`FOR UPDATE`) bekletir; satış düşümüyle birbirini beklemez.
+ */
 export async function lockUnits(tx: Tx, productIds: Iterable<string>): Promise<void> {
   const ids = [...new Set(productIds)];
-  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_products WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR SHARE`);
+  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_products WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR KEY SHARE`);
 }
 
 /** Kartın yer aldığı açık üretim emri: emrin malzemesi eski birimle donmuştur, birim değişmez. */

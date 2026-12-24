@@ -592,6 +592,8 @@ export class StockProductsService {
         const rebased = rows.flatMap((r) => (r.data?.productId && r.data.unitId ? [r.data.productId] : []));
         if (!dto.dryRun && rebased.length) {
           // Birimi değişecek kart kilitlenince satırlar yeniden denetlenir: arada ilk hareketi yazılmış olabilir.
+          // Sıra üretim emriyle aynıdır: önce işletme, sonra kart.
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${dto.businessId}::uuid FOR UPDATE`);
           await lockForUnitChange(tx, rebased);
           ({ rows, newCategories } = await this.plan(tx, dto.businessId, dto.rows));
         }
