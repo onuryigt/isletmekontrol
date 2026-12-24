@@ -311,6 +311,44 @@ describe('Üye raporları ve sadakat kayıtları', () => {
     });
   });
 
+  describe('uyarılar', () => {
+    const flags = async (memberId: string, query: Record<string, string> = {}) => (await api(a).get(root + '/control/flags').query({ businessId: a.businessId, ...query }).expect(200)).body.items.filter((f: any) => f.memberId === memberId);
+
+    it('sık iptal ve iade edilen üye uyarı listesine düşer; aynı adisyon bir kez sayılır, incelenen uyarı kapanır', async () => {
+      const m = await customer('İadeci üye', 3_000);
+      const cancels = async () => (await flags(m.id)).filter((f: any) => f.rule === 'FREQUENT_CANCEL');
+      for (let i = 0; i < 2; i += 1) await refund(one, await sell(one, [[tea, 1]], m.code));
+      // Aynı adisyonda sadakat ödemesinin silinmesi, sonra adisyonun iptali tek iptaldir.
+      let t = await open(two, [[kebab, 1]], m.code);
+      expect(await cancels()).toEqual([]);
+      const paid = await cmd(two, t, { type: 'PAY', paymentMethodId: points, amount: 1_000, mode: 'AMOUNT' });
+      t = (await cmd(two, paid.ticket, { type: 'PAYMENT_VOID', paymentId: paid.ticket.payments[0].id, reason: 'Yanlış tutar' })).ticket;
+      const found = await cancels();
+      expect(found).toEqual([expect.objectContaining({ count: 3, memberName: 'İadeci üye', review: null, ruleLabel: expect.stringContaining('iptal') })]);
+      await cmd(two, t, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' });
+      expect((await cancels())[0].count).toBe(3);
+      await api(a).post(root + '/control/flags/review').send({ businessId: a.businessId, memberId: m.id, rule: 'FREQUENT_CANCEL', windowKey: found[0].windowKey, status: 'SUSPICIOUS' }).expect(201);
+      expect(await cancels()).toEqual([]);
+      expect(await flags(m.id, { state: 'reviewed' })).toEqual([expect.objectContaining({ rule: 'FREQUENT_CANCEL' })]);
+    });
+
+    it('gece kuralı hareketin şubesinin saatini kullanır', async () => {
+      const m = await customer('Gece üyesi');
+      await db.query("UPDATE branches SET timezone = 'America/New_York' WHERE id = $1", [second]);
+      const add = (branchId: string) => db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, branch_id, kind, points, amount, created_by_name, created_at)
+        VALUES (gen_random_uuid(), $1, $2, $3, $4, 'EARN', 1, 100, 'Deneme', (date_trunc('day', now() AT TIME ZONE 'UTC') - interval '1 day') + interval '7 hours 30 minutes')`, [a.accountId, a.businessId, m.id, branchId]);
+      try {
+        // 07.30 UTC: İstanbul'da 10.30, New York'ta gece 02.30 ya da 03.30.
+        await add(a.branchId);
+        expect((await flags(m.id)).filter((f: any) => f.rule === 'NIGHT')).toEqual([]);
+        await add(second);
+        expect((await flags(m.id)).filter((f: any) => f.rule === 'NIGHT')).toEqual([expect.objectContaining({ count: 1 })]);
+      } finally {
+        await db.query('UPDATE branches SET timezone = NULL WHERE id = $1', [second]);
+      }
+    });
+  });
+
   it('ekran yeni alanları yetenek bayrağından tanır', async () => {
     expect((await api(a).get('/loyalty/scope').expect(200)).body).toMatchObject({ memberReport: true });
     expect((await api(a).get(root).query({ businessId: a.businessId }).expect(200)).body).toMatchObject({ recordFilters: ['branchId', 'source'] });

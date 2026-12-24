@@ -1,9 +1,11 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import type { PrismaService, Tx } from '../db/prisma.service';
+import { SALE_MEMBER_ID, saleMemberJoin } from '../loyalty/sale-member';
 import { appUrl } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
 import { dayIn } from '../workforce/dates';
@@ -59,6 +61,7 @@ export const FLAG_RULES = {
   NIGHT: 'Gece 01:00–05:00 arasında işlem',
   BIG_ADJUST: 'Eşik üstü elle düzeltme',
   REJECTED: 'Aynı gün üç ya da daha çok reddedilen kullanım',
+  FREQUENT_CANCEL: '30 gün içinde üç ya da daha çok iptal veya iade',
 } as const;
 export type FlagRule = keyof typeof FLAG_RULES;
 
@@ -71,21 +74,55 @@ export interface Flag {
   lastAt: Date;
 }
 
-type TxRow = { id: string; memberId: string; kind: string; points: number; createdAt: Date };
+/** `tz`: hareketin şubesinin saat dilimi; gün ve gece kuralları o saatle işler. */
+type TxRow = { id: string; memberId: string; kind: string; points: number; createdAt: Date; tz?: string };
+
+/** Üyenin iptal ya da iade edilen işlemi. `key` aynı adisyonun olaylarını birleştirir. */
+export interface CancelRow { memberId: string; key: string; at: Date; tz?: string }
 
 const TZ = 'Europe/Istanbul';
-const hourIn = (d: Date) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(d));
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function hourIn(d: Date, timeZone = TZ) {
+  let clock = clocks.get(timeZone);
+  if (!clock) clocks.set(timeZone, (clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' })));
+  return Number(clock.format(d));
+}
+
+export const CANCEL_DAYS = 30;
+const CANCEL_COUNT = 3;
+
+/**
+ * 30 gün içinde üç ayrı adisyonu iptal ya da iade edilen üye. Adisyon ilk olayıyla
+ * bir kez sayılır. Üye başına tek uyarı çıkar: aralıktaki son taşma. Yeni bir iptal
+ * uyarıyı (yeni günüyle) yeniden açar, incelenmiş gün kapalı kalır.
+ */
+export function detectCancels(rows: CancelRow[], from: Date): Flag[] {
+  const byMember = new Map<string, Map<string, CancelRow>>();
+  for (const r of [...rows].sort((a, b) => a.at.getTime() - b.at.getTime())) {
+    const mine = byMember.get(r.memberId) ?? new Map<string, CancelRow>();
+    if (!mine.has(r.key)) mine.set(r.key, r);
+    byMember.set(r.memberId, mine);
+  }
+  return [...byMember].flatMap(([memberId, mine]): Flag[] => {
+    const list = [...mine.values()];
+    for (let i = list.length - 1; i >= CANCEL_COUNT - 1 && list[i].at >= from; i--) {
+      const win = list.slice(0, i + 1).filter((r) => list[i].at.getTime() - r.at.getTime() <= CANCEL_DAYS * 86_400_000);
+      if (win.length >= CANCEL_COUNT) return [{ memberId, rule: 'FREQUENT_CANCEL', windowKey: dayIn(list[i].at, list[i].tz ?? TZ), count: win.length, firstAt: win[0].at, lastAt: list[i].at }];
+    }
+    return [];
+  });
+}
 
 /**
  * Hareketlerden uyarı üretir (saf işlev; testlerde doğrudan sınanır). Her uyarı
  * üye × kural × dönem (gün ya da hareket) başına tektir; inceleme kararı bu
  * anahtara yazılır.
  */
-export function detectFlags(rows: TxRow[], rejections: { memberId: string; createdAt: Date }[], adjustLimit: number): Flag[] {
+export function detectFlags(rows: TxRow[], rejections: { memberId: string; createdAt: Date; tz?: string }[], adjustLimit: number): Flag[] {
   const flags: Flag[] = [];
   const byMemberDay = new Map<string, TxRow[]>();
   for (const r of rows) {
-    const k = r.memberId + '|' + dayIn(r.createdAt, TZ);
+    const k = r.memberId + '|' + dayIn(r.createdAt, r.tz ?? TZ);
     byMemberDay.set(k, [...(byMemberDay.get(k) ?? []), r]);
     if (r.kind === 'ADJUST' && Math.abs(r.points) >= adjustLimit) {
       flags.push({ memberId: r.memberId, rule: 'BIG_ADJUST', windowKey: r.id, count: 1, firstAt: r.createdAt, lastAt: r.createdAt });
@@ -103,12 +140,12 @@ export function detectFlags(rows: TxRow[], rejections: { memberId: string; creat
     if (best.length >= 3) flags.push({ memberId, rule: 'RAPID_REDEEM', windowKey: day, count: best.length, firstAt: best[0].createdAt, lastAt: best[best.length - 1].createdAt });
     const earns = sorted.filter((r) => r.kind === 'EARN');
     if (earns.length >= 4) flags.push({ memberId, rule: 'MANY_EARN', windowKey: day, count: earns.length, firstAt: earns[0].createdAt, lastAt: earns[earns.length - 1].createdAt });
-    const night = sorted.filter((r) => (r.kind === 'EARN' || r.kind === 'REDEEM') && hourIn(r.createdAt) >= 1 && hourIn(r.createdAt) < 5);
+    const night = sorted.filter((r) => (r.kind === 'EARN' || r.kind === 'REDEEM') && hourIn(r.createdAt, r.tz) >= 1 && hourIn(r.createdAt, r.tz) < 5);
     if (night.length) flags.push({ memberId, rule: 'NIGHT', windowKey: day, count: night.length, firstAt: night[0].createdAt, lastAt: night[night.length - 1].createdAt });
   }
   const rejected = new Map<string, Date[]>();
   for (const r of rejections) {
-    const k = r.memberId + '|' + dayIn(r.createdAt, TZ);
+    const k = r.memberId + '|' + dayIn(r.createdAt, r.tz ?? TZ);
     rejected.set(k, [...(rejected.get(k) ?? []), r.createdAt]);
   }
   for (const [k, list] of rejected) {
@@ -123,18 +160,57 @@ export function detectFlags(rows: TxRow[], rejections: { memberId: string; creat
 /** Eşik verilmemişse büyük düzeltme sayılan değer: damgada 10, puanda 500 TL. */
 export const defaultAdjustLimit = (type: string | null | undefined) => (type === 'STAMP' ? 10 : 50_000);
 
-export async function flagsFor(tx: Tx, businessId: string, range: { gte: Date; lt: Date }, program: { type: string; adjustApprovalLimit: number | null } | null) {
+/** Üyelerin iptal ve iadeleri: iade ve iptal fişleri, iptal edilen adisyonlar, silinen sadakat ödemeleri. Taşınıp boşalan adisyon iptal sayılmaz. */
+async function cancelsFor(tx: Tx, businessId: string, branchIds: string[], range: { gte: Date; lt: Date }): Promise<(CancelRow & { branchId: string })[]> {
+  if (!branchIds.length) return [];
+  const from = new Date(range.gte.getTime() - CANCEL_DAYS * 86_400_000);
+  return tx.$queryRaw<(CancelRow & { branchId: string })[]>(Prisma.sql`
+    SELECT x.member_id AS "memberId", x.key::text AS key, x.at, x.branch_id AS "branchId" FROM (
+      SELECT ${SALE_MEMBER_ID} AS member_id, COALESCE(t.id, s.id) AS key, s.sold_at AS at, s.branch_id
+      FROM sales s ${saleMemberJoin('FEW')}
+      WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND s.sold_at >= ${from} AND s.sold_at < ${range.lt}
+        AND ((s.type = 'RETURN' AND s.status = 'COMPLETED') OR (s.status = 'CANCELLED' AND src.kind <> 'POS'))
+      UNION ALL
+      SELECT COALESCE((t.loyalty_snapshot->>'memberId')::uuid, r.id), t.id, t.closed_at, t.branch_id
+      FROM pos_tickets t
+      LEFT JOIN LATERAL (
+        SELECT m.id FROM loyalty_members m WHERE m.account_id = t.account_id AND m.business_id = t.business_id AND m.deleted_at IS NULL AND m.created_at <= t.opened_at
+          AND ((left(t.customer_ref, 2) = 'c:' AND m.code = substr(t.customer_ref, 3)) OR (left(t.customer_ref, 2) = 'p:' AND m.phone_hash = substr(t.customer_ref, 3)))
+        LIMIT 1
+      ) r ON t.customer_ref IS NOT NULL
+      WHERE t.branch_id = ANY(${branchIds}::uuid[]) AND t.status = 'CANCELLED' AND t.cancelled_by_name IS NOT NULL AND t.closed_at >= ${from} AND t.closed_at < ${range.lt}
+      UNION ALL
+      SELECT l.member_id, t.id, p.voided_at, t.branch_id
+      FROM loyalty_transactions l
+      JOIN pos_ticket_payments p ON p.account_id = l.account_id AND p.loyalty_tx_id = l.id AND p.status = 'VOIDED' AND p.voided_at >= ${from} AND p.voided_at < ${range.lt}
+      JOIN pos_tickets t ON t.account_id = p.account_id AND t.id = p.ticket_id
+      WHERE l.business_id = ${businessId}::uuid AND l.kind = 'REDEEM' AND l.reversed_at IS NOT NULL AND l.created_at >= ${from} AND l.created_at < ${range.lt}
+    ) x
+    WHERE x.member_id IS NOT NULL
+    ORDER BY x.at DESC LIMIT 20000`);
+}
+
+export async function flagsFor(tx: Tx, businessId: string, range: { gte: Date; lt: Date }, program: { type: string; adjustApprovalLimit: number | null } | null, lang: Lang = 'tr') {
+  const branches = await tx.branch.findMany({ where: { businessId }, select: { id: true, timezone: true, business: { select: { timezone: true } } } });
+  const own = branches[0]?.business.timezone ?? TZ;
+  const zone = new Map(branches.map((b) => [b.id, b.timezone ?? own]));
+  /** Şubenin saati; şubesiz harekette işletmenin saati. */
+  const zoned = <T extends { branchId: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, tz: zone.get(r.branchId ?? '') ?? own }));
   const rows = await tx.loyaltyTransaction.findMany({
     where: { businessId, reversedAt: null, createdAt: { gte: range.gte, lt: range.lt }, kind: { in: ['EARN', 'REDEEM', 'ADJUST'] } },
-    select: { id: true, memberId: true, kind: true, points: true, createdAt: true },
+    select: { id: true, memberId: true, kind: true, points: true, createdAt: true, branchId: true },
     take: 50_000,
   });
   const rejections = await tx.posLoyaltyRejection.findMany({
     where: { member: { businessId }, createdAt: { gte: range.gte, lt: range.lt } },
-    select: { memberId: true, createdAt: true },
+    select: { memberId: true, createdAt: true, branchId: true },
     take: 20_000,
   });
-  const flags = detectFlags(rows, rejections, program?.adjustApprovalLimit ?? defaultAdjustLimit(program?.type));
+  const cancels = await cancelsFor(tx, businessId, branches.map((b) => b.id), range);
+  const flags = [
+    ...detectFlags(zoned(rows), zoned(rejections), program?.adjustApprovalLimit ?? defaultAdjustLimit(program?.type)),
+    ...detectCancels(zoned(cancels), range.gte),
+  ].sort((a, b) => b.lastAt.getTime() - a.lastAt.getTime());
   const ids = [...new Set(flags.map((f) => f.memberId))];
   const [members, reviews] = ids.length ? await Promise.all([
     tx.loyaltyMember.findMany({ where: { id: { in: ids }, businessId }, select: { id: true, name: true, code: true, frozenAt: true, deletedAt: true } }),
@@ -147,7 +223,7 @@ export async function flagsFor(tx: Tx, businessId: string, range: { gte: Date; l
     if (!m || m.deletedAt) return [];
     const r = reviewOf.get(f.memberId + '|' + f.rule + '|' + f.windowKey);
     return [{
-      ...f, ruleLabel: FLAG_RULES[f.rule], memberName: m.name, memberCode: m.code, frozen: !!m.frozenAt,
+      ...f, ruleLabel: t(lang, FLAG_RULES[f.rule]), memberName: m.name, memberCode: m.code, frozen: !!m.frozenAt,
       review: r ? { status: r.status, note: r.note, by: r.reviewedByName, at: r.createdAt } : null,
     }];
   });
