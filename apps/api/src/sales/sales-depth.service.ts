@@ -89,6 +89,8 @@ export interface ReportResult {
   /** Sayfalanan raporlarda süzgece uyan toplam satır. */
   count?: number;
   range?: DayRange;
+  /** Zaman ekseni olan raporda kullanılan kırılım; istekte verilmediyse sunucunun seçtiği. */
+  bucket?: DepthQueryDto['bucket'];
   /** u-rapor-satis (37): raporun ortalama hesabının tabanı; başlıkta gösterilir. */
   basis?: string;
   /** Kapatma turu (37): ortalamadan hariç tutulan ödeme türleri ve fişler (ayar açıksa); başlıkta ve dışa aktarımda. */
@@ -286,8 +288,9 @@ interface Ctx {
 // Kendi para birimini saklamayan tutarlar, işletme ayarı satışların biriminden farklıysa boş bırakılır.
 const COLLECTION_CURRENCY_NOTE = 'Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
-/** Maliyet hesabı bir yılın kalemlerini okuyabilir: varsayılan işlem süresi (5 sn) yetmeyebilir. */
-const COST_TIMEOUT_MS = 30_000;
+/** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
+const LONG_TIMEOUT_MS = 30_000;
+const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'tables', 'tables-none', 'table-history']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
 /** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */
@@ -567,7 +570,7 @@ export class SalesDepthService {
   }
 
   private txOptions(slug: string, q: DepthQueryDto) {
-    return slug === 'treats' || (slug === 'sell-counts' && q.cost === 'yes') ? { ...SNAPSHOT, timeoutMs: COST_TIMEOUT_MS } : SNAPSHOT;
+    return LONG_REPORTS.has(slug) || (slug === 'sell-counts' && q.cost === 'yes') ? { ...SNAPSHOT, timeoutMs: LONG_TIMEOUT_MS } : SNAPSHOT;
   }
 
   /** CSV ya da Excel: ekrandaki sütunlar, süzgece uyan bütün satırlar (en fazla 50.000) ve toplam satırı. */
@@ -1406,6 +1409,23 @@ export class SalesDepthService {
 
   // ---- S12, S22: zaman kırılımı ----
 
+  /** Kırılım verilmezse aralığa göre: 92 güne kadar gün, 179 güne kadar hafta, daha uzunda ay. */
+  private autoBucket(ctx: Ctx, range: DayRange): NonNullable<DepthQueryDto['bucket']> {
+    if (ctx.q.bucket) return ctx.q.bucket;
+    // Gün başına sayfalı Excel gün kırılımıdır.
+    if (ctx.q.sheets === 'day') return 'day';
+    const span = daySpan(range);
+    return span <= 92 ? 'day' : span < 180 ? 'week' : 'month';
+  }
+
+  /** Zaman ekseninin bütün noktaları; satışsız olanlar da. */
+  private bucketKeys(bucket: string, r: DayRange): string[] {
+    if (bucket === 'hour' || bucket === 'weekday') return this.bucket(bucket).fill!(r);
+    const days = Array.from({ length: daySpan(r) }, (_, i) => addDays(r.fromDay, i));
+    const key = (d: string) => bucket === 'year' ? d.slice(0, 4) : bucket === 'month' ? d.slice(0, 7) : bucket === 'week' ? addDays(d, -((new Date(`${d}T00:00:00.000Z`).getUTCDay() + 6) % 7)) : d;
+    return [...new Set(days.map(key))];
+  }
+
   private bucket(b: string): { key: Sql; label: (k: string) => string; fill?: (r: DayRange) => string[] } {
     switch (b) {
       case 'hour':
@@ -1471,8 +1491,8 @@ export class SalesDepthService {
   }
 
   private async matrix(ctx: Ctx): Promise<ReportResult> {
-    const bucket = ctx.q.bucket ?? 'day';
     const dim = ctx.q.dim ?? 'total';
+    const bucket = ctx.q.weekly === 'yes' && !ctx.q.bucket ? 'day' : this.autoBucket(ctx, this.bounds(ctx, 1830));
     const long = bucket === 'week' || bucket === 'month' || bucket === 'year';
     const weekly = ctx.q.weekly === 'yes' && dim === 'product' && bucket === 'day';
     const range = this.bounds(ctx, weekly ? 7 : long ? 1830 : bucket === 'day' ? 92 : 366, ctx.q.from ?? (weekly ? addDays(ctx.q.to ?? ctx.scope.period.toDay, -6) : bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : undefined));
@@ -1609,6 +1629,7 @@ export class SalesDepthService {
     if (bucket === 'hour') for (const row of rows) for (const k of keys) row[`share_b_${k}`] = pct(num(row[`b_${k}`]), num(row.total));
     return {
       range,
+      bucket,
       columns,
       rows,
       sections,
@@ -1829,7 +1850,8 @@ export class SalesDepthService {
   // ---- S14: kuver ----
 
   private async covers(ctx: Ctx): Promise<ReportResult> {
-    const bucket = (['day', 'week', 'month', 'year'].includes(ctx.q.bucket ?? '') ? ctx.q.bucket! : 'day') as 'day' | 'week' | 'month' | 'year';
+    const asked = ctx.q.bucket === 'hour' || ctx.q.bucket === 'weekday' ? 'day' : ctx.q.bucket;
+    const bucket = (asked ?? this.autoBucket(ctx, this.bounds(ctx, 1830))) as 'day' | 'week' | 'month' | 'year';
     const range = await this.range(ctx, bucket === 'day' ? 366 : 1830, ctx.q.from ?? (bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : bucket === 'week' ? addDays(ctx.scope.period.toDay, -83) : undefined));
     const bk = this.bucket(bucket);
     const W = and([this.ids(ctx.scope), this.days(range), SALE, ...this.saleFilters(ctx.q)]);
@@ -1874,6 +1896,7 @@ export class SalesDepthService {
     const unit = moneyUnit(ctx.money.currency);
     return {
       range,
+      bucket,
       sections: [{ title: 'Ürüne göre kuver', columns: [c('name','Ürün'), c('covers','Kuver ortalaması','number'), c('price','Fiyat ortalaması','money')], rows: products }],
       columns: [c('period', { day: 'İş günü', week: 'Hafta', month: 'Ay', year: 'Yıl' }[bucket]!), c('guests', 'Kişi', 'number'), c('receipts', 'Kişi sayısı bilinen fiş', 'number'), c('gross', 'Bu fişlerin cirosu', 'money'), c('perGuest', 'Kişi başı ciro', 'money'),
         ...(bucket === 'day' ? [c('prevPerGuest', 'Geçen hafta aynı gün kişi başı', 'money'), c('change', 'Kişi başı değişim', 'percent')] : []),
@@ -1898,7 +1921,7 @@ export class SalesDepthService {
 
   private tableRange(ctx: Ctx) {
     const end = this.oneDay(ctx, ctx.q.to);
-    return this.range(ctx, 366, ctx.q.from ?? addDays(end, -3));
+    return this.range(ctx, 731, ctx.q.from ?? addDays(end, -3));
   }
 
   // Devam eden ve kapanmış adisyonlarda satırdaki ürün adediyle aynı ölçü.
@@ -1930,7 +1953,8 @@ export class SalesDepthService {
       ctx.tx.$queryRaw<Row[]>(sql`SELECT s.branch_id::text AS branch_id, s.table_key AS key, COUNT(*)::int AS n, COALESCE(SUM(s.total), 0)::float8 AS total
         ${FROM} WHERE ${this.ids(ctx.scope)} AND s.status = 'OPEN' AND s.table_key IS NOT NULL GROUP BY 1, 2`),
     ]);
-    const openOf = (branchId: unknown, key: unknown) => openNow.find((o) => o.branch_id === String(branchId) && o.key === String(key));
+    const openByTable = new Map(openNow.map((o) => [`${o.branch_id}|${o.key}`, o]));
+    const openOf = (branchId: unknown, key: unknown) => openByTable.get(`${branchId}|${key}`);
     const total = raw.reduce((a, r) => a + num(r.net), 0);
     const rows = raw.map((r) => ({
       table: r.name, section: r.section, branch: r.branch, open: num(openOf(r.branch_id, r.key)?.n), today: num(r.today), receipts: num(r.receipts), guests: num(r.guests), net: num(r.net), share: pct(num(r.net), total),
@@ -2381,34 +2405,33 @@ export class SalesDepthService {
   // ---- t-rapor2: kanal payları (s-rapor: gerçekleşen hakediş) ----
 
   private async channels(ctx: Ctx): Promise<ReportResult> {
-    const range = await this.range(ctx, 92);
+    const range = await this.range(ctx, 366);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...this.saleFilters(ctx.q)]);
-    // Satış ekranından gelen paket siparişin platformu ve komisyon oranı (varsa).
-    const DV = sql`LEFT JOIN LATERAL (
-      SELECT o.platform, d.channel AS dchannel, d.commission_bp
-      FROM pos_tickets t JOIN pos_deliveries d ON d.account_id=t.account_id AND d.ticket_id=t.id AND d.branch_id=t.branch_id
-      LEFT JOIN pos_external_orders o ON o.account_id=d.account_id AND o.delivery_id=d.id AND o.branch_id=d.branch_id
-      WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id ORDER BY o.created_at LIMIT 1) dv ON true`;
     const MARKET = sql`(dv.platform IS NOT NULL OR COALESCE(dv.commission_bp, 0) > 0
       OR (dv.dchannel IS NULL AND lower(COALESCE(s.channel, '')) ~ '(yemeksepeti|getir|trendyol|migros|uber|glovo)'))`;
-    const IS_DELIVERY = sql`(s.order_type = 'DELIVERY' OR dv.dchannel IS NOT NULL)`;
     const GROUP = sql`CASE WHEN ${IS_DELIVERY} THEN (CASE WHEN ${MARKET} THEN 'market' ELSE 'own' END)
       WHEN lower(COALESCE(s.channel, '')) ~ '(kiosk|qr|self)' THEN 'self'
       WHEN s.order_type = 'TAKEAWAY' THEN 'takeaway' ELSE 'hall' END`;
     const COMMISSION = sql`ROUND(${SIGNED}::numeric * COALESCE(dv.commission_bp, 0) / 10000)`;
-    const [groupsRaw, daily, platforms] = await Promise.all([
-      ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT ${GROUP} AS g, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests,
-          COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
-        ${FROM} ${DV} WHERE ${W} GROUP BY 1`),
-      ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT to_char(s.business_date, 'YYYY-MM-DD') AS k, ${GROUP} AS g, COALESCE(SUM(${SIGNED}), 0)::float8 AS net
-        ${FROM} ${DV} WHERE ${W} GROUP BY 1, 2`),
-      ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT COALESCE(dv.platform, dv.dchannel, s.channel, 'Kanal bilgisi yok') AS label, bool_or(${MARKET}) AS market, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
-          COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
-        ${FROM} ${DV} WHERE ${W} AND ${IS_DELIVERY} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`),
-    ]);
+    // Yıllık aralıkta fişler üç kez okunmasın: özet, grafik ve platformlar aynı satırlardan toplanır.
+    const bucket = this.autoBucket(ctx, range);
+    const bk = this.bucket(bucket);
+    const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT ${bk.key} AS k, ${GROUP} AS g, CASE WHEN ${IS_DELIVERY} THEN ${PLATFORM} END AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
+        COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
+      ${FROM} ${DELIVERY} WHERE ${W} GROUP BY 1, 2, 3`);
+    const collect = (rows: Row[], keyOf: (r: Row) => string) => {
+      const out = new Map<string, { receipts: number; guests: number; net: number; commission: number; market: boolean }>();
+      for (const r of rows) {
+        const k = keyOf(r);
+        const cur = out.get(k) ?? { receipts: 0, guests: 0, net: 0, commission: 0, market: false };
+        out.set(k, { receipts: cur.receipts + num(r.receipts), guests: cur.guests + num(r.guests), net: cur.net + num(r.net), commission: cur.commission + num(r.commission), market: cur.market || r.g === 'market' });
+      }
+      return out;
+    };
+    const groups = collect(raw, (r) => String(r.g));
+    const series = collect(raw, (r) => `${r.g}|${r.k}`);
+    const platforms = [...collect(raw.filter((r) => r.label !== null), (r) => String(r.label))].map(([label, r]) => ({ label, ...r })).sort((a, b) => b.net - a.net).slice(0, MAX_ROWS);
     // s-rapor: elle girilen gerçek hakedişler. Yalnız dönemi rapor aralığının
     // tamamen içinde kalan kayıtlar sayılır; kısmen taşanlar notta belirtilir.
     const settlementRows = await ctx.tx.channelSettlement.findMany({
@@ -2419,19 +2442,20 @@ export class SalesDepthService {
     const foreign = this.foreign(ctx);
     const LABEL: Record<string, string> = { hall: 'Salon (masada)', takeaway: 'Gel-al', self: 'Self servis (kiosk, QR)', market: 'Paket · pazaryeri', own: 'Paket · komisyonsuz' };
     const order = ['hall', 'takeaway', 'self', 'market', 'own'];
-    const total = groupsRaw.reduce((a, r) => a + num(r.net), 0);
-    const get = (g: string) => groupsRaw.find((r) => r.g === g);
+    const total = [...groups.values()].reduce((a, r) => a + r.net, 0);
+    const get = (g: string) => groups.get(g);
     const rows = order.filter((g) => get(g)).map((g) => {
       const r = get(g)!;
       const net = num(r.net), receipts = num(r.receipts), commission = num(r.commission);
       return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: receipts ? Math.round(net / receipts) : 0, commission, after: net - commission };
     });
     const delivery = num(get('market')?.net) + num(get('own')?.net);
-    const days = Array.from({ length: daySpan(range) }, (_, i) => addDays(range.fromDay, i));
+    const keys = this.bucketKeys(bucket, range);
     const present = order.filter((g) => get(g));
     const unit = moneyUnit(ctx.money.currency);
     return {
       range,
+      bucket,
       columns: [c('label', 'Kanal'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('net', 'Ciro', 'money'), c('share', 'Pay', 'percent'), c('avg', 'Ortalama hesap', 'money'), c('commission', 'Tahmini komisyon', 'money'), c('after', 'Komisyon sonrası', 'money')],
       rows,
       totals: { receipts: rows.reduce((a, r) => a + r.receipts, 0), guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0, commission: rows.reduce((a, r) => a + r.commission, 0), after: rows.reduce((a, r) => a + r.after, 0) },
@@ -2465,8 +2489,8 @@ export class SalesDepthService {
         ],
       }],
       chart: {
-        labels: days,
-        series: present.map((g) => ({ name: LABEL[g], values: days.map((d) => num(daily.find((x) => x.k === d && x.g === g)?.net)) })),
+        labels: keys.map((k) => bk.label(k)),
+        series: present.map((g) => ({ name: LABEL[g], values: keys.map((k) => num(series.get(`${g}|${k}`)?.net)) })),
         kind: 'money',
         stacked: true,
       },
