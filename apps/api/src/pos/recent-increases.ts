@@ -4,7 +4,6 @@
  */
 import { Prisma } from '@prisma/client';
 
-import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 
 export const RECENT_DAYS = 7;
@@ -28,33 +27,33 @@ export interface RecentIncrease {
  * etkilenmez). `branches`: şube fiyatı değişecek ürünler.
  */
 export async function recentIncreases(tx: Tx, scope: { accountId: string; businessId: string }, defaults: string[], branches: { itemId: string; branchId: string }[], now: Date): Promise<RecentIncrease[]> {
-  const ids = [...new Set([...defaults, ...branches.map((b) => b.itemId)])];
-  if (!ids.length) return [];
+  if (!defaults.length && !branches.length) return [];
   const since = new Date(now.getTime() - RECENT_DAYS * 86_400_000);
-  const rows = await tx.$queryRaw<(RecentIncrease & { branchId: string; own: boolean })[]>(Prisma.sql`
-    SELECT h.item AS "itemId", i.name, h.branch_id AS "branchId", h.old_price AS "oldPrice", h.new_price AS "newPrice", h.changed_at AS "changedAt", h.by_name AS "changedByName",
-      EXISTS (SELECT 1 FROM pos_menu_item_prices p WHERE p.account_id = ${scope.accountId}::uuid AND p.item_id = i.id AND p.branch_id = h.branch_id AND p.price IS NOT NULL) AS own
-    FROM (
-      SELECT split_part(c.external_id, ':', 2) AS item, c.branch_id,
-        (array_agg(c.old_price ORDER BY c.changed_at, c.created_at))[1] AS old_price,
-        (array_agg(c.new_price ORDER BY c.changed_at DESC, c.created_at DESC))[1] AS new_price,
-        max(c.changed_at) FILTER (WHERE c.new_price > c.old_price) AS changed_at,
-        (array_agg(c.changed_by_name ORDER BY c.changed_at DESC, c.created_at DESC) FILTER (WHERE c.new_price > c.old_price))[1] AS by_name
+  // Ürün adı ve şubenin kendi fiyatı ayrı okunur: istatistiği güncellenmemiş hesapta birleştirme her ürün için bütün geçmişi tarayabilirdi.
+  const rows = await tx.$queryRaw<(Omit<RecentIncrease, 'name'> & { branchId: string })[]>(Prisma.sql`
+    SELECT * FROM (
+      SELECT split_part(c.external_id, ':', 2) AS "itemId", c.branch_id AS "branchId",
+        (array_agg(c.old_price ORDER BY c.changed_at, c.created_at))[1] AS "oldPrice",
+        (array_agg(c.new_price ORDER BY c.changed_at DESC, c.created_at DESC))[1] AS "newPrice",
+        max(c.changed_at) FILTER (WHERE c.new_price > c.old_price) AS "changedAt",
+        (array_agg(c.changed_by_name ORDER BY c.changed_at DESC, c.created_at DESC) FILTER (WHERE c.new_price > c.old_price))[1] AS "changedByName"
       FROM sale_price_changes c JOIN branches b ON b.id = c.branch_id AND b.archived_at IS NULL
       WHERE c.account_id = ${scope.accountId}::uuid AND b.business_id = ${scope.businessId}::uuid
         AND c.changed_at >= ${since}::timestamp AND c.changed_at <= ${now}::timestamp AND c.external_id LIKE 'pos:%'
       GROUP BY 1, 2
-    ) h
-    JOIN (SELECT w.id FROM ${idList(ids)}) w ON w.id::text = h.item
-    JOIN pos_menu_items i ON i.id = w.id AND i.account_id = ${scope.accountId}::uuid
-    WHERE h.new_price > h.old_price
-    ORDER BY h.changed_at DESC, i.name`);
-  const wanted = new Set(branches.map((b) => `${b.itemId}:${b.branchId}`));
+    ) h WHERE h."newPrice" > h."oldPrice"`);
+  const key = (r: { itemId: string; branchId: string | null }) => `${r.itemId}:${r.branchId}`;
+  const wanted = new Set(branches.map(key));
   const central = new Set(defaults);
+  const found = rows.filter((r) => wanted.has(key(r)) || central.has(r.itemId));
+  const ids = [...new Set(found.map((r) => r.itemId))];
+  const nameOf = new Map((await tx.posMenuItem.findMany({ where: { businessId: scope.businessId, id: { in: ids } }, select: { id: true, name: true } })).map((i) => [i.id, i.name]));
+  const own = new Set((await tx.posMenuItemPrice.findMany({ where: { itemId: { in: ids.filter((id) => central.has(id)) }, price: { not: null } }, select: { itemId: true, branchId: true } })).map(key));
+  const list = found.map((r) => ({ ...r, name: nameOf.get(r.itemId) ?? '' })).sort((a, b) => b.changedAt.getTime() - a.changedAt.getTime() || a.name.localeCompare(b.name, 'tr'));
   const out: RecentIncrease[] = [];
-  for (const { own, ...r } of rows) {
-    if (wanted.has(`${r.itemId}:${r.branchId}`)) out.push(r);
-    else if (!own && central.delete(r.itemId)) out.push({ ...r, branchId: null }); // ürün başına en yeni artış bir kez
+  for (const r of list) {
+    if (wanted.has(key(r))) out.push(r);
+    else if (!own.has(key(r)) && central.delete(r.itemId)) out.push({ ...r, branchId: null }); // ürün başına en yeni artış bir kez
   }
   return out;
 }
