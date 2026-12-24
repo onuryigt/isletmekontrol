@@ -16,6 +16,9 @@
  *    izin şubeye değil kişiye bağlıdır).
  *  - Kritik stok, vadesi geçen ve onay bekleyen fatura, veri göndermeyen
  *    kasa bağlantısı: 51. aşama, bkz. attention-extras.service.ts.
+ *
+ * `detail` verilirse uyarılar fişini, masasını ve kişisini de taşır; iptal ve
+ * reçete birimi uyarıları yalnız o zaman gelir (eski ekran bu türleri bilmez).
  */
 import { Injectable, NotFoundException } from '@nestjs/common';
 
@@ -43,6 +46,7 @@ const DEFAULT_TZ = 'Europe/Istanbul';
 
 export interface TodayQuery {
   branchId?: string;
+  detail?: boolean;
 }
 
 const dateStr = (d: Date) => d.toISOString().slice(0, 10);
@@ -81,7 +85,7 @@ export class TodayService {
       ],
     }));
     const items = [...direct.items, ...(await this.countDiffs(access, q, now)), ...(await this.requests(access, q)), ...(await this.leaveRequests(access, q)), ...(await this.extras.items(access, q, now))];
-    return { asOf: now.toISOString(), presence: direct.presence, attention: limitAttention(items) };
+    return { asOf: now.toISOString(), presence: direct.presence, attentionDetail: !!q.detail, attention: limitAttention(items) };
   }
 
   /** Şu an içeride (çıkışı unutulmuş eski kayıtlar sayılmaz) ve bunların kaçı molada. */

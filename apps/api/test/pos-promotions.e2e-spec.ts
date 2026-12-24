@@ -14,6 +14,7 @@ import { Client } from 'pg';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 import { deliveryKit } from './pos-delivery-kit';
+import { forgetAccountLanguage } from '../src/i18n/language';
 import { applyPromotions, type PromotionDef } from '../src/pos/promotions';
 
 jest.setTimeout(120_000);
@@ -340,6 +341,42 @@ describe('POS-4b promosyonlar', () => {
     expect((await api(A).post(`${P}/simulate`).send({ ...body, lines: [{ itemId: randomUUID(), quantity: 1 }] }).expect(400)).body.code).toBe('POS_SIMULATE_INVALID');
     const after = (await db.query(`SELECT (SELECT count(*) FROM pos_promotions) AS p, (SELECT count(*) FROM pos_tickets) AS t, (SELECT count(*) FROM pos_ticket_events) AS e`)).rows[0];
     expect(after).toEqual(before);
+  });
+
+  it('kampanya notu istek dilinde döner, adisyona Türkçe kaydedilir', async () => {
+    const manual = await create({ name: 'Büyük sepet', applyMode: 'MANUAL', minSubtotal: 130_000, effectValue: 1000, usageLimit: 1 });
+    let t = await ticketWith(W(), [[kolaId, 1]]);
+    t = (await W().post(`/pos/tickets/${t.id}/commands`).set('Accept-Language', 'en').send({ clientOpId: randomUUID(), version: t.version, type: 'APPLY_PROMOTION', promotionId: manual.id }).expect(200)).body.ticket;
+    const mine = (x: any) => x.promotions.find((n: any) => n.promotionId === manual.id)?.text;
+    const tr = 'Sepet 1.300,00 ₺ ve üstünde geçerli (şu an 40,00 ₺).';
+    const en = 'Valid for a basket of 1.300,00 ₺ or more (now 40,00 ₺).';
+    expect(mine(t)).toBe(en);
+    // Başka dilde yazılan komut kaydı değiştirmez; başlıksız (eski) cihaz Türkçe görür.
+    const stored = (await db.query('SELECT promo_notes FROM pos_tickets WHERE id = $1', [t.id])).rows[0].promo_notes;
+    expect(stored.find((n: any) => n.promotionId === manual.id).text).toBe(tr);
+    expect(mine((await W().get(`/pos/tickets/${t.id}`).expect(200)).body)).toBe(tr);
+    expect(mine((await W().get('/pos/tickets').set('Accept-Language', 'en').expect(200)).body.find((x: any) => x.id === t.id))).toBe(en);
+    const other = await ticketWith(W(), [[kolaId, 1]]);
+    const choice = (await W().get('/pos/terminal/promotions').set('Accept-Language', 'ru').query({ ticketId: other.id }).expect(200)).body.promotions.find((x: any) => x.id === manual.id);
+    expect(choice.reason).toBe('Действует при сумме от 1.300,00 ₺ (сейчас 40,00 ₺).');
+    // Kapalı kampanyanın ve deneme sepetinin iletileri.
+    await api(A).patch(`${P}/${manual.id}`).send({ active: false }).expect(200);
+    const off = await W().post(`/pos/tickets/${other.id}/commands`).set('Accept-Language', 'de').send({ clientOpId: randomUUID(), version: other.version, type: 'APPLY_PROMOTION', promotionId: manual.id }).expect(400);
+    expect(off.body).toMatchObject({ code: 'POS_PROMO_UNAVAILABLE', reason: 'INACTIVE', message: 'Büyük sepet ist derzeit ausgeschaltet.' });
+    const sim = (await api(A).post(`${P}/simulate`).set('Accept-Language', 'fr').send({ businessId: A.businessId, lines: [{ itemId: kolaId, quantity: 1 }], includeExisting: false, couponCodes: ['YOKBU'],
+      promotion: { name: 'Sepet', effectType: 'PERCENT', effectValue: 1000, minSubtotal: 50_000 } }).expect(200)).body;
+    expect(sim.promotions[0].text).toBe('Valable à partir d’un panier de 500,00 ₺ (actuellement 40,00 ₺).');
+    expect(sim.coupons[0]).toMatchObject({ reason: 'NOT_FOUND', message: 'Code coupon introuvable.' });
+    // Başlık yoksa panelde hesabın dili.
+    await db.query(`UPDATE accounts SET default_language = 'en', languages = ARRAY['tr','en'] WHERE id = $1`, [A.accountId]);
+    forgetAccountLanguage(A.accountId);
+    try {
+      const plain = (await api(A).post(`${P}/simulate`).send({ businessId: A.businessId, lines: [{ itemId: kolaId, quantity: 1 }], includeExisting: false, couponCodes: ['YOKBU'] }).expect(200)).body;
+      expect(plain.coupons[0].message).toBe('Coupon code not found.');
+    } finally {
+      await db.query(`UPDATE accounts SET default_language = 'tr' WHERE id = $1`, [A.accountId]);
+      forgetAccountLanguage(A.accountId);
+    }
   });
 
   it('simülatör düzenlenen kuponu iki kez uygulamaz, kullanımını korur ve yanlış şubeyi bildirir', async () => {

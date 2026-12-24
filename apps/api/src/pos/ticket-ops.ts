@@ -99,6 +99,8 @@ export interface OpsEnv {
   /** Olay kaydının parasal etkisi ve onay kaydı. */
   event: { amount: number | null; approvalId: string | null };
   appRefund?: AppRefund | null;
+  /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
+  couponLocked?: Error | null;
   host: OpsHost;
 }
 

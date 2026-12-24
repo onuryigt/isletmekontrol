@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import type { QueueTime } from './pool';
+
 /**
  * Bir veritabanı işleminin kimin adına ve hangi hesapta yapıldığı.
  *
@@ -54,13 +56,15 @@ export interface RequestMeta {
   diagnosticTerminalAccount?: string;
   /** İsteğin çalıştığı satış şubesi: yalnız bağlantı sırası için (bkz. `Turns`); terminal ya da adisyon bulununca yazılır. */
   branchId?: string;
+  /** İsteğin bağlantı sırasında geçirdiği süre; istek içindeki işlemler aynı bekleme payını kullanır. */
+  queued?: QueueTime;
   diagnosticCode?: string;
   ip?: string;
   userAgent?: string;
   /** Günlük kayıtlarını ve hata olaylarını aynı isteğe bağlar. */
   requestId?: string;
   method?: string;
-  /** Sorgu dizesi olmadan yol (kişisel veri ya da anahtar taşıyabilir). */
+  /** Günlüğe yazılabilir yol: sorgu dizesi yok, yol içindeki anahtar maskeli (bkz. `loggedPath`). */
   path?: string;
   /**
    * Platform destek ekibinin salt okunur görüntüleme isteği: bu istekteki

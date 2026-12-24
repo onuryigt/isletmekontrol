@@ -252,6 +252,36 @@ describe('Tek kullanımlık kupon', () => {
     expect((await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket.total).toBe(18_000);
   });
 
+  it('yanlış kod sayacı veritabanındadır: başka sunucunun saydığını görür, aynı anda gelenleri sayar, süre dolunca açılır', async () => {
+    const p = await create({ name: 'Ortak sayaç', itemIds: [burgerId] });
+    const [code, code2] = await some(p.id, 2);
+    await db.query('DELETE FROM pos_coupon_misses');
+    const opened = await ticketWith(K(), [[burgerId, 1]]);
+    const good = { ...use(code2), clientOpId: randomUUID() };
+    const first = await post(K(), opened, good);
+    expect(first.status).toBe(200);
+    const t = first.body.ticket;
+    // Aynı anda 14 yanlış kod: 10'u denenir, gerisi durdurulur.
+    const wrong = await Promise.all(Array.from({ length: 14 }, (_, i) => post(K(), t, use(`YANLIS${i}`))));
+    expect(wrong.filter((r) => r.body.reason === 'NOT_FOUND')).toHaveLength(10);
+    expect(wrong.filter((r) => r.status === 429 && r.body.code === 'POS_COUPON_LOCKED')).toHaveLength(4);
+    const { rows } = await db.query('SELECT account_id, actor_id, count FROM pos_coupon_misses');
+    expect(rows).toHaveLength(1);
+    // Kilitliyken tekrar gelen, işlenmiş komut kayıtlı sonucunu alır.
+    expect((await post(K(), opened, good)).body).toMatchObject({ duplicate: true });
+    // Süre dolunca sayaç baştan başlar.
+    await db.query(`UPDATE pos_coupon_misses SET window_started_at = window_started_at - interval '11 minutes'`);
+    expect((await post(K(), t, use('YANLISTEK'))).body).toMatchObject({ reason: 'NOT_FOUND' });
+    expect((await db.query('SELECT count FROM pos_coupon_misses')).rows).toEqual([{ count: 1 }]);
+    // Başka sunucunun yazdığı sayaç bu sunucuda da geçerlidir.
+    await db.query('UPDATE pos_coupon_misses SET count = 10');
+    const other = await ticketWith(K(), [[burgerId, 1]]);
+    expect((await post(K(), other, use(code))).body.code).toBe('POS_COUPON_LOCKED');
+    await db.query('DELETE FROM pos_coupon_misses');
+    expect((await cmd(K(), other, use(code))).ticket.total).toBe(18_000);
+    expect((await db.query('SELECT 1 FROM pos_coupon_misses')).rows).toEqual([]);
+  });
+
   it('yetkisiz kişi ve yalnız şube yetkili müdür kod üretemez, göremez, indiremez, iptal edemez', async () => {
     const p = await create({ name: 'Yetki', itemIds: [burgerId] });
     for (const role of ['Personel', 'Şube Müdürü']) {

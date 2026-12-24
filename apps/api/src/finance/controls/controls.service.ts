@@ -82,6 +82,8 @@ export interface PriceDeviation {
   previousDocumentNo: string;
   previousPartyName: string | null;
   changePct: number;
+  /** Bu kalemde geçerli sınır: ürünün kendi sınırı, yoksa genel eşik. */
+  threshold: number;
   /** Karşılaştırma tabanı: aynı stok kartı (her tedarikçi) ya da aynı cari ve ürün adı. */
   basis: 'STOCK' | 'NAME';
 }
@@ -122,6 +124,8 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
   const unitIds = [...new Set([...inv.lines, ...history].map((l) => l.stockUnitId).filter((x): x is string => !!x))];
   const units = new Map((unitIds.length ? await tx.stockUnit.findMany({ where: { id: { in: unitIds } }, select: { id: true, family: true, ratio: true } }) : []).map((u) => [u.id, { family: String(u.family), ratio: Number(u.ratio) }]));
   const priceUnit = (l: { net: number; quantity: Prisma.Decimal | number; unit: string; stockUnitId: string | null }) => ({ unitNet: unitNetOf(l), unit: l.unit, stock: l.stockUnitId ? (units.get(l.stockUnitId) ?? null) : null });
+  // Ürünün kendi sınırı genel eşikten önce gelir; 0 o üründe denetimi kapatır.
+  const limits = new Map((stockIds.length && threshold === undefined ? await tx.stockProduct.findMany({ where: { id: { in: stockIds }, priceDeviationPct: { not: null } }, select: { id: true, priceDeviationPct: true } }) : []).map((p) => [p.id, p.priceDeviationPct!]));
   const items: PriceDeviation[] = [];
   for (const l of inv.lines) {
     const prev = l.stockProductId
@@ -133,7 +137,8 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
     const previousUnitNet = comparablePrevious(priceUnit(l), priceUnit(prev));
     if (previousUnitNet === null) continue;
     const change = deviationPct(unitNet, previousUnitNet);
-    if (!overThreshold(change, pct)) continue;
+    const limit = limits.get(l.stockProductId ?? '') ?? pct;
+    if (limits.get(l.stockProductId ?? '') === 0 || !overThreshold(change, limit)) continue;
     items.push({
       lineId: l.id,
       productName: l.productName,
@@ -143,6 +148,7 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
       previousDocumentNo: prev.invoice.documentNo,
       previousPartyName: prev.invoice.party?.name ?? null,
       changePct: change as number,
+      threshold: limit,
       basis: l.stockProductId ? 'STOCK' : 'NAME',
     });
   }

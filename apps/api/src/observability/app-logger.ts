@@ -1,8 +1,10 @@
 import { ConsoleLogger, LogLevel } from '@nestjs/common';
 
 import { currentDbContext, currentRequestMeta } from '../db/request-context';
+import { maskUrls } from './adres-maskesi';
 import { ErrorReporter, ErrorLevel } from './error-reporter';
 
+const UNMASKED = new Set(['Mail', 'Sms']);
 const LEVELS: LogLevel[] = ['fatal', 'error', 'warn', 'log', 'debug', 'verbose'];
 
 /** `LOG_LEVEL` (ör. log) ve üstündeki seviyeler; geçersizse varsayılan log. */
@@ -22,6 +24,9 @@ export function useJsonLogs(env: NodeJS.ProcessEnv = process.env): boolean {
 /**
  * Uygulamanın günlük yazıcısı.
  *
+ * - İletide ve yığın izinde geçen adreslerin gizli parçası maskelenir. Yalnız
+ *   geliştirmede iletiyi günlüğe yazan e-posta ve SMS sürücüleri dışarıdadır:
+ *   onların işi bağlantıyı göstermektir.
  * - Üretimde her satır tek bir JSON nesnesi (seviye, zaman, bağlam, istek no).
  * - `error` ve `fatal` seviyesindeki her kayıt, hata takibi açıksa olay olarak
  *   da gönderilir. Nest'in yakalanmamış istek hataları (ExceptionsHandler),
@@ -54,8 +59,22 @@ export class AppLogger extends ConsoleLogger {
     options: { context: string; logLevel: LogLevel; writeStreamType?: 'stdout' | 'stderr'; errorStack?: unknown },
   ) {
     const base = super.getJsonLogObject(message, options);
+    if (!UNMASKED.has(options.context)) {
+      if (typeof base.message === 'string') base.message = maskUrls(base.message);
+      else if (base.message instanceof Error) base.message = maskUrls(String(base.message));
+      if (typeof base.stack === 'string') base.stack = maskUrls(base.stack);
+    }
     const requestId = currentRequestMeta().requestId;
     return requestId ? { ...base, requestId } : base;
+  }
+
+  protected override formatMessage(...args: Parameters<ConsoleLogger['formatMessage']>) {
+    const line = super.formatMessage(...args);
+    return [...UNMASKED].some((c) => args[4].includes(`[${c}]`)) ? line : maskUrls(line);
+  }
+
+  protected override printStackTrace(stack: string) {
+    super.printStackTrace(stack && maskUrls(stack));
   }
 
   private report(level: ErrorLevel, args: unknown[]) {

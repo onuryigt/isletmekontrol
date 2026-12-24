@@ -3,7 +3,8 @@
  *
  *  - `period`: seçilen dönemin ve önceki eşit dönemin satışı (şube şube ve
  *    gün gün), şube bazında personel maliyeti ve ciroya oranı, son 8 haftanın
- *    eğilimi ve özet cümlesi.
+ *    eğilimi ve özet cümlesi. Satış, dönem kaç gün olursa olsun saat saat de
+ *    gelir; açık masa sayısı dönemden bağımsız, şu ana aittir.
  *  - `freshness`: kasa kaynaklarından son verinin ne zaman geldiği; kaynak
  *    kaynak ve şube şube.
  *  - `pulse`: kabuktaki canlı şerit için hafif sayılar (içerideki kişi,
@@ -141,11 +142,26 @@ export class PanoService {
         sales,
         labor: paid?.labor ?? null,
         trend,
+        openNow: salesBranches ? await this.openNow(tx, salesBranches.map((b) => b.id)) : null,
         ...money,
         laborCurrency: paid?.info.currency ?? null,
         laborCurrencies: paid?.info.currencies ?? [],
       };
     }, { snapshot: true });
+  }
+
+  /** Şu an açık masa ve adisyon. Bizim kasada adisyondan, dış kasada henüz kapanmamış fişten; aynı masadaki birkaç fiş tek masadır. */
+  private async openNow(tx: Tx, branchIds: string[]): Promise<{ tables: number; tickets: number }> {
+    const [row] = await tx.$queryRaw<{ tables: number; tickets: number }[]>(Prisma.sql`
+      SELECT COUNT(DISTINCT o.branch_id::text || ':' || o.table_ref)::int AS tables, COUNT(*)::int AS tickets
+      FROM (
+        SELECT t.branch_id, t.table_id::text AS table_ref FROM pos_tickets t
+        WHERE t.branch_id = ANY(${branchIds}::uuid[]) AND t.status = 'OPEN'
+        UNION ALL
+        SELECT s.branch_id, s.source_id::text || ':' || s.table_key FROM sales s JOIN sales_sources src ON src.id = s.source_id
+        WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND s.status = 'OPEN' AND src.kind <> 'POS'
+      ) o`);
+    return { tables: num(row?.tables), tickets: num(row?.tickets) };
   }
 
   private async sales(tx: Tx, branches: PBranch[], shown: ResolvedPeriod, periodOf: PeriodOf, now: Date) {
@@ -157,16 +173,17 @@ export class PanoService {
       // Önceki dönemin son günü, süren günün geçen süresi kadar (gece yarısından sonra 24 saati aşar).
       const same = p.includesToday ? new Date(startOf(p.previous.to) + Math.max(0, now.getTime() - startOf(p.to))) : now;
       for (const [k, r, until, first] of [['cur', p, now, shown.from], ['prev', p.previous, same, shown.previous.from]] as const) {
-        values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${first}::date - ${r.from}::date, ${r.from}::date, ${r.to}::date, (${until.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+        values.push(Prisma.sql`(${b.id}::uuid, ${b.timezone}::text, ${k}::text, ${first}::date - ${r.from}::date, ${r.from}::date, ${r.to}::date, (${until.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
       }
     }
     type Fig = { net: number; receipts: number; gross: number; basketGross: number; basketReceipts: number };
     const per = new Map<string, { cur: Fig; prev: Fig }>();
     const daily = new Map<string, number>();
+    const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, net: 0, receipts: 0, previousNet: 0 }));
     const found: string[] = [];
     if (values.length) {
       const rows = await tx.$queryRaw<{ branch_id: string; k: string; gross: number; returns: number; receipts: number; plain_gross: number; plain_receipts: number; currencies: string[] | null }[]>(Prisma.sql`
-        WITH w(branch_id, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
+        WITH w(branch_id, tz, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
         SELECT w.branch_id, w.k,
           COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
           COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
@@ -195,12 +212,25 @@ export class PanoService {
       }
       // Günü geride olan şubenin "bugün"ü, ekranda yazılan bugünün sütununa düşer.
       const days = await tx.$queryRaw<{ d: string; net: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
+        WITH w(branch_id, tz, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
         SELECT w.k || to_char(s.business_date + w.ahead, 'YYYY-MM-DD') AS d,
           SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net
         FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
         GROUP BY 1`);
       for (const d of days) daily.set(d.d, Math.round(num(d.net)));
+      // Şubenin saatiyle; pencere ve koşul yukarıdakiyle aynıdır, saatlerin toplamı dönem cirosudur.
+      const hours = await tx.$queryRaw<{ k: string; h: number; net: number; receipts: number }[]>(Prisma.sql`
+        WITH w(branch_id, tz, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
+        SELECT w.k, EXTRACT(HOUR FROM (s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE w.tz)::int AS h,
+          SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net,
+          COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
+        GROUP BY 1, 2`);
+      for (const r of hours) {
+        const row = hourly[Number(r.h)];
+        if (r.k === 'cur') Object.assign(row, { net: Math.round(num(r.net)), receipts: num(r.receipts) });
+        else row.previousNet = Math.round(num(r.net));
+      }
     }
     const empty: Fig = { net: 0, receipts: 0, gross: 0, basketGross: 0, basketReceipts: 0 };
     const rows = branches.map((b) => {
@@ -228,6 +258,7 @@ export class PanoService {
       total: { net, previousNet, changePct: changePct(net, previousNet), receipts, avgBasket: basketReceipts ? Math.round(basketGross / basketReceipts) : 0 },
       branches: rows.sort((a, b) => b.net - a.net),
       daily: series,
+      hourly,
     };
     return { figures, found };
   }

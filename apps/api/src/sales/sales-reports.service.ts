@@ -27,6 +27,7 @@ import { comparable, currencyCode, CurrencyInfo, moneyHead, MixedCurrencyExcepti
 import { ExportTable, SalesListQueryDto, SalesListSort, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
 import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
+import { flaggedTreats, type TreatTotals } from './treat-sql';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 import { trContains } from '../db/tr-search';
@@ -862,6 +863,7 @@ export class SalesReportsService {
     s: Prisma.SaleGetPayload<{ include: typeof LIST_INCLUDE }> & { itemCount: number },
     names: Map<string, string>,
     ruleOf: Map<string, Parameters<typeof flagsOf>[1]>,
+    treats: Map<string, TreatTotals>,
   ) {
     const opened = s.openedAt;
     const closed = s.closedAt ?? (s.status === 'OPEN' ? null : s.soldAt);
@@ -894,7 +896,7 @@ export class SalesReportsService {
       /** Açık kalma süresi (dakika); açılış saati yoksa null. */
       openMinutes: opened && closed && closed >= opened ? Math.round((closed.getTime() - opened.getTime()) / 60_000) : null,
       itemCount: s.itemCount,
-      flags: flagsOf(s, ruleOf.get(s.branchId) ?? DEFAULT_RULES),
+      flags: flagsOf({ ...s, ...treats.get(s.id) }, ruleOf.get(s.branchId) ?? DEFAULT_RULES),
       reviewStatus: s.review?.status ?? null,
       payments: s.payments.map((p) => ({ method: p.method, label: p.label ?? PAYMENT_LABEL[p.method], amount: p.amount })),
     };
@@ -913,6 +915,7 @@ export class SalesReportsService {
       ]);
       const names = new Map(scope.branches.map((b) => [b.id, b.name]));
       const ruleOf = new Map(rules.map((r) => [r.branchId, r]));
+      const treats = await flaggedTreats(tx, rows, ruleOf);
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
         currency: money.currency,
@@ -921,7 +924,7 @@ export class SalesReportsService {
         /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız); birden çok para biriminde tutarlar null. */
         sums: { total: mixed ? null : (sums._sum.total ?? 0), discountTotal: mixed ? null : (sums._sum.discountTotal ?? 0), guests: sums._sum.guestCount ?? 0 },
         sort: { by: q.sort ?? 'soldAt', dir: listDir(q) },
-        rows: rows.map((s) => this.listRow(s, names, ruleOf)),
+        rows: rows.map((s) => this.listRow(s, names, ruleOf, treats)),
       };
     }, SNAPSHOT);
   }
@@ -943,7 +946,8 @@ export class SalesReportsService {
       const names = new Map(scope.branches.map((b) => [b.id, b.name]));
       const zoneOf = new Map(scope.branches.map((b) => [b.id, b.timezone]));
       const ruleOf = new Map(rules.map((r) => [r.branchId, r]));
-      const list = rows.map((s) => this.listRow(s, names, ruleOf));
+      const treats = await flaggedTreats(tx, rows, ruleOf);
+      const list = rows.map((s) => this.listRow(s, names, ruleOf, treats));
       type R = (typeof list)[number];
       const at = (r: R, d: Date | null) => (d ? localStamp(d, zoneOf.get(r.branchId) ?? scope.period.timeZone) : null);
       const tl = (v: number | null) => (v === null ? null : v / 100);
@@ -996,7 +1000,8 @@ export class SalesReportsService {
       if (!s) throw new NotFoundException('Fiş bulunamadı.');
       if (!access.coversBranch(PERM, { id: s.branchId, businessId: s.branch.businessId })) throw new ForbiddenException('Bu fişi göremezsiniz.');
       const rules = await tx.saleAlertSettings.findUnique({ where: { accountId_branchId: { accountId: s.accountId, branchId: s.branchId } } });
-      const flags = flagsOf(s, rules ?? DEFAULT_RULES);
+      const treats = await flaggedTreats(tx, [s], new Map(rules ? [[s.branchId, rules]] : []));
+      const flags = flagsOf({ ...s, ...treats.get(s.id) }, rules ?? DEFAULT_RULES);
       return {
         id: s.id,
         externalId: s.externalId,
