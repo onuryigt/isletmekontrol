@@ -40,7 +40,7 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
             <TableCell align="right" sx={numCell}>
               {fmtQty(l.quantity)} {l.unit}
               {!!l.wastePercent && (
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ whiteSpace: 'normal' }}>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ whiteSpace: 'normal', minWidth: 130 }}>
                   {t('%{oran} fire', { oran: fmtQty(l.wastePercent) })} · {netGross(l.quantity, l.wastePercent, l.unit)}
                 </Typography>
               )}
