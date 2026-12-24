@@ -560,12 +560,17 @@ export class AccountingService {
   }
 
   /** Dosyaya giren belgeleri işaretler (yeniden aktarılan belgede işaret yenilenir). */
-  private async markExported(tx: Tx, access: Access, businessId: string, layout: string, ids: string[]): Promise<string> {
+  private async markExported(tx: Tx, access: Access, businessId: string, layout: string, documents: ReadonlyMap<string, Date | null>): Promise<string> {
     const batchId = randomUUID();
-    const prints = await invoiceFingerprints(tx, ids);
+    const prints = await invoiceFingerprints(tx, [...documents.keys()]);
     const by = await actorName(tx, access);
     const at = this.now();
-    const rows = [...prints].map(([invoiceId, p]) => ({ id: randomUUID(), accountId: access.accountId, businessId, invoiceId, batchId, layout, fingerprint: p.fingerprint, approvedAt: p.approvedAt, exportedAt: at, exportedById: access.userId ?? null, exportedByName: by }));
+    const rows = [...prints].map(([invoiceId, p]) => {
+      // Fişler okunduktan sonra onayı kalkıp yeniden verilen belgenin dosyadaki hali eskidir: işaret dosyadakini anlatır, belge "değişti" görünür.
+      const approvedAt = documents.get(invoiceId) ?? null;
+      const same = approvedAt?.getTime() === p.approvedAt?.getTime();
+      return { id: randomUUID(), accountId: access.accountId, businessId, invoiceId, batchId, layout, fingerprint: same ? p.fingerprint : '', approvedAt, exportedAt: at, exportedById: access.userId ?? null, exportedByName: by };
+    });
     await tx.ledgerInvoiceExport.deleteMany({ where: { invoiceId: { in: rows.map((r) => r.invoiceId) } } });
     for (let i = 0; i < rows.length; i += 1000) await tx.ledgerInvoiceExport.createMany({ data: rows.slice(i, i + 1000) });
     return batchId;
@@ -601,13 +606,23 @@ export class AccountingService {
       const { from, to } = this.journalRange(q);
       const documentIds = await this.documentIds(tx, q, from, to);
       const j = await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET', documentIds });
-      const inRange = { businessId: q.businessId, kind: { in: [...EXPORTED_KINDS] }, documentDate: { gte: dbDate(from), lte: dbDate(to) } };
-      const [marks, never] = await Promise.all([
-        tx.ledgerInvoiceExport.findMany({ where: { invoice: inRange }, select: { invoiceId: true, approvedAt: true, exportedAt: true, invoice: { select: { status: true, decidedAt: true, documentNo: true, documentDate: true, grandTotal: true, deletedAt: true } } }, orderBy: { exportedAt: 'desc' } }),
-        tx.ledgerInvoice.count({ where: { ...inRange, status: 'APPROVED', deletedAt: null, accountingExport: null } }),
-      ]);
+      // Sayılar veritabanında toplanır: bir yılda on binlerce işaretli belge olabilir.
+      const inRange = Prisma.sql`i."business_id" = ${q.businessId}::uuid AND i."kind"::text = ANY(${[...EXPORTED_KINDS]}) AND i."document_date" BETWEEN ${from}::date AND ${to}::date`;
+      const [counts] = await tx.$queryRaw<{ none: number; exported: number; changed: number; removed: number }[]>(Prisma.sql`
+        SELECT count(*) FILTER (WHERE e."id" IS NULL AND i."status" = 'APPROVED' AND i."deleted_at" IS NULL)::int AS none,
+          count(*) FILTER (WHERE e."id" IS NOT NULL AND i."status" = 'APPROVED' AND e."approved_at" IS NOT DISTINCT FROM i."decided_at")::int AS exported,
+          count(*) FILTER (WHERE e."id" IS NOT NULL AND i."status" = 'APPROVED' AND e."approved_at" IS DISTINCT FROM i."decided_at")::int AS changed,
+          count(*) FILTER (WHERE e."id" IS NOT NULL AND i."status" <> 'APPROVED')::int AS removed
+        FROM "ledger_invoices" i LEFT JOIN "ledger_invoice_exports" e ON e."invoice_id" = i."id" WHERE ${inRange}`);
+      const removed = await tx.ledgerInvoiceExport.findMany({
+        where: { invoice: { businessId: q.businessId, kind: { in: [...EXPORTED_KINDS] }, documentDate: { gte: dbDate(from), lte: dbDate(to) }, status: { not: 'APPROVED' } } },
+        select: { invoiceId: true, exportedAt: true, invoice: { select: { status: true, documentNo: true, documentDate: true, grandTotal: true, deletedAt: true } } },
+        orderBy: { exportedAt: 'desc' },
+        take: 100,
+      });
+      const preview = j.entries.slice(0, PREVIEW_ENTRIES);
+      const marks = await tx.ledgerInvoiceExport.findMany({ where: { invoiceId: { in: preview.flatMap((e) => e.documentId ?? []) } }, select: { invoiceId: true, approvedAt: true, exportedAt: true, invoice: { select: { status: true, decidedAt: true } } } });
       const stateOf = new Map(marks.map((m) => [m.invoiceId, { state: exportState(m.invoice, m), exportedAt: m.exportedAt.toISOString() }]));
-      const states = [...stateOf.values()].map((x) => x.state);
       const totals = j.entries.reduce((s, e) => {
         const t = entryTotals(e);
         return { debit: s.debit + t.debit, credit: s.credit + t.credit };
@@ -621,14 +636,11 @@ export class AccountingService {
         truncated: j.truncated,
         totals,
         entryCount: j.entries.length,
-        entries: j.entries.slice(0, PREVIEW_ENTRIES).map((e) => ({ ...e, sourceLabel: SOURCE_LABEL[e.source] ?? e.source, ...(e.documentId ? { exportState: stateOf.get(e.documentId)?.state ?? 'NONE', exportedAt: stateOf.get(e.documentId)?.exportedAt ?? null } : {}) })),
+        entries: preview.map((e) => ({ ...e, sourceLabel: SOURCE_LABEL[e.source] ?? e.source, ...(e.documentId ? { exportState: stateOf.get(e.documentId)?.state ?? 'NONE', exportedAt: stateOf.get(e.documentId)?.exportedAt ?? null } : {}) })),
         /** Aralıktaki belgelerin muhasebeye geçme durumu (belge sayısı). */
-        exportCounts: { none: never, exported: states.filter((x) => x === 'EXPORTED').length, changed: states.filter((x) => x === 'CHANGED').length, removed: states.filter((x) => x === 'REMOVED').length },
+        exportCounts: counts,
         /** Muhasebeye geçtikten sonra onayı kalkan, iptal edilen ya da silinen belgeler: muhasebeden de çıkarılmalı. */
-        removedDocuments: marks
-          .filter((m) => exportState(m.invoice, m) === 'REMOVED')
-          .slice(0, 100)
-          .map((m) => ({ id: m.invoiceId, documentNo: m.invoice.documentNo, documentDate: dayOf(m.invoice.documentDate), grandTotal: m.invoice.grandTotal, status: m.invoice.status, deleted: !!m.invoice.deletedAt, exportedAt: m.exportedAt.toISOString() })),
+        removedDocuments: removed.map((m) => ({ id: m.invoiceId, documentNo: m.invoice.documentNo, documentDate: dayOf(m.invoice.documentDate), grandTotal: m.invoice.grandTotal, status: m.invoice.status, deleted: !!m.invoice.deletedAt, exportedAt: m.exportedAt.toISOString() })),
         trial: trialBalance(j.entries),
       };
     });
@@ -643,8 +655,8 @@ export class AccountingService {
       // Aynı işletmenin dosyaları sırayla alınır: iki istek aynı yeni belgeyi iki dosyaya koymaz.
       if (mark) await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`accounting-export:${q.businessId}`}))`);
       const built = await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET', documentIds: await this.documentIds(tx, q, from, to) });
-      const ids = built.entries.flatMap((e) => (e.documentId ? [e.documentId] : []));
-      const batchId = mark && ids.length ? await this.markExported(tx, access, q.businessId, layout, ids) : null;
+      const documents = new Map(built.entries.flatMap((e) => (e.documentId ? [[e.documentId, built.approvedAt.get(e.documentId) ?? null] as const] : [])));
+      const batchId = mark && documents.size ? await this.markExported(tx, access, q.businessId, layout, documents) : null;
       return { from, to, ...built, batchId };
     });
     const rows = flatten(j.entries);

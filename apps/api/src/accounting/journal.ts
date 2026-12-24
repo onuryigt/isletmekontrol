@@ -63,6 +63,8 @@ export interface JournalResult {
   warnings: string[];
   truncated: boolean;
   counts: Record<string, number>;
+  /** Belgelerin, fişler yazılırken okunan onay zamanı. */
+  approvedAt: ReadonlyMap<string, Date | null>;
 }
 
 export async function buildJournal(
@@ -84,6 +86,7 @@ export async function buildJournal(
     where: { businessId, status: 'APPROVED', documentDate: range, ...(opts.documentIds ? { id: { in: [...opts.documentIds] } } : {}), kind: { in: ['SALES', 'PURCHASE', 'PAYMENT', 'COLLECTION'] } },
     select: {
       id: true,
+      decidedAt: true,
       kind: true,
       isReturn: true,
       documentNo: true,
@@ -279,6 +282,6 @@ export async function buildJournal(
   if (truncated) warnings.push(`Aralıkta ${JOURNAL_INVOICE_LIMIT} belgeden fazlası var; yalnız ilk ${JOURNAL_INVOICE_LIMIT} belge alındı. Aralığı daraltın.`);
   const counts: Record<string, number> = {};
   for (const e of entries) counts[e.source] = (counts[e.source] ?? 0) + 1;
-  return { entries, warnings, truncated, counts };
+  return { entries, warnings, truncated, counts, approvedAt: new Map(docs.map((d) => [d.id, d.decidedAt])) };
 }
 
