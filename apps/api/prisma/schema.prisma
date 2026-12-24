@@ -8071,6 +8071,10 @@ model PosTicket {
   @@index([tableId, status])
   /// POS-2b: satış raporundan adisyona (menü ek ücreti).
   @@index([saleId])
+  /// Önceki adisyonlar: kapanış sırası.
+  @@index([branchId, closedAt, number])
+  /// Yalnız birleştirilmiş adisyonların satırları dizindedir (WHERE merged_into_id IS NOT NULL).
+  @@index([mergedIntoId])
   @@map("pos_tickets")
 }
 
@@ -8308,6 +8312,7 @@ model PosRefund {
   @@unique([ticketId, seq])
   @@index([accountId])
   @@index([branchId, createdAt])
+  @@index([saleId])
   @@map("pos_refunds")
 }
 

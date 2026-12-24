@@ -40,7 +40,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { alpha } from '@mui/material/styles';
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
@@ -87,6 +87,7 @@ import {
   useSalesReportOptions,
   withQtyImpact,
 } from '../../../lib/salesReports';
+import { amountRange, SALE_MARKS, SALE_SEARCH_PARAMS, searchAmount } from '../../../lib/saleSearch';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
 import { freshnessLabel } from '../../../lib/reportShortcuts';
@@ -138,7 +139,7 @@ function Day(props: { max?: string; label: string; value: string; onChange(v: st
 }
 
 /** Yazılan metni kısa bir beklemeden sonra süzgece işler. */
-function TextFilter(props: { label: string; value: string; onCommit(v: string): void; type?: string; width?: number }) {
+function TextFilter(props: { label: string; value: string; onCommit(v: string): void; type?: string; width?: number; error?: boolean }) {
   const [text, setText] = useState(props.value);
   const settled = useDebounced(text, 350);
   useEffect(() => setText(props.value), [props.value]);
@@ -147,7 +148,29 @@ function TextFilter(props: { label: string; value: string; onCommit(v: string): 
     // Yalnızca yazı durulunca çalışır.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled]);
-  return <TextField size="small" label={props.label} type={props.type} value={text} onChange={(e) => setText(e.target.value)} sx={{ width: props.width ?? 200 }} />;
+  return <TextField size="small" label={props.label} type={props.type} error={props.error} value={text} onChange={(e) => setText(e.target.value)} sx={{ width: props.width ?? 200 }} />;
+}
+
+/** Tek tutar tam eşleşir, ikincisi aralık yapar; adreste kuruş olarak durur. */
+function AmountFilter({ min, max, set }: { min: string; max: string; set: Setter }) {
+  const fromUrl = (): [string, string] => [min && amountText(min), max && max !== min ? amountText(max) : ''];
+  const [text, setText] = useState(fromUrl);
+  useEffect(() => {
+    // Yazılan metin ("25") adresteki tutarla aynıysa biçimlenmez, yazmak bölünmez.
+    const typed = amountRange(...text);
+    if ((typed.amountMin ?? '') !== min || (typed.amountMax ?? '') !== max) setText(fromUrl());
+    // Yalnız adres değişince çalışır.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [min, max]);
+  const commit = (next: [string, string]) => {
+    setText(next);
+    set({ amountMin: undefined, amountMax: undefined, ...amountRange(...next) });
+  };
+  const wrong = (value: string) => !!value && searchAmount(value) === null;
+  return <>
+    <TextFilter label={translate('Tutar')} value={text[0]} error={wrong(text[0])} onCommit={(low) => commit([low, text[1]])} width={130} />
+    <TextFilter label={translate('Üst tutar')} value={text[1]} error={wrong(text[1])} onCommit={(high) => commit([text[0], high])} width={130} />
+  </>;
 }
 
 function DaysPicker({ value, onChange, today }: { today?: string; value: string; onChange(v: string): void }) {
@@ -276,13 +299,15 @@ const CHIP_LABELS: Record<string, string> = {
   orderType: tx('Satış türü'), groupId: tx('Rapor grubu'), products: tx('Ürünler'), product: tx('Ürün'), optionGroups: tx('Seçim grupları'), minQty: tx('En az adet'), q: tx('Ara'),
   line: tx('Kalem türü'), state: tx('Fiş durumu'), platform: tx('Platform'), segment: tx('Kanal'), excludeStaff: tx('Çalışan satışları hariç'), deleted: tx('Silindi'),
   treated: tx('İkram'), discounted: tx('İndirim'), waste: tx('Atık'), unposted: tx('Masaya eklenmedi'), approved: tx('Onaylandı'), unknownKitchen: tx('Gönderim bilgisi yok'),
-  discountLabel: tx('İndirim'), usage: tx('Dönem kullanımı'),
+  discountLabel: tx('İndirim'), usage: tx('Dönem kullanımı'), amountMin: tx('Tutar'), amountMax: tx('Üst tutar'),
+  ...Object.fromEntries(SALE_MARKS.map((m) => [m.key, m.label])),
 };
+const amountText = (kurus: string) => (Number(kurus) / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const KEEP_ON_CLEAR = ['from', 'to', 'groupBy', 'dim', 'bucket', 'measure', 'limit', 'offset', 'weekly', 'days', 'day', 'day2', 'from2', 'to2', 'until', 'bos', 'sort'];
 const MULTI = ['staffs', 'devices', 'categories', 'products', 'methods', 'integrations', 'optionGroups'];
 
 export function ActiveFilters({ params, set, options, branches, businesses }: { businesses?: { id: string; name: string }[]; params: URLSearchParams; set: Setter; options?: ReportOptions; branches?: { id: string; name: string }[] }) {
-  const active = [...params.keys()].filter((k, i, all) => all.indexOf(k) === i && CHIP_LABELS[k] && !KEEP_ON_CLEAR.includes(k) && params.get(k));
+  const active = [...params.keys()].filter((k, i, all) => all.indexOf(k) === i && CHIP_LABELS[k] && !KEEP_ON_CLEAR.includes(k) && params.get(k) && !(k === 'amountMax' && params.get('amountMin')));
   if (!active.length) return null;
   const show = (k: string) => {
     const value = params.get(k) ?? '';
@@ -291,6 +316,8 @@ export function ActiveFilters({ params, set, options, branches, businesses }: { 
       if (k === 'staffs') return list.map((x) => options?.staff.find((o) => o.value === x)?.label ?? x).join(', ');
       return list.length > 2 ? translate('{length} seçili', { length: list.length }) : list.join(', ');
     }
+    if (k === 'amountMin') return [...new Set([value, params.get('amountMax') || value])].map(amountText).join(' – ');
+    if (k === 'amountMax') return amountText(value);
     if (k === 'staff') return options?.staff.find((o) => o.value === value)?.label ?? value;
     if (k === 'businessId') return businesses?.find((b) => b.id === value)?.name ?? translate('Seçili işletme');
     if (k === 'branchId') return branches?.find((b) => b.id === value)?.name ?? translate('Seçili şube');
@@ -302,10 +329,10 @@ export function ActiveFilters({ params, set, options, branches, businesses }: { 
   return (
     <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mt: 1.25 }} role="group" aria-label={translate('Etkin süzgeçler')}>
       {active.map((k) => (
-        <Chip key={k} size="small" color="primary" variant="outlined" label={`${translate(CHIP_LABELS[k])}: ${show(k)}`} onDelete={() => set({ [k]: undefined, ...(k === 'discountLabel' ? { discountGroup: undefined } : {}) })} />
+        <Chip key={k} size="small" color="primary" variant="outlined" label={`${translate(CHIP_LABELS[k])}: ${show(k)}`} onDelete={() => set({ [k]: undefined, ...(k === 'discountLabel' ? { discountGroup: undefined } : {}), ...(k === 'amountMin' ? { amountMax: undefined } : {}) })} />
       ))}
       {active.length > 0 && (
-        <Button size="small" onClick={() => set(Object.fromEntries([...active, 'discountGroup'].map((k) => [k, undefined])))}>
+        <Button size="small" onClick={() => set(Object.fromEntries([...active, 'discountGroup', 'amountMax'].map((k) => [k, undefined])))}>
           {translate('Tümünü temizle')}
         </Button>
       )}
@@ -437,6 +464,8 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
         {has('device') && <Pick label={translate('Cihaz')} value={v('device')} onChange={one('device')} all="Hepsi" options={text(options?.devices)} width={140} />}
         {has('table') && <Pick label={translate('Masa')} value={v('table')} onChange={one('table')} all={translate('Bütün masalar')} options={(options?.tables ?? []).map((t) => ({ value: t.value, label: t.label }))} />}
         {v('dim') !== 'payment' && has('minQty') && <TextFilter label={translate('En az adet')} type="number" value={v('minQty')} onCommit={one('minQty')} width={120} />}
+        {has('amount') && <AmountFilter min={v('amountMin')} max={v('amountMax')} set={set} />}
+        {has('marks') && SALE_MARKS.map((m) => <Fragment key={m.key}>{choice(m.key, translate(m.label), v(m.key) === 'yes', 'yes')}</Fragment>)}
         {has('q') && <Box data-tour="rapor-ara"><TextFilter label={translate('Ara')} value={v('q')} onCommit={one('q')} /></Box>}
       </Stack>
       {kindTabs && (
@@ -646,7 +675,7 @@ export function SalesReportPage() {
 
   const go = (link: ReportLink) => {
     const next = new URLSearchParams();
-    for (const k of ['from', 'to', 'businessId', 'branchId']) {
+    for (const k of ['from', 'to', 'businessId', 'branchId', ...SALE_SEARCH_PARAMS]) {
       const value = params.get(k);
       if (value) next.set(k, value);
     }
@@ -750,7 +779,7 @@ export function SalesReportPage() {
         </Tabs>
       )}
       {emptyDays && <Typography>{translate('Karşılaştırmak için gün seçin.')}</Typography>}
-      {slug === 'ledger' && <LedgerActions key={scope} qs={optionQs} disabled={!data} onMixedCurrency={onMixedCurrency}/>}
+      {slug === 'ledger' && <LedgerActions key={scope} qs={optionQs} sheetQs={qs} disabled={!data} onMixedCurrency={onMixedCurrency}/>}
       {slug === 'matrix' && (!params.get('bucket') || params.get('bucket') === 'day') && params.get('dim') !== 'payment' && <DaySheets key={scope} onMixedCurrency={onMixedCurrency} qs={qs} disabled={!data || data.rows.length === 0}/>}
       {slug === 'treats' && <Stack direction="row" sx={{ mb: 1 }}>
         <Button variant="contained">{translate('İkramlar')}</Button>
@@ -888,11 +917,11 @@ function useSheetDownload({ disabled, onMixedCurrency }: SheetProps) {
   return { download, error, busy: disabled || busy };
 }
 
-function LedgerActions(props: SheetProps) {
+function LedgerActions({ sheetQs, ...props }: SheetProps & { sheetQs: string }) {
   const { qs } = props;
   const { download, error, busy } = useSheetDownload(props);
   // Kalem listesinin kapsam hatası geçerli defteri ve diğer indirmeleri etkilemez.
-  const sheet = (slug: 'items' | 'ledger') => download(`/sales-reports/${slug}/export?format=xlsx&${qs}`, `${slug}.xlsx`, slug === 'ledger');
+  const sheet = (slug: 'items' | 'ledger') => download(`/sales-reports/${slug}/export?format=xlsx&${sheetQs}`, `${slug}.xlsx`, slug === 'ledger');
   return <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{ mb: 2 }} className="no-print">
     <Button component={RouterLink} to={`${REPORTS_PATH}/open-checks?${qs}`}>{translate('Açık adisyonlar')}</Button>
     <Button disabled={busy} onClick={() => sheet('ledger')}>{translate('Günlük rapor XLSX')}</Button>

@@ -111,8 +111,8 @@ export interface CatalogEntry {
 const GROUPS = { records: 'Kayıtlar', products: 'Ürün ve kategori', compare: 'Karşılaştırma', floor: 'Masa ve misafir', audit: 'Denetim', staff: 'Personel', options: 'Seçenek ve menü' };
 
 export const DEPTH_CATALOG: CatalogEntry[] = [
-  { slug: 'ledger', title: 'Gün defteri', group: GROUPS.records, description: 'Her iş gününün hesabı: ciro, KDV dökümü, indirim, ikram, iptal, silinen ve atık tutarları, ödeme tipleri. Güne tıklayınca o günün fişleri açılır.', filters: ['range'] },
-  { slug: 'ledger-day', title: 'Günün fişleri', group: GROUPS.records, description: 'Seçilen iş gününün bütün fişleri, KDV ve ödeme dökümü.', filters: ['day'], paged: true, hidden: true },
+  { slug: 'ledger', title: 'Gün defteri', group: GROUPS.records, description: 'Her iş gününün hesabı: ciro, KDV dökümü, indirim, ikram, iptal, silinen ve atık tutarları, ödeme tipleri. Güne tıklayınca o günün fişleri açılır.', filters: ['range', 'amount', 'marks'] },
+  { slug: 'ledger-day', title: 'Günün fişleri', group: GROUPS.records, description: 'Seçilen iş gününün bütün fişleri, KDV ve ödeme dökümü.', filters: ['day', 'amount', 'marks'], paged: true, hidden: true },
   { slug: 'items', title: 'Kalem dökümü', group: GROUPS.records, description: 'Satılan her kalem tek tek: fiş, masa, ürün, adet, tutar, indirim, ikram, garson.', filters: ['range', 'state', 'line', 'staff', 'category', 'products', 'group', 'channel', 'device', 'q'], paged: true },
   { slug: 'payments', title: 'Ödemeler', group: GROUPS.records, description: 'Alınan her ödeme banka künyesiyle: banka, yetki kodu, referans, terminal. Başarısız ve silinen ödemeler de görünür.', filters: ['range', 'method', 'payState', 'q'], paged: true },
   { slug: 'branches', title: 'Şube gelir raporu (ciro)', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, servis ücreti, zayi, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
@@ -162,6 +162,28 @@ const RECEIPT_AMOUNT = sql`(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.tot
 const REVENUE = sql`(s.total - s.non_revenue_total)`;
 const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
 const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
+/**
+ * Satışı bulma süzgeçleri (kasadaki önceki adisyonlarla aynı). İade ayrı bir fiştir:
+ * kasadaki iade kendi tutarına göre değil satışına göre gelir, böylece net tutar kasadakiyle aynı kalır.
+ */
+function findFilters(q: DepthQueryDto): Sql[] {
+  const ticket = (a: Sql, cond: Sql) => sql`EXISTS (SELECT 1 FROM pos_tickets t WHERE t.account_id=${a}.account_id AND t.branch_id=${a}.branch_id AND t.sale_id=${a}.id AND ${cond})`;
+  const between = (col: Sql) => sql`${col} BETWEEN ${q.amountMin ?? 0} AND ${q.amountMax ?? 2_147_483_647}`;
+  const conds: ((a: Sql) => Sql)[] = [];
+  if (q.amountMin !== undefined || q.amountMax !== undefined)
+    conds.push((a) => sql`(${between(sql`${a}.total`)} OR EXISTS (SELECT 1 FROM sale_payments fp WHERE fp.sale_id=${a}.id AND ${between(sql`fp.amount`)}))`);
+  if (q.split) conds.push((a) => ticket(a, sql`EXISTS (SELECT 1 FROM pos_ticket_payments tp WHERE tp.account_id=t.account_id AND tp.ticket_id=t.id AND tp.mode IN ('SPLIT','ITEMS') AND tp.status IN ('SUCCESS','PENDING_DEVICE_VOID'))`));
+  if (q.merged) conds.push((a) => ticket(a, sql`EXISTS (SELECT 1 FROM pos_tickets m WHERE m.account_id=t.account_id AND m.merged_into_id=t.id)`));
+  if (q.service) conds.push((a) => sql`${a}.service_charge <> 0`);
+  if (q.discount) conds.push((a) => sql`${a}.discount_total <> 0`);
+  if (q.refunded) conds.push((a) => sql`(${a}.type = 'RETURN' OR ${ticket(a, sql`t.refunded_total > 0`)})`);
+  if (!conds.length) return [];
+  const all = (a: Sql) => Prisma.join(conds.map((cond) => cond(a)), ' AND ');
+  const refund = sql`s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf WHERE rf.account_id=s.account_id AND rf.sale_id=s.id)`;
+  return [sql`((${all(sql`s`)} AND NOT (${refund})) OR (s.type = 'RETURN' AND EXISTS (SELECT 1 FROM pos_refunds rf
+    JOIN pos_tickets rt ON rt.account_id=rf.account_id AND rt.id=rf.ticket_id JOIN sales o ON o.account_id=rt.account_id AND o.id=rt.sale_id
+    WHERE rf.account_id=s.account_id AND rf.sale_id=s.id AND ${all(sql`o`)})))`];
+}
 const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELSE (${col}) END)`;
 const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
@@ -358,6 +380,7 @@ export class SalesDepthService {
     if (q.excludeStaff === 'yes') p.push(sql`NOT EXISTS (SELECT 1 FROM pos_tickets t
       JOIN pos_ticket_payments p ON p.account_id=t.account_id AND p.ticket_id=t.id
       WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id AND p.kind='STAFF_POINTS' AND p.status='SUCCESS')`);
+    p.push(...findFilters(q));
     if (q.channel) p.push(sql`s.channel_key = ${labelKeyOf(q.channel)}`);
     if (q.device) p.push(sql`s.device_key = ${labelKeyOf(q.device)}`);
     const devices = productKeys(q.devices).map(labelKeyOf);
