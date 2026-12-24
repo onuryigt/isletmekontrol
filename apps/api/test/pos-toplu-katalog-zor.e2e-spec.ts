@@ -158,23 +158,42 @@ describe('Toplu katalog işleri (zor)', () => {
     expect(await n()).toBe(50_000);
   });
 
+  it('on şubede yeni zam görmüş 5.000 ürünün ikinci zam ön izlemesi', async () => {
+    const ids = await many('Zam', 5_000);
+    const save = (price: number) => api(A).put('/pos/menu/items/bulk').send({ ...biz(), items: ids.map((id) => ({ id, price })) }).expect(200);
+    await timed('ilk zam', () => save(1_100), 50_000);
+    const seen = await timed('ikinci zam ön izlemesi', () => post('/pos/menu/items/bulk/preview', { items: ids.map((id) => ({ id, price: 1_200 })) }), 15_000);
+    expect(seen.updated).toBe(5_000);
+    expect(seen.recentIncreases).toHaveLength(5_000);
+    expect(new Set(seen.recentIncreases.map((r: any) => r.itemId)).size).toBe(5_000);
+  });
+
   it('yoğun şubede kasa menüsü çok satanlar yüzünden gecikmez', async () => {
-    const ids = await many('Satan', 300);
+    /** Günde `n / 30` satış, satış başına 4 kalem. */
+    const sales = async (branch: string, n: number) => {
+      const src = (await db.query(`INSERT INTO sales_sources (id, account_id, business_id, branch_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 'Yoğun', 'API', now()) RETURNING id`, [A.accountId, A.businessId, branch])).rows[0].id;
+      await db.query(
+        `INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, total, updated_at)
+         SELECT gen_random_uuid(), $1, $2, $3, $4, 'y' || n, now() - make_interval(days => 1 + n % 30), (now() AT TIME ZONE 'Europe/Istanbul')::date - (1 + n % 30), 'SALE', 1000, now() FROM generate_series(1, $5::int) n`,
+        [A.accountId, A.businessId, branch, src, n],
+      );
+      await db.query(
+        `INSERT INTO sale_items (id, account_id, sale_id, name, product_key, quantity, unit_price, total)
+         SELECT gen_random_uuid(), s.account_id, s.id, 'x', 'Satan:' || (1 + (substr(s.external_id, 2)::int * k) % 300), 1, 100, 100 FROM sales s CROSS JOIN generate_series(1, 4) k WHERE s.source_id = $1`,
+        [src],
+      );
+    };
+    // Veritabanı istatistiği yeni işletmeyi henüz görmedi: planlayıcı hesabı tek satır sanır.
+    await many('Eski', 5_000);
+    await sales(A.branchId, 2_000);
+    for (const t of ['sales', 'sale_items', 'pos_menu_items']) await db.query(`ANALYZE ${t}`);
+    A = await signup(app, 'Yeni Yoğun Market');
+    await api(A).put('/modules/POS').send({ enabled: true }).expect(200);
+    const ids = await many('Satan', 5_000);
     const [branch] = await branches('Yoğun', 1);
     const seller = await invite('Personel', [{ branchId: branch }], 'Yoğun Kasiyer');
     await api(A).put(`/pos/staff/${seller.membershipId}/pin`).send({ pin: '4817' }).expect(200);
-    const src = (await db.query(`INSERT INTO sales_sources (id, account_id, business_id, branch_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 'Yoğun', 'API', now()) RETURNING id`, [A.accountId, A.businessId, branch])).rows[0].id;
-    // 30 günde 45.000 satış (günde 1.500), satış başına 4 kalem.
-    await db.query(
-      `INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, total, updated_at)
-       SELECT gen_random_uuid(), $1, $2, $3, $4, 'y' || n, now() - make_interval(days => 1 + n % 30), (now() AT TIME ZONE 'Europe/Istanbul')::date - (1 + n % 30), 'SALE', 1000, now() FROM generate_series(1, 45000) n`,
-      [A.accountId, A.businessId, branch, src],
-    );
-    await db.query(
-      `INSERT INTO sale_items (id, account_id, sale_id, name, product_key, quantity, unit_price, total)
-       SELECT gen_random_uuid(), s.account_id, s.id, 'x', 'Satan:' || (1 + (substr(s.external_id, 2)::int * k) % 300), 1, 100, 100 FROM sales s CROSS JOIN generate_series(1, 4) k WHERE s.branch_id = $1`,
-      [branch],
-    );
+    await sales(branch, 45_000);
     const device = (await pairedTerminal(A, branch, 'Yoğun kasa')).deviceToken;
     const T = terminal(device, await login(device, seller.membershipId, '4817'));
     const body = await timed('kasa menüsü', () => T.get('/pos/menu/terminal').expect(200).then((r) => r.body), 12_000);
