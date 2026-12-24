@@ -44,20 +44,20 @@ def denetle(depo, yayin, surum):
             raise Yapilamadi(f'{ad} bu kopyada yok. Yayın dalını da indirin (actions/checkout: fetch-depth: 0).')
     if git(depo, 'rev-parse', '--is-shallow-repository')[1].strip() != 'false':
         raise Yapilamadi('git geçmişi sığ; ortak ata bulunamaz (actions/checkout: fetch-depth: 0).')
-    kod, ata, _ = git(depo, 'merge-base', yayin, surum)
-    if kod:
+    if git(depo, 'merge-base', yayin, surum)[0]:
         raise Yapilamadi(f'{yayin} ile {surum} arasında ortak geçmiş yok.')
     yayindaki = dosyalar(depo, yayin)
     if not yayindaki:
         raise Yapilamadi(f'{yayin} içinde {GECISLER} boş; yol değiştiyse bu denetim de güncellenmeli.')
-    buradaki, atadaki = dosyalar(depo, surum), dosyalar(depo, ata.strip())
+    buradaki = dosyalar(depo, surum)
     kusur, geride = [], []
     for yol, icerik in sorted(yayindaki.items()):
         if buradaki.get(yol) == icerik:
             continue
         if yol in buradaki:
             kusur.append(f'değiştirilmiş: {yol}')
-        elif yol in atadaki:
+        elif git(depo, 'log', '-1', '--full-history', '--format=%H', surum, '--', yol)[1].strip():
+            # Ortak ataya bakmak yetmez: tek kayda sıkıştırılan birleştirmede dosya orada yoktur.
             tasinan = [y for y, i in buradaki.items() if i == icerik and y not in yayindaki]
             kusur.append(f'adı değiştirilmiş: {yol} -> {tasinan[0]}' if tasinan else f'silinmiş: {yol}')
         else:

@@ -79,6 +79,20 @@ class YayinGecisleri(unittest.TestCase):
         self.kaydet()
         self.bekle(1, 'değiştirilmiş', '3_yayin')
 
+    def test_ortak_atadan_sonra_eklenip_silinen(self):
+        # Birleştirme tek kayda sıkıştırılınca geçiş ortak atada yoktur; dal onu yine de silmiştir.
+        self.yaz('3_yayin', 'SELECT 3;\n')
+        self.kaydet()
+        self.git('checkout', '-q', 'release/roofpos', yer=self.uzak)
+        self.kaydet(self.uzak)
+        self.yaz('3_yayin', 'SELECT 3;\n', self.uzak)
+        self.kaydet(self.uzak)
+        self.git('fetch', '-q')
+        self.bekle(0)
+        shutil.rmtree(os.path.join(self.depo, KOK, '3_yayin'))
+        self.kaydet()
+        self.bekle(1, f'silinmiş: {KOK}/3_yayin/migration.sql')
+
     def test_yayin_dali_yoksa_gecmez(self):
         self.git('update-ref', '-d', f'refs/remotes/{YAYIN}')
         self.bekle(2, '::error::', f'{YAYIN} bu kopyada yok')
