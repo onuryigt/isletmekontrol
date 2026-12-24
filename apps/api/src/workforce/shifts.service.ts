@@ -12,7 +12,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
 import { loadSlots } from './availability.service';
 import { DAY, parseRange } from './dates';
-import { blockingIssues, loadShiftIssues, PersonIssues, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
+import { blockingIssues, loadShiftIssues, PersonIssues, relaxWeekly, ShiftIssue, unconfirmedWarnings, warningIssues, weekNotLonger } from './shift-issues';
 import { parseShiftTimes } from './shift-rules';
 import { ShiftOrigin, shiftOrigins, writtenBy } from './shift-source';
 import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
@@ -48,12 +48,11 @@ const MAX_CANDIDATES = 200;
  * `SHIFT_WARNING`. Tek uyarı müsaitlikse 25. aşamadaki yanıt korunur
  * (`code: 'AVAILABILITY'`), eski istemciler aynı çalışır.
  */
-export function assertShiftAllowed(found: PersonIssues, confirm: { allowWarnings?: boolean; allowUnavailable?: boolean }, opts: { warnings?: boolean } = {}) {
+export function assertShiftAllowed(found: PersonIssues, confirm: { allowWarnings?: boolean; allowUnavailable?: boolean }) {
   const blocks = blockingIssues(found.issues);
   if (blocks.length) {
     throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: blocks[0].message, issues: found.issues });
   }
-  if (opts.warnings === false) return;
   const open = unconfirmedWarnings(found.issues, confirm);
   if (!open.length) return;
   if (open.length === 1 && open[0].kind === 'AVAILABILITY') {
@@ -148,9 +147,9 @@ export class ShiftsService {
       }
       // Aynı anda yazılan başka vardiya (sabit mesai, ikinci yönetici) görülmeden üst üste yazılmasın.
       await lockRow(tx, 'memberships', member.id);
-      const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch)).get(dto.membershipId)!;
-      assertShiftAllowed(found, dto);
       await assertStation(tx, branch.businessId, dto.stationId);
+      const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch, [], dto.stationId)).get(dto.membershipId)!;
+      assertShiftAllowed(found, dto);
       const availability = found.availability;
       const shift = await tx.shift.create({
         data: {
@@ -195,8 +194,9 @@ export class ShiftsService {
       if (!worksAt(await workplacesOf(tx, dto.membershipId, branches), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
+      await assertStation(tx, branch.businessId, dto.stationId);
       const except = dto.exceptShiftId ? [dto.exceptShiftId] : [];
-      const found = (await loadShiftIssues(tx, [{ membershipId: member.id, name: member.user.fullName }], start, end, branch, except)).get(member.id)!;
+      const found = (await loadShiftIssues(tx, [{ membershipId: member.id, name: member.user.fullName }], start, end, branch, except, dto.stationId)).get(member.id)!;
       const blocked = blockingIssues(found.issues).length > 0;
       const warnings = warningIssues(found.issues);
 
@@ -212,7 +212,7 @@ export class ShiftsService {
           .filter(({ wp }) => wp.branches.some((b) => b.id === branch.id))
           // Birimi olmayan (hesabın tamamında çalışan, ör. hesap sahibi) en sona.
           .map(({ m, wp }) => ({ membershipId: m.id, name: m.user.fullName, roleName: m.role.name, wide: wp.all }));
-        const all = await loadShiftIssues(tx, candidates, start, end, branch);
+        const all = await loadShiftIssues(tx, candidates, start, end, branch, [], dto.stationId);
         alternatives = candidates
           .map((c) => ({ c, f: all.get(c.membershipId)! }))
           .filter(({ f }) => !blockingIssues(f.issues).length)
@@ -256,13 +256,16 @@ export class ShiftsService {
       await lockRow(tx, 'memberships', membershipId);
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
       const member = await loadActiveMember(tx, membershipId).catch(() => null);
-      const found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id])).get(membershipId)!;
+      if (dto.stationId) await assertStation(tx, branch.businessId, dto.stationId);
+      const stationId = dto.stationId === undefined ? current.stationId : dto.stationId;
+      let found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id], stationId)).get(membershipId)!;
+      if (membershipId === current.membershipId && weekNotLonger(current, { startsAt: start, endsAt: end }, branchTimeZone(branch))) found = relaxWeekly(found);
       const availability = found.availability;
       const planChanged =
         membershipId !== current.membershipId || start.getTime() !== current.startsAt.getTime() || end.getTime() !== current.endsAt.getTime();
-      // Yalnız not değişiyorsa uyarılar yeniden sorulmaz; engeller her zaman denetlenir.
-      assertShiftAllowed(found, dto, { warnings: planChanged });
-      if (dto.stationId) await assertStation(tx, branch.businessId, dto.stationId);
+      // Yalnız not değişiyorsa uyarılar yeniden sorulmaz, yalnız istasyon değişiyorsa istasyon uyarısı sorulur; engeller her zaman denetlenir.
+      if (!planChanged) found = { ...found, issues: found.issues.filter((i) => i.severity === 'BLOCK' || (i.kind === 'STATION' && stationId !== current.stationId)) };
+      assertShiftAllowed(found, dto);
       const shift = await tx.shift.update({
         where: { id },
         data: { membershipId, startsAt: start, endsAt: end, note: dto.note === undefined ? undefined : dto.note || null, ...(dto.stationId !== undefined ? { stationId: dto.stationId } : {}) },
@@ -303,7 +306,7 @@ export class ShiftsService {
           exclude: access.membershipId,
         });
       }
-      return shiftView(shift, availability, planChanged ? warningIssues(found.issues) : undefined, (await shiftOrigins(tx, access, [shift])).get(shift.id));
+      return shiftView(shift, availability, planChanged || found.issues.length ? warningIssues(found.issues) : undefined, (await shiftOrigins(tx, access, [shift])).get(shift.id));
     });
   }
 

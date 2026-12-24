@@ -14,7 +14,9 @@ import { memberAccesses } from '../notifications/recipients';
 import { addDays, AvailabilityCheck, checkAvailability, formatClock, localParts } from './availability';
 import { loadSlots, needsConfirmation } from './availability.service';
 import { DAY, parseDay } from './dates';
+import { businessLimitsOf, loadEffectiveLimits } from './planning-limits';
 import { DraftWriteRow, writeShiftDrafts } from './shift-drafts.service';
+import { hoursText, plannedWeekMinutes, weekOf } from './shift-issues';
 import { ApplyShiftTemplateDto, CopyShiftWeekDto, CreateShiftTemplateDto, ShiftTemplateFromHistoryDto, ShiftTemplateFromWeekDto, ShiftTemplateQueryDto, UpdateShiftTemplateDto } from './dto';
 import {
   expandTemplate,
@@ -795,6 +797,9 @@ export class ShiftTemplatesService {
         })
       : [];
     const slots = await loadSlots(tx, people, addDays(dto.weekStart, -1), addDays(dto.weekStart, 8));
+    // Haftalık sınır engel kipindeyse sınırı aşan satır kişiye yazılmaz.
+    const business = await businessLimitsOf(tx, branch.businessId);
+    const limits = business.rules.weeklyMode === 'BLOCK' ? await loadEffectiveLimits(tx, people, business) : null;
     const openPool = existingOpen.map((o) => ({ ref: o, used: false }));
     const takenByPlan: { membershipId: string; startsAt: Date; endsAt: Date }[] = [];
 
@@ -825,6 +830,14 @@ export class ShiftTemplatesService {
           const onLeave = leaves.some((l) => l.membershipId === p.membershipId && day(l.startDate)! <= lastDay && day(l.endDate)! >= firstDay);
           if (overlap) reason = `${who}: aynı saatlerde başka bir vardiyası var; açık vardiya olarak yayınlanır.`;
           else if (onLeave) reason = `${who} o tarihte onaylı izinde; açık vardiya olarak yayınlanır.`;
+          else {
+            const max = limits?.get(p.membershipId)?.weeklyMaxMinutes.value ?? null;
+            const mine = [...busy, ...takenByPlan].filter((s) => s.membershipId === p.membershipId);
+            const total = max === null ? 0 : plannedWeekMinutes([...mine, p], weekOf(p.startsAt, tz), tz);
+            if (max !== null && total > max) {
+              reason = tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; haftada en fazla {sinir} yazılabilir. Açık vardiya olarak yayınlanır.', { ad: who, plan: hoursText(total), sinir: hoursText(max) });
+            }
+          }
         }
         if (!reason) {
           const availability = checkAvailability(slots.get(p.membershipId) ?? [], p.startsAt, p.endsAt, tz, who);

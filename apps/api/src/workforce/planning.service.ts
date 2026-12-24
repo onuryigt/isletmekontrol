@@ -25,7 +25,7 @@ import {
   UpdateStaffingRuleDto,
   UpdateStationDto,
 } from './phase41.dto';
-import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleWindow, staffingLabel } from './planning-rules';
+import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleValues, ruleWindow, staffingLabel } from './planning-rules';
 import { branchTimeZone, loadBranch } from './workplace';
 import { escapeLike } from '../db/tr-search';
 
@@ -351,10 +351,7 @@ export class PlanningService {
     return this.db.run(access, async (tx) => {
       await this.loadBusiness(tx, businessId);
       const row = await tx.planningRule.findUnique({ where: { businessId } });
-      const values = row
-        ? { minRestHours: row.minRestHours, restMode: row.restMode, maxConsecutiveDays: row.maxConsecutiveDays, consecutiveMode: row.consecutiveMode }
-        : DEFAULT_PLANNING_RULES;
-      return { businessId, saved: !!row, canManage: access.coversBusiness('BUSINESS_UPDATE', businessId), defaults: DEFAULT_PLANNING_RULES, ...values };
+      return { businessId, saved: !!row, canManage: access.coversBusiness('BUSINESS_UPDATE', businessId), defaults: DEFAULT_PLANNING_RULES, ...ruleValues(row) };
     });
   }
 
@@ -363,11 +360,12 @@ export class PlanningService {
       await this.loadBusiness(tx, dto.businessId);
       if (!access.coversBusiness('BUSINESS_UPDATE', dto.businessId)) throw new ForbiddenException('Bu işletmenin planlama kurallarını düzenleme yetkiniz yok.');
       const before = await tx.planningRule.findUnique({ where: { businessId: dto.businessId } });
-      const data = { minRestHours: dto.minRestHours, restMode: dto.restMode, maxConsecutiveDays: dto.maxConsecutiveDays ?? null, consecutiveMode: dto.consecutiveMode, updatedById: access.userId };
+      // Haftalık kipi bilmeyen ekran alanı göndermez; kayıtlı kip korunur.
+      const weeklyMode = dto.weeklyMode ?? ruleValues(before).weeklyMode;
+      const data = { minRestHours: dto.minRestHours, restMode: dto.restMode, maxConsecutiveDays: dto.maxConsecutiveDays ?? null, consecutiveMode: dto.consecutiveMode, weeklyMode, updatedById: access.userId };
       const row = await tx.planningRule.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
-      const pick = (r: typeof row | null) => (r ? { minRestHours: r.minRestHours, restMode: r.restMode, maxConsecutiveDays: r.maxConsecutiveDays, consecutiveMode: r.consecutiveMode } : DEFAULT_PLANNING_RULES);
-      await audit(tx, access, { action: 'planning_rule.updated', entityType: 'PLANNING_RULE', entityId: row.id, meta: { businessId: dto.businessId, before: pick(before), after: pick(row) } });
-      return { businessId: dto.businessId, saved: true, canManage: true, defaults: DEFAULT_PLANNING_RULES, ...pick(row) };
+      await audit(tx, access, { action: 'planning_rule.updated', entityType: 'PLANNING_RULE', entityId: row.id, meta: { businessId: dto.businessId, before: ruleValues(before), after: ruleValues(row) } });
+      return { businessId: dto.businessId, saved: true, canManage: true, defaults: DEFAULT_PLANNING_RULES, ...ruleValues(row) };
     });
   }
 }

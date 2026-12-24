@@ -200,7 +200,7 @@ export class ShiftSuggestService {
           const st = await tx.station.findFirst({ where: { id: item.stationId, businessId: branch.businessId }, select: { id: true } });
           if (!st) throw new BadRequestException('Önerideki istasyon bulunamadı.');
         }
-        const issues = (await loadShiftIssues(tx, [{ membershipId: item.membershipId, name }], startsAt, endsAt, branch)).get(item.membershipId)!.issues;
+        const issues = (await loadShiftIssues(tx, [{ membershipId: item.membershipId, name }], startsAt, endsAt, branch, [], item.stationId)).get(item.membershipId)!.issues;
         const blocks = blockingIssues(issues);
         if (blocks.length) {
           throw new ConflictException({ statusCode: 409, code: 'SUGGESTION_CONFLICT', message: tmsg('Öneri uygulanamadı: {neden} Önizlemeyi yenileyin.', { neden: blocks[0].message }), issues: blocks });

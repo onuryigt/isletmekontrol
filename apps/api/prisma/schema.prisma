@@ -4859,6 +4859,8 @@ model PlanningRule {
   /// Üst üste en fazla çalışma günü; boşsa denetlenmez.
   maxConsecutiveDays Int?             @map("max_consecutive_days")
   consecutiveMode    PlanningRuleMode @default(WARN) @map("consecutive_mode")
+  /// Haftalık çalışma sınırı aşılınca: uyar ya da vardiyayı yazdırma.
+  weeklyMode         PlanningRuleMode @default(WARN) @map("weekly_mode")
   updatedById        String?          @map("updated_by_id") @db.Uuid
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")

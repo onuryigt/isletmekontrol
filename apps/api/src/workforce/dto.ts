@@ -58,6 +58,8 @@ export class CheckShiftDto {
   @IsISO8601() endsAt: string;
   /** Düzenlenen vardiya: kendisiyle çakışma sayılmaz. */
   @IsOptional() @IsUUID() exceptShiftId?: string;
+  /** Verilirse kişinin istasyon sınırı da denetlenir. */
+  @IsOptional() @IsUUID() stationId?: string | null;
 }
 
 export class UpdateShiftDto {

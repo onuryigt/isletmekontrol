@@ -110,14 +110,14 @@ export class ShiftDraftsService {
   }
 
   /** Kişi şubede çalışmalı, mesaisi açık olmalı; taslaklar kendi aralarında çakışmamalı; engel (Engelle kuralı) varsa yazılmaz. */
-  private async assertWritable(tx: Tx, branch: Branch, membershipId: string, start: Date, end: Date, exceptDraftId?: string) {
+  private async assertWritable(tx: Tx, branch: Branch, membershipId: string, start: Date, end: Date, stationId: string | null | undefined, exceptDraftId?: string) {
     const member = await loadShiftMember(tx, membershipId);
     if (!worksAt(await workplacesOf(tx, membershipId), branch.id)) throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
     const clash = await tx.shiftDraft.findFirst({
       where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptDraftId ? { id: { not: exceptDraftId } } : {}) },
     });
     if (clash) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: tmsg('{ad} için bu saatlerde başka bir taslak var.', { ad: member.user.fullName }) });
-    const found = (await loadShiftIssues(tx, [{ membershipId, name: member.user.fullName }], start, end, branch)).get(membershipId)!;
+    const found = (await loadShiftIssues(tx, [{ membershipId, name: member.user.fullName }], start, end, branch, [], stationId)).get(membershipId)!;
     const blocks = blockingIssues(found.issues);
     if (blocks.length) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: blocks[0].message, issues: found.issues });
     return warningIssues(found.issues);
@@ -158,7 +158,7 @@ export class ShiftDraftsService {
           out.push({ ...view(d), issues: [] });
           continue;
         }
-        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch)).get(d.membershipId)!;
+        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch, [], d.stationId)).get(d.membershipId)!;
         out.push({ ...view(d), issues: found.issues.map((x) => ({ kind: x.kind, severity: x.severity, message: x.message })) });
       }
       return out;
@@ -170,8 +170,8 @@ export class ShiftDraftsService {
     return this.db.run(access, async (tx) => {
       const branch = await this.branch(tx, access, dto.branchId);
       const membershipId = dto.membershipId ?? null;
-      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end) : [];
       await this.assertStation(tx, branch, dto.stationId);
+      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end, dto.stationId) : [];
       const d = await tx.shiftDraft.create({
         data: {
           accountId: access.accountId,
@@ -195,8 +195,9 @@ export class ShiftDraftsService {
       // null: kişiyi kaldırır (atanmamış taslak); undefined: kişi aynı kalır.
       const membershipId = dto.membershipId === undefined ? current.membershipId : dto.membershipId;
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
-      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end, id) : [];
       if (dto.stationId) await this.assertStation(tx, branch, dto.stationId);
+      const stationId = dto.stationId === undefined ? current.stationId : dto.stationId;
+      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end, stationId, id) : [];
       const d = await tx.shiftDraft.update({
         where: { id },
         data: {
@@ -286,7 +287,7 @@ export class ShiftDraftsService {
           continue;
         }
         // Daha önce onaylanan taslaklar da artık vardiya: aralarındaki çakışma burada yakalanır.
-        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch)).get(d.membershipId)!;
+        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch, [], d.stationId)).get(d.membershipId)!;
         const blocks = blockingIssues(found.issues);
         if (blocks.length) {
           skip(blocks[0].message);
@@ -492,7 +493,7 @@ export async function writeShiftDrafts(
       skip('Bu saatlerde taslağı var.');
       continue;
     }
-    const found = (await loadShiftIssues(tx, [{ membershipId: membershipId, name: person.name }], r.startsAt, r.endsAt, branch)).get(membershipId)!;
+    const found = (await loadShiftIssues(tx, [{ membershipId: membershipId, name: person.name }], r.startsAt, r.endsAt, branch, [], r.stationId)).get(membershipId)!;
     const blocks = blockingIssues(found.issues);
     if (blocks.length) {
       skip(blocks[0].message);

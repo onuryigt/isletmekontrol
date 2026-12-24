@@ -13,6 +13,7 @@ import { membersCoveringBranch } from '../notifications/recipients';
 import { DAY } from './dates';
 import { CreateShiftRequestDto, DecideShiftRequestDto, ShiftRequestQueryDto } from './dto';
 import { expiryConfig, expiryOf, expiryReasonText, isExpired } from './shift-request-expiry';
+import { IssueBranch, weeklyBlock } from './shift-issues';
 import { assertNoShiftConflict, parseShiftTimes } from './shift-rules';
 import { activeBranches, branchTimeZone, expandUnits, loadActiveMember, loadShiftMember, visibility, workplacesOf, worksAt } from './workplace';
 
@@ -503,12 +504,19 @@ export class ShiftRequestsService {
     return lockRows(tx, 'memberships', [r.requesterId, r.targetMembershipId].filter((x): x is string => !!x));
   }
 
+  /** İşletme haftalık sınırı engel kipine aldıysa onay da o sınırı aşamaz. */
+  private async assertWeekFits(tx: Tx, person: { membershipId: string; name: string }, times: { startsAt: Date; endsAt: Date }, branch: IssueBranch, except: string[], instead?: { startsAt: Date; endsAt: Date }) {
+    const reason = await weeklyBlock(tx, person, times, branch, except, instead);
+    if (reason) throw new ConflictException(reason);
+  }
+
   private async assertApplicable(tx: Tx, r: RequestRow) {
     this.assertStillValid(r);
     const tz = branchTimeZone(r.branch);
     const requesterName = r.requester.user.fullName;
     if (r.type === 'CHANGE') {
       await assertNoShiftConflict(tx, r.requesterId, r.requestedStartsAt!, r.requestedEndsAt!, tz, [r.shiftId], requesterName);
+      await this.assertWeekFits(tx, { membershipId: r.requesterId, name: requesterName }, { startsAt: r.requestedStartsAt!, endsAt: r.requestedEndsAt! }, r.branch, [r.shiftId], r.shift);
       return;
     }
     const targetId = r.targetMembershipId!;
@@ -532,9 +540,11 @@ export class ShiftRequestsService {
     }
     const except = [r.shiftId, ...(r.targetShiftId ? [r.targetShiftId] : [])];
     await assertNoShiftConflict(tx, targetId, r.shift.startsAt, r.shift.endsAt, tz, except, targetName);
+    await this.assertWeekFits(tx, { membershipId: targetId, name: targetName }, r.shift, r.branch, except, r.targetShift ?? undefined);
     if (r.type === 'SWAP') {
       const otherTz = r.targetBranch ? branchTimeZone(r.targetBranch) : tz;
       await assertNoShiftConflict(tx, r.requesterId, r.targetShift!.startsAt, r.targetShift!.endsAt, otherTz, except, requesterName);
+      await this.assertWeekFits(tx, { membershipId: r.requesterId, name: requesterName }, r.targetShift!, r.targetBranch ?? r.branch, except, r.shift);
     }
   }
 
