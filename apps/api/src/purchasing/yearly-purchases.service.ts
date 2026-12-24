@@ -15,6 +15,7 @@ import { CsvColumn } from '../reports/csv';
 import { MixedCurrencyException } from '../sales/currency';
 import { nameKey } from '../stock/stock';
 import { requireAny, stockReportDay, visibleBranches } from '../stock/stock-common';
+import { loadGroups, rollUp, withDescendants } from '../stock/stock-category-tree';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { PRICE_READERS } from './purchasing.service';
 import { YearlyPurchasesQueryDto } from './supplier-prices.dto';
@@ -63,6 +64,8 @@ export class YearlyPurchasesService {
       const key = `${p.businessId}|${nameKey(p.name)}`;
       if (!partyByName.has(key)) partyByName.set(key, p.id);
     }
+    const tree = await loadGroups(tx, businessIds);
+    const categoryIds = q.categoryId ? withDescendants(tree, [q.categoryId]) : null;
     const cells = branches.length
       ? await tx.$queryRaw<Cell[]>(Prisma.sql`
           SELECT EXTRACT(MONTH FROM e.entry_date)::int AS month, e.business_id, e.supplier_id, e.supplier_name, p.category_id,
@@ -72,10 +75,10 @@ export class YearlyPurchasesService {
           JOIN stock_products p ON p.id = l.product_id
           WHERE e.status = 'ACTIVE' AND e.branch_id = ANY(${branches.map((b) => b.id)}::uuid[])
             AND e.entry_date >= ${`${year}-01-01`}::date AND e.entry_date <= ${`${year}-12-31`}::date
-            ${q.categoryId ? Prisma.sql`AND p.category_id = ${q.categoryId}::uuid` : Prisma.empty}
+            ${categoryIds ? Prisma.sql`AND p.category_id = ANY(${categoryIds}::uuid[])` : Prisma.empty}
           GROUP BY 1, 2, 3, 4, 5`)
       : [];
-    const categories = new Map((cells.length ? await tx.stockCategory.findMany({ where: { id: { in: [...new Set(cells.map((c) => c.category_id))] } }, select: { id: true, name: true } }) : []).map((c) => [c.id, c.name]));
+    const categories = new Map(tree.map((c) => [c.id, c.name]));
     const months = Array.from({ length: 12 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, amount: 0, unpricedCount: 0 }));
     const suppliers = new Map<string, Group>();
     const groups = new Map<string, Group>();
@@ -104,6 +107,12 @@ export class YearlyPurchasesService {
       /** `id` boşsa cari kartı olmayan giriş; `name` da boşsa tedarikçisi yazılmamış. */
       suppliers: sorted(suppliers),
       categories: sorted(groups),
+      /** Kademeli toplam: üst grup altındakileri kapsar (`categories` satırları yalnız kendi ürünleridir). */
+      categoryTotals: rollUp(tree, [...groups.values()], (g) => g.id!, () => ({ months: Array<number>(12).fill(0), total: 0, unpricedCount: 0 }), (sum, g) => {
+        g.months.forEach((v, i) => { sum.months[i] += v; });
+        sum.total += g.total;
+        sum.unpricedCount += g.unpricedCount;
+      }),
       total: { amount: months.reduce((s, m) => s + m.amount, 0), unpricedCount: months.reduce((s, m) => s + m.unpricedCount, 0) },
     };
   }

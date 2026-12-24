@@ -37,6 +37,12 @@ describe('xlsx yazıcı', () => {
     expect(xmlEscape('a<b>&"c"\u0001')).toBe('a&lt;b&gt;&amp;&quot;c&quot;');
   });
 
+  it('hücre Excel sınırını aşmaz: uzun metin kısalır, sınırdaki metin aynen kalır', () => {
+    const text = (n: number) => /<t xml:space="preserve">([^<]*)</.exec(unzip(buildXlsx([{ name: 'A', rows: [['x'.repeat(n)]] }])).get('xl/worksheets/sheet1.xml')!)![1];
+    expect(text(32_767)).toBe('x'.repeat(32_767));
+    expect(text(32_768)).toBe(`${'x'.repeat(32_766)}…`);
+  });
+
   it('ZIP girdi sayısı ve merkez dizin', () => {
     const z = zipStored([
       { name: 'a.txt', data: Buffer.from('merhaba') },

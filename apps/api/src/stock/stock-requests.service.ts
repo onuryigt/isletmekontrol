@@ -19,6 +19,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
+import { BARCODE_ORDER } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
@@ -137,7 +138,7 @@ export class StockRequestsService {
       const order = q.warehouseId ? await orderCalendar(tx, w, (await coveredWarehouse(tx, access, q.warehouseId, REQUESTERS)).branch) : null;
       const products = await tx.stockProduct.findMany({
         where: { businessId: w.businessId, requestable: true, archivedAt: null },
-        select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, requestPackQuantity: true, category: { select: { name: true } }, barcodes: { select: { barcode: true } } },
+        select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, requestPackQuantity: true, category: { select: { name: true } }, barcodes: { select: { barcode: true }, orderBy: BARCODE_ORDER } },
         orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
         take: 2000,
       });

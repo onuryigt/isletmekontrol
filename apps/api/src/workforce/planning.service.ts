@@ -9,12 +9,14 @@
  */
 import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { zonedInstant } from '../common/clock';
 import { dayStartIn } from '../reports/period';
-import { addDays, isoWeekday } from './availability';
+import { addDays, isoWeekday, localParts } from './availability';
 import { parseDay } from './dates';
 import {
   CreateQuickShiftDto,
@@ -25,9 +27,14 @@ import {
   UpdateStaffingRuleDto,
   UpdateStationDto,
 } from './phase41.dto';
-import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleWindow, staffingLabel } from './planning-rules';
-import { branchTimeZone, loadBranch } from './workplace';
+import { clockOf, DEFAULT_PLANNING_RULES, headcountIn, MODE_LABEL, ruleValues, ruleWindow, staffingLabel } from './planning-rules';
+import { branchTimeZone, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
+
+/** Hazır vardiya önerisi: bakılan hafta, sayılacak en az tekrar ve önerilen en çok saat aralığı. */
+const SUGGEST_WEEKS = 8;
+const SUGGEST_MIN_COUNT = 2;
+const SUGGEST_MAX_ITEMS = 5;
 
 type StationRow = { id: string; businessId: string; name: string; color: string | null; sortOrder: number; archivedAt: Date | null };
 type QuickShiftRow = { id: string; businessId: string; name: string; startMinute: number; endMinute: number; stationId: string | null; sortOrder: number; archivedAt: Date | null };
@@ -181,6 +188,57 @@ export class PlanningService {
       const rows = await tx.quickShift.findMany({ where: { businessId, archivedAt: archived ? { not: null } : null }, orderBy: [{ sortOrder: 'asc' }, { startMinute: 'asc' }, { name: 'asc' }] });
       const names = await this.stationNames(tx, businessId);
       return rows.map((r) => quickShiftView(r, names));
+    });
+  }
+
+  /**
+   * Son 8 haftada en sık yazılmış saat aralıkları; tanımlı hazır vardiyayla
+   * aynı saatte olanlar çıkarılır. Yalnız kişinin vardiyasını planladığı
+   * şubelerin vardiyaları sayılır; saatler şubenin yerel saatidir.
+   */
+  async quickShiftSuggestions(access: Access, businessId: string, now = new Date()) {
+    const empty = { businessId, weeks: SUGGEST_WEEKS, since: null as string | null, items: [] };
+    if (!this.canSee(access, businessId)) return empty;
+    return this.db.run(access, async (tx) => {
+      const business = await tx.business.findUnique({ where: { id: businessId }, select: { timezone: true } });
+      const vis = await visibility(tx, access, 'SHIFT_MANAGE');
+      if (!business || vis.kind !== 'branches') return empty;
+      const since = addDays(localParts(now, business.timezone).day, -7 * SUGGEST_WEEKS);
+      const inScope = vis.branchIds === 'ALL' ? Prisma.empty : Prisma.sql`AND b.id = ANY(${vis.branchIds}::uuid[])`;
+      const rows = await tx.$queryRaw<{ start_minute: number; end_minute: number; count: number }[]>`
+        SELECT start_minute, end_minute, count(*)::int AS count FROM (
+          SELECT (extract(hour FROM l.s) * 60 + extract(minute FROM l.s))::int AS start_minute,
+                 (extract(hour FROM l.e) * 60 + extract(minute FROM l.e))::int AS end_minute
+          FROM shifts x
+          JOIN branches b ON b.id = x.branch_id
+          CROSS JOIN LATERAL (SELECT
+            x.starts_at AT TIME ZONE 'UTC' AT TIME ZONE COALESCE(b.timezone, ${business.timezone}) AS s,
+            x.ends_at AT TIME ZONE 'UTC' AT TIME ZONE COALESCE(b.timezone, ${business.timezone}) AS e) l
+          WHERE x.account_id = ${access.accountId}::uuid AND b.business_id = ${businessId}::uuid ${inScope}
+            AND x.starts_at >= (${zonedInstant(since, 0, business.timezone).toISOString()}::timestamptz AT TIME ZONE 'UTC') AND x.starts_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        ) t
+        WHERE start_minute <> end_minute AND NOT EXISTS (
+          SELECT 1 FROM quick_shifts q
+          WHERE q.account_id = ${access.accountId}::uuid AND q.business_id = ${businessId}::uuid AND q.archived_at IS NULL
+            AND q.start_minute = t.start_minute AND q.end_minute = t.end_minute)
+        GROUP BY start_minute, end_minute
+        HAVING count(*) >= ${SUGGEST_MIN_COUNT}
+        ORDER BY count(*) DESC, start_minute, end_minute
+        LIMIT ${SUGGEST_MAX_ITEMS}`;
+      return {
+        ...empty,
+        since,
+        items: rows.map((r) => ({
+          startMinute: r.start_minute,
+          endMinute: r.end_minute,
+          start: clockOf(r.start_minute),
+          end: clockOf(r.end_minute),
+          overnight: r.end_minute < r.start_minute,
+          durationMinutes: (r.end_minute - r.start_minute + 1440) % 1440,
+          /** Son 8 haftada bu saatlerde kaç vardiya yazıldı. */
+          count: r.count,
+        })),
+      };
     });
   }
 
@@ -351,10 +409,7 @@ export class PlanningService {
     return this.db.run(access, async (tx) => {
       await this.loadBusiness(tx, businessId);
       const row = await tx.planningRule.findUnique({ where: { businessId } });
-      const values = row
-        ? { minRestHours: row.minRestHours, restMode: row.restMode, maxConsecutiveDays: row.maxConsecutiveDays, consecutiveMode: row.consecutiveMode }
-        : DEFAULT_PLANNING_RULES;
-      return { businessId, saved: !!row, canManage: access.coversBusiness('BUSINESS_UPDATE', businessId), defaults: DEFAULT_PLANNING_RULES, ...values };
+      return { businessId, saved: !!row, canManage: access.coversBusiness('BUSINESS_UPDATE', businessId), defaults: DEFAULT_PLANNING_RULES, ...ruleValues(row) };
     });
   }
 
@@ -363,11 +418,12 @@ export class PlanningService {
       await this.loadBusiness(tx, dto.businessId);
       if (!access.coversBusiness('BUSINESS_UPDATE', dto.businessId)) throw new ForbiddenException('Bu işletmenin planlama kurallarını düzenleme yetkiniz yok.');
       const before = await tx.planningRule.findUnique({ where: { businessId: dto.businessId } });
-      const data = { minRestHours: dto.minRestHours, restMode: dto.restMode, maxConsecutiveDays: dto.maxConsecutiveDays ?? null, consecutiveMode: dto.consecutiveMode, updatedById: access.userId };
+      // Haftalık kipi bilmeyen ekran alanı göndermez; kayıtlı kip korunur.
+      const weeklyMode = dto.weeklyMode ?? ruleValues(before).weeklyMode;
+      const data = { minRestHours: dto.minRestHours, restMode: dto.restMode, maxConsecutiveDays: dto.maxConsecutiveDays ?? null, consecutiveMode: dto.consecutiveMode, weeklyMode, updatedById: access.userId };
       const row = await tx.planningRule.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
-      const pick = (r: typeof row | null) => (r ? { minRestHours: r.minRestHours, restMode: r.restMode, maxConsecutiveDays: r.maxConsecutiveDays, consecutiveMode: r.consecutiveMode } : DEFAULT_PLANNING_RULES);
-      await audit(tx, access, { action: 'planning_rule.updated', entityType: 'PLANNING_RULE', entityId: row.id, meta: { businessId: dto.businessId, before: pick(before), after: pick(row) } });
-      return { businessId: dto.businessId, saved: true, canManage: true, defaults: DEFAULT_PLANNING_RULES, ...pick(row) };
+      await audit(tx, access, { action: 'planning_rule.updated', entityType: 'PLANNING_RULE', entityId: row.id, meta: { businessId: dto.businessId, before: ruleValues(before), after: ruleValues(row) } });
+      return { businessId: dto.businessId, saved: true, canManage: true, defaults: DEFAULT_PLANNING_RULES, ...ruleValues(row) };
     });
   }
 }

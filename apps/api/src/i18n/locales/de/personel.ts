@@ -905,6 +905,8 @@ const sozluk: Record<string, string> = {
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Eine feste Schicht muss eine Schicht oder eine Aufgabe erzeugen: Schicht einschalten oder Aufgabennamen eingeben.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Pro Person sind höchstens {adet} feste Schichtzeilen möglich.",
   "{adet} yeni görev": "{adet} neue Aufgaben",
+  "{ad} izinli ama vardiyası duruyor": "{ad} ist im Urlaub, hat aber noch eine Schicht",
+  "Vardiyayı kaldırın ya da başkasına verin.": "Entfernen Sie die Schicht oder geben Sie sie jemand anderem.",
 };
 
 export default sozluk;

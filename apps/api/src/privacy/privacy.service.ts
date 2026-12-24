@@ -418,6 +418,7 @@ export class PrivacyService {
       const timesheetSettings = await tx.timesheetSettings.findMany({ orderBy: { createdAt: 'asc' } });
       // 41. aşama: mola kuralları, günlük mola hakları, giriş-çıkış kuralları.
       const breakEntitlementRules = await tx.breakEntitlementRule.findMany({ orderBy: { createdAt: 'asc' } });
+      const departments = await tx.department.findMany({ orderBy: { createdAt: 'asc' } });
       const stations = await tx.station.findMany({ orderBy: { createdAt: 'asc' } });
       const quickShifts = await tx.quickShift.findMany({ orderBy: { createdAt: 'asc' } });
       const staffingRules = await tx.staffingRule.findMany({ orderBy: { createdAt: 'asc' } });
@@ -526,6 +527,7 @@ export class PrivacyService {
         breakTypes,
         attendanceBreaks,
         breakEntitlementRules,
+        departments,
         stations,
         quickShifts,
         staffingRules,

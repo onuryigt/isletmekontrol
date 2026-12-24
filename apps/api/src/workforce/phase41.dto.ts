@@ -162,6 +162,8 @@ export class CodeEntryDto extends PositionDto {
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['auto', 'in', 'out']) action?: 'auto' | 'in' | 'out';
   @IsOptional() @IsUUID() breakTypeId?: string;
+  /** Çalışılan bölüm; verilmezse kayıt bölümsüz açılır. */
+  @IsOptional() @IsUUID() departmentId?: string;
 }
 
 // ---- 41. aşama: gün içi (operasyonel) talepler ve birleşik onay kutusu ----
@@ -327,6 +329,8 @@ export class UpdatePlanningRulesDto {
   /** Verilmezse ya da null ise ardışık gün denetimi kapalıdır. */
   @IsOptional() @IsInt() @Min(1) @Max(13) maxConsecutiveDays?: number | null;
   @IsIn(PLANNING_MODES) consecutiveMode: (typeof PLANNING_MODES)[number];
+  /** Haftalık sınır aşılınca uyar ya da engelle; verilmezse kayıtlı kip kalır. */
+  @IsOptional() @IsIn(PLANNING_MODES) weeklyMode?: (typeof PLANNING_MODES)[number];
 }
 
 export class StaffingGapsQueryDto {

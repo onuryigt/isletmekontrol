@@ -155,8 +155,8 @@ describe('Kasada sadakat denetimi', () => {
     expect(top.map((m) => m.visits)).toEqual([...top.map((m) => m.visits)].sort((x, y) => y - x));
   });
 
-  it('kartları, adisyonları ve hareketleri gerçek XLSX olarak verir', async () => {
-    for (const view of ['cards', 'tickets', 'history']) {
+  it('kartları, adisyonları, hareketleri ve ürünleri gerçek XLSX olarak verir', async () => {
+    for (const view of ['cards', 'tickets', 'history', 'products']) {
       const res = await api(a).get(root + '/records/export').query({ businessId: a.businessId, view, format: 'xlsx' })
         .buffer(true).parse((r, cb) => { const parts: Buffer[] = []; r.on('data', (c: Buffer) => parts.push(c)); r.on('end', () => cb(null, Buffer.concat(parts))); }).expect(200);
       expect(res.headers['content-type']).toContain('spreadsheetml');
@@ -164,7 +164,6 @@ describe('Kasada sadakat denetimi', () => {
     }
     const history = (await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'history' }).expect(200)).text;
     expect(history.split('\n')[0]).toContain('Tür');
-    await api(a).get(root + '/records/export').query({ businessId: a.businessId, view: 'products' }).expect(400);
   });
 
   it('kurulumu sunucuda sıfırlar: program kapanır, kurallar silinir, üyeler kalır', async () => {

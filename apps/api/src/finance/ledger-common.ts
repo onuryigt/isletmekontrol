@@ -7,6 +7,7 @@ import { LedgerTagOwner, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
+import { ID_FILTER_LIMIT, inChunks } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { csvCell, CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -106,11 +107,13 @@ export interface TagView {
 export async function tagsOf(tx: Tx, ownerType: LedgerTagOwner, ownerIds: string[]): Promise<Map<string, TagView[]>> {
   const map = new Map<string, TagView[]>();
   if (!ownerIds.length) return map;
-  const rows = await tx.ledgerTagLink.findMany({
-    where: { ownerType, ownerId: { in: ownerIds } },
-    include: { tag: { select: { id: true, name: true, color: true, direction: true, archivedAt: true } } },
-    orderBy: { tag: { name: 'asc' } },
-  });
+  const rows = await inChunks(ownerIds, (part) =>
+    tx.ledgerTagLink.findMany({
+      where: { ownerType, ownerId: { in: part } },
+      include: { tag: { select: { id: true, name: true, color: true, direction: true, archivedAt: true } } },
+      orderBy: { tag: { name: 'asc' } },
+    }),
+  );
   for (const r of rows) {
     const list = map.get(r.ownerId) ?? [];
     list.push({ id: r.tag.id, name: r.tag.name, color: r.tag.color, direction: r.tag.direction, archived: !!r.tag.archivedAt });
@@ -126,15 +129,28 @@ export async function ownersWithTag(tx: Tx, ownerType: LedgerTagOwner, tagId: st
 }
 
 /**
+ * Etiket süzgeci. Koşula sığan liste `where` ile sorguya girer; sığmayan
+ * uzun listede `keep` döner, okunan kimlikler bellekte onunla süzülür.
+ */
+export async function tagFilter(tx: Tx, ownerType: LedgerTagOwner, tagId: string | undefined): Promise<{ where: { id?: { in: string[] } }; keep: ((id: string) => boolean) | null }> {
+  if (!tagId) return { where: {}, keep: null };
+  const ids = await ownersWithTag(tx, ownerType, tagId);
+  if (ids.length <= ID_FILTER_LIMIT) return { where: { id: { in: ids } }, keep: null };
+  const set = new Set(ids);
+  return { where: {}, keep: (id) => set.has(id) };
+}
+
+/**
  * Bu etiketi belgenin kendisinde ya da kalemlerinden birinde taşıyan faturalar.
  * Etiket çoğunlukla kaleme takılır (ör. "Hammadde"); listede etikete göre
  * süzünce o kalemi içeren belge de görünmelidir.
  */
 export async function invoicesWithTag(tx: Tx, tagId: string): Promise<string[]> {
-  const [own, lineIds] = await Promise.all([ownersWithTag(tx, 'INVOICE', tagId), ownersWithTag(tx, 'INVOICE_LINE', tagId)]);
-  if (lineIds.length === 0) return own;
-  const lines = await tx.ledgerInvoiceLine.findMany({ where: { id: { in: lineIds } }, select: { invoiceId: true } });
-  return [...new Set([...own, ...lines.map((l) => l.invoiceId)])];
+  // Tek sorgu: etiketli kalemler kimlik listesiyle sorulunca 32 binden sonra açılmıyordu.
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT owner_id::text AS id FROM ledger_tag_links WHERE owner_type = 'INVOICE' AND tag_id = ${tagId}::uuid
+    UNION SELECT l.invoice_id::text FROM ledger_tag_links t JOIN ledger_invoice_lines l ON l.id = t.owner_id WHERE t.owner_type = 'INVOICE_LINE' AND t.tag_id = ${tagId}::uuid`;
+  return rows.map((r) => r.id);
 }
 
 /**

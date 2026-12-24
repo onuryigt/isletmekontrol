@@ -12,6 +12,7 @@ import { Access } from '../access/access';
 import { seesMember } from '../access/member-visibility';
 import { assertMayChange } from '../access/person-rights';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { lockRow } from '../db/row-lock';
@@ -112,6 +113,15 @@ export class MembersService {
   private async departed(access: Access, membershipId: string) {
     const m = await this.db.run(access, (tx) => tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true } }));
     return !!m?.leftOn;
+  }
+
+  /** İşlem kaydı için birimlerin adları (şube yoksa bütün işletme). */
+  private async unitNames(tx: Tx, units: { businessId: string | null; branchId: string | null }[]) {
+    const [branches, businesses] = await Promise.all([
+      tx.branch.findMany({ where: { id: { in: units.flatMap((u) => (u.branchId ? [u.branchId] : [])) } }, select: { name: true } }),
+      tx.business.findMany({ where: { id: { in: units.flatMap((u) => (!u.branchId && u.businessId ? [u.businessId] : [])) } }, select: { name: true } }),
+    ]);
+    return [...businesses, ...branches].map((x) => x.name).sort((a, b) => a.localeCompare(b, 'tr'));
   }
 
   async update(access: Access, membershipId: string, dto: UpdateMemberDto) {
@@ -225,7 +235,7 @@ export class MembersService {
           email: after?.user.email,
           ...(roleChanges ? { roleFrom: target.role.name, roleTo: after?.role.name } : {}),
           ...(statusChanges ? { statusFrom: target.status, statusTo: dto.status } : {}),
-          ...(newUnits ? { unitsChanged: true } : {}),
+          ...(newUnits ? { unitsChanged: true, ...changed({ units: await this.unitNames(tx, target.units) }, { units: await this.unitNames(tx, newUnits) }) } : {}),
           ...(renamed ? { nameChanged: true } : {}),
           ...(rehired ? { rehired: true } : {}),
           ...(pinRemoved ? { pinRemoved: true } : {}),

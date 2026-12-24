@@ -78,4 +78,11 @@ describe("franchise'a kâr payıyla transfer", () => {
     expect(t.lines[0]).toMatchObject({ unitPrice: 1_050, priceSource: 'MANUAL', suggestedUnitPrice: 1_200 });
     expect(await cost(theirs)).toBe(1_050);
   });
+
+  it('hesap verisi dökümünde transfer fiyat kuralları vardır; başka hesabınki boştur', async () => {
+    await api().put(RULES).send({ sourceWarehouseId: merkezDepo, targetWarehouseIds: [bayiDepo], markupBp: 1_500, note: 'Bayi payı' }).expect(200);
+    const dump = async (who: SignedUp) => (await as(app, who.token, who.accountId).get('/account/export').expect(200)).body.stock.transferPriceRules;
+    expect(await dump(A)).toEqual([expect.objectContaining({ sourceWarehouseId: merkezDepo, targetWarehouseId: bayiDepo, markupBp: 1_500, note: 'Bayi payı' })]);
+    expect(await dump(await signup(app, 'Komşu Marka'))).toEqual([]);
+  });
 });

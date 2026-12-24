@@ -2,10 +2,12 @@
  * Vardiya çakışma ve uyarı diyaloğu (36. aşama).
  */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
 import { addDays, isoWeekday, localParts } from '../src/workforce/availability';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { codes, raceKit } from './yaris-kit';
 
 const TZ = 'Europe/Istanbul';
 const H = 60;
@@ -128,6 +130,96 @@ describe('vardiya çakışma ve uyarıları', () => {
     expect(res.body.message).toContain('Ayşe Yılmaz: o tarihte onaylı izinde');
     // İzinden önceki gün gece yarısında biten vardiya izne takılmaz.
     await shift(ayse, span(addDays(day, -1), '16:00', '00:00', day)).expect(201);
+  });
+
+  it('izin onaylanınca önceden yazılmış vardiya silinmez; o şubenin vardiya yöneticilerine bildirilir', async () => {
+    const day = addDays(W3, 63);
+    const inside = (await shift(ayse, span(day, '14:00', '22:00')).expect(201)).body;
+    await shift(ayse, span(addDays(day, 1), '09:00', '12:00')).expect(201);
+    const hourly = { type: 'ANNUAL', startDate: day, endDate: day, startTime: '09:00', endTime: '12:00' };
+    const conflicts = async (id: string) => (await api(mgr).get('/leaves').query({ status: 'PENDING' }).expect(200)).body.find((l: any) => l.id === id).shiftConflicts;
+    const notices = async (p: { token: string }) =>
+      (await api(p).get('/notifications').query({ limit: 50 }).expect(200)).body.items.filter((n: any) => n.kind === 'LEAVE_SHIFT_CONFLICT');
+    // Saatlik izin yalnız kendi saatindeki vardiyayla çakışır.
+    const morning = (await api(ayse).post('/leaves').send(hourly).expect(201)).body.id;
+    expect(await conflicts(morning)).toBe(0);
+    expect((await api(mgr).post(`/leaves/${morning}/decide`).send({ decision: 'APPROVED' }).expect(201)).body.keptShifts).toEqual([]);
+    expect(await notices(mgr)).toEqual([]);
+
+    const evening = (await api(ayse).post('/leaves').send({ ...hourly, startTime: '13:00', endTime: '15:00' }).expect(201)).body.id;
+    expect(await conflicts(evening)).toBe(1);
+    const res = await api(mgr).post(`/leaves/${evening}/decide`).send({ decision: 'APPROVED' }).expect(201);
+    expect(res.body).toMatchObject({ status: 'APPROVED', keptShifts: [{ id: inside.id, branchName: 'Merkez' }] });
+    const plan = await api(mgr).get(`/shifts?branchId=${A.branchId}&from=${inside.startsAt}&to=${inside.endsAt}`).expect(200);
+    expect(plan.body.map((x: any) => x.id)).toContain(inside.id);
+    // Onaylayan müdür ve hesap sahibi görür; personel ve başka hesap görmez.
+    for (const p of [mgr, A]) {
+      expect(await notices(p)).toEqual([expect.objectContaining({ title: 'Ayşe Yılmaz izinli ama vardiyası duruyor', entityId: evening, body: expect.stringMatching(/^Merkez: .*14:00–22:00 · Vardiyayı kaldırın ya da başkasına verin\.$/) })]);
+    }
+    for (const p of [ayse, mehmet, zeynep]) expect(await notices(p)).toEqual([]);
+
+    // Reddedilen izin bildirim üretmez.
+    const rejected = (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: addDays(day, 1), endDate: addDays(day, 1) }).expect(201)).body.id;
+    expect((await api(mgr).post(`/leaves/${rejected}/decide`).send({ decision: 'REJECTED' }).expect(201)).body.keptShifts).toEqual([]);
+    expect(await notices(mgr)).toHaveLength(1);
+  });
+
+  it('aynı izin aynı anda onaylanır ve reddedilir ya da geri çekilirse yalnız ilk karar geçer', async () => {
+    const [db, holder] = [0, 1].map(() => new Client({ connectionString: testEnv().ownerUrl }));
+    await db.connect();
+    await holder.connect();
+    try {
+      const { race, row } = raceKit(() => db, () => holder);
+      const day = addDays(W3, 77);
+      const id = (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: day, endDate: day }).expect(201)).body.id;
+      const decide = (decision: string) => () => api(mgr).post(`/leaves/${id}/decide`).send({ decision });
+      expect(codes(await race(row('memberships', ayse.membershipId), decide('APPROVED'), decide('REJECTED')))).toEqual([201, 409]);
+      expect((await db.query('SELECT status FROM leave_requests WHERE id = $1', [id])).rows).toEqual([{ status: 'APPROVED' }]);
+      const next = addDays(day, 1);
+      const other = (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: next, endDate: next }).expect(201)).body.id;
+      expect(codes(await race(row('memberships', ayse.membershipId), () => api(mgr).post(`/leaves/${other}/decide`).send({ decision: 'APPROVED' }), () => api(ayse).post(`/leaves/${other}/cancel`)))).toEqual([201, 409]);
+    } finally {
+      await db.end();
+      await holder.end();
+    }
+  });
+
+  it('iptal edilen ya da reddedilen iznin durumu, bekleyen ikinci istek tarafından ezilmez', async () => {
+    const [db, holder] = [0, 1].map(() => new Client({ connectionString: testEnv().ownerUrl }));
+    await db.connect();
+    await holder.connect();
+    try {
+      const { race, row } = raceKit(() => db, () => holder);
+      const ask = async (n: number) => {
+        const day = addDays(W3, n);
+        return (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: day, endDate: day }).expect(201)).body.id as string;
+      };
+      const decide = (id: string, decision: string) => api(mgr).post(`/leaves/${id}/decide`).send({ decision });
+      const revoke = (id: string, note: string) => () => api(A).post(`/leaves/${id}/revoke`).send({ note });
+      const half = (id: string) => () => api(A).patch(`/leaves/${id}/work-days`).send({ workDays: 0.5, note: 'Yarım gün' });
+      const kept = async (id: string) => (await db.query('SELECT status, cancel_note AS note, work_days::float8 AS days FROM leave_requests WHERE id = $1', [id])).rows[0];
+      const logs = async (id: string) => (await db.query(`SELECT action FROM audit_logs WHERE entity_id = $1 AND action IN ('leave.revoked', 'leave.work_days_changed')`, [id])).rows.map((r) => r.action);
+
+      const twice = await ask(84);
+      await decide(twice, 'APPROVED').expect(201);
+      const before = (await kept(twice)).days;
+      expect(codes(await race(row('leave_requests', twice), revoke(twice, 'Birinci neden'), revoke(twice, 'İkinci neden')))).toEqual([201, 409]);
+      expect(await kept(twice)).toEqual({ status: 'CANCELLED', note: 'Birinci neden', days: before });
+      expect(await logs(twice)).toEqual(['leave.revoked']);
+
+      const revoked = await ask(85);
+      await decide(revoked, 'APPROVED').expect(201);
+      expect(codes(await race(row('leave_requests', revoked), revoke(revoked, 'Plan değişti'), half(revoked)))).toEqual([201, 409]);
+      expect(await logs(revoked)).toEqual(['leave.revoked']);
+
+      const rejected = await ask(86);
+      expect(codes(await race(row('leave_requests', rejected), () => decide(rejected, 'REJECTED'), half(rejected)))).toEqual([201, 409]);
+      expect(await kept(rejected)).toMatchObject({ status: 'REJECTED', days: before });
+      expect(await logs(rejected)).toEqual([]);
+    } finally {
+      await db.end();
+      await holder.end();
+    }
   });
 
   it('kapanıştan sonra açılış: uyarır, onayla yazılır ve onaylanan uyarıyı döner', async () => {

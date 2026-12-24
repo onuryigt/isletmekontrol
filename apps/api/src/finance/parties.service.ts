@@ -28,12 +28,12 @@ import {
   ledgerScope,
   nameKey,
   openRange,
-  ownersWithTag,
   PARTY_WRITERS,
   PartyBalance,
   partyBalances,
   setTags,
   tableFile,
+  tagFilter,
   tagsOf,
   TagView,
   tl,
@@ -114,13 +114,13 @@ export class PartiesService {
     const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId });
     const term = q.q?.trim();
     const digits = term?.replace(/[\s.\-/]/g, '');
-    const tagged = q.tagId ? await ownersWithTag(tx, 'PARTY', q.tagId) : null;
+    const tagged = await tagFilter(tx, 'PARTY', q.tagId);
     const where: Prisma.LedgerPartyWhereInput = {
       businessId: { in: scope.businessIds },
       archivedAt: q.archived ? { not: null } : null,
       ...(q.role === 'SUPPLIER' ? { isSupplier: true } : q.role === 'CUSTOMER' ? { isCustomer: true } : {}),
       ...(q.city ? { city: { equals: escapeLike(q.city.trim()), mode: 'insensitive' } } : {}),
-      ...(tagged ? { id: { in: tagged } } : {}),
+      ...tagged.where,
       ...(term
         ? {
             OR: [
@@ -132,7 +132,9 @@ export class PartiesService {
           }
         : {}),
     };
-    const found = await tx.ledgerParty.findMany({ where, include: PARTY_INCLUDE, orderBy: [{ name: 'asc' }, { createdAt: 'asc' }], take: LIST_LIMIT + 1 });
+    const orderBy: Prisma.LedgerPartyOrderByWithRelationInput[] = [{ name: 'asc' }, { createdAt: 'asc' }];
+    const kept = tagged.keep ? (await tx.ledgerParty.findMany({ where, select: { id: true }, orderBy })).map((p) => p.id).filter(tagged.keep).slice(0, LIST_LIMIT + 1) : null;
+    const found = await tx.ledgerParty.findMany({ where: kept ? { id: { in: kept } } : where, include: PARTY_INCLUDE, orderBy, take: LIST_LIMIT + 1 });
     const parties = found.slice(0, LIST_LIMIT);
     const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
     const ids = parties.map((p) => p.id);

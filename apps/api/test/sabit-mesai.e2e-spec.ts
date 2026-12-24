@@ -266,6 +266,16 @@ describe('sabit haftalık mesai', () => {
     await add(p, { weekdays: [5], stationId: station }).expect(400);
   });
 
+  it('kişinin istasyonu dışındaki sabit mesai yazılır, nedeni uyarı olarak görünür', async () => {
+    const p = await staff();
+    const station = async (name: string) => (await api(A).post('/planning/stations').send({ businessId: A.businessId, name }).expect(201)).body.id;
+    const [bar, ocak] = [await station('Kahve barı'), await station('Ocak')];
+    await api(A).put(`/planning/limits/people/${p.membershipId}`).send({ stationIds: [bar] }).expect(200);
+    const week = async (body: object) => (await add(p, body).expect(201)).body.items[0].weeks[0];
+    expect(await week({ weekdays: [2], stationId: ocak })).toMatchObject({ status: 'CREATED', reasons: ['STATION'], shiftId: expect.any(String) });
+    expect(await week({ weekdays: [3], stationId: bar })).toMatchObject({ status: 'CREATED', reasons: [] });
+  });
+
   it('görevleri göremeyen kişiye sabit mesaideki görev adı ve açıklaması dönmez', async () => {
     const p = await staff();
     const viewer = await staff();

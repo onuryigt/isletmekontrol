@@ -36,6 +36,22 @@ describe('Excel ile ürün içe aktarma ve katalog dışa aktarımı', () => {
     await app.close();
   });
 
+  it('kod veritabanındaki tekillikle karşılaştırılır: "SAHIP" ile "sahip" aynı koddur, satır hatası olur', async () => {
+    const S = await signup(app, 'Kod Kafe');
+    await api(S, S).put('/modules/POS').send({ enabled: true }).expect(200);
+    const biz = { businessId: S.businessId };
+    await api(S, S).post('/pos/menu/items').send({ ...biz, name: 'Özel tabak', code: 'sahip', price: 8_500 }).expect(201);
+    const row = (n: number, name: string, code: string) => ({ row: n, category: 'Özel', name, code, price: '50' });
+    const rows = [row(2, 'Tabak 2', 'SAHIP'), row(3, 'Tabak 3', 'IZGARA'), row(4, 'Tabak 4', 'izgara')];
+    const done = (await api(S, S).post('/pos/menu/items-import').send({ ...biz, dryRun: false, rows }).expect(200)).body;
+    expect(done.rows.map((r: any) => [r.status, r.message])).toEqual([
+      ['error', '"SAHIP" kodu "Özel tabak" ürününde kullanılıyor.'], ['create', null], ['error', '"izgara" kodu 3. satırda da var.'],
+    ]);
+    // Fiyat dosyası da ürünü aynı kuralla bulur.
+    const priced = (await api(S, S).post('/pos/menu/price-import').send({ ...biz, dryRun: true, rows: [{ row: 2, code: 'SAHIP', price: '90' }, { row: 3, code: 'Izgara', price: '60' }] }).expect(200)).body;
+    expect(priced.rows.map((r: any) => r.name)).toEqual(['Özel tabak', 'Tabak 3']);
+  });
+
   it('ön izler, kategoriye adla bağlar ya da oluşturur, yalnız geçerli satırları yazar', async () => {
     const kahve = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Kahveler' }).expect(201)).body;
     await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Latte', code: 'LT', barcode: '8690000000017', price: 8_500, menuCategoryId: kahve.id }).expect(201);

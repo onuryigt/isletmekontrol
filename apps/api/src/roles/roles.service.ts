@@ -6,12 +6,20 @@ import { Access } from '../access/access';
 import { getPermission, isScopeAllowed, PERMISSIONS } from '../access/permissions';
 import { permissionText, roleDescription, storedRoleDescription } from '../access/role-text';
 import { audit } from '../audit/audit';
+import { changed, changeRows, rowsOf } from '../audit/changes';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { beginMemberChange, finishMemberChange } from '../pos/member-change';
 import { runPinTx } from '../pos/pin-queue';
 import { CreateRoleDto, RolePermissionDto, UpdateRoleDto } from './dto';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
+
+type Grant = { permission: string; scope: string };
+/** İzin izin eski ve yeni kapsam; verilmeyen izin boştur. */
+function scopeChanges(before: Grant[], after: Grant[]) {
+  const scope = (list: Grant[], p: string) => list.find((x) => x.permission === p)?.scope ?? null;
+  return [...new Set([...before, ...after].map((x) => x.permission))].sort().flatMap((item) => rowsOf({ item }, { permission: scope(before, item) }, { permission: scope(after, item) }));
+}
 
 @Injectable()
 export class RolesService {
@@ -99,7 +107,7 @@ export class RolesService {
         action: 'role.updated',
         entityType: 'Role',
         entityId: id,
-        meta: { name: dto.name ?? role.name, ...(dto.name && dto.name !== role.name ? { nameFrom: role.name } : {}), ...(dto.permissions ? { permissions: dto.permissions } : {}), ...(pinRemoved ? { pinRemoved } : {}) },
+        meta: { name: dto.name ?? role.name, ...(dto.name && dto.name !== role.name ? { nameFrom: role.name } : {}), ...(dto.permissions ? { permissions: dto.permissions, ...changeRows(scopeChanges(role.permissions, dto.permissions)) } : {}), ...changed(role, { description: dto.description }) },
       });
       const after = await tx.role.findUniqueOrThrow({ where: { id }, include: { permissions: true } });
       return { ...after, description: roleDescription(after, lang), ...(pinRemoved === undefined ? {} : { pinRemoved }) };

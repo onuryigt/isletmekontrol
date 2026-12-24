@@ -209,8 +209,9 @@ describe('personel ve şube ağı raporları', () => {
     const r = await report('staff-demographics', { branchId: A.branchId });
     const gender = r.rows.filter((x: any) => x.dimension === 'Cinsiyet');
     // 3 kadın, 1 erkek: erkek gizlenir; tek gizli grup toplamdan bulunmasın diye kadın da gizlenir.
-    expect(gender.find((x: any) => String(x.group).startsWith('Erkek'))).toMatchObject({ count: null, group: 'Erkek (gizli)' });
-    expect(gender.find((x: any) => String(x.group).startsWith('Kadın'))).toMatchObject({ count: null });
+    // Boyutta görünen grup kalmayınca adlar da gizlenir.
+    expect(gender).toEqual([{ dimension: 'Cinsiyet', group: 'Bütün gruplar (gizli)', count: null, share: null }]);
+    expect(JSON.stringify(r)).not.toMatch(/Erkek|Kadın/);
     for (const row of r.rows) expect(row.count === null || row.count >= 3).toBe(true);
     const text = JSON.stringify(r);
     for (const name of ['Ayşe', 'Fatma', 'Zeynep', 'Ahmet']) expect(text).not.toContain(name);
