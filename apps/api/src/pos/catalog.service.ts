@@ -45,6 +45,7 @@ import { noteUsage, packageNote, rankNotes } from './note-presets';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
+import { BULK_MAX } from './catalog-bulk.dto';
 import { sellableTop, topSellers } from './top-sellers';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
@@ -195,6 +196,8 @@ export class PosCatalogService {
         canEditCatalog: access.coversBusiness(PERM, businessId),
         /** Varsa `suggestedItemIds` yazılabilir; ürün başına en çok bu kadar. */
         suggestionLimit: SUGGESTION_LIMIT,
+        /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
+        bulkMax: BULK_MAX,
         /** Ad, açıklama ve soru metninin yazılabildiği diller (Türkçe asıl metindir). */
         contentLanguages: I18N_LANGS,
         branches: branches.map((b) => ({ id: b.id, name: b.name, editable: editable.some((e) => e.id === b.id) })),

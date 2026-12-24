@@ -19,6 +19,9 @@ export class OptionRecipeDto {
 const given = (_: unknown, v: unknown) => v !== undefined;
 const value = (_: unknown, v: unknown) => v !== undefined && v !== null;
 
+/** Tek istekte en çok bu kadar grup. */
+export const GROUP_BULK_MAX = 200;
+
 /** Seçili grupların ortak alanları; yalnız gönderilen alan değişir. */
 export class BulkGroupFieldsDto {
   @ValidateIf(given) @IsInt() @Min(0) @Max(50) minSelect?: number;
@@ -32,7 +35,7 @@ export class BulkGroupFieldsDto {
 
 export class BulkGroupsDto {
   @IsUUID() businessId!: string;
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) ids!: string[];
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(GROUP_BULK_MAX) @ArrayUnique() @IsUUID('all', { each: true }) ids!: string[];
   @ValidateIf(given) @IsObject() @ValidateNested() @Type(() => BulkGroupFieldsDto) set?: BulkGroupFieldsDto;
   /** Seçilenleri `ids` sırasına diz. */
   @ValidateIf(given) @IsBoolean() reorder?: boolean;

@@ -35,7 +35,7 @@ import {
   UpdateOptionGroupDto,
   UpdateSlotDto,
 } from './pos.dto';
-import type { BulkGroupsDto } from './options-extra.dto';
+import { type BulkGroupsDto, GROUP_BULK_MAX } from './options-extra.dto';
 import { applyStockOption } from './stock-option-items';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
@@ -121,6 +121,8 @@ export class PosOptionsService {
       const stock = stockOptionIndex(data);
       const showCost = await this.showCost(tx, access, businessId);
       return {
+        /** Varsa toplu grup düzenleme ve stok seçeneğinde `removeItemIds` açıktır. */
+        bulkMax: GROUP_BULK_MAX,
         groups: groups.map((g) => ({
           id: g.id,
           name: g.name,

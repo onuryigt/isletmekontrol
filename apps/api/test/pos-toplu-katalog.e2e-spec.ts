@@ -120,6 +120,11 @@ describe('Toplu katalog işleri', () => {
     });
   });
 
+  it('yetenek bayrakları', async () => {
+    expect((await api(A).get('/pos/menu').query(biz()).expect(200)).body.bulkMax).toBe(5_000);
+    expect((await api(A).get('/pos/option-groups').query(biz()).expect(200)).body.bulkMax).toBe(200);
+  });
+
   describe('kapsamı kilitli toplu düzenleme', () => {
     let cat: string;
     let sub: string;
