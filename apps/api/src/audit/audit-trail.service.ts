@@ -18,7 +18,7 @@ import { auditMetaFor, costBranches, seesCost } from '../stock/cost-access';
 import { toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS } from './audit';
-import { auditChanges } from './changes';
+import { auditChanges, omittedRows } from './changes';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -121,7 +121,6 @@ export class AuditTrailService {
     const branchName = new Map(branches.map((b) => [b.id, b.name]));
     return rows.map((r, i) => {
       const { meta, changes } = shown[i];
-      const total = (meta as Record<string, unknown> | null)?.changeRowsTotal;
       const platform = isPlatform(r.meta);
       const actor = platform
         ? { ...PLATFORM_ACTOR, fullName: t(lang, PLATFORM_ACTOR.fullName) }
@@ -137,7 +136,7 @@ export class AuditTrailService {
         entityId: r.entityId,
         meta,
         changes: changes.map((c) => ({ ...c, branchName: c.branchId ? (branchName.get(c.branchId) ?? null) : null })),
-        changesTotal: typeof total === 'number' ? total : changes.length,
+        changesTotal: changes.length + omittedRows(r.meta),
         actor,
         branch: b ? { id: b, name: branchName.get(b) ?? null } : null,
         ip: platform ? null : r.ip,

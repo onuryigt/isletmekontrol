@@ -54,6 +54,12 @@ export function changeRows(rows: ChangeRow[]) {
   return { changeRows: rows.slice(0, CHANGE_ROWS_MAX), ...(rows.length > CHANGE_ROWS_MAX ? { changeRowsTotal: rows.length } : {}) };
 }
 
+/** Kayda sığmadığı için yazılmayan satır sayısı. */
+export function omittedRows(meta: unknown): number {
+  if (!isRow(meta) || typeof meta.changeRowsTotal !== 'number' || !Array.isArray(meta.changeRows)) return 0;
+  return Math.max(0, meta.changeRowsTotal - meta.changeRows.length);
+}
+
 // ---- Okuma ----
 
 export type ChangeKind = 'text' | 'money' | 'rateBp' | 'percent' | 'number' | 'bool' | 'date' | 'list' | 'code';
@@ -95,7 +101,7 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   serviceChargeAmount: [tmsg('Servis ücreti tutarı'), 'money'],
   serviceChargeAuto: [tmsg('Servis ücreti otomatik eklenir'), 'bool'],
   tipDistribution: [tmsg('Bahşiş kuralı'), 'code'],
-  threshold: [tmsg('Onay sınırı'), 'number'],
+  threshold: [tmsg('Onay sınırı'), 'money'],
   maxDiscountPercent: [tmsg('En çok indirim oranı'), 'percent'],
   maxDiscountAmount: [tmsg('En çok indirim tutarı'), 'money'],
   maxTreatDaily: [tmsg('Günlük ikram sınırı'), 'money'],
@@ -199,7 +205,7 @@ const CODES: Record<string, Record<string, string>> = {
   tipDistribution: { TAKER: tmsg('Ödemeyi alan personel'), WAITER: tmsg('Masanın garsonu'), POOL: tmsg('Havuz (o gün ödeme alanlara eşit)') },
   terminalType: { NONE: tmsg('Yok'), CASH: tmsg('Nakit'), CARD: tmsg('Kart'), MOBILE: tmsg('Mobil'), MEAL_CARD_APP: tmsg('Yemek kartı'), BANK_QR: tmsg('Banka QR') },
   kind: { CASH: tmsg('Nakit'), CARD: tmsg('Kart'), MEAL_CARD: tmsg('Yemek kartı'), ONLINE: tmsg('Online'), MOBILE: tmsg('Mobil'), ACCOUNT: tmsg('Cari'), LOYALTY: tmsg('Sadakat puanı'), UNPAID: tmsg('Ödenmez'), STAFF_POINTS: tmsg('Personel puanı'), OTHER: tmsg('Diğer'), ITEM: tmsg('Ürün'), SET: tmsg('Menü') },
-  paymentMethod: { CASH_REGISTER: tmsg('Kasadan nakit'), CASH: tmsg('Nakit'), CARD: tmsg('Kart'), BANK_TRANSFER: tmsg('Havale/EFT'), OTHER: tmsg('Diğer') },
+  paymentMethod: { CASH_REGISTER: tmsg('Kasadan nakit'), CASH: tmsg('Nakit'), CARD: tmsg('Kart'), ONLINE: tmsg('Online'), BANK_TRANSFER: tmsg('Havale/EFT'), OTHER: tmsg('Diğer') },
 };
 const PERMISSION_LABEL = new Map<string, string>(PERMISSIONS.map((p) => [p.key, p.label]));
 
