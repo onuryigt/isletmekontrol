@@ -1061,6 +1061,16 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Le journal de synchronisation peut contenir au maximum {SYNC_DETAIL_MAX} entrées.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" n'est pas offert comme récompense de fidélité. Sélectionnez un produit pouvant être offert.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Les points ne s'utilisent que sur les produits sélectionnés ; au maximum {tutar} sur cette addition.",
+  "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name} : un produit peut avoir au plus {max} groupes d'options.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "La limite a été donnée pour un groupe qui n'est pas lié au produit.",
+  "Bir grubun sınırı iki kez verilmiş.": "La limite d'un groupe a été donnée deux fois.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} est un groupe de portions (taille) : aucune limite par produit, un seul choix est fait.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item} : le choix minimum pour {name} ({min}) ne peut pas dépasser le maximum ({max}).",
+  "Bir seçeneğin fiyatı iki kez verilmiş.": "Le prix d'une option a été donné deux fois.",
+  "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "Le prix de la portion fait partie du prix du produit ; une TVA distincte n'est possible que sur les options.",
+  "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "Une succursale a une différence négative ; supprimez les prix de succursale avant de convertir les portions en options.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name} : les multiplicateurs des tailles choisies donnent zéro ou moins.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Le multiplicateur ne se définit que sur une taille ; saisissez un supplément pour l'option.",
 };
 
 export default sozluk;

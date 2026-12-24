@@ -272,6 +272,7 @@ model Account {
   posTicketEvents         PosTicketEvent[]
   posOptionGroups         PosOptionGroup[]
   posOptions              PosOption[]
+  posOptionPrices         PosOptionPrice[]
   posMenuItemOptionGroups PosMenuItemOptionGroup[]
   posSetMenuSlots         PosSetMenuSlot[]
   posSetMenuSlotItems     PosSetMenuSlotItem[]
@@ -517,6 +518,7 @@ model Branch {
   posTerminals         PosTerminal[]
   posHub               PosBranchHub?
   posMenuItemPrices    PosMenuItemPrice[]
+  posOptionPrices      PosOptionPrice[]
   posTickets           PosTicket[]
   posAreas             PosArea[]
   posDeliverySettingsRows PosDeliverySettings[]
@@ -2048,6 +2050,8 @@ model SaleItem {
   category          String?
   productCode       String? @map("product_code")
   quantity          Decimal @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   /// Birim fiyat (kuruş, KDV dahil).
   unitPrice         Int     @map("unit_price")
   /// Satır toplamı (kuruş, KDV dahil, satır indirimi düşülmüş).
@@ -2140,6 +2144,8 @@ model SaleRemovedItem {
   productKey            String?   @map("product_key")
   categoryKey           String?   @map("category_key")
   quantity              Decimal   @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   unitPrice             Int       @map("unit_price")
   /// Silinen satırın tutarı (kuruş).
   total                 Int
@@ -8372,6 +8378,8 @@ model PosTicketLine {
   /// Kuruş, KDV dahil.
   unitPrice             Int       @map("unit_price")
   quantity              Decimal   @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   /// Kuruş: adet × birim fiyat (yuvarlanmış).
   total                 Int
   note                  String?
@@ -8909,14 +8917,40 @@ model PosOption {
   updatedAt  DateTime  @updatedAt @map("updated_at")
   /// menu2: kategoriden doldurulan seçeneğin kaynak ürünü (FK yalnız göçte).
   sourceItemId String?   @map("source_item_id") @db.Uuid
+  /// Seçeneğin kendi KDV oranı; boşsa ürünün oranı geçer. Porsiyonda kullanılmaz.
+  taxRateBp  Int?      @map("tax_rate_bp")
+  /// Boyun çarpanı, binde (1500 = 1,5 porsiyon). Boşsa boy yalnız fark ekler.
+  multiplierMilli Int?  @map("multiplier_milli")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+  prices  PosOptionPrice[]
 
   @@unique([accountId, id])
   @@index([accountId])
   @@index([groupId])
   @@map("pos_options")
+}
+
+/// Seçeneğin şubeye özgü ek fiyatı (satır yoksa merkez fiyatı geçer).
+model PosOptionPrice {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  optionId      String   @map("option_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  priceDelta    Int      @map("price_delta")
+  updatedByName String?  @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  option  PosOption @relation(fields: [accountId, optionId], references: [accountId, id], onDelete: Cascade)
+  branch  Branch    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([optionId, branchId])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("pos_option_prices")
 }
 
 /// Ürün ↔ seçim grubu bağı (sıra satış ekranındaki sıradır).
@@ -8930,6 +8964,9 @@ model PosMenuItemOptionGroup {
   showWhenOptionIds String[] @default([]) @map("show_when_option_ids") @db.Uuid
   /// POS-2 geriye dönük (d1c): bu üründe gizlenen seçenekler (Kardo override_activity karşılığı; ör. "bu üründe yulaf sütü yok").
   hiddenOptionIds   String[] @default([]) @map("hidden_option_ids") @db.Uuid
+  /// Bu ürüne özgü en az / en çok seçim; boşsa grubun kendi sınırı geçer. Porsiyon grubunda kullanılmaz.
+  minSelect         Int?     @map("min_select")
+  maxSelect         Int?     @map("max_select")
   createdAt         DateTime @default(now()) @map("created_at")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)

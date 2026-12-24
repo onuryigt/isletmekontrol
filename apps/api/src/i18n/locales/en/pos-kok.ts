@@ -1033,6 +1033,16 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "The sync log can contain up to {SYNC_DETAIL_MAX} entries.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" is not given as a loyalty reward. Select a product that can be a reward.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Points can only be used on the selected products; at most {tutar} on this bill.",
+  "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: a product can have at most {max} option groups.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "The limit was given for a group that is not linked to the product.",
+  "Bir grubun sınırı iki kez verilmiş.": "The limit of a group was given twice.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} is a portion (size) group: no per-product limit can be set, exactly one choice is made.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: the minimum choice for {name} ({min}) cannot be greater than the maximum ({max}).",
+  "Bir seçeneğin fiyatı iki kez verilmiş.": "The price of an option was given twice.",
+  "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "A portion's price is part of the product price; a separate VAT rate can only be set on options.",
+  "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "A branch has a negative difference; remove the branch prices before turning the portion group into options.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: the multipliers of the selected sizes add up to zero or less.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "A multiplier can only be set on a size; enter an extra price for the option.",
 };
 
 export default sozluk;

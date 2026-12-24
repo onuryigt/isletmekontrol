@@ -1042,6 +1042,16 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" wird nicht als Treueprämie ausgegeben. Wählen Sie ein Produkt, das als Prämie möglich ist.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Punkte gelten nur für die ausgewählten Produkte; auf dieser Rechnung höchstens {tutar}.",
+  "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: Ein Produkt kann höchstens {max} Auswahlgruppen haben.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "Die Grenze wurde für eine Gruppe angegeben, die nicht mit dem Produkt verknüpft ist.",
+  "Bir grubun sınırı iki kez verilmiş.": "Die Grenze einer Gruppe wurde zweimal angegeben.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} ist eine Portionsgruppe (Größe): keine Grenze pro Produkt möglich, es wird genau eine Auswahl getroffen.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: Die Mindestauswahl für {name} ({min}) darf nicht größer als die Höchstauswahl ({max}) sein.",
+  "Bir seçeneğin fiyatı iki kez verilmiş.": "Der Preis einer Option wurde zweimal angegeben.",
+  "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "Der Portionspreis ist Teil des Produktpreises; ein eigener MwSt.-Satz ist nur bei Optionen möglich.",
+  "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "In einer Filiale ist eine negative Differenz eingetragen; entfernen Sie die Filialpreise, bevor Sie die Portionsgruppe in Optionen umwandeln.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: Die Faktoren der gewählten Größen ergeben zusammen null oder weniger.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Ein Faktor ist nur bei Größen möglich; geben Sie für die Option einen Aufpreis ein.",
 };
 
 export default sozluk;

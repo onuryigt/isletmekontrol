@@ -51,13 +51,17 @@ export async function fiscalLines(tx: Tx, t: Ticket, exceptions: Record<string,s
   const rows = linesOf(t);
   // Teslimat ücretinin ürünü yoktur: aynı KDV oranındaki departmana yazılır.
   const fees = new Set(t.lines.filter(l => l.kind === FEE_KIND).map(l => l.id));
+  const byDepartment = groups.filter(g => g.fiscalDepartment).sort((a, b) => a.fiscalDepartment! - b.fiscalDepartment!);
+  // Kendi KDV oranı olan seçenek (ve ona dağılan servis) ürünün grubunda değildir: o oranın departmanına yazılır.
+  const own = new Set(rows.filter(l => !l.menuItemId && l.parent && rows.some(r => r.id === l.parent && (r.rateBp !== l.rateBp))).map(l => l.id));
+  for (const l of rows) if (l.parent && own.has(l.parent)) own.add(l.id);
   return rows.map(l => {
     const parent = rows.find(r => r.id === l.parent);
     const item = products.find(p => p.id === (l.menuItemId ?? parent?.menuItemId));
-    const override = exceptions[l.id] ?? (l.parent && exceptions[l.parent]);
-    const id = override || item?.fiscalTaxGroupId;
-    const group = id ? groups.find(g => g.id === id) : fees.has(l.id)
-      ? groups.filter(g => g.rateBp === l.rateBp && g.fiscalDepartment).sort((a, b) => a.fiscalDepartment! - b.fiscalDepartment!)[0] : undefined;
+    const ofRate = own.has(l.id) || fees.has(l.id) ? byDepartment.find(g => g.rateBp === l.rateBp) : undefined;
+    const override = exceptions[l.id] ?? (l.parent && !(own.has(l.id) && ofRate) && exceptions[l.parent]);
+    const id = override || (own.has(l.id) && ofRate?.id) || item?.fiscalTaxGroupId;
+    const group = id ? groups.find(g => g.id === id) : ofRate;
     if (!group?.fiscalDepartment) fail(422, 'FISCAL_DEPARTMENT', l.name + ' için ürün KDV grubunu ve ÖKC departmanını eşleyin.');
     const rateBp = override ? group.rateBp : l.rateBp;
     const history = group.history as {rateBp:number; fiscalDepartment:number|null}[];

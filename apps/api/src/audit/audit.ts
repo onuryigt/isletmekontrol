@@ -688,6 +688,7 @@ export const AUDIT_ACTIONS = {
   'pos.option_group_paused': 'Seçim grubu geçici kapatıldı',
   'pos.option_group_resumed': 'Seçim grubu yeniden açıldı',
   'pos.option_groups_reordered': 'Seçim gruplarının sırası değiştirildi',
+  'pos.option_branch_prices_set': 'Seçeneklerin şube fiyatı değiştirildi',
   'pos.option_recipe_set': 'Seçeneğin malzemeleri yazıldı',
   'pos.option_recipe_applied_all': 'Malzeme seçim grubunun bütün seçeneklerine uygulandı',
   // POS-4: adisyon işlemleri ve onay

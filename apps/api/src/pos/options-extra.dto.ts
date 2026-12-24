@@ -33,6 +33,16 @@ export class BulkGroupFieldsDto {
   @ValidateIf(value) @Transform(({ value: v }) => (typeof v === 'string' ? v.trim() : v)) @IsString() @Length(0, 120) prompt?: string | null;
 }
 
+/** Seçeneğin bir şubedeki ek fiyatı; null merkez fiyatına döndürür. */
+export class BranchOptionPriceDto {
+  @IsUUID() optionId!: string;
+  @ValidateIf((_, v) => v !== null) @IsInt() @Min(-100_000_000) @Max(100_000_000) priceDelta!: number | null;
+}
+
+export class BranchOptionPricesDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => BranchOptionPriceDto) prices!: BranchOptionPriceDto[];
+}
+
 export class BulkGroupsDto {
   @IsUUID() businessId!: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(GROUP_BULK_MAX) @ArrayUnique() @IsUUID('all', { each: true }) ids!: string[];

@@ -66,6 +66,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         category: it.category,
         productCode: it.productCode,
         quantity: new Prisma.Decimal(it.quantity),
+        portionMilli: it.portionMilli ?? null,
         unitPrice: it.unitPrice,
         // İkram müşteriden alınmaz: satır tutarı 0, liste değeri grossTotal'da.
         total: it.treat ? 0 : it.total,
@@ -113,6 +114,7 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
         productKey: r.productKey || productKeyOf(r.name, r.productCode),
         categoryKey: categoryKeyOf(r.category),
         quantity: new Prisma.Decimal(r.quantity),
+        portionMilli: r.portionMilli ?? null,
         unitPrice: r.unitPrice,
         total: r.total,
         waste: r.waste,

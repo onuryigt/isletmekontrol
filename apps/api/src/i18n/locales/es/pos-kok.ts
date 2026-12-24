@@ -1061,6 +1061,16 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "El registro de sincronización admite hasta {SYNC_DETAIL_MAX} entradas.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" no se da como recompensa de fidelidad. Seleccione un producto que pueda ser recompensa.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Los puntos solo se usan en los productos seleccionados; como máximo {tutar} en esta cuenta.",
+  "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: un producto puede tener como máximo {max} grupos de opciones.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "El límite se indicó para un grupo que no está vinculado al producto.",
+  "Bir grubun sınırı iki kez verilmiş.": "El límite de un grupo se indicó dos veces.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} es un grupo de porciones (tamaño): no admite límite por producto, se hace una sola elección.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: la selección mínima de {name} ({min}) no puede superar la máxima ({max}).",
+  "Bir seçeneğin fiyatı iki kez verilmiş.": "El precio de una opción se indicó dos veces.",
+  "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "El precio de la porción forma parte del precio del producto; un IVA propio solo se admite en las opciones.",
+  "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "Una sucursal tiene una diferencia negativa; elimine los precios de sucursal antes de convertir las porciones en opciones.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: los multiplicadores de los tamaños elegidos suman cero o menos.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "El multiplicador solo se define en un tamaño; introduzca un recargo para la opción.",
 };
 
 export default sozluk;

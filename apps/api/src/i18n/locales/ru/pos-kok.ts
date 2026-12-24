@@ -1067,6 +1067,16 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Журнал синхронизации может содержать не более {SYNC_DETAIL_MAX} записей.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" не выдаётся как награда лояльности. Выберите товар, который может быть наградой.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Баллы действуют только на выбранные товары; в этом счёте не более {tutar}.",
+  "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: у товара может быть не более {max} групп выбора.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "Ограничение указано для группы, не привязанной к товару.",
+  "Bir grubun sınırı iki kez verilmiş.": "Ограничение одной группы указано дважды.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} является группой порций (размер): ограничение для товара не задаётся, делается один выбор.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: минимальный выбор для {name} ({min}) не может превышать максимальный ({max}).",
+  "Bir seçeneğin fiyatı iki kez verilmiş.": "Цена одного варианта указана дважды.",
+  "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "Цена порции входит в цену товара; отдельная ставка НДС задаётся только для вариантов.",
+  "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "В одном из филиалов указана отрицательная разница; удалите цены филиалов, прежде чем превращать порции в варианты.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: множители выбранных размеров вместе дают ноль или меньше.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Множитель задаётся только для размера; для опции укажите доплату.",
 };
 
 export default sozluk;

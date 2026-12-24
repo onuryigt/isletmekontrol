@@ -1065,6 +1065,16 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "يمكن أن يحتوي سجل المزامنة على {SYNC_DETAIL_MAX} إدخالًا كحد أقصى.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "لا يُمنح \"{name}\" كمكافأة ولاء. اختر منتجًا يمكن منحه كمكافأة.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "تُستخدم النقاط على المنتجات المحددة فقط؛ بحد أقصى {tutar} في هذه الفاتورة.",
+  "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: يمكن أن يحتوي المنتج على {max} مجموعات اختيار كحد أقصى.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "تم تحديد الحد لمجموعة غير مرتبطة بالمنتج.",
+  "Bir grubun sınırı iki kez verilmiş.": "تم تحديد حد إحدى المجموعات مرتين.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} مجموعة حصص (حجم): لا يمكن تحديد حد لكل منتج، ويتم اختيار واحد فقط.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: لا يمكن أن يكون الحد الأدنى للاختيار في {name} ({min}) أكبر من الحد الأقصى ({max}).",
+  "Bir seçeneğin fiyatı iki kez verilmiş.": "تم تحديد سعر أحد الخيارات مرتين.",
+  "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "سعر الحصة جزء من سعر المنتج؛ ولا يمكن تحديد ضريبة منفصلة إلا للخيارات.",
+  "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "يوجد فرق سالب في أحد الفروع؛ أزل أسعار الفروع قبل تحويل الحصص إلى خيارات.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: مضاعفات الأحجام المختارة مجتمعة تساوي صفرًا أو أقل.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "يُحدَّد المضاعف للحجم فقط؛ أدخل سعرًا إضافيًا للخيار.",
 };
 
 export default sozluk;
