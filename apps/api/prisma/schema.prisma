@@ -14661,7 +14661,7 @@ model InspectionSurveyResponse {
   personName   String   @map("person_name")
   /// Şubenin yerel günü.
   day          DateTime @db.Date
-  /// [{ questionId, text, yes }]
+  /// [{ questionId, text, yes, weight?, reason? }]
   answers      Json     @default("[]")
   yesCount     Int      @map("yes_count")
   total        Int
