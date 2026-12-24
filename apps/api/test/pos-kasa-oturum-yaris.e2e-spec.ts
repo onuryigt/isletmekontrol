@@ -186,7 +186,8 @@ describe('Kasa oturumu: yarış, geç istek ve başka işletme', () => {
       for (const [path, body] of [['/movements', move()], ['/expenses', spend()]] as const) expect([sessionId, (await send(path, { ...body, sessionId })).status]).toEqual([sessionId, 400]);
     // Oturum almayan uçlar bilmedikleri alanı reddeder.
     expect((await send('/open', { opening: 0, sessionId: now })).status).toBe(400);
-    expect((await spare.post(`/pos/accounts/${randomUUID()}/collect`).send({ amount: 5, method: 'CASH', sessionId: now })).status).toBe(400);
+    // Cari tahsilat oturumu alır (pos-cari-tahsilat-tekrar); bozuk değeri reddeder.
+    expect((await spare.post(`/pos/accounts/${randomUUID()}/collect`).send({ amount: 5, method: 'CASH', sessionId: 'x' })).status).toBe(400);
     expect(await all()).toBe(before);
     await k.count(now, { endDay: false });
   });

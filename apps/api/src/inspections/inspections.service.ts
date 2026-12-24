@@ -200,6 +200,11 @@ export class InspectionsService {
   // Liste
   // -------------------------------------------------------------------------
 
+  private async zones(tx: Tx) {
+    const rows = await tx.branch.findMany({ select: { id: true, timezone: true, business: { select: { timezone: true } } } });
+    return new Map(rows.map((b) => [b.id, b.timezone ?? b.business.timezone]));
+  }
+
   private async listWhere(tx: Tx, access: Access, q: InspectionListQueryDto, now: Date): Promise<Prisma.InspectionWhereInput> {
     const visible = await this.visibleBranchIds(tx, access);
     const and: Prisma.InspectionWhereInput[] = [{ OR: [{ branchId: { in: visible } }, ...(access.has(PERFORM) ? [{ auditorId: access.membershipId }] : [])] }];
@@ -213,7 +218,10 @@ export class InspectionsService {
     if (q.status === 'OPEN') and.push({ status: { in: OPEN } });
     else if (q.status === 'OVERDUE') {
       and.push({ status: { in: OPEN } });
-      and.push({ OR: [{ dueAt: { lt: now } }, { dueAt: null, plannedDay: { lt: new Date(`${dayOf(now)}T00:00:00Z`) } }] });
+      // Son saati olmayan denetim, planlandığı gün şubenin saatinde bitince gecikir.
+      const zones = new Map<string, string[]>();
+      for (const [id, tz] of await this.zones(tx)) zones.set(tz, [...(zones.get(tz) ?? []), id]);
+      and.push({ OR: [{ dueAt: { lt: now } }, ...[...zones].map(([tz, ids]) => ({ dueAt: null, branchId: { in: ids }, plannedDay: { lt: new Date(`${dayIn(now, tz)}T00:00:00Z`) } }))] });
     } else if (q.status) and.push({ status: q.status });
     if (q.result === 'passed') and.push({ status: 'COMPLETED', passed: true });
     if (q.result === 'failed') and.push({ status: 'COMPLETED', passed: false });
@@ -233,7 +241,7 @@ export class InspectionsService {
       const [count, rows, all] = await Promise.all([
         tx.inspection.count({ where }),
         tx.inspection.findMany({ where, include: INSP_INCLUDE, orderBy: [{ plannedDay: 'desc' }, { createdAt: 'desc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
-        tx.inspection.findMany({ where, select: { id: true, status: true, scorePct: true, passed: true, criticalFailed: true, dueAt: true, plannedDay: true }, take: 10_000 }),
+        tx.inspection.findMany({ where, select: { id: true, status: true, scorePct: true, passed: true, criticalFailed: true, dueAt: true, plannedDay: true, branchId: true }, take: 10_000 }),
       ]);
       const ex = await this.extras(tx, rows.map((r) => r.id));
       const completed = all.filter((r) => r.status === 'COMPLETED');
@@ -243,7 +251,7 @@ export class InspectionsService {
         select: { correctiveTaskId: true },
         distinct: ['correctiveTaskId'],
       });
-      const today = dayOf(now);
+      const zones = await this.zones(tx);
       return {
         page,
         pageSize: PAGE_SIZE,
@@ -252,7 +260,7 @@ export class InspectionsService {
           count: all.length,
           completed: completed.length,
           open: all.filter((r) => OPEN.includes(r.status as 'PLANNED')).length,
-          overdue: all.filter((r) => isOverdue(r, now, today)).length,
+          overdue: all.filter((r) => isOverdue(r, now, dayIn(now, zones.get(r.branchId)!))).length,
           cancelled: all.filter((r) => r.status === 'CANCELLED').length,
           avgPct: pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : null,
           passRate: completed.length ? Math.round((completed.filter((r) => r.passed).length / completed.length) * 1000) / 10 : null,
