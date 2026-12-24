@@ -223,8 +223,8 @@ describe('maliyet yalnız stok değeri yetkisiyle görünür', () => {
       expect(hidden).not.toHaveProperty('cost');
     }
     const receipt = async (s: string) => (await terminal(deviceToken, s).get(`/pos/receipts/${paid}`).expect(200)).body;
-    expect(JSON.stringify(await receipt(ownSession))).toContain('3917');
-    expect(JSON.stringify(await receipt(session))).not.toContain('3917');
+    expect(secretScan(await receipt(ownSession))).toContain('3917');
+    expect(secretScan(await receipt(session))).not.toContain('3917');
 
     const operation = (r: any) => r.operations.find((o: any) => o.type === 'TREAT');
     const drawer = async (who: { token: string }) => operation((await api(who).get(`/pos-admin/drawers/${A.branchId}`).expect(200)).body.stats);

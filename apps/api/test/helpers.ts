@@ -186,10 +186,10 @@ export function as(app: INestApplication, token: string, accountId?: string) {
 }
 
 /**
- * Gizli tutar aranacak metin. Bütünü saat ya da kayıt kimliği olan değerler çıkarılır:
- * "19:44:29.174Z" içindeki 29.17 bir maliyet değildir. Geri kalan her alan aranır.
+ * Gizli tutar aranacak metin. Bütünü saat olan değerler ve kayıt kimlikleri çıkarılır:
+ * "19:44:29.174Z" içindeki 29.17 bir maliyet, "721990ec-…" içindeki 1990 bir doğum yılı değildir. Geri kalan her alan aranır.
  */
 export const secretScan = (body: unknown) =>
-  JSON.stringify(body)
+  (typeof body === 'string' ? body : JSON.stringify(body))
     .replace(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)"/g, '"<saat>"')
-    .replace(/"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"/gi, '"<kimlik>"');
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<kimlik>');

@@ -110,6 +110,15 @@ const sozluk: Record<string, string> = {
   "Alınan nakit tutardan az.": "Das erhaltene Bargeld ist geringer als der Betrag.",
   "Ana kasa": "Hauptkasse",
   "Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.": "Die Hauptkasse kann nur ein Terminal sein, das über die Kassen-App (Windows) verbunden ist.",
+  "Ara sayımı yalnız onay ve kasa raporu yetkisi olan kişi onaylayabilir.": "Nur wer Genehmigungs- und Kassenberichtsrecht hat, kann eine Zwischenzählung genehmigen.",
+  "Ara sayım bulunamadı.": "Zwischenzählung nicht gefunden.",
+  "Bu ara sayıma daha önce karar verilmiş.": "Über diese Zwischenzählung wurde bereits entschieden.",
+  "Sayımı yapan kişi ya da kasanın kasiyeri onaylayamaz. Başka bir yetkili onaylamalı.": "Wer gezählt hat oder die Kasse führt, kann nicht genehmigen. Eine andere berechtigte Person muss genehmigen.",
+  "Salon bulunamadı.": "Bereich nicht gefunden.",
+  "Seçilen yazıcı bu şubede bulunamadı ya da rapor basamaz.": "Der ausgewählte Drucker wurde in dieser Filiale nicht gefunden oder kann keine Berichte drucken.",
+  "Hazır açılış tutarları liste olmalı.": "Voreingestellte Anfangsbeträge müssen eine Liste sein.",
+  "En çok 6 hazır açılış tutarı tanımlanabilir.": "Es können höchstens 6 voreingestellte Anfangsbeträge festgelegt werden.",
+  "Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.": "Ein voreingestellter Anfangsbetrag muss null oder positiv sein.",
   "Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.": "Eine Zwischenzählung kann nur die Kassenkraft oder eine Person mit Genehmigungsrecht machen.",
   "Aralık en fazla {MAX_DAYS} gün olabilir.": "Der Zeitraum darf höchstens {MAX_DAYS} Tage umfassen.",
   "Arşivde": "Archiviert",
@@ -1008,6 +1017,9 @@ const sozluk: Record<string, string> = {
   "Ürünü kayıtlı olmayan satış": "Verkauf ohne erfasste Produkte",
   "Carinin aldığı ürünler": "Auf Konto gekaufte Produkte",
   "Son alış tarihi": "Letztes Kaufdatum",
+  "Gün bitti, {n} adisyon açık kaldı: {şube}": "Tag beendet, {n} Bons noch offen: {şube}",
+  "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Offener Restbetrag {kalan}. Bons: {liste}.",
+  "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Bons: {liste}. Kassieren und schließen oder stornieren Sie sie.",
 };
 
 export default sozluk;

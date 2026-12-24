@@ -17,6 +17,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
 import { seesRecipeCost } from '../stock/cost-access';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
+import { lockUnits } from '../stock/stock-unit-change';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
 import { I18nError, i18nOf, normalizeI18n } from './catalog-extras';
 import { grossQuantity, recipeCost } from '../stock/stock-calc';
@@ -451,6 +452,7 @@ export class PosOptionsService {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
       await this.business(tx, dto.businessId);
+      await lockUnits(tx, [dto.stockProductId]);
       const product = await tx.stockProduct.findUnique({ where: { id: dto.stockProductId }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
       if (!product || product.businessId !== dto.businessId || product.archivedAt) throw bad(tmsg('Stok kartı bulunamadı.'));
       const units = await unitMap(tx);

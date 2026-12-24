@@ -28,6 +28,7 @@ import { ExportTable, SalesListQueryDto, SalesListSort, SalesProductQueryDto, Sa
 import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
 import { flaggedTreats, type TreatTotals } from './treat-sql';
+import { ITEM_UNITS } from './item-units';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
 import { trContains } from '../db/tr-search';
@@ -343,7 +344,7 @@ export class SalesReportsService {
   private async products(tx: Tx, scope: SalesScope, limit: number | null) {
     const rows = await tx.$queryRaw<{ name: string; code: string | null; category: string | null; quantity: number; revenue: number; receipts: number }[]>(Prisma.sql`
       SELECT i.name, MAX(i.product_code) AS code, MAX(i.category) AS category,
-        COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END), 0)::float8 AS quantity,
+        COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -${ITEM_UNITS} ELSE ${ITEM_UNITS} END), 0)::float8 AS quantity,
         COALESCE(SUM(${ITEM_SIGNED(ITEM_REVENUE)}), 0)::float8 AS revenue,
         COUNT(DISTINCT s.id)::int AS receipts
       FROM sale_items i JOIN sales s ON s.id = i.sale_id
@@ -357,7 +358,7 @@ export class SalesReportsService {
   private async categories(tx: Tx, scope: SalesScope) {
     const rows = await tx.$queryRaw<{ category: string | null; quantity: number; revenue: number }[]>(Prisma.sql`
       SELECT NULLIF(i.category, '') AS category,
-        COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END), 0)::float8 AS quantity,
+        COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -${ITEM_UNITS} ELSE ${ITEM_UNITS} END), 0)::float8 AS quantity,
         COALESCE(SUM(${ITEM_SIGNED(ITEM_REVENUE)}), 0)::float8 AS revenue
       FROM sale_items i JOIN sales s ON s.id = i.sale_id
       WHERE ${this.ids(scope)} AND ${this.range(scope.period)} AND ${DONE}
@@ -516,7 +517,7 @@ export class SalesReportsService {
         COALESCE(SUM(rm.total), 0)::float8 AS removed_value,
         COALESCE(SUM(rm.waste), 0)::float8 AS waste_value
       FROM sales s
-      LEFT JOIN LATERAL (SELECT SUM(i.quantity) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
+      LEFT JOIN LATERAL (SELECT SUM(${ITEM_UNITS}) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
         SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)) FILTER (WHERE i.treat) AS treat_value
         FROM sale_items i WHERE i.sale_id = s.id) q ON true
       LEFT JOIN LATERAL (SELECT SUM(r.quantity) FILTER (WHERE NOT r.waste) AS qty, SUM(r.total) FILTER (WHERE NOT r.waste) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste

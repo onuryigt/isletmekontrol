@@ -110,6 +110,15 @@ const sozluk: Record<string, string> = {
   "Alınan nakit tutardan az.": "النقد المستلم أقل من المبلغ.",
   "Ana kasa": "الصندوق الرئيسي",
   "Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.": "لا يمكن أن يكون الصندوق الرئيسي إلا طرفية متصلة بتطبيق الصندوق (Windows).",
+  "Ara sayımı yalnız onay ve kasa raporu yetkisi olan kişi onaylayabilir.": "لا يمكن الموافقة على العدّ المرحلي إلا لمن لديه صلاحية الموافقة وصلاحية تقارير الصندوق.",
+  "Ara sayım bulunamadı.": "لم يتم العثور على العدّ المرحلي.",
+  "Bu ara sayıma daha önce karar verilmiş.": "تم اتخاذ قرار بشأن هذا العدّ المرحلي من قبل.",
+  "Sayımı yapan kişi ya da kasanın kasiyeri onaylayamaz. Başka bir yetkili onaylamalı.": "لا يمكن لمن أجرى العدّ أو لأمين الصندوق الموافقة. يجب أن يوافق شخص مخوّل آخر.",
+  "Salon bulunamadı.": "لم يتم العثور على الصالة.",
+  "Seçilen yazıcı bu şubede bulunamadı ya da rapor basamaz.": "لم يتم العثور على الطابعة المختارة في هذا الفرع أو لا يمكنها طباعة التقارير.",
+  "Hazır açılış tutarları liste olmalı.": "يجب أن تكون مبالغ الافتتاح الجاهزة قائمة.",
+  "En çok 6 hazır açılış tutarı tanımlanabilir.": "يمكن تحديد 6 مبالغ افتتاح جاهزة كحد أقصى.",
+  "Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.": "يجب أن يكون مبلغ الافتتاح الجاهز صفرًا أو مبلغًا موجبًا.",
   "Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.": "لا يمكن إجراء العدّ المرحلي إلا من أمين الصندوق أو من لديه صلاحية الموافقة.",
   "Aralık en fazla {MAX_DAYS} gün olabilir.": "يمكن أن تكون الفترة {MAX_DAYS} يومًا كحد أقصى.",
   "Arşivde": "في الأرشيف",
@@ -1031,6 +1040,9 @@ const sozluk: Record<string, string> = {
   "Ürünü kayıtlı olmayan satış": "بيع دون منتجات مسجلة",
   "Carinin aldığı ürünler": "المنتجات المشتراة على الحساب",
   "Son alış tarihi": "تاريخ آخر شراء",
+  "Gün bitti, {n} adisyon açık kaldı: {şube}": "انتهى اليوم وبقيت طلبات مفتوحة ({n}): {şube}",
+  "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "المتبقي غير المدفوع {kalan}. الطلبات: {liste}.",
+  "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "الطلبات: {liste}. قم بتحصيلها وإغلاقها أو إلغائها.",
 };
 
 export default sozluk;

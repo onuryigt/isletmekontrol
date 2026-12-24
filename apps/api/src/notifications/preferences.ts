@@ -53,7 +53,8 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     label: 'Gider ve kasa',
     description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, iş günü bittiği halde açık kalan kasa, kasada sınırı aşan nakit, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.',
     // Açık kalan kasa bildirimi satış ekranı yöneticisine gider; finans modülü kapalı olsa da kapatabilmeli.
-    permission: ['CASH_CLOSE_SUBMIT', 'POS_MANAGE'],
+    // Fatura vadesi ve toplu okuma özeti de buradadır; alan herkes kapatabilmeli.
+    permission: ['CASH_CLOSE_SUBMIT', 'POS_MANAGE', 'FINANCE_VIEW', 'INVOICE_CREATE'],
   },
   {
     code: 'STOCK',
@@ -117,7 +118,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind === 'POS_ORDER_NOTIFY' || kind === 'POS_PAYMENT_NOTIFY') return 'SALES';
   if (kind.startsWith('SALES_')) return 'SALES';
   if (kind.startsWith('POS_COMPLAINT_')) return 'COMPLAINTS';
-  if (kind === 'POS_TILL_OPEN' || kind === 'POS_TILL_CASH') return 'FINANCE';
+  if (kind === 'POS_TILL_OPEN' || kind === 'POS_TILL_CASH' || kind === 'POS_OPEN_TICKETS') return 'FINANCE';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';
   if (kind.startsWith('LEAVE_')) return 'LEAVES';

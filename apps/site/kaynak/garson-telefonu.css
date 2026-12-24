@@ -3,6 +3,6 @@
 .sira li:nth-child(2){padding-top:clamp(0px,5vw,80px)}
 .sira h3{font-size:24px;letter-spacing:-.02em;font-weight:450}
 .sira p{margin-top:8px;font-size:17px;line-height:1.5;max-width:380px}
-.kurulum>li{padding:22px 0;border-top:1px solid #cfcec7}
-.kurulum>li:last-child{border-bottom:1px solid #cfcec7}
+.kurulum>li{padding:22px 0;border-top:1px solid var(--cizgi-tas)}
+.kurulum>li:last-child{border-bottom:1px solid var(--cizgi-tas)}
 @media(max-width:899px){.sira{grid-template-columns:minmax(0,1fr)}.sira li:nth-child(2){padding-top:0}.sira .telefon{max-width:236px;margin-bottom:22px}}

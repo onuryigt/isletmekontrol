@@ -71,7 +71,9 @@ import {
   ShiftQueryDto,
   ShiftRequestOptionsQueryDto,
   ShiftRequestQueryDto,
+  TaskCalendarQueryDto,
   TaskDoneDto,
+  TaskStartDto,
   TaskQueryDto,
   UpdateAttendanceDto,
   UpdateShiftDto,
@@ -521,6 +523,13 @@ export class TasksController {
     return this.service.day(access, q);
   }
 
+  /** Görev takvimi: tarih aralığı, şube ve tek kişi süzgeciyle; planlı ve gerçek süreler. */
+  @RequirePermission('TASK_VIEW')
+  @Get('calendar')
+  calendar(@CurrentAccess() access: Access, @Query() q: TaskCalendarQueryDto) {
+    return this.service.calendar(access, q);
+  }
+
   /** Rol tabanlı görevde seçilebilecek roller. */
   @RequirePermission('TASK_MANAGE')
   @Get('roles')
@@ -571,6 +580,14 @@ export class TasksController {
   @Delete(':id')
   remove(@CurrentAccess() access: Access, @Id() id: string) {
     return this.service.remove(access, id);
+  }
+
+  /** Göreve başlandı (`started: false`: geri al). Tamamlamak için başlatmak gerekmez. */
+  @RequirePermission('TASK_VIEW')
+  @Post(':id/start')
+  @HttpCode(200)
+  start(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: TaskStartDto) {
+    return this.service.setStarted(access, id, dto.started !== false);
   }
 
   @RequirePermission('TASK_VIEW')

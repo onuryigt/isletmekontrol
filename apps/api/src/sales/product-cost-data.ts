@@ -8,7 +8,8 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { CostHistoryRow, costOnDay } from '../stock/cost-on-day';
 import { type CostMethod, costRules, type DailyCosts, loadDailyCosts } from '../stock/daily-costs';
-import { dec } from '../stock/stock';
+import { isFeeItem } from '../pos/delivery-fee';
+import { dec, ZERO } from '../stock/stock';
 import { CostLookup, menuUnitCost, optionUnitCost } from '../stock/stock-calc';
 import { chosenOptions, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, saleRecipe, toShape } from '../stock/stock-recipe-data';
 import { currencyCode } from './currency';
@@ -100,6 +101,8 @@ export class UnitCosts {
   }
 
   private source(productKey: string, companions: string[]): (day: string) => UnitCostResult {
+    // Teslimat ücreti ürün değildir: reçetesi aranmaz, malzeme maliyeti yoktur.
+    if (isFeeItem({ productKey })) return () => ({ cost: ZERO });
     const keys = new Set([productKey, ...companions]);
     const source = saleRecipe(productKey, keys, this.data);
     if (!('recipe' in source)) {

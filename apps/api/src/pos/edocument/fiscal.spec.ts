@@ -118,6 +118,14 @@ it('paket satırında seçilen departman ve KDV ile hesaplar, brüt tutarı koru
   expect(await fiscalLines(tx as never,t,{l:'g'})).toEqual([{id:'l',name:'Örnek',amount:1200,tax:200,rateBp:2000,department:2}]);
 });
 
+it('teslimat ücreti aynı KDV oranındaki en küçük departmana yazılır; o oranda departman yoksa eşleme istenir',async()=>{
+  const groups=[{id:'g',rateBp:2000,fiscalDepartment:5},{id:'h',rateBp:2000,fiscalDepartment:3},{id:'x',rateBp:1000,fiscalDepartment:1}];
+  const tx={posTaxGroup:{findMany:async()=>groups},posMenuItem:{findMany:async()=>[]}};
+  const fee=(taxRateBp:number)=>({lines:[{id:'f',kind:'FEE',name:'Teslimat ücreti',taxRateBp,quantity:1,unitPrice:2990,parentLineId:null,removedAt:null}],total:2990}) as unknown as Ticket;
+  expect(await fiscalLines(tx as never,fee(2000),{})).toEqual([{id:'f',name:'Teslimat ücreti',amount:2990,tax:498,rateBp:2000,department:3}]);
+  await expect(fiscalLines(tx as never,fee(100),{})).rejects.toMatchObject({response:{code:'FISCAL_DEPARTMENT'}});
+});
+
 it('kapanış bağlantısı cihaz ve zaman aralığıyla sınırlıdır, aynı Z ikinci kez kesilmez',async()=>{
   const service=new FiscalService({} as never,{} as never,{} as never,{} as never,{} as never);
   const record=jest.spyOn(service,'record').mockResolvedValue(undefined);

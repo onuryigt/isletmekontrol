@@ -2,7 +2,7 @@
 .ara{padding-block:clamp(28px,3vw,48px) clamp(56px,5.4vw,96px)}
 .ara form{max-width:920px}
 .ara label{display:block;font-size:19px;margin-bottom:10px}
-.ara input{width:100%;min-height:64px;padding:0 20px;border:1px solid #8b9599;border-radius:8px;background:#fff;color:var(--ink);font:400 22px Onest,sans-serif;-webkit-appearance:none;appearance:none}
+.ara input{width:100%;min-height:64px;padding:0 20px;border:1px solid var(--kenarlik);border-radius:8px;background:var(--kutu);color:var(--ink);font:400 22px Onest,sans-serif;-webkit-appearance:none;appearance:none}
 #soru::-webkit-search-cancel-button{filter:grayscale(1)}
 #ara-durum{margin-top:14px;font-size:17px}
 #ara-durum:has(+#sonuc:not(:empty)){margin-bottom:14px}

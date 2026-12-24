@@ -1,5 +1,5 @@
-.satirsiz>li{padding:22px 0;border-top:1px solid #cfcec7}
-.satirsiz>li:last-child{border-bottom:1px solid #cfcec7}
+.satirsiz>li{padding:22px 0;border-top:1px solid var(--cizgi-tas)}
+.satirsiz>li:last-child{border-bottom:1px solid var(--cizgi-tas)}
 .fiyat .dar{margin-top:0;max-width:560px}
 @media(max-width:899px){.yanyana>picture{padding-inline:var(--kenar)}}
 .acilis .kap.acilis-ekran{display:block;padding-block:0}

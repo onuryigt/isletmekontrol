@@ -117,6 +117,8 @@ export interface PosSettingsValues {
   /** Satış ekranında bahşiş alınır ve hızlı yüzdeler. */
   tipsEnabled: boolean;
   tipPresets: number[];
+  /** Kasa açılırken tek dokunuşla seçilen açılış tutarları (kuruş). */
+  openingPresets: number[];
   /** Ödemeye geçmek için taslak kalem kalmamalı (kapalıysa taslaklar ödemede kayda geçer). */
   payRequiresSaved: boolean;
   /** Kısmi ödemede tek mali fiş (POS-9'da uygulanır). */
@@ -188,6 +190,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   breakQr: true,
   tipsEnabled: true,
   tipPresets: [5, 10, 15],
+  openingPresets: [],
   payRequiresSaved: false,
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
@@ -247,6 +250,15 @@ export function normalizeTipPresets(raw: unknown): number[] {
   return out.sort((a, b) => a - b);
 }
 
+const MAX_OPENING = 2_000_000_000;
+/** Hazır açılış tutarları: 0–6 değer, kuruş, tekil; sıralı döner. Açılışın kendisiyle aynı sınır (`Opening.opening`). */
+export function normalizeOpeningPresets(raw: unknown): number[] {
+  if (!Array.isArray(raw)) throw new SettingsError(tmsg('Hazır açılış tutarları liste olmalı.'));
+  if (raw.length > 6) throw new SettingsError(tmsg('En çok 6 hazır açılış tutarı tanımlanabilir.'));
+  if (raw.some(v => !Number.isInteger(v) || v < 0 || v > MAX_OPENING)) throw new SettingsError(tmsg('Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.'));
+  return [...new Set(raw as number[])].sort((a, b) => a - b);
+}
+
 /**
  * Bir katmanın kısmi ayarlarını doğrular. `null` değer "üsttekini kullan"
  * demektir ve anahtar silinir. Bilinmeyen anahtar reddedilir.
@@ -270,6 +282,7 @@ export function normalizePartial(raw: unknown): Partial<PosSettingsValues> {
       out[key] = v.trim();
     } else if (key === 'colorRules') out[key] = normalizeColorRules(v);
     else if (key === 'tipPresets') out[key] = normalizeTipPresets(v);
+    else if (key === 'openingPresets') out[key] = normalizeOpeningPresets(v);
     else if (key === 'autoLockSec') {
       if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_LOCK_SEC || ((v as number) > 0 && (v as number) < 10)) {
         throw new SettingsError(tmsg('Otomatik kilit 0 (kapalı) ya da 10–3600 saniye olmalı.'));
@@ -307,7 +320,7 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 
 /** Katmanları birleştirir; her anahtarın hangi katmandan geldiği de döner. */
 export function effectiveSettings(layers: { business?: unknown; profile?: unknown; terminal?: unknown }) {
-  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets] };
+  const values: PosSettingsValues = { ...DEFAULT_SETTINGS, colorRules: [...DEFAULT_SETTINGS.colorRules], tipPresets: [...DEFAULT_SETTINGS.tipPresets], openingPresets: [] };
   const source = Object.fromEntries(SETTING_KEYS.map((k) => [k, 'default'])) as Record<SettingKey, SettingSource>;
   for (const name of ['business', 'profile', 'terminal'] as const) {
     const layer = readLayer(layers[name]);

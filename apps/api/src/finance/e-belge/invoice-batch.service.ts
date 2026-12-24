@@ -13,18 +13,23 @@
  * toplu onayda atlanan her belgenin nedeni yazılır.
  *
  * Okuma süreç içinde arka planda yürür; sayfa durumu yoklar. Sunucu yeniden
- * başlarsa yarım kalan belge bir sonraki bakışta yeniden sıraya girer.
+ * başlarsa yarım kalan belge bir sonraki bakışta ya da zamanlayıcıda yeniden
+ * sıraya girer. Parti bitince başlatan kişi bir kez bildirim alır.
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 
 import { Access } from '../../access/access';
+import { AccessService } from '../../access/access.service';
 import type { PermissionKey } from '../../access/permissions';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { t } from '../../i18n/dictionary';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { memberAccesses } from '../../notifications/recipients';
 import { detectDocument, FinanceDocumentStorage } from '../finance-document-storage';
-import { actorName, coveredBranch, requireAny } from '../finance-common';
+import { actorName, coveredBranch, financeRuns, requireAny } from '../finance-common';
 import { InvoicesService } from '../invoices.service';
 import { computeInvoice, normalizeTaxId } from '../ledger';
 import { coversAnyBranch } from '../ledger-common';
@@ -40,6 +45,10 @@ export const MAX_BATCH_FILES = 20;
 const MAX_XML_BYTES = 2 * 1024 * 1024;
 /** Bu süreden uzun "okunuyor" kalan belge (sunucu yeniden başladı) yeniden sıraya girer. */
 const STALE_READING_MS = 5 * 60_000;
+/** Zamanlayıcı bu kadar denemeden sonra yarıda kalan belgeyi okunamadı sayar (sunucuyu düşüren belge döngüye girmesin). */
+const MAX_AUTO_ATTEMPTS = 3;
+/** Bundan eski yarım parti kendiliğinden sürdürülmez. */
+const RESUME_WINDOW_MS = 7 * 86_400_000;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type ReadItemStatus = 'QUEUED' | 'READING' | 'READ' | 'FAILED' | 'CONFIRMED' | 'DISMISSED';
@@ -95,13 +104,14 @@ export function totalGap(draft: Pick<InvoiceDraft, 'expectedTotal' | 'rounding'>
   return draft.expectedTotal - (computed + (draft.rounding ?? 0));
 }
 
+const READ_FAILED = 'Belge okunurken beklenmeyen bir hata oldu.';
 const errorText = (e: unknown): string => {
   if (e instanceof HttpException) {
     const r = e.getResponse() as string | { message?: string | string[] };
     const m = typeof r === 'string' ? r : Array.isArray(r.message) ? r.message.join(' ') : r.message;
     return (m ?? e.message).slice(0, 500);
   }
-  return 'Belge okunurken beklenmeyen bir hata oldu.';
+  return READ_FAILED;
 };
 
 type ItemRow = Prisma.InvoiceReadItemGetPayload<object>;
@@ -118,6 +128,8 @@ export class InvoiceBatchService {
     private readonly storage: FinanceDocumentStorage,
     private readonly invoices: InvoicesService,
     private readonly parties: PartiesService,
+    private readonly notifications: NotificationsService,
+    private readonly accesses: AccessService,
   ) {}
 
   private async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[]) {
@@ -218,10 +230,94 @@ export class InvoiceBatchService {
         const claimed = await tx.invoiceReadItem.updateMany({ where: { id: item.id, status: 'QUEUED' }, data: { status: 'READING', attempts: { increment: 1 }, error: null } });
         return claimed.count ? item : undefined;
       });
-      if (next === null) return done;
+      if (next === null) {
+        // Bildirim yazılamazsa okuma bozulmuş sayılmaz; zamanlayıcı yeniden dener.
+        await this.announce(access.accountId, batchId).catch((e) => this.logger.warn(`Okuma partisi ${batchId} bildirilemedi: ${(e as Error).message}`));
+        return done;
+      }
       if (next === undefined) continue;
       await this.readOne(access, next);
       done += 1;
+    }
+  }
+
+  /**
+   * Partide okunacak belge kalmadıysa başlatan kişiye okunan ve okunamayan
+   * sayısını bir kez bildirir. Partiyi işaretleyen tek sunucu gönderir;
+   * yeniden okuma işareti kaldırmaz.
+   */
+  private async announce(accountId: string, batchId: string): Promise<boolean> {
+    return this.db.run({ accountId }, async (tx) => {
+      if (await tx.invoiceReadItem.count({ where: { batchId, status: { in: ['QUEUED', 'READING'] } } })) return false;
+      const { count } = await tx.invoiceReadBatch.updateMany({ where: { id: batchId, readNotifiedAt: null }, data: { readNotifiedAt: new Date() } });
+      if (!count) return false;
+      const batch = await tx.invoiceReadBatch.findUniqueOrThrow({ where: { id: batchId } });
+      const items = await tx.invoiceReadItem.findMany({ where: { batchId }, select: { status: true, readAt: true } });
+      const read = items.filter((i) => i.readAt && i.status !== 'FAILED').length;
+      const failed = items.length - read;
+      const starter = (await memberAccesses(tx, accountId, true)).find((a) => a.membershipId === batch.createdById);
+      if (starter && (await coversAnyBranch(tx, starter, batch.businessId, EINVOICE_READERS))) {
+        await this.notifications.notifyLocalized(tx, accountId, {
+          kind: 'FINANCE_INVOICE_BATCH_READ',
+          title: (lang) => t(lang, 'Toplu fatura okuma bitti: {ad}', { ad: batch.name }),
+          body: (lang) => {
+            if (!failed) return t(lang, '{okunan} belge okundu.', { okunan: read });
+            return t(lang, '{okunan} belge okundu, {okunamayan} belge okunamadı.', { okunan: read, okunamayan: failed });
+          },
+          link: `/panel/finans/toplu-fatura-okuma?parti=${batchId}`,
+          recipients: [starter.membershipId],
+        });
+      }
+      return true;
+    });
+  }
+
+  /**
+   * Sunucu okurken kapandıysa yarım kalan partileri başlatan kişinin yetkisiyle
+   * tamamlar ve bildirimi gitmemiş bitmiş partileri bildirir. Son beş dakikada
+   * hareket gören partiye dokunmaz. Tamamlanan parti sayısını döner.
+   */
+  async resumeUnfinished(now = new Date()): Promise<number> {
+    const accounts = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT finance_account_ids AS id FROM finance_account_ids()`));
+    const stale = new Date(now.getTime() - STALE_READING_MS);
+    let finished = 0;
+    for (const { id: accountId } of accounts) {
+      try {
+        const batches = await this.db.run({ accountId }, async (tx) => {
+          const rows = await tx.invoiceReadBatch.findMany({
+            where: { readNotifiedAt: null, createdAt: { gte: new Date(now.getTime() - RESUME_WINDOW_MS), lt: stale }, items: { none: { status: { in: ['QUEUED', 'READING'] }, updatedAt: { gte: stale } } } },
+            select: { id: true, createdById: true },
+            orderBy: { createdAt: 'asc' },
+            take: 20,
+          });
+          return rows.length && (await financeRuns(tx, accountId, now)) ? rows : [];
+        });
+        for (const b of batches) if (await this.resume(accountId, b, stale)) finished += 1;
+      } catch (e) {
+        this.logger.error(`Yarım kalan okuma sürdürülemedi (${accountId}): ${(e as Error).message}`);
+      }
+    }
+    return finished;
+  }
+
+  private async resume(accountId: string, batch: { id: string; createdById: string | null }, stale: Date): Promise<boolean> {
+    const { left, userId } = await this.db.run({ accountId }, async (tx) => {
+      const stuck = { batchId: batch.id, updatedAt: { lt: stale } };
+      await tx.invoiceReadItem.updateMany({ where: { ...stuck, status: 'READING', attempts: { gte: MAX_AUTO_ATTEMPTS } }, data: { status: 'FAILED', error: READ_FAILED } });
+      await tx.invoiceReadItem.updateMany({ where: { ...stuck, status: 'READING' }, data: { status: 'QUEUED' } });
+      const starter = batch.createdById ? await tx.membership.findFirst({ where: { id: batch.createdById, status: 'ACTIVE' }, select: { userId: true } }) : null;
+      return { left: await tx.invoiceReadItem.count({ where: { batchId: batch.id, status: { in: ['QUEUED', 'READING'] } } }), userId: starter?.userId };
+    });
+    if (!left) return this.announce(accountId, batch.id);
+    if (!userId || this.running.has(batch.id)) return false;
+    const loaded = await this.accesses.load(userId, accountId);
+    // Yetkisi kalkan kişinin adına okuma yapılmaz; belge sırada kalır, partiyi açan yetkili sürdürür.
+    if (!loaded.ok || !loaded.access.has('INVOICE_CREATE')) return false;
+    this.running.add(batch.id);
+    try {
+      return (await this.drain(loaded.access, batch.id)) > 0;
+    } finally {
+      this.running.delete(batch.id);
     }
   }
 

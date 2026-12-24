@@ -776,6 +776,16 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisi karantinada; gönderilemez.": "{ad}: партия {lotNo} на карантине; отправить её нельзя.",
   "{ad}: {lotNo} partisinde {miktar} {birim} var.": "{ad}: в партии {lotNo} есть {miktar} {birim}.",
   "{sayi} partinin son kullanma tarihine sevk sınırından az gün kaldı; kontrol edip onaylayın.": "У {sayi} партий до окончания срока годности осталось меньше дней, чем предел отгрузки; проверьте и подтвердите.",
+  "{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.": "{ad} нельзя перевести в эту единицу: количество в рецепте {recete} станет равным 0. Выберите меньшую единицу.",
+  "{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.": "{ad} используется в открытом производственном заказе (№ {no}). Завершите или отмените заказ, прежде чем менять складскую единицу.",
+  "Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.": "Складская единица товара только что изменилась. Обновите страницу и повторите попытку.",
+  "Hedef marj %1 ile %95 arasında olmalı.": "Целевая маржа должна быть от 1 % до 95 %.",
+  "KDV hariç satış fiyatı (TL)": "Цена продажи без НДС (TL)",
+  "Hedef marj (%)": "Целевая маржа (%)",
+  "Önerilen fiyat (KDV dahil, TL)": "Рекомендуемая цена (с НДС, TL)",
+  "Satıştan düşen": "Списано по продажам",
+  "Maliyet kaydı bulunamadı.": "Запись о себестоимости не найдена.",
+  "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Эта себестоимость взята из документа; отмените документ.",
 };
 
 export default sozluk;

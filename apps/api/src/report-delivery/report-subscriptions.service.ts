@@ -512,7 +512,7 @@ export class ReportSubscriptionsService {
 
   /** u-rapor-isletme: müşteri uygulaması göstergeleri; yetki yoksa null. */
   private async mobileOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestData['mobile']> {
-    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period, currency));
+    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period, currency), { snapshot: true, timeoutMs: 30_000 });
   }
 
   /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. */

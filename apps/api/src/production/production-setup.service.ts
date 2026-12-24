@@ -21,6 +21,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { convertQuantity, Dec, dec, UnitMismatchError } from '../stock/stock';
 import { actorName, assertSeesBusiness, coveredBranch, coveredWarehouse, requireAny, unitMap, unitsFor, visibleBranches, warehousesOf } from '../stock/stock-common';
+import { lockUnits } from '../stock/stock-unit-change';
 import { StockCostsService } from '../stock/stock-costs.service';
 import { lockRows } from '../stock/stock-locks';
 import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, wasteKeeper } from '../stock/stock-recipe-data';
@@ -337,6 +338,7 @@ export class ProductionSetupService {
     if (lines.length > MAX_VERSION_LINES) throw new BadRequestException('Reçetede çok fazla satır var.');
     const units = await unitMap(tx);
     const ids = [...new Set(lines.map((l) => l.productId))];
+    await lockUnits(tx, ids);
     const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
     const cardOf = new Map(cards.map((c) => [c.id, c]));
     const keep = wasteKeeper(stored.map((l) => ({ key: l.productId, wastePercent: l.wastePercent })));
@@ -592,6 +594,9 @@ export class ProductionSetupService {
   /** Onay: sürüm reçeteye yazılır (satırlar, verim, süre); maliyet anlık görüntüsü alınır. */
   approve(access: Access, id: string, dto: DecideVersionDto) {
     return this.db.run(access, async (tx) => {
+      // Kartlar sürümden önce kilitlenir: birim değişikliği de kart → sürüm sırasıyla yazar.
+      const seen = await tx.stockRecipeVersion.findUnique({ where: { id }, select: { lines: true } });
+      await lockUnits(tx, ((seen?.lines ?? []) as unknown as VersionLine[]).map((l) => l.productId));
       const v = await this.lockVersion(tx, access, id);
       const r = await this.semiRecipe(tx, v.recipeId);
       if (r.archivedAt) throw new BadRequestException('Reçete arşivde; önce geri alın.');

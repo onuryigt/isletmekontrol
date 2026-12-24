@@ -23,6 +23,7 @@ describe('CSV', () => {
     expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
     // Sayılar dokunulmadan yazılır.
     expect(csvCell(-1)).toBe('-1');
+    expect([csvCell(-0.0375, 4), csvCell(1.5, 4), csvCell(2, 4), csvCell(1.5)]).toEqual(['-0,0375', '1,5', '2', '1,50']);
     expect(csvCell(null)).toBe('');
     expect(csvCell(true)).toBe('Evet');
   });
