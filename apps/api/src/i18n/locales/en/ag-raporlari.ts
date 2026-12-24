@@ -24,5 +24,6 @@ const dict: Record<string, string> = {
   "KDV dahil": "Including VAT",
   "İade belgesi": "Return documents",
   "Eğitim düzeyi": "Education level",
+  "Bütün gruplar (gizli)": "All groups (hidden)",
 };
 export default dict;
