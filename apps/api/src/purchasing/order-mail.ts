@@ -15,15 +15,17 @@ export function mailStatus(m: { status: string; createdAt: Date }, now = new Dat
 }
 
 const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EDNS', 'EHOSTUNREACH', 'ENETUNREACH']);
+/** SMTP kitaplığı bağlanma hatasının kodunu kendi koduyla değiştirir; hangi adımda kaldığı burada yazar. */
+const CONNECT_STEPS = new Set(['connect', 'getaddrinfo']);
 const REFUSED = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE']);
 
 /** Hatanın anlamı. Postanın gitmediği kesin değilse NO_ANSWER: kendiliğinden yeniden gönderilmez. */
 export function classifyMailError(e: unknown): OrderMailError {
   if (e instanceof MailProviderError) return e.status < 500 ? 'REJECTED' : 'NO_ANSWER';
-  const err = e as { code?: unknown; responseCode?: unknown; cause?: { code?: unknown } } | null;
+  const err = e as { code?: unknown; responseCode?: unknown; syscall?: unknown; cause?: { code?: unknown } } | null;
   const codes = [err?.code, err?.cause?.code].filter((c): c is string => typeof c === 'string');
   if (codes.some((c) => REFUSED.has(c)) || typeof err?.responseCode === 'number') return 'REJECTED';
-  if (codes.some((c) => NOT_CONNECTED.has(c))) return 'UNREACHABLE';
+  if (codes.some((c) => NOT_CONNECTED.has(c)) || CONNECT_STEPS.has(err?.syscall as string)) return 'UNREACHABLE';
   return 'NO_ANSWER';
 }
 

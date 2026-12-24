@@ -145,6 +145,27 @@ describe('siparişi e-postayla gönderme', () => {
     expect(mail.sent).toHaveLength(2);
   });
 
+  it('posta giderken sipariş kapatılırsa kapalı kalır, gönderim yine yazılır; elle işaretlenen sipariş sonradan e-postalanabilir', async () => {
+    const o = await approved();
+    mail.next = async () => {
+      await api().post(`/purchasing/orders/${o.id}/close`).send({ reason: 'Vazgeçildi' }).expect(201);
+    };
+    const r = (await send(o.id).expect(201)).body;
+    expect(r.status).not.toBe('SENT');
+    expect(r).toMatchObject({ alreadySent: false, can: { email: false }, mails: [{ status: 'SENT' }] });
+    expect(r.sentAt).toBeTruthy();
+    // Kapalı siparişte yineleme eski sonucu döner, bilerek yeniden gönderme durur.
+    expect((await send(o.id).expect(201)).body.alreadySent).toBe(true);
+    expect((await send(o.id, { resendOf: r.mails[0].id }).expect(409)).body.code).toBe('ORDER_NOT_SENDABLE');
+    expect(mail.sent).toHaveLength(1);
+
+    const manual = await approved();
+    const marked = (await api().post(`/purchasing/orders/${manual.id}/send`).send({}).expect(201)).body;
+    expect(marked).toMatchObject({ status: 'SENT', mails: [] });
+    expect((await send(manual.id).expect(201)).body).toMatchObject({ status: 'SENT', sentAt: marked.sentAt, alreadySent: false, mails: [{ status: 'SENT' }] });
+    expect(mail.sent).toHaveLength(2);
+  });
+
   it('yarıda kalan gönderim süresi dolunca belirsiz görünür ve engel olmaz', async () => {
     const o = await approved();
     const id = (await db.query(`INSERT INTO purchase_order_mails (id, account_id, order_id, to_email, requested_by_name, created_at) VALUES (gen_random_uuid(), $1, $2, 'x@y.test', 'Biri', (now() AT TIME ZONE 'UTC') - interval '1 hour') RETURNING id`, [A.accountId, o.id])).rows[0].id;
