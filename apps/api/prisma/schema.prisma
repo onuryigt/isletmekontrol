@@ -6791,6 +6791,10 @@ model ApiKey {
   createdByName String?     @map("created_by_name")
   /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
   dailyLimit    Int?        @map("daily_limit")
+  /// Verilen veri grupları (SALES, STAFF, STOCK). Boş dizi: sınır yok (ayrım gelmeden önceki anahtarlar).
+  dataGroups    String[]    @default([]) @map("data_groups")
+  /// Bu anahtar yenilemeyle açıldıysa yerine geçtiği anahtar; eskisi `expiresAt` anında kapanır.
+  rotatedFromId String?     @map("rotated_from_id") @db.Uuid
   createdAt     DateTime    @default(now()) @map("created_at")
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
@@ -6799,6 +6803,7 @@ model ApiKey {
   requests ApiRequestLog[]
 
   @@unique([accountId, id])
+  @@unique([accountId, rotatedFromId])
   @@index([accountId])
   @@map("api_keys")
 }

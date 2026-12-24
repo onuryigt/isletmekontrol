@@ -468,6 +468,7 @@ export const AUDIT_ACTIONS = {
   'api.key_created': "Veri API'si anahtarı oluşturuldu",
   'api.key_updated': "Veri API'si anahtarının adı ya da notu değişti",
   'api.key_revoked': "Veri API'si anahtarı iptal edildi",
+  'api.key_rotated': "Veri API'si anahtarı yenilendi",
   'api.keys_archived': "İptal edilen veri API'si anahtarları arşivlendi",
   'api.key_restored': "Veri API'si anahtarı arşivden çıkarıldı",
   'api.write': 'Dış bağlantı (API) kayıt yazdı',

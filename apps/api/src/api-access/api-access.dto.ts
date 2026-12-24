@@ -1,6 +1,8 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
   IsArray,
   IsDateString,
   IsIn,
@@ -13,9 +15,14 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export const API_SCOPES = ['READ', 'READ_WRITE', 'POS_READ'] as const;
+
+/** Anahtara ayrı ayrı verilen veri grupları. */
+export const API_DATA_GROUPS = ['SALES', 'STAFF', 'STOCK'] as const;
+export type ApiDataGroup = (typeof API_DATA_GROUPS)[number];
 
 /** Günlük tavanın üst sınırı (veritabanı kısıtıyla aynı). */
 export const API_DAILY_LIMIT_MAX = 10_000_000;
@@ -29,6 +36,15 @@ export class CreateApiKeyDto {
   @IsOptional() @IsDateString() expiresAt?: string;
   /** Günlük kabul edilen istek tavanı; yok ya da null: tavan yok. */
   @IsOptional() @IsInt() @Min(1) @Max(API_DAILY_LIMIT_MAX) dailyLimit?: number | null;
+  /** Verilen veri grupları; yok: hepsi. POS_READ anahtarında gönderilmez. */
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayNotEmpty() @ArrayUnique() @IsIn(API_DATA_GROUPS, { each: true }) dataGroups?: ApiDataGroup[];
+}
+
+export class RotateApiKeyDto {
+  /** Eski anahtarın kapanacağı an; yok: 24 saat sonra. En çok 30 gün. */
+  @ValidateIf((_, v) => v !== undefined) @IsDateString() closeOldAt?: string;
+  /** Yeni anahtarın son kullanma anı; yok: eskisininki, null: süresiz. */
+  @IsOptional() @IsDateString() expiresAt?: string | null;
 }
 
 export class UpdateApiKeyDto {
