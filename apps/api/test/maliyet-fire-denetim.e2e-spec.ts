@@ -4,7 +4,7 @@
  */
 import request from 'supertest';
 
-import { signup, SignedUp } from './helpers';
+import { secretScan, signup, SignedUp } from './helpers';
 import { istDay, pos5Setup, Pos5 } from './pos5-kit';
 
 jest.setTimeout(600_000);
@@ -50,7 +50,7 @@ describe('fire ve maliyet: sınır durumları', () => {
     expect(await read()).toContain('43,21');
     const hidden = await read(auditor);
     expect(hidden).toContain('Geçmiş eti firesi %0 → %20');
-    expect(hidden).not.toMatch(/43,21|4321|İşçilik/);
+    expect(secretScan(hidden)).not.toMatch(/43,21|4321|İşçilik/);
   });
 
   it('aynı reçete aynı anda kaydedilince satırlar çoğalmaz', async () => {
