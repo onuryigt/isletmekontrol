@@ -87,8 +87,6 @@ services:
       # Veri API'si: istek sınırı ve 90 günlük kayıt temizliği (docs/asama-52.md).
       API_RATE_LIMIT_PER_MIN: ${API_RATE_LIMIT_PER_MIN:-120}
       API_LOG_PRUNE_HOURS: ${API_LOG_PRUNE_HOURS:-24}
-      # Dış sisteme olay bildirimi: kuyruğa bakma aralığı, milisaniye (0 kapalı).
-      WEBHOOK_DISPATCH_TICK_MS: ${WEBHOOK_DISPATCH_TICK_MS:-5000}
       # Tekrarlı görevlerin günlük görevini açar (docs/asama-31.md).
       TASK_RECURRENCE_INTERVAL_MINUTES: ${TASK_RECURRENCE_INTERVAL_MINUTES:-15}
       INSPECTION_SCHEDULE_INTERVAL_MINUTES: ${INSPECTION_SCHEDULE_INTERVAL_MINUTES:-15}
