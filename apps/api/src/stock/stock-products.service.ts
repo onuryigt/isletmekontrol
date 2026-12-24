@@ -15,6 +15,7 @@ import {
   convertUnitPrice,
   isCritical,
   MAX_BARCODES,
+  MAX_PRICE,
   nameKey,
   nextProductCode,
   normalizeBarcode,
@@ -34,7 +35,7 @@ import {
 import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
-import { lockForUnitChange, openWorkOrder, openWorkOrderText, rebaseRecipes, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
+import { lockForUnitChange, rebaseRecipes, unitChangeBlocker, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -130,8 +131,12 @@ function rebasedPack(pack: Dec | null, from: UnitRow, to: UnitRow): number | nul
   return convertQuantity(next, to, from).eq(pack) ? Number(next) : null;
 }
 
-/** Şube fiyatının yeni stok birimindeki değeri (0,5 kuruş/g → 500 kuruş/kg); birim ailesi başkaysa boş. */
-const rebasedPrice = (price: Dec | null, from: UnitRow, to: UnitRow): number | null => (price && from.family === to.family ? Number(convertUnitPrice(price, from, to)) : null);
+/** Şube fiyatının yeni stok birimindeki değeri (0,5 kuruş/g → 500 kuruş/kg); birim ailesi başkaysa ya da fiyat sınırı aşılıyorsa boş. */
+function rebasedPrice(price: Dec | null, from: UnitRow, to: UnitRow): number | null {
+  if (!price || from.family !== to.family) return null;
+  const next = convertUnitPrice(price, from, to);
+  return next.lte(MAX_PRICE) ? Number(next) : null;
+}
 
 interface PlanRow {
   row: number;
@@ -480,8 +485,8 @@ export class StockProductsService {
         // Fiyat geçmişi de stok birimi başınadır: birim değişirse eski fiyatlar yeni birimin fiyatı sanılır.
         const priced = await tx.stockCostRecord.count({ where: { productId: id, status: 'ACTIVE' } });
         if (priced || current.lastCost !== null) throw new ConflictException('Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.');
-        const order = await openWorkOrder(tx, id);
-        if (order !== null) throw new ConflictException(openWorkOrderText(row.name, order));
+        const blocker = await unitChangeBlocker(tx, row);
+        if (blocker !== null) throw new ConflictException(blocker);
         data.unitId = dto.unitId;
         changed.unitId = [row.unitId, dto.unitId];
       }
@@ -787,12 +792,12 @@ export class StockProductsService {
     const byId = new Map(products.map((p) => [p.id, p]));
     for (const r of rows) {
       if (!r.data?.productId || !r.data.unitId) continue;
-      const order = await openWorkOrder(tx, r.data.productId);
-      const coarse = order === null ? await unitTooCoarse(tx, r.data.productId, units.get(r.data.unitId)!, units) : null;
-      if (order === null && coarse === null) continue;
       const cardName = byId.get(r.data.productId)!.name;
+      const blocker = await unitChangeBlocker(tx, { id: r.data.productId, name: cardName });
+      const coarse = blocker === null ? await unitTooCoarse(tx, r.data.productId, units.get(r.data.unitId)!, units) : null;
+      if (blocker === null && coarse === null) continue;
       Object.assign(r, { action: 'ERROR', data: undefined });
-      r.messages.push(order !== null ? openWorkOrderText(cardName, order) : unitTooCoarseText(cardName, coarse!));
+      r.messages.push(blocker ?? unitTooCoarseText(cardName, coarse!));
     }
     // Yalnızca geçerli satırların istediği yeni kategoriler sayılır.
     const wanted = new Set(rows.filter((r) => r.data?.categoryName).map((r) => nameKey(r.data!.categoryName!)));

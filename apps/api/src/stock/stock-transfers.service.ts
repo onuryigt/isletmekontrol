@@ -34,6 +34,7 @@ import { transferLineTotal, transferNo } from './stock-calc';
 import { seesRecipeCost, seesTransferCost } from './cost-access';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
+import { lockUnits } from './stock-unit-change';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
 import { NO_ORIGIN, originOf, PRICE_CARD, PriceOrigin, loadPairRule, suggestPrice, TransferSide } from './stock-transfer-suggestions';
@@ -220,6 +221,8 @@ export class StockTransfersService {
   private async prepare(tx: Tx, source: TransferSide, target: TransferSide, day: string, dto: { lines: readonly PricedTransferLine[] }): Promise<Prepared[]> {
     const units = await unitMap(tx);
     const ids = [...new Set(dto.lines.map((l) => l.productId))];
+    // Miktar kartın birimiyle saklanır: birim, transfer yazılana kadar değişmesin.
+    await lockUnits(tx, ids);
     const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { ...PRICE_CARD, name: true, code: true, businessId: true, unitId: true, archivedAt: true } });
     const cardOf = new Map(cards.map((c) => [c.id, c]));
     const rule = await loadPairRule(tx, source, target, day, ids);
@@ -1023,12 +1026,14 @@ export class StockTransfersService {
   private async scope(tx: Tx, access: Access, q: TransferQueryDto) {
     const branches = await visibleBranches(tx, access, READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
     const ids = branches.map((b) => b.id);
-    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
+    // Bekleyen iş, tarih seçilmedikçe eskidi diye listeden düşmez.
+    const open = q.late || q.decision || q.status === 'PREPARING';
+    const range = open && !q.from && !q.to ? null : resolveRange(q.from, q.to, stockReportDay(branches), 30);
     const side = (dir: 'IN' | 'OUT'): Prisma.StockTransferWhereInput =>
       dir === 'OUT' ? { sourceBranchId: { in: ids }, ...(q.warehouseId ? { sourceWarehouseId: q.warehouseId } : {}) } : { targetBranchId: { in: ids }, ...(q.warehouseId ? { targetWarehouseId: q.warehouseId } : {}) };
     const text = q.q?.trim();
     const where: Prisma.StockTransferWhereInput = {
-      transferDate: { gte: range.from, lte: range.to },
+      ...(range ? { transferDate: { gte: range.from, lte: range.to } } : {}),
       ...(q.status ? { status: q.status } : q.includePreparing || q.late ? {} : { status: { not: 'PREPARING' } }),
       ...(q.direction ? side(q.direction) : { OR: [side('OUT'), side('IN')] }),
       AND: [
@@ -1121,8 +1126,8 @@ export class StockTransfersService {
           byProduct.set(l.productId, g);
         }
       return {
-        from: range.fromDay,
-        to: range.toDay,
+        from: range?.fromDay ?? null,
+        to: range?.toDay ?? null,
         items,
         groups: q.groupByProduct
           ? showAmounts
@@ -1163,7 +1168,7 @@ export class StockTransfersService {
       ...(priced ? [{ header: t(lang, 'Tutar (TL)'), value: (r: Row) => (r.show && !r.l.unpriced ? tl(r.l.lineTotal) : '') }] : []),
       { header: t(lang, 'Faturalı'), value: (r) => (r.t.invoiced ? t(lang, 'Evet') : t(lang, 'Hayır')) },
     ];
-    return exportFile(`depo-transferleri-${range.fromDay}_${range.toDay}`, 'Depo transferleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay }, lang);
+    return exportFile(`depo-transferleri-${range ? `${range.fromDay}_${range.toDay}` : 'acik'}`, 'Depo transferleri', q.format, columns, rows, range ? { from: range.fromDay, to: range.toDay } : {}, lang);
   }
 
   private async detailIn(tx: Tx, access: Access, id: string) {

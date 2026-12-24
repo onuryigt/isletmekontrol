@@ -37,8 +37,9 @@ Durumlar: `PREPARING` (Hazırlanıyor) → `IN_TRANSIT` (Yolda) → `RECEIVED` y
 - Fiyat hazırlanırken yazılandır, gönderirken değişmez. Hazırlanırken fiyatı bilinmeyen satır gönderirken yeniden aranır.
 - Stok gönderirken aranır: yetmezse bugünkü `409` (`force: true` ile gider), sevkiyat hazırlanıyor kalır. Parti seçimi hazırlarken de denetlenir; kısa ömür (`409 LOT_SHORT_LIFE`) gönderirken sorulur.
 - İkinci gönderme `409 TRANSFER_NOT_PREPARING`: ayrıntıyı yeniden okuyun.
+- Hazırlanan ya da yoldaki transferde duran kartın (alan işletmenin kartı da) stok birimi değişmez: `PATCH /stock/products/:id` `409`, içe aktarmada satır hatası; ileti belge numarasını söyler.
 
-**Liste**, `GET /stock/transfers`: hazırlananlar **istenmeden gelmez** (eski ekran bugünkü listesini görsün diye). Yeni ekran `includePreparing=true` göndersin. `status=PREPARING` yalnız hazırlananları, `late=true` gecikenleri (hazırlananlar dahil), `decision=PENDING` karar bekleyenleri verir. Dosya (`/export`) aynı süzgeçleri alır. `total` alanına `preparing`, `late`, `pendingDecisions` eklendi; `total.amount` ve ürün kırılımı hazırlananları saymaz (`status=PREPARING` hariç).
+**Liste**, `GET /stock/transfers`: hazırlananlar **istenmeden gelmez** (eski ekran bugünkü listesini görsün diye). Yeni ekran `includePreparing=true` göndersin. `status=PREPARING` yalnız hazırlananları, `late=true` gecikenleri (hazırlananlar dahil), `decision=PENDING` karar bekleyenleri verir. Bu üçünde `from` ve `to` gönderilmezse tarih sınırı yoktur (eski açık iş kaybolmaz) ve yanıtta `from`, `to` `null` gelir; öteki listeler bugünkü gibi son 30 günü verir. Dosya (`/export`) aynı süzgeçleri alır. `total` alanına `preparing`, `late`, `pendingDecisions` eklendi; `total.amount` ve ürün kırılımı hazırlananları saymaz (`status=PREPARING` hariç).
 
 Satırda ve ayrıntıda yeni alanlar:
 
@@ -70,7 +71,7 @@ Satırda ve ayrıntıda yeni alanlar:
 - Yanıtta `differenceDecision: "DECIDED"`, `differenceDecidedAt`, `differenceDecidedByName`, `differenceDecisionNote`.
 - Karar beklerken fark faturası açılmaz: `409 DIFFERENCE_PENDING`.
 
-`GET /stock/transfer-differences` `decision=PENDING|DECIDED` süzgecini alır; satırda `decision`, `decidedByName`, `decisionNote`, `total.pendingDecisions` (transfer sayısı) gelir.
+`GET /stock/transfer-differences` `decision=PENDING|DECIDED` süzgecini alır; satırda `decision`, `decidedByName`, `decisionNote`, `total.pendingDecisions` (transfer sayısı) gelir. Rapor her zaman tarih aralığıyla çalışır (varsayılan son 30 gün). Kayıp tutarı transferin fiyatıyladır: kurallı çiftte eklenen oranı da içerir.
 
 ## 3. Kartta şube fiyatı ve indirimi
 
@@ -81,7 +82,7 @@ Satırda ve ayrıntıda yeni alanlar:
 ```
 
 - `branchPrice`: **stok birimi** başına kuruş, KDV hariç, en çok 6 ondalık (`1.45` geçerli: kuruşun küsuratı; gram kartında gerekir). `null`: şube fiyatı yok. `branchDiscountBp`: 0–10000; şube fiyatı boşsa uygulanmaz.
-- Stok birimi değişince fiyat yeni birime çevrilir; başka aileye geçerse boşalır.
+- Stok birimi değişince fiyat yeni birime çevrilir; başka aileye geçerse ya da fiyat sınırını aşarsa boşalır.
 
 **Transferde öneri.** Satırda `unitPrice` gönderilmezse sunucu sırayla depo çiftinin kuralını (4. bölüm), şube fiyatını (yalnız başka şubeye) ve kartın maliyetini kullanır. `discountBp` da gönderilmezse kartın indirimi uygulanır; `0` göndermek indirimi elle kaldırır. `unitPrice` gönderilip `discountBp` gönderilmezse indirim 0'dır.
 

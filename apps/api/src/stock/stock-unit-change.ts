@@ -36,13 +36,30 @@ export async function lockUnits(tx: Tx, productIds: Iterable<string>): Promise<v
 }
 
 /** Kartın yer aldığı açık üretim emri: emrin malzemesi eski birimle donmuştur, birim değişmez. */
-export async function openWorkOrder(tx: Tx, productId: string): Promise<number | null> {
+async function openWorkOrder(tx: Tx, productId: string): Promise<number | null> {
   const [row] = await tx.$queryRaw<{ no: number }[]>(Prisma.sql`
     SELECT w.no FROM production_work_orders w JOIN stock_products p ON p.id = ${productId}::uuid AND w.business_id = p.business_id
     WHERE w.status IN ('PLANNED', 'IN_PROGRESS', 'PAUSED')
       AND (w.product_id = p.id OR w.recipe_snapshot->'lines' @> jsonb_build_array(jsonb_build_object('productId', p.id::text)))
     ORDER BY w.no LIMIT 1`);
   return row?.no ?? null;
+}
+
+/**
+ * Kartın gönderen ya da alan tarafta yer aldığı, henüz kapanmamış transferin
+ * belge numarası: satırın miktarı eski birimle saklıdır, birim değişmez.
+ */
+async function openTransfer(tx: Tx, productId: string): Promise<string | null> {
+  const row = await tx.stockTransfer.findFirst({ where: { status: { in: ['PREPARING', 'IN_TRANSIT'] }, lines: { some: { OR: [{ productId }, { targetProductId: productId }] } } }, select: { documentNo: true }, orderBy: { documentNo: 'asc' } });
+  return row?.documentNo ?? null;
+}
+
+/** Birim değişikliğini durduran açık belgenin iletisi; yoksa boş. */
+export async function unitChangeBlocker(tx: Tx, product: { id: string; name: string }): Promise<string | null> {
+  const order = await openWorkOrder(tx, product.id);
+  if (order !== null) return openWorkOrderText(product.name, order);
+  const transfer = await openTransfer(tx, product.id);
+  return transfer === null ? null : tmsg('{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.', { ad: product.name, belge: transfer });
 }
 
 /** Satırın yeni birimdeki brüt miktarı; çevrilemiyorsa boş. */
@@ -96,4 +113,4 @@ function yieldIn(quantity: Dec, from: UnitRow, to: UnitRow, name: string): Dec {
 }
 
 export const unitTooCoarseText = (name: string, recipe: string) => tmsg('{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.', { ad: name, recete: recipe });
-export const openWorkOrderText = (name: string, no: number) => tmsg('{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.', { ad: name, no });
+const openWorkOrderText = (name: string, no: number) => tmsg('{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.', { ad: name, no });

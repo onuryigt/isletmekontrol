@@ -811,6 +811,7 @@ const sozluk: Record<string, string> = {
   "Hazırlanıyor": "Preparing",
   "Sevkiyat hazırlanıyor": "Shipment being prepared",
   "Sonraki sevkiyata bırakıldı": "Left for the next shipment",
+  "{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.": "{ad} is in a transfer that is not completed yet ({belge}). Complete or cancel the transfer before changing the stock unit.",
   "Fiyat kuralı bulunamadı.": "Price rule not found.",
 };
 

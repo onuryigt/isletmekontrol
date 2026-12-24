@@ -84,5 +84,6 @@ export function originOf(line: { price: Dec | null; discountBp: number }, s: Pri
   const same = !!offered?.eq(line.price);
   if (s.source === 'COST') return { ...NO_ORIGIN, priceSource: same ? 'COST' : 'MANUAL' };
   if (same && line.discountBp === s.discountBp) return { ...NO_ORIGIN, priceSource: s.source };
-  return { priceSource: 'MANUAL', suggestedPrice: offered, suggestedDiscountBp: s.discountBp };
+  // Satırın birimine çevrilince sınırı aşan öneri saklanmaz.
+  return { priceSource: 'MANUAL', suggestedPrice: offered?.lte(MAX_PRICE) ? offered : null, suggestedDiscountBp: s.discountBp };
 }
