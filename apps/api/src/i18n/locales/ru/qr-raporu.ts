@@ -1,0 +1,17 @@
+const dict: Record<string, string> = {
+  "Kategorisiz": "Без категории",
+  "Ürün tıklaması": "Клики по товарам",
+  "Menü açılışı": "Открытия меню",
+  "Açılışta masa doluluğu (%)": "Занятость столов при открытии (%)",
+  "Bakan misafir": "Гости, которые смотрели",
+  "Alan misafir": "Гости, которые купили",
+  "Bakıp almayan (%)": "Смотрели, но не купили (%)",
+  "Farklı oturum": "Уникальные сеансы",
+  "Seçilen ürün": "Выбранные товары",
+  "Ürün süzgeci geçersiz.": "Недопустимый фильтр товаров.",
+  "Raporda en çok {max} ürün seçin.": "Выберите для отчёта не более {max} товаров.",
+  "Biçim xlsx ya da csv olmalı.": "Формат должен быть xlsx или csv.",
+  "Tablo products, categories ya da hours olmalı.": "Таблица должна быть products, categories или hours.",
+};
+
+export default dict;
