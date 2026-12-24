@@ -12,6 +12,7 @@ import { editor, trackChannel } from '../menu-changes';
 import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
+import { channelImages, cleanChannels } from '../qr/channel-content';
 import type { AppSettings } from '../qr/app-settings.dto';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
@@ -85,11 +86,12 @@ export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
       status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
 }
 /** Ürün satırında yalnız yeni ekranın bildiği alanlar. */
-const LATER_ITEM_KEYS = ['showOnApp', 'prepMinutes'] as const;
+const LATER_ITEM_KEYS = ['showOnApp', 'prepMinutes', 'channels'] as const;
 function keepUnsent(row: QrItemDto, saved?: QrItemDto): QrItemDto {
   const next: QrItemDto = { ...row };
   for (const key of LATER_ITEM_KEYS) {
-    const value = row[key] === undefined ? saved?.[key] : row[key];
+    const sent = key === 'channels' && row.channels ? cleanChannels(row.channels) : row[key];
+    const value = sent === undefined ? saved?.[key] : sent;
     if (value == null) delete next[key];
     else Object.assign(next, { [key]: value });
   }
@@ -178,7 +180,7 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       cfg.platforms[dto.platform] = connection;
     } else {
       if (dto.products.some(item => !defs.items.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
-      for (const url of [dto.logo, dto.cover, ...(dto.slides ?? [])]) {
+      for (const url of [dto.logo, dto.cover, ...(dto.slides ?? []), ...channelImages(dto.products)]) {
         if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || !/^\/pos\/images\/[\da-f-]{36}\/[\da-f-]{36}\.(jpg|png|webp)$/.test(url))) {
           throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
         }

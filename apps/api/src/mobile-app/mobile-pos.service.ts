@@ -123,7 +123,7 @@ export class MobilePosService {
     const { open, timezone } = await this.qr.context(tx, { accountId: member.accountId, branchId, tableId: null });
     if (!open) throw new ForbiddenException('Mutfak siparişe kapalı.');
     const lines = cartOf(dto as never) as CartLineDto[];
-    await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null);
+    await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null, 'APP');
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
     const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', priceSourceOf(cfg, 'APP'));
     const price = await quote(tx, ctx, cart);

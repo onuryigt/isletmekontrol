@@ -8,6 +8,7 @@ import { i18nOf } from '../catalog-extras';
 import type { BranchScope } from '../delivery/settings';
 import { settings } from '../delivery/settings';
 import { menuToken } from './menu';
+import { contentOf } from './channel-content';
 import { priceSourceOf } from './price-source';
 import { appUrl } from '../../mail/mail';
 import { categoryParents, hasWindow, viewAllows, windowText, type MenuView } from './menu-rules';
@@ -151,8 +152,9 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
     const cat = categories.find(c => c.id === r.menuCategoryId);
     const key = cat?.id ?? '-';
     const group = groups.get(key) ?? { name: cat ? local(cat.name, cat.nameI18n) : (OTHER[lang] ?? OTHER.en), items: [] };
+    const content = contentOf(meta, 'QR');
     group.items.push({
-      name: local(r.name, r.nameI18n), price: channelPrice.get('item:' + r.id) ?? effectivePrice(r, pricesOf(r.id)[0]).price,
+      name: content.name ? local(content.name, content.names) : local(r.name, r.nameI18n), price: channelPrice.get('item:' + r.id) ?? effectivePrice(r, pricesOf(r.id)[0]).price,
       description: opts.description ? meta?.description || undefined : undefined,
       allergens: opts.allergens ? meta?.allergens || undefined : undefined,
       calories: opts.calories ? meta?.calories ?? undefined : undefined,

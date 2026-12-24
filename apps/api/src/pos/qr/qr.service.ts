@@ -35,6 +35,7 @@ import { resolveSlug } from './menu-slug';
 import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { checkInService, kioskCallNumber, kioskOrder, kioskView } from './kiosk-settings';
+import { contentOf } from './channel-content';
 import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
@@ -173,6 +174,10 @@ export class QrService {
       const scope = program ? await currentScope(tx, businessId, program.type) : null;
       const itemIds = rows.map(r => r.id);
       const earns = await scopeTest(tx, businessId, scope?.earn ?? null, itemIds), rewarded = await scopeTest(tx, businessId, scope?.reward ?? null, itemIds);
+      const componentName = (id: string, own: string) => {
+        const { name, names } = contentOf(metaOf.get(id), surface);
+        return name ? { name, names: names ?? undefined } : { name: own, names: i18n.items.get(id) };
+      };
       const items = rows.flatMap(row => {
         const def = defs.items.get(row.id);
         const meta = metaOf.get(row.id);
@@ -188,8 +193,9 @@ export class QrService {
         const ownText = meta?.description?.trim();
         const ownAllergens = meta?.allergens?.trim();
         const catalogText = i18nOf(row.descriptionI18n);
+        const content = contentOf(meta, surface);
         return [{
-          id: row.id, saleUnit: row.saleUnit, name: row.name, names: row.nameI18n, category: row.menuCategory?.name,
+          id: row.id, saleUnit: row.saleUnit, name: content.name ?? row.name, names: content.name ? content.names : row.nameI18n, category: row.menuCategory?.name,
           ...(program ? { loyalty: { earn: program.type !== 'DISCOUNT' && earns(row.id), reward: rewarded(row.id) } } : {}),
           categoryNames: row.menuCategory?.nameI18n ?? undefined, ...(availableAt ? { availableAt } : {}),
           // M11: kökten yaprağa kategori yolu (derin ağaçta misafir menüsü bununla gruplar).
@@ -197,7 +203,7 @@ export class QrService {
           // Yol adlarının çevirileri: misafir kendi dilinde üst kategori adıyla da arayabilsin.
           ...(place.names.some((n) => Object.keys(n).length) ? { categoryPathNames: place.names } : {}),
           // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
-          imageUrl: noImages ? null : imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
+          imageUrl: noImages ? null : content.imageUrl ?? imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
           tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
           description: ownText || row.description?.trim() || undefined,
           ...(!ownText && Object.keys(catalogText).length ? { descriptions: catalogText } : {}),
@@ -208,7 +214,7 @@ export class QrService {
           soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
           groups: groups(def.groups, def.price), slots: visibleSlots(def.slots).map(slot => ({
             ...slot, components: slot.components.map(c => ({
-              menuItemId: c.menuItemId, name: c.name, names: i18n.items.get(c.menuItemId), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups, c.listPrice),
+              menuItemId: c.menuItemId, ...componentName(c.menuItemId, c.name), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups, c.listPrice),
             }))
           }))
         }];
@@ -231,9 +237,9 @@ export class QrService {
       if (term) {
         const session = randomUUID();
         // k-cihaz: panelden yönetilen kiosk slaytları (görsel, video, canlı fiyatlı ürün kartı; tükenen ürünün kartı düşer).
-        // Slayttaki fiyat menüdekiyle aynıdır.
-        const priceOf = new Map(items.map((i) => [i.id, i.price]));
-        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product: product && { ...product, price: priceOf.get(product.id) ?? product.price } }));
+        // Slayttaki ad, görsel ve fiyat menüdekiyle aynıdır.
+        const shown = new Map(items.map((i) => [i.id, { name: i.name, ...(i.price != null ? { price: i.price } : {}), ...(i.imageUrl ? { imageUrl: i.imageUrl } : {}) }]));
+        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product: product && { ...product, ...shown.get(product.id) } }));
         const kioskSettings = kioskView(kioskCfg, cats, items, (id) => categoryOf.get(id) ?? null);
         const look = { ...(kioskCfg.theme ? { theme: kioskCfg.theme } : {}), ...(kioskCfg.color ? { color: kioskCfg.color } : {}) };
         return { name: branch.name, ...loyalty, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
@@ -341,7 +347,7 @@ export class QrService {
       // Yinelenen istek yukarıda yanıtlandı: hizmet dışına alma, verilmiş siparişin sonucunu gizlemez.
       if (term) checkInService(kiosk);
       const view = term ? null : await tableView(tx, s, table, new Date(), timezone);
-      await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, view);
+      await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, view, term ? 'KIOSK' : 'QR');
       const priceSource = priceSourceOf({ qr, kiosk }, term ? 'KIOSK' : 'QR');
       const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR', priceSource);
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {

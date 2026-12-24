@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 import { FormAnswerDto } from '../qr/feedback-forms.dto';
+import { ItemChannelsDto } from '../qr/channel-content.dto';
 import { PRICE_SOURCES, type PriceSource } from '../qr/price-source';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
@@ -169,6 +170,8 @@ export class QrItemDto {
   @IsOptional() @IsInt() @Min(0) @Max(50000) calories?: number;
   /** Şubeye özel hazırlama süresi (dakika); boşsa katalogdaki geçer. */
   @IsOptional() @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
+  /** Ürünün bu menülerde görünen adı ve görseli. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ItemChannelsDto) channels?: ItemChannelsDto | null;
   // qr2: görünme saat aralığı (şube saatiyle) ve günler (1 Pazartesi … 7 Pazar).
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) from?: string;
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) to?: string;

@@ -42,3 +42,21 @@ Bayrak: `acceptsAppSettings: true`. Uçlar: `GET` ve `PUT /pos/delivery/:branchI
 - Ürün: `POST /pos/menu/items` ve `PATCH /pos/menu/items/:id` gövdesinde `prepMinutes` (dakika, 1-600; `null` kaldırır). `GET /pos/menu` ürün satırında `prepMinutes` alanı varsa sunucu destekliyor demektir.
 - Şubeye özel süre: `POST /pos/delivery/:branchId/menu` gövdesinde `products[].prepMinutes`; `null` ise ürününki geçer.
 - Misafir menüsünde (QR, kiosk, uygulama) ürün satırında `prepMinutes` döner. Süre yoksa alan hiç gelmez; ekran da bir şey yazmaz.
+
+## Kanala özel ad ve görsel
+
+Bayrak: `contentChannels: ["QR", "APP", "KIOSK"]`. `POST /pos/delivery/:branchId/menu` gövdesinde ürün satırına yazılır:
+
+```json
+{ "itemId": "…", "hidden": false, "rank": 0, "description": "", "allergens": "",
+  "channels": {
+    "QR": { "name": "Serpme kahvaltı (2 kişi)", "names": { "en": "Breakfast for two" }, "imageUrl": "/pos/images/…/….jpg" },
+    "APP": { "name": "Serpme kahvaltı" }
+  } }
+```
+
+- Yazılan ad ve görsel yalnız o menüde görünür; yazılmayan kanal ürünün kendi adını ve görselini gösterir. Kioskta sıra: kanal görseli, ürünün kiosk görseli, ürün görseli.
+- `names` yalnız `name` doluyken geçer; dilleri `GET /pos/menu` yanıtındaki `contentLanguages` listesidir. Çevirisi yazılmayan dilde kanal adı görünür.
+- Görsel `POST /pos/delivery/:branchId/image` ile yüklenir (`file` alanı, yanıt `{ "url": … }`). Başka hesabın görseli `400` döner.
+- `channels` bütün olarak yazılır: göndermezseniz kayıtlı içerik kalır, `null` hepsini kaldırır. Boş metin gönderilen alan silinir.
+- Adisyon, mutfak, fiş ve raporlar ürünün asıl adını kullanır. Garsona asıl adı göstermeye devam edin.
