@@ -3,6 +3,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException,
 import type { PosCashMovement, PosDrawer, PosDrawerSession } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
+import { isDeadlock } from '../../db/pool';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { carriedCollections } from '../../finance/carried-collections';
 import { dayOf, DENOMINATIONS, MAX_DOCUMENTS_PER_OWNER, tl } from '../../finance/finance';
@@ -615,7 +616,7 @@ export class DrawerService {
         this.events.publish(ctx.branchId, { type: 'floor' });
         return result;
       } catch (e) {
-        if (attempt === 3 || !(e instanceof Error) || !/40P01|deadlock detected/.test(e.message)) throw e;
+        if (attempt === 3 || !isDeadlock(e)) throw e;
       }
     }
   }

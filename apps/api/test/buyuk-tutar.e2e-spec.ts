@@ -75,7 +75,27 @@ describe('21.474.836,47 TL üstündeki toplamlar', () => {
   it('ortak kasa kapanışındaki paket kanalları', async () => {
     const day = (await k.db.query('SELECT business_date::text d FROM sales WHERE account_id = $1 LIMIT 1', [k.A.accountId])).rows[0].d;
     const r = await k.kit.api(k.A).get('/finance/closings/form').query({ branchId: k.A.branchId, businessDate: day }).expect(200);
-    expect(r.body.deliveries).toEqual([expect.objectContaining({ channel: 'PHONE', count: N, total: TOTAL, online: BIG })]);
+    expect(r.body.deliveries).toEqual([expect.objectContaining({ channel: 'PHONE', count: N, total: TOTAL, online: BIG, cash: BIG * 2, card: 0, net: TOTAL })]);
+  });
+  it('kasa özeti, kanal, şube ve bölüm kırılımı', async () => {
+    const [ledger, register, channels, branches, sections] = await Promise.all([get('/sales-reports/ledger'), get('/sales-reports/register'), get('/sales-reports/channels'), get('/sales-reports/branches'), get('/sales-reports/matrix', { dim: 'section' })]);
+    const { net, tax } = ledger.totals;
+    expect(net).toBeGreaterThan(TOTAL);
+    expect(channels.totals.net).toBe(net);
+    expect(channels.sections[0].rows).toEqual([expect.objectContaining({ label: 'PHONE', receipts: N, net: TOTAL })]);
+    expect(branches.totals).toMatchObject({ net, platform_PHONE: TOTAL });
+    expect(sections.rows.reduce((a: number, r: any) => a + r.total, 0)).toBe(net);
+    expect(register.sections.find((s: any) => s.title === 'KDV dökümü').rows.reduce((a: number, r: any) => a + (r.tax ?? 0), 0)).toBe(tax);
+    // Sınırın üstündeki iptal ve iade de sebebine göre toplanır.
+    await k.db.query(`UPDATE sales SET status='CANCELLED', cancel_note='Yanlış masa · açıklama' WHERE account_id=$1 AND total=$2`, [k.A.accountId, BIG]);
+    const reasons = async () => (await get('/sales-reports/register')).sections.find((s: any) => s.title === 'Sebebe göre iptal ve iade').rows;
+    try {
+      expect(await reasons()).toEqual([{ label: 'Yanlış masa', cancelledCount: N, cancelled: TOTAL, returnCount: 0, returns: 0 }]);
+      await k.db.query(`UPDATE sales SET status='COMPLETED', type='RETURN', cancel_note=NULL WHERE account_id=$1 AND total=$2`, [k.A.accountId, BIG]);
+      expect(await reasons()).toEqual([{ label: 'x', cancelledCount: 0, cancelled: 0, returnCount: N, returns: TOTAL }]);
+    } finally {
+      await k.db.query(`UPDATE sales SET status='COMPLETED', type='SALE', cancel_note=NULL WHERE account_id=$1 AND total=$2`, [k.A.accountId, BIG]);
+    }
   });
   it('fiş uyuşmazlığında ödeme ve satır toplamı', async () => {
     const r = await k.kit.api(k.A).get('/pos-hub/flagged').query({ branchId: k.A.branchId, ...range }).expect(200);

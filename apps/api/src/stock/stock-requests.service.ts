@@ -389,6 +389,14 @@ export class StockRequestsService {
         if (qty.gt(remaining)) throw new BadRequestException(tmsg('Sevk miktarı kalandan ({miktar}) çok olamaz.', { miktar: Number(remaining) }));
         sendOf.set(l.id, qty);
       }
+      // Satırın gidecek miktarı: elle seçilen partiler ve kalanı (parti seçilmedi).
+      const picksOf = new Map((dto.lines ?? []).map((l) => [l.lineId, l.lots ?? []]));
+      const partsOf = (l: { id: string }): { lotId: string | null; quantity: Dec }[] => {
+        const picks = (picksOf.get(l.id) ?? []).map((p) => ({ lotId: p.lotId as string | null, quantity: dec(p.quantity) }));
+        const rest = sendOf.get(l.id)!.sub(picks.reduce((s, p) => s.add(p.quantity), ZERO));
+        if (rest.isNegative()) throw new BadRequestException({ statusCode: 400, code: 'LOT_PICK_TOO_MUCH', message: 'Seçilen partilerin toplamı sevk miktarından çok olamaz.', lineId: l.id });
+        return [...picks, { lotId: null, quantity: rest }].filter((p) => p.quantity.gt(0));
+      };
       const active = rows.filter((r) => lines.some((l) => l.requestId === r.id && sendOf.get(l.id)!.gt(0)));
       if (!active.length) throw new BadRequestException(tmsg('{liste}: sevk edilecek miktar yok.', { liste: rows.map((r) => r.documentNo).join(', ') }));
       const groups = new Map<string, RequestRow[]>();
@@ -399,16 +407,15 @@ export class StockRequestsService {
       await lockProducts(tx, lines.filter((l) => sendOf.get(l.id)!.gt(0)).map((l) => l.productId));
       const out = [];
       for (const group of groups.values()) {
-        const sum = new Map<string, { productId: string; unitId: string; quantity: Dec }>();
+        const sum = new Map<string, { productId: string; unitId: string; lotId: string | null; quantity: Dec }>();
         for (const r of group)
-          for (const l of lines.filter((x) => x.requestId === r.id)) {
-            const qty = sendOf.get(l.id)!;
-            if (qty.isZero()) continue;
-            const key = `${l.productId}:${l.unitId}`;
-            const s = sum.get(key) ?? { productId: l.productId, unitId: l.unitId, quantity: ZERO };
-            s.quantity = s.quantity.plus(qty);
-            sum.set(key, s);
-          }
+          for (const l of lines.filter((x) => x.requestId === r.id))
+            for (const part of partsOf(l)) {
+              const key = `${l.productId}:${l.unitId}:${part.lotId ?? ''}`;
+              const s = sum.get(key) ?? { productId: l.productId, unitId: l.unitId, lotId: part.lotId, quantity: ZERO };
+              s.quantity = s.quantity.plus(part.quantity);
+              sum.set(key, s);
+            }
         const docs = group.map((r) => r.documentNo).join(', ');
         const note = [dto.note?.trim(), `Ürün talebi: ${docs}`].filter(Boolean).join(' · ').slice(0, 500);
         const t = await this.transfers.createIn(tx, access, {
@@ -418,7 +425,8 @@ export class StockRequestsService {
           note,
           receiveNow: false,
           force: dto.force,
-          lines: [...sum.values()].map((s) => ({ productId: s.productId, unitId: s.unitId, quantity: Number(s.quantity) })),
+          confirmShortLife: dto.confirmShortLife,
+          lines: [...sum.values()].map((s) => ({ productId: s.productId, unitId: s.unitId, quantity: Number(s.quantity), lotId: s.lotId })),
         });
         const shipped: { id: string; documentNo: string; partial: boolean }[] = [];
         for (const r of group) {

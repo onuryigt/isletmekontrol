@@ -63,6 +63,18 @@ describe('şüpheli işlem bildirimi', () => {
     expect(b.body).not.toContain('toplam');
     expect(b.body).toContain('120 TL');
   });
+
+  it.each(LANGS)('%s: ikram ve ödenmez çevrilmiş', (lang) => {
+    const e = { receipt: '7', total: 0, discountTotal: 0, amount: 30_000, staffName: null };
+    for (const kind of ['TREAT', 'UNPAID'] as const) {
+      const [tr, m] = [alertMessage('Kadıköy', [{ ...e, kind }]), alertMessage('Kadıköy', [{ ...e, kind }], lang)];
+      expect(m.title).not.toBe(tr.title);
+      expect(m.title).toContain('Kadıköy');
+      expect(m.body).toContain('300 TL');
+      expect(m.body).not.toMatch(/ikram|ödenmez/);
+      expect(alertMessage('Kadıköy', [{ ...e, kind }, { ...e, kind }], lang).body).not.toMatch(/ikram|ödenmez/);
+    }
+  });
 });
 
 describe('yapay zekâ kredi uyarısı', () => {

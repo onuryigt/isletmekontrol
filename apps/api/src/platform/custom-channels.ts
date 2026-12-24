@@ -62,7 +62,7 @@ export function customFields(input: Config, previous: Config | null): CustomFiel
  * Deneme gönderiminin ekranda gösterilecek nedeni. Sağlayıcının ham yanıtı,
  * adres ya da parola asla taşınmaz; yalnız kaba sınıf.
  */
-export type SendFailure = 'address' | 'connection' | 'auth' | 'rejected';
+export type SendFailure = 'address' | 'connection' | 'auth' | 'rejected' | 'demo';
 export class ChannelSendError extends Error {
   constructor(readonly reason: SendFailure, message: string) { super(message); }
 }

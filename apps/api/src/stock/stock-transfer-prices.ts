@@ -19,6 +19,8 @@ export interface TransferLineInput {
   unitId: string;
   unitPrice?: number | null;
   discountBp?: number;
+  /** Elle seçilen kaynak parti. */
+  lotId?: string | null;
 }
 
 export interface StoredTransferLine {

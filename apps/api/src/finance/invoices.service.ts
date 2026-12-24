@@ -1201,7 +1201,9 @@ export class InvoicesService {
         throw new ConflictException({
           statusCode: 409,
           code: 'PRICE_DEVIATION',
-          message: tmsg('{count} kalemin fiyatı son alıştan %{threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length, threshold: deviations.threshold }),
+          message: deviations.items.every((d) => d.threshold === deviations.threshold)
+            ? tmsg('{count} kalemin fiyatı son alıştan %{threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length, threshold: deviations.threshold })
+            : tmsg('{count} kalemin fiyatı, ürünün son alıştan sapma sınırını aşıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length }),
           deviations: deviations.items,
         });
       }
