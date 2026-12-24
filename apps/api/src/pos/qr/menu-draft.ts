@@ -4,6 +4,7 @@
  * alınabilir. Menü yayında mı, sipariş alıyor mu gibi işletim anahtarları
  * taslağa girmez, bugünkü uçtan hemen geçer.
  */
+import { randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { PosQrMenuVersion } from '@prisma/client';
@@ -22,6 +23,8 @@ const CONTENT_KEYS = [
 ] as const satisfies readonly (keyof MenuContentDto)[];
 /** Şubede saklanan son yayın sayısı. */
 const KEEP = 20;
+/** Taslak silinip yeniden açılınca sürüm eskisiyle çakışmasın: eski taslağı açık tutan ekran yenisini ezemez. */
+const firstRevision = () => randomInt(1, 1_000_000_000);
 const conflict = (code: string, message: string) => new ConflictException({ statusCode: 409, code, message });
 
 /** Kayıtlı ayarın yalnız içerik alanları (JSON'da göründüğü biçimde). */
@@ -72,12 +75,13 @@ export async function saveDraft(tx: Tx, s: BranchScope, access: Access, dto: Sav
   const live = menuContent(qr);
   const old = await openDraft(tx, s);
   if ((old?.revision ?? null) !== dto.revision) throw conflict('QR_DRAFT_CHANGED', 'Taslak başka bir ekranda değişti. Yenileyip tekrar deneyin.');
-  checkMenuContent(s, dto.content, await loadMenuDefs(tx, s.businessId, s.branchId, null));
-  const content = menuContent(mergeMenu((old ? saved(old.content) : live) as MenuDto, dto.content as MenuDto));
+  const current = old ? saved(old.content) : live;
+  checkMenuContent(s, dto.content, await loadMenuDefs(tx, s.businessId, s.branchId, null), current);
+  const content = menuContent(mergeMenu(current as MenuDto, dto.content as MenuDto));
   const updatedByName = await actorName(tx, access);
   const row = old
     ? await tx.posQrMenuVersion.update({ where: { id: old.id }, data: { content: json(content), revision: { increment: 1 }, updatedByName } })
-    : await tx.posQrMenuVersion.create({ data: { accountId: s.accountId, branchId: s.branchId, content: json(content), base: json(live), updatedByName } });
+    : await tx.posQrMenuVersion.create({ data: { accountId: s.accountId, branchId: s.branchId, revision: firstRevision(), content: json(content), base: json(live), updatedByName } });
   return draftView(row, live);
 }
 
@@ -88,12 +92,6 @@ export async function discardDraft(tx: Tx, s: BranchScope, access: Access) {
   return { ok: true };
 }
 
-/** Bu arada silinen ürünün satırı menüye taşınmaz. */
-async function alive(tx: Tx, s: BranchScope, content: MenuContentDto) {
-  const { items } = await loadMenuDefs(tx, s.businessId, s.branchId, null);
-  return { ...content, products: content.products.filter((p) => items.has(p.itemId)) };
-}
-
 export async function publishDraft(tx: Tx, s: BranchScope, access: Access, dto: PublishDraftDto) {
   const cfg = await settings(tx, s, true);
   const draft = await openDraft(tx, s);
@@ -101,11 +99,11 @@ export async function publishDraft(tx: Tx, s: BranchScope, access: Access, dto: 
   if (draft.revision !== dto.revision) throw conflict('QR_DRAFT_CHANGED', 'Taslak başka bir ekranda değişti. Yenileyip tekrar deneyin.');
   const live = menuContent(cfg.qr);
   if (!dto.force && !same(draft.base, live)) throw conflict('QR_MENU_CHANGED', 'Yayındaki menü bu arada değişti. Yine de devam ederseniz o değişiklikler silinir.');
-  const content = menuContent(await alive(tx, s, saved(draft.content)));
+  const content = saved(draft.content);
   cfg.qr = withContent(cfg.qr, content);
   await saveSettings(tx, s, cfg);
   const publishedByName = await actorName(tx, access);
-  await tx.posQrMenuVersion.update({ where: { id: draft.id }, data: { status: 'PUBLISHED', content: json(content), base: json(live), publishedAt: new Date(), publishedByName } });
+  await tx.posQrMenuVersion.update({ where: { id: draft.id }, data: { status: 'PUBLISHED', base: json(live), publishedAt: new Date(), publishedByName } });
   const old = await tx.posQrMenuVersion.findMany({ where: { accountId: s.accountId, branchId: s.branchId, status: { not: 'DRAFT' } }, orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }], skip: KEEP, select: { id: true } });
   if (old.length) await tx.posQrMenuVersion.deleteMany({ where: { id: { in: old.map((o) => o.id) } } });
   const { fields, itemIds } = difference(live, content);
@@ -120,13 +118,13 @@ export async function undoPublish(tx: Tx, s: BranchScope, access: Access, dto: U
   if (!last || last.id !== dto.id) throw conflict('QR_PUBLISH_NOT_LAST', 'Yalnız en son yayın geri alınabilir.');
   const live = menuContent(cfg.qr);
   if (!dto.force && !same(last.content, live)) throw conflict('QR_MENU_CHANGED', 'Yayındaki menü bu arada değişti. Yine de devam ederseniz o değişiklikler silinir.');
-  const content = menuContent(await alive(tx, s, saved(last.base)));
+  const content = saved(last.base);
   cfg.qr = withContent(cfg.qr, content);
   await saveSettings(tx, s, cfg);
   const undoneByName = await actorName(tx, access);
   await tx.posQrMenuVersion.update({ where: { id: last.id }, data: { status: 'UNDONE', undoneAt: new Date(), undoneByName } });
   const draft = await openDraft(tx, s);
-  if (!draft) await tx.posQrMenuVersion.create({ data: { accountId: s.accountId, branchId: s.branchId, content: json(last.content), base: json(content), updatedByName: undoneByName } });
+  if (!draft) await tx.posQrMenuVersion.create({ data: { accountId: s.accountId, branchId: s.branchId, revision: firstRevision(), content: json(last.content), base: json(content), updatedByName: undoneByName } });
   // Açık taslak geri alınan yayının üstüne açılmışsa temeli de geri gelen menüdür.
   else if (same(draft.base, live)) await tx.posQrMenuVersion.update({ where: { id: draft.id }, data: { base: json(content), revision: { increment: 1 } } });
   await audit(tx, access, { action: 'pos.qr_menu_unpublished', entityType: 'Branch', entityId: s.branchId, meta: { versionId: last.id } });

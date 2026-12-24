@@ -132,6 +132,7 @@
  "pos-yerel-merkez-odeme.e2e-spec.ts": 14,
  "pos-yerel-merkez.e2e-spec.ts": 23,
  "qr-fiyat-kaynagi.e2e-spec.ts": 28,
+ "qr-icerik-sinir.e2e-spec.ts": 12,
  "qr-menu-taslagi.e2e-spec.ts": 13,
  "qr-urun-icerigi.e2e-spec.ts": 12,
  "rapor-aboneligi-denetim.e2e-spec.ts": 20,

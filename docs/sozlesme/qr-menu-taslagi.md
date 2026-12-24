@@ -44,6 +44,8 @@ Kök: `/pos/delivery/:branchId/qr-menu`
 `PUT /draft` yalnız `draft` nesnesini döner. `changes` ekranda "3 ürün, renk değişti" özetini yazmak içindir.
 
 - Geri alınan yayının içeriği taslak olur; açık taslak varsa ona dokunulmaz. Geri aldıktan sonra bir önceki yayın da geri alınabilir.
+- `revision` ilk değeri 1 olmayan bir sayıdır; ekran onu üretmez, son okuduğunu olduğu gibi geri yollar. Taslak silinip yeniden açılınca sürüm değişir.
+- Satışa kapatılmış ya da arşivlenmiş ürünün kayıtlı satırı `live` ve `content` içinde kalabilir. Olduğu gibi geri yollayın: misafire görünmez, ürün yeniden açılınca gizliliği ve sırası korunur.
 - Yayın geçmişi yalnız içeriği geri getirir, işletim anahtarlarını değiştirmez.
 
 ## Hatalar

@@ -36,7 +36,7 @@ describe('QR menü taslağı', () => {
     expect((await k.api.get(k.panel).expect(200)).body.acceptsMenuDraft).toBe(true);
     expect(await read()).toMatchObject({ draft: null, history: [], live: { color: k.menu.color } });
     const saved = await save(null, content([k.product({ tag: 'Yeni', channels: { QR: { name: 'Taslak adı' } } })], { color: '#112233', priceSource: 'BRANCH' }));
-    expect(saved).toMatchObject({ revision: 1, stale: false, changes: { fields: ['color', 'priceSource'], itemIds: [k.item] } });
+    expect(saved).toMatchObject({ revision: expect.any(Number), stale: false, changes: { fields: ['color', 'priceSource'], itemIds: [k.item] } });
     expect(await tags()).toEqual(['Eski', 'Eski', 'Eski']);
     expect((await k.page('QR')).style.color).toBe(k.menu.color);
     const shown = (await k.api.get(url('/preview')).expect(200)).body;
@@ -47,9 +47,10 @@ describe('QR menü taslağı', () => {
   });
 
   it('gizlenen ürün yayımlanana kadar siparişe açıktır; sonra menü ve sipariş birlikte değişir', async () => {
-    await save(1, content([k.product({ hidden: true })]));
+    const { draft } = await read();
+    const next = await save(draft.revision, content([k.product({ hidden: true })]));
     expect((await k.send('QR', 'quote')).total).toBe(10000);
-    const done = await publish({ revision: 2 });
+    const done = await publish({ revision: next.revision });
     expect(done.draft).toBeNull();
     expect(done.history).toEqual([expect.objectContaining({ status: 'PUBLISHED', canUndo: true, publishedByName: expect.any(String) })]);
     expect(await k.find('QR')).toBeUndefined();
@@ -94,20 +95,22 @@ describe('QR menü taslağı', () => {
     const first = await Promise.all([1, 2].map(() => k.api.put(url()).send({ revision: null, content: content([k.product({ tag: 'Yarış' })]) })));
     expect(first.map((r) => r.status).sort()).toEqual([200, 409]);
     expect((await save(null, content([]), 409)).code).toBe('QR_DRAFT_CHANGED');
-    await save(1, content([k.product({ tag: 'Yarış 2' })]));
-    expect((await publish({ revision: 1 }, 409)).code).toBe('QR_DRAFT_CHANGED');
-    const both = await Promise.all([1, 2].map(() => k.api.post(url('/publish')).send({ revision: 2 })));
+    const { revision } = first.find((r) => r.status === 200)!.body;
+    const second = await save(revision, content([k.product({ tag: 'Yarış 2' })]));
+    expect((await publish({ revision }, 409)).code).toBe('QR_DRAFT_CHANGED');
+    const both = await Promise.all([1, 2].map(() => k.api.post(url('/publish')).send({ revision: second.revision })));
     expect(both.map((r) => r.status).sort()).toEqual([200, 404]);
     expect((await k.find('QR'))?.tag).toBe('Yarış 2');
   });
 
   it('göndermeyen ekran yeni ürün alanlarını silmez; geçersiz içerik taslağa girmez', async () => {
-    await save(null, content([k.product({ prepMinutes: 12 })], { priceSource: 'BRANCH' }));
-    expect((await save(1, content([k.product()]))).content).toMatchObject({ priceSource: 'BRANCH', products: [{ prepMinutes: 12 }] });
-    await save(2, content([k.product({ itemId: randomUUID() })]), 400);
-    await save(2, content([], { logo: `/pos/images/${b.accountId}/${randomUUID()}.png` }), 400);
-    await save(2, content([], { published: true }), 400);
-    await save(2, { products: [] }, 400);
+    const { revision } = await save(null, content([k.product({ prepMinutes: 12 })], { priceSource: 'BRANCH' }));
+    const kept = await save(revision, content([k.product()]));
+    expect(kept.content).toMatchObject({ priceSource: 'BRANCH', products: [{ prepMinutes: 12 }] });
+    await save(kept.revision, content([k.product({ itemId: randomUUID() })]), 400);
+    await save(kept.revision, content([], { logo: `/pos/images/${b.accountId}/${randomUUID()}.png` }), 400);
+    await save(kept.revision, content([], { published: true }), 400);
+    await save(kept.revision, { products: [] }, 400);
     await k.api.delete(url()).expect(200);
   });
 
