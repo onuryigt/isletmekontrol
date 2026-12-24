@@ -21,7 +21,7 @@ import { PosEventsService } from '../pos/events.service';
 import { Dec, MOVEMENT_TYPES, MovementType, num, valueOf, ZERO } from './stock';
 import { actorName, coveredBranch, ensureWasteReasons, iso, requireAny, stockReportDay, STOCK_READERS, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
-import { lockProducts } from './stock-locks';
+import { lockProducts, lockRows } from './stock-locks';
 import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
 import { daysUntil, estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
 import { AddRecallLotsDto, CloseRecallDto, CreateRecallTaskDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto, UpdateRecallDto, UpdateRecallTaskDto } from './stock-lots.dto';
@@ -609,7 +609,7 @@ export class StockLotsService {
     return this.db
       .run(access, async (tx) => {
       requireAny(access, ['STOCK_MANAGE']);
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${id}::uuid FOR UPDATE`);
+      await lockRows(tx, 'stock_recalls', [id]);
       const r = await tx.stockRecall.findUnique({ where: { id }, include: { product: { select: { id: true, name: true, unitId: true } } } });
       if (!r) throw new NotFoundException('Geri çağırma bulunamadı.');
       if (!access.coversBusiness('STOCK_MANAGE', r.businessId)) throw new ForbiddenException('Bu geri çağırmayı kapatma yetkiniz yok.');
@@ -750,16 +750,12 @@ export class StockLotsService {
   // Zincir, bildirim ve yapılacaklar
   // ---------------------------------------------------------------------------
 
-  private async lockRecall(tx: Tx, id: string) {
-    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${id}::uuid FOR UPDATE`);
-  }
-
   /** Zincirdeki üretilmiş partileri de kullanımdan çeker. Parti verilmezse zincirin tamamı alınır. */
   addLots(access: Access, id: string, dto: AddRecallLotsDto) {
     return this.db
       .run(access, async (tx) => {
         requireAny(access, ['STOCK_MANAGE']);
-        await this.lockRecall(tx, id);
+        await lockRows(tx, 'stock_recalls', [id]);
         const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
         if (!access.coversBusiness('STOCK_MANAGE', r.businessId)) throw new ForbiddenException('Bu geri çağırmayı değiştirme yetkiniz yok.');
         if (r.status !== 'OPEN') throw new ConflictException({ statusCode: 409, code: 'RECALL_CLOSED', message: 'Kapanmış geri çağırmaya parti eklenemez.' });
@@ -786,7 +782,7 @@ export class StockLotsService {
   updateRecall(access: Access, id: string, dto: UpdateRecallDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_MANAGE']);
-      await this.lockRecall(tx, id);
+      await lockRows(tx, 'stock_recalls', [id]);
       const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
       if (!access.coversBusiness('STOCK_MANAGE', r.businessId)) throw new ForbiddenException('Bu geri çağırmayı değiştirme yetkiniz yok.');
       const row = await tx.stockRecall.findUniqueOrThrow({ where: { id } });
@@ -822,7 +818,7 @@ export class StockLotsService {
   addTask(access: Access, id: string, dto: CreateRecallTaskDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_MANAGE']);
-      await this.lockRecall(tx, id);
+      await lockRows(tx, 'stock_recalls', [id]);
       const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
       if ((await tx.stockRecallTask.count({ where: { recallId: id } })) >= MAX_RECALL_TASKS) throw new ConflictException(tmsg('Bir geri çağırmaya en çok {sayi} yapılacak iş yazılabilir.', { sayi: MAX_RECALL_TASKS }));
       const title = this.taskTitle(dto.title);
@@ -870,7 +866,7 @@ export class StockLotsService {
   }
 
   private async taskFor(tx: Tx, access: Access, id: string, taskId: string) {
-    await this.lockRecall(tx, id);
+    await lockRows(tx, 'stock_recalls', [id]);
     const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
     const task = await tx.stockRecallTask.findUnique({ where: { id: taskId } });
     if (!task || task.recallId !== id) throw new NotFoundException('Yapılacak iş bulunamadı.');
@@ -969,7 +965,7 @@ export class StockLotsService {
     let written = false;
     try {
       return await this.db.run(access, async (tx) => {
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${id}::uuid FOR UPDATE`);
+        await lockRows(tx, 'stock_recalls', [id]);
         const r = await this.recallFor(tx, access, id, true);
         const count = await tx.stockRecallDocument.count({ where: { recallId: id } });
         if (count >= MAX_RECALL_DOCS) throw new ConflictException(tmsg('Bir geri çağırmaya en çok {sayi} belge eklenebilir.', { sayi: MAX_RECALL_DOCS }));
@@ -1007,7 +1003,7 @@ export class StockLotsService {
   async removeDocument(access: Access, id: string, docId: string) {
     requireAny(access, ['STOCK_MANAGE']);
     const key = await this.db.run(access, async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${id}::uuid FOR UPDATE`);
+      await lockRows(tx, 'stock_recalls', [id]);
       const r = await this.recallFor(tx, access, id, true);
       const d = await tx.stockRecallDocument.findUnique({ where: { id: docId } });
       if (!d || d.recallId !== id) throw new NotFoundException('Belge bulunamadı.');
@@ -1027,7 +1023,7 @@ export class StockLotsService {
   count(access: Access, recallId: string, dto: RecallCountDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, COUNTERS);
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${recallId}::uuid FOR UPDATE`);
+      await lockRows(tx, 'stock_recalls', [recallId]);
       const r = await tx.stockRecall.findUnique({ where: { id: recallId }, select: { id: true, status: true, lotNo: true, product: { select: { name: true } } } });
       if (!r) throw new NotFoundException('Geri çağırma bulunamadı.');
       const lot = await tx.stockLot.findUnique({ where: { id: dto.lotId }, select: { id: true, recallId: true, branchId: true, warehouseId: true, remaining: true, warehouse: { select: { name: true } } } });
@@ -1062,7 +1058,7 @@ export class StockLotsService {
     return this.db
       .run(access, async (tx) => {
         requireAny(access, ['STOCK_MANAGE']);
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${recallId}::uuid FOR UPDATE`);
+        await lockRows(tx, 'stock_recalls', [recallId]);
         const r = await tx.stockRecall.findUnique({ where: { id: recallId }, select: { id: true, status: true, lotNo: true, product: { select: { name: true } } } });
         if (!r) throw new NotFoundException('Geri çağırma bulunamadı.');
         const c = await tx.stockRecallCount.findUnique({ where: { id: countId } });

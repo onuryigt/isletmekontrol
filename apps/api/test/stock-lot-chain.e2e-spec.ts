@@ -523,4 +523,68 @@ describe('raf ömrü, parti seçimi ve geri çağırma zinciri', () => {
       expect(await diff()).toBe(0);
     });
   });
+
+  describe('eşzamanlılık ve karışan partiler', () => {
+    const transfer = async (productId: string, quantity: number, from: string, to: string, extra: object = {}) =>
+      (await send({ sourceWarehouseId: from, targetWarehouseId: to, lines: [{ productId, quantity, unitId: unit.kg, ...extra }] }).expect(201)).body;
+    const receive = (id: string) => api(A).post(`/stock/transfers/${id}/receive`).send({});
+    /** Gönderir ve teslim alır (aynı şubedeki depoya giden zaten alınmıştır). */
+    const move = async (productId: string, quantity: number, from: string, to: string) => {
+      const t = await transfer(productId, quantity, from, to);
+      if (t.status === 'IN_TRANSIT') await receive(t.id).expect(200);
+    };
+    const closeRecall = (id: string, body: object = { disposition: 'RELEASED' }) => api(second).post(`/stock/recalls/${id}/close`).send(body);
+    /** Kilit bekleyen bağlantı sayısı `n` olana kadar bekler. */
+    const waiting = async (n: number) => {
+      for (let i = 0; i < 200; i++) {
+        const w = Number((await db.query(`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].n);
+        if (w >= n) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error(`${n} bekleyen bağlantı görülmedi`);
+    };
+
+    it('yoldaki üretilmiş parti teslim alınırken geri çağırma kapanınca iki işlem birbirini kilitlemez', async () => {
+      const un = await card('Un yolda');
+      const p = await card('Simit', { type: 'SEMI' });
+      await buy(un, 5, { lotNo: 'YL-1' }).expect(201);
+      await produce(await recipe(p, [[un, 1]]), 4);
+      const t = await transfer(p, 2, merkez, kdepo);
+      const r = await openRecall(un, 'YL-1', { includeProduced: true });
+      await db.query('BEGIN');
+      await db.query('SELECT id FROM stock_products WHERE id = $1 FOR NO KEY UPDATE', [p]);
+      const a = receive(t.id).then((x) => x);
+      await waiting(1);
+      const b = closeRecall(r.recall.id).then((x) => x);
+      await waiting(2);
+      await db.query('COMMIT');
+      expect([(await a).status, (await b).status]).toEqual([200, 201]);
+      const after = await lots({ productId: p });
+      expect(after.map((l) => [l.remaining, l.recalled])).toEqual([[2, false], [2, false]]);
+    });
+
+    it('sevk sürerken karantinaya alınan seçili parti gönderilmez', async () => {
+      const p = await card('Kuşbaşı');
+      await buy(p, 5, { lotNo: 'KS-1' }).expect(201);
+      const l = await lot(merkez, p, 'KS-1');
+      await db.query('BEGIN');
+      await db.query(`UPDATE stock_lots SET quarantined_at = now(), quarantine_reason = 'Koku' WHERE id = $1`, [l.id]);
+      const res = send({ lines: [{ productId: p, quantity: 2, unitId: unit.kg, lotId: l.id }] }).then((x) => x);
+      await waiting(1);
+      await db.query('COMMIT');
+      expect((await res).body.code).toBe('LOT_BLOCKED');
+      expect(await left(merkez, p)).toEqual({ 'KS-1': 5 });
+    });
+
+    it('iki yetkili aynı anda bölerek kapatınca miktar bir kez düşer', async () => {
+      const p = await card('Zeytin bölünen');
+      await buy(p, 0.3, { lotNo: 'Z-1' }).expect(201);
+      const r = await openRecall(p, 'Z-1');
+      const body = { disposition: 'SPLIT', split: [{ lotId: r.lots[0].id, wasted: 0.1, returned: 0.2 }] };
+      const both = await Promise.all([closeRecall(r.recall.id, body), closeRecall(r.recall.id, body)]);
+      expect(both.map((x) => x.status).sort()).toEqual([201, 409]);
+      expect(await left(merkez, p)).toEqual({ 'Z-1': 0 });
+      expect(await diff()).toBe(0);
+    });
+  });
 });

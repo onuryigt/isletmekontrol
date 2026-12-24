@@ -267,6 +267,8 @@ export class StockTransfersService {
     const picked = lines.filter((l) => l.lotId);
     if (!picked.length) return;
     await lockProducts(tx, lines.map((l) => l.productId));
+    // Karantina yalnız parti satırını kilitler: o sırada karantinaya alınan parti eski haliyle okunmaz.
+    await lockRows(tx, 'stock_lots', picked.map((l) => l.lotId!));
     const lots = await tx.stockLot.findMany({
       where: { id: { in: [...new Set(picked.map((l) => l.lotId!))] }, warehouseId },
       select: { id: true, lotNo: true, productId: true, remaining: true, recallId: true, quarantinedAt: true, product: { select: { trackLots: true, unit: { select: { abbreviation: true } } } } },
