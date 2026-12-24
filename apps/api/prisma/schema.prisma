@@ -1983,6 +1983,7 @@ model Sale {
   updatedAt           DateTime   @updatedAt @map("updated_at")
 
   review       SaleReview?
+  alertNotices SaleAlertNotice[]
   removedItems SaleRemovedItem[]
   voidPayments SaleVoidPayment[]
   staffMember  Membership?       @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
@@ -3204,6 +3205,14 @@ model SaleAlertSettings {
   discountEnabled  Boolean  @default(true) @map("discount_enabled")
   discountMinPct   Int      @default(20) @map("discount_min_pct")
   discountMinTotal Int      @default(0) @map("discount_min_total")
+  /// İkram kuralı ve fişteki en az ikram değeri (kuruş, liste fiyatıyla). Tanım ikram raporuyla aynıdır (src/sales/treat-sql.ts).
+  treatEnabled     Boolean  @default(false) @map("treat_enabled")
+  treatMinTotal    Int      @default(0) @map("treat_min_total")
+  /// "Ödenmez" ile kapanan tutar kuralı ve en az tutar (kuruş).
+  unpaidEnabled    Boolean  @default(false) @map("unpaid_enabled")
+  unpaidMinTotal   Int      @default(0) @map("unpaid_min_total")
+  /// Bildirimin gideceği üyelikler; boşsa şubenin satışlarını gören herkes. Yetki gönderim anında yeniden sınanır.
+  notifyMemberIds  String[] @default([]) @map("notify_member_ids") @db.Uuid
   updatedById      String?  @map("updated_by_id") @db.Uuid
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
@@ -3214,6 +3223,21 @@ model SaleAlertSettings {
   @@unique([accountId, branchId])
   @@index([accountId])
   @@map("sale_alert_settings")
+}
+
+/// Fiş için bu türde bildirim gönderildi: yeniden açılıp kapanan ya da tekrar gönderilen fiş ikinci kez haber vermez.
+/// Yalnız indirim, ödenmez ve ikram türleri yazılır.
+model SaleAlertNotice {
+  accountId String   @map("account_id") @db.Uuid
+  saleId    String   @map("sale_id") @db.Uuid
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  sale Sale @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([saleId, kind])
+  @@index([accountId, saleId])
+  @@map("sale_alert_notices")
 }
 
 enum SaleReviewStatus {
