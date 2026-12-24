@@ -142,6 +142,8 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   calories: [tmsg('Kalori'), 'number'],
   prepMinutes: [tmsg('Hazırlama süresi (dakika)'), 'number'],
   allergens: [tmsg('Alerjenler'), 'list'],
+  tags: [tmsg('Etiketler'), 'list'],
+  quick: [tmsg('Hızlı süzgeç'), 'bool'],
   saleUnit: [tmsg('Satış birimi'), 'code'],
   // Stok
   critical: [tmsg('Kritik seviye'), 'number'],

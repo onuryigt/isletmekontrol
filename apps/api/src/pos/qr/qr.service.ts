@@ -35,6 +35,7 @@ import { resolveSlug } from './menu-slug';
 import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { checkInService, kioskCallNumber, kioskOrder, kioskView } from './kiosk-settings';
+import { guestTags, loadItemTags } from './item-tags';
 import { contentOf } from './channel-content';
 import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
@@ -230,6 +231,11 @@ export class QrService {
           if (open.length) Object.assign(i, { suggestions: open });
         }
       }
+      // Ürünü olmayan etiket listelenmez; etiket kullanılmıyorsa yanıt değişmez.
+      const { tags: allTags, links: tagsOf } = await loadItemTags(tx, businessId);
+      for (const i of items) if (tagsOf.has(i.id)) Object.assign(i, { tagIds: tagsOf.get(i.id) });
+      const usedTags = guestTags(allTags, new Set(items.flatMap((i) => tagsOf.get(i.id) ?? [])));
+      const tags = usedTags.length ? { tags: usedTags } : {};
       const { products, slides, kiosk, suggestions: _suggestions, priceSource: _priceSource, ...style } = qr;
       // u-sadakat-qr 53: sahip açtıysa şubenin kayıtlı Wi-Fi ağları karekoduyla.
       const wifi = qr.wifiQr ? await guestWifi((await tx.posBranchInfo.findUnique({ where: { branchId: s.branchId }, select: { wifi: true } }))?.wifi) : [];
@@ -242,12 +248,12 @@ export class QrService {
         const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product: product && { ...product, ...shown.get(product.id) } }));
         const kioskSettings = kioskView(kioskCfg, cats, items, (id) => categoryOf.get(id) ?? null);
         const look = { ...(kioskCfg.theme ? { theme: kioskCfg.theme } : {}), ...(kioskCfg.color ? { color: kioskCfg.color } : {}) };
-        return { name: branch.name, ...loyalty, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
+        return { name: branch.name, ...loyalty, ...tags, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
           ...(kioskSettings ? { kioskSettings } : {}),
           style: { ...style, ...look, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
       if (noImages) Object.assign(style, { logo: '', cover: '' });
-      return { name: branch.name, ...loyalty, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
+      return { name: branch.name, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 

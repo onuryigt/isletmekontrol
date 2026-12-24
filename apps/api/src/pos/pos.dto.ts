@@ -81,6 +81,11 @@ export class MenuQueryDto {
   @IsUUID() businessId!: string;
 }
 
+export class CatalogQueryDto extends MenuQueryDto {
+  /** Yalnız bu etiketi taşıyan ürünler; kategoriler ve sayıları değişmez. */
+  @IsOptional() @IsUUID() tagId?: string;
+}
+
 export class BarcodeQueryDto extends MenuQueryDto {
   @IsOptional() @IsIn(['EAN13', 'S10']) format?: 'EAN13' | 'S10';
 }
@@ -189,6 +194,8 @@ export class CreateItemDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
+  /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
@@ -229,6 +236,8 @@ export class UpdateItemDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
+  /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 

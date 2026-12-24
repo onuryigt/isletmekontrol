@@ -265,6 +265,8 @@ export class PosCatalogD1bService {
     if (suggestions.length) {
       await tx.posItemSuggestion.createMany({ data: suggestions.map((s) => ({ ...s, accountId: access.accountId, businessId: src.businessId, itemId: item.id })) });
     }
+    const tags = await tx.posMenuItemTag.findMany({ where: { itemId: src.id }, select: { tagId: true } });
+    if (tags.length) await tx.posMenuItemTag.createMany({ data: tags.map((t) => ({ ...t, accountId: access.accountId, businessId: src.businessId, itemId: item.id })) });
     if (src.setSlots.length) {
       await tx.posSetMenuItemSlot.createMany({ data: src.setSlots.map((s) => ({ accountId: access.accountId, setItemId: item.id, slotId: s.slotId, alternativeGroup: s.alternativeGroup, sortOrder: s.sortOrder })) });
     }
