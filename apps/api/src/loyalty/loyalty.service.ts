@@ -26,6 +26,7 @@ import {
   TransactionQueryDto,
   UpdateMemberDto,
 } from './loyalty.dto';
+import { loyaltyProducts, saveScope } from './loyalty-scope';
 import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
@@ -220,7 +221,8 @@ export class LoyaltyService {
     requireLoyalty(access, LOYALTY_ALL);
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, businessId);
-      return this.programView(access, businessId, await this.programOf(tx, businessId));
+      const row = await this.programOf(tx, businessId);
+      return { ...this.programView(access, businessId, row), products: await loyaltyProducts(tx, businessId, row?.type ?? DEFAULT_RULES.type) };
     });
   }
 
@@ -255,8 +257,9 @@ export class LoyaltyService {
       const row = cur
         ? await tx.loyaltyProgram.update({ where: { id: cur.id }, data })
         : await tx.loyaltyProgram.create({ data: { ...data, accountId: access.accountId, businessId: dto.businessId } });
-      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { type: row.type, active: row.active, name: row.name, stampThreshold: row.stampThreshold, earnRateBp: row.earnRateBp, minSpend: row.minSpend, discountRateBp: row.discountRateBp, discountCap: row.discountCap, discountFrequency: row.discountFrequency, expiryDays: row.expiryDays } });
-      return this.programView(access, dto.businessId, row);
+      const scope = await saveScope(tx, { accountId: access.accountId, businessId: dto.businessId, membershipId: access.membershipId, name: actor }, dto);
+      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { earnScope: scope.earn, rewardScope: scope.reward, type: row.type, active: row.active, name: row.name, stampThreshold: row.stampThreshold, earnRateBp: row.earnRateBp, minSpend: row.minSpend, discountRateBp: row.discountRateBp, discountCap: row.discountCap, discountFrequency: row.discountFrequency, expiryDays: row.expiryDays } });
+      return { ...this.programView(access, dto.businessId, row), products: await loyaltyProducts(tx, dto.businessId, row.type) };
     });
   }
 

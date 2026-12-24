@@ -82,7 +82,6 @@ const sozluk: Record<string, string> = {
   "Bu daveti iptal etme yetkiniz yok.": "Vous n’êtes pas autorisé à annuler cette invitation.",
   "Bu daveti yeniden gönderme yetkiniz yok.": "Vous n’êtes pas autorisé à renvoyer cette invitation.",
   "Bu değişikliği siz yapmadıysanız hemen parolanızı sıfırlayın ve hesap sahibinize ya da destek ekibine haber verin.": "Si vous n’êtes pas à l’origine de cette modification, réinitialisez immédiatement votre mot de passe et prévenez le titulaire de votre compte ou l’équipe d’assistance.",
-  "Bu dil hesabınızda açık değil.": "Cette langue n’est pas activée pour votre compte.",
   "Bu dönemde ödenecek prim yok.": "Aucune prime à verser pour cette période.",
   "Bu e-posta adresi bu arada başka bir kullanıcıya kaydedildi. Başka bir adres deneyin.": "Entre-temps, cette adresse e-mail a été enregistrée pour un autre utilisateur. Essayez une autre adresse.",
   "Bu e-posta adresiyle kayıtlı başka bir kullanıcı var.": "Un autre utilisateur est déjà enregistré avec cette adresse e-mail.",
@@ -597,6 +596,10 @@ const sozluk: Record<string, string> = {
   "Şube bu üyenin işletmesinde değil.": "L’établissement ne fait pas partie de l’entreprise de ce membre.",
   "Şube kuralı bulunamadı.": "Règle d’établissement introuvable.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "La règle d’établissement a changé. Refusez la demande et créez-en une nouvelle avec la règle à jour.",
+  "Bu dil hesabınızda açık değil.": "Cette langue n’est pas activée pour votre compte.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "Le produit sélectionné est introuvable dans cet établissement. Actualisez la liste.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "La catégorie sélectionnée est introuvable dans cet établissement. Actualisez la liste.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "L'addition ne contient aucun produit pouvant être offert comme récompense de fidélité.",
 };
 
 export default sozluk;

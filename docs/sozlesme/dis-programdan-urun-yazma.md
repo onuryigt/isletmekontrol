@@ -138,7 +138,7 @@ POST /v1/catalog/prices?branchId=…     { "prices": [ { "externalId": "U-1", "p
 | 429 | | İstek sınırı; `Retry-After` kadar bekleyin |
 | 503 | `BUSY` | Sunucu yoğun; aynı `Idempotency-Key` ile yeniden gönderin |
 
-Satır (`errors[].code`): `DUPLICATE`, `ITEM_NOT_FOUND`, `ITEM_FIELDS`, `ITEM_EXISTS`, `ITEM_ARCHIVED`, `ITEM_INVALID`, `EXTERNAL_ID_TAKEN`, `CODE_TAKEN`, `BARCODE_TAKEN`, `CATEGORY_INVALID`, `CATEGORY_AMBIGUOUS`, `TAX_GROUP` (oran KDV grubundan geliyor), `GROUP_NOT_FOUND`, `GROUP_FIELDS`, `GROUP_INVALID` (ekrandaki kural), `GROUP_ARCHIVED`, `GROUP_SOURCE` (seçenekler satış kategorisinden doluyor), `GROUP_IN_USE` (başka grubun koşulunda), `PRICE_FIELDS`.
+Satır (`errors[].code`): `DUPLICATE`, `ITEM_NOT_FOUND`, `ITEM_FIELDS`, `ITEM_EXISTS`, `ITEM_ARCHIVED`, `ITEM_INVALID`, `EXTERNAL_ID_TAKEN`, `CODE_TAKEN`, `BARCODE_TAKEN`, `CATEGORY_INVALID`, `CATEGORY_AMBIGUOUS`, `TAX_GROUP` (oran KDV grubundan geliyor), `GROUP_NOT_FOUND`, `GROUP_FIELDS`, `GROUP_INVALID` (ekrandaki kural), `GROUP_ARCHIVED`, `GROUP_SOURCE` (seçenekler satış kategorisinden doluyor), `GROUP_IN_USE` (başka grubun koşulunda), `GROUP_LIMIT` (bir üründe en çok 30 seçim grubu), `PRICE_FIELDS`.
 
 ## 8. Yazılmayanlar
 
