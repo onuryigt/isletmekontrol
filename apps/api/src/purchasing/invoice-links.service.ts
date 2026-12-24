@@ -14,6 +14,7 @@
  * Yetki: faturanın ve bağlanan her siparişin şubesinde stok yönetimi.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
@@ -88,18 +89,15 @@ export class InvoiceLinksService {
     const links = await tx.purchaseInvoiceLineLink.findMany({ where: { invoiceId: inv.id }, orderBy: { createdAt: 'asc' } });
     const branches = await visibleBranches(tx, access, ['STOCK_MANAGE'], { businessId: inv.businessId, includeArchived: true });
     const branchOf = new Map(branches.map((b) => [b.id, b]));
-    const orders = await tx.purchaseOrder.findMany({
-      where: {
-        branchId: { in: branches.map((b) => b.id) },
-        OR: [
-          { id: { in: links.map((l) => l.orderId) } },
-          { supplierId: inv.partyId, status: { in: LINKABLE }, matches: { none: {} }, lines: { some: { productId: { in: [...cards.keys()] } } } },
-        ],
-      },
-      include: { lines: { orderBy: { sortOrder: 'asc' } } },
-      orderBy: [{ orderDate: 'desc' }, { number: 'desc' }],
-      take: CANDIDATE_ORDERS,
-    });
+    const linkedIds = links.map((l) => l.orderId);
+    const visible = { branchId: { in: branches.map((b) => b.id) } };
+    const include = { lines: { orderBy: { sortOrder: 'asc' } } } satisfies Prisma.PurchaseOrderInclude;
+    const orderBy = [{ orderDate: 'desc' }, { number: 'desc' }] satisfies Prisma.PurchaseOrderOrderByWithRelationInput[];
+    // Bağlı siparişler aday sınırına takılmaz: listeden düşen bağ "yetki dışında" sanılırdı.
+    const orders = [
+      ...(linkedIds.length ? await tx.purchaseOrder.findMany({ where: { ...visible, id: { in: linkedIds } }, include, orderBy }) : []),
+      ...(await tx.purchaseOrder.findMany({ where: { ...visible, id: { notIn: linkedIds }, supplierId: inv.partyId, status: { in: LINKABLE }, matches: { none: {} }, lines: { some: { productId: { in: [...cards.keys()] } } } }, include, orderBy, take: CANDIDATE_ORDERS })),
+    ];
     const taken = await tx.purchaseInvoiceLineLink.groupBy({ by: ['orderLineId'], where: { orderLineId: { in: orders.flatMap((o) => o.lines.map((l) => l.id)) }, invoiceId: { not: inv.id } }, _sum: { baseQuantity: true } });
     const takenOf = new Map(taken.map((t) => [t.orderLineId, t._sum.baseQuantity ?? ZERO]));
     const wholeMatch = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId: inv.id }, select: { id: true, orderId: true, order: { select: { number: true } } } });
