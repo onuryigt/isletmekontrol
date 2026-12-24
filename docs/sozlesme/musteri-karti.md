@@ -1,0 +1,118 @@
+# Müşteri kartı, sipariş geçmişi ve müşteri türü: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır; bu alanları göndermeyen ekran kartı boşaltmaz. Tutarlar kuruştur, oranlar baz puandır (`1000` = %10). Kart şubenindir; tür, cari ve üye işletmenindir.
+
+**Yetenek bayrağı:** `acceptsCustomerCards: true`, paket panosu `GET /pos/terminal/delivery` ve yönetim `GET /pos/delivery/:branchId` kökünde. Yoksa sunucu eskidir, yeni alan göndermeyin.
+
+`K` = `/pos/terminal/delivery` (kasa oturumu) ya da `/pos/delivery/:branchId` (panel, `POS_MANAGE`). İki yerde aynı uçlar aynı yanıtı verir. Başka hesabın ya da şubenin kaydı `404`.
+
+## 1. Arama ve kaydetme
+
+`POST K/customers` `{ "query": "ışıl" }`: ad, tür, tam telefon ya da telefonun bir parçası; ada göre en çok 30 kayıt. Kayda eklenen alanlar:
+
+```json
+{ "typeId": "…", "party": { "id": "…", "name": "Örnek Cari" }, "member": { "id": "…", "name": "…", "code": "…" }, "hasTax": true }
+```
+
+`kind` her zaman gösterilecek türdür: tür bağlıysa onun adı, değilse eski serbest metin (`typeId: null`).
+
+Kaydetme uçları aynıdır (`POST /pos/terminal/delivery/customer`, `POST /pos/delivery/:branchId/import` `{ rows }`). Satıra `typeId`, `tax`, `partyId`, `memberId` ve `onNameConflict` eklendi. `typeId` varsa `kind` gerekmez. Yalnız `kind` gelirse ve tanımlı bir türün adıysa o tür seçilir.
+
+**Aynı telefona başka ad** artık eski adı sessizce değiştirmez, hiçbir satır yazılmaz:
+
+```json
+{ "statusCode": 409, "code": "CUSTOMER_NAME_DIFFERENT", "message": "Bu telefon \"Ayşe\" adına kayıtlı. …",
+  "conflicts": [{ "row": 1, "customerId": "…", "name": "Ayşe" }] }
+```
+
+Ekran iki seçenek sunmalı ve isteği satırda `onNameConflict` ile yeniden göndermelidir:
+
+- `KEEP`: kayıtlı ad ve tür kalır, adres ve öteki alanlar kaydedilir.
+- `UPDATE`: ad yeni yazılanla değişir.
+
+`row` 1'den başlar. Büyük-küçük harf, Türkçe harf ve boşluk farkı ayrı ad sayılmaz. Müşterinin kendi `addressId` değeriyle gelen satır adı düzeltir; "Düzenle" böyle çalışmayı sürdürür.
+
+## 2. Kart ve geçmiş
+
+`GET K/customers/:id?page=0&pageSize=20` (`page` 0'dan başlar, `pageSize` 1-100):
+
+```json
+{
+  "customer": {
+    "id": "…", "name": "Fatma", "kind": "Kurumsal", "typeId": "…", "createdAt": "…", "phone": "905…",
+    "tax": { "taxId": "…", "kind": "VKN", "title": "Örnek Gıda Ltd.", "taxOffice": "Kadıköy", "city": "İstanbul" },
+    "billing": { "source": "CUSTOMER", "taxId": "…", "kind": "VKN", "title": "Örnek Gıda Ltd." },
+    "hasTax": true, "party": { "id": "…", "name": "…" }, "member": null, "memberLinked": false, "addresses": []
+  },
+  "stats": { "orders": 2, "total": 20000, "refunded": 40000, "average": 10000, "cancelled": 1, "open": 1, "refundedOrders": 1, "firstAt": "…", "lastAt": "…" },
+  "history": { "page": 0, "pageSize": 20, "count": 5, "orders": [
+    { "ticketId": "…", "number": 12, "at": "…", "closedAt": "…", "orderType": "DELIVERY", "channel": "DELIVERY", "status": "PAID",
+      "total": 20000, "refunded": 10000, "net": 10000, "deliveryId": "…", "deliveryStatus": "DELIVERED", "paymentChannel": "CASH",
+      "items": [{ "name": "Örnek ürün", "quantity": 2, "total": 20000 }] }
+  ] }
+}
+```
+
+- `stats` bütün geçmişindir, sayfaya bağlı değildir. `total` iadesi düşülmüş ödenen tutardır; `average = total / orders`, sipariş yoksa `null`.
+- `orders` ödenmiş siparişleri sayar. İptal (`cancelled`), açık (`open`) ve tamamı iade edilen (`refundedOrders`) ayrı sayılır, `orders` içinde değildir. Listede hepsi görünür; toplam sayısı `history.count`.
+- `status`: `OPEN`, `PAID`, `CANCELLED`. `deliveryId` boşsa kasada açılmış adisyondur; müşterinin telefonundan ya da üyesinden bulunur.
+- `billing` faturaya hazır alıcıdır: `source` `CUSTOMER` karttan, `PARTY` bağlı cariden gelir; bilgi yoksa `null`.
+- `tax` ve `billing` yalnız tahsilat ya da yönetim yetkisi olana döner. Ötekine `null` gelir, `hasTax` kartta bilgi olduğunu söyler; ekran "bilgi yok" yazmamalıdır.
+- `memberLinked: false` ve `member` doluysa üye aynı telefondan kendiliğinden bulunmuştur.
+
+`PUT K/customers/:id`: yalnız gönderilen alan değişir, `null` boşaltır; `200` ve kartın ilk sayfası döner. Ekran değişmeyen alanı göndermemelidir.
+
+| Alan | Değer |
+|---|---|
+| `name`, `kind`, `phone` | 1-80, 1-35 harf, cep telefonu. `null` olmaz. |
+| `typeId` | Tanımlı tür; `null` türü kaldırır, adı metin olarak kalır |
+| `tax` | `taxId` zorunlu. Vergi numarasında `title`, T.C. kimlik numarasında `firstName` ve `lastName` zorunlu. İsteğe bağlı: `taxOffice`, `city`, `district`, `address`, `email`. Bütün olarak yazılır. |
+| `partyId`, `memberId` | İşletmenin carisi ve üyesi. Kasada yalnız yönetici (`POS_MANAGE`) değiştirir. |
+
+Telefon değişince paket siparişleri kartta kalır; eski telefonla açılmış kasa adisyonları görünmez.
+
+| Hata | Anlamı |
+|---|---|
+| `400 TAX_ID_INVALID`, `400 BUYER_NAME` | Numara geçersiz; unvan ya da ad soyadı eksik |
+| `400 CUSTOMER_TYPE_NOT_FOUND`, `400 CUSTOMER_PARTY_NOT_FOUND`, `400 CUSTOMER_MEMBER_NOT_FOUND` | Kayıt bu işletmede yok, arşivde ya da cari müşteri değil |
+| `403 CUSTOMER_LINK_NOT_ALLOWED` | Cari ya da üye bağını kurma yetkisi yok |
+| `409 CUSTOMER_MEMBER_NO_PHONE` | Üyenin telefonu yok; siparişe üye olarak yazılamaz |
+| `409 CUSTOMER_PHONE_IN_USE` | Telefon başka müşteride |
+
+## 3. Yeni sipariş
+
+İstek değişmedi: `POST /pos/terminal/delivery/orders` gövdesindeki `customerId` yeter. Sunucu kendiliğinden:
+
+- bağlı cariyi adisyona yazar (`GET /pos/tickets/:id` içinde `partyId`, `partyName`). Cariye ödeme müşteri seçilmeden gönderilirse bu cariye işlenir. Başka cari seçilebilir.
+- adisyonun müşterisini bağlı üye yapar; puan ve müşteriye özel kampanya ona sayılır.
+- yanıta `"customer": { "id", "typeId", "kind", "party", "member", "hasTax" }` ekler (yinelenen istekte yoktur).
+
+Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, karttaki `billing` ile aynı biçimdedir. Alan adları `POST …/fiscal/document/:id` gövdesiyle aynıdır; `source`, `kind` ve `taxOffice` gönderilmez, vergi dairesi `officeId` ile seçilir. Müşteri yoksa, bilgi yoksa ya da tahsilat yetkisi yoksa `null`. Karttaki cari faturayı kilitlemez; borcu bir cariye yazılmış adisyonun faturası yine o cariye kesilir.
+
+## 4. Müşteri türleri
+
+| Uç | İş | Yetki |
+|---|---|---|
+| `GET /pos/customer-types?businessId=` | Liste | işletmede `POS_MANAGE` |
+| `POST /pos/customer-types` | `{ businessId, name, sortOrder? }` → `201 { id, name, sortOrder, customers }` | aynı |
+| `PUT /pos/customer-types/:id` | `{ name, sortOrder? }`; müşterilerdeki ad da değişir | aynı |
+| `DELETE /pos/customer-types/:id` | Kaldırır; müşterilerde ad serbest metin olarak kalır | aynı |
+| `GET K/customer-types` | Aynı liste, sayılar yalnız o şubenin | şube / kasa |
+
+```json
+{ "types": [{ "id": "…", "name": "Vip", "sortOrder": 0, "customers": 2 }], "freeTexts": [{ "name": "Site sakini", "customers": 1 }] }
+```
+
+`freeTexts` türe bağlanmamış eski metinlerdir. Aynı adla tür eklenince o müşteriler kendiliğinden bağlanır (`customers` kaç kişi olduğunu söyler). Seçim listesinde `types` gösterilmeli, eski metni olan müşteride o metin seçili kalmalıdır.
+
+Hatalar: `409 CUSTOMER_TYPE_NAME` (aynı ad), `409 CUSTOMER_TYPE_IN_USE` + `promotionName` (kampanyada kullanılıyor), en çok 100 tür (`400`).
+
+## 5. Türe bağlı kampanya
+
+`POST/PUT /pos/ops/promotions` gövdesine `customerTypeIds` (en çok 100) eklendi; kampanya listesinde de döner. Boş dizi: tür koşulu yok. `PUT` isteğinde gönderilmezse kayıtlı koşul kalır. Başka işletmenin ya da kaldırılmış tür `400 POS_PROMO_INVALID`.
+
+- Yalnız o türdeki müşterinin adisyonunda uygulanır. Müşteri yoksa, kartı yoksa ya da türü başkaysa uygulanmaz; nedeni adisyonun kampanya notlarında yazar ("Bu müşteri türünde geçerli değil.").
+- Tür şubenin müşteri kartından okunur. Kasadaki adisyonda müşteri telefon ya da kart koduyla eklenir (`SET_CUSTOMER`).
+- Kasa kesintide türü doğrulayamaz: kampanya uygulanmaz ve sunucu da o siparişte uygulamaz.
+- Ödeme alındıktan sonra tür değişse de indirim değişmez; müşteri değiştirmek `409 POS_PROMO_CUSTOMER_FIXED` döner.
+- Deneme sepeti (`POST /pos/ops/promotions/simulate`) isteğe bağlı `customerTypeId` alır.
