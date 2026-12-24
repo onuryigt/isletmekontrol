@@ -786,6 +786,18 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "Déduit par les ventes",
   "Maliyet kaydı bulunamadı.": "Enregistrement de coût introuvable.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Ce coût provient d'un document ; annulez le document.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "Le jour souhaité peut être éloigné d'un an au plus d'aujourd'hui.",
+  "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "La quantité reportée à la prochaine livraison ({belge}) a été expédiée ou fusionnée avec une autre demande ; opération impossible.",
+  "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "L'entrepôt source ou de destination est archivé ; le manquant ne peut pas être reporté à la prochaine livraison.",
+  "{gun} teslim günü değil. İlk uygun teslim günü: {sonraki}.": "{gun} n'est pas un jour de livraison. Premier jour de livraison possible : {sonraki}.",
+  "{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.": "L'heure limite de commande ({kesim}) pour la livraison du {gun} est dépassée. Premier jour de livraison possible : {sonraki}.",
+  "Talebin tutarı {tutar}; en düşük tutar {enaz}.": "La demande s'élève à {tutar} ; le minimum est de {enaz}.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.": "La demande est peut-être inférieure au montant minimum ({enaz}) : le coût de {sayi} produits est inconnu.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında.": "La demande est inférieure au montant minimum ({enaz}).",
+  "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun} : {miktar} {birim} n'est pas un multiple du colis (colis {koli} {kolibirim}). Quantité valide la plus proche : {oneri} {birim}.",
+  "Talep sipariş kurallarına uymuyor.": "La demande ne respecte pas les règles de commande.",
+  "Sipariş kuralı bulunamadı.": "Règle de commande introuvable.",
+  "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} est encore ouverte ; seules les demandes réceptionnées, refusées ou retirées peuvent être archivées.",
 };
 
 export default sozluk;

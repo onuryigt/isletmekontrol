@@ -786,6 +786,18 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "المخصوم من المبيعات",
   "Maliyet kaydı bulunamadı.": "لم يتم العثور على سجل التكلفة.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "هذه التكلفة مأخوذة من مستند؛ ألغِ المستند.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "يمكن أن يبعد اليوم المطلوب سنة واحدة على الأكثر عن اليوم.",
+  "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "الكمية المؤجلة إلى الشحنة التالية ({belge}) شُحنت أو دُمجت مع طلب آخر؛ لا يمكن تنفيذ هذه العملية.",
+  "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "المستودع المصدر أو الهدف مؤرشف؛ لا يمكن ترك النقص للشحنة التالية.",
+  "{gun} teslim günü değil. İlk uygun teslim günü: {sonraki}.": "{gun} ليس يوم تسليم. أول يوم تسليم متاح: {sonraki}.",
+  "{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.": "انتهى آخر موعد للطلب ({kesim}) لتسليم {gun}. أول يوم تسليم متاح: {sonraki}.",
+  "Talebin tutarı {tutar}; en düşük tutar {enaz}.": "قيمة الطلب {tutar}؛ والحد الأدنى {enaz}.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.": "قد تكون قيمة الطلب أقل من الحد الأدنى ({enaz}): تكلفة {sayi} من المنتجات غير معروفة.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında.": "قيمة الطلب أقل من الحد الأدنى ({enaz}).",
+  "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun}: {miktar} {birim} ليست من مضاعفات الكرتونة (الكرتونة {koli} {kolibirim}). أقرب كمية صالحة: {oneri} {birim}.",
+  "Talep sipariş kurallarına uymuyor.": "الطلب لا يستوفي قواعد الطلب.",
+  "Sipariş kuralı bulunamadı.": "لم يتم العثور على قاعدة الطلب.",
+  "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ما زال مفتوحًا؛ لا يُؤرشف إلا الطلب المستلم أو المرفوض أو المسحوب.",
 };
 
 export default sozluk;

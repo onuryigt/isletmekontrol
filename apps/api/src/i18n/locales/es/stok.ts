@@ -786,6 +786,18 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "Descontado por ventas",
   "Maliyet kaydı bulunamadı.": "Registro de coste no encontrado.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Este coste procede de un documento; anule el documento.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "El día solicitado puede estar como máximo a un año de hoy.",
+  "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "La cantidad dejada para el próximo envío ({belge}) ya se envió o se fusionó con otra solicitud; no se puede realizar esta operación.",
+  "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "El almacén de origen o de destino está archivado; lo que falta no puede dejarse para el próximo envío.",
+  "{gun} teslim günü değil. İlk uygun teslim günü: {sonraki}.": "{gun} no es día de entrega. Primer día de entrega disponible: {sonraki}.",
+  "{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.": "La hora límite de pedido ({kesim}) para la entrega del {gun} ya pasó. Primer día de entrega disponible: {sonraki}.",
+  "Talebin tutarı {tutar}; en düşük tutar {enaz}.": "La solicitud suma {tutar}; el mínimo es {enaz}.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.": "La solicitud puede estar por debajo del importe mínimo ({enaz}): se desconoce el coste de {sayi} productos.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında.": "La solicitud está por debajo del importe mínimo ({enaz}).",
+  "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun}: {miktar} {birim} no es múltiplo de la caja (caja {koli} {kolibirim}). Cantidad válida más cercana: {oneri} {birim}.",
+  "Talep sipariş kurallarına uymuyor.": "La solicitud no cumple las reglas de pedido.",
+  "Sipariş kuralı bulunamadı.": "Regla de pedido no encontrada.",
+  "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} sigue abierta; solo se archivan solicitudes recibidas, rechazadas o retiradas.",
 };
 
 export default sozluk;

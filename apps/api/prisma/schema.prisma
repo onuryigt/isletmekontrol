@@ -4989,6 +4989,8 @@ model StockProduct {
   priceDeviationPct Int?     @map("price_deviation_pct")
   /// Kardo üstünlük turu (sevkiyat): şubeler bu kartı merkezden ya da depodan talep edebilir.
   requestable   Boolean          @default(false)
+  /// Talep kolisi (stok birimi): şube bu miktarın katlarını ister. Boş: serbest.
+  requestPackQuantity Decimal? @map("request_pack_quantity") @db.Decimal(18, 4)
   archivedAt    DateTime?        @map("archived_at")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String           @map("created_by_name")
@@ -11476,6 +11478,15 @@ model StockProductRequest {
   decisionNote      String?   @map("decision_note")
   transferId        String?   @map("transfer_id") @db.Uuid
   mergedIntoId      String?   @map("merged_into_id") @db.Uuid
+  /// Sonraki sevkiyata bırakılan miktar: hangi talebin onayından ya da hangi transferin tesliminden kaldı.
+  /// İptal edilmemiş tek taslak olur (kısmi dizinler geçiş dosyalarındadır).
+  carriedFromRequestId  String?   @map("carried_from_request_id") @db.Uuid
+  carriedFromTransferId String?   @map("carried_from_transfer_id") @db.Uuid
+  /// Arşivdeki talep listede görünmez; kayıt silinmez.
+  archivedAt        DateTime? @map("archived_at")
+  archivedByName    String?   @map("archived_by_name")
+  /// Kaydedildiği andaki kural uyarıları (stock-request-rules.ts, `Violation[]`).
+  ruleWarnings      Json?     @map("rule_warnings")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
@@ -11486,6 +11497,33 @@ model StockProductRequest {
   @@index([supplyBranchId, status])
   @@index([transferId])
   @@map("stock_product_requests")
+}
+
+/// Tedarik deposunun sipariş kuralı. `branchId` boşsa bütün şubelere, doluysa genel kuralın yerine o şubeye
+/// geçerlidir (her biri tek satır; kısmi tekil dizinler geçiş dosyasındadır). Koli katı ürün kartındadır.
+model StockProductRequestRule {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  supplyWarehouseId String   @map("supply_warehouse_id") @db.Uuid
+  branchId          String?  @map("branch_id") @db.Uuid
+  /// WARN (uyar), BLOCK (engelle)
+  mode              String
+  /// 1 = Pazartesi … 7 = Pazar. Boş: her gün.
+  weekdays          Int[]    @default([])
+  /// Son sipariş saati teslim gününden kaç gün önce.
+  leadDays          Int      @default(0) @map("lead_days")
+  /// Son sipariş saati: gün başından dakika, talep eden şubenin saatiyle. Boş: günün sonu.
+  cutoffMinute      Int?     @map("cutoff_minute")
+  /// En düşük tutar (kuruş, KDV hariç, kart maliyetiyle).
+  minAmount         Int?     @map("min_amount")
+  note              String?
+  updatedByName     String   @map("updated_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("stock_product_request_rules")
 }
 
 /// Talep satırı. Ürün, tedarik deposunun işletmesindeki karttır.

@@ -786,6 +786,18 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "Durch Verkauf abgezogen",
   "Maliyet kaydı bulunamadı.": "Kosteneintrag nicht gefunden.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Diese Kosten stammen aus einem Beleg; stornieren Sie den Beleg.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "Der gewünschte Tag darf höchstens ein Jahr von heute entfernt sein.",
+  "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "Die für die nächste Lieferung zurückgestellte Menge ({belge}) wurde bereits versandt oder mit einer anderen Anforderung zusammengeführt; dies ist nicht möglich.",
+  "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "Das Quell- oder Ziellager ist archiviert; die Fehlmenge kann nicht auf die nächste Lieferung verschoben werden.",
+  "{gun} teslim günü değil. İlk uygun teslim günü: {sonraki}.": "{gun} ist kein Liefertag. Erster möglicher Liefertag: {sonraki}.",
+  "{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.": "Die Bestellfrist ({kesim}) für die Lieferung am {gun} ist abgelaufen. Erster möglicher Liefertag: {sonraki}.",
+  "Talebin tutarı {tutar}; en düşük tutar {enaz}.": "Die Anforderung beträgt {tutar}; der Mindestbetrag ist {enaz}.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.": "Die Anforderung liegt möglicherweise unter dem Mindestbetrag ({enaz}): Die Kosten von {sayi} Produkten sind unbekannt.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında.": "Die Anforderung liegt unter dem Mindestbetrag ({enaz}).",
+  "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun}: {miktar} {birim} ist kein Vielfaches der Kartongröße (Karton {koli} {kolibirim}). Nächste gültige Menge: {oneri} {birim}.",
+  "Talep sipariş kurallarına uymuyor.": "Die Anforderung entspricht nicht den Bestellregeln.",
+  "Sipariş kuralı bulunamadı.": "Bestellregel nicht gefunden.",
+  "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ist noch offen; nur angenommene Lieferungen, abgelehnte oder zurückgezogene Anforderungen können archiviert werden.",
 };
 
 export default sozluk;
