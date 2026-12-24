@@ -13107,7 +13107,7 @@ model MobilePayment {
   note           String?
   provider       String
   providerRef    String?   @map("provider_ref")
-  /// PAID, FAILED, REFUNDED ya da CANCELLED.
+  /// PENDING (sağlayıcı yanıtı bekleniyor), PAID, FAILED, REFUNDED ya da CANCELLED.
   status         String
   closedAt       DateTime? @map("closed_at")
   closedByName   String?   @map("closed_by_name")
@@ -13122,6 +13122,8 @@ model MobilePayment {
   refundedAmount  Int       @default(0) @map("refunded_amount")
   /// k4-sadakat 6: süren iade kilidi (eşzamanlı iade sıraya girer).
   refundLockAt    DateTime? @map("refund_lock_at")
+  /// Siparişin istek kimliği. Bekleyen ya da alınmış ödemede tekildir (kısmi dizin: mobile_payments_request_live_key).
+  requestId       String?   @map("request_id") @db.Uuid
   refunds         MobilePaymentRefund[]
 
   @@index([accountId])
@@ -13147,9 +13149,20 @@ model MobilePaymentRefund {
   ticketAction   String        @map("ticket_action")
   ticketRef      String?       @map("ticket_ref")
   createdAt      DateTime      @default(now()) @map("created_at")
+  /// PENDING, DONE, FAILED (adisyonda iade edildi, sağlayıcı reddetti) ya da CANCELLED (reddedildi, tutar geri bırakıldı).
+  status          String    @default("DONE")
+  error           String?
+  attemptedAt     DateTime? @map("attempted_at")
+  settledAt       DateTime? @map("settled_at")
+  /// Kesin ret sayısı: elle yeniden denemede sağlayıcıya yeni istek kimliği gider.
+  declines        Int       @default(0)
+  /// Ödemeyi kapatan iade: REFUND ya da CANCEL.
+  closeAction     String?   @map("close_action")
+  clientRequestId String?   @map("client_request_id") @db.Uuid
   payment        MobilePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
 
   @@index([accountId])
+  @@unique([accountId, clientRequestId], map: "mobile_payment_refunds_request_key")
   @@index([paymentId, createdAt], map: "mobile_payment_refunds_payment_created_idx")
   @@map("mobile_payment_refunds")
 }

@@ -3,12 +3,13 @@
  * değerlendirme, şube listesi, uygulamadan masa siparişi (mevcut QR altyapısı), otomatik bildirimler
  * ve panel raporları.
  */
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { formatHm, localClock, zonedInstant } from '../common/clock';
 import { loadHolidayCalendar } from '../settings/holiday-calendar';
 import { overridden, resolveDay, ResolvedDay } from '../settings/holiday-hours';
 import type { WorkingDay } from '../settings/working-hours';
 import { randomInt } from 'node:crypto';
+import type { MobilePayment } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -19,6 +20,7 @@ import { readToken } from '../pos/qr/menu';
 import { joinScope } from '../pos/loyalty-join.controller';
 import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { maskCustomer } from '../pos/tickets.service';
+import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
@@ -231,9 +233,20 @@ export class MobileExtrasService {
   }
 
   /** Katalogdan hediye al: puan düşer, kasada okutulacak 6 haneli kod verilir. */
-  redeem(raw: string | undefined, productId: string) {
-    return this.app.member(raw, async (tx, { member, program }) => {
+  redeem(raw: string | undefined, productId: string, clientRequestId?: string | null) {
+    return refuseReused(this.app.member(raw, async (tx, { member: seen, program }) => {
+      const id = await lockRequest(tx, clientRequestId);
+      const prev = id && (await tx.mobileGiftRedemption.findUnique({ where: { id } }));
+      if (prev) {
+        if (prev.memberId !== seen.id || prev.productId !== productId.toLowerCase()) requestReused();
+        const now = await tx.loyaltyMember.findUnique({ where: { id: seen.id }, select: { balance: true } });
+        // Kapanmış kod (kullanıldı, iptal, süresi doldu) yeniden gösterilmez.
+        return { id: prev.id, code: prev.status === 'ISSUED' ? prev.code : null, status: prev.status, expiresAt: prev.expiresAt, balance: now?.balance ?? 0, duplicate: true };
+      }
       if (program.type === 'DISCOUNT') throw new BadRequestException('Bu programda hediye kataloğu yok.');
+      // Bakiye ve üye sınırı kilitten sonra okunur: aynı anda gelen istekler sınırı aşmaz.
+      await lockMembers(tx, seen.id);
+      const member = await tx.loyaltyMember.findUniqueOrThrow({ where: { id: seen.id } });
       if (member.frozenAt) throw new ForbiddenException('Kartınız incelemede; hediye alınamaz.');
       const p = await tx.mobileGiftProduct.findFirst({ where: { id: productId, businessId: member.businessId, active: true } });
       if (!p) throw new NotFoundException('Hediye bulunamadı.');
@@ -253,11 +266,11 @@ export class MobileExtrasService {
       for (let i = 0; i < 8; i++) {
         const code = newCode();
         if (await tx.mobileGiftRedemption.findFirst({ where: { businessId: member.businessId, code, status: 'ISSUED' }, select: { id: true } })) continue;
-        const row = await tx.mobileGiftRedemption.create({ data: { accountId: member.accountId, businessId: member.businessId, productId: p.id, memberId: member.id, productName: p.name, points: p.points, code, expiresAt: new Date(Date.now() + p.validDays * DAY) } });
-        return { id: row.id, code: row.code, expiresAt: row.expiresAt, balance: after.balance };
+        const row = await tx.mobileGiftRedemption.create({ data: { id, accountId: member.accountId, businessId: member.businessId, productId: p.id, memberId: member.id, productName: p.name, points: p.points, code, expiresAt: new Date(Date.now() + p.validDays * DAY) } });
+        return { id: row.id, code: row.code, status: row.status, expiresAt: row.expiresAt, balance: after.balance };
       }
       throw new ConflictException('Kod üretilemedi. Yeniden deneyin.');
-    });
+    }));
   }
 
   /** Kullanılmamış kodu üye iptal eder: puan ve stok geri döner. */
@@ -265,13 +278,18 @@ export class MobileExtrasService {
     return this.app.member(raw, async (tx, { member }) => {
       const r = await tx.mobileGiftRedemption.findFirst({ where: { id, memberId: member.id } });
       if (!r) throw new NotFoundException('Hediye kodu bulunamadı.');
-      await this.refund(tx, r, 'CANCELLED', 'Üye iptal etti');
+      await lockMembers(tx, member.id);
+      // Yanıtı kaybolan iptalin tekrarı: kod zaten iptal, puan zaten geri verildi.
+      const duplicate = (await tx.mobileGiftRedemption.findUnique({ where: { id }, select: { status: true } }))?.status === 'CANCELLED';
+      if (!duplicate) await this.refund(tx, r, 'CANCELLED', 'Üye iptal etti');
       const after = await tx.loyaltyMember.findUnique({ where: { id: member.id }, select: { balance: true } });
-      return { ok: true, balance: after?.balance ?? 0 };
+      return { ok: true, balance: after?.balance ?? 0, ...(duplicate ? { duplicate } : {}) };
     });
   }
 
   private async refund(tx: Tx, r: { id: string; memberId: string; productId: string; points: number; productName: string }, status: 'CANCELLED' | 'EXPIRED', by: string) {
+    // Kodu alanla aynı sıra: önce üye, sonra ürün stoğu.
+    await lockMembers(tx, r.memberId);
     const u = await tx.mobileGiftRedemption.updateMany({ where: { id: r.id, status: 'ISSUED' }, data: { status, closedAt: new Date(), closedByName: by } });
     if (!u.count) throw new ConflictException('Bu kod artık açık değil.');
     await tx.mobileGiftProduct.updateMany({ where: { id: r.productId, stock: { not: null } }, data: { stock: { increment: 1 } } });
@@ -351,36 +369,54 @@ export class MobileExtrasService {
       const sessionHash = sha256(dto.menuToken + ':' + dto.session);
       const req = await tx.posQrRequest.findFirst({ where: { accountId: member.accountId, branchId: scope.branchId, sessionHash, requestId: dto.requestId, kiosk: false } });
       if (!req) throw new NotFoundException('Sipariş bulunamadı.');
-      const prev = await tx.mobileOrder.findFirst({ where: { qrRequestId: req.id } });
-      if (prev) {
-        if (prev.memberId !== member.id) throw new ConflictException('Bu sipariş başka bir karta bağlı.');
-        return { order: prev, member, total: 0 };
+      await lockRequest(tx, req.id);
+      let order = await tx.mobileOrder.findFirst({ where: { qrRequestId: req.id } });
+      if (order && order.memberId !== member.id) throw new ConflictException('Bu sipariş başka bir karta bağlı.');
+      if (!order) {
+        const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, select: { id: true, status: true, customerRef: true } });
+        if (!ticket) throw new NotFoundException('Adisyon bulunamadı.');
+        let cardLinked = false;
+        if (ticket.status === 'OPEN' && !ticket.customerRef) {
+          const r = await tx.posTicket.updateMany({ where: { id: ticket.id, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
+          cardLinked = r.count > 0;
+        } else cardLinked = ticket.customerRef === `c:${member.code}`;
+        order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });
       }
-      const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, select: { id: true, status: true, customerRef: true, total: true, paidTotal: true } });
-      if (!ticket) throw new NotFoundException('Adisyon bulunamadı.');
-      let cardLinked = false;
-      if (ticket.status === 'OPEN' && !ticket.customerRef) {
-        const r = await tx.posTicket.updateMany({ where: { id: ticket.id, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
-        cardLinked = r.count > 0;
-      } else cardLinked = ticket.customerRef === `c:${member.code}`;
-      const order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });
-      return { order, member, total: Math.max(0, ticket.total - ticket.paidTotal) };
+      return { order, member, ...(order.payMode === 'APP' ? await this.orderPayment(tx, member, order) : { payment: null, first: false }) };
     });
-    if (linked.order.payMode === 'APP' && !linked.order.paymentId && linked.total >= 100) {
-      try {
-        const paid = await this.app.payNow(raw, { amount: linked.total, note: 'Masa siparişi' });
-        await this.db.run({ accountId: linked.member.accountId }, async (tx) => {
-          await tx.mobileOrder.update({ where: { id: linked.order.id }, data: { paymentId: paid.id } });
-          await tx.mobilePayment.update({ where: { id: paid.id }, data: { ticketId: linked.order.ticketId } });
-        });
-        // Tutar adisyona "Mobil ödeme" olarak işlenir; olmazsa saat yeniden dener.
-        const posted = await this.pos.postPayment(linked.member.accountId, paid.id).catch(() => 'RETRY' as const);
-        return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: { ...paid, posted: posted === 'POSTED' } };
-      } catch (e) {
-        return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: null, paymentError: (e as Error).message };
-      }
+    const out = { id: linked.order.id, cardLinked: linked.order.cardLinked };
+    if (!linked.payment) return { ...out, payment: null };
+    const accountId = linked.member.accountId;
+    try {
+      const paid = await this.app.finishPayment(linked.payment, linked.first);
+      if (paid.status === 'FAILED') throw this.app.declined(paid);
+      // Tutar adisyona "Mobil ödeme" olarak işlenir; olmazsa saat yeniden dener.
+      if (paid.status === 'PAID' && !paid.postedAt) await this.pos.postPayment(accountId, paid.id).catch(() => 'RETRY' as const);
+      const now = await this.db.run({ accountId }, (tx) => tx.mobilePayment.findUniqueOrThrow({ where: { id: paid.id } }));
+      return { ...out, payment: { id: now.id, status: now.status, provider: now.provider, posted: !!now.postedAt } };
+    } catch (e) {
+      const code = e instanceof HttpException ? (e.getResponse() as { code?: string }).code : undefined;
+      return { ...out, payment: null, paymentError: (e as Error).message, ...(code ? { paymentCode: code } : {}) };
     }
-    return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: null };
+  }
+
+  /**
+   * Masa siparişinin uygulama ödemesi: varsa o, yoksa yeni tahsilat niyeti. Tutar adisyonun kalanıdır;
+   * aynı masadaki başka üyenin adisyona henüz işlenmemiş ödemesi düşülür ki hesap iki kez alınmasın.
+   */
+  private async orderPayment(tx: Tx, member: { id: string; accountId: string; businessId: string }, order: { id: string; ticketId: string; paymentId: string | null }): Promise<{ payment: MobilePayment | null; first: boolean }> {
+    await lockRequest(tx, 'adisyon:' + order.ticketId);
+    const prev = order.paymentId ? await tx.mobilePayment.findUnique({ where: { id: order.paymentId } }) : null;
+    // Reddedilen ödeme yeniden denenir; iade ya da iptal edilen yeniden alınmaz.
+    if (prev && prev.status !== 'FAILED') return { payment: prev, first: false };
+    const ticket = await tx.posTicket.findFirst({ where: { id: order.ticketId, accountId: member.accountId }, select: { status: true, total: true, paidTotal: true } });
+    if (ticket?.status !== 'OPEN') return { payment: null, first: false };
+    const others = await tx.mobilePayment.findMany({ where: { ticketId: order.ticketId, postedAt: null, status: { in: ['PENDING', 'PAID'] } }, select: { amount: true, refundedAmount: true } });
+    const due = ticket.total - ticket.paidTotal - others.reduce((a, p) => a + p.amount - p.refundedAmount, 0);
+    if (due < 100) return { payment: null, first: false };
+    const payment = await this.app.openPayment(tx, member, { amount: due, note: 'Masa siparişi', requestId: order.id, ticketId: order.ticketId });
+    await tx.mobileOrder.update({ where: { id: order.id }, data: { paymentId: payment.id } });
+    return { payment, first: true };
   }
 
   // ---------- Panel ----------
@@ -449,23 +485,27 @@ export class MobileExtrasService {
   }
 
   /** Kasada okutulan ya da yazılan teslim kodu. */
-  redeemCode(access: Access, businessId: string, rawCode: string, branchId?: string | null) {
+  async redeemCode(access: Access, businessId: string, rawCode: string, branchId?: string | null) {
     const code = String(rawCode ?? '').replace(/\D/g, '');
     if (code.length !== 6) throw new BadRequestException('6 haneli teslim kodunu girin.');
-    return this.db.run(access, async (tx) => {
+    const done = await this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId);
       const r = await tx.mobileGiftRedemption.findFirst({ where: { businessId, code, status: 'ISSUED' } });
       if (!r) throw new NotFoundException('Bu kodla açık hediye yok.');
       if (r.expiresAt < new Date()) {
         await this.refund(tx, r, 'EXPIRED', 'Sistem');
-        throw new ConflictException('Kodun süresi dolmuş; puan üyeye iade edildi.');
+        return null;
       }
       const name = await actorName(tx, access);
-      await tx.mobileGiftRedemption.update({ where: { id: r.id }, data: { status: 'REDEEMED', closedAt: new Date(), closedByName: name, branchId: branchId ?? null } });
+      const held = await tx.mobileGiftRedemption.updateMany({ where: { id: r.id, status: 'ISSUED' }, data: { status: 'REDEEMED', closedAt: new Date(), closedByName: name, branchId: branchId ?? null } });
+      if (!held.count) throw new ConflictException('Kod bu arada kullanıldı.');
       const m = await tx.loyaltyMember.findUnique({ where: { id: r.memberId }, select: { name: true, code: true } });
       await audit(tx, access, { action: 'mobile.gift_redeemed', entityType: 'MOBILE_GIFT_REDEMPTION', entityId: r.id, meta: { product: r.productName, points: r.points } });
       return { id: r.id, productName: r.productName, memberName: m ? `${m.name} · ${m.code}` : '–' };
     });
+    // İade kalsın diye hata işlem bittikten sonra verilir.
+    if (!done) throw new ConflictException('Kodun süresi dolmuş; puan üyeye iade edildi.');
+    return done;
   }
 
   ratings(access: Access, businessId: string) {
@@ -617,11 +657,11 @@ export class MobileExtrasService {
 
   /** Süresi dolan teslim kodları: puan ve stok kendiliğinden iade. */
   async expireRedemptions(accountId: string, now = new Date()) {
-    return this.db.run({ accountId }, async (tx) => {
-      const due = await tx.mobileGiftRedemption.findMany({ where: { status: 'ISSUED', expiresAt: { lt: now } }, take: 500 });
-      for (const r of due) await this.refund(tx, r, 'EXPIRED', 'Sistem').catch(() => undefined);
-      return due.length;
-    });
+    const due = await this.db.run({ accountId }, (tx) => tx.mobileGiftRedemption.findMany({ where: { status: 'ISSUED', expiresAt: { lt: now } }, take: 500 }));
+    // Her kod kendi işleminde: birinin kilidi ya da hatası öbürlerinin iadesini geri almaz.
+    let n = 0;
+    for (const r of due) if (await this.db.run({ accountId }, (tx) => this.refund(tx, r, 'EXPIRED', 'Sistem')).then(() => true, () => false)) n++;
+    return n;
   }
 
   /**

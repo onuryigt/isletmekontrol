@@ -35,7 +35,7 @@ import {
   UpdatePosSourceDto,
 } from './pos-hub.dto';
 import { dayCloseStatus, ISSUE_LABEL, receiptIssues, ReceiptIssue } from './reconcile';
-import { discover, MAPPING_KINDS, resolve } from './resolve';
+import { discover, lockMappings, MAPPING_KINDS, resolve } from './resolve';
 import { openConnectionSecret, sealConnectionSecret } from './secret';
 import { syncStateOf } from './sync-state';
 import { tmsg } from '../i18n/msg';
@@ -662,6 +662,7 @@ export class PosHubService {
           data.membershipId = dto.membershipId;
         }
         if (dto.ignored !== undefined) data.ignored = dto.ignored;
+        await lockMappings(tx, sourceId);
         await tx.posMapping.update({ where: { id: mappingId }, data });
         await resolve(tx, { accountId: access.accountId, sourceId }, [m.kind]);
         await audit(tx, access, {
@@ -687,6 +688,7 @@ export class PosHubService {
       access,
       async (tx) => {
         const s = await this.loadSource(tx, access, sourceId);
+        await lockMappings(tx, sourceId);
         const filled = await fillMissingKeys(tx, sourceId);
         const added = await discover(tx, { accountId: access.accountId, sourceId }, { full: true });
         await resolve(tx, { accountId: access.accountId, sourceId }, MAPPING_KINDS);
@@ -776,6 +778,7 @@ export class PosHubService {
         await tx.productCategory.update({ where: { id }, data: { archivedAt: new Date() } });
         // Eşlemeler boşa düşer; satırlar yeniden çözülür (kategorisiz kalır).
         const affected = await tx.posMapping.findMany({ where: { categoryId: id }, select: { sourceId: true }, distinct: ['sourceId'] });
+        await lockMappings(tx, ...affected.map((a) => a.sourceId));
         await tx.posMapping.updateMany({ where: { categoryId: id }, data: { categoryId: null, auto: false } });
         for (const a of affected) await resolve(tx, { accountId: access.accountId, sourceId: a.sourceId }, ['CATEGORY']);
         await audit(tx, access, { action: 'pos.category_archived', entityType: 'PRODUCT_CATEGORY', entityId: id, meta: { name: c.name } });
@@ -1025,6 +1028,7 @@ async function linkSameNamedCategories(tx: Tx, accountId: string, businessId: st
     select: { id: true, sourceId: true },
   });
   if (!maps.length) return 0;
+  await lockMappings(tx, ...maps.map((m) => m.sourceId));
   await tx.posMapping.updateMany({ where: { id: { in: maps.map((m) => m.id) } }, data: { categoryId, auto: true } });
   for (const sourceId of new Set(maps.map((m) => m.sourceId))) await resolve(tx, { accountId, sourceId }, ['CATEGORY']);
   return maps.length;

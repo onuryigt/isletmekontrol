@@ -17,6 +17,8 @@ import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { paymentKeyOf } from '../../sales/normalized';
 import { buildXlsx } from '../../timesheet/xlsx';
+import { mobilePaymentOf } from '../../mobile-app/mobile-refund';
+import { mobileEditRefusal } from '../payments';
 import { ensurePosSource, seedMappings } from '../sales-bridge';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
@@ -280,15 +282,17 @@ export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: str
   });
   if (blocker) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_PAYMENT_LOCKED', message: blocker });
   const p = payments[0];
+  if (await mobilePaymentOf(tx, p)) throw mobileEditRefusal();
   const name = DELIVERY_PAYMENT_NAMES[to];
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { kind: to as SalePaymentMethod, name, tendered: to === 'CASH' ? p.amount : null } });
   if (d.ticket.saleId) {
+    const sourceId = await ensurePosSource(tx, s.accountId, s.businessId, s.branchId);
+    // Önce eşleme (kaynak kilidi), sonra satış satırı: eşleme düzeltmesiyle aynı sıra.
+    await seedMappings(tx, s.accountId, sourceId, { products: [], staff: [], payments: [{ label: name, kind: to as SalePaymentMethod }] });
     await tx.salePayment.updateMany({
       where: { saleId: d.ticket.saleId, method: from as SalePaymentMethod, label: p.name },
       data: { method: to as SalePaymentMethod, label: name, labelKey: paymentKeyOf(name, to as SalePaymentMethod) },
     });
-    const sourceId = await ensurePosSource(tx, s.accountId, s.businessId, s.branchId);
-    await seedMappings(tx, s.accountId, sourceId, { products: [], staff: [], payments: [{ label: name, kind: to as SalePaymentMethod }] });
   }
   if (d.shiftId && d.shift && !d.shift.closedAt) {
     const delta = (to === 'CASH' ? p.amount : 0) - (from === 'CASH' ? p.amount : 0);
