@@ -199,7 +199,7 @@ export class PromotionDto {
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) weekdays?: number[];
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(5, 5) dailyStart?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(5, 5) dailyEnd?: string | null;
-  @IsIn(['PERCENT', 'AMOUNT', 'FIXED_PRICE', 'BUY_X_PAY_Y', 'CONDITIONS']) effectType!: 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
+  @IsIn(['PERCENT', 'AMOUNT', 'FIXED_PRICE', 'BUY_X_PAY_Y', 'CONDITIONS', 'FREE_ITEM']) effectType!: 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS' | 'FREE_ITEM';
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) effectValue?: number;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(2) @Max(99) buyQty?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(98) payQty?: number | null;
@@ -208,8 +208,13 @@ export class PromotionDto {
   /** AUTO (varsayılan), MANUAL (adisyonda seçilir), COUPON (kupon koduyla). */
   @IsOptional() @IsIn(['AUTO', 'MANUAL', 'COUPON']) applyMode?: 'AUTO' | 'MANUAL' | 'COUPON';
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 32) couponCode?: string | null;
+  /** SHARED (varsayılan): tek ortak kod. SINGLE: toplu üretilen tek kullanımlık kodlar. */
+  @IsOptional() @IsIn(['SHARED', 'SINGLE']) couponKind?: 'SHARED' | 'SINGLE';
   /** Toplam kullanım (ödenmiş adisyon) sınırı; null: sınırsız. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000) usageLimit?: number | null;
+  /** Müşteri başına sınır: 1 ve gün boş (tek sefer) ya da son `customerLimitDays` günde bu kadar kez. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1000) customerLimit?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(3650) customerLimitDays?: number | null;
   /** effectType CONDITIONS iken koşullar (1–20). */
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromoConditionDto) conditions?: PromoConditionDto[] | null;
   /** Haftalık program; doluysa weekdays/dailyStart/dailyEnd yerine geçer. */
@@ -235,6 +240,38 @@ export class PromotionListQueryDto {
 export class PatchPromotionDto {
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+/** Tek kullanımlık kod partisi. `requestId`: tekrar gönderilen istek aynı partiyi döner. */
+export class GenerateCouponsDto {
+  @IsUUID() requestId!: string;
+  @IsInt() @Min(1) @Max(10_000) count!: number;
+}
+
+export const COUPON_STATUSES = ['AVAILABLE', 'RESERVED', 'USED', 'CANCELLED'] as const;
+export type CouponStatus = (typeof COUPON_STATUSES)[number];
+
+/** Kod listesi süzgeci. Tarih: kodun son işlemi (iptal, adisyona girilme ya da üretim), işletmenin saatinde. */
+export class CouponListQueryDto {
+  @IsOptional() @IsIn(COUPON_STATUSES) status?: CouponStatus;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
+  /** Adisyon numarası. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(2_000_000_000) ticket?: number;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 80) cashier?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 32) q?: string;
+  @IsOptional() @IsUUID() batchId?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+}
+
+export class CouponExportQueryDto extends CouponListQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+/** Seçilen kodlar ya da bir partinin kullanılmamışları. */
+export class CancelCouponsDto {
+  @ValidateIf((o: CancelCouponsDto) => !o.batchId) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(1000) @IsUUID('all', { each: true }) ids?: string[];
+  @IsOptional() @IsUUID() batchId?: string;
 }
 
 /** POS-4b: öncelik sırası (ilk = en yüksek). */

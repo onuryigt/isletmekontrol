@@ -9,6 +9,7 @@ import { fmtDuration, fmtMoney, minutesBetween, timeOf } from '../../lib/format'
 import type { Ticket } from '../../lib/pos';
 import { ticketLabel } from './offline/labels';
 import { displayNumberSx } from './ui';
+import { HistoryButton } from './HistoryButton';
 
 export type DrawerMode = 'OPEN' | 'RECENT';
 
@@ -116,6 +117,7 @@ export function TicketsDrawer({
           </Stack>
         )}
       </Box>
+      {mode === 'RECENT' && <HistoryButton onLeave={onClose} />}
     </Drawer>
   );
 }

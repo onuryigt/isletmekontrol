@@ -28,6 +28,7 @@ import {
   CreateRecipeDto,
   CreateTransferDto,
   IgnoreProductDto,
+  PreviewRecipeDto,
   ReasonDto,
   RecalculateDto,
   RecipeQueryDto,
@@ -103,6 +104,13 @@ export class Stock2Controller {
   @RequirePermission('STOCK_MANAGE')
   ignoreProduct(@CurrentAccess() access: Access, @Body() dto: IgnoreProductDto) {
     return this.recipes.ignore(access, dto);
+  }
+
+  /** Kaydetmeden maliyet denemesi; maliyeti görebilene. */
+  @Post('recipes/preview')
+  @HttpCode(200)
+  previewRecipe(@CurrentAccess() access: Access, @Body() dto: PreviewRecipeDto) {
+    return this.recipes.preview(access, dto);
   }
 
   @Get('recipes/:id')

@@ -131,7 +131,7 @@ describe('satış günündeki birim maliyet', () => {
   type Line = [productId: string, quantity: number, optionId?: string];
   type Group = { id: string; required: boolean; options: { id: string; saleKey?: string; isDefault?: boolean }[] };
   const recipe = (id: string, lines: Line[], groups: Group[] = [], extra: object = {}): RecipeRow =>
-    ({ id, kind: 'MENU', productKey: id, ignored: false, explodeOnSale: true, yieldQuantity: dec(1),
+    ({ id, kind: 'MENU', productKey: id, ignored: false, explodeOnSale: true, yieldQuantity: dec(1), laborCost: 0, packagingCost: 0, otherCost: 0,
       lines: lines.map(([productId, q, optionId]) => ({ productId, baseQuantity: dec(q), optionId: optionId ?? null })),
       groups: groups.map((g) => ({ name: g.id, ...g, options: g.options.map((o) => ({ name: o.id, isDefault: false, saleKey: null, ...o })) })), ...extra }) as unknown as RecipeRow;
   /** Kart adı kimliğiyle aynıdır. */

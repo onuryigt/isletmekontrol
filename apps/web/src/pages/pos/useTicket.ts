@@ -76,7 +76,8 @@ export function useTicket(
   const off = useOffline();
   const rt = off.rt;
   /** Servis ve kampanya kuralları (son bilinen); kesintide tutar bunlarla hesaplanır. */
-  const rules = useSyncExternalStore(rt.snapshots.subscribe, () => rt.snapshots.peek('ops'));
+  const known = useSyncExternalStore(rt.snapshots.subscribe, () => rt.snapshots.peek('ops'));
+  const rules = useMemo(() => known && { ...known, offline: off.offline }, [known, off.offline]);
   const [ticketId, setTicketIdState] = useState<string | null>(initial?.id ?? null);
   const [server, setServer] = useState<LocalTicket | null>(initial);
   const [direct, setDirect] = useState<PendingOp[]>([]);
@@ -210,7 +211,7 @@ export function useTicket(
   const optimisticNow = useCallback((): Ticket => {
     const id = idRef.current;
     const entries = id ? rt.outbox.forTicket(id) : [];
-    const v = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.snapshots.peek('ops'));
+    const v = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.pricing());
     return (v ?? baseOf(entries)) as Ticket;
   }, [rt, baseOf, opsOf]);
 

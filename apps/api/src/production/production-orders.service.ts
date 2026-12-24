@@ -30,6 +30,7 @@ import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, re
 import { MovementInput, StockLedger } from '../stock/stock-ledger';
 import { normalizeLotNo } from '../stock/stock-lots';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
+import { extraCostOf } from '../stock/stock-recipe-data';
 import {
   addRequirement,
   allowedActions,
@@ -47,6 +48,7 @@ import {
   requirementOf,
   RouteStep,
   routeMinutes,
+  extraCostFor,
   snapshotOf,
   STEP_STATUSES,
   StepAction,
@@ -117,7 +119,7 @@ export class ProductionOrdersService {
     const product = await tx.stockProduct.findUniqueOrThrow({ where: { id: r.stockProductId }, select: { id: true, name: true, trackLots: true, archivedAt: true, unit: { select: { abbreviation: true } } } });
     if (product.archivedAt) throw new BadRequestException(tmsg('{ad} kartı arşivde; üretilemez.', { ad: product.name }));
     const current = await tx.stockRecipeVersion.findFirst({ where: { recipeId, status: 'APPROVED' }, select: { versionNo: true } });
-    return { recipe: r, product, versionNo: current?.versionNo ?? null, snapshot: snapshotOf(r.yieldQuantity, r.lines) };
+    return { recipe: r, product, versionNo: current?.versionNo ?? null, snapshot: snapshotOf(r.yieldQuantity, r.lines, extraCostOf(r)) };
   }
 
   /** İş emri açar (tek uç ve plan kilidi bunu kullanır). */
@@ -511,7 +513,8 @@ export class ProductionOrdersService {
     const pOf = new Map(products.map((p) => [p.id, p]));
     const lOf = new Map(levels.map((l) => [l.productId, l.quantity]));
     const seesCost = access.coversBranch('STOCK_VIEW', branch);
-    const cost = costOf(req, (pid) => pOf.get(pid)?.lastCost ?? null);
+    const extra = extraCostFor(snapshot, qty);
+    const cost = costOf(req, (pid) => pOf.get(pid)?.lastCost ?? null, extra);
     const items = ids.map((pid) => {
       const need = req.get(pid)!;
       const have = lOf.get(pid) ?? ZERO;
@@ -531,6 +534,8 @@ export class ProductionOrdersService {
       short: items.some((i) => i.shortage > 0),
       totalCost: seesCost ? kurus(cost.total) : null,
       unitCost: seesCost ? kurus(unitCostOf(cost.total, qty)) : null,
+      /** Toplamın işçilik, paketleme ve diğer kalemlerden gelen kısmı. */
+      extraCost: seesCost ? kurus(extra) : null,
       costIncomplete: cost.incomplete,
     };
   }
@@ -595,7 +600,7 @@ export class ProductionOrdersService {
     const pOf = new Map(products.map((p) => [p.id, p]));
     const out = pOf.get(wo.productId);
     if (!out || out.archivedAt) throw new BadRequestException('Üretilen ürünün kartı arşivde.');
-    const cost = costOf(req, (pid) => pOf.get(pid)?.lastCost ?? null);
+    const cost = costOf(req, (pid) => pOf.get(pid)?.lastCost ?? null, extraCostFor(snapshot, qty));
     const unitCost = cost.incomplete ? null : unitCostOf(cost.total, qty);
     const label = `İş emri #${wo.no}${note ? `: ${note.trim()}` : ''}`.slice(0, 300);
     const inputs: MovementInput[] = [...req.entries()]

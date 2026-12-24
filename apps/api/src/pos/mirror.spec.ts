@@ -55,6 +55,14 @@ describe('adisyon → satış kaydı', () => {
     expect(s.payments).toEqual([expect.objectContaining({ method: 'CASH', label: 'Nakit', amount: 18_000 })]);
   });
 
+  it('ücretsiz ürün kuponunun satırı ikram raporunun tanıdığı nedeni taşır; öteki kampanya eskisi gibi', () => {
+    const l = line({ id: 'l1', promoId: 'p1', promoName: 'Bedava kahve' });
+    const pricing = priceTicket([{ ...l, id: 'l1', parentLineId: null, promoAmount: 9_000 }], {});
+    const reason = (free: boolean) => ticketToSale({ ...ticket, promoNotes: [{ promotionId: 'p1', name: 'Bedava kahve', applied: true, amount: 9_000, scope: 'LINE', ...(free ? { free } : {}) }] }, [l], [], null, pricing).items[0];
+    expect(reason(true)).toMatchObject({ total: 9_000, discountTotal: 9_000, discountName: 'Bedava kahve', discountReason: 'Ücretsiz ürün kuponu' });
+    expect(reason(false).discountReason).toBe('Promosyon');
+  });
+
   it('açık adisyon açık satış olur, açılış anında', () => {
     const s = ticketToSale({ ...ticket, status: 'OPEN', closedAt: null }, [line()], [], null);
     expect(s.status).toBe('OPEN');

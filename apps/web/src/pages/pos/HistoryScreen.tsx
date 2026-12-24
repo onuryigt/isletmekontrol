@@ -48,6 +48,9 @@ import { useDs } from '../../design/ds';
 import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import { branchTime, type ReceiptDetail, type ReceiptFilter, type ReceiptPage, type ReceiptRow, defaultFilter, diffBadge, filterToQuery, itemsText } from '../../lib/posD1a';
+import { SALE_MARKS, searchAmount } from '../../lib/saleSearch';
+import { useOskField } from './OnScreenKeyboard';
+import { useLanguage } from './terminalLanguage';
 import { childRows } from './TicketPanel';
 import { displayNumberSx } from './ui';
 
@@ -130,7 +133,7 @@ export function HistoryScreen({
   const set = useCallback((patch: Partial<ReceiptFilter>) => onFilter({ ...filter, page: 1, ...patch }), [filter, onFilter]);
   const filtered = useMemo(() => {
     const d = defaultFilter(new Date(), timeZone);
-    return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number || filter.offline);
+    return filter.from !== d.from || filter.to !== d.to || !!(filter.table || filter.staff || filter.method || filter.status || filter.number || filter.offline || filter.amount || filter.amountTo || filter.marks.length);
   }, [filter, timeZone]);
 
   return (
@@ -200,6 +203,7 @@ export function HistoryScreen({
           <Button color="inherit" startIcon={<FilterAltOffOutlinedIcon />} disabled={!filtered} onClick={() => onFilter(defaultFilter(new Date(), timeZone))} sx={{ minHeight: 40, justifySelf: 'start' }}>
             Temizle
           </Button>
+          <SaleSearch filter={filter} set={set} />
         </Box>
 
         <Box sx={{ minHeight: 0, overflow: 'auto', px: { xs: 1, sm: 2 }, py: 1.5 }} aria-busy={loading || undefined}>
@@ -246,6 +250,36 @@ export function HistoryScreen({
       </Box>
       <ReceiptDrawer actions={{ onAction, onReprint }} timeZone={timeZone} id={detailId} load={loadDetail} onClose={() => onDetail(null)} />
     </Dialog>
+  );
+}
+
+/** Tutar aralığı ve adisyonun özellikleri; hepsi birlikte uygulanır. Dar ekranda tek satır kayar, listeye yer kalır. */
+function SaleSearch({ filter, set }: { filter: ReceiptFilter; set(patch: Partial<ReceiptFilter>): void }) {
+  const { t: tr } = useLanguage();
+  const ds = useDs();
+  return (
+    <Box sx={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', flexWrap: { xs: 'nowrap', md: 'wrap' }, overflowX: 'auto', gap: 1, pt: 1, alignItems: 'center', '& > *': { flexShrink: 0 } }}>
+      <AmountField label={tr('Tutar', 'Amount')} value={filter.amount} onChange={(amount) => set({ amount })} />
+      <AmountField label={tr('Üst tutar', 'Up to')} value={filter.amountTo} onChange={(amountTo) => set({ amountTo })} />
+      {SALE_MARKS.map(({ key, label, en }) => {
+        const on = filter.marks.includes(key);
+        return (
+          <Button key={key} variant={on ? 'contained' : 'outlined'} color={on ? 'primary' : 'inherit'} aria-pressed={on}
+            onClick={() => set({ marks: on ? filter.marks.filter((m) => m !== key) : [...filter.marks, key] })} sx={{ minHeight: 44, ...(on ? {} : { borderColor: ds.line2 }) }}>
+            {tr(label, en)}
+          </Button>
+        );
+      })}
+    </Box>
+  );
+}
+
+function AmountField({ label, value, onChange }: { label: string; value: string; onChange(v: string): void }) {
+  const change = (v: string) => onChange(v.slice(0, 14));
+  const keyboard = useOskField({ value, onChange: change, label, layout: 'numeric' });
+  return (
+    <TextField size="small" label={label} value={value} error={!!value && searchAmount(value) === null} onChange={(e) => change(e.target.value)}
+      sx={{ width: 130, '& .MuiInputBase-root': { minHeight: 44 } }} slotProps={{ htmlInput: { inputMode: 'decimal', autoComplete: 'off', ...keyboard } }} />
   );
 }
 
@@ -454,6 +488,18 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
     }
   };
   const ds = useDs();
+  const { t: tr, language } = useLanguage();
+  const entered = (lineId: string) => {
+    const e = d.entries?.find((x) => x.lineId === lineId);
+    if (!e) return null;
+    const time = dateTime(e.at, timeZone) + (e.deviceTime ? ` (${tr('cihaz saati', 'device time')})` : '');
+    const round = e.round && (language === 'tr' ? `${e.round}. sipariş` : `${tr('Sipariş', 'Order')} ${e.round}`);
+    return (
+      <Typography variant="caption" component="p" sx={{ pl: 1.5, color: ds.ink3 }}>
+        {[e.byName, time, round].filter(Boolean).join(' · ')}
+      </Typography>
+    );
+  };
   const t = d.ticket;
   const badge = diffBadge(d.paymentDiff);
   const row = (label: string, value: React.ReactNode, strong = false) => (
@@ -503,6 +549,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
                     Not: {l.note}
                   </Typography>
                 )}
+                {entered(l.id)}
               </Box>
             ))}
           </Box>
@@ -579,7 +626,7 @@ function ReceiptBody({ timeZone, d, onAction, onReprint }: ReceiptActions & { ti
       {d.removedLines.length > 0 && (
         <Section title="Çıkarılan kalemler">
           {d.removedLines.map((l) => (
-            <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${branchTime(l.removedAt, timeZone)}`, fmtMoney(l.total))}</Box>
+            <Box key={l.id}>{row(`${String(l.quantity).replace('.', ',')} × ${l.name} · ${l.removedByName ?? ''} · ${branchTime(l.removedAt, timeZone)}`, fmtMoney(l.total))}{entered(l.id)}</Box>
           ))}
         </Section>
       )}

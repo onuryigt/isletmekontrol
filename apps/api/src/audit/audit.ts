@@ -663,6 +663,8 @@ export const AUDIT_ACTIONS = {
   // POS-4b: promosyon
   'pos.promotion_toggled': 'Promosyon açıldı/kapatıldı',
   'pos.promotion_restored': 'Promosyon arşivden çıkarıldı',
+  'pos.coupons_generated': 'Kupon kodu üretildi',
+  'pos.coupons_cancelled': 'Kupon kodu iptal edildi',
   'pos.promotion_order_updated': 'Promosyon öncelik sırası değişti',
   // POS-3 geriye dönük (D3-1)
   'pos.tables_reordered': 'Masa sırası değiştirildi',
