@@ -22,13 +22,13 @@ Bütün uçlar `AI_USE` ister. Başkasının sohbeti ve işi `404` döner. Deste
 
 ## 1. En yüksek tutar: `POST /ai/runs/file/quote`
 
-Ücretsizdir; dosyanın kendisi gönderilmez, hiçbir şey ayrılmaz. Soru, model, derinlik ya da dosya değişince yeniden sorulur.
+Ücretsizdir; dosyanın kendisi gönderilmez, hiçbir şey ayrılmaz. Kişi göndermeye basınca sorulur; soru, model, derinlik ya da dosya değiştiyse yeniden sorulur. Her tuşta sorulmaz (sınır 15 dakikada 60).
 
 ```json
 { "text": "Fişin toplamı ne?", "mimeType": "application/pdf", "size": 183204, "pages": 2, "conversationId": "uuid", "model": "auto", "effort": "low" }
 ```
 
-Zorunlu: `text` (1-2000 karakter), `mimeType`, `size` (bayt). `pages` PDF'in sayfa sayısıdır; verilmezse beş sayfa sayılır ve tutar yüksek çıkar. `effort` verilmezse sohbetinki, o da yoksa `medium`.
+Zorunlu: `text` (1-2000 karakter), `mimeType`, `size` (bayt). `pages` PDF'in sayfa sayısıdır; verilmezse beş sayfa sayılır ve tutar yüksek çıkar, beşten büyükse `422 AI_FILE_LIMIT` döner. `effort` verilmezse sohbetinki, o da yoksa `medium`.
 
 Yanıt `200`:
 
@@ -82,7 +82,7 @@ Dosya sunucuda saklanmaz; önizleme yalnız seçildiği cihazda gösterilebilir.
 
 ## 3. Yeniden deneme: `POST /ai/runs/:id/retry-file`
 
-`multipart/form-data`: aynı dosya (`file`), yeni `requestId`, `approvedCredits`, isteğe bağlı `model` ve `effort`. Sorunun `fileType` alanı doluysa bu uç, boşsa `POST /ai/runs/:id/retry` kullanılır. Önce tutar yeniden sorulur. Yanıt `202` ve yeni iş.
+`multipart/form-data`: aynı dosya (`file`), yeni `requestId`, `approvedCredits`, isteğe bağlı `model` ve `effort`. Sorunun `fileType` alanı doluysa bu uç, boşsa `POST /ai/runs/:id/retry` kullanılır. Önce tutar yeniden sorulur. `model` ve `effort` verilmezse önceki denemeninkiler kullanılır; tutar ile deneme aynı seçimle hesaplansın diye ikisi de hem tutar isteğinde hem burada açıkça gönderilir. Yanıt `202` ve yeni iş.
 
 ## 4. Hata kodları
 
@@ -90,6 +90,7 @@ Bu yanıtlarda iş açılmaz, kredi düşmez.
 
 | Durum | `code` | Ek alan | Ne zaman |
 |---|---|---|---|
+| 400 | | | Eksik ya da geçersiz alan (boş soru, geçersiz karakter, olmayan model) |
 | 400 | `AI_ATTACHMENT_DIFFERENT` | | Yeniden denemede başka dosya geldi |
 | 403 | `AI_FEATURE_OFF` | | Asistan ya da belge okuma kapalı, sağlayıcı yok |
 | 409 | `AI_PRICE_CHANGED` | `maxCredits` | Onaylanan tutar yetmiyor (sayfa sayısı, model ya da anahtar değişti). Yeni tutar gösterilip yeniden onay istenir, yeni `requestId` ile gönderilir. |

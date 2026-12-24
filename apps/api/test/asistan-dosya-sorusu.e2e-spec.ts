@@ -291,6 +291,8 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
       expect({ bad, status: (await send({ file: img, text: 'Alan' }, 9999, A, bad)).status }).toEqual({ bad, status: 400 });
     }
     expect((await quote({ file: img, mimeType: 'image/heic', text: 'x' }).expect(415)).body.code).toBe('AI_FILE_TYPE');
+    // Gönderilemeyecek dosyaya tutar onaylatılmaz.
+    expect((await quote({ file: img, mimeType: PDF, pages: 6, text: 'x' }).expect(422)).body).toMatchObject({ code: 'AI_FILE_LIMIT', limit: 'PDF_PAGES', max: 5, actual: 6 });
     expect((await api().post('/ai/runs/file/quote').send({ text: 'x', mimeType: JPEG, size: 8_388_609 }).expect(413)).body.code).toBe('DOCUMENT_TOO_LARGE');
     await quote({ file: img, text: 'bozuk \ud800 karakter' }).expect(400);
     expect(await conversations()).toBe(n);
@@ -435,6 +437,39 @@ describe('fotoğraf ve PDF ile asistan sorusu', () => {
     } finally {
       ai.now = real;
     }
+  });
+
+  it('NUL ve eşsiz vekil karakter taşıyan soru, model ya da belge adı sunucu hatası değil 400 verir; iş açılmaz', async () => {
+    const C = await account('Karakter Kafe');
+    await api(C).put('/ai/own-keys/claude').send({ apiKey: OWN_KEY, model: 'claude-opus-5-5', activate: true }).expect(200);
+    const open = (body: object) => api(C).post('/ai/runs').send({ requestId: randomUUID(), text: 'Serbest soru', ...body });
+    for (const bad of ['a\u0000b', 'a\ud800b']) {
+      for (const body of [{ text: bad }, { model: bad }, { attachment: { name: bad, text: 'metin' } }]) expect({ body, status: (await open(body)).status }).toEqual({ body, status: 400 });
+      expect((await api(C).post('/ai/ask').send({ text: bad })).status).toBe(400);
+      expect((await quote({ file: img, text: 'Model', model: bad }, C)).status).toBe(400);
+    }
+    expect((await send({ file: img, text: 'Model', model: 'a\u0000b' }, 0, C)).status).toBe(400);
+    expect(await conversations(C)).toBe(0);
+    const run = (await open({ text: 'Emoji 😀 serbest' }).expect(202)).body;
+    await settled(run.id);
+    expect((await api(C).post(`/ai/runs/${run.id}/retry`).send({ requestId: randomUUID(), model: 'a\u0000b' })).status).toBe(400);
+  });
+
+  it('aynı anda gönderilen sorulardan yalnız bakiyesi tam karşılanan çalışır; bakiye eksiye düşmez', async () => {
+    const C = await account('Yarışan Kafe');
+    const a: Ask = { file: img, text: 'Yarış' };
+    const { maxCredits, balance } = (await quote(a, C).expect(200)).body;
+    await db.query(`INSERT INTO ai_credit_entries (id, account_id, kind, amount, period, note) VALUES (gen_random_uuid(), $1, 'ADJUSTMENT', $2, $3, 'test')`, [C.accountId, maxCredits + 3 - balance.balance, balance.period]);
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    answer = async () => (await gate, reply('Pahalı.', { input: 900_000 }));
+    const sent = await Promise.all([1, 2, 3].map(() => send(a, maxCredits, C).expect(202)));
+    for (let i = 0; i < 200 && (await db.query(`SELECT 1 FROM ai_runs WHERE account_id=$1 AND status='FAILED'`, [C.accountId])).rowCount! < 2; i += 1) await sleep(25);
+    go();
+    const rows = await Promise.all(sent.map((r) => settled(r.body.id)));
+    expect(rows.map((r) => r.error_code).sort()).toEqual(['AI_CREDITS_EXHAUSTED', 'AI_CREDITS_EXHAUSTED', null]);
+    expect(await wallet(C)).toEqual({ entries: 1, used: maxCredits, held: 0 });
+    expect((await quote(a, C).expect(200)).body.balance.balance).toBe(3);
   });
 
   it('kişi başına 15 dakikada en çok 20 dosya gönderilir', async () => {

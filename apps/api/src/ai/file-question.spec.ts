@@ -119,7 +119,9 @@ describe('dosyaya soru: fotoğraf', () => {
   it('aynı anda en çok iki fotoğraf çözülür; bozuk dosya sırayı tıkamaz', async () => {
     const big = manyScans(4000, 60);
     let most = 0;
-    const watch = setInterval(() => { const c = sharp.counters(); most = Math.max(most, c.queue + c.process); }, 1);
+    const busy = () => { const c = sharp.counters(); return c.queue + c.process; };
+    // Sıradan işe geçen fotoğraf iki sayaç okuması arasında iki kez sayılabilir: art arda iki okumanın küçüğü alınır.
+    const watch = setInterval(() => { most = Math.max(most, Math.min(busy(), busy())); }, 1);
     try {
       const bad = big.subarray(0, 300);
       const all = await Promise.allSettled([bad, big, bad, big, big, bad, big, big, big].map((b) => preparePhoto(b)));
@@ -218,8 +220,17 @@ describe('dosyaya soru: PDF sayfa sayısı', () => {
     // Bir nesne, ama 300 KB boşlukla şişirilmiş başlık.
     expect(await err(() => pdfPageCount(withPage(stream([[10, 0]], '1 ', 1, 300 * 1024))))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
     const one = tiny(10_000);
-    const { ms } = await cpuMs(() => pdfPageCount(Buffer.concat(Array<Buffer>(200).fill(one))));
-    expect(ms).toBeLessThan(3_000);
+    const { ms, result } = await cpuMs(() => pdfPageCount(Buffer.concat(Array<Buffer>(200).fill(one))));
+    expect(result).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
+    expect(ms).toBeLessThan(1_000);
+    expect(pdfPageCount(withPage(Buffer.concat(Array<Buffer>(4).fill(one))))).toBe(1);
+  });
+
+  it('kaçışlı adlarla doldurulmuş dosya sunucuyu oyalamadan reddedilir', async () => {
+    const { ms, result } = await cpuMs(() => pdfPageCount(Buffer.from('%PDF-1.7\n' + '#41'.repeat(2_700_000))));
+    expect(result).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
+    expect(ms).toBeLessThan(800);
+    expect(pdfPageCount(plain('<< /Type /Pages /Count 1 >>', page, `<< /Ad (${'#41'.repeat(5_000)}) >>`))).toBe(1);
   });
 
   it('taramayı yavaşlatmaya çalışan 8 MB dosya hızlı biter', async () => {
@@ -249,6 +260,12 @@ describe('dosyaya soru: sağlayıcı istekleri', () => {
       model: 'gpt-5', store: false, instructions: ask.system, max_output_tokens: 2048, reasoning: { effort: 'low' },
       input: [{ role: 'user', content: [{ type: 'input_file', filename: 'belge.pdf', file_data: `data:application/pdf;base64,${b64}` }, { type: 'input_text', text: 'Toplam?' }] }],
     });
+
+    // Süzgece takılan yanıt uzunluktan kesilmiş sayılmaz.
+    for (const [reason, truncated] of [['max_output_tokens', true], ['content_filter', false]] as const) {
+      const cut = client('openai', 'gpt-5', { status: 200, json: { status: 'incomplete', incomplete_details: { reason }, output: [{ content: [{ type: 'output_text', text: 'B' }] }], usage: {} } });
+      expect({ reason, truncated: (await cut.c.askDocument(ask)).truncated }).toEqual({ reason, truncated });
+    }
 
     const gemini = client('gemini', 'gemini-3.1-pro-preview', { status: 200, json: { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'C' }] } }] } });
     expect((await gemini.c.askDocument(ask)).truncated).toBe(true);

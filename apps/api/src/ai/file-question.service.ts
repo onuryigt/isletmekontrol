@@ -23,7 +23,7 @@ import { type Answered, AiService, EFFORT, orderFor, type RunHooks } from './ai.
 import { applyCitations } from './citations';
 import { conversationScope } from './conversation-scope';
 import { completionCredits } from './credits';
-import { cleanAnswer, fileLimits, fileTypes, maxPrice, normalizeQuestion, PDF, questionInput } from './file-question';
+import { cleanAnswer, fileLimits, fileTypes, maxPrice, normalizeQuestion, PDF, PDF_MAX_PAGES, questionInput } from './file-question';
 import type { Effort } from './own-key/effort';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, type AiProvider, platformError } from './provider';
@@ -45,6 +45,7 @@ export class AiFileQuestionService {
     const plan = await this.plan(access, { ...dto, text: normalizeQuestion(dto.text) });
     this.assertSize(dto.size);
     this.assertType(plan.types, dto.mimeType);
+    if (dto.mimeType === PDF && dto.pages && dto.pages > PDF_MAX_PAGES) throw fileLimit('PDF_PAGES', dto.pages, { max: PDF_MAX_PAGES });
     const maxCredits = plan.price({ mimeType: dto.mimeType, pages: dto.pages });
     const { balance, me } = await this.ai.creditView(access, plan.settings);
     const short = maxCredits > 0 ? shortOf(maxCredits, balance.balance, me.limit === null ? null : me.limit - me.used) : null;

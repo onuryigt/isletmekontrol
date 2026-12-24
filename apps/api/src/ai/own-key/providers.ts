@@ -399,7 +399,8 @@ function calls(provider: OwnKeyProvider, key: string): Call {
             ...thinkingBody('openai', input),
           },
         }),
-        truncated: (json) => asRecord(json).status === 'incomplete',
+        // Süzgece takılan yanıt da "incomplete" gelir; o uzunluktan kesilmiş değildir.
+        truncated: (json) => asRecord(json).status === 'incomplete' && asRecord(asRecord(json).incomplete_details).reason !== 'content_filter',
         completion: (input) => ({
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
