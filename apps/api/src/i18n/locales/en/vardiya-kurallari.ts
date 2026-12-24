@@ -26,6 +26,7 @@ const dict: Record<string, string> = {
   "Yönetici kaydı elle ekledi": "Record added by a manager",
   "Not güncellendi": "Note updated",
   "Bölüm güncellendi": "Department updated",
+  "Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.": "The shift has just been given to someone else. Refresh the page and try again.",
 };
 
 export default dict;

@@ -8,6 +8,7 @@ import request from 'supertest';
 
 import { addDays, isoWeekday, localParts } from '../src/workforce/availability';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { raceKit } from './yaris-kit';
 
 interface Person {
   token: string;
@@ -170,6 +171,39 @@ describe('vardiya kuralları', () => {
       const item = again.body.items.find((i: any) => i.membershipId === ece.membershipId);
       expect(item).toMatchObject({ action: 'OPEN' });
       expect(item.reason).toContain('haftada en fazla 10 saat yazılabilir');
+    });
+
+    it('kişinin planı değişirken bekleyen düzenleme eski saatleri geri yazmaz ve sınırı aşamaz', async () => {
+      const w = addDays(week, 28);
+      await rules({ weeklyMode: 'BLOCK' }).expect(200);
+      const long = (await shift(ece, span(w, '09:00', '17:00')).expect(201)).body.id;
+      const holder = new Client({ connectionString: testEnv().ownerUrl });
+      await holder.connect();
+      const { race } = raceKit(() => db, () => holder);
+      /** Kişi kilitliyken gelen düzenleme, plan değişip kilit kalkınca sürer. */
+      const during = async (body: object, change: string, params: unknown[] = []) =>
+        (await race({ sql: `WITH m AS (SELECT id FROM memberships WHERE id = $2 FOR UPDATE) ${change}`, params: [long, ece.membershipId, ...params] }, () => api(mgr).patch(`/shifts/${long}`).send(body)))[0];
+      try {
+        const noted = await during({ note: 'Anahtar sende' }, `UPDATE shifts SET ends_at = starts_at + interval '4 hours' FROM m WHERE shifts.id = $1`);
+        expect(noted.status).toBe(200);
+        expect(noted.body).toMatchObject({ endsAt: ist(w, '13:00'), note: 'Anahtar sende' });
+
+        await db.query(`UPDATE shifts SET ends_at = starts_at + interval '8 hours' WHERE id = $1`, [long]);
+        const back = await during(
+          { ...span(w, '09:00', '17:00'), allowWarnings: true },
+          `, n AS (INSERT INTO shifts (id, account_id, branch_id, membership_id, starts_at, ends_at, created_by_id, created_at, updated_at)
+             SELECT gen_random_uuid(), account_id, branch_id, membership_id, starts_at + interval '1 day', starts_at + interval '30 hours', created_by_id, now(), now() FROM shifts WHERE id = $1)
+           UPDATE shifts SET ends_at = starts_at + interval '4 hours' FROM m WHERE shifts.id = $1`,
+        );
+        expect(back.status).toBe(409);
+        expect(back.body.message).toContain('haftada en fazla 10 saat yazılabilir');
+
+        const moved = await during({ note: 'Yeni not' }, 'UPDATE shifts SET membership_id = $3 FROM m WHERE shifts.id = $1', [ali.membershipId]);
+        expect(moved).toMatchObject({ status: 409, body: { code: 'SHIFT_CHANGED' } });
+        expect((await db.query('SELECT membership_id FROM shifts WHERE id = $1', [long])).rows[0].membership_id).toBe(ali.membershipId);
+      } finally {
+        await holder.end();
+      }
     });
 
     it('aynı anda yazılan iki vardiya birlikte sınırı aşamaz; taslak onayı da aşanı dışarıda bırakır', async () => {

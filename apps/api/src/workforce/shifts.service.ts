@@ -6,7 +6,7 @@ import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { lockRow } from '../db/row-lock';
+import { lockRow, lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
@@ -242,18 +242,24 @@ export class ShiftsService {
 
   async update(access: Access, id: string, dto: UpdateShiftDto) {
     return this.db.run(access, async (tx) => {
-      const current = await tx.shift.findUnique({ where: { id } });
-      if (!current) throw new NotFoundException('Vardiya bulunamadı.');
-      const branch = await loadBranch(tx, current.branchId);
+      const seen = await tx.shift.findUnique({ where: { id } });
+      if (!seen) throw new NotFoundException('Vardiya bulunamadı.');
+      const branch = await loadBranch(tx, seen.branchId);
       assertCoversBranch(access, 'SHIFT_MANAGE', branch, tmsg('Bu şubenin vardiyasını planlama yetkiniz yok.'));
-      const membershipId = dto.membershipId ?? current.membershipId;
-      if (membershipId !== current.membershipId) {
+      const membershipId = dto.membershipId ?? seen.membershipId;
+      if (membershipId !== seen.membershipId) {
         await loadShiftMember(tx, membershipId);
         if (!worksAt(await workplacesOf(tx, membershipId), branch.id)) {
           throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
         }
       }
-      await lockRow(tx, 'memberships', membershipId);
+      // Vardiya kilitten sonra yeniden okunur: arada onaylanan talep ya da başka düzenleme geri yazılmasın.
+      await lockRows(tx, 'memberships', [seen.membershipId, membershipId]);
+      const current = await tx.shift.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException('Vardiya bulunamadı.');
+      if (current.membershipId !== seen.membershipId) {
+        throw new ConflictException({ statusCode: 409, code: 'SHIFT_CHANGED', message: 'Vardiya bu arada başka birine geçti. Sayfayı yenileyip yeniden deneyin.' });
+      }
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
       const member = await loadActiveMember(tx, membershipId).catch(() => null);
       if (dto.stationId) await assertStation(tx, branch.businessId, dto.stationId);

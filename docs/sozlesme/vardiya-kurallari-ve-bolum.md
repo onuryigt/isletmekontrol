@@ -20,6 +20,7 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran ve eski cihaz değişmeden ça
 
 - `BLOCK` iken sınırı (işletme, rol ya da kişi sınırının darı) aşan vardiya `allowWarnings` ile de yazılmaz: `409 SHIFT_CONFLICT`, `issues[].kind = "WEEKLY_HOURS"`, `severity = "BLOCK"`.
 - Aynı engel taslakta, taslak onayında, öneri uygulamada, sabit mesaide, açık vardiya seçiminde ve vardiya talebi onayında (`409`, yalnız ileti) geçerlidir. Açık vardiya başvurusunun `conflict` alanı nedeni önceden söyler. Şablon ve hafta kopyasında sınırı aşan satır açık vardiya olur, `reason` dolar.
+- `PATCH /shifts/:id` yeni kod: `409 SHIFT_CHANGED`, vardiya siz kaydederken başka birine geçti; ileti gösterilir, liste yenilenir.
 - Sınırı zaten aşmış haftada notu değiştirmek ve vardiyayı kısaltmak serbesttir.
 - Yeni uyarı türü `STATION`: vardiyanın istasyonu, kişinin ya da rolünün istasyonları dışında. Hep uyarıdır; bugünkü "yine de yaz" akışı (`409 SHIFT_WARNING`, sonra `allowWarnings: true`) aynen işler. Sınırı ya da istasyonu olmayan vardiyada sorulmaz.
 - `POST /shifts/check` isteğe bağlı `stationId` alır; gönderilirse uyarı kaydetmeden önce görünür.
