@@ -1,4 +1,5 @@
 import { APP_METHOD_PROVIDER, mobilePayFromEnv, paymentMethodAvailable } from '../mobile-app/mobile-pay';
+import { mobilePaymentOf, ticketPaymentReturned } from '../mobile-app/mobile-refund';
 import { guardPosOpening } from '../modules/pos-operation-lock';
 /**
  * POS-5: ödeme motoru (docs/pos-5.md). `PosTicketsService.apply` komutu
@@ -314,6 +315,7 @@ export async function voidPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, info:
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'VOIDED', voidedAt: info.at, voidedByName: ctx.staffName, voidReason: info.reason, voidNote: info.note, ...(info.approvalId ? { approvalId: info.approvalId } : {}) } });
   await applyLineShares(tx, p.lineShares, -1);
   await reverseKind(tx, ctx, p, p.amount - p.refundedAmount, 'Ödeme silindi');
+  if (p.status === 'SUCCESS') await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason: info.reason });
 }
 
 /**
@@ -693,11 +695,15 @@ async function paymentVoid(env: PayEnv) {
   return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device };
 }
 
+/** Uygulamadan alınan para bankadadır: kasada başka yönteme çevrilirse gün sonu ile banka ayrışır. */
+export const mobileEditRefusal = () => conflict('MOBILE_PAYMENT_EDIT', tmsg('Uygulamadan alınan ödemenin yöntemi değiştirilemez. Ödemeyi silin ya da iade edin; tutar üyenin kartına döner.'));
+
 async function paymentEdit(env: PayEnv) {
   const { tx, ctx, now, dto } = env;
   const p = findPayment(env, dto.paymentId);
   if (p.status !== 'SUCCESS') throw bad('POS_PAYMENT_STATE', tmsg('Yalnız başarılı ödeme düzeltilir.'));
   const method = await findMethod(env, dto.paymentMethodId);
+  if (await mobilePaymentOf(tx, p)) throw mobileEditRefusal();
   if (method.id === p.paymentMethodId) throw bad('POS_PAYMENT_SAME', tmsg('Ödeme zaten bu yöntemle.'));
   if (SPECIAL_KINDS.includes(p.kind) || SPECIAL_KINDS.includes(method.kind)) throw conflict('PAYMENT_EDIT_KIND', tmsg('Cari, sadakat, personel puanı ve ödenmez ödemeleri düzeltilmez; silip yeniden alın.'));
   // Yöntem düzeltme cihazdan provizyon alamaz. Onay zorunluysa bağlantı
@@ -779,7 +785,7 @@ async function paymentReturn(env: PayEnv) {
   env.event.amount = p.amount;
   // Ödenmez, sadakat ve personel puanında kasaya para girmedi: yalnız hareketi geri alınır.
   if (!money) {
-    await returnPaymentRow(tx, ctx, p);
+    await returnPaymentRow(tx, ctx, p, r.reason);
     await finishTotals(env, priceOf(t).total);
     return info;
   }
@@ -797,14 +803,15 @@ async function paymentReturn(env: PayEnv) {
     env.after.refunds.push({ refundId, paymentId: p.id, txId: p.terminalTxId, amount: p.amount });
     return { refundId, ...info, pendingDeviceRefund: true };
   }
-  await returnPaymentRow(tx, ctx, p);
+  await returnPaymentRow(tx, ctx, p, r.reason);
   await finishTotals(env, priceOf(t).total);
   return { refundId, ...info };
 }
 
 /** Ödeme adisyondan çıkar; kalem payları ve cari, sadakat, puan hareketi geri alınır. */
-async function returnPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow) {
+async function returnPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, reason: string | null) {
   await reverseKind(tx, ctx, p, p.amount - p.refundedAmount, 'Ödeme iade edildi');
+  await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason });
   await applyLineShares(tx, p.lineShares, -1);
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'RETURNED', refundedAmount: p.amount } });
 }
@@ -812,7 +819,7 @@ async function returnPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow) {
 /** Cihaz açık adisyondaki iadeyi onayladı: belge o anda kesinleşir. */
 export async function settleOpenReturn(env: TotalsEnv, document: RefundDocument, parts: RefundPart[]) {
   const { tx, ctx, t, now } = env;
-  for (const part of parts) await returnPaymentRow(tx, ctx, t.payments.find((x) => x.id === part.paymentId)!);
+  for (const part of parts) await returnPaymentRow(tx, ctx, t.payments.find((x) => x.id === part.paymentId)!, document.reason);
   await tx.posRefund.update({ where: { id: document.id }, data: { createdAt: now,
     payments: parts.map(({ paymentId, name, kind, amount }) => ({ paymentId, name, kind, amount, status: 'SUCCESS' })) } });
   await finishTotals(env, priceOf(t).total);
@@ -977,6 +984,7 @@ export async function postRefund(env: RefundEnv, document: RefundDocument, parts
     const p = t.payments.find(x => x.id === part.paymentId)!;
     if (!part.deviceState) await reverseKind(tx, ctx, p, part.amount, 'İade');
     await tx.posTicketPayment.update({ where: { id: p.id }, data: { refundedAmount: { increment: part.amount } } });
+    await ticketPaymentReturned(tx, ctx, p, part.amount, { reason, ref: id });
   }
   for (const l of lines) await tx.posTicketLine.update({ where: { id: l.lineId }, data: { refundedQuantity: { increment: new Prisma.Decimal(l.quantity) } } });
   const saleId = await writeReturnSale(env, { seq, amount, lines, parts, restock, reason: [reason, note].filter(Boolean).join(' · ') });

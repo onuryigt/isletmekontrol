@@ -33,6 +33,7 @@ export class AppOpenedDto {
 export class AppPayDto {
   @IsInt() @Min(100) @Max(5_000_000) amount!: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class BusinessQueryDto {
@@ -70,6 +71,7 @@ export class DeliveriesQueryDto extends BusinessQueryDto {
 export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
   @IsString() @Length(2, 200) reason!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 // k4-sadakat 6: kısmi iade (tutar ya da adisyon kalemi).
@@ -81,6 +83,7 @@ export class PartialRefundDto extends BusinessQueryDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PartialRefundLineDto) lines?: PartialRefundLineDto[];
   @IsString() @Length(2, 200) reason!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 // ---- ikinci tur ----

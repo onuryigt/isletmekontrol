@@ -5,22 +5,35 @@
  * (başarısız ödeme ekranını sınamak için).
  */
 import { ConflictException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
 
 export const MOBILE_PAY_PROVIDER = Symbol('MOBILE_PAY_PROVIDER');
 
+export type ChargeState = { state: 'PAID'; reference: string } | { state: 'FAILED'; error?: string } | { state: 'NONE' };
+
+/**
+ * `ok: false` kesin rettir: para hareket etmedi. Hata fırlatılması belirsizliktir: istek ulaşmış olabilir.
+ * Belirsiz tahsilat yeniden istenmez, `find` ile sorulur; belirsiz iade aynı `key` ile yeniden istenir.
+ */
 export interface MobilePayProvider {
   readonly driver: string;
+  /** `reference`: ödeme kaydının kimliği; sağlayıcıya istek kimliği (idempotency key) olarak gider. */
   charge(input: { amount: number; reference: string }): Promise<{ ok: boolean; reference?: string; error?: string }>;
-  refund(input: { amount: number; reference: string }): Promise<{ ok: boolean; error?: string }>;
+  /** Tahsilatın sağlayıcıdaki sonucu; `reference` tahsilattakiyle aynıdır. `NONE`: böyle bir tahsilat yok ya da sürüyor. */
+  find(input: { reference: string }): Promise<ChargeState>;
+  /** `reference`: sağlayıcının tahsilat numarası; `key`: istek kimliği, aynı `key` parayı ikinci kez vermez. */
+  refund(input: { amount: number; reference: string; key?: string }): Promise<{ ok: boolean; error?: string }>;
 }
 
 export class FakeMobilePayProvider implements MobilePayProvider {
   readonly driver = 'FAKE';
-  async charge(input: { amount: number }) {
+  async charge(input: { amount: number; reference: string }) {
     if (input.amount % 100 === 13) return { ok: false, error: tmsg('Deneme sağlayıcısı ödemeyi reddetti.') };
-    return { ok: true, reference: 'fake_' + randomUUID() };
+    return { ok: true, reference: 'fake_' + input.reference };
+  }
+  /** Deneme sağlayıcısının belleği yoktur: yarıda kalan deneme ödemesi alınmamış sayılır. */
+  async find(): Promise<ChargeState> {
+    return { state: 'NONE' };
   }
   async refund() {
     return { ok: true };
@@ -51,5 +64,5 @@ export function paymentMethodAvailable(method: { kind: string; provider: string 
 
 export function mobilePayFromEnv(env: NodeJS.ProcessEnv = process.env): MobilePayProvider {
   if (demoAllowed(env)) return new FakeMobilePayProvider();
-  return { driver: 'NONE', charge: async () => disabled(), refund: async () => disabled() };
+  return { driver: 'NONE', charge: async () => disabled(), find: async () => disabled(), refund: async () => disabled() };
 }

@@ -9,7 +9,8 @@
  * kullanır (`hesap.işletme.imza`); üye oturumu `hesap.oturum.gizli` biçimindedir
  * ve sunucuda yalnız gizlinin özeti saklanır.
  */
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { MobilePayment } from '@prisma/client';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { Access } from '../access/access';
@@ -25,7 +26,9 @@ import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phon
 import { SMS_SENDER, SmsSender } from '../phone/sms';
 import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
+import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
+import { ATTEMPT_MS, CloseAction, leftOf, reserveRefund, settleRefund } from './mobile-refund';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
 import { tmsg } from '../i18n/msg';
@@ -39,6 +42,8 @@ const CODES_PER_HOUR = 5;
 const MAX_CODE_ATTEMPTS = 5;
 /** Hediye sınırları: üye başına günde en çok 3 hediye. */
 export const GIFTS_PER_DAY = 3;
+/** Alınmış sipariş ödemesi bu sürede siparişe bağlanmadıysa sipariş açılamamıştır; tutar iade edilir. */
+const ORDERLESS_MS = 10 * 60_000;
 /** Kuyruktan bir seferde işlenen üye sayısı. */
 export const QUEUE_BATCH = 500;
 export type NotifyKind = 'CAMPAIGN' | 'GIFT' | 'AUTO' | 'REPLY' | 'REDEMPTION' | 'ORDER';
@@ -330,19 +335,24 @@ export class MobileAppService {
       const branches = new Map((await tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
       const gifts = await tx.mobilePointGift.findMany({ where: { OR: [{ fromMemberId: member.id }, { toMemberId: member.id }] }, orderBy: { createdAt: 'desc' }, take: 30 });
       const others = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: gifts.map((g) => (g.fromMemberId === member.id ? g.toMemberId : g.fromMemberId)) } }, select: { id: true, name: true, deletedAt: true } })).map((m) => [m.id, m.deletedAt ? 'Silinmiş üye' : m.name.split(' ')[0]]));
-      const payments = await tx.mobilePayment.findMany({ where: { memberId: member.id }, orderBy: { createdAt: 'desc' }, take: 20 });
+      const payments = await tx.mobilePayment.findMany({ where: { memberId: member.id, status: { not: 'PENDING' } }, orderBy: { createdAt: 'desc' }, take: 20 });
+      const waiting = await tx.mobilePayment.findMany({ where: { memberId: member.id, status: 'PENDING' }, orderBy: { createdAt: 'desc' }, take: 20 });
       const since = new Date(Date.now() - 86_400_000);
       const sentToday = gifts.filter((g) => g.fromMemberId === member.id && g.createdAt >= since).length;
       const devices = await tx.mobilePushSubscription.count({ where: { memberId: member.id, disabledAt: null } });
       return {
         business: business.name,
+        /** Hediye, hediye kodu ve ödeme istekleri `clientRequestId` alır. */
+        acceptsRequestId: true,
         member: { id: member.id, name: member.name, code: member.code, balance: member.balance, earnedTotal: member.earnedTotal, redeemedTotal: member.redeemedTotal, visitCount: member.visitCount, lastVisitAt: member.lastVisitAt, frozen: !!member.frozenAt, hasPhone: !!member.phone },
         program: { name: program.name, type: program.type, stampThreshold: program.stampThreshold, stampReward: program.stampReward, codeFormat: program.codeFormat, cardTitle: program.cardTitle },
         transactions: txs.map((t) => ({ id: t.id, kind: t.kind, points: t.points, amount: t.amount, note: t.note, reversed: !!t.reversedAt, branchName: t.branchId ? (branches.get(t.branchId) ?? null) : null, createdAt: t.createdAt })),
         orders: sales.map((s) => ({ id: s.id, soldAt: s.soldAt, total: s.total, status: s.status, receiptNo: s.receiptNo, branchName: branches.get(s.branchId) ?? null, items: s.items.map((i) => ({ name: i.name, quantity: Number(i.quantity), total: i.total })) })),
         gifts: gifts.map((g) => ({ id: g.id, direction: g.fromMemberId === member.id ? 'SENT' : 'RECEIVED', other: others.get(g.fromMemberId === member.id ? g.toMemberId : g.fromMemberId) ?? '–', points: g.points, note: g.note, createdAt: g.createdAt })),
         giftsLeftToday: Math.max(0, GIFTS_PER_DAY - sentToday),
-        payments: payments.map((p) => ({ id: p.id, provider: p.provider, amount: p.amount, note: p.note, status: p.status, createdAt: p.createdAt })),
+        payments: payments.map((p) => ({ id: p.id, provider: p.provider, amount: p.amount, note: p.note, status: p.status, refundedAmount: p.refundedAmount, createdAt: p.createdAt })),
+        /** Sonucu bekleyen ödemeler (`payments` içinde yer almaz). */
+        pendingPayments: waiting.map((p) => ({ id: p.id, amount: p.amount, note: p.note, createdAt: p.createdAt })),
         devices,
       };
     });
@@ -412,18 +422,108 @@ export class MobileAppService {
     });
   }
 
-  /** Uygulamadan ödeme (sahte sağlayıcı). */
-  async payNow(raw: string | undefined, dto: { amount: number; note?: string | null }) {
+  /**
+   * Uygulamadan ödeme. `clientRequestId` verilirse ödemenin kimliğidir: aynı istek yeniden gelirse para
+   * ikinci kez alınmaz, ilk sonuç döner (ret de sonuçtur; yeni deneme yeni kimlik ister).
+   */
+  async payNow(raw: string | undefined, dto: { amount: number; note?: string | null; clientRequestId?: string | null }) {
     requireMobilePay(this.pay);
     if (!Number.isInteger(dto.amount) || dto.amount < 100 || dto.amount > 5_000_000) throw new BadRequestException('Tutar 1 TL ile 50.000 TL arasında olmalı.');
-    const ctx = await this.member(raw, async (_, { member }) => member);
-    const result = await this.pay.charge({ amount: dto.amount, reference: ctx.id });
-    // Reddedilen ödeme de kayda geçer: kayıt yazıldıktan sonra hata döner.
-    const row = await this.db.run({ accountId: ctx.accountId }, (tx) =>
-      tx.mobilePayment.create({ data: { accountId: ctx.accountId, businessId: ctx.businessId, memberId: ctx.id, amount: dto.amount, note: dto.note?.trim().slice(0, 140) || null, provider: this.pay.driver, providerRef: result.reference ?? null, status: result.ok ? 'PAID' : 'FAILED' } }),
-    );
-    if (!result.ok) throw new ConflictException({ statusCode: 409, code: 'PAYMENT_FAILED', message: result.error ?? tmsg('Ödeme alınamadı.') });
-    return { id: row.id, status: row.status, provider: row.provider };
+    const note = dto.note?.trim().slice(0, 140) || null;
+    const { row, duplicate } = await refuseReused(this.member(raw, async (tx, { member }) => {
+      const id = await lockRequest(tx, dto.clientRequestId);
+      const prev = id && (await tx.mobilePayment.findUnique({ where: { id } }));
+      if (prev) {
+        // Sipariş ödemesinin kimliği bu uçta kullanılmaz.
+        if (prev.memberId !== member.id || prev.amount !== dto.amount || prev.note !== note || prev.requestId) requestReused();
+        return { row: prev, duplicate: true };
+      }
+      return { row: await this.openPayment(tx, member, { id, amount: dto.amount, note }), duplicate: false };
+    }));
+    const p = await this.finishPayment(row, !duplicate);
+    if (p.status === 'FAILED') throw this.declined(p);
+    return { id: p.id, status: p.status, provider: p.provider, ...(duplicate ? { duplicate } : {}) };
+  }
+
+  /** Tahsilat niyeti: sağlayıcıya gitmeden önce yazılır ki yanıt kaybolsa da sonucu sorulabilsin. */
+  openPayment(tx: Tx, member: { id: string; accountId: string; businessId: string }, p: { id?: string; amount: number; note: string | null; requestId?: string; ticketId?: string }) {
+    return tx.mobilePayment.create({ data: { id: p.id, accountId: member.accountId, businessId: member.businessId, memberId: member.id, amount: p.amount, note: p.note, requestId: p.requestId, ticketId: p.ticketId, provider: this.pay.driver, status: 'PENDING' } });
+  }
+
+  declined(p: { closeReason: string | null }) {
+    return new ConflictException({ statusCode: 409, code: 'PAYMENT_FAILED', message: p.closeReason ?? tmsg('Ödeme alınamadı.') });
+  }
+
+  /**
+   * Ödemeyi sonuca bağlar. Sağlayıcıdan tahsilatı yalnız niyeti yazan istek ister (`first`); yineleyen
+   * istek ve saat sonucu sorar, bir daha tahsil etmez. Beklerken veritabanı bağlantısı tutulmaz.
+   * Sonuç birkaç saniyede belli olmazsa 409 PAYMENT_PENDING.
+   */
+  async finishPayment(p: MobilePayment, first = false, waitMs = 6000): Promise<MobilePayment> {
+    if (p.status !== 'PENDING') return p;
+    const read = () => this.db.run({ accountId: p.accountId }, (tx) => tx.mobilePayment.findUniqueOrThrow({ where: { id: p.id } }));
+    if (first) {
+      try {
+        return await this.savePayment(p, await this.pay.charge({ amount: p.amount, reference: p.id }));
+      } catch {
+        // Yanıt gelmedi ya da yazılamadı: para alınmış olabilir, aşağıda sorulur.
+      }
+    }
+    const until = Date.now() + (first ? 1000 : waitMs);
+    for (;;) {
+      const cur = await read();
+      if (cur.status !== 'PENDING') return cur;
+      const found = await this.pay.find({ reference: p.id }).catch(() => null);
+      if (found?.state === 'PAID') return this.savePayment(p, { ok: true, reference: found.reference });
+      if (found?.state === 'FAILED') return this.savePayment(p, { ok: false, error: found.error });
+      // Bu kadar süredir sağlayıcının bilmediği istek ona hiç ulaşmamıştır.
+      if (found?.state === 'NONE' && Date.now() - cur.createdAt.getTime() > ATTEMPT_MS) return this.savePayment(p, { ok: false, error: tmsg('Ödeme tamamlanmadı; kartınızdan para çekilmedi.') });
+      if (Date.now() >= until) break;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    throw new ConflictException({ statusCode: 409, code: 'PAYMENT_PENDING', paymentId: p.id, message: tmsg('Ödemenin sonucu bekleniyor. Birazdan yeniden deneyin; kartınızdan ikinci kez para çekilmez.') });
+  }
+
+  private savePayment(p: MobilePayment, r: { ok: boolean; reference?: string; error?: string }) {
+    return this.db.run({ accountId: p.accountId }, async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM mobile_payments WHERE id = ${p.id}::uuid FOR UPDATE`;
+      const cur = await tx.mobilePayment.findUniqueOrThrow({ where: { id: p.id } });
+      // "Alınmadı" yazıldıktan sonra gelen onay: para alınmıştır.
+      const late = r.ok && cur.status === 'FAILED';
+      if (cur.status !== 'PENDING' && !late) return cur;
+      // Üye bu arada aynı siparişi yeniden ödediyse geç onaylanan tahsilat siparişsiz kalır; saat iade eder.
+      const spare = late && !!cur.requestId && !(await tx.mobileOrder.findFirst({ where: { paymentId: cur.id }, select: { id: true } }));
+      return tx.mobilePayment.update({ where: { id: p.id }, data: r.ok
+        ? { status: 'PAID', providerRef: r.reference ?? null, closeReason: null, ...(late && cur.requestId ? { requestId: cur.id } : {}), ...(spare ? { ticketId: null } : {}) }
+        : { status: 'FAILED', closeReason: (r.error ?? '').slice(0, 200) || null } });
+    });
+  }
+
+  /** Saat: sonucu belli olmayan ödemeler, siparişi açılamamış ödemeler ve yanıtı gelmeyen iadeler. */
+  async settlePending(accountId: string) {
+    if (this.pay.driver === 'NONE') return 0;
+    const before = (ms: number) => new Date(Date.now() - ms);
+    const { waiting, spare } = await this.db.run({ accountId }, async (tx) => ({
+      waiting: await tx.mobilePayment.findMany({ where: { status: 'PENDING', provider: this.pay.driver, createdAt: { lt: before(ATTEMPT_MS) } }, orderBy: { createdAt: 'asc' }, take: 100 }),
+      spare: await tx.mobilePayment.findMany({ where: { status: 'PAID', provider: this.pay.driver, requestId: { not: null }, ticketId: null, refundedAmount: 0, createdAt: { lt: before(ORDERLESS_MS) } }, select: { id: true }, take: 100 }),
+    }));
+    let n = 0;
+    for (const p of waiting) if (await this.finishPayment(p, false, 0).then(() => true, () => false)) n++;
+    for (const p of spare) if (await this.returnUnused(accountId, p.id).catch(() => false)) n++;
+    const refunds = await this.db.run({ accountId }, (tx) => tx.mobilePaymentRefund.findMany({ where: { status: 'PENDING', OR: [{ attemptedAt: null, createdAt: { lt: before(ATTEMPT_MS) } }, { attemptedAt: { lt: before(ATTEMPT_MS) } }] }, select: { id: true }, orderBy: { createdAt: 'asc' }, take: 100 }));
+    for (const r of refunds) if ((await settleRefund(this.db, this.pay, accountId, r.id).catch(() => null))?.status === 'DONE') n++;
+    return n;
+  }
+
+  /** Siparişe bağlanmamış tahsilatın tamamını geri verir; bağlandıysa dokunmaz. */
+  async returnUnused(accountId: string, paymentId: string) {
+    const refund = await this.db.run({ accountId }, async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM mobile_payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
+      const p = await tx.mobilePayment.findUnique({ where: { id: paymentId } });
+      if (!p || p.status !== 'PAID' || p.ticketId || leftOf(p) <= 0) return null;
+      return reserveRefund(tx, p, { amount: leftOf(p), reason: 'Sipariş açılamadı; tutar iade edildi.', byName: 'Mobil uygulama', ticketAction: 'NONE', closeAction: 'CANCEL' });
+    });
+    return refund ? (await settleRefund(this.db, this.pay, accountId, refund.id)).status === 'DONE' : false;
   }
 
   // ---------- Bildirim gönderimi ----------
@@ -666,34 +766,51 @@ export class MobileAppService {
   payments(access: Access, businessId: string) {
     return this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
-      const rows = await tx.mobilePayment.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 200 });
+      const all = await tx.mobilePayment.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 200, include: { refunds: { where: { status: { in: ['PENDING', 'FAILED'] } }, select: { status: true } } } });
+      const rows = all.map(({ refunds = [], ...p }) => ({ ...p, refundPending: refunds.some((r) => r.status === 'PENDING'), refundFailed: refunds.some((r) => r.status === 'FAILED') }));
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true } })).map((m) => [m.id, `${m.name} · ${m.code}`]));
-      return { items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–' })), provider: this.pay.driver };
+      const items = rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–' }));
+      return { items: items.filter((r) => r.status !== 'PENDING'), pending: items.filter((r) => r.status === 'PENDING'), provider: this.pay.driver, acceptsRequestId: true };
     });
   }
 
-  /** İade (ödendiyse) ya da iptal. Sağlayıcı sahte: gerçek para hareketi yok. */
-  async closePayment(access: Access, businessId: string, id: string, action: 'REFUND' | 'CANCEL', reason: string) {
+  /**
+   * Ödemenin kalanını geri verip kapatır (iade ya da iptal). Tutar sağlayıcıya gitmeden ayrılır: aynı anda
+   * gelen ikinci istek 409 alır. Adisyondaki ödemesi önce `beforeRefund` ile silinir; iade orada ayrılmışsa
+   * (`prepared`) burada yalnız sonuca bağlanır.
+   */
+  async closePayment(access: Access, businessId: string, id: string, action: CloseAction, reason: string, clientRequestId?: string | null, prepared?: string | null) {
     requireMobilePay(this.pay);
-    const row = await this.db.run(access, async (tx) => {
+    const why = reason.trim().slice(0, 200);
+    const start = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
+      const key = await lockRequest(tx, clientRequestId);
       const p = await tx.mobilePayment.findFirst({ where: { id, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
+      if (prepared) return { refundId: prepared, repeat: false, retry: false };
+      const prev = key && (await tx.mobilePaymentRefund.findFirst({ where: { clientRequestId: key } }));
+      if (prev) {
+        if (prev.paymentId !== p.id || prev.closeAction !== action || prev.reason !== why) requestReused();
+        return { refundId: prev.id, repeat: true, retry: false };
+      }
       requireMobilePay(this.pay, p.provider);
       if (p.status !== 'PAID') throw new ConflictException('Yalnız alınmış ödeme iade ya da iptal edilir.');
-      // k4-sadakat 6: süren kısmi iade bitmeden kapatılmaz.
-      if (p.refundLockAt && Date.now() - p.refundLockAt.getTime() < 2 * 60_000) throw new ConflictException('Bu ödemede kısmi iade sürüyor; biraz sonra yeniden deneyin.');
-      return p;
+      // k4-sadakat 6: süren kısmi iade (ya da adisyona işleme) bitmeden kapatılmaz.
+      if (p.refundLockAt && Date.now() - p.refundLockAt.getTime() < ATTEMPT_MS) throw new ConflictException('Bu ödemede kısmi iade sürüyor; biraz sonra yeniden deneyin.');
+      // k4-sadakat 6: daha önce kısmen iade edildiyse yalnız kalan iade edilir.
+      // Kalan yok ama adisyonda yapılan iadeyi banka reddetmiş: aynı düğme onu yeniden dener.
+      const owed = leftOf(p) <= 0 && (await tx.mobilePaymentRefund.findFirst({ where: { paymentId: p.id, status: 'FAILED' }, orderBy: { createdAt: 'asc' } }));
+      if (owed) return { refundId: owed.id, repeat: false, retry: true };
+      const r = leftOf(p) > 0 && (await reserveRefund(tx, p, { amount: leftOf(p), reason: why, byName: (await actorName(tx, access)) || 'Panel', byMembershipId: access.membershipId, ticketAction: 'NONE', closeAction: action, clientRequestId: key }));
+      if (!r) throw new ConflictException('Bu ödemenin iadesi zaten sürüyor ya da tamamlandı.');
+      return { refundId: r.id, repeat: false, retry: false };
     });
-    // k4-sadakat 6: daha önce kısmen iade edildiyse yalnız kalan iade edilir.
-    const r = await this.pay.refund({ reference: row.providerRef ?? row.id, amount: row.amount - row.refundedAmount });
-    if (!r.ok) throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? tmsg('İade yapılamadı.') });
+    const r = await settleRefund(this.db, this.pay, access.accountId, start.refundId, { release: !start.repeat && !start.retry, retry: start.retry });
+    if (r.status === 'CANCELLED' || r.status === 'FAILED') throw new ConflictException({ statusCode: 409, code: 'REFUND_FAILED', message: r.error ?? tmsg('İade yapılamadı.') });
     return this.db.run(access, async (tx) => {
-      const name = await actorName(tx, access);
-      const u = await tx.mobilePayment.updateMany({ where: { id, status: 'PAID', refundedAmount: row.refundedAmount }, data: { refundedAmount: row.amount, status: action === 'REFUND' ? 'REFUNDED' : 'CANCELLED', closedAt: new Date(), closedByName: name, closeReason: reason.trim().slice(0, 200) } });
-      if (!u.count) throw new ConflictException('Ödeme bu arada değişti.');
-      await audit(tx, access, { action: action === 'REFUND' ? 'mobile.payment_refunded' : 'mobile.payment_cancelled', entityType: 'MOBILE_PAYMENT', entityId: id, meta: { amount: row.amount, refunded: row.amount - row.refundedAmount } });
-      return tx.mobilePayment.findUnique({ where: { id } });
+      if (!start.repeat) await audit(tx, access, { action: action === 'REFUND' ? 'mobile.payment_refunded' : 'mobile.payment_cancelled', entityType: 'MOBILE_PAYMENT', entityId: id, meta: { amount: r.amount, refunded: r.amount } });
+      const p = await tx.mobilePayment.findUniqueOrThrow({ where: { id } });
+      return { ...p, refundPending: r.status === 'PENDING', ...(start.repeat ? { duplicate: true } : {}) };
     });
   }
 }

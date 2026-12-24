@@ -3,12 +3,13 @@
  * değerlendirme, şube listesi, uygulamadan masa siparişi (mevcut QR altyapısı), otomatik bildirimler
  * ve panel raporları.
  */
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { formatHm } from '../common/clock';
 import { loadHolidayCalendar } from '../settings/holiday-calendar';
 import { overridden, resolveDay, ResolvedDay } from '../settings/holiday-hours';
 import type { WorkingDay } from '../settings/working-hours';
 import { randomInt } from 'node:crypto';
+import type { MobilePayment } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -19,6 +20,7 @@ import { readToken } from '../pos/qr/menu';
 import { joinScope } from '../pos/loyalty-join.controller';
 import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { maskCustomer } from '../pos/tickets.service';
+import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
@@ -351,36 +353,54 @@ export class MobileExtrasService {
       const sessionHash = sha256(dto.menuToken + ':' + dto.session);
       const req = await tx.posQrRequest.findFirst({ where: { accountId: member.accountId, branchId: scope.branchId, sessionHash, requestId: dto.requestId, kiosk: false } });
       if (!req) throw new NotFoundException('Sipariş bulunamadı.');
-      const prev = await tx.mobileOrder.findFirst({ where: { qrRequestId: req.id } });
-      if (prev) {
-        if (prev.memberId !== member.id) throw new ConflictException('Bu sipariş başka bir karta bağlı.');
-        return { order: prev, member, total: 0 };
+      await lockRequest(tx, req.id);
+      let order = await tx.mobileOrder.findFirst({ where: { qrRequestId: req.id } });
+      if (order && order.memberId !== member.id) throw new ConflictException('Bu sipariş başka bir karta bağlı.');
+      if (!order) {
+        const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, select: { id: true, status: true, customerRef: true } });
+        if (!ticket) throw new NotFoundException('Adisyon bulunamadı.');
+        let cardLinked = false;
+        if (ticket.status === 'OPEN' && !ticket.customerRef) {
+          const r = await tx.posTicket.updateMany({ where: { id: ticket.id, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
+          cardLinked = r.count > 0;
+        } else cardLinked = ticket.customerRef === `c:${member.code}`;
+        order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });
       }
-      const ticket = await tx.posTicket.findFirst({ where: { id: req.ticketId, accountId: member.accountId }, select: { id: true, status: true, customerRef: true, total: true, paidTotal: true } });
-      if (!ticket) throw new NotFoundException('Adisyon bulunamadı.');
-      let cardLinked = false;
-      if (ticket.status === 'OPEN' && !ticket.customerRef) {
-        const r = await tx.posTicket.updateMany({ where: { id: ticket.id, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
-        cardLinked = r.count > 0;
-      } else cardLinked = ticket.customerRef === `c:${member.code}`;
-      const order = await tx.mobileOrder.create({ data: { accountId: member.accountId, businessId: member.businessId, branchId: scope.branchId, memberId: member.id, qrRequestId: req.id, ticketId: ticket.id, payMode: dto.payMode === 'APP' ? 'APP' : 'CASHIER', cardLinked } });
-      return { order, member, total: Math.max(0, ticket.total - ticket.paidTotal) };
+      return { order, member, ...(order.payMode === 'APP' ? await this.orderPayment(tx, member, order) : { payment: null, first: false }) };
     });
-    if (linked.order.payMode === 'APP' && !linked.order.paymentId && linked.total >= 100) {
-      try {
-        const paid = await this.app.payNow(raw, { amount: linked.total, note: 'Masa siparişi' });
-        await this.db.run({ accountId: linked.member.accountId }, async (tx) => {
-          await tx.mobileOrder.update({ where: { id: linked.order.id }, data: { paymentId: paid.id } });
-          await tx.mobilePayment.update({ where: { id: paid.id }, data: { ticketId: linked.order.ticketId } });
-        });
-        // Tutar adisyona "Mobil ödeme" olarak işlenir; olmazsa saat yeniden dener.
-        const posted = await this.pos.postPayment(linked.member.accountId, paid.id).catch(() => 'RETRY' as const);
-        return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: { ...paid, posted: posted === 'POSTED' } };
-      } catch (e) {
-        return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: null, paymentError: (e as Error).message };
-      }
+    const out = { id: linked.order.id, cardLinked: linked.order.cardLinked };
+    if (!linked.payment) return { ...out, payment: null };
+    const accountId = linked.member.accountId;
+    try {
+      const paid = await this.app.finishPayment(linked.payment, linked.first);
+      if (paid.status === 'FAILED') throw this.app.declined(paid);
+      // Tutar adisyona "Mobil ödeme" olarak işlenir; olmazsa saat yeniden dener.
+      if (paid.status === 'PAID' && !paid.postedAt) await this.pos.postPayment(accountId, paid.id).catch(() => 'RETRY' as const);
+      const now = await this.db.run({ accountId }, (tx) => tx.mobilePayment.findUniqueOrThrow({ where: { id: paid.id } }));
+      return { ...out, payment: { id: now.id, status: now.status, provider: now.provider, posted: !!now.postedAt } };
+    } catch (e) {
+      const code = e instanceof HttpException ? (e.getResponse() as { code?: string }).code : undefined;
+      return { ...out, payment: null, paymentError: (e as Error).message, ...(code ? { paymentCode: code } : {}) };
     }
-    return { id: linked.order.id, cardLinked: linked.order.cardLinked, payment: null };
+  }
+
+  /**
+   * Masa siparişinin uygulama ödemesi: varsa o, yoksa yeni tahsilat niyeti. Tutar adisyonun kalanıdır;
+   * aynı masadaki başka üyenin adisyona henüz işlenmemiş ödemesi düşülür ki hesap iki kez alınmasın.
+   */
+  private async orderPayment(tx: Tx, member: { id: string; accountId: string; businessId: string }, order: { id: string; ticketId: string; paymentId: string | null }): Promise<{ payment: MobilePayment | null; first: boolean }> {
+    await lockRequest(tx, 'adisyon:' + order.ticketId);
+    const prev = order.paymentId ? await tx.mobilePayment.findUnique({ where: { id: order.paymentId } }) : null;
+    // Reddedilen ödeme yeniden denenir; iade ya da iptal edilen yeniden alınmaz.
+    if (prev && prev.status !== 'FAILED') return { payment: prev, first: false };
+    const ticket = await tx.posTicket.findFirst({ where: { id: order.ticketId, accountId: member.accountId }, select: { status: true, total: true, paidTotal: true } });
+    if (ticket?.status !== 'OPEN') return { payment: null, first: false };
+    const others = await tx.mobilePayment.findMany({ where: { ticketId: order.ticketId, postedAt: null, status: { in: ['PENDING', 'PAID'] } }, select: { amount: true, refundedAmount: true } });
+    const due = ticket.total - ticket.paidTotal - others.reduce((a, p) => a + p.amount - p.refundedAmount, 0);
+    if (due < 100) return { payment: null, first: false };
+    const payment = await this.app.openPayment(tx, member, { amount: due, note: 'Masa siparişi', requestId: order.id, ticketId: order.ticketId });
+    await tx.mobileOrder.update({ where: { id: order.id }, data: { paymentId: payment.id } });
+    return { payment, first: true };
   }
 
   // ---------- Panel ----------
