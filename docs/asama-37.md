@@ -155,7 +155,7 @@ dönemin öncesindeki 90 günde kendi oranıyla ve şubenin oranıyla karşıla�
   olması ve en az 3 olay bulunmasıdır. Puan 0-100'dür, 50 ve üstü sapmadır.
 - Dönemde 20, kişinin geçmişinde 50, şubenin geçmişinde 100 fiş yoksa puan
   verilmez, hangi verinin az olduğu sayısıyla yazılır.
-- Yapay zekâ kullanılmaz; sonuç gösterilen sayılardan yeniden hesaplanabilir.
+- Yapay zekâ kullanılmaz; puan gösterilen üç orandan (dönem, kendi, şube) hesaplanır.
 - İptal, fişin personeline yazılır; iptali onaylayan kişiye değil.
 
 ## API

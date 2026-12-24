@@ -103,6 +103,12 @@ describe('şüpheli işlem bildirimi metni', () => {
     expect(m.body).toBe('2 iptal, 1 iade, 1 yüksek indirim · toplam 210 TL');
   });
 
+  it('bir fişin birden çok türü tek işlemdir; aynı para iki kez toplanmaz', () => {
+    const coupon = (saleId: string) => (['HIGH_DISCOUNT', 'TREAT'] as const).map((kind) => ({ kind, saleId, receipt: saleId, total: 10_000, discountTotal: 8_000, staffName: 'Ali', ...(kind === 'TREAT' ? { amount: 8_000 } : {}) }));
+    expect(alertMessage('Kadıköy', coupon('A1'))).toEqual({ title: 'Kadıköy: yüksek indirim yapıldı', body: 'Fiş A1 · 100 TL · indirim 80 TL (%44,4) · ikram 80 TL · Ali' });
+    expect(alertMessage('Kadıköy', [...coupon('A1'), ...coupon('A2')])).toEqual({ title: 'Kadıköy: 2 şüpheli işlem', body: '2 yüksek indirim, 2 ikram' });
+  });
+
   it('tutarı satışın para birimiyle yazar; iki birimde toplam yazmaz', () => {
     const e = (kind: 'CANCELLED' | 'RETURN', currency: string) => ({ kind, receipt: '1', total: 10_000, discountTotal: 0, staffName: null, currency });
     expect(alertMessage('Kadıköy', [e('RETURN', 'EUR')]).body).toBe('Fiş 1 · 100 EUR');

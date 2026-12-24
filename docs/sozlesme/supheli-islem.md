@@ -17,6 +17,7 @@ Sunucu hazır, ekran yapılmadı. Kurallar `docs/asama-37.md` içindedir. Yanıt
     "notifyMemberIds": ["uuid"], "activeRecipientCount": 1 } ] }
 ```
 
+- Ödenmez kuralı yalnız satış ekranında "Ödenmez" ile kapanan adisyonu tanır: dış kasanın ödeme eşlemesinde bu tür yoktur. Dış kasada ikram kuralı kullanılır.
 - `notifyMemberIds` boşsa bildirim şubenin satışlarını gören herkese gider; o zaman `activeRecipientCount` `null` olur.
 - `activeRecipientCount: 0` ise seçilen hiç kimse artık şubeyi göremiyordur ve **bildirim kimseye gitmez**. Ekran bunu uyarı olarak göstermelidir.
 
@@ -64,6 +65,7 @@ Yanıt: `{ "branchId", "custom": true, "rules", "notifyMemberIds" }`. `notifyMem
 
 - Sıra: puanı yüksek olan önce, puansızlar sonda. Aynı kişi iki şubede iki satırdır.
 - `status`: `DEVIATES`, `NORMAL`, `INSUFFICIENT`. `INSUFFICIENT` satırda puan yerine `insufficient[].text` gösterilir; "sorun yok" gibi yazılmaz.
+- İndirim ölçüsünde `rate` tutardan (indirim / indirimsiz tutar) hesaplanır; `events` indirimli fiş, `receipts` satış fişi sayısıdır. `events / receipts` bu oranı vermez.
 - `insufficient[].code`: `FEW_RECEIPTS`, `FEW_OWN_HISTORY`, `FEW_BRANCH_HISTORY`.
 - `membershipId: null`: kasadaki personel kimseyle eşleşmemiştir; `name` kasadaki adıdır.
 - Şubede iki para birimi varsa `DISCOUNT` ölçüsünün `ownRate`, `branchRate` ve `score` alanları `null` olur.
@@ -80,4 +82,4 @@ Yanıt: `{ "branchId", "custom": true, "rules", "notifyMemberIds" }`. `notifyMem
 
 ## 5. Bildirim
 
-Tür yine `SALES_SUSPICIOUS`, bağlantı bugünkü gibidir. Başlık "Merkez: ikram yapıldı", gövde "Fiş 12 · 100 TL · ikram 90 TL · Ali".
+Tür yine `SALES_SUSPICIOUS`, bağlantı bugünkü gibidir. Bir fişin birden çok türü varsa tek işlem sayılır: başlık ilk türü, gövde hepsinin tutarını yazar. Başlık "Merkez: ikram yapıldı", gövde "Fiş 12 · 100 TL · ikram 90 TL · Ali".

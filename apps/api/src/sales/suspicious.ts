@@ -107,6 +107,8 @@ export function flagsOf(s: FlaggableSale, rules: AlertRules = DEFAULT_RULES): Su
 
 export interface AlertEvent {
   kind: SuspiciousKind;
+  /** Bir fişin birden çok türü olabilir; aynı kimlik tek işlem sayılır. */
+  saleId?: string;
   receipt: string;
   total: number;
   discountTotal: number;
@@ -156,17 +158,21 @@ function countText(lang: Lang, kind: SuspiciousKind, sayi: number): string {
 /**
  * Bir şubenin aynı anda gelen şüpheli işlemleri için tek bildirim metni,
  * alıcının dilinde (varsayılan Türkçe; Türkçe metin eskisiyle aynı). İşlemler
- * farklı para birimindeyse toplam yazılmaz.
+ * farklı para birimindeyse toplam yazılmaz; bir fişin birden çok türü varsa da
+ * yazılmaz (kuponla verilen ürün hem indirim hem ikramdır, iki kez toplanırdı).
  */
 export function alertMessage(branchName: string, events: AlertEvent[], lang: Lang = 'tr'): { title: string; body: string } {
   const units = [...new Set(events.map((e) => moneyUnit(e.currency)))];
   const money = (kurus: number) => formatTl(kurus, units[0]);
-  if (events.length === 1) {
+  const receipts = new Set(events.map((e, i) => e.saleId ?? i)).size;
+  if (receipts === 1) {
     const e = events[0];
     const parts = [t(lang, 'Fiş {no}', { no: e.receipt }), money(e.total)];
-    if (e.kind === 'HIGH_DISCOUNT') parts.push(t(lang, 'indirim {tutar} (%{oran})', { tutar: money(e.discountTotal), oran: discountPct(e.total, e.discountTotal).toLocaleString('tr-TR') }));
-    if (e.kind === 'UNPAID') parts.push(t(lang, 'ödenmez {tutar}', { tutar: money(e.amount ?? 0) }));
-    if (e.kind === 'TREAT') parts.push(t(lang, 'ikram {tutar}', { tutar: money(e.amount ?? 0) }));
+    for (const { kind, amount = 0 } of events) {
+      if (kind === 'HIGH_DISCOUNT') parts.push(t(lang, 'indirim {tutar} (%{oran})', { tutar: money(e.discountTotal), oran: discountPct(e.total, e.discountTotal).toLocaleString('tr-TR') }));
+      if (kind === 'UNPAID') parts.push(t(lang, 'ödenmez {tutar}', { tutar: money(amount) }));
+      if (kind === 'TREAT') parts.push(t(lang, 'ikram {tutar}', { tutar: money(amount) }));
+    }
     if (e.staffName) parts.push(e.staffName);
     return { title: singleTitle(lang, e.kind, branchName), body: parts.join(' · ') };
   }
@@ -174,7 +180,7 @@ export function alertMessage(branchName: string, events: AlertEvent[], lang: Lan
   const sum = events.reduce((a, e) => a + (e.kind === 'HIGH_DISCOUNT' ? e.discountTotal : (e.amount ?? e.total)), 0);
   const list = counts.map((c) => countText(lang, c.k, c.n)).join(', ');
   return {
-    title: t(lang, '{sube}: {sayi} şüpheli işlem', { sube: branchName, sayi: events.length }),
-    body: units.length > 1 ? list : t(lang, '{liste} · toplam {tutar}', { liste: list, tutar: money(sum) }),
+    title: t(lang, '{sube}: {sayi} şüpheli işlem', { sube: branchName, sayi: receipts }),
+    body: units.length > 1 || receipts < events.length ? list : t(lang, '{liste} · toplam {tutar}', { liste: list, tutar: money(sum) }),
   };
 }
