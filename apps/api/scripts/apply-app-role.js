@@ -72,6 +72,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION billing_job_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION shift_request_open_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION task_recurrence_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION fixed_shift_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION ack_document_account_ids() TO ${r}`,
       // Belge okundu onayı kayıtları (45. aşama) yalnızca eklenir ve okunur.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "ack_document_confirmations" FROM ${r}`,

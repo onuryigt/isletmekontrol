@@ -127,6 +127,8 @@ model Account {
   shiftRequests           ShiftChangeRequest[]
   availabilitySlots       AvailabilitySlot[]
   openShifts              OpenShift[]
+  fixedShifts FixedShift[]
+  fixedShiftWeeks FixedShiftWeek[]
   shiftTemplates          ShiftTemplate[]
   shiftTemplateSlots      ShiftTemplateSlot[]
   openShiftApps           OpenShiftApplication[]
@@ -472,6 +474,7 @@ model Branch {
   shiftRequests        ShiftChangeRequest[]      @relation("ShiftRequestBranch")
   shiftRequestsIn      ShiftChangeRequest[]      @relation("ShiftRequestTargetBranch")
   openShifts           OpenShift[]
+  fixedShifts FixedShift[]
   shiftTemplates       ShiftTemplate[]
   attendance           AttendanceRecord[]
   kioskDevices         KioskDevice[]
@@ -616,6 +619,7 @@ model Membership {
   availabilitySlots    AvailabilitySlot[]
   openShiftApps        OpenShiftApplication[]
   openShiftsFilled     OpenShift[]              @relation("OpenShiftFilledBy")
+  fixedShifts          FixedShift[]
   shiftTemplateSlots   ShiftTemplateSlot[]
   attendance           AttendanceRecord[]
   breaks               AttendanceBreak[]
@@ -791,6 +795,16 @@ model PhoneVerification {
 // ---------------------------------------------------------------------------
 
 /// Planlanmış vardiya: bir kişinin bir şubede çalışacağı zaman aralığı.
+/// Vardiyanın nereden geldiği: elle, plan önerisi, şablon, hafta kopyası, açık vardiya, sabit mesai.
+enum ShiftSource {
+  MANUAL
+  SUGGESTION
+  TEMPLATE
+  COPY
+  OPEN_SHIFT
+  FIXED
+}
+
 model Shift {
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
@@ -803,6 +817,11 @@ model Shift {
   stationId    String?   @map("station_id") @db.Uuid
   /// 42. aşama: çalışanın vardiyayı gördüğünü onayladığı an. Saat ya da şube değişince boşalır.
   confirmedAt  DateTime? @map("confirmed_at")
+  /// Kaynak, planı hazırlayan ve yayınlayan kullanıcı. Bu alanlardan önceki kayıtta boştur;
+  /// sabit mesaiden oluşan vardiyada yayınlayan boştur.
+  source       ShiftSource?
+  proposedById String?   @map("proposed_by_id") @db.Uuid
+  approvedById String?   @map("approved_by_id") @db.Uuid
   createdById  String    @map("created_by_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -1229,6 +1248,11 @@ model Task {
   /// Kontrol listesi: [{ text, done }]
   checklist      Json           @default("[]")
   dueAt          DateTime?      @map("due_at")
+  /// Planlanan başlama; planlanan bitiş dueAt'tir.
+  plannedStartAt DateTime?      @map("planned_start_at")
+  /// Gerçek başlama; başlatılmadan bitirilen görevde boş kalır. Gerçek bitiş completedAt'tir.
+  startedAt      DateTime?      @map("started_at")
+  startedById    String?        @map("started_by_id") @db.Uuid
   status         TaskStatus     @default(OPEN)
   completedAt    DateTime?      @map("completed_at")
   completedById  String?        @map("completed_by_id") @db.Uuid
@@ -10904,6 +10928,7 @@ model ShiftDraft {
   endsAt       DateTime @map("ends_at")
   note         String?
   stationId    String?  @map("station_id") @db.Uuid
+  source       ShiftSource?
   createdById  String   @map("created_by_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -14233,4 +14258,69 @@ model LoyaltyBirthdaySend {
   @@index([accountId])
   @@index([businessId, createdAt], map: "loyalty_birthday_sends_business_idx")
   @@map("loyalty_birthday_sends")
+}
+
+/// Kişinin sabit haftalık mesaisi: haftanın bir günü ve saati. Zamanlayıcı her hafta bir kez
+/// vardiya (createsShift) ve görev adı doluysa görev açar.
+model FixedShift {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  membershipId    String    @map("membership_id") @db.Uuid
+  /// 1 (Pazartesi) – 7 (Pazar).
+  weekday         Int
+  /// Şubenin yerel saatiyle dakika. Bitiş başlangıçtan küçük ya da eşitse ertesi gün biter.
+  startMinute     Int       @map("start_minute")
+  endMinute       Int       @map("end_minute")
+  createsShift    Boolean   @default(true) @map("creates_shift")
+  note            String?
+  stationId       String?   @map("station_id") @db.Uuid
+  taskTitle       String?   @map("task_title")
+  taskDescription String?   @map("task_description")
+  startsOn        DateTime  @map("starts_on") @db.Date
+  endsOn          DateTime? @map("ends_on") @db.Date
+  pausedAt        DateTime? @map("paused_at")
+  createdById     String    @map("created_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  account    Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch     Branch           @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  membership Membership       @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  weeks      FixedShiftWeek[]
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([branchId])
+  @@index([membershipId])
+  @@map("fixed_shifts")
+}
+
+/// Sabit satırın bir haftadaki sonucu. Satır ve hafta başına tek kayıt: vardiya silinse ya da
+/// değiştirilse de o hafta ikinci kez oluşmaz.
+model FixedShiftWeek {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  fixedShiftId String   @map("fixed_shift_id") @db.Uuid
+  weekStart    DateTime @map("week_start") @db.Date
+  /// CREATED ya da SKIPPED
+  outcome      String
+  /// Atlanma nedenleri (LEAVE, OFF_DAY, OVERLAP…) ya da oluşan vardiyanın uyarıları.
+  reasons      String[] @default([])
+  startsAt     DateTime @map("starts_at")
+  endsAt       DateTime @map("ends_at")
+  /// Oluşan kayıtların o anki içeriği: elle değişip değişmediği bununla anlaşılır.
+  shiftId      String?  @map("shift_id") @db.Uuid
+  note         String?
+  stationId    String?  @map("station_id") @db.Uuid
+  taskId       String?  @map("task_id") @db.Uuid
+  taskTitle    String?  @map("task_title")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  fixedShift FixedShift @relation(fields: [accountId, fixedShiftId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([fixedShiftId, weekStart])
+  @@index([accountId])
+  @@map("fixed_shift_weeks")
 }
