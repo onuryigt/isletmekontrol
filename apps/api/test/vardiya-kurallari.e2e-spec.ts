@@ -212,4 +212,63 @@ describe('vardiya kuralları', () => {
       await api(A).get('/planning/quick-shifts/suggestions').expect(400);
     });
   });
+
+  describe('eski öneriyi yeniden taslağa açma', () => {
+    const week = mondayAfter(70);
+    const item = (who: Person, offset: number, extra: object = {}) => ({ membershipId: who.membershipId, ...span(addDays(week, offset), '09:00', '13:00'), ...extra });
+    const drafts = async () =>
+      (await db.query('SELECT membership_id, starts_at, station_id, note, source FROM shift_drafts WHERE branch_id = $1 AND starts_at >= $2 ORDER BY starts_at, membership_id', [A.branchId, new Date(`${week}T00:00:00Z`)])).rows;
+    const reopen = (p: { token: string }, id: string, account = A) => api(p, account).post(`/shift-suggestions/${id}/reopen`);
+
+    it('geri alınan öneri taslağa döner; artık geçersiz olan hücre nedeniyle dışarıda kalır', async () => {
+      const mutfak = (await api(A).post('/planning/stations').send({ businessId: A.businessId, name: 'Mutfak' }).expect(201)).body.id;
+      const run = await api(mgr)
+        .post('/shift-suggestions/apply')
+        .send({ branchId: A.branchId, weekStart: week, target: 'draft', items: [item(ece, 0, { stationId: mutfak, label: 'Sabah' }), item(ece, 1), item(ali, 2)] })
+        .expect(201);
+      expect(run.body.created).toBe(3);
+      // Taslaklar dururken açmak ikinci kez yazmaz.
+      const twice = await reopen(mgr, run.body.id).expect(200);
+      expect(twice.body).toMatchObject({ id: null, created: 0, skippedCount: 3 });
+      await api(mgr).post(`/shift-suggestions/${run.body.id}/undo`).expect(200);
+      expect(await drafts()).toHaveLength(0);
+
+      const day = addDays(week, 1);
+      const leave = await api(ece).post('/leaves').send({ type: 'ANNUAL', startDate: day, endDate: day }).expect(201);
+      await api(mgr).post(`/leaves/${leave.body.id}/decide`).send({ decision: 'APPROVED' }).expect(201);
+
+      const listed = (await api(mgr).get(`/shift-suggestions?branchId=${A.branchId}&weekStart=${week}`).expect(200)).body;
+      expect(listed.find((r: any) => r.id === run.body.id)).toMatchObject({ status: 'UNDONE', canReopen: true });
+      const res = await reopen(mgr, run.body.id).expect(200);
+      expect(res.body).toMatchObject({ target: 'draft', created: 2, skippedCount: 1, reopenedFrom: run.body.id });
+      expect(res.body.skipped[0]).toMatchObject({ membershipId: ece.membershipId, personName: 'Ece Merkez' });
+      expect(res.body.skipped[0].reason).toContain('onaylı izinde');
+      const rows = await drafts();
+      expect(rows.map((r) => r.membership_id)).toEqual([ece.membershipId, ali.membershipId]);
+      expect(rows[0]).toMatchObject({ station_id: mutfak, note: 'Sabah', source: 'SUGGESTION' });
+      const log = await db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE account_id = $1 AND action = 'shift_suggestion.reopened'`, [A.accountId]);
+      expect(log.rows[0].n).toBe(2);
+      // Yeni kayıt kendi başına geri alınır.
+      expect((await api(mgr).post(`/shift-suggestions/${res.body.id}/undo`).expect(200)).body).toMatchObject({ removed: 2, kept: 0 });
+    });
+
+    it('aynı anda iki açma her hücreyi bir kez yazar', async () => {
+      const id = (await db.query(`SELECT id FROM shift_suggestion_runs WHERE account_id = $1 AND branch_id = $2 ORDER BY created_at LIMIT 1`, [A.accountId, A.branchId])).rows[0].id;
+      const both = await Promise.all([reopen(mgr, id), reopen(mgr, id)]);
+      expect(both.map((r) => r.status)).toEqual([200, 200]);
+      expect(both.reduce((n, r) => n + r.body.created, 0)).toBe(2);
+      expect(await drafts()).toHaveLength(2);
+    });
+
+    it('8 haftadan eski öneri açılmaz; başka şube, personel ve başka hesap erişemez', async () => {
+      const id = (await db.query(`SELECT id FROM shift_suggestion_runs WHERE account_id = $1 ORDER BY created_at LIMIT 1`, [A.accountId])).rows[0].id;
+      await reopen(ali, id).expect(403);
+      await reopen(kmgr, id).expect(404);
+      await reopen(B, id, B).expect(404);
+      await db.query(`UPDATE shift_suggestion_runs SET created_at = created_at - interval '57 days' WHERE id = $1`, [id]);
+      expect((await reopen(mgr, id).expect(409)).body.code).toBe('SUGGESTION_TOO_OLD');
+      const listed = (await api(mgr).get(`/shift-suggestions?branchId=${A.branchId}&weekStart=${week}`).expect(200)).body;
+      expect(listed.find((r: any) => r.id === id).canReopen).toBe(false);
+    });
+  });
 });

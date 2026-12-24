@@ -411,6 +411,7 @@ export const AUDIT_ACTIONS = {
   'planning_limit.updated': 'Kişi ya da rol planlama sınırları değişti',
   'shift_suggestion.applied': 'Önerilen vardiya planı uygulandı',
   'shift_suggestion.undone': 'Uygulanan vardiya önerisi geri alındı',
+  'shift_suggestion.reopened': 'Eski vardiya önerisi yeniden taslağa açıldı',
   'shift_suggestion.drafted': 'Önerilen vardiya planı taslağa yazıldı',
   'einvoice.settings_saved': 'e-Belge ayarları değişti',
   'einvoice.connection_tested': 'e-Belge entegratör bağlantısı denendi',

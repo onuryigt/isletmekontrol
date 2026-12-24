@@ -429,6 +429,8 @@ export interface WrittenDraft {
   personName: string;
   startsAt: Date;
   endsAt: Date;
+  note: string | null;
+  stationId: string | null;
 }
 
 /**
@@ -466,7 +468,7 @@ export async function writeShiftDrafts(
         data: { accountId: access.accountId, branchId: branch.id, membershipId: null, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null, source, createdById: access.userId },
         select: { id: true },
       });
-      created.push({ id: d.id, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt });
+      created.push({ id: d.id, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null });
       continue;
     }
     const membershipId: string = r.membershipId;
@@ -514,7 +516,7 @@ export async function writeShiftDrafts(
       },
       select: { id: true },
     });
-    created.push({ id: d.id, membershipId: membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt });
+    created.push({ id: d.id, membershipId: membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null });
   }
   return { created, skipped, warnings };
 }
