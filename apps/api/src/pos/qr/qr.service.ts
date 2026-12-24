@@ -65,7 +65,8 @@ export class QrService {
 
   receiptStatus(token: unknown) { return receiptStatus(this.db, token); }
 
-  private async context(tx: Tx, s: MenuScope, term?: TerminalCtx) {
+  /** Menünün yayında olduğunu ve şubenin açık olduğunu doğrular; gel-al siparişi de buradan geçer. */
+  async context(tx: Tx, s: MenuScope, term?: TerminalCtx) {
     const { accountId, branchId, tableId } = s;
     if ((!term && await marketPaused(tx, accountId, branchId, 'QR_MENU')) || !await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw new ForbiddenException('Menü yayında değil.');
     const account = await tx.account.findUnique({ where: { id: accountId } });
@@ -117,7 +118,7 @@ export class QrService {
     return { ...await this.menu(token, undefined, target.viewId), token, slug };
   }
 
-  menu(token: string, term?: TerminalCtx, forcedView?: string | null) {
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app = false) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
@@ -178,7 +179,7 @@ export class QrService {
         const availableAt = viewClosed && view ? windowText(viewWindow(view)) : state.availableAt;
         const gross = def.price;
         const promo = applyPromotions(promos, [{ id: row.id, menuItemId: row.id, categoryId: row.menuCategoryId, quantity: 1, unitGross: gross, gross, at: now, excluded: false }],
-          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term ? 'TAKEAWAY' : 'DINE_IN' });
+          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term || app ? 'TAKEAWAY' : 'DINE_IN' });
         const discount = (promo.lines.get(row.id)?.amount ?? 0) + promo.ticket.amount;
         // M31: şube QR ayarındaki ürün bilgisi doluysa o, boşsa katalogdaki açıklama, alerjen ve kalori.
         const ownText = meta?.description?.trim();

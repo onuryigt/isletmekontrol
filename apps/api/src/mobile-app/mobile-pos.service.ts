@@ -21,6 +21,7 @@ import type { CartLineDto } from '../pos/delivery/delivery.dto';
 import type { StaffCtx } from '../pos/pos-auth.service';
 import type { TicketCommandDto } from '../pos/pos.dto';
 import { cartOf, checkMinimum, quote, validateCart } from '../pos/qr/cart';
+import { checkOrderRules } from '../pos/qr/menu-rules';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
 import { refundablePayments, returnablePayments } from '../pos/payments';
@@ -106,7 +107,7 @@ export class MobilePosService {
       await this.pickupScope(tx, member, branchId);
       return member;
     });
-    const m = await this.qr.menu(menuToken({ accountId: member.accountId, branchId, tableId: null })) as Record<string, unknown> & { style: Record<string, unknown> };
+    const m = await this.qr.menu(menuToken({ accountId: member.accountId, branchId, tableId: null }), undefined, null, true) as Record<string, unknown> & { style: Record<string, unknown> };
     return {
       ...m, table: 'Gel-al', ticketToken: ticketToken(`pickup:${member.id}:${branchId}`),
       style: { ...m.style, orders: true, direct: true, gps: false, calls: false, validateProductRequest: false },
@@ -116,7 +117,11 @@ export class MobilePosService {
   private async prepareCart(tx: Tx, member: { id: string; accountId: string; businessId: string }, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
     const { branch, cfg } = await this.pickupScope(tx, member, branchId);
     if (!dto.ticketToken || !validTicketToken(`pickup:${member.id}:${branchId}`, dto.ticketToken)) throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
+    // Menüde "kapalı" görünen mutfak ve saati dışındaki ürün ödeme alınmadan reddedilir.
+    const { open, timezone } = await this.qr.context(tx, { accountId: member.accountId, branchId, tableId: null });
+    if (!open) throw new ForbiddenException('Mutfak siparişe kapalı.');
     const lines = cartOf(dto as never) as CartLineDto[];
+    await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null);
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
     const cart = await validateCart(tx, ctx, cfg.qr, lines, 'QR');
     const price = await quote(tx, ctx, cart);
@@ -180,7 +185,7 @@ export class MobilePosService {
         const created = await this.orders.create(tx, ctx, {
           clientOpId: dto.requestId, orderType: 'TAKEAWAY', paymentChannel: payment ? 'ONLINE' : 'CASH',
           ...(payment ? { confirmedOnlineKurus: payment.amount } : {}), items: lines, note,
-        });
+        }, undefined, { priceChannel: 'QR_ORDER' });
         if (!('ticketId' in created) || !created.ticketId) throw new ConflictException('Sipariş açılamadı. Menüyü yenileyin.');
         const r = await tx.posTicket.updateMany({ where: { id: created.ticketId, status: 'OPEN', customerRef: null }, data: { customerRef: `c:${member.code}`, customerLabel: `${firstName(member.name)} · ${maskCustomer(member.code) ?? ''}`.trim() } });
         const order = await tx.mobileOrder.create({ data: {
