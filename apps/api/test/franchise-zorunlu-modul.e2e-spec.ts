@@ -94,6 +94,12 @@ describe('Şubede zorunlu modül', () => {
     expect(log.meta).toMatchObject({ previous: { mandatory: true }, rule: { allowed: false } });
   });
 
+  it('zaten kapalı olan zorunlu modül, bağlı olduğu modülün hesap anahtarını kilitlemez', async () => {
+    await api().put('/modules/POS').send({ enabled: false }).expect(200);
+    await put({ revision: 0, rule: must }, 'POS').expect(200);
+    await api().put('/modules/SALES').send({ enabled: false }).expect(200);
+  });
+
   it('franchise olmaktan çıkan hesapta eski kural modülü kilitlemez', async () => {
     await put({ revision: 0, rule: must }).expect(200);
     await setBusinessModel(o.accountId, 'MULTI_BRANCH');

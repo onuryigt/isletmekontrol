@@ -36,10 +36,10 @@ export class ModulesService {
       const state = await loadModuleState(tx, access.accountId);
       if (enabled && !state.entitlement.keys.includes(key)) throw moduleNotPurchased(key);
       if (state.switchedOn.includes(key) !== enabled) {
-        // Hesap anahtarı her şubede kapatır: bir şubede zorunlu olan modül (ya da onu durduran modül) kapanmaz.
+        // Hesap anahtarı her şubede kapatır: bir şubede zorunlu olan modül (ya da onu durduran modül) kapanmaz. Zaten kapalı olan sayılmaz.
         if (!enabled) {
           const branches = await tx.branch.findMany({ where: { archivedAt: null, business: { archivedAt: null } }, select: { id: true } });
-          await assertNotMandatory(tx, access.accountId, branches.map((b) => b.id), expandBlocked([key]));
+          await assertNotMandatory(tx, access.accountId, branches.map((b) => b.id), expandBlocked([key]).filter((k) => state.switchedOn.includes(k)));
         }
         // Hesap anahtarı tüm şubeleri etkiler. Şube ayarındaki kapanış
         // koruması burada da geçerli olmalı, SALES kapanınca POS da durur.
