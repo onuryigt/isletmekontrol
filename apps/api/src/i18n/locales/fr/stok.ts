@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "La demande ne respecte pas les règles de commande.",
   "Sipariş kuralı bulunamadı.": "Règle de commande introuvable.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} est encore ouverte ; seules les demandes réceptionnées, refusées ou retirées peuvent être archivées.",
+  "Siparişin satırları faturaya bağlı; önce bağları kaldırın.": "Les lignes de la commande sont liées à une facture ; supprimez d’abord les liens.",
+  "Fatura ya da sipariş satır satır bağlanmış; bütün olarak eşlemek için önce bağları kaldırın.": "La facture ou la commande est liée ligne par ligne ; supprimez les liens avant de la rapprocher en entier.",
+  "Bu fatura bütün olarak bir siparişle eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "Cette facture est rapprochée en entier d’une commande ; supprimez ce rapprochement avant de lier ligne par ligne.",
+  "{no} siparişi bütün olarak bir faturayla eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "La commande {no} est rapprochée en entier d’une facture ; supprimez ce rapprochement avant de lier ligne par ligne.",
+  "Fatura, yetki alanınız dışındaki bir siparişe bağlı.": "La facture est liée à une commande hors de votre périmètre.",
+  "Satır bu faturaya ait değil.": "La ligne n’appartient pas à cette facture.",
+  "{ad}: stok kartına bağlı olmayan kalem siparişe bağlanamaz.": "{ad} : une ligne sans fiche de stock ne peut pas être liée à une commande.",
+  "{ad}: sipariş satırı başka bir ürünün.": "{ad} : la ligne de commande concerne un autre produit.",
+  "{ad}: faturada {miktar} var; siparişlere {bagli} bağlanamaz.": "{ad} : la facture contient {miktar} ; impossible de lier {bagli} aux commandes.",
+  "{ad}: {no} siparişinde bağlanabilecek {miktar} {birim} var; {bagli} bağlanamaz.": "{ad} : il reste {miktar} {birim} à lier dans la commande {no} ; impossible de lier {bagli}.",
+  "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "La marchandise de la commande {no} est entrée en stock à la réception. La quantité non liée entrera en plus à l’approbation de cette facture ; s’il s’agit de la même marchandise, elle sera comptée deux fois. Si elle n’appartient pas à cette commande, confirmez pour continuer.",
+  "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "La ligne {ad} est liée à une commande ; modifiez d’abord ce lien avant de supprimer la ligne ou de passer sous la quantité liée.",
+  "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "Les lignes de la facture sont liées à des commandes ; supprimez les liens avant de changer le fournisseur ou le statut de retour.",
 };
 
 export default sozluk;

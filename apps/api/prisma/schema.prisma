@@ -11866,6 +11866,8 @@ model PurchaseOrder {
   lines    PurchaseOrderLine[]
   receipts PurchaseReceipt[]
   matches  PurchaseInvoiceMatch[]
+  /// Bu siparişin satırlarına bağlanan fatura satırları.
+  invoiceLinks PurchaseInvoiceLineLink[]
   mails    PurchaseOrderMail[]
 
   @@unique([accountId, id])
@@ -11984,6 +11986,8 @@ model PurchaseReceiptLine {
   unitPrice   Decimal? @map("unit_price") @db.Decimal(16, 2)
   /// Fiyat unitPrice'a tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
   exactUnitPrice Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
+  /// Bu teslimde stoğa yazılmayan miktar (mal onaylı faturayla girmişti), sipariş satırının birimiyle.
+  stockSkipped   Decimal  @default(0) @map("stock_skipped") @db.Decimal(18, 6)
 
   receipt   PurchaseReceipt   @relation(fields: [accountId, receiptId], references: [accountId, id], onDelete: Cascade)
   orderLine PurchaseOrderLine @relation(fields: [accountId, orderLineId], references: [accountId, id], onDelete: Cascade)
@@ -12013,6 +12017,40 @@ model PurchaseInvoiceMatch {
   @@index([accountId])
   @@index([orderId])
   @@map("purchase_invoice_matches")
+}
+
+/// Alış faturasının bir satırının, bir siparişin satırına bağlanan miktarı.
+/// Bir fatura böylece birden çok siparişe bölünür (bütün faturayı tek siparişe
+/// bağlayan PurchaseInvoiceMatch ile aynı anda kullanılmaz).
+model PurchaseInvoiceLineLink {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  invoiceId         String   @map("invoice_id") @db.Uuid
+  invoiceLineId     String   @map("invoice_line_id") @db.Uuid
+  orderId           String   @map("order_id") @db.Uuid
+  orderLineId       String   @map("order_line_id") @db.Uuid
+  /// Fatura satırının birimiyle.
+  quantity          Decimal  @db.Decimal(18, 4)
+  /// Stok kartının birimiyle.
+  baseQuantity      Decimal  @map("base_quantity") @db.Decimal(18, 6)
+  /// Bağlı miktarın bu faturanın onayıyla stoğa giren kısmı (stok kartının birimiyle).
+  stockedQuantity   Decimal  @default(0) @map("stocked_quantity") @db.Decimal(18, 6)
+  /// Fatura fiyatının sipariş fiyatına göre bindeki farkı.
+  priceDiffPermille Int?     @map("price_diff_permille")
+  note              String?
+  linkedById        String?  @map("linked_by_id") @db.Uuid
+  linkedByName      String   @map("linked_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  order PurchaseOrder @relation(fields: [accountId, orderId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([invoiceLineId, orderLineId])
+  @@index([accountId])
+  @@index([invoiceId])
+  @@index([orderId])
+  @@index([orderLineId])
+  @@map("purchase_invoice_line_links")
 }
 
 // --- rapor3: kişinin rapor kısayolları ve şube royalty oranları ---

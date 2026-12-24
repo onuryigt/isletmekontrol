@@ -8,6 +8,7 @@ import type { ExportFile } from '../stock/stock-products.service';
 import { PurchasingInsightsService } from './purchasing-insights.service';
 import {
   StockRequestOrderDto,
+  SaveInvoiceLinksDto,
   UnmatchQueryDto,
   CloseOrderDto,
   CreateOrderDto,
@@ -28,6 +29,7 @@ import {
   UpdateOrderDto,
 } from './purchasing.dto';
 import { OrderMailService } from './order-mail.service';
+import { InvoiceLinksService } from './invoice-links.service';
 import { PurchasingService } from './purchasing.service';
 import { SupplierPricesService } from './supplier-prices.service';
 import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto, YearlyPurchasesQueryDto } from './supplier-prices.dto';
@@ -45,6 +47,7 @@ export class PurchasingController {
     private readonly mails: OrderMailService,
     private readonly prices: SupplierPricesService,
     private readonly yearlyPurchases: YearlyPurchasesService,
+    private readonly invoiceLinks: InvoiceLinksService,
     private readonly audit: AuditService,
   ) {}
 
@@ -58,7 +61,7 @@ export class PurchasingController {
 
   @Get('meta')
   async meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, orderMail: this.mails.availability(await requestLanguage()) };
+    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsInvoiceLinks: true, orderMail: this.mails.availability(await requestLanguage()) };
   }
 
   @Put('settings')
@@ -183,6 +186,17 @@ export class PurchasingController {
   @Delete('matches/:id')
   unmatch(@CurrentAccess() access: Access, @Id() id: string, @Query() q: UnmatchQueryDto) {
     return this.purchasing.unmatch(access, id, q);
+  }
+
+  /** Faturanın satırları, bağlanabilecek sipariş satırları ve kurulu bağlar. */
+  @Get('invoices/:id/links')
+  linksOf(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.invoiceLinks.detail(access, id);
+  }
+
+  @Put('invoices/:id/links')
+  saveLinks(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SaveInvoiceLinksDto) {
+    return this.invoiceLinks.save(access, id, dto);
   }
 
   // --- Tedarikçi fiyatları ---

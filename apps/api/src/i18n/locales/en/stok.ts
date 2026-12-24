@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "The request does not meet the ordering rules.",
   "Sipariş kuralı bulunamadı.": "Ordering rule not found.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} is still open; only received, rejected or withdrawn requests can be archived.",
+  "Siparişin satırları faturaya bağlı; önce bağları kaldırın.": "The order's lines are linked to an invoice; remove the links first.",
+  "Fatura ya da sipariş satır satır bağlanmış; bütün olarak eşlemek için önce bağları kaldırın.": "The invoice or order is linked line by line; remove the links before matching it as a whole.",
+  "Bu fatura bütün olarak bir siparişle eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "This invoice is matched to an order as a whole; remove that match before linking line by line.",
+  "{no} siparişi bütün olarak bir faturayla eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "Order {no} is matched to an invoice as a whole; remove that match before linking line by line.",
+  "Fatura, yetki alanınız dışındaki bir siparişe bağlı.": "The invoice is linked to an order outside your area of authority.",
+  "Satır bu faturaya ait değil.": "The line does not belong to this invoice.",
+  "{ad}: stok kartına bağlı olmayan kalem siparişe bağlanamaz.": "{ad}: a line without a stock card cannot be linked to an order.",
+  "{ad}: sipariş satırı başka bir ürünün.": "{ad}: the order line is for a different product.",
+  "{ad}: faturada {miktar} var; siparişlere {bagli} bağlanamaz.": "{ad}: the invoice has {miktar}; {bagli} cannot be linked to orders.",
+  "{ad}: {no} siparişinde bağlanabilecek {miktar} {birim} var; {bagli} bağlanamaz.": "{ad}: order {no} has {miktar} {birim} left to link; {bagli} cannot be linked.",
+  "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "The goods of order {no} entered stock on receipt. The unlinked quantity will enter stock again when this invoice is approved; if it is the same goods, it is counted twice. If it does not belong to this order, confirm to continue.",
+  "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "The line {ad} is linked to an order; change the order link before removing the line or reducing it below the linked quantity.",
+  "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "The invoice's lines are linked to orders; remove the links before changing the supplier or the return status.",
 };
 
 export default sozluk;

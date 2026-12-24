@@ -333,6 +333,7 @@ export const AUDIT_ACTIONS = {
   'purchase.received': 'Siparişe karşı mal teslim alındı',
   'purchase.receipt_cancelled': 'Sipariş teslim alımı geri alındı',
   'purchase.invoice_matched': 'Alış faturası siparişle eşlendi',
+  'purchase.invoice_lines_linked': 'Alış faturasının satırları siparişlere bağlandı',
   'purchase.invoice_unmatched': 'Alış faturasının sipariş eşlemesi kaldırıldı',
   'purchase.settings_saved': 'Satın alma ayarları ya da tedarikçi teslim takvimi değişti',
   'stock.transfer_received': 'Depo transferi teslim alındı',

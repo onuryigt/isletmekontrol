@@ -41,6 +41,7 @@ import {
   tagFits,
 } from './ledger';
 import { agreementWarnings } from '../purchasing/supplier-prices';
+import { keepLinks, readLinks } from '../purchasing/order-line-links';
 import { lockRows } from '../stock/stock-locks';
 import { buildInvoicePdf, invoicePdfFilename } from './invoice-pdf';
 import {
@@ -924,6 +925,8 @@ export class InvoicesService {
       if (h.documentNo !== row.documentNo || h.partyId !== row.partyId || h.counterBranchId !== row.counterBranchId) {
         await this.assertNoDuplicate(tx, { businessId: row.businessId, kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: h.counterBranchId, exceptId: id });
       }
+      const orderLinks = await readLinks(tx, id);
+      if (orderLinks.links.length && (h.partyId !== row.partyId || h.isReturn !== row.isReturn)) throw new ConflictException({ statusCode: 409, code: 'INVOICE_LINES_LINKED', message: 'Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.' });
       const actor = await actorName(tx, access);
       await tx.ledgerInvoice.update({
         where: { id },
@@ -953,6 +956,7 @@ export class InvoicesService {
         // Kalemler aynı, fatura iskontosu değişti: satırlara düşen pay ve KDV yeniden yazılır.
         for (let i = 0; i < existing.length; i++) await tx.ledgerInvoiceLine.update({ where: { id: existing[i].id }, data: t.calc.lines[i] });
       }
+      if (t.calc && (dto.lines || headerChanged)) await keepLinks(tx, id, orderLinks);
       if (dto.tagIds) {
         const current = await tx.ledgerTagLink.findMany({ where: { ownerType: 'INVOICE', ownerId: id }, select: { tagId: true } });
         await this.validTags(tx, row.businessId, kind, dto.tagIds, new Set(current.map((c) => c.tagId)));
@@ -1002,6 +1006,7 @@ export class InvoicesService {
       if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge kayıt olarak durur; silinemez.');
       const actor = await actorName(tx, access);
       const dropped = await tx.ledgerAllocation.deleteMany({ where: { OR: [{ paymentId: id }, { invoiceId: id }] } });
+      await tx.purchaseInvoiceLineLink.deleteMany({ where: { invoiceId: id } });
       await tx.ledgerInvoice.update({ where: { id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: actor } });
       await audit(tx, access, {
         action: 'ledger.invoice_deleted',
@@ -1320,6 +1325,8 @@ export class InvoicesService {
         data: { status: cancel ? 'CANCELLED' : 'DRAFT', decidedAt: this.now(), decidedById: access.membershipId, decidedByName: actor, decisionReason: reason },
       });
       const reverted = await this.effects.onReverted(tx, access, await this.effectInvoice(tx, row), actor);
+      // İptal edilen fatura siparişlerde yer tutmaz.
+      if (cancel) await tx.purchaseInvoiceLineLink.deleteMany({ where: { invoiceId: id } });
       await audit(tx, access, {
         action: cancel ? 'ledger.invoice_cancelled' : 'ledger.invoice_unapproved',
         entityType: 'INVOICE',

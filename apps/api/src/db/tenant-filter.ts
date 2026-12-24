@@ -238,6 +238,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PurchaseReceiptLine: 'accountId',
   PurchaseInvoiceMatch: 'accountId',
   PurchaseInvoiceStockGuard: 'accountId',
+  PurchaseInvoiceLineLink: 'accountId',
   SupplierPrice: 'accountId',
   PurchaseOrderMail: 'accountId',
   // 53. aşama

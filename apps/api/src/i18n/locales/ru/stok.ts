@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "Заявка не соответствует правилам заказа.",
   "Sipariş kuralı bulunamadı.": "Правило заказа не найдено.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ещё открыта; архивировать можно только полученные, отклонённые или отозванные заявки.",
+  "Siparişin satırları faturaya bağlı; önce bağları kaldırın.": "Строки заказа привязаны к счёту; сначала удалите привязки.",
+  "Fatura ya da sipariş satır satır bağlanmış; bütün olarak eşlemek için önce bağları kaldırın.": "Счёт или заказ привязан построчно; удалите привязки, прежде чем сопоставлять целиком.",
+  "Bu fatura bütün olarak bir siparişle eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "Этот счёт целиком сопоставлен с заказом; отмените сопоставление, прежде чем привязывать построчно.",
+  "{no} siparişi bütün olarak bir faturayla eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "Заказ {no} целиком сопоставлен со счётом; отмените сопоставление, прежде чем привязывать построчно.",
+  "Fatura, yetki alanınız dışındaki bir siparişe bağlı.": "Счёт привязан к заказу вне вашей зоны доступа.",
+  "Satır bu faturaya ait değil.": "Строка не относится к этому счёту.",
+  "{ad}: stok kartına bağlı olmayan kalem siparişe bağlanamaz.": "{ad}: строку без складской карточки нельзя привязать к заказу.",
+  "{ad}: sipariş satırı başka bir ürünün.": "{ad}: строка заказа относится к другому товару.",
+  "{ad}: faturada {miktar} var; siparişlere {bagli} bağlanamaz.": "{ad}: в счёте {miktar}; нельзя привязать к заказам {bagli}.",
+  "{ad}: {no} siparişinde bağlanabilecek {miktar} {birim} var; {bagli} bağlanamaz.": "{ad}: в заказе {no} можно привязать {miktar} {birim}; {bagli} нельзя.",
+  "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "Товар заказа {no} поступил на склад при приёмке. Непривязанное количество дополнительно поступит при утверждении этого счёта; если это тот же товар, он будет учтён дважды. Если он не относится к этому заказу, подтвердите, чтобы продолжить.",
+  "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "Строка {ad} привязана к заказу; сначала измените привязку, прежде чем удалять строку или уменьшать её ниже привязанного количества.",
+  "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "Строки счёта привязаны к заказам; удалите привязки, прежде чем менять поставщика или признак возврата.",
 };
 
 export default sozluk;
