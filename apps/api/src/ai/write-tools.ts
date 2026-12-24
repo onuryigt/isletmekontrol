@@ -3,16 +3,18 @@
  * çözümleme. Saf modül; veritabanına dokunmaz.
  *
  * Kurallar:
- *  - Araçlar yalnız bağlantıda "yazma" açıkken ve bağlantı sahibinin güncel
- *    yetkisi yetiyorsa listelenir.
+ *  - Araçlar yalnız bağlantıda "yazma" açıkken, o araca izin verilmişse ve
+ *    bağlantı sahibinin güncel yetkisi yetiyorsa listelenir.
  *  - Hiçbir araç kesinleşmiş kayıt üretmez: fatura ve tahsilat TASLAK olarak,
  *    vardiya TASLAK planına yazılır; cari kart açma ve güncelleme panelde
  *    onaylanana kadar yalnız ÖNERİ olarak bekler.
  *  - Tutarlar TL (ondalıklı) alınır, kuruşa çevrilir.
  */
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
+import type { Access } from '../access/access';
 import { CreateInvoiceDto, CreatePartyDto, UpdatePartyDto } from '../finance/ledger.dto';
 import { CreateShiftDraftDto } from '../workforce/shift-drafts.dto';
 
@@ -169,13 +171,71 @@ export const WRITE_TOOLS: WriteToolDef[] = [
 
 export const WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
 
+/** Bağlantıda tek tek izin verilebilen araçlar. Kimlik araması bunlardan biriyle birlikte gelir. */
+export const GRANTABLE_WRITE_TOOLS = WRITE_TOOLS.filter((t) => t.kind !== null).map((t) => t.name);
+
+/**
+ * Araç seçimi gelmeden önce yazması açılmış bağlantının kullandığı araçlar. Liste
+ * donmuştur: sonradan eklenen araç eski bağlantıya kendiliğinden açılmaz.
+ */
+export const CLASSIC_WRITE_TOOLS: readonly string[] = ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner', 'vardiya_taslagi_yaz'];
+
+/** Bağlantının izinli yazma araçları (yazma açıkken geçerlidir). */
+export const grantedWriteTools = (stored: string[]): string[] => (stored.length ? stored : [...CLASSIC_WRITE_TOOLS]);
+
 export function writeTool(name: string): WriteToolDef | undefined {
   return WRITE_TOOLS.find((t) => t.name === name);
+}
+
+/** Kimlik aramasının türü ve onu gerektiren yazma araçları. */
+const LOOKUPS: Record<string, readonly string[]> = {
+  cari: ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner'],
+  personel: ['vardiya_taslagi_yaz'],
+};
+
+/** İzinli araçlarla aranabilen türler: vardiya yazan bağlantı carileri listeleyemez. */
+export function lookupKinds(granted: readonly string[]): string[] {
+  return ['sube', ...Object.keys(LOOKUPS).filter((k) => LOOKUPS[k].some((name) => granted.includes(name)))];
 }
 
 /** Kişinin bu aracı kullanacak izni var mı? */
 export function canUseWriteTool(t: WriteToolDef, has: (perm: string) => boolean): boolean {
   return t.perms.some((p) => has(p));
+}
+
+/** Verilen izin listesinden kişinin bugünkü yetkisiyle kullanabildiği yazma araçları. */
+export function usableWriteTools(access: Access, granted: readonly string[] = GRANTABLE_WRITE_TOOLS): WriteToolDef[] {
+  return WRITE_TOOLS.filter((t) => t.kind !== null && granted.includes(t.name) && canUseWriteTool(t, (p) => access.has(p)));
+}
+
+/** Kimlik araması, bağlantının arayabildiği türlerle. */
+export function withLookupKinds(t: WriteToolDef, kinds: string[]): WriteToolDef {
+  const schema = t.inputSchema as { properties: Record<string, unknown> };
+  return { ...t, inputSchema: { ...schema, properties: { ...schema.properties, tur: { type: 'string', enum: kinds } } } };
+}
+
+/** Onay ekranında ve bağlantı ayarında gösterilen araç. */
+export const writeToolView = (t: WriteToolDef) => ({ name: t.name, title: t.title, description: t.description, kind: t.kind, needsApproval: t.needsApproval });
+
+export const writeToolRequired = () => new BadRequestException({ statusCode: 400, code: 'AI_WRITE_TOOL_REQUIRED', message: 'Yazma izni için en az bir araç seçin.' });
+
+/** Tekrarsız, sabit sırada. */
+export const chosenWriteTools = (names: readonly string[]): string[] => GRANTABLE_WRITE_TOOLS.filter((n) => names.includes(n));
+
+/** Kişi kendi bağlantısına, kendisinin yapamadığı işlemin aracını veremez. */
+export function assertOwnWriteTools(access: Access, names: readonly string[]) {
+  const usable = usableWriteTools(access, names);
+  if (usable.length === names.length) return;
+  throw new ForbiddenException({ statusCode: 403, code: 'AI_WRITE_TOOL_DENIED', message: 'Seçtiğiniz yazma araçlarından birini kullanma yetkiniz yok.' });
+}
+
+/** Yeni bağlantının yazma izni. Araç listesi verildiyse o belirler; verilmediyse eski ekranın aç/kapa anahtarı. */
+export function newWriteGrant(access: Access, input: { write?: boolean; writeTools?: string[] }): { writeEnabled: boolean; writeTools: string[] } {
+  if (input.writeTools === undefined) return { writeEnabled: !!input.write, writeTools: [] };
+  const writeTools = chosenWriteTools(input.writeTools);
+  if (input.write && !writeTools.length) throw writeToolRequired();
+  assertOwnWriteTools(access, writeTools);
+  return { writeEnabled: writeTools.length > 0 && input.write !== false, writeTools };
 }
 
 // ---------------------------------------------------------------------------

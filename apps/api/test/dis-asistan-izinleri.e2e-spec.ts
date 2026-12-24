@@ -90,12 +90,12 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
 
     it('hiç grup seçilmezse onay reddedilir ve bağlantı açılmaz', async () => {
       const before = await count();
-      for (const body of [{ categories: [] }, { allCategories: false }, { name: 'Yeni ekran' }, { categories: [], allCategories: false }]) {
+      for (const body of [{ categories: [] }, { allCategories: false }, { name: 'Yeni ekran' }, { writeTools: [] }, { categories: [], allCategories: false }]) {
         const r = await approve(body).expect(400);
         expect(r.body.code).toBe('AI_CATEGORY_REQUIRED');
       }
       expect((await approve({ categories: ['SALES'], allCategories: true }).expect(400)).body.code).toBe('AI_CATEGORY_CONFLICT');
-      for (const body of [{ name: 'x', categories: [] }, { name: 'x', allCategories: false }]) {
+      for (const body of [{ name: 'x', categories: [] }, { name: 'x', allCategories: false }, { name: 'x', writeTools: [] }]) {
         expect((await api(A).post('/ai/connections').send(body).expect(400)).body.code).toBe('AI_CATEGORY_REQUIRED');
       }
       expect(await count()).toBe(before);
@@ -137,6 +137,57 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
 
     afterAll(async () => {
       await db.query('UPDATE ai_connections SET revoked_at = now() WHERE account_id = $1', [A.accountId]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('araç başına yazma izni', () => {
+    it('yalnız seçilen araç görünür ve çağrılır; kimlik araması da ona göre daralır', async () => {
+      const c = await connect(A, { name: 'Yalnız vardiya', categories: ['STAFF'], writeTools: ['vardiya_taslagi_yaz'] });
+      expect(c.view).toMatchObject({ writeEnabled: true, writeTools: ['vardiya_taslagi_yaz'] });
+      const list = await tools(c.key);
+      expect(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual(['vardiya_taslagi_yaz']);
+      expect(list.find((t) => t.name === 'kayit_ara')!.inputSchema.properties.tur.enum).toEqual(['sube', 'personel']);
+      expect((await call(c.key, 'kayit_ara', { tur: 'personel' })).isError).toBe(false);
+      expect((await call(c.key, 'kayit_ara', { tur: 'cari' })).isError).toBe(true);
+      const denied = await rpc(c.key, 'tools/call', { name: 'cari_kart_oner', arguments: { isletmeId: A.businessId, ad: 'Kaçak' } }).expect(200);
+      expect(denied.body.error.code).toBe(-32602);
+
+      // Seçim değişir; eski ekranın aç/kapa anahtarı seçimi genişletmez.
+      await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: true, tools: ['cari_kart_oner'] }).expect(200);
+      expect(await names(c.key)).toContain('cari_kart_oner');
+      expect(await names(c.key)).not.toContain('vardiya_taslagi_yaz');
+      await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: false }).expect(200);
+      expect(await names(c.key)).not.toContain('cari_kart_oner');
+      const on = await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: true }).expect(200);
+      expect(on.body).toMatchObject({ writeEnabled: true, writeTools: ['cari_kart_oner'] });
+      expect(await names(c.key)).not.toContain('fatura_taslagi_yaz');
+      const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND entity_id = $2 AND action = 'ai.connection_write_toggled' ORDER BY created_at`, [A.accountId, c.id]);
+      expect(log.rows[0].meta).toMatchObject({ changes: { tools: { before: ['vardiya_taslagi_yaz'], after: ['cari_kart_oner'] } } });
+      expect(log.rowCount).toBe(3);
+    });
+
+    it('geçersiz seçim reddedilir; başka hesap ve yetkisiz araç', async () => {
+      const c = await connect(A, { name: 'Seçim', categories: ['SALES'] });
+      const put = (body: object, p: { token: string } = A, acc = A) => api(p, acc).put(`/ai/connections/${c.id}/write`).send(body);
+      expect((await put({ enabled: true, tools: [] }).expect(400)).body.code).toBe('AI_WRITE_TOOL_REQUIRED');
+      await put({ enabled: true, tools: ['her_sey'] }).expect(400);
+      await put({ enabled: true, tools: ['kayit_ara'] }).expect(400);
+      await put({ enabled: true, tools: ['cari_kart_oner'] }, B, B).expect(404);
+      const lead = await member('Vardiyacı', perms(['AI_USE', 'SHIFT_VIEW', 'SHIFT_MANAGE']));
+      const no = await api(lead).post('/ai/connections').send({ name: 'Fatura isteyen', categories: ['FINANCE'], writeTools: ['fatura_taslagi_yaz'] }).expect(403);
+      expect(no.body.code).toBe('AI_WRITE_TOOL_DENIED');
+      await connect(lead, { name: 'Vardiya yazan', categories: ['STAFF'], writeTools: ['vardiya_taslagi_yaz'] });
+    });
+
+    it('eski bağlantı (araç seçimi yok) klasik beş araca izinlidir, yeni araçları kendiliğinden almaz', async () => {
+      const c = await connect(A, { name: 'Klasik' });
+      await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: true }).expect(200);
+      const list = await tools(c.key);
+      expect(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual(KLASIK);
+      expect(list.find((t) => t.name === 'kayit_ara')!.inputSchema.properties.tur.enum).toEqual(['sube', 'cari', 'personel']);
+      const view = (await api(A).get('/ai/connections').expect(200)).body.items.find((i: any) => i.id === c.id);
+      expect(view).toMatchObject({ writeEnabled: true, writeTools: KLASIK });
     });
   });
 });

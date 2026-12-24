@@ -6865,6 +6865,8 @@ model AiConnection {
   archivedAt   DateTime? @map("archived_at")
   /// Dış asistan bu bağlantıyla taslak/onaylı yazma yapabilir mi (ai2).
   writeEnabled      Boolean @default(false) @map("write_enabled")
+  /// İzin verilen yazma araçları. Boşsa araç seçilmemiş eski bağlantıdır: yazma açıksa klasik beş araç.
+  writeTools        String[] @default([]) @map("write_tools")
   /// TOKEN: elle kopyalanan jeton; OAUTH: bağlayıcı onay ekranıyla kuruldu.
   clientKind        String  @default("TOKEN") @map("client_kind") @db.VarChar(16)
   oauthClientName   String? @map("oauth_client_name") @db.VarChar(120)

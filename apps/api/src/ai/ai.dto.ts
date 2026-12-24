@@ -21,6 +21,7 @@ import {
 
 import { CONNECTION_CATEGORIES } from './connection-scope';
 import { ConversationTopic, TOPICS } from './topics';
+import { GRANTABLE_WRITE_TOOLS } from './write-tools';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -149,6 +150,9 @@ export class UsageQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+/** Bağlantıda izin verilen yazma araçlarının adları. */
+export const WriteToolNames = () => applyDecorators(IsArray(), ArrayMaxSize(GRANTABLE_WRITE_TOOLS.length), IsIn(GRANTABLE_WRITE_TOOLS, { each: true }));
+
 /** Bağlantının listede görünen adı. */
 export const ConnectionName = () => applyDecorators(Transform(trim), IsString(), Length(1, 60, { message: 'Bağlantı adı 1 ile 60 karakter arasında olmalı.' }), Storable());
 
@@ -160,6 +164,8 @@ export class CreateConnectionDto {
   @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(CONNECTION_CATEGORIES, { each: true }) categories?: string[];
   /** Bütün gruplar açıkça seçildi. */
   @IsOptional() @IsBoolean() allCategories?: boolean;
+  /** İzin verilen yazma araçları; verilmezse bağlantı yalnız okur. */
+  @IsOptional() @WriteToolNames() writeTools?: string[];
 }
 
 export class ConnectionQueryDto {

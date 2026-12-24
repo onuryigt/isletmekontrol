@@ -11,6 +11,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { WriteToolNames } from './ai.dto';
 import { AiWriteActionsService } from './write-actions.service';
 import { requestLanguage } from '../i18n/language';
 
@@ -27,6 +28,8 @@ export class WriteActionQueryDto {
 
 export class WriteToggleDto {
   @IsBoolean() enabled!: boolean;
+  /** İzin verilen araçlar; verilmezse seçim değişmez. */
+  @IsOptional() @WriteToolNames() tools?: string[];
 }
 
 export class WriteRejectDto {
@@ -81,6 +84,6 @@ export class AiWriteActionsController {
   @Put('connections/:id/write')
   @RequirePermission('AI_USE')
   setWrite(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: WriteToggleDto) {
-    return this.writes.setWrite(access, id, dto.enabled);
+    return this.writes.setWrite(access, id, dto.enabled, dto.tools);
   }
 }

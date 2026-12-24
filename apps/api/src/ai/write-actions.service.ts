@@ -17,6 +17,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { InvoicesService } from '../finance/invoices.service';
 import { PartiesService } from '../finance/parties.service';
@@ -24,20 +25,25 @@ import { CsvColumn } from '../reports/csv';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { ShiftDraftsService } from '../workforce/shift-drafts.service';
 import {
-  canUseWriteTool,
+  assertOwnWriteTools,
+  chosenWriteTools,
+  grantedWriteTools,
   INVOICE_PERMS,
+  lookupKinds,
   PARTY_EDITABLE,
   PARTY_PERMS,
   parseWrite,
   SHIFT_PERMS,
+  usableWriteTools,
+  withLookupKinds,
   WRITE_KIND_LABEL,
   WRITE_STATUS_LABEL,
   WRITE_TOOLS,
   WriteInputError,
   WriteKind,
   WriteStatus,
-  writeTool,
   WriteToolDef,
+  writeToolRequired,
 } from './write-tools';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -101,21 +107,24 @@ export class AiWriteActionsService {
     private readonly shiftDrafts: ShiftDraftsService,
   ) {}
 
-  /** Bağlantıda görünecek yazma araçları (yazma açıksa). */
-  toolsFor(access: Access): WriteToolDef[] {
-    return WRITE_TOOLS.filter((t) => canUseWriteTool(t, (p) => access.has(p)));
+  /** Bağlantıda görünecek yazma araçları (yazma açıksa): izin verilen ve kişinin yetkisi yetenler. */
+  toolsFor(access: Access, granted: readonly string[]): WriteToolDef[] {
+    const usable = usableWriteTools(access, granted);
+    if (!usable.length) return [];
+    const kinds = lookupKinds(usable.map((t) => t.name));
+    return WRITE_TOOLS.flatMap((t) => (t.kind === null ? [withLookupKinds(t, kinds)] : usable.includes(t) ? [t] : []));
   }
 
   // -------------------------------------------------------------------------
   // MCP: araç çağrısı
   // -------------------------------------------------------------------------
 
-  async runTool(access: Access, conn: { id: string; name: string }, name: string, args: unknown): Promise<WriteToolOutput> {
-    const t = writeTool(name);
-    if (!t || !canUseWriteTool(t, (p) => access.has(p))) return { text: 'Bu aracı kullanma yetkiniz yok.', structured: { tool: name, error: 'FORBIDDEN' }, isError: true };
+  async runTool(access: Access, conn: { id: string; name: string; writeTools: readonly string[] }, name: string, args: unknown): Promise<WriteToolOutput> {
+    const t = this.toolsFor(access, conn.writeTools).find((x) => x.name === name);
+    if (!t) return { text: 'Bu aracı kullanma yetkiniz yok.', structured: { tool: name, error: 'FORBIDDEN' }, isError: true };
     if (t.kind === null) {
       try {
-        return await this.lookup(access, args);
+        return await this.lookup(access, args, conn.writeTools);
       } catch (e) {
         if (!isHttp(e)) throw e;
         return { text: errText(e), structured: { tool: name, error: 'INVALID_INPUT' }, isError: true };
@@ -264,11 +273,13 @@ export class AiWriteActionsService {
   // Kimlik arama (salt okunur)
   // -------------------------------------------------------------------------
 
-  private async lookup(access: Access, raw: unknown): Promise<WriteToolOutput> {
+  private async lookup(access: Access, raw: unknown, granted: readonly string[]): Promise<WriteToolOutput> {
     const a = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
     const extra = Object.keys(a).filter((k) => k !== 'tur' && k !== 'ara');
     if (extra.length) throw new WriteInputError(`Tanınmayan alan: ${extra.join(', ')}.`);
     const tur = a.tur;
+    const kinds = lookupKinds(usableWriteTools(access, granted).map((t) => t.name));
+    if (typeof tur !== 'string' || !kinds.includes(tur)) throw new WriteInputError(`"tur" şunlardan biri olmalı: ${kinds.join(', ')}.`);
     const ara = typeof a.ara === 'string' ? a.ara.trim().slice(0, 60) : '';
     const writePerms = [...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS];
     return this.db.run(access, async (tx) => {
@@ -306,21 +317,18 @@ export class AiWriteActionsService {
           isError: false,
         };
       }
-      if (tur === 'personel') {
-        if (!access.has('SHIFT_MANAGE')) throw new WriteInputError('Personel arama yetkiniz yok.');
-        const rows = await tx.membership.findMany({
-          where: { status: 'ACTIVE', ...(ara ? { user: trContains('fullName', ara) } : {}) },
-          select: { id: true, user: { select: { fullName: true } } },
-          orderBy: { user: { fullName: 'asc' } },
-          take: 20,
-        });
-        return {
-          text: rows.length ? rows.map((r) => `${r.user.fullName} — personelId: ${r.id}`).join('\n') : 'Eşleşen personel yok.',
-          structured: { tur, items: rows.map((r) => ({ personelId: r.id, ad: r.user.fullName })) },
-          isError: false,
-        };
-      }
-      throw new WriteInputError('"tur" sube, cari ya da personel olmalı.');
+      if (!access.has('SHIFT_MANAGE')) throw new WriteInputError('Personel arama yetkiniz yok.');
+      const rows = await tx.membership.findMany({
+        where: { status: 'ACTIVE', ...(ara ? { user: trContains('fullName', ara) } : {}) },
+        select: { id: true, user: { select: { fullName: true } } },
+        orderBy: { user: { fullName: 'asc' } },
+        take: 20,
+      });
+      return {
+        text: rows.length ? rows.map((r) => `${r.user.fullName} — personelId: ${r.id}`).join('\n') : 'Eşleşen personel yok.',
+        structured: { tur, items: rows.map((r) => ({ personelId: r.id, ad: r.user.fullName })) },
+        isError: false,
+      };
     });
   }
 
@@ -479,16 +487,26 @@ export class AiWriteActionsService {
     return { ok: true };
   }
 
-  /** Bağlantıda yazma iznini açar/kapatır (sahibi ya da yapay zekâ yöneticisi). */
-  async setWrite(access: Access, connectionId: string, enabled: boolean) {
+  /**
+   * Bağlantıda yazma iznini açar/kapatır ve izinli araçları değiştirir (sahibi ya da
+   * yapay zekâ yöneticisi). Araç listesi verilmezse seçim olduğu gibi kalır.
+   */
+  async setWrite(access: Access, connectionId: string, enabled: boolean, tools?: string[]) {
+    if (enabled && tools && !tools.length) throw writeToolRequired();
     return this.db.run(access, async (tx) => {
       const c = await tx.aiConnection.findUnique({ where: { id: connectionId } });
       if (!c || (c.membershipId !== access.membershipId && !access.has('AI_MANAGE'))) throw new NotFoundException('Bağlantı bulunamadı.');
       if (enabled && (c.revokedAt || c.expiresAt <= this.now())) throw new ConflictException({ statusCode: 409, code: 'AI_CONNECTION_INACTIVE', message: 'Etkin olmayan bağlantıda yazma açılamaz.' });
-      if (c.writeEnabled === enabled) return { ok: true, writeEnabled: enabled };
-      await tx.aiConnection.update({ where: { id: connectionId }, data: { writeEnabled: enabled } });
-      await audit(tx, access, { action: 'ai.connection_write_toggled', entityType: 'AI_CONNECTION', entityId: connectionId, meta: { name: c.name, enabled, byManager: c.membershipId !== access.membershipId } });
-      return { ok: true, writeEnabled: enabled };
+      const before = grantedWriteTools(c.writeTools);
+      const after = tools?.length ? chosenWriteTools(tools) : before;
+      // Başkasının bağlantısında araç, sahibinin yetkisiyle sınırlıdır; o her çağrıda denetlenir.
+      if (enabled && tools && c.membershipId === access.membershipId) assertOwnWriteTools(access, after);
+      const next = { writeEnabled: enabled, writeTools: after };
+      const changes = changed({ writeEnabled: c.writeEnabled, tools: before }, { writeEnabled: enabled, tools: after });
+      if (!('changes' in changes)) return { ok: true, ...next };
+      await tx.aiConnection.update({ where: { id: connectionId }, data: { writeEnabled: enabled, ...(tools?.length ? { writeTools: after } : {}) } });
+      await audit(tx, access, { action: 'ai.connection_write_toggled', entityType: 'AI_CONNECTION', entityId: connectionId, meta: { name: c.name, enabled, byManager: c.membershipId !== access.membershipId, ...changes } });
+      return { ok: true, ...next };
     });
   }
 }

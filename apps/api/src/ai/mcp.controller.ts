@@ -127,7 +127,7 @@ export class McpController {
     const info = await this.connections.infoOf(conn.account_id, conn.connection_id);
     // Kişi bazında rapor yalnız panelde yanıtlanır; adlar dış modele gitmez.
     const available = info.categories?.length === 0 ? [] : this.tools.available(access, info.categories ?? []).filter((t) => !t.personal);
-    const writeTools = info.writeEnabled ? this.writes.toolsFor(access) : [];
+    const writeTools = info.writeEnabled ? this.writes.toolsFor(access, info.writeTools) : [];
     const ctx: McpContext = {
       serverVersion: process.env.APP_RELEASE || '1.0.0',
       instructions: writeTools.length ? MCP_WRITE_INSTRUCTIONS : MCP_INSTRUCTIONS,
@@ -150,7 +150,7 @@ export class McpController {
           const wl = this.limiter.hit(`mcp-write:${conn.connection_id}`, mcpWritePerMinute(), 60_000);
           if (!wl.allowed) return { text: `Bu bağlantıyla dakikada en çok ${mcpWritePerMinute()} yazma yapılabilir. ${wl.retryAfterSec} saniye sonra yeniden deneyin.`, structured: { tool: name, error: 'RATE_LIMITED' }, isError: true };
           try {
-            return await this.writes.runTool(access, { id: conn.connection_id, name: info.name }, name, args);
+            return await this.writes.runTool(access, { id: conn.connection_id, name: info.name, writeTools: info.writeTools }, name, args);
           } catch {
             return { text: 'Yazma sırasında beklenmeyen bir hata oluştu; hiçbir şey kesinleşmedi.', structured: { tool: name, error: true }, isError: true };
           }

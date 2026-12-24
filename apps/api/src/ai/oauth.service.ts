@@ -19,6 +19,7 @@ import { loadAiSettings } from './ai.service';
 import { hashMcpToken, MAX_ACTIVE_CONNECTIONS, MAX_CONNECTION_DAYS, newMcpToken } from './connections.service';
 import { allowsAllCategories, CategoryChoice, CONNECTION_CATEGORIES, chosenCategories, readableCategories } from './connection-scope';
 import { cleanClientName, isChallenge, issueClientId, issueCode, MAX_REDIRECT_URIS, OAUTH_CODE_TTL_MS, oauthKey, pkceMatches, readClientId, readCode, redirectUriError, withParams } from './oauth';
+import { newWriteGrant, usableWriteTools, writeToolView } from './write-tools';
 import { tmsg } from '../i18n/msg';
 
 const DAY = 86_400_000;
@@ -52,6 +53,7 @@ export interface ApproveInput extends CategoryChoice {
   state?: string;
   name?: string;
   write?: boolean;
+  writeTools?: string[];
   days?: number;
 }
 
@@ -136,6 +138,8 @@ export class AiOAuthService {
       /** Boş seçim onaylanamaz; hepsi için `allCategories: true` gönderilir. */
       requiresCategoryChoice: true,
       canWrite: ['INVOICE_CREATE', 'FINANCE_MANAGE', 'SHIFT_MANAGE'].some((p) => access.has(p)),
+      /** Kişinin bu bağlantıya verebileceği yazma araçları. */
+      writeTools: usableWriteTools(access).map(writeToolView),
       denyUrl: withParams(redirectUri, { error: 'access_denied', error_description: 'Kullanıcı erişimi reddetti.', state }),
     };
   }
@@ -150,7 +154,8 @@ export class AiOAuthService {
     if (!isChallenge(input.codeChallenge)) throw new BadRequestException('code_challenge geçersiz.');
     const days = input.days ?? 30;
     if (!Number.isInteger(days) || days < 1 || days > MAX_CONNECTION_DAYS) throw new BadRequestException(tmsg('Süre 1 ile {gun} gün arasında olmalı.', { gun: MAX_CONNECTION_DAYS }));
-    const scope = chosenCategories(input, input.name !== undefined);
+    const scope = chosenCategories(input, input.name !== undefined || input.writeTools !== undefined);
+    const grant = newWriteGrant(access, input);
     const now = this.now();
     const row = await this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
@@ -171,7 +176,7 @@ export class AiOAuthService {
           tokenHash: placeholder,
           ...scope,
           expiresAt: new Date(now.getTime() + days * DAY),
-          writeEnabled: !!input.write,
+          ...grant,
           clientKind: 'OAUTH',
           oauthClientName: c.name,
           oauthRedirectHost: new URL(input.redirectUri).host.slice(0, 255),
@@ -182,7 +187,7 @@ export class AiOAuthService {
         action: 'ai.oauth_authorized',
         entityType: 'AI_CONNECTION',
         entityId: r.id,
-        meta: { client: c.name, name: r.name, redirectHost: r.oauthRedirectHost, days, categories: scope.categories, allCategories: allowsAllCategories(scope), write: !!input.write },
+        meta: { client: c.name, name: r.name, redirectHost: r.oauthRedirectHost, days, categories: scope.categories, allCategories: allowsAllCategories(scope), write: grant.writeEnabled, ...(grant.writeTools.length ? { writeTools: grant.writeTools } : {}) },
       });
       return r;
     });
