@@ -1140,8 +1140,8 @@ export const DELIVERY_CHANNEL_LABEL: Record<string, string> = {
  */
 export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
   const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number }[]>(Prisma.sql`
-    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total,
-      COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = 'ONLINE'), 0)::int AS online
+    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total,
+      COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = 'ONLINE'), 0)::float8 AS online
     FROM pos_deliveries d JOIN pos_tickets t ON t.id = d.ticket_id
     WHERE d.branch_id = ${branchId}::uuid AND t.status = 'PAID' AND t.business_date = ${day}::date
     GROUP BY d.channel

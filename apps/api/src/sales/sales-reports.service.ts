@@ -471,7 +471,7 @@ export class SalesReportsService {
         COALESCE(SUM(rm.waste), 0)::float8 AS waste_value
       FROM sales s
       LEFT JOIN LATERAL (SELECT SUM(i.quantity) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
-        SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)) FILTER (WHERE i.treat) AS treat_value
+        SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)) FILTER (WHERE i.treat) AS treat_value
         FROM sale_items i WHERE i.sale_id = s.id) q ON true
       LEFT JOIN LATERAL (SELECT SUM(r.quantity) FILTER (WHERE NOT r.waste) AS qty, SUM(r.total) FILTER (WHERE NOT r.waste) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
         FROM sale_removed_items r WHERE r.sale_id = s.id) rm ON true

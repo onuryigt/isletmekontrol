@@ -957,7 +957,7 @@ export class PosHubService {
         }[]
       >(Prisma.sql`
         SELECT s.id, s.receipt_no, s.external_id, s.sold_at, s.branch_id, b.name AS branch_name, src.name AS source_name,
-               s.total, s.discount_total, s.service_charge, p.paid::int AS paid, p.np::int AS np, i.lines::int AS lines, i.ni::int AS ni,
+               s.total, s.discount_total, s.service_charge, p.paid::float8 AS paid, p.np::int AS np, i.lines::float8 AS lines, i.ni::int AS ni,
                src.reconcile_tolerance AS tol, s.staff_name
         FROM sales s
         JOIN sales_sources src ON src.id = s.source_id

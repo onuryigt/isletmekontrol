@@ -334,7 +334,7 @@ export class PosStaffAccountReportsService {
             string_agg(DISTINCT CASE e.mode WHEN 'POINTS' THEN 'Puan' WHEN 'STAMP' THEN 'Damga'
               WHEN 'DISCOUNT' THEN 'İndirim' ELSE CASE p.mode
                 WHEN 'FULL' THEN 'Tamamı' WHEN 'AMOUNT' THEN 'Tutar' WHEN 'ITEMS' THEN 'Kalem' WHEN 'SPLIT' THEN 'Pay' ELSE p.mode END END, ', ') AS mode,
-            SUM(p.amount)::int AS discount, SUM(p.refunded_amount)::int AS refunded
+            SUM(p.amount)::float8 AS discount, SUM(p.refunded_amount)::float8 AS refunded
           FROM sales f
           JOIN branches b ON b.account_id=f.account_id AND b.id=f.branch_id
           JOIN pos_tickets t ON t.account_id=f.account_id AND t.sale_id=f.id AND t.branch_id=f.branch_id AND t.business_id=f.business_id
