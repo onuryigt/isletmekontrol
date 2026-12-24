@@ -36,6 +36,7 @@ const PRODUCT_SELECT = {
   criticalLevel: true,
   maxLevel: true,
   lastCost: true,
+  archivedAt: true,
   category: { select: { id: true, name: true, sortOrder: true } },
 } satisfies Prisma.StockProductSelect;
 
@@ -67,12 +68,14 @@ export class StockBranchLevelsService {
     return { businessId: chosen, businesses, branches: all.filter((b) => b.businessId === chosen) };
   }
 
-  private products(tx: Tx, businessId: string, q: { categoryId?: string; q?: string }) {
+  /** `left`: verilen şubelerin depolarında stok kalan arşivli ürünler de (ya da yalnız onlar) gelir. */
+  private products(tx: Tx, businessId: string, q: { categoryId?: string; q?: string }, left?: { mode?: 'include' | 'only'; branchIds: string[] }) {
     const text = q.q?.trim();
+    const archived: Prisma.StockProductWhereInput = { archivedAt: { not: null }, levels: { some: { quantity: { not: 0 }, warehouse: { branchId: { in: left?.branchIds ?? [] }, archivedAt: null } } } };
     return tx.stockProduct.findMany({
       where: {
         businessId,
-        archivedAt: null,
+        AND: [left?.mode === 'only' ? archived : left?.mode === 'include' ? { OR: [{ archivedAt: null }, archived] } : { archivedAt: null }],
         ...(q.categoryId ? { categoryId: q.categoryId } : {}),
         ...(text
           ? { OR: [trContains('name', text), trContains('code', text), trContains('brand', text), { barcodes: { some: { barcode: { contains: escapeLike(text) } } } }] }
@@ -208,15 +211,15 @@ export class StockBranchLevelsService {
     const { businessId, businesses, branches: scoped } = await this.scope(tx, access, q.businessId);
     const branches = scoped.filter((b) => !b.archived);
     if (!businessId) return { businessId, businesses, branches, rows: [], truncated: false, units: await unitMap(tx) };
-    const [units, products] = await Promise.all([unitMap(tx), this.products(tx, businessId, q)]);
-    const list = products.slice(0, PRODUCT_LIMIT);
     const branchIds = branches.map((b) => b.id);
+    const [units, products] = await Promise.all([unitMap(tx), this.products(tx, businessId, q, { mode: q.archived, branchIds })]);
+    const list = products.slice(0, PRODUCT_LIMIT);
     const [totals, overrides] = await Promise.all([this.branchTotals(tx, branchIds, list.map((p) => p.id)), loadBranchLevels(tx, { businessIds: [businessId], branchIds })]);
     let rows = list.map((p) => {
       const per = totals.get(p.id) ?? new Map<string, Dec>();
       const cells = branches.map((b) => {
         const { eff, quantity, status } = this.cell(p, b.id, per, overrides);
-        return { branchId: b.id, quantity: Number(quantity), criticalLevel: num(eff.critical), maxLevel: num(eff.max), overridden: eff.criticalSource === 'BRANCH' || eff.maxSource === 'BRANCH', status };
+        return { branchId: b.id, quantity: Number(quantity), criticalLevel: num(eff.critical), maxLevel: num(eff.max), overridden: eff.criticalSource === 'BRANCH' || eff.maxSource === 'BRANCH', status: p.archivedAt && status === 'CRITICAL' ? ('OK' as const) : status };
       });
       const unit = units.get(p.unitId)!;
       const display = p.displayUnitId ? units.get(p.displayUnitId) : undefined;
@@ -225,6 +228,7 @@ export class StockBranchLevelsService {
         productId: p.id,
         name: p.name,
         code: p.code,
+        archived: !!p.archivedAt,
         category: { id: p.category.id, name: p.category.name },
         unit: unitView(unit),
         displayUnit: display ? unitView(display) : null,
@@ -233,6 +237,7 @@ export class StockBranchLevelsService {
         criticalCount: cells.filter((c) => c.status === 'CRITICAL').length,
       };
     });
+    // Arşivli ürün sipariş edilmez: kritik uyarısı vermez.
     if (q.critical) rows = rows.filter((r) => r.criticalCount > 0);
     return { businessId, businesses, branches, rows, truncated: products.length > PRODUCT_LIMIT, units };
   }
@@ -341,6 +346,7 @@ export class StockBranchLevelsService {
       { header: t(lang, 'Birim'), value: (r) => r.unit.abbreviation },
       ...m.branches.map((b, i): CsvColumn<Row> => ({ header: b.name, value: (r) => r.cells[i].quantity })),
       { header: t(lang, 'Toplam'), value: (r) => r.total },
+      ...(q.archived ? [{ header: t(lang, 'Durum'), value: (r: Row) => (r.archived ? t(lang, 'Arşivde') : '') }] : []),
       {
         header: t(lang, 'Kritik şubeler'),
         value: (r) =>
