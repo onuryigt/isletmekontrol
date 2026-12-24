@@ -13,6 +13,7 @@ import { StockWastesService, UploadedPhoto } from './stock-wastes.service';
 import {
   AdjustDto,
   ArchivedQueryDto,
+  BulkRequestableDto,
   BusinessQueryDto,
   CancelDto,
   CreateCategoryDto,
@@ -238,6 +239,14 @@ export class StockController {
   @Get('products/lookup')
   lookupProducts(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
     return this.products.lookup(access, q.businessId);
+  }
+
+  /** Seçili kartları şube talebine açar ya da kapatır (hepsi ya da hiçbiri). */
+  @Post('products/bulk-requestable')
+  @HttpCode(200)
+  @RequirePermission('STOCK_MANAGE')
+  bulkRequestable(@CurrentAccess() access: Access, @Body() dto: BulkRequestableDto) {
+    return this.products.bulkRequestable(access, dto);
   }
 
   @Post('products/import')

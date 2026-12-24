@@ -834,6 +834,8 @@ const sozluk: Record<string, string> = {
   "Üst grup arşivde.": "El grupo superior está archivado.",
   "Üst grup arşivde. Önce onu geri alın ya da bu grubu en üste taşıyın.": "El grupo superior está archivado. Restáurelo primero o mueva este grupo al nivel superior.",
   "Bu grubun altında {sayi} açık grup var. Önce onları taşıyın ya da arşivleyin.": "Este grupo tiene subgrupos activos ({sayi}). Muévalos o archívelos primero.",
+  "Seçilen ürünlerden biri bulunamadı. Listeyi yenileyip yeniden seçin.": "No se encontró uno de los productos seleccionados. Actualice la lista y vuelva a seleccionar.",
+  "{ad} arşivde. Seçimden çıkarın ya da önce arşivden geri alın.": "{ad} está archivado. Quítelo de la selección o restáurelo primero.",
 };
 
 export default sozluk;

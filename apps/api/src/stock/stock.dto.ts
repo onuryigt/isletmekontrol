@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -192,6 +193,15 @@ export class UpdateProductDto {
   @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 6 }) @Min(0) @Max(MAX_PRICE) branchPrice?: number | null;
   /** Şube fiyatının indirimi, on binde. Şube fiyatı boşsa uygulanmaz. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) branchDiscountBp?: number | null;
+}
+
+/** Tek istekte talebe açılıp kapatılabilen kart sayısı. */
+export const PRODUCT_BULK_MAX = 1000;
+
+/** Seçili kartları şube talebine açar ya da kapatır. */
+export class BulkRequestableDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(PRODUCT_BULK_MAX) @ArrayUnique() @IsUUID('all', { each: true }) ids!: string[];
+  @IsBoolean() requestable!: boolean;
 }
 
 /** İçe aktarma: web dosyayı okur, satırları başlık anahtarlarıyla gönderir. */
