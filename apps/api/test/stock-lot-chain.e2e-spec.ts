@@ -632,5 +632,51 @@ describe('raf ömrü, parti seçimi ve geri çağırma zinciri', () => {
       expect(await left(merkez, p)).toEqual({ 'Z-1': 0 });
       expect(await diff()).toBe(0);
     });
+
+    it('şube yöneticisi kapanan geri çağırmanın kalan işini bitirebilir', async () => {
+      const p = await card('Pastırma');
+      await buy(p, 5, { lotNo: 'PS-1' }).expect(201);
+      await move(p, 2, merkez, kdepo);
+      await api(A).post('/roles').send({ name: 'Şube stokçusu', permissions: ['STOCK_VIEW', 'STOCK_MANAGE'].map((permission) => ({ permission, scope: 'BRANCH' })) }).expect(201);
+      const stokcu = await invite('Şube stokçusu', [{ branchId: kadikoy }], 'Kadıköy Stok');
+      const r = await openRecall(p, 'PS-1');
+      const taskId = (await api(A).post(`/stock/recalls/${r.recall.id}/tasks`).send({ title: 'Rafı temizle' }).expect(201)).body.tasks[0].id;
+      await closeRecall(r.recall.id, { disposition: 'WASTED' }).expect(201);
+      expect((await api(stokcu).get(`/stock/recalls/${r.recall.id}`).expect(200)).body.canManageTasks).toBe(true);
+      const done = (await api(stokcu).patch(`/stock/recalls/${r.recall.id}/tasks/${taskId}`).send({ done: true }).expect(200)).body;
+      expect(done.tasks[0].done).toBe(true);
+      await api(staff).patch(`/stock/recalls/${r.recall.id}/tasks/${taskId}`).send({ done: false }).expect(403);
+    });
+
+    it('sipariş tesliminde de ürünün sapma sınırı geçer ve son gün teslim gününden hesaplanır', async () => {
+      await api(A).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const supplierId = (await api(A).post('/finance/parties').send({ businessId: A.businessId, isSupplier: true, name: 'Baharatçı' }).expect(201)).body.id;
+      const p = await card('Kimyon', { priceDeviationPct: 5, shelfLifeDays: 30 });
+      await buy(p, 1, { unitPrice: 1_000, lotNo: 'KM-0' }).expect(201);
+      const o = (await api(A).post('/purchasing/orders').send({ warehouseId: merkez, supplierId, lines: [{ productId: p, quantity: 2, unitId: unit.kg, unitPrice: 1_100 }] }).expect(201)).body;
+      await api(A).post(`/purchasing/orders/${o.id}/approve`).expect(201);
+      const body = { lines: [{ orderLineId: o.lines[0].id, quantity: 2, lotNo: 'KM-1' }] };
+      const denied = (await api(A).post(`/purchasing/orders/${o.id}/receipts`).send(body).expect(409)).body;
+      expect(denied).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [expect.objectContaining({ threshold: 5 })] });
+      await api(A).post(`/purchasing/orders/${o.id}/receipts`).send({ ...body, confirmPriceDeviation: true }).expect(201);
+      expect(await lot(merkez, p, 'KM-1')).toMatchObject({ expiryDate: day(30), expiryComputed: true, remaining: 2 });
+    });
+
+    it('başka işletmeye seçilen parti, hedef kartın birimiyle doğru miktarda açılır', async () => {
+      const businessId = (await api(A).post('/businesses').send({ name: 'Yan İşletme' }).expect(201)).body.id;
+      const branchId = (await api(A).post('/branches').send({ businessId, name: 'Yan Şube' }).expect(201)).body.id;
+      const wid = (await api(A).get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.branchId === branchId).id;
+      const c2 = (await api(A).post('/stock/categories').send({ businessId, name: 'Gıda' }).expect(201)).body.id;
+      const p = await card('Tarçın');
+      const p2 = (await api(A).post('/stock/products').send({ businessId, categoryId: c2, name: 'Tarçın', unitId: unit.g, trackLots: true }).expect(201)).body.id;
+      await buy(p, 1, { lotNo: 'T-A', expiryDate: day(5), unitPrice: 50_000 }).expect(201);
+      await buy(p, 1, { lotNo: 'T-B', expiryDate: day(50), unitPrice: 50_000 }).expect(201);
+      const tb = await lot(merkez, p, 'T-B');
+      const t = (await send({ targetWarehouseId: wid, lines: [{ productId: p, quantity: 0.4, unitId: unit.kg, lotId: tb.id }, { productId: p, quantity: 0.1, unitId: unit.kg }] }).expect(201)).body;
+      await receive(t.id).expect(200);
+      expect(await left(wid, p2)).toEqual({ 'T-A': 100, 'T-B': 400 });
+      expect(await left(merkez, p)).toEqual({ 'T-A': 0.9, 'T-B': 0.6 });
+      expect(await diff()).toBe(0);
+    });
   });
 });

@@ -943,7 +943,8 @@ export class StockLotsService {
     const r = await tx.stockRecall.findUnique({ where: { id }, select: { id: true, businessId: true, productId: true, status: true, lotNo: true, product: { select: { name: true } } } });
     if (!r) throw new NotFoundException('Geri çağırma bulunamadı.');
     const branches = await visibleBranches(tx, access, STOCK_READERS, { includeArchived: true });
-    const lotBranches = await tx.stockLot.findMany({ where: { recallId: r.id }, select: { branchId: true, businessId: true }, distinct: ['branchId'] });
+    // Kapanınca partiler geri çağırmadan ayrılır; hangi şubelerde olduğu kapanış kaydından okunur.
+    const lotBranches = await tx.stockLot.findMany({ where: { OR: [{ recallId: r.id }, { recallLots: { some: { recallId: r.id } } }] }, select: { branchId: true, businessId: true }, distinct: ['branchId'] });
     const ids = new Set(branches.map((b) => b.id));
     if (!branches.some((b) => b.businessId === r.businessId) && !lotBranches.some((l) => ids.has(l.branchId))) throw new NotFoundException('Geri çağırma bulunamadı.');
     if (manage && !access.coversBusiness('STOCK_MANAGE', r.businessId) && !lotBranches.some((l) => access.coversBranch('STOCK_MANAGE', { id: l.branchId, businessId: l.businessId }))) {
