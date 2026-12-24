@@ -81,6 +81,19 @@ describe('QR menü içeriğinin sınırları', () => {
     }
   });
 
+  it('"yine ister misin" önerisi de uygulamada gizlenen ürünü göstermez', async () => {
+    const { rows: [member] } = await db.query('SELECT id FROM loyalty_members WHERE account_id=$1', [k.accountId]);
+    const source = (await db.query(`INSERT INTO sales_sources (id, account_id, business_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Yeniden', 'FILE', now()) RETURNING id`, [k.accountId, k.businessId])).rows[0].id;
+    const sale = (await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, total, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'yine-1', now() AT TIME ZONE 'UTC', 1000, now()) RETURNING id`, [k.accountId, k.businessId, k.branchId, source])).rows[0].id;
+    await db.query(`INSERT INTO sale_items (id, account_id, sale_id, name, quantity, unit_price, total) VALUES (gen_random_uuid(), $1, $2, 'Örnek ürün', 5, 200, 1000)`, [k.accountId, sale]);
+    await db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, sale_id, kind, points, created_by_name) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'EARN', 1, 'Deneme')`, [k.accountId, k.businessId, member.id, sale]);
+    const again = async () => (await k.http().get('/mobile-app/extras').set('x-member-session', k.memberSession).expect(200)).body.suggestions.again.map((d: { name: string }) => d.name);
+    expect(await again()).toContain('Örnek ürün');
+    await k.save('/menu', { ...k.menu, products: [k.product({ showOnApp: false })] });
+    expect(await again()).not.toContain('Örnek ürün');
+    await k.save('/menu', k.menu);
+  });
+
   it('şube müdürü yalnız kendi şubesinin uygulama ayarına ve taslağına ulaşır', async () => {
     const other = (await k.api.post('/branches').send({ businessId: k.businessId, name: 'Öteki şube' }).expect(201)).body.id as string;
     const manager = as(app, (await k.kit.invite('Şube Müdürü', [{ branchId: k.branchId }], 'Tek Şubeli')).token, k.accountId);

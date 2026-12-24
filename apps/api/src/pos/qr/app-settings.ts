@@ -32,6 +32,14 @@ export async function writeApp(tx: Tx, s: BranchScope, access: Access, dto: AppS
 /** Şube uygulamadan gel-al alıyor mu: telefon siparişi açık, menü yayında ve uygulama anahtarı kapatılmamış. */
 export const appPickupOpen = (cfg: Pick<Settings, 'branch' | 'qr' | 'app'>) => cfg.branch.phone && cfg.qr.published && cfg.app?.pickup !== false;
 
+/** İşletmenin uygulamadan gel-al alan şubeleri. Menünün ürün listesi büyük olabilir; yalnız anahtarlar okunur. */
+export async function appPickupBranches(tx: Tx, businessId: string) {
+  const rows = await tx.$queryRaw<{ branch_id: string; settings: Pick<Settings, 'branch' | 'qr' | 'app'> }[]>`
+    SELECT s.branch_id, jsonb_build_object('branch', s.settings->'branch', 'qr', jsonb_build_object('published', s.settings->'qr'->'published'), 'app', s.settings->'app') AS settings
+    FROM pos_delivery_settings s JOIN branches b ON b.id = s.branch_id WHERE b.business_id = ${businessId}::uuid AND b.archived_at IS NULL`;
+  return new Set(rows.filter((r) => appPickupOpen(r.settings)).map((r) => r.branch_id));
+}
+
 export function checkAppPickup(cfg: Settings) {
   if (!appPickupOpen(cfg)) throw new ForbiddenException({ statusCode: 403, code: 'APP_PICKUP_OFF', message: 'Bu şube uygulamadan gel-al siparişi almıyor.' });
 }

@@ -4,8 +4,7 @@
  * ve panel raporları.
  */
 import { appHiddenNames } from '../pos/qr/app-visibility';
-import { appPickupOpen } from '../pos/qr/app-settings';
-import type { Settings } from '../pos/delivery/settings';
+import { appPickupBranches } from '../pos/qr/app-settings';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { addDays, formatHm, localClock } from '../common/clock';
 import { loadHolidayCalendar } from '../settings/holiday-calendar';
@@ -168,8 +167,7 @@ export class MobileExtrasService {
     const branches = await tx.branch.findMany({ where: { businessId, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, address: true, latitude: true, longitude: true, timezone: true } });
     const infos = new Map((await tx.mobileBranchInfo.findMany({ where: { businessId } })).map((i) => [i.branchId, i]));
     // Gel-al düğmesi yalnız uygulamadan sipariş alan şubede gösterilir.
-    const pickup = new Set((await tx.posDeliverySettings.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { branchId: true, settings: true } }))
-      .filter((r) => appPickupOpen(r.settings as unknown as Settings)).map((r) => r.branchId));
+    const pickup = await appPickupBranches(tx, businessId);
     const out = [];
     for (const b of branches.filter((x) => infos.get(x.id)?.visible !== false)) {
       const info = infos.get(b.id);
@@ -244,9 +242,9 @@ export class MobileExtrasService {
       SELECT si.name, SUM(si.quantity)::float AS qty FROM sale_items si JOIN sales s ON s.id = si.sale_id
       WHERE s.business_id = ${member.businessId}::uuid AND s.sold_at >= ${since} AND s.status = 'COMPLETED' AND NOT si.treat
       GROUP BY si.name ORDER BY qty DESC LIMIT 20`;
-    const hidden = await appHiddenNames(tx, member.businessId, popular.map((p) => p.name));
+    const hidden = await appHiddenNames(tx, member.businessId, [...mine, ...popular].map((p) => p.name));
     return {
-      again: mine.slice(0, 3).map((m) => ({ name: m.name, reason: `Şimdiye kadar ${Number(m._sum.quantity ?? 0).toLocaleString('tr-TR')} kez aldın` })),
+      again: mine.filter((m) => !hidden.has(m.name)).slice(0, 3).map((m) => ({ name: m.name, reason: `Şimdiye kadar ${Number(m._sum.quantity ?? 0).toLocaleString('tr-TR')} kez aldın` })),
       discover: popular.filter((p) => !hidden.has(p.name) && !tried.has(p.name.toLocaleLowerCase('tr'))).slice(0, 3).map((p, i) => ({ name: p.name, reason: i === 0 ? 'Bu ay en çok satan, henüz denemedin' : 'Son 30 günün sevilenlerinden' })),
     };
   }
