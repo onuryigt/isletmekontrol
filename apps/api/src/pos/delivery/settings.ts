@@ -4,13 +4,16 @@ import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
+import { actorName } from '../../finance/finance-common';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
+import { editor, trackChannel } from '../menu-changes';
 import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
+import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
@@ -99,8 +102,12 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       // menu2: fiyat versiyonu açıkken ürün fiyatı taslağa gider (fark ve kaldırma hemen geçer).
       if (dto.price != null && access && dto.target.startsWith('item:') && await priceVersioningOn(tx, s.businessId))
         return { ok: true, draft: await draftChannelPrice(tx, access, { businessId: s.businessId, branchId: s.branchId, channel: dto.channel, itemId: dto.target.slice(5), price: dto.price }) };
-      if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
-      else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
+      const write = async () => {
+        if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
+        else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
+      };
+      if (access && dto.target.startsWith('item:')) await trackChannel(tx, s, editor(access, await actorName(tx, access)), dto.target.slice(5), [s.branchId], dto.channel, write);
+      else await write();
       return { ok: true };
     }
     if ('platform' in dto) {
@@ -132,12 +139,19 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
         : old?.driver === driver ? old?.secret : undefined;
       if (!secret || !dto.remoteBranch.trim()) throw new BadRequestException('Bağlantı anahtarı ve şube kodu gerekli.');
       if (dto.platform !== 'MAXIJETT' && ![10, 15, 20, 30].includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
-      const connection = { ...rest, driver, secret, serverWatch: dto.serverWatch ?? false };
+      // isletme-48: oran geçmişiyle ayrı saklanır; ayardaki sayı yalnız bugünkü oranın kopyasıdır.
+      const now = new Date();
+      const rate = await commissionOf(tx, s, dto.platform, old, now) ?? 0;
+      const commissionBp = dto.commissionBp ?? rate;
+      if (COMMISSION_PLATFORMS.includes(dto.platform) && commissionBp !== rate) {
+        await setCommission(tx, s, old, access ? await actorName(tx, access) : 'Kanal ayarı', { platform: dto.platform, rateBp: commissionBp || null }, now);
+      }
+      const connection = { ...rest, commissionBp, driver, secret, serverWatch: dto.serverWatch ?? false };
       if (connection.serverWatch !== false && !serverWatchEnabled(connection, dto.platform)) {
         throw new BadRequestException('Sunucudan takip yalnız açık bir yemek platformu test köprüsünde kullanılabilir.');
       }
       if (dto.enabled && !await drivers.provider(s, connection).test()) throw new BadRequestException('Anahtarı ve şube kodunu kontrol edin.');
-      if (marketplaces.includes(dto.platform) && !isDeepStrictEqual(old, json(connection)))
+      if (marketplaces.includes(dto.platform) && !isDeepStrictEqual(old && { ...old, commissionBp: rate }, json(connection)))
         await requireRetest(tx, s, dto.platform);
       cfg.platforms[dto.platform] = connection;
     } else {

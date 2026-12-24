@@ -63,6 +63,8 @@ Yetki: kaynak şubeyi görmek (`BRANCH_VIEW`) ve o işletmede `BRANCH_CREATE`. Y
 }
 ```
 
+Ön izlemede `copies`, sonuçta `copied` içinde `optionPrices` gelirse kaynağın şubeye özgü seçenek fiyatı sayısıdır; yoksa alan gönderilmez.
+
 | Bölüm | Taşınan |
 |---|---|
 | `FLOOR` | Açık bölümler ve masalar: yerleşim, kişi sayısı, sıra, renk kuralı, aksesuar. "Temizlenecek" işareti ve arşiv taşınmaz. |

@@ -25,6 +25,8 @@ function setup(platforms: Settings['platforms'] = {}, unresolved = false) {
     $executeRaw: jest.fn(), $queryRaw: query,
     posDeliverySettings: { findFirst: async () => ({ settings: structuredClone(stored) }), upsert },
     posDelivery: { findFirst: async () => null },
+    // Oran geçmişi olmayan hesap; bu testlerde komisyon değişmez.
+    posChannelCommission: { findMany: async () => [] },
   } as unknown as Tx;
   const test = jest.fn().mockResolvedValue(true);
   const drivers = { provider: () => ({ test }) } as unknown as DeliveryDrivers;

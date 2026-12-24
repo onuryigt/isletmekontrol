@@ -18,6 +18,9 @@ export const lineRemaining = (l: { quantity: Dec; approvedQuantity: Dec | null; 
   return r.isNegative() ? ZERO : r;
 };
 
+/** Yeniden açılan talep arşivde kalmaz: sevk bekleyen iş listede görünür. */
+const REOPENED = { archivedAt: null, archivedByName: null };
+
 /** Transfer iptalinde talepleri geri açar; etkilenen talep sayısını döner. */
 export async function reopenRequestsForTransfer(tx: Tx, transferId: string): Promise<number> {
   const shipments = await tx.stockProductRequestShipment.findMany({ where: { transferId } });
@@ -34,13 +37,13 @@ export async function reopenRequestsForTransfer(tx: Tx, transferId: string): Pro
   }
   for (const requestId of touched) {
     const rest = await tx.stockProductRequestShipment.findFirst({ where: { requestId }, orderBy: { createdAt: 'desc' }, select: { transferId: true } });
-    await tx.stockProductRequest.update({ where: { id: requestId }, data: rest ? { status: 'PARTIAL', transferId: rest.transferId } : { status: 'APPROVED', transferId: null } });
+    await tx.stockProductRequest.update({ where: { id: requestId }, data: { ...(rest ? { status: 'PARTIAL', transferId: rest.transferId } : { status: 'APPROVED', transferId: null }), ...REOPENED } });
   }
   // Sevk kaydı olmayan eski (tam) sevkler.
   const legacy = await tx.stockProductRequest.findMany({ where: { transferId, status: 'SHIPPED', id: { notIn: [...touched] } }, select: { id: true } });
   if (legacy.length) {
     await tx.stockProductRequestLine.updateMany({ where: { requestId: { in: legacy.map((r) => r.id) } }, data: { shippedQuantity: ZERO } });
-    await tx.stockProductRequest.updateMany({ where: { id: { in: legacy.map((r) => r.id) } }, data: { status: 'APPROVED', transferId: null } });
+    await tx.stockProductRequest.updateMany({ where: { id: { in: legacy.map((r) => r.id) } }, data: { status: 'APPROVED', transferId: null, ...REOPENED } });
   }
   return touched.size + legacy.length;
 }

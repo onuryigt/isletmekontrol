@@ -11,6 +11,7 @@ import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { RATE_LIMITER, RateLimit, type RateLimiter } from '../common/rate-limit';
+import { openItems } from '../pos/open-items';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { coveredBranch, type FinBranch } from '../finance/finance-common';
 import { branchBlocks } from '../modules/branch-policy';
@@ -166,13 +167,12 @@ export class ExternalReadController {
   products(@Headers('authorization') auth: string | undefined, @Query() q: ProductsQuery) {
     return this.read(auth, 'products:read', async (tx, site, accountId) => {
       const limit = q.limit ?? 50;
-      const rows = await tx.posMenuItem.findMany({
-        where: { accountId, businessId: site.businessId, active: true, archivedAt: null,
-          prices: { none: { branchId: site.id, available: false } }, ...(q.after ? { id: { gt: q.after } } : {}) },
+      const rows = await openItems((after, take) => tx.posMenuItem.findMany({
+        where: { accountId, businessId: site.businessId, active: true, archivedAt: null, ...(after ? { id: { gt: after } } : {}) },
         select: { id: true, name: true, openPrice: true, price: true, menuCategory: { select: { name: true } },
-          prices: { where: { branchId: site.id }, select: { price: true }, take: 1 } },
-        orderBy: { id: 'asc' }, take: limit + 1,
-      });
+          prices: { where: { branchId: site.id }, select: { price: true, available: true }, take: 1 } },
+        orderBy: { id: 'asc' }, take,
+      }), q.after, limit + 1);
       const items = rows.slice(0, limit).map(row => ({
         id: row.id, name: row.name, category: row.menuCategory?.name ?? null,
         price: row.openPrice ? null : row.prices[0]?.price ?? row.price,

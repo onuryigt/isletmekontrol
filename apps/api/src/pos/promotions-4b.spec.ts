@@ -1,4 +1,4 @@
-import { activeAt, applyPromotions, formatPromoWindow, localDateRange, nextStart, PromoLine, PromotionDef, promoStatus } from './promotions';
+import { isLimited, activeAt, applyPromotions, formatPromoWindow, localDateRange, nextStart, PromoLine, PromotionDef, promoStatus } from './promotions';
 
 const TZ = 'Europe/Istanbul';
 /** İstanbul saatiyle (UTC+3); 14 Aralık 2026 Pazartesi. */
@@ -35,6 +35,18 @@ const line = (id: string, unit: number, quantity = 1, extra: Partial<PromoLine> 
 const ctx = { now: at('18:00'), timezone: TZ, orderType: 'DINE_IN', branchId: 'b1', hasCustomer: false };
 
 describe('POS-4b promosyon motoru: elle seçim, kupon, kullanım sınırı', () => {
+  it('müşteri türüne bağlı kampanya yalnız o türde uygulanır; tür bilinmiyorsa ve kesintide uygulanmaz', () => {
+    const p = promo({ name: 'Vip', customerTypeIds: ['vip'] });
+    const run = (c: object) => applyPromotions([p], [line('a', 10_000)], { ...ctx, ...c });
+    expect(run({ hasCustomer: true, customerTypeId: 'vip' }).lines.get('a')?.amount).toBe(1000);
+    for (const customerTypeId of ['baska', null, undefined]) {
+      expect(run({ hasCustomer: true, customerTypeId }).notes).toMatchObject([{ applied: false, text: 'Bu müşteri türünde geçerli değil.' }]);
+    }
+    expect(run({ customerTypeId: 'vip' }).notes).toMatchObject([{ applied: false, text: 'Müşteri (sadakat) tanımlı adisyonda geçerli.' }]);
+    expect(run({ hasCustomer: true, customerTypeId: 'vip', offline: true }).notes).toMatchObject([{ applied: false, offline: true }]);
+    expect(isLimited(p)).toBe(true);
+  });
+
   it('MANUAL/COUPON promosyon seçilmedikçe değerlendirilmez; seçilince uygulanır', () => {
     const m = promo({ name: 'Öğrenci', applyMode: 'MANUAL', effectValue: 2000 });
     expect(applyPromotions([m], [line('a', 10_000)], ctx).lines.size).toBe(0);

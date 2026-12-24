@@ -147,6 +147,23 @@ describe('puan, Ödenmez ve para birlikte', () => {
     expect(refund([{ lineId: 'l0', quantity: 1 }]).parts).toEqual([{ id: 'nakit', amount: 5_000 }]);
   });
 
+  it('seçili ürünlere verilen ödül kendi kaleminin iadesinde puan olarak döner', () => {
+    const x = ticket([{ quantity: 1, price: 10_000 }, { quantity: 2, price: 10_000 }, { quantity: 1, price: 7_000 }]);
+    const at = (n: number) => new Date(n);
+    (x.t as any).payments = [
+      { id: 'ödül', kind: 'LOYALTY', amount: 9_000, refundedAmount: 0, status: 'SUCCESS', allocation: [{ lineId: 'l0', amount: 4_000, reward: true }, { lineId: 'l1', amount: 5_000, reward: true }], createdAt: at(0) },
+      { id: 'kart', kind: 'CARD', amount: 28_000, refundedAmount: 0, status: 'SUCCESS', allocation: null, createdAt: at(1) },
+    ];
+    const refund = refunder(x);
+    const by = (q: { parts: { id: string; amount: number }[] }) => Object.fromEntries(q.parts.map((p) => [p.id, p.amount]));
+    // Ödül almayan kalem yalnız para döndürür.
+    expect(by(refund([{ lineId: 'l2' }]))).toEqual({ kart: 7_000 });
+    // İki adetlik kalemin ödülü ilk iadede bir kez döner, ikincide yinelenmez.
+    expect(by(refund([{ lineId: 'l1', quantity: 1 }]))).toEqual({ ödül: 5_000, kart: 5_000 });
+    expect(by(refund([{ lineId: 'l1', quantity: 1 }]))).toEqual({ kart: 10_000 });
+    expect(by(refund([{ lineId: 'l0' }]))).toEqual({ ödül: 4_000, kart: 6_000 });
+  });
+
   it('eski iadede puan yerine nakit verilmişse kalan iade kalan nakit ve puanı aşmaz', () => {
     const x = loyal([{ quantity: 1, price: 30_000 }, { quantity: 1, price: 10_000 }], 12_000);
     Object.assign(x.t.payments[1]!, { refundedAmount: 10_000 });

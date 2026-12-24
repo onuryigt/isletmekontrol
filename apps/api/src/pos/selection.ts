@@ -12,8 +12,9 @@
  *    (barkodla okutulan ürün de böyle eklenir).
  *  - Grup: en az / en çok seçim; tekrar kapalıysa her seçenek en çok bir kez.
  *  - Porsiyon (boy) grubu tek seçimdir; ek fiyatı ürünün birim fiyatına
- *    katılır, adı ürün adının yanına yazılır ("Latte (Büyük)").
- *  - Seçenek: ek fiyatı kendi alt satırında (KDV oranı üst satırınki).
+ *    katılır, adı ürün adının yanına yazılır ("Latte (Büyük)"). Çarpanlı boy
+ *    (1,5 porsiyon) ürünün fiyatını ve reçetesini o kadar katlar.
+ *  - Seçenek: ek fiyatı kendi alt satırında (KDV oranı kendininki, boşsa üst satırınki).
  *  - Set menü: her slot en az / en çok kadar bileşen; aynı alternatif grubu
  *    paylaşan slotlardan yalnız biri doldurulur. Menü fiyatı bileşenlere
  *    liste fiyatları oranında paylaştırılır (KDV bileşenden), bileşenin fiyat
@@ -21,7 +22,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import { allocate } from './money';
+import { allocate, lineTotal } from './money';
 import { tmsg } from '../i18n/msg';
 
 export type GroupKind = 'OPTION' | 'PORTION';
@@ -33,6 +34,10 @@ export interface CatalogOption {
   isDefault: boolean;
   active: boolean;
   saleKey: string;
+  /** Seçeneğin kendi KDV oranı; boşsa ürününki. */
+  taxRateBp?: number;
+  /** Boyun çarpanı, binde (1500 = 1,5 porsiyon). Boşsa boy yalnız fark ekler. */
+  multiplierMilli?: number;
   /** Stok reçetesindeki bir opsiyona bağlı (satış kaydında ayrı satır yazılır). */
   linked?: boolean;
 }
@@ -54,6 +59,8 @@ export interface CatalogGroup {
   /** Diğer dillerde ad ve soru metni (yalnız dolu diller). */
   nameI18n?: Record<string, string>;
   promptI18n?: Record<string, string>;
+  /** En az / en çok seçim bu ürüne özgüdür (grubun kendi sınırı değil). */
+  ownLimits?: boolean;
   /** Grup geçici kapalı (yalnız zorunlu grupta tanımda kalır; seçenekleri seçilemez). */
   paused?: boolean;
 }
@@ -131,6 +138,8 @@ export interface ResolvedChild {
   priceDelta: number;
   /** Üst satırın bir adedindeki miktar. */
   unitQuantity: number;
+  /** Bileşenin porsiyonu, binde (yalnız 1'den farklıysa). */
+  portionMilli?: number;
   asSaleLine: boolean;
   groupId?: string;
   groupName?: string;
@@ -146,6 +155,8 @@ export interface Resolved {
   name: string;
   /** Üst satırın birim fiyatı: ürün + porsiyon farkı; set menüde 0 (fiyat bileşenlerde). */
   unitPrice: number;
+  /** Bir adedin porsiyonu, binde (yalnız 1'den farklıysa): reçete bu kadar katlanır. */
+  portionMilli?: number;
   children: ResolvedChild[];
   /** Aynı seçimin özeti (boşsa seçimsiz kalem). */
   configKey: string | null;
@@ -255,8 +266,11 @@ export function defaultOptions(all: CatalogGroup[], portionPick?: string): Optio
   return out;
 }
 
-/** Grupların seçimini doğrular; eksik/fazla seçimde açıklamalı hata. */
-export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefined, taxRateBp: number, ownerName: string) {
+/** Boyun birim fiyata etkisi. Çarpan ürünün fiyatına satır tutarıyla aynı yuvarlamayla uygulanır, ek fiyat üstüne gelir. */
+export const portionDeltaOf = (o: Pick<CatalogOption, 'priceDelta' | 'multiplierMilli'>, base: number) => (o.multiplierMilli ? lineTotal(base, o.multiplierMilli / 1000) - base + o.priceDelta : o.priceDelta);
+
+/** Grupların seçimini doğrular; eksik/fazla seçimde açıklamalı hata. `base`: boyun çarpanının uygulanacağı birim fiyat. */
+export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefined, taxRateBp: number, ownerName: string, base = 0) {
   const groups = visibleGroups(all);
   const chosen = picks ?? defaultOptions(groups);
   const byOption = new Map<string, { group: CatalogGroup; option: CatalogOption }>();
@@ -265,6 +279,7 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
   const seen = new Set<string>();
   const children: ResolvedChild[] = [];
   let portionDelta = 0;
+  let portion = 1000;
   const portionNames: string[] = [];
   for (const p of chosen) {
     const hit = byOption.get(p.optionId);
@@ -279,12 +294,14 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
     seen.add(o.id);
     counts.set(g.id, (counts.get(g.id) ?? 0) + q);
     if (g.kind === 'PORTION') {
-      portionDelta += o.priceDelta;
+      const delta = portionDeltaOf(o, base);
+      portionDelta += delta;
+      if (o.multiplierMilli) portion += o.multiplierMilli - 1000;
       portionNames.push(o.name);
-      children.push({ kind: 'PORTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: 0, priceDelta: o.priceDelta, unitQuantity: 1, asSaleLine: !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
+      children.push({ kind: 'PORTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: 0, priceDelta: delta, unitQuantity: 1, asSaleLine: !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
     } else {
       if (o.priceDelta < 0) throw new SelectionError('POS_OPTION_INVALID', tmsg('{name}: ek fiyat eksi olamaz.', { name: o.name }));
-      children.push({ kind: 'OPTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: o.priceDelta, priceDelta: o.priceDelta, unitQuantity: q, asSaleLine: o.priceDelta > 0 || !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
+      children.push({ kind: 'OPTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp: o.taxRateBp ?? taxRateBp, unitPrice: o.priceDelta, priceDelta: o.priceDelta, unitQuantity: q, asSaleLine: o.priceDelta > 0 || !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
     }
   }
   // POS-2b: koşullu grup — koşulu sağlanmayan gruptan seçim olamaz, zorunluluğu da aranmaz.
@@ -309,11 +326,12 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
     const first = missing[0];
     throw new SelectionError('POS_OPTION_REQUIRED', first.min > 1 ? tmsg('{owner}: {name} seçilmeli (en az {min}).', { owner: ownerName, name: first.name, min: first.min }) : tmsg('{owner}: {name} seçilmeli.', { owner: ownerName, name: first.name }), { groups: missing });
   }
+  if (portion <= 0) throw new SelectionError('POS_OPTION_INVALID', tmsg('{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.', { name: ownerName }));
   // Ekranda grup sırası ve seçenek sırası korunur.
   const order = new Map<string, number>();
   groups.forEach((g, gi) => g.options.forEach((o, oi) => order.set(o.id, gi * 10_000 + oi)));
   children.sort((a, b) => (order.get(a.optionId!) ?? 0) - (order.get(b.optionId!) ?? 0));
-  return { children, portionDelta, portionNames };
+  return { children, portionDelta, portionNames, ...(portion === 1000 ? {} : { portionMilli: portion }) };
 }
 
 function keyOf(sel: unknown): string {
@@ -328,12 +346,12 @@ function optionSignature(children: ResolvedChild[]): unknown[] {
 export function resolveSelection(item: CatalogItem, sel: Selection = {}): Resolved {
   if (item.kind === 'SET') return resolveSet(item, sel);
   if (sel.components?.length) throw new SelectionError('POS_SELECTION_INVALID', tmsg('{name} menü ürünü değil.', { name: item.name }));
-  const r = resolveOptions(item.groups, sel.options, item.taxRateBp, item.name);
+  const r = resolveOptions(item.groups, sel.options, item.taxRateBp, item.name, item.price);
   const unitPrice = item.price + r.portionDelta;
   if (unitPrice < 0) throw new SelectionError('POS_OPTION_INVALID', tmsg('{name}: porsiyon fiyatı ürün fiyatından düşük olamaz.', { name: item.name }));
   const name = r.portionNames.length ? `${item.name} (${r.portionNames.join(', ')})` : item.name;
   const unitTotal = unitPrice + r.children.reduce((a, c) => a + c.unitPrice * c.unitQuantity, 0);
-  return { name, unitPrice, children: r.children, configKey: r.children.length ? keyOf(['I', optionSignature(r.children)]) : null, unitTotal };
+  return { name, unitPrice, ...(r.portionMilli ? { portionMilli: r.portionMilli } : {}), children: r.children, configKey: r.children.length ? keyOf(['I', optionSignature(r.children)]) : null, unitTotal };
 }
 
 function resolveSet(item: CatalogItem, sel: Selection): Resolved {
@@ -382,7 +400,7 @@ function resolveSet(item: CatalogItem, sel: Selection): Resolved {
   const units: { slot: CatalogSlot; comp: CatalogComponent; base: number; delta: number; opts: ReturnType<typeof resolveOptions> }[] = [];
   for (const s of item.slots)
     for (const x of (bySlot.get(s.id) ?? []).sort((a, b) => s.components.indexOf(a.comp) - s.components.indexOf(b.comp))) {
-      const opts = resolveOptions(x.comp.groups, x.pick.options, x.comp.taxRateBp, x.comp.name);
+      const opts = resolveOptions(x.comp.groups, x.pick.options, x.comp.taxRateBp, x.comp.name, x.comp.listPrice);
       const base = Math.max(0, x.comp.listPrice + opts.portionDelta);
       for (let i = 0; i < x.qty; i++) units.push({ slot: s, comp: x.comp, base, delta: x.comp.priceDelta, opts });
     }
@@ -399,6 +417,7 @@ function resolveSet(item: CatalogItem, sel: Selection): Resolved {
     unitPrice: shares[i] + u.delta,
     priceDelta: u.delta,
     unitQuantity: 1,
+    ...(u.opts.portionMilli ? { portionMilli: u.opts.portionMilli } : {}),
     asSaleLine: true,
     slotId: u.slot.id,
     slotName: u.slot.name,

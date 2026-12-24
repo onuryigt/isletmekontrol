@@ -32,7 +32,7 @@ describe('D1b katalog yardımcıları', () => {
     expect(I18N_LANGS).toContain('nl');
     expect(normalizeI18n({ nl: ' Koffie ', en: 'Coffee' })).toEqual({ nl: 'Koffie', en: 'Coffee' });
     expect(i18nOf({ nl: 'Thee', xx: 'y' })).toEqual({ nl: 'Thee' });
-    expect(() => normalizeI18n({ de: 'Kaffee' })).toThrow('Desteklenmeyen dil');
+    expect(() => normalizeI18n({ xx: 'Kaffee' })).toThrow('Desteklenmeyen dil');
   });
 
   it('kopya adı: "(kopya)", sonra "(kopya 2)"; uzun ad sınıra kırpılır', () => {

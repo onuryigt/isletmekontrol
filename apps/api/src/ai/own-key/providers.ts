@@ -232,9 +232,11 @@ function enrich(input: AiCompletionInput): Msg[] {
 
 const INVOICE_PROMPT =
   'Ekteki faturayı oku ve yalnız şu biçimde tek bir JSON nesnesi döndür, başka metin yazma: ' +
-  '{"documentNo": string|null, "documentDate": "YYYY-AA-GG"|null, "supplierName": string|null, "supplierTaxId": string|null, ' +
+  '{"documentNo": string|null, "documentDate": "YYYY-AA-GG"|null, "supplierName": string|null, "supplierTaxId": string|null, "currency": "TRY"|"USD"|"EUR" gibi üç harfli kod|null, ' +
   '"lines": [{"productName": string, "quantity": number, "unit": string|null, "unitPrice": number (kuruş, KDV hariç birim fiyat), "vatRate": number (yüzde), "vatIncluded": boolean}], ' +
-  '"expectedTotal": number|null (kuruş, genel toplam)}. Okuyamadığın alanı null bırak, tahmin etme.';
+  '"expectedTotal": number|null (kuruş, genel toplam), ' +
+  '"uncertain": [string] (okuyup emin olmadığın alanların adı; kalemde "lines.0.quantity" gibi, sıra 0\'dan başlar)}. ' +
+  'Tutarları belgenin kendi para biriminde, çevirmeden yaz. Okuyamadığın alanı null bırak, tahmin etme.';
 
 /** Metinden ilk JSON nesnesini ayıklar (model kod bloğu içine yazmış olabilir). */
 /** Çaba seçimi düşünme ayarına dönüşüyorsa çıktı sınırı düşünme payını da kapsar. */

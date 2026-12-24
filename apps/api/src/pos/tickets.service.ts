@@ -53,7 +53,7 @@ import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
-import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from './selection';
+import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
@@ -118,6 +118,7 @@ function childView(l: LineRow, kids: Map<string, LineRow[]>): ChildView {
     priceDelta: l.priceDelta,
     quantity: Number(l.quantity),
     unitQuantity: l.unitQuantity === null ? 1 : Number(l.unitQuantity),
+    ...(l.portionMilli ? { portion: l.portionMilli / 1000 } : {}),
     total: l.total,
     taxRateBp: l.taxRateBp,
     children: (kids.get(l.id) ?? []).map((c) => childView(c, kids)),
@@ -135,6 +136,8 @@ interface ChildView {
   priceDelta: number;
   quantity: number;
   unitQuantity: number;
+  /** Bileşenin porsiyonu (yalnız 1'den farklıysa). */
+  portion?: number;
   total: number;
   /** Seçimin kendi KDV oranı; menü bileşenleri başlıktan farklı olabilir. */
   taxRateBp: number;
@@ -272,6 +275,7 @@ export function ticketView(t: TicketRow) {
         categoryName: l.categoryName,
         unitPrice: l.unitPrice,
         quantity: qty,
+        ...(l.portionMilli ? { portion: l.portionMilli / 1000 } : {}),
         ...(l.measuredKg != null ? { measuredKg: Number(l.measuredKg) } : {}),
         total: l.total,
         taxRateBp: l.taxRateBp,
@@ -473,7 +477,7 @@ export class PosTicketsService {
   }
 
   /** POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer. */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     let id = tableTicketId;
     if (!id) {
@@ -482,7 +486,7 @@ export class PosTicketsService {
       await guardPosOpening(tx,ctx);
       const created = await tx.posTicket.create({ data: {
         accountId, branchId, businessId, terminalId, number: (max._max.number ?? 0) + 1,
-        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, callNumber: opts.callNumber ?? null,
+        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null,
         ...autoServiceCharge(await opsPolicy(tx, businessId), orderType),
       } });
       id = created.id;
@@ -518,7 +522,7 @@ export class PosTicketsService {
     }
     const { version } = await this.commit(tx, ctx, t, {
       lastOrderAt: now, billRequestedAt: null, payingAt: null, ...(!t.lines.length ? { channel } : {}),
-    }, { type: tableTicketId ? 'QR_ORDER' : 'DELIVERY_ORDER', clientOpId: null, payload: { lines, channel } });
+    }, { type: tableTicketId ? 'QR_ORDER' : 'DELIVERY_ORDER', clientOpId: null, payload: { lines, channel }, customerId: opts.customerId });
     onCommit(() => {
       this.events.publish(branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version });
       if (effects.menu) this.events.publish(branchId, { type: 'menu' });
@@ -1199,6 +1203,7 @@ export class PosTicketsService {
           priceDelta: c.priceDelta,
           quantity: new Prisma.Decimal(qty),
           unitQuantity: new Prisma.Decimal(c.unitQuantity),
+          portionMilli: c.portionMilli ?? null,
           total: lineTotal(c.unitPrice, qty),
           optionGroupId: c.groupId ?? null,
           groupName: c.groupName ?? null,
@@ -1272,7 +1277,7 @@ export class PosTicketsService {
         const item = defs.items.get(itemId);
         const portion = item?.groups.find((g) => g.id === opt.groupId)?.options.find((o) => o.id === opt.id);
         if (!row || !item || !portion?.active || defs.soldOutItems.has(itemId) || limits.get(itemId)?.remaining === 0 || !effectivePrice(row, row.prices[0]).available) return [];
-        const unitPrice = item.price + portion.priceDelta;
+        const unitPrice = item.price + portionDeltaOf(portion, item.price);
         return unitPrice < 0 ? [] : [{ menuItemId: itemId, name: item.name, portionName: portion.name, unitPrice }];
       });
   }
@@ -1353,7 +1358,7 @@ export class PosTicketsService {
     const alike =
       item.saleUnit === 'KG' || item.openPrice || note
         ? []
-        : top.filter((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !l.treat && !l.discountType);
+        : top.filter((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && l.portionMilli === (r.portionMilli ?? null) && !l.note && !l.treat && !l.discountType);
     // Kesintide kasanın gösterdiği kalemlere uyulur (§25): seçimi olan ürünün yalnız aynı komuttaki adetleri
     // (`own`) birleşir, iki ayrı komut aynı milisaniyede verilmiş olsa da ayrı kalır; yalın ürün kayda geçmemiş kaleme katılır (kira kesintide dolmuş olsa da).
     const joins = (l: LineRow) =>
@@ -1381,6 +1386,7 @@ export class PosTicketsService {
           taxRateBp: item.taxRateBp,
           unitPrice: r.unitPrice,
           quantity: new Prisma.Decimal(qty),
+          portionMilli: r.portionMilli ?? null,
           measuredKg: dto.measuredKg,
           total: lineTotal(r.unitPrice, qty),
           note,
@@ -1584,7 +1590,7 @@ export class PosTicketsService {
         const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
-        await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
+        await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), portionMilli: r.portionMilli ?? null, configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
         payload = { lineId: line.id, name: r.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
         break;
@@ -1775,7 +1781,7 @@ export class PosTicketsService {
     // POS-5: ilk ödemeden sonra da donar (ödenen tutar promosyon değişimiyle tutarsızlaşmasın).
     const paidRows = await tx.posTicketPayment.findMany({ where: { ticketId: t.id }, orderBy: { createdAt: 'asc' } });
     const paidSums = paymentSums(paidRows);
-    if (pick('status') === 'OPEN' && !livePayments({ payments: paidRows }).length) await this.evaluatePromotions(tx, ctx, t, ev.at ?? null, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef'), selectedPromoIds: pick('selectedPromoIds') });
+    if (pick('status') === 'OPEN' && !livePayments({ payments: paidRows }).length) await this.evaluatePromotions(tx, ctx, t, ev.at ?? null, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef'), customerId: ev.customerId, selectedPromoIds: pick('selectedPromoIds') });
     // Hakkı biten kampanya, ödemesi duran (yeniden açılmış) adisyonda da düşer; öteki indirimler donuk kalır.
     else if (promoLost) await this.evaluatePromotions(tx, ctx, t, t.promoAt, ticketData, t, true);
     // Ödeme alan ya da kapanan adisyon kampanya hakkını burada kesin alır.
@@ -1885,13 +1891,13 @@ export class PosTicketsService {
    * geriye gitmez: geç gelen eski komut, sonra yapılmış işin sonucunu bozmaz.
    * `keepApplied`: yalnız uygulanmış kampanyalar yeniden bakılır (kapatılmış olsalar da).
    */
-  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, t: { id: string; promoAt: Date | null; channel: string | null; promoNotes: unknown }, opAt: Date | null, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; selectedPromoIds: string[] }, keepApplied = false) {
+  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, t: { id: string; promoAt: Date | null; channel: string | null; promoNotes: unknown }, opAt: Date | null, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; customerId?: string; selectedPromoIds: string[] }, keepApplied = false) {
     const at = new Date(Math.max((opAt ?? new Date()).getTime(), t.promoAt?.getTime() ?? 0));
     ticketData.promoAt = at;
     // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar. Paket siparişi hakkı ödemede değil burada alır.
     const kept = keepApplied ? ((t.promoNotes ?? []) as unknown as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId) : null;
-    const found = await ticketPromotions(tx, ctx.businessId, kept ?? info.selectedPromoIds, { customerRef: info.customerRef, ticketId: t.id, lock: holdsPromoRight({ status: 'OPEN', channel: t.channel, reopenedAt: null }, []) });
-    const { usage, customerUsage, lostCoupons } = found;
+    const found = await ticketPromotions(tx, ctx, kept ?? info.selectedPromoIds, { customerRef: info.customerRef, customerId: info.customerId, ticketId: t.id, lock: holdsPromoRight({ status: 'OPEN', channel: t.channel, reopenedAt: null }, []) });
+    const { usage, customerUsage, customerTypeId, lostCoupons } = found;
     const promos = kept ? found.promos.filter((p) => kept.includes(p.id)).map((p) => ({ ...p, active: true })) : found.promos;
     const { tops, promoLines } = await ticketPromoLines(tx, t.id);
     const dirty = tops.filter((l) => l.promoDiscount || l.promoId);
@@ -1906,6 +1912,7 @@ export class PosTicketsService {
       orderType: info.orderType,
       branchId: ctx.branchId,
       hasCustomer: !!info.customerRef,
+      customerTypeId,
       selectedIds: info.selectedPromoIds,
       usage,
       customerUsage,

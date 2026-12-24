@@ -99,12 +99,12 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
     return values.quickSales || (values.tableSales && tables > 0);
   }).length;
   const products = await tx.posMenuItem.findMany({
-    where: { accountId, businessId, active: true, archivedAt: null, prices: { none: { branchId, available: false } } },
+    where: { accountId, businessId, active: true, archivedAt: null },
     select: { id: true, price: true, openPrice: true },
   });
   const stockOuts = await loadStockOuts(tx, branchId);
-  const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { branchId }, select: { itemId: true, price: true } }));
-  const available = products.filter(p => !stockOuts.items.has(p.id) && (p.openPrice || (pricesOf(p.id)[0]?.price ?? p.price) > 0));
+  const pricesOf = byItem(await tx.posMenuItemPrice.findMany({ where: { branchId }, select: { itemId: true, price: true, available: true } }));
+  const available = products.filter(p => pricesOf(p.id).every(row => row.available !== false) && !stockOuts.items.has(p.id) && (p.openPrice || (pricesOf(p.id)[0]?.price ?? p.price) > 0));
   const methods = await tx.posPaymentMethod.count({ where: { accountId, businessId, archivedAt: null, kind: 'CASH' } });
   const printers = await tx.posPrinter.findMany({
     where: { ...atBranch, businessId, archivedAt: null, kind: 'PRINTER', deviceType: { not: 'LABEL' } },

@@ -21,7 +21,7 @@ import { seesTransferCost } from './cost-access';
 import { coveredBranch, iso, requireAny, resolveRange, stockReportDay, visibleBranches } from './stock-common';
 import { StockPhotoStorage } from './stock-photo-storage';
 import { ExportFile, exportFile } from './stock-products.service';
-import { lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
+import { decisionOf, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
 import type { DifferenceQueryDto } from './stock-shipping.dto';
 import type { UploadedPhoto } from './stock-wastes.service';
 import { tmsg } from '../i18n/msg';
@@ -125,6 +125,7 @@ export class StockShippingService {
       status: 'RECEIVED',
       transferDate: { gte: range.from, lte: range.to },
       OR: [{ sourceBranchId: { in: ids } }, { targetBranchId: { in: ids } }],
+      ...(q.decision ? { sourceDecides: true, differenceDecidedAt: q.decision === 'PENDING' ? null : { not: null } } : {}),
       ...(q.warehouseId ? { AND: [{ OR: [{ sourceWarehouseId: q.warehouseId }, { targetWarehouseId: q.warehouseId }] }] } : {}),
     };
     const list = await tx.stockTransfer.findMany({
@@ -171,6 +172,10 @@ export class StockShippingService {
           note: l.differenceNote,
           shortageAction: t.shortageAction,
           shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : '',
+          /** Gönderenin kararı: bekliyor, verildi; karar teslimde verildiyse boş. */
+          decision: decisionOf(t),
+          decidedByName: t.differenceDecidedByName,
+          decisionNote: t.differenceDecisionNote,
           seesCost: seesTransferCost(access, t),
           lossAmount: seesTransferCost(access, t) ? lossValue(l, t.shortageAction) : null,
           photoCount: photosOf.get(t.id) ?? 0,
@@ -195,6 +200,8 @@ export class StockShippingService {
           short: items.filter((i) => i.difference < 0).length,
           over: items.filter((i) => i.difference > 0).length,
           damaged: items.filter((i) => i.damaged > 0).length,
+          /** Gönderenin kararını bekleyen transfer sayısı; eksikleri kayıp tutarında yoktur. */
+          pendingDecisions: new Set(items.filter((i) => i.decision === 'PENDING').map((i) => i.transferId)).size,
           lossAmount: seesAll ? items.reduce((s, i) => s + (i.lossAmount ?? 0), 0) : null,
           /** Kaybının fiyatı bilinmeyen satır sayısı; toplam bu satırları içermez. */
           unpricedCount: seesAll ? items.filter((i) => i.lossAmount === null).length : null,

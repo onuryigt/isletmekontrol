@@ -44,7 +44,7 @@ import type { PaymentProof } from './payment-proof';
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
-import { returnedPoints, type LoyaltySnapshot } from './loyalty-products';
+import { LINE_MODES, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
 import { paidOut } from './refund-rule';
 import { NOT_COLLECTED, pointsBack, quoteRefund, refundablePayments, serviceOf, sharesOf, type RefundLine } from './refund-quote';
@@ -520,9 +520,10 @@ async function pay(env: PayEnv) {
     const input: KindInput = {
       tx,
       ctx,
-      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
+      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt, offline: t.offline, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
       amount,
       allocation,
+      picked: !!lineShares,
       paymentId,
       dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
       approver: env.approver,
@@ -1136,6 +1137,7 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; lines: RefundL
     category: item.category,
     productCode: item.productCode,
     productKey: item.productKey,
+    ...(item.portionMilli ? { portionMilli: item.portionMilli } : {}),
     total: amount,
     ...(excluded && amount ? { nonRevenue: true } : {}),
     ...(item.inBundle ? { inBundle: true } : {}),
@@ -1219,7 +1221,7 @@ async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: 
   const total = refundablePayments(t).collectible.reduce((a, p) => a + p.amount, 0);
   const snapshot = { ...((t.loyaltySnapshot as LoyaltySnapshot | null) ?? { mode: 'POINTS', points: earn.points, rows: [], memberId: earn.memberId }), total };
   const quantities = new Map(t.lines.map((l) => [l.id, Number(l.refundedQuantity)]));
-  const before = snapshot.mode === 'PRODUCT' ? returnedPoints(snapshot, 0, t.refundedTotal, quantities) : 0;
+  const before = LINE_MODES.includes(snapshot.mode) ? returnedPoints(snapshot, 0, t.refundedTotal, quantities) : 0;
   for (const l of lines) quantities.set(l.lineId, (quantities.get(l.lineId) ?? 0) + l.quantity);
   const points = returnedPoints(snapshot, t.refundedTotal, amount, quantities) - before;
   if (points <= 0) return;

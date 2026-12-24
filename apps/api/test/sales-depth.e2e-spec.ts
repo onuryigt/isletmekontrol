@@ -495,7 +495,7 @@ describe('satış derinliği', () => {
       }).expect(200);
       expect(xlsx.headers['content-type']).toContain('spreadsheetml');
       expect((xlsx.body as Buffer).subarray(0, 2).toString()).toBe('PK');
-      await api(A).get('/sales-reports/ledger/export').query({ format: 'pdf' }).expect(400);
+      await api(A).get('/sales-reports/ledger/export').query({ format: 'docx' }).expect(400);
       const log = await db.query(`SELECT entity_id FROM audit_logs WHERE account_id = $1 AND action = 'report.exported' AND entity_id LIKE 'sales-%' ORDER BY created_at`, [A.accountId]);
       expect(log.rows.map((x) => x.entity_id)).toEqual(['sales-sell-counts', 'sales-ledger']);
     });
@@ -653,6 +653,15 @@ describe('satış derinliği', () => {
 
   describe('yalıtım ve kapsam', () => {
     const query = (slug: string) => (slug === 'ledger-day' ? { ...range, day: D } : slug === 'day-compare' ? { day: D, day2: D1 } : slug === 'days-side' ? { days: `${D},${D1}` } : range);
+
+    // Biri her şubede, biri yalnız Merkez'de geçerli: müdür ikincisini görmemeli.
+    beforeAll(() =>
+      db.query(
+        `INSERT INTO pos_promotions (id, account_id, business_id, name, effect_type, branch_ids, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'Hafta içi', 'PERCENT', '{}', $4::date, now()), (gen_random_uuid(), $1, $2, 'Merkez Latte günü', 'PERCENT', ARRAY[$3::uuid], $4::date, now())`,
+        [A.accountId, A.businessId, A.branchId, D],
+      ),
+    );
 
     // POS-2 seçenek raporları satış ekranı verisi ister; yalıtımları test/pos-options.e2e-spec.ts'te.
     it.each([...DEPTH_REPORTS].filter((s) => !['option-sales', 'product-options', 'set-components', 'option-groups'].includes(s)))('%s: başka hesap hiçbir şey görmez, şube müdürü yalnızca kendi şubesini görür', async (slug) => {

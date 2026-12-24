@@ -621,6 +621,8 @@ export class PosOpsService {
       this.assert(access, p.businessId);
       const tz = (await tx.business.findUnique({ where: { id: p.businessId }, select: { timezone: true } }))!.timezone;
       const data = promoData(dto, tz);
+      // Müşteri türünü bilmeyen eski ekran alanı göndermez; koşul sessizce kalkmaz.
+      if (dto.customerTypeIds === undefined) data.customerTypeIds = p.customerTypeIds;
       await checkPromoScope(tx, p.businessId, dto);
       const archived = dto.archived !== undefined ? dto.archived : !!p.archivedAt;
       if (!archived) await assertCouponFree(tx, p.businessId, data.couponCode, id);

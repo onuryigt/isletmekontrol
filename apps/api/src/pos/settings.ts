@@ -37,8 +37,19 @@ export interface ColorRule {
   color: string;
 }
 
-export const POS_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+/** Eski kasa ekranının bildiği diller; ayar yapılmamış işletmenin varsayılan listesi de budur. */
+const FIRST_LANGUAGES = ['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
+export const POS_LANGUAGES = [...FIRST_LANGUAGES, 'de', 'fr', 'ar'] as const;
 export type PosLanguage = typeof POS_LANGUAGES[number];
+
+/**
+ * Eski kasa ekranına giden liste: bilmediği diller çıkar; varsayılan dil
+ * onlardan biriyse Türkçe başa geçer. Yeni ekran tam listeyi ayrı alandan okur.
+ */
+export function legacyLanguages(languages: readonly PosLanguage[]): PosLanguage[] {
+  const known = languages.filter((l) => (FIRST_LANGUAGES as readonly string[]).includes(l));
+  return known[0] === languages[0] ? known : ['tr', ...known.filter((l) => l !== 'tr')];
+}
 
 export interface PosSettingsValues {
   /** İlk dil varsayılandır. Liste tek ayar olarak miras alınır. */
@@ -144,7 +155,7 @@ export const COLOR_BASES = ['LAST_ORDER', 'OPENED'] as const;
 export type ColorBase = (typeof COLOR_BASES)[number];
 
 export const DEFAULT_SETTINGS: PosSettingsValues = {
-  languages: [...POS_LANGUAGES],
+  languages: [...FIRST_LANGUAGES],
   selfServiceTable: 'Self Servis',
   tableSales: true,
   quickSales: true,

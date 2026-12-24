@@ -6,7 +6,7 @@ const CP857 = 'ÇüéâäàåçêëèïîıÄÅÉæÆôöòûùİÖÜø£ØŞş�
 
 it('fiş başlıklarının tamamı her dilde vardır ve yazıcı tablosunda karşılık bulur', () => {
   const keys = Object.keys(reportWords('tr')).sort();
-  for (const lang of ['tr', 'en', 'nl', 'uz'] as const) {
+  for (const lang of ['tr', 'en', 'nl', 'uz', 'de', 'fr'] as const) {
     expect(reportLanguage(lang)).toBe(lang);
     const words = reportWords(lang);
     expect(Object.keys(words).sort()).toEqual(keys);
@@ -18,6 +18,6 @@ it('fiş başlıklarının tamamı her dilde vardır ve yazıcı tablosunda kar�
 });
 
 it('yazıcının basamadığı diller İngilizceye düşer', () => {
-  expect(POS_LANGUAGES.map(reportLanguage)).toEqual(['tr', 'en', 'nl', 'en', 'uz', 'en', 'en', 'en']);
+  expect(POS_LANGUAGES.map(reportLanguage)).toEqual(['tr', 'en', 'nl', 'en', 'uz', 'en', 'en', 'en', 'de', 'fr', 'en']);
   expect(reportWords('ru')).toEqual(reportWords('en'));
 });
