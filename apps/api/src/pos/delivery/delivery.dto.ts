@@ -167,6 +167,8 @@ export class QrItemDto {
   @IsString() @MaxLength(300) description!: string;
   @IsString() @MaxLength(160) allergens!: string;
   @IsOptional() @IsInt() @Min(0) @Max(50000) calories?: number;
+  /** Şubeye özel hazırlama süresi (dakika); boşsa katalogdaki geçer. */
+  @IsOptional() @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   // qr2: görünme saat aralığı (şube saatiyle) ve günler (1 Pazartesi … 7 Pazar).
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) from?: string;
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) to?: string;

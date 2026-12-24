@@ -115,7 +115,7 @@ function categoryWindowInput(from: string | null | undefined, to: string | null 
   if (f && f === t) throw badCategory(tmsg('Görünme saatinin başlangıcı ve bitişi aynı olamaz.'));
   return { visibleFrom: f, visibleTo: t };
 }
-const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'saleUnit', 'suggestedItemIds', 'name', 'taxRateBp', 'code', 'barcode', 'active', 'openPrice', 'kind', 'category'];
+const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'prepMinutes', 'saleUnit', 'suggestedItemIds', 'name', 'taxRateBp', 'code', 'barcode', 'active', 'openPrice', 'kind', 'category'];
 /** Şubelerin paket fiyatı; `null`: paket fiyatı yok, salon fiyatı geçer. */
 const deliveryPricesOf = async (tx: Tx, itemId: string, branchIds: string[]) =>
   new Map((await tx.posChannelPrice.findMany({ where: { channel: 'DELIVERY', target: `item:${itemId}`, branchId: { in: branchIds } }, select: { branchId: true, price: true } })).map((p) => [p.branchId, p.price]));
@@ -282,6 +282,7 @@ export class PosCatalogService {
             descriptionI18n: i18nOf(i.descriptionI18n),
             allergens: i.allergens,
             calories: i.calories,
+            prepMinutes: i.prepMinutes,
             kioskImageUrl: imageUrlOf(i.kioskImageKey),
             suggestedItemIds: suggestions.get(i.id) ?? [],
             scheduledPrices: i.priceSchedules
@@ -608,6 +609,7 @@ export class PosCatalogService {
         descriptionI18n: jsonOrNull(descriptions),
         allergens,
         calories: dto.calories ?? null,
+        prepMinutes: dto.prepMinutes ?? null,
       },
     });
     await savePrinters(tx, { accountId: access.accountId, businessId: item.businessId }, { menuItemId: item.id }, dto.printerIds);
@@ -709,6 +711,7 @@ export class PosCatalogService {
           ...(descriptions !== undefined ? { descriptionI18n: jsonOrNull(descriptions) } : {}),
           ...(allergens !== undefined ? { allergens } : {}),
           ...(dto.calories !== undefined ? { calories: dto.calories } : {}),
+          ...(dto.prepMinutes !== undefined ? { prepMinutes: dto.prepMinutes } : {}),
           updatedByName: name,
         },
       }));

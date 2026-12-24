@@ -8047,6 +8047,8 @@ model PosMenuItem {
   allergens           String[]  @default([])
   /// Porsiyon kalorisi (kcal).
   calories            Int?
+  /// Misafir menüsünde gösterilen hazırlama süresi (dakika); boşsa yazılmaz.
+  prepMinutes         Int?      @map("prep_minutes")
   /// Kioskta gösterilecek ayrı görsel; boşsa ürün görseli.
   kioskImageKey       String?   @map("kiosk_image_key")
 

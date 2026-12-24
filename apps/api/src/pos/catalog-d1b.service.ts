@@ -237,13 +237,14 @@ export class PosCatalogD1bService {
         openPrice: src.openPrice,
         sortOrder: (max._max.sortOrder ?? -1) + 1,
         updatedByName: who,
-        // menu2: kopya açıklama, alerjen, kalori, servis sırası ve favoriyi taşır (görseller kopyalanmaz).
+        // menu2: kopya açıklama, alerjen, kalori, hazırlama süresi, servis sırası ve favoriyi taşır (görseller kopyalanmaz).
         courseNo: src.courseNo,
         favorite: src.favorite,
         description: src.description,
         descriptionI18n: jsonOrNull(src.descriptionI18n),
         allergens: src.allergens,
         calories: src.calories,
+        prepMinutes: src.prepMinutes,
       },
     });
     // Kanal fiyatı ürün kimliğine bağlıdır. Kopyanın kendi hedefi olur.

@@ -185,6 +185,8 @@ export class CreateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   @IsOptional() @IsBoolean() favorite?: boolean;
@@ -223,6 +225,8 @@ export class UpdateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   @IsOptional() @IsBoolean() favorite?: boolean;

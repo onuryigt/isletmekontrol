@@ -36,3 +36,9 @@ Bayrak: `acceptsAppSettings: true`. Uçlar: `GET` ve `PUT /pos/delivery/:branchI
 - Kategori: `POST /pos/menu/categories` ve `PATCH /pos/menu/categories/:id` gövdesinde `showOnApp` (`true`, `false`, `null`). `null` ise `showOnQr` geçer. `GET /pos/menu` yanıtındaki kategoride `showOnApp` alanı varsa sunucu destekliyor demektir. Üst kategori kapalıysa bütün alt kategoriler de kapalıdır.
 - Gizlenen ürün uygulama menüsünde ve "yeni dene" önerisinde görünmez; hesap ve sipariş `400` döner.
 - Alan bütün ürün satırlarında isteğe bağlıdır. Göndermeyen ekran kayıtlı seçimi bozmaz; ekran satırı listeden tamamen çıkarırsa satırın bütün ayarı silinir.
+
+## Hazırlama süresi
+
+- Ürün: `POST /pos/menu/items` ve `PATCH /pos/menu/items/:id` gövdesinde `prepMinutes` (dakika, 1-600; `null` kaldırır). `GET /pos/menu` ürün satırında `prepMinutes` alanı varsa sunucu destekliyor demektir.
+- Şubeye özel süre: `POST /pos/delivery/:branchId/menu` gövdesinde `products[].prepMinutes`; `null` ise ürününki geçer.
+- Misafir menüsünde (QR, kiosk, uygulama) ürün satırında `prepMinutes` döner. Süre yoksa alan hiç gelmez; ekran da bir şey yazmaz.

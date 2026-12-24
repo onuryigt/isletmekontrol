@@ -140,6 +140,7 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   maxSelect: [tmsg('En çok seçim'), 'number'],
   favorite: [tmsg('Favori'), 'bool'],
   calories: [tmsg('Kalori'), 'number'],
+  prepMinutes: [tmsg('Hazırlama süresi (dakika)'), 'number'],
   allergens: [tmsg('Alerjenler'), 'list'],
   saleUnit: [tmsg('Satış birimi'), 'code'],
   // Stok

@@ -85,7 +85,7 @@ export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
       status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
 }
 /** Ürün satırında yalnız yeni ekranın bildiği alanlar. */
-const LATER_ITEM_KEYS = ['showOnApp'] as const;
+const LATER_ITEM_KEYS = ['showOnApp', 'prepMinutes'] as const;
 function keepUnsent(row: QrItemDto, saved?: QrItemDto): QrItemDto {
   const next: QrItemDto = { ...row };
   for (const key of LATER_ITEM_KEYS) {
