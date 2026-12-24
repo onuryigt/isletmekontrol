@@ -13,7 +13,7 @@ Sunucu tarafı hazır; ekran yapılacak (İşlem geçmişi). Bugünkü alanlar d
 | Alan | Anlamı |
 |---|---|
 | `changes[]` | Değişen alanlar, eski ve yeni değeriyle |
-| `changesTotal` | Değişen satır sayısı. Toplu işlemde en çok 200 satır saklanır; büyükse "ve N satır daha" yazılır |
+| `changesTotal` | Değişen satır sayısı, saklanmayanlar dahil. Toplu işlemde en çok 200 satır saklanır; `changes` uzunluğundan büyükse farkı "ve N satır daha" yazılır |
 
 `changes` satırı:
 
@@ -23,7 +23,7 @@ Sunucu tarafı hazır; ekran yapılacak (İşlem geçmişi). Bugünkü alanlar d
 | `kind` | `money` (kuruş), `rateBp` (on binde; 1000 = %10), `percent`, `number`, `bool`, `date`, `list`, `text`, `code` |
 | `item` | Değişen satır: ürün, seçenek, rol, izin ya da fatura kalemi. Kaydın kendisi değiştiyse `null` |
 | `branchId`, `branchName`, `channel` | Şubeye ya da kanala özel değer (`DELIVERY` paket) |
-| `from`, `to` | Eski ve yeni ham değer; `null` boş demektir |
+| `from`, `to` | Eski ve yeni ham değer; `null` boş demektir. Tabloda olmayan alanda `label` alan kodunun kendisidir ve değer nesne olabilir; ekran nesneyi olduğu gibi yazmamalı |
 | `fromText`, `toText` | Sabit kodun okunur adı (ör. `PERCENT` için "Yüzde"); doluysa ham değerin yerine gösterilir |
 
 Örnek, `GET /audit-trail?action=pos.prices_bulk_updated&limit=1`:
@@ -45,11 +45,11 @@ Sunucu tarafı hazır; ekran yapılacak (İşlem geçmişi). Bugünkü alanlar d
 - **Fiyat:** ürün kartı, paket fiyatı, toplu değişiklik ve geri alması, dosyadan fiyat, şube farkını merkeze döndürme, fiyat versiyonu, ileri tarihli fiyat (`meta.effectiveFrom` başlangıç zamanı), seçenek fiyatı. Şube fiyatında `null` merkez fiyatı demektir.
 - **İndirim:** indirim türü, rol sınırları, genel kurallar, onay kuralları, promosyon.
 - **Rol:** izin izin kapsam (`field: "permission"`; `from: null` eklenen, `to: null` kaldırılan izin), kişinin rolü, durumu ve birimleri.
-- **Ödeme yöntemi:** yöntemin tanımı; alınmış ödemenin yöntemi değişince yeni `pos.payment_corrected` kaydı (`entityId` adisyon, `meta.number` adisyon no).
+- **Ödeme yöntemi:** yöntemin tanımı; alınmış ödemenin yöntemi değişince yeni `pos.payment_corrected` kaydı (`entityId` adisyon, `meta.number` adisyon no). Teslim edilmiş paketin ödemesi düzeltilince `pos.delivery_payment_fixed` (`field: "paymentMethod"`).
 - **Fatura:** başlık alanları ve kalemler. Eklenen kalemde `from`, çıkarılanda `to` boştur.
 
 İzin adı (`item`) ve işlem adı (`label`) işlem listesindeki gibi Türkçe gelebilir; ekran kendi sözlüğünden çevirir.
 
 ## Maliyet
 
-Bütün şubelerde stok değerini göremeyen kişiye stok, üretim ve satın alma maliyeti; bunun yanında bütün hesabın finansını da göremiyorsa alış faturası ve irsaliyenin tutarları gelmez. Alan hem `changes` hem `meta` içinden, hem de dosyadan çıkarılır; ekran "gizlendi" yazmak zorunda değildir. Satış faturasının tutarları gizlenmez.
+Bütün şubelerde stok değerini göremeyen kişiye stok, üretim ve satın alma maliyeti; bunun yanında bütün hesabın finansını da göremiyorsa alış faturası, irsaliye, bunların itirazı, gelen e-Fatura ve okunan faturanın tutarları gelmez. Alan hem `changes` hem `meta` içinden, hem de dosyadan çıkarılır; ekran "gizlendi" yazmak zorunda değildir. Satış faturasının tutarları gizlenmez.

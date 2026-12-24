@@ -908,7 +908,7 @@ export class PartyRelationsService {
         action: 'ledger.invoice_dispute_opened',
         entityType: 'LEDGER_INVOICE',
         entityId: invoiceId,
-        meta: { disputeId: row.id, documentNo: inv.documentNo, raisedBy: dto.raisedBy, amount, invoiceTotal: inv.grandTotal },
+        meta: { disputeId: row.id, kind: inv.kind, documentNo: inv.documentNo, raisedBy: dto.raisedBy, amount, invoiceTotal: inv.grandTotal },
       });
       return this.disputeView(row, inv);
     });
@@ -932,7 +932,7 @@ export class PartyRelationsService {
         action: 'ledger.invoice_dispute_resolved',
         entityType: 'LEDGER_INVOICE',
         entityId: d.invoiceId,
-        meta: { disputeId: id, documentNo: inv?.documentNo, outcome: dto.outcome, amount: d.amount },
+        meta: { disputeId: id, kind: inv?.kind, documentNo: inv?.documentNo, outcome: dto.outcome, amount: d.amount },
       });
       return this.disputeView(updated, inv);
     });

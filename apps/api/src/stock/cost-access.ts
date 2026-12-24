@@ -29,11 +29,12 @@ export const seesTransferCost = (access: Access, t: { sourceBranchId: string; so
 export const costBranches = (tx: Tx, businessId?: string): Promise<BranchRef[]> => tx.branch.findMany({ where: businessId ? { businessId } : {}, select: { id: true, businessId: true } });
 
 /** İşlem geçmişinde stok maliyeti taşıyan alanlar. Miktar ve ad alanları kalır. */
-const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges', 'markupBp'];
+const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges', 'markupBp', 'closingValue', 'cogsValue', 'wasteValue'];
 
 /** Alış belgesinde alınan malın fiyatını veren alanlar: belge ve satır tutarları. */
-const INVOICE_COST_KEYS = ['grandTotal', 'settlementDiscount', 'invoiceDiscount', 'shipping', 'rounding', 'allocated', 'unitPrice', 'lineDiscount', 'lineTotal', 'overAmount', 'effects'];
-const COST_INVOICE_KINDS = ['PURCHASE', 'DISPATCH'];
+const INVOICE_COST_KEYS = ['grandTotal', 'settlementDiscount', 'invoiceDiscount', 'shipping', 'rounding', 'allocated', 'unitPrice', 'lineDiscount', 'lineTotal', 'overAmount', 'effects', 'amount', 'invoiceTotal', 'payableAmount'];
+/** Türü yazılmamış belge kaydı (gelen e-Fatura, okunan fatura, eski itiraz) alış sayılır. */
+const COST_INVOICE_KINDS = ['PURCHASE', 'DISPATCH', undefined];
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const drop = (o: Record<string, unknown>, hidden: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !hidden.includes(k)));
@@ -56,13 +57,13 @@ function hide(meta: Record<string, unknown>, hidden: string[]) {
  */
 export function auditMetaFor<T>(action: string, meta: T, sees: { stock: boolean; invoice: boolean }): T {
   if (!isObject(meta)) return meta;
-  if (/^(stock|production|purchase)\./.test(action)) {
+  if (/^((stock|production|purchase)\.|accounting\.period_)/.test(action)) {
     if (sees.stock) return meta;
     // Transfer düzeltmesinde önceki ve sonraki tutar, fiyat kuralında önceki oran bu adlarla yazılır; öteki kayıtlarda miktardır.
     const hidden = action === 'stock.transfer_updated' || action.startsWith('stock.transfer_price_rule_') ? [...AUDIT_COST_KEYS, 'before', 'after'] : AUDIT_COST_KEYS;
     return hide(meta, hidden) as T;
   }
-  if (!sees.invoice && action.startsWith('ledger.') && (COST_INVOICE_KINDS.includes(meta.kind as string) || action === 'ledger.invoice_agreement_exceeded')) return hide(meta, INVOICE_COST_KEYS) as T;
+  if (!sees.invoice && /^(ledger\.(invoice_|allocations_)|einvoice\.|invoice_read\.)/.test(action) && COST_INVOICE_KINDS.includes(meta.kind as string | undefined)) return hide(meta, INVOICE_COST_KEYS) as T;
   return meta;
 }
 

@@ -1,5 +1,5 @@
 import { auditMetaFor } from '../stock/cost-access';
-import { auditChanges, CHANGE_ROWS_MAX, changed, changeRows, rowsOf } from './changes';
+import { auditChanges, CHANGE_ROWS_MAX, changed, changeRows, omittedRows, rowsOf } from './changes';
 
 const short = (meta: unknown) => auditChanges(meta).map((c) => [c.item, c.field, c.from, c.to]);
 
@@ -16,6 +16,7 @@ describe('işlem kaydında eski ve yeni değer', () => {
     expect(meta).toMatchObject({ changeRowsTotal: CHANGE_ROWS_MAX + 5 });
     expect(auditChanges(meta)).toHaveLength(CHANGE_ROWS_MAX);
     expect(changeRows([])).toEqual({});
+    expect([omittedRows(meta), omittedRows({}), omittedRows(null)]).toEqual([5, 0, 0]);
   });
 
   it('eski kayıtların bütün biçimleri okunur', () => {
@@ -44,7 +45,13 @@ describe('işlem kaydında eski ve yeni değer', () => {
     const sale = { ...purchase, kind: 'SALES' };
     expect(auditMetaFor('ledger.invoice_updated', sale, none)).toBe(sale);
     expect(auditMetaFor('ledger.invoice_agreement_exceeded', { lines: [{ product: 'Süt', overPct: 5, overAmount: 9 }] }, none)).toEqual({ lines: [{ product: 'Süt', overPct: 5 }] });
+    // Türü yazılmamış eski itiraz ve gelen belge kaydı alış sayılır.
+    expect(auditMetaFor('ledger.invoice_dispute_opened', { documentNo: 'A', amount: 5, invoiceTotal: 9 }, none)).toEqual({ documentNo: 'A' });
+    expect(auditMetaFor('ledger.invoice_dispute_opened', { kind: 'SALES', amount: 5 }, none)).toEqual({ kind: 'SALES', amount: 5 });
+    expect(auditMetaFor('einvoice.converted', { documentNo: 'A', payableAmount: 5, grandTotal: 5 }, none)).toEqual({ documentNo: 'A' });
+    expect(auditMetaFor('invoice_read.item_confirmed', { lines: 3, grandTotal: 5 }, none)).toEqual({ lines: 3 });
     expect(auditMetaFor('stock.x', { name: 'Süt', unitCost: 5, before: { unitCost: 4, quantity: 1 } }, none)).toEqual({ name: 'Süt', before: { quantity: 1 } });
+    expect(auditMetaFor('accounting.period_closed', { period: '2026-05', closingValue: 5, cogsValue: 6, wasteValue: 7 }, none)).toEqual({ period: '2026-05' });
     expect(auditMetaFor('stock.x', { unitCost: 5 }, { stock: true, invoice: true })).toEqual({ unitCost: 5 });
   });
 });
