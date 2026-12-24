@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { ReviewSaleDto, SaleAlertsExportQueryDto, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto } from './dto';
+import { ReviewSaleDto, SaleAlertsExportQueryDto, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto, StaffDeviationQueryDto } from './dto';
 import { SaleAlertsService } from './sale-alerts.service';
 import { requestLanguage } from '../i18n/language';
 
@@ -32,6 +32,13 @@ export class SaleAlertsController {
   @Get('discounts')
   discounts(@CurrentAccess() access: Access, @Query() q: SaleAlertsSummaryQueryDto) {
     return this.alerts.discounts(access, q);
+  }
+
+  /** Personelin oranlarını kendi ve şube geçmişiyle karşılaştırır; az veride puan yerine neden döner. */
+  @RequirePermission('SALES_VIEW')
+  @Get('deviations')
+  async deviations(@CurrentAccess() access: Access, @Query() q: StaffDeviationQueryDto) {
+    return this.alerts.deviations(access, q, undefined, await requestLanguage());
   }
 
   @RequirePermission('SALES_VIEW')

@@ -18,11 +18,12 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
 import { toCsv } from '../reports/csv';
 import { currencyCode, moneyHead, resolve, storedCurrencies } from './currency';
-import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto } from './dto';
+import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto, StaffDeviationQueryDto } from './dto';
 import { SalesReportsService, SalesScope } from './sales-reports.service';
 import type { SaleWatch } from './sales-writer';
 import { AlertEvent, alertMessage, AlertRules, DEFAULT_RULES, discountPct, flagsOf, SUSPICIOUS_LABEL, SuspiciousKind } from './suspicious';
 import { recipientsByLanguage } from './notify-language';
+import { addCounts, DEVIATION_RULES, DeviationCounts, deviationOf, NO_COUNTS } from './staff-deviation';
 import { flaggedTreats, SALE_TREAT, SALE_UNPAID } from './treat-sql';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -530,6 +531,75 @@ export class SaleAlertsService {
       return {
         filename,
         csv: toCsv([{ header: t(lang, 'Gün'), value: (r) => r.day }, { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts }, { header: head(t(lang, 'İndirim (TL)')), value: (r) => tl(r.discountTotal) }], d.days),
+      };
+    }, { snapshot: true });
+  }
+
+  /**
+   * Personelin iptal, iade ve indirim oranı, kendi ve şube geçmişine göre. Kişi
+   * birden çok şubede çalışıyorsa her şubesi ayrı satırdır. Fişin personeli
+   * satış raporlarındakiyle aynıdır; personeli bilinmeyen fiş yalnız şube geçmişine girer.
+   */
+  deviations(access: Access, q: StaffDeviationQueryDto, now = new Date(), lang: Lang = 'tr') {
+    return this.db.run(access, async (tx) => {
+      const scope = await this.reports.scope(tx, access, q, now);
+      const historyDays = q.historyDays ?? 90;
+      const dayBefore = (n: number) => new Date(scope.period.firstDay.getTime() - n * 24 * HOUR).toISOString().slice(0, 10);
+      const history = { from: dayBefore(historyDays), to: dayBefore(1) };
+      const raw = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
+        SELECT s.branch_id::text AS br, s.staff_membership_id::text AS member, CASE WHEN s.staff_membership_id IS NULL THEN COALESCE(s.staff_ref, s.staff_name) END AS ref,
+          MAX(s.staff_name) AS staff_name, s.business_date >= ${scope.period.fromDay}::date AS now, array_agg(DISTINCT UPPER(BTRIM(s.currency))) AS currencies,
+          COUNT(*) FILTER (WHERE ${PAID_SALE})::int AS sales,
+          COUNT(*) FILTER (WHERE s.type = 'SALE' AND s.status = 'CANCELLED')::int AS cancelled,
+          COUNT(*) FILTER (WHERE s.type = 'RETURN' AND s.status = 'COMPLETED')::int AS returns,
+          COUNT(*) FILTER (WHERE ${DISCOUNTED})::int AS discounted,
+          COALESCE(SUM(s.discount_total::bigint) FILTER (WHERE ${PAID_SALE}), 0)::float8 AS discount,
+          COALESCE(SUM(s.total::bigint) FILTER (WHERE ${PAID_SALE}), 0)::float8 AS net
+        FROM sales s
+        WHERE s.branch_id = ANY(${scope.branchIds}::uuid[]) AND s.status <> 'OPEN' AND s.business_date >= ${history.from}::date AND s.business_date <= ${scope.period.toDay}::date
+        GROUP BY 1, 2, 3, 5`);
+      const people = new Map<string, { branchId: string; membershipId: string | null; name: string | null; current: DeviationCounts; own: DeviationCounts }>();
+      const branches = new Map<string, { counts: DeviationCounts; currencies: Set<string> }>();
+      for (const r of raw) {
+        const branchId = String(r.br);
+        const counts: DeviationCounts = { sales: num(r.sales), cancelled: num(r.cancelled), returns: num(r.returns), discounted: num(r.discounted), discount: num(r.discount), net: num(r.net) };
+        const b = branches.get(branchId) ?? { counts: NO_COUNTS, currencies: new Set<string>() };
+        for (const c of (r.currencies as string[]) ?? []) if (c) b.currencies.add(c);
+        if (!r.now) b.counts = addCounts(b.counts, counts);
+        branches.set(branchId, b);
+        const membershipId = (r.member as string | null) ?? null;
+        if (!membershipId && !r.ref) continue;
+        const key = `${branchId}|${membershipId ?? `r:${String(r.ref)}`}`;
+        const p = people.get(key) ?? { branchId, membershipId, name: null, current: NO_COUNTS, own: NO_COUNTS };
+        // Kasa personelinin adı değiştiyse bugünkü adı yazılır.
+        if (r.now || !p.name) p.name = (r.staff_name as string | null) ?? p.name;
+        if (r.now) p.current = addCounts(p.current, counts);
+        else p.own = addCounts(p.own, counts);
+        people.set(key, p);
+      }
+      const seen = [...people.values()].filter((p) => p.current.sales + p.current.cancelled + p.current.returns > 0 && (!q.staffId || p.membershipId === q.staffId));
+      const names = await memberNames(tx, seen.map((p) => p.membershipId));
+      const branchName = new Map(scope.branches.map((b) => [b.id, b.name]));
+      const rows = seen
+        .map((p) => {
+          const b = branches.get(p.branchId)!;
+          return {
+            branchId: p.branchId,
+            branchName: branchName.get(p.branchId) ?? '',
+            membershipId: p.membershipId,
+            name: (p.membershipId && names.get(p.membershipId)) || p.name,
+            ...deviationOf(p.current, p.own, b.counts, lang, b.currencies.size > 1),
+          };
+        })
+        .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.name ?? '').localeCompare(b.name ?? '', 'tr') || a.branchName.localeCompare(b.branchName, 'tr'));
+      const offset = q.offset ?? 0;
+      return {
+        period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        history: { ...history, days: historyDays },
+        rules: { ...DEVIATION_RULES },
+        total: rows.length,
+        deviating: rows.filter((r) => r.status === 'DEVIATES').length,
+        rows: rows.slice(offset, offset + (q.limit ?? 50)),
       };
     }, { snapshot: true });
   }

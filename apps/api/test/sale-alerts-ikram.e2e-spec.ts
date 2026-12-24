@@ -1,6 +1,6 @@
 /**
  * Şüpheli işlem: ikram ve ödenmez kuralı, bildirim alıcısı seçimi (bir kez,
- * yetkisi bitene gitmez).
+ * yetkisi bitene gitmez) ve kişinin geçmişine göre sapma.
  */
 import request from 'supertest';
 
@@ -13,7 +13,7 @@ const HOUR = 3_600_000;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
 const FREE = 'Ücretsiz ürün kuponu';
 
-describe('şüpheli ikram, alıcı seçimi', () => {
+describe('şüpheli ikram, alıcı seçimi ve sapma', () => {
   let k: Pos5;
   let B: SignedUp;
   let otherBranch: string;
@@ -209,4 +209,44 @@ describe('şüpheli ikram, alıcı seçimi', () => {
     }
   });
 
+  describe('kişinin geçmişine göre sapma', () => {
+    const many = (prefix: string, n: number, hours: number, staff: string, cancelled = 0) =>
+      Array.from({ length: n }, (_, i) => ({ externalId: `${prefix}-${i}`, soldAt: ago(hours + i / 100), total: 100, staff: { id: staff, name: staff }, ...(i < cancelled ? { status: 'CANCELLED' } : {}) }));
+    const deviations = async (p: { token: string }, q: Record<string, unknown> = {}, account = k.A, status = 200) =>
+      (await api(p, account).get('/sales-alerts/deviations').query({ ...range, ...q }).expect(status)).body;
+
+    beforeAll(async () => {
+      await rules({ notifyEnabled: false });
+      const old = 24 * 40;
+      await push([...many('gc', 60, old, 'Can', 1), ...many('gd', 60, old + 48, 'Derya', 1), ...many('ge', 5, old, 'Eda')], key2).expect(200);
+      await push([...many('sc', 30, 3, 'Can', 6), ...many('sd', 30, 3, 'Derya', 1), ...many('se', 30, 3, 'Eda', 10), ...many('sf', 4, 3, 'Filiz', 4)], key2).expect(200);
+    });
+
+    it('sapan kişi nedeni ve sayılarıyla başta gelir; geçmişi az olan kişi puan yerine neden alır', async () => {
+      const r = await deviations(k.A, { branchId: otherBranch });
+      expect(r.history).toEqual({ from: istDay(93), to: istDay(4), days: 90 });
+      const by = Object.fromEntries(r.rows.map((x: any) => [x.name, x]));
+      expect(r.rows[0].name).toBe('Can');
+      expect(by.Can).toMatchObject({ status: 'DEVIATES', score: 100, reasons: ['İptal oranı %20 (6/30 fiş); kendi geçmişi %1,7, şube geçmişi %1,6.'] });
+      expect(by.Derya).toMatchObject({ status: 'NORMAL', reasons: [] });
+      expect(by.Eda).toMatchObject({ status: 'INSUFFICIENT', score: null, insufficient: [{ code: 'FEW_OWN_HISTORY', have: 5, need: 50 }] });
+      expect(by.Filiz.insufficient.map((x: any) => x.code)).toEqual(['FEW_RECEIPTS', 'FEW_OWN_HISTORY']);
+      expect(r).toMatchObject({ deviating: 1, rules: { minReceipts: 20 } });
+      expect((await deviations(k.A, { branchId: otherBranch, limit: 1, offset: 1 })).rows).toHaveLength(1);
+      const en = (await api(k.A).get('/sales-alerts/deviations').set('Accept-Language', 'en').query({ ...range, branchId: otherBranch }).expect(200)).body;
+      expect(en.rows[0].reasons[0]).toContain('Cancellation rate 20% (6/30 receipts)');
+      // Geçmiş kısaltılınca eldeki veri yetmez.
+      expect((await deviations(k.A, { branchId: otherBranch, historyDays: 28 })).rows.every((x: any) => x.status === 'INSUFFICIENT')).toBe(true);
+      await deviations(k.A, { historyDays: 5 }, k.A, 400);
+    });
+
+    it('kişi kendi şubelerinin dışını göremez; izinsiz rol ve başka hesap giremez', async () => {
+      const mine = await deviations(k.manager);
+      expect(mine.rows.every((r: any) => r.branchId === k.A.branchId)).toBe(true);
+      await deviations(k.manager, { branchId: otherBranch }, k.A, 403);
+      await deviations(k.cashier, {}, k.A, 403);
+      await deviations(B, { branchId: otherBranch }, B, 404);
+      expect((await deviations(B, {}, B)).rows).toEqual([]);
+    });
+  });
 });

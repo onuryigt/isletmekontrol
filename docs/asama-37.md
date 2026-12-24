@@ -144,6 +144,20 @@ yöneticilere bildirim gider (tür: `SALES_SUSPICIOUS`, kategori: satış).
 - **Satış ekranı:** adisyon satış kaydına önce açık yazılır. Kapandığı ya da
   iptal edildiği an kurallara bakılır.
 
+## Kişinin geçmişine göre sapma
+
+`GET /sales-alerts/deviations` kişinin iptal, iade ve indirim oranını, seçilen
+dönemin öncesindeki 90 günde kendi oranıyla ve şubenin oranıyla karşılaştırır.
+
+- İptal: iptal edilen / kapanan ve iptal edilen fiş. İade: iade fişi /
+  tamamlanan satış. İndirim: indirim / indirimsiz tutar.
+- Sapma, oranın **iki geçmişin de** en az 2 katı ve en az 2 puan üstünde
+  olması ve en az 3 olay bulunmasıdır. Puan 0-100'dür, 50 ve üstü sapmadır.
+- Dönemde 20, kişinin geçmişinde 50, şubenin geçmişinde 100 fiş yoksa puan
+  verilmez, hangi verinin az olduğu sayısıyla yazılır.
+- Yapay zekâ kullanılmaz; sonuç gösterilen sayılardan yeniden hesaplanabilir.
+- İptal, fişin personeline yazılır; iptali onaylayan kişiye değil.
+
 ## API
 
 Hepsi hesap başlığı ister, satışlar modülü kapalıysa `403 MODULE_DISABLED`
@@ -158,6 +172,7 @@ döner. Tutarlar yanıtlarda kuruştur.
 | `GET /sales-alerts/discounts` | `SALES_VIEW` | İndirim raporu: toplamlar, oran bantları, personel, şube, gün. |
 | `GET /sales-alerts/export` | `SALES_VIEW` | CSV. `table`: `suspicious`, `discount-staff`, `discount-days`. |
 | `GET /sales-alerts/settings` | `SALES_VIEW` | Varsayılan kurallar ve görülebilen her şubenin kuralları (`custom`, `canManage`). |
+| `GET /sales-alerts/deviations` | `SALES_VIEW` | Kişinin geçmişine göre sapma. `historyDays` (28-366, varsayılan 90), `staffId`, tarih, şube, sayfalama. |
 | `GET /sales-alerts/settings/:branchId/recipients` | `SALES_MANAGE` | Bildirim alıcısı seçilebilecek kişiler. |
 | `PUT /sales-alerts/settings/:branchId` | `SALES_MANAGE` | Şubenin kurallarını yazar (tutarlar TL). |
 | `DELETE /sales-alerts/settings/:branchId` | `SALES_MANAGE` | Şubeyi varsayılan kurallara döndürür. |

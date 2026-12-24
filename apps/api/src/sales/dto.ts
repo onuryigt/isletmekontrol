@@ -154,6 +154,14 @@ export class SetSaleAlertSettingsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true }) notifyMemberIds?: string[];
 }
 
+/** Personelin iptal, iade ve indirim oranının kendi ve şube geçmişiyle karşılaştırması. */
+export class StaffDeviationQueryDto extends SaleAlertsSummaryQueryDto {
+  /** Dönemin başından geriye kaç gün geçmiş sayılır (varsayılan 90). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(28) @Max(366) historyDays?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
+}
+
 export class ReviewSaleDto {
   /** OK: sorun yok; ISSUE: sorunlu (not zorunlu). */
   @IsIn(['OK', 'ISSUE']) status!: 'OK' | 'ISSUE';

@@ -43,6 +43,32 @@ Yanıt: `{ "branchId", "custom": true, "rules", "notifyMemberIds" }`. `notifyMem
 - `GET /sales-alerts/summary`: toplam, şube ve personel satırlarında `treatCount`, `treatTotal`, `unpaidCount`, `unpaidTotal`. Tamamı ödenmezle kapanan fiş ikisinde de sayılır; ikisi toplanmaz.
 - `GET /sales`, `GET /sales/:id`: `flags` içinde aynı türler.
 
+## 3. Kişinin geçmişine göre sapma
+
+`GET /sales-alerts/deviations?from=2027-03-01&to=2027-03-31&branchId=uuid&historyDays=90&limit=50&offset=0` (`SALES_VIEW`). `historyDays` 28-366, varsayılan 90. `businessId` ve `staffId` de verilebilir; `staffId` yalnız satırları süzer, şube geçmişi değişmez.
+
+```json
+{ "period": { "from": "2027-03-01", "to": "2027-03-31", "timeZone": "Europe/Istanbul" },
+  "history": { "from": "2026-12-01", "to": "2027-02-28", "days": 90 },
+  "rules": { "minReceipts": 20, "minOwnHistory": 50, "minBranchHistory": 100, "minEvents": 3, "factor": 2, "minPoints": 2 },
+  "total": 12, "deviating": 1,
+  "rows": [
+    { "branchId": "uuid", "branchName": "Merkez", "membershipId": "uuid", "name": "Can", "status": "DEVIATES", "score": 100,
+      "reasons": ["İptal oranı %20 (6/30 fiş); kendi geçmişi %1,7, şube geçmişi %1,6."], "insufficient": [],
+      "metrics": [ { "metric": "CANCEL", "label": "İptal oranı", "rate": 20, "events": 6, "receipts": 30, "ownRate": 1.7, "branchRate": 1.6, "score": 100, "deviates": true } ] },
+    { "branchId": "uuid", "branchName": "Merkez", "membershipId": null, "name": "Eda", "status": "INSUFFICIENT", "score": null, "reasons": [],
+      "insufficient": [ { "code": "FEW_OWN_HISTORY", "have": 5, "need": 50, "text": "Kişinin geçmişinde 5 fiş var; puan için en az 50 fiş gerekir." } ], "metrics": [] } ] }
+```
+
+(`metrics` her satırda üç ölçü taşır: `CANCEL`, `RETURN`, `DISCOUNT`; örnekte kısaltıldı.)
+
+- Sıra: puanı yüksek olan önce, puansızlar sonda. Aynı kişi iki şubede iki satırdır.
+- `status`: `DEVIATES`, `NORMAL`, `INSUFFICIENT`. `INSUFFICIENT` satırda puan yerine `insufficient[].text` gösterilir; "sorun yok" gibi yazılmaz.
+- `insufficient[].code`: `FEW_RECEIPTS`, `FEW_OWN_HISTORY`, `FEW_BRANCH_HISTORY`.
+- `membershipId: null`: kasadaki personel kimseyle eşleşmemiştir; `name` kasadaki adıdır.
+- Şubede iki para birimi varsa `DISCOUNT` ölçüsünün `ownRate`, `branchRate` ve `score` alanları `null` olur.
+- Sonuç suçlama değildir. Satırdan, o kişinin fişlerine (`/panel/fisler?sekme=supheli&sube=...&personel=...`) gidilir. Metinler kişinin dilinde gelir.
+
 ## 4. Hata kodları
 
 | Durum | Ne zaman |
