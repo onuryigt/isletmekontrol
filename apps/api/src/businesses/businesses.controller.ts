@@ -7,7 +7,9 @@ import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto 
 
 @Controller()
 export class BusinessesController {
-  constructor(private readonly service: BusinessesService) {}
+  constructor(
+    private readonly service: BusinessesService,
+  ) {}
 
   @RequirePermission('BUSINESS_VIEW')
   @Get('businesses')
@@ -43,14 +45,15 @@ export class BusinessesController {
     @CurrentAccess() access: Access,
     @Query('businessId', new ParseUUIDPipe({ optional: true })) businessId?: string,
     @Query('archived') archived?: string,
+    @Query('summary') summary?: string,
   ) {
-    return this.service.listBranches(access, businessId, archived === 'true');
+    return this.service.listBranches(access, businessId, archived === 'true', summary === 'true');
   }
 
   @RequirePermission('BRANCH_VIEW')
   @Get('branches/:id')
   getBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
-    return this.service.getBranch(access, id);
+    return this.service.branchCard(access, id);
   }
 
   @RequirePermission('BRANCH_CREATE')
