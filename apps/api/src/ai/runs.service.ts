@@ -121,7 +121,8 @@ export class AiRunsService implements OnApplicationShutdown {
       const question = await tx.aiMessage.findUniqueOrThrow({ where: { id: previous.questionId } });
       if (question.attachmentName && !attachment) throw new BadRequestException({ statusCode: 400, ...NO_ATTACHMENT });
       if (attachment && attachment.name !== question.attachmentName) throw new BadRequestException({ statusCode: 400, code: 'AI_ATTACHMENT_DIFFERENT', message: 'Yeniden denemede sorudaki belgeyi ekleyin; başka bir belge için yeni soru sorun.' });
-      if (dto.effort) await tx.aiConversation.update({ where: { id: previous.conversationId }, data: { effort: dto.effort } });
+      // Yeni soru gibi yeniden deneme de sohbeti arşivden çıkarır; yoksa yanıtı okunmamış sayısında görünmezdi.
+      await tx.aiConversation.update({ where: { id: previous.conversationId }, data: { archivedAt: null, ...(dto.effort ? { effort: dto.effort } : {}) } });
       return this.create(tx, access, {
         conversationId: previous.conversationId, questionId: previous.questionId, requestId, requestHash,
         tool: previous.tool, model: dto.model ?? previous.model, effort: dto.effort ?? previous.effort,

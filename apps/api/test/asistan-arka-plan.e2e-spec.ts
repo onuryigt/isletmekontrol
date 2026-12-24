@@ -373,6 +373,88 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
     await api(await invite('Personel')).get('/ai/unread-count').expect(403);
   });
 
+  it('aynı anda gelen farklı sorularda da kişi başına üç yanıt aşılmaz', async () => {
+    const who = await invite('Şube Müdürü');
+    const g = gate();
+    const sent = await Promise.all(Array.from({ length: 8 }, (_, i) => post({ text: `Soru ${i}` }, who)));
+    expect(sent.map((r) => r.status).sort()).toEqual([202, 202, 202, 409, 409, 409, 409, 409]);
+    g.go();
+    for (const r of sent.filter((x) => x.status === 202)) expect((await settled(r.body.id)).status).toBe('READY');
+    // Reddedilen soru geride boş sohbet bırakmaz.
+    expect((await api(who).get('/ai/conversations').expect(200)).body.items).toHaveLength(3);
+  });
+
+  it('arşivdeki sohbette yeniden denenen soru sohbeti arşivden çıkarır; yanıtı okunmamış sayılır', async () => {
+    const who = await invite('Şube Müdürü');
+    answer = () => ({ status: 503, json: null });
+    const run = await start({ text: 'Arşivlenen soru' }, who);
+    await settled(run.id);
+    await api(who).patch(`/ai/conversations/${run.conversationId}`).send({ archived: true }).expect(200);
+    answer = () => reply('Geç yanıt.');
+    const again = (await api(who).post(`/ai/runs/${run.id}/retry`).send({ requestId: randomUUID() }).expect(202)).body;
+    await settled(again.id);
+    expect((await api(who).get('/ai/unread-count').expect(200)).body.unread).toBe(1);
+    expect((await api(who).get('/ai/conversations?unread=1').expect(200)).body.items.map((c: any) => c.id)).toEqual([run.conversationId]);
+  });
+
+  it.each(['kaydedilmeden', 'kaydedildikten sonra'])('yanıt yazılırken bağlantı %s koparsa yanıt ve kredi bir kez yazılır', async (when) => {
+    const before = await wallet();
+    const g = gate();
+    const run = await start({ text: `Kopan kayıt ${when}` });
+    await g.reached;
+    const ai = app.get(AiService);
+    const prisma = app.get(PrismaService);
+    const real = ai.writeRunAnswer.bind(ai);
+    const realRun = prisma.run.bind(prisma);
+    let wrote = false;
+    const write = jest.spyOn(ai, 'writeRunAnswer').mockImplementation(async (...a) => {
+      const spent = await real(...a);
+      if (!wrote && when === 'kaydedilmeden') {
+        wrote = true;
+        throw new Error('bağlantı koptu');
+      }
+      wrote = true;
+      return spent;
+    });
+    let broke = false;
+    const spy = jest.spyOn(prisma, 'run').mockImplementation(async (...a: Parameters<typeof prisma.run>) => {
+      const out = await realRun(...a);
+      if (when !== 'kaydedilmeden' && wrote && !broke) {
+        broke = true;
+        throw new Error('bağlantı koptu');
+      }
+      return out as any;
+    });
+    g.go();
+    await settled(run.id);
+    await sleep(900);
+    write.mockRestore();
+    spy.mockRestore();
+    const done = await status(run.id);
+    expect(done).toMatchObject({ status: 'READY', answer: { content: 'Beklenen yanıt.' } });
+    expect(done.credits).toBeGreaterThan(0);
+    expect(await wallet()).toEqual({ entries: before.entries + 1, used: before.used + done.credits, held: 0 });
+    const conv = (await api().get(`/ai/conversations/${run.conversationId}`).expect(200)).body;
+    expect(conv).toMatchObject({ creditsUsed: done.credits, messages: [{ role: 'USER' }, { role: 'ASSISTANT' }] });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('zamanlayıcının hesap taraması büyük tabloda dizinle yapılır', async () => {
+    await db.query('BEGIN');
+    try {
+      await db.query('ALTER TABLE ai_runs DROP CONSTRAINT ai_runs_account_id_conversation_id_fkey');
+      await db.query(`INSERT INTO ai_runs (id, account_id, membership_id, user_id, conversation_id, question_id, answer_id, request_id, request_hash, status, finished_at)
+        SELECT gen_random_uuid(), $1, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), repeat('a',64), 'READY', now() FROM generate_series(1,60000)`, [A.accountId]);
+      await db.query('ANALYZE ai_runs');
+      const plan = (await db.query(`EXPLAIN SELECT DISTINCT account_id FROM ai_runs WHERE notice_pending OR status IN ('PENDING','RUNNING')`)).rows.map((r) => r['QUERY PLAN']).join('\n');
+      expect(plan).toContain('ai_runs_notice_pending');
+      expect(plan).toContain('ai_runs_open_conversation');
+      expect(plan).not.toContain('Seq Scan');
+    } finally {
+      await db.query('ROLLBACK');
+    }
+  });
+
   describe('bildirim', () => {
     const notes = async (conversationId: string) =>
       (await db.query(`SELECT kind, title, body, link, membership_id, read_at FROM notifications WHERE entity_type='AI_CONVERSATION' AND entity_id=$1 ORDER BY created_at`, [conversationId])).rows;

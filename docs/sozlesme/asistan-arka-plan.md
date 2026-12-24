@@ -67,7 +67,7 @@ Yanıt gösterilince `POST /ai/conversations/:id/read` çağrılır. Çağrılma
 
 ## 3. Yeniden deneme: `POST /ai/runs/:id/retry`
 
-Biten (`READY` ya da `FAILED`) iş için. Soru ikinci kez yazılmaz, yanıt sohbetin sonuna eklenir.
+Biten (`READY` ya da `FAILED`) iş için. Soru ikinci kez yazılmaz, yanıt sohbetin sonuna eklenir. Arşivdeki sohbet, yeni soruda olduğu gibi arşivden çıkar.
 
 ```json
 { "requestId": "yeni uuid", "effort": "high", "model": "auto", "attachment": { "name": "menu.txt", "text": "..." } }
