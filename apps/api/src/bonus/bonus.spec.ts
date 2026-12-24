@@ -252,6 +252,21 @@ describe('abonelik/üyelik satışı ölçütü (kapatma turu, P14)', () => {
   });
 });
 
+describe('prim: fişlerin okunma sırası sonucu değiştirmez', () => {
+  it('yarım kuruşta kalan pay her sırada aynı yuvarlanır', () => {
+    const shifts = ['a', 'b'].map((membershipId) => ({ membershipId, branchId: 'x', from: new Date(0), to: new Date(9e12) }));
+    const sale = (quantity: number): SaleFact => ({ branchId: 'x', soldAt: new Date(1e12), type: 'SALE', total: 0, items: [{ name: 'Et', code: null, quantity }] });
+    const list = [0.1, 0.2, 0.3, 1.001, 0.7, 2.334, 0.045, 0.021].map(sale);
+    const run = (s: SaleFact[]) => attribute(s, targetMeasure('QUANTITY', []), { mode: 'SHIFT', eligible: new Set(['a', 'b']), shifts, branchMembers: new Map() });
+    const seen = new Set<string>();
+    for (let k = 0; k < list.length; k++) for (const s of [[...list.slice(k), ...list.slice(0, k)], [...list.slice(k), ...list.slice(0, k)].reverse()]) {
+      const r = run(s);
+      seen.add(`${r.byMember.get('a')} ${r.total}`);
+    }
+    expect([...seen]).toEqual(['2.3505 4.701']);
+  });
+});
+
 describe('prim: yalnız gereken kalemler okunur', () => {
   // Eşleşmeyen kalemler çıkarılınca (garsonlara bölünen fiş bütün kalır) kişilerin payı değişmez.
   const staff = ['a', 'b', 'c'];

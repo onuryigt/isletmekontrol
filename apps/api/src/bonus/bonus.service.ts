@@ -65,7 +65,7 @@ const STAFF_CUSTOM_DAYS = 60;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 /** Personelin göreceği geçmiş dönem sayısı (içinde bulunulan hariç). */
 const STAFF_HISTORY = 2;
-/** Kişinin sayfası her plan için üç dönem hesaplar; büyük şubede varsayılan işlem süresi yetmeyebilir. */
+/** Kişinin sayfası her plan için üç dönem, plan listesi her planı hesaplar; büyük şubede varsayılan işlem süresi yetmeyebilir. */
 const READ_TIMEOUT_MS = 30_000;
 
 /** Satış (ya da yeni üye hedefinde sadakat) verisi neden yok? */
@@ -168,8 +168,9 @@ export class BonusService {
       const visible = rows.filter((p) => this.coversPlan(access, p) && (!q.state || q.state === 'deleted' || (q.state === 'past') === (this.stateOf(p) === 'PAST')));
       const roles = await tx.role.findMany({ select: { id: true, name: true } });
       const out = [];
+      const shared = { now: this.now(), reads: new Map() as Reads };
       for (const p of visible) {
-        const c = await this.compute(tx, access, p, this.currentPeriod(p));
+        const c = await this.compute(tx, access, p, this.currentPeriod(p), shared);
         out.push({
           ...this.planView(p, roles),
           current: {
@@ -184,7 +185,7 @@ export class BonusService {
         });
       }
       return out;
-    });
+    }, { timeoutMs: READ_TIMEOUT_MS });
   }
 
   async createPlan(access: Access, dto: CreateBonusPlanDto) {

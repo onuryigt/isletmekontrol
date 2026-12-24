@@ -440,6 +440,13 @@ export function staffParts(s: SaleFact): { staffId: string | null; sale: SaleFac
 }
 
 /**
+ * Kesirli payların toplamı, fişlerin veritabanından geliş sırasına göre son
+ * basamakta oynar; tam yarım kuruşta kişi bir okumada bir kuruş az, ötekinde
+ * fazla görürdü. Toplam, yuvarlamadan önce on binde bire oturtulur.
+ */
+const settle = (v: number) => Math.round(v * 10_000) / 10_000;
+
+/**
  * Fişlerin katkısını kişilere yazar.
  *
  * - SHIFT: garsonu personele eşlenmiş fiş (ya da kalemleri) doğrudan o
@@ -500,7 +507,8 @@ export function attribute(
       for (const id of on) add(id, share);
     }
   }
-  return { byMember, unattributed, total };
+  for (const [id, v] of byMember) byMember.set(id, settle(v));
+  return { byMember, unattributed: settle(unattributed), total: settle(total) };
 }
 
 // ---------------------------------------------------------------------------
