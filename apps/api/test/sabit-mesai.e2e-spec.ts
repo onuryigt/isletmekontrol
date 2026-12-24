@@ -304,6 +304,16 @@ describe('sabit haftalık mesai', () => {
     expect(await shiftsOf(p)).toHaveLength(1);
   });
 
+  it('kişinin ve hesabın veri dökümünde sabit mesai yer alır, başka hesabınkinde almaz', async () => {
+    const p = await staff();
+    const row = (await add(p, { note: 'Açılış' }).expect(201)).body.items[0];
+    const mine = (await as(app, p.token).get('/me/export').expect(200)).body.accounts[0].fixedShifts;
+    expect(mine).toEqual([expect.objectContaining({ weekday: 2, startMinute: 540, endMinute: 1020, note: 'Açılış' })]);
+    const all = (await api(A).get('/account/export').expect(200)).body.fixedShifts as any[];
+    expect(all.filter((r) => r.membershipId === p.membershipId).map((r) => r.id)).toEqual([row.id]);
+    expect((await api(B, B).get('/account/export').expect(200)).body.fixedShifts).toEqual([]);
+  });
+
   it('görev verme yetkisi olmayan planlamacı görevli satır yazamaz', async () => {
     const p = await staff();
     const planner = await staff();
