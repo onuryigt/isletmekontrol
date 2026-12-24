@@ -709,6 +709,17 @@ const sozluk: Record<string, string> = {
   "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "Размер этикетки: A4 или ширина x высота (например, 58x30); ширина и высота {en_az}–{en_cok} мм.",
   "Bu telefon \"{ad}\" adına kayıtlı. Kayıtlı adla kaydedin ya da adı müşterinin kartından düzeltin.": "Этот номер записан на имя \"{ad}\". Сохраните с этим именем или исправьте имя в карточке клиента.",
   "{n} telefon başka adla kayıtlı (ilki {satir}. satır, \"{ad}\"). Dosyadaki adları düzeltip yeniden yükleyin.": "{n} номеров записаны на другое имя (первый: строка {satir}, \"{ad}\"). Исправьте имена в файле и загрузите его снова.",
+  "Müşteri türü bulunamadı.": "Тип клиента не найден.",
+  "Bu adda bir müşteri türü var.": "Тип клиента с таким названием уже есть.",
+  "Bir işletmeye en çok 100 müşteri türü eklenir.": "В заведении может быть не более 100 типов клиентов.",
+  "Bu tür \"{kampanya}\" kampanyasında kullanılıyor. Önce kampanyadan çıkarın.": "Этот тип используется в акции \"{kampanya}\". Сначала уберите его из акции.",
+  "Müşteri türünü seçin ya da yazın.": "Выберите или введите тип клиента.",
+  "Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.": "У вас нет прав привязывать клиента к контрагенту или участнику.",
+  "Üye bu işletmede bulunamadı.": "Участник не найден в этом заведении.",
+  "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "У участника нет телефона. Сначала добавьте его в карточку участника.",
+  "Bu telefonla kayıtlı başka bir müşteri var.": "С этим номером записан другой клиент.",
+  "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "Тип клиента из акции не найден в этом заведении.",
+  "Bu müşteri türünde geçerli değil.": "Не действует для этого типа клиента.",
 };
 
 export default sozluk;
