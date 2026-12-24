@@ -119,3 +119,21 @@ export class ReportQueryDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
 }
+
+export const MEMBER_REPORT_SORTS = ['spend', 'visits', 'average', 'earned', 'redeemed', 'lastVisit', 'name'] as const;
+export type MemberReportSort = (typeof MEMBER_REPORT_SORTS)[number];
+
+export class MemberReportQueryDto extends ReportQueryDto {
+  /** all: dönemde alışverişi ya da hareketi olan bütün üyeler; once: dönemde bir kez gelenler. */
+  @IsOptional() @IsIn(['all', 'once']) list?: 'all' | 'once';
+  @IsOptional() @IsIn(MEMBER_REPORT_SORTS) sort?: MemberReportSort;
+  @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
+  /** Ad, telefon ya da kart kodu. */
+  @IsOptional() @IsString() @Length(0, 60) q?: string;
+  @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
+}
+
+export class MemberReportExportDto extends MemberReportQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}

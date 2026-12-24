@@ -142,7 +142,7 @@ export class LoyaltyService {
     @Inject(SMS_SENDER) private readonly sms: SmsSender,
   ) {}
 
-  private async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
+  async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
     const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true, name: true, timezone: true } });
     if (!b) throw new NotFoundException('İşletme bulunamadı.');
     if (!(await coversAnyBranch(tx, access, businessId, perms))) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
@@ -178,7 +178,7 @@ export class LoyaltyService {
           programName: p?.name ?? null,
         };
       });
-      return { items, businesses, smsEnabled: this.sms.enabled };
+      return { items, businesses, smsEnabled: this.sms.enabled, memberReport: true };
     });
   }
 
@@ -671,13 +671,13 @@ export class LoyaltyService {
   // Hareketler ve rapor
   // -------------------------------------------------------------------------
 
-  private async managedBranchIds(tx: Tx, access: Access, businessId: string) {
+  async managedBranchIds(tx: Tx, access: Access, businessId: string) {
     const branches = await tx.branch.findMany({ where: { businessId }, select: { id: true, businessId: true } });
     return branches.filter((b) => access.coversBranch('LOYALTY_MANAGE', b)).map((b) => b.id);
   }
 
   /** Günler işletmenin saatindedir. */
-  private rangeOf(tz: string, from?: string, to?: string) {
+  rangeOf(tz: string, from?: string, to?: string) {
     const toDay = to ?? dayIn(new Date(), tz);
     const fromDay = from ?? new Date(new Date(`${toDay}T00:00:00.000Z`).getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
     if (fromDay > toDay) throw new BadRequestException('Bitiş tarihi başlangıçtan önce olamaz.');
@@ -687,10 +687,11 @@ export class LoyaltyService {
   }
 
   /** Şube kapsamındaki yönetici yalnızca kendi şubelerindeki hareketleri (ve şubesiz düzeltmeleri) görür. */
-  private async txScope(tx: Tx, access: Access, businessId: string, branchId?: string): Promise<Prisma.LoyaltyTransactionWhereInput> {
-    if (this.canManage(access, businessId)) return branchId ? { branchId } : {};
+  async txScope(tx: Tx, access: Access, businessId: string, branchId?: string): Promise<Prisma.LoyaltyTransactionWhereInput> {
+    // Yönetilen şubeler bu işletmenindir: başka işletmenin şubesi de reddedilir.
     const own = await this.managedBranchIds(tx, access, businessId);
     if (branchId && !own.includes(branchId)) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
+    if (this.canManage(access, businessId)) return branchId ? { branchId } : {};
     return { branchId: { in: branchId ? [branchId] : own } };
   }
 

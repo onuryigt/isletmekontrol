@@ -113,7 +113,7 @@ const xlsxCell = (v: Cell): XlsxCell => {
   return v;
 };
 
-function file<T>(sheet: string, columns: CsvColumn<T>[], rows: T[], format: Format, lang: Lang = 'tr'): Buffer | string {
+export function file<T>(sheet: string, columns: CsvColumn<T>[], rows: T[], format: Format, lang: Lang = 'tr'): Buffer | string {
   if (lang !== 'tr') {
     sheet = t(lang, sheet);
     columns = columns.map((c) => ({ ...c, header: t(lang, c.header) }));
