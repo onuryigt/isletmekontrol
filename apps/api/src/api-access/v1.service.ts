@@ -10,6 +10,7 @@
 import { BadRequestException, ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { addDays, zonedInstant } from '../common/clock';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { branchBlocks } from '../modules/branch-policy';
@@ -45,7 +46,27 @@ export function range(q: V1RangeQueryDto) {
   if ((to.getTime() - from.getTime()) / DAY_MS + 1 > V1_MAX_RANGE_DAYS) {
     throw new BadRequestException({ statusCode: 400, code: 'BAD_RANGE', message: tmsg('En çok {gun} günlük aralık istenebilir; daha uzun dönemi parça parça çekin.', { gun: V1_MAX_RANGE_DAYS }) });
   }
-  return { from, to, toExclusive: new Date(to.getTime() + DAY_MS) };
+  return { from, to };
+}
+
+/**
+ * İstenen günlerin her şubenin kendi saatindeki başı ve sonu. Farklı saat
+ * dilimindeki şubeler ayrı koşuldur; süzgeç hep şube kimliğiyle birliktedir.
+ */
+async function localDays<K extends 'startsAt' | 'clockInAt'>(tx: Tx, accountId: string, field: K, q: V1RangeQueryDto, scope: string[] | null) {
+  const rows = await tx.branch.findMany({
+    where: { accountId, ...(scope ? { id: { in: scope } } : {}) },
+    select: { id: true, timezone: true, business: { select: { timezone: true } } },
+  });
+  const zones = new Map<string, string[]>();
+  for (const b of rows) {
+    const tz = b.timezone ?? b.business.timezone;
+    zones.set(tz, [...(zones.get(tz) ?? []), b.id]);
+  }
+  return [...zones].map(([tz, ids]) => ({
+    branchId: { in: ids },
+    [field]: { gte: zonedInstant(q.from, 0, tz), lt: zonedInstant(addDays(q.to, 1), 0, tz) },
+  })) as ({ branchId: { in: string[] } } & Record<K, { gte: Date; lt: Date }>)[];
 }
 
 export function decodeCursor(c?: string): { at: Date | null; id: string } | null {
@@ -197,14 +218,15 @@ export class DataApiService {
   shifts(key: ApiKeyContext, q: V1RangeQueryDto) {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
-    const r = range(q);
+    range(q);
     return this.run(key, [], async (tx) => {
       const scope = await this.branchFilter(tx, key, q.branchId);
       const rows = await tx.shift.findMany({
         where: {
-          startsAt: { gte: r.from, lt: r.toExclusive },
-          ...(scope ? { branchId: { in: scope } } : {}),
-          ...(cursor?.at ? { OR: [{ startsAt: { gt: cursor.at } }, { startsAt: cursor.at, id: { gt: cursor.id } }] } : {}),
+          AND: [
+            { OR: await localDays(tx, key.accountId, 'startsAt', q, scope) },
+            ...(cursor?.at ? [{ OR: [{ startsAt: { gt: cursor.at } }, { startsAt: cursor.at, id: { gt: cursor.id } }] }] : []),
+          ],
         },
         orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
         take: limit + 1,
@@ -218,14 +240,15 @@ export class DataApiService {
   attendance(key: ApiKeyContext, q: V1RangeQueryDto) {
     const limit = q.limit ?? V1_DEFAULT_LIMIT;
     const cursor = decodeCursor(q.cursor);
-    const r = range(q);
+    range(q);
     return this.run(key, [], async (tx) => {
       const scope = await this.branchFilter(tx, key, q.branchId);
       const rows = await tx.attendanceRecord.findMany({
         where: {
-          clockInAt: { gte: r.from, lt: r.toExclusive },
-          ...(scope ? { branchId: { in: scope } } : {}),
-          ...(cursor?.at ? { OR: [{ clockInAt: { gt: cursor.at } }, { clockInAt: cursor.at, id: { gt: cursor.id } }] } : {}),
+          AND: [
+            { OR: await localDays(tx, key.accountId, 'clockInAt', q, scope) },
+            ...(cursor?.at ? [{ OR: [{ clockInAt: { gt: cursor.at } }, { clockInAt: cursor.at, id: { gt: cursor.id } }] }] : []),
+          ],
         },
         orderBy: [{ clockInAt: 'asc' }, { id: 'asc' }],
         take: limit + 1,
@@ -287,7 +310,8 @@ export class DataApiService {
       const scope = await this.branchFilter(tx, key, q.branchId, 'SALES');
       const rows = await tx.sale.findMany({
         where: {
-          soldAt: { gte: r.from, lt: r.toExclusive },
+          // Fişin kayıtlı iş günü: `/v1/sales/summary` ile aynı fişler.
+          businessDate: { gte: r.from, lte: r.to },
           ...(scope ? { branchId: { in: scope } } : {}),
           ...(cursor?.at ? { OR: [{ soldAt: { gt: cursor.at } }, { soldAt: cursor.at, id: { gt: cursor.id } }] } : {}),
         },
