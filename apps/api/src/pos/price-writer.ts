@@ -184,11 +184,13 @@ export class PriceWriter {
     const s = this.state(item);
     const prev = s.prices.find((p) => p.branchId === branchId);
     const before = effectivePrice(s, prev).price;
+    const sold = saleAt(s, branchId);
     if (prev) Object.assign(prev, next);
     else s.prices.push({ branchId, ...next });
     this.restored.set(`${s.id}:${branchId}`, { item: s.id, branch: branchId, ...next, name: a.changedByName });
     const after = effectivePrice(s, next).price;
     if (after !== before) this.note(a, s, branchId, before, after, n);
+    this.menu.add(this.menuActor(a, n), [branchId], s.id, sold, saleAt(s, branchId));
   }
 
   /** menu2: ürünün bir şubedeki satış kanalı fiyatı (`pos_channel_prices`). Fiyat değiştiyse `true`. */

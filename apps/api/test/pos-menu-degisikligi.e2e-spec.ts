@@ -82,6 +82,26 @@ describe('Fiyat ve menü değişikliği bildirimi', () => {
     expect(h.both[0]).toMatchObject({ title: expect.stringContaining('1 ürün'), entity_id: null });
   });
 
+  it('Excel ile değişen şube fiyatı ve satış durumu geri alınınca da şubeye bildirilir', async () => {
+    const x = await item('Salep', 5_000), y = await item('Boza', 4_000);
+    await clean();
+    const load = async (rows: object[]) => (await api(A).post('/pos/menu/price-import').send({ businessId: A.businessId, dryRun: false, rows }).expect(200)).body.batchId;
+    const changes = async () => (await queue()).flatMap((q) => q.changes.map((c: unknown[]) => [q.branch_ids, q.single, ...c.slice(1)]));
+    const id = await load([
+      { row: 2, id: x.id, branches: [{ branchId: kadikoy, price: '65' }] },
+      { row: 3, id: y.id, branches: [{ branchId: kadikoy, available: 'Hayır' }] },
+    ]);
+    const sort = (r: unknown[][]) => r.sort((a, b) => (String(a[2]) < String(b[2]) ? -1 : 1));
+    expect(sort(await changes())).toEqual(sort([[[kadikoy], false, x.id, null, 5_000, 6_500], [[kadikoy], false, y.id, null, 4_000, null]]));
+    await clean();
+    await api(A).post(`/pos/menu/price-batches/${id}/undo`).expect(200);
+    expect(sort(await changes())).toEqual(sort([[[kadikoy], false, x.id, null, 6_500, 5_000], [[kadikoy], false, y.id, null, null, 4_000]]));
+    await run();
+    const g = await got();
+    expect(g.kadi.length).toBeGreaterThan(0);
+    expect(g.merkez).toEqual([]);
+  });
+
   it('tek tek düzenleme birikir: kişi durunca tek özet, geri alınan değişiklik bildirilmez', async () => {
     const a = await item('Latte', 10_000), b = await item('Mocha', 11_000), c = await item('Filtre', 8_000);
     await clean();
