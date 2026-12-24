@@ -286,7 +286,7 @@ export class EAdisyonService {
     const names = EAdisyonService.names(list, 'xml');
     const entries = list.map((a, i) => ({ name: names[i], data: Buffer.from(eAdisyonXml(a), 'utf8') }));
     const body = buildZip([{ name: 'BENIOKU.txt', data: Buffer.from(README, 'utf8') }, ...entries]);
-    return { filename: `e-adisyon-arsiv-${new Date().toISOString().slice(0, 10)}.zip`, body, meta: { count: entries.length, skipped, transmitted: false } };
+    return { filename: `e-adisyon-arsiv-${trParts(new Date()).date}.zip`, body, meta: { count: entries.length, skipped, transmitted: false } };
   }
 
   private static check(ids: string[]) {
@@ -305,7 +305,7 @@ export class EAdisyonService {
     const unique = EAdisyonService.check(ids);
     const { usable, skipped } = await this.db.run(access, (tx) => this.load(tx, access, unique));
     const list = usable.map((s) => EAdisyonService.input(s));
-    const day = new Date().toISOString().slice(0, 10);
+    const day = trParts(new Date()).date;
     const meta = { count: list.length, skipped, transmitted: false, format: 'pdf', mode: list.length === 1 ? 'single' : mode };
     if (list.length === 1) {
       return { filename: EAdisyonService.names(list, 'pdf')[0], mime: PDF_MIME, body: await eAdisyonPdf(list), meta };
@@ -379,7 +379,7 @@ export class EAdisyonService {
       { name: 'Hesap özeti', rows: trialSheet, widths: [14, 34, 16, 16, 16] },
     ]);
     return {
-      filename: `e-adisyon-sap-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      filename: `e-adisyon-sap-${trParts(new Date()).date}.xlsx`,
       mime: XLSX_MIME,
       body,
       meta: { count: entries.length, skipped: skipped + noRevenue, layout: 'SAP', rows: rows.length, sapWarnings: check.warnings.length, format: 'xlsx' },

@@ -12,6 +12,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
+import { localClock } from '../common/clock';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
@@ -125,7 +126,7 @@ export class MobileAppService {
     const closed = () => new NotFoundException({ statusCode: 404, code: 'APP_CLOSED', message: 'Uygulama şu anda açık değil.' });
     if (!account || !['TRIAL', 'ACTIVE'].includes(effectiveAccountState(account).status)) throw closed();
     const { active } = await loadModuleState(tx, accountId);
-    const business = await tx.business.findFirst({ where: { accountId, id: businessId, archivedAt: null }, select: { id: true, name: true } });
+    const business = await tx.business.findFirst({ where: { accountId, id: businessId, archivedAt: null }, select: { id: true, name: true, timezone: true } });
     const program = await tx.loyaltyProgram.findFirst({ where: { accountId, businessId, active: true } });
     if (!business || !program || !active.includes('LOYALTY')) throw closed();
     return { business, program };
@@ -175,8 +176,9 @@ export class MobileAppService {
     if (!member || member.deletedAt || member.archivedAt) throw invalid();
     const { business, program } = await this.open(tx, s.accountId, member.businessId);
     const now = new Date();
-    const today = new Date(now.toISOString().slice(0, 10));
-    if (!session.lastSeenAt || now.getTime() - session.lastSeenAt.getTime() > 3_600_000 || session.lastSeenAt < today) {
+    // Raporun günü işletmenin saatindeki gündür.
+    const today = new Date(localClock(now, business.timezone).day);
+    if (!session.lastSeenAt || now.getTime() - session.lastSeenAt.getTime() > 3_600_000 || localClock(session.lastSeenAt, business.timezone).day < localClock(now, business.timezone).day) {
       await tx.mobileMemberSession.update({ where: { id: session.id }, data: { lastSeenAt: now } });
       // Rapor: günlük etkin üye.
       await tx.mobileActivityDay.createMany({ data: [{ accountId: member.accountId, businessId: member.businessId, memberId: member.id, day: today }], skipDuplicates: true });
@@ -218,14 +220,15 @@ export class MobileAppService {
   async viewed(appToken: string | undefined, id: string) {
     const { accountId, businessId } = joinScope(appToken);
     return this.db.run({ accountId }, async (tx) => {
-      await this.open(tx, accountId, businessId);
+      const { business } = await this.open(tx, accountId, businessId);
+      const today = localClock(new Date(), business.timezone).day;
       // Ham SQL: Prisma'nın güncellemesi updatedAt'i de değiştirir; telefon "görüldü" kaydını o değerle tutar.
       const counted = await tx.$executeRaw`UPDATE mobile_contents SET view_count = view_count + 1
         WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid AND id = ${id}::uuid AND kind IN ('STORY', 'POPUP')`;
       if (counted) {
         // Rapor: günlük görüntülenme.
         await tx.$executeRaw`INSERT INTO mobile_content_view_days (account_id, business_id, content_id, day, views)
-          VALUES (${accountId}::uuid, ${businessId}::uuid, ${id}::uuid, (now() AT TIME ZONE 'UTC')::date, 1)
+          VALUES (${accountId}::uuid, ${businessId}::uuid, ${id}::uuid, ${today}::date, 1)
           ON CONFLICT (account_id, content_id, day) DO UPDATE SET views = mobile_content_view_days.views + 1`;
       }
       return { counted: counted > 0 };
@@ -477,7 +480,7 @@ export class MobileAppService {
   async business(tx: Tx, access: Access, businessId: string) {
     requireLoyalty(access, MANAGE);
     if (!access.coversBusiness('LOYALTY_MANAGE', businessId)) throw new ForbiddenException('Bu işletme yetki alanınızda değil.');
-    const b = await tx.business.findFirst({ where: { id: businessId, archivedAt: null }, select: { id: true, name: true } });
+    const b = await tx.business.findFirst({ where: { id: businessId, archivedAt: null }, select: { id: true, name: true, timezone: true } });
     if (!b) throw new NotFoundException('İşletme bulunamadı.');
     return b;
   }

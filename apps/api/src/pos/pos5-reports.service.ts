@@ -445,6 +445,7 @@ export class PosStaffAccountReportsService {
             overdue: x.overdue,
             overdueAmount: x.overdueAmount,
             lastEntryAt: x.lastEntryAt,
+            lastEntryDay: x.lastEntryAt ? dayIn(x.lastEntryAt, s.tz) : null,
           };
         })
         .filter((r) => !q.overdue || r.overdue)
@@ -557,6 +558,6 @@ export function reportFile(report: StaffAccountReport, data: any, format: 'csv' 
     { header: 'Borç limiti (TL)', value: (r) => (r.allowNegative ? (r.creditLimit === null ? t(lang, 'Limitsiz') : tl(r.creditLimit)) : t(lang, 'Eksiye izin yok')), width: 16 },
     { header: 'Kalan limit (TL)', value: (r) => (r.remainingLimit === null ? t(lang, 'Limitsiz') : tl(r.remainingLimit)), width: 16 },
     { header: 'Vadesi geçmiş (TL)', value: (r) => tl(r.overdueAmount), width: 16 },
-    { header: 'Son hareket', value: (r) => (r.lastEntryAt ? new Date(r.lastEntryAt).toISOString().slice(0, 10) : null), width: 12 },
+    { header: 'Son hareket', value: (r) => r.lastEntryDay ?? null, width: 12 },
   ], data.rows, meta, ['Toplam', '', tl(data.totals.debt + data.totals.credit), '', '', tl(data.totals.overdueAmount), '']);
 }

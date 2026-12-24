@@ -4,7 +4,7 @@
  * ve panel raporları.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { formatHm } from '../common/clock';
+import { formatHm, localClock, zonedInstant } from '../common/clock';
 import { loadHolidayCalendar } from '../settings/holiday-calendar';
 import { overridden, resolveDay, ResolvedDay } from '../settings/holiday-hours';
 import type { WorkingDay } from '../settings/working-hours';
@@ -572,28 +572,30 @@ export class MobileExtrasService {
   reports(access: Access, businessId: string, days = 30, now = new Date()) {
     const span = [7, 30, 90].includes(days) ? days : 30;
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
-      const end = new Date(now.toISOString().slice(0, 10));
+      const { timezone: tz } = await this.app.business(tx, access, businessId);
+      // Günler işletmenin saatindedir; anlar o günlerin başı ve sonuyla süzülür.
+      const instants = (from: Date, to: Date) => ({ gte: zonedInstant(from.toISOString().slice(0, 10), 0, tz), lt: zonedInstant(to.toISOString().slice(0, 10), 0, tz) });
+      const end = new Date(localClock(now, tz).day);
       end.setUTCDate(end.getUTCDate() + 1);
       const since = new Date(end.getTime() - span * DAY);
       const prev = new Date(since.getTime() - span * DAY);
       const period = async (from: Date, to: Date) => {
         const active = (await tx.mobileActivityDay.groupBy({ by: ['memberId'], where: { businessId, day: { gte: from, lt: to } } })).length;
-        const installs = await tx.mobilePushSubscription.count({ where: { businessId, createdAt: { gte: from, lt: to } } });
-        const sent = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', createdAt: { gte: from, lt: to } } });
-        const opened = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', openedAt: { not: null }, createdAt: { gte: from, lt: to } } });
+        const installs = await tx.mobilePushSubscription.count({ where: { businessId, createdAt: instants(from, to) } });
+        const sent = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', createdAt: instants(from, to) } });
+        const opened = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', openedAt: { not: null }, createdAt: instants(from, to) } });
         const views = (await tx.mobileContentViewDay.aggregate({ where: { businessId, day: { gte: from, lt: to } }, _sum: { views: true } }))._sum.views ?? 0;
-        const orders = await tx.mobileOrder.findMany({ where: { businessId, createdAt: { gte: from, lt: to } }, select: { ticketId: true } });
+        const orders = await tx.mobileOrder.findMany({ where: { businessId, createdAt: instants(from, to) }, select: { ticketId: true } });
         const totals = orders.length ? await tx.posTicket.aggregate({ where: { id: { in: orders.map((o) => o.ticketId) } }, _sum: { total: true } }) : null;
-        const redeemed = await tx.mobileGiftRedemption.count({ where: { businessId, status: 'REDEEMED', closedAt: { gte: from, lt: to } } });
-        const rating = await tx.mobileRating.aggregate({ where: { businessId, createdAt: { gte: from, lt: to } }, _avg: { stars: true }, _count: { _all: true } });
+        const redeemed = await tx.mobileGiftRedemption.count({ where: { businessId, status: 'REDEEMED', closedAt: instants(from, to) } });
+        const rating = await tx.mobileRating.aggregate({ where: { businessId, createdAt: instants(from, to) }, _avg: { stars: true }, _count: { _all: true } });
         return { activeMembers: active, installs, notificationsSent: sent, notificationsOpened: opened, openRate: sent ? opened / sent : null, storyViews: views, inAppOrders: orders.length, inAppOrderTotal: totals?._sum.total ?? 0, giftsRedeemed: redeemed, ratingAvg: rating._avg.stars, ratings: rating._count._all };
       };
       const current = await period(since, end);
       const previous = await period(prev, since);
       const activeByDay = await tx.mobileActivityDay.groupBy({ by: ['day'], where: { businessId, day: { gte: since, lt: end } }, _count: { _all: true } });
       const viewsByDay = await tx.mobileContentViewDay.groupBy({ by: ['day'], where: { businessId, day: { gte: since, lt: end } }, _sum: { views: true } });
-      const ordersRaw = await tx.mobileOrder.findMany({ where: { businessId, createdAt: { gte: since, lt: end } }, select: { createdAt: true } });
+      const ordersRaw = await tx.mobileOrder.findMany({ where: { businessId, createdAt: instants(since, end) }, select: { createdAt: true } });
       const daily: { day: string; activeMembers: number; storyViews: number; inAppOrders: number }[] = [];
       for (let t = since.getTime(); t < end.getTime(); t += DAY) {
         const key = new Date(t).toISOString().slice(0, 10);
@@ -601,7 +603,7 @@ export class MobileExtrasService {
           day: key,
           activeMembers: activeByDay.find((a) => a.day.toISOString().slice(0, 10) === key)?._count._all ?? 0,
           storyViews: viewsByDay.find((v) => v.day.toISOString().slice(0, 10) === key)?._sum.views ?? 0,
-          inAppOrders: ordersRaw.filter((o) => o.createdAt.toISOString().slice(0, 10) === key).length,
+          inAppOrders: ordersRaw.filter((o) => localClock(o.createdAt, tz).day === key).length,
         });
       }
       const top = await tx.mobileContentViewDay.groupBy({ by: ['contentId'], where: { businessId, day: { gte: since, lt: end } }, _sum: { views: true }, orderBy: { _sum: { views: 'desc' } }, take: 5 });

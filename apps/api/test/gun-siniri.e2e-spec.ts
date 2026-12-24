@@ -11,6 +11,8 @@ import request from 'supertest';
 import type { Access } from '../src/access/access';
 import { AccessService } from '../src/access/access.service';
 import { PrismaService } from '../src/db/prisma.service';
+import { MobileExtrasService } from '../src/mobile-app/mobile-extras.service';
+import { mobileFigures } from '../src/report-delivery/mobile-digest';
 import { StockSalesService } from '../src/stock/stock-sales.service';
 import type { BackfillDto } from '../src/stock/stock2.dto';
 import { ChequesService } from '../src/treasury/cheques.service';
@@ -51,7 +53,7 @@ describe('gün şubenin saatine göre döner', () => {
     await db.connect();
     A = await signup(app, 'Gece Lokantası');
     await setBusinessModel(A.accountId, 'MULTI_BRANCH');
-    for (const m of ['SALES', 'POS_HUB', 'STOCK', 'FINANCE', 'API_ACCESS', 'PURCHASING', 'TREASURY', 'POS', 'LEAVE']) await api().put(`/modules/${m}`).send({ enabled: true });
+    for (const m of ['SALES', 'POS_HUB', 'STOCK', 'FINANCE', 'API_ACCESS', 'PURCHASING', 'TREASURY', 'POS', 'LOYALTY']) await api().put(`/modules/${m}`).send({ enabled: true });
     newYork = (await api().post('/branches').send({ businessId: A.businessId, name: 'New York' }).expect(201)).body.id;
     await db.query("UPDATE branches SET timezone = 'America/New_York' WHERE id = $1", [newYork]);
     await cutoff(0);
@@ -247,6 +249,18 @@ describe('gün şubenin saatine göre döner', () => {
     const cheque = await insert('cheques', { business_id: A.businessId, branch_id: A.branchId, direction: 'RECEIVED', instrument: 'CHEQUE', status: 'COLLECTED', party_id: party, serial_no: 'G1', amount: 100, issue_date: BEFORE, due_date: BEFORE, created_by_name: 'x', updated_at: utc(NOW) });
     await during(NOW, () => app.get(PrismaService).run(access, (tx) => app.get(ChequesService).undoSettlement(tx, access, cheque, 'yanlış')));
     expect((await db.query('SELECT event_date::text d FROM cheque_events WHERE cheque_id = $1', [cheque])).rows).toEqual([{ d: D }]);
+  });
+
+  it('müşteri uygulaması raporu işletmenin gününü kullanır', async () => {
+    const member = await insert('loyalty_members', { business_id: A.businessId, code: 'GUN1', name: 'Gece Üyesi', consent_at: utc(NOW), created_by_name: 'x', updated_at: utc(NOW) });
+    for (const at of [istAt(1, 1), istAt(0, 1)]) await insert('mobile_ratings', { business_id: A.businessId, branch_id: A.branchId, member_id: member, kind: 'ORDER', ref_id: randomUUID(), stars: 5, created_at: utc(at) });
+    const run = (from: string, to: string) => app.get(PrismaService).run({ accountId: A.accountId }, (tx) => mobileFigures(tx, A.businessId!, new Date(from), new Date(to), 'Europe/Istanbul'));
+    // 01:00'daki puan o gündedir; ertesi gece 01:00'daki değildir.
+    expect((await run(D, AFTER)).ratingAvg).toBe(5);
+    expect((await run(BEFORE, D)).ratingAvg).toBeNull();
+    const report = await during(NOW, () => app.get(MobileExtrasService).reports(access, A.businessId!, 7));
+    expect(report.daily.at(-1)!.day).toBe(D);
+    expect(report.current.ratings).toBe(1);
   });
 
   it('geciken denetim şubenin gününe göre süzülür', async () => {
