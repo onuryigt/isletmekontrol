@@ -6,6 +6,8 @@ import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { changedAfterExport, EXPORTED_KINDS, exportState, keepExportMark } from '../accounting/invoice-exports';
 import { audit } from '../audit/audit';
+import { changeRows, type ChangeRow } from '../audit/changes';
+import { lineChanges } from './invoice-changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
@@ -130,6 +132,10 @@ const EDITABLE: InvoiceStatus[] = ['DRAFT', 'PENDING', 'REJECTED'];
 const money = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 const invoiceLink = (id: string) => `/panel/finans/faturalar?belge=${id}`;
 const partyNameOf = (i: { party: { name: string } | null; counterBranch: { name: string } | null }) => i.party?.name ?? i.counterBranch?.name ?? null;
+/** Belge başlığının işlem kaydında eski ve yeni değeri tutulan öteki alanları. */
+const headerAudit = (r: { isReturn: boolean; description: string | null; paymentMethod: string | null; discount: number; shipping: number; rounding: number }) =>
+  ({ isReturn: r.isReturn, description: r.description, paymentMethod: r.paymentMethod, invoiceDiscount: r.discount, shipping: r.shipping, rounding: r.rounding });
+
 const lineInput = (l: LineRow): LineInput => ({
   quantity: Number(l.quantity),
   unitPrice: Number(l.unitPrice),
@@ -962,7 +968,10 @@ export class InvoicesService {
           updatedByName: actor,
         },
       });
+      let lines: ChangeRow[] = [];
       if (t.calc && dto.lines) {
+        const old = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } });
+        lines = lineChanges(old, dto.lines.map((l, i) => ({ ...l, ...t.calc!.lines[i] })));
         await this.writeLines(tx, access.accountId, row.businessId, id, kind, dto.lines, t.calc);
       } else if (t.calc && headerChanged) {
         // Kalemler aynı, fatura iskontosu değişti: satırlara düşen pay ve KDV yeniden yazılır.
@@ -995,9 +1004,10 @@ export class InvoicesService {
           kind,
           documentNo: h.documentNo,
           branchName: branch.name,
-          before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount, status },
-          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount },
+          before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount, status, ...headerAudit(row), dueDate: row.dueDate ? dayOf(row.dueDate) : null },
+          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount, ...headerAudit({ ...h, ...t.data }), dueDate: h.dueDate ?? null },
           linesRewritten: !!dto.lines,
+          ...changeRows(lines),
           ...(allocated !== undefined ? { allocated } : {}),
         },
       });
