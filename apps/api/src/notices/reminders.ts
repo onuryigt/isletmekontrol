@@ -21,6 +21,8 @@ export interface ReminderPolicyValue {
   lateToleranceMinutes: number;
   notStartedEnabled: boolean;
   notStartedMinutes: number;
+  /** İş günü bitince hiç gelmeyenler; kayıtta boşsa `notStartedEnabled` geçerlidir. */
+  noShowEnabled: boolean;
   lateArrivalEnabled: boolean;
   lateArrivalMinutes: number;
   clockOutEnabled: boolean;
@@ -42,6 +44,7 @@ export const DEFAULT_REMINDER_POLICY: ReminderPolicyValue = {
   lateToleranceMinutes: 5,
   notStartedEnabled: true,
   notStartedMinutes: 15,
+  noShowEnabled: true,
   lateArrivalEnabled: true,
   lateArrivalMinutes: 15,
   clockOutEnabled: true,
@@ -69,9 +72,10 @@ export const REMINDER_LIMITS: Partial<Record<keyof ReminderPolicyValue, [number,
   taskDigestMinute: [0, 1439],
 };
 
-export function reminderPolicyView(row: Partial<ReminderPolicyValue> | null | undefined): ReminderPolicyValue {
+export function reminderPolicyView(row: { [K in keyof ReminderPolicyValue]?: ReminderPolicyValue[K] | null } | null | undefined): ReminderPolicyValue {
   const out = { ...DEFAULT_REMINDER_POLICY } as Record<string, unknown>;
   if (row) for (const k of REMINDER_POLICY_KEYS) if (row[k] !== undefined && row[k] !== null) out[k] = row[k];
+  if (row && (row.noShowEnabled === undefined || row.noShowEnabled === null)) out.noShowEnabled = out.notStartedEnabled;
   return out as unknown as ReminderPolicyValue;
 }
 
@@ -110,11 +114,13 @@ export const NOTICE_KINDS = {
   NOT_STARTED: 'Vardiya başladı, giriş yok',
   NOT_STARTED_MANUAL: 'Giriş yapmayana elle hatırlatma',
   LATE_ARRIVAL: 'Geç giriş',
+  NO_SHOW: 'Mesaiye gelmedi',
   CLOCK_OUT: 'Çıkış unutuldu (çalışana)',
   CLOCK_OUT_TEAM: 'Çıkış unutuldu (yöneticiye)',
   TASK_DUE: 'Görevin son zamanı yaklaşıyor',
   TASK_OVERDUE: 'Görevin süresi geçti',
   TASK_DIGEST: 'Akşam görev özeti',
+  OPEN_TICKET: 'Gün bitti, adisyon açık kaldı',
 } as const;
 export type NoticeKind = keyof typeof NOTICE_KINDS;
 export const NOTICE_KIND_CODES = Object.keys(NOTICE_KINDS) as NoticeKind[];
@@ -191,6 +197,18 @@ export function shiftForRecord<S extends Pick<ShiftLite, 'membershipId' | 'start
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
   return mine[0] ?? null;
 }
+
+/** İş günü bittikten sonra gelmeyenlerin ve açık adisyonların bildirilmesi için beklenen süre (açık kasa bildirimiyle aynı). */
+export const DAY_END_GRACE_MINUTES = 60;
+/** Bu kadar süre geçtiyse artık bildirilmez (sunucu uzun kapalı kaldı ya da ayar yeni açıldı). */
+export const NO_SHOW_WINDOW_HOURS = 24;
+
+/** Vardiyaya gelmeyenin bildirileceği an: iş gününün bitişinden 60 dakika sonra, geceyi aşan vardiyada vardiya bitince. */
+export const noShowAt = (shiftEnd: Date, businessDayEnd: Date) => new Date(Math.max(shiftEnd.getTime(), businessDayEnd.getTime() + DAY_END_GRACE_MINUTES * MIN));
+
+/** Kayıt vardiyanın bir anını kapsıyor mu? Açık kayıt en çok 14 saat sürmüş sayılır. */
+export const cameToShift = (s: Pick<ShiftLite, 'membershipId' | 'startsAt' | 'endsAt'>, r: { membershipId: string; clockInAt: Date; clockOutAt: Date | null }) =>
+  r.membershipId === s.membershipId && r.clockInAt < s.endsAt && (r.clockInAt.getTime() >= s.startsAt.getTime() - 3 * 60 * MIN || (r.clockOutAt?.getTime() ?? r.clockInAt.getTime() + 14 * 60 * MIN) > s.startsAt.getTime());
 
 /** Görevin son zamanından önceki hatırlatma zamanı geldi mi? Pencere açıldıktan sonra açılan görev hatırlatılmaz. */
 export function taskDueSoon(t: { dueAt: Date; createdAt: Date }, now: Date, minutes: number): boolean {

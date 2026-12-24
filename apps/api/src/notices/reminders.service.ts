@@ -29,8 +29,10 @@ import { REVIEW_LATE_HOURS } from '../workforce/task-model';
 import { targetMembers } from '../workforce/task-targets';
 import { activeBranches, coversPerson, expandUnits, visibility, WorkBranch } from '../workforce/workplace';
 import { parseDay } from '../workforce/dates';
-import { localClock } from '../common/clock';
+import { localClock, recordedClock } from '../common/clock';
+import { allBranches, dayEnd } from '../finance/finance-common';
 import {
+  cameToShift,
   digestDay,
   durationText,
   eveningTarget,
@@ -41,6 +43,8 @@ import {
   lateStatus,
   localDayOf,
   minutesSince,
+  noShowAt,
+  NO_SHOW_WINDOW_HOURS,
   NOTICE_KIND_CODES,
   NOTICE_KINDS,
   noticeKey,
@@ -129,6 +133,7 @@ export class RemindersService {
     await this.db.run({ accountId }, async (tx) => {
       const ctx = await this.context(tx);
       await this.shiftReminders(tx, accountId, ctx, now, result);
+      await this.noShows(tx, accountId, ctx, now, result);
       await this.clockOutReminders(tx, accountId, ctx, now, result);
       await this.taskReminders(tx, accountId, ctx, now, result);
       await this.taskDigests(tx, accountId, ctx, now, result);
@@ -376,6 +381,77 @@ export class RemindersService {
           }),
       );
       if (ok) result.LATE_ARRIVAL += 1;
+    }
+  }
+
+  /**
+   * İş günü bitince vardiyasına hiç gelmeyenler: şubenin yöneticisine şube ve
+   * gün başına tek bildirim. "Henüz giriş yapmadı" bildirimi vardiya sürerken
+   * giderdi; bu, sonradan da gelmediğini söyler. Günlükte kişi başına satır
+   * vardır; satırı yazamayan sunucu bildirmez.
+   */
+  private async noShows(tx: Tx, accountId: string, ctx: Awaited<ReturnType<RemindersService['context']>>, now: Date, result: RunResult) {
+    const rows = await tx.shift.findMany({
+      where: { endsAt: { gt: new Date(now.getTime() - 2 * NO_SHOW_WINDOW_HOURS * HOUR), lte: now } },
+      select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true, createdAt: true },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+    });
+    const candidates = rows.filter((s) => s.createdAt < s.endsAt && ctx.people.has(s.membershipId) && ctx.branchById.has(s.branchId) && ctx.policyOf(ctx.branchById.get(s.branchId)!.businessId).noShowEnabled);
+    if (!candidates.length) return;
+    const sites = new Map((await allBranches(tx)).map((b) => [b.id, b]));
+    const due = candidates.flatMap((s) => {
+      const site = sites.get(s.branchId);
+      if (!site) return [];
+      const day = recordedClock(s.startsAt, site.tz, site.shift).day;
+      const at = noShowAt(s.endsAt, dayEnd(site, day));
+      return now >= at && now.getTime() - at.getTime() < NO_SHOW_WINDOW_HOURS * HOUR ? [{ s, day, key: noticeKey('NO_SHOW', s.id, s.startsAt) }] : [];
+    });
+    const fresh = await this.fresh(tx, due.map((d) => d.key));
+    const open = due.filter((d) => fresh.has(d.key));
+    if (!open.length) return;
+    const memberIds = [...new Set(open.map((d) => d.s.membershipId))];
+    const first = Math.min(...open.map((d) => d.s.startsAt.getTime()));
+    const records = await tx.attendanceRecord.findMany({
+      where: { membershipId: { in: memberIds }, clockInAt: { gte: new Date(first - DAY), lt: now } },
+      select: { membershipId: true, clockInAt: true, clockOutAt: true },
+    });
+    const leaves = await this.approvedLeaves(tx, memberIds, new Date(first - DAY), new Date(now.getTime() + DAY));
+    const absent = open.filter(({ s }) => {
+      const day = parseDay(localDayOf(s.startsAt, ctx.branchById.get(s.branchId)!.timezone))!;
+      return !records.some((r) => cameToShift(s, r)) && !leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= day && l.endDate >= day);
+    });
+    if (!absent.length) return;
+    const nameOf = ({ s }: (typeof absent)[number]) => `${ctx.people.get(s.membershipId)!.name} (${shiftSpan(s, ctx.branchById.get(s.branchId)!.timezone)})`;
+    const created = await tx.scheduledNoticeLog.createManyAndReturn({
+      data: absent.map((d) => ({
+        accountId, kind: 'NO_SHOW', dedupeKey: d.key, membershipId: d.s.membershipId, branchId: d.s.branchId, entityType: 'SHIFT', entityId: d.s.id,
+        summary: `${ctx.branchById.get(d.s.branchId)!.name} · ${nameOf(d)}`, createdAt: now,
+      })),
+      skipDuplicates: true,
+      select: { dedupeKey: true },
+    });
+    const mine = new Set(created.map((r) => r.dedupeKey));
+    const groups = new Map<string, typeof absent>();
+    for (const d of absent) if (mine.has(d.key)) groups.set(`${d.s.branchId}:${d.day}`, [...(groups.get(`${d.s.branchId}:${d.day}`) ?? []), d]);
+    if (!groups.size) return;
+    const accesses = await memberAccesses(tx, accountId, true);
+    for (const list of groups.values()) {
+      const branch = ctx.branchById.get(list[0].s.branchId)!;
+      const missing = new Set(list.map((d) => d.s.membershipId));
+      const names = list.slice(0, 10).map(nameOf).join(', ') + (list.length > 10 ? ` +${list.length - 10}` : '');
+      const recipients = await notifyLocalized(this.notifications, tx, accountId, {
+        kind: 'ATTENDANCE_NO_SHOW_TEAM',
+        title: (l) => t(l, 'Mesaiye gelmeyen: {n} kişi', { n: missing.size }),
+        body: (l) => t(l, '{sube} · {gun}: {kisiler}.', { sube: branch.name, gun: list[0].day.split('-').reverse().join('.'), kisiler: names }),
+        link: '/panel/gec-kalanlar',
+        entityType: 'BRANCH',
+        entityId: branch.id,
+        branchId: branch.id,
+        // Tek gelmeyen yöneticinin kendisiyse kendi yokluğu ona bildirilmez.
+        recipients: accesses.filter((a) => a.coversBranch('ATTENDANCE_MANAGE', branch) && !(missing.size === 1 && missing.has(a.membershipId))).map((a) => a.membershipId),
+      });
+      await tx.scheduledNoticeLog.updateMany({ where: { dedupeKey: { in: list.map((d) => d.key) } }, data: { recipients } });
+      result.NO_SHOW += list.length;
     }
   }
 

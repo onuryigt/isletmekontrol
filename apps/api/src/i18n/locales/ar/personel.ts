@@ -893,6 +893,8 @@ const sozluk: Record<string, string> = {
   "Şubelerden biri artık etkin değil; bu talep uygulanamaz.": "أحد الفروع لم يعد نشطًا؛ لا يمكن تطبيق هذا الطلب.",
   "Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.": "أنتم على بعد {mesafe} م تقريبًا من الفرع. لتسجيل الدخول يجب أن تكونوا ضمن {yaricap} م.",
   "şubeler arası": "بين الفروع",
+  "Mesaiye gelmeyen: {n} kişi": "لم يحضروا إلى العمل: {n}",
+  "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
 };
 
 export default sozluk;

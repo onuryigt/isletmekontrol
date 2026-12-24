@@ -1,4 +1,5 @@
 import {
+  cameToShift,
   DEFAULT_REMINDER_POLICY,
   digestDay,
   durationText,
@@ -7,6 +8,7 @@ import {
   hmIn,
   lateStatus,
   minutesSince,
+  noShowAt,
   noticeKey,
   remindable,
   reminderPolicyProblem,
@@ -173,5 +175,38 @@ describe('bildirim kategorileri', () => {
     expect(categoryOf('REMIND_CLOCK_OUT')).toBe('REMINDERS');
     expect(categoryOf('ANNOUNCEMENT')).toBe('ANNOUNCEMENTS');
     expect(categoryOf('ANNOUNCEMENT_REMINDER')).toBe('ANNOUNCEMENTS');
+  });
+
+  it('gün sonu ve vade bildirimleri kapatılabilir kategorilerde', () => {
+    expect(categoryOf('POS_OPEN_TICKETS')).toBe('FINANCE');
+    expect(categoryOf('FINANCE_INVOICE_DUE')).toBe('FINANCE');
+    expect(categoryOf('FINANCE_INVOICE_BATCH_READ')).toBe('FINANCE');
+    expect(categoryOf('ATTENDANCE_NO_SHOW_TEAM')).toBe('ATTENDANCE');
+  });
+});
+
+describe('mesaiye gelmeyen', () => {
+  const dayEnd = ist('2027-03-11T00:00:00');
+  const shift = { membershipId: 'a', startsAt: ist('2027-03-10T09:00:00'), endsAt: ist('2027-03-10T17:00:00') };
+  const came = (from: string, to: string | null, membershipId = 'a') => cameToShift(shift, { membershipId, clockInAt: ist(from), clockOutAt: to ? ist(to) : null });
+
+  it('iş gününün bitişinden 60 dakika sonra, geceyi aşan vardiyada vardiya bitince', () => {
+    expect(noShowAt(shift.endsAt, dayEnd)).toEqual(ist('2027-03-11T01:00:00'));
+    expect(noShowAt(ist('2027-03-11T06:00:00'), dayEnd)).toEqual(ist('2027-03-11T06:00:00'));
+  });
+
+  it('vardiyaya erken, geç ya da önceki kayıtla süren gelmiş sayılır', () => {
+    expect(came('2027-03-10T06:30:00', '2027-03-10T07:00:00')).toBe(true);
+    expect(came('2027-03-10T16:50:00', null)).toBe(true);
+    expect(came('2027-03-10T02:00:00', '2027-03-10T10:00:00')).toBe(true);
+    expect(came('2027-03-10T02:00:00', '2027-03-10T05:00:00')).toBe(false);
+    expect(came('2027-03-10T17:00:00', null)).toBe(false);
+    expect(came('2027-03-10T09:00:00', null, 'b')).toBe(false);
+  });
+
+  it('ayar boşsa "giriş yapılmadı" anahtarını izler', () => {
+    expect(reminderPolicyView({ notStartedEnabled: false, noShowEnabled: null }).noShowEnabled).toBe(false);
+    expect(reminderPolicyView({ notStartedEnabled: false, noShowEnabled: true }).noShowEnabled).toBe(true);
+    expect(reminderPolicyView(null).noShowEnabled).toBe(true);
   });
 });
