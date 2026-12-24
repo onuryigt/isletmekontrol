@@ -6,6 +6,7 @@
  * verilir ve uyarıya yazılır: taslak kesinleşmez, kişi formda düzeltir.
  */
 import type { InvoiceDraft } from '../finance/e-belge/ubl';
+import { applyResolved, type ResolvedLine } from '../finance/line-matches.service';
 import { fmtTl } from './write-tools';
 
 export interface AssistantDraftInput {
@@ -17,6 +18,8 @@ export interface AssistantDraftInput {
   fileName: string;
   /** Bugün, işletmenin saat diliminde (YYYY-AA-GG). */
   today: string;
+  /** Kalemlerin stok kartı eşleşmesi (alışta, Stok modülü açıksa); sıra taslaktaki sıradır. */
+  resolved?: ResolvedLine[] | null;
   /** Yer tutucu belge numarası için zaman damgası. */
   now: Date;
 }
@@ -45,7 +48,7 @@ export function draftToInvoiceBody(i: AssistantDraftInput): AssistantDraftBody {
   const dueDate = d.dueDate && DAY_RE.test(d.dueDate) ? d.dueDate : null;
   const purchase = i.kind === 'PURCHASE';
   if (purchase && !i.partyId) notes.push(d.supplierName ? `Tedarikçi cari kartı bulunamadı (${d.supplierName}); taslakta cariyi seçin.` : 'Tedarikçi okunamadı; taslakta cariyi seçin.');
-  const lines = d.lines.map((l) => ({
+  const base = d.lines.map((l) => ({
     productName: l.productName.trim().slice(0, 160) || 'Kalem',
     quantity: Math.max(0.001, Math.round(l.quantity * 1000) / 1000),
     unit: (l.unit || 'Adet').slice(0, 20),
@@ -54,6 +57,9 @@ export function draftToInvoiceBody(i: AssistantDraftInput): AssistantDraftBody {
     vatIncluded: !!l.vatIncluded,
     discount: Math.max(0, Math.round(l.discount || 0)),
   }));
+  const lines = base.map((l, n) => (i.resolved?.[n] ? applyResolved(l, i.resolved[n]) : l));
+  const unmatched = i.resolved?.filter((r) => !r.match).length ?? 0;
+  if (unmatched) notes.push(`${unmatched} kalem stok kartıyla eşleşmedi; stoğa girmesi için taslakta kart seçin.`);
   const payload: Record<string, unknown> = {
     branchId: i.branchId,
     kind: i.kind,

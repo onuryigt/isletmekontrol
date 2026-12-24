@@ -270,7 +270,7 @@ export class PurchasingInsightsService {
         g.open += 1;
         if (o.expectedDate && iso(o.expectedDate) < (today.get(o.branchId) ?? '')) g.overdue += 1;
       }
-      if (['PARTIAL', 'RECEIVED', 'CLOSED'].includes(st) && !o.matches.length) g.unmatched += 1;
+      if (['PARTIAL', 'RECEIVED', 'CLOSED'].includes(st) && !o.matches.length && !o.invoiceLinks.length) g.unmatched += 1;
       bySupplier.set(o.supplierId, g);
     }
     const seesPrices = branches.some((b) => access.coversBranch('STOCK_VIEW', b) || access.coversBranch('STOCK_MANAGE', b));
@@ -368,7 +368,7 @@ export class PurchasingInsightsService {
         { header: t(lang, 'Tutar (TL, KDV hariç)'), value: (r) => tl(r.totalAmount) },
         { header: t(lang, 'Teslim alınan (TL)'), value: (r) => tl(r.receivedAmount) },
         { header: t(lang, 'Fiyatsız satır'), value: (r) => r.unpricedCount ?? '' },
-        { header: t(lang, 'Fatura'), value: (r) => r.matches.map((m) => m.documentNo).join(', ') },
+        { header: t(lang, 'Fatura'), value: (r) => [...new Set([...r.matches, ...r.invoiceLinks].map((m) => m.documentNo))].join(', ') },
         { header: t(lang, 'Fatura farkı'), value: (r) => (r.matches.some((m) => m.quantityDiff || m.priceDiff) ? t(lang, 'Var') : '') },
         { header: t(lang, 'Oluşturan'), value: (r) => r.createdByName },
         { header: t(lang, 'Onaylayan'), value: (r) => r.approvedByName ?? '' },

@@ -48,6 +48,7 @@ import { OnboardingAiController } from './onboarding/ai.controller';
 import { OnboardingApplyController } from './onboarding/apply.controller';
 import { OnboardingLinkController } from './onboarding/link.controller';
 import { LegacyCustomersController } from './delivery/legacy.controller';
+import { CustomerTypesController } from './delivery/customer-types';
 import { DeliveryAdminController, DeliveryTerminalController } from './delivery/delivery.controller';
 import { OrdersService } from './delivery/orders.service';
 import { DeliveryDrivers } from './delivery/drivers';
@@ -64,7 +65,7 @@ import { PosStockOutAdminService } from './stock-out-admin.service';
 import { PosOfflineController } from './offline.controller';
 import { PosOfflineService } from './offline.service';
 
-export const POS_CONTROLLERS = [PlatformPosHealthController, DeliveryGrantController, PlatformDeliverySettingsController, PlatformAiController, ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, PlatformRolloutController, TerminalRolloutController, ReadinessController, OnboardingAiController, OnboardingApplyController, OnboardingLinkController, LegacyCustomersController, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController, PosOfflineController, PosComplaintsController];
+export const POS_CONTROLLERS = [PlatformPosHealthController, DeliveryGrantController, PlatformDeliverySettingsController, PlatformAiController, ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, PlatformRolloutController, TerminalRolloutController, ReadinessController, OnboardingAiController, OnboardingApplyController, OnboardingLinkController, LegacyCustomersController, CustomerTypesController, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController, PosOfflineController, PosComplaintsController];
 export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, PosCouponCodesService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, MarketplaceClock, QrService, PosReceiptsService, PosDailyLimitsService, PosStockOutAdminService, PosCatalogD1bService, PosOptionRecipesService, PosPanelTicketsService, PosPaymentReportsService, PosOfflineService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
 
 // POS-5: cari hesap, sadakatle ödeme ve personel puanı (satış ekranı, personel telefonu, panel, raporlar).
@@ -149,9 +150,11 @@ import { PosStockOutPanelController } from './stock-out-panel.controller';
 
 // P3 (menü): katalog toplu işlemleri ve panelden günlük satış sınırı.
 import { PosCatalogBulkController } from './catalog-bulk.controller';
+import { PosBranchResetService } from './branch-reset.service';
+import { PosCatalogBulkEditService } from './catalog-bulk-edit.service';
 import { PosCatalogBulkService } from './catalog-bulk.service';
 (POS_CONTROLLERS as unknown[]).push(PosCatalogBulkController);
-(POS_PROVIDERS as unknown[]).push(PosCatalogBulkService);
+(POS_PROVIDERS as unknown[]).push(PosCatalogBulkService, PosCatalogBulkEditService, PosBranchResetService);
 
 // P5 (menü): Excel ile yeni ürün içe aktarma ve tam katalog dışa aktarımı.
 import { PosCatalogImportController } from './catalog-import.controller';
@@ -203,3 +206,8 @@ import { PosMenuInsightsService } from './menu-insights.service';
 import { PosStockOutReopenScheduler } from './stock-out-reopen.scheduler';
 (POS_CONTROLLERS as unknown[]).push(PosMenuInsightsController);
 (POS_PROVIDERS as unknown[]).push(PosMenuInsightsService, PosStockOutReopenScheduler);
+
+// Terazi ürün dosyası (tartılı ürünlerin kod, ad ve kg fiyatı).
+import { PosScaleExportController, PosScaleExportService } from './kitchen/scale-export';
+(POS_CONTROLLERS as unknown[]).push(PosScaleExportController);
+(POS_PROVIDERS as unknown[]).push(PosScaleExportService);

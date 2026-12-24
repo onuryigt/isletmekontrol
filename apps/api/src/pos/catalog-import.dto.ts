@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const cell = (_: unknown, v: unknown) => v !== null && v !== undefined;
 const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
@@ -17,6 +17,9 @@ export class ProductImportRowDto {
   @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 20) unit?: string | null;
   /** Menü açıklaması (ürün formundaki gibi en çok 1000 karakter; uzunu satır hatası). */
   @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 2000) description?: string | null;
+  /** Diğer dillerdeki ürün adı ve açıklaması: { "de": "Tee" }. Bilinmeyen dil ve uzun metin satır hatasıdır. */
+  @IsOptional() @ValidateIf(cell) @IsObject() nameI18n?: Record<string, string> | null;
+  @IsOptional() @ValidateIf(cell) @IsObject() descriptionI18n?: Record<string, string> | null;
   /** "45,50", 45.5 … */
   @IsOptional() price?: string | number | null;
   /** "10", "%10", 10 … */

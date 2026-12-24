@@ -128,6 +128,24 @@ export class MatchDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
 }
 
+export class InvoiceLinkDto {
+  @IsUUID() invoiceLineId!: string;
+  @IsUUID() orderLineId!: string;
+  /** Fatura satırının birimiyle. */
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QTY) quantity!: number;
+}
+
+/** Faturanın sipariş bağlarının tamamı: gönderilmeyen bağ kalkar. */
+export class SaveInvoiceLinksDto {
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => InvoiceLinkDto) links!: InvoiceLinkDto[];
+  /** Fiyat farkının nedeni (fark varsa zorunlu). */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
+  /** Ekranın gösterdiği bağların sürümü; arada değiştiyse 409. */
+  @IsOptional() @IsString() @Length(1, 40) revision?: string;
+  /** 409 `UNLINK_STOCK_WARNING` görüldü. */
+  @IsOptional() @IsBoolean() confirm?: boolean;
+}
+
 export class SettingsDto {
   @IsUUID() businessId!: string;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) approvalLimit?: number | null;

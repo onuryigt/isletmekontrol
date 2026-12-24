@@ -22,6 +22,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import type { Tx } from '../../db/prisma.service';
+import { i18nOf } from '../catalog-extras';
 import { CALL_NUMBER, callNumberClash } from '../call-number';
 import { onCommit } from '../../db/request-context';
 import { billPrinter, paymentDrawerEnabled } from '../printing/terminal-print';
@@ -68,6 +69,7 @@ type StationRow = Prisma.PosStationGetPayload<object>;
 
 type PrintKind = KitchenReceiptData['kind'];
 interface PrintItem {
+  menuItemId?: string | null;
   name: string;
   quantity: number;
   detail: ReceiptDetail[];
@@ -210,8 +212,8 @@ export class PosKitchenService implements OnModuleInit {
     }
     const missing = [...new Set(menuItemIds.filter((x): x is string => !!x && !env.route!.ctx.items.has(x)))];
     if (missing.length) {
-      const rows = await tx.posMenuItem.findMany({ where: { id: { in: missing } }, select: { id: true, menuCategoryId: true, printAsSingleLine: true } });
-      for (const r of rows) env.route.ctx.items.set(r.id, { menuCategoryId: r.menuCategoryId, printAsSingleLine: r.printAsSingleLine });
+      const rows = await tx.posMenuItem.findMany({ where: { id: { in: missing } }, select: { id: true, menuCategoryId: true, printAsSingleLine: true, saleUnit: true, nameI18n: true } });
+      for (const r of rows) env.route.ctx.items.set(r.id, { menuCategoryId: r.menuCategoryId, printAsSingleLine: r.printAsSingleLine, weighed: r.saleUnit === 'KG', names: i18nOf(r.nameI18n) });
     }
     return env.route;
   }
@@ -314,7 +316,7 @@ export class PosKitchenService implements OnModuleInit {
       if (g.held) held += g.units.length;
       else {
         sent += g.units.length;
-        env.prints.push({ kind: 'ORDER', orderId: order.id, stationId: g.stationId, printerIds: g.printerIds, items: g.units.map((u) => ({ name: u.name, quantity: u.quantity, detail: u.detail, note: u.note, course: u.course })) });
+        env.prints.push({ kind: 'ORDER', orderId: order.id, stationId: g.stationId, printerIds: g.printerIds, items: g.units.map((u) => ({ menuItemId: u.menuItemId, name: u.name, quantity: u.quantity, detail: u.detail, note: u.note, course: u.course })) });
       }
       this.touch(env, [order.id], [g.stationId], 'SEND');
     }
@@ -348,7 +350,7 @@ export class PosKitchenService implements OnModuleInit {
   }
 
   private printItem(i: ItemRow, delta: number | null = null): PrintItem {
-    return { name: i.name, quantity: num(i.quantity), detail: (Array.isArray(i.detail) ? i.detail : []) as unknown as ReceiptDetail[], note: i.note, delta, course: i.course };
+    return { menuItemId: i.menuItemId, name: i.name, quantity: num(i.quantity), detail: (Array.isArray(i.detail) ? i.detail : []) as unknown as ReceiptDetail[], note: i.note, delta, course: i.course };
   }
 
   /** Sipariş durumu: bütün kalemler iptal → VOIDED; mutfakta iş kalmadı → DONE; değilse OPEN. */
@@ -969,7 +971,7 @@ export class PosKitchenService implements OnModuleInit {
     if (!env.prints.length) return;
     const channel = this.channel(env);
     const kinds = [...new Set(env.prints.map((b) => b.kind))];
-    const r = await this.routing(env, []);
+    const r = await this.routing(env, env.prints.flatMap((b) => b.items.map((i) => i.menuItemId ?? null)));
     const printerRow = new Map(r.printers.map((p) => [p.id, p]));
     const stationName = new Map(r.stations.map((s) => [s.id, s.name]));
     for (const kind of kinds) {
@@ -1034,7 +1036,10 @@ export class PosKitchenService implements OnModuleInit {
             courseName: course && this.coursesOn(env) ? courseName(course, env.values.courseNames) : null,
             ticketNote: env.ticket.ticketNote,
             reason: bs.find((b) => b.reason)?.reason ?? null,
-            items: items.map((i) => ({ name: i.name, quantity: i.quantity, detail: i.detail, note: i.note ?? null, delta: i.delta ?? null })),
+            items: items.map((i) => {
+              const info = i.menuItemId ? r.ctx.items.get(i.menuItemId) : undefined;
+              return { name: i.name, quantity: i.quantity, detail: i.detail, note: i.note ?? null, delta: i.delta ?? null, course: i.course ?? null, weighed: info?.weighed, names: info?.names };
+            }),
           };
           const receiptKind: ReceiptKind = kind === 'VOID' || kind === 'WASTE' ? 'VOID' : kind === 'MOVE' || kind === 'MERGE' ? 'MOVE' : 'KITCHEN';
           const doc = await this.receipts.document(tx, this.scope(env), receiptKind, data, { columns: printer.columns, stationId });

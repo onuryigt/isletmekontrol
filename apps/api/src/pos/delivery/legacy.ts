@@ -3,10 +3,13 @@ import type { Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
+import { foldTr } from '../../db/tr-search';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 import { normalizeMobile, phoneRefHash } from '../../sales/customer-ref';
 import { addressContact } from './customers';
-import { connectionId, Scope } from './drivers';
+import type { CardScope } from './customer-card';
+import { holdTypes } from './customer-types';
+import { connectionId } from './drivers';
 import type { LegacyPreviewDto } from './legacy.controller';
 import { settings } from './settings';
 
@@ -19,10 +22,11 @@ type Person = { id: string; name: string; kind: string; addresses: Map<string, s
 type Address = { note: string; label: string; location: string; contact: string };
 const fields = (a: Address) => JSON.stringify([a.label, a.note, a.location, a.contact]);
 
-export async function importCustomers(tx: Tx, requestScope: Scope, userId: string, dto: LegacyPreviewDto, token?: string) {
+export async function importCustomers(tx: Tx, requestScope: CardScope, userId: string, dto: LegacyPreviewDto, token?: string) {
   // Normalize before deriving encryption contexts and the customer-edit lock.
   const accountId = requestScope.accountId.toLowerCase();
   const branchId = requestScope.branchId.toLowerCase();
+  const { businessId } = requestScope;
   const scope = { accountId, branchId };
   // A Market pause must serialize with the whole import. Existing branches
   // without a declaration retain access until explicitly restricted.
@@ -65,6 +69,10 @@ export async function importCustomers(tx: Tx, requestScope: Scope, userId: strin
     people.set(person.phoneHash, { ...person, addresses });
   }
 
+  // Dosyadaki tip tanımlı bir türün adıysa o türdür.
+  if (committing) await holdTypes(tx, businessId);
+  const types = await tx.posCustomerType.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true, nameKey: true } });
+  const typeOf = (kind: string) => types.find(t => t.nameKey === foldTr(kind));
   const customers: Prisma.PosCustomerCreateManyInput[] = [];
   const addresses: Prisma.PosAddressCreateManyInput[] = [];
   const issues: { row: number; message: string }[] = [];
@@ -84,12 +92,13 @@ export async function importCustomers(tx: Tx, requestScope: Scope, userId: strin
     const known = !!person;
     if (!person) {
       const id = randomUUID();
-      const kind = r.kind || 'Bireysel';
+      const text = r.kind || 'Bireysel', type = typeOf(text);
+      const kind = type?.name ?? text;
       person = { id, name: r.name, kind, addresses: new Map() };
       people.set(phoneHash, person);
-      customers.push({ accountId, branchId, id, name: r.name, kind, phoneHash,
+      customers.push({ accountId, branchId, id, name: r.name, kind, typeId: type?.id ?? null, phoneHash,
         phoneCipher: sealConnectionSecret(connectionId(scope, id), r.phone) });
-    } else if (compareKey(person.name) !== compareKey(r.name) || (r.kind && compareKey(person.kind) !== compareKey(r.kind))) {
+    } else if (compareKey(person.name) !== compareKey(r.name) || (r.kind && compareKey(person.kind) !== compareKey(typeOf(r.kind)?.name ?? r.kind))) {
       issue('Aynı telefon için farklı ad veya müşteri tipi var.');
       continue;
     }

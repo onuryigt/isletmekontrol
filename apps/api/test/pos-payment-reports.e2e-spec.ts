@@ -90,6 +90,39 @@ describe('POS-5 ödeme raporları', () => {
     await app?.close();
   });
 
+  it('ödemeler PDF: banka süzgeci ve onay kodu; dosya listeyle aynı ödemeleri taşır', async () => {
+    const paid = (await report('payments', { methodId: card.id }).expect(200)).body.rows[0];
+    await db.query(`UPDATE pos_ticket_payments SET bank_name = 'Garanti BBVA', auth_code = 'ONY483' WHERE id = $1`, [paid.id]);
+    try {
+      const byBank = (await report('payments', { bank: 'garanti' }).expect(200)).body;
+      expect(byBank).toMatchObject({ count: 1, rows: [{ id: paid.id, bankName: 'Garanti BBVA', authCode: 'ONY483' }], totals: { SUCCESS: { count: 1, amount: 32_000, tip: 5_000 } } });
+      expect(byBank.options.banks).toEqual(['Garanti BBVA']);
+      expect((await report('payments', { bank: 'Akbank' }).expect(200)).body.count).toBe(0);
+      expect((await report('payments', { q: 'ony483' }).expect(200)).body.rows.map((r: any) => r.id)).toEqual([paid.id]);
+      const binary = (res: any, cb: any) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      };
+      const pdf = await report('payments', { bank: 'garanti', format: 'pdf' }, viewer).buffer(true).parse(binary).expect(200);
+      expect(pdf.headers['content-type']).toContain('application/pdf');
+      expect(pdf.headers['content-disposition']).toMatch(/odemeler-.*\.pdf/);
+      expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+      // Boş sonuç da dosyadır.
+      await report('payments', { bank: 'Akbank', format: 'pdf' }).expect(200);
+      const logs = await db.query("SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'report.exported' AND entity_id = 'pos-payments' ORDER BY created_at", [A.accountId]);
+      expect(logs.rows.map((r) => r.meta).filter((m) => m.format === 'pdf').map((m) => m.count)).toEqual([1, 0]);
+    } finally {
+      await db.query(`UPDATE pos_ticket_payments SET bank_name = NULL, auth_code = NULL WHERE id = $1`, [paid.id]);
+    }
+    // Süzgeç hataları ve yetki PDF'te de aynıdır.
+    await report('payments', { status: 'BOGUS', format: 'pdf' }).expect(400);
+    await report('payments', { format: 'pdf' }, waiter).expect(403);
+    const other = await signup(app, 'Ödeme Yabancı');
+    await api(other, other).put('/modules/POS').send({ enabled: true }).expect(200);
+    await api(other, other).get('/pos-admin/reports/payments').query({ branchId: A.branchId, format: 'pdf' }).expect(404);
+  });
+
   it('ödemeler: durum, silinmiş, kaynak ve yöntem süzgeçleri; terminal adı; sayfalama', async () => {
     const all = (await report('payments').expect(200)).body;
     expect(all.count).toBe(5);

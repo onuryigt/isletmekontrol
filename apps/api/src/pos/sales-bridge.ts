@@ -10,6 +10,7 @@
 import { Prisma, SalePaymentMethod } from '@prisma/client';
 
 import { noticeRecipients } from '../access/notice-access';
+import { enqueueSaleEvents } from '../api-access/webhook-events';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import { lockMappings } from '../pos-hub/resolve';
@@ -89,6 +90,8 @@ export async function writeMirror(
   // POS-4: kalemi kalmamış ama iptal/zayi izi olan adisyonun kaydı silinmez.
   if (!sale.items.length && !sale.removedItems?.length) {
     if (opts.existingSaleId) {
+      // Duyurulmuş satışın kaydı siliniyor (yeniden açılıp başka adisyona birleşti): alıcı onu saymayı bırakmalı.
+      await enqueueSaleEvents(tx, t.accountId, [{ saleId: opts.existingSaleId, event: 'sale.cancelled', before: 'OPEN' }]);
       await runSalesBeforeDelete(tx, t.accountId, [opts.existingSaleId]);
       await tx.sale.deleteMany({ where: { id: opts.existingSaleId } });
     }

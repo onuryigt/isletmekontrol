@@ -172,7 +172,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         receiptNo: true,
         status: true,
         type: true,
-        items: { select: { name: true, productKey: true, quantity: true, treat: true } },
+        items: { select: { name: true, productKey: true, quantity: true, treat: true }, orderBy: { lineNo: 'asc' } },
         removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true, reason: true, note: true, removedByName: true } },
         externalId: true,
         source: { select: { kind: true } },

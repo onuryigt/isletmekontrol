@@ -144,7 +144,7 @@ describe('Tutar hatalı adisyon işareti ve günlük hesap PDF', () => {
     const body = res.body as Buffer;
     expect(body.subarray(0, 5).toString()).toBe('%PDF-');
     expect(body.length).toBeGreaterThan(2_000);
-    await api(A).get('/pos-admin/reports/payments').query({ format: 'pdf' }).expect(400);
+    await api(A).get('/pos-admin/reports/tips').query({ format: 'pdf' }).expect(400);
     await api(A).get('/pos-admin/reports/daily-methods').query({ format: 'doc' }).expect(400);
     const logs = await db.query("SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'report.exported' AND entity_id = 'pos-daily-methods'", [A.accountId]);
     expect(logs.rows.some((r) => r.meta?.format === 'pdf')).toBe(true);

@@ -18,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { REPORT_FORMATS, type ReportFormat } from '../sales/dto';
 import { FREQUENCIES, type Frequency, SECTION_KEYS } from './digest';
 
 export const REPORT_FILE_STATUSES = ['PENDING', 'RUNNING', 'READY', 'FAILED'] as const;
@@ -25,7 +26,7 @@ export const REPORT_FILE_STATUSES = ['PENDING', 'RUNNING', 'READY', 'FAILED'] as
 /** Arka planda hazırlanacak dışa aktarma: rapor, biçim ve rapor sayfasındaki süzgeçler. */
 export class CreateReportFileDto {
   @IsString() @MinLength(1) @MaxLength(60) slug!: string;
-  @IsIn(['csv', 'xlsx']) format!: 'csv' | 'xlsx';
+  @IsIn(REPORT_FORMATS) format!: ReportFormat;
   /** Rapor sayfasının süzgeçleri (adres çubuğundaki değerler). Sunucu raporun kendi kurallarıyla doğrular. */
   @IsOptional() @IsObject() params?: Record<string, string>;
 }
@@ -33,13 +34,13 @@ export class CreateReportFileDto {
 export class ReportFileListQueryDto {
   @IsOptional() @IsString() @MaxLength(60) slug?: string;
   @IsOptional() @IsIn(REPORT_FILE_STATUSES) status?: (typeof REPORT_FILE_STATUSES)[number];
-  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+  @IsOptional() @IsIn(REPORT_FORMATS) format?: ReportFormat;
 }
 
 /** Aboneliğe eklenen süzgeçli rapor. Tarih alanları yok sayılır, dönemi abonelik belirler. */
 export class SubscriptionReportDto {
   @IsString() @Matches(/^[a-z0-9-]{1,60}$/, { message: 'Rapor bulunamadı.' }) slug!: string;
-  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+  @IsOptional() @IsIn(REPORT_FORMATS) format?: ReportFormat;
   @IsOptional() @IsObject() params?: Record<string, string>;
 }
 

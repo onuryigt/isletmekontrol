@@ -93,6 +93,8 @@ export interface JournalEntry {
   branchName: string;
   partyName: string | null;
   partyTaxId: string | null;
+  /** Fişin kaynağı olan fatura, ödeme ya da tahsilat belgesi (ötekilerde yok). */
+  documentId?: string;
   lines: JournalLine[];
 }
 

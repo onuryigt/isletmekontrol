@@ -34,6 +34,7 @@ import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { daysUntil, LotShare, sentLots } from './stock-lots';
 import { findRepeat, refuseReused, rememberRequest, transferKey } from './stock-repeat';
+import { closeNextShipment, nextShipmentIds, nextShipmentOf, openNextShipment } from './stock-request-carry';
 import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferLotOptionsDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
@@ -635,7 +636,18 @@ export class StockTransfersService {
       const differs = counted.some((c) => c.differs);
       const short = counted.some((c) => c.short.gt(0));
       if (short && !dto.shortageAction) throw new BadRequestException('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.');
-      const shortageAction = short ? dto.shortageAction! : null;
+      const next = short && dto.shortageAction === 'NEXT_SHIPMENT';
+      // Sonraki sevkiyatta gelecek eksik de önce kaynağa döner; taslak sevk edilince yeniden çıkar.
+      const shortageAction = short ? (next ? 'RETURN_TO_SOURCE' : dto.shortageAction!) : null;
+      if (next) {
+        const archived = await tx.stockWarehouse.count({ where: { id: { in: [t.sourceWarehouseId, t.targetWarehouseId] }, archivedAt: { not: null } } });
+        if (archived) throw new ConflictException('Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.');
+        await openNextShipment(tx, access, { carriedFromTransferId: id }, {
+          route: { businessId: t.targetBusinessId, branchId: t.targetBranchId, warehouseId: t.targetWarehouseId, supplyBusinessId: t.sourceBusinessId, supplyBranchId: t.sourceBranchId, supplyWarehouseId: t.sourceWarehouseId },
+          documentNo: t.documentNo, tz: tb.tz, actor: name, requestedById: access.userId, requestedByName: name,
+          lines: counted.map((c, i) => ({ productId: t.lines[i].productId, unitId: t.lines[i].unitId, quantity: c.short })).filter((l) => l.quantity.gt(0)),
+        });
+      }
       await lockProducts(tx, t.lines.flatMap((l) => [l.productId, l.targetProductId]));
       // Sağlam gelen miktar hedefe girer (sıfır kalan satır yazılmaz).
       const lotShares = await this.lotSharesOf(tx, t, lines);
@@ -702,7 +714,9 @@ export class StockTransfersService {
       const reason = dto.reason.trim();
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       // Talep satırları ürünlerden önce kilitlenir (sevk de bu sırayı izler).
-      await lockRows(tx, 'stock_product_requests', (await requestsOfTransfer(tx, id)).map((r) => r.id));
+      await lockRows(tx, 'stock_product_requests', [...(await requestsOfTransfer(tx, id)).map((r) => r.id), ...(await nextShipmentIds(tx, { carriedFromTransferId: id }))]);
+      // Teslimde sonraki sevkiyata bırakılan eksik de geri alınır; yola çıktıysa iptal reddedilir.
+      await closeNextShipment(tx, access, { carriedFromTransferId: id }, { strict: true, actor: name, documentNo: t.documentNo });
       const inputs = [...(await this.sourceReversals(tx, t, reason)), ...(await this.receiptReversals(tx, t, reason))];
       await this.ledger.post(tx, actor, inputs, { allowNegative: true });
       if (t.status === 'RECEIVED' && t.targetBusinessId !== t.sourceBusinessId) await this.costs.revertSource(tx, access.accountId, t.targetBusinessId, 'TRANSFER', t.id);
@@ -996,6 +1010,8 @@ export class StockTransfersService {
       })),
       shortageAction: t.shortageAction,
       shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : null,
+      /** Teslimde sonraki sevkiyata bırakılan eksiğin taslağı (sevke hazır ürün talebi). */
+      nextShipment: await nextShipmentOf(tx, { carriedFromTransferId: id }),
       receiveNote: t.receiveNote,
       /** Son kullanmasına ürünün sevk sınırından az kalan partiler (ürünün bugünkü sınırıyla). */
       lotWarnings: t.status === 'CANCELLED' ? [] : await this.lotWarnings(tx, t),
