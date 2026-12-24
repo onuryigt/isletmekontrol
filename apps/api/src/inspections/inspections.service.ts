@@ -888,7 +888,7 @@ export class InspectionsService {
 
   async cancel(access: Access, id: string, dto: { reason: string }) {
     return this.db.run(access, async (tx) => {
-      const insp = await this.load(tx, access, id);
+      const insp = await this.load(tx, access, id, true);
       if (!canManageBranch(access, refOf(insp))) throw new ForbiddenException('Bu denetimi iptal etme yetkiniz yok.');
       if (!OPEN.includes(insp.status as 'PLANNED')) throw new BadRequestException('Yalnızca planlanmış ya da süren denetim iptal edilir.');
       await tx.inspection.update({ where: { id }, data: { status: 'CANCELLED', cancelReason: dto.reason.trim() } });

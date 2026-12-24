@@ -24,9 +24,11 @@ export class InspectionAppealsService {
     private readonly inspections: InspectionsService,
   ) {}
 
-  async create(access: Access, id: string, dto: CreateAppealDto, now = new Date()) {
+  async create(access: Access, id: string, dto: CreateAppealDto) {
     return this.db.run(access, async (tx) => {
       const insp = await this.inspections.load(tx, access, id, true);
+      // Kilitten sonra alınır: itiraz, beklediği tamamlamadan önce görünmesin (ofThisResult).
+      const now = new Date();
       const ref = refOf(insp);
       if (!canAppealAt(access, ref)) throw new ForbiddenException('Bu denetime itiraz etme yetkiniz yok.');
       if (insp.status !== 'COMPLETED' || insp.archivedAt) throw conflict('APPEAL_NOT_COMPLETED', 'Yalnız tamamlanan ve arşivlenmemiş denetime itiraz edilir.');

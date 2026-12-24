@@ -170,6 +170,28 @@ describe('denetim itirazı', () => {
     expect((await ayrinti(mudur, id)).scorePct).toBe(kabulGecti ? 66.7 : 33.3);
   });
 
+  it('tamamlanmayı bekleyen itiraz yeni sonuca yazılır; tamamlanan denetim iptal yarışında silinmez', async () => {
+    const { id } = await denetim();
+    // Tamamlama sürerken gelen itiraz kilitte bekler.
+    await k.db.query('BEGIN');
+    await k.db.query(`UPDATE inspections SET status = 'IN_PROGRESS', completed_at = NULL WHERE id = $1`, [id]);
+    const bekleyen = itiraz(mudur, id).then((r) => r);
+    await new Promise((ok) => setTimeout(ok, 400));
+    await k.db.query(`UPDATE inspections SET status = 'COMPLETED', completed_at = clock_timestamp() AT TIME ZONE 'UTC' WHERE id = $1`, [id]);
+    await k.db.query('COMMIT');
+    expect((await bekleyen).status).toBe(201);
+    expect(await ayrinti(mudur, id)).toMatchObject({ appealStatus: 'PENDING', canAppeal: false });
+
+    await k.db.query(`UPDATE inspections SET status = 'IN_PROGRESS' WHERE id = $1`, [id]);
+    await k.db.query('BEGIN');
+    await k.db.query(`UPDATE inspections SET status = 'COMPLETED' WHERE id = $1`, [id]);
+    const iptal = k.api(k.A).post(`/inspections/${id}/cancel`).send({ reason: 'Gerek kalmadı' }).then((r) => r);
+    await new Promise((ok) => setTimeout(ok, 400));
+    await k.db.query('COMMIT');
+    expect((await iptal).status).toBe(400);
+    expect((await ayrinti(mudur, id)).status).toBe('COMPLETED');
+  });
+
   it('bir soruya 10 fotoğraf eklenir, on birincisi reddedilir; itiraz kaydı hesap dışa aktarımında yer alır', async () => {
     const id = (await k.api(denetci).post('/inspections').send({ branchId: k.A.branchId, formId, start: true }).expect(201)).body.id;
     const a = (await ayrinti(denetci, id)).answers[0].id;
