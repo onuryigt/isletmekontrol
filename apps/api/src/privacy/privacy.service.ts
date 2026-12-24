@@ -47,6 +47,8 @@ import { TaskPhotoStorage } from '../workforce/task-photo-storage';
 import { t } from '../i18n/dictionary';
 
 const DAY = 86_400_000;
+/** Çok satışlı hesabın zincirleme silinmesi varsayılan 5 saniyeyi aşar; sığmazsa hesap hiç silinemez. */
+const PURGE_TIMEOUT_MS = 120_000;
 export const EXPORT_FORMAT_VERSION = 1;
 
 export function deletionGraceDays(env: NodeJS.ProcessEnv = process.env): number {
@@ -691,7 +693,7 @@ export class PrivacyService {
           await tx.membership.deleteMany({});
           await tx.account.delete({ where: { id } });
           return { card: sub?.provider === this.payments.key ? sub.paymentMethodRef : null };
-        });
+        }, { timeoutMs: PURGE_TIMEOUT_MS });
         if (done) {
           purged.push(id);
           // Görev fotoğrafları diskte, hesap klasöründe: klasör bütünüyle silinir.
