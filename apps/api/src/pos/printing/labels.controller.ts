@@ -1,13 +1,13 @@
 /** POS-6: ürün etiketi uçları (panel, POS_MANAGE). Bkz. labels.service.ts. */
 import { Body, Controller, Get, HttpCode, Post, Query, Res } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import type { Response } from 'express';
 
 import { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PDF_MIME } from '../../pdf/pdf';
-import { LABEL_SIZES, type LabelSize } from './labels';
+import { LABEL_ORIENTATIONS, type LabelOrientation, type LabelSize } from './print-settings';
 import { PosLabelsService } from './labels.service';
 
 export class LabelItemDto {
@@ -26,8 +26,10 @@ export class LabelsPdfDto {
   @IsOptional() @IsUUID() businessId?: string;
   /** Şube fiyatı için; verilmezse işletmenin varsayılan fiyatı. */
   @IsOptional() @IsUUID() branchId?: string;
-  /** Verilmezse işletmede son kullanılan ölçü. */
-  @IsOptional() @IsIn([...LABEL_SIZES]) size?: LabelSize;
+  /** 'A4' ya da en x boy, mm ('58x30'; sınırlar serviste). Verilmezse işletmede son kullanılan ölçü. */
+  @IsOptional() @IsString() @MaxLength(10) size?: LabelSize;
+  /** Verilmezse işletmede son kullanılan yön. */
+  @IsOptional() @IsIn([...LABEL_ORIENTATIONS]) orientation?: LabelOrientation;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => LabelItemDto) items!: LabelItemDto[];
   @IsOptional() @ValidateNested() @Type(() => LabelFieldsDto) fields?: LabelFieldsDto;
 }
@@ -64,6 +66,7 @@ export class PosLabelsController {
     res.setHeader('X-Label-Count', String(file.count));
     res.setHeader('X-Page-Count', String(file.pages));
     res.setHeader('X-Label-Size', file.size);
+    res.setHeader('X-Label-Orientation', file.orientation);
     res.send(file.body);
   }
 

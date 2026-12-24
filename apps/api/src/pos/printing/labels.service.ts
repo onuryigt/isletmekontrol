@@ -14,8 +14,8 @@ import { actorName } from '../../stock/stock-common';
 import { effectivePrice } from '../catalog.service';
 import { PosPrintQueueService } from './print-queue.service';
 import { PosReceiptsService } from './receipts.service';
-import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelSize } from './labels';
-import { diffFromDefaults, effectivePrintSettings } from './print-settings';
+import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelOrientation, type LabelSize } from './labels';
+import { diffFromDefaults, effectivePrintSettings, isLabelSize, LABEL_MM } from './print-settings';
 import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -27,8 +27,14 @@ export interface LabelsPdfInput {
   businessId?: string;
   branchId?: string;
   size?: LabelSize;
+  orientation?: LabelOrientation;
   items: { menuItemId: string; copies?: number }[];
   fields?: Partial<LabelFields>;
+}
+
+function checkSize(size: LabelSize | null | undefined) {
+  if (size === undefined || size === null || isLabelSize(size)) return;
+  throw bad('POS_LABEL_SIZE', tmsg('Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.', { en_az: LABEL_MM.min, en_cok: LABEL_MM.max }));
 }
 
 @Injectable()
@@ -37,6 +43,7 @@ export class PosLabelsService {
 
   /** Etiket yazıcısında şubenin etkin etiket şablonu ve katalog fiyatı geçer. */
   print(access: Access, input: LabelsPdfInput & { printerId: string; clientRequestId: string }) {
+    checkSize(input.size);
     return this.db.run(access, async tx => {
       const { businessId, branchId, timezone, currency } = await this.scope(tx, access, input.businessId, input.branchId);
       if (!branchId) throw bad('POS_LABEL_SCOPE', tmsg('Şube seçin.'));
@@ -97,6 +104,7 @@ export class PosLabelsService {
   }
 
   async pdf(access: Access, input: LabelsPdfInput) {
+    checkSize(input.size);
     const prepared = await this.db.run(access, async (tx) => {
       const sc = await this.scope(tx, access, input.businessId, input.branchId);
       const ids = [...new Set(input.items.map((i) => i.menuItemId))];
@@ -108,6 +116,7 @@ export class PosLabelsService {
       const row = await tx.posPrintSettings.findUnique({ where: { businessId: sc.businessId }, select: { settings: true } });
       const values = effectivePrintSettings(row?.settings);
       const size: LabelSize = input.size ?? values.labelSize;
+      const orientation: LabelOrientation = input.orientation ?? values.labelOrientation;
       const labels: LabelItem[] = [];
       for (const it of input.items) {
         const m = byId.get(it.menuItemId)!;
@@ -115,17 +124,17 @@ export class PosLabelsService {
       }
       const by = await actorName(tx, access);
       const history = ids.map(id => ({ accountId: access.accountId, businessId: sc.businessId, branchId: sc.branchId, menuItemId: id, price: byId.get(id)!.price, printedByName: by }));
-      // Son kullanılan ölçü işletmede hatırlanır.
-      if (values.labelSize !== size) {
-        const stored = diffFromDefaults({ ...values, labelSize: size }) as Prisma.InputJsonValue;
+      // Son kullanılan ölçü ve yön işletmede hatırlanır.
+      if (values.labelSize !== size || values.labelOrientation !== orientation) {
+        const stored = diffFromDefaults({ ...values, labelSize: size, labelOrientation: orientation }) as Prisma.InputJsonValue;
         await tx.posPrintSettings.upsert({ where: { businessId: sc.businessId }, create: { accountId: access.accountId, businessId: sc.businessId, settings: stored }, update: { settings: stored } });
       }
-      return { labels, size, history };
+      return { labels, size, orientation, history };
     });
-    const body = await labelsPdf(prepared.labels, prepared.size, { ...DEFAULT_LABEL_FIELDS, ...(input.fields ?? {}) });
+    const body = await labelsPdf(prepared.labels, prepared.size, { ...DEFAULT_LABEL_FIELDS, ...(input.fields ?? {}) }, prepared.orientation);
     // PDF oluşturma hatasında değişen fiyatlar listeden düşmemeli.
     await this.db.run(access, tx => tx.posLabelPrint.createMany({ data: prepared.history }));
-    return { body, size: prepared.size, count: prepared.labels.length, pages: pageCount(prepared.size, prepared.labels.length), filename: `etiketler-${prepared.size.toLowerCase()}.pdf` };
+    return { body, size: prepared.size, orientation: prepared.orientation, count: prepared.labels.length, pages: pageCount(prepared.size, prepared.labels.length), filename: `etiketler-${prepared.size.toLowerCase()}.pdf` };
   }
 
   /** Son basımdan beri fiyatı değişen ürünler ("değişenleri bas"). */
