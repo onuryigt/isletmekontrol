@@ -48,7 +48,7 @@ export class AiInvoiceDraftService {
 
     const fileName = (file.originalname ?? 'belge').slice(0, 120);
     // Okuyucu: yetki, işletme kapsamı, sürücü ve kredi / kendi anahtar burada.
-    const read = (await this.einvoice.readDocument(access, branch.businessId, file)) as { via: 'XML' | 'READER'; draft: InvoiceDraft; party: { id: string; name: string } | null };
+    const read = (await this.einvoice.readDocument(access, branch.businessId, file)) as { via: 'XML' | 'READER' | 'TEXT'; draft: InvoiceDraft; party: { id: string; name: string } | null };
     const kind = q.kind ?? 'PURCHASE';
     const now = this.now();
     const userText = `Bu faturadan ${kind === 'PURCHASE' ? 'alış' : 'satış'} faturası taslağı çıkar.`;

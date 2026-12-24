@@ -741,6 +741,11 @@ const sozluk: Record<string, string> = {
   "Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.": "Um einen Rechnungsentwurf anzulegen, wählen Sie für die Fixkosten eine nicht archivierte Lieferantenkarte.",
   "Yalnızca bekleyen ödemenin faturası açılır.": "Eine Rechnung kann nur für eine ausstehende Zahlung angelegt werden.",
   "Belge {document} cinsinden, işletmenin para birimi {business}. Kuru yazarak aktarın ya da faturayı {business} tutarlarıyla elle girin.": "Das Dokument ist in {document}, die Währung des Betriebs ist {business}. Geben Sie den Wechselkurs an oder erfassen Sie die Rechnung manuell mit Beträgen in {business}.",
+  "{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "{tur}-Dateien können nicht gelesen werden. Laden Sie ein Foto (JPEG, PNG, WebP), PDF, E-Rechnungs-XML, CSV oder reinen Text hoch.",
+  "Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "Der Dateityp wurde nicht erkannt. Laden Sie ein Foto (JPEG, PNG, WebP), PDF, E-Rechnungs-XML, CSV oder reinen Text hoch.",
+  "Dosyada fatura kalemi bulunamadı. Kalemleri ürün, miktar ve birim fiyat sütunlarıyla yazın ya da fotoğraf, PDF veya e-Fatura XML yükleyin.": "In der Datei wurden keine Rechnungspositionen gefunden. Geben Sie die Positionen mit den Spalten Produkt, Menge und Stückpreis an oder laden Sie ein Foto, PDF oder E-Rechnungs-XML hoch.",
+  "Dosyada birden çok fatura numarası var. Her faturayı ayrı dosya olarak yükleyin.": "Die Datei enthält mehrere Rechnungsnummern. Laden Sie jede Rechnung als eigene Datei hoch.",
+  "Metin dosyası en çok 1 MB olabilir.": "Die Textdatei darf höchstens 1 MB groß sein.",
 };
 
 export default sozluk;

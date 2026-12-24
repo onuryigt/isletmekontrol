@@ -36,7 +36,8 @@ import { coversAnyBranch, supplierByName } from '../ledger-common';
 import { CreateInvoiceDto, InvoiceLineDto } from '../ledger.dto';
 import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.service';
 import { PartiesService } from '../parties.service';
-import { EInvoiceService, EINVOICE_READERS } from './einvoice.service';
+import { EInvoiceService, EINVOICE_READERS, textDraft } from './einvoice.service';
+import { decodeText } from './text-invoice';
 import { convertDraft, currencyDiffers, documentRate } from './document-currency';
 import type { InvoiceDraft } from './ubl';
 import { tmsg } from '../../i18n/msg';
@@ -171,7 +172,14 @@ export class InvoiceBatchService {
         return { f, fileName, kind: { mime: 'application/xml', ext: 'xml' } as const, error: null };
       }
       const kind = detectDocument(f.buffer);
-      return { f, fileName, kind, error: kind ? null : 'Yalnızca fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası okunur.' };
+      if (kind) return { f, fileName, kind, error: null };
+      try {
+        // Metin fatura: içerik belgeyle birlikte saklanır; okunamayan dosya baştan nedeniyle ayrılır.
+        textDraft(f.buffer);
+        return { f, fileName, kind: { mime: /\.csv$/i.test(fileName) ? 'text/csv' : 'text/plain', ext: 'text' } as const, error: null };
+      } catch (e) {
+        return { f, fileName, kind: null, error: errorText(e) };
+      }
     });
     const created = await this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, businessId, CONVERTERS);
@@ -197,12 +205,13 @@ export class InvoiceBatchService {
             mimeType: p.kind?.mime ?? (p.f.mimetype ?? 'application/octet-stream').slice(0, 100),
             sizeBytes: p.f.buffer.length,
             fileHash: sha256(p.f.buffer),
-            xml: p.kind?.ext === 'xml' ? p.f.buffer.toString('utf8') : null,
+            // XML ve metin faturanın içeriği (dosya deposuna yazılmaz).
+            xml: p.kind?.ext === 'xml' ? p.f.buffer.toString('utf8') : p.kind?.ext === 'text' ? decodeText(p.f.buffer) : null,
             status: p.error ? 'FAILED' : 'QUEUED',
             error: p.error,
           },
         });
-        const key = p.kind && p.kind.ext !== 'xml' ? FinanceDocumentStorage.keyFor(access.accountId, batch.id, item.id, p.kind.ext) : null;
+        const key = p.kind && p.kind.ext !== 'xml' && p.kind.ext !== 'text' ? FinanceDocumentStorage.keyFor(access.accountId, batch.id, item.id, p.kind.ext) : null;
         if (key) await tx.invoiceReadItem.update({ where: { id: item.id }, data: { storageKey: key } });
         items.push({ id: item.id, key, buffer: p.f.buffer });
       }
@@ -328,7 +337,7 @@ export class InvoiceBatchService {
     try {
       const buffer = item.xml !== null ? Buffer.from(item.xml, 'utf8') : await this.storage.read(item.storageKey as string);
       const out = (await this.einvoice.readDocument(access, item.businessId, { buffer, size: buffer.length, originalname: item.fileName, mimetype: item.mimeType })) as {
-        via: 'XML' | 'READER';
+        via: 'XML' | 'READER' | 'TEXT';
         draft: InvoiceDraft;
       };
       const draft = out.draft;
@@ -524,7 +533,7 @@ export class InvoiceBatchService {
   async file(access: Access, id: string): Promise<{ data: Buffer; mime: string; name: string }> {
     requireAny(access, EINVOICE_READERS);
     const i = await this.db.run(access, (tx) => this.itemRow(tx, access, id, EINVOICE_READERS));
-    if (i.xml !== null) return { data: Buffer.from(i.xml, 'utf8'), mime: 'application/xml', name: i.fileName };
+    if (i.xml !== null) return { data: Buffer.from(i.xml, 'utf8'), mime: i.mimeType.startsWith('text/') ? `${i.mimeType}; charset=utf-8` : 'application/xml', name: i.fileName };
     if (!i.storageKey) throw new NotFoundException('Belgenin dosyası yok.');
     return { data: await this.storage.read(i.storageKey), mime: i.mimeType, name: i.fileName };
   }

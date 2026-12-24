@@ -1,0 +1,43 @@
+# CSV ve düz metin faturadan taslak
+
+Fotoğraf, PDF ve e-Fatura XML kabul eden üç uç artık CSV ve düz metin de alır. Metin sunucuda okunur: dışarı
+gönderilmez, kredi harcamaz ve belge okuyucu bağlı olmasa da çalışır.
+
+| Uç | Dosya alanı | Yetki |
+|---|---|---|
+| `POST /ai/invoice-draft?branchId=&kind=` | `file` | AI_USE ve fatura oluşturma (değişmedi) |
+| `POST /finance/invoice-reader/read?businessId=` | `file` | fatura oluşturma (değişmedi) |
+| `POST /finance/invoice-reader/batches?businessId=` | `files` | fatura oluşturma (değişmedi) |
+
+Yanıttaki `via` artık `XML`, `READER` ya da `TEXT` olabilir. Toplu okumada belge satırının `mimeType` değeri
+`text/csv` ya da `text/plain` olur; dosyası aynı uçtan geri iner. Yetenek bayrağı yoktur: eski sunucu bu dosyaları 400
+ile (toplu okumada `FAILED` satırıyla) reddeder. Dosya seçiciye `.csv,.txt` eklenir.
+
+## Okunan biçim
+
+Tablo: ayırıcı noktalı virgül, sekme, dikey çizgi ya da virgül. Başlık satırında ürün adı ve birim fiyat (ya da satır
+tutarı) sütunu bulunmalı. Tanınan sütunlar Türkçe ve İngilizce adlarıyla ürün, miktar, birim, birim fiyat, KDV dahil
+fiyat, KDV oranı, iskonto tutarı, tutar, barkod, ürün koduna; belge bilgisi fatura no, tarih, vade, tedarikçi, VKN, para
+birimi ve genel toplama karşılık gelir. Belge bilgisi `Fatura No;A1` ya da `Fatura No: A1` satırıyla da yazılabilir.
+
+Serbest metin: her satırda `Domates 5 kg x 40,00 TL KDV %1`.
+
+```
+Fatura No;HAL2027000000005
+Tarih;05.03.2027;Tedarikçi;Hal Sebze Ltd.
+Ürün;Miktar;Birim;Birim Fiyat;KDV %
+Domates;5,5;Kg;40,00;1
+Genel Toplam;222,20
+```
+
+İki türlü okunabilen (`1.250`), eksik olan ya da satır tutarını tutturmayan alanlar `draft.uncertainFields` listesinde
+döner (bkz. okunan-belge-para-birimi-ve-guven.md). Bir dosyada tek fatura bulunur; en çok 1 MB ve 200 kalem.
+
+## Hatalar (400)
+
+| Kod | Ne zaman |
+|---|---|
+| `UNSUPPORTED_DOCUMENT` | Excel, Word, GIF, HEIC, RTF ya da tanınmayan ikili dosya |
+| `NO_INVOICE_IN_TEXT` | Metinde fatura kalemi yok, birden çok fatura numarası var ya da dosya 1 MB'tan büyük |
+
+`message` istek dilinde gelir ve olduğu gibi gösterilir.

@@ -741,6 +741,11 @@ const sozluk: Record<string, string> = {
   "Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.": "To open a draft invoice, select a supplier card that is not archived for the fixed cost.",
   "Yalnızca bekleyen ödemenin faturası açılır.": "An invoice can be opened only for a pending payment.",
   "Belge {document} cinsinden, işletmenin para birimi {business}. Kuru yazarak aktarın ya da faturayı {business} tutarlarıyla elle girin.": "The document is in {document}; the business currency is {business}. Enter the exchange rate to transfer it, or enter the invoice manually with amounts in {business}.",
+  "{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "{tur} files cannot be read. Upload a photo (JPEG, PNG, WebP), PDF, e-invoice XML, CSV or plain text.",
+  "Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "The file type was not recognised. Upload a photo (JPEG, PNG, WebP), PDF, e-invoice XML, CSV or plain text.",
+  "Dosyada fatura kalemi bulunamadı. Kalemleri ürün, miktar ve birim fiyat sütunlarıyla yazın ya da fotoğraf, PDF veya e-Fatura XML yükleyin.": "No invoice lines were found in the file. Write the lines with product, quantity and unit price columns, or upload a photo, PDF or e-invoice XML.",
+  "Dosyada birden çok fatura numarası var. Her faturayı ayrı dosya olarak yükleyin.": "The file contains more than one invoice number. Upload each invoice as a separate file.",
+  "Metin dosyası en çok 1 MB olabilir.": "The text file can be at most 1 MB.",
 };
 
 export default sozluk;

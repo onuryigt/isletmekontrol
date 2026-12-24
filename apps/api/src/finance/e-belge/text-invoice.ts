@@ -1,0 +1,286 @@
+/**
+ * CSV ya da düz metin faturadan taslak. Saf mantık: dışarı bağlanmaz, kredi harcamaz.
+ *
+ * İki yazım okunur:
+ *  - Tablo: başlık satırı (ürün, miktar, birim, birim fiyat, KDV, iskonto, tutar, barkod, kod)
+ *    ve altındaki satırlar; ayırıcı noktalı virgül, sekme, dikey çizgi ya da virgül.
+ *  - Serbest satır: `Domates 5 kg x 40,00 TL KDV %1`.
+ * Belge bilgisi `Fatura No: …` gibi satırlardan ya da tablodaki sütunlardan gelir.
+ *
+ * Okunamayan ya da iki türlü okunabilen değer tahmin edilip gizlenmez: `uncertainFields` ile işaretlenir.
+ */
+import { computeInvoice, normalizeTaxId, taxIdError } from '../ledger';
+import { currencyCode, currencyWarning } from './document-currency';
+import type { InvoiceDraft, InvoiceDraftLine } from './ubl';
+
+export class TextInvoiceError extends Error {}
+
+const MAX_TEXT_BYTES = 1024 * 1024;
+const MAX_ROWS = 5_000;
+const MAX_LINES = 200;
+const MAX_KURUS = 100_000_000_00;
+
+export const NO_LINES = 'Dosyada fatura kalemi bulunamadı. Kalemleri ürün, miktar ve birim fiyat sütunlarıyla yazın ya da fotoğraf, PDF veya e-Fatura XML yükleyin.';
+const MANY_DOCUMENTS = 'Dosyada birden çok fatura numarası var. Her faturayı ayrı dosya olarak yükleyin.';
+const TOO_BIG = 'Metin dosyası en çok 1 MB olabilir.';
+
+/** Metin dosyasıysa içeriği; ikili dosyaysa null. Eski Türkçe Windows kodlaması da okunur. */
+export function decodeText(buf: Buffer): string | null {
+  if (buf.length >= 2 && ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff))) return new TextDecoder(buf[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(buf);
+  let control = 0;
+  for (const b of buf.subarray(0, 4096)) {
+    if (b === 0) return null;
+    if (b < 32 && b !== 9 && b !== 10 && b !== 13 && b !== 12) control += 1;
+  }
+  if (control) return null;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    // Çok baytlı ikili dosyayı metin sanmamak için yalnız harf ağırlıklı içerik kabul edilir.
+    const text = new TextDecoder('windows-1254').decode(buf);
+    const plain = text.match(/[\p{L}\p{N}\s.,;:|%/()"'-]/gu)?.length ?? 0;
+    return plain / text.length > 0.9 ? text : null;
+  }
+}
+
+const SIGNATURES: [string, (b: Buffer) => boolean][] = [
+  ['Excel ya da Word', (b) => b.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 3, 4])) || b.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]))],
+  ['GIF', (b) => b.toString('ascii', 0, 4) === 'GIF8'],
+  ['HEIC', (b) => b.toString('ascii', 4, 8) === 'ftyp'],
+  ['RTF', (b) => b.toString('ascii', 0, 5) === '{\\rtf'],
+];
+/** Okunmayan ama tanınan dosya türünün adı. */
+export const refusedKind = (buf: Buffer): string | null => SIGNATURES.find(([, is]) => is(buf))?.[0] ?? null;
+
+const key = (v: string) =>
+  v
+    .toLocaleLowerCase('tr-TR')
+    .replace(/[ıİ]/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c')
+    .replace(/[^a-z0-9%]+/g, ' ')
+    .trim();
+
+type Column = 'productName' | 'quantity' | 'unit' | 'unitPrice' | 'grossPrice' | 'vatRate' | 'discount' | 'lineTotal' | 'grossTotal' | 'barcode' | 'sellerCode' | 'documentNo' | 'documentDate' | 'dueDate' | 'supplierName' | 'supplierTaxId' | 'currency' | 'expectedTotal';
+const NAMES: Record<Column, string[]> = {
+  productName: ['urun', 'urun adi', 'urun hizmet', 'mal hizmet', 'mal hizmet cinsi', 'malzeme', 'malzeme adi', 'stok adi', 'kalem', 'aciklama', 'ad', 'cinsi', 'product', 'product name', 'item', 'item name', 'name', 'description'],
+  quantity: ['miktar', 'miktari', 'adet', 'adedi', 'quantity', 'qty'],
+  unit: ['birim', 'birimi', 'olcu birimi', 'unit', 'uom'],
+  unitPrice: ['birim fiyat', 'birim fiyati', 'b fiyat', 'fiyat', 'fiyati', 'birim fiyat tl', 'fiyat tl', 'kdv haric birim fiyat', 'kdv haric fiyat', 'unit price', 'price'],
+  grossPrice: ['kdv dahil birim fiyat', 'kdv dahil fiyat', 'birim fiyat kdv dahil', 'fiyat kdv dahil', 'gross price'],
+  vatRate: ['kdv', 'kdv %', '% kdv', 'kdv orani', 'kdv orani %', 'vat', 'vat %', 'vat rate', 'tax rate'],
+  discount: ['iskonto', 'iskonto tutari', 'indirim', 'indirim tutari', 'discount'],
+  lineTotal: ['tutar', 'tutari', 'satir tutari', 'mal hizmet tutari', 'net tutar', 'toplam', 'tutar tl', 'amount', 'line total', 'total'],
+  grossTotal: ['kdv dahil tutar', 'kdv dahil toplam', 'tutar kdv dahil', 'toplam kdv dahil'],
+  barcode: ['barkod', 'barkod no', 'barcode', 'ean', 'gtin'],
+  sellerCode: ['kod', 'urun kodu', 'stok kodu', 'malzeme kodu', 'sku', 'code'],
+  documentNo: ['fatura no', 'fatura numarasi', 'belge no', 'belge numarasi', 'fis no', 'invoice no', 'invoice number'],
+  documentDate: ['fatura tarihi', 'belge tarihi', 'tarih', 'duzenleme tarihi', 'invoice date', 'date'],
+  dueDate: ['vade', 'vade tarihi', 'son odeme tarihi', 'due date'],
+  supplierName: ['tedarikci', 'tedarikci adi', 'satici', 'satici adi', 'firma', 'firma adi', 'unvan', 'unvani', 'gonderen', 'supplier', 'supplier name', 'seller', 'vendor'],
+  supplierTaxId: ['vkn', 'tckn', 'vkn tckn', 'vergi no', 'vergi numarasi', 'vergi kimlik no', 'tax id', 'tax number'],
+  currency: ['para birimi', 'doviz', 'doviz cinsi', 'currency'],
+  expectedTotal: ['genel toplam', 'odenecek tutar', 'odenecek toplam', 'vergiler dahil toplam', 'fatura toplami', 'grand total', 'payable amount'],
+};
+const COLUMN_OF = new Map(Object.entries(NAMES).flatMap(([c, names]) => names.map((n) => [n, c as Column] as const)));
+const HEAD: Column[] = ['documentNo', 'documentDate', 'dueDate', 'supplierName', 'supplierTaxId', 'currency', 'expectedTotal'];
+
+/** Tırnaklı alanları ayıran satır bölücü (tırnak içinde satır sonu desteklenir). */
+function table(text: string, sep: string): string[][] {
+  const rows: string[][] = [[]];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length && rows.length <= MAX_ROWS; i += 1) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else quoted = false;
+    } else if (c === '"' && !cell.trim()) {
+      quoted = true;
+      cell = '';
+    } else if (c === sep || c === '\n') {
+      rows[rows.length - 1].push(cell.trim());
+      cell = '';
+      if (c === '\n') rows.push([]);
+    } else cell += c;
+  }
+  rows[rows.length - 1].push(cell.trim());
+  return rows;
+}
+
+type Decimal = 'COMMA' | 'DOT' | null;
+const NUMBER = /-?\d[\d.,\s]*/;
+
+/** Sayı ve iki türlü okunabildiği için şüpheli mi (`1.250` bin iki yüz elli ya da 1,25). */
+function number(v: string | undefined, style: Decimal): { value: number; doubtful: boolean } | null {
+  const raw = v?.match(NUMBER)?.[0].replace(/\s/g, '').replace(/[.,]$/, '');
+  if (!raw) return null;
+  const comma = raw.lastIndexOf(',');
+  const dot = raw.lastIndexOf('.');
+  let decimal = -1;
+  let doubtful = false;
+  if (comma >= 0 && dot >= 0) decimal = Math.max(comma, dot);
+  else if (comma >= 0 || dot >= 0) {
+    const at = Math.max(comma, dot);
+    const mark = comma >= 0 ? 'COMMA' : 'DOT';
+    const grouped = /^-?\d{1,3}([.,]\d{3})+$/.test(raw);
+    if (!grouped) decimal = at;
+    else if (style === mark) decimal = raw.split(/[.,]/).length === 2 ? at : -1;
+    else doubtful = !style;
+  }
+  const digits = (s: string) => s.replace(/[.,]/g, '');
+  const value = Number(decimal < 0 ? digits(raw) : `${digits(raw.slice(0, decimal))}.${raw.slice(decimal + 1)}`);
+  return Number.isFinite(value) ? { value, doubtful } : null;
+}
+
+/** Dosyanın ondalık yazımı: iki haneli kuruşu olan ilk yazım belirler. */
+function decimalStyle(cells: string[]): Decimal {
+  const comma = cells.some((c) => /\d,\d{1,2}(?!\d)/.test(c));
+  const dot = cells.some((c) => /\d\.\d{1,2}(?![\d.])/.test(c) && !/\d{1,2}\.\d{1,2}\.\d{2,4}/.test(c));
+  return comma ? 'COMMA' : dot ? 'DOT' : null;
+}
+
+function day(v: string | undefined): string | null {
+  const iso = v?.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  const tr = v?.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/);
+  const parts = iso ? [iso[1], iso[2], iso[3]] : tr ? [tr[3], tr[2].padStart(2, '0'), tr[1].padStart(2, '0')] : null;
+  if (!parts) return null;
+  const s = parts.join('-');
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
+}
+
+interface RawLine {
+  cells: Partial<Record<Column, string>>;
+}
+
+const FREE_LINE = /^[-*•\d.)\s]*?(?<name>\p{L}.*?)\s+(?<qty>\d[\d.,]*)\s*(?<unit>\p{L}{1,12}\.?)?\s*[x×*@]\s*(?<price>\d[\d.,]*)\s*(?:TL|TRY|₺)?(?:.*?(?:KDV|VAT)\s*%?\s*(?<vat>\d{1,2}))?/iu;
+
+/** Ayırıcı: başlık satırında en çok bilinen sütunu veren. */
+function findTable(text: string): { rows: string[][]; at: number; columns: (Column | null)[] } | null {
+  let best: { rows: string[][]; at: number; columns: (Column | null)[]; score: number } | null = null;
+  for (const sep of [';', '\t', '|', ',']) {
+    const rows = table(text, sep);
+    for (const [at, row] of rows.slice(0, 50).entries()) {
+      const columns = row.map((c) => COLUMN_OF.get(key(c)) ?? null);
+      const has = (c: Column) => columns.includes(c);
+      if (!has('productName') || !(has('unitPrice') || has('grossPrice') || has('lineTotal') || has('grossTotal'))) continue;
+      const score = new Set(columns.filter(Boolean)).size;
+      if (!best || score > best.score) best = { rows, at, columns, score };
+    }
+  }
+  return best;
+}
+
+export function draftFromText(buf: Buffer): InvoiceDraft {
+  if (buf.length > MAX_TEXT_BYTES) throw new TextInvoiceError(TOO_BIG);
+  const text = decodeText(buf)?.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (!text) throw new TextInvoiceError(NO_LINES);
+
+  const head: Partial<Record<Column, string>> = {};
+  const raw: RawLine[] = [];
+  const found = findTable(text);
+  const readHead = (cells: string[]) => {
+    // `Fatura No: A1`, `Fatura No;A1` ya da `Fatura No;A1;Tarih;01.03.2027`
+    const parts = cells.flatMap((c) => (/:/.test(c) ? [c.slice(0, c.indexOf(':')), c.slice(c.indexOf(':') + 1)] : [c])).map((c) => c.trim()).filter(Boolean);
+    for (let i = 0; i + 1 < parts.length; i += 1) {
+      const column = COLUMN_OF.get(key(parts[i]));
+      if (!column || !HEAD.includes(column) || head[column] !== undefined) continue;
+      head[column] = parts[i + 1];
+      i += 1;
+    }
+  };
+  if (found) {
+    const numbers = new Set<string>();
+    for (const [i, row] of found.rows.entries()) {
+      if (i === found.at) continue;
+      const cells: Partial<Record<Column, string>> = {};
+      if (i > found.at) found.columns.forEach((c, n) => { if (c && row[n] && cells[c] === undefined) cells[c] = row[n]; });
+      const item = cells.productName && !COLUMN_OF.has(key(cells.productName.replace(/:.*$/, ''))) && (cells.quantity ?? cells.unitPrice ?? cells.grossPrice ?? cells.lineTotal ?? cells.grossTotal);
+      if (!item) {
+        readHead(row);
+        continue;
+      }
+      if (cells.documentNo) numbers.add(cells.documentNo);
+      // Belge bilgisi sütunlarda yineleniyorsa ilk satırdan alınır.
+      for (const c of HEAD) if (cells[c] !== undefined) head[c] ??= cells[c];
+      raw.push({ cells });
+    }
+    if (numbers.size > 1) throw new TextInvoiceError(MANY_DOCUMENTS);
+  } else {
+    for (const line of text.split('\n').slice(0, MAX_ROWS)) {
+      const m = line.length <= 500 ? line.trim().match(FREE_LINE)?.groups : undefined;
+      if (m) raw.push({ cells: { productName: m.name, quantity: m.qty, unit: m.unit, unitPrice: m.price, vatRate: m.vat } });
+      else readHead([line]);
+    }
+  }
+
+  const amounts = [...raw.flatMap((r) => [r.cells.quantity, r.cells.unitPrice, r.cells.grossPrice, r.cells.discount, r.cells.lineTotal, r.cells.grossTotal]), head.expectedTotal].filter((c): c is string => !!c);
+  const style = decimalStyle(amounts);
+  const warnings: string[] = [];
+  const uncertain = new Set<string>();
+  const lines: InvoiceDraftLine[] = [];
+  let skipped = 0;
+  for (const { cells } of raw) {
+    const quantity = number(cells.quantity, style) ?? { value: 1, doubtful: true };
+    const vat = number(cells.vatRate, style);
+    const vatRate = vat && vat.value >= 0 && vat.value <= 100 ? Math.round(vat.value) : null;
+    const discount = number(cells.discount, style);
+    const gross = cells.grossPrice !== undefined || (cells.unitPrice === undefined && cells.lineTotal === undefined && cells.grossTotal !== undefined);
+    const price = number(cells.unitPrice ?? cells.grossPrice, style);
+    const total = number(gross ? cells.grossTotal : cells.lineTotal, style);
+    const off = Math.max(0, Math.round((discount?.value ?? 0) * 100));
+    const unitPrice = price ? price.value * 100 : total && quantity.value > 0 ? (total.value * 100 + off) / quantity.value : null;
+    const name = cells.productName!.replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!name || unitPrice === null || unitPrice < 0 || unitPrice > MAX_KURUS || quantity.value <= 0) {
+      skipped += 1;
+      continue;
+    }
+    if (lines.length >= MAX_LINES) continue;
+    const at = `lines.${lines.length}`;
+    if (quantity.doubtful) uncertain.add(`${at}.quantity`);
+    if (price ? price.doubtful : total!.doubtful) uncertain.add(`${at}.unitPrice`);
+    if (discount?.doubtful) uncertain.add(`${at}.discount`);
+    if (!cells.unit) uncertain.add(`${at}.unit`);
+    if (vatRate === null) uncertain.add(`${at}.vatRate`);
+    const line: InvoiceDraftLine = {
+      productName: name,
+      quantity: Math.round(quantity.value * 1000) / 1000,
+      unit: (cells.unit?.trim() || 'Adet').slice(0, 20),
+      unitPrice: Math.round(unitPrice * 100) / 100,
+      vatRate: vatRate ?? 0,
+      vatIncluded: gross,
+      discount: off,
+      barcode: cells.barcode?.slice(0, 64) ?? null,
+      sellerCode: cells.sellerCode?.slice(0, 64) ?? null,
+    };
+    // Miktar × fiyat dosyadaki satır tutarını vermiyorsa iki alandan biri yanlış okunmuştur.
+    if (price && total && Math.abs(Math.round(line.quantity * line.unitPrice) - line.discount - Math.round(total.value * 100)) > 100) for (const f of ['quantity', 'unitPrice']) uncertain.add(`${at}.${f}`);
+    lines.push(line);
+  }
+  if (!lines.length) throw new TextInvoiceError(NO_LINES);
+  if (raw.length - skipped > MAX_LINES) warnings.push(`Belgede ${raw.length} kalem var; ilk ${MAX_LINES} kalem aktarıldı.`);
+  if (skipped) warnings.push(`${skipped} kalem eksik bilgi yüzünden atlandı; belgeyle karşılaştırın.`);
+
+  const documentNo = head.documentNo?.slice(0, 40) ?? null;
+  const documentDate = day(head.documentDate);
+  const supplierName = head.supplierName?.slice(0, 200) ?? null;
+  const supplierTaxId = normalizeTaxId(head.supplierTaxId?.replace(/\D/g, ''))?.slice(0, 11) ?? null;
+  const currency = head.currency ? currencyCode(head.currency) : 'TRY';
+  if (!documentNo) uncertain.add('documentNo');
+  if (!documentDate) uncertain.add('documentDate');
+  if (!supplierName) uncertain.add('supplierName');
+  if (!supplierTaxId || taxIdError(supplierTaxId)) uncertain.add('supplierTaxId');
+  if (!currency) uncertain.add('currency');
+  if (currency && currency !== 'TRY') warnings.push(currencyWarning(currency));
+  const total = number(head.expectedTotal, style);
+  const expectedTotal = total && total.value >= 0 ? Math.round(total.value * 100) : null;
+  const gap = expectedTotal === null ? 0 : expectedTotal - computeInvoice(lines, { discount: 0 }).grandTotal;
+  if (expectedTotal === null || total!.doubtful || Math.abs(gap) > 100) uncertain.add('expectedTotal');
+  if (Math.abs(gap) > 100) warnings.push('Kalemlerden hesaplanan toplam belgedeki ödenecek tutardan farklı; kalemleri kontrol edin.');
+  return {
+    documentNo, documentDate, dueDate: day(head.dueDate), supplierName, supplierTaxId, isReturn: false, lines, expectedTotal,
+    rounding: Math.abs(gap) <= 100 ? gap : 0, discount: 0, warnings, currency, exchangeRate: null, uncertainFields: [...uncertain],
+  };
+}

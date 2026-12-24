@@ -740,6 +740,11 @@ const sozluk: Record<string, string> = {
   "Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.": "لفتح مسودة فاتورة، اختر للتكلفة الثابتة بطاقة مورّد غير مؤرشفة.",
   "Yalnızca bekleyen ödemenin faturası açılır.": "لا تُفتح الفاتورة إلا لدفعة معلّقة.",
   "Belge {document} cinsinden, işletmenin para birimi {business}. Kuru yazarak aktarın ya da faturayı {business} tutarlarıyla elle girin.": "المستند بعملة {document} وعملة المنشأة {business}. أدخل سعر الصرف للنقل أو أدخل الفاتورة يدويًا بمبالغ {business}.",
+  "{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "لا تُقرأ ملفات {tur}. ارفع صورة (JPEG أو PNG أو WebP) أو PDF أو XML للفاتورة الإلكترونية أو CSV أو نصًا عاديًا.",
+  "Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "لم يُتعرَّف على نوع الملف. ارفع صورة (JPEG أو PNG أو WebP) أو PDF أو XML للفاتورة الإلكترونية أو CSV أو نصًا عاديًا.",
+  "Dosyada fatura kalemi bulunamadı. Kalemleri ürün, miktar ve birim fiyat sütunlarıyla yazın ya da fotoğraf, PDF veya e-Fatura XML yükleyin.": "لم يُعثر على بنود فاتورة في الملف. اكتب البنود بأعمدة المنتج والكمية وسعر الوحدة، أو ارفع صورة أو PDF أو XML للفاتورة الإلكترونية.",
+  "Dosyada birden çok fatura numarası var. Her faturayı ayrı dosya olarak yükleyin.": "يحتوي الملف على أكثر من رقم فاتورة. ارفع كل فاتورة في ملف منفصل.",
+  "Metin dosyası en çok 1 MB olabilir.": "يجب ألا يتجاوز الملف النصي 1 ميغابايت.",
 };
 
 export default sozluk;

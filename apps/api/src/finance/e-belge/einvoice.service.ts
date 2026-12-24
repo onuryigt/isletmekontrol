@@ -24,6 +24,7 @@ import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.se
 import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
 import { convertDraft, convertLineAmounts, documentRate } from './document-currency';
+import { decodeText, draftFromText, refusedKind, TextInvoiceError } from './text-invoice';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
 import { t, type Lang } from '../../i18n/dictionary';
 import { tmsg } from '../../i18n/msg';
@@ -35,6 +36,19 @@ const CONVERTERS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[
 /** Ticari faturaya kabul / ret yanıtı vermek ve geri almak: faturayı onaylayan ya da gider yöneten. */
 export const EINVOICE_RESPONDERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
 const DAY_MS = 86_400_000;
+/** Metin ya da CSV fatura; tanınan ama okunmayan türde ve faturaya benzemeyen metinde nedeni söyler. */
+export function textDraft(buf: Buffer): InvoiceDraft {
+  const refused = refusedKind(buf);
+  if (refused) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: tmsg('{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.', { tur: refused }) });
+  if (decodeText(buf) === null) throw new BadRequestException({ statusCode: 400, code: 'UNSUPPORTED_DOCUMENT', message: 'Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.' });
+  try {
+    return draftFromText(buf);
+  } catch (e) {
+    if (e instanceof TextInvoiceError) throw new BadRequestException({ statusCode: 400, code: 'NO_INVOICE_IN_TEXT', message: e.message });
+    throw e;
+  }
+}
+
 /** Gelen belgenin kendi yazdığı kur (öneri olarak döner). */
 const documentRateOf = (xml: string | null): number | null => {
   if (!xml) return null;
@@ -1124,13 +1138,16 @@ export class EInvoiceService {
     await this.db.run(access, (tx) => this.assertBusiness(tx, access, businessId, CONVERTERS));
     const isXml = file.buffer.subarray(0, 200).toString('utf8').trimStart().startsWith('<');
     let draft: InvoiceDraft;
-    let via: 'XML' | 'READER';
+    let via: 'XML' | 'READER' | 'TEXT';
     if (isXml) {
       draft = this.draftOf(this.parseOrThrow(file.buffer).parsed);
       via = 'XML';
+    } else if (!detectDocument(file.buffer)) {
+      // CSV ve metin burada, dışarı gitmeden okunur; kredi harcanmaz.
+      draft = textDraft(file.buffer);
+      via = 'TEXT';
     } else {
-      const kind = detectDocument(file.buffer);
-      if (!kind) throw new BadRequestException('Yalnızca fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası okunur.');
+      const kind = detectDocument(file.buffer)!;
       if (!this.reader.enabled) throw new ConflictException({ statusCode: 409, code: 'READER_DISABLED', message: 'Belge okuyucu bağlı değil. Faturayı elle girebilir ya da e-Fatura XML dosyasını yükleyebilirsiniz.' });
       try {
         draft = await this.reader.read({ fileName: file.originalname ?? `belge.${kind.ext}`, mimeType: kind.mime, bytes: file.buffer, access });

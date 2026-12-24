@@ -740,6 +740,11 @@ const sozluk: Record<string, string> = {
   "Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.": "Чтобы создать черновик счёта, выберите для постоянного расхода карточку поставщика не из архива.",
   "Yalnızca bekleyen ödemenin faturası açılır.": "Счёт создаётся только для ожидающего платежа.",
   "Belge {document} cinsinden, işletmenin para birimi {business}. Kuru yazarak aktarın ya da faturayı {business} tutarlarıyla elle girin.": "Документ в валюте {document}, валюта предприятия — {business}. Укажите курс для переноса или введите счёт вручную с суммами в {business}.",
+  "{tur} dosyası okunmaz. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "Файлы {tur} не читаются. Загрузите фото (JPEG, PNG, WebP), PDF, XML электронного счёта, CSV или обычный текст.",
+  "Dosya türü tanınmadı. Fotoğraf (JPEG, PNG, WebP), PDF, e-Fatura XML, CSV ya da düz metin yükleyin.": "Тип файла не распознан. Загрузите фото (JPEG, PNG, WebP), PDF, XML электронного счёта, CSV или обычный текст.",
+  "Dosyada fatura kalemi bulunamadı. Kalemleri ürün, miktar ve birim fiyat sütunlarıyla yazın ya da fotoğraf, PDF veya e-Fatura XML yükleyin.": "В файле не найдены позиции счёта. Укажите позиции со столбцами товар, количество и цена за единицу или загрузите фото, PDF либо XML электронного счёта.",
+  "Dosyada birden çok fatura numarası var. Her faturayı ayrı dosya olarak yükleyin.": "В файле несколько номеров счетов. Загрузите каждый счёт отдельным файлом.",
+  "Metin dosyası en çok 1 MB olabilir.": "Текстовый файл может быть не больше 1 МБ.",
 };
 
 export default sozluk;
