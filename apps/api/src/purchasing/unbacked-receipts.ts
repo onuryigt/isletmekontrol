@@ -62,6 +62,8 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
       const unitId = order.lines.find((l) => l.id === x.line.orderLineId)?.unitId;
       if (!u || !unitId) continue;
       const base = convertQuantity(x.skipped, u.from, u.to);
+      // Stok biriminde 0'a yuvarlanan miktar hiçbir yoldan stoğa yazılamaz.
+      if (base.isZero()) continue;
       const have = backed.get(x.line.orderLineId) ?? ZERO;
       const covered = have.lt(base) ? have : base;
       backed.set(x.line.orderLineId, have.sub(covered));

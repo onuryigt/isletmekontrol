@@ -145,9 +145,9 @@ export class StockInvoiceEffect {
   /**
    * Fatura siparişten ayrıldı (iptal, silme, bağın ya da eşlemenin kalkması):
    * teslim alınıp faturayla girdiği için atlanmış mal teslim adına yazılır.
+   * Faturanın girişi modül kapalıyken de geri alındığı için modüle bakılmaz.
    */
   async settleOrders(tx: Tx, access: Access, inv: { accountId: string; documentNo: string }, actor: string, orderIds: readonly string[]): Promise<AppliedEffect | null> {
-    if (!orderIds.length || !(await isModuleEnabled(tx, 'STOCK'))) return null;
     const lines = await enterUnbackedReceipts(tx, this.entries, { accountId: inv.accountId, userId: access.userId, name: actor }, orderIds, `mal artık ${inv.documentNo} faturasıyla girmiyor`);
     return lines ? { key: 'STOCK', text: `Siparişle teslim alınmış ${lines} kalem stokta kaldı; teslim adına stoğa yazıldı.`, meta: { receiptLinesEntered: lines } } : null;
   }

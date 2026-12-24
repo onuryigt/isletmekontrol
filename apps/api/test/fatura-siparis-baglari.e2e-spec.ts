@@ -343,6 +343,27 @@ describe('faturanın sipariş bağları', () => {
     expect(await level()).toBe(before + 10);
   });
 
+  it('Stok modülü kapalıyken iptal edilen faturanın da teslim alınmış malı stokta kalır', async () => {
+    const before = await level();
+    const { inv } = await stockedByInvoice(3, 3, 3);
+    await api(A).put('/modules/STOCK').send({ enabled: false }).expect(200);
+    try {
+      await cancelInvoice(inv.id).expect(200);
+    } finally {
+      await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+    }
+    expect(await level()).toBe(before + 3);
+  });
+
+  it('stok biriminde sıfıra inen atlanmış miktar fatura iptalini engellemez', async () => {
+    const o = await order(1, { unitId: g, unitPrice: 1 });
+    const inv = await invoice(line(1));
+    await api(A).post(`/purchasing/orders/${o.id}/matches`).send({ invoiceId: inv.id, note: 'Fark' }).expect(201);
+    await approve(inv.id).expect(200);
+    await receive(o, 0.01).expect(201);
+    await cancelInvoice(inv.id).expect(200);
+  });
+
   it('arşivlenen kartın teslimi fatura iptalini engellemez', async () => {
     const o = await order(2, { productId: tuz });
     const inv = await invoice(line(2, { stockProductId: tuz, productName: 'Tuz' }));
