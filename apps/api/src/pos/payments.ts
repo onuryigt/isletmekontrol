@@ -33,6 +33,8 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { NormalizedSale } from '../sales/normalized';
@@ -739,6 +741,12 @@ async function paymentEdit(env: PayEnv) {
     data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0 }) },
   });
   await finishTotals(env, priceOf(env.t).total);
+  await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
+    action: 'pos.payment_corrected',
+    entityType: 'PosTicket',
+    entityId: env.t.id,
+    meta: { number: env.t.number, branchId: ctx.branchId, paymentId: p.id, amount: p.amount, ...changed({ method: p.name }, { method: method.name }), ...(r.reason ? { reason: r.reason } : {}) },
+  });
   return { paymentId: p.id, amount: p.amount, from, to, ...(r.reason ? { reason: r.reason } : {}), ...(cashLimit ? { cashLimit } : {}) };
 }
 

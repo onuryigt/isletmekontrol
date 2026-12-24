@@ -3,6 +3,7 @@ import { Prisma, type PosCashLimit } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { addDays } from '../common/clock';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { coveredBranch, dayEnd, dayStart, visibleBranches } from '../finance/finance-common';
@@ -58,7 +59,7 @@ export class CashLimitsService {
       } else if (old) await tx.posCashLimit.update({ where: { id: old.id }, data });
       else await tx.posCashLimit.create({ data: { accountId: access.accountId, businessId, branchId, ...data } });
       await audit(tx, access, { action: 'pos.cash_limits_updated', entityType: branchId ? 'Branch' : 'Business', entityId: branchId ?? businessId,
-        meta: { businessId, branchId, singleMode: data.singleMode, singleLimit: data.singleLimit, tillLimit: data.tillLimit } });
+        meta: { businessId, branchId, singleMode: data.singleMode, singleLimit: data.singleLimit, tillLimit: data.tillLimit, ...changed(old, { singleMode: data.singleMode, singleLimit: data.singleLimit, tillLimit: data.tillLimit }) } });
       const ids = branchId ? [branchId] : (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
       if (ids.length) this.events.publish(ids, { type: 'settings' });
       return this.view(tx, access, businessId);

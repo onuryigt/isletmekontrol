@@ -615,6 +615,7 @@ export const AUDIT_ACTIONS = {
   'pos.item_relinked': 'Katalog ürününün reçete / ürün bağı değişti',
   'pos.items_imported': 'Kasadan gelen ürünler kataloğa eklendi',
   'pos.branch_price_set': 'Ürünün şube fiyatı ya da satış durumu değişti',
+  'pos.payment_corrected': 'Adisyondaki ödemenin yöntemi değişti',
   'pos.payment_method_created': 'Satış ekranına ödeme yöntemi eklendi',
   'pos.payment_method_updated': 'Satış ekranı ödeme yöntemi değişti',
   'pos.payment_method_archived': 'Satış ekranı ödeme yöntemi arşivlendi',
