@@ -279,27 +279,26 @@ export function unitIssueOf(line: { quantity: Dec; baseQuantity: Dec; wastePerce
   return off.gt(rounding) && off.gt(expected.mul(DRIFT)) ? 'AMOUNT' : null;
 }
 
+type SuspectLine = { quantity: Dec; base: Dec; waste: Dec; recipe_id: string; recipe: string; kind: string; option: string | null; product_id: string; product: string;
+  f_family: UnitRef['family']; f_ratio: Dec; f_abbr: string; t_family: UnitRef['family']; t_ratio: Dec; t_abbr: string };
+
 /** İşletmenin stoktan düşen reçetelerinde birimi bağdaşmayan satırlar, reçete adıyla sıralı. */
 export async function recipeUnitIssues(tx: Tx, businessId: string): Promise<RecipeUnitIssue[]> {
-  const [lines, units] = await Promise.all([
-    tx.stockRecipeLine.findMany({
-      where: { recipe: { businessId, archivedAt: null, ignored: false } },
-      select: {
-        quantity: true, baseQuantity: true, wastePercent: true, unitId: true,
-        recipe: { select: { id: true, name: true, kind: true } }, option: { select: { name: true } }, product: { select: { id: true, name: true, unitId: true } },
-      },
-      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-    }),
-    tx.stockUnit.findMany({ select: { id: true, abbreviation: true, family: true, ratio: true } }),
-  ]);
-  const unitOf = new Map(units.map((u) => [u.id, u]));
-  const out = lines.flatMap((l): RecipeUnitIssue[] => {
-    const from = unitOf.get(l.unitId)!;
-    const to = unitOf.get(l.product.unitId)!;
-    const reason = unitIssueOf(l, from, to);
+  // Binlerce reçetenin satırı belleğe taşınmasın: açıkça tutan satır sorguda elenir (`unitIssueOf`tan gevşek), kararı `unitIssueOf` verir.
+  const suspects = await tx.$queryRaw<SuspectLine[]>(Prisma.sql`
+    SELECT l.quantity, l.base_quantity AS base, l.waste_percent AS waste, r.id::text AS recipe_id, r.name AS recipe, r.kind::text AS kind, o.name AS option,
+      p.id::text AS product_id, p.name AS product, f.family::text AS f_family, f.ratio AS f_ratio, f.abbreviation AS f_abbr, t.family::text AS t_family, t.ratio AS t_ratio, t.abbreviation AS t_abbr
+    FROM stock_recipes r JOIN stock_recipe_lines l ON l.recipe_id = r.id JOIN stock_products p ON p.id = l.product_id
+      JOIN stock_units f ON f.id = l.unit_id JOIN stock_units t ON t.id = p.unit_id LEFT JOIN stock_recipe_options o ON o.id = l.option_id
+      CROSS JOIN LATERAL (SELECT l.quantity * f.ratio / t.ratio / (1 - l.waste_percent / 100) AS expected) x
+    WHERE r.business_id = ${businessId}::uuid AND r.archived_at IS NULL AND NOT r.ignored
+      AND (f.family <> t.family OR ABS(l.base_quantity - x.expected) > x.expected * ${DRIFT / 3}::numeric)
+    ORDER BY l.sort_order, l.id`);
+  const out = suspects.flatMap((l): RecipeUnitIssue[] => {
+    const reason = unitIssueOf({ quantity: l.quantity, baseQuantity: l.base, wastePercent: l.waste }, { family: l.f_family, ratio: l.f_ratio }, { family: l.t_family, ratio: l.t_ratio });
     return reason ? [{
-      recipeId: l.recipe.id, recipeName: l.recipe.name, recipeKind: l.recipe.kind, optionName: l.option?.name ?? null, productId: l.product.id, productName: l.product.name,
-      quantity: Number(l.quantity), unit: from.abbreviation, stockUnit: to.abbreviation, reason,
+      recipeId: l.recipe_id, recipeName: l.recipe, recipeKind: l.kind, optionName: l.option, productId: l.product_id, productName: l.product,
+      quantity: Number(l.quantity), unit: l.f_abbr, stockUnit: l.t_abbr, reason,
     }] : [];
   });
   return out.sort((a, b) => a.recipeName.localeCompare(b.recipeName, 'tr') || a.recipeId.localeCompare(b.recipeId) || (a.optionName ?? '').localeCompare(b.optionName ?? '', 'tr'));
