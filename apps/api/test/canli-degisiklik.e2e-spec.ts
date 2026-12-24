@@ -118,6 +118,38 @@ describe('canlı değişiklik işaretleri', () => {
     noBell('ayse');
   });
 
+  it('izin reddi nedeniyle isteyene ve öteki onaylayana gider; yeniden açılan öneri kimseye gitmez', async () => {
+    const asked = await api(people.ayse).post('/leaves').send({ type: 'ANNUAL', startDate: day(60), endDate: day(60) }).expect(201);
+    await expectChanged('LEAVES', ['ayse', 'owner'], () => api(people.mgr).post(`/leaves/${asked.body.id}/decide`).send({ decision: 'REJECTED', note: 'Sayım günü' }).expect(201), ['mehmet', 'uzak', 'komsu']);
+    await live.ayse.waitFor('notification');
+    expect(live.ayse.body).not.toContain('Sayım');
+    noBell('owner');
+
+    const monday = day(((8 - new Date().getUTCDay()) % 7 || 7) + 63);
+    const items = [{ membershipId: people.ayse.membershipId, startsAt: `${monday}T07:00:00.000Z`, endsAt: `${monday}T13:00:00.000Z` }];
+    const run = await api(people.mgr).post('/shift-suggestions/apply').send({ branchId: A.branchId, weekStart: monday, target: 'draft', items }).expect(201);
+    await api(people.mgr).post(`/shift-suggestions/${run.body.id}/undo`).expect(200);
+    await sleep(1_200);
+    for (const s of Object.values(live)) s.reset();
+    expect((await api(people.mgr).post(`/shift-suggestions/${run.body.id}/reopen`).expect(200)).body.created).toBe(1);
+    await sleep(QUIET_MS);
+    // Taslak kişiye görünmez: onaylanana kadar işaret de gitmez.
+    for (const [k, s] of Object.entries(live)) expect({ [k]: s.events }).toEqual({ [k]: [] });
+  });
+
+  it('haftalık engel: taslak onayında yazılan kişi işaret alır, dışarıda kalan almaz', async () => {
+    const monday = day(((8 - new Date().getUTCDay()) % 7 || 7) + 70);
+    const at = (hour: number, length: number) => ({ startsAt: `${monday}T${String(hour).padStart(2, '0')}:00:00.000Z`, endsAt: `${monday}T${String(hour + length).padStart(2, '0')}:00:00.000Z` });
+    await api(A).put(`/planning/limits/people/${people.mehmet.membershipId}`).send({ weeklyMaxMinutes: 300 }).expect(200);
+    for (const p of [people.ayse, people.mehmet]) await api(people.mgr).post('/shift-drafts').send({ branchId: A.branchId, membershipId: p.membershipId, ...at(6, 6) }).expect(201);
+    const rules = (weeklyMode: string) => api(A).put('/planning/rules').send({ businessId: A.businessId, minRestHours: 11, restMode: 'WARN', consecutiveMode: 'WARN', weeklyMode }).expect(200);
+    await rules('BLOCK');
+    const approve = () => api(people.mgr).post('/shift-drafts/approve').send({ branchId: A.branchId, from: at(0, 1).startsAt, to: at(22, 1).endsAt }).expect((r) => expect(r.status).toBeLessThan(300));
+    const done = await expectChanged('SHIFTS', ['ayse'], approve, ['mehmet', 'uzak', 'komsu']);
+    expect(done.body).toMatchObject({ approved: 1, skipped: [{ membershipId: people.mehmet.membershipId }] });
+    await rules('WARN');
+  });
+
   it('vardiya talebi ve açık vardiya: geri çekilen ve sonuçlanan, görenlerin listesinden düşer', async () => {
     const shift = (await api(A).post('/shifts').send({ branchId: A.branchId, membershipId: people.ayse.membershipId, ...slot(4, 6), allowWarnings: true }).expect(201)).body.id;
     const change = await expectChanged('SHIFTS', ['mgr', 'owner'], () => api(people.ayse).post('/shift-requests').send({ type: 'CHANGE', shiftId: shift, ...slot(4, 7) }).expect(201));

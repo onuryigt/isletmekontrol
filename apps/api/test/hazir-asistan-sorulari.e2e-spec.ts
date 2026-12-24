@@ -403,6 +403,13 @@ describe('hazır asistan soruları ve veri araçları', () => {
       const r = await panel('/reports/working-hours', TODAY);
       expect(r.rows.map((x: any) => [x.personName, x.activeMinutes])).toEqual([['Ali Yılmaz', 390], ['Ayşe Demir', 180]]);
       expect(a.table.rows.map((x: string[]) => x.slice(0, 3))).toEqual([['Ali Yılmaz', 1, '6 saat 30 dk'], ['Ayşe Demir', 1, '3 saat']]);
+      // Bölüm seçilince rapor bölünür, asistanın toplamı değişmez.
+      const mutfak = (await api().post('/departments').send({ businessId: A.businessId, name: 'Mutfak' }).expect(201)).body.id;
+      const [first] = (await db.query(`SELECT id FROM attendance_records WHERE account_id = $1 AND clock_in_at >= '2026-12-21' ORDER BY clock_in_at LIMIT 1`, [A.accountId])).rows;
+      await db.query('UPDATE attendance_records SET department_id = $2 WHERE id = $1', [first.id, mutfak]);
+      const split = await panel('/reports/working-hours', TODAY);
+      expect(split.departments.map((d: any) => [d.departmentName, d.activeMinutes])).toEqual([['Mutfak', 390], [null, 180]]);
+      expect((await ask('Bu hafta kim kaç saat çalıştı?')).table).toEqual(a.table);
       const own = await ask('Bu hafta kim kaç saat çalıştı?', narrow);
       expect(own.table.rows.map((x: string[]) => x[0])).toEqual(['Ali Yılmaz']);
       expect((await ask('Ali son 7 gün kaç saat çalıştı')).table.rows).toEqual([['Ali Yılmaz', 2, '14 saat 30 dk', expect.any(String), expect.any(String), expect.any(String)]]);
