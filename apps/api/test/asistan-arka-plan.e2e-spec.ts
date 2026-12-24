@@ -17,6 +17,7 @@ import { AiRunsScheduler } from '../src/ai/runs.scheduler';
 import { AiRunsService } from '../src/ai/runs.service';
 import { AiToolsService } from '../src/ai/tools';
 import { PrismaService } from '../src/db/prisma.service';
+import { NotificationsService } from '../src/notifications/notifications.service';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -236,7 +237,7 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
     expect((await row(run.id)).status).toBe('PENDING');
     // Başka bir sunucu rapor okurken yarıda bırakmış.
     await age(run.id, ", status='RUNNING', step='READING', attempts=1");
-    const other = new AiRunsService(app.get(PrismaService), app.get(AccessService), app.get(AiService), app.get(AiToolsService));
+    const other = new AiRunsService(app.get(PrismaService), app.get(AccessService), app.get(AiService), app.get(AiToolsService), app.get(NotificationsService));
     await Promise.all([tick(), other.runAccount(A.accountId)]);
     expect(await settled(run.id)).toMatchObject({ status: 'READY', attempts: 2 });
     expect(calls).toHaveLength(1);
@@ -334,5 +335,81 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
     expect((await api(who).post('/ai/conversations/read').expect(200)).body).toEqual({ updated: 2, unread: 0 });
     expect((await list('?unread=1')).items).toEqual([]);
     await api(await invite('Personel')).get('/ai/unread-count').expect(403);
+  });
+
+  describe('bildirim', () => {
+    const notes = async (conversationId: string) =>
+      (await db.query(`SELECT kind, title, body, link, membership_id, read_at FROM notifications WHERE entity_type='AI_CONVERSATION' AND entity_id=$1 ORDER BY created_at`, [conversationId])).rows;
+    const away = (id: string) => db.query(`UPDATE ai_runs SET watched_at = watched_at - interval '1 minute' WHERE id=$1`, [id]);
+    async function noted(conversationId: string) {
+      for (let i = 0; i < 100 && !(await notes(conversationId)).length; i += 1) await sleep(20);
+      return notes(conversationId);
+    }
+    afterEach(() => (runs().noticeDelayMs = 15_000));
+
+    it('sohbeti kapatan kişi yanıt hazır olunca o sohbete giden tek bildirim alır', async () => {
+      const signal = jest.spyOn(app.get(NotificationsService), 'signal');
+      const g = gate();
+      const run = await start({ text: 'Uzun süren soru' }, mgr);
+      await g.reached;
+      await away(run.id);
+      g.go();
+      await settled(run.id);
+      expect(await noted(run.conversationId)).toMatchObject([
+        { kind: 'AI_REPLY_READY', title: 'Asistan yanıtınız hazır', body: 'Uzun süren soru', membership_id: mgr.membershipId, read_at: null, link: `/panel/yapay-zeka?sekme=asistan&sohbet=${run.conversationId}&hesap=${A.accountId}` },
+      ]);
+      // Kişinin açık öteki ekranı adımda, sonuçta ve bildirimde tazelenir.
+      expect(signal.mock.calls.filter(([topic, to]) => topic === 'ASSISTANT_REPLIES' && to.includes(mgr.membershipId)).length).toBeGreaterThanOrEqual(3);
+      signal.mockRestore();
+      // Zamanlayıcı ve ikinci sunucu yinelemez.
+      runs().noticeDelayMs = 0;
+      await Promise.all([tick(), runs().runAccount(A.accountId, new Date(Date.now() + 60_000))]);
+      expect(await notes(run.conversationId)).toHaveLength(1);
+      const inbox = (await api(mgr).get('/notifications?limit=100').expect(200)).body.items;
+      expect(inbox.filter((n: any) => n.entityId === run.conversationId)).toHaveLength(1);
+      // Sohbet açılınca bildirim de okunur.
+      await api(mgr).get(`/ai/conversations/${run.conversationId}`).expect(200);
+      expect((await notes(run.conversationId))[0].read_at).not.toBeNull();
+    });
+
+    it('yanıt alınamazsa da tek bildirim gider', async () => {
+      const g = gate();
+      const run = await start({ text: 'Alınamayan yanıt' });
+      await g.reached;
+      await away(run.id);
+      answer = () => ({ status: 503, json: null });
+      await db.query(`UPDATE ai_runs SET status='FAILED', step=NULL, error_code='AI_RUN_FAILED', error='x', finished_at=now() - interval '5 minutes' WHERE id=$1`, [run.id]);
+      await Promise.all([tick(), runs().runAccount(A.accountId)]);
+      g.go();
+      expect(await noted(run.conversationId)).toMatchObject([{ kind: 'AI_REPLY_FAILED', title: 'Asistan yanıtı hazırlanamadı' }]);
+      for (let i = 0; i < 200 && (await wallet()).held; i += 1) await sleep(25);
+      // Geç dönen yanıt kapanmış işe yazılmaz, kredi düşmez.
+      expect((await db.query('SELECT count(*)::int AS n FROM ai_messages WHERE conversation_id=$1', [run.conversationId])).rows[0].n).toBe(1);
+      expect(await notes(run.conversationId)).toHaveLength(1);
+    });
+
+    it('yanıtı ekranda gören kişiye bildirim gitmez; bekleyip görmeden ayrılana gider', async () => {
+      runs().noticeDelayMs = 400;
+      const seen = await start({ text: 'Ekranda beklenen' });
+      const left = await start({ text: 'Görmeden ayrılan' });
+      await Promise.all([settled(seen.id), settled(left.id)]);
+      await api().post(`/ai/conversations/${seen.conversationId}/read`).expect(200);
+      expect(await notes(left.conversationId)).toEqual([]);
+      expect(await noted(left.conversationId)).toHaveLength(1);
+      expect(await notes(seen.conversationId)).toEqual([]);
+    });
+
+    it('türü kapatan kişiye bildirim gitmez; seçenek asistanı kullananda görünür', async () => {
+      const prefs = (await api(mgr).get('/notifications/preferences').expect(200)).body.categories;
+      expect(prefs.find((c: any) => c.code === 'ASSISTANT_REPLIES')).toMatchObject({ label: 'Asistan yanıtları' });
+      await api(mgr).put('/notifications/preferences').send({ categories: [{ code: 'ASSISTANT_REPLIES', inApp: false, push: false }] }).expect(200);
+      const run = await start({ text: 'Sessiz soru' }, mgr);
+      await settled(run.id);
+      await db.query(`UPDATE ai_runs SET finished_at = finished_at - interval '5 minutes' WHERE id=$1`, [run.id]);
+      await tick();
+      expect((await row(run.id)).notice_pending).toBe(false);
+      expect(await notes(run.conversationId)).toEqual([]);
+      expect((await api(mgr).get('/ai/unread-count').expect(200)).body.unread).toBeGreaterThan(0);
+    });
   });
 });

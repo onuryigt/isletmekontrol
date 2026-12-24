@@ -6688,6 +6688,10 @@ model AiRun {
   error          String?
   credits        Int       @default(0)
   attempts       Int       @default(0)
+  /// Sonuç henüz ne görüldü ne bildirildi.
+  noticePending  Boolean   @default(false) @map("notice_pending")
+  /// Durumu en son ne zaman bekleyen ekran sordu.
+  watchedAt      DateTime  @default(now()) @map("watched_at")
   heartbeatAt    DateTime  @default(now()) @map("heartbeat_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   startedAt      DateTime? @map("started_at")

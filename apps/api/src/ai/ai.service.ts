@@ -529,6 +529,13 @@ export class AiService {
   /** Sohbeti (verilmezse kişinin bütün sohbetlerini) okundu sayar. Dönen: okunmamış yanıtı olan sohbet sayısı. */
   private async seen(tx: Tx, access: Access, id?: string): Promise<number> {
     const { count } = await tx.aiConversation.updateMany({ where: { membershipId: access.membershipId, unreadCount: { gt: 0 }, ...(id ? { id } : {}) }, data: { unreadCount: 0 } });
+    // Görülen sonuç için bildirim gitmez; gitmiş bildirim de okunmuş sayılır.
+    await tx.aiRun.updateMany({ where: { membershipId: access.membershipId, noticePending: true, finishedAt: { not: null }, ...(id ? { conversationId: id } : {}) }, data: { noticePending: false } });
+    const notes = await tx.notification.updateMany({
+      where: { membershipId: access.membershipId, readAt: null, entityType: 'AI_CONVERSATION', ...(id ? { entityId: id } : {}) },
+      data: { readAt: new Date() },
+    });
+    if (count || notes.count) this.notifications.signal('ASSISTANT_REPLIES', [access.membershipId], { inbox: notes.count > 0 });
     return count;
   }
 

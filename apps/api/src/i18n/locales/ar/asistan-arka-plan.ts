@@ -9,5 +9,9 @@ const dict: Record<string, string> = {
   "Bu istek kimliği başka bir soru için kullanıldı. Soruyu yeniden gönderin.": "استُخدم معرّف الطلب هذا لسؤال آخر. أرسلوا السؤال من جديد.",
   "Bu sohbette bir yanıt hazırlanıyor. Bitince yeni soru sorabilirsiniz.": "يجري إعداد إجابة في هذه المحادثة. يمكنكم طرح سؤال جديد عند اكتمالها.",
   "Aynı anda en çok üç yanıt hazırlanır. Biri bitince yeniden deneyin.": "يمكن إعداد ثلاث إجابات كحد أقصى في الوقت نفسه. حاولوا مجددًا عند اكتمال إحداها.",
+  "Asistan yanıtları": "إجابات المساعد",
+  "Sorunuzun yanıtı siz sohbetten ayrıldıktan sonra hazır olduğunda ya da hazırlanamadığında.": "عندما تجهز إجابة سؤالكم، أو يتعذّر إعدادها، بعد مغادرتكم المحادثة.",
+  "Asistan yanıtınız hazır": "إجابة المساعد جاهزة",
+  "Asistan yanıtı hazırlanamadı": "تعذّر إعداد إجابة المساعد",
 };
 export default dict;

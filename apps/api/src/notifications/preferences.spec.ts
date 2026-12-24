@@ -7,6 +7,8 @@ describe('bildirim tercihleri', () => {
     expect(categoryOf('TASK_ASSIGNED')).toBe('TASKS');
     expect(categoryOf('LEAVE_APPROVED')).toBe('LEAVES');
     expect(categoryOf('INVITATION_ACCEPTED')).toBe('ACCOUNT');
+    expect(categoryOf('AI_REPLY_READY')).toBe('ASSISTANT_REPLIES');
+    expect(categoryOf('AI_CREDITS_LOW')).toBe('AI');
     expect(categoryOf('POS_COMPLAINT_ESCALATED')).toBe('COMPLAINTS');
   });
 

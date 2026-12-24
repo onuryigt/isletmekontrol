@@ -9,6 +9,7 @@
  *  - Sağlayıcıya gidildiği önceden yazılır: yarıda kalan iş sağlayıcıya ikinci
  *    kez sorulmaz, kredisi geri bırakılarak başarısız biter.
  *  - Yanıt, soranın o anki yetkisiyle hazırlanır.
+ *  - Sonuç, sohbeti kapatan kişiye bir kez bildirilir; ekranda görülmüşse bildirilmez.
  *  - Eklenen belgenin metni saklanmaz; sunucu yeniden başlarsa belge yeniden istenir.
  */
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, OnApplicationShutdown } from '@nestjs/common';
@@ -18,8 +19,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { onCommit, requestMetaStorage } from '../db/request-context';
+import { currentRequestMeta, onCommit, requestMetaStorage } from '../db/request-context';
+import { t } from '../i18n/dictionary';
 import { prepareLanguage } from '../i18n/language';
+import { NotificationsService } from '../notifications/notifications.service';
 import { releaseCall, walletLock } from './ai-ledger';
 import type { AskDto, RetryRunDto, StartRunDto } from './ai.dto';
 import { type Answered, AiService, messageView } from './ai.service';
@@ -38,6 +41,8 @@ const HEARTBEAT_MS = 20_000;
 const STALE_MS = 90_000;
 /** Sağlayıcıya gitmeden yarıda kalan iş en çok bu kadar kez alınır. */
 const MAX_ATTEMPTS = 3;
+/** Ekran durumu bu süre içinde sorduysa kişi yanıtı bekliyordur. */
+const WATCHING_MS = 10_000;
 const OPEN = ['PENDING', 'RUNNING'];
 
 const FAILED: Failure = { code: 'AI_RUN_FAILED', message: 'Yanıt hazırlanamadı. Kredi düşülmedi; yeniden deneyin.' };
@@ -66,16 +71,21 @@ export class AiRunsService implements OnApplicationShutdown {
   private readonly waiting: (() => void)[] = [];
   private active = 0;
   private pulse?: NodeJS.Timeout;
+  /** Bekleyen ekranın sonucu göstermesi için tanınan süre; dolunca görülmemişse bildirilir. */
+  noticeDelayMs = 15_000;
+  private readonly notices = new Set<NodeJS.Timeout>();
 
   constructor(
     private readonly db: PrismaService,
     private readonly accessService: AccessService,
     private readonly ai: AiService,
     private readonly tools: AiToolsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onApplicationShutdown() {
     if (this.pulse) clearInterval(this.pulse);
+    for (const t of this.notices) clearTimeout(t);
   }
 
   // -------------------------------------------------------------------------
@@ -124,6 +134,8 @@ export class AiRunsService implements OnApplicationShutdown {
   async get(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const run = await this.mine(tx, access, id);
+      const now = new Date();
+      if (run.noticePending && now.getTime() - run.watchedAt.getTime() > WATCHING_MS / 3 && !currentRequestMeta().readOnly) await tx.aiRun.updateMany({ where: { id }, data: { watchedAt: now } });
       await prepareLanguage(tx);
       const conv = await tx.aiConversation.findUniqueOrThrow({ where: { id: run.conversationId }, select: { id: true, title: true, topic: true, effort: true } });
       const question = await tx.aiMessage.findUniqueOrThrow({ where: { id: run.questionId } });
@@ -168,7 +180,10 @@ export class AiRunsService implements OnApplicationShutdown {
     r: Pick<AiRun, 'conversationId' | 'questionId' | 'requestId' | 'requestHash'> & { tool?: string | null; model?: string | null; effort?: string | null },
     attachment?: Attachment,
   ) {
-    const { id } = await tx.aiRun.create({ data: { ...r, accountId: access.accountId, membershipId: access.membershipId, userId: access.userId, heartbeatAt: new Date() } });
+    // Yeni soru soran kişi önceki sonucu görmüştür.
+    await tx.aiRun.updateMany({ where: { conversationId: r.conversationId, noticePending: true, finishedAt: { not: null } }, data: { noticePending: false } });
+    const now = new Date();
+    const { id } = await tx.aiRun.create({ data: { ...r, accountId: access.accountId, membershipId: access.membershipId, userId: access.userId, heartbeatAt: now, watchedAt: now, noticePending: true } });
     if (this.autoStart) onCommit(() => void this.process(access.accountId, id, attachment));
     return id;
   }
@@ -242,6 +257,7 @@ export class AiRunsService implements OnApplicationShutdown {
     const step = async (tx: Tx, data: { step: string; reading?: string; holdId?: string }) => {
       const n = await tx.aiRun.updateMany({ where: mine, data: { ...data, heartbeatAt: new Date() } });
       if (!n.count) throw new RunLost();
+      this.notifications.signal('ASSISTANT_REPLIES', [run.membershipId]);
     };
     let reply: Answered;
     let access: Access;
@@ -287,6 +303,7 @@ export class AiRunsService implements OnApplicationShutdown {
           if (!n.count) return false;
           const credits = await this.ai.writeRunAnswer(tx, access, run.conversationId, run.questionId, reply, answerId);
           if (credits) await tx.aiRun.update({ where: { id: run.id }, data: { credits } });
+          this.settled(run);
           return true;
         });
         // Konuşma silindi ya da iş kapatıldı: ayrılan kredi askıda kalmasın.
@@ -302,7 +319,7 @@ export class AiRunsService implements OnApplicationShutdown {
   }
 
   /** İşi başarısız kapatır; ayrılan kredi aynı işlemde geri bırakılır. */
-  private async fail(run: Pick<AiRun, 'id' | 'accountId' | 'attempts' | 'conversationId'>, failure: Failure): Promise<false> {
+  private async fail(run: Pick<AiRun, 'id' | 'accountId' | 'attempts' | 'conversationId' | 'membershipId'>, failure: Failure): Promise<false> {
     await this.db
       .run({ accountId: run.accountId }, async (tx) => {
         await walletLock(tx, run.accountId);
@@ -315,9 +332,54 @@ export class AiRunsService implements OnApplicationShutdown {
         if (!n.count) return;
         const { holdId } = await tx.aiRun.findUniqueOrThrow({ where: { id: run.id }, select: { holdId: true } });
         if (holdId) await releaseCall(tx, run.accountId, holdId, this.ai.now());
+        this.settled(run);
       })
       .catch((e: Error) => this.logger.error(`Asistan işi kapatılamadı (${run.id}): ${e.message}`));
     return false;
+  }
+
+  // -------------------------------------------------------------------------
+  // Bildirim
+  // -------------------------------------------------------------------------
+
+  /** İş bitti (işlemin içinde çağrılır): açık ekranlar tazelenir, bekleyen yoksa bildirim gider. */
+  private settled(run: Pick<AiRun, 'id' | 'accountId' | 'membershipId'>) {
+    this.notifications.signal('ASSISTANT_REPLIES', [run.membershipId]);
+    onCommit(() => this.announce(run.accountId, run.id).catch((e: Error) => this.logger.error(`Asistan bildirimi gönderilemedi (${run.id}): ${e.message}`)));
+  }
+
+  /** Ekran yanıtı bekliyorsa göstermesi için kısa süre tanınır; süre dolunca hâlâ görülmemişse bildirilir. */
+  private async announce(accountId: string, id: string, waited = false): Promise<void> {
+    const run = await this.db.run({ accountId }, (tx) => tx.aiRun.findUnique({ where: { id } }));
+    if (!run?.noticePending || !run.finishedAt) return;
+    if (!waited && run.finishedAt.getTime() - run.watchedAt.getTime() < WATCHING_MS) {
+      const timer = setTimeout(() => {
+        this.notices.delete(timer);
+        // Kapanışta kalan bildirimi zamanlayıcı gönderir.
+        if (!this.db.closing) void this.db.trackBackground(this.announce(accountId, id, true)).catch((e: Error) => this.logger.error(`Asistan bildirimi gönderilemedi (${id}): ${e.message}`));
+      }, this.noticeDelayMs);
+      timer.unref();
+      this.notices.add(timer);
+      return;
+    }
+    const loaded = await this.accessService.load(run.userId, accountId);
+    const canOpen = loaded.ok && loaded.access.membershipId === run.membershipId && loaded.access.has('AI_USE');
+    await this.db.run({ accountId }, async (tx) => {
+      // Sonucu yazan, gören ve toplayan aynı satırda yarışır: bildirim en çok bir kez gider.
+      const n = await tx.aiRun.updateMany({ where: { id, noticePending: true }, data: { noticePending: false } });
+      if (!n.count || !canOpen) return;
+      const conv = await tx.aiConversation.findUniqueOrThrow({ where: { id: run.conversationId }, select: { title: true } });
+      const ready = run.status === 'READY';
+      await this.notifications.notifyLocalized(tx, accountId, {
+        kind: ready ? 'AI_REPLY_READY' : 'AI_REPLY_FAILED',
+        title: (lang) => t(lang, ready ? 'Asistan yanıtınız hazır' : 'Asistan yanıtı hazırlanamadı'),
+        body: conv.title,
+        entityType: 'AI_CONVERSATION',
+        entityId: run.conversationId,
+        link: `/panel/yapay-zeka?sekme=asistan&sohbet=${run.conversationId}&hesap=${accountId}`,
+        recipients: [run.membershipId],
+      });
+    });
   }
 
   /** Silme konuşmadan işe doğru kilitler; aynı sıra izlenir. */
@@ -352,6 +414,10 @@ export class AiRunsService implements OnApplicationShutdown {
       }
       if (await this.process(accountId, run.id)) ready += 1;
     }
+    // Biten ama ne görülen ne bildirilen sonuçlar: sunucu tam o sırada kapanmıştır.
+    const silent = await this.db.run({ accountId }, (tx) =>
+      tx.aiRun.findMany({ where: { noticePending: true, finishedAt: { lt: new Date(now.getTime() - 2 * this.noticeDelayMs) } }, orderBy: { createdAt: 'asc' }, take: 50, select: { id: true } }));
+    for (const { id } of silent) await this.announce(accountId, id, true);
     return ready;
   }
 }

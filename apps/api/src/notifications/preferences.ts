@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'REPORTS' | 'CATALOG' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'REPORTS' | 'CATALOG' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'ASSISTANT_REPLIES' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
 /** `permission`: kategori bu izinlerden biri olana gösterilir; verilmezse herkese. */
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string | string[] }[] = [
@@ -81,6 +81,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     permission: 'AI_USE',
   },
   {
+    code: 'ASSISTANT_REPLIES',
+    label: 'Asistan yanıtları',
+    description: 'Sorunuzun yanıtı siz sohbetten ayrıldıktan sonra hazır olduğunda ya da hazırlanamadığında.',
+    permission: 'AI_USE',
+  },
+  {
     code: 'AI',
     label: 'Yapay zekâ',
     description: 'Aylık yapay zekâ kredisi azaldığında ya da bittiğinde uyarı.',
@@ -143,6 +149,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('FINANCE_')) return 'FINANCE';
   if (kind.startsWith('STOCK_')) return 'STOCK';
   if (kind === 'ASSISTANT_BRIEF') return 'ASSISTANT_BRIEF';
+  if (kind.startsWith('AI_REPLY_')) return 'ASSISTANT_REPLIES';
   if (kind.startsWith('AI_')) return 'AI';
   if (kind.startsWith('INSPECTION_')) return 'INSPECTIONS';
   if (kind.startsWith('SUPPORT_')) return 'SUPPORT';
