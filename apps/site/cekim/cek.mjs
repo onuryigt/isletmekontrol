@@ -48,6 +48,8 @@ const sec = async (s, etiket, deger) => { await s.getByRole('combobox', { name: 
 
 // ---- Pencere türleri --------------------------------------------------------------
 const EKRAN = { en: 1366, boy: 768, kat: 2 };
+/** Panelin telefonda okunan hâli: sayfada 699 pikselin altında geniş ekranın yerine geçer. */
+const DAR_PANEL = { en: 493, boy: 635, kat: 2 };
 const TELEFON = { en: 390, boy: 844, telefon: true, kat: 2 };
 async function panel(renk, yol, boy = EKRAN, { darMenu = false } = {}) {
   const s = await pencere({ ...boy, renk, yerel: { 'ik.token': v.sahip.jeton, 'ik.account': v.sahip.hesap, [`panel.yardim-balonu.gizli.${v.sahip.uyelik}`]: '1', ...(darMenu ? { [`panel.menu.dar.${v.sahip.uyelik}`]: '1' } : {}) } });
@@ -231,7 +233,7 @@ const EKRANLAR = {
       return s;
     };
     // Malzemelerle kayıtlı maliyet aynı ekranda görünsün diye yüksek pencere, formun sonuna inilir.
-    const s = await ac({ en: 1366, boy: 822, kat: 2 });
+    const s = await ac({ en: 1366, boy: 966, kat: 2 });
     await s.getByRole('dialog').getByText(/^Kayıtlı maliyet/).evaluate((e) => e.scrollIntoView({ block: 'end' })); await bekle(400);
     await al(s, 'recete', renk, GENIS); await al(s, 'recete-genis', renk, GENIS);
     await al(s, 'recete-kesit', renk, [['1000', 1000], ['1800', 1800]], { alan: await kutu(s.getByRole('dialog')) });
@@ -291,9 +293,11 @@ const EKRANLAR = {
   },
   async gorevler(renk) {
     const s = await panel(renk, '/panel/gorevler'); await getir(s, 'Açılış kontrolü', 118); await al(s, 'gorevler', renk, GENIS); await s.context().close();
+    const d = await panel(renk, '/panel/gorevler', DAR_PANEL); await getir(d, 'Açılış kontrolü', 86); await al(d, 'gorevler', renk, [['dar', 986]]); await d.context().close();
   },
   async sikayetler(renk) {
     const s = await panel(renk, '/panel/satis-ekrani/sikayetler'); await getir(s, dugme(s, 'Yanıt şablonları'), 68); await al(s, 'sikayetler', renk, GENIS); await s.context().close();
+    const d = await panel(renk, '/panel/satis-ekrani/sikayetler', DAR_PANEL); await getir(d, dugme(d, 'Yanıt şablonları'), 78); await al(d, 'sikayetler', renk, [['dar', 986]]); await d.context().close();
   },
   /** Akşam bütün masalar kapandıktan sonra: kör sayım, sonra günün kapanışı. Her çekim aynı akşama dönülerek yapılır. */
   async gunsonu(renk) {
@@ -311,7 +315,10 @@ const EKRANLAR = {
       if (!uzun) await al(s, 'sahne-gun-sonu', renk, SAHNE);
       await tikla(s, 'Sayımı kaydet ve Z al'); await bekle(1500); await tikla(s, 'Günü kapat');
       await s.getByText('Kasa sayımı').waitFor(); await otur(s, 500);
-      if (uzun) await al(s, 'tel-gun-sonu-kapanis', renk, TEL);
+      if (uzun) {
+        await al(s, 'tel-gun-sonu-kapanis', renk, TEL);
+        await al(s, 'kapanis-kesit', renk, [['dar', 600]], { alan: { x: 50, y: 108, width: 300, height: 472 } });
+      }
       else {
         await al(s, 'kapanis', renk, GENIS);
         await al(s, 'kapanis-kesit', renk, [['1000', 1000], ['1772', 1772]], { alan: { x: 240, y: 104, width: 886, height: 354 } });

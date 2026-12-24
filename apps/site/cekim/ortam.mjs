@@ -113,11 +113,11 @@ function sureleriUzat(hedef) {
   const degis = (f, ...ciftler) => {
     const yol = join(hedef, 'db', f);
     let s = readFileSync(yol, 'utf8');
-    for (const [eski, yeni] of ciftler) { if (!s.includes(eski)) throw new Error(`${f}: ${eski} bulunamadı`); s = s.replace(eski, yeni); }
+    for (const [eski, yeni] of ciftler) { if (!eski.test(s)) throw new Error(`${f}: ${eski} bulunamadı`); s = s.replace(eski, yeni); }
     writeFileSync(yol, s);
   };
-  degis('pool.js', ['waitMs = 4_000', 'waitMs = 300_000']);
-  degis('prisma.service.js', ['opts.timeoutMs || opts.snapshot', '(opts = { ...opts, timeoutMs: 600_000 })'], ['maxWait: 10_000', 'maxWait: 300_000']);
+  degis('pool.js', [/waitMs = [\d_]+/, 'waitMs = 300_000']);
+  degis('prisma.service.js', [/maxWait: [\d_]+/, 'maxWait: 300_000'], [/\.\.\.\(opts\.timeoutMs \? \{ timeout: opts\.timeoutMs \} : \{\}\)/, 'timeout: 600_000']);
 }
 
 export async function kur() {

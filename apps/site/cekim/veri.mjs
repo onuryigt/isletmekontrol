@@ -221,7 +221,7 @@ export async function doldur() {
     { action: 'EXPLAIN', note: 'Çay ocağı sabah 40 dakika kapalı kaldı, o sırada servis tek kişiydi.' }, { action: 'REPLY', note: 'Aranıp özür dilendi, sonraki kahvaltıda çay ikramı yazıldı.', channel: 'NO_CONTACT' }, { action: 'CLOSE', note: 'Müşteri memnun ayrıldı.', satisfied: true });
   await sikayet({ source: 'GOOGLE', summary: 'Burger soğuk geldi, değiştirilmesi uzun sürdü.', category: 'PRODUCT', stars: 2 },
     { action: 'EXPLAIN', note: 'Tabak geçişte 6 dakika beklemiş. Yenisi 12 dakikada çıktı, hesaptan düşüldü.' });
-  await sikayet({ source: 'IN_PERSON', summary: 'Hesapta içmedikleri iki limonata yazılmış.', category: 'BILLING', stars: 3, tableId: masa('Masa 2') });
+  await sikayet({ source: 'IN_PERSON', summary: 'Hesapta içmedikleri iki limonata yazılmış.', category: 'BILLING', stars: 3, tableId: masa('B 2') });
   await sikayet({ source: 'WHATSAPP', summary: 'Paket siparişte çatal bıçak unutulmuş.', category: 'SERVICE', stars: 3 });
 
   // ---- Reçete: köftenin yanındakiler de yazılı; Alsancak deposunda yarım kalmış sayım -------

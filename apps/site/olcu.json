@@ -250,7 +250,7 @@
 "recete": {
 "yol": "ekran",
 "w": 2000,
-"h": 1204,
+"h": 1414,
 "boylar": [
 1000,
 2000
@@ -478,6 +478,11 @@
 "boylar": [
 1000,
 1772
+],
+"dar": [
+"ekran/kapanis-kesit-dar.webp",
+600,
+944
 ]
 },
 "tukendi": {
@@ -505,7 +510,7 @@
 "recete-kesit": {
 "yol": "ekran",
 "w": 1800,
-"h": 1516,
+"h": 1804,
 "boylar": [
 1000,
 1800
@@ -553,7 +558,7 @@
 "recete-genis": {
 "yol": "ekran",
 "w": 2000,
-"h": 1204,
+"h": 1414,
 "boylar": [
 1000,
 2000
@@ -571,6 +576,11 @@
 "boylar": [
 1000,
 2000
+],
+"dar": [
+"ekran/gorevler-dar.webp",
+986,
+1270
 ]
 },
 "numara-ekrani": {
@@ -589,6 +599,11 @@
 "boylar": [
 1000,
 2000
+],
+"dar": [
+"ekran/sikayetler-dar.webp",
+986,
+1270
 ]
 },
 "stok-siparis": {
