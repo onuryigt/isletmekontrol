@@ -36,6 +36,8 @@ import {
   UpdateSlotDto,
 } from './pos.dto';
 import { type BulkGroupsDto, GROUP_BULK_MAX } from './options-extra.dto';
+import { assertGroupLimit } from './item-groups';
+import { lockItems } from './price-writer';
 import { applyStockOption } from './stock-option-items';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
@@ -242,6 +244,8 @@ export class PosOptionsService {
     const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null } } } });
     if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
     this.assertBusiness(access, g.businessId);
+    // Ürünlerin grup sayısı aynı anda gelen başka bir bağlamayla sınırı aşmasın.
+    if (dto.itemIds?.length) await lockItems(tx, access.accountId, [...new Set(dto.itemIds)]);
     const kind = dto.kind ?? g.kind;
     const rules = normalizeRules(kind, dto.minSelect ?? (dto.kind === 'PORTION' ? 1 : g.minSelect), dto.maxSelect !== undefined ? dto.maxSelect : dto.kind === 'PORTION' ? 1 : g.maxSelect, dto.allowRepeat ?? (dto.kind === 'PORTION' ? false : g.allowRepeat));
     const source = dto.sourceCategoryId !== undefined ? dto.sourceCategoryId : g.sourceCategoryId;
@@ -276,8 +280,10 @@ export class PosOptionsService {
       const drop = current.filter((c) => !want.has(c.itemId)).map((c) => c.itemId);
       if (drop.length) await tx.posMenuItemOptionGroup.deleteMany({ where: { groupId: id, itemId: { in: drop } } });
       const have = new Set(current.map((c) => c.itemId));
-      for (const itemId of dto.itemIds.filter((x) => !have.has(x))) {
-        const last = await tx.posMenuItemOptionGroup.aggregate({ where: { itemId }, _max: { sortOrder: true } });
+      const nameOf = new Map(items.map((i) => [i.id, i.name]));
+      for (const itemId of new Set(dto.itemIds.filter((x) => !have.has(x)))) {
+        const last = await tx.posMenuItemOptionGroup.aggregate({ where: { itemId }, _max: { sortOrder: true }, _count: true });
+        assertGroupLimit(nameOf.get(itemId)!, last._count, last._count + 1);
         await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId: id, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
       }
     }
@@ -437,6 +443,7 @@ export class PosOptionsService {
       if (!item) throw new NotFoundException('Ürün bulunamadı.');
       this.assertBusiness(access, item.businessId);
       if (item.kind === 'SET' && dto.groupIds.length) throw bad(tmsg('Menü ürününe seçim grubu bağlanmaz; grupları bileşen ürünlere bağlayın.'));
+      await lockItems(tx, access.accountId, [itemId]);
       const groups = await tx.posOptionGroup.findMany({ where: { id: { in: dto.groupIds }, businessId: item.businessId }, select: { id: true } });
       if (groups.length !== new Set(dto.groupIds).size) throw bad(tmsg('Listede bu işletmeye ait olmayan grup var.'));
       const ordered = [...new Set(dto.groupIds)];

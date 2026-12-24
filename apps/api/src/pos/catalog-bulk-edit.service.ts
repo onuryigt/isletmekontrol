@@ -16,6 +16,7 @@ import { actorName } from '../stock/stock-common';
 import { assertExpected, openBranch, openBusiness, selectedIds } from './bulk-selection';
 import { BulkEditDto, BulkEditFieldsDto } from './catalog-bulk-edit.dto';
 import { byItem } from './catalog-rows';
+import { assertGroupLimit } from './item-groups';
 import { applyBranchPrices } from './catalog.service';
 import { PosEventsService } from './events.service';
 import { lockItems, pricedItems } from './price-writer';
@@ -162,6 +163,7 @@ export class PosCatalogBulkEditService {
       if (kept.length === own.length && !extra.length) continue;
       const broken = kept.length < own.length && kept.some((l) => l.showWhenOptionIds.some((o) => gone.has(o)));
       if (broken) throw bad('POS_GROUP_CONDITION', tmsg('{name}: başka bir grubun koşulu bu gruba bağlı; önce ürünün koşulunu kaldırın.', { name: i.name }));
+      assertGroupLimit(i.name, own.length, kept.length + extra.length);
       const last = Math.max(-1, ...own.map((l) => l.sortOrder));
       extra.forEach((groupId, n) => created.push({ itemId: i.id, groupId, sortOrder: last + 1 + n }));
       if (kept.length < own.length) dropped.push(i.id);

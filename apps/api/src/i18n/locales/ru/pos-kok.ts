@@ -1045,6 +1045,7 @@ const sozluk: Record<string, string> = {
   "Gün bitti, {n} adisyon açık kaldı: {şube}": "День завершён, открытых счетов гостей: {n}, {şube}",
   "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Не оплачено: {kalan}. Счета гостей: {liste}.",
   "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Счета гостей: {liste}. Примите оплату и закройте их или отмените.",
+  "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: у товара может быть не более {max} групп выбора.",
 };
 
 export default sozluk;

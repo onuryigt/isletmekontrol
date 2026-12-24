@@ -1,6 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
+import { ITEM_GROUP_MAX } from './item-groups';
+
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -443,11 +445,11 @@ export class StockOptionToItemsDto {
 
 export class ItemOptionGroupsDto {
   /** Ürünün seçim grupları, satış ekranındaki sırasıyla. */
-  @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) groupIds!: string[];
+  @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @IsUUID('all', { each: true }) groupIds!: string[];
   /** POS-2b: koşullu gruplar (verilmezse koşul yok). */
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
   /** Ürün bağında gizlenen seçenekler (verilmezse var olan gizlemeler korunur; boş liste hepsini açar). */
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupHiddenDto) hidden?: GroupHiddenDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupHiddenDto) hidden?: GroupHiddenDto[];
 }
 
 /** Ürün bağında seçenek gizleme: bu grubun bu seçenekleri bu üründe sorulmaz. */

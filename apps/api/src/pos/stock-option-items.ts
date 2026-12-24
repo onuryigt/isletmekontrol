@@ -23,6 +23,7 @@ import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { lockRows } from '../stock/stock-locks';
 import { lockUnits } from '../stock/stock-unit-change';
 import { byItem } from './catalog-rows';
+import { assertGroupLimit } from './item-groups';
 import { checkVisible } from './options.service';
 import { optionSaleKey } from './options-source';
 import type { StockOptionToItemsDto } from './pos.dto';
@@ -106,6 +107,7 @@ async function addTo(
   const fresh = new Set<string>();
   const missing = items.filter((i) => !linksOf(i.id).some((l) => l.groupId === group.id));
   if (missing.length) {
+    for (const i of missing) assertGroupLimit(i.name, linksOf(i.id).length, linksOf(i.id).length + 1);
     await tx.posMenuItemOptionGroup.createMany({ data: missing.map((i) => ({ accountId, itemId: i.id, groupId: group.id, sortOrder: Math.max(-1, ...linksOf(i.id).map((l) => l.sortOrder)) + 1 })) });
     for (const i of missing) fresh.add(i.id);
   }
