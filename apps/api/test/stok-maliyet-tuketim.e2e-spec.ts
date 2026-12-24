@@ -111,6 +111,52 @@ describe('stok: fiyat önerisi, maliyet düzeltme ve tüketim', () => {
     await foreign().get('/stock/costs').query(q).expect((x) => expect([403, 404]).toContain(x.status));
   });
 
+  it('art arda yanlış girilen maliyetler hangi sırayla iptal edilirse edilsin kart yanlıştan önceki maliyete döner', async () => {
+    // Açılış ve üretim maliyeti geçmişe yazılmaz: yalnız karttadır.
+    const base = async (name: string) => {
+      const id = await card(name);
+      await k.db.query('UPDATE stock_products SET last_cost = 1000, last_cost_at = $2::date WHERE id = $1', [id, istDay(9)]);
+      return id;
+    };
+    const nohut = await base('Nohut');
+    const first = await manual(nohut, 90_000, istDay(4));
+    const second = await manual(nohut, 80_000, istDay(3));
+    expect((await cancel(first.id).expect(200)).body).toMatchObject({ reverted: false, lastCost: 80_000 });
+    expect((await cancel(second.id).expect(200)).body).toMatchObject({ reverted: true, lastCost: 1_000, lastCostAt: istDay(9) });
+
+    // Yanlış maliyetten sonra gelen giriş iptal edilince kart iptal edilmiş maliyete dönmez.
+    const mercimek = await base('Mercimek');
+    const wrong = await manual(mercimek, 1_300, istDay(4));
+    const doc = (await entry(mercimek, 1_200, istDay(3))).body;
+    expect((await cancel(wrong.id).expect(200)).body).toMatchObject({ reverted: false, lastCost: 1_200 });
+    const entryId = (await k.db.query('SELECT entry_id FROM stock_entry_lines WHERE product_id = $1', [mercimek])).rows[0].entry_id;
+    expect(doc).toBeDefined();
+    await api().post(`/stock/entries/${entryId}/cancel`).send({ reason: 'Yanlış belge' }).expect((r) => expect([200, 201]).toContain(r.status));
+    expect((await cost(mercimek)).cost).toBe(1_000);
+  });
+
+  it('başka güne yazılan geri alma tüketimi ve satılan adedi birlikte eksiltir', async () => {
+    const kakao = await card('Toz kakao');
+    await entry(kakao, 2_000, istDay(9));
+    await recipe('Tozlu', [line(kakao, 100)], { productKey: 'n:tozlu' });
+    await sell([['Tozlu', 3]], { daysAgo: 5, id: 'gun-degisen' });
+    await sell([['Tozlu', 3]], { daysAgo: 2, id: 'gun-degisen', status: 'CANCELLED' });
+    const r = await get(`/stock/products/${kakao}/consumption-breakdown`, { from: istDay(3), to: istDay(0) });
+    expect(r.total.quantity).toBe(-0.3);
+    expect(r.items).toMatchObject([{ name: 'Tozlu', quantity: -0.3, soldQuantity: -3 }]);
+  });
+
+  it('sayım fazlası dosyada sayı olarak yazılır, metne dönmez', async () => {
+    const susam = await card('Susam');
+    await entry(susam, 2_000, istDay(4));
+    await k.db.query(`INSERT INTO stock_movements (id, account_id, business_id, branch_id, warehouse_id, product_id, type, quantity, entered_quantity, entered_unit_id, unit_cost, balance_after, business_date, source_type, created_by_name)
+      SELECT gen_random_uuid(), account_id, business_id, branch_id, warehouse_id, product_id, 'COUNT_CORRECTION', 0.5, 0.5, entered_unit_id, 2000, 100.5, $2::date, 'COUNT', 'Sayım' FROM stock_movements WHERE product_id = $1 LIMIT 1`, [susam, istDay(2)]);
+    const csv = (await api().get('/stock/usage/export').query({ businessId: A.businessId, from: istDay(3), to: istDay(0), period: 'month' }).set('Accept-Language', 'tr').expect(200)).text;
+    const cells = csv.split('\r\n').find((l) => l.includes(';Susam;'))!.split(';');
+    expect(cells.filter((c) => c.includes('0,5'))).toEqual(expect.arrayContaining(['-0,5']));
+    expect(csv).not.toContain("'-");
+  });
+
   it('elle maliyetin iptali: önceki geçerli maliyete döner, izi kalır, tekrarı değiştirmez; belgeden gelen iptal edilmez', async () => {
     const un = await card('Un');
     await entry(un, 3_000, istDay(5));

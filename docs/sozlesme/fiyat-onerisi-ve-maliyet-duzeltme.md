@@ -55,6 +55,7 @@ Okuma `STOCK_VIEW` ya da `STOCK_MANAGE` ister.
 
 - Kayıt silinmez, listede iptal edilmiş olarak kalır.
 - `reverted: true`: kartın maliyeti bu kayıttandı, önceki geçerli maliyete döndü; etkilenen reçetelerin maliyet geçmişine de yazıldı. `false`: kartta daha yeni bir maliyet vardı, değişmedi.
+- Art arda yanlış girilen kayıtlar hangi sırayla iptal edilirse edilsin kart ilk yanlıştan önceki maliyete döner (açılış ve üretim maliyeti dahil); iptal edilmiş bir maliyete hiç dönmez.
 - `lastCost: null`: kartın başka maliyeti yoktu.
 - İstek yinelenirse 200 ve `alreadyCancelled: true` döner; ikinci iptal yazılmaz.
 

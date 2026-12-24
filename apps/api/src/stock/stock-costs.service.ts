@@ -113,8 +113,9 @@ export class StockCostsService {
       // Üretim ve açılış maliyeti geçmişe yazılmaz; kart onlardan geldiyse gün ya da tutar bu belgeninkiyle tutmaz.
       if (!mine.some((r) => p.lastCost?.eq(r.unitCost) && p.lastCostAt?.getTime() === r.effectiveDate.getTime())) continue;
       const latest = await tx.stockCostRecord.findFirst({ where: { productId: p.id, status: 'ACTIVE' }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }] });
-      const after = latest ? latest.unitCost : mine[0].previousCost;
-      await tx.stockProduct.update({ where: { id: p.id }, data: { lastCost: after, lastCostAt: latest?.effectiveDate ?? null } });
+      const before = latest ? null : await this.unrecordedBefore(tx, mine[0]);
+      const after = latest ? latest.unitCost : (before?.cost ?? null);
+      await tx.stockProduct.update({ where: { id: p.id }, data: { lastCost: after, lastCostAt: latest?.effectiveDate ?? before?.at ?? null } });
       changes.push({ productId: p.id, before: p.lastCost, after });
     }
     await this.afterCostChange(tx, accountId, businessId, changes);
@@ -511,17 +512,30 @@ export class StockCostsService {
     });
   }
 
-  /**
-   * İptal edilen elle girişten önce geçerli olan maliyet: kalan en yeni geçerli
-   * kayıt. Üretim ve açılış maliyeti geçmişe yazılmaz; karttaki önceki maliyet
-   * hiçbir kayıttan gelmiyorsa onlardandır ve kart ona döner.
-   */
+  /** İptal edilen elle girişten önce geçerli olan maliyet: kalan en yeni geçerli kayıt ya da kayıtsız (açılış, üretim) maliyet. */
   private async costBefore(tx: Tx, r: StockCostRecord): Promise<{ cost: Dec | null; at: Date | null }> {
     const latest = await tx.stockCostRecord.findFirst({ where: { productId: r.productId, status: 'ACTIVE' }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }] });
-    const fromLatest = { cost: latest?.unitCost ?? null, at: latest?.effectiveDate ?? null };
-    if (!r.previousCost || (latest && latest.createdAt > r.createdAt)) return fromLatest;
-    const recorded = await tx.stockCostRecord.count({ where: { productId: r.productId, id: { not: r.id }, unitCost: r.previousCost, createdAt: { lte: r.createdAt } } });
-    return recorded ? fromLatest : { cost: r.previousCost, at: r.previousCostAt ?? latest?.effectiveDate ?? null };
+    const before = latest && latest.createdAt > r.createdAt ? null : await this.unrecordedBefore(tx, r);
+    if (before) return { cost: before.cost, at: before.at ?? latest?.effectiveDate ?? null };
+    return { cost: latest?.unitCost ?? null, at: latest?.effectiveDate ?? null };
+  }
+
+  /**
+   * Üretim ve açılış maliyeti geçmişe yazılmaz, yalnız sonraki kaydın önceki
+   * maliyetinde kalır. İptal edilmiş kayıtlar atlanarak geriye gidilir; önceki
+   * maliyet geçerli bir kayıttan geliyorsa ya da hiç yoksa null.
+   */
+  private async unrecordedBefore(tx: Tx, r: Pick<StockCostRecord, 'productId' | 'previousCost'> & Partial<StockCostRecord>): Promise<{ cost: Dec; at: Date | null } | null> {
+    const older = await tx.stockCostRecord.findMany({ where: { productId: r.productId, ...(r.id ? { id: { not: r.id }, createdAt: { lte: r.createdAt } } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+    let cost = r.previousCost;
+    let at = r.previousCostAt ?? null;
+    for (const o of older) {
+      if (!cost || !o.unitCost.eq(cost) || (at && o.effectiveDate.getTime() !== at.getTime())) continue;
+      if (o.status === 'ACTIVE') return null;
+      cost = o.previousCost;
+      at = o.previousCostAt;
+    }
+    return cost && { cost, at };
   }
 
   /**
