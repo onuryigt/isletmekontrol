@@ -27,7 +27,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
-import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, stockReportDay, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
@@ -514,7 +514,17 @@ export class PurchasingService {
   // Siparişler
   // ---------------------------------------------------------------------------
 
-  private orderWhere(branches: StockBranch[], q: OrderQueryDto, today: string): Prisma.PurchaseOrderWhereInput {
+  /** Beklenen teslim günü şubenin kendi gününe göre geçmiş siparişler. */
+  private overdueWhere(branches: StockBranch[]): Prisma.PurchaseOrderWhereInput {
+    const zones = new Map<string, string[]>();
+    for (const b of branches) zones.set(b.tz, [...(zones.get(b.tz) ?? []), b.id]);
+    return {
+      status: { in: [...OPEN_ORDER] },
+      AND: [{ OR: [...zones].map(([tz, ids]) => ({ branchId: { in: ids }, expectedDate: { lt: dbDay(todayIn(tz)) } })) }],
+    };
+  }
+
+  private orderWhere(branches: StockBranch[], q: OrderQueryDto): Prisma.PurchaseOrderWhereInput {
     const status = q.status ?? 'ALL';
     const text = q.q?.trim();
     const numeric = text ? Number(text.replace(/^S-?/i, '')) : NaN;
@@ -527,7 +537,7 @@ export class PurchasingService {
         : status === 'OPEN'
           ? { status: { in: ['DRAFT', ...OPEN_ORDER] } }
           : status === 'OVERDUE'
-            ? { status: { in: [...OPEN_ORDER] }, expectedDate: { lt: dbDay(today) } }
+            ? this.overdueWhere(branches)
             : status === 'UNMATCHED'
               ? { status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] }, matches: { none: {} } }
               : status === 'TO_RECEIVE'
@@ -549,13 +559,12 @@ export class PurchasingService {
     return this.db.run(access, async (tx) => {
       requireAny(access, PURCHASE_READERS);
       const branches = await visibleBranches(tx, access, PURCHASE_READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-      const today = todayIn(branches[0]?.tz ?? 'Europe/Istanbul');
-      const rows = await tx.purchaseOrder.findMany({ where: this.orderWhere(branches, q, today), include: ORDER_INCLUDE, orderBy: [{ orderDate: 'desc' }, { number: 'desc' }], take: LIST_LIMIT });
+      const rows = await tx.purchaseOrder.findMany({ where: this.orderWhere(branches, q), include: ORDER_INCLUDE, orderBy: [{ orderDate: 'desc' }, { number: 'desc' }], take: LIST_LIMIT });
       const items = await this.orderViews(tx, access, rows, branches);
       const all = { branchId: { in: branches.map((b) => b.id) } };
       const [open, overdue, unmatched, drafts] = await Promise.all([
         tx.purchaseOrder.count({ where: { ...all, status: { in: [...OPEN_ORDER] } } }),
-        tx.purchaseOrder.count({ where: { ...all, status: { in: [...OPEN_ORDER] }, expectedDate: { lt: dbDay(today) } } }),
+        tx.purchaseOrder.count({ where: { ...all, ...this.overdueWhere(branches) } }),
         tx.purchaseOrder.count({ where: { ...all, status: { in: ['PARTIAL', 'RECEIVED', 'CLOSED'] }, matches: { none: {} } } }),
         tx.purchaseOrder.count({ where: { ...all, status: 'DRAFT' } }),
       ]);
@@ -595,7 +604,7 @@ export class PurchasingService {
     const manage = !!branch && access.coversBranch('STOCK_MANAGE', branch);
     const receive = !!branch && access.coversBranch('STOCK_ENTRY', branch);
     const status = o.status as OrderStatus;
-    const today = ctx.today.get(o.branchId) ?? iso(new Date());
+    const today = ctx.today.get(o.branchId) ?? stockReportDay(ctx.branches);
     const expected = o.expectedDate ? iso(o.expectedDate) : null;
     const settings = ctx.settings.get(o.businessId) ?? DEFAULT_SETTINGS;
     const needsSecond = settings.approvalLimit !== null && o.totalAmount > settings.approvalLimit;

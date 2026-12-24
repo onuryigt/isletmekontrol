@@ -15,7 +15,8 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { coveredBranch, type FinBranch } from '../finance/finance-common';
 import { branchBlocks } from '../modules/branch-policy';
 import { moduleDisabled } from '../modules/errors';
-import { mobileSummary } from '../pos/mobile-report';
+import { mobileSummary, summaryCurrencies } from '../pos/mobile-report';
+import { currencyCode } from '../sales/currency';
 import { hashApiKey } from '../sales/sources.service';
 
 const scopes = ['sales:read', 'products:read'] as const;
@@ -150,8 +151,13 @@ export class ExternalReadController {
   summary(@Headers('authorization') auth: string | undefined, @Query() query: Record<string, unknown>) {
     if (Object.keys(query).length) throw new BadRequestException('Günlük özet parametre kabul etmez.');
     return this.read(auth, 'sales:read', async (tx, site, accountId) => {
-      const { localFrom, localTo, revenue, receipts } = await mobileSummary(tx, accountId, site, new Date());
-      return { localFrom, localTo, revenue, receipts };
+      const now = new Date();
+      const { localFrom, localTo, revenue, receipts } = await mobileSummary(tx, accountId, site, now);
+      // Birim satışın saklanan kodudur; satış yoksa işletme ayarı kalır. Gün içinde
+      // değişmişse farklı birimler toplanmaz.
+      const currencies = [...new Set((await summaryCurrencies(tx, accountId, site, now)).map(currencyCode))].sort();
+      if (currencies.length > 1) return { localFrom, localTo, currency: null, currencies, revenue: null, receipts };
+      return { localFrom, localTo, revenue, receipts, ...(currencies.length ? { currency: currencies[0] } : {}) };
     });
   }
 

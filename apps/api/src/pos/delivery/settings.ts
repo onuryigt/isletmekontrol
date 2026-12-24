@@ -1,3 +1,4 @@
+import { recordedDayShift } from '../../common/clock';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
@@ -12,7 +13,7 @@ import { channelPrices } from './channels';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
-export type BranchScope = Scope & { businessId: string; timezone: string };
+export type BranchScope = Scope & { businessId: string; timezone: string; /** İş günü kayması (dakika); yoksa gün gece yarısı döner. */ dayShift?: number };
 export interface Settings {
   branch: BranchDto;
   platforms: Record<string, Connection>;
@@ -46,10 +47,11 @@ export async function saveSettings(tx: Tx, s: Scope, value: Settings) {
   return { ok: true };
 }
 export async function adminScope(tx: Tx, access: Access, branchId: string) {
-  const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true } } } });
+  const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } } });
   if (!branch) throw new NotFoundException('Şube bulunamadı.');
   if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Şubeyi yönetme yetkiniz yok.');
-  return { branchId: branch.id, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul' };
+  return { branchId: branch.id, businessId: branch.businessId, accountId: access.accountId, timezone: branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul',
+    dayShift: recordedDayShift(branch.dayCutoffHour, branch.salesTarget) };
 }
 export async function staffList(tx: Tx, s: BranchScope) {
   return (await membersWithAccess(tx, s.accountId)).filter(m => m.access.coversBranch('POS_SELL', { id: s.branchId, businessId: s.businessId }))

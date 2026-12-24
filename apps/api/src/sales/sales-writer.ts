@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { afterWrite } from '../pos-hub/resolve';
+import { afterWrite, lockMappings } from '../pos-hub/resolve';
 import { categoryKeyOf, labelKeyOf, NormalizedPriceChange, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, tableKeyOf, taxKeyOf } from './normalized';
 import { customerRefOf } from './customer-ref';
 
@@ -176,6 +176,7 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
 
 /** Yalnızca yeni fişleri ekler. Var olanlar `duplicates` olarak döner. */
 export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[], opts: { skipResolve?: boolean } = {}) {
+  await lockMappings(tx, t.sourceId);
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   const fresh = sales.filter((s) => !existing.has(s.externalId));
   const pairs = fresh.map((sale) => ({ id: randomUUID(), sale }));
@@ -230,6 +231,8 @@ export async function insertPriceChanges(tx: Tx, t: { accountId: string; busines
 
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */
 export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): Promise<{ created: number; updated: number; watch: SaleWatch }> {
+  // Var olan fişler kilitten sonra okunur: aynı fişi aynı anda gönderen ikinci istek onu günceller, birbirini kilitlemez.
+  await lockMappings(tx, t.sourceId);
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   // Aynı istekte aynı fiş iki kez geldiyse sonuncusu geçerlidir.
   const last = new Map<string, NormalizedSale>();

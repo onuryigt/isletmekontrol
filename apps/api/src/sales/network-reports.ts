@@ -124,7 +124,7 @@ const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE}
 const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
 const SIGNED_QTY = sql`(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END)`;
 const SIGNED_ITEM = sql`(CASE WHEN s.type = 'RETURN' THEN -${ITEM_REVENUE} ELSE ${ITEM_REVENUE} END)`;
-const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)`;
+const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)`;
 const STAFF_NAME = sql`COALESCE(i.staff_name, s.staff_name, 'Personel bilgisi yok')`;
 const STAFF_REF = sql`COALESCE(i.staff_ref, s.staff_ref)`;
 

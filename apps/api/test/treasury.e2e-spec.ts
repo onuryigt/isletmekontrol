@@ -195,6 +195,13 @@ describe('banka, çek ve hazine', () => {
 
     const list = (await api(A).get('/finance/cheques').query({ direction: 'RECEIVED' }).expect(200)).body;
     expect(list.items).toHaveLength(1);
+
+    // Aynı anda gelen eş kayıtlardan biri yazılır; cariye tek tahsilat düşer.
+    const twin = { branchId: A.branchId, direction: 'RECEIVED', instrument: 'CHEQUE', partyId: customerId, serialNo: 'ESZ-1', amount: 100, issueDate: today(), dueDate: due };
+    const twins = await Promise.all([1, 2, 3, 4].map(() => api(A).post('/finance/cheques').send(twin)));
+    expect(twins.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
+    const kept = twins.find((r) => r.status === 201)!.body.id;
+    await api(A).post(`/finance/cheques/${kept}/transition`).send({ to: 'RETURNED', note: 'Deneme kaydı' }).expect(200);
   });
 
   it('verilen çek ödeme yazar; vadede banka satırıyla eşlenince "ödendi" olur', async () => {

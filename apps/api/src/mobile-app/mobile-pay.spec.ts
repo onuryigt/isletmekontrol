@@ -2,7 +2,7 @@ import type { Access } from '../access/access';
 import type { PrismaService } from '../db/prisma.service';
 import { MobileAppService } from './mobile-app.service';
 import { MobileExtrasService } from './mobile-extras.service';
-import { mobilePayFromEnv, requireMobilePay } from './mobile-pay';
+import { ANSWER_MS, answered, mobilePayFromEnv, requireMobilePay } from './mobile-pay';
 import { MobilePosService } from './mobile-pos.service';
 
 jest.mock('../pos/loyalty-join.controller', () => ({
@@ -48,6 +48,17 @@ describe('Mobil ödeme ortam sınırı', () => {
     await expect(pos.postPayment('a', 'p')).resolves.toBe('SKIPPED');
     await expect(pos.postPending('a')).resolves.toBe(0);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('asılı kalan ödeme kuruluşu belirsiz sayılır; bekleyen istek ve saat durmaz', async () => {
+    jest.useFakeTimers();
+    try {
+      const hung = expect(answered(new Promise(() => undefined))).rejects.toThrow('yanıt vermedi');
+      await jest.advanceTimersByTimeAsync(ANSWER_MS);
+      await hung;
+      await expect(answered(Promise.resolve('PAID'))).resolves.toBe('PAID');
+      expect(jest.getTimerCount()).toBe(0);
+    } finally { jest.useRealTimers(); }
   });
 
   it('kasada öde seçen gel-al müşterisinin önceki siparişi görülebilir', async () => {
