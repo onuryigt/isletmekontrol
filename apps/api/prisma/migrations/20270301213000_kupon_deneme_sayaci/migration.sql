@@ -1,7 +1,7 @@
 -- Yanlış kupon kodu sayacı: bütün sunucular aynı sayacı görür, yeniden başlatma sıfırlamaz (docs/pos-4b.md).
--- Kasa (panelde kişi) başına tek satır; yalnız yeni tablo açılır, var olan tablo kilitlenmez.
+-- Kasa (panelde kişi) başına tek satır; hesap silinince satırı da gider. Var olan tabloda veri okunmaz, sütun değişmez.
 CREATE TABLE pos_coupon_misses (
-  account_id uuid NOT NULL, actor_id uuid NOT NULL,
+  account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE ON UPDATE CASCADE, actor_id uuid NOT NULL,
   count integer NOT NULL, window_started_at timestamp(3) NOT NULL,
   PRIMARY KEY (account_id, actor_id)
 );

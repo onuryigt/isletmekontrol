@@ -9213,7 +9213,7 @@ model PosCouponCode {
   @@map("pos_coupon_codes")
 }
 
-/// Yanlış kupon kodu sayacı: kasa (panelde kişi) başına tek satır.
+/// Yanlış kupon kodu sayacı: kasa (panelde kişi) başına tek satır. Hesaba yabancı anahtarı göçtedir.
 model PosCouponMiss {
   accountId       String   @map("account_id") @db.Uuid
   /// Terminal; panelde üyelik.
