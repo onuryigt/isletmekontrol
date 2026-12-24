@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 import { FormAnswerDto } from '../qr/feedback-forms.dto';
+import { PRICE_SOURCES, type PriceSource } from '../qr/price-source';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
@@ -184,6 +185,8 @@ export class MenuDto {
   @IsOptional() @IsBoolean() direct?: boolean;
   /** false: QR menüde ürün önerisi gösterilmez. Gönderilmezse kayıtlı değer kalır. */
   @IsOptional() @IsBoolean() suggestions?: boolean;
+  /** Menüde ve siparişte geçen fiyatın kaynağı. Gönderilmezse kayıtlı değer kalır; null QR kanalına döner. */
+  @IsOptional() @IsIn(PRICE_SOURCES) priceSource?: PriceSource | null;
   /** qr2: siparişte misafir adı zorunlu. */
   @IsOptional() @IsBoolean() requireName?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(200, { each: true }) slides?: string[];

@@ -81,6 +81,12 @@ export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
       revision=pos_field_checks.revision+1,
       status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
 }
+/** Alanı bilmeyen (göndermeyen) ekran kayıtlı tercihi silmesin; null bilerek kaldırır. */
+export function mergeMenu(old: MenuDto, dto: MenuDto): MenuDto {
+  const next = { ...dto, suggestions: dto.suggestions ?? old.suggestions, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
+  if (next.priceSource == null) delete next.priceSource;
+  return next;
+}
 export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers, access?: Access) {
   const cfg = await settings(tx, s, true);
   if ('couriers' in dto) {
@@ -161,8 +167,7 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
           throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
         }
       }
-      // Alanı göndermeyen ekran öneri tercihini silmesin.
-      cfg.qr = { ...dto, suggestions: dto.suggestions ?? cfg.qr.suggestions };
+      cfg.qr = mergeMenu(cfg.qr, dto);
     }
   }
   return saveSettings(tx, s, cfg);

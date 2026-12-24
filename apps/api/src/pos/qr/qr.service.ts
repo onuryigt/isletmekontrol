@@ -35,6 +35,7 @@ import { resolveSlug } from './menu-slug';
 import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { checkInService, kioskCallNumber, kioskOrder, kioskView } from './kiosk-settings';
+import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
 import { currentScope, scopeTest } from '../../loyalty/loyalty-scope';
@@ -123,6 +124,7 @@ export class QrService {
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
       const { qr, kiosk: kioskCfg, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term);
+      const surface = term ? 'KIOSK' : app ? 'APP' : 'QR';
       const minimum = qr.showRequestPrice ? threshold : undefined;
       const { businessId } = branch;
       const rows = await tx.posMenuItem.findMany({
@@ -130,7 +132,7 @@ export class QrService {
         include: { menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
-      await applyChannel(tx, s.branchId, 'QR_ORDER', defs);
+      await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg }, surface), defs);
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
       const cats = await loadVisibilityCategories(tx, businessId);
       const hiddenCats = hiddenCategoryIds(cats, term ? 'KIOSK' : 'QR');
@@ -220,14 +222,16 @@ export class QrService {
           if (open.length) Object.assign(i, { suggestions: open });
         }
       }
-      const { products, slides, kiosk, suggestions: _suggestions, ...style } = qr;
+      const { products, slides, kiosk, suggestions: _suggestions, priceSource: _priceSource, ...style } = qr;
       // u-sadakat-qr 53: sahip açtıysa şubenin kayıtlı Wi-Fi ağları karekoduyla.
       const wifi = qr.wifiQr ? await guestWifi((await tx.posBranchInfo.findUnique({ where: { branchId: s.branchId }, select: { wifi: true } }))?.wifi) : [];
       const loyalty = program && scope ? { loyalty: { type: program.type, name: program.name, mode: scope.mode } } : {};
       if (term) {
         const session = randomUUID();
         // k-cihaz: panelden yönetilen kiosk slaytları (görsel, video, canlı fiyatlı ürün kartı; tükenen ürünün kartı düşer).
-        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product }));
+        // Slayttaki fiyat menüdekiyle aynıdır.
+        const priceOf = new Map(items.map((i) => [i.id, i.price]));
+        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product: product && { ...product, price: priceOf.get(product.id) ?? product.price } }));
         const kioskSettings = kioskView(kioskCfg, cats, items, (id) => categoryOf.get(id) ?? null);
         const look = { ...(kioskCfg.theme ? { theme: kioskCfg.theme } : {}), ...(kioskCfg.color ? { color: kioskCfg.color } : {}) };
         return { name: branch.name, ...loyalty, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
@@ -335,7 +339,8 @@ export class QrService {
       if (term) checkInService(kiosk);
       const view = term ? null : await tableView(tx, s, table, new Date(), timezone);
       await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, view);
-      const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR');
+      const priceSource = priceSourceOf({ qr, kiosk }, term ? 'KIOSK' : 'QR');
+      const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR', priceSource);
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
@@ -358,7 +363,7 @@ export class QrService {
       }
       // Personel kilidi veya mali kilit yanıtındaki adisyon bilgisi halka açık uca taşınmaz.
       try {
-        const order = await this.write(tx, ctx, lines, ticket?.id, callNumber);
+        const order = await this.write(tx, ctx, lines, priceSource, ticket?.id, callNumber);
         const request = await tx.posQrRequest.create({ data: {
           ...data, kiosk: !!term, ticketId: order.id, status: 'APPROVED', decidedAt: new Date(), lineId: order.lineIds[0], lineIds: order.lineIds,
         } });
@@ -370,8 +375,8 @@ export class QrService {
     }, { timeoutMs: 30000 });
   }
 
-  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], ticketId?: string, callNumber: string | null = null) {
-    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, null, ticketId, { callNumber });
+  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], priceSource: PriceSource, ticketId?: string, callNumber: string | null = null) {
+    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, null, ticketId, { callNumber, priceChannel: priceSource });
     if (!ticketId) await tx.posTicketLine.updateMany({
       where: { accountId: ctx.accountId, ticketId: order.id, sentAt: null }, data: { sentAt: new Date() },
     });
@@ -400,7 +405,7 @@ export class QrService {
         if (!current) throw closed();
         checkMinimum(await quote(tx, ctx, cart, current), branch.minimum, true);
       }
-      const ticket = await this.write(tx, ctx, lines, row.ticketId);
+      const ticket = await this.write(tx, ctx, lines, priceSourceOf({ qr }, 'QR'), row.ticketId);
       await tx.posQrRequest.update({ where, data: { lineId: ticket.lineIds[0], lineIds: ticket.lineIds } });
       await this.drivers.kitchen.send({ accountId, branchId, id, ticketId: row.ticketId, lineIds: ticket.lineIds, print: false });
     }
