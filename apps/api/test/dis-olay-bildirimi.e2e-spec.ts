@@ -15,7 +15,7 @@ import { WebhookDispatcher } from '../src/api-access/webhook-dispatcher';
 import { WebhookTransport } from '../src/api-access/webhook-transport';
 import { PrismaService } from '../src/db/prisma.service';
 import { upsert } from '../src/sales/sales-writer';
-import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv } from './helpers';
+import { as, createTestApp, secretScan, setBusinessModel, signup, SignedUp, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
 
 const MINUTE = 60_000;
@@ -334,7 +334,7 @@ describe('dış sisteme olay bildirimi', () => {
     expect(hits[0].json).toMatchObject({ type: 'stock.changed', branchId: A.branchId, data: { movements: [
       { productId: un, productName: 'Olay unu', quantity: '3', balanceAfter: '3', unit: 'kg', type: 'PURCHASE' }, { productId: seker, quantity: '2' },
     ] } });
-    expect(hits[0].body).not.toMatch(/777|cost/i);
+    expect(secretScan(hits[0].body)).not.toMatch(/777|cost/i);
     await remove(e.id);
   });
 

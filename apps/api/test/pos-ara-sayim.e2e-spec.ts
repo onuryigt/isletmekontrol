@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { defaults } from '../src/pos/delivery/settings';
-import { createTestApp, signup, testEnv } from './helpers';
+import { createTestApp, secretScan, signup, testEnv } from './helpers';
 import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 import { Pos5, pos5Setup } from './pos5-kit';
 
@@ -210,7 +210,7 @@ describe('Ara sayım sürerken kasa yeniden açılırsa', () => {
 
     const late = (await W().post(url + '/spot-counts').send({ ...sent, clientRequestId: randomUUID() }).expect(409)).body;
     expect(late).toMatchObject({ code: 'SPOT_COUNT_SESSION_CHANGED', message: 'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.' });
-    expect(JSON.stringify(late)).not.toMatch(/20000|expected|diff/);
+    expect(secretScan(late)).not.toMatch(/20000|expected|diff/);
     expect(await count()).toBe(0);
     await W().post(url + '/spot-counts').send({ clientRequestId: randomUUID(), cash: 10000 }).expect(400);
     // Yanıtı kaybolan istek aynı numarayla yinelenince ilk kaydı bulur, yeni oturuma yazmaz.
