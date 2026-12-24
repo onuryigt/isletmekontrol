@@ -584,7 +584,7 @@ export class SalesDepthService {
         generatedAt: this.now().toISOString(),
         ...res,
         // Şube adı gömülü cümle ekran sözlüğünde bulunmaz; sunucu çevirir.
-        ...(entry.slug === 'campaigns' ? { rows: res.rows.map((r) => ({ ...r, compare: translateText(lang, String(r.compare)) })) } : {}),
+        ...(entry.slug === 'campaigns' ? { rows: res.rows.map((r): Row => ({ ...r, compare: translateText(lang, String(r.compare)) })) } : {}),
         ...ctx.money,
         ...(ctx.units === NO_UNITS ? {} : { appliedUnits: ctx.units, notes: [...unitNotes(ctx.units, lang), ...(res.notes ?? [])] }),
       };
