@@ -106,7 +106,7 @@ export async function historyWhere(tx: Tx, s: BranchScope, f: HistoryQuery) {
   const and: Prisma.PosDeliveryWhereInput[] = [{ branchId: s.branchId }];
   let range: { from: string; to: string } | null = null;
   if (!f.all) {
-    const r = deliveryReportRange(f.from, f.to, s.timezone);
+    const r = deliveryReportRange(f.from, f.to, s.timezone, new Date(), s.dayShift ?? 0);
     range = { from: r.from, to: r.to };
     and.push({ createdAt: { gte: r.fromAt, lt: r.until } });
   }
