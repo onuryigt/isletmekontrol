@@ -171,6 +171,20 @@ describe('vardiya kuralları', () => {
       expect(item).toMatchObject({ action: 'OPEN' });
       expect(item.reason).toContain('haftada en fazla 10 saat yazılabilir');
     });
+
+    it('aynı anda yazılan iki vardiya birlikte sınırı aşamaz; taslak onayı da aşanı dışarıda bırakır', async () => {
+      const w = addDays(week, 21);
+      await rules({ weeklyMode: 'WARN' }).expect(200);
+      for (const d of [2, 3]) {
+        await api(mgr).post('/shift-drafts').send({ branchId: A.branchId, membershipId: ece.membershipId, ...span(addDays(w, d), '09:00', '15:00') }).expect(201);
+      }
+      await rules({ weeklyMode: 'BLOCK' }).expect(200);
+      const both = await Promise.all([0, 1].map((d) => shift(ali, span(addDays(w, d), '09:00', '15:00'), { allowWarnings: true })));
+      expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+      const done = await api(mgr).post('/shift-drafts/approve').send({ branchId: A.branchId, from: ist(w, '00:00'), to: ist(addDays(w, 7), '00:00') });
+      expect(done.body).toMatchObject({ approved: 1 });
+      expect(done.body.skipped[0].reason).toContain('haftada en fazla 10 saat yazılabilir');
+    });
   });
 
   describe('geçmişten hazır vardiya önerisi', () => {
