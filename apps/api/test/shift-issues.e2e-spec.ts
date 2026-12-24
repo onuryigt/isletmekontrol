@@ -130,6 +130,38 @@ describe('vardiya çakışma ve uyarıları', () => {
     await shift(ayse, span(addDays(day, -1), '16:00', '00:00', day)).expect(201);
   });
 
+  it('izin onaylanınca önceden yazılmış vardiya silinmez; o şubenin vardiya yöneticilerine bildirilir', async () => {
+    const day = addDays(W3, 63);
+    const inside = (await shift(ayse, span(day, '14:00', '22:00')).expect(201)).body;
+    await shift(ayse, span(addDays(day, 1), '09:00', '12:00')).expect(201);
+    const hourly = { type: 'ANNUAL', startDate: day, endDate: day, startTime: '09:00', endTime: '12:00' };
+    const conflicts = async (id: string) => (await api(mgr).get('/leaves').query({ status: 'PENDING' }).expect(200)).body.find((l: any) => l.id === id).shiftConflicts;
+    const notices = async (p: { token: string }) =>
+      (await api(p).get('/notifications').query({ limit: 50 }).expect(200)).body.items.filter((n: any) => n.kind === 'LEAVE_SHIFT_CONFLICT');
+    // Saatlik izin yalnız kendi saatindeki vardiyayla çakışır.
+    const morning = (await api(ayse).post('/leaves').send(hourly).expect(201)).body.id;
+    expect(await conflicts(morning)).toBe(0);
+    expect((await api(mgr).post(`/leaves/${morning}/decide`).send({ decision: 'APPROVED' }).expect(201)).body.keptShifts).toEqual([]);
+    expect(await notices(mgr)).toEqual([]);
+
+    const evening = (await api(ayse).post('/leaves').send({ ...hourly, startTime: '13:00', endTime: '15:00' }).expect(201)).body.id;
+    expect(await conflicts(evening)).toBe(1);
+    const res = await api(mgr).post(`/leaves/${evening}/decide`).send({ decision: 'APPROVED' }).expect(201);
+    expect(res.body).toMatchObject({ status: 'APPROVED', keptShifts: [{ id: inside.id, branchName: 'Merkez' }] });
+    const plan = await api(mgr).get(`/shifts?branchId=${A.branchId}&from=${inside.startsAt}&to=${inside.endsAt}`).expect(200);
+    expect(plan.body.map((x: any) => x.id)).toContain(inside.id);
+    // Onaylayan müdür ve hesap sahibi görür; personel ve başka hesap görmez.
+    for (const p of [mgr, A]) {
+      expect(await notices(p)).toEqual([expect.objectContaining({ title: 'Ayşe Yılmaz izinli ama vardiyası duruyor', entityId: evening, body: expect.stringMatching(/^Merkez: .*14:00–22:00 · Vardiyayı kaldırın ya da başkasına verin\.$/) })]);
+    }
+    for (const p of [ayse, mehmet, zeynep]) expect(await notices(p)).toEqual([]);
+
+    // Reddedilen izin bildirim üretmez.
+    const rejected = (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: addDays(day, 1), endDate: addDays(day, 1) }).expect(201)).body.id;
+    expect((await api(mgr).post(`/leaves/${rejected}/decide`).send({ decision: 'REJECTED' }).expect(201)).body.keptShifts).toEqual([]);
+    expect(await notices(mgr)).toHaveLength(1);
+  });
+
   it('kapanıştan sonra açılış: uyarır, onayla yazılır ve onaylanan uyarıyı döner', async () => {
     await shift(ayse, span(W3, '16:00', '00:00', addDays(W3, 1))).expect(201);
     const s = span(addDays(W3, 1), '08:00', '16:00');
