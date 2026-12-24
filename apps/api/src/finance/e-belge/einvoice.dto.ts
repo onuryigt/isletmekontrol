@@ -91,6 +91,10 @@ export class ConvertDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockWarehouseId?: string | null;
   /** Ödeme şekli eşlemesi ödenmiş diyorsa ödemesini de taslak olarak ekle. */
   @IsOptional() @IsBoolean() createPayment?: boolean;
+  /** Belge başka para birimindeyse kur (1 birim = ? işletme parası). */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.000001) @Max(100_000) exchangeRate?: number;
+  /** Para birimi farkı görüldü; tutarlar çevrilmeden aktarılır. */
+  @IsOptional() @IsBoolean() acknowledgeCurrency?: boolean;
   /** Satır eşleşmelerinin elle düzeltilmesi (yalnızca değişenler). */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ConvertLineDto) lines?: ConvertLineDto[];
 }

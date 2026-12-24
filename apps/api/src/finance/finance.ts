@@ -23,6 +23,8 @@ export const MAX_RECURRING_PER_BRANCH = 200;
 export const MAX_DOCUMENTS_PER_OWNER = 3;
 /** Liste ve rapor aralığı (gün). */
 export const MAX_RANGE_DAYS = 366;
+/** Gelir-gider grafiği aralığı (gün): iki yıl yan yana görülebilsin; sunucu günleri toplar, satır dökmez. */
+export const MAX_CHART_RANGE_DAYS = 731;
 /** Kapanış listesi aralığı (gün): her şube-gün bir satırdır. */
 export const MAX_CLOSING_RANGE_DAYS = 62;
 /** Beklenen ödemeler bugünden bu kadar gün ileriye üretilir. */

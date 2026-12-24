@@ -3941,6 +3941,10 @@ model RecurringCost {
   paymentMethod ExpensePaymentMethod @default(BANK_TRANSFER) @map("payment_method")
   startDate     DateTime             @map("start_date") @db.Date
   endDate       DateTime?            @map("end_date") @db.Date
+  /// Bu günden sonra günü gelen kalemlere taslak alış faturası açılır; boşsa açılmaz.
+  autoInvoiceFrom DateTime?          @map("auto_invoice_from") @db.Date
+  /// Beklenen tutarın içindeki KDV oranı (taslak faturada kullanılır); boşsa KDV yazılmaz.
+  invoiceVatRate Int?                @map("invoice_vat_rate")
   note          String?
   createdById   String?              @map("created_by_id") @db.Uuid
   createdByName String               @map("created_by_name")
@@ -3975,6 +3979,8 @@ model RecurringCostOccurrence {
   status          RecurringOccurrenceStatus @default(PENDING)
   /// Ödendi işaretlenince oluşan gider.
   expenseId       String?                   @unique @map("expense_id") @db.Uuid
+  /// Kalem için açılan fatura (en çok bir tane; onaylanınca kalem kapanır).
+  invoiceId       String?                   @unique @map("invoice_id") @db.Uuid
   decidedAt       DateTime?                 @map("decided_at")
   decidedById     String?                   @map("decided_by_id") @db.Uuid
   decidedByName   String?                   @map("decided_by_name")
@@ -3987,6 +3993,7 @@ model RecurringCostOccurrence {
   branch        Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   recurringCost RecurringCost @relation(fields: [accountId, recurringCostId], references: [accountId, id], onDelete: Cascade)
   expense       Expense?      @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  invoice       LedgerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
   @@unique([recurringCostId, dueDate])
   @@index([accountId])
@@ -4306,6 +4313,7 @@ model LedgerParty {
   expenses       Expense[]
   recurringCosts RecurringCost[]
   posEntries     PosAccountEntry[]
+  lineMatches InvoiceLineMatch[]
 
   @@unique([accountId, id])
   @@unique([businessId, taxId])
@@ -4454,6 +4462,10 @@ model LedgerInvoice {
   allocations   LedgerAllocation[]  @relation("LedgerAllocationInvoice")
   payments      LedgerAllocation[]  @relation("LedgerAllocationPayment")
   expense       Expense?
+  /// Muhasebe dosyasına girdiyse işareti.
+  accountingExport LedgerInvoiceExport?
+  /// Sabit maliyetten açıldıysa beklenen ödemesi.
+  recurringOccurrence RecurringCostOccurrence?
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -4462,6 +4474,33 @@ model LedgerInvoice {
   @@index([businessId, status])
   @@index([franchiseFeeBillId])
   @@map("ledger_invoices")
+}
+
+/// Muhasebe dosyasına giren belgenin işareti (belge başına tek satır; yeniden aktarılınca yenilenir).
+model LedgerInvoiceExport {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  invoiceId      String    @unique @map("invoice_id") @db.Uuid
+  /// Aynı dosyaya giren belgeler aynı kimliği taşır.
+  batchId        String    @map("batch_id") @db.Uuid
+  layout         String
+  /// Muhasebe fişini oluşturan alanların özeti.
+  fingerprint    String
+  /// Aktarıldığı andaki onay zamanı: farklıysa belge sonradan değişmiştir.
+  approvedAt     DateTime? @map("approved_at")
+  exportedAt     DateTime  @map("exported_at")
+  exportedById   String?   @map("exported_by_id") @db.Uuid
+  exportedByName String    @map("exported_by_name")
+
+  invoice LedgerInvoice @relation(fields: [accountId, invoiceId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([accountId, invoiceId])
+  @@index([accountId])
+  @@index([businessId, exportedAt])
+  @@index([batchId])
+  @@map("ledger_invoice_exports")
 }
 
 /// Fatura ya da irsaliye kalemi. Kendi ürün adını, birimini, oranını ve tutarlarını taşır.
@@ -7208,6 +7247,8 @@ model InvoiceLineMatch {
   businessId    String    @map("business_id") @db.Uuid
   /// Boşsa bütün tedarikçiler için geçerlidir.
   supplierTaxId String?   @map("supplier_tax_id")
+  /// Vergi numarası olmayan tedarikçi: kural yalnız bu cariye uygulanır.
+  supplierPartyId String? @map("supplier_party_id") @db.Uuid
   /// Faturadaki satır adı (yazıldığı gibi) ve karşılaştırma anahtarı.
   lineText      String?   @map("line_text")
   textKey       String?   @map("text_key")
@@ -7231,7 +7272,10 @@ model InvoiceLineMatch {
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
+  supplierParty LedgerParty? @relation(fields: [accountId, supplierPartyId], references: [accountId, id], onDelete: Cascade)
+
   @@index([accountId])
+  @@index([supplierPartyId])
   @@index([businessId, textKey])
   @@index([businessId, barcode])
   @@index([businessId, supplierCode])
@@ -12003,6 +12047,8 @@ model PurchaseOrder {
   lines    PurchaseOrderLine[]
   receipts PurchaseReceipt[]
   matches  PurchaseInvoiceMatch[]
+  /// Bu siparişin satırlarına bağlanan fatura satırları.
+  invoiceLinks PurchaseInvoiceLineLink[]
   mails    PurchaseOrderMail[]
 
   @@unique([accountId, id])
@@ -12121,6 +12167,8 @@ model PurchaseReceiptLine {
   unitPrice   Decimal? @map("unit_price") @db.Decimal(16, 2)
   /// Fiyat unitPrice'a tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
   exactUnitPrice Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
+  /// Bu teslimde stoğa yazılmayan miktar (mal onaylı faturayla girmişti), sipariş satırının birimiyle.
+  stockSkipped   Decimal  @default(0) @map("stock_skipped") @db.Decimal(18, 6)
 
   receipt   PurchaseReceipt   @relation(fields: [accountId, receiptId], references: [accountId, id], onDelete: Cascade)
   orderLine PurchaseOrderLine @relation(fields: [accountId, orderLineId], references: [accountId, id], onDelete: Cascade)
@@ -12150,6 +12198,40 @@ model PurchaseInvoiceMatch {
   @@index([accountId])
   @@index([orderId])
   @@map("purchase_invoice_matches")
+}
+
+/// Alış faturasının bir satırının, bir siparişin satırına bağlanan miktarı.
+/// Bir fatura böylece birden çok siparişe bölünür (bütün faturayı tek siparişe
+/// bağlayan PurchaseInvoiceMatch ile aynı anda kullanılmaz).
+model PurchaseInvoiceLineLink {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  invoiceId         String   @map("invoice_id") @db.Uuid
+  invoiceLineId     String   @map("invoice_line_id") @db.Uuid
+  orderId           String   @map("order_id") @db.Uuid
+  orderLineId       String   @map("order_line_id") @db.Uuid
+  /// Fatura satırının birimiyle.
+  quantity          Decimal  @db.Decimal(18, 4)
+  /// Stok kartının birimiyle.
+  baseQuantity      Decimal  @map("base_quantity") @db.Decimal(18, 6)
+  /// Bağlı miktarın bu faturanın onayıyla stoğa giren kısmı (stok kartının birimiyle).
+  stockedQuantity   Decimal  @default(0) @map("stocked_quantity") @db.Decimal(18, 6)
+  /// Fatura fiyatının sipariş fiyatına göre bindeki farkı.
+  priceDiffPermille Int?     @map("price_diff_permille")
+  note              String?
+  linkedById        String?  @map("linked_by_id") @db.Uuid
+  linkedByName      String   @map("linked_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  order PurchaseOrder @relation(fields: [accountId, orderId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([invoiceLineId, orderLineId])
+  @@index([accountId])
+  @@index([invoiceId])
+  @@index([orderId])
+  @@index([orderLineId])
+  @@map("purchase_invoice_line_links")
 }
 
 // --- rapor3: kişinin rapor kısayolları ve şube royalty oranları ---

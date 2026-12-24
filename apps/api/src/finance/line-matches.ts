@@ -30,6 +30,8 @@ export interface MatchRule {
   textKey: string | null;
   barcode: string | null;
   supplierCode: string | null;
+  /** Doluysa kural yalnız bu carinindir (vergi numarası olmayan tedarikçi). */
+  supplierPartyId?: string | null;
 }
 
 export interface LineKey {
@@ -40,8 +42,19 @@ export interface LineKey {
 
 export type MatchBasis = 'BARCODE' | 'CODE' | 'TEXT';
 
+/** Satırın tedarikçisi: vergi numarası ve (biliniyorsa) cari kartı. */
+export interface LineSupplier {
+  taxId: string | null;
+  partyId?: string | null;
+}
+
+/** Bütün tedarikçiler için geçerli kural. */
+const isGeneric = (r: MatchRule) => r.supplierTaxId === null && !r.supplierPartyId;
+const isOwn = (r: MatchRule, s: LineSupplier) => (!!s.taxId && r.supplierTaxId === s.taxId) || (!!s.partyId && r.supplierPartyId === s.partyId);
+
 /** Satıra uyan eşleşme (yoksa null). Arşivlenmiş eşleşmeler önceden ayıklanmış olmalı. */
-export function pickMatch<T extends MatchRule>(rules: T[], taxId: string | null, line: LineKey): { rule: T; basis: MatchBasis } | null {
+export function pickMatch<T extends MatchRule>(rules: T[], supplier: string | null | LineSupplier, line: LineKey): { rule: T; basis: MatchBasis } | null {
+  const from: LineSupplier = supplier && typeof supplier === 'object' ? supplier : { taxId: supplier };
   const tries: [MatchBasis, keyof MatchRule, string | null][] = [
     ['BARCODE', 'barcode', codeKeyOf(line.barcode)],
     ['CODE', 'supplierCode', codeKeyOf(line.code)],
@@ -49,9 +62,8 @@ export function pickMatch<T extends MatchRule>(rules: T[], taxId: string | null,
   ];
   for (const [basis, field, value] of tries) {
     if (!value) continue;
-    const hits = rules.filter((r) => r[field] === value && (r.supplierTaxId === null || r.supplierTaxId === taxId));
-    const own = hits.find((r) => taxId && r.supplierTaxId === taxId);
-    const rule = own ?? hits.find((r) => r.supplierTaxId === null);
+    const hits = rules.filter((r) => r[field] === value);
+    const rule = hits.find((r) => isOwn(r, from)) ?? hits.find(isGeneric);
     if (rule) return { rule, basis };
   }
   return null;

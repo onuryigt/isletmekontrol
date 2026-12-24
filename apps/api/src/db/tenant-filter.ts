@@ -164,6 +164,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   VatGroup: 'accountId',
   LedgerInvoice: 'accountId',
   LedgerInvoiceLine: 'accountId',
+  LedgerInvoiceExport: 'accountId',
   LedgerAllocation: 'accountId',
   // cari2 (B): cari ilişkileri.
   LedgerPaymentPlan: 'accountId',
@@ -242,6 +243,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PurchaseReceiptLine: 'accountId',
   PurchaseInvoiceMatch: 'accountId',
   PurchaseInvoiceStockGuard: 'accountId',
+  PurchaseInvoiceLineLink: 'accountId',
   SupplierPrice: 'accountId',
   PurchaseOrderMail: 'accountId',
   // 53. aşama

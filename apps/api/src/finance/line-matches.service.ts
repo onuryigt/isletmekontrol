@@ -9,7 +9,7 @@ import { moduleDisabled } from '../modules/errors';
 import { actorName, requireAny } from './finance-common';
 import { normalizeTaxId } from './ledger';
 import { clean, coversAnyBranch } from './ledger-common';
-import { applyMultiplier, codeKeyOf, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
+import { applyMultiplier, codeKeyOf, LineSupplier, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
 import { tmsg } from '../i18n/msg';
 import { escapeLike, foldTr, trContains } from '../db/tr-search';
@@ -61,13 +61,22 @@ async function unitNames(tx: Tx, ids: string[]) {
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
+/** Tedarikçinin öteki yarısını tamamlar: numarası sonradan yazılan cari, numarasız dönemde öğrettiklerini de kullanır. */
+async function supplierRef(tx: Tx, businessId: string, supplier: string | null | LineSupplier): Promise<LineSupplier> {
+  const { taxId, partyId } = supplier && typeof supplier === 'object' ? supplier : { taxId: supplier, partyId: null };
+  if (!!taxId === !!partyId) return { taxId, partyId };
+  const card = await tx.ledgerParty.findFirst({ where: { businessId, ...(partyId ? { id: partyId } : { taxId }) }, select: { id: true, taxId: true } });
+  return { taxId: taxId ?? card?.taxId ?? null, partyId: partyId ?? card?.id ?? null };
+}
+
 /**
  * Satırları eşleşmelere göre çözer (yazmaz). Eşleşme yoksa tek aday
  * önerisi döner. Arşivlenmiş stok kartına giden eşleşme yok sayılır.
  */
-export async function resolveLines(tx: Tx, businessId: string, taxId: string | null, lines: ResolveLineDto[]): Promise<ResolvedLine[]> {
+export async function resolveLines(tx: Tx, businessId: string, supplier: string | null | LineSupplier, lines: ResolveLineDto[]): Promise<ResolvedLine[]> {
   const rules = await activeRules(tx, businessId);
-  const picked = lines.map((l) => pickMatch(rules, taxId, l));
+  const from = await supplierRef(tx, businessId, supplier);
+  const picked = lines.map((l) => pickMatch(rules, from, l));
   const needSuggest = picked.some((p) => !p);
   let candidates: (ProductCandidate & { unitId: string })[] = [];
   if (needSuggest) {
@@ -118,22 +127,23 @@ export function applyResolved<T extends { quantity: number; unitPrice: number; u
 }
 
 /**
- * Onaylanan alış faturasından öğrenir: tedarikçinin VKN'si ve satır adı ->
- * stok kartı. Elle girilmiş eşleşmeye dokunmaz; öğrenilmiş eşleşme başka
+ * Onaylanan alış faturasından öğrenir: tedarikçinin VKN'si (yoksa cari kartı) ve
+ * satır adı -> stok kartı. Elle girilmiş eşleşmeye dokunmaz; öğrenilmiş eşleşme başka
  * karta bağlandıysa güncellenir.
  */
 export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string, actor: string): Promise<number> {
   const inv = await tx.ledgerInvoice.findUnique({
     where: { id: invoiceId },
-    select: { kind: true, partyType: true, businessId: true, party: { select: { taxId: true } } },
+    select: { kind: true, partyType: true, businessId: true, partyId: true, party: { select: { taxId: true } } },
   });
-  if (!inv || inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER' || !inv.party?.taxId) return 0;
-  const taxId = inv.party.taxId;
+  if (!inv || inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER' || !inv.partyId) return 0;
+  const taxId = inv.party?.taxId ?? null;
+  const supplier = { taxId, partyId: inv.partyId };
   const lines = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId, stockProductId: { not: null } }, select: { productName: true, stockProductId: true, stockUnitId: true } });
   if (!lines.length) return 0;
   const products = await productInfo(tx, [...new Set(lines.map((l) => l.stockProductId as string))]);
   const rules = await activeRules(tx, inv.businessId);
-  const existing = rules.filter((m) => m.supplierTaxId === taxId && m.textKey);
+  const existing = rules.filter((m) => m.textKey && ((taxId && m.supplierTaxId === taxId) || m.supplierPartyId === inv.partyId));
   const byKey = new Map(existing.map((m) => [m.textKey as string, m]));
   // Çarpanlı (koli -> adet gibi) bir eşleşmesi olan karta metinden çarpansız
   // kural öğrenilmez: miktar yanlış birime düşerdi.
@@ -149,17 +159,20 @@ export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string
     const cur = byKey.get(key);
     if (!cur) {
       // Genel (tedarikçisiz) bir kural bu satırı zaten aynı karta götürüyorsa yenisi gerekmez.
-      const generic = pickMatch(rules, taxId, { name: l.productName });
+      const generic = pickMatch(rules, supplier, { name: l.productName });
       if (generic && generic.basis === 'TEXT' && generic.rule.productId === product.id) {
         await tx.invoiceLineMatch.update({ where: { id: generic.rule.id }, data: { useCount: { increment: 1 }, lastUsedAt: new Date() } });
         continue;
       }
       if (scaled.has(product.id)) continue;
-      await tx.invoiceLineMatch.create({
+      // Aynı kuralı aynı anda başka bir onay öğrenmiş olabilir: onay düşmez, kural bir kez yazılır.
+      const { count } = await tx.invoiceLineMatch.createMany({
+        skipDuplicates: true,
         data: {
           accountId: access.accountId,
           businessId: inv.businessId,
           supplierTaxId: taxId,
+          supplierPartyId: taxId ? null : inv.partyId,
           lineText: l.productName.slice(0, 160),
           textKey: key,
           productId: product.id,
@@ -171,7 +184,7 @@ export async function learnLineMatches(tx: Tx, access: Access, invoiceId: string
           createdByName: actor,
         },
       });
-      learned += 1;
+      learned += count;
     } else if (cur.productId === product.id) {
       await tx.invoiceLineMatch.update({ where: { id: cur.id }, data: { useCount: { increment: 1 }, lastUsedAt: new Date() } });
     } else if (cur.source === 'LEARNED') {
@@ -199,13 +212,17 @@ export class LineMatchesService {
       ? await tx.ledgerParty.findMany({ where: { businessId: { in: [...new Set(rows.map((r) => r.businessId))] }, taxId: { in: rows.map((r) => r.supplierTaxId).filter((t): t is string => !!t) } }, select: { taxId: true, name: true } })
       : [];
     const partyOf = new Map(parties.map((p) => [p.taxId as string, p.name]));
+    const cardIds = [...new Set(rows.map((r) => r.supplierPartyId).filter((v): v is string => !!v))];
+    const cards = new Map(cardIds.length ? (await tx.ledgerParty.findMany({ where: { id: { in: cardIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]) : []);
     return rows.map((r) => {
       const p = products.get(r.productId);
       return {
         id: r.id,
         businessId: r.businessId,
         supplierTaxId: r.supplierTaxId,
-        supplierName: r.supplierTaxId ? (partyOf.get(r.supplierTaxId) ?? null) : null,
+        /** Dolu ise kural yalnız bu cariye uygulanır. İkisi de boşsa bütün tedarikçiler. */
+        supplierPartyId: r.supplierPartyId,
+        supplierName: r.supplierTaxId ? (partyOf.get(r.supplierTaxId) ?? null) : r.supplierPartyId ? (cards.get(r.supplierPartyId) ?? null) : null,
         lineText: r.lineText,
         barcode: r.barcode,
         supplierCode: r.supplierCode,
@@ -269,13 +286,13 @@ export class LineMatchesService {
     requireStock(access);
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, q.businessId);
-      const fromInvoices = await tx.$queryRaw<{ name: string; tax_id: string | null; supplier: string | null; n: bigint; last: Date }[]>`
-        SELECT l.product_name AS name, p.tax_id, p.name AS supplier, count(*)::bigint AS n, max(i.document_date) AS last
+      const fromInvoices = await tx.$queryRaw<{ name: string; tax_id: string | null; party_id: string | null; supplier: string | null; n: bigint; last: Date }[]>`
+        SELECT l.product_name AS name, p.tax_id, CASE WHEN p.tax_id IS NULL THEN p.id END AS party_id, p.name AS supplier, count(*)::bigint AS n, max(i.document_date) AS last
           FROM ledger_invoice_lines l
           JOIN ledger_invoices i ON i.id = l.invoice_id
           LEFT JOIN ledger_parties p ON p.id = i.party_id
          WHERE i.business_id = ${q.businessId}::uuid AND i.kind = 'PURCHASE' AND i.status <> 'CANCELLED' AND l.stock_product_id IS NULL
-         GROUP BY l.product_name, p.tax_id, p.name
+         GROUP BY l.product_name, p.tax_id, p.id, p.name
          ORDER BY max(i.document_date) DESC
          LIMIT 2000`;
       const fromIncoming = await tx.$queryRaw<{ name: string; tax_id: string; supplier: string; barcode: string | null; code: string | null; n: bigint; last: Date }[]>`
@@ -286,9 +303,9 @@ export class LineMatchesService {
          GROUP BY l.name, e.sender_tax_id, e.sender_name
          ORDER BY max(e.issue_date) DESC
          LIMIT 2000`;
-      const merged = new Map<string, { name: string; supplierTaxId: string | null; supplierName: string | null; barcode: string | null; code: string | null; count: number; lastDate: string }>();
-      for (const r of [...fromIncoming.map((x) => ({ ...x })), ...fromInvoices.map((x) => ({ ...x, barcode: null, code: null }))]) {
-        const key = `${r.tax_id ?? ''}|${textKeyOf(r.name)}`;
+      const merged = new Map<string, { name: string; supplierTaxId: string | null; supplierPartyId: string | null; supplierName: string | null; barcode: string | null; code: string | null; count: number; lastDate: string }>();
+      for (const r of [...fromIncoming.map((x) => ({ ...x, party_id: null })), ...fromInvoices.map((x) => ({ ...x, barcode: null, code: null }))]) {
+        const key = `${r.tax_id ?? r.party_id ?? ''}|${textKeyOf(r.name)}`;
         const cur = merged.get(key);
         const last = r.last.toISOString().slice(0, 10);
         if (cur) {
@@ -296,7 +313,7 @@ export class LineMatchesService {
           if (last > cur.lastDate) cur.lastDate = last;
           cur.barcode ??= r.barcode;
           cur.code ??= r.code;
-        } else merged.set(key, { name: r.name, supplierTaxId: r.tax_id, supplierName: r.supplier, barcode: r.barcode, code: r.code, count: Number(r.n), lastDate: last });
+        } else merged.set(key, { name: r.name, supplierTaxId: r.tax_id, supplierPartyId: r.party_id, supplierName: r.supplier, barcode: r.barcode, code: r.code, count: Number(r.n), lastDate: last });
       }
       const term = foldTr(textKeyOf(q.q) ?? '');
       const supplier = foldTr(q.q ?? '');
@@ -305,11 +322,11 @@ export class LineMatchesService {
       const out: (typeof items[number] & { suggestion: ResolvedLine['suggestion'] })[] = [];
       const byTax = new Map<string, typeof items>();
       for (const m of items) {
-        const k = m.supplierTaxId ?? '';
+        const k = m.supplierTaxId ?? m.supplierPartyId ?? '';
         byTax.set(k, [...(byTax.get(k) ?? []), m]);
       }
-      for (const [tax, group] of byTax) {
-        const res = await resolveLines(tx, q.businessId, tax || null, group.map((g) => ({ name: g.name, barcode: g.barcode, code: g.code })));
+      for (const group of byTax.values()) {
+        const res = await resolveLines(tx, q.businessId, { taxId: group[0].supplierTaxId, partyId: group[0].supplierPartyId }, group.map((g) => ({ name: g.name, barcode: g.barcode, code: g.code })));
         group.forEach((g, i) => {
           if (!res[i].match) out.push({ ...g, suggestion: res[i].suggestion });
         });
@@ -317,6 +334,15 @@ export class LineMatchesService {
       items = out.sort((a, b) => (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : a.name.localeCompare(b.name, 'tr')));
       return { total: items.length, items: items.slice(0, q.limit ?? 200) };
     });
+  }
+
+  /** İstekte verilen cari: bu işletmenin tedarikçisi olmalı. Vergi numarası varsa kural numarayla tutulur. */
+  private async supplierOf(tx: Tx, businessId: string, taxId: string | null, partyId: string | null | undefined): Promise<{ taxId: string | null; partyId: string | null }> {
+    if (taxId || !partyId) return { taxId, partyId: null };
+    const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { businessId: true, isSupplier: true, taxId: true } });
+    if (!party || party.businessId !== businessId) throw new BadRequestException('Cari kart bu işletmeye ait değil.');
+    if (!party.isSupplier) throw new BadRequestException('Seçilen kart tedarikçi değil.');
+    return party.taxId ? { taxId: party.taxId, partyId: null } : { taxId: null, partyId };
   }
 
   private async validate(tx: Tx, businessId: string, dto: SaveLineMatchDto) {
@@ -332,7 +358,7 @@ export class LineMatchesService {
     const barcode = codeKeyOf(dto.barcode);
     const supplierCode = codeKeyOf(dto.supplierCode);
     if (!lineText && !barcode && !supplierCode) throw new BadRequestException('Fatura satırı, barkod ya da stok kodundan en az biri girilmeli.');
-    return { taxId, lineText, textKey: textKeyOf(lineText), barcode, supplierCode, product, unit };
+    return { ...(await this.supplierOf(tx, businessId, taxId, dto.supplierPartyId)), lineText, textKey: textKeyOf(lineText), barcode, supplierCode, product, unit };
   }
 
   private duplicate(e: unknown) {
@@ -356,6 +382,7 @@ export class LineMatchesService {
             accountId: access.accountId,
             businessId: dto.businessId,
             supplierTaxId: v.taxId,
+            supplierPartyId: v.partyId,
             lineText: v.lineText,
             textKey: v.textKey,
             barcode: v.barcode,
@@ -384,12 +411,13 @@ export class LineMatchesService {
       if (!cur) throw new NotFoundException('Eşleşme bulunamadı.');
       await this.assertBusiness(tx, access, cur.businessId);
       if (dto.businessId !== cur.businessId) throw new BadRequestException('Eşleşmenin işletmesi değiştirilemez.');
-      const v = await this.validate(tx, cur.businessId, dto);
+      // Cariye özel kuralı düzenleyen eski ekran cariyi göndermez: kural genele dönüşüp başka tedarikçiye uygulanmasın.
+      const v = await this.validate(tx, cur.businessId, { ...dto, supplierPartyId: dto.supplierPartyId === undefined ? cur.supplierPartyId : dto.supplierPartyId });
       let row: MatchRow;
       try {
         row = await tx.invoiceLineMatch.update({
           where: { id },
-          data: { supplierTaxId: v.taxId, lineText: v.lineText, textKey: v.textKey, barcode: v.barcode, supplierCode: v.supplierCode, productId: v.product.id, unitId: v.unit.id, multiplier: dto.multiplier ?? 1, source: 'MANUAL' },
+          data: { supplierTaxId: v.taxId, supplierPartyId: v.partyId, lineText: v.lineText, textKey: v.textKey, barcode: v.barcode, supplierCode: v.supplierCode, productId: v.product.id, unitId: v.unit.id, multiplier: dto.multiplier ?? 1, source: 'MANUAL' },
         });
       } catch (e) {
         throw this.duplicate(e);
@@ -410,15 +438,16 @@ export class LineMatchesService {
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, dto.businessId);
       const actor = await actorName(tx, access);
-      const byTax = new Map<string, AcceptSuggestionsDto['items']>();
+      const byTax = new Map<string, { supplier: { taxId: string | null; partyId: string | null }; items: AcceptSuggestionsDto['items'] }>();
       for (const it of dto.items) {
-        const k = normalizeTaxId(it.supplierTaxId ?? null) ?? '';
-        byTax.set(k, [...(byTax.get(k) ?? []), it]);
+        const s = await this.supplierOf(tx, dto.businessId, normalizeTaxId(it.supplierTaxId ?? null), it.supplierPartyId);
+        const k = s.taxId ?? s.partyId ?? '';
+        byTax.set(k, { supplier: s, items: [...(byTax.get(k)?.items ?? []), it] });
       }
       const created: { name: string; productName: string }[] = [];
       const skipped: { name: string; reason: string }[] = [];
-      for (const [tax, group] of byTax) {
-        const res = await resolveLines(tx, dto.businessId, tax || null, group.map((g) => ({ name: g.name, barcode: g.barcode ?? null, code: g.code ?? null })));
+      for (const { supplier, items: group } of byTax.values()) {
+        const res = await resolveLines(tx, dto.businessId, supplier, group.map((g) => ({ name: g.name, barcode: g.barcode ?? null, code: g.code ?? null })));
         for (let i = 0; i < group.length; i += 1) {
           const g = group[i];
           const r = res[i];
@@ -426,13 +455,14 @@ export class LineMatchesService {
           if (!r.suggestion) { skipped.push({ name: g.name, reason: 'Öneri yok.' }); continue; }
           const lineText = clean(g.name)?.slice(0, 160) ?? null;
           {
-            const exists = await tx.invoiceLineMatch.findFirst({ where: { businessId: dto.businessId, supplierTaxId: tax || null, textKey: textKeyOf(lineText) }, select: { id: true } });
+            const exists = await tx.invoiceLineMatch.findFirst({ where: { businessId: dto.businessId, supplierTaxId: supplier.taxId, supplierPartyId: supplier.partyId, textKey: textKeyOf(lineText) }, select: { id: true } });
             if (exists) { skipped.push({ name: g.name, reason: 'Bu ad için eşleşme var (arşivde olabilir).' }); continue; }
             await tx.invoiceLineMatch.create({
               data: {
                 accountId: access.accountId,
                 businessId: dto.businessId,
-                supplierTaxId: tax || null,
+                supplierTaxId: supplier.taxId,
+                supplierPartyId: supplier.partyId,
                 lineText,
                 textKey: textKeyOf(lineText),
                 barcode: codeKeyOf(g.barcode),
@@ -493,11 +523,15 @@ export class LineMatchesService {
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, dto.businessId);
       let taxId = normalizeTaxId(dto.supplierTaxId ?? null);
-      if (!taxId && dto.partyId) {
+      let partyId: string | null = null;
+      if (dto.partyId) {
         const party = await tx.ledgerParty.findUnique({ where: { id: dto.partyId }, select: { businessId: true, taxId: true } });
-        if (party && party.businessId === dto.businessId) taxId = party.taxId;
+        if (party && party.businessId === dto.businessId) {
+          partyId = dto.partyId;
+          taxId ??= party.taxId;
+        }
       }
-      return { supplierTaxId: taxId, lines: await resolveLines(tx, dto.businessId, taxId, dto.lines) };
+      return { supplierTaxId: taxId, lines: await resolveLines(tx, dto.businessId, { taxId, partyId }, dto.lines) };
     });
   }
 }
