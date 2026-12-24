@@ -1,7 +1,9 @@
 import { INestApplication } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
+import { SALE_MEMBER_ID, SALE_MEMBER_JOIN } from '../src/loyalty/sale-member';
 import { discountSplit, PRODUCT_DISCOUNT } from '../src/pos/loyalty-records';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { posKit } from './pos-helpers';
@@ -89,5 +91,36 @@ describe('Üye raporları: sınırlar', () => {
       expect(own?.products.reduce((n, r) => n + r.amount, 0) ?? 0).toBe(own?.net ?? 0);
       expect(split.reduce((n, d) => n + d.net, 0)).toBe(p.amount - p.refundedAmount);
     });
+  });
+
+  it('üyeyi bulan sorgu fiş başına tablo taramaz (satır güvenliği açıkken)', async () => {
+    const m = await customer('Hız örneği');
+    const t = await sell(m.code);
+    const clone = (table: string, where: string, set: string, from: string, value: string) => db.query(`INSERT INTO ${table} SELECT z.* FROM (SELECT * FROM ${table} WHERE ${where} LIMIT 1) b
+      CROSS JOIN ${from} CROSS JOIN LATERAL jsonb_populate_record(NULL::${table}, to_jsonb(b) || jsonb_build_object(${set})) z`, [value]);
+    await db.query('BEGIN');
+    try {
+      await db.query('SET LOCAL session_replication_role = replica');
+      await db.query("CREATE TEMP TABLE many ON COMMIT DROP AS SELECT i, gen_random_uuid() AS ticket, gen_random_uuid() AS sale, gen_random_uuid() AS member FROM generate_series(1, 4000) i");
+      await clone('loyalty_members', 'id = $1', "'id', many.member, 'code', 'HIZ' || many.i", 'many', m.id);
+      await clone('pos_tickets', 'id = $1', "'id', many.ticket, 'number', 100000 + many.i, 'sale_id', many.sale, 'customer_ref', 'c:HIZ' || many.i, 'loyalty_snapshot', NULL", 'many', t.id);
+      await clone('sales', 'external_id = $1', "'id', many.sale, 'external_id', many.ticket, 'customer_ref', 'c:HIZ' || many.i", 'many', t.id);
+      await clone('loyalty_transactions', "member_id = $1 AND kind = 'EARN'", "'id', gen_random_uuid(), 'sale_id', many.sale, 'member_id', many.member", 'many', m.id);
+      for (const table of ['loyalty_members', 'pos_tickets', 'sales', 'loyalty_transactions']) await db.query(`ANALYZE ${table}`);
+      await db.query('SET LOCAL ROLE isletme_app_test');
+      await db.query("SELECT set_config('app.account_id', $1, true)", [a.accountId]);
+      const sql = Prisma.sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT ${SALE_MEMBER_ID}, sum(s.total) FROM sales s ${SALE_MEMBER_JOIN} WHERE s.branch_id = ${a.branchId}::uuid GROUP BY 1`;
+      const plan = (await db.query(sql.text, sql.values)).rows[0]['QUERY PLAN'][0].Plan;
+      const repeated: string[] = [];
+      const walk = (n: any) => {
+        if (n['Node Type'] === 'Seq Scan' && n['Actual Loops'] > 10 && n['Relation Name'] !== 'sales_sources') repeated.push(n['Relation Name']);
+        (n.Plans ?? []).forEach(walk);
+      };
+      walk(plan);
+      expect(repeated).toEqual([]);
+      expect(plan['Actual Rows']).toBeGreaterThanOrEqual(4000);
+    } finally {
+      await db.query('ROLLBACK');
+    }
   });
 });

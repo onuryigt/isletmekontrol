@@ -12,6 +12,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto, SaveProgramDto } from '../loyalty/loyalty.dto';
 import { loyaltyProducts, saveScope } from '../loyalty/loyalty-scope';
+import { memberOfRef, REF_MEMBER_ID } from '../loyalty/sale-member';
 import { txDetails, type TxItem } from '../loyalty/tx-details';
 import { sourceWhere, TX_SOURCES, type TxSource } from '../loyalty/tx-source';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
@@ -322,7 +323,9 @@ export class PosLoyaltyController {
       const [row] = t ? await this.tickets(tx, access, { businessId, view: 'tickets' }, { take: 1, skip: 0 }, id) : [];
       if (!t || !row) throw new NotFoundException('Adisyon bulunamadı.');
       const discounts = t.payments.filter((p) => p.status === 'SUCCESS' && p.amount > 0).flatMap((p) => discountSplit(p).map((d) => ({ paymentId: p.id, createdAt: p.createdAt, ...d })));
-      const sales = await tx.sale.findMany({ where: { businessId, branchId: t.branch.id, source: { kind: 'POS' }, OR: [{ externalId: t.id }, { externalId: { startsWith: `${t.id}:refund:` } }] }, select: { id: true } });
+      const refunds = await tx.posRefund.findMany({ where: { ticketId: t.id }, select: { seq: true } });
+      const sources = await tx.salesSource.findMany({ where: { branchId: t.branch.id, kind: 'POS' }, select: { id: true } });
+      const sales = await tx.sale.findMany({ where: { accountId: access.accountId, sourceId: { in: sources.map((s) => s.id) }, externalId: { in: [t.id, ...refunds.map((r) => `${t.id}:refund:${r.seq}`)] } }, select: { id: true } });
       const rows = await tx.loyaltyTransaction.findMany({
         where: { businessId, OR: [
           { saleId: { in: sales.map((s) => s.id) } },
@@ -405,15 +408,10 @@ export class PosLoyaltyController {
         ) pay ON true
         LEFT JOIN loyalty_transactions e ON e.account_id=t.account_id AND e.business_id=t.business_id
           AND e.sale_id=t.sale_id AND e.kind='EARN' AND e.reversed_at IS NULL
-        LEFT JOIN LATERAL (
-          SELECT r.id FROM loyalty_members r
-          WHERE r.account_id=t.account_id AND r.business_id=t.business_id AND r.deleted_at IS NULL AND r.created_at <= t.opened_at
-            AND ((left(t.customer_ref, 2)='c:' AND r.code=substr(t.customer_ref, 3)) OR (left(t.customer_ref, 2)='p:' AND r.phone_hash=substr(t.customer_ref, 3)))
-          LIMIT 1
-        ) ref ON t.customer_ref IS NOT NULL
+        ${memberOfRef(Prisma.sql`t`, Prisma.sql`t.customer_ref`, Prisma.sql`t.opened_at`)}
         LEFT JOIN loyalty_programs prog ON prog.account_id=t.account_id AND prog.business_id=t.business_id
         JOIN loyalty_members m ON m.account_id=t.account_id AND m.business_id=t.business_id AND m.deleted_at IS NULL
-          AND m.id=COALESCE((t.loyalty_snapshot->>'memberId')::uuid, pay.member_id, e.member_id, ref.id)
+          AND m.id=COALESCE((t.loyalty_snapshot->>'memberId')::uuid, pay.member_id, e.member_id, ${REF_MEMBER_ID})
         WHERE t.account_id=${access.accountId}::uuid AND t.business_id=${businessId}::uuid
           AND (t.number=${number} OR ${trMatch(Prisma.sql`m.name`, term)})
           ${id ? Prisma.sql`AND t.id=${id}::uuid` : Prisma.empty}

@@ -15,11 +15,13 @@ import { dayIn } from '../workforce/dates';
 import { formatMobile } from './loyalty';
 import type { MemberReportExportDto, MemberReportQueryDto, MemberReportSort, MemberSeriesQueryDto } from './loyalty.dto';
 import { LoyaltyService, requireLoyalty } from './loyalty.service';
-import { SALE_MEMBER_ID, saleMemberJoin } from './sale-member';
+import { SALE_MEMBER_ID, SALE_MEMBER_JOIN } from './sale-member';
 
 const MANAGE = ['LOYALTY_MANAGE'] as const;
 /** Bir yıllık satışı tarar; satış raporlarıyla aynı pay. */
 const SLOW = { timeoutMs: 60_000 };
+/** Fişler ve puanlar aynı anı görür: araya kapanan satış yalnız birine girmez. */
+const REPORT = { ...SLOW, snapshot: true };
 const EXPORT_ROWS = 20_000;
 /** Satış raporunun ciro tanımı: tamamlanan satış eksi iade, ciro dışı tutar hariç (bkz. sales-reports.service). */
 const REVENUE = Prisma.sql`(s.total - s.non_revenue_total)`;
@@ -101,7 +103,7 @@ export class MemberReportService {
         totals: { visits: sum((r) => r.visits), spend: sum((r) => r.spend), manualSpend: sum((r) => r.manualSpend), earned: sum((r) => r.earned), redeemed: sum((r) => r.redeemed), adjusted: sum((r) => r.adjusted), expired: sum((r) => r.expired) },
         items: rows.slice(offset, offset + (q.limit ?? 50)),
       };
-    }, SLOW);
+    }, REPORT);
   }
 
   async file(access: Access, q: MemberReportExportDto) {
@@ -148,7 +150,7 @@ export class MemberReportService {
       const where = { ...scope.where, memberId };
       const sales = await tx.$queryRaw<{ day: string; net: number; receipts: number }[]>(Prisma.sql`
         SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, ${NET} AS net, ${RECEIPTS} AS receipts
-        FROM sales s ${saleMemberJoin('BULK')}
+        FROM sales s ${SALE_MEMBER_JOIN}
         WHERE ${this.sales(access, scope.branchIds, r)} AND ${SALE_MEMBER_ID} = ${memberId}::uuid
         GROUP BY 1`);
       const moves = await tx.loyaltyTransaction.findMany({ where: { ...where, kind: { in: ['EARN', 'REDEEM'] } }, select: { kind: true, points: true, amount: true, saleId: true, createdAt: true } });
@@ -177,7 +179,7 @@ export class MemberReportService {
         memberId, size, from: r.fromDay, to: r.toDay, currency: scope.currency, points,
         totals: { visits: sum('visits'), spend: sum('spend'), manualSpend: sum('manualSpend'), earned: sum('earned'), redeemed: sum('redeemed') },
       };
-    }, SLOW);
+    }, REPORT);
   }
 
   private sales(access: Access, branchIds: string[], r: Range) {
@@ -203,7 +205,7 @@ export class MemberReportService {
       SELECT m.id, ${NET} AS net, ${RECEIPTS} AS receipts,
              COALESCE(SUM(${REVENUE}) FILTER (WHERE s.type = 'RETURN'), 0)::float8 AS refunds,
              MAX(s.sold_at) FILTER (WHERE s.type = 'SALE') AS last
-      FROM sales s ${saleMemberJoin('BULK')}
+      FROM sales s ${SALE_MEMBER_JOIN}
       LEFT JOIN loyalty_members m ON m.account_id = s.account_id AND m.business_id = s.business_id AND m.deleted_at IS NULL AND m.id = ${SALE_MEMBER_ID}
       WHERE ${this.sales(access, branchIds, r)}
       GROUP BY m.id`);

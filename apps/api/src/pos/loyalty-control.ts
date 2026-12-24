@@ -5,7 +5,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import type { PrismaService, Tx } from '../db/prisma.service';
-import { SALE_MEMBER_ID, saleMemberJoin } from '../loyalty/sale-member';
+import { memberOfRef, REF_MEMBER_ID, SALE_MEMBER_ID, SALE_MEMBER_JOIN } from '../loyalty/sale-member';
 import { appUrl } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
 import { dayIn } from '../workforce/dates';
@@ -167,17 +167,13 @@ async function cancelsFor(tx: Tx, businessId: string, branchIds: string[], range
   return tx.$queryRaw<(CancelRow & { branchId: string })[]>(Prisma.sql`
     SELECT x.member_id AS "memberId", x.key::text AS key, x.at, x.branch_id AS "branchId" FROM (
       SELECT ${SALE_MEMBER_ID} AS member_id, COALESCE(t.id, s.id) AS key, s.sold_at AS at, s.branch_id
-      FROM sales s ${saleMemberJoin('FEW')}
+      FROM sales s ${SALE_MEMBER_JOIN}
       WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND s.sold_at >= ${from} AND s.sold_at < ${range.lt}
         AND ((s.type = 'RETURN' AND s.status = 'COMPLETED') OR (s.status = 'CANCELLED' AND src.kind <> 'POS'))
       UNION ALL
-      SELECT COALESCE((t.loyalty_snapshot->>'memberId')::uuid, r.id), t.id, t.closed_at, t.branch_id
+      SELECT COALESCE((t.loyalty_snapshot->>'memberId')::uuid, ${REF_MEMBER_ID}), t.id, t.closed_at, t.branch_id
       FROM pos_tickets t
-      LEFT JOIN LATERAL (
-        SELECT m.id FROM loyalty_members m WHERE m.account_id = t.account_id AND m.business_id = t.business_id AND m.deleted_at IS NULL AND m.created_at <= t.opened_at
-          AND ((left(t.customer_ref, 2) = 'c:' AND m.code = substr(t.customer_ref, 3)) OR (left(t.customer_ref, 2) = 'p:' AND m.phone_hash = substr(t.customer_ref, 3)))
-        LIMIT 1
-      ) r ON t.customer_ref IS NOT NULL
+      ${memberOfRef(Prisma.sql`t`, Prisma.sql`t.customer_ref`, Prisma.sql`t.opened_at`)}
       WHERE t.branch_id = ANY(${branchIds}::uuid[]) AND t.status = 'CANCELLED' AND t.cancelled_by_name IS NOT NULL AND t.closed_at >= ${from} AND t.closed_at < ${range.lt}
       UNION ALL
       SELECT l.member_id, t.id, p.voided_at, t.branch_id
