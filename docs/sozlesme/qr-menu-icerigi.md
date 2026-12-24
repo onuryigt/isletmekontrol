@@ -29,3 +29,10 @@ Bayrak: `acceptsAppSettings: true`. Uçlar: `GET` ve `PUT /pos/delivery/:branchI
 - `hideImages: true`: uygulama menüsünde ürün görseli, logo ve kapak gelmez (`imageUrl: null`, `logo` ve `cover` boş). QR menü ve kiosk değişmez.
 - `priceSource`: uygulamanın fiyat kaynağı; `null` ise QR menününki.
 - `GET /mobile-app/branches` her şubede `pickup` döner: `false` ise "Gel-al siparişi" düğmesini gizleyin. Telefon siparişi kapalı ya da menüsü yayında olmayan şubede de `false` gelir.
+
+## Uygulamada görünürlük
+
+- Ürün: `POST /pos/delivery/:branchId/menu` gövdesinde `products[].showOnApp`. `false` ürünü yalnız uygulamada gizler, `true` QR menüde gizli ürünü uygulamada gösterir, `null` ya da yoksa QR menüdeki `hidden` geçer.
+- Kategori: `POST /pos/menu/categories` ve `PATCH /pos/menu/categories/:id` gövdesinde `showOnApp` (`true`, `false`, `null`). `null` ise `showOnQr` geçer. `GET /pos/menu` yanıtındaki kategoride `showOnApp` alanı varsa sunucu destekliyor demektir. Üst kategori kapalıysa bütün alt kategoriler de kapalıdır.
+- Gizlenen ürün uygulama menüsünde ve "yeni dene" önerisinde görünmez; hesap ve sipariş `400` döner.
+- Alan bütün ürün satırlarında isteğe bağlıdır. Göndermeyen ekran kayıtlı seçimi bozmaz; ekran satırı listeden tamamen çıkarırsa satırın bütün ayarı silinir.

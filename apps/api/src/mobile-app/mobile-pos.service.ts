@@ -125,7 +125,7 @@ export class MobilePosService {
     const lines = cartOf(dto as never) as CartLineDto[];
     await checkOrderRules(tx, { businessId: member.businessId, timezone }, cfg.qr, lines, null);
     const ctx = ctxOf(member.accountId, branch, APP_ACTOR, appAccess(member.accountId, []));
-    const cart = await validateCart(tx, ctx, cfg.qr, lines, 'QR', priceSourceOf(cfg, 'APP'));
+    const cart = await validateCart(tx, ctx, cfg.qr, lines, 'APP', priceSourceOf(cfg, 'APP'));
     const price = await quote(tx, ctx, cart);
     return { branch, cfg, lines, price };
   }

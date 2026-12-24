@@ -136,7 +136,7 @@ export class QrService {
       await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs);
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
       const cats = await loadVisibilityCategories(tx, businessId);
-      const hiddenCats = hiddenCategoryIds(cats, term ? 'KIOSK' : 'QR');
+      const hiddenCats = hiddenCategoryIds(cats, surface);
       const live = new Set(cats.filter((c) => !c.archivedAt).map((c) => c.id));
       const { promos, usage } = await ticketPromotions(tx, { accountId: s.accountId, businessId, branchId: s.branchId }, []);
       const now = new Date();
@@ -177,7 +177,7 @@ export class QrService {
         const def = defs.items.get(row.id);
         const meta = metaOf.get(row.id);
         const place = placeOf.get(row.menuCategoryId)!;
-        const state = guestItemState({ row, defs, meta, place, view, parents, now, timezone });
+        const state = guestItemState({ row, defs, meta, channel: surface, place, view, parents, now, timezone });
         if (!def || !state) return [];
         const availableAt = viewClosed && view ? windowText(viewWindow(view)) : state.availableAt;
         const gross = def.price;

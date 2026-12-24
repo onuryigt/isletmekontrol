@@ -15,7 +15,7 @@ import { channelPrices } from './channels';
 import type { AppSettings } from '../qr/app-settings.dto';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
-import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
+import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
 export type BranchScope = Scope & { businessId: string; timezone: string; /** İş günü kayması (dakika); yoksa gün gece yarısı döner. */ dayShift?: number };
@@ -84,9 +84,22 @@ export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
       revision=pos_field_checks.revision+1,
       status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
 }
+/** Ürün satırında yalnız yeni ekranın bildiği alanlar. */
+const LATER_ITEM_KEYS = ['showOnApp'] as const;
+function keepUnsent(row: QrItemDto, saved?: QrItemDto): QrItemDto {
+  const next: QrItemDto = { ...row };
+  for (const key of LATER_ITEM_KEYS) {
+    const value = row[key] === undefined ? saved?.[key] : row[key];
+    if (value == null) delete next[key];
+    else Object.assign(next, { [key]: value });
+  }
+  return next;
+}
 /** Alanı bilmeyen (göndermeyen) ekran kayıtlı tercihi silmesin; null bilerek kaldırır. */
 export function mergeMenu(old: MenuDto, dto: MenuDto): MenuDto {
-  const next = { ...dto, suggestions: dto.suggestions ?? old.suggestions, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
+  const saved = new Map(old.products.map((p) => [p.itemId, p]));
+  const products = dto.products.map((p) => keepUnsent(p, saved.get(p.itemId)));
+  const next = { ...dto, products, suggestions: dto.suggestions ?? old.suggestions, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
   if (next.priceSource == null) delete next.priceSource;
   return next;
 }

@@ -105,6 +105,8 @@ export class CreateCategoryDto {
   // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
   @IsOptional() @IsBoolean() showOnQr?: boolean;
   @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  /** Üye uygulamasında görünürlük; null: QR menüdeki ayar geçer. */
+  @IsOptional() @IsBoolean() showOnApp?: boolean | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
   /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;
@@ -125,6 +127,8 @@ export class UpdateCategoryDto {
   // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
   @IsOptional() @IsBoolean() showOnQr?: boolean;
   @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  /** Üye uygulamasında görünürlük; null: QR menüdeki ayar geçer. */
+  @IsOptional() @IsBoolean() showOnApp?: boolean | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
   /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;

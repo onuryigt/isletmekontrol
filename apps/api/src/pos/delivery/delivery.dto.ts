@@ -161,6 +161,8 @@ export class QrItemDto {
   @IsUUID() itemId!: string;
   @IsOptional() @IsString() @MaxLength(48) tag?: string;
   @IsBoolean() hidden!: boolean;
+  /** Üye uygulamasında görünürlük; null ya da yoksa QR menüdeki `hidden` geçer. */
+  @IsOptional() @IsBoolean() showOnApp?: boolean | null;
   @IsInt() @Min(0) @Max(10000) rank!: number;
   @IsString() @MaxLength(300) description!: string;
   @IsString() @MaxLength(160) allergens!: string;

@@ -180,6 +180,7 @@ export class PosCatalogD1bService {
           // menu2: görünürlük ve servis sırası kopyaya geçer (kopya kardeş olur; seviye artmaz).
           showOnQr: c.showOnQr,
           showOnKiosk: c.showOnKiosk,
+          showOnApp: c.showOnApp,
           courseNo: c.courseNo,
         },
       });

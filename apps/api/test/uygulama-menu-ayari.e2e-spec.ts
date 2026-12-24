@@ -76,6 +76,65 @@ describe('Üye uygulaması menü ayarı', () => {
     expect((await k.find('APP'))?.price).toBe(10000);
   });
 
+  it('uygulamada gizlenen ürün uygulamada görünmez ve sipariş edilemez, QR menü ve kioskta kalır', async () => {
+    await k.save('/menu', { ...k.menu, products: [k.product({ showOnApp: false })] });
+    expect(await k.find('APP')).toBeUndefined();
+    for (const kind of ['quote', 'order'] as const) await k.send('APP', kind, [k.line], 400);
+    for (const s of ['QR', 'KIOSK'] as const) {
+      const row = await k.find(s);
+      expect(row?.name).toBe('Örnek ürün');
+      expect(row).not.toHaveProperty('showOnApp');
+      await k.send(s, 'order');
+    }
+    // Alanı göndermeyen eski ekran seçimi bozmaz.
+    await k.save('/menu', { ...k.menu, products: [k.product({ description: 'Yeni açıklama' })] });
+    expect(await k.find('APP')).toBeUndefined();
+    expect((await k.find('QR'))?.description).toBe('Yeni açıklama');
+    // null: yine QR menüdeki ayar geçer.
+    await k.save('/menu', { ...k.menu, products: [k.product({ showOnApp: null })] });
+    expect(await k.find('APP')).toBeDefined();
+    await k.save('/menu', { ...k.menu, products: [k.product({ hidden: true })] });
+    for (const s of ['QR', 'KIOSK', 'APP'] as const) expect(await k.find(s)).toBeUndefined();
+    await k.save('/menu', { ...k.menu, products: [k.product({ hidden: true, showOnApp: true })] });
+    expect(await k.find('QR')).toBeUndefined();
+    await k.send('APP', 'order');
+    await k.save('/menu', k.menu);
+  });
+
+  it('kategori yalnız uygulamada kapatılır; alt kategorideki ürün de gizlenir, kopya ayarı taşır', async () => {
+    const category = async (body: object) => (await k.api.post('/pos/menu/categories').send({ businessId: k.businessId, ...body }).expect(201)).body.id as string;
+    const root = await category({ name: 'İçecekler' }), leaf = await category({ name: 'Sıcak', parentId: root });
+    const tea = (await k.api.post('/pos/menu/items').send({ businessId: k.businessId, name: 'Uygulama çayı', price: 500, menuCategoryId: leaf }).expect(201)).body.id;
+    const line = { menuItemId: tea, quantity: 1 };
+    const patch = (body: object) => k.api.patch('/pos/menu/categories/' + root).send(body).expect(200);
+    expect(await k.find('APP', tea)).toBeDefined();
+    await patch({ showOnApp: false });
+    expect(await k.find('APP', tea)).toBeUndefined();
+    await k.send('APP', 'order', [line], 400);
+    expect(await k.find('QR', tea)).toBeDefined();
+    const cats = (await k.api.get('/pos/menu').query({ businessId: k.businessId }).expect(200)).body.categories;
+    expect(cats.map((c: { id: string; showOnApp: boolean | null }) => [c.id === root, c.showOnApp])).toEqual(expect.arrayContaining([[true, false], [false, null]]));
+    const copy = (await k.api.post(`/pos/menu/categories/${root}/copy`).send({ withItems: false }).expect(201)).body;
+    expect(copy.showOnApp).toBe(false);
+    await patch({ showOnApp: null, showOnQr: false });
+    expect(await k.find('APP', tea)).toBeUndefined();
+    await patch({ showOnApp: true });
+    expect(await k.find('APP', tea)).toBeDefined();
+    expect(await k.find('QR', tea)).toBeUndefined();
+    await patch({ showOnApp: null, showOnQr: true });
+  });
+
+  it('uygulamanın "yeni dene" önerisi gizlenen ürünü göstermez', async () => {
+    const source = (await db.query(`INSERT INTO sales_sources (id, account_id, business_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Öneri kaynağı', 'FILE', now()) RETURNING id`, [k.accountId, k.businessId])).rows[0].id;
+    const sale = (await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, total, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'oneri-1', now() AT TIME ZONE 'UTC', 1000, now()) RETURNING id`, [k.accountId, k.businessId, k.branchId, source])).rows[0].id;
+    await db.query(`INSERT INTO sale_items (id, account_id, sale_id, name, quantity, unit_price, total) VALUES (gen_random_uuid(), $1, $2, 'Örnek ürün', 5, 200, 1000)`, [k.accountId, sale]);
+    const discover = async () => (await k.http().get('/mobile-app/extras').set('x-member-session', k.memberSession).expect(200)).body.suggestions.discover.map((d: { name: string }) => d.name);
+    expect(await discover()).toContain('Örnek ürün');
+    await k.save('/menu', { ...k.menu, products: [k.product({ showOnApp: false })] });
+    expect(await discover()).not.toContain('Örnek ürün');
+    await k.save('/menu', k.menu);
+  });
+
   it('yalnız değişen ayar denetim izine yazılır; başka hesap ve yetkisiz üye ulaşamaz', async () => {
     const before = (await k.audits('pos.app_menu_settings')).length;
     await put({ pickup: true, hideImages: false });

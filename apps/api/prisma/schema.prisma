@@ -7964,6 +7964,8 @@ model PosMenuCategory {
   showOnQr          Boolean   @default(true) @map("show_on_qr")
   /// false: kioskta bu kategori ve alt kategorileri görünmez.
   showOnKiosk       Boolean   @default(true) @map("show_on_kiosk")
+  /// Üye uygulamasında görünür mü; boşsa showOnQr geçer.
+  showOnApp         Boolean?  @map("show_on_app")
   /// Varsayılan servis sırası (marş 1–9); ürün kendi değerini vermezse bu geçer.
   courseNo          Int?      @map("course_no")
   /// M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD", şube saatiyle; gece yarısını aşabilir).

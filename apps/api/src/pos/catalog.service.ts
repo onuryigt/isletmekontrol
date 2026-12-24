@@ -104,7 +104,7 @@ function allergensInput(v: unknown) {
   }
 }
 
-const CATEGORY_AUDIT_KEYS = ['showOnQr', 'showOnKiosk', 'courseNo', 'parentId', 'visibleFrom', 'visibleTo'];
+const CATEGORY_AUDIT_KEYS = ['showOnQr', 'showOnKiosk', 'showOnApp', 'courseNo', 'parentId', 'visibleFrom', 'visibleTo'];
 
 /** M10: saat aralığı iki ucuyla birlikte verilir ve iki uç aynı olamaz. */
 function categoryWindowInput(from: string | null | undefined, to: string | null | undefined, current?: { visibleFrom: string | null; visibleTo: string | null }) {
@@ -223,6 +223,7 @@ export class PosCatalogService {
           depth: depthOf(categories, c.id),
           showOnQr: c.showOnQr,
           showOnKiosk: c.showOnKiosk,
+          showOnApp: c.showOnApp,
           courseNo: c.courseNo,
           visibleFrom: c.visibleFrom,
           visibleTo: c.visibleTo,
@@ -455,12 +456,13 @@ export class PosCatalogService {
           ...(dto.kind ? { kind: dto.kind } : {}),
           showOnQr: dto.showOnQr ?? true,
           showOnKiosk: dto.showOnKiosk ?? true,
+          showOnApp: dto.showOnApp ?? null,
           courseNo: dto.courseNo ?? null,
           ...categoryWindowInput(dto.visibleFrom, dto.visibleTo),
         },
       });
       await savePrinters(tx, { accountId: access.accountId, businessId: c.businessId }, { menuCategoryId: c.id }, dto.printerIds);
-      await audit(tx, access, { action: 'pos.menu_category_created', entityType: 'PosMenuCategory', entityId: c.id, meta: { name: c.name, ...(c.parentId ? { parentId: c.parentId } : {}), ...(!c.showOnQr ? { showOnQr: false } : {}), ...(!c.showOnKiosk ? { showOnKiosk: false } : {}), ...(c.courseNo ? { courseNo: c.courseNo } : {}) } });
+      await audit(tx, access, { action: 'pos.menu_category_created', entityType: 'PosMenuCategory', entityId: c.id, meta: { name: c.name, ...(c.parentId ? { parentId: c.parentId } : {}), ...(!c.showOnQr ? { showOnQr: false } : {}), ...(!c.showOnKiosk ? { showOnKiosk: false } : {}), ...(c.showOnApp !== null ? { showOnApp: c.showOnApp } : {}), ...(c.courseNo ? { courseNo: c.courseNo } : {}) } });
       return c;
     });
   }
@@ -495,6 +497,7 @@ export class PosCatalogService {
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (c.archivedAt ?? new Date()) : null } : {}),
           ...(dto.showOnQr !== undefined ? { showOnQr: dto.showOnQr } : {}),
           ...(dto.showOnKiosk !== undefined ? { showOnKiosk: dto.showOnKiosk } : {}),
+          ...(dto.showOnApp !== undefined ? { showOnApp: dto.showOnApp } : {}),
           ...(dto.courseNo !== undefined ? { courseNo: dto.courseNo } : {}),
           ...categoryWindowInput(dto.visibleFrom, dto.visibleTo, c),
         },
