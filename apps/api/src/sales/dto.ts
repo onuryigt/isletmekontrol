@@ -453,7 +453,7 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['treat', 'discounted', 'bundle', 'waste', 'plain']) line?: 'treat' | 'discounted' | 'bundle' | 'waste' | 'plain';
   @IsOptional() @IsString() @MaxLength(30) groupBy?: string;
   @IsOptional() @IsIn(['hour', 'weekday', 'day', 'week', 'month', 'year']) bucket?: 'hour' | 'weekday' | 'day' | 'week' | 'month' | 'year';
-  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'payment' | 'category' | 'product';
+  @IsOptional() @IsIn(['total', 'branch', 'channel', 'staff', 'section', 'payment', 'category', 'product']) dim?: 'total' | 'branch' | 'channel' | 'staff' | 'section' | 'payment' | 'category' | 'product';
   @IsOptional() @IsIn(['revenue', 'quantity', 'receipts']) measure?: 'revenue' | 'quantity' | 'receipts';
   /** Asgari satış adedi (satış sayıları). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minQty?: number;
