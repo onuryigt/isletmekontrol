@@ -211,6 +211,7 @@ export const PLATFORM_ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
   REFUSED: tmsg('Model bu isteği yanıtlamayı reddetti. Kredi düşülmedi.'),
   EMPTY_RESPONSE: tmsg('Yapay zekâ hizmeti boş ya da okunamayan bir yanıt döndürdü. Kredi düşülmedi.'),
   UNSUPPORTED_DOCUMENT: tmsg('Bu belge türü okunamıyor. Fotoğraf (JPEG/PNG) yükleyin; kredi düşülmedi.'),
+  CONTEXT_LIMIT: tmsg('Soru, sohbet geçmişi ve belge bu modelin okuyabileceğinden uzun. Yeni sohbet açın, belgeyi kısaltın ya da başka bir model seçin. Kredi düşülmedi.'),
 };
 
 export function platformError(code: OwnKeyErrorCode): HttpException {

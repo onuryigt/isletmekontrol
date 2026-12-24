@@ -5,8 +5,9 @@
  *  - Adresler sabittir (müşteri adres giremez); anahtar yalnız başlıkta gider,
  *    adreste ya da günlükte hiçbir zaman görünmez.
  *  - Yönlendirme izlenmez, yanıt boyutu ve süre sınırlıdır.
- *  - Sağlayıcının hata gövdesi okunmaz ve ekrana taşınmaz; yalnız durum
- *    kodundan türetilen bir hata kodu döner.
+ *  - Sağlayıcının hata gövdesi ekrana, günlüğe ya da kayda taşınmaz; durum
+ *    kodundan türetilen bir hata kodu döner. Yalnız geçersiz istek yanıtının
+ *    başı, uzunluk sınırı mı diye taşıyıcının içinde okunup atılır.
  *
  * Proje bağımlılık eklemediği için sağlayıcıların resmî paketleri yerine
  * mevcut fatura/kurulum okuyucusundaki gibi doğrudan HTTPS çağrısı kullanılır.
@@ -19,7 +20,7 @@ import { tmsg } from '../../i18n/msg';
 export const OWN_KEY_PROVIDERS = ['claude', 'openai', 'xai', 'gemini'] as const;
 export type OwnKeyProvider = (typeof OWN_KEY_PROVIDERS)[number];
 
-export type OwnKeyErrorCode = 'INVALID_KEY' | 'MODEL_NOT_FOUND' | 'RATE_LIMITED' | 'PROVIDER_ERROR' | 'UNREACHABLE' | 'REFUSED' | 'EMPTY_RESPONSE' | 'UNSUPPORTED_DOCUMENT';
+export type OwnKeyErrorCode = 'INVALID_KEY' | 'MODEL_NOT_FOUND' | 'RATE_LIMITED' | 'PROVIDER_ERROR' | 'UNREACHABLE' | 'REFUSED' | 'EMPTY_RESPONSE' | 'UNSUPPORTED_DOCUMENT' | 'CONTEXT_LIMIT';
 export type OwnKeyStatus = 'UNTESTED' | 'OK' | 'INVALID_KEY' | 'MODEL_NOT_FOUND' | 'RATE_LIMITED' | 'PROVIDER_ERROR' | 'UNREACHABLE';
 
 export const ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
@@ -31,6 +32,7 @@ export const ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
   REFUSED: tmsg('Model bu isteği yanıtlamayı reddetti.'),
   EMPTY_RESPONSE: tmsg('Sağlayıcı boş ya da okunamayan bir yanıt döndürdü.'),
   UNSUPPORTED_DOCUMENT: tmsg('Bu sağlayıcı bu belge türünü okuyamıyor. Fotoğraf (JPEG/PNG) yükleyin ya da başka sağlayıcı seçin.'),
+  CONTEXT_LIMIT: tmsg('Soru, sohbet geçmişi ve belge bu modelin okuyabileceğinden uzun. Yeni sohbet açın, belgeyi kısaltın ya da başka bir model seçin.'),
 };
 
 export class OwnKeyError extends Error {
@@ -136,10 +138,37 @@ export interface HttpRequest {
 export interface HttpResponse {
   status: number;
   json: unknown;
+  /** İstek reddedildi, çünkü girdi modelin okuyabileceğinden uzun. */
+  contextLimit?: true;
 }
 export type HttpTransport = (req: HttpRequest) => Promise<HttpResponse>;
 
 const MAX_BYTES = 4 * 1024 * 1024;
+/** Hata gövdesinin sınıflamak için okunan başı. */
+const ERROR_BYTES = 16 * 1024;
+
+/** Sağlayıcıların "girdi çok uzun" hatası: hepsi aynı durum kodunu (400) başka hatalar için de kullanır. */
+export function isContextLimit(body: string): boolean {
+  return /context_length_exceeded|prompt is too long|exceeds? (?:the )?context (?:limit|window)|maximum prompt length|maximum context length|input token count[^"]{0,40}exceeds/i.test(body);
+}
+
+async function readHead(body: ReadableStream<Uint8Array>): Promise<string> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < ERROR_BYTES) {
+      const part = await reader.read();
+      if (part.done) break;
+      chunks.push(part.value);
+      size += part.value.length;
+    }
+    await reader.cancel();
+  } catch {
+    // Okunabilen kadarı sınıflanır.
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 /** Gerçek taşıyıcı: yönlendirme yok, boyut ve süre sınırı var. */
 export const fetchTransport: HttpTransport = async (req) => {
@@ -154,6 +183,9 @@ export const fetchTransport: HttpTransport = async (req) => {
     });
   } catch {
     throw new OwnKeyError('UNREACHABLE');
+  }
+  if ([400, 422].includes(response.status) && response.body && isContextLimit(await readHead(response.body))) {
+    return { status: response.status, json: null, contextLimit: true };
   }
   if (response.status < 200 || response.status >= 300 || !response.body) {
     await response.body?.cancel().catch(() => undefined);
@@ -188,6 +220,7 @@ export const fetchTransport: HttpTransport = async (req) => {
 export function errorForStatus(status: number): OwnKeyErrorCode {
   if (status === 401 || status === 403) return 'INVALID_KEY';
   if (status === 404) return 'MODEL_NOT_FOUND';
+  if (status === 413) return 'CONTEXT_LIMIT';
   if (status === 429 || status === 402) return 'RATE_LIMITED';
   if (status === 400 || status === 422) return 'MODEL_NOT_FOUND';
   return 'PROVIDER_ERROR';
@@ -203,7 +236,7 @@ export function statusForError(code: OwnKeyErrorCode): OwnKeyStatus | null {
     case 'UNREACHABLE':
       return code;
     default:
-      return null; // ret ya da belge türü anahtarın sağlığını göstermez
+      return null; // ret, belge türü ya da uzunluk anahtarın sağlığını göstermez
   }
 }
 
@@ -289,6 +322,7 @@ function calls(provider: OwnKeyProvider, key: string): Call {
           .map((b: any) => b.text)
           .join('')
           .trim();
+        if (!text && r.stop_reason === 'model_context_window_exceeded') throw new OwnKeyError('CONTEXT_LIMIT');
         return { text, input: num(r.usage?.input_tokens), output: num(r.usage?.output_tokens) };
       };
       return {
@@ -493,7 +527,7 @@ export class OwnKeyClient implements AiProvider {
 
   private async send(req: HttpRequest): Promise<unknown> {
     const res = await this.transport(req);
-    if (res.status < 200 || res.status >= 300) throw new OwnKeyError(errorForStatus(res.status));
+    if (res.status < 200 || res.status >= 300) throw new OwnKeyError(res.contextLimit ? 'CONTEXT_LIMIT' : errorForStatus(res.status));
     if (res.json === null || res.json === undefined) throw new OwnKeyError('EMPTY_RESPONSE');
     return res.json;
   }
