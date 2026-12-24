@@ -22,6 +22,8 @@ import { ConversationTopic, TOPICS } from './topics';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+/** Veritabanının kabul etmediği karakterler (NUL, eşsiz vekil) alana girmesin. */
+const Storable = () => Matches(/^(?:(?![\0\ud800-\udfff])[^])*$/u, { message: 'Metinde geçersiz karakter var.' });
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 /** Görev başına model sırası; boş dizi: genel sırayı kullan. */
@@ -46,18 +48,18 @@ export class UpdateAiSettingsDto {
 }
 
 export class AttachmentDto {
-  @Transform(trim) @IsString() @Length(1, 120) name!: string;
+  @Transform(trim) @IsString() @Length(1, 120) @Storable() name!: string;
   /** Belgenin metni (tarayıcıda okunur; .txt, .csv, .md, .json). En çok 100 000 karakter. */
   @IsString() @Length(1, 100_000, { message: 'Belge metni en çok 100 000 karakter olabilir.' }) text!: string;
 }
 
 export class AskDto {
   @IsOptional() @IsUUID() conversationId?: string;
-  @Transform(trim) @IsString() @Length(1, 2000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @Transform(trim) @IsString() @Length(1, 2000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) @Storable() text!: string;
   /** Hazır soru anahtarı (ör. late_today); verilirse metin eşlemesi yapılmaz. */
   @IsOptional() @IsString() @MaxLength(40) tool?: string;
   /** "auto" ya da model anahtarı. */
-  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
   /** Yanıtın ayrıntısı: kısa, dengeli ya da ayrıntılı (yanıt uzunluğu ve yönerge). */
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
@@ -71,7 +73,7 @@ export class StartRunDto extends AskDto {
 /** Aynı sorunun yeni denemesi; verilmeyen seçimler önceki denemeden alınır. */
 export class RetryRunDto {
   @IsUUID() requestId!: string;
-  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
   /** Belgenin metni saklanmaz; belgeli soru yeniden denenirken yeniden gönderilir. */
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
@@ -86,7 +88,7 @@ export class QuoteFileDto {
   /** PDF'in sayfa sayısı; verilmezse izin verilen en çok sayfa sayılır. */
   @IsOptional() @IsInt() @Min(1) @Max(10_000) pages?: number;
   @IsOptional() @IsUUID() conversationId?: string;
-  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
 }
 
@@ -95,7 +97,7 @@ export class RetryFileRunDto {
   @IsUUID() requestId!: string;
   /** Kişinin onayladığı en yüksek kredi. */
   @Type(() => Number) @IsInt({ message: 'Onaylanan kredi geçersiz.' }) @Min(0) @Max(1_000_000) approvedCredits!: number;
-  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
 }
 
@@ -103,7 +105,7 @@ export class RetryFileRunDto {
 export class StartFileRunDto extends RetryFileRunDto {
   @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
   @IsOptional() @IsUUID() conversationId?: string;
-  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Matches(/^(?:(?![\0\ud800-\udfff])[^])*$/u, { message: 'Metinde geçersiz karakter var.' }) fileName?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Storable() fileName?: string;
 }
 
 export class ConversationQueryDto {
@@ -119,7 +121,7 @@ export class ConversationQueryDto {
 
 /** s-ai: konuşmayı yeniden adlandırma, konusunu değiştirme, arşivleme. */
 export class UpdateConversationDto {
-  @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) title?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) @Storable() title?: string;
   @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
   @IsOptional() @IsBoolean() archived?: boolean;
   /** Düşünme derinliği; null: seçimi kaldırır. */
@@ -162,10 +164,10 @@ export class ConnectionQueryDto {
 export class ShiftExplainDto {
   @IsUUID() branchId!: string;
   @Matches(DAY, DAY_MSG) weekStart!: string;
-  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
 }
 
 export class RateMessageDto {
   @IsIn([1, -1]) rating!: 1 | -1;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) @Storable() note?: string;
 }
