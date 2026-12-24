@@ -833,6 +833,8 @@ export class AiService {
     const memberIds = [...new Set(withBalance.map((e) => e.membershipId).filter((x): x is string => !!x))];
     const members = memberIds.length ? await tx.membership.findMany({ where: { id: { in: memberIds } }, select: { id: true, user: { select: { fullName: true } } } }) : [];
     const name = new Map(members.map((m) => [m.id, m.user.fullName]));
+    const own = await tx.aiConversation.findMany({ where: { membershipId: access.membershipId }, select: { id: true, title: true } });
+    const titles = new Map(own.map((c) => [c.id, c.title]));
     const items = rows.map((e) => ({
       id: e.id,
       createdAt: e.createdAt,
@@ -841,6 +843,9 @@ export class AiService {
       feature: e.feature,
       featureLabel: e.feature ? FEATURE_LABEL[e.feature] : null,
       membershipId: e.membershipId,
+      // Başkasının sohbeti ne kimliğiyle ne başlığıyla görünür; silinen sohbet null olur.
+      conversationId: e.conversationId && titles.has(e.conversationId) ? e.conversationId : null,
+      conversationTitle: (e.conversationId && titles.get(e.conversationId)) || null,
       personName: e.membershipId ? (name.get(e.membershipId) ?? 'Ayrılan kişi') : null,
       model: e.model,
       amount: e.amount,

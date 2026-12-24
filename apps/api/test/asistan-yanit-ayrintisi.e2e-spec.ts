@@ -143,4 +143,19 @@ describe('asistan yanıtının ayrıntısı', () => {
       tools.runners.revenue_today = real;
     }
   });
+
+  it('kredi hareketi yalnız kişinin kendi sohbetini gösterir', async () => {
+    answer = () => reply('Tamam.', 4000, 400);
+    const mine = (await ask({ text: 'Sahibin sorusu' })).conversation;
+    const other = (await ask({ text: 'Müdürün gizli sorusu' }, mgr)).conversation;
+    const gone = (await ask({ text: 'Silinecek soru' })).conversation;
+    await api().delete(`/ai/conversations/${gone.id}`).expect(200);
+    const usage = await api().get('/ai/usage?kind=USAGE').expect(200);
+    expect(usage.body.items.slice(0, 3).map((i: any) => [i.conversationId, i.conversationTitle])).toEqual([[null, null], [null, null], [mine.id, 'Sahibin sorusu']]);
+    expect(usage.text).not.toContain(other.id);
+    expect(usage.text).not.toContain('gizli');
+    expect(usage.body.items[1].personName).toBe('Müdür Kişi');
+    await api(mgr).get('/ai/usage').expect(403);
+    expect((await api(B).get('/ai/usage').expect(200)).text).not.toContain(mine.id);
+  });
 });
