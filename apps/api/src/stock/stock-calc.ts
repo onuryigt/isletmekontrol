@@ -341,12 +341,12 @@ export function consumeOption(out: Consumption, recipe: RecipeShape, optionId: s
 export interface SaleContent {
   status: string;
   type: string;
-  items: { productKey: string | null; quantity: Dec | number | string; treat: boolean }[];
+  items: { productKey: string | null; quantity: Dec | number | string; treat: boolean; portionMilli?: number | null }[];
 }
 
 /** Fiş içeriğinin özeti: aynı içerik yeniden gelirse düşüm tekrar hesaplanmaz. */
 export function saleContentHash(s: SaleContent): string {
-  const items = s.items.map((i) => `${i.productKey ?? ''}|${dec(i.quantity).toFixed(3)}|${i.treat ? 1 : 0}`).sort();
+  const items = s.items.map((i) => `${i.productKey ?? ''}|${dec(i.quantity).toFixed(3)}|${i.treat ? 1 : 0}${i.portionMilli ? `|${i.portionMilli}` : ''}`).sort();
   return createHash('sha256').update(JSON.stringify([s.status, s.type, items])).digest('hex').slice(0, 32);
 }
 

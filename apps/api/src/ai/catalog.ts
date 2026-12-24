@@ -20,6 +20,9 @@ export const CATEGORY_LABEL: Record<ToolCategory, string> = {
   OPERATIONS: 'Operasyon',
 };
 
+/** Birden çok şubesi görünen kişide hazır sorular arasında açılan grup. Bağlantı izni değildir; aracın izin grubu `category` kalır. */
+export const BRANCH_GROUP = { key: 'BRANCHES', label: 'Şubeler' } as const;
+
 export interface ToolMeta {
   key: string;
   /** Hazır soru (panelde gösterilir). */
@@ -44,7 +47,19 @@ export interface ToolMeta {
   period?: boolean;
   /** Kişi bazında sonuç: adlar modele ve dış asistana gönderilmez, sonuç yorumlatılmaz. */
   personal?: boolean;
+  /** Birden çok şube görünürken "Şubeler" grubunda gösterilir; tek şubede kendi grubunda kalır. */
+  branches?: boolean;
+  /** Yalnız birden çok şube görünürken hazır soru olur; yazılan soru her zaman yanıtlanır. */
+  manyOnly?: boolean;
 }
+
+/** Hazır sorunun başlangıç ekranındaki grubu. */
+export const presetGroup = (t: ToolMeta, manyBranches: boolean): { key: string; label: string } =>
+  t.branches && manyBranches ? BRANCH_GROUP : { key: t.category, label: CATEGORY_LABEL[t.category] };
+
+/** Başlangıç ekranındaki gruplar, sırasıyla. */
+export const presetGroups = (manyBranches: boolean): { key: string; label: string }[] =>
+  Object.entries(CATEGORY_LABEL).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { ...BRANCH_GROUP }] : [{ key, label }]));
 
 export const TOOL_CATALOG: ToolMeta[] = [
   {
@@ -146,6 +161,24 @@ export const TOOL_CATALOG: ToolMeta[] = [
     match: [['kritik'], ['stok'], ['azalan'], ['biten'], ['tukenmek'], ['biten urun'], ['bitmek uzere']],
   },
   {
+    key: 'staff_products',
+    question: 'Bu ay hangi personel hangi ürünleri sattı?',
+    description: 'Kişilerin sattığı ürünler, adedi ve tutarı (satış sayıları raporu). Kişinin adı yazılırsa yalnız onun ürünleri: "Ali hangi ürünleri sattı".',
+    category: 'STAFF',
+    match: [],
+    period: true,
+    personal: true,
+  },
+  {
+    key: 'staff_hours',
+    question: 'Bu hafta kim kaç saat çalıştı?',
+    description: 'Seçilen dönemde kişi başına çalışılan gün ve saat, mola, planlanan saat ve fark (çalışma saatleri raporu). Dönem verilmezse bu hafta.',
+    category: 'STAFF',
+    match: [],
+    period: true,
+    personal: true,
+  },
+  {
     key: 'week_hours',
     question: 'Bu hafta haftalık sınırı aşan kim var?',
     description: 'Bu haftanın planlı vardiyalarına göre haftalık sınırını (kişi, rol ya da işletme) aşan kişiler ve fazla mesai süresi.',
@@ -225,9 +258,50 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'weekly_deviations',
+    question: 'Bu haftanın dikkat isteyen sapmaları neler?',
+    description: 'Son 7 günün net cirosu gün gün, önceki haftanın aynı günüyle; iptal, indirim ve silinen ürün tutarlarının önceki haftaya göre değişimi (gün defteri).',
+    category: 'OPERATIONS',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'table_history',
+    question: 'Bu ay masaların adisyon geçmişi nasıl?',
+    description: 'Masalı adisyonların sayısı, cirosu, ortalama oturma süresi ve en son kapananlar (masa geçmişi raporu).',
+    category: 'OPERATIONS',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'customer_transactions',
+    question: 'Bu ay müşterilerin sadakat işlemleri neler?',
+    description: 'Sadakat hareketleri: kazanım, kullanım, düzeltme ve süresi dolan sayısı; en son işlemler (sadakat hareketleri).',
+    category: 'OPERATIONS',
+    match: [],
+    period: true,
+    personal: true,
+  },
+  {
     key: 'cancellations',
     question: 'Bu ay iptaller, silinen ürünler ve zayi ne kadar?',
     description: 'Seçilen dönemde iptal edilen fişler, fişten silinen ürünler, bunların zayi olanı ve stokta girilen zayi.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'daily_sales',
+    question: 'Son 7 günün gün gün satışı nasıl?',
+    description: 'Seçilen dönemde gün gün net ciro, fiş, iade ve indirim (gün defteri). En çok 92 gün; dönem verilmezse son 7 gün.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'top_products',
+    question: 'Geçen hafta en çok hangi ürünler satıldı?',
+    description: 'Seçilen dönemde net satış adedi en yüksek ürünler, tutarı ve payı (satış sayıları raporu). Dönem verilmezse geçen hafta; bugün için top_products_today.',
     category: 'SALES',
     match: [],
     period: true,
@@ -239,6 +313,71 @@ export const TOOL_CATALOG: ToolMeta[] = [
     category: 'SALES',
     match: [],
     period: true,
+    branches: true,
+  },
+  {
+    key: 'option_sales',
+    question: 'Bu ay en çok hangi ürün seçenekleri tercih edildi?',
+    description: 'Satış ekranında seçilen ürün seçenekleri ve porsiyonlar: adet, grup içi pay ve ek ciro (seçenek satışları raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'delivery_sales',
+    question: 'Bu ay paket servis satışları nasıl?',
+    description: 'Paket servis cirosu ve fişi; pazaryeri ve komisyonsuz ayrımı, platforma göre tahmini komisyon (satış kanalları raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'menu_suggestions',
+    question: 'Menüde satışı ya da marjı düşük ürünler hangileri?',
+    description: 'Menü önerileri: seçilen dönemde az satan ve kâr marjı düşük ürünler, gerekçesi ve sayılarıyla. Maliyeti tam bilinmeyen ürün marj önerisine girmez. Dönem verilmezse son 30 gün.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'branch_top_products',
+    question: 'Bu ay şubelerin en çok satan ürünleri hangileri?',
+    description: 'Seçilen dönemde her şubede net satış adedi en yüksek üç ürün, adedi ve satış tutarı (satış sayıları raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
+  },
+  {
+    key: 'branch_basket',
+    question: 'Şubelerin ortalama hesabı önceki döneme göre nasıl değişti?',
+    description: 'Şubelerin fiş başına ortalama hesabı ve önceki dönemin aynı uzunluktaki bölümüne göre değişimi (şube gelir raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
+  },
+  {
+    key: 'branch_no_sales',
+    question: 'Bugün satış yapmayan şubeler hangileri?',
+    description: 'Seçilen dönemde kapanan satış fişi olmayan etkin şubeler. Dönem verilmezse bugün.',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
+  },
+  {
+    key: 'branch_list',
+    question: 'Şubelerimin listesi ve bu ayki ciroları nedir?',
+    description: 'Görülebilen şubeler; seçilen dönemdeki net ciro, fiş sayısı ve cirodaki pay (şube gelir raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
   },
   {
     key: 'staff_sales',
@@ -248,6 +387,22 @@ export const TOOL_CATALOG: ToolMeta[] = [
     match: [],
     period: true,
     personal: true,
+  },
+  {
+    key: 'discounts',
+    question: 'Bu ay ne kadar indirim yapıldı, hangi indirimler kullanıldı?',
+    description: 'Seçilen dönemdeki indirim toplamı, indirimli fiş sayısı, oranı; indirim adına ve nedenine göre dağılımı (İndirimler raporu). Bugünün indirimi için payments_today.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'cash_out',
+    question: 'Bu ay kasadan ne kadar para çıktı?',
+    description: 'Satış ekranı kasasından çıkan para: para çıkışı, ara çekim ve kasadan ödenen giderler; şubeye göre adet ve tutar (kasa hareketleri).',
+    category: 'FINANCE',
+    match: [],
+    period: true,
   },
   {
     key: 'staff_breaks',
@@ -356,7 +511,23 @@ const FOLLOW_UPS: Record<string, string[]> = {
   sales_by_category: ['busiest_hours', 'staff_sales', 'branch_change'],
   busiest_hours: ['sales_by_category', 'staff_sales'],
   cancellations: ['sales_by_category', 'critical_stock'],
-  branch_change: ['sales_by_category', 'net_profit'],
+  branch_change: ['branch_basket', 'branch_top_products', 'sales_by_category', 'net_profit'],
+  branch_top_products: ['sales_by_category', 'branch_change', 'branch_basket'],
+  branch_basket: ['branch_change', 'branch_top_products', 'branch_list'],
+  branch_no_sales: ['branch_list', 'branch_change', 'revenue_today'],
+  branch_list: ['branch_change', 'branch_no_sales', 'branch_top_products'],
+  menu_suggestions: ['top_products', 'sales_by_category', 'net_profit'],
+  option_sales: ['top_products', 'sales_by_category'],
+  delivery_sales: ['daily_sales', 'sales_by_category', 'busiest_hours'],
+  table_history: ['covers_today', 'busiest_hours', 'cancellations'],
+  customer_transactions: ['covers_today', 'delivery_sales', 'discounts'],
+  weekly_deviations: ['cancellations', 'daily_sales', 'discounts'],
+  staff_products: ['staff_sales', 'staff_hours', 'staff_breaks'],
+  staff_hours: ['staff_breaks', 'staff_products', 'week_hours'],
+  discounts: ['cash_out', 'cancellations', 'payments_today'],
+  cash_out: ['income_expense', 'discounts', 'payments_today'],
+  daily_sales: ['top_products', 'busiest_hours', 'revenue_week'],
+  top_products: ['sales_by_category', 'daily_sales', 'top_products_today'],
   staff_sales: ['sales_by_category', 'busiest_hours'],
   staff_breaks: ['late_today', 'working_now'],
   income_expense: ['net_profit', 'expenses_month'],

@@ -29,6 +29,8 @@ import type { Lang } from '../i18n/language';
 import { localizedTableFile } from './export-lang';
 import { CsvColumn } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
+import { fileSlug } from '../pdf/pdf';
+import { paymentsPdf, PDF_ROWS } from './payments-pdf';
 import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
@@ -215,12 +217,20 @@ export class PosPaymentReportsService {
     return localizedTableFile(lang, format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 
-  /** Günlük hesap tablosunun PDF'i (yalnız daily-methods). */
+  /** Günlük hesap tablosunun ve ödemeler listesinin PDF'i. Ödemeler, listeyle aynı sorgudan ve aynı süzgeçlerle çıkar. */
   async exportPdf(access: Access, report: string, q: PaymentReportQuery, lang: Lang = 'tr') {
-    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu için hazırlanır.');
+    const now = this.now();
+    if (report === 'payments') {
+      const out = await this.run(access, report, { ...q, offset: 0, limit: PDF_ROWS });
+      const scopeLabel = String(out.scopeLabel ?? '');
+      const labels = { status: STATUS_LABEL, source: SOURCE_LABEL, match: MATCH_LABEL, kind: PAYMENT_LABEL as Record<string, string> };
+      const body = await paymentsPdf(out, q, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now, labels, lang });
+      return { body, filename: `odemeler-${fileSlug(scopeLabel)}-${out.range!.fromDay}_${out.range!.toDay}.pdf`, meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length, count: out.count } };
+    }
+    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu ve ödemeler listesi için hazırlanır.');
     const out = await this.run(access, report, q, true);
     const scopeLabel = String(out.scopeLabel ?? '');
-    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now: this.now(), lang });
+    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now, lang });
     return { body, filename: dailyMethodsPdfName(out, scopeLabel), meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length } };
   }
 
@@ -276,6 +286,8 @@ export class PosPaymentReportsService {
     return {
       report: 'payments',
       range: { fromDay: s.fromDay, toDay: s.toDay },
+      timeZone: s.branches[0]?.timezone ?? 'Europe/Istanbul',
+      scopeLabel: s.branches.length === 1 ? s.branches[0].name : `${s.branches.length} şube`,
       count,
       rows: rows.map((p) => ({
         id: p.id,

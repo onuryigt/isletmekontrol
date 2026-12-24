@@ -1,12 +1,19 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
+import type { Response } from 'express';
+
 import { Access } from '../access/access';
+import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
+import { requestLanguage } from '../i18n/language';
+import { tmsg } from '../i18n/msg';
+import { XLSX_MIME } from '../sales/report-export';
 import { franchiseDaily } from './franchise-daily';
-import { addDays, FEE_BASES, isDay, FEE_KINDS, type FeeBasis, type FeeKind } from './franchise-fees';
+import { franchiseDailyFile } from './franchise-daily-export';
+import { addDays, FEE_BASES, isDay, spanDays, FEE_KINDS, type FeeBasis, type FeeKind } from './franchise-fees';
 import { ENTRY_KINDS, FranchiseOfficeService, type ManualEntryKind } from './franchise-office.service';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -102,6 +109,9 @@ export class BillPreviewQueryDto {
 
 export class DailyQueryDto {
   @IsOptional() @Matches(DAY) day?: string;
+  /** Aralık (uçlar dahil, en çok 31 gün); ikisi birlikte verilir ve `day` yerine geçer. */
+  @IsOptional() @Matches(DAY) from?: string;
+  @IsOptional() @Matches(DAY) to?: string;
 }
 
 @Controller('franchise-office')
@@ -228,14 +238,41 @@ export class FranchiseOfficeController {
   }
 }
 
-/** Franchise günlük raporu: satış raporu izniyle. Gün verilmezse dün (İstanbul). */
+/** Günlük raporda en uzun aralık. */
+const DAILY_MAX_DAYS = 31;
+
+/** Franchise günlük raporu: satış raporu izniyle. Gün ya da aralık verilmezse dün (İstanbul). */
 @Controller('franchise-daily')
 @RequirePermission('SALES_VIEW')
 export class FranchiseDailyController {
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService, private readonly audit: AuditService) {}
 
   @Get()
   daily(@CurrentAccess() access: Access, @Query() q: DailyQueryDto) {
+    return this.read(access, q);
+  }
+
+  /** Ekrandaki tablonun Excel dosyası: şubeler ve şehirler ayrı sayfada, toplamlar ekranla aynı. */
+  @Get('export')
+  async export(@CurrentAccess() access: Access, @Query() q: DailyQueryDto, @Res() res: Response) {
+    const report = await this.read(access, q);
+    const span = report.days > 1 ? `${report.from}_${report.to}` : report.day;
+    await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: 'franchise-daily', meta: { from: report.from, to: report.to, rows: report.rows.length } });
+    res.setHeader('Content-Type', XLSX_MIME);
+    res.setHeader('Content-Disposition', `attachment; filename="franchise-gunluk-${span}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(franchiseDailyFile(report, await requestLanguage()));
+  }
+
+  private read(access: Access, q: DailyQueryDto) {
+    if (q.from !== undefined || q.to !== undefined) {
+      const { from, to } = q;
+      if (!from || !to) throw new BadRequestException('Başlangıç ve bitiş gününü birlikte seçin.');
+      if (!isDay(from) || !isDay(to)) throw new BadRequestException('Gün geçersiz.');
+      if (to < from) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
+      if (spanDays(from, to) > DAILY_MAX_DAYS) throw new BadRequestException(tmsg('Tarih aralığı en fazla {days} gün olabilir.', { days: DAILY_MAX_DAYS }));
+      return this.db.run(access, (tx) => franchiseDaily(tx, access, from, undefined, to), { timeoutMs: 30_000 });
+    }
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const day = q.day ?? addDays(today, -1);
     if (!isDay(day)) throw new BadRequestException('Gün geçersiz.');

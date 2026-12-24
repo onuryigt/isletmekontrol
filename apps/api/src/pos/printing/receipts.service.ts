@@ -16,14 +16,16 @@ import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../../db/prisma.service';
 import { allocate, vatOf } from '../money';
+import { i18nOf } from '../catalog-extras';
+import { effectiveSettings } from '../settings';
 import { receiptTrackingUrl } from '../qr/receipt-tracking';
 import { priceOf } from '../pricing';
-import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintRule, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
+import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintRule, ReceiptBlock, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { effectivePrintSettings, effectiveRules, type PrintSettingsValues } from './print-settings';
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { AccountFileStorage } from '../../account/account-files';
 import { receiptLogo } from './receipt-logo';
-import { renderReceipt } from './receipt-render';
+import { renderReceipt, tipsAllowed } from './receipt-render';
 
 export interface ReceiptScope {
   accountId: string;
@@ -63,9 +65,20 @@ export async function activeTemplate(tx: Tx, scope: { businessId: string; branch
 export class PosReceiptsService {
   constructor(private readonly files: AccountFileStorage = new AccountFileStorage()) {}
 
+  /** Fişteki bahşiş önerisinin oranları: işletmenin satış ekranı ayarı (telefondaki öneriyle aynı katman). */
+  async tipRates(tx: Tx, scope: Pick<ReceiptScope, 'accountId' | 'businessId'>, blocks: ReceiptBlock[]): Promise<number[] | undefined> {
+    if (!blocks.some((b) => b.type === 'TOTALS' && b.enabled && b.options?.tipSuggestions === true)) return undefined;
+    const { accountId, businessId } = scope;
+    const row = await tx.posSettings.findFirst({ where: { accountId, businessId }, select: { settings: true } });
+    return effectiveSettings({ business: row?.settings }).values.tipPresets;
+  }
+
   async render(tx: Tx, scope: Pick<ReceiptScope, 'accountId' | 'businessId'>,
     args: Parameters<typeof renderReceipt>, preview = false) {
-    const [kind, blocks, data, columns, settings] = args;
+    const [kind, blocks, given, columns, settings] = args;
+    // Ön izlemede açılan seçenek örnek fişte de görünür.
+    const tipRates = kind === 'BILL' && (preview || tipsAllowed(given as BillReceiptData)) ? await this.tipRates(tx, scope, blocks) : undefined;
+    const data = tipRates ? { ...(given as BillReceiptData), tipRates } : given;
     const plain = () => renderReceipt(kind, blocks, data, columns, { ...settings, logoOnReceipt: false });
     if (kind !== 'BILL' || !blocks.some(b => b.type === 'LOGO' && b.enabled)) return { document: plain() };
     if (!settings?.logoOnReceipt) return { document: plain(), logoWarning: 'Yazdırma ayarlarında “Fişte logo” kapalı.' };
@@ -147,10 +160,9 @@ export class PosReceiptsService {
     const single = new Set(
       setIds.length ? (await tx.posMenuItem.findMany({ where: { id: { in: setIds }, printAsSingleLine: true }, select: { id: true } })).map((m) => m.id) : [],
     );
-    // M26: konaklama kalemi fişte gece birimiyle.
     const itemIds = [...new Set(tops.filter((l) => l.menuItemId).map((l) => l.menuItemId!))];
-    const nights = new Set(
-      itemIds.length ? (await tx.posMenuItem.findMany({ where: { id: { in: itemIds }, saleUnit: 'LODGING' }, select: { id: true } })).map((m) => m.id) : [],
+    const items = new Map(
+      itemIds.length ? (await tx.posMenuItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, saleUnit: true, nameI18n: true } })).map((m) => [m.id, m]) : [],
     );
 
     // KDV tablosu: oran başına net ve KDV; servis ücreti oranlara net ağırlığıyla paylaştırılır.
@@ -177,6 +189,7 @@ export class PosReceiptsService {
       .sort((a, b) => a[0] - b[0])
       .map(([rateBp, v]) => ({ rateBp, base: v.gross - v.tax, tax: v.tax }));
 
+    const online = await tx.posDelivery.count({ where: { accountId: scope.accountId, ticketId: t.id, OR: [{ collected: true }, { paymentChannel: 'ONLINE' }] } });
     const info = await tx.posBranchInfo.findUnique({ where: { branchId: t.branchId }, select: { wifi: true, receiptFooter: true, qrUrl: true } });
     const biz = t.business;
     const place = [biz.district, biz.city].filter(Boolean).join('/');
@@ -211,6 +224,7 @@ export class PosReceiptsService {
       lines: tops.map((l) => {
         const top = pricing.tops.get(l.id);
         const q = Number(l.quantity);
+        const item = l.menuItemId ? items.get(l.menuItemId) : undefined;
         const gross = top?.gross ?? l.total;
         return {
           name: l.name,
@@ -222,7 +236,12 @@ export class PosReceiptsService {
           treat: l.treat,
           discount: top ? top.lineDiscount + (top.treat ? 0 : Math.min(top.promo, gross)) : 0,
           ...(l.menuItemId && single.has(l.menuItemId) ? { printAsSingleLine: true } : {}),
-          ...(l.menuItemId && nights.has(l.menuItemId) ? { unit: 'gece' } : {}),
+          taxRateBp: l.taxRateBp,
+          course: l.course,
+          // M26: konaklama kalemi fişte gece birimiyle.
+          ...(item?.saleUnit === 'LODGING' ? { unit: 'gece' } : {}),
+          ...(item?.saleUnit === 'KG' ? { weighed: true } : {}),
+          ...(item?.nameI18n ? { names: i18nOf(item.nameI18n) } : {}),
         };
       }),
       subtotal: pricing.subtotal,
@@ -234,6 +253,7 @@ export class PosReceiptsService {
       taxes,
       payments: t.payments.filter(p => p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID').map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered, change: p.change })),
       paidTotal: t.paidTotal,
+      ...(online || t.payments.some((p) => p.status === 'PENDING') ? { paymentStarted: true } : {}),
       wifi: parseWifi(info?.wifi),
       qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,
       footer: info?.receiptFooter ?? null,
@@ -273,6 +293,6 @@ export function kitchenFromBill(bill: BillReceiptData, kind: KitchenReceiptData[
     courseName: null,
     ticketNote: bill.ticketNote,
     reason: kind === 'VOID' || kind === 'WASTE' ? 'Ön izleme' : null,
-    items: bill.lines.map((l) => ({ name: l.name, quantity: l.quantity, detail: l.detail, note: l.note, printAsSingleLine: l.printAsSingleLine })),
+    items: bill.lines.map((l) => ({ name: l.name, quantity: l.quantity, detail: l.detail, note: l.note, printAsSingleLine: l.printAsSingleLine, weighed: l.weighed, names: l.names, course: l.course })),
   };
 }

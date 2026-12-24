@@ -34,8 +34,8 @@ import { SalesDepthService } from '../sales/sales-depth.service';
 import { SalesReportsService } from '../sales/sales-reports.service';
 import { stockDigest } from '../stock/stock-digest';
 import { businessModelOf } from '../accounts/business-model';
-import type { DepthQueryDto } from '../sales/dto';
-import { buildNetwork, treatLimits } from '../sales/network-reports';
+import { type DepthQueryDto, REPORT_FORMATS, type ReportFormat } from '../sales/dto';
+import { buildNetwork, EXTRA_PERMISSION, treatLimits } from '../sales/network-reports';
 import { loadThresholds } from '../sales/sales-report-settings';
 import { comparable, type CurrencyInfo, moneyUnit, settingDiffers, storedCurrencies } from '../sales/currency';
 import { SalesBudgetsService } from '../sales/budgets.service';
@@ -43,11 +43,12 @@ import { MONTH_LABELS } from '../sales/budgets';
 import type { WorkingHoursQueryDto } from '../workforce/phase41.dto';
 import { WorkingHoursService } from '../workforce/working-hours.service';
 import { DELIVERY_FILE_TTL_DAYS, DeliveryFilesService, type StoredAttachment } from './delivery-files.service';
-import { type DeliveryNeeds, needsOf, REPORT_PERMISSION } from './delivery-needs';
+import { type DeliveryNeeds, needsOf } from './delivery-needs';
 import { mobileDigest } from './mobile-digest';
 import { reportFilters, reportQuery } from './scheduled-report';
 import { workHoursAlerts, workHoursLimitText } from './work-hours-alert';
 import {
+  addDays,
   attachmentName,
   chartAttachmentName,
   dayStr,
@@ -111,7 +112,7 @@ interface Scope {
 interface SavedReport {
   slug: string;
   title: string;
-  format: 'csv' | 'xlsx';
+  format: ReportFormat;
   params: Record<string, string>;
 }
 
@@ -202,6 +203,7 @@ export class ReportSubscriptionsService {
       maxRecipients: MAX_RECIPIENTS,
       frequencies: FREQUENCIES,
       reports: reports.map((r) => ({ slug: r.slug, title: r.title, group: r.group, description: r.description, filters: r.filters.filter((f) => !PERIOD_FILTERS.has(f)) })),
+      reportFormats: REPORT_FORMATS,
       deliveryFiles: true,
       fileTtlDays: DELIVERY_FILE_TTL_DAYS,
       mailEnabled: this.mailEnabled(),
@@ -215,7 +217,7 @@ export class ReportSubscriptionsService {
   /** Kişinin aboneliğe ekleyebileceği raporlar. */
   private async reports(access: Access) {
     return (await this.depth.catalog(access)).filter((r) => {
-      const extra = REPORT_PERMISSION[r.slug];
+      const extra = EXTRA_PERMISSION[r.slug];
       return !('hidden' in r && r.hidden) && (!extra || access.has(extra));
     });
   }
@@ -403,7 +405,11 @@ export class ReportSubscriptionsService {
   private async normalizeReport(access: Access, report: SaveReportSubscriptionDto['report'], scope: Scope): Promise<Pick<Normalized, 'reportSlug' | 'reportFormat' | 'reportParams'>> {
     if (!report) return { reportSlug: null, reportFormat: null, reportParams: {} };
     if (!(await this.reports(access)).some((r) => r.slug === report.slug)) throw new NotFoundException('Rapor bulunamadı.');
-    return { reportSlug: report.slug, reportFormat: report.format ?? 'xlsx', reportParams: await reportFilters(report.params ?? {}, scope) };
+    const params = await reportFilters(report.params ?? {}, scope);
+    // Bölge ve sütun seçimi dünün verisiyle sınanır.
+    const yesterday = addDays(new Date().toISOString().slice(0, 10), -1);
+    await this.depth.checkFilters(access, report.slug, reportQuery(report.slug, params, scope, { from: yesterday, to: yesterday }, yesterday));
+    return { reportSlug: report.slug, reportFormat: report.format ?? 'xlsx', reportParams: params };
   }
 
   /** Üyenin o anki yetkisi; hesapta etkin değilse null. */
@@ -422,7 +428,7 @@ export class ReportSubscriptionsService {
 
   /** Aboneliğin seçtiklerinden en az birini alabilir mi: satış bölümleri ve rapor bütün şubeleri, stok en az bir şubeyi ister. */
   private sees(access: Access, refs: BranchRef[], wants: Wants) {
-    const extra = wants.report && REPORT_PERMISSION[wants.report];
+    const extra = wants.report && EXTRA_PERMISSION[wants.report];
     const report = !!wants.report && (!extra || refs.some((b) => access.coversBranch(extra, b)));
     if ((report || wants.sections.some((k) => !isStock(k))) && this.seesSales(access, refs)) return true;
     return wants.sections.some(isStock) && access.has('STOCK_VIEW') && refs.some((b) => access.coversBranch('STOCK_VIEW', b));
@@ -604,7 +610,7 @@ export class ReportSubscriptionsService {
             for (const r of hours.rows) if (r.alert) rows.push({ kind: 'Personel-saat', day: '', branch: String(r.branch ?? ''), staff: String(r.staff ?? ''), detail: String(r.alert) });
           } catch (e) {
             if (!(e instanceof HttpException)) throw e;
-            skipped.push('Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.');
+            skipped.push(e instanceof ForbiddenException ? 'Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.' : e.message);
           }
         } else skipped.push('Personel-saat alt eşiği tanımlı değil.');
         const t = treatLimits(q, thresholds);
@@ -697,7 +703,7 @@ export class ReportSubscriptionsService {
 
   private reportOf(s: Pick<ReportSubscription, 'reportSlug' | 'reportFormat' | 'reportParams'>): SavedReport | null {
     if (!s.reportSlug) return null;
-    return { slug: s.reportSlug, title: this.depth.titleOf(s.reportSlug), format: s.reportFormat === 'csv' ? 'csv' : 'xlsx', params: s.reportParams as Record<string, string> };
+    return { slug: s.reportSlug, title: this.depth.titleOf(s.reportSlug), format: (s.reportFormat ?? 'xlsx') as ReportFormat, params: s.reportParams as Record<string, string> };
   }
 
   /** Süzgeçli raporun dosyası; kişi raporu göremiyorsa null, hazırlanamıyorsa nedeni. */

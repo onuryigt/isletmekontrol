@@ -25,7 +25,9 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CATALOG_RESET_CONFIRM } from './catalog-reset.dto';
 import { PosEventsService } from './events.service';
+import { trackMenu } from './menu-changes';
 import { tmsg } from '../i18n/msg';
+import { actorName } from '../stock/stock-common';
 
 const PERM = 'POS_MANAGE';
 /** Sahip dışında temizleme yapabilen rol şablonları. */
@@ -115,7 +117,7 @@ export class PosCatalogResetService {
         });
       }
       const now = new Date();
-      await this.apply(tx, businessId, d, now);
+      await trackMenu(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name: await actorName(tx, access) }, [...d.archiveItemIds, ...d.removeItemIds], () => this.apply(tx, businessId, d, now));
       const p = d.plan;
       await audit(tx, access, {
         action: 'pos.catalog_reset',

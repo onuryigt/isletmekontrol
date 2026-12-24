@@ -32,11 +32,13 @@ import { detectDocument, FinanceDocumentStorage } from '../finance-document-stor
 import { actorName, coveredBranch, financeRuns, requireAny } from '../finance-common';
 import { InvoicesService } from '../invoices.service';
 import { computeInvoice, normalizeTaxId } from '../ledger';
-import { coversAnyBranch } from '../ledger-common';
+import { coversAnyBranch, supplierByName } from '../ledger-common';
 import { CreateInvoiceDto, InvoiceLineDto } from '../ledger.dto';
 import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.service';
 import { PartiesService } from '../parties.service';
-import { EInvoiceService, EINVOICE_READERS } from './einvoice.service';
+import { EInvoiceService, EINVOICE_READERS, textDraft } from './einvoice.service';
+import { decodeText } from './text-invoice';
+import { convertDraft, currencyDiffers, documentRate, rateHint } from './document-currency';
 import type { InvoiceDraft } from './ubl';
 import { tmsg } from '../../i18n/msg';
 
@@ -84,6 +86,8 @@ export interface ConfirmInput {
   stockWarehouseId?: string | null;
   /** Önerilen (kesin olmayan) eşleşmeleri de kabul et. */
   acceptSuggestions?: boolean;
+  exchangeRate?: number;
+  acknowledgeCurrency?: boolean;
   lines?: ConfirmLine[];
 }
 
@@ -168,7 +172,14 @@ export class InvoiceBatchService {
         return { f, fileName, kind: { mime: 'application/xml', ext: 'xml' } as const, error: null };
       }
       const kind = detectDocument(f.buffer);
-      return { f, fileName, kind, error: kind ? null : 'Yalnızca fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası okunur.' };
+      if (kind) return { f, fileName, kind, error: null };
+      try {
+        // Metin fatura: içerik belgeyle birlikte saklanır; okunamayan dosya baştan nedeniyle ayrılır.
+        textDraft(f.buffer);
+        return { f, fileName, kind: { mime: /\.csv$/i.test(fileName) ? 'text/csv' : 'text/plain', ext: 'text' } as const, error: null };
+      } catch (e) {
+        return { f, fileName, kind: null, error: errorText(e) };
+      }
     });
     const created = await this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, businessId, CONVERTERS);
@@ -194,12 +205,13 @@ export class InvoiceBatchService {
             mimeType: p.kind?.mime ?? (p.f.mimetype ?? 'application/octet-stream').slice(0, 100),
             sizeBytes: p.f.buffer.length,
             fileHash: sha256(p.f.buffer),
-            xml: p.kind?.ext === 'xml' ? p.f.buffer.toString('utf8') : null,
+            // XML ve metin faturanın içeriği (dosya deposuna yazılmaz).
+            xml: p.kind?.ext === 'xml' ? p.f.buffer.toString('utf8') : p.kind?.ext === 'text' ? decodeText(p.f.buffer) : null,
             status: p.error ? 'FAILED' : 'QUEUED',
             error: p.error,
           },
         });
-        const key = p.kind && p.kind.ext !== 'xml' ? FinanceDocumentStorage.keyFor(access.accountId, batch.id, item.id, p.kind.ext) : null;
+        const key = p.kind && p.kind.ext !== 'xml' && p.kind.ext !== 'text' ? FinanceDocumentStorage.keyFor(access.accountId, batch.id, item.id, p.kind.ext) : null;
         if (key) await tx.invoiceReadItem.update({ where: { id: item.id }, data: { storageKey: key } });
         items.push({ id: item.id, key, buffer: p.f.buffer });
       }
@@ -233,6 +245,8 @@ export class InvoiceBatchService {
       if (next === null) {
         // Bildirim yazılamazsa okuma bozulmuş sayılmaz; zamanlayıcı yeniden dener.
         await this.announce(access.accountId, batchId).catch((e) => this.logger.warn(`Okuma partisi ${batchId} bildirilemedi: ${(e as Error).message}`));
+        // Yeniden okuma ikinci bildirim göndermez; okutan kişinin açık ekranı yine tazelenir.
+        if (done) this.notifications.signal('FINANCE', [access.membershipId]);
         return done;
       }
       if (next === undefined) continue;
@@ -325,7 +339,7 @@ export class InvoiceBatchService {
     try {
       const buffer = item.xml !== null ? Buffer.from(item.xml, 'utf8') : await this.storage.read(item.storageKey as string);
       const out = (await this.einvoice.readDocument(access, item.businessId, { buffer, size: buffer.length, originalname: item.fileName, mimetype: item.mimeType })) as {
-        via: 'XML' | 'READER';
+        via: 'XML' | 'READER' | 'TEXT';
         draft: InvoiceDraft;
       };
       const draft = out.draft;
@@ -402,7 +416,11 @@ export class InvoiceBatchService {
     return out;
   }
 
-  private view(i: ItemRow, dup: string | undefined) {
+  private async currencyOf(tx: Tx, businessId: string): Promise<string> {
+    return (await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } })).currency;
+  }
+
+  private view(i: ItemRow, dup: string | undefined, businessCurrency: string) {
     const draft = i.draft as unknown as InvoiceDraft | null;
     const gap = draft && i.draftTotal !== null ? totalGap(draft, i.draftTotal) : null;
     return {
@@ -427,6 +445,12 @@ export class InvoiceBatchService {
       /** Belgedeki toplam − okunan kalemlerin toplamı (kuruş). */
       totalGap: gap,
       duplicate: dup ?? null,
+      /** Belgenin para birimi (bilinmiyorsa null) ve işletmeninkinden farklı mı: farklıysa aktarırken kur ya da onay istenir. */
+      currency: draft?.currency ?? null,
+      currencyMismatch: currencyDiffers(draft?.currency, businessCurrency),
+      suggestedRate: rateHint(draft?.exchangeRate, businessCurrency),
+      /** Güvenle okunamayan alanlar (form işaretler). */
+      uncertainFields: draft?.uncertainFields ?? [],
       invoiceId: i.invoiceId,
       /** Belgeye özel depo seçildiyse (boş seçim "stoğa işleme" demektir); seçilmediyse partinin varsayılanı geçer. */
       warehouseSet: i.warehouseSet,
@@ -445,6 +469,7 @@ export class InvoiceBatchService {
       await tx.invoiceReadItem.updateMany({ where: { batchId: id, status: 'READING', updatedAt: { lt: new Date(Date.now() - STALE_READING_MS) } }, data: { status: 'QUEUED' } });
       const items = await tx.invoiceReadItem.findMany({ where: { batchId: id }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], });
       const dups = await this.duplicates(tx, items as ItemRow[]);
+      const currency = await this.currencyOf(tx, batch.businessId);
       const counts: Record<ReadItemStatus, number> = { QUEUED: 0, READING: 0, READ: 0, FAILED: 0, CONFIRMED: 0, DISMISSED: 0 };
       for (const i of items) counts[i.status as ReadItemStatus] += 1;
       return {
@@ -456,7 +481,7 @@ export class InvoiceBatchService {
         defaultWarehouseId: batch.defaultWarehouseId,
         counts,
         busy: counts.QUEUED + counts.READING > 0,
-        items: (items as ItemRow[]).map((i) => this.view(i, dups.get(i.id))),
+        items: (items as ItemRow[]).map((i) => this.view(i, dups.get(i.id), currency)),
       };
     });
     if (out.counts.QUEUED && access.has('INVOICE_CREATE')) this.kick(access, id);
@@ -464,25 +489,31 @@ export class InvoiceBatchService {
   }
 
   /** Okunan belgenin taslağı, tedarikçi kartı ve kalem eşleşmeleri. */
-  async item(access: Access, id: string) {
+  async item(access: Access, id: string, partyId?: string) {
     requireAny(access, EINVOICE_READERS);
     return this.db.run(access, async (tx) => {
       const i = await this.itemRow(tx, access, id, EINVOICE_READERS);
       const dups = await this.duplicates(tx, [i]);
       const draft = i.draft as unknown as InvoiceDraft | null;
       const stockOn = access.moduleEnabled('STOCK');
+      // Vergi numarası okunamadıysa seçilen ya da adı birebir tutan cari kart öğrenilmiş eşleşmeleri getirir.
+      const chosen = partyId ? await tx.ledgerParty.findFirst({ where: { id: partyId, businessId: i.businessId, isSupplier: true }, select: { id: true, name: true } }) : null;
+      if (partyId && !chosen) throw new BadRequestException('Cari kart bu işletmeye ait değil.');
+      const byName = !chosen && !i.supplierTaxId && i.supplierName ? await supplierByName(tx, i.businessId, i.supplierName) : null;
       const resolved: ResolvedLine[] | null =
-        draft && stockOn ? await resolveLines(tx, i.businessId, i.supplierTaxId, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null }))) : null;
+        draft && stockOn ? await resolveLines(tx, i.businessId, { taxId: i.supplierTaxId, partyId: (chosen ?? byName)?.id }, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null }))) : null;
       const party = i.supplierTaxId
         ? await tx.ledgerParty.findFirst({ where: { businessId: i.businessId, taxId: i.supplierTaxId }, select: { id: true, name: true, isSupplier: true, archivedAt: true } })
         : null;
       return {
-        ...this.view(i, dups.get(i.id)),
+        ...this.view(i, dups.get(i.id), await this.currencyOf(tx, i.businessId)),
         stockEnabled: stockOn,
         warnings: draft?.warnings ?? [],
         dueDate: draft?.dueDate ?? null,
         isReturn: draft?.isReturn ?? false,
         supplier: party ? { id: party.id, name: party.name, isSupplier: party.isSupplier, archived: !!party.archivedAt } : null,
+        /** Vergi numarası yokken adı birebir tutan tedarikçi kartı: ekran seçili önerir, aktarırken `partyId` gönderilir. */
+        suggestedSupplier: byName,
         lines: (draft?.lines ?? []).map((l, idx) => ({
           index: idx,
           productName: l.productName,
@@ -504,7 +535,7 @@ export class InvoiceBatchService {
   async file(access: Access, id: string): Promise<{ data: Buffer; mime: string; name: string }> {
     requireAny(access, EINVOICE_READERS);
     const i = await this.db.run(access, (tx) => this.itemRow(tx, access, id, EINVOICE_READERS));
-    if (i.xml !== null) return { data: Buffer.from(i.xml, 'utf8'), mime: 'application/xml', name: i.fileName };
+    if (i.xml !== null) return { data: Buffer.from(i.xml, 'utf8'), mime: i.mimeType.startsWith('text/') ? `${i.mimeType}; charset=utf-8` : 'application/xml', name: i.fileName };
     if (!i.storageKey) throw new NotFoundException('Belgenin dosyası yok.');
     return { data: await this.storage.read(i.storageKey), mime: i.mimeType, name: i.fileName };
   }
@@ -616,7 +647,8 @@ export class InvoiceBatchService {
       const i = await this.itemRow(tx, access, id, CONVERTERS);
       if (i.status === 'CONFIRMED') throw new ConflictException({ statusCode: 409, code: 'ALREADY_CONFIRMED', message: 'Bu belge zaten faturaya aktarıldı.', invoiceId: i.invoiceId });
       if (i.status !== 'READ') throw new ConflictException('Yalnız okunmuş ve onay bekleyen belge aktarılır.');
-      const draft = i.draft as unknown as InvoiceDraft;
+      const read = i.draft as unknown as InvoiceDraft;
+      const draft = convertDraft(read, documentRate(read.currency, await this.currencyOf(tx, i.businessId), dto, read.exchangeRate ?? null));
       const branch = await coveredBranch(tx, access, dto.branchId, CONVERTERS, { active: true });
       if (branch.businessId !== i.businessId) throw new BadRequestException('Şube bu belgenin işletmesinde değil.');
       const documentNo = (dto.documentNo ?? draft.documentNo ?? '').trim();
@@ -639,7 +671,7 @@ export class InvoiceBatchService {
       }
       const stockOn = access.moduleEnabled('STOCK');
       const resolved: ResolvedLine[] = stockOn
-        ? await resolveLines(tx, i.businessId, i.supplierTaxId, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null })))
+        ? await resolveLines(tx, i.businessId, { taxId: i.supplierTaxId, partyId }, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null })))
         : draft.lines.map(() => ({ match: null, suggestion: null }));
       // Aynı anda iki kişi onaylamasın: belge önce ayrılır, fatura yazılamazsa geri bırakılır.
       const claimed = await tx.invoiceReadItem.updateMany({ where: { id, status: 'READ' }, data: { status: 'CONFIRMED', confirmedAt: new Date() } });
@@ -702,7 +734,7 @@ export class InvoiceBatchService {
           action: 'invoice_read.item_confirmed',
           entityType: 'INVOICE_READ_ITEM',
           entityId: id,
-          meta: { fileName: i.fileName, documentNo: prep.documentNo, branchName: prep.branchName, grandTotal: invoice.grandTotal, matchedLines: lines.filter((l) => (l as { stockProductId?: string }).stockProductId).length, lines: lines.length },
+          meta: { fileName: i.fileName, documentNo: prep.documentNo, branchName: prep.branchName, grandTotal: invoice.grandTotal, ...(dto.exchangeRate || dto.acknowledgeCurrency ? { currency: draft.currency, exchangeRate: dto.exchangeRate } : {}), matchedLines: lines.filter((l) => (l as { stockProductId?: string }).stockProductId).length, lines: lines.length },
         });
       });
       return { invoiceId: invoice.id, batchId: i.batchId };

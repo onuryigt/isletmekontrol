@@ -8,11 +8,13 @@
  *  - unusual-treats: personel-gün başına ikram, ortalamanın belirgin üstündeyse
  *    nedeniyle birlikte listelenir. Eşik ayarlanır (kat ve en az tutar).
  *  - branch-sell-counts: şube × ürün adet (ya da ciro) matrisi.
- *  - staff-demographics: yaş bandı, cinsiyet, kıdem, rol dağılımı. Yalnız
+ *  - staff-demographics: yaş bandı, cinsiyet, medeni durum, eğitim, kıdem, rol dağılımı. Yalnız
  *    toplu sayılar; 3'ten az kişili gruplar gizlenir.
  *  - royalty: şube cirosu × şubenin royalty oranı.
+ *  - branch-count-diff, branch-vat, branch-invoices: sayım farkı, KDV ve fatura
+ *    şubeler yan yana (branch-side-reports.ts).
  *
- * Şube ağı raporları (şube satış adetleri, royalty) tek işletmeli hesapta
+ * Şube ağı raporları (şube sütunlu raporlar, royalty) tek işletmeli hesapta
  * kapalıdır. Tutarlar kuruştur.
  */
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
@@ -21,14 +23,18 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import type { BusinessModel } from '../accounts/business-model';
 import type { Tx } from '../db/prisma.service';
+import { tmsg } from '../i18n/msg';
 import { dayStartIn } from '../reports/period';
 import { workingHoursOf } from '../workforce/working-hours';
+import type { EDUCATION_LEVELS, MARITAL_STATUSES } from '../personnel/profile-fields';
 import type { DepthQueryDto, NetworkReport } from './dto';
-import type { DayRange, SalesScope } from './sales-reports.service';
+import type { DayRange, SalesScope, ScopeBranch } from './sales-reports.service';
 import type { SalesThresholds } from './sales-report-settings';
 import { trMatch } from '../db/tr-search';
 import { TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
-import { ITEM_UNITS } from './item-units';
+import { saleDays } from './day-sql';
+import { branchCountDiff, branchInvoices, branchVat, type SideCtx, type SideReport } from './branch-side-reports';
+import { BUNDLE_EXTRA, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -62,6 +68,8 @@ export interface NetworkCtx {
   tx: Tx;
   access: Access;
   scope: SalesScope;
+  /** Bölge, format ya da çıkarma süzgecinin kapsamdan düşürdüğü şubeler. */
+  dropped?: ScopeBranch[];
   q: DepthQueryDto;
   model: BusinessModel;
   /** Rapor aralığı (en fazla `maxDays` gün). Para birimini de denetler; `money: false` denetlemez. */
@@ -72,6 +80,8 @@ export interface NetworkCtx {
   readonly unit: string;
   /** u-rapor-satis: hesabın eşikleri (olağandışı ikram varsayılanı, personel-saat alt eşiği). */
   thresholds?: SalesThresholds;
+  /** Dosyada yazılacak en çok satır; verilmezse ekranın sınırı. */
+  maxRows?: number;
 }
 
 /** Olağandışı ikram eşiği: süzgeçte verilen, yoksa hesabın ayarı, o da yoksa 2 kat ve 50 TL. */
@@ -84,14 +94,25 @@ export function treatLimits(q: Pick<DepthQueryDto, 'factor' | 'minTreat'>, t?: P
 const GROUPS = { staff: 'Personel', network: 'Şube ağı' };
 
 /** Şubeli işletme ister: tek işletmeli hesapta gizlenir ve açılmaz. */
-export const BRANCH_ONLY: ReadonlySet<string> = new Set(['branch-sell-counts', 'royalty']);
+export const BRANCH_ONLY: ReadonlySet<string> = new Set(['branch-sell-counts', 'royalty', 'branch-count-diff', 'branch-vat', 'branch-invoices']);
+
+/** Satışları görmenin yanında başka izin de isteyen raporlar: yalnız o iznin kapsadığı şubeler sayılır. */
+export const EXTRA_PERMISSION: Readonly<Record<string, 'REPORT_VIEW' | 'PERSONNEL_VIEW' | 'STOCK_VIEW' | 'FINANCE_VIEW' | undefined>> = {
+  'staff-hours': 'REPORT_VIEW',
+  'staff-demographics': 'PERSONNEL_VIEW',
+  'branch-count-diff': 'STOCK_VIEW',
+  'branch-invoices': 'FINANCE_VIEW',
+};
 
 export const NETWORK_CATALOG: { slug: NetworkReport; title: string; group: string; description: string; filters: string[] }[] = [
   { slug: 'staff-hours', title: 'Personel-saat başı satış', group: GROUPS.staff, description: 'Giriş-çıkış kayıtlarındaki aktif çalışma saati ile ciro: kişi başına ya da şube başına saatlik satış ve fiş.', filters: ['range', 'groupBy'] },
   { slug: 'unusual-treats', title: 'Olağandışı ikram', group: GROUPS.staff, description: 'Personel-gün başına ikram, ortalamanın belirgin üstündeyse nedeniyle listelenir. Eşiği siz belirlersiniz.', filters: ['range', 'factor', 'minTreat'] },
-  { slug: 'staff-demographics', title: 'Personel demografisi', group: GROUPS.staff, description: 'Yaş bandı, cinsiyet, kıdem ve rol dağılımı. Yalnız toplu sayılar; küçük gruplar gizlenir.', filters: [] },
-  { slug: 'branch-sell-counts', title: 'Şube satış adetleri', group: GROUPS.network, description: 'Ürünler satırda, şubeler sütunda: hangi şube hangi üründen kaç adet sattı.', filters: ['range', 'measure', 'category', 'q'] },
+  { slug: 'staff-demographics', title: 'Personel demografisi', group: GROUPS.staff, description: 'Yaş bandı, cinsiyet, medeni durum, eğitim, kıdem ve rol dağılımı. Yalnız toplu sayılar; küçük gruplar gizlenir.', filters: [] },
+  { slug: 'branch-sell-counts', title: 'Şube satış adetleri', group: GROUPS.network, description: 'Ürünler satırda, şubeler sütunda: hangi şube hangi üründen kaç adet sattı.', filters: ['range', 'measure', 'bundle', 'category', 'q'] },
   { slug: 'royalty', title: 'Royalty', group: GROUPS.network, description: 'Şube cirosu × şubenin royalty oranı: genel merkeze düşen pay. Oranları rapordan düzenleyebilirsiniz.', filters: ['range'] },
+  { slug: 'branch-count-diff', title: 'Şubelere göre sayım farkı', group: GROUPS.network, description: 'Ürünler satırda, şubeler sütunda: onaylı stok sayımlarının eksik ve fazlası.', filters: ['range', 'countMeasure', 'q'] },
+  { slug: 'branch-vat', title: 'Şubelere göre KDV', group: GROUPS.network, description: 'KDV oranları satırda, şubeler sütunda: satış KDV\'si ve matrahı.', filters: ['range'] },
+  { slug: 'branch-invoices', title: 'Şubelere göre fatura', group: GROUPS.network, description: 'Cariler satırda, şubeler sütunda: ön muhasebedeki onaylı alış ya da satış faturaları.', filters: ['range', 'side', 'q'] },
 ];
 
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
@@ -130,13 +151,33 @@ const STAFF_NAME = sql`COALESCE(i.staff_name, s.staff_name, 'Personel bilgisi yo
 const STAFF_REF = sql`COALESCE(i.staff_ref, s.staff_ref)`;
 
 const ids = (scope: SalesScope) => sql`s.branch_id = ANY(${scope.branchIds}::uuid[])`;
-const days = (r: DayRange) => sql`s.business_date >= ${r.fromDay}::date AND s.business_date <= ${r.toDay}::date`;
+const days = saleDays;
 
 export function requireBranchModel(model: BusinessModel) {
   if (model === 'SINGLE') throw new ForbiddenException('Bu rapor yalnız şubeli işletmelerde kullanılır.');
 }
 
-export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx): Promise<NetworkResult> {
+const EXTRA_DENIED: Readonly<Record<string, string | undefined>> = {
+  'staff-hours': 'Çalışma saatlerini görme yetkiniz yok.',
+  'branch-count-diff': 'Stok sayımlarını görme yetkiniz yok.',
+  'branch-invoices': 'Faturaları görme yetkiniz yok.',
+};
+
+/** Ek izin isteyen raporun, izin hiçbir şubeyi kapsamadığında verilen hatası. */
+export function extraPermissionError(slug: string) {
+  return new ForbiddenException(EXTRA_DENIED[slug] ?? 'Personel bilgilerini görme yetkiniz yok.');
+}
+
+/** Raporun gerçekten kapsadığı şubeler: ek izin isteyen raporda o iznin kapsadıkları. */
+export function reportBranches(slug: string, access: Access, scope: SalesScope): SalesScope['branches'] {
+  const permission = EXTRA_PERMISSION[slug];
+  return permission ? scope.branches.filter((b) => access.coversBranch(permission, { id: b.id, businessId: b.businessId })) : scope.branches;
+}
+
+/** Şubeler yan yana raporlar (branch-side-reports.ts) geniş bağlam ister. */
+export function buildNetwork(slug: Exclude<NetworkReport, SideReport>, ctx: NetworkCtx): Promise<NetworkResult>;
+export function buildNetwork(slug: NetworkReport, ctx: SideCtx): Promise<NetworkResult>;
+export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx & Partial<SideCtx>): Promise<NetworkResult> {
   if (BRANCH_ONLY.has(slug)) requireBranchModel(ctx.model);
   switch (slug) {
     case 'staff-hours':
@@ -149,6 +190,12 @@ export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx): Promis
       return staffDemographics(ctx);
     case 'royalty':
       return royalty(ctx);
+    case 'branch-count-diff':
+      return branchCountDiff(ctx as SideCtx);
+    case 'branch-vat':
+      return branchVat(ctx as SideCtx);
+    case 'branch-invoices':
+      return branchInvoices(ctx as SideCtx);
   }
 }
 
@@ -156,10 +203,13 @@ export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx): Promis
 // Personel-saat başı satış
 // ---------------------------------------------------------------------------
 
+/** Tek raporda okunacak en çok giriş-çıkış kaydı; fazlası eksik sayılmaz, rapor reddedilir. */
+const MAX_RECORDS = 50_000;
+
 async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
   // Çalışma saatleri ayrı izne bağlıdır: yalnız o iznin kapsadığı şubeler sayılır.
-  const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('REPORT_VIEW', { id: b.id, businessId: b.businessId }));
-  if (!branches.length) throw new ForbiddenException('Çalışma saatlerini görme yetkiniz yok.');
+  const branches = reportBranches('staff-hours', ctx.access, ctx.scope);
+  if (!branches.length) throw extraPermissionError('staff-hours');
   const range = await ctx.range(93);
   const { unit } = ctx;
   const branchIds = branches.map((b) => b.id);
@@ -169,17 +219,19 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
   const [records, sales] = await Promise.all([
     ctx.tx.attendanceRecord.findMany({
       where: { branchId: { in: branchIds }, clockInAt: { gte: start, lt: end }, clockOutAt: { not: null } },
-      select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: { where: { endedAt: { not: null } }, select: { startedAt: true, endedAt: true } } },
-      take: 50_000,
+      // Molaların süzgeci aşağıda: burada "boş değil" koşulu on binlerce kayıtta sorgunun parçalanmasını engeller.
+      select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true } } },
+      take: MAX_RECORDS + 1,
     }),
     ctx.tx.$queryRaw<Row[]>(sql`
       SELECT s.staff_membership_id::text AS m, s.branch_id::text AS br, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COUNT(*) FILTER (WHERE ${SALE})::int AS receipts
       ${FROM} WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND ${days(range)} AND ${DONE} GROUP BY 1, 2`),
   ]);
+  if (records.length > MAX_RECORDS) throw new BadRequestException('Bu aralıkta çok fazla giriş-çıkış kaydı var. Tarih aralığını daraltın.');
   const minutesOf = new Map<string, number>();
   const key = (m: string, br: string) => `${m}|${br}`;
   for (const r of records) {
-    const active = workingHoursOf([], [{ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.map((x) => ({ start: x.startedAt, end: x.endedAt! })) }]).activeMinutes;
+    const active = workingHoursOf([], [{ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.flatMap((x) => (x.endedAt ? [{ start: x.startedAt, end: x.endedAt }] : [])) }]).activeMinutes;
     minutesOf.set(key(r.membershipId, r.branchId), (minutesOf.get(key(r.membershipId, r.branchId)) ?? 0) + active);
   }
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
@@ -353,35 +405,59 @@ const MATRIX_ROWS = 2000;
 
 async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
   const measure = ctx.q.measure === 'revenue' ? 'revenue' : 'quantity';
+  // Menü içi adet ve ek ücret istenirse yazılır; ek ücret adisyon satırlarından okunur.
+  const bundle = ctx.q.bundle === 'yes';
   // Adet görünümü para toplamaz: para birimi denetlenmez.
-  const range = await ctx.range(366, measure === 'revenue');
-  const parts: Sql[] = [ids(ctx.scope), days(range), DONE];
-  if (ctx.q.category) parts.push(sql`COALESCE(i.category, 'Kategorisiz') = ${ctx.q.category}`);
-  if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`i.name`, ctx.q.q)} OR ${trMatch(sql`i.product_code`, ctx.q.q)})`);
-  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-    SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br,
-      COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue
-    ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2, 3`);
+  const range = await ctx.range(366, measure === 'revenue' || bundle);
   // u-rapor-satis (56): aynı uzunluktaki önceki dönemde şube başına adet ve ciro (aynı süzgeçlerle).
   const span = Math.round((Date.parse(range.toDay) - Date.parse(range.fromDay)) / DAY_MS) + 1;
   const prev: DayRange = { fromDay: shiftDay(range.fromDay, -span), toDay: shiftDay(range.fromDay, -1) };
-  const prevParts: Sql[] = [ids(ctx.scope), days(prev), DONE, ...parts.slice(3)];
   const compared = measure === 'quantity' || (await ctx.comparable(prev));
-  const prevRaw = !compared ? [] : await ctx.tx.$queryRaw<Row[]>(sql`
-    SELECT s.branch_id::text AS br, COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue
-    ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(prevParts, ' AND ')} GROUP BY 1`);
+  // İki dönem bitişiktir ve tek okumada toplanır; ayrı sorgu bütün kalemleri iki kez okurdu.
+  const now = days(range);
+  const parts: Sql[] = [ids(ctx.scope), days({ fromDay: compared ? prev.fromDay : range.fromDay, toDay: range.toDay }), DONE];
+  if (ctx.q.category) parts.push(sql`COALESCE(i.category, 'Kategorisiz') = ${ctx.q.category}`);
+  if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`i.name`, ctx.q.q)} OR ${trMatch(sql`i.product_code`, ctx.q.q)})`);
+  const signedQuantity = sql`(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END)`;
+  const both = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br, COUNT(*) FILTER (WHERE ${now})::int AS n,
+      COALESCE(SUM(${SIGNED_QTY}) FILTER (WHERE ${now}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}) FILTER (WHERE ${now}), 0)::float8 AS revenue,
+      COALESCE(SUM(${SIGNED_QTY}) FILTER (WHERE NOT (${now})), 0)::float8 AS "prevQuantity", COALESCE(SUM(${SIGNED_ITEM}) FILTER (WHERE NOT (${now})), 0)::float8 AS "prevRevenue"
+      ${bundle ? sql`, COALESCE(SUM(${signedQuantity}) FILTER (WHERE i.in_bundle AND ${now}), 0)::float8 AS "bundleQty"` : Prisma.empty}
+    FROM sales s JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2, 3`);
+  if (bundle) {
+    // Ek ücret adisyondan fiş fiş okunur: yalnız menü içi kalemler için, ayrı sorguda.
+    const extras = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br, ${BUNDLE_EXTRA_SUM} AS extra
+      FROM sales s JOIN sale_items i ON i.sale_id = s.id ${BUNDLE_EXTRA} WHERE ${Prisma.join([...parts, now, sql`i.in_bundle`], ' AND ')} GROUP BY 1, 2, 3`);
+    const key = (r: Row) => [r.br, r.category, r.name].join('\u0000');
+    const extra = new Map(extras.map((r) => [key(r), r.extra]));
+    for (const r of both) r.bundleExtra = extra.get(key(r)) ?? 0;
+  }
+  const raw = both.filter((r) => num(r.n) > 0);
+  const before = new Map<string, { quantity: number; revenue: number }>();
+  for (const r of both) {
+    const own = before.get(String(r.br)) ?? { quantity: 0, revenue: 0 };
+    before.set(String(r.br), { quantity: own.quantity + num(r.prevQuantity), revenue: own.revenue + num(r.prevRevenue) });
+  }
+  const prevRaw = [...before].map(([br, v]) => ({ br, ...v }));
   const active = new Set(raw.map((r) => String(r.br)));
   const branches = ctx.scope.branches.filter((b) => !b.archived || active.has(b.id));
   const value = (r: Row) => (measure === 'revenue' ? num(r.revenue) : qty(r.quantity));
   const products = new Map<string, Row>();
   for (const r of raw) {
     const k = `${r.category}\u0000${r.name}`;
-    const row = products.get(k) ?? products.set(k, { name: r.name, category: r.category, total: 0 }).get(k)!;
+    const row = products.get(k) ?? products.set(k, { name: r.name, category: r.category, total: 0, ...(bundle ? { bundleQty: 0, bundleExtra: 0 } : {}) }).get(k)!;
     row[`b_${r.br}`] = (measure === 'revenue' ? num(row[`b_${r.br}`]) + value(r) : qty(num(row[`b_${r.br}`]) + value(r)));
     row.total = measure === 'revenue' ? num(row.total) + value(r) : qty(num(row.total) + value(r));
+    if (bundle) {
+      row.bundleQty = qty(num(row.bundleQty) + num(r.bundleQty));
+      row.bundleExtra = num(row.bundleExtra) + num(r.bundleExtra);
+    }
   }
   const all = [...products.values()].sort((a, b) => num(b.total) - num(a.total) || String(a.name).localeCompare(String(b.name), 'tr'));
-  const rows = all.slice(0, MATRIX_ROWS);
+  const maxRows = ctx.maxRows ?? MATRIX_ROWS;
+  const rows = all.slice(0, maxRows);
   for (const row of rows) for (const b of branches) row[`b_${b.id}`] = num(row[`b_${b.id}`]);
   const kind: ColKind = measure === 'revenue' ? 'money' : 'number';
   const totals: Row = { total: 0 };
@@ -390,9 +466,14 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
     totals[`b_${b.id}`] = measure === 'revenue' ? t : qty(t);
   }
   totals.total = measure === 'revenue' ? all.reduce((a, r) => a + num(r.total), 0) : qty(all.reduce((a, r) => a + num(r.total), 0));
+  const bundles = bundle ? [branchBundles(branches, raw)] : [];
+  if (bundle) Object.assign(totals, { bundleQty: qty(all.reduce((a, r) => a + num(r.bundleQty), 0)), bundleExtra: all.reduce((a, r) => a + num(r.bundleExtra), 0) });
   return {
     range,
-    columns: [c('name', 'Ürün'), c('category', 'Kategori'), ...branches.map((b) => c(`b_${b.id}`, b.name, kind)), c('total', 'Toplam', kind)],
+    columns: [
+      c('name', 'Ürün'), c('category', 'Kategori'), ...branches.map((b) => c(`b_${b.id}`, b.name, kind)), c('total', 'Toplam', kind),
+      ...(bundle ? [c('bundleQty', 'Menü içinde', 'number'), c('bundleExtra', 'Menü ek ücreti', 'money')] : []),
+    ],
     rows,
     totals,
     cards: [
@@ -401,11 +482,27 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
       { key: 'total', label: measure === 'revenue' ? 'Ciro' : 'Toplam adet', value: num(totals.total), kind },
     ],
     chart: branches.length > 1 ? { labels: branches.map((b) => b.name), series: [{ name: measure === 'revenue' ? 'Ciro' : 'Adet', values: branches.map((b) => num(totals[`b_${b.id}`])) }], kind } : undefined,
-    sections: compared ? [branchChange(branches, totals, prevRaw, measure, prev)] : [],
+    sections: [...bundles, ...(compared ? [branchChange(branches, totals, prevRaw, measure, prev)] : [])],
     notes: [
       'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.',
-      ...(all.length > MATRIX_ROWS ? [`İlk ${MATRIX_ROWS} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
+      ...(bundle ? ['"Menü içinde", toplam adedin menüyle satılan kısmıdır. Menü ek ücreti, menü bölümündeki fiyat farkıdır ve menünün cirosuna dahildir; iki tutar toplanmaz.'] : []),
+      ...(all.length > maxRows ? [`İlk ${maxRows} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
     ],
+  };
+}
+
+/** Şube başına satılan adet: tek başına, menü içinde ve menü ek ücreti. */
+function branchBundles(branches: { id: string; name: string }[], raw: Row[]) {
+  const rows = branches.map((b) => {
+    const own = raw.filter((r) => r.br === b.id);
+    const sum = (key: string) => own.reduce((a, r) => a + num(r[key]), 0);
+    const [quantity, bundleQty] = [qty(sum('quantity')), qty(sum('bundleQty'))];
+    return { branch: b.name, quantity, outside: qty(quantity - bundleQty), bundleQty, bundleExtra: sum('bundleExtra'), _branchId: b.id };
+  });
+  return {
+    title: 'Şubelere göre menü içi satış',
+    columns: [c('branch', 'Şube'), c('quantity', 'Toplam adet', 'number'), c('outside', 'Tek başına', 'number'), c('bundleQty', 'Menü içinde', 'number'), c('bundleExtra', 'Menü ek ücreti', 'money')],
+    rows,
   };
 }
 
@@ -454,6 +551,8 @@ const TENURE_BANDS: [string, number, number][] = [
   ['5 yıl ve üstü', 60, 100_000],
 ];
 const GENDER_LABEL: Record<string, string> = { FEMALE: 'Kadın', MALE: 'Erkek', UNDISCLOSED: 'Belirtmek istemiyor' };
+const MARITAL_LABEL: Record<(typeof MARITAL_STATUSES)[number], string> = { SINGLE: 'Bekar', MARRIED: 'Evli', DIVORCED: 'Boşanmış', WIDOWED: 'Dul' };
+const EDUCATION_LABEL: Record<(typeof EDUCATION_LEVELS)[number], string> = { PRIMARY: 'İlkokul', MIDDLE: 'Ortaokul', HIGH: 'Lise', ASSOCIATE: 'Ön lisans', BACHELOR: 'Lisans', MASTER: 'Yüksek lisans', DOCTORATE: 'Doktora' };
 const UNKNOWN = 'Bilinmiyor';
 
 function fullYears(birth: Date, today: Date) {
@@ -470,25 +569,56 @@ function fullMonths(from: Date, today: Date) {
 }
 
 /**
- * Küçük grup gizleme: MIN_GROUP'tan az kişili grup gizlenir. Bir boyutta tek
- * grup gizlenirse toplamdan çıkarılarak bulunabilir; o zaman en küçük ikinci
- * grup da gizlenir.
+ * Küçük grup gizleme: MIN_GROUP'tan az kişili grup gizlenir. Gizlenenlerin
+ * toplamı görünenlerden bulunur: tek grup kalırsa ya da toplam grup sayısına
+ * eşitse (her birinde bir kişi) sayılar yine okunurdu; o zaman en küçük
+ * görünen grup da gizlenir.
  */
 export function suppress(counts: { label: string; count: number }[], min = MIN_GROUP): { label: string; count: number | null }[] {
-  const hidden = new Set(counts.filter((g) => g.count > 0 && g.count < min).map((g) => g.label));
-  if (hidden.size === 1) {
-    const next = counts.filter((g) => g.count > 0 && !hidden.has(g.label)).sort((a, b) => a.count - b.count)[0];
-    if (next) hidden.add(next.label);
-  }
-  return counts.map((g) => ({ label: g.label, count: hidden.has(g.label) ? null : g.count }));
+  const open = counts.filter((g) => g.count > 0).sort((a, b) => a.count - b.count);
+  const hidden = open.filter((g) => g.count < min);
+  const readable = () => hidden.length === 1 || (hidden.length > 0 && hidden.every((g) => g.count === 1));
+  while (readable() && hidden.length < open.length) hidden.push(open[hidden.length]);
+  return counts.map((g) => ({ label: g.label, count: hidden.some((h) => h.label === g.label) ? null : g.count }));
+}
+
+export const ALL_HIDDEN = 'Bütün gruplar (gizli)';
+
+/**
+ * Bir boyutun tablo satırları. Boyuttaki bütün gruplar gizlenmişse adlar da
+ * gizlenir: üç kişilik kadroda "Erkek (gizli), Kadın (gizli)" kimin ne olduğunu
+ * sayısız da söylerdi. Tek satır kalır; grup sayısı da yazılmaz.
+ */
+export function dimensionRows(dimension: string, groups: { label: string; count: number }[], total: number) {
+  const shown = suppress(groups);
+  if (shown.length && shown.every((g) => g.count === null)) return [{ dimension, group: ALL_HIDDEN, count: null, share: null }];
+  return shown.map((g) => ({ dimension, group: g.count === null ? `${g.label} (gizli)` : g.label, count: g.count, share: g.count === null ? null : pct(g.count, total) }));
+}
+
+/** Çıkarılan şube küçükse, süzgeçli ve süzgeçsiz dağılımın farkı o birkaç kişiyi gösterirdi. */
+async function assertDroppedLarge(ctx: NetworkCtx, kept: string[]) {
+  const asked = new Set((ctx.q.excludeBranches ?? '').toLowerCase().split(','));
+  const ids = (ctx.dropped ?? []).filter((b) => asked.has(b.id) && ctx.access.coversBranch('PERSONNEL_VIEW', { id: b.id, businessId: b.businessId })).map((b) => b.id);
+  if (!ids.length) return;
+  const people = await ctx.tx.membership.findMany({
+    where: { status: 'ACTIVE', leftOn: null, units: { some: { branchId: { in: ids } }, none: { branchId: { in: kept } } } },
+    select: { units: { where: { branchId: { in: ids } }, select: { branchId: true } } },
+    take: 20_000,
+  });
+  const counts = new Map<string, number>();
+  for (const p of people) for (const id of new Set(p.units.map((u) => u.branchId!))) counts.set(id, (counts.get(id) ?? 0) + 1);
+  if ([...counts.values()].some((n) => n < MIN_GROUP))
+    throw new BadRequestException(tmsg('Rapordan çıkarılan bir şubede {n} kişiden az personel var; gizlilik için bu seçimle dağılım gösterilmez.', { n: MIN_GROUP }));
 }
 
 async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
-  const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('PERSONNEL_VIEW', { id: b.id, businessId: b.businessId }));
-  if (!branches.length) throw new ForbiddenException('Personel bilgilerini görme yetkiniz yok.');
+  const branches = reportBranches('staff-demographics', ctx.access, ctx.scope);
+  if (!branches.length) throw extraPermissionError('staff-demographics');
   const branchIds = branches.map((b) => b.id);
   const businessIds = [...new Set(branches.map((b) => b.businessId))];
-  const wholeBusiness = !ctx.q.branchId;
+  // Şube seçilince ya da süzülünce yalnız o şubelere bağlı kişiler sayılır, işletme genelindekiler değil.
+  const wholeBusiness = !ctx.q.branchId && !ctx.dropped?.length;
+  await assertDroppedLarge(ctx, branchIds);
   const members = await ctx.tx.membership.findMany({
     where: {
       status: 'ACTIVE',
@@ -499,14 +629,14 @@ async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
     take: 20_000,
   });
   const profiles = members.length
-    ? await ctx.tx.memberProfile.findMany({ where: { membershipId: { in: members.map((m) => m.id) } }, select: { membershipId: true, birthDate: true, gender: true } })
+    ? await ctx.tx.memberProfile.findMany({ where: { membershipId: { in: members.map((m) => m.id) } }, select: { membershipId: true, birthDate: true, gender: true, maritalStatus: true, educationLevel: true } })
     : [];
   const profile = new Map(profiles.map((p) => [p.membershipId, p]));
   const today = new Date();
   const total = members.length;
   const notes = [
     `Yalnız toplu sayılar gösterilir; ${MIN_GROUP} kişiden az olan gruplar ve onların hesaplanmasını sağlayacak bir komşu grup gizlenir.`,
-    'Etkin ve ayrılmamış personel sayılır; kıdem işe giriş tarihinden, yoksa bilinmiyor sayılır. Yaş ve cinsiyet özlük dosyasından gelir.',
+    'Etkin ve ayrılmamış personel sayılır; kıdem işe giriş tarihinden, yoksa bilinmiyor sayılır. Yaş, cinsiyet, medeni durum ve eğitim özlük dosyasından gelir.',
   ];
   if (total < MIN_GROUP) {
     return { columns: [c('dimension', 'Boyut'), c('group', 'Grup'), c('count', 'Kişi', 'number'), c('share', 'Pay', 'percent')], rows: [], cards: [{ key: 'total', label: 'Personel', value: total ? `${MIN_GROUP}'ten az` : 0, kind: 'text' }], notes: [`Bu kapsamda ${MIN_GROUP} kişiden az personel var; gizlilik için dağılım gösterilmez.`, ...notes] };
@@ -517,20 +647,18 @@ async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
     for (const l of labels) counts.set(l, (counts.get(l) ?? 0) + 1);
     return [...counts.entries()].map(([label, count]) => ({ label, count })).filter((g) => g.count > 0);
   };
+  const named = (field: 'gender' | 'maritalStatus' | 'educationLevel', labels: Record<string, string>) =>
+    tally(members.map((m) => labels[profile.get(m.id)?.[field] ?? ''] ?? UNKNOWN), [...Object.values(labels), UNKNOWN]);
   const dims: [string, { label: string; count: number }[]][] = [
     ['Yaş bandı', tally(members.map((m) => { const b = profile.get(m.id)?.birthDate; return band(AGE_BANDS, b ? fullYears(b, today) : null); }), [...AGE_BANDS.map((x) => x[0]), UNKNOWN])],
-    ['Cinsiyet', tally(members.map((m) => GENDER_LABEL[profile.get(m.id)?.gender ?? ''] ?? UNKNOWN), [...Object.values(GENDER_LABEL), UNKNOWN])],
+    ['Cinsiyet', named('gender', GENDER_LABEL)],
+    ['Medeni durum', named('maritalStatus', MARITAL_LABEL)],
+    ['Eğitim düzeyi', named('educationLevel', EDUCATION_LABEL)],
     ['Kıdem', tally(members.map((m) => band(TENURE_BANDS, m.hiredOn ? fullMonths(m.hiredOn, today) : null)), [...TENURE_BANDS.map((x) => x[0]), UNKNOWN])],
     ['Rol', tally(members.map((m) => m.role.name), [...new Set(members.map((m) => m.role.name))].sort((a, b) => a.localeCompare(b, 'tr')))],
   ];
-  const rows: Row[] = [];
-  let hiddenAny = false;
-  for (const [dimension, groups] of dims) {
-    for (const g of suppress(groups)) {
-      if (g.count === null) hiddenAny = true;
-      rows.push({ dimension, group: g.count === null ? `${g.label} (gizli)` : g.label, count: g.count, share: g.count === null ? null : pct(g.count, total) });
-    }
-  }
+  const rows: Row[] = dims.flatMap(([dimension, groups]) => dimensionRows(dimension, groups, total));
+  const hiddenAny = rows.some((r) => r.count === null);
   const known = members.filter((m) => profile.get(m.id)?.birthDate).length;
   return {
     columns: [c('dimension', 'Boyut'), c('group', 'Grup'), c('count', 'Kişi', 'number'), c('share', 'Pay', 'percent')],

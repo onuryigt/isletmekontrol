@@ -158,6 +158,13 @@ export function documentDay(value: string | undefined, tz: string, now = new Dat
   return d;
 }
 
+/** İstenen teslim günü: ileri tarihli olabilir; bugünden en çok bir yıl ileri ya da geri. */
+export function neededDay(value: string, tz: string, now = new Date()): Date {
+  const d = dbDay(value, 'İhtiyaç tarihi');
+  if (Math.abs(d.getTime() - dbDay(todayIn(tz, now)).getTime()) > 366 * 86_400_000) throw new BadRequestException('İstenen gün bugünden en çok bir yıl uzak olabilir.');
+  return d;
+}
+
 /**
  * Liste aralığı. Verilmezse son `defaultDays` gün (bugün dahil). `all`:
  * sınırsız (yalnızca baştan sona okunan dökümler için).

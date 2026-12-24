@@ -905,6 +905,8 @@ const sozluk: Record<string, string> = {
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "يجب أن ينشئ الدوام الثابت وردية أو مهمة: فعّل الوردية أو اكتب اسم المهمة.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "يمكن إضافة {adet} من صفوف الدوام الثابت كحد أقصى للشخص الواحد.",
   "{adet} yeni görev": "{adet} مهام جديدة",
+  "{ad} izinli ama vardiyası duruyor": "{ad} في إجازة لكن مناوبته ما زالت قائمة",
+  "Vardiyayı kaldırın ya da başkasına verin.": "احذف المناوبة أو أسندها إلى شخص آخر.",
 };
 
 export default sozluk;

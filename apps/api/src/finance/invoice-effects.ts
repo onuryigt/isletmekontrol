@@ -4,6 +4,7 @@ import { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { StockInvoiceEffect } from '../stock/stock-invoices';
+import { reopenOccurrence, settleOccurrence } from './recurring-invoice';
 import { balanceEffect, closingTotal, InvoiceKind, isMoneyDoc, PartyType, sideOf } from './ledger';
 
 /** cari2: tahsilatta verilen iskontonun hazır gider kategorisi anahtarı. */
@@ -115,6 +116,9 @@ export class InvoiceEffects {
       });
     }
 
+    // Sabit maliyetten açılan fatura beklenen ödemeyi kapatır (gider ikinci kez yazılmaz).
+    if (inv.kind === 'PURCHASE' && !inv.isReturn) await settleOccurrence(tx, inv.id, { id: access.membershipId ?? null, name: actor, at: this.now() });
+
     // 50. aşama: tedarikçi alış faturasının stok kartına bağlı kalemleri stoğa girer.
     const stock = await this.stock?.onApproved(tx, access, inv, actor);
     if (stock) applied.push(stock);
@@ -127,6 +131,7 @@ export class InvoiceEffects {
     const balance = this.balanceEffectOf(inv);
     if (balance) reverted.push({ key: 'BALANCE', text: 'Cari bakiyedeki etkisi geri alındı.', meta: balance.meta });
 
+    if (inv.kind === 'PURCHASE') await reopenOccurrence(tx, inv.id);
     const expense = await tx.expense.findUnique({ where: { invoiceId: inv.id }, select: { id: true, accountId: true, branchId: true, deletedAt: true, amount: true, paymentMethod: true } });
     if (expense && !expense.deletedAt) {
       if (expense.paymentMethod === 'CASH_REGISTER') await assertExpenseTillOpen(tx, expense);
@@ -138,6 +143,12 @@ export class InvoiceEffects {
     const stock = await this.stock?.onReverted(tx, access, inv, actor);
     if (stock) reverted.push(stock);
     return reverted;
+  }
+
+  /** İptal edilen ya da silinen belgenin siparişlerinde teslim alınmış mal stokta kalır (`orderIds`: belge düşmeden önce okunur). */
+  async onDropped(tx: Tx, access: Access, inv: { accountId: string; documentNo: string }, actor: string, orderIds: readonly string[]): Promise<AppliedEffect[]> {
+    const kept = await this.stock?.settleOrders(tx, access, inv, actor, orderIds);
+    return kept ? [kept] : [];
   }
 
   /** Onayın ne yapacağını (ya da yaptığını) düz cümlelerle anlatır: onay penceresinde ve ayrıntıda gösterilir. */

@@ -35,8 +35,8 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran değişmeden çalışır: yeni
 |---|---|
 | `monthDay` | 1-31, `MONTHLY` için zorunlu. Ay kısaysa son gün. Dönem önceki takvim ayıdır |
 | `report` | `null` raporu kaldırır; `PUT`'ta hiç gönderilmezse kayıtlı rapor kalır |
-| `report.format` | `csv` ya da `xlsx` (varsayılan) |
-| `report.params` | Satış raporları sayfasının adres parametreleri, hepsi metin. Tarih alanları yok sayılır |
+| `report.format` | `csv`, `xlsx` (varsayılan) ya da `pdf`; katalogdaki `reportFormats` yoksa `pdf` gönderilmez |
+| `report.params` | Satış raporları sayfasının adres parametreleri, hepsi metin. Tarih alanları yok sayılır. Bölge, format, çıkarılan şube ve sütun seçimi: `rapor-suzgec-sutun-pdf.md` |
 | `sections` | `report` varsa boş dizi olabilir |
 
 `GET /report-subscriptions` satırında `monthDay` ve `report` (`{slug, title, format, params}` ya da `null`) gelir. Raporun şubesi ayrı seçilmez, aboneliğin kapsamıdır. "Bu süzgeçlerle abone ol" düğmesinde sayfadaki işletme ve şube, aboneliğin `businessId` ve `branchId` alanına yazılır; `params` içinde farklı bir şube gönderilirse `400` döner.
@@ -44,7 +44,8 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran değişmeden çalışır: yeni
 | Durum | Yanıt |
 |---|---|
 | Rapor yok ya da kişinin göremediği rapor | `404` |
-| Bilinmeyen ya da geçersiz süzgeç, kapsamla çelişen şube | `400` |
+| Bilinmeyen ya da geçersiz süzgeç, bilinmeyen sütun, kapsamla çelişen şube | `400` |
+| Süzgeçteki bölge ya da format yok | `404` |
 | Aylıkta gün yok; ne bölüm ne rapor seçilmiş | `400` |
 | Alıcı seçilenlerden hiçbirini göremiyor (rapor `staff-hours` ise çalışma saatlerini, `staff-demographics` ise personeli görme izni de aranır) | `400` |
 

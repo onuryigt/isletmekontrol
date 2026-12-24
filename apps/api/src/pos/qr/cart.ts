@@ -86,22 +86,27 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
   });
 }
 
-/** Eşik yalnız yeni sepetin sunucudaki net tutarına uygulanır. */
-export function checkMinimum(total: number, minimum: number) {
-  if (total < minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.');
+/**
+ * Eşik yalnız yeni sepetin sunucudaki net tutarına uygulanır. Ret sepetin hesabını ve
+ * eksik kalan tutarı taşır; misafire fiyat gösterilmiyorsa (`show`) yalnız cümle gider.
+ */
+export function checkMinimum(price: { total: number }, minimum: number, show: boolean | undefined) {
+  if (price.total >= minimum) return;
+  throw new BadRequestException({ statusCode: 400, code: 'QR_MINIMUM', message: 'Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.',
+    ...(show ? { ...price, minimum, missing: minimum - price.total } : {}) });
 }
 
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
 export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket) {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
-  const { promos, usage, customerUsage, lostCoupons } = await ticketPromotions(tx, businessId, selectedIds, { customerRef: ticket?.customerRef, ticketId: ticket?.id });
+  const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, selectedIds, { customerRef: ticket?.customerRef, ticketId: ticket?.id });
   const existing = ticket ? (await ticketPromoLines(tx, ticket.id)).promoLines : [];
   const frozen = ticket && livePayments({ payments: await tx.posTicketPayment.findMany({
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!ticket?.customerRef, selectedIds, usage, customerUsage, lostCoupons,
+    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!ticket?.customerRef, customerTypeId, selectedIds, usage, customerUsage, lostCoupons,
   });
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([

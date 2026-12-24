@@ -261,6 +261,14 @@ export class FinanceController {
     return this.recurring.pay(access, id, dto);
   }
 
+  /** Beklenen ödeme için taslak fatura açar; açık faturası varsa onu döndürür. */
+  @Post('recurring-costs/occurrences/:id/invoice')
+  @RequirePermission('FINANCE_MANAGE')
+  @HttpCode(200)
+  invoiceOccurrence(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.recurring.openInvoice(access, id);
+  }
+
   @Post('recurring-costs/occurrences/:id/skip')
   @HttpCode(200)
   @RequirePermission('FINANCE_MANAGE')
@@ -419,6 +427,12 @@ export class FinanceController {
   @RequirePermission('FINANCE_VIEW')
   expenseChart(@CurrentAccess() access: Access, @Query() q: ReportQueryDto) {
     return this.reports.expenseChart(access, q);
+  }
+
+  @Get('reports/expenses/export')
+  @RequirePermission('FINANCE_VIEW')
+  async expenseChartExport(@CurrentAccess() access: Access, @Query() q: ReportQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'finance-income-expense', await this.reports.expenseChartExport(access, q, await requestLanguage()));
   }
 
   @Get('reports/closing-expenses')

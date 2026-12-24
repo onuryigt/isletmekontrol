@@ -141,6 +141,7 @@ model Account {
   attendance              AttendanceRecord[]
   kioskDevices            KioskDevice[]
   breakTypes              BreakType[]
+  departments             Department[]
   breaks                  AttendanceBreak[]
   timesheetSettings       TimesheetSettings[]
   holidays                BusinessHoliday[]
@@ -278,6 +279,7 @@ model Account {
   posTicketEvents         PosTicketEvent[]
   posOptionGroups         PosOptionGroup[]
   posOptions              PosOption[]
+  posOptionPrices         PosOptionPrice[]
   posMenuItemOptionGroups PosMenuItemOptionGroup[]
   posSetMenuSlots         PosSetMenuSlot[]
   posSetMenuSlotItems     PosSetMenuSlotItem[]
@@ -361,6 +363,8 @@ model Account {
   posWaiterCalls          PosWaiterCall[]
   posCallButtons          PosCallButton[]
   posLabelPrints          PosLabelPrint[]
+  stockProductLists StockProductList[]
+  stockProductListLines StockProductListLine[]
 
   @@map("accounts")
 }
@@ -404,6 +408,7 @@ model Business {
   productCategories     ProductCategory[]
   posDayCloses          PosDayClose[]
   breakTypes            BreakType[]
+  departments           Department[]
   timesheet             TimesheetSettings?
   holidays              BusinessHoliday[]
   restDays              MemberRestDay[]
@@ -451,6 +456,7 @@ model Business {
   posReceiptTemplates   PosReceiptTemplate[]
   posPrintSettings      PosPrintSettings?
   posSlides             PosSlide[]
+  stockProductLists StockProductList[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -523,10 +529,12 @@ model Branch {
   posTerminals         PosTerminal[]
   posHub               PosBranchHub?
   posMenuItemPrices    PosMenuItemPrice[]
+  posOptionPrices      PosOptionPrice[]
   posTickets           PosTicket[]
   posAreas             PosArea[]
   posDeliverySettingsRows PosDeliverySettings[]
   posChannelPriceRows PosChannelPrice[]
+  posChannelCommissions PosChannelCommission[]
   posCustomerRows PosCustomer[]
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
@@ -1174,6 +1182,8 @@ model AttendanceRecord {
   clockInConfirm    String?           @map("clock_in_confirm")
   /// İkinci onay (41. aşama): LATE_OUT ya da EARLY_OUT.
   clockOutConfirm   String?           @map("clock_out_confirm")
+  /// Kaydın bölümü (mutfak, servis); boşsa bölümsüz.
+  departmentId      String?           @map("department_id") @db.Uuid
   note              String?
   editedById        String?           @map("edited_by_id") @db.Uuid
   createdAt         DateTime          @default(now()) @map("created_at")
@@ -1182,12 +1192,34 @@ model AttendanceRecord {
   account    Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch     Branch            @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   membership Membership        @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  department Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   breaks     AttendanceBreak[]
 
   @@index([accountId])
   @@index([branchId, clockInAt])
   @@index([membershipId, clockInAt])
   @@map("attendance_records")
+}
+
+/// Bölüm (mutfak, servis): çalışan girişte seçer, çalışma saati bölüme göre ayrılır.
+/// Açık bölümlerin adı işletmede tektir (migration'daki kısmi dizin).
+model Department {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String    @db.VarChar(60)
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business           @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  records  AttendanceRecord[]
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("departments")
 }
 
 /// Mola türü (29. aşama): işletme bazında tanımlanır. Ücretsiz molalar
@@ -2060,6 +2092,8 @@ model SaleItem {
   category          String?
   productCode       String? @map("product_code")
   quantity          Decimal @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   /// Birim fiyat (kuruş, KDV dahil).
   unitPrice         Int     @map("unit_price")
   /// Satır toplamı (kuruş, KDV dahil, satır indirimi düşülmüş).
@@ -2152,6 +2186,8 @@ model SaleRemovedItem {
   productKey            String?   @map("product_key")
   categoryKey           String?   @map("category_key")
   quantity              Decimal   @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   unitPrice             Int       @map("unit_price")
   /// Silinen satırın tutarı (kuruş).
   total                 Int
@@ -3954,6 +3990,10 @@ model RecurringCost {
   paymentMethod ExpensePaymentMethod @default(BANK_TRANSFER) @map("payment_method")
   startDate     DateTime             @map("start_date") @db.Date
   endDate       DateTime?            @map("end_date") @db.Date
+  /// Bu günden sonra günü gelen kalemlere taslak alış faturası açılır; boşsa açılmaz.
+  autoInvoiceFrom DateTime?          @map("auto_invoice_from") @db.Date
+  /// Beklenen tutarın içindeki KDV oranı (taslak faturada kullanılır); boşsa KDV yazılmaz.
+  invoiceVatRate Int?                @map("invoice_vat_rate")
   note          String?
   createdById   String?              @map("created_by_id") @db.Uuid
   createdByName String               @map("created_by_name")
@@ -3988,6 +4028,8 @@ model RecurringCostOccurrence {
   status          RecurringOccurrenceStatus @default(PENDING)
   /// Ödendi işaretlenince oluşan gider.
   expenseId       String?                   @unique @map("expense_id") @db.Uuid
+  /// Kalem için açılan fatura (en çok bir tane; onaylanınca kalem kapanır).
+  invoiceId       String?                   @unique @map("invoice_id") @db.Uuid
   decidedAt       DateTime?                 @map("decided_at")
   decidedById     String?                   @map("decided_by_id") @db.Uuid
   decidedByName   String?                   @map("decided_by_name")
@@ -4000,6 +4042,7 @@ model RecurringCostOccurrence {
   branch        Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   recurringCost RecurringCost @relation(fields: [accountId, recurringCostId], references: [accountId, id], onDelete: Cascade)
   expense       Expense?      @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  invoice       LedgerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
   @@unique([recurringCostId, dueDate])
   @@index([accountId])
@@ -4319,6 +4362,7 @@ model LedgerParty {
   expenses       Expense[]
   recurringCosts RecurringCost[]
   posEntries     PosAccountEntry[]
+  lineMatches InvoiceLineMatch[]
 
   @@unique([accountId, id])
   @@unique([businessId, taxId])
@@ -4467,6 +4511,10 @@ model LedgerInvoice {
   allocations   LedgerAllocation[]  @relation("LedgerAllocationInvoice")
   payments      LedgerAllocation[]  @relation("LedgerAllocationPayment")
   expense       Expense?
+  /// Muhasebe dosyasına girdiyse işareti.
+  accountingExport LedgerInvoiceExport?
+  /// Sabit maliyetten açıldıysa beklenen ödemesi.
+  recurringOccurrence RecurringCostOccurrence?
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -4475,6 +4523,33 @@ model LedgerInvoice {
   @@index([businessId, status])
   @@index([franchiseFeeBillId])
   @@map("ledger_invoices")
+}
+
+/// Muhasebe dosyasına giren belgenin işareti (belge başına tek satır; yeniden aktarılınca yenilenir).
+model LedgerInvoiceExport {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  invoiceId      String    @unique @map("invoice_id") @db.Uuid
+  /// Aynı dosyaya giren belgeler aynı kimliği taşır.
+  batchId        String    @map("batch_id") @db.Uuid
+  layout         String
+  /// Muhasebe fişini oluşturan alanların özeti.
+  fingerprint    String
+  /// Aktarıldığı andaki onay zamanı: farklıysa belge sonradan değişmiştir.
+  approvedAt     DateTime? @map("approved_at")
+  exportedAt     DateTime  @map("exported_at")
+  exportedById   String?   @map("exported_by_id") @db.Uuid
+  exportedByName String    @map("exported_by_name")
+
+  invoice LedgerInvoice @relation(fields: [accountId, invoiceId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([accountId, invoiceId])
+  @@index([accountId])
+  @@index([businessId, exportedAt])
+  @@index([batchId])
+  @@map("ledger_invoice_exports")
 }
 
 /// Fatura ya da irsaliye kalemi. Kendi ürün adını, birimini, oranını ve tutarlarını taşır.
@@ -4826,6 +4901,8 @@ model PlanningRule {
   /// Üst üste en fazla çalışma günü; boşsa denetlenmez.
   maxConsecutiveDays Int?             @map("max_consecutive_days")
   consecutiveMode    PlanningRuleMode @default(WARN) @map("consecutive_mode")
+  /// Haftalık çalışma sınırı aşılınca: uyar ya da vardiyayı yazdırma.
+  weeklyMode         PlanningRuleMode @default(WARN) @map("weekly_mode")
   updatedById        String?          @map("updated_by_id") @db.Uuid
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
@@ -4907,6 +4984,7 @@ model StockUnit {
   wastes          StockWaste[]
   recipeLines     StockRecipeLine[]
   transferLines   StockTransferLine[]
+  listLines StockProductListLine[]
 
   @@unique([accountId, id])
   @@unique([accountId, systemKey])
@@ -4950,18 +5028,23 @@ model StockCategory {
   id         String    @id @default(uuid()) @db.Uuid
   accountId  String    @map("account_id") @db.Uuid
   businessId String    @map("business_id") @db.Uuid
+  /// Üst grup (aynı işletmeden). Boş: en üstte.
+  parentId   String?   @map("parent_id") @db.Uuid
   name       String
   sortOrder  Int       @default(0) @map("sort_order")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  account  Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  business Business       @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  account  Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business        @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  parent   StockCategory?  @relation("StockCategoryTree", fields: [accountId, parentId], references: [accountId, id], onDelete: NoAction, map: "stock_categories_parent_fkey")
+  children StockCategory[] @relation("StockCategoryTree")
   products StockProduct[]
 
   @@unique([accountId, id])
   @@index([accountId])
+  @@index([accountId, parentId])
   @@index([businessId])
   @@map("stock_categories")
 }
@@ -5002,6 +5085,12 @@ model StockProduct {
   priceDeviationPct Int?     @map("price_deviation_pct")
   /// Kardo üstünlük turu (sevkiyat): şubeler bu kartı merkezden ya da depodan talep edebilir.
   requestable   Boolean          @default(false)
+  /// Talep kolisi (stok birimi): şube bu miktarın katlarını ister. Boş: serbest.
+  requestPackQuantity Decimal? @map("request_pack_quantity") @db.Decimal(18, 4)
+  /// Başka şubeye gönderimde önerilen fiyat: stok birimi başına kuruş, KDV hariç.
+  branchPrice         Decimal? @map("branch_price") @db.Decimal(18, 6)
+  /// Şube fiyatının indirimi, on binde.
+  branchDiscountBp    Int?     @map("branch_discount_bp")
   archivedAt    DateTime?        @map("archived_at")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String           @map("created_by_name")
@@ -5027,6 +5116,7 @@ model StockProduct {
   lots                StockLot[]
   recalls             StockRecall[]
   branchLevels        StockBranchLevel[]
+  listLines           StockProductListLine[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -5882,6 +5972,8 @@ model LeavePolicy {
   defaultWeeklyDays    Int      @default(6) @map("default_weekly_days")
   defaultDailyMinutes  Int      @default(450) @map("default_daily_minutes")
   defaultPaidWeeklyOff Boolean  @default(true) @map("default_paid_weekly_off")
+  /// İzin talebini reddeden neden yazmak zorunda; kapalıysa neden isteğe bağlıdır.
+  rejectReasonRequired Boolean  @default(false) @map("reject_reason_required")
   updatedById          String?  @map("updated_by_id") @db.Uuid
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
@@ -5994,6 +6086,8 @@ enum StockCountStatus {
 }
 
 enum StockTransferStatus {
+  /// Hazırlanıyor: stok kaynak depoda duruyor.
+  PREPARING
   /// Kaynaktan çıktı, hedefte teslim alınmadı (yoldaki stok).
   IN_TRANSIT
   RECEIVED
@@ -6246,6 +6340,47 @@ model StockSaleSync {
   @@map("stock_sale_syncs")
 }
 
+/// Hazır ürün listesi: sayım, sipariş ve transferi sırasıyla doldurur.
+model StockProductList {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  name          String
+  note          String?
+  updatedByName String    @map("updated_by_name")
+  archivedAt    DateTime? @map("archived_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account  Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business               @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  lines    StockProductListLine[]
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("stock_product_lists")
+}
+
+model StockProductListLine {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  listId    String   @map("list_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  /// Sipariş ve transferde önerilen miktar (`unitId` birimiyle). Boş: kişi yazar.
+  quantity  Decimal? @db.Decimal(18, 4)
+  unitId    String?  @map("unit_id") @db.Uuid
+  sortOrder Int      @map("sort_order")
+
+  account Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  list    StockProductList @relation(fields: [accountId, listId], references: [accountId, id], onDelete: Cascade)
+  product StockProduct     @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
+  unit    StockUnit?       @relation(fields: [accountId, unitId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([listId, productId])
+  @@index([accountId, productId])
+  @@map("stock_product_list_lines")
+}
+
 /// Envanter sayımı (depo başına sayım kartı). Kör sayımdan (CountSession) ayrı bir türdür.
 model StockCount {
   id              String           @id @default(uuid()) @db.Uuid
@@ -6257,6 +6392,8 @@ model StockCount {
   status          StockCountStatus @default(OPEN)
   /// Yalnızca bu kategoriler sayılır (boş: hepsi).
   categoryIds     String[]         @default([]) @map("category_ids") @db.Uuid
+  /// Kart bu hazır listeden açıldı.
+  productListId   String?          @map("product_list_id") @db.Uuid
   note            String?
   /// Sayımın stokla karşılaştırıldığı an (onaya gönderilme anı).
   snapshotAt      DateTime?        @map("snapshot_at")
@@ -6311,6 +6448,8 @@ model StockCountLine {
   firstCountedByName   String?   @map("first_counted_by_name")
   recountedAt          DateTime? @map("recounted_at")
   recountedByName      String?   @map("recounted_by_name")
+  /// Hazır listedeki sırası. Boş: kategori sırası.
+  sortOrder        Int?      @map("sort_order")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -6355,6 +6494,20 @@ model StockTransfer {
   /// Eksik gelen miktarın akıbeti: RETURN_TO_SOURCE (kaynağa geri girer) ya da WRITE_OFF (yolda kayıp).
   shortageAction    String?             @map("shortage_action")
   receiveNote       String?             @map("receive_note")
+  /// Planlanan teslim; geçtiyse ve teslim alınmadıysa sevkiyat gecikmiştir.
+  plannedAt         DateTime?           @map("planned_at")
+  vehicle           String?
+  route             String?
+  preparedByName    String?             @map("prepared_by_name")
+  /// Gönderim anı (stoğun düştüğü an). Eski kayıtta boş.
+  sentAt            DateTime?           @map("sent_at")
+  /// Teslim farkını gönderen taraf karara bağlar.
+  sourceDecides     Boolean             @default(false) @map("source_decides")
+  /// Teslim alanın eksik için önerisi; karar gönderenindir.
+  shortageProposal  String?             @map("shortage_proposal")
+  differenceDecidedAt     DateTime?     @map("difference_decided_at")
+  differenceDecidedByName String?       @map("difference_decided_by_name")
+  differenceDecisionNote  String?       @map("difference_decision_note")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
 
@@ -6404,6 +6557,11 @@ model StockTransferLine {
   differenceNote   String?  @map("difference_note")
   /// Elle seçilen kaynak parti. Boş: ilk biten ilk çıkar.
   lotId            String?  @map("lot_id") @db.Uuid
+  /// Fiyat nereden geldi: RULE, CARD, COST, MANUAL. Eski satırda ve fiyatsızda boş.
+  priceSource      String?  @map("price_source")
+  /// Elle değiştirildiyse önerilen fiyat (satır birimiyle) ve indirim.
+  suggestedPrice      Decimal? @map("suggested_price") @db.Decimal(18, 6)
+  suggestedDiscountBp Int?     @map("suggested_discount_bp")
   createdAt       DateTime @default(now()) @map("created_at")
 
   account       Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -6802,6 +6960,10 @@ model ApiKey {
   createdByName String?     @map("created_by_name")
   /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
   dailyLimit    Int?        @map("daily_limit")
+  /// Verilen veri grupları (SALES, STAFF, STOCK, CATALOG, CATALOG_WRITE). Boş dizi: ayrım gelmeden önceki anahtar; katalog grupları dışında sınır yok.
+  dataGroups    String[]    @default([]) @map("data_groups")
+  /// Bu anahtar yenilemeyle açıldıysa yerine geçtiği anahtar; eskisi `expiresAt` anında kapanır.
+  rotatedFromId String?     @map("rotated_from_id") @db.Uuid
   createdAt     DateTime    @default(now()) @map("created_at")
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
@@ -6810,8 +6972,108 @@ model ApiKey {
   requests ApiRequestLog[]
 
   @@unique([accountId, id])
+  @@unique([accountId, rotatedFromId])
   @@index([accountId])
   @@map("api_keys")
+}
+
+/// Dış programın ürün, seçim grubu ve seçenek kodu. Yabancı anahtarlar göçtedir.
+model PosExternalCode {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  /// ITEM, GROUP ya da OPTION.
+  kind       String
+  /// Kodun tekil olduğu yer: ürün ve grupta işletme, seçenekte grup.
+  scopeId    String   @map("scope_id") @db.Uuid
+  externalId String   @map("external_id")
+  itemId     String?  @unique @map("item_id") @db.Uuid
+  groupId    String?  @unique @map("group_id") @db.Uuid
+  optionId   String?  @unique @map("option_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, kind, scopeId, externalId])
+  @@map("pos_external_codes")
+}
+
+/// Veri API'sinde `Idempotency-Key` ile gelen yazma isteğinin ilk yanıtı; 30 gün tutulur. Yabancı anahtar göçtedir.
+model ApiWriteRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  keyId     String   @map("key_id") @db.Uuid
+  requestId String   @map("request_id")
+  bodyHash  String   @map("body_hash")
+  response  Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, keyId, requestId])
+  @@index([createdAt])
+  @@map("api_write_requests")
+}
+
+/// Dış sisteme olay bildirimi: alıcı adresi. İmza anahtarı şifreli durur (AES-256-GCM), yalnız oluşturulurken görünür.
+/// Hesap yabancı anahtarı göçtedir; `Account` modeline ilişki eklenmedi.
+model WebhookEndpoint {
+  id                  String    @id @default(uuid()) @db.Uuid
+  accountId           String    @map("account_id") @db.Uuid
+  name                String
+  url                 String
+  /// Olay türleri (bkz. src/api-access/webhook-events.ts).
+  events              String[]
+  /// Boşsa hesabın bütün şubeleri.
+  branchIds           String[]  @map("branch_ids") @db.Uuid
+  /// Adres silinince boşaltılır.
+  secretEnc           String?   @map("secret_enc")
+  /// Anahtar yenilenince eskisiyle de imzalanan süre.
+  previousSecretEnc   String?   @map("previous_secret_enc")
+  previousSecretUntil DateTime? @map("previous_secret_until")
+  active              Boolean   @default(true)
+  /// MANUAL ya da FAILING (üç gün boyunca hiçbir gönderim başarılı olmadı).
+  pausedReason        String?   @map("paused_reason")
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  failingSince        DateTime? @map("failing_since")
+  /// Alıcı yanıt vermiyorsa bu ana kadar yeni deneme yapılmaz.
+  blockedUntil        DateTime? @map("blocked_until")
+  lastAttemptAt       DateTime? @map("last_attempt_at")
+  lastSuccessAt       DateTime? @map("last_success_at")
+  createdById         String?   @map("created_by_id") @db.Uuid
+  createdByName       String?   @map("created_by_name")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  archivedAt          DateTime? @map("archived_at")
+
+  deliveries WebhookDelivery[]
+
+  @@unique([accountId, id])
+  @@map("webhook_endpoints")
+}
+
+/// Kuyruktaki ve gönderilmiş olaylar. Olay, haber verdiği kayıtla aynı işlemde yazılır; 30 gün tutulur.
+model WebhookDelivery {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  endpointId    String    @map("endpoint_id") @db.Uuid
+  /// Alıcının tekrarları ayıklayacağı kimlik: aynı olay her alıcıda ve her denemede aynıdır.
+  eventId       String    @map("event_id") @db.Uuid
+  event         String
+  branchId      String?   @map("branch_id") @db.Uuid
+  /// Satış olayında fişin kimliği: yeniden açılan fişin iptali, duyurulmuşsa duyurulur.
+  saleId        String?   @map("sale_id") @db.Uuid
+  payload       Json
+  /// PENDING, DELIVERED, FAILED (denemeler bitti), CANCELLED (adres silindi).
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  /// Sıradaki deneme anı; alınan satırda gönderim payı kadar ileridedir.
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  /// Son denemeler: [{ at, durationMs, status, error }]. Alıcının yanıt gövdesi saklanmaz.
+  attemptLog    Json      @default("[]") @map("attempt_log")
+  deliveredAt   DateTime? @map("delivered_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  endpoint WebhookEndpoint @relation(fields: [accountId, endpointId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, endpointId, createdAt])
+  @@index([createdAt])
+  @@map("webhook_deliveries")
 }
 
 /// Anahtar başına günlük istek sayacı (süresiz tutulur).
@@ -7115,6 +7377,8 @@ model InvoiceLineMatch {
   businessId    String    @map("business_id") @db.Uuid
   /// Boşsa bütün tedarikçiler için geçerlidir.
   supplierTaxId String?   @map("supplier_tax_id")
+  /// Vergi numarası olmayan tedarikçi: kural yalnız bu cariye uygulanır.
+  supplierPartyId String? @map("supplier_party_id") @db.Uuid
   /// Faturadaki satır adı (yazıldığı gibi) ve karşılaştırma anahtarı.
   lineText      String?   @map("line_text")
   textKey       String?   @map("text_key")
@@ -7138,7 +7402,10 @@ model InvoiceLineMatch {
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
+  supplierParty LedgerParty? @relation(fields: [accountId, supplierPartyId], references: [accountId, id], onDelete: Cascade)
+
   @@index([accountId])
+  @@index([supplierPartyId])
   @@index([businessId, textKey])
   @@index([businessId, barcode])
   @@index([businessId, supplierCode])
@@ -7251,6 +7518,7 @@ model LoyaltyMember {
   account      Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
   transactions LoyaltyTransaction[]
   redeemCodes  LoyaltyRedeemCode[]
+  branchWallets LoyaltyBranchWallet[]
   emailConsent PosLoyaltyEmailConsent?
   adjustRequests LoyaltyAdjustRequest[]
   fraudReviews   LoyaltyFraudReview[]
@@ -7279,7 +7547,13 @@ model LoyaltyTransaction {
   saleId        String?       @map("sale_id") @db.Uuid
   /// Kullanım doğrulaması: SMS ya da CARD (üye kartı kodu).
   verifiedBy    String?       @map("verified_by")
+  /// Hareketin kaynağı: SALE, MANUAL, GIFT, GIFT_RETURN, TRANSFER, BIRTHDAY, REFUND, EXPIRY (bkz. loyalty/tx-source.ts). Boş: eski kayıt, okurken çıkarılır.
+  source        String?
   note          String?
+  /// Kazanımın yazıldığı andaki kademe ve oran ({tier, rateBp, minSpend, cap}); satış yeniden yazılınca aynen kullanılır.
+  earnRule      Json?         @map("earn_rule")
+  /// Bakiyesi etkilenen program: boşsa ortak, doluysa bu şubenin kendi programı.
+  programBranchId String?     @map("program_branch_id") @db.Uuid
   /// Satış iptal edildi ya da geri alındı: kayıt durur, bakiyeye sayılmaz.
   reversedAt    DateTime?     @map("reversed_at")
   createdById   String?       @map("created_by_id") @db.Uuid
@@ -7907,6 +8181,63 @@ model PosMenuPriceSchedule {
   @@map("pos_menu_price_schedules")
 }
 
+/// Bildirimi bekleyen menü ve fiyat değişikliği: işi yapan işlem yazar, zamanlayıcı
+/// özetleyip siler (src/pos/menu-changes.ts). Bağlar göçte (FK) kurulur.
+model PosMenuChange {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  /// Aynı işin satırları aynı kümededir; her küme tek bildirim olur.
+  batch      String
+  /// Tek tek düzenleme: aynı kişinin art arda kayıtları kısa süre biriktirilir.
+  single     Boolean
+  scheduled  Boolean  @default(false)
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorName  String?  @map("actor_name")
+  reason     String?
+  branchIds  String[] @map("branch_ids") @db.Uuid
+  /// [sıra, ürün, kanal|null, önceki fiyat|null, yeni fiyat|null]; null fiyat: şubede satışta değil.
+  changes    Json
+  createdAt  DateTime @default(dbgenerated("(statement_timestamp() AT TIME ZONE 'UTC'::text)")) @map("created_at") @db.Timestamp(6)
+
+  @@index([accountId, businessId, batch])
+  @@map("pos_menu_changes")
+}
+
+/// Şubenin merkeze ürün önerisi; onaylanınca ürün katalogda açılır. Bekleyen öneri şube ve ürün
+/// anahtarı başına tektir (göçte kısmi tekil dizin). Bağlar göçte (FK).
+model PosItemProposal {
+  id             String    @id @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  /// PENDING | APPROVED | REJECTED | WITHDRAWN
+  status         String    @default("PENDING") @db.VarChar(10)
+  name           String    @db.VarChar(120)
+  productKey     String    @map("product_key")
+  price          Int
+  taxRateBp      Int       @map("tax_rate_bp")
+  menuCategoryId String?   @map("menu_category_id") @db.Uuid
+  code           String?   @db.VarChar(30)
+  barcode        String?   @db.VarChar(40)
+  description    String?   @db.VarChar(1000)
+  note           String?   @db.VarChar(500)
+  rejectReason   String?   @map("reject_reason") @db.VarChar(300)
+  itemId         String?   @map("item_id") @db.Uuid
+  proposedById   String?   @map("proposed_by_id") @db.Uuid
+  proposedByName String?   @map("proposed_by_name")
+  decidedById    String?   @map("decided_by_id") @db.Uuid
+  decidedByName  String?   @map("decided_by_name")
+  decidedAt      DateTime? @map("decided_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId, businessId, status, createdAt])
+  @@index([menuCategoryId])
+  @@index([itemId])
+  @@map("pos_item_proposals")
+}
+
 /// D1b: toplu fiyat değişikliği (toplu fiyat sekmesi ya da Excel ile fiyat). Tek
 /// adımda geri almak için her ürünün önceki fiyatı ve KDV'si, ileri tarihli
 /// fiyatın kaydı saklanır. Hesap ve işletme bağları göçte (FK) kurulur.
@@ -7918,7 +8249,8 @@ model PosPriceBatch {
   source        String
   reason        String?
   effectiveFrom DateTime? @map("effective_from")
-  /// [{ itemId, name, price, taxRateBp, newPrice?, newTaxRateBp?, scheduleId? }]
+  /// [{ itemId, name, price, taxRateBp, newPrice?, newTaxRateBp?, scheduleId?,
+  ///    branches?: [{ branchId, price?: { from, to }, available?: { from, to } }] }]
   entries       Json
   createdById   String?   @map("created_by_id") @db.Uuid
   createdByName String?   @map("created_by_name")
@@ -8189,6 +8521,8 @@ model PosTicket {
   @@index([branchId, closedAt, number])
   /// Yalnız birleştirilmiş adisyonların satırları dizindedir (WHERE merged_into_id IS NOT NULL).
   @@index([mergedIntoId])
+  /// Müşterinin adisyonları; yalnız müşterisi olanlar dizindedir (WHERE customer_ref IS NOT NULL).
+  @@index([branchId, customerRef])
   @@map("pos_tickets")
 }
 
@@ -8208,6 +8542,8 @@ model PosTicketLine {
   /// Kuruş, KDV dahil.
   unitPrice             Int       @map("unit_price")
   quantity              Decimal   @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   /// Kuruş: adet × birim fiyat (yuvarlanmış).
   total                 Int
   note                  String?
@@ -8384,6 +8720,8 @@ model PosTicketPayment {
   @@index([ticketId])
   @@index([status, requestedAt])
   @@index([partyId])
+  /// Sadakat hareketinden ödemeye; yalnız dolu satırlar dizindedir (WHERE loyalty_tx_id IS NOT NULL).
+  @@index([loyaltyTxId])
   @@map("pos_ticket_payments")
 }
 
@@ -8745,14 +9083,40 @@ model PosOption {
   updatedAt  DateTime  @updatedAt @map("updated_at")
   /// menu2: kategoriden doldurulan seçeneğin kaynak ürünü (FK yalnız göçte).
   sourceItemId String?   @map("source_item_id") @db.Uuid
+  /// Seçeneğin kendi KDV oranı; boşsa ürünün oranı geçer. Porsiyonda kullanılmaz.
+  taxRateBp  Int?      @map("tax_rate_bp")
+  /// Boyun çarpanı, binde (1500 = 1,5 porsiyon). Boşsa boy yalnız fark ekler.
+  multiplierMilli Int?  @map("multiplier_milli")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+  prices  PosOptionPrice[]
 
   @@unique([accountId, id])
   @@index([accountId])
   @@index([groupId])
   @@map("pos_options")
+}
+
+/// Seçeneğin şubeye özgü ek fiyatı (satır yoksa merkez fiyatı geçer).
+model PosOptionPrice {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  optionId      String   @map("option_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  priceDelta    Int      @map("price_delta")
+  updatedByName String?  @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  option  PosOption @relation(fields: [accountId, optionId], references: [accountId, id], onDelete: Cascade)
+  branch  Branch    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([optionId, branchId])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("pos_option_prices")
 }
 
 /// Ürün ↔ seçim grubu bağı (sıra satış ekranındaki sıradır).
@@ -8766,6 +9130,9 @@ model PosMenuItemOptionGroup {
   showWhenOptionIds String[] @default([]) @map("show_when_option_ids") @db.Uuid
   /// POS-2 geriye dönük (d1c): bu üründe gizlenen seçenekler (Kardo override_activity karşılığı; ör. "bu üründe yulaf sütü yok").
   hiddenOptionIds   String[] @default([]) @map("hidden_option_ids") @db.Uuid
+  /// Bu ürüne özgü en az / en çok seçim; boşsa grubun kendi sınırı geçer. Porsiyon grubunda kullanılmaz.
+  minSelect         Int?     @map("min_select")
+  maxSelect         Int?     @map("max_select")
   createdAt         DateTime @default(now()) @map("created_at")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -9257,6 +9624,8 @@ model PosPromotion {
   branchIds          String[]  @default([]) @map("branch_ids") @db.Uuid
   /// Yalnız müşteri (sadakat) tanımlı adisyonda.
   requireCustomer    Boolean   @default(false) @map("require_customer")
+  /// Yalnız bu müşteri türlerinde (PosCustomerType); boş: tür koşulu yok.
+  customerTypeIds    String[]  @default([]) @map("customer_type_ids") @db.Uuid
   // ---- Zaman (şubenin saat diliminde) ----
   startsAt           DateTime? @map("starts_at")
   endsAt             DateTime? @map("ends_at")
@@ -9980,6 +10349,24 @@ model PosDeliverySettings {
   @@map("pos_delivery_settings")
 }
 
+/// Pazaryeri komisyon oranının geçmişi: satır, başlangıç gününden sonraki satıra kadar geçerlidir.
+model PosChannelCommission {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  branch        Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_channel_commissions_branch_fkey")
+  platform      String
+  validFrom     DateTime @map("valid_from") @db.Date
+  /// Boş: bu günden sonra oran girilmemiş.
+  rateBp        Int?     @map("rate_bp")
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([branchId, platform, validFrom], map: "pos_channel_commissions_day_key")
+  @@index([accountId, branchId])
+  @@map("pos_channel_commissions")
+}
+
 model PosChannelPrice {
   id        String   @id @default(uuid()) @db.Uuid
   accountId String   @map("account_id") @db.Uuid
@@ -10005,12 +10392,39 @@ model PosCustomer {
   kind        String
   phoneHash   String       @map("phone_hash")
   phoneCipher String       @map("phone_cipher")
+  /// Tanımlı tür (PosCustomerType). Boşsa `kind` eski serbest metindir; doluysa türün adıdır.
+  typeId      String?      @map("type_id") @db.Uuid
+  /// Bağlı cari (LedgerParty) ve sadakat üyesi; yeni siparişe kendiliğinden gelir.
+  partyId     String?      @map("party_id") @db.Uuid
+  memberId    String?      @map("member_id") @db.Uuid
+  /// Fatura bilgisi (unvan, vergi ya da T.C. kimlik no, adres), şifreli.
+  taxCipher   String?      @map("tax_cipher")
   addresses   PosAddress[]
 
   @@unique([accountId, branchId, id])
   @@unique([branchId, phoneHash])
   @@index([accountId, branchId])
+  /// Yalnız dolu satırlar dizindedir.
+  @@index([typeId])
+  @@index([partyId])
+  @@index([memberId])
   @@map("pos_customers")
+}
+
+/// Müşteri türü (ör. "Bireysel", "VIP"). Ad arşivde olmayanlar arasında `nameKey` ile tekildir (göçte koşullu dizin).
+model PosCustomerType {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  nameKey    String    @map("name_key")
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@map("pos_customer_types")
 }
 
 model PosAddress {
@@ -10095,7 +10509,9 @@ model PosDelivery {
   note           String
   reason         String?
   timeline       Json
+  /// Sipariş günündeki oran. Pazaryerinde 0, `commissionZero` yoksa "girilmedi" demektir (bkz. commission.ts).
   commissionBp   Int                @map("commission_bp")
+  commissionZero Boolean            @default(false) @map("commission_zero")
   cost           Int?
   promisedAt     DateTime?          @map("promised_at")
   acceptedAt     DateTime?          @map("accepted_at")
@@ -10114,6 +10530,8 @@ model PosDelivery {
   @@unique([branchId, clientOpId])
   @@index([branchId, status, createdAt])
   @@index([accountId, branchId])
+  /// Müşterinin siparişleri (WHERE customer_id IS NOT NULL).
+  @@index([branchId, customerId])
   @@map("pos_deliveries")
 }
 
@@ -10130,6 +10548,7 @@ model PosExternalOrder {
   delivery   PosDelivery @relation(fields: [accountId, branchId, deliveryId], references: [accountId, branchId, id], onDelete: Cascade)
 
   @@unique([branchId, platform, externalId])
+  @@index([accountId, deliveryId])
   @@index([accountId, branchId])
   @@map("pos_external_orders")
 }
@@ -10769,6 +11188,8 @@ model PosLoyaltyRejection {
   accountId  String   @map("account_id") @db.Uuid
   clientOpId String   @map("client_op_id") @db.Uuid
   memberId   String   @map("member_id") @db.Uuid
+  /// Reddin yaşandığı şube. Eski kayıtta boş.
+  branchId   String?  @map("branch_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
   member     LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
 
@@ -11057,6 +11478,8 @@ model LoyaltyAdjustRequest {
   createdAt       DateTime  @default(now()) @map("created_at")
   /// u-sadakat-qr 18: hareket satırından açılan talepte düzeltilen hareket.
   sourceTransactionId String? @map("source_transaction_id") @db.Uuid
+  /// Düzeltilen bakiyenin programı (bkz. LoyaltyTransaction).
+  programBranchId String?   @map("program_branch_id") @db.Uuid
   member          LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_adjust_requests_member_fkey")
 
   @@index([accountId])
@@ -11491,6 +11914,15 @@ model StockProductRequest {
   decisionNote      String?   @map("decision_note")
   transferId        String?   @map("transfer_id") @db.Uuid
   mergedIntoId      String?   @map("merged_into_id") @db.Uuid
+  /// Sonraki sevkiyata bırakılan miktar: hangi talebin onayından ya da hangi transferin tesliminden kaldı.
+  /// İptal edilmemiş tek taslak olur (kısmi dizinler geçiş dosyalarındadır).
+  carriedFromRequestId  String?   @map("carried_from_request_id") @db.Uuid
+  carriedFromTransferId String?   @map("carried_from_transfer_id") @db.Uuid
+  /// Arşivdeki talep listede görünmez; kayıt silinmez.
+  archivedAt        DateTime? @map("archived_at")
+  archivedByName    String?   @map("archived_by_name")
+  /// Kaydedildiği andaki kural uyarıları (stock-request-rules.ts, `Violation[]`).
+  ruleWarnings      Json?     @map("rule_warnings")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
@@ -11501,6 +11933,53 @@ model StockProductRequest {
   @@index([supplyBranchId, status])
   @@index([transferId])
   @@map("stock_product_requests")
+}
+
+/// Tedarik deposunun sipariş kuralı. `branchId` boşsa bütün şubelere, doluysa genel kuralın yerine o şubeye
+/// geçerlidir (her biri tek satır; kısmi tekil dizinler geçiş dosyasındadır). Koli katı ürün kartındadır.
+model StockProductRequestRule {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  supplyWarehouseId String   @map("supply_warehouse_id") @db.Uuid
+  branchId          String?  @map("branch_id") @db.Uuid
+  /// WARN (uyar), BLOCK (engelle)
+  mode              String
+  /// 1 = Pazartesi … 7 = Pazar. Boş: her gün.
+  weekdays          Int[]    @default([])
+  /// Son sipariş saati teslim gününden kaç gün önce.
+  leadDays          Int      @default(0) @map("lead_days")
+  /// Son sipariş saati: gün başından dakika, talep eden şubenin saatiyle. Boş: günün sonu.
+  cutoffMinute      Int?     @map("cutoff_minute")
+  /// En düşük tutar (kuruş, KDV hariç, kart maliyetiyle).
+  minAmount         Int?     @map("min_amount")
+  note              String?
+  updatedByName     String   @map("updated_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@map("stock_product_request_rules")
+}
+
+/// Transferde satış fiyatı kuralı: bu depo çiftinde fiyat, kaynağın maliyetine oran eklenerek önerilir.
+model StockTransferPriceRule {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  sourceWarehouseId String   @map("source_warehouse_id") @db.Uuid
+  targetWarehouseId String   @map("target_warehouse_id") @db.Uuid
+  /// Maliyete eklenen oran, on binde (1500 = %15). 0: maliyetine.
+  markupBp          Int      @map("markup_bp")
+  note              String?
+  updatedByName     String   @map("updated_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([sourceWarehouseId, targetWarehouseId])
+  @@index([accountId])
+  @@index([accountId, targetWarehouseId])
+  @@map("stock_transfer_price_rules")
 }
 
 /// Talep satırı. Ürün, tedarik deposunun işletmesindeki karttır.
@@ -11843,6 +12322,8 @@ model PurchaseOrder {
   lines    PurchaseOrderLine[]
   receipts PurchaseReceipt[]
   matches  PurchaseInvoiceMatch[]
+  /// Bu siparişin satırlarına bağlanan fatura satırları.
+  invoiceLinks PurchaseInvoiceLineLink[]
   mails    PurchaseOrderMail[]
 
   @@unique([accountId, id])
@@ -11932,6 +12413,8 @@ model PurchaseReceipt {
   branchId        String    @map("branch_id") @db.Uuid
   warehouseId     String    @map("warehouse_id") @db.Uuid
   stockEntryId    String?   @map("stock_entry_id") @db.Uuid
+  /// Teslimde atlanan mal, onu karşılayan fatura düşünce sonradan yazılan stok girişleri.
+  lateEntryIds    String[]  @default([]) @map("late_entry_ids") @db.Uuid
   receiptDate     DateTime  @map("receipt_date") @db.Date
   /// ACTIVE, CANCELLED
   status          String    @default("ACTIVE")
@@ -11961,6 +12444,8 @@ model PurchaseReceiptLine {
   unitPrice   Decimal? @map("unit_price") @db.Decimal(16, 2)
   /// Fiyat unitPrice'a tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
   exactUnitPrice Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
+  /// Bu teslimde stoğa yazılmayan miktar (mal onaylı faturayla girmişti), sipariş satırının birimiyle.
+  stockSkipped   Decimal  @default(0) @map("stock_skipped") @db.Decimal(18, 6)
 
   receipt   PurchaseReceipt   @relation(fields: [accountId, receiptId], references: [accountId, id], onDelete: Cascade)
   orderLine PurchaseOrderLine @relation(fields: [accountId, orderLineId], references: [accountId, id], onDelete: Cascade)
@@ -11990,6 +12475,40 @@ model PurchaseInvoiceMatch {
   @@index([accountId])
   @@index([orderId])
   @@map("purchase_invoice_matches")
+}
+
+/// Alış faturasının bir satırının, bir siparişin satırına bağlanan miktarı.
+/// Bir fatura böylece birden çok siparişe bölünür (bütün faturayı tek siparişe
+/// bağlayan PurchaseInvoiceMatch ile aynı anda kullanılmaz).
+model PurchaseInvoiceLineLink {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  invoiceId         String   @map("invoice_id") @db.Uuid
+  invoiceLineId     String   @map("invoice_line_id") @db.Uuid
+  orderId           String   @map("order_id") @db.Uuid
+  orderLineId       String   @map("order_line_id") @db.Uuid
+  /// Fatura satırının birimiyle.
+  quantity          Decimal  @db.Decimal(18, 4)
+  /// Stok kartının birimiyle.
+  baseQuantity      Decimal  @map("base_quantity") @db.Decimal(18, 6)
+  /// Bağlı miktarın bu faturanın onayıyla stoğa giren kısmı (stok kartının birimiyle).
+  stockedQuantity   Decimal  @default(0) @map("stocked_quantity") @db.Decimal(18, 6)
+  /// Fatura fiyatının sipariş fiyatına göre bindeki farkı.
+  priceDiffPermille Int?     @map("price_diff_permille")
+  note              String?
+  linkedById        String?  @map("linked_by_id") @db.Uuid
+  linkedByName      String   @map("linked_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  order PurchaseOrder @relation(fields: [accountId, orderId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([invoiceLineId, orderLineId])
+  @@index([accountId])
+  @@index([invoiceId])
+  @@index([orderId])
+  @@index([orderLineId])
+  @@map("purchase_invoice_line_links")
 }
 
 // --- rapor3: kişinin rapor kısayolları ve şube royalty oranları ---
@@ -12062,7 +12581,7 @@ model ReportFile {
   kind          String
   reportSlug    String    @map("report_slug")
   title         String
-  /// csv | xlsx
+  /// csv | xlsx | pdf
   format        String
   params        Json      @default("{}")
   /// PENDING | RUNNING | READY | FAILED
@@ -12077,6 +12596,9 @@ model ReportFile {
   startedAt     DateTime? @map("started_at")
   finishedAt    DateTime? @map("finished_at")
   expiresAt     DateTime  @map("expires_at")
+  /// Dosyanın kapsadığı bilgi: { branchIds: string[], permission: string | null, cost: boolean }.
+  /// İndirirken erişim buna göre yeniden denetlenir. Boş: kapsamı bilinmeyen eski dosya.
+  accessScope   Json?     @map("access_scope")
 
   @@unique([accountId, id])
   @@index([accountId, createdById, createdAt])
@@ -12113,7 +12635,7 @@ model ReportSubscription {
   attachXlsx   Boolean          @default(true) @map("attach_xlsx")
   /// Süzgeçleriyle kaydedilen satış raporu; boşsa yalnız özet gider.
   reportSlug   String?          @map("report_slug")
-  /// csv | xlsx
+  /// csv | xlsx | pdf
   reportFormat String?          @map("report_format")
   reportParams Json             @default("{}") @map("report_params")
   /// Süren gönderimin zamanı, sunucunun aldığı an ve deneme sayısı; bitince boşalır.
@@ -13660,6 +14182,9 @@ model MobileMemberProfile {
   businessId String   @map("business_id") @db.Uuid
   birthMonth Int?     @map("birth_month")
   birthDay   Int?     @map("birth_day")
+  /// İsteğe bağlı: doğum yılı ve cinsiyet (FEMALE, MALE, OTHER).
+  birthYear  Int?     @map("birth_year")
+  gender     String?
   autoOff    Boolean  @default(false) @map("auto_off")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
@@ -13939,6 +14464,8 @@ model BonusShare {
   poolAmount      Int       @map("pool_amount")
   /// Havuz bir prim planının dönem sonucundan alındıysa o plan.
   sourcePlanId    String?   @map("source_plan_id") @db.Uuid
+  /// Havuz tahsil edilen bahşişten gelir; günleri `BonusShareTipDay` ayırır.
+  tipPool         Boolean   @default(false) @map("tip_pool")
   /// EQUAL, HOURS, ROLE, HOURS_ROLE, MANUAL.
   method          String
   /// ATTENDANCE (giriş-çıkış) ya da SHIFTS (planlanan vardiya).
@@ -13989,6 +14516,20 @@ model BonusShareLine {
   @@unique([shareId, membershipId])
   @@index([accountId, shareId])
   @@map("bonus_share_lines")
+}
+
+/// Bahşiş havuzunun ayırdığı şube günü: bir günün bahşişi en çok bir havuza girer.
+model BonusShareTipDay {
+  accountId    String   @map("account_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  shareId      String   @map("share_id") @db.Uuid
+  /// Havuza giren net bahşiş (kuruş).
+  amount       Int
+
+  @@id([accountId, branchId, businessDate])
+  @@index([accountId, shareId])
+  @@map("bonus_share_tip_days")
 }
 
 // ---------------------------------------------------------------------------
@@ -14431,6 +14972,93 @@ model UserTrustedDevice {
 
   @@index([userId])
   @@map("user_trusted_devices")
+}
+
+/// Ortak programdan ayrılan şubenin kendi sadakat kuralları (isletme-162). Tür ortak programınkidir.
+model LoyaltyBranchProgram {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  active            Boolean
+  name              String
+  stampThreshold    Int       @map("stamp_threshold")
+  stampReward       String    @map("stamp_reward")
+  earnRateBp        Int       @map("earn_rate_bp")
+  minSpend          Int       @map("min_spend")
+  discountRateBp    Int       @map("discount_rate_bp")
+  discountCap       Int?      @map("discount_cap")
+  discountFrequency String    @map("discount_frequency")
+  expiryDays        Int?      @map("expiry_days")
+  startedAt         DateTime  @default(now()) @map("started_at")
+  /// Şube ortak programa döndü. Şubede aynı anda tek satır boştur.
+  endedAt           DateTime? @map("ended_at")
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+  updatedByName     String?   @map("updated_by_name")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("loyalty_branch_programs")
+}
+
+/// Üyenin, kendi programı olan şubedeki bakiyesi. Şube ortak programa dönünce üye kartına eklenir.
+model LoyaltyBranchWallet {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  memberId       String    @map("member_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  balance        Int       @default(0)
+  earnedTotal    Int       @default(0) @map("earned_total")
+  redeemedTotal  Int       @default(0) @map("redeemed_total")
+  lastActivityAt DateTime? @map("last_activity_at")
+
+  member LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_branch_wallets_member_fkey")
+
+  @@unique([memberId, branchId])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("loyalty_branch_wallets")
+}
+
+/// Sadakat kademeleri (isletme-159). Her değişiklik yeni satırdır; satış anında geçerli olan kullanılır.
+model LoyaltyTierSet {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  /// Kendi programı olan şube. Boş: ortak program.
+  branchId      String?  @map("branch_id") @db.Uuid
+  validFrom     DateTime @map("valid_from")
+  enabled       Boolean
+  /// Kademe son bu kadar ayın harcamasına bakar. Boş: bütün harcama.
+  resetMonths   Int?     @map("reset_months")
+  /// [{name, threshold, rateBp, minSpend, cap}], sınıra göre artan; ilki 0.
+  tiers         Json
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, branchId, validFrom])
+  @@map("loyalty_tier_sets")
+}
+
+/// Sadakatte kazandıran ve ödül olabilen ürünlerin seçimi. Her değişiklik yeni satırdır; boş taraf bütün ürünlerdir.
+model LoyaltyScope {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  validFrom     DateTime @map("valid_from")
+  /// {itemIds, categoryIds}
+  earn          Json?
+  reward        Json?
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, validFrom])
+  @@map("loyalty_scopes")
 }
 
 /// k4-sadakat: sadakat üyesine doğum günü kutlaması kaydı. Üye başına yılda bir

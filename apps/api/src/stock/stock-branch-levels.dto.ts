@@ -29,6 +29,8 @@ export class MatrixQueryDto {
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   /** Yalnız en az bir şubede kritik olan ürünler. */
   @IsOptional() @Transform(bool) @IsBoolean() critical?: boolean;
+  /** Elinde stok kalan arşivli ürünler: listeye katılır ya da yalnız onlar gelir. Verilmezse gelmez. */
+  @IsOptional() @IsIn(['include', 'only']) archived?: 'include' | 'only';
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 

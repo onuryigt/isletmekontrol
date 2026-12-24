@@ -1,20 +1,19 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
-import { MINUTES_PER_DAY, zonedInstant } from '../common/clock';
 import { t, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
-import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
+import { formatDayRange, formatShiftRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
-import { membersCoveringPerson } from '../notifications/recipients';
+import { membersCoveringBranch, membersCoveringPerson } from '../notifications/recipients';
 import { DAY, daysInclusive, parseDay } from './dates';
 import { balancesFor, loadLeaveConfig, workDaysFor } from './leave-data';
 import { leaveActual, workedByDay } from './leave-actuals';
 import { todayIn } from '../stock/stock-common';
-import { parseHours, findLeaveOverlap } from './leave-rules';
+import { parseHours, findLeaveOverlap, shiftsOverLeave } from './leave-rules';
 import { clockText, LeaveTypeKey } from './leave-terms';
 import { CreateLeaveDto, DecideLeaveDto, LeaveQueryDto } from './dto';
 import { activeBranches, coversPerson, expandUnits } from './workplace';
@@ -149,12 +148,15 @@ export class LeavesService {
         recipients: approvers,
         exclude: access.membershipId,
       });
+      this.notifications.signal('LEAVES', [access.membershipId]);
       return leaveView(leave, config.types);
     });
   }
 
   async cancel(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
+      // Onayla aynı anda gelen geri çekme onayın üstüne yazmasın: ikisi de kişinin kilidinde sıraya girer.
+      await lockRow(tx, 'memberships', access.membershipId);
       const leave = await tx.leaveRequest.findUnique({ where: { id } });
       if (!leave || leave.membershipId !== access.membershipId) throw new NotFoundException('Talep bulunamadı.');
       if (leave.status !== 'PENDING') throw new ConflictException('Yalnızca bekleyen talep geri çekilebilir.');
@@ -163,6 +165,8 @@ export class LeavesService {
         data: { status: 'CANCELLED' },
         include: LEAVE_INCLUDE,
       });
+      // Bekleyen talep onaylayanların listesinden düşer; bildirim gitmez.
+      this.notifications.signal('LEAVES', [access.membershipId, ...(await membersCoveringPerson(tx, access.accountId, 'LEAVE_APPROVE', access.membershipId))]);
       return leaveView(updated, (await loadLeaveConfig(tx)).types);
     });
   }
@@ -282,22 +286,7 @@ export class LeavesService {
         : new Map<string, { day: string; minutes: number }[]>();
       const result = [];
       for (const r of visible) {
-        let shiftConflicts = 0;
-        if (r.status === 'PENDING') {
-          // İzin günleri vardiyanın şubesinin saatindedir; UTC'ye göre geniş alınıp şube saatiyle süzülür.
-          const near = await tx.shift.findMany({
-            where: {
-              membershipId: r.membershipId,
-              startsAt: { lt: new Date(r.endDate.getTime() + 2 * DAY) },
-              endsAt: { gt: new Date(r.startDate.getTime() - DAY) },
-            },
-            select: { startsAt: true, endsAt: true, branch: { select: { timezone: true, business: { select: { timezone: true } } } } },
-          });
-          shiftConflicts = near.filter((s) => {
-            const zone = s.branch.timezone ?? s.branch.business.timezone;
-            return s.startsAt < zonedInstant(day(r.endDate), MINUTES_PER_DAY, zone) && s.endsAt > zonedInstant(day(r.startDate), 0, zone);
-          }).length;
-        }
+        const shiftConflicts = r.status === 'PENDING' ? (await shiftsOverLeave(tx, r)).length : 0;
         const mine = branchesOf.get(r.membershipId) ?? new Set<string>();
         const overlaps =
           r.status === 'PENDING' || r.status === 'APPROVED'
@@ -324,6 +313,8 @@ export class LeavesService {
               }
             : null,
           shiftConflicts,
+          /** Reddederken neden yazmak zorunlu mu (hesabın izin ayarı)? */
+          rejectReasonRequired: config.rejectReasonRequired,
           canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner),
           branchNames: [...mine].map((id) => branchName.get(id) ?? '').filter(Boolean),
           usedDaysThisYear: usedInYear(r.membershipId, r.startDate.getUTCFullYear(), r.id),
@@ -348,8 +339,13 @@ export class LeavesService {
       if (leave.membershipId === access.membershipId && !access.isOwner) {
         throw new ForbiddenException('Kendi izin talebinizi onaylayamazsınız.');
       }
-      if (leave.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      // Durum kilitten sonra okunur: aynı anda gelen ikinci karar ilkini ezmesin.
       await lockRow(tx, 'memberships', leave.membershipId);
+      if (!(await tx.leaveRequest.count({ where: { id, status: 'PENDING' } }))) throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      const config = await loadLeaveConfig(tx);
+      if (dto.decision === 'REJECTED' && config.rejectReasonRequired && !dto.note) {
+        throw new BadRequestException({ statusCode: 400, code: 'LEAVE_REJECT_REASON_REQUIRED', message: 'İzni reddederken nedenini yazın.' });
+      }
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {
@@ -360,26 +356,54 @@ export class LeavesService {
         },
         include: LEAVE_INCLUDE,
       });
-      const config = await loadLeaveConfig(tx);
       const approved = dto.decision === 'APPROVED';
       await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: approved ? 'LEAVE_APPROVED' : 'LEAVE_REJECTED',
         title: (lang) => approved ? t(lang, 'İzin talebiniz onaylandı') : t(lang, 'İzin talebiniz reddedildi'),
         body: (lang) =>
           `${(LEAVE_TYPE_LABEL[updated.type] ? leaveTypeLabel(updated.type, lang) : t(lang, 'İzin'))} · ${formatDayRange(updated.startDate, updated.endDate)}` +
-          (dto.note ? ` · ${t(lang, 'Not: {not}', { not: dto.note })}` : ''),
+          (dto.note ? ` · ${approved ? t(lang, 'Not: {not}', { not: dto.note }) : t(lang, 'Neden: {neden}', { neden: dto.note })}` : ''),
         entityType: 'LEAVE',
         entityId: updated.id,
         recipients: [updated.membershipId],
         exclude: access.membershipId,
       });
+      const kept = approved ? await this.reportKeptShifts(tx, access, updated) : [];
+      this.notifications.signal('LEAVES', await membersCoveringPerson(tx, access.accountId, 'LEAVE_APPROVE', updated.membershipId));
       await audit(tx, access, {
         action: 'leave.decided',
         entityType: 'LeaveRequest',
         entityId: updated.id,
-        meta: { decision: dto.decision, person: updated.membership.user.fullName },
+        meta: { decision: dto.decision, person: updated.membership.user.fullName, ...(kept.length ? { keptShifts: kept.length } : {}) },
       });
-      return leaveView(updated, config.types);
+      return { ...leaveView(updated, config.types), keptShifts: kept.map((s) => ({ id: s.id, startsAt: s.startsAt, endsAt: s.endsAt, branchName: s.branch.name })) };
     });
+  }
+
+  /**
+   * Onaydan önce yazılmış, henüz bitmemiş vardiyalar planda kalır (sonradan yazılan zaten engellenir).
+   * Vardiya silinmez; şubenin vardiyasını yönetenlere haber verilir, onaylayan da onlardan biri olabilir.
+   */
+  private async reportKeptShifts(tx: Tx, access: Access, leave: LeaveRow) {
+    const now = new Date();
+    const kept = (await shiftsOverLeave(tx, leave)).filter((s) => s.endsAt > now);
+    for (const branch of new Map(kept.map((s) => [s.branch.id, s.branch])).values()) {
+      const here = kept.filter((s) => s.branch.id === branch.id);
+      const shown = here.slice(0, 3);
+      await this.notifications.notifyLocalized(tx, access.accountId, {
+        kind: 'LEAVE_SHIFT_CONFLICT',
+        title: (lang) => t(lang, '{ad} izinli ama vardiyası duruyor', { ad: leave.membership.user.fullName }),
+        body: (lang) =>
+          [
+            `${branch.name}: ${shown.map((s) => formatShiftRange(s.startsAt, s.endsAt, s.timeZone, lang)).join(', ')}`,
+            ...(here.length > shown.length ? [t(lang, 've {adet} vardiya daha', { adet: here.length - shown.length })] : []),
+            t(lang, 'Vardiyayı kaldırın ya da başkasına verin.'),
+          ].join(' · '),
+        entityType: 'LEAVE',
+        entityId: leave.id,
+        recipients: await membersCoveringBranch(tx, access.accountId, 'SHIFT_MANAGE', branch),
+      });
+    }
+    return kept;
   }
 }

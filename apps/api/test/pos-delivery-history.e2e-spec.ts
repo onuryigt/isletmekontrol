@@ -60,7 +60,7 @@ describe('Geçmiş paket siparişleri · süzgeç, istatistik, dışa aktarma, �
       const sale = await db.salePayment.findMany({ where: { saleId: d.ticket.saleId! } });
       expect(sale.map(p => [p.method, p.label])).toEqual([['CARD', 'Teslimde kart']]);
       const log = await db.auditLog.findFirstOrThrow({ where: { accountId: a.accountId, action: 'pos.delivery_payment_fixed', entityId: delivered } });
-      expect(log.meta).toMatchObject({ from: 'CASH', to: 'CARD', amount: 10000, reason: 'Kurye kartla aldı' });
+      expect(log.meta).toMatchObject({ from: 'CASH', to: 'CARD', amount: 10000, reason: 'Kurye kartla aldı', changes: { paymentMethod: { before: 'CASH', after: 'CARD' } } });
     });
   });
 });

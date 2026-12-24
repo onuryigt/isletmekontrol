@@ -1,6 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
+import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups';
+
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -246,7 +248,7 @@ export class BulkPriceItemDto {
 
 export class BulkPriceDto {
   @IsUUID() businessId!: string;
-  @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => BulkPriceItemDto) items!: BulkPriceItemDto[];
+  @IsArray() @ArrayMaxSize(5000) @ValidateNested({ each: true }) @Type(() => BulkPriceItemDto) items!: BulkPriceItemDto[];
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
   /** Verilirse fiyatlar o anda uygulanacak şekilde zamanlanır (KDV hemen değişir). */
   @IsOptional() @ValidateIf(nullable) @IsDateString() effectiveFrom?: string | null;
@@ -384,6 +386,10 @@ export class OptionInputDto {
   @IsOptional() @IsBoolean() active?: boolean;
   /** Stok reçetesindeki opsiyona bağla (boş: bağı kaldırır). */
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockOptionId?: string | null;
+  /** Seçeneğin kendi KDV oranı (yalnız seçenek grubunda; null: ürünün oranı, verilmezse değişmez). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) taxRateBp?: number | null;
+  /** Boyun çarpanı (yalnız porsiyon grubunda; 1.5 = 1,5 porsiyon): fiyat ve reçete bu kadar katlanır. null: çarpan yok, verilmezse değişmez. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(MULTIPLIER_MAX) multiplier?: number | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda): okutulunca ürün bu boyla eklenir. */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Matches(/^[0-9A-Za-z\-.]{3,40}$/, { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.' }) barcode?: string | null;
   /** POS-2b: diğer dillerde ad. */
@@ -442,16 +448,27 @@ export class StockOptionToItemsDto {
   /** Var olan seçenek grubu; yoksa `groupName` ile bulunur ya da açılır (varsayılan "Ekstralar"). */
   @IsOptional() @IsUUID() groupId?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) groupName?: string;
-  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) itemIds!: string[];
+  @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) itemIds!: string[];
+  /** Seçeneğin aynı istekte kaldırılacağı ürünler. */
+  @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) removeItemIds?: string[];
 }
 
 export class ItemOptionGroupsDto {
   /** Ürünün seçim grupları, satış ekranındaki sırasıyla. */
-  @IsArray() @ArrayMaxSize(30) @IsUUID('all', { each: true }) groupIds!: string[];
+  @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @IsUUID('all', { each: true }) groupIds!: string[];
   /** POS-2b: koşullu gruplar (verilmezse koşul yok). */
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
   /** Ürün bağında gizlenen seçenekler (verilmezse var olan gizlemeler korunur; boş liste hepsini açar). */
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => GroupHiddenDto) hidden?: GroupHiddenDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupHiddenDto) hidden?: GroupHiddenDto[];
+  /** Bu ürüne özgü en az / en çok seçim (verilmezse var olanlar korunur; listede olmayan grup kendi sınırına döner). */
+  @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupLimitDto) limits?: GroupLimitDto[];
+}
+
+/** Ürün bağında seçim sınırı; null ya da verilmeyen alan grubun kendi sınırıdır. */
+export class GroupLimitDto {
+  @IsUUID() groupId!: string;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(GROUP_SELECT_MAX) minSelect?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(GROUP_SELECT_MAX) maxSelect?: number | null;
 }
 
 /** Ürün bağında seçenek gizleme: bu grubun bu seçenekleri bu üründe sorulmaz. */

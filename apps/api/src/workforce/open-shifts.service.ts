@@ -8,13 +8,14 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
-import { memberAccesses, membersCoveringBranch } from '../notifications/recipients';
+import { membersCoveringBranch, openShiftAudience } from '../notifications/recipients';
 import { checkAvailability } from './availability';
 import { assertAvailabilityConfirmed, availabilityFor, loadSlots, StoredSlot } from './availability.service';
 import { DAY } from './dates';
 import { ApplyOpenShiftDto, CreateOpenShiftDto, OpenShiftQueryDto, SelectOpenShiftDto } from './dto';
+import { weeklyBlock } from './shift-issues';
 import { findShiftConflict, parseShiftTimes } from './shift-rules';
-import { activeBranches, branchTimeZone, expandUnits, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
+import { branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
 
 /** Açık vardiya en fazla bu kadar gün ileriye yayınlanabilir. */
 const MAX_AHEAD_DAYS = 62;
@@ -128,7 +129,7 @@ export class OpenShiftsService {
         },
         include: OPEN_SHIFT_INCLUDE,
       });
-      const staff = await this.staffOf(tx, access.accountId, branch.id);
+      const staff = await openShiftAudience(tx, access.accountId, branch.id);
       await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_OPEN_POSTED',
         title: (lang) => t(lang, 'Açık vardiya: başvurabilirsiniz'),
@@ -189,7 +190,9 @@ export class OpenShiftsService {
       if (!worksAt(await workplacesOf(tx, app.membershipId), r.branchId)) throw new ConflictException('Bu kişi artık bu şubede çalışmıyor.');
       const tz = branchTimeZone(r.branch);
       await lockRow(tx, 'memberships', app.membershipId);
-      const conflict = await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName);
+      const conflict =
+        (await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName)) ??
+        (await weeklyBlock(tx, { membershipId: app.membershipId, name: member.user.fullName }, r, r.branch));
       if (conflict) throw new ConflictException(conflict);
       assertAvailabilityConfirmed(await availabilityFor(tx, app.membershipId, r.startsAt, r.endsAt, tz, member.user.fullName), dto.allowUnavailable);
 
@@ -243,6 +246,7 @@ export class OpenShiftsService {
           exclude: access.membershipId,
         });
       }
+      this.notifications.signal('SHIFTS', await openShiftAudience(tx, access.accountId, r.branchId));
       await audit(tx, access, {
         action: 'open_shift.filled',
         entityType: 'OpenShift',
@@ -276,6 +280,7 @@ export class OpenShiftsService {
           });
         }
       }
+      this.notifications.signal('SHIFTS', await openShiftAudience(tx, access.accountId, r.branchId));
       await audit(tx, access, { action: 'open_shift.cancelled', entityType: 'OpenShift', entityId: r.id, meta: { branch: r.branch.name } });
       const fresh = (await tx.openShift.findUniqueOrThrow({ where: { id }, include: OPEN_SHIFT_INCLUDE })) as OpenShiftRow;
       return this.managerView(tx, fresh, Date.now());
@@ -363,6 +368,7 @@ export class OpenShiftsService {
         recipients: managers,
         exclude: access.membershipId,
       });
+      this.notifications.signal('SHIFTS', [access.membershipId]);
       return { applied: true };
     });
   }
@@ -371,10 +377,12 @@ export class OpenShiftsService {
     return this.db.run(access, async (tx) => {
       const app = await tx.openShiftApplication.findUnique({
         where: { openShiftId_membershipId: { openShiftId: id, membershipId: access.membershipId } },
+        include: { openShift: { select: { branch: { select: { id: true, businessId: true } } } } },
       });
       if (!app) throw new NotFoundException('Başvuru bulunamadı.');
       if (app.status !== 'APPLIED') throw new ConflictException('Bu başvuru sonuçlanmış; geri çekilemez.');
       await tx.openShiftApplication.update({ where: { id: app.id }, data: { status: 'WITHDRAWN' } });
+      this.notifications.signal('SHIFTS', [access.membershipId, ...(await membersCoveringBranch(tx, access.accountId, 'SHIFT_MANAGE', app.openShift.branch))]);
       return { withdrawn: true };
     });
   }
@@ -385,19 +393,6 @@ export class OpenShiftsService {
     const r = (await tx.openShift.findUnique({ where: { id }, include: OPEN_SHIFT_INCLUDE })) as OpenShiftRow | null;
     if (!r || !access.coversBranch('SHIFT_MANAGE', r.branch)) throw new NotFoundException('Açık vardiya bulunamadı.');
     return r;
-  }
-
-  /** Şubede çalışan ve vardiyasını görebilen aktif kişiler (bildirim alıcıları). */
-  private async staffOf(tx: Tx, accountId: string, branchId: string): Promise<string[]> {
-    const branches = await activeBranches(tx);
-    const units = await tx.membershipUnit.findMany({ select: { membershipId: true, businessId: true, branchId: true } });
-    const byMember = new Map<string, { businessId: string | null; branchId: string | null }[]>();
-    for (const u of units) byMember.set(u.membershipId, [...(byMember.get(u.membershipId) ?? []), u]);
-    const accesses = await memberAccesses(tx, accountId);
-    return accesses
-      .filter((a) => a.scopeOf('SHIFT_VIEW'))
-      .filter((a) => expandUnits(byMember.get(a.membershipId) ?? [], branches).branches.some((b) => b.id === branchId))
-      .map((a) => a.membershipId);
   }
 
   private async slotsAround(tx: Tx, membershipIds: string[], rows: OpenShiftRow[]): Promise<Map<string, StoredSlot[]>> {
@@ -431,8 +426,10 @@ export class OpenShiftsService {
         note: a.note,
         createdAt: a.createdAt,
         decidedAt: a.decidedAt,
-        /** Seçilirse çakışma çıkar mı (aynı saatte vardiya, onaylı izin)? Varsa seçilemez. */
-        conflict: waiting ? await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name) : null,
+        /** Seçilirse çakışma çıkar mı (aynı saatte vardiya, onaylı izin, engel kipindeki haftalık sınır)? Varsa seçilemez. */
+        conflict: waiting
+          ? ((await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name)) ?? (await weeklyBlock(tx, { membershipId: a.membershipId, name }, r, r.branch)))
+          : null,
         availability: waiting ? checkAvailability(all.get(a.membershipId) ?? [], r.startsAt, r.endsAt, tz, name) : null,
       });
     }

@@ -5,7 +5,8 @@ import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PosOptionRecipesService } from './option-recipes.service';
 import { PosOptionsService } from './options.service';
-import { OptionRecipeDto, OptionRecipeLineDto } from './options-extra.dto';
+import { PosOptionPricesService } from './option-prices.service';
+import { BranchOptionPricesDto, BulkGroupsDto, OptionRecipeDto, OptionRecipeLineDto } from './options-extra.dto';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -14,6 +15,7 @@ export class PosOptionExtrasController {
   constructor(
     private readonly recipes: PosOptionRecipesService,
     private readonly options: PosOptionsService,
+    private readonly prices: PosOptionPricesService,
   ) {}
 
   /** Detay sayfası adresinden işletmeyi bulmak için (grup ya da menü bölümü). */
@@ -35,12 +37,33 @@ export class PosOptionExtrasController {
     return this.recipes.setOptionRecipe(access, id, optionId, dto);
   }
 
+  /** Seçeneklerin şube fiyatları (yetkili olunan şubeler). */
+  @Get('option-groups/:id/branch-prices')
+  @RequirePermission('POS_MANAGE')
+  branchPrices(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.prices.list(access, id);
+  }
+
+  @Put('option-groups/:id/branches/:branchId/prices')
+  @RequirePermission('POS_MANAGE')
+  setBranchPrices(@CurrentAccess() access: Access, @Id() id: string, @Id('branchId') branchId: string, @Body() dto: BranchOptionPricesDto) {
+    return this.prices.set(access, id, branchId, dto);
+  }
+
   /** "Tüm seçeneklere uygula": bir malzemeyi grubun bütün seçeneklerine yazar. */
   @Post('option-groups/:id/recipes/apply-all')
   @HttpCode(200)
   @RequirePermission('POS_MANAGE')
   applyAll(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: OptionRecipeLineDto) {
     return this.recipes.applyToAll(access, id, dto);
+  }
+
+  /** Seçili grupların sırası ve ortak alanları tek işlemde. */
+  @Post('option-groups/bulk')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  bulk(@CurrentAccess() access: Access, @Body() dto: BulkGroupsDto) {
+    return this.options.bulkGroups(access, dto);
   }
 
   /** Grubu arşivlemeden satıştan çeker (zorunluysa bağlı ürün satılamaz). */

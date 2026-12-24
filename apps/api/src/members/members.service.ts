@@ -11,6 +11,7 @@ import {
 import { Access } from '../access/access';
 import { coversAllUnits, seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { lockRow } from '../db/row-lock';
@@ -106,6 +107,15 @@ export class MembersService {
       tx.membership.findUnique({ where: { id: membershipId }, select: { leftOn: true, user: { select: { tillAccountId: true } } } }),
     );
     return { till: !!m && loginTypeOf(m.user) === 'TILL', departed: !!m?.leftOn };
+  }
+
+  /** İşlem kaydı için birimlerin adları (şube yoksa bütün işletme). */
+  private async unitNames(tx: Tx, units: { businessId: string | null; branchId: string | null }[]) {
+    const [branches, businesses] = await Promise.all([
+      tx.branch.findMany({ where: { id: { in: units.flatMap((u) => (u.branchId ? [u.branchId] : [])) } }, select: { name: true } }),
+      tx.business.findMany({ where: { id: { in: units.flatMap((u) => (!u.branchId && u.businessId ? [u.businessId] : [])) } }, select: { name: true } }),
+    ]);
+    return [...businesses, ...branches].map((x) => x.name).sort((a, b) => a.localeCompare(b, 'tr'));
   }
 
   async update(access: Access, membershipId: string, dto: UpdateMemberDto) {
@@ -205,7 +215,7 @@ export class MembersService {
           email: after?.user.email,
           ...(dto.roleId && dto.roleId !== target.roleId ? { roleFrom: target.role.name, roleTo: after?.role.name } : {}),
           ...(dto.status && dto.status !== target.status ? { statusFrom: target.status, statusTo: dto.status } : {}),
-          ...(newUnits ? { unitsChanged: true } : {}),
+          ...(newUnits ? { unitsChanged: true, ...changed({ units: await this.unitNames(tx, target.units) }, { units: await this.unitNames(tx, newUnits) }) } : {}),
           ...(renamed ? { nameChanged: true } : {}),
           ...(rehired ? { rehired: true } : {}),
         },

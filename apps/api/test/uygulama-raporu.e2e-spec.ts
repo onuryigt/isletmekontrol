@@ -28,9 +28,12 @@ describe('müşteri uygulaması raporu', () => {
     if (o.paymentId) await k.db.query('UPDATE mobile_payments SET created_at = $2 WHERE id = $1', [o.paymentId, utc(when)]);
     await k.db.query('UPDATE sales SET sold_at = $2 WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)', [o.ticketId, utc(when)]);
   };
-  const D = istDayAgo(1);
-  const BEFORE = istDayAgo(2);
-  const TODAY = istDayAgo(0);
+  // Şubenin günü 04:00'te döner: gece yarısından sonra koşan testte iade hâlâ önceki iş günündedir.
+  const CUTOFF = 4;
+  const PAST = Date.now() < istAt(0, CUTOFF).getTime() ? 1 : 0;
+  const TODAY = istDayAgo(PAST);
+  const D = istDayAgo(PAST + 1);
+  const BEFORE = istDayAgo(PAST + 2);
   let partial: Awaited<ReturnType<typeof order>>;
   let night: Awaited<ReturnType<typeof order>>;
 
@@ -38,17 +41,17 @@ describe('müşteri uygulaması raporu', () => {
     k = await mobileKit();
     m = await k.member('Gece Üyesi');
     n = await k.member('Gündüz Üyesi');
-    await k.db.query('UPDATE branches SET day_cutoff_hour = 4 WHERE id = $1', [k.a.branchId]);
+    await k.db.query('UPDATE branches SET day_cutoff_hour = $2 WHERE id = $1', [k.a.branchId, CUTOFF]);
     // Dün 14:00 (2 adet, biri iade), dün 02:00 (önceki iş günü), dün 15:00 iptal.
     partial = await order(2);
     const line = (await k.ticket(partial.ticketId)).lines[0].id;
     expect((await k.cmd(partial.ticketId, { type: 'REFUND', reason: 'Müşteri iade etti', lines: [{ lineId: line, quantity: 1 }] })).status).toBe(200);
-    await at(partial, istAt(1, 14));
+    await at(partial, istAt(PAST + 1, 14));
     night = await order(1, n);
-    await at(night, istAt(1, 2));
+    await at(night, istAt(PAST + 1, 2));
     const gone = await order(3, m, 'CASHIER');
     expect((await k.cmd(gone.ticketId, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' })).status).toBe(200);
-    await at(gone, istAt(1, 15));
+    await at(gone, istAt(PAST + 1, 15));
   });
   afterAll(async () => { await k?.db.end(); await k?.app.close(); });
 
@@ -82,8 +85,8 @@ describe('müşteri uygulaması raporu', () => {
   it('gün, hafta ve ay gruplarının toplamı dönem toplamına eşittir; 12 ay açılır, dosya iner', async () => {
     const ADD = ['newUsers', 'installs', 'notificationsSent', 'notificationsOpened', 'storyViews', 'inAppOrders', 'cancelledOrders', 'inAppSales', 'inAppRefunds', 'openOrders', 'openOrderTotal', 'inAppOrderTotal', 'giftsRedeemed', 'ratings', 'payments', 'paymentTotal', 'paymentRefunds', 'paymentRefundTotal'];
     const push = (endpoint: string, when: Date) => k.db.query(`INSERT INTO mobile_push_subscriptions (id, account_id, business_id, member_id, endpoint, p256dh, auth, created_at) VALUES ($1, $2, $3, $4, $5, 'x', 'x', $6)`, [randomUUID(), k.a.accountId, k.a.businessId, m.id, endpoint, utc(when)]);
-    await push('https://a.test/' + randomUUID(), istAt(40, 12));
-    await push('https://a.test/' + randomUUID(), istAt(1, 1));
+    await push('https://a.test/' + randomUUID(), istAt(PAST + 40, 12));
+    await push('https://a.test/' + randomUUID(), istAt(PAST + 1, 1));
     for (const group of ['day', 'week', 'month']) {
       const r = await report({ days: 365, group });
       expect([r.days, r.daily.length, r.group]).toEqual([365, 365, group]);
@@ -114,7 +117,7 @@ describe('müşteri uygulaması raporu', () => {
     expect(before.payments).toMatchObject({ count: 1, total: 10_000, refunds: 0 });
     expect(before.firstSaleStaff).toMatchObject({ total: 1, items: [{ staffName: 'Ayşe', count: 1 }] });
     // İade satırı tutulmadan kapatılmış eski ödeme de iade sayılır.
-    await k.db.query(`UPDATE mobile_payments SET status = 'REFUNDED', closed_at = $2 WHERE id = $1`, [night.paymentId, utc(istAt(1, 14))]);
+    await k.db.query(`UPDATE mobile_payments SET status = 'REFUNDED', closed_at = $2 WHERE id = $1`, [night.paymentId, utc(istAt(PAST + 1, 14))]);
     expect((await report({ from: D, to: D })).payments).toMatchObject({ count: 1, refunds: 1, refundTotal: 10_000 });
     await k.db.query(`UPDATE mobile_payments SET status = 'PAID', closed_at = NULL WHERE id = $1`, [night.paymentId]);
   });
@@ -122,10 +125,10 @@ describe('müşteri uygulaması raporu', () => {
   it('değerlendirme ortalaması dönemin bütün kayıtlarından, liste sayfalı ve fiş bağlantılıdır', async () => {
     const add = (stars: number, when: Date, kind = 'ORDER', ref = randomUUID()) => k.db.query('INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, branch_id, stars, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [randomUUID(), k.a.accountId, k.a.businessId, m.id, kind, ref, k.a.branchId, stars, utc(when)]);
     await k.db.query(`INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, stars, created_at)
-      SELECT gen_random_uuid(), $1, $2, $3, 'ORDER', gen_random_uuid(), 5, $4::timestamp + g * interval '1 second' FROM generate_series(1, 210) g`, [k.a.accountId, k.a.businessId, m.id, utc(istAt(3, 12))]);
+      SELECT gen_random_uuid(), $1, $2, $3, 'ORDER', gen_random_uuid(), 5, $4::timestamp + g * interval '1 second' FROM generate_series(1, 210) g`, [k.a.accountId, k.a.businessId, m.id, utc(istAt(PAST + 3, 12))]);
     await add(1, istAt(20, 12));
     const [{ id, sale_id }] = await k.rows('SELECT o.id, t.sale_id FROM mobile_orders o JOIN pos_tickets t ON t.id = o.ticket_id WHERE t.id = $1', partial.ticketId);
-    await add(2, istAt(1, 0.5), 'ORDER', id);
+    await add(2, istAt(PAST + 1, 0.5), 'ORDER', id);
     const get = async (q: object = {}) => (await k.a.api.get('/mobile-admin/ratings').query({ ...k.q, ...q }).expect(200)).body as Row;
     const all = await get();
     expect([all.count, all.items.length, all.total]).toEqual([212, 200, 212]);

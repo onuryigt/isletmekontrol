@@ -17,6 +17,7 @@ import { storedCart } from '../qr/cart';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { channelPrices } from './channels';
+import { commissionView, orderRate } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
 import { PAYMENTS, PROVIDERS } from './delivery.dto';
@@ -117,7 +118,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     bridgeMode: bridgeMode(),
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
-    acceptsZones: true, zonesActive: await zonesOn(tx, s),
+    acceptsZones: true, acceptsCustomerCards: true, zonesActive: await zonesOn(tx, s),
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
   };
   if (ctx) return base;
@@ -132,11 +133,15 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const list = reportAll.filter(d => d.channel === channel);
     const delivered = list.filter(d => d.group === 'DONE');
     const gross = sum(delivered.map(d => d.ticket.total));
-    const commission = sum(delivered.map(d => Math.round(d.ticket.total * d.commissionBp / 10000)));
+    // isletme-48: oranı girilmemiş siparişin komisyonu bilinmez ve toplamlara girmez;
+    // `commissionMissing` sıfırdan büyükse komisyon, net ve kâr eksiktir. Tutarlar sayı
+    // kalır: bu alanı tanımayan ekran boş değeri 0 ya da "maliyet eksik" diye gösterir.
+    const commissionMissing = delivered.filter(d => orderRate(d) === null).length;
+    const commission = sum(delivered.map(d => Math.round(d.ticket.total * (orderRate(d) ?? 0) / 10000)));
     const net = gross - commission;
     const cancelled = list.filter(d => d.status === 'CANCELLED');
     return {
-      channel, count: list.length, deliveryFee: sum(delivered.map(d => d.deliveryFee)), deliveryFeeTax: sum(delivered.map(d => d.deliveryFeeTax)), shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net,
+      channel, count: list.length, deliveryFee: sum(delivered.map(d => d.deliveryFee)), deliveryFeeTax: sum(delivered.map(d => d.deliveryFeeTax)), shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net, commissionMissing,
       profit: delivered.some(d => d.cost === null) ? null : net - sum(delivered.map(d => d.ticket.taxTotal + (d.cost ?? 0))),
       acceptSeconds: mean(list.filter(d => d.acceptedAt).map(d => (Number(d.acceptedAt) - Number(d.createdAt)) / 1000)),
       rejected: list.filter(d => d.status === 'REJECTED').length, cancelled: cancelled.length, cancelBp: Math.round(cancelled.length * 10000 / list.length),
@@ -156,12 +161,14 @@ export function channelProfit<T extends object>(access: Access, s: BranchScope, 
   return { ...data, channels: (data.channels as DeliveryChannelSummary[]).map(c => ({ ...c, profit: null })) };
 }
 
-type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; deliveryFee?: number; deliveryFeeTax?: number };
+type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; deliveryFee?: number; deliveryFeeTax?: number };
+/** Komisyon oranı girilmemiş kanalın dışa aktarımdaki karşılığı. */
+const RATE_MISSING = 'Oran girilmedi';
 export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
   { header: 'Kanal', value: r => LABELS[r.channel] ?? r.channel }, { header: 'Sipariş', value: r => r.count },
   { header: 'Sipariş payı (%)', value: r => r.shareBp / 100 }, { header: 'İade öncesi brüt ciro (kuruş)', value: r => r.gross },
-  { header: 'Tahmini komisyon (kuruş)', value: r => r.commission }, { header: 'Tahmini net ciro (kuruş, platform ödemesini doğrulamaz)', value: r => r.net },
-  { header: 'Tahmini kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
+  { header: 'Tahmini komisyon (kuruş)', value: r => r.commissionMissing ? RATE_MISSING : r.commission }, { header: 'Tahmini net ciro (kuruş, platform ödemesini doğrulamaz)', value: r => r.commissionMissing ? RATE_MISSING : r.net },
+  { header: 'Tahmini kâr (kuruş)', value: r => r.commissionMissing ? null : r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
   { header: 'Ret', value: r => r.rejected }, { header: 'İptal', value: r => r.cancelled }, { header: 'İptal oranı (%)', value: r => r.cancelBp / 100 },
 ];
 /** Yalnız aralıkta teslimat ücreti alındıysa eklenir. */
@@ -174,7 +181,8 @@ export function deliveryChannelCsvColumnsFor(lang: Lang = 'tr', fees = false): C
   if (lang === 'tr') return columns;
   return columns.map((c, i) => ({
     header: t(lang, c.header),
-    value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel) : c.value,
+    value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel)
+      : (r: DeliveryChannelSummary) => { const v = c.value(r); return v === RATE_MISSING ? t(lang, v) : v; },
   }));
 }
 export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string, lang: Lang = 'tr') {
@@ -283,13 +291,15 @@ export async function panel(tx: Tx, s: BranchScope) {
     WHERE r.account_id=${s.accountId}::uuid AND r.branch_id=${branchId}::uuid
     GROUP BY r.account_id,r.branch_id,r.platform` : [];
   const last = await tx.posExternalOrder.groupBy({ by: ['platform'], where: { branchId }, _max: { createdAt: true } });
+  const rates = await commissionView(tx, s, cfg.platforms);
   const platforms = PROVIDERS.map(platform => {
     const c = cfg.platforms[platform];
+    const rate = rates.get(platform);
     const { secret, ...safe } = c ?? {};
     const run = runs.find(r => r.platform === platform && r.store === c?.remoteBranch);
     return {
       ...(run ? { serverStatus: { lastOk: run.lastOk, failed: run.failed, waiting: run.waiting, conflicts: run.conflicts, samples: run.samples } } : {}),
-      ...safe, platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
+      ...safe, ...(rate ? { ...(c ? { commissionBp: rate.rateBp ?? 0 } : {}), commission: rate } : {}), platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
       unmatched: items.filter(i => !c?.mappings.some(m => m.itemId === i.id)).length
     };
   });
@@ -298,7 +308,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   for (const t of terminals) if ((await terminalSettings(tx, t.id)).settings.waiterCalls) receivers.push(t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), acceptsZones: true, acceptsKioskSettings: true, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsZones: true, acceptsCustomerCards: true, acceptsKioskSettings: true, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };
