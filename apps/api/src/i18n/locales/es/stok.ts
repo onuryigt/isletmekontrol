@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "La solicitud no cumple las reglas de pedido.",
   "Sipariş kuralı bulunamadı.": "Regla de pedido no encontrada.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} sigue abierta; solo se archivan solicitudes recibidas, rechazadas o retiradas.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "La diferencia de entrega espera la decisión del remitente; la factura de diferencia se podrá abrir después.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "La hora de entrega prevista debe incluir la zona horaria.",
+  "Planlanan teslim zamanı geçersiz.": "La hora de entrega prevista no es válida.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "La entrega prevista puede estar como máximo a un año de hoy.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "Un envío en preparación todavía no se puede recibir ni facturar; envíelo primero.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "El envío ya no está en preparación; actualice la página.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "El plan solo se puede cambiar mientras el envío está en preparación o en tránsito.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "El envío está en preparación; no se puede recibir antes de enviarlo.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "Esta transferencia no tiene ninguna diferencia de entrega pendiente de decisión; actualice la página.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "El envío está en preparación; no se puede facturar antes de enviarlo.",
+  "Hazırlanıyor": "En preparación",
+  "Sevkiyat hazırlanıyor": "Envío en preparación",
+  "Sonraki sevkiyata bırakıldı": "Pendiente para el próximo envío",
 };
 
 export default sozluk;

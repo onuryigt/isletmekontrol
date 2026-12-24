@@ -20,6 +20,35 @@ export type DifferenceReason = (typeof DIFFERENCE_REASONS)[number];
 /** `NEXT_SHIPMENT`: eksik kaynağa geri alınır ve sevke hazır yeni talep olarak bekler. */
 export const SHORTAGE_ACTIONS = ['RETURN_TO_SOURCE', 'WRITE_OFF', 'NEXT_SHIPMENT'] as const;
 export type ShortageAction = (typeof SHORTAGE_ACTIONS)[number];
+/** `SOURCE_DECIDES`: karar gönderene bırakılır, fark onun kararına kadar açık kalır. */
+export const RECEIPT_ACTIONS = [...SHORTAGE_ACTIONS, 'SOURCE_DECIDES'] as const;
+export type ReceiptAction = (typeof RECEIPT_ACTIONS)[number];
+
+const nullable = (_: unknown, v: unknown) => v !== null;
+
+// --- Sevkiyat planı ---
+
+/** Gönderilmeyen alan değişmez, `null` boşaltır. */
+export class ShipmentPlanDto {
+  /** Planlanan teslim anı, saat dilimiyle (ör. `2027-03-04T09:00:00+03:00`). Geçince sevkiyat gecikir. */
+  @IsOptional()
+  @ValidateIf(nullable)
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/, { message: 'Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.' })
+  plannedAt?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 80) vehicle?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) route?: string | null;
+}
+
+/** Hazırlanan sevkiyatı gönderir: stok bu anda düşer. */
+export class DispatchTransferDto {
+  /** Verilmezse şubenin bugünü. */
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
+  @IsOptional() @IsBoolean() receiveNow?: boolean;
+  @IsOptional() @IsBoolean() invoiced?: boolean;
+  @IsOptional() @IsBoolean() force?: boolean;
+  /** `false`: son kullanması yakın partide 409 `LOT_SHORT_LIFE` ile sorulur. */
+  @IsOptional() @IsBoolean() confirmShortLife?: boolean;
+}
 
 // --- Teslim alma ---
 
@@ -36,7 +65,14 @@ export class ReceiveLineDto {
 export class ReceiveTransferDto {
   /** Verilmeyen satır gönderildiği gibi alınmış sayılır. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ReceiveLineDto) lines?: ReceiveLineDto[];
-  /** Eksik gelen miktarın akıbeti. Eksik varsa zorunlu. */
+  /** Eksik gelen miktarın akıbeti. Eksik varsa zorunlu; kararı gönderenin verdiği sevkiyatta yalnız öneridir. */
+  @IsOptional() @IsIn(RECEIPT_ACTIONS) shortageAction?: ReceiptAction;
+  @IsOptional() @IsString() @Length(0, 500) note?: string;
+}
+
+/** Gönderenin teslim farkı kararı. */
+export class DifferenceDecisionDto {
+  /** Eksik varsa zorunlu. Yalnız hasar ya da fazla varsa gönderilmez; karar farkı görüp kapatmaktır. */
   @IsOptional() @IsIn(SHORTAGE_ACTIONS) shortageAction?: ShortageAction;
   @IsOptional() @IsString() @Length(0, 500) note?: string;
 }
@@ -48,6 +84,8 @@ export class TransferPhotoQueryDto {
 export class DifferenceQueryDto extends RangeQueryDto {
   @IsOptional() @IsUUID() warehouseId?: string;
   @IsOptional() @IsIn(DIFFERENCE_REASONS) reason?: DifferenceReason;
+  /** Gönderenin kararını bekleyen ya da kararı verilmiş farklar. */
+  @IsOptional() @IsIn(['PENDING', 'DECIDED']) decision?: 'PENDING' | 'DECIDED';
 }
 
 // --- Ürün talebi ---
@@ -107,7 +145,11 @@ export class ShipLineDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => ShipLotDto) lots?: ShipLotDto[];
 }
 
-export class ShipRequestsDto extends RequestIdsDto {
+export class ShipRequestsDto extends ShipmentPlanDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) ids!: string[];
+  /** Sevkiyat hazırlanır, stok `transfers/:id/dispatch` ile gönderilince düşer. */
+  @IsOptional() @IsBoolean() prepare?: boolean;
+  @IsOptional() @IsBoolean() sourceDecides?: boolean;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
   /** Kısmi sevk: verilmeyen satırların kalanının tamamı gönderilir. */
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => ShipLineDto) lines?: ShipLineDto[];
@@ -153,8 +195,6 @@ export class RequestSourcesQueryDto {
 export class RequestNoteDto {
   @IsOptional() @IsString() @Length(0, 300) note?: string;
 }
-
-const nullable = (_: unknown, v: unknown) => v !== null;
 
 /** Tedarik deposunun sipariş kuralı; depo ve şube başına tek kayıttır, gönderilen değerler eskisinin yerine geçer. */
 export class RequestRuleDto {

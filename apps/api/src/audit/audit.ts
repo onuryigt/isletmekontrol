@@ -366,6 +366,9 @@ export const AUDIT_ACTIONS = {
   // Kardo üstünlük turu (sevkiyat)
   'stock.transfer_difference': 'Depo transferi farkla teslim alındı (eksik, fazla ya da hasarlı)',
   'stock.transfer_difference_invoice_drafted': 'Teslim farkından fark (iade) faturası taslağı açıldı',
+  'stock.transfer_prepared': 'Sevkiyat hazırlandı (stok gönderilince düşer)',
+  'stock.transfer_plan_changed': 'Sevkiyat planı değişti',
+  'stock.transfer_difference_decided': 'Teslim farkına gönderen karar verdi',
   'stock.transfer_photo_added': 'Transfer teslim farkına fotoğraf eklendi',
   'stock.transfer_photo_removed': 'Transfer teslim farkının fotoğrafı kaldırıldı',
   'stock.request_created': 'Ürün talebi oluşturuldu',

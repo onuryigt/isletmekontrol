@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "Заявка не соответствует правилам заказа.",
   "Sipariş kuralı bulunamadı.": "Правило заказа не найдено.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ещё открыта; архивировать можно только полученные, отклонённые или отозванные заявки.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "Расхождение при приёмке ожидает решения отправителя; счёт на разницу можно создать после него.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "Планируемое время доставки нужно указать с часовым поясом.",
+  "Planlanan teslim zamanı geçersiz.": "Недопустимое планируемое время доставки.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "Планируемая доставка может отстоять от сегодняшнего дня не более чем на год.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "Подготавливаемую отгрузку пока нельзя принять или выставить по ней счёт; сначала отправьте её.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "Отгрузка больше не подготавливается; обновите страницу.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "План можно изменить, только пока отгрузка подготавливается или находится в пути.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "Отгрузка подготавливается; её нельзя принять до отправки.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "В этом перемещении нет расхождения, ожидающего решения; обновите страницу.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "Отгрузка подготавливается; до отправки счёт выставить нельзя.",
+  "Hazırlanıyor": "Подготавливается",
+  "Sevkiyat hazırlanıyor": "Отгрузка подготавливается",
+  "Sonraki sevkiyata bırakıldı": "Перенесено на следующую отгрузку",
 };
 
 export default sozluk;

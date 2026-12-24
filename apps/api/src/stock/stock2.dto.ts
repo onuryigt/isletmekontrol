@@ -22,6 +22,7 @@ import {
 import { COST_METHODS, type CostMethod } from './daily-costs';
 import { MAX_PRICE, MAX_QUANTITY } from './stock';
 import { MAX_GROUP_OPTIONS, MAX_RECIPE_GROUPS, MAX_RECIPE_LINES } from './stock-calc';
+import { ShipmentPlanDto } from './stock-shipping.dto';
 import { RangeQueryDto, ScopeQueryDto } from './stock.dto';
 
 const TARGET_MSG = { message: 'Hedef marj %1 ile %95 arasında olmalı.' };
@@ -273,7 +274,7 @@ export class TransferLotOptionsDto {
   @IsUUID() productId!: string;
 }
 
-export class TransferBodyDto {
+export class TransferBodyDto extends ShipmentPlanDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
   @IsOptional() @IsString() @Length(0, 500) note?: string;
   @IsOptional() @IsInt() @Min(0) @Max(100) vatRate?: number;
@@ -296,12 +297,22 @@ export class CreateTransferDto extends TransferBodyDto {
   @IsOptional() @IsBoolean() receiveNow?: boolean;
   /** İrsaliye ve faturaları da oluştur (Gider ve kasa modülü gerekir). */
   @IsOptional() @IsBoolean() invoiced?: boolean;
+  /** Sevkiyat hazırlanır: stok düşmez, `transfers/:id/dispatch` ile gönderilir. */
+  @IsOptional() @IsBoolean() prepare?: boolean;
+  /** Teslim farkını gönderen karara bağlar. Verilmezse başka şubeye hazırlanan sevkiyatta evet, ötekilerde hayır. */
+  @IsOptional() @IsBoolean() sourceDecides?: boolean;
 }
 
 export class TransferQueryDto extends RangeQueryDto {
   @IsOptional() @IsUUID() warehouseId?: string;
   @IsOptional() @IsIn(['IN', 'OUT']) direction?: 'IN' | 'OUT';
-  @IsOptional() @IsIn(['IN_TRANSIT', 'RECEIVED', 'CANCELLED']) status?: 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+  @IsOptional() @IsIn(['PREPARING', 'IN_TRANSIT', 'RECEIVED', 'CANCELLED']) status?: 'PREPARING' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+  /** Hazırlananlar da gelsin. Verilmezse gelmez: bu durumu bilmeyen ekran bugünkü listesini görür. */
+  @IsOptional() @Transform(bool) @IsBoolean() includePreparing?: boolean;
+  /** Yalnız planlanan zamanı geçmiş, teslim alınmamış olanlar (hazırlananlar dahil). */
+  @IsOptional() @Transform(bool) @IsBoolean() late?: boolean;
+  /** Yalnız farkı gönderenin kararını bekleyenler. */
+  @IsOptional() @IsIn(['PENDING']) decision?: 'PENDING';
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() groupByProduct?: boolean;
 }

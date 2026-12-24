@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "La demande ne respecte pas les règles de commande.",
   "Sipariş kuralı bulunamadı.": "Règle de commande introuvable.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} est encore ouverte ; seules les demandes réceptionnées, refusées ou retirées peuvent être archivées.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "L'écart de livraison attend la décision de l'expéditeur ; la facture d'écart pourra être créée ensuite.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "L'heure de livraison prévue doit indiquer le fuseau horaire.",
+  "Planlanan teslim zamanı geçersiz.": "L'heure de livraison prévue n'est pas valide.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "La livraison prévue ne peut pas être à plus d'un an d'aujourd'hui.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "Une expédition en préparation ne peut pas encore être réceptionnée ni facturée ; expédiez-la d'abord.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "L'expédition n'est plus en préparation ; actualisez la page.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "Le plan ne peut être modifié que si l'expédition est en préparation ou en transit.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "L'expédition est en préparation ; elle ne peut pas être réceptionnée avant son départ.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "Ce transfert n'a aucun écart de livraison en attente de décision ; actualisez la page.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "L'expédition est en préparation ; elle ne peut pas être facturée avant son départ.",
+  "Hazırlanıyor": "En préparation",
+  "Sevkiyat hazırlanıyor": "Expédition en préparation",
+  "Sonraki sevkiyata bırakıldı": "Reporté à la prochaine expédition",
 };
 
 export default sozluk;

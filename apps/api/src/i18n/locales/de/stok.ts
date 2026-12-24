@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "Die Anforderung entspricht nicht den Bestellregeln.",
   "Sipariş kuralı bulunamadı.": "Bestellregel nicht gefunden.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ist noch offen; nur angenommene Lieferungen, abgelehnte oder zurückgezogene Anforderungen können archiviert werden.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "Die Lieferdifferenz wartet auf die Entscheidung des Absenders; die Differenzrechnung kann erst danach angelegt werden.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "Die geplante Lieferzeit muss mit Zeitzone angegeben werden.",
+  "Planlanan teslim zamanı geçersiz.": "Die geplante Lieferzeit ist ungültig.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "Die geplante Lieferung darf höchstens ein Jahr von heute entfernt sein.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "Eine Sendung in Vorbereitung kann noch nicht angenommen oder berechnet werden; versenden Sie sie zuerst.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "Die Sendung ist nicht mehr in Vorbereitung; laden Sie die Seite neu.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "Der Plan kann nur geändert werden, solange die Sendung vorbereitet wird oder unterwegs ist.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "Die Sendung wird vorbereitet; vor dem Versand kann sie nicht angenommen werden.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "Bei diesem Transfer wartet keine Lieferdifferenz auf eine Entscheidung; laden Sie die Seite neu.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "Die Sendung wird vorbereitet; vor dem Versand kann sie nicht berechnet werden.",
+  "Hazırlanıyor": "Wird vorbereitet",
+  "Sevkiyat hazırlanıyor": "Sendung wird vorbereitet",
+  "Sonraki sevkiyata bırakıldı": "Für die nächste Sendung vorgemerkt",
 };
 
 export default sozluk;

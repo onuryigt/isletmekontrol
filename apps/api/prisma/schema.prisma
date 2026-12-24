@@ -5983,6 +5983,8 @@ enum StockCountStatus {
 }
 
 enum StockTransferStatus {
+  /// Hazırlanıyor: stok kaynak depoda duruyor.
+  PREPARING
   /// Kaynaktan çıktı, hedefte teslim alınmadı (yoldaki stok).
   IN_TRANSIT
   RECEIVED
@@ -6344,6 +6346,20 @@ model StockTransfer {
   /// Eksik gelen miktarın akıbeti: RETURN_TO_SOURCE (kaynağa geri girer) ya da WRITE_OFF (yolda kayıp).
   shortageAction    String?             @map("shortage_action")
   receiveNote       String?             @map("receive_note")
+  /// Planlanan teslim; geçtiyse ve teslim alınmadıysa sevkiyat gecikmiştir.
+  plannedAt         DateTime?           @map("planned_at")
+  vehicle           String?
+  route             String?
+  preparedByName    String?             @map("prepared_by_name")
+  /// Gönderim anı (stoğun düştüğü an). Eski kayıtta boş.
+  sentAt            DateTime?           @map("sent_at")
+  /// Teslim farkını gönderen taraf karara bağlar.
+  sourceDecides     Boolean             @default(false) @map("source_decides")
+  /// Teslim alanın eksik için önerisi; karar gönderenindir.
+  shortageProposal  String?             @map("shortage_proposal")
+  differenceDecidedAt     DateTime?     @map("difference_decided_at")
+  differenceDecidedByName String?       @map("difference_decided_by_name")
+  differenceDecisionNote  String?       @map("difference_decision_note")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
 

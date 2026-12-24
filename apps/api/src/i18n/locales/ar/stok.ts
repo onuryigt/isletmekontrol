@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "الطلب لا يستوفي قواعد الطلب.",
   "Sipariş kuralı bulunamadı.": "لم يتم العثور على قاعدة الطلب.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ما زال مفتوحًا؛ لا يُؤرشف إلا الطلب المستلم أو المرفوض أو المسحوب.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "فرق التسليم بانتظار قرار المرسل؛ يمكن فتح فاتورة الفرق بعد ذلك.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "يجب كتابة وقت التسليم المخطط مع المنطقة الزمنية.",
+  "Planlanan teslim zamanı geçersiz.": "وقت التسليم المخطط غير صالح.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "يمكن أن يكون التسليم المخطط على بعد سنة واحدة من اليوم كحد أقصى.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "لا يمكن استلام الشحنة قيد التحضير أو إصدار فاتورة لها بعد؛ أرسلها أولاً.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "الشحنة لم تعد قيد التحضير؛ حدّث الصفحة.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "يمكن تغيير الخطة فقط أثناء تحضير الشحنة أو وجودها في الطريق.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "الشحنة قيد التحضير؛ لا يمكن استلامها قبل إرسالها.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "لا يوجد في هذا النقل فرق تسليم بانتظار قرار؛ حدّث الصفحة.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "الشحنة قيد التحضير؛ لا يمكن إصدار فاتورة لها قبل إرسالها.",
+  "Hazırlanıyor": "قيد التحضير",
+  "Sevkiyat hazırlanıyor": "الشحنة قيد التحضير",
+  "Sonraki sevkiyata bırakıldı": "تُرك للشحنة التالية",
 };
 
 export default sozluk;

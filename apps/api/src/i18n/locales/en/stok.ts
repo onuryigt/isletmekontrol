@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "The request does not meet the ordering rules.",
   "Sipariş kuralı bulunamadı.": "Ordering rule not found.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} is still open; only received, rejected or withdrawn requests can be archived.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "The delivery difference is awaiting the sender's decision; the difference invoice can be opened after that.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "The planned delivery time must include a time zone.",
+  "Planlanan teslim zamanı geçersiz.": "The planned delivery time is invalid.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "The planned delivery can be at most one year from today.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "A shipment being prepared cannot be received or invoiced yet; dispatch it first.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "The shipment is no longer being prepared; refresh the page.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "The plan can only be changed while the shipment is being prepared or in transit.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "The shipment is being prepared; it cannot be received before it is dispatched.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "This transfer has no delivery difference awaiting a decision; refresh the page.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "The shipment is being prepared; it cannot be invoiced before it is dispatched.",
+  "Hazırlanıyor": "Preparing",
+  "Sevkiyat hazırlanıyor": "Shipment being prepared",
+  "Sonraki sevkiyata bırakıldı": "Left for the next shipment",
 };
 
 export default sozluk;

@@ -1,6 +1,11 @@
 /**
  * Stok 2 (50. aşama): depo transferi.
  *
+ * Hazırlanan sevkiyat (PREPARING) stoğa dokunmaz: satırları düzeltilir, plan
+ * yazılır, gönderilince (`dispatch`) aşağıdaki akışa girer. Kararı gönderene
+ * bırakılan teslim farkı (`sourceDecides`) onun kararıyla kapanır; o güne dek
+ * eksik miktar iki depoda da görünmez.
+ *
  * Kaynak depodan çıkış gönderimde, hedef depoya giriş teslim alınınca
  * yazılır (aynı şubede varsayılan olarak hemen teslim alınır). Yolda olan
  * transfer düzeltilebilir; teslim alınmış ya da yoldaki transfer iptal
@@ -38,14 +43,14 @@ import { closeNextShipment, nextShipmentIds, nextShipmentOf, openNextShipment } 
 import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferLotOptionsDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
-import { countReceipt, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
-import type { ReceiveTransferDto } from './stock-shipping.dto';
+import { type CountedLine, countReceipt, decisionOf, isLate, lossValue, PENDING_DECISION, PROPOSAL_LABEL, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
+import type { DifferenceDecisionDto, DispatchTransferDto, ReceiveTransferDto, ShipmentPlanDto, ShortageAction } from './stock-shipping.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { trContains } from '../db/tr-search';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
-const STATUS_LABEL = { IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal' } as const;
+const STATUS_LABEL = { PREPARING: 'Hazırlanıyor', IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal' } as const;
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 
 const TRANSFER_INCLUDE = {
@@ -98,6 +103,21 @@ function fitAmounts(lines: Prepared[], seesCost: boolean): Prepared[] {
   return lines.map((l) => ({ ...l, unitPrice: 0, exactUnitPrice: null, unpriced: true, lineTotal: 0, baseCost: null, targetCost: null }));
 }
 
+/** Planlanan teslim anı; bugünden en çok bir yıl uzak olabilir. */
+function plannedTime(value: string): Date {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) throw new BadRequestException('Planlanan teslim zamanı geçersiz.');
+  if (Math.abs(d.getTime() - Date.now()) > 366 * 86_400_000) throw new BadRequestException('Planlanan teslim bugünden en çok bir yıl uzak olabilir.');
+  return d;
+}
+
+/** Yalnız gönderilen plan alanları. */
+const planData = (dto: ShipmentPlanDto) => ({
+  ...(dto.plannedAt !== undefined ? { plannedAt: dto.plannedAt === null ? null : plannedTime(dto.plannedAt) } : {}),
+  ...(dto.vehicle !== undefined ? { vehicle: dto.vehicle?.trim() || null } : {}),
+  ...(dto.route !== undefined ? { route: dto.route?.trim() || null } : {}),
+});
+
 /** Fiyatı bilinmeyen satır sayısı; toplam bu satırları içermez. */
 const unpricedIn = (lines: readonly { unpriced: boolean }[]) => lines.filter((l) => l.unpriced).length;
 
@@ -110,7 +130,7 @@ export const invoiceUnitPrice = (l: { unitPrice: number; exactUnitPrice: Dec | n
 
 export function canHandover(access: Access, t: Pick<StockTransfer,
   'accountId' | 'status' | 'sourceBranchId' | 'sourceBusinessId' | 'targetBranchId' | 'targetBusinessId'>, seen: Set<string>) {
-  if (access.accountId !== t.accountId || t.status === 'CANCELLED') return false;
+  if (access.accountId !== t.accountId || t.status === 'CANCELLED' || t.status === 'PREPARING') return false;
   const allowed = (id: string, businessId: string) => seen.has(id) && access.coversBranch('STOCK_HANDOVER', { id, businessId });
   return allowed(t.sourceBranchId, t.sourceBusinessId) || allowed(t.targetBranchId, t.targetBusinessId);
 }
@@ -155,7 +175,7 @@ export class StockTransfersService {
           canReceive: covers,
         });
       }
-      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE'), acceptsLots: true };
+      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE'), acceptsLots: true, acceptsPreparing: true };
     });
   }
 
@@ -460,9 +480,9 @@ export class StockTransfersService {
   async createIn(tx: Tx, access: Access, dto: CreateTransferDto): Promise<{ id: string; documentNo: string }> {
     const { warehouse: source, branch: sb } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER'], { active: true });
     const { warehouse: target, branch: tb } = await this.resolveTarget(tx, access, source, dto.targetWarehouseId);
-    const canReceive = access.coversBranch('STOCK_TRANSFER', tb);
-    const receiveNow = dto.receiveNow ?? (tb.id === sb.id && canReceive);
-    if (receiveNow && !canReceive) throw new ForbiddenException('Hedef şubede teslim alma yetkiniz yok; transfer yolda olarak gönderilsin.');
+    const prepare = !!dto.prepare;
+    if (prepare && (dto.receiveNow || dto.invoiced)) throw new BadRequestException('Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.');
+    const receiveNow = !prepare && this.receivesNow(access, sb, tb, dto.receiveNow);
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
     const day = documentDay(dto.transferDate, sb.tz);
     const seesCost = seesTransferCost(access, { sourceBranchId: sb.id, sourceBusinessId: source.businessId, targetBranchId: tb.id, targetBusinessId: target.businessId });
@@ -487,26 +507,89 @@ export class StockTransfersService {
         totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0),
         sentById: access.userId,
         sentByName: name,
+        ...planData(dto),
+        sourceDecides: dto.sourceDecides ?? (prepare && tb.id !== sb.id),
+        ...(prepare ? { status: 'PREPARING' as const, preparedByName: name } : { sentAt: new Date() }),
       },
     });
     await this.writeLines(tx, access.accountId, t.id, lines);
-    // Hemen teslim alınacaksa iki tarafın kartları birlikte, sırayla kilitlenir.
-    if (receiveNow) await lockProducts(tx, lines.flatMap((l) => [l.productId, l.targetProductId]));
-    await this.checkLots(tx, source.id, lines);
-    await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
-    await this.askShortLife(tx, t.id, dto.confirmShortLife);
-    if (receiveNow) {
-      await this.receiveIn(tx, actor, t, lines, day);
-      await tx.stockTransfer.update({ where: { id: t.id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name } });
-    }
+    if (prepare) await this.checkLots(tx, source.id, lines);
+    else await this.sendOut(tx, actor, t, lines, day, { ...dto, receiveNow });
     await audit(tx, access, {
-      action: 'stock.transfer_sent',
+      action: prepare ? 'stock.transfer_prepared' : 'stock.transfer_sent',
       entityType: 'STOCK_TRANSFER',
       entityId: t.id,
       meta: { documentNo, from: `${sb.name} / ${source.name}`, to: `${tb.name} / ${target.name}`, lineCount: lines.length, totalAmount: t.totalAmount, received: receiveNow },
     });
     if (dto.invoiced) await this.createInvoices(tx, access, t.id, name);
     return { id: t.id, documentNo };
+  }
+
+  /** Aynı şubede mal hemen teslim alınır; istenirse başka şubede de. */
+  private receivesNow(access: Access, sb: StockBranch, tb: StockBranch, wanted: boolean | undefined): boolean {
+    const canReceive = access.coversBranch('STOCK_TRANSFER', tb);
+    const receiveNow = wanted ?? (tb.id === sb.id && canReceive);
+    if (receiveNow && !canReceive) throw new ForbiddenException('Hedef şubede teslim alma yetkiniz yok; transfer yolda olarak gönderilsin.');
+    return receiveNow;
+  }
+
+  /** Mal kaynaktan çıkar; istenirse aynı anda hedefe girer. */
+  private async sendOut(tx: Tx, actor: LedgerActor, t: StockTransfer, lines: Prepared[], day: Date, o: { force?: boolean; confirmShortLife?: boolean; receiveNow: boolean }) {
+    // Hemen teslim alınacaksa iki tarafın kartları birlikte, sırayla kilitlenir.
+    if (o.receiveNow) await lockProducts(tx, lines.flatMap((l) => [l.productId, l.targetProductId]));
+    await this.checkLots(tx, t.sourceWarehouseId, lines);
+    await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!o.force });
+    await this.askShortLife(tx, t.id, o.confirmShortLife);
+    if (!o.receiveNow) return;
+    await this.receiveIn(tx, actor, t, lines, day);
+    await tx.stockTransfer.update({ where: { id: t.id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: actor.name } });
+  }
+
+  /**
+   * Hazırlanan sevkiyatı gönderir: stok bu anda düşer. Kartlar, depolar ve
+   * birimler hazırlandığından beri değişmiş olabilir; satırlar kayıtlı
+   * fiyatlarıyla yeniden hazırlanır.
+   */
+  async dispatchIn(tx: Tx, access: Access, id: string, dto: DispatchTransferDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    const { t, sb } = await this.loadEditable(tx, access, id);
+    if (t.status !== 'PREPARING') throw new ConflictException({ statusCode: 409, code: 'TRANSFER_NOT_PREPARING', message: tmsg('Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.') });
+    const { warehouse: source } = await coveredWarehouse(tx, access, t.sourceWarehouseId, ['STOCK_TRANSFER'], { active: true });
+    const { warehouse: target, branch: tb } = await this.resolveTarget(tx, access, source, t.targetWarehouseId);
+    const receiveNow = this.receivesNow(access, sb, tb, dto.receiveNow);
+    if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
+    const day = documentDay(dto.transferDate, sb.tz);
+    const stored = t.lines.map((l) => ({ id: l.id, productId: l.productId, quantity: Number(l.quantity), unitId: l.unitId, discountBp: l.discountBp, lotId: l.lotId, ...(l.unpriced ? {} : { stored: l.exactUnitPrice ?? dec(l.unitPrice) }) }));
+    const lines = fitAmounts(await this.prepare(tx, source, target, { lines: stored }), seesTransferCost(access, t));
+    const name = await actorName(tx, access);
+    await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
+    await this.writeLines(tx, access.accountId, id, lines);
+    const totalAmount = lines.reduce((s, l) => s + l.lineTotal, 0);
+    const sent = await tx.stockTransfer.update({ where: { id }, data: { status: 'IN_TRANSIT', transferDate: day, sentAt: new Date(), sentById: access.userId, sentByName: name, totalAmount } });
+    await this.sendOut(tx, { accountId: access.accountId, userId: access.userId, name }, sent, lines, day, { ...dto, receiveNow });
+    await audit(tx, access, {
+      action: 'stock.transfer_sent',
+      entityType: 'STOCK_TRANSFER',
+      entityId: id,
+      meta: { documentNo: t.documentNo, from: `${sb.name} / ${source.name}`, to: `${tb.name} / ${target.name}`, lineCount: lines.length, totalAmount, received: receiveNow, preparedBy: t.preparedByName },
+    });
+    if (dto.invoiced) await this.createInvoices(tx, access, id, name);
+    return this.viewIn(tx, access, id);
+  }
+
+  /** Teslim alınmamış sevkiyatın planı: zaman, araç, rota. Faturalı sevkiyatta da değişir. */
+  plan(access: Access, id: string, dto: ShipmentPlanDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { t } = await this.loadEditable(tx, access, id);
+      if (t.status !== 'PREPARING' && t.status !== 'IN_TRANSIT') throw new ConflictException('Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.');
+      const data = planData(dto);
+      if (Object.keys(data).length) {
+        await tx.stockTransfer.update({ where: { id }, data });
+        await audit(tx, access, { action: 'stock.transfer_plan_changed', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, old: { plannedAt: t.plannedAt, vehicle: t.vehicle, route: t.route }, new: data } as unknown as Prisma.InputJsonObject });
+      }
+      return this.viewIn(tx, access, id);
+    });
   }
 
   private async writeLines(tx: Tx, accountId: string, transferId: string, lines: Prepared[]) {
@@ -542,12 +625,13 @@ export class StockTransfersService {
     return { t, sb };
   }
 
-  /** Yoldaki transferi düzeltir: eski çıkış ters çevrilir, yeni satırlar yazılır. */
+  /** Yoldaki transferi düzeltir: eski çıkış ters çevrilir, yeni satırlar yazılır. Hazırlanan sevkiyatta yalnız satırlar değişir. */
   update(access: Access, id: string, dto: TransferBodyDto) {
     requireAny(access, ['STOCK_TRANSFER']);
     return this.db.run(access, async (tx) => {
       const { t, sb } = await this.loadEditable(tx, access, id);
-      if (t.status !== 'IN_TRANSIT') throw new ConflictException('Yalnızca yoldaki transfer düzeltilir; teslim alınmış transferi iptal edip yeniden gönderin.');
+      const preparing = t.status === 'PREPARING';
+      if (t.status !== 'IN_TRANSIT' && !preparing) throw new ConflictException('Yalnızca yoldaki transfer düzeltilir; teslim alınmış transferi iptal edip yeniden gönderin.');
       if (t.invoiced) throw new ConflictException('Faturalı transfer düzeltilemez; iptal edip yeniden gönderin.');
       const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb.tz);
       const nameOf = (productId: string) => t.lines.find((l) => l.productId === productId)?.product.name ?? '';
@@ -562,13 +646,15 @@ export class StockTransfersService {
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       await lockProducts(tx, [...t.lines, ...lines].map((l) => l.productId));
-      await this.ledger.post(tx, actor, await this.sourceReversals(tx, t, 'Transfer düzeltildi'), { allowNegative: true });
+      if (!preparing) await this.ledger.post(tx, actor, await this.sourceReversals(tx, t, 'Transfer düzeltildi'), { allowNegative: true });
       await this.checkLots(tx, t.sourceWarehouseId, lines);
       await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
       await this.writeLines(tx, access.accountId, id, lines);
-      await tx.stockTransfer.update({ where: { id }, data: { transferDate: day, note: dto.note !== undefined ? dto.note.trim() || null : t.note, vatRate: dto.vatRate ?? t.vatRate, totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0) } });
-      await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
-      await this.askShortLife(tx, id, dto.confirmShortLife);
+      await tx.stockTransfer.update({ where: { id }, data: { transferDate: day, ...planData(dto), note: dto.note !== undefined ? dto.note.trim() || null : t.note, vatRate: dto.vatRate ?? t.vatRate, totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0) } });
+      if (!preparing) {
+        await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
+        await this.askShortLife(tx, id, dto.confirmShortLife);
+      }
       await audit(tx, access, { action: 'stock.transfer_updated', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, lineCount: lines.length, before: t.totalAmount, after: lines.reduce((s, l) => s + l.lineTotal, 0) } });
       return this.viewIn(tx, access, id);
     });
@@ -616,6 +702,7 @@ export class StockTransfersService {
       const t = await tx.stockTransfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
       if (!t) throw new NotFoundException('Transfer bulunamadı.');
       const tb = await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
+      if (t.status === 'PREPARING') throw new ConflictException('Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.');
       if (t.status !== 'IN_TRANSIT') throw new ConflictException(t.status === 'RECEIVED' ? 'Transfer zaten teslim alındı.' : 'İptal edilen transfer teslim alınamaz.');
       const name = await actorName(tx, access);
       const day = documentDay(undefined, tb.tz);
@@ -635,42 +722,17 @@ export class StockTransfersService {
       const receiveDay = day.getTime() < t.transferDate.getTime() ? t.transferDate : day;
       const differs = counted.some((c) => c.differs);
       const short = counted.some((c) => c.short.gt(0));
-      if (short && !dto.shortageAction) throw new BadRequestException('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.');
-      const next = short && dto.shortageAction === 'NEXT_SHIPMENT';
-      // Sonraki sevkiyatta gelecek eksik de önce kaynağa döner; taslak sevk edilince yeniden çıkar.
-      const shortageAction = short ? (next ? 'RETURN_TO_SOURCE' : dto.shortageAction!) : null;
-      if (next) {
-        const archived = await tx.stockWarehouse.count({ where: { id: { in: [t.sourceWarehouseId, t.targetWarehouseId] }, archivedAt: { not: null } } });
-        if (archived) throw new ConflictException('Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.');
-        await openNextShipment(tx, access, { carriedFromTransferId: id }, {
-          route: { businessId: t.targetBusinessId, branchId: t.targetBranchId, warehouseId: t.targetWarehouseId, supplyBusinessId: t.sourceBusinessId, supplyBranchId: t.sourceBranchId, supplyWarehouseId: t.sourceWarehouseId },
-          documentNo: t.documentNo, tz: tb.tz, actor: name, requestedById: access.userId, requestedByName: name,
-          lines: counted.map((c, i) => ({ productId: t.lines[i].productId, unitId: t.lines[i].unitId, quantity: c.short })).filter((l) => l.quantity.gt(0)),
-        });
-      }
+      // Kararı gönderen verecekse teslim alanın seçimi yalnız öneridir.
+      const wanted = dto.shortageAction === 'SOURCE_DECIDES' ? undefined : dto.shortageAction;
+      const sourceDecides = t.sourceDecides || dto.shortageAction === 'SOURCE_DECIDES';
+      if (short && !wanted && !sourceDecides) throw new BadRequestException('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.');
+      const shortageAction = short && !sourceDecides ? await this.shortageResult(tx, access, t, counted, wanted!, tb.tz, name) : null;
       await lockProducts(tx, t.lines.flatMap((l) => [l.productId, l.targetProductId]));
       // Sağlam gelen miktar hedefe girer (sıfır kalan satır yazılmaz).
       const lotShares = await this.lotSharesOf(tx, t, lines);
       await this.receiveIn(tx, actor, t, lines, receiveDay);
       // Kaynak düzeltmesi: eksik geri alınırsa kaynağa giriş, fazla gelense kaynaktan ek çıkış.
-      const fixes: MovementInput[] = [];
-      for (const [i, c] of counted.entries()) {
-        const l = t.lines[i];
-        const delta = (shortageAction === 'RETURN_TO_SOURCE' ? c.shortBase : ZERO).minus(c.overBase);
-        if (delta.isZero()) continue;
-        fixes.push({
-          warehouseId: t.sourceWarehouseId,
-          productId: l.productId,
-          type: 'TRANSFER_REVERSAL',
-          quantity: delta,
-          businessDate: receiveDay,
-          sourceType: 'STOCK_TRANSFER',
-          sourceId: t.id,
-          note: `${t.documentNo}: ${delta.gt(0) ? 'eksik teslim kaynağa geri alındı' : 'fazla teslim kaynaktan düşüldü'}`,
-          lotShares: delta.isPositive() ? lotShares[i] : null,
-          lotId: delta.isNegative() ? l.lotId : null,
-        });
-      }
+      const fixes = this.sourceFixes(t, counted.map((c) => (shortageAction === 'RETURN_TO_SOURCE' ? c.shortBase : ZERO).minus(c.overBase)), lotShares, receiveDay);
       if (fixes.length) await this.ledger.post(tx, actor, fixes, { allowNegative: true });
       for (const [i, c] of counted.entries()) {
         if (!c.recorded) continue;
@@ -681,7 +743,7 @@ export class StockTransfersService {
       }
       await tx.stockTransfer.update({
         where: { id },
-        data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name, hasDifference: differs, shortageAction, receiveNote: dto.note?.trim() || null },
+        data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name, hasDifference: differs, shortageAction, receiveNote: dto.note?.trim() || null, ...(differs ? { sourceDecides, shortageProposal: sourceDecides && short ? (wanted ?? null) : null } : {}) },
       });
       await audit(tx, access, { action: 'stock.transfer_received', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, branchId: tb.id, lineCount: t.lines.length, difference: differs } });
       if (differs) {
@@ -692,6 +754,7 @@ export class StockTransfersService {
           meta: {
             documentNo: t.documentNo,
             shortageAction,
+            ...(sourceDecides ? { sourceDecides: true, proposal: wanted ?? null } : {}),
             lines: counted
               .map((c, i) => ({ c, l: t.lines[i] }))
               .filter(({ c }) => c.differs)
@@ -699,6 +762,69 @@ export class StockTransfersService {
           },
         });
       }
+      return this.viewIn(tx, access, id);
+    });
+  }
+
+  /** Kaynak deponun düzeltmesi, satır başına stok birimiyle: artı eksiğin geri girişi, eksi fazla gidenin çıkışı. */
+  private sourceFixes(t: TransferRow, deltas: Dec[], lotShares: (LotShare[] | null)[], day: Date): MovementInput[] {
+    return deltas.flatMap((delta, i) =>
+      delta.isZero()
+        ? []
+        : [
+            {
+              warehouseId: t.sourceWarehouseId,
+              productId: t.lines[i].productId,
+              type: 'TRANSFER_REVERSAL' as const,
+              quantity: delta,
+              businessDate: day,
+              sourceType: 'STOCK_TRANSFER',
+              sourceId: t.id,
+              note: `${t.documentNo}: ${delta.gt(0) ? 'eksik teslim kaynağa geri alındı' : 'fazla teslim kaynaktan düşüldü'}`,
+              lotShares: delta.isPositive() ? lotShares[i] : null,
+              lotId: delta.isNegative() ? t.lines[i].lotId : null,
+            },
+          ],
+    );
+  }
+
+  /**
+   * Eksiğin kaydedilecek akıbeti. Sonraki sevkiyatta gelecek eksik de önce
+   * kaynağa döner; taslak sevk edilince yeniden çıkar.
+   */
+  private async shortageResult(tx: Tx, access: Access, t: TransferRow, counted: CountedLine[], action: ShortageAction, targetTz: string, name: string): Promise<'RETURN_TO_SOURCE' | 'WRITE_OFF'> {
+    if (action !== 'NEXT_SHIPMENT') return action;
+    const archived = await tx.stockWarehouse.count({ where: { id: { in: [t.sourceWarehouseId, t.targetWarehouseId] }, archivedAt: { not: null } } });
+    if (archived) throw new ConflictException('Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.');
+    await openNextShipment(tx, access, { carriedFromTransferId: t.id }, {
+      route: { businessId: t.targetBusinessId, branchId: t.targetBranchId, warehouseId: t.targetWarehouseId, supplyBusinessId: t.sourceBusinessId, supplyBranchId: t.sourceBranchId, supplyWarehouseId: t.sourceWarehouseId },
+      documentNo: t.documentNo, tz: targetTz, actor: name, requestedById: access.userId, requestedByName: name,
+      lines: counted.map((c, i) => ({ productId: t.lines[i].productId, unitId: t.lines[i].unitId, quantity: c.short })).filter((l) => l.quantity.gt(0)),
+    });
+    return 'RETURN_TO_SOURCE';
+  }
+
+  /** Gönderenin teslim farkı kararı: farkı kapatır, eksik kaynağa döndüyse stoğa bugün girer. */
+  decideDifference(access: Access, id: string, dto: DifferenceDecisionDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { t, sb } = await this.loadEditable(tx, access, id);
+      if (decisionOf(t) !== 'PENDING') throw new ConflictException({ statusCode: 409, code: 'DIFFERENCE_NOT_PENDING', message: tmsg('Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.') });
+      const counted = countReceipt(t.lines, { lines: t.lines.filter((l) => l.receivedQuantity !== null).map((l) => ({ lineId: l.id, receivedQuantity: Number(l.receivedQuantity), damagedQuantity: Number(l.damagedQuantity ?? 0) })) });
+      const short = counted.some((c) => c.short.gt(0));
+      if (short && !dto.shortageAction) throw new BadRequestException('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.');
+      const name = await actorName(tx, access);
+      const target = await tx.branch.findUniqueOrThrow({ where: { id: t.targetBranchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+      const shortageAction = short ? await this.shortageResult(tx, access, t, counted, dto.shortageAction!, target.timezone ?? target.business.timezone, name) : null;
+      if (shortageAction === 'RETURN_TO_SOURCE') {
+        await lockProducts(tx, t.lines.map((l) => l.productId));
+        const today = documentDay(undefined, sb.tz);
+        const fixes = this.sourceFixes(t, counted.map((c) => c.shortBase), await this.lotSharesOf(tx, t, this.preparedOf(t)), today < t.transferDate ? t.transferDate : today);
+        await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, fixes, { allowNegative: true });
+      }
+      const note = dto.note?.trim() || null;
+      await tx.stockTransfer.update({ where: { id }, data: { shortageAction, differenceDecidedAt: new Date(), differenceDecidedByName: name, differenceDecisionNote: note } });
+      await audit(tx, access, { action: 'stock.transfer_difference_decided', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, shortageAction, nextShipment: dto.shortageAction === 'NEXT_SHIPMENT' && short, proposal: t.shortageProposal, note } });
       return this.viewIn(tx, access, id);
     });
   }
@@ -747,6 +873,7 @@ export class StockTransfersService {
     return this.db.run(access, async (tx) => {
       const { t } = await this.loadEditable(tx, access, id);
       if (t.status === 'CANCELLED') throw new ConflictException('İptal edilen transfer faturalanamaz.');
+      if (t.status === 'PREPARING') throw new ConflictException('Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.');
       if (t.invoiced) throw new ConflictException('Transfer zaten faturalı.');
       await this.assertInvoiceable(tx, t.sourceBranchId, t.targetBranchId);
       await this.createInvoices(tx, access, id, await actorName(tx, access));
@@ -841,9 +968,13 @@ export class StockTransfersService {
     const text = q.q?.trim();
     const where: Prisma.StockTransferWhereInput = {
       transferDate: { gte: range.from, lte: range.to },
-      ...(q.status ? { status: q.status } : {}),
+      ...(q.status ? { status: q.status } : q.includePreparing || q.late ? {} : { status: { not: 'PREPARING' } }),
       ...(q.direction ? side(q.direction) : { OR: [side('OUT'), side('IN')] }),
-      ...(text ? { AND: [{ OR: [trContains('documentNo', text), trContains('note', text), { lines: { some: { product: trContains('name', text) } } }] }] } : {}),
+      AND: [
+        ...(text ? [{ OR: [trContains('documentNo', text), trContains('note', text), { lines: { some: { product: trContains('name', text) } } }] }] : []),
+        ...(q.late ? [{ plannedAt: { lt: new Date() }, status: { in: ['PREPARING' as const, 'IN_TRANSIT' as const] } }] : []),
+        ...(q.decision ? [PENDING_DECISION] : []),
+      ],
     };
     return { where, branches, range };
   }
@@ -883,7 +1014,18 @@ export class StockTransfersService {
       unpricedCount: unpricedIn(t.lines) as number | null,
       lineCount: t.lines.length,
       note: t.note,
-      sentByName: t.sentByName,
+      plannedAt: t.plannedAt,
+      vehicle: t.vehicle,
+      route: t.route,
+      /** Planlanan zamanı geçti, teslim alınmadı. */
+      late: isLate(t),
+      /** Planlanan zamandan sonra teslim alındı. */
+      deliveredLate: !!t.plannedAt && !!t.receivedAt && t.status === 'RECEIVED' && t.receivedAt > t.plannedAt,
+      sourceDecides: t.sourceDecides,
+      differenceDecision: decisionOf(t),
+      preparedByName: t.preparedByName,
+      sentAt: t.sentAt,
+      sentByName: t.status === 'PREPARING' || (t.status === 'CANCELLED' && t.preparedByName && !t.sentAt) ? null : t.sentByName,
       createdAt: t.createdAt,
       receivedAt: t.receivedAt,
       receivedByName: t.receivedByName,
@@ -901,7 +1043,8 @@ export class StockTransfersService {
       const names = await this.names(tx, rows);
       const seen = new Set(branches.map((b) => b.id));
       const items = rows.map((t) => this.view(t, names, seen)).map((v) => (seesTransferCost(access, v) ? v : { ...v, totalAmount: null, unpricedCount: null }));
-      const live = rows.filter((t) => t.status !== 'CANCELLED');
+      // Hazırlanan sevkiyat henüz gitmedi: tutarlara yalnız ayrıca istenince girer.
+      const live = rows.filter((t) => t.status !== 'CANCELLED' && (t.status !== 'PREPARING' || q.status === 'PREPARING'));
       // Toplamlar yalnız bütün transferlerin fiyatını görebilene.
       const showAmounts = live.every((t) => seesTransferCost(access, t));
       // Ürüne göre gruplama: iptal edilmemiş transferlerin satırları.
@@ -925,8 +1068,10 @@ export class StockTransfersService {
             ? [...byProduct.values()].sort((a, b) => b.amount - a.amount)
             : [...byProduct.values()].sort((a, b) => a.productName.localeCompare(b.productName, 'tr')).map((g) => ({ ...g, amount: null, unpricedCount: null }))
           : null,
-        total: { count: items.length, amount: showAmounts ? live.reduce((s, t) => s + t.totalAmount, 0) : null, unpricedCount: showAmounts ? live.reduce((s, t) => s + unpricedIn(t.lines), 0) : null, inTransit: rows.filter((t) => t.status === 'IN_TRANSIT').length },
+        total: { count: items.length, amount: showAmounts ? live.reduce((s, t) => s + t.totalAmount, 0) : null, unpricedCount: showAmounts ? live.reduce((s, t) => s + unpricedIn(t.lines), 0) : null, inTransit: rows.filter((t) => t.status === 'IN_TRANSIT').length, preparing: rows.filter((t) => t.status === 'PREPARING').length, late: rows.filter((t) => isLate(t)).length, pendingDecisions: rows.filter((t) => decisionOf(t) === 'PENDING').length },
         canCreate: access.has('STOCK_TRANSFER'),
+        /** Sunucu hazırlanan sevkiyatı, planı ve gönderenin fark kararını bilir. */
+        acceptsPreparing: true,
       };
     });
   }
@@ -1013,6 +1158,12 @@ export class StockTransfersService {
       /** Teslimde sonraki sevkiyata bırakılan eksiğin taslağı (sevke hazır ürün talebi). */
       nextShipment: await nextShipmentOf(tx, { carriedFromTransferId: id }),
       receiveNote: t.receiveNote,
+      /** Teslim alanın eksik için önerisi; karar gönderenindir. */
+      shortageProposal: t.shortageProposal as ShortageAction | null,
+      shortageProposalLabel: t.shortageProposal ? PROPOSAL_LABEL[t.shortageProposal as ShortageAction] : null,
+      differenceDecidedAt: t.differenceDecidedAt,
+      differenceDecidedByName: t.differenceDecidedByName,
+      differenceDecisionNote: t.differenceDecisionNote,
       /** Son kullanmasına ürünün sevk sınırından az kalan partiler (ürünün bugünkü sınırıyla). */
       lotWarnings: t.status === 'CANCELLED' ? [] : await this.lotWarnings(tx, t),
       photos: await tx.stockTransferPhoto.findMany({ where: { transferId: id }, select: { id: true, lineId: true, createdByName: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
@@ -1021,12 +1172,15 @@ export class StockTransfersService {
       /** Teslim farkından açılmış fark (iade) faturası taslakları. */
       differenceInvoices: (await tx.ledgerInvoice.findMany({ where: { differenceOfTransferId: id }, select: { id: true, kind: true, status: true, documentNo: true, branchId: true, grandTotal: true }, orderBy: { createdAt: 'asc' } })).filter((i) => seen.has(i.branchId)),
       can: {
-        edit: t.status === 'IN_TRANSIT' && !t.invoiced && coversSource,
+        edit: (t.status === 'IN_TRANSIT' || t.status === 'PREPARING') && !t.invoiced && coversSource,
+        dispatch: t.status === 'PREPARING' && coversSource,
+        plan: (t.status === 'IN_TRANSIT' || t.status === 'PREPARING') && coversSource,
+        decideDifference: decisionOf(t) === 'PENDING' && coversSource,
         receive: t.status === 'IN_TRANSIT' && coversTarget,
         addPhoto: t.status === 'RECEIVED' && coversTarget,
         cancel: t.status !== 'CANCELLED' && coversSource && (t.status !== 'RECEIVED' || coversTarget),
-        invoice: t.status !== 'CANCELLED' && !t.invoiced && coversSource && t.sourceBranchId !== t.targetBranchId,
-        differenceInvoice: t.status === 'RECEIVED' && t.invoiced && t.hasDifference && coversTarget,
+        invoice: t.status !== 'CANCELLED' && t.status !== 'PREPARING' && !t.invoiced && coversSource && t.sourceBranchId !== t.targetBranchId,
+        differenceInvoice: t.status === 'RECEIVED' && t.invoiced && t.hasDifference && decisionOf(t) !== 'PENDING' && coversTarget,
       },
     };
   }

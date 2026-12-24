@@ -32,7 +32,7 @@ import { combineLines } from './stock-request-lines';
 import { type Violation, violationView } from './stock-request-rules';
 import { orderCalendar, orderCheck, type OrderSides, refuseOrder, seesOrderCost } from './stock-request-rules.service';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
-import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
+import type { ApproveRequestDto, CreateRequestDto, DispatchTransferDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
 import type { ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
@@ -490,6 +490,11 @@ export class StockRequestsService {
           receiveNow: false,
           force: dto.force,
           confirmShortLife: dto.confirmShortLife,
+          prepare: dto.prepare,
+          plannedAt: dto.plannedAt,
+          vehicle: dto.vehicle,
+          route: dto.route,
+          sourceDecides: dto.sourceDecides,
           lines: sum.map((s) => ({ productId: s.productId, unitId: s.unitId, quantity: Number(s.quantity), lotId: s.lotId })),
         });
         const shipped: { id: string; documentNo: string; partial: boolean }[] = [];
@@ -502,19 +507,28 @@ export class StockRequestsService {
             data: { accountId: access.accountId, requestId: r.id, transferId: t.id, lines: sent.map((l) => ({ lineId: l.id, quantity: sendOf.get(l.id)!.toString() })), createdByName: name },
           });
           await tx.stockProductRequest.update({ where: { id: r.id }, data: { status: partial ? 'PARTIAL' : 'SHIPPED', transferId: t.id } });
-          await audit(tx, access, { action: 'stock.request_shipped', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo: r.documentNo, transfer: t.documentNo, shippedBy: name, mergedWith: group.length - 1, partial } });
-          await this.notifyRequester(
-            tx,
-            access,
-            r,
-            'STOCK_REQUEST_SHIPPED',
-            (lang) => requestShippedNotice(lang, { documentNo: r.documentNo, transferNo: t.documentNo, partial }),
-          );
+          await audit(tx, access, { action: 'stock.request_shipped', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo: r.documentNo, transfer: t.documentNo, shippedBy: name, mergedWith: group.length - 1, partial, ...(dto.prepare ? { preparing: true } : {}) } });
+          // Hazırlanan mal yola çıkmadı: bildirim gönderilince gider.
+          if (!dto.prepare) await this.notifyShipped(tx, access, r, t.documentNo, partial);
           shipped.push({ id: r.id, documentNo: r.documentNo, partial });
         }
         out.push({ transferId: t.id, transferNo: t.documentNo, requests: shipped });
       }
       return { transfers: out };
+    });
+  }
+
+  private notifyShipped(tx: Tx, access: Access, r: RequestRow, transferNo: string, partial: boolean) {
+    return this.notifyRequester(tx, access, r, 'STOCK_REQUEST_SHIPPED', (lang) => requestShippedNotice(lang, { documentNo: r.documentNo, transferNo, partial }));
+  }
+
+  /** Hazırlanan sevkiyatı gönderir; talepten hazırlandıysa talep edene bildirir. */
+  dispatch(access: Access, transferId: string, dto: DispatchTransferDto) {
+    return this.db.run(access, async (tx) => {
+      const sent = await this.transfers.dispatchIn(tx, access, transferId, dto);
+      const rows = await tx.stockProductRequest.findMany({ where: { id: { in: sent.requests.map((r) => r.id) } }, orderBy: { documentNo: 'asc' } });
+      for (const r of rows) await this.notifyShipped(tx, access, r, sent.documentNo, r.status === 'PARTIAL');
+      return sent;
     });
   }
 
@@ -567,6 +581,7 @@ export class StockRequestsService {
     const shipTransfers = (ships.length ? ships.map((x) => ctx.tr.get(x.transferId)) : [tr]).filter((t): t is NonNullable<typeof t> => !!t);
     // Teslim alındı: bütün sevklerin transferleri teslim alınmış.
     const status: ViewStatus = r.status === 'SHIPPED' && shipTransfers.length > 0 && shipTransfers.every((t) => t.status === 'RECEIVED') ? 'RECEIVED' : (r.status as ViewStatus);
+    const preparing = shipTransfers.some((t) => t.status === 'PREPARING');
     const b = ctx.branch.get(r.branchId);
     const sb = ctx.branch.get(r.supplyBranchId);
     const lines = ctx.lines.filter((l) => l.requestId === r.id);
@@ -576,7 +591,10 @@ export class StockRequestsService {
       id: r.id,
       documentNo: r.documentNo,
       status,
-      statusLabel: REQUEST_STATUS_LABEL[status],
+      // Mal hâlâ hazırlanıyorsa "Sevk edildi" yazılmaz.
+      statusLabel: preparing && r.status === 'SHIPPED' ? 'Sevkiyat hazırlanıyor' : REQUEST_STATUS_LABEL[status],
+      /** Sevklerinden en az biri hazırlanıyor, henüz gönderilmedi. */
+      preparing,
       createdAt: r.createdAt,
       neededDate: r.neededDate ? iso(r.neededDate) : null,
       branchId: r.branchId,
@@ -646,11 +664,13 @@ export class StockRequestsService {
     });
   }
 
-  /** Aynı tedarik deposundan onaylanıp sevk bekleyen öteki taleplerin kalanı (ürün başına, stok birimiyle). */
+  /** Aynı tedarik deposundan onaylanıp sevk bekleyen öteki taleplerin kalanı ve hazırlanan sevkiyatlar (ürün başına, stok birimiyle). */
   private async reserved(tx: Tx, r: RequestRow, productIds: string[], unitOf: Map<string, string>, units: Awaited<ReturnType<typeof unitMap>>) {
     const others = await tx.stockProductRequest.findMany({ where: { supplyBranchId: r.supplyBranchId, supplyWarehouseId: r.supplyWarehouseId, status: { in: ['APPROVED', 'PARTIAL'] }, id: { not: r.id } }, select: { id: true } });
     const lines = others.length ? await tx.stockProductRequestLine.findMany({ where: { requestId: { in: others.map((o) => o.id) }, productId: { in: productIds } } }) : [];
+    const prepared = await tx.stockTransferLine.findMany({ where: { productId: { in: productIds }, transfer: { status: 'PREPARING', sourceBranchId: r.supplyBranchId, sourceWarehouseId: r.supplyWarehouseId } }, select: { productId: true, baseQuantity: true } });
     const out = new Map<string, Dec>();
+    for (const l of prepared) out.set(l.productId, (out.get(l.productId) ?? ZERO).plus(l.baseQuantity));
     for (const l of lines) out.set(l.productId, (out.get(l.productId) ?? ZERO).plus(convertQuantity(lineRemaining(l), units.get(l.unitId)!, units.get(unitOf.get(l.productId)!)!)));
     return out;
   }
