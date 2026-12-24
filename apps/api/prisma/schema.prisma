@@ -5259,6 +5259,8 @@ model ReminderPolicy {
   /// Vardiya başladıktan bu kadar dakika sonra giriş yoksa çalışana ve yöneticiye bildirim.
   notStartedEnabled       Boolean  @default(true) @map("not_started_enabled")
   notStartedMinutes       Int      @default(15) @map("not_started_minutes")
+  /// İş günü bitince hiç gelmeyenler şube yöneticisine bildirilir. Boş: `notStartedEnabled` geçerlidir.
+  noShowEnabled           Boolean? @map("no_show_enabled")
   /// Bu kadar dakika ve üzeri geç girişte yöneticiye bildirim.
   lateArrivalEnabled      Boolean  @default(true) @map("late_arrival_enabled")
   lateArrivalMinutes      Int      @default(15) @map("late_arrival_minutes")
@@ -5292,7 +5294,7 @@ model ReminderPolicy {
 model ScheduledNoticeLog {
   id           String   @id @default(uuid()) @db.Uuid
   accountId    String   @map("account_id") @db.Uuid
-  /// SHIFT_EVENING, SHIFT_SOON, NOT_STARTED, LATE_ARRIVAL, CLOCK_OUT, CLOCK_OUT_TEAM, TASK_DUE, TASK_OVERDUE, TASK_DIGEST, NOT_STARTED_MANUAL
+  /// SHIFT_EVENING, SHIFT_SOON, NOT_STARTED, LATE_ARRIVAL, CLOCK_OUT, CLOCK_OUT_TEAM, TASK_DUE, TASK_OVERDUE, TASK_DIGEST, NOT_STARTED_MANUAL, NO_SHOW, OPEN_TICKET
   kind         String
   dedupeKey    String   @map("dedupe_key")
   /// Bildirimin konusu olan kişi (vardiya, kayıt sahibi ya da özet alan yönetici).
@@ -13052,6 +13054,8 @@ model InvoiceReadBatch {
   updatedAt     DateTime @updatedAt @map("updated_at")
   /// Onayda stoğa giriş için partinin varsayılan deposu.
   defaultWarehouseId String? @map("default_warehouse_id") @db.Uuid
+  /// Partinin bittiği başlatan kişiye bildirildi (bir kez; yeniden okuma sıfırlamaz).
+  readNotifiedAt DateTime? @map("read_notified_at")
 
   items InvoiceReadItem[]
 
@@ -14050,7 +14054,7 @@ model FinanceControlSettings {
   costJumpPct       Int      @default(10) @map("cost_jump_pct")
   /// KDV beyanname dönemi: MONTHLY | QUARTERLY
   vatCadence        String   @default("MONTHLY") @map("vat_cadence")
-  /// Taksit ve ödeme sözü hatırlatması vadeden kaç gün önce (0: vade günü).
+  /// Taksit, ödeme sözü ve alış faturası hatırlatması vadeden kaç gün önce (0: vade günü).
   dueReminderDays   Int      @default(0) @map("due_reminder_days")
   /// k4-muhasebe B13: vade hatırlatması borçlu cariye e-postayla da gitsin (varsayılan kapalı).
   dueReminderEmail  Boolean  @default(false) @map("due_reminder_email")
@@ -14092,7 +14096,7 @@ model VatDeclarationLock {
 model LedgerDueReminder {
   id        String   @id @default(uuid()) @db.Uuid
   accountId String   @map("account_id") @db.Uuid
-  /// INSTALLMENT | PROMISE
+  /// INSTALLMENT | PROMISE | INVOICE
   kind      String
   refId     String   @map("ref_id") @db.Uuid
   dueDate   DateTime @map("due_date") @db.Date

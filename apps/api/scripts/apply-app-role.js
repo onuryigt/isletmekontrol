@@ -154,6 +154,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_stock_out_reopen_account_ids() TO ${r}`,
       // Açık kalan kasa uyarısı: yalnız hesap kimlikleri.
       `GRANT EXECUTE ON FUNCTION pos_open_till_account_ids() TO ${r}`,
+      // İş günü bitince açık kalan adisyon bildirimi: yalnız hesap kimlikleri.
+      `GRANT EXECUTE ON FUNCTION pos_open_ticket_account_ids(timestamp) TO ${r}`,
       // Kasada biriken nakit uyarısı: yalnız hesap kimlikleri.
       `GRANT EXECUTE ON FUNCTION pos_till_cash_account_ids() TO ${r}`,
       // Eski sürümün kapattığı iş günlerinin satırını tamamlar (docs/pos-8.md "Kasa ve gün").
