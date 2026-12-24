@@ -76,7 +76,7 @@ describe('u-rapor-isletme: aylık bütçe, abonelik bölümleri, personel indiri
       await api(A).get('/sales-targets/budgets').query({ year: 1500 }).expect(400);
       // Başka hesabın şubesi bulunamaz; hiçbir şey yazılmaz.
       await api(B, B).put('/sales-targets/budgets').send(body).expect(400);
-      expect((await db.query('SELECT count(*)::int AS n FROM branch_revenue_budgets')).rows[0].n).toBe(0);
+      expect((await db.query('SELECT count(*)::int AS n FROM branch_revenue_budgets WHERE branch_id = $1', [A.branchId])).rows[0].n).toBe(0);
       expect((await api(A).put('/sales-targets/budgets').send({ ...body, alertThresholdPct: 80 }).expect(200)).body.changed).toBe(1);
       // Aynısı yeniden: değişiklik yok.
       expect((await api(A).put('/sales-targets/budgets').send({ ...body, alertThresholdPct: 80 }).expect(200)).body.changed).toBe(0);

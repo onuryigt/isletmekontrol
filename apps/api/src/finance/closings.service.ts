@@ -57,6 +57,7 @@ import {
   tillDays,
   visibleBranches,
 } from './finance-common';
+import { openingDifferences } from '../pos/drawer/opening-difference';
 import { carriedCollections, CarriedCollections, carriedView, withCarried } from './carried-collections';
 import { closingSummaryMail } from './finance-mail';
 import { BranchSettings, settingsOf } from './finance-setup.service';
@@ -530,6 +531,8 @@ export class ClosingsService {
         deliveries: p.seesSystem ? await deliveryChannels(tx, branch.id, day) : [],
         system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: REVENUE_SOURCE_LABEL[d.system.source], total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
         carriedCollections: p.seesSystem ? carriedView(d.system?.carried) : null,
+        /** Kasada bırakılandan farklı tutarla açılan kasalar; yalnız bilgi, farka girmez. */
+        openingDifferences: p.seesSystem ? (await openingDifferences(tx, [branch.id], day, day)).get(dayKey(branch.id, day)) ?? [] : null,
         /** Kasa verisi ve elle ciro yoksa beyan günün cirosu olarak kaydedilebilir. */
         canSaveAsRevenue: !d.till && (!d.manual || d.manual.origin === 'CLOSING'),
         revenueFromClosing: d.manual?.origin === 'CLOSING',
@@ -908,6 +911,8 @@ export class ClosingsService {
       const linesOf = new Map<string, LineRow[]>();
       for (const businessId of new Set(branches.map((b) => b.businessId))) linesOf.set(businessId, await paymentLines(tx, access.accountId, businessId));
 
+      const openings = await openingDifferences(tx, ids, range.from, range.to);
+
       const rows = [];
       for (const day of eachDay(range.from, range.to).reverse()) {
         for (const b of branches) {
@@ -940,6 +945,7 @@ export class ClosingsService {
               systemTotal: v.system?.total ?? null,
               systemSource: v.system?.source ?? null,
               carriedCollections: v.carriedCollections,
+              openingDifferences: sees ? openings.get(key) ?? [] : null,
               totalDiff: v.totalDiff,
               undeclaredTotal: v.undeclaredTotal,
               verdict: v.verdict,
@@ -971,6 +977,7 @@ export class ClosingsService {
               systemTotal: system?.total ?? null,
               systemSource: system?.source ?? null,
               carriedCollections: null,
+              openingDifferences: sees ? openings.get(key) ?? [] : null,
               totalDiff: null,
               undeclaredTotal: 0,
               verdict: null,
@@ -1129,15 +1136,25 @@ export const DELIVERY_CHANNEL_LABEL: Record<string, string> = {
 
 /**
  * Kasa kapanışında bilgi: iş gününde kapanmış paket servis siparişleri kanal
- * kanal (adet, toplam, çevrim içi ödenen = kasaya girmeyen kısım).
+ * kanal. `total` müşteriden alınan tutardır ve çevrim içi (kasaya girmez),
+ * kapıda nakit ve kapıda kart ayrımının toplamıdır. `net` ciroya giren kısmı,
+ * kanal raporundaki tutar; aradaki fark ciro dışı ürünlerdir.
  */
 export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
-  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number }[]>(Prisma.sql`
-    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total,
-      COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = 'ONLINE'), 0)::int AS online
+  const paid = (channel: string) => Prisma.sql`COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = ${channel}), 0)::float8`;
+  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number; cash: number; card: number; excluded: number; fee: number; feeTax: number }[]>(Prisma.sql`
+    SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total,
+      ${paid('ONLINE')} AS online, ${paid('CASH')} AS cash, ${paid('CARD')} AS card,
+      COALESCE(SUM(s.non_revenue_total), 0)::float8 AS excluded, SUM(d.delivery_fee)::float8 AS fee, SUM(d.delivery_fee_tax)::float8 AS "feeTax"
     FROM pos_deliveries d JOIN pos_tickets t ON t.id = d.ticket_id
+    LEFT JOIN sales s ON s.account_id = t.account_id AND s.id = t.sale_id
     WHERE d.branch_id = ${branchId}::uuid AND t.status = 'PAID' AND t.business_date = ${day}::date
     GROUP BY d.channel
     ORDER BY total DESC, d.channel`);
-  return rows.map((r) => ({ channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total), online: Number(r.online) }));
+  return rows.map((r) => ({
+    channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total),
+    online: Number(r.online), cash: Number(r.cash), card: Number(r.card), net: Number(r.total) - Number(r.excluded),
+    // `total` içindeki teslimat ücreti ve KDV'si; ücret alınmadıysa alan yoktur.
+    ...(Number(r.fee) ? { deliveryFee: Number(r.fee), deliveryFeeTax: Number(r.feeTax) } : {}),
+  }));
 }

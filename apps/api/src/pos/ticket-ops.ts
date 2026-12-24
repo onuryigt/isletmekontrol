@@ -90,6 +90,8 @@ export interface OpsEnv {
   approver: (MemberAccess & { request?: { id: string; action: string; amount: number; via: string; requestedAt: Date; decidedAt: Date } }) | null;
   /** Olay kaydının parasal etkisi ve onay kaydı. */
   event: { amount: number | null; approvalId: string | null };
+  /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
+  couponLocked?: Error | null;
   host: OpsHost;
 }
 
@@ -668,7 +670,7 @@ async function priceOverride(env: OpsEnv) {
 async function cancelTicket(env: OpsEnv) {
   const { ctx, t, now } = env;
   // POS-5: başarılı ya da bekleyen ödeme (silinen ve geçmeyen ödeme sayılmaz).
-  if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da kapanınca iade edin.' });
+  if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da iade edin.' });
   const allDraft = env.top.every((l) => isDraft(l, t, ctx.membershipId));
   const r = allDraft ? await takeReason(env, 'CANCEL', { optional: true }) : await takeReason(env, 'CANCEL');
   const amount = t.total;
@@ -1057,7 +1059,7 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
     // POS-4b: elle kampanya ve kupon (promo-ops.ts)
     case 'APPLY_PROMOTION':
     case 'REMOVE_PROMOTION':
-      if (livePayments(env.t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Kampanyayı değiştirmek için önce ödemeyi silin veya bekleyen ödemeyi iptal edin.' });
+      if (livePayments(env.t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Kampanyayı değiştirmek için önce ödemeyi silin ya da iade edin veya bekleyen ödemeyi iptal edin.' });
       return env.dto.type === 'APPLY_PROMOTION' ? applyPromotion(env) : removePromotion(env);
     case 'UNDO_REMOVE':
       return undoRemove(env);
@@ -1091,7 +1093,7 @@ export function paidGuard(line: { id: string; name: string; quantity: Prisma.Dec
       code: 'LINE_PAID',
       lineId: line.id,
       paidQuantity: paid,
-      message: open > 0 ? tmsg('{name}: {paid} adedin ödemesi alınmış; en çok {open} adet değiştirilebilir.', { name: line.name, paid, open }) : tmsg('{name} ödendi; değiştirmek için önce ödemesini silin.', { name: line.name }),
+      message: open > 0 ? tmsg('{name}: {paid} adedin ödemesi alınmış; en çok {open} adet değiştirilebilir.', { name: line.name, paid, open }) : tmsg('{name} ödendi; değiştirmek için önce ödemesini silin ya da iade edin.', { name: line.name }),
     });
   }
 }

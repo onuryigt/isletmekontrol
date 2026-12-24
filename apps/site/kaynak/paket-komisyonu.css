@@ -1,8 +1,8 @@
 .ana input{border:2px solid var(--ink)}
 .alan input::placeholder{color:var(--ikinci)}
 .alan select{padding-inline:8px;font-size:16px}
-input[aria-invalid=true]{border-color:#b3261e!important;border-width:2px!important}
-.sonuc-t th,.sonuc-t td{border-color:#cfcec7!important}
+input[aria-invalid=true]{border-color:var(--kirmizi)!important;border-width:2px!important}
+.sonuc-t th,.sonuc-t td{border-color:var(--cizgi-tas)!important}
 .sonuc-t thead td{border:0;padding:0}
 .sonuc-t td.say+td.say,.sonuc-t th.say+th.say{padding-left:14px}
 .sonuc-t th{padding-right:8px}
@@ -11,8 +11,8 @@ input[aria-invalid=true]{border-color:#b3261e!important;border-width:2px!importa
 section .sonuc-not{margin:18px 0;color:var(--ink)}
 .sonuc[hidden]{display:none}
 .sonuc{margin-bottom:18px}
-.sonuc>div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid #cfcec7}
-.sonuc>div:last-child{border-bottom:1px solid #cfcec7}
+.sonuc>div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--cizgi-tas)}
+.sonuc>div:last-child{border-bottom:1px solid var(--cizgi-tas)}
 .sonuc dt,.sonuc dd{font-size:17px}.sonuc dd{font-weight:500}
 @media(max-width:899px){.tasli .ikili .metin{margin-top:16px}}
 @media(max-width:699px){.sonuc-t{font-size:15.5px}.sonuc-t tfoot>tr>*{font-size:16.5px}.sonuc-t td.say+td.say,.sonuc-t th.say+th.say{padding-left:10px}}

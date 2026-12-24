@@ -202,6 +202,8 @@ export class CreateTaskDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TaskRoleDto)
   roles?: TaskRoleDto[];
   @IsOptional() @IsISO8601() dueAt?: string;
+  /** Planlanan başlama; planlanan bitiş `dueAt`tir. */
+  @IsOptional() @IsISO8601() plannedStartAt?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistDefDto) @Transform(toDefs)
   checklist?: ChecklistDefDto[];
   /** Tamamlarken fotoğraf zorunlu mu (31. aşama). */
@@ -225,6 +227,7 @@ export class UpdateTaskDto {
   /** Rol tabanlı görevde roller değiştirilebilir (hedef türü değişmez). */
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID(undefined, { each: true }) roleIds?: string[];
   @IsOptional() @IsISO8601() dueAt?: string | null;
+  @IsOptional() @IsISO8601() plannedStartAt?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => ChecklistItemDto)
   checklist?: ChecklistItemDto[];
   @IsOptional() @IsBoolean() photoRequired?: boolean;
@@ -236,6 +239,20 @@ export class TaskDoneDto {
   @IsBoolean() done: boolean;
   /** Tamamlayan kişinin açıklaması (görev "açıklama zorunlu" ise gerekli). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(1000) note?: string;
+}
+
+export class TaskStartDto {
+  /** false: başlatmayı geri alır. Verilmezse başlatır. */
+  @IsOptional() @IsBoolean() started?: boolean;
+}
+
+/** Görev takvimi: iki gün dahil, şubenin yerel günleri. */
+export class TaskCalendarQueryDto {
+  @Matches(DAY) from: string;
+  @Matches(DAY) to: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  /** Yalnız bu kişiye atanmış görevler. */
+  @IsOptional() @IsUUID() membershipId?: string;
 }
 
 export class ChecklistItemUpdateDto {

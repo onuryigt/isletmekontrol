@@ -19,8 +19,8 @@ describe('Kasa oturumu: yarış, geç istek ve başka işletme', () => {
   const total = async () => (await k.rows('SELECT (SELECT count(*) FROM pos_cash_movements WHERE branch_id=$1)::int AS m, (SELECT count(*) FROM expenses WHERE branch_id=$1)::int AS e'))[0];
 
   beforeAll(async () => {
-    // Aynı kilitte dokuz istek bekletilir; her biri bir bağlantı tutar.
-    k = await tillKit('Yarış kafe', ['FINANCE'], 12);
+    // Aynı kilitte dokuz istek bekletilir; bir şube bağlantıların en çok üçte birini tutar.
+    k = await tillKit('Yarış kafe', ['FINANCE'], 30);
     url = '/pos/drawers/' + k.drawerId;
     const { deviceToken } = await k.kit.pairedTerminal(k.A, k.A.branchId, 'İkinci cihaz');
     spare = k.kit.terminal(deviceToken, await k.kit.login(deviceToken, k.manager.membershipId, '8642'));
@@ -186,7 +186,8 @@ describe('Kasa oturumu: yarış, geç istek ve başka işletme', () => {
       for (const [path, body] of [['/movements', move()], ['/expenses', spend()]] as const) expect([sessionId, (await send(path, { ...body, sessionId })).status]).toEqual([sessionId, 400]);
     // Oturum almayan uçlar bilmedikleri alanı reddeder.
     expect((await send('/open', { opening: 0, sessionId: now })).status).toBe(400);
-    expect((await spare.post(`/pos/accounts/${randomUUID()}/collect`).send({ amount: 5, method: 'CASH', sessionId: now })).status).toBe(400);
+    // Cari tahsilat oturumu alır (pos-cari-tahsilat-tekrar); bozuk değeri reddeder.
+    expect((await spare.post(`/pos/accounts/${randomUUID()}/collect`).send({ amount: 5, method: 'CASH', sessionId: 'x' })).status).toBe(400);
     expect(await all()).toBe(before);
     await k.count(now, { endDay: false });
   });

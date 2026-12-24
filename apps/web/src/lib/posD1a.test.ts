@@ -44,6 +44,19 @@ describe('D1-2 süzgeç adreste', () => {
     expect(filterToSearch(defaultFilter(now), search, { ekran: null }, now)).toBe('?x=1');
     expect(filterToQuery(f, 20)).toBe('from=2026-12-01&to=2026-12-13&page=3&pageSize=20&staff=m1&status=PAID');
   });
+  it('tutar ve işaretler adreste durur; tek tutar tam eşleşir, iki tutar aralıktır, geçersiz tutar gönderilmez', () => {
+    const query = (patch: object) => Object.fromEntries(new URLSearchParams(filterToQuery({ ...defaultFilter(now), ...patch }, 20)));
+    const f = { ...defaultFilter(now), amount: '250,00', marks: ['split' as const, 'refunded' as const] };
+    const search = filterToSearch(f, '', {}, now);
+    expect(filterFromSearch(search, now)).toEqual(f);
+    expect(query(f)).toMatchObject({ amountMin: '25000', amountMax: '25000', split: 'yes', refunded: 'yes' });
+    expect(query({ amount: '1.250,50', amountTo: '100' })).toMatchObject({ amountMin: '10000', amountMax: '125050' });
+    expect(query({ amountTo: '99,9' })).toMatchObject({ amountMax: '9990' });
+    expect(query({ amountTo: '99,9' })).not.toHaveProperty('amountMin');
+    expect(query({ amount: '12,345' })).not.toHaveProperty('amountMin');
+    expect(query({ amount: '99999999999' })).not.toHaveProperty('amountMin');
+    expect(filterFromSearch('?tutar=-5&ust=x&ozellik=split,nope', now)).toEqual({ ...defaultFilter(now), marks: ['split'] });
+  });
   it('ürünler sütunu ve ödeme farkı rozeti', () => {
     expect(itemsText([{ name: 'Çay', quantity: 2 }, { name: 'Simit', quantity: 1 }, { name: 'Su', quantity: 1 }, { name: 'Tost', quantity: 0.5 }])).toBe('2× Çay, Simit, Su +1');
     expect(diffBadge(0)).toBeNull();

@@ -310,6 +310,7 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `PAYMENT_VOID` | Ödemeyi siler (yalnız açık adisyonda, sebep zorunlu). Kartlıda cihazda iptal. | `PAYMENT_DELETE` |
 | `PAYMENT_EDIT` | Ödemenin yöntemini düzeltir (aynı tutar). | `PAYMENT_EDIT` |
 | `REOPEN` | Ödenmiş adisyonu yeniden açar (sebep zorunlu). | `REOPEN` |
+| `PAYMENT_RETURN` | Açık adisyonda kasası sayılmış ödemeyi iade eder (sebep zorunlu); bkz. `docs/pos-8.md` "Açık adisyonda ödeme iadesi". | `REFUND` |
 | `REFUND` | Ödenmiş adisyonda tam ya da kısmi iade (`lines` boş = tam). `restock` varsayılan açık. | `REFUND` |
 
 Ödenmiş (PAID) adisyonda yalnız `REOPEN`, `REFUND` ve `PAYMENT_EDIT` çalışır (`PAID_TICKET_COMMANDS`).
@@ -326,7 +327,10 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `GET /pos/accounts/pick?q=` | Ödeme ekranında cari seçimi (`POS_TAKE_PAYMENT`) | `staff-points.controller.ts`, `accounts.service.ts` `pick` |
 | `GET /pos/accounts`, `GET /pos/accounts/:id` | Cari ekranı: liste, detay (`POS_ACCOUNT_MANAGE`) | `accounts.service.ts` `list`, `detail` |
 | `POST /pos/accounts` | Satış ekranından cari aç | `accounts.service.ts` `create` |
-| `POST /pos/accounts/:id/collect` | Cari tahsilat (nakit, kart, EFT, hesaba ödendi, diğer) | `accounts.service.ts` `collect` |
+| `POST /pos/accounts/:id/collect` | Cari tahsilat (nakit, kart, EFT, hesaba ödendi, diğer); `clientRequestId` ve `sessionId` için `pos-8.md` "Cari tahsilatın tekrarı" | `accounts.service.ts` `collect` |
+| `GET /pos/accounts/:id/open-tickets`, `POST .../match`, `POST .../collections/:entryId/reverse` | Açık adisyonlar ve vade dağılımı, eşleşmemiş parayı bağlama, tahsilatı geri alma | `accounts.service.ts` |
+| `GET /finance/parties/:id/pos-products`, `.../export` | Carinin aldığı ürünler, CSV ve Excel | `parties.service.ts`, `account-products.ts` |
+| `GET /pos/accounts/requests/:clientRequestId` | Yanıtı kaybolan tahsilatın sonucu; yalnız okur | `accounts.service.ts` `collectResult` |
 | `GET /pos/tickets/:id/loyalty` | Sadakatle ödeme önizlemesi (program, kullanılabilir, doğrulama türü) | `loyalty-pay.ts` `loyaltyQuote` |
 | `GET /pos/staff-points/eligible?ticketId=` | Puanla alınabilir kalemler | `staff-points.service.ts` `eligible` |
 | `POST /pos/tickets/:id/staff-purchase` | QR'la personel alımı isteği | `staff-points.service.ts` `createPurchase` |
@@ -346,7 +350,8 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `PUT /pos/payment-methods/order` | `POS_MANAGE` | Ödeme yöntemi sırası (sürükle-bırak) |
 | `PUT /pos/ops/policy` | `POS_MANAGE` | Cari açık, bahşiş dağıtımı, şube personel puanı, `staffNoFreeExtras`, ortalama ayarları |
 | `GET /pos-admin/tickets/by-sale/:saleId`, `GET /pos-admin/tickets/:id` | `SALES_VIEW` | Fişten POS adisyonu, olay günlüğü, panel bilgisi |
-| `POST /pos-admin/tickets/:id/payments` | `POS_TAKE_PAYMENT` | Ödeme ekle (yöntem, tutar ≤ kalan, not; kaynak PANEL) |
+| `POST /pos-admin/tickets/:id/payments` | `POS_TAKE_PAYMENT` | Ödeme ekle (yöntem, tutar ≤ kalan, not, isteğe bağlı `clientRequestId`; kaynak PANEL) |
+| `POST /pos-admin/tickets/:id/payments/:paymentId/return` | `POS_REFUND` | Kasası sayılmış ödemeyi açık adisyonda iade et |
 | `POST /pos-admin/tickets/:id/payments/:paymentId/void` | `POS_PAYMENT_VOID` | Ödeme sil |
 | `POST /pos-admin/tickets/:id/lines/:lineId/remove`, `…/restore` | `POS_VOID` | Kalem kaldır / 14 gün içinde geri al |
 | `POST /pos-admin/tickets/:id/close` | `POS_TAKE_PAYMENT` | Adisyonu kapat (tutar eşitliği) |
@@ -405,7 +410,7 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 **Yeniden açma:** PAID → OPEN, sebep zorunlu, `reopenCount` artar, satış kaydı açığa döner, ödemeler kalır. Masada başka açık adisyon varsa (çoklu adisyon kapalıyken) 409 `TABLE_OCCUPIED`. İade yapılmış adisyon açılmaz (409 `POS_REOPEN_REFUNDED`).
 
 **İade:**
-- Yalnız PAID adisyonda; açık adisyonda ödeme silinir (400 `POS_REFUND_INVALID`).
+- Yalnız PAID adisyonda; açık adisyonda ödeme silinir ya da kasası sayıldıysa `PAYMENT_RETURN` ile iade edilir (400 `POS_REFUND_INVALID`).
 - Tutar: kısmide kalemlerin net payı, tam iadede kalan tahsilatın tamamı (servis ücreti dahil). İade yalnız tahsil edilenden: ödenmez ve personel puanı tutarı azaltmaz.
 - Dağıtım sondan başa. Kart/QR → terminal `refund`; cihaz reddederse belge durur, ekranda "elle iade edin" uyarısı (`refundIssues`). Nakit → kasadan. Cari → alacak. Sadakat → puan geri.
 - Satış kaydı: ayrı fiş, `type: RETURN`, `externalId: <ticketId>:refund:<seq>`, fiş no `<no>-İ<seq>`. `restock` kapalıysa satırda adet 0 yazılır (stok dönmez, para iadesi raporda kalır). Satırlar satıştakiyle aynıdır: set menü bileşenlerine, ücretli seçenek kendi satırına ayrılır, tutar satıştaki paylarıyla bölünür. Böylece stok, maliyet ve ürün adedi satışta yazılanı geri alır. Bu düzenden önce yazılan menü iadeleri tek satır kalır.
@@ -426,6 +431,18 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 - İşletmede `accountsEnabled` kapalıysa 409 `ACCOUNTS_DISABLED`; parti `posAccount` olmalı; müşteri seçilmeden 400 `ACCOUNT_REQUIRED`.
 - Bakiye = Σ hareket (geri alınmamış). Eksi bakiye kapalıyken ya da `creditLimit` aşılınca 422 `ACCOUNT_LIMIT` (mesajda kalan limit). `POS_ACCOUNT_MANAGE` sahibinin PIN'iyle aşılır; onay kaydı `ACCOUNT_LIMIT` işlemiyle yazılır.
 - Tahsilat yöntemleri: nakit, kart, EFT, hesaba ödendi, diğer (`COLLECT_METHODS`). Vadesi geçmiş borç: tahsilat en eski harcamadan düşer (`overdueOf`).
+
+**Cari tahsilatın adisyonlarla eşleşmesi** (`account-matching.ts`; ekran için `sozlesme/cari-adisyon-secimi.md`):
+
+- Bakiye yalnız cari hareketlerinin toplamıdır. Eşleşme (`pos_account_allocations`) hangi paranın hangi adisyonu kapattığını yazar, hiçbir tutarı değiştirmez. Her an `bakiye = eşleşmemiş + avans - kalan borç`.
+- Tahsilatta adisyon seçilirse para seçim sırasıyla onlara gider, fazlası avans kalır. Seçim yoksa en eski borçtan başlanır; avans sonraki cari satışı kendiliğinden kapatır.
+- Seçilen adisyonun borcu bu arada kapandı ya da değiştiyse tahsilat hiç yazılmaz. Bütün işlemler önce cari satırını, sonra kasa kilidini alır.
+- Bu özellikten önceki tahsilat (`matching` boş) eşleşmemiştir; hangi adisyonu kapattığı uydurulmaz. Yalnız sıralamada en eski borçları karşıladığı varsayılır, aynı borç ikinci kez istenmez. Kişi isterse `match` ile bağlar.
+- Adisyon iade edilir ya da ödemesi silinirse fazla eşleşme sondan çözülür, para avans olur. Çözülen satır silinmez (`released_at`).
+- Tahsilat geri alınırsa kapattığı adisyonlar yeniden açılır. Kasası sayılmamışsa kayıt geri alınır; sayılmışsa o sayım değişmez, para bugünkü açık kasadan eksi bir tahsilat satırıyla çıkar (`reverses_id`).
+- Vadesi geçmiş borç gerçek eşleşmeden sonra kalan tutardır.
+
+**Carinin aldığı ürünler** (`account-products.ts`): cariye yazılan ödemelerin kalem payları, iadeleri düşülmüş, iş gününe göre. Toplam, aynı dönemin cari hareketlerindeki satışa eşittir. Ürün payı kayıtlı olmayan eski harcama ayrı satırdadır.
 
 **Sadakat (LOYALTY)** (`loyalty-pay.ts`):
 - Adisyonda üye ve etkin program gerekir (400 `LOYALTY_NO_MEMBER`).

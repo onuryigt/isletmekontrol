@@ -1,5 +1,6 @@
+import { marginBp } from '../pos/catalog.service';
 import { dec } from './stock';
-import { consume, consumeMenu, consumeOption, Consumption, countDiff, CostInfo, deductionDelta, profitOf, recipeCost, RecipeShape, saleContentHash, transferLineTotal, transferNo, unitCostOf } from './stock-calc';
+import { consume, consumeMenu, consumeOption, Consumption, countDiff, CostInfo, deductionDelta, grossQuantity, menuUnitCost, optionUnitCost, profitOf, recipeCost, RecipeShape, saleContentHash, suggestPrice, transferLineTotal, transferNo, unitCostOf } from './stock-calc';
 
 const products: Record<string, CostInfo> = {
   kahve: { name: 'Kahve', unitCost: dec(0.5), recipe: null }, // 0,50 kuruş / g
@@ -66,6 +67,27 @@ describe('stok 2 hesapları', () => {
     expect(Number(unitCostOf('loop', (id) => cyc[id]))).toBe(10);
   });
 
+  it('fire: brüt = net ÷ (1 − fire); fire 0 iken miktar aynı kalır', () => {
+    const net = dec('0.333333');
+    expect(grossQuantity(net, 0)).toBe(net);
+    expect(Number(grossQuantity(dec(800), 20))).toBe(1000);
+    expect(Number(grossQuantity(dec(1), dec('95')))).toBe(20);
+    expect(grossQuantity(dec(1), 7.5).toString()).toBe('1.081081');
+  });
+
+  it('ek kalemler maliyete ve yarı mamulün birim maliyetine girer; seçeneğe ve tüketime girmez', () => {
+    const plain = recipeCost(latte, lookup);
+    const extra = { ...latte, extraCost: dec(250) };
+    expect(recipeCost(extra, lookup)).toMatchObject({ cost: plain.cost + 250, min: plain.min + 250, max: plain.max + 250, base: plain.base, extraCost: 250, optionCosts: plain.optionCosts });
+    expect(plain.extraCost).toBe(0);
+    const none = new Set<string>();
+    expect(Number(menuUnitCost(extra, lookup, none).cost)).toBe(Number(menuUnitCost(latte, lookup, none).cost) + 250);
+    expect(optionUnitCost(extra, 'yulaf', lookup)).toEqual(optionUnitCost(latte, 'yulaf', lookup));
+    const semi: RecipeShape = { id: 's', yieldQuantity: dec(2), explodeOnSale: true, lines: [{ productId: 'kahve', baseQuantity: dec(100), optionId: null }], groups: [], extraCost: dec(30) };
+    const all: Record<string, CostInfo> = { ...products, demleme: { name: 'Demleme', unitCost: null, recipe: semi } };
+    expect(Number(unitCostOf('demleme', (id) => all[id]))).toBe(40);
+  });
+
   it('satış: ana reçete × adet, zorunlu grupta seçim yoksa varsayılan; ayrı satırdaki opsiyon kendi adediyle', () => {
     const out = new Consumption();
     consumeMenu(out, latte, dec(2), new Set(), () => null);
@@ -120,9 +142,28 @@ describe('stok 2 hesapları', () => {
     expect(a).not.toBe(c);
   });
 
+  it('fiyat önerisi: hedefi tutturan en düşük KDV dahil fiyat; maliyeti eksik ya da KDV oranı bilinmeyende boş', () => {
+    const c = (cost: number, incomplete = false) => ({ cost, incomplete });
+    expect(suggestPrice(c(2_500), 1000, 75)).toEqual({ suggestedPrice: 11_000, suggestionBlocked: null });
+    expect(suggestPrice(c(2_500), 1000, 75, 500)).toEqual({ suggestedPrice: 11_000, suggestionBlocked: null });
+    expect(suggestPrice(c(2_510), 1000, 75, 500).suggestedPrice).toBe(11_500);
+    expect(suggestPrice(c(2_500, true), 1000, 75)).toEqual({ suggestedPrice: null, suggestionBlocked: 'COST' });
+    expect(suggestPrice(c(0), 1000, 75)).toEqual({ suggestedPrice: null, suggestionBlocked: 'COST' });
+    expect(suggestPrice(c(2_500), null, 75)).toEqual({ suggestedPrice: null, suggestionBlocked: 'TAX' });
+    const net = (p: number, rate: number) => profitOf(p, 0, rate).netPrice!;
+    for (const cost of [1, 7, 333, 959, 12_345, 987_654]) for (const rate of [0, 100, 1000, 2000]) for (const target of [1, 33.3, 65, 72.5, 95]) {
+      const price = suggestPrice(c(cost), rate, target).suggestedPrice!;
+      const reaches = (p: number) => net(p, rate) > 0 && ((net(p, rate) - cost) / net(p, rate)) * 100 >= target - 1e-9;
+      expect([cost, rate, target, reaches(price), price > 1 && reaches(price - 1)]).toEqual([cost, rate, target, true, false]);
+    }
+  });
+
   it('kâr, marj, sayım farkı, transfer tutarı ve belge numarası', () => {
-    expect(profitOf(5000, 959)).toEqual({ grossProfit: 4041, margin: 80.8, markup: 421.4 });
-    expect(profitOf(null, 959)).toEqual({ grossProfit: null, margin: null, markup: null });
+    expect(profitOf(5000, 959, 0)).toEqual({ netPrice: 5000, grossProfit: 4041, margin: 80.8, markup: 421.4 });
+    // Kâr KDV hariç fiyattandır; katalogdaki marj ile aynıdır.
+    expect(profitOf(11_000, 2_500, 1000)).toEqual({ netPrice: 10_000, grossProfit: 7_500, margin: 75, markup: 300 });
+    expect(profitOf(11_000, 2_500, 1000).margin! * 100).toBe(marginBp(11_000, 1000, 2_500));
+    expect(profitOf(null, 959, 1000)).toEqual({ netPrice: null, grossProfit: null, margin: null, markup: null });
     const d = countDiff(dec(8), dec(10), dec(250));
     expect(Number(d.diff)).toBe(-2);
     expect(d.amount).toBe(-500);

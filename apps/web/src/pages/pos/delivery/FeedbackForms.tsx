@@ -216,19 +216,23 @@ export function FormResults({ api, id, back }: { api: Client; id: string; back: 
   const [period, setPeriod] = useState<{ from: string; to: string }>();
   const invalid = !!period && (!period.from || !period.to || period.from > period.to);
   const { data: r, error, refresh } = useRead<FormReport>(api, '/feedback-forms/' + id + '/report' + (period && !invalid ? '?from=' + period.from + '&to=' + period.to : ''));
-  if (!r) return error ? <p role="alert">{error} <button type="button" onClick={() => void refresh()}>{translate('Yeniden dene')}</button> <button type="button" onClick={back}>{translate('Listeye dön')}</button></p> : <Loading />;
-  const range = period ?? r.range;
+  // Dönem değişirken tarih alanları yerinde kalır; sonuçlar yeni yanıtla gelir.
+  const [name, setName] = useState('');
+  if (r && r.form.name !== name) setName(r.form.name);
+  const range = period ?? r?.range;
+  if (!range) return error ? <p role="alert">{error} <button type="button" onClick={() => void refresh()}>{translate('Yeniden dene')}</button> <button type="button" onClick={back}>{translate('Listeye dön')}</button></p> : <Loading />;
   return <section className="stack" aria-labelledby="qr-form-results">
-    <div className="row spread"><h2 id="qr-form-results">{r.form.name} · {translate('sonuçlar')}</h2><button type="button" onClick={back}>{translate('Listeye dön')}</button></div>
+    <div className="row spread"><h2 id="qr-form-results">{name} · {translate('sonuçlar')}</h2><button type="button" onClick={back}>{translate('Listeye dön')}</button></div>
     <section className="row" aria-label={translate('Form sonuçları tarih aralığı')}>
       <label>{translate('Başlangıç')} <input type="date" value={range.from} max={range.to} onChange={e => setPeriod({ from: e.target.value, to: range.to })} /></label>
       <label>{translate('Bitiş')} <input type="date" value={range.to} min={range.from} onChange={e => setPeriod({ from: range.from, to: e.target.value })} /></label>
-      <ExportMenu table={() => summaryTable(r)} formats={['xlsx', 'csv', 'print']} disabled={!r.questions.length} label={translate('Özeti dışa aktar')} />
-      <ExportMenu table={() => answersTable(r)} formats={['xlsx', 'csv']} disabled={!r.rows.length} label={translate('Yanıtları dışa aktar')} />
+      {r && !invalid && <><ExportMenu table={() => summaryTable(r)} formats={['xlsx', 'csv', 'print']} disabled={!r.questions.length} label={translate('Özeti dışa aktar')} />
+      <ExportMenu table={() => answersTable(r)} formats={['xlsx', 'csv']} disabled={!r.rows.length} label={translate('Yanıtları dışa aktar')} /></>}
     </section>
     {invalid && <p role="alert">{translate('Başlangıç bitişten sonra olamaz.')}</p>}
-    {error && <p role="alert">{error}</p>}
-    <p role="status">{r.range.from} – {r.range.to} · {translate('{n} yanıt', { n: r.responses })}{r.rows.length < r.responses ? ' ' + translate('(dışa aktarmada ilk {n})', { n: r.rows.length }) : ''}</p>
+    {error && <p role="alert">{error} {!r && <button type="button" onClick={() => void refresh()}>{translate('Yeniden dene')}</button>}</p>}
+    {!r && !error && !invalid && <p role="status">{translate('Seçilen tarih aralığı yükleniyor…')}</p>}
+    {r && !invalid && <><p role="status">{r.range.from} – {r.range.to} · {translate('{n} yanıt', { n: r.responses })}{r.rows.length < r.responses ? ' ' + translate('(dışa aktarmada ilk {n})', { n: r.rows.length }) : ''}</p>
     {!r.responses && <p>{translate('Bu aralıkta yanıt yok.')}</p>}
     <div className="grid">{r.questions.map(q => <article key={q.id} className="card stack" aria-label={q.label}>
       <div className="row spread"><h3>{q.label}</h3>{q.archived && <span className="tag">{translate('Arşivde')}</span>}</div>
@@ -248,6 +252,6 @@ export function FormResults({ api, id, back }: { api: Client; id: string; back: 
         <p className="amount">{q.count}</p><small>{translate('metin yanıtı')}</small>
         {!!q.latest?.length && <ul>{q.latest.map((t, i) => <li key={i}><small>{when(t.createdAt, r.timezone)}</small> {t.text}</li>)}</ul>}
       </>}
-    </article>)}</div>
+    </article>)}</div></>}
   </section>;
 }

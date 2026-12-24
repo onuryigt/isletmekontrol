@@ -9,6 +9,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
+import type { ExtraCosts } from './stock2';
 import { t, tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
@@ -200,10 +201,14 @@ export interface Requirement {
   short: boolean;
   totalCost: number | null;
   unitCost: number | null;
+  /** Toplamın işçilik, paketleme ve diğer kalemlerden gelen kısmı. */
+  extraCost?: number | null;
   costIncomplete: boolean;
 }
 
 export interface VersionLine {
+  /** Fire yüzdesi. */
+  wastePercent?: number;
   productId: string;
   productName: string;
   quantity: number;
@@ -220,6 +225,8 @@ export interface RecipeVersion {
   yieldQuantity: number;
   batchMinutes: number | null;
   lines: VersionLine[];
+  /** null: sürüm ek kalemleri değiştirmiyor ya da kişi maliyeti göremiyor. */
+  extraCosts?: ExtraCosts | null;
   /** null: sürüm adımları değiştirmiyor. */
   steps: RecipeStep[] | null;
   stepChanges: StepChange[] | null;
@@ -248,7 +255,8 @@ export interface VersionCost {
 }
 
 export interface VersionList {
-  recipe: { id: string; name: string; yieldQuantity: number; batchMinutes: number | null; lines: VersionLine[]; steps: RecipeStep[] };
+  /** Ek kalemler yalnız maliyeti görebilene gelir. */
+  recipe: { id: string; name: string; yieldQuantity: number; batchMinutes: number | null; lines: VersionLine[]; steps: RecipeStep[] } & Partial<ExtraCosts>;
   canPropose: boolean;
   canApprove: boolean;
   items: RecipeVersion[];

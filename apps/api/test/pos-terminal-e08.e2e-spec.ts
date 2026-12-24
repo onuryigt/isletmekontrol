@@ -46,6 +46,14 @@ describe('E08 · terminal, mesai ve hesap sınırı', () => {
     const active = (await terminal(d.deviceToken, token).get('/pos/terminal/work').expect(200)).body;
     expect(active.attendance[0].resting).toBe(true);
     await scan('out').expect(200);
+    // Görev kasadan başlatılır, geri alınır; başka hesabın cihazı başlatamaz.
+    const task = (await api(a).post('/tasks').send({ branchId: a.branchId, assigneeId: member.membershipId, title: 'Vitrin' }).expect(201)).body;
+    const start = `/pos/terminal/tasks/${task.id}/start`;
+    await terminal(other.deviceToken, token).post(start).send({}).expect(401);
+    await terminal(d.deviceToken, token).post(start).send({}).expect(200);
+    const listed = (await terminal(d.deviceToken, token).get('/pos/terminal/work').expect(200)).body;
+    expect(listed.tasks.find((t: any) => t.id === task.id).startedAt).toBeTruthy();
+    expect((await terminal(d.deviceToken, token).post(start).send({ started: false }).expect(200)).body.startedAt).toBeNull();
   });
 
   it('dil ve Self Servis ayarları işletme dışına taşınmaz', async () => {

@@ -15,9 +15,10 @@ import { dateFormat, t as translate, tx } from '../i18n';
 
 export const PROMO_KINDS = { CAMPAIGN: tx('Kampanya'), HAPPY_HOUR: tx('Happy Hour'), TIMED: tx('Süreli indirim') };
 export type PromoKind = keyof typeof PROMO_KINDS;
-export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
+export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS' | 'FREE_ITEM';
 export type PromoScope = 'LINE' | 'TICKET';
 export type ApplyMode = 'AUTO' | 'MANUAL' | 'COUPON';
+export type CouponKind = 'SHARED' | 'SINGLE';
 export type PromoStatus = 'ACTIVE' | 'SCHEDULED' | 'ENDED' | 'INACTIVE' | 'ARCHIVED';
 export type CondEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE';
 
@@ -87,7 +88,12 @@ export interface Promotion {
   // ---- POS-4b ----
   applyMode?: ApplyMode;
   couponCode?: string | null;
+  /** SINGLE: toplu üretilen tek kullanımlık kodlar; ortak kod yoktur. */
+  couponKind?: CouponKind;
   usageLimit?: number | null;
+  customerLimit?: number | null;
+  /** Boş: tek sefer; dolu: son N günde `customerLimit` kez. */
+  customerLimitDays?: number | null;
   conditions?: PromoCondition[] | null;
   schedule?: ScheduleSlot[] | null;
   archivedAt?: string | null;
@@ -133,6 +139,54 @@ export function usePromoSummary(id: string | null, days = 30) {
   return useQuery({ queryKey: ['pos-promotions', accountId, path], queryFn: () => api.get<PromoDaySummary>(path), enabled: !!accountId && !!id });
 }
 
+// ---- Tek kullanımlık kodlar ----
+
+export const COUPON_STATUS = { AVAILABLE: tx('Kullanılmadı'), RESERVED: tx('Adisyonda'), USED: tx('Kullanıldı'), CANCELLED: tx('İptal edildi') };
+export type CouponStatus = keyof typeof COUPON_STATUS;
+
+export interface CouponRow {
+  id: string;
+  code: string;
+  status: CouponStatus;
+  batchId: string;
+  at: string;
+  ticketNumber: number | null;
+  cashier: string | null;
+}
+
+export interface CouponList {
+  rows: CouponRow[];
+  counts: Record<CouponStatus, number>;
+  total: number;
+  page: number;
+  pageSize: number;
+  batches: { id: string; count: number; createdAt: string; createdByName: string | null }[];
+}
+
+export interface CouponFilter {
+  status?: CouponStatus;
+  /** "YYYY-MM-DD", işletmenin saatinde. */
+  from?: string;
+  to?: string;
+  ticket?: string;
+  cashier?: string;
+  batchId?: string;
+}
+
+export const couponPath = (promotionId: string, suffix: string, f: CouponFilter & { page?: number; format?: 'csv' | 'xlsx' }) =>
+  `/pos/ops/promotions/${promotionId}/coupons${suffix}${financeQs({ ...f, page: f.page ? String(f.page) : undefined })}`;
+
+export function useCoupons(promotionId: string, filter: CouponFilter, page: number) {
+  const { api, accountId } = useSession();
+  const path = couponPath(promotionId, '', { ...filter, page });
+  return useQuery({
+    queryKey: ['pos-promotions', accountId, path],
+    queryFn: () => api.get<CouponList>(path),
+    enabled: !!accountId,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId ? prev : undefined),
+  });
+}
+
 // ---- Simülatör ----
 
 export interface SimulateResult {
@@ -163,6 +217,7 @@ export const EFFECT_LABEL: Record<PromoEffect, string> = {
   FIXED_PRICE: tx('Sabit fiyat'),
   BUY_X_PAY_Y: tx('X al Y öde'),
   CONDITIONS: tx('Kampanya koşulları (kural kurucu)'),
+  FREE_ITEM: tx('Ücretsiz ürün'),
 };
 
 export const COND_EFFECT_LABEL: Record<CondEffect, string> = { PERCENT: tx('Yüzde'), AMOUNT: tx('Tutar indirimi'), FIXED_PRICE: tx('Sabit fiyat') };
@@ -291,8 +346,13 @@ export interface PromoDraft {
   payQty: string;
   scope: PromoScope;
   applyMode: ApplyMode;
+  couponKind: CouponKind;
   couponCode: string;
   usageLimit: string;
+  /** Müşteri başına: '' yok, 'ONCE' tek sefer, 'DAYS' N günde M kez. */
+  customerLimitMode: '' | 'ONCE' | 'DAYS';
+  customerLimit: string;
+  customerLimitDays: string;
   conditions: CondDraft[];
   /** "simple": günler + tek saat aralığı; "days": her gün ayrı saat (haftalık program). */
   scheduleMode: 'simple' | 'days';
@@ -332,8 +392,12 @@ export const EMPTY_DRAFT: PromoDraft = {
   payQty: '',
   scope: 'LINE',
   applyMode: 'AUTO',
+  couponKind: 'SHARED',
   couponCode: '',
   usageLimit: '',
+  customerLimitMode: '',
+  customerLimit: '1',
+  customerLimitDays: '30',
   conditions: [],
   scheduleMode: 'simple',
   days: EMPTY_DAYS,
@@ -378,13 +442,17 @@ export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
     dailyStart: p.dailyStart ?? '',
     dailyEnd: p.dailyEnd ?? '',
     effectType: p.effectType,
-    effectValue: p.effectType === 'PERCENT' ? bpInput(p.effectValue) : p.effectType === 'BUY_X_PAY_Y' || p.effectType === 'CONDITIONS' ? '' : kurusInput(p.effectValue),
+    effectValue: p.effectType === 'PERCENT' ? bpInput(p.effectValue) : p.effectType === 'BUY_X_PAY_Y' || p.effectType === 'CONDITIONS' || p.effectType === 'FREE_ITEM' ? '' : kurusInput(p.effectValue),
     buyQty: p.buyQty ? String(p.buyQty) : '',
     payQty: p.payQty ? String(p.payQty) : '',
     scope: p.scope,
     applyMode: p.applyMode ?? 'AUTO',
+    couponKind: p.couponKind ?? 'SHARED',
     couponCode: p.couponCode ?? '',
     usageLimit: p.usageLimit ? String(p.usageLimit) : '',
+    customerLimitMode: !p.customerLimit ? '' : p.customerLimitDays ? 'DAYS' : 'ONCE',
+    customerLimit: String(p.customerLimit ?? 1),
+    customerLimitDays: String(p.customerLimitDays ?? 30),
     conditions: (p.conditions ?? []).map((c) => ({
       title: c.title,
       primary: { qty: String(c.primary.qty), itemIds: c.primary.itemIds ?? [], categoryIds: c.primary.categoryIds ?? [] },
@@ -426,7 +494,10 @@ export interface PromoBody {
   scope: PromoScope;
   applyMode: ApplyMode;
   couponCode: string | null;
+  couponKind?: CouponKind;
   usageLimit: number | null;
+  customerLimit: number | null;
+  customerLimitDays: number | null;
   conditions: PromoCondition[] | null;
   schedule: ScheduleSlot[] | null;
 }
@@ -452,12 +523,22 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
   if (priority === null) return fail(translate('Öncelik -1000 ile 1000 arasında tam sayı olmalı.'));
   // Uygulama biçimi
   const code = d.couponCode.trim();
-  if (d.applyMode === 'COUPON' && !code) return fail(translate('Kupon kodunu girin.'));
-  if (d.applyMode === 'COUPON' && !COUPON.test(code)) return fail(translate('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
+  const single = d.applyMode === 'COUPON' && d.couponKind === 'SINGLE';
+  const shared = d.applyMode === 'COUPON' && !single;
+  if (shared && !code) return fail(translate('Kupon kodunu girin.'));
+  if (shared && !COUPON.test(code)) return fail(translate('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
   let usageLimit: number | null = null;
   if (d.usageLimit.trim()) {
     usageLimit = intOf(d.usageLimit, 1, 1_000_000);
     if (usageLimit === null) return fail(translate('Kullanım sınırı 1 ile 1.000.000 arasında tam sayı olmalı (boş: sınırsız).'));
+  }
+  let customerLimit: number | null = null;
+  let customerLimitDays: number | null = null;
+  if (d.customerLimitMode === 'ONCE') customerLimit = 1;
+  if (d.customerLimitMode === 'DAYS') {
+    customerLimit = intOf(d.customerLimit, 1, 1000);
+    customerLimitDays = intOf(d.customerLimitDays, 1, 3650);
+    if (customerLimit === null || customerLimitDays === null) return fail(translate('Müşteri başına sınır için kaç günde kaç kez kullanılacağını yazın.'));
   }
   const conditional = d.effectType === 'CONDITIONS';
   const triggered = !conditional && (d.triggerItemIds.length > 0 || d.triggerCategoryIds.length > 0);
@@ -517,6 +598,9 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
     buyQty = intOf(d.buyQty, 2, 99);
     payQty = intOf(d.payQty, 1, 98);
     if (buyQty === null || payQty === null || payQty >= buyQty) return fail(translate('"X al Y öde"de Y, X\'ten küçük olmalı (ör. 3 al 2 öde).'));
+  } else if (d.effectType === 'FREE_ITEM') {
+    if (d.applyMode !== 'COUPON') return fail(translate('Ücretsiz ürün yalnız kupon koduyla verilir.'));
+    if (!d.itemIds.length && !d.categoryIds.length) return fail(translate('Ücretsiz verilecek ürünü seçin.'));
   } else {
     if (!d.conditions.length) return fail(translate('Kampanyaya en az bir koşul ekleyin.'));
     if (d.conditions.length > 20) return fail(translate('En çok 20 koşul eklenebilir.'));
@@ -572,8 +656,11 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
       payQty,
       scope,
       applyMode: d.applyMode,
-      couponCode: d.applyMode === 'COUPON' ? code.toUpperCase() : null,
+      couponCode: shared ? code.toUpperCase() : null,
+      ...(single ? { couponKind: 'SINGLE' as const } : {}),
       usageLimit,
+      customerLimit,
+      customerLimitDays,
       conditions,
       schedule,
     },
@@ -603,6 +690,8 @@ export function effectText(p: Pick<Promotion, 'effectType' | 'effectValue' | 'bu
       return translate('{buyQty} al {payQty} öde', { buyQty: p.buyQty ?? '', payQty: p.payQty ?? '' });
     case 'CONDITIONS':
       return translate('{n} kampanya koşulu', { n: (p.conditions ?? []).length });
+    case 'FREE_ITEM':
+      return translate('1 adet ücretsiz');
   }
 }
 
@@ -641,6 +730,7 @@ export function promoSummary(p: Promotion, names: Map<string, string>): string {
   if (p.minSubtotal) extra.push(translate('sepet {tutar} ve üstü', { tutar: fmtMoney(p.minSubtotal) }));
   if (p.orderTypes.length && p.orderTypes.length < 3) extra.push(p.orderTypes.map((o) => ORDER_TYPE_TEXT[o]).join('/'));
   if (p.requireCustomer) extra.push(translate('müşteri tanımlı adisyonda'));
+  if (p.customerLimit) extra.push(p.customerLimitDays ? translate('müşteri başına {gun} günde {n} kez', { gun: p.customerLimitDays, n: p.customerLimit }) : translate('müşteri başına tek sefer'));
   if (disp) {
     if (p.startsAt || p.endsAt) extra.push(disp.period);
   } else if (p.startsAt || p.endsAt) extra.push(`${p.startsAt ? dayFmt.format(new Date(p.startsAt)) : '…'}–${p.endsAt ? dayFmt.format(new Date(p.endsAt)) : '…'}`);

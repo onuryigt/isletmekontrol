@@ -22,6 +22,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import type { Tx } from '../../db/prisma.service';
+import { CALL_NUMBER, callNumberClash } from '../call-number';
 import { onCommit } from '../../db/request-context';
 import { billPrinter, paymentDrawerEnabled } from '../printing/terminal-print';
 import { openDrawerForPayment } from '../printing/drawer.service';
@@ -792,9 +793,9 @@ export class PosKitchenService implements OnModuleInit {
       case 'SET_CALL_NUMBER': {
         if (env.values.callNumberMode !== 'MANUAL') throw bad('POS_CALL_NUMBER_OFF', tmsg('Sipariş zil numarası elle girilmiyor (ayar: yazdırma → zil numarası).'));
         const value = dto.callNumber?.trim() || null;
-        if (value && !/^[0-9A-Za-zÇĞİÖŞÜçğıöşü-]{1,12}$/.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
+        if (value && !CALL_NUMBER.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
         if (value) {
-          const clash = await tx.posTicket.findFirst({ where: { branchId: ctx.branchId, status: 'OPEN', callNumber: value, id: { not: env.ticket.id } }, select: { number: true } });
+          const clash = await callNumberClash(tx, ctx.branchId, value, { lock: true, exceptTicketId: env.ticket.id });
           if (clash) throw conflict('POS_CALL_NUMBER_TAKEN', tmsg('{numara} numarası açık #{adisyon} adisyonunda kullanılıyor.', { numara: value, adisyon: clash.number }));
         }
         a.ticketData.callNumber = value;

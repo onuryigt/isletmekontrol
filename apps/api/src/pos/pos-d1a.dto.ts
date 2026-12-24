@@ -22,6 +22,15 @@ export class ReceiptQueryDto {
   @IsOptional() @IsIn(['ALL', 'PAID', 'CANCELLED']) status?: 'ALL' | 'PAID' | 'CANCELLED';
   /** POS-10b: yalnız çevrimdışı açılan ya da ödemesi çevrimdışı alınan adisyonlar. */
   @IsOptional() @IsIn(['only', 'exclude']) offline?: 'only' | 'exclude';
+  /** Tutar aralığı (kuruş, uçlar dahil): adisyonun toplamı ya da tek bir ödemesi. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(2_000_000_000) amountMin?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(2_000_000_000) amountMax?: number;
+  /** Hesabı bölünmüş, başka adisyon katılmış, servis ücretli, indirimli, iadeli. */
+  @IsOptional() @IsIn(['yes']) split?: 'yes';
+  @IsOptional() @IsIn(['yes']) merged?: 'yes';
+  @IsOptional() @IsIn(['yes']) service?: 'yes';
+  @IsOptional() @IsIn(['yes']) discount?: 'yes';
+  @IsOptional() @IsIn(['yes']) refunded?: 'yes';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(5) @Max(50) pageSize?: number;
 }

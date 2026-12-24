@@ -1,5 +1,5 @@
 import { cancellationReason, afterCancellation, wasCancelled } from './marketplace-cancellations';
-import { localClock, zonedInstant } from '../../common/clock';
+import { localClock, recordedClock, zonedInstant } from '../../common/clock';
 import { BadRequestException } from '@nestjs/common';
 import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Access } from '../../access/access';
@@ -9,6 +9,7 @@ import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
+import { tillExpired } from '../drawer/session-day';
 import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
@@ -23,6 +24,7 @@ import { connectionId, DeliveryDrivers, deliveryDemoEnabled, type Connection } f
 import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
+import { zonesOn } from './zones';
 import { deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 
 function compatible(c: Connection) {
@@ -36,16 +38,17 @@ export async function tables(tx: Tx, s: BranchScope) {
   return tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null, area: { archivedAt: null } }, orderBy: { name: 'asc' }, select: { id: true, name: true } });
 }
 
-export function deliveryReportRange(from: string | undefined, to: string | undefined, timezone: string, now = new Date()) {
-  const today = localClock(now, timezone).day;
+/** Gün aralığı; `shift` iş günü kaymasıdır (`recordedDayShift`), 0 takvim günüdür. */
+export function deliveryReportRange(from: string | undefined, to: string | undefined, timezone: string, now = new Date(), shift = 0) {
+  const today = recordedClock(now, timezone, shift).day;
   const start = from ?? today;
   const end = to ?? today;
   const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day + 'T00:00:00Z')) && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day;
   if (!validDay(start) || !validDay(end) || start > end) throw new BadRequestException('Geçerli başlangıç ve bitiş tarihi seçin.');
-  const fromAt = zonedInstant(start, 0, timezone);
+  const fromAt = zonedInstant(start, shift, timezone);
   const [year, month, day] = end.split('-').map(Number);
   const nextDay = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-  const until = zonedInstant(nextDay, 0, timezone);
+  const until = zonedInstant(nextDay, shift, timezone);
   if ((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / 86400000 >= 366) throw new BadRequestException('Rapor aralığı en fazla 366 gün olabilir.');
   return { from: start, to: end, fromAt, until };
 }
@@ -53,9 +56,10 @@ export function deliveryReportRange(from: string | undefined, to: string | undef
 export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, filter = 'ALL', page = 0, ctx?: StaffCtx, mine = false, from?: string, to?: string) {
   const cfg = await settings(tx, s);
   const now = new Date();
-  const today = zonedInstant(localClock(now, s.timezone).day, 0, s.timezone);
+  const shift = s.dayShift ?? 0;
+  const today = zonedInstant(recordedClock(now, s.timezone, shift).day, shift, s.timezone);
   const branchId = s.branchId;
-  const reportRange = deliveryReportRange(from, to, s.timezone, now);
+  const reportRange = deliveryReportRange(from, to, s.timezone, now, shift);
   const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
   const rows = await tx.posDelivery.findMany({
     where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
@@ -84,6 +88,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       channel: d.channel, status: d.status, group: d.group, paymentChannel: d.paymentChannel, collected: d.collected,
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
+      zoneName: d.zoneName, deliveryFee: d.deliveryFee,
       scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(({ menuItemId, ...l }) => ({ ...l, quantity: Number(l.quantity), ...(menuItemId && weighed.has(menuItemId) ? { saleUnit: 'KG' } : {}) })),
@@ -92,10 +97,14 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     };
   });
   const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
+  const activeOf = (id: string) => all.filter(d => d.shiftId === id && !d.completedAt).length;
+  // Teslimat sürerken nakit yalnız süresi dolan kasada devredilir (`OrdersService.shift`).
+  const expired = shifts.some(c => !c.closedAt && c.cash > 0 && activeOf(c.id)) && await tillExpired(tx, s.accountId, branchId);
   const couriers = shifts.map(shift => {
     const assigned = all.filter(d => d.shiftId === shift.id);
+    const active = activeOf(shift.id);
     return {
-      ...shift, active: assigned.filter(d => !d.completedAt).length, daily: all.filter(d => d.createdAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      ...shift, active, full: !shift.closedAt && !!cfg.branch.courierLimit && active >= cfg.branch.courierLimit, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
       averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
     };
   });
@@ -108,6 +117,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     bridgeMode: bridgeMode(),
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
+    acceptsZones: true, zonesActive: await zonesOn(tx, s),
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
   };
   if (ctx) return base;
@@ -126,7 +136,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const net = gross - commission;
     const cancelled = list.filter(d => d.status === 'CANCELLED');
     return {
-      channel, count: list.length, shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net,
+      channel, count: list.length, deliveryFee: sum(delivered.map(d => d.deliveryFee)), deliveryFeeTax: sum(delivered.map(d => d.deliveryFeeTax)), shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net,
       profit: delivered.some(d => d.cost === null) ? null : net - sum(delivered.map(d => d.ticket.taxTotal + (d.cost ?? 0))),
       acceptSeconds: mean(list.filter(d => d.acceptedAt).map(d => (Number(d.acceptedAt) - Number(d.createdAt)) / 1000)),
       rejected: list.filter(d => d.status === 'REJECTED').length, cancelled: cancelled.length, cancelBp: Math.round(cancelled.length * 10000 / list.length),
@@ -146,7 +156,7 @@ export function channelProfit<T extends object>(access: Access, s: BranchScope, 
   return { ...data, channels: (data.channels as DeliveryChannelSummary[]).map(c => ({ ...c, profit: null })) };
 }
 
-type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number };
+type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; deliveryFee?: number; deliveryFeeTax?: number };
 export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
   { header: 'Kanal', value: r => LABELS[r.channel] ?? r.channel }, { header: 'Sipariş', value: r => r.count },
   { header: 'Sipariş payı (%)', value: r => r.shareBp / 100 }, { header: 'İade öncesi brüt ciro (kuruş)', value: r => r.gross },
@@ -154,16 +164,21 @@ export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
   { header: 'Tahmini kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
   { header: 'Ret', value: r => r.rejected }, { header: 'İptal', value: r => r.cancelled }, { header: 'İptal oranı (%)', value: r => r.cancelBp / 100 },
 ];
+/** Yalnız aralıkta teslimat ücreti alındıysa eklenir. */
+const feeCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
+  { header: 'Teslimat ücreti (kuruş, brüt içinde)', value: r => r.deliveryFee ?? 0 }, { header: 'Teslimat ücreti KDV (kuruş)', value: r => r.deliveryFeeTax ?? 0 },
+];
 /** Sütun başlıkları ve kanal adları istek dilinde; Türkçede eskisiyle aynı. */
-export function deliveryChannelCsvColumnsFor(lang: Lang = 'tr'): CsvColumn<DeliveryChannelSummary>[] {
-  if (lang === 'tr') return deliveryChannelCsvColumns;
-  return deliveryChannelCsvColumns.map((c, i) => ({
+export function deliveryChannelCsvColumnsFor(lang: Lang = 'tr', fees = false): CsvColumn<DeliveryChannelSummary>[] {
+  const columns = fees ? [...deliveryChannelCsvColumns, ...feeCsvColumns] : deliveryChannelCsvColumns;
+  if (lang === 'tr') return columns;
+  return columns.map((c, i) => ({
     header: t(lang, c.header),
     value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel) : c.value,
   }));
 }
 export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string, lang: Lang = 'tr') {
-  return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumnsFor(lang), channels) };
+  return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumnsFor(lang, channels.some(c => c.deliveryFee)), channels) };
 }
 
 async function marketplaceInbox(tx: Tx, { accountId, branchId }: StaffCtx, platforms: Record<string, Connection>) {
@@ -283,7 +298,7 @@ export async function panel(tx: Tx, s: BranchScope) {
   for (const t of terminals) if ((await terminalSettings(tx, t.id)).settings.waiterCalls) receivers.push(t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsZones: true, acceptsKioskSettings: true, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };

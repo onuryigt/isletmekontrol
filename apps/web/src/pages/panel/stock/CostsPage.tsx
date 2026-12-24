@@ -12,7 +12,8 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, stockQs } from '../../../lib/stock';
 import { type CostLine, type CostRow, marginTone, STOCK2_INVALIDATE, useCost, useCosts } from '../../../lib/stock2';
-import { BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
+import { BranchSelect, BusinessSelect, ExportButtons, Filters, Money, numCell, SearchField, sortRows, SortCell, useSort, useStockScope, useUrlParam } from './common';
+import { extraRows, netGross } from './recipeCosts';
 import { currentLocale, t } from '../../../i18n';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `%${v.toLocaleString(currentLocale())}`);
@@ -38,6 +39,11 @@ function LinesTable({ lines, label }: { lines: CostLine[]; label: string }) {
             </TableCell>
             <TableCell align="right" sx={numCell}>
               {fmtQty(l.quantity)} {l.unit}
+              {!!l.wastePercent && (
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ whiteSpace: 'normal', minWidth: 130 }}>
+                  {t('%{oran} fire', { oran: fmtQty(l.wastePercent) })} · {netGross(l.quantity, l.wastePercent, l.unit)}
+                </Typography>
+              )}
             </TableCell>
             <TableCell align="right" sx={numCell}>
               {l.unitCost === null ? t('Alış fiyatı yok') : `${fmtMoney(Math.round(l.unitCost))} / ${l.baseUnit}`}
@@ -110,6 +116,22 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
             <SectionCard title={t('Ana malzemeler')} padding={1.5}>
               <LinesTable lines={d.lines} label={t('Ana malzemeler')} />
             </SectionCard>
+            {extraRows(d).length > 0 && (
+              <SectionCard title={t('Ek maliyetler')} padding={1.5}>
+                <Table size="small" aria-label={t('Ek maliyetler')}>
+                  <TableBody>
+                    {extraRows(d).map((e) => (
+                      <TableRow key={e.key}>
+                        <TableCell>{e.label}</TableCell>
+                        <TableCell align="right" sx={numCell}>
+                          {fmtMoney(e.amount)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </SectionCard>
+            )}
             {!d.groups.length && <SectionCard title={t('Seçenekler')} padding={1.5}>
               <Typography variant="body2" color="text.secondary">{t('Bu reçetede seçenek grubu yok.')}</Typography>
             </SectionCard>}
@@ -179,6 +201,25 @@ function CostDetailDialog({ id, onClose, businessId }: { id: string; onClose(): 
   );
 }
 
+/** Şubenin kendi alış fiyatlarıyla maliyet, işletmenin maliyetinden farkı ve kaç malzemede şube fiyatı olduğu. */
+function BranchCost({ row }: { row: CostRow }) {
+  if (row.branchCost === null || row.branchCost === undefined) return <>–</>;
+  const share = row.kind === 'SEMI' && row.yieldQuantity ? 1 / row.yieldQuantity : 1;
+  const difference = Math.round((row.branchDifference ?? 0) * share);
+  return (
+    <>
+      {fmtMoney(Math.round(row.branchCost * share))}
+      {row.kind === 'SEMI' && ` / ${row.yieldUnit ?? ''}`}
+      <Typography variant="caption" color="text.secondary" display="block">
+        {difference ? t('Fark {tutar}', { tutar: `${difference > 0 ? '+' : ''}${fmtMoney(difference)}` }) : t('Fark yok')}
+      </Typography>
+      <Typography variant="caption" color="text.secondary" display="block">
+        {t('Şube fiyatı {bilinen} malzeme', { bilinen: row.branchPricedIngredients ?? '' })}
+      </Typography>
+    </>
+  );
+}
+
 const SORT_KEYS = ['name', 'cost', 'salePrice', 'grossProfit', 'margin', 'markup', 'change'] as const;
 
 export function StockCostsPage() {
@@ -191,7 +232,7 @@ export function StockCostsPage() {
   const [recalc, setRecalc] = useState(false);
   const [done, setDone] = useState<number | null>(null);
   const [sort, onSort] = useSort(SORT_KEYS, { key: 'margin', dir: 'asc' });
-  const filter = { businessId: scope.businessId, kind: kind || undefined, q: q.trim(), archived: archivedRaw === '1', jump: jumpRaw === '1' || undefined };
+  const filter = { businessId: scope.businessId, branchId: scope.branchId || undefined, kind: kind || undefined, q: q.trim(), archived: archivedRaw === '1', jump: jumpRaw === '1' || undefined };
   const list = useCosts(filter);
   const run = useAccountMutation((api, _: void) => api.post<{ changed: number }>('/stock/costs/recalculate', { businessId: scope.businessId }), STOCK2_INVALIDATE);
   const data = list.data;
@@ -213,6 +254,7 @@ export function StockCostsPage() {
       />
       <Filters>
         <BusinessSelect scope={scope} />
+        {scope.branches.length > 1 && <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={t('Bütün şubeler')} />}
         <TextField data-tour="stok-maliyet-tur" select size="small" label={t('Tür')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
           <MenuItem value="">{t('Hepsi')}</MenuItem>
           <MenuItem value="MENU">{t('Menü ürünleri')}</MenuItem>
@@ -233,6 +275,11 @@ export function StockCostsPage() {
         <Alert severity="warning" sx={{ mb: 2 }} action={<Button size="small" onClick={() => setJump('1')}>{t('Göster')}</Button>}>
           {t('{n} ürünün birim maliyeti önceki hesaplamaya göre %{oran} ya da daha fazla arttı. Eşik, Muhasebe › KDV raporları › Beyanname kilidi ekranındaki denetim eşiklerinden değişir.', { n: data.total.costJump, oran: data.total.costJumpPct ?? '' })}
         </Alert>
+      )}
+      {scope.branchId && data && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {t('Şube maliyeti, şubenin kendi son alış fiyatıyla hesaplanır. Şubenin almadığı malzemede işletmenin fiyatı kullanılır.')}
+        </Typography>
       )}
       {data && (
         <>
@@ -266,6 +313,7 @@ export function StockCostsPage() {
                     <SortCell id="cost" sort={sort} onSort={onSort} align="right">
                       {t('Maliyet')}
                     </SortCell>
+                    {scope.branchId && <TableCell align="right">{t('Şube maliyeti')}</TableCell>}
                     <SortCell id="salePrice" sort={sort} onSort={onSort} align="right">
                       {t('Satış fiyatı')}
                     </SortCell>
@@ -303,6 +351,11 @@ export function StockCostsPage() {
                           </Typography>
                         )}
                       </TableCell>
+                      {scope.branchId && (
+                        <TableCell align="right" sx={numCell}>
+                          <BranchCost row={r} />
+                        </TableCell>
+                      )}
                       <TableCell align="right" sx={numCell}>
                         <Money v={r.salePrice} />
                       </TableCell>

@@ -28,7 +28,7 @@ aciklama: Verdiğiniz siparişi, teslim aldığınız malı ve gelen faturayı a
       <li><h3>Mal kapıda teslim alınır</h3><p>Gelen miktar satır satır yazılır ve stoğa girer. 20 kilonun 18,5’i geldiyse sipariş kısmen teslim alınmış görünür.</p></li>
       <li><h3>Fatura siparişle eşlenir</h3><p>Miktar ve fiyat farkları gösterilir. Farklı bir faturayı yine de eşlemek isterseniz sizden not istenir.</p></li>
     </ol>
-    <div class="yapis"><img class="ekran" src="ekran/stok-siparis-kesit.webp" width="680" height="564" loading="lazy" alt="Sipariş verilecekler: 20 kilo dana kıyma, 42 litre süt ve 8 kilo kahve çekirdeği"></div>
+    <div class="yapis">{{ekran stok-siparis | Kritik seviyedeki ürünler: 177 karton bardak, 2,41 kilo espresso çekirdeği, 5 kilo portakal ve 4 litre yulaf sütü kalmış | (max-width:899px) 100vw, 461px}}</div>
   </div>
 </section>
 
@@ -59,7 +59,7 @@ aciklama: Verdiğiniz siparişi, teslim aldığınız malı ve gelen faturayı a
   <div>
     <details><summary>Roof POS’tan e-Fatura kesebilir miyim?</summary><p>e-Fatura ve e-Arşiv gönderimi henüz yok. Resmî belgeleri bugün kullandığınız yerden kesmeye devam edersiniz, buraya gelen faturaları alırsınız.</p></details>
     <details><summary>Sipariş tedarikçiye kendiliğinden gider mi?</summary><p>Hayır. Siparişi PDF ya da Excel olarak indirir, tedarikçinize kendiniz iletirsiniz.</p></details>
-    <details><summary>Hangi modüller gerekiyor?</summary><p>Talep, sipariş ve teslim alma Stok modülündedir, ayda <span data-f="stock">₺360</span>. Fatura ve tedarikçi borcu Gider ve kasa modülündedir, ayda <span data-f="finance">₺340</span>. İkisi de şube başına ve KDV hariçtir.</p></details>
+    <details><summary>Hangi modüller gerekiyor?</summary><p>Talep, sipariş ve teslim alma <!--fiyatli-->Stok modülündedir, ayda <span data-f="stock">₺360</span>. Fatura ve tedarikçi borcu Gider ve kasa modülündedir, ayda <span data-f="finance">₺340</span>. İkisi de şube başına ve KDV hariçtir.<!--fiyatsiz-->Stok modülündedir. Fatura ve tedarikçi borcu Gider ve kasa modülündedir. Fiyat için {{yaz bize yazın}}.<!--/fiyat--></p></details>
     <details><summary>Yanlış teslim aldım, geri alabilir miyim?</summary><p>Evet. Teslimi geri aldığınızda stok ve siparişin durumu önceki haline döner.</p></details>
   </div>
 </section>

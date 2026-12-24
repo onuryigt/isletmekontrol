@@ -48,6 +48,8 @@ import { t } from '../i18n/dictionary';
 import { emailText, loginTypeOf } from '../members/login-type';
 
 const DAY = 86_400_000;
+/** Çok satışlı hesabın zincirleme silinmesi varsayılan 5 saniyeyi aşar; sığmazsa hesap hiç silinemez. */
+const PURGE_TIMEOUT_MS = 120_000;
 export const EXPORT_FORMAT_VERSION = 1;
 
 export function deletionGraceDays(env: NodeJS.ProcessEnv = process.env): number {
@@ -113,7 +115,7 @@ export class PrivacyService {
           if (!m) return null;
           const mid = m.id;
           const personnelFile = await ownPersonnelFile(tx, accountId, m);
-          const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences, availability, openShiftApplications] = await Promise.all([
+          const [shifts, attendance, tasks, leaves, shiftRequests, notifications, payRates, notificationPreferences, availability, fixedShifts, openShiftApplications] = await Promise.all([
             tx.shift.findMany({ where: { membershipId: mid }, select: { startsAt: true, endsAt: true, note: true, branch: { select: { name: true } } }, orderBy: { startsAt: 'asc' } }),
             tx.attendanceRecord.findMany({
               where: { membershipId: mid },
@@ -140,6 +142,8 @@ export class PrivacyService {
                 description: true,
                 status: true,
                 dueAt: true,
+                plannedStartAt: true,
+                startedAt: true,
                 completedAt: true,
                 completionNote: true,
                 rating: true,
@@ -219,6 +223,11 @@ export class PrivacyService {
               where: { membershipId: mid },
               select: { weekday: true, date: true, startMinute: true, endMinute: true, kind: true, note: true, createdAt: true },
               orderBy: [{ weekday: 'asc' }, { date: 'asc' }, { startMinute: 'asc' }],
+            }),
+            tx.fixedShift.findMany({
+              where: { membershipId: mid },
+              select: { weekday: true, startMinute: true, endMinute: true, startsOn: true, endsOn: true, note: true, taskTitle: true, taskDescription: true, createdAt: true, branch: { select: { name: true } } },
+              orderBy: [{ weekday: 'asc' }, { startMinute: 'asc' }],
             }),
             tx.openShiftApplication.findMany({
               where: { membershipId: mid },
@@ -303,6 +312,7 @@ export class PrivacyService {
             payRates,
             notificationPreferences,
             availability,
+            fixedShifts: fixedShifts.map(({ branch, ...f }) => ({ ...f, branch: branch.name })),
             openShiftApplications: openShiftApplications.map(({ openShift, ...a }) => ({
               ...a,
               startsAt: openShift.startsAt,
@@ -342,7 +352,7 @@ export class PrivacyService {
           createdAt: true,
         },
       });
-      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, shiftRequests, availability, openShifts, openShiftApplications, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
+      const [businesses, branches, roles, members, invitations, shifts, attendance, tasks, leaves, shiftRequests, availability, fixedShifts, openShifts, openShiftApplications, subscription, billingProfile, payments, auditLogs, payRates, salesTargets, salesAlerts, branchQuietHours] =
         await Promise.all([
           tx.business.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.branch.findMany({ orderBy: { createdAt: 'asc' } }),
@@ -364,6 +374,7 @@ export class PrivacyService {
           tx.leaveRequest.findMany({ orderBy: { startDate: 'asc' } }),
           tx.shiftChangeRequest.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.availabilitySlot.findMany({ orderBy: [{ membershipId: 'asc' }, { createdAt: 'asc' }] }),
+          tx.fixedShift.findMany({ orderBy: [{ membershipId: 'asc' }, { weekday: 'asc' }, { startMinute: 'asc' }] }),
           tx.openShift.findMany({ orderBy: { startsAt: 'asc' } }),
           tx.openShiftApplication.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.subscription.findUnique({
@@ -569,6 +580,7 @@ export class PrivacyService {
         leaveRequests: leaves,
         shiftRequests,
         availability,
+        fixedShifts,
         openShifts,
         openShiftApplications,
         payRates,
@@ -693,7 +705,7 @@ export class PrivacyService {
           await tx.membership.deleteMany({});
           await tx.account.delete({ where: { id } });
           return { card: sub?.provider === this.payments.key ? sub.paymentMethodRef : null };
-        });
+        }, { timeoutMs: PURGE_TIMEOUT_MS });
         if (done) {
           purged.push(id);
           // Görev fotoğrafları diskte, hesap klasöründe: klasör bütünüyle silinir.

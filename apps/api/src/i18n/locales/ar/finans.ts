@@ -249,7 +249,7 @@ const sozluk: Record<string, string> = {
   "Entegratör bağlı değil. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "لا يوجد مزوّد متصل. يمكنكم تحميل الفواتير الإلكترونية الواردة كملفات XML.",
   "Entegratör seçilmedi. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "لم يتم اختيار مزوّد. يمكنكم تحميل الفواتير الإلكترونية الواردة كملفات XML.",
   "Ertesi güne devreden": "المُرحَّل إلى اليوم التالي",
-  "Günler arası adisyon tahsilatı": "تحصيلات الطلبات المرحّلة بين الأيام",
+  "Günler arası adisyon tahsilatı": "تحصيلات الطلبات عبر أيام عمل مختلفة",
   "Etiket adı boş olamaz.": "لا يمكن أن يكون اسم الوسم فارغًا.",
   "Etiket bu işletmeye ait değil.": "الوسم لا يتبع هذه المنشأة.",
   "Etiket bulunamadı.": "لم يتم العثور على الوسم.",
@@ -729,6 +729,12 @@ const sozluk: Record<string, string> = {
   "KDV %": "KDV %",
   "KDV (%)": "KDV (%)",
   "VKN / TCKN": "VKN / TCKN",
+  "{no} numaralı alış faturası": "فاتورة الشراء رقم {no}",
+  "{what}: kalan {amount} bugün ödenecek (fatura toplamı {total}).": "{what}: المتبقي {amount} للدفع اليوم (إجمالي الفاتورة {total}).",
+  "{what}: kalan {amount} {date} tarihinde ödenecek (fatura toplamı {total}).": "{what}: المتبقي {amount} للدفع بتاريخ {date} (إجمالي الفاتورة {total}).",
+  "Toplu fatura okuma bitti: {ad}": "انتهت قراءة دفعة الفواتير: {ad}",
+  "{okunan} belge okundu.": "المستندات المقروءة: {okunan}.",
+  "{okunan} belge okundu, {okunamayan} belge okunamadı.": "المستندات المقروءة: {okunan}، تعذّرت قراءة: {okunamayan}.",
 };
 
 export default sozluk;

@@ -59,11 +59,24 @@ interface DiscoveredRow {
 }
 
 /**
+ * Kaynağın eşlemelerini değiştiren işlemler sıraya girer. Bir işlem eşlemeleri birden çok adımda
+ * kilitler (katalogdan yazma, keşif, elle düzeltme) ve düzeltme satış satırlarına da yazar; satırları
+ * tek tek sıralamak adımlar arasındaki kilitlenmeyi (40P01) önlemez. Bu yüzden kilit, işlem eşlemeye
+ * ya da var olan satış satırına dokunmadan önce alınır. Birden çok kaynak hep aynı sırayla kilitlenir.
+ */
+export async function lockMappings(tx: Tx, ...sourceIds: string[]): Promise<void> {
+  for (const id of [...new Set(sourceIds)].sort()) {
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-mappings:${id}`}, 0))`);
+  }
+}
+
+/**
  * Görülen değerleri eşleme tablosuna ekler. `full`: kaynağın tamamı yeniden
  * sayılır (görülme sayısı baştan hesaplanır); değilse sayılar artar.
  */
 export async function discover(tx: Tx, scope: Scope, opts: { full?: boolean } = {}): Promise<number> {
   if (scope.saleIds && scope.saleIds.length === 0) return 0;
+  await lockMappings(tx, scope.sourceId);
   const { cte, from } = saleSet(scope);
   const k = (kind: PosMappingKind) => Prisma.sql`${kind}::"PosMappingKind"`;
   const seen = opts.full

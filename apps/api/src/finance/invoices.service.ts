@@ -40,6 +40,7 @@ import {
   sideOf,
   tagFits,
 } from './ledger';
+import { agreementWarnings } from '../purchasing/supplier-prices';
 import { lockRows } from '../stock/stock-locks';
 import { buildInvoicePdf, invoicePdfFilename } from './invoice-pdf';
 import {
@@ -585,6 +586,8 @@ export class InvoicesService {
         stockProductId: l.stockProductId,
         stockUnitId: l.stockUnitId,
       })),
+      /** Belge gününde tedarikçiyle anlaşılan fiyattan pahalı kalemler (stok kartına bağlı satırlarda). */
+      agreementWarnings: row.status !== 'CANCELLED' && access.moduleEnabled('STOCK') ? await agreementWarnings(tx, row, lines) : [],
       stockWarehouseId: row.stockWarehouseId,
       stockTransferId: row.stockTransferId,
       stockEntryId: (await tx.stockEntry.findFirst({ where: { invoiceId: row.id }, orderBy: { createdAt: 'desc' }, select: { id: true } }))?.id ?? null,
@@ -1185,7 +1188,7 @@ export class InvoicesService {
    * Belgeyi onaylar. Bakiyeye, raporlara ve gidere etkisi bu anda başlar:
    * yan etkilerin tamamı `InvoiceEffects.onApproved` içinde çalışır.
    */
-  approve(access: Access, id: string, acknowledgePriceDeviation = false) {
+  approve(access: Access, id: string, acknowledgePriceDeviation = false, confirmAgreementPrice?: boolean) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id, true);
@@ -1197,13 +1200,28 @@ export class InvoicesService {
       // u-muhasebe B5 ve A8: KDV beyanname kilidi ve son alış fiyatından sapma.
       if (kind === 'SALES' || kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
       const deviations = kind === 'PURCHASE' ? await priceDeviations(tx, id) : { threshold: 0, items: [] };
+      const overAgreed = kind === 'PURCHASE' && access.moduleEnabled('STOCK') ? await agreementWarnings(tx, row, await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id } })) : [];
       if (deviations.items.length && !acknowledgePriceDeviation) {
         throw new ConflictException({
           statusCode: 409,
           code: 'PRICE_DEVIATION',
-          message: tmsg('{count} kalemin fiyatı son alıştan %{threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length, threshold: deviations.threshold }),
+          message: deviations.items.every((d) => d.threshold === deviations.threshold)
+            ? tmsg('{count} kalemin fiyatı son alıştan %{threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length, threshold: deviations.threshold })
+            : tmsg('{count} kalemin fiyatı, ürünün son alıştan sapma sınırını aşıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length }),
           deviations: deviations.items,
+          agreementWarnings: overAgreed,
         });
+      }
+      if (overAgreed.length) {
+        if (confirmAgreementPrice === false) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'AGREEMENT_PRICE_EXCEEDED',
+            message: tmsg('{sayi} kalem tedarikçiyle anlaşılan fiyattan pahalı. Farkları gördüğünüzü onaylayın.', { sayi: overAgreed.length }),
+            agreementWarnings: overAgreed,
+          });
+        }
+        await audit(tx, access, { action: 'ledger.invoice_agreement_exceeded', entityType: 'INVOICE', entityId: id, meta: { documentNo: row.documentNo, lines: overAgreed.map((w) => ({ product: w.productName, overPct: w.overPct, overAmount: w.overAmount })) } });
       }
       if (deviations.items.length) {
         await audit(tx, access, { action: 'ledger.invoice_price_deviation_acknowledged', entityType: 'INVOICE', entityId: id, meta: { documentNo: row.documentNo, threshold: deviations.threshold, lines: deviations.items.map((d) => ({ product: d.productName, changePct: d.changePct })) } });

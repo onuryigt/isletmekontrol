@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { RequestDto } from '../pos/delivery/delivery.dto';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -18,6 +18,8 @@ export class AppGiftDto {
   @IsString() @Length(4, 20) toCode!: string;
   @IsInt() @Min(1) @Max(10_000_000) points!: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarı (bkz. mobile-repeat); boş değer gönderilmemiş sayılır. */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 export class AppSubscribeDto {
   @IsString() @Length(10, 1000) endpoint!: string;
@@ -33,6 +35,7 @@ export class AppOpenedDto {
 export class AppPayDto {
   @IsInt() @Min(100) @Max(5_000_000) amount!: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class BusinessQueryDto {
@@ -70,6 +73,7 @@ export class DeliveriesQueryDto extends BusinessQueryDto {
 export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
   @IsString() @Length(2, 200) reason!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 // k4-sadakat 6: kısmi iade (tutar ya da adisyon kalemi).
@@ -81,11 +85,13 @@ export class PartialRefundDto extends BusinessQueryDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PartialRefundLineDto) lines?: PartialRefundLineDto[];
   @IsString() @Length(2, 200) reason!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 // ---- ikinci tur ----
 export class AppRedeemDto {
   @IsUUID() productId!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 export class AppRateDto {
   @IsIn(['VISIT', 'ORDER']) kind!: 'VISIT' | 'ORDER';
@@ -147,8 +153,26 @@ export class BranchInfoDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 200) note?: string | null;
   @IsOptional() @IsBoolean() visible?: boolean;
 }
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+export class RatingQueryDto extends BusinessQueryDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  /** Yalnız bu ve daha az yıldızlı kayıtlar listelenir; ortalamayı ve sayıyı değiştirmez. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(5) maxStars?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) pageSize?: number;
+}
 export class ReportQueryDto extends BusinessQueryDto {
-  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90]) days?: number;
+  /** Bugün dahil son gün sayısı; `from` ya da `to` verilince okunmaz. */
+  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90, 365]) days?: number;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(['day', 'week', 'month']) group?: 'day' | 'week' | 'month';
+}
+export class ReportExportQueryDto extends ReportQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
 // ---- k-mobil üçüncü geçiş: gel-al ve satış ekranında hediye kodu ----
@@ -159,4 +183,6 @@ export class PickupOrderDto extends RequestDto {
 
 export class PosGiftCodeDto {
   @IsString() @Length(6, 12) code!: string;
+  /** Verilirse aynı kodun aynı adisyonda yinelenen isteği ilk sonucu alır. */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }

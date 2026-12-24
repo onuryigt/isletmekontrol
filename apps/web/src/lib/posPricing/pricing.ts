@@ -31,6 +31,8 @@ export interface PriceLine {
   discountMaxAmount?: number | null;
   /** Otomatik promosyon indirimi (üst kalem; alt ağaca paylaştırılır). */
   promoAmount?: number;
+  /** `FEE` (teslimat ücreti): adisyon promosyonu, adisyon indirimi ve servis ücreti matrahına girmez. */
+  kind?: string | null;
 }
 
 export interface PriceTicket {
@@ -135,20 +137,22 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
   }
 
   const priced = [...out.values()];
+  const fees = new Set(lines.filter((l) => l.kind === 'FEE').map((l) => l.id));
+  const goods = fees.size ? priced.filter((p) => !fees.has(p.id)) : priced;
   // Adisyon kapsamlı promosyon: kalan nete oranla.
-  const tPromo = Math.max(0, Math.min(t.promoAmount ?? 0, priced.reduce((a, p) => a + p.net, 0)));
+  const tPromo = Math.max(0, Math.min(t.promoAmount ?? 0, goods.reduce((a, p) => a + p.net, 0)));
   if (tPromo) {
-    const shares = allocate(tPromo, priced.map((p) => p.net));
-    priced.forEach((p, i) => {
+    const shares = allocate(tPromo, goods.map((p) => p.net));
+    goods.forEach((p, i) => {
       p.promo += shares[i];
       p.net -= shares[i];
     });
   }
-  const netBefore = priced.reduce((a, p) => a + p.net, 0);
+  const netBefore = goods.reduce((a, p) => a + p.net, 0);
   const tDisc = cappedDiscount(netBefore, t.discountType, t.discountValue, t.discountMaxAmount).amount;
   if (tDisc) {
-    const shares = allocate(tDisc, priced.map((p) => p.net));
-    priced.forEach((p, i) => {
+    const shares = allocate(tDisc, goods.map((p) => p.net));
+    goods.forEach((p, i) => {
       p.ticketDiscount = shares[i];
       p.net -= shares[i];
     });
@@ -165,7 +169,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
   }
 
   const net = priced.reduce((a, p) => a + p.net, 0);
-  const service = serviceChargeAmount(net, t.serviceChargeType, t.serviceChargeValue, t.guestCount);
+  const service = serviceChargeAmount(goods.reduce((a, p) => a + p.net, 0), t.serviceChargeType, t.serviceChargeValue, t.guestCount);
   let serviceTax = 0;
   if (service > 0) {
     // Servis ücretinin KDV'si: net tutarın KDV oranlarına dağılımıyla.

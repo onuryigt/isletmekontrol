@@ -226,6 +226,11 @@ export function CashClosingPage() {
                           ) : (
                             '–'
                           )}
+                          {!!r.openingDifferences?.length && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              {t('Açılış farkı')}: {r.openingDifferences.map((x) => fmtMoney(x.openingDifference)).join(' · ')}
+                            </Typography>
+                          )}
                         </TableCell>
                       )}
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.enteredByName ?? '–'}</TableCell>

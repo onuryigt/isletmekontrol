@@ -127,6 +127,33 @@ describe('satış raporları: giriş ve liste', () => {
 });
 
 describe('satış raporları: rapor sayfası', () => {
+  it('gün defterinde tutar ve işaret süzgeçleri; güne inince ve dosyada da korunur', async () => {
+    const filters = ['amount', 'marks'];
+    const list = catalog.map(c => c.slug.startsWith('ledger') ? { ...c, filters: [...c.filters, ...filters] } : c);
+    const { api } = renderApp('/panel/satis-raporlari/ledger?from=2026-12-01&to=2026-12-13', { ...signedIn, routes: routes({
+      'GET /sales-reports': list, 'GET /sales-reports/ledger-day': base('ledger-day', { paged: true, count: 0 }), 'GET /sales-reports/ledger/export': reply(500, { message: 'Deneme' }) }) });
+    await screen.findByRole('table', { name: 'Gün defteri' });
+    const last = (path = '/sales-reports/ledger') => api.find('GET', path).at(-1)!.query;
+    await userEvent.type(screen.getByLabelText('Tutar'), '250,00');
+    await waitFor(() => expect([last().get('amountMin'), last().get('amountMax')]).toEqual(['25000', '25000']));
+    await userEvent.type(screen.getByLabelText('Üst tutar'), '300');
+    await waitFor(() => expect([last().get('amountMin'), last().get('amountMax')]).toEqual(['25000', '30000']));
+    for (const name of ['Bölünmüş', 'Birleştirilmiş', 'Servis ücretli', 'İndirimli', 'İadeli']) await userEvent.click(screen.getByRole('checkbox', { name }));
+    await waitFor(() => expect(['split', 'merged', 'service', 'discount', 'refunded'].map(x => last().get(x))).toEqual(Array(5).fill('yes')));
+    const active = screen.getByRole('group', { name: 'Etkin süzgeçler' });
+    expect(within(active).getByText('Tutar: 250,00 – 300,00')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Günlük rapor XLSX' }));
+    await waitFor(() => expect(last('/sales-reports/ledger/export').get('split')).toBe('yes'));
+    expect(screen.getByRole('link', { name: 'Açık adisyonlar' }).getAttribute('href')).not.toContain('split');
+    await userEvent.click(await screen.findByText('12.12.2026'));
+    await waitFor(() => expect(last('/sales-reports/ledger-day')).toBeTruthy());
+    const day = last('/sales-reports/ledger-day');
+    expect([day.get('day'), day.get('amountMin'), day.get('amountMax'), day.get('split'), day.get('refunded')]).toEqual(['2026-12-12', '25000', '30000', 'yes', 'yes']);
+    await userEvent.click(within(await screen.findByRole('group', { name: 'Etkin süzgeçler' })).getByRole('button', { name: 'Tümünü temizle' }));
+    await waitFor(() => expect(last('/sales-reports/ledger-day').get('amountMin')).toBeNull());
+    expect(screen.getByLabelText('Tutar')).toHaveValue('');
+  });
+
   it('kartlar, tablo, toplam satırı, not; sütuna göre sıralar', async () => {
     renderApp('/panel/satis-raporlari/ledger', { ...signedIn, routes: routes() });
     const table = await screen.findByRole('table', { name: 'Gün defteri' });

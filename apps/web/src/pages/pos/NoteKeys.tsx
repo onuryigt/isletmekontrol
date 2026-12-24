@@ -8,6 +8,7 @@ import { type ReactNode, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { useSharedText } from './terminalLanguage';
 import { useFocusRing } from './ui';
+import { useHoldRepeat } from './useHoldRepeat';
 
 const DIGITS = Array.from('1234567890');
 const LETTERS = [Array.from('qwertyuıopğü'), Array.from('asdfghjklşi'), Array.from('zxcvbnmöç')]; // i18n-ignore: tuş harfleri
@@ -22,6 +23,7 @@ export function NoteKeys({ press, multiline }: { press: (key: string) => void; m
   const t = useSharedText();
   const ds = useDs();
   const ring = useFocusRing();
+  const erase = useHoldRepeat(() => press('back'));
   const [shift, setShift] = useState(false);
   const [symbols, setSymbols] = useState(false);
   const rowSx = { display: 'flex', gap: { xs: '3px', sm: '6px' }, [SHORT]: { gap: '4px' } } as const;
@@ -33,10 +35,11 @@ export function NoteKeys({ press, multiline }: { press: (key: string) => void; m
         type="button"
         aria-label={label}
         aria-pressed={options.pressed}
-        onClick={options.action ?? (() => press(value))}
+        {...(value === 'back' ? erase : { onClick: options.action ?? (() => press(value)) })}
         sx={{
           flex: options.weight ?? 1,
           minWidth: 0,
+          touchAction: 'manipulation',
           height: 44,
           borderRadius: '7px',
           border: '1px solid ' + (options.pressed ? ds.button : ds.line),

@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 import { currentRequestMeta, requestMetaStorage } from '../db/request-context';
+import { loggedPath } from './adres-maskesi';
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
 
@@ -10,11 +11,6 @@ const REQUEST_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
 export function resolveRequestId(header: string | string[] | undefined): string {
   const v = Array.isArray(header) ? header[0] : header;
   return v && REQUEST_ID_RE.test(v) ? v : randomUUID();
-}
-
-/** Sorgu dizesi atılmış yol (parola sıfırlama anahtarı gibi değerler sorguda olabilir). */
-export function pathWithoutQuery(url: string | undefined): string {
-  return (url ?? '/').split('?')[0].split('#')[0] || '/';
 }
 
 const QUIET_PATHS = new Set(['/health', '/health/ready']);
@@ -34,7 +30,7 @@ export function accessLogEnabled(env: NodeJS.ProcessEnv = process.env) {
 export function accessLogMiddleware(logger = new Logger('HTTP')) {
   return (req: Request, res: Response, next: NextFunction) => {
     const start = process.hrtime.bigint();
-    const path = pathWithoutQuery(req.originalUrl ?? req.url);
+    const path = loggedPath(req.originalUrl ?? req.url);
     // 'finish' olayı istek bağlamının dışında gelebilir: istek no elle taşınır.
     const meta = currentRequestMeta();
     res.on('finish', () => {

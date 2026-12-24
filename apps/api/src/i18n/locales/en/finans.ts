@@ -249,7 +249,7 @@ const sozluk: Record<string, string> = {
   "Entegratör bağlı değil. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "No integrator is connected. You can upload incoming e-invoices as XML files.",
   "Entegratör seçilmedi. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "No integrator is selected. You can upload incoming e-invoices as XML files.",
   "Ertesi güne devreden": "Carried over to the next day",
-  "Günler arası adisyon tahsilatı": "Ticket payments carried between days",
+  "Günler arası adisyon tahsilatı": "Ticket payments across business days",
   "Etiket adı boş olamaz.": "Tag name cannot be empty.",
   "Etiket bu işletmeye ait değil.": "The tag does not belong to this business.",
   "Etiket bulunamadı.": "Tag not found.",
@@ -730,6 +730,12 @@ const sozluk: Record<string, string> = {
   "KDV %": "KDV %",
   "KDV (%)": "KDV (%)",
   "VKN / TCKN": "VKN / TCKN",
+  "{no} numaralı alış faturası": "Purchase invoice {no}",
+  "{what}: kalan {amount} bugün ödenecek (fatura toplamı {total}).": "{what}: remaining {amount} due today (invoice total {total}).",
+  "{what}: kalan {amount} {date} tarihinde ödenecek (fatura toplamı {total}).": "{what}: remaining {amount} due on {date} (invoice total {total}).",
+  "Toplu fatura okuma bitti: {ad}": "Batch invoice reading finished: {ad}",
+  "{okunan} belge okundu.": "Documents read: {okunan}.",
+  "{okunan} belge okundu, {okunamayan} belge okunamadı.": "Documents read: {okunan}, could not be read: {okunamayan}.",
 };
 
 export default sozluk;

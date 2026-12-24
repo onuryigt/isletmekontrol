@@ -7,6 +7,7 @@ import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import type { Tx } from '../db/prisma.service';
 import { unfinishedDays } from '../pos/drawer/days';
+import { assertNotMandatory } from './franchise-rules';
 import { MODULE_KEYS, MODULES, type ModuleKey } from './modules';
 import { loadModuleState } from './module-state';
 
@@ -58,6 +59,9 @@ export async function branchPolicy(tx:Tx,access:Access,id:string,body?:SetBranch
   const conflict=()=>new ConflictException('Ayarlar değişti. Şubeyi yenileyip tekrar deneyin.');
   if(body.revision!==before.revision)throw conflict();
   const next=MODULE_KEYS.filter(k=>body.blocked.includes(k));
+  // Kuraldan önce kapatılmış modül şubenin öteki ayarlarını kilitlemez; yalnız yeni kapananlara bakılır.
+  const closed=expandBlocked(before.modules.filter(m=>m.blocked).map(m=>m.key));
+  await assertNotMandatory(tx,accountId,[id],expandBlocked(next).filter(k=>!closed.includes(k)));
   if(expandBlocked(next).includes('POS')&&before.modules.some(m=>m.key==='POS'&&m.enabled)){
     const where={accountId,branchId:id};
     const open=await tx.posTicket.findFirst({where:{...where,status:'OPEN'},select:{id:true}});

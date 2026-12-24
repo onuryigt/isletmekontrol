@@ -105,6 +105,12 @@ export class StatementQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+export class PartyProductsQueryDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
 // --- Etiketler ve KDV grupları ---
 
 export class LedgerBusinessQueryDto {
@@ -239,6 +245,8 @@ export class SummaryQueryDto {
 /** u-muhasebe A8: onaylayan, son alış fiyatından sapan kalemleri gördüğünü bildirir. */
 export class ApproveInvoiceDto {
   @IsOptional() @IsBoolean() acknowledgePriceDeviation?: boolean;
+  /** `false`: anlaşma fiyatından pahalı kalem varsa onaylama, 409 `AGREEMENT_PRICE_EXCEEDED` dön. Yoksa sorulmaz. */
+  @IsOptional() @IsBoolean() confirmAgreementPrice?: boolean;
 }
 
 export class ReasonDto {

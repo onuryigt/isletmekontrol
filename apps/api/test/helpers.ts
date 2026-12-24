@@ -12,13 +12,17 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
 /**
  * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
  * nesneye gider (ör. `MemoryMailSender`). `connections` veritabanı bağlantı
- * sayısıdır: verilmezse makinenin çekirdek sayısından çıkar, CI'da 5'e iner.
+ * sayısıdır; verilmezse 12.
  */
 export async function createTestApp(
   opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown; connections?: number } = {},
 ): Promise<INestApplication> {
   const { appUrl } = testEnv();
-  process.env.APP_DATABASE_URL = opts.connections ? `${appUrl}${appUrl.includes('?') ? '&' : '?'}connection_limit=${opts.connections}` : appUrl;
+  // Bağlantı sayısı yazılmazsa makinenin çekirdeğine göre değişir; küçük makinede kilitte bekleyen
+  // istekler bağlantı bulamaz ve yarış testleri yanlış kırmızı verir.
+  const pooled = new URL(appUrl);
+  pooled.searchParams.set('connection_limit', String(opts.connections ?? 12));
+  process.env.APP_DATABASE_URL = pooled.toString();
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
   // Özlük dosyasındaki hassas alanların şifreleme anahtarı (39. aşama): testlere özel.
   process.env.PERSONNEL_DATA_KEY ??= 'test-personnel-data-key-0123456789abcdef';
@@ -221,10 +225,10 @@ export function as(app: INestApplication, token: string, accountId?: string) {
 }
 
 /**
- * Gizli tutar aranacak metin. Bütünü saat ya da kayıt kimliği olan değerler çıkarılır:
- * "19:44:29.174Z" içindeki 29.17 bir maliyet değildir. Geri kalan her alan aranır.
+ * Gizli tutar aranacak metin. Bütünü saat olan değerler ve kayıt kimlikleri çıkarılır:
+ * "19:44:29.174Z" içindeki 29.17 bir maliyet, "721990ec-…" içindeki 1990 bir doğum yılı değildir. Geri kalan her alan aranır.
  */
 export const secretScan = (body: unknown) =>
-  JSON.stringify(body)
+  (typeof body === 'string' ? body : JSON.stringify(body))
     .replace(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)"/g, '"<saat>"')
-    .replace(/"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"/gi, '"<kimlik>"');
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<kimlik>');

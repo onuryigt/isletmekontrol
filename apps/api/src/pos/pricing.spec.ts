@@ -81,3 +81,19 @@ describe('POS-4 fiyatlama', () => {
     expect(percentOf(5, 0)).toBe(100);
   });
 });
+
+describe('teslimat ücreti satırı', () => {
+  const food = { id: 'a', parentLineId: null, unitPrice: 10_000, quantity: 1, taxRateBp: 1000 };
+  const fee = { id: 'f', parentLineId: null, unitPrice: 3_000, quantity: 1, taxRateBp: 2000, kind: 'FEE' };
+  it('indirim, adisyon promosyonu ve servis ücreti yalnız ürünlere uygulanır; ücret ve KDV\'si değişmez', () => {
+    const p = priceTicket([food, fee], { discountType: 'PERCENT', discountValue: 1000, promoAmount: 1_000, serviceChargeType: 'PERCENT', serviceChargeValue: 1000 });
+    expect(p.lines.get('f')).toMatchObject({ net: 3_000, tax: 500, promo: 0, ticketDiscount: 0 });
+    expect(p.lines.get('a')!.net).toBe(8_100);
+    expect(p.serviceCharge).toBe(810);
+    expect(p.total).toBe(8_100 + 3_000 + 810);
+  });
+  it('indirim ürün tutarını aşsa da ücrete taşmaz', () => {
+    const p = priceTicket([food, fee], { discountType: 'AMOUNT', discountValue: 50_000 });
+    expect(p.total).toBe(3_000);
+  });
+});

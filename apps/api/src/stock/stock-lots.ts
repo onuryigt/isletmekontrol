@@ -15,6 +15,7 @@
  *  - Transfer girişi, kaynak depoda bu transferle düşülen partileri hedef depoda
  *    aynı parti numarası ve son kullanma tarihiyle açar (oransal; birim farkı
  *    olan işletmeler arası transfer de doğru dağılır).
+ *  - Transfer satırında parti elle seçildiyse yalnız o parti taşınır (`lotShares`).
  *  - Kalan çıkış "ilk biten ilk çıkar" kuralıyla en yakın son kullanma tarihli
  *    partiden düşer. Geri çağrılmış ve karantinadaki partiler atlanır; yalnız
  *    açıkça o partiyi seçen kayıt (ör. geri çağrılan partinin zayi yazılması)
@@ -35,6 +36,16 @@ import { tmsg } from '../i18n/msg';
 export interface LotInput {
   lotNo: string;
   expiryDate?: Date | null;
+  /** Günü raf ömründen hesaplandı: partinin yazılı günü varsa o geçerlidir. */
+  expiryComputed?: boolean;
+  /** Numara kendiliğinden verildi: günü başka olan mal ayrı partiye girer. */
+  autoNo?: boolean;
+}
+
+/** Transferde satırın payına düşen kaynak partiler. */
+export interface LotShare {
+  lotId: string;
+  quantity: Dec;
 }
 
 export interface LotMovement {
@@ -52,6 +63,8 @@ export interface LotMovement {
   lotId?: string | null;
   /** Transfer girişinde kaynak depodaki ürün (işletmeler arası transferde farklı kart olabilir). */
   lotSourceProductId?: string | null;
+  /** Transferde yalnız bu kaynak partiler: girişte hedefte bunlar açılır, geri alınan miktar bunlara döner. */
+  lotShares?: LotShare[] | null;
 }
 
 export const LOT_NO_MAX = 60;
@@ -64,6 +77,19 @@ export function normalizeLotNo(raw: string): string {
 /** Otomatik parti numarası (giriş belgesinden partisiz gelen satırlar için): G + giriş günü + sıra. */
 export function autoLotNo(day: Date, seq: number): string {
   return `G${day.toISOString().slice(0, 10).replace(/-/g, '')}-${seq}`;
+}
+
+/** Kendiliğinden verilen numara iki depoda ayrı malları gösterebilir. */
+const AUTO_LOT_NO = /^G\d{8}-\d+(-\d+)?$/;
+
+/** Mal gününden raf ömrü kadar sonrası. Raf ömrü yoksa boş. */
+export function shelfLifeExpiry(day: Date, shelfLifeDays: number | null | undefined): Date | null {
+  return shelfLifeDays ? new Date(day.getTime() + shelfLifeDays * 86_400_000) : null;
+}
+
+/** İki gün (UTC gece yarısı) arasındaki gün sayısı. */
+export function daysUntil(expiry: Date, day: Date): number {
+  return Math.round((Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) - Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate())) / 86_400_000);
 }
 
 /** Oransal dağıtım: toplamı tam `total` olan paylar (son pay yuvarlama farkını alır). */
@@ -117,7 +143,8 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
     });
     const opposite = prior
       .map((p) => ({ lotId: p.lotId, net: p._sum.quantity ?? ZERO }))
-      .filter((p) => (m.delta.isPositive() ? p.net.isNegative() : p.net.isPositive()));
+      .filter((p) => (m.delta.isPositive() ? p.net.isNegative() : p.net.isPositive()))
+      .filter((p) => !m.lotShares || m.lotShares.some((s) => s.lotId === p.lotId));
     if (opposite.length) {
       const lots = await tx.stockLot.findMany({ where: { id: { in: opposite.map((o) => o.lotId) } }, select: { id: true, remaining: true, createdAt: true } });
       const lotOf = new Map(lots.map((l) => [l.id, l]));
@@ -144,20 +171,15 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
     // 3. Transfer girişi: kaynak partiler hedef depoda açılır.
     if (m.type === 'TRANSFER_IN' && m.sourceId) {
       const sourceProductId = m.lotSourceProductId ?? m.productId;
-      const sent = await tx.stockLotAllocation.groupBy({
-        by: ['lotId'],
-        where: { sourceType: m.sourceType, sourceId: m.sourceId, productId: sourceProductId, warehouseId: { not: m.warehouse.id } },
-        _sum: { quantity: true },
-      });
-      const out = sent.map((s) => ({ lotId: s.lotId, qty: (s._sum.quantity ?? ZERO).neg() })).filter((s) => s.qty.isPositive());
+      const out = (m.lotShares ?? (await sentLots(tx, m.sourceId, sourceProductId, m.warehouse.id))).map((s) => ({ lotId: s.lotId, qty: s.quantity }));
       if (out.length) {
-        const srcLots = await tx.stockLot.findMany({ where: { id: { in: out.map((o) => o.lotId) } }, select: { id: true, lotNo: true, expiryDate: true } });
+        const srcLots = await tx.stockLot.findMany({ where: { id: { in: out.map((o) => o.lotId) } }, select: { id: true, lotNo: true, expiryDate: true, expiryComputed: true } });
         const srcOf = new Map(srcLots.map((l) => [l.id, l]));
         const shares = splitProportionally(rest, out.map((o) => o.qty));
         for (let i = 0; i < out.length; i++) {
           const src = srcOf.get(out[i].lotId);
           if (!src || shares[i].lte(0)) continue;
-          const lot = await openLot(tx, m, { lotNo: src.lotNo, expiryDate: src.expiryDate }, src.id);
+          const lot = await openLot(tx, m, { lotNo: src.lotNo, expiryDate: src.expiryDate, expiryComputed: src.expiryComputed, autoNo: AUTO_LOT_NO.test(src.lotNo) }, src.id);
           await allocate(lot.id, shares[i], true);
         }
       }
@@ -184,26 +206,62 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
   }
 }
 
-/** Partiyi açar ya da var olanı döner. Aynı parti numarası farklı son kullanma tarihiyle gelirse reddedilir. */
+/** Transferin kaynak depodan düştüğü partiler (geri alınanlar düşülmüş). */
+export async function sentLots(tx: Tx, transferId: string, productId: string, targetWarehouseId: string): Promise<LotShare[]> {
+  const sent = await tx.stockLotAllocation.groupBy({
+    by: ['lotId'],
+    where: { sourceType: 'STOCK_TRANSFER', sourceId: transferId, productId, warehouseId: { not: targetWarehouseId } },
+    _sum: { quantity: true },
+  });
+  return sent.map((s) => ({ lotId: s.lotId, quantity: (s._sum.quantity ?? ZERO).neg() })).filter((s) => s.quantity.gt(0));
+}
+
+/**
+ * Partiyi açar ya da var olanı döner. Aynı parti numarası farklı son kullanma
+ * tarihiyle gelirse reddedilir. Raf ömründen hesaplanan gün yazılı günle
+ * çelişmez: yazılı gün geçerlidir, ikisi de hesaplanmışsa erken olan kalır.
+ */
 async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
-  const lotNo = normalizeLotNo(input.lotNo);
+  const lot = await findOrCreateLot(tx, m, input, parentLotId);
+  if (parentLotId) await followRecall(tx, m.accountId, parentLotId, lot.id);
+  return lot;
+}
+
+/** Geri çağrılmış partiden gelen mal, girdiği partiyi de aynı geri çağırmalara sokar. */
+async function followRecall(tx: Tx, accountId: string, parentLotId: string, lotId: string) {
+  const parent = await tx.stockLot.findUnique({ where: { id: parentLotId }, select: { recallId: true } });
+  if (!parent?.recallId) return;
+  const rows = await tx.stockRecallLot.findMany({ where: { lotId: parentLotId, recall: { status: 'OPEN' } }, select: { recallId: true, produced: true, addedByName: true } });
+  if (rows.length) await tx.stockRecallLot.createMany({ data: rows.map((r) => ({ ...r, accountId, lotId })), skipDuplicates: true });
+  await tx.stockLot.updateMany({ where: { id: lotId, recallId: null }, data: { recallId: parent.recallId } });
+}
+
+async function findOrCreateLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
+  let lotNo = normalizeLotNo(input.lotNo);
   if (!lotNo || lotNo.length > LOT_NO_MAX) throw new BadRequestException(tmsg('Parti numarası 1–{sayi} karakter olmalı.', { sayi: LOT_NO_MAX }));
   const expiry = input.expiryDate ?? null;
-  const existing = await tx.stockLot.findUnique({ where: { warehouseId_productId_lotNo: { warehouseId: m.warehouse.id, productId: m.productId, lotNo } }, select: { id: true, expiryDate: true } });
+  const computed = !!expiry && !!input.expiryComputed;
+  const find = (no: string) => tx.stockLot.findUnique({ where: { warehouseId_productId_lotNo: { warehouseId: m.warehouse.id, productId: m.productId, lotNo: no } }, select: { id: true, expiryDate: true, expiryComputed: true } });
+  const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+  let existing = await find(lotNo);
+  if (input.autoNo && expiry) {
+    const base = lotNo;
+    for (let n = 2; existing?.expiryDate && dayOf(existing.expiryDate) !== dayOf(expiry); n++) existing = await find((lotNo = `${base}-${n}`));
+  }
   if (existing) {
-    const a = existing.expiryDate?.toISOString().slice(0, 10) ?? null;
-    const b = expiry?.toISOString().slice(0, 10) ?? null;
+    const a = dayOf(existing.expiryDate);
+    const b = dayOf(expiry);
+    if (a && b && a !== b && (computed || existing.expiryComputed)) {
+      if (existing.expiryComputed && (!computed || b < a)) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry, expiryComputed: computed } });
+      return existing;
+    }
     if (a && b && a !== b) throw new BadRequestException(tmsg('{lotNo} partisi bu depoda {a} son kullanma tarihiyle kayıtlı; farklı tarihle eklenemez.', { lotNo, a }));
-    if (!a && b) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry } });
+    if (!a && b) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry, expiryComputed: computed } });
+    else if (b && existing.expiryComputed && !computed) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryComputed: false } });
     return existing;
   }
   // Süren geri çağırma varsa yeni gelen kopya da kullanımdan çekilir.
   const recall = await tx.stockRecall.findFirst({ where: { businessId: m.warehouse.businessId, productId: m.productId, lotNo, status: 'OPEN' }, select: { id: true } });
-  let recallId = recall?.id ?? null;
-  if (!recallId && parentLotId) {
-    const parent = await tx.stockLot.findUnique({ where: { id: parentLotId }, select: { recallId: true } });
-    recallId = parent?.recallId ?? null;
-  }
   return tx.stockLot.create({
     data: {
       accountId: m.accountId,
@@ -213,10 +271,11 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
       productId: m.productId,
       lotNo,
       expiryDate: expiry,
+      expiryComputed: computed,
       parentLotId,
       sourceType: m.sourceType,
       sourceId: m.sourceId ?? null,
-      recallId,
+      recallId: recall?.id ?? null,
     },
     select: { id: true, expiryDate: true },
   });
@@ -226,7 +285,7 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
 export type ExpiryState = 'EXPIRED' | 'SOON' | 'OK' | 'NONE';
 export function expiryState(expiry: Date | null, today: Date, soonDays: number): ExpiryState {
   if (!expiry) return 'NONE';
-  const days = Math.round((Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) - Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) / 86_400_000);
+  const days = daysUntil(expiry, today);
   if (days < 0) return 'EXPIRED';
   if (days <= soonDays) return 'SOON';
   return 'OK';

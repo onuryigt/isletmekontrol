@@ -283,6 +283,9 @@ export interface ManualRevenueDay {
 export type ClosingStatus = 'NOT_ENTERED' | 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REOPENED';
 export type ClosingVerdict = 'OK' | 'SHIFTED' | 'DIFF' | 'NO_SYSTEM';
 
+/** Kasada bırakılandan farklı tutarla açılan kasa; farka girmez. */
+export interface OpeningDifferenceRow { sessionId: string; name: string; openedBy: string; openedAt: string; previousCarryOver: number; opening: number; openingDifference: number }
+
 /** Kapanış günü dışında alınan ya da kapanan adisyonların tahsilatı, kuruş. `total` işaretlidir. */
 export interface CarriedCollections {
   total: number;
@@ -308,6 +311,7 @@ export interface ClosingListRow {
   systemTotal: number | null;
   systemSource: string | null;
   carriedCollections?: CarriedCollections | null;
+  openingDifferences?: OpeningDifferenceRow[] | null;
   totalDiff: number | null;
   undeclaredTotal?: number;
   verdict: ClosingVerdict | null;
@@ -437,6 +441,7 @@ export interface ClosingForm {
   deliveries?: { channel: string; label: string; count: number; total: number; online: number }[];
   /** Kapanış günü dışında alınan ödemeler için işaretli düzeltme, kuruş. */
   carriedCollections?: CarriedCollections | null;
+  openingDifferences?: OpeningDifferenceRow[] | null;
   system: ClosingSystem | null;
   canSaveAsRevenue: boolean;
   revenueFromClosing: boolean;
