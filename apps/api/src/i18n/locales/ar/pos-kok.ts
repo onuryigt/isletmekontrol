@@ -952,6 +952,10 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "لا تُعاد إلا الدفعة المستلمة.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "لم يُعدّ صندوق هذه الدفعة بعد. احذفوا الدفعة بدلاً من إعادتها.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "يُؤخذ المبلغ المعاد من الصندوق المفتوح. ابدؤوا الصندوق أولًا.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "لا يمكن قبول أكثر من {limit} نقدًا في الفاتورة الواحدة. تم استلام {before} نقدًا، ويمكنك استلام {remaining} إضافية كحد أقصى. حصّل الباقي بطريقة أخرى.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "لا يمكن قبول أكثر من {limit} نقدًا من الحساب الواحد في اليوم. تم استلام {before} نقدًا اليوم، ويمكنك استلام {remaining} إضافية كحد أقصى. حصّل الباقي بطريقة أخرى.",
+  "Kasada nakit birikti: {şube}": "تراكم النقد في الصندوق: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "تم تجاوز حد النقد المحدد لـ {kasa}. أرسل المال إلى البنك أو المقر الرئيسي وسجّل خروجه من الصندوق.",
 };
 
 export default sozluk;

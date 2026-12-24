@@ -920,6 +920,10 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "Only a payment that was received can be refunded.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "This payment's till has not been counted yet. Delete the payment instead of refunding it.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "Refunded money comes out of the open till. Start the till first.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "A ticket can take at most {limit} in cash. {before} has been taken in cash; you can take at most {remaining} more. Take the rest with another method.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "At most {limit} in cash can be taken from one account per day. {before} has been taken in cash today; you can take at most {remaining} more. Take the rest with another method.",
+  "Kasada nakit birikti: {şube}": "Too much cash in the till: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "The cash limit you set for {kasa} has been exceeded. Send the money to the bank or head office and record it as cash out.",
 };
 
 export default sozluk;

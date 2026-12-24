@@ -27,12 +27,13 @@ import type { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, R
 import { FiscalEnd, FiscalZ, zLabel, zNumber } from './fiscal';
 import { paymentBreakdown } from './breakdown';
 import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseReused, type RepeatKey } from './repeat';
-import { checks, courierOutside, mismatches, offlineChecks, period, type Period, pulse, report, sales } from './report';
+import { checks, mismatches, offlineChecks, period, type Period, pulse, report, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, money, reason, refuse, sameSession, sum, tillRequired } from './rules';
 import { coverAtClose, dayExpired, tillState } from './session-day';
+import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCashView } from './till-cash';
 import { MAIN_TILL, openMinutes, overdueTill } from './tills';
-import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, openSessionMoney, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
+import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
 import { isDayClosed, unfinishedDays } from './days';
 import { dayTotals, json, saveClosing, type DayTotals, type SessionCount } from './finance';
 import { currencyCode, moneyUnit } from '../../sales/currency';
@@ -52,28 +53,8 @@ const active = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ whe
 /** Bildirim işareti sunucunun iç kaydıdır, yanıta girmez. */
 const sessionView = <T extends { openWarnedAt: Date | null }>({ openWarnedAt: _, ...session }: T) => session;
 
-type TenderRows = { payments: Parameters<typeof expected>[3]; refunds: Parameters<typeof expected>[4]; collections: Parameters<typeof expected>[5] };
 type System = ReturnType<typeof expected>;
 const NOTHING: MoneyRows = { payments: [], refunds: [], collections: [] };
-/**
- * Kasada olması gereken para. Gün sonu, kasa kapanışı ve ara sayım aynı hesabı
- * kullanır. `day`: günün tek sayımıdır, günün bütün kasa giderleri bu kasadan düşer.
- * `open`: ara sayım, henüz kasası yazılmamış gideri de düşer. `counted`: giderler az önce
- * bağlandı; o arada panelden girilen gider bu sayıma değil gün sonuna kalır.
- */
-async function systemTotals(tx: Tx, s: PosDrawerSession, { payments, refunds, collections }: TenderRows, spent: 'day' | 'open' | 'counted') {
-  const of = { day: {}, open: { OR: [{ drawerSessionId: s.id }, { drawerSessionId: null }] }, counted: { drawerSessionId: s.id } }[spent];
-  const expenses = await tx.expense.aggregate({ where: { branchId: s.branchId, businessDate: s.businessDate, paymentMethod: 'CASH_REGISTER', deletedAt: null,
-    ...of }, _sum: { amount: true } });
-  const moves = await tx.posCashMovement.findMany({ where: { branchId: s.branchId, sessionId: s.id } });
-  return expected(s.opening, moves, expenses._sum.amount ?? 0, payments, refunds, collections);
-}
-/** Günün tek açılışı mı: öyleyse bugünkü gün hesabı değişmeden kullanılır. */
-async function onlySession(tx: Tx, s: PosDrawerSession) {
-  const where = { accountId: s.accountId, branchId: s.branchId, businessDate: s.businessDate };
-  return !await tx.posDrawerSession.count({ where: { ...where, id: { not: s.id } } }) && !await tx.posDrawerDay.count({ where });
-}
-
 /** Sayılmış açılışın saklanan ayrıntısı. */
 type Snapshot = { system: System; dayCloseId?: string; fiscalZ?: unknown; lateRefunds?: Late } & SessionCount;
 type DayEndInput = { summary: Awaited<ReturnType<typeof report>>; offline: Awaited<ReturnType<typeof offlineChecks>>; print?: boolean };
@@ -191,6 +172,11 @@ export class DrawerService {
     if (till.expired) refuse(tillRequired(till.businessDate));
   }
 
+  /** Kasadan para çıktı: sınırın altına inen kasanın uyarısı aynı işlemde kapanır. */
+  private async cashLeft(tx: Tx, ctx: StaffCtx, session: PosDrawerSession) {
+    await clearTillCash(tx, await coveredBranch(tx, ctx.access, ctx.branchId, ['POS_TAKE_PAYMENT']), session, new Date());
+  }
+
   status(ctx: StaffCtx) {
     return this.db.run(ctx, async tx => {
       const site = await coveredBranch(tx, ctx.access, ctx.branchId, ['POS_TAKE_PAYMENT']);
@@ -198,7 +184,7 @@ export class DrawerService {
       const p = await period(tx, site, now);
       const s = await active(tx, ctx.branchId);
       const till = s && tillState(p.site, s, now);
-      return till ? { open: !till.expired, ...till, overdue: overdueTill(s, businessToday(p.site, now)) } : { open: false, overdue: false };
+      return till ? { open: !till.expired, ...till, overdue: overdueTill(s, businessToday(p.site, now)), ...tillCashView(await tillCash(tx, site, s, now), permission(ctx, 'POS_REPORTS_VIEW')) } : { open: false, overdue: false };
     });
   }
 
@@ -256,7 +242,8 @@ export class DrawerService {
         canCloseTill: !!session && payer && holdsTill(ctx, session.cashierId), canFinalizeDay: payer,
         unfinishedDays: unfinished, carryOpenTicketDays: unfinished.filter(d => dayExpired(p.site, d, now)),
         tillControl: { pending: control.pending, pendingVoid: control.pendingVoid, couriers: control.couriers, offline: { queues: offline.queues },
-          lateOffline: { count: late.length, cash: sum(late, y => y.kind === 'CASH' ? y.amount : 0) } } };
+          lateOffline: { count: late.length, cash: sum(late, y => y.kind === 'CASH' ? y.amount : 0) } },
+        ...(session ? tillCashView(await tillCash(tx, site, session, now), canReport) : {}) };
     });
   }
 
@@ -335,6 +322,7 @@ export class DrawerService {
         if (!body.amount) throw new BadRequestException('Pozitif tutar girin.');
         await this.accepting(tx, ctx, session);
         await log(tx, ctx, session, body.kind, body.amount, why, undefined, undefined, key);
+        await this.cashLeft(tx, ctx, session);
       }
       return { ok: true };
     }));
@@ -368,10 +356,7 @@ export class DrawerService {
       const { cash, denominations } = countedCash(body);
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT', 'POS_APPROVE']);
       const p = await period(tx, site, new Date(), dayOf(session.businessDate));
-      const whole = await onlySession(tx, session);
-      const system = await systemTotals(tx, session, whole ? await dayMoney(tx, p) : await openSessionMoney(tx, p, session.id), whole ? 'day' : 'open');
-      const outside = await courierOutside(tx, p);
-      const inTill = money(system.cash - outside);
+      const { cash: inTill, outside } = await cashInTill(tx, p, session);
       const row = await tx.posCashMovement.create({ data: { ...scope(ctx), id: body.clientRequestId, memberId: membershipId, actor: ctx.staffName, sessionId: session.id,
         kind: 'COUNT', amount: cash, reason: body.note?.trim() || null, reference: body.clientRequestId,
         detail: json({ expected: inTill, diff: money(cash - inTill), courierOutside: outside, denominations }) } });
@@ -412,6 +397,7 @@ export class DrawerService {
         await this.accepting(tx, ctx, session);
         const row = await tx.expense.create({ data: { ...scopeDay, ...data, source: 'POS', paymentMethod: 'CASH_REGISTER', createdByName: staffName, createdById: membershipId, drawerSessionId: session.id } });
         await log(tx, ctx, session, action, row.amount, row.description!, row.id, undefined, key);
+        await this.cashLeft(tx, ctx, session);
         return { id: row.id };
       }
       if (!approver && !permission(ctx, 'POS_APPROVE')) throw new ForbiddenException('Gider değişikliği için yönetici onayı gerekli.');
@@ -426,6 +412,7 @@ export class DrawerService {
       await tx.expense.update({ where: { id: old.id }, data: body.remove ? { deletedAt: new Date(), deletedByName: staffName, deletedById: membershipId }
         : { ...data, updatedByName: staffName, updatedById: membershipId } });
       await log(tx, ctx, session, action, approval.amount, why, old.id, { before: old.amount, approval: approval.id }, key);
+      await this.cashLeft(tx, ctx, session);
       return { id: old.id };
     }));
   }

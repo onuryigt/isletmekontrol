@@ -49,6 +49,7 @@ import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, distributeRefund, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+import { cashOf, takeCash, type CashOver } from './cash-limit';
 import { movesToOpenDay } from './drawer/session-day';
 import { dayClosed, refuse, tillRequired } from './drawer/rules';
 import { clientTime, offlineCloseAt } from './offline-time';
@@ -286,6 +287,8 @@ export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRol
       terminalId: ctx.terminalId || null,
     },
   });
+  // Kurye parayı kapıda aldı: teslim reddedilmez, sınırı aşan nakit işaretlenir.
+  if (channel === 'CASH') await ticketCash(env, payment.id, [], amount, 'COURIER');
   // Teslim, paket panosunda açıkça verilen kapatma komutudur.
   const done = await finishTotals({ ...env, settings: { ...env.settings, autoCloseOnPaid: true } }, amount);
   if (!done.closed) throw conflict('TICKET_UNBALANCED', tmsg('Paket tahsilatı tamamlanamadı.'));
@@ -339,6 +342,12 @@ export async function applyChargeResult(tx: Tx, p: PaymentRow, r: TerminalResult
 }
 
 // ---- PAY ----
+
+/** Adisyonun nakit sınırı: adisyonda duran bütün nakit toplanır, bahşiş sayılmaz. */
+function ticketCash({ tx, ctx, t }: Pick<PayEnv, 'tx' | 'ctx' | 't'>, recordId: string, payments: PaymentRow[], amount: number, taken?: 'OFFLINE' | 'COURIER'): Promise<CashOver | null> {
+  const { accountId, businessId, branchId, staffName } = ctx;
+  return takeCash(tx, { accountId, businessId, branchId, staffName, source: 'TICKET', recordId, ownerId: t.id, before: cashOf(payments, recordId), amount, taken });
+}
 
 async function pay(env: PayEnv) {
   const { tx, ctx, t, dto, now, settings } = env;
@@ -482,6 +491,7 @@ async function pay(env: PayEnv) {
   if ((dto.externalCardConfirmed || matchLater || (integrated && dto.amount !== undefined)) && dto.amount !== amount)
     throw conflict('POS_CARD_AMOUNT_CHANGED', tmsg('Adisyon tutarı değişti. Kartı yeniden çekmeden önce cihaz kaydını kontrol edin.'));
   const paymentId = randomUUID();
+  const cashLimit = method.kind === 'CASH' ? await ticketCash(env, paymentId, live, amount, fromQueue ? 'OFFLINE' : undefined) : null;
   const clientAt = clientTime(dto.clientAt, now.getTime());
   const topById = new Map(env.top.map((l) => [l.id, l]));
   let allocation: AllocationRow[] = [];
@@ -596,6 +606,7 @@ async function pay(env: PayEnv) {
     ...(done.closed ? { closed: true } : {}),
     ...(fromQueue ? { offline: true } : {}),
     ...(matchLater ? { matchLater: true } : {}),
+    ...(cashLimit ? { cashLimit } : {}),
     ...(kind?.payload ?? {}),
   };
 }
@@ -713,12 +724,13 @@ async function paymentEdit(env: PayEnv) {
   const to = { kind: method.kind, name: method.name, paymentMethodId: method.id };
   const edits = [...((p.edits as unknown[] | null) ?? []), { at: now.toISOString(), byName: ctx.staffName, from, to, ...(r.reason ? { reason: r.reason } : {}) }];
   const cash = method.kind === 'CASH';
+  const cashLimit = cash ? await ticketCash(env, p.id, livePayments(env.t), p.amount) : null;
   await tx.posTicketPayment.update({
     where: { id: p.id },
     data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0 }) },
   });
   await finishTotals(env, priceOf(env.t).total);
-  return { paymentId: p.id, amount: p.amount, from, to, ...(r.reason ? { reason: r.reason } : {}) };
+  return { paymentId: p.id, amount: p.amount, from, to, ...(r.reason ? { reason: r.reason } : {}), ...(cashLimit ? { cashLimit } : {}) };
 }
 
 // ---- PAYMENT_RETURN ----

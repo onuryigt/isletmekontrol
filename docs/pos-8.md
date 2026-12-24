@@ -267,6 +267,23 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
 - Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları ve birden çok kasa sonraki dilimlerdedir.
 
+## Nakit sınırı
+
+İki ayrı sınır vardır, ikisi de işletme ya da şube için belirlenir ve başlangıçta kapalıdır. Kayıt yoksa hiçbir yanıt ve davranış değişmez. Ekran sözleşmesi: `docs/sozlesme/nakit-siniri.md`. Göç: `20270301200000_nakit_siniri`.
+
+**Tek işlem sınırı** (`src/pos/cash-limit.ts`): kapalı, uyar ya da engelle.
+
+- Adisyonda duran bütün nakit toplanır; ödemeyi bölmek sınırdan kaçırmaz. Sınıra eşit tutar geçer. Bahşiş, silinen ve geri verilen ödeme sayılmaz.
+- Aynı kural nakit alan her yoldadır: satış ekranı, panel ödemesi, ödeme yönteminin nakde çevrilmesi ve cari tahsilat. Cari tahsilatta carinin o iş günündeki nakit tahsilatları toplanır.
+- Bağlantı yokken ya da kuryenin kapıda aldığı para "engelle" seçiliyken de reddedilmez; `pos_cash_limit_breaches` tablosunda işaretlenir.
+- Denetim adisyon ya da cari satırı kilitliyken yapılır: iki kasa sınırı birlikte aşamaz.
+
+**Kasa sınırı** (`src/pos/drawer/till-cash.ts`): çekmecede olması gereken para, ara sayımın gösterdiği tutardır (kuryedeki nakit düşülür).
+
+- Sınır aşılınca kasada, panelde ve ana sayfada uyarı görünür. Zamanlayıcı (açık kasa uyarısıyla aynı, `POS_TILL_WARN_INTERVAL_MINUTES`) şubenin `POS_MANAGE` yetkililerine bir bildirim yollar.
+- `pos_till_cash_alerts` satırı sınırın aşıldığı dönemdir. Para çıkışı ya da gider parayı sınıra indirince satır aynı işlemde kapanır; sınır yeniden aşılırsa yeni satır açılır ve yeni bildirim gider.
+- Kasiyer yalnız uyarıyı görür. Tutarlar `POS_REPORTS_VIEW` ister, bildirimde tutar yazmaz.
+
 ## Aynı isteğin tekrarı
 
 `POST /pos/drawers/:id/open`, `POST /pos/drawers/:id/movements` ve `POST /pos/drawers/:id/expenses` isteğe bağlı `clientRequestId` (UUID) alır. Yanıtı kaybolan istek aynı kimlikle yeniden gönderilir; para ikinci kez yazılmaz. Göç yoktur.

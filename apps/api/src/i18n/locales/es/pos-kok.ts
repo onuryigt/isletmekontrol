@@ -948,6 +948,10 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "Solo se puede reembolsar un pago recibido.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "La caja de este pago aún no se ha contado. Elimine el pago en lugar de reembolsarlo.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "El dinero reembolsado sale de la caja abierta. Abra primero la caja.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Una cuenta admite como máximo {limit} en efectivo. Ya se han cobrado {before} en efectivo; puede cobrar como máximo {remaining} más. Cobre el resto con otro método.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Se puede cobrar como máximo {limit} en efectivo por cuenta de cliente y día. Hoy se han cobrado {before} en efectivo; puede cobrar como máximo {remaining} más. Cobre el resto con otro método.",
+  "Kasada nakit birikti: {şube}": "Demasiado efectivo en la caja: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "Se ha superado el límite de efectivo fijado para {kasa}. Envíe el dinero al banco o a la central y registre la salida de caja.",
 };
 
 export default sozluk;

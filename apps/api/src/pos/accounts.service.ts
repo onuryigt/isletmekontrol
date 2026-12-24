@@ -6,6 +6,7 @@
  * rota korumasızdı); ödeme ekranında cari seçmek POS_TAKE_PAYMENT yeter.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 import { tmsg } from '../i18n/msg';
@@ -14,6 +15,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, ENTRY_KIND_LABEL } from './accounts';
 import { collectionResult, discountNote, findCollection, openTill, refuseReusedCollection, sameTill } from './collection-repeat';
+import { takeCash } from './cash-limit';
 import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
@@ -268,9 +270,11 @@ export class PosAccountsService {
       }
       const now = new Date();
       const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
+      const entryId = dto.clientRequestId ?? randomUUID();
+      const cashLimit = dto.method === 'CASH' ? await this.collectedCash(tx, ctx, p.id, entryId, net, new Date(`${day}T00:00:00.000Z`)) : null;
       const e = await tx.posAccountEntry.create({
         data: {
-          id: dto.clientRequestId ?? undefined,
+          id: entryId,
           accountId: ctx.accountId,
           businessId: ctx.businessId,
           partyId: p.id,
@@ -295,8 +299,14 @@ export class PosAccountsService {
       }
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollection: true, name: p.name, amount: net, discount, method: dto.method, terminalId: ctx.terminalId } });
       const [view] = await this.views(tx, [p]);
-      return { account: view, discount, net, entry: entryRows([e], new Map(), view.balance - dto.amount)[0] };
+      return { account: view, discount, net, entry: entryRows([e], new Map(), view.balance - dto.amount)[0], ...(cashLimit ? { cashLimit } : {}) };
     }));
+  }
+
+  /** Nakit sınırı: carinin o iş gününde verdiği bütün nakit toplanır; cari satırı kilitliyken çağrılır. */
+  private async collectedCash(tx: Tx, { accountId, businessId, branchId, staffName }: StaffCtx, partyId: string, recordId: string, amount: number, businessDate: Date) {
+    const taken = await tx.posAccountEntry.aggregate({ where: { partyId, kind: 'COLLECTION', method: 'CASH', businessDate, reversedAt: null }, _sum: { amount: true } });
+    return takeCash(tx, { accountId, businessId, branchId, staffName, source: 'COLLECTION', recordId, ownerId: partyId, before: taken._sum.amount ?? 0, amount });
   }
 
   /** Yanıtı kaybolan tahsilatın sonucu; hiçbir şey yazmaz. */
