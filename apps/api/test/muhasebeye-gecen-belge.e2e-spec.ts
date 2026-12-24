@@ -136,6 +136,8 @@ describe('muhasebeye geçen belge', () => {
     await db.query(`INSERT INTO ledger_invoice_exports (id, account_id, business_id, invoice_id, batch_id, layout, fingerprint, approved_at, exported_at, exported_by_name)
       SELECT gen_random_uuid(), account_id, business_id, id, gen_random_uuid(), 'GENEL', 'x', CASE WHEN substring(document_no from 2)::int > $2 THEN decided_at ELSE '2026-05-01' END, now(), 'Test'
       FROM ledger_invoices WHERE account_id = $1 AND document_no <> 'B0'`, [big.accountId, N]);
+    // Topluca yazılan tablonun istatistiği tazelenir: otomatik tazeleme yüklü makinede sorgudan sonraya kalabilir.
+    await db.query('ANALYZE ledger_invoices, ledger_invoice_exports');
     const read = async (q: object) => (await api(big, big).get('/finance/invoices').query(q).expect(200)).body;
     const nos = (body: any) => body.items.map((i: any) => i.documentNo);
 
