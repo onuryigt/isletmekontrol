@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { BonusService } from '../bonus/bonus.service';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
@@ -445,7 +446,7 @@ export class TasksService {
         },
         include: TASK_INCLUDE,
       });
-      if (approvalChanged) await audit(tx, access, { action: 'task.approval_changed', entityType: 'TASK', entityId: id, meta: { title: updated.title, required: updated.approvalRequired } });
+      if (approvalChanged) await audit(tx, access, { action: 'task.approval_changed', entityType: 'TASK', entityId: id, meta: { title: updated.title, required: updated.approvalRequired, ...changed({ approvalRequired: task.approvalRequired }, { approvalRequired: updated.approvalRequired }) } });
       const becameUrgent = updated.urgent && !task.urgent && updated.status === 'OPEN';
       const reassigned = !!updated.assigneeId && updated.assigneeId !== task.assigneeId;
       if (becameUrgent || reassigned) {

@@ -3,6 +3,7 @@ import type { InspectionAppeal, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows, rowsOf } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { t } from '../i18n/dictionary';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -109,7 +110,8 @@ export class InspectionAppealsService {
         where: { id: appealId },
         data: { status, decidedById: access.userId, decidedByName: await this.inspections.myName(tx, access), decisionNote: dto.note, decidedAt: now, ...outcome, changes: changes as unknown as Prisma.InputJsonValue },
       });
-      await audit(tx, access, { action: 'inspection.appeal_decided', entityType: 'Inspection', entityId: id, meta: { appealId, accepted: dto.accept, note: dto.note, ...outcome, changes: changes.length } });
+      const scored = changeRows(rowsOf({}, { scorePct: outcome.scoreBefore, passed: outcome.passedBefore }, { scorePct: outcome.scoreAfter, passed: outcome.passedAfter }));
+      await audit(tx, access, { action: 'inspection.appeal_decided', entityType: 'Inspection', entityId: id, meta: { appealId, accepted: dto.accept, note: dto.note, ...outcome, changes: changes.length, ...scored } });
       const appellant = await tx.membership.findFirst({ where: { userId: appeal.createdById }, select: { id: true } });
       const pct = (n: number | null) => (n === null ? '-' : `%${String(n).replace('.', ',')}`);
       await this.notifications.notifyLocalized(tx, access.accountId, {

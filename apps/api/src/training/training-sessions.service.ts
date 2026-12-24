@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows, rowsOf } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
@@ -520,7 +521,7 @@ export class TrainingSessionService {
   }
 
   private auditScore(tx: Tx, access: Access, s: SessionRow, row: AttendeeRow, score: number | null) {
-    return audit(tx, access, { action: 'training.session_scored', entityType: 'TRAINING_SESSION', entityId: s.id, meta: { title: s.title, member: row.personName, score, previousScore: row.score } });
+    return audit(tx, access, { action: 'training.session_scored', entityType: 'TRAINING_SESSION', entityId: s.id, meta: { title: s.title, member: row.personName, score, previousScore: row.score, ...changeRows(rowsOf({ item: row.personName }, { score: row.score }, { score })) } });
   }
 
   /** Katılanın puanını yazar, düzeltir ya da siler. Belgesi verildiyse belgedeki puan da değişir. */
