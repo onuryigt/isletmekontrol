@@ -249,7 +249,7 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
     const parent = await tx.stockLot.findUnique({ where: { id: parentLotId }, select: { recallId: true } });
     recallId = parent?.recallId ?? null;
   }
-  return tx.stockLot.create({
+  const opened = await tx.stockLot.create({
     data: {
       accountId: m.accountId,
       businessId: m.warehouse.businessId,
@@ -266,6 +266,12 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
     },
     select: { id: true, expiryDate: true },
   });
+  // Üretimle geri çağırmaya giren partinin kopyası da o geri çağırmaların partisidir.
+  if (parentLotId && recallId) {
+    const rows = await tx.stockRecallLot.findMany({ where: { lotId: parentLotId, recall: { status: 'OPEN' } }, select: { recallId: true, produced: true, addedByName: true } });
+    if (rows.length) await tx.stockRecallLot.createMany({ data: rows.map((r) => ({ ...r, accountId: m.accountId, lotId: opened.id })), skipDuplicates: true });
+  }
+  return opened;
 }
 
 /** Son kullanma durumu: gün farkına göre. */

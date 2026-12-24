@@ -24,7 +24,8 @@ import { StockLedger } from './stock-ledger';
 import { lockProducts } from './stock-locks';
 import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
 import { daysUntil, estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
-import { CloseRecallDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto } from './stock-lots.dto';
+import { AddRecallLotsDto, CloseRecallDto, CreateRecallTaskDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto, UpdateRecallDto, UpdateRecallTaskDto } from './stock-lots.dto';
+import { recallChain, withCopies } from './stock-recall-chain';
 import { cleanFileName, detectRecallDoc, MAX_RECALL_DOC_BYTES, MAX_RECALL_DOCS, StockRecallDocsStorage } from './stock-recall-docs-storage';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
@@ -40,7 +41,8 @@ type BranchRef = { id: string; businessId: string };
 const COUNTERS = ['STOCK_COUNT', 'STOCK_MANAGE'] as const;
 
 export const RECALL_SOURCES = { SUPPLIER: 'Tedarikçi bildirimi', INTERNAL: 'İç kalite kontrol', OFFICIAL: 'Resmî talep' } as const;
-export const RECALL_DISPOSITIONS = { WASTED: 'Kalan miktar zayi yazıldı', RETURNED: 'Kalan miktar tedarikçiye iade edildi', RELEASED: 'Sorun yok, parti kullanıma açıldı' } as const;
+export const RECALL_DISPOSITIONS = { WASTED: 'Kalan miktar zayi yazıldı', RETURNED: 'Kalan miktar tedarikçiye iade edildi', RELEASED: 'Sorun yok, parti kullanıma açıldı', SPLIT: 'Kalan miktar imha ve iade arasında bölündü' } as const;
+const MAX_RECALL_TASKS = 50;
 const LIST_LIMIT = 500;
 const DEFAULT_SOON_DAYS = 7;
 
@@ -263,16 +265,22 @@ export class StockLotsService {
         orderBy: { openedAt: 'desc' },
         take: LIST_LIMIT,
       });
-      const lots = rows.length ? await tx.stockLot.groupBy({ by: ['recallId'], where: { recallId: { in: rows.map((r) => r.id) } }, _sum: { remaining: true }, _count: { _all: true } }) : [];
-      const lotOf = new Map(lots.map((l) => [l.recallId, l]));
+      const recallIds = rows.map((r) => r.id);
+      const lots = await tx.stockLot.findMany({ where: { recallId: { in: recallIds } }, select: { id: true, recallId: true, remaining: true } });
+      const made = new Set((await tx.stockRecallLot.findMany({ where: { recallId: { in: recallIds }, produced: true }, select: { recallId: true, lotId: true } })).map((x) => `${x.recallId}|${x.lotId}`));
+      const todo = new Map((await tx.stockRecallTask.groupBy({ by: ['recallId'], where: { recallId: { in: recallIds }, doneAt: null }, _count: { _all: true } })).map((x) => [x.recallId, x._count._all]));
       const openCount = await tx.stockRecall.count({ where: { OR: [{ businessId: { in: businessIds } }, { id: { in: incoming } }], status: 'OPEN' } });
       return {
         openCount,
+        /** Kapanışta imha ve iade arasında bölme (`SPLIT`) kabul edilir. */
+        acceptsSplit: true,
         canManage: businessIds.some((b) => access.coversBusiness('STOCK_MANAGE', b)),
         items: rows.map((r) => ({
           ...this.recallView(r, access),
-          lotCount: lotOf.get(r.id)?._count._all ?? 0,
-          remaining: num(lotOf.get(r.id)?._sum.remaining ?? null),
+          lotCount: lots.filter((l) => l.recallId === r.id).length,
+          // Üretilen partiler başka üründür: miktarları geri çağrılan ürününkine eklenmez.
+          remaining: lots.some((l) => l.recallId === r.id) ? Number(lots.filter((l) => l.recallId === r.id && !made.has(`${r.id}|${l.id}`)).reduce((s, l) => s.add(l.remaining), ZERO)) : null,
+          openTaskCount: todo.get(r.id) ?? 0,
         })),
       };
     });
@@ -300,6 +308,12 @@ export class StockLotsService {
       closedByName: r.closedByName,
       closedAt: r.closedAt?.toISOString() ?? null,
       closeNote: r.closeNote,
+      photoRequired: r.photoRequired,
+      reportNo: r.reportNo,
+      authorityNotifiedOn: r.authorityNotifiedOn ? iso(r.authorityNotifiedOn) : null,
+      customersNotifiedOn: r.customersNotifiedOn ? iso(r.customersNotifiedOn) : null,
+      /** Bildirim günleri, tutanak ve fotoğraf isteği değiştirilebilir mi. */
+      canEdit: access.coversBusiness('STOCK_MANAGE', r.businessId),
       /** Kapatabilir mi: yönetim izni var ve açan kişi değil (dört göz). */
       canClose: r.status === 'OPEN' && access.coversBusiness('STOCK_MANAGE', r.businessId) && (!r.openedById || r.openedById !== access.userId),
       openedByMe: !!r.openedById && r.openedById === access.userId,
@@ -309,14 +323,19 @@ export class StockLotsService {
   /** Geri çağırmanın kapsadığı partiler: işletmedeki aynı ürün ve parti numarası, ve transferle açılan bütün kopyaları. */
   private async scope(tx: Tx, businessId: string, productId: string, lotNo: string) {
     const roots = await tx.stockLot.findMany({ where: { businessId, productId, lotNo }, select: { id: true } });
-    const ids = new Set(roots.map((r) => r.id));
-    let frontier = [...ids];
-    while (frontier.length) {
-      const next = await tx.stockLot.findMany({ where: { parentLotId: { in: frontier } }, select: { id: true } });
-      frontier = next.map((n) => n.id).filter((id) => !ids.has(id));
-      frontier.forEach((id) => ids.add(id));
-    }
-    return [...ids];
+    return withCopies(tx, roots.map((r) => r.id));
+  }
+
+  /** Üretilen partileri (ve kopyalarını) geri çağırmaya ekler. Başka geri çağırmadaki parti orada kalır, burada da yazılır. */
+  private async attachProduced(tx: Tx, accountId: string, recallId: string, lotIds: string[], name: string) {
+    if (!lotIds.length) return;
+    await tx.stockRecallLot.createMany({ data: lotIds.map((lotId) => ({ accountId, recallId, lotId, produced: true, addedByName: name })), skipDuplicates: true });
+    await tx.stockLot.updateMany({ where: { id: { in: lotIds }, recallId: null }, data: { recallId } });
+  }
+
+  /** Zincirdeki üretilmiş partiler. */
+  private async producedIds(tx: Tx, baseIds: string[]) {
+    return [...(await recallChain(tx, baseIds)).lots.values()].filter((l) => l.produced).map((l) => l.lotId);
   }
 
   open(access: Access, dto: OpenRecallDto) {
@@ -334,7 +353,8 @@ export class StockLotsService {
         throw new BadRequestException(tmsg('{ad} için {lotNo} partisi bulunamadı.', { ad: product.name, lotNo }));
       }
       // Parti satırları ürün kilidi altında değişir: bağlanacak partiler okunmadan önce ürünler kilitlenir.
-      const affected = await tx.stockLot.findMany({ where: { id: { in: await this.scope(tx, dto.businessId, product.id, lotNo) } }, select: { productId: true } });
+      const before = await this.scope(tx, dto.businessId, product.id, lotNo);
+      const affected = await tx.stockLot.findMany({ where: { id: { in: dto.includeProduced ? [...before, ...(await this.producedIds(tx, before))] : before } }, select: { productId: true } });
       await lockProducts(tx, [product.id, ...affected.map((l) => l.productId)]);
       const existing = await tx.stockRecall.findFirst({ where: { businessId: dto.businessId, productId: product.id, lotNo, status: 'OPEN' }, select: { id: true } });
       if (existing) throw new ConflictException({ statusCode: 409, code: 'RECALL_EXISTS', message: tmsg('{lotNo} partisi için süren bir geri çağırma var.', { lotNo }), recallId: existing.id });
@@ -348,12 +368,25 @@ export class StockLotsService {
           source: dto.source,
           reason: dto.reason.trim(),
           responsibleName: dto.responsibleName?.trim() || name,
+          photoRequired: dto.photoRequired ?? false,
           openedById: access.userId,
           openedByName: name,
         },
       });
       const ids = await this.scope(tx, dto.businessId, product.id, lotNo);
+      // Başka geri çağırmaya üretimle girmiş parti, bu geri çağırma kapanınca oraya döner.
+      const taken = await tx.stockLot.findMany({ where: { id: { in: ids }, recallId: { not: null } }, select: { id: true, recallId: true } });
+      for (const other of new Set(taken.map((l) => l.recallId!))) {
+        const o = await tx.stockRecall.findUniqueOrThrow({ where: { id: other }, select: { businessId: true, productId: true, lotNo: true } });
+        const base = new Set(await this.scope(tx, o.businessId, o.productId, o.lotNo));
+        await tx.stockRecallLot.createMany({ data: taken.filter((l) => l.recallId === other).map((l) => ({ accountId: access.accountId, recallId: other, lotId: l.id, produced: !base.has(l.id), addedByName: name })), skipDuplicates: true });
+      }
       await tx.stockLot.updateMany({ where: { id: { in: ids } }, data: { recallId: recall.id } });
+      if (dto.includeProduced) {
+        const produced = await this.producedIds(tx, ids);
+        await this.attachProduced(tx, access.accountId, recall.id, produced, name);
+        ids.push(...produced);
+      }
       await audit(tx, access, { action: 'stock.recall_opened', entityType: 'STOCK_RECALL', entityId: recall.id, meta: { product: product.name, lotNo, source: dto.source, lotCount: ids.length } });
       const blocks = await syncLotBlocks(tx, access.accountId, { branchIds: await this.lotBranchIds(tx, ids) });
       return { out: await this.recallDetailIn(tx, access, recall.id), changed: blocks.changedBranchIds };
@@ -377,7 +410,11 @@ export class StockLotsService {
     if (!r) throw new NotFoundException('Geri çağırma bulunamadı.');
     const branches = await visibleBranches(tx, access, STOCK_READERS, { includeArchived: true });
     const branchOf = new Map(branches.map((b) => [b.id, b]));
-    const ids = r.status === 'OPEN' ? (await tx.stockLot.findMany({ where: { recallId: r.id }, select: { id: true } })).map((l) => l.id) : await this.scope(tx, r.businessId, r.productId, r.lotNo);
+    const rows = await tx.stockRecallLot.findMany({ where: { recallId: r.id } });
+    const rowOf = new Map(rows.map((x) => [x.lotId, x]));
+    const base = await this.scope(tx, r.businessId, r.productId, r.lotNo);
+    const own = r.status === 'OPEN' ? (await tx.stockLot.findMany({ where: { recallId: r.id }, select: { id: true } })).map((l) => l.id) : base;
+    const ids = [...new Set([...own, ...rows.map((x) => x.lotId)])];
     const lots = await tx.stockLot.findMany({ where: { id: { in: ids } }, select: LOT_SELECT, orderBy: { createdAt: 'asc' } });
     // Başlatan işletmeyi görenler ve partisi kendi şubesinde olanlar (gelen geri çağırma) görür.
     if (!branches.some((b) => b.businessId === r.businessId) && !lots.some((l) => branchOf.has(l.branchId))) throw new NotFoundException('Geri çağırma bulunamadı.');
@@ -405,6 +442,11 @@ export class StockLotsService {
       return {
         ...this.view(l, today, DEFAULT_SOON_DAYS, branchOf.get(l.branchId)?.name ?? 'Başka işletme', visible && access.coversBranch('STOCK_VIEW', branchOf.get(l.branchId)!)),
         visible,
+        /** Geri çağrılan malzemeden üretildi. */
+        produced: rowOf.get(l.id)?.produced ?? false,
+        /** Kapanışta imha ve iade edilen miktar (partinin stok birimi). */
+        wastedQuantity: visible ? num(rowOf.get(l.id)?.wastedQuantity ?? null) : null,
+        returnedQuantity: visible ? num(rowOf.get(l.id)?.returnedQuantity ?? null) : null,
         usedAfterRecall: Number(afterOf.get(l.id) ?? ZERO),
         ...(visible ? {} : { warehouse: { id: l.warehouse.id, name: '—' } }),
         countStatus,
@@ -431,12 +473,25 @@ export class StockLotsService {
     const documents = await tx.stockRecallDocument.findMany({ where: { recallId: r.id }, orderBy: { createdAt: 'asc' } });
     const blockBranches = [...new Set(lots.map((l) => l.branchId))].filter((id) => branchOf.has(id));
     const marks = await lotBlockMarks(tx, blockBranches);
-    const salesImpact = await this.salesImpact(tx, r.businessId, r.productId, lots.filter((l) => branchOf.has(l.branchId) && access.coversBranch('STOCK_VIEW', branchOf.get(l.branchId)!)).map((l) => ({ id: l.id, businessId: l.businessId })));
+    const salesImpact = await this.salesImpact(tx, r.businessId, r.productId, lots.filter((l) => !rowOf.get(l.id)?.produced && branchOf.has(l.branchId) && access.coversBranch('STOCK_VIEW', branchOf.get(l.branchId)!)).map((l) => ({ id: l.id, businessId: l.businessId })));
     return {
       recall: this.recallView(r, access),
       lots: lotRows,
       branchCount: new Set(lots.map((l) => l.branchId)).size,
-      remaining: Number(lots.reduce((s, l) => s.add(l.remaining), ZERO)),
+      /** Geri çağrılan ürünün kalanı; üretilen partiler başka üründür, `lots` içinde ayrı görünür. */
+      remaining: Number(lots.filter((l) => !rowOf.get(l.id)?.produced).reduce((s, l) => s.add(l.remaining), ZERO)),
+      productionChain: await this.chainView(tx, access, r, base, branchOf),
+      tasks: (await tx.stockRecallTask.findMany({ where: { recallId: r.id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })).map((x) => ({
+        id: x.id,
+        title: x.title,
+        dueOn: x.dueOn ? iso(x.dueOn) : null,
+        done: !!x.doneAt,
+        doneAt: x.doneAt?.toISOString() ?? null,
+        doneByName: x.doneByName,
+        createdByName: x.createdByName,
+        late: !x.doneAt && !!x.dueOn && x.dueOn.getTime() < today.getTime(),
+      })),
+      canManageTasks: manages,
       menuItems: recipes.map((x) => ({ id: x.recipe.id, name: x.recipe.name, kind: x.recipe.kind })),
       /** Satışa etkisi: geri çağrılan partilerden satışla düşen miktar ve tahmini porsiyon (görülen şubelerde). */
       salesImpact,
@@ -454,6 +509,48 @@ export class StockLotsService {
       posBlocks: blockBranches
         .map((id) => ({ branchId: id, branchName: branchOf.get(id)?.name ?? '', items: marks.filter((m) => m.branchId === id).map((m) => ({ menuItemId: m.menuItemId, optionId: m.optionId, name: m.name })) }))
         .filter((b) => b.items.length),
+    };
+  }
+
+  /** Geri çağrılan partinin girdiği üretimler ve onlardan çıkan partiler (zincir halinde). */
+  private async chainView(tx: Tx, access: Access, r: { id: string; status: string; businessId: string }, base: string[], branchOf: Map<string, { id: string; name: string }>) {
+    const chain = await recallChain(tx, base);
+    const nodes = [...chain.lots.values()].filter((n) => n.produced);
+    const orders = await tx.productionWorkOrder.findMany({ where: { id: { in: chain.workOrderIds } }, select: { id: true, no: true, branchId: true, productId: true, producedQuantity: true, status: true }, orderBy: [{ createdAt: 'asc' }] });
+    const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: orders.map((o) => o.productId) } }, select: { id: true, name: true, trackLots: true, unit: { select: { abbreviation: true } } } })).map((p) => [p.id, p]));
+    const lots = await tx.stockLot.findMany({ where: { id: { in: nodes.map((n) => n.lotId) } }, select: LOT_SELECT, orderBy: { createdAt: 'asc' } });
+    const orderOf = new Map(orders.map((o) => [o.id, o]));
+    const traced = new Set(nodes.flatMap((n) => n.workOrderIds));
+    const canAdd = r.status === 'OPEN' && access.coversBusiness('STOCK_MANAGE', r.businessId);
+    const orderView = (o: (typeof orders)[number]) => ({ id: o.id, no: o.no });
+    return {
+      lots: lots.map((l) => {
+        const node = chain.lots.get(l.id)!;
+        const visible = branchOf.has(l.branchId);
+        return {
+          lotId: l.id,
+          lotNo: l.lotNo,
+          product: { id: l.product.id, name: l.product.name, unit: l.product.unit.abbreviation },
+          branchName: visible ? branchOf.get(l.branchId)!.name : null,
+          warehouseName: visible ? l.warehouse.name : null,
+          expiryDate: l.expiryDate ? iso(l.expiryDate) : null,
+          received: visible ? num(l.receivedQuantity) : null,
+          remaining: visible ? num(l.remaining) : null,
+          visible,
+          transferred: !!l.parentLotId,
+          viaLotIds: node.viaLotIds,
+          workOrders: visible ? node.workOrderIds.map((id) => orderOf.get(id)).filter((o) => !!o).map((o) => orderView(o!)) : [],
+          /** Bu geri çağırmayla kullanımdan çekildi. */
+          inRecall: l.recallId === r.id,
+          /** Başka bir geri çağırmayla kullanımdan çekilmiş. */
+          otherRecall: !!l.recallId && l.recallId !== r.id,
+          canAdd: canAdd && l.recallId !== r.id,
+        };
+      }),
+      /** Çıktısı parti takipli olmadığı için izi süren üretimler: ürün elle aranmalı. */
+      untracked: orders
+        .filter((o) => !traced.has(o.id) && branchOf.has(o.branchId) && products.get(o.productId)?.trackLots === false)
+        .map((o) => ({ workOrder: orderView(o), branchName: branchOf.get(o.branchId)!.name, product: { id: o.productId, name: products.get(o.productId)!.name, unit: products.get(o.productId)!.unit.abbreviation }, producedQuantity: Number(o.producedQuantity) })),
     };
   }
 
@@ -506,6 +603,7 @@ export class StockLotsService {
    *  - WASTED: kalan miktar her depoda ilgili partiden zayi yazılır (zayi listesinde görünür, iptal edilirse partiye geri döner).
    *  - RETURNED: kalan miktar tedarikçiye iade edildi; partiden elle düzeltmeyle düşülür.
    *  - RELEASED: sorun yok; parti yeniden kullanıma açılır.
+   *  - SPLIT: her partinin kalanı imha ve iade arasında bölünür; toplam kalana eşit değilse kapanmaz.
    */
   close(access: Access, id: string, dto: CloseRecallDto) {
     return this.db
@@ -526,14 +624,20 @@ export class StockLotsService {
       const lots = await tx.stockLot.findMany({ where: { recallId: r.id }, select: { id: true, remaining: true, warehouseId: true, businessId: true, branchId: true, productId: true, lotNo: true, product: { select: { unitId: true, lastCost: true } } } });
       const outside = [...new Set(lots.map((l) => l.businessId))].filter((b) => !access.coversBusiness('STOCK_MANAGE', b));
       if (outside.length && dto.disposition !== 'RELEASED') throw new ForbiddenException('Parti transferle başka bir işletmeye de gitmiş; kapatmak için o işletmede de stok yönetimi yetkisi gerekir.');
+      const rowOf = new Map((await tx.stockRecallLot.findMany({ where: { recallId: r.id } })).map((x) => [x.lotId, x]));
+      const plan = this.closePlan(dto, lots, rowOf);
+      if (r.photoRequired && dto.disposition !== 'RELEASED' && !(await tx.stockRecallDocument.count({ where: { recallId: r.id, mimeType: { startsWith: 'image/' } } }))) {
+        throw new ConflictException({ statusCode: 409, code: 'RECALL_PHOTO_REQUIRED', message: 'Bu geri çağırmada fotoğraf isteniyor; imha ya da iadenin fotoğrafını ekleyip yeniden deneyin.' });
+      }
       let disposed: Dec = ZERO;
       if (dto.disposition !== 'RELEASED') {
-        const withStock = lots.filter((l) => l.remaining.gt(0));
         const day = new Date(`${stockReportDay(await visibleBranches(tx, access, STOCK_READERS, { includeArchived: true }))}T00:00:00Z`);
-        const note = `Geri çağırma (${r.lotNo}): ${dto.note?.trim() || RECALL_DISPOSITIONS[dto.disposition]}`.slice(0, 300);
-        if (dto.disposition === 'WASTED') {
-          const reasonsByBusiness = new Map<string, string>();
-          for (const l of withStock) {
+        const noteOf = (key: 'WASTED' | 'RETURNED') => `Geri çağırma (${r.lotNo}): ${dto.note?.trim() || RECALL_DISPOSITIONS[key]}`.slice(0, 300);
+        const reasonsByBusiness = new Map<string, string>();
+        for (const l of lots) {
+          const { wasted, returned } = plan.get(l.id)!;
+          if (wasted.gt(0)) {
+            const note = noteOf('WASTED');
             if (!reasonsByBusiness.has(l.businessId)) {
               await ensureWasteReasons(tx, access.accountId, l.businessId);
               const reasons = await tx.stockWasteReason.findMany({ where: { businessId: l.businessId, archivedAt: null }, select: { id: true, systemKey: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
@@ -545,7 +649,7 @@ export class StockLotsService {
             await this.ledger.post(
               tx,
               actor,
-              [{ warehouseId: l.warehouseId, productId: l.productId, type: 'WASTE', quantity: l.remaining.neg(), businessDate: day, sourceType: 'WASTE', sourceId: wasteId, reasonCode: reasonsByBusiness.get(l.businessId), note, lotId: l.id }],
+              [{ warehouseId: l.warehouseId, productId: l.productId, type: 'WASTE', quantity: wasted.neg(), businessDate: day, sourceType: 'WASTE', sourceId: wasteId, reasonCode: reasonsByBusiness.get(l.businessId), note, lotId: l.id }],
               { allowNegative: true },
             );
             await tx.stockWaste.create({
@@ -558,30 +662,37 @@ export class StockLotsService {
                 productId: l.productId,
                 reasonId: reasonsByBusiness.get(l.businessId)!,
                 wasteDate: day,
-                quantity: l.remaining,
+                quantity: wasted,
                 unitId: l.product.unitId,
-                baseQuantity: l.remaining,
-                costAmount: valueOf(l.remaining, l.product.lastCost),
+                baseQuantity: wasted,
+                costAmount: valueOf(wasted, l.product.lastCost),
                 note,
                 createdById: access.userId,
                 createdByName: name,
               },
             });
-            disposed = disposed.add(l.remaining);
           }
-        } else {
-          for (const l of withStock) {
+          if (returned.gt(0)) {
             await this.ledger.post(
               tx,
               actor,
-              [{ warehouseId: l.warehouseId, productId: l.productId, type: 'ADJUSTMENT', quantity: l.remaining.neg(), businessDate: day, sourceType: 'STOCK_RECALL', sourceId: r.id, reasonCode: 'OTHER', note, lotId: l.id }],
+              [{ warehouseId: l.warehouseId, productId: l.productId, type: 'ADJUSTMENT', quantity: returned.neg(), businessDate: day, sourceType: 'STOCK_RECALL', sourceId: r.id, reasonCode: 'OTHER', note: noteOf('RETURNED'), lotId: l.id }],
               { allowNegative: true },
             );
-            disposed = disposed.add(l.remaining);
           }
+          // Üretilen partiler başka üründür; geri çağrılan ürünün toplamına girmez.
+          if (!rowOf.get(l.id)?.produced) disposed = disposed.add(wasted).add(returned);
         }
       }
+      for (const l of lots) {
+        const { wasted, returned } = plan.get(l.id)!;
+        const data = { wastedQuantity: wasted, returnedQuantity: returned };
+        await tx.stockRecallLot.upsert({ where: { recallId_lotId: { recallId: r.id, lotId: l.id } }, create: { accountId: access.accountId, recallId: r.id, lotId: l.id, addedByName: name, ...data }, update: data });
+      }
       await tx.stockLot.updateMany({ where: { recallId: r.id }, data: { recallId: null } });
+      // Parti süren başka bir geri çağırmaya da girmişse kullanıma açılmaz, oraya geçer.
+      const others = await tx.stockRecallLot.findMany({ where: { lotId: { in: lots.map((l) => l.id) }, recallId: { not: r.id }, recall: { status: 'OPEN' } }, select: { lotId: true, recallId: true }, orderBy: { createdAt: 'asc' } });
+      for (const o of others) await tx.stockLot.updateMany({ where: { id: o.lotId, recallId: null }, data: { recallId: o.recallId } });
       await tx.stockRecall.update({
         where: { id: r.id },
         data: { status: 'CLOSED', disposition: dto.disposition, disposedQuantity: disposed, closedById: access.userId, closedByName: name, closedAt: new Date(), closeNote: dto.note?.trim() || null },
@@ -603,6 +714,167 @@ export class StockLotsService {
         this.publishBlocks(res.changed);
         return res.out;
       });
+  }
+
+  /** Kapanışta her partinin imha ve iade miktarı. Bölmede her partinin toplamı kalanına eşit olmalı. */
+  private closePlan(dto: CloseRecallDto, lots: { id: string; lotNo: string; remaining: Dec }[], rowOf: Map<string, { produced: boolean }>) {
+    const plan = new Map<string, { wasted: Dec; returned: Dec }>();
+    if (dto.disposition !== 'SPLIT') {
+      if (dto.split?.length) throw new BadRequestException('İmha ve iade miktarları yalnız bölünen sonuçta yazılır.');
+      for (const l of lots) {
+        const rest = l.remaining.gt(0) ? l.remaining : ZERO;
+        plan.set(l.id, { wasted: dto.disposition === 'WASTED' ? rest : ZERO, returned: dto.disposition === 'RETURNED' ? rest : ZERO });
+      }
+      return plan;
+    }
+    const given = new Map((dto.split ?? []).map((s) => [s.lotId, s]));
+    if (given.size !== (dto.split?.length ?? 0) || [...given.keys()].some((id) => !lots.some((l) => l.id === id))) throw new BadRequestException('Bölünen miktarlarda bu geri çağırmanın partileri birer kez yazılmalı.');
+    const wrong = [];
+    for (const l of lots) {
+      const s = given.get(l.id);
+      const wasted = new Prisma.Decimal(s?.wasted ?? 0);
+      const returned = new Prisma.Decimal(s?.returned ?? 0);
+      plan.set(l.id, { wasted, returned });
+      const rest = l.remaining.gt(0) ? l.remaining : ZERO;
+      if (s?.released) {
+        if (!rowOf.get(l.id)?.produced) throw new BadRequestException('Bölünen sonuçta yalnız üretilen parti kullanıma açılabilir.');
+        if (wasted.add(returned).isZero()) continue;
+      }
+      if (s?.released || !wasted.add(returned).eq(rest)) wrong.push({ lotId: l.id, lotNo: l.lotNo, expected: Number(rest), given: Number(wasted.add(returned)) });
+    }
+    if (wrong.length) throw new ConflictException({ statusCode: 409, code: 'RECALL_SPLIT_MISMATCH', message: tmsg('{sayi} partide imha ve iade toplamı kalan miktara eşit değil; geri çağırma kapatılmadı.', { sayi: wrong.length }), lots: wrong });
+    return plan;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Zincir, bildirim ve yapılacaklar
+  // ---------------------------------------------------------------------------
+
+  private async lockRecall(tx: Tx, id: string) {
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_recalls" WHERE "id" = ${id}::uuid FOR UPDATE`);
+  }
+
+  /** Zincirdeki üretilmiş partileri de kullanımdan çeker. Parti verilmezse zincirin tamamı alınır. */
+  addLots(access: Access, id: string, dto: AddRecallLotsDto) {
+    return this.db
+      .run(access, async (tx) => {
+        requireAny(access, ['STOCK_MANAGE']);
+        await this.lockRecall(tx, id);
+        const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
+        if (!access.coversBusiness('STOCK_MANAGE', r.businessId)) throw new ForbiddenException('Bu geri çağırmayı değiştirme yetkiniz yok.');
+        if (r.status !== 'OPEN') throw new ConflictException({ statusCode: 409, code: 'RECALL_CLOSED', message: 'Kapanmış geri çağırmaya parti eklenemez.' });
+        const pick = async () => {
+          const produced = await this.producedIds(tx, await this.scope(tx, r.businessId, r.productId, r.lotNo));
+          if (dto.lotIds?.some((x) => !produced.includes(x))) throw new BadRequestException({ statusCode: 400, code: 'LOT_NOT_IN_CHAIN', message: 'Seçilen parti bu geri çağırmanın üretim zincirinde değil.' });
+          return dto.lotIds ? withCopies(tx, dto.lotIds) : produced;
+        };
+        await lockProducts(tx, (await tx.stockLot.findMany({ where: { id: { in: await pick() } }, select: { productId: true } })).map((l) => l.productId));
+        const ids = await pick();
+        const had = await tx.stockRecallLot.count({ where: { recallId: id, lotId: { in: ids } } });
+        await this.attachProduced(tx, access.accountId, id, ids, await actorName(tx, access));
+        if (ids.length > had) await audit(tx, access, { action: 'stock.recall_lots_added', entityType: 'STOCK_RECALL', entityId: id, meta: { product: r.product.name, lotNo: r.lotNo, lotCount: ids.length - had } });
+        const blocks = await syncLotBlocks(tx, access.accountId, { branchIds: await this.lotBranchIds(tx, ids) });
+        return { out: await this.recallDetailIn(tx, access, id), changed: blocks.changedBranchIds };
+      })
+      .then((res) => {
+        this.publishBlocks(res.changed);
+        return res.out;
+      });
+  }
+
+  /** Bildirim günleri, tutanak numarası ve fotoğraf isteği. Kapanmış geri çağırmada fotoğraf isteği değişmez. */
+  updateRecall(access: Access, id: string, dto: UpdateRecallDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      await this.lockRecall(tx, id);
+      const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
+      if (!access.coversBusiness('STOCK_MANAGE', r.businessId)) throw new ForbiddenException('Bu geri çağırmayı değiştirme yetkiniz yok.');
+      const row = await tx.stockRecall.findUniqueOrThrow({ where: { id } });
+      const today = stockReportDay(await visibleBranches(tx, access, STOCK_READERS, { businessId: r.businessId, includeArchived: true }));
+      const data: Prisma.StockRecallUncheckedUpdateInput = {};
+      const changed: Record<string, [unknown, unknown]> = {};
+      for (const key of ['authorityNotifiedOn', 'customersNotifiedOn'] as const) {
+        const value = dto[key];
+        const old = row[key] ? iso(row[key]!) : null;
+        if (value === undefined || value === old) continue;
+        if (value && value > today) throw new BadRequestException('Bildirim günü bugünden sonra olamaz.');
+        data[key] = value ? new Date(`${value}T00:00:00Z`) : null;
+        changed[key] = [old, value];
+      }
+      const reportNo = dto.reportNo === undefined ? undefined : dto.reportNo?.trim() || null;
+      if (reportNo !== undefined && reportNo !== row.reportNo) {
+        data.reportNo = reportNo;
+        changed.reportNo = [row.reportNo, reportNo];
+      }
+      if (dto.photoRequired !== undefined && dto.photoRequired !== row.photoRequired) {
+        if (r.status !== 'OPEN') throw new ConflictException({ statusCode: 409, code: 'RECALL_CLOSED', message: 'Kapanmış geri çağırmada fotoğraf isteği değiştirilemez.' });
+        data.photoRequired = dto.photoRequired;
+        changed.photoRequired = [row.photoRequired, dto.photoRequired];
+      }
+      if (Object.keys(data).length) {
+        await tx.stockRecall.update({ where: { id }, data });
+        await audit(tx, access, { action: 'stock.recall_updated', entityType: 'STOCK_RECALL', entityId: id, meta: { product: r.product.name, lotNo: r.lotNo, changed } });
+      }
+      return this.recallDetailIn(tx, access, id);
+    });
+  }
+
+  addTask(access: Access, id: string, dto: CreateRecallTaskDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      await this.lockRecall(tx, id);
+      const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
+      if ((await tx.stockRecallTask.count({ where: { recallId: id } })) >= MAX_RECALL_TASKS) throw new ConflictException(tmsg('Bir geri çağırmaya en çok {sayi} yapılacak iş yazılabilir.', { sayi: MAX_RECALL_TASKS }));
+      const title = this.taskTitle(dto.title);
+      await tx.stockRecallTask.create({ data: { accountId: access.accountId, recallId: id, title, dueOn: dto.dueOn ? new Date(`${dto.dueOn}T00:00:00Z`) : null, createdByName: await actorName(tx, access) } });
+      await audit(tx, access, { action: 'stock.recall_task_added', entityType: 'STOCK_RECALL', entityId: id, meta: { product: r.product.name, lotNo: r.lotNo, title } });
+      return this.recallDetailIn(tx, access, id);
+    });
+  }
+
+  updateTask(access: Access, id: string, taskId: string, dto: UpdateRecallTaskDto) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      const { r, task } = await this.taskFor(tx, access, id, taskId);
+      const data: Prisma.StockRecallTaskUncheckedUpdateInput = {};
+      if (dto.title !== undefined) data.title = this.taskTitle(dto.title);
+      if (dto.dueOn !== undefined) data.dueOn = dto.dueOn ? new Date(`${dto.dueOn}T00:00:00Z`) : null;
+      const flip = dto.done !== undefined && dto.done !== !!task.doneAt;
+      if (flip) {
+        data.doneAt = dto.done ? new Date() : null;
+        data.doneByName = dto.done ? await actorName(tx, access) : null;
+      }
+      if (Object.keys(data).length) {
+        await tx.stockRecallTask.update({ where: { id: taskId }, data });
+        await audit(tx, access, { action: 'stock.recall_task_updated', entityType: 'STOCK_RECALL', entityId: id, meta: { product: r.product.name, lotNo: r.lotNo, title: data.title ?? task.title, ...(flip ? { done: dto.done } : {}) } });
+      }
+      return this.recallDetailIn(tx, access, id);
+    });
+  }
+
+  removeTask(access: Access, id: string, taskId: string) {
+    return this.db.run(access, async (tx) => {
+      requireAny(access, ['STOCK_MANAGE']);
+      const { r, task } = await this.taskFor(tx, access, id, taskId);
+      if (r.status !== 'OPEN') throw new ConflictException({ statusCode: 409, code: 'RECALL_CLOSED', message: 'Kapanmış geri çağırmanın yapılacak işi silinemez.' });
+      await tx.stockRecallTask.delete({ where: { id: taskId } });
+      await audit(tx, access, { action: 'stock.recall_task_removed', entityType: 'STOCK_RECALL', entityId: id, meta: { product: r.product.name, lotNo: r.lotNo, title: task.title } });
+      return this.recallDetailIn(tx, access, id);
+    });
+  }
+
+  private taskTitle(raw: string) {
+    const title = raw.trim();
+    if (title.length < 2) throw new BadRequestException('Yapılacak işi yazın (en az 2 karakter).');
+    return title;
+  }
+
+  private async taskFor(tx: Tx, access: Access, id: string, taskId: string) {
+    await this.lockRecall(tx, id);
+    const r = await this.recallFor(tx, access, id, true, 'Bu geri çağırmayı değiştirme yetkiniz yok.');
+    const task = await tx.stockRecallTask.findUnique({ where: { id: taskId } });
+    if (!task || task.recallId !== id) throw new NotFoundException('Yapılacak iş bulunamadı.');
+    return { r, task };
   }
 
   // ---------------------------------------------------------------------------
@@ -671,15 +943,15 @@ export class StockLotsService {
   // ---------------------------------------------------------------------------
 
   /** Geri çağırmayı okur; göremeyen için 404, yönetemeyen için 403. */
-  private async recallFor(tx: Tx, access: Access, id: string, manage: boolean) {
-    const r = await tx.stockRecall.findUnique({ where: { id }, select: { id: true, businessId: true, status: true, lotNo: true, product: { select: { name: true } } } });
+  private async recallFor(tx: Tx, access: Access, id: string, manage: boolean, denied = 'Bu geri çağırmanın belgelerini yönetme yetkiniz yok.') {
+    const r = await tx.stockRecall.findUnique({ where: { id }, select: { id: true, businessId: true, productId: true, status: true, lotNo: true, product: { select: { name: true } } } });
     if (!r) throw new NotFoundException('Geri çağırma bulunamadı.');
     const branches = await visibleBranches(tx, access, STOCK_READERS, { includeArchived: true });
     const lotBranches = await tx.stockLot.findMany({ where: { recallId: r.id }, select: { branchId: true, businessId: true }, distinct: ['branchId'] });
     const ids = new Set(branches.map((b) => b.id));
     if (!branches.some((b) => b.businessId === r.businessId) && !lotBranches.some((l) => ids.has(l.branchId))) throw new NotFoundException('Geri çağırma bulunamadı.');
     if (manage && !access.coversBusiness('STOCK_MANAGE', r.businessId) && !lotBranches.some((l) => access.coversBranch('STOCK_MANAGE', { id: l.branchId, businessId: l.businessId }))) {
-      throw new ForbiddenException('Bu geri çağırmanın belgelerini yönetme yetkiniz yok.');
+      throw new ForbiddenException(denied);
     }
     return r;
   }
