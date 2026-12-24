@@ -11,6 +11,7 @@ import {
   MemberQueryDto,
   MemberReportExportDto,
   MemberReportQueryDto,
+  MemberSeriesQueryDto,
   RedeemDto,
   ReportQueryDto,
   SaveProgramDto,
@@ -129,6 +130,11 @@ export class LoyaltyController {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Export-Rows', String(file.rows));
     return typeof file.body === 'string' ? file.body : new StreamableFile(file.body);
+  }
+
+  @Get('members/:id/series')
+  memberSeries(@CurrentAccess() access: Access, @Id() id: string, @Query() q: MemberSeriesQueryDto) {
+    return this.memberReports.series(access, id, q);
   }
 
   @Get('parties/:partyId')

@@ -175,6 +175,36 @@ describe('Üye raporları ve sadakat kayıtları', () => {
       expect((await report({ q: 'bir kez' }).expect(200)).body.items).toEqual([expect.objectContaining({ id: single.id, spend: 4_000, visits: 1 })]);
     });
 
+    it('üye ayrıntısı gün, hafta ve ay serisi döner; toplamı listeyle aynıdır', async () => {
+      const row = (await report({ q: 'Çok gelen' }).expect(200)).body.items[0];
+      for (const size of ['day', 'week', 'month']) {
+        const s = (await api(a).get(`/loyalty/members/${frequent.id}/series`).query({ size, ...period }).expect(200)).body;
+        expect(s).toMatchObject({ size, totals: { visits: row.visits, spend: row.spend, earned: row.earned, redeemed: row.redeemed } });
+        for (const k of ['visits', 'spend', 'earned', 'redeemed']) expect(s.points.reduce((n: number, p: any) => n + p[k], 0)).toBe(row[k]);
+        if (size === 'day') expect(s.points.map((p: any) => p.key)).toEqual([day(-2), day(-1), day(), day(1)]);
+      }
+      const own = (await api(boss).get(`/loyalty/members/${frequent.id}/series`).query({ size: 'day', ...period }).expect(200)).body;
+      expect(own.totals).toMatchObject({ visits: 3, spend: 6_000 });
+      await api(boss).get(`/loyalty/members/${frequent.id}/series`).query({ branchId: second }).expect(403);
+      await api(b, b).get(`/loyalty/members/${frequent.id}/series`).expect(404);
+      expect((await api(a).get(`/loyalty/members/${manual.id}/series`).expect(200)).body.size).toBe('day');
+    });
+
+    it('doğum yılı ve cinsiyet isteğe bağlıdır; gönderilmeyen alan silinmez, üye silinince kalmaz', async () => {
+      const m = await customer('Kişisel alan');
+      const url = `/loyalty/members/${m.id}/birthday`;
+      expect((await api(a).get(url).expect(200)).body).toMatchObject({ birthYear: null, gender: null });
+      await api(a).put(url).send({ birthYear: 1990, gender: 'FEMALE' }).expect(200);
+      await api(a).put(url).send({ birthMonth: 5, birthDay: 3 }).expect(200);
+      expect((await api(a).get(url).expect(200)).body).toMatchObject({ birthMonth: 5, birthDay: 3, birthYear: 1990, gender: 'FEMALE' });
+      await api(a).put(url).send({ gender: null }).expect(200);
+      expect((await api(a).get(url).expect(200)).body).toMatchObject({ birthMonth: 5, birthYear: 1990, gender: null });
+      await api(a).put(url).send({ birthYear: 1800 }).expect(400);
+      await api(a).put(url).send({ birthYear: new Date().getUTCFullYear() + 1 }).expect(400);
+      await api(a).put(url).send({ gender: 'X' }).expect(400);
+      await api(a).delete(`/loyalty/members/${m.id}`).expect(200);
+      expect((await db.query('SELECT 1 FROM mobile_member_profiles WHERE member_id = $1', [m.id])).rowCount).toBe(0);
+    });
   });
 
   it('ekran yeni alanları yetenek bayrağından tanır', async () => {

@@ -12,6 +12,8 @@ export async function loyaltyExport(tx: Tx) {
   return {
     programs: await tx.loyaltyProgram.findMany({ orderBy: { createdAt: 'asc' } }),
     members: members.map(({ phoneHash: _hash, ...m }) => m),
+    // Doğum günü, doğum yılı ve cinsiyet (üye verdiyse).
+    profiles: await tx.mobileMemberProfile.findMany({ orderBy: { memberId: 'asc' } }),
     transactions: await tx.loyaltyTransaction.findMany({ orderBy: { createdAt: 'asc' } }),
     // SMS ödül kodları: ne zaman istendiği ve kullanıldığı; kodun özeti girmez.
     redeemCodes: await tx.loyaltyRedeemCode.findMany({ orderBy: { createdAt: 'asc' }, omit: { codeHash: true } }),

@@ -8,10 +8,12 @@ import { foldTr } from '../db/tr-search';
 import { t } from '../i18n/dictionary';
 import { requestLanguage } from '../i18n/language';
 import { file } from '../pos/loyalty-records';
+import { bucketKey, buckets, defaultRange } from '../reports/buckets';
 import { moneyHead, one, storedCurrencies } from '../sales/currency';
 import { normalizeMemberCode } from '../sales/customer-ref';
+import { dayIn } from '../workforce/dates';
 import { formatMobile } from './loyalty';
-import type { MemberReportExportDto, MemberReportQueryDto, MemberReportSort } from './loyalty.dto';
+import type { MemberReportExportDto, MemberReportQueryDto, MemberReportSort, MemberSeriesQueryDto } from './loyalty.dto';
 import { LoyaltyService, requireLoyalty } from './loyalty.service';
 import { SALE_MEMBER_ID, saleMemberJoin } from './sale-member';
 
@@ -130,6 +132,51 @@ export class MemberReportService {
       ], rows, format, lang);
       await audit(tx, access, { action: 'report.exported', entityType: 'REPORT', entityId: 'loyalty-members', meta: { businessId: q.businessId, branchId: q.branchId ?? null, from: q.from ?? null, to: q.to ?? null, rows: rows.length, format } });
       return { body, rows: rows.length, format };
+    }, SLOW);
+  }
+
+  /** Üyenin gün, hafta ya da ay ziyaret ve harcama serisi; toplamı listedeki satırıyla aynıdır. */
+  series(access: Access, memberId: string, q: MemberSeriesQueryDto) {
+    requireLoyalty(access, MANAGE);
+    return this.db.run(access, async (tx) => {
+      const member = await this.loyalty.loadMember(tx, access, memberId, MANAGE);
+      const size = q.size ?? 'day';
+      const { timezone, currency: setting } = await tx.business.findUniqueOrThrow({ where: { id: member.businessId }, select: { timezone: true, currency: true } });
+      const today = q.to ?? dayIn(new Date(), timezone);
+      const r = this.loyalty.rangeOf(timezone, q.from ?? defaultRange(new Date(`${today}T00:00:00.000Z`), size).from, q.to);
+      const scope = await this.scope(tx, access, member.businessId, r, setting, q.branchId);
+      const where = { ...scope.where, memberId };
+      const sales = await tx.$queryRaw<{ day: string; net: number; receipts: number }[]>(Prisma.sql`
+        SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, ${NET} AS net, ${RECEIPTS} AS receipts
+        FROM sales s ${saleMemberJoin('BULK')}
+        WHERE ${this.sales(access, scope.branchIds, r)} AND ${SALE_MEMBER_ID} = ${memberId}::uuid
+        GROUP BY 1`);
+      const moves = await tx.loyaltyTransaction.findMany({ where: { ...where, kind: { in: ['EARN', 'REDEEM'] } }, select: { kind: true, points: true, amount: true, saleId: true, createdAt: true } });
+      const points = buckets(new Date(`${r.fromDay}T00:00:00.000Z`), new Date(`${r.toDay}T00:00:00.000Z`), size)
+        .map(({ key, from, to }) => ({ key, from, to, visits: 0, spend: 0, manualSpend: 0, earned: 0, redeemed: 0 }));
+      const at = new Map(points.map((p) => [p.key, p]));
+      for (const s of sales) {
+        const p = at.get(bucketKey(s.day, size))!;
+        p.visits += s.receipts;
+        p.spend += s.net;
+      }
+      for (const m of moves) {
+        const p = at.get(bucketKey(dayIn(m.createdAt, timezone), size));
+        if (!p) continue;
+        if (m.kind === 'REDEEM') p.redeemed += minus(m.points);
+        else {
+          p.earned += m.points;
+          if (!m.saleId) {
+            p.visits += 1;
+            p.manualSpend += plus(m.amount);
+          }
+        }
+      }
+      const sum = (k: 'visits' | 'spend' | 'manualSpend' | 'earned' | 'redeemed') => points.reduce((n, p) => n + p[k], 0);
+      return {
+        memberId, size, from: r.fromDay, to: r.toDay, currency: scope.currency, points,
+        totals: { visits: sum('visits'), spend: sum('spend'), manualSpend: sum('manualSpend'), earned: sum('earned'), redeemed: sum('redeemed') },
+      };
     }, SLOW);
   }
 

@@ -352,7 +352,7 @@ export class LoyaltyService {
     });
   }
 
-  private async loadMember(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
+  async loadMember(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[] = LOYALTY_ALL) {
     const m = await tx.loyaltyMember.findUnique({ where: { id } });
     if (!m || m.deletedAt) throw new NotFoundException('Üye bulunamadı.');
     await this.assertBusiness(tx, access, m.businessId, perms);
@@ -518,6 +518,8 @@ export class LoyaltyService {
       await tx.sale.updateMany({ where: { businessId: m.businessId, customerRef: { in: refs } }, data: { customerRef: null } });
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
       await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
+      // Doğum günü, doğum yılı ve cinsiyet de kişisel veridir.
+      await tx.mobileMemberProfile.deleteMany({ where: { memberId: id } });
       await tx.loyaltyMember.update({
         where: { id },
         data: { name: DELETED_NAME, phone: null, phoneHash: null, note: null, partyId: null, deletedAt: new Date(), archivedAt: m.archivedAt ?? new Date() },

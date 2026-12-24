@@ -137,3 +137,10 @@ export class MemberReportQueryDto extends ReportQueryDto {
 export class MemberReportExportDto extends MemberReportQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
+
+export class MemberSeriesQueryDto {
+  @IsOptional() @IsIn(['day', 'week', 'month']) size?: 'day' | 'week' | 'month';
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+}

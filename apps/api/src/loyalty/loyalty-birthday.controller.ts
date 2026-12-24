@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf } from 'class-validator';
 
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
@@ -30,6 +30,9 @@ export class SaveBirthdaySettingsDto {
 export class SaveMemberBirthdayDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(12) birthMonth?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(31) birthDay?: number | null;
+  /** İsteğe bağlı; gönderilmeyen alan değişmez, null siler. Kimlik numarası istenmez. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1900) @Max(2100) birthYear?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsIn(['FEMALE', 'MALE', 'OTHER']) gender?: 'FEMALE' | 'MALE' | 'OTHER' | null;
   /** Üye kutlama ve kampanya mesajı almaya izin verdi. */
   @IsOptional() @IsBoolean() contactConsent?: boolean;
 }

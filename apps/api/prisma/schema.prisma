@@ -13812,6 +13812,9 @@ model MobileMemberProfile {
   businessId String   @map("business_id") @db.Uuid
   birthMonth Int?     @map("birth_month")
   birthDay   Int?     @map("birth_day")
+  /// İsteğe bağlı: doğum yılı ve cinsiyet (FEMALE, MALE, OTHER).
+  birthYear  Int?     @map("birth_year")
+  gender     String?
   autoOff    Boolean  @default(false) @map("auto_off")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
