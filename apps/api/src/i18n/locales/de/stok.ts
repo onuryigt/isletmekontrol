@@ -786,6 +786,7 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "Durch Verkauf abgezogen",
   "Maliyet kaydı bulunamadı.": "Kosteneintrag nicht gefunden.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Diese Kosten stammen aus einem Beleg; stornieren Sie den Beleg.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "Der gewünschte Tag darf höchstens ein Jahr von heute entfernt sein.",
 };
 
 export default sozluk;

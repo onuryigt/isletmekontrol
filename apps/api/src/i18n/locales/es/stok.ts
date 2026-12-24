@@ -786,6 +786,7 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "Descontado por ventas",
   "Maliyet kaydı bulunamadı.": "Registro de coste no encontrado.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Este coste procede de un documento; anule el documento.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "El día solicitado puede estar como máximo a un año de hoy.",
 };
 
 export default sozluk;

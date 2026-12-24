@@ -24,9 +24,10 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, ZERO } from './stock';
-import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, neededDay, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
+import { combineLines } from './stock-request-lines';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
 import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
@@ -205,7 +206,7 @@ export class StockRequestsService {
           supplyBusinessId: supply.businessId,
           supplyBranchId: supply.branchId,
           supplyWarehouseId: supply.id,
-          neededDate: dto.neededDate ? documentDay(dto.neededDate, branch.tz) : null,
+          neededDate: dto.neededDate ? neededDay(dto.neededDate, branch.tz) : null,
           note: dto.note?.trim() || null,
           requestedById: access.userId,
           requestedByName: name,
@@ -235,7 +236,7 @@ export class StockRequestsService {
       await tx.stockProductRequestLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, requestId: id })) });
       await tx.stockProductRequest.update({
         where: { id },
-        data: { note: dto.note !== undefined ? dto.note.trim() || null : r.note, neededDate: dto.neededDate !== undefined ? documentDay(dto.neededDate, branch.tz) : r.neededDate },
+        data: { note: dto.note !== undefined ? dto.note.trim() || null : r.note, neededDate: dto.neededDate !== undefined ? neededDay(dto.neededDate, branch.tz) : r.neededDate },
       });
       await audit(tx, access, { action: 'stock.request_updated', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, lineCount: lines.length } });
       return this.detailIn(tx, access, id);
@@ -330,35 +331,29 @@ export class StockRequestsService {
       const sb = await tx.branch.findUniqueOrThrow({ where: { id: into.supplyBranchId }, select: { id: true, businessId: true } });
       if (!REQUESTERS.some((p) => access.coversBranch(p, b)) && !SUPPLIERS.some((p) => access.coversBranch(p, sb))) throw new ForbiddenException('Bu talepler yetki alanınızda değil.');
       const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
-      const merged = new Map<string, { productId: string; unitId: string; quantity: Dec; notes: string[] }>();
-      for (const r of rows)
-        for (const l of lines.filter((x) => x.requestId === r.id)) {
-          const key = `${l.productId}:${l.unitId}`;
-          const m = merged.get(key) ?? { productId: l.productId, unitId: l.unitId, quantity: ZERO, notes: [] };
-          m.quantity = m.quantity.plus(l.quantity);
-          if (l.note) m.notes.push(l.note);
-          merged.set(key, m);
-        }
+      const merged = combineLines(rows.flatMap((r) => lines.filter((x) => x.requestId === r.id)), await unitMap(tx));
       await tx.stockProductRequestLine.deleteMany({ where: { requestId: into.id } });
       await tx.stockProductRequestLine.createMany({
-        data: [...merged.values()].map((m, i) => ({ accountId: access.accountId, requestId: into.id, productId: m.productId, unitId: m.unitId, quantity: m.quantity, note: m.notes.join(' · ').slice(0, 200) || null, sortOrder: i })),
+        data: merged.map((m, i) => ({ accountId: access.accountId, requestId: into.id, productId: m.productId, unitId: m.unitId, quantity: m.quantity, note: m.notes.join(' · ').slice(0, 200) || null, sortOrder: i })),
       });
       const name = await actorName(tx, access);
+      // En erken istenen gün kalır: öteki talebin acelesi kaybolmasın.
+      const neededDate = rows.map((r) => r.neededDate).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
       const notes = rows.map((r) => r.note).filter(Boolean).join(' · ');
-      await tx.stockProductRequest.update({ where: { id: into.id }, data: { note: notes.slice(0, 500) || null } });
+      await tx.stockProductRequest.update({ where: { id: into.id }, data: { note: notes.slice(0, 500) || null, neededDate } });
       await tx.stockProductRequest.updateMany({
         where: { id: { in: rest.map((r) => r.id) } },
         data: { status: 'CANCELLED', mergedIntoId: into.id, decidedAt: new Date(), decidedByName: name, decisionNote: `${into.documentNo} numaralı talepte birleştirildi.` },
       });
-      await audit(tx, access, { action: 'stock.request_merged', entityType: 'STOCK_PRODUCT_REQUEST', entityId: into.id, meta: { documentNo: into.documentNo, merged: rest.map((r) => r.documentNo), lineCount: merged.size } });
+      await audit(tx, access, { action: 'stock.request_merged', entityType: 'STOCK_PRODUCT_REQUEST', entityId: into.id, meta: { documentNo: into.documentNo, merged: rest.map((r) => r.documentNo), lineCount: merged.length } });
       return this.detailIn(tx, access, into.id);
     });
   }
 
   /**
    * Onaylı (ya da kısmen sevk edilmiş) talepleri sevk eder: aynı tedarik
-   * deposundan aynı depoya giden talepler tek transferde birleşir (aynı ürün
-   * ve birimin miktarları toplanır). Transfer yolda olarak gönderilir.
+   * deposundan aynı depoya giden talepler tek transferde birleşir (aynı ürünün
+   * miktarları tek birimde toplanır). Transfer yolda olarak gönderilir.
    * Kısmi sevk: `lines` ile satır başına şimdi gönderilecek miktar verilir
    * (kalandan çok olamaz); verilmeyen satırın kalanının tamamı gider. Kalanı
    * olan talep "kısmen sevk edildi" olur ve yeniden sevk edilebilir.
@@ -405,17 +400,10 @@ export class StockRequestsService {
       // Birden çok transfer aynı işlemde yazılır: numara ve bütün ürünler baştan kilitlenir.
       await lockDocumentNumbers(tx, 'transfer', access.accountId);
       await lockProducts(tx, lines.filter((l) => sendOf.get(l.id)!.gt(0)).map((l) => l.productId));
+      const units = await unitMap(tx);
       const out = [];
       for (const group of groups.values()) {
-        const sum = new Map<string, { productId: string; unitId: string; lotId: string | null; quantity: Dec }>();
-        for (const r of group)
-          for (const l of lines.filter((x) => x.requestId === r.id))
-            for (const part of partsOf(l)) {
-              const key = `${l.productId}:${l.unitId}:${part.lotId ?? ''}`;
-              const s = sum.get(key) ?? { productId: l.productId, unitId: l.unitId, lotId: part.lotId, quantity: ZERO };
-              s.quantity = s.quantity.plus(part.quantity);
-              sum.set(key, s);
-            }
+        const sum = combineLines(group.flatMap((r) => lines.filter((x) => x.requestId === r.id).flatMap((l) => partsOf(l).map((part) => ({ productId: l.productId, unitId: l.unitId, ...part })))), units);
         const docs = group.map((r) => r.documentNo).join(', ');
         const note = [dto.note?.trim(), `Ürün talebi: ${docs}`].filter(Boolean).join(' · ').slice(0, 500);
         const t = await this.transfers.createIn(tx, access, {
@@ -426,7 +414,7 @@ export class StockRequestsService {
           receiveNow: false,
           force: dto.force,
           confirmShortLife: dto.confirmShortLife,
-          lines: [...sum.values()].map((s) => ({ productId: s.productId, unitId: s.unitId, quantity: Number(s.quantity), lotId: s.lotId })),
+          lines: sum.map((s) => ({ productId: s.productId, unitId: s.unitId, quantity: Number(s.quantity), lotId: s.lotId })),
         });
         const shipped: { id: string; documentNo: string; partial: boolean }[] = [];
         for (const r of group) {
