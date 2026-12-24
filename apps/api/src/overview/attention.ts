@@ -1,3 +1,4 @@
+import type { RecipeUnitIssue } from '../stock/stock-recipe-data';
 import { MISSING_CLOCK_OUT_HOURS } from '../workforce/open-record';
 
 export { MISSING_CLOCK_OUT_HOURS };
@@ -43,6 +44,10 @@ export type AttentionKind =
   | 'POS_CASH_DIFF'
   /** İş günü bittiği ya da süre sınırı dolduğu halde kapatılmayan kasa. */
   | 'POS_TILL_OPEN'
+  /** İncelenmemiş iptal fişi (yalnız ayrıntı istenince). */
+  | 'SALE_CANCELLED'
+  /** Satırının birimi ürün kartıyla bağdaşmayan reçete (yalnız ayrıntı istenince). */
+  | 'RECIPE_UNIT'
   | 'POS_STALE';
 
 export interface AttentionItem {
@@ -58,7 +63,34 @@ export interface AttentionItem {
   link: string;
   /** Cümle için sayılar ve adlar; alanlar türe göre değişir. */
   data: Record<string, string | number | null>;
+  /** Uyarıyı doğuran fişler; en çok `DETAIL_LIMIT` satır, `total` hepsinin sayısıdır. */
+  receipts?: { total: number; items: AttentionReceipt[] };
+  recipes?: { total: number; items: RecipeUnitIssue[] };
 }
+
+export interface AttentionReceipt {
+  kind: 'TREAT' | 'OPEN' | 'CANCELLED' | 'CANCELLED_AFTER_CLOSE';
+  saleId: string | null;
+  /** Bizim kasanın adisyonu; dış kasada null. */
+  ticketId: string | null;
+  receiptNo: string | null;
+  tableName: string | null;
+  /** İkramı ya da iptali yapan, açık adisyonda garson; bilinmiyorsa null. */
+  personName: string | null;
+  /** Adisyonu açan ya da fişi kesen. */
+  staffName: string | null;
+  at: string;
+  /** Açık adisyonun kaç dakikadır açık olduğu. */
+  minutes: number | null;
+  /** Kuruş: ikram değeri, açık adisyonun ya da iptal edilen fişin tutarı. */
+  amount: number;
+  currency: string;
+  reason: string | null;
+  /** Fiş ayrıntısı; satışları görme yetkisi yoksa ya da fiş henüz yoksa null. */
+  link: string | null;
+}
+
+export const DETAIL_LIMIT = 10;
 
 /** Akışta en fazla bu kadar satır döner; geri kalanı sayı olarak. */
 export const ATTENTION_LIMIT = 8;

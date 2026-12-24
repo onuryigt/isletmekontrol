@@ -13,9 +13,11 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
+import type { AttentionReceipt } from '../overview/attention';
 import { toCsv } from '../reports/csv';
 import { currencyCode, moneyHead, resolve, storedCurrencies } from './currency';
 import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto } from './dto';
@@ -175,6 +177,50 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
     }
   }
   return sent;
+}
+
+/**
+ * Şubelerin incelenmemiş iptalleri: iş günü `day` olan ya da o gün iptal edilen
+ * fişler, yeniden eskiye. Hangi iptalin sayılacağını şubenin şüpheli işlem kuralı
+ * belirler; liste ekranındakiyle aynıdır. İptali olmayan şube haritada yoktur.
+ */
+export async function openCancellations(tx: Tx, branches: { id: string; day: string; tz: string; shift: number }[], limit: number): Promise<Map<string, { total: number; items: AttentionReceipt[] }>> {
+  const out = new Map<string, { total: number; items: AttentionReceipt[] }>();
+  if (!branches.length) return out;
+  const windows = branches.map((b) => Prisma.sql`(${b.id}::uuid, ${b.day}::date, (${zonedInstant(b.day, b.shift, b.tz).toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+  const rows = await tx.$queryRaw<{ id: string; branch_id: string; external_id: string; receipt_no: string | null; table_name: string | null; total: number; currency: string; at: Date; cancelled_after_close: boolean;
+    cancel_note: string | null; cancelled_by_name: string | null; staff_name: string | null; staff_membership_id: string | null; pos: boolean; n: number }[]>(Prisma.sql`
+    WITH w(branch_id, day, since) AS (VALUES ${Prisma.join(windows)}), hits AS (
+      SELECT s.id, s.branch_id, s.external_id, s.receipt_no, s.table_name, s.total, s.currency, COALESCE(s.cancelled_at, s.sold_at) AS at, s.cancelled_after_close,
+        s.cancel_note, s.cancelled_by_name, s.staff_name, s.staff_membership_id, src.kind = 'POS' AS pos,
+        COUNT(*) OVER (PARTITION BY s.branch_id)::int AS n,
+        ROW_NUMBER() OVER (PARTITION BY s.branch_id ORDER BY COALESCE(s.cancelled_at, s.sold_at) DESC, s.id) AS i
+      FROM w JOIN sales s ON s.branch_id = w.branch_id JOIN sales_sources src ON src.id = s.source_id ${SETTINGS_JOIN} ${REVIEW_JOIN}
+      WHERE s.business_date BETWEEN w.day - ${LATE_CANCEL_WINDOW_MS / (24 * HOUR)}::int AND w.day AND (s.business_date = w.day OR s.cancelled_at >= w.since)
+        AND ${F_CANCEL} AND rv.id IS NULL
+    )
+    SELECT * FROM hits WHERE i <= ${limit} ORDER BY branch_id, i`);
+  const names = await memberNames(tx, rows.map((r) => r.staff_membership_id));
+  for (const r of rows) {
+    const e = out.get(r.branch_id) ?? { total: num(r.n), items: [] };
+    e.items.push({
+      kind: r.cancelled_after_close ? 'CANCELLED_AFTER_CLOSE' : 'CANCELLED',
+      saleId: r.id,
+      ticketId: r.pos ? r.external_id : null,
+      receiptNo: r.receipt_no,
+      tableName: r.table_name,
+      personName: r.cancelled_by_name,
+      staffName: (r.staff_membership_id && names.get(r.staff_membership_id)) || r.staff_name,
+      at: r.at.toISOString(),
+      minutes: null,
+      amount: r.total,
+      currency: currencyCode(r.currency),
+      reason: r.cancel_note,
+      link: `/panel/fisler?fis=${r.id}`,
+    });
+    out.set(r.branch_id, e);
+  }
+  return out;
 }
 
 interface AlertRow {

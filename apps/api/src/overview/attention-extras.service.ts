@@ -6,13 +6,17 @@
  */
 import { Injectable, Logger } from '@nestjs/common';
 
-import { visibleBranches } from '../finance/finance-common';
+import { businessToday, visibleBranches } from '../finance/finance-common';
 import { period, warnings } from '../pos/drawer/report';
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { InvoicesService } from '../finance/invoices.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
-import { AttentionItem } from './attention';
+import { openCancellations } from '../sales/sale-alerts.service';
+import { COST_READERS } from '../stock/cost-access';
+import { recipeUnitIssues } from '../stock/stock-recipe-data';
+import { type AttentionItem, DETAIL_LIMIT } from './attention';
+import { longOpenReceipts, treatReceipts } from './attention-receipts';
 import { freshnessOf } from './period-range';
 
 const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'];
@@ -27,19 +31,23 @@ export class AttentionExtrasService {
     private readonly invoices: InvoicesService,
   ) {}
 
-  async items(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
-    const parts = await Promise.all([this.stockCritical(access, q, now), this.invoiceItems(access, q, now), this.posStale(access, q, now)]);
+  async items(access: Access, q: { branchId?: string; detail?: boolean }, now: Date): Promise<AttentionItem[]> {
+    const parts = await Promise.all([this.stockCritical(access, q, now), this.invoiceItems(access, q, now), this.posStale(access, q, now),
+      ...(q.detail ? [this.cancelled(access, q, now), this.recipeUnits(access, q, now)] : [])]);
     if (this.manager(access, 'POS_REPORTS_VIEW')) parts.push(await this.safe<AttentionItem[]>('Kasa', () => this.db.run(access, async tx => {
       const out: AttentionItem[] = [];
       const branches = await visibleBranches(tx, access, ['POS_REPORTS_VIEW'], q);
       for (const b of branches) {
         const p = await period(tx, b, now);
         const w = await warnings(tx, p, now);
+        const canOpen = access.coversBranch('SALES_VIEW', b);
         for (const kind of w.alerts) out.push({
           id: kind + ':' + b.id, kind, severity: kind === 'POS_CASH_DIFF' ? 'critical' : 'warning',
           branchId: b.id, branchName: b.name, at: now.toISOString(), link: '/panel/satis-ekrani/kasa?sube=' + b.id,
           data: kind === 'POS_TILL_OPEN' ? { count: w.late.length, names: w.late.map(l => l.name).join(', '), hours: Math.floor(Math.max(...w.late.map(l => l.minutes)) / 60) }
             : { count: kind === 'POS_LONG_OPEN' ? w.staleCount : w.noSale, minutes: w.staleMinutes, ratio: w.ratio },
+          ...(q.detail && kind === 'POS_TREAT_RATE' ? { receipts: await treatReceipts(tx, b.id, p.day, canOpen) } : {}),
+          ...(q.detail && kind === 'POS_LONG_OPEN' ? { receipts: await longOpenReceipts(tx, b.id, w.staleMinutes, now, canOpen) } : {}),
         });
       }
       return out;
@@ -60,6 +68,42 @@ export class AttentionExtrasService {
       this.logger.warn(`${label} dikkat satırı hesaplanamadı: ${(e as Error).message}`);
       return fallback;
     }
+  }
+
+  /** Bugünün fişinden ya da bugün iptal edilen, yönetici incelemesi bekleyen iptaller; şube başına bir satır. */
+  private async cancelled(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    if (!this.manager(access, 'SALES_VIEW')) return [];
+    return this.safe('İptal', () => this.db.run(access, async (tx) => {
+      const branches = await visibleBranches(tx, access, ['SALES_VIEW'], q);
+      const found = await openCancellations(tx, branches.map((b) => ({ id: b.id, day: businessToday(b, now), tz: b.tz, shift: b.shift })), DETAIL_LIMIT);
+      return branches.flatMap((b): AttentionItem[] => {
+        const receipts = found.get(b.id);
+        return receipts ? [{
+          id: `sale-cancelled:${b.id}`, kind: 'SALE_CANCELLED', severity: 'warning', branchId: b.id, branchName: b.name,
+          at: receipts.items[0].at, link: `/panel/fisler?sekme=supheli&sube=${b.id}`, data: { count: receipts.total }, receipts,
+        }] : [];
+      });
+    }), []);
+  }
+
+  /** Reçete işletmenindir: şubelerinden birinde stoku gören uyarıyı alır; işletme başına bir satır. */
+  private async recipeUnits(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
+    const perms = COST_READERS.filter((p) => this.manager(access, p));
+    if (!perms.length) return [];
+    return this.safe('Reçete birimi', () => this.db.run(access, async (tx) => {
+      const businesses = new Map((await visibleBranches(tx, access, perms, q)).map((b) => [b.businessId, b.businessName]));
+      const out: AttentionItem[] = [];
+      for (const [businessId, businessName] of businesses) {
+        const issues = await recipeUnitIssues(tx, businessId);
+        if (!issues.length) continue;
+        out.push({
+          id: `recipe-unit:${businessId}`, kind: 'RECIPE_UNIT', severity: 'warning', branchId: null, branchName: null, at: now.toISOString(), link: '/panel/stok/receteler',
+          data: { count: new Set(issues.map((i) => i.recipeId)).size, recipeName: issues[0].recipeName, productName: issues[0].productName, businessId, businessName },
+          recipes: { total: issues.length, items: issues.slice(0, DETAIL_LIMIT) },
+        });
+      }
+      return out;
+    }), []);
   }
 
   private async stockCritical(access: Access, q: { branchId?: string }, now: Date): Promise<AttentionItem[]> {
