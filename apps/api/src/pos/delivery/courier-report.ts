@@ -37,8 +37,9 @@ async function rangeOf(tx: Tx, s: BranchScope, access: Access, from?: string, to
 export async function courierReport(tx: Tx, s: BranchScope, access: Access, q: { courier?: string; from?: string; to?: string; page?: number }) {
   const { accountId, branchId } = s;
   const range = await rangeOf(tx, s, access, q.from, q.to);
+  if (q.courier && !/^[\w-]{1,40}$/.test(q.courier)) throw new BadRequestException('Geçersiz kurye durumu süzgeci.');
   const delivered = Prisma.sql`d.account_id = ${accountId}::uuid AND d.branch_id = ${branchId}::uuid AND d.courier <> 'PICKUP' AND d.status = 'DELIVERED'`;
-  const closed = Prisma.sql`${delivered} AND t.closed_at >= ${range.from} AND t.closed_at < ${range.to}`;
+  const closed = Prisma.sql`${delivered} AND t.branch_id = ${branchId}::uuid AND t.closed_at >= ${range.from} AND t.closed_at < ${range.to}`;
   const paid = (channel: string) => Prisma.sql`COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = ${channel}), 0)::float8`;
   const sales = await tx.$queryRaw<Sum[]>(Prisma.sql`
     SELECT ${KEY} AS key, (array_agg(c.name ORDER BY c.created_at DESC))[1] AS name, x.currency, count(*)::int AS delivered,

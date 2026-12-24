@@ -108,7 +108,7 @@ export async function saveZone(tx: Tx, s: Scope, access: Access, dto: ZoneDto, i
   const byKey = new Map(dto.neighborhoods.map(n => n.trim().replace(/\s+/g, ' ')).filter(n => neighborhoodKey(n)).reverse().map(n => [neighborhoodKey(n), n]));
   const neighborhoods = [...byKey.values()].reverse();
   if (!name || !neighborhoods.length) throw new BadRequestException('Bölge adı ve en az bir mahalle girin.');
-  if (dto.fee && dto.taxRateBp === undefined) throw new BadRequestException('Teslimat ücretinin KDV oranını seçin.');
+  if (dto.fee && dto.taxRateBp == null) throw new BadRequestException('Teslimat ücretinin KDV oranını seçin.');
   const others = all.filter(z => z.id !== id);
   if (others.some(z => foldTr(z.name) === foldTr(name))) throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ZONE_NAME', message: tmsg('Bu adda bir teslimat bölgesi var.') });
   const active = dto.active ?? old?.active ?? true;
