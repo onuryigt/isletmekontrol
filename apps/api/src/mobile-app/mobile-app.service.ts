@@ -27,7 +27,7 @@ import { SMS_SENDER, SmsSender } from '../phone/sms';
 import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
-import { MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
+import { answered, MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
 import { ATTEMPT_MS, CloseAction, leftOf, reserveRefund, settleRefund } from './mobile-refund';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
@@ -453,6 +453,12 @@ export class MobileAppService {
         if (prev.memberId !== member.id || prev.amount !== dto.amount || prev.note !== note || prev.requestId) requestReused();
         return { row: prev, duplicate: true };
       }
+      if (!id) {
+        // Kimlik göndermeyen ekran: aynı ödemenin sonucu hâlâ bekleniyorsa yeni tahsilat değil, onun tekrarıdır.
+        await lockRequest(tx, 'odeme:' + member.id);
+        const waiting = await tx.mobilePayment.findFirst({ where: { memberId: member.id, status: 'PENDING', requestId: null, amount: dto.amount, note }, orderBy: { createdAt: 'desc' } });
+        if (waiting) return { row: waiting, duplicate: true };
+      }
       return { row: await this.openPayment(tx, member, { id, amount: dto.amount, note }), duplicate: false };
     }));
     const p = await this.finishPayment(row, !duplicate);
@@ -479,7 +485,7 @@ export class MobileAppService {
     const read = () => this.db.run({ accountId: p.accountId }, (tx) => tx.mobilePayment.findUniqueOrThrow({ where: { id: p.id } }));
     if (first) {
       try {
-        return await this.savePayment(p, await this.pay.charge({ amount: p.amount, reference: p.id }));
+        return await this.savePayment(p, await answered(this.pay.charge({ amount: p.amount, reference: p.id })));
       } catch {
         // Yanıt gelmedi ya da yazılamadı: para alınmış olabilir, aşağıda sorulur.
       }
@@ -488,7 +494,7 @@ export class MobileAppService {
     for (;;) {
       const cur = await read();
       if (cur.status !== 'PENDING') return cur;
-      const found = await this.pay.find({ reference: p.id }).catch(() => null);
+      const found = await answered(this.pay.find({ reference: p.id })).catch(() => null);
       if (found?.state === 'PAID') return this.savePayment(p, { ok: true, reference: found.reference });
       if (found?.state === 'FAILED') return this.savePayment(p, { ok: false, error: found.error });
       // Bu kadar süredir sağlayıcının bilmediği istek ona hiç ulaşmamıştır.
@@ -800,6 +806,8 @@ export class MobileAppService {
     const start = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
       const key = await lockRequest(tx, clientRequestId);
+      // Adisyona işleme ve iade bu satırda sıraya girer: aşağıdaki karar ödemenin son hâline göredir.
+      await tx.$queryRaw`SELECT 1 FROM mobile_payments WHERE id = ${id}::uuid FOR UPDATE`;
       const p = await tx.mobilePayment.findFirst({ where: { id, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       if (prepared) return { refundId: prepared, repeat: false, retry: false };
@@ -816,6 +824,8 @@ export class MobileAppService {
       // Kalan yok ama adisyonda yapılan iadeyi banka reddetmiş: aynı düğme onu yeniden dener.
       const owed = leftOf(p) <= 0 && (await tx.mobilePaymentRefund.findFirst({ where: { paymentId: p.id, status: 'FAILED' }, orderBy: { createdAt: 'asc' } }));
       if (owed) return { refundId: owed.id, repeat: false, retry: true };
+      // `beforeRefund` baktıktan sonra adisyona işlendi: adisyondan silinmeden iade edilirse hesap ödenmiş kalır.
+      if (p.ticketPaymentId && (await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } }))?.status === 'SUCCESS') throw new ConflictException('Ödeme bu arada değişti.');
       const r = leftOf(p) > 0 && (await reserveRefund(tx, p, { amount: leftOf(p), reason: why, byName: (await actorName(tx, access)) || 'Panel', byMembershipId: access.membershipId, ticketAction: 'NONE', closeAction: action, clientRequestId: key }));
       if (!r) throw new ConflictException('Bu ödemenin iadesi zaten sürüyor ya da tamamlandı.');
       return { refundId: r.id, repeat: false, retry: false };

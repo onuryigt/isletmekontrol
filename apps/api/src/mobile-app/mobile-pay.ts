@@ -9,7 +9,7 @@ import { tmsg } from '../i18n/msg';
 
 export const MOBILE_PAY_PROVIDER = Symbol('MOBILE_PAY_PROVIDER');
 
-export type ChargeState = { state: 'PAID'; reference: string } | { state: 'FAILED'; error?: string } | { state: 'NONE' };
+export type ChargeState = { state: 'PAID'; reference: string } | { state: 'FAILED'; error?: string } | { state: 'PENDING' } | { state: 'NONE' };
 
 /**
  * `ok: false` kesin rettir: para hareket etmedi. Hata fırlatılması belirsizliktir: istek ulaşmış olabilir.
@@ -19,10 +19,18 @@ export interface MobilePayProvider {
   readonly driver: string;
   /** `reference`: ödeme kaydının kimliği; sağlayıcıya istek kimliği (idempotency key) olarak gider. */
   charge(input: { amount: number; reference: string }): Promise<{ ok: boolean; reference?: string; error?: string }>;
-  /** Tahsilatın sağlayıcıdaki sonucu; `reference` tahsilattakiyle aynıdır. `NONE`: böyle bir tahsilat yok ya da sürüyor. */
+  /** Tahsilatın sağlayıcıdaki sonucu; `reference` tahsilattakiyle aynıdır. `PENDING`: sürüyor; `NONE`: bu istek kuruluşa hiç ulaşmamış. */
   find(input: { reference: string }): Promise<ChargeState>;
   /** `reference`: sağlayıcının tahsilat numarası; `key`: istek kimliği, aynı `key` parayı ikinci kez vermez. */
   refund(input: { amount: number; reference: string; key?: string }): Promise<{ ok: boolean; error?: string }>;
+}
+
+/** Bu sürede yanıt vermeyen kuruluşun sonucu belirsizdir (sonra sorulur): asılı kalan bir bağlantı saati ve isteği durdurmaz. */
+export const ANSWER_MS = 60_000;
+export function answered<T>(work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('Ödeme kuruluşu yanıt vermedi.')), ANSWER_MS); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 export class FakeMobilePayProvider implements MobilePayProvider {

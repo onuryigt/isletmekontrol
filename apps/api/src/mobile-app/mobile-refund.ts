@@ -11,12 +11,13 @@
  */
 import { Logger } from '@nestjs/common';
 import { MobilePayment, MobilePaymentRefund, Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
 
 import type { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { tmsg } from '../i18n/msg';
 import type { StaffCtx } from '../pos/pos-auth.service';
-import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, MobilePayProvider } from './mobile-pay';
+import { answered, APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, MobilePayProvider } from './mobile-pay';
 
 /** Yanıtı gelmeyen sağlayıcı isteği bu süreden sonra yeniden sorulur; süren iade ve işleme kilidi de o kadar tutulur. */
 export const ATTEMPT_MS = 2 * 60_000;
@@ -82,9 +83,11 @@ export async function settleRefund(db: PrismaService, pay: MobilePayProvider, ac
   if (pay.driver === 'NONE' || p.provider !== pay.driver) result = { ok: false, error: MOBILE_PAYMENT_UNAVAILABLE };
   else {
     try {
-      result = await pay.refund({ reference: p.providerRef ?? p.id, amount: claimed.amount, key: claimed.declines ? `${id}:${claimed.declines}` : id });
+      result = await answered(pay.refund({ reference: p.providerRef ?? p.id, amount: claimed.amount, key: claimed.declines ? `${id}:${claimed.declines}` : id }));
     } catch {
-      return db.run({ accountId }, (tx) => tx.mobilePaymentRefund.update({ where: { id }, data: { error: tmsg('Ödeme kuruluşu yanıt vermedi; sonuç yeniden sorulacak.') } }));
+      // Bu arada başka deneme sonucu yazmış olabilir: o değişmez.
+      await db.run({ accountId }, (tx) => tx.mobilePaymentRefund.updateMany({ where: { id, status: 'PENDING' }, data: { error: tmsg('Ödeme kuruluşu yanıt vermedi; sonuç yeniden sorulacak.') } }));
+      return findRefund(db, accountId, id);
     }
   }
   return db.run({ accountId }, async (tx) => {
@@ -120,18 +123,47 @@ export const withRefundIntent = (ctx: StaffCtx, intent: RefundIntent) => void in
 let settle: ((accountId: string, refundId: string) => Promise<unknown>) | null = null;
 export const onTicketRefund = (fn: typeof settle) => void (settle = fn);
 
-type TicketPayment = { id: string; ticketId: string; kind: string; provider: string | null; source: string; amount: number };
+type TicketPayment = { id: string; ticketId: string; kind: string; provider: string | null; source: string; amount: number; clientOpId: string | null };
+
+/** Aynı girdiden hep aynı işlem kimliği: komut tekrarlanırsa motor ikinci kez uygulamaz. */
+export function opId(seed: string) {
+  const h = createHash('sha256').update('k-mobil:' + seed).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Ödemeyi adisyona işleyen komutun kimliği. İadesi olmuş ödeme yeniden işlenirken önceki komut yinelenmez. */
+export async function postingOp(tx: Tx, p: Pick<MobilePayment, 'id' | 'refundedAmount'>) {
+  const returns = await tx.mobilePaymentRefund.count({ where: { paymentId: p.id } });
+  return opId('pay:' + p.id + (returns ? `:${p.refundedAmount}:${returns}` : ''));
+}
+
+/** Adisyona işlendi ama bağı henüz yazılmadı (ya da sunucu arada kapandı): ödeme, işleyen komutun kimliğiyle bulunur. */
+async function unlinkedPaymentOf(tx: Tx, p: TicketPayment) {
+  for (const m of await tx.mobilePayment.findMany({ where: { ticketId: p.ticketId, ticketPaymentId: null, postedAt: null, status: 'PAID' } })) {
+    if ((await postingOp(tx, m)) === p.clientOpId) return m;
+  }
+  return null;
+}
 
 /** Adisyon ödemesinin uygulama ödemesi; yoksa null. Gel-al siparişinde tahsilat paketin "çevrimiçi" ödemesidir. */
 export async function mobilePaymentOf(tx: Tx, p: TicketPayment): Promise<MobilePayment | null> {
   if (p.kind === 'MOBILE' && p.provider === APP_METHOD_PROVIDER) {
     return (await tx.mobilePayment.findFirst({ where: { ticketPaymentId: p.id } }))
-      // Adisyona yeni işlendi, bağı henüz yazılmadı.
-      ?? tx.mobilePayment.findFirst({ where: { ticketId: p.ticketId, ticketPaymentId: null, postedAt: null, status: 'PAID', refundLockAt: { not: null } } });
+      ?? unlinkedPaymentOf(tx, p);
   }
   if (p.kind !== 'ONLINE' || p.source !== 'DELIVERY') return null;
-  const order = await tx.mobileOrder.findFirst({ where: { ticketId: p.ticketId, kind: 'PICKUP', paymentId: { not: null } }, select: { paymentId: true } });
-  return order ? tx.mobilePayment.findUnique({ where: { id: order.paymentId! } }) : null;
+  return tx.mobilePayment.findFirst({ where: { ticketId: p.ticketId, ticketPaymentId: null, postedAt: { not: null } } });
+}
+
+/**
+ * Adisyona kendiliğinden işlenemeyen uygulama ödemesini kasiyer "Mobil ödeme" ile elle işler. Ödeme kaydı o
+ * satıra bağlanır: sonradan kasada ya da panelde yapılan iade öbüründe de görünür, tutar bir kez döner.
+ */
+export async function linkByHand(tx: Tx, p: Pick<TicketPayment, 'id' | 'ticketId' | 'kind' | 'provider' | 'amount'>) {
+  if (p.kind !== 'MOBILE' || p.provider !== APP_METHOD_PROVIDER) return;
+  const waiting = await tx.mobilePayment.findMany({ where: { ticketId: p.ticketId, ticketPaymentId: null, postedAt: null, status: 'PAID', postError: { not: null } }, orderBy: { createdAt: 'asc' } });
+  const m = waiting.find((x) => leftOf(x) === p.amount);
+  if (m) await tx.mobilePayment.updateMany({ where: { id: m.id, status: 'PAID', ticketPaymentId: null, refundedAmount: m.refundedAmount, ...lockFree() }, data: { ticketPaymentId: p.id, postedAt: new Date(), postError: null } });
 }
 
 /**
@@ -158,6 +190,7 @@ export async function ticketPaymentReturned(tx: Tx, ctx: StaffCtx, p: TicketPaym
   if (!row) return;
   if (intent) intent.refundId = row.id;
   if (repost) await tx.mobilePayment.update({ where: { id: m.id }, data: { ticketPaymentId: null, postedAt: null } });
+  else if (!m.postedAt) await tx.mobilePayment.update({ where: { id: m.id }, data: { ticketPaymentId: p.id, postedAt: new Date(), postError: null } });
   // Panel sonucu kendi isteğinde bekler.
   if (!intent) onCommit(() => settle?.(ctx.accountId, row.id).catch(() => Logger.warn('Uygulama ödemesinin iadesi yeniden denenecek.')));
 }

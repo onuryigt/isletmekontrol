@@ -1,5 +1,5 @@
 import { APP_METHOD_PROVIDER, mobilePayFromEnv, paymentMethodAvailable } from '../mobile-app/mobile-pay';
-import { mobilePaymentOf, ticketPaymentReturned } from '../mobile-app/mobile-refund';
+import { linkByHand, mobilePaymentOf, ticketPaymentReturned } from '../mobile-app/mobile-refund';
 import { guardPosOpening } from '../modules/pos-operation-lock';
 /**
  * POS-5: ödeme motoru (docs/pos-5.md). `PosTicketsService.apply` komutu
@@ -568,6 +568,7 @@ async function pay(env: PayEnv) {
       matchStatus: matchLater ? 'UNMATCHED' : null,
     },
   });
+  if (status === 'SUCCESS') await linkByHand(tx, { id: paymentId, ticketId: t.id, kind: method.kind, provider: method.provider, amount });
   if (lineShares) await applyLineShares(tx, lineShares as unknown as Prisma.JsonValue, 1);
   // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
   if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;
@@ -811,9 +812,10 @@ async function paymentReturn(env: PayEnv) {
 /** Ödeme adisyondan çıkar; kalem payları ve cari, sadakat, puan hareketi geri alınır. */
 async function returnPaymentRow(tx: Tx, ctx: StaffCtx, p: PaymentRow, reason: string | null) {
   await reverseKind(tx, ctx, p, p.amount - p.refundedAmount, 'Ödeme iade edildi');
-  await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason });
   await applyLineShares(tx, p.lineShares, -1);
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'RETURNED', refundedAmount: p.amount } });
+  // Kilit sırası her yolda aynıdır: önce adisyon ödemesi, sonra uygulama ödemesi.
+  await ticketPaymentReturned(tx, ctx, p, p.amount - p.refundedAmount, { reason });
 }
 
 /** Cihaz açık adisyondaki iadeyi onayladı: belge o anda kesinleşir. */

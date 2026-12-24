@@ -38,7 +38,9 @@ POST /mobile-app/payments
 ```
 
 - `PAYMENT_PENDING`: "Ödemenin sonucu bekleniyor" gösterilir, birkaç saniye arayla **aynı kimlikle** yinelenir. Yeni ödeme
-  başlatılmaz. Sunucu da dakikada bir sorar; en geç birkaç dakikada `PAID` ya da `FAILED` olur.
+  başlatılmaz. Sunucu da dakikada bir sorar; kuruluş yanıt verince `PAID` ya da `FAILED` olur.
+- `clientRequestId` göndermeyen ekranda, sonucu beklenen ödemeyle tutarı ve notu aynı olan istek onun tekrarı sayılır
+  (`duplicate: true`). Sonuç belli olduktan sonra gelen istek yeni ödemedir; bu yüzden kimlik gönderilmelidir.
 - `GET /mobile-app/me` artık `pendingPayments: [{ id, amount, note, createdAt }]` verir ("Sonucu bekleniyor" satırı) ve
   `payments[]` içinde `refundedAmount` taşır. `payments[]` listesine bekleyen ödeme girmez.
 - Masa siparişinde ödeme alınamazsa yanıt 201 kalır: `{ "payment": null, "paymentError": "...", "paymentCode": "PAYMENT_PENDING" | "PAYMENT_FAILED" }`.
@@ -66,6 +68,7 @@ POST /mobile-admin/payments/{id}/refunds
 
 200 { "refund": { "id": "...", "amount": 10000, "ticketAction": "REPOST", "status": "DONE" }, "payment": { ... }, "repost": "POSTED" }
 409 { "code": "REFUND_FAILED", "message": "..." }                       hiçbir tutar ayrılmadı, yeniden denenebilir
+409 { "message": "Ödeme bu arada değişti." }                            ödeme o anda adisyona işlendi: listeyi yenileyip yeniden deneyin (close)
 409 { "code": "REFUND_OWED", "refundId": "...", "message": "..." }      adisyon iade edildi, para dönmedi: yalnız .../retry
 ```
 
@@ -73,6 +76,8 @@ POST /mobile-admin/payments/{id}/refunds
 
 - Uygulamadan ödenmiş hesapta kasiyer **para vermez**: `REFUND`, `PAYMENT_VOID` ve `PAYMENT_RETURN` komutları "Mobil ödeme" tutarını
   kendiliğinden üyenin kartına gönderir, ödeme kaydı iade görünür. İade penceresine bu bilgi yazılmalı.
+- Kendiliğinden işlenemeyen uygulama ödemesi (`postError`) kasada "Mobil ödeme" ile aynı tutarda elle işlenince ödeme kaydına
+  bağlanır; sonraki iadesi de üyenin kartına gider. Tutar farklıysa bağlanmaz, iade panelden yapılır.
 - Uygulama ödemesinin yöntemi değiştirilemez: 409 `MOBILE_PAYMENT_EDIT` (adisyon ve paket geçmişi).
 - Hediye teslim kodu ucu `clientRequestId?` alır; gönderilirse aynı adisyonda yinelenen kod 404 yerine ilk sonucu döndürür.
 
@@ -80,4 +85,6 @@ POST /mobile-admin/payments/{id}/refunds
 
 `src/mobile-app/mobile-pay.ts` arayüzü: `charge` ödeme kimliğini, `refund` ise `key` değerini istek kimliği (idempotency key) olarak
 göndermeli; `find` ödeme kimliğiyle sonucu sormalı. `ok: false` yalnız kesin rette döner; zaman aşımı ve belirsizlik hata olarak fırlatılır.
+`find`, bankada süren tahsilatta `PENDING`, kuruluşa hiç ulaşmamış istekte `NONE` döner: 2 dakikadan sonra `NONE` "para çekilmedi" demektir.
+60 saniyede yanıt gelmezse sunucu sonucu belirsiz sayar ve sonra sorar.
 Bu üçünü desteklemeyen kuruluş bağlanmamalıdır.

@@ -24,6 +24,8 @@ export class Bank {
   declineRefund = 0;
   slow = 0;
   down = false;
+  /** Banka tahsilatı aldı, sonucu henüz belli değil. */
+  running = false;
 
   constructor(readonly pay: MobilePayProvider) {
     const wait = () => (this.slow ? new Promise((r) => setTimeout(r, this.slow)) : null);
@@ -37,6 +39,7 @@ export class Bank {
     };
     pay.find = async ({ reference }) => {
       if (this.down) throw new Error('banka yanıt vermiyor');
+      if (this.running) return { state: 'PENDING' };
       return this.taken.has(reference) ? { state: 'PAID', reference: 'banka-' + reference } : { state: 'NONE' };
     };
     pay.refund = async ({ amount, key, reference }) => {
@@ -54,7 +57,7 @@ export class Bank {
   reset() {
     this.taken.clear();
     this.returned.clear();
-    Object.assign(this, { charges: 0, lose: 0, loseRefund: 0, decline: 0, declineRefund: 0, slow: 0, down: false });
+    Object.assign(this, { charges: 0, lose: 0, loseRefund: 0, decline: 0, declineRefund: 0, slow: 0, down: false, running: false });
   }
 }
 

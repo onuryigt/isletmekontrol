@@ -25,6 +25,9 @@ END $$;
 -- Siparişin istek kimliği: bir siparişin aynı anda tek bekleyen ya da alınmış ödemesi olur; reddedilenden sonra yeniden denenebilir.
 ALTER TABLE mobile_payments ADD COLUMN request_id UUID;
 CREATE UNIQUE INDEX mobile_payments_request_live_key ON mobile_payments(account_id, request_id) WHERE status IN ('PENDING', 'PAID');
+-- Adisyondan ödemeye giden yol (kasada iade, aynı masanın öbür ödemesi) ve saatin dakikada bir aradığı açık ödemeler.
+CREATE INDEX mobile_payments_ticket_idx ON mobile_payments(ticket_id) WHERE ticket_id IS NOT NULL;
+CREATE INDEX mobile_payments_open_idx ON mobile_payments(account_id) WHERE status = 'PENDING' OR (status = 'PAID' AND request_id IS NOT NULL AND ticket_id IS NULL);
 ALTER TABLE mobile_payments DROP CONSTRAINT mobile_payments_status_check;
 ALTER TABLE mobile_payments ADD CONSTRAINT mobile_payments_status_check CHECK (status IN ('PENDING', 'PAID', 'FAILED', 'REFUNDED', 'CANCELLED'));
 

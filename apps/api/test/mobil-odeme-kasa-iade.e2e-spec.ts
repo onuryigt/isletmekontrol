@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { MobileClock } from '../src/mobile-app/mobile-clock';
+import { MobilePosService } from '../src/mobile-app/mobile-pos.service';
 import { MobileKit, mobileKit } from './mobil-tekrar-kit';
 
 jest.setTimeout(240_000);
@@ -101,6 +102,95 @@ describe('Uygulama ödemesi · kasada iade', () => {
     expect(await k.payment(paymentId)).toMatchObject({ status: 'REFUNDED' });
     expect(k.bank.out).toBe(10_000);
     await retry(k.a, k.a.businessId).expect(200);
+    expect(k.bank.out).toBe(10_000);
+  });
+
+  it('sunucu ödemeyi adisyona işleyip bağını yazamadan kapandıysa: saat bağı kurar, kasada iade yine üyeye döner', async () => {
+    const cut = (id: string) => k.rows(`UPDATE mobile_payments SET ticket_payment_id = NULL, posted_at = NULL, refund_lock_at = now() AT TIME ZONE 'UTC' - interval '5 minutes' WHERE id = $1`, id);
+    const one = await paidTable();
+    const link = (await k.payment(one.paymentId)).ticket_payment_id;
+    await cut(one.paymentId);
+    await k.app.get(MobileClock).tick();
+    expect((await k.cmd(one.ticketId, { type: 'REFUND', ...why('REFUND') })).status).toBe(200);
+    expect(await settled(one.paymentId)).toMatchObject({ status: 'REFUNDED', ticket_payment_id: link, refund_lock_at: null });
+    expect((await k.rows('SELECT post_error FROM mobile_payments WHERE id = $1', one.paymentId))[0].post_error).toBeNull();
+    // Saat uğramadan kasada iade edildi.
+    const two = await paidTable();
+    await cut(two.paymentId);
+    expect((await k.cmd(two.ticketId, { type: 'REFUND', ...why('REFUND') })).status).toBe(200);
+    expect(await settled(two.paymentId)).toMatchObject({ status: 'REFUNDED', refunded_amount: 10_000, ticket_payment_id: expect.any(String) });
+    expect(k.bank.out).toBe(20_000);
+  });
+
+  it('banka panelden kapatmayı reddederse ödeme adisyona geri işlenir ve yeniden denenebilir', async () => {
+    const { ticketId, paymentId } = await paidTable();
+    expect((await k.cmd(ticketId, { type: 'REOPEN', ...why('REOPEN') })).status).toBe(200);
+    const close = () => k.a.api.post(`/mobile-admin/payments/${paymentId}/close`).send({ ...k.q, action: 'CANCEL', reason: 'Vazgeçti' });
+    k.bank.declineRefund = 1;
+    expect((await close().expect(409)).body.code).toBe('REFUND_FAILED');
+    await k.app.get(MobileClock).tick();
+    expect(await k.payment(paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 0, posted_at: expect.any(Date) });
+    expect(await k.ticket(ticketId)).toMatchObject({ status: 'PAID', paidTotal: 10_000 });
+    expect((await k.cmd(ticketId, { type: 'REOPEN', ...why('REOPEN') })).status).toBe(200);
+    await close().expect(200);
+    await k.app.get(MobileClock).tick();
+    expect(await k.payment(paymentId)).toMatchObject({ status: 'CANCELLED', refunded_amount: 10_000 });
+    expect(await k.ticket(ticketId)).toMatchObject({ status: 'OPEN', paidTotal: 0 });
+    expect(k.bank.out).toBe(10_000);
+  });
+
+  it('açık adisyonda kasa, panel ve saat aynı anda çalışsa da adisyonda kalan, ödeme kaydı ve banka hep aynı tutarı söyler', async () => {
+    const seen: number[] = [];
+    for (let round = 0; round < 6; round++) {
+      k.bank.reset();
+      const { ticketId, paymentId } = await paidTable();
+      expect((await k.cmd(ticketId, { type: 'REOPEN', ...why('REOPEN') })).status).toBe(200);
+      const id = (await k.payment(paymentId)).ticket_payment_id;
+      const key = randomUUID();
+      const panel = (path: string, body: object) => k.a.api.post(`/mobile-admin/payments/${paymentId}/${path}`).send({ ...k.q, reason: 'Panelden', ...body });
+      k.bank.slow = 80;
+      k.bank.loseRefund = round % 2;
+      const all = await Promise.all([
+        panel('close', { action: 'REFUND', clientRequestId: key }), panel('close', { action: 'REFUND', clientRequestId: key }),
+        panel('refunds', { amount: 4000 }),
+        k.cmd(ticketId, { type: 'PAYMENT_VOID', paymentId: id, ...why('PAYMENT_VOID') }),
+        k.app.get(MobileClock).tick().then(() => ({ status: 200 })),
+      ]);
+      seen.push(...all.map((r) => r.status));
+      await new Promise((r) => setTimeout(r, 400));
+      k.bank.slow = 0;
+      await k.rows(`UPDATE mobile_payment_refunds SET attempted_at = attempted_at - interval '5 minutes', created_at = created_at - interval '5 minutes' WHERE payment_id = $1`, paymentId);
+      for (let i = 0; i < 2; i++) await k.app.get(MobileClock).tick();
+      const p = await k.payment(paymentId);
+      expect(p.refund_lock_at).toBeNull();
+      expect(p.refunded_amount).toBe(k.bank.out);
+      expect([4000, 10_000]).toContain(k.bank.out);
+      expect((await k.ticket(ticketId)).paidTotal).toBe(10_000 - k.bank.out);
+      expect(p.status).toBe(k.bank.out === 10_000 ? 'REFUNDED' : 'PAID');
+    }
+    expect(seen.filter((s) => ![200, 409].includes(s))).toEqual([]);
+  });
+
+  it('kasiyerin "Mobil ödeme" ile elle işlediği uygulama ödemesi de bağlanır: kasada iade edilince para üyeye bir kez döner', async () => {
+    await paidTable();
+    const o = await k.tableOrder();
+    const pos = k.app.get(MobilePosService);
+    const post = jest.spyOn(pos, 'postPayment').mockResolvedValue('RETRY');
+    const paymentId = (await o.link(m).expect(201)).body.payment.id as string;
+    post.mockRestore();
+    // Ödeme işlenmeden adisyon kapandı; kasiyer yeniden açıp elle işler.
+    const app = (await k.rows(`SELECT id FROM pos_payment_methods WHERE business_id = $1 AND kind = 'MOBILE' AND provider = 'UYGULAMA'`, k.a.businessId))[0].id;
+    const cash = (await k.a.api.post('/pos/payment-methods').send({ ...k.q, kind: 'CASH', name: 'Nakit' }).expect(201)).body.id;
+    expect((await k.cmd(o.ticketId, { type: 'PAY', paymentMethodId: cash, mode: 'FULL' })).status).toBe(200);
+    expect(await pos.postPayment(k.a.accountId, paymentId)).toBe('FAILED');
+    expect((await k.cmd(o.ticketId, { type: 'REOPEN', ...why('REOPEN') })).status).toBe(200);
+    const paid = (await k.rows(`SELECT id FROM pos_ticket_payments WHERE ticket_id = $1 AND status = 'SUCCESS'`, o.ticketId))[0].id;
+    expect((await k.cmd(o.ticketId, { type: 'PAYMENT_VOID', paymentId: paid, ...why('PAYMENT_VOID') })).status).toBe(200);
+    expect((await k.cmd(o.ticketId, { type: 'PAY', paymentMethodId: app, mode: 'AMOUNT', amount: 10_000, externalCardConfirmed: true })).body).toMatchObject({ ticket: { status: 'PAID' } });
+    expect((await k.ticket(o.ticketId)).status).toBe('PAID');
+    expect(await k.payment(paymentId)).toMatchObject({ ticket_payment_id: expect.any(String), posted_at: expect.any(Date) });
+    expect((await k.cmd(o.ticketId, { type: 'REFUND', ...why('REFUND') })).status).toBe(200);
+    expect(await settled(paymentId)).toMatchObject({ status: 'REFUNDED', refunded_amount: 10_000 });
     expect(k.bank.out).toBe(10_000);
   });
 

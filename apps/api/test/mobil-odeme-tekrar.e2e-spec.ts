@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { MobileAppService } from '../src/mobile-app/mobile-app.service';
 import { MobileClock } from '../src/mobile-app/mobile-clock';
+import { MobilePosService } from '../src/mobile-app/mobile-pos.service';
 import { MobileKit, mobileKit } from './mobil-tekrar-kit';
 
 jest.setTimeout(240_000);
@@ -85,6 +87,55 @@ describe('Uygulama ödemesi · istek tekrarı', () => {
     await tick();
     expect([(await k.payment(paid)).status, (await k.payment(never)).status]).toEqual(['PAID', 'FAILED']);
     expect(k.bank.charges).toBe(2);
+  });
+
+  it('ödeme: kimlik göndermeyen eski ekran, sonucu beklenen ödemeyi yineleyince ikinci kez tahsil edilmez', async () => {
+    const m = await k.member('Eski Ekranlı');
+    k.bank.lose = 1;
+    k.bank.down = true;
+    const body = { amount: 5000, note: 'Hesap' };
+    const lost = (await m.post('/payments', body).expect(409)).body;
+    expect(lost.code).toBe('PAYMENT_PENDING');
+    k.bank.down = false;
+    expect((await m.post('/payments', body).expect(201)).body).toMatchObject({ id: lost.paymentId, status: 'PAID', duplicate: true });
+    expect([k.bank.charges, k.bank.in]).toEqual([1, 5000]);
+    // Sonuç belli olduktan sonraki istek yeni ödemedir.
+    await m.post('/payments', body).expect(201);
+    expect(k.bank.charges).toBe(2);
+  });
+
+  it('ödeme: bankada hâlâ süren tahsilat "alınmadı" sayılmaz; sonuç belli olunca yazılır', async () => {
+    const m = await k.member('Süren Ödeme');
+    k.bank.lose = 1;
+    k.bank.running = true;
+    const clientRequestId = randomUUID();
+    await m.post('/payments', { amount: 5000, clientRequestId }).expect(409);
+    await old('mobile_payments', clientRequestId, 30);
+    await tick();
+    expect((await k.payment(clientRequestId)).status).toBe('PENDING');
+    k.bank.running = false;
+    await tick();
+    expect((await k.payment(clientRequestId)).status).toBe('PAID');
+  });
+
+  it('panel: iade kararı verilirken adisyona işlenen ödeme, adisyondan silinmeden iade edilmez', async () => {
+    const m = await k.member('Araya Giren');
+    const o = await k.tableOrder();
+    const [app, pos] = [k.app.get(MobileAppService), k.app.get(MobilePosService)];
+    const post = jest.spyOn(pos, 'postPayment').mockResolvedValue('RETRY');
+    const id = (await o.link(m).expect(201)).body.payment.id as string;
+    post.mockRestore();
+    // Saat, panelin iki adımı arasında ödemeyi adisyona işler.
+    const close = app.closePayment.bind(app);
+    const between = jest.spyOn(app, 'closePayment').mockImplementationOnce(async (...args) => {
+      expect(await pos.postPayment(k.a.accountId, id)).toBe('POSTED');
+      return close(...args);
+    });
+    const res = await k.a.api.post(`/mobile-admin/payments/${id}/close`).send({ ...k.q, action: 'REFUND', reason: 'Vazgeçti' });
+    between.mockRestore();
+    expect([res.status, k.bank.out]).toEqual([409, 0]);
+    expect(await k.payment(id)).toMatchObject({ status: 'PAID', refunded_amount: 0 });
+    expect(await k.ticket(o.ticketId)).toMatchObject({ status: 'PAID', paidTotal: 10_000 });
   });
 
   it('gel-al: aynı sipariş aynı anda ya da yanıt kaybolduktan sonra yinelenirse tek sipariş ve tek tahsilat olur', async () => {
@@ -249,7 +300,7 @@ describe('Uygulama ödemesi · istek tekrarı', () => {
   it('banka yavaşken bağlantı havuzu tükenmez: ödeme beklerken başka istekler yanıt alır', async () => {
     const m = await k.member('Yavaş Banka');
     k.bank.slow = 2500;
-    const slow = Array.from({ length: 30 }, () => m.post('/payments', { amount: 500 }).then((r) => r.status));
+    const slow = Array.from({ length: 30 }, (_, i) => m.post('/payments', { amount: 500 + i }).then((r) => r.status));
     await new Promise((r) => setTimeout(r, 1200));
     const started = Date.now();
     await m.me();
