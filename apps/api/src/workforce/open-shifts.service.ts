@@ -13,6 +13,7 @@ import { checkAvailability } from './availability';
 import { assertAvailabilityConfirmed, availabilityFor, loadSlots, StoredSlot } from './availability.service';
 import { DAY } from './dates';
 import { ApplyOpenShiftDto, CreateOpenShiftDto, OpenShiftQueryDto, SelectOpenShiftDto } from './dto';
+import { weeklyBlock } from './shift-issues';
 import { findShiftConflict, parseShiftTimes } from './shift-rules';
 import { branchTimeZone, loadActiveMember, loadBranch, visibility, workplacesOf, worksAt } from './workplace';
 
@@ -189,7 +190,9 @@ export class OpenShiftsService {
       if (!worksAt(await workplacesOf(tx, app.membershipId), r.branchId)) throw new ConflictException('Bu kişi artık bu şubede çalışmıyor.');
       const tz = branchTimeZone(r.branch);
       await lockRow(tx, 'memberships', app.membershipId);
-      const conflict = await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName);
+      const conflict =
+        (await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName)) ??
+        (await weeklyBlock(tx, { membershipId: app.membershipId, name: member.user.fullName }, r, r.branch));
       if (conflict) throw new ConflictException(conflict);
       assertAvailabilityConfirmed(await availabilityFor(tx, app.membershipId, r.startsAt, r.endsAt, tz, member.user.fullName), dto.allowUnavailable);
 
@@ -423,8 +426,10 @@ export class OpenShiftsService {
         note: a.note,
         createdAt: a.createdAt,
         decidedAt: a.decidedAt,
-        /** Seçilirse çakışma çıkar mı (aynı saatte vardiya, onaylı izin)? Varsa seçilemez. */
-        conflict: waiting ? await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name) : null,
+        /** Seçilirse çakışma çıkar mı (aynı saatte vardiya, onaylı izin, engel kipindeki haftalık sınır)? Varsa seçilemez. */
+        conflict: waiting
+          ? ((await findShiftConflict(tx, a.membershipId, r.startsAt, r.endsAt, tz, [], name)) ?? (await weeklyBlock(tx, { membershipId: a.membershipId, name }, r, r.branch)))
+          : null,
         availability: waiting ? checkAvailability(all.get(a.membershipId) ?? [], r.startsAt, r.endsAt, tz, name) : null,
       });
     }
