@@ -199,6 +199,21 @@ export class AiToolsService {
     return this.available(access).filter((t) => !t.input);
   }
 
+  /** Kişi asistanda birden çok etkin şubenin satışını görüyor mu? "Şubeler" grubu buna göre açılır. */
+  async manyBranches(access: Access): Promise<boolean> {
+    if (!managerScope(access, 'SALES_VIEW')) return false;
+    const where = (access.has('AI_USE') ? access.withScopeCeiling('AI_USE') : access).branchWhere('SALES_VIEW');
+    if (!where) return false;
+    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] }, select: { id: true }, take: 2 }));
+    return rows.length > 1;
+  }
+
+  /** Kişiye gösterilen hazır sorular; şube karşılaştıran sorular tek şubede çıkmaz. */
+  async shownPresets(access: Access): Promise<{ manyBranches: boolean; presets: ToolMeta[] }> {
+    const manyBranches = await this.manyBranches(access);
+    return { manyBranches, presets: this.presets(access).filter((t) => manyBranches || !t.manyOnly) };
+  }
+
   /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
   async match(access: Access, text: string): Promise<string | null> {
     const ors = [...new Set(['AI_USE', ...Object.values(REPORT_PERMISSION)])].map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);

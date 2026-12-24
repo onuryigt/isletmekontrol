@@ -26,6 +26,16 @@ const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
 const SIX_MONTHS = { from: '2026-07-01', to: '2026-12-21' };
 const DEC_TEXT = '1 Aralık 2026 – 21 Aralık 2026';
 const REPORTS = TOOL_CATALOG.filter((t) => t.period);
+/** Varsayılan dönemi bu ay olmayan raporların yazdığı tarih. */
+const DEFAULT_RANGE: Record<string, string> = {
+  income_expense: '1 Temmuz 2026 – 21 Aralık 2026',
+  branch_no_sales: 'Bugün (21 Aralık 2026)',
+  menu_suggestions: '22 Kasım 2026 – 21 Aralık 2026',
+  weekly_deviations: '15 Aralık 2026 – 21 Aralık 2026',
+  staff_hours: '21 Aralık 2026',
+  daily_sales: '15 Aralık 2026 – 21 Aralık 2026',
+  top_products: '14 Aralık 2026 – 20 Aralık 2026',
+};
 
 const tl = (minor: number) => money(minor, 'TRY');
 const pct = (v: number) => `%${v.toLocaleString('tr-TR')}`;
@@ -108,8 +118,8 @@ describe('asistan rapor yanıtları', () => {
     await db.connect();
     A = await signup(app, 'Rapor Kafe');
     B = await signup(app, 'Öbür Lokanta');
-    for (const m of ['AI', 'FINANCE', 'STOCK']) await api().put(`/modules/${m}`).send({ enabled: true }).expect(200);
-    for (const m of ['AI', 'FINANCE']) await api(B.token, B).put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    for (const m of ['AI', 'FINANCE', 'STOCK', 'POS', 'LOYALTY']) await api().put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    for (const m of ['AI', 'FINANCE', 'POS', 'LOYALTY']) await api(B.token, B).put(`/modules/${m}`).send({ enabled: true }).expect(200);
     kadikoy = (await api().post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
 
     const wide = ['SALES_VIEW', 'ATTENDANCE_VIEW', 'FINANCE_VIEW'].map((permission) => ({ permission, scope: 'ACCOUNT' }));
@@ -323,7 +333,7 @@ describe('asistan rapor yanıtları', () => {
     for (const t of REPORTS) {
       const a = await ask({ tool: t.key, text: t.question });
       expect([t.key, a.intent]).toEqual([t.key, t.key]);
-      expect(a.content).toContain(t.key === 'income_expense' ? '1 Temmuz 2026 – 21 Aralık 2026' : DEC_TEXT);
+      expect(a.content).toContain(DEFAULT_RANGE[t.key] ?? DEC_TEXT);
     }
   });
 

@@ -25,14 +25,14 @@ describe('İşletme asistanı', () => {
     ['Bugün en çok ne sattık?', 'top_products_today'],
     ['Nakit ve kart tutarları nasıl?', 'payments_today'],
     ['Bugün kaç kuver yaptık?', 'covers_today'],
-    ['Geçen hafta hangi ürün en çok satıldı?', null],
+    ['Geçen hafta hangi ürün en çok satıldı?', 'top_products'],
     ['Dünkü ödemeler', null],
     ['Bugün stokta bitmek üzere olan neler var?', 'critical_stock'],
     ['Bugün kim çalışıyor?', 'working_now'],
   ])('%s', (q, key) => expect(matchTool(q as string)).toBe(key));
 
   it.each([
-    '15 Mart şube cirosu', 'Ocak ayında en çok satan ürünler',
+    '15 Mart şube cirosu', '15 Ocak en çok satan ürünler',
     'Geçen sene ciro ne kadardı?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
     'Önceki gün ciro ne kadar?', 'Evvelsi gün ciro ne kadardı?', 'Ramazanda ciro ne kadardı?',
     'En çok satan şube hangisi?',
