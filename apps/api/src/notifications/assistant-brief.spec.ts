@@ -8,7 +8,7 @@ const branch = { id: 'b', name: 'Rıhtım', businessName: 'İskele', currency: '
 const pref = { assistantBriefBranchId: 'b', assistantBriefHour: 9, assistantBriefRisksOnly: false, assistantBriefLastDay: null, assistantBriefNextAt: new Date('2026-10-10T06:00:00Z') };
 const today = new Date('2026-10-10T06:15:00Z');
 const row: FranchiseDailyRow = {
-  branchId: 'b', businessId: 'biz', branch: 'Rıhtım', business: 'İskele', receipts: 27, avgBasket: 20000,
+  branchId: 'b', businessId: 'biz', branch: 'Rıhtım', business: 'İskele', city: null, receipts: 27, avgBasket: 20000,
   net: 540000, prevNet: 600000, prevReceipts: 29, discount: 0, treat: 0, cancelledCount: 0, cancelledTotal: 0,
   returnCount: 0, returnTotal: 0, currency: 'TRY', currencies: ['TRY'], currencyTotals: [], change: -10, share: 100, rank: 1, alerts: [],
 };
