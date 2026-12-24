@@ -6,6 +6,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { isFeeItem } from '../pos/delivery-fee';
 import { convertQuantity, Dec, dec, type UnitRef } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, grossQuantity, RecipeShape, SemiLookup } from './stock-calc';
 import { trMatch } from '../db/tr-search';
@@ -178,7 +179,7 @@ export function itemsConsumption(
   const chosen = chosenOptions(keys, data.optionsByKey);
   const statuses = items.map((item): { status: ItemConsumptionStatus; recipeId?: string } => {
     const qty = item.quantity.abs();
-    if (!item.productKey || qty.isZero()) return { status: 'SKIPPED' };
+    if (!item.productKey || isFeeItem(item) || qty.isZero()) return { status: 'SKIPPED' };
     const source = saleRecipe(item.productKey, keys, data);
     if (!('recipe' in source)) return { status: source.status };
     if (source.status === 'OPTION') consumeOption(out, shape(source.recipe), source.optionId, qty, data.semi);

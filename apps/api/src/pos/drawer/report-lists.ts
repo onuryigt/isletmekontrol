@@ -13,6 +13,7 @@ import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { carrier, LABELS } from '../delivery/workflow';
+import { isFeeItem } from '../delivery-fee';
 import { optionNote } from '../mirror';
 import { optionItems } from './option-items';
 import { currencyCode, resolve } from '../../sales/currency';
@@ -63,6 +64,7 @@ interface Entry {
   returned: number;
   returnedTotal: number;
   options: Map<string, { group: string | null; name: string; quantity: number; total: number }>;
+  fee: boolean;
 }
 
 const RECONCILE = ['items', 'returned', 'service', 'nonRevenue', 'revenue', 'difference'] as const;
@@ -88,7 +90,7 @@ export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: R
     let entry = entries.get(id);
     if (!entry) {
       const unit = units.get(key ?? '');
-      entry = { category: group, name, nameRank: -1, unit: unit === 'KG' || unit === 'LODGING' ? unit : 'PIECE',
+      entry = { fee: isFeeItem({ productKey: key }), category: group, name, nameRank: -1, unit: unit === 'KG' || unit === 'LODGING' ? unit : 'PIECE',
         quantity: 0, treat: 0, total: 0, returned: 0, returnedTotal: 0, options: new Map() };
       entries.set(id, entry);
     }
@@ -168,14 +170,17 @@ export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: R
   }
 
   const groups = new Map<string, ReportProduct[]>();
+  // Teslimat ücreti ayrı satırdır; tutarı toplanır, ürün adedine girmez.
+  const fees = new Set<ReportProduct>();
   for (const e of entries.values()) {
     const options = [...e.options.values()].map(o => ({ ...o, quantity: round3(o.quantity), total: amountOf(o.total) }))
       .sort((a, b) => b.quantity - a.quantity || byName(a, b));
     const product: ReportProduct = { name: e.name, unit: e.unit, quantity: round3(e.quantity), treatQuantity: round3(e.treat), total: amountOf(e.total),
       returnedQuantity: round3(e.returned), returnedTotal: amountOf(e.returnedTotal), net: amountOf(e.total - e.returnedTotal), options };
+    if (e.fee) fees.add(product);
     groups.set(e.category, [...(groups.get(e.category) ?? []), product]);
   }
-  const amount = (products: ReportProduct[], weighed: boolean) => round3(sum(products, p => (p.unit === 'KG') === weighed ? p.quantity : 0));
+  const amount = (products: ReportProduct[], weighed: boolean) => round3(sum(products, p => !fees.has(p) && (p.unit === 'KG') === weighed ? p.quantity : 0));
   const categories = [...groups].map(([name, products]) => {
     const total = amountOf(sum(products, p => p.total ?? 0));
     const returnedTotal = amountOf(sum(products, p => p.returnedTotal ?? 0));
