@@ -173,6 +173,12 @@ import { PosPriceVersionsService } from './price-versions.service';
 import { MenuChangeNoticesService } from './menu-change-notices.service';
 (POS_PROVIDERS as unknown[]).push(MenuChangeNoticesService);
 
+// Şubenin merkeze ürün önerisi.
+import { PosItemProposalsController } from './item-proposals.controller';
+import { PosItemProposalsService } from './item-proposals.service';
+(POS_CONTROLLERS as unknown[]).push(PosItemProposalsController);
+(POS_PROVIDERS as unknown[]).push(PosItemProposalsService);
+
 // qr2: QR geri bildirim formları (panel).
 import { QrFeedbackFormsController } from './qr/feedback-forms.controller';
 (POS_CONTROLLERS as unknown[]).push(QrFeedbackFormsController);

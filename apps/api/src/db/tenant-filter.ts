@@ -205,6 +205,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosPriceVersion: 'accountId',
   PosPriceVersionItem: 'accountId',
   PosMenuChange: 'accountId',
+  PosItemProposal: 'accountId',
   AiOwnKey: 'accountId',
   ShiftDraft: 'accountId',
   AccountingPeriod: 'accountId',
