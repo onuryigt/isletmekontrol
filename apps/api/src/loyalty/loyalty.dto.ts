@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, Equals, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, Equals, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { TX_SOURCES, type TxSource } from './tx-source';
 
@@ -19,9 +19,7 @@ export class LoyaltyScopeDto {
   @IsArray() @ArrayUnique() @ArrayMaxSize(500) @IsUUID('all', { each: true }) categoryIds!: string[];
 }
 
-export class SaveProgramDto {
-  @IsUUID() businessId!: string;
-  @IsIn(['STAMP', 'POINTS', 'DISCOUNT']) type!: 'STAMP' | 'POINTS' | 'DISCOUNT';
+export class ProgramRulesDto {
   @IsBoolean() active!: boolean;
   @IsString() @Length(1, 80) name!: string;
   @IsOptional() @IsInt() @Min(2) @Max(100) stampThreshold?: number;
@@ -34,6 +32,24 @@ export class SaveProgramDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(100_000_000) discountCap?: number | null;
   @IsOptional() @IsIn(['DAILY', 'WEEKLY', 'MONTHLY', 'UNLIMITED']) discountFrequency?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(7) @Max(3_650) expiryDays?: number | null;
+}
+
+/** Şubenin kendi programı; tür ortak programınkidir. */
+export class SaveBranchProgramDto extends ProgramRulesDto {}
+
+export class PoolCountDto {
+  @IsInt() @Min(0) cards!: number;
+  @IsInt() balance!: number;
+}
+
+export class MoveBranchProgramDto {
+  /** Ön izlemede gösterilen kart ve bakiye; arada değiştiyse işlem yapılmaz. */
+  @ValidateNested() @Type(() => PoolCountDto) @IsDefined() confirm!: PoolCountDto;
+}
+
+export class SaveProgramDto extends ProgramRulesDto {
+  @IsUUID() businessId!: string;
+  @IsIn(['STAMP', 'POINTS', 'DISCOUNT']) type!: 'STAMP' | 'POINTS' | 'DISCOUNT';
   @IsOptional() @IsIn(['QR', 'BARCODE']) codeFormat?: 'QR' | 'BARCODE';
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 60) cardTitle?: string | null;
   /** Damga ve puan kazandıran ürünler; gönderilmezse seçim aynen kalır, null: bütün ürünler. */
@@ -42,8 +58,36 @@ export class SaveProgramDto {
   @IsOptional() @ValidateNested() @Type(() => LoyaltyScopeDto) rewardScope?: LoyaltyScopeDto | null;
 }
 
+export class TierDto {
+  @IsString() @Length(1, 40) name!: string;
+  /** Kademenin başladığı net harcama (kuruş); ilk kademede 0. */
+  @IsInt() @Min(0) @Max(2_000_000_000) threshold!: number;
+  /** On binde: 500 = %5. Para puanda kazanım, yüzde indirimde indirim oranı. */
+  @IsInt() @Min(0) @Max(10_000) rateBp!: number;
+  /** En az alışveriş (kuruş); boş: programınki. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) minSpend?: number | null;
+  /** Alışveriş başına en çok puan ya da indirim (kuruş); boş: programınki. */
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) cap?: number | null;
+}
+
+export class TiersQueryDto extends LoyaltyBusinessQueryDto {
+  /** Kendi programı olan şube; verilmezse ortak program. */
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class SaveTiersDto extends TiersQueryDto {
+  /** Kapatılınca kademeler silinmez, bekler. */
+  @IsBoolean() enabled!: boolean;
+  /** Son kaç ayın harcaması sayılır; boş: bütün harcama. Gönderilmezse aynen kalır. */
+  @IsOptional() @IsInt() @Min(1) @Max(36) resetMonths?: number | null;
+  /** Gönderilmezse kayıtlı kademeler aynen kalır. */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => TierDto) items?: TierDto[];
+}
+
 export class MemberQueryDto {
   @IsUUID() businessId!: string;
+  /** İşlem yapılacak şube: şubenin kendi programı varsa bakiye o programdan gelir. */
+  @IsOptional() @IsUUID() branchId?: string;
   /** Ad, telefon ya da kart kodu. */
   @IsOptional() @IsString() @Length(0, 60) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
@@ -102,6 +146,8 @@ export class AdjustDto {
   /** Bakiyeye eklenecek (eksi: düşülecek) damga ya da puan. */
   @IsInt() @Min(-100_000_000) @Max(100_000_000) points!: number;
   @IsString() @Length(3, 200) note!: string;
+  /** Kendi programı olan şubenin bakiyesi düzeltilecekse o şube; verilmezse ortak bakiye. */
+  @IsOptional() @IsUUID() branchId?: string;
 }
 
 export class TransactionQueryDto {

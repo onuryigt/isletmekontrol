@@ -13,6 +13,9 @@ export async function loyaltyExport(tx: Tx) {
     programs: await tx.loyaltyProgram.findMany({ orderBy: { createdAt: 'asc' } }),
     // Puan kazandıran ve ödül verilen ürün seçiminin bütün sürümleri.
     scopes: await tx.loyaltyScope.findMany({ orderBy: [{ businessId: 'asc' }, { validFrom: 'asc' }] }),
+    branchPrograms: await tx.loyaltyBranchProgram.findMany({ orderBy: { startedAt: 'asc' } }),
+    branchWallets: await tx.loyaltyBranchWallet.findMany({ orderBy: [{ branchId: 'asc' }, { memberId: 'asc' }] }),
+    tiers: await tx.loyaltyTierSet.findMany({ orderBy: { createdAt: 'asc' } }),
     members: members.map(({ phoneHash: _hash, ...m }) => m),
     // Doğum günü, doğum yılı ve cinsiyet (üye verdiyse).
     profiles: await tx.mobileMemberProfile.findMany({ orderBy: { memberId: 'asc' } }),

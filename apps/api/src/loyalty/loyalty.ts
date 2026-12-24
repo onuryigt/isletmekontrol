@@ -37,13 +37,15 @@ export interface ProgramRules {
   discountRateBp: number;
   discountCap: number | null;
   discountFrequency: string;
+  /** Kademenin tavanı: bir alışverişte en çok bu kadar puan. */
+  earnCap?: number | null;
 }
 
 /** Bir alışverişte kazanılan damga ya da puan. En az harcamanın altında 0. */
 export function earnFor(p: ProgramRules, amount: number): number {
   if (!Number.isFinite(amount) || amount <= 0 || amount < p.minSpend) return 0;
   if (p.type === 'STAMP') return 1;
-  if (p.type === 'POINTS') return Math.floor((amount * p.earnRateBp) / 10_000);
+  if (p.type === 'POINTS') return Math.min(Math.floor((amount * p.earnRateBp) / 10_000), p.earnCap ?? Infinity);
   return 0;
 }
 

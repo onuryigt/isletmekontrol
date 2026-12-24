@@ -14,6 +14,7 @@ import { normalizeMemberCode } from '../sales/customer-ref';
 import { dayIn } from '../workforce/dates';
 import { formatMobile } from './loyalty';
 import type { MemberReportExportDto, MemberReportQueryDto, MemberReportSort, MemberSeriesQueryDto } from './loyalty.dto';
+import { walletTotals } from './loyalty-pool';
 import { LoyaltyService, requireLoyalty } from './loyalty.service';
 import { SALE_MEMBER_ID, SALE_MEMBER_JOIN } from './sale-member';
 
@@ -216,6 +217,8 @@ export class MemberReportService {
     const pointsOf = new Map(moves.map((m) => [`${m.memberId}|${m.kind}`, plus(m._sum.points)]));
     const active = new Set([...soldOf.keys(), ...moves.map((m) => m.memberId)]);
     const members = active.size ? await tx.loyaltyMember.findMany({ where: { businessId: q.businessId, deletedAt: null }, select: { id: true, name: true, code: true, phone: true, balance: true, visitCount: true } }) : [];
+    // Kendi programı olan şubelerdeki bakiye toplama girer.
+    const wallets = await walletTotals(tx, q.businessId);
     const term = foldTr(q.q ?? '');
     const digits = term.replace(/\D/g, '');
     const code = normalizeMemberCode(q.q);
@@ -233,7 +236,7 @@ export class MemberReportService {
         average: receipts ? Math.round(spend / receipts) : 0, manualSpend: plus(hand?._sum.amount),
         earned: plus(pointsOf.get(`${m.id}|EARN`)), redeemed: minus(pointsOf.get(`${m.id}|REDEEM`)),
         adjusted: plus(pointsOf.get(`${m.id}|ADJUST`)), expired: minus(pointsOf.get(`${m.id}|EXPIRE`)),
-        balance: m.balance, lifetimeVisits: m.visitCount,
+        balance: m.balance + (wallets.get(m.id) ?? 0), lifetimeVisits: m.visitCount,
         lastVisitAt: later(s?.last, hand?._max.createdAt)?.toISOString() ?? null,
       }];
     });
