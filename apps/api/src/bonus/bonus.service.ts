@@ -23,6 +23,7 @@ import {
   KIND_LABEL,
   MAX_CUSTOM_DAYS,
   MAX_PLANS_PER_BUSINESS,
+  measuredItems,
   METRIC_LABEL,
   metricValue,
   normalizeMatch,
@@ -37,6 +38,7 @@ import {
   previousPeriod,
   Reward,
   SaleFact,
+  SaleItemFact,
   SCOPE_LABEL,
   ShiftFact,
   targetMeasure,
@@ -63,6 +65,8 @@ const STAFF_CUSTOM_DAYS = 60;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 /** Personelin göreceği geçmiş dönem sayısı (içinde bulunulan hariç). */
 const STAFF_HISTORY = 2;
+/** Kişinin sayfası her plan için üç dönem hesaplar; büyük şubede varsayılan işlem süresi yetmeyebilir. */
+const READ_TIMEOUT_MS = 30_000;
 
 /** Satış (ya da yeni üye hedefinde sadakat) verisi neden yok? */
 type SalesUnavailable = 'SALES_MODULE_OFF' | 'LOYALTY_MODULE_OFF' | null;
@@ -125,6 +129,17 @@ interface PeriodComputation {
   unattributed: number | null;
   members: MemberResult[];
 }
+
+const categoriesOf = (...names: (string | null)[]) => names.filter((c): c is string => !!c);
+function push<T>(map: Map<string, T[]>, key: string, value: T) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+/** Bir istekte birden çok planın paylaştığı okumalar: aynı şube ve dönemin fişleri bir kez okunur. */
+type Reads = Map<string, Promise<unknown>>;
+type SaleRow = { id: string; branchId: string; soldAt: Date; type: SaleFact['type']; total: number; staffMembershipId: string | null };
 
 /**
  * Prim ve hedef (35. aşama).
@@ -420,7 +435,7 @@ export class BonusService {
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { roleId: true, role: { select: { isOwner: true } } } });
       if (!me) return { plans: [] };
       return { plans: await this.personPlans(tx, access, access.membershipId, () => true) };
-    });
+    }, { timeoutMs: READ_TIMEOUT_MS });
   }
 
   /**
@@ -435,12 +450,13 @@ export class BonusService {
       if (!m) throw new NotFoundException('Kişi bulunamadı.');
       const plans = await this.personPlans(tx, access, membershipId, (p) => this.coversPlan(access, p) && this.stateOf(p) === 'ACTIVE');
       return { membershipId, plans };
-    });
+    }, { timeoutMs: READ_TIMEOUT_MS });
   }
 
   private async personPlans(tx: Tx, access: Access, membershipId: string, include: (p: PlanRow) => boolean) {
     const rows = await tx.bonusPlan.findMany({ where: { archivedAt: null }, include: PLAN_INCLUDE, orderBy: { createdAt: 'asc' } });
     const plans = [];
+    const shared = { now: this.now(), reads: new Map() as Reads };
     for (const p of rows) {
       if (!include(p)) continue;
       const members = await this.eligibleMembers(tx, p);
@@ -452,7 +468,7 @@ export class BonusService {
       if (p.period !== 'CUSTOM') for (let i = 1; i <= STAFF_HISTORY; i++) periods.push(previousPeriod(current, p.period, i));
       const results = [];
       for (const period of periods) {
-        const c = await this.compute(tx, access, p, period, { only: membershipId, members });
+        const c = await this.compute(tx, access, p, period, { only: membershipId, members, ...shared });
         const m = c.members.find((x) => x.membershipId === membershipId)!;
         results.push({
           periodStart: c.period.start,
@@ -502,10 +518,10 @@ export class BonusService {
     access: Access,
     p: PlanRow,
     period: PeriodRange,
-    opts: { only?: string; members?: MemberInfo[] } = {},
+    opts: { only?: string; members?: MemberInfo[]; now?: Date; reads?: Reads } = {},
   ): Promise<PeriodComputation> {
     const tz = p.business.timezone;
-    const now = this.now();
+    const now = opts.now ?? this.now();
     const from = zonedInstant(period.start, 0, tz);
     const toExcl = zonedInstant(addDays(period.end, 1), 0, tz);
     const until = toExcl < now ? toExcl : now;
@@ -525,13 +541,15 @@ export class BonusService {
         ? 'LOYALTY_MODULE_OFF'
         : null;
     const scope = this.scopeOf(p);
-    const needItems = p.kind === 'POINTS' || p.metric === 'QUANTITY' || p.metric === 'SUBSCRIPTIONS' || scope === 'PRODUCT' || scope === 'CATEGORY';
-    const needPayments = p.kind === 'TARGET' && scope === 'PAYMENT';
 
     let byMember = new Map<string, number>();
     let unattributed: number | null = null;
     if (needSales && !salesUnavailable && from < until) {
-      const sales = await this.loadSales(tx, scopeBranchIds, from, until, needItems || p.attribution === 'SHIFT', needPayments);
+      const sales = await this.loadSales(tx, { accountId: p.accountId, branchIds: scopeBranchIds, from, to: until }, {
+        items: measuredItems({ ...p, scope }, rules),
+        byStaff: p.attribution === 'SHIFT',
+        payments: p.kind === 'TARGET' && scope === 'PAYMENT' ? p.paymentMethods : null,
+      }, opts.reads ?? new Map());
       const shifts = p.attribution === 'SHIFT' ? await this.loadShifts(tx, scopeBranchIds, from, until, now) : [];
       const branchMembers = new Map<string, string[]>();
       for (const m of members) for (const b of m.branchIds) branchMembers.set(b, [...(branchMembers.get(b) ?? []), m.id]);
@@ -617,44 +635,66 @@ export class BonusService {
   }
 
   /**
-   * Dönemin tamamlanmış satışları (gerekirse kalemleriyle). Kalemler ayrı bir
-   * sorguyla, satışlara alt sorgu üzerinden bağlanarak okunur: Prisma'nın
-   * ilişki yüklemesi (hesap, fiş) çiftlerini tek tek listeler ve birkaç bin
-   * fişte PostgreSQL "stack depth limit exceeded" ile düşer.
+   * Dönemin tamamlanmış satışları; yalnız ölçütün gerektirdiği kalem ve ödemelerle.
+   * Büyük şubede bir ayda on binlerce kalem vardır; hepsi okunmaz:
+   * - ölçüt ürüne ya da kategoriye bakıyorsa yalnız eşleşen kalemler,
+   * - kişiye yazılırken (`byStaff`) yalnız kalemlerini farklı garsonların girdiği fişlerin bütün kalemleri,
+   * - ödeme tipinde yalnız sayılan tipler.
    */
-  private async loadSales(tx: Tx, branchIds: string[], from: Date, to: Date, items: boolean, payments = false): Promise<SaleFact[]> {
-    if (branchIds.length === 0) return [];
-    const saleWhere: Prisma.SaleWhereInput = { branchId: { in: branchIds }, soldAt: { gte: from, lt: to }, status: 'COMPLETED' };
-    const rows = await tx.sale.findMany({
-      where: saleWhere,
-      select: { id: true, branchId: true, soldAt: true, type: true, total: true, staffMembershipId: true },
-    });
-    // Keep relationship lookups bounded even when a weekly plan covers thousands of receipts.
+  private async loadSales(
+    tx: Tx,
+    range: { accountId: string; branchIds: string[]; from: Date; to: Date },
+    need: { items: ((i: SaleItemFact) => boolean) | null; byStaff: boolean; payments: string[] | null },
+    reads: Reads,
+  ): Promise<SaleFact[]> {
+    if (range.branchIds.length === 0) return [];
+    const key = `${[...range.branchIds].sort().join()}|${range.from.getTime()}|${range.to.getTime()}`;
+    const once = <T>(name: string, read: () => Promise<T>): Promise<T> => {
+      const k = `${name}|${key}`;
+      if (!reads.has(k)) reads.set(k, read());
+      return reads.get(k) as Promise<T>;
+    };
+    const inRange = Prisma.sql`s.account_id = ${range.accountId}::uuid AND s.branch_id = ANY(${range.branchIds}::uuid[]) AND s.sold_at >= ${range.from} AND s.sold_at < ${range.to} AND s.status = 'COMPLETED'`;
+    const rows = await once('fiş', () => tx.$queryRaw<SaleRow[]>(Prisma.sql`
+      SELECT s.id, s.branch_id AS "branchId", s.sold_at AS "soldAt", s.type, s.total, s.staff_membership_id AS "staffMembershipId" FROM sales s WHERE ${inRange}`));
+
+    type Kind = { name: string; code: string | null; category: string | null; ours: string | null };
+    const pick: Prisma.Sql[] = [];
+    if (need.items) {
+      // Eşleştirme Türkçe harf kuralıyla burada yapılır: önce dönemde satılan farklı ürünler okunur.
+      const kinds = await once('ürün', () => tx.$queryRaw<Kind[]>(Prisma.sql`
+        SELECT k.*, c.name AS ours FROM (
+          SELECT DISTINCT i.name, i.product_code AS code, i.category, i.category_id AS "categoryId"
+          FROM sales s JOIN sale_items i ON i.sale_id = s.id WHERE ${inRange} AND NOT i.treat) k
+        LEFT JOIN product_categories c ON c.id = k."categoryId"`));
+      const wanted = kinds.filter((k) => need.items!({ name: k.name, code: k.code, quantity: 0, categories: categoriesOf(k.category, k.ours) }));
+      // Aynı adlı başka ürünün kalemi de gelebilir; değeri yine ölçüt süzer.
+      if (wanted.length === kinds.length) pick.push(Prisma.sql`TRUE`);
+      else if (wanted.length) {
+        const all = (f: (k: Kind) => string) => [...new Set(wanted.map(f))];
+        pick.push(Prisma.sql`(i.name = ANY(${all((k) => k.name)}::text[]) AND COALESCE(i.category, '') = ANY(${all((k) => k.category ?? '')}::text[]))`);
+      }
+    }
+    if (need.byStaff) {
+      const split = await once('bölünen', () => tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+        SELECT DISTINCT s.id FROM sales s JOIN sale_items i ON i.sale_id = s.id
+        WHERE ${inRange} AND NOT i.treat AND i.staff_membership_id IS NOT NULL AND i.staff_membership_id IS DISTINCT FROM s.staff_membership_id`));
+      if (split.length) pick.push(Prisma.sql`s.id = ANY(${split.map((x) => x.id)}::uuid[])`);
+    }
+    const bySale = new Map<string, SaleItemFact[]>();
+    if (pick.length) {
+      const lines = await tx.$queryRaw<{ saleId: string; name: string; code: string | null; quantity: number; total: number; staffId: string | null; category: string | null; ours: string | null }[]>(Prisma.sql`
+        SELECT i.sale_id AS "saleId", i.name, i.product_code AS code, i.quantity::float8 AS quantity, i.total, i.staff_membership_id AS "staffId", i.category, c.name AS ours
+        FROM sales s JOIN sale_items i ON i.sale_id = s.id LEFT JOIN product_categories c ON c.id = i.category_id
+        WHERE ${inRange} AND NOT i.treat AND (${Prisma.join(pick, ' OR ')})`);
+      for (const { saleId, category, ours, ...i } of lines) push(bySale, saleId, { ...i, categories: categoriesOf(category, ours) });
+    }
     const paidBySale = new Map<string, { method: string; amount: number }[]>();
-    const bySale = new Map<string, SaleFact['items']>();
-    const batchSize = 500;
-    for (let offset = 0; (items || payments) && offset < rows.length; offset += batchSize) {
-      const saleId = { in: rows.slice(offset, offset + batchSize).map(row => row.id) };
-      if (items) {
-        const lines = await tx.saleItem.findMany({
-          where: { saleId, treat: false },
-          select: { saleId: true, name: true, productCode: true, quantity: true, total: true, staffMembershipId: true, category: true, ourCategory: { select: { name: true } } },
-        });
-        for (const i of lines) {
-          const list = bySale.get(i.saleId) ?? [];
-          const categories = [i.category, i.ourCategory?.name].filter((c): c is string => !!c);
-          list.push({ name: i.name, code: i.productCode, quantity: Number(i.quantity), total: i.total, staffId: i.staffMembershipId, categories });
-          bySale.set(i.saleId, list);
-        }
-      }
-      if (payments) {
-        const paid = await tx.salePayment.findMany({ where: { saleId }, select: { saleId: true, method: true, amount: true } });
-        for (const pay of paid) {
-          const list = paidBySale.get(pay.saleId) ?? [];
-          list.push({ method: pay.method, amount: pay.amount });
-          paidBySale.set(pay.saleId, list);
-        }
-      }
+    if (need.payments) {
+      const paid = await tx.$queryRaw<{ saleId: string; method: string; amount: number }[]>(Prisma.sql`
+        SELECT y.sale_id AS "saleId", y.method::text AS method, y.amount FROM sales s JOIN sale_payments y ON y.sale_id = s.id
+        WHERE ${inRange} AND y.method::text = ANY(${need.payments}::text[])`);
+      for (const { saleId, ...pay } of paid) push(paidBySale, saleId, pay);
     }
     return rows.map((r) => ({
       branchId: r.branchId,
@@ -663,7 +703,7 @@ export class BonusService {
       total: r.total,
       staffId: r.staffMembershipId,
       items: bySale.get(r.id) ?? [],
-      ...(payments ? { payments: paidBySale.get(r.id) ?? [] } : {}),
+      ...(need.payments ? { payments: paidBySale.get(r.id) ?? [] } : {}),
     }));
   }
 

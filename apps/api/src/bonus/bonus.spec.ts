@@ -7,6 +7,7 @@ import {
   isSalesMetric,
   evaluateTiers,
   matcher,
+  measuredItems,
   normalizeRewards,
   normalizeTiers,
   periodLabel,
@@ -248,5 +249,50 @@ describe('abonelik/üyelik satışı ölçütü (kapatma turu, P14)', () => {
     expect(countsJoins('LOYALTY_MEMBERS')).toBe(true);
     expect(countsJoins('QUANTITY')).toBe(false);
     expect(attributionLabel('TARGET', 'SUBSCRIPTIONS', 'SHIFT')).toMatch(/satana, üyeyi kaydeden/);
+  });
+});
+
+describe('prim: yalnız gereken kalemler okunur', () => {
+  // Eşleşmeyen kalemler çıkarılınca (garsonlara bölünen fiş bütün kalır) kişilerin payı değişmez.
+  const staff = ['a', 'b', 'c'];
+  const sales: SaleFact[] = Array.from({ length: 400 }, (_, n) => {
+    const own = n % 4 === 0 ? null : staff[n % 3];
+    return {
+      branchId: 'x',
+      soldAt: new Date(Date.UTC(2027, 0, 1 + (n % 5), n % 24)),
+      type: n % 17 === 0 ? 'RETURN' : 'SALE',
+      total: 1_000 + ((n * 7919) % 50_000),
+      staffId: own,
+      items: Array.from({ length: 1 + (n % 4) }, (_, k) => ({
+        name: `Ürün ${(n * (k + 1)) % 9}`, code: k ? null : `K${n % 5}`, quantity: k === 2 ? 0.75 : 1 + (n % 3), total: (n * 31 * (k + 1)) % 9_000,
+        staffId: n % 6 === 0 && k === 1 ? staff[(n / 6) % 3] : own, categories: [`Kat ${(n + k) % 4}`],
+      })),
+      payments: [{ method: n % 2 ? 'CASH' : 'CARD', amount: 500 + n }, { method: 'CASH', amount: n }],
+    };
+  });
+  const shifts = staff.map((membershipId, i) => ({ membershipId, branchId: 'x', from: new Date(Date.UTC(2027, 0, 1, i * 5)), to: new Date(Date.UTC(2027, 0, 4, 12 + i)) }));
+  const rules = [{ match: ['ürün 3', 'K2'], points: 1.5 }, { match: ['Ürün 4'], points: 2 }];
+  const plan = (metric: string, scope = 'ALL', kind = 'TARGET') => ({ kind, metric, scope, productMatch: ['ÜRÜN 3', 'k2'], categoryMatch: ['kat 1'], paymentMethods: ['CASH'] }) as never;
+  const cases: [string, any][] = [
+    ...['REVENUE', 'RECEIPTS', 'QUANTITY', 'SUBSCRIPTIONS'].flatMap((m) => ['ALL', 'PRODUCT', 'CATEGORY'].map((s): [string, any] => [`${m} ${s}`, plan(m, s)])),
+    ['REVENUE PAYMENT', plan('REVENUE', 'PAYMENT')], ['RECEIPTS PAYMENT', plan('RECEIPTS', 'PAYMENT')], ['PUAN', plan('REVENUE', 'ALL', 'POINTS')],
+  ];
+  it.each(cases)('%s', (_, p) => {
+    const wanted = measuredItems(p, rules);
+    const slim = sales.map((s) => {
+      const split = s.items.some((i) => i.staffId && i.staffId !== s.staffId);
+      return { ...s, items: s.items.filter((i) => split || !!wanted?.(i)), payments: s.payments!.filter((x) => p.paymentMethods.includes(x.method)) };
+    });
+    const measure = p.kind === 'POINTS' ? pointsMeasure(rules) : targetMeasure(p.metric, p.productMatch, p);
+    const run = (list: SaleFact[], mode: 'SHIFT' | 'BRANCH') => {
+      const r = attribute(list, measure, { mode, eligible: new Set(['a', 'b']), shifts, branchMembers: new Map([['x', ['a', 'b']]]) });
+      return { a: r.byMember.get('a') ?? 0, b: r.byMember.get('b') ?? 0, u: r.unattributed };
+    };
+    for (const mode of ['SHIFT', 'BRANCH'] as const) {
+      const full = run(sales, mode);
+      const lean = run(slim, mode);
+      for (const k of ['a', 'b', 'u'] as const) expect(lean[k]).toBeCloseTo(full[k], 6);
+    }
+    expect(slim.reduce((n, s) => n + s.items.length, 0)).toBeLessThan(sales.reduce((n, s) => n + s.items.length, 0));
   });
 });

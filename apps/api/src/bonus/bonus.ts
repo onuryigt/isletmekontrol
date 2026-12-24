@@ -370,6 +370,25 @@ function itemFilter(scope: 'PRODUCT' | 'CATEGORY', productMatch: string[], categ
   return (i) => (i.categories ?? []).some((c) => cats.has(lower(c)));
 }
 
+/**
+ * Ölçüte girebilecek kalemler: `null` ise ölçüt kaleme bakmaz (fiş toplamı,
+ * fiş sayısı, ödeme tipi). Eşleşmeyen kalem değeri değiştirmez; yalnız
+ * garsonlara bölünen fişte (bkz. `staffParts`) pay hesabı için gerekir.
+ */
+export function measuredItems(
+  p: { kind: BonusPlanKind; metric: BonusMetric; productMatch: string[]; categoryMatch: string[]; scope: TargetScope },
+  rules: PointRule[],
+): ((i: SaleItemFact) => boolean) | null {
+  if (p.kind === 'POINTS') {
+    const ms = rules.filter((r) => r.match.length > 0).map((r) => matcher(r.match));
+    return (i) => ms.some((m) => m(i));
+  }
+  if (p.scope === 'PAYMENT' && p.metric !== 'SUBSCRIPTIONS') return null;
+  if (p.metric === 'SUBSCRIPTIONS') return p.productMatch.length > 0 ? matcher(p.productMatch) : () => false;
+  if (p.scope === 'PRODUCT' || p.scope === 'CATEGORY') return itemFilter(p.scope, p.productMatch, p.categoryMatch);
+  return p.metric === 'QUANTITY' ? matcher(p.productMatch) : null;
+}
+
 /** Puan planında bir fişin ürün puanı. */
 export function pointsMeasure(rules: PointRule[]): (s: SaleFact) => number {
   const ms = rules.filter((r) => r.match.length > 0).map((r) => ({ m: matcher(r.match), points: r.points }));
