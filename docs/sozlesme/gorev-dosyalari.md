@@ -19,7 +19,7 @@ Görev yanıtında (`GET /tasks`, `/tasks/day`, `/tasks/:id` ve görev döndüre
 ```
 
 - Türü sunucu dosyanın içeriğinden bulur; adın uzantısını buna göre düzeltir. Uzantıya ve tarayıcının söylediği türe bakılmaz.
-- Betik, program çalıştırma, gömülü dosya, zengin ortam ya da parola taşıyan veya nesneleri okunamayan PDF reddedilir. Gömülü XML taşıyan elektronik fatura PDF'i de bu kurala girer; ekranda "belgeyi yeniden PDF olarak yazdırın" iletisini gösterin. Bu denetim virüs taramasının yerini tutmaz.
+- Betik, program çalıştırma, gömülü dosya, zengin ortam, XFA formu ya da parola taşıyan veya nesneleri okunamayan PDF reddedilir. Gömülü XML taşıyan elektronik fatura PDF'i de bu kurala girer; ekranda "belgeyi yeniden PDF olarak yazdırın" iletisini gösterin. Bu denetim virüs taramasının yerini tutmaz.
 - Görev silinince dosyaları da silinir.
 
 ## Hata kodları
