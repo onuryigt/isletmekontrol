@@ -313,3 +313,8 @@ export class UsageQueryDto extends ConsumptionQueryDto {
 }
 
 export class ProductInsightQueryDto extends ScopeQueryDto {}
+export class UsageExportQueryDto extends UsageQueryDto {
+  /** Dönem sütunlarında ne yazar: gerçek tüketim (varsayılan), satıştan düşen, zayi ya da sayım farkı. */
+  @IsOptional() @IsIn(['actual', 'recipe', 'waste', 'count']) measure?: 'actual' | 'recipe' | 'waste' | 'count';
+}
+

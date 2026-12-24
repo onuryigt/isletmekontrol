@@ -41,6 +41,7 @@ import {
   TransferTargetsQueryDto,
   UpdateRecipeDto,
   UsageQueryDto,
+  UsageExportQueryDto,
 } from './stock2.dto';
 import { requestLanguage } from '../i18n/language';
 
@@ -371,3 +372,9 @@ export class Stock2Controller {
     return this.reports.usage(access, q);
   }
 }
+
+  /** Dönem sütunlu kullanım dosyası: toplam sütunları `usage` tablosuyla aynıdır. */
+  @Get('usage/export')
+  async usageExport(@CurrentAccess() access: Access, @Query() q: UsageExportQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'stock-usage', await this.reports.exportUsage(access, q, await requestLanguage()));
+  }
