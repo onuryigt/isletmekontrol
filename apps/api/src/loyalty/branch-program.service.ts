@@ -99,7 +99,7 @@ export class BranchProgramService {
         await tx.$executeRaw`UPDATE loyalty_members SET balance = 0, earned_total = 0, redeemed_total = 0, last_activity_at = NULL WHERE account_id = ${access.accountId}::uuid AND id = ANY(${ids}::uuid[])`;
         await this.relabel(tx, access.accountId, ids, null, branchId);
       }
-      await audit(tx, access, { action: 'loyalty.branch_split', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, branchId, meta: { branchName: branch.name, ...moved } });
+      await audit(tx, access, { action: 'loyalty.branch_split', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, meta: { branchId, branchName: branch.name, ...moved } });
       return { branchId, program: programView(own), moved };
     }, MOVE);
   }
@@ -123,7 +123,7 @@ export class BranchProgramService {
       await tx.loyaltyBranchWallet.deleteMany({ where: { branchId } });
       await this.relabel(tx, access.accountId, ids, branchId, null);
       await tx.loyaltyBranchProgram.update({ where: { id: own.id }, data: { endedAt: new Date() } });
-      await audit(tx, access, { action: 'loyalty.branch_joined', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, branchId, meta: { branchName: branch.name, ...moved } });
+      await audit(tx, access, { action: 'loyalty.branch_joined', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, meta: { branchId, branchName: branch.name, ...moved } });
       return { branchId, moved };
     }, MOVE);
   }
@@ -134,12 +134,14 @@ export class BranchProgramService {
       await coveredBranch(tx, access, branchId, MANAGE);
       const own = await ownProgram(tx, branchId);
       if (!own) throw conflict('NO_OWN_PROGRAM', NO_OWN_PROGRAM);
-      const { stampReward, ...rules } = dto;
+      // Boş gelen alan aynen kalır; yalnız indirim tavanı ve kullanım süresi boş olabilir.
+      const { stampReward, discountCap, expiryDays, ...rest } = dto;
+      const rules = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== null)) as typeof rest;
       const row = await tx.loyaltyBranchProgram.update({
         where: { id: own.id },
-        data: { ...rules, name: dto.name.trim(), stampReward: stampReward?.trim() || own.stampReward, updatedById: access.membershipId, updatedByName: await actorName(tx, access) },
+        data: { ...rules, discountCap, expiryDays, name: dto.name.trim(), stampReward: stampReward?.trim() || own.stampReward, updatedById: access.membershipId, updatedByName: await actorName(tx, access) },
       });
-      await audit(tx, access, { action: 'loyalty.branch_program_saved', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, branchId, meta: { before: programView(own), after: programView(row) } });
+      await audit(tx, access, { action: 'loyalty.branch_program_saved', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, meta: { branchId, before: programView(own), after: programView(row) } });
       return programView(row);
     });
   }
