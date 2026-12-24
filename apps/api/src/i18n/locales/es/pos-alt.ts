@@ -668,6 +668,21 @@ const sozluk: Record<string, string> = {
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "No se ha confirmado el pago en la aplicación. Revisa el pedido.",
   "Bu aralıkta yazdırılacak kayıt yok.": "No hay nada que imprimir en este período.",
   "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "La lista es demasiado larga para un recibo ({satir} líneas, máximo {sinir}). Seleccione una categoría o desactive las opciones.",
+  "Adres teslimat bölgesinin dışında.": "La dirección está fuera de la zona de reparto.",
+  "Adresin mahallesi belirlenemedi. Adrese mahalleyi yazıp yeniden deneyin.": "No se pudo determinar el barrio de la dirección. Añada el barrio a la dirección e inténtelo de nuevo.",
+  "Sepet teslimat bölgesinin alt sınırının altında.": "La cesta está por debajo del mínimo de la zona de reparto.",
+  "Teslimat bölgesi bulunamadı.": "No se encontró la zona de reparto.",
+  "Bir şubeye en çok 100 teslimat bölgesi eklenir.": "Una sucursal puede tener como máximo 100 zonas de reparto.",
+  "Bölge adı ve en az bir mahalle girin.": "Introduzca un nombre de zona y al menos un barrio.",
+  "Teslimat ücretinin KDV oranını seçin.": "Seleccione el tipo de IVA de los gastos de envío.",
+  "Bu adda bir teslimat bölgesi var.": "Ya existe una zona de reparto con este nombre.",
+  "{mahalle} mahallesi zaten {bölge} bölgesinde.": "El barrio {mahalle} ya pertenece a la zona {bölge}.",
+  "Bütün kuryeler paket sınırında. Bir teslimat bitince yeniden deneyin.": "Todos los repartidores han alcanzado su límite de pedidos. Inténtelo de nuevo cuando termine una entrega.",
+  "Kurye paket sınırına ulaştı. Başka kurye seçin.": "El repartidor ha alcanzado el límite de pedidos. Seleccione otro repartidor.",
+  "Teslimat ücreti": "Gastos de envío",
+  "Teslimat ücreti (KDV dahil)": "Gastos de envío (IVA incl.)",
+  "Teslimat ücreti (kuruş, brüt içinde)": "Gastos de envío (kuruş, incluidos en el bruto)",
+  "Teslimat ücreti KDV (kuruş)": "IVA de los gastos de envío (kuruş)",
 };
 
 export default sozluk;

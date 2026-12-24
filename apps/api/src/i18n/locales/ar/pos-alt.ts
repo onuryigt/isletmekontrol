@@ -668,6 +668,21 @@ const sozluk: Record<string, string> = {
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "لم يتم تأكيد الدفع في التطبيق. راجع الطلب.",
   "Bu aralıkta yazdırılacak kayıt yok.": "لا يوجد ما يُطبع في هذه الفترة.",
   "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "القائمة أطول من أن تُطبع في إيصال واحد ({satir} سطر، بحد أقصى {sinir}). اختر فئة أو أوقف الخيارات.",
+  "Adres teslimat bölgesinin dışında.": "العنوان خارج منطقة التوصيل.",
+  "Adresin mahallesi belirlenemedi. Adrese mahalleyi yazıp yeniden deneyin.": "تعذر تحديد حي العنوان. أضف الحي إلى العنوان وحاول مرة أخرى.",
+  "Sepet teslimat bölgesinin alt sınırının altında.": "السلة أقل من الحد الأدنى لمنطقة التوصيل.",
+  "Teslimat bölgesi bulunamadı.": "لم يتم العثور على منطقة التوصيل.",
+  "Bir şubeye en çok 100 teslimat bölgesi eklenir.": "يمكن إضافة 100 منطقة توصيل كحد أقصى لكل فرع.",
+  "Bölge adı ve en az bir mahalle girin.": "أدخل اسم المنطقة وحيًا واحدًا على الأقل.",
+  "Teslimat ücretinin KDV oranını seçin.": "حدد نسبة ضريبة القيمة المضافة لرسوم التوصيل.",
+  "Bu adda bir teslimat bölgesi var.": "توجد منطقة توصيل بهذا الاسم.",
+  "{mahalle} mahallesi zaten {bölge} bölgesinde.": "الحي {mahalle} موجود بالفعل في المنطقة {bölge}.",
+  "Bütün kuryeler paket sınırında. Bir teslimat bitince yeniden deneyin.": "وصل جميع المندوبين إلى حد الطلبات. حاول مرة أخرى عند اكتمال إحدى عمليات التوصيل.",
+  "Kurye paket sınırına ulaştı. Başka kurye seçin.": "وصل المندوب إلى حد الطلبات. اختر مندوبًا آخر.",
+  "Teslimat ücreti": "رسوم التوصيل",
+  "Teslimat ücreti (KDV dahil)": "رسوم التوصيل (شاملة الضريبة)",
+  "Teslimat ücreti (kuruş, brüt içinde)": "رسوم التوصيل (قرش، ضمن الإجمالي)",
+  "Teslimat ücreti KDV (kuruş)": "ضريبة رسوم التوصيل (قرش)",
 };
 
 export default sozluk;

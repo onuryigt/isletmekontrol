@@ -668,6 +668,21 @@ const sozluk: Record<string, string> = {
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "Die Zahlung in der App wurde nicht bestätigt. Prüfen Sie die Bestellung.",
   "Bu aralıkta yazdırılacak kayıt yok.": "In diesem Zeitraum gibt es nichts zu drucken.",
   "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "Die Liste ist zu lang für einen Bon ({satir} Zeilen, höchstens {sinir}). Wählen Sie eine Kategorie oder schalten Sie die Optionen aus.",
+  "Adres teslimat bölgesinin dışında.": "Die Adresse liegt außerhalb des Liefergebiets.",
+  "Adresin mahallesi belirlenemedi. Adrese mahalleyi yazıp yeniden deneyin.": "Das Viertel der Adresse konnte nicht ermittelt werden. Ergänzen Sie das Viertel in der Adresse und versuchen Sie es erneut.",
+  "Sepet teslimat bölgesinin alt sınırının altında.": "Der Warenkorb liegt unter dem Mindestbestellwert des Liefergebiets.",
+  "Teslimat bölgesi bulunamadı.": "Liefergebiet nicht gefunden.",
+  "Bir şubeye en çok 100 teslimat bölgesi eklenir.": "Eine Filiale kann höchstens 100 Liefergebiete haben.",
+  "Bölge adı ve en az bir mahalle girin.": "Geben Sie einen Gebietsnamen und mindestens ein Viertel ein.",
+  "Teslimat ücretinin KDV oranını seçin.": "Wählen Sie den MwSt.-Satz für die Liefergebühr.",
+  "Bu adda bir teslimat bölgesi var.": "Ein Liefergebiet mit diesem Namen ist bereits vorhanden.",
+  "{mahalle} mahallesi zaten {bölge} bölgesinde.": "Das Viertel {mahalle} gehört bereits zum Gebiet {bölge}.",
+  "Bütün kuryeler paket sınırında. Bir teslimat bitince yeniden deneyin.": "Alle Kuriere haben ihr Bestelllimit erreicht. Versuchen Sie es erneut, sobald eine Lieferung abgeschlossen ist.",
+  "Kurye paket sınırına ulaştı. Başka kurye seçin.": "Der Kurier hat das Bestelllimit erreicht. Wählen Sie einen anderen Kurier.",
+  "Teslimat ücreti": "Liefergebühr",
+  "Teslimat ücreti (KDV dahil)": "Liefergebühr (inkl. MwSt.)",
+  "Teslimat ücreti (kuruş, brüt içinde)": "Liefergebühr (Kuruş, im Brutto enthalten)",
+  "Teslimat ücreti KDV (kuruş)": "MwSt. der Liefergebühr (Kuruş)",
 };
 
 export default sozluk;

@@ -183,6 +183,7 @@ export async function orderHistory(tx: Tx, s: BranchScope, access: Access, raw: 
       id: d.id, number: d.ticket.number, total: d.ticket.total, createdAt: d.createdAt, completedAt: d.completedAt,
       channel: d.channel, status: d.status, group: GROUPS[d.status], paymentChannel: d.paymentChannel, collected: d.collected,
       courier: d.courier, courierName: d.shift?.name ?? null, courierState: courierState(d),
+      ...(d.zoneName ? { zoneName: d.zoneName, deliveryFee: d.deliveryFee } : {}),
       externalId: d.externalOrders[0]?.externalId ?? null, name: d.customerId ? names.get(d.customerId) ?? null : null,
     })),
   };
@@ -202,6 +203,7 @@ export async function historyDetail(tx: Tx, s: BranchScope, access: Access, id: 
     channel: d.channel, status: d.status, group: GROUPS[d.status], paymentChannel: d.paymentChannel, collected: d.collected,
     name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : undefined,
     addressLabel: address?.label ?? undefined, contact: address ? addressContact(s, address) || undefined : undefined, address: address?.address, location: address?.location, addressNote: address?.note,
+    ...(d.zoneName ? { zoneName: d.zoneName, deliveryFee: d.deliveryFee, deliveryFeeTax: d.deliveryFeeTax } : {}),
     note: d.note, scheduled: false, age: 0, late: false, urgent: false, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
     timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason ?? undefined, courier: d.courier, shiftId: d.shiftId ?? undefined,
     shift: d.shiftId ? { id: d.shiftId, name: d.shift?.name ?? '' } : null, courierState: courierState(d), createdAt: d.createdAt, completedAt: d.completedAt,
