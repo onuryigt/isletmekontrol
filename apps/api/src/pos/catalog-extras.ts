@@ -17,8 +17,10 @@ import { tmsg } from '../i18n/msg';
 // Çok dilli ad
 // ---------------------------------------------------------------------------
 
-/** Türkçe asıl addır (`name`); bunlar ek dillerdir (Kardo'nun yedi dilinden altısı; D1b: Hollandaca). */
-export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
+/** Türkçe asıl addır (`name`); bunlar ek dillerdir. */
+export const I18N_LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl', 'de', 'fr', 'ar'] as const;
+/** Sonradan eklenen diller: eski ekran bunları bilmez ve göndermez (bkz. `mergeI18n`). */
+const LATER_LANGS = ['de', 'fr', 'ar'] as const;
 export type I18nLang = (typeof I18N_LANGS)[number];
 export type I18nNames = Partial<Record<I18nLang, string>>;
 
@@ -41,6 +43,21 @@ export function normalizeI18n(input: unknown, max = 120): I18nNames | null {
     if (t.length > max) throw new I18nError(tmsg('Ad en çok {max} karakter olabilir.', { max }));
     out[k as I18nLang] = t;
   }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Kayıtlı metinlerin üstüne gelen dil sözlüğü. Gelen sözlük tam listedir; yalnız
+ * sonradan eklenen bir dil sözlükte hiç yoksa kayıtlı metni kalır, çünkü onu
+ * bilmeyen eski ekran da göndermez. Boş metin ya da `null` o dili siler;
+ * sözlüğün kendisi `null` ise bütün diller silinir.
+ */
+export function mergeI18n(saved: unknown, input: unknown, max = 120): I18nNames | null {
+  const next = normalizeI18n(input, max);
+  if (input === null || input === undefined) return next;
+  const old = i18nOf(saved);
+  const out: I18nNames = { ...next };
+  for (const l of LATER_LANGS) if (old[l] && (input as Record<string, unknown>)[l] === undefined) out[l] = old[l];
   return Object.keys(out).length ? out : null;
 }
 

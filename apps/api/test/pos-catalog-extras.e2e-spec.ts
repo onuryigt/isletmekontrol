@@ -114,7 +114,7 @@ describe('POS-1b katalog ekleri', () => {
     await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Kaçak', parentId: bCat.id }).expect(400);
     // Alt kategorisi açıkken üst kategori arşivlenemez.
     await api(A).patch(`/pos/menu/categories/${drinks.id}`).send({ archived: true }).expect(400);
-    await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Dil', nameI18n: { de: 'x' } }).expect(400);
+    await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Dil', nameI18n: { xx: 'x' } }).expect(400);
 
     const hidden = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Ekstralar', showOnPos: false }).expect(201)).body;
     await item({ name: 'Çay', price: 2_000, menuCategoryId: hot.id });

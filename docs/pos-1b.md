@@ -42,8 +42,9 @@ yapıldı; kayıtlar yalnız okundu.
   etiket yazıcısı tanır), işletmede kullanılmamış olarak döner. Arşivdeki
   ürünün ek barkodu yeni ürüne verilebilir.
 - **Çok dilli ad.** Ürün ve kategoride `nameI18n` (İngilizce, Rusça,
-  Özbekçe, Lehçe, Romence, Sırpça; Türkçe asıl ad). Arayüz yalnız Türkçe;
-  dil seçimi POS-10.
+  Özbekçe, Lehçe, Romence, Sırpça, Hollandaca, Almanca, Fransızca, Arapça;
+  Türkçe asıl ad). Eski ekranın göndermediği Almanca, Fransızca ve Arapça
+  silinmez (`mergeI18n`; `docs/sozlesme/urun-adi-ve-kasa-dilleri.md`).
 - **İleri tarihli fiyat.** `PosMenuPriceSchedule`: ürünün varsayılan ya da
   bir şubenin fiyatı, gelecekteki bir anda (en çok bir yıl). Ayrı zamanlayıcı
   yok: katalog, satış paketi ve adisyon komutu okunmadan önce zamanı gelen

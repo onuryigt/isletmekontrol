@@ -19,7 +19,7 @@ import { seesRecipeCost } from '../stock/cost-access';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { lockUnits } from '../stock/stock-unit-change';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
-import { I18nError, i18nOf, normalizeI18n } from './catalog-extras';
+import { I18nError, i18nOf, mergeI18n } from './catalog-extras';
 import { grossQuantity, recipeCost } from '../stock/stock-calc';
 import { lockRows } from '../stock/stock-locks';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
@@ -75,10 +75,10 @@ export function checkGroup(g: GroupRules, options: { name: string; priceDelta: n
   if (g.maxSelect !== null && defaults > g.maxSelect) throw bad(tmsg('Varsayılan seçenek sayısı en çok seçimi ({maxSelect}) aşıyor.', { maxSelect: g.maxSelect }));
 }
 
-/** POS-2b: çok dilli ad girdisi (hatalı girdi 400). */
-function names(v: unknown, max = 80) {
+/** POS-2b: çok dilli ad girdisi (düzenlemede kayıtlı adlarla birleşir; hatalı girdi 400). */
+function names(v: unknown, max = 80, saved?: unknown) {
   try {
-    return normalizeI18n(v, max);
+    return mergeI18n(saved, v, max);
   } catch (e) {
     if (e instanceof I18nError) throw bad(e.message);
     throw e;
@@ -169,7 +169,7 @@ export class PosOptionsService {
       if (o.stockOptionId) saleKey = await this.linkStock(tx, access, o.stockOptionId, optionSaleKey(groupName, o.name));
       const cur = o.id ? existing.find((x) => x.id === o.id) : undefined;
       // menu2: kategoriden gelen seçeneğin adı ürünü izler; fiyat, varsayılan ve durum değişir.
-      const named = cur?.sourceItemId ? {} : { name: o.name, ...(o.nameI18n !== undefined ? { nameI18n: json(names(o.nameI18n)) } : {}) };
+      const named = cur?.sourceItemId ? {} : { name: o.name, ...(o.nameI18n !== undefined ? { nameI18n: json(names(o.nameI18n, 80, cur?.nameI18n)) } : {}) };
       const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}) };
       if (o.id) {
         if (!cur) throw bad(tmsg('Seçenek bu gruba ait değil.'));
@@ -251,8 +251,8 @@ export class PosOptionsService {
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60)) } : {}),
-          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, g.nameI18n)) } : {}),
+          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, g.promptI18n)) } : {}),
           ...rules,
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (g.archivedAt ?? new Date()) : null } : {}),
           ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}),
@@ -617,8 +617,8 @@ export class PosOptionsService {
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60)) } : {}),
-          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, s.nameI18n)) } : {}),
+          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, s.promptI18n)) } : {}),
           minSelect: f.minSelect,
           maxSelect: f.maxSelect,
           ...(dto.allowRepeat !== undefined ? { allowRepeat: dto.allowRepeat } : {}),

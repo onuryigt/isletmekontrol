@@ -32,7 +32,7 @@ import { vatOf } from './money';
 import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
 import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
-import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
+import { assertBarcodesFree, cleanBarcodes, I18N_LANGS, I18nError, i18nOf, imageUrlOf, mergeI18n } from './catalog-extras';
 import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/suggestions';
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
@@ -66,10 +66,10 @@ export function marginBp(price: number, taxRateBp: number, cost: number | null):
 
 const badCategory = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_CATEGORY_INVALID', message });
 
-/** POS-1b: çok dilli ad girdisi; hatalı girdi 400. */
-function i18nInput(v: unknown) {
+/** POS-1b: çok dilli ad girdisi (düzenlemede kayıtlı adlarla birleşir); hatalı girdi 400. */
+function i18nInput(v: unknown, saved?: unknown) {
   try {
-    return normalizeI18n(v);
+    return mergeI18n(saved, v);
   } catch (e) {
     if (e instanceof I18nError) throw new BadRequestException(e.message);
     throw e;
@@ -78,9 +78,9 @@ function i18nInput(v: unknown) {
 const jsonOrNull = (v: object | null) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
 
 /** menu2: çok dilli açıklama (en çok 1000 karakter); hatalı girdi 400. */
-function descriptionI18nInput(v: unknown) {
+function descriptionI18nInput(v: unknown, saved?: unknown) {
   try {
-    return normalizeI18n(v, 1000);
+    return mergeI18n(saved, v, 1000);
   } catch (e) {
     if (e instanceof I18nError) throw new BadRequestException(e.message.replace(/^Ad /, 'Açıklama '));
     throw e;
@@ -194,6 +194,8 @@ export class PosCatalogService {
         canEditCatalog: access.coversBusiness(PERM, businessId),
         /** Varsa `suggestedItemIds` yazılabilir; ürün başına en çok bu kadar. */
         suggestionLimit: SUGGESTION_LIMIT,
+        /** Ad, açıklama ve soru metninin yazılabildiği diller (Türkçe asıl metindir). */
+        contentLanguages: I18N_LANGS,
         branches: branches.map((b) => ({ id: b.id, name: b.name, editable: editable.some((e) => e.id === b.id) })),
         productCategories, printers, taxGroups, portions,
         categories: categories.map((c) => ({
@@ -474,7 +476,7 @@ export class PosCatalogService {
           printLabel: dto.printLabel,
           ...(dto.parentId !== undefined ? { parentId: dto.parentId } : {}),
           ...(dto.showOnPos !== undefined ? { showOnPos: dto.showOnPos } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, c.nameI18n)) } : {}),
           ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.color !== undefined ? { color: dto.color } : {}),
@@ -620,7 +622,7 @@ export class PosCatalogService {
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'LODGING') throw new BadRequestException('Menü ürünü konaklama olamaz.');
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'KG') throw new BadRequestException('Menü ürünü kilogramla satılamaz.');
       const allergens = dto.allergens !== undefined ? allergensInput(dto.allergens) : undefined;
-      const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n) : undefined;
+      const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n, item.descriptionI18n) : undefined;
       if (dto.barcodes !== undefined) await this.writeBarcodes(tx, access.accountId, item.businessId, id, extraCodes!);
       if (dto.productKey && dto.productKey !== item.productKey) {
         const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: item.businessId, productKey: dto.productKey } }, select: { id: true, name: true } });
@@ -654,7 +656,7 @@ export class PosCatalogService {
           ...(dto.splitOptionsPerUnit !== undefined ? { splitOptionsPerUnit: dto.splitOptionsPerUnit } : {}),
           ...(dto.printAsSingleLine !== undefined ? { printAsSingleLine: dto.printAsSingleLine } : {}),
           ...(dto.openPrice !== undefined ? { openPrice: dto.openPrice } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, item.nameI18n)) } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (item.archivedAt ?? new Date()) : null } : {}),
           ...(dto.courseNo !== undefined ? { courseNo: dto.courseNo } : {}),
           ...(dto.favorite !== undefined ? { favorite: dto.favorite } : {}),

@@ -75,7 +75,7 @@ describe('menu2: derin kategori ağacı ve yeni katalog alanları', () => {
           name: 'Adana',
           price: 45000,
           description: 'Acılı, közde',
-          descriptionI18n: { en: 'Spicy kebab', fr: 'x' },
+          descriptionI18n: { en: 'Spicy kebab', xx: 'x' },
         })
         .expect(400)
     ).body;

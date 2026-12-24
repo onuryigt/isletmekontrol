@@ -119,6 +119,8 @@ export async function changeSlug(tx: Tx, s: BranchScope, access: Access, viewId:
 
 export type PrintOptions = { lang: string; description: boolean; allergens: boolean; calories: boolean; qr: boolean; viewId?: string };
 
+const OTHER: Record<string, string> = { tr: 'Diğer', en: 'Other', de: 'Weitere', fr: 'Autres', ar: 'أخرى' };
+
 /** Basılı menünün verisi: şube fiyatı, QR menüdeki sıra/açıklama/alerjen, seçilen dil. */
 export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
   const { qr } = await settings(tx, s);
@@ -145,7 +147,7 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
   for (const { r, meta } of sorted) {
     const cat = categories.find(c => c.id === r.menuCategoryId);
     const key = cat?.id ?? '-';
-    const group = groups.get(key) ?? { name: cat ? local(cat.name, cat.nameI18n) : (lang === 'tr' ? 'Diğer' : 'Other'), items: [] };
+    const group = groups.get(key) ?? { name: cat ? local(cat.name, cat.nameI18n) : (OTHER[lang] ?? OTHER.en), items: [] };
     group.items.push({
       name: local(r.name, r.nameI18n), price: effectivePrice(r, pricesOf(r.id)[0]).price,
       description: opts.description ? meta?.description || undefined : undefined,
