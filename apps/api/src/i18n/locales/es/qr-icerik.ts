@@ -10,6 +10,10 @@ const dict: Record<string, string> = {
   "En çok 5 bahşiş tutarı tanımlanabilir.": "Puede definir como máximo 5 importes de propina.",
   "Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.": "El importe de la propina debe estar entre 0,01 y 10.000.",
   "Varsayılan bahşiş seçeneklerden biri olmalı.": "La propina predeterminada debe ser una de las opciones.",
+  "Taslak başka bir ekranda değişti. Yenileyip tekrar deneyin.": "El borrador se modificó en otra pantalla. Actualice e inténtelo de nuevo.",
+  "Yayımlanacak taslak yok.": "No hay ningún borrador para publicar.",
+  "Yayındaki menü bu arada değişti. Yine de devam ederseniz o değişiklikler silinir.": "El menú publicado ha cambiado mientras tanto. Si continúa, esos cambios se perderán.",
+  "Yalnız en son yayın geri alınabilir.": "Solo se puede deshacer la última publicación.",
 };
 
 export default dict;

@@ -10,6 +10,10 @@ const dict: Record<string, string> = {
   "En çok 5 bahşiş tutarı tanımlanabilir.": "You can define up to 5 tip amounts.",
   "Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.": "The tip amount must be between 0.01 and 10,000.",
   "Varsayılan bahşiş seçeneklerden biri olmalı.": "The default tip must be one of the options.",
+  "Taslak başka bir ekranda değişti. Yenileyip tekrar deneyin.": "The draft was changed on another screen. Refresh and try again.",
+  "Yayımlanacak taslak yok.": "There is no draft to publish.",
+  "Yayındaki menü bu arada değişti. Yine de devam ederseniz o değişiklikler silinir.": "The live menu has changed in the meantime. If you continue, those changes will be lost.",
+  "Yalnız en son yayın geri alınabilir.": "Only the latest publication can be undone.",
 };
 
 export default dict;

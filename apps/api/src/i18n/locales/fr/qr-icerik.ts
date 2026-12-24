@@ -10,6 +10,10 @@ const dict: Record<string, string> = {
   "En çok 5 bahşiş tutarı tanımlanabilir.": "Vous pouvez définir 5 montants de pourboire au maximum.",
   "Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.": "Le montant du pourboire doit être compris entre 0,01 et 10 000.",
   "Varsayılan bahşiş seçeneklerden biri olmalı.": "Le pourboire par défaut doit être l'une des options.",
+  "Taslak başka bir ekranda değişti. Yenileyip tekrar deneyin.": "Le brouillon a été modifié sur un autre écran. Actualisez et réessayez.",
+  "Yayımlanacak taslak yok.": "Il n'y a aucun brouillon à publier.",
+  "Yayındaki menü bu arada değişti. Yine de devam ederseniz o değişiklikler silinir.": "Le menu en ligne a changé entre-temps. Si vous continuez, ces modifications seront perdues.",
+  "Yalnız en son yayın geri alınabilir.": "Seule la dernière publication peut être annulée.",
 };
 
 export default dict;

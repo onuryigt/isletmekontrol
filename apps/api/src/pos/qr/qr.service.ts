@@ -35,6 +35,8 @@ import { resolveSlug } from './menu-slug';
 import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { checkInService, kioskCallNumber, kioskOrder, kioskView } from './kiosk-settings';
+import type { MenuContentDto } from '../delivery/delivery.dto';
+import { withContent } from './menu-draft';
 import { guestTags, loadItemTags } from './item-tags';
 import { contentOf } from './channel-content';
 import { priceSourceOf, type PriceSource } from './price-source';
@@ -69,13 +71,15 @@ export class QrService {
   receiptStatus(token: unknown) { return receiptStatus(this.db, token); }
 
   /** Menünün yayında olduğunu ve şubenin açık olduğunu doğrular; gel-al siparişi de buradan geçer. */
-  async context(tx: Tx, s: MenuScope, term?: TerminalCtx) {
+  async context(tx: Tx, s: MenuScope, term?: TerminalCtx, preview?: MenuContentDto) {
     const { accountId, branchId, tableId } = s;
     if ((!term && await marketPaused(tx, accountId, branchId, 'QR_MENU')) || !await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw new ForbiddenException('Menü yayında değil.');
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const modules = await loadModuleState(tx, accountId);
     const branch = await tx.branch.findFirst({ where: { accountId, id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true, currency: true, name: true } } } });
-    const { qr, kiosk = {}, app = {}, branch: { minimum } } = await settings(tx, s);
+    const { qr: live, kiosk = {}, app = {}, branch: { minimum } } = await settings(tx, s);
+    // Ön izlemede taslak içerik, menü henüz yayında değilken de görünür.
+    const qr = preview ? { ...withContent(live, preview), published: true } : live;
     if (term && (!qr.kiosk || (await terminalSettings(tx, term.terminalId)).role !== 'KIOSK')) {
       throw new ForbiddenException('Kiosk bu şubede veya terminalde etkin değil.');
     }
@@ -121,11 +125,11 @@ export class QrService {
     return { ...await this.menu(token, undefined, target.viewId), token, slug };
   }
 
-  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app = false) {
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app = false, preview?: MenuContentDto) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
-      const { qr, kiosk: kioskCfg, app: appCfg, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term);
+      const { qr, kiosk: kioskCfg, app: appCfg, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term, preview);
       const noImages = app && !!appCfg.hideImages;
       const surface = term ? 'KIOSK' : app ? 'APP' : 'QR';
       const minimum = qr.showRequestPrice ? threshold : undefined;

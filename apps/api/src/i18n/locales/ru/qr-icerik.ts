@@ -10,6 +10,10 @@ const dict: Record<string, string> = {
   "En çok 5 bahşiş tutarı tanımlanabilir.": "Можно задать не более 5 сумм чаевых.",
   "Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.": "Сумма чаевых должна быть от 0,01 до 10 000.",
   "Varsayılan bahşiş seçeneklerden biri olmalı.": "Чаевые по умолчанию должны быть одним из вариантов.",
+  "Taslak başka bir ekranda değişti. Yenileyip tekrar deneyin.": "Черновик изменён на другом экране. Обновите страницу и повторите попытку.",
+  "Yayımlanacak taslak yok.": "Нет черновика для публикации.",
+  "Yayındaki menü bu arada değişti. Yine de devam ederseniz o değişiklikler silinir.": "Опубликованное меню тем временем изменилось. Если продолжить, эти изменения будут потеряны.",
+  "Yalnız en son yayın geri alınabilir.": "Отменить можно только последнюю публикацию.",
 };
 
 export default dict;

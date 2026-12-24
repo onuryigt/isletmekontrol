@@ -12896,6 +12896,29 @@ model PosQrMenuView {
   @@map("pos_qr_menu_views")
 }
 
+/// QR menü taslağı (şubede tek) ve yayın geçmişi.
+model PosQrMenuVersion {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  /// DRAFT, PUBLISHED, UNDONE
+  status          String    @default("DRAFT") @db.VarChar(10)
+  revision        Int       @default(1)
+  content         Json
+  /// Taslakta açıldığı andaki menü; yayında yerine geçtiği menü.
+  base            Json
+  updatedByName   String?   @map("updated_by_name")
+  publishedAt     DateTime? @map("published_at")
+  publishedByName String?   @map("published_by_name")
+  undoneAt        DateTime? @map("undone_at")
+  undoneByName    String?   @map("undone_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([accountId, branchId, publishedAt])
+  @@map("pos_qr_menu_versions")
+}
+
 /// Özel menü adresi (/menu/<slug>). Bütün hesaplarda tekildir; değişen adres 90 gün yeni adrese yönlendirir.
 model PosQrMenuSlug {
   id        String    @id @default(uuid()) @db.Uuid

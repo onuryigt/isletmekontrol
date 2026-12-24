@@ -16,7 +16,7 @@ import { channelImages, cleanChannels } from '../qr/channel-content';
 import type { AppSettings } from '../qr/app-settings.dto';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
-import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
+import { CARRIERS, BranchDto, MenuContentDto, MenuDto, PlatformDto, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
 export type BranchScope = Scope & { businessId: string; timezone: string; /** İş günü kayması (dakika); yoksa gün gece yarısı döner. */ dayShift?: number };
@@ -105,6 +105,15 @@ export function mergeMenu(old: MenuDto, dto: MenuDto): MenuDto {
   if (next.priceSource == null) delete next.priceSource;
   return next;
 }
+/** İçerikteki ürünler bu işletmenin, görseller bu hesabın olmalı. */
+export function checkMenuContent(s: Scope, dto: MenuContentDto, defs: { items: ReadonlyMap<string, unknown> }) {
+  if (dto.products.some(item => !defs.items.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
+  for (const url of [dto.logo, dto.cover, ...(dto.slides ?? []), ...channelImages(dto.products)]) {
+    if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || !/^\/pos\/images\/[\da-f-]{36}\/[\da-f-]{36}\.(jpg|png|webp)$/.test(url))) {
+      throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
+    }
+  }
+}
 export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers, access?: Access) {
   const cfg = await settings(tx, s, true);
   if ('couriers' in dto) {
@@ -179,12 +188,7 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
         await requireRetest(tx, s, dto.platform);
       cfg.platforms[dto.platform] = connection;
     } else {
-      if (dto.products.some(item => !defs.items.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
-      for (const url of [dto.logo, dto.cover, ...(dto.slides ?? []), ...channelImages(dto.products)]) {
-        if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || !/^\/pos\/images\/[\da-f-]{36}\/[\da-f-]{36}\.(jpg|png|webp)$/.test(url))) {
-          throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
-        }
-      }
+      checkMenuContent(s, dto, defs);
       cfg.qr = mergeMenu(cfg.qr, dto);
     }
   }

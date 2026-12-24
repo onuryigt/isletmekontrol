@@ -10,6 +10,10 @@ const dict: Record<string, string> = {
   "En çok 5 bahşiş tutarı tanımlanabilir.": "يمكن تحديد 5 مبالغ إكرامية كحد أقصى.",
   "Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.": "يجب أن يكون مبلغ الإكرامية بين 0.01 و10,000.",
   "Varsayılan bahşiş seçeneklerden biri olmalı.": "يجب أن تكون الإكرامية الافتراضية أحد الخيارات.",
+  "Taslak başka bir ekranda değişti. Yenileyip tekrar deneyin.": "تم تغيير المسودة على شاشة أخرى. حدّث الصفحة وحاول مجددًا.",
+  "Yayımlanacak taslak yok.": "لا توجد مسودة للنشر.",
+  "Yayındaki menü bu arada değişti. Yine de devam ederseniz o değişiklikler silinir.": "تغيّرت القائمة المنشورة في هذه الأثناء. إذا تابعت فستُفقد تلك التغييرات.",
+  "Yalnız en son yayın geri alınabilir.": "يمكن التراجع عن آخر نشر فقط.",
 };
 
 export default dict;
