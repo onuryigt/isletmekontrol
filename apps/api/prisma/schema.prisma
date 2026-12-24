@@ -11479,7 +11479,7 @@ model StockProductRequest {
   transferId        String?   @map("transfer_id") @db.Uuid
   mergedIntoId      String?   @map("merged_into_id") @db.Uuid
   /// Sonraki sevkiyata bırakılan miktar: hangi talebin onayından ya da hangi transferin tesliminden kaldı.
-  /// İptal edilmemiş tek taslak olur (kısmi tekil dizinler geçiş dosyasındadır).
+  /// İptal edilmemiş tek taslak olur (kısmi dizinler geçiş dosyalarındadır).
   carriedFromRequestId  String?   @map("carried_from_request_id") @db.Uuid
   carriedFromTransferId String?   @map("carried_from_transfer_id") @db.Uuid
   /// Arşivdeki talep listede görünmez; kayıt silinmez.

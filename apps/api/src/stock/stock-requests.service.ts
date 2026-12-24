@@ -646,7 +646,7 @@ export class StockRequestsService {
 
   /** Aynı tedarik deposundan onaylanıp sevk bekleyen öteki taleplerin kalanı (ürün başına, stok birimiyle). */
   private async reserved(tx: Tx, r: RequestRow, productIds: string[], unitOf: Map<string, string>, units: Awaited<ReturnType<typeof unitMap>>) {
-    const others = await tx.stockProductRequest.findMany({ where: { supplyWarehouseId: r.supplyWarehouseId, status: { in: ['APPROVED', 'PARTIAL'] }, id: { not: r.id } }, select: { id: true } });
+    const others = await tx.stockProductRequest.findMany({ where: { supplyBranchId: r.supplyBranchId, supplyWarehouseId: r.supplyWarehouseId, status: { in: ['APPROVED', 'PARTIAL'] }, id: { not: r.id } }, select: { id: true } });
     const lines = others.length ? await tx.stockProductRequestLine.findMany({ where: { requestId: { in: others.map((o) => o.id) }, productId: { in: productIds } } }) : [];
     const out = new Map<string, Dec>();
     for (const l of lines) out.set(l.productId, (out.get(l.productId) ?? ZERO).plus(convertQuantity(lineRemaining(l), units.get(l.unitId)!, units.get(unitOf.get(l.productId)!)!)));
