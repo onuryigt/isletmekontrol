@@ -62,6 +62,8 @@ Uzun metin ve bilinmeyen dil yalnız o satırı düşürür (`status: "error"`, 
 { "row": 2, "status": "error", "message": "Diğer dildeki ürün adı en çok 120 karakter olabilir (de)." }
 ```
 
+Bu çeviri hataları istek dilinde döner; öteki satır iletileri bugünkü gibi Türkçedir.
+
 Bu iki alanı yalnız `contentLanguages` varsa gönderin. Zaten katalogda olan ürün bugünkü gibi atlanır, çevirisi dosyadan güncellenmez. Kategori ve seçenek çevirileri dosyada yazılıdır ama içe aktarılmaz.
 
 ## 4. Kasa dili

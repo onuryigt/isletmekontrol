@@ -113,7 +113,7 @@ export async function saveForm(tx: Tx, s: BranchScope, a: Access, dto: FeedbackF
   if (!live.length) throw new BadRequestException('En az bir soru ekleyin.');
   const dataOf = (saved: unknown) => {
     const old = (saved ?? {}) as { name?: unknown; welcome?: unknown };
-    const names = i18n(dto.i18n?.name, 80, old.name), welcome = i18n(dto.i18n?.welcome, 500, old.welcome);
+    const names = i18n(dto.i18n === null ? null : dto.i18n?.name, 80, old.name), welcome = i18n(dto.i18n === null ? null : dto.i18n?.welcome, 500, old.welcome);
     return {
       name, welcome: dto.welcome?.trim() || null,
       i18n: json(names || welcome ? { name: names ?? undefined, welcome: welcome ?? undefined } : null),

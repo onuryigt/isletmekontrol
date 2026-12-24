@@ -21,7 +21,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { translateText } from '../i18n/dictionary';
-import { requestLanguage } from '../i18n/language';
+import { type Lang, requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
@@ -146,7 +146,7 @@ export const splitBarcodes = (v: string | null | undefined) => cleanBarcodes((v 
  * Satırları denetler ve yazılacakları çıkarır (veritabanına dokunmaz).
  * Hatalı satır yazılmaz; diğer satırları engellemez.
  */
-export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): ImportPlan {
+export function planImport(rows: ProductImportRowDto[], ctx: PlanContext, lang: Lang = 'tr'): ImportPlan {
   const open = ctx.categories.filter((c) => !c.archived);
   const roots = new Map<string, PlanCategory>();
   for (const c of open) if (!c.parentId && !roots.has(foldName(c.name))) roots.set(foldName(c.name), c);
@@ -352,7 +352,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       descriptionI18n = rowTexts(r.descriptionI18n, DESCRIPTION_MAX, (max, lang) => tmsg('Diğer dildeki açıklama en çok {max} karakter olabilir ({lang}).', { max, lang }));
     } catch (e) {
       if (!(e instanceof I18nError)) throw e;
-      fail(e.message);
+      fail(translateText(lang, e.message));
       continue;
     }
 
@@ -401,8 +401,8 @@ export class PosCatalogImportService {
         // Aynı işletmeye eşzamanlı iki içe aktarma aynı ürünü iki kez açmasın.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-product-import:' + dto.businessId}, 0))`;
       }
-      const plan = planImport(dto.rows, await this.context(tx, dto.businessId));
-      const out = { summary: plan.summary, rows: plan.rows.map((r) => (r.message ? { ...r, message: translateText(lang, r.message) } : r)), newCategories: plan.newCategories.map((c) => ({ name: c.name, parent: c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey)?.name ?? null : null })) };
+      const plan = planImport(dto.rows, await this.context(tx, dto.businessId), lang);
+      const out = { summary: plan.summary, rows: plan.rows, newCategories: plan.newCategories.map((c) => ({ name: c.name, parent: c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey)?.name ?? null : null })) };
       if (dto.dryRun) return { ...out, created: 0, categoriesCreated: 0 };
       const created = await this.apply(tx, access, dto.businessId, plan);
       await audit(tx, access, {

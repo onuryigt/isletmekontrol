@@ -117,6 +117,9 @@ describe('Ürün adı ve kasa dili: de, fr, ar', () => {
     expect(saved.i18n).toEqual({ name: { en: 'Form', de: 'Formular' }, welcome: { fr: 'Bonjour' } });
     expect(saved.questions[0].i18n).toEqual({ en: 'How?', de: 'Wie?' });
     expect(saved.questions[0].options[0].i18n).toEqual({ en: 'x', ar: 'جيد' });
+    // Alanın kendisi null ise bütün diller silinir.
+    const cleared = (await a.api.post(forms + '/' + form.id).send({ name: 'Form', i18n: null, questions: [{ id: q.id, kind: 'CHOICE', label: 'Nasıl?', i18n: null, options: q.options.map((o: any) => ({ id: o.id, label: o.label, i18n: null })) }] })).body;
+    expect([cleared.i18n, cleared.questions[0].i18n, cleared.questions[0].options[0].i18n ?? {}]).toEqual([{ name: {}, welcome: {} }, {}, {}]);
   });
 
   it('dosya: kullanılan diller sütun olur, başka işletmeye aktarınca adlar korunur', async () => {
@@ -130,11 +133,15 @@ describe('Ürün adı ve kasa dili: de, fr, ar', () => {
     const pick = (name: string) => Object.fromEntries(['en', 'de', 'fr', 'ar'].filter((l) => head.includes(`${name} (${l})`)).map((l) => [l, row[head.indexOf(`${name} (${l})`)]]));
     const rows = [{ row: 2, category: row[1], name: 'Çay', price: row[8], taxPercent: row[9], nameI18n: pick('Ürün'), descriptionI18n: pick('Açıklama') },
       { row: 3, category: row[1], name: 'Uzun', price: 1, nameI18n: { de: 'x'.repeat(121) } },
-      { row: 4, category: row[1], name: 'Eski ekran satırı', price: 1 }];
+      { row: 4, category: row[1], name: 'Eski ekran satırı', price: 1 },
+      { row: 5, category: row[1], name: 'Kodlu', price: 1, barcode: 'x' }];
     const send = (k: DeliveryKit, lang = 'tr', dryRun = false) => k.api.post('/pos/menu/items-import').set('Accept-Language', lang).send({ businessId: b.businessId, dryRun, rows });
-    expect((await send(b, 'de', true).expect(200)).body.rows[1].message).toBe('Der Produktname in einer anderen Sprache darf höchstens 120 Zeichen lang sein (de).');
+    const checked = (await send(b, 'de', true).expect(200)).body.rows;
+    expect(checked[1].message).toBe('Der Produktname in einer anderen Sprache darf höchstens 120 Zeichen lang sein (de).');
+    // Çevirisi olmayan eski satır iletisi yarı Almanca yarı Türkçe olmaz.
+    expect(checked[3].message).toBe('Barkod geçersiz: "x". 3–40 karakter; rakam, harf, nokta ya da tire.');
     const done = (await send(b).expect(200)).body;
-    expect(done).toMatchObject({ created: 2, summary: { errors: 1 } });
+    expect(done).toMatchObject({ created: 2, summary: { errors: 2 } });
     const items = (await menu(b)).items;
     expect(items.find((i: any) => i.name === 'Çay')).toMatchObject({ nameI18n: TEA, descriptionI18n: { en: 'Black', de: 'Schwarz' } });
     expect(items.find((i: any) => i.name === 'Eski ekran satırı').nameI18n).toEqual({});
