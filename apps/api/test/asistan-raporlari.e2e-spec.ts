@@ -26,6 +26,11 @@ const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
 const SIX_MONTHS = { from: '2026-07-01', to: '2026-12-21' };
 const DEC_TEXT = '1 Aralık 2026 – 21 Aralık 2026';
 const REPORTS = TOOL_CATALOG.filter((t) => t.period);
+/** Varsayılan dönemi bu ay olmayan raporların yazdığı tarih. */
+const DEFAULT_RANGE: Record<string, string> = {
+  income_expense: '1 Temmuz 2026 – 21 Aralık 2026',
+  branch_no_sales: 'Bugün (21 Aralık 2026)',
+};
 
 const tl = (minor: number) => money(minor, 'TRY');
 const pct = (v: number) => `%${v.toLocaleString('tr-TR')}`;
@@ -323,7 +328,7 @@ describe('asistan rapor yanıtları', () => {
     for (const t of REPORTS) {
       const a = await ask({ tool: t.key, text: t.question });
       expect([t.key, a.intent]).toEqual([t.key, t.key]);
-      expect(a.content).toContain(t.key === 'income_expense' ? '1 Temmuz 2026 – 21 Aralık 2026' : DEC_TEXT);
+      expect(a.content).toContain(DEFAULT_RANGE[t.key] ?? DEC_TEXT);
     }
   });
 

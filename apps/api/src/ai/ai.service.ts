@@ -30,7 +30,7 @@ import { analysisTool, answeredScope, type Basis, commentedReport, conversationS
 import { isRevenue } from './report-questions';
 import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
-import { greetingFor, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
+import { greetingFor, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, type ToolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
@@ -317,13 +317,12 @@ export class AiService {
   async overview(access: Access) {
     const now = this.now();
     const own = await this.ownKeys.activeInfo(access);
-    const manyBranches = await this.tools.manyBranches(access);
+    const { manyBranches, presets: avail } = await this.tools.shownPresets(access);
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
       const bal = await this.credit(tx, access.accountId, settings, now);
       const myUsage = await memberUsage(tx, access.membershipId, now);
       // Öne çıkan dört soru: yetkide olan öne çıkanlar, eksikse diğerleriyle tamamlanır.
-      const avail = this.tools.presets(access);
       const ordered = [...avail.filter((t) => t.featured), ...avail.filter((t) => !t.featured)];
       const featured = new Set(ordered.slice(0, 4).map((t) => t.key));
       const presets = ordered.map((t) => {
@@ -591,7 +590,7 @@ export class AiService {
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
       const r = await this.tools.run(toolKey, access, now, toolInput);
-      const suggestions = r.denied ? [] : suggestedQuestions(toolKey, this.tools.presets(access), r.followUps);
+      const suggestions = r.denied ? [] : suggestedQuestions(toolKey, (await this.tools.shownPresets(access)).presets, r.followUps);
       reply = {
         content: r.text, sources: r.sources, intent: toolKey, model: null, credits: 0,
         data: {
@@ -601,7 +600,8 @@ export class AiService {
         },
       };
     } else if (!own && !this.provider.available) {
-      reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.presets(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
+      const { presets } = await this.tools.shownPresets(access);
+      reply = { content: this.helpText(presets, !!attachment), sources: [], data: { suggestions: presets.slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
     } else {
       if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
@@ -622,7 +622,7 @@ export class AiService {
       // Günlük yanıt ve ciro ilk yanıtın anıyla kurulur; diğer raporların dönemi zaten saklıdır.
       const context = selected ? await this.tools.run(selected, access, answered && (!('period' in answered.answered) || isRevenue(selected)) ? answered.at : now, answered ? { answered: answered.answered } : toolInput) : null;
       // Kapsam bilinmiyor ya da artık görülemiyorsa tahmin edilmez: kredi ayrılmadan yeni soru istenir.
-      if (previous && (!context || context.denied)) return this.saveReply(access, dto, scope, settings, toolKey, attachment, this.askAgain(access, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
+      if (previous && (!context || context.denied)) return this.saveReply(access, dto, scope, settings, toolKey, attachment, this.askAgain((await this.tools.shownPresets(access)).presets, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
       const history = stored.slice(0, HISTORY).filter(m => savedScope(m.data) === scope).reverse();
       // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
       const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
@@ -670,8 +670,7 @@ export class AiService {
   }
 
   /** Yorumlanacak yanıtın kapsamı yoksa ya da görülemiyorsa verilen ücretsiz yanıt. */
-  private askAgain(access: Access, key: string, changed: boolean): Reply {
-    const presets = this.tools.presets(access);
+  private askAgain(presets: ToolMeta[], key: string, changed: boolean): Reply {
     const same = presets.filter((t) => t.key === key).map((t) => ({ key: t.key, question: t.question }));
     const suggestions = [...same, ...suggestedQuestions(key, presets)].slice(0, 3);
     return {
@@ -779,8 +778,8 @@ export class AiService {
     });
   }
 
-  private helpText(access: Access, document: boolean): string {
-    const presets = this.tools.presets(access).slice(0, 6).map((t) => `• ${t.question}`);
+  private helpText(shown: ToolMeta[], document: boolean): string {
+    const presets = shown.slice(0, 6).map((t) => `• ${t.question}`);
     const head = document
       ? 'Belge okumak için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.'
       : 'Bu soruyu hazır sorularla eşleştiremedim. Serbest soru için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.';

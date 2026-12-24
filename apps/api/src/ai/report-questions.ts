@@ -27,12 +27,21 @@ export interface ReportRule {
   not?: RegExp;
   /** Şubeleri ayrı ayrı gösterir; diğerleri tek toplam verir ve "her şube" sorusunu yanıtlamaz. */
   byBranch?: boolean;
+  /**
+   * Önce denenen dar kural (hazır sorular): sorunun bütün sözcükleri tanınıyorsa eşleşir,
+   * tanınmıyorsa soru hiç denenmemiş gibi diğer kurallara kalır.
+   */
+  first?: boolean;
+  /** Aracın kabul etmediği dönem. */
+  refuses?: (spec: PeriodSpec) => boolean;
   /** Konunun kendi sözcükleri (sözcüğün tamamı); bunların dışında kalan sözcük tanınmaz. */
   words: RegExp;
 }
 
 const MONTH: PeriodSpec = { kind: 'month' };
 const SOLD = /\b(?:sat(?:is|ti|an|iyor|mis|tik|ilan)\w*|ciro\w*|hasilat\w*)/;
+/** "Ne satılıyor", "satılan": ürün sorularında edilgen yazım da geçer. */
+const SELLS = new RegExp(`${SOLD.source}|\\bsatil\\w*`);
 const STAFF = /\b(?:garson|kasiyer|personel|calisan|eleman)\w*|\bkim(?:ler)?\b|\bsatis yapan kisi\w*/;
 const PROFIT = '\\bkar(?:i|ini|inin|in|im|imi|imiz|imizi|imizin|da|dan|li|liyiz|lilik\\w*|liligi\\w*)?\\b|\\bmarj(?:i|in|im|imiz|imizi|inin|lar\\w*|[iu]?(?:ni|na|nda|mda|mizin|mizda))?\\b|\\bzarar\\w*|\\bnet kazan\\w*';
 const UNIT = '(?:sube|isletme|dukkan|restoran|mekan)';
@@ -121,6 +130,30 @@ export const REPORT_RULES: ReportRule[] = [
     not: /\b(?:su an|suan|simdi|hakki|kural|vardiya|satis|ciro|maliyet)\w*/,
     words: only('mola\\w*|sure\\w*|dakika\\w*|dk|saat\\w*|kez|kere|defa|uzun\\w*|kullan\\w*|ortalama\\w*|as(?:an|anlar|ti|ildi|ilan|im\\w*)|cikan\\w*|sur(?:du|mus|uyor)|kisi\\w*|kim(?:ler|in|lerin)?|basina', STAFF),
   },
+  // ---- Hazır sorular: şubeler ----
+  {
+    key: 'branch_top_products', period: MONTH, first: true, byBranch: true,
+    all: [new RegExp(`${PER_BRANCH.source}|(?:tum|butun) sube\\w*`), /\bsube\w*/, /\b(?:urun|satan)\w*|\bne(?:ler)? sat/, /\ben (?:cok|iyi|fazla)\b|\bcok sat/, SELLS],
+    // "En çok satan şube", "hangi şube daha çok satıyor": şube sıralanıyor, ürün değil.
+    not: /\bsat(?:an|ilan) sube|\bhangi sube(?!l[ae]r)/,
+    words: only('urun\\w*|ilk', SELLS),
+  },
+  {
+    key: 'branch_basket', period: MONTH, first: true, compares: true, byBranch: true,
+    all: [/\bsube\w*/, /\bortalama (?:hesap|hesab|sepet|adisyon|fis)\w*|\bsepet ortalama\w*|\bhesap ortalama\w*/],
+    words: only('ortalama\\w*|hesa[pb]\\w*|sepet\\w*|adisyon\\w*|fis\\w*|fark\\w*|degisim\\w*|bas(?:i|ina)', CHANGED),
+  },
+  {
+    key: 'branch_no_sales', period: { kind: 'today' }, first: true, byBranch: true,
+    all: [/\bsube\w*/, /\b(?:satis|ciro)\w* (?:hic )?(?:yapma(?:yan|di|mis)|olma(?:yan|di)|gir(?:meyen|medi)|yok)\w*|\bhic sat(?:is yok|mayan|madi)\w*|\bsatmayan/],
+    words: only('hic|yapma(?:yan|di|mis)\\w*|olma(?:yan|di)\\w*|gir(?:meyen|medi)\\w*|satma(?:yan|di)\\w*|satis\\w*|ciro\\w*'),
+  },
+  {
+    key: 'branch_list', period: MONTH, first: true, byBranch: true,
+    all: [/\bsube\w*/, /\bsube\w* (?:liste\w*|neler)|\bhangi subeler\w* var|\bkac sube\w* var|\bsubelerim(?:iz)?(?:i)? (?:goster|listele|sirala)/],
+    not: new RegExp(`${SOLD.source}|${CHANGED.source}`),
+    words: only('ciro\\w*|satis\\w*'),
+  },
   {
     // Eşleşmesi `revenueKey` içindedir: başka hiçbir rapora uymayan ciro sorusu.
     key: 'revenue_period', period: { kind: 'today' }, months: true, compares: true, byBranch: true,
@@ -137,6 +170,7 @@ export const REPORT_RULES: ReportRule[] = [
     ),
   },
 ];
+const FIRST = REPORT_RULES.filter((r) => r.first);
 const BY_KEY = new Map(REPORT_RULES.map((r) => [r.key, r]));
 
 /** Bir şubeyi ya da kalemi dışarıda bırakan soru; raporlar bunu hesaplamaz. */
@@ -219,6 +253,7 @@ export function reportPeriodOf(key: string, normalized: string): PeriodSpec | nu
   if (!p || (p.compare && !rule.compares)) return null;
   const spec = p.spec ?? rule.period;
   if (spec.kind === 'months' && !rule.months) return null;
+  if (rule.refuses?.(spec)) return null;
   // Bitmemiş gün, bitmiş günle karşılaştırılmaz. Ciro yanıtı bugünü yalnız geçen haftanın aynı saatiyle karşılaştırır.
   if (spec.kind === 'today' && rule.compares && (key !== REVENUE || p.compare)) return null;
   if (spec.kind === 'named' && key.startsWith('staff_') && MONTH_AS_NAME.test(normalized)) return null;
@@ -318,9 +353,22 @@ export interface ReportMatch {
   foreign?: boolean;
 }
 
+/** Hazır soruların dar kuralları. Yalnız bütünüyle tanınan soru eşleşir; gerisi eskisi gibi değerlendirilir. */
+function firstMatch(n: string): string | null {
+  if (EXCLUDING.test(n)) return null;
+  for (const r of FIRST) {
+    if (!r.all.every((re) => re.test(n)) || r.not?.test(n) || (!r.byBranch && PER_BRANCH.test(n)) || !reportPeriodOf(r.key, n)) continue;
+    const unknown = unknownWords(r.key, n);
+    if (!unknown.length || namesUnit(n, unknown)) return r.key;
+  }
+  return null;
+}
+
 /** Rapor sorusu eşleşmesi. `names`: soranın bildiği şube ve işletme adları (`unitName` biçiminde). */
 export function matchReport(normalized: string, names: string[] = []): ReportMatch {
   const n = takeNames(normalized, names).rest;
+  const first = firstMatch(n);
+  if (first) return { key: first };
   const elsewhere = (text: string) => OTHER_QUESTION.test(text) || /\bgetir (?:de|den|in|yemek\w*)\b/.test(text) || (/\bortalama/.test(text) && !/\bmola/.test(text));
   const revenue = (): ReportMatch => {
     const key = revenueKey(n);
@@ -328,7 +376,7 @@ export function matchReport(normalized: string, names: string[] = []): ReportMat
   };
   if (elsewhere(n)) return elsewhere(n.replace(COMMENT, ' ')) ? {} : revenue();
   const p = parsePeriod(n);
-  const hits = REPORT_RULES.filter((r) => r.key !== REVENUE && r.all.every((re) => re.test(n)) && !r.not?.test(n) && (r.key !== 'branch_change' || (p ? p.compare : COMPARING.test(n)) || asksChange(n)))
+  const hits = REPORT_RULES.filter((r) => r.key !== REVENUE && !r.first && r.all.every((re) => re.test(n)) && !r.not?.test(n) && (r.key !== 'branch_change' || (p ? p.compare : COMPARING.test(n)) || asksChange(n)))
     // "Molada ne kadar kaldı", "molaya çıkan var mı" geçmiş bir dönem için sorulmadıysa şu anı sorar.
     .filter((r) => r.key !== 'staff_breaks' || !/\bmolada\b|(?<!\bcok )\bmolaya cik/.test(n) || (!!p?.spec && p.spec.kind !== 'today'));
   if (hits.length > 1) return { key: null };

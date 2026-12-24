@@ -21,15 +21,17 @@ import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
 import { hoursText } from '../workforce/shift-issues';
+import { change, nf, num, pctText, signedPct } from './answer-format';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
 import { UNITS_CHANGED, unitsOf } from './coverage';
+import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission } from './preset-answers';
 import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
 import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
-export const REPORT_PERMISSION: Record<string, 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW'> = {
+export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
   busiest_hours: 'SALES_VIEW',
   cancellations: 'SALES_VIEW',
@@ -39,11 +41,12 @@ export const REPORT_PERMISSION: Record<string, 'SALES_VIEW' | 'FINANCE_VIEW' | '
   staff_breaks: 'ATTENDANCE_VIEW',
   income_expense: 'FINANCE_VIEW',
   net_profit: 'FINANCE_VIEW',
+  ...PRESET_PERMISSION,
 };
 
-type Answer = Omit<ToolResult, 'tool'>;
-type Cell = string | number;
-interface Branch {
+export type Answer = Omit<ToolResult, 'tool'>;
+export type Cell = string | number;
+export interface Branch {
   id: string;
   name: string;
   businessId: string;
@@ -53,13 +56,13 @@ interface Branch {
   active: boolean;
 }
 /** Tek para birimli rapor kapsamı: bütün şubeler, tek şube ya da tek işletme. */
-interface Scope {
+export interface Scope {
   q: { branchId?: string; businessId?: string };
   /** Birden çok para birimi varken işletme adı; yoksa boş. */
   name: string;
   currency: string;
 }
-interface Ctx {
+export interface Ctx {
   access: Access;
   period: Period;
   /** Yanıtın kapsadığı şubeler: görülebilenler ya da adı yazılan işletmeninkiler. */
@@ -78,7 +81,7 @@ interface Ctx {
   replay: boolean;
 }
 /** Bir kapsamın yanıtı; para birimi başına bir tane üretilir. */
-interface Part {
+export interface Part {
   text: string;
   rows: Cell[][];
   data: Record<string, unknown>;
@@ -92,11 +95,6 @@ const TABLE_ROWS = 100;
 const REMOVED_DAYS = 90;
 const BREAK_DAYS = 62;
 const BREAK_ROWS = 2000;
-const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
-const nf = (v: number) => v.toLocaleString('tr-TR');
-// `|| 0`: "-0" yazılmaz.
-const pctText = (v: number) => `%${nf(v || 0)}`;
-const signedPct = (v: number) => `${v > 0 ? '+' : ''}${nf(v)}%`;
 const NO_SHARE = 'İadeler düşülünce satış tutarı sıfır ya da altında kaldığı için pay hesaplanmadı.';
 const deny = (text: string): Answer => ({ text, sources: [], denied: true });
 
@@ -173,6 +171,8 @@ export class AiReportAnswers {
   }
 
   private answerOf(key: string, ctx: Ctx): Promise<Answer> {
+    const preset = PRESET_ANSWERS[key];
+    if (preset) return preset(this.kit(ctx), ctx);
     switch (key) {
       case 'sales_by_category':
         return this.byCategory(ctx);
@@ -196,6 +196,16 @@ export class AiReportAnswers {
       default:
         return this.netProfit(ctx);
     }
+  }
+
+  /** Hazır soru yanıtlarının kullandığı ortak parçalar (preset-answers.ts). */
+  private kit(ctx: Ctx): PresetKit {
+    return {
+      collect: (columns, sources, opts, run) => this.collect(ctx, columns, sources, opts, run),
+      report: (slug, q, range) => this.report(ctx, slug, q, range),
+      link: (label, slug, params, range) => this.link(ctx, label, slug, params, range),
+      read: (fn) => this.db.run(ctx.access, fn),
+    };
   }
 
   /** İznin kapsadığı şubeler (raporlar gibi arşivdekiler dahil), her birinin iş günü ve işletmelerin şube sayısı. */
@@ -245,14 +255,15 @@ export class AiReportAnswers {
   }
 
   /** Raporu her kapsam için çalıştırır, metin ve tabloları birleştirir. */
-  private async collect(ctx: Ctx, columns: string[], sources: ToolSource[], opts: { idle?: Idle; range?: DayRange; note?: string }, run: (s: Scope, fmt: (minor: number) => string) => Promise<Part>): Promise<Answer> {
+  private async collect(ctx: Ctx, columns: string[], sources: ToolSource[], opts: CollectOpts, run: (s: Scope, fmt: (minor: number) => string) => Promise<Part>): Promise<Answer> {
     const { scopes, note } = await this.scopes(ctx, opts.range ?? ctx.period, opts.idle);
     const parts: { scope: Scope; part: Part }[] = [];
     for (const scope of scopes) parts.push({ scope, part: await run(scope, (minor) => money(minor, scope.currency)) });
     const many = !!note;
-    const all = parts.flatMap(({ scope, part }) => part.rows.slice(0, ROWS).map((r) => (many ? [scope.name, ...r] : r)));
+    const limit = opts.rows ?? ROWS;
+    const all = parts.flatMap(({ scope, part }) => part.rows.slice(0, limit).map((r) => (many ? [scope.name, ...r] : r)));
     const rows = all.slice(0, TABLE_ROWS);
-    const cut = parts.some(({ part }) => part.rows.length > ROWS) ? ` Tabloda ${many ? 'işletme başına ' : ''}ilk ${ROWS} satır gösteriliyor.` : '';
+    const cut = parts.some(({ part }) => part.rows.length > limit) ? ` Tabloda ${many ? 'işletme başına ' : ''}ilk ${limit} satır gösteriliyor.` : '';
     return {
       text: `${ctx.when}: ${parts.map(({ scope, part }) => (scope.name ? `${scope.name}: ` : '') + part.text).join(' ')}${note}${opts.note ? ` ${opts.note}` : ''}${cut}${all.length > rows.length ? ` Tablo ${TABLE_ROWS} satırda kesildi.` : ''}`.trim(),
       table: rows.length ? { columns: many ? ['İşletme', ...columns] : columns, rows } : undefined,
@@ -570,11 +581,16 @@ const YESTERDAY = 'Dün';
 const weekly = (p: Period): Period => (p.label === TODAY || p.label === YESTERDAY ? { ...p, previous: { from: addDays(p.from, -7), to: addDays(p.to, -7) } } : p);
 const unitOrAll = (unit: Unit | string): Unit => (typeof unit === 'string' ? {} : unit);
 
-/** Raporlardaki değişim: bir ondalık; önceki dönem sıfırsa boş. */
-const change = (now: number, before: number) => (before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null);
-
 /** Satışı olmayan işletmelerin de sayıldığı raporlar ve baktıkları kayıtlar. */
 type Idle = 'finance' | 'stock';
+export interface CollectOpts {
+  idle?: Idle;
+  /** Para birimlerinin arandığı günler; varsayılanı yanıtın dönemi. */
+  range?: DayRange;
+  note?: string;
+  /** Kapsam başına en çok satır. */
+  rows?: number;
+}
 
 /** Dönemde kaydı olan şubeler. Yalnız kapsamı belirler; tutarlar raporlardan gelir. */
 function recordedIn(idle: Idle, ids: string[], range: DayRange) {

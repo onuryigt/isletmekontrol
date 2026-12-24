@@ -49,6 +49,8 @@ export interface ToolMeta {
   personal?: boolean;
   /** Birden çok şube görünürken "Şubeler" grubunda gösterilir; tek şubede kendi grubunda kalır. */
   branches?: boolean;
+  /** Yalnız birden çok şube görünürken hazır soru olur; yazılan soru her zaman yanıtlanır. */
+  manyOnly?: boolean;
 }
 
 /** Hazır sorunun başlangıç ekranındaki grubu. */
@@ -255,6 +257,46 @@ export const TOOL_CATALOG: ToolMeta[] = [
     branches: true,
   },
   {
+    key: 'branch_top_products',
+    question: 'Bu ay şubelerin en çok satan ürünleri hangileri?',
+    description: 'Seçilen dönemde her şubede net satış adedi en yüksek üç ürün, adedi ve satış tutarı (satış sayıları raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
+  },
+  {
+    key: 'branch_basket',
+    question: 'Şubelerin ortalama hesabı önceki döneme göre nasıl değişti?',
+    description: 'Şubelerin fiş başına ortalama hesabı ve önceki dönemin aynı uzunluktaki bölümüne göre değişimi (şube gelir raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
+  },
+  {
+    key: 'branch_no_sales',
+    question: 'Bugün satış yapmayan şubeler hangileri?',
+    description: 'Seçilen dönemde kapanan satış fişi olmayan etkin şubeler. Dönem verilmezse bugün.',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
+  },
+  {
+    key: 'branch_list',
+    question: 'Şubelerimin listesi ve bu ayki ciroları nedir?',
+    description: 'Görülebilen şubeler; seçilen dönemdeki net ciro, fiş sayısı ve cirodaki pay (şube gelir raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+    branches: true,
+    manyOnly: true,
+  },
+  {
     key: 'staff_sales',
     question: 'Bu ay personelin satışları ne kadar?',
     description: 'Seçilen dönemde kişi başına satış tutarı ve pay (garson satışları raporu).',
@@ -370,7 +412,11 @@ const FOLLOW_UPS: Record<string, string[]> = {
   sales_by_category: ['busiest_hours', 'staff_sales', 'branch_change'],
   busiest_hours: ['sales_by_category', 'staff_sales'],
   cancellations: ['sales_by_category', 'critical_stock'],
-  branch_change: ['sales_by_category', 'net_profit'],
+  branch_change: ['branch_basket', 'branch_top_products', 'sales_by_category', 'net_profit'],
+  branch_top_products: ['sales_by_category', 'branch_change', 'branch_basket'],
+  branch_basket: ['branch_change', 'branch_top_products', 'branch_list'],
+  branch_no_sales: ['branch_list', 'branch_change', 'revenue_today'],
+  branch_list: ['branch_change', 'branch_no_sales', 'branch_top_products'],
   staff_sales: ['sales_by_category', 'busiest_hours'],
   staff_breaks: ['late_today', 'working_now'],
   income_expense: ['net_profit', 'expenses_month'],

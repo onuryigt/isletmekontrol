@@ -155,5 +155,91 @@ describe('hazır asistan soruları ve veri araçları', () => {
     });
   });
 
+  describe('şube soruları şube raporuyla aynıdır', () => {
+    const branches = async (range: Record<string, string>, token?: string) => (await panel('/sales-reports/branches', range, token)).rows as any[];
+    const named = (r: any) => `${r.business} · ${r.branch}`;
+    const QUESTIONS = ['branch_top_products', 'branch_basket', 'branch_no_sales', 'branch_list'];
+
+    it('başlangıçta yalnız çok şubelide görünür; tek şubelide yazılınca yanıtlanır', async () => {
+      const of = async (token?: string, account?: SignedUp) => (await panel('/ai', {}, token, account)).presets.filter((p: any) => QUESTIONS.includes(p.key));
+      const many = await of();
+      expect(many.map((p: any) => p.key)).toEqual(QUESTIONS);
+      expect(new Set(many.map((p: any) => p.category))).toEqual(new Set(['BRANCHES']));
+      expect(await of(B.token, B)).toEqual([]);
+      expect(await of(narrow)).toEqual([]);
+      const next = await ask('Şube ciroları önceki döneme göre nasıl değişti?', narrow);
+      expect((next.suggestions ?? []).filter((s: any) => QUESTIONS.includes(s.key))).toEqual([]);
+      expect((await ask('Şube ciroları önceki döneme göre nasıl değişti?')).suggestions.map((s: any) => s.key)).toContain('branch_basket');
+    });
+
+    it('şubelerin en çok satan ürünleri satış sayıları raporundan gelir', async () => {
+      const a = await ask('Bu ay şubelerin en çok satan ürünleri hangileri?');
+      expect(a.intent).toBe('branch_top_products');
+      const rows: unknown[] = [];
+      for (const r of await branches(DECEMBER)) {
+        if (!r.receipts) continue;
+        const items = (await panel('/sales-reports/sell-counts', { ...DECEMBER, groupBy: 'product', branchId: r._link.params.branchId })).rows;
+        rows.push(...items.sort((x: any, y: any) => y.quantity - x.quantity || y.revenue - x.revenue).slice(0, 3).map((x: any) => [named(r), x.label, x.quantity, tl(x.revenue)]));
+      }
+      expect(a.table.rows).toEqual(rows);
+      expect(a.table.rows).toHaveLength(5);
+      expect(a.table.rows[0]).toEqual([expect.stringContaining('Merkez'), 'Çay', 18, tl(36_000)]);
+      expect(a.table.rows).toContainEqual([expect.stringContaining('Kadıköy'), 'Kahve', 5, tl(50_000)]);
+      expect(JSON.stringify(a.table)).not.toContain('Lahmacun');
+      const one = await ask('Kadıköy şubesinde en çok satan ürünler şubelere göre');
+      expect(one.table.rows.every((r: string[]) => r[0].includes('Kadıköy'))).toBe(true);
+    });
+
+    it('ortalama hesap iki dönemin şube raporuyla karşılaştırılır', async () => {
+      const a = await ask('Şubelerin ortalama hesabı önceki döneme göre nasıl değişti?');
+      expect(a.intent).toBe('branch_basket');
+      const [now, before] = [await panel('/sales-reports/branches', DECEMBER), await panel('/sales-reports/branches', NOVEMBER)];
+      const avg = (r: any, name: string) => r.rows.find((x: any) => x.branch === name);
+      expect(before.totals.avgBasket).toBe(40_000);
+      const [m, k] = [avg(now, 'Merkez'), avg(now, 'Kadıköy')];
+      expect(a.table.rows).toContainEqual([named(m), tl(m.avgBasket), tl(40_000), expect.stringMatching(/^-\d+(,\d)?%$/), 4]);
+      expect(a.table.rows).toContainEqual([named(k), tl(k.avgBasket), 'Satış yok', '—', 2]);
+      expect(a.table.rows).toHaveLength(2);
+      expect(a.content).toContain(`Ortalama hesap ${tl(now.totals.avgBasket)}`);
+      expect(a.content).toContain('1 Kasım 2026 – 21 Kasım 2026');
+    });
+
+    it('satışı olmayan şube bugün, dün ve ay için söylenir', async () => {
+      const today = await ask('Bugün satış yapmayan şubeler hangileri?');
+      expect(today.intent).toBe('branch_no_sales');
+      expect(today.table.rows).toEqual([[expect.stringContaining('Kadıköy'), '20 Aralık 2026'], [expect.stringContaining('Moda'), 'Önceki 60 günde yok']]);
+      expect((await branches(TODAY)).filter((r) => !r.receipts).map((r) => r.branch).sort()).toEqual(['Kadıköy', 'Moda']);
+      const month = await ask('Bu ay satış yapmayan şubeler');
+      expect(month.table.rows.map((r: string[]) => r[0])).toEqual([expect.stringContaining('Moda')]);
+      expect((await ask('Mart ayında satış yapmayan şubeler')).content).toContain('hiçbirinde kapanan satış fişi yok');
+      expect((await ask('Bu ay satış yapmayan şubeler', narrow)).content).toContain('satışı olmayan şube yok');
+    });
+
+    it('şube listesi satışı olmayan şubeyi de sayar', async () => {
+      const a = await ask('Şubelerimin listesi ve bu ayki ciroları nedir?');
+      expect(a.intent).toBe('branch_list');
+      const r = await panel('/sales-reports/branches', DECEMBER);
+      expect(a.table.rows).toEqual(r.rows.map((x: any) => [named(x), x.receipts ? tl(x.net) : 'Satış yok', x.receipts, pct(x.share)]));
+      expect(a.table.rows).toHaveLength(3);
+      expect(a.content).toContain(`3 şube. Toplam net ciro ${tl(r.totals.net)}, 6 fiş`);
+    });
+
+    it('dört soru da yalnız izinli şubeleri kapsar; izinsiz kişi ve başka hesap yanıt almaz', async () => {
+      for (const key of QUESTIONS) {
+        const question = (await panel('/ai')).presets.find((p: any) => p.key === key).question;
+        const own = await ask({ tool: key, text: question }, narrow);
+        expect([key, JSON.stringify(own).match(/Kadıköy|Moda|Kahve \(5/)]).toEqual([key, null]);
+        expect(own.content).toContain('Merkez');
+        const none = await ask({ tool: key, text: question }, bare);
+        expect([key, none.table ?? null, none.sources]).toEqual([key, null, []]);
+        expect(JSON.stringify(await ask({ tool: key, text: question }, B.token, B))).not.toMatch(/Hazır Soru|Kadıköy|Moda/);
+        await as(app, B.token, A.accountId).post('/ai/ask').send({ tool: key, text: question }).expect(403);
+        expect((await ask({ tool: key, text: `${question} Beşiktaş şubesi` })).content).toContain('bulamadım');
+      }
+      const list = await ask('Şube listesi', narrow);
+      expect(list.table.rows).toEqual([[expect.stringContaining('Merkez'), tl((await branches({ ...DECEMBER, branchId: A.branchId }))[0].net), 4, '%100']]);
+    });
+  });
+
   // -- sonraki satırlar --
 });

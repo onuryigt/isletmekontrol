@@ -1,0 +1,146 @@
+/**
+ * Hazır soruların yanıtları: şubeler, ürünler, gelir ve gider, personel,
+ * operasyon, veri alanları ve menü önerisi.
+ *
+ * Rakamlar panel raporlarının servislerinden gelir, burada ikinci bir formül
+ * yoktur. Dönem, şube ve izin `AiReportAnswers.answer` içinde çözülür; buraya
+ * asistan sınırıyla daraltılmış kapsam gelir.
+ */
+import { Prisma } from '@prisma/client';
+
+import { addDays } from '../common/clock';
+import type { Tx } from '../db/prisma.service';
+import type { DepthQueryDto } from '../sales/dto';
+import type { ReportResult } from '../sales/sales-depth.service';
+import { change, nf, num, pctText, signedPct } from './answer-format';
+import { DayRange, rangeText } from './period';
+import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
+import type { ToolSource } from './tools';
+
+export type ReportPermission = 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
+
+/** Aracın dayandığı izin; panel raporuyla aynı. */
+export const PRESET_PERMISSION: Record<string, ReportPermission> = {
+  branch_top_products: 'SALES_VIEW',
+  branch_basket: 'SALES_VIEW',
+  branch_no_sales: 'SALES_VIEW',
+  branch_list: 'SALES_VIEW',
+};
+
+/** `AiReportAnswers` içindeki ortak parçalar. */
+export interface PresetKit {
+  collect: (columns: string[], sources: ToolSource[], opts: CollectOpts, run: (s: Scope, fmt: (minor: number) => string) => Promise<Part>) => Promise<Answer>;
+  report: (slug: string, q: Partial<DepthQueryDto>, range?: DayRange) => Promise<ReportResult>;
+  link: (label: string, slug: string, params?: Record<string, string>, range?: DayRange) => ToolSource;
+  read: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+}
+type Run = (kit: PresetKit, ctx: Ctx) => Promise<Answer>;
+
+/** Ürün dökümü şube şube okunur; bir yanıtta en çok bu kadar şube. */
+const BRANCHES = 20;
+const PER_BRANCH = 3;
+/** Şube tablolarının satır sınırı. */
+const BRANCH_ROWS = 100;
+
+type Row = Record<string, unknown>;
+const branchId = (r: Row) => (r._link as { params: { branchId: string } }).params.branchId;
+const branchName = (r: Row) => `${r.business} · ${r.branch}`;
+/** Satış sayıları raporunun satırları, net adede göre; iadesi satışından çok olan ürün "çok satan" sayılmaz. */
+const byQuantity = (r: ReportResult) =>
+  r.rows.filter((x) => num(x.quantity) > 0).map((x) => ({ product: String(x.label), quantity: num(x.quantity), revenue: num(x.revenue), sharePct: num(x.share) }))
+    .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue || a.product.localeCompare(b.product, 'tr'));
+
+// ---- Şubeler ----
+
+const branchTopProducts: Run = (kit) =>
+  kit.collect(['Şube', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', { groupBy: 'product' })], { rows: BRANCHES * PER_BRANCH }, async (s, fmt) => {
+    const selling = (await kit.report('branches', s.q)).rows.filter((r) => num(r.receipts));
+    const branches = [];
+    for (const r of selling.slice(0, BRANCHES)) {
+      const products = byQuantity(await kit.report('sell-counts', { groupBy: 'product', branchId: branchId(r) })).slice(0, PER_BRANCH);
+      branches.push({ branch: branchName(r), products: products.map(({ product, quantity, revenue }) => ({ product, quantity, revenue })) });
+    }
+    const found = branches.filter((b) => b.products.length);
+    const data = { branches };
+    if (!found.length) return { text: selling.length ? 'fişlerde ürün bilgisi yok; ürün dökümü çıkarılamıyor.' : 'kayıtlı satış yok.', rows: [], data };
+    const more = selling.length - branches.length;
+    return {
+      text: `${nf(found.length)} şubede en çok satan: ${found.map((b) => `${b.branch}: ${b.products[0].product} (${nf(b.products[0].quantity)} adet)`).join('; ')}. Sıra net satış adedine göredir.` +
+        (more > 0 ? ` Cirosu en yüksek ${BRANCHES} şube okundu; diğer ${nf(more)} şube için adını yazın.` : ''),
+      rows: found.flatMap((b) => b.products.map((p): Cell[] => [b.branch, p.product, p.quantity, fmt(p.revenue)])),
+      data,
+    };
+  });
+
+const branchBasket: Run = (kit, ctx) => {
+  const { previous, running } = ctx.period;
+  const sources = [kit.link('Şube ciroları', 'branches'), kit.link('Şube ciroları · Önceki dönem', 'branches', {}, previous)];
+  const note = running ? 'Bugün henüz bitmediği için ortalama gün sonunda değişebilir.' : undefined;
+  return kit.collect(['Şube', 'Ortalama hesap', 'Önceki dönem', 'Değişim', 'Fiş'], sources, { range: { from: previous.from, to: ctx.period.to }, note, rows: BRANCH_ROWS }, async (s, fmt) => {
+    const [now, before] = [await kit.report('branches', s.q), await kit.report('branches', s.q, previous)];
+    const old = new Map(before.rows.map((r) => [branchId(r), r]));
+    const seen = new Set(now.rows.map(branchId));
+    const list = [...now.rows.map((r) => ({ r, now: r as Row | undefined, before: old.get(branchId(r)) })), ...before.rows.filter((r) => !seen.has(branchId(r))).map((r) => ({ r, now: undefined, before: r as Row | undefined }))]
+      .map((x) => {
+        const [avg, previousAvg] = [num(x.now?.receipts) ? num(x.now!.avgBasket) : null, num(x.before?.receipts) ? num(x.before!.avgBasket) : null];
+        return { branch: branchName(x.r), avgBasket: avg, previousAvgBasket: previousAvg, changePct: avg === null || previousAvg === null ? null : change(avg, previousAvg), receipts: num(x.now?.receipts) };
+      })
+      .filter((x) => x.avgBasket !== null || x.previousAvgBasket !== null);
+    const [avg, previousAvg] = [num(now.totals?.avgBasket), num(before.totals?.avgBasket)];
+    const [has, had] = [list.some((x) => x.avgBasket !== null), list.some((x) => x.previousAvgBasket !== null)];
+    const data = { avgBasket: has ? avg : null, previousAvgBasket: had ? previousAvg : null, changePct: has && had ? change(avg, previousAvg) : null, previousFrom: previous.from, previousTo: previous.to, branches: list };
+    if (!list.length) return { text: 'bu dönemde de önceki dönemde de kayıtlı satış yok; ortalama hesaplanamıyor.', rows: [], data };
+    const span = `önceki dönemde (${rangeText(previous)})`;
+    return {
+      text: `${has ? `Ortalama hesap ${fmt(avg)}` : 'Kayıtlı satış yok'}; ${span} ${had ? `${fmt(previousAvg)}${data.changePct === null ? '' : ` (${signedPct(data.changePct)})`}` : 'kayıtlı satış yok, değişim hesaplanamıyor'}.${now.basis ? ` ${now.basis}.` : ''}`,
+      rows: list.map((x) => [x.branch, x.avgBasket === null ? 'Satış yok' : fmt(x.avgBasket), x.previousAvgBasket === null ? 'Satış yok' : fmt(x.previousAvgBasket), x.changePct === null ? '—' : signedPct(x.changePct), x.receipts]),
+      data,
+    };
+  });
+};
+
+/** Tutar gösterilmediği için para birimi ayrımı gerekmez. */
+const branchNoSales: Run = async (kit, ctx) => {
+  const { period } = ctx;
+  const live = ctx.branches.filter((b) => b.active);
+  const ids = live.map((b) => b.id);
+  const sold = new Map((await kit.read((tx) => tx.$queryRaw<{ id: string; last: string | null; n: number }[]>(Prisma.sql`
+    SELECT s.branch_id::text AS id, to_char(MAX(s.business_date), 'YYYY-MM-DD') AS last, (COUNT(*) FILTER (WHERE s.business_date >= ${period.from}::date))::int AS n
+    FROM sales s WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${addDays(period.from, -LAST_SALE_DAYS)}::date AND ${period.to}::date AND s.type = 'SALE' AND s.status = 'COMPLETED'
+    GROUP BY 1`))).map((r) => [r.id, r]));
+  const idle = live.filter((b) => !sold.get(b.id)?.n).map((b) => ({ branch: `${b.business} · ${b.name}`, lastSale: sold.get(b.id)?.last ?? null }));
+  const sources = [kit.link('Şube gelir raporu', 'branches')];
+  const data = { from: period.from, to: period.to, branches: live.length, withoutSales: idle };
+  const late = period.running ? ' Satışlar kasadan geç geliyorsa liste değişebilir.' : '';
+  if (!live.length) return { text: `${ctx.when}: etkin şube yok.`, sources, data };
+  if (idle.length === live.length) return { text: `${ctx.when}: ${live.length > 1 ? `${nf(live.length)} şubenin hiçbirinde kapanan satış fişi yok` : 'kapanan satış fişi yok'}.${late}`, sources, data };
+  if (!idle.length) return { text: `${ctx.when}: satışı olmayan şube yok; ${nf(live.length)} etkin şubenin hepsinde satış var.`, sources, data };
+  return {
+    text: `${ctx.when}: ${nf(live.length)} etkin şubenin ${nf(idle.length)} tanesinde kapanan satış fişi yok.${late}${idle.length > BRANCH_ROWS ? ` Tabloda ilk ${BRANCH_ROWS} şube gösteriliyor.` : ''}`,
+    table: { columns: ['Şube', 'Son satış günü'], rows: idle.slice(0, BRANCH_ROWS).map((b) => [b.branch, b.lastSale ? rangeText({ from: b.lastSale, to: b.lastSale }) : `Önceki ${LAST_SALE_DAYS} günde yok`]) },
+    sources,
+    data,
+  };
+};
+/** Satışı olmayan şubenin son satışı bu kadar gün geriye aranır. */
+const LAST_SALE_DAYS = 60;
+
+const branchList: Run = (kit) =>
+  kit.collect(['Şube', 'Net ciro', 'Fiş', 'Pay'], [kit.link('Şube gelir raporu', 'branches')], { idle: 'finance', rows: BRANCH_ROWS }, async (s, fmt) => {
+    const r = await kit.report('branches', s.q);
+    const list = r.rows.map((x) => ({ branch: branchName(x), net: num(x.net), receipts: num(x.receipts), sharePct: num(x.share), sold: !!(num(x.receipts) || num(x.net)) }));
+    const net = num(r.totals?.net);
+    const none = !list.some((x) => x.sold);
+    return {
+      text: `${nf(list.length)} şube${list.length === 1 ? ` (${list[0].branch})` : ''}. ${none ? 'Bu dönemde kayıtlı satış yok.' : `Toplam net ciro ${fmt(net)}, ${nf(num(r.totals?.receipts))} fiş.`}`,
+      rows: none && list.length === 1 ? [] : list.map((x) => [x.branch, x.sold ? fmt(x.net) : 'Satış yok', x.receipts, net > 0 ? pctText(x.sharePct) : '—']),
+      data: { net, receipts: num(r.totals?.receipts), branches: list.map(({ sold: _sold, ...x }) => x) },
+    };
+  });
+
+export const PRESET_ANSWERS: Record<string, Run> = {
+  branch_top_products: branchTopProducts,
+  branch_basket: branchBasket,
+  branch_no_sales: branchNoSales,
+  branch_list: branchList,
+};
