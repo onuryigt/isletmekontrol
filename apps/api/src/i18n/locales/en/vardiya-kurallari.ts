@@ -5,6 +5,7 @@ const dict: Record<string, string> = {
   "{ad} şu istasyonlarda çalışıyor: {istasyonlar}.": "{ad} works at these stations: {istasyonlar}.",
   "Bu kişi şu istasyonlarda çalışıyor: {istasyonlar}.": "This person works at these stations: {istasyonlar}.",
   "Yalnız son {hafta} haftanın önerisi yeniden açılabilir.": "Only suggestions from the last {hafta} weeks can be reopened.",
+  "İzni reddederken nedenini yazın.": "Enter a reason when rejecting the leave.",
 };
 
 export default dict;

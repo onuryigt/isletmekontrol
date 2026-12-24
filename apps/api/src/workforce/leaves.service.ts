@@ -310,6 +310,8 @@ export class LeavesService {
               }
             : null,
           shiftConflicts,
+          /** Reddederken neden yazmak zorunlu mu (hesabın izin ayarı)? */
+          rejectReasonRequired: config.rejectReasonRequired,
           canDecide: r.status === 'PENDING' && (r.membershipId !== access.membershipId || access.isOwner),
           branchNames: [...mine].map((id) => branchName.get(id) ?? '').filter(Boolean),
           usedDaysThisYear: usedInYear(r.membershipId, r.startDate.getUTCFullYear(), r.id),
@@ -337,6 +339,10 @@ export class LeavesService {
       // Durum kilitten sonra okunur: aynı anda gelen ikinci karar ilkini ezmesin.
       await lockRow(tx, 'memberships', leave.membershipId);
       if (!(await tx.leaveRequest.count({ where: { id, status: 'PENDING' } }))) throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      const config = await loadLeaveConfig(tx);
+      if (dto.decision === 'REJECTED' && config.rejectReasonRequired && !dto.note) {
+        throw new BadRequestException({ statusCode: 400, code: 'LEAVE_REJECT_REASON_REQUIRED', message: 'İzni reddederken nedenini yazın.' });
+      }
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {
@@ -347,14 +353,13 @@ export class LeavesService {
         },
         include: LEAVE_INCLUDE,
       });
-      const config = await loadLeaveConfig(tx);
       const approved = dto.decision === 'APPROVED';
       await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: approved ? 'LEAVE_APPROVED' : 'LEAVE_REJECTED',
         title: (lang) => approved ? t(lang, 'İzin talebiniz onaylandı') : t(lang, 'İzin talebiniz reddedildi'),
         body: (lang) =>
           `${(LEAVE_TYPE_LABEL[updated.type] ? leaveTypeLabel(updated.type, lang) : t(lang, 'İzin'))} · ${formatDayRange(updated.startDate, updated.endDate)}` +
-          (dto.note ? ` · ${t(lang, 'Not: {not}', { not: dto.note })}` : ''),
+          (dto.note ? ` · ${approved ? t(lang, 'Not: {not}', { not: dto.note }) : t(lang, 'Neden: {neden}', { neden: dto.note })}` : ''),
         entityType: 'LEAVE',
         entityId: updated.id,
         recipients: [updated.membershipId],

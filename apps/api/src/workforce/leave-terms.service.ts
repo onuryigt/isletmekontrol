@@ -130,6 +130,7 @@ export class LeaveTermsService {
         policy: cfg.policy,
         defaults: DEFAULT_LEAVE_POLICY,
         policyCustomized: cfg.customized.policy,
+        rejectReasonRequired: cfg.rejectReasonRequired,
         legalNote: LEGAL_NOTE,
         canEdit: access.scopeOf('LEAVE_MANAGE') === 'ACCOUNT',
       };
@@ -143,7 +144,7 @@ export class LeaveTermsService {
     await this.db.run(access, async (tx) => {
       if (dto.reset) {
         await tx.leaveTypeSetting.deleteMany({});
-        await tx.leavePolicy.deleteMany({});
+        await tx.leavePolicy.updateMany({ data: { ...DEFAULT_LEAVE_POLICY, updatedById: access.userId } });
       }
       for (const t of dto.types ?? []) {
         await tx.leaveTypeSetting.upsert({
@@ -169,11 +170,15 @@ export class LeaveTermsService {
         };
         await tx.leavePolicy.upsert({ where: { accountId: access.accountId }, create: { accountId: access.accountId, ...data }, update: data });
       }
+      if (dto.rejectReasonRequired !== undefined) {
+        const data = { rejectReasonRequired: dto.rejectReasonRequired, updatedById: access.userId };
+        await tx.leavePolicy.upsert({ where: { accountId: access.accountId }, create: { accountId: access.accountId, ...DEFAULT_LEAVE_POLICY, ...data }, update: data });
+      }
       await audit(tx, access, {
         action: 'leave.settings_updated',
         entityType: 'LeavePolicy',
         entityId: access.accountId,
-        meta: { reset: !!dto.reset, types: (dto.types ?? []).map((t) => t.type), policy: !!dto.policy },
+        meta: { reset: !!dto.reset, types: (dto.types ?? []).map((t) => t.type), policy: !!dto.policy, ...(dto.rejectReasonRequired !== undefined ? { rejectReasonRequired: dto.rejectReasonRequired } : {}) },
       });
     });
     return this.settings(access);

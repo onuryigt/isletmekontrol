@@ -5923,6 +5923,8 @@ model LeavePolicy {
   defaultWeeklyDays    Int      @default(6) @map("default_weekly_days")
   defaultDailyMinutes  Int      @default(450) @map("default_daily_minutes")
   defaultPaidWeeklyOff Boolean  @default(true) @map("default_paid_weekly_off")
+  /// İzin talebini reddeden neden yazmak zorunda; kapalıysa neden isteğe bağlıdır.
+  rejectReasonRequired Boolean  @default(false) @map("reject_reason_required")
   updatedById          String?  @map("updated_by_id") @db.Uuid
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
