@@ -294,4 +294,66 @@ describe('QR ve kioskta öneri, kiosk ayarları', () => {
     await setKiosk({ bilinmeyen: 1 }, 400);
     expect((await db.query("SELECT 1 FROM audit_logs WHERE account_id=$1 AND action='pos.kiosk_settings'", [a.accountId])).rowCount).toBeGreaterThan(0);
   });
+
+  it('işaretçi numarasını kasa ile kiosk aynı anda alamaz; büyük küçük harf ayrı numara sayılmaz', async () => {
+    const settings = (values: object) => a.api.put('/pos/print-settings').send({ businessId: a.businessId, values }).expect(200);
+    await settings({ callNumberMode: 'MANUAL' });
+    await setKiosk({ callNumber: 'OPTIONAL' });
+    const tickets = await Promise.all(Array.from({ length: 6 }, async () => (await a.t.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket));
+    for (const [i, t] of tickets.entries()) {
+      const callNumber = 'Y' + i;
+      const m = (await kiosk.get(path).expect(200)).body;
+      const both = await Promise.all([
+        kiosk.post(path + '/order').send({ session: m.session, ticketToken: m.ticketToken, requestId: randomUUID(), lines: lines(id.burger), callNumber }),
+        a.t.post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'SET_CALL_NUMBER', callNumber }),
+      ]);
+      expect(both.filter((r) => r.status === 409)).toHaveLength(1);
+      expect((await db.query("SELECT count(*)::int n FROM pos_tickets WHERE branch_id=$1 AND status='OPEN' AND call_number=$2", [a.branchId, callNumber])).rows[0].n).toBe(1);
+    }
+    await kioskOrder({ callNumber: 'A7' });
+    expect((await kioskOrder({ callNumber: 'a7' }, 409)).body.code).toBe('POS_CALL_NUMBER_TAKEN');
+    await settings({ callNumberMode: 'TICKET' });
+    await setKiosk({ callNumber: 'OFF' });
+  });
+
+  it('büyük harfli kimlik aynı ürünü gösterir: kendisi yine önerilemez, tekrarı bir kez yazılır', async () => {
+    expect((await suggest([id.burger.toUpperCase()], 400)).body.code).toBe('POS_SUGGESTION_INVALID');
+    await suggest([id.cola.toUpperCase(), id.cola]);
+    expect(suggestions(await page(), id.burger)).toEqual([id.cola]);
+  });
+
+  it('masanın görünümü dışındaki, saati dışındaki ve sepetteki menünün içindeki ürün önerilmez', async () => {
+    await suggest([id.cola, id.ayran, id.cake]);
+    const view = (await a.api.post(a.panel + '/qr-menu/views').send({ name: 'Yemek ve içecek', active: true, categoryIds: [id.food, id.drinks], itemIds: [], areaIds: [], tableIds: [tableId], days: [] }).expect(201)).body;
+    expect(suggestions(await page(), id.burger)).toEqual([id.cola, id.ayran]);
+    expect((await quote(id.burger)).suggestions).toEqual([id.cola, id.ayran]);
+    expect(suggestions(await kioskMenu(), id.burger)).toEqual([id.cola, id.ayran, id.cake]);
+    await a.api.post(a.panel + '/qr-menu/views/' + view.id + '/archive').expect(200);
+    // Bugün satılmayan ürün menüde görünür ama önerilmez.
+    const other = (new Date().getDay() + 3) % 7 + 1;
+    await a.save('/menu', { ...menu, products: [{ itemId: id.ayran, hidden: false, rank: 0, description: '', allergens: '', days: [other] }] });
+    expect((await page()).items.map((i: Row) => i.id)).toContain(id.ayran);
+    expect(suggestions(await page(), id.burger)).toEqual([id.cola, id.cake]);
+    expect((await quote(id.burger)).suggestions).toEqual([id.cola, id.cake]);
+    await a.save('/menu', menu);
+    // Menü ürününün içinde seçilen kola da sepettedir.
+    const slotId = (await a.api.post('/pos/set-slots').send({ businessId: a.businessId, name: 'İçecek', items: [{ menuItemId: id.cola }, { menuItemId: id.water }] }).expect(201)).body.id;
+    const set = await item('Öğle menüsü', id.food, { kind: 'SET', suggestedItemIds: [id.cola, id.cake] });
+    await a.api.put(`/pos/menu/items/${set}/set-slots`).send({ slots: [{ slotId }] }).expect(200);
+    const withDrink = async (menuItemId: string) => (await request(app.getHttpServer()).post('/pos/qr/quote').set('x-menu-token', token)
+      .send({ session, ticketToken: qrTicket, requestId: randomUUID(), lines: [{ menuItemId: set, quantity: 1, components: [{ slotId, menuItemId }] }] }).expect(201)).body.suggestions;
+    expect(await withDrink(id.cola)).toEqual([id.cake]);
+    expect(await withDrink(id.water)).toEqual([id.cola, id.cake]);
+    await suggest([]);
+  });
+
+  it('değişmeyen kiosk ayarını yeniden kaydetmek denetim izi yazmaz', async () => {
+    const traces = async () => (await db.query("SELECT count(*)::int n FROM audit_logs WHERE account_id=$1 AND action='pos.kiosk_settings'", [a.accountId])).rows[0].n;
+    await setKiosk({ home: [{ kind: 'ITEM', id: id.burger }], idleSeconds: 60 });
+    const before = await traces();
+    const saved = (await a.api.get(a.panel + '/kiosk').expect(200)).body;
+    await setKiosk(saved);
+    expect(await traces()).toBe(before);
+    await setKiosk({ home: null, idleSeconds: null });
+  });
 });

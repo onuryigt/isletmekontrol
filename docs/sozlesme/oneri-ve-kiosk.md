@@ -104,7 +104,7 @@ QR menüde öneriyi kapatmak için `POST /pos/delivery/:branchId/menu` gövdesin
 { "id": "…", "status": "APPROVED", "number": "17", "orderNumber": "245" }
 ```
 
-Numara adisyonun `callNumber` alanıdır; mutfak ekranı, mutfak fişi, adisyon fişi, numaratör ve `track` yanıtındaki `number` onu gösterir. `orderNumber` adisyon numarasıdır, yalnız numara girildiyse gelir. Numara girilmeden önce `quote` çağrılabilir; zorunluluk yalnız siparişte aranır. Numarayı hesapta da gönderirseniz çakışma erken görülür.
+Numara adisyonun `callNumber` alanıdır; mutfak ekranı, mutfak fişi, adisyon fişi, numaratör ve `track` yanıtındaki `number` onu gösterir. `orderNumber` adisyon numarasıdır, yalnız numara girildiyse gelir. Numara girilmeden önce `quote` çağrılabilir; zorunluluk yalnız siparişte aranır. Numarayı hesapta da gönderirseniz çakışma erken görülür. `MARKER` numarası kasada elle girilen zil numarasıyla da çakışmaz; `a7` ile `A7` aynı numara sayılır. Adisyon kapanınca (ödenince) numara yeniden alınabilir.
 
 | Durum | Kod | Ekranda |
 |---|---|---|

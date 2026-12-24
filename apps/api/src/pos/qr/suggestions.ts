@@ -12,7 +12,7 @@ export const SUGGESTION_LIMIT = 5;
 
 /** Ürünün öneri listesini tam liste olarak yazar. Ürün satırı çağıranın işleminde kilitli olmalı. */
 export async function writeSuggestions(tx: Tx, item: { id: string; accountId: string; businessId: string }, raw: string[]) {
-  const ids = [...new Set(raw)];
+  const ids = [...new Set(raw.map((id) => id.toLowerCase()))];
   const before = (await tx.posItemSuggestion.findMany({ where: { itemId: item.id }, orderBy: { sortOrder: 'asc' }, select: { suggestedItemId: true } })).map((r) => r.suggestedItemId);
   const rows = ids.length ? await tx.posMenuItem.findMany({ where: { accountId: item.accountId, businessId: item.businessId, id: { in: ids } }, select: { id: true, archivedAt: true } }) : [];
   // Arşive giden öneri listede kalabilir (gösterilmez); yeni eklenen ürün arşivde olamaz.

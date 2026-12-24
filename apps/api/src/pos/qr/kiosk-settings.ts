@@ -2,19 +2,19 @@
  * Kioska özel ayarlar. QR menü ayarından ayrı durur: QR ayarını kaydeden ekran
  * bunları silemez, kiosk ayarı da QR menüyü değiştirmez.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
+import { CALL_NUMBER, CALL_NUMBER_MAX, callNumberClash } from '../call-number';
 import { i18nOf, imageUrlOf } from '../catalog-extras';
 import { saveSettings, settings, type BranchScope } from '../delivery/settings';
 import { ancestors } from '../menu-tree';
 import type { KioskSettings, KioskSettingsDto } from './kiosk-settings.dto';
 import type { VisibilityCategory } from './visibility';
 
-export const CALL_NUMBER_MAX = 12;
-const CALL_NUMBER = /^[0-9A-Za-zÇĞİÖŞÜçğıöşü-]{1,12}$/;
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
 export async function readKiosk(tx: Tx, s: BranchScope) {
@@ -41,26 +41,26 @@ async function references(tx: Tx, s: BranchScope, k: Pick<KioskSettings, 'catego
 
 export async function writeKiosk(tx: Tx, s: BranchScope, access: Access, dto: KioskSettingsDto) {
   const cfg = await settings(tx, s, true);
-  const before = cfg.kiosk ?? {};
+  const before = await readKiosk(tx, s);
   const known = await references(tx, s, { categoryIds: dto.categoryIds ?? [], home: dto.home ?? [] });
   if (dto.categoryIds?.some((id) => !known.categories.has(id)) || dto.home?.some((h) => !(h.kind === 'CATEGORY' ? known.categories : known.items).has(h.id))) {
     throw bad('POS_KIOSK_REFERENCE', 'Seçilen kategori ya da ürün bu işletmede yok.');
   }
-  const next: Record<string, unknown> = { ...before };
-  const changed: string[] = [];
+  const next: Record<string, unknown> = { ...cfg.kiosk };
   for (const [key, value] of Object.entries(dto)) {
     if (value === undefined) continue;
-    const old = JSON.stringify(next[key]);
     if (value === null || (Array.isArray(value) && !value.length)) delete next[key];
     else next[key] = value;
-    if (JSON.stringify(next[key]) !== old) changed.push(key);
   }
   cfg.kiosk = next as KioskSettings;
   await saveSettings(tx, s, cfg);
+  const after = await readKiosk(tx, s);
+  // Formun tamamını gönderen ekranda yalnız gerçekten değişen ayar denetim izine yazılır.
+  const changed = Object.entries(after).filter(([key, value]) => !isDeepStrictEqual(value, before[key as keyof typeof before])).map(([key]) => key);
   if (changed.length) {
     await audit(tx, access, { action: 'pos.kiosk_settings', entityType: 'Branch', entityId: s.branchId, meta: { changed, outOfService: !!cfg.kiosk.outOfService } });
   }
-  return readKiosk(tx, s);
+  return after;
 }
 
 export function checkInService(kiosk: KioskSettings) {
@@ -81,9 +81,7 @@ export async function kioskCallNumber(tx: Tx, branchId: string, kiosk: KioskSett
   if (mode === 'OFF') throw bad('POS_KIOSK_CALL_NUMBER_OFF', 'Bu kioskta numara alınmıyor. Menüyü yenileyin.');
   if (!CALL_NUMBER.test(value)) throw bad('POS_CALL_NUMBER_INVALID', tmsg('Zil numarası en çok 12 karakter; harf, rakam ve tire.'));
   if (kiosk.callNumberKind === 'TABLE') return value;
-  // İki kiosk aynı işaretçiyi aynı anda alamasın.
-  if (!preview) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-call-number:' + branchId},0))`;
-  if (await tx.posTicket.findFirst({ where: { branchId, status: 'OPEN', callNumber: value }, select: { id: true } })) {
+  if (await callNumberClash(tx, branchId, value, { lock: !preview })) {
     // Başka müşterinin adisyon numarası kioska yazılmaz.
     throw new ConflictException({ statusCode: 409, code: 'POS_CALL_NUMBER_TAKEN', message: 'Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.' });
   }
