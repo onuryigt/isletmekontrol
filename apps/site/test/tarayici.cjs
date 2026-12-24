@@ -58,6 +58,8 @@ async function koyuEkran(b) {
 (async () => {
   const t = kur(), srv = process.env.WEB_DIST && yol.resolve(process.env.WEB_DIST), adlar = fs.readdirSync(t + '/site/acik').filter(f => f.endsWith('.html')).map(f => f.slice(0, -5));
   const b = await chromium.launch({ args: ['--host-resolver-rules=MAP *.roofpos.com 127.0.0.1,MAP roofpos.com 127.0.0.1'] });
+  // Yoğun makinede sayfa ve görüntü 30 saniyede bitmeyebilir; süre ölçülmez, yalnız beklenir.
+  const yeni = b.newContext.bind(b); b.newContext = async o => { const c = await yeni(o); c.setDefaultTimeout(120000); return c; };
   try {
     for (const [hal, ayar, sec] of [['açık', {}, {}], ['kayıt kapalı', { MARKETING_SITE: '', MARKETING_SIGNUP: 'kapali' }, { deneme: true }]]) {
       const s = await ac(t, { MARKETING_SITE: 'acik', ...ayar }, { ...(srv && { srv }), ...sec }), U = `http://roofpos.com:${s.port}`;
