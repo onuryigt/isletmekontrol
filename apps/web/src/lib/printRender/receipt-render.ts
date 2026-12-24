@@ -225,6 +225,13 @@ const SPACE_FEEDS = { NONE: 0, SMALL: 1, MEDIUM: 2, LARGE: 3 } as const;
 // Ana işleyici
 // ---------------------------------------------------------------------------
 
+/**
+ * Bahşiş önerisi yalnız müşteriye ödemeden önce verilen hesapta basılır: ödeme
+ * başlamışsa tutar yanıltır, paket ve platform siparişinde hesap zaten kapanmıştır.
+ */
+export const tipsAllowed = (d: Pick<BillReceiptData, 'kind' | 'paidTotal' | 'orderType'>) =>
+  d.kind === 'BILL' && d.paidTotal === 0 && d.orderType !== 'DELIVERY';
+
 export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: ReceiptData, columns: number, settings: Partial<RenderSettings> = {}): PrintDocument {
   const cfg: RenderSettings = { ...pickRender(DEFAULT_PRINT_SETTINGS), ...settings };
   const cols = [32, 42, 48].includes(columns) ? columns : Math.min(64, Math.max(24, Math.round(columns) || 42));

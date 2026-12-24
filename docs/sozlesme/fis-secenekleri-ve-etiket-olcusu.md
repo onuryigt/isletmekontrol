@@ -35,9 +35,9 @@ KİŞİ BAŞI (3 kişi)
 
 Bölünmeyen kuruş ilk kişilere birer birer yazılır, sağ sütunun toplamı hesaba eşittir.
 
-**Bahşiş.** Oranlar işletmenin `tipPresets` ayarıdır (`PUT /pos/settings`, en çok 5 oran, 1–100). Kasa ya da profil bazında değiştirilen oran kâğıda geçmez. Tutar telefondaki öneriyle aynı yuvarlanır; sıfır çıkan oran yazılmaz.
+**Bahşiş.** Yalnız ödeme alınmadan verilen hesap fişinde basılır; ödeme başlamışsa, kapanış fişinde ve paket siparişte (`DELIVERY`) çıkmaz. Şablon ön izlemesinde her zaman görünür. Oranlar işletmenin `tipPresets` ayarıdır (`PUT /pos/settings`, en çok 5 oran, 1–100). Kasa ya da profil bazında değiştirilen oran kâğıda geçmez. Tutar telefondaki öneriyle aynı yuvarlanır; sıfır çıkan oran yazılmaz.
 
-**İkinci dil.** Ad, ürünün `nameI18n` alanından gelir. Çevirisi olmayan ya da çevirisi asıl adla aynı olan ürün yalnız kendi adıyla çıkar. Geçerli kodlar `en, uz, pl, ro, sr, nl`. Rusça sunulmaz: yazıcının harf tablosunda Kiril yoktur. Tablodaki karşılığı olmayan harf işaretsiz yazılır (`Żurek` → `Zurek`); Kiril yazılmış Sırpça ad gibi hiç basılamayan ad kâğıda çıkmaz. Seçenek ve menü bileşeni adları çevrilmez.
+**İkinci dil.** Ad, ürünün `nameI18n` alanından gelir. Çevirisi olmayan ya da çevirisi asıl adla aynı olan ürün yalnız kendi adıyla çıkar. Geçerli kodlar `en, uz, pl, ro, sr, nl, de, fr`. Rusça ve Arapça sunulmaz: yazıcının harf tablosunda Kiril ve Arap harfleri yoktur. Tablodaki karşılığı olmayan harf işaretsiz yazılır (`Żurek` → `Zurek`); Kiril yazılmış Sırpça ad gibi hiç basılamayan ad kâğıda çıkmaz. Seçenek ve menü bileşeni adları çevrilmez.
 
 Hata: tanınmayan dil ya da yanlış türde değer `400 POS_TEMPLATE_INVALID`.
 
@@ -53,7 +53,7 @@ Hata: tanınmayan dil ya da yanlış türde değer `400 POS_TEMPLATE_INVALID`.
 
 Bugünkü `localPrint.ts` bu alanları kullanmaz. Güncellenene dek kesintide yerel basılan fişte satırlar ayrı kalır, ikinci dil ve bahşiş çıkmaz; kişi başı pay çıkar. Yapılacak iş:
 
-- Adisyon satırına `taxRateBp`, `weighed: weighedItemIds.includes(menuItemId)` ve `BillReceiptData.tipRates` ver.
+- Adisyon satırına `taxRateBp`, `weighed: weighedItemIds.includes(menuItemId)` ver; `BillReceiptData.tipRates` yalnız `tipsAllowed(fiş)` doğruysa verilir (`receipt-render`).
 - Mutfak kalemine `course` (marşsızda `null`), `weighed` ve `names: itemNames[menuItemId]` ver.
 
 `taxRateBp` ya da `course` hiç verilmezse satır bilerek toplanmaz. Toplama açıkken `weighed` de verilmelidir; verilmezse tam kilo gelen iki tartım birleşir.

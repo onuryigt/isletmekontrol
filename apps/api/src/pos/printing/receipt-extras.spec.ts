@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { I18N_LANGS } from '../catalog-extras';
 import type { BillReceiptData, KitchenReceiptData, ReceiptBlock, ReceiptKind } from './print-types';
 import { BlockError, defaultBlocks, normalizeBlocks, sampleBill, sampleKitchen, templateSchema } from './receipt-blocks';
-import { documentToText, PAPER_LETTERS, paperText, renderReceipt } from './receipt-render';
+import { documentToText, PAPER_LETTERS, paperText, renderReceipt, tipsAllowed } from './receipt-render';
 
 type Line = BillReceiptData['lines'][number];
 type Item = KitchenReceiptData['items'][number];
@@ -165,6 +165,14 @@ describe('bahşiş önerisi', () => {
     expect(tips(undefined)).toHaveLength(1);
     expect(tips([10], 0)).toHaveLength(1);
   });
+
+  it('yalnız ödeme alınmamış hesapta önerilir; kapanış fişinde ve pakette önerilmez', () => {
+    expect(tipsAllowed(bill([]))).toBe(true);
+    expect(tipsAllowed(bill([], { orderType: 'TAKEAWAY' }))).toBe(true);
+    expect(tipsAllowed(bill([], { orderType: 'DELIVERY' }))).toBe(false);
+    expect(tipsAllowed(bill([], { paidTotal: 5_000 }))).toBe(false);
+    expect(tipsAllowed(bill([], { kind: 'RECEIPT' }))).toBe(false);
+  });
 });
 
 describe('mutfak fişinde ikinci dil', () => {
@@ -184,6 +192,7 @@ describe('mutfak fişinde ikinci dil', () => {
     expect(slip('uz', [soup])[1]).toBe("Yasmiq sho'rva");
     expect(slip('sr', [soup])).toEqual(['2 x Mercimek çorbası']);
     expect(paperText('Ćevapi na žaru, piatră și țelină')).toBe('Cevapi na zaru, piatra si telina');
+    expect(paperText('Grüße, Käsespätzle, Crème brûlée à la forêt')).toBe('Grüße, Käsespätzle, Crème brûlée à la forêt');
     expect(paperText('كباب')).toBeNull();
     expect(paperText('Şiş köfte ğüİı')).toBe('Şiş köfte ğüİı');
   });
@@ -198,7 +207,7 @@ describe('mutfak fişinde ikinci dil', () => {
 
   it('yazıcının basamadığı dil seçilemez', () => {
     const choices = templateSchema('KITCHEN').blocks.find((b) => b.type === 'ITEMS')!.options.find((o) => o.key === 'secondLanguage')!.choices!.map((c) => c.value);
-    expect(choices).toEqual(['', ...I18N_LANGS.filter((l) => l !== 'ru')]);
+    expect(choices).toEqual(['', ...I18N_LANGS.filter((l) => l !== 'ru' && l !== 'ar')]);
     const save = (secondLanguage: unknown) => normalizeBlocks('KITCHEN', [{ type: 'ITEMS', options: { secondLanguage } }])[0].options.secondLanguage;
     expect(save(' EN ')).toBe('en');
     expect(save(undefined)).toBe('');

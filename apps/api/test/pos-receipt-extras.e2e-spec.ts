@@ -108,6 +108,24 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
     for (const key of ['itemNames', 'weighedItemIds', 'tipRates']) expect(foreign).not.toHaveProperty(key);
   });
 
+  it('bahşiş önerisi yalnız ödeme alınmamış hesap fişinde basılır', async () => {
+    await s.printer('Hesap yazıcısı', { isDefault: true });
+    await s.printSettings({ printOnCloseTable: true });
+    const cash = (await s.admin().get('/pos/payment-methods').query({ businessId: s.A.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    const t = await s.ticket(s.M(), [corba, corba], { table: 'M5' });
+    const jobs = async (kind: string) => (await printJobs(k.db, t.id)).filter((j) => j.kind === kind).map((j) => /Bahşiş önerisi/i.test(j.content));
+    const run = async (body: object) => s.cmd(s.M(), await s.relock(s.M(), t.id), body);
+    await run({ type: 'PRINT_BILL' });
+    expect(await jobs('BILL')).toEqual([true]);
+    await run({ type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 5_000 });
+    await run({ type: 'PRINT_BILL' });
+    expect((await jobs('BILL')).sort()).toEqual([false, true]);
+    await run({ type: 'PAY', paymentMethodId: cash });
+    const receipts = await jobs('RECEIPT');
+    expect(receipts.length).toBeGreaterThan(0);
+    expect(receipts).not.toContain(true);
+  });
+
   it('basılamayan ya da bilinmeyen dil kaydedilmez; başka hesabın şablonu değiştirilemez', async () => {
     const t = (await s.admin().post('/pos/receipt-templates').send({ businessId: s.A.businessId, kind: 'KITCHEN', name: 'Dil denemesi' }).expect(201)).body;
     for (const secondLanguage of ['ru', 'ar', 'xx']) {

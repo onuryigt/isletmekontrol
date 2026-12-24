@@ -25,7 +25,7 @@ import { effectivePrintSettings, effectiveRules, type PrintSettingsValues } from
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { AccountFileStorage } from '../../account/account-files';
 import { receiptLogo } from './receipt-logo';
-import { renderReceipt } from './receipt-render';
+import { renderReceipt, tipsAllowed } from './receipt-render';
 
 export interface ReceiptScope {
   accountId: string;
@@ -76,7 +76,8 @@ export class PosReceiptsService {
   async render(tx: Tx, scope: Pick<ReceiptScope, 'accountId' | 'businessId'>,
     args: Parameters<typeof renderReceipt>, preview = false) {
     const [kind, blocks, given, columns, settings] = args;
-    const tipRates = kind === 'BILL' ? await this.tipRates(tx, scope, blocks) : undefined;
+    // Ön izlemede açılan seçenek örnek fişte de görünür.
+    const tipRates = kind === 'BILL' && (preview || tipsAllowed(given as BillReceiptData)) ? await this.tipRates(tx, scope, blocks) : undefined;
     const data = tipRates ? { ...(given as BillReceiptData), tipRates } : given;
     const plain = () => renderReceipt(kind, blocks, data, columns, { ...settings, logoOnReceipt: false });
     if (kind !== 'BILL' || !blocks.some(b => b.type === 'LOGO' && b.enabled)) return { document: plain() };

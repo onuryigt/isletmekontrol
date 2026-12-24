@@ -89,7 +89,7 @@ const mergeSame = (help: string): OptionSpec => ({ key: 'mergeSame', label: 'Ayn
 
 /**
  * Mutfak fişinin ikinci dili: menüdeki ek dillerden yazıcının harflerini
- * basabildikleri (`paperText`). Rusça kod sayfasında yoktur, sunulmaz.
+ * basabildikleri (`paperText`). Rusça ve Arapça kod sayfasında yoktur, sunulmaz.
  */
 const SECOND_LANGUAGES = [
   { value: '', label: 'Kapalı' },
@@ -99,6 +99,8 @@ const SECOND_LANGUAGES = [
   { value: 'ro', label: 'Romence' },
   { value: 'sr', label: 'Sırpça' },
   { value: 'nl', label: 'Hollandaca' },
+  { value: 'de', label: 'Almanca' },
+  { value: 'fr', label: 'Fransızca' },
 ];
 
 const BILL_BLOCKS: BlockSpec[] = [
@@ -144,7 +146,7 @@ const BILL_BLOCKS: BlockSpec[] = [
     common: ['bold', 'font', 'size'],
     options: [
       { key: 'perPerson', label: 'Kişi başı tutarı yaz', type: 'boolean', default: false, help: 'Kişi sayısı 2 ve üstü olan adisyonda basılır.' },
-      { key: 'tipSuggestions', label: 'Bahşiş önerisi yaz', type: 'boolean', default: false, help: 'Oranlar satış ekranı ayarlarındaki bahşiş yüzdeleridir; toplama eklenmez.' },
+      { key: 'tipSuggestions', label: 'Bahşiş önerisi yaz', type: 'boolean', default: false, help: 'Yalnız ödeme alınmadan verilen hesap fişinde basılır; paket siparişte ve kapanış fişinde çıkmaz. Oranlar satış ekranı ayarlarındaki bahşiş yüzdeleridir; toplama eklenmez.' },
     ],
   },
   { type: 'PAYMENTS', label: 'Ödemeler', defaults: base(), common: ['align', 'invert', 'font', 'size'], options: [] },
@@ -222,7 +224,7 @@ const kitchenItems = (): BlockSpec => ({
     { key: 'notes', label: 'Notları göster', type: 'boolean', default: true },
     { key: 'productDivider', label: 'Ürün ayracı', type: 'boolean', default: true },
     mergeSame('Aynı marşta seçimi ve notu aynı olan ürünler tek satırda toplanır.'),
-    { key: 'secondLanguage', label: 'Ürün adının ikinci dili', type: 'select', default: '', choices: SECOND_LANGUAGES, help: 'en, uz, pl, ro, sr ya da nl; boşsa kapalı. Çevirisi olmayan ürün yalnız kendi adıyla basılır.' },
+    { key: 'secondLanguage', label: 'Ürün adının ikinci dili', type: 'select', default: '', choices: SECOND_LANGUAGES, help: 'en, uz, pl, ro, sr, nl, de ya da fr; boşsa kapalı. Çevirisi olmayan ürün yalnız kendi adıyla basılır.' },
   ],
   help: 'Mutfak fişinde fiyat yok.',
 });
