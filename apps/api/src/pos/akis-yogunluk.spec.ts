@@ -54,4 +54,16 @@ describe('Uzaktan onay', () => {
     expect(await failed.result).toBe('FAILED');
     expect(failed.update).toHaveBeenCalledTimes(1);
   });
+
+  it('zamanlayıcıda bir işletmenin kilidi ötekilerin onaylarını durdurmaz', async () => {
+    const seen: string[] = [];
+    const run = jest.fn().mockImplementation(async (ctx: { accountId?: string }) => {
+      if (!ctx.accountId) return [{ id: 'kilitli' }, { id: 'öteki' }];
+      seen.push(ctx.accountId);
+      if (ctx.accountId === 'kilitli') throw new DatabaseBusy();
+      return [];
+    });
+    await (make(RemoteApprovalService, { db: { run } }) as unknown as RemoteApprovalService).tick();
+    expect(seen).toEqual(['kilitli', 'öteki']);
+  });
 });
