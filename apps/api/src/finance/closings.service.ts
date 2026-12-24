@@ -57,6 +57,7 @@ import {
   tillDays,
   visibleBranches,
 } from './finance-common';
+import { openingDifferences } from '../pos/drawer/opening-difference';
 import { carriedCollections, CarriedCollections, carriedView, withCarried } from './carried-collections';
 import { closingSummaryMail } from './finance-mail';
 import { BranchSettings, settingsOf } from './finance-setup.service';
@@ -530,6 +531,8 @@ export class ClosingsService {
         deliveries: p.seesSystem ? await deliveryChannels(tx, branch.id, day) : [],
         system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: REVENUE_SOURCE_LABEL[d.system.source], total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
         carriedCollections: p.seesSystem ? carriedView(d.system?.carried) : null,
+        /** Kasada bırakılandan farklı tutarla açılan kasalar; yalnız bilgi, farka girmez. */
+        openingDifferences: p.seesSystem ? (await openingDifferences(tx, [branch.id], day, day)).get(dayKey(branch.id, day)) ?? [] : null,
         /** Kasa verisi ve elle ciro yoksa beyan günün cirosu olarak kaydedilebilir. */
         canSaveAsRevenue: !d.till && (!d.manual || d.manual.origin === 'CLOSING'),
         revenueFromClosing: d.manual?.origin === 'CLOSING',
@@ -908,6 +911,8 @@ export class ClosingsService {
       const linesOf = new Map<string, LineRow[]>();
       for (const businessId of new Set(branches.map((b) => b.businessId))) linesOf.set(businessId, await paymentLines(tx, access.accountId, businessId));
 
+      const openings = await openingDifferences(tx, ids, range.from, range.to);
+
       const rows = [];
       for (const day of eachDay(range.from, range.to).reverse()) {
         for (const b of branches) {
@@ -940,6 +945,7 @@ export class ClosingsService {
               systemTotal: v.system?.total ?? null,
               systemSource: v.system?.source ?? null,
               carriedCollections: v.carriedCollections,
+              openingDifferences: sees ? openings.get(key) ?? [] : null,
               totalDiff: v.totalDiff,
               undeclaredTotal: v.undeclaredTotal,
               verdict: v.verdict,
@@ -971,6 +977,7 @@ export class ClosingsService {
               systemTotal: system?.total ?? null,
               systemSource: system?.source ?? null,
               carriedCollections: null,
+              openingDifferences: sees ? openings.get(key) ?? [] : null,
               totalDiff: null,
               undeclaredTotal: 0,
               verdict: null,

@@ -1,1 +1,6 @@
 .tutarlar .tablo-not{margin-top:22px;font-size:17px;max-width:none}
+<!--fiyatli--><!--fiyatsiz-->
+.modul{grid-template-columns:minmax(0,1fr) auto;cursor:default}
+.modul .tut{align-self:start;font-size:17px;color:var(--ink);text-underline-offset:5px;text-decoration-thickness:1px;padding-block:4px}
+.ozet h2{font-size:clamp(28px,2.4vw,36px)}
+.ozet h2+p{margin-top:16px;font-size:18px;line-height:1.5}<!--/fiyat-->

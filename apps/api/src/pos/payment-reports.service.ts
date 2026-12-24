@@ -31,7 +31,7 @@ import { CsvColumn } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
 import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
-import { PAID_STATUSES } from './payments';
+import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
 import { priceOf } from './pricing';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
@@ -42,8 +42,8 @@ const MAX_DAYS = 366;
 const EXPORT_ROWS = 50_000;
 const DEFAULT_LIMIT = 100;
 
-export const POS_PAYMENT_STATUSES = ['PENDING', 'SUCCESS', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID'] as const;
-export const STATUS_LABEL: Record<string, string> = { PENDING: 'Bekliyor', SUCCESS: 'Başarılı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekleniyor' };
+export const POS_PAYMENT_STATUSES = ['PENDING', 'SUCCESS', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID', 'RETURNED'] as const;
+export const STATUS_LABEL: Record<string, string> = { PENDING: 'Bekliyor', SUCCESS: 'Başarılı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING_DEVICE_VOID: 'Cihazda iptal bekleniyor', RETURNED: 'İade edildi' };
 export const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'QR ödeme', ECR: 'Yazarkasa (ÖKC)', MANUAL: 'Kullanıcı', PANEL: 'Panel', TSM: 'TSM' };
 export function paymentSources(keys: string[]) {
   return [...new Set(['TERMINAL', 'QR', 'TSM', 'MANUAL', ...keys])].map(key => ({ key, label: SOURCE_LABEL[key] ?? key }));
@@ -341,7 +341,7 @@ export class PosPaymentReportsService {
     const s = await this.scope(tx, access, q);
     const [paid, policies] = await Promise.all([
       tx.posTicketPayment.findMany({
-        where: { status: { in: PAID_STATUSES }, ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
+        where: { status: { in: TAKEN_STATUSES }, ticket: this.ticketDays(s), ...(q.methodId ? { paymentMethodId: q.methodId } : {}) },
         select: { id: true, tip: true, kind: true, name: true, takenByMembershipId: true, takenByName: true, ticket: { select: { branchId: true, businessDate: true, waiterName: true, waiterMembershipId: true } } },
       }),
       tx.posOpsPolicy.findMany({ where: { businessId: { in: [...new Set(s.branches.map((b) => b.businessId))] } }, select: { businessId: true, tipDistribution: true } }),
@@ -407,22 +407,23 @@ export class PosPaymentReportsService {
 
   private async refunds(tx: Tx, access: Access, q: PaymentReportQuery, exporting: boolean): Promise<ReportOut> {
     const s = await this.scope(tx, access, q);
+    // Açık adisyon iadesinin satışı yoktur: paranın çıktığı kasanın günündedir.
+    const day = Prisma.sql`COALESCE(s.business_date, pos_business_day(r.account_id, r.branch_id, r.created_at AT TIME ZONE 'UTC'))`;
     const base = Prisma.sql`
       FROM pos_refunds r
       JOIN pos_tickets t ON t.id = r.ticket_id
       JOIN branches br ON br.id = r.branch_id
-      JOIN businesses b ON b.id = r.business_id
       LEFT JOIN sales s ON s.id = r.sale_id
       LEFT JOIN pos_approvals a ON a.id = r.approval_id
       WHERE r.branch_id = ANY(${s.branchIds}::uuid[])
-        AND r.sale_id IS NOT NULL
-        AND COALESCE(s.business_date, ((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))::date) BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
+        AND (r.sale_id IS NOT NULL OR (r.kind = ${OPEN_RETURN} AND NOT r.payments @> '[{"status":"PENDING"}]'::jsonb AND NOT r.payments @> '[{"status":"FAILED"}]'::jsonb))
+        AND ${day} BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const { skip, take } = this.page(q, exporting);
     const [rows, totals] = await Promise.all([
       tx.$queryRaw<Row[]>(Prisma.sql`
         SELECT r.id, r.created_at, r.ticket_id, t.number AS ticket_number, t.sale_id AS ticket_sale_id, r.sale_id, r.seq, r.kind, r.amount, r.payments, r.lines,
           r.reason, r.note, r.by_name, r.restock, br.id AS branch_id, br.name AS branch_name, a.approver_name,
-          to_char(COALESCE(s.business_date, ((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))::date), 'YYYY-MM-DD') AS business_date
+          to_char(${day}, 'YYYY-MM-DD') AS business_date
         ${base}
         ORDER BY r.created_at DESC, r.id
         LIMIT ${take} OFFSET ${skip}`),
@@ -450,7 +451,7 @@ export class PosPaymentReportsService {
         saleId: r.sale_id,
         seq: r.seq,
         kind: r.kind,
-        kindLabel: r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
+        kindLabel: r.kind === OPEN_RETURN ? 'Açık adisyon iadesi' : r.kind === 'FULL' ? 'Tam iade' : 'Kısmi iade',
         amount: r.amount,
         methods: [...methods].map(([name, amount]) => ({ name, amount })),
         lines: lines.map((l) => ({ name: l.name ?? '', quantity: Number(l.quantity ?? 0) })),

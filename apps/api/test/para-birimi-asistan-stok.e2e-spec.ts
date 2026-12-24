@@ -43,7 +43,7 @@ describe('asistan finans yanıtları ve stok kartında para birimi', () => {
     const key = (await api(who).post(`/sales-sources/${src.body.id}/keys`).send({ branchId, name: 'Kasa' }).expect(201)).body.key;
     await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({
       sales: [{
-        externalId: `satis-${n}`, soldAt: new Date(Date.now() - 60_000).toISOString(), total: 200,
+        externalId: `satis-${n}`, soldAt: new Date().toISOString(), total: 200,
         items: [
           { name: 'Tost', code: 'T1', quantity: 1, unitPrice: 200 },
           { name: 'Tost', code: 'T1', quantity: 1, unitPrice: 200, treat: true },

@@ -266,6 +266,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
       JOIN pos_accounting_transfers s0 ON s0.account_id = r.account_id AND s0.ticket_id = r.ticket_id AND s0.seq = 0 AND s0.status = 'OK'
       LEFT JOIN pos_accounting_transfers x ON x.account_id = r.account_id AND x.ticket_id = r.ticket_id AND x.seq = r.seq
       WHERE r.account_id = ${s.accountId}::uuid AND r.branch_id = ${s.branchId}::uuid
+        AND r.kind <> 'OPEN_RETURN'
         AND (x.id IS NULL OR (x.status = 'FAILED' AND (${manual} OR x.attempts < ${MAX_AUTO_ATTEMPTS})))
       ORDER BY r.created_at ASC LIMIT ${limit}`;
     return rows.map((r) => ({ ticketId: r.ticketId, seq: Number(r.seq) }));

@@ -44,7 +44,11 @@ export interface Count {
   carriedTickets?: number;
   paymentBreakdown?: PaymentBreakdown | null;
   unassignedExpenses?: number; dayEnded?: boolean; currency?: string; businessDate?: string; share?: MoneyShare; dayDifference?: number | null;
-  tills?: { name: string; cashier: string; sessionId: string; share: MoneyShare }[];
+  /** Başkasının kasasında sayım alanları yalnız rapor yetkisi olana gelir. */
+  tills?: { name: string; cashier: string; sessionId: string; share: MoneyShare; cash?: number; totalDiff?: number;
+    opening?: number; previousCarryOver?: number | null; openingDifference?: number | null }[];
+  /** Gün başkasının sayımını da içeriyor: sayılan tutar ve fark gelmedi. */
+  countHidden?: boolean;
   noTill?: { count: number; share: MoneyShare } | null;
   lateRefunds?: { count: number; amount: number | null; currencyTotals: MoneyShare['currencyTotals'] };
   receipts?: number;
@@ -93,7 +97,7 @@ export interface Pulse {
 }
 export interface Panel {
   stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
-  sessions: { spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; status?: string; snapshot?: Count }[];
+  sessions: { spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; previousCarryOver?: number | null; openingDifference?: number | null; status?: string; snapshot?: Count }[];
 }
 export const localInput = (date: string, timeZone: string) => new Intl.DateTimeFormat('sv-SE', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',

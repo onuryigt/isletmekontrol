@@ -390,6 +390,7 @@ const sozluk: Record<string, string> = {
   "Sipariş {gun} gün içinde değerlendirilir.": "يمكن تقييم الطلبية خلال {gun} يومًا.",
   "Siparişin hazır": "طلبيتك جاهزة",
   "Sistem": "النظام",
+  "Sistem şu an yoğun. Biraz sonra tekrar deneyin.": "النظام مشغول الآن. أعيدوا المحاولة بعد قليل.",
   "Sizi {hesap} hesabına \"{rol}\" rolüyle davet etti.": "دعاكم إلى الحساب {hesap} بدور «{rol}».",
   "Sizi {uygulama} üzerinde {hesap} hesabına \"{rol}\" rolüyle davet etti.": "دعاكم إلى الحساب {hesap} على {uygulama} بدور «{rol}».",
   "Slider için görsel gerekli.": "الصورة مطلوبة لشريط العرض.",
