@@ -1,11 +1,18 @@
 import type { SaleItem, Ticket, TicketLine } from '../../lib/pos';
-import { applyPromotions, type PromoResult } from '../../lib/posPricing/promotions';
+import { applyPromotions, isLimited, type PromoResult } from '../../lib/posPricing/promotions';
 import type { OpsPolicy, TerminalOps } from '../../lib/posTicketOps';
 
 /** Sunucunun terminale yolladığı servis ve otomatik kampanya kuralları (`GET /pos/terminal/ops`). */
 export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
   policy: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue' | 'serviceChargeOrderTypes' | 'serviceChargeAuto'>;
+  /** Bağlantı yok: kullanım hakkı doğrulanamayan kampanya uygulanmaz, nedeni notta yazar. */
+  offline?: boolean;
 };
+
+/** Kesintide adisyonda duran sınırlı kampanya düşer: yeni komut olmasa da tutar yeniden hesaplanır. */
+export const dropsLimited = (t: Ticket | null, rules: PriceRules | null | undefined): boolean =>
+  !!rules?.offline && !!t && t.status === 'OPEN' && !t.paidTotal && !t.pendingTotal
+  && !!t.promotions?.some((n) => n.applied && rules.autoPromotions?.items.some((p) => p.id === n.promotionId && isLimited(p)));
 
 /** Kesintide açılan adisyonun servis ücreti (sunucuda `autoServiceCharge`). */
 export function openingService(policy: PriceRules['policy'] | undefined, orderType: string, guestCount?: number | null): Ticket['serviceCharge'] {
@@ -43,9 +50,9 @@ export function evaluateAutomatic(base: Ticket, rows: TicketLine[], items: Reado
       return { id: l.id, menuItemId: l.menuItemId, categoryId: item?.categoryId ?? null, quantity: l.quantity, gross,
         unitGross: Math.round(gross / l.quantity), at: new Date(orderedAt), excluded: !!(l.treat || l.discount) };
     });
-    const result = applyPromotions(defs, lines, { now, timezone: auto.timezone, orderType: base.orderType, branchId: '', hasCustomer: !!base.customerLabel, usage });
+    const result = applyPromotions(defs, lines, { now, timezone: auto.timezone, orderType: base.orderType, branchId: '', hasCustomer: !!base.customerLabel, usage, offline: rules?.offline });
     // Sınırlı kampanyanın kalan hakkı bu arada başka kasada bitmiş olabilir.
-    return { valid: !result.notes.some((n) => n.applied && known.get(n.promotionId)?.usageLimit != null), result };
+    return { valid: !result.notes.some((n) => n.applied && isLimited(known.get(n.promotionId)!)), result };
   } catch {
     return { valid: false };
   }

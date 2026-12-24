@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { MenuAdmin } from '../../../lib/pos';
-import { draftOf, EMPTY_DRAFT, promoBody, promoSummary, PROMO_TEMPLATES, type Promotion, startsInText, weekdaysText, zonedIso, zonedOf } from '../../../lib/posPromos';
+import { draftOf, EMPTY_DRAFT, type PromoDraft, promoBody, promoSummary, PROMO_TEMPLATES, type Promotion, startsInText, weekdaysText, zonedIso, zonedOf } from '../../../lib/posPromos';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -165,6 +165,7 @@ describe('promosyon yardımcıları', () => {
     expect(p({ applyMode: 'COUPON' })).toBe('Kupon kodunu girin.');
     expect(p({ applyMode: 'COUPON', couponCode: 'AB' })).toMatch(/3–32 karakter/);
     expect(p({ usageLimit: '0' })).toMatch(/Kullanım sınırı/);
+    expect(p({ customerLimitMode: 'DAYS', customerLimitDays: '' })).toMatch(/Müşteri başına/);
     expect(p({ effectType: 'CONDITIONS', conditions: [] })).toBe('Kampanyaya en az bir koşul ekleyin.');
     expect(p({ scheduleMode: 'days', days: EMPTY_DRAFT.days.map(() => ({ on: false, start: '', end: '' })) })).toBe('Programda en az bir gün seçin.');
     expect(p({ scheduleMode: 'days', days: EMPTY_DRAFT.days.map((d, i) => (i === 1 ? { on: true, start: '17:00', end: '' } : d)) })).toMatch(/^Salı: saat aralığının iki ucunu/);
@@ -213,6 +214,17 @@ describe('promosyon yardımcıları', () => {
     expect(d.scheduleMode).toBe('days');
     expect(d.days[5]).toEqual({ on: true, start: '', end: '' });
     expect(d.days[1].on).toBe(false);
+  });
+
+  it('müşteri başına sınır: tek sefer ya da N günde M kez; kayıttan taslağa döner ve özette yazar', () => {
+    const body = (over: Partial<PromoDraft>) => promoBody({ ...EMPTY_DRAFT, name: 'X', effectValue: '10', ...over }, TZ).body!;
+    expect(body({})).toMatchObject({ customerLimit: null, customerLimitDays: null });
+    expect(body({ customerLimitMode: 'ONCE' })).toMatchObject({ customerLimit: 1, customerLimitDays: null });
+    expect(body({ customerLimitMode: 'DAYS', customerLimit: '2', customerLimitDays: '7' })).toMatchObject({ customerLimit: 2, customerLimitDays: 7 });
+    expect(draftOf(promo({ customerLimit: 1, customerLimitDays: null }), TZ).customerLimitMode).toBe('ONCE');
+    expect(draftOf(promo({ customerLimit: 2, customerLimitDays: 7 }), TZ)).toMatchObject({ customerLimitMode: 'DAYS', customerLimit: '2', customerLimitDays: '7' });
+    expect(promoSummary(promo({ customerLimit: 1 }), new Map())).toContain('müşteri başına tek sefer');
+    expect(promoSummary(promo({ customerLimit: 2, customerLimitDays: 7 }), new Map())).toContain('müşteri başına 7 günde 2 kez');
   });
 
   it('şablonlar', () => {
@@ -411,6 +423,8 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
       applyMode: 'AUTO',
       couponCode: null,
       usageLimit: null,
+      customerLimit: null,
+      customerLimitDays: null,
       conditions: null,
       schedule: null,
     });
@@ -479,6 +493,11 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     await user.type(within(dialog).getByRole('textbox', { name: 'Kupon kodu' }), 'yaz-10!');
     expect(within(dialog).getByRole('textbox', { name: 'Kupon kodu' })).toHaveValue('YAZ-10');
     await user.type(within(dialog).getByLabelText('Kullanım sınırı'), '250');
+    await user.click(within(dialog).getByRole('combobox', { name: /Müşteri başına/ }));
+    await user.click(await screen.findByRole('option', { name: 'Belirli günde belirli kez' }));
+    expect(within(dialog).getByText('Müşterisi belli olmayan adisyonda uygulanmaz.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Kaç günde'), { target: { value: '7' } });
+    fireEvent.change(within(dialog).getByLabelText('Kaç kez'), { target: { value: '2' } });
     await user.type(within(dialog).getByLabelText('Oran'), '10');
     await user.type(within(dialog).getByLabelText('Başlangıç günü'), '01062030');
     expect(within(dialog).getByLabelText('Başlangıç günü')).toHaveValue('01.06.2030');
@@ -486,7 +505,59 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     await user.type(within(dialog).getByLabelText('Bitiş günü'), '30.06.2030');
     await user.click(within(dialog).getByRole('button', { name: 'Promosyonu ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/ops/promotions')).toHaveLength(1));
-    expect(api.find('POST', '/pos/ops/promotions')[0].body).toMatchObject({ applyMode: 'COUPON', couponCode: 'YAZ-10', usageLimit: 250, effectValue: 1000, startsAt: '2030-06-01T06:00:00.000Z', endsAt: '2030-06-30' });
+    expect(api.find('POST', '/pos/ops/promotions')[0].body).toMatchObject({ applyMode: 'COUPON', couponCode: 'YAZ-10', usageLimit: 250, customerLimit: 2, customerLimitDays: 7, effectValue: 1000, startsAt: '2030-06-01T06:00:00.000Z', endsAt: '2030-06-30' });
+  });
+
+  it('ücretsiz ürün: tek kullanımlık kupon; ortak kod istemez, ürün seçilmeden gönderilmez', () => {
+    const d: PromoDraft = { ...EMPTY_DRAFT, name: 'Bedava kola', applyMode: 'COUPON', couponKind: 'SINGLE', couponCode: 'ESKI', effectType: 'FREE_ITEM' };
+    expect(promoBody(d).problem).toBe('Ücretsiz verilecek ürünü seçin.');
+    expect(promoBody({ ...d, itemIds: [ITEM_COLA] }).body).toMatchObject({ effectType: 'FREE_ITEM', effectValue: 0, couponKind: 'SINGLE', couponCode: null });
+    expect(promoBody({ ...d, itemIds: [ITEM_COLA], applyMode: 'AUTO' }).problem).toBe('Ücretsiz ürün yalnız kupon koduyla verilir.');
+    expect(promoBody({ ...d, itemIds: [ITEM_COLA], couponKind: 'SHARED' }).body).toMatchObject({ couponCode: 'ESKI' });
+  });
+
+  it('kodlar: üretir, yanıt kaybolursa aynı istekle yeniden dener; süzer, indirir, kullanılmamışı iptal eder', async () => {
+    const user = userEvent.setup();
+    let failed = false;
+    const row = (id: string, status: string, over: object = {}) => ({ id, code: `ABCDE-2345${id}`, status, batchId: 'b1', at: '2026-12-10T09:00:00.000Z', ticketNumber: null, cashier: null, ...over });
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({
+      'GET /pos/ops/promotions': { ...promos(), promotions: [promo({ name: 'Broşür', applyMode: 'COUPON', couponKind: 'SINGLE' })] },
+      'GET /pos/ops/promotions/p1/coupons': {
+        rows: [row('6', 'AVAILABLE'), row('7', 'USED', { ticketNumber: 12, cashier: 'Mine Müdür' })],
+        counts: { AVAILABLE: 1, RESERVED: 0, USED: 1, CANCELLED: 0 }, total: 2, page: 1, pageSize: 50, batches: [{ id: 'b1', count: 2, createdAt: '2026-12-10T09:00:00.000Z', createdByName: 'Ayşe' }],
+      },
+      'POST /pos/ops/promotions/p1/coupons': () => {
+        if (!failed) { failed = true; return reply(500, { message: 'Sunucuya ulaşılamadı.' }); }
+        return reply(201, { batch: { id: 'b2', count: 250 } });
+      },
+      'POST /pos/ops/promotions/p1/coupons/cancel': { cancelled: 1 },
+      'GET /pos/ops/promotions/p1/coupons/export': reply(200, 'Kod'),
+    }) });
+    await user.click(await screen.findByRole('button', { name: 'Broşür kodları' }));
+    const dlg = within(await screen.findByRole('dialog', { name: 'Broşür: kodlar' }));
+    expect(await dlg.findByText(/Adisyon 12 · Mine Müdür/)).toBeInTheDocument();
+    fireEvent.change(dlg.getByLabelText('Kaç kod'), { target: { value: '10001' } });
+    expect(dlg.getByRole('button', { name: 'Kod üret' })).toBeDisabled();
+    fireEvent.change(dlg.getByLabelText('Kaç kod'), { target: { value: '250' } });
+    await user.click(dlg.getByRole('button', { name: 'Kod üret' }));
+    await dlg.findByRole('alert');
+    await user.click(dlg.getByRole('button', { name: 'Kod üret' }));
+    await waitFor(() => expect(api.find('POST', '/pos/ops/promotions/p1/coupons')).toHaveLength(2));
+    const [first, second] = api.find('POST', '/pos/ops/promotions/p1/coupons').map((r) => r.body);
+    expect(first).toMatchObject({ count: 250, requestId: expect.any(String) });
+    expect(second).toEqual(first);
+    // Kullanılmış kod seçilemez.
+    expect(dlg.getByRole('checkbox', { name: 'ABCDE-23457 kodunu seç' })).toBeDisabled();
+    await user.click(dlg.getByRole('checkbox', { name: 'ABCDE-23456 kodunu seç' }));
+    await user.click(dlg.getByRole('button', { name: 'Seçilen 1 kodu iptal et' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Kodları iptal et' })).getByRole('button', { name: 'İptal et' }));
+    await waitFor(() => expect(api.find('POST', '/pos/ops/promotions/p1/coupons/cancel')[0]?.body).toEqual({ ids: ['6'] }));
+    await user.click(await dlg.findByRole('button', { name: /^Kullanıldı/ }));
+    fireEvent.change(dlg.getByLabelText('Adisyon no'), { target: { value: '12' } });
+    fireEvent.change(dlg.getByLabelText('Başlangıç'), { target: { value: '01122026' } });
+    await user.click(dlg.getByRole('button', { name: 'Excel indir' }));
+    await waitFor(() => expect(api.find('GET', '/pos/ops/promotions/p1/coupons/export')).toHaveLength(1));
+    expect(Object.fromEntries(api.find('GET', '/pos/ops/promotions/p1/coupons/export')[0].query)).toEqual({ status: 'USED', ticket: '12', from: '2026-12-01', format: 'xlsx' });
   });
 
   it('elle kampanya şablonu: kural kurucuda birden çok koşul', async () => {

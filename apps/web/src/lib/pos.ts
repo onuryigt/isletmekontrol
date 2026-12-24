@@ -709,6 +709,8 @@ export interface TicketPromotion {
   selected?: boolean;
   /** Uygulandıysa indirim alan adet. */
   quantity?: number;
+  /** Yalnız kesinti yüzünden uygulanmadı. */
+  offline?: boolean;
 }
 
 /** POS-4b: GET /pos/terminal/promotions öğesi ve ADD_ITEM yanıtındaki kampanya seçeneği. */
@@ -1129,7 +1131,7 @@ export interface OptionRecipes {
     optionId: string;
     name: string;
     priceDelta: number;
-    lines: { productId: string; productName: string; quantity: number; unitId: string; unit: string }[];
+    lines: { productId: string; productName: string; quantity: number; unitId: string; unit: string; wastePercent?: number }[];
     /** Malzemesi yazılı ürün reçetesi sayısı. */
     covered: number;
     /** Ürün reçeteleri arasında malzeme farkı var. */

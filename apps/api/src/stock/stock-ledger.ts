@@ -39,7 +39,7 @@ export interface MovementInput {
   /** Kullanıcının girdiği miktar ve birim. Verilmezse stok birimiyle hareketin mutlak miktarı yazılır. */
   enteredQuantity?: Dec;
   enteredUnitId?: string;
-  /** Stok birimi başına kuruş. */
+  /** Belgenin fiyatı, stok birimi başına kuruş. Verilmezse kartın son fiyatı yazılır; o fiyat ortalama maliyete girmez. */
   unitCost?: Dec | null;
   businessDate: Date;
   sourceType: string;
@@ -164,6 +164,7 @@ export class StockLedger {
           enteredQuantity: input.enteredQuantity ?? delta.abs(),
           enteredUnitId: input.enteredUnitId ?? product.unitId,
           unitCost: input.unitCost === undefined ? product.lastCost : input.unitCost,
+          costGiven: input.unitCost !== undefined && input.unitCost !== null,
           businessDate: input.businessDate,
           sourceType: input.sourceType,
           sourceId: input.sourceId ?? null,

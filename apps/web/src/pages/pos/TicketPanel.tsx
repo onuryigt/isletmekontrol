@@ -190,6 +190,8 @@ export function TicketPanel({
   const tableName = tableFooter && ticket?.tableName;
   const showTableName = tableName && title?.startsWith(tableName + ' · ');
   const total = ticket?.total ?? 0;
+  /** Yalnız kesinti yüzünden uygulanmayan kampanyalar. */
+  const cut = ticket?.promotions?.filter((n) => n.offline);
   const tax = ticket?.taxTotal ?? 0;
   // D1-4: yöntemler paketteki (panelde sıralanan) sırayla; D1-10: kısayol tuşları yönteme göre.
   const keys = fKeys ? new Map([...fKeys].map(([k, m]) => [m.id, k])) : methodKeys(methods);
@@ -396,6 +398,11 @@ export function TicketPanel({
             {fmtMoney(total)}
           </Typography>
         </Stack>
+        {!!cut?.length && (
+          <Typography role="status" sx={{ fontSize: 13, fontWeight: 600, color: ds.warn, mt: -0.75, mb: 1 }}>
+            {cut.map((n) => n.name).join(', ')}: {t('bağlantı yokken uygulanmaz', 'not applied while offline')}
+          </Typography>
+        )}
         <Box id={breakdownId} hidden={!breakdownOpen} sx={{ mb: 1 }}>
           {ticket && hasAdjustments(ticket) ? <TotalsBreakdown ticket={ticket} /> : (
             <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>

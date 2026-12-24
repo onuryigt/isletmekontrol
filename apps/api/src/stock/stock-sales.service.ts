@@ -57,6 +57,8 @@ interface SettingsRow {
   allowNegative: boolean;
   restockReturns: boolean;
   deductSince: Date | null;
+  costMethod: string;
+  costByBranch: boolean;
 }
 
 interface SaleRow {
@@ -457,6 +459,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       deductSince: s?.deductSince ? iso(s.deductSince) : null,
       recountAmount: (s as { recountAmount?: number | null } | null)?.recountAmount ?? null,
       usageDeviationAlert: s ? ((s as { usageDeviationAlert?: number | null }).usageDeviationAlert ?? null) : USAGE_DEVIATION_DEFAULT,
+      costMethod: s?.costMethod ?? 'LAST',
+      costByBranch: s?.costByBranch ?? false,
       updatedByName: s?.updatedByName ?? null,
       updatedAt: s?.updatedAt ?? null,
     };
@@ -493,6 +497,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         deductSince: since ? dbDay(since) : null,
         recountAmount: dto.recountAmount === undefined ? (before?.recountAmount ?? null) : dto.recountAmount,
         usageDeviationAlert: dto.usageDeviationAlert === undefined ? (before ? before.usageDeviationAlert : USAGE_DEVIATION_DEFAULT) : dto.usageDeviationAlert,
+        costMethod: dto.costMethod ?? before?.costMethod ?? 'LAST',
+        costByBranch: dto.costByBranch ?? before?.costByBranch ?? false,
         updatedById: access.userId,
         updatedByName: name,
       };
@@ -501,7 +507,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         action: 'stock.sale_settings_saved',
         entityType: 'BUSINESS',
         entityId: dto.businessId,
-        meta: { saleDeduction: dto.saleDeduction, allowNegative: dto.allowNegative, restockReturns: dto.restockReturns, deductSince: since, before: before ? this.settingsView(before) : null },
+        meta: { saleDeduction: dto.saleDeduction, allowNegative: dto.allowNegative, restockReturns: dto.restockReturns, deductSince: since, costMethod: data.costMethod, costByBranch: data.costByBranch, before: before ? this.settingsView(before) : null },
       });
       return { ...this.settingsView(s), canManage: true };
     });

@@ -3,11 +3,14 @@
  * `PosOpsAdminController`dan önce kayıtlı olmalı (`PUT promotions/order`,
  * `PUT promotions/:id`ten önce eşleşsin; bkz. pos.parts.ts).
  */
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
-import { PatchPromotionDto, PromotionOrderDto, PromotionSummaryQueryDto, SimulatePromotionDto, TerminalPromotionsQueryDto } from './ops.dto';
+import { requestLanguage } from '../i18n/language';
+import { PosCouponCodesService } from './coupon-codes.service';
+import { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, GenerateCouponsDto, PatchPromotionDto, PromotionOrderDto, PromotionSummaryQueryDto, SimulatePromotionDto, TerminalPromotionsQueryDto } from './ops.dto';
 import { PosPromoService } from './promo-admin';
 import { PosAuthService } from './pos-auth.service';
 
@@ -15,7 +18,7 @@ const Id = () => Param('id', new ParseUUIDPipe());
 
 @Controller('pos/ops/promotions')
 export class PosPromoAdminController {
-  constructor(private readonly promos: PosPromoService) {}
+  constructor(private readonly promos: PosPromoService, private readonly coupons: PosCouponCodesService) {}
 
   @Put('order')
   @RequirePermission('POS_MANAGE')
@@ -40,6 +43,39 @@ export class PosPromoAdminController {
   @RequirePermission('POS_MANAGE')
   summary(@CurrentAccess() access: Access, @Id() id: string, @Query() q: PromotionSummaryQueryDto) {
     return this.promos.summary(access, id, q.days);
+  }
+
+  /** Tek kullanımlık kodlar: üretim, süzülen liste, dışa aktarım, iptal. */
+  @Post(':id/coupons')
+  @RequirePermission('POS_MANAGE')
+  generateCoupons(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: GenerateCouponsDto) {
+    return this.coupons.generate(access, id, dto);
+  }
+
+  @Get(':id/coupons')
+  @RequirePermission('POS_MANAGE')
+  couponList(@CurrentAccess() access: Access, @Id() id: string, @Query() q: CouponListQueryDto) {
+    return this.coupons.list(access, id, q);
+  }
+
+  @Get(':id/coupons/export')
+  @RequirePermission('POS_MANAGE')
+  async exportCoupons(@CurrentAccess() access: Access, @Id() id: string, @Query() q: CouponExportQueryDto, @Res({ passthrough: true }) res: Response) {
+    const file = await this.coupons.export(access, id, q, await requestLanguage());
+    res.setHeader('Cache-Control', 'no-store');
+    if (typeof file.body === 'string') {
+      res.setHeader('Content-Type', file.mime);
+      res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+      return file.body;
+    }
+    return new StreamableFile(file.body, { type: file.mime, disposition: `attachment; filename="${file.filename}"`, length: file.body.length });
+  }
+
+  @Post(':id/coupons/cancel')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  cancelCoupons(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CancelCouponsDto) {
+    return this.coupons.cancel(access, id, dto);
   }
 
   @Delete(':id')
