@@ -79,6 +79,9 @@ export function autoLotNo(day: Date, seq: number): string {
   return `G${day.toISOString().slice(0, 10).replace(/-/g, '')}-${seq}`;
 }
 
+/** Kendiliğinden verilen numara iki depoda ayrı malları gösterebilir. */
+const AUTO_LOT_NO = /^G\d{8}-\d+(-\d+)?$/;
+
 /** Mal gününden raf ömrü kadar sonrası. Raf ömrü yoksa boş. */
 export function shelfLifeExpiry(day: Date, shelfLifeDays: number | null | undefined): Date | null {
   return shelfLifeDays ? new Date(day.getTime() + shelfLifeDays * 86_400_000) : null;
@@ -176,7 +179,7 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
         for (let i = 0; i < out.length; i++) {
           const src = srcOf.get(out[i].lotId);
           if (!src || shares[i].lte(0)) continue;
-          const lot = await openLot(tx, m, { lotNo: src.lotNo, expiryDate: src.expiryDate, expiryComputed: src.expiryComputed }, src.id);
+          const lot = await openLot(tx, m, { lotNo: src.lotNo, expiryDate: src.expiryDate, expiryComputed: src.expiryComputed, autoNo: AUTO_LOT_NO.test(src.lotNo) }, src.id);
           await allocate(lot.id, shares[i], true);
         }
       }
@@ -219,6 +222,21 @@ export async function sentLots(tx: Tx, transferId: string, productId: string, ta
  * çelişmez: yazılı gün geçerlidir, ikisi de hesaplanmışsa erken olan kalır.
  */
 async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
+  const lot = await findOrCreateLot(tx, m, input, parentLotId);
+  if (parentLotId) await followRecall(tx, m.accountId, parentLotId, lot.id);
+  return lot;
+}
+
+/** Geri çağrılmış partiden gelen mal, girdiği partiyi de aynı geri çağırmalara sokar. */
+async function followRecall(tx: Tx, accountId: string, parentLotId: string, lotId: string) {
+  const parent = await tx.stockLot.findUnique({ where: { id: parentLotId }, select: { recallId: true } });
+  if (!parent?.recallId) return;
+  const rows = await tx.stockRecallLot.findMany({ where: { lotId: parentLotId, recall: { status: 'OPEN' } }, select: { recallId: true, produced: true, addedByName: true } });
+  if (rows.length) await tx.stockRecallLot.createMany({ data: rows.map((r) => ({ ...r, accountId, lotId })), skipDuplicates: true });
+  await tx.stockLot.updateMany({ where: { id: lotId, recallId: null }, data: { recallId: parent.recallId } });
+}
+
+async function findOrCreateLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
   let lotNo = normalizeLotNo(input.lotNo);
   if (!lotNo || lotNo.length > LOT_NO_MAX) throw new BadRequestException(tmsg('Parti numarası 1–{sayi} karakter olmalı.', { sayi: LOT_NO_MAX }));
   const expiry = input.expiryDate ?? null;
@@ -244,12 +262,7 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
   }
   // Süren geri çağırma varsa yeni gelen kopya da kullanımdan çekilir.
   const recall = await tx.stockRecall.findFirst({ where: { businessId: m.warehouse.businessId, productId: m.productId, lotNo, status: 'OPEN' }, select: { id: true } });
-  let recallId = recall?.id ?? null;
-  if (!recallId && parentLotId) {
-    const parent = await tx.stockLot.findUnique({ where: { id: parentLotId }, select: { recallId: true } });
-    recallId = parent?.recallId ?? null;
-  }
-  const opened = await tx.stockLot.create({
+  return tx.stockLot.create({
     data: {
       accountId: m.accountId,
       businessId: m.warehouse.businessId,
@@ -262,16 +275,10 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
       parentLotId,
       sourceType: m.sourceType,
       sourceId: m.sourceId ?? null,
-      recallId,
+      recallId: recall?.id ?? null,
     },
     select: { id: true, expiryDate: true },
   });
-  // Üretimle geri çağırmaya giren partinin kopyası da o geri çağırmaların partisidir.
-  if (parentLotId && recallId) {
-    const rows = await tx.stockRecallLot.findMany({ where: { lotId: parentLotId, recall: { status: 'OPEN' } }, select: { recallId: true, produced: true, addedByName: true } });
-    if (rows.length) await tx.stockRecallLot.createMany({ data: rows.map((r) => ({ ...r, accountId: m.accountId, lotId: opened.id })), skipDuplicates: true });
-  }
-  return opened;
 }
 
 /** Son kullanma durumu: gün farkına göre. */

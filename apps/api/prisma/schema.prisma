@@ -10782,6 +10782,8 @@ model StockLot {
   @@index([accountId])
   @@index([productId, warehouseId, expiryDate])
   @@index([businessId, lotNo])
+  @@index([parentLotId])
+  @@index([recallId])
   @@map("stock_lots")
 }
 

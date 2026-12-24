@@ -544,6 +544,52 @@ describe('raf ömrü, parti seçimi ve geri çağırma zinciri', () => {
       throw new Error(`${n} bekleyen bağlantı görülmedi`);
     };
 
+    it('numarasız girişlerin partileri transferde karışmaz: günü başka olan mal ayrı partide kalır', async () => {
+      const p = await card('Taze makarna', { shelfLifeDays: 5 });
+      await buy(p, 2).expect(201);
+      await buy(p, 3, { expiryDate: day(20) }, {}, soguk).expect(201);
+      for (let i = 0; i < 2; i++) await move(p, 1, merkez, soguk);
+      expect((await lots({ productId: p, warehouseId: soguk })).map((l) => [l.expiryDate, l.remaining])).toEqual([[day(5), 2], [day(20), 3]]);
+    });
+
+    it('numarası aynı iki üretimin karıştığı depodaki parti de zincirde görünür', async () => {
+      const un = await card('Un karışan');
+      const p = await card('Yufka', { type: 'SEMI' });
+      const r1 = await recipe(p, [[un, 1]]);
+      for (const [no, w] of [['UA', merkez], ['UB', soguk]]) {
+        await buy(un, 2, { lotNo: no }).expect(201);
+        await produce(r1, 2, { lotNo: 'YF-1', outputWarehouseId: w });
+        await move(p, 2, w, kdepo);
+      }
+      for (const no of ['UA', 'UB']) {
+        const r = await openRecall(un, no, { includeProduced: true });
+        expect(r.lots.filter((l: any) => l.produced && l.warehouse.id === kdepo).map((l: any) => l.remaining)).toEqual([4]);
+        expect((await lot(kdepo, p, 'YF-1')).recalled).toBe(true);
+        await closeRecall(r.recall.id).expect(201);
+      }
+    });
+
+    it('yoldayken geri çağrılan parti hedefte başka malın partisine karışırsa o parti de çekilir', async () => {
+      const un = await card('Un karışan yolda');
+      const p = await card('Bazlama', { type: 'SEMI' });
+      const r1 = await recipe(p, [[un, 1]]);
+      const make = async (no: string, w: string) => {
+        await buy(un, 2, { lotNo: no }).expect(201);
+        await produce(r1, 2, { lotNo: 'BZ-1', outputWarehouseId: w });
+      };
+      await make('KA', soguk);
+      await move(p, 2, soguk, kdepo);
+      await make('KB', merkez);
+      const t = await transfer(p, 2, merkez, kdepo);
+      const r = await openRecall(un, 'KB', { includeProduced: true });
+      await receive(t.id).expect(200);
+      expect(await lot(kdepo, p, 'BZ-1')).toMatchObject({ remaining: 4, recalled: true, recallId: r.recall.id });
+      expect((await api(A).get(`/stock/recalls/${r.recall.id}`).expect(200)).body.lots.find((l: any) => l.warehouse.id === kdepo)).toMatchObject({ produced: true, remaining: 4 });
+      await closeRecall(r.recall.id, { disposition: 'WASTED' }).expect(201);
+      expect(await left(kdepo, p)).toEqual({ 'BZ-1': 0 });
+      expect(await diff()).toBe(0);
+    });
+
     it('yoldaki üretilmiş parti teslim alınırken geri çağırma kapanınca iki işlem birbirini kilitlemez', async () => {
       const un = await card('Un yolda');
       const p = await card('Simit', { type: 'SEMI' });

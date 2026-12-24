@@ -24,7 +24,7 @@ Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır; gö
 - Son gün giriş gününden sayılır. Elle yazılan gün her zaman geçerlidir. Aynı parti numarasına ikinci giriş, günü hesaplanmışsa reddedilmez: yazılı gün kalır, ikisi de hesaplanmışsa erken olan kalır. Farklı iki yazılı gün bugünkü gibi `400`.
 - Giriş yanıtında `lots: [{ id, productId, lotNo, expiryDate, expiryComputed, quantity }]` gelir. `expiryComputed: true` ise "raf ömründen hesaplandı" yazın.
 - Parti listesinde ve ayrıntısında `warnDays` (bu partide geçerli uyarı günü) ve `expiryComputed` gelir.
-- Fiyat sapması girişte, sipariş tesliminde ve fatura onayında yine `409 PRICE_DEVIATION`; her satırda o ürünün geçerli sınırı `threshold` alanındadır.
+- Fiyat sapması girişte, sipariş tesliminde ve fatura onayında yine `409 PRICE_DEVIATION`; her satırda o ürünün geçerli sınırı `threshold` alanındadır (girişte ve teslimde maliyeti görmeyene gönderilmez).
 
 ## 2. Sevkte parti seçimi
 
@@ -58,7 +58,7 @@ Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır; gö
 - Düzeltmede `lotId` hiç gönderilmezse kayıtlı seçim kalır; `null` seçimi kaldırır.
 - Yanıtta satır başına `lotId`, `lotNo`, `lotExpiryDate`; kökte `lotWarnings` gelir: `[{ productId, productName, lotId, lotNo, expiryDate, daysLeft, minDays, quantity }]`.
 - `confirmShortLife: false` gönderin: sınırın altında parti varsa hiçbir şey yazılmaz, `409 LOT_SHORT_LIFE` ve `lotWarnings` döner. Kişi onaylayınca aynı gövdeyi `true` ile yeniden gönderin. Alan yoksa sorulmaz, yalnız uyarı döner.
-- Hedefte aynı numara ve günle parti açılır. Eksik gelen miktar seçilen partiye döner.
+- Hedefte aynı numara ve günle parti açılır. Numarası kendiliğinden verilen (`G20270301-1`) parti, hedefte aynı numarada günü başka mal varsa ek sıra alır (`G20270301-1-2`). Eksik gelen miktar seçilen partiye döner.
 
 ### Talepten sevk
 
