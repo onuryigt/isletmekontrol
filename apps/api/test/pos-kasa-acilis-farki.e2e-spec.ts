@@ -4,6 +4,7 @@
  * (docs/pos-8.md "Uçlar").
  */
 import { Till, tillKit } from './pos-kasa-gun-kit';
+import { secretScan } from './helpers';
 import { istDay } from './pos5-kit';
 
 jest.setTimeout(240000);
@@ -64,7 +65,7 @@ describe('kasa açılış farkı ve sayım gizliliği', () => {
     const [theirs, mine] = res.tills;
     expect(Object.keys(theirs).sort()).toEqual(['cashier', 'drawerId', 'name', 'sessionId', 'share']);
     expect(mine).toMatchObject({ sessionId: second.id, cash: 0, totalDiff: 0, openingDifference: 0 });
-    expect(JSON.stringify(res)).not.toContain('-500');
+    expect(secretScan(res)).not.toContain('-500');
     // Müdürün fark nedeni Z kaydının notundan da okunmaz.
     expect(JSON.stringify(res)).not.toContain('Eksik para');
     // Kayıt tamdır: yönetici panelde her şeyi görür, geçmişte kapanış ve Z farkı yazar.
