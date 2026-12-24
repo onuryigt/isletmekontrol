@@ -25,9 +25,9 @@ describe('büyük hacim', () => {
   let app: INestApplication;
   let A: SignedUp;
   const SALES = 9_000;
-  let owner: Client;
-  const autoAnalyze = async (on: boolean) => {
-    for (const t of ['sales', 'sale_items', 'sale_payments']) await owner.query(`ALTER TABLE ${t} ${on ? 'RESET (autovacuum_enabled)' : 'SET (autovacuum_enabled = false)'}`);
+  let owner: Client | undefined;
+  const autoAnalyze = async (db: Client, on: boolean) => {
+    for (const t of ['sales', 'sale_items', 'sale_payments']) await db.query(`ALTER TABLE ${t} ${on ? 'RESET (autovacuum_enabled)' : 'SET (autovacuum_enabled = false)'}`);
   };
 
   beforeAll(async () => {
@@ -53,7 +53,7 @@ describe('büyük hacim', () => {
     }
     owner = new Client({ connectionString: testEnv().ownerUrl });
     await owner.connect();
-    await autoAnalyze(false);
+    await autoAnalyze(owner, false);
     await owner.query('ANALYZE sales, sale_items, sale_payments');
 
     const key = await keyOf(A);
@@ -77,9 +77,13 @@ describe('büyük hacim', () => {
     }
   }, 600_000);
   afterAll(async () => {
-    await autoAnalyze(true);
-    await owner.end();
-    await app.close();
+    // Kurulum yarıda kalsa da ortak veritabanının ayarı geri alınır, bağlantılar kapanır.
+    try {
+      if (owner) await autoAnalyze(owner, true);
+    } finally {
+      await owner?.end();
+      await app?.close();
+    }
   });
 
   it('prim sonuçları binlerce fiş ve kalemle hesaplanır', async () => {
