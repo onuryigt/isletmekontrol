@@ -34,7 +34,7 @@ import type { TerminalCtx } from './pos-auth.service';
 import { limitsOf } from './item-groups';
 import { type PackageGroup, packageGroups } from './package-groups';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
-import { assertBarcodesFree, cleanBarcodes, I18N_LANGS, I18nError, i18nOf, imageUrlOf, lockedTexts, mergeI18n } from './catalog-extras';
+import { assertBarcodesFree, BARCODE_ORDER, barcodeRows, cleanBarcodes, I18N_LANGS, I18nError, i18nOf, imageUrlOf, lockedTexts, mergeI18n } from './catalog-extras';
 import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/suggestions';
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
@@ -168,7 +168,7 @@ export class PosCatalogService {
         tx.posMenuCategory.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItemPrice.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { itemId: true, branchId: true, price: true, available: true } }),
-        tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: { createdAt: 'asc' }, select: { itemId: true, barcode: true } }),
+        tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         tx.posMenuPriceSchedule.findMany({ where: { businessId, appliedAt: null, cancelledAt: null, channel: null }, orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] }),
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       ]);
@@ -431,7 +431,7 @@ export class PosCatalogService {
     await tx.posMenuItemBarcode.deleteMany({ where: { itemId } });
     // Arşivdeki bir ürünün ek barkodu yeni ürüne geçer (arşivdeki ürün geri alınırsa o barkodsuz döner).
     if (codes.length) await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: codes }, item: { archivedAt: { not: null } } } });
-    if (codes.length) await tx.posMenuItemBarcode.createMany({ data: codes.map((barcode) => ({ accountId, businessId, itemId, barcode })) });
+    if (codes.length) await tx.posMenuItemBarcode.createMany({ data: barcodeRows({ accountId, businessId, itemId }, codes) });
   }
 
   // ---- Kategoriler ----
@@ -656,7 +656,7 @@ export class PosCatalogService {
       }
       if (dto.menuCategoryId === null && item.menuCategoryId) throw badCategory(tmsg('Ürün kategorisini seçin.'));
       const restoring = dto.archived === false && !!item.archivedAt;
-      const extraCodes = dto.barcodes !== undefined ? cleanBarcodes(dto.barcodes) : restoring || dto.barcode !== undefined ? (await tx.posMenuItemBarcode.findMany({ where: { itemId: id }, select: { barcode: true } })).map((b) => b.barcode) : undefined;
+      const extraCodes = dto.barcodes !== undefined ? cleanBarcodes(dto.barcodes) : restoring || dto.barcode !== undefined ? (await tx.posMenuItemBarcode.findMany({ where: { itemId: id }, orderBy: BARCODE_ORDER, select: { barcode: true } })).map((b) => b.barcode) : undefined;
       await this.checkUnique(tx, item.businessId, id, {
         code: dto.code !== undefined ? dto.code : restoring ? item.code : undefined,
         barcode: dto.barcode !== undefined ? dto.barcode : restoring || dto.barcodes !== undefined ? item.barcode : undefined,
@@ -843,7 +843,7 @@ export class PosCatalogService {
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
           select: { id: true, menuCategoryId: true, name: true, nameI18n: true, code: true, barcode: true, price: true, taxRateBp: true, color: true, sortOrder: true, active: true, archivedAt: true, saleUnit: true, favorite: true, courseNo: true, imageKey: true, splitOptionsPerUnit: true, printAsSingleLine: true, openPrice: true },
         }),
-        tx.posMenuItemBarcode.findMany({ where: { businessId: ctx.businessId }, orderBy: { createdAt: 'asc' }, select: { itemId: true, barcode: true } }),
+        tx.posMenuItemBarcode.findMany({ where: { businessId: ctx.businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
         activePaymentMethods(tx, ctx.accountId, ctx.businessId),
         tx.posNotePreset.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }], select: { id: true, text: true, sortOrder: true, itemIds: true, categoryIds: true } }),
         loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),

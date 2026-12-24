@@ -25,7 +25,7 @@ import { type Lang, requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
-import { cleanBarcodes, I18nError, type I18nNames, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
+import { barcodeRows, cleanBarcodes, I18nError, type I18nNames, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
 import { ProductImportDto, ProductImportRowDto } from './catalog-import.dto';
 import { noteNewItems } from './menu-changes';
 import { categoryPath, MAX_CATEGORY_DEPTH, PATH_SEPARATOR } from './menu-tree';
@@ -485,7 +485,7 @@ export class PosCatalogImportService {
     });
     if (items.length) await tx.posMenuItem.createMany({ data: items });
     await noteNewItems(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name: who }, items.map((i) => i.id));
-    const extra = plan.items.flatMap((i, n) => i.extraBarcodes.map((barcode) => ({ accountId: access.accountId, businessId, itemId: items[n].id, barcode })));
+    const extra = plan.items.flatMap((i, n) => barcodeRows({ accountId: access.accountId, businessId, itemId: items[n].id }, i.extraBarcodes));
     if (extra.length) {
       // Arşivdeki ürünün ek barkodu yeni ürüne geçer (ürün formundaki davranış).
       await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: extra.map((b) => b.barcode) }, item: { archivedAt: { not: null } } } });

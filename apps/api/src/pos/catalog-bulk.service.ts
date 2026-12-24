@@ -14,6 +14,7 @@ import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { openBusiness, selectedIds } from './bulk-selection';
+import { BARCODE_ORDER } from './catalog-extras';
 import { BulkItemsDto, BulkMoveDto } from './catalog-bulk.dto';
 import { byItem } from './catalog-rows';
 import { trackMenu } from './menu-changes';
@@ -117,7 +118,7 @@ export class PosCatalogBulkService {
   private async takenCodes(tx: Tx, businessId: string) {
     const [live, extras, portions] = await Promise.all([
       tx.posMenuItem.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true, code: true, barcode: true } }),
-      tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: { createdAt: 'asc' }, select: { itemId: true, barcode: true } }),
+      tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: BARCODE_ORDER, select: { itemId: true, barcode: true } }),
       tx.posOption.findMany({ where: { archivedAt: null, barcode: { not: null }, group: { businessId } }, select: { name: true, barcode: true } }),
     ]);
     const extraOf = byItem(extras);
