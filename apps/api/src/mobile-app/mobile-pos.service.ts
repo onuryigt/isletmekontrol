@@ -21,6 +21,7 @@ import type { CartLineDto } from '../pos/delivery/delivery.dto';
 import type { StaffCtx } from '../pos/pos-auth.service';
 import type { TicketCommandDto } from '../pos/pos.dto';
 import { cartOf, checkMinimum, quote, validateCart } from '../pos/qr/cart';
+import { checkAppPickup } from '../pos/qr/app-settings';
 import { checkOrderRules } from '../pos/qr/menu-rules';
 import { priceSourceOf } from '../pos/qr/price-source';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
@@ -98,7 +99,7 @@ export class MobilePosService {
     const branch = await tx.branch.findFirst({ where: { id: branchId, accountId: member.accountId, businessId: member.businessId, archivedAt: null }, select: branchSelect });
     if (!branch) throw new NotFoundException('Şube bulunamadı.');
     const cfg = await deliverySettings(tx, { accountId: member.accountId, branchId });
-    if (!cfg.branch.phone || !cfg.qr.published) throw new ForbiddenException('Bu şube uygulamadan gel-al siparişi almıyor.');
+    checkAppPickup(cfg);
     return { branch, cfg };
   }
 

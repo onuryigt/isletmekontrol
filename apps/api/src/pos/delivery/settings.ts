@@ -12,6 +12,7 @@ import { editor, trackChannel } from '../menu-changes';
 import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
+import type { AppSettings } from '../qr/app-settings.dto';
 import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
@@ -24,6 +25,8 @@ export interface Settings {
   qr: MenuDto;
   /** Kioska özel ayarlar; QR menü ayarından bağımsız yazılır. */
   kiosk?: KioskSettings;
+  /** Üye uygulamasındaki menüye özel ayarlar. */
+  app?: AppSettings;
 }
 export const defaults: Settings = {
   branch: { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },

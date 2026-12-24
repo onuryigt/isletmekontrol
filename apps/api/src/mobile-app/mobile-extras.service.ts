@@ -3,6 +3,8 @@
  * değerlendirme, şube listesi, uygulamadan masa siparişi (mevcut QR altyapısı), otomatik bildirimler
  * ve panel raporları.
  */
+import { appPickupOpen } from '../pos/qr/app-settings';
+import type { Settings } from '../pos/delivery/settings';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { addDays, formatHm, localClock } from '../common/clock';
 import { loadHolidayCalendar } from '../settings/holiday-calendar';
@@ -164,6 +166,9 @@ export class MobileExtrasService {
   private async branchList(tx: Tx, businessId: string, now: Date) {
     const branches = await tx.branch.findMany({ where: { businessId, archivedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true, address: true, latitude: true, longitude: true, timezone: true } });
     const infos = new Map((await tx.mobileBranchInfo.findMany({ where: { businessId } })).map((i) => [i.branchId, i]));
+    // Gel-al düğmesi yalnız uygulamadan sipariş alan şubede gösterilir.
+    const pickup = new Set((await tx.posDeliverySettings.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { branchId: true, settings: true } }))
+      .filter((r) => appPickupOpen(r.settings as unknown as Settings)).map((r) => r.branchId));
     const out = [];
     for (const b of branches.filter((x) => infos.get(x.id)?.visible !== false)) {
       const info = infos.get(b.id);
@@ -175,7 +180,7 @@ export class MobileExtrasService {
       const effective = hoursForToday(hours, today, local.weekday);
       const state = { ...openState(effective, now, b.timezone), ...(overridden(today) ? { known: true } : {}), holiday: today.holidayName, special: overridden(today) ? today.source : null };
       if (overridden(today) && today.closed) Object.assign(state, { open: false, closesInMin: null });
-      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, hours, state, directionsUrl: directionsUrl(b), mapUrl: mapUrl(b) });
+      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, hours, state, pickup: pickup.has(b.id), directionsUrl: directionsUrl(b), mapUrl: mapUrl(b) });
     }
     return out;
   }

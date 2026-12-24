@@ -52,6 +52,6 @@ export async function contentKit(app: INestApplication, db: Client, name: string
   const written = async () => (await db.query('SELECT l.unit_price, l.name, l.menu_item_id FROM pos_ticket_lines l WHERE l.account_id=$1 ORDER BY l.created_at DESC LIMIT 1', [a.accountId])).rows[0] as { unit_price: number; name: string; menu_item_id: string };
   const audits = async (action: string) => (await db.query('SELECT meta FROM audit_logs WHERE account_id=$1 AND action=$2 ORDER BY created_at', [a.accountId, action])).rows.map((r) => r.meta);
   const upload = async () => (await a.api.post(a.panel + '/image').attach('file', PNG, 'g.png').expect(201)).body.url as string;
-  return { ...a, a, menu, product, tableId: table, token, kiosk, memberSession: member, http, page, find, send, written, audits, upload };
+  return { ...a, a, menu, product, tableId: table, token, kiosk, memberSession: member, appToken: appToken as string, http, page, find, send, written, audits, upload };
 }
 export type ContentKit = Awaited<ReturnType<typeof contentKit>>;
