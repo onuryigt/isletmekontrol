@@ -85,12 +85,20 @@ export class RequestIdsDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) ids!: string[];
 }
 
+/** Sevkte elle seçilen parti ve ondan gidecek miktar (satırın birimiyle). */
+export class ShipLotDto {
+  @IsUUID() lotId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+}
+
 /** Kısmi sevk satırı: satırın birimiyle şimdi gönderilecek miktar (0: bu sevkte yok). */
 export class ShipLineDto {
   @IsUUID() lineId!: string;
   @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_QUANTITY) quantity!: number;
   /** Ekranda görülen sevk edilmiş miktar. Verilir ve güncel değerden farklıysa 409: yinelenen istek ikinci kez sevk etmez. */
   @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) shippedBefore?: number;
+  /** Elle seçilen partiler; seçilmeyen miktar ilk biten partiden gider. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => ShipLotDto) lots?: ShipLotDto[];
 }
 
 export class ShipRequestsDto extends RequestIdsDto {
@@ -100,6 +108,8 @@ export class ShipRequestsDto extends RequestIdsDto {
   @IsOptional() @IsString() @Length(0, 500) note?: string;
   /** Tedarik deposunda yeterli stok yoksa da gönder. */
   @IsOptional() @IsBoolean() force?: boolean;
+  /** Son kullanması yakın parti: `false` sorar (409 `LOT_SHORT_LIFE`), `true` onaylar; verilmezse sorulmaz. */
+  @IsOptional() @IsBoolean() confirmShortLife?: boolean;
 }
 
 export const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'PARTIAL', 'SHIPPED', 'RECEIVED'] as const;

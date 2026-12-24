@@ -220,6 +220,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // İkinci tur (stok2)
   StockRecallDocument: 'accountId',
   StockRecallCount: 'accountId',
+  StockRecallLot: 'accountId',
+  StockRecallTask: 'accountId',
   StockBranchLevel: 'accountId',
   // Satın alma (ikinci tur)
   PurchaseSettings: 'accountId',
