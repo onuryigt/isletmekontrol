@@ -31,6 +31,7 @@ import { DraftLine, draftPrices, lockDrafting, priceVersioningOn } from './price
 import { applyBranchPrices } from './catalog.service';
 import { PosEventsService } from './events.service';
 import { ancestors, categoryPath, descendants, flattenTree, PATH_SEPARATOR } from './menu-tree';
+import { codeKey } from './catalog-import.service';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -355,7 +356,7 @@ export class PosCatalogToolsService {
       const byBarcode = new Map<string, (typeof items)[number]>();
       const byName = new Map<string, (typeof items)[number][]>();
       for (const i of items) {
-        if (i.code) byCode.set(i.code.toLocaleLowerCase('tr'), i);
+        if (i.code) byCode.set(codeKey(i.code), i);
         if (i.barcode) byBarcode.set(i.barcode, i);
         for (const b of i.barcodes) byBarcode.set(b.barcode, i);
         const k = i.name.trim().toLocaleLowerCase('tr');
@@ -370,7 +371,7 @@ export class PosCatalogToolsService {
         const id = r.id?.trim();
         let item: (typeof items)[number] | undefined;
         if (id && UUID_RE.test(id)) item = byId.get(id.toLowerCase());
-        if (!item && r.code?.trim()) item = byCode.get(r.code.trim().toLocaleLowerCase('tr'));
+        if (!item && r.code?.trim()) item = byCode.get(codeKey(r.code.trim()));
         if (!item && r.barcode?.trim()) item = byBarcode.get(r.barcode.trim());
         if (!item && r.name?.trim()) {
           const hits = byName.get(r.name.trim().toLocaleLowerCase('tr')) ?? [];

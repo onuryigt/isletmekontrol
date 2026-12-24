@@ -12,7 +12,7 @@ import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
-import { categoryPathParts, foldName } from './catalog-import.service';
+import { categoryPathParts, codeKey, foldName } from './catalog-import.service';
 import { type ExternalActor, fieldChanges, loadCodes, lockPrices, priceMeta, type PriceRow, RowFail, RowReport, saveCodes, toMinor, via, writeDefaultPrices, type WriteResult } from './external-catalog';
 import { MAX_CATEGORY_DEPTH } from './menu-tree';
 import { lockItems, pricedItems } from './price-writer';
@@ -35,8 +35,6 @@ export interface ExternalItem {
 
 const DEFAULT_TAX_BP = 1000;
 const FIELDS = ['name', 'menuCategoryId', 'code', 'barcode', 'taxRateBp', 'saleUnit', 'description', 'active'] as const;
-/** Kod, veri tabanındaki tekillik kuralıyla karşılaştırılır: lower(code). Türkçe küçültme "SAHIP" ile "sahip"i ayrı sayardı. */
-const codeKey = (code: string) => code.replace(/İ/g, 'i').toLowerCase();
 type Fields = { name: string; menuCategoryId: string | null; code: string | null; barcode: string | null; taxRateBp: number; saleUnit: string; description: string | null; active: boolean; archivedAt: Date | null };
 
 type Category = { id: string; name: string; parentId: string | null };
