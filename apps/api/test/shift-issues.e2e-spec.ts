@@ -2,10 +2,12 @@
  * Vardiya çakışma ve uyarı diyaloğu (36. aşama).
  */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
 import { addDays, isoWeekday, localParts } from '../src/workforce/availability';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { codes, raceKit } from './yaris-kit';
 
 const TZ = 'Europe/Istanbul';
 const H = 60;
@@ -160,6 +162,26 @@ describe('vardiya çakışma ve uyarıları', () => {
     const rejected = (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: addDays(day, 1), endDate: addDays(day, 1) }).expect(201)).body.id;
     expect((await api(mgr).post(`/leaves/${rejected}/decide`).send({ decision: 'REJECTED' }).expect(201)).body.keptShifts).toEqual([]);
     expect(await notices(mgr)).toHaveLength(1);
+  });
+
+  it('aynı izin aynı anda onaylanır ve reddedilir ya da geri çekilirse yalnız ilk karar geçer', async () => {
+    const [db, holder] = [0, 1].map(() => new Client({ connectionString: testEnv().ownerUrl }));
+    await db.connect();
+    await holder.connect();
+    try {
+      const { race, row } = raceKit(() => db, () => holder);
+      const day = addDays(W3, 77);
+      const id = (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: day, endDate: day }).expect(201)).body.id;
+      const decide = (decision: string) => () => api(mgr).post(`/leaves/${id}/decide`).send({ decision });
+      expect(codes(await race(row('memberships', ayse.membershipId), decide('APPROVED'), decide('REJECTED')))).toEqual([201, 409]);
+      expect((await db.query('SELECT status FROM leave_requests WHERE id = $1', [id])).rows).toEqual([{ status: 'APPROVED' }]);
+      const next = addDays(day, 1);
+      const other = (await api(ayse).post('/leaves').send({ type: 'ANNUAL', startDate: next, endDate: next }).expect(201)).body.id;
+      expect(codes(await race(row('memberships', ayse.membershipId), () => api(mgr).post(`/leaves/${other}/decide`).send({ decision: 'APPROVED' }), () => api(ayse).post(`/leaves/${other}/cancel`)))).toEqual([201, 409]);
+    } finally {
+      await db.end();
+      await holder.end();
+    }
   });
 
   it('kapanıştan sonra açılış: uyarır, onayla yazılır ve onaylanan uyarıyı döner', async () => {

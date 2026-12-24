@@ -154,6 +154,8 @@ export class LeavesService {
 
   async cancel(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
+      // Onayla aynı anda gelen geri çekme onayın üstüne yazmasın: ikisi de kişinin kilidinde sıraya girer.
+      await lockRow(tx, 'memberships', access.membershipId);
       const leave = await tx.leaveRequest.findUnique({ where: { id } });
       if (!leave || leave.membershipId !== access.membershipId) throw new NotFoundException('Talep bulunamadı.');
       if (leave.status !== 'PENDING') throw new ConflictException('Yalnızca bekleyen talep geri çekilebilir.');
@@ -332,8 +334,9 @@ export class LeavesService {
       if (leave.membershipId === access.membershipId && !access.isOwner) {
         throw new ForbiddenException('Kendi izin talebinizi onaylayamazsınız.');
       }
-      if (leave.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      // Durum kilitten sonra okunur: aynı anda gelen ikinci karar ilkini ezmesin.
       await lockRow(tx, 'memberships', leave.membershipId);
+      if (!(await tx.leaveRequest.count({ where: { id, status: 'PENDING' } }))) throw new ConflictException('Bu talep zaten sonuçlanmış.');
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {
