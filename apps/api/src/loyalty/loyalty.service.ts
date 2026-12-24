@@ -4,6 +4,7 @@ import { LoyaltyMember, LoyaltyProgram, Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
+import { changed, changeRows } from '../audit/changes';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch } from '../finance/finance-common';
@@ -13,7 +14,7 @@ import { asciiOnly, codeHash, newPhoneCode, smsText } from '../phone/phone-code'
 import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { dayIn } from '../workforce/dates';
-import { available, discountFor, earnFor, formatMobile, FREQUENCY_LABEL, maskMobile, newMemberCode, PROGRAM_TYPE_LABEL, ProgramRules, ProgramType, qualifies, sameWindow } from './loyalty';
+import { AUDITED_RULES, available, discountFor, earnFor, formatMobile, FREQUENCY_LABEL, maskMobile, newMemberCode, PROGRAM_TYPE_LABEL, ProgramRules, ProgramType, qualifies, sameWindow } from './loyalty';
 import {
   AdjustDto,
   CreateMemberDto,
@@ -31,7 +32,7 @@ import {
 } from './loyalty.dto';
 import { loyaltyProducts, saveScope } from './loyalty-scope';
 import { txDetails } from './tx-details';
-import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierIndex, tierRow, tiersApply, tierSpends, withTier, writeTiers } from './loyalty-tiers';
+import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierChanges, tierIndex, tierRow, tiersApply, tierSpends, withTier, writeTiers } from './loyalty-tiers';
 import { type BranchedProgram, branchBalances, bump, lockedMember, lockRules, type PooledMember, pooled, programAt, unitLocked, walletTotals } from './loyalty-pool';
 import { sourceOf, sourceWhere, type TxSource } from './tx-source';
 import { checkRedeemCode, spendRedeemCode } from './redeem-code';
@@ -286,7 +287,7 @@ export class LoyaltyService {
         : await tx.loyaltyProgram.create({ data: { ...data, accountId: access.accountId, businessId: dto.businessId } });
       if (cur && cur.type !== dto.type) await pauseTiers(tx, { accountId: access.accountId, businessId: dto.businessId, membershipId: access.membershipId, name: actor });
       const scope = await saveScope(tx, { accountId: access.accountId, businessId: dto.businessId, membershipId: access.membershipId, name: actor }, dto);
-      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { earnScope: scope.earn, rewardScope: scope.reward, type: row.type, active: row.active, name: row.name, stampThreshold: row.stampThreshold, earnRateBp: row.earnRateBp, minSpend: row.minSpend, discountRateBp: row.discountRateBp, discountCap: row.discountCap, discountFrequency: row.discountFrequency, expiryDays: row.expiryDays } });
+      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { earnScope: scope.earn, rewardScope: scope.reward, type: row.type, active: row.active, name: row.name, stampThreshold: row.stampThreshold, earnRateBp: row.earnRateBp, minSpend: row.minSpend, discountRateBp: row.discountRateBp, discountCap: row.discountCap, discountFrequency: row.discountFrequency, expiryDays: row.expiryDays, ...(cur ? changed(cur, row, AUDITED_RULES) : {}) } });
       return { ...this.programView(access, dto.businessId, row), products: await loyaltyProducts(tx, dto.businessId, row.type) };
     });
   }
@@ -350,7 +351,7 @@ export class LoyaltyService {
       }
       const next = { enabled: dto.enabled, resetMonths: dto.resetMonths !== undefined ? dto.resetMonths : (row?.resetMonths ?? null), tiers: items };
       await writeTiers(tx, { accountId: access.accountId, businessId: dto.businessId, membershipId: access.membershipId, name: await actorName(tx, access) }, branchId, next);
-      await audit(tx, access, { action: 'loyalty.tiers_saved', entityType: 'LOYALTY_PROGRAM', entityId: program?.id ?? dto.businessId, meta: { ...next, branchId } });
+      await audit(tx, access, { action: 'loyalty.tiers_saved', entityType: 'LOYALTY_PROGRAM', entityId: program?.id ?? dto.businessId, meta: { ...next, branchId, ...(row ? { ...changed({ enabled: row.enabled, resetMonths: row.resetMonths }, { enabled: next.enabled, resetMonths: next.resetMonths }), ...changeRows(tierChanges(row.tiers as unknown as Tier[], items)) } : {}) } });
       return this.tiersView(tx, access, dto.businessId, program);
     });
   }

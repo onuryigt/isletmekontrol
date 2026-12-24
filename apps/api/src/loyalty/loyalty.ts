@@ -17,6 +17,9 @@ export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
 export const FREQUENCIES: Frequency[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'UNLIMITED'];
 export const PROGRAM_TYPES: ProgramType[] = ['STAMP', 'POINTS', 'DISCOUNT'];
 
+/** İşlem kaydında eski ve yeni değeriyle yazılan program kuralları. */
+export const AUDITED_RULES = ['name', 'type', 'active', 'stampThreshold', 'stampReward', 'earnRateBp', 'minSpend', 'discountRateBp', 'discountCap', 'discountFrequency', 'expiryDays'] as const;
+
 export const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = {
   STAMP: 'Damga kartı',
   POINTS: 'Para puan',

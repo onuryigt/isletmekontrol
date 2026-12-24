@@ -46,6 +46,8 @@ Sunucu tarafı hazır; ekran yapılacak (İşlem geçmişi). Bugünkü alanlar d
 - **İndirim:** indirim türü, rol sınırları, genel kurallar, onay kuralları, promosyon.
 - **Rol:** izin izin kapsam (`field: "permission"`; `from: null` eklenen, `to: null` kaldırılan izin), kişinin rolü, durumu ve birimleri.
 - **Ödeme yöntemi:** yöntemin tanımı; alınmış ödemenin yöntemi değişince yeni `pos.payment_corrected` kaydı (`entityId` adisyon, `meta.number` adisyon no). Teslim edilmiş paketin ödemesi düzeltilince `pos.delivery_payment_fixed` (`field: "paymentMethod"`).
+- **Sadakat:** program ve şube programı kuralları (`earnRateBp`, `minSpend`, `discountFrequency`…), kademeler (`item` kademe adı; `tierThreshold`, `tierRateBp`, `minSpend`, `tierCap`).
+- **Stok:** şubeye özel kritik ve azami seviye (`critical`, `max`, `branchId` dolu); transfer fiyat kuralı (`markupBp`, maliyet yetkisi olmayana gelmez).
 - **Fatura:** başlık alanları ve kalemler. Eklenen kalemde `from`, çıkarılanda `to` boştur.
 
 İzin adı (`item`) ve işlem adı (`label`) işlem listesindeki gibi Türkçe gelebilir; ekran kendi sözlüğünden çevirir.

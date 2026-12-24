@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
@@ -14,6 +15,7 @@ import { LoyaltyBusinessQueryDto, SaveProgramDto } from '../loyalty/loyalty.dto'
 import { loyaltyProducts, saveScope } from '../loyalty/loyalty-scope';
 import { branchBalances, lockRules, unitLocked, walletTotals } from '../loyalty/loyalty-pool';
 import { UNIT_BRANCH } from '../loyalty/loyalty.service';
+import { AUDITED_RULES } from '../loyalty/loyalty';
 import { pauseTiers } from '../loyalty/loyalty-tiers';
 import { memberOfRef, REF_MEMBER_ID } from '../loyalty/sale-member';
 import { txDetails, type TxItem } from '../loyalty/tx-details';
@@ -179,7 +181,7 @@ export class PosLoyaltyController {
       if (dto.active && !methods.some((m) => m.kind === 'LOYALTY')) {
         await tx.posPaymentMethod.create({ data: { accountId, businessId, name: 'Sadakat ödemesi', kind: 'LOYALTY', sortOrder: methods.length } });
       }
-      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { earnScope: scope.earn, rewardScope: scope.reward, productMode, earn: ids.length, rewards: rewards.length, excluded, qrTopUp } });
+      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { earnScope: scope.earn, rewardScope: scope.reward, productMode, earn: ids.length, rewards: rewards.length, excluded, qrTopUp, ...(current ? changed(current, row, AUDITED_RULES) : {}) } });
       return { saved: true };
     });
   }

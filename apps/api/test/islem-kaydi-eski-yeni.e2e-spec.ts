@@ -128,4 +128,40 @@ describe('işlem kaydında eski ve yeni değer', () => {
     await api().patch(`/finance/invoices/${sale}`).send({ lines: [line('Süt', 2, 99_900), line('Peynir', 1, 5_000)] }).expect(200);
     expect(await last('ledger.invoice_updated', viewer)).toEqual(expect.arrayContaining([['Süt', 'unitPrice', 77_700, 99_900]]));
   });
+
+  it('sadakat kuralı ve kademesi, şubenin kritik seviyesi, transfer fiyat kuralı', async () => {
+    const { businessId, branchId } = k.A;
+    await api().put('/modules/LOYALTY').send({ enabled: true }).expect(200);
+    const sahil = (await api().post('/branches').send({ businessId, name: 'Sahil' }).expect(201)).body.id;
+    const program = (body: object) => api().put('/loyalty/program').send({ businessId, type: 'POINTS', active: true, name: 'Kart', earnRateBp: 500, ...body }).expect(200);
+    await program({});
+    await program({ earnRateBp: 700, minSpend: 5_000 });
+    expect(await last('loyalty.program_saved')).toEqual([[null, 'earnRateBp', 500, 700], [null, 'minSpend', 0, 5_000]]);
+    const tiers = (rateBp: number, resetMonths: number | null) => api().put('/loyalty/tiers').send({ businessId, enabled: true, resetMonths, items: [{ name: 'Gümüş', threshold: 0, rateBp }, { name: 'Altın', threshold: 100_000, rateBp: 1_000 }] }).expect(200);
+    await tiers(500, null);
+    await tiers(600, 12);
+    expect(await last('loyalty.tiers_saved')).toEqual(expect.arrayContaining([['Gümüş', 'tierRateBp', 500, 600], [null, 'resetMonths', null, 12]]));
+    expect(await last('loyalty.tiers_saved')).toHaveLength(2);
+
+    const own = (body: object) => api().put(`/loyalty/branch-programs/${sahil}`).send({ name: 'Kart', active: true, ...body }).expect(200);
+    await api().post(`/loyalty/branch-programs/${sahil}/split`).send({ confirm: { cards: 0, balance: 0 } }).expect(200);
+    await own({ earnRateBp: 900 });
+    const [branch] = await items('loyalty.branch_program_saved');
+    expect(branch.changes).toEqual([expect.objectContaining({ field: 'earnRateBp', label: 'Kazanım oranı', from: 700, to: 900 })]);
+
+    const [unit] = (await api().get('/stock/units').expect(200)).body.items;
+    const categoryId = (await api().post('/stock/categories').send({ businessId, name: 'Kuru' }).expect(201)).body.id;
+    const un = (await api().post('/stock/products').send({ businessId, categoryId, name: 'Un', unitId: unit.id }).expect(201)).body.id;
+    await api().put(`/stock/products/${un}/branch-levels`).send({ levels: [{ branchId, criticalLevel: 10 }] }).expect(200);
+    const [level] = await items('stock.branch_levels_set', viewer);
+    expect(level.changes).toEqual([expect.objectContaining({ field: 'critical', label: 'Kritik seviye', kind: 'number', branchId, branchName: expect.any(String), from: null, to: 10 })]);
+
+    const depots = (await api().get('/stock/warehouses').expect(200)).body.items;
+    const depot = (id: string) => depots.find((w: any) => w.branchId === id).id;
+    const rule = (markupBp: number) => api().put('/stock/transfer-price-rules').send({ sourceWarehouseId: depot(branchId), targetWarehouseIds: [depot(sahil)], markupBp }).expect(200);
+    await rule(1_000);
+    await rule(1_500);
+    expect(await last('stock.transfer_price_rule_saved')).toEqual([[null, 'markupBp', 1_000, 1_500]]);
+    expect(await last('stock.transfer_price_rule_saved', viewer)).toEqual([]);
+  });
 });

@@ -3,10 +3,12 @@ import { type LoyaltyBranchProgram, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch, type FinBranch } from '../finance/finance-common';
 import { tmsg } from '../i18n/msg';
 import { lockProgram, ownProgram } from './loyalty-pool';
+import { AUDITED_RULES } from './loyalty';
 import { tierRow, type Tier, writeTiers } from './loyalty-tiers';
 import type { ProgramRulesDto } from './loyalty.dto';
 import { LoyaltyService, NO_OWN_PROGRAM, requireLoyalty } from './loyalty.service';
@@ -143,7 +145,7 @@ export class BranchProgramService {
         where: { id: own.id },
         data: { ...rules, discountCap, expiryDays, name: dto.name.trim(), stampReward: stampReward?.trim() || own.stampReward, updatedById: access.membershipId, updatedByName: await actorName(tx, access) },
       });
-      await audit(tx, access, { action: 'loyalty.branch_program_saved', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, meta: { branchId, before: programView(own), after: programView(row) } });
+      await audit(tx, access, { action: 'loyalty.branch_program_saved', entityType: 'LOYALTY_BRANCH_PROGRAM', entityId: own.id, meta: { branchId, ...changed(own, row, AUDITED_RULES.filter((k) => k !== 'type')) } });
       return programView(row);
     });
   }

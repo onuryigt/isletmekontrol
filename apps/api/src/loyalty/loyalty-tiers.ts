@@ -10,6 +10,7 @@
 import type { LoyaltyProgram } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 
+import { type ChangeRow, rowsOf } from '../audit/changes';
 import type { Tx } from '../db/prisma.service';
 import type { ProgramType } from './loyalty';
 
@@ -22,6 +23,12 @@ export type TieredProgram<P extends LoyaltyProgram = LoyaltyProgram> = P & { ear
 
 /** Damga programında oran yoktur; kademe tablosu orada kullanılmaz. */
 export const tiersApply = (type: string) => type === 'POINTS' || type === 'DISCOUNT';
+
+/** İşlem kaydı: kademe kademe eski ve yeni değer; ad kademenin kimliğidir. */
+export function tierChanges(old: Tier[], next: Tier[]): ChangeRow[] {
+  const view = (x?: Tier) => ({ tierThreshold: x?.threshold ?? null, tierRateBp: x?.rateBp ?? null, minSpend: x?.minSpend ?? null, tierCap: x?.cap ?? null });
+  return [...new Set([...old, ...next].map((x) => x.name))].flatMap((item) => rowsOf({ item }, view(old.find((x) => x.name === item)), view(next.find((x) => x.name === item))));
+}
 
 type Pool = { businessId: string; programBranchId?: string | null; splitAt?: Date | null };
 

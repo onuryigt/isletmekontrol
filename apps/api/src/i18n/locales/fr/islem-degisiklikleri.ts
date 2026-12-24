@@ -103,6 +103,21 @@ const dict: Record<string, string> = {
   "Saat × rol katsayısı": "Heures × coefficient du rôle",
   "Elle yüzde": "Pourcentage manuel",
   "Havuz bahşişten gelir": "Cagnotte issue des pourboires",
+  "Transfer fiyat farkı": "Majoration du prix de transfert",
+  "Damga hedefi": "Tampons requis",
+  "Damga ödülü": "Récompense des tampons",
+  "Kazanım oranı": "Taux de gain",
+  "En az harcama": "Dépense minimale",
+  "İndirim sıklığı": "Fréquence de la remise",
+  "Bakiyenin geçerli olduğu gün": "Validité du solde en jours",
+  "Kademede sayılan ay": "Mois comptés pour le palier",
+  "Kademe başlangıcı": "Seuil du palier",
+  "Kademe oranı": "Taux du palier",
+  "Alışveriş başına üst sınır": "Maximum par achat",
+  "Damga kartı": "Carte à tampons",
+  "Günde bir": "Une fois par jour",
+  "Haftada bir": "Une fois par semaine",
+  "Ayda bir": "Une fois par mois",
 };
 
 export default dict;

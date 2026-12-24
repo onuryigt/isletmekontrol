@@ -142,6 +142,22 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   calories: [tmsg('Kalori'), 'number'],
   allergens: [tmsg('Alerjenler'), 'list'],
   saleUnit: [tmsg('Satış birimi'), 'code'],
+  // Stok
+  critical: [tmsg('Kritik seviye'), 'number'],
+  max: [tmsg('Azami seviye'), 'number'],
+  markupBp: [tmsg('Transfer fiyat farkı'), 'rateBp'],
+  // Sadakat
+  stampThreshold: [tmsg('Damga hedefi'), 'number'],
+  stampReward: [tmsg('Damga ödülü'), 'text'],
+  earnRateBp: [tmsg('Kazanım oranı'), 'rateBp'],
+  minSpend: [tmsg('En az harcama'), 'money'],
+  discountCap: [tmsg('En çok indirim tutarı'), 'money'],
+  discountFrequency: [tmsg('İndirim sıklığı'), 'code'],
+  expiryDays: [tmsg('Bakiyenin geçerli olduğu gün'), 'number'],
+  resetMonths: [tmsg('Kademede sayılan ay'), 'number'],
+  tierThreshold: [tmsg('Kademe başlangıcı'), 'money'],
+  tierRateBp: [tmsg('Kademe oranı'), 'rateBp'],
+  tierCap: [tmsg('Alışveriş başına üst sınır'), 'money'],
   // Ödeme yöntemi ve kasa
   method: [tmsg('Ödeme yöntemi'), 'text'],
   paymentMethod: [tmsg('Ödeme yöntemi'), 'code'],
@@ -194,7 +210,8 @@ const CODES: Record<string, Record<string, string>> = {
   scope: { ANY: tmsg('Hepsi'), LINE: tmsg('Ürün'), TICKET: tmsg('Adisyon') },
   status: { ACTIVE: tmsg('Aktif'), DISABLED: tmsg('Pasif'), DRAFT: tmsg('Taslak'), PENDING: tmsg('Onay bekliyor'), APPROVED: tmsg('Onaylandı'), REJECTED: tmsg('Reddedildi'), CANCELLED: tmsg('İptal edildi') },
   shareMethod: { EQUAL: tmsg('Eşit'), HOURS: tmsg('Çalışılan saate göre'), ROLE: tmsg('Rol katsayısına göre'), HOURS_ROLE: tmsg('Saat × rol katsayısı'), MANUAL: tmsg('Elle yüzde') },
-  type: { PERCENT: tmsg('Yüzde'), AMOUNT: tmsg('Tutar') },
+  type: { PERCENT: tmsg('Yüzde'), AMOUNT: tmsg('Tutar'), STAMP: tmsg('Damga kartı'), POINTS: tmsg('Para puan'), DISCOUNT: tmsg('Yüzde indirim') },
+  discountFrequency: { DAILY: tmsg('Günde bir'), WEEKLY: tmsg('Haftada bir'), MONTHLY: tmsg('Ayda bir'), UNLIMITED: tmsg('Sınırsız') },
   serviceChargeType: { NONE: tmsg('Yok'), PERCENT: tmsg('Yüzde'), FIXED: tmsg('Tutar'), PER_GUEST: tmsg('Kişi başı') },
   effectType: { PERCENT: tmsg('Yüzde'), AMOUNT: tmsg('Tutar'), FIXED_PRICE: tmsg('Sabit fiyat'), BUY_X_PAY_Y: tmsg('X al Y öde'), FREE_ITEM: tmsg('Ücretsiz ürün'), CONDITIONS: tmsg('Kampanya koşulları') },
   applyMode: { AUTO: tmsg('Otomatik'), MANUAL: tmsg('Elle'), COUPON: tmsg('Kupon') },
@@ -232,8 +249,15 @@ function* rawRows(meta: Row): Generator<ChangeRow> {
   const list = (v: unknown) => (Array.isArray(v) ? v.filter(isRow) : []);
   for (const r of [...list(meta.changeRows), ...list(meta.changes)]) {
     if (!('before' in r) && !('after' in r)) continue;
+    // Satır tek alanı değil, birkaç alanın eski ve yeni halini taşıyor (şube seviyesi).
+    if (typeof r.field !== 'string' && isRow(r.after)) {
+      for (const [field] of inOrder(r.after)) yield { item: (r.item ?? null) as string, branchId: r.branchId as string, field, before: isRow(r.before) ? r.before[field] : null, after: r.after[field] };
+      continue;
+    }
     yield { item: (r.item ?? r.option) as string, branchId: r.branchId as string, channel: r.channel as string, field: typeof r.field === 'string' ? r.field : 'price', before: r.before, after: r.after };
   }
+  // Dış programdan gelen seçenekler: { name, priceDelta: { before, after } }.
+  for (const o of list(meta.options)) for (const [field, v] of inOrder(o)) if (isRow(v) && ('before' in v || 'after' in v)) yield { item: o.name as string, field, before: v.before, after: v.after };
   if (isRow(meta.changes)) for (const [field, v] of inOrder(meta.changes)) if (isRow(v) && ('before' in v || 'after' in v)) yield { field, before: v.before, after: v.after };
   if (isRow(meta.changed)) for (const [field, v] of inOrder(meta.changed)) if (Array.isArray(v) && v.length === 2 && field !== 'recipeLines') yield { field, before: v[0], after: v[1] };
   const [a, b] = isRow(meta.after) ? [meta.before, meta.after] : [meta.old, meta.new];
