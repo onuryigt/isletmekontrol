@@ -1,5 +1,5 @@
 import { dec } from './stock';
-import { consume, consumeMenu, consumeOption, Consumption, countDiff, CostInfo, deductionDelta, profitOf, recipeCost, RecipeShape, saleContentHash, transferLineTotal, transferNo, unitCostOf } from './stock-calc';
+import { consume, consumeMenu, consumeOption, Consumption, countDiff, CostInfo, deductionDelta, grossQuantity, menuUnitCost, optionUnitCost, profitOf, recipeCost, RecipeShape, saleContentHash, transferLineTotal, transferNo, unitCostOf } from './stock-calc';
 
 const products: Record<string, CostInfo> = {
   kahve: { name: 'Kahve', unitCost: dec(0.5), recipe: null }, // 0,50 kuruş / g
@@ -64,6 +64,27 @@ describe('stok 2 hesapları', () => {
     const loop: RecipeShape = { id: 'l', yieldQuantity: dec(1), explodeOnSale: true, lines: [{ productId: 'loop', baseQuantity: dec(1), optionId: null }], groups: [] };
     const cyc: Record<string, CostInfo> = { loop: { name: 'Döngü', unitCost: dec(10), recipe: loop } };
     expect(Number(unitCostOf('loop', (id) => cyc[id]))).toBe(10);
+  });
+
+  it('fire: brüt = net ÷ (1 − fire); fire 0 iken miktar aynı kalır', () => {
+    const net = dec('0.333333');
+    expect(grossQuantity(net, 0)).toBe(net);
+    expect(Number(grossQuantity(dec(800), 20))).toBe(1000);
+    expect(Number(grossQuantity(dec(1), dec('95')))).toBe(20);
+    expect(grossQuantity(dec(1), 7.5).toString()).toBe('1.081081');
+  });
+
+  it('ek kalemler maliyete ve yarı mamulün birim maliyetine girer; seçeneğe ve tüketime girmez', () => {
+    const plain = recipeCost(latte, lookup);
+    const extra = { ...latte, extraCost: dec(250) };
+    expect(recipeCost(extra, lookup)).toMatchObject({ cost: plain.cost + 250, min: plain.min + 250, max: plain.max + 250, base: plain.base, extraCost: 250, optionCosts: plain.optionCosts });
+    expect(plain.extraCost).toBe(0);
+    const none = new Set<string>();
+    expect(Number(menuUnitCost(extra, lookup, none).cost)).toBe(Number(menuUnitCost(latte, lookup, none).cost) + 250);
+    expect(optionUnitCost(extra, 'yulaf', lookup)).toEqual(optionUnitCost(latte, 'yulaf', lookup));
+    const semi: RecipeShape = { id: 's', yieldQuantity: dec(2), explodeOnSale: true, lines: [{ productId: 'kahve', baseQuantity: dec(100), optionId: null }], groups: [], extraCost: dec(30) };
+    const all: Record<string, CostInfo> = { ...products, demleme: { name: 'Demleme', unitCost: null, recipe: semi } };
+    expect(Number(unitCostOf('demleme', (id) => all[id]))).toBe(40);
   });
 
   it('satış: ana reçete × adet, zorunlu grupta seçim yoksa varsayılan; ayrı satırdaki opsiyon kendi adediyle', () => {

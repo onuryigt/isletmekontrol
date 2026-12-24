@@ -1,6 +1,6 @@
 /**
- * Ürün kartında maliyet sekmesi (50. aşama): son alış fiyatı, 90 günlük
- * ortalama, reçetelerde kullanım ve maliyet geçmişi. Stok yönetimi yetkisi
+ * Ürün kartında maliyet sekmesi (50. aşama): son alış fiyatı, ağırlıklı ve
+ * 90 günlük ortalama, reçetelerde kullanım ve maliyet geçmişi. Stok yönetimi yetkisi
  * olan kişi elle maliyet girebilir; giriş ayrı bir kayıt olarak geçmişe
  * düşer ve reçete maliyetleri yeniden hesaplanır.
  */
@@ -72,6 +72,7 @@ export function ProductCostTab({ product }: { product: Product }) {
   const [adding, setAdding] = useState(false);
   const c = costs.data;
   const i = insights.data;
+  const average = i?.movingAverageCost ?? null;
   if (costs.isPending || insights.isPending) return <Loading />;
   return (
     <>
@@ -79,7 +80,14 @@ export function ProductCostTab({ product }: { product: Product }) {
       {i && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label={t('Son alış fiyatı')} value={i.lastCost === null ? '–' : `${fmtUnitCost(i.lastCost)} / ${i.unit}`} note={i.lastCostAt ? fmtDate(i.lastCostAt) : undefined} />
+            <StatTile label={t('Son alış fiyatı')} value={i.lastCost === null ? '–' : `${fmtUnitCost(i.lastCost)} / ${i.unit}`} note={[i.lastCostAt && fmtDate(i.lastCostAt), i.costMethod === 'LAST' && i.lastCost !== null && t('Kâr hesabında kullanılıyor')].filter(Boolean).join(' · ') || undefined} />
+          </Grid>
+          <Grid size={{ xs: 6, md: 3 }}>
+            <StatTile
+              label={t('Ağırlıklı ortalama')}
+              value={average === null ? '–' : `${fmtUnitCost(average)} / ${i.unit}`}
+              note={average === null ? t('Fiyatlı alış yok') : i.costMethod === 'AVERAGE' ? t('Kâr hesabında kullanılıyor') : undefined}
+            />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile label={t('90 günlük ortalama')} value={i.averageCost90 === null ? '–' : `${fmtUnitCost(i.averageCost90)} / ${i.unit}`} note={t('{miktar} {unit} alış', { miktar: fmtQty(i.purchaseQuantity90), unit: i.unit })} />
