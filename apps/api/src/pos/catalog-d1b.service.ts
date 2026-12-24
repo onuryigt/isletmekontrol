@@ -35,6 +35,10 @@ import { tmsg } from '../i18n/msg';
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
+/** Şube farklarını merkeze döndürme (`branch-reset.service`): aynı tabloda durur, kendi uçlarından geri alınır. */
+export const BRANCH_RESET = 'BRANCH_RESET';
+const PRICE_BATCH = { source: { not: BRANCH_RESET } };
+
 /** Toplu değişiklikte bir ürünün önceki ve yeni hâli. */
 export interface PriceBatchEntry {
   itemId: string;
@@ -431,20 +435,20 @@ export class PosCatalogD1bService {
     this.assertBusiness(access, businessId);
     return this.db.run(access, async (tx) => {
       await this.business(tx, businessId);
-      const b = await tx.posPriceBatch.findFirst({ where: { businessId }, orderBy: { createdAt: 'desc' } });
+      const b = await tx.posPriceBatch.findFirst({ where: { businessId, ...PRICE_BATCH }, orderBy: { createdAt: 'desc' } });
       return { batch: b && !b.undoneAt ? this.batchView(b) : null };
     });
   }
 
   undoBatch(access: Access, id: string, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const b = await tx.posPriceBatch.findUnique({ where: { id } });
+      const b = await tx.posPriceBatch.findFirst({ where: { id, ...PRICE_BATCH } });
       if (!b) throw new NotFoundException('Toplu değişiklik bulunamadı.');
       this.assertBusiness(access, b.businessId);
       await lockPriceBatches(tx, b.businessId);
       const claimed = await tx.posPriceBatch.updateMany({ where: { id, undoneAt: null }, data: { undoneAt: now } });
       if (!claimed.count) throw bad('POS_BATCH_UNDONE', tmsg('Bu toplu değişiklik zaten geri alındı.'));
-      const latest = await tx.posPriceBatch.findFirst({ where: { businessId: b.businessId }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      const latest = await tx.posPriceBatch.findFirst({ where: { businessId: b.businessId, ...PRICE_BATCH }, orderBy: { createdAt: 'desc' }, select: { id: true } });
       if (latest?.id !== b.id) throw bad('POS_BATCH_NOT_LATEST', tmsg('Yalnız en son toplu değişiklik geri alınır.'));
       // Zamanı gelmiş ileri tarihli fiyatlar önce uygulanır; geri alma onları da kapsar.
       await applyDuePrices(tx, access.accountId, b.businessId, now);

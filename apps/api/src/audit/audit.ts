@@ -660,6 +660,8 @@ export const AUDIT_ACTIONS = {
   'pos.menu_category_image_set': 'Kategori görseli yüklendi',
   'pos.menu_category_image_removed': 'Kategori görseli kaldırıldı',
   'pos.prices_bulk_undone': 'Toplu fiyat değişikliği geri alındı',
+  'pos.branch_prices_reset': 'Şube farkları merkeze döndürüldü',
+  'pos.branch_prices_reset_undone': 'Şube farklarını merkeze döndürme geri alındı',
   // menu2: kiosk görseli
   'pos.item_kiosk_image_set': 'Ürünün kiosk görseli yüklendi',
   'pos.item_kiosk_image_removed': 'Ürünün kiosk görseli kaldırıldı',
@@ -675,6 +677,7 @@ export const AUDIT_ACTIONS = {
   'pos.set_slot_resumed': 'Menü bölümü yeniden açıldı',
   'pos.option_group_paused': 'Seçim grubu geçici kapatıldı',
   'pos.option_group_resumed': 'Seçim grubu yeniden açıldı',
+  'pos.option_groups_reordered': 'Seçim gruplarının sırası değiştirildi',
   'pos.option_recipe_set': 'Seçeneğin malzemeleri yazıldı',
   'pos.option_recipe_applied_all': 'Malzeme seçim grubunun bütün seçeneklerine uygulandı',
   // POS-4: adisyon işlemleri ve onay
