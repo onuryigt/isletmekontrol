@@ -317,6 +317,8 @@ export const AUDIT_ACTIONS = {
   'purchase.order_updated': 'Satın alma siparişi düzeltildi',
   'purchase.order_approved': 'Satın alma siparişi onaylandı',
   'purchase.order_sent': 'Satın alma siparişi tedarikçiye gönderildi olarak işaretlendi',
+  'purchase.order_mailed': 'Satın alma siparişi tedarikçiye e-postayla gönderildi',
+  'purchase.order_mail_failed': 'Satın alma siparişinin e-postası gönderilemedi',
   'purchase.price_saved': 'Tedarikçi fiyatı eklendi ya da düzeltildi',
   'purchase.price_removed': 'Tedarikçi fiyatı kaldırıldı',
   'purchase.order_closed': 'Satın alma siparişi kapatıldı ya da iptal edildi',

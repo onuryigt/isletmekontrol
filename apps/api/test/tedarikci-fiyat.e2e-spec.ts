@@ -74,7 +74,7 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
   });
 
   it('fiyat listesi ya tümüyle yazılır ya hiç; aynı günden ikinci fiyat ve ters tarih reddedilir', async () => {
-    expect((await api().get('/purchasing/meta').expect(200)).body).toMatchObject({ acceptsSupplierPrices: true });
+    expect((await api().get('/purchasing/meta').expect(200)).body).toMatchObject({ acceptsSupplierPrices: true, orderMail: { enabled: false, code: 'MAIL_DISABLED' } });
     const bad = await addPrice(ucuz, [{ productId: un, unitId: kg, unitPrice: 2000 }, { productId: B.businessId, unitId: kg, unitPrice: 5 }]).expect(400);
     expect(bad.body.message).toContain('2. satır');
     expect((await api().get('/purchasing/prices').expect(200)).body.items).toEqual([]);

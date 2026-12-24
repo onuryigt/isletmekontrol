@@ -87,6 +87,19 @@ export class UpdateOrderDto {
   @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(300) @ValidateNested({ each: true }) @Type(() => OrderLineDto) lines?: OrderLineDto[];
 }
 
+/**
+ * Siparişi gönderme. Gövde boşsa ya da `via` MANUAL ise sipariş yalnız
+ * "gönderildi" diye işaretlenir (kişi kendisi göndermiştir). EMAIL ise PDF
+ * ekiyle tedarikçiye e-postalanır.
+ */
+export class SendOrderDto {
+  @IsOptional() @IsIn(['MANUAL', 'EMAIL']) via?: 'MANUAL' | 'EMAIL';
+  /** Boşsa tedarikçinin sipariş adresi. */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 200) to?: string | null;
+  /** Yeniden gönderim: siparişin son e-posta kaydının kimliği. */
+  @IsOptional() @IsUUID() resendOf?: string;
+}
+
 export class CloseOrderDto {
   @IsString() @Length(3, 300, { message: 'Gerekçe en az 3 karakter olmalı.' }) reason!: string;
 }

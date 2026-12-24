@@ -52,6 +52,7 @@ import {
   RequestStatus,
   statusAfterReceipt,
 } from './purchasing';
+import { mailStatus } from './order-mail';
 import { loadPriceBook, priceIn } from './supplier-prices';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
@@ -65,6 +66,8 @@ export const ORDER_INCLUDE = {
   lines: { orderBy: { sortOrder: 'asc' } },
   receipts: { include: { lines: true }, orderBy: { createdAt: 'asc' } },
   matches: { orderBy: { matchedAt: 'asc' } },
+  /** E-posta denemeleri, en yenisi üstte. */
+  mails: { orderBy: { createdAt: 'desc' }, take: 5 },
 } satisfies Prisma.PurchaseOrderInclude;
 export type OrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
@@ -705,11 +708,17 @@ export class PurchasingService {
         };
       }),
       requests: [...reqs.values()],
+      mails: o.mails.map((m) => {
+        const state = mailStatus(m);
+        return { id: m.id, to: m.toEmail, status: state, errorCode: state === 'UNKNOWN' ? 'NO_ANSWER' : m.errorCode, requestedByName: m.requestedByName, createdAt: m.createdAt.toISOString(), finishedAt: m.finishedAt?.toISOString() ?? null };
+      }),
       approvalNeedsSecondPerson: needsSecond,
       can: {
         edit: manage && status === 'DRAFT',
         approve: manage && status === 'DRAFT' && !(needsSecond && o.createdById === access.userId),
         send: manage && status === 'APPROVED',
+        /** E-postayla gönderilebilir (gönderim açık mı: `/purchasing/meta` içinde `orderMail`). */
+        email: manage && OPEN_ORDER.includes(status),
         receive: receive && RECEIVABLE.includes(status),
         close: manage && ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL'].includes(status),
         match: manage && ['APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED'].includes(status),

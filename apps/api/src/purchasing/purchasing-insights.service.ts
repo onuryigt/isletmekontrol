@@ -381,12 +381,17 @@ export class PurchasingInsightsService {
   // Sipariş belgesi ve tedarikçiye mesaj
   // ---------------------------------------------------------------------------
 
+  /** Siparişin gideceği adres: teslim takvimindeki sipariş adresi, yoksa cari kartındaki. */
+  async supplierEmail(tx: Tx, businessId: string, supplierId: string): Promise<string | null> {
+    const schedule = await tx.supplierDeliverySchedule.findUnique({ where: { businessId_supplierId: { businessId, supplierId } }, select: { email: true } });
+    return schedule?.email || (await tx.ledgerParty.findUnique({ where: { id: supplierId }, select: { email: true } }))?.email || null;
+  }
+
   private async document(tx: Tx, access: Access, id: string) {
     const view = await this.purchasing.orderDetailIn(tx, access, id);
     const business = await tx.business.findUnique({ where: { id: view.businessId }, select: { name: true, timezone: true } });
     const supplier = await tx.ledgerParty.findUnique({ where: { id: view.supplier.id }, select: { name: true, taxId: true, taxOffice: true, address: true, city: true, phone: true, email: true, contactName: true } });
-    const schedule = await tx.supplierDeliverySchedule.findUnique({ where: { businessId_supplierId: { businessId: view.businessId, supplierId: view.supplier.id } } });
-    return { view, business, supplier, schedule };
+    return { view, business, supplier };
   }
 
   async pdf(access: Access, id: string, lang: Lang = 'tr'): Promise<ExportFile> {
@@ -437,7 +442,7 @@ export class PurchasingInsightsService {
   /** Tedarikçiye gidecek e-posta metni; e-postayla gönderim de bu metni kullanır. */
   message(access: Access, id: string, uiLang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
-      const { view, business, supplier, schedule } = await this.document(tx, access, id);
+      const { view, business, supplier } = await this.document(tx, access, id);
       // Tedarikçiye giden metin işletmenin dilinde; ekrandaki açıklama isteğin dilinde.
       const lang = await accountLanguage(tx, access.accountId);
       const qty = (x: number) => x.toLocaleString('tr-TR', { maximumFractionDigits: 4 });
@@ -462,7 +467,7 @@ export class PurchasingInsightsService {
         t(lang, 'Teşekkürler.'),
       ].join('\n');
       return {
-        to: schedule?.email || supplier?.email || null,
+        to: await this.supplierEmail(tx, view.businessId, view.supplier.id),
         subject: t(lang, 'Sipariş {no} · {isletme}', { no: view.no, isletme: business?.name ?? '' }),
         body,
         sent: !!view.sentAt,

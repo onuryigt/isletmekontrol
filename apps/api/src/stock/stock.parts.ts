@@ -30,6 +30,7 @@ import { StockRecallDocsStorage } from './stock-recall-docs-storage';
 // Satın alma (ikinci tur): stok girişi servisini kullandığı için stokla birlikte kaydedilir.
 import { PurchasingInsightsService } from '../purchasing/purchasing-insights.service';
 import { PurchasingController } from '../purchasing/purchasing.controller';
+import { OrderMailService } from '../purchasing/order-mail.service';
 import { PurchasingService } from '../purchasing/purchasing.service';
 import { SupplierPricesService } from '../purchasing/supplier-prices.service';
 import { YearlyPurchasesService } from '../purchasing/yearly-purchases.service';
@@ -62,6 +63,7 @@ export const STOCK_PROVIDERS = [
   StockRecallDocsStorage,
   PurchasingService,
   PurchasingInsightsService,
+  OrderMailService,
   SupplierPricesService,
   YearlyPurchasesService,
 ];

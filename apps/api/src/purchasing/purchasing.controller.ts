@@ -21,11 +21,13 @@ import {
   RequestsToOrdersDto,
   ScheduleDto,
   ScopeQueryDto,
+  SendOrderDto,
   SettingsDto,
   SuggestionOrderDto,
   SuggestionQueryDto,
   UpdateOrderDto,
 } from './purchasing.dto';
+import { OrderMailService } from './order-mail.service';
 import { PurchasingService } from './purchasing.service';
 import { SupplierPricesService } from './supplier-prices.service';
 import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto, YearlyPurchasesQueryDto } from './supplier-prices.dto';
@@ -40,6 +42,7 @@ export class PurchasingController {
   constructor(
     private readonly purchasing: PurchasingService,
     private readonly insights: PurchasingInsightsService,
+    private readonly mails: OrderMailService,
     private readonly prices: SupplierPricesService,
     private readonly yearlyPurchases: YearlyPurchasesService,
     private readonly audit: AuditService,
@@ -55,7 +58,7 @@ export class PurchasingController {
 
   @Get('meta')
   async meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true };
+    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, orderMail: this.mails.availability(await requestLanguage()) };
   }
 
   @Put('settings')
@@ -138,8 +141,8 @@ export class PurchasingController {
   }
 
   @Post('orders/:id/send')
-  sendOrder(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.purchasing.markSent(access, id);
+  sendOrder(@CurrentAccess() access: Access, @Id() id: string, @Body() dto?: SendOrderDto) {
+    return dto?.via === 'EMAIL' ? this.mails.send(access, id, dto) : this.purchasing.markSent(access, id);
   }
 
   @Post('orders/:id/close')
