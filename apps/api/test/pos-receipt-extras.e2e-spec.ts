@@ -114,7 +114,7 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
     const cash = (await s.admin().get('/pos/payment-methods').query({ businessId: s.A.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
     const t = await s.ticket(s.M(), [corba, corba], { table: 'M5' });
     const jobs = async (kind: string) => (await printJobs(k.db, t.id)).filter((j) => j.kind === kind).map((j) => /Bahşiş önerisi/i.test(j.content));
-    const run = async (body: object) => s.cmd(s.M(), await s.relock(s.M(), t.id), body);
+    const run = async (body: Record<string, unknown>) => s.cmd(s.M(), await s.relock(s.M(), t.id), body);
     await run({ type: 'PRINT_BILL' });
     expect(await jobs('BILL')).toEqual([true]);
     await run({ type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 5_000 });
