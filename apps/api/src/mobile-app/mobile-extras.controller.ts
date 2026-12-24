@@ -28,7 +28,7 @@ export class MobileExtrasAppController {
   @Post('redemptions')
   @RateLimit({ name: 'musteri-uygulamasi-hediye', limit: 20, windowSec: 3600, by: ['ip'] })
   redeem(@Headers('x-member-session') session: string, @Body() dto: AppRedeemDto) {
-    return this.x.redeem(session, dto.productId);
+    return this.x.redeem(session, dto.productId, dto.clientRequestId);
   }
 
   @Post('redemptions/:id/cancel')

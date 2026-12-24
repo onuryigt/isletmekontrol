@@ -465,7 +465,10 @@ describe('gider ve kasa', () => {
       expect((await api(A).get('/finance/expenses').query({ ...range(D3), source: 'RECURRING' }).expect(200)).body.items).toEqual([]);
       await api(A).post(`/finance/recurring-costs/occurrences/${d3.id}/reset`).expect(409);
       await api(A).post(`/finance/recurring-costs/occurrences/${d3.id}/pay`).send({ amount: 1_600, paidDate: istDay(-1) }).expect(400);
-      await api(A).post(`/finance/recurring-costs/occurrences/${d3.id}/pay`).send({ amount: 1_600 }).expect(200);
+      // Aynı anda gelen iki "ödendi" isteğinden biri yazılır; ikinci gider oluşmaz.
+      const both = await Promise.all([1, 2, 3].map(() => api(A).post(`/finance/recurring-costs/occurrences/${d3.id}/pay`).send({ amount: 1_600 })));
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+      expect((await api(A).get('/finance/expenses').query({ ...range(D3), source: 'RECURRING' }).expect(200)).body.items).toHaveLength(1);
 
       const skipped = await api(bm).post(`/finance/recurring-costs/occurrences/${d2.id}/skip`).send({ note: 'Fırın kapalıydı' }).expect(200);
       expect(skipped.body).toMatchObject({ status: 'SKIPPED', note: 'Fırın kapalıydı', overdue: false });

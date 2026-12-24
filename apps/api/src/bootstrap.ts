@@ -9,7 +9,8 @@ import { PrismaService } from './db/prisma.service';
 import { requestMetaStorage } from './db/request-context';
 import { responseLanguageMiddleware } from './i18n/response-language';
 import { staffAppUrl } from './mail/mail';
-import { accessLogEnabled, accessLogMiddleware, pathWithoutQuery, resolveRequestId } from './observability/request-log';
+import { loggedPath } from './observability/adres-maskesi';
+import { accessLogEnabled, accessLogMiddleware, resolveRequestId } from './observability/request-log';
 
 /** Uygulama ve testler aynı ayarlarla ayağa kalkar. */
 export function configureApp(app: INestApplication) {
@@ -43,7 +44,7 @@ export function configureApp(app: INestApplication) {
         userAgent: typeof ua === 'string' ? ua : undefined,
         requestId,
         method: req.method,
-        path: pathWithoutQuery(req.originalUrl ?? req.url),
+        path: loggedPath(req.originalUrl ?? req.url),
       },
       next,
     );

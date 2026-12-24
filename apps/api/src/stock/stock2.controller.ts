@@ -37,6 +37,7 @@ import {
   SaleSyncQueryDto,
   TransferBodyDto,
   TransferQueryDto,
+  TransferLotOptionsDto,
   TransferTargetsQueryDto,
   UpdateRecipeDto,
   UsageQueryDto,
@@ -313,6 +314,11 @@ export class Stock2Controller {
   @Get('transfers/targets')
   transferTargets(@CurrentAccess() access: Access, @Query() q: TransferTargetsQueryDto) {
     return this.transfers.targets(access, q);
+  }
+
+  @Get('transfers/lot-options')
+  transferLotOptions(@CurrentAccess() access: Access, @Query() q: TransferLotOptionsDto) {
+    return this.transfers.lotOptions(access, q);
   }
 
   @Post('transfers')

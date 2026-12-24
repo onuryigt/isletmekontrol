@@ -27,6 +27,7 @@ import type { DepthQueryDto, NetworkReport } from './dto';
 import type { DayRange, SalesScope } from './sales-reports.service';
 import type { SalesThresholds } from './sales-report-settings';
 import { trMatch } from '../db/tr-search';
+import { TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -124,7 +125,6 @@ const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE}
 const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
 const SIGNED_QTY = sql`(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END)`;
 const SIGNED_ITEM = sql`(CASE WHEN s.type = 'RETURN' THEN -${ITEM_REVENUE} ELSE ${ITEM_REVENUE} END)`;
-const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)`;
 const STAFF_NAME = sql`COALESCE(i.staff_name, s.staff_name, 'Personel bilgisi yok')`;
 const STAFF_REF = sql`COALESCE(i.staff_ref, s.staff_ref)`;
 
@@ -284,8 +284,8 @@ async function unusualTreats(ctx: NetworkCtx): Promise<NetworkResult> {
   const { factor, minTreat } = treatLimits(ctx.q, ctx.thresholds);
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, s.branch_id::text AS br, ${STAFF_REF} AS ref, ${STAFF_NAME} AS staff,
-      COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat,
-      COALESCE(SUM(i.quantity) FILTER (WHERE i.treat), 0)::float8 AS treat_qty,
+      COALESCE(SUM(${TREATED_VALUE}) FILTER (WHERE ${TREATED}), 0)::float8 AS treat,
+      COALESCE(SUM(${TREATED_QTY}) FILTER (WHERE ${TREATED}), 0)::float8 AS treat_qty,
       COALESCE(SUM(${SIGNED_ITEM}) FILTER (WHERE NOT i.treat), 0)::float8 AS revenue
     ${FROM} JOIN sale_items i ON i.sale_id = s.id
     WHERE ${ids(ctx.scope)} AND ${days(range)} AND ${DONE}

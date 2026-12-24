@@ -94,16 +94,12 @@ it('gün başına Excel: ilk sayfa bütün günler, sonra yalnız satış olan g
 });
 
 it('kanal payları: salon, gel-al, self servis, pazaryeri ve komisyonsuz paket; yığılmış günlük grafik', async () => {
-  const r = await reports['channels'](ctx({ from: day, to: day }, (text) => {
-    if (text.includes('Kanal bilgisi yok')) return [{ label: 'yemeksepeti', market: true, receipts: 2, net: 4000, commission: 800 }];
-    if (text.includes('AS k,')) return [{ k: day, g: 'hall', net: 10000 }, { k: day, g: 'market', net: 4000 }];
-    return [
-      { g: 'hall', receipts: 5, guests: 9, net: 10000, commission: 0 },
-      { g: 'self', receipts: 2, guests: 0, net: 2000, commission: 0 },
-      { g: 'market', receipts: 2, guests: 0, net: 4000, commission: 800 },
-      { g: 'own', receipts: 1, guests: 0, net: 4000, commission: 0 },
-    ];
-  }));
+  const r = await reports['channels'](ctx({ from: day, to: day }, () => [
+    { k: day, g: 'hall', label: null, receipts: 5, guests: 9, net: 10000, commission: 0 },
+    { k: day, g: 'self', label: null, receipts: 2, guests: 0, net: 2000, commission: 0 },
+    { k: day, g: 'market', label: 'yemeksepeti', receipts: 2, guests: 0, net: 4000, commission: 800 },
+    { k: day, g: 'own', label: 'DELIVERY', receipts: 1, guests: 0, net: 4000, commission: 0 },
+  ]));
   expect(r.rows.map((x) => x.label)).toEqual(['Salon (masada)', 'Self servis (kiosk, QR)', 'Paket · pazaryeri', 'Paket · komisyonsuz']);
   expect(r.rows[2]).toMatchObject({ share: 20, commission: 800, after: 3200 });
   expect(r.cards?.find((c) => c.key === 'delivery')?.value).toBe(40);

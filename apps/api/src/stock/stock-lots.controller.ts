@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
 import { StockLotsService, UploadedDoc } from './stock-lots.service';
-import { CloseRecallDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto } from './stock-lots.dto';
+import { AddRecallLotsDto, CloseRecallDto, CreateRecallTaskDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto, UpdateRecallDto, UpdateRecallTaskDto } from './stock-lots.dto';
 import { RecallDocUploadInterceptor } from './stock-recall-docs-storage';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -60,6 +60,34 @@ export class StockLotsController {
   @Post('recalls/:id/close')
   close(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CloseRecallDto) {
     return this.lots.close(access, id, dto);
+  }
+
+  /** Bildirim günleri, tutanak numarası, fotoğraf isteği. */
+  @Patch('recalls/:id')
+  updateRecall(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateRecallDto) {
+    return this.lots.updateRecall(access, id, dto);
+  }
+
+  /** Geri çağrılan malzemeden üretilen partileri de kullanımdan çeker. */
+  @Post('recalls/:id/lots')
+  @HttpCode(200)
+  addLots(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: AddRecallLotsDto) {
+    return this.lots.addLots(access, id, dto);
+  }
+
+  @Post('recalls/:id/tasks')
+  addTask(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CreateRecallTaskDto) {
+    return this.lots.addTask(access, id, dto);
+  }
+
+  @Patch('recalls/:id/tasks/:taskId')
+  updateTask(@CurrentAccess() access: Access, @Id() id: string, @Id('taskId') taskId: string, @Body() dto: UpdateRecallTaskDto) {
+    return this.lots.updateTask(access, id, taskId, dto);
+  }
+
+  @Delete('recalls/:id/tasks/:taskId')
+  removeTask(@CurrentAccess() access: Access, @Id() id: string, @Id('taskId') taskId: string) {
+    return this.lots.removeTask(access, id, taskId);
   }
 
   /** Geri çağırma belgesi (`multipart/form-data`, alan adı `file`; PDF, JPEG, PNG, WebP; en çok 10 MB). */

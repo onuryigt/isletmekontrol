@@ -111,6 +111,7 @@ Kod: `pos/promo-admin.ts`, `pos/promo-ops.ts`, `pos/promo.controller.ts`, `pos/p
 - **Durum ve yönetim:** `ACTIVE`, `SCHEDULED`, `ENDED`, `INACTIVE`, `ARCHIVED`; `startsInMinutes`. Aktif/pasif ve arşiv tek alanlı `PATCH`. Arşivliler varsayılan gelmez (`includeArchived=true`).
 - **Ölçüm:** son 30 gün ve tüm zamanlar için adisyon, adet, indirim, ciro, ortalama adisyon (`stats`); kullanılan ve kalan hak (`usage`); bitince otomatik özet (`endSummary`); günlük ayrıntı.
 - **Simülatör:** örnek sepet; taslak promosyon ve kayıtlı promosyonlar birlikte, kalem kalem indirim ve nedenler. Veritabanına yazmaz. `excludePromotionIds` ile düzenlenen kayıt dışlanır.
+- **Notların dili:** motor notu Türkçe yazar ve adisyona öyle kaydedilir. Adisyon, terminalin kampanya listesi ve simülatör yanıtlarında istek dilinde döner (`promo-note-language.ts`). Motora yeni not eklenirse bu listeye ve altı dile de eklenir; eksikse birim testi kırılır. Kesintide cihazın kendi hesapladığı not Türkçedir.
 - **Öncelik:** `PUT order`; ilk sıradaki en yüksek öncelik.
 - **Satış ekranı:** elle seçilebilen kampanyaların listesi (uygun mu, değilse neden). Ürün eklenince onu kapsayan elle kampanyalar `campaignChoices` olarak döner (`tickets.service.ts:455-465`).
 
@@ -142,14 +143,14 @@ Kod: `pos/promo-rights.ts`. Ayrı sayaç yoktur; hak, kampanyanın uygulandığ�
 
 ### Tek kullanımlık kupon
 
-Kod: `pos/coupon-codes.service.ts`; tablolar `pos_coupon_batches`, `pos_coupon_codes`.
+Kod: `pos/coupon-codes.service.ts`; tablolar `pos_coupon_batches`, `pos_coupon_codes`, `pos_coupon_misses`.
 
 - **Tür:** kuponlu kampanyada `couponKind` = `SHARED` (tek ortak kod, varsayılan ve eski davranış) ya da `SINGLE` (toplu üretilen kodlar, `couponCode` boş). Girilen kod önce ortak kodlarda, sonra tek kullanımlıklarda aranır.
 - **Üretim:** partide 1–10.000 kod. 10 hane, güvenli rastgele, `0 O 1 I L U` yok. `requestId` aynıysa sunucu var olan partiyi döner. Girişte büyük-küçük harf, boşluk ve tire önemsizdir.
 - **Durum saklanmaz:** `USED` kodun adisyonu kullanım hakkını tutuyor ve kampanya uygulanmış; `RESERVED` ödenmemiş adisyonda ve 4 saat dolmamış; `CANCELLED` elle iptal; kalanı `AVAILABLE`. İptal, yeniden açma ve tam iade bu yüzden kodu kendiliğinden serbest bırakır. Kampanya koşulu tutmadan ödenen adisyon kodu yakmaz.
 - **Yarış:** kod girilirken satırı kilitlenir, iki kasadan biri geçer. Süresi dolan kodu başka adisyon alabilir; ilk adisyon ödemede kodunu yitirdiyse "Kullanım hakkı"ndaki 409 `POS_PROMO_CHANGED` akışı işler.
 - **Ücretsiz ürün:** `effectType: FREE_ITEM`, yalnız kuponla ve ürün ya da kategori seçilerek. Kapsamdaki en ucuz bir adet yüzde 100 indirimle verilir. Satışta indirimdir (ciroya girmez); kasa ve İkramlar raporunda "Ücretsiz ürün kuponu" olarak da görünür.
-- **Yanlış deneme:** kasa başına 10 dakikada 10 yanlış koddan sonra 429 `POS_COUPON_LOCKED`. Sayaç bellektedir; birden fazla sunucuda her biri ayrı sayar.
+- **Yanlış deneme:** kasa başına 10 dakikada 10 yanlış koddan sonra 429 `POS_COUPON_LOCKED`. Sayaç `pos_coupon_misses` tablosundadır (kasa, panelde kişi başına tek satır): bütün sunucular aynı sayacı görür, yeniden başlatma sıfırlamaz. Kod adisyon işleminden önce ayrı bir işlemde aranır (`couponAttempt`); komut geri alınsa da yanlış deneme sayılır.
 - **Kesinti:** kod kabul edilmez (409 `POS_COUPON_OFFLINE`); pencere nedenini yazar.
 
 ### Ekranlar

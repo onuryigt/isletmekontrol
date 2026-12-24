@@ -9,6 +9,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PosAccountingSettings, Prisma } from '@prisma/client';
 
+import { localClock } from '../../common/clock';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
@@ -29,7 +30,7 @@ type Candidate = { ticketId: string; seq: number };
 const RUN_LIMIT = 300;
 const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const sealContext = (accountId: string, branchId: string) => `${accountId}:accounting:${branchId}`;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = (s: BranchScope) => localClock(new Date(), s.timezone).day;
 
 /** Yerel günün başlangıcı (işletme saat dilimi). */
 export function dayStart(date: string, timeZone: string) {
@@ -109,12 +110,12 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
     return tx.posAccountingSettings.findUnique({ where: { accountId_branchId: { accountId: s.accountId, branchId: s.branchId } } });
   }
 
-  private settingsView(row: PosAccountingSettings | null) {
+  private settingsView(s: BranchScope, row: PosAccountingSettings | null) {
     return {
       provider: row?.provider ?? 'NONE',
       apiKeySaved: !!row?.apiKeySealed,
       autoHourly: row?.autoHourly ?? false,
-      transferFrom: row ? row.transferFrom.toISOString().slice(0, 10) : today(),
+      transferFrom: row ? row.transferFrom.toISOString().slice(0, 10) : today(s),
       lastTestAt: row?.lastTestAt ?? null,
       lastTestOk: row?.lastTestOk ?? null,
       lastTestMessage: row?.lastTestMessage ?? null,
@@ -133,7 +134,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, ticketId: true, ticketNumber: true, seq: true, kind: true, status: true, provider: true, amount: true, items: true, externalRef: true, error: true, attempts: true, sentAt: true, updatedAt: true },
     });
     const counts = await tx.posAccountingTransfer.groupBy({ by: ['status'], where: { accountId: s.accountId, branchId: s.branchId }, _count: { _all: true } });
-    const settings = this.settingsView(row);
+    const settings = this.settingsView(s, row);
     return {
       settings,
       methods,
@@ -168,7 +169,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Sağlayıcı ya da anahtar değişince otomatik aktarımı kapatıp bağlantıyı yeniden sınayın.');
     }
     const apiKeySealed = dto.apiKey ? sealConnectionSecret(sealContext(s.accountId, s.branchId), dto.apiKey) : dto.clearKey ? null : prior?.apiKeySealed ?? null;
-    const transferFrom = dto.transferFrom ? new Date(dto.transferFrom + 'T00:00:00Z') : prior?.transferFrom ?? new Date(today() + 'T00:00:00Z');
+    const transferFrom = dto.transferFrom ? new Date(dto.transferFrom + 'T00:00:00Z') : prior?.transferFrom ?? new Date(today(s) + 'T00:00:00Z');
     const data = {
       provider: dto.provider, apiKeySealed, autoHourly, transferFrom, updatedBy: access.userId,
       ...(resetTest ? { lastTestAt: null, lastTestOk: null, lastTestMessage: null } : {}),
@@ -184,7 +185,7 @@ export class PosAccountingService implements OnModuleInit, OnModuleDestroy {
     });
     // Anahtarın kendisi ya da ipucu kayda yazılmaz.
     if (keyChanged) await audit(tx, access, { action: 'pos.accounting_key_changed', entityType: 'Branch', entityId: s.branchId, meta: { cleared: !dto.apiKey } });
-    return this.settingsView(saved);
+    return this.settingsView(s, saved);
   }
 
   async saveMappings(tx: Tx, s: BranchScope, access: Access, dto: AccountingMappingsDto) {

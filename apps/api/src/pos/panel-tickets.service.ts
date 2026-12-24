@@ -135,6 +135,7 @@ interface Head {
 }
 
 export interface PaymentBody {
+  clientRequestId?: string | null;
   paymentMethodId: string;
   amount?: number;
   note?: string | null;
@@ -269,8 +270,7 @@ export class PosPanelTicketsService {
     });
   }
 
-  private run(ctx: StaffCtx, id: string, version: number, body: Omit<TicketCommandDto, 'clientOpId' | 'version'>) {
-    const clientOpId = randomUUID();
+  private run(ctx: StaffCtx, id: string, version: number, body: Omit<TicketCommandDto, 'clientOpId' | 'version'>, clientOpId: string = randomUUID()) {
     return this.tickets.command(ctx, id, { clientOpId, version, ...body } as TicketCommandDto).then((r) => ({ ...r, clientOpId }));
   }
 
@@ -333,7 +333,7 @@ export class PosPanelTicketsService {
     }
     const ctx = await this.ctxFor(tx, access, head);
     const [ticket, events, refunds, locked, methods] = await Promise.all([
-      this.tickets.get(ctx, id),
+      this.tickets.viewIn(tx, ctx, id),
       tx.posTicketEvent.findMany({ where: { ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] }),
       tx.posRefund.findMany({ where: { ticketId: id, OR: [{ saleId: { not: null } }, { kind: OPEN_RETURN }] }, orderBy: { seq: 'asc' } }),
       this.closingLocked(tx, head),
@@ -421,31 +421,51 @@ export class PosPanelTicketsService {
         },
         /** POS-6: fiş yazdırma. */
         printable: false,
+        /** Ödeme ekleme `clientRequestId` alır; yanıtı kaybolan istek aynı kimlikle yinelenebilir. */
+        acceptsRequestId: true,
       },
     };
   }
 
   // ---- yazma ----
 
-  /** Ödeme ekle (kaynak PANEL). Tutar verilmezse kalanın tamamı. */
+  /** Aynı kimlikle daha önce yazılmış panel ödemesi mi? Başka içerik, işlem ya da adisyon 409 REQUEST_ID_REUSED. */
+  private async paymentSeen(tx: Tx, accountId: string, id: string, body: PaymentBody): Promise<boolean> {
+    if (!body.clientRequestId) return false;
+    const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId, clientOpId: body.clientRequestId } }, select: { ticketId: true, type: true, payload: true } });
+    if (!seen) return false;
+    const p = (seen.payload ?? {}) as { paymentId?: string; paymentMethodId?: string; mode?: string; amount?: number };
+    const row = p.paymentId ? await tx.posTicketPayment.findUnique({ where: { id: p.paymentId }, select: { note: true } }) : null;
+    const sameAmount = body.amount === undefined ? p.mode === 'FULL' : p.mode === 'AMOUNT' && p.amount === body.amount;
+    if (seen.type !== 'PAY' || seen.ticketId !== id.toLowerCase() || p.paymentMethodId !== body.paymentMethodId.toLowerCase() || !sameAmount || (row?.note ?? null) !== (body.note || null)) {
+      throw conflict('REQUEST_ID_REUSED', tmsg('Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.'));
+    }
+    return true;
+  }
+
+  /**
+   * Ödeme ekle (kaynak PANEL). Tutar verilmezse kalanın tamamı. `clientRequestId` ile yinelenen istek
+   * ikinci ödeme yazmaz; güncel adisyonu `duplicate: true` ile alır (docs/pos-8.md "Panelden ödemenin tekrarı").
+   */
   async addPayment(access: Access, id: string, body: PaymentBody) {
-    const { t, ctx } = await this.prepare(access, id, 'POS_TAKE_PAYMENT', { money: true });
-    const before = await this.db.run({ accountId: access.accountId }, (tx) => tx.posTicketPayment.findMany({ where: { ticketId: id }, select: { id: true } }));
-    const known = new Set(before.map((p) => p.id));
+    this.assertModule(access);
+    const { t, ctx, seen } = await this.db.run({ accountId: access.accountId }, async (tx) => {
+      const t = await this.head(tx, id);
+      this.assertScope(access, 'POS_TAKE_PAYMENT', t);
+      const seen = await this.paymentSeen(tx, access.accountId, id, body);
+      if (!seen) await this.assertNotLocked(tx, t);
+      return { t, ctx: await this.ctxFor(tx, access, t), seen };
+    });
+    if (seen) return { ticket: await this.fresh(ctx, id), duplicate: true };
     const dto: Omit<TicketCommandDto, 'clientOpId' | 'version'> = { type: 'PAY', paymentMethodId: body.paymentMethodId } as TicketCommandDto;
     if (body.amount !== undefined) Object.assign(dto, { mode: 'AMOUNT', amount: body.amount });
     else Object.assign(dto, { mode: 'FULL' });
     if (body.note) Object.assign(dto, { note: body.note });
     try {
-      const res = await this.run(ctx, id, t.version, dto);
-      // Kaynak ve not: motor panel bağlamında yazmadıysa burada tamamlanır.
-      await this.db.run({ accountId: access.accountId }, async (tx) => {
-        const added = (await tx.posTicketPayment.findMany({ where: { ticketId: id }, select: { id: true, source: true, note: true } })).filter((p) => !known.has(p.id));
-        for (const p of added) {
-          if (p.source !== 'PANEL' || (body.note && !p.note)) await tx.posTicketPayment.update({ where: { id: p.id }, data: { source: 'PANEL', ...(body.note && !p.note ? { note: body.note } : {}) } });
-        }
-      });
-      return { ticket: await this.fresh(ctx, id) };
+      const res = await this.run(ctx, id, t.version, dto, body.clientRequestId ?? undefined);
+      // Aynı anda gelen iki istekten sonra işleneni: içerik burada da karşılaştırılır.
+      if (res.duplicate) await this.db.run({ accountId: access.accountId }, (tx) => this.paymentSeen(tx, access.accountId, id, body));
+      return { ticket: await this.fresh(ctx, id), ...(res.duplicate ? { duplicate: true } : {}) };
     } finally {
       await this.release(ctx, id);
     }

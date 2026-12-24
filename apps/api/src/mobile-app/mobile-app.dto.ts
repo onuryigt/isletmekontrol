@@ -18,6 +18,8 @@ export class AppGiftDto {
   @IsString() @Length(4, 20) toCode!: string;
   @IsInt() @Min(1) @Max(10_000_000) points!: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarı (bkz. mobile-repeat); boş değer gönderilmemiş sayılır. */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 export class AppSubscribeDto {
   @IsString() @Length(10, 1000) endpoint!: string;
@@ -33,6 +35,7 @@ export class AppOpenedDto {
 export class AppPayDto {
   @IsInt() @Min(100) @Max(5_000_000) amount!: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class BusinessQueryDto {
@@ -70,6 +73,7 @@ export class DeliveriesQueryDto extends BusinessQueryDto {
 export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
   @IsString() @Length(2, 200) reason!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 // k4-sadakat 6: kısmi iade (tutar ya da adisyon kalemi).
@@ -81,11 +85,13 @@ export class PartialRefundDto extends BusinessQueryDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PartialRefundLineDto) lines?: PartialRefundLineDto[];
   @IsString() @Length(2, 200) reason!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 // ---- ikinci tur ----
 export class AppRedeemDto {
   @IsUUID() productId!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 export class AppRateDto {
   @IsIn(['VISIT', 'ORDER']) kind!: 'VISIT' | 'ORDER';
@@ -159,4 +165,6 @@ export class PickupOrderDto extends RequestDto {
 
 export class PosGiftCodeDto {
   @IsString() @Length(6, 12) code!: string;
+  /** Verilirse aynı kodun aynı adisyonda yinelenen isteği ilk sonucu alır. */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
