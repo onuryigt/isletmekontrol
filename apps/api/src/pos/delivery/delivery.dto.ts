@@ -53,6 +53,8 @@ export class CustomerDto {
   @IsOptional() @IsString() @MaxLength(120) location?: string;
   /** Teslimat bölgesini belirler. Gönderilmezse ve adres metni değişmediyse kayıtlı değer kalır. */
   @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  /** Telefon başka adla kayıtlıysa: UPDATE adı değiştirir, KEEP kayıtlı adı ve tipi korur. Boşsa 409 CUSTOMER_NAME_DIFFERENT. */
+  @IsOptional() @IsIn(['UPDATE', 'KEEP']) onNameConflict?: 'UPDATE' | 'KEEP';
 }
 export class ZoneDto {
   @IsString() @Length(1, 60) name!: string;

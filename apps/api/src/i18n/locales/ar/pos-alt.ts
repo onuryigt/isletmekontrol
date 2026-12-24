@@ -707,6 +707,8 @@ const sozluk: Record<string, string> = {
   "Numara yalnız kioskta girilir.": "يُدخَل الرقم في الكشك فقط.",
   "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "اختر المنتجات المقترحة من منتجات هذه المنشأة المعروضة للبيع؛ لا يمكن اقتراح المنتج لنفسه.",
   "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "يجب أن يكون مقاس الملصق A4 أو العرض x الارتفاع (مثل 58x30)؛ العرض والارتفاع من {en_az} إلى {en_cok} مم.",
+  "Bu telefon \"{ad}\" adına kayıtlı. Kayıtlı adla kaydedin ya da adı müşterinin kartından düzeltin.": "رقم الهاتف هذا مسجل باسم \"{ad}\". احفظ بالاسم المسجل أو صحح الاسم من بطاقة العميل.",
+  "{n} telefon başka adla kayıtlı (ilki {satir}. satır, \"{ad}\"). Dosyadaki adları düzeltip yeniden yükleyin.": "{n} من أرقام الهواتف مسجلة باسم مختلف (الأول: الصف {satir}، \"{ad}\"). صحح الأسماء في الملف وحمّله مجددا.",
 };
 
 export default sozluk;
