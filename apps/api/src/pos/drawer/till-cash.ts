@@ -33,9 +33,10 @@ export async function onlySession(tx: Tx, s: PosDrawerSession) {
 /** Açık kasanın çekmecesinde şu anda olması gereken para; kuryede duran nakit çıkarılmıştır. */
 export async function cashInTill(tx: Tx, p: Period, session: PosDrawerSession) {
   const whole = await onlySession(tx, session);
-  const system = await systemTotals(tx, session, whole ? await dayMoney(tx, p) : await openSessionMoney(tx, p, session.id), whole ? 'day' : 'open');
+  const rows = whole ? await dayMoney(tx, p) : await openSessionMoney(tx, p, session.id);
+  const system = await systemTotals(tx, session, rows, whole ? 'day' : 'open');
   const outside = await courierOutside(tx, p);
-  return { cash: money(system.cash - outside), outside };
+  return { cash: money(system.cash - outside), outside, rows };
 }
 
 export interface TillCash { limit: number; cash: number; over: boolean; excess: number }

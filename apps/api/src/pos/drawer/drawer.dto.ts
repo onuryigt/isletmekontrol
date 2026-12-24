@@ -3,6 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsIn
 import { ApprovalPinDto } from '../pos.dto';
 import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
 import { POS_LANGUAGES, type PosLanguage } from '../settings';
+import { COUNT_KINDS, type CountKind } from './rules';
 
 export class Opening {
   /** Yanıtı kaybolan istek aynı kimlikle yinelenir; kasa ikinci kez açılmaz (docs/pos-8.md "Aynı isteğin tekrarı"). */
@@ -39,13 +40,26 @@ class Denomination {
   @IsInt() value!: number;
   @IsInt() @Min(0) @Max(1_000_000) count!: number;
 }
-/** Ara sayım: kasa kapanmaz, yalnız eldeki nakit sayılır. Aynı `clientRequestId` ikinci kayıt açmaz. */
+const OTHER_KINDS = COUNT_KINDS.filter(k => k !== 'CASH');
+/** Nakit dışındaki bir ödeme türünde sayılan toplam. İade satışı aşabilir, tutar eksi olabilir. */
+class CountLine {
+  @IsIn(OTHER_KINDS) kind!: CountKind;
+  @IsInt() @Min(-2_000_000_000) @Max(2_000_000_000) amount!: number;
+}
+/** Ara sayım: kasa kapanmaz, eldeki nakit ve istenirse öteki ödeme türleri sayılır. Aynı `clientRequestId` ikinci kayıt açmaz. */
 export class SpotCount {
   @IsUUID() clientRequestId!: string;
   /** Sayımı yapan ekranda açık görünen kasa oturumu. Kasa bu arada kapanıp açıldıysa sayım yazılmaz. */
   @IsUUID() sessionId!: string;
   @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) cash?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({ each: true }) @Type(() => Denomination) denominations?: Denomination[];
+  /** Nakit dışındaki türler. Gönderilmezse yalnız nakit sayılır (eski ekran). */
+  @IsOptional() @IsArray() @ArrayMaxSize(OTHER_KINDS.length) @ArrayUnique((c: CountLine | null) => c?.kind) @ValidateNested({ each: true }) @Type(() => CountLine) counts?: CountLine[];
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+/** Ara sayımın onayı ya da reddi. Ret gerekçe ister. */
+export class SpotCountDecision {
+  @IsIn(['APPROVED', 'REJECTED']) decision!: 'APPROVED' | 'REJECTED';
   @IsOptional() @IsString() @MaxLength(300) note?: string;
 }
 class Bank {
@@ -89,7 +103,11 @@ export class ReportFilter {
   @IsOptional() @IsUUID() memberId?: string;
   @IsOptional() @IsUUID() terminalId?: string;
   @IsOptional() @IsIn(['shift', 'branch']) scope?: string;
+  /** Yalnız bu salonun masalarındaki adisyonlar. Masasız satış ve cari tahsilat hiçbir salona girmez. */
+  @IsOptional() @IsUUID() areaId?: string;
   @IsOptional() @IsIn(['yes']) print?: string;
+  /** Yalnız `print` ile: fişin basılacağı yazıcı. Verilmezse şubenin varsayılanı. */
+  @IsOptional() @IsUUID() printerId?: string;
 }
 
 /** X raporunu yazdırma isteği. Aynı `clientRequestId` ikinci fiş bastırmaz. */
@@ -101,13 +119,13 @@ export class ReportPrint {
   @IsOptional() @IsISO8601() to?: string | null;
   @IsOptional() @IsUUID() memberId?: string | null;
   @IsOptional() @IsUUID() terminalId?: string | null;
+  /** `ReportFilter.areaId` ile aynı. */
+  @IsOptional() @IsUUID() areaId?: string | null;
+  /** Fişin basılacağı yazıcı; verilmezse terminalin adisyon yazıcısı. */
+  @IsOptional() @IsUUID() printerId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(200, { each: true }) categories?: string[] | null;
   @IsOptional() @IsBoolean() options?: boolean | null;
-  /** Yalnız bu salonun masalarındaki adisyonlar. Masasız satış ve cari tahsilat hiçbir salona girmez. */
-  @IsOptional() @IsUUID() areaId?: string;
   @IsOptional() @IsIn(POS_LANGUAGES) language?: PosLanguage | null;
-  /** Yalnız `print` ile: fişin basılacağı yazıcı. Verilmezse şubenin varsayılanı. */
-  @IsOptional() @IsUUID() printerId?: string;
 }
 
 export class DrawerRules {
@@ -119,10 +137,6 @@ export class DrawerRules {
   @IsOptional() @IsInt() @Min(1) @Max(48) maxOpenHours?: number | null;
 }
 export class Resolution {
-  /** `ReportFilter.areaId` ile aynı. */
-  @IsOptional() @IsUUID() areaId?: string | null;
-  /** Fişin basılacağı yazıcı; verilmezse terminalin adisyon yazıcısı. */
-  @IsOptional() @IsUUID() printerId?: string | null;
   @IsUUID() saleId!: string;
   @IsString() @MaxLength(300) note!: string;
 }
