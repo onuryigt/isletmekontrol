@@ -119,7 +119,7 @@ describe('rapor3: rapor dosyaları ve e-posta abonelikleri', () => {
 
     it('geçersiz süzgeç ve bilinmeyen rapor reddedilir', async () => {
       await api(A).post('/report-files').send({ slug: 'yok-boyle', format: 'csv' }).expect(404);
-      await api(A).post('/report-files').send({ slug: 'ledger', format: 'pdf' }).expect(400);
+      await api(A).post('/report-files').send({ slug: 'ledger', format: 'docx' }).expect(400);
       await api(A).post('/report-files').send({ slug: 'ledger', format: 'csv', params: { from: '21-12-2026' } }).expect(400);
       await api(A).post('/report-files').send({ slug: 'ledger', format: 'csv', params: { hacker: '1' } }).expect(400);
     });

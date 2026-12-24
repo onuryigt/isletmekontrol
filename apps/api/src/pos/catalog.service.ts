@@ -32,12 +32,12 @@ import { vatOf } from './money';
 import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
 import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
-import { assertBarcodesFree, cleanBarcodes, I18nError, i18nOf, imageUrlOf, normalizeI18n } from './catalog-extras';
+import { assertBarcodesFree, cleanBarcodes, I18N_LANGS, I18nError, i18nOf, imageUrlOf, lockedTexts, mergeI18n } from './catalog-extras';
 import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/suggestions';
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
 import { applyDuePrices } from './price-schedule';
-import { draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
+import { type CatalogActor, draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
 import { lockItems, PricedItem, saveBranchPrices } from './price-writer';
 import { applyChannel } from './delivery/channels';
 import { dailyLimits } from './daily-limits.service';
@@ -45,6 +45,8 @@ import { noteUsage, packageNote, rankNotes } from './note-presets';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
+import { BULK_MAX } from './catalog-bulk.dto';
+import { sellableTop, topSellers } from './top-sellers';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -66,10 +68,10 @@ export function marginBp(price: number, taxRateBp: number, cost: number | null):
 
 const badCategory = (message: string) => new BadRequestException({ statusCode: 400, code: 'POS_CATEGORY_INVALID', message });
 
-/** POS-1b: çok dilli ad girdisi; hatalı girdi 400. */
-function i18nInput(v: unknown) {
+/** POS-1b: çok dilli ad girdisi (düzenlemede kayıtlı adlarla birleşir); hatalı girdi 400. */
+function i18nInput(v: unknown, saved?: unknown) {
   try {
-    return normalizeI18n(v);
+    return mergeI18n(saved, v);
   } catch (e) {
     if (e instanceof I18nError) throw new BadRequestException(e.message);
     throw e;
@@ -78,9 +80,9 @@ function i18nInput(v: unknown) {
 const jsonOrNull = (v: object | null) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
 
 /** menu2: çok dilli açıklama (en çok 1000 karakter); hatalı girdi 400. */
-function descriptionI18nInput(v: unknown) {
+function descriptionI18nInput(v: unknown, saved?: unknown) {
   try {
-    return normalizeI18n(v, 1000);
+    return mergeI18n(saved, v, 1000);
   } catch (e) {
     if (e instanceof I18nError) throw new BadRequestException(e.message.replace(/^Ad /, 'Açıklama '));
     throw e;
@@ -194,6 +196,10 @@ export class PosCatalogService {
         canEditCatalog: access.coversBusiness(PERM, businessId),
         /** Varsa `suggestedItemIds` yazılabilir; ürün başına en çok bu kadar. */
         suggestionLimit: SUGGESTION_LIMIT,
+        /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
+        bulkMax: BULK_MAX,
+        /** Ad, açıklama ve soru metninin yazılabildiği diller (Türkçe asıl metindir). */
+        contentLanguages: I18N_LANGS,
         branches: branches.map((b) => ({ id: b.id, name: b.name, editable: editable.some((e) => e.id === b.id) })),
         productCategories, printers, taxGroups, portions,
         categories: categories.map((c) => ({
@@ -468,13 +474,14 @@ export class PosCatalogService {
         const p = await tx.posMenuCategory.findUnique({ where: { id: c.parentId }, select: { archivedAt: true } });
         if (p?.archivedAt) throw badCategory(tmsg('Üst kategorisi arşivde; önce üst kategoriyi geri alın.'));
       }
+      const texts = dto.nameI18n !== undefined ? await lockedTexts(tx, 'pos_menu_categories', id) : undefined;
       const row = await tx.posMenuCategory.update({
         where: { id },
         data: {
           printLabel: dto.printLabel,
           ...(dto.parentId !== undefined ? { parentId: dto.parentId } : {}),
           ...(dto.showOnPos !== undefined ? { showOnPos: dto.showOnPos } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, texts?.name)) } : {}),
           ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.color !== undefined ? { color: dto.color } : {}),
@@ -620,7 +627,6 @@ export class PosCatalogService {
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'LODGING') throw new BadRequestException('Menü ürünü konaklama olamaz.');
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'KG') throw new BadRequestException('Menü ürünü kilogramla satılamaz.');
       const allergens = dto.allergens !== undefined ? allergensInput(dto.allergens) : undefined;
-      const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n) : undefined;
       if (dto.barcodes !== undefined) await this.writeBarcodes(tx, access.accountId, item.businessId, id, extraCodes!);
       if (dto.productKey && dto.productKey !== item.productKey) {
         const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: item.businessId, productKey: dto.productKey } }, select: { id: true, name: true } });
@@ -634,6 +640,8 @@ export class PosCatalogService {
         await draftPrice(tx, access, { businessId: item.businessId, itemId: id, branchId: null, price: dto.price!, current: item.price });
         dto = { ...dto, price: undefined };
       }
+      const texts = dto.nameI18n !== undefined || dto.descriptionI18n !== undefined ? await lockedTexts(tx, 'pos_menu_items', id) : undefined;
+      const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n, texts?.description) : undefined;
       const row = await tx.posMenuItem.update({
         where: { id },
         data: {
@@ -654,7 +662,7 @@ export class PosCatalogService {
           ...(dto.splitOptionsPerUnit !== undefined ? { splitOptionsPerUnit: dto.splitOptionsPerUnit } : {}),
           ...(dto.printAsSingleLine !== undefined ? { printAsSingleLine: dto.printAsSingleLine } : {}),
           ...(dto.openPrice !== undefined ? { openPrice: dto.openPrice } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, texts?.name)) } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (item.archivedAt ?? new Date()) : null } : {}),
           ...(dto.courseNo !== undefined ? { courseNo: dto.courseNo } : {}),
           ...(dto.favorite !== undefined ? { favorite: dto.favorite } : {}),
@@ -698,7 +706,7 @@ export class PosCatalogService {
         await audit(tx, access, { action: 'pos.item_relinked', entityType: 'PosMenuItem', entityId: id, meta: { before: item.productKey, after: dto.productKey } });
       }
       const changes = changesOf(
-        { ...item, descriptionI18n: i18nOf(item.descriptionI18n), suggestedItemIds: suggested?.before },
+        { ...item, descriptionI18n: i18nOf(texts?.description), suggestedItemIds: suggested?.before },
         { ...dto, suggestedItemIds: suggested?.after, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
         ITEM_AUDIT_KEYS,
       );
@@ -849,6 +857,7 @@ export class PosCatalogService {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey), courseNo: c.courseNo ?? null })),
         items: sellable,
+        topSellingItemIds: sellableTop(await topSellers(tx, ctx), sellable),
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
         optionGroups: [...optionGroups.values()],
         // u-sadakat-qr 9: en çok kullanılanlar önde, kapsam ürün/kategori kimlikleriyle.
@@ -875,7 +884,7 @@ export class PosCatalogService {
  * (merkez fiyatına dönüş) hemen geçer. Değişiklikler sırayla hesaplanır, toplu
  * yazılır; `item.prices` en az o şubenin kaydını taşır.
  */
-export async function applyBranchPrices(tx: Tx, access: Access, businessId: string, list: { item: PricedItem; branchId: string; dto: BranchPriceDto }[], name: string) {
+export async function applyBranchPrices(tx: Tx, access: CatalogActor, businessId: string, list: { item: PricedItem; branchId: string; dto: BranchPriceDto }[], name: string) {
   const scope = { accountId: access.accountId, businessId };
   const versioning = list.some((c) => typeof c.dto.price === 'number') && (await priceVersioningOn(tx, businessId));
   const rows = new Map<string, { item: string; branch: string; price: number | null; available: boolean; name: string }>();
@@ -915,16 +924,17 @@ export async function applyBranchPrices(tx: Tx, access: Access, businessId: stri
         changedAt: new Date(at),
       });
     }
-    audits.push({ action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available } } });
+    audits.push({ action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available }, ...('keyPrefix' in access ? { via: 'API', keyPrefix: access.keyPrefix } : {}) } });
     return { branchId, price, available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
   });
   if (drafts.length) await draftPrices(tx, access, businessId, drafts);
   // Fiyatı da satış durumu da varsayılana dönen kayıt silinir; şubenin personel puanı aynı satırda durduğundan puanlı kayıt kalır.
   const plain = [...rows.values()].filter((r) => r.price === null && r.available);
   if (plain.length) {
+    // `CASE`: istatistiği henüz güncellenmemiş tabloda düz `staff_points IS NULL` tek satır sayılır ve liste her satır için baştan taranır (50.000 kayıtta dakikalar).
     await tx.$executeRaw`
       DELETE FROM pos_menu_item_prices p USING jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
-      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND p.staff_points IS NULL`;
+      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND CASE WHEN p.staff_points IS NULL THEN true ELSE false END`;
     await tx.$executeRaw`
       UPDATE pos_menu_item_prices p SET price = NULL, available = true, updated_by_name = ${name}, updated_at = ${new Date()}::timestamp
       FROM jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)

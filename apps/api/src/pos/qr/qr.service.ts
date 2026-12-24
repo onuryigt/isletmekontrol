@@ -131,7 +131,7 @@ export class QrService {
       const cats = await loadVisibilityCategories(tx, businessId);
       const hiddenCats = hiddenCategoryIds(cats, term ? 'KIOSK' : 'QR');
       const live = new Set(cats.filter((c) => !c.archivedAt).map((c) => c.id));
-      const { promos, usage } = await ticketPromotions(tx, businessId, []);
+      const { promos, usage } = await ticketPromotions(tx, { accountId: s.accountId, businessId, branchId: s.branchId }, []);
       const now = new Date();
       // qr2: görünüm (masa/bölüm bağlı ya da özel adresten gelen) ve ürün saatleri.
       let view: MenuView | null = null, viewClosed = false;

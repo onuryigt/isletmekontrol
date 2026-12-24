@@ -13,6 +13,7 @@
  */
 import { NotFoundException } from '@nestjs/common';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { effectivePrice } from './catalog.service';
 import { byItem } from './catalog-rows';
@@ -54,8 +55,8 @@ const allWritten = (count: number, expected: number) => {
  */
 export async function lockItems(tx: Tx, accountId: string, ids: string[]) {
   await tx.$executeRaw`
-    SELECT id FROM pos_menu_items WHERE id = ANY(${ids}::uuid[]) AND account_id = ${accountId}::uuid
-    ORDER BY id FOR NO KEY UPDATE`;
+    SELECT i.id FROM ${idList(ids)} JOIN pos_menu_items i ON i.id = w.id WHERE i.account_id = ${accountId}::uuid
+    ORDER BY i.id FOR NO KEY UPDATE OF i`;
 }
 
 /** Yazılacak ürünler, kilitli ve bütün şube fiyatlarıyla (`include` binlerce üründe sorguyu taşırır, bkz. catalog-rows). */

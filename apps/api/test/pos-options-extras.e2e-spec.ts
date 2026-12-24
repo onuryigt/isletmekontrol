@@ -169,4 +169,45 @@ describe('POS-2b seçenek ekleri', () => {
     await cmd(T(), t, { type: 'PAY', paymentMethodId: cash.id, tendered: t.total });
     expect(Math.round((before - (await level(cheddar))) * 1000) / 1000).toBe(0.08);
   });
+
+  it('aynı istekte bazı ürünlere eklenir, bazılarından kaldırılır; yanıt iki sayıyı ayrı verir', async () => {
+    const send = (body: object, status = 200) =>
+      api(A).post('/pos/option-groups/from-stock').send({ businessId: A.businessId, stockProductId: cheddar, quantity: 30, unitId: gram, optionName: 'Ekstra cheddar', priceDelta: 2_000, groupName: 'Ekstralar', ...body }).expect(status).then((r) => r.body);
+    const recipeOf = async (id: string) =>
+      (await db.query(`SELECT count(*)::int AS n FROM stock_recipe_lines l JOIN stock_recipe_options o ON o.id = l.option_id JOIN stock_recipes r ON r.id = l.recipe_id JOIN pos_menu_items i ON i.product_key = r.product_key AND i.business_id = r.business_id WHERE i.id = $1 AND l.product_id = $2`, [id, cheddar])).rows[0].n;
+    // Aynı ürün iki listede ya da yabancı ürün: hiçbiri değişmez.
+    await send({ itemIds: [ids.tost], removeItemIds: [ids.tost] }, 400);
+    await send({ itemIds: [ids.tost], removeItemIds: [ids.burger, randomUUID()] }, 400);
+    expect([await recipeOf(ids.tost), await recipeOf(ids.burger)]).toEqual([0, 1]);
+
+    const res = await send({ itemIds: [ids.tost, ids.kofte], removeItemIds: [ids.burger] });
+    expect(res).toMatchObject({ items: 2, linked: 1, added: 1, removed: 1 });
+    const g = (await groups()).find((x: any) => x.id === res.groupId);
+    // Tek seçenekli grupta seçenek kalkınca grup üründen çıkar; öbür ürünler etkilenmez.
+    expect(g.items.map((i: any) => i.name).sort()).toEqual(['Köfte', 'Tost']);
+    expect([await recipeOf(ids.tost), await recipeOf(ids.kofte), await recipeOf(ids.burger)]).toEqual([1, 1, 0]);
+
+    // Grupta başka seçenek varsa yalnız bu seçenek o üründe gizlenir; yeniden eklenince görünür.
+    await send({ optionName: 'Çift cheddar', itemIds: [ids.kofte] });
+    expect(await send({ itemIds: [], removeItemIds: [ids.kofte], priceDelta: 9_999 })).toMatchObject({ items: 0, linked: 0, added: 0, removed: 1, optionId: res.optionId });
+    const row = async () => (await db.query('SELECT hidden_option_ids AS h FROM pos_menu_item_option_groups WHERE item_id = $1 AND group_id = $2', [ids.kofte, res.groupId])).rows[0].h;
+    expect(await row()).toEqual([res.optionId]);
+    expect((await groups()).find((x: any) => x.id === res.groupId).options.find((o: any) => o.id === res.optionId).priceDelta).toBe(2_000);
+    expect(await send({ itemIds: [], removeItemIds: [ids.kofte] })).toMatchObject({ removed: 0 });
+    expect(await send({ itemIds: [ids.kofte] })).toMatchObject({ linked: 0, added: 1, removed: 0 });
+    expect(await row()).toEqual([]);
+    expect(await recipeOf(ids.kofte)).toBe(2);
+  });
+
+  it('5.000 ürüne tek istekte eklenir ve kaldırılır', async () => {
+    await db.query(
+      `INSERT INTO pos_menu_items (id, account_id, business_id, name, product_key, price, updated_at)
+       SELECT gen_random_uuid(), $1, $2, 'Çok ' || n, 'cok:' || n, 1000, now() FROM generate_series(1, 5000) n`,
+      [A.accountId, A.businessId],
+    );
+    const all = (await db.query("SELECT id FROM pos_menu_items WHERE business_id = $1 AND product_key LIKE 'cok:%'", [A.businessId])).rows.map((r) => r.id);
+    const send = (body: object) => api(A).post('/pos/option-groups/from-stock').send({ businessId: A.businessId, stockProductId: cheddar, quantity: 5, unitId: gram, optionName: 'Toplu peynir', priceDelta: 100, groupName: 'Toplu grup', ...body }).expect(200).then((r) => r.body);
+    expect(await send({ itemIds: all })).toMatchObject({ items: 5_000, linked: 5_000, recipesCreated: 5_000, added: 5_000, removed: 0 });
+    expect(await send({ itemIds: [], removeItemIds: all })).toMatchObject({ added: 0, removed: 5_000 });
+  });
 });

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 import { FormAnswerDto } from '../qr/feedback-forms.dto';
 
@@ -41,9 +41,34 @@ export class ActionDto {
   @IsOptional() @IsString() @Length(1, 200) reason?: string;
   @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
-export class CustomerDto {
+/** Müşterinin fatura bilgisi. Vergi numarasında `title`, T.C. kimlik numarasında `firstName` ve `lastName` gerekir. */
+export class CustomerTaxDto {
+  @IsString() @Length(10, 40) taxId!: string;
+  @IsOptional() @IsString() @MaxLength(140) title?: string;
+  @IsOptional() @IsString() @MaxLength(60) firstName?: string;
+  @IsOptional() @IsString() @MaxLength(60) lastName?: string;
+  @IsOptional() @IsString() @MaxLength(100) taxOffice?: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @IsString() @MaxLength(80) district?: string;
+  @IsOptional() @IsString() @MaxLength(400) address?: string;
+  @IsOptional() @IsEmail() @MaxLength(254) email?: string;
+}
+/** Gönderilmeyen alan değişmez, `null` boşaltır. */
+export class CardFields {
+  @IsOptional() @IsUUID() typeId?: string | null;
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => CustomerTaxDto) tax?: CustomerTaxDto | null;
+  @IsOptional() @IsUUID() partyId?: string | null;
+  @IsOptional() @IsUUID() memberId?: string | null;
+}
+export class UpdateCustomerDto extends CardFields {
+  @ValidateIf((_, v) => v !== undefined) @IsString() @Length(1, 80) @Matches(/\S/) name?: string;
+  @ValidateIf((_, v) => v !== undefined) @IsString() @Length(1, 35) @Matches(/\S/) kind?: string;
+  @ValidateIf((_, v) => v !== undefined) @IsString() @Length(10, 24) phone?: string;
+}
+export class CustomerDto extends CardFields {
   @IsString() @Length(1, 80) name!: string;
-  @IsString() @Length(1, 35) kind!: string;
+  /** Tanımlı tür seçildiyse (`typeId`) gerekmez. */
+  @ValidateIf((o: CustomerDto) => !o.typeId || o.kind !== undefined) @IsString() @Length(1, 35) kind!: string;
   @IsString() @Length(10, 24) phone!: string;
   @IsOptional() @IsUUID() addressId?: string;
   @IsOptional() @IsString() @Length(1, 300) address?: string;
@@ -53,6 +78,8 @@ export class CustomerDto {
   @IsOptional() @IsString() @MaxLength(120) location?: string;
   /** Teslimat bölgesini belirler. Gönderilmezse ve adres metni değişmediyse kayıtlı değer kalır. */
   @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  /** Telefon başka adla kayıtlıysa: UPDATE adı değiştirir, KEEP kayıtlı adı ve tipi korur. Boşsa 409 CUSTOMER_NAME_DIFFERENT. */
+  @IsOptional() @IsIn(['UPDATE', 'KEEP']) onNameConflict?: 'UPDATE' | 'KEEP';
 }
 export class ZoneDto {
   @IsString() @Length(1, 60) name!: string;

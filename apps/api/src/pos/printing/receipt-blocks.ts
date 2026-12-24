@@ -46,13 +46,15 @@ export function escposSize(px: number): 1 | 2 | 3 {
   return 1;
 }
 
-export type OptionType = 'boolean' | 'text' | 'url' | 'lines';
+export type OptionType = 'boolean' | 'text' | 'url' | 'lines' | 'select';
 export interface OptionSpec {
   key: string;
   label: string;
   type: OptionType;
   default: unknown;
   help?: string;
+  /** Yalnız `select`: geçerli değerler. */
+  choices?: { value: string; label: string }[];
 }
 
 /** Ortak seçeneklerden hangileri bu blokta görünür (Kardo'da bazı bloklarda hizalama/punto yok). */
@@ -82,6 +84,24 @@ const base = (over: Partial<Omit<ReceiptBlock, 'type' | 'options'>> = {}): Omit<
 
 const ALL: Common[] = ['align', 'bold', 'invert', 'font', 'size'];
 const lines = (label = 'Satırlar'): OptionSpec => ({ key: 'lines', label, type: 'lines', default: [], help: 'Her satıra bir öğe.' });
+
+const mergeSame = (help: string): OptionSpec => ({ key: 'mergeSame', label: 'Aynı ürünleri topla', type: 'boolean', default: false, help });
+
+/**
+ * Mutfak fişinin ikinci dili: menüdeki ek dillerden yazıcının harflerini
+ * basabildikleri (`paperText`). Rusça ve Arapça kod sayfasında yoktur, sunulmaz.
+ */
+const SECOND_LANGUAGES = [
+  { value: '', label: 'Kapalı' },
+  { value: 'en', label: 'İngilizce' },
+  { value: 'uz', label: 'Özbekçe' },
+  { value: 'pl', label: 'Lehçe' },
+  { value: 'ro', label: 'Romence' },
+  { value: 'sr', label: 'Sırpça' },
+  { value: 'nl', label: 'Hollandaca' },
+  { value: 'de', label: 'Almanca' },
+  { value: 'fr', label: 'Fransızca' },
+];
 
 const BILL_BLOCKS: BlockSpec[] = [
   { type: 'TICKET_BAND', label: 'Adisyon No Bandı', defaults: base({ enabled: false, bold: true, size: 44 }), common: ALL, options: [] },
@@ -116,9 +136,19 @@ const BILL_BLOCKS: BlockSpec[] = [
       { key: 'unitPrice', label: 'Birim fiyatı göster', type: 'boolean', default: true },
       { key: 'options', label: 'Seçenekleri göster', type: 'boolean', default: true },
       { key: 'notes', label: 'Notları göster', type: 'boolean', default: true },
+      mergeSame('Fiyatı, seçimi, notu, indirimi ve KDV oranı aynı olan satırlar tek satırda toplanır.'),
     ],
   },
-  { type: 'TOTALS', label: 'Toplamlar', defaults: base({ bold: true }), common: ['bold', 'font', 'size'], options: [] },
+  {
+    type: 'TOTALS',
+    label: 'Toplamlar',
+    defaults: base({ bold: true }),
+    common: ['bold', 'font', 'size'],
+    options: [
+      { key: 'perPerson', label: 'Kişi başı tutarı yaz', type: 'boolean', default: false, help: 'Kişi sayısı 2 ve üstü olan adisyonda basılır.' },
+      { key: 'tipSuggestions', label: 'Bahşiş önerisi yaz', type: 'boolean', default: false, help: 'Yalnız ödeme alınmadan verilen hesap fişinde basılır; paket siparişte ve kapanış fişinde çıkmaz. Oranlar satış ekranı ayarlarındaki bahşiş yüzdeleridir; toplama eklenmez.' },
+    ],
+  },
   { type: 'PAYMENTS', label: 'Ödemeler', defaults: base(), common: ['align', 'invert', 'font', 'size'], options: [] },
   { type: 'TAX_TABLE', label: 'KDV Tablosu', defaults: base(), common: ['invert', 'font', 'size'], options: [], help: '"Adisyonda KDV tablosu" ayarı kapalıysa basılmaz.' },
   { type: 'NOTE', label: 'Not', defaults: base(), common: ['font', 'size'], options: [] },
@@ -193,6 +223,8 @@ const kitchenItems = (): BlockSpec => ({
     { key: 'options', label: 'Seçenekleri göster', type: 'boolean', default: true },
     { key: 'notes', label: 'Notları göster', type: 'boolean', default: true },
     { key: 'productDivider', label: 'Ürün ayracı', type: 'boolean', default: true },
+    mergeSame('Aynı marşta seçimi ve notu aynı olan ürünler tek satırda toplanır.'),
+    { key: 'secondLanguage', label: 'Ürün adının ikinci dili', type: 'select', default: '', choices: SECOND_LANGUAGES, help: 'en, uz, pl, ro, sr, nl, de ya da fr; boşsa kapalı. Çevirisi olmayan ürün yalnız kendi adıyla basılır.' },
   ],
   help: 'Mutfak fişinde fiyat yok.',
 });
@@ -328,6 +360,12 @@ function normalizeOptions(spec: BlockSpec, raw: unknown): Record<string, unknown
         out[o.key] = t;
         break;
       }
+      case 'select': {
+        const t = typeof v === 'string' ? v.trim().toLowerCase() : null;
+        if (t === null || !o.choices?.some((c) => c.value === t)) bad(tmsg('{blok}: "{alan}" geçersiz.', { blok: spec.label, alan: o.label }));
+        out[o.key] = t;
+        break;
+      }
       case 'lines': {
         const arr = typeof v === 'string' ? v.split('\n') : v;
         if (!Array.isArray(arr) || !arr.every((x) => typeof x === 'string')) bad(tmsg('{blok}: "{alan}" satır listesi olmalı.', { blok: spec.label, alan: o.label }));
@@ -436,8 +474,8 @@ export function sampleKitchen(kind: KitchenReceiptData['kind'] = 'ORDER'): Kitch
     ticketNote: 'Doğum günü masası',
     reason: kind === 'VOID' || kind === 'WASTE' ? 'Müşteri vazgeçti' : null,
     items: [
-      { name: 'Izgara köfte (çift porsiyon, pilav ve közlenmiş biber ile)', quantity: 1, detail: [{ kind: 'PORTION', name: '1,5 porsiyon' }, { kind: 'OPTION', name: 'Acılı', group: 'Acı' }], note: 'Soğansız' },
-      { name: 'Mercimek çorbası', quantity: 2, detail: [], note: 'ALERJEN: gluten yok' },
+      { name: 'Izgara köfte (çift porsiyon, pilav ve közlenmiş biber ile)', quantity: 1, detail: [{ kind: 'PORTION', name: '1,5 porsiyon' }, { kind: 'OPTION', name: 'Acılı', group: 'Acı' }], note: 'Soğansız', names: { en: 'Grilled meatballs', uz: 'Gril kofta', pl: 'Grillowane kotleciki', ro: 'Chiftele la grătar', sr: 'Ćufte na žaru', nl: 'Gegrilde gehaktballen' } },
+      { name: 'Mercimek çorbası', quantity: 2, detail: [], note: 'ALERJEN: gluten yok', names: { en: 'Lentil soup', uz: 'Yasmiq sho‘rva', pl: 'Zupa z soczewicy', ro: 'Supă de linte', sr: 'Čorba od sočiva', nl: 'Linzensoep' } },
       { name: 'Öğle menüsü', quantity: 1, detail: [{ kind: 'COMPONENT', name: 'Tavuk şiş', group: 'Ana yemek' }, { kind: 'COMPONENT', name: 'Ayran', group: 'İçecek' }] },
     ],
   };

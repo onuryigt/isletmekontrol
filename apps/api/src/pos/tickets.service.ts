@@ -462,7 +462,7 @@ export class PosTicketsService {
   }
 
   /** POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer. */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     let id = tableTicketId;
     if (!id) {
@@ -471,7 +471,7 @@ export class PosTicketsService {
       await guardPosOpening(tx,ctx);
       const created = await tx.posTicket.create({ data: {
         accountId, branchId, businessId, terminalId, number: (max._max.number ?? 0) + 1,
-        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, callNumber: opts.callNumber ?? null,
+        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null,
         ...autoServiceCharge(await opsPolicy(tx, businessId), orderType),
       } });
       id = created.id;
@@ -507,7 +507,7 @@ export class PosTicketsService {
     }
     const { version } = await this.commit(tx, ctx, t, {
       lastOrderAt: now, billRequestedAt: null, payingAt: null, ...(!t.lines.length ? { channel } : {}),
-    }, { type: tableTicketId ? 'QR_ORDER' : 'DELIVERY_ORDER', clientOpId: null, payload: { lines, channel } });
+    }, { type: tableTicketId ? 'QR_ORDER' : 'DELIVERY_ORDER', clientOpId: null, payload: { lines, channel }, customerId: opts.customerId });
     onCommit(() => {
       this.events.publish(branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version });
       if (effects.menu) this.events.publish(branchId, { type: 'menu' });
@@ -1740,7 +1740,7 @@ export class PosTicketsService {
     // POS-5: ilk ödemeden sonra da donar (ödenen tutar promosyon değişimiyle tutarsızlaşmasın).
     const paidRows = await tx.posTicketPayment.findMany({ where: { ticketId: t.id }, orderBy: { createdAt: 'asc' } });
     const paidSums = paymentSums(paidRows);
-    if (pick('status') === 'OPEN' && !livePayments({ payments: paidRows }).length) await this.evaluatePromotions(tx, ctx, t, ev.at ?? null, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef'), selectedPromoIds: pick('selectedPromoIds') });
+    if (pick('status') === 'OPEN' && !livePayments({ payments: paidRows }).length) await this.evaluatePromotions(tx, ctx, t, ev.at ?? null, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef'), customerId: ev.customerId, selectedPromoIds: pick('selectedPromoIds') });
     // Hakkı biten kampanya, ödemesi duran (yeniden açılmış) adisyonda da düşer; öteki indirimler donuk kalır.
     else if (promoLost) await this.evaluatePromotions(tx, ctx, t, t.promoAt, ticketData, t, true);
     // Ödeme alan ya da kapanan adisyon kampanya hakkını burada kesin alır.
@@ -1850,13 +1850,13 @@ export class PosTicketsService {
    * geriye gitmez: geç gelen eski komut, sonra yapılmış işin sonucunu bozmaz.
    * `keepApplied`: yalnız uygulanmış kampanyalar yeniden bakılır (kapatılmış olsalar da).
    */
-  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, t: { id: string; promoAt: Date | null; channel: string | null; promoNotes: unknown }, opAt: Date | null, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; selectedPromoIds: string[] }, keepApplied = false) {
+  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, t: { id: string; promoAt: Date | null; channel: string | null; promoNotes: unknown }, opAt: Date | null, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; customerId?: string; selectedPromoIds: string[] }, keepApplied = false) {
     const at = new Date(Math.max((opAt ?? new Date()).getTime(), t.promoAt?.getTime() ?? 0));
     ticketData.promoAt = at;
     // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar. Paket siparişi hakkı ödemede değil burada alır.
     const kept = keepApplied ? ((t.promoNotes ?? []) as unknown as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId) : null;
-    const found = await ticketPromotions(tx, ctx.businessId, kept ?? info.selectedPromoIds, { customerRef: info.customerRef, ticketId: t.id, lock: holdsPromoRight({ status: 'OPEN', channel: t.channel, reopenedAt: null }, []) });
-    const { usage, customerUsage, lostCoupons } = found;
+    const found = await ticketPromotions(tx, ctx, kept ?? info.selectedPromoIds, { customerRef: info.customerRef, customerId: info.customerId, ticketId: t.id, lock: holdsPromoRight({ status: 'OPEN', channel: t.channel, reopenedAt: null }, []) });
+    const { usage, customerUsage, customerTypeId, lostCoupons } = found;
     const promos = kept ? found.promos.filter((p) => kept.includes(p.id)).map((p) => ({ ...p, active: true })) : found.promos;
     const { tops, promoLines } = await ticketPromoLines(tx, t.id);
     const dirty = tops.filter((l) => l.promoDiscount || l.promoId);
@@ -1871,6 +1871,7 @@ export class PosTicketsService {
       orderType: info.orderType,
       branchId: ctx.branchId,
       hasCustomer: !!info.customerRef,
+      customerTypeId,
       selectedIds: info.selectedPromoIds,
       usage,
       customerUsage,

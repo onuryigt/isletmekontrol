@@ -73,7 +73,7 @@ export async function resolveWeighedBarcode(tx: Tx, businessId: string, branchId
   const item = await tx.posMenuItem.findFirst({
     where: { businessId, archivedAt: null, saleUnit: 'KG', OR: [{ code: { in: codes } }, { barcode: w.head }, { barcode: { startsWith: w.head } }] },
     include: { prices: { where: { branchId } } },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], // sıra terazi dosyasıyla aynı: `scaleOwners`
   });
   if (!item) return null;
   const quantity = weighedQuantity(w, effectivePrice(item, item.prices[0]).price);

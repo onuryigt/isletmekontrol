@@ -34,7 +34,7 @@ import { SalesDepthService } from '../sales/sales-depth.service';
 import { SalesReportsService } from '../sales/sales-reports.service';
 import { stockDigest } from '../stock/stock-digest';
 import { businessModelOf } from '../accounts/business-model';
-import type { DepthQueryDto } from '../sales/dto';
+import { type DepthQueryDto, REPORT_FORMATS, type ReportFormat } from '../sales/dto';
 import { buildNetwork, treatLimits } from '../sales/network-reports';
 import { loadThresholds } from '../sales/sales-report-settings';
 import { comparable, type CurrencyInfo, moneyUnit, settingDiffers, storedCurrencies } from '../sales/currency';
@@ -48,6 +48,7 @@ import { mobileDigest } from './mobile-digest';
 import { reportFilters, reportQuery } from './scheduled-report';
 import { workHoursAlerts, workHoursLimitText } from './work-hours-alert';
 import {
+  addDays,
   attachmentName,
   chartAttachmentName,
   dayStr,
@@ -111,7 +112,7 @@ interface Scope {
 interface SavedReport {
   slug: string;
   title: string;
-  format: 'csv' | 'xlsx';
+  format: ReportFormat;
   params: Record<string, string>;
 }
 
@@ -202,6 +203,7 @@ export class ReportSubscriptionsService {
       maxRecipients: MAX_RECIPIENTS,
       frequencies: FREQUENCIES,
       reports: reports.map((r) => ({ slug: r.slug, title: r.title, group: r.group, description: r.description, filters: r.filters.filter((f) => !PERIOD_FILTERS.has(f)) })),
+      reportFormats: REPORT_FORMATS,
       deliveryFiles: true,
       fileTtlDays: DELIVERY_FILE_TTL_DAYS,
       mailEnabled: this.mailEnabled(),
@@ -403,7 +405,11 @@ export class ReportSubscriptionsService {
   private async normalizeReport(access: Access, report: SaveReportSubscriptionDto['report'], scope: Scope): Promise<Pick<Normalized, 'reportSlug' | 'reportFormat' | 'reportParams'>> {
     if (!report) return { reportSlug: null, reportFormat: null, reportParams: {} };
     if (!(await this.reports(access)).some((r) => r.slug === report.slug)) throw new NotFoundException('Rapor bulunamadı.');
-    return { reportSlug: report.slug, reportFormat: report.format ?? 'xlsx', reportParams: await reportFilters(report.params ?? {}, scope) };
+    const params = await reportFilters(report.params ?? {}, scope);
+    // Bölge ve sütun seçimi dünün verisiyle sınanır.
+    const yesterday = addDays(new Date().toISOString().slice(0, 10), -1);
+    await this.depth.checkFilters(access, report.slug, reportQuery(report.slug, params, scope, { from: yesterday, to: yesterday }, yesterday));
+    return { reportSlug: report.slug, reportFormat: report.format ?? 'xlsx', reportParams: params };
   }
 
   /** Üyenin o anki yetkisi; hesapta etkin değilse null. */
@@ -697,7 +703,7 @@ export class ReportSubscriptionsService {
 
   private reportOf(s: Pick<ReportSubscription, 'reportSlug' | 'reportFormat' | 'reportParams'>): SavedReport | null {
     if (!s.reportSlug) return null;
-    return { slug: s.reportSlug, title: this.depth.titleOf(s.reportSlug), format: s.reportFormat === 'csv' ? 'csv' : 'xlsx', params: s.reportParams as Record<string, string> };
+    return { slug: s.reportSlug, title: this.depth.titleOf(s.reportSlug), format: (s.reportFormat ?? 'xlsx') as ReportFormat, params: s.reportParams as Record<string, string> };
   }
 
   /** Süzgeçli raporun dosyası; kişi raporu göremiyorsa null, hazırlanamıyorsa nedeni. */

@@ -2,7 +2,9 @@
  * POS-6: ürün/raf etiketi PDF'i (saf mantık + pdfkit çizimi).
  *
  * - A4: 3 sütun × 8 satır (70 × 37,1 mm; kenar boşluğu yok, hazır etiket
- *   kâğıdı). 60×40 mm: sayfa başına bir etiket (etiket yazıcısı).
+ *   kâğıdı). En × boy (60×40 mm gibi): sayfa başına bir etiket (etiket
+ *   yazıcısı); yazı etikete sığacak kadar küçülür ya da büyür, istenirse
+ *   etiketin boyuna döner.
  * - Alanlar: ürün adı, fiyat, birim fiyat (tartılı üründe ₺/kg; Fiyat Etiketi
  *   Yönetmeliği), barkod (geçerli 13 haneli numara EAN-13, değilse Code 128)
  *   ve okunur barkod numarası.
@@ -12,10 +14,11 @@
 
 
 import { hasArabic, PrintablePdf } from '../../pdf/pdf';
+import { labelMm, type LabelOrientation, type LabelSize } from './print-settings';
 import { tl } from './receipt-render';
 
-export const LABEL_SIZES = ['A4', '60x40'] as const;
-export type LabelSize = (typeof LABEL_SIZES)[number];
+export type { LabelOrientation, LabelSize } from './print-settings';
+
 
 const MM = 72 / 25.4;
 export const A4 = { width: 595.28, height: 841.89 };
@@ -33,8 +36,9 @@ export interface Slot {
 /** Etiketlerin sayfa ve konumları (pt). A4'te soldan sağa, yukarıdan aşağı. */
 export function labelSlots(size: LabelSize, count: number): Slot[] {
   const out: Slot[] = [];
-  if (size === '60x40') {
-    for (let i = 0; i < count; i++) out.push({ page: i, x: 0, y: 0, w: LABEL_60x40.width, h: LABEL_60x40.height });
+  const mm = labelMm(size);
+  if (mm) {
+    for (let i = 0; i < count; i++) out.push({ page: i, x: 0, y: 0, w: mm.width * MM, h: mm.height * MM });
     return out;
   }
   const w = A4.width / A4_GRID.cols;
@@ -47,7 +51,7 @@ export function labelSlots(size: LabelSize, count: number): Slot[] {
   return out;
 }
 
-export const pageCount = (size: LabelSize, count: number) => (count <= 0 ? 0 : size === '60x40' ? count : Math.ceil(count / (A4_GRID.cols * A4_GRID.rows)));
+export const pageCount = (size: LabelSize, count: number) => (count <= 0 ? 0 : labelMm(size) ? count : Math.ceil(count / (A4_GRID.cols * A4_GRID.rows)));
 
 // ---------------------------------------------------------------------------
 // Barkod
@@ -154,9 +158,23 @@ export interface LabelFields {
 
 export const DEFAULT_LABEL_FIELDS: LabelFields = { name: true, price: true, unitPrice: true, barcode: true };
 
+/**
+ * Tek etiketin satır yükseklikleri (pt). Temel ölçü 60×40'tır; başka ölçüde
+ * hepsi, ada ve seçilen alanlara yer kalacak aynı katsayıyla çarpılır.
+ */
+export function labelLayout(w: number, h: number, f: LabelFields) {
+  const base = { pad: 6, name: f.name ? 24 : 0, price: f.price ? 22 : 0, unitPrice: f.unitPrice ? 10 : 0, minBar: f.barcode ? 10 : 0, barText: 9 };
+  const need = base.pad * 2 + base.name + base.price + base.unitPrice + base.minBar + base.barText;
+  const scale = Math.min(w / LABEL_60x40.width, h / need);
+  const k = (n: number) => n * scale;
+  return { scale, pad: k(base.pad), name: k(base.name), price: k(base.price), unitPrice: k(base.unitPrice), minBar: k(base.minBar), barText: k(base.barText) };
+}
+
 /** Etiketler (her biri kopya sayısı kadar açılmış) → PDF. */
-export function labelsPdf(items: LabelItem[], size: LabelSize, fields: LabelFields = DEFAULT_LABEL_FIELDS): Promise<Buffer> {
-  const pageSize: [number, number] = size === '60x40' ? [LABEL_60x40.width, LABEL_60x40.height] : [A4.width, A4.height];
+export function labelsPdf(items: LabelItem[], size: LabelSize, fields: LabelFields = DEFAULT_LABEL_FIELDS, orientation: LabelOrientation = 'HORIZONTAL'): Promise<Buffer> {
+  const mm = labelMm(size);
+  const pageSize: [number, number] = mm ? [mm.width * MM, mm.height * MM] : [A4.width, A4.height];
+  const vertical = !!mm && orientation === 'VERTICAL';
   const doc = new PrintablePdf({ size: pageSize, margin: 0, autoFirstPage: false, compress: true, info: { Title: 'Ürün etiketleri', Creator: 'İşletme Kontrol', Producer: 'İşletme Kontrol' } }, items.some(item => hasArabic(item.name) || hasArabic(item.code ?? '')));
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {
@@ -173,44 +191,50 @@ export function labelsPdf(items: LabelItem[], size: LabelSize, fields: LabelFiel
       doc.addPage();
       page = s.page;
     }
-    drawLabel(doc, item, s, fields, size);
+    if (!vertical) return drawLabel(doc, item, s, fields, !!mm);
+    // Etiketin sağ üst köşesi yazının başlangıcı olur; en ve boy yer değiştirir.
+    doc.save();
+    doc.transform(0, 1, -1, 0, s.w, 0);
+    drawLabel(doc, item, { ...s, w: s.h, h: s.w }, fields, true);
+    doc.restore();
   });
   doc.end();
   return done;
 }
 
-function drawLabel(doc: PDFKit.PDFDocument, item: LabelItem, s: Slot, f: LabelFields, size: LabelSize) {
-  const pad = size === 'A4' ? 8 : 6;
+function drawLabel(doc: PDFKit.PDFDocument, item: LabelItem, s: Slot, f: LabelFields, single: boolean) {
+  const k = single ? labelLayout(s.w, s.h, f).scale : 1;
+  const pad = single ? 6 * k : 8;
   const x = s.x + pad;
   const w = s.w - pad * 2;
   let y = s.y + pad;
   const kg = item.saleUnit === 'KG';
   if (f.name) {
-    doc.font('B').fontSize(9).fillColor('#000000');
-    doc.text(item.name, x, y, { width: w, height: 22, ellipsis: true, lineGap: 0 });
-    y += 24;
+    doc.font('B').fontSize(9 * k).fillColor('#000000');
+    doc.text(item.name, x, y, { width: w, height: 22 * k, ellipsis: true, lineGap: 0 });
+    y += 24 * k;
   }
   if (f.price) {
-    doc.font('B').fontSize(18).text(`${tl(item.price)}${kg ? ' / kg' : ''}`, x, y, { width: w, lineBreak: false });
-    y += 22;
+    doc.font('B').fontSize(18 * k).text(`${tl(item.price)}${kg ? ' / kg' : ''}`, x, y, { width: w, lineBreak: false });
+    y += 22 * k;
   }
   if (f.unitPrice && kg) {
-    doc.font('R').fontSize(7).text(`Birim fiyat: ${tl(item.price)} / kg`, x, y, { width: w, lineBreak: false });
-    y += 10;
+    doc.font('R').fontSize(7 * k).text(`Birim fiyat: ${tl(item.price)} / kg`, x, y, { width: w, lineBreak: false });
+    y += 10 * k;
   }
   const bar = f.barcode ? barcodeModules(item.barcode) : null;
   if (bar && item.barcode) {
     const bottom = s.y + s.h - pad;
-    const textH = 8;
-    const barH = Math.max(10, Math.min(30, bottom - y - textH - 2));
+    const textH = 8 * k;
+    const barH = Math.max(10 * k, Math.min(30 * k, bottom - y - textH - 2 * k));
     // Sessiz bölge: iki yanda 10 modül.
     const total = bar.modules.length + 20;
-    const mw = Math.min(1.2, w / total);
+    const mw = Math.min(1.2 * k, w / total);
     const left = x + (w - total * mw) / 2 + 10 * mw;
     doc.fillColor('#000000');
     for (const [start, len] of barRuns(bar.modules)) doc.rect(left + start * mw, y, len * mw, barH).fill();
-    doc.font('R').fontSize(6.5).text(item.barcode, x, y + barH + 1, { width: w, align: 'center', lineBreak: false });
+    doc.font('R').fontSize(6.5 * k).text(item.barcode, x, y + barH + k, { width: w, align: 'center', lineBreak: false });
   } else if (item.code) {
-    doc.font('R').fontSize(7).text(`Kod: ${item.code}`, x, y, { width: w, lineBreak: false });
+    doc.font('R').fontSize(7 * k).text(`Kod: ${item.code}`, x, y, { width: w, lineBreak: false });
   }
 }

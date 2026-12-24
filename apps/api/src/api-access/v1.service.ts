@@ -133,7 +133,7 @@ export class DataApiService {
       for (const m of ['SALES', 'STOCK'] as ModuleKey[]) mods[m] = await isModuleEnabled(tx, m);
       return {
         account: { name: account?.name ?? '' },
-        key: { prefix: key.prefix, scope: key.scope, branchIds: key.branchIds, allBranches: key.branchIds.length === 0 },
+        key: { prefix: key.prefix, scope: key.scope, branchIds: key.branchIds, allBranches: key.branchIds.length === 0, dataGroups: key.dataGroups.length ? key.dataGroups : null },
         readOnly: key.readOnly,
         modules: mods,
         limits: { maxPageSize: 200, maxRangeDays: V1_MAX_RANGE_DAYS },

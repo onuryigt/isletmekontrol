@@ -157,6 +157,8 @@ describe('satış raporlarında para birimi', () => {
     M = await signup(app, 'Lira Kafe');
     C = await signup(app, 'Değişen Kafe');
     for (const who of [L, E, M, C]) await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+    // Sayım farkı ve fatura raporları kendi modülünü ister.
+    for (const who of [L, E, M, C]) for (const module of ['STOCK', 'FINANCE']) await api(who).put(`/modules/${module}`).send({ enabled: true }).expect(200);
     await setCurrency(E, E.businessId, 'EUR');
     euro = await newBusiness(M, 'Avro Kafe', 'EUR');
     await fill(await keyFor(L, L.businessId, L.branchId), 'all');

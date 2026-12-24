@@ -246,7 +246,7 @@ export class BulkPriceItemDto {
 
 export class BulkPriceDto {
   @IsUUID() businessId!: string;
-  @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => BulkPriceItemDto) items!: BulkPriceItemDto[];
+  @IsArray() @ArrayMaxSize(5000) @ValidateNested({ each: true }) @Type(() => BulkPriceItemDto) items!: BulkPriceItemDto[];
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) priceReason?: string | null;
   /** Verilirse fiyatlar o anda uygulanacak şekilde zamanlanır (KDV hemen değişir). */
   @IsOptional() @ValidateIf(nullable) @IsDateString() effectiveFrom?: string | null;
@@ -442,7 +442,9 @@ export class StockOptionToItemsDto {
   /** Var olan seçenek grubu; yoksa `groupName` ile bulunur ya da açılır (varsayılan "Ekstralar"). */
   @IsOptional() @IsUUID() groupId?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) groupName?: string;
-  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) itemIds!: string[];
+  @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) itemIds!: string[];
+  /** Seçeneğin aynı istekte kaldırılacağı ürünler. */
+  @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) removeItemIds?: string[];
 }
 
 export class ItemOptionGroupsDto {

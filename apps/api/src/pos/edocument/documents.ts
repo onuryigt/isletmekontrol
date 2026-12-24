@@ -151,7 +151,8 @@ export class SalesDocuments implements OnModuleInit, OnModuleDestroy {
     const t = await ticket(tx,s,id);
     const addition = dto.kind === 'ADDITION';
     if (t.status !== (addition ? 'OPEN' : 'PAID') || !t.lines.length) throw new ConflictException('e-Adisyon açık, fatura ödenmiş adisyon ister.');
-    const partyId = t.partyId ?? t.payments.find(p => p.partyId)?.partyId;
+    // Karttan gelen cari yalnız öneridir; fatura ancak borç başka cariye yazıldıysa engellenir.
+    const partyId = t.payments.find(p => p.partyId)?.partyId;
     if (partyId && partyId !== who.party?.id) throw new ConflictException('Adisyonun cari müşterisini seçin.');
     if (dto.kind === 'INVOICE' && ((!who.party && !who.saved) || !who.taxpayer)) throw new ConflictException('Kayıtlı e-Fatura müşterisi seçin.');
     const buyer = await this.recipient(tx, s, dto, who);

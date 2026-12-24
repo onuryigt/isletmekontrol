@@ -11,5 +11,10 @@ export async function apiAccessExport(tx: Tx) {
   const apiRequestLogs = await tx.apiRequestLog.findMany({ orderBy: { createdAt: 'asc' } });
   const salesSourceEvents = await tx.salesSourceEvent.findMany({ orderBy: { createdAt: 'asc' } });
   const posAgents = await tx.posAgent.findMany({ orderBy: { createdAt: 'asc' } });
-  return { apiKeys, apiUsageDaily, apiRequestLogs, salesSourceEvents, posAgents };
+  const webhookEndpoints = await tx.webhookEndpoint.findMany({ omit: { secretEnc: true, previousSecretEnc: true }, orderBy: { createdAt: 'asc' } });
+  // Olayın içeriği zaten dökümdeki satış ve stok kaydıdır.
+  const webhookDeliveries = await tx.webhookDelivery.findMany({ omit: { payload: true }, orderBy: { createdAt: 'asc' } });
+  const apiWriteRequests = await tx.apiWriteRequest.findMany({ omit: { response: true }, orderBy: { createdAt: 'asc' } });
+  const posExternalCodes = await tx.posExternalCode.findMany({ orderBy: { createdAt: 'asc' } });
+  return { apiWriteRequests, posExternalCodes, webhookEndpoints, webhookDeliveries, apiKeys, apiUsageDaily, apiRequestLogs, salesSourceEvents, posAgents };
 }
