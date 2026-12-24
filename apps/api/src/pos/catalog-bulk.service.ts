@@ -111,12 +111,12 @@ export class PosCatalogBulkService {
 
   /**
    * Satıştaki ürünlerin kısa kodları ve barkodları (ek barkod ve porsiyon dahil),
-   * bir kez okunur. Kurallar `checkUnique` ve `barcodeOwner` ile aynıdır.
+   * bir kez okunur; ek barkodun ürünü ayrı eşlenir (bkz. catalog-rows). Kurallar `checkUnique` ve `barcodeOwner` ile aynıdır.
    */
   private async takenCodes(tx: Tx, businessId: string) {
     const [live, extras, portions] = await Promise.all([
-      tx.posMenuItem.findMany({ where: { businessId, archivedAt: null, OR: [{ code: { not: null } }, { barcode: { not: null } }] }, select: { id: true, name: true, code: true, barcode: true } }),
-      tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: { createdAt: 'asc' }, select: { itemId: true, barcode: true, item: { select: { name: true, archivedAt: true } } } }),
+      tx.posMenuItem.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true, code: true, barcode: true } }),
+      tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: { createdAt: 'asc' }, select: { itemId: true, barcode: true } }),
       tx.posOption.findMany({ where: { archivedAt: null, barcode: { not: null }, group: { businessId } }, select: { name: true, barcode: true } }),
     ]);
     const extraOf = byItem(extras);
@@ -129,7 +129,6 @@ export class PosCatalogBulkService {
       for (const b of extraOf(r.id)) set(b.barcode, `"${r.name}" ürününde (ek barkod)`);
     };
     for (const r of live) add(r);
-    for (const b of extras) if (!b.item.archivedAt) set(b.barcode, `"${b.item.name}" ürününde (ek barkod)`);
     for (const p of portions) set(p.barcode, `"${p.name}" porsiyonunda`);
     /** Arşivdeki ürünün kodu ya da barkodlarından biri satıştaki başka üründe mi. */
     const clash = (r: { id: string; code: string | null; barcode: string | null }) => {
