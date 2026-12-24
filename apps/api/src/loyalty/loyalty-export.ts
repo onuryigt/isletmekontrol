@@ -11,6 +11,8 @@ export async function loyaltyExport(tx: Tx) {
   const members = await tx.loyaltyMember.findMany({ orderBy: [{ businessId: 'asc' }, { createdAt: 'asc' }] });
   return {
     programs: await tx.loyaltyProgram.findMany({ orderBy: { createdAt: 'asc' } }),
+    // Puan kazandıran ve ödül verilen ürün seçiminin bütün sürümleri.
+    scopes: await tx.loyaltyScope.findMany({ orderBy: [{ businessId: 'asc' }, { validFrom: 'asc' }] }),
     members: members.map(({ phoneHash: _hash, ...m }) => m),
     // Doğum günü, doğum yılı ve cinsiyet (üye verdiyse).
     profiles: await tx.mobileMemberProfile.findMany({ orderBy: { memberId: 'asc' } }),
