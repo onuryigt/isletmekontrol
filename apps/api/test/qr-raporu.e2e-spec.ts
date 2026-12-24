@@ -82,6 +82,10 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     expect(text).toContain('=Kahve');
     expect(text).not.toContain('<f>');
     expect((await csv('?format=csv&table=hours', 'de')).head).toEqual(['Stunde', 'Menüaufrufe', 'Produktklicks', 'Anteil (%)', 'Tischbelegung beim Öffnen (%)']);
+    // "Aralık" sözlükte ay adıdır (December); özet satırı dönemi söylemeli.
+    const german = (await file('', 'de')).body.toString('utf8');
+    expect(german).toContain('Zeitraum');
+    expect(german).not.toContain('Dezember');
     const one = (await file('?table=hours')).body.toString('utf8');
     expect(one).toContain('<sheet name="Saatler"');
     expect(one).not.toContain('<sheet name="Ürünler"');

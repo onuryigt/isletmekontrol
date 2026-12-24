@@ -44,7 +44,7 @@ export function qrReportFile(r: Report, lang: Lang, format: string = 'xlsx', onl
   }
   const T = (text: string) => t(lang, text);
   const summary: XlsxSheet = { name: T('Özet'), widths: [28, 40], rows: [
-    [T('Aralık'), `${r.range.from} – ${r.range.to}`],
+    [T('Dönem'), `${r.range.from} – ${r.range.to}`],
     ...(r.items.length ? [[T('Seçilen ürün'), r.items.length]] : []),
     [T('Menü açılışı'), r.totals.opens], [T('Ürün tıklaması'), r.totals.clicks], [T('Farklı oturum'), r.totals.sessions],
   ] };
