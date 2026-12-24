@@ -90,7 +90,7 @@ const sozluk: Record<string, string> = {
   "Satış ekranında ödeme al (parçalı ödeme, hesap bölme, bahşiş)": "Принимать оплату на экране продаж (частичная оплата, разделение счёта, чаевые)",
   "Satış ekranında alınmış ödemeyi sil (kartlıda cihazda iptal)": "Удалять принятую оплату на экране продаж (карта: отмена на устройстве)",
   "Satış ekranında ödemenin yöntemini düzelt": "Исправлять способ оплаты на экране продаж",
-  "Kapanmış adisyonda iade yap (kısmi ya da tam)": "Делать возврат по закрытому чеку (частично или полностью)",
+  "Alınmış ödemeyi iade et (kapanmış ya da açık adisyonda)": "Возвращать принятую оплату (по закрытому или открытому чеку)",
   "Adisyonu \"Ödenmez\" ile kapat (ciroya girmez, ikram gibi raporlanır)": "Закрывать чек как «Без оплаты» (не входит в выручку, в отчётах как угощение)",
   "Satış ekranında sadakat puanıyla ödeme al ve sadakat ödülü kullandır": "Принимать оплату баллами лояльности и выдавать награды на экране продаж",
   "Satış ekranında cari hesapları gör, cariye yaz, tahsilat al ve cari limitini onayla": "Просматривать счета клиентов, записывать на них, принимать погашение и утверждать лимит на экране продаж",

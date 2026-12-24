@@ -90,7 +90,7 @@ const sozluk: Record<string, string> = {
   "Satış ekranında ödeme al (parçalı ödeme, hesap bölme, bahşiş)": "Cobrar en la pantalla de ventas (pago parcial, dividir la cuenta, propina)",
   "Satış ekranında alınmış ödemeyi sil (kartlıda cihazda iptal)": "Eliminar un cobro en la pantalla de ventas (tarjeta: anulación en el dispositivo)",
   "Satış ekranında ödemenin yöntemini düzelt": "Corregir la forma de pago en la pantalla de ventas",
-  "Kapanmış adisyonda iade yap (kısmi ya da tam)": "Reembolsar una cuenta cerrada (parcial o total)",
+  "Alınmış ödemeyi iade et (kapanmış ya da açık adisyonda)": "Reembolsar un pago cobrado (en una cuenta cerrada o abierta)",
   "Adisyonu \"Ödenmez\" ile kapat (ciroya girmez, ikram gibi raporlanır)": "Cerrar una cuenta como «No se paga» (no cuenta como ingreso, se informa como invitación)",
   "Satış ekranında sadakat puanıyla ödeme al ve sadakat ödülü kullandır": "Cobrar con puntos de fidelidad y canjear premios en la pantalla de ventas",
   "Satış ekranında cari hesapları gör, cariye yaz, tahsilat al ve cari limitini onayla": "Ver cuentas corrientes, cargar en ellas, cobrar y aprobar su límite en la pantalla de ventas",

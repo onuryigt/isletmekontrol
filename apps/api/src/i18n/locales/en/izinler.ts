@@ -90,7 +90,7 @@ const sozluk: Record<string, string> = {
   "Satış ekranında ödeme al (parçalı ödeme, hesap bölme, bahşiş)": "Take payment on the sales screen (partial payment, bill splitting, tips)",
   "Satış ekranında alınmış ödemeyi sil (kartlıda cihazda iptal)": "Delete a received payment on the sales screen (card: cancel on the device)",
   "Satış ekranında ödemenin yöntemini düzelt": "Correct the payment method on the sales screen",
-  "Kapanmış adisyonda iade yap (kısmi ya da tam)": "Refund a closed ticket (partly or fully)",
+  "Alınmış ödemeyi iade et (kapanmış ya da açık adisyonda)": "Refund a payment received (on a closed or open ticket)",
   "Adisyonu \"Ödenmez\" ile kapat (ciroya girmez, ikram gibi raporlanır)": "Close a ticket as “Unpaid” (excluded from revenue, reported like complimentary items)",
   "Satış ekranında sadakat puanıyla ödeme al ve sadakat ödülü kullandır": "Take payment with loyalty points and redeem loyalty rewards on the sales screen",
   "Satış ekranında cari hesapları gör, cariye yaz, tahsilat al ve cari limitini onayla": "View current accounts, charge to an account, take collections and approve account limits on the sales screen",
