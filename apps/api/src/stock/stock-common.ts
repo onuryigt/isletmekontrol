@@ -11,7 +11,7 @@ import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 import { moduleDisabled } from '../modules/errors';
 import { dayIn, parseDay } from '../workforce/dates';
-import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, MAX_UNITS, nameKey, UnitFamily } from './stock';
+import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, MAX_UNITS, nameKey, type Dec, UnitFamily } from './stock';
 import { tmsg } from '../i18n/msg';
 
 export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const;
@@ -289,4 +289,23 @@ export function unitsFor(units: Map<string, UnitRow>, unitId: string, productUni
   if (!from || from.archivedAt) throw new BadRequestException(tmsg('{productName}: birim bulunamadı ya da arşivlenmiş.', { productName }));
   if (from.family !== to.family) throw new BadRequestException(tmsg('{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.', { productName, ad: from.name, ad2: to.name }));
   return { from, to };
+}
+
+/** Belge tutarı sütunlarının sınırı (kuruş). */
+const MAX_DOCUMENT = 2_147_483_647;
+const DOCUMENT_LIMIT = '21.474.836,47 TL';
+const tooLarge = (message: string) => new BadRequestException({ statusCode: 400, code: 'DOCUMENT_AMOUNT_LIMIT', message });
+
+/** Stok birimi maliyeti sütunlarının sınırı: numeric(18, 6). */
+const MAX_BASE_COST = 1e12;
+
+/** Satırların tutarını toplar; sınırı aşan satırı ya da toplamı nedeniyle reddeder. `price` kuruş, `baseCost` stok birimi maliyetidir. */
+export function documentTotal(lines: readonly { name: string; price: Dec | null; total: number; baseCost?: Dec | null }[]): number {
+  for (const l of lines) {
+    if (l.baseCost?.gte(MAX_BASE_COST)) throw tooLarge(tmsg('{ad}: fiyat stok birimine çevrilince çok büyük kalıyor; fiyatı ve birimi kontrol edin.', { ad: l.name }));
+    if (l.total > MAX_DOCUMENT || l.price?.gt(MAX_DOCUMENT)) throw tooLarge(tmsg('{ad}: birim fiyat ya da satır tutarı {amount} sınırını aşıyor.', { ad: l.name, amount: DOCUMENT_LIMIT }));
+  }
+  const total = lines.reduce((sum, l) => sum + l.total, 0);
+  if (total > MAX_DOCUMENT) throw tooLarge(tmsg('Belge tutarı {amount} sınırını aşıyor.', { amount: DOCUMENT_LIMIT }));
+  return total;
 }

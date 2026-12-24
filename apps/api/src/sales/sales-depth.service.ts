@@ -41,7 +41,7 @@ import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
-import { FREE_ITEM_REASON } from '../pos/mirror';
+import { FREE_ITEM, TREAT_VALUE, TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -189,9 +189,6 @@ const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
 /** Kalemin KDV hariç tutarı; oranı bilinmeyen kalemde 0. Satış ve maliyet sorgusu aynı yuvarlamayı kullanır. */
 const ITEM_BASE = sql`(CASE WHEN i.tax_rate_bp IS NOT NULL THEN ${signed(sql`ROUND(${ITEM_REVENUE}::numeric * 10000 / (10000+i.tax_rate_bp))`)} ELSE 0 END)`;
-const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)`;
-/** Ücretsiz ürün kuponu: satırın bir adedi indirimle bedavadır, geri kalanı satıştır. */
-const FREE_ITEM = sql`(NOT i.treat AND i.discount_reason = ${FREE_ITEM_REASON})`;
 /**
  * POS-2b: menü bileşeninin adet başına ek ücreti (menü bölümündeki fiyat
  * farkı). Satış ekranının adisyonundan okunur: aynı fişte aynı ürün
@@ -690,7 +687,7 @@ export class SalesDepthService {
     if (q.discountLabel) parts.push(sql`s.discount_total>0 AND ${discountKey(q.discountGroup ?? 'name')}=${q.discountLabel}`);
     if (!q.deleted && !q.waste && !q.unposted && !q.approved && !q.unknownKitchen) parts.push(sql`NOT i.deleted`);
     const flags: [string | undefined, Sql][] = [
-      [q.treated, sql`i.treat`], [q.discounted, sql`(i.discount_total>0 OR (NOT i.deleted AND s.discount_total>0 AND s.discount_name IS NOT NULL))`],
+      [q.treated, TREATED], [q.discounted, sql`(i.discount_total>0 OR (NOT i.deleted AND s.discount_total>0 AND s.discount_name IS NOT NULL))`],
       [q.deleted, sql`i.deleted`], [q.waste, sql`i.waste`], [q.unposted, sql`(i.deleted AND NOT i.sent)`],
       [q.approved, sql`(NOT i.deleted OR i.sent)`],
     ];
@@ -2250,10 +2247,10 @@ export class SalesDepthService {
     const range = await this.range(ctx);
     const by = ['product', 'staff', 'day'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'product';
     const key = by === 'product' ? sql`i.name` : by === 'staff' ? ITEM_STAFF : sql`to_char(s.business_date, 'YYYY-MM-DD')`;
-    const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`(i.treat OR ${FREE_ITEM})`, ...this.itemFilters(ctx.q)]);
+    const W = and([this.ids(ctx.scope), this.days(range), DONE, TREATED, ...this.itemFilters(ctx.q)]);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-      SELECT ${key} AS label, COALESCE(SUM(CASE WHEN i.treat THEN i.quantity ELSE 1 END), 0)::float8 AS quantity,
-        COALESCE(SUM(CASE WHEN i.treat THEN ${TREAT_VALUE} ELSE LEAST(i.discount_total, ROUND(${TREAT_VALUE} / NULLIF(i.quantity, 0))) END), 0)::float8 AS value,
+      SELECT ${key} AS label, COALESCE(SUM(${TREATED_QTY}), 0)::float8 AS quantity,
+        COALESCE(SUM(${TREATED_VALUE}), 0)::float8 AS value,
         COUNT(*) FILTER (WHERE ${FREE_ITEM})::int AS free, COUNT(DISTINCT s.id)::int AS receipts
       ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1`);
     const sorted = raw.map((r) => ({ label: String(r.label), quantity: num(r.quantity), value: num(r.value), receipts: num(r.receipts) }))
