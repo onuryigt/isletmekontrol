@@ -26,9 +26,9 @@ const PREFIX_RE = new RegExp(`(${SECRET_PREFIXES.join('|')})[^/?#\\s"'<>)]+`, 'g
 const RANDOM_RE = /(\/)(?=[\w.-]*[a-z])(?=[\w.-]*[A-Z])(?=[\w.-]*\d)[\w.-]{24,}(?=$|[/?#\s"'<>)])/g;
 const HEX_RE = /(\/)[0-9a-f]{32,}(?=$|[/?#\s"'<>)])/gi;
 /** Sorguda ya da `#` sonrasında adıyla gelen gizli değerler. */
-const PARAM_RE = /([?&#](?:[\w-]*(?:token|secret|password|parola|sifre|signature)|key|k|code|sig|state|anahtar|kod|api[_-]?key)=)[^&#\s"'<>)]+/gi;
-/** `#` sonrası doğrudan anahtar: davet, parola yenileme, giriş-çıkış kodu. */
-const FRAGMENT_RE = /(\/(?:davet|sifre-yenile|m\/qr)#)[^\s"'<>)]+/gi;
+const PARAM_RE = /([?&#](?:[\w-]*(?:token|secret|password|parola|sifre|signature)|sms|key|k|code|sig|state|anahtar|kod|api[_-]?key)=)[^&#\s"'<>)]+/gi;
+/** `#` sonrası doğrudan anahtar (davet, parola yenileme, e-posta doğrulama, sipariş takibi, giriş-çıkış kodu): bölüm adından uzun olan her değer. */
+const FRAGMENT_RE = /(\/[\w-]*#)[\w.~%-]{16,}/g;
 
 /** Metindeki adreslerin gizli parçalarını maskeler; adresin geri kalanı okunur kalır. */
 export function maskUrls(text: string): string {

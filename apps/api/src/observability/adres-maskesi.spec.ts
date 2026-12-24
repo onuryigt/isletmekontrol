@@ -110,11 +110,24 @@ describe('adresteki gizli değerler', () => {
       [`GET https://ornek.test/api/invitations/preview?token=${TOKEN}&x=1 olmadı`, `GET https://ornek.test/api/invitations/preview?token=${MASK}&x=1 olmadı`],
       [`https://ornek.test/davet#${TOKEN}`, `https://ornek.test/davet#${MASK}`],
       [`https://ornek.test/sifre-yenile#${TOKEN}.`, `https://ornek.test/sifre-yenile#${MASK}`],
+      // `#` sonrası anahtar taşıyan öteki sayfalar: e-posta doğrulama ve değiştirme, sipariş takibi, sadakat, karekod menü, SMS onayı.
+      ...['eposta-dogrula', 'eposta-degistir', 'siparis-takip', 'sadakat/katil', 'sadakat/eposta', 'menu'].map((page) => [`https://ornek.test/${page}#${TOKEN}`, `https://ornek.test/${page}#${MASK}`]),
+      ['https://ornek.test/onay?id=1#sms=1a2b3c4d5e', `https://ornek.test/onay?id=1#sms=${MASK}`],
+      ['https://ornek.test/panel#faturalar', 'https://ornek.test/panel#faturalar'],
       [`"/mutabakat/${TOKEN}"`, `"/mutabakat/${MASK}"`],
       [`/goruntule?k=${TOKEN}`, `/goruntule?k=${MASK}`],
     ]) {
       expect(maskUrls(text)).toBe(expected);
       expect(scrub(text)).toBe(expected);
+    }
+  });
+
+  it('kötü niyetli uzun adres günlüğü yavaşlatmaz', () => {
+    for (const part of ['/', '/a', '?', '&token', '/pos/board/', '/aA1', '#a/', '/ab-']) {
+      const at = Date.now();
+      maskUrls(part.repeat(200_000 / part.length) + '!');
+      maskUrls('/' + part.slice(1).repeat(200_000 / part.length) + '!');
+      expect(Date.now() - at).toBeLessThan(1000);
     }
   });
 
