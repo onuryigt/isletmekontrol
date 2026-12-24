@@ -189,6 +189,97 @@ describe('sabit haftalık mesai', () => {
     expect((await shiftsOf(p)).map((s) => s.id)).toEqual([shift.id]);
   });
 
+  it('elle düzenlenen görev yenilemede ve silmede kaybolmaz', async () => {
+    const edits: object[] = [{ description: 'Arka depo dahil' }, { photoRequired: true }, { noteRequired: true }, { urgent: true }, { checklist: [{ text: 'Raflar' }] }];
+    for (const edit of edits) {
+      const p = await staff();
+      const row = (await add(p, { taskTitle: 'Depo düzeni', taskDescription: 'Ön depo' }).expect(201)).body.items[0];
+      const id = (await tasksOf(p))[0].id;
+      await api(mgr).patch(`/tasks/${id}`).send(edit).expect(200);
+      expect((await api(mgr).patch(`/fixed-shifts/${row.id}`).send({ start: '10:00', applyToUpcoming: true }).expect(200)).body).toMatchObject({ removed: 0, kept: 1 });
+      expect((await tasksOf(p)).map((t) => t.id)).toEqual([id]);
+      expect((await api(mgr).delete(`/fixed-shifts/${row.id}?removeUpcoming=true`).expect(200)).body).toMatchObject({ removed: 0, kept: 1 });
+      expect((await tasksOf(p)).map((t) => t.id)).toEqual([id]);
+    }
+    // Satırın açıklaması sonradan değişmişse oluşmuş görev elle değişmiş sayılmaz.
+    const q = await staff();
+    const row = (await add(q, { taskTitle: 'Depo düzeni', taskDescription: 'Ön depo' }).expect(201)).body.items[0];
+    await api(mgr).patch(`/fixed-shifts/${row.id}`).send({ taskDescription: 'İki depo' }).expect(200);
+    expect((await api(mgr).patch(`/fixed-shifts/${row.id}`).send({ applyToUpcoming: true }).expect(200)).body).toMatchObject({ removed: 1, kept: 0 });
+    expect((await tasksOf(q)).map((t) => t.description)).toEqual(['İki depo']);
+  });
+
+  it('aynı anda elle yazılan vardiya ile sabit mesai üst üste binmez', async () => {
+    const tue = addDays(next, 1);
+    for (let i = 0; i < 12; i++) {
+      const p = await staff();
+      const [fixed, manual] = await Promise.all([
+        add(p),
+        api(mgr).post('/shifts').send({ branchId: A.branchId, membershipId: p.membershipId, startsAt: at(tue, '12:00').toISOString(), endsAt: at(tue, '20:00').toISOString() }),
+      ]);
+      expect(fixed.status).toBe(201);
+      expect([201, 400, 409]).toContain(manual.status);
+      expect(await shiftsOf(p)).toHaveLength(1);
+    }
+  });
+
+  it('yenileme sırasında elle değiştirilen vardiya ve başlatılan görev silinmez', async () => {
+    const p = await staff();
+    const row = (await add(p, { taskTitle: 'Sayım' }).expect(201)).body.items[0];
+    const [shift] = await shiftsOf(p);
+    const [task] = await tasksOf(p);
+    for (const sql of [`UPDATE shifts SET note = 'Elle' WHERE id = '${shift.id}'`, `UPDATE tasks SET started_at = now() WHERE id = '${task.id}'`]) {
+      await db.query('BEGIN');
+      await db.query(sql);
+      const pending = api(mgr).patch(`/fixed-shifts/${row.id}`).send({ start: '10:00', applyToUpcoming: true }).then((r) => r);
+      await new Promise((r) => setTimeout(r, 700));
+      await db.query('COMMIT');
+      const res = await pending;
+      expect([res.status, res.body.removed, res.body.kept]).toEqual([200, 0, 1]);
+      expect(await shiftsOf(p)).toHaveLength(1);
+      expect(await tasksOf(p)).toHaveLength(1);
+      await db.query(`UPDATE shifts SET note = NULL WHERE id = $1`, [shift.id]);
+    }
+  });
+
+  it('izin aynı anda atanırsa izinli güne vardiya kalmaz', async () => {
+    const tue = addDays(next, 1);
+    for (let i = 0; i < 10; i++) {
+      const p = await staff();
+      const [, leave] = await Promise.all([
+        add(p).expect(201),
+        api(A).post('/leaves/assign').send({ membershipId: p.membershipId, type: 'ANNUAL', startDate: tue, endDate: tue, shifts: 'remove' }),
+      ]);
+      expect([leave.status, leave.body.message]).toEqual([201, undefined]);
+      await run();
+      expect(await shiftsOf(p)).toEqual([]);
+    }
+  });
+
+  it('arşivlenen istasyon vardiyaya yazılmaz', async () => {
+    const p = await staff();
+    const station = (await db.query(`INSERT INTO stations (id, account_id, business_id, name, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Eski bar', now()) RETURNING id`, [A.accountId, A.businessId])).rows[0].id;
+    await add(p, { stationId: station }).expect(201);
+    await db.query(`UPDATE stations SET archived_at = now() WHERE id = $1`, [station]);
+    await run(nextWeekRun);
+    expect((await shiftsOf(p)).map((s) => s.stationId)).toEqual([station, null]);
+    await add(p, { weekdays: [5], stationId: station }).expect(400);
+  });
+
+  it('görevleri göremeyen kişiye sabit mesaideki görev adı ve açıklaması dönmez', async () => {
+    const p = await staff();
+    const viewer = await staff();
+    await add(p, { taskTitle: 'Kasa farkı incelemesi', taskDescription: 'Gizli ayrıntı' }).expect(201);
+    const roleId = (await db.query(`INSERT INTO roles (id, account_id, name, updated_at) VALUES (gen_random_uuid(), $1, 'Vardiya izleyen', now()) RETURNING id`, [A.accountId])).rows[0].id;
+    await db.query(`INSERT INTO role_permissions (id, role_id, permission, scope, account_id) VALUES (gen_random_uuid(), $1, 'SHIFT_VIEW', 'BRANCH', $2)`, [roleId, A.accountId]);
+    await db.query(`UPDATE memberships SET role_id = $2 WHERE id = $1`, [viewer.membershipId, roleId]);
+    const [seen] = await rowsOf(p, viewer);
+    expect(seen).toMatchObject({ weekday: 2, taskTitle: null, taskDescription: null, canManage: false });
+    expect(seen.weeks[0].taskId).toBeNull();
+    // Kişinin kendisi görür.
+    expect((await rowsOf(p, p))[0]).toMatchObject({ taskTitle: 'Kasa farkı incelemesi', taskDescription: 'Gizli ayrıntı' });
+  });
+
   it('duraklatılan satır üretmez, sürdürülünce kaldığı yerden devam eder; silinen satırın kayıtları istenirse gider', async () => {
     const p = await staff();
     const row = (await add(p).expect(201)).body.items[0];

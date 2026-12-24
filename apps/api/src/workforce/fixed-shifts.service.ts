@@ -17,6 +17,7 @@ import { CreateFixedShiftDto, FixedShiftQueryDto, UpdateFixedShiftDto } from './
 import { loadShiftIssues } from './shift-issues';
 import { normalizeSlots, SlotError, slotMinutes } from './shift-template';
 import { protectedReason } from './shift-templates.service';
+import { readChecklist } from './task-model';
 import { assertCoversBranch, branchFilter, branchTimeZone, loadActiveMember, loadBranch, loadShiftMember, visibility, workplacesOf, worksAt } from './workplace';
 
 /** Bir kişide en fazla bu kadar satır (yedi gün, günde birkaç iş). */
@@ -76,6 +77,11 @@ export class FixedShiftsService {
     return access.coversBranch('SHIFT_MANAGE', r.branch) && (!r.taskTitle || access.coversBranch('TASK_MANAGE', r.branch));
   }
 
+  /** Görevin adını ve açıklamasını görev listesinde o görevi görebilen görür. */
+  private seesTask(access: Access, r: Pick<RuleRow, 'branch' | 'membershipId'>) {
+    return access.coversBranch('TASK_VIEW', r.branch) || access.coversBranch('TASK_MANAGE', r.branch) || (r.membershipId === access.membershipId && access.has('TASK_VIEW'));
+  }
+
   private async view(tx: Tx, access: Access, rules: RuleRow[], now: Date) {
     const oldest = rules.length ? rules.map((r) => generatedWeeks(now, zoneOf(r))[0]).sort()[0] : null;
     const results = oldest
@@ -105,8 +111,7 @@ export class FixedShiftsService {
       createsShift: r.createsShift,
       note: r.note,
       stationId: r.stationId,
-      taskTitle: r.taskTitle,
-      taskDescription: r.taskDescription,
+      ...(this.seesTask(access, r) ? { taskTitle: r.taskTitle, taskDescription: r.taskDescription } : { taskTitle: null, taskDescription: null }),
       startsOn: day(r.startsOn),
       endsOn: day(r.endsOn),
       paused: !!r.pausedAt,
@@ -122,7 +127,7 @@ export class FixedShiftsService {
           startsAt: w.startsAt,
           endsAt: w.endsAt,
           shiftId: kept(w.shiftId),
-          taskId: kept(w.taskId),
+          taskId: this.seesTask(access, r) ? kept(w.taskId) : null,
         })),
     }));
   }
@@ -263,7 +268,7 @@ export class FixedShiftsService {
         taskDescription: !taskTitle ? null : dto.taskDescription === undefined ? r.taskDescription : dto.taskDescription || null,
         startsOn,
         endsOn,
-        pausedAt: dto.paused === undefined ? r.pausedAt : dto.paused ? (r.pausedAt ?? now) : null,
+        pausedAt: typeof dto.paused !== 'boolean' ? r.pausedAt : dto.paused ? (r.pausedAt ?? now) : null,
       };
       if (!next.pausedAt) {
         const others = await tx.fixedShift.findMany({ where: { membershipId: r.membershipId, id: { not: id } } });
@@ -306,12 +311,17 @@ export class FixedShiftsService {
    */
   private async clearUpcoming(tx: Tx, access: Access, r: RuleRow, now: Date) {
     const weeks = await tx.fixedShiftWeek.findMany({ where: { fixedShiftId: r.id, startsAt: { gt: now } } });
+    const shiftIds = weeks.map((w) => w.shiftId).filter((x): x is string => !!x);
+    const taskIds = weeks.map((w) => w.taskId).filter((x): x is string => !!x);
+    // Okuma ile silme arasında elle değişen ya da başlatılan kayıt silinmesin.
+    if (shiftIds.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM shifts WHERE id = ANY(${shiftIds}::uuid[]) ORDER BY id FOR UPDATE`);
+    if (taskIds.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM tasks WHERE id = ANY(${taskIds}::uuid[]) ORDER BY id FOR UPDATE`);
     const shifts = await tx.shift.findMany({
-      where: { id: { in: weeks.map((w) => w.shiftId).filter((x): x is string => !!x) } },
+      where: { id: { in: shiftIds } },
       include: { openShift: { select: { id: true } }, changeRequests: { select: { status: true } }, swapRequests: { select: { status: true } } },
     });
     const tasks = await tx.task.findMany({
-      where: { id: { in: weeks.map((w) => w.taskId).filter((x): x is string => !!x) } },
+      where: { id: { in: taskIds } },
       include: { photos: { select: { id: true } } },
     });
     const drop: typeof weeks = [];
@@ -331,7 +341,20 @@ export class FixedShiftsService {
           !protectedReason(s, now, new Set()));
       const taskSame =
         !w.taskId ||
-        (!!k && k.status === 'OPEN' && !k.startedAt && !k.photos.length && k.assigneeId === r.membershipId && k.title === w.taskTitle && k.dueAt?.getTime() === w.endsAt.getTime() && k.plannedStartAt?.getTime() === w.startsAt.getTime());
+        (!!k &&
+          k.status === 'OPEN' &&
+          !k.startedAt &&
+          !k.completionNote &&
+          !k.photos.length &&
+          !k.photoRequired &&
+          !k.noteRequired &&
+          !k.urgent &&
+          !readChecklist(k.checklist).length &&
+          k.assigneeId === r.membershipId &&
+          k.title === w.taskTitle &&
+          k.description === w.taskDescription &&
+          k.dueAt?.getTime() === w.endsAt.getTime() &&
+          k.plannedStartAt?.getTime() === w.startsAt.getTime());
       if (shiftSame && taskSame) drop.push(w);
       else kept++;
     }
@@ -380,8 +403,12 @@ export class FixedShiftsService {
     if (!due.length) return { shifts: 0, tasks: 0 };
     const wp = await workplacesOf(tx, membershipId);
     const offDays = new Set((await tx.weeklyOffDay.findMany({ where: { membershipId, day: { in: due.map((o) => parseDay(o.day)!) } }, select: { day: true } })).map((x) => day(x.day)));
+    // Arşivlenen istasyona vardiya yazılmaz; vardiya istasyonsuz oluşur.
+    const wanted = due.map((o) => o.rule.stationId).filter((x): x is string => !!x);
+    const stations = new Set(wanted.length ? (await tx.station.findMany({ where: { id: { in: wanted }, archivedAt: null }, select: { id: true } })).map((s) => s.id) : []);
     for (const o of due) {
       const r = o.rule;
+      const stationId = r.stationId && stations.has(r.stationId) ? r.stationId : null;
       if (!worksAt(wp, r.branchId)) continue;
       const person = r.membership.user.fullName;
       const { issues } = (await loadShiftIssues(tx, [{ membershipId, name: person }], o.startsAt, o.endsAt, r.branch)).get(membershipId)!;
@@ -412,8 +439,9 @@ export class FixedShiftsService {
         shiftId,
         taskId,
         note: r.note,
-        stationId: r.stationId,
+        stationId,
         taskTitle: r.taskTitle,
+        taskDescription: r.taskDescription,
       };
       // Önce sonuç yazılır: tekil anahtar aynı haftanın ikinci kez oluşmasını engeller.
       const claimed = o.previous
@@ -430,7 +458,7 @@ export class FixedShiftsService {
             startsAt: o.startsAt,
             endsAt: o.endsAt,
             note: r.note,
-            stationId: r.stationId,
+            stationId,
             source: 'FIXED',
             proposedById: r.createdById,
             createdById: r.createdById,

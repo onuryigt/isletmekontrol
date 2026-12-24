@@ -794,7 +794,6 @@ model PhoneVerification {
 // 3. aşama: personel işlevleri
 // ---------------------------------------------------------------------------
 
-/// Planlanmış vardiya: bir kişinin bir şubede çalışacağı zaman aralığı.
 /// Vardiyanın nereden geldiği: elle, plan önerisi, şablon, hafta kopyası, açık vardiya, sabit mesai.
 enum ShiftSource {
   MANUAL
@@ -805,6 +804,7 @@ enum ShiftSource {
   FIXED
 }
 
+/// Planlanmış vardiya: bir kişinin bir şubede çalışacağı zaman aralığı.
 model Shift {
   id           String    @id @default(uuid()) @db.Uuid
   accountId    String    @map("account_id") @db.Uuid
@@ -14315,6 +14315,7 @@ model FixedShiftWeek {
   stationId    String?  @map("station_id") @db.Uuid
   taskId       String?  @map("task_id") @db.Uuid
   taskTitle    String?  @map("task_title")
+  taskDescription String? @map("task_description")
   createdAt    DateTime @default(now()) @map("created_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)

@@ -70,6 +70,7 @@ CREATE TABLE fixed_shift_weeks (
   station_id uuid,
   task_id uuid,
   task_title text,
+  task_description text,
   created_at timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fixed_shift_weeks_values_check CHECK (outcome IN ('CREATED', 'SKIPPED') AND extract(isodow FROM week_start) = 1),
   CONSTRAINT fixed_shift_weeks_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE ON UPDATE CASCADE,

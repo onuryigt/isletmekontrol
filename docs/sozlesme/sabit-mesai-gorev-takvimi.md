@@ -30,6 +30,8 @@ Yetki: okumak `SHIFT_VIEW` (yönetici kapsadığı şubeleri, kişi kendi satır
 ```
 
 - `canManage: false` satırda düzenleme düğmesi göstermeyin.
+- `taskTitle`, `taskDescription` ve `weeks[].taskId` görevi görev listesinde göremeyen kişiye `null` döner (`canManage` da `false` olur).
+- Satırdaki istasyon arşivlenirse yeni vardiyalar istasyonsuz oluşur.
 - `personActive: false`: kişi ayrılmış ya da mesaisi kapalıdır, vardiya oluşmaz. Kişi dönerse satır kaldığı yerden sürer.
 - `weeks` bu hafta ve sonrasıdır. Listede olmayan hafta henüz oluşmamıştır (saati geçmiş olabilir ya da aynı saatlerde yayınlanmamış taslak vardır).
 
@@ -70,7 +72,7 @@ Yetki: okumak `SHIFT_VIEW` (yönetici kapsadığı şubeleri, kişi kendi satır
 Yanıt `{ "item": satır, "created": { "shifts": 1, "tasks": 1 }, "removed": 1, "kept": 0 }`.
 
 - `applyToUpcoming` gönderilmezse oluşmuş haftalar olduğu gibi kalır, değişiklik sonraki yeni haftada başlar. Kaydederken "Oluşmuş vardiyalara da uygula" diye sorun.
-- `applyToUpcoming: true`: başlamamış ve elle değişmemiş haftalar silinip yeni kurala göre yazılır. `kept` elle değiştirildiği, silindiği, talebe konu olduğu ya da görevi başlatıldığı için dokunulmayan hafta sayısıdır; sıfırdan büyükse kişiye söyleyin.
+- `applyToUpcoming: true`: başlamamış ve elle değişmemiş haftalar silinip yeni kurala göre yazılır. `kept` elle değiştirildiği, silindiği, talebe konu olduğu, görevi elle düzenlendiği ya da başlatıldığı için dokunulmayan hafta sayısıdır; sıfırdan büyükse kişiye söyleyin.
 - `paused: true` üretimi durdurur, oluşmuş vardiyalara dokunmaz.
 
 ### Silme
