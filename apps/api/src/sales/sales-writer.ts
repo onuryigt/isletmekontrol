@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { afterWrite } from '../pos-hub/resolve';
+import { afterWrite, lockMappings } from '../pos-hub/resolve';
 import { categoryKeyOf, labelKeyOf, NormalizedPriceChange, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, tableKeyOf, taxKeyOf } from './normalized';
 import { customerRefOf } from './customer-ref';
 
@@ -241,6 +241,7 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
     if (id) changed.push({ id, sale: s });
     else fresh.push(s);
   }
+  if (changed.length) await lockMappings(tx, t.sourceId);
   // insertNew kimlikleri `fresh` ile aynı sırada döner.
   const createdIds = fresh.length ? (await insertNew(tx, t, fresh, { skipResolve: true })).ids : [];
   const watch: SaleWatch = { createdIds: createdIds.filter((_, i) => worthWatching(fresh[i])), cancelledIds: [] };

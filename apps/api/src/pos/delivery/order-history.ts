@@ -283,12 +283,13 @@ export async function fixPayment(tx: Tx, s: BranchScope, access: Access, id: str
   const name = DELIVERY_PAYMENT_NAMES[to];
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { kind: to as SalePaymentMethod, name, tendered: to === 'CASH' ? p.amount : null } });
   if (d.ticket.saleId) {
+    const sourceId = await ensurePosSource(tx, s.accountId, s.businessId, s.branchId);
+    // Önce eşleme (kaynak kilidi), sonra satış satırı: eşleme düzeltmesiyle aynı sıra.
+    await seedMappings(tx, s.accountId, sourceId, { products: [], staff: [], payments: [{ label: name, kind: to as SalePaymentMethod }] });
     await tx.salePayment.updateMany({
       where: { saleId: d.ticket.saleId, method: from as SalePaymentMethod, label: p.name },
       data: { method: to as SalePaymentMethod, label: name, labelKey: paymentKeyOf(name, to as SalePaymentMethod) },
     });
-    const sourceId = await ensurePosSource(tx, s.accountId, s.businessId, s.branchId);
-    await seedMappings(tx, s.accountId, sourceId, { products: [], staff: [], payments: [{ label: name, kind: to as SalePaymentMethod }] });
   }
   if (d.shiftId && d.shift && !d.shift.closedAt) {
     const delta = (to === 'CASH' ? p.amount : 0) - (from === 'CASH' ? p.amount : 0);
