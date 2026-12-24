@@ -6,7 +6,6 @@ import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
 import { actorName } from '../../finance/finance-common';
 import { sealConnectionSecret } from '../../pos-hub/secret';
-import { actorName } from '../../stock/stock-common';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
 import { editor, trackChannel } from '../menu-changes';
