@@ -6,9 +6,18 @@
  * açılır" yazar; o istek bu yüzden aynen kabul edilir. Yeni alanlardan birini
  * gönderen ekran ise seçimi açıkça yapmak zorundadır.
  */
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+
+import type { Access } from '../access/access';
 
 export const CONNECTION_CATEGORIES = ['SALES', 'FINANCE', 'STAFF', 'OPERATIONS'] as const;
+
+export const CONNECT_DENIED = 'Dış asistan bağlama yetkiniz yok.';
+
+/** Bağlantı açmak ve yetkisini genişletmek ayrı izindir; kesmek ve daraltmak değildir. */
+export function assertCanConnect(access: Access) {
+  if (!access.has('AI_CONNECT')) throw new ForbiddenException({ statusCode: 403, code: 'AI_CONNECT_DENIED', message: CONNECT_DENIED });
+}
 
 export interface CategoryChoice {
   categories?: string[];

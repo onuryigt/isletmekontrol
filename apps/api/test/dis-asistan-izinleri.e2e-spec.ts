@@ -174,7 +174,7 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       await put({ enabled: true, tools: ['her_sey'] }).expect(400);
       await put({ enabled: true, tools: ['kayit_ara'] }).expect(400);
       await put({ enabled: true, tools: ['cari_kart_oner'] }, B, B).expect(404);
-      const lead = await member('Vardiyacı', perms(['AI_USE', 'SHIFT_VIEW', 'SHIFT_MANAGE']));
+      const lead = await member('Vardiyacı', perms(['AI_USE', 'AI_CONNECT', 'SHIFT_VIEW', 'SHIFT_MANAGE']));
       const no = await api(lead).post('/ai/connections').send({ name: 'Fatura isteyen', categories: ['FINANCE'], writeTools: ['fatura_taslagi_yaz'] }).expect(403);
       expect(no.body.code).toBe('AI_WRITE_TOOL_DENIED');
       await connect(lead, { name: 'Vardiya yazan', categories: ['STAFF'], writeTools: ['vardiya_taslagi_yaz'] });
@@ -203,18 +203,81 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect(log.rows[0].meta.changes).toEqual({ name: { before: 'İlk ad', after: 'Depo asistanı' } });
       for (const name of ['', '   ', 'x'.repeat(61), 'a\u0000b']) await api(A).patch(`/ai/connections/${c.id}`).send({ name }).expect(400);
       await api(B, B).patch(`/ai/connections/${c.id}`).send({ name: 'Ele geçti' }).expect(404);
-      const other = await member('Meraklı', perms(['AI_USE']));
+      const other = await member('Meraklı', perms(['AI_USE', 'AI_CONNECT']));
       await api(other).patch(`/ai/connections/${c.id}`).send({ name: 'Benim' }).expect(404);
     });
 
     it('onaylayan yalnız yapay zekâ yöneticisine görünür', async () => {
-      const p = await member('Bağlayan', perms(['AI_USE']));
+      const p = await member('Bağlayan', perms(['AI_USE', 'AI_CONNECT']));
       const c = await connect(p, { name: 'Bağlayanın' });
       const mine = (await api(p).get('/ai/connections').expect(200)).body.items.find((i: any) => i.id === c.id);
       expect(mine.approvedBy).toBeNull();
       const all = (await api(A).get('/ai/connections?all=true').expect(200)).body.items.find((i: any) => i.id === c.id);
       expect(all.approvedBy).toEqual({ membershipId: p.membershipId, name: 'Bağlayan', at: c.view.createdAt });
       await api(p).get('/ai/connections?all=true').expect(403);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('ayrı bağlama izni', () => {
+    const migration = () => readFileSync(join(__dirname, '../prisma/migrations/20270301255300_dis_asistan_baglama_izni/migration.sql'), 'utf8');
+
+    it('asistanı kullanan ama bağlama izni olmayan kişi bağlantı açamaz, yazmayı açamaz; kesebilir', async () => {
+      const user = await member('Yalnız kullanan', perms(['AI_USE']));
+      expect((await api(user).get('/ai').expect(200)).body.externalAssistants).toMatchObject({ canConnect: false });
+      expect((await api(A).get('/ai').expect(200)).body.externalAssistants).toMatchObject({ canConnect: true });
+      await api(user).post('/ai/connections').send({ name: 'Olmaz' }).expect(403);
+      await api(user).get('/ai/oauth/request').query({ client_id: 'x', redirect_uri: 'https://a.example/cb' }).expect(403);
+      await api(user).post('/ai/oauth/approve').send({ clientId: 'x', redirectUri: 'https://a.example/cb', codeChallenge: 'x' }).expect(403);
+      await api(user).get('/ai/connections').expect(200);
+
+      const c = await member('Bağlayıp yitiren', perms(['AI_USE', 'AI_CONNECT']));
+      const conn = await connect(c, { name: 'Sonra kesilen' });
+      await rpc(conn.key, 'ping').expect(200);
+      await api(A).patch(`/roles/${c.roleId}`).send({ permissions: perms(['AI_USE']) }).expect(200);
+      expect((await rpc(conn.key, 'ping').expect(403)).body.code).toBe('AI_CONNECT_DENIED');
+      expect((await api(c).put(`/ai/connections/${conn.id}/write`).send({ enabled: true }).expect(403)).body.code).toBe('AI_CONNECT_DENIED');
+      await api(c).put(`/ai/connections/${conn.id}/write`).send({ enabled: false }).expect(200);
+      await api(c).post(`/ai/connections/${conn.id}/revoke`).expect(200);
+    });
+
+    it('bağlama izni şubeyle sınırlıysa dış asistan hesabın tamamını okumaz', async () => {
+      const wide = [{ permission: 'AI_USE', scope: 'ACCOUNT' }, { permission: 'SHIFT_VIEW', scope: 'ACCOUNT' }];
+      const second = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Uzak Şube' }).expect(201)).body.id;
+      const p = await member('Geniş', [...wide, { permission: 'AI_CONNECT', scope: 'BRANCH' }]);
+      const worker = await member('Uzakta Çalışan', perms(['SHIFT_VIEW']), A, { branchId: second });
+      const day = istDay(1);
+      await api(A).post('/shifts').send({ branchId: second, membershipId: worker.membershipId, startsAt: `${day}T09:00:00+03:00`, endsAt: `${day}T17:00:00+03:00` }).expect(201);
+      const c = await connect(p, { name: 'Şubeli' });
+      expect((await call(c.key, 'tomorrow_shifts', {})).content[0].text).not.toContain('Uzakta Çalışan');
+      await api(A).patch(`/roles/${p.roleId}`).send({ permissions: [...wide, { permission: 'AI_CONNECT', scope: 'ACCOUNT' }] }).expect(200);
+      expect((await call(c.key, 'tomorrow_shifts', {})).content[0].text).toContain('Uzakta Çalışan');
+    });
+
+    it('göç: asistanı kullanabilen her rol ve kişisel istisna bağlama iznini aynı kapsamla alır', async () => {
+      const p = await member('Göçen', perms(['AI_USE', 'AI_CONNECT']));
+      const c = await connect(p, { name: 'Göçten önceki' });
+      const off = await member('Kapalı', perms(['SHIFT_VIEW']));
+      await db.query('BEGIN');
+      try {
+        await db.query('DELETE FROM role_permissions WHERE account_id = $1 AND permission = $2', [A.accountId, 'AI_CONNECT']);
+        await db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, scope, updated_at) VALUES (gen_random_uuid(), $1, $2, 'AI_USE', 'REVOKE', NULL, now())`, [A.accountId, off.membershipId]);
+        await db.query(migration());
+        const rows = await db.query(
+          `SELECT u.scope AS use, c.scope AS connect FROM role_permissions u LEFT JOIN role_permissions c ON c.role_id = u.role_id AND c.permission = 'AI_CONNECT' WHERE u.account_id = $1 AND u.permission = 'AI_USE'`,
+          [A.accountId],
+        );
+        expect(rows.rowCount).toBeGreaterThan(3);
+        expect(rows.rows.every((r) => r.use === r.connect)).toBe(true);
+        expect((await db.query(`SELECT count(*)::int AS n FROM role_permissions WHERE role_id = $1 AND permission = 'AI_CONNECT'`, [off.roleId])).rows[0].n).toBe(0);
+        const o = await db.query(`SELECT effect FROM member_permission_overrides WHERE membership_id = $1 AND permission = 'AI_CONNECT'`, [off.membershipId]);
+        expect(o.rows).toEqual([{ effect: 'REVOKE' }]);
+        const forced = await db.query(`SELECT bool_and(relforcerowsecurity) AS ok FROM pg_class WHERE relname IN ('role_permissions', 'member_permission_overrides')`);
+        expect(forced.rows[0].ok).toBe(true);
+      } finally {
+        await db.query('ROLLBACK');
+      }
+      await rpc(c.key, 'ping').expect(200);
     });
   });
 });

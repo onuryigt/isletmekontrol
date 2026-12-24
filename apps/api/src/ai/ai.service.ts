@@ -42,6 +42,7 @@ import { PROVIDER_INFO } from './own-key/providers';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, type ReportRead, ToolResult } from './tools';
+import { usableWriteTools, writeToolView } from './write-tools';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { type Lang, prepareLanguage } from '../i18n/language';
@@ -402,6 +403,8 @@ export class AiService {
           types: settings.assistantEnabled && settings.documentEnabled && (own || this.provider.askDocument) ? fileTypes(own ? PROVIDER_INFO[own.provider].readsPdf : !!this.provider.readsPdf) : [],
           ...fileLimits(),
         },
+        /** Dış asistan bağlantısı: bağlama izni ve araç başına verilebilen yazma izinleri. */
+        externalAssistants: { canConnect: access.has('AI_CONNECT') && settings.connectionsEnabled, writeTools: usableWriteTools(access).map(writeToolView) },
         unread: await this.unread(tx, access),
         settings: canManage ? { ...settings } : null,
         ratings: canManage ? await this.ratingSummary(tx, now) : null,

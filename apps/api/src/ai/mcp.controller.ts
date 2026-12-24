@@ -17,6 +17,7 @@ import { PrismaService } from '../db/prisma.service';
 import { getModule } from '../modules/modules';
 import { loadAiSettings } from './ai.service';
 import { CATEGORY_LABEL } from './catalog';
+import { CONNECT_DENIED } from './connection-scope';
 import { AiConnectionsService } from './connections.service';
 import { handleMcp, McpContext, McpToolOutput } from './mcp';
 import { resourceMetadataUrl } from './oauth.controller';
@@ -121,6 +122,7 @@ export class McpController {
       return this.deny(res, 403, 'MODULE_DISABLED', `${getModule('AI')?.label ?? 'Yapay zekâ'} modülü kapalı. Hesap sahibi Ayarlar > Modüller sayfasından açabilir.`);
     }
     if (!access.has('AI_USE')) return this.deny(res, 403, 'FORBIDDEN', 'Yapay zekâ asistanını kullanma yetkiniz yok.');
+    if (!access.has('AI_CONNECT')) return this.deny(res, 403, 'AI_CONNECT_DENIED', CONNECT_DENIED);
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.connectionsEnabled) return this.deny(res, 403, 'AI_FEATURE_OFF', 'Dış asistan bağlantıları yapay zekâ ayarlarında kapalı.');
 
@@ -156,7 +158,8 @@ export class McpController {
           }
         }
         try {
-          const r = await this.tools.run(name, access, this.connections.now(), {
+          // Bağlama izni asistanınkinden darsa dış asistan da o şubelerle sınırlı okur.
+          const r = await this.tools.run(name, access.withScopeCeiling('AI_CONNECT'), this.connections.now(), {
             q: typeof args.q === 'string' ? args.q : undefined,
             period: typeof args.period === 'string' && args.period.trim() ? args.period.slice(0, 60) : undefined,
             categories: info.categories ?? [],

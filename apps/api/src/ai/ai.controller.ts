@@ -196,7 +196,7 @@ export class AiController {
   }
 
   @Post('connections')
-  @RequirePermission('AI_USE')
+  @RequirePermission('AI_CONNECT')
   createConnection(@CurrentAccess() access: Access, @Body() dto: CreateConnectionDto) {
     return this.connections.create(access, dto);
   }

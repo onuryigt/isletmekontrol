@@ -24,6 +24,7 @@ import { PartiesService } from '../finance/parties.service';
 import { CsvColumn } from '../reports/csv';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { ShiftDraftsService } from '../workforce/shift-drafts.service';
+import { assertCanConnect } from './connection-scope';
 import {
   assertOwnWriteTools,
   chosenWriteTools,
@@ -492,6 +493,7 @@ export class AiWriteActionsService {
    * yapay zekâ yöneticisi). Araç listesi verilmezse seçim olduğu gibi kalır.
    */
   async setWrite(access: Access, connectionId: string, enabled: boolean, tools?: string[]) {
+    if (enabled) assertCanConnect(access);
     if (enabled && tools && !tools.length) throw writeToolRequired();
     return this.db.run(access, async (tx) => {
       const c = await tx.aiConnection.findUnique({ where: { id: connectionId } });

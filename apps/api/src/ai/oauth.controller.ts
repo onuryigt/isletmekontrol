@@ -172,14 +172,14 @@ export class AiOAuthConsentController {
   constructor(private readonly oauth: AiOAuthService) {}
 
   @Get('request')
-  @RequirePermission('AI_USE')
+  @RequirePermission('AI_CONNECT')
   request(@CurrentAccess() access: Access, @Query() q: OAuthRequestQueryDto) {
     return this.oauth.request(access, q.client_id, q.redirect_uri, q.state);
   }
 
   @Post('approve')
   @HttpCode(200)
-  @RequirePermission('AI_USE')
+  @RequirePermission('AI_CONNECT')
   approve(@CurrentAccess() access: Access, @Body() dto: OAuthApproveDto) {
     return this.oauth.approve(access, dto);
   }
