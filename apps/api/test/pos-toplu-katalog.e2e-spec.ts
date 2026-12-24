@@ -345,4 +345,56 @@ describe('Toplu katalog işleri', () => {
       expect((await mine()).every((x) => x.archived)).toBe(true);
     });
   });
+
+  describe('toplu zam ön izlemesi', () => {
+    let ids: string[];
+    const preview = (items: object[], extra: object = {}) => post('/pos/menu/items/bulk/preview', { items, ...extra });
+    const save = async (items: object[]) => (await api(A).put('/pos/menu/items/bulk').send({ ...biz(), items }).expect(200)).body;
+    const age = (id: string, days: number) => db.query("UPDATE sale_price_changes SET changed_at = changed_at - make_interval(days => $2::int) WHERE external_id LIKE 'pos:' || $1::text || ':%'", [id, days]);
+
+    beforeAll(async () => {
+      ids = [];
+      for (const name of ['Zamlı', 'Eski zam', 'İndirimli', 'Geri alınan', 'Şubede zamlı', 'Dokunulmamış']) ids.push(await item({ name }));
+    });
+
+    it('son 7 günde artanları tarihiyle verir, kaydı engellemez, sayılar kayıtla aynıdır', async () => {
+      const [up, old, down, undone, branch, untouched] = ids;
+      await save([{ id: old, price: 1_200 }]);
+      await age(old, 8);
+      await save([{ id: down, price: 900 }]);
+      const batch = (await save([{ id: undone, price: 1_300 }])).batchId;
+      await api(A).post(`/pos/menu/price-batches/${batch}/undo`).expect(200);
+      await setBranch(branch, second, { price: 1_500 });
+      await save([{ id: up, price: 1_100 }]);
+      const items = [up, old, down, undone, branch, untouched].map((id) => ({ id, price: 2_000 }));
+      items[5].price = 1_000;
+      const seen = await preview(items);
+      expect(seen).toMatchObject({ updated: 5, scheduled: 0, unchanged: 1, batchId: null, recentDays: 7 });
+      expect(seen.recentIncreases).toEqual([{ itemId: up, name: 'Zamlı', branchId: null, oldPrice: 1_000, newPrice: 1_100, changedAt: expect.any(String), changedByName: 'Hesap Sahibi' }]);
+      expect(Date.now() - Date.parse(seen.recentIncreases[0].changedAt)).toBeLessThan(600_000);
+      expect((await menu()).get(up).price).toBe(1_100);
+
+      // Excel ön izlemesi: şube sütunu da kendi şubesinin geçmişiyle uyarır.
+      const excel = await post('/pos/menu/price-import', { dryRun: true, rows: [{ row: 2, id: up, price: '20,00' }, { row: 3, id: branch, branches: [{ branchId: second, price: '18,00' }] }] });
+      expect(excel.recentIncreases.map((r: any) => [r.itemId, r.branchId]).sort()).toEqual([[up, null], [branch, second]].sort());
+
+      const done = await save(items);
+      expect({ updated: done.updated, scheduled: done.scheduled, unchanged: done.unchanged }).toEqual({ updated: seen.updated, scheduled: seen.scheduled, unchanged: seen.unchanged });
+    });
+
+    it('ileri tarih ve yetki', async () => {
+      const at = new Date(Date.now() + 86_400_000).toISOString();
+      expect(await preview([{ id: ids[0], price: 2_500 }], { effectiveFrom: at })).toMatchObject({ updated: 0, scheduled: 1, unchanged: 0 });
+      expect((await db.query('SELECT count(*)::int AS n FROM pos_menu_price_schedules WHERE item_id = $1', [ids[0]])).rows[0].n).toBe(0);
+      await api(manager).post('/pos/menu/items/bulk/preview').send({ ...biz(), items: [{ id: ids[0], price: 1 }] }).expect(403);
+      await post('/pos/menu/items/bulk/preview', { items: [{ id: foreign, price: 1 }] }, 400);
+    });
+
+    it('5.000 ürünün hepsi yeni zamlıysa da ön izleme döner', async () => {
+      const all = (await db.query("SELECT id FROM pos_menu_items WHERE business_id = $1 AND code LIKE 'B-%'", [A.businessId])).rows.map((r) => r.id);
+      const seen = await preview(all.map((id) => ({ id, price: 1_800 })));
+      expect(seen.updated).toBe(5_000);
+      expect(seen.recentIncreases).toHaveLength(5_000);
+    });
+  });
 });
