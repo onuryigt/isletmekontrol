@@ -369,7 +369,7 @@ export class PrivacyService {
           }),
           tx.shift.findMany({ orderBy: { startsAt: 'asc' } }),
           tx.attendanceRecord.findMany({ orderBy: { clockInAt: 'asc' } }),
-          tx.task.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.task.findMany({ include: { files: { omit: { storageKey: true }, orderBy: { createdAt: 'asc' } } }, orderBy: { createdAt: 'asc' } }),
           tx.leaveRequest.findMany({ orderBy: { startDate: 'asc' } }),
           tx.shiftChangeRequest.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.availabilitySlot.findMany({ orderBy: [{ membershipId: 'asc' }, { createdAt: 'asc' }] }),

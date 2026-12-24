@@ -516,6 +516,9 @@ export const AUDIT_ACTIONS = {
   'ack_document_type.created': 'Belge türü eklendi',
   'ack_document_type.archived': 'Belge türü kaldırıldı',
   // Görevler (43. aşama)
+  'task.approved': 'Görev merkezce onaylandı',
+  'task.returned': 'Görev merkezden şubeye geri gönderildi',
+  'task.approval_changed': 'Görevin merkez onayı koşulu değişti',
   'task.reviewed': 'Görev değerlendirildi',
   'task.review_updated': 'Görev değerlendirmesi değişti',
   'task.review_removed': 'Görev değerlendirmesi geri alındı',
@@ -555,6 +558,9 @@ export const AUDIT_ACTIONS = {
   'inspection.reopened': 'Tamamlanan denetim yeniden açıldı',
   'inspection.cancelled': 'Denetim iptal edildi',
   'inspection.archived': 'Denetim arşivlendi ya da geri alındı',
+  'inspection.appealed': 'Denetime itiraz edildi',
+  'inspection.appeal_decided': 'Denetim itirazı karara bağlandı',
+  'inspection.appeal_withdrawn': 'Denetim itirazı geri alındı',
   'inspection.task_created': 'Denetimden düzeltici görev açıldı',
   'inspection.exported': 'Denetim listesi ya da raporu indirildi',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).
@@ -882,6 +888,7 @@ export const AUDIT_ACTIONS = {
   'training.session_updated': 'Eğitim oturumu değişti',
   'training.session_invited': 'Eğitim oturumuna davet gönderildi',
   'training.session_checked_in': 'Eğitim oturumunda yoklama alındı',
+  'training.session_scored': 'Eğitim oturumunda puan verildi ya da değişti',
   'training.session_closed': 'Eğitim oturumu bitirildi',
   'training.session_cancelled': 'Eğitim oturumu iptal edildi',
   'training.need_created': 'Eğitim ihtiyacı açıldı',

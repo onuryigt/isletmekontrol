@@ -630,7 +630,7 @@ export class AiToolsService {
         if (!branches.length) return { text: 'Görevini görebildiğiniz şube yok.', sources };
         const tz = branches[0].timezone;
         const rows = await tx.task.findMany({
-          where: { branchId: { in: branches.map((b) => b.id) }, status: 'OPEN', dueAt: { lt: now, gte: new Date(now.getTime() - 7 * 86_400_000) } },
+          where: { branchId: { in: branches.map((b) => b.id) }, status: 'OPEN', submittedAt: null, dueAt: { lt: now, gte: new Date(now.getTime() - 7 * 86_400_000) } },
           select: { title: true, dueAt: true, branchId: true, assignee: { select: { user: { select: { fullName: true } } } } },
           orderBy: { dueAt: 'asc' },
           take: 200,

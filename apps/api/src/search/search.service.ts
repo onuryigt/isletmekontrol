@@ -98,7 +98,7 @@ export class SearchService {
     const covered = branches.filter((b) => access.coversBranch('TASK_VIEW', b) || access.coversBranch('TASK_MANAGE', b));
     const rows = await tx.task.findMany({
       where: { ...trContains('title', q), OR: [{ branchId: { in: covered.map((b) => b.id) } }, { assigneeId: access.membershipId }] },
-      select: { id: true, title: true, status: true, branch: { select: { name: true } } },
+      select: { id: true, title: true, status: true, submittedAt: true, branch: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
       take: 20,
     });
@@ -107,7 +107,7 @@ export class SearchService {
       type: 'task' as SearchType,
       id: t.id,
       title: t.title,
-      subtitle: [t.branch.name, status[t.status] ?? null].filter(Boolean).join(' · '),
+      subtitle: [t.branch.name, t.status === 'OPEN' && t.submittedAt ? 'Onay bekliyor' : (status[t.status] ?? null)].filter(Boolean).join(' · '),
       link: `/panel/gorevler?ara=${encodeURIComponent(t.title)}`,
     }));
   }
