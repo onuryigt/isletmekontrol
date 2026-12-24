@@ -1033,6 +1033,9 @@ const sozluk: Record<string, string> = {
   "Ürünü kayıtlı olmayan satış": "Продажа без записанных товаров",
   "Carinin aldığı ürünler": "Товары, купленные на счёт",
   "Son alış tarihi": "Дата последней покупки",
+  "Gün bitti, {n} adisyon açık kaldı: {şube}": "День завершён, открытых счетов гостей: {n}, {şube}",
+  "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Не оплачено: {kalan}. Счета гостей: {liste}.",
+  "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Счета гостей: {liste}. Примите оплату и закройте их или отмените.",
 };
 
 export default sozluk;
