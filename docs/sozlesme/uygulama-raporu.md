@@ -1,0 +1,78 @@
+# Müşteri uygulaması raporu ve değerlendirmeler: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Bugünkü ekran (`?days=7|30|90`) aynen çalışır. Tutarlar kuruştur, günler `YYYY-AA-GG` ve iki uç dahildir.
+
+Tüm uçlar `LOYALTY_MANAGE` yetkisini işletmenin tamamında ister (yoksa 403). Başka hesabın işletmesi 404'tür.
+
+**Yetenek bayrakları:** `GET /mobile-admin/reports` yanıtındaki `customRange: true` serbest tarih, 12 ay, gruplama ve dosyayı; `GET /mobile-admin/ratings` yanıtındaki `paged: true` tarih, yıldız ve sayfa süzgecini bildirir. Bayrak yoksa sunucu eskidir: yalnız `businessId` ve `days` gönderin.
+
+## 1. Rapor
+
+`GET /mobile-admin/reports?businessId=…&from=2027-03-01&to=2027-03-31&group=week`
+
+| Alan | Kural |
+|---|---|
+| `days` | 7, 30, 90 ya da 365. Bugün dahil son günler. Varsayılan 30. `from`/`to` varsa okunmaz |
+| `from`, `to` | Serbest tarih, en çok 366 gün |
+| `group` | `day`, `week`, `month`. Verilirse yanıta `groups` eklenir |
+
+```json
+{
+  "customRange": true, "days": 31, "fromDay": "2027-03-01", "toDay": "2027-03-31",
+  "from": "2027-03-01T00:00:00.000Z", "to": "2027-04-01T00:00:00.000Z",
+  "current": {
+    "activeMembers": 120, "newUsers": 34, "installs": 12,
+    "notificationsSent": 400, "notificationsOpened": 90, "openRate": 0.225, "storyViews": 800,
+    "inAppOrders": 52, "cancelledOrders": 3, "inAppSales": 940000, "inAppRefunds": 20000,
+    "openOrders": 2, "openOrderTotal": 30000, "inAppOrderTotal": 950000,
+    "payments": 40, "paymentTotal": 700000, "paymentRefunds": 1, "paymentRefundTotal": 20000,
+    "giftsRedeemed": 5, "ratings": 18, "ratingAvg": 4.6
+  },
+  "previous": { "…": "aynı alanlar, hemen önceki aynı uzunlukta dönem" },
+  "daily": [ { "day": "2027-03-01", "…": "current ile aynı sayılar; openRate ve ratingAvg yok" } ],
+  "group": "week",
+  "groups": [ { "key": "2027-03-01", "from": "2027-03-01", "to": "2027-03-07", "…": "current ile aynı sayılar; openRate yok" } ],
+  "payments": { "count": 40, "total": 700000, "payers": 31, "average": 17500, "refunds": 1, "refundTotal": 20000, "net": 680000, "pendingRefunds": 0, "pendingRefundTotal": 0 },
+  "firstSaleStaff": { "total": 30, "items": [ { "membershipId": "…", "staffName": "Ayşe Garson", "count": 18 }, { "membershipId": null, "staffName": null, "count": 12 } ] },
+  "devices": 210, "topContents": [ { "id": "…", "title": "…", "kind": "STORY", "views": 300 } ]
+}
+```
+
+- **Sipariş tutarı satış raporuyla aynıdır.** `inAppSales - inAppRefunds`, uygulama siparişlerinin satış raporundaki net cirosudur. Satış kendi iş gününe, iade iadenin iş gününe yazılır; şubenin gün dönümü geçerlidir (04:00'te dönen şubede 02:00 siparişi önceki gündedir). İade günü satıştan sonraysa günün neti eksi olabilir.
+- İptal edilen ve reddedilen sipariş `cancelledOrders` içindedir, sayıya ve tutara girmez.
+- Henüz ödenmemiş adisyon satış raporunda yoktur; `openOrders` ve `openOrderTotal` ayrı gösterilir. `inAppOrderTotal = inAppSales - inAppRefunds + openOrderTotal`.
+- `newUsers`: uygulamayı ilk kez o gün kullanan üye. `installs`: bildirimi ilk açan cihaz.
+- **Grup toplamı dönem toplamına eşittir.** Tek istisna `activeMembers`: her satırda tekil kişidir, toplanmaz. Grafikte dönem sayısı için `current.activeMembers` yazılır. Kenardaki hafta ve ay dönemin içinde kalan kısımdır (`from`/`to`).
+- `payments`: uygulamadan alınan ödemeler. Bankadan sonucu gelmeyen iade `pendingRefunds` içindedir, `net`ten düşmez.
+- `firstSaleStaff`: uygulamayı kullanan üyelerin dönemdeki **ilk** satışını yapan personel. `staffName: null` "Personel yazılmamış" diye gösterilir. Tutar gelmez.
+
+## 2. Dosya
+
+`GET /mobile-admin/reports/export?businessId=…&from=…&to=…&group=month&format=xlsx` (`csv` ya da `xlsx`, varsayılan csv; `group` varsayılan `day`).
+
+Satırlar `groups`, son satır "Toplam" (`current`). Başlıklar istek dilindedir. İndirme denetim kaydına yazılır.
+
+## 3. Değerlendirmeler
+
+`GET /mobile-admin/ratings?businessId=…&from=…&to=…&branchId=…&maxStars=2&page=1&pageSize=50` (`businessId` dışında hepsi isteğe bağlı; `pageSize` en çok 200).
+
+```json
+{
+  "paged": true, "average": 4.6, "count": 212, "distribution": { "1": 1, "2": 1, "3": 0, "4": 0, "5": 210 },
+  "from": "2027-03-01", "to": "2027-03-31", "page": 1, "pageSize": 50, "total": 2,
+  "items": [ { "id": "…", "kind": "ORDER", "stars": 2, "comment": "Soğuktu", "reply": null, "createdAt": "…", "memberName": "Ece · 12345678", "branchId": "…", "branchName": "Merkez",
+    "receipt": { "saleId": "…", "ticketId": "…", "receiptNo": "A-41", "ticketNumber": 41, "link": "/panel/fisler?fis=…" } } ]
+}
+```
+
+- `average`, `count` ve `distribution` dönemin ve şubenin **bütün** kayıtlarındandır; `maxStars` bunları değiştirmez. Listenin satır sayısı `total`dır.
+- Tarih verilmezse bütün zamandır; sayfa verilmezse son 200 kayıt gelir.
+- `receipt` boşsa kaydın siparişi ya da satışı bulunamamıştır. `link` boşsa sipariş henüz ödenmemiştir ya da kişinin o şubede `SALES_VIEW` yetkisi yoktur: bağlantı gösterilmez.
+
+## Hatalar
+
+| Yanıt | Neden |
+|---|---|
+| 400 | Tarih biçimi, bitiş başlangıçtan önce, 366 günden uzun aralık, listede olmayan `days` ya da `group` |
+| 403 | `LOYALTY_MANAGE` yok ya da işletmenin tamamını kapsamıyor |
+| 404 | İşletme ya da `branchId` bulunamadı |

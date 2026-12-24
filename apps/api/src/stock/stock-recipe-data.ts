@@ -247,6 +247,27 @@ export async function lastSalePrices(tx: Tx, businessId: string, keys: string[])
   return new Map(rows.map((r) => [r.key, Number(r.price)]));
 }
 
+/**
+ * Satış ürünlerinin KDV oranı (on binde): menü kataloğundaki oran; katalogda
+ * yoksa son satışında bilinen oran. İkisi de yoksa anahtar haritada bulunmaz.
+ */
+export async function saleTaxRates(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
+  if (!keys.length) return new Map();
+  const items = await tx.posMenuItem.findMany({ where: { businessId, productKey: { in: keys } }, select: { productKey: true, taxRateBp: true } });
+  const out = new Map(items.map((i) => [i.productKey, i.taxRateBp]));
+  const rest = keys.filter((k) => !out.has(k));
+  if (!rest.length) return out;
+  const rows = await tx.$queryRaw<{ key: string; rate: number }[]>(Prisma.sql`
+    SELECT DISTINCT ON (si."product_key") si."product_key" AS key, si."tax_rate_bp" AS rate
+    FROM "sale_items" si
+    JOIN "sales" s ON s."id" = si."sale_id"
+    WHERE s."business_id" = ${businessId}::uuid AND s."status" = 'COMPLETED' AND si."tax_rate_bp" IS NOT NULL
+      AND si."product_key" IN (${Prisma.join(rest)})
+    ORDER BY si."product_key", s."sold_at" DESC`);
+  for (const r of rows) out.set(r.key, Number(r.rate));
+  return out;
+}
+
 /** Birimi ürün kartıyla bağdaşmayan reçete satırı. */
 export interface RecipeUnitIssue {
   recipeId: string;
@@ -267,9 +288,9 @@ export interface RecipeUnitIssue {
 const DRIFT = 0.05;
 
 /**
- * Satırın düşülen miktarı girilen miktar ve birimle hâlâ tutuyor mu. Hareketi
- * olmayan kartın stok birimi değişince satırlar yeniden hesaplanmaz: 250 g'lık
- * satır kg'a dönen karttan 250 kg düşer.
+ * Satırın düşülen miktarı girilen miktar ve birimle hâlâ tutuyor mu. Kartın stok
+ * birimi değişince satırlar yeniden hesaplanır (`rebaseRecipes`); bu denetim
+ * başka aileye geçen birimi ve eskiden kalmış bozuk satırı gösterir.
  */
 export function unitIssueOf(line: { quantity: Dec; baseQuantity: Dec; wastePercent: Dec }, from: UnitRef, to: UnitRef): RecipeUnitIssue['reason'] | null {
   if (from.family !== to.family) return 'FAMILY';

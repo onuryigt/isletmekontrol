@@ -29,6 +29,7 @@ import {
   CreateTransferDto,
   IgnoreProductDto,
   PreviewRecipeDto,
+  PriceTargetDto,
   ReasonDto,
   RecalculateDto,
   RecipeQueryDto,
@@ -40,6 +41,7 @@ import {
   TransferLotOptionsDto,
   TransferTargetsQueryDto,
   UpdateRecipeDto,
+  UsageExportQueryDto,
   UsageQueryDto,
 } from './stock2.dto';
 import { requestLanguage } from '../i18n/language';
@@ -165,8 +167,8 @@ export class Stock2Controller {
   }
 
   @Get('costs/:id')
-  cost(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.costs.detail(access, id);
+  cost(@CurrentAccess() access: Access, @Id() id: string, @Query() target: PriceTargetDto) {
+    return this.costs.detail(access, id, target);
   }
 
   @Get('products/:id/costs')
@@ -178,6 +180,13 @@ export class Stock2Controller {
   @RequirePermission('STOCK_MANAGE')
   addCost(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CostRecordDto) {
     return this.costs.addCost(access, id, dto);
+  }
+
+  @Post('cost-records/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('STOCK_MANAGE')
+  cancelCost(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
+    return this.costs.cancelCost(access, id, dto);
   }
 
   @Get('products/:id/insights')
@@ -369,5 +378,11 @@ export class Stock2Controller {
   @Get('usage')
   usage(@CurrentAccess() access: Access, @Query() q: UsageQueryDto) {
     return this.reports.usage(access, q);
+  }
+
+  /** Dönem sütunlu kullanım dosyası: toplam sütunları `usage` tablosuyla aynıdır. */
+  @Get('usage/export')
+  async usageExport(@CurrentAccess() access: Access, @Query() q: UsageExportQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'stock-usage', await this.reports.exportUsage(access, q, await requestLanguage()));
   }
 }

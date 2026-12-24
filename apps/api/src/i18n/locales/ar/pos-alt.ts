@@ -683,6 +683,23 @@ const sozluk: Record<string, string> = {
   "Teslimat ücreti (KDV dahil)": "رسوم التوصيل (شاملة الضريبة)",
   "Teslimat ücreti (kuruş, brüt içinde)": "رسوم التوصيل (قرش، ضمن الإجمالي)",
   "Teslimat ücreti KDV (kuruş)": "ضريبة رسوم التوصيل (قرش)",
+  "Uygulama raporu": "تقرير التطبيق",
+  "Etkin üye (tekil)": "الأعضاء النشطون (بلا تكرار)",
+  "Yeni kullanıcı": "مستخدمون جدد",
+  "Uygulama kurulumu": "تثبيتات التطبيق",
+  "Açılan bildirim": "الإشعارات المفتوحة",
+  "Hikâye görüntülenmesi": "مشاهدات القصص",
+  "Uygulama siparişi": "طلبات التطبيق",
+  "İptal edilen sipariş": "الطلبات الملغاة",
+  "Sipariş satışı (TL)": "مبيعات الطلبات (TL)",
+  "Sipariş iadesi (TL)": "مرتجعات الطلبات (TL)",
+  "Açık sipariş tutarı (TL)": "مبلغ الطلبات المفتوحة (TL)",
+  "Sipariş toplamı (TL)": "إجمالي الطلبات (TL)",
+  "Uygulama ödemesi": "مدفوعات التطبيق",
+  "Ödeme tutarı (TL)": "مبلغ المدفوعات (TL)",
+  "Ödeme iadesi": "استرداد المدفوعات",
+  "İade tutarı (TL)": "مبلغ الاسترداد (TL)",
+  "Teslim edilen hediye": "الهدايا المسلّمة",
 };
 
 export default sozluk;

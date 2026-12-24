@@ -6157,6 +6157,13 @@ model StockCostRecord {
   createdById   String?           @map("created_by_id") @db.Uuid
   createdByName String            @map("created_by_name")
   createdAt     DateTime          @default(now()) @map("created_at")
+  /// Kayıttan önceki maliyetin tarihi (elle girilen kayıtta yazılır; iptalde karta geri konur).
+  previousCostAt  DateTime? @map("previous_cost_at") @db.Date
+  /// Elle girilen kaydın iptali.
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelledById   String?   @map("cancelled_by_id") @db.Uuid
+  cancelledByName String?   @map("cancelled_by_name")
+  cancelReason    String?   @map("cancel_reason")
 
   account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
   product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
