@@ -877,6 +877,7 @@ export const AUDIT_ACTIONS = {
   'training.session_updated': 'Eğitim oturumu değişti',
   'training.session_invited': 'Eğitim oturumuna davet gönderildi',
   'training.session_checked_in': 'Eğitim oturumunda yoklama alındı',
+  'training.session_scored': 'Eğitim oturumunda puan verildi ya da değişti',
   'training.session_closed': 'Eğitim oturumu bitirildi',
   'training.session_cancelled': 'Eğitim oturumu iptal edildi',
   'training.need_created': 'Eğitim ihtiyacı açıldı',

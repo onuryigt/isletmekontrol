@@ -12,6 +12,7 @@ import { cleanText as clean } from './training';
 const cleanText = (raw: string | null | undefined, max = 2000): string => clean(raw, max);
 import {
   acceptOutcome,
+  attendanceOf,
   checkInCode,
   checkInOpen,
   feedbackSummary,
@@ -154,6 +155,11 @@ export class TrainingSessionService {
     return { s, ctx };
   }
 
+  /** Yoklama, puan ve kapanış aynı oturumda sırayla işlenir. */
+  private lock(tx: Tx, id: string) {
+    return tx.$queryRaw(Prisma.sql`SELECT id FROM training_sessions WHERE id = ${id}::uuid FOR UPDATE`);
+  }
+
   private requirePlanned(s: SessionRow) {
     if (s.status === 'CANCELLED') throw new ConflictException('Oturum iptal edildi.');
     if (s.status === 'DONE') throw new ConflictException('Oturum bitti; değiştirilemez.');
@@ -193,7 +199,7 @@ export class TrainingSessionService {
   // Görünümler
   // ---------------------------------------------------------------------------
 
-  private counts(rows: AttendeeRow[]) {
+  private counts(rows: AttendeeRow[], status: string) {
     return {
       invited: rows.length,
       accepted: rows.filter((r) => r.rsvp === 'ACCEPTED').length,
@@ -201,6 +207,7 @@ export class TrainingSessionService {
       waitlist: rows.filter((r) => r.rsvp === 'WAITLIST').length,
       pending: rows.filter((r) => r.rsvp === 'INVITED').length,
       attended: rows.filter((r) => !!r.checkedInAt).length,
+      absent: rows.filter((r) => attendanceOf(r, status) === 'ABSENT').length,
     };
   }
 
@@ -226,7 +233,7 @@ export class TrainingSessionService {
       closedAt: s.closedAt,
       cancelledAt: s.cancelledAt,
       cancelReason: s.cancelReason,
-      counts: this.counts(rows),
+      counts: this.counts(rows, s.status),
       full: !hasRoom(s.capacity, rows),
     };
   }
@@ -296,6 +303,8 @@ export class TrainingSessionService {
             waitlistedAt: r.waitlistedAt,
             checkedInAt: r.checkedInAt,
             checkInMethod: r.checkInMethod,
+            attendance: attendanceOf(r, s.status),
+            score: r.score,
             completedAt: r.completedAt,
             certificateId: r.certificateId,
           })),
@@ -484,7 +493,9 @@ export class TrainingSessionService {
   }
 
   async panelCheckIn(access: Access, id: string, dto: PanelCheckInDto) {
+    if (dto.present ? dto.absent : dto.score != null) throw new BadRequestException('Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.');
     return this.db.run(access, async (tx) => {
+      await this.lock(tx, id);
       const { s } = await this.managed(tx, access, id);
       this.requirePlanned(s);
       const row = await tx.trainingSessionAttendee.findUnique({ where: { sessionId_membershipId: { sessionId: id, membershipId: dto.membershipId } } });
@@ -497,11 +508,34 @@ export class TrainingSessionService {
       await tx.trainingSessionAttendee.update({
         where: { id: row.id },
         data: dto.present
-          ? { checkedInAt: row.checkedInAt ?? new Date(), checkInMethod: row.checkInMethod ?? 'PANEL', checkedInByName: row.checkedInByName ?? name, rsvp: 'ACCEPTED' }
-          : { checkedInAt: null, checkInMethod: null, checkedInByName: null },
+          ? { checkedInAt: row.checkedInAt ?? new Date(), checkInMethod: row.checkInMethod ?? 'PANEL', checkedInByName: row.checkedInByName ?? name, rsvp: 'ACCEPTED', absentAt: null, score: dto.score }
+          : { checkedInAt: null, checkInMethod: null, checkedInByName: null, score: null, absentAt: dto.absent ? (row.absentAt ?? new Date()) : null },
       });
-      await audit(tx, access, { action: 'training.session_checked_in', entityType: 'TRAINING_SESSION', entityId: id, meta: { title: s.title, member: row.personName, present: dto.present, method: 'PANEL' } });
+      await audit(tx, access, { action: 'training.session_checked_in', entityType: 'TRAINING_SESSION', entityId: id, meta: { title: s.title, member: row.personName, present: dto.present, ...(dto.absent ? { absent: true } : {}), method: 'PANEL' } });
+      if (dto.present && dto.score !== undefined && dto.score !== row.score) await this.auditScore(tx, access, s, row, dto.score);
       return { ok: true };
+    });
+  }
+
+  private auditScore(tx: Tx, access: Access, s: SessionRow, row: AttendeeRow, score: number | null) {
+    return audit(tx, access, { action: 'training.session_scored', entityType: 'TRAINING_SESSION', entityId: s.id, meta: { title: s.title, member: row.personName, score, previousScore: row.score } });
+  }
+
+  /** Katılanın puanını yazar, düzeltir ya da siler. Belgesi verildiyse belgedeki puan da değişir. */
+  async setScore(access: Access, id: string, membershipId: string, score: number | null) {
+    return this.db.run(access, async (tx) => {
+      await this.lock(tx, id);
+      const { s } = await this.managed(tx, access, id);
+      if (s.status === 'CANCELLED') throw new ConflictException('Oturum iptal edildi.');
+      const row = await tx.trainingSessionAttendee.findUnique({ where: { sessionId_membershipId: { sessionId: id, membershipId } } });
+      if (!row) throw new NotFoundException('Davetli bulunamadı.');
+      if (!row.checkedInAt) throw new ConflictException({ statusCode: 409, code: 'ATTENDEE_NOT_PRESENT', message: 'Puan yalnız yoklamada bulunan kişiye verilir.' });
+      if (score !== row.score) {
+        await tx.trainingSessionAttendee.update({ where: { id: row.id }, data: { score } });
+        if (row.certificateId) await tx.trainingCertificate.updateMany({ where: { id: row.certificateId }, data: { score } });
+        await this.auditScore(tx, access, s, row, score);
+      }
+      return { ok: true, score };
     });
   }
 
@@ -517,6 +551,7 @@ export class TrainingSessionService {
 
   async close(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
+      await this.lock(tx, id);
       const { s, ctx } = await this.managed(tx, access, id);
       this.requirePlanned(s);
       if (ctx.now < s.startsAt) throw new ConflictException('Oturum başlamadan bitirilemez.');
@@ -537,7 +572,7 @@ export class TrainingSessionService {
           const x = await this.training.issueCertificate(
             tx,
             access,
-            { courseId: course?.id ?? null, sessionId: s.id, title: course?.title ?? s.title, validDays: course?.certificateValidDays ?? null, membershipId: r.membershipId, personName: ctx.personById.get(r.membershipId)?.name ?? r.personName, score: null },
+            { courseId: course?.id ?? null, sessionId: s.id, title: course?.title ?? s.title, validDays: course?.certificateValidDays ?? null, membershipId: r.membershipId, personName: ctx.personById.get(r.membershipId)?.name ?? r.personName, score: r.score },
             ctx,
           );
           certificateId = x.id;
@@ -545,10 +580,12 @@ export class TrainingSessionService {
         }
         await tx.trainingSessionAttendee.update({ where: { id: r.id }, data: { completedAt: ctx.now, certificateId } });
       }
+      const missing = rows.filter((r) => attendanceOf(r, 'DONE') === 'ABSENT');
+      await tx.trainingSessionAttendee.updateMany({ where: { id: { in: missing.filter((r) => !r.absentAt).map((r) => r.id) } }, data: { absentAt: ctx.now } });
       await tx.trainingSession.update({ where: { id }, data: { status: 'DONE', closedAt: ctx.now } });
       // Bu oturuma bağlı ihtiyaçlar karşılanmış olur.
       const met = await tx.trainingNeed.updateMany({ where: { sessionId: id, status: { in: ['OPEN', 'PLANNED'] } }, data: { status: 'DONE', closedAt: ctx.now } });
-      await audit(tx, access, { action: 'training.session_closed', entityType: 'TRAINING_SESSION', entityId: id, meta: { title: s.title, attended: present.length, invited: rows.length, certificates, needsMet: met.count } });
+      await audit(tx, access, { action: 'training.session_closed', entityType: 'TRAINING_SESSION', entityId: id, meta: { title: s.title, attended: present.length, absent: missing.length, invited: rows.length, certificates, needsMet: met.count } });
       if (present.length) {
         await notifyLocalized(this.notifications, tx, access.accountId, {
           kind: 'TRAINING_SESSION',
@@ -559,7 +596,7 @@ export class TrainingSessionService {
           exclude: access.membershipId,
         });
       }
-      return { attended: present.length, certificates, needsMet: met.count };
+      return { attended: present.length, absent: missing.length, certificates, needsMet: met.count };
     });
   }
 
@@ -599,7 +636,7 @@ export class TrainingSessionService {
       const mine = await tx.trainingSessionAttendee.findMany({ where: { membershipId: access.membershipId } });
       if (!mine.length) return { items: [] };
       const sessions = await tx.trainingSession.findMany({ where: { id: { in: mine.map((r) => r.sessionId) } }, orderBy: { startsAt: 'desc' } });
-      const all = await tx.trainingSessionAttendee.findMany({ where: { sessionId: { in: sessions.map((s) => s.id) } }, select: { sessionId: true, membershipId: true, rsvp: true, waitlistedAt: true, checkedInAt: true } });
+      const all = await tx.trainingSessionAttendee.findMany({ where: { sessionId: { in: sessions.map((s) => s.id) } }, select: { sessionId: true, membershipId: true, rsvp: true, waitlistedAt: true, checkedInAt: true, absentAt: true } });
       const titles = await this.courseTitles(tx, sessions.map((s) => s.courseId));
       const now = ctx.now;
       return {
@@ -627,6 +664,8 @@ export class TrainingSessionService {
             rsvpLabel: RSVP_LABEL[me.rsvp as Rsvp] ?? me.rsvp,
             waitlistPosition: me.rsvp === 'WAITLIST' ? queue.findIndex((r) => r.membershipId === access.membershipId) + 1 : null,
             checkedInAt: me.checkedInAt,
+            attendance: attendanceOf(me, s.status),
+            score: me.score,
             completedAt: me.completedAt,
             certificateId: me.certificateId,
             rating: me.rating,
@@ -759,11 +798,11 @@ export class TrainingSessionService {
       }
       const me = mine.find((r) => r.sessionId === s.id)!;
       if (me.checkedInAt) return { sessionId: s.id, title: s.title, already: true };
-      if (me.rsvp !== 'ACCEPTED') {
+      if (!holdsSeat(me)) {
         const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: s.id, NOT: { id: me.id } } });
         if (!hasRoom(s.capacity, rows)) throw new ConflictException('Kontenjan dolu. Eğitmene haber verin.');
       }
-      await tx.trainingSessionAttendee.update({ where: { id: me.id }, data: { checkedInAt: now, checkInMethod: 'CODE', checkedInByName: me.personName, rsvp: 'ACCEPTED', respondedAt: me.respondedAt ?? now, waitlistedAt: null } });
+      await tx.trainingSessionAttendee.update({ where: { id: me.id }, data: { checkedInAt: now, checkInMethod: 'CODE', checkedInByName: me.personName, rsvp: 'ACCEPTED', respondedAt: me.respondedAt ?? now, waitlistedAt: null, absentAt: null } });
       await audit(tx, access, { action: 'training.session_checked_in', entityType: 'TRAINING_SESSION', entityId: s.id, meta: { title: s.title, member: me.personName, present: true, method: 'CODE' } });
       return { sessionId: s.id, title: s.title, already: false };
     });
