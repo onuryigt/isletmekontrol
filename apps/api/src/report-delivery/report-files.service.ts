@@ -16,7 +16,7 @@ import { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
-import { DepthQueryDto } from '../sales/dto';
+import { DepthQueryDto, REPORT_FORMATS, type ReportFormat } from '../sales/dto';
 import { DEPTH_CATALOG, SalesDepthService } from '../sales/sales-depth.service';
 import { CreateReportFileDto, ReportFileListQueryDto } from './report-delivery.dto';
 import { ReportFileStorage } from './report-file-storage';
@@ -69,7 +69,7 @@ export class ReportFilesService {
 
   /** Dosya hazırlanabilecek raporlar: bütün derin satış raporları (gizli alt raporlar hariç). */
   catalog() {
-    return DEPTH_CATALOG.filter((e) => !e.hidden).map((e) => ({ slug: e.slug, title: e.title, group: e.group }));
+    return DEPTH_CATALOG.filter((e) => !e.hidden).map((e) => ({ slug: e.slug, title: e.title, group: e.group, exportFormats: REPORT_FORMATS }));
   }
 
   private mine(access: Access): Prisma.ReportFileWhereInput {
@@ -92,6 +92,7 @@ export class ReportFilesService {
       const msg = first.constraints ? Object.values(first.constraints)[0] : tmsg('Süzgeç geçersiz: {property}', { property: first.property });
       throw new BadRequestException(msg.includes('should not exist') ? tmsg('Bilinmeyen süzgeç: {property}', { property: first.property }) : msg);
     }
+    await this.depth.checkFilters(access, entry.slug, q);
     const now = new Date();
     const row = await this.db.run(access, async (tx) => {
       const pending = await tx.reportFile.count({ where: { createdById: access.userId, status: { in: ['PENDING', 'RUNNING'] } } });
@@ -187,7 +188,7 @@ export class ReportFilesService {
       if (!loaded.ok) return (await fail('Dosyayı isteyen kişi artık bu hesabın üyesi değil.'), false);
       if (!loaded.access.has('SALES_VIEW')) return (await fail('Dosyayı isteyen kişinin satış raporlarını görme izni kalmadı.'), false);
       const q = plainToInstance(DepthQueryDto, claimed.params as Record<string, string>);
-      const file = await this.depth.export(loaded.access, claimed.reportSlug, q, claimed.format === 'xlsx' ? 'xlsx' : 'csv');
+      const file = await this.depth.export(loaded.access, claimed.reportSlug, q, claimed.format as ReportFormat);
       const size = await this.storage.write(accountId, id, file.body);
       const rows = typeof file.meta?.rows === 'number' ? file.meta.rows : null;
       await this.db.run({ accountId }, (tx) =>
