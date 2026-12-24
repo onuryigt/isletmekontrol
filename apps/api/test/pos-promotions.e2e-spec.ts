@@ -13,6 +13,7 @@ import { Client } from 'pg';
 
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
+import { deliveryKit } from './pos-delivery-kit';
 import { applyPromotions, type PromotionDef } from '../src/pos/promotions';
 
 jest.setTimeout(120_000);
@@ -569,5 +570,21 @@ describe('POS-4b promosyonlar', () => {
     // Bağlantı gelince ilk işlemde yeniden değerlendirilir.
     b = (await cmd(M(), b, { type: 'SET_NOTE', lineId: b.lines[0].id, note: 'acılı' })).ticket;
     expect(b.promoTotal).toBe(2_000);
+  });
+
+  it('paket siparişi hakkı kayıtta alır: aynı anda üç siparişten yalnız biri indirimli; iptal hakkı geri verir', async () => {
+    const k = await deliveryKit(app, 'Paket şubesi');
+    const p = (await k.api.post(P).send({ businessId: k.businessId, name: 'Paket sınırlı', itemIds: [k.item], effectType: 'PERCENT', effectValue: 1000, usageLimit: 1 }).expect(201)).body;
+    const used = async () => (await k.api.get(P).query({ businessId: k.businessId }).expect(200)).body.promotions.find((x: any) => x.id === p.id).usage;
+    const res = await Promise.all([1, 2, 3].map(() => k.t.post(`${k.root}/orders`).send(k.order())));
+    expect(res.map((r) => r.status)).toEqual([201, 201, 201]);
+    const rows = res.map((r) => r.body as { id: string; total: number });
+    expect(rows.map((r) => r.total).sort((a, b) => a - b)).toEqual([9_000, 10_000, 10_000]);
+    expect(await used()).toEqual({ used: 1, limit: 1, left: 0 });
+    const id = rows.find((r) => r.total === 9_000)!.id;
+    await k.act(id, 'approve');
+    expect(await used()).toEqual({ used: 1, limit: 1, left: 0 });
+    await k.act(id, 'cancel', { reason: 'Ürün tükendi' });
+    expect(await used()).toEqual({ used: 0, limit: 1, left: 1 });
   });
 });
