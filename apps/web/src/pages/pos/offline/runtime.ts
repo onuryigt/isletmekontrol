@@ -614,7 +614,8 @@ export class OfflineRuntime {
    */
   private hubMenu(): HubMenu | undefined {
     const n = Date.now();
-    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
+    // Bağlantı her an kesilebilir: kurallar saklanmaz.
+    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu && { ...this.menuCache.menu, rules: this.pricing() };
     const pkg = readCachedPackage(this.terminalId || undefined);
     const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])), rules: this.pricing() } : undefined;
     this.menuCache = { at: n, menu };

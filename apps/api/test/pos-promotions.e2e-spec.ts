@@ -450,6 +450,9 @@ describe('POS-4b promosyonlar', () => {
       const t = res[0].status === 409 ? M() : K();
       expect((await pay(t, lost.body.ticket)).status).toBe('PAID');
       expect(await usage(p.id)).toEqual({ used: 1, limit: 1, left: 0 });
+      // Fişin geçmişinde tür adı değil, okunur yazı durur.
+      const detail = (await api(A).get(`/pos-admin/tickets/${lost.body.ticket.id}`).expect(200)).body;
+      expect(JSON.stringify(detail)).toContain('"label":"Kampanya hakkı bitti"');
       await api(A).patch(`${P}/${p.id}`).send({ archived: true }).expect(200);
     }
   });

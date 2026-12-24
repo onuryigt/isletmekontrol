@@ -64,6 +64,9 @@ export const EVENT_LABEL: Record<string, string> = {
   UNDO_MERGE: 'Birleştirme geri alındı',
   MOVE_LINES: 'Kalem taşındı',
   SET_TICKET_NOTE: 'Adisyon notu',
+  APPLY_PROMOTION: 'Kampanya seçildi',
+  REMOVE_PROMOTION: 'Kampanya kaldırıldı',
+  PROMO_LOST: 'Kampanya hakkı bitti',
 };
 
 function eventLabel(type: string, payload: Prisma.JsonValue) {

@@ -164,6 +164,41 @@ describe('Tek kullanımlık kupon', () => {
     expect(treats.rows).toEqual([expect.objectContaining({ label: 'Kola', quantity: 1, value: 4_000 })]);
     const row = (await api(A).get(P).query({ businessId: A.businessId }).expect(200)).body.promotions.find((x: any) => x.id === p.id);
     expect(row.stats.allTime).toMatchObject({ tickets: 1, items: 1, discount: 4_000 });
+
+    // Birleşen otomatik kampanya aynı satıra girse de bedava adet ikram raporunda durur.
+    const stack = await create({ name: 'A bedava kola', effectType: 'FREE_ITEM', effectValue: undefined, itemIds: [kolaId], stackable: true });
+    const auto = await create({ name: 'B kola yüzde', applyMode: 'AUTO', couponKind: undefined, itemIds: [kolaId], stackable: true });
+    t = (await cmd(M(), await ticketWith(M(), [[kolaId, 2]]), use((await some(stack.id))[0]))).ticket;
+    expect(t.total).toBe(3_600);
+    await pay(M(), t);
+    await api(A).patch(`${P}/${auto.id}`).send({ archived: true }).expect(200);
+    expect((await api(A).get('/sales-reports/treats').query({ branchId: A.branchId }).expect(200)).body.rows).toEqual([expect.objectContaining({ label: 'Kola', quantity: 2, value: 8_000 })]);
+  });
+
+  it('yalnız ücretsiz ürün olan adisyon ödemesiz kapanır, kod kullanılır; yeniden açılınca geri döner', async () => {
+    const p = await create({ name: 'Yalnız kola', effectType: 'FREE_ITEM', effectValue: undefined, itemIds: [kolaId] });
+    const [code] = await some(p.id);
+    let t = (await cmd(M(), await ticketWith(M(), [[kolaId, 1]]), use(code))).ticket;
+    expect(t.total).toBe(0);
+    t = (await cmd(M(), t, { type: 'CLOSE' })).ticket;
+    expect([t.status, await statusOf(p.id, code)]).toEqual(['PAID', 'USED']);
+    await cmd(M(), t, { type: 'REOPEN', reason: 'Yanlış kapatıldı' });
+    expect(await statusOf(p.id, code)).toBe('RESERVED');
+  });
+
+  it('süresi dolan kodu öteki kasa girerken ilk adisyon öderse kod yalnız birinde indirim yapar', async () => {
+    const p = await create({ name: 'Süresi dolan', itemIds: [burgerId] });
+    for (const code of await some(p.id, 4)) {
+      const a = (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket;
+      await db.query(`UPDATE pos_coupon_codes SET reserved_until = now() - interval '1 minute' WHERE promotion_id = $1`, [p.id]);
+      const b = await ticketWith(K(), [[burgerId, 1]]);
+      const [x, y] = await Promise.all([post(M(), a, payBody(a)), post(K(), b, use(code))]);
+      expect([[200, 400], [409, 200]]).toContainEqual([x.status, y.status]);
+      if (y.status === 200) expect((await pay(K(), y.body.ticket)).total).toBe(18_000);
+      expect(await statusOf(p.id, code)).toBe('USED');
+    }
+    const { n } = (await db.query(`SELECT count(*)::int AS n FROM pos_tickets WHERE status = 'PAID' AND promo_notes @> $1::jsonb`, [JSON.stringify([{ promotionId: p.id, applied: true }])])).rows[0];
+    expect(n).toBe(4);
   });
 
   it('liste durum, tarih, adisyon ve kasiyerle süzülür; CSV ve Excel iner; kullanılmamış kod iptal edilir', async () => {
@@ -215,6 +250,17 @@ describe('Tek kullanımlık kupon', () => {
     expect(locked.body.code).toBe('POS_COUPON_LOCKED');
     // Sınır denemeyi yapan kasayadır; öteki kasa çalışır.
     expect((await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), use(code))).ticket.total).toBe(18_000);
+  });
+
+  it('yetkisiz kişi ve yalnız şube yetkili müdür kod üretemez, göremez, indiremez, iptal edemez', async () => {
+    const p = await create({ name: 'Yetki', itemIds: [burgerId] });
+    for (const role of ['Personel', 'Şube Müdürü']) {
+      const who = api(await invite(role, [{ branchId: A.branchId }], `${role} Kişi`), A);
+      await who.post(`${P}/${p.id}/coupons`).send({ requestId: randomUUID(), count: 1 }).expect(403);
+      await who.get(`${P}/${p.id}/coupons`).expect(403);
+      await who.get(`${P}/${p.id}/coupons/export`).expect(403);
+      await who.post(`${P}/${p.id}/coupons/cancel`).send({ ids: [randomUUID()] }).expect(403);
+    }
   });
 
   it('başka işletme kodu göremez, kullanamaz, üretemez', async () => {

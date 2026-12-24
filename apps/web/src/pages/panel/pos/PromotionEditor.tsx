@@ -212,7 +212,7 @@ export function PromotionDialog({
         <DialogContent dividers>
           <Stack spacing={2}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select label={translate('Promosyon türü')} value={d.kind} onChange={e => set({ kind: e.target.value as PromoKind })} sx={{ minWidth: 170 }}>
+              <TextField select label={translate('Promosyon türü')} value={d.kind} onChange={e => set({ kind: e.target.value as PromoKind })} sx={{ width: { xs: '100%', sm: 170 }, flexShrink: 0 }}>
                 {Object.entries(PROMO_KINDS).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
               </TextField>
               <TextField autoFocus label={translate('Ad')} required value={d.name} onChange={(e) => set({ name: e.target.value })} helperText={translate('Satış ekranında kalemin yanında ve fişte görünür.')} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ flex: 1 }} />

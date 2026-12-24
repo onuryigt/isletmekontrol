@@ -103,6 +103,9 @@ export const EVENT_LABEL: Record<string, string> = {
   PAYMENT_MATCH: 'Kart ödemesi eşlendi (sonra eşle)',
   PAYMENT_CANCEL: 'Terminal isteği iptal edildi',
   CHANGE_PRODUCT: 'Kalemin ürünü değişti',
+  APPLY_PROMOTION: 'Kampanya seçildi',
+  REMOVE_PROMOTION: 'Kampanya kaldırıldı',
+  PROMO_LOST: 'Kampanya hakkı bitti',
 };
 
 /** Yetkiyi yalnız bu istekte genişletir (panel düzeltme zincirinin iç adımları için). */

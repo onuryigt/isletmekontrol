@@ -561,7 +561,9 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       const a = Math.min(amounts.get(id) ?? 0, remaining(l));
       if (a <= 0) continue;
       const prev = out.lines.get(id);
-      out.lines.set(id, { amount: (prev?.amount ?? 0) + a, promotionId: p.id, name: prev ? `${prev.name} + ${p.name}` : p.name });
+      // İkram raporu bedava ürünü satırın kimliğinden tanır: birleşen kampanya onu değiştirmez.
+      const freeItem = prev && promos.some((x) => x.id === prev.promotionId && x.effectType === 'FREE_ITEM');
+      out.lines.set(id, { amount: (prev?.amount ?? 0) + a, promotionId: freeItem ? prev.promotionId : p.id, name: prev ? `${prev.name} + ${p.name}` : p.name });
       taken.set(id, { stackable: p.stackable && (taken.get(id)?.stackable ?? true) });
       total += a;
     }
