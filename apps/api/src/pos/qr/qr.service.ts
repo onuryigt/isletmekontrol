@@ -143,7 +143,7 @@ export class QrService {
       const parents = view ? await categoryParents(tx, businessId) : new Map<string, string | null>();
       const i18n = await guestTranslations(tx, defs.items.values(), rows);
       // Misafir yalnız seçim metnini görür. Stok anahtarları ve maliyetler çıkmaz.
-      const groups = (values: CatalogGroup[]) => visibleGroups(values).map(({ hidden: _hidden, ...g }) => ({
+      const groups = (values: CatalogGroup[]) => visibleGroups(values).map(({ hidden: _hidden, ownLimits: _own, ...g }) => ({
         ...g, options: g.options.map(o => ({
           id: o.id, name: o.name, names: i18n.options.get(o.id), priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault,
         }))

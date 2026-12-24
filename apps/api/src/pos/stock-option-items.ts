@@ -23,7 +23,7 @@ import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { lockRows } from '../stock/stock-locks';
 import { lockUnits } from '../stock/stock-unit-change';
 import { byItem } from './catalog-rows';
-import { assertGroupLimit } from './item-groups';
+import { assertGroupLimit, rulesInItem } from './item-groups';
 import { checkVisible } from './options.service';
 import { optionSaleKey } from './options-source';
 import type { StockOptionToItemsDto } from './pos.dto';
@@ -32,7 +32,7 @@ import { lockItems } from './price-writer';
 const bad = (message: string, code = 'POS_OPTIONS_INVALID') => new BadRequestException({ statusCode: 400, code, message });
 type Item = { id: string; name: string; productKey: string };
 type Option = { id: string; saleKey: string };
-type Link = { itemId: string; groupId: string; sortOrder: number; showWhenOptionIds: string[]; hiddenOptionIds: string[] };
+type Link = { itemId: string; groupId: string; sortOrder: number; showWhenOptionIds: string[]; hiddenOptionIds: string[]; minSelect: number | null; maxSelect: number | null };
 type LinksOf = (itemId: string) => Link[];
 
 export async function applyStockOption(tx: Tx, access: Access, dto: StockOptionToItemsDto) {
@@ -91,7 +91,7 @@ export async function applyStockOption(tx: Tx, access: Access, dto: StockOptionT
 
   // 3. Ürün bağları ve reçete opsiyonları.
   await lockRows(tx, 'stock_recipes', (await tx.stockRecipe.findMany({ where: { businessId, productKey: { in: items.map((i) => i.productKey) } }, select: { id: true } })).map((r) => r.id));
-  const linksOf: LinksOf = byItem(await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: items.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, sortOrder: true, showWhenOptionIds: true, hiddenOptionIds: true } }));
+  const linksOf: LinksOf = byItem(await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: items.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, sortOrder: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } }));
   const removed = remove.length ? await removeFrom(tx, access, { businessId, productId: product.id, group, option, items: remove, linksOf, actor }) : 0;
   const done = add.length ? await addTo(tx, access, { dto, product, group, option, optionName, items: add, linksOf, actor, baseQuantity }) : { linked: 0, recipesCreated: 0, added: 0 };
   await audit(tx, access, { action: 'pos.stock_option_added', entityType: 'PosOptionGroup', entityId: group.id, meta: { product: product.name, option: optionName, items: add.length, ...done, removed } });
@@ -186,7 +186,7 @@ async function removeFrom(
     if (links.some((l) => l.showWhenOptionIds.some((o) => gone.includes(o)))) throw bad(tmsg('{name}: başka bir grubun koşulu bu gruba bağlı; önce ürünün koşulunu kaldırın.', { name: i.name }), 'POS_GROUP_CONDITION');
     if (last) drop.push(i.id);
     else {
-      checkVisible({ ...group, options }, hidden);
+      checkVisible(rulesInItem({ ...group, options }, link), hidden);
       hide.push(i.id);
     }
     touched.add(i.id);

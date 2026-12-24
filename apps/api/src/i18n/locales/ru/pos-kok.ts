@@ -1046,6 +1046,10 @@ const sozluk: Record<string, string> = {
   "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Не оплачено: {kalan}. Счета гостей: {liste}.",
   "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Счета гостей: {liste}. Примите оплату и закройте их или отмените.",
   "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: у товара может быть не более {max} групп выбора.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "Ограничение указано для группы, не привязанной к товару.",
+  "Bir grubun sınırı iki kez verilmiş.": "Ограничение одной группы указано дважды.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} является группой порций (размер): ограничение для товара не задаётся, делается один выбор.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: минимальный выбор для {name} ({min}) не может превышать максимальный ({max}).",
 };
 
 export default sozluk;

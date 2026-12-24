@@ -54,6 +54,8 @@ export interface CatalogGroup {
   /** Diğer dillerde ad ve soru metni (yalnız dolu diller). */
   nameI18n?: Record<string, string>;
   promptI18n?: Record<string, string>;
+  /** En az / en çok seçim bu ürüne özgüdür (grubun kendi sınırı değil). */
+  ownLimits?: boolean;
   /** Grup geçici kapalı (yalnız zorunlu grupta tanımda kalır; seçenekleri seçilemez). */
   paused?: boolean;
 }

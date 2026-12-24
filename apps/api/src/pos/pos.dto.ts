@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
-import { ITEM_GROUP_MAX } from './item-groups';
+import { GROUP_SELECT_MAX, ITEM_GROUP_MAX } from './item-groups';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -450,6 +450,15 @@ export class ItemOptionGroupsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupConditionDto) conditions?: GroupConditionDto[];
   /** Ürün bağında gizlenen seçenekler (verilmezse var olan gizlemeler korunur; boş liste hepsini açar). */
   @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupHiddenDto) hidden?: GroupHiddenDto[];
+  /** Bu ürüne özgü en az / en çok seçim (verilmezse var olanlar korunur; listede olmayan grup kendi sınırına döner). */
+  @IsOptional() @IsArray() @ArrayMaxSize(ITEM_GROUP_MAX) @ValidateNested({ each: true }) @Type(() => GroupLimitDto) limits?: GroupLimitDto[];
+}
+
+/** Ürün bağında seçim sınırı; null ya da verilmeyen alan grubun kendi sınırıdır. */
+export class GroupLimitDto {
+  @IsUUID() groupId!: string;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(GROUP_SELECT_MAX) minSelect?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(GROUP_SELECT_MAX) maxSelect?: number | null;
 }
 
 /** Ürün bağında seçenek gizleme: bu grubun bu seçenekleri bu üründe sorulmaz. */

@@ -8826,6 +8826,9 @@ model PosMenuItemOptionGroup {
   showWhenOptionIds String[] @default([]) @map("show_when_option_ids") @db.Uuid
   /// POS-2 geriye dönük (d1c): bu üründe gizlenen seçenekler (Kardo override_activity karşılığı; ör. "bu üründe yulaf sütü yok").
   hiddenOptionIds   String[] @default([]) @map("hidden_option_ids") @db.Uuid
+  /// Bu ürüne özgü en az / en çok seçim; boşsa grubun kendi sınırı geçer. Porsiyon grubunda kullanılmaz.
+  minSelect         Int?     @map("min_select")
+  maxSelect         Int?     @map("max_select")
   createdAt         DateTime @default(now()) @map("created_at")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)

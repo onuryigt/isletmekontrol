@@ -31,6 +31,8 @@ import { PosEventsService } from './events.service';
 import { vatOf } from './money';
 import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
 import type { TerminalCtx } from './pos-auth.service';
+import { limitsOf } from './item-groups';
+import { type PackageGroup, packageGroups } from './package-groups';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
 import { assertBarcodesFree, cleanBarcodes, I18N_LANGS, I18nError, i18nOf, imageUrlOf, lockedTexts, mergeI18n } from './catalog-extras';
 import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/suggestions';
@@ -170,7 +172,7 @@ export class PosCatalogService {
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       ]);
       const [groupLinks, slotLinks] = await Promise.all([
-        tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: rows.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true } }),
+        tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: rows.map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } }),
         tx.posSetMenuItemSlot.findMany({ where: { setItemId: { in: rows.filter((i) => i.kind === 'SET').map((i) => i.id) } }, orderBy: { sortOrder: 'asc' }, select: { setItemId: true, slotId: true, alternativeGroup: true } }),
       ]);
       const suggestions = await loadSuggestions(tx, businessId);
@@ -259,6 +261,8 @@ export class PosCatalogService {
             printAsSingleLine: i.printAsSingleLine,
             // Ürün bağında gizlenen seçenekler (d1c).
             optionGroupHidden: Object.fromEntries(i.optionGroups.filter((g) => g.hiddenOptionIds.length).map((g) => [g.groupId, g.hiddenOptionIds])),
+            // Ürüne özgü en az / en çok seçim (yalnız değiştirilen gruplar; null alan grubun sınırıdır).
+            optionGroupLimits: limitsOf(i.optionGroups),
             openPrice: i.openPrice,
             setSlots: i.setSlots.map((x) => ({ slotId: x.slotId, alternativeGroup: x.alternativeGroup })),
             recipe: recipe ? { id: recipe.id, name: recipe.name, cost: recipe.cost, incomplete: recipe.incomplete } : null,
@@ -810,9 +814,9 @@ export class PosCatalogService {
       await applyChannel(tx, ctx.branchId, channel, defs);
       // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.
       const optionGroups = new Map<string, unknown>();
-      const groupIds = (groups: CatalogGroup[]) =>
+      const groupIds = (groups: PackageGroup[]) =>
         groups.map((g) => {
-          optionGroups.set(g.id, { id: g.id, name: g.name, prompt: g.prompt ?? null, ...(g.nameI18n ? { nameI18n: g.nameI18n } : {}), ...(g.promptI18n ? { promptI18n: g.promptI18n } : {}), kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
+          optionGroups.set(g.id, { id: g.id, ...(g.baseGroupId ? { baseGroupId: g.baseGroupId } : {}), name: g.name, prompt: g.prompt ?? null, ...(g.nameI18n ? { nameI18n: g.nameI18n } : {}), ...(g.promptI18n ? { promptI18n: g.promptI18n } : {}), kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
           // Koşul ürünün bağına özgüdür: grup tanımı ortak, koşul ürünün `conditions` alanında.
           return g.id;
         });
@@ -947,10 +951,11 @@ export async function applyBranchPrices(tx: Tx, access: Access, businessId: stri
 }
 
 /** Satış paketinde ürünün seçim tanımı (POS-2). */
-function selectionOf(def: CatalogItem | undefined, groupIds: (groups: CatalogGroup[]) => string[]) {
+function selectionOf(def: CatalogItem | undefined, groupIds: (groups: PackageGroup[]) => string[]) {
   if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], conditions: {} as Record<string, string[]>, slots: [] as ReturnType<typeof slotView>[] };
-  const hidden = hiddenOf(def.groups);
-  return { kind: def.kind, groupIds: groupIds(def.groups), conditions: conditionsOf(def.groups), slots: visibleSlots(def.slots).map((s) => slotView(s, groupIds)), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
+  const groups = packageGroups(def.groups);
+  const hidden = hiddenOf(groups);
+  return { kind: def.kind, groupIds: groupIds(groups), conditions: conditionsOf(groups), slots: visibleSlots(def.slots).map((s) => slotView(s, groupIds)), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
 }
 
 /** Ürün bağında gizlenen seçenekler { grup: [seçenekler] } (yalnız gizlisi olan grup yazılır). */
@@ -963,7 +968,7 @@ function conditionsOf(groups: CatalogGroup[]): Record<string, string[]> {
   return Object.fromEntries(groups.filter((g) => g.showWhen?.length).map((g) => [g.id, g.showWhen!]));
 }
 
-function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGroup[]) => string[]) {
+function slotView(s: CatalogItem['slots'][number], groupIds: (groups: PackageGroup[]) => string[]) {
   return {
     id: s.id,
     name: s.name,
@@ -975,8 +980,9 @@ function slotView(s: CatalogItem['slots'][number], groupIds: (groups: CatalogGro
     allowRepeat: s.allowRepeat,
     alternativeGroup: s.alternativeGroup,
     components: s.components.map((c) => {
-      const hidden = hiddenOf(c.groups);
-      return { menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(c.groups), conditions: conditionsOf(c.groups), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
+      const groups = packageGroups(c.groups);
+      const hidden = hiddenOf(groups);
+      return { menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(groups), conditions: conditionsOf(groups), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
     }),
   };
 }

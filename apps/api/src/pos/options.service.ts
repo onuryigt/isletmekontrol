@@ -36,7 +36,7 @@ import {
   UpdateSlotDto,
 } from './pos.dto';
 import { type BulkGroupsDto, GROUP_BULK_MAX } from './options-extra.dto';
-import { assertGroupLimit } from './item-groups';
+import { assertGroupLimit, GROUP_SELECT_MAX, hasLimits, rulesInItem } from './item-groups';
 import { lockItems } from './price-writer';
 import { applyStockOption } from './stock-option-items';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
@@ -125,6 +125,8 @@ export class PosOptionsService {
       return {
         /** Varsa toplu grup düzenleme ve stok seçeneğinde `removeItemIds` açıktır. */
         bulkMax: GROUP_BULK_MAX,
+        /** Varsa ürün bağında en az / en çok seçim (`limits`) yazılabilir; en büyük değer budur. */
+        itemLimitMax: GROUP_SELECT_MAX,
         groups: groups.map((g) => ({
           id: g.id,
           name: g.name,
@@ -146,7 +148,7 @@ export class PosOptionsService {
             const s = stock.get(o.saleKey) ?? null;
             return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
           }),
-          items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name })),
+          items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name, ...(hasLimits(l) ? { minSelect: l.minSelect, maxSelect: l.maxSelect } : {}) })),
         })),
       };
     });
@@ -287,17 +289,19 @@ export class PosOptionsService {
         await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId: id, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
       }
     }
-    // Düzenlenen grup, ürün başına gizleme yüzünden seçilemez hâle gelmemeli.
-    if (dto.options || dto.minSelect !== undefined || dto.kind || dto.allowRepeat !== undefined || sync) {
+    // Porsiyonda ürüne özgü sınır olmaz (tek seçimdir).
+    if (rules.kind === 'PORTION' && g.kind !== 'PORTION') await tx.posMenuItemOptionGroup.updateMany({ where: { groupId: id }, data: { minSelect: null, maxSelect: null } });
+    // Düzenlenen grup, ürün başına gizleme ya da sınır yüzünden seçilemez hâle gelmemeli.
+    if (dto.options || dto.minSelect !== undefined || dto.maxSelect !== undefined || dto.kind || dto.allowRepeat !== undefined || sync) {
       const links = await tx.posMenuItemOptionGroup.findMany({
-        where: { accountId: access.accountId, groupId: id, hiddenOptionIds: { isEmpty: false } },
-        select: { itemId: true, hiddenOptionIds: true },
+        where: { accountId: access.accountId, groupId: id, OR: [{ hiddenOptionIds: { isEmpty: false } }, { minSelect: { not: null } }, { maxSelect: { not: null } }] },
+        select: { itemId: true, hiddenOptionIds: true, minSelect: true, maxSelect: true, item: { select: { name: true } } },
       });
       if (links.length) {
         const options = await tx.posOption.findMany({ where: { accountId: access.accountId, groupId: id, archivedAt: null }, select: { id: true, active: true } });
         for (const link of links) {
           const hidden = link.hiddenOptionIds.filter((oid) => options.some((o) => o.id === oid));
-          if (hidden.length) checkVisible({ ...rules, name: g.name, options }, hidden);
+          checkItemRules({ ...rules, name: dto.name ?? g.name, options }, { ...link, hiddenOptionIds: hidden }, link.item.name);
           if (hidden.length !== link.hiddenOptionIds.length) {
             await tx.posMenuItemOptionGroup.update({ where: { itemId_groupId: { itemId: link.itemId, groupId: id } }, data: { hiddenOptionIds: hidden } });
           }
@@ -449,33 +453,54 @@ export class PosOptionsService {
       const ordered = [...new Set(dto.groupIds)];
       const conditions = await this.checkConditions(tx, ordered, dto.conditions ?? []);
       // Gizlenen seçenekler: verilmezse var olan bağlardaki gizlemeler korunur (eski istemci silmesin).
-      const before = new Map((await tx.posMenuItemOptionGroup.findMany({ where: { itemId, accountId: access.accountId }, select: { groupId: true, hiddenOptionIds: true } })).map((l) => [l.groupId, l.hiddenOptionIds]));
-      const hidden = await this.checkHidden(tx, ordered, dto.hidden ?? ordered.filter((g) => before.get(g)?.length).map((g) => ({ groupId: g, optionIds: before.get(g)! })));
+      const saved = await tx.posMenuItemOptionGroup.findMany({ where: { itemId, accountId: access.accountId }, select: { groupId: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } });
+      const kept = saved.filter((l) => ordered.includes(l.groupId));
+      const limits = this.groupLimits(ordered, dto.limits ?? kept.filter(hasLimits));
+      const hidden = await this.checkItemGroups(tx, ordered, item.name, dto.hidden ?? kept.filter((l) => l.hiddenOptionIds.length).map((l) => ({ groupId: l.groupId, optionIds: l.hiddenOptionIds })), limits);
       await tx.posMenuItemOptionGroup.deleteMany({ where: { itemId } });
-      for (const [i, groupId] of ordered.entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i, showWhenOptionIds: conditions.get(groupId) ?? [], hiddenOptionIds: hidden.get(groupId) ?? [] } });
-      await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length, conditional: conditions.size, hidden: [...hidden.values()].reduce((a, v) => a + v.length, 0) } });
-      return { itemId, groupIds: ordered, conditions: Object.fromEntries(conditions), hidden: Object.fromEntries(hidden) };
+      for (const [i, groupId] of ordered.entries()) await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId, sortOrder: i, showWhenOptionIds: conditions.get(groupId) ?? [], hiddenOptionIds: hidden.get(groupId) ?? [], ...limits.get(groupId) } });
+      await audit(tx, access, { action: 'pos.item_option_groups_set', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, groups: dto.groupIds.length, conditional: conditions.size, hidden: [...hidden.values()].reduce((a, v) => a + v.length, 0), ...(limits.size ? { limits: Object.fromEntries(limits) } : {}) } });
+      return { itemId, groupIds: ordered, conditions: Object.fromEntries(conditions), hidden: Object.fromEntries(hidden), limits: Object.fromEntries(limits) };
     });
+  }
+
+  /** Ürüne özgü sınırlar: yalnız ürünün gruplarına, her gruba bir kez; iki alanı da boş olan yazılmaz. */
+  private groupLimits(ordered: string[], input: { groupId: string; minSelect?: number | null; maxSelect?: number | null }[]) {
+    const out = new Map<string, { minSelect: number | null; maxSelect: number | null }>();
+    const seen = new Set<string>();
+    for (const l of input) {
+      if (!ordered.includes(l.groupId)) throw bad(tmsg('Sınır, ürüne bağlı olmayan bir grup için verilmiş.'));
+      if (seen.has(l.groupId)) throw bad(tmsg('Bir grubun sınırı iki kez verilmiş.'));
+      seen.add(l.groupId);
+      if (hasLimits(l)) out.set(l.groupId, { minSelect: l.minSelect ?? null, maxSelect: l.maxSelect ?? null });
+    }
+    return out;
   }
 
   /**
    * Ürün bağında seçenek gizleme (Kardo `product_variants/override_activity`
    * karşılığı): gizlenen seçenek bu üründe sorulmaz, başka üründe görünür.
-   * Zorunlu grupta en az seçim kadar açık seçenek kalmalı.
+   * Bu üründe geçerli en az seçim kadar açık seçenek kalmalı.
    */
-  private async checkHidden(tx: Tx, ordered: string[], input: { groupId: string; optionIds: string[] }[]) {
+  private async checkItemGroups(tx: Tx, ordered: string[], itemName: string, input: { groupId: string; optionIds: string[] }[], limits: Map<string, { minSelect: number | null; maxSelect: number | null }>) {
     const out = new Map<string, string[]>();
-    if (!input.length) return out;
+    if (!input.length && !limits.size) return out;
     const groups = await tx.posOptionGroup.findMany({ where: { id: { in: ordered } }, include: { options: { where: { archivedAt: null }, select: { id: true, active: true } } } });
+    const byId = new Map(groups.map((g) => [g.id, g]));
+    const seen = new Set<string>();
     for (const h of input) {
-      if (!ordered.includes(h.groupId)) throw bad(tmsg('Gizleme, ürüne bağlı olmayan bir grup için verilmiş.'));
-      if (out.has(h.groupId)) throw bad(tmsg('Bir grubun gizlemesi iki kez verilmiş.'));
-      const g = groups.find((x) => x.id === h.groupId)!;
+      const g = byId.get(h.groupId);
+      if (!g) throw bad(tmsg('Gizleme, ürüne bağlı olmayan bir grup için verilmiş.'));
+      if (seen.has(h.groupId)) throw bad(tmsg('Bir grubun gizlemesi iki kez verilmiş.'));
+      seen.add(h.groupId);
       const ids = [...new Set(h.optionIds)];
       if (ids.some((id) => !g.options.some((o) => o.id === id))) throw bad(tmsg('Gizlenen seçenek bu grupta yok.'));
-      if (!ids.length) continue;
-      checkVisible(g, ids);
-      out.set(h.groupId, ids);
+      if (ids.length) out.set(h.groupId, ids);
+    }
+    for (const id of new Set([...out.keys(), ...limits.keys()])) {
+      const g = byId.get(id)!;
+      if (g.kind === 'PORTION' && limits.has(id)) throw bad(tmsg('{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.', { name: g.name }));
+      checkItemRules(g, { hiddenOptionIds: out.get(id) ?? [], minSelect: null, maxSelect: null, ...limits.get(id) }, itemName);
     }
     return out;
   }
@@ -747,6 +772,13 @@ export function checkVisible(g: GroupRules & { name: string; options: { id: stri
   const min = g.kind === 'PORTION' ? 1 : g.minSelect;
   if (min > 0 && (g.allowRepeat ? live === 0 : live < min)) throw bad(tmsg('{name} zorunlu; bu üründe en az {min} seçenek açık kalmalı.', { name: g.name, min }));
   if (ids.length >= g.options.length) throw bad(tmsg('{name}: bütün seçenekler gizlenemez; grubu üründen kaldırın.', { name: g.name }));
+}
+
+/** Grubun bu üründe (kendi sınırı ve gizlenenleriyle) seçilebilir kaldığını denetler. */
+function checkItemRules(group: GroupRules & { name: string; options: { id: string; active: boolean }[] }, link: { hiddenOptionIds: string[]; minSelect: number | null; maxSelect: number | null }, itemName: string) {
+  const g = rulesInItem(group, link);
+  if (g.maxSelect !== null && g.minSelect > g.maxSelect) throw bad(tmsg('{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.', { item: itemName, name: g.name, min: g.minSelect, max: g.maxSelect }));
+  if (link.hiddenOptionIds.length || (g.minSelect > 0 && g !== group)) checkVisible(g, link.hiddenOptionIds);
 }
 
 function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: number | null | undefined, allowRepeat: boolean | undefined): GroupRules {

@@ -1021,6 +1021,10 @@ const sozluk: Record<string, string> = {
   "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Offener Restbetrag {kalan}. Bons: {liste}.",
   "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Bons: {liste}. Kassieren und schließen oder stornieren Sie sie.",
   "{name}: bir üründe en çok {max} seçim grubu olabilir.": "{name}: Ein Produkt kann höchstens {max} Auswahlgruppen haben.",
+  "Sınır, ürüne bağlı olmayan bir grup için verilmiş.": "Die Grenze wurde für eine Gruppe angegeben, die nicht mit dem Produkt verknüpft ist.",
+  "Bir grubun sınırı iki kez verilmiş.": "Die Grenze einer Gruppe wurde zweimal angegeben.",
+  "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} ist eine Portionsgruppe (Größe): keine Grenze pro Produkt möglich, es wird genau eine Auswahl getroffen.",
+  "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: Die Mindestauswahl für {name} ({min}) darf nicht größer als die Höchstauswahl ({max}) sein.",
 };
 
 export default sozluk;
