@@ -75,6 +75,33 @@ describe('açık adisyon iadesi: cari ve nakit sınırı', () => {
   });
 });
 
+describe('cari ve servisli iade', () => {
+  let k: Till;
+  afterAll(async () => k?.close());
+
+  it('carinin aldığı ürünler: servisli kalem iadesi yalnız o kalemden ve servis payından düşer', async () => {
+    k = await tillKit('Servisli cari', ['FINANCE']);
+    const { M, items, A, kit } = k;
+    const api = kit.api(A);
+    await api.put('/pos/ops/policy').send({ businessId: A.businessId, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: false,
+      serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
+    const account = (await api.post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'ACCOUNT', name: 'Cari' }).expect(201)).body as { id: string };
+    await k.open(0);
+    const { id: partyId } = (await M().post('/pos/accounts').send({ name: 'Servisli Ahmet' }).expect(200)).body;
+    await k.db.query('UPDATE ledger_parties SET allow_negative = true WHERE id = $1', [partyId]);
+    let t = await k.ticketWith(M(), [[items.kebap, 1], [items.tatli, 3]]);
+    t = (await kit.cmd(M(), t, { type: 'SERVICE_CHARGE', serviceCharge: 'APPLY' })).ticket;
+    t = await k.pay(t, account, { partyId });
+    expect(t).toMatchObject({ status: 'PAID', refundableTotal: 66_000 });
+    const kebap = t.lines.find((l: any) => l.menuItemId === items.kebap).id;
+    t = (await kit.cmd(M(), t, { type: 'REFUND', reason: REASON, lines: [{ lineId: kebap, quantity: 1 }] })).ticket;
+    expect(t.refundedTotal).toBe(33_000);
+    const { items: bought, total } = (await api.get(`/finance/parties/${partyId}/pos-products`).expect(200)).body;
+    expect(total).toBe(33_000);
+    expect(bought.map((r: any) => [r.kind, r.menuItemId, r.quantity, r.amount])).toEqual([['PRODUCT', items.tatli, 3, 30_000], ['SERVICE', null, null, 3_000]]);
+  });
+});
+
 describe('uygulama ödemesi: açık adisyon iadesi ve puanlı satış', () => {
   let k: MobileKit;
   let t: MobileKit['a']['t'];
