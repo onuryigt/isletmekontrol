@@ -160,6 +160,18 @@ describe('vardiya kaynağı ve görev takvimi', () => {
       await api(mgr).patch(`/tasks/${task.body.id}`).send({ plannedStartAt: at(day, '10:00') }).expect(400);
       expect((await api(mgr).patch(`/tasks/${task.body.id}`).send({ plannedStartAt: null }).expect(200)).body.plannedStartAt).toBeNull();
     });
+
+    it('görevin adını değiştiren istek, aynı anda değişen son zamanı ve başlamayı eskisine döndürmez', async () => {
+      const day = addDays(today(), 3);
+      const task = await make({ plannedStartAt: at(day, '09:00'), dueAt: at(day, '10:00') }).expect(201);
+      await db.query('BEGIN');
+      await db.query(`UPDATE tasks SET planned_start_at = $2::timestamptz AT TIME ZONE 'UTC', due_at = $3::timestamptz AT TIME ZONE 'UTC' WHERE id = $1`, [task.body.id, at(day, '14:00'), at(day, '16:00')]);
+      const rename = api(mgr).patch(`/tasks/${task.body.id}`).send({ title: 'Yeni ad' }).then((r) => r);
+      await new Promise((r) => setTimeout(r, 700));
+      await db.query('COMMIT');
+      expect((await rename).status).toBe(200);
+      expect((await api(mgr).get(`/tasks/${task.body.id}`).expect(200)).body).toMatchObject({ title: 'Yeni ad', plannedStartAt: at(day, '14:00'), dueAt: at(day, '16:00') });
+    });
   });
 
   describe('görev takvimi', () => {

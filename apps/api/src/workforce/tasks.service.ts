@@ -362,6 +362,7 @@ export class TasksService {
         const orphan = task.photos.filter((p) => p.itemId && !kept.has(p.itemId)).map((p) => p.id);
         if (orphan.length) await tx.taskPhoto.updateMany({ where: { id: { in: orphan } }, data: { itemId: null } });
       }
+      // Gönderilmeyen saat yazılmaz: aynı anda değiştirilmişse okunan eski değer onu ezmesin.
       const dueAt = dto.dueAt === undefined ? task.dueAt : dto.dueAt ? new Date(dto.dueAt) : null;
       let plannedStartAt = dto.plannedStartAt === undefined ? task.plannedStartAt : dto.plannedStartAt ? new Date(dto.plannedStartAt) : null;
       if (dto.plannedStartAt === undefined && plannedStartAt && task.dueAt && dueAt && dueAt <= plannedStartAt) {
@@ -378,8 +379,8 @@ export class TasksService {
           // Atama kaldırılınca ekip görevi, kişi verilince bireysel olur.
           targetKind: dto.assigneeId === undefined ? undefined : dto.assigneeId ? 'PERSON' : 'TEAM',
           roleIds,
-          dueAt,
-          plannedStartAt,
+          dueAt: dto.dueAt === undefined ? undefined : dueAt,
+          plannedStartAt: dto.plannedStartAt === undefined && plannedStartAt === task.plannedStartAt ? undefined : plannedStartAt,
           checklist: checklist as unknown as Prisma.InputJsonValue | undefined,
           photoRequired: dto.photoRequired,
           noteRequired: dto.noteRequired,
