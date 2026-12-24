@@ -328,7 +328,7 @@ export class QrService {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
       const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined) : null;
-      if (price) checkMinimum(price.total, minimum);
+      if (price) checkMinimum(price, minimum, qr.showRequestPrice);
       const callNumber = term ? await kioskCallNumber(tx, branchId, kiosk, dto.callNumber, preview) : null;
       if (preview) {
         const suggested = (term ? kiosk.suggestions : qr.suggestions) === false ? [] : await cartSuggestions(tx, { accountId, businessId: branch.businessId, branchId, timezone }, qr, term ? 'KIOSK' : 'QR', view, lines);
@@ -386,7 +386,7 @@ export class QrService {
       if (branch.minimum) {
         const current = await tx.posTicket.findFirst({ where: { id: row.ticketId, accountId, branchId, status: 'OPEN' } });
         if (!current) throw closed();
-        checkMinimum((await quote(tx, ctx, cart, current)).total, branch.minimum);
+        checkMinimum(await quote(tx, ctx, cart, current), branch.minimum, true);
       }
       const ticket = await this.write(tx, ctx, lines, row.ticketId);
       await tx.posQrRequest.update({ where, data: { lineId: ticket.lineIds[0], lineIds: ticket.lineIds } });

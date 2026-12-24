@@ -122,8 +122,16 @@ describe('E12 · Misafir, kiosk ve numaratör', () => {
     // X-08/15 · Kiosk aynı şubenin alt sınırını uygular, fiyat gizliyken de sipariş reddedilir.
     const preview = (await kiosk.post(path + '/quote').send(dto).expect(201)).body;
     await a.save('/settings', { ...defaults.branch, minimum: preview.total + 1 });
+    // Ret sepetin tutarını ve eksik kalanı taşır; hesap da sipariş de yine 400'dür.
+    const { suggestions: _suggestions, ...cartPrice } = preview;
+    for (const action of ['quote', 'order']) {
+      expect((await kiosk.post(`${path}/${action}`).send(dto).expect(400)).body).toEqual({
+        statusCode: 400, code: 'QR_MINIMUM', message: 'Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.', minimum: preview.total + 1, missing: 1, ...cartPrice,
+      });
+    }
+    // Fiyat gizliyse tutar da sınır da yazılmaz.
     await a.save('/menu', { ...menu, showRequestPrice: false });
-    await kiosk.post(path + '/quote').send(dto).expect(400);
+    expect((await kiosk.post(path + '/quote').send(dto).expect(400)).body).toEqual({ statusCode: 400, code: 'QR_MINIMUM', message: 'Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.' });
     await kiosk.post(path + '/order').send(dto).expect(400);
     await a.save('/settings', { ...defaults.branch, minimum: preview.total });
     expect((await kiosk.post(path + '/quote').send(dto).expect(201)).body).toEqual({ total: null });
