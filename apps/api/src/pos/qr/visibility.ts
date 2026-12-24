@@ -17,6 +17,7 @@ export interface VisibilityCategory {
   showOnQr: boolean;
   showOnKiosk: boolean;
   archivedAt?: Date | null;
+  imageKey?: string | null;
   /** Kategori adının çevirileri (misafir menüsü aramasında). */
   nameI18n?: unknown;
   /** M10: QR ve kioskta görünme saatleri ("SS:DD"; ikisi de doluysa geçerli). */
@@ -56,7 +57,7 @@ export function loadVisibilityCategories(tx: Tx, businessId: string): Promise<Vi
   return tx.posMenuCategory.findMany({
     where: { businessId },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    select: { id: true, parentId: true, name: true, nameI18n: true, showOnQr: true, showOnKiosk: true, archivedAt: true, visibleFrom: true, visibleTo: true },
+    select: { id: true, parentId: true, name: true, nameI18n: true, showOnQr: true, showOnKiosk: true, archivedAt: true, imageKey: true, visibleFrom: true, visibleTo: true },
   });
 }
 

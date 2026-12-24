@@ -50,12 +50,15 @@ export class ReportDeliveryScheduler implements OnApplicationBootstrap, OnApplic
       const accounts = await this.db.run({}, (tx) =>
         tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT report_job_account_ids AS id FROM report_job_account_ids(${now}::timestamp)`),
       );
+      // Önceki hesapların işi uzun sürdüyse sonrakinin saati geride kalmasın.
+      const started = Date.now();
       let files = 0;
       let mails = 0;
       for (const { id } of accounts) {
+        const at = new Date(now.getTime() + Date.now() - started);
         try {
-          files += (await this.files.runAccount(id, now)).ready;
-          mails += await this.subs.runAccount(id, now);
+          files += (await this.files.runAccount(id, at)).ready;
+          mails += await this.subs.runAccount(id, at);
         } catch (e) {
           this.logger.error(`Rapor işleri çalışmadı (${id}): ${(e as Error).message}`);
         }
