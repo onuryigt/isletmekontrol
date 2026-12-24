@@ -155,7 +155,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
 
 const DAY_MS = 86_400_000;
 const MAX_ROWS = 2000;
-const EXPORT_ROWS = 50_000;
+export const EXPORT_ROWS = 50_000;
 const PLATFORM_COLUMNS = 20;
 const REASON_ROWS = 200;
 const LEDGER_TAX_NOTE = 'Fişte KDV varsa kayıtlı tutar kullanılır. Yoksa aynı gün ve orandaki kalemler toplanıp KDV bir kez yuvarlanır. Satış sayıları raporunda ise her kalem ayrı yuvarlandığı için kuruş farkı oluşabilir.';

@@ -11,7 +11,8 @@ import { Prisma } from '@prisma/client';
 import { addDays } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import type { DepthQueryDto } from '../sales/dto';
-import type { ReportResult } from '../sales/sales-depth.service';
+import { EXPORT_ROWS, type ReportResult } from '../sales/sales-depth.service';
+import { NO_STAFF } from '../sales/sales-reports.service';
 import { normalizeTr } from './catalog';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { DayRange, rangeText, spanDays } from './period';
@@ -72,25 +73,31 @@ const byQuantity = (r: ReportResult) =>
 
 // ---- Şubeler ----
 
-const branchTopProducts: Run = (kit) =>
-  kit.collect(['Şube', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', { groupBy: 'product' })], { rows: BRANCHES * TOP }, async (s, fmt) => {
+const branchTopProducts: Run = (kit) => {
+  // Sınır yanıtın tamamı içindir: her para birimi için ayrı ayrı sayılmaz.
+  let left = BRANCHES;
+  return kit.collect(['Şube', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', { groupBy: 'product' })], { rows: BRANCHES * TOP }, async (s, fmt) => {
+    const limit = left;
     const selling = (await kit.report('branches', s.q)).rows.filter((r) => num(r.receipts));
     const branches = [];
-    for (const r of selling.slice(0, BRANCHES)) {
+    for (const r of selling.slice(0, limit)) {
       const products = byQuantity(await kit.report('sell-counts', { groupBy: 'product', branchId: branchId(r) })).slice(0, TOP);
       branches.push({ branch: branchName(r), products: products.map(({ product, quantity, revenue }) => ({ product, quantity, revenue })) });
     }
+    left -= branches.length;
     const found = branches.filter((b) => b.products.length);
     const data = { branches };
+    if (selling.length && !limit) return { text: `${nf(selling.length)} şubenin ürünleri okunmadı; şubenin adını yazın.`, rows: [], data };
     if (!found.length) return { text: selling.length ? 'fişlerde ürün bilgisi yok; ürün dökümü çıkarılamıyor.' : 'kayıtlı satış yok.', rows: [], data };
     const more = selling.length - branches.length;
     return {
       text: `${nf(found.length)} şubede en çok satan: ${found.map((b) => `${b.branch}: ${b.products[0].product} (${nf(b.products[0].quantity)} adet)`).join('; ')}. Sıra net satış adedine göredir.` +
-        (more > 0 ? ` Cirosu en yüksek ${BRANCHES} şube okundu; diğer ${nf(more)} şube için adını yazın.` : ''),
+        (more > 0 ? ` Cirosu en yüksek ${nf(limit)} şube okundu; diğer ${nf(more)} şube için adını yazın.` : ''),
       rows: found.flatMap((b) => b.products.map((p): Cell[] => [b.branch, p.product, p.quantity, fmt(p.revenue)])),
       data,
     };
   });
+};
 
 const branchBasket: Run = (kit, ctx) => {
   const { previous, running } = ctx.period;
@@ -215,7 +222,10 @@ const PRODUCTS = 50;
 
 // ---- Gelir ve gider ----
 
-const discounts: Run = (kit) => {
+/** İndirimler raporunun okuduğu en uzun dönem. */
+const DISCOUNT_DAYS = 365;
+const discounts: Run = async (kit, ctx) => {
+  if (spanDays(ctx.period) > DISCOUNT_DAYS) return refuse(`İndirimler raporu en fazla ${DISCOUNT_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.`);
   const [byName, byReason] = [{ groupBy: 'name' }, { groupBy: 'reason' }];
   return kit.collect(['Dağılım', 'İndirim', 'Fiş', 'Tutar', 'Pay'], [kit.link('İndirimler', 'discounts', byName), kit.link('İndirimler · Neden', 'discounts', byReason)], { rows: 30 }, async (s, fmt) => {
     const [names, reasons] = [await kit.report('discounts', { ...byName, ...s.q }), await kit.report('discounts', { ...byReason, ...s.q })];
@@ -252,12 +262,12 @@ const cashOut: Run = (kit, ctx) =>
       data,
     };
   });
-/** Şube ve türe göre kasa çıkışları. Silinen gider sayılmaz, düzeltilen gider son tutarıyla sayılır. */
+/** Şube ve türe göre kasa çıkışları. Silinen gider sayılmaz, düzeltilen gider son tutarıyla sayılır. Kasa günlerce açık kalabildiği için oturumlu harekette üst tarih sınırı yoktur. */
 export const tillOut = (ids: string[], from: string, to: string) => Prisma.sql`
   SELECT branch, kind, COUNT(*)::int AS n, SUM(amount)::float8 AS amount FROM (
     SELECT m.branch_id::text AS branch, m.kind, m.amount FROM pos_cash_movements m LEFT JOIN pos_drawer_sessions d ON d.id = m.session_id AND d.account_id = m.account_id
     WHERE m.branch_id = ANY(${ids}::uuid[]) AND m.kind IN ('OUT','DROP')
-      AND m.created_at >= ${from}::date - 3 AND m.created_at < ${to}::date + 4
+      AND m.created_at >= ${from}::date - 3 AND (m.session_id IS NOT NULL OR m.created_at < ${to}::date + 4)
       AND COALESCE(d.business_date, pos_business_day(m.account_id, m.branch_id, m.created_at AT TIME ZONE 'UTC')) BETWEEN ${from}::date AND ${to}::date
     UNION ALL
     SELECT e.branch_id::text, 'EXPENSE', e.amount FROM expenses e
@@ -269,11 +279,12 @@ export const tillOut = (ids: string[], from: string, to: string) => Prisma.sql`
 /** "Ali'nin", "Ayşe'yi", "Mehmet beyin": adın sonuna gelen ek. */
 const NAME_SUFFIX = /^(?:[yns]?(?:in|un|i|u|a|e)|n?[dt][ae]n?)$/;
 const TITLES = /^(?:bey|hanim|abi|abla|usta)(?:in|i|e|a)?$/;
-/** Sorudaki ad ile eşleşen kişiler; tam ad yazıldıysa yalnız o. Kesme işaretinden kalan ek ada katılmaz. */
+const sameName = (a: string, b: string) => normalizeTr(a) === normalizeTr(b);
+/** Sorudaki ad ile eşleşen kişiler; tam ad yazıldıysa yalnız o. Aynı adın başka yazımı bir kez döner. Kesme işaretinden kalan ek ada katılmaz. */
 export function peopleNamed(asked: string[], names: string[]): string[] {
   const words = asked.filter((w, i) => !(i > 0 && (TITLES.test(w) || NAME_SUFFIX.test(w))));
   const fits = (w: string, part: string) => w === part || (part.length > 1 && w.startsWith(part) && NAME_SUFFIX.test(w.slice(part.length)));
-  const found = names.filter((name) => {
+  const found = names.filter((name, at) => names.findIndex((x) => sameName(x, name)) === at).filter((name) => {
     const parts = normalizeTr(name).split(' ');
     return words.length > 0 && words.every((w) => parts.some((part) => fits(w, part)));
   });
@@ -282,6 +293,7 @@ export function peopleNamed(asked: string[], names: string[]): string[] {
 }
 const NO_PERSON = 'Yazdığınız adı bu dönemin kayıtlarında bulamadım. Ad kayıttaki gibi yazılmamış, kişinin bu dönemde kaydı olmamış ya da ad görebildiğiniz bir şubeye ait olmayabilir.';
 const MANY_PEOPLE = 'Bu ada uyan birden fazla kişi var. Kişinin soyadını da yazın.';
+const SHARED_CODE = 'Bu kişinin kasadaki kodu başka bir adla da kayıtlı; satışları birbirinden ayrılamıyor. Şubenin adını da yazın.';
 
 const PEOPLE_PER_PART = 15;
 const staffProducts: Run = async (kit, ctx) => {
@@ -295,26 +307,31 @@ const staffProducts: Run = async (kit, ctx) => {
   if (ctx.person.length && !named.length) return refuse(NO_PERSON);
   if (named.length > 1) return refuse(MANY_PEOPLE);
   if (named.length) {
-    const refs = [...new Set(people.filter((p) => p.name === named[0] && p.ref).map((p) => p.ref!))];
+    const refs = [...new Set(people.filter((p) => sameName(p.name, named[0]) && p.ref).map((p) => p.ref!))];
     if (!refs.length) return refuse(NO_PERSON);
+    // Rapor kişiyi kasadaki koduyla süzer; kod şubeden şubeye başka kişiye verilmiş olabilir.
+    if (people.some((p) => p.ref && refs.includes(p.ref) && !sameName(p.name, named[0]))) return refuse(SHARED_CODE);
     const params = { groupBy: 'product', staffs: refs.map(encodeURIComponent).join(',') };
     return kit.collect(['Kişi', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', params)], { rows: 30 }, async (s, fmt) => {
-      const products = byQuantity(await kit.report('sell-counts', { ...params, ...s.q }));
-      const [quantity, revenue] = [products.reduce((a, p) => a + p.quantity, 0), products.reduce((a, p) => a + p.revenue, 0)];
+      const r = await kit.report('sell-counts', { ...params, ...s.q });
+      const products = byQuantity(r);
+      const [quantity, revenue] = [num(r.totals?.quantity), num(r.totals?.revenue)];
       const data = { productCount: products.length, quantity, revenue, products: products.slice(0, PRODUCTS) };
       if (!products.length) return { text: 'bu kişinin kayıtlı ürün satışı yok.', rows: [], data };
-      return { text: `Bu kişi ${nf(products.length)} ürün sattı: ${nf(quantity)} adet, ${fmt(revenue)}. En çok ${products[0].product} (${nf(products[0].quantity)} adet).`, rows: products.map((p) => [named[0], p.product, p.quantity, fmt(p.revenue)]), data };
+      return { text: `Bu kişi ${nf(products.length)} ürün sattı: ${nf(quantity)} adet, ${fmt(revenue)}. En çok ${products[0].product} (${nf(products[0].quantity)} adet).${refs.length > 1 ? ' Aynı adlı kişiler birlikte sayılır.' : ''}`, rows: products.map((p) => [named[0], p.product, p.quantity, fmt(p.revenue)]), data };
     });
   }
   const params = { groupBy: 'product', measure: 'quantity' as const };
   return kit.collect(['Kişi', 'En çok sattığı ürünler', 'Toplam adet'], [kit.link('Personel dağılımı', 'staff-matrix', params)], { rows: PEOPLE_PER_PART }, async (s) => {
-    const r = await kit.report('staff-matrix', { ...params, ...s.q });
+    // Ekran ilk 15 ürünü ayrı gösterir; kişinin en çok sattığı ürün onların dışında olabilir.
+    const r = await kit.report('staff-matrix', { ...params, ...s.q, limit: EXPORT_ROWS });
     const products = r.columns.filter((c) => c.key.startsWith('c_'));
-    const list = r.rows.filter((x) => num(x.total) > 0).map((x) => ({ staff: String(x.staff), quantity: num(x.total), top: products.map((c) => ({ product: c.label, quantity: num(x[c.key]) })).filter((p) => p.quantity > 0).sort((a, b) => b.quantity - a.quantity).slice(0, TOP) }))
+    const unknown = num(r.rows.find((x) => x.staff === NO_STAFF)?.total);
+    const list = r.rows.filter((x) => x.staff !== NO_STAFF && num(x.total) > 0).map((x) => ({ staff: String(x.staff), quantity: num(x.total), top: products.map((c) => ({ product: c.label, quantity: num(x[c.key]) })).filter((p) => p.quantity > 0).sort((a, b) => b.quantity - a.quantity).slice(0, TOP) }))
       .sort((a, b) => b.quantity - a.quantity || a.staff.localeCompare(b.staff, 'tr'));
-    const data = { people: list.length, quantity: num(r.totals?.total) };
+    const data = { people: list.length, quantity: list.reduce((a, x) => a + x.quantity, 0), withoutStaff: unknown };
     if (!list.length) return { text: 'personeli belli ürün satışı yok.', rows: [], data };
-    return { text: `${nf(list.length)} kişi ${nf(data.quantity)} adet ürün sattı. Tek kişinin bütün ürünleri için adını yazın.`, rows: list.map((x) => [x.staff, x.top.map((p) => `${p.product} (${nf(p.quantity)})`).join(', '), x.quantity]), data };
+    return { text: `${nf(list.length)} kişi ${nf(data.quantity)} adet ürün sattı.${unknown > 0 ? ` ${nf(unknown)} adet satışta personel bilgisi yok.` : ''} Tek kişinin bütün ürünleri için adını yazın.`, rows: list.map((x) => [x.staff, x.top.map((p) => `${p.product} (${nf(p.quantity)})`).join(', '), x.quantity]), data };
   });
 };
 
@@ -327,8 +344,8 @@ const staffHours: Run = async (kit, ctx) => {
   const r = await kit.hours({ from: period.from, to: period.to, branchIds: ctx.branches.map((b) => b.id) });
   const names = ctx.person.length ? peopleNamed(ctx.person, [...new Set(r.rows.map((x) => x.personName))]) : null;
   if (names && !names.length) return refuse(NO_PERSON);
-  if (names && (names.length > 1 || r.rows.filter((x) => x.personName === names[0]).length > 1)) return refuse(MANY_PEOPLE);
-  const rows = r.rows.filter((x) => (names ? x.personName === names[0] : x.workedDays > 0 || x.plannedMinutes > 0)).sort((a, b) => b.activeMinutes - a.activeMinutes || a.personName.localeCompare(b.personName, 'tr'));
+  if (names && names.length > 1) return refuse(MANY_PEOPLE);
+  const rows = r.rows.filter((x) => (names ? sameName(x.personName, names[0]) : x.workedDays > 0 || x.plannedMinutes > 0)).sort((a, b) => b.activeMinutes - a.activeMinutes || a.personName.localeCompare(b.personName, 'tr'));
   const sum = (f: (x: (typeof rows)[number]) => number) => rows.reduce((a, x) => a + f(x), 0);
   const worked = rows.filter((x) => x.workedDays > 0).length;
   const data = { from: period.from, to: period.to, people: worked, activeMinutes: sum((x) => x.activeMinutes), breakMinutes: sum((x) => x.breakMinutes), plannedMinutes: sum((x) => x.plannedMinutes) };

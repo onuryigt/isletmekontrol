@@ -38,7 +38,7 @@ Yetenek bayrağı yoktur: bir soru `presets` içindeyse sunucu destekler ve kiş
 | `option_sales` | Satış | Bu ay | `SALES_VIEW` | `option-sales` |
 | `delivery_sales` | Satış | Bu ay | `SALES_VIEW` | `channels` |
 | `menu_suggestions` | Satış | Son 30 gün | `SALES_VIEW`; marj için `STOCK_VIEW` | `sell-counts?cost=yes` |
-| `discounts` | Gelir ve gider | Bu ay | `SALES_VIEW` | `discounts` |
+| `discounts` | Gelir ve gider | Bu ay, en çok 365 gün | `SALES_VIEW` | `discounts` |
 | `cash_out` | Gelir ve gider | Bu ay | `POS_REPORTS_VIEW` | Kasa hareketleri |
 | `staff_products` | Personel | Bu ay | `SALES_VIEW` | `sell-counts`, ad yoksa `staff-matrix` |
 | `staff_hours` | Personel | Bu hafta, en çok 93 gün | `REPORT_VIEW` | `/reports/working-hours` |
@@ -82,6 +82,9 @@ Dönem, şube ve kişi metinden okunur: "Kadıköy geçen hafta en çok satan ü
 - `table` `null` olabilir. Sütun sayısı değişir: farklı para birimi olan hesapta başa "İşletme" sütunu eklenir. Hücre metin ya da sayıdır, tutarlar yazılmış gelir.
 - `sources[].path` aynı dönem ve şubeyle açılan panel sayfasıdır. `cash_out` ve `customer_transactions` kaynağı dönemi taşımaz; kişi tarihi o sayfada seçer.
 - Kişi adı yalnız `table` içindedir, `content` içinde yazılmaz. Bu üç yanıt (`staff_products`, `staff_hours`, `customer_transactions`) yapay zekâ sağlayıcısına ve dış bağlantılara gönderilmez.
+
+- `staff_products` adsız sorulunca personeli belli olmayan satış kişi sayılmaz, adedi `content` içinde söylenir. Kasadaki kodu iki ayrı ada yazılmış kişide rakam verilmez, şube adı istenir. `staff_hours` tam adı aynı iki kişiyi ayrı satırlarda verir.
+- `branch_top_products` bir yanıtta en çok 20 şubenin ürününü okur; kalan şube sayısı `content` içindedir.
 
 ### Menü önerisi kuralı
 

@@ -17,6 +17,7 @@ import { profitOf } from '../finance/finance';
 import { dbDate } from '../finance/finance-common';
 import type { DepthQueryDto } from '../sales/dto';
 import { ReportResult, SalesDepthService } from '../sales/sales-depth.service';
+import { FEE_KEY } from '../pos/delivery-fee';
 import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
@@ -32,9 +33,9 @@ import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, sp
 import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, personAsked, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
-/** Aracın dayandığı izin; panel raporuyla aynı. */
 /** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
 const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'customer_transactions']);
+/** Aracın dayandığı izin; panel raporuyla aynı. */
 export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
   busiest_hours: 'SALES_VIEW',
@@ -365,7 +366,7 @@ export class AiReportAnswers {
     const ids = ctx.branches.filter((b) => (!q.branchId || b.id === q.branchId) && (!q.businessId || b.businessId === q.businessId)).map((b) => b.id);
     return this.db.run(ctx.access, (tx) => tx.$queryRaw<{ product: string; quantity: number; total: number }[]>(Prisma.sql`
       SELECT i.name AS product, SUM(i.quantity)::float8 AS quantity, SUM(i.total)::float8 AS total FROM sales s JOIN sale_items i ON i.sale_id = s.id
-      WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${ctx.period.from}::date AND ${ctx.period.to}::date AND s.status = 'CANCELLED' AND s.type = 'SALE'
+      WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${ctx.period.from}::date AND ${ctx.period.to}::date AND s.status = 'CANCELLED' AND s.type = 'SALE' AND i.product_key IS DISTINCT FROM ${FEE_KEY}
       GROUP BY 1 ORDER BY 2 DESC, 3 DESC, 1 LIMIT ${ROWS}`));
   }
 
