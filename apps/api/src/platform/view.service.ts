@@ -19,6 +19,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { loggedPath } from '../observability/adres-maskesi';
 import { PlatformActor, PlatformViewContext } from './decorators';
 import { platformAudit } from './platform-audit';
 import { PlatformTokens, ViewClaims } from './platform-tokens';
@@ -200,7 +201,7 @@ export class PlatformViewService {
         accountId: s.account_id,
         targetType: 'view_session',
         targetId: claims.vid,
-        meta: { method: req.method, path: req.path.slice(0, 200) },
+        meta: { method: req.method, path: loggedPath(req.path).slice(0, 200) },
       }),
     );
     return { sessionId: claims.vid, adminUserId: s.admin_user_id, accountId: s.account_id, expiresAt: s.expires_at };

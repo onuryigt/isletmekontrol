@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { Prisma, PrismaClient } from '@prisma/client';
 
 import { DatabaseBusy, isBusy, poolSize, Turns, withPoolSize } from './pool';
-import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, relayMarkStorage } from './request-context';
+import { currentDbContext, currentRequestMeta, DbContext, dbContextStorage, relayMarkStorage, requestMetaStorage } from './request-context';
 import { applyTenantFilter } from './tenant-filter';
 import { readLetterCase } from './tr-search';
 
@@ -122,8 +122,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * `snapshot`: birkaç sorgudan oluşan salt okunur raporlar için. Bütün
    * sorgular verinin aynı anını görür; araya kaydedilen satış rapora girmez.
    *
-   * Kilit en çok işlemin süresi kadar beklenir: süresi dolan işlem zaten
-   * yazamaz, bağlantıyı da tutmamalı. Zamanında olmayan iş `DatabaseBusy` verir.
+   * Kilit en çok 5 sn, süresi uzatılmış işlemde 8 sn beklenir: işin kendisi uzun
+   * sürebilir ama kilit bekleyen bağlantıyı tutmamalı. Zamanında olmayan iş hiçbir
+   * şey yazmadan `DatabaseBusy` verir.
    */
   async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>, opts: { timeoutMs?: number; snapshot?: boolean } = {}): Promise<T> {
     const afterCommit: (() => unknown)[] = [];
@@ -137,23 +138,26 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         // sunucunun varsayılan dilimi (ör. Europe/Istanbul) zamanı kaydırmasın.
         // Yerel merkez: aktarılan işlem uygulanıyorsa olay tetikleyicisi taşıyan ana kasayı yazar.
         const relay = relayMarkStorage.getStore();
-        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true), set_config('lock_timeout', ${String(opts.timeoutMs ?? 5000)}, true), set_config('app.relay_op_id', ${relay?.clientOpId.toLowerCase() ?? ''}, true), set_config('app.relay_terminal_id', ${relay?.relayTerminalId ?? ''}, true)`;
+        await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true), set_config('lock_timeout', ${String(Math.min(opts.timeoutMs ?? 5000, 8000))}, true), set_config('app.relay_op_id', ${relay?.clientOpId.toLowerCase() ?? ''}, true), set_config('app.relay_terminal_id', ${relay?.relayTerminalId ?? ''}, true)`;
         return fn(tx as Tx);
-      }, opts.timeoutMs || opts.snapshot
-        ? {
-            ...(opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : {}),
-            ...(opts.snapshot ? { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead } : {}),
-          }
-        : undefined),
+      }, {
+        maxWait: 5_000,
+        ...(opts.timeoutMs ? { timeout: opts.timeoutMs } : {}),
+        ...(opts.snapshot ? { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead } : {}),
+      }),
     );
     // İşlem içinden açılan işlem sıra beklemez: dıştaki yerini tutarken kendini beklerdi.
-    const result = await (currentDbContext()?.afterCommit ? start() : this.turns.run({ accountId: ctx.accountId, branchId: ctx.branchId ?? currentRequestMeta().branchId }, start)).catch((e) => {
+    const meta = requestMetaStorage.getStore();
+    if (meta) meta.queued ??= { since: Date.now(), ms: 0 };
+    const scope = { accountId: ctx.accountId, userId: ctx.userId, branchId: ctx.branchId ?? meta?.branchId };
+    const result = await (currentDbContext()?.afterCommit ? this.turns.nested(start) : this.turns.run(scope, start, meta?.queued)).catch((e) => {
       throw isBusy(e) ? new DatabaseBusy(e) : e;
     });
-    // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
+    // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır. İstemci bunları
+    // beklemez ve yeniden denemez; bu yüzden isteğin kalan sıra payı değil kendi payları vardır.
     for (const job of afterCommit) {
       const work = Promise.resolve()
-        .then(job)
+        .then(() => (meta ? requestMetaStorage.run({ ...meta, queued: undefined }, job) : job()))
         .catch((e) => this.logger.error(`İşlem sonrası iş çalışmadı: ${(e as Error).message}`));
       this.trackBackground(work);
     }
