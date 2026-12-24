@@ -13,7 +13,7 @@ import type { Tx } from '../db/prisma.service';
 import type { DepthQueryDto } from '../sales/dto';
 import type { ReportResult } from '../sales/sales-depth.service';
 import { change, nf, num, pctText, signedPct } from './answer-format';
-import { DayRange, rangeText } from './period';
+import { DayRange, rangeText, spanDays } from './period';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
 import type { ToolSource } from './tools';
 
@@ -25,6 +25,8 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
   branch_list: 'SALES_VIEW',
+  daily_sales: 'SALES_VIEW',
+  top_products: 'SALES_VIEW',
 };
 
 /** `AiReportAnswers` içindeki ortak parçalar. */
@@ -138,9 +140,66 @@ const branchList: Run = (kit) =>
     };
   });
 
+// ---- Satış ve ürünler ----
+
+/** Gün defterinin okuduğu en uzun dönem. */
+const LEDGER_DAYS = 92;
+const daysOf = (r: DayRange) => Array.from({ length: spanDays(r) }, (_, i) => addDays(r.from, i));
+const dayText = (day: string) => rangeText({ from: day, to: day });
+const refuse = (text: string): Answer => ({ text, sources: [], denied: true });
+
+const dailySales: Run = async (kit, ctx) => {
+  const { period } = ctx;
+  if (spanDays(period) > LEDGER_DAYS) return refuse(`Gün defteri en fazla ${LEDGER_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.`);
+  const note = period.running ? 'Bugün henüz bitmedi.' : undefined;
+  return kit.collect(['Gün', 'Net ciro', 'Fiş', 'İade', 'İndirim'], [kit.link('Gün defteri', 'ledger')], { note, rows: LEDGER_DAYS }, async (s, fmt) => {
+    const r = await kit.report('ledger', s.q);
+    const found = new Map(r.rows.map((x) => [String(x.day), x]));
+    const days = daysOf(period).map((day) => {
+      const x = found.get(day);
+      return { day, net: num(x?.net), receipts: num(x?.receipts), returns: num(x?.returns), discount: num(x?.discount) };
+    });
+    const sold = days.filter((d) => d.receipts || d.net);
+    const [net, receipts] = [num(r.totals?.net), num(r.totals?.receipts)];
+    const data = { net, receipts, days };
+    if (!sold.length) return { text: 'kayıtlı satış yok.', rows: [], data };
+    // Süren gün en düşük gün sayılmaz: henüz bitmedi.
+    const ended = sold.filter((d) => !period.running || d.day !== period.to);
+    const best = sold.reduce((a, d) => (d.net > a.net ? d : a));
+    const low = ended.length > 1 ? ended.reduce((a, d) => (d.net < a.net ? d : a)) : null;
+    const empty = days.length - sold.length;
+    return {
+      text: `Net ciro ${fmt(net)}, ${nf(receipts)} fiş. En yüksek gün ${dayText(best.day)}: ${fmt(best.net)}.${low && low.day !== best.day ? ` En düşük gün ${dayText(low.day)}: ${fmt(low.net)}.` : ''}${empty ? ` ${nf(empty)} günde satış yok.` : ''}`,
+      rows: days.map((d) => (d.receipts || d.net ? [dayText(d.day), fmt(d.net), d.receipts, fmt(d.returns), fmt(d.discount)] : [dayText(d.day), 'Satış yok', 0, '—', '—'])),
+      data,
+    };
+  });
+};
+
+const topProducts: Run = (kit) => {
+  const params = { groupBy: 'product' };
+  return kit.collect(['Ürün', 'Adet', 'Satış tutarı', 'Pay'], [kit.link('Satış sayıları', 'sell-counts', params)], {}, async (s, fmt) => {
+    const r = await kit.report('sell-counts', { ...params, ...s.q });
+    const products = byQuantity(r);
+    const revenue = num(r.totals?.revenue);
+    const data = { revenue, productCount: products.length, products: products.slice(0, PRODUCTS) };
+    if (!products.length) return { text: 'kayıtlı ürün satışı yok.', rows: [], data };
+    const [top] = products;
+    return {
+      text: `En çok satan ürün ${top.product}: ${nf(top.quantity)} adet, ${fmt(top.revenue)}. ${nf(products.length)} ürün satıldı, ürün satış tutarı ${fmt(revenue)}. Sıra net satış adedine göredir.`,
+      rows: products.map((p) => [p.product, p.quantity, fmt(p.revenue), revenue > 0 ? pctText(p.sharePct) : '—']),
+      data,
+    };
+  });
+};
+/** Ham veride verilen en çok ürün. */
+const PRODUCTS = 50;
+
 export const PRESET_ANSWERS: Record<string, Run> = {
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,
   branch_list: branchList,
+  daily_sales: dailySales,
+  top_products: topProducts,
 };

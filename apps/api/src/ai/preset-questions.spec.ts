@@ -31,3 +31,24 @@ describe('hazır soruların eşleşmesi: şubeler', () => {
     expect(of('branch_basket', 'bugün şubelerin ortalama hesabı')).toBeNull();
   });
 });
+
+describe('hazır soruların eşleşmesi: satış ve ürünler', () => {
+  it('gün gün satış ve dönemin en çok satanı', () => {
+    all('daily_sales', ['Son 7 gün gün gün satış', 'Bu ay gün gün ciro', 'Günlük satış trendi', 'Geçen haftanın günlük ciro dağılımı', 'Son 30 günün günlere göre satışı', 'Kadıköy son 7 gün gün gün satış'], NAMES);
+    all('top_products', ['geçen hafta en çok satan', 'Geçen ay en çok satan ürünler', 'Ocak ayında en çok satan ürünler', 'Dün en çok ne satıldı?', 'Son 30 günde en çok satan 5 ürün', 'Kadıköy bu ay en çok satan'], NAMES);
+  });
+
+  it('bugün ve dönemsiz soru günün aracında, kişi, saat ve şube soruları kendi yerinde kalır', () => {
+    for (const q of ['Bugün en çok ne sattık?', 'En çok satan ürün hangisi?', 'günün en çok satanı']) expect([q, matchTool(q, NAMES)]).toEqual([q, 'top_products_today']);
+    not('top_products', ['Geçen hafta en çok satan garson', 'Geçen hafta en çok satan şube', 'Geçen hafta en çok kahve satan personel', 'geçen ay en çok satan kategori', 'geçen yıl en çok satan ürün', 'en çok satan ay hangisi', 'Kadıköy hariç geçen hafta en çok satan', 'geçen hafta en çok ne kadar sattık']);
+    not('daily_sales', ['gün gün iptaller', 'bu ay günlük iptaller', 'günlük ciro', 'gün gün garson satışları', 'şube şube gün gün satış', 'geçen yıl gün gün satış']);
+    for (const q of ['günlük ciro', 'günlük satışlar']) expect([q, matchTool(q)]).toEqual([q, 'revenue_today']);
+  });
+
+  it('"gün gün" dönem değildir', () => {
+    const of = (q: string) => reportPeriodOf('daily_sales', normalizeTr(q));
+    expect(of('Son 7 gün gün gün satış')).toEqual({ kind: 'days', n: 7 });
+    expect(of('gün gün satış')).toEqual({ kind: 'days', n: 7 });
+    expect(of('bu ay günlük satış trendi')).toEqual({ kind: 'month' });
+  });
+});

@@ -30,6 +30,8 @@ const REPORTS = TOOL_CATALOG.filter((t) => t.period);
 const DEFAULT_RANGE: Record<string, string> = {
   income_expense: '1 Temmuz 2026 – 21 Aralık 2026',
   branch_no_sales: 'Bugün (21 Aralık 2026)',
+  daily_sales: '15 Aralık 2026 – 21 Aralık 2026',
+  top_products: '14 Aralık 2026 – 20 Aralık 2026',
 };
 
 const tl = (minor: number) => money(minor, 'TRY');

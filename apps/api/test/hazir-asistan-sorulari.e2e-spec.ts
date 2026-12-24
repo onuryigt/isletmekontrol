@@ -241,5 +241,36 @@ describe('hazır asistan soruları ve veri araçları', () => {
     });
   });
 
+  describe('satış ve ürün soruları', () => {
+    it('gün gün satış gün defteriyle aynıdır', async () => {
+      const a = await ask('Son 7 gün gün gün satış');
+      expect(a.intent).toBe('daily_sales');
+      const r = await panel('/sales-reports/ledger', SEVEN);
+      expect(a.table.rows).toHaveLength(7);
+      const day = (d: string) => `${Number(d.slice(8))} Aralık 2026`;
+      for (const x of r.rows.filter((y: any) => y.receipts)) expect(a.table.rows).toContainEqual([day(x.day), tl(x.net), x.receipts, tl(x.returns), tl(x.discount)]);
+      expect(a.table.rows[0]).toEqual(['15 Aralık 2026', tl(45_000), 1, tl(0), tl(5_000)]);
+      expect(a.table.rows[1]).toEqual(['16 Aralık 2026', 'Satış yok', 0, '—', '—']);
+      expect(a.content).toContain(`Net ciro ${tl(r.totals.net)}, ${r.totals.receipts} fiş`);
+      expect(a.content).toContain('En yüksek gün 15 Aralık 2026');
+      const own = await ask('Son 7 gün gün gün satış', narrow);
+      expect(own.content).toContain(tl((await panel('/sales-reports/ledger', { ...SEVEN, branchId: A.branchId })).totals.net));
+      expect((await ask('Bu yıl gün gün satış')).content).toContain('en fazla 92 günlük');
+    });
+
+    it('geçen haftanın en çok satanları satış sayıları raporundadır', async () => {
+      const a = await ask('geçen hafta en çok satan');
+      expect(a.intent).toBe('top_products');
+      const r = await panel('/sales-reports/sell-counts', { ...LAST_WEEK, groupBy: 'product' });
+      const rows = r.rows.sort((x: any, y: any) => y.quantity - x.quantity).map((x: any) => [x.label, x.quantity, tl(x.revenue), pct(x.share)]);
+      expect(a.table.rows).toEqual(rows);
+      expect(rows.map((x: unknown[]) => x.slice(0, 2))).toEqual([['Çay', 18], ['Kahve', 5], ['Tost', 3]]);
+      expect(a.content).toContain('Geçen hafta (14 Aralık 2026 – 20 Aralık 2026)');
+      const one = await ask('Kadıköy geçen hafta en çok satan ürünler');
+      expect(one.table.rows.map((x: unknown[]) => x.slice(0, 2))).toEqual([['Kahve', 5], ['Çay', 2]]);
+      expect((await ask('Bugün en çok ne sattık?')).intent).toBe('top_products_today');
+    });
+  });
+
   // -- sonraki satırlar --
 });

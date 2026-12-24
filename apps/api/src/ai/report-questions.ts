@@ -32,6 +32,8 @@ export interface ReportRule {
    * tanınmıyorsa soru hiç denenmemiş gibi diğer kurallara kalır.
    */
   first?: boolean;
+  /** Yalnız sorusunda bugünden başka bir dönem yazılıysa eşleşir. */
+  asksPeriod?: boolean;
   /** Aracın kabul etmediği dönem. */
   refuses?: (spec: PeriodSpec) => boolean;
   /** Konunun kendi sözcükleri (sözcüğün tamamı); bunların dışında kalan sözcük tanınmaz. */
@@ -40,6 +42,9 @@ export interface ReportRule {
 
 const MONTH: PeriodSpec = { kind: 'month' };
 const SOLD = /\b(?:sat(?:is|ti|an|iyor|mis|tik|ilan)\w*|ciro\w*|hasilat\w*)/;
+/** Gün gün döküm isteyen yazımlar; dönem değil dökümdür. */
+const DAILY_ASKED = /\bgun gun\b|\bgunlere gore\b|\bgun (?:bazinda|bazli)\b|\bgunluk (?:\w+ )?(?:trend|seyi?r|dagilim|dokum)/;
+const DAILY = /\bgun gun\b|\bgunlere gore\b|\bgun (?:bazinda|bazli)\b|\bgunluk(?= (?:\w+ )?(?:trend|seyi?r|dagilim|dokum))/g;
 /** "Ne satılıyor", "satılan": ürün sorularında edilgen yazım da geçer. */
 const SELLS = new RegExp(`${SOLD.source}|\\bsatil\\w*`);
 const STAFF = /\b(?:garson|kasiyer|personel|calisan|eleman)\w*|\bkim(?:ler)?\b|\bsatis yapan kisi\w*/;
@@ -130,6 +135,19 @@ export const REPORT_RULES: ReportRule[] = [
     not: /\b(?:su an|suan|simdi|hakki|kural|vardiya|satis|ciro|maliyet)\w*/,
     words: only('mola\\w*|sure\\w*|dakika\\w*|dk|saat\\w*|kez|kere|defa|uzun\\w*|kullan\\w*|ortalama\\w*|as(?:an|anlar|ti|ildi|ilan|im\\w*)|cikan\\w*|sur(?:du|mus|uyor)|kisi\\w*|kim(?:ler|in|lerin)?|basina', STAFF),
   },
+  // ---- Hazır sorular: satış ve ürünler ----
+  {
+    key: 'daily_sales', period: { kind: 'days', n: 7 }, first: true, months: true,
+    all: [DAILY_ASKED, new RegExp(`${SOLD.source}|\\btrend\\w*|\\bseyir\\w*|\\bseyri\\w*`)],
+    words: only('trend\\w*|seyi?r\\w*|net|fis\\w*', SOLD),
+  },
+  {
+    // Günün en çok satanı `top_products_today` aracındadır; burada yalnız başka bir dönem yazılınca eşleşir.
+    key: 'top_products', period: { kind: 'lastWeek' }, first: true, asksPeriod: true,
+    all: [/\ben (?:cok|iyi|fazla)\b|\bcok sat/, SELLS],
+    not: new RegExp(`${STAFF.source}|\\b(?:kategori|saat|masa|kanal)\\w*|\\bsat(?:an|ilan) sube|\\bne kadar`),
+    words: only('urun\\w*|ilk', SELLS),
+  },
   // ---- Hazır sorular: şubeler ----
   {
     key: 'branch_top_products', period: MONTH, first: true, byBranch: true,
@@ -189,7 +207,7 @@ const MONTH_AS_NAME = new RegExp(
 /** Gelir-gider raporu zaten ay ay dökülür: "aylık", "ay ay" dönem değil dökümdür. */
 const MONTHLY = /(?<!\b(?:\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|ilk|son|her) )\baylik(?: bazda)?\b|\b(?:aylara gore|ay ay|aydan aya|ay(?:lar)? bazinda)\b/g;
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
-const forRule = (key: string, normalized: string) => (key === REVENUE ? revenueText(normalized) : BY_KEY.get(key)!.monthly ? tidy(normalized.replace(MONTHLY, ' ')) : normalized);
+const forRule = (key: string, normalized: string) => (key === 'daily_sales' ? tidy(normalized.replace(DAILY, ' ')) : key === REVENUE ? revenueText(normalized) : BY_KEY.get(key)!.monthly ? tidy(normalized.replace(MONTHLY, ' ')) : normalized);
 
 // ---- Ciro ----
 
@@ -358,6 +376,8 @@ function firstMatch(n: string): string | null {
   if (EXCLUDING.test(n)) return null;
   for (const r of FIRST) {
     if (!r.all.every((re) => re.test(n)) || r.not?.test(n) || (!r.byBranch && PER_BRANCH.test(n)) || !reportPeriodOf(r.key, n)) continue;
+    const asked = parsePeriod(forRule(r.key, n))?.spec;
+    if (r.asksPeriod && (!asked || asked.kind === 'today')) continue;
     const unknown = unknownWords(r.key, n);
     if (!unknown.length || namesUnit(n, unknown)) return r.key;
   }
