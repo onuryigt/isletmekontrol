@@ -8,6 +8,7 @@ import { audit } from '../audit/audit';
 import { closedWindow, formatHm, OpenHours, parseHm } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
+import { personKey, PosEventsService } from '../pos/events.service';
 import { isValidTimeZone } from '../reports/period';
 import { DigestItem, NOTIFICATION_CHANNELS, NotificationChannel, OutgoingNotification, PushChannel } from './channels';
 import {
@@ -20,6 +21,7 @@ import {
   KIND_PATTERN,
   kindMuted,
   mutedKindMap,
+  type NotificationCategory,
   StoredPreference,
   toStored,
   withKindMute,
@@ -154,20 +156,36 @@ export class NotificationsService {
     private readonly db: PrismaService,
     @Inject(NOTIFICATION_CHANNELS) private readonly channels: NotificationChannel[],
     private readonly accessService: AccessService,
+    private readonly events: PosEventsService,
   ) {
     for (const ch of channels) {
       if (ch instanceof PushChannel) ch.onInvalidTokens = (accountId, tokens) => this.removeTokens(accountId, tokens);
     }
   }
 
+  /**
+   * Açık panellere "bu konuda bir şey değişti" işareti: işlem kaydolunca ve
+   * yalnız verilen kişilere gider, içerik taşımaz. Bildirim açılan değişiklikte
+   * `notify` kendisi gönderir; bu, bildirimi olmayan değişiklikler içindir.
+   */
+  signal(topic: NotificationCategory, membershipIds: (string | null | undefined)[], opts: { inbox?: boolean } = {}) {
+    const keys = [...new Set(membershipIds.filter((id): id is string => !!id))].map(personKey);
+    if (keys.length) onCommit(() => void this.events.publish(keys, { type: 'person', topic, ...(opts.inbox ? { inbox: true } : {}) }));
+  }
+
   async notify(tx: Tx, accountId: string, n: NewNotification): Promise<number> {
     const candidates = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
+    // İşlemi yapan kendi bildirimini almaz, ama kendisini ilgilendiren değişiklik öteki açık ekranını da tazeler.
+    const topic = categoryOf(n.kind);
+    if (n.recipients.includes(n.exclude)) this.signal(topic, [n.exclude]);
     if (candidates.length === 0) return 0;
     // Kişinin kapattığı kategoride bildirim hiç oluşturulmaz.
     const prefs = await tx.notificationPreference.findMany({ where: { membershipId: { in: candidates } } });
     const prefOf = new Map(prefs.map((p) => [p.membershipId, p]));
     const now = this.now();
     const recipients = candidates.filter((id) => wantsInApp(prefOf.get(id), n.kind, now));
+    // Türü sessize alan kişide bildirim oluşmaz, açık ekranı yine tazelenir.
+    this.signal(topic, candidates.filter((id) => !recipients.includes(id)));
     if (recipients.length === 0) return 0;
     const title = n.title.slice(0, MAX_TITLE);
     const body = n.body ? n.body.slice(0, MAX_BODY) : null;
@@ -183,6 +201,7 @@ export class NotificationsService {
         entityId: n.entityId ?? null,
       })),
     });
+    this.signal(topic, recipients, { inbox: true });
     if (this.channels.length && !n.inAppOnly) {
       const payload: Payload = {
         kind: n.kind,
@@ -205,6 +224,7 @@ export class NotificationsService {
    * Türkçe hesapta tek grup oluşur ve çağrı eskisiyle aynıdır.
    */
   async notifyLocalized(tx: Tx, accountId: string, n: LocalizedNotification): Promise<number> {
+    if (n.recipients.includes(n.exclude)) this.signal(categoryOf(n.kind), [n.exclude]);
     const ids = [...new Set(n.recipients.filter((r): r is string => !!r && r !== n.exclude))];
     if (ids.length === 0) return 0;
     const [rows, account] = await Promise.all([

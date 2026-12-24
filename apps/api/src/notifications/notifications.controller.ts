@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -21,6 +22,8 @@ import {
 
 import { Access } from '../access/access';
 import { AllowWhenReadOnly, CurrentAccess, RequirePermission } from '../common/decorators';
+import { personKey, PosEventsService } from '../pos/events.service';
+import { openPersonStream } from './live-stream';
 import { NotificationsService } from './notifications.service';
 import { CATEGORY_CODES, MUTE_DAYS } from './preferences';
 import { QUIET_MODES, QuietModeCode } from './quiet';
@@ -211,7 +214,19 @@ export class BranchQuietHoursDto {
  */
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly service: NotificationsService) {}
+  constructor(
+    private readonly service: NotificationsService,
+    private readonly events: PosEventsService,
+  ) {}
+
+  /**
+   * Canlı akış (SSE): kişiye bildirim düşünce ve onu ilgilendiren bir şey
+   * değişince işaret gelir. İçerik gitmez; ekran kendi uçlarından tazeler.
+   */
+  @Get('stream')
+  stream(@CurrentAccess() access: Access, @Res() res: Response) {
+    openPersonStream(res, (fn) => this.events.subscribe(personKey(access.membershipId), fn));
+  }
 
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: NotificationQueryDto) {
