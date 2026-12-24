@@ -298,6 +298,7 @@ export const AUDIT_ACTIONS = {
   'stock.recall_closed': 'Parti geri çağırması kapatıldı',
   'accounting.period_closed': 'Ay sonu maliyet kapanışı yapıldı',
   'accounting.period_reopened': 'Kapanmış dönem geri açıldı',
+  'accounting.export_unmarked': 'Belgenin muhasebeye geçti işareti kaldırıldı',
   'accounting.maps_saved': 'Muhasebe hesap planı eşlemesi değişti',
   'accounting.asset_created': 'Demirbaş kartı açıldı',
   'accounting.asset_updated': 'Demirbaş kartı değişti',

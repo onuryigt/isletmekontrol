@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
+import { changedAfterExport, EXPORTED_KINDS, exportState, keepExportMark } from '../accounting/invoice-exports';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -115,6 +116,7 @@ const INVOICE_INCLUDE = {
   branch: { select: { name: true } },
   party: { select: { id: true, name: true, archivedAt: true, isSupplier: true, isCustomer: true, paymentTermDays: true } },
   counterBranch: { select: { id: true, name: true } },
+  accountingExport: { select: { approvedAt: true, exportedAt: true, exportedByName: true, layout: true, batchId: true } },
   _count: { select: { lines: true } },
 } satisfies Prisma.LedgerInvoiceInclude;
 
@@ -229,6 +231,10 @@ export class InvoicesService {
       lineCount: i._count.lines,
       documentCount: x.docCounts.get(i.id) ?? 0,
       tags: x.tags.get(i.id) ?? [],
+      /** Muhasebeye geçme durumu; irsaliyede null. */
+      accounting: (EXPORTED_KINDS as readonly string[]).includes(kind)
+        ? { state: exportState(i, i.accountingExport), exportedAt: i.accountingExport?.exportedAt ?? null, exportedByName: i.accountingExport?.exportedByName ?? null, layout: i.accountingExport?.layout ?? null, batchId: i.accountingExport?.batchId ?? null }
+        : null,
       createdByName: i.createdByName,
       createdAt: i.createdAt,
       submittedByName: i.submittedByName,
@@ -266,6 +272,9 @@ export class InvoicesService {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
     const tagged = q.tagId ? await invoicesWithTag(tx, q.tagId) : null;
+    const changed = q.accounting && q.accounting !== 'NONE' ? await changedAfterExport(tx, branchIds) : [];
+    const accounting: Prisma.LedgerInvoiceWhereInput[] =
+      q.accounting === 'NONE' ? [{ status: 'APPROVED', kind: { in: [...EXPORTED_KINDS] }, accountingExport: null }] : q.accounting === 'EXPORTED' ? [{ accountingExport: { isNot: null }, id: { notIn: changed } }] : q.accounting === 'CHANGED' ? [{ id: { in: changed } }] : [];
     return {
       branchId: { in: branchIds },
       deletedAt: null,
@@ -274,6 +283,7 @@ export class InvoicesService {
       ...(q.status === 'UNAPPROVED' ? { status: { in: ['DRAFT', 'PENDING', 'REJECTED'] } } : q.status ? { status: q.status } : {}),
       ...(q.partyId ? { partyId: q.partyId } : {}),
       ...(tagged ? { id: { in: tagged } } : {}),
+      ...(accounting.length ? { AND: accounting } : {}),
       ...(term
         ? {
             OR: [
@@ -354,6 +364,8 @@ export class InvoicesService {
           open: items.reduce((a, i) => a + (i.open ?? 0), 0),
           byKind,
         },
+        /** `accounting` süzgeci ve belgelerdeki `accounting` alanı var. */
+        accountingExport: true,
         canCreate: scope.branches.some((b) => !b.archived && access.coversBranch('INVOICE_CREATE', b)),
         canApprove: scope.branches.some((b) => access.coversBranch('INVOICE_APPROVE', b)),
       };
@@ -1247,6 +1259,7 @@ export class InvoicesService {
       }
       const actor = await actorName(tx, access);
       await tx.ledgerInvoice.update({ where: { id }, data: { status: 'APPROVED', decidedAt: this.now(), decidedById: access.membershipId, decidedByName: actor, decisionReason: null } });
+      await keepExportMark(tx, id);
       const applied = await this.effects.onApproved(tx, access, await this.effectInvoice(tx, row), actor);
       // 55. aşama: stok kartına bağlanan alış satırları tedarikçiye göre eşleşme olarak öğrenilir.
       await learnLineMatches(tx, access, id, actor);

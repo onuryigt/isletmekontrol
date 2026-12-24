@@ -70,16 +70,18 @@ export async function buildJournal(
   businessId: string,
   from: string,
   to: string,
-  opts: { maps?: MapLookup; skipCostClose?: boolean; ticketSales?: boolean } = {},
+  opts: { maps?: MapLookup; skipCostClose?: boolean; ticketSales?: boolean; documentIds?: readonly string[] } = {},
 ): Promise<JournalResult> {
   const maps = opts.maps ?? (await loadMaps(tx, businessId));
   const rounding = systemAccount(maps, 'ROUNDING');
+  /** Belirli belgeler istendiyse yalnız onların fişi üretilir: gider, adisyon, kapanış ve amortisman fişi eklenmez. */
+  const docsOnly = !!opts.documentIds;
   const range = { gte: dbDay(from), lte: dbDay(to) };
   const out: Omit<JournalEntry, 'no'>[] = [];
   const defaulted = { tags: new Set<string>(), categories: new Set<string>() };
 
   const invoices = await tx.ledgerInvoice.findMany({
-    where: { businessId, status: 'APPROVED', documentDate: range, kind: { in: ['SALES', 'PURCHASE', 'PAYMENT', 'COLLECTION'] } },
+    where: { businessId, status: 'APPROVED', documentDate: range, ...(opts.documentIds ? { id: { in: [...opts.documentIds] } } : {}), kind: { in: ['SALES', 'PURCHASE', 'PAYMENT', 'COLLECTION'] } },
     select: {
       id: true,
       kind: true,
@@ -108,7 +110,7 @@ export async function buildJournal(
   const feeDocs = await feeInvoiceIds(tx, docs.map((d) => d.id));
 
   // Etiketler: belge, kalem ve gider sahipleri.
-  const expenses = await tx.expense.findMany({
+  const expenses = docsOnly ? [] : await tx.expense.findMany({
     where: { businessId, deletedAt: null, source: { not: 'INVOICE' }, businessDate: range },
     select: { id: true, businessDate: true, description: true, amount: true, paymentMethod: true, categoryId: true, category: { select: { name: true } }, branch: { select: { name: true } }, supplier: { select: { name: true, taxId: true } }, supplierName: true },
     orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }],
@@ -158,7 +160,7 @@ export async function buildJournal(
   for (const d of docs) {
     const date = dayOf(d.documentDate);
     const partyName = d.party?.name ?? d.counterBranch?.name ?? null;
-    const head = { date, documentNo: d.documentNo, branchName: d.branch.name, partyName, partyTaxId: d.party?.taxId ?? null };
+    const head = { documentId: d.id, date, documentNo: d.documentNo, branchName: d.branch.name, partyName, partyTaxId: d.party?.taxId ?? null };
     const lines: JournalLine[] = [];
     if (d.kind === 'PURCHASE' || d.kind === 'SALES') {
       const buy = d.kind === 'PURCHASE';
@@ -214,7 +216,7 @@ export async function buildJournal(
 
   // u-muhasebe B2: istenirse her kapanmış adisyon ayrı satış fişi.
   let ticketsTruncated = false;
-  if (opts.ticketSales) {
+  if (opts.ticketSales && !docsOnly) {
     const t = await ticketJournal(tx, businessId, from, to, maps, (rate) => vatAccount('OUT', rate));
     out.push(...t.entries);
     ticketsTruncated = t.truncated;
@@ -236,9 +238,9 @@ export async function buildJournal(
   }
 
   // k-merkez: merkez–şube cari hareketleri (şube kırılımlı).
-  out.push(...(await franchiseJournalEntries(tx, businessId, from, to, maps)));
+  if (!docsOnly) out.push(...(await franchiseJournalEntries(tx, businessId, from, to, maps)));
 
-  if (!opts.skipCostClose) {
+  if (!opts.skipCostClose && !docsOnly) {
     const closes = await tx.accountingPeriod.findMany({
       where: { businessId, status: 'CLOSED', periodEnd: range },
       select: { period: true, periodEnd: true, cogsValue: true, wasteValue: true, countDiffValue: true, adjustmentValue: true },
@@ -249,7 +251,7 @@ export async function buildJournal(
   // Yıl sonu amortismanı: aralıkta kalan her 31 Aralık için.
   const fromYear = Number(from.slice(0, 4));
   const toYear = Number(to.slice(0, 4));
-  for (let y = fromYear; y <= toYear; y++) {
+  for (let y = fromYear; y <= toYear && !docsOnly; y++) {
     const yearEnd = `${y}-12-31`;
     if (yearEnd < from || yearEnd > to) continue;
     const assets = await tx.fixedAsset.findMany({

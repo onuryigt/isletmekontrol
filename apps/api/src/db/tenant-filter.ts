@@ -160,6 +160,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   VatGroup: 'accountId',
   LedgerInvoice: 'accountId',
   LedgerInvoiceLine: 'accountId',
+  LedgerInvoiceExport: 'accountId',
   LedgerAllocation: 'accountId',
   // cari2 (B): cari ilişkileri.
   LedgerPaymentPlan: 'accountId',
