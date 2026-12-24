@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsEmail, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** Para birimi kodu: boşluk atılır, büyük harfe çevrilir; ISO 4217 gibi üç harf olmalıdır. */
@@ -54,6 +54,8 @@ export class CreateBranchDto {
   @IsUUID() businessId: string;
   @Transform(trim) @IsString() @Length(2, 120) name: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) address?: string;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) district?: string | null;
   @IsOptional() @IsLatitude() latitude?: number;
   @IsOptional() @IsLongitude() longitude?: number;
   @IsOptional() @IsInt() @Min(10) @Max(5000) geofenceRadiusM?: number;
@@ -63,8 +65,30 @@ export class CreateBranchDto {
 export class UpdateBranchDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) name?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) address?: string;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) district?: string | null;
   @IsOptional() @IsLatitude() latitude?: number;
   @IsOptional() @IsLongitude() longitude?: number;
   @IsOptional() @IsInt() @Min(10) @Max(5000) geofenceRadiusM?: number;
   @IsOptional() @IsString() @MaxLength(60) timezone?: string;
+}
+
+/** Şube kopyalamada taşınan bölümler. */
+export const COPY_PARTS = ['FLOOR', 'STATIONS', 'PRICES'] as const;
+export type CopyPart = (typeof COPY_PARTS)[number];
+export const COPY_MEMBERS_MAX = 200;
+
+/** Var olan şubeden yeni şube. `parts` verilmezse bölümlerin hepsi, `memberIds` verilmezse hiç kimse taşınmaz. */
+export class CopyBranchDto {
+  @Transform(trim) @IsString() @Length(2, 120) name: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) address?: string;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) city?: string | null;
+  @IsOptional() @Transform(trimOrNull) @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(60) district?: string | null;
+  @IsOptional() @IsLatitude() latitude?: number;
+  @IsOptional() @IsLongitude() longitude?: number;
+  @IsOptional() @IsInt() @Min(10) @Max(5000) geofenceRadiusM?: number;
+  /** Verilmezse kaynak şubenin saat dilimi. */
+  @IsOptional() @IsString() @MaxLength(60) timezone?: string;
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(COPY_PARTS, { each: true }) parts?: CopyPart[];
+  @IsOptional() @IsArray() @ArrayMaxSize(COPY_MEMBERS_MAX) @IsUUID('all', { each: true }) memberIds?: string[];
 }

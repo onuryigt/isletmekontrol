@@ -700,6 +700,12 @@ const sozluk: Record<string, string> = {
   "Ödeme iadesi": "Devoluciones de pagos",
   "İade tutarı (TL)": "Importe devuelto (TL)",
   "Teslim edilen hediye": "Regalos entregados",
+  "Kiosk şu an hizmet dışı. Siparişinizi kasadan verin.": "Este quiosco está fuera de servicio. Haga su pedido en la caja.",
+  "Numaranızı girin.": "Introduzca su número.",
+  "Bu kioskta numara alınmıyor. Menüyü yenileyin.": "Este quiosco no pide número. Actualice el menú.",
+  "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "Este número ya se usa en otro pedido. Compruebe su número.",
+  "Numara yalnız kioskta girilir.": "El número solo se introduce en el quiosco.",
+  "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "Elija los productos sugeridos entre los productos a la venta de este negocio; un producto no puede sugerirse a sí mismo.",
 };
 
 export default sozluk;

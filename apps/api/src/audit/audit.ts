@@ -74,6 +74,7 @@ export const AUDIT_ACTIONS = {
   'business.created': 'İşletme eklendi',
   'business.updated': 'İşletme bilgileri değişti',
   'branch.created': 'Şube eklendi',
+  'branch.copied': 'Şube başka şubeden kopyalandı',
   'branch.updated': 'Şube bilgileri değişti',
   'branch.archived': 'Şube arşivlendi',
   'branch.restored': 'Şube arşivden çıkarıldı',
@@ -627,6 +628,7 @@ export const AUDIT_ACTIONS = {
   'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
   // qr2: QR menü ekleri
   'pos.qr_menu_settings': 'QR menü ayarları değişti',
+  'pos.kiosk_settings': 'Kiosk ayarları değişti',
   'pos.qr_slug_changed': 'Özel menü adresi değişti',
   'pos.qr_view_created': 'QR menü görünümü eklendi',
   'pos.qr_view_updated': 'QR menü görünümü değişti',
@@ -714,6 +716,7 @@ export const AUDIT_ACTIONS = {
   'report.subscription_updated': 'E-posta rapor aboneliği değiştirildi',
   'report.subscription_toggled': 'E-posta rapor aboneliği açıldı/kapatıldı',
   'report.subscription_deleted': 'E-posta rapor aboneliği silindi',
+  'report.delivery_file_downloaded': 'E-postayla gönderilmiş rapor dosyası indirildi',
   'report.subscription_test_sent': 'E-posta rapor aboneliği için deneme gönderimi yapıldı',
   // qr2: şikâyet ayarları, yanıt şablonları, ekler ve süre aşımı devri
   'pos.complaint_settings_updated': 'Şube şikâyet ayarları değişti',

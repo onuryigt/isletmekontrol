@@ -283,6 +283,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosMenuItemPrice: 'accountId',
   // POS-1b: ek barkod, ileri tarihli fiyat (docs/pos-1b.md).
   PosMenuItemBarcode: 'accountId',
+  PosItemSuggestion: 'accountId',
   PosMenuPriceSchedule: 'accountId',
   PosPriceBatch: 'accountId',
   PosPaymentMethod: 'accountId',
@@ -414,6 +415,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ReportFile: 'accountId',
   ReportSubscription: 'accountId',
   ReportDelivery: 'accountId',
+  ReportDeliveryClaim: 'accountId',
+  ReportDeliveryFile: 'accountId',
   // Kardo üstünlük turu 2 (banka): banka, çek/senet, vergi takvimi.
   BankAccount: 'accountId',
   BankStatementImport: 'accountId',

@@ -45,7 +45,7 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE DELETE, TRUNCATE, UPDATE ON TABLE "franchise_module_requests" FROM ${r}`,
       `GRANT UPDATE (status,decision_note,decided_by,decided_at) ON TABLE "franchise_module_requests" TO ${r}`,
       `REVOKE DELETE, TRUNCATE, UPDATE ON TABLE "franchise_module_rules" FROM ${r}`,
-      `GRANT UPDATE (payer, approval_required, allowed, revision, updated_at) ON TABLE "franchise_module_rules" TO ${r}`,
+      `GRANT UPDATE (payer, approval_required, allowed, mandatory, revision, updated_at) ON TABLE "franchise_module_rules" TO ${r}`,
       `REVOKE ALL ON TABLE "_prisma_migrations" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION app_current_account_id(), app_current_user_id() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_due_account_ids(timestamp, timestamp) TO ${r}`,
