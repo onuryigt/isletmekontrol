@@ -413,9 +413,11 @@ export class PosAccountsService {
       if (e.branchId !== ctx.branchId) throw new ConflictException({ statusCode: 409, code: 'COLLECTION_OTHER_BRANCH', message: tmsg('Bu tahsilatı yalnız alındığı şube geri alabilir.') });
       await sameTill(tx, ctx.branchId, dto.sessionId, e.method === 'CASH');
       const now = new Date();
+      // Satır kasa kilidinden sonra yeniden okunur: süren sayım, kasasız tahsilatı bu arada kendi açılışına bağlamış olabilir.
       const [state] = await tx.$queryRaw<{ counted: boolean }[]>(Prisma.sql`
-        SELECT (EXISTS (SELECT FROM pos_drawer_sessions s WHERE s.id = ${e.drawerSessionId}::uuid AND s.closed_at IS NOT NULL)
-          OR pos_day_closed(${ctx.accountId}::uuid, ${ctx.branchId}::uuid, pos_business_day(${ctx.accountId}::uuid, ${ctx.branchId}::uuid, ${e.createdAt}::timestamp AT TIME ZONE 'UTC'))) AS counted`);
+        SELECT s.closed_at IS NOT NULL OR pos_day_closed(e.account_id, e.branch_id, pos_business_day(e.account_id, e.branch_id, e.created_at AT TIME ZONE 'UTC')) AS counted
+        FROM pos_account_entries e LEFT JOIN pos_drawer_sessions s ON s.id = e.drawer_session_id AND s.account_id = e.account_id
+        WHERE e.id = ${e.id}::uuid`);
       let back: string | null = null;
       if (state.counted) {
         const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
