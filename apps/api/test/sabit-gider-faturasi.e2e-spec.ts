@@ -38,6 +38,8 @@ describe('sabit giderden taslak fatura', () => {
     category = (await api(A).post('/finance/categories').send({ businessId: A.businessId, name: 'Temizlik gideri' }).expect(201)).body.id;
   });
   afterAll(async () => {
+    // Gece işi bütün hesapları gezer: ortak veritabanında etkin tanım bırakılmaz.
+    await db?.query(`UPDATE recurring_costs SET archived_at = now() WHERE account_id = ANY($1::uuid[]) AND archived_at IS NULL`, [A ? [A.accountId] : []]);
     await db?.end();
     await app?.close();
   });

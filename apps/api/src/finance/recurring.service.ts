@@ -193,7 +193,8 @@ export class RecurringCostsService {
       if (from < changed) from = changed;
       created += await this.generate(tx, c, from, plusDays(today, OCCURRENCE_HORIZON_DAYS));
     }
-    await this.openDue(tx, branches);
+    const invoiced = new Set(costs.filter((c) => c.autoInvoiceFrom).map((c) => c.branchId));
+    await this.openDue(tx, branches.filter((b) => invoiced.has(b.id)));
     return created;
   }
 
