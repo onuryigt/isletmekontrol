@@ -26,6 +26,7 @@ export const PROMO_NOTES = [
   tmsg('Kupon kodunun süresi doldu; başka adisyonda kullanıldı ya da iptal edildi.'),
   tmsg('Kullanım sınırı doldu ({used}/{limit}).'),
   tmsg('Müşteri (sadakat) tanımlı adisyonda geçerli.'),
+  tmsg('Bu müşteri türünde geçerli değil.'),
   tmsg('Müşteri başına sınırlı: adisyona müşteri ekleyin.'),
   tmsg('Bu müşteri hakkını kullandı ({used}/{limit}).'),
   tmsg('Bu müşteri son {days} günde hakkını kullandı ({used}/{limit}).'),

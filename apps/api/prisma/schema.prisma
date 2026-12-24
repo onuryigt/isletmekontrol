@@ -8176,6 +8176,8 @@ model PosTicket {
   @@index([branchId, closedAt, number])
   /// Yalnız birleştirilmiş adisyonların satırları dizindedir (WHERE merged_into_id IS NOT NULL).
   @@index([mergedIntoId])
+  /// Müşterinin adisyonları; yalnız müşterisi olanlar dizindedir (WHERE customer_ref IS NOT NULL).
+  @@index([branchId, customerRef])
   @@map("pos_tickets")
 }
 
@@ -9244,6 +9246,8 @@ model PosPromotion {
   branchIds          String[]  @default([]) @map("branch_ids") @db.Uuid
   /// Yalnız müşteri (sadakat) tanımlı adisyonda.
   requireCustomer    Boolean   @default(false) @map("require_customer")
+  /// Yalnız bu müşteri türlerinde (PosCustomerType); boş: tür koşulu yok.
+  customerTypeIds    String[]  @default([]) @map("customer_type_ids") @db.Uuid
   // ---- Zaman (şubenin saat diliminde) ----
   startsAt           DateTime? @map("starts_at")
   endsAt             DateTime? @map("ends_at")
@@ -9992,12 +9996,39 @@ model PosCustomer {
   kind        String
   phoneHash   String       @map("phone_hash")
   phoneCipher String       @map("phone_cipher")
+  /// Tanımlı tür (PosCustomerType). Boşsa `kind` eski serbest metindir; doluysa türün adıdır.
+  typeId      String?      @map("type_id") @db.Uuid
+  /// Bağlı cari (LedgerParty) ve sadakat üyesi; yeni siparişe kendiliğinden gelir.
+  partyId     String?      @map("party_id") @db.Uuid
+  memberId    String?      @map("member_id") @db.Uuid
+  /// Fatura bilgisi (unvan, vergi ya da T.C. kimlik no, adres), şifreli.
+  taxCipher   String?      @map("tax_cipher")
   addresses   PosAddress[]
 
   @@unique([accountId, branchId, id])
   @@unique([branchId, phoneHash])
   @@index([accountId, branchId])
+  /// Yalnız dolu satırlar dizindedir.
+  @@index([typeId])
+  @@index([partyId])
+  @@index([memberId])
   @@map("pos_customers")
+}
+
+/// Müşteri türü (ör. "Bireysel", "VIP"). Ad arşivde olmayanlar arasında `nameKey` ile tekildir (göçte koşullu dizin).
+model PosCustomerType {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  nameKey    String    @map("name_key")
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@map("pos_customer_types")
 }
 
 model PosAddress {
@@ -10101,6 +10132,8 @@ model PosDelivery {
   @@unique([branchId, clientOpId])
   @@index([branchId, status, createdAt])
   @@index([accountId, branchId])
+  /// Müşterinin siparişleri (WHERE customer_id IS NOT NULL).
+  @@index([branchId, customerId])
   @@map("pos_deliveries")
 }
 

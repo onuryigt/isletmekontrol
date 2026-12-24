@@ -21,7 +21,9 @@ import { audit } from '../../audit/audit';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
-import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
+import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
+import { customerDetail, pageSizeOf, updateCustomer } from './customer-card';
+import { listTypes } from './customer-types';
 import { courierReport } from './courier-report';
 import { listZones, quoteZone, removeZone, saveZone } from './zones';
 import { connectionId, DeliveryDrivers } from './drivers';
@@ -164,7 +166,17 @@ export class DeliveryAdminController {
   @Post('customers')
   search(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: SearchDto) { return this.run(a, id, (tx, s) => customers(tx, s, dto.query)); }
   @Post('import')
-  importRows(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: ImportDto) { return this.run(a, id, (tx, s) => saveCustomers(tx, s, dto.rows)); }
+  importRows(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: ImportDto) { return this.run(a, id, (tx, s) => saveCustomers(tx, s, dto.rows, a, true)); }
+  @Get('customer-types')
+  types(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, listTypes); }
+  @Get('customers/:id')
+  customer(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Query('page') page = '', @Query('pageSize') size?: string) {
+    return this.run(a, branch, (tx, s) => customerDetail(tx, s, id, true, pageOf(page), pageSizeOf(size)));
+  }
+  @Put('customers/:id')
+  editCustomer(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: UpdateCustomerDto) {
+    return this.run(a, branch, (tx, s) => updateCustomer(tx, s, a, id, dto, { link: true, bill: true }));
+  }
   @Post('address/:id/remove')
   remove(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => removeAddress(tx, s, id)); }
   @Get('export')
@@ -175,6 +187,7 @@ export class DeliveryAdminController {
 }
 
 type Head = Record<string, string>;
+const mayBill = (c: StaffCtx) => ['POS_TAKE_PAYMENT', 'POS_MANAGE'].some(p => c.access.coversBranch(p, { id: c.branchId, businessId: c.businessId }));
 @Controller('pos/terminal/delivery')
 @Public()
 export class DeliveryTerminalController {
@@ -246,7 +259,17 @@ export class DeliveryTerminalController {
   @Post('customers')
   search(@Headers() h: Head, @Body() dto: SearchDto) { return this.run(h, (tx, c) => customers(tx, c, dto.query), false); }
   @Post('customer')
-  save(@Headers() h: Head, @Body() dto: CustomerDto) { return this.run(h, (tx, c) => saveCustomers(tx, c, [dto])); }
+  save(@Headers() h: Head, @Body() dto: CustomerDto) { return this.run(h, (tx, c) => saveCustomers(tx, c, [dto], c, manager(c))); }
+  @Get('customer-types')
+  types(@Headers() h: Head) { return this.run(h, listTypes, false); }
+  @Get('customers/:id')
+  customer(@Headers() h: Head, @Id() id: string, @Query('page') page = '', @Query('pageSize') size?: string) {
+    return this.run(h, (tx, c) => customerDetail(tx, c, id, mayBill(c), pageOf(page), pageSizeOf(size)), false);
+  }
+  @Put('customers/:id')
+  editCustomer(@Headers() h: Head, @Id() id: string, @Body() dto: UpdateCustomerDto) {
+    return this.run(h, (tx, c) => updateCustomer(tx, c, c, id, dto, { link: manager(c), bill: mayBill(c) }));
+  }
   @Post('address/:id/remove')
   remove(@Headers() h: Head, @Id() id: string) { return this.run(h, (tx, c) => removeAddress(tx, c, id)); }
   @Post('push')

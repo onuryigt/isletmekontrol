@@ -190,6 +190,8 @@ export class PromotionDto {
   @IsOptional() @IsArray() @ArrayMaxSize(3) @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY'], { each: true }) orderTypes?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) branchIds?: string[];
   @IsOptional() @IsBoolean() requireCustomer?: boolean;
+  /** Yalnız bu müşteri türlerinde. Boş dizi: tür koşulu yok; güncellemede gönderilmezse kayıtlı koşul kalır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) customerTypeIds?: string[];
   @IsOptional() @ValidateIf(nullable) @IsDateString() startsAt?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsDateString() endsAt?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) weekdays?: number[];
@@ -302,6 +304,8 @@ export class SimulatePromotionDto {
   @IsOptional() @IsDateString() at?: string;
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   @IsOptional() @IsBoolean() hasCustomer?: boolean;
+  /** Denenen müşterinin türü. */
+  @IsOptional() @IsUUID() customerTypeId?: string;
   /** Kaydedilmemiş taslak tanım. */
   @IsOptional() @ValidateNested() @Type(() => PromotionDto) promotion?: PromotionDto;
   /** Kayıtlı (arşivde olmayan) promosyonlar da değerlendirilsin (varsayılan true). */
