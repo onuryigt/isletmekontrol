@@ -34,12 +34,28 @@ export class SupplierPricesService {
     private readonly purchasing: PurchasingService,
   ) {}
 
+  /** Aynı anda gelen iki kayıtta geride kalan yeniden denenir; öne geçeni görüp hangi fiyatla çakıştığını söyler. */
+  private async write<T>(access: Access, work: (tx: Tx) => Promise<T>): Promise<T> {
+    try {
+      return await this.db.run(access, work);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return this.db.run(access, work);
+      throw e;
+    }
+  }
+
+  /** İşletmelerin kendi bugünü. */
+  private async todays(tx: Tx, businessIds: string[]) {
+    const rows = businessIds.length ? await tx.business.findMany({ where: { id: { in: businessIds } }, select: { id: true, timezone: true } }) : [];
+    return new Map(rows.map((b) => [b.id, todayIn(b.timezone)]));
+  }
+
   private async views(tx: Tx, access: Access, rows: Row[]) {
     const productIds = [...new Set(rows.map((r) => r.productId))];
     const businessIds = [...new Set(rows.map((r) => r.businessId))];
     const products = new Map((productIds.length ? await tx.stockProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, code: true, unitId: true } }) : []).map((p) => [p.id, p]));
     const suppliers = new Map((rows.length ? await tx.ledgerParty.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.supplierId))] } }, select: { id: true, name: true, archivedAt: true } }) : []).map((s) => [s.id, s]));
-    const todayOf = new Map((businessIds.length ? await tx.business.findMany({ where: { id: { in: businessIds } }, select: { id: true, timezone: true } }) : []).map((b) => [b.id, todayIn(b.timezone)]));
+    const todayOf = await this.todays(tx, businessIds);
     const units = await unitMap(tx);
     const book = await loadPriceBook(tx, { businessIds, productIds });
     const unitOf = (u: UnitRow | undefined, id: string) => ({ id, abbreviation: u?.abbreviation ?? '' });
@@ -77,7 +93,6 @@ export class SupplierPricesService {
       requireAny(access, PRICE_READERS);
       const branches = q.businessId ? await assertSeesBusiness(tx, access, q.businessId, PRICE_READERS) : await visibleBranches(tx, access, PRICE_READERS, { includeArchived: true });
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
-      const today = dbDay(stockReportDay(branches));
       const text = q.q?.trim();
       const inScope = { businessId: { in: businessIds } };
       const found = text
@@ -87,13 +102,15 @@ export class SupplierPricesService {
           ])
         : null;
       const status = q.status ?? 'ALL';
+      const validity = (today: Date): Prisma.SupplierPriceWhereInput =>
+        status === 'UPCOMING' ? { validFrom: { gt: today } } : status === 'EXPIRED' ? { validTo: { lt: today } } : { validFrom: { lte: today }, OR: [{ validTo: null }, { validTo: { gte: today } }] };
       const where: Prisma.SupplierPriceWhereInput = {
         ...inScope,
         archivedAt: null,
         ...(q.supplierId ? { supplierId: q.supplierId } : {}),
         ...(q.productId ? { productId: q.productId } : {}),
         AND: [
-          status === 'UPCOMING' ? { validFrom: { gt: today } } : status === 'EXPIRED' ? { validTo: { lt: today } } : status === 'ACTIVE' ? { validFrom: { lte: today }, OR: [{ validTo: null }, { validTo: { gte: today } }] } : {},
+          status === 'ALL' ? {} : { OR: [...(await this.todays(tx, businessIds))].map(([businessId, day]) => ({ businessId, ...validity(dbDay(day)) })) },
           found ? { OR: [{ productId: { in: found[0].map((p) => p.id) } }, { supplierId: { in: found[1].map((p) => p.id) } }] } : {},
         ],
       };
@@ -104,7 +121,7 @@ export class SupplierPricesService {
 
   /** Tedarikçinin fiyat listesi: satırların hepsi yazılır ya da hiçbiri. */
   create(access: Access, dto: CreateSupplierPricesDto) {
-    return this.db.run(access, async (tx) => {
+    return this.write(access, async (tx) => {
       requireAny(access, ['STOCK_MANAGE']);
       await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
       const supplier = await this.purchasing.supplier(tx, dto.businessId, dto.supplierId);
@@ -129,14 +146,9 @@ export class SupplierPricesService {
       const taken = await tx.supplierPrice.findMany({ where: { supplierId: supplier.id, productId: { in: productIds }, validFrom, archivedAt: null }, select: { id: true, productId: true } });
       if (taken.length) this.exists(products.get(taken[0].productId)!.name, from, taken.map((x) => x.id));
       const name = await actorName(tx, access);
-      const rows: Row[] = [];
-      for (const l of dto.lines) {
-        rows.push(
-          await tx.supplierPrice.create({
-            data: { accountId: access.accountId, businessId: dto.businessId, supplierId: supplier.id, productId: l.productId, unitId: l.unitId, unitPrice: dec(l.unitPrice), validFrom, validTo, note: l.note?.trim() || null, createdByName: name, updatedByName: name },
-          }),
-        );
-      }
+      const rows = await tx.supplierPrice.createManyAndReturn({
+        data: dto.lines.map((l) => ({ accountId: access.accountId, businessId: dto.businessId, supplierId: supplier.id, productId: l.productId, unitId: l.unitId, unitPrice: dec(l.unitPrice), validFrom, validTo, note: l.note?.trim() || null, createdByName: name, updatedByName: name })),
+      });
       await audit(tx, access, { action: 'purchase.price_saved', entityType: 'SUPPLIER_PRICE', entityId: rows[0].id, meta: { supplier: supplier.name, validFrom: from, validTo: to, lineCount: rows.length, cost: dto.lines.map((l) => ({ product: products.get(l.productId)!.name, unitPrice: l.unitPrice, unit: units.get(l.unitId)!.abbreviation })) } });
       return { items: await this.views(tx, access, rows) };
     });
@@ -156,7 +168,7 @@ export class SupplierPricesService {
   }
 
   update(access: Access, id: string, dto: UpdateSupplierPriceDto) {
-    return this.db.run(access, async (tx) => {
+    return this.write(access, async (tx) => {
       const row = await this.load(tx, access, id);
       const product = await tx.stockProduct.findUniqueOrThrow({ where: { id: row.productId }, select: { name: true, unitId: true } });
       const from = dto.validFrom ?? iso(row.validFrom);

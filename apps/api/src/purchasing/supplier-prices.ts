@@ -135,14 +135,17 @@ export async function agreementWarnings(tx: Tx, inv: { businessId: string; party
     // Yuvarlanmış birim fiyat değil tam oran: gramla yazılan büyük miktarda kuruş artığı fark sanılmasın.
     const expected = quantity.mul(price.unitPrice).mul(to.ratio).div(from.ratio);
     const over = paid.sub(expected);
-    if (over.lte(ROUNDING)) return [];
+    // Faturaya birim fiyat en çok iki ondalıkla yazılır; anlaşmanın o hanelere yuvarlanmış hali pahalı değildir.
+    const agreedUnit = expected.div(quantity);
+    const step = agreedUnit.toDecimalPlaces(2).sub(agreedUnit).abs().mul(quantity);
+    if (over.lte(step.add(ROUNDING))) return [];
     return [
       {
         lineId: line.id,
         productName: line.productName,
         supplierPriceId: price.id,
         unitNet: Number(paid.div(quantity).toDecimalPlaces(4)),
-        agreedUnitPrice: Number(expected.div(quantity).toDecimalPlaces(4)),
+        agreedUnitPrice: Number(agreedUnit.toDecimalPlaces(4)),
         unit: to.abbreviation,
         overPct: Number(over.div(expected).mul(100).toDecimalPlaces(1)),
         overAmount: Math.round(Number(over)),

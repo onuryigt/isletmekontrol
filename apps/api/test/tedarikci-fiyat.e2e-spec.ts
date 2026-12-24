@@ -156,6 +156,66 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     expect((await invoice(9000, { documentDate: istDay(-40) })).agreementWarnings).toEqual([]);
   });
 
+  it('faturaya en çok yüzde bir kuruş yazılabilir: bu yuvarlamadan doğan fark pahalı sayılmaz, fazlası sayılır', async () => {
+    const tuz = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Tuz', unitId: kg }).expect(201)).body.id;
+    await addPrice(ucuz, [{ productId: tuz, unitId: kg, unitPrice: 1996 }]).expect(201);
+    const line = { quantity: 50_000, unit: 'G', stockProductId: tuz, stockUnitId: g };
+    // Anlaşma 1,996 kuruş/g; faturaya 2,00 yazılır (50 kg için 2 TL yuvarlama).
+    expect((await invoice(2, {}, line)).agreementWarnings).toEqual([]);
+    expect((await invoice(2.01, {}, line)).agreementWarnings).toMatchObject([{ overAmount: 700, agreedUnitPrice: 1.996 }]);
+  });
+
+  it('aynı anda gelen iki kayıttan biri yazılır, öteki var olan fiyatı gösterir; 300 satır tek istekte yazılır', async () => {
+    const from = istDay(40);
+    const both = await Promise.all([1, 2, 3, 4].map((n) => addPrice(pahali, [{ productId: seker, unitId: kg, unitPrice: n }], { validFrom: from })));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
+    const made = both.find((r) => r.status === 201)!.body.items[0].id;
+    for (const r of both.filter((x) => x.status === 409)) expect(r.body).toMatchObject({ code: 'SUPPLIER_PRICE_EXISTS', priceIds: [made] });
+    // Günü aynı anda aynı güne çekilen iki kayıt da çakışmayı söyler.
+    const [x, y] = await Promise.all([41, 42].map(async (d) => (await addPrice(pahali, [{ productId: seker, unitId: kg, unitPrice: 9 }], { validFrom: istDay(d) }).expect(201)).body.items[0].id));
+    const moved = await Promise.all([x, y].map((id) => api().put(`/purchasing/prices/${id}`).send({ validFrom: istDay(43) })));
+    expect(moved.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(moved.find((r) => r.status === 409)!.body.code).toBe('SUPPLIER_PRICE_EXISTS');
+
+    const ids = (await db.query(
+      `INSERT INTO stock_products (id, account_id, business_id, category_id, name, code, unit_id, created_by_name, updated_at)
+       SELECT gen_random_uuid(), account_id, business_id, category_id, 'Toplu ' || n, 'TPL' || n, unit_id, 'x', now() FROM stock_products, generate_series(1, 300) n WHERE id = $1 RETURNING id`, [seker])).rows.map((r) => r.id as string);
+    const bulk = (await addPrice(pahali, ids.map((productId, i) => ({ productId, unitId: kg, unitPrice: i + 1 }))).expect(201)).body.items;
+    expect(bulk.map((r: any) => [r.product.id, r.unitPrice])).toEqual(ids.map((id, i) => [id, i + 1]));
+  });
+
+  it('sipariş açılamayacak tedarikçi önerilmez; son tedarikçi arşivdeyse geçerli fiyatı olana düşülür', async () => {
+    const maya = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: kuru, name: 'Kabartma', unitId: kg, criticalLevel: 2, maxLevel: 4 }).expect(201)).body.id;
+    const eski = await party('Eski Toptan');
+    const cikan = await party('Artık Müşteri');
+    await addPrice(cikan, [{ productId: maya, unitId: kg, unitPrice: 100 }]).expect(201);
+    await addPrice(pahali, [{ productId: maya, unitId: kg, unitPrice: 300 }]).expect(201);
+    await order(eski, [{ productId: maya, unitId: kg, quantity: 1, unitPrice: 200 }]).expect(201);
+    await db.query(`UPDATE ledger_parties SET is_supplier = false, is_customer = true WHERE id = $1`, [cikan]);
+    await db.query(`UPDATE ledger_parties SET archived_at = now() WHERE id = $1`, [eski]);
+    const s = (await api().get('/purchasing/suggestions').query({ warehouseId: depo }).expect(200)).body.items.find((i: any) => i.product.id === maya);
+    expect(s).toMatchObject({ supplier: { id: pahali }, unitCost: 300, bestOffer: { supplier: { id: pahali }, offerCount: 1 } });
+    expect((await compare({ productIds: maya })).items[0].bestSupplierId).toBe(pahali);
+  });
+
+  it('geçerlilik süzgeci işletmenin kendi gününe göredir', async () => {
+    const made = [];
+    // Aralarında 26 saat olan iki işletmenin bugünü hiçbir zaman aynı değildir.
+    for (const [zone, hours] of [['Etc/GMT+12', -12], ['Pacific/Kiritimati', 14]] as const) {
+      const z = { zone, day: new Date(Date.now() + hours * 3_600_000).toISOString().slice(0, 10) };
+      const businessId = (await api().post('/businesses').send({ name: `Uzak ${hours}` }).expect(201)).body.id;
+      await db.query(`UPDATE businesses SET timezone = $2 WHERE id = $1`, [businessId, z.zone]);
+      await api().post('/branches').send({ businessId, name: 'Merkez' }).expect(201);
+      const supplierId = await party('Uzak tedarik', businessId);
+      const categoryId = (await api().post('/stock/categories').send({ businessId, name: 'Genel' }).expect(201)).body.id;
+      const productId = (await api().post('/stock/products').send({ businessId, categoryId, name: 'Uzak ürün', unitId: kg }).expect(201)).body.id;
+      made.push((await api().post('/purchasing/prices').send({ businessId, supplierId, validFrom: z.day, validTo: z.day, lines: [{ productId, unitId: kg, unitPrice: 5 }] }).expect(201)).body.items[0].id);
+    }
+    const active = (await api().get('/purchasing/prices').query({ status: 'ACTIVE', q: 'Uzak' }).expect(200)).body.items;
+    expect(active.map((r: any) => r.id).sort()).toEqual([...made].sort());
+    for (const status of ['UPCOMING', 'EXPIRED']) expect((await api().get('/purchasing/prices').query({ status, q: 'Uzak' }).expect(200)).body.count).toBe(0);
+  });
+
   it('yıllık alış 12 ayı tedarikçi ve gruba göre verir; toplamı stok girişleri özetiyle aynıdır', async () => {
     const year = istDay(-300).slice(0, 4);
     const enter = async (day: string, productId: string, quantity: number, unitPrice: number | null, supplierName: string | null) =>

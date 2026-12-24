@@ -76,8 +76,8 @@ Yetki: görmek `STOCK_VIEW` ya da `STOCK_MANAGE` (işletmenin bir şubesi yeter)
 ## 3. Sipariş, öneri ve fatura
 
 - **Sipariş:** fiyatı boş (`unitPrice` yok ya da `null`) satıra sunucu önce tedarikçinin sipariş günü geçerli fiyatını, yoksa son alış fiyatını yazar. Elle yazılan fiyat değişmez. Yanıtta satır başına `agreedPrice` (satırın birimiyle; yoksa ya da kişi fiyat görmüyorsa `null`) ve `overAgreement` (yazılan fiyat anlaşmadan yüksek) gelir.
-- **Öneri** (`GET /purchasing/suggestions`): `unitCost` ve `estimatedAmount` artık siparişe yazılacak fiyattır; `priceSource` `AGREEMENT`, `LAST_COST` ya da `null`. `bestOffer: { supplier: { id, name }, unitPrice, offerCount } | null` bugün en ucuz veren tedarikçidir. Önerilen `supplier` son alınan tedarikçi olarak kalır; ikisi farklıysa "daha ucuzu var" deyin. Hiç alınmamış üründe `supplier` en ucuz verendir.
-- **Fatura:** alış faturası yanıtlarında (`POST`, `PUT`, `GET /finance/invoices/:id`, onay) `agreementWarnings` gelir; boş dizi: uyarı yok. Belge günündeki fiyatla, iskontolar düşülerek kıyaslanır. Yalnız stok kartına bağlı satırlara bakılır; iade faturasında uyarı yoktur.
+- **Öneri** (`GET /purchasing/suggestions`): `unitCost` ve `estimatedAmount` artık siparişe yazılacak fiyattır; `priceSource` `AGREEMENT`, `LAST_COST` ya da `null`. `bestOffer: { supplier: { id, name }, unitPrice, offerCount } | null` bugün en ucuz veren tedarikçidir. Önerilen `supplier` son alınan tedarikçi olarak kalır; ikisi farklıysa "daha ucuzu var" deyin. Ürün hiç alınmamışsa ya da son alınan tedarikçi arşivdeyse `supplier` en ucuz verendir.
+- **Fatura:** alış faturası yanıtlarında (`POST`, `PUT`, `GET /finance/invoices/:id`, onay) `agreementWarnings` gelir; boş dizi: uyarı yok. Belge günündeki fiyatla, iskontolar düşülerek kıyaslanır; anlaşmanın faturaya yazılabilen en yakın hali (iki ondalık) pahalı sayılmaz. Yalnız stok kartına bağlı satırlara bakılır; iade faturasında uyarı yoktur.
 
 ```json
 "agreementWarnings": [{ "lineId": "…", "productName": "Un", "supplierPriceId": "…", "unitNet": 2100, "agreedUnitPrice": 2000, "unit": "kg", "overPct": 5, "overAmount": 1000, "validFrom": "2027-01-01", "validTo": null }]
