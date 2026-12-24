@@ -14,6 +14,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
+import { lockUnits } from '../stock/stock-unit-change';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
 import { grossQuantity } from '../stock/stock-calc';
 import { lockRows } from '../stock/stock-locks';
@@ -123,6 +124,7 @@ export class PosOptionRecipesService {
   /** Girdiyi doğrular, stok birimine çevirir. */
   private async prepare(tx: Tx, businessId: string, input: LineIn[]) {
     const units = await unitMap(tx);
+    await lockUnits(tx, input.map((l) => l.productId));
     const products = await tx.stockProduct.findMany({ where: { businessId, id: { in: input.map((l) => l.productId) } }, select: { id: true, name: true, businessId: true, unitId: true, archivedAt: true } });
     return input.map((l) => {
       const p = products.find((x) => x.id === l.productId);

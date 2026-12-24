@@ -7,7 +7,7 @@ import { detectImage } from '../../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
 import { PosItemImageInterceptor } from '../catalog-tools.controller';
 import type { ImageUpload } from '../catalog-tools.service';
-import { HttpCode, BadGatewayException, BadRequestException, UnauthorizedException, UploadedFile, UseInterceptors, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { HttpCode, BadGatewayException, BadRequestException, UnauthorizedException, UploadedFile, UseInterceptors, Body, Controller, Delete, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
@@ -21,7 +21,9 @@ import { audit } from '../../audit/audit';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
-import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto } from './delivery.dto';
+import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
+import { courierReport } from './courier-report';
+import { listZones, quoteZone, removeZone, saveZone } from './zones';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
 import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
@@ -122,6 +124,18 @@ export class DeliveryAdminController {
   compare(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: StatementDto) {
     return this.run(a, id, (tx, s) => reconcile(tx, s, platform, dto));
   }
+  @Get('zones')
+  zones(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, listZones); }
+  @Post('zones')
+  addZone(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: ZoneDto) { return this.run(a, id, (tx, s) => saveZone(tx, s, a, dto)); }
+  @Put('zones/:id')
+  editZone(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: ZoneDto) { return this.run(a, branch, (tx, s) => saveZone(tx, s, a, dto, id)); }
+  @Delete('zones/:id')
+  dropZone(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => removeZone(tx, s, a, id)); }
+  @Get('courier-deliveries')
+  courierDeliveries(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('courier') courier?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('page') page = '') {
+    return this.run(a, id, (tx, s) => courierReport(tx, s, a, { courier: courier || undefined, from, to, page: pageOf(page) }));
+  }
   @Post('settings')
   branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('platform')
@@ -178,6 +192,12 @@ export class DeliveryTerminalController {
   list(@Headers() h: Head, @Query('mine') mine: string, @Query('filter') filter: string, @Query('page') page: string) {
     return this.run(h, (tx, c) => board(tx, c, this.drivers, filter, pageOf(page), c, mine === '1'), false);
   }
+  @Get('zones')
+  zones(@Headers() h: Head) { return this.run(h, listZones, false); }
+  /** Yalnız hesaplar: sipariş gönderilmeden bölgeyi, alt sınırı ve ücreti gösterir. */
+  @Post('quote')
+  @HttpCode(200)
+  quote(@Headers() h: Head, @Body() dto: ZoneQuoteDto) { return this.run(h, (tx, c) => quoteZone(tx, c, dto), false); }
   @Get('inbox')
   inbox(@Headers() h: Head) { return this.run(h, inbox, false); }
   @Post('orders')

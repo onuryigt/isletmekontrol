@@ -255,6 +255,8 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Beklenen tutar gün sonuyla aynı hesaptan çıkar. Vardiyası süren kuryenin teslimat nakdi beklenenden düşülür ve `courierOutside` alanında verilir.
 - Kayıt `pos_cash_movements` tablosunda `COUNT` türüyle durur. Beklenen parayı ve gün sonunu değiştirmez. Aynı `clientRequestId` ilk kaydı döndürür.
 - `expected`, `diff` ve `courierOutside` yalnız rapor yetkisi (`POS_REPORTS_VIEW`) olana verilir. Yetkisi olmayan `{"id","createdAt","cash","recorded":true}` alır; kasa durumundaki `spotCounts` satırlarında da bu alanlar yoktur, `timeline` boş kalır.
+- İsteğe bağlı `counts` öteki ödeme türlerini de sayar (`CARD`, `MOBILE`, `MEAL_CARD`, `ONLINE`, `OTHER`). Beklenen, gün sonunun tür hesabıdır (bahşiş ve cari tahsilat dahil, iade düşülür). Satırlar `detail.counts` içinde `kind`, `expected`, `counted`, `diff` olarak saklanır; para beklenip sayılmayan tür `counted: null` kalır. Yetkisi olmayana yalnız kendi yazdığı sayılar döner, sayılmayan türün adı bile dönmez.
+- Onay ayrı tablodadır: `pos_spot_count_decisions`, birincil anahtarı sayımın kimliğidir, bir sayıma tek karar yazılır. Karar `POS_APPROVE` ile `POS_REPORTS_VIEW` ister; sayan kişi ve sayım anındaki kasiyer karar veremez. Karar hiçbir tutarı ve gün sonunu değiştirmez. Ekran sözleşmesi: `docs/sozlesme/ara-sayim-turleri.md`.
 - Panelde her vardiyanın `spotCounts` dizisi vardır. Geçmişte `COUNT` satırı sayılan parayı `amount`, farkı `diff` alanında taşır.
 
 ### Açık kalan kasa

@@ -828,7 +828,7 @@ export class PosPaymentReportsService {
       ? await Promise.all([
           tx.posTicket.findMany({
             where: { id: { in: ticketIds } },
-            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
+            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, kind: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
           }),
           tx.posTicketLine.findMany({ where: { parentLineId: { in: rows.map((r) => r.id) } }, select: { parentLineId: true, name: true, removedAt: true }, orderBy: { sortOrder: 'asc' } }),
         ])

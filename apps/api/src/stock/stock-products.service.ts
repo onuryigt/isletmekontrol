@@ -32,6 +32,7 @@ import {
 import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
+import { lockForUnitChange, openWorkOrder, openWorkOrderText, rebaseRecipes, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -452,15 +453,24 @@ export class StockProductsService {
       const displayUnitId = dto.displayUnitId === undefined ? row.displayUnitId : dto.displayUnitId;
       if (dto.unitId !== undefined && dto.unitId !== row.unitId) {
         // Miktarlar stok birimiyle saklanır: hareket varken birim değişirse geçmiş bozulur.
+        await lockForUnitChange(tx, [id]);
+        const current = await tx.stockProduct.findUniqueOrThrow({ where: { id }, select: { unitId: true, lastCost: true } });
+        if (current.unitId !== row.unitId) throw new ConflictException('Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.');
         const moved = await tx.stockMovement.count({ where: { productId: id } });
         if (moved) throw new ConflictException('Bu ürünün hareketi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilirsiniz.');
         // Fiyat geçmişi de stok birimi başınadır: birim değişirse eski fiyatlar yeni birimin fiyatı sanılır.
         const priced = await tx.stockCostRecord.count({ where: { productId: id, status: 'ACTIVE' } });
-        if (priced) throw new ConflictException('Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.');
+        if (priced || current.lastCost !== null) throw new ConflictException('Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.');
+        const order = await openWorkOrder(tx, id);
+        if (order !== null) throw new ConflictException(openWorkOrderText(row.name, order));
         data.unitId = dto.unitId;
         changed.unitId = [row.unitId, dto.unitId];
       }
       if (dto.unitId !== undefined || dto.displayUnitId !== undefined) this.checkUnits(units, unitId, displayUnitId);
+      if (data.unitId) {
+        const lines = await rebaseRecipes(tx, row, unitId, units);
+        if (lines) changed.recipeLines = lines;
+      }
       if (dto.displayUnitId !== undefined && dto.displayUnitId !== row.displayUnitId) {
         data.displayUnitId = dto.displayUnitId;
         changed.displayUnitId = [row.displayUnitId, dto.displayUnitId];
@@ -578,7 +588,15 @@ export class StockProductsService {
       async (tx) => {
         await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
         await ensureUnits(tx, access.accountId);
-        const { rows, newCategories } = await this.plan(tx, dto.businessId, dto.rows);
+        let { rows, newCategories } = await this.plan(tx, dto.businessId, dto.rows);
+        const rebased = rows.flatMap((r) => (r.data?.productId && r.data.unitId ? [r.data.productId] : []));
+        if (!dto.dryRun && rebased.length) {
+          // Birimi değişecek kart kilitlenince satırlar yeniden denetlenir: arada ilk hareketi yazılmış olabilir.
+          // Sıra üretim emriyle aynıdır: önce işletme, sonra kart.
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${dto.businessId}::uuid FOR UPDATE`);
+          await lockForUnitChange(tx, rebased);
+          ({ rows, newCategories } = await this.plan(tx, dto.businessId, dto.rows));
+        }
         const summary = {
           total: rows.length,
           create: rows.filter((r) => r.action === 'CREATE').length,
@@ -601,7 +619,7 @@ export class StockProductsService {
       tx.stockMovement.groupBy({ by: ['productId'], where: { businessId }, _count: { _all: true } }),
       tx.stockCostRecord.groupBy({ by: ['productId'], where: { businessId, status: 'ACTIVE' }, _count: { _all: true } }),
     ]);
-    const hasPrice = new Set(priced.map((p) => p.productId));
+    const hasPrice = new Set([...priced.map((p) => p.productId), ...products.filter((p) => p.lastCost !== null).map((p) => p.id)]);
     const hasMovement = new Set(moved.map((m) => m.productId));
     const unitByKey = new Map<string, UnitRow>();
     for (const u of units.values()) {
@@ -732,6 +750,16 @@ export class StockProductsService {
         data: messages.length ? undefined : data,
       });
     });
+    const byId = new Map(products.map((p) => [p.id, p]));
+    for (const r of rows) {
+      if (!r.data?.productId || !r.data.unitId) continue;
+      const order = await openWorkOrder(tx, r.data.productId);
+      const coarse = order === null ? await unitTooCoarse(tx, r.data.productId, units.get(r.data.unitId)!, units) : null;
+      if (order === null && coarse === null) continue;
+      const cardName = byId.get(r.data.productId)!.name;
+      Object.assign(r, { action: 'ERROR', data: undefined });
+      r.messages.push(order !== null ? openWorkOrderText(cardName, order) : unitTooCoarseText(cardName, coarse!));
+    }
     // Yalnızca geçerli satırların istediği yeni kategoriler sayılır.
     const wanted = new Set(rows.filter((r) => r.data?.categoryName).map((r) => nameKey(r.data!.categoryName!)));
     return { rows, newCategories: [...newCategories.entries()].filter(([k]) => wanted.has(k)).map(([, v]) => v) };
@@ -741,6 +769,7 @@ export class StockProductsService {
     const valid = rows.filter((r) => r.data);
     if (!valid.length) return;
     const name = await actorName(tx, access);
+    const units = await unitMap(tx);
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${businessId}::uuid FOR UPDATE`);
     const categories = await tx.stockCategory.findMany({ where: { businessId }, select: { id: true, name: true, sortOrder: true } });
     const categoryId = new Map(categories.map((c) => [nameKey(c.name), c.id]));
@@ -757,6 +786,7 @@ export class StockProductsService {
       const d = r.data!;
       const barcodes = d.barcodes;
       if (d.productId) {
+        if (d.unitId) await rebaseRecipes(tx, await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true } }), d.unitId, units);
         await tx.stockProduct.update({
           where: { id: d.productId },
           data: {

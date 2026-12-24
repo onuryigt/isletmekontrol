@@ -776,6 +776,16 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisi karantinada; gönderilemez.": "{ad} : le lot {lotNo} est en quarantaine ; il ne peut pas être expédié.",
   "{ad}: {lotNo} partisinde {miktar} {birim} var.": "{ad} : le lot {lotNo} contient {miktar} {birim}.",
   "{sayi} partinin son kullanma tarihine sevk sınırından az gün kaldı; kontrol edip onaylayın.": "Pour {sayi} lots, il reste moins de jours avant la date limite que la limite d'expédition ; vérifiez et confirmez.",
+  "{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.": "{ad} ne peut pas passer à cette unité : sa quantité dans la recette {recete} deviendrait 0. Choisissez une unité plus petite.",
+  "{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.": "{ad} figure dans un ordre de production ouvert (n° {no}). Terminez ou annulez l’ordre avant de changer l’unité de stock.",
+  "Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.": "L’unité de stock du produit vient de changer. Actualisez la page et réessayez.",
+  "Hedef marj %1 ile %95 arasında olmalı.": "La marge cible doit être comprise entre 1 % et 95 %.",
+  "KDV hariç satış fiyatı (TL)": "Prix de vente HT (TL)",
+  "Hedef marj (%)": "Marge cible (%)",
+  "Önerilen fiyat (KDV dahil, TL)": "Prix conseillé (TTC, TL)",
+  "Satıştan düşen": "Déduit par les ventes",
+  "Maliyet kaydı bulunamadı.": "Enregistrement de coût introuvable.",
+  "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Ce coût provient d'un document ; annulez le document.",
 };
 
 export default sozluk;
