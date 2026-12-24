@@ -5,6 +5,7 @@ import request from 'supertest';
 
 import { addDays, localParts } from '../src/workforce/availability';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { raceKit } from './yaris-kit';
 
 describe('bölümler', () => {
   let app: INestApplication;
@@ -106,6 +107,26 @@ describe('bölümler', () => {
     expect(en).toEqual(['Not güncellendi', 'Vardiya uzadı', 'Note updated', 'Department updated', 'Record added by a manager']);
     await db.query(`DELETE FROM attendance_corrections WHERE account_id = $1`, [A.accountId]);
     await db.query(`DELETE FROM attendance_records WHERE account_id = $1`, [A.accountId]);
+  });
+
+  it('yönetici açık kaydı düzeltirken yapılan çıkış silinmez', async () => {
+    const holder = new Client({ connectionString: testEnv().ownerUrl });
+    await holder.connect();
+    const { race } = raceKit(() => db, () => holder);
+    try {
+      // İkincisi bugünkü ekranın isteği: açık kaydın saatlerini değişmeden gönderir.
+      for (const body of [() => ({ departmentId: servis }), (clockInAt: string) => ({ clockInAt, clockOutAt: null, note: 'Kontrol' })]) {
+        const open = (await api(ali).post('/attendance/clock-in').send({ branchId: A.branchId }).expect(201)).body;
+        // Kişinin çıkışı yazılırken yöneticinin isteği kaydı açık okur ve yazmak için bekler.
+        const leaving = { sql: `UPDATE attendance_records SET clock_out_at = clock_in_at + interval '1 minute' WHERE id = $1`, params: [open.id] };
+        const [edit] = await race(leaving, () => api(mgr).patch(`/attendance/${open.id}`).send(body(open.clockInAt)));
+        expect(edit).toMatchObject({ status: 200, body: { clockOutAt: expect.any(String) } });
+        await db.query(`DELETE FROM attendance_corrections WHERE account_id = $1`, [A.accountId]);
+        await db.query(`DELETE FROM attendance_records WHERE account_id = $1`, [A.accountId]);
+      }
+    } finally {
+      await holder.end();
+    }
   });
 
   it('girişte bölüm seçilir; seçmeyen eski cihaz aynen girer ve sonradan seçebilir', async () => {

@@ -850,8 +850,13 @@ export class AttendanceService {
     });
   }
 
-  /** Kaydın saatlerini yazar; molaları yeni saatlere sığdırır (29. aşama). */
-  private async writeTimes(tx: Tx, access: Access, id: string, inAt: Date, outAt: Date | null, note: string | null | undefined, timesTouched: boolean, departmentId?: string | null) {
+  /**
+   * Kaydın saatlerini yazar; molaları yeni saatlere sığdırır (29. aşama).
+   * Yalnız değişen saat yazılır: açık kaydın bölümü ya da notu düzeltilirken
+   * kişi çıkış yaparsa çıkışı silinmesin.
+   */
+  private async writeTimes(tx: Tx, access: Access, current: { id: string; clockInAt: Date; clockOutAt: Date | null }, inAt: Date, outAt: Date | null, note: string | null | undefined, timesTouched: boolean, departmentId?: string | null) {
+    const id = current.id;
     const fit = fitBreaksToRecord(
       await tx.attendanceBreak.findMany({ where: { attendanceRecordId: id }, select: { id: true, startedAt: true, endedAt: true } }),
       inAt,
@@ -864,8 +869,8 @@ export class AttendanceService {
     return tx.attendanceRecord.update({
       where: { id },
       data: {
-        clockInAt: inAt,
-        clockOutAt: outAt,
+        clockInAt: inAt.getTime() === current.clockInAt.getTime() ? undefined : inAt,
+        clockOutAt: outAt?.getTime() === current.clockOutAt?.getTime() ? undefined : outAt,
         // Yönetici çıkış saatini girdiyse "çıkış eksik" işareti kalkar.
         clockOutMissing: timesTouched ? false : undefined,
         note: note === undefined ? undefined : note || null,
@@ -897,7 +902,7 @@ export class AttendanceService {
     const current = c.attendanceRecordId ? await tx.attendanceRecord.findUnique({ where: { id: c.attendanceRecordId } }) : null;
     if (!current) throw new ConflictException('Düzeltilmek istenen kayıt silinmiş. Talebi reddedin.');
     await this.assertNoOverlap(tx, current.membershipId, inAt, outAt, current.id);
-    await this.writeTimes(tx, access, current.id, inAt, outAt, undefined, true);
+    await this.writeTimes(tx, access, current, inAt, outAt, undefined, true);
     await audit(tx, access, {
       action: 'attendance.updated',
       entityType: 'AttendanceRecord',
@@ -925,7 +930,7 @@ export class AttendanceService {
       // Arşivlenmiş bölümü değişmeden gönderilen kayıt reddedilmez.
       const departmentChanged = dto.departmentId !== undefined && dto.departmentId !== current.departmentId;
       const departmentId = departmentChanged ? await usableDepartment(tx, dto.departmentId, current.branch.businessId) : undefined;
-      const record = await this.writeTimes(tx, access, id, inAt, outAt, dto.note, timesTouched, departmentId);
+      const record = await this.writeTimes(tx, access, current, inAt, outAt, dto.note, timesTouched, departmentId);
       const noteChanged = dto.note !== undefined && (dto.note || null) !== current.note;
       const department = (name: string | undefined) => (departmentChanged ? { department: name ?? null } : {});
       if (timesChanged || noteChanged || departmentChanged) {
