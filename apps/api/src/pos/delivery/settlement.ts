@@ -29,8 +29,6 @@ export function checkSettlement(row: SettlementLine, local: FinancialSnapshot) {
   const calculatedNet = gross - refund - commission - deductions;
   let estimatedCommission: number | null = null;
   const issues: string[] = [];
-  // Oran eksikliğinden ayrı: sipariş kaydının kendisi çelişkili mi?
-  let receiptConflict = local.conflict;
   if (local.conflict) issues.push('CONFLICT');
   if (localGross === null || !status) issues.push('MISSING');
   else {
@@ -38,11 +36,12 @@ export function checkSettlement(row: SettlementLine, local: FinancialSnapshot) {
     if (status !== 'DELIVERED' && GROUPS[status] !== 'CANCELLED') issues.push('OPEN');
     if (localGross !== gross) issues.push('GROSS');
     if (localRefund !== refund) issues.push('REFUND');
-    const broken = localRefund === null || localRefund < 0 || localRefund > localGross || (rate !== null && (rate < 0 || rate > 10000)) ||
-        !GROUPS[status] || (status === 'DELIVERED' && (ticketState !== 'PAID' || !local.paid));
-    if (broken) receiptConflict = true;
-    if (broken || rate === null) {
+    if (localRefund === null || localRefund < 0 || localRefund > localGross || (rate !== null && (rate < 0 || rate > 10000)) ||
+        !GROUPS[status] || (status === 'DELIVERED' && (ticketState !== 'PAID' || !local.paid))) {
       if (!local.conflict) issues.push('CONFLICT');
+    } else if (rate === null) {
+      // Oran girilmemiş: tahmin yapılamaz, yüzde 0 sayılmaz; kayıtlar çelişkili de değildir.
+      issues.push('COMMISSION');
     } else {
       // Nonnegative kuruş, half-up once per order. Maximum product < 2^53.
       estimatedCommission = Math.floor(((localGross - localRefund) * rate + 5000) / 10000);
@@ -52,9 +51,7 @@ export function checkSettlement(row: SettlementLine, local: FinancialSnapshot) {
   if (local.stopped || ticketState === 'CANCELLED' || (status && GROUPS[status] === 'CANCELLED')) issues.push('CANCELLED');
   if (calculatedNet !== net) issues.push('NET');
   return { externalId, gross, refund, commission, deductions, net, localGross, localRefund, estimatedCommission, calculatedNet, issues,
-    // Oran girilmemiş sipariş: tahmin yapılamaz, yüzde 0 sayılmaz.
-    ...(localGross !== null && rate === null ? { rateMissing: true } : {}),
-    ...(receiptConflict ? { receiptConflict: true } : {}) };
+    ...(localGross !== null && rate === null ? { commissionMissing: true } : {}) };
 }
 
 export async function settlement(tx: Tx, s: BranchScope, platform: string, dto: SettlementDto) {

@@ -24,20 +24,23 @@ describe('Kuruş bazında hakediş karşılaştırması', () => {
     expect(checkSettlement({ ...row, refund: 5000, commission: 250, net: 4649 }, sale))
       .toMatchObject({ calculatedNet: 4650, estimatedCommission: 500, issues: ['REFUND', 'COMMISSION', 'NET'] });
   });
-  it.each([{ paid: false }, { conflict: true }, { ticketState: 'OPEN' }, { commissionBp: null },
+  it.each([{ paid: false }, { conflict: true }, { ticketState: 'OPEN' }, { commissionBp: 10001 },
     { localRefund: 10001 }, { localRefund: -1 }])('tutarsız yerel kaydı eşleşmiş göstermez %o', change => {
     expect(checkSettlement(row, { ...sale, ...change }).issues).toContain('CONFLICT');
   });
-  it('oranı girilmemiş siparişin asıl çelişkisi ayrıca bildirilir', () => {
+  it('oranı girilmemiş sipariş çelişkili kayıt diye gösterilmez; asıl çelişki yine bildirilir', () => {
     const noRate = { ...sale, commissionBp: null };
-    const plain = checkSettlement(row, noRate);
-    expect(plain).toMatchObject({ issues: ['CONFLICT'], rateMissing: true });
-    expect(plain).not.toHaveProperty('receiptConflict');
-    for (const change of [{ conflict: true }, { paid: false }, { ticketState: 'OPEN' }, { localRefund: 10001 }, { localRefund: null }]) {
-      expect(checkSettlement(row, { ...noRate, ...change })).toMatchObject({ issues: expect.arrayContaining(['CONFLICT']), rateMissing: true, receiptConflict: true });
-      expect(checkSettlement(row, { ...sale, ...change })).toMatchObject({ receiptConflict: true });
+    // Bugünkü ekran CONFLICT için "Aynı sipariş numarasında çelişen kayıt var" yazar; oran eksikken bu doğru değildir.
+    for (const commission of [0, row.commission]) {
+      expect(checkSettlement({ ...row, commission, net: row.net + row.commission - commission }, noRate)).toMatchObject({ issues: ['COMMISSION'], estimatedCommission: null, commissionMissing: true });
     }
-    expect(checkSettlement(row, sale)).not.toHaveProperty('receiptConflict');
+    for (const change of [{ paid: false }, { ticketState: 'OPEN' }, { localRefund: 10001 }, { localRefund: null }]) {
+      const result = checkSettlement(row, { ...noRate, ...change });
+      expect(result).toMatchObject({ issues: expect.arrayContaining(['CONFLICT']), commissionMissing: true });
+      expect(result.issues).not.toContain('COMMISSION');
+    }
+    expect(checkSettlement(row, { ...noRate, conflict: true }).issues).toEqual(['CONFLICT', 'COMMISSION']);
+    expect(checkSettlement(row, sale)).not.toHaveProperty('commissionMissing');
     // Yalnız sipariş kaydı çelişkiliyse tahmin yine hesaplanır.
     expect(checkSettlement(row, { ...sale, conflict: true })).toMatchObject({ issues: ['CONFLICT'], estimatedCommission: 500 });
   });

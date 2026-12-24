@@ -78,7 +78,7 @@ describe('Pazaryeri komisyon oranı', () => {
   it('hakediş karşılaştırması oranın girilmediğini ayrıca söyler', async () => {
     const row = { externalId: 'G1', gross: 10000, refund: 0, commission: 0, deductions: 0, net: 10000 };
     const { body } = await k.api.post(k.panel + '/settlement/GETIR').send({ remoteBranch: 'örnek', rows: [row] }).expect(200);
-    expect(body.rows[0]).toMatchObject({ estimatedCommission: null, rateMissing: true, issues: ['CONFLICT'] });
+    expect(body.rows[0]).toMatchObject({ estimatedCommission: null, commissionMissing: true, issues: ['COMMISSION'] });
   });
 
   it('oran geçmiş günden girilince yalnız o günden sonraki boş siparişler tamamlanır', async () => {
