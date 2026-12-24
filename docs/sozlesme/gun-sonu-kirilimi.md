@@ -45,7 +45,7 @@ Rapor uçlarının tamamı `GET /sales-reports/<rapor>` biçimindedir, `SALES_VI
             { "label": "Müşteri iade etti", "cancelledCount": 0, "cancelled": 0, "returnCount": 1, "returns": 3333 } ] }
 ```
 
-`cancelled` toplamı `cancelled` kartına, `returns` toplamı `returns` kartına eşittir. Sebebi olmayan "Sebep girilmemiş" satırındadır. Adisyon açıkken çıkarılan tek kalemler burada değil, "Silinen ürünler" raporundadır.
+`cancelled` toplamı `cancelled` kartına, `returns` toplamı `returns` kartına eşittir. Sebebi olmayan "Sebep girilmemiş" satırındadır. En çok 200 sebep ayrı satırdır, kalanı "Diğer (n)" satırında toplanır. Adisyon açıkken çıkarılan tek kalemler burada değil, "Silinen ürünler" raporundadır.
 
 ## 3. Şube gelir raporu (`branches`)
 

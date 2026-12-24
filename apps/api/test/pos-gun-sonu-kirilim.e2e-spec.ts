@@ -103,6 +103,32 @@ describe('gün sonu kırılımları', () => {
     expect(sum(reasons, 'returns')).toBe(card(r, 'returns'));
   });
 
+  it('KDV göndermeyen kasada çok günlük kasa özeti gün defterinin KDV toplamını verir', async () => {
+    // Her günün KDV'si ayrı yuvarlanır: 3 günde 10,03 TL %20 → 3 × 1,67; dönemin toplamından bir kez yuvarlanırsa 5,02.
+    const from = addDays(day, -12), to = addDays(day, -10);
+    for (const n of [-12, -11, -10]) await db.query(`WITH s AS (INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, status, total, currency, order_type, updated_at)
+        SELECT gen_random_uuid(), account_id, business_id, branch_id, source_id, 'dis-' || $2::text, $2::date + time '10:00', $2::date, 'SALE', 'COMPLETED', 1003, currency, 'TAKEAWAY', now() FROM sales WHERE branch_id=$1 LIMIT 1 RETURNING id, account_id)
+      INSERT INTO sale_items (id, account_id, sale_id, name, quantity, unit_price, total, tax_rate_bp) SELECT gen_random_uuid(), account_id, id, 'Dış ürün', 1, 1003, 1003, 2000 FROM s`, [a.branchId, addDays(day, n)]);
+    const [ledger, register, matrix] = await Promise.all([report('ledger', { from, to }), report('register', { from, to }), report('matrix', { from, to, dim: 'payment' })]);
+    expect(ledger.totals).toMatchObject({ net: 3_009, tax: 3 * 167, taxBase: 3 * 836 });
+    expect(section(register, 'KDV dökümü').rows).toEqual([{ rate: '%20', base: 3 * 836, tax: 3 * 167 }]);
+    expect(card(register, 'tax')).toBe(ledger.totals.tax);
+    expect(card(matrix, 'tax')).toBe(ledger.totals.tax);
+  });
+
+  it('serbest yazılmış yüzlerce sebep dökümü şişirmez, toplam değişmez', async () => {
+    const d = addDays(day, -20);
+    await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, status, total, currency, cancel_note, updated_at)
+      SELECT gen_random_uuid(), s.account_id, s.business_id, s.branch_id, s.source_id, 'iptal-' || n, $2::date + time '10:00', $2::date, 'SALE', 'CANCELLED', 100 + n, s.currency, 'Not ' || n, now()
+      FROM (SELECT * FROM sales WHERE branch_id=$1 LIMIT 1) s, generate_series(1, 250) n`, [a.branchId, d]);
+    const r = await report('register', { from: d, to: d });
+    const rows = section(r, 'Sebebe göre iptal ve iade').rows;
+    expect(rows).toHaveLength(201);
+    expect(rows[200]).toMatchObject({ label: 'Diğer (50)', cancelledCount: 50 });
+    expect(sum(rows, 'cancelled')).toBe(card(r, 'cancelled'));
+    expect(sum(rows, 'cancelledCount')).toBe(250);
+  });
+
   it('şube raporunda her platform ayrı sütundur, toplamı kanal raporuna eşittir', async () => {
     const [branches, channels] = await Promise.all([report('branches'), report('channels')]);
     const columns = branches.columns.filter((c: any) => c.key.startsWith('platform'));
@@ -111,6 +137,21 @@ describe('gün sonu kırılımları', () => {
     expect(branches.rows.find((r: any) => r.branch === 'İkinci şube')).toMatchObject({ platform_DELIVERY: 0, platform_GETIR: 0 });
     const empty = await report('branches', { branchId: second });
     expect(empty.columns.filter((c: any) => c.key.startsWith('platform'))).toEqual([]);
+  });
+
+  it('yirmiden çok platformda kalanlar "Diğer" sütunundadır, toplam kanal raporuyla aynı kalır', async () => {
+    const d = addDays(day, -30);
+    await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, status, total, currency, order_type, channel, updated_at)
+      SELECT gen_random_uuid(), s.account_id, s.business_id, s.branch_id, s.source_id, 'kanal-' || n, $2::date + time '10:00', $2::date, 'SALE', 'COMPLETED', 2000000000 - n, s.currency, 'DELIVERY', 'Kanal ' || n, now()
+      FROM (SELECT * FROM sales WHERE branch_id=$1 LIMIT 1) s, generate_series(1, 25) n`, [a.branchId, d]);
+    const [branches, channels] = await Promise.all([report('branches', { from: d, to: d }), report('channels', { from: d, to: d })]);
+    const columns = branches.columns.filter((c: any) => c.key.startsWith('platform'));
+    expect(columns).toHaveLength(21);
+    expect(columns[20]).toMatchObject({ key: 'platformOther', label: 'Diğer (5)' });
+    expect(columns.reduce((n: number, c: any) => n + branches.totals[c.key], 0)).toBe(channels.totals.net);
+    expect(channels.totals.net).toBe(25 * 2_000_000_000 - 325);
+    const file = await a.api.get('/sales-reports/branches/export').query({ from: d, to: d, format: 'csv' }).set('Accept-Language', 'en').expect(200);
+    expect(file.text).toContain('Other (5)');
   });
 
   it('bölüm kırılımı gün gün gelir, her günün toplamı gün defterine eşittir', async () => {

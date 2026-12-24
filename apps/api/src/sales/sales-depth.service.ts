@@ -147,6 +147,7 @@ const DAY_MS = 86_400_000;
 const MAX_ROWS = 2000;
 const EXPORT_ROWS = 50_000;
 const PLATFORM_COLUMNS = 20;
+const REASON_ROWS = 200;
 const LEDGER_TAX_NOTE = 'Fişte KDV varsa kayıtlı tutar kullanılır. Yoksa aynı gün ve orandaki kalemler toplanıp KDV bir kez yuvarlanır. Satış sayıları raporunda ise her kalem ayrı yuvarlandığı için kuruş farkı oluşabilir.';
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 const qty = (v: unknown) => Math.round(num(v) * 1000) / 1000;
@@ -834,8 +835,8 @@ export class SalesDepthService {
           COUNT(*) FILTER (WHERE s.status = 'OPEN')::int AS open_n,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'OPEN'), 0)::float8 AS open
         ${FROM} WHERE ${W} GROUP BY 1`),
-      ctx.tx.$queryRaw<ReceiptTax[]>(sql`
-        SELECT ${key} AS k, CASE WHEN s.type='RETURN' THEN -1 ELSE 1 END AS sign, s.total, s.tax_total AS tax,
+      ctx.tx.$queryRaw<(ReceiptTax & { day: string })[]>(sql`
+        SELECT ${key} AS k, to_char(s.business_date, 'YYYY-MM-DD') AS day, CASE WHEN s.type='RETURN' THEN -1 ELSE 1 END AS sign, s.total, s.tax_total AS tax,
           CASE WHEN s.tax_total IS NOT NULL THEN s.service_charge ELSE 0 END AS service,
           COALESCE((SELECT json_agg(x ORDER BY bp) FROM (
             SELECT i.tax_rate_bp AS bp, SUM(i.total) AS gross,
@@ -876,8 +877,9 @@ export class SalesDepthService {
       row.taxBase = num(row.taxBase) + base;
     };
     // KDV göndermeyen kasalarda eski gün defteri kuralı geçerli. İadeleri düşüp
-    // aynı rapor satırı ve orandaki brüt toplamdan bir kez KDV ayır.
-    const estimatedGross = new Map<Row, Map<number, number>>();
+    // rapor satırındaki aynı gün ve orandaki brüt toplamdan bir kez KDV ayır:
+    // birkaç günü tek satırda toplayan rapor da gün defterinin toplamını verir.
+    const estimatedGross = new Map<Row, Map<string, { bp: number; gross: number }>>();
     for (const t of tax) {
       const row = of(t.k);
       const { parts, delta, difference } = taxParts(t);
@@ -895,13 +897,14 @@ export class SalesDepthService {
           addRate(row, part.bp, part.base, part.tax);
           continue;
         }
-        const byRate = estimatedGross.get(row) ?? new Map<number, number>();
-        byRate.set(part.bp, (byRate.get(part.bp) ?? 0) + part.base + part.tax);
+        const byRate = estimatedGross.get(row) ?? new Map<string, { bp: number; gross: number }>();
+        const dayRate = `${t.day}|${part.bp}`;
+        byRate.set(dayRate, { bp: part.bp, gross: (byRate.get(dayRate)?.gross ?? 0) + part.base + part.tax });
         estimatedGross.set(row, byRate);
       }
     }
     for (const [row, byRate] of estimatedGross) {
-      for (const [bp, gross] of byRate) {
+      for (const { bp, gross } of byRate.values()) {
         const vat = Math.round((gross * bp) / (10_000 + bp));
         addRate(row, bp, gross - vat, vat);
       }
@@ -1180,10 +1183,16 @@ export class SalesDepthService {
         COUNT(*) FILTER (WHERE ${returned})::int AS returns_n, COALESCE(SUM(${REVENUE}) FILTER (WHERE ${returned}), 0)::float8 AS returns
       ${FROM} WHERE ${and([this.ids(ctx.scope), this.days(range), ...this.saleFilters(ctx.q), sql`(${cancelled} OR (${returned}))`])}
       GROUP BY 1 ORDER BY 3 DESC, 5 DESC, 1`);
+    const row = (label: unknown, part: Row[]) => {
+      const total = (k: string) => part.reduce((a, r) => a + num(r[k]), 0);
+      return { label, cancelledCount: total('cancelled_n'), cancelled: total('cancelled'), returnCount: total('returns_n'), returns: total('returns') };
+    };
+    // Dış kasa her fişe ayrı not yazabilir: kalan sebepler tek satırda toplanır, toplam değişmez.
+    const rest = rows.slice(REASON_ROWS);
     return {
       title: 'Sebebe göre iptal ve iade',
       columns: [c('label', 'Sebep'), c('cancelledCount', 'İptal edilen fiş', 'number'), c('cancelled', 'İptal', 'money'), c('returnCount', 'İade fişi', 'number'), c('returns', 'İade', 'money')],
-      rows: rows.map((r) => ({ label: r.label, cancelledCount: num(r.cancelled_n), cancelled: num(r.cancelled), returnCount: num(r.returns_n), returns: num(r.returns) })),
+      rows: [...rows.slice(0, REASON_ROWS).map((r) => row(r.label, [r])), ...(rest.length ? [row(tmsg('Diğer ({sayi})', { sayi: rest.length }), rest)] : [])],
     };
   }
 
