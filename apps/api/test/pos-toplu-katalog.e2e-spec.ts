@@ -298,4 +298,51 @@ describe('Toplu katalog işleri', () => {
       expect(await count()).toBe(5_000);
     });
   });
+
+  describe('seçim grupları topluca', () => {
+    const bulk = (body: object, status = 200) => post('/pos/option-groups/bulk', body, status);
+    const groups = async (): Promise<any[]> => (await api(A).get('/pos/option-groups').query(biz()).expect(200)).body.groups;
+    let g: string[];
+    const mine = async () => (await groups()).filter((x) => g.includes(x.id));
+
+    beforeAll(async () => {
+      g = [];
+      for (const [name, n] of [['Boya', 3], ['Ek malzeme', 3], ['Tek seçenekli', 1], ['Sona kalan', 3]] as const) {
+        g.push((await post('/pos/option-groups', { name, minSelect: 0, maxSelect: null, options: Array.from({ length: n }, (_, i) => ({ name: `Seçenek ${i + 1}`, priceDelta: 0 })) }, 201)).id);
+      }
+    });
+
+    it('sıra ve ortak alan birlikte değişir; seçilmeyenin yeri korunur', async () => {
+      const before = (await groups()).map((x) => x.id);
+      // İkinci ile üçüncü yer değiştirir; dördüncü seçili değil.
+      const res = await bulk({ ids: [g[2], g[1]], reorder: true, set: { maxSelect: 1, prompt: 'Birini seçin' } });
+      expect(res).toEqual({ selected: 2, changed: 2, unchanged: 0, moved: 2 });
+      const rows = await groups();
+      const swap = (id: string) => (id === g[1] ? g[2] : id === g[2] ? g[1] : id);
+      expect(rows.map((x) => x.id)).toEqual(before.map(swap));
+      for (const id of [g[1], g[2]]) expect(rows.find((x) => x.id === id)).toMatchObject({ maxSelect: 1, prompt: 'Birini seçin' });
+      expect(rows.find((x) => x.id === g[0])).toMatchObject({ maxSelect: null, prompt: null });
+      expect(await bulk({ ids: [g[2], g[1]], reorder: true, set: { maxSelect: 1 } })).toEqual({ selected: 2, changed: 0, unchanged: 2, moved: 0 });
+    });
+
+    it('bir grup kurala uymazsa hiçbiri değişmez ve yanıt o grubu söyler', async () => {
+      const before = await mine();
+      // Tek seçenekli grupta en az 2 seçim olmaz.
+      expect(await bulk({ ids: [g[0], g[3], g[2]], reorder: true, set: { minSelect: 2, maxSelect: 3, paused: true } }, 400)).toMatchObject({ code: 'POS_OPTIONS_INVALID', groupId: g[2], groupName: 'Tek seçenekli' });
+      const other = (await api(B, B).post('/pos/option-groups').send({ businessId: B.businessId, name: 'Yabancı', options: [{ name: 'x' }] }).expect(201)).body.id;
+      await bulk({ ids: [g[0], other], set: { paused: true } }, 404);
+      await bulk({ ids: [g[0]] }, 400);
+      await api(manager).post('/pos/option-groups/bulk').send({ ...biz(), ids: [g[0]], set: { paused: true } }).expect(403);
+      await api(cashier).post('/pos/option-groups/bulk').send({ ...biz(), ids: [g[0]], set: { paused: true } }).expect(403);
+      expect(await mine()).toEqual(before);
+    });
+
+    it('geçici kapatma ve arşivleme', async () => {
+      expect(await bulk({ ids: [g[0], g[3]], set: { paused: true } })).toMatchObject({ changed: 2 });
+      expect((await mine()).filter((x) => x.paused)).toHaveLength(2);
+      expect(await bulk({ ids: g, set: { paused: false } })).toMatchObject({ changed: 2, unchanged: 2 });
+      expect(await bulk({ ids: g, set: { archived: true } })).toMatchObject({ changed: 4 });
+      expect((await mine()).every((x) => x.archived)).toBe(true);
+    });
+  });
 });

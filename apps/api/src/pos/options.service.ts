@@ -35,6 +35,7 @@ import {
   UpdateOptionGroupDto,
   UpdateSlotDto,
 } from './pos.dto';
+import type { BulkGroupsDto } from './options-extra.dto';
 import { applyStockOption } from './stock-option-items';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
 import { optionSaleKey, refreshSourceGroups, syncSourceGroup, type SyncResult } from './options-source';
@@ -232,69 +233,71 @@ export class PosOptionsService {
   }
 
   updateGroup(access: Access, id: string, dto: UpdateOptionGroupDto) {
-    return this.db.run(access, async (tx) => {
-      const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null } } } });
-      if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
-      this.assertBusiness(access, g.businessId);
-      const kind = dto.kind ?? g.kind;
-      const rules = normalizeRules(kind, dto.minSelect ?? (dto.kind === 'PORTION' ? 1 : g.minSelect), dto.maxSelect !== undefined ? dto.maxSelect : dto.kind === 'PORTION' ? 1 : g.maxSelect, dto.allowRepeat ?? (dto.kind === 'PORTION' ? false : g.allowRepeat));
-      const source = dto.sourceCategoryId !== undefined ? dto.sourceCategoryId : g.sourceCategoryId;
-      if (dto.sourceCategoryId !== undefined || dto.kind) await this.checkSource(tx, g.businessId, rules.kind, source);
-      if (!source) checkGroup(rules, dto.options ? dto.options.map(optionRule) : g.options);
-      // Kaynak kaldırıldı: kategoriden gelen açık seçenekler elle seçeneğe döner (adı artık düzenlenir).
-      if (g.sourceCategoryId && !source) await tx.posOption.updateMany({ where: { groupId: id, archivedAt: null, sourceItemId: { not: null } }, data: { sourceItemId: null } });
-      const name = await actorName(tx, access);
-      const texts = dto.nameI18n !== undefined || dto.promptI18n !== undefined ? await lockedTexts(tx, 'pos_option_groups', id) : undefined;
-      await tx.posOptionGroup.update({
-        where: { id },
-        data: {
-          ...(dto.name !== undefined ? { name: dto.name } : {}),
-          ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, texts?.name)) } : {}),
-          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, texts?.prompt)) } : {}),
-          ...rules,
-          ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (g.archivedAt ?? new Date()) : null } : {}),
-          ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}),
-          updatedByName: name,
-        },
-      });
-      if (dto.options) await this.syncOptions(tx, access, id, dto.name ?? g.name, dto.options);
-      const sync = source ? await this.finishSource(tx, access, id, rules) : null;
-      if (dto.itemIds) {
-        const items = await tx.posMenuItem.findMany({ where: { id: { in: dto.itemIds }, businessId: g.businessId }, select: { id: true, kind: true, name: true } });
-        if (items.length !== new Set(dto.itemIds).size) throw bad(tmsg('Listede bu işletmeye ait olmayan ürün var.'));
-        const set = items.find((i) => i.kind === 'SET');
-        if (set) throw bad(tmsg('{name} menü ürünü: seçim grubu bileşenlerine bağlanır.', { name: set.name }));
-        const current = await tx.posMenuItemOptionGroup.findMany({ where: { groupId: id }, select: { itemId: true } });
-        const want = new Set(dto.itemIds);
-        const drop = current.filter((c) => !want.has(c.itemId)).map((c) => c.itemId);
-        if (drop.length) await tx.posMenuItemOptionGroup.deleteMany({ where: { groupId: id, itemId: { in: drop } } });
-        const have = new Set(current.map((c) => c.itemId));
-        for (const itemId of dto.itemIds.filter((x) => !have.has(x))) {
-          const last = await tx.posMenuItemOptionGroup.aggregate({ where: { itemId }, _max: { sortOrder: true } });
-          await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId: id, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
-        }
+    return this.db.run(access, (tx) => this.updateGroupIn(tx, access, id, dto));
+  }
+
+  private async updateGroupIn(tx: Tx, access: Access, id: string, dto: UpdateOptionGroupDto) {
+    const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null } } } });
+    if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
+    this.assertBusiness(access, g.businessId);
+    const kind = dto.kind ?? g.kind;
+    const rules = normalizeRules(kind, dto.minSelect ?? (dto.kind === 'PORTION' ? 1 : g.minSelect), dto.maxSelect !== undefined ? dto.maxSelect : dto.kind === 'PORTION' ? 1 : g.maxSelect, dto.allowRepeat ?? (dto.kind === 'PORTION' ? false : g.allowRepeat));
+    const source = dto.sourceCategoryId !== undefined ? dto.sourceCategoryId : g.sourceCategoryId;
+    if (dto.sourceCategoryId !== undefined || dto.kind) await this.checkSource(tx, g.businessId, rules.kind, source);
+    if (!source) checkGroup(rules, dto.options ? dto.options.map(optionRule) : g.options);
+    // Kaynak kaldırıldı: kategoriden gelen açık seçenekler elle seçeneğe döner (adı artık düzenlenir).
+    if (g.sourceCategoryId && !source) await tx.posOption.updateMany({ where: { groupId: id, archivedAt: null, sourceItemId: { not: null } }, data: { sourceItemId: null } });
+    const name = await actorName(tx, access);
+    const texts = dto.nameI18n !== undefined || dto.promptI18n !== undefined ? await lockedTexts(tx, 'pos_option_groups', id) : undefined;
+    await tx.posOptionGroup.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
+        ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, texts?.name)) } : {}),
+        ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, texts?.prompt)) } : {}),
+        ...rules,
+        ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (g.archivedAt ?? new Date()) : null } : {}),
+        ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}),
+        updatedByName: name,
+      },
+    });
+    if (dto.options) await this.syncOptions(tx, access, id, dto.name ?? g.name, dto.options);
+    const sync = source ? await this.finishSource(tx, access, id, rules) : null;
+    if (dto.itemIds) {
+      const items = await tx.posMenuItem.findMany({ where: { id: { in: dto.itemIds }, businessId: g.businessId }, select: { id: true, kind: true, name: true } });
+      if (items.length !== new Set(dto.itemIds).size) throw bad(tmsg('Listede bu işletmeye ait olmayan ürün var.'));
+      const set = items.find((i) => i.kind === 'SET');
+      if (set) throw bad(tmsg('{name} menü ürünü: seçim grubu bileşenlerine bağlanır.', { name: set.name }));
+      const current = await tx.posMenuItemOptionGroup.findMany({ where: { groupId: id }, select: { itemId: true } });
+      const want = new Set(dto.itemIds);
+      const drop = current.filter((c) => !want.has(c.itemId)).map((c) => c.itemId);
+      if (drop.length) await tx.posMenuItemOptionGroup.deleteMany({ where: { groupId: id, itemId: { in: drop } } });
+      const have = new Set(current.map((c) => c.itemId));
+      for (const itemId of dto.itemIds.filter((x) => !have.has(x))) {
+        const last = await tx.posMenuItemOptionGroup.aggregate({ where: { itemId }, _max: { sortOrder: true } });
+        await tx.posMenuItemOptionGroup.create({ data: { accountId: access.accountId, itemId, groupId: id, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
       }
-      // Düzenlenen grup, ürün başına gizleme yüzünden seçilemez hâle gelmemeli.
-      if (dto.options || dto.minSelect !== undefined || dto.kind || dto.allowRepeat !== undefined || sync) {
-        const links = await tx.posMenuItemOptionGroup.findMany({
-          where: { accountId: access.accountId, groupId: id, hiddenOptionIds: { isEmpty: false } },
-          select: { itemId: true, hiddenOptionIds: true },
-        });
-        if (links.length) {
-          const options = await tx.posOption.findMany({ where: { accountId: access.accountId, groupId: id, archivedAt: null }, select: { id: true, active: true } });
-          for (const link of links) {
-            const hidden = link.hiddenOptionIds.filter((oid) => options.some((o) => o.id === oid));
-            if (hidden.length) checkVisible({ ...rules, name: g.name, options }, hidden);
-            if (hidden.length !== link.hiddenOptionIds.length) {
-              await tx.posMenuItemOptionGroup.update({ where: { itemId_groupId: { itemId: link.itemId, groupId: id } }, data: { hiddenOptionIds: hidden } });
-            }
+    }
+    // Düzenlenen grup, ürün başına gizleme yüzünden seçilemez hâle gelmemeli.
+    if (dto.options || dto.minSelect !== undefined || dto.kind || dto.allowRepeat !== undefined || sync) {
+      const links = await tx.posMenuItemOptionGroup.findMany({
+        where: { accountId: access.accountId, groupId: id, hiddenOptionIds: { isEmpty: false } },
+        select: { itemId: true, hiddenOptionIds: true },
+      });
+      if (links.length) {
+        const options = await tx.posOption.findMany({ where: { accountId: access.accountId, groupId: id, archivedAt: null }, select: { id: true, active: true } });
+        for (const link of links) {
+          const hidden = link.hiddenOptionIds.filter((oid) => options.some((o) => o.id === oid));
+          if (hidden.length) checkVisible({ ...rules, name: g.name, options }, hidden);
+          if (hidden.length !== link.hiddenOptionIds.length) {
+            await tx.posMenuItemOptionGroup.update({ where: { itemId_groupId: { itemId: link.itemId, groupId: id } }, data: { hiddenOptionIds: hidden } });
           }
         }
       }
-      await audit(tx, access, { action: dto.archived ? 'pos.option_group_archived' : 'pos.option_group_updated', entityType: 'PosOptionGroup', entityId: id, meta: { name: dto.name ?? g.name, ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}) } });
-      return { id, ...(sync ? { sync } : {}) };
-    });
+    }
+    await audit(tx, access, { action: dto.archived ? 'pos.option_group_archived' : 'pos.option_group_updated', entityType: 'PosOptionGroup', entityId: id, meta: { name: dto.name ?? g.name, ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}) } });
+    return { id, ...(sync ? { sync } : {}) };
   }
 
   /** menu2: kaynak kategori bu işletmenin açık kategorisi mi; porsiyon grubu kategoriden doldurulmaz. */
@@ -348,16 +351,70 @@ export class PosOptionsService {
    * Arşivli grup kapatılamaz; durum değişmiyorsa kayıt ve günlük yazılmaz.
    */
   setGroupPaused(access: Access, id: string, paused: boolean) {
+    return this.db.run(access, (tx) => this.setGroupPausedIn(tx, access, id, paused));
+  }
+
+  private async setGroupPausedIn(tx: Tx, access: Access, id: string, paused: boolean) {
+    const g = await tx.posOptionGroup.findUnique({ where: { id }, select: { id: true, name: true, businessId: true, archivedAt: true, pausedAt: true } });
+    if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
+    this.assertBusiness(access, g.businessId);
+    if (paused && g.archivedAt) throw bad(tmsg('Arşivli grup geçici kapatılamaz; önce arşivden çıkarın.'));
+    if (paused === !!g.pausedAt) return { id, paused, pausedAt: g.pausedAt };
+    const row = await tx.posOptionGroup.update({ where: { id }, data: { pausedAt: paused ? new Date() : null, updatedByName: await actorName(tx, access) }, select: { pausedAt: true } });
+    await audit(tx, access, { action: paused ? 'pos.option_group_paused' : 'pos.option_group_resumed', entityType: 'PosOptionGroup', entityId: id, meta: { name: g.name } });
+    return { id, paused, pausedAt: row.pausedAt };
+  }
+
+  /**
+   * Seçili grupların ortak alanlarını ve sırasını tek işlemde değiştirir; bir
+   * grup kurala uymazsa hiçbiri değişmez, yanıt o grubu söyler. `reorder`:
+   * seçilenler `ids` sırasıyla, listede şimdi durdukları yerlere dizilir;
+   * seçilmeyenlerin yeri değişmez.
+   */
+  bulkGroups(access: Access, dto: BulkGroupsDto) {
+    this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
-      const g = await tx.posOptionGroup.findUnique({ where: { id }, select: { id: true, name: true, businessId: true, archivedAt: true, pausedAt: true } });
-      if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
-      this.assertBusiness(access, g.businessId);
-      if (paused && g.archivedAt) throw bad(tmsg('Arşivli grup geçici kapatılamaz; önce arşivden çıkarın.'));
-      if (paused === !!g.pausedAt) return { id, paused, pausedAt: g.pausedAt };
-      const row = await tx.posOptionGroup.update({ where: { id }, data: { pausedAt: paused ? new Date() : null, updatedByName: await actorName(tx, access) }, select: { pausedAt: true } });
-      await audit(tx, access, { action: paused ? 'pos.option_group_paused' : 'pos.option_group_resumed', entityType: 'PosOptionGroup', entityId: id, meta: { name: g.name } });
-      return { id, paused, pausedAt: row.pausedAt };
-    });
+      await this.business(tx, dto.businessId);
+      const { paused, ...set } = dto.set ?? {};
+      const fields = (Object.keys(set) as (keyof typeof set)[]).filter((f) => set[f] !== undefined);
+      if (!fields.length && paused === undefined && !dto.reorder) throw bad(tmsg('Değiştirilecek alanı seçin.'), 'POS_BULK_EMPTY');
+      await tx.$executeRaw`SELECT id FROM pos_option_groups WHERE account_id = ${access.accountId}::uuid AND business_id = ${dto.businessId}::uuid ORDER BY id FOR NO KEY UPDATE`;
+      const all = await tx.posOptionGroup.findMany({ where: { businessId: dto.businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }] });
+      const byId = new Map(all.map((g) => [g.id, g]));
+      if (dto.ids.some((id) => !byId.has(id))) throw new NotFoundException('Seçim grubu bulunamadı.');
+      let changed = 0;
+      for (const id of dto.ids) {
+        const g = byId.get(id)!;
+        const now = { minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, prompt: g.prompt, archived: !!g.archivedAt };
+        const diff = fields.filter((f) => now[f] !== (f === 'prompt' ? set.prompt || null : set[f]));
+        const pause = paused !== undefined && paused !== !!g.pausedAt;
+        if (!diff.length && !pause) continue;
+        try {
+          if (diff.length) await this.updateGroupIn(tx, access, id, Object.fromEntries(diff.map((f) => [f, set[f]])));
+          if (pause) await this.setGroupPausedIn(tx, access, id, paused);
+        } catch (e) {
+          // Hangi grubun engellediği yanıtta görünür.
+          if (e instanceof BadRequestException) throw new BadRequestException({ ...(e.getResponse() as object), groupId: id, groupName: g.name });
+          throw e;
+        }
+        changed += 1;
+      }
+      let moved = 0;
+      if (dto.reorder) {
+        const picked = new Set(dto.ids);
+        const queue = [...dto.ids];
+        const order = all.map((g) => (picked.has(g.id) ? queue.shift()! : g.id));
+        moved = order.filter((id, i) => id !== all[i].id).length;
+        if (moved) {
+          await tx.$executeRaw`
+            UPDATE pos_option_groups g SET sort_order = v.at, updated_at = ${new Date()}::timestamp
+            FROM jsonb_to_recordset(${JSON.stringify(order.map((id, at) => ({ id, at })))}::jsonb) AS v(id uuid, at int)
+            WHERE g.id = v.id AND g.account_id = ${access.accountId}::uuid AND g.sort_order <> v.at`;
+          await audit(tx, access, { action: 'pos.option_groups_reordered', entityType: 'Business', entityId: dto.businessId, meta: { moved, ids: dto.ids } });
+        }
+      }
+      return { selected: dto.ids.length, changed, unchanged: dto.ids.length - changed, moved };
+    }, { timeoutMs: 60_000 });
   }
 
   reorderGroups(access: Access, dto: ReorderDto) {
