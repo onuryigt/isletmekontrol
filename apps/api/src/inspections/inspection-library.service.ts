@@ -6,7 +6,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { activeBranches, loadBranch } from '../workforce/workplace';
-import { ANSWER_TYPE_LABEL, ANSWER_TYPES, describeSchedule, isScorable, MAX_QUESTIONS_PER_FORM, nextOccurrence, normalizeSchedule, PHOTO_RULES, STATUS_LABEL } from './inspection';
+import { ANSWER_TYPE_LABEL, ANSWER_TYPES, describeSchedule, isScorable, MAX_PHOTOS_PER_ANSWER, MAX_PHOTOS_PER_INSPECTION, MAX_QUESTIONS_PER_FORM, nextOccurrence, normalizeSchedule, PHOTO_RULES, STATUS_LABEL } from './inspection';
 import { canEditLibrary, canManageBranch, canStartAt, hasAny, MANAGE, memberNames, PERFORM, requireAny, requireLibrary, scopedBranches, seesResults } from './inspection-common';
 import { BulkQuestionsDto, QuestionQueryDto, ReorderDto, SaveFormDto, SaveQuestionDto, SaveScheduleDto, SaveSectionDto, ScheduleQueryDto } from './inspections.dto';
 import { InspectionsService } from './inspections.service';
@@ -73,6 +73,9 @@ export class InspectionLibraryService {
         answerTypes: ANSWER_TYPES,
         photoRules: PHOTO_RULES,
         statuses: Object.entries(STATUS_LABEL).map(([key, label]) => ({ key, label })),
+        maxPhotosPerAnswer: MAX_PHOTOS_PER_ANSWER,
+        maxPhotosPerInspection: MAX_PHOTOS_PER_INSPECTION,
+        acceptsAppeals: true,
         canEditLibrary: canEditLibrary(access),
         canPlan: branches.some((b) => b.canManage),
         canPerform: access.has(PERFORM) || branches.some((b) => b.canStart),

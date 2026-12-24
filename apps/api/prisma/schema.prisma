@@ -309,6 +309,7 @@ model Account {
   inspections             Inspection[]
   inspectionAnswers       InspectionAnswer[]
   inspectionPhotos        InspectionPhoto[]
+  inspectionAppeals       InspectionAppeal[]
   posAreas                PosArea[]
   posTables               PosTable[]
   posSettings             PosSettings[]
@@ -5711,6 +5712,7 @@ model Inspection {
   auditor  Membership?         @relation("InspectionAuditor", fields: [accountId, auditorId], references: [accountId, id], onDelete: NoAction)
   answers  InspectionAnswer[]
   photos   InspectionPhoto[]
+  appeals  InspectionAppeal[]
 
   @@unique([accountId, id])
   /// Bir zamanlama bir gün için tek denetim açar.
@@ -5788,6 +5790,38 @@ model InspectionPhoto {
   @@index([accountId])
   @@index([answerId])
   @@map("inspection_photos")
+}
+
+/// Şubenin tamamlanan denetime itirazı ve denetçiden bağımsız karar.
+model InspectionAppeal {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  inspectionId  String    @map("inspection_id") @db.Uuid
+  /// PENDING, ACCEPTED, REJECTED, WITHDRAWN. Bir denetimde en çok bir bekleyen olur (kısmi tekil dizin).
+  status        String    @default("PENDING")
+  reason        String
+  /// İtiraz edilen maddeler: [{ answerId, note }]
+  items         Json      @default("[]")
+  /// Kullanıcı kimlikleri; adlar o anki halleriyle saklanır.
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  decidedById   String?   @map("decided_by_id") @db.Uuid
+  decidedByName String?   @map("decided_by_name")
+  decisionNote  String?   @map("decision_note")
+  decidedAt     DateTime? @map("decided_at")
+  scoreBefore   Float?    @map("score_before")
+  scoreAfter    Float?    @map("score_after")
+  passedBefore  Boolean?  @map("passed_before")
+  passedAfter   Boolean?  @map("passed_after")
+  /// Karar ile değişen yanıtlar: [{ answerId, text, before, after }]
+  changes       Json      @default("[]")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  inspection Inspection @relation(fields: [accountId, inspectionId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, inspectionId])
+  @@map("inspection_appeals")
 }
 
 // ---------------------------------------------------------------------------

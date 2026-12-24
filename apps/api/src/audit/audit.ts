@@ -550,6 +550,9 @@ export const AUDIT_ACTIONS = {
   'inspection.reopened': 'Tamamlanan denetim yeniden açıldı',
   'inspection.cancelled': 'Denetim iptal edildi',
   'inspection.archived': 'Denetim arşivlendi ya da geri alındı',
+  'inspection.appealed': 'Denetime itiraz edildi',
+  'inspection.appeal_decided': 'Denetim itirazı karara bağlandı',
+  'inspection.appeal_withdrawn': 'Denetim itirazı geri alındı',
   'inspection.task_created': 'Denetimden düzeltici görev açıldı',
   'inspection.exported': 'Denetim listesi ya da raporu indirildi',
   // Platform destek ekibinin bu hesapta yaptığı işlemler (kişi adı yerine "Destek ekibi" görünür).

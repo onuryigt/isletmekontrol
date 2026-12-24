@@ -62,6 +62,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   Inspection: 'accountId',
   InspectionAnswer: 'accountId',
   InspectionPhoto: 'accountId',
+  InspectionAppeal: 'accountId',
   SalesImport: 'accountId',
   Sale: 'accountId',
   SaleItem: 'accountId',
