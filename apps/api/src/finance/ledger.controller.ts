@@ -256,7 +256,7 @@ export class LedgerController {
   @HttpCode(200)
   @RequirePermission('INVOICE_APPROVE')
   approveInvoice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApproveInvoiceDto) {
-    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true);
+    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true, dto?.confirmAgreementPrice);
   }
 
   @Post('invoices/:id/reject')

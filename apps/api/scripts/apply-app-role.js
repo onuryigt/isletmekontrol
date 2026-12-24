@@ -72,6 +72,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION billing_job_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION shift_request_open_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION task_recurrence_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION fixed_shift_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION ack_document_account_ids() TO ${r}`,
       // Belge okundu onayı kayıtları (45. aşama) yalnızca eklenir ve okunur.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "ack_document_confirmations" FROM ${r}`,
@@ -154,6 +155,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_stock_out_reopen_account_ids() TO ${r}`,
       // Açık kalan kasa uyarısı: yalnız hesap kimlikleri.
       `GRANT EXECUTE ON FUNCTION pos_open_till_account_ids() TO ${r}`,
+      // İş günü bitince açık kalan adisyon bildirimi: yalnız hesap kimlikleri.
+      `GRANT EXECUTE ON FUNCTION pos_open_ticket_account_ids(timestamp) TO ${r}`,
       // Kasada biriken nakit uyarısı: yalnız hesap kimlikleri.
       `GRANT EXECUTE ON FUNCTION pos_till_cash_account_ids() TO ${r}`,
       // Eski sürümün kapattığı iş günlerinin satırını tamamlar (docs/pos-8.md "Kasa ve gün").

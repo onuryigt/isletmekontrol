@@ -162,6 +162,19 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
       expect(bl.items.map((i: any) => i.businessId)).toEqual([B.businessId]);
     });
 
+    it('gelmeyen kişi anahtarı gönderilmedikçe "giriş yapılmadı" anahtarını izler; gönderilince ayrılır', async () => {
+      const put = async (who: { token: string }, body: object, status = 200) => (await (who === B ? api(B, B) : api(who)).put(`/reminder-settings/${A.businessId}`).send(body).expect(status)).body;
+      expect((await api(A).get('/reminder-settings').expect(200)).body.defaults.noShowEnabled).toBe(true);
+      await put(mgr, { noShowEnabled: false }, 403);
+      await put(B, { noShowEnabled: false }, 404);
+      await put(A, { noShowEnabled: 'hayır' }, 400);
+      expect((await put(A, { notStartedEnabled: false })).policy).toMatchObject({ notStartedEnabled: false, noShowEnabled: false });
+      expect((await put(A, { notStartedEnabled: true })).policy.noShowEnabled).toBe(true);
+      expect((await put(A, { noShowEnabled: false })).policy).toMatchObject({ notStartedEnabled: true, noShowEnabled: false });
+      expect((await put(A, { notStartedMinutes: 15 })).policy.noShowEnabled).toBe(false);
+      await owner.query(`UPDATE reminder_policies SET no_show_enabled = NULL WHERE business_id = $1`, [A.businessId]);
+    });
+
     it('çalışan yalnızca kendi vardiyasını onaylar; saat değişince onay kalkar', async () => {
       aliShift = await shift(ali, A.branchId, D, '09:00', '17:00');
       await api(cem).post(`/shifts/${aliShift}/confirm`).expect(404);

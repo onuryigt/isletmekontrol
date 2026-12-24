@@ -893,6 +893,16 @@ const sozluk: Record<string, string> = {
   "Şubelerden biri artık etkin değil; bu talep uygulanamaz.": "أحد الفروع لم يعد نشطًا؛ لا يمكن تطبيق هذا الطلب.",
   "Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.": "أنتم على بعد {mesafe} م تقريبًا من الفرع. لتسجيل الدخول يجب أن تكونوا ضمن {yaricap} م.",
   "şubeler arası": "بين الفروع",
+  "Mesaiye gelmeyen: {n} kişi": "لم يحضروا إلى العمل: {n}",
+  "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "المهمة مكتملة. أعد فتحها قبل تغيير وقت البدء.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "يجب أن تكون نهاية المهمة المخططة بعد بدايتها.",
+  "Sabit mesai bulunamadı.": "لم يتم العثور على الدوام الثابت.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "الدوام الثابت الذي ينشئ مهام يتطلب أيضًا صلاحية إسناد المهام في هذا الفرع.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "لدى {ad} دوام ثابت آخر في هذا اليوم وهذه الساعات.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "يجب أن ينشئ الدوام الثابت وردية أو مهمة: فعّل الوردية أو اكتب اسم المهمة.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "يمكن إضافة {adet} من صفوف الدوام الثابت كحد أقصى للشخص الواحد.",
+  "{adet} yeni görev": "{adet} مهام جديدة",
 };
 
 export default sozluk;

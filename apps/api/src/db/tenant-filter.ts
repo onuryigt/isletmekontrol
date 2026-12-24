@@ -76,6 +76,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   OpenShift: 'accountId',
   OpenShiftApplication: 'accountId',
   ShiftTemplate: 'accountId',
+  FixedShift: 'accountId',
+  FixedShiftWeek: 'accountId',
   ShiftTemplateSlot: 'accountId',
   AccountModule: 'accountId',
   BreakType: 'accountId',
@@ -235,6 +237,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PurchaseReceiptLine: 'accountId',
   PurchaseInvoiceMatch: 'accountId',
   PurchaseInvoiceStockGuard: 'accountId',
+  SupplierPrice: 'accountId',
+  PurchaseOrderMail: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
   // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
