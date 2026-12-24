@@ -764,6 +764,17 @@ const sozluk: Record<string, string> = {
   "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Tatsächliche Abzüge und Auszahlungen werden nicht angezeigt: Die Währungseinstellung des Betriebs weicht von der Währung der Verkäufe in diesem Zeitraum ab.",
   "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Die Rezeptkosten werden nicht angezeigt: Die Währungseinstellung des Betriebs weicht von der Währung der Verkäufe in diesem Zeitraum ab.",
   "Alış maliyeti başka para biriminde": "Einkaufskosten in einer anderen Währung",
+  "Sebebe göre iptal ve iade": "Stornos und Rückerstattungen nach Grund",
+  "İptal edilen fiş": "Stornierte Belege",
+  "İade fişi": "Rückerstattungsbelege",
+  "Sebep girilmemiş": "Kein Grund angegeben",
+  "Bölüm bilgisi yok": "Keine Bereichsangabe",
+  "Fiş KDV farkı": "MwSt.-Differenz des Belegs",
+  "Kalemlere dağılmayan": "Nicht auf Positionen verteilt",
+  "Oranı bilinmeyen": "Satz unbekannt",
+  "Diğer ({sayi})": "Sonstige ({sayi})",
+  "Kendi paket servisi": "Eigener Lieferdienst",
+  "Dönemin kasası tek bakışta: KDV oranı dökümü, sebebe göre iptal ve iade; ödeme tipine, kanala, satış türüne, cihaza, kasiyere ya da bankaya göre kırılım.": "Die Kasse des Zeitraums auf einen Blick: Aufschlüsselung nach MwSt.-Satz, Stornos und Rückerstattungen nach Grund; Aufteilung nach Zahlungsart, Kanal, Verkaufsart, Gerät, Kassierer oder Bank.",
 };
 
 export default sozluk;

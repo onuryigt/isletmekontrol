@@ -116,7 +116,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'items', title: 'Kalem dökümü', group: GROUPS.records, description: 'Satılan her kalem tek tek: fiş, masa, ürün, adet, tutar, indirim, ikram, garson.', filters: ['range', 'state', 'line', 'staff', 'category', 'products', 'group', 'channel', 'device', 'q'], paged: true },
   { slug: 'payments', title: 'Ödemeler', group: GROUPS.records, description: 'Alınan her ödeme banka künyesiyle: banka, yetki kodu, referans, terminal. Başarısız ve silinen ödemeler de görünür.', filters: ['range', 'method', 'payState', 'q'], paged: true },
   { slug: 'branches', title: 'Şube gelir raporu (ciro)', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, servis ücreti, zayi, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
-  { slug: 'register', title: 'Kasa özeti', group: GROUPS.records, description: 'Dönemin kasası tek bakışta; ödeme tipine, kanala, satış türüne, cihaza, kasiyere ya da bankaya göre kırılım.', filters: ['range', 'groupBy'] },
+  { slug: 'register', title: 'Kasa özeti', group: GROUPS.records, description: 'Dönemin kasası tek bakışta: KDV oranı dökümü, sebebe göre iptal ve iade; ödeme tipine, kanala, satış türüne, cihaza, kasiyere ya da bankaya göre kırılım.', filters: ['range', 'groupBy'] },
   { slug: 'open-checks', title: 'Açık adisyonlar', group: GROUPS.records, description: 'Henüz kapanmamış adisyonlar: masa, kişi, garson, tutar ve ne kadar süredir açık olduğu.', filters: ['range'], paged: true },
   { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q', 'cost', 'costMethod', 'costScope'] },
   { slug: 'channels', title: 'Kanal payları', group: GROUPS.records, description: 'Salon, gel-al, self servis ve paket servisin cirodaki payı; paket siparişlerde pazaryeri ile komisyonsuz kanal ayrımı, tahmini komisyon ve günlük yığılmış kanal grafiği.', filters: ['range'] },
@@ -918,6 +918,20 @@ export class SalesDepthService {
     return t;
   }
 
+  /** KDV oranı dökümü: matrah ve vergi toplamı aynı rakamların KDV matrahı ve KDV toplamıdır. */
+  private taxSection(rates: number[], fig: Row): Section {
+    return {
+      title: 'KDV dökümü',
+      columns: [c('rate', 'Oran'), c('base', 'Matrah', 'money'), c('tax', 'KDV', 'money')],
+      rows: [
+        ...rates.map((bp) => ({ rate: `%${bp / 100}`, base: num(fig[`base_${bp}`]), tax: num(fig[`tax_${bp}`]) })),
+        ...(num(fig.taxDelta) ? [{ rate: 'Fiş KDV farkı', base: -num(fig.taxDelta), tax: num(fig.taxDelta) }] : []),
+        ...(num(fig.unallocated) ? [{ rate: 'Kalemlere dağılmayan', base: num(fig.unallocated), tax: null }] : []),
+        ...(num(fig.taxUnknown) ? [{ rate: 'Oranı bilinmeyen', base: num(fig.taxUnknown), tax: null }] : []),
+      ],
+    };
+  }
+
   private async ledger(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx, 92);
     const f = await this.dayFigures(ctx, range, sql`to_char(s.business_date, 'YYYY-MM-DD')`);
@@ -981,19 +995,7 @@ export class SalesDepthService {
         { key: 'waste', label: 'Atık', value: num(fig.waste), kind: 'money' },
       ],
       sections: [
-        {
-          title: 'KDV dökümü',
-          columns: [c('rate', 'Oran'), c('base', 'Matrah', 'money'), c('tax', 'KDV', 'money')],
-          rows: [
-            ...f.rates.map((bp) => {
-              const vat = num(fig[`tax_${bp}`]);
-              return { rate: `%${bp / 100}`, base: num(fig[`base_${bp}`]), tax: vat };
-            }),
-            ...(num(fig.taxDelta) ? [{ rate: 'Fiş KDV farkı', base: -num(fig.taxDelta), tax: num(fig.taxDelta) }] : []),
-            ...(num(fig.unallocated) ? [{ rate: 'Kalemlere dağılmayan', base: num(fig.unallocated), tax: null }] : []),
-            ...(num(fig.taxUnknown) ? [{ rate: 'Oranı bilinmeyen', base: num(fig.taxUnknown), tax: null }] : []),
-          ],
-        },
+        this.taxSection(f.rates, fig),
         {
           title: 'Ödeme tipleri',
           columns: [c('method', 'Ödeme tipi'), c('amount', 'Tutar', 'money'), c('share', 'Pay', 'percent')],
@@ -1129,6 +1131,27 @@ export class SalesDepthService {
     };
   }
 
+  /**
+   * İptal edilen fişler ve iadeler sebebine göre; toplamları özetteki İptal ve İade tutarıdır.
+   * Satış ekranı iptalin sebebini fişte "sebep · açıklama", iadeninkini iade kaydında tutar.
+   */
+  private async reasons(ctx: Ctx, range: DayRange): Promise<Section> {
+    const REASON = sql`COALESCE(NULLIF(BTRIM(CASE WHEN s.type = 'RETURN' AND s.status = 'COMPLETED' THEN (SELECT rf.reason FROM pos_refunds rf WHERE rf.account_id=s.account_id AND rf.sale_id=s.id ORDER BY rf.seq LIMIT 1) END), ''),
+      NULLIF(BTRIM(split_part(s.cancel_note, ' · ', 1)), ''), 'Sebep girilmemiş')`;
+    const cancelled = sql`s.status = 'CANCELLED'`;
+    const returned = sql`${DONE} AND s.type = 'RETURN'`;
+    const rows = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT ${REASON} AS label, COUNT(*) FILTER (WHERE ${cancelled})::int AS cancelled_n, COALESCE(SUM(s.total) FILTER (WHERE ${cancelled}), 0)::float8 AS cancelled,
+        COUNT(*) FILTER (WHERE ${returned})::int AS returns_n, COALESCE(SUM(${REVENUE}) FILTER (WHERE ${returned}), 0)::float8 AS returns
+      ${FROM} WHERE ${and([this.ids(ctx.scope), this.days(range), ...this.saleFilters(ctx.q), sql`(${cancelled} OR (${returned}))`])}
+      GROUP BY 1 ORDER BY 3 DESC, 5 DESC, 1`);
+    return {
+      title: 'Sebebe göre iptal ve iade',
+      columns: [c('label', 'Sebep'), c('cancelledCount', 'İptal edilen fiş', 'number'), c('cancelled', 'İptal', 'money'), c('returnCount', 'İade fişi', 'number'), c('returns', 'İade', 'money')],
+      rows: rows.map((r) => ({ label: r.label, cancelledCount: num(r.cancelled_n), cancelled: num(r.cancelled), returnCount: num(r.returns_n), returns: num(r.returns) })),
+    };
+  }
+
   private async register(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx);
     const unit = moneyUnit(ctx.money.currency);
@@ -1171,7 +1194,7 @@ export class SalesDepthService {
     const sources = await this.revenueSources(ctx, range, W);
     return {
       range,
-      sections: [sources],
+      sections: [sources, this.taxSection(f.rates, fig), await this.reasons(ctx, range)],
       columns: [c('label', title[by]), ...(by === 'payment' ? [c('method', 'Ödeme tipi')] : []), c('count', payBased ? 'İşlem' : 'Fiş', 'number'), ...(payBased ? [c('receipts', 'Fiş', 'number')] : [c('guests', 'Kişi', 'number')]), c('amount', 'Tutar', 'money'), c('share', 'Pay', 'percent'), c('avg', 'Fiş başı', 'money'),
         ...(feed ? [c('feeRate', 'Kesinti oranı', 'percent'), c('fee', 'Tahmini kesinti', 'money'), c('netCollected', 'Net tahsilat', 'money')] : [])],
       rows,
