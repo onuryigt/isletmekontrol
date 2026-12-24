@@ -12,4 +12,8 @@ describe('kopyalanan istasyonun adı', () => {
     expect(long.length).toBeLessThanOrEqual(40);
     expect(long).toBe('Soğuk içecek ve tat (Uzun adlı bir alış)');
   });
+  it('kısalan ad emojiyi ortasından kesmez', () => {
+    const cut = stationName('Bar', 'Merkez', 'Kadıköy Moda Yeni🍕', none);
+    expect(cut).toBe('Bar (Kadıköy Moda Yeni)');
+  });
 });

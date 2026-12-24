@@ -52,8 +52,9 @@ export function activeBranchCount(tx: Tx, accountId: string) {
   return tx.branch.count({ where: { accountId, archivedAt: null } });
 }
 
+/** NO KEY: tür değişikliklerini sıraya koyar, hesaba bağlı satır yazan satışı bekletmez. */
 function lockAccount(tx: Tx, accountId: string) {
-  return tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${accountId}::uuid FOR UPDATE`);
+  return tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${accountId}::uuid FOR NO KEY UPDATE`);
 }
 
 export interface ModelChange {

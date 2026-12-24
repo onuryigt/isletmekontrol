@@ -31,7 +31,7 @@ Yetki: kaynak şubeyi görmek (`BRANCH_VIEW`) ve o işletmede `BRANCH_CREATE`. Y
 - `canCopy` değeri `false` olan bölümü kapalı gösterin ve `parts` içinde göndermeyin.
 - `capacity.full: true` ise kaydetme `402` döner; şube sınırını baştan söyleyin. `limit: null` sınırsızdır.
 - `shared`: işletme geneli istasyon ve terminal profilleri. Yeni şubede kendiliğinden geçerlidir, çoğaltılmaz.
-- `scheduledPrices` sıfırdan büyükse "İleri tarihli N fiyat değişikliği taşınmaz" diye uyarın.
+- `scheduledPrices` zamanı henüz gelmemiş şube fiyatlarıdır; zamanı gelmiş olanlar kopyadan önce uygulanır ve taşınır. Sıfırdan büyükse "İleri tarihli N fiyat değişikliği taşınmaz" diye uyarın.
 - `members` kaynak şubenin görebildiğiniz ekibidir. `MEMBER_MANAGE` yoksa boş gelir.
 
 ### Kaydetme: `POST /branches/:id/copy` → `201`
@@ -117,6 +117,6 @@ Yalnız franchise hesapta, `ACCOUNT_MANAGE` ile. `PUT /modules/franchise/:key` g
 - `mandatory` gönderilmezse geçerli değer kalır; kaldırmak için `false` gönderin. `allowed: false` zorunluluğu da kaldırır; `allowed: false` ile `mandatory: true` birlikte gönderilirse `400 FRANCHISE_RULE_CONFLICT`.
 - `items[]` içinde `mandatory` geçerli kuraldır, `enabled` modülün şu an çalışıp çalışmadığıdır. `default` ve `override` içinde `mandatory` yalnız `true` iken bulunur.
 
-Zorunlu modül ya da onu durduracak bağlı modül (kasa için satış) kapatılmak istenirse `409 MODULE_MANDATORY` + `{ module }` döner: `PUT /modules/branches/:id/policy`, `POST /modules/branch-batches/apply` ve `PUT /modules/:key`. Toplu önizlemede aynı neden `items[].issue` alanında gelir.
+Zorunlu modül ya da onu durduracak bağlı modül (kasa için satış) kapatılmak istenirse `409 MODULE_MANDATORY` + `{ module }` döner: `PUT /modules/branches/:id/policy`, `POST /modules/branch-batches/apply` ve `PUT /modules/:key`. Zaten kapalı olan zorunlu modül engel sayılmaz (kasa hesapta kapalıysa satış da kapatılabilir). Toplu önizlemede aynı neden `items[].issue` alanında gelir.
 
 **Zorunluluk ödeme hakkı üretmez ve modülü açmaz.** `mandatory: true`, `enabled: false` ise `preview.decision` nedenini söyler: `AWAIT_PAYMENT` ödeme bekliyor, `ALLOW` hak var ama şubede kapalı ("Şubede açın" diye yönlendirin). Kuraldan önce kapatılmış modül kapalı kalır, açıldıktan sonra bir daha kapatılamaz.

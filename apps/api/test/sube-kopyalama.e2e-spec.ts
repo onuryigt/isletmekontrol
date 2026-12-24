@@ -245,6 +245,71 @@ describe('Şube kopyalama', () => {
     await api().post(`/branches/${made.branch.id}/copy`).send({ name: 'Arşivden' }).expect(409);
   });
 
+  it('kopyalama sürerken yerleşim kaydı ve satış yazılır; hiçbiri ötekini kilitlemez', async () => {
+    const other = new Client({ connectionString: testEnv().ownerUrl });
+    await other.connect();
+    try {
+      // Yerleşim kaydı: önce bölümü kilitler, sonra hesaba bağlı satır yazar (yabancı anahtar hesap satırını paylaşır).
+      await other.query('BEGIN');
+      await other.query('SELECT id FROM pos_areas WHERE branch_id = $1 FOR UPDATE', [A.branchId]);
+      const sent = api().post(`/branches/${A.branchId}/copy`).send({ name: 'Yerleşimli' }).then((r) => r);
+      const pid = (await other.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const until = Date.now() + 4000;
+      while (!(await rows('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', pid)).length) {
+        if (Date.now() > until) throw new Error('Kopyalama bölüm kilidini beklemedi.');
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await other.query("SET LOCAL lock_timeout = '300ms'");
+      await other.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [A.accountId]);
+      await other.query('COMMIT');
+      expect((await sent).status).toBe(201);
+
+      // Süren satış hesap ve kişi satırlarını paylaşır; tek şubeli hesabın ikinci şubesi de beklemeden açılır.
+      const C = await signup(app, 'Tek Şube');
+      const [owner] = await rows('SELECT id FROM memberships WHERE account_id = $1', C.accountId);
+      await other.query('BEGIN');
+      await other.query('SELECT 1 FROM accounts WHERE id = $1 FOR KEY SHARE', [C.accountId]);
+      await other.query('SELECT 1 FROM memberships WHERE id = $1 FOR KEY SHARE', [owner.id]);
+      const made = await api(C, C).post(`/branches/${C.branchId}/copy`).send({ name: 'İkinci', parts: [], memberIds: [owner.id] });
+      await other.query('COMMIT');
+      expect(made.status).toBe(201);
+      expect((await rows('SELECT business_model FROM accounts WHERE id = $1', C.accountId))[0].business_model).toBe('MULTI_BRANCH');
+    } finally {
+      await other.query('ROLLBACK');
+      await other.end();
+    }
+  });
+
+  it('zamanı gelmiş ama henüz uygulanmamış fiyat yeni şubeye de geçer; ileri tarihli olan sayılır', async () => {
+    const D = await signup(app, 'Fiyatlı Kafe');
+    await api(D, D).put('/modules/POS').send({ enabled: true }).expect(200);
+    const item = randomUUID();
+    await db.query("INSERT INTO pos_menu_items (id, account_id, business_id, name, product_key, price, tax_rate_bp, updated_at) VALUES ($1, $2, $3, 'Kahve', 'kahve', 5000, 1000, now())", [item, D.accountId, D.businessId]);
+    const plan = (price: number, at: string) => db.query(`INSERT INTO pos_menu_price_schedules (id, account_id, business_id, item_id, branch_id, price, effective_from)
+      VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, now() AT TIME ZONE 'UTC' + $6::interval)`, [D.accountId, D.businessId, item, D.branchId, price, at]);
+    await plan(8000, '-1 hour');
+    await plan(9000, '1 day');
+    expect((await api(D, D).get(`/branches/${D.branchId}/copy`).expect(200)).body.scheduledPrices).toBe(1);
+    const res = (await api(D, D).post(`/branches/${D.branchId}/copy`).send({ name: 'Fiyatlı 2' }).expect(201)).body;
+    expect(res).toMatchObject({ copied: { prices: 1 }, scheduledPrices: 1 });
+    expect(await rows('SELECT price FROM pos_menu_item_prices WHERE branch_id = $1', res.branch.id)).toEqual([{ price: 8000 }]);
+  });
+
+  it('sıra numarası aynı olan bölüm ve istasyonlar yeni şubede de aynı sırada görünür', async () => {
+    const D = await signup(app, 'Sıralı Kafe');
+    await api(D, D).put('/modules/POS').send({ enabled: true }).expect(200);
+    for (const [i, name] of ['Birinci', 'İkinci', 'Üçüncü'].entries()) {
+      const at = `now() - interval '${10 - i} minutes'`;
+      await db.query(`INSERT INTO pos_areas (id, account_id, branch_id, name, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, ${at}, now())`, [D.accountId, D.branchId, name]);
+      await db.query(`INSERT INTO pos_stations (id, account_id, business_id, branch_id, name, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, ${at}, now())`, [D.accountId, D.businessId, D.branchId, name]);
+    }
+    // Güncellenen satır tabloda sona taşınır; sıra tablodaki yere bağlı kalmamalı.
+    for (const t of ['pos_areas', 'pos_stations']) await db.query(`UPDATE ${t} SET updated_at = now() WHERE branch_id = $1 AND name = 'Birinci'`, [D.branchId]);
+    const id = (await api(D, D).post(`/branches/${D.branchId}/copy`).send({ name: 'Kopya' }).expect(201)).body.branch.id;
+    expect((await api(D, D).get(`/pos/floor-plan?branchId=${id}`).expect(200)).body.areas.map((a: any) => a.name)).toEqual(['Birinci', 'İkinci', 'Üçüncü']);
+    for (const t of ['pos_areas', 'pos_stations']) expect((await rows(`SELECT count(DISTINCT created_at)::int AS n FROM ${t} WHERE branch_id = $1`, id))[0].n).toBe(3);
+  });
+
   it('şube sınırı dolunca hiçbir şey açılmaz', async () => {
     for (let i = 2; i <= 5; i++) await branch('Sınır ' + i);
     const res = await api().post(`/branches/${A.branchId}/copy`).send({ name: 'Altıncı' }).expect(402);

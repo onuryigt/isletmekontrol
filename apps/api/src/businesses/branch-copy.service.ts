@@ -21,6 +21,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { t } from '../i18n/dictionary';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
+import { applyDuePrices } from '../pos/price-schedule';
 import { actorName } from '../stock/stock-common';
 import { COPY_PARTS, type CopyBranchDto, type CopyPart } from './dto';
 
@@ -47,6 +48,14 @@ const memberInclude = {
 type Member = Prisma.MembershipGetPayload<{ include: typeof memberInclude }>;
 type Grant = { permission: string; scope: Member['role']['permissions'][number]['scope'] };
 type Source = Prisma.BranchGetPayload<object>;
+
+/** Bölüm ve istasyon listelerinin sırası; sıra numarası eşitse eklenme anı belirler. */
+const LISTED = [{ sortOrder: 'asc' }, { createdAt: 'asc' }] satisfies { sortOrder?: 'asc'; createdAt?: 'asc' }[];
+/** Tek komutta yazılan satırlara birer milisaniye arayla an verir ki eşit sırada kaynağın düzeni korunsun. */
+const createdInOrder = () => {
+  const start = Date.now();
+  return (i: number) => new Date(start + i);
+};
 
 const key = (name: string) => name.trim().toLocaleLowerCase('tr');
 
@@ -112,6 +121,8 @@ export class BranchCopyService {
       // Kilit sırası: önce kişiler, sonra hesap (şube sınırı). Kişi düzenleyen istek kişiyi kilitleyip
       // işlem kaydı yazarken hesabı bekler; ters sıra iki isteği birbirine kilitlerdi.
       const members = await this.lockedMembers(tx, access, memberIds);
+      // Zamanı gelmiş fiyat ancak menü okununca uygulanır; uygulanmadan kopyalansa yeni şube eski fiyatla açılırdı.
+      if (parts.has('PRICES')) await applyDuePrices(tx, access.accountId, source.businessId);
       await assertBranchCapacity(tx, access.accountId, this.pricing);
       const siblings = await tx.branch.findMany({ where: { businessId: source.businessId, archivedAt: null }, select: { name: true } });
       // Yanıtı kaybolan ya da iki kez basılan istek ikinci şube açmasın.
@@ -175,19 +186,20 @@ export class BranchCopyService {
   }
 
   private scheduledPrices(tx: Tx, branchId: string) {
-    return tx.posMenuPriceSchedule.count({ where: { branchId, appliedAt: null, cancelledAt: null } });
+    return tx.posMenuPriceSchedule.count({ where: { branchId, appliedAt: null, cancelledAt: null, effectiveFrom: { gt: new Date() } } });
   }
 
   private async copyFloor(tx: Tx, source: Source, branch: Source, by: string | null) {
     // Bölüm kilitliyken yerleşim kaydedilemez: yarısı eski yarısı yeni plan taşınmaz.
     await tx.$queryRaw`SELECT id FROM pos_areas WHERE account_id = ${source.accountId}::uuid AND branch_id = ${source.id}::uuid ORDER BY id FOR SHARE`;
-    const areas = await tx.posArea.findMany({ where: { branchId: source.id, archivedAt: null }, include: { tables: { where: { archivedAt: null } } } });
+    const nth = createdInOrder();
+    const areas = await tx.posArea.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED, include: { tables: { where: { archivedAt: null } } } });
     const to = { accountId: source.accountId, branchId: branch.id };
     const ids = new Map(areas.map((a) => [a.id, randomUUID()]));
     const json = (v: Prisma.JsonValue) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue));
     await tx.posArea.createMany({
-      data: areas.map((a) => ({
-        ...to, id: ids.get(a.id)!, name: a.name, sortOrder: a.sortOrder, gridCols: a.gridCols, gridRows: a.gridRows, showPlan: a.showPlan,
+      data: areas.map((a, i) => ({
+        ...to, createdAt: nth(i), id: ids.get(a.id)!, name: a.name, sortOrder: a.sortOrder, gridCols: a.gridCols, gridRows: a.gridRows, showPlan: a.showPlan,
         colorRules: json(a.colorRules), colorBase: a.colorBase, fixtures: json(a.fixtures), updatedByName: by,
       })),
     });
@@ -205,8 +217,9 @@ export class BranchCopyService {
    * yönlendirmeleri. İstasyon adı işletmede tektir; kopyaya şubenin adı eklenir.
    */
   private async copyStations(tx: Tx, source: Source, branch: Source, by: string | null) {
-    const stations = await tx.posStation.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+    const stations = await tx.posStation.findMany({ where: { branchId: source.id, archivedAt: null }, orderBy: LISTED });
     if (!stations.length) return { stations: [], routes: 0 };
+    const nth = createdInOrder();
     const taken = new Set((await tx.posStation.findMany({ where: { businessId: source.businessId, archivedAt: null }, select: { name: true } })).map((s) => key(s.name)));
     const plan = stations.map((s) => {
       const name = stationName(s.name, source.name, branch.name, taken);
@@ -214,8 +227,8 @@ export class BranchCopyService {
       return { s, id: randomUUID(), name };
     });
     await tx.posStation.createMany({
-      data: plan.map(({ s, id, name }) => ({
-        id, accountId: s.accountId, businessId: s.businessId, branchId: branch.id, name, kind: s.kind, color: s.color,
+      data: plan.map(({ s, id, name }, i) => ({
+        id, createdAt: nth(i), accountId: s.accountId, businessId: s.businessId, branchId: branch.id, name, kind: s.kind, color: s.color,
         targetMinutes: s.targetMinutes, warnMinutes: s.warnMinutes, isDefault: s.isDefault, sortOrder: s.sortOrder, updatedByName: by,
       })),
     });
@@ -241,10 +254,10 @@ export class BranchCopyService {
     return { prices, channelPrices };
   }
 
-  /** Kişiler kilitlenir, sonra okunur: rolü ya da birimi aynı anda değişen kişi eski yetkisiyle taşınmaz. */
+  /** Kişiler kilitlenir, sonra okunur: rolü ya da birimi aynı anda değişen kişi eski yetkisiyle taşınmaz. NO KEY: kişinin süren satışı beklemez. */
   private async lockedMembers(tx: Tx, access: Access, ids: string[]): Promise<Member[]> {
     if (!ids.length) return [];
-    await tx.$queryRaw`SELECT id FROM memberships WHERE account_id = ${access.accountId}::uuid AND id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM memberships WHERE account_id = ${access.accountId}::uuid AND id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
     return tx.membership.findMany({ where: { id: { in: ids } }, include: memberInclude, orderBy: { user: { fullName: 'asc' } } });
   }
 
@@ -294,7 +307,9 @@ export class BranchCopyService {
   }
 }
 
-const short = (branch: string) => branch.slice(0, 18).trim();
+/** Kısaltır; kesim emojinin ortasına gelirse yarım harf bırakmaz. */
+const clip = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim();
+const short = (branch: string) => clip(branch, 18);
 
 /** "Bar" → "Bar (Moda)"; kopyanın kopyasında eski şubenin eki düşer, ad sığmazsa kısalır, doluysa numara alır. */
 export function stationName(name: string, source: string, branch: string, taken: ReadonlySet<string>): string {
@@ -302,7 +317,7 @@ export function stationName(name: string, source: string, branch: string, taken:
   const base = name.endsWith(old) && name.length > old.length ? name.slice(0, -old.length) : name;
   for (let n = 1; ; n++) {
     const suffix = ` (${short(branch)}${n > 1 ? ` ${n}` : ''})`;
-    const next = base.slice(0, STATION_NAME_MAX - suffix.length).trim() + suffix;
+    const next = clip(base, STATION_NAME_MAX - suffix.length) + suffix;
     if (!taken.has(key(next))) return next;
   }
 }
