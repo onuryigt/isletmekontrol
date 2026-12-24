@@ -37,7 +37,7 @@ import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/sugges
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
 import { applyDuePrices } from './price-schedule';
-import { draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
+import { type CatalogActor, draftChannelPrice, draftPrice, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
 import { lockItems, PricedItem, saveBranchPrices } from './price-writer';
 import { applyChannel } from './delivery/channels';
 import { dailyLimits } from './daily-limits.service';
@@ -884,7 +884,7 @@ export class PosCatalogService {
  * (merkez fiyatına dönüş) hemen geçer. Değişiklikler sırayla hesaplanır, toplu
  * yazılır; `item.prices` en az o şubenin kaydını taşır.
  */
-export async function applyBranchPrices(tx: Tx, access: Access, businessId: string, list: { item: PricedItem; branchId: string; dto: BranchPriceDto }[], name: string) {
+export async function applyBranchPrices(tx: Tx, access: CatalogActor, businessId: string, list: { item: PricedItem; branchId: string; dto: BranchPriceDto }[], name: string) {
   const scope = { accountId: access.accountId, businessId };
   const versioning = list.some((c) => typeof c.dto.price === 'number') && (await priceVersioningOn(tx, businessId));
   const rows = new Map<string, { item: string; branch: string; price: number | null; available: boolean; name: string }>();
@@ -924,7 +924,7 @@ export async function applyBranchPrices(tx: Tx, access: Access, businessId: stri
         changedAt: new Date(at),
       });
     }
-    audits.push({ action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available } } });
+    audits.push({ action: 'pos.branch_price_set', entityType: 'PosMenuItem', entityId: itemId, meta: { branchId, before, after: { price: after.price, available: after.available }, ...('keyPrefix' in access ? { via: 'API', keyPrefix: access.keyPrefix } : {}) } });
     return { branchId, price, available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
   });
   if (drafts.length) await draftPrices(tx, access, businessId, drafts);

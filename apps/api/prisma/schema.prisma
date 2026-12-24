@@ -6791,7 +6791,7 @@ model ApiKey {
   createdByName String?     @map("created_by_name")
   /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
   dailyLimit    Int?        @map("daily_limit")
-  /// Verilen veri grupları (SALES, STAFF, STOCK). Boş dizi: sınır yok (ayrım gelmeden önceki anahtarlar).
+  /// Verilen veri grupları (SALES, STAFF, STOCK, CATALOG, CATALOG_WRITE). Boş dizi: ayrım gelmeden önceki anahtar; katalog grupları dışında sınır yok.
   dataGroups    String[]    @default([]) @map("data_groups")
   /// Bu anahtar yenilemeyle açıldıysa yerine geçtiği anahtar; eskisi `expiresAt` anında kapanır.
   rotatedFromId String?     @map("rotated_from_id") @db.Uuid
@@ -6806,6 +6806,39 @@ model ApiKey {
   @@unique([accountId, rotatedFromId])
   @@index([accountId])
   @@map("api_keys")
+}
+
+/// Dış programın ürün, seçim grubu ve seçenek kodu. Yabancı anahtarlar göçtedir.
+model PosExternalCode {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  /// ITEM, GROUP ya da OPTION.
+  kind       String
+  /// Kodun tekil olduğu yer: ürün ve grupta işletme, seçenekte grup.
+  scopeId    String   @map("scope_id") @db.Uuid
+  externalId String   @map("external_id")
+  itemId     String?  @unique @map("item_id") @db.Uuid
+  groupId    String?  @unique @map("group_id") @db.Uuid
+  optionId   String?  @unique @map("option_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, kind, scopeId, externalId])
+  @@map("pos_external_codes")
+}
+
+/// Veri API'sinde `Idempotency-Key` ile gelen yazma isteğinin ilk yanıtı; 30 gün tutulur. Yabancı anahtar göçtedir.
+model ApiWriteRequest {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  keyId     String   @map("key_id") @db.Uuid
+  requestId String   @map("request_id")
+  bodyHash  String   @map("body_hash")
+  response  Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([accountId, keyId, requestId])
+  @@index([createdAt])
+  @@map("api_write_requests")
 }
 
 /// Dış sisteme olay bildirimi: alıcı adresi. İmza anahtarı şifreli durur (AES-256-GCM), yalnız oluşturulurken görünür.

@@ -48,6 +48,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ApiRequestLog: 'accountId',
   WebhookEndpoint: 'accountId',
   WebhookDelivery: 'accountId',
+  PosExternalCode: 'accountId',
+  ApiWriteRequest: 'accountId',
   KioskDevice: 'accountId',
   TaskRecurrence: 'accountId',
   TaskPhoto: 'accountId',

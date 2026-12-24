@@ -48,7 +48,7 @@ const PERM = 'POS_MANAGE';
 const bad = (message: string, code = 'POS_OPTIONS_INVALID') => new BadRequestException({ statusCode: 400, code, message });
 
 
-interface GroupRules {
+export interface GroupRules {
   kind: string;
   minSelect: number;
   maxSelect: number | null;
@@ -742,7 +742,7 @@ export function checkVisible(g: GroupRules & { name: string; options: { id: stri
   if (ids.length >= g.options.length) throw bad(tmsg('{name}: bütün seçenekler gizlenemez; grubu üründen kaldırın.', { name: g.name }));
 }
 
-function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: number | null | undefined, allowRepeat: boolean | undefined): GroupRules {
+export function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: number | null | undefined, allowRepeat: boolean | undefined): GroupRules {
   if (kind === 'PORTION') return { kind, minSelect: minSelect ?? 1, maxSelect: maxSelect === undefined ? 1 : maxSelect, allowRepeat: allowRepeat ?? false };
   return { kind: 'OPTION', minSelect: minSelect ?? 0, maxSelect: maxSelect === undefined ? 1 : maxSelect, allowRepeat: allowRepeat ?? false };
 }

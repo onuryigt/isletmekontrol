@@ -12,6 +12,7 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import request from 'supertest';
 
 import { PrismaService } from '../src/db/prisma.service';
 import { lockItems } from '../src/pos/price-writer';
@@ -23,7 +24,7 @@ jest.setTimeout(240_000);
 const N = 5_000;
 /** Doğru planda en uzun sorgu 0,4 sn sürer; listeyi satır başına tarayan plan 9 saniyeyi geçer. Aradaki pay yüklü makine içindir. */
 const LIMIT = '6s';
-const TABLES = ['pos_menu_items', 'pos_menu_item_prices', 'pos_menu_price_schedules', 'pos_price_versions', 'pos_price_version_items'];
+const TABLES = ['pos_menu_items', 'pos_menu_item_prices', 'pos_menu_price_schedules', 'pos_price_versions', 'pos_price_version_items', 'pos_external_codes'];
 
 describe('Toplu fiyat: küçük işletmelerin istatistiğiyle büyük katalog', () => {
   let app: INestApplication;
@@ -65,6 +66,7 @@ describe('Toplu fiyat: küçük işletmelerin istatistiğiyle büyük katalog', 
     await db.query(`INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, updated_at) SELECT gen_random_uuid(), a, gen_random_uuid(), a, 1, now() ${from}`, [small]);
     await db.query(`INSERT INTO pos_menu_price_schedules (id, account_id, business_id, item_id, price, effective_from, applied_at) SELECT gen_random_uuid(), a, a, gen_random_uuid(), 1, now(), now() ${from}`, [small]);
     await db.query(`INSERT INTO pos_price_version_items (id, account_id, version_id, item_id, old_price, new_price) SELECT gen_random_uuid(), a, a, gen_random_uuid(), 1, 2 ${from}`, [small]);
+    await db.query(`INSERT INTO pos_external_codes (id, account_id, kind, scope_id, external_id, item_id) SELECT gen_random_uuid(), a, 'ITEM', a, 'D-1', gen_random_uuid() ${from}`, [small]);
     await db.query('SET session_replication_role = DEFAULT');
     await db.query(`ANALYZE ${TABLES.join(', ')}`);
 
@@ -102,6 +104,18 @@ describe('Toplu fiyat: küçük işletmelerin istatistiğiyle büyük katalog', 
     await k.t.get('/pos/menu/terminal').expect(200);
     expect(await priced(4_000)).toBe(N);
     expect(await waiting()).toBe(0);
+  });
+
+  it('dış program ürünleri bağlar, varsayılan ve şube fiyatını yazar', async () => {
+    for (const m of ['SALES', 'API_ACCESS']) await k.api.put('/modules/' + m).send({ enabled: true }).expect(200);
+    const key = (await k.api.post('/api-access/keys').send({ name: 'Program', scope: 'READ_WRITE', dataGroups: ['CATALOG_WRITE'] }).expect(201)).body.key;
+    const post = async (path: string, body: object) => (await request(app.getHttpServer()).post('/v1/catalog/' + path).set('Authorization', `Bearer ${key}`).send(body).expect(200)).body;
+    const [byBiz, byBranch] = [`?businessId=${k.businessId}`, `?branchId=${second}`];
+    const prices = (price: number) => ({ prices: ids.map((_, i) => ({ externalId: `D-${i}`, price })) });
+    expect(await post('items' + byBiz, { items: ids.map((id, i) => ({ externalId: `D-${i}`, id, taxRate: 20 })) })).toMatchObject({ updated: N, failed: 0 });
+    expect(await post('prices' + byBiz, prices(41))).toMatchObject({ updated: N });
+    expect(await post('prices' + byBranch, prices(42))).toMatchObject({ updated: N });
+    expect([await priced(4_100), await branchPriced(4_200)]).toEqual([N, N]);
   });
 
   it('sürüm zamanlanır, geri çekilir, yeniden zamanlanıp kasada geçer', async () => {

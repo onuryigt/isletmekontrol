@@ -20,8 +20,10 @@ import {
 
 export const API_SCOPES = ['READ', 'READ_WRITE', 'POS_READ'] as const;
 
-/** Anahtara ayrı ayrı verilen veri grupları. */
-export const API_DATA_GROUPS = ['SALES', 'STAFF', 'STOCK'] as const;
+/** Anahtara ayrı ayrı verilen veri grupları. `CATALOG_WRITE` okumayı da kapsar, `READ_WRITE` kapsam ister. */
+export const API_DATA_GROUPS = ['SALES', 'STAFF', 'STOCK', 'CATALOG', 'CATALOG_WRITE'] as const;
+/** Grubu boş ("hepsi") anahtara da verilmeyenler: yalnız açıkça seçilirse açılır. */
+export const EXPLICIT_DATA_GROUPS: readonly string[] = ['CATALOG', 'CATALOG_WRITE'];
 export type ApiDataGroup = (typeof API_DATA_GROUPS)[number];
 
 /** Günlük tavanın üst sınırı (veritabanı kısıtıyla aynı). */
@@ -36,7 +38,7 @@ export class CreateApiKeyDto {
   @IsOptional() @IsDateString() expiresAt?: string;
   /** Günlük kabul edilen istek tavanı; yok ya da null: tavan yok. */
   @IsOptional() @IsInt() @Min(1) @Max(API_DAILY_LIMIT_MAX) dailyLimit?: number | null;
-  /** Verilen veri grupları; yok: hepsi. POS_READ anahtarında gönderilmez. */
+  /** Verilen veri grupları; yok: katalog dışında hepsi. POS_READ anahtarında gönderilmez. */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayNotEmpty() @ArrayUnique() @IsIn(API_DATA_GROUPS, { each: true }) dataGroups?: ApiDataGroup[];
 }
 
