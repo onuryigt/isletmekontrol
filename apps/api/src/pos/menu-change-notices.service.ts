@@ -149,6 +149,7 @@ export class MenuChangeNoticesService implements OnApplicationBootstrap, OnAppli
     const rows = await tx.$queryRaw<Work[]>(Prisma.sql`
       DELETE FROM pos_menu_changes WHERE account_id = ${w.accountId}::uuid AND business_id = ${w.businessId}::uuid AND batch = ${w.batch}
       RETURNING scheduled, actor_id::text AS "actorId", actor_name AS "actorName", reason, (extract(epoch FROM created_at) * 1000000)::float8 AS at, branch_ids::text[] AS "branchIds", changes`);
+    rows.sort((a, b) => a.at - b.at);
     if (!rows.length || rows.every((r) => r.at / 1000 < +now - STALE_MS)) return 0;
     const account = await tx.account.findUnique({ where: { id: w.accountId } });
     if (!account || !['TRIAL', 'ACTIVE'].includes(effectiveAccountState(account, now).status)) return 0;
@@ -203,9 +204,11 @@ export class MenuChangeNoticesService implements OnApplicationBootstrap, OnAppli
         return out.length ? `${out.join(', ')}${rest ? ` +${rest}` : ''}.` : '';
       };
       const place = branchIds.length === 1 ? branches.get(branchIds[0])!.name : business.name;
+      // Başka şubenin işi (nedeni, değiştireni) bu kişiye gösterilmez.
+      const seen = rows.filter((r) => r.branchIds.some((b) => branchIds.includes(b)));
       const only = items.size === count.price ? 'price' : items.size === count.added ? 'added' : items.size === count.removed ? 'removed' : null;
-      const who = [...new Set(rows.map((r) => r.actorName).filter((x): x is string => !!x))].join(', ');
-      const reason = [...new Set(rows.map((r) => r.reason).filter((x): x is string => !!x))].slice(0, 2).join(', ');
+      const who = [...new Set(seen.map((r) => r.actorName).filter((x): x is string => !!x))].join(', ');
+      const reason = [...new Set(seen.map((r) => r.reason).filter((x): x is string => !!x))].slice(0, 2).join(', ');
       sent += await this.notifications.notifyLocalized(tx, w.accountId, {
         kind: only === 'price' ? 'CATALOG_PRICES_CHANGED' : 'CATALOG_MENU_CHANGED',
         title: (lang) => {
@@ -219,7 +222,7 @@ export class MenuChangeNoticesService implements OnApplicationBootstrap, OnAppli
           [
             list(lang),
             only ? '' : t(lang, 'Fiyatı değişen {fiyat}, satışa açılan {yeni}, satıştan kalkan {kalkan}.', { fiyat: count.price, yeni: count.added, kalkan: count.removed }),
-            rows.some((r) => r.scheduled) ? t(lang, 'İleri tarihli değişiklik uygulandı.') : '',
+            seen.some((r) => r.scheduled) ? t(lang, 'İleri tarihli değişiklik uygulandı.') : '',
             who ? t(lang, 'Değiştiren: {kişi}.', { kişi: who }) : '',
             reason ? t(lang, 'Neden: {neden}', { neden: reason }) : '',
           ].filter(Boolean).join(' '),
