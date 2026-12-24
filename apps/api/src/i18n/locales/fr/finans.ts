@@ -739,6 +739,7 @@ const sozluk: Record<string, string> = {
   "Bu ödeme için {documentNo} numaralı fatura açılmış. Faturayı onaylayın; fatura gerekmiyorsa önce onu silin.": "La facture {documentNo} a été ouverte pour ce paiement. Approuvez-la ; si elle n'est pas nécessaire, supprimez-la d'abord.",
   "Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.": "Pour ouvrir un brouillon de facture, choisissez pour le coût fixe une fiche fournisseur non archivée.",
   "Yalnızca bekleyen ödemenin faturası açılır.": "Une facture ne peut être ouverte que pour un paiement en attente.",
+  "Belge {document} cinsinden, işletmenin para birimi {business}. Kuru yazarak aktarın ya da faturayı {business} tutarlarıyla elle girin.": "Le document est en {document}, la devise de l'établissement est {business}. Saisissez le taux de change pour le transférer ou saisissez la facture manuellement en {business}.",
 };
 
 export default sozluk;

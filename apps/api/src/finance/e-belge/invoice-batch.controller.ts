@@ -1,7 +1,23 @@
 import { Body, CallHandler, Controller, ExecutionContext, Get, HttpCode, Injectable, NestInterceptor, Param, ParseUUIDPipe, PayloadTooLargeException, Post, Query, Res, Type, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Type as T } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
 import type { Response } from 'express';
 import { Observable } from 'rxjs';
 
@@ -68,6 +84,10 @@ export class ConfirmItemDto {
   @IsOptional() @ValidateIf(nullable) @Matches(DAY, { message: 'Tarih geçersiz.' }) documentDate?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockWarehouseId?: string | null;
   @IsOptional() @IsBoolean() acceptSuggestions?: boolean;
+  /** Belge başka para birimindeyse kur (1 birim = ? işletme parası). */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.000001) @Max(100_000) exchangeRate?: number;
+  /** Para birimi farkı görüldü; tutarlar çevrilmeden aktarılır. */
+  @IsOptional() @IsBoolean() acknowledgeCurrency?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @T(() => ConfirmLineDto) lines?: ConfirmLineDto[];
 }
 

@@ -9,11 +9,12 @@
  *    günlüğüne "Asistan" kaynağıyla düşer ve geri alınabilir.
  *  - Soru ve yanıt konuşmaya yazılır (konu: Gelir ve gider).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { EInvoiceService, UploadedXml } from '../finance/e-belge/einvoice.service';
+import { convertDraft, documentRate } from '../finance/e-belge/document-currency';
 import type { InvoiceDraft } from '../finance/e-belge/ubl';
 import { CreateInvoiceDto } from '../finance/ledger.dto';
 import { dayIn } from '../workforce/dates';
@@ -41,7 +42,7 @@ export class AiInvoiceDraftService {
     if (!INVOICE_PERMS.every((p) => access.has(p))) throw new ForbiddenException('Fatura taslağı için fatura oluşturma yetkisi gerekir.');
     if (!file?.buffer?.length) throw new BadRequestException('Dosya seçilmedi.');
     if (q.conversationId) await this.ai.assertOwnConversation(access, q.conversationId);
-    const branch = await this.db.run(access, (tx) => tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true, businessId: true, archivedAt: true } }));
+    const branch = await this.db.run(access, (tx) => tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true, businessId: true, archivedAt: true, business: { select: { currency: true } } } }));
     if (!branch || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
     // Şube kapsamı fatura servisinde (taslak yazılırken) denetlenir; işletme kapsamı okuyucuda.
 
@@ -56,6 +57,8 @@ export class AiInvoiceDraftService {
     let sources: { label: string; path: string }[] = [];
     let result: Record<string, unknown>;
     try {
+      // Döviz tutarı TL diye yazılmaz: kur verilmediyse taslak açılmaz, nedeni söylenir.
+      const draft = convertDraft(read.draft, documentRate(read.draft.currency, branch.business.currency, { exchangeRate: q.exchangeRate }, read.draft.exchangeRate ?? null));
       // Alış faturası cari ister. Vergi numarasıyla bulunamadıysa adla aranır; o da yoksa
       // okunan adla tedarikçi kartı açılır (yazma günlüğüne düşer, ayrıca geri alınabilir).
       let party = read.party;
@@ -75,7 +78,7 @@ export class AiInvoiceDraftService {
           }
         }
       }
-      const body = draftToInvoiceBody({ draft: read.draft, branchId: branch.id, kind, partyId: party?.id ?? null, fileName, today: dayIn(now, 'Europe/Istanbul'), now });
+      const body = draftToInvoiceBody({ draft, branchId: branch.id, kind, partyId: party?.id ?? null, fileName, today: dayIn(now, 'Europe/Istanbul'), now });
       body.notes.push(...extra);
       await check(CreateInvoiceDto, body.payload);
       const w = await this.writes.writeAssistantDraft(access, TOOL, 'INVOICE_DRAFT', body.payload, body.summary);
@@ -98,7 +101,8 @@ export class AiInvoiceDraftService {
     } catch (e) {
       const message = e instanceof WriteInputError || e instanceof Error ? e.message : 'Taslak yazılamadı.';
       answer = `Taslak yazılamadı: ${message}`;
-      result = { status: 'FAILED', error: message };
+      const refused = e instanceof HttpException ? (e.getResponse() as { code?: string; documentCurrency?: string; businessCurrency?: string; suggestedRate?: number | null }) : null;
+      result = { status: 'FAILED', error: message, ...(refused?.code ? { code: refused.code, documentCurrency: refused.documentCurrency, businessCurrency: refused.businessCurrency, suggestedRate: refused.suggestedRate } : {}) };
     }
 
     const exchange = await this.ai.appendExchange(access, {
