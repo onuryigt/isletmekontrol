@@ -5,6 +5,7 @@ import { DatabaseBusy } from '../db/pool';
 import { PosBoardController, PosKitchenTerminalController } from './kitchen/kitchen.controller';
 import { PosTerminalController } from './pos.controller';
 import { PosCustomerDisplayController } from './printing/customer-display.controller';
+import { RemoteApprovalService } from './remote-approval.service';
 
 /** Yeniden denetim `check` ile yapılır: ilk çağrı akışı açar. */
 const streams: Record<string, (check: jest.Mock, req: never, res: never) => Promise<unknown>> = {
@@ -33,5 +34,36 @@ describe.each(Object.entries(streams))('Canlı akış: %s', (_name, open) => {
     await jest.advanceTimersByTimeAsync(6 * 60_000);
     expect(res.end).toHaveBeenCalledTimes(1);
     expect(res.write.mock.calls.flat().join('')).toMatch(/event: (session|gone)\n.*POS_SESSION_REQUIRED/);
+  });
+});
+
+describe('Uzaktan onay', () => {
+  const apply = (failure: Error) => {
+    const update = jest.fn().mockResolvedValue({ result: 'FAILED' });
+    const tx = { $executeRaw: jest.fn(), $queryRaw: jest.fn(), posApproval: { findFirst: async () => null }, posApprovalRequest: { findUnique: async () => ({ id: 'o', result: null }), update } };
+    const run = jest.fn().mockRejectedValueOnce(failure).mockImplementation((_ctx: unknown, work: (t: unknown) => unknown) => work(tx));
+    const service = make(RemoteApprovalService, { db: { run }, announce: () => undefined }) as unknown as { apply(row: object): Promise<unknown> };
+    return { update, result: service.apply({ id: 'o', accountId: 'h', branchId: 'b', ticketId: 'a', action: 'DISCOUNT' }) };
+  };
+
+  it('sistem yoğunken verilen onay başarısız sayılmaz, zamanlayıcıya kalır; gerçek hatada sonuç yazılır', async () => {
+    const busy = apply(new DatabaseBusy());
+    expect(await busy.result).toBeNull();
+    expect(busy.update).not.toHaveBeenCalled();
+    const failed = apply(new Error('olmadı'));
+    expect(await failed.result).toBe('FAILED');
+    expect(failed.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('zamanlayıcıda bir işletmenin kilidi ötekilerin onaylarını durdurmaz', async () => {
+    const seen: string[] = [];
+    const run = jest.fn().mockImplementation(async (ctx: { accountId?: string }) => {
+      if (!ctx.accountId) return [{ id: 'kilitli' }, { id: 'öteki' }];
+      seen.push(ctx.accountId);
+      if (ctx.accountId === 'kilitli') throw new DatabaseBusy();
+      return [];
+    });
+    await (make(RemoteApprovalService, { db: { run } }) as unknown as RemoteApprovalService).tick();
+    expect(seen).toEqual(['kilitli', 'öteki']);
   });
 });

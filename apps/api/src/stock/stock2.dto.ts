@@ -252,6 +252,14 @@ export class TransferLineDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) unitPrice?: number | null;
   /** İndirim oranı, on binde. */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) discountBp?: number;
+  /** Kaynak depoda elle seçilen parti. Boş (`null`): ilk biten ilk çıkar. Düzeltmede hiç verilmezse kayıtlı seçim korunur. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() lotId?: string | null;
+}
+
+/** Sevkte seçilebilecek partiler. */
+export class TransferLotOptionsDto {
+  @IsUUID() warehouseId!: string;
+  @IsUUID() productId!: string;
 }
 
 export class TransferBodyDto {
@@ -261,6 +269,11 @@ export class TransferBodyDto {
   @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TransferLineDto) lines!: TransferLineDto[];
   /** Kaynak depoda yeterli stok yoksa da gönder (bakiye eksiye düşer). */
   @IsOptional() @IsBoolean() force?: boolean;
+  /**
+   * Son kullanmasına ürünün sevk sınırından az kalan parti: `false` gelirse 409 `LOT_SHORT_LIFE` ile sorulur,
+   * `true` onaydır. Verilmezse sorulmaz; uyarı yanıttaki `lotWarnings` alanındadır.
+   */
+  @IsOptional() @IsBoolean() confirmShortLife?: boolean;
 }
 
 export class CreateTransferDto extends TransferBodyDto {
