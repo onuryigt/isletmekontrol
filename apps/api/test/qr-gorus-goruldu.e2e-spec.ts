@@ -104,7 +104,7 @@ describe('QR görüşünü görüldü yapma', () => {
     const manager = a.kit.api(await a.kit.invite('Şube Müdürü', [{ branchId: other }], 'Öteki müdür'));
     expect([403, 404]).toContain((await manager.post(a.panel + '/feedback/seen').send({ ids: [mine.id] })).status);
     await seen({ ids: [mine.id] }, 403, a.kit.api(await a.kit.invite('Personel', [{ branchId: a.branchId }], 'Görüş Personeli')));
-    for (const dto of [{ ids: [] }, { ids: ['x'] }, {}, { ids: [mine.id], asOf: 'dün' }]) await seen(dto, 400);
+    for (const dto of [{ ids: [] }, { ids: ['x'] }, {}, { ids: [mine.id], asOf: 'dün' }, { ids: [mine.id], asOf: '2026-W10-1' }, { ids: [mine.id], asOf: '20261224T101500Z' }]) await seen(dto, 400);
     await a.api.get(a.panel + '/report?seen=belki').expect(400);
     await a.api.get(`${a.panel}/feedback-forms/${form.id}/report?seen=1`).expect(400);
   });
