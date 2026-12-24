@@ -146,7 +146,7 @@ export const REPORT_RULES: ReportRule[] = [
   {
     // Günün en çok satanı `top_products_today` aracındadır; burada yalnız başka bir dönem yazılınca eşleşir.
     key: 'top_products', period: { kind: 'lastWeek' }, first: true, asksPeriod: true,
-    all: [/\ben (?:cok|iyi|fazla)\b|\bcok sat/, SELLS],
+    all: [/\ben (?:cok|iyi|fazla)\b|\bcok sat(?:an|ilan)/, SELLS],
     not: new RegExp(`${STAFF.source}|\\b(?:kategori|saat|masa|kanal)\\w*|\\bsat(?:an|ilan) sube|\\bne kadar`),
     words: only('urun\\w*|ilk', SELLS),
   },
@@ -442,8 +442,9 @@ export interface ReportMatch {
 
 /** Bir kişi adında en çok bu kadar sözcük aranır. */
 const NAME_WORDS = 3;
+/** "Lahmacun ürünü ne kadar sattı": tanınmayan sözcük kişinin değil ürünün adıdır. */
 const asksPerson = (n: string, unknown: string[]) =>
-  unknown.length ? namesUnit(n, unknown) || (unknown.length <= NAME_WORDS && new RegExp(`\\b${unknown.join(' ')}\\b`).test(n) && !unknown.some((w) => /\d/.test(w) || w.length < 2)) : STAFF.test(n);
+  unknown.length ? namesUnit(n, unknown) || (unknown.length <= NAME_WORDS && new RegExp(`\\b${unknown.join(' ')}\\b`).test(n) && !unknown.some((w) => /\d/.test(w) || w.length < 2) && !new RegExp(`\\b${unknown.at(-1)} urun`).test(n)) : STAFF.test(n);
 
 /** Rapor kişi adı kabul ediyorsa sorudaki kişi; şube adı gibi yazılmışsa kişi değildir. */
 export const personAsked = (key: string, n: string): string[] => {

@@ -123,3 +123,15 @@ describe('hazır soruların eşleşmesi: menü önerisi', () => {
     not('menu_suggestions', ['En az satan şube', 'En az satan garson', 'Menüye ürün nasıl eklenir', 'Menüden ürün nasıl çıkarılır', 'QR menü', 'En çok satan ürün', 'stokta azalan ürünler']);
   });
 });
+
+describe('hazır sorular eski yanıtların önüne geçmez', () => {
+  it('"çok sattık mı" en çok satan ürünü değil ciroyu sorar', () => {
+    for (const q of ['Geçen hafta çok sattık mı', 'Geçen ay çok satış var mıydı']) expect([q, matchTool(q, NAMES)]).toEqual([q, 'revenue_period']);
+    all('top_products', ['Geçen hafta çok satan ürünler', 'Geçen ay en iyi satan ürünler'], NAMES);
+  });
+
+  it('ürün adı kişi adı sanılmaz', () => {
+    not('staff_products', ['Lahmacun ürünü bu ay ne kadar sattı', 'Yeni ürün ne kadar sattı', 'Kahve ürünleri sattı mı']);
+    all('staff_products', ['Ali hangi ürünleri sattı', "Ali'nin bu ay sattığı ürünler", 'Ayşe Demir bu ay ne sattı'], NAMES);
+  });
+});
