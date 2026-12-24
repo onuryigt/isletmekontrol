@@ -11,6 +11,7 @@ import {
 import { Access } from '../access/access';
 import { seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
@@ -108,6 +109,15 @@ export class MembersService {
     });
   }
 
+  /** İşlem kaydı için birimlerin adları (şube yoksa bütün işletme). */
+  private async unitNames(tx: Tx, units: { businessId: string | null; branchId: string | null }[]) {
+    const [branches, businesses] = await Promise.all([
+      tx.branch.findMany({ where: { id: { in: units.flatMap((u) => (u.branchId ? [u.branchId] : [])) } }, select: { name: true } }),
+      tx.business.findMany({ where: { id: { in: units.flatMap((u) => (!u.branchId && u.businessId ? [u.businessId] : [])) } }, select: { name: true } }),
+    ]);
+    return [...businesses, ...branches].map((x) => x.name).sort((a, b) => a.localeCompare(b, 'tr'));
+  }
+
   async update(access: Access, membershipId: string, dto: UpdateMemberDto) {
     return this.db.run(access, async (tx) => {
       const target = await tx.membership.findUnique({
@@ -180,7 +190,7 @@ export class MembersService {
           email: after?.user.email,
           ...(dto.roleId && dto.roleId !== target.roleId ? { roleFrom: target.role.name, roleTo: after?.role.name } : {}),
           ...(dto.status && dto.status !== target.status ? { statusFrom: target.status, statusTo: dto.status } : {}),
-          ...(newUnits ? { unitsChanged: true } : {}),
+          ...(newUnits ? { unitsChanged: true, ...changed({ units: await this.unitNames(tx, target.units) }, { units: await this.unitNames(tx, newUnits) }) } : {}),
           ...(rehired ? { rehired: true } : {}),
         },
       });
