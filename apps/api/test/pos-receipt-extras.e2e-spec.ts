@@ -89,6 +89,14 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
     expect(open.kitchen.map((i) => [i.name, i.quantity]).sort()).toEqual(closed.kitchen.map((i) => [i.name, i.quantity]).sort());
   });
 
+  it('tam kilo gelen iki tartım mutfak fişinde ayrı kalır, aynı ürünler toplanır', async () => {
+    const t = await s.ticket(s.M(), [{ menuItemId: peynir, quantity: 1 }, { menuItemId: peynir, quantity: 1 }, cay, cay, cay], { table: 'M4' });
+    const job = (await printJobs(k.db, t.id)).find((j) => j.kind === 'KITCHEN')!;
+    const content = job.content.replace(/\s+/g, '').toLocaleUpperCase('tr');
+    expect(content.split('1XBEYAZPEYNİR')).toHaveLength(3);
+    expect(content.split('3XÇAY')).toHaveLength(2);
+  });
+
   it('yazdırma paketi yalnız açık seçeneğin verisini taşır; öteki hesapta hiçbiri yoktur', async () => {
     const own = (await s.M().get('/pos/print/kit').expect(200)).body;
     expect(own.itemNames).toEqual({ [corba]: { en: 'Lentil soup' } });
