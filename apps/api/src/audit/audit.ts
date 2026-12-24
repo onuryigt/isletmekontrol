@@ -372,6 +372,8 @@ export const AUDIT_ACTIONS = {
   'stock.request_reverted': 'Ürün talebi kararı geri alındı',
   'stock.request_cancelled': 'Ürün talebi geri çekildi',
   'stock.request_merged': 'Ürün talepleri birleştirildi',
+  'stock.request_rule_saved': 'Ürün talebi sipariş kuralı değişti',
+  'stock.request_rule_removed': 'Ürün talebi sipariş kuralı silindi',
   'stock.request_carried': 'Eksik miktar sonraki sevkiyata bırakıldı',
   'stock.request_shipped': 'Ürün talebi sevk edildi (transfer oluşturuldu)',
   'ai.settings_updated': 'Yapay zekâ ayarları değişti',

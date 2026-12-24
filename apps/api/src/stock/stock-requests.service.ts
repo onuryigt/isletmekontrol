@@ -29,6 +29,8 @@ import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { closeNextShipment, nextRequestNo, nextShipmentIds, nextShipmentOf, openNextShipment } from './stock-request-carry';
 import { combineLines } from './stock-request-lines';
+import { type Violation, violationView } from './stock-request-rules';
+import { orderCalendar, orderCheck, type OrderSides, refuseOrder, seesOrderCost } from './stock-request-rules.service';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
 import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
 import { StockTransfersService } from './stock-transfers.service';
@@ -36,6 +38,7 @@ import type { ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { NoticeText, requestApprovedNotice, requestRejectedNotice, requestShippedNotice } from './stock-notices';
 import { t, type Lang } from '../i18n/dictionary';
+import { currentLanguage, requestLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
 
 const REQUESTERS = ['STOCK_REQUEST', 'STOCK_TRANSFER'] as const satisfies readonly PermissionKey[];
@@ -56,6 +59,8 @@ type ViewStatus = keyof typeof REQUEST_STATUS_LABEL;
 type RequestRow = Prisma.StockProductRequestGetPayload<object>;
 type LineRow = Prisma.StockProductRequestLineGetPayload<object>;
 
+const warningsJson = (v: readonly Violation[]) => (v.length ? (v as unknown as Prisma.InputJsonValue) : Prisma.DbNull);
+const warningsOf = (r: RequestRow): Violation[] => (Array.isArray(r.ruleWarnings) ? (r.ruleWarnings as unknown as Violation[]) : []);
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
 @Injectable()
@@ -127,9 +132,10 @@ export class StockRequestsService {
     return this.db.run(access, async (tx) => {
       const w = await tx.stockWarehouse.findUnique({ where: { id: q.supplyWarehouseId }, select: { id: true, businessId: true, archivedAt: true } });
       if (!w || w.archivedAt) throw new NotFoundException('Tedarik deposu bulunamadı.');
+      const order = q.warehouseId ? await orderCalendar(tx, w.id, (await coveredWarehouse(tx, access, q.warehouseId, REQUESTERS)).branch) : null;
       const products = await tx.stockProduct.findMany({
         where: { businessId: w.businessId, requestable: true, archivedAt: null },
-        select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, category: { select: { name: true } }, barcodes: { select: { barcode: true } } },
+        select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, requestPackQuantity: true, category: { select: { name: true } }, barcodes: { select: { barcode: true } } },
         orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
         take: 2000,
       });
@@ -148,7 +154,11 @@ export class StockRequestsService {
           stockUnit: units.get(p.unitId)?.abbreviation ?? '',
           family: units.get(p.unitId)?.family ?? null,
           available: levelOf.get(p.id) ?? 0,
+          /** Talep kolisi (stok birimiyle); boşsa serbest. */
+          packQuantity: num(p.requestPackQuantity),
         })),
+        /** Depo verildiyse geçerli sipariş kuralı ve yetişilecek teslim günleri; kural yoksa boş. */
+        order,
         units: [...units.values()].filter((u) => !u.archivedAt).map((u) => ({ id: u.id, name: u.name, abbreviation: u.abbreviation, family: u.family })),
       };
     });
@@ -174,15 +184,44 @@ export class StockRequestsService {
     });
   }
 
-  create(access: Access, dto: CreateRequestDto) {
+  /** Yeni talebin iki tarafı ve satırları: yetki, arşiv ve ürün denetimleriyle. */
+  private async draft(tx: Tx, access: Access, dto: CreateRequestDto) {
+    const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, REQUESTERS, { active: true });
+    if (dto.supplyWarehouseId === warehouse.id) throw new BadRequestException('Talep eden ve tedarik eden depo aynı olamaz.');
+    const supply = await tx.stockWarehouse.findUnique({ where: { id: dto.supplyWarehouseId }, select: { id: true, name: true, branchId: true, businessId: true, archivedAt: true, branch: { select: { archivedAt: true } } } });
+    if (!supply) throw new NotFoundException('Tedarik deposu bulunamadı.');
+    if (supply.archivedAt || supply.branch.archivedAt) throw new BadRequestException('Arşivlenmiş depodan talep edilemez.');
+    const lines = await this.validLines(tx, supply.businessId, dto);
+    const sides: OrderSides = { supplyWarehouseId: supply.id, supplyBranchId: supply.branchId, supplyBusinessId: supply.businessId, branchId: branch.id, businessId: warehouse.businessId, tz: branch.tz };
+    const order = await orderCheck(tx, sides, dto.neededDate ? neededDay(dto.neededDate, branch.tz) : null, lines);
+    return { warehouse, branch, supply, lines, sides, order };
+  }
+
+  /** Talebi yazmadan kurala göre denetler: ekran tutarı, ilerlemeyi ve uyarıları bununla gösterir. */
+  async check(access: Access, dto: CreateRequestDto) {
     requireAny(access, REQUESTERS);
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
-      const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, REQUESTERS, { active: true });
-      if (dto.supplyWarehouseId === warehouse.id) throw new BadRequestException('Talep eden ve tedarik eden depo aynı olamaz.');
-      const supply = await tx.stockWarehouse.findUnique({ where: { id: dto.supplyWarehouseId }, select: { id: true, name: true, branchId: true, businessId: true, archivedAt: true, branch: { select: { archivedAt: true } } } });
-      if (!supply) throw new NotFoundException('Tedarik deposu bulunamadı.');
-      if (supply.archivedAt || supply.branch.archivedAt) throw new BadRequestException('Arşivlenmiş depodan talep edilemez.');
-      const lines = await this.validLines(tx, supply.businessId, dto);
+      const { sides, order } = await this.draft(tx, access, dto);
+      const seesCost = seesOrderCost(access, sides);
+      return {
+        ok: order.violations.length === 0,
+        mode: order.rule?.mode ?? null,
+        neededDate: order.neededDate,
+        amount: seesCost ? order.amount : null,
+        unpricedCount: order.unpricedCount,
+        minAmount: order.rule?.minAmount ?? null,
+        violations: order.violations.map((v) => violationView(lang, v, seesCost)),
+      };
+    });
+  }
+
+  async create(access: Access, dto: CreateRequestDto) {
+    requireAny(access, REQUESTERS);
+    const lang = await requestLanguage();
+    return this.db.run(access, async (tx) => {
+      const { warehouse, branch, supply, lines, sides, order } = await this.draft(tx, access, dto);
+      refuseOrder(lang, order.violations, dto.confirmRules, seesOrderCost(access, sides));
       const name = await actorName(tx, access);
       const today = iso(documentDay(undefined, branch.tz));
       await lockDocumentNumbers(tx, 'request', access.accountId);
@@ -197,14 +236,15 @@ export class StockRequestsService {
           supplyBusinessId: supply.businessId,
           supplyBranchId: supply.branchId,
           supplyWarehouseId: supply.id,
-          neededDate: dto.neededDate ? neededDay(dto.neededDate, branch.tz) : null,
+          neededDate: order.neededDate ? new Date(`${order.neededDate}T00:00:00.000Z`) : null,
+          ruleWarnings: warningsJson(order.violations),
           note: dto.note?.trim() || null,
           requestedById: access.userId,
           requestedByName: name,
         },
       });
       await tx.stockProductRequestLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, requestId: r.id })) });
-      await audit(tx, access, { action: 'stock.request_created', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo, from: `${branch.name} / ${warehouse.name}`, supply: supply.name, lineCount: lines.length } });
+      await audit(tx, access, { action: 'stock.request_created', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo, from: `${branch.name} / ${warehouse.name}`, supply: supply.name, lineCount: lines.length, ...(order.violations.length ? { ruleWarnings: order.violations.map((v) => v.code) } : {}) } });
       return this.detailIn(tx, access, r.id);
     });
   }
@@ -217,18 +257,21 @@ export class StockRequestsService {
     return r;
   }
 
-  update(access: Access, id: string, dto: RequestBodyDto) {
+  async update(access: Access, id: string, dto: RequestBodyDto) {
     requireAny(access, REQUESTERS);
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const r = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, r.branchId, REQUESTERS, { active: true });
       if (r.status !== 'PENDING') throw new ConflictException('Yalnız onay bekleyen talep düzeltilir.');
       const lines = await this.validLines(tx, r.supplyBusinessId, dto);
+      const order = await orderCheck(tx, { ...r, tz: branch.tz }, dto.neededDate !== undefined ? neededDay(dto.neededDate, branch.tz) : r.neededDate, lines);
+      refuseOrder(lang, order.violations, dto.confirmRules, seesOrderCost(access, r));
       await tx.stockProductRequestLine.deleteMany({ where: { requestId: id } });
       await tx.stockProductRequestLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, requestId: id })) });
       await tx.stockProductRequest.update({
         where: { id },
-        data: { note: dto.note !== undefined ? dto.note.trim() || null : r.note, neededDate: dto.neededDate !== undefined ? neededDay(dto.neededDate, branch.tz) : r.neededDate },
+        data: { note: dto.note !== undefined ? dto.note.trim() || null : r.note, neededDate: order.neededDate ? new Date(`${order.neededDate}T00:00:00.000Z`) : null, ruleWarnings: warningsJson(order.violations) },
       });
       await audit(tx, access, { action: 'stock.request_updated', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, lineCount: lines.length } });
       return this.detailIn(tx, access, id);
@@ -328,7 +371,7 @@ export class StockRequestsService {
       const [into, ...rest] = rows;
       if (rows.some((r) => r.status !== 'PENDING')) throw new ConflictException('Yalnız onay bekleyen talepler birleştirilir.');
       if (rows.some((r) => r.warehouseId !== into.warehouseId || r.supplyWarehouseId !== into.supplyWarehouseId)) throw new BadRequestException('Birleştirilecek talepler aynı depodan aynı tedarik deposuna açılmış olmalı.');
-      const b = await tx.branch.findUniqueOrThrow({ where: { id: into.branchId }, select: { id: true, businessId: true } });
+      const b = await tx.branch.findUniqueOrThrow({ where: { id: into.branchId }, select: { id: true, businessId: true, timezone: true, business: { select: { timezone: true } } } });
       const sb = await tx.branch.findUniqueOrThrow({ where: { id: into.supplyBranchId }, select: { id: true, businessId: true } });
       if (!REQUESTERS.some((p) => access.coversBranch(p, b)) && !SUPPLIERS.some((p) => access.coversBranch(p, sb))) throw new ForbiddenException('Bu talepler yetki alanınızda değil.');
       const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
@@ -340,8 +383,10 @@ export class StockRequestsService {
       const name = await actorName(tx, access);
       // En erken istenen gün kalır: öteki talebin acelesi kaybolmasın.
       const neededDate = rows.map((r) => r.neededDate).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+      // Uyarılar yeni toplamla, son açılan talebin anına göre: birleştirme günü geç sayılmaz.
+      const order = await orderCheck(tx, { ...into, tz: b.timezone ?? b.business.timezone }, neededDate, merged, new Date(Math.max(...rows.map((r) => r.createdAt.getTime()))));
       const notes = rows.map((r) => r.note).filter(Boolean).join(' · ');
-      await tx.stockProductRequest.update({ where: { id: into.id }, data: { note: notes.slice(0, 500) || null, neededDate } });
+      await tx.stockProductRequest.update({ where: { id: into.id }, data: { note: notes.slice(0, 500) || null, neededDate, ruleWarnings: warningsJson(order.violations) } });
       await tx.stockProductRequest.updateMany({
         where: { id: { in: rest.map((r) => r.id) } },
         data: { status: 'CANCELLED', mergedIntoId: into.id, decidedAt: new Date(), decidedByName: name, decisionNote: `${into.documentNo} numaralı talepte birleştirildi.` },
@@ -527,6 +572,8 @@ export class StockRequestsService {
         return { id: x.id, transferId: x.transferId, documentNo: t?.documentNo ?? '', status: t?.status ?? null, createdAt: x.createdAt, createdByName: x.createdByName, lineCount: shipmentLines(x.lines).length };
       }),
       lineCount: lines.length,
+      /** Kaydedilirken uyarılan kural sayısı; cümleleri ayrıntıdadır. */
+      ruleWarningCount: warningsOf(r).length,
       role: isSupplier ? (isRequester ? 'BOTH' : 'SUPPLIER') : 'REQUESTER',
       can: {
         edit: r.status === 'PENDING' && isRequester,
@@ -558,6 +605,8 @@ export class StockRequestsService {
         total: { count: items.length, pending: count('PENDING'), approved: count('APPROVED'), partial: count('PARTIAL'), shipped: count('SHIPPED') },
         canCreate: REQUESTERS.some((p) => access.has(p)),
         canSupply: SUPPLIERS.some((p) => access.has(p)),
+        /** Sipariş kuralı yazabilir; anahtarın varlığı sunucunun kuralları bildiğini gösterir. */
+        canManageRules: access.has('STOCK_MANAGE'),
       };
     });
   }
@@ -575,6 +624,7 @@ export class StockRequestsService {
     const r = await this.load(tx, id);
     const seen = new Set((await visibleBranches(tx, access, READERS, { includeArchived: true })).map((b) => b.id));
     if (!seen.has(r.branchId) && !seen.has(r.supplyBranchId)) throw new ForbiddenException('Bu talep yetki alanınızda değil.');
+    const lang = currentLanguage();
     const ctx = await this.context(tx, [r]);
     const lines = ctx.lines;
     const products = lines.length ? await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, name: true, code: true, unitId: true } }) : [];
@@ -615,6 +665,7 @@ export class StockRequestsService {
     };
     return {
       ...view,
+      ruleWarnings: warningsOf(r).map((v) => violationView(lang, v, seesOrderCost(access, r))),
       merged,
       /** Onayda düşürülüp sonraki sevkiyata bırakılan miktarın taslağı. */
       nextShipment: await nextShipmentOf(tx, { carriedFromRequestId: id }),
@@ -642,8 +693,9 @@ export class StockRequestsService {
     };
   }
 
-  detail(access: Access, id: string) {
+  async detail(access: Access, id: string) {
     requireAny(access, READERS);
+    await requestLanguage();
     return this.db.run(access, (tx) => this.detailIn(tx, access, id));
   }
 

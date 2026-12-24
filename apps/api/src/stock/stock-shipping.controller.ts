@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { CurrentAccess } from '../common/decorators';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { ExportFile } from './stock-products.service';
+import { StockRequestRulesService } from './stock-request-rules.service';
 import { StockRequestsService } from './stock-requests.service';
 import {
   ApproveRequestDto,
@@ -17,6 +18,7 @@ import {
   RequestIdsDto,
   RequestNoteDto,
   RequestQueryDto,
+  RequestRuleDto,
   RequestSourcesQueryDto,
   ShipRequestsDto,
   TransferPhotoQueryDto,
@@ -41,6 +43,7 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 export class StockShippingController {
   constructor(
     private readonly requests: StockRequestsService,
+    private readonly rules: StockRequestRulesService,
     private readonly shipping: StockShippingService,
     private readonly audit: AuditService,
     private readonly transfers: StockTransfersService,
@@ -140,6 +143,29 @@ export class StockShippingController {
   @Post('product-requests')
   createRequest(@CurrentAccess() access: Access, @Body() dto: CreateRequestDto) {
     return this.requests.create(access, dto);
+  }
+
+  /** Talebi yazmadan sipariş kurallarına göre denetler. */
+  @Post('product-requests/check')
+  @HttpCode(200)
+  checkRequest(@CurrentAccess() access: Access, @Body() dto: CreateRequestDto) {
+    return this.requests.check(access, dto);
+  }
+
+  @Get('product-requests/rules')
+  requestRules(@CurrentAccess() access: Access) {
+    return this.rules.list(access);
+  }
+
+  @Put('product-requests/rules')
+  saveRequestRule(@CurrentAccess() access: Access, @Body() dto: RequestRuleDto) {
+    return this.rules.save(access, dto);
+  }
+
+  @Delete('product-requests/rules/:id')
+  @HttpCode(204)
+  async removeRequestRule(@CurrentAccess() access: Access, @Id() id: string) {
+    await this.rules.remove(access, id);
   }
 
   @Post('product-requests/merge')

@@ -789,6 +789,14 @@ const sozluk: Record<string, string> = {
   "İstenen gün bugünden en çok bir yıl uzak olabilir.": "Желаемый день может отстоять от сегодняшнего не более чем на год.",
   "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "Количество, оставленное на следующую отгрузку ({belge}), уже отгружено или объединено с другой заявкой; операция невозможна.",
   "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "Склад-источник или склад-получатель в архиве; недостачу нельзя перенести на следующую отгрузку.",
+  "{gun} teslim günü değil. İlk uygun teslim günü: {sonraki}.": "{gun} не является днём доставки. Ближайший возможный день доставки: {sonraki}.",
+  "{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.": "Срок заказа ({kesim}) для доставки {gun} истёк. Ближайший возможный день доставки: {sonraki}.",
+  "Talebin tutarı {tutar} TL; en düşük tutar {enaz} TL.": "Сумма заявки {tutar} TL; минимальная сумма {enaz} TL.",
+  "Talebin tutarı en düşük tutarın ({enaz} TL) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.": "Сумма заявки может быть ниже минимальной ({enaz} TL): себестоимость {sayi} товаров неизвестна.",
+  "Talebin tutarı en düşük tutarın ({enaz} TL) altında.": "Сумма заявки ниже минимальной ({enaz} TL).",
+  "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun}: {miktar} {birim} не кратно коробке (коробка {koli} {kolibirim}). Ближайшее подходящее количество: {oneri} {birim}.",
+  "Talep sipariş kurallarına uymuyor.": "Заявка не соответствует правилам заказа.",
+  "Sipariş kuralı bulunamadı.": "Правило заказа не найдено.",
 };
 
 export default sozluk;

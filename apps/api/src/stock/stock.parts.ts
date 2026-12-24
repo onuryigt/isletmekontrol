@@ -16,6 +16,7 @@ import { StockSalesService } from './stock-sales.service';
 import { StockSetupService } from './stock-setup.service';
 import { StockTransfersService } from './stock-transfers.service';
 import { StockWastesService } from './stock-wastes.service';
+import { StockRequestRulesService } from './stock-request-rules.service';
 import { StockRequestsService } from './stock-requests.service';
 import { StockShippingController } from './stock-shipping.controller';
 import { StockShippingService } from './stock-shipping.service';
@@ -58,6 +59,7 @@ export const STOCK_PROVIDERS = [
   StockDifferenceInvoiceService,
   LotExpiryScheduler,
   StockRequestsService,
+  StockRequestRulesService,
   StockBranchLevelsService,
   StockTimelineService,
   StockRecallDocsStorage,
