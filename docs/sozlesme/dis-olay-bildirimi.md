@@ -148,4 +148,4 @@ Hatalar: `409 KEY_NOT_ACTIVE` (iptal ya da süresi dolmuş), `409 KEY_ALREADY_RO
 
 ## 6. İşletim
 
-Kuyruğa `WEBHOOK_DISPATCH_TICK_MS` aralığında bakılır (kurulumda verilmezse 5000; 0 kapalı). İmza anahtarları `POS_SECRET_KEY` ile şifrelenir (AES-256-GCM); o anahtar değişirse imza anahtarları yenilenmelidir.
+Kuyruğa kurulumda 5 saniyede bir bakılır; geliştirme kipinde kendiliğinden gönderilmez. İmza anahtarları `POS_SECRET_KEY` ile şifrelenir (AES-256-GCM); o anahtar değişirse imza anahtarları yenilenmelidir.
