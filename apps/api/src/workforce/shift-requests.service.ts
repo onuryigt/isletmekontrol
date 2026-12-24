@@ -376,6 +376,7 @@ export class ShiftRequestsService {
           exclude: access.membershipId,
         });
       }
+      this.notifications.signal('SHIFTS', [access.membershipId]);
       return requestView(r);
     });
   }
@@ -476,6 +477,8 @@ export class ShiftRequestsService {
           exclude: access.membershipId,
         });
       }
+      // Kabulde isteyene bildirim gitmez; talebin durumu iki tarafın ekranında da değişti.
+      this.notifications.signal('SHIFTS', [updated.requesterId, access.membershipId]);
       return requestView(updated);
     });
   }
@@ -647,6 +650,8 @@ export class ShiftRequestsService {
             recipients: await this.managersOf(tx, access.accountId, partial, 'awaiting'),
             exclude: access.membershipId,
           });
+          // Onaylayan şubenin öteki yöneticileri ve talebin tarafları da ara durumu görür.
+          this.notifications.signal('SHIFTS', [partial.requesterId, partial.targetMembershipId, ...(await this.managersOf(tx, access.accountId, partial))]);
           await audit(tx, access, {
             action: 'shift_request.approved_partly',
             entityType: 'ShiftChangeRequest',

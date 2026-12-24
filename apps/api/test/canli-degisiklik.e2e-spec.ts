@@ -135,6 +135,29 @@ describe('canlı değişiklik işaretleri', () => {
     noBell('mehmet');
   });
 
+  it('vardiya: karşı tarafın kabulü isteyeni, taslaktan ya da hafta kopyasından çıkan açık vardiya şubeyi tazeler', async () => {
+    const done = (r: request.Response) => { if (r.status >= 300) throw new Error(JSON.stringify(r.body)); };
+    const shift = (await api(A).post('/shifts').send({ branchId: A.branchId, membershipId: people.ayse.membershipId, ...slot(6, 6), allowWarnings: true }).expect(201)).body.id;
+    const offer = await expectChanged('SHIFTS', ['mehmet'], () => api(people.ayse).post('/shift-requests').send({ type: 'HANDOVER', shiftId: shift, targetMembershipId: people.mehmet.membershipId }).expect(201), ['mgr', 'uzak', 'komsu']);
+    await expectChanged('SHIFTS', ['ayse', 'mgr'], () => api(people.mehmet).post(`/shift-requests/${offer.body.id}/respond`).send({ accept: true }).expect(done));
+    noBell('ayse');
+
+    // Kişisiz taslak onaylanınca bildirimsiz açık vardiya olur.
+    await api(people.mgr).post('/shift-drafts').send({ branchId: A.branchId, membershipId: null, ...slot(8, 6) }).expect(201);
+    const approved = await expectChanged('SHIFTS', ['ayse', 'mehmet'], () => api(people.mgr).post('/shift-drafts/approve').send({ branchId: A.branchId, from: slot(8, 0).startsAt, to: slot(8, 12).endsAt }).expect(done));
+    expect(approved.body.openShifts).toBe(1);
+    noBell('ayse', 'mehmet');
+
+    // Haftayı yeniden kurmak başvurusuz açık vardiyayı bildirimsiz kaldırır.
+    const monday = (weeks: number) => day(((8 - new Date().getUTCDay()) % 7 || 7) + weeks * 7);
+    const at = (d: string, hour: number) => ({ startsAt: `${d}T${String(hour).padStart(2, '0')}:00:00.000Z`, endsAt: `${d}T${String(hour + 5).padStart(2, '0')}:00:00.000Z` });
+    await api(A).post('/shifts').send({ branchId: A.branchId, membershipId: people.ayse.membershipId, ...at(monday(3), 7), allowWarnings: true }).expect(201);
+    await api(people.mgr).post('/open-shifts').send({ branchId: A.branchId, ...at(monday(4), 8) }).expect(201);
+    const copied = await expectChanged('SHIFTS', ['mehmet'], () => api(people.mgr).post('/shift-templates/copy-week/apply').send({ branchId: A.branchId, fromWeek: monday(3), weekStart: monday(4), mode: 'REPLACE' }).expect(done));
+    expect(JSON.stringify(copied.body)).toContain('"cancelledOpen":1');
+    noBell('mehmet');
+  });
+
   it('uzun iş: rapor dosyası hazır olunca ya da kapanınca yalnız isteyene gider', async () => {
     const quiet: (keyof typeof live)[] = ['ayse', 'mehmet', 'mgr', 'uzak', 'komsu'];
     const files = app.get(ReportFilesService);

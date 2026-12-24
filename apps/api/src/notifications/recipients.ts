@@ -59,3 +59,16 @@ export async function membersCoveringBranch(tx: Tx, accountId: string, permissio
   const all = await memberAccesses(tx, accountId);
   return all.filter((a) => a.coversBranch(permission, branch)).map((a) => a.membershipId);
 }
+
+/** Bu şubede çalışıp vardiya görebilen herkes (açık vardiyayı görenler). */
+export async function openShiftAudience(tx: Tx, accountId: string, branchId: string): Promise<string[]> {
+  const branches = await activeBranches(tx);
+  const units = await tx.membershipUnit.findMany({ select: { membershipId: true, businessId: true, branchId: true } });
+  const byMember = new Map<string, { businessId: string | null; branchId: string | null }[]>();
+  for (const u of units) byMember.set(u.membershipId, [...(byMember.get(u.membershipId) ?? []), u]);
+  const accesses = await memberAccesses(tx, accountId);
+  return accesses
+    .filter((a) => a.scopeOf('SHIFT_VIEW'))
+    .filter((a) => expandUnits(byMember.get(a.membershipId) ?? [], branches).branches.some((b) => b.id === branchId))
+    .map((a) => a.membershipId);
+}

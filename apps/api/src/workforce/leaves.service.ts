@@ -149,6 +149,7 @@ export class LeavesService {
         recipients: approvers,
         exclude: access.membershipId,
       });
+      this.notifications.signal('LEAVES', [access.membershipId]);
       return leaveView(leave, config.types);
     });
   }
