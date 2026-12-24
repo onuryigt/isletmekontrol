@@ -9,7 +9,7 @@ import { dayIn, parseDay } from '../workforce/dates';
 import { activeBranches, expandUnits } from '../workforce/workplace';
 import { toKurus } from './bonus';
 import { distribute, HOURS_SOURCE_LABEL, HoursSource, METHOD_LABEL, ShareInput, ShareMethod, workedMinutes } from './bonus-share';
-import { BonusShareLinesDto, CreateBonusShareDto, PlanPoolQueryDto, TipPoolQueryDto, UpdateBonusShareDto } from './bonus-share.dto';
+import { BonusShareLinesDto, CreateBonusShareDto, MAX_POOL, PlanPoolQueryDto, TipPoolQueryDto, UpdateBonusShareDto } from './bonus-share.dto';
 import { BonusService } from './bonus.service';
 import { claimTips, collectTips, takenDays, tipConflict, Tips, tipsEnded, TipScope } from './tip-pool';
 import { t } from '../i18n/dictionary';
@@ -255,6 +255,7 @@ export class BonusShareService {
   private async tips(tx: Tx, scope: TipScope, known?: number | null) {
     const tips = await collectTips(tx, scope);
     if (!tips.total) throw new BadRequestException({ statusCode: 400, code: 'TIP_POOL_EMPTY', message: 'Seçilen şube ve günlerde tahsil edilmiş bahşiş yok.' });
+    if (tips.total > MAX_POOL) throw new BadRequestException({ statusCode: 400, code: 'TIP_POOL_TOO_LARGE', message: 'Bu bahşiş tek havuza sığmıyor; dönemi kısaltın ya da şube şube paylaşın.' });
     if (known !== undefined && known !== null && known !== tips.total) throw this.tipsChanged(tips);
     return tips;
   }
@@ -476,7 +477,7 @@ export class BonusShareService {
             createdById: access.membershipId,
             createdByName: me,
           },
-          update: { amount, entryDate, description, deletedAt: null, deletedById: null, deletedByName: null, updatedById: access.membershipId, updatedByName: me },
+          update: { amount, entryDate, periodStart: s.periodStart, periodEnd: s.periodEnd, description, deletedAt: null, deletedById: null, deletedByName: null, updatedById: access.membershipId, updatedByName: me },
         });
       }
       await tx.bonusShare.update({ where: { id }, data: { status: 'FINAL', finalizedAt: now, finalizedById: access.membershipId, finalizedByName: me } });

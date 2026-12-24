@@ -6,6 +6,7 @@ const dict: Record<string, string> = {
   "Dönemin son günü henüz bitmedi; bahşiş havuzu gün kapanınca aktarılır.": "لم ينتهِ آخر يوم في الفترة بعد؛ يُرحَّل صندوق الإكراميات بعد إغلاق اليوم.",
   "Bu günlerin bahşişi değişti: havuz {havuz}, tahsil edilen {tahsil}. Yeniden hesaplayın.": "تغيّرت إكراميات هذه الأيام: الصندوق {havuz}، المحصَّل {tahsil}. أعد الحساب.",
   "Bu günlerin bahşişi aktarımdan sonra değişti: havuz {havuz}, tahsil edilen {tahsil}. Aktarımı geri alıp yeniden hesaplayın.": "تغيّرت إكراميات هذه الأيام بعد الترحيل: الصندوق {havuz}، المحصَّل {tahsil}. ألغِ الترحيل وأعد الحساب.",
+  "Bu bahşiş tek havuza sığmıyor; dönemi kısaltın ya da şube şube paylaşın.": "هذه الإكراميات لا يتسع لها صندوق واحد؛ قصّر الفترة أو وزّعها لكل فرع على حدة.",
 };
 
 export default dict;

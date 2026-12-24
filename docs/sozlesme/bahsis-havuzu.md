@@ -55,5 +55,8 @@ Paylaşımın ayrıntısında `tipPool` ve `tips` gelir (elle yazılan havuzda `
 | `TIP_POOL_CHANGED` | 409 | Gönderilen ya da kayıtlı tutar tahsilata eşit değil; güncel tutar `amount`. Aktarımda önce yeniden hesaplanır |
 | `TIP_PERIOD_OPEN` | 409 | Son gün bitmedi, aktarılamaz |
 | `TIP_POOL_EMPTY` | 400 | Dönemde tahsil edilmiş bahşiş yok |
+| `TIP_POOL_TOO_LARGE` | 400 | Bahşiş tek paylaşımın sınırını (21.474.836,47) aşıyor; dönem kısaltılır ya da şube seçilir. Öneri ucu tutarı yine verir |
+
+Aynı anda iki kayıt birbirini beklerse `503` (`BUSY`) dönebilir; hiçbir şey yazılmamıştır, istek yeniden gönderilir.
 
 Dış kasa programından gelen satışların bahşişi havuza girmez; yalnız bu sistemin satış ekranında alınan bahşiş sayılır.
