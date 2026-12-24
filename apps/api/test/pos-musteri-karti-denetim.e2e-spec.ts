@@ -141,10 +141,15 @@ describe('Müşteri kartı denetimi', () => {
   it('kart ve geçmiş büyük şubede dizinden okunur', async () => {
     const id = await add('05330000040');
     const [{ ref }] = await query("SELECT 'p:' || phone_hash AS ref FROM pos_customers WHERE id=$1", [id]);
-    await query('ANALYZE pos_tickets, pos_deliveries');
     await query('BEGIN');
     try {
-      await query('SET LOCAL enable_seqscan=off');
+      // Şubenin 5.000 adisyonu ve paketi, 500 müşterisi varmış gibi: az satırda her dizin aynı hızdadır, seçim bir şey göstermez.
+      await query('SET LOCAL session_replication_role = replica');
+      const fill = (table: string, fields: string) => query(`INSERT INTO ${table} SELECT n.* FROM (SELECT to_jsonb(r) AS row FROM ${table} r WHERE branch_id=$1 LIMIT 1) one,
+        generate_series(1, 5000) i, jsonb_populate_record(NULL::${table}, one.row || jsonb_build_object('id', gen_random_uuid(), 'client_op_id', gen_random_uuid(), ${fields})) n`, [a.branchId]);
+      await fill('pos_tickets', "'number', 100000 + i, 'sale_id', NULL, 'customer_ref', 'p:dolgu' || i % 500");
+      await fill('pos_deliveries', "'ticket_id', gen_random_uuid(), 'customer_id', md5((i % 500)::text)::uuid");
+      await query('ANALYZE pos_tickets, pos_deliveries');
       const plan = JSON.stringify(await query('EXPLAIN SELECT id FROM pos_tickets WHERE branch_id=$1 AND customer_ref = ANY($2)', [a.branchId, [ref]]))
         + JSON.stringify(await query('EXPLAIN SELECT ticket_id FROM pos_deliveries WHERE branch_id=$1 AND customer_id=$2', [a.branchId, id]));
       expect(plan).toContain('pos_tickets_branch_id_customer_ref_idx');
