@@ -31,6 +31,7 @@ import type { XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
 import { deliveryPlatform, discountKey, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
+import { campaignRows } from './campaign-report';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport, REPORT_FORMATS, type ReportFormat } from './dto';
 import { columnKeys, pickColumns } from './report-columns';
 import { renderReport } from './report-export';
@@ -129,6 +130,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'open-checks', title: 'Açık adisyonlar', group: GROUPS.records, description: 'Henüz kapanmamış adisyonlar: masa, kişi, garson, tutar ve ne kadar süredir açık olduğu.', filters: ['range'], paged: true },
   { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q', 'cost', 'costMethod', 'costScope'] },
   { slug: 'channels', title: 'Kanal payları', group: GROUPS.records, description: 'Salon, gel-al, self servis ve paket servisin cirodaki payı; paket siparişlerde pazaryeri ile komisyonsuz kanal ayrımı, tahmini komisyon ve günlük yığılmış kanal grafiği.', filters: ['range'] },
+  { slug: 'campaigns', title: 'Kampanyalar', group: GROUPS.compare, description: 'Kampanyanın kullanıldığı fiş, verdiği indirim ve kapsamındaki ürünlerin aynı uzunluktaki önceki döneme göre adet ve ciro farkı.', filters: ['range'] },
   { slug: 'matrix', title: 'Zaman kırılımı', group: GROUPS.products, description: 'Ürün, kategori, garson, ödeme tipi ya da kanal; saat, haftanın günü, gün, hafta, ay ya da yıl sütunlarında. Yıllık görünüm beş yıla kadar geri gider.', filters: ['range', 'dim', 'bucket', 'measure', 'category', 'group', 'products', 'staffs', 'devices', 'minQty'] },
   { slug: 'category-compare', title: 'Kategori karşılaştırma', group: GROUPS.compare, description: 'İki serbest tarih aralığını kategori ya da ürün bazında yan yana koyar: adet, tutar, fark.', filters: ['range', 'range2', 'groupBy'] },
   { slug: 'day-compare', title: 'Gün karşılaştırma', group: GROUPS.compare, description: 'İki günü aynı saate kadar karşılaştırır: toplam, ödeme tipleri ve kanallar.', filters: ['day', 'day2', 'until'] },
@@ -297,7 +299,7 @@ const COLLECTION_CURRENCY_NOTE = 'Cari tahsilatı gösterilmedi: işletmenin par
 const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 /** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
 const LONG_TIMEOUT_MS = 30_000;
-const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'matrix', 'covers', 'tables', 'tables-none', 'table-history']);
+const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
 /** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */
@@ -522,6 +524,8 @@ export class SalesDepthService {
         return optionGroups({ ...(await this.optionCtx(ctx, ctx.q.usage === 'yes')), usage: ctx.q.usage === 'yes' });
       case 'channels':
         return this.channels(ctx);
+      case 'campaigns':
+        return this.campaigns(ctx);
       default:
         return this.network(slug, ctx);
     }
@@ -579,6 +583,8 @@ export class SalesDepthService {
         branchCount: ctx.scope.branches.length,
         generatedAt: this.now().toISOString(),
         ...res,
+        // Şube adı gömülü cümle ekran sözlüğünde bulunmaz; sunucu çevirir.
+        ...(entry.slug === 'campaigns' ? { rows: res.rows.map((r) => ({ ...r, compare: translateText(lang, String(r.compare)) })) } : {}),
         ...ctx.money,
         ...(ctx.units === NO_UNITS ? {} : { appliedUnits: ctx.units, notes: [...unitNotes(ctx.units, lang), ...(res.notes ?? [])] }),
       };
@@ -1185,6 +1191,35 @@ export class SalesDepthService {
       ],
       chart: { labels: rows.map((r) => String(r.branch)), series: [{ name: 'Net ciro', values: rows.map((r) => num(r.net)) }], kind: 'money' },
       notes: ['Servis ücreti fiş toplamına ve ciroya dahildir. Zayi, hazırlandıktan sonra silinen kalemlerin satış değeridir; ciroya katılmaz.'],
+    };
+  }
+
+  // ---- Kampanyalar ----
+
+  private async campaigns(ctx: Ctx): Promise<ReportResult> {
+    const range = await this.range(ctx);
+    const today = dayIn(this.now(), ctx.scope.branches[0]?.timezone ?? 'Europe/Istanbul');
+    const { rows, totals } = await campaignRows({ tx: ctx.tx, accountId: ctx.accountId, scope: ctx.scope, range, today, currency: ctx.money.currency, filters: this.saleFilters(ctx.q) });
+    const several = new Set(ctx.scope.branches.map((b) => b.businessId)).size > 1;
+    return {
+      range,
+      columns: [
+        c('name', 'Kampanya'), ...(several ? [c('business', 'İşletme')] : []), c('receipts', 'Kampanyalı fiş', 'number'), c('items', 'İndirim alan adet', 'number'), c('discount', 'İndirim', 'money'), c('receiptRevenue', 'Kampanyalı fişlerin cirosu', 'money'),
+        c('quantity', 'Kapsamdaki ürün adedi', 'number'), c('prevQuantity', 'Önceki dönem adedi', 'number'), c('quantityDiff', 'Adet farkı', 'number'), c('quantityChange', 'Adet değişimi', 'percent'),
+        c('revenue', 'Kapsamdaki ürün cirosu', 'money'), c('prevRevenue', 'Önceki dönem cirosu', 'money'), c('revenueDiff', 'Ciro farkı', 'money'), c('revenueChange', 'Ciro değişimi', 'percent'), c('compare', 'Karşılaştırma'),
+      ],
+      rows,
+      totals: { ...totals },
+      cards: [
+        { key: 'campaigns', label: 'Kampanya', value: rows.length, kind: 'number' },
+        { key: 'receipts', label: 'Kampanyalı fiş', value: totals.receipts, kind: 'number' },
+        { key: 'discount', label: 'İndirim', value: totals.discount, kind: 'money' },
+      ],
+      chart: { labels: rows.slice(0, 10).map((r) => r.name), series: [{ name: 'İndirim', values: rows.slice(0, 10).map((r) => r.discount) }], kind: 'money' },
+      notes: [
+        'Fark, kampanyanın kapsamındaki ürünlerin bütün satışlarıdır; indirim almayan satışlar da girer, iadeler düşülür. Artışın tamamı kampanyadan gelmiş sayılmaz.',
+        'Bir fişte birden çok kampanya olabilir ve kapsamlar çakışabilir: toplam satırında fiş bir kez sayılır, ürün adedi ve cirosu toplanmaz.',
+      ],
     };
   }
 

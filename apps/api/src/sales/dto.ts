@@ -389,6 +389,8 @@ export const DEPTH_REPORTS = [
   'option-groups',
   // t-rapor2: kanal payları (salon, gel-al, self servis, paket; pazaryeri ve komisyonsuz).
   'channels',
+  // Kampanyaların aynı uzunluktaki önceki dönemle kıyası (campaign-report.ts).
+  'campaigns',
 ] as const;
 /**
  * rapor3: personel ve şube ağı raporları (network-reports.ts). Ayrı listede
