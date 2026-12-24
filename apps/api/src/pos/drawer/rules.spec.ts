@@ -82,8 +82,12 @@ describe('Kasa ve gün sonu', () => {
       { kind: 'CASH', expected: 500, counted: 450, diff: -50 }, { kind: 'CARD', expected: 950, counted: 960, diff: 10 },
       { kind: 'MOBILE', expected: 0, counted: 0, diff: 0 }, { kind: 'MEAL_CARD', expected: 700, counted: null, diff: null }] });
     // Kör sayım: beklenen, fark ve sayılmayan türün adı çıkmaz.
-    expect(countLines({ expected: 500, diff: -50, courierOutside: 0, ...result }, false)).toEqual({ counts: [{ kind: 'CASH', counted: 450 }, { kind: 'CARD', counted: 960 }, { kind: 'MOBILE', counted: 0 }] });
-    expect(countLines({ expected: 500, diff: -50, courierOutside: 0 }, true)).toEqual({});
+    expect(countLines({ expected: 500, diff: -50, courierOutside: 0, ...result }, false, true)).toEqual({ counts: [{ kind: 'CASH', counted: 450 }, { kind: 'CARD', counted: 960 }, { kind: 'MOBILE', counted: 0 }] });
+    // Başkasının sayımında tür tutarı hiç çıkmaz.
+    expect(countLines({ expected: 500, diff: -50, courierOutside: 0, ...result }, false, false)).toEqual({});
+    expect(countLines({ expected: 500, diff: -50, courierOutside: 0 }, true, true)).toEqual({});
+    // Fark sınır hatası vermez; hata beklenen toplamı ele verirdi.
+    expect(kindCounts({ expected: 500, counted: 2_000_000_000 }, [{ kind: 'CARD', amount: 2_000_000_000 }], rows).totalDiff).toBe(3_999_998_550);
   });
   it('ara sayım türleri tekildir ve nakdi yinelemez; alan gönderilmeyebilir', () => {
     const id = '7f6cbf2e-7b1a-4f0e-9b43-1f1f1f1f1f1f';

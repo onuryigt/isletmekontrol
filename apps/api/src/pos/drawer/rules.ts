@@ -81,17 +81,18 @@ export const kindTotal = (kind: string, { payments, refunds, collections }: Kind
 export interface KindCount { kind: CountKind; expected: number; counted: number | null; diff: number | null }
 /**
  * Ara sayımın tür satırları. Nakit her zaman ilk satırdır. Beklenen parası olup sayılmayan tür
- * `counted: null` ile saklanır: eksik sayım farksız sayım gibi görünmez.
+ * `counted: null` ile saklanır: eksik sayım farksız sayım gibi görünmez. Fark sınırlanmaz: sınırı
+ * aşınca dönen hata, beklenen tutarı bilmemesi gereken kasiyere onu deneyerek buldururdu.
  */
 export function kindCounts(cash: { expected: number; counted: number }, counted: { kind: CountKind; amount: number }[], rows: KindMoney): { counts: KindCount[]; totalDiff: number } {
   const counts = COUNT_KINDS.flatMap((kind): KindCount[] => {
-    if (kind === 'CASH') return [{ kind, ...cash, diff: money(cash.counted - cash.expected) }];
+    if (kind === 'CASH') return [{ kind, ...cash, diff: cash.counted - cash.expected }];
     const expected = kindTotal(kind, rows);
     const line = counted.find(c => c.kind === kind);
-    if (line) return [{ kind, expected, counted: line.amount, diff: money(line.amount - expected) }];
+    if (line) return [{ kind, expected, counted: line.amount, diff: line.amount - expected }];
     return expected ? [{ kind, expected, counted: null, diff: null }] : [];
   });
-  return { counts, totalDiff: money(sum(counts, c => c.diff ?? 0)) };
+  return { counts, totalDiff: sum(counts, c => c.diff ?? 0) };
 }
 
 // Nakit bahşiş doğrudan personele gider. Kart ve mobil bahşişi çekmeceden ödenir.

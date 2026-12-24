@@ -370,7 +370,7 @@ export class DrawerService {
         const { expected, diff, courierOutside } = detail;
         const reports = permission(ctx, 'POS_REPORTS_VIEW');
         return { id: row.id, createdAt: row.createdAt, cash: row.amount,
-          ...(reports ? { expected, diff, courierOutside } : { recorded: true }), ...countLines(detail, reports) };
+          ...(reports ? { expected, diff, courierOutside } : { recorded: true }), ...countLines(detail, reports, row.memberId === membershipId) };
       };
       const earlier = await tx.posCashMovement.findFirst({ where: { branchId, kind: 'COUNT', reference: body.clientRequestId } });
       if (earlier) {
@@ -390,7 +390,7 @@ export class DrawerService {
       const { cash: inTill, outside, rows } = await cashInTill(tx, p, session);
       const row = await tx.posCashMovement.create({ data: { ...scope(ctx), id: body.clientRequestId, memberId: membershipId, actor: ctx.staffName, sessionId: session.id,
         kind: 'COUNT', amount: cash, reason: body.note?.trim() || null, reference: body.clientRequestId,
-        detail: json({ expected: inTill, diff: money(cash - inTill), courierOutside: outside, denominations, cashierId: session.cashierId,
+        detail: json({ expected: inTill, diff: cash - inTill, courierOutside: outside, denominations, cashierId: session.cashierId,
           ...(body.counts?.length ? kindCounts({ expected: inTill, counted: cash }, body.counts, rows) : {}) }) } });
       return answer(row);
     }, { timeoutMs: 20000 }));

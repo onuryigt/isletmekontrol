@@ -43,7 +43,7 @@ Yetkisi olmayana (kör sayım) yanıt:
 { "id": "uuid", "createdAt": "...", "cash": 80000, "recorded": true, "counts": [ { "kind": "CASH", "counted": 80000 }, { "kind": "CARD", "counted": 9000 } ] }
 ```
 
-Beklenen tutar, fark ve sayılmayan türün adı hiçbir uçta bu kişiye dönmez.
+Beklenen tutar, fark ve sayılmayan türün adı hiçbir uçta bu kişiye dönmez. Listede başkasının yaptığı sayımın `counts` alanı da gelmez; o satırda yalnız `cash` vardır.
 
 Yalnız nakit sayıldıysa `counts` ve `totalDiff` hiç gelmez.
 

@@ -12,10 +12,11 @@ import { COUNT_KINDS, conflict, reason, type KindCount } from './rules';
 export type CountDetail = { expected: number; diff: number; courierOutside: number; cashierId?: string; counts?: KindCount[]; totalDiff?: number };
 
 /**
- * Tür satırları. Rapor yetkisi olmayana yalnız kendi yazdığı sayılar döner; sayılmayan türün
- * adı da dönmez, çünkü o türde para beklendiğini söyler.
+ * Tür satırları. Rapor yetkisi olmayana yalnız kendi yazdığı sayılar döner (`own`): farkı gören
+ * yetkilinin saydığı tutar beklenen tutara yakındır. Sayılmayan türün adı da dönmez, çünkü o
+ * türde para beklendiğini söyler.
  */
-export const countLines = ({ counts, totalDiff }: CountDetail, reports: boolean) => !counts ? {} : reports ? { counts, totalDiff }
+export const countLines = ({ counts, totalDiff }: CountDetail, reports: boolean, own: boolean) => !counts || !(reports || own) ? {} : reports ? { counts, totalDiff }
   : { counts: counts.flatMap(({ kind, counted }) => counted === null ? [] : [{ kind, counted }]) };
 
 /** Kararın görünümü; not tutar içerebilir, yalnız rapor yetkisi olana verilir. */
@@ -38,7 +39,7 @@ export async function spotCounts(tx: Tx, access: Access, branch: Branch, session
       const detail = r.detail as unknown as CountDetail;
       const decision = decided.get(r.id);
       return { sessionId: r.sessionId, note: r.reason, view: { id: r.id, actor: r.actor, cash: r.amount, createdAt: r.createdAt,
-        ...(reports ? { expected: detail.expected, diff: detail.diff } : {}), ...countLines(detail, reports), ...(decision ? { approval: decisionView(decision, reports) } : {}) } };
+        ...(reports ? { expected: detail.expected, diff: detail.diff } : {}), ...countLines(detail, reports, r.memberId === access.membershipId), ...(decision ? { approval: decisionView(decision, reports) } : {}) } };
     }),
     toDecide: decides ? rows.filter(r => !decided.has(r.id) && !involved(access.membershipId, r, cashiers.get(r.sessionId ?? ''))).map(r => r.id) : [],
   };

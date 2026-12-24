@@ -61,6 +61,23 @@ describe('Ödeme türü başına ara sayım', () => {
     expect((await saved(answer.id)).counts).toEqual(expect.arrayContaining([{ kind: 'MEAL_CARD', expected: 10_000, counted: null, diff: null }]));
   });
 
+  it('çok büyük sayı, beklenen tutarı ele veren bir hataya dönüşmez', async () => {
+    // Farkın sınırı aşılınca hata dönseydi, kasiyer hatanın başladığı tutarı arayıp beklenen toplamı bulurdu.
+    for (const amount of [2_000_000_000, -2_000_000_000]) {
+      const answer = await count(k.W(), { counts: [{ kind: 'CARD', amount }, { kind: 'MOBILE', amount }, { kind: 'MEAL_CARD', amount }] });
+      expect(answer).toMatchObject({ recorded: true });
+      expect((await saved(answer.id)).totalDiff).toBe(3 * amount - 20_000);
+    }
+    const seen = (await state(k.M())).spotCounts.at(-1);
+    expect(seen.totalDiff).toBe(-6_000_020_000);
+  });
+
+  it('kasiyer başkasının saydığı türlerin tutarını görmez', async () => {
+    const his = await count(k.M(), { counts: [{ kind: 'CARD', amount: 10_000 }, { kind: 'MEAL_CARD', amount: 9_999 }] });
+    const row = (await state(k.W())).spotCounts.find((c: { id: string }) => c.id === his.id);
+    expect(row).toEqual({ id: his.id, actor: 'Mine Müdür', cash: 80_000, createdAt: his.createdAt });
+  });
+
   it('yalnız nakit gönderen istek eskisi gibi kaydolur, yanıtına yeni alan girmez', async () => {
     const answer = await count(k.M());
     expect(Object.keys(answer).sort()).toEqual(['cash', 'courierOutside', 'createdAt', 'diff', 'expected', 'id']);
