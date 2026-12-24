@@ -115,7 +115,13 @@ export class BonusShareService {
         select: { membershipId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true } } },
         take: 50_000,
       });
-      for (const r of rows) minutes.set(r.membershipId, (minutes.get(r.membershipId) ?? 0) + workedMinutes(r));
+      const records = new Map<string, typeof rows>();
+      for (const r of rows) {
+        const list = records.get(r.membershipId);
+        if (list) list.push(r);
+        else records.set(r.membershipId, [r]);
+      }
+      for (const [id, list] of records) minutes.set(id, workedMinutes(list));
     }
     const members = await tx.membership.findMany({
       where: { status: 'ACTIVE' },

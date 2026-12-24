@@ -172,5 +172,10 @@ describe('bölümler', () => {
     expect(report.totals.activeMinutes).toBe(181);
     expect(report.rows.map((r: any) => total(r.departments))).toEqual(report.rows.map((r: any) => r.activeMinutes));
     expect(total(report.departments)).toBe(181);
+
+    // Süreye göre dağıtılan havuz aynı saati kullanır.
+    await api(A).put('/modules/BONUS').send({ enabled: true }).expect(200);
+    const share = (await api(A).post('/bonus/shares').send({ businessId: A.businessId, branchId: A.branchId, name: 'Saat', periodStart: day, periodEnd: day, method: 'HOURS', poolAmount: 1000 }).expect(201)).body;
+    expect(share.lines.find((l: any) => l.membershipId === ali.membershipId).minutes).toBe(181);
   });
 });
