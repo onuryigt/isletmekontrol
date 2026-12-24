@@ -7,6 +7,7 @@ import { BadRequestException, ForbiddenException, HttpException, Injectable, Not
 import type { PosPrinter, PosPrintJob } from '@prisma/client';
 
 import { PrismaService, type Tx } from '../../db/prisma.service';
+import { i18nOf } from '../catalog-extras';
 import type { StaffCtx } from '../pos-auth.service';
 import { channelOf } from '../kitchen/board';
 import { isReprint } from './print-queue-machine';
@@ -15,7 +16,7 @@ import { targetsFor, DEFAULT_PRINT_SETTINGS } from './print-settings';
 import { jobView, PosPrintQueueService, type JobView } from './print-queue.service';
 import { messageDocument, PRINTER_MESSAGE_MAX, testDocument } from './print-queue-docs';
 import type { PrintRequestDto } from './print-terminal.dto';
-import type { PrintDocument } from './print-types';
+import type { PrintDocument, ReceiptBlock } from './print-types';
 import { activeTemplate, parseWifi, PosReceiptsService } from './receipts.service';
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { destinationsFor, type RouteContext } from '../kitchen/kitchen-routing';
@@ -65,7 +66,7 @@ export class PosPrintTerminalService {
         tx.posPrinter.findMany({ where: { branchId: ctx.branchId, archivedAt: null, deviceType: { not: 'LABEL' } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
         tx.posStationRoute.findMany({ where: { businessId: ctx.businessId } }),
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId }, select: { id: true, parentId: true } }),
-        tx.posMenuItem.findMany({ where: { businessId: ctx.businessId }, select: { id: true, menuCategoryId: true, printAsSingleLine: true } }),
+        tx.posMenuItem.findMany({ where: { businessId: ctx.businessId }, select: { id: true, menuCategoryId: true, printAsSingleLine: true, saleUnit: true, nameI18n: true } }),
         tx.business.findFirst({ where: { id: ctx.businessId, accountId: ctx.accountId }, select: { name: true, legalName: true, address: true, district: true, city: true, phone: true, taxOffice: true, taxNumber: true } }),
         tx.posBranchInfo.findUnique({ where: { branchId: ctx.branchId }, select: { wifi: true, receiptFooter: true, qrUrl: true } }),
         tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { paymentDrawerEnabled: true } }),
@@ -93,8 +94,22 @@ export class PosPrintTerminalService {
         const tpl = await activeTemplate(tx, scope, kind, stationId);
         return tpl ? safeBlocks(kind, tpl.blocks) : defaultBlocks(kind);
       };
-      const kitchen: Record<string, unknown> = {};
+      const kitchen: Record<string, ReceiptBlock[]> = {};
       for (const s of stations) kitchen[s.id] = await blocks('KITCHEN', s.id);
+      const billBlocks = await blocks('BILL');
+      const general = await blocks('KITCHEN');
+      const slips = [general, ...Object.values(kitchen)];
+      const on = (b: ReceiptBlock[], key: string) => b.find((x) => x.type === 'ITEMS' && x.enabled)?.options[key];
+      const languages = new Set(slips.map((b) => on(b, 'secondLanguage')).filter((l): l is string => typeof l === 'string' && !!l));
+      const itemNames: Record<string, Record<string, string>> = {};
+      if (languages.size) {
+        for (const i of items) {
+          const names = Object.entries(i18nOf(i.nameI18n)).filter(([l]) => languages.has(l));
+          if (names.length) itemNames[i.id] = Object.fromEntries(names);
+        }
+      }
+      const merges = [billBlocks, ...slips].some((b) => on(b, 'mergeSame') === true);
+      const tipRates = await this.receipts.tipRates(tx, scope, billBlocks);
       const place = [business?.district, business?.city].filter(Boolean).join('/');
       // Kasa yalnız kendi basabileceği yazıcıları görür (ağ ve USB; başka kasaya bağlı olanlar hariç).
       const local = printers.filter((p) => p.kind === 'PRINTER' && (p.connection === 'NETWORK' || p.connection === 'USB') && (!p.bridgeTerminalId || p.bridgeTerminalId === ctx.terminalId));
@@ -126,7 +141,11 @@ export class PosPrintTerminalService {
         methods: methods.map((m) => ({ id: m.id, name: m.name, openDrawer: m.openDrawer, printReceipt: !m.receiptConfigured || m.printReceipt })),
         destinations,
         fallback,
-        blocks: { kitchen: await blocks('KITCHEN'), kitchenByStation: kitchen, bill: await blocks('BILL') },
+        blocks: { kitchen: general, kitchenByStation: kitchen, bill: billBlocks },
+        // Yalnız açık olan fiş seçeneklerinin verisi; hepsi kapalıysa paket eskisiyle aynıdır.
+        ...(languages.size ? { itemNames } : {}),
+        ...(merges ? { weighedItemIds: items.filter((i) => i.saleUnit === 'KG').map((i) => i.id) } : {}),
+        ...(tipRates ? { tipRates } : {}),
       };
     });
   }

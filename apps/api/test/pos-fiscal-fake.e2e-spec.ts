@@ -43,6 +43,19 @@ describe('ÖKC · satış ve tahsilat',()=>{
     await f.pay(part.ticket);
     expect((await f.detail(t.id)).documents.map((x:{amount:number})=>x.amount).sort((a:number,b:number)=>a-b)).toEqual([701,1299]);
   });
+  it('işletme ayarı "Tek mali fiş" kapalıyken her ödeme kendi fişini alır; adisyondaki seçim ayarı ezer',async()=>{
+    const setting=(singleFiscalReceipt:boolean)=>f.api.put('/pos/settings').send({businessId:k.A.businessId,settings:{singleFiscalReceipt}}).expect(200);
+    const amounts=async(id:string)=>(await f.detail(id)).documents.map((x:{amount:number})=>x.amount).sort((a:number,b:number)=>a-b);
+    const twice=async(t:{id:string;version:number})=>{const part=(await f.pay(t,{mode:'AMOUNT',amount:701})).ticket;const first=await amounts(t.id);await f.pay(part);return [first,await amounts(t.id)];};
+    await setting(false);
+    try {
+      expect(await twice(await f.sale())).toEqual([[701],[701,1299]]);
+      const t=await f.sale();
+      await f.act(t.id,'OPTIONS',{single:true});
+      expect(await twice(t)).toEqual([[],[2000]]);
+    } finally {await setting(true);}
+    expect(await twice(await f.sale())).toEqual([[],[2000]]);
+  });
   it('otomatik TSM gönderimi, cihaz meşgulken kilit, geri çekme ve canlı olay',async()=>{
     await f.api.put(f.url+'/tsm').send({code:'TEST'}).expect(200);
     await f.set('BUSY','TSM');await f.cfg({fiscalOnSend:'auto'});

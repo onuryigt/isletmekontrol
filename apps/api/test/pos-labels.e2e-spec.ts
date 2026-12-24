@@ -52,6 +52,42 @@ describe('POS-6 ürün etiketleri', () => {
     expect(again.headers['x-label-size']).toBe('60x40');
   });
 
+  it('serbest en x boy ve yön: sınırlar içinde basılır, hatırlanır; sınır dışı ölçü ve yön reddedilir', async () => {
+    const businessId = w.A.businessId;
+    const items = [{ menuItemId: w.items.Latte, copies: 2 }];
+    const res = await pdf({ businessId, size: '30x58', orientation: 'VERTICAL', items }).expect(200);
+    expect(res.headers['content-disposition']).toContain('etiketler-30x58.pdf');
+    expect(res.headers['x-label-orientation']).toBe('VERTICAL');
+    expect(pages(res.body as Buffer)).toBe(2);
+    expect((res.body as Buffer).toString('latin1')).toMatch(/MediaBox \[0 0 85\.0\d* 164\.4\d*\]/);
+    const s = (await api().get('/pos/print-settings').query({ businessId }).expect(200)).body;
+    expect(s.values).toMatchObject({ labelSize: '30x58', labelOrientation: 'VERTICAL' });
+    expect(s.labelLimits).toEqual({ min: 20, max: 150, orientations: ['HORIZONTAL', 'VERTICAL'] });
+    const again = await pdf({ businessId, items }).expect(200);
+    expect([again.headers['x-label-size'], again.headers['x-label-orientation']]).toEqual(['30x58', 'VERTICAL']);
+    for (const size of ['19x40', '40x151', '30×58', '30x58x2']) {
+      const r = await api().post('/pos/labels/pdf').send({ businessId, size, items }).expect(400);
+      expect(r.body.code).toBe('POS_LABEL_SIZE');
+    }
+    await api().post('/pos/labels/pdf').send({ businessId, size: '30x58', orientation: 'SIDEWAYS', items }).expect(400);
+    // Ayar ucundan da kaydolur; öteki hesabın ayarı değişmez.
+    await api().put('/pos/print-settings').send({ businessId, values: { labelSize: '58x30', labelOrientation: 'HORIZONTAL' } }).expect(200);
+    await api().put('/pos/print-settings').send({ businessId, values: { labelSize: '10x10' } }).expect(400);
+    await w.kit.api(w.B, w.B).put('/pos/print-settings').send({ businessId, values: { labelSize: '60x40' } }).expect(404);
+    const foreign = (await w.kit.api(w.B, w.B).get('/pos/print-settings').query({ businessId: w.B.businessId }).expect(200)).body;
+    expect(foreign.values).toMatchObject({ labelSize: 'A4', labelOrientation: 'HORIZONTAL' });
+    await pdf({ businessId, size: '60x40', items }).expect(200);
+  });
+
+  it('yön bilmeyen eski ekran başka ölçü seçince yazı dönmez; ölçü de verilmezse son yön kalır', async () => {
+    const businessId = w.A.businessId;
+    const items = [{ menuItemId: w.items.Latte }];
+    await pdf({ businessId, size: '30x58', orientation: 'VERTICAL', items }).expect(200);
+    expect((await pdf({ businessId, items }).expect(200)).headers['x-label-orientation']).toBe('VERTICAL');
+    expect((await pdf({ businessId, size: '30x58', items }).expect(200)).headers['x-label-orientation']).toBe('VERTICAL');
+    expect((await pdf({ businessId, size: '60x40', items }).expect(200)).headers['x-label-orientation']).toBe('HORIZONTAL');
+  });
+
   it('"değişenleri bas": fiyatı değişen ürün listede; yeniden basınca düşer; şube fiyatı', async () => {
     await api().patch(`/pos/menu/items/${w.items.Latte}`).send({ price: 11_000 }).expect(200);
     let changed = (await api().get('/pos/labels/changed').query({ businessId: w.A.businessId }).expect(200)).body;

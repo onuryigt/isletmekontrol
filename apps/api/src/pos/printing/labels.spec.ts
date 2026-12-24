@@ -1,5 +1,5 @@
 /** POS-6: etiket düzeni (A4 3×8, 60×40) ve barkod kodlaması. */
-import { A4, barcodeModules, barRuns, CODE128_PATTERNS, encodeCode128, encodeEan13, isEan13, LABEL_60x40, labelSlots, labelsPdf, pageCount } from './labels';
+import { A4, barcodeModules, barRuns, CODE128_PATTERNS, encodeCode128, encodeEan13, isEan13, LABEL_60x40, labelLayout, labelSlots, labelsPdf, pageCount } from './labels';
 
 describe('etiket düzeni', () => {
   it('A4: 3 sütun × 8 satır, soldan sağa; 25. etiket ikinci sayfanın başı', () => {
@@ -66,5 +66,40 @@ describe('barkod', () => {
     expect((a4.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length).toBe(2);
     const small = await labelsPdf([item, { ...item, barcode: 'ABC-1', saleUnit: 'PIECE' }], '60x40');
     expect((small.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length).toBe(2);
+  });
+});
+
+describe('serbest ölçü ve yön', () => {
+  const item = { name: 'Kuru kayısı (Malatya) büyük boy', price: 142_000, saleUnit: 'KG', barcode: '8690000000012', code: null };
+  const box = (pdf: Buffer) => /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(pdf.toString('latin1'))!.slice(1).map(Number);
+  const pages = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length;
+
+  it('sayfa etiketin ölçüsündedir ve etiket başına bir sayfa açılır', async () => {
+    for (const size of ['20x20', '40x20', '58x30', '150x100', '20x150'] as const) {
+      for (const orientation of ['HORIZONTAL', 'VERTICAL'] as const) {
+        const pdf = await labelsPdf([item, { ...item, barcode: null, code: 'KYS' }], size, undefined, orientation);
+        const [w, h] = size.split('x').map((n) => (Number(n) * 72) / 25.4);
+        expect(pages(pdf)).toBe(2);
+        expect(box(pdf)[0]).toBeCloseTo(w, 1);
+        expect(box(pdf)[1]).toBeCloseTo(h, 1);
+      }
+    }
+    expect(pageCount('58x30', 3)).toBe(3);
+    expect(labelSlots('58x30', 2)[1]).toMatchObject({ page: 1, x: 0, y: 0 });
+  });
+
+  it('içerik etiketin dışına taşmaz', () => {
+    for (const [w, h] of [[20, 20], [40, 20], [20, 40], [58, 30], [150, 20], [60, 40]]) {
+      const pt = { w: (w * 72) / 25.4, h: (h * 72) / 25.4 };
+      const l = labelLayout(pt.w, pt.h, { name: true, price: true, unitPrice: true, barcode: true });
+      expect(l.pad * 2 + l.name + l.price + l.unitPrice + l.minBar + l.barText).toBeLessThanOrEqual(pt.h + 0.001);
+    }
+  });
+
+  it('60×40 ve A4 bugünkü ölçülerle çizilir; A4 yönden etkilenmez', async () => {
+    const all = { name: true, price: true, unitPrice: true, barcode: true };
+    expect(labelLayout(LABEL_60x40.width, LABEL_60x40.height, all).scale).toBe(1);
+    const content = (pdf: Buffer) => pdf.toString('latin1').replace(/\/CreationDate \([^)]*\)|\/ID \[[^\]]*\]/g, '');
+    expect(content(await labelsPdf([item], 'A4', all, 'VERTICAL'))).toBe(content(await labelsPdf([item], 'A4', all)));
   });
 });
