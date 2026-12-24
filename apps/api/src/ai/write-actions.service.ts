@@ -21,13 +21,14 @@ import { audit } from '../audit/audit';
 import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { InvoicesService } from '../finance/invoices.service';
-import { coversAnyBranch } from '../finance/ledger-common';
+import { coversAnyBranch, openRange } from '../finance/ledger-common';
 import { LINE_MATCH_PERMS, textKeyOf } from '../finance/line-matches';
 import type { SaveLineMatchDto } from '../finance/line-matches.dto';
 import { LineMatchesService } from '../finance/line-matches.service';
 import { PartiesService } from '../finance/parties.service';
 import { CsvColumn } from '../reports/csv';
 import { PRODUCT_TYPES, type ProductType } from '../stock/stock';
+import { dayStartIn } from '../reports/period';
 import { ensureUnits } from '../stock/stock-common';
 import type { CreateProductDto } from '../stock/stock.dto';
 import { exportFile, ExportFile, StockProductsService } from '../stock/stock-products.service';
@@ -70,6 +71,10 @@ export interface WriteListQuery {
   all?: string;
   status?: string;
   connectionId?: string;
+  from?: string;
+  to?: string;
+  kind?: string;
+  decidedById?: string;
   page?: number;
   pageSize?: number;
 }
@@ -85,6 +90,11 @@ const ENTITY: Record<WriteKind, string> = {
   LINE_MATCH: 'LINE_MATCH',
   STOCK_ITEM: 'STOCK_PRODUCT',
 };
+
+/** Aynı anda yazılanlar sayfalar arasında yer değiştirmesin diye kimlik ikinci anahtardır. */
+const NEWEST = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.AiWriteActionOrderByWithRelationInput[];
+const EXPORT_BATCH = 1000;
+const dayStart = (day: string, plus = 0) => dayStartIn(new Date(Date.parse(`${day}T00:00:00Z`) + plus * 86_400_000), 'Europe/Istanbul');
 
 /** Öneride gösterilen alanlar, sırasıyla. */
 const DETAIL_FIELDS: Record<string, [string, string][]> = {
@@ -491,12 +501,24 @@ export class AiWriteActionsService {
     }));
   }
 
+  /** Liste ve dosya aynı koşulu kullanır. */
   private where(access: Access, q: WriteListQuery): Prisma.AiWriteActionWhereInput {
+    const { from, to } = openRange(q.from, q.to);
     return {
       ...this.scopeWhere(access, q.all === 'true'),
       ...(q.status ? { status: q.status } : {}),
       ...(q.connectionId ? { connectionId: q.connectionId } : {}),
+      ...(q.kind ? { kind: q.kind } : {}),
+      ...(q.decidedById ? { decidedById: q.decidedById } : {}),
+      ...(from || to ? { createdAt: { ...(from ? { gte: dayStart(from) } : {}), ...(to ? { lt: dayStart(to, 1) } : {}) } } : {}),
     };
+  }
+
+  /** Karar veren süzgecinin seçenekleri: kişinin görebildiği kayıtlarda karar vermiş olanlar. */
+  private async deciders(tx: Tx, access: Access, all: boolean) {
+    const rows = await tx.aiWriteAction.groupBy({ by: ['decidedById'], where: { ...this.scopeWhere(access, all), decidedById: { not: null } } });
+    const people = await tx.membership.findMany({ where: { id: { in: rows.map((r) => r.decidedById!) } }, select: { id: true, user: { select: { fullName: true } } } });
+    return people.map((p) => ({ id: p.id, name: p.user.fullName })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   }
 
   async list(access: Access, q: WriteListQuery, lang: Lang = 'tr') {
@@ -505,16 +527,35 @@ export class AiWriteActionsService {
     return this.db.run(access, async (tx) => {
       const where = this.where(access, q);
       const [rows, total, pending] = await Promise.all([
-        tx.aiWriteAction.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+        tx.aiWriteAction.findMany({ where, orderBy: NEWEST, skip: (page - 1) * pageSize, take: pageSize }),
         tx.aiWriteAction.count({ where }),
         tx.aiWriteAction.count({ where: { ...this.scopeWhere(access, q.all === 'true'), status: 'PENDING' } }),
       ]);
-      return { items: await this.view(tx, rows, lang), total, page, pageSize, pending, canManage: access.has('AI_MANAGE') };
+      return {
+        items: await this.view(tx, rows, lang),
+        total,
+        page,
+        pageSize,
+        pending,
+        canManage: access.has('AI_MANAGE'),
+        /** Süzgeç seçenekleri. */
+        kinds: Object.entries(WRITE_KIND_LABEL).map(([key, label]) => ({ key, label: t(lang, label) })),
+        deciders: await this.deciders(tx, access, q.all === 'true'),
+      };
     });
   }
 
   async export(access: Access, q: WriteListQuery & { format?: 'csv' | 'xlsx' }, lang: Lang = 'tr'): Promise<ExportFile> {
-    const items = await this.db.run(access, async (tx) => this.view(tx, await tx.aiWriteAction.findMany({ where: this.where(access, q), orderBy: { createdAt: 'desc' }, take: 5000 }), lang));
+    // Parça parça okunur: dosya listedeki toplamla aynı satırları taşır, uzun kayıt tek işlemi tutmaz.
+    const where = this.where(access, q);
+    const read = (after?: string) =>
+      this.db.run(access, async (tx) => this.view(tx, await tx.aiWriteAction.findMany({ where, orderBy: NEWEST, take: EXPORT_BATCH, ...(after ? { cursor: { id: after }, skip: 1 } : {}) }), lang));
+    const items = await read();
+    for (let n = items.length; n === EXPORT_BATCH; ) {
+      const next = await read(items[items.length - 1].id);
+      items.push(...next);
+      n = next.length;
+    }
     type V = (typeof items)[number];
     const columns: CsvColumn<V>[] = [
       { header: t(lang, 'Tarih'), value: (r) => r.createdAt.toISOString() },

@@ -5,14 +5,15 @@
  */
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { WriteToolNames } from './ai.dto';
+import { DAY, DAY_MSG, WriteToolNames } from './ai.dto';
 import { AiWriteActionsService } from './write-actions.service';
+import { WRITE_KIND_LABEL } from './write-tools';
 import { requestLanguage } from '../i18n/language';
 
 const Id = () => Param('id', new ParseUUIDPipe());
@@ -21,6 +22,12 @@ export class WriteActionQueryDto {
   @IsOptional() @IsIn(['true', 'false']) all?: string;
   @IsOptional() @IsIn(['PENDING', 'APPLIED', 'REJECTED', 'UNDONE', 'FAILED']) status?: string;
   @IsOptional() @IsUUID() connectionId?: string;
+  /** Önerinin tarihi (İstanbul günü), iki uç dahil. */
+  @IsOptional() @Matches(DAY, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(Object.keys(WRITE_KIND_LABEL)) kind?: string;
+  /** Onaylayan ya da reddeden kişinin üyeliği. */
+  @IsOptional() @IsUUID() decidedById?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';

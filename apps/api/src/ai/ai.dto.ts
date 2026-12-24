@@ -23,8 +23,8 @@ import { CONNECTION_CATEGORIES } from './connection-scope';
 import { ConversationTopic, TOPICS } from './topics';
 import { GRANTABLE_WRITE_TOOLS } from './write-tools';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+export const DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
 /** Veritabanının kabul etmediği karakterler (NUL, eşsiz vekil) alana girmesin. */
 const Storable = () => Matches(/^(?:(?![\0\ud800-\udfff])[^])*$/u, { message: 'Metinde geçersiz karakter var.' });
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);

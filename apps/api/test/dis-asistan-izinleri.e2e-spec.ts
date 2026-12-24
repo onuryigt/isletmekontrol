@@ -377,4 +377,68 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect(await names(key)).toEqual(expect.arrayContaining(['satir_eslemesi_oner', 'stok_kalemi_oner']));
     });
   });
+
+  // -------------------------------------------------------------------------
+  describe('yazma kaydı süzgeci', () => {
+    let W: SignedUp & Person;
+    let other: Person;
+    const seed = (n: number, v: { at: string; kind?: string; status?: string; decider?: string | null; membershipId: string; summary: string }) =>
+      db.query(
+        `INSERT INTO ai_write_actions (id, account_id, membership_id, source, tool, kind, status, summary, payload, decided_by_id, decided_at, created_at)
+         SELECT gen_random_uuid(), $1, $2, 'MCP', 'cari_kart_oner', $3, $4, $5 || g, '{}', $6::uuid, CASE WHEN $6 IS NULL THEN NULL ELSE now() END, $7::timestamptz AT TIME ZONE 'UTC'
+           FROM generate_series(1, $8) g`,
+        [W.accountId, v.membershipId, v.kind ?? 'PARTY_CREATE', v.status ?? 'APPLIED', v.summary, v.decider ?? null, v.at, n],
+      );
+    const both = async (q: string, p: { token: string } = W) => {
+      const list = (await api(p, W).get(`/ai/write-actions?pageSize=100&${q}`).expect(200)).body;
+      const csv = (await api(p, W).get(`/ai/write-actions/export?format=csv&${q}`).expect(200)).text;
+      const rows = csv.split(/\r?\n/).slice(1).filter(Boolean);
+      expect(rows).toHaveLength(list.total);
+      if (list.total <= 100) expect(rows.map((r) => /(?:Bir|İki|Üç)-?\d*/.exec(r)?.[0])).toEqual(list.items.map((i: any) => i.summary));
+      return list;
+    };
+
+    beforeAll(async () => {
+      const owner = await signup(app, 'Kayıtlı Kafe');
+      W = { ...owner, membershipId: (await db.query('SELECT id FROM memberships WHERE account_id = $1', [owner.accountId])).rows[0].id };
+      await api(W, W).put('/modules/AI').send({ enabled: true }).expect(200);
+      other = await member('Karar Veren', [...perms(['AI_USE', 'AI_CONNECT', 'AI_MANAGE'], 'ACCOUNT')], W);
+      // 10 Mart gece yarısı İstanbul saatiyle 9 Mart 21.00 UTC'dir.
+      await seed(1, { at: '2027-03-09T20:59:59Z', membershipId: W.membershipId, decider: W.membershipId, summary: 'Bir-' });
+      await seed(2, { at: '2027-03-09T21:00:00Z', membershipId: W.membershipId, decider: other.membershipId, summary: 'İki-' });
+      await seed(1, { at: '2027-03-11T10:00:00Z', kind: 'INVOICE_DRAFT', membershipId: W.membershipId, summary: 'Üç-' });
+    });
+
+    it('tarih, işlem türü ve onaylayan listede ve dosyada aynı sonucu verir', async () => {
+      expect((await both('')).total).toBe(4);
+      expect((await both('from=2027-03-10&to=2027-03-10')).items.map((i: any) => i.summary).sort()).toEqual(['İki-1', 'İki-2']);
+      expect((await both('to=2027-03-09')).total).toBe(1);
+      expect((await both('from=2027-03-11')).total).toBe(1);
+      expect((await both('kind=INVOICE_DRAFT')).items.map((i: any) => i.summary)).toEqual(['Üç-1']);
+      expect((await both(`decidedById=${other.membershipId}`)).total).toBe(2);
+      const list = await both(`kind=PARTY_CREATE&decidedById=${W.membershipId}&from=2027-03-01&to=2027-03-31`);
+      expect(list.total).toBe(1);
+      expect(list.deciders.map((d: any) => d.id).sort()).toEqual([W.membershipId, other.membershipId].sort());
+      expect(list.kinds.find((k: any) => k.key === 'LINE_MATCH')).toBeTruthy();
+      for (const q of ['from=2027-03-12&to=2027-03-10', 'from=dun', 'from=2027-02-31', 'kind=HEPSI', 'decidedById=x']) {
+        await api(W, W).get(`/ai/write-actions?${q}`).expect(400);
+        await api(W, W).get(`/ai/write-actions/export?${q}`).expect(400);
+      }
+    });
+
+    it('sayfalar aynı anda yazılanları yinelemez; dosya beş bin satırda kesilmez', async () => {
+      await seed(5100, { at: '2027-04-01T10:00:00Z', membershipId: W.membershipId, summary: 'Bir-' });
+      const page = async (n: number) => (await api(W, W).get(`/ai/write-actions?pageSize=100&from=2027-04-01&page=${n}`).expect(200)).body.items.map((i: any) => i.id);
+      const ids = [...(await page(1)), ...(await page(2)), ...(await page(3))];
+      expect(new Set(ids).size).toBe(300);
+      expect((await both('from=2027-04-01')).total).toBe(5100);
+    });
+
+    it('başka hesabın ve başkasının kaydı süzgeçle de görünmez', async () => {
+      expect((await api(B, B).get(`/ai/write-actions?decidedById=${W.membershipId}`).expect(200)).body).toMatchObject({ total: 0, deciders: [] });
+      const mine = (await api(other, W).get(`/ai/write-actions?decidedById=${other.membershipId}`).expect(200)).body;
+      expect(mine).toMatchObject({ total: 0, deciders: [] });
+      expect((await api(other, W).get(`/ai/write-actions?all=true&decidedById=${other.membershipId}`).expect(200)).body.total).toBe(2);
+    });
+  });
 });
