@@ -125,6 +125,8 @@ export class PosOptionsService {
       if (await refreshSourceGroups(tx, businessId, groups.filter((g) => !g.archivedAt))) groups = await readGroups();
       const stock = stockOptionIndex(data);
       const showCost = await this.showCost(tx, access, businessId);
+      const pricesOf = new Map<string, { branchId: string; priceDelta: number }[]>();
+      for (const { optionId, ...p } of branchPrices) pricesOf.set(optionId, [...(pricesOf.get(optionId) ?? []), p]);
       return {
         /** Varsa toplu grup düzenleme ve stok seçeneğinde `removeItemIds` açıktır. */
         bulkMax: GROUP_BULK_MAX,
@@ -152,7 +154,7 @@ export class PosOptionsService {
           sourceCategoryId: g.sourceCategoryId,
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
-            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplier: o.multiplierMilli === null ? null : o.multiplierMilli / 1000, branchPrices: branchPrices.filter((p) => p.optionId === o.id).map((p) => ({ branchId: p.branchId, priceDelta: p.priceDelta })), stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
+            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplier: o.multiplierMilli === null ? null : o.multiplierMilli / 1000, branchPrices: pricesOf.get(o.id) ?? [], stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
           }),
           items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name, ...(hasLimits(l) ? { minSelect: l.minSelect, maxSelect: l.maxSelect } : {}) })),
         })),
@@ -249,18 +251,25 @@ export class PosOptionsService {
   }
 
   private async updateGroupIn(tx: Tx, access: Access, id: string, dto: UpdateOptionGroupDto) {
+    // Ürünlerin grup sayısı aynı anda gelen başka bir bağlamayla sınırı aşmasın.
+    if (dto.itemIds?.length) await lockItems(tx, access.accountId, [...new Set(dto.itemIds)]);
+    // Grup okunmadan önce kilitlenir: aynı anda yazılan şube fiyatı ve ürün sınırı burada denetlenen kuralın dışında kalmaz.
+    await tx.$executeRaw`SELECT id FROM pos_option_groups WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR NO KEY UPDATE`;
     const g = await tx.posOptionGroup.findUnique({ where: { id }, include: { options: { where: { archivedAt: null } } } });
     if (!g) throw new NotFoundException('Seçim grubu bulunamadı.');
     this.assertBusiness(access, g.businessId);
-    // Ürünlerin grup sayısı aynı anda gelen başka bir bağlamayla sınırı aşmasın.
-    if (dto.itemIds?.length) await lockItems(tx, access.accountId, [...new Set(dto.itemIds)]);
     const kind = dto.kind ?? g.kind;
     const rules = normalizeRules(kind, dto.minSelect ?? (dto.kind === 'PORTION' ? 1 : g.minSelect), dto.maxSelect !== undefined ? dto.maxSelect : dto.kind === 'PORTION' ? 1 : g.maxSelect, dto.allowRepeat ?? (dto.kind === 'PORTION' ? false : g.allowRepeat));
     const source = dto.sourceCategoryId !== undefined ? dto.sourceCategoryId : g.sourceCategoryId;
     if (dto.sourceCategoryId !== undefined || dto.kind) await this.checkSource(tx, g.businessId, rules.kind, source);
     if (!source) checkGroup(rules, dto.options ? dto.options.map(optionRule) : g.options.map((o) => ({ ...o, taxRateBp: null, multiplierMilli: null })));
-    if (rules.kind !== 'PORTION' && g.kind === 'PORTION' && (await tx.posOptionPrice.count({ where: { option: { groupId: id, archivedAt: null }, priceDelta: { lt: 0 } } }))) {
-      throw bad(tmsg('Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.'));
+    if (rules.kind !== 'PORTION' && g.kind === 'PORTION') {
+      const minus = { option: { groupId: id }, priceDelta: { lt: 0 } };
+      if (await tx.posOptionPrice.count({ where: { ...minus, option: { groupId: id, archivedAt: null }, branch: { archivedAt: null } } })) {
+        throw bad(tmsg('Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.'));
+      }
+      // Kapatılmış şubenin fiyatı ekranda görünmez ve kaldırılamaz; şube yeniden açılırsa merkez fiyatıyla başlar.
+      await tx.posOptionPrice.deleteMany({ where: minus });
     }
     // Kaynak kaldırıldı: kategoriden gelen açık seçenekler elle seçeneğe döner (adı artık düzenlenir).
     if (g.sourceCategoryId && !source) await tx.posOption.updateMany({ where: { groupId: id, archivedAt: null, sourceItemId: { not: null } }, data: { sourceItemId: null } });
@@ -334,7 +343,7 @@ export class PosOptionsService {
   /** Kaynaklı grubu eşitler, sonra grup kurallarını kategorinin seçenekleriyle denetler. */
   private async finishSource(tx: Tx, access: Access, groupId: string, rules: GroupRules): Promise<SyncResult> {
     const sync = await syncSourceGroup(tx, groupId, access);
-    const live = await tx.posOption.findMany({ where: { groupId, archivedAt: null }, select: { name: true, priceDelta: true, isDefault: true, active: true, barcode: true } });
+    const live = await tx.posOption.findMany({ where: { groupId, archivedAt: null }, select: { name: true, priceDelta: true, isDefault: true, active: true, barcode: true, taxRateBp: true, multiplierMilli: true } });
     checkGroup(rules, live);
     return sync;
   }
@@ -464,6 +473,8 @@ export class PosOptionsService {
       this.assertBusiness(access, item.businessId);
       if (item.kind === 'SET' && dto.groupIds.length) throw bad(tmsg('Menü ürününe seçim grubu bağlanmaz; grupları bileşen ürünlere bağlayın.'));
       await lockItems(tx, access.accountId, [itemId]);
+      // Grubun türü ve sınırı, ürünün kendi sınırı denetlenirken değişmesin.
+      if (dto.groupIds.length) await tx.$executeRaw`SELECT id FROM pos_option_groups WHERE account_id = ${access.accountId}::uuid AND id = ANY(${dto.groupIds}::uuid[]) ORDER BY id FOR SHARE`;
       const groups = await tx.posOptionGroup.findMany({ where: { id: { in: dto.groupIds }, businessId: item.businessId }, select: { id: true } });
       if (groups.length !== new Set(dto.groupIds).size) throw bad(tmsg('Listede bu işletmeye ait olmayan grup var.'));
       const ordered = [...new Set(dto.groupIds)];
