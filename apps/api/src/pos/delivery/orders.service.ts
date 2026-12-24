@@ -213,7 +213,7 @@ export class OrdersService {
     if (!received && connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve', minutes: connection.minutes });
     await this.drivers.notify(tx, ctx, 'ORDER', d.id);
     // k5-kapanis (9): ayıklanan kapsam dışı not yanıtta bildirilir (yalnız varsa).
-    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(links ? { customer: links.view } : {}), ...(zone ? { zoneName: zone.name, deliveryFee } : {}), ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
+    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(links && (links.view.party || links.view.member || links.view.hasTax) ? { customer: links.view } : {}), ...(zone ? { zoneName: zone.name, deliveryFee } : {}), ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
   }
 
   /** k5-kapanis (9): tekrar gelen (ör. çevrimdışı kuyruktan) siparişte ayıklanan notlar sipariş olayından okunur. */

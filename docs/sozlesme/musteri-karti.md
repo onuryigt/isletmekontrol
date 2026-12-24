@@ -85,7 +85,7 @@ Telefon değişince paket siparişleri kartta kalır; eski telefonla açılmış
 
 - bağlı cariyi adisyona yazar (`GET /pos/tickets/:id` içinde `partyId`, `partyName`). Cariye ödeme müşteri seçilmeden gönderilirse bu cariye işlenir. Başka cari seçilebilir.
 - adisyonun müşterisini bağlı üye yapar; puan ve müşteriye özel kampanya ona sayılır.
-- yanıta `"customer": { "id", "typeId", "kind", "party", "member", "hasTax" }` ekler (yinelenen istekte yoktur).
+- yanıta `"customer": { "id", "typeId", "kind", "party", "member", "hasTax" }` ekler (kartta bağ ya da fatura bilgisi yoksa ve yinelenen istekte yoktur).
 
 Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, karttaki `billing` ile aynı biçimdedir. Alan adları `POST …/fiscal/document/:id` gövdesiyle aynıdır; `source`, `kind` ve `taxOffice` gönderilmez, vergi dairesi `officeId` ile seçilir. Müşteri yoksa, bilgi yoksa ya da tahsilat yetkisi yoksa `null`. Karttaki cari faturayı kilitlemez; borcu bir cariye yazılmış adisyonun faturası yine o cariye kesilir.
 
