@@ -52,18 +52,22 @@ import {
   RequestStatus,
   statusAfterReceipt,
 } from './purchasing';
+import { mailStatus } from './order-mail';
+import { loadPriceBook, priceIn } from './supplier-prices';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
 
 export const PURCHASE_READERS = ['STOCK_VIEW', 'STOCK_ENTRY', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
-const PRICE_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
+export const PRICE_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const satisfies readonly PermissionKey[];
 const LIST_LIMIT = 500;
 const EPS = 1e-6;
 
-const ORDER_INCLUDE = {
+export const ORDER_INCLUDE = {
   lines: { orderBy: { sortOrder: 'asc' } },
   receipts: { include: { lines: true }, orderBy: { createdAt: 'asc' } },
   matches: { orderBy: { matchedAt: 'asc' } },
+  /** E-posta denemeleri, en yenisi üstte. */
+  mails: { orderBy: { createdAt: 'desc' }, take: 5 },
 } satisfies Prisma.PurchaseOrderInclude;
 export type OrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
@@ -107,7 +111,7 @@ export class PurchasingService {
     return settingsView(s);
   }
 
-  private async supplier(tx: Tx, businessId: string, supplierId: string) {
+  async supplier(tx: Tx, businessId: string, supplierId: string) {
     const p = await tx.ledgerParty.findUnique({ where: { id: supplierId }, select: { id: true, name: true, businessId: true, isSupplier: true, archivedAt: true, email: true } });
     if (!p || p.businessId !== businessId) throw new BadRequestException('Tedarikçi bulunamadı.');
     if (!p.isSupplier) throw new BadRequestException(tmsg('{ad} tedarikçi olarak işaretli değil.', { ad: p.name }));
@@ -151,11 +155,12 @@ export class PurchasingService {
   }
 
   /**
-   * Sipariş satırlarını doğrular, fiyatsız satıra son alış fiyatını koyar.
+   * Sipariş satırlarını doğrular; fiyatsız satıra tedarikçinin sipariş günü
+   * geçerli fiyatını, yoksa son alış fiyatını koyar.
    * Ekran fiyatı tam kuruş gösterir: düzeltmede değişmeden dönen yuvarlanmış
    * fiyat, eski satırın (`old`) asıl fiyatını silmez.
    */
-  private async prepareLines(tx: Tx, businessId: string, lines: OrderLineDto[], old: OrderRow['lines'] = []) {
+  private async prepareLines(tx: Tx, businessId: string, supplierId: string, day: string, lines: OrderLineDto[], old: OrderRow['lines'] = []) {
     const left = old.filter((o) => linePrice(o)?.isInteger() === false);
     const keptPrice = (l: OrderLineDto): Dec | null => {
       const same = left.filter((o) => o.productId === l.productId && o.unitId === l.unitId && Math.round(Number(linePrice(o))) === l.unitPrice);
@@ -166,12 +171,14 @@ export class PurchasingService {
     };
     const units = await unitMap(tx);
     const products = await this.products(tx, lines.map((l) => l.productId));
+    const book = await loadPriceBook(tx, { businessIds: [businessId], supplierIds: [supplierId], productIds: lines.filter((l) => (l.unitPrice ?? null) === null).map((l) => l.productId) });
     const prepared = lines.map((l, i) => {
       const p = products.get(l.productId);
       if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
       if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; siparişe eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
-      const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
+      const agreed = book.on(supplierId, p.id, day);
+      const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : ((agreed && priceIn(agreed, units, l.unitId)) ?? (p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null));
       return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), ...priceColumns(price), note: l.note?.trim() || null, sortOrder: i };
     });
     documentTotal(prepared.map((l) => ({ name: products.get(l.productId)!.name, price: linePrice(l), total: money(l.quantity, linePrice(l)) })));
@@ -187,7 +194,7 @@ export class PurchasingService {
     return branches.find((b) => b.id === order.branchId) ?? null;
   }
 
-  private async loadOrder(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[], lock = false) {
+  async loadOrder(tx: Tx, access: Access, id: string, perms: readonly PermissionKey[], lock = false) {
     if (lock) await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "purchase_orders" WHERE "id" = ${id}::uuid FOR UPDATE`);
     const order = await tx.purchaseOrder.findUnique({ where: { id }, include: ORDER_INCLUDE });
     if (!order) throw new NotFoundException('Sipariş bulunamadı.');
@@ -597,7 +604,8 @@ export class PurchasingService {
     const settings = new Map<string, Awaited<ReturnType<PurchasingService['settingsOf']>>>();
     for (const b of new Set(rows.map((o) => o.businessId))) settings.set(b, await this.settingsOf(tx, b));
     const today = new Map(bs.map((b) => [b.id, todayIn(b.tz)]));
-    return { branches: bs, products, units, suppliers, warehouses, invoices, requests, settings, today };
+    const book = await loadPriceBook(tx, { businessIds: [...settings.keys()], supplierIds: suppliers.map((s) => s.id), productIds: [...products.keys()] });
+    return { branches: bs, products, units, suppliers, warehouses, invoices, requests, settings, today, book };
   }
 
   private orderViewWith(ctx: Awaited<ReturnType<PurchasingService['viewContext']>>, access: Access, o: OrderRow) {
@@ -615,6 +623,8 @@ export class PurchasingService {
     const lines = o.lines.map((l) => {
       const p = ctx.products.get(l.productId);
       const remaining = Math.max(0, Number(l.quantity.sub(l.receivedQuantity)));
+      const agreed = prices ? ctx.book.on(o.supplierId, l.productId, iso(o.orderDate)) : null;
+      const agreedPrice = agreed && priceIn(agreed, ctx.units, l.unitId);
       return {
         id: l.id,
         product: { id: l.productId, name: p?.name ?? '', code: p?.code ?? '', trackLots: !!p?.trackLots },
@@ -625,6 +635,10 @@ export class PurchasingService {
         over: Number(l.receivedQuantity) > Number(l.quantity) + EPS,
         unitPrice: prices ? n(linePrice(l)) : null,
         lineTotal: prices && l.unitPrice !== null ? money(l.quantity, linePrice(l)) : null,
+        /** Tedarikçinin sipariş günü geçerli fiyatı (satır birimiyle); yoksa ya da fiyat görülmüyorsa null. */
+        agreedPrice: agreedPrice && Number(agreedPrice),
+        // Ekran fiyatı tam kuruş gönderir: anlaşmanın yuvarlanmış hali pahalı sayılmaz.
+        overAgreement: !!agreedPrice && !!linePrice(l)?.gt(agreedPrice) && !linePrice(l)!.eq(agreedPrice.toDecimalPlaces(0)),
         note: l.note,
       };
     });
@@ -694,11 +708,17 @@ export class PurchasingService {
         };
       }),
       requests: [...reqs.values()],
+      mails: o.mails.map((m) => {
+        const state = mailStatus(m);
+        return { id: m.id, to: m.toEmail, status: state, errorCode: state === 'UNKNOWN' ? 'NO_ANSWER' : m.errorCode, requestedByName: m.requestedByName, createdAt: m.createdAt.toISOString(), finishedAt: m.finishedAt?.toISOString() ?? null };
+      }),
       approvalNeedsSecondPerson: needsSecond,
       can: {
         edit: manage && status === 'DRAFT',
         approve: manage && status === 'DRAFT' && !(needsSecond && o.createdById === access.userId),
         send: manage && status === 'APPROVED',
+        /** E-postayla gönderilebilir (gönderim açık mı: `/purchasing/meta` içinde `orderMail`). */
+        email: manage && OPEN_ORDER.includes(status),
         receive: receive && RECEIVABLE.includes(status),
         close: manage && ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL'].includes(status),
         match: manage && ['APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED'].includes(status),
@@ -730,8 +750,8 @@ export class PurchasingService {
     const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, perms, { active: true });
     const supplier = await this.supplier(tx, warehouse.businessId, dto.supplierId);
     if (supplier.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; sipariş açılamaz.', { ad: supplier.name }));
-    const lines = await this.prepareLines(tx, warehouse.businessId, dto.lines);
     const today = todayIn(branch.tz);
+    const lines = await this.prepareLines(tx, warehouse.businessId, supplier.id, today, dto.lines);
     let expected = dto.expectedDate ?? null;
     if (expected && expected < today) throw new BadRequestException('Beklenen teslim tarihi geçmişte olamaz.');
     if (!expected) {
@@ -778,7 +798,7 @@ export class PurchasingService {
       }
       if (dto.note !== undefined) data.note = dto.note?.trim() || null;
       if (dto.lines) {
-        const lines = await this.prepareLines(tx, order.businessId, dto.lines, order.lines);
+        const lines = await this.prepareLines(tx, order.businessId, dto.supplierId ?? order.supplierId, iso(order.orderDate), dto.lines, order.lines);
         await tx.purchaseOrderLine.deleteMany({ where: { orderId: id } });
         await tx.purchaseOrderLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, orderId: id })) });
         data.totalAmount = lines.reduce((s, l) => s + money(l.quantity, linePrice(l)), 0);

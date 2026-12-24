@@ -11722,6 +11722,7 @@ model PurchaseOrder {
   lines    PurchaseOrderLine[]
   receipts PurchaseReceipt[]
   matches  PurchaseInvoiceMatch[]
+  mails    PurchaseOrderMail[]
 
   @@unique([accountId, id])
   @@unique([businessId, number])
@@ -11754,6 +11755,53 @@ model PurchaseOrderLine {
   @@index([orderId])
   @@index([productId])
   @@map("purchase_order_lines")
+}
+
+/// Tedarikçinin geçerli fiyatı: anlaşma ya da süreli teklif. Aynı gün birden çok kayıt geçerliyse en son başlayan sayılır.
+model SupplierPrice {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  supplierId    String    @map("supplier_id") @db.Uuid
+  productId     String    @map("product_id") @db.Uuid
+  unitId        String    @map("unit_id") @db.Uuid
+  /// `unitId` birimi başına KDV hariç kuruş.
+  unitPrice     Decimal   @map("unit_price") @db.Decimal(18, 6)
+  validFrom     DateTime  @map("valid_from") @db.Date
+  /// Son geçerli gün. Boş: süresiz.
+  validTo       DateTime? @map("valid_to") @db.Date
+  note          String?
+  createdByName String    @map("created_by_name")
+  updatedByName String    @map("updated_by_name")
+  archivedAt    DateTime? @map("archived_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@index([accountId])
+  @@index([businessId, productId])
+  @@map("supplier_prices")
+}
+
+/// Siparişin tedarikçiye e-postayla gönderim denemesi.
+model PurchaseOrderMail {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  orderId         String    @map("order_id") @db.Uuid
+  toEmail         String    @map("to_email")
+  /// SENDING, SENT, FAILED, UNKNOWN (servis yanıt vermedi; gitmiş olabilir)
+  status          String    @default("SENDING")
+  /// REJECTED, UNREACHABLE, NO_ANSWER, PREPARE
+  errorCode       String?   @map("error_code")
+  requestedByName String    @map("requested_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  finishedAt      DateTime? @map("finished_at")
+
+  order PurchaseOrder @relation(fields: [accountId, orderId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([orderId, createdAt])
+  @@map("purchase_order_mails")
 }
 
 model PurchaseReceipt {
