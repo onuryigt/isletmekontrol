@@ -271,6 +271,15 @@ export class PdfReport {
   }
 
   table<T>(columns: PdfColumn<T>[], rows: T[], o: PdfTableOptions<T> = {}) {
+    for (const _ of this.drawTable(columns, rows, o));
+  }
+
+  /** `table` gibi; uzun tabloda satır aralarında sunucunun öbür işlerine (kasa istekleri) sıra verir. */
+  async tableInTurns<T>(columns: PdfColumn<T>[], rows: T[], o: PdfTableOptions<T> = {}) {
+    for (const _ of this.drawTable(columns, rows, o)) await new Promise((r) => setImmediate(r));
+  }
+
+  private *drawTable<T>(columns: PdfColumn<T>[], rows: T[], o: PdfTableOptions<T>): Generator<void> {
     const d = this.doc;
     const size = o.fontSize ?? 8;
     const rowH = size + 7;
@@ -309,7 +318,8 @@ export class PdfReport {
       d.font('R').fontSize(size).fillColor(PDF_COLORS.ink3).text(o.empty ?? t(this.opts.lang, 'Kayıt yok.'), this.left + 3, d.y + 4, { width: this.width });
       d.y += rowH + 4;
     }
-    for (const r of rows) {
+    for (const [n, r] of rows.entries()) {
+      if (n % 20 === 0) yield;
       drawRow(
         columns.map((c) => c.value(r)),
         { bold: o.bold?.(r), tone: o.tone?.(r) ?? null, cellTones: o.cellTone ? columns.map((_, i) => o.cellTone!(r, i)) : undefined },
@@ -339,8 +349,14 @@ export class PdfReport {
     }
     let t = text;
     if (tw > room) {
-      while (t.length > 1 && d.widthOfString(`${t}…`) > room) t = t.slice(0, -1);
-      t = `${t.trimEnd()}…`;
+      // Sığan en uzun baş: harf harf kısaltmak uzun metinde her adımda yeniden ölçerdi.
+      let fit = 1;
+      for (let high = text.length - 1; fit < high; ) {
+        const mid = Math.ceil((fit + high) / 2);
+        if (d.widthOfString(`${text.slice(0, mid)}…`) <= room) fit = mid;
+        else high = mid - 1;
+      }
+      t = `${text.slice(0, fit).trimEnd()}…`;
       tw = d.widthOfString(t);
     }
     const tx = align === 'right' ? x + w - pad - tw : align === 'center' ? x + (w - tw) / 2 : x + pad;

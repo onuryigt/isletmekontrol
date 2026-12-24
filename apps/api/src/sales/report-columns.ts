@@ -26,6 +26,8 @@ const SOMETIMES: Record<string, RegExp> = {
   'sell-counts': COST,
   treats: COST,
   campaigns: /^business$/,
+  // Ödeme kesintisi oranı tanımlıyken.
+  register: /^(feeRate|fee|netCollected)$/,
   discounts: /^alert$/,
   'staff-hours': /^alert$/,
 };

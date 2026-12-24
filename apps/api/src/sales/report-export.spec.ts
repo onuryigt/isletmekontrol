@@ -26,10 +26,26 @@ describe('sütun seçme', () => {
     expect(() => pickColumns('sell-counts', COLS, ['net', 'tax_2000'])).toThrow('tax_2000');
     expect(pickColumns('ledger', COLS, ['net', 'tax_2000'])).toEqual({ columns: [COLS[1]], absent: ['tax_2000'] });
     expect(() => pickColumns('ledger', COLS, ['tax_2000'])).toThrow('hiçbiri');
+    // Kesinti oranı sonradan kaldırılınca kayıtlı abonelik durmaz.
+    expect(pickColumns('register', COLS, ['net', 'fee', 'netCollected']).absent).toEqual(['fee', 'netCollected']);
   });
 });
 
 describe('dosya', () => {
+  it('uzun PDF çizilirken bekleyen istekler araya girer; çok uzun açıklama çizimi uzatmaz', async () => {
+    const note = 'çok uzun açıklama '.repeat(60);
+    const i = input();
+    i.res = { ...i.res, rows: Array.from({ length: 400 }, (_, n) => ({ label: `${n} ${note}`, net: n, qty: 1 })) };
+    let turns = 0;
+    let drawing = true;
+    const tick = () => { turns += 1; if (drawing) setImmediate(tick); };
+    setImmediate(tick);
+    const pdf = await renderReport(i, 'pdf');
+    drawing = false;
+    expect(turns).toBeGreaterThanOrEqual(20);
+    expect(pdfText(pdf.body as Buffer).filter((x) => x.startsWith('399 çok uzun') && x.endsWith('…'))).toHaveLength(1);
+  });
+
   it('toplamın adı tutarın üstüne yazılmaz', async () => {
     expect(await lines(input())).toEqual(['Kategori;Net ciro (TL);Adet', 'İçecek;1234,56;2', 'Yiyecek;1;1,50', 'Toplam;1235,56;3,50']);
     const only = input();

@@ -114,6 +114,9 @@ const PAD = 8;
 const MAX_TEXT = 150;
 /** Açıklama cümlesi kesilirse anlamı gider. */
 const MAX_SENTENCE = 400;
+/** Bundan uzun metin en dar harflerle bile sütuna sığmaz; tamamını ölçmek satır başına çok süre alır. */
+const MAX_CHARS = 200;
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
 
 async function renderPdf(i: ExportInput, total: Row | null, notes: string[]): Promise<Buffer> {
   const { res, lang, currency } = i;
@@ -125,7 +128,7 @@ async function renderPdf(i: ExportInput, total: Row | null, notes: string[]): Pr
   const text = (col: Col, row: Row): string => {
     const v = cell(col, row, lang);
     if (v === null) return '';
-    return typeof v === 'number' ? (cellKind(col, row) === 'money' ? money : plain).format(v) : v.replace(/\s+/g, ' ');
+    return typeof v === 'number' ? (cellKind(col, row) === 'money' ? money : plain).format(v) : cut(v.replace(/\s+/g, ' '), TRANSLATED.has(col.key) ? MAX_CHARS * 3 : MAX_CHARS);
   };
   const lines = [...res.rows, ...(total ? [total] : [])].map((row) => res.columns.map((col) => text(col, row)));
   const heads = res.columns.map((c) => header(c, currency, lang));
@@ -165,11 +168,9 @@ async function renderPdf(i: ExportInput, total: Row | null, notes: string[]): Pr
   const body = total ? table.slice(0, -1) : table;
   const last = total ? lines[lines.length - 1] : null;
   for (const block of blocks) {
-    // Çizim eşzamanlıdır; tablolar arasında bekleyen istekler (kasa dahil) yürüsün.
-    await new Promise((r) => setImmediate(r));
     const cols: PdfColumn<(typeof table)[number]>[] = block.map((n) => ({ header: heads[n], width: widths[n], align: isText(res.columns[n]) || n === 0 ? 'left' : 'right', value: (r) => r.cells[n] }));
     const split = blocks.length > 1;
-    pdf.table(split ? [{ header: '#', width: numbers, align: 'right', value: (r) => String(r.n + 1) }, ...cols] : cols, body, { fontSize: FONT, totals: last ? [...(split ? [''] : []), ...block.map((n) => last[n])] : undefined });
+    await pdf.tableInTurns(split ? [{ header: '#', width: numbers, align: 'right', value: (r) => String(r.n + 1) }, ...cols] : cols, body, { fontSize: FONT, totals: last ? [...(split ? [''] : []), ...block.map((n) => last[n])] : undefined });
   }
   for (const n of notes) pdf.paragraph(n);
   return pdf.toBuffer();
