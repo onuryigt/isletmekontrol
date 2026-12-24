@@ -16,7 +16,7 @@ import type { Tx } from '../db/prisma.service';
 import { applyTx, reverseTx } from '../loyalty/loyalty.service';
 import { discountFor, FREQUENCY_LABEL, ProgramRules, ProgramType, sameWindow } from '../loyalty/loyalty';
 import { REWARD_NONE, scopeAt, scopeTest, ticketStart, type LoyaltyProducts } from '../loyalty/loyalty-scope';
-import { type BranchedProgram, bump, type PooledMember, pooled, programAt } from '../loyalty/loyalty-pool';
+import { type BranchedProgram, bump, holdProgram, type PooledMember, pooled, programAt } from '../loyalty/loyalty-pool';
 import { withTier } from '../loyalty/loyalty-tiers';
 import { isModuleEnabled } from '../modules/module-state';
 import { spendRedeemCode } from '../loyalty/redeem-code';
@@ -268,6 +268,7 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   if (ticket.hasManualDiscount) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_WITH_DISCOUNT', message: 'Elle indirim yapılmış adisyonda sadakatle ödeme alınamaz. Önce indirimi kaldırın.' });
   }
+  await holdProgram(tx, ctx.accountId, ticket.businessId);
   const program = await activeProgram(tx, ticket.businessId, ticket.branchId);
   if (!program) throw new ConflictException({ statusCode: 409, code: 'LOYALTY_PROGRAM_INACTIVE', message: 'Sadakat programı etkin değil.' });
   let found = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
@@ -314,6 +315,7 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
 /** Ödeme silinince ya da iade edilince sadakat kullanımını geri alır (para puanda kısmi iade orantılı puan döner). */
 export async function reverseLoyaltyPayment(tx: Tx, ctx: Pick<StaffCtx, 'accountId' | 'businessId' | 'staffName' | 'membershipId'>, p: PaymentRef, amount: number, why: string): Promise<void> {
   if (!p.loyaltyTxId || amount <= 0) return;
+  await holdProgram(tx, ctx.accountId, ctx.businessId);
   const t = await tx.loyaltyTransaction.findUnique({ where: { id: p.loyaltyTxId } });
   if (!t || t.reversedAt) return;
   const tag = `ödeme ${p.id}`;

@@ -10,13 +10,37 @@
 import type { LoyaltyBranchProgram, LoyaltyMember, LoyaltyProgram } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 
-/** Geçerli program: ortak program ya da kendi programı olan şubenin kuralı (`programBranchId`). */
-export type BranchedProgram = LoyaltyProgram & { programBranchId: string | null };
+/** Geçerli program: ortak program ya da kendi programı olan şubenin kuralı (`programBranchId`, `splitAt`: ayrıldığı an). */
+export type BranchedProgram = LoyaltyProgram & { programBranchId: string | null; splitAt: Date | null };
 /** Bakiye alanları, işlemin yapıldığı programın bakiyesidir. */
 export type PooledMember = LoyaltyMember & { programBranchId: string | null };
 
 export type Counters = { balance?: number; earnedTotal?: number; redeemedTotal?: number; visitCount?: number; lastVisitAt?: Date; lastActivityAt?: Date };
+
+/**
+ * Bakiyeyi değiştiren işlem, hangi programa yazacağını okumadan önce bunu alır.
+ * Şube ayırma ve birleştirme (`lockProgram`) süren yazımı, yeni yazım da süren
+ * ayırmayı bekler: puan taşınmış bakiyeye yazılmaz. Yazımlar birbirini beklemez.
+ */
+export const holdProgram = (tx: Tx, accountId: string, businessId: string) =>
+  tx.$queryRaw`SELECT id FROM loyalty_programs WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid FOR KEY SHARE`;
+
+/** Program kuralı değişir: tür, kademe ve şube taşıma sıraya girer. Satış beklemez. */
+export const lockRules = (tx: Tx, accountId: string, businessId: string) =>
+  tx.$queryRaw`SELECT id FROM loyalty_programs WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid FOR NO KEY UPDATE`;
+
+/** Bakiyeler program değiştirir: bakiyeye yazan bütün işlemler beklenir. */
+export const lockProgram = (tx: Tx, accountId: string, businessId: string) =>
+  tx.$queryRaw`SELECT id FROM loyalty_programs WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid FOR UPDATE`;
+
+/** Bakiyesine bakılıp yazılacak üye: kilitlenir ve yeniden okunur; aynı bakiye iki kez harcanmaz. */
+export async function lockedMember(tx: Tx, m: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>): Promise<LoyaltyMember> {
+  await holdProgram(tx, m.accountId, m.businessId);
+  await lockRow(tx, 'loyalty_members', m.id);
+  return tx.loyaltyMember.findUniqueOrThrow({ where: { id: m.id } });
+}
 
 /** Şubenin kendi programı; ortak programı kullanıyorsa null. */
 export const ownProgram = (tx: Tx, branchId: string | null) =>
@@ -24,9 +48,9 @@ export const ownProgram = (tx: Tx, branchId: string | null) =>
 
 /** Ortak programın türü ve ortak ayarları, şubenin kendi kurallarıyla. */
 export function overlayProgram(main: LoyaltyProgram, own: LoyaltyBranchProgram | null): BranchedProgram {
-  if (!own) return { ...main, programBranchId: null };
+  if (!own) return { ...main, programBranchId: null, splitAt: null };
   const { active, name, stampThreshold, stampReward, earnRateBp, minSpend, discountRateBp, discountCap, discountFrequency, expiryDays } = own;
-  return { ...main, active, name, stampThreshold, stampReward, earnRateBp, minSpend, discountRateBp, discountCap, discountFrequency, expiryDays, programBranchId: own.branchId };
+  return { ...main, active, name, stampThreshold, stampReward, earnRateBp, minSpend, discountRateBp, discountCap, discountFrequency, expiryDays, programBranchId: own.branchId, splitAt: own.startedAt };
 }
 
 /** Şubede geçerli program (etkin olmayabilir). */

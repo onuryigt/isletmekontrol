@@ -12,7 +12,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto, SaveProgramDto } from '../loyalty/loyalty.dto';
 import { loyaltyProducts, saveScope } from '../loyalty/loyalty-scope';
-import { branchBalances, unitLocked, walletTotals } from '../loyalty/loyalty-pool';
+import { branchBalances, lockRules, unitLocked, walletTotals } from '../loyalty/loyalty-pool';
 import { UNIT_BRANCH } from '../loyalty/loyalty.service';
 import { pauseTiers } from '../loyalty/loyalty-tiers';
 import { memberOfRef, REF_MEMBER_ID } from '../loyalty/sale-member';
@@ -148,6 +148,8 @@ export class PosLoyaltyController {
     }
     return this.run(access, businessId, async (tx) => {
       const { accountId } = access;
+      // Şube ayırmayla aynı sıra: önce program, sonra işletme.
+      await lockRules(tx, accountId, businessId);
       await tx.$queryRawUnsafe('SELECT id FROM businesses WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', accountId, businessId);
       const ids = [...new Set([...earn, ...rewards].map((r) => r.itemId))];
       if (ids.length !== await tx.posMenuItem.count({ where: { businessId, archivedAt: null, active: true, id: { in: ids } } })) throw new NotFoundException('Ürün listesi değişti. Yenileyin.');

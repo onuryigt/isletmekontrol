@@ -23,14 +23,16 @@ export type TieredProgram<P extends LoyaltyProgram = LoyaltyProgram> = P & { ear
 /** Damga programında oran yoktur; kademe tablosu orada kullanılmaz. */
 export const tiersApply = (type: string) => type === 'POINTS' || type === 'DISCOUNT';
 
+type Pool = { businessId: string; programBranchId?: string | null; splitAt?: Date | null };
+
 /** Verilen anda geçerli kademe satırı (kapalıysa da döner). */
 export const tierRow = (tx: Tx, businessId: string, branchId: string | null, at = new Date()) =>
   tx.loyaltyTierSet.findFirst({ where: { businessId, branchId, validFrom: { lte: at } }, orderBy: [{ validFrom: 'desc' }, { createdAt: 'desc' }] });
 
 /** Verilen anda uygulanan kademeler; kapalıysa ya da hiç yazılmadıysa null. */
-export async function tierSetAt(tx: Tx, businessId: string, branchId: string | null, at = new Date()): Promise<TierSet | null> {
+export async function tierSetAt(tx: Tx, p: Pool, at = new Date()): Promise<TierSet | null> {
   // Şube ayrılmadan önce yapılmış satış o günkü ortak kademelerle hesaplanır.
-  const row = (await tierRow(tx, businessId, branchId, at)) ?? (branchId ? await tierRow(tx, businessId, null, at) : null);
+  const row = await tierRow(tx, p.businessId, p.splitAt && at < p.splitAt ? null : (p.programBranchId ?? null), at);
   const tiers = (row?.tiers ?? []) as unknown as Tier[];
   return row?.enabled && tiers.length ? { enabled: true, resetMonths: row.resetMonths, tiers } : null;
 }
@@ -64,7 +66,7 @@ export async function tierSpends(tx: Tx, p: { accountId: string; businessId: str
   return new Map(rows.map((r) => [r.id, r.spend]));
 }
 
-type Ruled = LoyaltyProgram & { programBranchId?: string | null };
+type Ruled = LoyaltyProgram & Omit<Pool, 'businessId'>;
 
 function overlay<P extends Ruled>(p: P, r: { rateBp: number; minSpend: number | null; cap: number | null }, tier: TierState | null): TieredProgram<P> {
   const minSpend = r.minSpend ?? p.minSpend;
@@ -75,7 +77,7 @@ function overlay<P extends Ruled>(p: P, r: { rateBp: number; minSpend: number | 
 
 /** Programı üyenin `at` anındaki kademesiyle döner; kademe yoksa programın kendi oranı kalır. */
 export async function withTier<P extends Ruled>(tx: Tx, p: P, memberId: string, at = new Date()): Promise<TieredProgram<P>> {
-  const set = tiersApply(p.type) ? await tierSetAt(tx, p.businessId, p.programBranchId ?? null, at) : null;
+  const set = tiersApply(p.type) ? await tierSetAt(tx, p, at) : null;
   if (!set) return { ...p, earnCap: null, tier: null };
   const spend = (await tierSpends(tx, p, [memberId], set.resetMonths, at)).get(memberId) ?? 0;
   return overlay(p, set.tiers[tierIndex(set.tiers, spend)], tierState(set, spend));
@@ -92,11 +94,11 @@ export const earnRuleOf = (p: TieredProgram): EarnRule | null =>
 type Who = { accountId: string; businessId: string; membershipId: string | null; name: string };
 
 /** Kademe tablosunun yeni sürümünü yazar. */
-export const writeTiers = (tx: Tx, who: Who, branchId: string | null, set: TierSet) =>
-  tx.loyaltyTierSet.create({ data: { accountId: who.accountId, businessId: who.businessId, branchId, validFrom: new Date(), enabled: set.enabled, resetMonths: set.resetMonths, tiers: set.tiers as unknown as Prisma.InputJsonValue, createdById: who.membershipId, createdByName: who.name } });
+export const writeTiers = (tx: Tx, who: Who, branchId: string | null, set: TierSet, validFrom = new Date()) =>
+  tx.loyaltyTierSet.create({ data: { accountId: who.accountId, businessId: who.businessId, branchId, validFrom, enabled: set.enabled, resetMonths: set.resetMonths, tiers: set.tiers as unknown as Prisma.InputJsonValue, createdById: who.membershipId, createdByName: who.name } });
 
 /** Program türü değişince eski türün oranları yenisine uygulanmaz: kademeler silinmez, kapatılır. */
 export async function pauseTiers(tx: Tx, who: Who, branchId: string | null = null) {
-  const cur = await tierSetAt(tx, who.businessId, branchId);
+  const cur = await tierSetAt(tx, { businessId: who.businessId, programBranchId: branchId });
   if (cur) await writeTiers(tx, who, branchId, { ...cur, enabled: false });
 }

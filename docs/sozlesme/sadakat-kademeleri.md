@@ -9,7 +9,7 @@ Sunucu hazır, ekran yapılmadı. İşletme kademe adını, harcama sınırını
 - Kademe, üyenin **puan yazılan alışverişlerinin net toplamına** bakar: iade ve iptal düşer, sadakatle ödenen kısım sayılmaz. Satışın kendisi sayılmaz; yeni oran bir sonraki alışverişte geçerlidir.
 - `resetMonths` verilirse yalnız son o kadar ayın harcaması sayılır; üye kademeden düşebilir.
 - Puan satış anındaki kademeyle yazılır. Oran ya da kademe sonradan değişince yazılmış puan değişmez.
-- Kademe yalnız para puan (`POINTS`) ve yüzde indirimde (`DISCOUNT`) çalışır. Damgada oran yoktur. Ürün puanı (`productMode`) açıksa puan üründen gelir; kademe yalnız ad olarak görünür.
+- Kademe yalnız para puan (`POINTS`) ve yüzde indirimde (`DISCOUNT`) çalışır. Damgada oran yoktur. Ürün puanı (`productMode`) açıksa puan üründen gelir; kademenin oranı ve tavanı kullanılmaz, en az harcaması ise geçerlidir.
 
 ## Okuma: `GET /loyalty/tiers?businessId=`
 
@@ -53,7 +53,7 @@ Yanıt okuma ile aynıdır. Yetki: işletmenin tamamında `LOYALTY_MANAGE`.
 | `404` | İşletme bu hesapta değil |
 | `409 TIERS_NOT_SUPPORTED` | Program damga ya da yok |
 
-Program türü değişince kademeler kendiliğinden kapanır (`enabled: false`), silinmez. Yeni türün oranını yazıp açın.
+Program türü değişince ya da kurulum sıfırlanınca (`POST /pos-admin/loyalty/control/reset`) kademeler kendiliğinden kapanır (`enabled: false`), silinmez. Yeni türün oranını yazıp açın.
 
 ## Kademeyi gösteren yerler
 

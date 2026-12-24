@@ -6,7 +6,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch, type FinBranch } from '../finance/finance-common';
 import { tmsg } from '../i18n/msg';
-import { ownProgram } from './loyalty-pool';
+import { lockProgram, ownProgram } from './loyalty-pool';
 import { tierRow, type Tier, writeTiers } from './loyalty-tiers';
 import type { ProgramRulesDto } from './loyalty.dto';
 import { LoyaltyService, NO_OWN_PROGRAM, requireLoyalty } from './loyalty.service';
@@ -88,10 +88,12 @@ export class BranchProgramService {
       this.confirmed(moved, confirm);
       const by = await actorName(tx, access);
       const { active, name, stampThreshold, stampReward, earnRateBp, minSpend, discountRateBp, discountCap, discountFrequency, expiryDays } = main;
-      const own = await tx.loyaltyBranchProgram.create({ data: { accountId: access.accountId, businessId: branch.businessId, branchId, active, name, stampThreshold, stampReward, earnRateBp, minSpend, discountRateBp, discountCap, discountFrequency, expiryDays, updatedById: access.membershipId, updatedByName: by } });
-      // Kademeler de o günkü haliyle ayrılır; sonra iki program ayrı yönetilir.
+      const startedAt = new Date();
+      const own = await tx.loyaltyBranchProgram.create({ data: { startedAt, accountId: access.accountId, businessId: branch.businessId, branchId, active, name, stampThreshold, stampReward, earnRateBp, minSpend, discountRateBp, discountCap, discountFrequency, expiryDays, updatedById: access.membershipId, updatedByName: by } });
+      // Kademeler de o günkü haliyle ayrılır; sonra iki program ayrı yönetilir. Kademe yoksa o da yazılır:
+      // şubenin önceki ayrılığından kalan kademeler geri gelmez.
       const tiers = await tierRow(tx, branch.businessId, null);
-      if (tiers) await writeTiers(tx, { accountId: access.accountId, businessId: branch.businessId, membershipId: access.membershipId, name: by }, branchId, { enabled: tiers.enabled, resetMonths: tiers.resetMonths, tiers: tiers.tiers as unknown as Tier[] });
+      await writeTiers(tx, { accountId: access.accountId, businessId: branch.businessId, membershipId: access.membershipId, name: by }, branchId, { enabled: !!tiers?.enabled, resetMonths: tiers?.resetMonths ?? null, tiers: (tiers?.tiers ?? []) as unknown as Tier[] }, startedAt);
       if (ids.length) {
         await tx.$executeRaw`INSERT INTO loyalty_branch_wallets (id, account_id, member_id, branch_id, balance, earned_total, redeemed_total, last_activity_at)
           SELECT gen_random_uuid(), account_id, id, ${branchId}::uuid, balance, earned_total, redeemed_total, last_activity_at FROM loyalty_members WHERE account_id = ${access.accountId}::uuid AND id = ANY(${ids}::uuid[])
@@ -153,9 +155,9 @@ export class BranchProgramService {
     return branch;
   }
 
-  /** Program satırı kilitlenir: aynı işletmede iki taşıma ve tür değişikliği sıraya girer. */
+  /** Program satırı kilitlenir: taşıma, tür değişikliği ve bakiyeye yazan işlemler sıraya girer. */
   private async lock(tx: Tx, access: Access, branch: FinBranch) {
-    await tx.$queryRaw`SELECT id FROM loyalty_programs WHERE account_id = ${access.accountId}::uuid AND business_id = ${branch.businessId}::uuid FOR UPDATE`;
+    await lockProgram(tx, access.accountId, branch.businessId);
     const main = await tx.loyaltyProgram.findUnique({ where: { businessId: branch.businessId } });
     if (!main) throw new NotFoundException('Sadakat programı bulunamadı.');
     return main;

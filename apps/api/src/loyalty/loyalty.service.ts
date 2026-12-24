@@ -32,7 +32,7 @@ import {
 import { loyaltyProducts, saveScope } from './loyalty-scope';
 import { txDetails } from './tx-details';
 import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierIndex, tierRow, tiersApply, tierSpends, withTier, writeTiers } from './loyalty-tiers';
-import { type BranchedProgram, branchBalances, bump, type PooledMember, pooled, programAt, unitLocked, walletTotals } from './loyalty-pool';
+import { type BranchedProgram, branchBalances, bump, lockedMember, lockRules, type PooledMember, pooled, programAt, unitLocked, walletTotals } from './loyalty-pool';
 import { sourceOf, sourceWhere, type TxSource } from './tx-source';
 import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
@@ -256,6 +256,7 @@ export class LoyaltyService {
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, dto.businessId, MANAGE);
       const actor = await actorName(tx, access);
+      await lockRules(tx, access.accountId, dto.businessId);
       const cur = await this.programOf(tx, dto.businessId);
       const data = {
         type: dto.type,
@@ -336,8 +337,8 @@ export class LoyaltyService {
     if (!this.canManageProgram(access, dto.businessId, dto.branchId)) throw new ForbiddenException('Sadakat programını işletmenin tamamında sadakat yönetme yetkisi olan kişi değiştirir.');
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, dto.businessId, MANAGE);
-      // İki yönetici aynı anda kaydederse ikincisi birincinin yazdığını okur.
-      await tx.$queryRawUnsafe('SELECT id FROM businesses WHERE account_id=$1::uuid AND id=$2::uuid FOR NO KEY UPDATE', access.accountId, dto.businessId);
+      // İki yönetici aynı anda kaydederse ikincisi birincinin yazdığını okur; tür ve şube programı arada değişmez.
+      await lockRules(tx, access.accountId, dto.businessId);
       const program = await this.tierProgram(tx, dto.businessId, dto.branchId);
       const branchId = program?.programBranchId ?? null;
       const row = await tierRow(tx, dto.businessId, branchId);
@@ -360,9 +361,12 @@ export class LoyaltyService {
 
   /** Süresi dolan bakiyeyi düşer (üye açıldığında, kazanımda, kullanımda ve raporda). */
   private async expire(tx: Tx, program: BranchedProgram | null, raw: LoyaltyMember, now = new Date()): Promise<PooledMember> {
-    const member = await pooled(tx, raw, program?.programBranchId ?? null);
-    if (!program?.expiryDays || member.balance <= 0 || !member.lastActivityAt || member.deletedAt) return member;
-    if (member.lastActivityAt.getTime() + program.expiryDays * 86_400_000 > now.getTime()) return member;
+    const due = (m: PooledMember) => !!program?.expiryDays && m.balance > 0 && !!m.lastActivityAt && !m.deletedAt && m.lastActivityAt.getTime() + program.expiryDays * 86_400_000 <= now.getTime();
+    let member = await pooled(tx, raw, program?.programBranchId ?? null);
+    if (!program || !due(member)) return member;
+    // İki ekran aynı anda açılırsa bakiye bir kez düşer.
+    member = await pooled(tx, await lockedMember(tx, raw), program.programBranchId);
+    if (!due(member)) return member;
     await applyTx(tx, member, { kind: 'EXPIRE', points: -member.balance, note: `${program.expiryDays} gün hareketsiz kaldı`, createdByName: 'Sistem' });
     return pooled(tx, (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember, member.programBranchId);
   }
@@ -635,7 +639,7 @@ export class LoyaltyService {
   // -------------------------------------------------------------------------
 
   private async operateContext(tx: Tx, access: Access, memberId: string, branchId: string) {
-    const m = await this.loadMember(tx, access, memberId);
+    const m = await lockedMember(tx, await this.loadMember(tx, access, memberId));
     if (m.archivedAt) throw new ConflictException('Üye arşivde.');
     if (m.frozenAt) throw new ConflictException({ statusCode: 409, code: 'MEMBER_FROZEN', message: 'Üyenin hesabı donduruldu; puan verilemez ve ödül kullanılamaz.' });
     const branch = await coveredBranch(tx, access, branchId, LOYALTY_ALL, { active: true });
@@ -750,7 +754,7 @@ export class LoyaltyService {
   adjust(access: Access, memberId: string, dto: AdjustDto) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      const raw = await this.loadMember(tx, access, memberId, MANAGE);
+      const raw = await lockedMember(tx, await this.loadMember(tx, access, memberId, MANAGE));
       if (!this.canManage(access, raw.businessId)) throw new ForbiddenException('Bakiyeyi işletmenin tamamında sadakat yönetme yetkisi olan kişi düzeltir.');
       const own = dto.branchId ? await this.programOf(tx, raw.businessId, dto.branchId) : null;
       if (dto.branchId && !own?.programBranchId) throw new BadRequestException(NO_OWN_PROGRAM);

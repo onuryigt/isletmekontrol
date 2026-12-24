@@ -10,7 +10,7 @@ Sunucu hazır, ekran yapılmadı. İşletme bir şubeyi ortak sadakat programın
 - Ayırırken **yalnız o şubede kullanılmış kartlar** (ya da orada açılıp hiç kullanılmamış olanlar) bütün bakiye, geçmiş ve bekleyen düzeltme talepleriyle taşınır.
 - Başka şubede de kullanılmış kartın bakiyesi **ortak programda kalır**. Bu kart ayrılan şubede 0 ile başlar, eski bakiyesini öbür şubelerde kullanır. Ekran bunu onaydan önce göstermelidir (`staying`).
 - Şube ortak programa dönünce bakiyeler toplanır. Hiçbir adımda puan silinmez.
-- Şubenin kuralları ayrılma anındaki ortak programdan kopyalanır, sonra ayrı düzenlenir. Kademeler de kopyalanır.
+- Şubenin kuralları ayrılma anındaki ortak programdan kopyalanır, sonra ayrı düzenlenir. Kademeler de kopyalanır; ortak programda kademe yoksa şube kademesiz başlar.
 - Program türü (damga, para puan, yüzde indirim), ürün puanı, puan kazandıran ürünler ve kart görünümü ortaktır. Ayrılmış şube varken tür değişmez (`409`).
 
 ## Uçlar
@@ -75,6 +75,8 @@ Yanıt: `{ "branchId", "moved": { "cards", "balance" } }`; ayırmada ayrıca `pr
 | `409 LOYALTY_LAST_BRANCH` | Ortak programda en az bir şube kalmalı |
 | `409 LOYALTY_ALREADY_SPLIT` | Şube zaten ayrı |
 | `409 NO_OWN_PROGRAM` | Şubenin kendi programı yok |
+
+Taşıma sürerken aynı işletmede üyeli satış ve puan işlemi sırada bekler (30.000 kartta yaklaşık 10 saniye). Bekleme uzarsa `503 BUSY` döner, işlem yapılmamıştır ve yinelenebilir. Onay penceresi taşımayı sakin saatte yapmayı önermelidir.
 
 ## Bakiyeyi gösteren yerler
 

@@ -45,7 +45,7 @@ import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { LINE_MODES, rewardRefundOrder, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
-import { bump } from '../loyalty/loyalty-pool';
+import { bump, holdProgram } from '../loyalty/loyalty-pool';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
@@ -1195,6 +1195,7 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
 async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: string | null, seq: number, lines: RefundLine[]) {
   const { tx, t } = env;
   if (!t.saleId) return;
+  await holdProgram(tx, env.ctx.accountId, env.ctx.businessId);
   const earn = await tx.loyaltyTransaction.findFirst({ where: { saleId: t.saleId, kind: 'EARN', reversedAt: null } });
   if (!earn || earn.points <= 0 || !earn.amount) return;
   const snapshot = (t.loyaltySnapshot as LoyaltySnapshot | null) ?? { mode: 'POINTS', points: earn.points, total: t.total, rows: [], memberId: earn.memberId };

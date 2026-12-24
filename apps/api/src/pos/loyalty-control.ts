@@ -245,7 +245,7 @@ export async function insightsFor(tx: Tx, businessId: string, program: { type: s
   const members = wallets.size ? rows.map((m) => ({ ...m, balance: m.balance + (wallets.get(m.id) ?? 0) })) : rows;
   const live = members.filter((m) => !m.archivedAt);
   // İşletmenin yazdığı kademe varsa dağılım onunla, yoksa bugünkü sabit kademelerle.
-  const custom = program && live.length && tiersApply(program.type) ? await tierSetAt(tx, businessId, null, now) : null;
+  const custom = program && live.length && tiersApply(program.type) ? await tierSetAt(tx, { businessId }, now) : null;
   const spends = custom ? await tierSpends(tx, { accountId: live[0].accountId, businessId }, null, custom.resetMonths, now) : null;
   const labels = custom ? custom.tiers.map((x) => x.name) : ['Bronz', 'Gümüş', 'Altın', 'Platin', 'Elmas'];
   const tiers = labels.map((name) => ({ name, members: 0, balance: 0 }));
