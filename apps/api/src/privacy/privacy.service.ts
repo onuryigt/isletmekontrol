@@ -139,6 +139,8 @@ export class PrivacyService {
                 description: true,
                 status: true,
                 dueAt: true,
+                plannedStartAt: true,
+                startedAt: true,
                 completedAt: true,
                 completionNote: true,
                 rating: true,

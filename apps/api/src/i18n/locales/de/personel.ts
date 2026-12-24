@@ -893,6 +893,14 @@ const sozluk: Record<string, string> = {
   "Şubelerden biri artık etkin değil; bu talep uygulanamaz.": "Eine der Filialen ist nicht mehr aktiv; diese Anfrage kann nicht angewendet werden.",
   "Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.": "Sie sind etwa {mesafe} m von der Filiale entfernt. Zum Einstempeln müssen Sie sich innerhalb von {yaricap} m befinden.",
   "şubeler arası": "filialübergreifend",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "Die Aufgabe ist erledigt. Öffnen Sie sie erneut, bevor Sie die Startzeit ändern.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "Das geplante Ende der Aufgabe muss nach dem Beginn liegen.",
+  "Sabit mesai bulunamadı.": "Feste Schicht nicht gefunden.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Für eine feste Schicht mit Aufgabe benötigen Sie auch das Recht, in dieser Filiale Aufgaben zu vergeben.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} hat an diesem Tag und zu dieser Zeit bereits eine andere feste Schicht.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Eine feste Schicht muss eine Schicht oder eine Aufgabe erzeugen: Schicht einschalten oder Aufgabennamen eingeben.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Pro Person sind höchstens {adet} feste Schichtzeilen möglich.",
+  "{adet} yeni görev": "{adet} neue Aufgaben",
 };
 
 export default sozluk;

@@ -9,10 +9,10 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { dayStartIn } from '../reports/period';
-import { DAY, dayIn, parseDay } from './dates';
+import { DAY, dayIn, daysInclusive, parseDay } from './dates';
 import { describeRule, RecurrenceFrequency } from './task-recurrence';
 import { detectImage, MAX_PHOTOS_PER_TASK, maxPhotoBytes, TaskPhotoStorage } from './task-photo-storage';
-import { CreateTaskDto, ReviewTaskDto, TaskDayQueryDto, TaskQueryDto, TaskQueueQueryDto, UpdateTaskDto } from './dto';
+import { CreateTaskDto, ReviewTaskDto, TaskCalendarQueryDto, TaskDayQueryDto, TaskQueryDto, TaskQueueQueryDto, UpdateTaskDto } from './dto';
 import {
   average,
   ChecklistItem,
@@ -29,6 +29,7 @@ import {
   REVIEW_LATE_HOURS,
   TARGET_LABEL,
   TargetKind,
+  taskDurations,
   waitingHours,
 } from './task-model';
 import { branchPeople, BranchPerson, resolveTarget, roleNames, targetMembers } from './task-targets';
@@ -52,6 +53,14 @@ const TASK_INCLUDE = {
   photos: { select: { id: true, createdAt: true, uploadedById: true, itemId: true }, orderBy: { createdAt: 'asc' } },
   recurrence: { select: { frequency: true, weekdays: true, dueTime: true, dayTimes: true, monthDays: true, times: true } },
 } as const;
+
+/** Görev takviminde bir seferde okunan en uzun aralık ve en çok görev. */
+const MAX_CALENDAR_DAYS = 62;
+const MAX_CALENDAR_TASKS = 2000;
+
+function assertPlannedOrder(plannedStartAt: Date | null, dueAt: Date | null) {
+  if (plannedStartAt && dueAt && dueAt <= plannedStartAt) throw new BadRequestException('Görevin planlanan bitişi başlangıcından sonra olmalı.');
+}
 
 /** Yüklenen dosya (multer, bellekte). */
 export interface UploadedPhoto {
@@ -105,7 +114,7 @@ export class TasksService {
   private async view(tx: Tx, access: Access, rows: TaskRow[], wp: Workplaces, now = new Date()) {
     const userIds = [
       ...new Set(
-        [...rows.map((r) => r.completedById), ...rows.map((r) => r.reviewedById), ...rows.flatMap((r) => r.photos.map((p) => p.uploadedById))].filter(
+        [...rows.map((r) => r.completedById), ...rows.map((r) => r.startedById), ...rows.map((r) => r.reviewedById), ...rows.flatMap((r) => r.photos.map((p) => p.uploadedById))].filter(
           (id): id is string => !!id,
         ),
       ),
@@ -149,6 +158,11 @@ export class TasksService {
         description: t.description,
         checklist: readChecklist(t.checklist).map((i) => ({ ...i, photoCount: photos.filter((p) => p.itemId === i.id).length })),
         dueAt: t.dueAt,
+        /** Planlanan başlama; planlanan bitiş dueAt, gerçek bitiş completedAt. */
+        plannedStartAt: t.plannedStartAt,
+        startedAt: t.startedAt,
+        startedByName: t.startedById ? (names.get(t.startedById) ?? null) : null,
+        ...taskDurations(t),
         status: t.status,
         completedAt: t.completedAt,
         completedByName: t.completedById ? (names.get(t.completedById) ?? null) : null,
@@ -268,6 +282,8 @@ export class TasksService {
       const urgent = opts.urgentShortcut ? dto.urgent !== false : (dto.urgent ?? false);
       // Acil kısayolda son zaman verilmezse görev "şimdi" içindir.
       const dueAt = dto.dueAt ? new Date(dto.dueAt) : opts.urgentShortcut ? now : null;
+      const plannedStartAt = dto.plannedStartAt ? new Date(dto.plannedStartAt) : null;
+      assertPlannedOrder(plannedStartAt, dueAt);
       const assigneeIds: (string | null)[] = target.kind === 'PERSON' ? target.assigneeIds : [null];
       const groupId = assigneeIds.length > 1 ? randomUUID() : null;
       const created: TaskRow[] = [];
@@ -284,6 +300,7 @@ export class TasksService {
               description: dto.description || template?.description || null,
               checklist: newChecklist(defs) as unknown as Prisma.InputJsonValue,
               dueAt,
+              plannedStartAt,
               photoRequired: dto.photoRequired ?? template?.photoRequired ?? false,
               noteRequired: dto.noteRequired ?? template?.noteRequired ?? false,
               urgent,
@@ -345,6 +362,13 @@ export class TasksService {
         const orphan = task.photos.filter((p) => p.itemId && !kept.has(p.itemId)).map((p) => p.id);
         if (orphan.length) await tx.taskPhoto.updateMany({ where: { id: { in: orphan } }, data: { itemId: null } });
       }
+      const dueAt = dto.dueAt === undefined ? task.dueAt : dto.dueAt ? new Date(dto.dueAt) : null;
+      let plannedStartAt = dto.plannedStartAt === undefined ? task.plannedStartAt : dto.plannedStartAt ? new Date(dto.plannedStartAt) : null;
+      if (dto.plannedStartAt === undefined && plannedStartAt && task.dueAt && dueAt && dueAt <= plannedStartAt) {
+        // Planlanan başlamayı bilmeyen ekran yalnız son zamanı öne aldı: planlı süre korunur.
+        plannedStartAt = new Date(dueAt.getTime() - (task.dueAt.getTime() - plannedStartAt.getTime()));
+      }
+      if (dto.plannedStartAt !== undefined || dto.dueAt !== undefined) assertPlannedOrder(plannedStartAt, dueAt);
       const updated = await tx.task.update({
         where: { id },
         data: {
@@ -354,7 +378,8 @@ export class TasksService {
           // Atama kaldırılınca ekip görevi, kişi verilince bireysel olur.
           targetKind: dto.assigneeId === undefined ? undefined : dto.assigneeId ? 'PERSON' : 'TEAM',
           roleIds,
-          dueAt: dto.dueAt === undefined ? undefined : dto.dueAt ? new Date(dto.dueAt) : null,
+          dueAt,
+          plannedStartAt,
           checklist: checklist as unknown as Prisma.InputJsonValue | undefined,
           photoRequired: dto.photoRequired,
           noteRequired: dto.noteRequired,
@@ -383,6 +408,25 @@ export class TasksService {
     // Kayıt silindi: dosyalar da gider (silme başarısız olsa bile görev silinmiştir).
     await this.storage.removeTask(access.accountId, id);
     return result;
+  }
+
+  /**
+   * Göreve başlandığını yazar ya da geri alır. İlk başlatan kalır: ikinci istek
+   * saati ve kişiyi değiştirmez. Görevi tamamlayabilen herkes başlatabilir.
+   */
+  async setStarted(access: Access, id: string, started: boolean, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const { task, wp } = await this.one(tx, access, id);
+      if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
+      await tx.task.updateMany({
+        where: { id, status: 'OPEN', ...(started ? { startedAt: null } : {}) },
+        data: started ? { startedAt: now, startedById: access.userId } : { startedAt: null, startedById: null },
+      });
+      const updated = await tx.task.findUniqueOrThrow({ where: { id }, include: TASK_INCLUDE });
+      if (updated.status === 'DONE') throw new ConflictException({ statusCode: 409, code: 'TASK_DONE', message: 'Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.' });
+      const [view] = await this.view(tx, access, [updated], wp);
+      return view;
+    });
   }
 
   async setDone(access: Access, id: string, done: boolean, note?: string) {
@@ -711,6 +755,71 @@ export class TasksService {
       });
       await tx.task.update({ where: { id }, data: { lastRemindedAt: now } });
       return { sent, lastRemindedAt: now };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Görev takvimi
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Tarih aralığındaki görevler (iki gün dahil, şubenin yerel günleri). Görevin
+   * günü: sabit mesai ve tekrar görevinde o gün, yoksa planlanan başlama, son
+   * zaman ya da açıldığı gün. Kimin neyi gördüğü görev listesiyle aynıdır.
+   */
+  async calendar(access: Access, q: TaskCalendarQueryDto) {
+    const from = parseDay(q.from);
+    const to = parseDay(q.to);
+    if (!from || !to) throw new BadRequestException('Tarih aralığı geçersiz.');
+    if (to < from) throw new BadRequestException('Bitiş günü başlangıçtan önce olamaz.');
+    if (daysInclusive(from, to) > MAX_CALENDAR_DAYS) throw new BadRequestException(tmsg('Tarih aralığı en fazla {gun} gün olabilir.', { gun: MAX_CALENDAR_DAYS }));
+    return this.db.run(access, async (tx) => {
+      const wp = await workplacesOf(tx, access.membershipId);
+      const scope = await this.scope(tx, access, wp);
+      const branches = await tx.branch.findMany({
+        where: { archivedAt: null, business: { archivedAt: null }, ...(q.branchId ? { id: q.branchId } : {}) },
+        select: { id: true, timezone: true, business: { select: { timezone: true } } },
+      });
+      const zones = new Map<string, string[]>();
+      for (const b of branches) zones.set(branchTimeZone(b), [...(zones.get(branchTimeZone(b)) ?? []), b.id]);
+      const windows: Prisma.TaskWhereInput[] = [...zones].map(([tz, ids]) => {
+        const at = { gte: dayStartIn(from, tz), lt: dayStartIn(new Date(to.getTime() + DAY), tz) };
+        return {
+          branchId: { in: ids },
+          OR: [
+            { occurrenceDate: { gte: from, lte: to } },
+            { occurrenceDate: null, plannedStartAt: at },
+            { occurrenceDate: null, plannedStartAt: null, dueAt: at },
+            { occurrenceDate: null, plannedStartAt: null, dueAt: null, createdAt: at },
+          ],
+        };
+      });
+      const found = scope && windows.length
+        ? await tx.task.findMany({
+            where: { AND: [scope, { OR: windows }, q.membershipId ? { assigneeId: q.membershipId } : {}] },
+            include: TASK_INCLUDE,
+            orderBy: [{ plannedStartAt: { sort: 'asc', nulls: 'last' } }, { dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
+            take: MAX_CALENDAR_TASKS + 1,
+          })
+        : [];
+      const rows = found.slice(0, MAX_CALENDAR_TASKS);
+      const items = (await this.view(tx, access, rows, wp)).map((t, i) => ({
+        ...t,
+        day: t.occurrenceDate ?? dayIn(t.plannedStartAt ?? t.dueAt ?? t.createdAt, branchTimeZone(rows[i].branch)),
+      }));
+      const when = (t: (typeof items)[number]) => (t.plannedStartAt ?? t.dueAt)?.getTime() ?? Infinity;
+      items.sort((a, b) => a.day.localeCompare(b.day) || (when(a) === when(b) ? 0 : when(a) - when(b)));
+      const sum = (pick: (t: (typeof items)[number]) => number | null) => items.reduce((n, t) => n + (pick(t) ?? 0), 0);
+      const done = items.filter((t) => t.status === 'DONE').length;
+      const inProgress = items.filter((t) => t.status === 'OPEN' && t.startedAt).length;
+      return {
+        from: q.from,
+        to: q.to,
+        /** Aralıkta gösterilenden fazla görev var; aralığı daraltın. */
+        truncated: found.length > rows.length,
+        summary: { total: items.length, open: items.length - done, inProgress, done, plannedMinutes: sum((t) => t.plannedMinutes), actualMinutes: sum((t) => t.actualMinutes) },
+        items,
+      };
     });
   }
 
