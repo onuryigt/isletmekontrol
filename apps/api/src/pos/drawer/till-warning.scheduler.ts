@@ -1,9 +1,10 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 
+import { TillCashService } from './till-cash.service';
 import { TillWarningService } from './till-warning.service';
 
 /**
- * İş günü bittiği halde açık kalan kasayı yöneticiye bir kez bildirir.
+ * İş günü bittiği halde açık kalan kasayı ve kasada biriken nakdi yöneticiye bir kez bildirir.
  * `POS_TILL_WARN_INTERVAL_MINUTES` verilmezse kapalıdır (testler için); kapalıyken
  * de uyarı satış ekranında, panelde ve ana sayfada görünür. Önerilen: 5.
  */
@@ -13,7 +14,7 @@ export class TillWarningScheduler implements OnApplicationBootstrap, OnApplicati
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly warnings: TillWarningService) {}
+  constructor(private readonly warnings: TillWarningService, private readonly cash: TillCashService) {}
 
   onApplicationBootstrap() {
     const minutes = Number(process.env.POS_TILL_WARN_INTERVAL_MINUTES ?? 0);
@@ -35,6 +36,12 @@ export class TillWarningScheduler implements OnApplicationBootstrap, OnApplicati
       if (n) this.logger.log(`${n} açık kasa için bildirim gitti.`);
     } catch (e) {
       this.logger.error(`Açık kasa denetimi çalışmadı: ${(e as Error).message}`);
+    }
+    try {
+      const n = await this.cash.run();
+      if (n) this.logger.log(`${n} kasa için nakit sınırı bildirimi gitti.`);
+    } catch (e) {
+      this.logger.error(`Kasadaki nakit denetimi çalışmadı: ${(e as Error).message}`);
     } finally {
       this.running = false;
     }

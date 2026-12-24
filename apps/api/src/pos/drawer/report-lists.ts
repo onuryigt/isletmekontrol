@@ -270,7 +270,7 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
   });
   // Vardiya nakdinin birimi saklanmaz; nakdi oluşturan teslimatların satışından okunur.
   const cashUnits = groupBy(shifts.some(s => s.cash) ? await tx.$queryRaw<{ shiftId: string; currency: string; total: number }[]>(Prisma.sql`
-    SELECT c.id AS "shiftId", x.currency, SUM(t.total)::int AS total
+    SELECT c.id AS "shiftId", x.currency, SUM(t.total)::float8 AS total
     FROM pos_courier_shifts c
     JOIN pos_deliveries d ON d.shift_id = c.id AND d.account_id = c.account_id AND d.status = 'DELIVERED' AND d.payment_channel = 'CASH'
     JOIN pos_tickets t ON t.id = d.ticket_id AND t.account_id = d.account_id

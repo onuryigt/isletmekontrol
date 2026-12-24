@@ -334,7 +334,7 @@ export class PosStaffAccountReportsService {
             string_agg(DISTINCT CASE e.mode WHEN 'POINTS' THEN 'Puan' WHEN 'STAMP' THEN 'Damga'
               WHEN 'DISCOUNT' THEN 'İndirim' ELSE CASE p.mode
                 WHEN 'FULL' THEN 'Tamamı' WHEN 'AMOUNT' THEN 'Tutar' WHEN 'ITEMS' THEN 'Kalem' WHEN 'SPLIT' THEN 'Pay' ELSE p.mode END END, ', ') AS mode,
-            SUM(p.amount)::int AS discount, SUM(p.refunded_amount)::int AS refunded
+            SUM(p.amount)::float8 AS discount, SUM(p.refunded_amount)::float8 AS refunded
           FROM sales f
           JOIN branches b ON b.account_id=f.account_id AND b.id=f.branch_id
           JOIN pos_tickets t ON t.account_id=f.account_id AND t.sale_id=f.id AND t.branch_id=f.branch_id AND t.business_id=f.business_id
@@ -445,6 +445,7 @@ export class PosStaffAccountReportsService {
             overdue: x.overdue,
             overdueAmount: x.overdueAmount,
             lastEntryAt: x.lastEntryAt,
+            lastEntryDay: x.lastEntryAt ? dayIn(x.lastEntryAt, s.tz) : null,
           };
         })
         .filter((r) => !q.overdue || r.overdue)
@@ -557,6 +558,6 @@ export function reportFile(report: StaffAccountReport, data: any, format: 'csv' 
     { header: 'Borç limiti (TL)', value: (r) => (r.allowNegative ? (r.creditLimit === null ? t(lang, 'Limitsiz') : tl(r.creditLimit)) : t(lang, 'Eksiye izin yok')), width: 16 },
     { header: 'Kalan limit (TL)', value: (r) => (r.remainingLimit === null ? t(lang, 'Limitsiz') : tl(r.remainingLimit)), width: 16 },
     { header: 'Vadesi geçmiş (TL)', value: (r) => tl(r.overdueAmount), width: 16 },
-    { header: 'Son hareket', value: (r) => (r.lastEntryAt ? new Date(r.lastEntryAt).toISOString().slice(0, 10) : null), width: 12 },
+    { header: 'Son hareket', value: (r) => r.lastEntryDay ?? null, width: 12 },
   ], data.rows, meta, ['Toplam', '', tl(data.totals.debt + data.totals.credit), '', '', tl(data.totals.overdueAmount), '']);
 }

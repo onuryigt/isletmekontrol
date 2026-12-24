@@ -12,6 +12,7 @@ import { FREE_ITEM_REASON } from '../mirror';
 import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
+import { tillCash } from './till-cash';
 import { branchTills } from './tills';
 import type { ReportFilter } from './drawer.dto';
 import { soldOptions } from './option-items';
@@ -437,13 +438,16 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   const past = rate(history._sum.treatTotal ?? 0, history._sum.total ?? 0);
   const noSale = await tx.posDeviceCommand.count({ where: { branchId, type: 'DRAWER_OPEN', status: 'OK', reason: 'NO_SALE', createdAt: { gte: p.from, lt: p.to } } });
   const { tills, late } = await branchTills(tx, site, now, drawer);
-  const alerts: ('POS_LONG_OPEN' | 'POS_TREAT_RATE' | 'POS_NO_SALE' | 'POS_CASH_DIFF' | 'POS_TILL_OPEN')[] = [];
+  const alerts: ('POS_LONG_OPEN' | 'POS_TREAT_RATE' | 'POS_NO_SALE' | 'POS_CASH_DIFF' | 'POS_TILL_OPEN' | 'POS_TILL_CASH')[] = [];
   if (staleCount) alerts.push('POS_LONG_OPEN');
   if (treatWarning(ratio, past, drawer?.treatPoints ?? 5, drawer?.deviation ?? 50)) alerts.push('POS_TREAT_RATE');
   if (noSale > (drawer?.noSaleLimit ?? 3)) alerts.push('POS_NO_SALE');
   if (counted.some(c => Object.values(c.diff).some(Boolean))) alerts.push('POS_CASH_DIFF');
   if (late.length) alerts.push('POS_TILL_OPEN');
-  return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: sum(counted, c => c.totalDiff), drawer, tills, late };
+  const session = await tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
+  const till = session && await tillCash(tx, site, session, now);
+  if (till?.over) alerts.push('POS_TILL_CASH');
+  return { ...(till ? { tillCash: till } : {}), alerts, staleCount, staleMinutes, ratio, past, noSale, diff: sum(counted, c => c.totalDiff), drawer, tills, late };
 }
 
 // Aynı ürün gün içinde farklı fişlere girmiş olabilir. Takipsiz ürün sayısı tekildir.

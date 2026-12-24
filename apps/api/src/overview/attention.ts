@@ -43,6 +43,8 @@ export type AttentionKind =
   | 'POS_CASH_DIFF'
   /** İş günü bittiği ya da süre sınırı dolduğu halde kapatılmayan kasa. */
   | 'POS_TILL_OPEN'
+  /** Kasada biriken nakit, belirlenen sınırı aştı. */
+  | 'POS_TILL_CASH'
   | 'POS_STALE';
 
 export interface AttentionItem {

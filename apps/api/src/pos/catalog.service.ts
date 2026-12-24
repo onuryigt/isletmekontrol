@@ -910,11 +910,15 @@ export async function applyBranchPrices(tx: Tx, access: Access, businessId: stri
     return { branchId, price, available, effectivePrice: after.price, ...(priceDraft ? { priceDraft: true } : {}) };
   });
   if (drafts.length) await draftPrices(tx, access, businessId, drafts);
-  // Fiyatı da satış durumu da varsayılana dönen kayıt silinir.
+  // Fiyatı da satış durumu da varsayılana dönen kayıt silinir; şubenin personel puanı aynı satırda durduğundan puanlı kayıt kalır.
   const plain = [...rows.values()].filter((r) => r.price === null && r.available);
   if (plain.length) {
     await tx.$executeRaw`
       DELETE FROM pos_menu_item_prices p USING jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
+      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND p.staff_points IS NULL`;
+    await tx.$executeRaw`
+      UPDATE pos_menu_item_prices p SET price = NULL, available = true, updated_by_name = ${name}, updated_at = ${new Date()}::timestamp
+      FROM jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
       WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid`;
   }
   await saveBranchPrices(tx, access.accountId, [...rows.values()].filter((r) => r.price !== null || !r.available), false);

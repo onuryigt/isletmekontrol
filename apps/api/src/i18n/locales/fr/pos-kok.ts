@@ -985,6 +985,7 @@ const sozluk: Record<string, string> = {
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "Certaines lignes de prix par canal n’ont pas d’établissement ; supprimez ces lignes et réessayez.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'La caisse a été fermée puis rouverte entre-temps. Recomptez l’argent.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'La caisse a été fermée puis rouverte entre-temps. Cette opération n’a pas été enregistrée. Actualisez l’écran de caisse et saisissez-la à nouveau.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'La caisse a été fermée entre-temps. Cet encaissement n’a pas été enregistré. Actualisez l’écran et saisissez-le à nouveau.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'Cet identifiant de requête a déjà été utilisé. Vérifiez les mouvements de caisse ; si l’opération n’y figure pas, saisissez-la à nouveau.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Les paiements hors ligne non envoyés ont changé. Vérifiez la liste à jour et confirmez à nouveau.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "Pour la limite par client, indiquez combien de fois et en combien de jours.",
@@ -1012,6 +1013,20 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "Seul un paiement reçu peut être remboursé.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "La caisse de ce paiement n’a pas encore été comptée. Supprimez le paiement au lieu de le rembourser.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "L’argent remboursé sort de la caisse ouverte. Ouvrez d’abord la caisse.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Une addition accepte au maximum {limit} en espèces. {before} ont déjà été encaissés en espèces ; vous pouvez encore en prendre {remaining} au maximum. Encaissez le reste avec un autre mode de paiement.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Un compte client peut régler au maximum {limit} en espèces par jour. {before} ont été encaissés en espèces aujourd'hui ; vous pouvez encore en prendre {remaining} au maximum. Encaissez le reste avec un autre mode de paiement.",
+  "Kasada nakit birikti: {şube}": "Trop d'espèces en caisse : {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "La limite d'espèces fixée pour {kasa} est dépassée. Envoyez l'argent à la banque ou au siège et enregistrez la sortie de caisse.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "L'addition sélectionnée a été soldée ou annulée entre-temps. L'encaissement n'a pas été enregistré. Actualisez la liste et sélectionnez à nouveau.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Le solde restant de l'addition sélectionnée a changé. L'encaissement n'a pas été enregistré. Actualisez la liste et sélectionnez à nouveau.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Le total des additions sélectionnées ne peut pas dépasser l'encaissement et une addition ne peut pas être sélectionnée deux fois.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "L'annulation d'un encaissement exige les droits de gestion des comptes et de suppression des paiements.",
+  "Tahsilat iadesi": "Remboursement d'encaissement",
+  "Tahsilat bulunamadı.": "Encaissement introuvable.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Seul l'établissement qui a reçu cet encaissement peut l'annuler.",
+  "Ürünü kayıtlı olmayan satış": "Vente sans produits enregistrés",
+  "Carinin aldığı ürünler": "Produits achetés sur le compte",
+  "Son alış tarihi": "Date du dernier achat",
 };
 
 export default sozluk;

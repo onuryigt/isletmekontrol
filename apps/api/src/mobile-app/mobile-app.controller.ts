@@ -171,8 +171,8 @@ export class MobileAdminController {
   @HttpCode(200)
   async closePayment(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ClosePaymentDto) {
     // Adisyona işlenmiş ödeme önce adisyondan silinir (kullanıcının kendi yetkisiyle), sonra iade edilir.
-    await this.pos.beforeRefund(access, dto.businessId, id, dto.reason);
-    return this.app.closePayment(access, dto.businessId, id, dto.action, dto.reason);
+    const prepared = await this.pos.beforeRefund(access, dto.businessId, id, dto.reason, dto.action, dto.clientRequestId);
+    return this.app.closePayment(access, dto.businessId, id, dto.action, dto.reason, dto.clientRequestId, prepared);
   }
 
   /** k4-sadakat 6: kısmi iade penceresi bilgisi (kalan, kalemler, geçmiş). */
@@ -186,5 +186,12 @@ export class MobileAdminController {
   @HttpCode(200)
   partialRefund(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PartialRefundDto) {
     return this.pos.partialRefund(access, dto.businessId, id, dto);
+  }
+
+  /** Adisyonda iade edilmiş, sağlayıcının reddettiği tutarı yeniden geri vermeyi dener. */
+  @Post('payments/:id/refunds/:refundId/retry')
+  @HttpCode(200)
+  retryRefund(@CurrentAccess() access: Access, @Id() id: string, @Param('refundId', new ParseUUIDPipe()) refundId: string, @Body() dto: BusinessQueryDto) {
+    return this.pos.retryRefund(access, dto.businessId, id, refundId);
   }
 }

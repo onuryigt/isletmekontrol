@@ -2,6 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
 import { Prisma } from '@prisma/client';
 import { IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf } from 'class-validator';
 
+import { localClock } from '../common/clock';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
@@ -165,7 +166,8 @@ export class PosLoyaltyControlController {
       if (await tx.loyaltyAdjustRequest.count({ where: { memberId: t.memberId, status: 'PENDING' } })) throw new ConflictException('Bu üyenin onay bekleyen bir düzeltmesi var.');
       if (t.member.balance + dto.points < 0) throw new BadRequestException('Düzeltme bakiyeyi eksiye düşürür.');
       const by = await actorName(tx, access);
-      const when = t.createdAt.toISOString().slice(0, 10);
+      const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: dto.businessId }, select: { timezone: true } });
+      const when = localClock(t.createdAt, timezone).day;
       const request = await tx.loyaltyAdjustRequest.create({
         data: { accountId: access.accountId, businessId: dto.businessId, memberId: t.memberId, points: dto.points, note: `${note} · Hareket ${when}`.slice(0, 300), requestedById: access.membershipId, requestedByName: by, sourceTransactionId: id },
       });
