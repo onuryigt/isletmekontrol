@@ -44,6 +44,7 @@ import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { type Lang, prepareLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
+import { shorten } from '../common/shorten';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -1058,7 +1059,7 @@ const after = (last: Date, now: Date) => new Date(Math.max(now.getTime(), last.g
 
 function titleOf(text: string): string {
   const t = text.replace(/\s+/g, ' ').trim();
-  return t.length > 60 ? `${t.slice(0, 57)}...` : t;
+  return t.length > 60 ? `${shorten(t, 57)}...` : t;
 }
 
 export type StoredMessage = { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null; provider: string | null; inputTokens: number | null; outputTokens: number | null; effort: string | null; durationMs: number | null };
