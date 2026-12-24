@@ -115,7 +115,7 @@ Yanıta `loyalty` eklenir; `total` üyenin kampanyalarıyla hesaplanır, puan d�
 | `NOT_ENOUGH` | Puan, damga ya da ödüle uygun ürün yok |
 | `FREQUENCY` | Üye indirimi bu dönem kullanıldı |
 | `FROZEN` | Üyelik dondurulmuş, görevliye yönlendirin |
-| `SPEND_OFF` | Kioskta harcama kapalı |
+| `SPEND_OFF` | Kioskta harcama kapalı (üye girdikten sonra kapatılmış da olabilir) |
 | `NO_METHOD` | İşletmede sadakat ödeme yöntemi yok |
 | `NOT_AVAILABLE` | Bu siparişte kullanılamaz, görevliye yönlendirin |
 

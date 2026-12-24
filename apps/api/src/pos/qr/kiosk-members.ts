@@ -20,6 +20,7 @@ import { tmsg } from '../../i18n/msg';
 import { activeProgram, expireBalance, loyaltyQuote, memberOfRef } from '../loyalty-pay';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { maskCustomer, type PosTicketsService, shortName } from '../tickets.service';
+import { memberLoginOf } from './kiosk-settings';
 import type { KioskSettings } from './kiosk-settings.dto';
 import type { RequestDto } from '../delivery/delivery.dto';
 
@@ -157,6 +158,8 @@ type Offer = { reason: SpendReason } | { reason: null; memberId: string; methodI
 async function offer(tx: Tx, ctx: StaffCtx, order: Order, login: KioskLogin, kiosk: KioskSettings, dto: RequestDto): Promise<Offer> {
   if (kiosk.memberSpend === false) return { reason: 'SPEND_OFF' };
   if (login.row.method !== 'SMS') return { reason: 'SMS_REQUIRED' };
+  // Üye girdikten sonra kapatılan SMS yolu harcamayı da kapatır.
+  if (!memberLoginOf(kiosk, true)?.sms) return { reason: 'SPEND_OFF' };
   const method = await tx.posPaymentMethod.findFirst({ where: { businessId: ctx.businessId, kind: 'LOYALTY', archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true } });
   if (!method) return { reason: 'NO_METHOD' };
   // Ödemenin kendisiyle aynı kilitler: iki kiosk ya da kasa aynı bakiyeyi iki kez kullanamaz.

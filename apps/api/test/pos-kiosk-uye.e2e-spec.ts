@@ -405,6 +405,21 @@ describe('Kioskta üye girişi', () => {
     });
   });
 
+  describe('aykırı durumlar', () => {
+    it('üye girişi ya da SMS yolu kapatılınca önceden giren üye de harcayamaz; sipariş üyeye yazılır', async () => {
+      const m = await member('Kapanan Yol', 1_000);
+      const s = await signedIn(m);
+      try {
+        for (const memberLogin of ['CARD', 'OFF']) {
+          await setKiosk({ memberLogin });
+          expect((await quote(s, { member: true })).loyalty).toEqual({ canSpend: false, reason: 'SPEND_OFF' });
+          expect((await order(s, { member: true, loyaltyAmount: 1_000 }, 409)).reason).toBe('SPEND_OFF');
+        }
+      } finally { await setKiosk({ memberLogin: 'BOTH' }); }
+      expect(await balance(m.id)).toBe(1_000);
+    });
+  });
+
   describe('öteki program türleri', () => {
     it('ürün puanında seçilen kalemin bir adedi ödül olur', async () => {
       const cola = (await a.api.post('/pos/menu/items').send({ businessId: a.businessId, name: 'Kola', price: 4_000, taxRateBp: 1000 }).expect(201)).body.id;
