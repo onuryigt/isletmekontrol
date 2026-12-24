@@ -339,8 +339,10 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const [y, m, d] = today.split('-').map(Number);
   const range = deliveryReportRange(from ?? (to ? undefined : new Date(Date.UTC(y, m - 1, d - 29)).toISOString().slice(0, 10)), to, s.timezone);
   const createdAt = { gte: range.fromAt, lt: range.until };
-  const only = new Set(items);
-  const visits = (await tx.posQrVisit.findMany({ where: { branchId, createdAt } })).filter(v => !only.size || !v.itemId || only.has(v.itemId));
+  const visits = await tx.posQrVisit.findMany({
+    where: { branchId, createdAt, ...(items.length ? { OR: [{ itemId: null }, { itemId: { in: items } }] } : {}) },
+    select: { itemId: true, sessionHash: true, occupancyBp: true, createdAt: true },
+  });
   const allFeedback = await tx.posQrFeedback.findMany({
     where: { accountId: s.accountId, branchId, createdAt }, orderBy: { createdAt: 'desc' },
     select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true, seenAt: true, seenByName: true },
@@ -381,15 +383,20 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const boughtBy = new Map<string, Set<string>>();
   for (const q of requests) if (q.lineId && paid.has(q.lineId)) (boughtBy.get(q.itemId) ?? boughtBy.set(q.itemId, new Set()).get(q.itemId)!).add(q.sessionHash);
   const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, opens: 0, clicks: 0, occupancy: [] as number[] }));
+  // Saat dilimi çevirisi pahalıdır (200 bin kayıtta 15 sn); aynı çeyrek saatin yerel saati birdir, bir kez çevrilir.
+  const hourOf = new Map<number, number>();
   for (const v of visits) {
-    const bucket = buckets[Math.floor(localClock(v.createdAt, s.timezone).minute / 60)];
+    const quarter = Math.floor(v.createdAt.getTime() / 900_000);
+    let hour = hourOf.get(quarter);
+    if (hour === undefined) hourOf.set(quarter, hour = Math.floor(localClock(v.createdAt, s.timezone).minute / 60));
+    const bucket = buckets[hour];
     bucket[v.itemId ? 'clicks' : 'opens']++;
     if (v.occupancyBp !== null) bucket.occupancy.push(v.occupancyBp);
   }
   const opens = visits.filter(v => !v.itemId).length;
   const clicks = visits.length - opens;
   const share = (n: number, total: number) => total ? Math.round(n * 10000 / total) : 0;
-  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy), shareBp: only.size ? share(row.clicks, clicks) : share(row.opens + row.clicks, visits.length) }));
+  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy), shareBp: items.length ? share(row.clicks, clicks) : share(row.opens + row.clicks, visits.length) }));
   const productRows = products.map(p => {
     const hits = hitsOf.get(p.id)!;
     const seen = new Set(hits.map(v => v.sessionHash));
@@ -402,7 +409,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   return {
     range: { from: range.from, to: range.to }, items, asOf,
     totals: {
-      opens, clicks, sessions: new Set(visits.filter(v => !only.size || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length, unseen: allFeedback.filter(f => !f.seenAt).length,
+      opens, clicks, sessions: new Set(visits.filter(v => !items.length || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length, unseen: allFeedback.filter(f => !f.seenAt).length,
       avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,
       recommendBp: recommended.length ? share(recommended.filter(f => f.recommend).length, recommended.length) : null,
       moods: { GOOD: allFeedback.filter(f => f.mood === 'GOOD').length, OK: allFeedback.filter(f => f.mood === 'OK').length, BAD: allFeedback.filter(f => f.mood === 'BAD').length },

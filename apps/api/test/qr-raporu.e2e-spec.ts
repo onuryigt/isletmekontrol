@@ -108,6 +108,22 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     expect([403, 404]).toContain((await a.kit.api(manager).get(a.panel + '/report/export')).status);
   });
 
+  it('bir yılın ziyaretleri yerel saate dağılır; saat dilimi her kayıtta yeniden çevrilmez', async () => {
+    const from = new Date(Date.now() - 340 * 86_400_000).toISOString().slice(0, 10), to = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
+    await db.query(`INSERT INTO pos_qr_visits (id, account_id, branch_id, session_hash, item_id, created_at)
+      SELECT gen_random_uuid(), $1, $2, 'yil-' || n % 9000, CASE WHEN n % 4 = 0 THEN NULL ELSE $3::uuid END, $4::date + (1 + n % 299) * interval '1 day' + (n % 24) * interval '1 hour' + (n % 15) * interval '1 minute'
+      FROM generate_series(1, 20000) n`, [a.accountId, a.branchId, tea, from]);
+    // Çeviri pahalıdır: 200 bin ziyarette her kayıt çevrilince rapor sunucuyu 15 saniye tutuyordu.
+    const convert = jest.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    const r = await report(`?from=${from}&to=${to}&items=${tea}`);
+    const calls = convert.mock.calls.length;
+    convert.mockRestore();
+    expect(calls).toBeLessThan(299 * 24 + 100);
+    expect(r.totals).toMatchObject({ opens: 5000, clicks: 15000 });
+    const sums = (await db.query("SELECT extract(hour FROM created_at AT TIME ZONE 'UTC' AT TIME ZONE $2)::int AS hour, count(*) FILTER (WHERE item_id IS NULL)::int AS opens, count(item_id)::int AS clicks FROM pos_qr_visits WHERE branch_id = $1 AND session_hash LIKE 'yil-%' GROUP BY 1 ORDER BY 1", [a.branchId, r.timezone])).rows;
+    expect(r.hours.map((h: Row) => ({ hour: h.hour, opens: h.opens, clicks: h.clicks }))).toEqual(sums);
+  });
+
   it('şikâyete dönen görüş sayısı listenin ilk 300 satırıyla sınırlı değildir', async () => {
     await db.query(`INSERT INTO pos_qr_feedback (id, account_id, branch_id, session_hash, stars, created_at)
       SELECT gen_random_uuid(), $1, $2, 'toplu-' || n, 5, now() - n * interval '1 second' FROM generate_series(1, 301) n`, [a.accountId, a.branchId]);
