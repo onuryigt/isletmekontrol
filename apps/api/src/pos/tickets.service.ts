@@ -1474,7 +1474,6 @@ export class PosTicketsService {
     if (POS5_COMMANDS.has(dto.type)) {
       // Hak, sadakat ve kasa kayıtlarından önce kilitlenir; ters sıra iki ödemeyi birbirine kilitlerdi.
       if ((dto.type === 'PAY' || dto.type === 'CLOSE') && !holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
-      if (PAID_TICKET_COMMANDS.has(dto.type) && t.refunds.some(refundInProgress)) {
       if ((t.status === 'OPEN' || PAID_TICKET_COMMANDS.has(dto.type)) && t.refunds.some(refundInProgress)) {
         throw new ConflictException({
           statusCode: 409, code: 'POS_REFUND_PENDING',
