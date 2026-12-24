@@ -581,6 +581,18 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
       const idx = (await db.query(`SELECT indexdef FROM pg_indexes WHERE tablename = 'pos_print_jobs' AND indexname = 'pos_print_jobs_active_idx'`)).rows[0];
       expect(idx?.indexdef).toMatch(/WHERE/);
       await db.query('BEGIN');
+      // Otomatik istatistik bu hesap eklenmeden alınmışsa hesap tek satır sanılır ve düz hesap dizini seçilir. Dizinin
+      // var olma nedeni güncel istatistikle sınanır:
+      // binlerce bitmiş iş, birkaç bekleyen. Satırlar geri alınır.
+      const filled = await db.query(
+        `INSERT INTO pos_print_jobs (id, account_id, branch_id, printer_id, kind, content, document, status, created_at, updated_at)
+         SELECT gen_random_uuid(), j.account_id, j.branch_id, j.printer_id, 'KITCHEN', 'x', '{}'::jsonb,
+                CASE WHEN g % 1000 = 0 THEN 'PENDING' ELSE 'PRINTED' END, now() - g * interval '1 minute', now()
+         FROM (SELECT * FROM pos_print_jobs WHERE account_id = $1::uuid LIMIT 1) j, generate_series(1, 5000) g`,
+        [S.A.accountId],
+      );
+      expect(filled.rowCount).toBe(5000);
+      await db.query('ANALYZE pos_print_jobs');
       await db.query('SET LOCAL enable_seqscan = off');
       const plan = async (sql: string, params: unknown[] = []) =>
         (await db.query(`EXPLAIN ${sql}`, params)).rows.map((r: { 'QUERY PLAN': string }) => r['QUERY PLAN']).join('\n');
