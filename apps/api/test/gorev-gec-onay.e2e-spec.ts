@@ -12,7 +12,8 @@ describe('geç onaylanan görev', () => {
   let yonetici: Kisi;
   let planId: string;
   /** Şube görevi önceki ayın son günü öğlen (İstanbul) gönderdi. */
-  const gonderim = new Date(new Date().getFullYear(), new Date().getMonth(), 0, 9);
+  const [yil, ay] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()).split('-').map(Number);
+  const gonderim = new Date(Date.UTC(yil, ay - 1, 0, 9));
   const gun = gonderim.toISOString().slice(0, 10);
 
   const gonder = async (title: string, an: Date | null) => {
