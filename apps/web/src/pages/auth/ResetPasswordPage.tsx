@@ -5,13 +5,16 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
 import { readDemo } from '../../components/DemoNotice';
+import { roofPortal } from '../../lib/staffSite';
 import { AuthShell, DemoLogin } from './AuthShell';
 import { t, useLanguage } from '../../i18n';
 
 /** Bağlantıdaki anahtar adres çubuğunun # kısmında gelir; sunucu günlüklerine düşmez. */
 export function ResetPasswordPage() {
   useLanguage(); // dil değişince sayfa yeniden çizilsin
-  if (readDemo()) return <AuthShell title={t('Deneme ortamı')} subtitle={t('Bu deneme ortamında parola yenileme e-postası gönderilmez.')}>
+  const { hash } = useLocation();
+  // HQ ve Team parolası e-postayla değil sunucudaki betiğin yazdığı bağlantıyla belirlenir; denemede de çalışır.
+  if (readDemo() && !(roofPortal() && hash.length > 1)) return <AuthShell title={t('Deneme ortamı')} subtitle={t('Bu deneme ortamında parola yenileme e-postası gönderilmez.')}>
     <DemoLogin />
   </AuthShell>;
   return <ResetPasswordForm />;

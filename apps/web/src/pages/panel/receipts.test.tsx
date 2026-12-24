@@ -839,6 +839,32 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
       ...extra,
     });
 
+  it('kasası sayılmış ödeme panelden iade edilir; onaylı eski kapanış engel olmaz, silme gösterilmez', async () => {
+    const data = ticket();
+    const path = `/pos-admin/tickets/${TICKET}/payments/p1/return`;
+    const { api } = renderApp('/panel/fisler?fis=' + SALE_P, { ...signedIn, routes: posRoutes({
+      ['GET /pos-admin/tickets/by-sale/' + SALE_P]: ticket({
+        ticket: { ...data.ticket, payments: [{ ...data.ticket.payments[0], returnable: true }, { ...data.ticket.payments[0], id: 'p0', name: 'Kredi kartı', kind: 'CARD', status: 'RETURNED' }] },
+        refunds: [{ id: 'r1', seq: 1, kind: 'OPEN_RETURN', amount: 6_000, reason: 'Şikâyet', byName: 'Can Demir', createdAt: '2026-12-12T10:20:00Z' }],
+        panel: { ...data.panel, closingLocked: true, can: { ...data.panel.can, returnPayment: true } },
+      }),
+      ['POST ' + path]: {},
+    }) });
+    const actions = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    expect(within(actions).queryByRole('button', { name: /ödemesini sil$/ })).toBeNull();
+    expect(within(actions).getAllByRole('button', { name: /ödemesini iade et$/ })).toHaveLength(1);
+    expect(actions).toHaveTextContent('İade edildi');
+    expect(actions).toHaveTextContent('Açık adisyon iadesi #1');
+    await userEvent.click(within(actions).getByRole('button', { name: 'Nakit ödemesini iade et' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödemeyi iade et' });
+    expect(dialog).toHaveTextContent('Nakit iade şimdi açık olan kasadan çıkar');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Sebep/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hatalı tahsilat' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'İade et' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(1));
+    expect(api.find('POST', path)[0].body).toEqual({ reason: 'Hatalı tahsilat', reasonNote: null });
+  });
+
   it('D·P14/26 · onaydan önce ve vazgeçince kapanış isteği gitmez', async () => {
     const data = ticket();
     const path = '/pos-admin/tickets/' + TICKET + '/close';

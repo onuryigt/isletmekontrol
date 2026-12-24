@@ -1579,7 +1579,7 @@ const dict: Dictionary = {
   'Sıra {sortOrder} · {usage} kalemde kullanılıyor': 'Порядок {sortOrder} · используется в позициях: {usage}',
   'Sıra 0 ile 1000 arasında olmalı.': 'Порядок должен быть от 0 до 1000.',
   'Sistem': 'Система',
-  'Günler arası adisyon tahsilatı': 'Платежи по счетам за разные операционные дни',
+  'Günler arası adisyon tahsilatı': 'Оплаты счетов гостей за разные операционные дни',
   'Sistem toplamı ({sourceLabel})': 'Итог системы ({sourceLabel})',
   'Sistem tutarı ve fark, kapanışı onaylayan yöneticiye gösterilir.': 'Системная сумма и расхождение отображаются руководителю, подтверждающему закрытие.',
   'Sistemde {tutar} · {diffLabel}': 'В системе {tutar} · {diffLabel}',

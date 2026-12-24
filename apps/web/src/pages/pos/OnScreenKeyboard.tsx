@@ -1,4 +1,5 @@
 import { isTablet, nativeKeyboardOnly } from './keyboardPolicy';
+import { useHoldRepeat } from './useHoldRepeat';
 /**
  * D1-12: isteğe bağlı ekran klavyesi (dokunmatik kasa). Terminal ayarı
  * Tabletlerde veya `onScreenKeyboard` açıkken bağlanan alanlar sistem klavyesini açmaz
@@ -174,6 +175,7 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
     else cur.onChange(applyOskKey(cur.value, key, { upper, maxLength: cur.maxLength, layout: cur.layout }));
     if (upper) setUpper(false);
   };
+  const erase = useHoldRepeat(() => press('back'));
 
   const label = (k: string) =>
     k === 'back' ? 'Sil' : k === 'enter' ? 'Tamam' : k === 'hide' ? 'Klavyeyi kapat' : k === 'shift' ? 'Büyük harf' : k === 'space' ? 'Boşluk' : k === ',' ? 'Virgül' : upper ? k.toLocaleUpperCase('tr-TR') : k;
@@ -219,7 +221,7 @@ function Keyboard({ get, onClose }: { get: () => Binding; onClose(): void }) {
                     tabIndex={-1}
                     aria-label={label(k)}
                     aria-pressed={k === 'shift' ? upper : undefined}
-                    onClick={() => press(k)}
+                    {...(k === 'back' ? erase : { onClick: () => press(k) })}
                     sx={{
                       flex: wide,
                       minWidth: 0,
