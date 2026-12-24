@@ -28,7 +28,7 @@ import type { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, R
 import { FiscalEnd, FiscalZ, zLabel, zNumber } from './fiscal';
 import { paymentBreakdown } from './breakdown';
 import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseReused, type RepeatKey } from './repeat';
-import { checks, mismatches, offlineChecks, period, type Period, pulse, report, sales } from './report';
+import { checks, mismatches, offlineChecks, period, type Period, pulse, report, reportArea, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, money, reason, refuse, sameSession, sum, tillRequired } from './rules';
 import { coverAtClose, dayExpired, tillState } from './session-day';
@@ -42,6 +42,8 @@ import { currencyCode, moneyUnit } from '../../sales/currency';
 /** Köprünün baskı onayı süresine göre bir rapor fişinin en çok satırı. */
 const REPORT_MAX_LINES = 600;
 
+/** `billPrinter` ile aynı kural. */
+const REPORT_PRINTER = { kind: 'PRINTER', deviceType: { not: 'LABEL' } };
 type Stats = Awaited<ReturnType<typeof report>>['stats'];
 /** Hareket kaydında birim yazmaz: birden çok birimin cirosu toplanıp yazılmaz, tutar boş (0) kalır. */
 const logged = (stats: Stats) => stats.currencies.length > 1 ? 0 : stats.revenue;
@@ -235,10 +237,27 @@ export class DrawerService {
         canReport, canSpotCount: !!session && canSpotCount(ctx, session.cashierId), acceptsRequestId: true, acceptsSessionId: true, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
         people: people.map(m => ({ id: m.membershipId, name: m.fullName, approve: m.access.coversBranch('POS_APPROVE', site) })),
         terminals, control: { ...control, issues: issues.length, offline }, expenses, categories, denominations: DENOMINATIONS,
+        ...(canReport ? await this.reportChoices(tx, accountId, branchId) : {}),
         timeline: canReport ? await history(tx, accountId, branchId, p.from, p.to) : [],
         drawer: { id: drawer.id, name: MAIN_TILL, main: true }, part: session?.part ?? 1,
         tills: [{ id: drawer.id, name: MAIN_TILL, main: true, countedToday: days.length, session: session && { id: session.id, cashier: session.cashier,
           openedAt: session.openedAt, businessDate: dayOf(session.businessDate), overdue: overdueTill(session, today) } }],
+  /** Raporun yazıcı ve salon seçenekleri. */
+  private async reportChoices(tx: Tx, accountId: string, branchId: string) {
+    const where = { accountId, branchId, archivedAt: null };
+    const printers = await tx.posPrinter.findMany({ where: { ...where, ...REPORT_PRINTER }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, isDefault: true } });
+    const areas = await tx.posArea.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } });
+    return { reportPrinters: printers, reportAreas: areas };
+  }
+
+  /** İstekte seçilen yazıcı; seçilmediyse boş. Etiket yazıcısı ve mutfak ekranı rapor basmaz. */
+  private async chosenPrinter(tx: Tx, ctx: StaffCtx, id?: string | null) {
+    if (!id) return null;
+    const printer = await tx.posPrinter.findFirst({ where: { ...scope(ctx), id, archivedAt: null, ...REPORT_PRINTER } });
+    if (!printer) throw new BadRequestException({ statusCode: 400, code: 'POS_PRINTER_INVALID', message: tmsg('Seçilen yazıcı bu şubede bulunamadı ya da rapor basamaz.') });
+    return printer;
+  }
+
         canFinishDay: !session && !closed && days.length > 0, finishBlock: block, carriesOpenTickets: expired,
         canCloseTill: !!session && payer && holdsTill(ctx, session.cashierId), canFinalizeDay: payer,
         unfinishedDays: unfinished, carryOpenTicketDays: unfinished.filter(d => dayExpired(p.site, d, now)),
@@ -475,8 +494,8 @@ export class DrawerService {
     };
   }
 
-  private async print(tx: Tx, ctx: StaffCtx, stats: Stats, title: string, extra: { label: string; value: string }[] = []) {
-    const printer = await tx.posPrinter.findFirst({ where: { branchId: ctx.branchId, archivedAt: null, isDefault: true, kind: { not: 'KDS' } } });
+  private async print(tx: Tx, ctx: StaffCtx, stats: Stats, title: string, extra: { label: string; value: string }[] = [], printerId?: string) {
+    const printer = await this.chosenPrinter(tx, ctx, printerId) ?? await tx.posPrinter.findFirst({ where: { branchId: ctx.branchId, archivedAt: null, isDefault: true, kind: { not: 'KDS' } } });
     if (!printer) throw new BadRequestException('Şubeye varsayılan yazıcı atayın veya yazdırmadan kapatın.');
     const doc = await this.receipts.document(tx, ctx, 'REPORT', this.reportData(ctx, stats, title, extra), { columns: printer.columns });
     return this.queue.enqueue(tx, { ...scope(ctx), printerId: printer.id, ...doc, kind: 'REPORT', createdByName: ctx.staffName, createdTerminalId: ctx.terminalId });
@@ -489,19 +508,20 @@ export class DrawerService {
     const now = new Date();
     // Açık kasa varsa onun günü: süresi dolan kasada da kapatılacak gün okunur, takvim günü değil.
     const p = await period(tx, site, now, session ? dayOf(session.businessDate) : undefined, query);
-    const filter = query.scope === 'branch' ? query : { ...query, memberId: query.memberId ?? ctx.membershipId };
+    const area = await reportArea(tx, accountId, branchId, query.areaId);
+    const filter = { memberId: query.memberId ?? (query.scope === 'branch' ? undefined : ctx.membershipId), terminalId: query.terminalId, tables: area?.tables };
     if (!query.from && session && query.scope !== 'branch') {
       const handover = await tx.posCashMovement.findFirst({ where: { sessionId: session.id, kind: 'HANDOVER' }, orderBy: { createdAt: 'desc' } });
       p.from = handover?.createdAt ?? session.openedAt;
     }
     const { stats, rows } = await report(tx, p, now, filter);
-    const lists = await reportLists(tx, p, rows, stats.openCurrency, { memberId: query.memberId, terminalId: query.terminalId });
+    const lists = await reportLists(tx, p, rows, stats.openCurrency, { ...filter, memberId: query.memberId });
     const { memberId, terminalId } = filter;
     const member = memberId && memberId !== ctx.membershipId
       ? await tx.membership.findFirst({ where: { id: memberId, accountId }, select: { user: { select: { fullName: true } } } }) : null;
     const terminal = terminalId ? await tx.posTerminal.findFirst({ where: { id: terminalId, accountId, branchId }, select: { name: true } }) : null;
     const applied = { scope: query.scope === 'branch' ? 'branch' : 'shift', terminalName: terminal?.name ?? null,
-      memberName: memberId === ctx.membershipId ? ctx.staffName : member?.user.fullName ?? null };
+      memberName: memberId === ctx.membershipId ? ctx.staffName : member?.user.fullName ?? null, ...(area && { areaName: area.name }) };
     return { session, stats, applied, ...lists };
   }
 
@@ -509,7 +529,10 @@ export class DrawerService {
     return this.db.run(ctx, async tx => {
       const site = await coveredBranch(tx, ctx.access, ctx.branchId, ['POS_REPORTS_VIEW']);
       const { session: s, stats, applied, products, couriers } = await this.collect(tx, ctx, site, query);
-      const job = query.print ? await this.print(tx, ctx, stats, 'X · Ara rapor') : undefined;
+      // Süzgeçli fiş, hangi süzgeçle alındığını yazar.
+      const named = [{ label: 'Personel', value: query.memberId && applied.memberName }, { label: 'Terminal', value: applied.terminalName }, { label: 'Salon', value: applied.areaName }]
+        .flatMap(({ label, value }) => value ? [{ label, value }] : []);
+      const job = query.print ? await this.print(tx, ctx, stats, 'X · Ara rapor', named, query.printerId) : undefined;
       await log(tx, ctx, s, 'X', logged(stats), job ? 'Yazdırıldı' : undefined, job?.id);
       return { ...withCosts(ctx.access, site, stats), applied, products, couriers, job };
     }, { timeoutMs: 20000 });
@@ -529,11 +552,11 @@ export class DrawerService {
       const sent = () => tx.posPrintJob.findFirst({ where: { ...scope(ctx), dedupeKey }, select: { id: true, status: true, printerId: true } });
       const earlier = await sent();
       if (earlier) return answer(earlier, true);
-      const printer = await billPrinter(tx, ctx);
+      const printer = await this.chosenPrinter(tx, ctx, body.printerId) ?? await billPrinter(tx, ctx);
       if (!printer) throw new BadRequestException({ statusCode: 400, code: 'POS_NO_BILL_PRINTER',
         message: tmsg('Şubede varsayılan (adisyon) yazıcısı yok. Panelden bir yazıcıyı varsayılan yapın.') });
       const query: ReportFilter = { scope: view, from: body.from ?? undefined, to: body.to ?? undefined,
-        memberId: body.memberId ?? undefined, terminalId: body.terminalId ?? undefined };
+        memberId: body.memberId ?? undefined, terminalId: body.terminalId ?? undefined, areaId: body.areaId ?? undefined };
       const { session, stats, applied, ...lists } = await this.collect(tx, ctx, site, query);
       const products = selectCategories(lists.products, body.categories);
       const sections = REPORT_SECTIONS.filter(s => wanted.includes(s));
@@ -558,6 +581,7 @@ export class DrawerService {
         message: tmsg('Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.', { satir: lines, sinir: REPORT_MAX_LINES }),
         lines, limit: REPORT_MAX_LINES });
       const job = await this.queue.enqueue(tx, { ...scope(ctx), printerId: printer.id, ...doc, kind: 'REPORT', dedupeKey,
+        ...(applied.areaName ? [`${w.area}: ${applied.areaName}`] : []),
         createdByName: ctx.staffName, createdTerminalId: ctx.terminalId });
       if (job.duplicate) return answer((await sent())!, true);
       await log(tx, ctx, session, 'X', logged(stats), 'Yazdırıldı', job.id);
@@ -810,8 +834,9 @@ export class DrawerService {
       const now = new Date();
       const p = await period(tx, site, now, undefined, q);
       const all = await sales(tx, p);
-      const { stats, rows } = await report(tx, p, now, q, all);
-      const lists = await reportLists(tx, p, rows, stats.openCurrency, { memberId: q.memberId, terminalId: q.terminalId });
+      const filter = { memberId: q.memberId, terminalId: q.terminalId, tables: (await reportArea(tx, access.accountId, id, q.areaId))?.tables };
+      const { stats, rows } = await report(tx, p, now, filter, all);
+      const lists = await reportLists(tx, p, rows, stats.openCurrency, filter);
       const issues = await mismatches(tx, id, all);
       const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });

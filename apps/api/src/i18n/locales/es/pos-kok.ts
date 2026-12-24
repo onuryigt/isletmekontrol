@@ -110,6 +110,8 @@ const sozluk: Record<string, string> = {
   "Alınan nakit tutardan az.": "El efectivo recibido es inferior al importe.",
   "Ana kasa": "Caja principal",
   "Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.": "Solo puede ser caja principal un terminal conectado con la aplicación de caja (Windows).",
+  "Salon bulunamadı.": "Salón no encontrado.",
+  "Seçilen yazıcı bu şubede bulunamadı ya da rapor basamaz.": "La impresora seleccionada no se encontró en esta sucursal o no puede imprimir informes.",
   "Hazır açılış tutarları liste olmalı.": "Los importes de apertura predefinidos deben ser una lista.",
   "En çok 6 hazır açılış tutarı tanımlanabilir.": "Se pueden definir como máximo 6 importes de apertura predefinidos.",
   "Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.": "Un importe de apertura predefinido debe ser cero o positivo.",

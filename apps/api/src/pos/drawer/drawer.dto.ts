@@ -103,7 +103,11 @@ export class ReportPrint {
   @IsOptional() @IsUUID() terminalId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(200, { each: true }) categories?: string[] | null;
   @IsOptional() @IsBoolean() options?: boolean | null;
+  /** Yalnız bu salonun masalarındaki adisyonlar. Masasız satış ve cari tahsilat hiçbir salona girmez. */
+  @IsOptional() @IsUUID() areaId?: string;
   @IsOptional() @IsIn(POS_LANGUAGES) language?: PosLanguage | null;
+  /** Yalnız `print` ile: fişin basılacağı yazıcı. Verilmezse şubenin varsayılanı. */
+  @IsOptional() @IsUUID() printerId?: string;
 }
 
 export class DrawerRules {
@@ -115,6 +119,10 @@ export class DrawerRules {
   @IsOptional() @IsInt() @Min(1) @Max(48) maxOpenHours?: number | null;
 }
 export class Resolution {
+  /** `ReportFilter.areaId` ile aynı. */
+  @IsOptional() @IsUUID() areaId?: string | null;
+  /** Fişin basılacağı yazıcı; verilmezse terminalin adisyon yazıcısı. */
+  @IsOptional() @IsUUID() printerId?: string | null;
   @IsUUID() saleId!: string;
   @IsString() @MaxLength(300) note!: string;
 }
