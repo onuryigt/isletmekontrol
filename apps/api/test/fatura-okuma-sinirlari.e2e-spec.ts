@@ -154,6 +154,8 @@ describe('fatura eşleme ve okuma sınırları', () => {
        INSERT INTO ledger_invoice_exports SELECT gen_random_uuid(), account_id, business_id, id, $2, 'GENEL', 'x', decided_at, now(), NULL, 'Deneme' FROM d`,
       [inv.id, A.businessId],
     );
+    // Topluca yazılan tablonun istatistiği tazelenir: önceki test dosyası tabloyu boşalttıysa eski istatistikle sayım 50 saniye sürüyor.
+    await db.query('ANALYZE ledger_invoices, ledger_invoice_exports');
     const j = (await api(A).get('/accounting/journal').query({ businessId: A.businessId, from: '2025-03-10', to: '2025-03-10' }).expect(200)).body;
     expect(j).toMatchObject({ truncated: true, exportCounts: { none: 1, exported: 33_000, changed: 0, removed: 0 }, removedDocuments: [] });
   });
