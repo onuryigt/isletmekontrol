@@ -96,5 +96,28 @@ function yieldIn(quantity: Dec, from: UnitRow, to: UnitRow, name: string): Dec {
   return next;
 }
 
+/** Seviyenin yeni birimdeki karşılığı; başka aileye geçilirse çevrim bilinemez, sayı kalır. 0'a yuvarlanan seviye izlemeyi kapatmasın. */
+export function rebasedLevel(level: Dec | null, from: UnitRow, to: UnitRow): Dec | null {
+  if (!level || level.isZero() || from.family !== to.family) return level;
+  const next = convertQuantity(level, from, to);
+  return next.isZero() ? dec('0.0001') : next;
+}
+
+/** Liste fiyatının yeni birimdeki karşılığı (kuruş). Kuruşa yuvarlanınca yüzde birden çok sapan fiyat boşalır: yanlış fiyat kalmasın. */
+export function rebasedListPrice(price: number | null, from: UnitRow, to: UnitRow): number | null {
+  if (!price || from.family !== to.family) return price;
+  const exact = dec(price).mul(dec(to.ratio)).div(dec(from.ratio));
+  const next = exact.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+  return next.sub(exact).abs().gt(exact.mul('0.01')) || next.gt(2_147_483_647) ? null : Number(next);
+}
+
+/** Şubelerin kendi kritik ve azami seviyeleri de stok birimiyle saklanır; birimle birlikte çevrilir. */
+export async function rebaseBranchLevels(tx: Tx, productId: string, from: UnitRow, to: UnitRow): Promise<number> {
+  if (from.family !== to.family) return 0;
+  const rows = await tx.stockBranchLevel.findMany({ where: { productId }, select: { id: true, criticalLevel: true, maxLevel: true } });
+  for (const r of rows) await tx.stockBranchLevel.update({ where: { id: r.id }, data: { criticalLevel: rebasedLevel(r.criticalLevel, from, to), maxLevel: rebasedLevel(r.maxLevel, from, to) } });
+  return rows.length;
+}
+
 export const unitTooCoarseText = (name: string, recipe: string) => tmsg('{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.', { ad: name, recete: recipe });
 export const openWorkOrderText = (name: string, no: number) => tmsg('{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.', { ad: name, no });

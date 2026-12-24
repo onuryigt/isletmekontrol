@@ -79,6 +79,46 @@ describe('stok biriminin değişmesi ve reçeteler', () => {
     expect([await base(id, safran), await cardUnit(safran)]).toEqual([[0.02], unit.g]);
   });
 
+  it('gelmeyen seviye, koli ve fiyat yeni birime çevrilir; şube seviyesi de; gelen değer olduğu gibi yazılır', async () => {
+    const levels = { criticalLevel: 5_000, maxLevel: 20_000, listPrice: 30 };
+    const seed = async (name: string) => {
+      const id = await card(name, 'g');
+      await api().patch(`/stock/products/${id}`).send({ ...levels, requestPackQuantity: 2_500 }).expect(200);
+      await k.db.query(`INSERT INTO stock_branch_levels (id, account_id, business_id, branch_id, product_id, critical_level, max_level, updated_by_name, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 1500, NULL, 'Test', now())`, [A.accountId, A.businessId, A.branchId, id]);
+      return id;
+    };
+    const read = async (id: string) => {
+      const { rows } = await k.db.query(`SELECT p.critical_level::float8 AS critical, p.max_level::float8 AS max, p.list_price AS price, p.request_pack_quantity::float8 AS pack, b.critical_level::float8 AS "branchCritical", b.max_level::float8 AS "branchMax"
+        FROM stock_products p JOIN stock_branch_levels b ON b.product_id = p.id WHERE p.id = $1`, [id]);
+      return rows[0];
+    };
+    const inKg = { critical: 5, max: 20, price: 30_000, pack: 2.5, branchCritical: 1.5, branchMax: null };
+    const pirinc = await seed('Pirinç');
+    await toUnit(pirinc, 'kg');
+    expect(await read(pirinc)).toEqual(inKg);
+    // Geri dönünce aynı sayılar.
+    await toUnit(pirinc, 'g');
+    expect(await read(pirinc)).toEqual({ critical: 5_000, max: 20_000, price: 30, pack: 2_500, branchCritical: 1_500, branchMax: null });
+
+    const bulgur = await seed('Bulgur');
+    expect((await api().post('/stock/products/import').send({ businessId: A.businessId, dryRun: false, rows: [{ name: 'Bulgur', unit: 'kg', maxLevel: 25 }] }).expect(200)).body.summary).toMatchObject({ update: 1, error: 0 });
+    expect(await read(bulgur)).toEqual({ ...inKg, max: 25 });
+
+    // Kart formu üç alanı da gönderir: yazılan sayı yeni birimindir. Çevrilen azami, gelen kritikle denetlenir.
+    const nohut = await seed('Nohut');
+    await api().patch(`/stock/products/${nohut}`).send({ unitId: unit.kg, criticalLevel: 21 }).expect(400);
+    await api().patch(`/stock/products/${nohut}`).send({ unitId: unit.kg, criticalLevel: 4, maxLevel: 8, listPrice: 45_000 }).expect(200);
+    expect(await read(nohut)).toEqual({ ...inKg, critical: 4, max: 8, price: 45_000 });
+
+    // Kuruşa oturmayan fiyat yanlış yazılmaz, boşalır; 0'a yuvarlanan seviye izlemeyi kapatmaz.
+    const kimyon = await card('Kimyon', 'kg');
+    await api().patch(`/stock/products/${kimyon}`).send({ listPrice: 250 }).expect(200);
+    await toUnit(kimyon, 'g');
+    await api().patch(`/stock/products/${kimyon}`).send({ criticalLevel: 0.03 }).expect(200);
+    await toUnit(kimyon, 'kg');
+    expect((await api().get('/stock/products').query({ businessId: A.businessId, q: 'Kimyon' }).expect(200)).body.items[0]).toMatchObject({ listPrice: null, criticalLevel: 0.0001 });
+  });
+
   it('başka aileye geçen birimde satır olduğu gibi kalır', async () => {
     const sut = await card('Süt', 'lt');
     const id = await recipe('Sütlaç', [{ productId: sut, quantity: 200, unitId: unit.ml }]);
