@@ -941,6 +941,7 @@ const sozluk: Record<string, string> = {
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "Hay líneas de precio por canal sin sucursal; elimínelas y vuelva a intentarlo.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'Mientras tanto, la caja se cerró y se volvió a abrir. Cuente el dinero de nuevo.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'Mientras tanto, la caja se cerró y se volvió a abrir. Esta operación no se guardó. Actualice la pantalla de caja e introdúzcala de nuevo.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'Mientras tanto, la caja se cerró. Este cobro no se guardó. Actualice la pantalla e introdúzcalo de nuevo.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'Este identificador de solicitud ya se ha usado. Compruebe los movimientos de caja; si la operación no aparece, introdúzcala de nuevo.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Los pagos sin conexión pendientes de envío han cambiado. Revise la lista actualizada y confirme de nuevo.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "Para el límite por cliente, indique cuántas veces y en cuántos días.",
@@ -968,6 +969,20 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "Solo se puede reembolsar un pago recibido.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "La caja de este pago aún no se ha contado. Elimine el pago en lugar de reembolsarlo.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "El dinero reembolsado sale de la caja abierta. Abra primero la caja.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Una cuenta admite como máximo {limit} en efectivo. Ya se han cobrado {before} en efectivo; puede cobrar como máximo {remaining} más. Cobre el resto con otro método.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Se puede cobrar como máximo {limit} en efectivo por cuenta de cliente y día. Hoy se han cobrado {before} en efectivo; puede cobrar como máximo {remaining} más. Cobre el resto con otro método.",
+  "Kasada nakit birikti: {şube}": "Demasiado efectivo en la caja: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "Se ha superado el límite de efectivo fijado para {kasa}. Envíe el dinero al banco o a la central y registre la salida de caja.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "La cuenta seleccionada se ha saldado o anulado entretanto. El cobro no se ha guardado. Actualice la lista y vuelva a seleccionar.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "La deuda pendiente de la cuenta seleccionada ha cambiado. El cobro no se ha guardado. Actualice la lista y vuelva a seleccionar.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "El total de las cuentas seleccionadas no puede superar el cobro y una cuenta no puede seleccionarse dos veces.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Para anular un cobro se necesita permiso para gestionar cuentas y eliminar pagos.",
+  "Tahsilat iadesi": "Devolución de cobro",
+  "Tahsilat bulunamadı.": "Cobro no encontrado.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Solo la sucursal que recibió este cobro puede anularlo.",
+  "Ürünü kayıtlı olmayan satış": "Venta sin productos registrados",
+  "Carinin aldığı ürünler": "Productos comprados a cuenta",
+  "Son alış tarihi": "Fecha de la última compra",
 };
 
 export default sozluk;

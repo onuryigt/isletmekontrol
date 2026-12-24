@@ -242,6 +242,8 @@ export class ChequesService {
       if (received && !party.isCustomer) throw new BadRequestException('Alınan çek ya da senet bir müşteri carisinden gelmeli.');
       if (!received && !party.isSupplier) throw new BadRequestException('Verilen çek ya da senet bir tedarikçi carisine verilmeli.');
       const serialNo = clean(dto.serialNo) as string;
+      // Aynı anda gelen eş istekler sıraya girer; ikincisi ilk kaydı görür, cariye ikinci tahsilat ya da ödeme yazılmaz.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${['cek', branch.businessId, dto.direction, dto.partyId.toLowerCase(), serialNo].join(':')},0))`;
       const dup = await tx.cheque.findFirst({ where: { businessId: branch.businessId, direction: dto.direction, serialNo, partyId: dto.partyId, status: { notIn: ['RETURNED'] } }, select: { id: true } });
       if (dup) throw new ConflictException(tmsg('{serialNo} seri numaralı belge bu cari için zaten kayıtlı.', { serialNo }));
       const actor = await actorName(tx, access);

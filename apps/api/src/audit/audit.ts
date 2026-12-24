@@ -652,6 +652,7 @@ export const AUDIT_ACTIONS = {
   'pos.discount_archived': 'İndirim türü arşivlendi',
   'pos.ops_policy_updated': 'Servis ücreti ve indirim kuralları değişti',
   'pos.role_limits_updated': 'Satış ekranı rol limitleri değişti',
+  'pos.cash_limits_updated': 'Nakit sınırı değişti',
   'pos.approval_rules_updated': 'Satış ekranı onay kuralları değişti',
   'pos.promotion_saved': 'Promosyon kaydedildi',
   'pos.promotion_deleted': 'Promosyon kalıcı silindi',
