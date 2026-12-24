@@ -24,6 +24,8 @@ import { priceTicket } from './pricing';
 import { CouponReason, manualChoices, promoDefOf } from './promo-ops';
 import { usageCounts } from './promo-rights';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
+import { promoNotesView, promoNoteText } from './promo-note-language';
+import { prepareLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -395,13 +397,14 @@ export class PosPromoService {
         if (draft.applyMode !== 'AUTO') selected.add('draft');
         if (editedId && draft.usageLimit != null) limited.push(editedId);
       }
+      await prepareLanguage(tx);
       const usage = await usageCounts(tx, b.id, limited);
       if (editedId) usage.set('draft', usage.get(editedId) ?? 0);
       const coupons: ({ code: string; valid: true; promotionId: string; name: string } | { code: string; valid: false; reason: CouponReason; message: string })[] = [];
       for (const code of new Set(dto.couponCodes ?? [])) {
         const key = code.trim().toUpperCase();
         const p = draft?.couponCode === key ? { ...draft, id: 'draft' } : byCode.get(key);
-        const fail = (reason: CouponReason, message: string) => coupons.push({ code, valid: false, reason, message });
+        const fail = (reason: CouponReason, message: string) => coupons.push({ code, valid: false, reason, message: promoNoteText(message) });
         if (!p) fail('NOT_FOUND', 'Kupon kodu bulunamadı.');
         else if (!p.active) fail('INACTIVE', 'Kupon şu an kapalı.');
         else if (p.endsAt && at > p.endsAt) fail('EXPIRED', 'Kuponun süresi bitti.');
@@ -431,7 +434,7 @@ export class PosPromoService {
           return { index, itemId: l.item.id, name: l.item.name, quantity: l.quantity, unitPrice: l.unitPrice, gross: p.gross, promo: p.promo, net: p.net, promotionName: res.lines.get(l.key)?.name ?? null, excluded: l.excluded };
         }),
         totals: { subtotal: pricing.subtotal, promoTotal: pricing.promoTotal, ticketPromo: pricing.ticketPromo, total: pricing.total, taxTotal: pricing.taxTotal },
-        promotions: res.notes.map((n) => (n.promotionId === 'draft' ? { ...n, promotionId: null, draft: true } : { ...n, draft: false })),
+        promotions: promoNotesView(res.notes).map((n) => (n.promotionId === 'draft' ? { ...n, promotionId: null, draft: true } : { ...n, draft: false })),
         coupons,
       };
     });

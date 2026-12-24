@@ -136,7 +136,7 @@ Stok (`stock-sales.service.ts`):
 - Adisyon iptal edilse de zayi kalır; satış silinirse geri yazılır.
 - Zayisiz fişin içerik özeti değişmedi; var olan uzlaştırmalar yeniden yapılmaz.
 
-38. aşamanın şüpheli işlem kuralları (iptal, yüksek indirim) POS satışında da tetiklenir; yazma yolu aynı.
+38. aşamanın şüpheli işlem kuralları (iptal, yüksek indirim) POS satışında da tetiklenir; yazma yolu aynı. Bildirim adisyon kapandığında ya da iptal edildiğinde, indirim ve ikramda adisyon başına bir kez gider (`docs/asama-37.md`).
 
 ### Değiştirilemez olay günlüğü ve işlem günlüğü
 

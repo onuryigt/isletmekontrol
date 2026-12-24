@@ -13,15 +13,15 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { MemoryRateLimiter } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { trMatch } from '../db/tr-search';
+import { escapeLike, trMatch } from '../db/tr-search';
 import { tmsg } from '../i18n/msg';
 import { type Lang, t } from '../i18n/dictionary';
 import { toCsv } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
 import { buildXlsx } from '../timesheet/xlsx';
 import type { CancelCouponsDto, CouponExportQueryDto, CouponListQueryDto, CouponStatus, GenerateCouponsDto } from './ops.dto';
+import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { applied, HOLDS } from './promo-rights';
 import { localDateRange } from './promotions';
@@ -43,15 +43,46 @@ export const couponKey = (typed: string) => typed.toUpperCase().replace(/[\s-]/g
 
 const MISS_LIMIT = 10;
 const MISS_WINDOW_MS = 10 * 60_000;
-const misses = new MemoryRateLimiter();
-const missKey = (ctx: StaffCtx) => `kupon|${ctx.accountId}|${ctx.terminalId || ctx.membershipId}`;
 
-/** Kasada art arda 10 yanlış koddan sonra kod girişi durur: kod deneyerek bulunmasın. */
-export function assertCouponAttempt(ctx: StaffCtx) {
-  if (misses.remaining(missKey(ctx), MISS_LIMIT) > 0) return;
-  throw new HttpException({ statusCode: 429, code: 'POS_COUPON_LOCKED', message: tmsg('Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.') }, HttpStatus.TOO_MANY_REQUESTS);
+const locked = () => new HttpException({ statusCode: 429, code: 'POS_COUPON_LOCKED', message: tmsg('Çok fazla yanlış kod girildi. 10 dakika sonra yeniden deneyin.') }, HttpStatus.TOO_MANY_REQUESTS);
+
+/**
+ * Kasada art arda 10 yanlış koddan sonra kod girişi durur: kod deneyerek bulunmasın.
+ * Kod, adisyon işleminden önce ayrı bir işlemde aranır: komut reddedilip geri alınsa
+ * da yanlış deneme sayılır. Sayaç veritabanındadır; bütün sunucular aynı sayacı görür.
+ * Dönen hata adisyon işleminde, kodun sırası gelince fırlatılır: tekrar gelen komut
+ * kayıtlı sonucunu alır, bayat ya da kilitli adisyon kendi nedenini söyler.
+ */
+export async function couponAttempt(db: PrismaService, ctx: StaffCtx, ticketId: string, dto: TicketCommandDto): Promise<HttpException | null> {
+  const typed = dto.type === 'APPLY_PROMOTION' && !dto.offline ? dto.couponCode : undefined;
+  if (!typed) return null;
+  return db.run({ accountId: ctx.accountId }, async (tx) => {
+    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true, status: true, version: true } });
+    if (!t || t.branchId !== ctx.branchId || t.status !== 'OPEN' || t.version !== dto.version) return null;
+    const actorId = ctx.terminalId || ctx.membershipId;
+    const since = new Date(Date.now() - MISS_WINDOW_MS);
+    const row = await tx.posCouponMiss.findUnique({ where: { accountId_actorId: { accountId: ctx.accountId, actorId } } });
+    if (row && row.count >= MISS_LIMIT && row.windowStartedAt > since) return locked();
+    if (await promotionOfCode(tx, ctx.businessId, typed)) return null;
+    // Tek cümle: aynı anda gelen yanlış kodlar birbirini ezmez, sınırı aşan da kilitli sayılır.
+    const [miss] = await tx.$queryRaw<{ count: number }[]>(Prisma.sql`
+      INSERT INTO pos_coupon_misses AS m (account_id, actor_id, count, window_started_at)
+      VALUES (${ctx.accountId}::uuid, ${actorId}::uuid, 1, ${new Date()})
+      ON CONFLICT (account_id, actor_id) DO UPDATE SET
+        count = CASE WHEN m.window_started_at > ${since} THEN LEAST(m.count, ${MISS_LIMIT}) + 1 ELSE 1 END,
+        window_started_at = CASE WHEN m.window_started_at > ${since} THEN m.window_started_at ELSE EXCLUDED.window_started_at END
+      RETURNING count`);
+    return miss.count > MISS_LIMIT ? locked() : null;
+  });
 }
-export const couponMissed = (ctx: StaffCtx) => void misses.hit(missKey(ctx), MISS_LIMIT, MISS_WINDOW_MS);
+
+/** Yazılan kodun kampanyası: önce ortak kod, sonra tek kullanımlık kod. */
+export async function promotionOfCode(tx: Tx, businessId: string, typed: string) {
+  const shared = await tx.posPromotion.findFirst({ where: { businessId, applyMode: 'COUPON', couponCode: { equals: escapeLike(typed.trim()), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
+  if (shared) return { promotion: shared, single: null };
+  const single = await findCoupon(tx, businessId, typed);
+  return single && { promotion: single.promotion, single };
+}
 
 // ---- Adisyon tarafı ----
 

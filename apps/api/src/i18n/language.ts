@@ -173,4 +173,22 @@ export async function requestLanguage(): Promise<PanelLanguage> {
   return state.resolved;
 }
 
+/**
+ * Şu anki isteğin dili, beklemeden: yanıt satırlarını kuran eşzamanlı kod için.
+ * Dil ancak hesabın ayarından bulunabiliyorsa önce `prepareLanguage`
+ * beklenmiş olmalıdır; yoksa Türkçe döner.
+ */
+export function currentLanguage(): PanelLanguage {
+  const state = languageStorage.getStore();
+  if (!state) return 'tr';
+  return state.resolved ?? requestLanguageSync(state.req) ?? 'tr';
+}
+
+/** `currentLanguage` için hesabın dilini açık işlemin içinde okur (ikinci bağlantı açmaz). */
+export async function prepareLanguage(tx: Tx): Promise<void> {
+  const state = languageStorage.getStore();
+  if (!state || state.resolved || requestLanguageSync(state.req)) return;
+  state.resolved = await accountLanguage(tx, state.req.access!.accountId!);
+}
+
 export const SUPPORTED_LANGUAGES = PANEL_LANGUAGES;
