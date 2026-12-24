@@ -152,6 +152,8 @@ export interface PdfReportOptions {
   timeZone: string;
   /** Sabit metinlerin (altbilgi, boş tablo, imza) dili; varsayılan Türkçe. */
   lang?: Lang;
+  /** İçerikte Arapça metin var (başlık ve dil Arapça değilse). */
+  arabic?: boolean;
 }
 
 const MARGIN = 32;
@@ -170,7 +172,7 @@ export class PdfReport {
       bufferPages: true,
       compress: true,
       info: { Title: opts.title, Creator: 'İşletme Kontrol', Producer: 'İşletme Kontrol' },
-    }, opts.lang === 'ar' || hasArabic(opts.title));
+    }, opts.arabic || opts.lang === 'ar' || hasArabic(opts.title));
     this.doc.font('R').fillColor(PDF_COLORS.ink);
     this.header();
   }
