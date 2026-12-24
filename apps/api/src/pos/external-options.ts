@@ -14,7 +14,8 @@ import { tmsg } from '../i18n/msg';
 import { normKey } from '../sales/parse';
 import { barcodeOwner } from './catalog-extras';
 import { type CodeRow, type ExternalActor, fieldChanges, loadCodes, RowFail, RowReport, saveCodes, toMinor, via, type WriteResult } from './external-catalog';
-import { checkGroup, checkVisible, normalizeRules, optionSaleKey } from './options.service';
+import { checkGroup, checkVisible, normalizeRules } from './options.service';
+import { optionSaleKey, syncSourceGroup } from './options-source';
 
 export interface ExternalOption {
   externalId: string;
@@ -61,6 +62,8 @@ export async function writeGroups(tx: Tx, a: ExternalActor, businessId: string, 
   const codeOf = new Map([...groupOf].map(([code, id]) => [id, code]));
   const ids = [...new Set(rows.flatMap((r) => [groupOf.get(r.externalId), r.id].filter((x): x is string => !!x)))];
   await tx.$executeRaw`SELECT g.id FROM ${idList(ids)} JOIN pos_option_groups g ON g.id = w.id WHERE g.account_id = ${accountId}::uuid ORDER BY g.id FOR NO KEY UPDATE OF g`;
+  // Kategoriden dolan grup, ekrandaki gibi önce kategorisiyle eşitlenir; kuralları güncel seçeneklerle denetlenir.
+  for (const { id } of await tx.posOptionGroup.findMany({ where: { id: { in: ids }, businessId, archivedAt: null, sourceCategoryId: { not: null } }, orderBy: { id: 'asc' }, select: { id: true } })) await syncSourceGroup(tx, id, null, true);
   const groups = new Map((await tx.posOptionGroup.findMany({ where: { id: { in: ids }, businessId }, include: { options: { orderBy: { sortOrder: 'asc' } } } })).map((g) => [g.id, g]));
   const optionCodes = new Map<string, CodeRow[]>();
   for (const c of await loadCodes(tx, 'OPTION', ids)) optionCodes.set(c.scopeId, [...(optionCodes.get(c.scopeId) ?? []), c]);
@@ -107,7 +110,8 @@ export async function writeGroups(tx: Tx, a: ExternalActor, businessId: string, 
     const o = planOptions(r, g ? g.options : [], new Map((optionCodes.get(id) ?? []).map((c) => [c.externalId, c.target])), g?.id);
     const live = o.final.filter((x) => !x.archivedAt);
     if (live.length > MAX_OPTIONS) throw new RowFail('GROUP_INVALID', tmsg('Bir grupta en çok {max} seçenek olabilir.', { max: MAX_OPTIONS }), g?.id);
-    if (!archivedAt && !g?.sourceCategoryId) {
+    if (g?.sourceCategoryId && kind === 'PORTION') throw new RowFail('GROUP_INVALID', tmsg('Porsiyon (boy) grubu kategoriden doldurulmaz; seçenek grubu seçin.'), g.id);
+    if (!archivedAt) {
       rule(g?.id, () => {
         checkGroup(rules, live);
         for (const l of hidden.filter((x) => x.groupId === id)) {

@@ -36,7 +36,7 @@ Ayarlar > Veri API'si, anahtar oluşturma. **Yetenek bayrağı:** `GET /api-acce
 
 **Kapsam.** Ürün, seçenek ve varsayılan fiyat işletmenin bütün şubelerinde ortaktır. `businessId` ile yazmak için anahtar bütün şubelere verilmiş ya da işletmenin bütün açık şubelerini kapsıyor olmalı; değilse `403 BRANCH_SCOPE`. Şubeleri tek tek seçilmiş anahtar, yeni şube açılınca işletme genelini yazamaz olur.
 
-**Dış kod.** `externalId` (1-100 karakter, büyük küçük harf ayrılır) sizin programınızdaki koddur. Ürün ve grup kodu işletmede, seçenek kodu kendi grubunda tekildir.
+**Dış kod.** `externalId` (1-100 karakter, büyük küçük harf ayrılır) sizin programınızdaki koddur. Ürün ve grup kodu işletmede, seçenek kodu kendi grubunda tekildir. Bir ürünün tek dış kodu vardır ve işletmenin bütün anahtarları aynı kodları görür: iki ayrı program yazacaksa aynı kodları kullanmalıdır.
 
 **Yalnız gönderilen alan değişir.** `code`, `barcode`, `description` ve `prompt` için `null` ya da `""` "kaldır" demektir; öteki alanlarda `null` göndermemekle aynıdır (şube fiyatı ve `maxSelect` hariç, aşağıda).
 
@@ -98,7 +98,7 @@ POST /v1/catalog/option-groups?businessId=…
 ] }
 ```
 
-`kind`: `OPTION` ya da `PORTION` (boy: tam bir seçim, ek fiyat eksi olabilir). `maxSelect: null` sınırsız. `options` tam listedir: dış kodlu olup listede bulunmayan seçenek arşivlenir, geri gelince açılır; ekrandan eklenen seçenek kalır, aynı adla gönderilirse dış koda bağlanır. `options` hiç gönderilmezse seçenekler değişmez. Önce grupları, sonra ürünleri gönderin.
+`kind`: `OPTION` ya da `PORTION` (boy: tam bir seçim, ek fiyat eksi olabilir). `maxSelect: null` sınırsız. `options` tam listedir: dış kodlu olup listede bulunmayan seçenek arşivlenir, geri gelince açılır; ekrandan eklenen seçenek kalır, aynı adla gönderilirse dış koda bağlanır. `options` hiç gönderilmezse seçenekler değişmez. Satış kategorisinden dolan grupta `options` gönderilmez ve `kind` değişmez; adı ve seçim sayıları yazılır. Önce grupları, sonra ürünleri gönderin.
 
 ## 5. Fiyat
 
@@ -131,9 +131,12 @@ POST /v1/catalog/prices?branchId=…     { "prices": [ { "externalId": "U-1", "p
 | 403 | `SCOPE` | Anahtarda `CATALOG` / `CATALOG_WRITE` yok |
 | 403 | `BRANCH_SCOPE` | Şube ya da işletmenin bütünü anahtarın kapsamında değil |
 | 403 | `MODULE_DISABLED` | Modül hesapta ya da etkilenecek şubelerden birinde kapalı |
+| 403 | `ACCOUNT_READ_ONLY` | Hesap salt okunur (abonelik bitmiş): okuma açık, yazma kapalı |
 | 404 | `NOT_FOUND` | İşletme ya da şube yok ya da arşivde |
 | 409 | `IDEMPOTENCY_CONFLICT` | Aynı değer başka içerikle kullanılmış |
+| 409 | | Ekranda aynı anda aynı kayıt açıldı; isteğin hiçbir satırı yazılmadı, yeniden gönderin |
 | 429 | | İstek sınırı; `Retry-After` kadar bekleyin |
+| 503 | `BUSY` | Sunucu yoğun; aynı `Idempotency-Key` ile yeniden gönderin |
 
 Satır (`errors[].code`): `DUPLICATE`, `ITEM_NOT_FOUND`, `ITEM_FIELDS`, `ITEM_EXISTS`, `ITEM_ARCHIVED`, `ITEM_INVALID`, `EXTERNAL_ID_TAKEN`, `CODE_TAKEN`, `BARCODE_TAKEN`, `CATEGORY_INVALID`, `CATEGORY_AMBIGUOUS`, `TAX_GROUP` (oran KDV grubundan geliyor), `GROUP_NOT_FOUND`, `GROUP_FIELDS`, `GROUP_INVALID` (ekrandaki kural), `GROUP_ARCHIVED`, `GROUP_SOURCE` (seçenekler satış kategorisinden doluyor), `GROUP_IN_USE` (başka grubun koşulunda), `PRICE_FIELDS`.
 

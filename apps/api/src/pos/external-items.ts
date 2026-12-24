@@ -14,7 +14,7 @@ import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
 import { categoryPathParts, foldName } from './catalog-import.service';
 import { type ExternalActor, fieldChanges, loadCodes, lockPrices, priceMeta, type PriceRow, RowFail, RowReport, saveCodes, toMinor, via, writeDefaultPrices, type WriteResult } from './external-catalog';
-import { depthOf, MAX_CATEGORY_DEPTH } from './menu-tree';
+import { MAX_CATEGORY_DEPTH } from './menu-tree';
 import { lockItems, pricedItems } from './price-writer';
 
 export interface ExternalItem {
@@ -39,31 +39,46 @@ const FIELDS = ['name', 'menuCategoryId', 'code', 'barcode', 'taxRateBp', 'saleU
 const codeKey = (code: string) => code.replace(/İ/g, 'i').toLowerCase();
 type Fields = { name: string; menuCategoryId: string | null; code: string | null; barcode: string | null; taxRateBp: number; saleUnit: string; description: string | null; active: boolean; archivedAt: Date | null };
 
-/** Satış kategorisi ağacı: "Ana > Alt" yolunu bulur, eksik seviyeyi açılacaklara ekler. */
-class Categories {
-  readonly added: { id: string; name: string; parentId: string | null }[] = [];
+type Category = { id: string; name: string; parentId: string | null };
 
-  constructor(private readonly open: { id: string; name: string; parentId: string | null }[]) {}
+/** Satış kategorisi ağacı: "Ana > Alt" yolunu bulur, eksik seviyeyi açılacaklara ekler. Binlerce satır binlerce kategoride aranır; ada göre dizinlidir. */
+class Categories {
+  /** Üst kategori hep altından önce gelir. */
+  private readonly added: Category[] = [];
+  private readonly named = new Map<string, Category[]>();
+  private readonly children = new Map<string, Category>();
+
+  constructor(open: Category[]) {
+    for (const c of open) this.index(c);
+  }
+
+  private index(c: Category) {
+    const name = foldName(c.name);
+    const same = this.named.get(name);
+    if (same) same.push(c);
+    else this.named.set(name, [c]);
+    const key = `${c.parentId}:${name}`;
+    if (!this.children.has(key)) this.children.set(key, c);
+  }
 
   resolve(text: string): string {
     const path = categoryPathParts(text, null);
     if (!path.length || path.length > MAX_CATEGORY_DEPTH || path.some((x) => x.length > 60)) {
       throw new RowFail('CATEGORY_INVALID', tmsg('Kategori yolu en çok {max} seviye, her ad en çok 60 karakter olabilir.', { max: MAX_CATEGORY_DEPTH }));
     }
-    const named = (name: string) => this.open.filter((c) => foldName(c.name) === foldName(name));
     if (path.length === 1) {
       // Yalnız alt kategorinin adı yazılmış olabilir: tek eşleşme varsa odur.
-      const hits = named(path[0]);
+      const hits = this.named.get(foldName(path[0])) ?? [];
       const root = hits.find((c) => !c.parentId);
       if (root || hits.length === 1) return (root ?? hits[0]).id;
       if (hits.length) throw new RowFail('CATEGORY_AMBIGUOUS', tmsg('Bu adda birden çok alt kategori var; üst kategoriyi de yazın (Üst > Alt).'));
     }
     let parentId: string | null = null;
     for (const name of path) {
-      let c = named(name).find((x) => x.parentId === parentId);
+      let c = this.children.get(`${parentId}:${foldName(name)}`);
       if (!c) {
         c = { id: randomUUID(), name, parentId };
-        this.open.push(c);
+        this.index(c);
         this.added.push(c);
       }
       parentId = c.id;
@@ -73,12 +88,8 @@ class Categories {
 
   async save(tx: Tx, accountId: string, businessId: string) {
     if (!this.added.length) return;
-    let order = ((await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } }))._max.sortOrder ?? -1) + 1;
-    const level = new Map<number, typeof this.added>();
-    for (const c of this.added) level.set(depthOf(this.open, c.id), [...(level.get(depthOf(this.open, c.id)) ?? []), c]);
-    for (const [, rows] of [...level].sort(([x], [y]) => x - y)) {
-      await tx.posMenuCategory.createMany({ data: rows.map((c) => ({ ...c, accountId, businessId, sortOrder: order++ })) });
-    }
+    const first = ((await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } }))._max.sortOrder ?? -1) + 1;
+    await tx.posMenuCategory.createMany({ data: this.added.map((c, i) => ({ ...c, accountId, businessId, sortOrder: first + i })) });
   }
 }
 
@@ -318,7 +329,8 @@ async function linkPlan(tx: Tx, rows: ExternalItem[], itemOf: Map<string, string
       };
     },
     async save(accountId: string) {
-      if (drop.length) await tx.posMenuItemOptionGroup.deleteMany({ where: { id: { in: drop } } });
+      // Binlerce ürünün bağı sorgunun değişken sınırını (32.767) aşar; kimlikler tek diziyle gider.
+      if (drop.length) await tx.$executeRaw`DELETE FROM pos_menu_item_option_groups l USING ${idList(drop)} WHERE l.id = w.id AND l.account_id = ${accountId}::uuid`;
       if (add.length) await tx.posMenuItemOptionGroup.createMany({ data: add.map((l) => ({ ...l, accountId })) });
     },
   };

@@ -1,6 +1,6 @@
 /** Dış programdan ürün, seçenek ve fiyat yazma gövdeleri (docs/sozlesme/dis-programdan-urun-yazma.md). Tutarlar para birimi cinsindendir (45.5). */
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsIn, IsNumber, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsIn, IsNumber, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 
 import { V1PageQueryDto } from './api-access.dto';
 
@@ -9,6 +9,7 @@ export const MAX_WRITE_GROUPS = 200;
 export const MAX_GROUP_OPTIONS = 60;
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const lower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.toLowerCase() : value);
 /** Tek satır metin: denetim karakteri ve bozuk Unicode kabul edilmez. */
 const LINE = /^[^\p{Cc}\p{Cs}]*$/u;
 const LINES = /^(?:[^\p{Cc}\p{Cs}]|[\n\r\t])*$/u;
@@ -25,7 +26,7 @@ class CodedDto {
 /** Yalnız gönderilen alan değişir. Yeni üründe ad, kategori ve fiyat gerekir. */
 export class ExternalItemDto extends CodedDto {
   /** Roof'ta açılmış ürünü dış koda bağlamak için kimliği. */
-  @IsOptional() @IsUUID() id?: string;
+  @IsOptional() @Transform(lower) @IsUUID() id?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Matches(LINE, LINE_MSG) name?: string;
   /** "Ana > Alt"; yoksa açılır. */
   @IsOptional() @Transform(trim) @IsString() @Length(1, 320) @Matches(LINE, LINE_MSG) category?: string;
@@ -41,11 +42,11 @@ export class ExternalItemDto extends CodedDto {
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsBoolean() archived?: boolean;
   /** Ürüne bağlı seçim gruplarının dış kodları (tam liste; ekrandan bağlanan grup kalır). */
-  @IsOptional() @IsArray() @ArrayMaxSize(30) @ArrayUnique() @IsString({ each: true }) @Length(1, 100, { each: true }) @Matches(LINE, EACH_LINE_MSG) optionGroups?: string[];
+  @IsOptional() @Transform(({ value }) => (Array.isArray(value) ? value.map((v: unknown) => trim({ value: v })) : value)) @IsArray() @ArrayMaxSize(30) @ArrayUnique() @IsString({ each: true }) @Length(1, 100, { each: true }) @Matches(LINE, EACH_LINE_MSG) optionGroups?: string[];
 }
 
 export class WriteItemsDto {
-  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MAX_WRITE_ROWS) @ValidateNested({ each: true }) @Type(() => ExternalItemDto) items!: ExternalItemDto[];
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MAX_WRITE_ROWS) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ExternalItemDto) items!: ExternalItemDto[];
   /** Fiyat değişikliği raporunda görünen neden. */
   @IsOptional() @Transform(trim) @IsString() @Length(0, 200) @Matches(LINE, LINE_MSG) reason?: string;
 }
@@ -59,7 +60,7 @@ export class ExternalOptionDto extends CodedDto {
 }
 
 export class ExternalGroupDto extends CodedDto {
-  @IsOptional() @IsUUID() id?: string;
+  @IsOptional() @Transform(lower) @IsUUID() id?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) @Matches(LINE, LINE_MSG) name?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(0, 120) @Matches(LINE, LINE_MSG) prompt?: string | null;
   @IsOptional() @IsIn(['OPTION', 'PORTION']) kind?: string;
@@ -69,11 +70,11 @@ export class ExternalGroupDto extends CodedDto {
   @IsOptional() @IsBoolean() allowRepeat?: boolean;
   @IsOptional() @IsBoolean() archived?: boolean;
   /** Tam liste: dış kodlu olup listede bulunmayan seçenek arşivlenir. */
-  @IsOptional() @IsArray() @ArrayMaxSize(MAX_GROUP_OPTIONS) @ValidateNested({ each: true }) @Type(() => ExternalOptionDto) options?: ExternalOptionDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_GROUP_OPTIONS) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ExternalOptionDto) options?: ExternalOptionDto[];
 }
 
 export class WriteGroupsDto {
-  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MAX_WRITE_GROUPS) @ValidateNested({ each: true }) @Type(() => ExternalGroupDto) groups!: ExternalGroupDto[];
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MAX_WRITE_GROUPS) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ExternalGroupDto) groups!: ExternalGroupDto[];
 }
 
 export class ExternalPriceDto extends CodedDto {
@@ -84,7 +85,7 @@ export class ExternalPriceDto extends CodedDto {
 }
 
 export class WritePricesDto {
-  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MAX_WRITE_ROWS) @ValidateNested({ each: true }) @Type(() => ExternalPriceDto) prices!: ExternalPriceDto[];
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(MAX_WRITE_ROWS) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ExternalPriceDto) prices!: ExternalPriceDto[];
   @IsOptional() @Transform(trim) @IsString() @Length(0, 200) @Matches(LINE, LINE_MSG) reason?: string;
 }
 
