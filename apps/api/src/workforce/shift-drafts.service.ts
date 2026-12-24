@@ -11,6 +11,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
+import { openShiftAudience } from '../notifications/recipients';
 import { addDays, localParts } from './availability';
 import { DAY } from './dates';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
@@ -330,6 +331,7 @@ export class ShiftDraftsService {
           exclude: access.membershipId,
         });
       }
+      if (openShifts) this.notifications.signal('SHIFTS', await openShiftAudience(tx, access.accountId, branch.id));
       const approved = drafts.length - skipped.length;
       if (drafts.length) {
         await audit(tx, access, {

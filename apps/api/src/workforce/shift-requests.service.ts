@@ -376,6 +376,7 @@ export class ShiftRequestsService {
           exclude: access.membershipId,
         });
       }
+      this.notifications.signal('SHIFTS', [access.membershipId]);
       return requestView(r);
     });
   }
@@ -441,6 +442,8 @@ export class ShiftRequestsService {
       if (r.requesterId !== access.membershipId) throw new NotFoundException('Talep bulunamadı.');
       if (!(OPEN as readonly string[]).includes(r.status)) throw new ConflictException('Yalnızca açık talep geri çekilebilir.');
       await tx.shiftChangeRequest.update({ where: { id }, data: { status: 'CANCELLED' } });
+      // Talebi görenlerin listesinden düşer; yöneticiler onu ancak onaya düşünce görür.
+      this.notifications.signal('SHIFTS', [r.requesterId, r.targetMembershipId, ...(r.status === 'PENDING' ? await this.managersOf(tx, access.accountId, r) : [])]);
       return requestView({ ...r, status: 'CANCELLED' });
     });
   }
@@ -474,6 +477,8 @@ export class ShiftRequestsService {
           exclude: access.membershipId,
         });
       }
+      // Kabulde isteyene bildirim gitmez; talebin durumu iki tarafın ekranında da değişti.
+      this.notifications.signal('SHIFTS', [updated.requesterId, access.membershipId]);
       return requestView(updated);
     });
   }
@@ -645,6 +650,8 @@ export class ShiftRequestsService {
             recipients: await this.managersOf(tx, access.accountId, partial, 'awaiting'),
             exclude: access.membershipId,
           });
+          // Onaylayan şubenin öteki yöneticileri ve talebin tarafları da ara durumu görür.
+          this.notifications.signal('SHIFTS', [partial.requesterId, partial.targetMembershipId, ...(await this.managersOf(tx, access.accountId, partial))]);
           await audit(tx, access, {
             action: 'shift_request.approved_partly',
             entityType: 'ShiftChangeRequest',
@@ -708,6 +715,7 @@ export class ShiftRequestsService {
         exclude: access.membershipId,
       });
     }
+    this.notifications.signal('SHIFTS', await this.managersOf(tx, access.accountId, r));
     await audit(tx, access, {
       action: 'shift_request.decided',
       entityType: 'ShiftChangeRequest',

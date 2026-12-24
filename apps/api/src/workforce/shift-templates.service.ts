@@ -10,7 +10,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
-import { memberAccesses } from '../notifications/recipients';
+import { openShiftAudience } from '../notifications/recipients';
 import { addDays, AvailabilityCheck, checkAvailability, formatClock, localParts } from './availability';
 import { loadSlots, needsConfirmation } from './availability.service';
 import { DAY, parseDay } from './dates';
@@ -586,11 +586,14 @@ export class ShiftTemplatesService {
     }
     const removeIds = plan.existing.filter((e) => e.action === 'REMOVE').map((e) => e.id);
     if (removeIds.length) await tx.shift.deleteMany({ where: { id: { in: removeIds } } });
+    // Saati geçmiş vardiya bildirimsiz kalkar.
+    this.notifications.signal('SHIFTS', plan.existing.filter((e) => e.action === 'REMOVE').map((e) => e.membershipId));
     const cancelIds = plan.existingOpen.filter((o) => o.action === 'CANCEL').map((o) => o.id);
     if (cancelIds.length) {
       await tx.openShift.updateMany({ where: { id: { in: cancelIds }, status: 'OPEN' }, data: { status: 'CANCELLED', cancelledAt: now } });
       // Başvurusu olmayanlar kaldırılıyor; geri çekilmiş başvurular varsa sonuçlansın.
       await tx.openShiftApplication.updateMany({ where: { openShiftId: { in: cancelIds }, status: 'APPLIED' }, data: { status: 'NOT_SELECTED', decidedAt: now } });
+      this.notifications.signal('SHIFTS', await openShiftAudience(tx, access.accountId, branch.id));
     }
     const shiftItems = plan.items.filter((i) => i.action === 'SHIFT');
     if (shiftItems.length) {
@@ -656,7 +659,7 @@ export class ShiftTemplatesService {
     }
     const opens = plan.items.filter((i) => i.action === 'OPEN');
     if (opens.length) {
-      const staff = await this.openShiftAudience(tx, access.accountId, branch.id);
+      const staff = await openShiftAudience(tx, access.accountId, branch.id);
       await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'SHIFT_OPEN_POSTED',
         title: (lang) => opens.length === 1 ? t(lang, 'Açık vardiya: başvurabilirsiniz') : t(lang, '{adet} açık vardiya: başvurabilirsiniz', { adet: opens.length }),
@@ -668,19 +671,6 @@ export class ShiftTemplatesService {
         exclude: access.membershipId,
       });
     }
-  }
-
-  /** Şubede vardiya görebilen herkes (açık vardiya duyurusu için). */
-  private async openShiftAudience(tx: Tx, accountId: string, branchId: string): Promise<string[]> {
-    const branches = await activeBranches(tx);
-    const units = await tx.membershipUnit.findMany({ select: { membershipId: true, businessId: true, branchId: true } });
-    const byMember = new Map<string, { businessId: string | null; branchId: string | null }[]>();
-    for (const u of units) byMember.set(u.membershipId, [...(byMember.get(u.membershipId) ?? []), u]);
-    const accesses = await memberAccesses(tx, accountId);
-    return accesses
-      .filter((a) => a.scopeOf('SHIFT_VIEW'))
-      .filter((a) => expandUnits(byMember.get(a.membershipId) ?? [], branches).branches.some((b) => b.id === branchId))
-      .map((a) => a.membershipId);
   }
 
   /**

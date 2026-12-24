@@ -302,6 +302,9 @@ export class ShiftsService {
           recipients: [membershipId],
           exclude: access.membershipId,
         });
+      } else {
+        // Yalnız not ya da istasyon değişti: bildirim gitmez, kişinin açık ekranı tazelenir.
+        this.notifications.signal('SHIFTS', [membershipId]);
       }
       return shiftView(shift, availability, planChanged ? warningIssues(found.issues) : undefined, (await shiftOrigins(tx, access, [shift])).get(shift.id));
     });
@@ -324,6 +327,8 @@ export class ShiftsService {
           recipients: [current.membershipId],
           exclude: access.membershipId,
         });
+      } else {
+        this.notifications.signal('SHIFTS', [current.membershipId]);
       }
       return { deleted: true };
     });
