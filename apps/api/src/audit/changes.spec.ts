@@ -48,6 +48,26 @@ describe('işlem kaydında eski ve yeni değer', () => {
     expect(auditChanges(rules, 'en').map((c) => c.label)).toEqual(['Type', 'Earning rate', 'Discount frequency']);
   });
 
+  it('vardiya kuralı, izin ayarı, giriş kaydı ve bölüm alan adıyla, her dilde okunur', () => {
+    const rules = { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN' };
+    const meta = { before: rules, after: { minRestHours: 12, restMode: 'BLOCK', maxConsecutiveDays: 6, consecutiveMode: 'BLOCK', weeklyMode: 'BLOCK' } };
+    expect(auditChanges(meta).map((c) => [c.label, c.kind, c.fromText ?? c.from, c.toText ?? c.to])).toEqual([
+      ['Vardiyalar arası en az dinlenme (saat)', 'number', 11, 12],
+      ['Dinlenme kısa kalırsa', 'code', 'Uyar', 'Engelle'],
+      ['Üst üste en çok çalışma günü', 'number', null, 6],
+      ['Üst üste gün sınırı aşılırsa', 'code', 'Uyar', 'Engelle'],
+      ['Haftalık sınır aşılırsa', 'code', 'Uyar', 'Engelle'],
+    ]);
+    const record = { before: { clockInAt: 'a', clockOutAt: 'b', department: null }, after: { clockInAt: 'a', clockOutAt: 'c', department: 'Mutfak' } };
+    expect(auditChanges(record).map((c) => [c.label, c.kind, c.to])).toEqual([['Çıkış saati', 'date', 'c'], ['Çalışma bölümü', 'text', 'Mutfak']]);
+    const setting = changed({ rejectReasonRequired: false, sortOrder: 0, clockInAt: 'a' }, { rejectReasonRequired: true, sortOrder: 1, clockInAt: 'b' });
+    for (const lang of ['en', 'de', 'fr', 'es', 'ru', 'ar'] as const) {
+      const all = [meta, record, setting].flatMap((m) => auditChanges(m, lang).map((c, i) => [c.field, c.label, auditChanges(m)[i].label]));
+      expect(all).toHaveLength(10);
+      for (const [field, label, turkish] of all) expect([field, turkish]).not.toContain(label);
+    }
+  });
+
   it('maliyet yetkisi olmayana alış fiyatı ve stok maliyeti gitmez; satış faturası ve miktar kalır', () => {
     const none = { stock: false, invoice: false };
     const lines = changeRows([...rowsOf({ item: 'Süt' }, { quantity: 1, unitPrice: 100, lineTotal: 100 }, { quantity: 2, unitPrice: 150, lineTotal: 300 })]);

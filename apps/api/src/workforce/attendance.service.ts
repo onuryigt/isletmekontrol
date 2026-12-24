@@ -812,7 +812,7 @@ export class AttendanceService {
         action: 'attendance.created',
         entityType: 'AttendanceRecord',
         entityId: record.id,
-        meta: { membershipId: dto.membershipId, clockInAt: inAt, clockOutAt: outAt },
+        meta: { membershipId: dto.membershipId, clockInAt: inAt, clockOutAt: outAt, ...(record.department ? { department: record.department.name } : {}) },
       });
       await this.writeHistory(tx, access, {
         record,

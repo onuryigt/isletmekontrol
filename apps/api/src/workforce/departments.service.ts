@@ -8,7 +8,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { escapeLike } from '../db/tr-search';
 import { tmsg } from '../i18n/msg';
 import { CreateDepartmentDto, UpdateDepartmentDto } from './departments.dto';
@@ -77,6 +79,7 @@ export class DepartmentsService {
   }
 
   private async one(tx: Tx, access: Access, id: string) {
+    await lockRow(tx, 'departments', id);
     const d = await tx.department.findUnique({ where: { id } });
     if (!d || !this.canSee(access, d.businessId)) throw new NotFoundException('Çalışma bölümü bulunamadı.');
     this.assertManager(access, d.businessId);
@@ -111,7 +114,7 @@ export class DepartmentsService {
       if (current.archivedAt) throw new NotFoundException('Çalışma bölümü bulunamadı.');
       if (dto.name !== undefined && dto.name !== current.name) await this.assertUniqueName(tx, current.businessId, dto.name, id);
       const row = await this.write(() => tx.department.update({ where: { id }, data: { name: dto.name, sortOrder: dto.sortOrder } }));
-      await audit(tx, access, { action: 'department.updated', entityType: 'DEPARTMENT', entityId: id, meta: { before: { name: current.name }, after: { name: row.name } } });
+      await audit(tx, access, { action: 'department.updated', entityType: 'DEPARTMENT', entityId: id, meta: { name: row.name, businessId: row.businessId, ...changed(current, row, ['name', 'sortOrder']) } });
       return departmentView(row);
     });
   }
@@ -121,7 +124,12 @@ export class DepartmentsService {
       const current = await this.one(tx, access, id);
       if (!archive) await this.assertUniqueName(tx, current.businessId, current.name, id);
       const row = await this.write(() => tx.department.update({ where: { id }, data: { archivedAt: archive ? (current.archivedAt ?? new Date()) : null } }));
-      await audit(tx, access, { action: archive ? 'department.archived' : 'department.restored', entityType: 'DEPARTMENT', entityId: id, meta: { name: row.name } });
+      await audit(tx, access, {
+        action: archive ? 'department.archived' : 'department.restored',
+        entityType: 'DEPARTMENT',
+        entityId: id,
+        meta: { name: row.name, businessId: row.businessId, ...changed({ archived: !!current.archivedAt }, { archived: archive }) },
+      });
       return departmentView(row);
     });
   }

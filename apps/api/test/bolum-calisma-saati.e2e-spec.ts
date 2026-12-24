@@ -73,6 +73,26 @@ describe('bölümler', () => {
     expect(new Set(log.rows.map((r) => r.action))).toEqual(new Set(['department.created', 'department.updated', 'department.archived']));
   });
 
+  it('işlem geçmişi bölümün ve giriş kaydının değişikliğini alan adıyla, istek dilinde gösterir', async () => {
+    const trail = async (action: string, lang = 'tr') => (await api(A).get(`/audit-trail?action=${action}&limit=1`).set('Accept-Language', lang).expect(200)).body.items[0];
+    const { id: bar, sortOrder } = (await add(A, { name: 'Bar' }).expect(201)).body;
+    await api(A).patch(`/departments/${bar}`).send({ name: 'Bar ve kahve', sortOrder: 7 }).expect(200);
+    const change = (c: any) => [c.label, c.from, c.to];
+    const updated = await trail('department.updated');
+    expect(updated.meta).toMatchObject({ name: 'Bar ve kahve', businessId: A.businessId });
+    expect(updated.changes.map(change)).toEqual([['Ad', 'Bar', 'Bar ve kahve'], ['Sıra', sortOrder, 7]]);
+    await api(A).post(`/departments/${bar}/archive`).expect(200);
+    const archived = await trail('department.archived', 'en');
+    expect([archived.meta.businessId, archived.changes.map(change)]).toEqual([A.businessId, [['Archived', false, true]]]);
+
+    const made = (await api(mgr).post('/attendance').send({ membershipId: ali.membershipId, branchId: A.branchId, departmentId: mutfak, clockInAt: ist('02:00'), clockOutAt: ist('03:00') }).expect(201)).body.id;
+    expect((await trail('attendance.created')).meta).toMatchObject({ department: 'Mutfak' });
+    await api(mgr).patch(`/attendance/${made}`).send({ departmentId: servis }).expect(200);
+    expect((await trail('attendance.updated')).changes.map(change)).toEqual([['Çalışma bölümü', 'Mutfak', 'Servis']]);
+    expect((await trail('attendance.updated', 'de')).changes.map(change)).toEqual([['Abteilung', 'Mutfak', 'Servis']]);
+    await db.query(`DELETE FROM attendance_records WHERE account_id = $1`, [A.accountId]);
+  });
+
   it('girişte bölüm seçilir; seçmeyen eski cihaz aynen girer ve sonradan seçebilir', async () => {
     const me = (await api(ali).get('/attendance/me').expect(200)).body;
     expect(me.branches[0].departments).toEqual([{ id: mutfak, name: 'Mutfak' }, { id: servis, name: 'Servis' }, expect.objectContaining({ name: 'Ana depo' })]);

@@ -182,6 +182,17 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   poolAmount: [tmsg('Havuz'), 'money'],
   periodStart: [tmsg('Başlangıç'), 'date'],
   periodEnd: [tmsg('Bitiş'), 'date'],
+  // Vardiya kuralı, izin ayarı, giriş kaydı ve çalışma bölümü
+  minRestHours: [tmsg('Vardiyalar arası en az dinlenme (saat)'), 'number'],
+  restMode: [tmsg('Dinlenme kısa kalırsa'), 'code'],
+  maxConsecutiveDays: [tmsg('Üst üste en çok çalışma günü'), 'number'],
+  consecutiveMode: [tmsg('Üst üste gün sınırı aşılırsa'), 'code'],
+  weeklyMode: [tmsg('Haftalık sınır aşılırsa'), 'code'],
+  rejectReasonRequired: [tmsg('İzin reddinde neden zorunlu'), 'bool'],
+  clockInAt: [tmsg('Giriş saati'), 'date'],
+  clockOutAt: [tmsg('Çıkış saati'), 'date'],
+  department: [tmsg('Çalışma bölümü'), 'text'],
+  sortOrder: [tmsg('Sıra'), 'number'],
   // Fatura
   documentNo: [tmsg('Belge no'), 'text'],
   documentDate: [tmsg('Belge tarihi'), 'date'],
@@ -203,6 +214,7 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
 };
 
 const ORDER_TYPES = { DINE_IN: tmsg('Salon'), TAKEAWAY: tmsg('Gel al'), DELIVERY: tmsg('Paket') };
+const RULE_MODES = { WARN: tmsg('Uyar'), BLOCK: tmsg('Engelle') };
 
 /** Değeri sabit kod olan alanlarda kodun adı. */
 const CODES: Record<string, Record<string, string>> = {
@@ -218,6 +230,9 @@ const CODES: Record<string, Record<string, string>> = {
   orderTypes: ORDER_TYPES,
   serviceChargeOrderTypes: ORDER_TYPES,
   singleMode: { OFF: tmsg('Sınır yok'), WARN: tmsg('Uyar'), BLOCK: tmsg('Engelle') },
+  restMode: RULE_MODES,
+  consecutiveMode: RULE_MODES,
+  weeklyMode: RULE_MODES,
   saleUnit: { PIECE: tmsg('Adet'), KG: tmsg('Kilogram'), LODGING: tmsg('Konaklama') },
   tipDistribution: { TAKER: tmsg('Ödemeyi alan personel'), WAITER: tmsg('Masanın garsonu'), POOL: tmsg('Havuz (o gün ödeme alanlara eşit)') },
   terminalType: { NONE: tmsg('Yok'), CASH: tmsg('Nakit'), CARD: tmsg('Kart'), MOBILE: tmsg('Mobil'), MEAL_CARD_APP: tmsg('Yemek kartı'), BANK_QR: tmsg('Banka QR') },

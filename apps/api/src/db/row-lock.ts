@@ -21,6 +21,7 @@ export type LockableTable =
   | 'email_verifications'
   | 'phone_verifications'
   | 'memberships'
+  | 'departments'
   | 'users';
 
 export async function lockRow(tx: Tx, table: LockableTable, id: string): Promise<void> {

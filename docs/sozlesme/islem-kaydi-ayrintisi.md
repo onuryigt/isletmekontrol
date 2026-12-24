@@ -49,6 +49,10 @@ Sunucu tarafı hazır; ekran yapılacak (İşlem geçmişi). Bugünkü alanlar d
 - **Sadakat:** program ve şube programı kuralları (`earnRateBp`, `minSpend`, `discountFrequency`…), kademeler (`item` kademe adı; `tierThreshold`, `tierRateBp`, `minSpend`, `tierCap`).
 - **Stok:** şubeye özel kritik ve azami seviye (`critical`, `max`, `branchId` dolu); transfer fiyat kuralı (`markupBp`, maliyet yetkisi olmayana gelmez).
 - **Fatura:** başlık alanları ve kalemler. Eklenen kalemde `from`, çıkarılanda `to` boştur.
+- **Vardiya kuralları** (`planning_rule.updated`): `minRestHours`, `restMode`, `maxConsecutiveDays`, `consecutiveMode`, `weeklyMode` (kipler `kind: "code"`; metni "Uyar" ya da "Engelle").
+- **İzin ayarı** (`leave.settings_updated`): `rejectReasonRequired`. Hazır izin hakkı ve izin türü ayarlarının eski değeri yazılmaz.
+- **Çalışma bölümü:** `department.updated` (`name`, `sortOrder`), `department.archived` ve `department.restored` (`archived`). `meta.name` bölümün bugünkü adıdır.
+- **Giriş kaydı** (`attendance.updated`): `clockInAt`, `clockOutAt`, `department` (bölümün adı; `null` bölümsüz).
 
 İzin adı (`item`) ve işlem adı (`label`) işlem listesindeki gibi Türkçe gelebilir; ekran kendi sözlüğünden çevirir.
 

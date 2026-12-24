@@ -20,6 +20,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
@@ -142,6 +143,8 @@ export class LeaveTermsService {
       throw new ForbiddenException('İzin türü ve izin hakkı ayarları bütün hesap için geçerlidir; yalnızca hesap kapsamında izin yönetme yetkisi olan değiştirebilir.');
     }
     await this.db.run(access, async (tx) => {
+      const [old] = await tx.$queryRaw<{ rejectReasonRequired: boolean }[]>`
+        SELECT reject_reason_required AS "rejectReasonRequired" FROM leave_policies WHERE account_id = ${access.accountId}::uuid FOR NO KEY UPDATE`;
       if (dto.reset) {
         await tx.leaveTypeSetting.deleteMany({});
         await tx.leavePolicy.updateMany({ data: { ...DEFAULT_LEAVE_POLICY, updatedById: access.userId } });
@@ -178,7 +181,13 @@ export class LeaveTermsService {
         action: 'leave.settings_updated',
         entityType: 'LeavePolicy',
         entityId: access.accountId,
-        meta: { reset: !!dto.reset, types: (dto.types ?? []).map((t) => t.type), policy: !!dto.policy, ...(dto.rejectReasonRequired !== undefined ? { rejectReasonRequired: dto.rejectReasonRequired } : {}) },
+        meta: {
+          reset: !!dto.reset,
+          types: (dto.types ?? []).map((t) => t.type),
+          policy: !!dto.policy,
+          ...(dto.rejectReasonRequired !== undefined ? { rejectReasonRequired: dto.rejectReasonRequired } : {}),
+          ...changed({ rejectReasonRequired: old?.rejectReasonRequired ?? false }, { rejectReasonRequired: dto.rejectReasonRequired }),
+        },
       });
     });
     return this.settings(access);

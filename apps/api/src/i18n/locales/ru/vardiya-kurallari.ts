@@ -15,6 +15,14 @@ const dict: Record<string, string> = {
   "Çalışma bölümü": "Отдел",
   "Bölümsüz": "Без отдела",
   "Bölüm bazında": "По отделам",
+  "Vardiyalar arası en az dinlenme (saat)": "Минимальный отдых между сменами (часы)",
+  "Dinlenme kısa kalırsa": "Если отдых слишком короткий",
+  "Üst üste en çok çalışma günü": "Максимум рабочих дней подряд",
+  "Üst üste gün sınırı aşılırsa": "Если превышен предел дней подряд",
+  "Haftalık sınır aşılırsa": "Если превышен недельный предел",
+  "İzin reddinde neden zorunlu": "Причина обязательна при отклонении отпуска",
+  "Giriş saati": "Время прихода",
+  "Çıkış saati": "Время ухода",
 };
 
 export default dict;
