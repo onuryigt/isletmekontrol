@@ -31,7 +31,7 @@ import type { XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
 import { deliveryPlatform, discountKey, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
-import { campaignRows } from './campaign-report';
+import { campaignRows, MAX_CAMPAIGNS } from './campaign-report';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport, REPORT_FORMATS, type ReportFormat } from './dto';
 import { columnKeys, pickColumns } from './report-columns';
 import { renderReport } from './report-export';
@@ -1199,7 +1199,7 @@ export class SalesDepthService {
   private async campaigns(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx);
     const today = dayIn(this.now(), ctx.scope.branches[0]?.timezone ?? 'Europe/Istanbul');
-    const { rows, totals } = await campaignRows({ tx: ctx.tx, accountId: ctx.accountId, scope: ctx.scope, range, today, currency: ctx.money.currency, filters: this.saleFilters(ctx.q) });
+    const { rows, totals, truncated } = await campaignRows({ tx: ctx.tx, accountId: ctx.accountId, scope: ctx.scope, range, today, currency: ctx.money.currency, filters: this.saleFilters(ctx.q) });
     const several = new Set(ctx.scope.branches.map((b) => b.businessId)).size > 1;
     return {
       range,
@@ -1219,6 +1219,7 @@ export class SalesDepthService {
       notes: [
         'Fark, kampanyanın kapsamındaki ürünlerin bütün satışlarıdır; indirim almayan satışlar da girer, iadeler düşülür. Artışın tamamı kampanyadan gelmiş sayılmaz.',
         'Bir fişte birden çok kampanya olabilir ve kapsamlar çakışabilir: toplam satırında fiş bir kez sayılır, ürün adedi ve cirosu toplanmaz.',
+        ...(truncated ? [`En çok indirim veren ${MAX_CAMPAIGNS} kampanya gösterilir; toplam satırı hepsini sayar.`] : []),
       ],
     };
   }
