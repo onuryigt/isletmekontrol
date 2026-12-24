@@ -160,9 +160,10 @@ import { PosCatalogBulkService } from './catalog-bulk.service';
 // P5 (menü): Excel ile yeni ürün içe aktarma ve tam katalog dışa aktarımı.
 import { PosCatalogImportController } from './catalog-import.controller';
 import { PosCatalogImportService } from './catalog-import.service';
+import { PosMenuSamplesService } from './menu-samples.service';
 import { PosCatalogExportService } from './catalog-export.service';
 (POS_CONTROLLERS as unknown[]).push(PosCatalogImportController);
-(POS_PROVIDERS as unknown[]).push(PosCatalogImportService, PosCatalogExportService);
+(POS_PROVIDERS as unknown[]).push(PosCatalogImportService, PosCatalogExportService, PosMenuSamplesService);
 
 // P2 (menü): fiyat versiyonları (taslak, yayın, zamanlama, etki analizi).
 import { PosPriceVersionsController } from './price-versions.controller';
