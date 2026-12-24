@@ -53,8 +53,8 @@ export class SalesDepthController {
   }
 
   @Get(':slug')
-  run(@CurrentAccess() access: Access, @Param('slug') slug: string, @Query() q: DepthQueryDto) {
-    return this.depth.run(access, slug, q);
+  async run(@CurrentAccess() access: Access, @Param('slug') slug: string, @Query() q: DepthQueryDto) {
+    return this.depth.run(access, slug, q, await requestLanguage());
   }
 }
 
