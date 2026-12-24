@@ -170,6 +170,26 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('kredisi biten hesapta hazır soru arka planda da yanıtlanır; serbest soru kredi bitti der', async () => {
+    const serbest = await start({ text: 'Bana kısa bir şiir yaz' }, B);
+    await settled(serbest.id);
+    const { rows } = await db.query('SELECT coalesce(sum(amount),0)::int AS left, max(period) AS period FROM ai_credit_entries WHERE account_id=$1', [B.accountId]);
+    await db.query("INSERT INTO ai_credit_entries (id, account_id, kind, amount, period) VALUES ($1, $2, 'USAGE', $3, $4)", [randomUUID(), B.accountId, -rows[0].left, rows[0].period]);
+    calls.length = 0;
+    const once = await wallet(B.accountId);
+    // Hazır soru kimliğiyle de, yazılan metinden tanınınca da kredi istemez.
+    for (const body of [{ text: 'Bugünkü ciro ne kadar?', tool: 'revenue_today' }, { text: 'Bugünkü ciro ne kadar?' }]) {
+      const run = await start(body, B);
+      await settled(run.id);
+      expect(await status(run.id, B)).toMatchObject({ status: 'READY', errorCode: null, credits: 0, answer: { intent: 'revenue_today' } });
+    }
+    expect(await wallet(B.accountId)).toEqual(once);
+    const biten = await start({ text: 'Bana uzun bir şiir yaz' }, B);
+    await settled(biten.id);
+    expect(await status(biten.id, B)).toMatchObject({ status: 'FAILED', credits: 0, errorCode: expect.stringMatching(/CREDIT/) });
+    expect(calls).toHaveLength(0);
+  });
+
   it('aynı istek iki kez çalışmaz; aynı kimlikle başka soru reddedilir', async () => {
     const before = await wallet();
     const requestId = randomUUID();
