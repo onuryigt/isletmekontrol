@@ -55,7 +55,7 @@ it('X-21/05 dinlenme, ardışık gün, günlük ve haftalık saat birlikte uyar�
     start: new Date('2026-12-15T05:00:00Z'), end: new Date('2026-12-15T13:00:00Z'), timeZone: 'UTC',
     others: [{ id: 'v', branchId: 's', branchName: 'Şube', startsAt: new Date('2026-12-14T16:00:00Z'), endsAt: new Date('2026-12-14T23:00:00Z') }],
     leaves: [], weeklyLimitMinutes: 600, limits: { dailyMaxMinutes: 400, workDays: [], weeklySource: 'ROLE' },
-    rules: { minRestHours: 10, restMode: 'WARN', maxConsecutiveDays: 1, consecutiveMode: 'WARN' },
+    rules: { minRestHours: 10, restMode: 'WARN', maxConsecutiveDays: 1, consecutiveMode: 'WARN', weeklyMode: 'WARN' },
   });
   expect(issues.filter((i) => i.severity === 'WARN').map((i) => i.kind).sort()).toEqual(['CONSECUTIVE_DAYS', 'DAILY_HOURS', 'REST', 'WEEKLY_HOURS']);
 });

@@ -17,19 +17,26 @@ import { profitOf } from '../finance/finance';
 import { dbDate } from '../finance/finance-common';
 import type { DepthQueryDto } from '../sales/dto';
 import { ReportResult, SalesDepthService } from '../sales/sales-depth.service';
+import { FEE_KEY } from '../pos/delivery-fee';
 import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
 import { hoursText } from '../workforce/shift-issues';
+import { LoyaltyService } from '../loyalty/loyalty.service';
+import { WorkingHoursService } from '../workforce/working-hours.service';
+import { change, nf, num, pctText, signedPct } from './answer-format';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
 import { UNITS_CHANGED, unitsOf } from './coverage';
+import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission, tillOut } from './preset-answers';
 import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
-import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
+import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, personAsked, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
+/** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
+const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'customer_transactions']);
 /** Aracın dayandığı izin; panel raporuyla aynı. */
-export const REPORT_PERMISSION: Record<string, 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW'> = {
+export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
   busiest_hours: 'SALES_VIEW',
   cancellations: 'SALES_VIEW',
@@ -39,11 +46,12 @@ export const REPORT_PERMISSION: Record<string, 'SALES_VIEW' | 'FINANCE_VIEW' | '
   staff_breaks: 'ATTENDANCE_VIEW',
   income_expense: 'FINANCE_VIEW',
   net_profit: 'FINANCE_VIEW',
+  ...PRESET_PERMISSION,
 };
 
-type Answer = Omit<ToolResult, 'tool'>;
-type Cell = string | number;
-interface Branch {
+export type Answer = Omit<ToolResult, 'tool'>;
+export type Cell = string | number;
+export interface Branch {
   id: string;
   name: string;
   businessId: string;
@@ -53,13 +61,13 @@ interface Branch {
   active: boolean;
 }
 /** Tek para birimli rapor kapsamı: bütün şubeler, tek şube ya da tek işletme. */
-interface Scope {
+export interface Scope {
   q: { branchId?: string; businessId?: string };
   /** Birden çok para birimi varken işletme adı; yoksa boş. */
   name: string;
   currency: string;
 }
-interface Ctx {
+export interface Ctx {
   access: Access;
   period: Period;
   /** Yanıtın kapsadığı şubeler: görülebilenler ya da adı yazılan işletmeninkiler. */
@@ -74,11 +82,13 @@ interface Ctx {
   /** Dış bağlantının izinli grupları; boşsa hepsi. */
   categories: string[];
   now: Date;
+  /** Sorudaki kişi adının sözcükleri; yalnız kişi adı kabul eden raporlarda. */
+  person: string[];
   /** Geçmiş yanıt, verildiği anla yeniden kuruluyor. */
   replay: boolean;
 }
 /** Bir kapsamın yanıtı; para birimi başına bir tane üretilir. */
-interface Part {
+export interface Part {
   text: string;
   rows: Cell[][];
   data: Record<string, unknown>;
@@ -92,11 +102,6 @@ const TABLE_ROWS = 100;
 const REMOVED_DAYS = 90;
 const BREAK_DAYS = 62;
 const BREAK_ROWS = 2000;
-const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
-const nf = (v: number) => v.toLocaleString('tr-TR');
-// `|| 0`: "-0" yazılmaz.
-const pctText = (v: number) => `%${nf(v || 0)}`;
-const signedPct = (v: number) => `${v > 0 ? '+' : ''}${nf(v)}%`;
 const NO_SHARE = 'İadeler düşülünce satış tutarı sıfır ya da altında kaldığı için pay hesaplanmadı.';
 const deny = (text: string): Answer => ({ text, sources: [], denied: true });
 
@@ -108,6 +113,8 @@ export class AiReportAnswers {
     private readonly sales: SalesReportsService,
     private readonly finance: FinanceReportsService,
     private readonly breaks: BreaksService,
+    private readonly hours: WorkingHoursService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
@@ -126,7 +133,7 @@ export class AiReportAnswers {
     // Mola ve giriş-çıkış ekranı takvim gününe, satış ve finans raporları iş gününe bakar.
     // Arşivdeki şube günü belirlemez; kapsamda yalnız arşiv varsa belirler.
     const live = branches.some((b) => b.active) ? branches.filter((b) => b.active) : branches;
-    const workdays = key === 'staff_breaks' ? [dayIn(now, zoneOf(branches))] : [...new Set(live.map((b) => days.get(b.id)!))].sort();
+    const workdays = CALENDAR_DAY.has(key) ? [dayIn(now, zoneOf(branches))] : [...new Set(live.map((b) => days.get(b.id)!))].sort();
     const workday = workdays.at(-1)!;
     // Takipte tarihler aynen kalır; yalnız dönemin sürüp sürmediği bugüne göredir.
     const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : resolvePeriod(spec!, workday);
@@ -139,7 +146,7 @@ export class AiReportAnswers {
       : business
         ? `${business.name}${partial ? ' (görebildiğiniz şubeler)' : ''}`
         : visible.length === 1 ? visible[0].name : partial ? 'Görebildiğiniz şubeler' : 'Tüm şubeler';
-    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, replay: !!input.answered };
+    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, person: picked.person ?? [], replay: !!input.answered };
     const out = await this.answerOf(key, ctx);
     if (out.denied) return out;
     const answered: AnsweredScope = { period, ...(branch ? { branchId: branch.id } : {}), ...(business ? { businessId: business.id } : {}), units };
@@ -167,12 +174,16 @@ export class AiReportAnswers {
     }
     const unit = unitOf(found, visible);
     if (typeof unit === 'string') return unit;
+    const person = personAsked(rule, rest);
+    if (person.length) return { ...unit, spec, person };
     const unknown = unknownWords(rule, rest);
     if (unknown.length) return notFound(asked, unknown);
     return { ...unit, spec };
   }
 
   private answerOf(key: string, ctx: Ctx): Promise<Answer> {
+    const preset = PRESET_ANSWERS[key];
+    if (preset) return preset(this.kit(ctx), ctx);
     switch (key) {
       case 'sales_by_category':
         return this.byCategory(ctx);
@@ -196,6 +207,18 @@ export class AiReportAnswers {
       default:
         return this.netProfit(ctx);
     }
+  }
+
+  /** Hazır soru yanıtlarının kullandığı ortak parçalar (preset-answers.ts). */
+  private kit(ctx: Ctx): PresetKit {
+    return {
+      collect: (columns, sources, opts, run) => this.collect(ctx, columns, sources, opts, run),
+      report: (slug, q, range) => this.report(ctx, slug, q, range),
+      link: (label, slug, params, range) => this.link(ctx, label, slug, params, range),
+      read: (fn) => this.db.run(ctx.access, fn),
+      loyalty: (q) => this.loyalty.transactions(ctx.access, q),
+      hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),
+    };
   }
 
   /** İznin kapsadığı şubeler (raporlar gibi arşivdekiler dahil), her birinin iş günü ve işletmelerin şube sayısı. */
@@ -245,14 +268,15 @@ export class AiReportAnswers {
   }
 
   /** Raporu her kapsam için çalıştırır, metin ve tabloları birleştirir. */
-  private async collect(ctx: Ctx, columns: string[], sources: ToolSource[], opts: { idle?: Idle; range?: DayRange; note?: string }, run: (s: Scope, fmt: (minor: number) => string) => Promise<Part>): Promise<Answer> {
+  private async collect(ctx: Ctx, columns: string[], sources: ToolSource[], opts: CollectOpts, run: (s: Scope, fmt: (minor: number) => string) => Promise<Part>): Promise<Answer> {
     const { scopes, note } = await this.scopes(ctx, opts.range ?? ctx.period, opts.idle);
     const parts: { scope: Scope; part: Part }[] = [];
     for (const scope of scopes) parts.push({ scope, part: await run(scope, (minor) => money(minor, scope.currency)) });
     const many = !!note;
-    const all = parts.flatMap(({ scope, part }) => part.rows.slice(0, ROWS).map((r) => (many ? [scope.name, ...r] : r)));
+    const limit = opts.rows ?? ROWS;
+    const all = parts.flatMap(({ scope, part }) => part.rows.slice(0, limit).map((r) => (many ? [scope.name, ...r] : r)));
     const rows = all.slice(0, TABLE_ROWS);
-    const cut = parts.some(({ part }) => part.rows.length > ROWS) ? ` Tabloda ${many ? 'işletme başına ' : ''}ilk ${ROWS} satır gösteriliyor.` : '';
+    const cut = parts.some(({ part }) => part.rows.length > limit) ? ` Tabloda ${many ? 'işletme başına ' : ''}ilk ${limit} satır gösteriliyor.` : '';
     return {
       text: `${ctx.when}: ${parts.map(({ scope, part }) => (scope.name ? `${scope.name}: ` : '') + part.text).join(' ')}${note}${opts.note ? ` ${opts.note}` : ''}${cut}${all.length > rows.length ? ` Tablo ${TABLE_ROWS} satırda kesildi.` : ''}`.trim(),
       table: rows.length ? { columns: many ? ['İşletme', ...columns] : columns, rows } : undefined,
@@ -337,6 +361,15 @@ export class AiReportAnswers {
     });
   }
 
+  /** İptal edilen fişlerin ürünleri; panelde "İptal fişlerin dökümü" satırlarının ürüne göre toplamı. */
+  private async cancelledProducts(ctx: Ctx, q: Scope['q']) {
+    const ids = ctx.branches.filter((b) => (!q.branchId || b.id === q.branchId) && (!q.businessId || b.businessId === q.businessId)).map((b) => b.id);
+    return this.db.run(ctx.access, (tx) => tx.$queryRaw<{ product: string; quantity: number; total: number }[]>(Prisma.sql`
+      SELECT i.name AS product, SUM(i.quantity)::float8 AS quantity, SUM(i.total)::float8 AS total FROM sales s JOIN sale_items i ON i.sale_id = s.id
+      WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${ctx.period.from}::date AND ${ctx.period.to}::date AND s.status = 'CANCELLED' AND s.type = 'SALE' AND i.product_key IS DISTINCT FROM ${FEE_KEY}
+      GROUP BY 1 ORDER BY 2 DESC, 3 DESC, 1 LIMIT ${ROWS}`));
+  }
+
   private cancellations(ctx: Ctx) {
     const { access, period } = ctx;
     const listable = spanDays(period) <= REMOVED_DAYS;
@@ -362,12 +395,19 @@ export class AiReportAnswers {
       const data: Record<string, unknown> = { cancelledCount: t.cancelledCount, cancelledTotal: t.cancelledTotal, returnCount: t.returnCount, returns: t.returns };
       const text = [`${nf(t.cancelledCount)} fiş iptal edildi (${fmt(t.cancelledTotal)}).`];
       if (!t.receipts && !t.returnCount && !t.cancelledCount) text.splice(0, 1, 'Kapanan ya da iptal edilen fiş kaydı yok.');
+      if (t.cancelledCount) {
+        const products = await this.cancelledProducts(ctx, s.q);
+        data.cancelledProducts = products;
+        if (products.length) text.push(`İptal edilen fişlerdeki ürünler: ${productNames(products)}.`);
+      }
       if (listable) {
         const [removed, waste] = [await this.report(ctx, 'removed', { groupBy: 'product', ...s.q }), await this.report(ctx, 'removed', { groupBy: 'product', line: 'waste', ...s.q })];
         const [r, w] = [removed.totals ?? {}, waste.totals ?? {}];
         rows.push(['Fişten silinen ürünler (zayi dahil)', num(r.quantity), fmt(num(r.total))], ['Bunların zayi olanı', num(w.quantity), fmt(num(w.total))]);
         Object.assign(data, { removedQuantity: num(r.quantity), removedTotal: num(r.total), wasteQuantity: num(w.quantity), wasteTotal: num(w.total) });
-        const top = (x: typeof removed) => (x.rows[0] ? ` En yüksek tutar: ${String(x.rows[0].label)}.` : '');
+        const products = (x: typeof removed) => x.rows.slice(0, ROWS).map((y) => ({ product: String(y.label), quantity: num(y.quantity), total: num(y.total) }));
+        Object.assign(data, { removedProducts: products(removed), wasteProducts: products(waste) });
+        const top = (x: typeof removed) => (x.rows[0] ? ` En yüksek tutar: ${String(x.rows[0].label)}.${x.rows.length > 1 ? ` Ürünler: ${productNames(products(x), x.rows.length)}.` : ''}` : '');
         text.push(
           num(r.count) ? `Fişlerden ${nf(num(r.quantity))} adet ürün silindi (${fmt(num(r.total))}).${top(removed)}` : 'Fişten silinen ürün kaydı yok.',
           num(w.count) ? `Silinenlerin ${nf(num(w.quantity))} adedi zayi (${fmt(num(w.total))}).${top(waste)}` : 'Fişten zayi olarak silinen ürün kaydı yok.',
@@ -570,14 +610,20 @@ const YESTERDAY = 'Dün';
 const weekly = (p: Period): Period => (p.label === TODAY || p.label === YESTERDAY ? { ...p, previous: { from: addDays(p.from, -7), to: addDays(p.to, -7) } } : p);
 const unitOrAll = (unit: Unit | string): Unit => (typeof unit === 'string' ? {} : unit);
 
-/** Raporlardaki değişim: bir ondalık; önceki dönem sıfırsa boş. */
-const change = (now: number, before: number) => (before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null);
-
 /** Satışı olmayan işletmelerin de sayıldığı raporlar ve baktıkları kayıtlar. */
-type Idle = 'finance' | 'stock';
+type Idle = 'finance' | 'stock' | 'till';
+export interface CollectOpts {
+  idle?: Idle;
+  /** Para birimlerinin arandığı günler; varsayılanı yanıtın dönemi. */
+  range?: DayRange;
+  note?: string;
+  /** Kapsam başına en çok satır. */
+  rows?: number;
+}
 
 /** Dönemde kaydı olan şubeler. Yalnız kapsamı belirler; tutarlar raporlardan gelir. */
 function recordedIn(idle: Idle, ids: string[], range: DayRange) {
+  if (idle === 'till') return Prisma.sql`SELECT DISTINCT branch AS id FROM (${tillOut(ids, range.from, range.to)}) t`;
   const from = (table: string, day: string, live = 'TRUE') =>
     Prisma.sql`SELECT branch_id::text AS id FROM ${Prisma.raw(table)} WHERE branch_id = ANY(${ids}::uuid[]) AND ${Prisma.raw(day)} BETWEEN ${range.from}::date AND ${range.to}::date AND ${Prisma.raw(live)}`;
   const parts = idle === 'stock'
@@ -590,6 +636,11 @@ function recordedIn(idle: Idle, ids: string[], range: DayRange) {
       ];
   return Prisma.join(parts, ' UNION ');
 }
+
+/** "Tost (2), Çay (1)"; metinde en çok beş ürün, kalanı sayıyla söylenir. */
+const productNames = (list: { product: string; quantity: number }[], count = list.length) =>
+  list.slice(0, NAMED_PRODUCTS).map((p) => `${p.product} (${nf(p.quantity)})`).join(', ') + (count > NAMED_PRODUCTS ? ` ve ${count >= ROWS ? 'başka ürünler' : `${nf(count - NAMED_PRODUCTS)} ürün daha`}` : '');
+const NAMED_PRODUCTS = 5;
 
 /** Fişle karşılaştırma bölümü: ürün satırlarına yansımayan tutarlar (panel raporunun kendi satırları). */
 function receiptParts(sections: ReportResult['sections']) {
@@ -619,7 +670,7 @@ function notFound(asked: string, unknown: string[]): string {
 }
 
 type Unit = { branch?: Branch; business?: { id: string; name: string } };
-type Picked = Unit & { spec?: PeriodSpec };
+type Picked = Unit & { spec?: PeriodSpec; person?: string[] };
 
 /** Saklanan şube ya da işletme, kişinin şimdi görebildikleri arasında yeniden bulunur. */
 function unitAgain(s: AnsweredScope, all: Branch[]): Picked | string {

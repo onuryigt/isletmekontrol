@@ -89,12 +89,13 @@ describe('dışa aktarım başlıkları', () => {
   });
 
   it('sadakat dosyaları: Türkçe varsayılanla aynı, diğer dillerde başlık çevrilir', () => {
-    const rows = [{ name: 'Ali', kind: 'EARN', points: 5, amount: 1000, createdAt: new Date('2026-01-01T00:00:00Z'), status: 'SUCCESS' }];
+    const rows = [{ name: 'Ali', kind: 'EARN', points: 5, amount: 1000, createdAt: new Date('2026-01-01T00:00:00Z'), status: 'SUCCESS', source: 'GIFT' as const, branchName: null, ticketNumber: null }];
     expect(historyFile(rows, 'csv', 'tr')).toBe(historyFile(rows, 'csv'));
     for (const l of LANGS) {
       const csv = String(historyFile(rows, 'csv', l));
       expect(csv).not.toContain('Müşteri');
       expect(csv).toContain('Ali');
+      expect(csv).not.toContain('Hediye');
     }
     const card = [{ name: 'Ali', phone: '5', code: 'C', balance: 1, visitCount: 1, earnedTotal: 1, redeemedTotal: 0, lastVisitAt: null, createdAt: new Date('2026-01-01T00:00:00Z'), archivedAt: null, frozenAt: null, posWallet: null }];
     expect(cardsFile(card as never, 'csv', false, 'tr')).toBe(cardsFile(card as never, 'csv'));

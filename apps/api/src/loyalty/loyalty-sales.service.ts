@@ -1,4 +1,5 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { isUUID } from 'class-validator';
 
 import { Tx } from '../db/prisma.service';
@@ -7,9 +8,24 @@ import { registerSalesHook } from '../sales/sales-hooks';
 import { applyTx, reverseTx } from './loyalty.service';
 import { earnFor, ProgramType, qualifies } from './loyalty';
 import { saleEligible, scopeAt } from './loyalty-scope';
+import { overlayProgram } from './loyalty-pool';
+import { type EarnRule, earnRuleOf, withRule, withTier } from './loyalty-tiers';
 
 const SALE_ACTOR = 'Kasa (satış)';
 const CHUNK = 500;
+
+/**
+ * Üyeyle ilgisi olan satışların programını tutar (bkz. `holdProgram`). Üyesiz
+ * satış hiçbir şey beklemez; ilgili satış yoksa false döner.
+ */
+async function holdSales(tx: Tx, accountId: string, saleIds: string[]): Promise<boolean> {
+  const held = await tx.$queryRaw<unknown[]>(Prisma.sql`
+    SELECT p.id FROM loyalty_programs p WHERE p.account_id = ${accountId}::uuid AND p.business_id IN (
+      SELECT s.business_id FROM sales s WHERE s.account_id = ${accountId}::uuid AND s.id = ANY(${saleIds}::uuid[])
+        AND (s.customer_ref IS NOT NULL OR EXISTS (SELECT 1 FROM loyalty_transactions x WHERE x.sale_id = s.id)))
+    ORDER BY p.id FOR KEY SHARE`);
+  return held.length > 0;
+}
 
 /**
  * Kasadan gelen fişte müşteri alanı (telefon ya da kart kodu) doluysa
@@ -24,8 +40,8 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     this.unregister = registerSalesHook({
-      afterWrite: (tx, accountId, saleIds) => this.onSalesWritten(tx, saleIds),
-      beforeDelete: (tx, accountId, saleIds) => this.onSalesDeleted(tx, saleIds),
+      afterWrite: (tx, accountId, saleIds) => this.onSalesWritten(tx, accountId, saleIds),
+      beforeDelete: (tx, accountId, saleIds) => this.onSalesDeleted(tx, accountId, saleIds),
     });
   }
 
@@ -33,17 +49,22 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
     this.unregister?.();
   }
 
-  async onSalesWritten(tx: Tx, saleIds: string[]) {
-    const programs = await tx.loyaltyProgram.findMany({ where: { active: true } });
+  async onSalesWritten(tx: Tx, accountId: string, saleIds: string[]) {
     for (let i = 0; i < saleIds.length; i += CHUNK) {
       const ids = saleIds.slice(i, i + CHUNK);
+      if (!(await holdSales(tx, accountId, ids))) continue;
+      const programs = await tx.loyaltyProgram.findMany();
+      const owns = new Map((await tx.loyaltyBranchProgram.findMany({ where: { endedAt: null } })).map((p) => [p.branchId, p]));
+      const anyActive = programs.some((p) => p.active) || [...owns.values()].some((p) => p.active);
       const existing = await tx.loyaltyTransaction.findMany({ where: { saleId: { in: ids }, kind: 'EARN', reversedAt: null } });
-      if (!programs.length && !existing.length) continue;
+      if (!anyActive && !existing.length) continue;
       if (!(await isModuleEnabled(tx, 'LOYALTY'))) return;
       const programOf = new Map(programs.map((p) => [p.businessId, p]));
       const sales = await tx.sale.findMany({
         where: { id: { in: ids } },
         select: { id: true, businessId: true, branchId: true, type: true, status: true, total: true, customerRef: true, soldAt: true, openedAt: true, externalId: true, source: { select: { kind: true } } },
+        // Kademe önceki alışverişlere bakar: aynı partideki satışlar yapılış sırasıyla işlenir.
+        orderBy: [{ soldAt: 'asc' }, { id: 'asc' }],
       });
       // Kapanmış adisyonun kazanımı kapanıştaki kuralla donar; satış yeniden yazılınca bugünkü oranla değişmez.
       const ticketIds = sales.filter((s) => s.source.kind === 'POS' && s.type === 'SALE' && s.customerRef && isUUID(s.externalId)).map((s) => s.externalId);
@@ -63,9 +84,19 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
       };
       const existingOf = new Map(existing.map((t) => [t.saleId as string, t]));
       for (const s of sales) {
-        const program = programOf.get(s.businessId);
-        const member = s.status === 'COMPLETED' && s.type === 'SALE' && program ? memberOf(s.businessId, s.customerRef) : undefined;
-        const rules = program ? { ...program, type: program.type as ProgramType } : null;
+        const cur = existingOf.get(s.id);
+        const found = s.status === 'COMPLETED' && s.type === 'SALE' ? memberOf(s.businessId, s.customerRef) : undefined;
+        // Kendi programı olan şubenin satışı yalnız o programa yazılır. Yazılmış kazanım, yazıldığı programda kalır.
+        const pool = cur && cur.memberId === found?.id ? cur.programBranchId : owns.has(s.branchId) ? s.branchId : null;
+        const main = programOf.get(s.businessId);
+        const effective = main && overlayProgram(main, (pool && owns.get(pool)) || null);
+        const program = effective?.active ? effective : undefined;
+        const member = program && found ? { ...found, programBranchId: pool } : undefined;
+        // Yazılmış kazanım, yazıldığı andaki oranla yeniden hesaplanır; yenisi satış anındaki kademeyle.
+        const tiered = !program || !member ? null
+          : cur?.earnRule && cur.memberId === member.id && program.type === 'POINTS' ? withRule(program, cur.earnRule as EarnRule)
+            : await withTier(tx, program, member.id, s.soldAt);
+        const rules = tiered ? { ...tiered, type: tiered.type as ProgramType } : null;
         let wanted = member && rules && qualifies(rules, s.total) ? { member, points: earnFor(rules, s.total) } : null;
         const frozen = frozenOf.get(s.externalId);
         if (wanted && frozen && ['PRODUCT', 'SCOPED'].includes(frozen.mode) && frozen.memberId === wanted.member.id) wanted = { ...wanted, points: frozen.points };
@@ -74,19 +105,20 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
           const { earn } = await scopeAt(tx, s.businessId, s.openedAt ?? s.soldAt);
           if (earn) wanted = { ...wanted, points: earnFor(rules, await saleEligible(tx, s, earn)) };
         }
-        const cur = existingOf.get(s.id);
         if (cur && wanted && cur.memberId === wanted.member.id && cur.points === wanted.points && cur.amount === s.total) continue;
         if (cur) await reverseTx(tx, cur);
         if (wanted) {
-          await applyTx(tx, wanted.member, { kind: 'EARN', points: wanted.points, amount: s.total, branchId: s.branchId, saleId: s.id, createdByName: SALE_ACTOR, at: s.soldAt });
+          await applyTx(tx, wanted.member, { kind: 'EARN', points: wanted.points, amount: s.total, branchId: s.branchId, saleId: s.id, createdByName: SALE_ACTOR, at: s.soldAt, earnRule: tiered && earnRuleOf(tiered) });
         }
       }
     }
   }
 
-  async onSalesDeleted(tx: Tx, saleIds: string[]) {
+  async onSalesDeleted(tx: Tx, accountId: string, saleIds: string[]) {
     for (let i = 0; i < saleIds.length; i += CHUNK) {
-      const existing = await tx.loyaltyTransaction.findMany({ where: { saleId: { in: saleIds.slice(i, i + CHUNK) }, kind: 'EARN', reversedAt: null } });
+      const ids = saleIds.slice(i, i + CHUNK);
+      if (!(await holdSales(tx, accountId, ids))) continue;
+      const existing = await tx.loyaltyTransaction.findMany({ where: { saleId: { in: ids }, kind: 'EARN', reversedAt: null } });
       for (const t of existing) await reverseTx(tx, t);
     }
   }

@@ -47,6 +47,8 @@ export class LeavePolicyDto {
 export class UpdateLeaveSettingsDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => LeaveTypeSettingDto) types?: LeaveTypeSettingDto[];
   @IsOptional() @ValidateNested() @Type(() => LeavePolicyDto) policy?: LeavePolicyDto;
+  /** İzin talebi reddedilirken neden zorunlu olsun mu? Verilmezse kayıtlı değer kalır; `reset` bu ayarı değiştirmez. */
+  @IsOptional() @IsBoolean() rejectReasonRequired?: boolean;
   /** true: hesabın bütün ayarları kanuni varsayılanlara döner. */
   @IsOptional() @IsBoolean() reset?: boolean;
 }

@@ -903,6 +903,8 @@ const sozluk: Record<string, string> = {
   "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Un turno fijo debe crear un turno o una tarea: active el turno o escriba el nombre de la tarea.",
   "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Una persona puede tener como máximo {adet} filas de turno fijo.",
   "{adet} yeni görev": "{adet} tareas nuevas",
+  "{ad} izinli ama vardiyası duruyor": "{ad} está de permiso pero todavía tiene un turno",
+  "Vardiyayı kaldırın ya da başkasına verin.": "Elimine el turno o asígnelo a otra persona.",
 };
 
 export default sozluk;

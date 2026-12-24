@@ -128,7 +128,9 @@ export class MobilePosService {
   async pickupQuote(raw: string | undefined, branchId: string, dto: { lines?: CartLineDto[]; line?: CartLineDto; ticketToken?: string }) {
     return this.app.member(raw, async (tx, { member }) => {
       const { cfg, price } = await this.prepareCart(tx, member, branchId, dto);
-      return cfg.qr.showRequestPrice ? price : { total: null };
+      if (!cfg.qr.showRequestPrice) return { total: null };
+      const missing = cfg.branch.minimum - price.total;
+      return missing > 0 ? { ...price, minimum: cfg.branch.minimum, missing } : price;
     });
   }
 
@@ -151,7 +153,7 @@ export class MobilePosService {
       const prev = await prevOrder(tx, member);
       if (prev) return { prev, member };
       const { branch, cfg, lines, price } = await this.prepareCart(tx, member, branchId, dto);
-      checkMinimum(price.total, cfg.branch.minimum);
+      checkMinimum(price, cfg.branch.minimum, cfg.qr.showRequestPrice);
       if (!app) return { prev: null, member, branch, lines, payment: null, first: false };
       if (price.total < 100) throw new BadRequestException('Bu tutar uygulamadan ödenemez; kasada ödeyin.');
       // Aynı siparişin alınmış ya da sonucu beklenen ödemesi varsa yeniden tahsil edilmez.

@@ -7,10 +7,11 @@
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
-import { Prisma } from '@prisma/client';
+import { Prisma, type PosDiscount, type PosOpsPolicy, type PosPromotion } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed, changeRows, rowsOf, type ChangeRow } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName, ensureWasteReasons } from '../stock/stock-common';
@@ -67,6 +68,49 @@ export const SUSPICIOUS_LABEL = {
   REPEATED_VOID: 'Aynı gün 5 ve üstü iptal/zayi',
 } as const;
 type Flag = keyof typeof SUSPICIOUS_LABEL;
+
+const discountValue = (type: string, value: number) => ({ discountRateBp: type === 'PERCENT' ? value : null, discountAmount: type === 'PERCENT' ? null : value });
+
+/** İşlem kural ayarlarının kayıttaki hâli: servis ücretinin değeri türüne göre oran ya da tutardır. */
+function policyAudit({ serviceChargeValue: value, ...p }: Partial<PosOpsPolicy> & Pick<PosOpsPolicy, 'serviceChargeType' | 'serviceChargeValue'>) {
+  const { serviceChargeType: type } = p;
+  return {
+    serviceChargeType: type,
+    serviceChargeRateBp: type === 'PERCENT' ? value : null,
+    serviceChargeAmount: type === 'PERCENT' || type === 'NONE' ? null : value,
+    serviceChargeAuto: p.serviceChargeAuto,
+    serviceChargeOrderTypes: p.serviceChargeOrderTypes,
+    allowedDiscountRates: p.allowedDiscountRates,
+    onlyDefinedDiscounts: p.onlyDefinedDiscounts,
+    accountsEnabled: p.accountsEnabled,
+    excludeAccountFromAvg: p.excludeAccountFromAvg,
+    excludeTreatFromAvg: p.excludeTreatFromAvg,
+    tipDistribution: p.tipDistribution,
+    branchStaffPoints: p.branchStaffPoints,
+    staffNoFreeExtras: p.staffNoFreeExtras,
+  };
+}
+
+/** Promosyonun işlem kaydındaki hâli: indirim değeri etkisine göre oran ya da tutardır. */
+async function promoAudit(tx: Tx, { effectValue, ...p }: Omit<PosPromotion, 'id' | 'accountId' | 'businessId' | 'kind' | 'archivedAt' | 'createdAt' | 'updatedAt' | 'updatedByName' | 'conditions' | 'schedule'> & { conditions: unknown; schedule: unknown }) {
+  const { effectType } = p;
+  const names = async (ids: string[], find: (ids: string[]) => Promise<{ name: string }[]>) => (ids.length ? (await find([...new Set(ids)])).map((x) => x.name).sort((a, b) => a.localeCompare(b, 'tr')) : []);
+  const select = { name: true };
+  const [items, categories, branches] = [
+    await names(p.itemIds, (ids) => tx.posMenuItem.findMany({ where: { id: { in: ids } }, select })),
+    await names(p.categoryIds, (ids) => tx.posMenuCategory.findMany({ where: { id: { in: ids } }, select })),
+    await names(p.branchIds, (ids) => tx.branch.findMany({ where: { id: { in: ids } }, select })),
+  ];
+  const json = (v: unknown) => (v === Prisma.DbNull ? null : v);
+  return {
+    name: p.name, description: p.description, active: p.active, scope: p.scope, effectType,
+    discountRateBp: effectType === 'PERCENT' ? effectValue : null,
+    effectAmount: effectType === 'AMOUNT' || effectType === 'FIXED_PRICE' ? effectValue : null,
+    buyQty: p.buyQty, payQty: p.payQty, minSubtotal: p.minSubtotal, startsAt: p.startsAt, endsAt: p.endsAt, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd, weekdays: p.weekdays, schedule: json(p.schedule),
+    applyMode: p.applyMode, couponCode: p.couponCode, usageLimit: p.usageLimit, customerLimit: p.customerLimit, stackable: p.stackable, requireCustomer: p.requireCustomer, orderTypes: p.orderTypes,
+    items, categories, branches, conditions: json(p.conditions),
+  };
+}
 
 @Injectable()
 export class PosOpsService {
@@ -320,7 +364,7 @@ export class PosOpsService {
       const value = dto.value ?? d.value;
       if (type === 'PERCENT' && value > 10_000) throw bad('POS_DISCOUNT_INVALID', tmsg('Yüzde 100\'den büyük olamaz.'));
       await this.checkRoles(tx, access.accountId, dto.roleIds);
-      await tx.posDiscount.update({
+      const row = await tx.posDiscount.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
@@ -336,10 +380,16 @@ export class PosOpsService {
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? new Date() : null } : {}),
         },
       });
-      await audit(tx, access, { action: dto.archived ? 'pos.discount_archived' : 'pos.discount_saved', entityType: 'PosDiscount', entityId: id, meta: { name: dto.name ?? d.name } });
+      await audit(tx, access, { action: dto.archived ? 'pos.discount_archived' : 'pos.discount_saved', entityType: 'PosDiscount', entityId: id, meta: { name: row.name, ...changed(await this.discountAudit(tx, d), await this.discountAudit(tx, row)) } });
       await this.notify(tx, d.businessId);
       return { ok: true };
     });
+  }
+
+  /** İndirim türünün işlem kaydındaki hâli; değer türüne göre oran ya da tutardır. */
+  private async discountAudit(tx: Tx, d: PosDiscount) {
+    const roles = d.roleIds.length ? await tx.role.findMany({ where: { id: { in: d.roleIds } }, select: { name: true }, orderBy: { name: 'asc' } }) : [];
+    return { name: d.name, type: d.type, ...discountValue(d.type, d.value), maxAmount: d.maxAmount, scope: d.scope, noteRequired: d.noteRequired, roles: roles.map((r) => r.name), active: d.active, archived: !!d.archivedAt };
   }
 
   /** Rol kısıtındaki roller hesapta olmalı (hesap sahibi rolü kısıtlanmaz; zaten her şeye erişir). */
@@ -372,8 +422,9 @@ export class PosOpsService {
         ...(dto.staffNoFreeExtras !== undefined ? { staffNoFreeExtras: dto.staffNoFreeExtras } : {}),
         updatedByName: await actorName(tx, access),
       };
+      const old = await tx.posOpsPolicy.findUnique({ where: { businessId: dto.businessId } });
       await tx.posOpsPolicy.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, ...data }, update: data });
-      await audit(tx, access, { action: 'pos.ops_policy_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...data, updatedByName: undefined } });
+      await audit(tx, access, { action: 'pos.ops_policy_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...data, updatedByName: undefined, ...changed(old && policyAudit(old), policyAudit({ ...old, ...data })) } });
       await this.notify(tx, dto.businessId);
       return { ok: true };
     });
@@ -431,8 +482,11 @@ export class PosOpsService {
           rules: (rows) => [...rows.filter((r) => r.branchId !== branchId), ...(refund.inherit ? [] : [{ action: 'REFUND', branchId, enabled: refund.enabled, threshold: refund.threshold }])],
         });
       }
+      const rows: ChangeRow[] = [];
       for (const r of dto.rules) {
         const existing = await tx.posApprovalRule.findFirst({ where: { businessId: dto.businessId, branchId, action: r.action } });
+        // Şube kuralı kalkınca yeni değer boştur: işletme kuralı geçer.
+        rows.push(...rowsOf({ item: APPROVAL_ACTION_LABEL[r.action], branchId }, existing && { enabled: existing.enabled, threshold: existing.threshold }, r.inherit ? { enabled: null, threshold: null } : { enabled: r.enabled, threshold: r.threshold }));
         if (r.inherit) {
           if (existing) await tx.posApprovalRule.delete({ where: { id: existing.id } });
           continue;
@@ -440,7 +494,7 @@ export class PosOpsService {
         if (existing) await tx.posApprovalRule.update({ where: { id: existing.id }, data: { enabled: r.enabled, threshold: r.threshold, updatedByName: by } });
         else await tx.posApprovalRule.create({ data: { accountId: access.accountId, businessId: dto.businessId, branchId, action: r.action, enabled: r.enabled, threshold: r.threshold, updatedByName: by } });
       }
-      await audit(tx, access, { action: 'pos.approval_rules_updated', entityType: branchId ? 'Branch' : 'Business', entityId: branchId ?? dto.businessId, meta: { businessId: dto.businessId, branchId, rules: dto.rules.map((r) => ({ ...r })) } });
+      await audit(tx, access, { action: 'pos.approval_rules_updated', entityType: branchId ? 'Branch' : 'Business', entityId: branchId ?? dto.businessId, meta: { businessId: dto.businessId, branchId, rules: dto.rules.map((r) => ({ ...r })), ...changeRows(rows) } });
       await this.notify(tx, dto.businessId, branchId ?? undefined);
       return { ok: true };
     });
@@ -450,10 +504,12 @@ export class PosOpsService {
     return this.db.run(access, async (tx) => {
       this.assert(access, dto.businessId);
       await this.business(tx, dto.businessId);
-      const roles = await tx.role.findMany({ where: { id: { in: dto.limits.map((l) => l.roleId) } }, select: { id: true, isOwner: true } });
+      const roles = await tx.role.findMany({ where: { id: { in: dto.limits.map((l) => l.roleId) } }, select: { id: true, name: true, isOwner: true } });
       if (roles.length !== new Set(dto.limits.map((l) => l.roleId)).size) throw bad('POS_ROLE_NOT_FOUND', tmsg('Rol bulunamadı.'));
       if (roles.some((r) => r.isOwner)) throw bad('POS_ROLE_OWNER', tmsg('Hesap sahibine limit konamaz.'));
       const by = await actorName(tx, access);
+      const old = new Map((await tx.posRoleLimit.findMany({ where: { businessId: dto.businessId } })).map((l) => [l.roleId, l]));
+      const rows: ChangeRow[] = [];
       for (const l of dto.limits) {
         const data = {
           maxDiscountPercent: l.maxDiscountPercent ?? null,
@@ -464,9 +520,10 @@ export class PosOpsService {
           maxPriceDropPercent: l.maxPriceDropPercent ?? null,
           updatedByName: by,
         };
+        rows.push(...rowsOf({ item: roles.find((r) => r.id === l.roleId)!.name }, old.get(l.roleId), { ...data, updatedByName: undefined }));
         await tx.posRoleLimit.upsert({ where: { businessId_roleId: { businessId: dto.businessId, roleId: l.roleId } }, create: { accountId: access.accountId, businessId: dto.businessId, roleId: l.roleId, ...data }, update: data });
       }
-      await audit(tx, access, { action: 'pos.role_limits_updated', entityType: 'Business', entityId: dto.businessId, meta: { roles: dto.limits.length } });
+      await audit(tx, access, { action: 'pos.role_limits_updated', entityType: 'Business', entityId: dto.businessId, meta: { roles: dto.limits.length, ...changeRows(rows) } });
       await this.notify(tx, dto.businessId);
       return { ok: true };
     });
@@ -627,7 +684,7 @@ export class PosOpsService {
       const archived = dto.archived !== undefined ? dto.archived : !!p.archivedAt;
       if (!archived) await assertCouponFree(tx, p.businessId, data.couponCode, id);
       await tx.posPromotion.update({ where: { id }, data: { ...data, ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (p.archivedAt ?? new Date()) : null } : {}), updatedByName: await actorName(tx, access) } }).catch(couponClash);
-      await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_saved', entityType: 'PosPromotion', entityId: id, meta: { name: data.name } });
+      await audit(tx, access, { action: dto.archived ? 'pos.promotion_archived' : 'pos.promotion_saved', entityType: 'PosPromotion', entityId: id, meta: { name: data.name, ...changed({ ...await promoAudit(tx, p), archived: !!p.archivedAt }, { ...await promoAudit(tx, data), archived }) } });
       await this.notify(tx, p.businessId);
       return { ok: true };
     });

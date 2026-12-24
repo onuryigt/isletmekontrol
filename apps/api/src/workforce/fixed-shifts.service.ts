@@ -411,7 +411,7 @@ export class FixedShiftsService {
       const stationId = r.stationId && stations.has(r.stationId) ? r.stationId : null;
       if (!worksAt(wp, r.branchId)) continue;
       const person = r.membership.user.fullName;
-      const { issues } = (await loadShiftIssues(tx, [{ membershipId, name: person }], o.startsAt, o.endsAt, r.branch)).get(membershipId)!;
+      const { issues } = (await loadShiftIssues(tx, [{ membershipId, name: person }], o.startsAt, o.endsAt, r.branch, [], stationId)).get(membershipId)!;
       const blocks = issues.filter((i) => i.severity === 'BLOCK');
       const away = [...(blocks.some((i) => i.kind === 'LEAVE') ? ['LEAVE'] : []), ...(offDays.has(o.day) ? ['OFF_DAY'] : [])];
       if (away.length && o.previous) continue;

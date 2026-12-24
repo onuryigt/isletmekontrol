@@ -18,10 +18,11 @@ import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { menuLinks, menuPdf, menuSvg, menuSvgZip } from '../qr/menu';
 import { audit } from '../../audit/audit';
+import { changeRows, rowsOf } from '../../audit/changes';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
 import { actorName } from '../../finance/finance-common';
-import { CommissionDto, commissionView, setCommission } from './commission';
+import { CommissionDto, commissionOn, commissionView, setCommission } from './commission';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
 import { customerDetail, pageSizeOf, updateCustomer } from './customer-card';
@@ -150,8 +151,9 @@ export class DeliveryAdminController {
   commission(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: CommissionDto) {
     return this.run(a, id, async (tx, s) => {
       const { platforms } = await settings(tx, s, true);
+      const old = await commissionOn(tx, s, platforms[dto.platform], dto);
       const filled = await setCommission(tx, s, platforms[dto.platform], await actorName(tx, a), dto);
-      await audit(tx, a, { action: 'pos.channel_commission', entityType: 'Branch', entityId: s.branchId, meta: { platform: dto.platform, from: dto.from ?? null, rateBp: dto.rateBp ?? null, filled } });
+      await audit(tx, a, { action: 'pos.channel_commission', entityType: 'Branch', entityId: s.branchId, meta: { platform: dto.platform, from: dto.from ?? null, rateBp: dto.rateBp ?? null, filled, ...changeRows(rowsOf({ channel: dto.platform }, { rateBp: old }, { rateBp: dto.rateBp ?? null })) } });
       return { platform: dto.platform, ...(await commissionView(tx, s, platforms)).get(dto.platform)!, filled };
     });
   }

@@ -20,6 +20,7 @@ import type { Tx } from '../db/prisma.service';
 import type { AppliedEffect, EffectInvoice } from '../finance/invoice-effects';
 import { isModuleEnabled } from '../modules/module-state';
 import { notStockedByLine, planStocked } from '../purchasing/order-line-links';
+import { enterUnbackedReceipts, ordersOfInvoice } from '../purchasing/unbacked-receipts';
 import { convertQuantity, dec, roundCost, roundQty, ZERO } from './stock';
 import { unitsFor, unitMap } from './stock-common';
 import { StockEntriesService } from './stock-entries.service';
@@ -59,18 +60,24 @@ export class StockInvoiceEffect {
       // Sipariş o sırada teslim alınıyorsa sonucu beklenir (faturayı onaylayan işlem zaten kilitledi).
       if (match) await lockRows(tx, 'purchase_orders', [match.orderId]);
       const receipt = match ? await tx.purchaseReceipt.findFirst({ where: { orderId: match.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
-      if (receipt) return { key: 'STOCK', text: `Kalemler S-${String(receipt.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti; ikinci kez girilmedi.`, meta: { purchaseOrderMatched: true } };
+      if (receipt) {
+        // Onay kalkıkken gelen teslim stoğa yazdıysa, önceki teslimin atladığı miktar artık faturayla dönmez.
+        await this.settleOrders(tx, access, inv, actor, [match!.orderId]);
+        return { key: 'STOCK', text: `Kalemler S-${String(receipt.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti; ikinci kez girilmedi.`, meta: { purchaseOrderMatched: true } };
+      }
       // Eşleme kaldırılmış ama mal teslimle girmişti (koruma): yine girmez.
       if (!match) {
         const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
         if (guard) await lockRows(tx, 'purchase_orders', [guard.orderId]);
         const guarded = guard ? await tx.purchaseReceipt.findFirst({ where: { orderId: guard.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
-        if (guarded)
+        if (guarded) {
+          await this.settleOrders(tx, access, inv, actor, [guard!.orderId]);
           return {
             key: 'STOCK',
             text: `Kalemler S-${String(guarded.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti (eşleme kaldırılmış, stok koruması açık); ikinci kez girilmedi.`,
             meta: { purchaseOrderGuard: true },
           };
+        }
       }
     }
     const byReceipt = inv.isReturn ? new Map<string, never>() : await this.settleLinks(tx, inv.id);
@@ -135,13 +142,21 @@ export class StockInvoiceEffect {
     return notStockedByLine(links, stocked);
   }
 
+  /**
+   * Fatura siparişten ayrıldı (iptal, silme, bağın ya da eşlemenin kalkması):
+   * teslim alınıp faturayla girdiği için atlanmış mal teslim adına yazılır.
+   * Faturanın girişi modül kapalıyken de geri alındığı için modüle bakılmaz.
+   */
+  async settleOrders(tx: Tx, access: Access, inv: { accountId: string; documentNo: string }, actor: string, orderIds: readonly string[]): Promise<AppliedEffect | null> {
+    const lines = await enterUnbackedReceipts(tx, this.entries, { accountId: inv.accountId, userId: access.userId, name: actor }, orderIds, `mal artık ${inv.documentNo} faturasıyla girmiyor`);
+    return lines ? { key: 'STOCK', text: `Siparişle teslim alınmış ${lines} kalem stokta kaldı; teslim adına stoğa yazıldı.`, meta: { receiptLinesEntered: lines } } : null;
+  }
+
   async onReverted(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect | null> {
     if (inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER') return null;
-    const links = await tx.purchaseInvoiceLineLink.findMany({ where: { invoiceId: inv.id, stockedQuantity: { gt: 0 } }, select: { orderId: true } });
-    if (links.length) {
-      await lockRows(tx, 'purchase_orders', links.map((l) => l.orderId));
-      await tx.purchaseInvoiceLineLink.updateMany({ where: { invoiceId: inv.id }, data: { stockedQuantity: 0 } });
-    }
+    // Siparişler stoktan önce kilitlenir (teslim de bu sırayı izler).
+    await lockRows(tx, 'purchase_orders', await ordersOfInvoice(tx, inv.id));
+    await tx.purchaseInvoiceLineLink.updateMany({ where: { invoiceId: inv.id, stockedQuantity: { gt: 0 } }, data: { stockedQuantity: 0 } });
     const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
     const entry = await tx.stockEntry.findFirst({ where: { invoiceId: inv.id, status: 'ACTIVE' }, select: { id: true } });
     if (entry) {

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit, AUDIT_ACTIONS } from '../audit/audit';
+import { inChunks } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import {
@@ -35,7 +36,7 @@ import {
   visibleBranches,
 } from './finance-common';
 import { documentsOf } from './expenses.service';
-import { copyTags, expenseTagFits, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
+import { copyTags, expenseTagFits, resolveSupplier, setTags, tagFilter, tagsOf, TagView } from './ledger-common';
 import { LINKED_INVOICE, liveInvoice, openInvoices } from './recurring-invoice';
 import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
 import { tmsg } from '../i18n/msg';
@@ -248,22 +249,25 @@ export class RecurringCostsService {
     requireAny(access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
     return this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], q);
+      const tagged = await tagFilter(tx, 'RECURRING_COST', q.tagId);
       const found = await tx.recurringCost.findMany({
         where: {
           branchId: { in: branches.map((b) => b.id) },
           ...(q.includeArchived ? {} : { archivedAt: null }),
           ...(q.supplierId ? { supplierId: q.supplierId } : {}),
-          ...(q.tagId ? { id: { in: await ownersWithTag(tx, 'RECURRING_COST', q.tagId) } } : {}),
+          ...tagged.where,
         },
         include: COST_INCLUDE,
       });
       // Türkçe sıralama veritabanının harf sırasına bırakılmaz: açık olanlar önce, sonra ada göre.
-      const rows = found.sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt) || a.name.localeCompare(b.name, 'tr') || a.createdAt.getTime() - b.createdAt.getTime());
-      const next = await tx.recurringCostOccurrence.groupBy({
-        by: ['recurringCostId'],
-        where: { recurringCostId: { in: rows.map((r) => r.id) }, status: 'PENDING' },
-        _min: { dueDate: true },
-      });
+      const rows = (tagged.keep ? found.filter((c) => tagged.keep!(c.id)) : found).sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt) || a.name.localeCompare(b.name, 'tr') || a.createdAt.getTime() - b.createdAt.getTime());
+      const next = await inChunks(rows.map((r) => r.id), (part) =>
+        tx.recurringCostOccurrence.groupBy({
+          by: ['recurringCostId'],
+          where: { recurringCostId: { in: part }, status: 'PENDING' },
+          _min: { dueDate: true },
+        }),
+      );
       const nextOf = new Map(next.map((n) => [n.recurringCostId, n._min.dueDate]));
       const docs = await documentsOf(tx, 'RECURRING_COST', rows.map((r) => r.id));
       const tags = await tagsOf(tx, 'RECURRING_COST', rows.map((r) => r.id));
@@ -281,7 +285,7 @@ export class RecurringCostsService {
         monthlyEstimate: active.reduce((a, c) => a + monthlyEquivalent(c), 0),
         canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
       };
-    });
+    }, { timeoutMs: 15_000 });
   }
 
   create(access: Access, dto: CreateRecurringCostDto) {

@@ -32,6 +32,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows, rowsOf } from '../audit/changes';
 import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
@@ -467,7 +468,7 @@ export class PosPriceVersionsService {
         where: { id },
         data: at ? { status: 'SCHEDULED', effectiveAt: at, publishedByName: who } : { status: 'PUBLISHED', effectiveAt: now, publishedAt: now, publishedByName: who },
       });
-      await audit(tx, access, { action: at ? 'pos.price_version_scheduled' : 'pos.price_version_published', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, lines: lines.length, changed, effectiveAt: row.effectiveAt } });
+      await audit(tx, access, { action: at ? 'pos.price_version_scheduled' : 'pos.price_version_published', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, lines: lines.length, changed, effectiveAt: row.effectiveAt, ...changeRows(lines.flatMap((l, i) => rowsOf({ item: items.get(l.itemId)!.name, branchId: l.branchId, channel: l.channel }, { price: updates[i].old }, { price: l.newPrice }))) } });
       return { version: this.view(row, lines.length), changed };
     }, { timeoutMs: 60_000 });
   }

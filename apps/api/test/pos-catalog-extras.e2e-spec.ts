@@ -148,6 +148,16 @@ describe('POS-1b katalog ekleri', () => {
     expect(gen).toMatch(/^20\d{11}$/);
     const su = await item({ name: 'Su', price: 1_000, barcode: '8690000000017', barcodes: ['8690000000024', gen] });
     expect((await menu()).items.find((i: any) => i.id === su.id).barcodes).toEqual(['8690000000024', gen]);
+    // Ek barkodlar yazıldığı sırada kalır, her okumada aynı sırayla gelir.
+    const typed = Array.from({ length: 12 }, (_, i) => `77${(i * 7) % 12}00${i}`);
+    const kola = await item({ name: 'Kola', price: 1_000, barcodes: typed });
+    const kept = async () => (await menu()).items.find((i: any) => i.id === kola.id).barcodes;
+    expect(await kept()).toEqual(typed);
+    await api(A).patch(`/pos/menu/items/${kola.id}`).send({ barcodes: [...typed].reverse() }).expect(200);
+    expect(await kept()).toEqual([...typed].reverse());
+    // Eski kayıtlarda ekleme anı aynıdır: sıra barkoda göredir.
+    await db.query(`UPDATE pos_menu_item_barcodes SET created_at = now() WHERE item_id = $1`, [kola.id]);
+    expect(await kept()).toEqual([...typed].sort());
     // Asıl barkod başka üründe, ek barkod başka üründe ya da kendi içinde tekrar: 409.
     for (const body of [{ barcode: '8690000000024' }, { barcodes: ['8690000000017'] }, { barcodes: [gen] }]) {
       const r = await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: `Kopya ${Math.random()}`, price: 100, ...body }).expect(409);

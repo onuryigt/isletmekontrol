@@ -17,6 +17,7 @@
  */
 import { PosMappingKind, Prisma } from '@prisma/client';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
 import { paymentMethodOf, taxRateFromLabel } from '../sales/normalized';
@@ -43,8 +44,8 @@ function saleSet(scope: Scope): { cte: Prisma.Sql | null; from: Prisma.Sql } {
   if (!scope.saleIds) return { cte: null, from: Prisma.sql`sales s` };
   return {
     cte: Prisma.sql`batch AS MATERIALIZED (
-      SELECT b.id, b.source_id, b.staff_ref, b.staff_name FROM sales b
-        WHERE b.source_id = ${scope.sourceId}::uuid AND b.id = ANY(${scope.saleIds}::uuid[])
+      SELECT b.id, b.source_id, b.staff_ref, b.staff_name FROM ${idList(scope.saleIds)} JOIN sales b ON b.id = w.id
+        WHERE b.source_id = ${scope.sourceId}::uuid
     )`,
     from: Prisma.sql`batch s`,
   };
@@ -183,7 +184,7 @@ export async function resolve(tx: Tx, scope: Scope, kinds: PosMappingKind[] = MA
   if (want.has('STAFF')) {
     await tx.$executeRaw(Prisma.sql`
       UPDATE sales s SET staff_membership_id = ${lookup('STAFF', raw('membership_id'), raw('s.staff_ref'))}
-      WHERE s.source_id = ${scope.sourceId}::uuid ${scope.saleIds ? Prisma.sql`AND s.id = ANY(${scope.saleIds}::uuid[])` : Prisma.empty}`);
+      ${scope.saleIds ? Prisma.sql`FROM ${idList(scope.saleIds)} WHERE s.id = w.id AND` : Prisma.sql`WHERE`} s.source_id = ${scope.sourceId}::uuid`);
   }
   if (want.has('STAFF')) {
     await tx.$executeRaw(Prisma.sql`

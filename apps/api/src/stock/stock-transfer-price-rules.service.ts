@@ -9,6 +9,7 @@ import { Prisma, type StockTransferPriceRule } from '@prisma/client';
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { seesRecipeCost } from './cost-access';
 import { actorName, coveredWarehouse, requireAny, visibleBranches } from './stock-common';
@@ -85,7 +86,7 @@ export class StockTransferPriceRulesService {
         const row = before
           ? await tx.stockTransferPriceRule.update({ where: { id: before.id }, data })
           : await tx.stockTransferPriceRule.create({ data: { ...data, accountId: access.accountId, sourceWarehouseId: source.id, targetWarehouseId: target.id } });
-        await audit(tx, access, { action: 'stock.transfer_price_rule_saved', entityType: 'STOCK_TRANSFER_PRICE_RULE', entityId: row.id, meta: { source: source.name, target: target.name, before: before ? before.markupBp : null, markupBp: row.markupBp, note } });
+        await audit(tx, access, { action: 'stock.transfer_price_rule_saved', entityType: 'STOCK_TRANSFER_PRICE_RULE', entityId: row.id, meta: { source: source.name, target: target.name, before: before ? before.markupBp : null, markupBp: row.markupBp, note, ...changed({ markupBp: before?.markupBp ?? null }, { markupBp: row.markupBp }) } });
         rows.push(row);
       }
       return { items: await this.views(tx, access, rows) };
@@ -100,7 +101,7 @@ export class StockTransferPriceRulesService {
       const { warehouse: source } = await coveredWarehouse(tx, access, row.sourceWarehouseId, MANAGERS);
       const target = await tx.stockWarehouse.findUnique({ where: { id: row.targetWarehouseId }, select: { name: true } });
       await tx.stockTransferPriceRule.delete({ where: { id } });
-      await audit(tx, access, { action: 'stock.transfer_price_rule_removed', entityType: 'STOCK_TRANSFER_PRICE_RULE', entityId: id, meta: { source: source.name, target: target?.name ?? null, before: row.markupBp } });
+      await audit(tx, access, { action: 'stock.transfer_price_rule_removed', entityType: 'STOCK_TRANSFER_PRICE_RULE', entityId: id, meta: { source: source.name, target: target?.name ?? null, before: row.markupBp, ...changed({ markupBp: row.markupBp }, { markupBp: null }) } });
     });
   }
 }
