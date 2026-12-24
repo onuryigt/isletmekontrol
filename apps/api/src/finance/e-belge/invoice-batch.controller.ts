@@ -76,6 +76,11 @@ export class ConfirmLineDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 6 }) @Min(0.000001) @Max(100_000) multiplier?: number;
 }
 
+export class ItemQueryDto {
+  /** Seçilen tedarikçi: kalem eşleşmeleri ona göre çözülür. */
+  @IsOptional() @IsUUID() partyId?: string;
+}
+
 export class ConfirmItemDto {
   @IsUUID() branchId!: string;
   @IsOptional() @ValidateIf(nullable) @IsUUID() partyId?: string | null;
@@ -125,8 +130,8 @@ export class InvoiceBatchController {
   }
 
   @Get('items/:id')
-  item(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.svc.item(access, id);
+  item(@CurrentAccess() access: Access, @Id() id: string, @Query() q: ItemQueryDto) {
+    return this.svc.item(access, id, q.partyId);
   }
 
   @Get('items/:id/file')

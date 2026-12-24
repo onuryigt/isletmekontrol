@@ -32,7 +32,7 @@ import { detectDocument, FinanceDocumentStorage } from '../finance-document-stor
 import { actorName, coveredBranch, financeRuns, requireAny } from '../finance-common';
 import { InvoicesService } from '../invoices.service';
 import { computeInvoice, normalizeTaxId } from '../ledger';
-import { coversAnyBranch } from '../ledger-common';
+import { coversAnyBranch, supplierByName } from '../ledger-common';
 import { CreateInvoiceDto, InvoiceLineDto } from '../ledger.dto';
 import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.service';
 import { PartiesService } from '../parties.service';
@@ -478,15 +478,19 @@ export class InvoiceBatchService {
   }
 
   /** Okunan belgenin taslağı, tedarikçi kartı ve kalem eşleşmeleri. */
-  async item(access: Access, id: string) {
+  async item(access: Access, id: string, partyId?: string) {
     requireAny(access, EINVOICE_READERS);
     return this.db.run(access, async (tx) => {
       const i = await this.itemRow(tx, access, id, EINVOICE_READERS);
       const dups = await this.duplicates(tx, [i]);
       const draft = i.draft as unknown as InvoiceDraft | null;
       const stockOn = access.moduleEnabled('STOCK');
+      // Vergi numarası okunamadıysa seçilen ya da adı birebir tutan cari kart öğrenilmiş eşleşmeleri getirir.
+      const chosen = partyId ? await tx.ledgerParty.findFirst({ where: { id: partyId, businessId: i.businessId, isSupplier: true }, select: { id: true, name: true } }) : null;
+      if (partyId && !chosen) throw new BadRequestException('Cari kart bu işletmeye ait değil.');
+      const byName = !chosen && !i.supplierTaxId && i.supplierName ? await supplierByName(tx, i.businessId, i.supplierName) : null;
       const resolved: ResolvedLine[] | null =
-        draft && stockOn ? await resolveLines(tx, i.businessId, i.supplierTaxId, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null }))) : null;
+        draft && stockOn ? await resolveLines(tx, i.businessId, { taxId: i.supplierTaxId, partyId: (chosen ?? byName)?.id }, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null }))) : null;
       const party = i.supplierTaxId
         ? await tx.ledgerParty.findFirst({ where: { businessId: i.businessId, taxId: i.supplierTaxId }, select: { id: true, name: true, isSupplier: true, archivedAt: true } })
         : null;
@@ -497,6 +501,8 @@ export class InvoiceBatchService {
         dueDate: draft?.dueDate ?? null,
         isReturn: draft?.isReturn ?? false,
         supplier: party ? { id: party.id, name: party.name, isSupplier: party.isSupplier, archived: !!party.archivedAt } : null,
+        /** Vergi numarası yokken adı birebir tutan tedarikçi kartı: ekran seçili önerir, aktarırken `partyId` gönderilir. */
+        suggestedSupplier: byName,
         lines: (draft?.lines ?? []).map((l, idx) => ({
           index: idx,
           productName: l.productName,
@@ -654,7 +660,7 @@ export class InvoiceBatchService {
       }
       const stockOn = access.moduleEnabled('STOCK');
       const resolved: ResolvedLine[] = stockOn
-        ? await resolveLines(tx, i.businessId, i.supplierTaxId, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null })))
+        ? await resolveLines(tx, i.businessId, { taxId: i.supplierTaxId, partyId }, draft.lines.map((l) => ({ name: l.productName, barcode: l.barcode ?? null, code: l.sellerCode ?? null })))
         : draft.lines.map(() => ({ match: null, suggestion: null }));
       // Aynı anda iki kişi onaylamasın: belge önce ayrılır, fatura yazılamazsa geri bırakılır.
       const claimed = await tx.invoiceReadItem.updateMany({ where: { id, status: 'READ' }, data: { status: 'CONFIRMED', confirmedAt: new Date() } });

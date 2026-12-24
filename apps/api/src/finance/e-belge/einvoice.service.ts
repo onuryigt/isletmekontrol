@@ -740,7 +740,7 @@ export class EInvoiceService {
       }
       const stockOn = access.moduleEnabled('STOCK');
       const resolved: ResolvedLine[] = stockOn
-        ? await resolveLines(tx, row.businessId, row.senderTaxId, row.lines.map((l) => ({ name: l.name, barcode: l.barcode, code: l.sellerCode })))
+        ? await resolveLines(tx, row.businessId, { taxId: row.senderTaxId, partyId }, row.lines.map((l) => ({ name: l.name, barcode: l.barcode, code: l.sellerCode })))
         : row.lines.map(() => ({ match: null, suggestion: null }));
       const settings = await tx.eInvoiceSettings.findUnique({ where: { businessId: row.businessId } });
       const type = mappedType(readMappings(settings?.paymentMappings), row.paymentMeans);

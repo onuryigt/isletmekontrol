@@ -4313,6 +4313,7 @@ model LedgerParty {
   expenses       Expense[]
   recurringCosts RecurringCost[]
   posEntries     PosAccountEntry[]
+  lineMatches InvoiceLineMatch[]
 
   @@unique([accountId, id])
   @@unique([businessId, taxId])
@@ -7142,6 +7143,8 @@ model InvoiceLineMatch {
   businessId    String    @map("business_id") @db.Uuid
   /// Boşsa bütün tedarikçiler için geçerlidir.
   supplierTaxId String?   @map("supplier_tax_id")
+  /// Vergi numarası olmayan tedarikçi: kural yalnız bu cariye uygulanır.
+  supplierPartyId String? @map("supplier_party_id") @db.Uuid
   /// Faturadaki satır adı (yazıldığı gibi) ve karşılaştırma anahtarı.
   lineText      String?   @map("line_text")
   textKey       String?   @map("text_key")
@@ -7165,7 +7168,10 @@ model InvoiceLineMatch {
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
+  supplierParty LedgerParty? @relation(fields: [accountId, supplierPartyId], references: [accountId, id], onDelete: Cascade)
+
   @@index([accountId])
+  @@index([supplierPartyId])
   @@index([businessId, textKey])
   @@index([businessId, barcode])
   @@index([businessId, supplierCode])
