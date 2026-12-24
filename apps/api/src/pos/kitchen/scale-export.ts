@@ -50,7 +50,7 @@ export function scaleCodes(i: Pick<ScaleCandidate, 'code' | 'barcode'>, prefix: 
 /** Her kodu kasada bulan ürün: uyanların en eskisi (`all`: işletmenin arşivde olmayan bütün kg ürünleri). */
 export function scaleOwners(all: ScaleCandidate[], prefix: ScalePrefix): Map<string, ScaleCandidate> {
   const owners = new Map<string, ScaleCandidate>();
-  for (const i of [...all].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+  for (const i of [...all].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))) {
     for (const code of scaleCodes(i, prefix)) if (!owners.has(code)) owners.set(code, i);
   }
   return owners;
