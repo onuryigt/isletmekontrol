@@ -1,6 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, Equals, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
+import { TX_SOURCES, type TxSource } from './tx-source';
+
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -107,6 +109,8 @@ export class TransactionQueryDto {
   @IsOptional() @IsUUID() memberId?: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['EARN', 'REDEEM', 'ADJUST', 'EXPIRE']) kind?: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE';
+  /** Hareketin kaynağı: hediye, satış, elle düzeltme… (bkz. tx-source.ts). */
+  @IsOptional() @IsIn(TX_SOURCES) source?: TxSource;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
   @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(500) limit?: number;
@@ -115,6 +119,31 @@ export class TransactionQueryDto {
 
 export class ReportQueryDto {
   @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+}
+
+export const MEMBER_REPORT_SORTS = ['spend', 'visits', 'average', 'earned', 'redeemed', 'lastVisit', 'name'] as const;
+export type MemberReportSort = (typeof MEMBER_REPORT_SORTS)[number];
+
+export class MemberReportQueryDto extends ReportQueryDto {
+  /** all: dönemde alışverişi ya da hareketi olan bütün üyeler; once: dönemde bir kez gelenler. */
+  @IsOptional() @IsIn(['all', 'once']) list?: 'all' | 'once';
+  @IsOptional() @IsIn(MEMBER_REPORT_SORTS) sort?: MemberReportSort;
+  @IsOptional() @IsIn(['asc', 'desc']) dir?: 'asc' | 'desc';
+  /** Ad, telefon ya da kart kodu. */
+  @IsOptional() @IsString() @Length(0, 60) q?: string;
+  @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Transform(int) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
+}
+
+export class MemberReportExportDto extends MemberReportQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class MemberSeriesQueryDto {
+  @IsOptional() @IsIn(['day', 'week', 'month']) size?: 'day' | 'week' | 'month';
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;

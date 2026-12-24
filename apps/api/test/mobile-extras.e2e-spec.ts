@@ -98,6 +98,9 @@ describe('Müşteri uygulaması · ikinci tur', () => {
     expect((await me(m3.session)).member.balance).toBe(500);
     const mine = (await extras(m3.session)).redemptions;
     expect(mine[0]).toEqual(expect.objectContaining({ status: 'EXPIRED', code: null }));
+    // Hediye, iadesi ve elle düzeltme aynı türdedir; kaynakları ayrıdır.
+    const sources = (await db.query('SELECT kind::text, source, points FROM loyalty_transactions WHERE member_id = $1 ORDER BY created_at', [m3id])).rows;
+    expect(sources).toEqual([{ kind: 'ADJUST', source: 'MANUAL', points: 500 }, { kind: 'ADJUST', source: 'GIFT', points: -300 }, { kind: 'ADJUST', source: 'GIFT_RETURN', points: 300 }]);
     const cat2 = (await a.api.get('/mobile-admin/catalog').query(q()).expect(200)).body;
     expect(cat2.redemptions.find((x2: { id: string }) => x2.id === r3.id).status).toBe('EXPIRED');
     // Geçmişi olan hediye silinmez, katalogdan kalkar.

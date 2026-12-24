@@ -291,6 +291,7 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   });
   const t = await applyTx(tx, member, {
     kind: 'REDEEM',
+    source: 'SALE',
     points: plan.points,
     amount: i.amount,
     branchId: ticket.branchId,
@@ -322,7 +323,7 @@ export async function reverseLoyaltyPayment(tx: Tx, ctx: Pick<StaffCtx, 'account
   const member = await tx.loyaltyMember.findUnique({ where: { id: t.memberId } });
   if (!member) return;
   await tx.loyaltyMember.update({ where: { id: t.memberId }, data: { redeemedTotal: { decrement: give } } });
-  await applyTx(tx, member, { kind: 'ADJUST', points: give, amount, branchId: t.branchId, note: `${why} · ${tag}`.slice(0, 300), createdById: ctx.membershipId, createdByName: ctx.staffName });
+  await applyTx(tx, member, { kind: 'ADJUST', source: 'REFUND', points: give, amount, branchId: t.branchId, note: `${why} · ${tag}`.slice(0, 300), createdById: ctx.membershipId, createdByName: ctx.staffName });
 }
 
 /** Adisyonda kazandıran ve ödül olabilen kalemler (kasiyer hangi ürünün saydığını görür). */
