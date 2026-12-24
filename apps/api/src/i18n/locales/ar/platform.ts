@@ -764,6 +764,22 @@ const sozluk: Record<string, string> = {
   "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "لا تظهر مبالغ الخصم والمستحقات الفعلية: عملة المنشأة في الإعدادات تختلف عن عملة مبيعات هذه الفترة.",
   "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "لا تظهر تكلفة الوصفات: عملة المنشأة في الإعدادات تختلف عن عملة مبيعات هذه الفترة.",
   "Alış maliyeti başka para biriminde": "تكلفة الشراء بعملة أخرى",
+  "Kapandıktan sonra iptal": "ملغى بعد الإغلاق",
+  "Yüksek indirim": "خصم مرتفع",
+  "{sayi} ikram": "ضيافة: {sayi}",
+  "{sayi} ödenmez": "بدون دفع: {sayi}",
+  "ikram {tutar}": "ضيافة {tutar}",
+  "ödenmez {tutar}": "بدون دفع {tutar}",
+  "{sube}: ikram yapıldı": "{sube}: قُدّمت ضيافة",
+  "{sube}: fiş ödenmez olarak kapatıldı": "{sube}: أُغلق الإيصال بدون دفع",
+  "İptal oranı": "نسبة الإلغاء",
+  "İade oranı": "نسبة الاسترداد",
+  "İndirim oranı": "نسبة الخصم",
+  "{ad} %{oran} ({sayi}/{toplam} fiş); kendi geçmişi %{kendi}, şube geçmişi %{sube}.": "{ad} {oran}% ({sayi}/{toplam} إيصال)؛ سجل الشخص {kendi}%، سجل الفرع {sube}%.",
+  "Seçilen dönemde {sayi} fişi var; puan için en az {gerek} fiş gerekir.": "عدد إيصالات الشخص في الفترة المختارة {sayi}؛ يلزم {gerek} على الأقل لإعطاء درجة.",
+  "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "عدد الإيصالات في سجل الشخص {sayi}؛ يلزم {gerek} على الأقل لإعطاء درجة.",
+  "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "عدد الإيصالات في سجل الفرع {sayi}؛ يلزم {gerek} على الأقل لإعطاء درجة.",
+  "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "أحد المستلمين المختارين لا يستطيع رؤية مبيعات هذا الفرع. حدّثوا القائمة واختاروا من جديد.",
 };
 
 export default sozluk;

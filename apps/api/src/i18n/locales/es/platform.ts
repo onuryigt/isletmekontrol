@@ -764,6 +764,22 @@ const sozluk: Record<string, string> = {
   "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "No se muestran las deducciones ni los pagos reales: la moneda configurada del negocio es distinta de la moneda de las ventas de este período.",
   "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "No se muestra el coste de las recetas: la moneda configurada del negocio es distinta de la moneda de las ventas de este período.",
   "Alış maliyeti başka para biriminde": "El coste de compra está en otra moneda",
+  "Kapandıktan sonra iptal": "Anulado tras el cierre",
+  "Yüksek indirim": "Descuento elevado",
+  "{sayi} ikram": "Invitaciones: {sayi}",
+  "{sayi} ödenmez": "Sin cobro: {sayi}",
+  "ikram {tutar}": "invitación {tutar}",
+  "ödenmez {tutar}": "sin cobro {tutar}",
+  "{sube}: ikram yapıldı": "{sube}: se han dado invitaciones",
+  "{sube}: fiş ödenmez olarak kapatıldı": "{sube}: tique cerrado sin cobro",
+  "İptal oranı": "Tasa de anulación",
+  "İade oranı": "Tasa de devolución",
+  "İndirim oranı": "Tasa de descuento",
+  "{ad} %{oran} ({sayi}/{toplam} fiş); kendi geçmişi %{kendi}, şube geçmişi %{sube}.": "{ad} {oran} % ({sayi}/{toplam} tiques); historial propio {kendi} %, historial de la sucursal {sube} %.",
+  "Seçilen dönemde {sayi} fişi var; puan için en az {gerek} fiş gerekir.": "La persona tiene {sayi} tiques en el periodo elegido; para puntuar se necesitan al menos {gerek}.",
+  "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "La persona tiene {sayi} tiques en su historial; para puntuar se necesitan al menos {gerek}.",
+  "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "La sucursal tiene {sayi} tiques en su historial; para puntuar se necesitan al menos {gerek}.",
+  "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "Uno de los destinatarios elegidos no puede ver las ventas de esta sucursal. Actualice la lista y elija de nuevo.",
 };
 
 export default sozluk;

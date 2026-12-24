@@ -764,6 +764,22 @@ const sozluk: Record<string, string> = {
   "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Actual deduction and payout amounts are not shown: the business currency setting differs from the currency of the sales in this period.",
   "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Recipe cost is not shown: the business currency setting differs from the currency of the sales in this period.",
   "Alış maliyeti başka para biriminde": "Purchase cost is in another currency",
+  "Kapandıktan sonra iptal": "Cancelled after closing",
+  "Yüksek indirim": "High discount",
+  "{sayi} ikram": "Complimentary: {sayi}",
+  "{sayi} ödenmez": "No charge: {sayi}",
+  "ikram {tutar}": "complimentary {tutar}",
+  "ödenmez {tutar}": "no charge {tutar}",
+  "{sube}: ikram yapıldı": "{sube}: complimentary items given",
+  "{sube}: fiş ödenmez olarak kapatıldı": "{sube}: receipt closed as no charge",
+  "İptal oranı": "Cancellation rate",
+  "İade oranı": "Refund rate",
+  "İndirim oranı": "Discount rate",
+  "{ad} %{oran} ({sayi}/{toplam} fiş); kendi geçmişi %{kendi}, şube geçmişi %{sube}.": "{ad} {oran}% ({sayi}/{toplam} receipts); own history {kendi}%, branch history {sube}%.",
+  "Seçilen dönemde {sayi} fişi var; puan için en az {gerek} fiş gerekir.": "The person has {sayi} receipts in the selected period; a score needs at least {gerek}.",
+  "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "The person has {sayi} receipts in their history; a score needs at least {gerek}.",
+  "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "The branch has {sayi} receipts in its history; a score needs at least {gerek}.",
+  "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "One of the selected recipients cannot see the sales of this branch. Refresh the list and select again.",
 };
 
 export default sozluk;

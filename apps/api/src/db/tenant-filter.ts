@@ -101,6 +101,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosDayClose: 'accountId',
   SaleAlertSettings: 'accountId',
   SaleReview: 'accountId',
+  SaleAlertNotice: 'accountId',
   SaleRemovedItem: 'accountId',
   SaleVoidPayment: 'accountId',
   SalePriceChange: 'accountId',

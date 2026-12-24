@@ -764,6 +764,22 @@ const sozluk: Record<string, string> = {
   "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Les retenues et versements réels ne sont pas affichés : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
   "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Le coût des recettes n'est pas affiché : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
   "Alış maliyeti başka para biriminde": "Le coût d'achat est dans une autre devise",
+  "Kapandıktan sonra iptal": "Annulé après clôture",
+  "Yüksek indirim": "Remise élevée",
+  "{sayi} ikram": "Offerts : {sayi}",
+  "{sayi} ödenmez": "Non facturés : {sayi}",
+  "ikram {tutar}": "offert {tutar}",
+  "ödenmez {tutar}": "non facturé {tutar}",
+  "{sube}: ikram yapıldı": "{sube} : articles offerts",
+  "{sube}: fiş ödenmez olarak kapatıldı": "{sube} : ticket clôturé sans facturation",
+  "İptal oranı": "Taux d’annulation",
+  "İade oranı": "Taux de remboursement",
+  "İndirim oranı": "Taux de remise",
+  "{ad} %{oran} ({sayi}/{toplam} fiş); kendi geçmişi %{kendi}, şube geçmişi %{sube}.": "{ad} {oran} % ({sayi}/{toplam} tickets) ; historique personnel {kendi} %, historique de l’établissement {sube} %.",
+  "Seçilen dönemde {sayi} fişi var; puan için en az {gerek} fiş gerekir.": "La personne a {sayi} tickets sur la période choisie ; il en faut au moins {gerek} pour un score.",
+  "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "La personne a {sayi} tickets dans son historique ; il en faut au moins {gerek} pour un score.",
+  "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "L’établissement a {sayi} tickets dans son historique ; il en faut au moins {gerek} pour un score.",
+  "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "L’un des destinataires choisis ne peut pas voir les ventes de cet établissement. Actualisez la liste et choisissez à nouveau.",
 };
 
 export default sozluk;

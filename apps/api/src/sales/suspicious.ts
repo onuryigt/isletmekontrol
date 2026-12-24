@@ -8,6 +8,10 @@
  *  - CANCELLED_AFTER_CLOSE: fiş önce tamamlanmış olarak geldi, sonra iptal edildi.
  *  - RETURN: iade fişi.
  *  - HIGH_DISCOUNT: indirim, indirimsiz tutarın belirli bir yüzdesini aşıyor.
+ *  - UNPAID: "Ödenmez" ile kapanan tutar eşiği aşıyor.
+ *  - TREAT: fişin ikram değeri eşiği aşıyor. Tanım ikram raporuyla aynıdır
+ *    (bkz. treat-sql.ts): tamamı ödenmezle kapanan kalem de ikramdır.
+ * Son iki kural kapalı başlar; şube açana dek listeye ve bildirime girmez.
  * Tutarlar kuruştur.
  */
 import { t } from '../i18n/dictionary';
@@ -15,7 +19,7 @@ import type { Lang } from '../i18n/language';
 import { moneyUnit } from './currency';
 import { formatTl } from './targets';
 
-export const SUSPICIOUS_KINDS = ['CANCELLED_AFTER_CLOSE', 'CANCELLED', 'RETURN', 'HIGH_DISCOUNT'] as const;
+export const SUSPICIOUS_KINDS = ['CANCELLED_AFTER_CLOSE', 'CANCELLED', 'RETURN', 'HIGH_DISCOUNT', 'UNPAID', 'TREAT'] as const;
 export type SuspiciousKind = (typeof SUSPICIOUS_KINDS)[number];
 
 export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
@@ -23,6 +27,8 @@ export const SUSPICIOUS_LABEL: Record<SuspiciousKind, string> = {
   CANCELLED: 'İptal',
   RETURN: 'İade',
   HIGH_DISCOUNT: 'Yüksek indirim',
+  UNPAID: 'Ödenmez',
+  TREAT: 'İkram',
 };
 
 export interface AlertRules {
@@ -34,6 +40,10 @@ export interface AlertRules {
   discountEnabled: boolean;
   discountMinPct: number;
   discountMinTotal: number;
+  unpaidEnabled: boolean;
+  unpaidMinTotal: number;
+  treatEnabled: boolean;
+  treatMinTotal: number;
 }
 
 /** Şube ayar girmemişse geçerli kurallar. */
@@ -46,6 +56,10 @@ export const DEFAULT_RULES: Readonly<AlertRules> = Object.freeze({
   discountEnabled: true,
   discountMinPct: 20,
   discountMinTotal: 0,
+  unpaidEnabled: false,
+  unpaidMinTotal: 0,
+  treatEnabled: false,
+  treatMinTotal: 0,
 });
 
 export interface FlaggableSale {
@@ -54,6 +68,9 @@ export interface FlaggableSale {
   total: number;
   discountTotal: number;
   cancelledAfterClose?: boolean;
+  /** Fişin ikram değeri ve ödenmez tutarı (bkz. treat-sql.ts); verilmediyse yok sayılır. */
+  treatValue?: number;
+  unpaidValue?: number;
 }
 
 /** İndirimin indirimsiz tutara oranı (yüzde, bir ondalık). İndirim yoksa 0. */
@@ -80,6 +97,11 @@ export function flagsOf(s: FlaggableSale, rules: AlertRules = DEFAULT_RULES): Su
   const out: SuspiciousKind[] = [];
   if (s.type === 'RETURN' && rules.returnEnabled && s.total >= rules.returnMinTotal) out.push('RETURN');
   if (s.type === 'SALE' && rules.discountEnabled && isHighDiscount(s.total, s.discountTotal, rules)) out.push('HIGH_DISCOUNT');
+  if (s.type === 'SALE') {
+    const [unpaid, treat] = [s.unpaidValue ?? 0, s.treatValue ?? 0];
+    if (rules.unpaidEnabled && unpaid > 0 && unpaid >= rules.unpaidMinTotal) out.push('UNPAID');
+    if (rules.treatEnabled && treat > 0 && treat >= rules.treatMinTotal) out.push('TREAT');
+  }
   return out;
 }
 
@@ -88,6 +110,8 @@ export interface AlertEvent {
   receipt: string;
   total: number;
   discountTotal: number;
+  /** UNPAID ve TREAT türünde ödenmez tutarı ya da ikram değeri. */
+  amount?: number;
   staffName: string | null;
   /** Satışın saklanan para birimi; yoksa lira. */
   currency?: string | null;
@@ -104,6 +128,10 @@ function singleTitle(lang: Lang, kind: SuspiciousKind, sube: string): string {
       return t(lang, '{sube}: iade yapıldı', { sube });
     case 'HIGH_DISCOUNT':
       return t(lang, '{sube}: yüksek indirim yapıldı', { sube });
+    case 'UNPAID':
+      return t(lang, '{sube}: fiş ödenmez olarak kapatıldı', { sube });
+    case 'TREAT':
+      return t(lang, '{sube}: ikram yapıldı', { sube });
   }
 }
 
@@ -118,6 +146,10 @@ function countText(lang: Lang, kind: SuspiciousKind, sayi: number): string {
       return t(lang, '{sayi} iade', { sayi });
     case 'HIGH_DISCOUNT':
       return t(lang, '{sayi} yüksek indirim', { sayi });
+    case 'UNPAID':
+      return t(lang, '{sayi} ödenmez', { sayi });
+    case 'TREAT':
+      return t(lang, '{sayi} ikram', { sayi });
   }
 }
 
@@ -133,11 +165,13 @@ export function alertMessage(branchName: string, events: AlertEvent[], lang: Lan
     const e = events[0];
     const parts = [t(lang, 'Fiş {no}', { no: e.receipt }), money(e.total)];
     if (e.kind === 'HIGH_DISCOUNT') parts.push(t(lang, 'indirim {tutar} (%{oran})', { tutar: money(e.discountTotal), oran: discountPct(e.total, e.discountTotal).toLocaleString('tr-TR') }));
+    if (e.kind === 'UNPAID') parts.push(t(lang, 'ödenmez {tutar}', { tutar: money(e.amount ?? 0) }));
+    if (e.kind === 'TREAT') parts.push(t(lang, 'ikram {tutar}', { tutar: money(e.amount ?? 0) }));
     if (e.staffName) parts.push(e.staffName);
     return { title: singleTitle(lang, e.kind, branchName), body: parts.join(' · ') };
   }
   const counts = SUSPICIOUS_KINDS.map((k) => ({ k, n: events.filter((e) => e.kind === k).length })).filter((c) => c.n > 0);
-  const sum = events.reduce((a, e) => a + (e.kind === 'HIGH_DISCOUNT' ? e.discountTotal : e.total), 0);
+  const sum = events.reduce((a, e) => a + (e.kind === 'HIGH_DISCOUNT' ? e.discountTotal : (e.amount ?? e.total)), 0);
   const list = counts.map((c) => countText(lang, c.k, c.n)).join(', ');
   return {
     title: t(lang, '{sube}: {sayi} şüpheli işlem', { sube: branchName, sayi: events.length }),

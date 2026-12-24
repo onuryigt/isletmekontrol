@@ -55,6 +55,12 @@ export class SaleAlertsController {
   }
 
   @RequirePermission('SALES_MANAGE')
+  @Get('settings/:branchId/recipients')
+  recipients(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string) {
+    return this.alerts.recipients(access, branchId);
+  }
+
+  @RequirePermission('SALES_MANAGE')
   @Put('settings/:branchId')
   setSettings(@CurrentAccess() access: Access, @Param('branchId', ParseUUIDPipe) branchId: string, @Body() dto: SetSaleAlertSettingsDto) {
     return this.alerts.setSettings(access, branchId, dto);

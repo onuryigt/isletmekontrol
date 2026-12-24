@@ -764,6 +764,22 @@ const sozluk: Record<string, string> = {
   "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Tatsächliche Abzüge und Auszahlungen werden nicht angezeigt: Die Währungseinstellung des Betriebs weicht von der Währung der Verkäufe in diesem Zeitraum ab.",
   "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Die Rezeptkosten werden nicht angezeigt: Die Währungseinstellung des Betriebs weicht von der Währung der Verkäufe in diesem Zeitraum ab.",
   "Alış maliyeti başka para biriminde": "Einkaufskosten in einer anderen Währung",
+  "Kapandıktan sonra iptal": "Nach Abschluss storniert",
+  "Yüksek indirim": "Hoher Rabatt",
+  "{sayi} ikram": "Aufs Haus: {sayi}",
+  "{sayi} ödenmez": "Ohne Bezahlung: {sayi}",
+  "ikram {tutar}": "aufs Haus {tutar}",
+  "ödenmez {tutar}": "ohne Bezahlung {tutar}",
+  "{sube}: ikram yapıldı": "{sube}: Artikel aufs Haus gegeben",
+  "{sube}: fiş ödenmez olarak kapatıldı": "{sube}: Beleg ohne Bezahlung abgeschlossen",
+  "İptal oranı": "Stornoquote",
+  "İade oranı": "Erstattungsquote",
+  "İndirim oranı": "Rabattquote",
+  "{ad} %{oran} ({sayi}/{toplam} fiş); kendi geçmişi %{kendi}, şube geçmişi %{sube}.": "{ad} {oran} % ({sayi}/{toplam} Belege); eigener Verlauf {kendi} %, Verlauf der Filiale {sube} %.",
+  "Seçilen dönemde {sayi} fişi var; puan için en az {gerek} fiş gerekir.": "Die Person hat im gewählten Zeitraum {sayi} Belege; für eine Bewertung sind mindestens {gerek} nötig.",
+  "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "Die Person hat in ihrem Verlauf {sayi} Belege; für eine Bewertung sind mindestens {gerek} nötig.",
+  "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "Die Filiale hat in ihrem Verlauf {sayi} Belege; für eine Bewertung sind mindestens {gerek} nötig.",
+  "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "Eine der ausgewählten Personen kann die Verkäufe dieser Filiale nicht sehen. Aktualisieren Sie die Liste und wählen Sie erneut.",
 };
 
 export default sozluk;

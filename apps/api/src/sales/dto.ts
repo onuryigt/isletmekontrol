@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -107,7 +108,7 @@ export class SalesProductQueryDto extends SalesQueryDto {
 
 // ---- Şüpheli işlemler (37. aşama) ----
 
-export const SALE_ALERT_KINDS = ['ALL', 'CANCELLED', 'CANCELLED_AFTER_CLOSE', 'RETURN', 'HIGH_DISCOUNT'] as const;
+export const SALE_ALERT_KINDS = ['ALL', 'CANCELLED', 'CANCELLED_AFTER_CLOSE', 'RETURN', 'HIGH_DISCOUNT', 'UNPAID', 'TREAT'] as const;
 export type SaleAlertKindFilter = (typeof SALE_ALERT_KINDS)[number];
 export const SALE_REVIEW_FILTERS = ['ALL', 'PENDING', 'OK', 'ISSUE'] as const;
 export type SaleReviewFilter = (typeof SALE_REVIEW_FILTERS)[number];
@@ -143,6 +144,14 @@ export class SetSaleAlertSettingsDto {
   /** İndirimin indirimsiz tutara oranı bu yüzdeye ulaşınca şüpheli (1-100). */
   @IsOptional() @IsInt() @Min(1) @Max(100) discountMinPct?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) discountMinTotal?: number;
+  /** "Ödenmez" ile kapanan tutar bu tutara ulaşınca şüpheli. */
+  @IsOptional() @IsBoolean() unpaidEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) unpaidMinTotal?: number;
+  /** Fişin ikram değeri (liste fiyatıyla) bu tutara ulaşınca şüpheli. */
+  @IsOptional() @IsBoolean() treatEnabled?: boolean;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) treatMinTotal?: number;
+  /** Bildirimin gideceği üyelikler; boş dizi: şubenin satışlarını gören herkes. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true }) notifyMemberIds?: string[];
 }
 
 export class ReviewSaleDto {

@@ -53,6 +53,32 @@ describe('şüpheli işlem kuralları', () => {
   });
 });
 
+describe('ikram ve ödenmez kuralı', () => {
+  const on = { ...DEFAULT_RULES, treatEnabled: true, treatMinTotal: 5_000, unpaidEnabled: true, unpaidMinTotal: 3_000 };
+
+  it('kapalı başlar; açılınca eşiğe ulaşan tutar şüphelidir', () => {
+    expect(flagsOf(sale({ treatValue: 90_000, unpaidValue: 90_000 }))).toEqual([]);
+    expect(flagsOf(sale({ treatValue: 4_999, unpaidValue: 2_999 }), on)).toEqual([]);
+    expect(flagsOf(sale({ treatValue: 5_000 }), on)).toEqual(['TREAT']);
+    expect(flagsOf(sale({ unpaidValue: 3_000 }), on)).toEqual(['UNPAID']);
+    expect(flagsOf(sale(), { ...on, treatMinTotal: 0, unpaidMinTotal: 0 })).toEqual([]);
+  });
+
+  it('var olan tür başta kalır; iptal, iade ve açık adisyonda çalışmaz', () => {
+    expect(flagsOf(sale({ total: 5_000, discountTotal: 5_000, treatValue: 9_000, unpaidValue: 9_000 }), on)).toEqual(['HIGH_DISCOUNT', 'UNPAID', 'TREAT']);
+    expect(flagsOf(sale({ status: 'CANCELLED', treatValue: 9_000 }), on)).toEqual(['CANCELLED']);
+    expect(flagsOf(sale({ status: 'OPEN', treatValue: 9_000 }), on)).toEqual([]);
+    expect(flagsOf(sale({ type: 'RETURN', treatValue: 9_000 }), on)).toEqual(['RETURN']);
+  });
+
+  it('bildirim ikramın ve ödenmezin tutarını yazar', () => {
+    const e = { receipt: '7', total: 0, discountTotal: 0, staffName: 'Ali' };
+    expect(alertMessage('Kadıköy', [{ ...e, kind: 'TREAT', amount: 30_000 }])).toEqual({ title: 'Kadıköy: ikram yapıldı', body: 'Fiş 7 · 0 TL · ikram 300 TL · Ali' });
+    expect(alertMessage('Kadıköy', [{ ...e, kind: 'UNPAID', amount: 5_000 }])).toEqual({ title: 'Kadıköy: fiş ödenmez olarak kapatıldı', body: 'Fiş 7 · 0 TL · ödenmez 50 TL · Ali' });
+    expect(alertMessage('Kadıköy', [{ ...e, kind: 'TREAT', amount: 30_000 }, { ...e, kind: 'UNPAID', amount: 5_000 }]).body).toBe('1 ödenmez, 1 ikram · toplam 350 TL');
+  });
+});
+
 describe('şüpheli işlem bildirimi metni', () => {
   it('tek işlemde fişi, tutarı ve kişiyi söyler', () => {
     const m = alertMessage('Kadıköy', [{ kind: 'CANCELLED', receipt: 'A-12', total: 12_500, discountTotal: 0, staffName: 'Ayşe' }]);

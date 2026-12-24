@@ -764,6 +764,22 @@ const sozluk: Record<string, string> = {
   "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Фактические удержания и выплаты не показаны: валюта в настройках предприятия отличается от валюты продаж за этот период.",
   "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Себестоимость по рецептам не показана: валюта в настройках предприятия отличается от валюты продаж за этот период.",
   "Alış maliyeti başka para biriminde": "Закупочная стоимость в другой валюте",
+  "Kapandıktan sonra iptal": "Отменён после закрытия",
+  "Yüksek indirim": "Высокая скидка",
+  "{sayi} ikram": "Комплименты: {sayi}",
+  "{sayi} ödenmez": "Без оплаты: {sayi}",
+  "ikram {tutar}": "комплимент {tutar}",
+  "ödenmez {tutar}": "без оплаты {tutar}",
+  "{sube}: ikram yapıldı": "{sube}: выданы комплименты",
+  "{sube}: fiş ödenmez olarak kapatıldı": "{sube}: чек закрыт без оплаты",
+  "İptal oranı": "Доля отмен",
+  "İade oranı": "Доля возвратов",
+  "İndirim oranı": "Доля скидок",
+  "{ad} %{oran} ({sayi}/{toplam} fiş); kendi geçmişi %{kendi}, şube geçmişi %{sube}.": "{ad}: {oran}% (чеков {sayi}/{toplam}); собственная история {kendi}%, история филиала {sube}%.",
+  "Seçilen dönemde {sayi} fişi var; puan için en az {gerek} fiş gerekir.": "За выбранный период у сотрудника чеков: {sayi}; для оценки нужно не менее {gerek}.",
+  "Kişinin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "В истории сотрудника чеков: {sayi}; для оценки нужно не менее {gerek}.",
+  "Şubenin geçmişinde {sayi} fiş var; puan için en az {gerek} fiş gerekir.": "В истории филиала чеков: {sayi}; для оценки нужно не менее {gerek}.",
+  "Seçilen alıcılardan biri bu şubenin satışlarını göremiyor. Listeyi yenileyip yeniden seçin.": "Один из выбранных получателей не видит продажи этого филиала. Обновите список и выберите снова.",
 };
 
 export default sozluk;
