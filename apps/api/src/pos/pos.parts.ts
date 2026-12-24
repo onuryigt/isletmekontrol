@@ -169,6 +169,10 @@ import { PosPriceVersionsService } from './price-versions.service';
 (POS_CONTROLLERS as unknown[]).push(PosPriceVersionsController);
 (POS_PROVIDERS as unknown[]).push(PosPriceVersionsService);
 
+// Menü ve fiyat değişikliğini etkilenen şubeye bildirir; zamanı gelen fiyatı uygular.
+import { MenuChangeNoticesService } from './menu-change-notices.service';
+(POS_PROVIDERS as unknown[]).push(MenuChangeNoticesService);
+
 // qr2: QR geri bildirim formları (panel).
 import { QrFeedbackFormsController } from './qr/feedback-forms.controller';
 (POS_CONTROLLERS as unknown[]).push(QrFeedbackFormsController);
