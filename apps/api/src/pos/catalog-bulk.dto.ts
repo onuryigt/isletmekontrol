@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsInt, IsUUID, Max, Min } from 'class-validator';
 
 /** Bir istekte en çok bu kadar ürün işlenir. */
-export const BULK_MAX = 500;
+export const BULK_MAX = 5000;
 
 export class BulkItemsDto {
   @IsUUID() businessId!: string;

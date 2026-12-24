@@ -45,6 +45,8 @@ import { noteUsage, packageNote, rankNotes } from './note-presets';
 import { loadMenuDefs } from './option-defs';
 import { recordPriceChanges } from './sales-bridge';
 import { type CatalogGroup, type CatalogItem, pausedGroupBlocker, setSellable, visibleSlots } from './selection';
+import { BULK_MAX } from './catalog-bulk.dto';
+import { sellableTop, topSellers } from './top-sellers';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -194,6 +196,8 @@ export class PosCatalogService {
         canEditCatalog: access.coversBusiness(PERM, businessId),
         /** Varsa `suggestedItemIds` yazılabilir; ürün başına en çok bu kadar. */
         suggestionLimit: SUGGESTION_LIMIT,
+        /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
+        bulkMax: BULK_MAX,
         /** Ad, açıklama ve soru metninin yazılabildiği diller (Türkçe asıl metindir). */
         contentLanguages: I18N_LANGS,
         branches: branches.map((b) => ({ id: b.id, name: b.name, editable: editable.some((e) => e.id === b.id) })),
@@ -853,6 +857,7 @@ export class PosCatalogService {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
         categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey), courseNo: c.courseNo ?? null })),
         items: sellable,
+        topSellingItemIds: sellableTop(await topSellers(tx, ctx), sellable),
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
         optionGroups: [...optionGroups.values()],
         // u-sadakat-qr 9: en çok kullanılanlar önde, kapsam ürün/kategori kimlikleriyle.
@@ -926,9 +931,10 @@ export async function applyBranchPrices(tx: Tx, access: Access, businessId: stri
   // Fiyatı da satış durumu da varsayılana dönen kayıt silinir; şubenin personel puanı aynı satırda durduğundan puanlı kayıt kalır.
   const plain = [...rows.values()].filter((r) => r.price === null && r.available);
   if (plain.length) {
+    // `CASE`: istatistiği henüz güncellenmemiş tabloda düz `staff_points IS NULL` tek satır sayılır ve liste her satır için baştan taranır (50.000 kayıtta dakikalar).
     await tx.$executeRaw`
       DELETE FROM pos_menu_item_prices p USING jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)
-      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND p.staff_points IS NULL`;
+      WHERE p.item_id = v.item AND p.branch_id = v.branch AND p.account_id = ${access.accountId}::uuid AND CASE WHEN p.staff_points IS NULL THEN true ELSE false END`;
     await tx.$executeRaw`
       UPDATE pos_menu_item_prices p SET price = NULL, available = true, updated_by_name = ${name}, updated_at = ${new Date()}::timestamp
       FROM jsonb_to_recordset(${JSON.stringify(plain)}::jsonb) AS v(item uuid, branch uuid)

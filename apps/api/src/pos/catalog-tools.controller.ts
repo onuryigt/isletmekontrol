@@ -45,6 +45,14 @@ export class PosCatalogToolsController {
     return this.tools.bulkUpdate(access, dto);
   }
 
+  /** Kayıttan önce: aynı gövde, aynı sayılar; son 7 günde fiyatı artmış ürünler. */
+  @Post('menu/items/bulk/preview')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  bulkPreview(@CurrentAccess() access: Access, @Body() dto: BulkPriceDto) {
+    return this.tools.bulkUpdate(access, dto, new Date(), true);
+  }
+
   @Post('menu/items/:id/scheduled-prices')
   @RequirePermission('POS_MANAGE')
   schedule(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SchedulePriceDto) {
