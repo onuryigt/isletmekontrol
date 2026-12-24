@@ -48,7 +48,7 @@ Sunucu hazır, ekran yapılmadı. Yazan uç yoktur, üçü de okur. Tutarlar kur
 
 Sıra sunucudan gelir: ikramda büyük tutar, açık adisyonda en eski, iptalde en yeni üsttedir.
 
-`SALE_CANCELLED` şubenin bugünkü iş gününe ait ya da bugün iptal edilmiş, yöneticinin henüz incelemediği fişlerdir. Hangi iptalin sayılacağını var olan Şüpheli işlem ayarı belirler (`/panel/fisler?sekme=supheli`). Fiş orada incelenince satır düşer. `data.count` fiş sayısıdır.
+`SALE_CANCELLED` şubenin bugünkü iş gününe ait ya da bugün iptale dönmüş (en çok 14 gün önceki), yöneticinin henüz incelemediği fişlerdir. Dış kasa bağlanırken geçmişten iptal olarak aktarılan fişler girmez. Hangi iptalin sayılacağını var olan Şüpheli işlem ayarı belirler (`/panel/fisler?sekme=supheli`). Fiş orada incelenince satır düşer. `data.count` fiş sayısıdır.
 
 **Reçete satırı.** Düşülen miktar yanlıştır, reçete açılıp birimi düzeltilerek kaydedilince satır düşer. Aynı reçete birkaç satırda geçebilir; `data.count` reçete sayısı, `recipes.total` satır sayısıdır.
 

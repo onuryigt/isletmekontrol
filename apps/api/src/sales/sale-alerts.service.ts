@@ -180,8 +180,9 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
 }
 
 /**
- * Şubelerin incelenmemiş iptalleri: iş günü `day` olan ya da o gün iptal edilen
- * fişler, yeniden eskiye. Hangi iptalin sayılacağını şubenin şüpheli işlem kuralı
+ * Şubelerin incelenmemiş iptalleri: iş günü `day` olan ya da o gün iptale dönen
+ * (en çok 14 gün önceki) fişler, yeniden eskiye. Geçmişten ilk kez, zaten iptal
+ * olarak aktarılan fişin `cancelled_at`i aktarım anıdır; bugünün iptali sayılmaz. Hangi iptalin sayılacağını şubenin şüpheli işlem kuralı
  * belirler; liste ekranındakiyle aynıdır. İptali olmayan şube haritada yoktur.
  */
 export async function openCancellations(tx: Tx, branches: { id: string; day: string; tz: string; shift: number }[], limit: number): Promise<Map<string, { total: number; items: AttentionReceipt[] }>> {
@@ -196,7 +197,7 @@ export async function openCancellations(tx: Tx, branches: { id: string; day: str
         COUNT(*) OVER (PARTITION BY s.branch_id)::int AS n,
         ROW_NUMBER() OVER (PARTITION BY s.branch_id ORDER BY COALESCE(s.cancelled_at, s.sold_at) DESC, s.id) AS i
       FROM w JOIN sales s ON s.branch_id = w.branch_id JOIN sales_sources src ON src.id = s.source_id ${SETTINGS_JOIN} ${REVIEW_JOIN}
-      WHERE s.business_date BETWEEN w.day - ${LATE_CANCEL_WINDOW_MS / (24 * HOUR)}::int AND w.day AND (s.business_date = w.day OR s.cancelled_at >= w.since)
+      WHERE s.business_date BETWEEN w.day - ${LATE_CANCEL_WINDOW_MS / (24 * HOUR)}::int AND w.day AND (s.business_date = w.day OR (s.cancelled_at >= w.since AND (s.cancelled_after_close OR s.created_at < w.since)))
         AND ${F_CANCEL} AND rv.id IS NULL
     )
     SELECT * FROM hits WHERE i <= ${limit} ORDER BY branch_id, i`);

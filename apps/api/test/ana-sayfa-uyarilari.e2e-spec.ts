@@ -4,6 +4,7 @@
  * bağdaşmayan reçete ayrı uyarıdır. Ayrıntı istenmezse yanıt eskisi gibidir.
  */
 import { randomUUID } from 'node:crypto';
+import request from 'supertest';
 
 import { istDay, Pos5, pos5Setup } from './pos5-kit';
 import { signup, SignedUp } from './helpers';
@@ -107,7 +108,7 @@ describe('ana sayfa uyarı ayrıntısı', () => {
     expect(old.attention.items.map((i: Row) => i.kind)).not.toContain('SALE_CANCELLED');
     expect(JSON.stringify(old)).not.toContain('receipts');
     // Eski günün fişi bugün iptal edildiyse bugünün uyarısıdır; eski iptal değildir.
-    await k.db.query(`UPDATE sales SET given_business_date = $2::date, business_date = $2::date WHERE id = $1`, [sale.id, istDay(3)]);
+    await k.db.query(`UPDATE sales SET given_business_date = $2::date, business_date = $2::date, created_at = created_at - interval '3 days' WHERE id = $1`, [sale.id, istDay(3)]);
     expect((await find('SALE_CANCELLED'))!.receipts.total).toBe(1);
     await k.db.query(`UPDATE sales SET cancelled_at = now() - interval '2 days' WHERE id = $1`, [sale.id]);
     expect(await find('SALE_CANCELLED')).toBeUndefined();
@@ -120,6 +121,30 @@ describe('ana sayfa uyarı ayrıntısı', () => {
     await k.db.query(`INSERT INTO sale_reviews (id, account_id, sale_id, status) VALUES (gen_random_uuid(), $1, $2, 'OK')`, [k.A.accountId, sale.id]);
     expect(await find('SALE_CANCELLED')).toBeUndefined();
     await k.db.query('DELETE FROM sale_reviews WHERE sale_id = $1', [sale.id]);
+  });
+
+  it('dış kasada geçmişten aktarılan iptal uyarmaz, bugün iptale dönen eski fiş uyarır', async () => {
+    const src = (await api().post('/sales-sources').send({ businessId: k.A.businessId, name: 'Dış kasa', kind: 'API' }).expect(201)).body.id;
+    const { key } = (await api().post(`/sales-sources/${src}/keys`).send({ branchId: k.A.branchId, name: 'Kasa' }).expect(201)).body;
+    const push = (sales: object[]) => request(k.app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales }).expect(200);
+    const soldAt = new Date(Date.now() - 4 * 86_400_000).toISOString();
+    const mine = async () => ((await find('SALE_CANCELLED'))?.receipts.items ?? []).filter((r: Row) => r.ticketId === null);
+    // İlk bağlantıda son günlerin fişleri topluca gelir; iptal anı yazılan an olur.
+    await push([{ externalId: 'gecmis', soldAt, total: 100, status: 'CANCELLED' }, { externalId: 'donen', soldAt, total: 50, receiptNo: 'D-7' }]);
+    expect(await mine()).toEqual([]);
+    await push([{ externalId: 'donen', soldAt, total: 50, receiptNo: 'D-7', status: 'CANCELLED' }]);
+    expect(await mine()).toMatchObject([{ kind: 'CANCELLED_AFTER_CLOSE', receiptNo: 'D-7', amount: 5_000, personName: null }]);
+    await k.db.query('DELETE FROM sales WHERE source_id = $1', [src]);
+  });
+
+  it('birleştirilen adisyon iptal sayılmaz', async () => {
+    const count = async () => (await find('SALE_CANCELLED'))?.receipts.total ?? 0;
+    const before = await count();
+    const [a, b] = [await at(tables[0].id), await at(tables[2].id)];
+    await k.kit.cmd(k.M(), a, { type: 'MERGE', targetTicketId: b.id });
+    expect((await k.db.query('SELECT status FROM pos_tickets WHERE id = $1', [a.id])).rows[0].status).toBe('MERGED');
+    expect(await count()).toBe(before);
+    await k.db.query(`UPDATE pos_tickets SET status = 'CANCELLED', closed_at = now() WHERE id = $1`, [b.id]);
   });
 
   it('birimi ürünle bağdaşmayan ve miktarı eski birimde kalan reçete ayrı uyarıdır', async () => {
