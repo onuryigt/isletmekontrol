@@ -27,7 +27,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
-import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, documentTotal, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
@@ -166,7 +166,7 @@ export class PurchasingService {
     };
     const units = await unitMap(tx);
     const products = await this.products(tx, lines.map((l) => l.productId));
-    return lines.map((l, i) => {
+    const prepared = lines.map((l, i) => {
       const p = products.get(l.productId);
       if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
       if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; siparişe eklenemez.', { ad: p.name }));
@@ -174,6 +174,8 @@ export class PurchasingService {
       const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
       return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), ...priceColumns(price), note: l.note?.trim() || null, sortOrder: i };
     });
+    documentTotal(prepared.map((l) => ({ name: products.get(l.productId)!.name, price: linePrice(l), total: money(l.quantity, linePrice(l)) })));
+    return prepared;
   }
 
   private seesPrices(access: Access, branch: Pick<StockBranch, 'id' | 'businessId'>) {

@@ -413,6 +413,7 @@ const sozluk: Record<string, string> = {
   "Sayım onaya gönderilmiş; değiştirmek için onayı kaldırın.": "أُرسل الجرد للاعتماد؛ ألغوا الاعتماد لتعديله.",
   "Kart ID": "معرّف بطاقة الجرد",
   "Bu ölçümden sonra başka bir sayım işlendi. Miktarları yeniden sayın.": "تمت معالجة جرد آخر بعد هذا القياس. أعيدوا عدّ الكميات.",
+  "{ad}: birim fiyat ya da satır tutarı {amount} sınırını aşıyor.": "{ad}: سعر الوحدة أو مبلغ السطر يتجاوز الحد البالغ {amount}.",
   "Önce bu depoda bekleyen sayımı onaylayın veya arşivleyin.": "وافقوا أولًا على الجرد المعلّق في هذا المستودع أو أرشفوه.",
   "Bu depoda daha yeni bir sayım var. Önce o kartı inceleyin.": "يوجد جرد أحدث في هذا المستودع. راجعوا بطاقته أولًا.",
   "Bu depoda aynı gün için devam eden veya daha yeni bir sayım var.": "يوجد جرد جارٍ أو أحدث في هذا المستودع لليوم نفسه.",

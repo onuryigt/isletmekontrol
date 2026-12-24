@@ -413,6 +413,7 @@ const sozluk: Record<string, string> = {
   "Sayım onaya gönderilmiş; değiştirmek için onayı kaldırın.": "The count has been submitted for approval; withdraw it from approval to make changes.",
   "Kart ID": "Count card ID",
   "Bu ölçümden sonra başka bir sayım işlendi. Miktarları yeniden sayın.": "Another count was processed after this measurement. Recount the quantities.",
+  "{ad}: birim fiyat ya da satır tutarı {amount} sınırını aşıyor.": "{ad}: the unit price or line amount exceeds the limit of {amount}.",
   "Önce bu depoda bekleyen sayımı onaylayın veya arşivleyin.": "First approve or archive the pending count in this warehouse.",
   "Bu depoda daha yeni bir sayım var. Önce o kartı inceleyin.": "This warehouse has a newer count. Review that card first.",
   "Bu depoda aynı gün için devam eden veya daha yeni bir sayım var.": "This warehouse has an ongoing or newer count for the same day.",

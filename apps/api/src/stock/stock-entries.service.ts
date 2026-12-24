@@ -9,7 +9,7 @@ import { PosEventsService } from '../pos/events.service';
 import { CsvColumn } from '../reports/csv';
 import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, num, splitPrice, UnitMismatchError } from './stock';
 import { seesCost, seesRecipeCost } from './cost-access';
-import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
+import { actorName, coveredWarehouse, documentDay, documentTotal, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
 import { lockRows } from './stock-locks';
@@ -198,6 +198,7 @@ export class StockEntriesService {
         lineTotal: price && Number(dec(l.quantity).mul(price).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)),
       };
     });
+    const totalAmount = documentTotal(prepared.map((p) => ({ name: p.product.name, price: p.price && dec(p.price.unitPrice), total: p.lineTotal ?? 0 })));
     const entry = await tx.stockEntry.create({
       data: {
         accountId: actor.accountId,
@@ -210,7 +211,7 @@ export class StockEntriesService {
         invoiceId: input.invoiceId ?? null,
         invoiceNo: input.invoiceNo?.trim() || null,
         note: input.note?.trim() || null,
-        totalAmount: prepared.reduce((s, p) => s + (p.lineTotal ?? 0), 0),
+        totalAmount,
         createdById: actor.userId ?? null,
         createdByName: actor.name,
       },
