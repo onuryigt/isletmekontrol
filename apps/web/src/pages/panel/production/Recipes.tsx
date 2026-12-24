@@ -28,7 +28,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
@@ -651,7 +651,9 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
   const built = cost();
   const [initial] = useState(() => JSON.stringify(built));
   const trial = !seesExtras || typeof built === 'string' || JSON.stringify(built) === initial ? null : { ...built, businessId, kind: 'SEMI', recipeId: d.recipe.id };
+  const sending = useRef(false);
   const submit = () => {
+    if (sending.current) return;
     const m = minutes.trim() ? Number(minutes) : null;
     if (m !== null && (!Number.isInteger(m) || m < 1 || m > 10080)) return setError(t('Süreyi 1–10080 arasında tam dakika olarak girin.'));
     if (typeof built === 'string') return setError(built);
@@ -660,7 +662,8 @@ function ProposeForm({ d, businessId, onDone }: { d: VersionList; businessId: st
     if (note.trim().length < 3) return setError(t('Değişikliğin nedenini yazın (en az 3 karakter).'));
     setError(null);
     // Adımlar değişmediyse gönderilmez: sürüm adımlara dokunmaz.
-    save.mutate({ ...built, batchMinutes: m, ...(sameSteps(st, d.recipe.steps) ? {} : { steps: st }), note: note.trim() }, { onSuccess: onDone });
+    sending.current = true;
+    save.mutate({ ...built, batchMinutes: m, ...(sameSteps(st, d.recipe.steps) ? {} : { steps: st }), note: note.trim() }, { onSuccess: onDone, onSettled: () => { sending.current = false; } });
   };
   return (
     <Stack spacing={2} sx={{ mt: 1 }} role="group" aria-label={t('Sürüm önerisi')}>

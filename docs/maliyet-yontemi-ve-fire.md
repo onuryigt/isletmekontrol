@@ -59,4 +59,4 @@ Reçete satırında `wastePercent` (0-95, en çok 2 ondalık). Yazılan miktar n
 
 ### Deneme
 
-`POST /stock/recipes/preview` reçete kaydıyla aynı içeriği alır, maliyeti ve kâr oranını döner, hiçbir şey yazmaz. Reçete düzenleme ve maliyet görme yetkisi ister.
+`POST /stock/recipes/preview` reçete kaydıyla aynı içeriği alır, maliyeti ve kâr oranını döner, hiçbir şey yazmaz. Maliyet görme yetkisi yeterlidir, çünkü kayıt yapılmaz.

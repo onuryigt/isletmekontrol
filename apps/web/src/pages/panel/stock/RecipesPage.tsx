@@ -37,7 +37,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
@@ -260,10 +260,13 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
   const [initial] = useState(() => JSON.stringify(built));
   const trial = typeof built === 'string' || lookup.isPending || !(built.lines as unknown[]).length || (recipe && JSON.stringify(built) === initial) ? null : { ...built, businessId, kind, ...(recipe ? { recipeId: recipe.id } : {}) };
 
+  const sending = useRef(false);
   const submit = () => {
+    if (sending.current) return;
     if (typeof built === 'string') return setError(built);
     setError(null);
-    save.mutate(built, { onSuccess: onClose });
+    sending.current = true;
+    save.mutate(built, { onSuccess: onClose, onSettled: () => { sending.current = false; } });
   };
 
   return (

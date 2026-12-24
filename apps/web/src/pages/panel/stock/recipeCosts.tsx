@@ -26,8 +26,10 @@ export function netGross(quantity: number | null, percent: number | null | undef
   return t('Net {net} {birim} · Brüt {brut} {birim}', { net: fmtQty(quantity), brut: fmtQty(quantity / (1 - percent / 100)), birim: unit });
 }
 
+/** Kutuların dokunma alanı. */
+const touchInput = { '& .MuiInputBase-root': { minHeight: 44 } } as const;
 /** Malzeme satırının sütunları: ürün, miktar, birim, fire, sil; altında net ve brüt miktar. Dar ekranda fire ikinci sıraya iner. */
-export const recipeLineGrid = { display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr 44px', md: 'minmax(180px, 3fr) 120px 110px 100px 44px' } } as const;
+export const recipeLineGrid = { ...touchInput, display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr 44px', md: 'minmax(180px, 3fr) 120px 110px 100px 44px' } } as const;
 export const recipeLineDelete = { width: 44, height: 44, order: { xs: 1, md: 0 } } as const;
 
 export function WasteField(props: { value: string; onChange(v: string): void; disabled?: boolean; label: string }) {
@@ -82,7 +84,7 @@ export function ExtraCostFields({ value, onChange, hint }: { value: ExtraDraft; 
       <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0, mb: 1 }}>
         {hint}
       </Typography>
-      <Box role="group" aria-label={t('Ek maliyetler')} sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
+      <Box role="group" aria-label={t('Ek maliyetler')} sx={{ ...touchInput, display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
         {EXTRA_KEYS.map((k) => (
           <MoneyField key={k} label={extraLabel(k)} value={value[k]} onChange={(v) => onChange({ ...value, [k]: v })} fullWidth />
         ))}

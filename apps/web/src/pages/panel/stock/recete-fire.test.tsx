@@ -1,5 +1,5 @@
 /** Reçetede fire, ek maliyetler ve kaydetmeden deneme: stok reçetesi, üretim sürümü ve maliyet dökümü. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -23,6 +23,7 @@ describe('fire hesabı', () => {
     const before = { lines: [line(), line({ productId: 'tuz', productName: 'Tuz' })], extras: { laborCost: 0 } };
     expect(costChanges(before, { lines: [line({ wastePercent: 20 }), line({ productId: 'tuz', productName: 'Tuz' })], extras: { laborCost: 600 } })).toEqual(['Un firesi %0 → %20', 'İşçilik ₺0,00 → ₺6,00']);
     expect(costChanges(before, { lines: before.lines, extras: null })).toEqual([]);
+    expect(costChanges({ lines: [line()], extras: null }, { lines: [line(), line()], extras: null })).toEqual([]);
   });
 });
 
@@ -60,6 +61,18 @@ describe('stok reçetesinde fire', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Reçeteyi kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/stock/recipes/r-1')).toHaveLength(1));
     expect(api.find('PUT', '/stock/recipes/r-1')[0].body).toMatchObject({ laborCost: 500, packagingCost: 250, otherCost: 0, lines: [{ quantity: 1, wastePercent: 20 }] });
+  });
+
+  it('kaydet düğmesine çift dokununca tek istek gider', async () => {
+    const { api, dialog, waste, user } = await open();
+    await user.type(waste, '20');
+    const save = within(dialog).getByRole('button', { name: 'Reçeteyi kaydet' });
+    act(() => {
+      save.click();
+      save.click();
+    });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(api.find('PUT', '/stock/recipes/r-1')).toHaveLength(1);
   });
 
   it('geçersiz fire kaydedilmez; deneme reddedilirse alan görünmez', async () => {
@@ -133,8 +146,13 @@ describe('üretim sürümünde fire', () => {
     await user.type(waste, '10');
     expect(await within(dialog).findByRole('status', { name: 'Maliyet denemesi' })).toHaveTextContent('Yeni maliyet: ₺120,00 · Birim maliyet');
     await user.type(within(dialog).getByLabelText(/Değişikliğin nedeni/), 'Yeni tedarikçi');
-    await user.click(within(dialog).getByRole('button', { name: 'Onaya gönder' }));
-    await waitFor(() => expect(api.find('POST', '/production/recipes/r-1/versions')).toHaveLength(1));
+    const send = within(dialog).getByRole('button', { name: 'Onaya gönder' });
+    act(() => {
+      send.click();
+      send.click();
+    });
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: 'Onaya gönder' })).toBeNull());
+    expect(api.find('POST', '/production/recipes/r-1/versions')).toHaveLength(1);
     const body = api.find('POST', '/production/recipes/r-1/versions')[0].body as object;
     expect(body).toMatchObject({ yieldQuantity: 2, lines: [{ quantity: 1, wastePercent: 10 }] });
     expect(body).not.toHaveProperty('laborCost');
