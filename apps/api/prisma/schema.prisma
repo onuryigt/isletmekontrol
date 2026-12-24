@@ -6780,6 +6780,10 @@ model AiRun {
   reading        String?   @db.VarChar(40)
   model          String?   @db.VarChar(60)
   effort         String?   @db.VarChar(8)
+  /// Dosyayla sorulduysa türü, aynı dosya mı diye bakılan özeti ve onaylanan en yüksek kredi. Dosya saklanmaz.
+  fileType        String?  @map("file_type") @db.VarChar(20)
+  fileHash        String?  @map("file_hash") @db.Char(64)
+  approvedCredits Int?     @map("approved_credits")
   /// Ayrılan kredi (ai_call_holds).
   holdId         String?   @map("hold_id") @db.Uuid
   errorCode      String?   @map("error_code")

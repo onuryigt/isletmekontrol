@@ -11,6 +11,7 @@ import request from 'supertest';
 
 import { AccessService } from '../src/access/access.service';
 import { AiService } from '../src/ai/ai.service';
+import { AiFileQuestionService } from '../src/ai/file-question.service';
 import type { HttpRequest, HttpResponse } from '../src/ai/own-key/providers';
 import { AI_PROVIDER, PlatformAiProvider } from '../src/ai/provider';
 import { AiRunsScheduler } from '../src/ai/runs.scheduler';
@@ -237,7 +238,7 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
     expect((await row(run.id)).status).toBe('PENDING');
     // Başka bir sunucu rapor okurken yarıda bırakmış.
     await age(run.id, ", status='RUNNING', step='READING', attempts=1");
-    const other = new AiRunsService(app.get(PrismaService), app.get(AccessService), app.get(AiService), app.get(AiToolsService), app.get(NotificationsService));
+    const other = new AiRunsService(app.get(PrismaService), app.get(AccessService), app.get(AiService), app.get(AiToolsService), app.get(NotificationsService), app.get(AiFileQuestionService));
     await Promise.all([tick(), other.runAccount(A.accountId)]);
     expect(await settled(run.id)).toMatchObject({ status: 'READY', attempts: 2 });
     expect(calls).toHaveLength(1);

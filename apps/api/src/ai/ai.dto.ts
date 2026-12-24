@@ -77,6 +77,35 @@ export class RetryRunDto {
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
 }
 
+/** Dosyaya sorunun en yüksek tutarı: dosyanın kendisi gelmez. */
+export class QuoteFileDto {
+  /** Uzunluk ve karakter denetimi `normalizeQuestion` içinde (satır sonları tekleştikten sonra). */
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsString() @Length(1, 100) mimeType!: string;
+  @IsInt() @Min(1) @Max(2_147_483_647) size!: number;
+  /** PDF'in sayfa sayısı; verilmezse izin verilen en çok sayfa sayılır. */
+  @IsOptional() @IsInt() @Min(1) @Max(10_000) pages?: number;
+  @IsOptional() @IsUUID() conversationId?: string;
+  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+}
+
+/** Dosyalı sorunun yeniden denenmesi (multipart; dosya alanı `file`). */
+export class RetryFileRunDto {
+  @IsUUID() requestId!: string;
+  /** Kişinin onayladığı en yüksek kredi. */
+  @Type(() => Number) @IsInt({ message: 'Onaylanan kredi geçersiz.' }) @Min(0) @Max(1_000_000) approvedCredits!: number;
+  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+}
+
+/** Fotoğraf ya da PDF ile yeni soru (multipart; dosya alanı `file`). */
+export class StartFileRunDto extends RetryFileRunDto {
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsOptional() @IsUUID() conversationId?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Matches(/^(?:(?![\0\ud800-\udfff])[^])*$/u, { message: 'Metinde geçersiz karakter var.' }) fileName?: string;
+}
+
 export class ConversationQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) q?: string;
   @IsOptional() @IsIn(['newest', 'oldest']) sort?: 'newest' | 'oldest';
