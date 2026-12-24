@@ -6,8 +6,10 @@ import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
 import { actorName } from '../../finance/finance-common';
 import { sealConnectionSecret } from '../../pos-hub/secret';
+import { actorName } from '../../stock/stock-common';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
+import { editor, trackChannel } from '../menu-changes';
 import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
@@ -101,8 +103,12 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       // menu2: fiyat versiyonu açıkken ürün fiyatı taslağa gider (fark ve kaldırma hemen geçer).
       if (dto.price != null && access && dto.target.startsWith('item:') && await priceVersioningOn(tx, s.businessId))
         return { ok: true, draft: await draftChannelPrice(tx, access, { businessId: s.businessId, branchId: s.branchId, channel: dto.channel, itemId: dto.target.slice(5), price: dto.price }) };
-      if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
-      else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
+      const write = async () => {
+        if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
+        else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
+      };
+      if (access && dto.target.startsWith('item:')) await trackChannel(tx, s, editor(access, await actorName(tx, access)), dto.target.slice(5), [s.branchId], dto.channel, write);
+      else await write();
       return { ok: true };
     }
     if ('platform' in dto) {

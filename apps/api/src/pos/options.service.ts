@@ -802,7 +802,7 @@ export function checkVisible(g: GroupRules & { name: string; options: { id: stri
 }
 
 /** Grubun bu üründe (kendi sınırı ve gizlenenleriyle) seçilebilir kaldığını denetler. */
-function checkItemRules(group: GroupRules & { name: string; options: { id: string; active: boolean }[] }, link: { hiddenOptionIds: string[]; minSelect: number | null; maxSelect: number | null }, itemName: string) {
+export function checkItemRules(group: GroupRules & { name: string; options: { id: string; active: boolean }[] }, link: { hiddenOptionIds: string[]; minSelect: number | null; maxSelect: number | null }, itemName: string) {
   const g = rulesInItem(group, link);
   if (g.maxSelect !== null && g.minSelect > g.maxSelect) throw bad(tmsg('{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.', { item: itemName, name: g.name, min: g.minSelect, max: g.maxSelect }));
   if (link.hiddenOptionIds.length || (g.minSelect > 0 && g !== group)) checkVisible(g, link.hiddenOptionIds);

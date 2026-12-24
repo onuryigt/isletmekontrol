@@ -68,6 +68,41 @@ describe('dış programdan ürün yazma: sınır durumları', () => {
     expect(await groups([{ externalId: 'G-kaynak', id: g.id, minSelect: 1, maxSelect: 2 }])).toMatchObject({ updated: 1, failed: 0 });
   });
 
+  it('ürüne özgü seçim sınırı ve 30 grup sınırı dışarıdan yazarken de geçerlidir', async () => {
+    const opts = (n: number) => Array.from({ length: n }, (_, i) => ({ externalId: `o${i}`, name: `Seçenek ${i}` }));
+    expect(await groups([{ externalId: 'G-sinir', name: 'Sınırlı', maxSelect: 3, options: opts(3) }])).toMatchObject({ created: 1, failed: 0 });
+    expect(await items([row('sinir', { optionGroups: ['G-sinir'] })])).toMatchObject({ created: 1, failed: 0 });
+    const [{ item_id: item }] = await sql("SELECT item_id FROM pos_external_codes WHERE account_id = $1 AND external_id = 'D-sinir'", [A.accountId]);
+    const [{ group_id: group }] = await sql("SELECT group_id FROM pos_external_codes WHERE account_id = $1 AND external_id = 'G-sinir'", [A.accountId]);
+    await api().put(`/pos/menu/items/${item}/option-groups`).send({ groupIds: [group], limits: [{ groupId: group, minSelect: 2, maxSelect: 2 }] }).expect(200);
+    // Grup kendi başına tutarlı; ama bu üründe en az iki seçim zorunlu.
+    expect((await groups([{ externalId: 'G-sinir', options: opts(1) }])).errors.map((e: any) => e.code)).toEqual(['GROUP_INVALID']);
+    expect((await groups([{ externalId: 'G-sinir', kind: 'PORTION' }])).updated).toBe(1);
+    expect(await sql('SELECT min_select, max_select FROM pos_menu_item_option_groups WHERE item_id = $1', [item])).toEqual([{ min_select: null, max_select: null }]);
+
+    const many = Array.from({ length: 31 }, (_, i) => `G-cok-${i}`);
+    expect(await groups(many.map((externalId) => ({ externalId, name: externalId, options: opts(1) })))).toMatchObject({ created: 31, failed: 0 });
+    const manual = (await api().post('/pos/option-groups').send({ businessId: A.businessId, name: 'Ekrandan', options: [{ name: 'X' }] }).expect(201)).body.id;
+    await api().put(`/pos/menu/items/${item}/option-groups`).send({ groupIds: [manual] }).expect(200);
+    expect((await items([{ externalId: 'D-sinir', optionGroups: many.slice(0, 30) }])).errors.map((e: any) => e.code)).toEqual(['GROUP_LIMIT']);
+    expect(await items([{ externalId: 'D-sinir', optionGroups: many.slice(0, 29) }])).toMatchObject({ updated: 1, failed: 0 });
+  });
+
+  it('boy grubu dışarıdan seçeneğe çevrilince çarpan kalmaz; açık şubedeki eksi fark çevirmeyi durdurur', async () => {
+    expect(await groups([{ externalId: 'G-boy', name: 'Boy', kind: 'PORTION', options: [{ externalId: 'tek', name: 'Tek' }, { externalId: 'bir', name: 'Bir buçuk' }] }])).toMatchObject({ created: 1, failed: 0 });
+    const [{ group_id: group }] = await sql("SELECT group_id FROM pos_external_codes WHERE account_id = $1 AND external_id = 'G-boy'", [A.accountId]);
+    const rows = await sql('SELECT id, name FROM pos_options WHERE group_id = $1 ORDER BY sort_order', [group]);
+    await api().patch('/pos/option-groups/' + group).send({ options: rows.map((o: any, i: number) => ({ id: o.id, name: o.name, ...(i ? { multiplier: 1.5 } : {}) })) }).expect(200);
+    // Dışarıdan yazılan ad çarpanı silmez.
+    expect(await groups([{ externalId: 'G-boy', name: 'Boylar' }])).toMatchObject({ updated: 1, failed: 0 });
+    expect(await sql('SELECT multiplier_milli FROM pos_options WHERE id = $1', [rows[1].id])).toEqual([{ multiplier_milli: 1500 }]);
+    await sql('INSERT INTO pos_option_prices (id, account_id, branch_id, option_id, price_delta, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, -500, now())', [A.accountId, A.branchId, rows[0].id]);
+    expect((await groups([{ externalId: 'G-boy', kind: 'OPTION' }])).errors.map((e: any) => e.code)).toEqual(['GROUP_INVALID']);
+    await sql('DELETE FROM pos_option_prices WHERE option_id = $1', [rows[0].id]);
+    expect(await groups([{ externalId: 'G-boy', kind: 'OPTION' }])).toMatchObject({ updated: 1, failed: 0 });
+    expect(await sql('SELECT multiplier_milli FROM pos_options WHERE id = $1', [rows[1].id])).toEqual([{ multiplier_milli: null }]);
+  });
+
   it('hatalı satırlı istek yinelenince aynı hatalar istenen dilde döner', async () => {
     const h = { 'idempotency-key': randomUUID() };
     const body = [row('h1', { category: 'a > b > c > d > e > f' }), { externalId: 'D-h2' }, row('h3', { optionGroups: ['yok {name}'] })];

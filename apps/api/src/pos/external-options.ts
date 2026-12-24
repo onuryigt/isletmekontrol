@@ -14,7 +14,7 @@ import { tmsg } from '../i18n/msg';
 import { normKey } from '../sales/parse';
 import { barcodeOwner } from './catalog-extras';
 import { type CodeRow, type ExternalActor, fieldChanges, loadCodes, RowFail, RowReport, saveCodes, toMinor, via, type WriteResult } from './external-catalog';
-import { checkGroup, checkVisible, normalizeRules } from './options.service';
+import { checkGroup, checkItemRules, normalizeRules } from './options.service';
 import { optionSaleKey, syncSourceGroup } from './options-source';
 
 export interface ExternalOption {
@@ -73,7 +73,16 @@ export async function writeGroups(tx: Tx, a: ExternalActor, businessId: string, 
     const owner = o.archivedAt && o.barcode ? await barcodeOwner(tx, businessId, o.barcode, null) : null;
     if (owner) lostBarcodes.set(o.id, owner);
   }
-  const hidden = await tx.posMenuItemOptionGroup.findMany({ where: { groupId: { in: ids }, hiddenOptionIds: { isEmpty: false } }, select: { groupId: true, hiddenOptionIds: true } });
+  // Ürüne özgü sınırı ya da gizlenen seçeneği olan bağlar: grup o üründe de seçilebilir kalmalı.
+  const itemLinks = await tx.posMenuItemOptionGroup.findMany({
+    where: { groupId: { in: ids }, OR: [{ hiddenOptionIds: { isEmpty: false } }, { minSelect: { not: null } }, { maxSelect: { not: null } }] },
+    select: { groupId: true, hiddenOptionIds: true, minSelect: true, maxSelect: true, item: { select: { name: true } } },
+  });
+  // Seçeneğe çevrilen boy grubunda eksi şube farkı kalamaz (ekrandaki kural).
+  const leaving = rows.filter((r) => r.kind === 'OPTION').map((r) => groups.get(r.id ?? groupOf.get(r.externalId) ?? '')).flatMap((g) => (g?.kind === 'PORTION' ? [g.id] : []));
+  const minus = leaving.length
+    ? new Set((await tx.posOptionPrice.findMany({ where: { priceDelta: { lt: 0 }, option: { groupId: { in: leaving }, archivedAt: null }, branch: { archivedAt: null } }, select: { option: { select: { groupId: true } } } })).map((p) => p.option.groupId))
+    : new Set<string>();
 
   const newGroups: { id: string; name: string; prompt: string | null; kind: string; minSelect: number; maxSelect: number | null; allowRepeat: boolean }[] = [];
   const newOptions: (Omit<OptionRow, 'archivedAt' | 'barcode' | 'sourceItemId'> & { groupId: string; saleKey: string })[] = [];
@@ -81,6 +90,8 @@ export async function writeGroups(tx: Tx, a: ExternalActor, businessId: string, 
   const changedOptions: OptionRow[] = [];
   const linkedGroups: CodeRow[] = [];
   const linkedOptions: CodeRow[] = [];
+  const toPortion: string[] = [];
+  const toOption: string[] = [];
   const audits: AuditEntry[] = [];
   const handled = new Set<string>();
   const now = new Date();
@@ -113,16 +124,18 @@ export async function writeGroups(tx: Tx, a: ExternalActor, businessId: string, 
     if (g?.sourceCategoryId && kind === 'PORTION') throw new RowFail('GROUP_INVALID', tmsg('Porsiyon (boy) grubu kategoriden doldurulmaz; seçenek grubu seçin.'), g.id);
     if (!archivedAt) {
       rule(g?.id, () => {
-        checkGroup(rules, live);
-        for (const l of hidden.filter((x) => x.groupId === id)) {
-          const off = l.hiddenOptionIds.filter((x) => live.some((y) => y.id === x));
-          if (off.length) checkVisible({ ...rules, name: after.name, options: live }, off);
+        // Türü değişen grubun boy çarpanı ya da seçenek KDV'si aşağıda silinir; burada engel sayılmaz.
+        checkGroup(rules, live.map((x) => ({ ...x, taxRateBp: null, multiplierMilli: null })));
+        for (const l of itemLinks.filter((x) => x.groupId === id)) {
+          checkItemRules({ ...rules, name: after.name, options: live }, { ...l, hiddenOptionIds: l.hiddenOptionIds.filter((x) => live.some((y) => y.id === x)) }, l.item.name);
         }
       });
     }
+    if (g && kind === 'OPTION' && minus.has(g.id)) throw new RowFail('GROUP_INVALID', tmsg('Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.'), g.id);
 
     // Buradan sonra satır hata vermez.
     handled.add(id);
+    if (g && g.kind !== kind) (kind === 'PORTION' ? toPortion : toOption).push(id);
     const relinked = known !== id;
     if (relinked) {
       const old = codeOf.get(id);
@@ -171,6 +184,16 @@ export async function writeGroups(tx: Tx, a: ExternalActor, businessId: string, 
       UPDATE pos_options o SET name = v.name, price_delta = v."priceDelta", is_default = v."isDefault", active = v.active, sort_order = v."sortOrder", archived_at = v."archivedAt", updated_at = ${now}::timestamp
       FROM jsonb_to_recordset(${JSON.stringify(changedOptions)}::jsonb) AS v(id uuid, name text, "priceDelta" int, "isDefault" boolean, active boolean, "sortOrder" int, "archivedAt" timestamp)
       WHERE o.id = v.id AND o.account_id = ${accountId}::uuid`;
+  }
+  if (toPortion.length) {
+    // Boyda tek seçim vardır ve fiyatı ürününkine katılır: ürüne özgü sınır ve seçenek KDV'si kalmaz.
+    await tx.posMenuItemOptionGroup.updateMany({ where: { groupId: { in: toPortion } }, data: { minSelect: null, maxSelect: null } });
+    await tx.posOption.updateMany({ where: { groupId: { in: toPortion }, taxRateBp: { not: null } }, data: { taxRateBp: null } });
+  }
+  if (toOption.length) {
+    await tx.posOption.updateMany({ where: { groupId: { in: toOption }, multiplierMilli: { not: null } }, data: { multiplierMilli: null } });
+    // Kapatılmış şubenin eksi farkı ekranda görünmez ve kaldırılamaz; şube yeniden açılırsa merkez fiyatıyla başlar.
+    await tx.posOptionPrice.deleteMany({ where: { priceDelta: { lt: 0 }, option: { groupId: { in: toOption } } } });
   }
   await saveCodes(tx, accountId, 'GROUP', linkedGroups);
   await saveCodes(tx, accountId, 'OPTION', linkedOptions);

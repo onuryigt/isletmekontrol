@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'REPORTS' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'REPORTS' | 'CATALOG' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
 /** `permission`: kategori bu izinlerden biri olana gösterilir; verilmezse herkese. */
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string | string[] }[] = [
@@ -23,6 +23,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     label: 'Rapor dosyaları',
     description: 'Arka planda hazırlattığınız rapor dosyası hazır olduğunda ya da hazırlanamadığında.',
     permission: 'SALES_VIEW',
+  },
+  {
+    code: 'CATALOG',
+    label: 'Fiyat ve menü değişiklikleri',
+    description: 'Şubenizde değişen fiyatlar, menüye eklenen ya da satıştan kalkan ürünler, şubelerin önerdiği ürünler ve sonuçları.',
+    permission: 'POS_MANAGE',
   },
   {
     code: 'COMPLAINTS',
@@ -124,6 +130,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind === 'POS_ORDER_NOTIFY' || kind === 'POS_PAYMENT_NOTIFY') return 'SALES';
   if (kind.startsWith('SALES_')) return 'SALES';
   if (kind.startsWith('REPORT_FILE_')) return 'REPORTS';
+  if (kind.startsWith('CATALOG_')) return 'CATALOG';
   if (kind.startsWith('POS_COMPLAINT_')) return 'COMPLAINTS';
   if (kind === 'POS_TILL_OPEN' || kind === 'POS_TILL_CASH' || kind === 'POS_OPEN_TICKETS') return 'FINANCE';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
