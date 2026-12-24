@@ -209,6 +209,7 @@ export const AUDIT_ACTIONS = {
   'finance.payment_line_archived': 'Kasa kapanışı ödeme kalemi arşivlendi ya da geri alındı',
   'finance.recurring_saved': 'Sabit maliyet eklendi ya da değişti',
   'finance.recurring_archived': 'Sabit maliyet arşivlendi',
+  'finance.recurring_invoiced': 'Sabit maliyet için taslak fatura açıldı',
   'finance.recurring_paid': 'Sabit maliyet ödendi işaretlendi',
   'finance.recurring_skipped': 'Sabit maliyet ödemesi atlandı',
   'finance.recurring_reset': 'Sabit maliyet ödemesi geri alındı',

@@ -3941,6 +3941,10 @@ model RecurringCost {
   paymentMethod ExpensePaymentMethod @default(BANK_TRANSFER) @map("payment_method")
   startDate     DateTime             @map("start_date") @db.Date
   endDate       DateTime?            @map("end_date") @db.Date
+  /// Bu günden sonra günü gelen kalemlere taslak alış faturası açılır; boşsa açılmaz.
+  autoInvoiceFrom DateTime?          @map("auto_invoice_from") @db.Date
+  /// Beklenen tutarın içindeki KDV oranı (taslak faturada kullanılır); boşsa KDV yazılmaz.
+  invoiceVatRate Int?                @map("invoice_vat_rate")
   note          String?
   createdById   String?              @map("created_by_id") @db.Uuid
   createdByName String               @map("created_by_name")
@@ -3975,6 +3979,8 @@ model RecurringCostOccurrence {
   status          RecurringOccurrenceStatus @default(PENDING)
   /// Ödendi işaretlenince oluşan gider.
   expenseId       String?                   @unique @map("expense_id") @db.Uuid
+  /// Kalem için açılan fatura (en çok bir tane; onaylanınca kalem kapanır).
+  invoiceId       String?                   @unique @map("invoice_id") @db.Uuid
   decidedAt       DateTime?                 @map("decided_at")
   decidedById     String?                   @map("decided_by_id") @db.Uuid
   decidedByName   String?                   @map("decided_by_name")
@@ -3987,6 +3993,7 @@ model RecurringCostOccurrence {
   branch        Branch        @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   recurringCost RecurringCost @relation(fields: [accountId, recurringCostId], references: [accountId, id], onDelete: Cascade)
   expense       Expense?      @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  invoice       LedgerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
   @@unique([recurringCostId, dueDate])
   @@index([accountId])
@@ -4456,6 +4463,8 @@ model LedgerInvoice {
   expense       Expense?
   /// Muhasebe dosyasına girdiyse işareti.
   accountingExport LedgerInvoiceExport?
+  /// Sabit maliyetten açıldıysa beklenen ödemesi.
+  recurringOccurrence RecurringCostOccurrence?
 
   @@unique([accountId, id])
   @@index([accountId])

@@ -261,6 +261,14 @@ export class FinanceController {
     return this.recurring.pay(access, id, dto);
   }
 
+  /** Beklenen ödeme için taslak fatura açar; açık faturası varsa onu döndürür. */
+  @Post('recurring-costs/occurrences/:id/invoice')
+  @RequirePermission('FINANCE_MANAGE')
+  @HttpCode(200)
+  invoiceOccurrence(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.recurring.openInvoice(access, id);
+  }
+
   @Post('recurring-costs/occurrences/:id/skip')
   @HttpCode(200)
   @RequirePermission('FINANCE_MANAGE')

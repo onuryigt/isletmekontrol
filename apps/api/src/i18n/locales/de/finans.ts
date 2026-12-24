@@ -736,6 +736,10 @@ const sozluk: Record<string, string> = {
   "Toplu fatura okuma bitti: {ad}": "Sammel-Rechnungserfassung abgeschlossen: {ad}",
   "{okunan} belge okundu.": "Gelesene Belege: {okunan}.",
   "{okunan} belge okundu, {okunamayan} belge okunamadı.": "Gelesene Belege: {okunan}, nicht lesbar: {okunamayan}.",
+  "Bu ödeme {documentNo} numaralı faturayla kapandı. Geri almak için faturanın onayını kaldırın.": "Diese Zahlung wurde mit der Rechnung {documentNo} abgeschlossen. Zum Rückgängigmachen heben Sie die Freigabe der Rechnung auf.",
+  "Bu ödeme için {documentNo} numaralı fatura açılmış. Faturayı onaylayın; fatura gerekmiyorsa önce onu silin.": "Für diese Zahlung wurde die Rechnung {documentNo} angelegt. Geben Sie die Rechnung frei; wird sie nicht benötigt, löschen Sie sie zuerst.",
+  "Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.": "Um einen Rechnungsentwurf anzulegen, wählen Sie für die Fixkosten eine nicht archivierte Lieferantenkarte.",
+  "Yalnızca bekleyen ödemenin faturası açılır.": "Eine Rechnung kann nur für eine ausstehende Zahlung angelegt werden.",
 };
 
 export default sozluk;

@@ -735,6 +735,10 @@ const sozluk: Record<string, string> = {
   "Toplu fatura okuma bitti: {ad}": "Пакетное считывание счетов завершено: {ad}",
   "{okunan} belge okundu.": "Прочитано документов: {okunan}.",
   "{okunan} belge okundu, {okunamayan} belge okunamadı.": "Прочитано документов: {okunan}, не удалось прочитать: {okunamayan}.",
+  "Bu ödeme {documentNo} numaralı faturayla kapandı. Geri almak için faturanın onayını kaldırın.": "Этот платёж закрыт счётом {documentNo}. Чтобы отменить, снимите утверждение счёта.",
+  "Bu ödeme için {documentNo} numaralı fatura açılmış. Faturayı onaylayın; fatura gerekmiyorsa önce onu silin.": "Для этого платежа создан счёт {documentNo}. Утвердите счёт; если он не нужен, сначала удалите его.",
+  "Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.": "Чтобы создать черновик счёта, выберите для постоянного расхода карточку поставщика не из архива.",
+  "Yalnızca bekleyen ödemenin faturası açılır.": "Счёт создаётся только для ожидающего платежа.",
 };
 
 export default sozluk;

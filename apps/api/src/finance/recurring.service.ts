@@ -36,6 +36,7 @@ import {
 } from './finance-common';
 import { documentsOf } from './expenses.service';
 import { copyTags, expenseTagFits, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
+import { LINKED_INVOICE, liveInvoice, openInvoices } from './recurring-invoice';
 import { CreateRecurringCostDto, OccurrenceQueryDto, PayOccurrenceDto, RecurringListQueryDto, SkipOccurrenceDto, UpdateRecurringCostDto } from './finance.dto';
 import { tmsg } from '../i18n/msg';
 import { assertExpenseTillOpen } from '../pos/drawer/days';
@@ -43,6 +44,7 @@ import { assertExpenseTillOpen } from '../pos/drawer/days';
 const COST_INCLUDE = {
   branch: { select: { name: true } },
   category: { select: { name: true } },
+  supplier: { select: { isSupplier: true, archivedAt: true } },
 } satisfies Prisma.RecurringCostInclude;
 
 type CostRow = Prisma.RecurringCostGetPayload<{ include: typeof COST_INCLUDE }>;
@@ -50,6 +52,7 @@ type CostRow = Prisma.RecurringCostGetPayload<{ include: typeof COST_INCLUDE }>;
 const OCC_INCLUDE = {
   recurringCost: { select: { id: true, name: true, supplierName: true, amountType: true, schedule: true, paymentMethod: true, archivedAt: true, category: { select: { name: true } } } },
   branch: { select: { name: true } },
+  invoice: LINKED_INVOICE,
 } satisfies Prisma.RecurringCostOccurrenceInclude;
 
 type OccRow = Prisma.RecurringCostOccurrenceGetPayload<{ include: typeof OCC_INCLUDE }>;
@@ -73,6 +76,14 @@ const scheduleOf = (c: { schedule: string; monthDays: number[]; yearDates: unkno
   startDate: dayOf(c.startDate),
   endDate: c.endDate ? dayOf(c.endDate) : null,
 });
+
+const supplierRequired = () => new BadRequestException({ statusCode: 400, code: 'RECURRING_SUPPLIER_REQUIRED', message: 'Taslak fatura açılması için sabit maliyete arşivde olmayan bir tedarikçi kartı seçin.' });
+
+/** Faturası açık ödeme ayrıca ödendi ya da atlandı işaretlenmez: fatura onaylanınca gider iki kez yazılırdı. */
+function assertNoLiveInvoice(invoice: OccRow['invoice']) {
+  const inv = liveInvoice(invoice);
+  if (inv) throw new ConflictException({ statusCode: 409, code: 'OCCURRENCE_INVOICED', message: tmsg('Bu ödeme için {documentNo} numaralı fatura açılmış. Faturayı onaylayın; fatura gerekmiyorsa önce onu silin.', { documentNo: inv.documentNo }), invoiceId: inv.id });
+}
 
 /** Sabit maliyetler (tekrarlayan giderler) ve beklenen ödemeleri. */
 @Injectable()
@@ -105,6 +116,11 @@ export class RecurringCostsService {
       paymentMethodLabel: PAYMENT_METHOD_LABEL[c.paymentMethod as PaymentMethodKey],
       startDate: s.startDate,
       endDate: s.endDate,
+      autoInvoice: !!c.autoInvoiceFrom,
+      autoInvoiceFrom: c.autoInvoiceFrom ? dayOf(c.autoInvoiceFrom) : null,
+      invoiceVatRate: c.invoiceVatRate,
+      /** Açık olduğu hâlde fatura açılamıyorsa nedeni. */
+      autoInvoiceProblem: c.autoInvoiceFrom && (!c.supplier?.isSupplier || c.supplier.archivedAt) ? ('NO_SUPPLIER' as const) : null,
       note: c.note,
       createdByName: c.createdByName,
       archivedAt: c.archivedAt,
@@ -115,6 +131,7 @@ export class RecurringCostsService {
 
   private occView(o: OccRow, today: string, canManage: boolean) {
     const due = dayOf(o.dueDate);
+    const inv = liveInvoice(o.invoice);
     return {
       id: o.id,
       costId: o.recurringCostId,
@@ -127,10 +144,12 @@ export class RecurringCostsService {
       dueDate: due,
       amount: o.amount,
       status: o.status,
-      statusLabel: STATUS_LABEL[o.status],
+      statusLabel: o.status === 'PAID' && inv ? 'Faturalandı' : STATUS_LABEL[o.status],
       overdue: o.status === 'PENDING' && due < today,
       paymentMethod: o.recurringCost.paymentMethod,
       expenseId: o.expenseId,
+      /** Bu ödeme için açılan, silinmemiş ve iptal edilmemiş fatura. */
+      invoice: inv ? { id: inv.id, documentNo: inv.documentNo, status: inv.status, grandTotal: inv.grandTotal } : null,
       decidedAt: o.decidedAt,
       decidedByName: o.decidedByName,
       note: o.note,
@@ -174,7 +193,35 @@ export class RecurringCostsService {
       if (from < changed) from = changed;
       created += await this.generate(tx, c, from, plusDays(today, OCCURRENCE_HORIZON_DAYS));
     }
+    await this.openDue(tx, branches);
     return created;
+  }
+
+  /** Günü gelen kalemlerin taslak faturasını açar (her kaleme bir kez). */
+  private async openDue(tx: Tx, branches: FinBranch[], costId?: string): Promise<number> {
+    let opened = 0;
+    for (const b of branches) {
+      const due = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+        SELECT o.id FROM recurring_cost_occurrences o JOIN recurring_costs c ON c.id = o.recurring_cost_id
+        WHERE c.branch_id = ${b.id}::uuid AND c.auto_invoice_from IS NOT NULL AND c.archived_at IS NULL ${costId ? Prisma.sql`AND c.id = ${costId}::uuid` : Prisma.empty}
+          AND o.status = 'PENDING' AND o.invoice_id IS NULL AND o.due_date >= c.auto_invoice_from AND o.due_date <= ${businessToday(b, this.now())}::date
+        ORDER BY o.due_date LIMIT 200`);
+      opened += await openInvoices(tx, b, due.map((d) => d.id), this.now());
+    }
+    return opened;
+  }
+
+  /** Tek kalemin taslak faturası (elle). Açık faturası varsa ikincisi açılmaz. */
+  openInvoice(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const { o, branch } = await this.loadOccurrence(tx, access, id);
+      await coveredBranch(tx, access, o.branchId, ['INVOICE_CREATE'], { active: true });
+      if (!liveInvoice(o.invoice)) {
+        if (o.status !== 'PENDING') throw new ConflictException('Yalnızca bekleyen ödemenin faturası açılır.');
+        if (!(await openInvoices(tx, branch, [id], this.now(), true))) throw supplierRequired();
+      }
+      return this.occView(await tx.recurringCostOccurrence.findUniqueOrThrow({ where: { id }, include: OCC_INCLUDE }), businessToday(branch, this.now()), true);
+    });
   }
 
   /** Zamanlanmış iş: modülü açık bütün hesaplarda beklenen ödemeleri tamamlar. */
@@ -256,6 +303,7 @@ export class RecurringCostsService {
       const category = await this.category(tx, access, branch.businessId, dto.categoryId);
       const name = await actorName(tx, access);
       const supplier = await resolveSupplier(tx, branch.businessId, dto);
+      if (dto.autoInvoice) await this.assertSupplier(tx, supplier?.supplierId);
       const row = await tx.recurringCost.create({
         data: {
           accountId: access.accountId,
@@ -273,6 +321,8 @@ export class RecurringCostsService {
           paymentMethod: dto.paymentMethod ?? 'BANK_TRANSFER',
           startDate: dbDate(startDate),
           endDate: endDate ? dbDate(endDate) : null,
+          autoInvoiceFrom: dto.autoInvoice ? dbDate(startDate) : null,
+          invoiceVatRate: dto.invoiceVatRate ?? null,
           note: clean(dto.note),
           createdById: access.membershipId,
           createdByName: name,
@@ -287,6 +337,7 @@ export class RecurringCostsService {
         meta: { created: true, name: row.name, branchName: branch.name, amount: row.amount, schedule: scheduleText(input), generated },
       });
       await setTags(tx, access.accountId, branch.businessId, 'RECURRING_COST', row.id, dto.tagIds, expenseTagFits);
+      if (row.autoInvoiceFrom) await this.openDue(tx, [branch], row.id);
       const tags = await tagsOf(tx, 'RECURRING_COST', [row.id]);
       return this.costView(row, { nextDue: await this.nextDue(tx, row.id), documents: [], canManage: true, tags: tags.get(row.id) ?? [] });
     });
@@ -314,9 +365,14 @@ export class RecurringCostsService {
       const categoryId = dto.categoryId && dto.categoryId !== c.categoryId ? (await this.category(tx, access, c.businessId, dto.categoryId)).id : c.categoryId;
       const supplier = await resolveSupplier(tx, c.businessId, dto, c.supplierId);
       await setTags(tx, access.accountId, c.businessId, 'RECURRING_COST', id, dto.tagIds, expenseTagFits);
+      const autoInvoice = dto.autoInvoice ?? !!c.autoInvoiceFrom;
+      if (autoInvoice && (dto.autoInvoice || supplier)) await this.assertSupplier(tx, supplier ? supplier.supplierId : c.supplierId);
       const updated = await tx.recurringCost.update({
         where: { id },
         data: {
+          // Sonradan açılırsa geçmişte bekleyenlere fatura açılmaz: yalnız bugünden sonrası.
+          autoInvoiceFrom: autoInvoice ? (c.autoInvoiceFrom ?? dbDate(today)) : null,
+          ...(dto.invoiceVatRate !== undefined ? { invoiceVatRate: dto.invoiceVatRate } : {}),
           categoryId,
           ...(dto.name !== undefined ? { name: clean(dto.name)! } : {}),
           ...(supplier ? supplier : {}),
@@ -333,8 +389,9 @@ export class RecurringCostsService {
         include: COST_INCLUDE,
       });
       // Bugünden sonraki bekleyen ödemeler yeni tanıma göre baştan üretilir; ödenmiş ve atlanmışlara dokunulmaz.
-      const removed = await tx.recurringCostOccurrence.deleteMany({ where: { recurringCostId: id, status: 'PENDING', dueDate: { gte: dbDate(today) } } });
+      const removed = await tx.recurringCostOccurrence.deleteMany({ where: { recurringCostId: id, status: 'PENDING', invoiceId: null, dueDate: { gte: dbDate(today) } } });
       const generated = await this.generate(tx, updated, today > startDate ? today : startDate, plusDays(today, OCCURRENCE_HORIZON_DAYS));
+      if (updated.autoInvoiceFrom) await this.openDue(tx, [branch], id);
       await audit(tx, access, {
         action: 'finance.recurring_saved',
         entityType: 'RECURRING_COST',
@@ -356,7 +413,7 @@ export class RecurringCostsService {
       const today = businessToday(branch, this.now());
       const updated = await tx.recurringCost.update({ where: { id }, data: { archivedAt: archived ? this.now() : null }, include: COST_INCLUDE });
       let removed = 0;
-      if (archived) removed = (await tx.recurringCostOccurrence.deleteMany({ where: { recurringCostId: id, status: 'PENDING', dueDate: { gte: dbDate(today) } } })).count;
+      if (archived) removed = (await tx.recurringCostOccurrence.deleteMany({ where: { recurringCostId: id, status: 'PENDING', invoiceId: null, dueDate: { gte: dbDate(today) } } })).count;
       else await this.generate(tx, updated, today, plusDays(today, OCCURRENCE_HORIZON_DAYS));
       await audit(tx, access, { action: 'finance.recurring_archived', entityType: 'RECURRING_COST', entityId: id, meta: { name: c.name, branchName: branch.name, archived, removed } });
       const docs = await documentsOf(tx, 'RECURRING_COST', [id]);
@@ -488,6 +545,7 @@ export class RecurringCostsService {
     return this.db.run(access, async (tx) => {
       const { o, branch } = await this.loadOccurrence(tx, access, id);
       if (o.status === 'PAID') throw new ConflictException('Bu ödeme zaten ödendi olarak işaretli.');
+      assertNoLiveInvoice(o.invoice);
       const today = businessToday(branch, this.now());
       const due = dayOf(o.dueDate);
       const paidDate = dto.paidDate ? mustDay(dto.paidDate, 'Ödeme tarihi') : due > today ? today : due;
@@ -535,6 +593,7 @@ export class RecurringCostsService {
     return this.db.run(access, async (tx) => {
       const { o, branch } = await this.loadOccurrence(tx, access, id);
       if (o.status !== 'PENDING') throw new ConflictException('Yalnızca bekleyen ödeme atlanabilir.');
+      assertNoLiveInvoice(o.invoice);
       const name = await actorName(tx, access);
       const updated = await tx.recurringCostOccurrence.update({
         where: { id },
@@ -551,6 +610,7 @@ export class RecurringCostsService {
     return this.db.run(access, async (tx) => {
       const { o, branch } = await this.loadOccurrence(tx, access, id);
       if (o.status === 'PENDING') throw new ConflictException('Bu ödeme zaten bekliyor.');
+      if (liveInvoice(o.invoice)) throw new ConflictException({ statusCode: 409, code: 'OCCURRENCE_INVOICED', message: tmsg('Bu ödeme {documentNo} numaralı faturayla kapandı. Geri almak için faturanın onayını kaldırın.', { documentNo: o.invoice!.documentNo }), invoiceId: o.invoice!.id });
       const name = await actorName(tx, access);
       if (o.expenseId) {
         const e = await tx.expense.findUnique({ where: { id: o.expenseId } });
@@ -570,6 +630,12 @@ export class RecurringCostsService {
       await audit(tx, access, { action: 'finance.recurring_reset', entityType: 'RECURRING_COST', entityId: o.recurringCostId, meta: { occurrenceId: id, name: o.recurringCost.name, branchName: branch.name, dueDate: dayOf(o.dueDate), was: o.status, expenseId: o.expenseId } });
       return this.occView(updated, businessToday(branch, this.now()), true);
     });
+  }
+
+  /** Taslak faturanın carisi olacak tedarikçi kartı. */
+  private async assertSupplier(tx: Tx, supplierId: string | null | undefined) {
+    const party = supplierId ? await tx.ledgerParty.findUnique({ where: { id: supplierId }, select: { isSupplier: true, archivedAt: true } }) : null;
+    if (!party?.isSupplier || party.archivedAt) throw supplierRequired();
   }
 
   private async category(tx: Tx, access: Access, businessId: string, categoryId: string) {
