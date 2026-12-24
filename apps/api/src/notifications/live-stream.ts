@@ -49,11 +49,16 @@ export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) =>
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
   write('hello');
   const ping = setInterval(() => res.write(': canlı\n\n'), PING_MS);
-  const end = setTimeout(() => res.end(), MAX_OPEN_MS);
-  res.once('close', () => {
+  const stop = () => {
     off();
     clearInterval(ping);
     clearTimeout(end);
     if (pending) clearTimeout(pending);
-  });
+  };
+  // Bitişte hemen durulur: `close` yavaş bağlantıda gecikir, biten yanıta yazmak sunucuyu düşürür.
+  const end = setTimeout(() => {
+    stop();
+    res.end();
+  }, MAX_OPEN_MS);
+  res.once('close', stop);
 }
