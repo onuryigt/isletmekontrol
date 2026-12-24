@@ -122,6 +122,8 @@ describe('görevde merkez onayı', () => {
     expect(gun).toMatchObject({ acceptsApproval: true });
     expect(gun.summary.awaitingApproval).toBeGreaterThanOrEqual(1);
     expect(gun.tasks.find((x: any) => x.id === g.id)).toMatchObject({ awaitingApproval: true, overdueHours: null });
+    const ekip = (await k.api(k.A).get('/overview/team').expect(200)).body.tasks;
+    expect(ekip.next.map((x: any) => x.id)).not.toContain(g.id);
     const rapor = (await k.api(k.A).get('/reports/tasks').query({ branchId: k.A.branchId }).expect(200)).body.byAssignee.find((x: any) => x.key === ali.membershipId);
     expect(rapor.overdue).toBe(0);
     expect((await onayla(yonetici, g.id).expect(200)).body.onTime).toBe(true);

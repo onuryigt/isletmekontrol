@@ -302,6 +302,7 @@ export class TeamService {
                 status: true,
                 dueAt: true,
                 photoRequired: true,
+                submittedAt: true,
                 completedAt: true,
                 completedById: true,
                 completionNote: true,
@@ -326,6 +327,8 @@ export class TeamService {
             })
             .filter((b) => b.total > 0 || b.overdue > 0);
           const open = mine.filter((t) => t.status === 'OPEN');
+          // Merkez onayı bekleyen görevde şubenin yapacağı iş kalmamıştır.
+          const todo = open.filter((t) => !t.submittedAt);
           const completed = mine
             .filter((t) => t.status === 'DONE')
             .sort((x, y) => (y.completedAt?.getTime() ?? 0) - (x.completedAt?.getTime() ?? 0))
@@ -338,9 +341,9 @@ export class TeamService {
             done: mine.length - open.length,
             open: open.length,
             overdue: [...overdueOf.values()].reduce((a, b) => a + b, 0),
-            photoPending: open.filter((t) => t.photoRequired).length,
+            photoPending: todo.filter((t) => t.photoRequired).length,
             branches: per,
-            next: open.slice(0, 5).map((t) => ({
+            next: todo.slice(0, 5).map((t) => ({
               id: t.id,
               title: t.title,
               branchName: branchName.get(t.branchId) ?? '',
