@@ -23,6 +23,7 @@ import { byItem } from './catalog-rows';
 import { BRANCH_RESET, lockPriceBatches } from './catalog-d1b.service';
 import { applyBranchPrices } from './catalog.service';
 import { PosEventsService } from './events.service';
+import { applyDuePrices } from './price-schedule';
 import { PriceNote, pricedItems, PriceWriter } from './price-writer';
 
 const PERM = 'POS_MANAGE';
@@ -69,6 +70,8 @@ export class PosBranchResetService {
       const ids = await selectedIds(tx, access.accountId, dto);
       const parts: readonly ResetPart[] = dto.parts ?? RESET_PARTS;
       if (!preview) await lockPriceBatches(tx, dto.businessId);
+      // Zamanı gelmiş ileri tarihli fiyatlar önce uygulanır; yoksa dönüşten sonraki ilk okumada farkı geri getirirdi.
+      await applyDuePrices(tx, access.accountId, dto.businessId);
       const items = await pricedItems(tx, { accountId: access.accountId, businessId: dto.businessId }, ids);
       const scope = new Set(branches.map((b) => b.id));
       const entries: ResetEntry[] = [];
@@ -133,6 +136,7 @@ export class PosBranchResetService {
       const later = await tx.posPriceBatch.findMany({ where: { businessId: b.businessId, source: BRANCH_RESET, undoneAt: null, createdAt: { gt: b.createdAt } }, select: { entries: true } });
       if (later.some((l) => branchesOf(entriesOf(l)).some((x) => touched.includes(x)))) throw bad('POS_BATCH_NOT_LATEST', tmsg('Yalnız en son toplu değişiklik geri alınır.'));
 
+      await applyDuePrices(tx, access.accountId, b.businessId, now);
       const scope = { accountId: access.accountId, businessId: b.businessId };
       const who = await actorName(tx, access);
       const items = await pricedItems(tx, scope, all.map((e) => e.itemId));
