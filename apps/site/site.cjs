@@ -2,7 +2,11 @@
 // Site haritası. Üst menü, alt bölüm ve {{ilgili}} satırları buradan üretilir. Sıra buradaki sıradır.
 // Eski adresler ve uygulamaya bırakılan yollar da burada durur.
 const P = 'https://app.roofpos.com';
+// Kendi fiyatlarımız sitede görünsün mü? false: hiçbir dosyada tutar yoktur, yerine "Bize yazın" yazar.
+// true: fiyatlı sayfalar, hesaplayıcı ve sunucudaki güncel fiyat geri gelir. Başka bir şey değişmez.
+const fiyatGoster = false;
 module.exports = {
+  fiyatGoster,
   dis: { kayit: P + '/kayit', giris: P + '/giris', kasa: 'https://pos.roofpos.com/satis', destek: P + '/panel/destek', yardim: P + '/panel/yardim',
     kosul: 'kullanim-kosullari.html', kvkk: 'kvkk.html' },
   urunler: [
@@ -54,7 +58,7 @@ module.exports = {
   duz: [
     ['baglantilar', 'Bağlantılar', 'Bugün kullanılabilenler ve hazırlananlar'],
     ['cihazlar', 'Cihazlar', 'Kasa, tablet, telefon ve yazıcı'],
-    ['fiyatlar', 'Fiyatlar', 'Şube başına aylık ücret'],
+    ['fiyatlar', 'Fiyatlar', fiyatGoster ? 'Şube başına aylık ücret' : 'Modüller ne işe yarar'],
     ['ozellikler', 'Bütün özellikler', 'Tam liste'],
     // yalnız alt bölümde, üst menüye konmaz
     ['gelistirici', 'Geliştiriciler', 'Yazılımcınız için veri API’si'],
