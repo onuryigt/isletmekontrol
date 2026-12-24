@@ -263,4 +263,19 @@ export class Access {
       return mine !== undefined && SCOPE_RANK[mine] >= SCOPE_RANK[scope];
     });
   }
+
+  /**
+   * `canGrant`'in belirli bir şubedeki hali: kişi izni o şubede kendisi
+   * taşımıyorsa veremez (ör. finansı yalnız kendi şubesinde gören müdür,
+   * başka şubede finans gören birini oluşturamaz). Kapalı modül sayılmaz.
+   */
+  canGrantAt(permissions: { permission: string; scope: PermissionScope }[], branch: BranchRef): boolean {
+    if (this.isOwner) return true;
+    return this.canGrant(permissions) && permissions.every(({ permission, scope }) => {
+      const mine = this.rolePerms.get(permission);
+      if (scope === 'OWN' || mine === 'ACCOUNT') return true;
+      if (mine === 'BUSINESS') return this.memberBusinessIds.has(branch.businessId);
+      return this.branchIds.has(branch.id) || this.directBusinessIds.has(branch.businessId);
+    });
+  }
 }

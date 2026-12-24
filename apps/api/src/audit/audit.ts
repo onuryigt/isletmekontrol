@@ -74,6 +74,7 @@ export const AUDIT_ACTIONS = {
   'business.created': 'İşletme eklendi',
   'business.updated': 'İşletme bilgileri değişti',
   'branch.created': 'Şube eklendi',
+  'branch.copied': 'Şube başka şubeden kopyalandı',
   'branch.updated': 'Şube bilgileri değişti',
   'branch.archived': 'Şube arşivlendi',
   'branch.restored': 'Şube arşivden çıkarıldı',

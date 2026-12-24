@@ -3,12 +3,14 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Que
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { BusinessesService } from './businesses.service';
-import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
+import { BranchCopyService } from './branch-copy.service';
+import { CopyBranchDto, CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
 
 @Controller()
 export class BusinessesController {
   constructor(
     private readonly service: BusinessesService,
+    private readonly copies: BranchCopyService,
   ) {}
 
   @RequirePermission('BUSINESS_VIEW')
@@ -54,6 +56,19 @@ export class BusinessesController {
   @Get('branches/:id')
   getBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.branchCard(access, id);
+  }
+
+  /** Kopyalama formu: taşınacaklar, seçilebilecek ekip ve atlanma nedenleri. */
+  @RequirePermission('BRANCH_CREATE')
+  @Get('branches/:id/copy')
+  previewCopy(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.copies.preview(access, id);
+  }
+
+  @RequirePermission('BRANCH_CREATE')
+  @Post('branches/:id/copy')
+  copyBranch(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CopyBranchDto) {
+    return this.copies.copy(access, id, dto);
   }
 
   @RequirePermission('BRANCH_CREATE')
