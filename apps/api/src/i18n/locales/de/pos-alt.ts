@@ -707,6 +707,19 @@ const sozluk: Record<string, string> = {
   "Numara yalnız kioskta girilir.": "Eine Nummer kann nur am Kiosk eingegeben werden.",
   "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "Wählen Sie die vorgeschlagenen Produkte aus den verkauften Produkten dieses Betriebs; ein Produkt kann nicht zu sich selbst vorgeschlagen werden.",
   "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "Die Etikettengröße muss A4 oder Breite x Höhe sein (z. B. 58x30); Breite und Höhe {en_az}–{en_cok} mm.",
+  "Bu telefon \"{ad}\" adına kayıtlı. Kayıtlı adla kaydedin ya da adı müşterinin kartından düzeltin.": "Diese Telefonnummer ist auf \"{ad}\" registriert. Speichern Sie mit dem registrierten Namen oder korrigieren Sie den Namen in der Kundenkarte.",
+  "{n} telefon başka adla kayıtlı (ilki {satir}. satır, \"{ad}\"). Dosyadaki adları düzeltip yeniden yükleyin.": "{n} Telefonnummern sind unter einem anderen Namen registriert (die erste: Zeile {satir}, \"{ad}\"). Korrigieren Sie die Namen in der Datei und laden Sie sie erneut hoch.",
+  "Müşteri türü bulunamadı.": "Kundentyp nicht gefunden.",
+  "Bu adda bir müşteri türü var.": "Ein Kundentyp mit diesem Namen ist bereits vorhanden.",
+  "Bir işletmeye en çok 100 müşteri türü eklenir.": "Ein Betrieb kann höchstens 100 Kundentypen haben.",
+  "Bu tür \"{kampanya}\" kampanyasında kullanılıyor. Önce kampanyadan çıkarın.": "Dieser Typ wird in der Aktion \"{kampanya}\" verwendet. Entfernen Sie ihn zuerst aus der Aktion.",
+  "Müşteri türünü seçin ya da yazın.": "Wählen Sie den Kundentyp aus oder geben Sie ihn ein.",
+  "Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.": "Sie sind nicht berechtigt, einen Kunden mit einem Konto oder Mitglied zu verknüpfen.",
+  "Üye bu işletmede bulunamadı.": "Das Mitglied wurde in diesem Betrieb nicht gefunden.",
+  "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "Das Mitglied hat keine Telefonnummer. Fügen Sie zuerst eine in der Mitgliedskarte hinzu.",
+  "Bu telefonla kayıtlı başka bir müşteri var.": "Mit dieser Telefonnummer ist bereits ein anderer Kunde registriert.",
+  "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "Der Kundentyp der Aktion wurde in diesem Betrieb nicht gefunden.",
+  "Bu müşteri türünde geçerli değil.": "Für diesen Kundentyp nicht gültig.",
 };
 
 export default sozluk;

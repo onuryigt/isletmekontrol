@@ -18,6 +18,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { PosPromotion } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { type CardScope, findCustomer } from './delivery/customer-card';
 import { FEE_KIND } from './delivery-fee';
 import { lineTotal } from './money';
 import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
@@ -45,11 +46,21 @@ export const promoDefOf = (p: PosPromotion): PromotionDef => ({ ...p, active: p.
 /**
  * Adisyonun değerlendireceği promosyonlar: etkinler + seçili olanlar (kapalı/arşivde olsa da nedeni yazılsın)
  * ve sınırlı olanların kullanımı. `ticketId`: adisyonun kendi hakkı sayılmaz.
+ * `customerId`: siparişi henüz yazılmamış adisyonda seçilen müşteri kartı.
  */
-export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: string[], o: { customerRef?: string | null; ticketId?: string; lock?: boolean; now?: Date } = {}) {
+export async function ticketPromotions(tx: Tx, s: CardScope, selectedIds: string[], o: { customerRef?: string | null; customerId?: string; ticketId?: string; lock?: boolean; now?: Date } = {}) {
+  const { businessId } = s;
   const rows = await tx.posPromotion.findMany({ where: { businessId, OR: [{ active: true, archivedAt: null }, ...(selectedIds.length ? [{ id: { in: selectedIds } }] : [])] } });
   const usage = await promoUsage(tx, businessId, rows, o);
-  return { rows, promos: rows.map(promoDefOf), ...usage, lostCoupons: await lostCoupons(tx, rows.filter((r) => selectedIds.includes(r.id)), o.ticketId, o.lock) };
+  const typed = !!o.customerRef && rows.some((r) => r.customerTypeIds.length);
+  const customerTypeId = typed ? await customerTypeOf(tx, s, o.customerRef!, o) : null;
+  return { rows, promos: rows.map(promoDefOf), ...usage, customerTypeId, lostCoupons: await lostCoupons(tx, rows.filter((r) => selectedIds.includes(r.id)), o.ticketId, o.lock) };
+}
+
+/** Müşterinin türü ödeme anına dek kartından okunur; kart yoksa ya da tür belirsizse boştur. */
+async function customerTypeOf(tx: Tx, s: CardScope, ref: string, o: { customerId?: string; ticketId?: string }): Promise<string | null> {
+  const id = o.customerId ?? (o.ticketId ? (await tx.posDelivery.findFirst({ where: { branchId: s.branchId, ticketId: o.ticketId }, select: { customerId: true } }))?.customerId : null);
+  return (await findCustomer(tx, s, ref, id))?.typeId ?? null;
 }
 
 /**
@@ -89,16 +100,16 @@ export async function autoPromotions(tx: Tx, businessId: string, branchId: strin
       id: p.id, name: p.name, active: true, priority: p.priority, stackable: p.stackable,
       itemIds: withArchived(p.itemIds, p.categoryIds), categoryIds: p.categoryIds,
       triggerItemIds: withArchived(p.triggerItemIds, p.triggerCategoryIds), triggerCategoryIds: p.triggerCategoryIds, triggerQty: p.triggerQty,
-      minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer,
+      minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer || !!p.customerTypeIds.length,
       createdAt: p.createdAt, startsAt: p.startsAt, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
       effectType: p.effectType, effectValue: p.effectValue, buyQty: p.buyQty, payQty: p.payQty, scope: p.scope,
       applyMode: 'AUTO' as const,
-      // Sınırı bilmeyen eski kasa sürümü müşteri sınırını toplam sınır sanıp tutarı doğrulanmamış sayar; yanlış indirim yazmaz.
-      usageLimit: p.usageLimit ?? (p.customerLimit == null ? null : 1_000_000_000),
+      // Müşteri sınırını ya da türünü bilmeyen kasa sürümü bunu toplam sınır sanıp tutarı doğrulanmamış sayar; yanlış indirim yazmaz.
+      usageLimit: p.usageLimit ?? (p.customerLimit == null && !p.customerTypeIds.length ? null : 1_000_000_000),
       customerLimit: p.customerLimit, customerLimitDays: p.customerLimitDays,
       conditions: p.conditions && archived.size ? conditionsOf(p).map((c) => ({ ...c, primary: side(c.primary), secondary: side(c.secondary) })) : p.conditions, schedule: p.schedule,
       /** Hakkı tutan adisyon sayısı; yalnız sınırı olan kampanyada. */
-      used: p.usageLimit == null && p.customerLimit == null ? null : (usage.get(p.id) ?? 0),
+      used: p.usageLimit == null && p.customerLimit == null && !p.customerTypeIds.length ? null : (usage.get(p.id) ?? 0),
     })),
   };
 }
@@ -253,11 +264,11 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const timezone = await branchTimezone(tx, ctx.branchId);
   const base = (p: PosPromotion) => ({ timezone, id: p.id, name: p.name, description: p.description, itemIds: p.itemIds, categoryIds: p.categoryIds, endsAt: p.endsAt });
   if (!ticket) return list.map((p) => ({ ...base(p), selected: false, eligible: null, amount: 0, reason: null }));
-  const { promos, usage, customerUsage, lostCoupons } = await ticketPromotions(tx, ctx.businessId, ticket.selectedPromoIds, { customerRef: ticket.customerRef, ticketId: ticket.id });
+  const { promos, usage, customerUsage, customerTypeId, lostCoupons } = await ticketPromotions(tx, ctx, ticket.selectedPromoIds, { customerRef: ticket.customerRef, ticketId: ticket.id });
   const { promoLines } = await ticketPromoLines(tx, ticket.id);
   return list.map((p) => {
     const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];
-    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage, lostCoupons });
+    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, customerTypeId, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage, lostCoupons });
     const note = res.notes.find((n) => n.promotionId === p.id);
     return { ...base(p), selected: ticket.selectedPromoIds.includes(p.id), eligible: !!note?.applied, amount: note?.applied ? note.amount : 0, reason: note?.applied ? null : promoNoteText(note?.text ?? 'Koşul sağlanmadı.') };
   });

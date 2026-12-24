@@ -707,6 +707,19 @@ const sozluk: Record<string, string> = {
   "Numara yalnız kioskta girilir.": "A number can only be entered at the kiosk.",
   "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "Choose suggested products from this business's products on sale; a product cannot be suggested for itself.",
   "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "The label size must be A4 or width x height (e.g. 58x30); width and height {en_az}–{en_cok} mm.",
+  "Bu telefon \"{ad}\" adına kayıtlı. Kayıtlı adla kaydedin ya da adı müşterinin kartından düzeltin.": "This phone number is registered to \"{ad}\". Save with the registered name or correct the name on the customer's card.",
+  "{n} telefon başka adla kayıtlı (ilki {satir}. satır, \"{ad}\"). Dosyadaki adları düzeltip yeniden yükleyin.": "{n} phone numbers are registered under a different name (first: row {satir}, \"{ad}\"). Correct the names in the file and upload it again.",
+  "Müşteri türü bulunamadı.": "Customer type not found.",
+  "Bu adda bir müşteri türü var.": "A customer type with this name already exists.",
+  "Bir işletmeye en çok 100 müşteri türü eklenir.": "A business can have at most 100 customer types.",
+  "Bu tür \"{kampanya}\" kampanyasında kullanılıyor. Önce kampanyadan çıkarın.": "This type is used in the \"{kampanya}\" promotion. Remove it from the promotion first.",
+  "Müşteri türünü seçin ya da yazın.": "Select or enter the customer type.",
+  "Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.": "You do not have permission to link a customer to an account or a member.",
+  "Üye bu işletmede bulunamadı.": "The member was not found in this business.",
+  "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "The member has no phone number. Add one to the member's card first.",
+  "Bu telefonla kayıtlı başka bir müşteri var.": "Another customer is registered with this phone number.",
+  "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "The customer type in the promotion was not found in this business.",
+  "Bu müşteri türünde geçerli değil.": "Not valid for this customer type.",
 };
 
 export default sozluk;

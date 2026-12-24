@@ -90,10 +90,10 @@ export async function promoUsage(tx: Tx, businessId: string, rows: Limits[], o: 
 
 const appliedIds = (notes: unknown) => ((notes ?? []) as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId);
 
-/** Adisyonda uygulanmış, hakkı sayılan kampanyalar: sınırlı ya da tek kullanımlık kodlu. */
+/** Adisyonda uygulanmış, hakkı ödemede denetlenen kampanyalar: sınırlı, müşteri türüne bağlı ya da tek kullanımlık kodlu. */
 export async function limitedApplied(tx: Tx, businessId: string, notes: unknown): Promise<PosPromotion[]> {
   const ids = Array.isArray(notes) ? appliedIds(notes) : [];
-  return ids.length ? tx.posPromotion.findMany({ where: { businessId, id: { in: ids }, OR: [{ usageLimit: { not: null } }, { customerLimit: { not: null } }, { couponKind: 'SINGLE' }] } }) : [];
+  return ids.length ? tx.posPromotion.findMany({ where: { businessId, id: { in: ids }, OR: [{ usageLimit: { not: null } }, { customerLimit: { not: null } }, { customerTypeIds: { isEmpty: false } }, { couponKind: 'SINGLE' }] } }) : [];
 }
 
 /**
@@ -131,7 +131,7 @@ export async function claimPromoRights(tx: Tx, t: { id: string; businessId: stri
 
 /** Ödeme alındıktan sonra müşteri değişirse hak başkasına geçerdi. */
 export async function assertPromoCustomerFree(tx: Tx, t: { businessId: string; promoNotes: unknown }) {
-  if ((await limitedApplied(tx, t.businessId, t.promoNotes)).some((p) => p.customerLimit != null)) {
+  if ((await limitedApplied(tx, t.businessId, t.promoNotes)).some((p) => p.customerLimit != null || p.customerTypeIds.length)) {
     throw new ConflictException({ statusCode: 409, code: 'POS_PROMO_CUSTOMER_FIXED', message: tmsg('Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.') });
   }
 }

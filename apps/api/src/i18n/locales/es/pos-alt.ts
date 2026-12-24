@@ -707,6 +707,19 @@ const sozluk: Record<string, string> = {
   "Numara yalnız kioskta girilir.": "El número solo se introduce en el quiosco.",
   "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "Elija los productos sugeridos entre los productos a la venta de este negocio; un producto no puede sugerirse a sí mismo.",
   "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "El tamaño de la etiqueta debe ser A4 o ancho x alto (p. ej., 58x30); ancho y alto de {en_az} a {en_cok} mm.",
+  "Bu telefon \"{ad}\" adına kayıtlı. Kayıtlı adla kaydedin ya da adı müşterinin kartından düzeltin.": "Este teléfono está registrado a nombre de \"{ad}\". Guarde con ese nombre o corríjalo en la ficha del cliente.",
+  "{n} telefon başka adla kayıtlı (ilki {satir}. satır, \"{ad}\"). Dosyadaki adları düzeltip yeniden yükleyin.": "{n} teléfonos están registrados con otro nombre (el primero: fila {satir}, \"{ad}\"). Corrija los nombres en el archivo y vuelva a cargarlo.",
+  "Müşteri türü bulunamadı.": "No se encontró el tipo de cliente.",
+  "Bu adda bir müşteri türü var.": "Ya existe un tipo de cliente con este nombre.",
+  "Bir işletmeye en çok 100 müşteri türü eklenir.": "Un negocio puede tener como máximo 100 tipos de cliente.",
+  "Bu tür \"{kampanya}\" kampanyasında kullanılıyor. Önce kampanyadan çıkarın.": "Este tipo se usa en la promoción \"{kampanya}\". Quítelo primero de la promoción.",
+  "Müşteri türünü seçin ya da yazın.": "Seleccione o escriba el tipo de cliente.",
+  "Müşteriyi cariye ya da üyeye bağlama yetkiniz yok.": "No tiene permiso para vincular un cliente a una cuenta o a un socio.",
+  "Üye bu işletmede bulunamadı.": "No se encontró el socio en este negocio.",
+  "Üyenin telefonu yok. Önce üye kartına telefon ekleyin.": "El socio no tiene teléfono. Añada uno primero en su ficha.",
+  "Bu telefonla kayıtlı başka bir müşteri var.": "Hay otro cliente registrado con este teléfono.",
+  "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "No se encontró en este negocio el tipo de cliente de la promoción.",
+  "Bu müşteri türünde geçerli değil.": "No es válido para este tipo de cliente.",
 };
 
 export default sozluk;

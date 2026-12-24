@@ -6,7 +6,7 @@
  * Satış gönderme (kasa) anahtarları bu sayfada salt okunur listelenir;
  * yönetimi satış kaynakları sayfasında kalır.
  */
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
@@ -14,8 +14,8 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { guideFor } from '../pos-hub/error-guide';
 import { hashApiKey } from '../sales/sources.service';
-import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
-import { apiRateLimitPerMinute, DATA_API_KEY_PREFIX, POS_READ_PREFIX, newDataApiKey, usageDay } from './api-key.guard';
+import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, RotateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
+import { apiRateLimitPerMinute, DATA_API_KEY_PREFIX, keyPrefixFor, newDataApiKey, usageDay } from './api-key.guard';
 
 export const API_LOG_RETENTION_DAYS = 90;
 const WRITE_KINDS = ['PUSH', 'PRICE_CHANGES', 'Z_REPORTS', 'ROWS', 'API_WRITE'] as const;
@@ -104,7 +104,11 @@ export class ApiAccessService {
         },
       });
       const archivable = await tx.apiKey.count({ where: { archivedAt: null, OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }] } });
+      const successors = await tx.apiKey.findMany({ where: { rotatedFromId: { in: keys.map((k) => k.id) } }, select: { id: true, rotatedFromId: true } });
+      const successorOf = new Map(successors.map((s) => [s.rotatedFromId, s.id]));
       return {
+        acceptsDataGroups: true,
+        acceptsRotation: true,
         limits: { perMinute: apiRateLimitPerMinute(), retentionDays: API_LOG_RETENTION_DAYS, prefix: DATA_API_KEY_PREFIX },
         archivable,
         keys: keys.map((k) => ({
@@ -113,6 +117,9 @@ export class ApiAccessService {
           note: k.note,
           prefix: k.prefix,
           scope: k.scope,
+          dataGroups: k.dataGroups.length ? k.dataGroups : null,
+          rotatedFromId: k.rotatedFromId,
+          rotatedToId: successorOf.get(k.id) ?? null,
           branches: k.branchIds.map((id) => ({ id, name: names.get(id) ?? '' })),
           allBranches: k.branchIds.length === 0,
           expiresAt: k.expiresAt,
@@ -146,6 +153,8 @@ export class ApiAccessService {
     if (dto.scope === 'POS_READ' && !branchIds.length) {
       throw new BadRequestException('POS okuma anahtarı için en az bir şube seçin.');
     }
+    if (dto.scope === 'POS_READ' && dto.dataGroups) throw new BadRequestException('POS okuma anahtarında veri grubu seçilmez.');
+    const dataGroups = dto.dataGroups ?? [];
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');
     return this.db.run(access, async (tx) => {
@@ -154,17 +163,19 @@ export class ApiAccessService {
         if (found.length !== branchIds.length) throw new BadRequestException('Seçilen şubelerden biri bulunamadı ya da kapatılmış.');
       }
       const user = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
-      const isPos = dto.scope === 'POS_READ';
-      const key = newDataApiKey(isPos);
+      const head = keyPrefixFor(dto.scope, dataGroups.length > 0);
+      const key = newDataApiKey(head);
+      const prefix = key.slice(0, head.length + 6);
       const row = await tx.apiKey.create({
         data: {
           accountId: access.accountId,
           name: dto.name.trim(),
           note: dto.note?.trim() || null,
-          prefix: key.slice(0, (isPos ? POS_READ_PREFIX : DATA_API_KEY_PREFIX).length + 6),
+          prefix,
           keyHash: hashApiKey(key),
           scope: dto.scope,
           branchIds,
+          dataGroups,
           expiresAt,
           dailyLimit: dto.dailyLimit ?? null,
           createdById: access.userId,
@@ -175,7 +186,7 @@ export class ApiAccessService {
         action: 'api.key_created',
         entityType: 'API_KEY',
         entityId: row.id,
-        meta: { name: row.name, prefix: row.prefix, scope: row.scope, branchCount: branchIds.length, expiresAt: expiresAt?.toISOString() ?? null, dailyLimit: row.dailyLimit },
+        meta: { name: row.name, prefix: row.prefix, scope: row.scope, branchCount: branchIds.length, dataGroups, expiresAt: expiresAt?.toISOString() ?? null, dailyLimit: row.dailyLimit },
       });
       return { id: row.id, name: row.name, prefix: row.prefix, scope: row.scope, expiresAt: row.expiresAt, createdAt: row.createdAt, key };
     });
@@ -217,6 +228,39 @@ export class ApiAccessService {
       await tx.apiKey.update({ where: { id }, data: { revokedAt: new Date(), revokedById: access.userId } });
       await audit(tx, access, { action: 'api.key_revoked', entityType: 'API_KEY', entityId: id, meta: { name: k.name, prefix: k.prefix } });
       return { ok: true };
+    });
+  }
+
+  /**
+   * Yenileme: aynı ayarlarla yeni anahtar açılır, eskisi seçilen anda kendiliğinden kapanır.
+   * O ana kadar ikisi de çalışır; istek kaydı her isteği geldiği anahtarın altında gösterir.
+   */
+  rotate(access: Access, id: string, dto: RotateApiKeyDto, now = new Date()) {
+    const closeAt = dto.closeOldAt ? new Date(dto.closeOldAt) : new Date(now.getTime() + DAY_MS);
+    if (closeAt.getTime() > now.getTime() + 30 * DAY_MS) throw new BadRequestException('Eski anahtar en çok 30 gün daha açık kalabilir.');
+    return this.db.run(access, async (tx) => {
+      // Aynı anda iki yenileme isteği: ikincisi ilkinin sonucunu görür.
+      await tx.$queryRaw`SELECT id FROM api_keys WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`;
+      const k = await this.load(tx, id);
+      if (apiKeyStatus(k, now) !== 'ACTIVE') throw new ConflictException({ statusCode: 409, code: 'KEY_NOT_ACTIVE', message: 'Yalnız çalışan anahtar yenilenir.' });
+      if (await tx.apiKey.count({ where: { rotatedFromId: id } })) throw new ConflictException({ statusCode: 409, code: 'KEY_ALREADY_ROTATED', message: 'Bu anahtar zaten yenilenmiş.' });
+      const expiresAt = dto.expiresAt === undefined ? k.expiresAt : dto.expiresAt ? new Date(dto.expiresAt) : null;
+      if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');
+      const user = await tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } });
+      const head = keyPrefixFor(k.scope, k.dataGroups.length > 0);
+      const key = newDataApiKey(head);
+      const prefix = key.slice(0, head.length + 6);
+      const row = await tx.apiKey.create({
+        data: {
+          accountId: access.accountId, name: k.name, note: k.note, prefix, keyHash: hashApiKey(key), scope: k.scope, branchIds: k.branchIds, dataGroups: k.dataGroups,
+          expiresAt, dailyLimit: k.dailyLimit, rotatedFromId: id, createdById: access.userId, createdByName: user?.fullName ?? null,
+        },
+      });
+      // Geçiş süresi eski anahtarın kendi süresini uzatmaz; geçmiş bir an verilirse hemen kapanır.
+      const closes = new Date(Math.min(Math.max(closeAt.getTime(), now.getTime()), k.expiresAt?.getTime() ?? Infinity));
+      await tx.apiKey.update({ where: { id }, data: { expiresAt: closes } });
+      await audit(tx, access, { action: 'api.key_rotated', entityType: 'API_KEY', entityId: row.id, meta: { name: k.name, prefix, oldPrefix: k.prefix, oldClosesAt: closes.toISOString() } });
+      return { id: row.id, name: row.name, prefix, scope: row.scope, expiresAt: row.expiresAt, createdAt: row.createdAt, key, old: { id, prefix: k.prefix, closesAt: closes } };
     });
   }
 

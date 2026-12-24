@@ -62,6 +62,8 @@ export interface EventInfo {
   clientAt?: Date | null;
   /** Kampanyaların hesaplanacağı an (kesintide yapılan komutta kendi anı); boşsa şimdi. Olaya yazılmaz. */
   at?: Date | null;
+  /** Yeni siparişte seçilen müşteri kartı (kampanya türü için); olaya yazılmaz. */
+  customerId?: string;
 }
 
 /** `apply`ın işlemlere açtığı yardımcılar. */

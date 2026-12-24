@@ -2,7 +2,7 @@
  * Veri API'si anahtarı (52. aşama): `/v1/...` uçları oturumla değil hesap
  * düzeyindeki anahtarla çağrılır.
  *
- *   Authorization: Bearer ika_... veya ikpos_...
+ *   Authorization: Bearer ika_..., ikr_... veya ikpos_...
  *
  * Anahtar veritabanında yalnızca SHA-256 özetiyle durur; özet, hesap
  * bağlamı olmadan çalışan dar bir SECURITY DEFINER fonksiyonuyla çözülür,
@@ -23,6 +23,7 @@ import {
   Injectable,
   Logger,
   NestInterceptor,
+  SetMetadata,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -37,16 +38,29 @@ import { isModuleEnabled } from '../modules/module-state';
 import { loggedPath } from '../observability/adres-maskesi';
 import { describeError } from '../pos-hub/source-events';
 import { hashApiKey } from '../sales/sources.service';
+import type { ApiDataGroup } from './api-access.dto';
 
 export const DATA_API_KEY_PREFIX = 'ika_';
 // Eski sunucular tanımadıkları kapsamı READ sayıyordu. Ayrı ön ek sayesinde
 // kademeli dağıtımda veya sürüm geri alındığında bu anahtarları reddederler.
 export const POS_READ_PREFIX = 'ikpos_';
+// Veri grubu ayrı verilen anahtarlar: aynı nedenle, grubu tanımayan eski sunucu bunları reddeder.
+export const GROUPED_KEY_PREFIX = 'ikr_';
+const KEY_PREFIXES = [DATA_API_KEY_PREFIX, POS_READ_PREFIX, GROUPED_KEY_PREFIX];
 export const POS_READ_ROUTE = Symbol('POS_READ_ROUTE');
 export const API_RATE_LIMITER = Symbol('API_RATE_LIMITER');
 
-export function newDataApiKey(posRead = false): string {
-  return (posRead ? POS_READ_PREFIX : DATA_API_KEY_PREFIX) + randomBytes(32).toString('base64url');
+const DATA_GROUP = Symbol('API_DATA_GROUP');
+/**
+ * Ucun verdiği veri grubu; `ANY` her anahtara açıktır. İşaretsiz uç, grubu ayrı verilen
+ * anahtara kapalıdır: yeni uç eklenince bu anahtarların kapsamı kendiliğinden genişlemez.
+ */
+export const ApiData = (group: ApiDataGroup | 'ANY') => SetMetadata(DATA_GROUP, group);
+
+export const keyPrefixFor = (scope: string, grouped: boolean) => (scope === 'POS_READ' ? POS_READ_PREFIX : grouped ? GROUPED_KEY_PREFIX : DATA_API_KEY_PREFIX);
+
+export function newDataApiKey(prefix = DATA_API_KEY_PREFIX): string {
+  return prefix + randomBytes(32).toString('base64url');
 }
 
 /** Dakikada en çok istek (anahtar başına). `API_RATE_LIMIT_PER_MIN=0` sınırı kapatır. */
@@ -69,6 +83,8 @@ export interface ApiKeyContext {
   scope: 'READ' | 'READ_WRITE' | 'POS_READ';
   /** Boş: bütün şubeler. */
   branchIds: string[];
+  /** Boş: bütün veri grupları. */
+  dataGroups: string[];
   /** Hesap salt okunur (deneme ya da abonelik bitmiş): okuma serbest, yazma kapalı. */
   readOnly: boolean;
 }
@@ -162,7 +178,7 @@ export class ApiKeyGuard implements CanActivate {
     const res = http.getResponse<Response>();
     const started = Date.now();
     const raw = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? null;
-    if (!raw || (!raw.startsWith(DATA_API_KEY_PREFIX) && !raw.startsWith(POS_READ_PREFIX)) || raw.length > 200) {
+    if (!raw || !KEY_PREFIXES.some((p) => raw.startsWith(p)) || raw.length > 200) {
       throw new UnauthorizedException({ statusCode: 401, code: 'KEY_INVALID', message: 'Geçersiz API anahtarı. Authorization: Bearer başlığı gerekli.' });
     }
     const rows = await this.db.run({}, (tx) =>
@@ -190,7 +206,7 @@ export class ApiKeyGuard implements CanActivate {
     const state = await this.db.run({ accountId: row.account_id }, async (tx) => {
       const account = await tx.account.findUnique({ where: { id: row.account_id } });
       if (!account) return null;
-      const key = await tx.apiKey.findUnique({ where: { id: row.key_id }, select: { dailyLimit: true } });
+      const key = await tx.apiKey.findUnique({ where: { id: row.key_id }, select: { dailyLimit: true, dataGroups: true } });
       let usedToday = 0;
       if (key?.dailyLimit) {
         const u = await tx.apiUsageDaily.findUnique({ where: { keyId_day: { keyId: row.key_id, day: new Date(`${usageDay()}T00:00:00Z`) } } });
@@ -200,6 +216,7 @@ export class ApiKeyGuard implements CanActivate {
         status: effectiveAccountState(account).status,
         module: await isModuleEnabled(tx, 'API_ACCESS'),
         dailyLimit: key?.dailyLimit ?? null,
+        dataGroups: key?.dataGroups ?? [],
         usedToday,
       };
     });
@@ -230,6 +247,10 @@ export class ApiKeyGuard implements CanActivate {
       throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
     }
     if (posRoute && !row.branch_ids?.length) throw fail(403, 'BRANCH_SCOPE', 'Şube yetkisi gerekli.');
+    if (state.dataGroups.length) {
+      const group = Reflect.getMetadata(DATA_GROUP, ctx.getHandler()) as string | undefined;
+      if (group !== 'ANY' && !(group && state.dataGroups.includes(group))) throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
+    }
     const isWrite = req.method !== 'GET' && req.method !== 'HEAD';
     if (isWrite && row.scope !== 'READ_WRITE') throw fail(403, 'SCOPE', 'Bu anahtar yalnızca okuma yetkili; yazma için "okuma ve yazma" anahtarı gerekli.');
     const readOnly = state.status !== 'TRIAL' && state.status !== 'ACTIVE';
@@ -241,6 +262,7 @@ export class ApiKeyGuard implements CanActivate {
       prefix: row.prefix,
       scope: posRoute ? 'POS_READ' : row.scope === 'READ_WRITE' ? 'READ_WRITE' : 'READ',
       branchIds: row.branch_ids ?? [],
+      dataGroups: state.dataGroups,
       readOnly,
     };
     return true;

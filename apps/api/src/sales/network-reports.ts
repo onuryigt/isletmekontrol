@@ -21,10 +21,11 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import type { BusinessModel } from '../accounts/business-model';
 import type { Tx } from '../db/prisma.service';
+import { tmsg } from '../i18n/msg';
 import { dayStartIn } from '../reports/period';
 import { workingHoursOf } from '../workforce/working-hours';
 import type { DepthQueryDto, NetworkReport } from './dto';
-import type { DayRange, SalesScope } from './sales-reports.service';
+import type { DayRange, SalesScope, ScopeBranch } from './sales-reports.service';
 import type { SalesThresholds } from './sales-report-settings';
 import { trMatch } from '../db/tr-search';
 import { TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
@@ -62,6 +63,8 @@ export interface NetworkCtx {
   tx: Tx;
   access: Access;
   scope: SalesScope;
+  /** Bölge, format ya da çıkarma süzgecinin kapsamdan düşürdüğü şubeler. */
+  dropped?: ScopeBranch[];
   q: DepthQueryDto;
   model: BusinessModel;
   /** Rapor aralığı (en fazla `maxDays` gün). Para birimini de denetler; `money: false` denetlemez. */
@@ -483,12 +486,30 @@ export function suppress(counts: { label: string; count: number }[], min = MIN_G
   return counts.map((g) => ({ label: g.label, count: hidden.has(g.label) ? null : g.count }));
 }
 
+/** Çıkarılan şube küçükse, süzgeçli ve süzgeçsiz dağılımın farkı o birkaç kişiyi gösterirdi. */
+async function assertDroppedLarge(ctx: NetworkCtx, kept: string[]) {
+  const asked = new Set((ctx.q.excludeBranches ?? '').toLowerCase().split(','));
+  const ids = (ctx.dropped ?? []).filter((b) => asked.has(b.id) && ctx.access.coversBranch('PERSONNEL_VIEW', { id: b.id, businessId: b.businessId })).map((b) => b.id);
+  if (!ids.length) return;
+  const people = await ctx.tx.membership.findMany({
+    where: { status: 'ACTIVE', leftOn: null, units: { some: { branchId: { in: ids } }, none: { branchId: { in: kept } } } },
+    select: { units: { where: { branchId: { in: ids } }, select: { branchId: true } } },
+    take: 20_000,
+  });
+  const counts = new Map<string, number>();
+  for (const p of people) for (const id of new Set(p.units.map((u) => u.branchId!))) counts.set(id, (counts.get(id) ?? 0) + 1);
+  if ([...counts.values()].some((n) => n < MIN_GROUP))
+    throw new BadRequestException(tmsg('Rapordan çıkarılan bir şubede {n} kişiden az personel var; gizlilik için bu seçimle dağılım gösterilmez.', { n: MIN_GROUP }));
+}
+
 async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
   const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('PERSONNEL_VIEW', { id: b.id, businessId: b.businessId }));
   if (!branches.length) throw new ForbiddenException('Personel bilgilerini görme yetkiniz yok.');
   const branchIds = branches.map((b) => b.id);
   const businessIds = [...new Set(branches.map((b) => b.businessId))];
-  const wholeBusiness = !ctx.q.branchId;
+  // Şube seçilince ya da süzülünce yalnız o şubelere bağlı kişiler sayılır, işletme genelindekiler değil.
+  const wholeBusiness = !ctx.q.branchId && !ctx.dropped?.length;
+  await assertDroppedLarge(ctx, branchIds);
   const members = await ctx.tx.membership.findMany({
     where: {
       status: 'ACTIVE',
