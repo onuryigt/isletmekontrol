@@ -10298,6 +10298,7 @@ model PosExternalOrder {
   delivery   PosDelivery @relation(fields: [accountId, branchId, deliveryId], references: [accountId, branchId, id], onDelete: Cascade)
 
   @@unique([branchId, platform, externalId])
+  @@index([accountId, deliveryId])
   @@index([accountId, branchId])
   @@map("pos_external_orders")
 }

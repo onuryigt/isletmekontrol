@@ -29,7 +29,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import type { XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
-import { deliveryPlatform, discountKey, isPackage, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
+import { deliveryPlatform, discountKey, isPackage, kitchenLabel, platformIs, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
 import { campaignRows, MAX_CAMPAIGNS } from './campaign-report';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport, REPORT_FORMATS, type ReportFormat } from './dto';
@@ -408,7 +408,7 @@ export class SalesDepthService {
     const p: Sql[] = [];
     if (q.segment === 'pos') p.push(sql`s.order_type IS DISTINCT FROM 'DELIVERY' AND NOT ${isPackage}`);
     if (q.segment === 'delivery') p.push(sql`(s.order_type='DELIVERY' OR ${isPackage})`);
-    if (q.platform) p.push(sql`(CASE WHEN ${isPackage} THEN ${deliveryPlatform} ELSE s.channel END) = ${q.platform}`);
+    if (q.platform) p.push(platformIs(q.platform));
     if (q.excludeStaff === 'yes') p.push(sql`NOT EXISTS (SELECT 1 FROM pos_tickets t
       JOIN pos_ticket_payments p ON p.account_id=t.account_id AND p.ticket_id=t.id
       WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id AND p.kind='STAFF_POINTS' AND p.status='SUCCESS')`);
@@ -480,6 +480,8 @@ export class SalesDepthService {
 
   private async build(slug: DepthReport, ctx: Ctx): Promise<ReportResult> {
     ctx.slug = slug;
+    // Uzun raporun her sorgusunda bir saniyeye varan derleme, bir yıllık okumada bile geri kazanılmıyor.
+    if (LONG_REPORTS.has(slug)) await ctx.tx.$executeRaw`SET LOCAL jit = off`;
     switch (slug) {
       case 'items':
         return this.items(ctx);
