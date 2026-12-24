@@ -178,6 +178,19 @@ export class ConnectionQueryDto {
   @IsOptional() @IsIn(['true', 'false']) archived?: string;
 }
 
+export class ConnectionCallQueryDto {
+  /** Hesaptaki bütün bağlantıların çağrıları (yalnızca yapay zekâ yöneticisi). */
+  @IsOptional() @IsIn(['true', 'false']) all?: string;
+  @IsOptional() @IsUUID() connectionId?: string;
+  /** Çağrının günü (İstanbul), iki uç dahil. Boşsa son 30 gün; en çok 366 gün. */
+  @IsOptional() @Matches(DAY, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(['ok', 'error']) result?: 'ok' | 'error';
+  @IsOptional() @IsString() @MaxLength(80) @Storable() tool?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+}
+
 export class ShiftExplainDto {
   @IsUUID() branchId!: string;
   @Matches(DAY, DAY_MSG) weekStart!: string;

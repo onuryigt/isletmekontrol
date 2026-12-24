@@ -441,4 +441,72 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect((await api(other, W).get(`/ai/write-actions?all=true&decidedById=${other.membershipId}`).expect(200)).body.total).toBe(2);
     });
   });
+
+  // -------------------------------------------------------------------------
+  describe('çağrı kaydı', () => {
+    let K: SignedUp;
+    let person: Person;
+    let one: { id: string };
+    let two: { id: string };
+    let hers: { id: string };
+    const seed = (id: string, at: string, n: number, ok = true, tool: string | null = 'revenue_today') =>
+      db.query(
+        `INSERT INTO ai_connection_calls (id, account_id, connection_id, method, tool, ok, error, duration_ms, created_at)
+         SELECT gen_random_uuid(), $1, $2, 'tools/call', $3, $4, CASE WHEN $4 THEN NULL ELSE 'Araç hata döndürdü' END, 10, $5::timestamptz AT TIME ZONE 'UTC' FROM generate_series(1, $6)`,
+        [K.accountId, id, tool, ok, at, n],
+      );
+    const calls = async (q: string, p: { token: string } = K) => {
+      const b = (await api(p, K).get(`/ai/connections/calls?${q}`).expect(200)).body;
+      expect(b.days.reduce((s: number, d: any) => s + d.calls, 0)).toBe(b.total);
+      expect(b.days.reduce((s: number, d: any) => s + d.errors, 0)).toBe(b.errors);
+      return b;
+    };
+    const MART = 'from=2027-03-01&to=2027-03-31';
+
+    beforeAll(async () => {
+      K = await signup(app, 'Çağrılı Kafe');
+      await api(K, K).put('/modules/AI').send({ enabled: true }).expect(200);
+      person = await member('Çağıran', perms(['AI_USE', 'AI_CONNECT']), K);
+      one = await connect(K, { name: 'Birinci' }, K);
+      two = await connect(K, { name: 'İkinci' }, K);
+      hers = await connect(person, { name: 'Onunki' }, K);
+      await seed(one.id, '2027-03-09T20:59:59Z', 3);
+      await seed(one.id, '2027-03-09T21:00:00Z', 130);
+      await seed(two.id, '2027-03-10T09:00:00Z', 2, false, 'critical_stock');
+      await seed(hers.id, '2027-03-10T09:00:00Z', 7);
+    });
+
+    it('tarih, bağlantı ve hata ile süzülür, sayfalanır; günlük sayılar listeyle tutar', async () => {
+      const all = await calls(`${MART}&pageSize=50`);
+      expect(all).toMatchObject({ total: 135, errors: 2, page: 1, pageSize: 50, from: '2027-03-01', to: '2027-03-31' });
+      expect(all.days.filter((d: any) => d.calls)).toEqual([{ day: '2027-03-09', calls: 3, errors: 0 }, { day: '2027-03-10', calls: 132, errors: 2 }]);
+      expect(all.days).toHaveLength(31);
+      const seen = new Set<string>();
+      for (const page of [1, 2, 3]) for (const i of (await calls(`${MART}&pageSize=50&page=${page}`)).items) seen.add(i.id);
+      expect(seen.size).toBe(135);
+      expect((await calls(`${MART}&connectionId=${two.id}`)).items.map((i: any) => i.connectionName)).toEqual(['İkinci', 'İkinci']);
+      expect((await calls(`${MART}&result=error`)).items.every((i: any) => !i.ok && i.tool === 'critical_stock' && i.error)).toBe(true);
+      expect((await calls(`${MART}&result=ok`)).total).toBe(133);
+      expect((await calls(`${MART}&tool=critical_stock`)).total).toBe(2);
+      expect((await calls('from=2027-03-09&to=2027-03-09')).total).toBe(3);
+      for (const q of ['from=2027-03-12&to=2027-03-10', 'from=2020-01-01&to=2027-01-01', 'from=2027-02-31', 'result=belki', 'connectionId=x', 'pageSize=500']) await api(K, K).get(`/ai/connections/calls?${q}`).expect(400);
+    });
+
+    it('kişi yalnız kendi bağlantısını, yönetici all=true ile hepsini görür; başka hesap göremez', async () => {
+      expect((await calls(MART, person)).total).toBe(7);
+      await api(person, K).get(`/ai/connections/calls?${MART}&connectionId=${one.id}`).expect(404);
+      await api(person, K).get(`/ai/connections/calls?${MART}&all=true`).expect(403);
+      expect((await calls(`${MART}&all=true`)).total).toBe(142);
+      expect((await calls(`${MART}&all=true&connectionId=${hers.id}`)).items[0]).toMatchObject({ connectionName: 'Onunki', personName: 'Çağıran' });
+      await api(B, B).get(`/ai/connections/calls?${MART}&all=true&connectionId=${one.id}`).expect(404);
+      expect((await api(B, B).get(`/ai/connections/calls?${MART}&all=true`).expect(200)).body.total).toBe(0);
+    });
+
+    it('gerçek çağrı bugünün kaydına düşer', async () => {
+      const c = await connect(K, { name: 'Canlı' }, K);
+      await rpc(c.key, 'tools/list').expect(200);
+      await rpc(c.key, 'olmayan').expect(200);
+      expect(await calls(`connectionId=${c.id}`)).toMatchObject({ total: 2, errors: 1, to: istDay(0) });
+    });
+  });
 });

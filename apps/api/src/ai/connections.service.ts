@@ -20,8 +20,9 @@ import { audit } from '../audit/audit';
 import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
-import { ConnectionQueryDto, CreateConnectionDto } from './ai.dto';
+import { ConnectionCallQueryDto, ConnectionQueryDto, CreateConnectionDto } from './ai.dto';
 import { allowsAllCategories, chosenCategories, readableCategories } from './connection-scope';
+import { reportPeriod } from '../reports/period';
 import { grantedWriteTools, newWriteGrant } from './write-tools';
 import { tmsg } from '../i18n/msg';
 
@@ -57,6 +58,22 @@ export const CONNECTION_STATUS_LABEL: Record<ConnectionStatus, string> = {
 };
 
 type ConnectionRow = Prisma.AiConnectionGetPayload<object>;
+
+const TIME_ZONE = 'Europe/Istanbul';
+
+interface CallRow {
+  id: string;
+  connection_id: string;
+  connection_name: string;
+  membership_id: string;
+  method: string;
+  tool: string | null;
+  ok: boolean;
+  error: string | null;
+  duration_ms: number;
+  /** Saat dilimsiz UTC. */
+  created_at: string;
+}
 
 const statusOf = (c: Pick<ConnectionRow, 'revokedAt' | 'expiresAt'>, now: Date): ConnectionStatus =>
   c.revokedAt ? 'REVOKED' : c.expiresAt <= now ? 'EXPIRED' : 'ACTIVE';
@@ -206,6 +223,71 @@ export class AiConnectionsService {
     if (!c) throw new NotFoundException('Bağlantı bulunamadı.');
     if (c.membershipId !== access.membershipId && !access.has('AI_MANAGE')) throw new NotFoundException('Bağlantı bulunamadı.');
     return c;
+  }
+
+  /**
+   * Çağrı kaydı: tarih, bağlantı, araç ve sonuçla süzülür, sayfalanır. Günlük
+   * sayılar listeyle aynı koşuldan, aynı anlık görüntüden gelir; toplam onların
+   * toplamıdır.
+   */
+  async calls(access: Access, q: ConnectionCallQueryDto) {
+    const all = q.all === 'true';
+    if (all && !access.has('AI_MANAGE')) throw new ForbiddenException('Hesaptaki bütün bağlantıları görmek için yapay zekâ yönetimi yetkisi gerekir.');
+    const period = reportPeriod(q.from, q.to, TIME_ZONE, this.now());
+    const page = q.page ?? 1;
+    const pageSize = q.pageSize ?? 50;
+    return this.db.run(access, async (tx) => {
+      if (q.connectionId && !(await tx.aiConnection.count({ where: { id: q.connectionId, ...(all ? {} : { membershipId: access.membershipId }) } }))) {
+        throw new NotFoundException('Bağlantı bulunamadı.');
+      }
+      const where = Prisma.sql`k.account_id = ${access.accountId}::uuid
+        AND k.created_at >= ${period.start.toISOString()}::timestamp AND k.created_at < ${period.end.toISOString()}::timestamp
+        ${all ? Prisma.empty : Prisma.sql`AND c.membership_id = ${access.membershipId}::uuid`}
+        ${q.connectionId ? Prisma.sql`AND k.connection_id = ${q.connectionId}::uuid` : Prisma.empty}
+        ${q.result ? Prisma.sql`AND k.ok = ${q.result === 'ok'}` : Prisma.empty}
+        ${q.tool ? Prisma.sql`AND k.tool = ${q.tool}` : Prisma.empty}`;
+      // Tek cümle: arada düşen çağrı listeyle günlük sayıyı ayırmaz.
+      const [r] = await tx.$queryRaw<{ days: { day: string; calls: number; errors: number }[] | null; items: CallRow[] | null }[]>`
+        SELECT
+          (SELECT json_agg(d ORDER BY d.day) FROM (
+            SELECT to_char((k.created_at AT TIME ZONE 'UTC') AT TIME ZONE ${TIME_ZONE}, 'YYYY-MM-DD') AS day, count(*)::int AS calls, (count(*) FILTER (WHERE NOT k.ok))::int AS errors
+              FROM ai_connection_calls k JOIN ai_connections c ON c.id = k.connection_id
+             WHERE ${where} GROUP BY 1) d) AS days,
+          (SELECT json_agg(i ORDER BY i.created_at DESC, i.id DESC) FROM (
+            SELECT k.id, k.connection_id, c.name AS connection_name, c.membership_id, k.method, k.tool, k.ok, k.error, k.duration_ms, k.created_at
+              FROM ai_connection_calls k JOIN ai_connections c ON c.id = k.connection_id
+             WHERE ${where}
+             ORDER BY k.created_at DESC, k.id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}) i) AS items`;
+      const items = r.items ?? [];
+      const found = new Map((r.days ?? []).map((d) => [d.day, d]));
+      const days: { day: string; calls: number; errors: number }[] = [];
+      for (let t = period.firstDay.getTime(); t <= period.lastDay.getTime(); t += DAY) {
+        const day = new Date(t).toISOString().slice(0, 10);
+        days.push(found.get(day) ?? { day, calls: 0, errors: 0 });
+      }
+      const names = await this.names(tx, items.map((i) => i.membership_id));
+      return {
+        from: period.fromDay,
+        to: period.toDay,
+        page,
+        pageSize,
+        total: days.reduce((a, d) => a + d.calls, 0),
+        errors: days.reduce((a, d) => a + d.errors, 0),
+        days,
+        items: items.map((i) => ({
+          id: i.id,
+          connectionId: i.connection_id,
+          connectionName: i.connection_name,
+          personName: names.get(i.membership_id) ?? 'Ayrılan kişi',
+          method: i.method,
+          tool: i.tool,
+          ok: i.ok,
+          error: i.error,
+          durationMs: i.duration_ms,
+          createdAt: new Date(`${i.created_at}Z`),
+        })),
+      };
+    });
   }
 
   /** Listede görünen ad; eski ve yeni ad işlem geçmişinde kalır. */

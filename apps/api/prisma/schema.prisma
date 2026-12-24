@@ -6893,7 +6893,7 @@ model AiConnectionCall {
   durationMs   Int      @map("duration_ms")
   createdAt    DateTime @default(now()) @map("created_at")
 
-  @@index([accountId])
+  @@index([accountId, createdAt])
   @@index([connectionId, createdAt])
   @@map("ai_connection_calls")
 }

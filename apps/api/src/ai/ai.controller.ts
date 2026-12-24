@@ -5,7 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
@@ -193,6 +193,12 @@ export class AiController {
   @RequirePermission('AI_USE')
   listConnections(@CurrentAccess() access: Access, @Query() q: ConnectionQueryDto) {
     return this.connections.list(access, q);
+  }
+
+  @Get('connections/calls')
+  @RequirePermission('AI_USE')
+  connectionCalls(@CurrentAccess() access: Access, @Query() q: ConnectionCallQueryDto) {
+    return this.connections.calls(access, q);
   }
 
   @Post('connections')
