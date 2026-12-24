@@ -275,6 +275,7 @@ export const AUDIT_ACTIONS = {
   'stock.recipe_archived': 'Reçete arşivlendi ya da geri alındı',
   'stock.recipe_ignored': 'Kasa ürünü stoktan düşmeden yok sayıldı ya da geri alındı',
   'stock.cost_recorded': 'Stok ürününe elle maliyet kaydı girildi',
+  'stock.cost_cancelled': 'Elle girilen maliyet kaydı iptal edildi',
   'stock.costs_recalculated': 'Ürün maliyetleri yeniden hesaplandı',
   'stock.sale_settings_saved': 'Satıştan stok düşümü ayarları değişti',
   'stock.sale_backfill': 'Satışlar stoktan geriye dönük düşüldü',

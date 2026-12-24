@@ -20,13 +20,13 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { productKeyOf } from '../sales/normalized';
 import { convertQuantity, Dec, dec, UnitMismatchError } from './stock';
-import { grossQuantity, MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape, unitCostOf } from './stock-calc';
+import { grossQuantity, MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape, suggestPrice, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, unitsFor } from './stock-common';
 import { COST_READERS, StockCostsService } from './stock-costs.service';
 import { lockRows } from './stock-locks';
 import { lockUnits } from './stock-unit-change';
 import { ExportFile, exportFile } from './stock-products.service';
-import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, lastSalePrices, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
+import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, lastSalePrices, saleTaxRates, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, PreviewRecipeDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
 import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -231,7 +231,8 @@ export class StockRecipesService {
       }
       for (const r of recipes) if (!semiProducts.some((p) => p.id === r.stockProductId)) rows.push(recipeView(r));
     }
-    for (const r of rows) r.margin = r.cost !== null ? profitOf(r.salePrice, r.cost).margin : null;
+    const rates = await saleTaxRates(tx, q.businessId, rows.filter((r) => r.productKey && r.cost !== null && r.salePrice !== null).map((r) => r.productKey!));
+    for (const r of rows) r.margin = r.cost !== null ? profitOf(r.salePrice, r.cost, rates.get(r.productKey ?? '') ?? null).margin : null;
     const text = foldTr(q.q ?? '');
     const status = q.status ?? 'all';
     // 49–50: "Reçeteyi düzelt" — yalnız bu malzemeyi kullanan reçeteler.
@@ -308,6 +309,7 @@ export class StockRecipesService {
     const sp = r.stockProductId ? data.products.get(r.stockProductId) : undefined;
     const prices = r.productKey && r.salePrice === null ? await lastSalePrices(tx, r.businessId, [r.productKey]) : new Map<string, number>();
     const salePrice = r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null);
+    const taxRateBp = r.productKey ? ((await saleTaxRates(tx, r.businessId, [r.productKey])).get(r.productKey) ?? null) : null;
     const lineView = (l: (typeof r.lines)[number]) => ({
       productId: l.productId,
       productName: l.product.name,
@@ -342,6 +344,7 @@ export class StockRecipesService {
       explodeOnSale: r.explodeOnSale,
       salePrice: r.salePrice,
       effectiveSalePrice: salePrice,
+      taxRateBp,
       ...extraCostsOf(r),
       ignored: r.ignored,
       note: r.note,
@@ -349,7 +352,7 @@ export class StockRecipesService {
       createdByName: r.createdByName,
       updatedByName: r.updatedByName,
       updatedAt: r.updatedAt,
-      cost: c ? { cost: c.cost, min: c.min, max: c.max, extraCost: c.extraCost, unitCost: c.perUnit, incomplete: c.incomplete, missing: c.missing, ...profitOf(salePrice, c.cost) } : null,
+      cost: c ? { cost: c.cost, min: c.min, max: c.max, extraCost: c.extraCost, unitCost: c.perUnit, incomplete: c.incomplete, missing: c.missing, ...profitOf(salePrice, c.cost, taxRateBp) } : null,
       lines: r.lines.filter((l) => !l.optionId).map(lineView),
       groups: r.groups.map((g) => ({
         id: g.id,
@@ -566,6 +569,7 @@ export class StockRecipesService {
       const c = recipeCost(shape, data.lookup);
       const given = dto.salePrice === undefined ? (stored?.salePrice ?? null) : dto.salePrice;
       const salePrice = recipe.kind !== 'MENU' ? null : (given ?? (recipe.productKey ? ((await lastSalePrices(tx, dto.businessId, [recipe.productKey])).get(recipe.productKey) ?? null) : null));
+      const taxRateBp = recipe.productKey ? ((await saleTaxRates(tx, dto.businessId, [recipe.productKey])).get(recipe.productKey) ?? null) : null;
       const units = await unitMap(tx);
       const perUnit = recipe.kind === 'SEMI' ? unitCostOf(shape.id, (id) => (id === shape.id ? { name: '', unitCost: null, recipe: shape } : data.lookup(id))) : null;
       return {
@@ -578,7 +582,10 @@ export class StockRecipesService {
         incomplete: c.incomplete,
         missing: c.missing,
         salePrice,
-        ...profitOf(salePrice, c.cost),
+        taxRateBp,
+        ...profitOf(salePrice, c.cost, taxRateBp),
+        /** Hedef marj verildiyse KDV dahil önerilen fiyat. */
+        ...(dto.targetMargin !== undefined && recipe.kind === 'MENU' ? suggestPrice(c, taxRateBp, dto.targetMargin, dto.roundTo) : {}),
         /** Ana malzemeler, gönderilen sırayla. */
         lines: content.main.map((l, i) => ({ productId: l.productId, grossQuantity: Number(l.baseQuantity), unit: units.get(data.products.get(l.productId)?.unitId ?? '')?.abbreviation ?? '', cost: c.lineCosts[i] })),
       };

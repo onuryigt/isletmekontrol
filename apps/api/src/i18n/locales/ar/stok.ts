@@ -779,6 +779,13 @@ const sozluk: Record<string, string> = {
   "{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.": "لا يمكن تحويل {ad} إلى هذه الوحدة: ستصبح الكمية في وصفة {recete} صفرًا. اختر وحدة أصغر.",
   "{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.": "{ad} موجود في أمر إنتاج مفتوح (رقم: {no}). أكمل الأمر أو ألغِه قبل تغيير وحدة المخزون.",
   "Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.": "تغيّرت وحدة مخزون المنتج للتو. حدّث الصفحة وحاول مرة أخرى.",
+  "Hedef marj %1 ile %95 arasında olmalı.": "يجب أن يكون هامش الربح المستهدف بين 1% و95%.",
+  "KDV hariç satış fiyatı (TL)": "سعر البيع بدون ضريبة القيمة المضافة (TL)",
+  "Hedef marj (%)": "هامش الربح المستهدف (%)",
+  "Önerilen fiyat (KDV dahil, TL)": "السعر المقترح (شامل ضريبة القيمة المضافة، TL)",
+  "Satıştan düşen": "المخصوم من المبيعات",
+  "Maliyet kaydı bulunamadı.": "لم يتم العثور على سجل التكلفة.",
+  "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "هذه التكلفة مأخوذة من مستند؛ ألغِ المستند.",
 };
 
 export default sozluk;

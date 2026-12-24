@@ -24,6 +24,7 @@ import { MAX_PRICE, MAX_QUANTITY } from './stock';
 import { MAX_GROUP_OPTIONS, MAX_RECIPE_GROUPS, MAX_RECIPE_LINES } from './stock-calc';
 import { RangeQueryDto, ScopeQueryDto } from './stock.dto';
 
+const TARGET_MSG = { message: 'Hedef marj %1 ile %95 arasında olmalı.' };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
 const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
@@ -94,6 +95,9 @@ export class UpdateRecipeDto extends RecipeBodyDto {}
 /** Kaydetmeden deneme. `recipeId` verilirse istekte olmayan fiyat, fire ve ek kalemler o reçeteden gelir. */
 export class PreviewRecipeDto extends CreateRecipeDto {
   @IsOptional() @IsUUID() recipeId?: string;
+  /** Verilirse yanıta KDV dahil önerilen fiyat eklenir (`PriceTargetDto` ile aynı sınırlar). */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 1 }) @Min(1, TARGET_MSG) @Max(95, TARGET_MSG) targetMargin?: number;
+  @IsOptional() @IsInt() @IsIn([1, 10, 25, 50, 100, 250, 500, 1000]) roundTo?: number;
 }
 
 export class RecipeQueryDto {
@@ -121,7 +125,14 @@ export class SaleProductQueryDto {
 
 // --- Maliyet ---
 
-export class CostQueryDto {
+/** Hedef brüt marjdan (KDV hariç fiyat üzerinden, %) fiyat önerisi. */
+export class PriceTargetDto {
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 1 }) @Min(1, TARGET_MSG) @Max(95, TARGET_MSG) targetMargin?: number;
+  /** Önerilen fiyat bu kadar kuruşun katına yukarı yuvarlanır. */
+  @IsOptional() @Type(() => Number) @IsInt() @IsIn([1, 10, 25, 50, 100, 250, 500, 1000]) roundTo?: number;
+}
+
+export class CostQueryDto extends PriceTargetDto {
   @IsUUID() businessId!: string;
   /** Verilirse her ürüne bu şubenin kendi alış fiyatlarıyla maliyeti eklenir. */
   @IsOptional() @IsUUID() branchId?: string;
@@ -312,9 +323,9 @@ export class UsageQueryDto extends ConsumptionQueryDto {
   @IsOptional() @IsIn(['day', 'week', 'month', 'year']) period?: 'day' | 'week' | 'month' | 'year';
 }
 
-export class ProductInsightQueryDto extends ScopeQueryDto {}
 export class UsageExportQueryDto extends UsageQueryDto {
   /** Dönem sütunlarında ne yazar: gerçek tüketim (varsayılan), satıştan düşen, zayi ya da sayım farkı. */
   @IsOptional() @IsIn(['actual', 'recipe', 'waste', 'count']) measure?: 'actual' | 'recipe' | 'waste' | 'count';
 }
 
+export class ProductInsightQueryDto extends ScopeQueryDto {}
