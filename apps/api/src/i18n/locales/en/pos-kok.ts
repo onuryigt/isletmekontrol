@@ -95,7 +95,6 @@ const sozluk: Record<string, string> = {
   "Adisyon veya masa bulunamadı.": "Ticket or table not found.",
   "Adisyon zaten açık.": "The ticket is already open.",
   "Adisyon zaten bu masada.": "The ticket is already at this table.",
-  "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "This bill has a test payment. Remove it before recording the actual payment.",
   "Adisyonda indirim yok.": "The ticket has no discount.",
   "Adisyonda sadakat üyesi yok. Müşterinin telefonunu ya da kart kodunu girin.": "The ticket has no loyalty member. Enter the customer's phone number or card code.",
   "Adisyonda servis ücreti yok.": "No service charge on the ticket.",
@@ -175,7 +174,6 @@ const sozluk: Record<string, string> = {
   "Bir aksesuar ızgaranın dışına taşıyor.": "A fixture extends beyond the grid.",
   "Bir grubun gizlemesi iki kez verilmiş.": "A group's hiding was given twice.",
   "Bir grubun koşulu iki kez verilmiş.": "A group's condition was given twice.",
-  "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "You can submit up to {REPLAY_MAX_OPS} operations at once.",
   "Bir ürün listede iki kez geçiyor.": "A product appears twice in the list.",
   "Birden fazla pay eşleşti. Ürün adedini seçin.": "More than one share matched. Select the product quantity.",
   "Birim fiyat (TL)": "Unit price (TL)",
@@ -395,7 +393,6 @@ const sozluk: Record<string, string> = {
   "Eski ana kasanın kuyruğunda gönderilmemiş işlem var. Önce eşitlenmesini bekleyin.": "The old main register's queue has unsent transactions. Wait for it to sync first.",
   "Eski masada yeni bir adisyon açılmış; geri alınamaz.": "A new ticket has been opened on the old table; this cannot be undone.",
   "Etkin": "Active",
-  "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "The sync log can contain up to {SYNC_DETAIL_MAX} entries.",
   "Eşleme kodu 8 karakter olmalı.": "The pairing code must be 8 characters.",
   "Fark (TL)": "Difference (TL)",
   "Fiyat versiyonu açıkken fiyatlar taslağa yazılır; yayın zamanını fiyat versiyonları sayfasında seçin.": "While a price version is open, prices are written to the draft; choose the publish time on the price versions page.",
@@ -1011,6 +1008,11 @@ const sozluk: Record<string, string> = {
   "Gün bitti, {n} adisyon açık kaldı: {şube}": "Day ended with {n} open tickets: {şube}",
   "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Unpaid balance {kalan}. Tickets: {liste}.",
   "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Tickets: {liste}. Take payment and close them, or cancel them.",
+  "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "This bill has a test payment. Remove it before recording the actual payment.",
+  "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "You can submit up to {REPLAY_MAX_OPS} operations at once.",
+  "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "The sync log can contain up to {SYNC_DETAIL_MAX} entries.",
+  "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" is not given as a loyalty reward. Select a product that can be a reward.",
+  "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Points can only be used on the selected products; at most {tutar} on this bill.",
 };
 
 export default sozluk;

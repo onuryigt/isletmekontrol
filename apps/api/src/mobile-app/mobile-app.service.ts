@@ -22,6 +22,7 @@ import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
 import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
 import { newMemberCode } from '../loyalty/loyalty';
+import { loyaltyProducts } from '../loyalty/loyalty-scope';
 import { loadModuleState } from '../modules/module-state';
 import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender } from '../phone/sms';
@@ -349,7 +350,7 @@ export class MobileAppService {
         /** Hediye, hediye kodu ve ödeme istekleri `clientRequestId` alır. */
         acceptsRequestId: true,
         member: { id: member.id, name: member.name, code: member.code, balance: member.balance, earnedTotal: member.earnedTotal, redeemedTotal: member.redeemedTotal, visitCount: member.visitCount, lastVisitAt: member.lastVisitAt, frozen: !!member.frozenAt, hasPhone: !!member.phone },
-        program: { name: program.name, type: program.type, stampThreshold: program.stampThreshold, stampReward: program.stampReward, codeFormat: program.codeFormat, cardTitle: program.cardTitle },
+        program: { name: program.name, type: program.type, stampThreshold: program.stampThreshold, stampReward: program.stampReward, codeFormat: program.codeFormat, cardTitle: program.cardTitle, products: await loyaltyProducts(tx, member.businessId, program.type) },
         transactions: txs.map((t) => ({ id: t.id, kind: t.kind, points: t.points, amount: t.amount, note: t.note, reversed: !!t.reversedAt, branchName: t.branchId ? (branches.get(t.branchId) ?? null) : null, createdAt: t.createdAt })),
         orders: sales.map((s) => ({ id: s.id, soldAt: s.soldAt, total: s.total, status: s.status, receiptNo: s.receiptNo, branchName: branches.get(s.branchId) ?? null, items: s.items.map((i) => ({ name: i.name, quantity: Number(i.quantity), total: i.total })) })),
         gifts: gifts.map((g) => ({ id: g.id, direction: g.fromMemberId === member.id ? 'SENT' : 'RECEIVED', other: others.get(g.fromMemberId === member.id ? g.toMemberId : g.fromMemberId) ?? '–', points: g.points, note: g.note, createdAt: g.createdAt })),

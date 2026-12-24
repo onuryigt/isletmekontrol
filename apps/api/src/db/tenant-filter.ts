@@ -259,6 +259,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   IncomingEInvoiceLine: 'accountId',
   InvoiceLineMatch: 'accountId',
   LoyaltyProgram: 'accountId',
+  LoyaltyScope: 'accountId',
   LoyaltyMember: 'accountId',
   LoyaltyTransaction: 'accountId',
   LoyaltyRedeemCode: 'accountId',
@@ -369,6 +370,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-7: paket, platform, kurye ve masa istekleri.
   PosDeliverySettings: 'accountId',
   PosChannelPrice: 'accountId',
+  PosChannelCommission: 'accountId',
   PosCustomer: 'accountId',
   PosCustomerType: 'accountId',
   PosAddress: 'accountId',

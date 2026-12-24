@@ -95,7 +95,6 @@ const sozluk: Record<string, string> = {
   "Adisyon veya masa bulunamadı.": "لم يُعثر على الطلب أو الطاولة.",
   "Adisyon zaten açık.": "الطلب مفتوح بالفعل.",
   "Adisyon zaten bu masada.": "الطلب موجود بالفعل على هذه الطاولة.",
-  "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "تحتوي الفاتورة على دفعة تجريبية. احذفها قبل تسجيل الدفعة الفعلية.",
   "Adisyonda indirim yok.": "لا يوجد خصم على الطلب.",
   "Adisyonda sadakat üyesi yok. Müşterinin telefonunu ya da kart kodunu girin.": "لا يوجد عضو ولاء في الطلب. أدخلوا هاتف العميل أو رمز بطاقته.",
   "Adisyonda servis ücreti yok.": "لا توجد رسوم خدمة على الطلب.",
@@ -178,7 +177,6 @@ const sozluk: Record<string, string> = {
   "Bir aksesuar ızgaranın dışına taşıyor.": "أحد الملحقات يتجاوز حدود الشبكة.",
   "Bir grubun gizlemesi iki kez verilmiş.": "أُعطي إخفاء مجموعة مرتين.",
   "Bir grubun koşulu iki kez verilmiş.": "أُعطي شرط مجموعة مرتين.",
-  "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "يمكن إرسال {REPLAY_MAX_OPS} عملية كحد أقصى في المرة الواحدة.",
   "Bir ürün listede iki kez geçiyor.": "يتكرر منتج مرتين في القائمة.",
   "Birden fazla pay eşleşti. Ürün adedini seçin.": "تطابقت أكثر من حصة. اختاروا كمية المنتج.",
   "Birim fiyat (TL)": "سعر الوحدة (TL)",
@@ -400,7 +398,6 @@ const sozluk: Record<string, string> = {
   "Eski ana kasanın kuyruğunda gönderilmemiş işlem var. Önce eşitlenmesini bekleyin.": "توجد في قائمة انتظار الصندوق الرئيسي القديم عمليات لم تُرسل. انتظروا مزامنتها أولًا.",
   "Eski masada yeni bir adisyon açılmış; geri alınamaz.": "فُتح طلب جديد على الطاولة القديمة؛ لا يمكن التراجع.",
   "Etkin": "نشط",
-  "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "يمكن أن يحتوي سجل المزامنة على {SYNC_DETAIL_MAX} إدخالًا كحد أقصى.",
   "Eşleme kodu 8 karakter olmalı.": "يجب أن يتكون رمز الاقتران من 8 أحرف.",
   "Fark (TL)": "الفرق (TL)",
   "Fiyat versiyonu açıkken fiyatlar taslağa yazılır; yayın zamanını fiyat versiyonları sayfasında seçin.": "عندما يكون إصدار الأسعار مفتوحًا تُكتب الأسعار في المسودة؛ اختاروا وقت النشر في صفحة إصدارات الأسعار.",
@@ -1043,6 +1040,11 @@ const sozluk: Record<string, string> = {
   "Gün bitti, {n} adisyon açık kaldı: {şube}": "انتهى اليوم وبقيت طلبات مفتوحة ({n}): {şube}",
   "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "المتبقي غير المدفوع {kalan}. الطلبات: {liste}.",
   "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "الطلبات: {liste}. قم بتحصيلها وإغلاقها أو إلغائها.",
+  "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "تحتوي الفاتورة على دفعة تجريبية. احذفها قبل تسجيل الدفعة الفعلية.",
+  "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "يمكن إرسال {REPLAY_MAX_OPS} عملية كحد أقصى في المرة الواحدة.",
+  "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "يمكن أن يحتوي سجل المزامنة على {SYNC_DETAIL_MAX} إدخالًا كحد أقصى.",
+  "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "لا يُمنح \"{name}\" كمكافأة ولاء. اختر منتجًا يمكن منحه كمكافأة.",
+  "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "تُستخدم النقاط على المنتجات المحددة فقط؛ بحد أقصى {tutar} في هذه الفاتورة.",
 };
 
 export default sozluk;

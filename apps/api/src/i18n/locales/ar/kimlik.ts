@@ -82,7 +82,6 @@ const sozluk: Record<string, string> = {
   "Bu daveti iptal etme yetkiniz yok.": "ليست لديكم صلاحية إلغاء هذه الدعوة.",
   "Bu daveti yeniden gönderme yetkiniz yok.": "ليست لديكم صلاحية إعادة إرسال هذه الدعوة.",
   "Bu değişikliği siz yapmadıysanız hemen parolanızı sıfırlayın ve hesap sahibinize ya da destek ekibine haber verin.": "إذا لم تُجروا هذا التغيير بأنفسكم، فأعيدوا تعيين كلمة المرور فورًا وأبلغوا مالك الحساب أو فريق الدعم.",
-  "Bu dil hesabınızda açık değil.": "هذه اللغة غير مفعّلة لحسابك.",
   "Bu dönemde ödenecek prim yok.": "لا توجد مكافآت مستحقة الدفع في هذه الفترة.",
   "Bu e-posta adresi bu arada başka bir kullanıcıya kaydedildi. Başka bir adres deneyin.": "سُجّل عنوان البريد الإلكتروني هذا لمستخدم آخر في هذه الأثناء. جرّبوا عنوانًا آخر.",
   "Bu e-posta adresiyle kayıtlı başka bir kullanıcı var.": "يوجد مستخدم آخر مسجّل بعنوان البريد الإلكتروني هذا.",
@@ -597,6 +596,10 @@ const sozluk: Record<string, string> = {
   "Şube bu üyenin işletmesinde değil.": "الفرع ليس ضمن منشأة هذا العضو.",
   "Şube kuralı bulunamadı.": "لم يُعثر على قاعدة الفرع.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "تغيّرت قاعدة الفرع. ارفضوا الطلب وأنشئوا طلبًا جديدًا بالقاعدة الحالية.",
+  "Bu dil hesabınızda açık değil.": "هذه اللغة غير مفعّلة لحسابك.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "لم يتم العثور على المنتج المحدد في هذه المنشأة. حدّث القائمة.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "لم يتم العثور على الفئة المحددة في هذه المنشأة. حدّث القائمة.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "لا يوجد في الفاتورة منتج يمكن منحه كمكافأة ولاء.",
 };
 
 export default sozluk;

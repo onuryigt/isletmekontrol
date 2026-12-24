@@ -98,6 +98,7 @@ export class PriceWriter {
   private readonly channelPrices = new Map<string, number>();
   private defaults = new Map<string, { id: string; price: number; name: string | null }>();
   private branches = new Map<string, Parameters<typeof saveBranchPrices>[2][number]>();
+  private restored = new Map<string, Parameters<typeof saveBranchPrices>[2][number]>();
   private channels = new Map<string, { branch: string; channel: string; target: string; price: number }>();
   private changes: Change[] = [];
 
@@ -169,6 +170,18 @@ export class PriceWriter {
     return true;
   }
 
+  /** Şubenin fiyatını (null: ana fiyat geçerli) ve satış durumunu birlikte yazar; boş kalan kaydı silmek çağıranın işidir. */
+  restoreBranch(a: PriceActor, item: PricedItem, branchId: string, next: { price: number | null; available: boolean }, n: PriceNote) {
+    const s = this.state(item);
+    const prev = s.prices.find((p) => p.branchId === branchId);
+    const before = effectivePrice(s, prev).price;
+    if (prev) Object.assign(prev, next);
+    else s.prices.push({ branchId, ...next });
+    this.restored.set(`${s.id}:${branchId}`, { item: s.id, branch: branchId, ...next, name: a.changedByName });
+    const after = effectivePrice(s, next).price;
+    if (after !== before) this.note(a, s, branchId, before, after, n);
+  }
+
   /** menu2: ürünün bir şubedeki satış kanalı fiyatı (`pos_channel_prices`). Fiyat değiştiyse `true`. */
   setChannel(itemId: string, branchId: string, channel: string, price: number): boolean {
     const row = { branch: branchId, channel, target: itemTarget(itemId), price };
@@ -189,6 +202,7 @@ export class PriceWriter {
       allWritten(n, this.defaults.size);
     }
     await saveBranchPrices(tx, scope.accountId, [...this.branches.values()], true);
+    await saveBranchPrices(tx, scope.accountId, [...this.restored.values()], false);
     if (this.channels.size) {
       await tx.$executeRaw`
         INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price, created_at)
@@ -199,6 +213,7 @@ export class PriceWriter {
     await recordPriceChanges(tx, scope, this.changes);
     this.defaults = new Map();
     this.branches = new Map();
+    this.restored = new Map();
     this.channels = new Map();
     this.changes = [];
   }

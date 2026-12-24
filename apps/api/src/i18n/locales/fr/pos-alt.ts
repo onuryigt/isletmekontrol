@@ -720,6 +720,8 @@ const sozluk: Record<string, string> = {
   "Bu telefonla kayıtlı başka bir müşteri var.": "Un autre client est enregistré avec ce numéro.",
   "Kampanyadaki müşteri türü bu işletmede bulunamadı.": "Le type de client de la promotion est introuvable dans cet établissement.",
   "Bu müşteri türünde geçerli değil.": "Non valable pour ce type de client.",
+  "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Vérifiez la date de début ; elle peut être au plus tard dans un an.",
+  "Oran girilmedi": "Taux non saisi",
 };
 
 export default sozluk;

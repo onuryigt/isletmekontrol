@@ -32,8 +32,8 @@ import {
 } from './stock';
 import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
-import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { lockForUnitChange, openWorkOrder, openWorkOrderText, rebaseRecipes, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
+import { effectiveCritical, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -189,13 +189,16 @@ export class StockProductsService {
       const criticalBranches = branches.filter((b) => perBranch.has(b.id) && isCritical(perBranch.get(b.id)!, effectiveCritical(overrides, b.id, p.id, p))).map((b) => b.id);
       return { ...productView(p, units), quantity: Number(total), stockValue: valueOf(total, p.lastCost), criticalBranchIds: criticalBranches, critical: criticalBranches.length > 0 };
     });
-    return { branches, items: q.critical ? items.filter((i) => i.critical) : items, truncated: rows.length > LIST_LIMIT };
+    const coverage = levelCoverage(
+      rows.slice(0, LIST_LIMIT).filter((p) => !p.archivedAt).map((p) => levelState(p, branches.map((b) => ({ override: overrides.get(levelKey(b.id, p.id)), carried: !!totals.get(p.id)?.has(b.id) })))),
+    );
+    return { branches, coverage, items: q.critical ? items.filter((i) => i.critical) : items, truncated: rows.length > LIST_LIMIT };
   }
 
   list(access: Access, q: ProductListQueryDto) {
     requireAny(access, ['STOCK_VIEW']);
     return this.db.run(access, async (tx) => {
-      const { branches, items, truncated } = await this.load(tx, access, q);
+      const { branches, items, coverage, truncated } = await this.load(tx, access, q);
       const [categories, archivedCount] = await Promise.all([
         tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }),
         tx.stockProduct.count({ where: { businessId: q.businessId, archivedAt: { not: null } } }),
@@ -211,6 +214,7 @@ export class StockProductsService {
           stockValue: items.reduce((s, i) => s + (i.stockValue ?? 0), 0),
           unpricedCount: items.filter((i) => i.lastCost === null).length,
           archivedCount,
+          ...coverage,
         },
         canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
       };

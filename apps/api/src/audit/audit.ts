@@ -642,6 +642,7 @@ export const AUDIT_ACTIONS = {
   'pos.menu_published': 'Satış kataloğu yenileme bildirimi gönderildi',
   'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
   // qr2: QR menü ekleri
+  'pos.channel_commission': 'Kanal komisyon oranı değişti',
   'pos.qr_menu_settings': 'QR menü ayarları değişti',
   'pos.kiosk_settings': 'Kiosk ayarları değişti',
   'pos.qr_slug_changed': 'Özel menü adresi değişti',

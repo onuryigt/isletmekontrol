@@ -10,6 +10,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, dec, ZERO } from '../stock/stock';
+import { levelCoverage, levelState } from '../stock/stock-branch-levels';
 import { CONSUMPTION_TYPES, dailyUseOf } from '../stock/stock-consumption';
 import { lineRemaining } from '../stock/stock-request-shipments';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
@@ -122,6 +123,7 @@ export class PurchasingInsightsService {
     const schedules = await tx.supplierDeliverySchedule.findMany({ where: { businessId: warehouse.businessId } });
     const seesPrices = access.coversBranch('STOCK_VIEW', branch) || access.coversBranch('STOCK_MANAGE', branch);
     const items = [];
+    const considered: typeof products = [];
     for (const p of products) {
       const unit = units.get(p.unitId)!;
       const pref = preferred.get(p.id);
@@ -130,6 +132,7 @@ export class PurchasingInsightsService {
       // Son alınan tedarikçi yoksa ya da artık sipariş açılamıyorsa en ucuz fiyatı veren önerilir.
       const supplier = activeSupplier.get(pref?.supplierId ?? '') ?? activeSupplier.get(best?.supplierId ?? '');
       if (q.supplierId && supplier?.id !== q.supplierId) continue;
+      considered.push(p);
       const sch = supplier ? schedules.find((s) => s.supplierId === supplier.id) : undefined;
       const delivery = nextDeliveries(today, sch ? { weekdays: sch.weekdays, leadDays: sch.leadDays } : null, coverDays);
       const daily = (usedOf.get(p.id) ?? 0) / historyDays;
@@ -194,6 +197,8 @@ export class PurchasingInsightsService {
       historyDays,
       coverDays,
       canOrder: access.coversBranch('STOCK_MANAGE', branch),
+      // Öneri çıkmaması "stok yeterli" demek değildir: kartında kritik seviye olmayan ürün sayısı da döner.
+      ...levelCoverage(considered.map((p) => levelState(p, []))),
       items,
       suppliers: [...groups.values()].map((g) => ({ ...g, belowMinimum: g.amount !== null && g.minOrderAmount !== null && g.amount < g.minOrderAmount })),
     };

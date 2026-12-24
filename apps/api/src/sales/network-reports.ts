@@ -75,6 +75,8 @@ export interface NetworkCtx {
   readonly unit: string;
   /** u-rapor-satis: hesabın eşikleri (olağandışı ikram varsayılanı, personel-saat alt eşiği). */
   thresholds?: SalesThresholds;
+  /** Dışa aktarmada en çok satır; verilmezse raporun ekrandaki sınırı. */
+  limit?: number;
 }
 
 /** Olağandışı ikram eşiği: süzgeçte verilen, yoksa hesabın ayarı, o da yoksa 2 kat ve 50 TL. */
@@ -88,6 +90,12 @@ const GROUPS = { staff: 'Personel', network: 'Şube ağı' };
 
 /** Şubeli işletme ister: tek işletmeli hesapta gizlenir ve açılmaz. */
 export const BRANCH_ONLY: ReadonlySet<string> = new Set(['branch-sell-counts', 'royalty']);
+
+/** Satışları görmenin yanında başka izin de isteyen raporlar: yalnız o iznin kapsadığı şubeler sayılır. */
+export const EXTRA_PERMISSION: Readonly<Record<string, 'REPORT_VIEW' | 'PERSONNEL_VIEW' | undefined>> = {
+  'staff-hours': 'REPORT_VIEW',
+  'staff-demographics': 'PERSONNEL_VIEW',
+};
 
 export const NETWORK_CATALOG: { slug: NetworkReport; title: string; group: string; description: string; filters: string[] }[] = [
   { slug: 'staff-hours', title: 'Personel-saat başı satış', group: GROUPS.staff, description: 'Giriş-çıkış kayıtlarındaki aktif çalışma saati ile ciro: kişi başına ya da şube başına saatlik satış ve fiş.', filters: ['range', 'groupBy'] },
@@ -139,6 +147,17 @@ export function requireBranchModel(model: BusinessModel) {
   if (model === 'SINGLE') throw new ForbiddenException('Bu rapor yalnız şubeli işletmelerde kullanılır.');
 }
 
+/** Ek izin isteyen raporun, izin hiçbir şubeyi kapsamadığında verilen hatası. */
+export function extraPermissionError(slug: string) {
+  return new ForbiddenException(slug === 'staff-hours' ? 'Çalışma saatlerini görme yetkiniz yok.' : 'Personel bilgilerini görme yetkiniz yok.');
+}
+
+/** Raporun gerçekten kapsadığı şubeler: ek izin isteyen raporda o iznin kapsadıkları. */
+export function reportBranches(slug: string, access: Access, scope: SalesScope): SalesScope['branches'] {
+  const permission = EXTRA_PERMISSION[slug];
+  return permission ? scope.branches.filter((b) => access.coversBranch(permission, { id: b.id, businessId: b.businessId })) : scope.branches;
+}
+
 export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx): Promise<NetworkResult> {
   if (BRANCH_ONLY.has(slug)) requireBranchModel(ctx.model);
   switch (slug) {
@@ -159,10 +178,13 @@ export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx): Promis
 // Personel-saat başı satış
 // ---------------------------------------------------------------------------
 
+/** Tek raporda okunacak en çok giriş-çıkış kaydı; fazlası eksik sayılmaz, rapor reddedilir. */
+const MAX_RECORDS = 50_000;
+
 async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
   // Çalışma saatleri ayrı izne bağlıdır: yalnız o iznin kapsadığı şubeler sayılır.
-  const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('REPORT_VIEW', { id: b.id, businessId: b.businessId }));
-  if (!branches.length) throw new ForbiddenException('Çalışma saatlerini görme yetkiniz yok.');
+  const branches = reportBranches('staff-hours', ctx.access, ctx.scope);
+  if (!branches.length) throw extraPermissionError('staff-hours');
   const range = await ctx.range(93);
   const { unit } = ctx;
   const branchIds = branches.map((b) => b.id);
@@ -172,17 +194,19 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
   const [records, sales] = await Promise.all([
     ctx.tx.attendanceRecord.findMany({
       where: { branchId: { in: branchIds }, clockInAt: { gte: start, lt: end }, clockOutAt: { not: null } },
-      select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: { where: { endedAt: { not: null } }, select: { startedAt: true, endedAt: true } } },
-      take: 50_000,
+      // Molaların süzgeci aşağıda: burada "boş değil" koşulu on binlerce kayıtta sorgunun parçalanmasını engeller.
+      select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true } } },
+      take: MAX_RECORDS + 1,
     }),
     ctx.tx.$queryRaw<Row[]>(sql`
       SELECT s.staff_membership_id::text AS m, s.branch_id::text AS br, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COUNT(*) FILTER (WHERE ${SALE})::int AS receipts
       ${FROM} WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND ${days(range)} AND ${DONE} GROUP BY 1, 2`),
   ]);
+  if (records.length > MAX_RECORDS) throw new BadRequestException('Bu aralıkta çok fazla giriş-çıkış kaydı var. Tarih aralığını daraltın.');
   const minutesOf = new Map<string, number>();
   const key = (m: string, br: string) => `${m}|${br}`;
   for (const r of records) {
-    const active = workingHoursOf([], [{ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.map((x) => ({ start: x.startedAt, end: x.endedAt! })) }]).activeMinutes;
+    const active = workingHoursOf([], [{ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.flatMap((x) => (x.endedAt ? [{ start: x.startedAt, end: x.endedAt }] : [])) }]).activeMinutes;
     minutesOf.set(key(r.membershipId, r.branchId), (minutesOf.get(key(r.membershipId, r.branchId)) ?? 0) + active);
   }
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
@@ -384,7 +408,8 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
     row.total = measure === 'revenue' ? num(row.total) + value(r) : qty(num(row.total) + value(r));
   }
   const all = [...products.values()].sort((a, b) => num(b.total) - num(a.total) || String(a.name).localeCompare(String(b.name), 'tr'));
-  const rows = all.slice(0, MATRIX_ROWS);
+  const limit = ctx.limit ?? MATRIX_ROWS;
+  const rows = all.slice(0, limit);
   for (const row of rows) for (const b of branches) row[`b_${b.id}`] = num(row[`b_${b.id}`]);
   const kind: ColKind = measure === 'revenue' ? 'money' : 'number';
   const totals: Row = { total: 0 };
@@ -407,7 +432,7 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
     sections: compared ? [branchChange(branches, totals, prevRaw, measure, prev)] : [],
     notes: [
       'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.',
-      ...(all.length > MATRIX_ROWS ? [`İlk ${MATRIX_ROWS} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
+      ...(all.length > limit ? [`İlk ${limit} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
     ],
   };
 }
@@ -503,8 +528,8 @@ async function assertDroppedLarge(ctx: NetworkCtx, kept: string[]) {
 }
 
 async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
-  const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('PERSONNEL_VIEW', { id: b.id, businessId: b.businessId }));
-  if (!branches.length) throw new ForbiddenException('Personel bilgilerini görme yetkiniz yok.');
+  const branches = reportBranches('staff-demographics', ctx.access, ctx.scope);
+  if (!branches.length) throw extraPermissionError('staff-demographics');
   const branchIds = branches.map((b) => b.id);
   const businessIds = [...new Set(branches.map((b) => b.businessId))];
   // Şube seçilince ya da süzülünce yalnız o şubelere bağlı kişiler sayılır, işletme genelindekiler değil.

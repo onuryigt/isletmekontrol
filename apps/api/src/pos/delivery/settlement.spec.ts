@@ -28,6 +28,19 @@ describe('Kuruş bazında hakediş karşılaştırması', () => {
     { localRefund: 10001 }, { localRefund: -1 }])('tutarsız yerel kaydı eşleşmiş göstermez %o', change => {
     expect(checkSettlement(row, { ...sale, ...change }).issues).toContain('CONFLICT');
   });
+  it('oranı girilmemiş siparişin asıl çelişkisi ayrıca bildirilir', () => {
+    const noRate = { ...sale, commissionBp: null };
+    const plain = checkSettlement(row, noRate);
+    expect(plain).toMatchObject({ issues: ['CONFLICT'], rateMissing: true });
+    expect(plain).not.toHaveProperty('receiptConflict');
+    for (const change of [{ conflict: true }, { paid: false }, { ticketState: 'OPEN' }, { localRefund: 10001 }, { localRefund: null }]) {
+      expect(checkSettlement(row, { ...noRate, ...change })).toMatchObject({ issues: expect.arrayContaining(['CONFLICT']), rateMissing: true, receiptConflict: true });
+      expect(checkSettlement(row, { ...sale, ...change })).toMatchObject({ receiptConflict: true });
+    }
+    expect(checkSettlement(row, sale)).not.toHaveProperty('receiptConflict');
+    // Yalnız sipariş kaydı çelişkiliyse tahmin yine hesaplanır.
+    expect(checkSettlement(row, { ...sale, conflict: true })).toMatchObject({ issues: ['CONFLICT'], estimatedCommission: 500 });
+  });
   it('uzaktan iptal gelince tutarlar eşleşse de uyarır', () => {
     expect(checkSettlement(row, { ...sale, stopped: true }).issues).toEqual(['CANCELLED']);
   });
