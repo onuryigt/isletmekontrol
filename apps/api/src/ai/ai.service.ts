@@ -204,7 +204,8 @@ export class AiService {
   // -------------------------------------------------------------------------
 
   private async credit(tx: Tx, accountId: string, settings: AiSettingsValue, now: Date) {
-    await ensureMonthlyGrant(tx, accountId, this.pricing.aiMonthlyCredits, now);
+    // Destek görüntülemesi hiçbir kayıt yazamaz: ayın ilk kaydı, müşteri girince oluşur.
+    if (!currentRequestMeta().readOnly) await ensureMonthlyGrant(tx, accountId, this.pricing.aiMonthlyCredits, now);
     return balanceOf(tx, now, settings.warnPercent);
   }
 
@@ -1057,8 +1058,9 @@ export class AiService {
 const after = (last: Date, now: Date) => new Date(Math.max(now.getTime(), last.getTime() + 2));
 
 function titleOf(text: string): string {
-  const t = text.replace(/\s+/g, ' ').trim();
-  return t.length > 60 ? `${t.slice(0, 57)}...` : t;
+  // Kod noktasıyla kesilir: ortadan bölünen emojiyi veritabanı kabul etmez.
+  const chars = [...text.replace(/\s+/g, ' ').trim()];
+  return chars.length > 60 ? `${chars.slice(0, 57).join('')}...` : chars.join('');
 }
 
 export type StoredMessage = { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null; provider: string | null; inputTokens: number | null; outputTokens: number | null; effort: string | null; durationMs: number | null };
