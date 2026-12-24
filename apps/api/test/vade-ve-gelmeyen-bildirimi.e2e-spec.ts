@@ -279,5 +279,30 @@ describe('vade, toplu okuma ve gelmeyen kişi bildirimi', () => {
       expect(await run(at(K, '02:00'))).toBe(1);
       await db.query(`DELETE FROM leave_requests WHERE membership_id = $1`, [staff.membershipId]);
     });
+
+    it('mesai girişini hiç kullanmayan şubede gitmez; ilk girişten sonra başlar, elle açılınca hep gider', async () => {
+      const day = (n: number) => `2033-03-${String(n).padStart(2, '0')}`;
+      const work = (n: number, branchId = A.branchId) => shift(staff, branchId, at(day(n), '09:00'), at(day(n), '17:00'));
+      await db.query(`UPDATE reminder_policies SET no_show_enabled = NULL WHERE business_id = $1`, [A.businessId]);
+      await work(1);
+      expect(await run(at(day(2), '02:00'))).toBe(0);
+      // Vardiya sürerken giden "giriş yapılmadı" bildirimi bu kurala bağlı değildir.
+      await work(2);
+      expect((await app.get(RemindersService).runAccount(A.accountId, at(day(2), '09:30'))).NOT_STARTED).toBe(1);
+      // İlk giriş önceki günü geriye dönük bildirtmez, kendi gününden başlatır.
+      await clock(late, at(day(2), '10:00'), at(day(2), '17:00'));
+      expect(await run(at(day(2), '18:00'))).toBe(0);
+      expect(await run(at(day(3), '01:00'), app, second)).toBe(1);
+      // Başka şubenin girişi sayılmaz.
+      await work(3, otherBranch);
+      expect(await run(at(day(4), '02:00'))).toBe(0);
+      // Son 14 iş günü: 2-15 Mart'ta giriş var, 3-16 Mart'ta yok.
+      await work(15);
+      expect(await run(at(day(16), '02:00'))).toBe(1);
+      await work(16);
+      expect(await run(at(day(17), '02:00'))).toBe(0);
+      await api(A).put(`/reminder-settings/${A.businessId}`).send({ noShowEnabled: true }).expect(200);
+      expect(await run(at(day(17), '02:00'))).toBe(1);
+    });
   });
 });

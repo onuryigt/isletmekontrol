@@ -202,6 +202,8 @@ export function shiftForRecord<S extends Pick<ShiftLite, 'membershipId' | 'start
 export const DAY_END_GRACE_MINUTES = 60;
 /** Bu kadar süre geçtiyse artık bildirilmez (sunucu uzun kapalı kaldı ya da ayar yeni açıldı). */
 export const NO_SHOW_WINDOW_HOURS = 24;
+/** Şubede bu kadar iş günü hiç giriş yoksa mesai girişi kullanılmıyor sayılır. */
+export const CLOCKING_LOOKBACK_DAYS = 14;
 
 /** Vardiyaya gelmeyenin bildirileceği an: iş gününün bitişinden 60 dakika sonra, geceyi aşan vardiyada vardiya bitince. */
 export const noShowAt = (shiftEnd: Date, businessDayEnd: Date) => new Date(Math.max(shiftEnd.getTime(), businessDayEnd.getTime() + DAY_END_GRACE_MINUTES * MIN));

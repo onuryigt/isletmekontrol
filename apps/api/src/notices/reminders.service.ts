@@ -29,10 +29,11 @@ import { REVIEW_LATE_HOURS } from '../workforce/task-model';
 import { targetMembers } from '../workforce/task-targets';
 import { activeBranches, coversPerson, expandUnits, visibility, WorkBranch } from '../workforce/workplace';
 import { parseDay } from '../workforce/dates';
-import { localClock, recordedClock } from '../common/clock';
-import { allBranches, dayEnd } from '../finance/finance-common';
+import { addDays, localClock, recordedClock } from '../common/clock';
+import { allBranches, dayEnd, dayStart, FinBranch } from '../finance/finance-common';
 import {
   cameToShift,
+  CLOCKING_LOOKBACK_DAYS,
   digestDay,
   durationText,
   eveningTarget,
@@ -145,7 +146,10 @@ export class RemindersService {
   private async context(tx: Tx) {
     const branches = await activeBranches(tx);
     const branchById = new Map(branches.map((b) => [b.id, b]));
-    const policies = new Map((await tx.reminderPolicy.findMany()).map((p) => [p.businessId, reminderPolicyView(p)]));
+    const saved = await tx.reminderPolicy.findMany();
+    const policies = new Map(saved.map((p) => [p.businessId, reminderPolicyView(p)]));
+    /** "Gelmeyen kişi" bildirimini elle açan işletmeler. */
+    const noShowChosen = new Set(saved.filter((p) => p.noShowEnabled).map((p) => p.businessId));
     const policyOf = (businessId: string) => policies.get(businessId) ?? reminderPolicyView(null);
     const members = await tx.membership.findMany({
       where: { status: 'ACTIVE' },
@@ -157,7 +161,7 @@ export class RemindersService {
         return [m.id, { id: m.id, userId: m.userId, roleId: m.roleId, name: m.user.fullName, all: wp.all, branchIds: new Set(wp.branches.map((b) => b.id)) }];
       }),
     );
-    return { branches, branchById, policyOf, people };
+    return { branches, branchById, policyOf, noShowChosen, people };
   }
 
   /** Günlüğe yazılmamış anahtarlar. */
@@ -389,7 +393,8 @@ export class RemindersService {
    * İş günü bitince vardiyasına hiç gelmeyenler: şubenin yöneticisine şube ve
    * gün başına tek bildirim. "Henüz giriş yapmadı" bildirimi vardiya sürerken
    * giderdi; bu, sonradan da gelmediğini söyler. Günlükte kişi başına satır
-   * vardır; satırı yazamayan sunucu bildirmez.
+   * vardır; satırı yazamayan sunucu bildirmez. Mesai girişi kullanılmayan
+   * şubede herkes gelmemiş görünür: elle açılmadıkça bildirim gitmez.
    */
   private async noShows(tx: Tx, accountId: string, ctx: Awaited<ReturnType<RemindersService['context']>>, now: Date, result: RunResult) {
     const rows = await tx.shift.findMany({
@@ -408,7 +413,10 @@ export class RemindersService {
       return now >= at && now.getTime() - at.getTime() < NO_SHOW_WINDOW_HOURS * HOUR ? [{ s, day, key: noticeKey('NO_SHOW', s.id, s.startsAt) }] : [];
     });
     const fresh = await this.fresh(tx, due.map((d) => d.key));
-    const open = due.filter((d) => fresh.has(d.key));
+    const unsent = due.filter((d) => fresh.has(d.key));
+    const chosen = ({ s }: (typeof due)[number]) => ctx.noShowChosen.has(ctx.branchById.get(s.branchId)!.businessId);
+    const clocking = await this.clockingBranchDays(tx, unsent.filter((d) => !chosen(d)).map((d) => ({ site: sites.get(d.s.branchId)!, day: d.day })));
+    const open = unsent.filter((d) => chosen(d) || clocking.has(`${d.s.branchId}:${d.day}`));
     if (!open.length) return;
     const memberIds = [...new Set(open.map((d) => d.s.membershipId))];
     const first = Math.min(...open.map((d) => d.s.startsAt.getTime()));
@@ -455,6 +463,26 @@ export class RemindersService {
       await tx.scheduledNoticeLog.updateMany({ where: { dedupeKey: { in: list.map((d) => d.key) } }, data: { recipients } });
       result.NO_SHOW += list.length;
     }
+  }
+
+  /** Verilen iş günü dahil son 14 iş gününde mesai girişi olan şubeler ("şube:gün"). */
+  private async clockingBranchDays(tx: Tx, asked: { site: FinBranch; day: string }[]): Promise<Set<string>> {
+    // Aynı saatle çalışan şubeler tek sorguda sorulur.
+    const ranges = new Map<string, { from: Date; to: Date; day: string; branchIds: Set<string> }>();
+    for (const { site, day } of asked) {
+      const from = dayStart(site, addDays(day, 1 - CLOCKING_LOOKBACK_DAYS));
+      const to = dayEnd(site, day);
+      const key = `${day}|${from.getTime()}|${to.getTime()}`;
+      const range = ranges.get(key) ?? { from, to, day, branchIds: new Set<string>() };
+      range.branchIds.add(site.id);
+      ranges.set(key, range);
+    }
+    const found = new Set<string>();
+    for (const { from, to, day, branchIds } of ranges.values()) {
+      const rows = await tx.attendanceRecord.groupBy({ by: ['branchId'], where: { branchId: { in: [...branchIds] }, clockInAt: { gte: from, lt: to } } });
+      for (const r of rows) found.add(`${r.branchId}:${day}`);
+    }
+    return found;
   }
 
   private async clockOutReminders(tx: Tx, accountId: string, ctx: Awaited<ReturnType<RemindersService['context']>>, now: Date, result: RunResult) {
