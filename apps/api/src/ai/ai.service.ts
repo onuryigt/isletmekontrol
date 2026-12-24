@@ -30,7 +30,7 @@ import { analysisTool, answeredScope, type Basis, commentedReport, conversationS
 import { isRevenue } from './report-questions';
 import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
-import { CATEGORY_LABEL, greetingFor, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
+import { greetingFor, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
@@ -317,6 +317,7 @@ export class AiService {
   async overview(access: Access) {
     const now = this.now();
     const own = await this.ownKeys.activeInfo(access);
+    const manyBranches = await this.tools.manyBranches(access);
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
       const bal = await this.credit(tx, access.accountId, settings, now);
@@ -325,7 +326,10 @@ export class AiService {
       const avail = this.tools.presets(access);
       const ordered = [...avail.filter((t) => t.featured), ...avail.filter((t) => !t.featured)];
       const featured = new Set(ordered.slice(0, 4).map((t) => t.key));
-      const presets = ordered.map((t) => ({ key: t.key, question: t.question, category: t.category, categoryLabel: CATEGORY_LABEL[t.category], featured: featured.has(t.key) }));
+      const presets = ordered.map((t) => {
+        const group = presetGroup(t, manyBranches);
+        return { key: t.key, question: t.question, category: group.key, categoryLabel: group.label, featured: featured.has(t.key) };
+      });
       const canManage = access.has('AI_MANAGE');
       const available = !!own || this.provider.available;
       const models = own
@@ -350,7 +354,7 @@ export class AiService {
         monthlyCredits: this.pricing.aiMonthlyCredits,
         me: { used: myUsage, limit: settings.perUserMonthlyLimit },
         presets,
-        categories: Object.entries(CATEGORY_LABEL).map(([key, label]) => ({ key, label })),
+        categories: presetGroups(manyBranches),
         retentionDays: CONVERSATION_RETENTION_DAYS,
         settings: canManage ? { ...settings } : null,
         ratings: canManage ? await this.ratingSummary(tx, now) : null,

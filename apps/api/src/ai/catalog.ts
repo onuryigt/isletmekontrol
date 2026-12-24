@@ -20,6 +20,9 @@ export const CATEGORY_LABEL: Record<ToolCategory, string> = {
   OPERATIONS: 'Operasyon',
 };
 
+/** Birden çok şubesi görünen kişide hazır sorular arasında açılan grup. Bağlantı izni değildir; aracın izin grubu `category` kalır. */
+export const BRANCH_GROUP = { key: 'BRANCHES', label: 'Şubeler' } as const;
+
 export interface ToolMeta {
   key: string;
   /** Hazır soru (panelde gösterilir). */
@@ -44,7 +47,17 @@ export interface ToolMeta {
   period?: boolean;
   /** Kişi bazında sonuç: adlar modele ve dış asistana gönderilmez, sonuç yorumlatılmaz. */
   personal?: boolean;
+  /** Birden çok şube görünürken "Şubeler" grubunda gösterilir; tek şubede kendi grubunda kalır. */
+  branches?: boolean;
 }
+
+/** Hazır sorunun başlangıç ekranındaki grubu. */
+export const presetGroup = (t: ToolMeta, manyBranches: boolean): { key: string; label: string } =>
+  t.branches && manyBranches ? BRANCH_GROUP : { key: t.category, label: CATEGORY_LABEL[t.category] };
+
+/** Başlangıç ekranındaki gruplar, sırasıyla. */
+export const presetGroups = (manyBranches: boolean): { key: string; label: string }[] =>
+  Object.entries(CATEGORY_LABEL).flatMap(([key, label]) => (key === 'SALES' && manyBranches ? [{ key, label }, { ...BRANCH_GROUP }] : [{ key, label }]));
 
 export const TOOL_CATALOG: ToolMeta[] = [
   {
@@ -239,6 +252,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
     category: 'SALES',
     match: [],
     period: true,
+    branches: true,
   },
   {
     key: 'staff_sales',
