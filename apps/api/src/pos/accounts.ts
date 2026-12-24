@@ -11,6 +11,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { addDays, localClock, zonedInstant } from '../common/clock';
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
@@ -270,11 +271,24 @@ export async function posAccountSummary(tx: Tx, p: { id: string; posAccount: boo
  */
 export async function posStatementRows(tx: Tx, partyId: string, range: { from: string | null; to: string | null }, branchIds: string[]) {
   const scope: Prisma.PosAccountEntryWhereInput = { partyId, OR: [{ branchId: { in: branchIds } }, { branchId: null }] };
-  const start = range.from ? new Date(`${range.from}T00:00:00.000Z`) : null;
-  const end = range.to ? new Date(new Date(`${range.to}T00:00:00.000Z`).getTime() + DAY_MS) : null;
-  const opening = start ? ((await tx.posAccountEntry.aggregate({ where: { ...scope, reversedAt: null, createdAt: { lt: start } }, _sum: { amount: true } }))._sum.amount ?? 0) : 0;
+  // Hareketin günü kayıtlı iş günüdür; taşımayan eski harekette işletmenin saatindeki gün.
+  const party = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { business: { select: { timezone: true } } } });
+  const tz = party?.business.timezone ?? 'Europe/Istanbul';
+  const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+  const opening = range.from
+    ? ((await tx.posAccountEntry.aggregate({
+        where: { ...scope, reversedAt: null, AND: [{ OR: [{ businessDate: { lt: day(range.from) } }, { businessDate: null, createdAt: { lt: zonedInstant(range.from, 0, tz) } }] }] },
+        _sum: { amount: true },
+      }))._sum.amount ?? 0)
+    : 0;
+  const inRange: Prisma.PosAccountEntryWhereInput = {
+    OR: [
+      { businessDate: { not: null, ...(range.from ? { gte: day(range.from) } : {}), ...(range.to ? { lte: day(range.to) } : {}) } },
+      { businessDate: null, ...(range.from || range.to ? { createdAt: { ...(range.from ? { gte: zonedInstant(range.from, 0, tz) } : {}), ...(range.to ? { lt: zonedInstant(addDays(range.to, 1), 0, tz) } : {}) } } : {}) },
+    ],
+  };
   const entries = await tx.posAccountEntry.findMany({
-    where: { ...scope, ...(start || end ? { createdAt: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}) },
+    where: { ...scope, AND: [inRange] },
     orderBy: { createdAt: 'asc' },
     take: 5000,
   });
@@ -288,7 +302,7 @@ export async function posStatementRows(tx: Tx, partyId: string, range: { from: s
     if (!e.reversedAt) running += e.amount;
     return {
       id: e.id,
-      date: e.createdAt.toISOString().slice(0, 10),
+      date: e.businessDate ? e.businessDate.toISOString().slice(0, 10) : localClock(e.createdAt, tz).day,
       createdAt: e.createdAt,
       kind: e.kind,
       kindLabel: ENTRY_KIND_LABEL[e.kind] ?? e.kind,

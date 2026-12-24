@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { actorName, businessToday, coveredBranch, dbDate, requireAny } from '../finance/finance-common';
+import { actorName, businessToday, coveredBranch, dbDate, finBranch, requireAny } from '../finance/finance-common';
 import { clean, dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
 import { CreateChequeDto, ChequeQueryDto, ChequeTransitionDto } from './treasury.dto';
 import { documentsOf } from '../finance/expenses.service';
@@ -400,7 +400,7 @@ export class ChequesService {
     const actor = await actorName(tx, access);
     await tx.cheque.update({ where: { id: chequeId }, data: { status: back, bankAccountId: null } });
     await tx.chequeEvent.create({
-      data: { accountId: access.accountId, chequeId, fromStatus: r.status, toStatus: back, eventDate: dbDate(dayStr(this.now())), note: `Banka eşlemesi geri alındı: ${reason}`, effect: null, actorId: access.membershipId, actorName: actor },
+      data: { accountId: access.accountId, chequeId, fromStatus: r.status, toStatus: back, eventDate: dbDate(businessToday(await finBranch(tx, r.branchId), this.now())), note: `Banka eşlemesi geri alındı: ${reason}`, effect: null, actorId: access.membershipId, actorName: actor },
     });
     await audit(tx, access, { action: 'cheque.transitioned', entityType: 'CHEQUE', entityId: chequeId, meta: { serialNo: r.serialNo, from: r.status, to: back, note: reason, source: 'BANK_UNMATCH' } });
   }
