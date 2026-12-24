@@ -258,6 +258,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'weekly_deviations',
+    question: 'Bu haftanın dikkat isteyen sapmaları neler?',
+    description: 'Son 7 günün net cirosu gün gün, önceki haftanın aynı günüyle; iptal, indirim ve silinen ürün tutarlarının önceki haftaya göre değişimi (gün defteri).',
+    category: 'OPERATIONS',
+    match: [],
+    period: true,
+  },
+  {
     key: 'cancellations',
     question: 'Bu ay iptaller, silinen ürünler ve zayi ne kadar?',
     description: 'Seçilen dönemde iptal edilen fişler, fişten silinen ürünler, bunların zayi olanı ve stokta girilen zayi.',
@@ -467,6 +475,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
   branch_basket: ['branch_change', 'branch_top_products', 'branch_list'],
   branch_no_sales: ['branch_list', 'branch_change', 'revenue_today'],
   branch_list: ['branch_change', 'branch_no_sales', 'branch_top_products'],
+  weekly_deviations: ['cancellations', 'daily_sales', 'discounts'],
   staff_products: ['staff_sales', 'staff_hours', 'staff_breaks'],
   staff_hours: ['staff_breaks', 'staff_products', 'week_hours'],
   discounts: ['cash_out', 'cancellations', 'payments_today'],

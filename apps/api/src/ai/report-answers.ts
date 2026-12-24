@@ -357,6 +357,15 @@ export class AiReportAnswers {
     });
   }
 
+  /** İptal edilen fişlerin ürünleri; panelde "İptal fişlerin dökümü" satırlarının ürüne göre toplamı. */
+  private async cancelledProducts(ctx: Ctx, q: Scope['q']) {
+    const ids = ctx.branches.filter((b) => (!q.branchId || b.id === q.branchId) && (!q.businessId || b.businessId === q.businessId)).map((b) => b.id);
+    return this.db.run(ctx.access, (tx) => tx.$queryRaw<{ product: string; quantity: number; total: number }[]>(Prisma.sql`
+      SELECT i.name AS product, SUM(i.quantity)::float8 AS quantity, SUM(i.total)::float8 AS total FROM sales s JOIN sale_items i ON i.sale_id = s.id
+      WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${ctx.period.from}::date AND ${ctx.period.to}::date AND s.status = 'CANCELLED' AND s.type = 'SALE'
+      GROUP BY 1 ORDER BY 2 DESC, 3 DESC, 1 LIMIT ${ROWS}`));
+  }
+
   private cancellations(ctx: Ctx) {
     const { access, period } = ctx;
     const listable = spanDays(period) <= REMOVED_DAYS;
@@ -382,12 +391,19 @@ export class AiReportAnswers {
       const data: Record<string, unknown> = { cancelledCount: t.cancelledCount, cancelledTotal: t.cancelledTotal, returnCount: t.returnCount, returns: t.returns };
       const text = [`${nf(t.cancelledCount)} fiş iptal edildi (${fmt(t.cancelledTotal)}).`];
       if (!t.receipts && !t.returnCount && !t.cancelledCount) text.splice(0, 1, 'Kapanan ya da iptal edilen fiş kaydı yok.');
+      if (t.cancelledCount) {
+        const products = await this.cancelledProducts(ctx, s.q);
+        data.cancelledProducts = products;
+        if (products.length) text.push(`İptal edilen fişlerdeki ürünler: ${productNames(products)}.`);
+      }
       if (listable) {
         const [removed, waste] = [await this.report(ctx, 'removed', { groupBy: 'product', ...s.q }), await this.report(ctx, 'removed', { groupBy: 'product', line: 'waste', ...s.q })];
         const [r, w] = [removed.totals ?? {}, waste.totals ?? {}];
         rows.push(['Fişten silinen ürünler (zayi dahil)', num(r.quantity), fmt(num(r.total))], ['Bunların zayi olanı', num(w.quantity), fmt(num(w.total))]);
         Object.assign(data, { removedQuantity: num(r.quantity), removedTotal: num(r.total), wasteQuantity: num(w.quantity), wasteTotal: num(w.total) });
-        const top = (x: typeof removed) => (x.rows[0] ? ` En yüksek tutar: ${String(x.rows[0].label)}.` : '');
+        const products = (x: typeof removed) => x.rows.slice(0, ROWS).map((y) => ({ product: String(y.label), quantity: num(y.quantity), total: num(y.total) }));
+        Object.assign(data, { removedProducts: products(removed), wasteProducts: products(waste) });
+        const top = (x: typeof removed) => (x.rows[0] ? ` En yüksek tutar: ${String(x.rows[0].label)}.${x.rows.length > 1 ? ` Ürünler: ${productNames(products(x), x.rows.length)}.` : ''}` : '');
         text.push(
           num(r.count) ? `Fişlerden ${nf(num(r.quantity))} adet ürün silindi (${fmt(num(r.total))}).${top(removed)}` : 'Fişten silinen ürün kaydı yok.',
           num(w.count) ? `Silinenlerin ${nf(num(w.quantity))} adedi zayi (${fmt(num(w.total))}).${top(waste)}` : 'Fişten zayi olarak silinen ürün kaydı yok.',
@@ -616,6 +632,11 @@ function recordedIn(idle: Idle, ids: string[], range: DayRange) {
       ];
   return Prisma.join(parts, ' UNION ');
 }
+
+/** "Tost (2), Çay (1)"; metinde en çok beş ürün, kalanı sayıyla söylenir. */
+const productNames = (list: { product: string; quantity: number }[], count = list.length) =>
+  list.slice(0, NAMED_PRODUCTS).map((p) => `${p.product} (${nf(p.quantity)})`).join(', ') + (count > NAMED_PRODUCTS ? ` ve ${count >= ROWS ? 'başka ürünler' : `${nf(count - NAMED_PRODUCTS)} ürün daha`}` : '');
+const NAMED_PRODUCTS = 5;
 
 /** Fişle karşılaştırma bölümü: ürün satırlarına yansımayan tutarlar (panel raporunun kendi satırları). */
 function receiptParts(sections: ReportResult['sections']) {

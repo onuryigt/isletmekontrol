@@ -176,6 +176,14 @@ export const REPORT_RULES: ReportRule[] = [
     not: /\b(?:plan\w*|fazla|mesai\w*|vardiya\w*|su an|suan|mola\w*|maliyet\w*|gec|acik|kapan\w*|sube\w* (?:kac|calis)\w*|haftaya|yarin|satis\w*)\b/,
     words: only('calis(?:ti|tik|tilar|mis|tigi|ilan|ma|an)\\w*|saat\\w*|sure(?:si|ler\\w*)?|kim(?:ler|in|lerin)?|kisi\\w*|bas(?:i|ina)', STAFF),
   },
+  // ---- Hazır sorular: operasyon ----
+  {
+    key: 'weekly_deviations', period: { kind: 'days', n: 7 }, first: true,
+    refuses: (spec) => !(spec.kind === 'week' || spec.kind === 'lastWeek' || (spec.kind === 'days' && (spec.n ?? 0) <= 7)),
+    all: [/\bsapma\w*|\bolagan ?disi\w*|\bsira ?disi\w*|\banormal\w*/],
+    not: new RegExp(`${STAFF.source}|\\b(?:butce|hedef|stok|kasa|vardiya|maliyet|recete)\\w*`),
+    words: only('sapma\\w*|dikkat|iste(?:yen|yenler)|ceken|haftalik|olagan\\w*|sira|disi\\w*|anormal\\w*|gunler\\w*|gun', SOLD),
+  },
   // ---- Hazır sorular: şubeler ----
   {
     key: 'branch_top_products', period: MONTH, first: true, byBranch: true,
@@ -297,7 +305,8 @@ export function reportPeriodOf(key: string, normalized: string): PeriodSpec | nu
   const rule = BY_KEY.get(key)!;
   const p = parsePeriod(forRule(key, normalized));
   if (!p || (p.compare && !rule.compares)) return null;
-  const spec = p.spec ?? rule.period;
+  // Haftalık sapma pazartesi de yedi günü toplar; yanıt dönemi "son 7 gün" diye yazar.
+  const spec = !p.spec || (key === 'weekly_deviations' && p.spec.kind === 'week') ? rule.period : p.spec;
   if (spec.kind === 'months' && !rule.months) return null;
   if (rule.refuses?.(spec)) return null;
   // Bitmemiş gün, bitmiş günle karşılaştırılmaz. Ciro yanıtı bugünü yalnız geçen haftanın aynı saatiyle karşılaştırır.

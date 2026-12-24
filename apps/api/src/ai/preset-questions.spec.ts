@@ -90,3 +90,10 @@ describe('hazır soruların eşleşmesi: personel', () => {
     expect(peopleNamed(['veli'], people)).toEqual([]);
   });
 });
+
+describe('hazır soruların eşleşmesi: operasyon', () => {
+  it('haftalık sapma sorusu yedi günü sorar; başka dönemle yanıtlanmaz', () => {
+    all('weekly_deviations', ['Haftalık sapmalar', 'Geçen haftanın sapmaları', 'Son 7 günde olağan dışı satış var mı', 'Kadıköy bu hafta dikkat çeken sapmalar'], NAMES);
+    not('weekly_deviations', ['Bugünkü sapmalar', 'Bu ay sapma var mı', 'Bütçe sapması ne kadar', 'Stok sapması', 'Personelin sapmaları', 'sapma nasıl hesaplanır']);
+  });
+});

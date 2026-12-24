@@ -384,5 +384,37 @@ describe('hazır asistan soruları ve veri araçları', () => {
     });
   });
 
+  describe('operasyon soruları', () => {
+    it('iptal yanıtı iptal edilen, silinen ve zayi ürünlerin adını sayar', async () => {
+      const a = await ask('Bu ay kaç fiş iptal edildi?');
+      expect(a.intent).toBe('cancellations');
+      const r = await panel('/sales-reports/items', { ...DECEMBER, state: 'cancelled' });
+      expect(r.rows.map((x: any) => [x.name, x.quantity])).toEqual([['Lahmacun', 7]]);
+      expect(a.content).toContain('İptal edilen fişlerdeki ürünler: Lahmacun (7).');
+      const removed = await panel('/sales-reports/removed', { ...DECEMBER, groupBy: 'product' });
+      expect(a.content).toContain(`Ürünler: ${removed.rows.map((x: any) => `${x.label} (${x.quantity})`).join(', ')}.`);
+      expect(removed.rows.map((x: any) => x.label).sort()).toEqual(['Tost', 'Çay']);
+      const other = await ask('Kadıköy şubesinde bu ay iptaller');
+      expect(other.content).not.toMatch(/Lahmacun|Tost/);
+    });
+
+    it('haftalık sapma yedi günü tek yanıtta, gün defteriyle aynı sayılarla toplar', async () => {
+      const a = await ask('Bu haftanın dikkat isteyen sapmaları neler?');
+      expect(a.intent).toBe('weekly_deviations');
+      const [now, before] = [await panel('/sales-reports/ledger', SEVEN), await panel('/sales-reports/ledger', { from: '2026-12-08', to: '2026-12-14' })];
+      expect(a.table.rows).toHaveLength(7);
+      expect(a.table.rows[0]).toEqual(['15 Aralık 2026', tl(45_000), tl(54_000), '-16,7%', tl(0), tl(5_000), tl(0)]);
+      expect(a.table.rows[3][4]).toBe(tl(70_000));
+      expect(a.content).toContain(`Net ciro ${tl(now.totals.net)} (önceki hafta ${tl(before.totals.net)}`);
+      expect(a.content).toContain(`iptal ${tl(now.totals.cancelled)} (önceki hafta ${tl(0)})`);
+      expect(a.content).toContain(`silinen ürün ${tl(now.totals.removed + now.totals.waste)}`);
+      expect(a.content).toContain('3 günde net ciro önceki haftanın aynı gününden');
+      expect(a.content).not.toContain('21 Aralık 2026 2');
+      const own = await ask('Haftalık sapmalar', narrow);
+      expect(own.content).toContain(tl((await panel('/sales-reports/ledger', { ...SEVEN, branchId: A.branchId })).totals.net));
+      expect((await ask('Haftalık sapmalar', bare)).table ?? null).toBeNull();
+    });
+  });
+
   // -- sonraki satırlar --
 });

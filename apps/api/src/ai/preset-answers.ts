@@ -28,6 +28,7 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
   branch_list: 'SALES_VIEW',
+  weekly_deviations: 'SALES_VIEW',
   staff_products: 'SALES_VIEW',
   staff_hours: 'REPORT_VIEW',
   discounts: 'SALES_VIEW',
@@ -333,11 +334,51 @@ const staffHours: Run = async (kit, ctx) => {
 };
 const HOURS_ROWS = 50;
 
+// ---- Operasyon ----
+
+/** Günün net cirosu, önceki haftanın aynı gününden bu yüzde kadar ayrılırsa sapma sayılır. */
+const DEVIATION_PCT = 30;
+const weeklyDeviations: Run = (kit, ctx) => {
+  const { period } = ctx;
+  const before = { from: addDays(period.from, -7), to: addDays(period.to, -7) };
+  const sources = [kit.link('Gün defteri', 'ledger'), kit.link('Gün defteri · Önceki hafta', 'ledger', {}, before)];
+  const note = period.running ? 'Bugün henüz bitmediği için sapma sayılmaz; haftalık tutarlar gün sonunda değişebilir.' : undefined;
+  return kit.collect(['Gün', 'Net ciro', 'Önceki hafta aynı gün', 'Değişim', 'İptal', 'İndirim', 'Silinen'], sources, { range: { from: before.from, to: period.to }, note }, async (s, fmt) => {
+    const [now, old] = [await kit.report('ledger', s.q), await kit.report('ledger', s.q, before)];
+    const of = (r: ReportResult, day: string) => {
+      const x = r.rows.find((y) => y.day === day);
+      return { net: num(x?.net), receipts: num(x?.receipts), cancelled: num(x?.cancelled), discount: num(x?.discount), removed: num(x?.removed) + num(x?.waste) };
+    };
+    const days = daysOf(period).map((day) => {
+      const [a, b] = [of(now, day), of(old, addDays(day, -7))];
+      const changePct = b.net > 0 ? change(a.net, b.net) : null;
+      const open = period.running && day === period.to;
+      return { day, ...a, previousNet: b.net, previousReceipts: b.receipts, changePct, deviates: !open && (changePct === null ? a.net > 0 : Math.abs(changePct) >= DEVIATION_PCT) };
+    });
+    const total = (r: ReportResult) => ({ net: num(r.totals?.net), cancelled: num(r.totals?.cancelled), discount: num(r.totals?.discount), removed: num(r.totals?.removed) + num(r.totals?.waste) });
+    const [t, p] = [total(now), total(old)];
+    const data = { ...t, previous: p, previousFrom: before.from, previousTo: before.to, deviationPct: DEVIATION_PCT, days };
+    if (!now.rows.length && !old.rows.length) return { text: 'bu hafta da önceki hafta da kayıtlı satış yok.', rows: [], data };
+    const off = days.filter((d) => d.deviates);
+    const versus = (label: string, a: number, b: number) => {
+      const pct = b > 0 ? change(a, b) : null;
+      return `${label} ${fmt(a)} (önceki hafta ${fmt(b)}${pct === null ? '' : `, ${signedPct(pct)}`})`;
+    };
+    return {
+      text: `${off.length ? `${nf(off.length)} günde net ciro önceki haftanın aynı gününden en az ${pctText(DEVIATION_PCT)} ayrıldı ya da karşılaştırılacak satış yoktu: ${off.map((d) => `${dayText(d.day)} ${d.changePct === null ? `${fmt(d.net)} (önceki hafta satış yok)` : signedPct(d.changePct)}`).join(', ')}.` : `Hiçbir günün net cirosu önceki haftanın aynı gününden ${pctText(DEVIATION_PCT)} ayrılmadı.`} ` +
+        `${versus('Net ciro', t.net, p.net)}; ${versus('iptal', t.cancelled, p.cancelled)}; ${versus('indirim', t.discount, p.discount)}; ${versus('silinen ürün', t.removed, p.removed)}.`,
+      rows: days.map((d) => [dayText(d.day), d.receipts || d.net ? fmt(d.net) : 'Satış yok', d.previousReceipts || d.previousNet ? fmt(d.previousNet) : 'Satış yok', d.changePct === null ? '—' : signedPct(d.changePct), fmt(d.cancelled), fmt(d.discount), fmt(d.removed)]),
+      data,
+    };
+  });
+};
+
 export const PRESET_ANSWERS: Record<string, Run> = {
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,
   branch_list: branchList,
+  weekly_deviations: weeklyDeviations,
   staff_products: staffProducts,
   staff_hours: staffHours,
   discounts,
