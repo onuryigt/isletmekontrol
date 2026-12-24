@@ -675,6 +675,7 @@ export class PosCatalogService {
       }
       const texts = dto.nameI18n !== undefined || dto.descriptionI18n !== undefined ? await lockedTexts(tx, 'pos_menu_items', id) : undefined;
       const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n, texts?.description) : undefined;
+      await lockItems(tx, access.accountId, [id]);
       const row = await trackMenu(tx, { accountId: access.accountId, businessId: item.businessId }, editor(access, name, dto.priceReason), [id], () => tx.posMenuItem.update({
         where: { id },
         data: {

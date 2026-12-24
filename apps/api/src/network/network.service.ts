@@ -20,6 +20,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PosEventsService } from '../pos/events.service';
 import { type MenuActor, trackMenu } from '../pos/menu-changes';
+import { lockItems } from '../pos/price-writer';
 import { newChecklist, readItemDefs } from '../workforce/task-model';
 import { branchPeople, targetMembers } from '../workforce/task-targets';
 import {
@@ -1019,7 +1020,9 @@ export class NetworkService {
   /** Lansmanla satışı açılan ya da kapanan şubelere menü değişikliği bildirimi gider. */
   private async trackLaunch<T>(tx: Tx, accountId: string, by: MenuActor, itemId: string | null, work: () => Promise<T>): Promise<T> {
     const item = itemId ? await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { businessId: true } }) : null;
-    return item ? trackMenu(tx, { accountId, businessId: item.businessId }, by, [itemId!], work) : work();
+    if (!item) return work();
+    await lockItems(tx, accountId, [itemId!]);
+    return trackMenu(tx, { accountId, businessId: item.businessId }, by, [itemId!], work);
   }
 
   /**

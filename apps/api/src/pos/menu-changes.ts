@@ -94,7 +94,7 @@ async function states(tx: Tx, { accountId }: Scope, ids: string[]): Promise<Map<
   return out;
 }
 
-/** Ürünlerin satış durumunu işten önce ve sonra okur, farkı kuyruğa yazar. */
+/** Ürünlerin satış durumunu işten önce ve sonra okur, farkı kuyruğa yazar. Çağıran ürünleri kilitler (`lockItems`): araya giren başkasının değişikliği bu işin sayılmasın. */
 export async function trackMenu<T>(tx: Tx, scope: Scope, by: MenuActor, ids: string[], work: () => Promise<T>): Promise<T> {
   const before = await states(tx, scope, ids);
   const result = await work();
