@@ -202,4 +202,13 @@ describe('yoğun veride satış raporları', () => {
       }
     }
   });
+
+  it('şube × seçenek ve menü ek ücreti: uzun süre sınırıyla çalışır; ek ücret araması yalnız menü içi kalemlerde yapılır', async () => {
+    await report('option-sales', { byBranch: 'yes' });
+    expect(timeouts).toContain(30_000);
+    seen.length = 0;
+    await report('branch-sell-counts', { bundle: 'yes' });
+    // Fiş başına adisyon araması bütün kalemleri okuyan sorguya eklenirse milyonlarca satırda çalışır.
+    expect(seen.filter((q) => q.text.includes('pos_ticket_lines')).map((q) => /AND i\.in_bundle\s+GROUP BY/.test(q.text))).toEqual([true]);
+  });
 });

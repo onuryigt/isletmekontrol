@@ -34,7 +34,7 @@ import { trMatch } from '../db/tr-search';
 import { TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
 import { saleDays } from './day-sql';
 import { branchCountDiff, branchInvoices, branchVat, type SideCtx, type SideReport } from './branch-side-reports';
-import { bundleExtra, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
+import { BUNDLE_EXTRA, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -80,6 +80,8 @@ export interface NetworkCtx {
   readonly unit: string;
   /** u-rapor-satis: hesabın eşikleri (olağandışı ikram varsayılanı, personel-saat alt eşiği). */
   thresholds?: SalesThresholds;
+  /** Dosyada yazılacak en çok satır; verilmezse ekranın sınırı. */
+  maxRows?: number;
 }
 
 /** Olağandışı ikram eşiği: süzgeçte verilen, yoksa hesabın ayarı, o da yoksa 2 kat ve 50 TL. */
@@ -391,8 +393,17 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
     SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br, COUNT(*) FILTER (WHERE ${now})::int AS n,
       COALESCE(SUM(${SIGNED_QTY}) FILTER (WHERE ${now}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}) FILTER (WHERE ${now}), 0)::float8 AS revenue,
       COALESCE(SUM(${SIGNED_QTY}) FILTER (WHERE NOT (${now})), 0)::float8 AS "prevQuantity", COALESCE(SUM(${SIGNED_ITEM}) FILTER (WHERE NOT (${now})), 0)::float8 AS "prevRevenue"
-      ${bundle ? sql`, COALESCE(SUM(${signedQuantity}) FILTER (WHERE i.in_bundle AND ${now}), 0)::float8 AS "bundleQty", ${BUNDLE_EXTRA_SUM} AS "bundleExtra"` : Prisma.empty}
-    FROM sales s JOIN sale_items i ON i.sale_id = s.id ${bundle ? bundleExtra(now) : Prisma.empty} WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2, 3`);
+      ${bundle ? sql`, COALESCE(SUM(${signedQuantity}) FILTER (WHERE i.in_bundle AND ${now}), 0)::float8 AS "bundleQty"` : Prisma.empty}
+    FROM sales s JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2, 3`);
+  if (bundle) {
+    // Ek ücret adisyondan fiş fiş okunur: yalnız menü içi kalemler için, ayrı sorguda.
+    const extras = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br, ${BUNDLE_EXTRA_SUM} AS extra
+      FROM sales s JOIN sale_items i ON i.sale_id = s.id ${BUNDLE_EXTRA} WHERE ${Prisma.join([...parts, now, sql`i.in_bundle`], ' AND ')} GROUP BY 1, 2, 3`);
+    const key = (r: Row) => [r.br, r.category, r.name].join('\u0000');
+    const extra = new Map(extras.map((r) => [key(r), r.extra]));
+    for (const r of both) r.bundleExtra = extra.get(key(r)) ?? 0;
+  }
   const raw = both.filter((r) => num(r.n) > 0);
   const before = new Map<string, { quantity: number; revenue: number }>();
   for (const r of both) {
@@ -415,7 +426,8 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
     }
   }
   const all = [...products.values()].sort((a, b) => num(b.total) - num(a.total) || String(a.name).localeCompare(String(b.name), 'tr'));
-  const rows = all.slice(0, MATRIX_ROWS);
+  const maxRows = ctx.maxRows ?? MATRIX_ROWS;
+  const rows = all.slice(0, maxRows);
   for (const row of rows) for (const b of branches) row[`b_${b.id}`] = num(row[`b_${b.id}`]);
   const kind: ColKind = measure === 'revenue' ? 'money' : 'number';
   const totals: Row = { total: 0 };
@@ -444,7 +456,7 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
     notes: [
       'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.',
       ...(bundle ? ['"Menü içinde", toplam adedin menüyle satılan kısmıdır. Menü ek ücreti, menü bölümündeki fiyat farkıdır ve menünün cirosuna dahildir; iki tutar toplanmaz.'] : []),
-      ...(all.length > MATRIX_ROWS ? [`İlk ${MATRIX_ROWS} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
+      ...(all.length > maxRows ? [`İlk ${maxRows} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
     ],
   };
 }

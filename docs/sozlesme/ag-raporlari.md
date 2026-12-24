@@ -30,8 +30,9 @@ Hepsi `GET /sales-reports/:slug` (izin `SALES_VIEW`), dosyası `GET /sales-repor
 - `option-sales` satırı parametresiz de `groupId`, `optionId` ve `optionIds` taşır. Aynı adlı seçenek birden çok tanımdan geliyorsa `optionId` `null`, `optionIds` hepsidir. `_link` satırın ayrıntısını (`product-options`) açar; ekranın bugünkü `_link` davranışı yeter.
 - `branch-count-diff` miktar görünümünde `totals` `null` gelir: kilo ile adet toplanmaz. Maliyeti bilinmeyen satırın tutarı 0'dır ve kartta sayısı yazar.
 - `branch-count-diff` için `STOCK_VIEW` ve Stok modülü, `branch-invoices` için `FINANCE_VIEW` ve Finans modülü de gerekir. İzin yalnız bazı şubelerdeyse yalnız onların sütunu gelir; hiçbirinde yoksa `403`.
+- `branch-sell-counts`, `branch-count-diff` ve `branch-invoices` ekranda en çok 2000 satır verir; fazlası varsa `notes` içinde yazar, toplamlar hepsini kapsar. Dosyaya bütün satırlar (en çok 50.000) yazılır.
 - Şubeler arası belge `type: "Şube"` satırında durur.
-- `staff-demographics` raporuna `Medeni durum` ve `Eğitim düzeyi` boyutları eklendi. 3 kişiden küçük grup `count: null` ve adında `(gizli)` ile gelir; tek gizli grup kalırsa en küçük komşusu da gizlenir. Ekran kendi hesabıyla açığa çıkarmamalı.
+- `staff-demographics` raporuna `Medeni durum` ve `Eğitim düzeyi` boyutları eklendi. 3 kişiden küçük grup `count: null` ve adında `(gizli)` ile gelir; gizli sayılar toplamdan bulunabiliyorsa (tek gizli grup ya da hepsi birer kişi) en küçük komşusu da gizlenir. Ekran kendi hesabıyla açığa çıkarmamalı.
 
 Örnek, `GET /sales-reports/branch-sell-counts?from=2026-05-01&to=2026-05-31&bundle=yes`:
 

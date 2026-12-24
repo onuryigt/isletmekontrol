@@ -29,7 +29,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import type { XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
-import { deliveryPlatform, discountKey, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
+import { deliveryPlatform, discountKey, isPackage, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
 import { campaignRows, MAX_CAMPAIGNS } from './campaign-report';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport, REPORT_FORMATS, type ReportFormat } from './dto';
@@ -47,7 +47,7 @@ import { readLayer } from '../pos/settings';
 import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
 import { FEE_KEY } from '../pos/delivery-fee';
 import { saleDays } from './day-sql';
-import { bundleExtra, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
+import { BUNDLE_EXTRA, BUNDLE_EXTRA_SUM, ITEM_UNITS } from './item-units';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
 import { FREE_ITEM, TREAT_VALUE, TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
@@ -308,7 +308,7 @@ const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları g
 /** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
 const LONG_TIMEOUT_MS = 30_000;
 const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history',
-  'sell-counts', 'category-compare', 'staff-matrix', 'unusual-treats', 'branch-sell-counts', 'branch-vat']);
+  'sell-counts', 'category-compare', 'staff-matrix', 'unusual-treats', 'branch-sell-counts', 'branch-vat', 'branch-count-diff', 'option-sales']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
 /** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */
@@ -406,9 +406,9 @@ export class SalesDepthService {
 
   private saleFilters(q: DepthQueryDto, staff = true): Sql[] {
     const p: Sql[] = [];
-    if (q.segment === 'pos') p.push(sql`s.order_type IS DISTINCT FROM 'DELIVERY' AND ${deliveryPlatform} IS NULL`);
-    if (q.segment === 'delivery') p.push(sql`(s.order_type='DELIVERY' OR ${deliveryPlatform} IS NOT NULL)`);
-    if (q.platform) p.push(sql`COALESCE(${deliveryPlatform},s.channel) = ${q.platform}`);
+    if (q.segment === 'pos') p.push(sql`s.order_type IS DISTINCT FROM 'DELIVERY' AND NOT ${isPackage}`);
+    if (q.segment === 'delivery') p.push(sql`(s.order_type='DELIVERY' OR ${isPackage})`);
+    if (q.platform) p.push(sql`(CASE WHEN ${isPackage} THEN ${deliveryPlatform} ELSE s.channel END) = ${q.platform}`);
     if (q.excludeStaff === 'yes') p.push(sql`NOT EXISTS (SELECT 1 FROM pos_tickets t
       JOIN pos_ticket_payments p ON p.account_id=t.account_id AND p.ticket_id=t.id
       WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id AND p.kind='STAFF_POINTS' AND p.status='SUCCESS')`);
@@ -547,6 +547,7 @@ export class SalesDepthService {
     const thresholds = await loadThresholds(ctx.tx, ctx.accountId);
     return buildNetwork(slug, {
       tx: ctx.tx, access: ctx.access, scope: ctx.scope, dropped: ctx.allBranches.filter((b) => !ctx.scope.branchIds.includes(b.id)), q: ctx.q, model, thresholds,
+      maxRows: ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : undefined,
       range: async (maxDays, money = true) => (money ? this.range(ctx, maxDays) : this.bounds(ctx, maxDays)),
       settingsRange: (maxDays, branches) => {
         const range = this.bounds(ctx, maxDays);
@@ -1477,7 +1478,7 @@ export class SalesDepthService {
         COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat_value,
         COUNT(DISTINCT s.id) FILTER (WHERE NOT i.deleted)::int AS receipts
       ${FROM} ${receiptLines} ${join}
-      ${bundleExtra()}
+      ${BUNDLE_EXTRA}
       WHERE ${W} GROUP BY 1 ${having} ORDER BY revenue DESC, quantity DESC, 1`);
     const revenue = raw.reduce((a, r) => a + num(r.revenue), 0);
     const quantity = raw.reduce((a, r) => a + num(r.quantity), 0);

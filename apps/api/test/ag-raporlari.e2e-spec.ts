@@ -408,6 +408,25 @@ describe('ağ raporları ve telefonda çok şube', () => {
       expect(await slugs(A)).toEqual(expect.arrayContaining(['branch-count-diff', 'branch-vat', 'branch-invoices']));
       expect((await slugs(S)).filter((s: string) => s.startsWith('branch-'))).toEqual([]);
     });
+
+    it('ekran 2000 satırla sınırlı, dosya bütün satırları yazar: satırların toplamı toplam satırıdır', async () => {
+      const [day, n] = ['2026-08-10', 2_005];
+      await db.query(`INSERT INTO stock_products (id, account_id, business_id, category_id, unit_id, name, code, created_by_name, updated_at)
+        SELECT gen_random_uuid(), p.account_id, p.business_id, p.category_id, p.unit_id, 'Çok ' || k, 'COK' || k, 'Sahip', now() FROM stock_products p, generate_series(1, ${n}) k WHERE p.id = $1`, [product['Bardak']]);
+      const count = (await db.query(`INSERT INTO stock_counts (id, account_id, business_id, branch_id, warehouse_id, count_date, status, created_by_name, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'APPROVED', 'Sayan', now()) RETURNING id`, [A.accountId, A.businessId, branch.merkez, depot.merkez, day])).rows[0].id;
+      await db.query(`INSERT INTO stock_count_lines (id, account_id, count_id, product_id, counted_quantity, approved, unit_cost, correction, updated_at) SELECT gen_random_uuid(), account_id, $2, id, 0, true, 100, -1, now() FROM stock_products WHERE account_id = $1 AND name LIKE 'Çok %'`, [A.accountId, count]);
+      const sale = (await db.query(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, total, updated_at) SELECT gen_random_uuid(), account_id, business_id, branch_id, source_id, 'cok-urun', $2::date, $2::date, ${n}, now() FROM sales WHERE account_id = $1 AND branch_id = $3 LIMIT 1 RETURNING id`, [A.accountId, day, branch.merkez])).rows[0].id;
+      await db.query(`INSERT INTO sale_items (id, account_id, sale_id, name, quantity, unit_price, total) SELECT gen_random_uuid(), $1, $2, 'Çok ' || k, 1, 1, 1 FROM generate_series(1, ${n}) k`, [A.accountId, sale]);
+      const q = { from: day, to: day };
+      for (const [slug, total] of [['branch-count-diff', -100 * n], ['branch-sell-counts', n]] as const) {
+        const screen = await report(slug, q);
+        expect([slug, screen.rows.length, screen.totals.total]).toEqual([slug, 2_000, total]);
+        expect(screen.notes.join(' ')).toContain('İlk 2000');
+        const [, ...lines] = (await api(A).get(`/sales-reports/${slug}/export`).query({ ...q, format: 'csv', columns: 'name,total' }).expect(200)).text.trim().split('\r\n');
+        const product = lines.filter((l: string) => l.includes('Çok '));
+        expect([slug, product.length]).toEqual([slug, n]);
+      }
+    });
   });
 
   describe('telefonda bütün şubeler', () => {

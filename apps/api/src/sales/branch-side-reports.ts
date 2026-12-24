@@ -21,8 +21,9 @@ type Kind = 'money' | 'number';
 const num = (v: unknown) => Number(v ?? 0);
 const qty = (v: number) => Math.round(v * 1000) / 1000;
 const c = (key: string, label: string, kind: 'text' | Kind = 'text') => ({ key, label, kind });
+/** Ekrandaki en çok satır; dosyaya hepsi yazılır. */
 const MAX_ROWS = 2000;
-const TRUNCATED = `İlk ${MAX_ROWS} satır gösteriliyor; toplamlar bütün satırları kapsar.`;
+const TRUNCATED = `İlk ${MAX_ROWS} satır gösteriliyor; toplamlar bütün satırları kapsar. Hepsi için Excel'i kullanın.`;
 
 export type SideReport = 'branch-count-diff' | 'branch-vat' | 'branch-invoices';
 export interface SideCtx extends NetworkCtx {
@@ -81,34 +82,39 @@ export async function branchCountDiff(ctx: SideCtx): Promise<NetworkResult> {
     sql`c.count_date BETWEEN ${range.fromDay}::date AND ${range.toDay}::date`, sql`l.correction IS NOT NULL`,
   ];
   if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`p.name`, ctx.q.q)} OR ${trMatch(sql`p.code`, ctx.q.q)})`);
+  const counted = sql`JOIN stock_count_lines l ON l.count_id = c.id JOIN stock_products p ON p.id = l.product_id`;
   // Satır tutarı sayım onayındaki gibi satır satır kuruşa yuvarlanır.
   const amount = sql`ROUND(l.correction * l.unit_cost)`;
-  const raw = await ctx.tx.$queryRaw<{ br: string; id: string | null; counts: number; quantity: number; amount: number; shortage: number; surplus: number; uncosted: number }[]>(sql`
-    SELECT c.branch_id::text AS br, l.product_id::text AS id, COUNT(DISTINCT c.id)::int AS counts,
-      SUM(l.correction)::float8 AS quantity, COALESCE(SUM(${amount}), 0)::float8 AS amount,
+  const lineSums = await ctx.tx.$queryRaw<{ br: string; id: string; quantity: number; amount: number; shortage: number; surplus: number; uncosted: number }[]>(sql`
+    SELECT c.branch_id AS br, l.product_id AS id, SUM(l.correction)::float8 AS quantity, COALESCE(SUM(${amount}), 0)::float8 AS amount,
       COALESCE(SUM(${amount}) FILTER (WHERE l.correction < 0), 0)::float8 AS shortage, COALESCE(SUM(${amount}) FILTER (WHERE l.correction > 0), 0)::float8 AS surplus,
       COUNT(*) FILTER (WHERE l.unit_cost IS NULL AND l.correction <> 0)::int AS uncosted
-    FROM stock_counts c JOIN stock_count_lines l ON l.count_id = c.id JOIN stock_products p ON p.id = l.product_id
-    WHERE ${Prisma.join(parts, ' AND ')}
-    GROUP BY GROUPING SETS ((1, 2), (1))`);
-  const perBranch = new Map(raw.filter((r) => r.id === null).map((r) => [r.br, r]));
-  const lines = raw.filter((r) => r.id !== null && (num(r.quantity) !== 0 || num(r.amount) !== 0));
+    FROM stock_counts c ${counted} WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2`);
+  const countRows = await ctx.tx.$queryRaw<{ br: string; counts: number }[]>(sql`
+    SELECT c.branch_id AS br, COUNT(*)::int AS counts FROM stock_counts c
+    WHERE c.id IN (SELECT c.id FROM stock_counts c ${counted} WHERE ${Prisma.join(parts, ' AND ')}) GROUP BY 1`);
+  const perBranch = new Map(countRows.map(({ br, counts }) => {
+    const own = lineSums.filter((r) => r.br === br);
+    const sum = (key: 'amount' | 'shortage' | 'surplus' | 'uncosted') => own.reduce((a, r) => a + num(r[key]), 0);
+    return [br, { counts: num(counts), amount: sum('amount'), shortage: sum('shortage'), surplus: sum('surplus'), uncosted: sum('uncosted') }];
+  }));
+  const lines = lineSums.filter((r) => num(r.quantity) !== 0 || num(r.amount) !== 0);
   const branches = covered.filter((b) => !b.archived || perBranch.has(b.id));
   const products = new Map((await ctx.tx.stockProduct.findMany({
-    where: { id: { in: [...new Set(lines.map((r) => r.id!))] } }, select: { id: true, name: true, archivedAt: true, unitId: true, category: { select: { name: true } } },
+    where: { id: { in: [...new Set(lines.map((r) => r.id))] } }, select: { id: true, name: true, archivedAt: true, unitId: true, category: { select: { name: true } } },
   })).map((p) => [p.id, p]));
   const units = new Map((await ctx.tx.stockUnit.findMany({ select: { id: true, abbreviation: true } })).map((u) => [u.id, u.abbreviation]));
   const kind: Kind = byQuantity ? 'number' : 'money';
   const table = pivot(branches, lines.map((r) => {
-    const p = products.get(r.id!);
-    return { id: r.id!, branchId: r.br, value: num(byQuantity ? r.quantity : r.amount), head: { name: p?.name ?? '', category: p?.category.name ?? '', unit: units.get(p?.unitId ?? '') ?? '', archived: !!p?.archivedAt, _productId: r.id } };
+    const p = products.get(r.id);
+    return { id: r.id, branchId: r.br, value: num(byQuantity ? r.quantity : r.amount), head: { name: p?.name ?? '', category: p?.category.name ?? '', unit: units.get(p?.unitId ?? '') ?? '', archived: !!p?.archivedAt, _productId: r.id } };
   }), kind);
   const rows = table.rows.sort((a, b) => num(a.total) - num(b.total) || String(a.name).localeCompare(String(b.name), 'tr'));
   const total = (key: 'shortage' | 'surplus' | 'amount' | 'counts' | 'uncosted') => [...perBranch.values()].reduce((a, r) => a + num(r[key]), 0);
   return {
     range,
     columns: [c('name', 'Ürün'), c('category', 'Kategori'), c('unit', 'Birim'), ...table.columns],
-    rows: rows.slice(0, MAX_ROWS),
+    rows: rows.slice(0, ctx.maxRows ?? MAX_ROWS),
     // Kilo ile adet toplanmaz: miktar görünümünde toplam satırı yoktur.
     totals: byQuantity ? null : table.totals,
     cards: [
@@ -196,7 +202,7 @@ export async function branchInvoices(ctx: SideCtx): Promise<NetworkResult> {
   return {
     range,
     columns: [c('party', 'Cari'), c('type', 'Tür'), ...table.columns],
-    rows: rows.slice(0, MAX_ROWS),
+    rows: rows.slice(0, ctx.maxRows ?? MAX_ROWS),
     totals: table.totals,
     cards: [
       { key: 'total', label: sales ? 'Satış faturası' : 'Alış faturası', value: sum(raw, 'total'), kind: 'money', hint: 'KDV dahil, iadeler düşülmüş' },
