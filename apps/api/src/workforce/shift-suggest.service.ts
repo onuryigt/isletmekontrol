@@ -26,6 +26,7 @@ import { businessLimitsOf, loadEffectiveLimits } from './planning-limits';
 import { clockOf } from './planning-rules';
 import { DraftWriteRow, SkippedDraft, writeShiftDrafts } from './shift-drafts.service';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
+import { writtenBy } from './shift-source';
 import { SuggestPerson, suggestionSummary, suggestWeek } from './shift-suggest';
 import { activeBranches, branchTimeZone, expandUnits, loadBranch } from './workplace';
 
@@ -212,6 +213,7 @@ export class ShiftSuggestService {
             endsAt,
             stationId: item.stationId ?? null,
             note: item.label?.trim() || null,
+            ...writtenBy('SUGGESTION', access.userId),
             createdById: access.userId,
           },
           select: { id: true },
@@ -283,7 +285,7 @@ export class ShiftSuggestService {
         }
         rows.push({ membershipId: item.membershipId, startsAt, endsAt, stationId: item.stationId ?? null, note: item.label?.trim() || null });
       }
-      const written = await writeShiftDrafts(tx, access, branch, rows);
+      const written = await writeShiftDrafts(tx, access, branch, rows, 'SUGGESTION');
       const skipped = [...early, ...written.skipped];
       const minutes = written.created.reduce((a, d) => a + Math.round((d.endsAt.getTime() - d.startsAt.getTime()) / 60_000), 0);
       let runId: string | null = null;

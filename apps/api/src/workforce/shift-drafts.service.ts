@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
+import type { ShiftSource } from '@prisma/client';
+
 import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
@@ -37,6 +39,7 @@ type DraftRow = {
   endsAt: Date;
   note: string | null;
   stationId: string | null;
+  source: ShiftSource | null;
 };
 
 /** Taslak tablosu kişiye ilişki taşımaz; adlar tek sorguyla eklenir. */
@@ -57,6 +60,7 @@ const view = (d: DraftRow & { personName: string }) => ({
   endsAt: d.endsAt,
   note: d.note,
   stationId: d.stationId,
+  source: d.source,
 });
 
 function range(dto: { from: string; to: string }) {
@@ -176,6 +180,7 @@ export class ShiftDraftsService {
           endsAt: end,
           note: dto.note || null,
           stationId: dto.stationId ?? null,
+          source: 'MANUAL',
           createdById: access.userId,
         },
       });
@@ -295,6 +300,8 @@ export class ShiftDraftsService {
             endsAt: d.endsAt,
             note: d.note,
             stationId: d.stationId,
+            source: d.source,
+            ...(d.source ? { proposedById: d.createdById, approvedById: access.userId } : {}),
             createdById: access.userId,
           },
         });
@@ -387,6 +394,7 @@ export class ShiftDraftsService {
             endsAt: end,
             note: s.note,
             stationId: s.stationId,
+            source: 'COPY',
             createdById: access.userId,
           },
         });
@@ -434,6 +442,7 @@ export async function writeShiftDrafts(
   access: Access,
   branch: Parameters<typeof loadShiftIssues>[4],
   rows: DraftWriteRow[],
+  source: ShiftSource,
 ): Promise<{ created: WrittenDraft[]; skipped: SkippedDraft[]; warnings: number }> {
   const created: WrittenDraft[] = [];
   const skipped: SkippedDraft[] = [];
@@ -451,7 +460,7 @@ export async function writeShiftDrafts(
         continue;
       }
       const d = await tx.shiftDraft.create({
-        data: { accountId: access.accountId, branchId: branch.id, membershipId: null, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null, createdById: access.userId },
+        data: { accountId: access.accountId, branchId: branch.id, membershipId: null, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null, source, createdById: access.userId },
         select: { id: true },
       });
       created.push({ id: d.id, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt });
@@ -497,6 +506,7 @@ export async function writeShiftDrafts(
         endsAt: r.endsAt,
         note: r.note || null,
         stationId: r.stationId ?? null,
+        source,
         createdById: access.userId,
       },
       select: { id: true },

@@ -202,6 +202,9 @@ export class OpenShiftsService {
           startsAt: r.startsAt,
           endsAt: r.endsAt,
           note: r.note,
+          source: 'OPEN_SHIFT',
+          proposedById: member.userId,
+          approvedById: access.userId,
           createdById: access.userId,
         },
       });

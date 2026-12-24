@@ -28,6 +28,7 @@ import {
   slotsFromShifts,
   TemplateSlot,
 } from './shift-template';
+import { writtenBy } from './shift-source';
 import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
 
@@ -129,6 +130,9 @@ export interface TemplatePlan {
   /** Uygun olmadığını bildiren birine vardiya yazılacaksa true: uygulamak için onay gerekir. */
   needsConfirmation: boolean;
 }
+
+/** Kayıtlı şablondan mı, başka haftanın kopyasından mı. */
+const planSource = (plan: TemplatePlan) => (plan.templateId ? 'TEMPLATE' : 'COPY');
 
 type PlanBranch = TemplateRow['branch'];
 
@@ -550,7 +554,7 @@ export class ShiftTemplatesService {
       }
       skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason: it.reason ?? 'Atlandı.' });
     }
-    const written = await writeShiftDrafts(tx, access, branch, rows);
+    const written = await writeShiftDrafts(tx, access, branch, rows, planSource(plan));
     for (const s of written.skipped) skipped.push({ membershipId: s.membershipId, personName: s.personName, startsAt: s.startsAt, endsAt: s.endsAt, reason: s.reason });
     const unassigned = written.created.filter((d) => !d.membershipId).length;
     return { target: 'draft' as const, drafted: written.created.length, draftUnassigned: unassigned, draftSkipped: skipped, draftWarnings: written.warnings };
@@ -597,6 +601,7 @@ export class ShiftTemplatesService {
           startsAt: i.startsAt,
           endsAt: i.endsAt,
           note: i.label,
+          ...writtenBy(planSource(plan), access.userId),
           createdById: access.userId,
         })),
       });
