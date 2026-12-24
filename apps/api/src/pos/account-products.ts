@@ -5,6 +5,8 @@
  * harcama ayrı satırda durur.
  */
 
+import type { Prisma } from '@prisma/client';
+
 import type { Tx } from '../db/prisma.service';
 import { allocate } from './money';
 import type { AllocationRow } from './payment-kinds';
@@ -66,6 +68,15 @@ export function productTotals(charges: ProductCharge[]): AccountProduct[] {
   return [...out.values()].map((r) => ({ ...r, quantity: r.quantity === null ? null : Math.round(r.quantity * 1000) / 1000 })).sort((a, b) => b.amount - a.amount || (a.name ?? '').localeCompare(b.name ?? '', 'tr'));
 }
 
+/** Dönem verilmezse carinin bütün geçmişi okunur: adisyonlar parça parça, yalnız fiyatın istediği alanlarla gelir. */
+const BATCH = 1000;
+const DISCOUNT = { discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true } as const;
+const TICKET_FIELDS = {
+  id: true, ...DISCOUNT, serviceChargeType: true, serviceChargeValue: true, guestCount: true,
+  lines: { select: { id: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, removedAt: true, ...DISCOUNT } },
+  refunds: { where: { kind: { not: OPEN_RETURN }, saleId: { not: null } }, orderBy: { seq: 'asc' }, select: { payments: true, lines: true } },
+} satisfies Prisma.PosTicketSelect;
+
 /** Dönem iş gününe göredir; iade, satışın yapıldığı güne yazılır. Şubesi belli olmayan hareket ekstredeki gibi herkese görünür. */
 export async function accountProducts(tx: Tx, partyId: string, range: { from: string | null; to: string | null }, branchIds: string[]) {
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
@@ -75,22 +86,27 @@ export async function accountProducts(tx: Tx, partyId: string, range: { from: st
     select: { amount: true, paymentId: true, ticketId: true, businessDate: true, createdAt: true },
     orderBy: { createdAt: 'asc' },
   });
-  const paymentIds = charges.flatMap((c) => (c.paymentId ? [c.paymentId] : []));
-  const ticketIds = [...new Set(charges.flatMap((c) => (c.ticketId ? [c.ticketId] : [])))];
-  const back = await tx.posAccountEntry.groupBy({ by: ['paymentId'], where: { partyId, kind: 'ADJUST', reversedAt: null, paymentId: { in: paymentIds } }, _sum: { amount: true } });
-  const backOf = new Map(back.map((b) => [b.paymentId, b._sum.amount ?? 0]));
-  const payments = new Map((await tx.posTicketPayment.findMany({ where: { id: { in: paymentIds } }, select: { id: true, allocation: true } })).map((p) => [p.id, p.allocation as unknown as AllocationRow[] | null]));
-  const tickets = await tx.posTicket.findMany({ where: { id: { in: ticketIds } }, include: { lines: true, refunds: { where: { kind: { not: OPEN_RETURN }, saleId: { not: null } }, orderBy: { seq: 'asc' } } } });
+  const backOf = new Map<string, number>();
+  const payments = new Map<string, AllocationRow[] | null>();
   // Kalemin birim payı: tutarla ödenen adisyonda adet, ödenen payın kalem netine oranıdır.
   const lineOf = new Map<string, { quantity: number; net: number }>();
-  for (const t of tickets) {
-    const { tops } = priceOf(t);
-    for (const l of t.lines) lineOf.set(l.id, { quantity: Number(l.quantity), net: tops.get(l.id)?.net ?? 0 });
+  const refundsOf = new Map<string, { payments: unknown; lines: unknown }[]>();
+  for (let at = 0; at < charges.length; at += BATCH) {
+    const part = charges.slice(at, at + BATCH);
+    const paymentIds = part.flatMap((c) => (c.paymentId ? [c.paymentId] : []));
+    const ticketIds = [...new Set(part.flatMap((c) => (c.ticketId ? [c.ticketId] : [])))];
+    const back = await tx.posAccountEntry.groupBy({ by: ['paymentId'], where: { partyId, kind: 'ADJUST', reversedAt: null, paymentId: { in: paymentIds } }, _sum: { amount: true } });
+    for (const b of back) backOf.set(b.paymentId!, b._sum.amount ?? 0);
+    for (const p of await tx.posTicketPayment.findMany({ where: { id: { in: paymentIds } }, select: { id: true, allocation: true } })) payments.set(p.id, p.allocation as unknown as AllocationRow[] | null);
+    for (const t of await tx.posTicket.findMany({ where: { id: { in: ticketIds } }, select: TICKET_FIELDS })) {
+      const { tops } = priceOf(t);
+      for (const l of t.lines) lineOf.set(l.id, { quantity: Number(l.quantity), net: tops.get(l.id)?.net ?? 0 });
+      refundsOf.set(t.id, t.refunds);
+    }
   }
-  const refundsOf = new Map(tickets.map((t) => [t.id, t.refunds]));
   const items = productTotals(charges.map((c) => ({
     day: (c.businessDate ?? c.createdAt).toISOString().slice(0, 10),
-    net: -c.amount - (backOf.get(c.paymentId) ?? 0),
+    net: -c.amount - (backOf.get(c.paymentId ?? '') ?? 0),
     rows: ((c.paymentId && payments.get(c.paymentId)) || []).map(({ lineId, name, menuItemId, amount, quantity }) => {
       const l = lineOf.get(lineId);
       return { lineId, name, menuItemId: menuItemId ?? null, amount, quantity: quantity ?? (l?.net ? (l.quantity * amount) / l.net : null) };

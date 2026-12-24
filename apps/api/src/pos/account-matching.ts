@@ -26,7 +26,8 @@ export interface MatchEntry {
   ticketNumber: number | null;
   paymentId: string | null;
   createdAt: Date;
-  matching: unknown;
+  /** Dağıtım kararı yazılmamış eski tahsilat. */
+  legacy: boolean;
   reversesId: string | null;
 }
 export interface MatchLink { creditEntryId: string; chargeEntryId: string; amount: number }
@@ -58,7 +59,7 @@ export function matchBook(entries: MatchEntry[], links: MatchLink[]) {
   }).sort(byTime);
   const credits: Credit[] = live.filter((e) => e.amount > 0 && !isBack(e)).map((e) => {
     const used = usedOf.get(e.id) ?? 0;
-    return { entryId: e.id, createdAt: e.createdAt, amount: e.amount, used, free: e.amount - used, legacy: e.matching == null };
+    return { entryId: e.id, createdAt: e.createdAt, amount: e.amount, used, free: e.amount - used, legacy: e.legacy };
   }).sort(byTime);
   let unmatched = sum(credits, (c) => (c.legacy ? c.free : 0));
   const totals = { remaining: sum(debts, (d) => d.remaining), unmatched, advance: sum(credits, (c) => (c.legacy ? 0 : c.free)) };
@@ -82,11 +83,21 @@ export function openDebts({ debts, totals }: MatchBook): { amount: number; creat
 
 export interface Pick { id: string; amount?: number; remaining?: number }
 
-export const MATCH_FIELDS = { id: true, kind: true, amount: true, ticketId: true, ticketNumber: true, paymentId: true, createdAt: true, matching: true, reversesId: true } as const;
+/** Carilerin geri alınmamış hareketleri ve eşleşmeleri. Dağıtım kararının gövdesi taşınmaz: cari listesi binlerce hareketi birlikte okur. */
+export async function loadRows(tx: Tx, partyIds: string[]) {
+  const party = Prisma.sql`party_id = ANY(${partyIds}::uuid[])`;
+  const entries = await tx.$queryRaw<(MatchEntry & { partyId: string })[]>(Prisma.sql`
+    SELECT party_id AS "partyId", id, kind, amount, ticket_id AS "ticketId", ticket_number AS "ticketNumber", payment_id AS "paymentId",
+      created_at AS "createdAt", matching IS NULL AS legacy, reverses_id AS "reversesId"
+    FROM pos_account_entries WHERE ${party} AND reversed_at IS NULL`);
+  const links = await tx.$queryRaw<(MatchLink & { partyId: string })[]>(Prisma.sql`
+    SELECT party_id AS "partyId", credit_entry_id AS "creditEntryId", charge_entry_id AS "chargeEntryId", amount
+    FROM pos_account_allocations WHERE ${party} AND released_at IS NULL`);
+  return { entries, links };
+}
 
 export async function loadBook(tx: Tx, partyId: string): Promise<MatchBook> {
-  const entries = await tx.posAccountEntry.findMany({ where: { partyId, reversedAt: null }, select: MATCH_FIELDS });
-  const links = await tx.posAccountAllocation.findMany({ where: { partyId, releasedAt: null }, select: { creditEntryId: true, chargeEntryId: true, amount: true } });
+  const { entries, links } = await loadRows(tx, [partyId]);
   return matchBook(entries, links);
 }
 
@@ -96,15 +107,19 @@ interface Owner { accountId: string; businessId: string; partyId: string; byName
 export async function link(tx: Tx, o: Owner, credits: Credit[], debts: Debt[], want: Map<string, number>) {
   const now = new Date();
   const data: Prisma.PosAccountAllocationCreateManyInput[] = [];
+  // Biten alacağa dönülmez: yıllardır işleyen caride binlerce borç ile alacak çarpıştırılmaz.
+  const free = credits.filter((c) => c.free > 0);
+  let at = 0;
   for (const d of debts) {
     let need = Math.min(d.remaining, want.get(d.entryId) ?? 0);
-    for (const c of credits) {
+    while (need > 0 && at < free.length) {
+      const c = free[at];
       const amount = Math.min(need, c.free);
-      if (amount <= 0) continue;
       data.push({ id: randomUUID(), ...o, creditEntryId: c.entryId, chargeEntryId: d.entryId, amount, createdAt: now });
       c.free -= amount; c.used += amount;
       d.paid += amount; d.remaining -= amount;
       need -= amount;
+      if (c.free <= 0) at++;
     }
   }
   if (data.length) await tx.posAccountAllocation.createMany({ data });

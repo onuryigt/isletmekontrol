@@ -1,14 +1,15 @@
-import { aging, matchBook, openDebts, ticketRows, wanted, type MatchEntry } from './account-matching';
+import type { Tx } from '../db/prisma.service';
+import { aging, link, matchBook, openDebts, ticketRows, wanted, type MatchEntry } from './account-matching';
 import { chargeRows, productTotals } from './account-products';
 
 const DAY = 86_400_000, T0 = Date.UTC(2027, 0, 1);
 const row = (id: string, kind: string, amount: number, day: number, extra: Partial<MatchEntry> = {}): MatchEntry =>
-  ({ id, kind, amount, ticketId: kind === 'CHARGE' ? 't-' + id : null, ticketNumber: null, paymentId: null, createdAt: new Date(T0 + day * DAY), matching: null, reversesId: null, ...extra });
+  ({ id, kind, amount, ticketId: kind === 'CHARGE' ? 't-' + id : null, ticketNumber: null, paymentId: null, createdAt: new Date(T0 + day * DAY), legacy: true, reversesId: null, ...extra });
 
 describe('cari eşleşme defteri', () => {
   it('bakiye = −kalan + eşleşmemiş + avans; iade kendi borcundan düşer', () => {
     const entries = [row('a', 'CHARGE', -300, 0, { paymentId: 'p' }), row('b', 'CHARGE', -300, 1), row('r', 'ADJUST', 100, 2, { paymentId: 'p' }),
-      row('eski', 'COLLECTION', 150, 3), row('yeni', 'COLLECTION', 250, 4, { matching: {} })];
+      row('eski', 'COLLECTION', 150, 3), row('yeni', 'COLLECTION', 250, 4, { legacy: false })];
     const book = matchBook(entries, [{ creditEntryId: 'yeni', chargeEntryId: 'b', amount: 200 }]);
     expect(book.debts.map((d) => [d.entryId, d.owed, d.remaining, d.covered])).toEqual([['a', 200, 200, 150], ['b', 300, 100, 0]]);
     expect(book.totals).toEqual({ remaining: 300, unmatched: 150, advance: 50 });
@@ -30,6 +31,20 @@ describe('cari eşleşme defteri', () => {
     expect([...wanted(book, [{ id: 'T', amount: 150 }]).want]).toEqual([['a', 100], ['b', 50]]);
     expect(() => wanted(book, [{ id: 't', remaining: 200 }])).toThrow();
     expect(() => wanted(book, [{ id: 'yok' }])).toThrow();
+  });
+});
+
+describe('alacakların borçlara dağılımı', () => {
+  it('biten alacağa dönmez; bir alacak birkaç borca, bir borç birkaç alacağa sırayla bölünür', async () => {
+    const entries = [row('a', 'CHARGE', -300, 0), row('b', 'CHARGE', -300, 1), row('c', 'CHARGE', -300, 2),
+      ...[100, 250, 400].map((amount, i) => row('t' + i, 'COLLECTION', amount, 3 + i, { legacy: false }))];
+    const book = matchBook(entries, [{ creditEntryId: 't0', chargeEntryId: 'a', amount: 100 }]);
+    const saved: unknown[][] = [];
+    const tx = { posAccountAllocation: { createMany: async ({ data }: { data: { creditEntryId: string; chargeEntryId: string; amount: number }[] }) => { saved.push(...data.map((d) => [d.creditEntryId, d.chargeEntryId, d.amount])); } } } as unknown as Tx;
+    await link(tx, { accountId: 'h', businessId: 'i', partyId: 'p', byName: 'x' }, book.credits, book.debts, new Map([['a', 200], ['b', 120], ['c', 300]]));
+    expect(saved).toEqual([['t1', 'a', 200], ['t1', 'b', 50], ['t2', 'b', 70], ['t2', 'c', 300]]);
+    expect(book.credits.map((c) => c.free)).toEqual([0, 0, 30]);
+    expect(book.debts.map((d) => d.remaining)).toEqual([0, 180, 0]);
   });
 });
 

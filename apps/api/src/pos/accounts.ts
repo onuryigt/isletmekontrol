@@ -13,7 +13,7 @@ import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
-import { link, loadBook, MATCH_FIELDS, matchBook, openDebts, releaseOver, type MatchEntry, type MatchLink } from './account-matching';
+import { link, loadBook, loadRows, matchBook, openDebts, releaseOver, type MatchEntry, type MatchLink } from './account-matching';
 import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
 import { corporateFor, corporateGate, recordUsage } from './corporate/corporate-db';
@@ -104,8 +104,7 @@ export async function accountSummaries(
 ): Promise<Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>> {
   const out = new Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>();
   if (!parties.length) return out;
-  const rows = await tx.posAccountEntry.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, reversedAt: null }, select: { partyId: true, ...MATCH_FIELDS } });
-  const links = await tx.posAccountAllocation.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, releasedAt: null }, select: { partyId: true, creditEntryId: true, chargeEntryId: true, amount: true } });
+  const { entries: rows, links } = await loadRows(tx, parties.map((p) => p.id));
   const by = new Map<string, MatchEntry[]>(parties.map((p) => [p.id, []]));
   for (const r of rows) by.get(r.partyId)?.push(r);
   const linksOf = new Map<string, MatchLink[]>(parties.map((p) => [p.id, []]));

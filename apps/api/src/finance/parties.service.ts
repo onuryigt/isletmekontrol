@@ -622,7 +622,7 @@ export class PartiesService {
   /** Carinin aldığı ürünler; toplam, dönemin cari hareketlerindeki satışa eşittir. */
   products(access: Access, id: string, q: PartyProductsQueryDto) {
     requireAny(access, LEDGER_READERS);
-    return this.db.run(access, (tx) => this.productData(tx, access, id, q));
+    return this.db.run(access, (tx) => this.productData(tx, access, id, q), { timeoutMs: 30_000 });
   }
 
   async productsExport(access: Access, id: string, q: PartyProductsQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
