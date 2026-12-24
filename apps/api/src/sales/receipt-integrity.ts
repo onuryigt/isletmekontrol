@@ -90,6 +90,9 @@ export const deliveryPlatform = sql`(SELECT COALESCE(o.platform,d.channel)
   FROM pos_tickets t JOIN pos_deliveries d ON d.account_id=t.account_id AND d.ticket_id=t.id AND d.branch_id=t.branch_id
   LEFT JOIN pos_external_orders o ON o.account_id=d.account_id AND o.delivery_id=d.id AND o.branch_id=d.branch_id
   WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id ORDER BY o.created_at LIMIT 1)`;
+/** Fişin paketi var mı. Uzun dönemde veritabanı paketleri bir kez okuyup eşleştirir; `deliveryPlatform` fiş başına arar. */
+export const isPackage = sql`EXISTS (SELECT 1 FROM pos_tickets t JOIN pos_deliveries d ON d.account_id=t.account_id AND d.ticket_id=t.id AND d.branch_id=t.branch_id
+  WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id)`;
 
 // Eski fişlerde yalnız kalemde bulunan adı veya sebebi, indirim toplamı tutuyorsa kullan.
 // Rapor ve kalem bağlantısı aynı fişleri bulmalı.

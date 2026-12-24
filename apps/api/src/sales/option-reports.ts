@@ -33,6 +33,8 @@ export interface OptionReportCtx {
   limit: number;
   /** Seçim grupları raporunda dönem kullanımı (seçim adedi, ek ciro) eklensin; yoksa tarihsiz yapı raporu. */
   usage?: boolean;
+  /** Seçim grubu satışlarında şube sütunları; verilmezse yazılmaz. */
+  branches?: { id: string; name: string; archived: boolean }[];
 }
 
 /** Kardo ile aynı: seçenek raporlarında en uzun aralık 730 gün (B·R267–R269). */
@@ -148,16 +150,35 @@ export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
   const search = ctx.q?.trim()
     ? sql`(${trMatch(sql`l.name`, ctx.q)} OR ${trMatch(sql`l.group_name`, ctx.q)} OR EXISTS (SELECT 1 FROM pos_ticket_lines pp WHERE pp.ticket_id = l.ticket_id AND pp.id = l.parent_line_id AND ${trMatch(sql`pp.name`, ctx.q)}))`
     : sql`TRUE`;
+  const label = sql`COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type`;
+  const from = sql`${LINES} LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
+    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${groupFilter(ctx, sql`l.option_group_id`)} AND ${search}`;
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-    SELECT COALESCE(l.group_name, 'Grupsuz') AS grp, l.name AS option, ${GROUP_TYPE} AS type,
+    SELECT ${label},
       COALESCE(SUM(l.quantity), 0)::float8 AS quantity, COALESCE(SUM(${EXTRA}), 0)::float8 AS extra,
-      COUNT(DISTINCT s.id)::int AS receipts, COUNT(DISTINCT l.parent_line_id)::int AS lines
-    ${LINES} LEFT JOIN pos_option_groups g ON g.id = l.option_group_id
-    WHERE ${ctx.where} AND l.kind IN ('OPTION', 'PORTION') AND ${tab(ctx.groupBy)} AND ${groupFilter(ctx, sql`l.option_group_id`)} AND ${search}
+      COUNT(DISTINCT s.id)::int AS receipts, COUNT(DISTINCT l.parent_line_id)::int AS lines,
+      array_agg(DISTINCT l.option_group_id::text) FILTER (WHERE l.option_group_id IS NOT NULL) AS groups,
+      array_agg(DISTINCT l.option_id::text) FILTER (WHERE l.option_id IS NOT NULL) AS options
+    ${from}
     GROUP BY 1, 2, 3 ORDER BY 1, quantity DESC, 2 LIMIT ${ctx.limit}`);
   const groupQty = new Map<string, number>();
   for (const r of raw) groupQty.set(String(r.grp), (groupQty.get(String(r.grp)) ?? 0) + num(r.quantity));
+  // Şube sütunları: aynı satırların şube başına adedi.
+  const rowKey = (r: Row) => [r.grp, r.option, r.type].join('\u0000');
+  const perBranch = ctx.branches
+    ? await ctx.tx.$queryRaw<Row[]>(sql`SELECT ${label}, s.branch_id::text AS br, COALESCE(SUM(l.quantity), 0)::float8 AS quantity ${from} GROUP BY 1, 2, 3, 4`)
+    : [];
+  const sold = new Map(perBranch.map((r) => [`${rowKey(r)}\u0000${r.br}`, qty(r.quantity)]));
+  const active = new Set(perBranch.map((r) => String(r.br)));
+  const branches = (ctx.branches ?? []).filter((b) => !b.archived || active.has(b.id));
+  const single = (list: unknown) => (Array.isArray(list) && list.length === 1 ? String(list[0]) : null);
   const rows = raw.map((r) => ({
+    // Aynı adlı grup ya da seçenek birden çok tanımdan geliyorsa tek kimlik yoktur.
+    groupId: single(r.groups),
+    optionId: single(r.options),
+    optionIds: (r.options as string[] | null) ?? [],
+    ...(single(r.groups) ? { _link: { slug: 'product-options', params: { optionGroups: single(r.groups)!, q: String(r.option).slice(0, 80) } } } : {}),
+    ...Object.fromEntries(branches.map((b) => [`b_${b.id}`, sold.get(`${rowKey(r)}\u0000${b.id}`) ?? 0])),
     group: r.grp,
     option: r.option,
     type: TYPE_LABEL[String(r.type)] ?? r.type,
@@ -172,9 +193,9 @@ export async function optionSales(ctx: OptionReportCtx): Promise<ReportResult> {
   const top = [...rows].sort((a, b) => b.quantity - a.quantity)[0];
   const idle = await idleOptions(ctx);
   return {
-    columns: [c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('quantity', 'Adet', 'number'), c('share', 'Grup içi pay', 'percent'), c('extra', 'Ek ciro', 'money'), c('avgExtra', 'Ortalama ek fiyat', 'money'), c('receipts', 'Fiş', 'number')],
+    columns: [c('group', 'Seçim grubu'), c('option', 'Seçenek'), c('type', 'Tür'), c('quantity', 'Adet', 'number'), ...branches.map((b) => c(`b_${b.id}`, b.name, 'number')), c('share', 'Grup içi pay', 'percent'), c('extra', 'Ek ciro', 'money'), c('avgExtra', 'Ortalama ek fiyat', 'money'), c('receipts', 'Fiş', 'number')],
     rows,
-    totals: rows.length ? { group: 'Toplam', quantity: qty(total), extra, receipts: null } : null,
+    totals: rows.length ? { group: 'Toplam', quantity: qty(total), ...Object.fromEntries(branches.map((b) => [`b_${b.id}`, qty(rows.reduce((a, r) => a + num((r as Row)[`b_${b.id}`]), 0))])), extra, receipts: null } : null,
     cards: [
       { key: 'quantity', label: 'Seçim adedi', value: qty(total), kind: 'number' },
       { key: 'extra', label: 'Seçeneklerden ek ciro', value: extra, kind: 'money', hint: 'Porsiyon farkı dahil' },

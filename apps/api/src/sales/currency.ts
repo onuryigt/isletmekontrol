@@ -42,10 +42,10 @@ export async function storedCurrencies(tx: Tx, branchIds: string[], windows: { f
   if (!branchIds.length || !windows.length) return windows.map(() => []);
   const list = Prisma.join(windows.map((w, i) => Prisma.sql`(${i}::int, ${w.fromDay}::date, ${w.toDay}::date)`));
   const rows = await tx.$queryRaw<{ w: number; currency: string }[]>(Prisma.sql`
-    SELECT DISTINCT w.i AS w, UPPER(BTRIM(s.currency)) AS currency
+    SELECT DISTINCT w.i AS w, s.currency
     FROM (VALUES ${list}) w(i, from_day, to_day)
     JOIN sales s ON s.business_date >= w.from_day AND s.business_date <= w.to_day
-    WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND BTRIM(s.currency) <> ''`);
+    WHERE s.branch_id = ANY(${branchIds}::uuid[])`);
   return windows.map((_, i) => distinct(rows.filter((r) => Number(r.w) === i).map((r) => r.currency)));
 }
 
