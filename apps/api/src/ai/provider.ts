@@ -24,6 +24,7 @@
  */
 import { HttpException, HttpStatus } from '@nestjs/common';
 
+import { type Effort, thinkingLevels } from './own-key/effort';
 import { driverPlatformKey, envPlatformKey, PanelKeys } from './platform-key';
 import { fetchTransport, HttpTransport, isOwnKeyProvider, MODEL_ID, OwnKeyClient, OwnKeyError, OwnKeyErrorCode, OwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 import { tmsg } from '../i18n/msg';
@@ -44,6 +45,8 @@ export interface AiModel {
   creditMultiplier: number;
   recommended: boolean;
   description: string;
+  /** Sağlayıcının bu modelde kabul ettiği düşünme derinlikleri; boşsa seçim yalnız yanıtın uzunluğunu değiştirir. */
+  thinkingLevels: Effort[];
 }
 
 export interface AiCompletionInput {
@@ -59,7 +62,7 @@ export interface AiCompletionInput {
   /** Yanıtın en çok uzunluğu (çıktı birimi); yoksa sürücünün varsayılanı. */
   maxOutputTokens?: number;
   /** Asistandaki çaba seçimi; sağlayıcı destekliyorsa düşünme çabası olarak da gider. */
-  effort?: 'low' | 'medium' | 'high';
+  effort?: Effort;
 }
 
 export interface AiCompletion {
@@ -143,6 +146,7 @@ export class FakeAiProvider implements AiProvider {
         creditMultiplier: 1,
         recommended: true,
         description: 'Günlük sorular için dengeli hız ve maliyet.',
+        thinkingLevels: ['low', 'medium', 'high'],
       },
       {
         key: 'fake-hizli',
@@ -153,6 +157,7 @@ export class FakeAiProvider implements AiProvider {
         creditMultiplier: 0.5,
         recommended: false,
         description: 'Kısa sorular için hızlı ve ucuz.',
+        thinkingLevels: [],
       },
       {
         key: 'fake-derin',
@@ -163,6 +168,7 @@ export class FakeAiProvider implements AiProvider {
         creditMultiplier: 3,
         recommended: false,
         description: 'Uzun belge ve ayrıntılı açıklama için; daha çok kredi harcar.',
+        thinkingLevels: ['low', 'high'],
       },
     ];
   }
@@ -325,6 +331,7 @@ export class PlatformAiProvider implements AiProvider {
         creditMultiplier: this.config.multipliers[key] ?? COST_MULTIPLIER[cost],
         recommended: i === 0,
         description: s?.note ?? 'Platform modeli; yapay zekâ kredisi harcar.',
+        thinkingLevels: thinkingLevels(this.config.provider, key),
       };
     });
   }

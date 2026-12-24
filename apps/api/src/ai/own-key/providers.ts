@@ -14,7 +14,7 @@
  * Taşıyıcı (`HttpTransport`) testlerde sahtesiyle değiştirilir.
  */
 import type { AiCompletion, AiCompletionInput, AiDocumentRead, AiDocumentReadInput, AiModel, AiProvider } from '../provider';
-import { thinkingFor } from './effort';
+import { thinkingFor, thinkingLevels } from './effort';
 import { tmsg } from '../../i18n/msg';
 
 export const OWN_KEY_PROVIDERS = ['claude', 'openai', 'xai', 'gemini'] as const;
@@ -521,6 +521,7 @@ export class OwnKeyClient implements AiProvider {
         creditMultiplier: 0,
         recommended: true,
         description: 'Kendi anahtarınızla çalışır; ücreti sağlayıcı alır, yapay zekâ kredisi düşmez.',
+        thinkingLevels: thinkingLevels(this.provider, this.model),
       },
     ];
   }

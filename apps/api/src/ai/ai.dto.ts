@@ -77,6 +77,8 @@ export class UpdateConversationDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) title?: string;
   @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
   @IsOptional() @IsBoolean() archived?: boolean;
+  /** Düşünme derinliği; null: seçimi kaldırır. */
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high' | null;
 }
 
 /** s-ai: sohbete yüklenen faturadan taslak. */

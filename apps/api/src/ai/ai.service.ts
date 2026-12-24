@@ -34,6 +34,7 @@ import { greetingFor, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALO
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
+import { thinkingLevels } from './own-key/effort';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, ToolResult } from './tools';
@@ -332,7 +333,7 @@ export class AiService {
       const canManage = access.has('AI_MANAGE');
       const available = !!own || this.provider.available;
       const models = own
-        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.' }]
+        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(own.provider, own.model) }]
         : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
@@ -449,6 +450,7 @@ export class AiService {
           archivedAt: c.archivedAt,
           messageCount: c.messageCount,
           creditsUsed: c.creditsUsed,
+          effort: c.effort,
           lastMessageAt: c.lastMessageAt,
           createdAt: c.createdAt,
         })),
@@ -489,7 +491,7 @@ export class AiService {
         }
         return withOpenableSources(access, messageView(m));
       });
-      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: visible };
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible };
     });
   }
 
@@ -501,6 +503,7 @@ export class AiService {
       if (dto.title !== undefined && dto.title !== c.title) data.title = dto.title;
       if (dto.topic !== undefined && dto.topic !== c.topic) data.topic = dto.topic;
       if (dto.archived !== undefined && dto.archived !== !!c.archivedAt) data.archivedAt = dto.archived ? this.now() : null;
+      if (dto.effort !== undefined && dto.effort !== c.effort) data.effort = dto.effort;
       if (Object.keys(data).length) {
         await tx.aiConversation.update({ where: { id }, data });
         // Başlık kişinin sorusundan türer: denetim kaydına yazılmaz.
@@ -512,7 +515,7 @@ export class AiService {
         });
       }
       const r = await tx.aiConversation.findUniqueOrThrow({ where: { id } });
-      return { id: r.id, title: r.title, topic: r.topic, archivedAt: r.archivedAt };
+      return { id: r.id, title: r.title, topic: r.topic, archivedAt: r.archivedAt, effort: r.effort };
     });
   }
 
@@ -728,7 +731,7 @@ export class AiService {
       await tx.aiConversation.update({
         where: { id: conv.id },
         // Arşivdeki konuşmaya yeni soru gelirse arşivden çıkar.
-        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, archivedAt: null, ...(reply.model ? { model: reply.model } : {}) },
+        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, archivedAt: null, ...(reply.model ? { model: reply.model, effort: dto.effort ?? 'medium' } : {}) },
       });
       if (spent > 0) await warnIfLow(tx, access.accountId, now, this.notifications);
       const balance = await balanceOf(tx, now, settings.warnPercent);
