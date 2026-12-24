@@ -86,6 +86,7 @@ Aynı kuruş her yerde vardır: fişin KDV tablosu, gün sonu ve kanal raporlar�
 - `GET /finance/closings/form` → `deliveries[]`: ücret varsa `deliveryFee`, `deliveryFeeTax`.
 - `GET /sales-reports/channels`: ücret varsa "Teslimat ücreti" bölümü (`label, receipts, fee, vat`). Bölüm ve sütun başlıklarının çevirisi ekran sözlüğüne eklenmelidir.
 - Kasa raporunun ürün dökümünde "Teslimat ücreti" kategorisi: tutarı var, adedi `0`.
+- Satış raporlarında (satış sayıları, zaman kırılımı, personel) da öyle: satırının tutarı vardır, adedi `0` gelir; fiş başına ürün sayısına girmez. Reçetesiz ürün ve ürün eşleme listelerinde çıkmaz.
 
 ## 6. Kurye paket sınırı
 
@@ -100,7 +101,7 @@ Denetim şube kilidi altındadır; iki kasa aynı anda atasa da sınır aşılma
 
 ## 7. Kurye teslimat raporu
 
-`GET /pos/delivery/:branchId/courier-deliveries?courier=&from=&to=&page=0`, yetki `POS_MANAGE`. Günler `YYYY-AA-GG` iş günüdür, en çok 92 gün; ikisi de boşsa bugün, yalnız `to` verilirse o gün. Geçersiz gün ya da ters aralık `400`. `courier` boşsa hepsi; değer `couriers[].key` alanından alınır.
+`GET /pos/delivery/:branchId/courier-deliveries?courier=&from=&to=&page=0`, yetki `POS_MANAGE`. Günler `YYYY-AA-GG` iş günüdür, en çok 92 gün; ikisi de boşsa bugün, yalnız `to` verilirse o gün. Geçersiz gün, ters aralık ya da bozuk `courier` `400`. `courier` boşsa hepsi; değer `couriers[].key` alanından alınır.
 
 ```json
 {
