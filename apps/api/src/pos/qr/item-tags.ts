@@ -152,6 +152,13 @@ export class ItemTagsService {
         ...(!group ? { groupI18n: Prisma.DbNull } : dto.groupI18n !== undefined ? { groupI18n: jsonNames(namesInput(dto.groupI18n)) } : {}),
         ...(dto.archived !== undefined ? { archivedAt: dto.archived ? t.archivedAt ?? new Date() : null } : {}),
       } });
+      // Arşivdeyken yerine başka etiket takılmış üründe sınır aşılmasın: orada bağ geri gelmez.
+      if (t.archivedAt && !archived) {
+        await tx.$executeRaw`
+          DELETE FROM pos_menu_item_tags l WHERE l.account_id = ${t.accountId}::uuid AND l.tag_id = ${id}::uuid AND ${ITEM_TAG_LIMIT} <= (
+            SELECT count(*) FROM pos_menu_item_tags o JOIN pos_item_tags x ON x.id = o.tag_id AND x.archived_at IS NULL
+            WHERE o.item_id = l.item_id AND o.tag_id <> l.tag_id)`;
+      }
       const changes = fieldChanges(tagView(t), tagView(row), ['name', 'nameI18n', 'group', 'quick']);
       await audit(tx, access, { action: archived && !t.archivedAt ? 'pos.item_tag_archived' : 'pos.item_tag_updated', entityType: 'PosItemTag', entityId: id, meta: { name: row.name, ...(Object.keys(changes).length ? { changes } : {}) } });
       return tagView(row);

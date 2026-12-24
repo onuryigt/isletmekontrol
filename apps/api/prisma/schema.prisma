@@ -8110,7 +8110,6 @@ model PosMenuItemTag {
   businessId String   @map("business_id") @db.Uuid
   itemId     String   @map("item_id") @db.Uuid
   tagId      String   @map("tag_id") @db.Uuid
-  sortOrder  Int      @default(0) @map("sort_order")
   createdAt  DateTime @default(now()) @map("created_at")
 
   account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)

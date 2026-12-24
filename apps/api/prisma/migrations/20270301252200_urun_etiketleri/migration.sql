@@ -50,7 +50,6 @@ CREATE TABLE pos_menu_item_tags (
   business_id uuid NOT NULL,
   item_id uuid NOT NULL,
   tag_id uuid NOT NULL,
-  sort_order integer NOT NULL DEFAULT 0,
   created_at timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pos_menu_item_tags_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT pos_menu_item_tags_business_fkey FOREIGN KEY (account_id, business_id) REFERENCES businesses(account_id, id) ON DELETE CASCADE ON UPDATE CASCADE,

@@ -94,4 +94,24 @@ describe('QR menü içeriğinin sınırları', () => {
     const view = (await k.api.post(`/pos/delivery/${other}/qr-menu/views`).send({ name: 'Öteki görünüm' }));
     if (view.status === 201) await k.api.get(url('/preview')).query({ view: view.body.id }).expect(403);
   });
+
+  it('aynı anda gelen etiket ekleme ve ürün kaydı ürünü on etiketin üstüne çıkarmaz', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i++) ids.push((await k.api.post('/pos/item-tags').send({ businessId: k.businessId, name: 'Etiket ' + i }).expect(201)).body.id);
+    await k.api.patch('/pos/menu/items/' + k.item).send({ tagIds: ids.slice(0, 8) }).expect(200);
+    const all = await Promise.all([
+      ...ids.slice(8).map((id) => k.api.post(`/pos/item-tags/${id}/items`).send({ add: [k.item] })),
+      k.api.patch('/pos/menu/items/' + k.item).send({ tagIds: ids.slice(0, 10) }),
+      k.api.patch('/pos/item-tags/' + ids[0]).send({ name: 'Etiket sıfır' }),
+    ]);
+    expect(all.map((r) => r.status).filter((s) => ![200, 400].includes(s))).toEqual([]);
+    const { rows: [{ n }] } = await db.query('SELECT count(*)::int AS n FROM pos_menu_item_tags WHERE account_id=$1 AND item_id=$2', [k.accountId, k.item]);
+    expect(n).toBeLessThanOrEqual(10);
+    // Arşivdeki etiketin yerine yenisi takılmışsa etiket geri açılınca sınır yine aşılmaz.
+    await k.api.patch('/pos/menu/items/' + k.item).send({ tagIds: ids.slice(0, 10) }).expect(200);
+    await k.api.patch('/pos/item-tags/' + ids[0]).send({ archived: true }).expect(200);
+    await k.api.patch('/pos/menu/items/' + k.item).send({ tagIds: ids.slice(1, 11) }).expect(200);
+    await k.api.patch('/pos/item-tags/' + ids[0]).send({ archived: false });
+    expect((await k.find('QR'))!.tagIds.length).toBeLessThanOrEqual(10);
+  });
 });

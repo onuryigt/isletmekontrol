@@ -32,7 +32,7 @@ Hepsi `POS_MANAGE` ister. Liste işletmenin herhangi bir şubesini yöneten kiş
 
 - Hazır etiket kendiliğinden açılmaz. Seçilince `POST` ile `name` ve `group` göndermek yeter; çeviriler (İngilizce, Almanca, Fransızca, İspanyolca, Rusça, Arapça) hazır gelir. İşletmenin yazdığı çeviri hazır olanın yerine geçer.
 - `nameI18n` ve `groupI18n` tam listedir. Ad, grup ve çeviri en çok 40 karakterdir.
-- `archived: true` etiketi menüden ve katalogdan düşürür, ürün bağları saklanır; geri alınca ürünleriyle döner.
+- `archived: true` etiketi menüden ve katalogdan düşürür, ürün bağları saklanır; geri alınca ürünleriyle döner. Arada 10 etikete ulaşmış üründe bağ geri gelmez.
 
 ## Hatalar
 
