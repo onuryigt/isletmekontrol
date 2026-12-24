@@ -111,6 +111,12 @@ const MAX_UNPACKED = 20 * 1024 * 1024;
 const MAX_STREAM_OBJECTS = 10_000;
 const MAX_STREAM_HEADER = 256 * 1024;
 
+/** Adlardaki onaltılık kaçışların toplamı; gerçek dosyada en çok birkaç yüzdür. */
+const MAX_ESCAPES = 100_000;
+/** Okunan nesnelerin toplamı: çok sayıda küçük akış, tek akışın sınırını dolanıp sunucuyu oyalamasın. */
+const MAX_OBJECTS = 100_000;
+const ESCAPE = /#([0-9a-fA-F]{2})/g;
+
 const PAGE = /\/Type\s{0,20}\/Page(?![A-Za-z0-9])/g;
 const PAGES = /\/Type\s{0,20}\/Pages(?![A-Za-z0-9])/;
 const COUNT = /\/Count\s{0,20}(\d{1,9})(?!\d)(?!\s{1,20}\d{1,9}\s{1,20}R)/g;
@@ -140,10 +146,18 @@ export function pdfPageCount(bytes: Buffer): number {
   const pages = new Set<string>();
   let declared = 0;
   let unpacked = 0;
+  let escapes = 0;
+  let objects = 0;
 
   const read = (id: string, raw: string) => {
+    if (++objects > MAX_OBJECTS) throw unreadable();
     // Adlar onaltılık kaçışla yazılmış olabilir (/P#61ge).
-    const body = raw.includes('#') ? raw.replace(/#([0-9a-fA-F]{2})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16))) : raw;
+    let body = raw;
+    if (raw.includes('#')) {
+      // Önce sayılır: `replace` bütün eşleşmeleri baştan toplar, dolu dosyada saniyeler sürer.
+      for (const _ of raw.matchAll(ESCAPE)) if (++escapes > MAX_ESCAPES) throw unreadable();
+      body = raw.replace(ESCAPE, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
+    }
     if (/\/Encrypt(?![A-Za-z0-9])/.test(body)) throw unreadable();
     let i = 0;
     for (const _ of body.matchAll(PAGE)) pages.add(`${id}:${i++}`);
