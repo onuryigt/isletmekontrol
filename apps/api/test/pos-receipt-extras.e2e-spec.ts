@@ -117,9 +117,15 @@ describe('Fiş seçenekleri: toplama, kişi başı, bahşiş ve ikinci dil', () 
     const run = async (body: Record<string, unknown>) => s.cmd(s.M(), await s.relock(s.M(), t.id), body);
     await run({ type: 'PRINT_BILL' });
     expect(await jobs('BILL')).toEqual([true]);
-    await run({ type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 5_000 });
+    // Kartın yanıtı beklenirken ödenen tutar sıfırdır ama ödeme başlamıştır.
+    const waiting = (await k.db.query(`INSERT INTO pos_ticket_payments (id, account_id, ticket_id, kind, name, amount, status, taken_by_name)
+      SELECT gen_random_uuid(), account_id, id, 'CARD', 'Kart', total, 'PENDING', 'Kasiyer' FROM pos_tickets WHERE id = $1 RETURNING id`, [t.id])).rows[0].id;
     await run({ type: 'PRINT_BILL' });
     expect((await jobs('BILL')).sort()).toEqual([false, true]);
+    await k.db.query('DELETE FROM pos_ticket_payments WHERE id = $1', [waiting]);
+    await run({ type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 5_000 });
+    await run({ type: 'PRINT_BILL' });
+    expect((await jobs('BILL')).sort()).toEqual([false, false, true]);
     await run({ type: 'PAY', paymentMethodId: cash });
     const receipts = await jobs('RECEIPT');
     expect(receipts.length).toBeGreaterThan(0);

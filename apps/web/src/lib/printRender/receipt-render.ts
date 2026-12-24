@@ -113,7 +113,7 @@ export function wrap(text: string, width: number): string[] {
 /** Yazıcının kod sayfasındaki (CP857) ASCII dışı harfler; kodlayıcıdaki tabloyla aynıdır (`apps/kasa-ajani/src/yazdirma/escpos.js`). */
 export const PAPER_LETTERS = 'ÇüéâäàåçêëèïîıÄÅÉæÆôöòûùİÖÜø£ØŞşáíóúñÑĞğ¿½¼¡«»ÁÂÀ©¢¥ãÃ¤ºªÊËÈ€ÍÎÏÌÓßÔÒõÕµ×ÚÛÙìÿ¯´±¾¶§÷°¨·¹³²';
 const ON_PAPER = new Set([...PAPER_LETTERS, ...'‘’‚“”„–—']);
-const NEAR_LETTER: Record<string, string> = { ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ʻ: "'", ʼ: "'" };
+const NEAR_LETTER: Record<string, string> = { ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ʻ: "'", ʼ: "'", œ: 'oe', Œ: 'OE', ẞ: 'SS', '•': '*', '‹': "'", '›': "'", '\u2011': '-' };
 
 /** Metnin kâğıda basılabilen hâli: tabloda olmayan harf işaretsiz karşılığına döner ("ż" → "z"); karşılığı da yoksa `null`. */
 export function paperText(text: string): string | null {
@@ -227,10 +227,11 @@ const SPACE_FEEDS = { NONE: 0, SMALL: 1, MEDIUM: 2, LARGE: 3 } as const;
 
 /**
  * Bahşiş önerisi yalnız müşteriye ödemeden önce verilen hesapta basılır: ödeme
- * başlamışsa tutar yanıltır, paket ve platform siparişinde hesap zaten kapanmıştır.
+ * başlamışsa (kart yanıtı bekleniyorsa ya da sipariş internetten ödendiyse de)
+ * ve paket siparişinde basılmaz.
  */
-export const tipsAllowed = (d: Pick<BillReceiptData, 'kind' | 'paidTotal' | 'orderType'>) =>
-  d.kind === 'BILL' && d.paidTotal === 0 && d.orderType !== 'DELIVERY';
+export const tipsAllowed = (d: Pick<BillReceiptData, 'kind' | 'paidTotal' | 'paymentStarted' | 'orderType'>) =>
+  d.kind === 'BILL' && d.paidTotal === 0 && !d.paymentStarted && d.orderType !== 'DELIVERY';
 
 export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: ReceiptData, columns: number, settings: Partial<RenderSettings> = {}): PrintDocument {
   const cfg: RenderSettings = { ...pickRender(DEFAULT_PRINT_SETTINGS), ...settings };

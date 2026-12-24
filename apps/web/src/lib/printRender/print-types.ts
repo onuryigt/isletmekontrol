@@ -129,6 +129,8 @@ export interface BillReceiptData {
   taxes: { rateBp: number; base: number; tax: number }[];
   payments: { name: string; amount: number; tendered?: number | null; change?: number }[];
   paidTotal: number;
+  /** Yanıtı beklenen kart ödemesi var ya da sipariş internetten ödendi; `paidTotal` bunları saymaz. */
+  paymentStarted?: boolean;
   wifi: { ssid: string; password?: string | null; label?: string | null }[];
   trackingUrl?: string;
   /** İşletmenin bahşiş yüzdeleri; yalnız öneri açıkken gelir. */

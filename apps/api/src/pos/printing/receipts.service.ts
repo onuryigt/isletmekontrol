@@ -189,6 +189,7 @@ export class PosReceiptsService {
       .sort((a, b) => a[0] - b[0])
       .map(([rateBp, v]) => ({ rateBp, base: v.gross - v.tax, tax: v.tax }));
 
+    const online = await tx.posDelivery.count({ where: { accountId: scope.accountId, ticketId: t.id, OR: [{ collected: true }, { paymentChannel: 'ONLINE' }] } });
     const info = await tx.posBranchInfo.findUnique({ where: { branchId: t.branchId }, select: { wifi: true, receiptFooter: true, qrUrl: true } });
     const biz = t.business;
     const place = [biz.district, biz.city].filter(Boolean).join('/');
@@ -252,6 +253,7 @@ export class PosReceiptsService {
       taxes,
       payments: t.payments.filter(p => p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID').map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered, change: p.change })),
       paidTotal: t.paidTotal,
+      ...(online || t.payments.some((p) => p.status === 'PENDING') ? { paymentStarted: true } : {}),
       wifi: parseWifi(info?.wifi),
       qr: info?.qrUrl ? { url: info.qrUrl, caption: null } : null,
       footer: info?.receiptFooter ?? null,

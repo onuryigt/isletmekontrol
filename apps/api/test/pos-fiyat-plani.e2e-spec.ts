@@ -74,8 +74,8 @@ describe('Toplu fiyat: küçük işletmelerin istatistiğiyle büyük katalog', 
   });
 
   afterAll(async () => {
-    await app?.close();
     await db.query(`ALTER ROLE "${role()}" IN DATABASE "${new URL(testEnv().ownerUrl).pathname.slice(1)}" RESET ALL`);
+    await app?.close();
     await db.query('SET session_replication_role = replica');
     for (const t of TABLES) await db.query(`DELETE FROM ${t} WHERE account_id = ANY($1::uuid[])`, [small]);
     await db.query('SET session_replication_role = DEFAULT');

@@ -35,7 +35,7 @@ KİŞİ BAŞI (3 kişi)
 
 Bölünmeyen kuruş ilk kişilere birer birer yazılır, sağ sütunun toplamı hesaba eşittir.
 
-**Bahşiş.** Yalnız ödeme alınmadan verilen hesap fişinde basılır; ödeme başlamışsa, kapanış fişinde ve paket siparişte (`DELIVERY`) çıkmaz. Şablon ön izlemesinde her zaman görünür. Oranlar işletmenin `tipPresets` ayarıdır (`PUT /pos/settings`, en çok 5 oran, 1–100). Kasa ya da profil bazında değiştirilen oran kâğıda geçmez. Tutar telefondaki öneriyle aynı yuvarlanır; sıfır çıkan oran yazılmaz.
+**Bahşiş.** Yalnız ödeme alınmadan verilen hesap fişinde basılır; ödeme başlamışsa (kart yanıtı beklenirken ve internetten ödenmiş siparişte de, `paymentStarted`), kapanış fişinde ve paket siparişte (`DELIVERY`) çıkmaz. Şablon ön izlemesinde her zaman görünür. Oranlar işletmenin `tipPresets` ayarıdır (`PUT /pos/settings`, en çok 5 oran, 1–100). Kasa ya da profil bazında değiştirilen oran kâğıda geçmez. Tutar telefondaki öneriyle aynı yuvarlanır; sıfır çıkan oran yazılmaz.
 
 **İkinci dil.** Ad, ürünün `nameI18n` alanından gelir. Çevirisi olmayan ya da çevirisi asıl adla aynı olan ürün yalnız kendi adıyla çıkar. Geçerli kodlar `en, uz, pl, ro, sr, nl, de, fr`. Rusça ve Arapça sunulmaz: yazıcının harf tablosunda Kiril ve Arap harfleri yoktur. Tablodaki karşılığı olmayan harf işaretsiz yazılır (`Żurek` → `Zurek`); Kiril yazılmış Sırpça ad gibi hiç basılamayan ad kâğıda çıkmaz. Seçenek ve menü bileşeni adları çevrilmez.
 

@@ -171,6 +171,7 @@ describe('bahşiş önerisi', () => {
     expect(tipsAllowed(bill([], { orderType: 'TAKEAWAY' }))).toBe(true);
     expect(tipsAllowed(bill([], { orderType: 'DELIVERY' }))).toBe(false);
     expect(tipsAllowed(bill([], { paidTotal: 5_000 }))).toBe(false);
+    expect(tipsAllowed(bill([], { paymentStarted: true }))).toBe(false);
     expect(tipsAllowed(bill([], { kind: 'RECEIPT' }))).toBe(false);
   });
 });
@@ -193,6 +194,7 @@ describe('mutfak fişinde ikinci dil', () => {
     expect(slip('sr', [soup])).toEqual(['2 x Mercimek çorbası']);
     expect(paperText('Ćevapi na žaru, piatră și țelină')).toBe('Cevapi na zaru, piatra si telina');
     expect(paperText('Grüße, Käsespätzle, Crème brûlée à la forêt')).toBe('Grüße, Käsespätzle, Crème brûlée à la forêt');
+    expect(['Bœuf bourguignon', 'ŒUFS', 'GROẞE', 'Café • lait', 'Tarte‑maison'].map(paperText)).toEqual(['Boeuf bourguignon', 'OEUFS', 'GROSSE', 'Café * lait', 'Tarte-maison']);
     expect(paperText('كباب')).toBeNull();
     expect(paperText('Şiş köfte ğüİı')).toBe('Şiş köfte ğüİı');
   });
