@@ -1,0 +1,26 @@
+const dict: Record<string, string> = {
+  "Kurye vardiyaları": "Смены курьеров",
+  "Vardiyaları yenile": "Обновить смены",
+  "{active} aktif · bugün {daily} paket": "Активных: {active} · доставок сегодня: {daily}",
+  "{cash} nakit": "{cash} наличными",
+  "Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.": "Не удаётся проверить сумму наличных. Обратитесь к ответственному сотруднику для передачи.",
+  "Vardiya aç": "Открыть смену",
+  "Nakdi devret": "Сдать наличные",
+  "Nakdi devret ve kapat": "Сдать наличные и закрыть",
+  "Teslimat ayarlarından bir personeli kurye olarak seçin.": "Выберите сотрудника курьером в настройках доставки.",
+  "Kurye nakdini devret": "Сдача наличных курьером",
+  "Kurye vardiyasını kapat": "Закрытие смены курьера",
+  "Devredilecek nakit · {cash}": "Наличные к сдаче · {cash}",
+  "Yoldaki {count} paket kuryenin üzerinde kalır ve teslim edildiği güne yazılır.": "Заказы в пути ({count}) остаются у курьера и учитываются в день доставки.",
+  "Nakit teslimini kontrol ettikten sonra onaylayın.": "Проверьте полученные наличные и подтвердите.",
+  "Devri onayla": "Подтвердить передачу",
+  "Vardiya bilgileri değişti. Güncel durumu kontrol edin.": "Данные смены изменились. Проверьте текущее состояние.",
+  "Vardiya doğrulanamadı. Listeyi yenileyin.": "Не удалось проверить смену. Обновите список.",
+  "İşlemi tekrarlamadan önce vardiyayı kontrol edin.": "Проверьте смену, прежде чем повторить действие.",
+  "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "Наличные смены {name} ({cash}) уже были приняты ранее. Это подтверждение не записало новых наличных.",
+  "{name} nakdi devretti · {cash}.": "Наличные приняты: {name} · {cash}.",
+  "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "Смена закрыта: {name}. Наличных к сдаче не было.",
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "Наличные приняты: {name}. Перенесено в новую смену заказов: {count}.",
+  "{name} vardiyası {cash} ile kapandı. Onayladığınız tutar {seen} idi. Farkı kuryeyle kontrol edin.": "Смена {name} закрыта с суммой {cash}. Вы подтвердили {seen}. Проверьте разницу с курьером."
+};
+export default dict;

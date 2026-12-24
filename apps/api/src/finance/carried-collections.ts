@@ -28,6 +28,9 @@ export interface CarriedCollections {
  * uyuşmazlık farkta kalır. Bahşiş sayılmaz. Ödenmez, personel puanı ve sadakat
  * satışın toplamından zaten düşülür, para değildir. İadesi yapılan ödeme brüt
  * alınır: iade kendi gününün satışında ve ödemesindedir.
+ *
+ * Açık adisyonda geri verilen ödeme (`RETURNED`) satışa hiç girmez: alındığı günde
+ * `open`, geri verildiği günde `earlier` sayılır. İkisi aynı gündeyse iz bırakmaz.
  */
 export async function carriedCollections(tx: Tx, branchId: string, { from, to }: { from: Date; to: Date }): Promise<CarriedCollections | null> {
   const taken = Prisma.sql`COALESCE(y.settled_at, y.created_at)`;
@@ -40,6 +43,17 @@ export async function carriedCollections(tx: Tx, branchId: string, { from, to }:
       AND y.kind NOT IN ('UNPAID', 'STAFF_POINTS', 'LOYALTY') AND y.amount <> 0
       AND ((${taken} >= ${from} AND ${taken} < ${to} AND (t.status = 'OPEN' OR x.sold_at >= ${to}))
         OR (${taken} < ${from} AND x.sold_at >= ${from} AND x.sold_at < ${to}))
+    GROUP BY 1, 2, 3, 4, 5
+    UNION ALL
+    SELECT t.id, t.number, ${taken} < ${from}, y.kind::text, y.name, SUM(y.amount)::float8
+    FROM pos_refunds r
+    JOIN pos_tickets t ON t.id = r.ticket_id AND t.account_id = r.account_id
+    JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id AND y.status = 'RETURNED'
+      AND y.id = (r.payments->0->>'paymentId')::uuid
+    WHERE r.branch_id = ${branchId}::uuid AND r.kind = 'OPEN_RETURN'
+      AND y.kind NOT IN ('UNPAID', 'STAFF_POINTS', 'LOYALTY') AND y.amount <> 0
+      AND ((${taken} >= ${from} AND ${taken} < ${to} AND r.created_at >= ${to})
+        OR (${taken} < ${from} AND r.created_at >= ${from} AND r.created_at < ${to}))
     GROUP BY 1, 2, 3, 4, 5
     ORDER BY 2, 1, 4, 5`);
   if (!rows.length) return null;

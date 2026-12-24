@@ -37,7 +37,7 @@ export function AiPackage({ usage = false }: { usage?: boolean }) {
         </>}
       </Stack>
       {setup && <Stack component="section" aria-label={t('Menü ve şube kurulumu')} direction={{ xs: 'column', md: 'row' }}
-        spacing={1.5} alignItems={{ md: 'center' }} sx={{ borderLeft: 3, borderColor: 'primary.main', pl: 2 }}>
+        spacing={1.5} alignItems={{ md: 'center' }}>
         <Typography variant="body2" sx={{ flex: 1 }}>
           {usage ? t('Kurulum rehberi Asistan, menü ve fotoğraf işlemleri Belge okuma başlığına dahildir. Ayrıntı sütunundan işlemi kontrol edin.')
             : t('Menü fotoğrafından ürün ve fiyat taslağı çıkarın, ürün fotoğraflarını düzenleyin. Kurulum asistanı aynı krediyi kullanır. Şubenizi seçince işlem maliyetini görebilirsiniz.')}

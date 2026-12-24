@@ -73,14 +73,14 @@ describe('Onay ekranı', () => {
     expect(screen.queryByText('Nakit ödeme')).toBeNull();
   });
 
-  it.each(['PAYMENT_VOID', 'PAYMENT_EDIT', 'REOPEN', 'REFUND'] as const)('%s talebini PIN taşımadan özgün sürümle gönderir', async type => {
+  it.each(['PAYMENT_VOID', 'PAYMENT_EDIT', 'PAYMENT_RETURN', 'REOPEN', 'REFUND'] as const)('%s talebini PIN taşımadan özgün sürümle gönderir', async type => {
     const requestApproval = vi.fn().mockResolvedValue({ id });
     const api = { requestApproval, approvers: vi.fn().mockResolvedValue([]) } as unknown as PosApi;
     const ticket = { id, version: 4 } as Ticket;
     const cmd: TicketCommand = { type, paymentId: 'ödeme', paymentMethodId: 'yöntem', reason: 'Hatalı ödeme' };
     const sent = vi.fn();
     const send = vi.fn().mockRejectedValue(new ApiError(403, 'Onay gerekli', 'POS_APPROVAL_REQUIRED', {
-      action: type === 'PAYMENT_VOID' ? 'PAYMENT_DELETE' : type, approvers: [], amount: 250,
+      action: type === 'PAYMENT_VOID' ? 'PAYMENT_DELETE' : type === 'PAYMENT_RETURN' ? 'REFUND' : type, approvers: [], amount: 250,
     }));
     function Payment() {
       const { run, layer } = useApproval(api);

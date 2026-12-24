@@ -2,6 +2,7 @@ import { Body, ConflictException, Controller, Delete, Get, Headers, HttpCode, Pa
 import { requireVersion } from './remote-policy';
 import type { Request, Response } from 'express';
 
+import { DatabaseBusy } from '../db/pool';
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
@@ -706,6 +707,8 @@ export class PosTerminalController {
     const ping = setInterval(() => send('ping', { serverNow: new Date().toISOString() }), STREAM_PING_MS);
     const recheck = setInterval(() => {
       this.auth.staff(authorization, session).catch((err: unknown) => {
+        // Yoğunlukta denetlenemedi: oturum düşmüş sayılmaz, sonraki turda yeniden denetlenir.
+        if (err instanceof DatabaseBusy) return;
         const body = (err as { getResponse?: () => unknown }).getResponse?.() ?? {};
         send('session', body);
         end();

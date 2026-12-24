@@ -281,7 +281,7 @@ export function useTicketOps(d: TicketOpsDeps) {
       const draft = isDraft(line);
       const o = depsRef.current;
       const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
-      if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin.' });
+      if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin ya da iade edin.' });
       const whole = wholeQuantity(unpaid);
       const verb = (k: string) => (k === 'WASTE' ? 'zayi' : 'iptal');
       reason({

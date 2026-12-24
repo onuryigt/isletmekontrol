@@ -55,6 +55,16 @@ function refunder({ t }: ReturnType<typeof ticket>) {
 }
 
 describe('iade tutarı', () => {
+  it('açık adisyonda geri verilen puan, sonraki iadenin para ve puan payını değiştirmez', () => {
+    const quote = (earlier: object[]) => {
+      const x = ticket([{ quantity: 2, price: 10_000 }, { quantity: 1, price: 10_000 }], { service: 1000, free: { kind: 'LOYALTY', amount: 12_000 } });
+      return quoteRefund(x.t as never, earlier as never);
+    };
+    const plain = quote([]);
+    expect(plain.lines[0]).toMatchObject({ points: expect.any(Number), servicePoints: expect.any(Number) });
+    expect(quote([{ kind: 'OPEN_RETURN', saleId: null, lines: [], payments: [{ status: 'SUCCESS', kind: 'LOYALTY', amount: 12_000 }] }])).toEqual(plain);
+  });
+
   it('kalem iadesi servis payını da verir: 210,00 + %10 = 231,00', () => {
     const x = ticket([{ quantity: 1, price: 21_000 }, { quantity: 1, price: 9_000 }], { service: 1000 });
     expect(refunder(x)([{ lineId: 'l0' }])).toMatchObject({ kind: 'PARTIAL', amount: 23_100, service: 2_100, lines: [{ amount: 21_000, service: 2_100 }] });

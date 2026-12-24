@@ -9,7 +9,7 @@ import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
-import { SectionCard, StatusBadge } from '../../../components/ui';
+import { filterRowSx, SectionCard, StatusBadge } from '../../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { POS_PATHS, usePosMenu } from '../../../lib/posPanel';
 import { type ApplyPreview, pointsOf, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffPointLog, useStaffPointItems, useStaffPointLogs } from '../../../lib/posPayments';
@@ -80,7 +80,7 @@ export function PosStaffPointsPage() {
         <NoUnits />
       ) : (
         <>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2, ...filterRowSx }} useFlexGap flexWrap="wrap">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
             {(items.data?.branchStaffPoints || branchId) && tab === 'urunler' && <TextField select size="small" label={t('Puan kapsamı')} value={branchId ?? 'all'} onChange={(e) => select(e.target.value)} sx={{ minWidth: 200 }}>
               <MenuItem value="all">{t('İşletme geneli')}</MenuItem>

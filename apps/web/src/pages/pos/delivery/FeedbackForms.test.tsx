@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { answersTable, FeedbackForms, FormEditor, FormResults, summaryTable, type FormReport } from './FeedbackForms';
 import { Feedback } from './GuestActions';
@@ -158,4 +158,34 @@ it('misafir: etkin form yoksa ya da okunamazsa sabit form aynen çalışır', as
   expect(await screen.findByRole('status')).toHaveTextContent('teşekkür');
   expect(post).toHaveBeenCalledWith('/feedback', expect.objectContaining({ stars: 2 }));
   expect(post.mock.calls[0][1]).not.toHaveProperty('formId');
+});
+
+it('form sonuçlarında dönem değişirken tarih alanı yerinde kalır; eski dönemin sonuçları gösterilmez', async () => {
+  let answer!: (r: FormReport) => void;
+  const get = vi.fn().mockResolvedValueOnce(report).mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+  render(<FormResults api={{ get, post: vi.fn() }} id="f1" back={vi.fn()} />);
+  await screen.findByRole('article', { name: 'Puan' });
+  const start = screen.getByLabelText('Başlangıç');
+  start.focus();
+  fireEvent.change(start, { target: { value: '2026-01-10' } });
+  expect(screen.getByLabelText('Başlangıç')).toBe(start);
+  expect(start).toHaveFocus();
+  expect(screen.getByText('Seçilen tarih aralığı yükleniyor…')).toBeVisible();
+  expect(screen.queryByRole('article', { name: 'Puan' })).toBeNull();
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  await act(async () => { answer({ ...report, range: { from: '2026-01-10', to: '2026-01-30' } }); });
+  expect(await screen.findByRole('article', { name: 'Puan' })).toBeVisible();
+  expect(start).toHaveFocus();
+});
+
+it('form sonuçları yeni dönemde alınamazsa tarih değiştirilebilir ve yeniden denenir', async () => {
+  const get = vi.fn().mockResolvedValueOnce(report).mockRejectedValueOnce(new Error('Kesinti'))
+    .mockResolvedValue({ ...report, range: { from: '2026-01-10', to: '2026-01-30' } });
+  render(<FormResults api={{ get, post: vi.fn() }} id="f1" back={vi.fn()} />);
+  await screen.findByRole('article', { name: 'Puan' });
+  fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2026-01-10' } });
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByLabelText('Başlangıç')).toHaveValue('2026-01-10');
+  fireEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+  expect(await screen.findByRole('article', { name: 'Puan' })).toBeVisible();
 });

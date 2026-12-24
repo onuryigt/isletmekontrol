@@ -52,6 +52,7 @@ import {
 } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { OpeningDifference } from '../../pos/drawer/CountSummary';
 import { MoneyField } from './common';
 import { t as translate } from '../../../i18n';
 
@@ -420,6 +421,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
           </SectionCard>
 
           <SectionCard title={translate('Özet')} padding={2}>
+            {p.seesSystem && form.openingDifferences?.map((row) => <OpeningDifference key={row.sessionId} row={row} name={row.openedBy} />)}
             {!!c?.cashAdjustment && <Row label={translate('Satış dışı net kasa hareketi')} value={fmtMoney(c.cashAdjustment)} />}
             <Row label={translate('Nakit satış (sayılan − açılış + kasadan ödenen)')} value={fmtMoney(summary.cashDeclared)} />
             <Row label={translate('Diğer ödeme kalemleri')} value={fmtMoney(summary.otherDeclared)} />

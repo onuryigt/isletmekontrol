@@ -151,8 +151,8 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                           </Box>
                         </Box>
                       </Stack>
-                      <Box sx={{ mt: 0.5, height: 4, borderRadius: 999, bgcolor: ds.accentSoft }}>
-                        <Box sx={{ height: 4, borderRadius: 999, width: `${(x.revenue / topMax) * 100}%`, bgcolor: ds.series1 }} />
+                      <Box sx={{ mt: 0.5, height: 4, borderRadius: '4px', bgcolor: ds.accentSoft }}>
+                        <Box sx={{ height: 4, borderRadius: '4px', width: `${(x.revenue / topMax) * 100}%`, bgcolor: ds.series1 }} />
                       </Box>
                     </Box>
                   ))}
@@ -169,7 +169,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                 <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>
                   {translate('Ödeme dağılımı')}
                 </Typography>
-                <Stack direction="row" sx={{ height: 10, borderRadius: 999, overflow: 'hidden', gap: '2px' }} aria-hidden>
+                <Stack direction="row" sx={{ height: 10, borderRadius: '4px', overflow: 'hidden', gap: '2px' }} aria-hidden>
                   {payments.map((x, i) => (
                     <Box key={x.method} sx={{ flex: x.share, bgcolor: i === 0 ? ds.series1 : i === 1 ? ds.series0 : ds.line2 }} />
                   ))}
@@ -178,7 +178,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                   {payments.map((x, i) => (
                     <Stack key={x.method} direction="row" justifyContent="space-between" sx={{ fontSize: 13 }}>
                       <Stack direction="row" spacing={1} alignItems="center">
-                        <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: 999, bgcolor: i === 0 ? ds.series1 : i === 1 ? ds.series0 : ds.line2 }} />
+                        <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: i === 0 ? ds.series1 : i === 1 ? ds.series0 : ds.line2 }} />
                         <span>{x.label}</span>
                       </Stack>
                       <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>

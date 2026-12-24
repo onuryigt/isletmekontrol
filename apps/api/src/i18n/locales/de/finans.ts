@@ -249,7 +249,7 @@ const sozluk: Record<string, string> = {
   "Entegratör bağlı değil. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "Es ist kein Integrator verbunden. Sie können eingehende E-Rechnungen als XML-Dateien hochladen.",
   "Entegratör seçilmedi. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "Es ist kein Integrator ausgewählt. Sie können eingehende E-Rechnungen als XML-Dateien hochladen.",
   "Ertesi güne devreden": "Auf den nächsten Tag übertragen",
-  "Günler arası adisyon tahsilatı": "Zwischen Tagen verschobene Bonzahlungen",
+  "Günler arası adisyon tahsilatı": "Bonzahlungen über mehrere Geschäftstage",
   "Etiket adı boş olamaz.": "Der Name des Schlagworts darf nicht leer sein.",
   "Etiket bu işletmeye ait değil.": "Das Schlagwort gehört nicht zu diesem Betrieb.",
   "Etiket bulunamadı.": "Schlagwort nicht gefunden.",

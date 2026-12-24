@@ -183,7 +183,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const voids = await daily(['VOID_LINE', 'CANCEL_TICKET', 'WASTE_LINE']);
       const treats = await daily(['TREAT']);
       // Onaycı, iade komutunun dağıtacağı ödemeleri görür. Biten iadede bütün parçalar başarılıdır; fiş kimliği aranmaz.
-      const parts = gate.action === 'REFUND' ? quoteRefund(ticket, ticket.refunds.map(r => ({ ...r, saleId: null })), command.lines).parts : [];
+      const parts = gate.action === 'REFUND' && command.type === 'REFUND' ? quoteRefund(ticket, ticket.refunds.map(r => ({ ...r, saleId: null })), command.lines).parts : [];
       const snapshot = json({
         branchName: ctx.branchName, terminalName: ctx.terminalName, tableName: ticket.table?.name, number: ticket.number,
         ...targets.snapshot, version: ticket.version, total: ticket.total, discountTotal: ticket.discountTotal,
@@ -191,9 +191,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
           requestedQuantity: command.lines?.filter(p => p.lineId === l.id).reduce((n, p) => n + (p.quantity ?? Number(l.quantity) - Number(l.refundedQuantity)), 0),
           unitPrice: l.unitPrice, selected: l.id === command.lineId || !!command.lineIds?.includes(l.id) || !!command.lines?.some(p => p.lineId === l.id) })),
         payments: ticket.payments.map(p => ({ id: p.id, name: p.name, kind: p.kind, amount: p.amount, status: p.status,
-          selected: gate.action === 'REFUND' ? parts.some(part => part.id === p.id) : p.id === command.paymentId,
+          selected: command.type === 'REFUND' ? parts.some(part => part.id === p.id) : p.id === command.paymentId,
           requestedRefund: parts.find(part => part.id === p.id)?.amount, refunded: p.refundedAmount, device: ['TERMINAL', 'QR'].includes(p.source) })),
-        restock: gate.action === 'REFUND' ? command.restock ?? true : undefined,
+        restock: command.type === 'REFUND' ? command.restock ?? true : undefined,
         voids, treats, suspicious: voids.count >= 5 || gate.action === 'TICKET_CANCEL' || (gate.percent ?? 0) >= 30,
         reasons: gate.reasons, reason: command.reason, note: command.reasonNote, unitPrice: command.unitPrice,
         discountType: command.discountType, discountValue: command.discountValue, quantity: command.quantity,
@@ -343,6 +343,15 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       });
       if (!payment || payment.status === 'PENDING_DEVICE_VOID') return null;
       if (payment.status !== 'VOIDED') failureCode = 'payment_removal_failed';
+    } else if ((r.command as { type?: string }).type === 'PAYMENT_RETURN') {
+      const { paymentId } = r.command as { paymentId: string };
+      const payment = await tx.posTicketPayment.findFirst({ where: { accountId, ticketId, id: paymentId }, select: { status: true } });
+      if (payment?.status !== 'RETURNED') {
+        const refund = await tx.posRefund.findFirst({ where: { accountId, branchId, ticketId, approvalId }, select: { payments: true } });
+        const parts = refund?.payments as { status: string }[] | undefined;
+        if (!parts?.length || parts.some(p => p.status === 'PENDING')) return null;
+        failureCode = 'refund_device_failed';
+      }
     } else if (r.action === 'REFUND') {
       const refund = await tx.posRefund.findFirst({ where: { accountId, branchId, ticketId, approvalId }, select: { payments: true } });
       const parts = refund?.payments as { status: string }[] | undefined;

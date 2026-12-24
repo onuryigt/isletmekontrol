@@ -45,6 +45,7 @@ const sozluk: Record<string, string> = {
   "Aynı sipariş numarası farklı mağaza veya içerikle geldi. Platformdaki siparişi karşılaştırın.": "وصل رقم الطلب نفسه بمتجر أو محتوى مختلف. قارن الطلب على المنصة.",
   "Aynı soru iki kez gönderildi.": "أُرسل السؤال نفسه مرتين.",
   "Açık bir kurye vardiyası seçin.": "اختر وردية مندوب مفتوحة.",
+  "Vardiya ya da tutar değişti. Güncel tutarı görüp yeniden onaylayın.": "تغيّرت الوردية أو المبلغ. تحقّق من المبلغ الحالي ثم أكّد مرة أخرى.",
   "Açık vardiya bulunamadı veya teslimat sürüyor.": "لم يتم العثور على وردية مفتوحة أو أن التوصيل جارٍ.",
   "Açık çağrı bulunamadı.": "لم يتم العثور على نداء مفتوح.",
   "Açıklamadan önce şikâyeti sınıflandırın.": "صنّف الشكوى قبل كتابة الرد.",

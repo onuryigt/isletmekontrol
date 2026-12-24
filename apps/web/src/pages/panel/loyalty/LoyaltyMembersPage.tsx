@@ -32,7 +32,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
-import { StatTile, StatusBadge } from '../../../components/ui';
+import { filterRowSx, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { partyPath } from '../../../lib/ledger';
 import { balanceLabel, LOYALTY_INVALIDATE, LOYALTY_PATHS, type LoyaltyMember, type MemberDetail, pointsLabel, TX_KIND_LABEL, useLoyaltyMember, useLoyaltyMembers } from '../../../lib/loyalty';
@@ -292,7 +292,7 @@ export function LoyaltyMembersPage() {
           {translate('Sadakat programı etkin değil. Üye kaydedebilirsiniz; puan verme program etkinleşince başlar.')}
         </Alert>
       )}
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-uye-suzgec">
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2, ...filterRowSx }} role="group" aria-label={translate('Süzgeçler')} data-tour="c-sadakat-uye-suzgec">
         <UnitSelects units={units} />
         <TextField size="small" label={translate('Ara')} placeholder={translate('Ad, telefon ya da kart kodu')} value={q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
         <TextField select size="small" label={translate('Sırala')} value={sort} onChange={(e) => setParam('sirala', e.target.value === 'recent' ? '' : e.target.value)} sx={{ minWidth: 160 }}>

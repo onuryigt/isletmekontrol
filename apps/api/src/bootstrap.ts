@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+import { keepConnections } from './common/keep-alive';
 import { PrismaService } from './db/prisma.service';
 import { requestMetaStorage } from './db/request-context';
 import { responseLanguageMiddleware } from './i18n/response-language';
@@ -18,6 +19,7 @@ export function configureApp(app: INestApplication) {
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
   app.enableShutdownHooks();
+  keepConnections(app.getHttpServer());
   // Ters vekil arkasında gerçek istemci adresi için (ör. TRUST_PROXY=1).
   const trustProxy = process.env.TRUST_PROXY;
   if (trustProxy) {

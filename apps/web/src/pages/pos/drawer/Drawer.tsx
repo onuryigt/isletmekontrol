@@ -5,7 +5,7 @@ import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogAct
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useCallback, useLayoutEffect, useEffect, useRef, useState, type RefObject } from 'react';
 import { errorText } from '../../../components/common';
-import { fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtMoney } from '../../../lib/format';
 import { isRetryable, newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { RegisterReport } from './RegisterReport';
@@ -562,7 +562,13 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     } catch (e) {
       if (active.current) await reviewQueues(e);
       if (!current && (isRetryable(e) || (e instanceof ApiError && e.status === 408))) {
-        await refresh().catch(() => undefined);
+        const latest = await refresh().catch(() => undefined);
+        // Gün bekleyenler arasında yoksa ve kasası yeniden açılmadıysa gün sonu alınmıştır.
+        if (latest?.unfinishedDays && latest.day !== choice.day && !latest.unfinishedDays.includes(choice.day)) {
+          setQueueAck(false);
+          setNotice(fmtDate(choice.day) + ' · ' + t('Gün sonu alındı.', 'Day end completed.'));
+          return;
+        }
         throw new Error(t('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.', 'Closing may have been recorded. Check the report.'));
       }
       if (e instanceof ApiError && e.status === 409) await refresh().catch(() => undefined);

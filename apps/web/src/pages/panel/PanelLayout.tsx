@@ -1,7 +1,7 @@
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import AvTimerIcon from '@mui/icons-material/AvTimer';
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import AssistantIcon from '@mui/icons-material/ChatBubbleOutline';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import ManageHistoryIcon from '@mui/icons-material/ManageHistoryOutlined';
 import SupportAgentIcon from '@mui/icons-material/SupportAgentOutlined';
@@ -117,6 +117,7 @@ import {
   Menu,
   MenuItem,
   Stack,
+  type Theme,
   ThemeProvider,
   Toolbar,
   Tooltip,
@@ -170,7 +171,7 @@ import { navDescription } from '../../lib/navDescriptions';
 import { TourHost } from '../../components/shell/TourHost';
 import { NavMenu, NavRail } from '../../components/shell/NavMenu';
 import { PageGuideChip } from '../../components/shell/PageGuideChip';
-import { makeTheme } from '../../theme';
+import { makeNavTheme, makeTheme } from '../../theme';
 import { registerTokens } from '../../design/tokens';
 import { PosPanelMenu } from './pos/PosPanelMenu';
 import { POS_NAV_GROUP } from './pos/posNav';
@@ -478,9 +479,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'entegrasyon',
     label: 'Yapay zekâ ve entegrasyonlar',
-    icon: <AutoAwesomeIcon />,
+    icon: <AssistantIcon />,
     items: [
-      { to: AI_PATH, label: 'Yapay zekâ', icon: <AutoAwesomeIcon />, permission: 'AI_USE' },
+      { to: AI_PATH, label: 'Yapay zekâ', icon: <AssistantIcon />, permission: 'AI_USE' },
       { to: '/panel/ayarlar/api', label: 'API ve dış bağlantılar', icon: <ApiIcon />, permission: 'API_MANAGE' },
       { to: '/panel/satis-ekrani/muhasebe-aktarimi', label: 'Muhasebe aktarımı', icon: <SyncAltIcon />, permission: 'POS_MANAGE', needsModule: 'POS', keywords: 'WEGS Paraşüt WeFact muhasebe programı aktarım kasa banka hesap eşleme ödeme yöntemi saatlik' },
       { to: '/panel/market', label: 'Market', icon: <MarketIcon />, end: true, permission: 'ACCOUNT_MANAGE', keywords: 'modül entegrasyon uygulama mağaza bağlantı kurulum güncelleme açık API' },
@@ -613,6 +614,11 @@ export function PanelLayout() {
 
 function PanelShell({ pos }: { pos: boolean }) {
   const theme = useTheme();
+  const mode = theme.palette.mode;
+  const navTheme = useMemo(() => {
+    const nav = makeNavTheme(mode);
+    return (outer: Theme): Theme => ({ ...nav, direction: outer.direction });
+  }, [mode]);
   const desktop = useMediaQuery(theme.breakpoints.up(pos ? 'lg' : 'md'));
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const tablet = useMediaQuery(theme.breakpoints.down('lg'));
@@ -667,7 +673,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             aria-labelledby="menu-paket-disi"
             sx={{ mb: 1.5 }}
             subheader={
-              <Typography id="menu-paket-disi" component="div" sx={{ px: 1.5, pt: 1, pb: 0.75, fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>
+              <Typography id="menu-paket-disi" component="div" sx={{ px: 1.5, pt: 1, pb: 0.75, fontSize: 13, fontWeight: 500, color: 'text.secondary' }}>
                 {t('Paketinizde yok')}
               </Typography>
             }
@@ -682,8 +688,8 @@ function PanelShell({ pos }: { pos: boolean }) {
                 sx={{ mb: 0.25, py: 0.6, color: 'text.secondary', '& .MuiListItemIcon-root': { color: 'text.secondary', opacity: 0.7 }, '& .MuiListItemIcon-root svg': { fontSize: 19 } }}
               >
                 <ListItemIcon>{n.icon}</ListItemIcon>
-                <ListItemText primary={t(MODULE_LABEL[n.module])} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
-                <Box component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'text.primary', border: '1px solid', borderColor: 'divider', borderRadius: 999, px: 1, py: 0.1 }}>
+                <ListItemText primary={t(MODULE_LABEL[n.module])} slotProps={{ primary: { sx: { fontSize: 15 } } }} />
+                <Box component="span" sx={{ fontSize: 14, fontWeight: 600, color: 'text.primary' }}>
                   {t('Ekle')}
                 </Box>
               </ListItemButton>
@@ -699,7 +705,7 @@ function PanelShell({ pos }: { pos: boolean }) {
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', alignItems: 'center' }}>
       <Tooltip title={access?.account.name ?? ''} placement="right">
         <IconButton onClick={(e) => setAccountMenu(e.currentTarget)} aria-label={t('Hesap değiştir')} aria-haspopup="menu" sx={{ mt: 1.5, mb: 0.5 }}>
-          <Avatar variant="rounded" sx={{ width: 32, height: 32, fontSize: 13, bgcolor: 'info.main', color: 'info.contrastText' }}>{initials(access?.account.name ?? '?')}</Avatar>
+          <Avatar variant="rounded" sx={{ width: 32, height: 32, fontSize: 13, bgcolor: 'action.selected', color: 'text.primary' }}>{initials(access?.account.name ?? '?')}</Avatar>
         </IconButton>
       </Tooltip>
       <Divider flexItem />
@@ -721,7 +727,7 @@ function PanelShell({ pos }: { pos: boolean }) {
           aria-haspopup="menu" aria-expanded={Boolean(accountMenu)}
           aria-controls={accountMenu ? 'panel-accounts' : undefined}
           sx={{ justifyContent: 'space-between', borderColor: 'divider', textAlign: 'left', px: 1.5, py: 1,
-            bgcolor: theme.palette.ds.surface2, '&:hover, &[aria-expanded="true"]': { borderColor: 'info.main' } }}
+            bgcolor: 'transparent', '&:hover, &[aria-expanded="true"]': { bgcolor: 'action.hover', borderColor: 'text.secondary' } }}
           aria-label={t('Hesap değiştir')}
         >
           <Box sx={{ minWidth: 0 }}>
@@ -754,6 +760,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   return (
     <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)' }}>
       {/* LanguageDirection sağdan sola dillerde menüyü ve kenarlığı birlikte çevirir. */}
+      <ThemeProvider theme={navTheme}>
       <Drawer
         variant={desktop ? 'permanent' : 'temporary'}
         anchor="left"
@@ -764,14 +771,15 @@ function PanelShell({ pos }: { pos: boolean }) {
           flexShrink: 0,
           '& .MuiDrawer-paper': {
             width: rail ? RAIL : drawerWidth, maxWidth: '92vw', bgcolor: 'background.paper',
-            boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider', overflowX: 'hidden',
+            boxSizing: 'border-box', borderRight: 0, overflowX: 'hidden',
           },
         }}
       >
         {drawer}
       </Drawer>
+      </ThemeProvider>
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <AppBar position="sticky" sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+        <AppBar position="sticky" sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
           <Toolbar sx={{ px: { xs: 1, sm: 2 }, '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}>
             <IconButton edge="start" onClick={() => desktop ? collapse(!collapsed) : setOpen(true)}
               aria-expanded={desktop ? !collapsed : open}
@@ -838,10 +846,6 @@ function PanelShell({ pos }: { pos: boolean }) {
         <Box component="main" key={location.pathname} sx={{
           p: { xs: 2, sm: 3, lg: 4 }, maxWidth: pos ? 1400 : 1200, width: '100%', mx: 'auto', minWidth: 0,
           ...(pos && {
-            '& h1.MuiTypography-h5': { fontSize: { xs: 22, sm: 26 }, fontWeight: 650, letterSpacing: '-0.025em' },
-            '& .MuiTabs-indicator': { bgcolor: 'info.main', height: 3, borderRadius: 2 },
-            '& .MuiTab-root.Mui-selected': { color: 'info.main', fontWeight: 650 },
-            '& .MuiTableCell-head': { color: 'text.secondary', fontWeight: 600 },
             '@media (pointer: coarse)': {
               '& .MuiButton-root, & .MuiTab-root, & .MuiToggleButton-root': { minHeight: 44 },
             },

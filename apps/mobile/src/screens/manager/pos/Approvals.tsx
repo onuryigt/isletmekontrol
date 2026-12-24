@@ -24,7 +24,7 @@ const labels: Record<string, string> = {
   price_change_failed: 'Fiyat değişmedi', payment_removal_failed: 'Ödeme silinemedi', refund_device_failed: 'Cihaz iadesini kontrol edin',
 };
 export const paymentLabels: Record<string, string> = {
-  SUCCESS: 'Alındı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING: 'Bekliyor', PENDING_DEVICE_VOID: 'Cihazda iptal bekliyor',
+  SUCCESS: 'Alındı', FAILED: 'Başarısız', VOIDED: 'Silindi', PENDING: 'Bekliyor', PENDING_DEVICE_VOID: 'Cihazda iptal bekliyor', RETURNED: 'İade edildi',
 };
 const time = (s: string) => new Date(s).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' });
 

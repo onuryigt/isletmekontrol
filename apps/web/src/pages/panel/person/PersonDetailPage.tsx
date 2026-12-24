@@ -148,7 +148,7 @@ export function PersonDetailPage() {
                   <span>{translate(t.def.label)}</span>
                   {t.state === 'locked' && <LockIcon sx={{ fontSize: 14 }} titleAccess={translate('Modül kapalı')} />}
                   {badge && (
-                    <Box component="span" sx={{ fontSize: 11, fontWeight: 700, lineHeight: '18px', minWidth: 18, px: 0.5, borderRadius: 999, bgcolor: ds.warnSoft, color: ds.warn, textAlign: 'center' }}>
+                    <Box component="span" sx={{ fontSize: 11, fontWeight: 700, lineHeight: '18px', minWidth: 18, px: 0.5, borderRadius: '6px', bgcolor: ds.warnSoft, color: ds.warn, textAlign: 'center' }}>
                       {badge}
                     </Box>
                   )}

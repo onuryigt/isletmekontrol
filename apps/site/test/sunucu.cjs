@@ -12,16 +12,16 @@ function kur() {
   return t;
 }
 const degistir = (m, l) => { for (const [a, b] of l) { if (!m.includes(a)) throw Error('Beklenen satır yok: ' + a); m = m.replaceAll(a, b); } return m; };
-const bosKapi = () => new Promise(r => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const bosKapi = () => new Promise(r => { const s = http.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
 
 /* ayar: MARKETING_SITE, MARKETING_SIGNUP. srv: gerçek web derlemesi verilirse o kullanılır. deneme: önünde deneme kurulumunun kapısı da olur. */
-async function ac(t, ayar = {}, { srv = t + '/srv', deneme = false } = {}) {
+async function ac(t, ayar = {}, { srv = t + '/srv', deneme = false, kapilar = bosKapi, hak = 5 } = {}) {
   const api = http.createServer((q, y) => {
     y.setHeader('content-type', 'application/json');
     y.end(JSON.stringify(q.url === '/billing/plans' ? null : { yol: q.url, ad: q.headers.host }));
   });
   await new Promise(r => api.listen(0, '127.0.0.1', r));
-  const kapi = await bosKapi(), on = await bosKapi(), d = fs.mkdtempSync(t + '/caddy-');
+  const kapi = await kapilar(), on = await kapilar(), d = fs.mkdtempSync(t + '/caddy-');
   fs.mkdirSync(d + '/kurallar');
   for (const f of fs.readdirSync(t + '/site/kurallar')) fs.writeFileSync(`${d}/kurallar/${f}`, degistir(fs.readFileSync(`${t}/site/kurallar/${f}`, 'utf8'), [['root * /site', `root * ${t}/site`], ['root /srv', `root ${srv}`]]));
   fs.writeFileSync(d + '/Caddyfile', degistir(oku('deploy/Caddyfile'), [['api:3000', '127.0.0.1:' + api.address().port], ['root * /srv', `root * ${srv}`], ['health_uri /health', ''], ['health_interval 15s', ''],
@@ -35,9 +35,15 @@ async function ac(t, ayar = {}, { srv = t + '/srv', deneme = false } = {}) {
   const al = (u, ad = 'roofpos.com', basliklar = {}) => new Promise((r, h) => http.get({ port, host: '127.0.0.1', path: u, agent: false, headers: { host: ad, ...basliklar } }, y => {
     const p = []; y.on('data', x => p.push(x)); y.on('end', () => r({ kod: y.statusCode, b: y.headers, m: Buffer.concat(p).toString() }));
   }).on('error', h));
-  for (let i = 0; ; i++) {
-    try { await al('/'); break; } catch (e) { if (i > 100 || c.exitCode !== null) { c.kill(); api.close(); throw Error('Caddy açılmadı: ' + gunluk); } await new Promise(r => setTimeout(r, 50)); }
+  // Kapıyı başka bir program tutuyorsa yanıtı o verir: Caddy'nin kendi satırı beklenir.
+  for (let i = 0; !gunluk.includes('serving initial configuration'); i++) {
+    if (i > 200 || c.exitCode !== null) {
+      c.kill(); api.close();
+      if (hak > 1 && gunluk.includes('address already in use')) return ac(t, ayar, { srv, deneme, hak: hak - 1 });
+      throw Error('Caddy açılmadı: ' + gunluk);
+    }
+    await new Promise(r => setTimeout(r, 50));
   }
   return { port, al, kapat: async () => { const b = new Promise(r => c.on('exit', r)); c.kill(); await b; api.close(); } };
 }
-module.exports = { DEPO, oku, kur, ac };
+module.exports = { DEPO, oku, kur, ac, bosKapi };

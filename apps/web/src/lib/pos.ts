@@ -845,14 +845,16 @@ export interface TicketPayment {
   // ---- POS-10b ----
   /** Ödeme terminal çevrimdışıyken alındı (sunucu işareti). */
   offline?: boolean;
+  /** Kasası sayıldı: silinemez, açık kasadan iade edilir (yalnız açık adisyonda gelir). */
+  returnable?: boolean;
   /** Kart "sonra eşle": UNMATCHED / MATCHED / NOT_FOUND. */
   matchStatus?: string | null;
   /** Cihazdaki kuyrukta, sunucuya henüz ulaşmadı (yalnız iyimser görünümde). */
   queued?: boolean;
 }
 
-/** POS-5 ödeme durumu. PENDING_DEVICE_VOID: silindi, cihazda iptal bekleniyor. */
-export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID';
+/** POS-5 ödeme durumu. PENDING_DEVICE_VOID: silindi, cihazda iptal bekleniyor. RETURNED: kasası sayıldıktan sonra açık adisyonda iade edildi. */
+export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID' | 'RETURNED';
 /** FULL: kalanın tamamı; AMOUNT: serbest tutar; ITEMS: kalem + adet; SPLIT: süren 1/n payı. */
 export type PayMode = 'FULL' | 'AMOUNT' | 'ITEMS' | 'SPLIT';
 
@@ -1038,7 +1040,7 @@ export type TicketCommand =
   // ---- POS-5 ----
   | { type: 'SET_SPLIT'; split: SplitInput | null }
   | { type: 'CLOSE' }
-  | ({ type: 'PAYMENT_VOID'; paymentId: string } & ReasonFields & Approval)
+  | ({ type: 'PAYMENT_VOID' | 'PAYMENT_RETURN'; paymentId: string } & ReasonFields & Approval)
   | ({ type: 'PAYMENT_EDIT'; paymentId: string; paymentMethodId: string } & ReasonFields & Approval)
   | ({ type: 'REOPEN' } & ReasonFields & Approval)
   | ({ type: 'REFUND'; lines?: { lineId: string; quantity?: number }[]; restock?: boolean } & ReasonFields & Approval);
