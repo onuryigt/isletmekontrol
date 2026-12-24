@@ -162,6 +162,8 @@ export class CodeEntryDto extends PositionDto {
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['auto', 'in', 'out']) action?: 'auto' | 'in' | 'out';
   @IsOptional() @IsUUID() breakTypeId?: string;
+  /** Çalışılan bölüm; verilmezse kayıt bölümsüz açılır. */
+  @IsOptional() @IsUUID() departmentId?: string;
 }
 
 // ---- 41. aşama: gün içi (operasyonel) talepler ve birleşik onay kutusu ----

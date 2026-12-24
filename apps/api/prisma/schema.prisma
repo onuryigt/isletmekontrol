@@ -135,6 +135,7 @@ model Account {
   attendance              AttendanceRecord[]
   kioskDevices            KioskDevice[]
   breakTypes              BreakType[]
+  departments             Department[]
   breaks                  AttendanceBreak[]
   timesheetSettings       TimesheetSettings[]
   holidays                BusinessHoliday[]
@@ -399,6 +400,7 @@ model Business {
   productCategories     ProductCategory[]
   posDayCloses          PosDayClose[]
   breakTypes            BreakType[]
+  departments           Department[]
   timesheet             TimesheetSettings?
   holidays              BusinessHoliday[]
   restDays              MemberRestDay[]
@@ -1164,6 +1166,8 @@ model AttendanceRecord {
   clockInConfirm    String?           @map("clock_in_confirm")
   /// İkinci onay (41. aşama): LATE_OUT ya da EARLY_OUT.
   clockOutConfirm   String?           @map("clock_out_confirm")
+  /// Kaydın bölümü (mutfak, servis); boşsa bölümsüz.
+  departmentId      String?           @map("department_id") @db.Uuid
   note              String?
   editedById        String?           @map("edited_by_id") @db.Uuid
   createdAt         DateTime          @default(now()) @map("created_at")
@@ -1172,12 +1176,34 @@ model AttendanceRecord {
   account    Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
   branch     Branch            @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
   membership Membership        @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+  department Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   breaks     AttendanceBreak[]
 
   @@index([accountId])
   @@index([branchId, clockInAt])
   @@index([membershipId, clockInAt])
   @@map("attendance_records")
+}
+
+/// Bölüm (mutfak, servis): çalışan girişte seçer, çalışma saati bölüme göre ayrılır.
+/// Açık bölümlerin adı işletmede tektir (migration'daki kısmi dizin).
+model Department {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String    @db.VarChar(60)
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business           @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  records  AttendanceRecord[]
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("departments")
 }
 
 /// Mola türü (29. aşama): işletme bazında tanımlanır. Ücretsiz molalar

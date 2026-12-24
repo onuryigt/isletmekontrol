@@ -119,6 +119,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ProductReportGroup: 'accountId',
   ProductReportGroupItem: 'accountId',
   BreakEntitlementRule: 'accountId',
+  Department: 'accountId',
   Station: 'accountId',
   QuickShift: 'accountId',
   StaffingRule: 'accountId',

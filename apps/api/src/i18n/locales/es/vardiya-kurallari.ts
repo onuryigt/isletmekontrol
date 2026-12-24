@@ -6,6 +6,15 @@ const dict: Record<string, string> = {
   "Bu kişi şu istasyonlarda çalışıyor: {istasyonlar}.": "Esta persona trabaja en estas estaciones: {istasyonlar}.",
   "Yalnız son {hafta} haftanın önerisi yeniden açılabilir.": "Solo se pueden volver a abrir las sugerencias de las últimas {hafta} semanas.",
   "İzni reddederken nedenini yazın.": "Indique el motivo al rechazar el permiso.",
+  "Seçilen çalışma bölümü bu şubede kullanılmıyor.": "El departamento elegido no se usa en esta sucursal.",
+  "Bu işletmenin çalışma bölümlerini düzenleme yetkiniz yok.": "No tiene permiso para editar los departamentos de este negocio.",
+  "Bu adda bir çalışma bölümü zaten var.": "Ya existe un departamento con este nombre.",
+  "Çalışma bölümü bulunamadı.": "No se encontró el departamento.",
+  "Bir işletmede en fazla {adet} çalışma bölümü olabilir.": "Un negocio puede tener como máximo {adet} departamentos.",
+  "Çalışma bölümü girişten sonraki 10 dakika içinde seçilebilir. Düzeltme için yöneticinize haber verin.": "El departamento se puede elegir durante los 10 minutos siguientes a la entrada. Para corregirlo, avise a su responsable.",
+  "Çalışma bölümü": "Departamento",
+  "Bölümsüz": "Sin departamento",
+  "Bölüm bazında": "Por departamento",
 };
 
 export default dict;
