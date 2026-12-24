@@ -61,3 +61,13 @@ Kök bugünkü gövdeyle aynıdır, yanına `byCurrency` eklenir: tek birimde bi
 ## Kapsam dışı
 
 `/sales/breakdown`, `/sales/product`, `/sales/export`, `/sales-reports/*` ve `/sales-alerts/*` karışık birimde `409` dönmeyi sürdürür. Ekran bu bölümlerde birim yerine işletme ya da şube seçtirmelidir.
+
+## Şube anahtarıyla dış özet: `GET /external/v1/summary`
+
+`currency` o günün satışlarının saklanan birimidir; satış yoksa işletme ayarıdır. Tek birimde gövde değişmez. Gün içinde birden çok birim varsa toplam verilmez:
+
+```json
+{ "branchId": "uuid", "currency": null, "currencies": ["EUR", "TRY"], "revenue": null, "receipts": 2, "localFrom": "2027-03-07T00:00", "localTo": "2027-03-07T14:30" }
+```
+
+`currencies` yalnız bu durumda gelir. Yetki (`sales:read`) ve hata kodları aynıdır.
