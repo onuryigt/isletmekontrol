@@ -952,6 +952,15 @@ const sozluk: Record<string, string> = {
   "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Un compte client peut régler au maximum {limit} en espèces par jour. {before} ont été encaissés en espèces aujourd'hui ; vous pouvez encore en prendre {remaining} au maximum. Encaissez le reste avec un autre mode de paiement.",
   "Kasada nakit birikti: {şube}": "Trop d'espèces en caisse : {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "La limite d'espèces fixée pour {kasa} est dépassée. Envoyez l'argent à la banque ou au siège et enregistrez la sortie de caisse.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "L'addition sélectionnée a été soldée ou annulée entre-temps. L'encaissement n'a pas été enregistré. Actualisez la liste et sélectionnez à nouveau.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Le solde restant de l'addition sélectionnée a changé. L'encaissement n'a pas été enregistré. Actualisez la liste et sélectionnez à nouveau.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Le total des additions sélectionnées ne peut pas dépasser l'encaissement et une addition ne peut pas être sélectionnée deux fois.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "L'annulation d'un encaissement exige les droits de gestion des comptes et de suppression des paiements.",
+  "Tahsilat bulunamadı.": "Encaissement introuvable.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Seul l'établissement qui a reçu cet encaissement peut l'annuler.",
+  "Ürünü kayıtlı olmayan satış": "Vente sans produits enregistrés",
+  "Carinin aldığı ürünler": "Produits achetés sur le compte",
+  "Son alış tarihi": "Date du dernier achat",
 };
 
 export default sozluk;

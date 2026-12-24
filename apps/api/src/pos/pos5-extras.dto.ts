@@ -28,6 +28,26 @@ export class CreatePosAccountDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 30) phone?: string | null;
 }
 
+export class CollectTicketDto {
+  /** `open-tickets` satırının kimliği. */
+  @IsUUID() id!: string;
+  /** Bu adisyona yazılacak tutar (kuruş); verilmezse kalanı. */
+  @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) amount?: number;
+  /** Ekranda görünen kalan borç; bu arada değiştiyse tahsilat yazılmaz. */
+  @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) remaining?: number;
+}
+
+export class ReverseCollectionDto {
+  @Transform(trim) @IsString() @Length(1, 200) reason!: string;
+  /** İşlemin girildiği ekranda açık görünen kasa oturumu. */
+  @IsOptional() @IsUUID() sessionId?: string | null;
+}
+
+export class MatchAccountDto {
+  /** Kapatılacak adisyonlar; verilmezse en eski borçtan başlanır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID(undefined, { each: true }) tickets?: string[];
+}
+
 export class CollectDto {
   /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci tahsilat ve indirim yazılmaz (docs/pos-8.md "Cari tahsilatın tekrarı"). */
   @IsOptional() @IsUUID() clientRequestId?: string | null;
@@ -35,6 +55,8 @@ export class CollectDto {
   @IsOptional() @IsUUID() sessionId?: string | null;
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) discount?: number;
   @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
+  /** Seçilen adisyonlar, seçim sırasıyla. Boş dizi: en eski borçtan başla. Gönderilirse yanıta `matching` eklenir. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => CollectTicketDto) tickets?: CollectTicketDto[];
   @IsIn(COLLECT_METHODS) method!: (typeof COLLECT_METHODS)[number];
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) note?: string | null;
 }

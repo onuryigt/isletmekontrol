@@ -956,6 +956,15 @@ const sozluk: Record<string, string> = {
   "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "لا يمكن قبول أكثر من {limit} نقدًا من الحساب الواحد في اليوم. تم استلام {before} نقدًا اليوم، ويمكنك استلام {remaining} إضافية كحد أقصى. حصّل الباقي بطريقة أخرى.",
   "Kasada nakit birikti: {şube}": "تراكم النقد في الصندوق: {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "تم تجاوز حد النقد المحدد لـ {kasa}. أرسل المال إلى البنك أو المقر الرئيسي وسجّل خروجه من الصندوق.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "تمت تسوية الفاتورة المحددة أو إلغاؤها في هذه الأثناء. لم يُحفظ التحصيل. حدّث القائمة واختر من جديد.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "تغيّر الدين المتبقي للفاتورة المحددة. لم يُحفظ التحصيل. حدّث القائمة واختر من جديد.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "لا يمكن أن يتجاوز مجموع الفواتير المحددة مبلغ التحصيل، ولا يمكن اختيار الفاتورة مرتين.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "يتطلب إلغاء التحصيل صلاحية إدارة الحسابات وصلاحية حذف المدفوعات.",
+  "Tahsilat bulunamadı.": "لم يتم العثور على التحصيل.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "لا يمكن إلغاء هذا التحصيل إلا من الفرع الذي استلمه.",
+  "Ürünü kayıtlı olmayan satış": "بيع دون منتجات مسجلة",
+  "Carinin aldığı ürünler": "المنتجات المشتراة على الحساب",
+  "Son alış tarihi": "تاريخ آخر شراء",
 };
 
 export default sozluk;

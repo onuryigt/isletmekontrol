@@ -15,7 +15,7 @@ import { requestLanguage } from '../i18n/language';
 import { AuditService } from '../audit/audit.service';
 import {
   ApplyCategoryDto,
-  CollectDto,
+  CollectDto, MatchAccountDto, ReverseCollectionDto,
   TopUpDto,
   CreatePosAccountDto,
   GrantPointsDto,
@@ -88,6 +88,25 @@ export class PosPaymentExtrasTerminalController {
   @HttpCode(200)
   async collect(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string, @Body() dto: CollectDto) {
     return this.accounts.collect(await this.auth.staff(a, s, { write: true }), id, dto);
+  }
+
+  /** Carinin adisyonları: kalan borç, vade ve eşleşmemiş tahsilat. */
+  @Get('accounts/:id/open-tickets')
+  async openTickets(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string) {
+    return this.accounts.openTickets(await this.auth.staff(a, s), id);
+  }
+
+  /** Eşleşmemiş tahsilatı ve avansı kişinin seçtiği adisyonlara bağlar; bakiye değişmez. */
+  @Post('accounts/:id/match')
+  @HttpCode(200)
+  async match(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string, @Body() dto: MatchAccountDto) {
+    return this.accounts.match(await this.auth.staff(a, s, { write: true }), id, dto);
+  }
+
+  @Post('accounts/:id/collections/:entryId/reverse')
+  @HttpCode(200)
+  async reverseCollection(@Headers('authorization') a: H, @Headers('x-pos-session') s: H, @Id() id: string, @Param('entryId', new ParseUUIDPipe()) entryId: string, @Body() dto: ReverseCollectionDto) {
+    return this.accounts.reverseCollection(await this.auth.staff(a, s, { write: true }), id, entryId, dto);
   }
 
   // ---- Sadakat (ödeme ekranı) ----

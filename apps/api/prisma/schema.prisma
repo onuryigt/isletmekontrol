@@ -8308,14 +8308,40 @@ model PosAccountEntry {
   /// Tahsilatın kasası ve açılışı (tetikleyici yazar).
   drawerId        String?  @map("drawer_id") @db.Uuid
   drawerSessionId String?  @map("drawer_session_id") @db.Uuid
+  /// Tahsilatın dağıtım kararı ve ilk sonucu; boşsa eşleşmemiş eski tahsilattır.
+  matching        Json?
+  /// Geri alınan tahsilat: kim, ne zaman, neden, varsa parayı geri veren satır.
+  reversal        Json?
+  /// Bu satır kasası sayılmış bir tahsilatı geri verir.
+  reversesId      String?  @map("reverses_id") @db.Uuid
 
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   party   LedgerParty @relation(fields: [accountId, partyId], references: [accountId, id], onDelete: Cascade)
 
+  @@unique([accountId, id])
   @@index([accountId])
   @@index([partyId, createdAt])
   @@index([businessId, createdAt])
   @@map("pos_account_entries")
+}
+
+/// Tahsilatın kapattığı adisyon borcu. Bakiyeye girmez; geri alınınca silinmez, `releasedAt` dolar.
+model PosAccountAllocation {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  partyId       String    @map("party_id") @db.Uuid
+  creditEntryId String    @map("credit_entry_id") @db.Uuid
+  chargeEntryId String    @map("charge_entry_id") @db.Uuid
+  amount        Int
+  byName        String    @map("by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  releasedAt    DateTime? @map("released_at")
+  releaseReason String?   @map("release_reason")
+
+  @@index([creditEntryId])
+  @@index([chargeEntryId])
+  @@map("pos_account_allocations")
 }
 
 /// POS-5: personel puan cüzdanı (Kardo "Personel İndirimleri": kalan puan, günlük puan).

@@ -328,6 +328,8 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `GET /pos/accounts`, `GET /pos/accounts/:id` | Cari ekranı: liste, detay (`POS_ACCOUNT_MANAGE`) | `accounts.service.ts` `list`, `detail` |
 | `POST /pos/accounts` | Satış ekranından cari aç | `accounts.service.ts` `create` |
 | `POST /pos/accounts/:id/collect` | Cari tahsilat (nakit, kart, EFT, hesaba ödendi, diğer); `clientRequestId` ve `sessionId` için `pos-8.md` "Cari tahsilatın tekrarı" | `accounts.service.ts` `collect` |
+| `GET /pos/accounts/:id/open-tickets`, `POST .../match`, `POST .../collections/:entryId/reverse` | Açık adisyonlar ve vade dağılımı, eşleşmemiş parayı bağlama, tahsilatı geri alma | `accounts.service.ts` |
+| `GET /finance/parties/:id/pos-products`, `.../export` | Carinin aldığı ürünler, CSV ve Excel | `parties.service.ts`, `account-products.ts` |
 | `GET /pos/accounts/requests/:clientRequestId` | Yanıtı kaybolan tahsilatın sonucu; yalnız okur | `accounts.service.ts` `collectResult` |
 | `GET /pos/tickets/:id/loyalty` | Sadakatle ödeme önizlemesi (program, kullanılabilir, doğrulama türü) | `loyalty-pay.ts` `loyaltyQuote` |
 | `GET /pos/staff-points/eligible?ticketId=` | Puanla alınabilir kalemler | `staff-points.service.ts` `eligible` |
@@ -429,6 +431,18 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 - İşletmede `accountsEnabled` kapalıysa 409 `ACCOUNTS_DISABLED`; parti `posAccount` olmalı; müşteri seçilmeden 400 `ACCOUNT_REQUIRED`.
 - Bakiye = Σ hareket (geri alınmamış). Eksi bakiye kapalıyken ya da `creditLimit` aşılınca 422 `ACCOUNT_LIMIT` (mesajda kalan limit). `POS_ACCOUNT_MANAGE` sahibinin PIN'iyle aşılır; onay kaydı `ACCOUNT_LIMIT` işlemiyle yazılır.
 - Tahsilat yöntemleri: nakit, kart, EFT, hesaba ödendi, diğer (`COLLECT_METHODS`). Vadesi geçmiş borç: tahsilat en eski harcamadan düşer (`overdueOf`).
+
+**Cari tahsilatın adisyonlarla eşleşmesi** (`account-matching.ts`; ekran için `sozlesme/cari-adisyon-secimi.md`):
+
+- Bakiye yalnız cari hareketlerinin toplamıdır. Eşleşme (`pos_account_allocations`) hangi paranın hangi adisyonu kapattığını yazar, hiçbir tutarı değiştirmez. Her an `bakiye = eşleşmemiş + avans - kalan borç`.
+- Tahsilatta adisyon seçilirse para seçim sırasıyla onlara gider, fazlası avans kalır. Seçim yoksa en eski borçtan başlanır; avans sonraki cari satışı kendiliğinden kapatır.
+- Seçilen adisyonun borcu bu arada kapandı ya da değiştiyse tahsilat hiç yazılmaz. Bütün işlemler önce cari satırını, sonra kasa kilidini alır.
+- Bu özellikten önceki tahsilat (`matching` boş) eşleşmemiştir; hangi adisyonu kapattığı uydurulmaz. Yalnız sıralamada en eski borçları karşıladığı varsayılır, aynı borç ikinci kez istenmez. Kişi isterse `match` ile bağlar.
+- Adisyon iade edilir ya da ödemesi silinirse fazla eşleşme sondan çözülür, para avans olur. Çözülen satır silinmez (`released_at`).
+- Tahsilat geri alınırsa kapattığı adisyonlar yeniden açılır. Kasası sayılmamışsa kayıt geri alınır; sayılmışsa o sayım değişmez, para bugünkü açık kasadan eksi bir tahsilat satırıyla çıkar (`reverses_id`).
+- Vadesi geçmiş borç gerçek eşleşmeden sonra kalan tutardır.
+
+**Carinin aldığı ürünler** (`account-products.ts`): cariye yazılan ödemelerin kalem payları, iadeleri düşülmüş, iş gününe göre. Toplam, aynı dönemin cari hareketlerindeki satışa eşittir. Ürün payı kayıtlı olmayan eski harcama ayrı satırdadır.
 
 **Sadakat (LOYALTY)** (`loyalty-pay.ts`):
 - Adisyonda üye ve etkin program gerekir (400 `LOYALTY_NO_MEMBER`).

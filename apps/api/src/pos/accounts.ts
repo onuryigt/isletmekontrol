@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import { link, loadBook, MATCH_FIELDS, matchBook, openDebts, releaseOver, type MatchEntry, type MatchLink } from './account-matching';
 import type { KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
 import { corporateFor, corporateGate, recordUsage } from './corporate/corporate-db';
@@ -29,6 +30,12 @@ export const COLLECT_METHOD_LABEL: Record<CollectMethod, string> = {
   OTHER: 'Diğer',
 };
 export const ENTRY_KIND_LABEL: Record<string, string> = { CHARGE: 'Harcama', COLLECTION: 'Tahsilat', ADJUST: 'Düzeltme' };
+
+type EntryKind = { kind: string; reversesId?: string | null; reversal?: unknown };
+export const entryLabel = (e: EntryKind) => (e.reversesId ? 'Tahsilat iadesi' : ENTRY_KIND_LABEL[e.kind] ?? e.kind);
+/** Geri alınan tahsilatın bilgisi ve geri veren satırın bağı; öteki satırlarda alan yoktur. */
+export const reversalView = (e: EntryKind) => ({ ...(e.reversal ? { reversal: e.reversal as CollectionReversal } : {}), ...(e.reversesId ? { reversesId: e.reversesId } : {}) });
+export interface CollectionReversal { at: string; byName: string; reason: string; entryId: string | null }
 
 /** Vade günü girilmemiş caride borcun vadesi (gün). */
 export const DEFAULT_TERM_DAYS = 30;
@@ -97,13 +104,16 @@ export async function accountSummaries(
 ): Promise<Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>> {
   const out = new Map<string, { balance: number; remainingLimit: number | null; overdue: boolean; overdueAmount: number; lastEntryAt: Date | null }>();
   if (!parties.length) return out;
-  const rows = await tx.posAccountEntry.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, reversedAt: null }, select: { partyId: true, amount: true, createdAt: true } });
-  const by = new Map<string, { amount: number; createdAt: Date }[]>();
-  for (const r of rows) by.set(r.partyId, [...(by.get(r.partyId) ?? []), r]);
+  const rows = await tx.posAccountEntry.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, reversedAt: null }, select: { partyId: true, ...MATCH_FIELDS } });
+  const links = await tx.posAccountAllocation.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, releasedAt: null }, select: { partyId: true, creditEntryId: true, chargeEntryId: true, amount: true } });
+  const by = new Map<string, MatchEntry[]>(parties.map((p) => [p.id, []]));
+  for (const r of rows) by.get(r.partyId)?.push(r);
+  const linksOf = new Map<string, MatchLink[]>(parties.map((p) => [p.id, []]));
+  for (const l of links) linksOf.get(l.partyId)?.push(l);
   for (const p of parties) {
     const list = by.get(p.id) ?? [];
     const balance = list.reduce((a, e) => a + e.amount, 0);
-    const o = overdueOf(list, p.paymentTermDays ?? DEFAULT_TERM_DAYS, now);
+    const o = overdueOf(openDebts(matchBook(list, linksOf.get(p.id) ?? [])), p.paymentTermDays ?? DEFAULT_TERM_DAYS, now);
     const last = list.reduce<Date | null>((a, e) => (!a || e.createdAt > a ? e.createdAt : a), null);
     out.set(p.id, { balance, remainingLimit: remainingLimit({ balance, allowNegative: p.allowNegative, creditLimit: p.creditLimit }), overdue: o.overdue, overdueAmount: o.overdueAmount, lastEntryAt: last });
   }
@@ -168,7 +178,7 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
       summary: `Cari limiti aşıldı: ${party.name} · ${tl(i.amount)} (bakiye ${tl(balance)} → ${tl(check.after)})`,
     });
   }
-  await tx.posAccountEntry.create({
+  const charge = await tx.posAccountEntry.create({
     data: {
       accountId: ctx.accountId,
       businessId: ticket.businessId,
@@ -185,12 +195,22 @@ export async function prepareAccountPayment(i: KindInput): Promise<KindResult> {
       businessDate: ticket.businessDate,
     },
   });
+  await useAdvance(tx, charge, ctx.staffName);
   if (gate) await recordUsage(i, gate);
   return {
     data: { partyId: party.id },
     payload: { partyId: party.id, partyName: party.name, balanceBefore: balance, balanceAfter: check.after, limitApproved: !!approvalId, ...(gate ? { corporateCompanyId: gate.resolved.company.id, corporateEmployeeId: gate.resolved.employee.id, corporateLimitApproved: !!gate.approvalId } : {}) },
     approvalId: approvalId ?? gate?.approvalId ?? null,
   };
+}
+
+/** Yeni borç, carinin duran avansından kapanır. Eşleşmemiş eski tahsilat kendiliğinden bağlanmaz. */
+async function useAdvance(tx: Tx, charge: { id: string; accountId: string; businessId: string; partyId: string }, byName: string) {
+  const { id, accountId, businessId, partyId } = charge;
+  if (!await tx.posAccountEntry.count({ where: { partyId, reversedAt: null, amount: { gt: 0 }, matching: { not: Prisma.DbNull } } })) return;
+  const book = await loadBook(tx, partyId);
+  const debt = book.debts.find((d) => d.entryId === id)!;
+  await link(tx, { accountId, businessId, partyId, byName }, book.credits.filter((c) => !c.legacy), [debt], new Map([[id, debt.remaining - debt.covered]]));
 }
 
 /** Ödeme silinince ya da iade edilince cari harcamayı (tamamen ya da kısmen) geri alır. */
@@ -203,6 +223,7 @@ export async function reverseAccountPayment(tx: Tx, ctx: Pick<StaffCtx, 'account
   if (give <= 0) return;
   if (already === 0 && give === -charge.amount) {
     await tx.posAccountEntry.update({ where: { id: charge.id }, data: { reversedAt: new Date(), note: why.slice(0, 200) } });
+    await releaseOver(tx, charge.id, 0, why);
     return;
   }
   await tx.posAccountEntry.create({
@@ -222,6 +243,7 @@ export async function reverseAccountPayment(tx: Tx, ctx: Pick<StaffCtx, 'account
       businessDate: charge.businessDate,
     },
   });
+  await releaseOver(tx, charge.id, -charge.amount - already - give, why);
 }
 
 /** Yerinde onay kaydı (ticket-ops `gate` ile aynı biçim): onay kaydını yazar, kimliğini döner. */
@@ -291,12 +313,13 @@ export async function posStatementRows(tx: Tx, partyId: string, range: { from: s
       date: e.createdAt.toISOString().slice(0, 10),
       createdAt: e.createdAt,
       kind: e.kind,
-      kindLabel: ENTRY_KIND_LABEL[e.kind] ?? e.kind,
+      kindLabel: entryLabel(e),
       method: e.method,
       methodLabel: e.method ? (COLLECT_METHOD_LABEL[e.method as CollectMethod] ?? e.method) : null,
       ticketId: e.ticketId,
       ticketNumber: e.ticketNumber,
       saleId: e.ticketId ? (saleOf.get(e.ticketId) ?? e.saleId) : e.saleId,
+      ...reversalView(e),
       branchName: e.branchId ? (branchName.get(e.branchId) ?? null) : null,
       note: e.note,
       byName: e.byName,

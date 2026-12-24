@@ -49,6 +49,7 @@ import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, distributeRefund, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+import { lockAccounts } from './account-matching';
 import { cashOf, takeCash, type CashOver } from './cash-limit';
 import { movesToOpenDay } from './drawer/session-day';
 import { dayClosed, refuse, tillRequired } from './drawer/rules';
@@ -1203,6 +1204,8 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   if (['PAY', 'CLOSE', 'PAYMENT_EDIT'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
     throw conflict('MOBILE_PAYMENT_DISABLED', tmsg('Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.'));
   }
+  // Cariyi geri alan komut cariyi baştan kilitler: tahsilatla aynı sıra (cari, sonra kasa).
+  if (['PAYMENT_VOID', 'PAYMENT_RETURN', 'REFUND'].includes(env.dto.type)) await lockAccounts(env.tx, env.t.payments);
   switch (env.dto.type) {
     case 'PAY':
       return pay(env);

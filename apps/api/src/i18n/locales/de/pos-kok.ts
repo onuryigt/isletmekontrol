@@ -933,6 +933,15 @@ const sozluk: Record<string, string> = {
   "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Von einem Kundenkonto dürfen pro Tag höchstens {limit} bar angenommen werden. Heute wurden {before} bar kassiert, höchstens {remaining} sind noch möglich. Kassieren Sie den Rest mit einer anderen Zahlungsart.",
   "Kasada nakit birikti: {şube}": "Zu viel Bargeld in der Kasse: {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "Das für {kasa} festgelegte Bargeldlimit wurde überschritten. Bringen Sie das Geld zur Bank oder in die Zentrale und erfassen Sie den Ausgang in der Kasse.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Der ausgewählte Bon wurde inzwischen beglichen oder storniert. Der Zahlungseingang wurde nicht gespeichert. Aktualisieren Sie die Liste und wählen Sie erneut.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Der Restbetrag des ausgewählten Bons hat sich geändert. Der Zahlungseingang wurde nicht gespeichert. Aktualisieren Sie die Liste und wählen Sie erneut.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Die Summe der ausgewählten Bons darf den Zahlungseingang nicht übersteigen, und ein Bon kann nicht zweimal ausgewählt werden.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Zum Stornieren eines Zahlungseingangs sind die Rechte zum Verwalten von Kundenkonten und zum Löschen von Zahlungen erforderlich.",
+  "Tahsilat bulunamadı.": "Zahlungseingang nicht gefunden.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Nur die Filiale, die diesen Zahlungseingang angenommen hat, kann ihn stornieren.",
+  "Ürünü kayıtlı olmayan satış": "Verkauf ohne erfasste Produkte",
+  "Carinin aldığı ürünler": "Auf Konto gekaufte Produkte",
+  "Son alış tarihi": "Letztes Kaufdatum",
 };
 
 export default sozluk;

@@ -958,6 +958,15 @@ const sozluk: Record<string, string> = {
   "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "С одного клиентского счёта можно принять наличными не более {limit} в день. Сегодня принято {before}, можно принять ещё не более {remaining}. Остаток примите другим способом.",
   "Kasada nakit birikti: {şube}": "В кассе накопились наличные: {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "Превышен лимит наличных, установленный для «{kasa}». Отправьте деньги в банк или головной офис и запишите расход из кассы.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Выбранный счёт за это время был погашен или отменён. Платёж не сохранён. Обновите список и выберите снова.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Остаток долга по выбранному счёту изменился. Платёж не сохранён. Обновите список и выберите снова.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Сумма выбранных счетов не может превышать платёж, и один счёт нельзя выбрать дважды.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Для отмены платежа нужны права на управление счетами клиентов и удаление платежей.",
+  "Tahsilat bulunamadı.": "Платёж не найден.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Отменить этот платёж может только филиал, который его принял.",
+  "Ürünü kayıtlı olmayan satış": "Продажа без записанных товаров",
+  "Carinin aldığı ürünler": "Товары, купленные на счёт",
+  "Son alış tarihi": "Дата последней покупки",
 };
 
 export default sozluk;

@@ -15,7 +15,7 @@ const requestReused = (): never => conflict('REQUEST_ID_REUSED',
 
 /** İndirim satırını tahsilata bağlayan not. */
 export const discountNote = (entryId: string) => 'Tahsilat indirimi · ' + entryId;
-const discountOf = (tx: Tx, e: PosAccountEntry) =>
+export const discountOf = (tx: Tx, e: PosAccountEntry) =>
   tx.posAccountEntry.findFirst({ where: { partyId: e.partyId, kind: 'ADJUST', note: discountNote(e.id) }, select: { id: true, amount: true } });
 
 /**
@@ -24,6 +24,10 @@ const discountOf = (tx: Tx, e: PosAccountEntry) =>
  */
 const lockRequest = (tx: Tx, id: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-tahsilat:' + id.toLowerCase()},0))`;
+
+/** Seçimin karşılaştırılan hâli; boş seçim ile alanın hiç gönderilmemesi aynıdır. */
+export const picksOf = (dto: CollectDto) => (dto.tickets ?? []).map((p) => [p.id.toLowerCase(), p.amount ?? null]);
+const savedPicks = (e: PosAccountEntry) => (e.matching as { picks?: unknown[] } | null)?.picks ?? [];
 
 /** Daha önce yazılmış aynı tahsilat ve o andaki bakiye. `sessionId` içerik değildir: kayıt ilk yazıldığı kasada kalır. */
 export async function findCollection(tx: Tx, branchId: string, partyId: string, dto: CollectDto) {
@@ -35,6 +39,7 @@ export async function findCollection(tx: Tx, branchId: string, partyId: string, 
   const cut = await discountOf(tx, entry);
   const discount = cut?.amount ?? 0;
   if (entry.amount + discount !== dto.amount || discount !== (dto.discount ?? 0) || entry.method !== dto.method || entry.note !== (dto.note?.trim() || null)) requestReused();
+  if (JSON.stringify(savedPicks(entry)) !== JSON.stringify(picksOf(dto))) requestReused();
   const before = await tx.posAccountEntry.aggregate({ where: { partyId: entry.partyId, id: { notIn: cut ? [entry.id, cut.id] : [entry.id] }, createdAt: { lte: entry.createdAt },
     OR: [{ reversedAt: null }, { reversedAt: { gt: entry.createdAt } }] }, _sum: { amount: true } });
   return { entry, discount, opening: before._sum.amount ?? 0 };
@@ -46,7 +51,7 @@ export async function collectionResult(tx: Tx, branchId: string, id: string) {
   const e = await tx.posAccountEntry.findFirst({ where: { id, branchId, kind: 'COLLECTION' } });
   if (!e) return { recorded: false };
   const discount = (await discountOf(tx, e))?.amount ?? 0;
-  return { recorded: true, kind: e.kind, partyId: e.partyId, amount: e.amount + discount, discount, net: e.amount, method: e.method, createdAt: e.createdAt, sessionId: e.drawerSessionId };
+  return { recorded: true, kind: e.kind, partyId: e.partyId, amount: e.amount + discount, discount, net: e.amount, method: e.method, createdAt: e.createdAt, sessionId: e.drawerSessionId, ...(e.reversal ? { reversed: true } : {}) };
 }
 
 /** Kimlik başka hesapta kullanılmışsa görünmez; birincil anahtar reddeder ve indirimle birlikte bütün işlem geri alınır. */

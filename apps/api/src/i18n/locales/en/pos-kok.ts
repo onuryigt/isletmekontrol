@@ -924,6 +924,15 @@ const sozluk: Record<string, string> = {
   "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "At most {limit} in cash can be taken from one account per day. {before} has been taken in cash today; you can take at most {remaining} more. Take the rest with another method.",
   "Kasada nakit birikti: {şube}": "Too much cash in the till: {şube}",
   "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "The cash limit you set for {kasa} has been exceeded. Send the money to the bank or head office and record it as cash out.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "The selected ticket has been settled or reversed in the meantime. The collection was not saved. Refresh the list and select again.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "The remaining debt of the selected ticket has changed. The collection was not saved. Refresh the list and select again.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "The total of the selected tickets cannot exceed the collection, and a ticket cannot be selected twice.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Reversing a collection requires permission to manage accounts and to delete payments.",
+  "Tahsilat bulunamadı.": "Collection not found.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Only the branch that took this collection can reverse it.",
+  "Ürünü kayıtlı olmayan satış": "Sale without recorded products",
+  "Carinin aldığı ürünler": "Products bought on account",
+  "Son alış tarihi": "Last purchase date",
 };
 
 export default sozluk;

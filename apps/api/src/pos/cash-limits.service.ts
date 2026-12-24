@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { PosCashLimit } from '@prisma/client';
+import { Prisma, type PosCashLimit } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -75,7 +75,7 @@ export class CashLimitsService {
       const page = rows.slice(0, PAGE);
       const ids = (source: string, key: 'recordId' | 'ownerId') => page.filter((r) => r.source === source).map((r) => r[key]);
       const payments = await tx.posTicketPayment.findMany({ where: { id: { in: ids('TICKET', 'recordId') }, kind: 'CASH', status: { in: PAID_STATUSES } }, select: { id: true } });
-      const entries = await tx.posAccountEntry.findMany({ where: { id: { in: ids('COLLECTION', 'recordId') }, reversedAt: null }, select: { id: true } });
+      const entries = await tx.posAccountEntry.findMany({ where: { id: { in: ids('COLLECTION', 'recordId') }, reversedAt: null, reversal: { equals: Prisma.DbNull } }, select: { id: true } });
       const tickets = new Map((await tx.posTicket.findMany({ where: { id: { in: ids('TICKET', 'ownerId') } }, select: { id: true, number: true } })).map((t) => [t.id, t.number]));
       const parties = new Map((await tx.ledgerParty.findMany({ where: { id: { in: ids('COLLECTION', 'ownerId') } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
       const active = new Set([...payments, ...entries].map((r) => r.id));
