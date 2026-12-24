@@ -518,6 +518,7 @@ model Branch {
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
   posDeliveryRows PosDelivery[]
+  posDeliveryZoneRows PosDeliveryZone[]
   posExternalOrderRows PosExternalOrder[]
   posQrRequestRows PosQrRequest[]
   posQrVisitRows PosQrVisit[]
@@ -9946,12 +9947,35 @@ model PosAddress {
   customerId String      @map("customer_id") @db.Uuid
   customer   PosCustomer @relation(fields: [accountId, branchId, customerId], references: [accountId, branchId, id], onDelete: Cascade)
   address    String
+  /// Teslimat bölgesini belirleyen mahalle; boşsa açık adres metninden okunur.
+  neighborhood String    @default("")
   note       String
   location   String
   expiresAt  DateTime    @map("expires_at")
 
   @@index([accountId, branchId])
   @@map("pos_addresses")
+}
+
+/// Teslimat bölgesi (mahalle listesi). Tutarlar kuruş; ücret KDV dahil. `minimum` boşsa şubenin alt sınırı geçerlidir.
+model PosDeliveryZone {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  branch        Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  name          String
+  neighborhoods String[]
+  minimum       Int?
+  fee           Int      @default(0)
+  taxRateBp     Int      @default(0) @map("tax_rate_bp")
+  active        Boolean  @default(true)
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([branchId, name])
+  @@index([accountId, branchId])
+  @@map("pos_delivery_zones")
 }
 
 model PosCourierShift {
@@ -10001,6 +10025,11 @@ model PosDelivery {
   kitchenDue     DateTime?          @map("kitchen_due")
   kitchenAt      DateTime?          @map("kitchen_at")
   completedAt    DateTime?          @map("completed_at")
+  /// Sipariş anındaki bölge ve ücret (adisyondaki "Teslimat ücreti" satırıyla aynı tutar ve KDV).
+  zoneId         String?            @map("zone_id") @db.Uuid
+  zoneName       String?            @map("zone_name")
+  deliveryFee    Int                @default(0) @map("delivery_fee")
+  deliveryFeeTax Int                @default(0) @map("delivery_fee_tax")
   externalOrders PosExternalOrder[]
 
   @@unique([accountId, branchId, id])
