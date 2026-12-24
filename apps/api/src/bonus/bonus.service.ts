@@ -292,7 +292,7 @@ export class BonusService {
    * Onayla ulaşılan ödül eşiği planı yönetenlere bildirilir; yoksa kapanmış
    * sayılan dönemdeki yeni hakediş gözden kaçar.
    */
-  async lateTaskApproved(access: Access, task: { id: string; branchId: string; businessId: string; completedAt: Date; completedById: string }): Promise<void> {
+  async lateTaskApproved(access: Access, task: { id: string; branchId: string; businessId: string; completedAt: Date; completedById: string; approvedAt: Date }): Promise<void> {
     if (!access.moduleEnabled('BONUS')) return;
     await this.db.run(access, async (tx) => {
       const plans = await tx.bonusPlan.findMany({
@@ -310,7 +310,17 @@ export class BonusService {
         if (!person) continue;
         const c = await this.compute(tx, access, p, period, { only: person.id, members, ...shared });
         const m = c.members[0];
-        const reached = (m.rewardsEarned ?? []).filter((r) => r.points > (m.value ?? 0) - p.pointsPerTask && !m.payouts.some((x) => x.rewardPoints === r.points));
+        // Bu onaydan sonra onaylananlar da puana girmiştir; onlar sayılmazsa eş zamanlı iki onayın arasındaki eşik bildirilmeden geçilir.
+        const approvals = await tx.task.count({
+          where: {
+            status: 'DONE',
+            branchId: { in: await this.scopeBranchIds(tx, p) },
+            completedById: task.completedById,
+            completedAt: { gte: zonedInstant(period.start, 0, p.business.timezone), lt: zonedInstant(addDays(period.end, 1), 0, p.business.timezone) },
+            approvedAt: { gte: task.approvedAt },
+          },
+        });
+        const reached = (m.rewardsEarned ?? []).filter((r) => r.points > (m.value ?? 0) - approvals * p.pointsPerTask && !m.payouts.some((x) => x.rewardPoints === r.points));
         if (!reached.length) continue;
         managers ??= await memberAccesses(tx, access.accountId, true);
         await this.notifications.notifyLocalized(tx, access.accountId, {

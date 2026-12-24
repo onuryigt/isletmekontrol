@@ -1,4 +1,5 @@
 /** Dönem bittikten sonra onaylanan görev: önceki dönemin primi ve değerlendirme kuyruğu. */
+import { BonusService } from '../src/bonus/bonus.service';
 import { PrismaService } from '../src/db/prisma.service';
 import { RemindersService } from '../src/notices/reminders.service';
 import { Kisi, merkezKit, MerkezKit } from './merkez-kit';
@@ -111,5 +112,32 @@ describe('geç onaylanan görev', () => {
     await k.db.query("UPDATE tasks SET rating = 5 WHERE account_id = $1 AND status = 'DONE' AND id <> $2", [k.A.accountId, eski]);
     await reminders.runAccount(k.A.accountId, aksam);
     expect((await k.bildirimler(yonetici, 'TASK_DIGEST')).filter((x) => x.includes('değerlendirme'))).toEqual([]);
+  });
+
+  it('aynı anda onaylanan iki görevin geçtiği hiçbir ödül eşiği bildirimsiz kalmaz', async () => {
+    const veli = await k.davet('Personel', 'Veli Görev', [{ branchId: k.A.branchId }]);
+    const idler: string[] = [];
+    for (const title of ['Teras', 'Mutfak']) {
+      const id = (await k.api(k.A).post('/tasks').send({ branchId: k.A.branchId, title, approvalRequired: true }).expect(201)).body.id as string;
+      await k.api(veli).post(`/tasks/${id}/complete`).send({ done: true }).expect(201);
+      await k.db.query('UPDATE tasks SET submitted_at = $2, created_at = $2 WHERE id = $1', [id, gonderim]);
+      idler.push(id);
+    }
+    // Hesap, iki onay da kaydedildikten sonra çalışır.
+    const bonus = k.app.get(BonusService);
+    const asil = bonus.lateTaskApproved.bind(bonus);
+    let ac!: () => void;
+    const kapi = new Promise<void>((r) => (ac = r));
+    const casus = jest.spyOn(bonus, 'lateTaskApproved').mockImplementation(async (...a) => (await kapi, asil(...a)));
+    try {
+      for (const id of idler) await k.api(yonetici).post(`/tasks/${id}/approve`).expect(200);
+      ac();
+      await k.app.get(PrismaService).settleBackground();
+    } finally {
+      casus.mockRestore();
+    }
+    const govde = (await k.db.query(`SELECT body FROM notifications WHERE account_id = $1 AND kind = 'TASK_LATE_REWARD' AND membership_id = $2 AND title LIKE '%Veli%'`, [k.A.accountId, yonetici.membershipId])).rows.map((x) => x.body).join(' | ');
+    expect(govde).toContain('Kahve');
+    expect(govde).toContain('Tatlı');
   });
 });

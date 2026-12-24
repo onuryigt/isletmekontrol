@@ -600,7 +600,7 @@ export class TasksService {
       });
       await this.signalApproval(tx, access, task);
       if (approved && task.submittedById) {
-        const late = { id, branchId: task.branchId, businessId: task.branch.businessId, completedAt: task.submittedAt, completedById: task.submittedById };
+        const late = { id, branchId: task.branchId, businessId: task.branch.businessId, completedAt: task.submittedAt, completedById: task.submittedById, approvedAt: now };
         onCommit(() => this.bonus.lateTaskApproved(access, late));
       }
       const [view] = await this.view(tx, access, [updated], wp);
