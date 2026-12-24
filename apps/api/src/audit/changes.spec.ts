@@ -1,0 +1,50 @@
+import { auditMetaFor } from '../stock/cost-access';
+import { auditChanges, CHANGE_ROWS_MAX, changed, changeRows, rowsOf } from './changes';
+
+const short = (meta: unknown) => auditChanges(meta).map((c) => [c.item, c.field, c.from, c.to]);
+
+describe('işlem kaydında eski ve yeni değer', () => {
+  it('yalnız değişen alan yazılır; gönderilmeyen alan değişmemiştir', () => {
+    expect(changed({ a: 1, b: 2, c: [1] }, { a: 1, b: 3, c: [1], d: undefined })).toEqual({ changes: { b: { before: 2, after: 3 } } });
+    expect(changed({ a: 1 }, { a: 1 })).toEqual({});
+    expect(changed(null, { a: 1 })).toEqual({ changes: { a: { before: null, after: 1 } } });
+  });
+
+  it('çok satırlı kayıt sınırlanır ve toplam sayı durur', () => {
+    const rows = Array.from({ length: CHANGE_ROWS_MAX + 5 }, (_, i) => rowsOf({ item: `Ü${i}` }, { price: i }, { price: i + 1 })).flat();
+    const meta = changeRows(rows);
+    expect(meta).toMatchObject({ changeRowsTotal: CHANGE_ROWS_MAX + 5 });
+    expect(auditChanges(meta)).toHaveLength(CHANGE_ROWS_MAX);
+    expect(changeRows([])).toEqual({});
+  });
+
+  it('eski kayıtların bütün biçimleri okunur', () => {
+    expect(short({ name: 'Çay', oldPrice: 100, newPrice: 200, changes: { favorite: { before: false, after: true } } })).toEqual([[null, 'favorite', false, true], [null, 'price', 100, 200]]);
+    expect(short({ changed: { name: ['A', 'B'], recipeLines: ['x', 'y'], notes: true } })).toEqual([[null, 'name', 'A', 'B']]);
+    expect(short({ changes: [{ option: 'Büyük', before: 0, after: 500 }] })).toEqual([['Büyük', 'price', 0, 500]]);
+    expect(short({ before: { name: 'A', status: 'DRAFT', x: 1 }, after: { name: 'B', x: 1 } })).toEqual([[null, 'name', 'A', 'B']]);
+    expect(short({ roleFrom: 'Personel', roleTo: 'Müdür', statusFrom: 'ACTIVE', statusTo: 'DISABLED' })).toEqual([[null, 'role', 'Personel', 'Müdür'], [null, 'status', 'ACTIVE', 'DISABLED']]);
+    for (const none of [null, 'x', [], {}, { from: 'POS', name: 'A' }, { before: 'a', after: 'b' }]) expect(auditChanges(none)).toEqual([]);
+  });
+
+  it('alan adı ve sabit kodlar istenen dilde gelir', () => {
+    const meta = { ...changeRows(rowsOf({ item: 'BONUS_MANAGE' }, null, { permission: 'BUSINESS' })), statusFrom: 'ACTIVE', statusTo: 'DISABLED' };
+    expect(auditChanges(meta)).toMatchObject([{ field: 'permission', label: 'İzin', item: 'Prim planlarını yönet, hakedişleri ödendi işaretle', from: null, to: 'BUSINESS', toText: 'İşletme' }, { label: 'Durum', fromText: 'Aktif', toText: 'Pasif' }]);
+    expect(auditChanges(meta, 'en')[1]).toMatchObject({ label: 'Status', toText: 'Inactive' });
+  });
+
+  it('maliyet yetkisi olmayana alış fiyatı ve stok maliyeti gitmez; satış faturası ve miktar kalır', () => {
+    const none = { stock: false, invoice: false };
+    const lines = changeRows([...rowsOf({ item: 'Süt' }, { quantity: 1, unitPrice: 100, lineTotal: 100 }, { quantity: 2, unitPrice: 150, lineTotal: 300 })]);
+    const purchase = { kind: 'PURCHASE', before: { documentNo: 'A', grandTotal: 100 }, after: { documentNo: 'B', grandTotal: 300 }, ...lines };
+    const seen = auditMetaFor('ledger.invoice_updated', purchase, none);
+    expect(JSON.stringify(seen)).not.toMatch(/100|150|300/);
+    expect(short(seen)).toEqual([['Süt', 'quantity', 1, 2], [null, 'documentNo', 'A', 'B']]);
+    expect(auditMetaFor('ledger.invoice_updated', purchase, { stock: false, invoice: true })).toBe(purchase);
+    const sale = { ...purchase, kind: 'SALES' };
+    expect(auditMetaFor('ledger.invoice_updated', sale, none)).toBe(sale);
+    expect(auditMetaFor('ledger.invoice_agreement_exceeded', { lines: [{ product: 'Süt', overPct: 5, overAmount: 9 }] }, none)).toEqual({ lines: [{ product: 'Süt', overPct: 5 }] });
+    expect(auditMetaFor('stock.x', { name: 'Süt', unitCost: 5, before: { unitCost: 4, quantity: 1 } }, none)).toEqual({ name: 'Süt', before: { quantity: 1 } });
+    expect(auditMetaFor('stock.x', { unitCost: 5 }, { stock: true, invoice: true })).toEqual({ unitCost: 5 });
+  });
+});

@@ -14,10 +14,12 @@ import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, 
 
 import { Access } from '../access/access';
 import { PrismaService, type Tx } from '../db/prisma.service';
-import { auditMetaWithoutCost, costBranches, seesCost } from '../stock/cost-access';
+import { auditMetaFor, costBranches, seesCost } from '../stock/cost-access';
 import { toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS } from './audit';
+import { auditChanges } from './changes';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, foldTr, trWhere } from '../db/tr-search';
@@ -97,8 +99,15 @@ export class AuditTrailService {
     rows: { id: string; action: string; actorUserId: string | null; entityType: string | null; entityId: string | null; meta: Prisma.JsonValue; ip: string | null; createdAt: Date }[],
     access: Access,
     lang: Lang = 'tr',
+    changesLang: Lang = lang,
   ) {
-    const showCost = access.isOwner || seesCost(access, await costBranches(tx));
+    const stock = access.isOwner || seesCost(access, await costBranches(tx));
+    const sees = { stock, invoice: stock || access.scopeOf('FINANCE_VIEW') === 'ACCOUNT' };
+    const shown = rows.map((r) => {
+      // Eski ve yeni değerler süzülmüş ayrıntıdan okunur: gizlenen tutar burada da görünmez.
+      const meta = auditMetaFor(r.action, r.meta, sees);
+      return { meta, changes: auditChanges(meta, changesLang) };
+    });
     const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
     const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, email: true } }) : [];
     const byId = new Map(actors.map((a) => [a.id, a]));
@@ -107,9 +116,12 @@ export class AuditTrailService {
       const b = branchOf(r);
       if (b) branchIds.add(b);
     }
+    for (const { changes } of shown) for (const c of changes) if (c.branchId) branchIds.add(c.branchId);
     const branches = branchIds.size ? await tx.branch.findMany({ where: { id: { in: [...branchIds] } }, select: { id: true, name: true } }) : [];
     const branchName = new Map(branches.map((b) => [b.id, b.name]));
-    return rows.map((r) => {
+    return rows.map((r, i) => {
+      const { meta, changes } = shown[i];
+      const total = (meta as Record<string, unknown> | null)?.changeRowsTotal;
       const platform = isPlatform(r.meta);
       const actor = platform
         ? { ...PLATFORM_ACTOR, fullName: t(lang, PLATFORM_ACTOR.fullName) }
@@ -123,7 +135,9 @@ export class AuditTrailService {
         label: LABELS[r.action] ?? r.action,
         entityType: r.entityType,
         entityId: r.entityId,
-        meta: showCost ? r.meta : auditMetaWithoutCost(r.action, r.meta),
+        meta,
+        changes: changes.map((c) => ({ ...c, branchName: c.branchId ? (branchName.get(c.branchId) ?? null) : null })),
+        changesTotal: typeof total === 'number' ? total : changes.length,
         actor,
         branch: b ? { id: b, name: branchName.get(b) ?? null } : null,
         ip: platform ? null : r.ip,
@@ -137,7 +151,7 @@ export class AuditTrailService {
     const limit = q.limit ?? 50;
     return this.db.run(access, async (tx) => {
       const rows = await tx.auditLog.findMany({ where: this.where(q), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit });
-      const items = await this.decorate(tx, rows, access);
+      const items = await this.decorate(tx, rows, access, 'tr', await requestLanguage());
       return { items, nextBefore: rows.length === limit ? rows[rows.length - 1].createdAt : null };
     });
   }

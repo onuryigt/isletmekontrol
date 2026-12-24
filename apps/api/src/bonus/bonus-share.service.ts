@@ -401,7 +401,7 @@ export class BonusShareService {
       await this.recalc(tx, next);
       await audit(tx, access, {
         action: 'bonus_share.updated', entityType: 'BONUS_SHARE', entityId: id,
-        meta: { name: next.name, before: { poolAmount: s.poolAmount, periodStart: dayStr(s.periodStart), periodEnd: dayStr(s.periodEnd), method: s.method, tipPool: s.tipPool }, after: { poolAmount: next.poolAmount, periodStart: start, periodEnd: end, method: next.method, tipPool: next.tipPool } },
+        meta: { name: next.name, before: { poolAmount: s.poolAmount, periodStart: dayStr(s.periodStart), periodEnd: dayStr(s.periodEnd), shareMethod: s.method, tipPool: s.tipPool }, after: { poolAmount: next.poolAmount, periodStart: start, periodEnd: end, shareMethod: next.method, tipPool: next.tipPool } },
       });
       return this.detailIn(tx, await this.reload(tx, id));
     });
