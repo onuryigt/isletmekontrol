@@ -317,6 +317,8 @@ export const AUDIT_ACTIONS = {
   'purchase.order_updated': 'Satın alma siparişi düzeltildi',
   'purchase.order_approved': 'Satın alma siparişi onaylandı',
   'purchase.order_sent': 'Satın alma siparişi tedarikçiye gönderildi olarak işaretlendi',
+  'purchase.price_saved': 'Tedarikçi fiyatı eklendi ya da düzeltildi',
+  'purchase.price_removed': 'Tedarikçi fiyatı kaldırıldı',
   'purchase.order_closed': 'Satın alma siparişi kapatıldı ya da iptal edildi',
   'purchase.received': 'Siparişe karşı mal teslim alındı',
   'purchase.receipt_cancelled': 'Sipariş teslim alımı geri alındı',
@@ -833,6 +835,7 @@ export const AUDIT_ACTIONS = {
   'finance.due_reminder_retried': 'Vade hatırlatması elle yeniden gönderildi',
   'finance.vat_period_locked': 'KDV beyanname dönemi kilitlendi',
   'finance.vat_period_unlocked': 'KDV beyanname kilidi kaldırıldı',
+  'ledger.invoice_agreement_exceeded': 'Anlaşma fiyatından pahalı kalemle fatura onaylandı',
   'ledger.invoice_price_deviation_acknowledged': 'Fiyat sapması görülerek fatura onaylandı',
   // t-onarim: onay penceresinden geçmeyen (sistemin kestiği) alış faturasında sapma kaydı.
   'ledger.invoice_price_deviation_recorded': 'Onay penceresi dışında kesilen alış faturasında fiyat sapması',

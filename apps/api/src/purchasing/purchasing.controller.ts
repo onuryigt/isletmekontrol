@@ -27,6 +27,8 @@ import {
   UpdateOrderDto,
 } from './purchasing.dto';
 import { PurchasingService } from './purchasing.service';
+import { SupplierPricesService } from './supplier-prices.service';
+import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto } from './supplier-prices.dto';
 import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -37,6 +39,7 @@ export class PurchasingController {
   constructor(
     private readonly purchasing: PurchasingService,
     private readonly insights: PurchasingInsightsService,
+    private readonly prices: SupplierPricesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -49,8 +52,8 @@ export class PurchasingController {
   }
 
   @Get('meta')
-  meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return this.purchasing.meta(access, q);
+  async meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
+    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true };
   }
 
   @Put('settings')
@@ -175,6 +178,33 @@ export class PurchasingController {
   @Delete('matches/:id')
   unmatch(@CurrentAccess() access: Access, @Id() id: string, @Query() q: UnmatchQueryDto) {
     return this.purchasing.unmatch(access, id, q);
+  }
+
+  // --- Tedarikçi fiyatları ---
+
+  @Get('prices')
+  priceList(@CurrentAccess() access: Access, @Query() q: SupplierPriceQueryDto) {
+    return this.prices.list(access, q);
+  }
+
+  @Get('prices/compare')
+  comparePrices(@CurrentAccess() access: Access, @Query() q: ComparePricesQueryDto) {
+    return this.prices.compare(access, q);
+  }
+
+  @Post('prices')
+  createPrices(@CurrentAccess() access: Access, @Body() dto: CreateSupplierPricesDto) {
+    return this.prices.create(access, dto);
+  }
+
+  @Put('prices/:id')
+  updatePrice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateSupplierPriceDto) {
+    return this.prices.update(access, id, dto);
+  }
+
+  @Delete('prices/:id')
+  removePrice(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.prices.remove(access, id);
   }
 
   // --- Öneri ve karne ---

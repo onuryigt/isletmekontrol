@@ -1,7 +1,7 @@
 /**
  * Satın alma içgörüleri: sipariş önerisi (ve öneriden tek tıkla sipariş),
  * tedarikçi özeti ve karnesi, dışa aktarma, sipariş PDF'i ve tedarikçiye
- * gönderilecek e-posta metni (gönderim yapılmaz; metin kopyalanır).
+ * gidecek e-posta metni (gönderim `order-mail.service.ts` içindedir).
  */
 import { BadRequestException, Injectable } from '@nestjs/common';
 
@@ -18,6 +18,7 @@ import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto
 import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
 import { PURCHASE_READERS, PurchasingService, linePrice, unpricedLines } from './purchasing.service';
+import { loadPriceBook, priceIn, rankOffers } from './supplier-prices';
 import { t, type Lang } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 
@@ -114,14 +115,20 @@ export class PurchasingInsightsService {
     }
     const preferred = await this.purchasing.preferredSuppliers(tx, warehouse.businessId, ids);
     const supplierIds = [...new Set([...preferred.values()].map((p) => p.supplierId))];
+    const book = await loadPriceBook(tx, { businessIds: [warehouse.businessId], productIds: ids });
+    for (const id of ids) for (const o of book.offers(id, today)) if (!supplierIds.includes(o.supplierId)) supplierIds.push(o.supplierId);
     const suppliers = supplierIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true, archivedAt: true } }) : [];
+    const activeSupplier = new Map(suppliers.filter((s) => !s.archivedAt).map((s) => [s.id, s]));
     const schedules = await tx.supplierDeliverySchedule.findMany({ where: { businessId: warehouse.businessId } });
     const seesPrices = access.coversBranch('STOCK_VIEW', branch) || access.coversBranch('STOCK_MANAGE', branch);
     const items = [];
     for (const p of products) {
       const unit = units.get(p.unitId)!;
       const pref = preferred.get(p.id);
-      const supplier = pref ? suppliers.find((s) => s.id === pref.supplierId && !s.archivedAt) : undefined;
+      const offers = rankOffers(book.offers(p.id, today).filter((o) => activeSupplier.has(o.supplierId)).map((o) => ({ supplierId: o.supplierId, basePrice: priceIn(o, units, p.unitId) })));
+      const best = offers.find((o) => o.best);
+      // Daha önce alınmamış üründe en ucuz fiyatı veren tedarikçi önerilir.
+      const supplier = activeSupplier.get(pref?.supplierId ?? best?.supplierId ?? '');
       if (q.supplierId && supplier?.id !== q.supplierId) continue;
       const sch = supplier ? schedules.find((s) => s.supplierId === supplier.id) : undefined;
       const delivery = nextDeliveries(today, sch ? { weekdays: sch.weekdays, leadDays: sch.leadDays } : null, coverDays);
@@ -146,7 +153,10 @@ export class PurchasingInsightsService {
       const draft = draftOf.get(p.id);
       const deviations = [...s.deviations];
       if (draft) deviations.push(`Taslak siparişte zaten ${draft.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit.abbreviation} var (${[...new Set(draft.orders)].join(', ')}); onaylanmadığı için hesaba katılmadı.`);
-      const unitCost = p.lastCost ? Number(p.lastCost) : null;
+      const agreed = supplier ? book.on(supplier.id, p.id, today) : null;
+      const agreedPrice = agreed && priceIn(agreed, units, p.unitId);
+      // Siparişe yazılacak fiyatla aynı: anlaşma varsa o, yoksa son alış.
+      const unitCost = agreedPrice ? Number(agreedPrice) : p.lastCost ? Number(p.lastCost) : null;
       items.push({
         product: { id: p.id, name: p.name, code: p.code },
         unit: { id: unit.id, abbreviation: unit.abbreviation },
@@ -162,6 +172,9 @@ export class PurchasingInsightsService {
         ...s,
         deviations,
         unitCost: seesPrices ? unitCost : null,
+        priceSource: !seesPrices || unitCost === null ? null : agreedPrice ? ('AGREEMENT' as const) : ('LAST_COST' as const),
+        /** Bugün en ucuz fiyatı veren tedarikçi (stok birimi başına kuruş). */
+        bestOffer: seesPrices && best ? { supplier: { id: best.supplierId, name: activeSupplier.get(best.supplierId)!.name }, unitPrice: best.basePrice, offerCount: offers.length } : null,
         estimatedAmount: seesPrices && unitCost !== null ? Math.round(unitCost * s.quantity) : null,
       });
     }
@@ -421,7 +434,7 @@ export class PurchasingInsightsService {
     });
   }
 
-  /** Tedarikçiye gönderilecek e-posta metni. Gönderim yapılmaz; kullanıcı kopyalayıp kendi e-postasından gönderir. */
+  /** Tedarikçiye gidecek e-posta metni; e-postayla gönderim de bu metni kullanır. */
   message(access: Access, id: string, uiLang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const { view, business, supplier, schedule } = await this.document(tx, access, id);
