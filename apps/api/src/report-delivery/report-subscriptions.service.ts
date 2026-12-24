@@ -1,19 +1,26 @@
 /**
- * E-postayla rapor aboneliği (rapor3): günlük ya da haftalık satış özeti.
+ * E-postayla rapor aboneliği (rapor3): günlük, haftalık ya da aylık özet;
+ * istenirse süzgeçleriyle kaydedilen bir satış raporu da eklenir.
  *
  * Güvenlik kuralları:
- *  - Özet, aboneliği en son kaydeden kişinin O ANKİ yetkisiyle hesaplanır;
- *    kapsamı (işletme/şube) o kişinin göremediği yere genişletilemez.
- *  - İşletme kullanıcısı alıcı, özetteki her şubenin satışını görme iznine
- *    sahip olmalıdır; izni yoksa kaydedilemez, sonradan kaybederse o alıcıya
- *    gönderilmez ("atlandı" olarak teslim kaydına düşer).
+ *  - Kapsam (işletme/şube) aboneliği en son kaydeden kişinin O ANKİ yetkisiyle
+ *    belirlenir; onun göremediği yere genişletilemez.
+ *  - İşletme kullanıcısına giden özet ve dosyalar o kapsamda, ALICININ o anki
+ *    yetkisiyle hazırlanır; göremediği bölüm hiç yazılmaz. Hesap dışı adrese
+ *    aboneliği kaydedenin yetkisiyle gider.
+ *  - İşletme kullanıcısı alıcı, kapsamdaki her şubenin satışını (yalnız stok
+ *    bölümü alacaksa en az bir şubenin stoğunu) görmelidir; görmüyorsa
+ *    kaydedilemez, sonradan kaybederse o alıcıya gönderilmez ("atlandı"
+ *    olarak teslim kaydına düşer).
  *  - Hesap dışı e-posta adresi yalnız hesap sahibi ya da satış yönetim izni
  *    olan kişinin aboneliğinde bulunabilir.
- *  - Aynı dönem aynı alıcıya iki kez gitmez (teslim kaydında tekil anahtar,
- *    abonelikte iyimser kilit).
+ *  - Aynı dönem aynı alıcıya iki kez gitmez: abonelikte iyimser kilit vardır ve
+ *    gönderim hakkı e-postadan önce alınır (tekil anahtar). Sunucu gönderirken
+ *    kapanırsa kalan alıcılara devam edilir; sonucu bilinmeyen e-posta
+ *    yeniden gönderilmez.
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma, type ReportSubscription } from '@prisma/client';
+import { type Prisma, type ReportSubscription } from '@prisma/client';
 
 import { Access, type BranchRef } from '../access/access';
 import { AccessService } from '../access/access.service';
@@ -21,9 +28,11 @@ import { seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { franchiseDaily } from '../franchise-office/franchise-daily';
-import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailAttachment, type MailSender } from '../mail/mail';
+import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailSender } from '../mail/mail';
 import { buildXlsx } from '../timesheet/xlsx';
+import { SalesDepthService } from '../sales/sales-depth.service';
 import { SalesReportsService } from '../sales/sales-reports.service';
+import { stockDigest } from '../stock/stock-digest';
 import { businessModelOf } from '../accounts/business-model';
 import type { DepthQueryDto } from '../sales/dto';
 import { buildNetwork, treatLimits } from '../sales/network-reports';
@@ -33,7 +42,10 @@ import { SalesBudgetsService } from '../sales/budgets.service';
 import { MONTH_LABELS } from '../sales/budgets';
 import type { WorkingHoursQueryDto } from '../workforce/phase41.dto';
 import { WorkingHoursService } from '../workforce/working-hours.service';
+import { DELIVERY_FILE_TTL_DAYS, DeliveryFilesService, type StoredAttachment } from './delivery-files.service';
+import { type DeliveryNeeds, needsOf, REPORT_PERMISSION } from './delivery-needs';
 import { mobileDigest } from './mobile-digest';
+import { reportFilters, reportQuery } from './scheduled-report';
 import { workHoursAlerts, workHoursLimitText } from './work-hours-alert';
 import {
   attachmentName,
@@ -41,9 +53,14 @@ import {
   salesChartSvg,
   type DigestData,
   digestSheets,
+  FREQUENCIES,
+  type Frequency,
   nextRunAt,
   periodFor,
+  periodLabel,
   renderDigest,
+  SALES_SECTIONS,
+  type Schedule,
   scheduleLabel,
   SECTION_CATALOG,
   SECTION_KEYS,
@@ -53,25 +70,69 @@ import {
 } from './digest';
 import { SaveReportSubscriptionDto } from './report-delivery.dto';
 import { accountLanguage, recipientLanguage, requestLanguage } from '../i18n/language';
-import type { Lang } from '../i18n/dictionary';
+import { t, translateText, type Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const MAX_RECIPIENTS = 30;
 /** Aynı abonelikte iki deneme gönderimi arasında en az bu kadar süre. */
 const TEST_COOLDOWN_MS = 60_000;
+/** Bu kadar süre bitmeyen gönderim yarıda kalmış sayılır (report_job_account_ids ile aynı). */
+const STALE_RUN_MS = 15 * 60_000;
+const MAX_RUN_ATTEMPTS = 3;
+const UNKNOWN_RESULT = 'Gönderim yarıda kaldı; e-posta gitmiş olabilir. Yeniden gönderilmedi.';
+const MAIL_OFF = 'E-posta gönderimi bu kurulumda kapalı; dosyalar panelden indirilebilir.';
+const NOTHING_TO_SEE = 'Seçilen bölümleri görme izni yok.';
 
 interface Recipient {
   email: string;
   memberId: string | null;
   name: string | null;
+  /** Gönderilmeyecekse nedeni. */
+  skip: string | null;
+  /** İçeriğin hazırlanacağı yetki; hesap dışı adreste aboneliği kaydedeninki. */
+  access: Access;
 }
+
+interface Scope {
+  businessId: string | null;
+  branchId: string | null;
+}
+
+interface SavedReport {
+  slug: string;
+  title: string;
+  format: 'csv' | 'xlsx';
+  params: Record<string, string>;
+}
+
+/** Bir yetkiyle hazırlanan içerik; aynı yetkideki alıcılar paylaşır. */
+interface Content {
+  data: DigestData;
+  access: Access;
+  /** Aboneliğin seçilen, bu yetkiyle de yazılan bölümleri. */
+  sections: SectionKey[];
+}
+
+interface Rendered {
+  mail: { subject: string; text: string; html: string };
+  files: { digest: StoredAttachment | null; chart: StoredAttachment | null; report: (StoredAttachment & { attached: boolean }) | null };
+  needs: DeliveryNeeds;
+  report: { title: string; filename: string | null; bytes: number | null; rows: number | null; attached: boolean; error: string | null } | null;
+  empty: boolean;
+}
+
+const refOf = (b: { id: string; businessId: string }): BranchRef => ({ id: b.id, businessId: b.businessId });
+const isSection = (k: string): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k);
+const isStock = (k: string) => k === 'stockCritical' || k === 'stockOnHand';
+/** Rapor listesinde gösterilmeyen süzgeçler: tarihi aboneliğin dönemi belirler. */
+const PERIOD_FILTERS = new Set(['range', 'range2', 'day', 'day2', 'days']);
 
 const SELECTABLE_SELECT = {
   id: true,
   userId: true,
   user: { select: { fullName: true, email: true } },
-  role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } },
+  role: { select: { name: true, isOwner: true, permissions: { where: { permission: { in: ['SALES_VIEW', 'STOCK_VIEW'] } }, select: { permission: true, scope: true } } } },
   units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true } } } },
 } satisfies Prisma.MembershipSelect;
 type SelectableMember = Prisma.MembershipGetPayload<{ select: typeof SELECTABLE_SELECT }>;
@@ -79,8 +140,9 @@ type SelectableMember = Prisma.MembershipGetPayload<{ select: typeof SELECTABLE_
 interface Normalized {
   name: string;
   sections: SectionKey[];
-  frequency: 'DAILY' | 'WEEKLY';
+  frequency: Frequency;
   weekday: number | null;
+  monthDay: number | null;
   sendHour: number;
   timeZone: string;
   businessId: string | null;
@@ -90,7 +152,19 @@ interface Normalized {
   active: boolean;
   scopeLabel: string;
   attachXlsx: boolean;
+  reportSlug: string | null;
+  reportFormat: string | null;
+  reportParams: Record<string, string>;
 }
+
+/** Kaydedilen alanlar. */
+const columnsOf = (n: Normalized) => {
+  const { scopeLabel: _label, ...columns } = n;
+  return columns;
+};
+
+/** Süren gönderim yok. */
+const IDLE = { runAt: null, runClaimedAt: null, runAttempts: 0 };
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -105,15 +179,36 @@ export class ReportSubscriptionsService {
     @Inject(MAIL_SENDER) private readonly mail: MailSender,
     private readonly budgets: SalesBudgetsService,
     private readonly workingHours: WorkingHoursService,
+    private readonly depth: SalesDepthService,
+    private readonly files: DeliveryFilesService,
   ) {}
 
-  catalog() {
+  async catalog(access: Access) {
+    const lang = await requestLanguage();
+    const reports = await this.reports(access);
     return {
-      sections: SECTION_CATALOG,
+      sections: SECTION_CATALOG.map((s) => ({ key: s.key, label: translateText(lang, s.label), description: translateText(lang, s.description) })),
       weekdays: WEEKDAY_LABELS.map((label, i) => ({ value: i + 1, label })),
       defaultTimeZone: DEFAULT_TZ,
       maxRecipients: MAX_RECIPIENTS,
+      frequencies: FREQUENCIES,
+      reports: reports.map((r) => ({ slug: r.slug, title: r.title, group: r.group, description: r.description, filters: r.filters.filter((f) => !PERIOD_FILTERS.has(f)) })),
+      deliveryFiles: true,
+      fileTtlDays: DELIVERY_FILE_TTL_DAYS,
+      mailEnabled: this.mailEnabled(),
     };
+  }
+
+  private mailEnabled() {
+    return this.mail.driver !== 'none';
+  }
+
+  /** Kişinin aboneliğe ekleyebileceği raporlar. */
+  private async reports(access: Access) {
+    return (await this.depth.catalog(access)).filter((r) => {
+      const extra = REPORT_PERMISSION[r.slug];
+      return !('hidden' in r && r.hidden) && (!extra || access.has(extra));
+    });
   }
 
   /** Görebildiği (`visible`) her aboneliği yönetebilir mi? */
@@ -163,7 +258,8 @@ export class ReportSubscriptionsService {
         name: m.user.fullName,
         email: m.user.email,
         role: savedOnly ? '' : m.role.name,
-        canSeeSales: m.role.isOwner || m.role.permissions.length > 0,
+        canSeeSales: m.role.isOwner || m.role.permissions.some((p) => p.permission === 'SALES_VIEW'),
+        canSeeStock: m.role.isOwner || m.role.permissions.some((p) => p.permission === 'STOCK_VIEW'),
         savedOnly,
       });
       return [...visible.map((m) => option(m, false)), ...saved.map((m) => option(m, true))];
@@ -190,15 +286,17 @@ export class ReportSubscriptionsService {
       sections: s.sections,
       frequency: s.frequency,
       weekday: s.weekday,
+      monthDay: s.monthDay,
       sendHour: s.sendHour,
       timeZone: s.timeZone,
-      scheduleLabel: scheduleLabel({ frequency: s.frequency as 'DAILY' | 'WEEKLY', weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone }),
+      scheduleLabel: scheduleLabel(this.schedule(s)),
       businessId: s.businessId,
       branchId: s.branchId,
       memberIds: s.memberIds,
       emails: s.emails,
       active: s.active,
       attachXlsx: s.attachXlsx,
+      report: this.reportOf(s),
       ownerUserId: s.ownerUserId,
       ownerName: s.ownerName,
       nextRunAt: s.active ? s.nextRunAt.toISOString() : null,
@@ -231,12 +329,17 @@ export class ReportSubscriptionsService {
    * Görülemeyen kayıtlı alıcı yalnız kendi aboneliğinde (`current`) ve o
    * aboneliğin kapsamı değişmeden kalabilir; yeni aboneliğe eklenemez.
    */
-  private async normalize(access: Access, dto: SaveReportSubscriptionDto, current: Pick<ReportSubscription, 'memberIds' | 'businessId' | 'branchId'> | 'preview' | null): Promise<Normalized> {
+  private async normalize(access: Access, dto: SaveReportSubscriptionDto, current: ReportSubscription | 'preview' | null): Promise<Normalized> {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satış raporlarını görme yetkiniz yok.');
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Abonelik adını yazın.');
     const sections = SECTION_KEYS.filter((k) => dto.sections.includes(k));
-    if (!sections.length) throw new BadRequestException('En az bir bölüm seçin.');
+    const saved = current && current !== 'preview' ? current : null;
+    // Alanı bilmeyen eski ekran göndermez: kayıtlı rapor ve ay günü korunur.
+    const keepsReport = dto.report === undefined && !!saved?.reportSlug;
+    if (!sections.length && !dto.report && !keepsReport) throw new BadRequestException('En az bir bölüm seçin.');
+    const monthDay = dto.frequency === 'MONTHLY' ? (dto.monthDay ?? saved?.monthDay ?? (current === 'preview' ? 1 : null)) : null;
+    if (dto.frequency === 'MONTHLY' && !monthDay) throw new BadRequestException('Aylık gönderim için gün seçin.');
     const weekday = dto.frequency === 'WEEKLY' ? (dto.weekday ?? null) : null;
     if (dto.frequency === 'WEEKLY' && !weekday) throw new BadRequestException('Haftalık gönderim için gün seçin.');
     const branchId = dto.branchId || null;
@@ -255,7 +358,11 @@ export class ReportSubscriptionsService {
         : 'Yetkinizdeki bütün şubeler';
 
     const memberIds = [...new Set(dto.memberIds.map((m) => m.toLowerCase()))];
-    const refs: BranchRef[] = scope.branches.map((b) => ({ id: b.id, businessId: b.businessId }));
+    const refs = scope.branches.map(refOf);
+    const report = keepsReport
+      ? { reportSlug: saved!.reportSlug, reportFormat: saved!.reportFormat, reportParams: saved!.reportParams as Record<string, string> }
+      : await this.normalizeReport(access, dto.report ?? null, { businessId, branchId });
+    const wants = { sections, report: !!report.reportSlug };
     const memberEmails = new Set<string>();
     if (memberIds.length) {
       const mayKeep = (id: string) =>
@@ -264,8 +371,14 @@ export class ReportSubscriptionsService {
       const members = [...visible, ...saved.filter((m) => mayKeep(m.id))].filter((m) => memberIds.includes(m.id));
       if (members.length !== memberIds.length) throw new BadRequestException('Seçilen kullanıcılardan biri bulunamadı ya da etkin değil.');
       for (const m of members) {
-        const ok = await this.memberCovers(m.userId, access.accountId, refs);
-        if (!ok) throw new BadRequestException(tmsg('{name} bu kapsamdaki şubelerin satışlarını göremiyor; alıcı olarak eklenemez.', { name: m.user.fullName }));
+        const member = await this.memberAccess(m.userId, access.accountId);
+        if (!member || !this.sees(member, refs, wants)) {
+          throw new BadRequestException(
+            this.onlyStock(wants)
+              ? tmsg('{name} bu kapsamdaki şubelerin stoğunu göremiyor; alıcı olarak eklenemez.', { name: m.user.fullName })
+              : tmsg('{name} bu kapsamdaki şubelerin satışlarını göremiyor; alıcı olarak eklenemez.', { name: m.user.fullName }),
+          );
+        }
         memberEmails.add(m.user.email.toLowerCase());
       }
     }
@@ -275,13 +388,33 @@ export class ReportSubscriptionsService {
     }
     if (memberIds.length + emails.length === 0) throw new BadRequestException('En az bir alıcı seçin.');
     if (memberIds.length + emails.length > MAX_RECIPIENTS) throw new BadRequestException(tmsg('En çok {max} alıcı eklenebilir.', { max: MAX_RECIPIENTS }));
-    return { name, sections, frequency: dto.frequency, weekday, sendHour: dto.sendHour, timeZone, businessId, branchId, memberIds, emails, active: dto.active ?? true, scopeLabel, attachXlsx: dto.attachXlsx ?? true };
+    return { ...report, name, sections, frequency: dto.frequency, weekday, monthDay, sendHour: dto.sendHour, timeZone, businessId, branchId, memberIds, emails, active: dto.active ?? true, scopeLabel, attachXlsx: dto.attachXlsx ?? true };
   }
 
-  private async memberCovers(userId: string, accountId: string, refs: BranchRef[]) {
+  private async normalizeReport(access: Access, report: SaveReportSubscriptionDto['report'], scope: Scope): Promise<Pick<Normalized, 'reportSlug' | 'reportFormat' | 'reportParams'>> {
+    if (!report) return { reportSlug: null, reportFormat: null, reportParams: {} };
+    if (!(await this.reports(access)).some((r) => r.slug === report.slug)) throw new NotFoundException('Rapor bulunamadı.');
+    return { reportSlug: report.slug, reportFormat: report.format ?? 'xlsx', reportParams: await reportFilters(report.params ?? {}, scope) };
+  }
+
+  /** Üyenin o anki yetkisi; hesapta etkin değilse null. */
+  private async memberAccess(userId: string, accountId: string): Promise<Access | null> {
     const loaded = await this.accessService.load(userId, accountId);
-    if (!loaded.ok || !loaded.access.has('SALES_VIEW')) return false;
-    return refs.every((b) => loaded.access.coversBranch('SALES_VIEW', b));
+    return loaded.ok ? loaded.access : null;
+  }
+
+  private onlyStock(wants: { sections: string[]; report: boolean }) {
+    return !wants.report && wants.sections.length > 0 && wants.sections.every(isStock);
+  }
+
+  private seesSales(access: Access, refs: BranchRef[]) {
+    return access.has('SALES_VIEW') && refs.every((b) => access.coversBranch('SALES_VIEW', b));
+  }
+
+  /** Aboneliğin seçtiklerinden en az birini alabilir mi: satış bölümleri bütün şubeleri, stok en az bir şubeyi ister. */
+  private sees(access: Access, refs: BranchRef[], wants: { sections: string[]; report: boolean }) {
+    if (!this.onlyStock(wants) && this.seesSales(access, refs)) return true;
+    return wants.sections.some(isStock) && access.has('STOCK_VIEW') && refs.some((b) => access.coversBranch('STOCK_VIEW', b));
   }
 
   private async ownerName(access: Access, tx: Tx) {
@@ -296,24 +429,13 @@ export class ReportSubscriptionsService {
       const row = await tx.reportSubscription.create({
         data: {
           accountId: access.accountId,
-          name: n.name,
-          sections: n.sections,
-          frequency: n.frequency,
-          weekday: n.weekday,
-          sendHour: n.sendHour,
-          timeZone: n.timeZone,
-          businessId: n.businessId,
-          branchId: n.branchId,
-          memberIds: n.memberIds,
-          emails: n.emails,
-          active: n.active,
-          attachXlsx: n.attachXlsx,
+          ...columnsOf(n),
           ownerUserId: access.userId,
           ownerName: await this.ownerName(access, tx),
           nextRunAt: nextRunAt(n, now),
         },
       });
-      await audit(tx, access, { action: 'report.subscription_created', entityType: 'REPORT_SUBSCRIPTION', entityId: row.id, meta: { name: n.name, frequency: n.frequency, recipients: n.memberIds.length + n.emails.length, external: n.emails.length } });
+      await audit(tx, access, { action: 'report.subscription_created', entityType: 'REPORT_SUBSCRIPTION', entityId: row.id, meta: { name: n.name, frequency: n.frequency, report: n.reportSlug ?? undefined, recipients: n.memberIds.length + n.emails.length, external: n.emails.length } });
       return { ...this.view(row), editable: true };
     });
   }
@@ -328,18 +450,8 @@ export class ReportSubscriptionsService {
       const row = await tx.reportSubscription.update({
         where: { id },
         data: {
-          name: n.name,
-          sections: n.sections,
-          frequency: n.frequency,
-          weekday: n.weekday,
-          sendHour: n.sendHour,
-          timeZone: n.timeZone,
-          businessId: n.businessId,
-          branchId: n.branchId,
-          memberIds: n.memberIds,
-          emails: n.emails,
-          active: n.active,
-          attachXlsx: n.attachXlsx,
+          ...columnsOf(n),
+          ...IDLE,
           ownerUserId: access.userId,
           ownerName: await this.ownerName(access, tx),
           nextRunAt: nextRunAt(n, now),
@@ -349,7 +461,7 @@ export class ReportSubscriptionsService {
         action: 'report.subscription_updated',
         entityType: 'REPORT_SUBSCRIPTION',
         entityId: id,
-        meta: { name: n.name, frequency: n.frequency, recipients: n.memberIds.length + n.emails.length, external: n.emails.length, previousOwner: existing.ownerUserId !== access.userId ? existing.ownerName : undefined },
+        meta: { name: n.name, frequency: n.frequency, report: n.reportSlug ?? undefined, recipients: n.memberIds.length + n.emails.length, external: n.emails.length, previousOwner: existing.ownerUserId !== access.userId ? existing.ownerName : undefined },
       });
       return { ...this.view(row), editable: true };
     });
@@ -361,7 +473,7 @@ export class ReportSubscriptionsService {
       if (!this.editable(access, s)) throw new ForbiddenException('Bu aboneliği değiştiremezsiniz.');
       const row = await tx.reportSubscription.update({
         where: { id },
-        data: { active, ...(active ? { nextRunAt: nextRunAt({ frequency: s.frequency as 'DAILY' | 'WEEKLY', weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone }, new Date()) } : {}) },
+        data: { active, ...(active ? { nextRunAt: nextRunAt(this.schedule(s), new Date()), ...IDLE } : {}) },
       });
       await audit(tx, access, { action: 'report.subscription_toggled', entityType: 'REPORT_SUBSCRIPTION', entityId: id, meta: { name: s.name, active } });
       return { ...this.view(row), editable: true };
@@ -369,29 +481,45 @@ export class ReportSubscriptionsService {
   }
 
   async remove(access: Access, id: string) {
-    await this.db.run(access, async (tx) => {
+    const blobs = await this.db.run(access, async (tx) => {
       const s = await this.find(access, id, tx);
       if (!this.editable(access, s)) throw new ForbiddenException('Bu aboneliği silemezsiniz.');
+      const own = await this.files.blobsOf(tx, id);
       await tx.reportSubscription.delete({ where: { id } });
       await audit(tx, access, { action: 'report.subscription_deleted', entityType: 'REPORT_SUBSCRIPTION', entityId: id, meta: { name: s.name } });
+      return own;
     });
+    await this.files.dropBlobs(access.accountId, blobs);
+  }
+
+  downloadFile(access: Access, fileId: string) {
+    return this.files.download(access, fileId, (tx) => this.visible(tx, access));
   }
 
   async deliveries(access: Access, id: string, limit = 100) {
     return this.db.run(access, async (tx) => {
       await this.find(access, id, tx);
-      const rows = await tx.reportDelivery.findMany({ where: { subscriptionId: id }, orderBy: { createdAt: 'desc' }, take: Math.min(Math.max(limit, 1), 200) });
+      const lang = await requestLanguage();
+      const rows = await tx.reportDelivery.findMany({
+        where: { subscriptionId: id },
+        orderBy: { createdAt: 'desc' },
+        take: Math.min(Math.max(limit, 1), 200),
+        include: { files: { where: { expiresAt: { gt: new Date() } }, orderBy: { fileName: 'asc' } } },
+      });
       return rows.map((d) => ({
         id: d.id,
         createdAt: d.createdAt.toISOString(),
         recipient: d.recipient,
         memberId: d.recipientMemberId,
-        status: d.status,
-        error: d.error,
+        // Eski ekran yalnız SENT, FAILED ve SKIPPED bilir.
+        status: d.status === 'UNKNOWN' ? 'FAILED' : d.status,
+        uncertain: d.status === 'UNKNOWN',
+        error: d.error === null ? null : translateText(lang, d.error),
         subject: d.subject,
         isTest: d.isTest,
         periodFrom: d.periodFrom?.toISOString().slice(0, 10) ?? null,
         periodTo: d.periodTo?.toISOString().slice(0, 10) ?? null,
+        files: d.files.map((f) => this.files.view(access, f)),
       }));
     });
   }
@@ -400,7 +528,7 @@ export class ReportSubscriptionsService {
   // Özet hesaplama ve önizleme
   // ---------------------------------------------------------------------------
 
-  private async digestData(owner: Access, s: { businessId: string | null; branchId: string | null; sections?: string[] }, period: { from: string; to: string }): Promise<DigestData> {
+  private async salesData(owner: Access, s: Scope & { sections?: string[] }, businessIds: string[], period: { from: string; to: string }): Promise<DigestData> {
     const res = await this.sales.summary(owner, { from: period.from, to: period.to, businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined, compare: 'previous', top: 10 });
     // Birden çok para birimi olan dönemde yukarıdaki özet 409 verir; aşağıdaki bölümler tek birimlidir.
     const money: CurrencyInfo = { currency: res.currency, currencies: res.currencies };
@@ -421,8 +549,24 @@ export class ReportSubscriptionsService {
       // u-rapor-isletme: yalnız seçilen bölüm hesaplanır.
       budget: withBudget ? await this.budgetOf(owner, s, period.to) : null,
       budgetHidden: !!s.sections?.includes('budget') && !withBudget,
-      mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, s, period, res.currency) : null,
+      mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, businessIds, period, res.currency) : null,
     };
+  }
+
+  /** Bir yetkinin aboneliğin kapsamında görebildikleri; göremediği bölüm `hidden` ile işaretlenir. */
+  private async content(access: Access, s: Scope & { sections: string[] }, refs: BranchRef[], period: { from: string; to: string }): Promise<Content> {
+    const sections = s.sections.filter(isSection);
+    const sales = this.seesSales(access, refs);
+    const hidden = new Set<SectionKey>(sales ? [] : sections.filter((k) => SALES_SECTIONS.has(k)));
+    const businessIds = [...new Set(refs.map((b) => b.businessId))];
+    const data: DigestData = sales && sections.some((k) => SALES_SECTIONS.has(k)) ? await this.salesData(access, s, businessIds, period) : emptyDigest(period);
+    if (sections.includes('mobile') && !data.mobile) hidden.add('mobile');
+    if (sections.some(isStock)) {
+      data.stock = await this.db.run(access, (tx) => stockDigest(tx, access, { businessId: s.businessId, branchIds: refs.map((b) => b.id) }), { timeoutMs: 30_000 });
+      if (!data.stock) sections.filter(isStock).forEach((k) => hidden.add(k));
+    }
+    data.hidden = [...hidden];
+    return { data, access, sections: sections.filter((k) => !hidden.has(k)) };
   }
 
   /**
@@ -511,8 +655,8 @@ export class ReportSubscriptionsService {
   }
 
   /** u-rapor-isletme: müşteri uygulaması göstergeleri; yetki yoksa null. */
-  private async mobileOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestData['mobile']> {
-    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period, currency), { snapshot: true, timeoutMs: 30_000 });
+  private async mobileOf(owner: Access, businessIds: string[], period: { from: string; to: string }, currency: string | null): Promise<DigestData['mobile']> {
+    return this.db.run(owner, (tx) => mobileDigest(tx, owner, { businessIds }, period, currency), { snapshot: true, timeoutMs: 30_000 });
   }
 
   /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. */
@@ -527,45 +671,95 @@ export class ReportSubscriptionsService {
     }
   }
 
-  private scopeLabelOf(s: { businessId: string | null; branchId: string | null }, data: DigestData) {
-    if (s.branchId && data.branches[0]) return `${data.branches[0].businessName} › ${data.branches[0].branchName}`;
-    if (s.businessId && data.branches[0]) return `${data.branches[0].businessName} (bütün şubeler)`;
-    return `${data.branches.length} şube`;
+  /** Aboneliği kaydedenin o anda gördüğü şubeler: gönderimin kapsamı. */
+  private async scopeOf(owner: Access, s: Scope) {
+    return this.db.run(owner, async (tx) => {
+      const { branches } = await this.sales.scope(tx, owner, { businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined }, new Date());
+      const ids = new Set(branches.map((b) => b.id));
+      const all = await tx.branch.findMany({ select: { id: true } });
+      const first = branches[0];
+      const label =
+        s.branchId && first ? `${first.businessName} › ${first.name}` : s.businessId && first ? `${first.businessName} (bütün şubeler)` : `${branches.length} şube`;
+      return { refs: branches.map(refOf), outside: all.filter((b) => !ids.has(b.id)).map((b) => b.id), label };
+    });
   }
 
-  private render(name: string, sections: string[], s: { businessId: string | null; branchId: string | null }, data: DigestData, test = false, lang: Lang = 'tr') {
-    return renderDigest(
-      { name, sections: sections.filter((k): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k)), scopeLabel: this.scopeLabelOf(s, data), appName: appName(), link: `${appUrl()}/panel/satis-raporlari`, test },
-      data,
-      lang,
-    );
+  private reportOf(s: Pick<ReportSubscription, 'reportSlug' | 'reportFormat' | 'reportParams'>): SavedReport | null {
+    if (!s.reportSlug) return null;
+    return { slug: s.reportSlug, title: this.depth.titleOf(s.reportSlug), format: s.reportFormat === 'csv' ? 'csv' : 'xlsx', params: s.reportParams as Record<string, string> };
   }
 
-  /** u-rapor-satis (28): "Satış grafiği" bölümü seçiliyse net ciro grafiği SVG eki. */
-  private chartFile(s: { name: string; sections: string[] }, data: DigestData, lang: Lang = 'tr'): MailAttachment | null {
-    if (!s.sections.includes('chart')) return null;
-    const content = Buffer.from(salesChartSvg(s.name, data, lang), 'utf8');
-    if (content.length > MAX_ATTACHMENT_BYTES) return null;
-    return { filename: chartAttachmentName(s.name, data.period), contentType: 'image/svg+xml', content };
+  /** Süzgeçli raporun dosyası; kişi raporu göremiyorsa null, hazırlanamıyorsa nedeni. */
+  private async reportFile(access: Access, report: SavedReport, s: Scope, refs: BranchRef[], period: { from: string; to: string }, lang: Lang) {
+    if (!this.seesSales(access, refs)) return null;
+    try {
+      const f = await this.depth.export(access, report.slug, reportQuery(report.slug, report.params, s, period), report.format, lang);
+      return { file: { filename: f.filename, contentType: f.mime, content: Buffer.from(f.body) }, rows: f.meta.rows, error: null };
+    } catch (e) {
+      if (e instanceof ForbiddenException) return null;
+      if (e instanceof HttpException) return { file: null, rows: null, error: e.message };
+      throw e;
+    }
   }
 
-  /** Özetin XLSX eki; sınırı aşarsa ek gönderilmez (e-posta yine gider). */
-  private attachment(s: { name: string; sections: string[]; businessId: string | null; branchId: string | null }, data: DigestData, lang: Lang = 'tr'): MailAttachment | null {
-    const sections = s.sections.filter((k): k is SectionKey => (SECTION_KEYS as readonly string[]).includes(k));
-    const content = buildXlsx(digestSheets({ name: s.name, sections, scopeLabel: this.scopeLabelOf(s, data) }, data, lang));
-    if (content.length > MAX_ATTACHMENT_BYTES) return null;
-    return { filename: attachmentName(s.name, data.period), contentType: XLSX_TYPE, content };
+  /** İçeriği bir dilde e-postaya ve eklere çevirir. */
+  private async render(
+    s: Pick<ReportSubscription, 'name' | 'attachXlsx' | 'reportSlug' | 'reportFormat'> & Scope & { sections: string[]; reportParams: unknown },
+    c: Content,
+    scope: { refs: BranchRef[]; label: string },
+    period: { from: string; to: string },
+    lang: Lang,
+    test = false,
+  ): Promise<Rendered> {
+    const saved = this.reportOf(s as ReportSubscription);
+    const made = saved && (await this.reportFile(c.access, saved, s, scope.refs, period, lang));
+    // Yalnız rapor gönderen abonelikte hata, boş e-posta yerine gönderimi durdurur.
+    if (made?.error && !s.sections.length) throw new ConflictException(made.error);
+    const input = { name: s.name, sections: s.sections.filter(isSection), scopeLabel: scope.label };
+    const sheets = s.attachXlsx ? digestSheets(input, c.data, lang) : [];
+    const digest = sheets.length ? fits({ filename: attachmentName(s.name, period), contentType: XLSX_TYPE, content: buildXlsx(sheets) }) : null;
+    // u-rapor-satis (28): "Satış grafiği" bölümü seçiliyse net ciro grafiği SVG eki.
+    const chart = c.sections.includes('chart') ? fits({ filename: chartAttachmentName(s.name, period), contentType: 'image/svg+xml', content: Buffer.from(salesChartSvg(s.name, c.data, lang), 'utf8') }) : null;
+    const used = (digest?.content.length ?? 0) + (chart?.content.length ?? 0);
+    const file = made?.file ? { ...made.file, attached: made.file.content.length + used <= MAX_ATTACHMENT_BYTES } : null;
+    const title = saved ? translateText(lang, saved.title) : '';
+    const notes = !made
+      ? []
+      : made.error
+        ? [t(lang, 'Rapor hazırlanamadı: {rapor}. {neden}', { rapor: title, neden: translateText(lang, made.error) })]
+        : [
+            file!.attached
+              ? t(lang, 'Ekteki rapor: {rapor} ({n} satır).', { rapor: title, n: made.rows ?? 0 })
+              : t(lang, 'Rapor e-postaya sığmayacak kadar büyük: {rapor}. Dosyayı panelde Raporlar › Rapor dosyaları ve abonelikler sayfasından indirebilirsiniz.', { rapor: title }),
+          ];
+    return {
+      mail: renderDigest({ ...input, appName: appName(), link: `${appUrl()}/panel/satis-raporlari`, test, notes }, c.data, lang),
+      files: { digest, chart, report: file },
+      needs: needsOf(c.access, { sections: c.sections, report: made ? saved : null, branches: scope.refs }),
+      report: saved && made ? { title, filename: file?.filename ?? null, bytes: file?.content.length ?? null, rows: made.rows, attached: !!file?.attached, error: made.error } : null,
+      empty: !c.sections.length && !made,
+    };
+  }
+
+  private previewView(c: Content, r: Rendered) {
+    const { digest, chart } = r.files;
+    return {
+      ...r.mail,
+      attachment: digest ? { filename: digest.filename, bytes: digest.content.length } : null,
+      chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null,
+      report: r.report,
+      hiddenSections: c.data.hidden ?? [],
+    };
   }
 
   /** Kaydedilmemiş taslağın önizlemesi (kaydedenin yetkisiyle); hiçbir şey gönderilmez. */
   async previewDraft(access: Access, dto: SaveReportSubscriptionDto, now = new Date()) {
     const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] }, 'preview');
     const period = periodFor(n, nextRunAt(n, now));
-    const data = await this.digestData(access, n, period);
-    const lang = await requestLanguage();
-    const file = n.attachXlsx ? this.attachment(n, data, lang) : null;
-    const chart = this.chartFile(n, data, lang);
-    return { ...this.render(n.name, n.sections, n, data, false, lang), period, recipients: n.memberIds.length + n.emails.length, attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null };
+    const scope = await this.scopeOf(access, n);
+    const c = await this.content(access, n, scope.refs, period);
+    const r = await this.render(n, c, scope, period, await requestLanguage());
+    return { ...this.previewView(c, r), period, recipients: n.memberIds.length + n.emails.length };
   }
 
   private async ownerAccess(s: ReportSubscription): Promise<Access> {
@@ -581,21 +775,21 @@ export class ReportSubscriptionsService {
     const owner = await this.ownerAccess(s);
     const at = s.active && s.nextRunAt > now ? s.nextRunAt : nextRunAt(this.schedule(s), now);
     const period = periodFor(this.schedule(s), at);
-    const data = await this.digestData(owner, s, period);
-    const lang = await requestLanguage();
-    const file = s.attachXlsx ? this.attachment(s, data, lang) : null;
-    const chart = this.chartFile(s, data, lang);
-    return { ...this.render(s.name, s.sections, s, data, false, lang), period, sendAt: at.toISOString(), attachment: file ? { filename: file.filename, bytes: file.content.length } : null, chart: chart ? { filename: chart.filename, bytes: chart.content.length, svg: chart.content.toString('utf8') } : null, recipients: (await this.recipients(s, owner, data)).map((r) => ({ email: r.email, name: r.name, memberId: r.memberId, skip: r.skip })) };
+    const scope = await this.scopeOf(owner, s);
+    const c = await this.content(owner, s, scope.refs, period);
+    const r = await this.render(s, c, scope, period, await requestLanguage());
+    const recipients = (await this.recipients(s, owner, scope)).map((x) => ({ email: x.email, name: x.name, memberId: x.memberId, skip: x.skip }));
+    return { ...this.previewView(c, r), period, sendAt: at.toISOString(), recipients };
   }
 
-  private schedule(s: ReportSubscription) {
-    return { frequency: s.frequency as 'DAILY' | 'WEEKLY', weekday: s.weekday, sendHour: s.sendHour, timeZone: s.timeZone };
+  private schedule(s: Pick<ReportSubscription, 'frequency' | 'weekday' | 'monthDay' | 'sendHour' | 'timeZone'>): Schedule {
+    return { frequency: s.frequency as Frequency, weekday: s.weekday, monthDay: s.monthDay, sendHour: s.sendHour, timeZone: s.timeZone };
   }
 
   /** Alıcılar ve gönderilmeyecek olanların nedeni. */
-  private async recipients(s: ReportSubscription, owner: Access, data: DigestData): Promise<(Recipient & { skip: string | null })[]> {
-    const refs = data.branches.map((b) => ({ id: b.branchId, businessId: b.businessId }));
-    const out: (Recipient & { skip: string | null })[] = [];
+  private async recipients(s: ReportSubscription, owner: Access, scope: { refs: BranchRef[]; outside: string[] }): Promise<Recipient[]> {
+    const wants = { sections: s.sections, report: !!s.reportSlug };
+    const out: Recipient[] = [];
     const members = s.memberIds.length
       ? await this.db.run({ accountId: s.accountId }, (tx) =>
           tx.membership.findMany({ where: { id: { in: s.memberIds } }, select: { id: true, userId: true, status: true, user: { select: { fullName: true, email: true } } } }),
@@ -604,18 +798,24 @@ export class ReportSubscriptionsService {
     for (const id of s.memberIds) {
       const m = members.find((x) => x.id === id);
       if (!m) {
-        out.push({ email: `üye:${id.slice(0, 8)}`, memberId: id, name: null, skip: 'Kullanıcı artık hesapta değil.' });
+        out.push({ email: `üye:${id.slice(0, 8)}`, memberId: id, name: null, skip: 'Kullanıcı artık hesapta değil.', access: owner });
         continue;
       }
-      let skip: string | null = null;
-      if (m.status !== 'ACTIVE') skip = 'Kullanıcı etkin değil.';
-      else if (!(await this.memberCovers(m.userId, s.accountId, refs))) skip = 'Kullanıcının bu şubelerin satışlarını görme izni yok.';
-      out.push({ email: m.user.email.toLowerCase(), memberId: m.id, name: m.user.fullName, skip });
+      const member = m.status === 'ACTIVE' ? await this.memberAccess(m.userId, s.accountId) : null;
+      const skip = !member
+        ? 'Kullanıcı etkin değil.'
+        : this.sees(member, scope.refs, wants)
+          ? null
+          : this.onlyStock(wants)
+            ? 'Kullanıcının bu şubelerin stoğunu görme izni yok.'
+            : 'Kullanıcının bu şubelerin satışlarını görme izni yok.';
+      // Alıcı daha geniş yetkili olsa da içerik aboneliğin kapsamında kalır.
+      out.push({ email: m.user.email.toLowerCase(), memberId: m.id, name: m.user.fullName, skip, access: member?.withoutBranches(scope.outside) ?? owner });
     }
     const external = this.canExternal(owner);
     for (const e of s.emails) {
       if (out.some((r) => r.email === e)) continue;
-      out.push({ email: e, memberId: null, name: null, skip: external ? null : 'Hesap dışı adrese gönderme izni kalmadı.' });
+      out.push({ email: e, memberId: null, name: null, skip: external ? null : 'Hesap dışı adrese gönderme izni kalmadı.', access: owner });
     }
     return out;
   }
@@ -624,9 +824,10 @@ export class ReportSubscriptionsService {
   // Gönderim
   // ---------------------------------------------------------------------------
 
-  private async deliver(s: ReportSubscription, owner: Access, period: { from: string; to: string; key: string }, test: boolean) {
-    const data = await this.digestData(owner, s, period);
-    const list = await this.recipients(s, owner, data);
+  /** Her alıcının içeriğini hazırlar; yetkisi ve dili aynı olanlar aynı içeriği paylaşır. */
+  private async prepare(s: ReportSubscription, owner: Access, period: { from: string; to: string }, test: boolean) {
+    const scope = await this.scopeOf(owner, s);
+    const list = await this.recipients(s, owner, scope);
     // Alıcının dili: üyeyse üyeliğindeki dil, hesap dışı adreste hesabın varsayılan dili.
     const langs = await this.db.run({ accountId: s.accountId }, async (tx) => {
       const out = new Map<string, Lang>();
@@ -636,59 +837,114 @@ export class ReportSubscriptionsService {
       }
       return out;
     });
-    // Aynı dildeki alıcılar için e-posta ve ekler bir kez hazırlanır.
-    const rendered = new Map<Lang, { mail: ReturnType<ReportSubscriptionsService['render']>; files: MailAttachment[] }>();
-    const forLang = (lang: Lang) => {
-      let hit = rendered.get(lang);
-      if (!hit) {
-        const file = s.attachXlsx ? this.attachment(s, data, lang) : null;
-        hit = { mail: this.render(s.name, s.sections, s, data, test, lang), files: [file, this.chartFile(s, data, lang)].filter((f): f is MailAttachment => !!f) };
-        rendered.set(lang, hit);
+    const contents = new Map<string, Content>();
+    const rendered = new Map<string, Rendered>();
+    const out: (Recipient & { content: Rendered | null })[] = [];
+    for (const r of list) {
+      if (r.skip) {
+        out.push({ ...r, content: null });
+        continue;
       }
-      return hit;
-    };
+      const who = r.access.signature();
+      let c = contents.get(who);
+      if (!c) contents.set(who, (c = await this.content(r.access, s, scope.refs, period)));
+      const lang = langs.get(r.email) ?? 'tr';
+      const key = `${lang}|${who}`;
+      let content = rendered.get(key);
+      if (!content) rendered.set(key, (content = await this.render(s, c, scope, period, lang, test)));
+      out.push(content.empty ? { ...r, skip: NOTHING_TO_SEE, content: null } : { ...r, content });
+    }
+    return out;
+  }
+
+  /** Teslim kaydı ekler; kayıt değiştirilemediği için aynı dönemin yeni denemesi ayrı satır olur. */
+  private async record(tx: Tx, data: Prisma.ReportDeliveryUncheckedCreateInput): Promise<string> {
+    const { subscriptionId, runKey, recipient } = data;
+    const again = await tx.reportDelivery.count({ where: { subscriptionId, recipient, OR: [{ runKey }, { runKey: { startsWith: `${runKey}#` } }] } });
+    return (await tx.reportDelivery.create({ data: { ...data, runKey: again ? `${runKey}#${again + 1}` : runKey }, select: { id: true } })).id;
+  }
+
+  private async deliver(s: ReportSubscription, owner: Access, period: { from: string; to: string; key: string }, test: boolean) {
+    const list = await this.prepare(s, owner, period, test);
     const runKey = test ? `T:${new Date().toISOString()}` : period.key;
+    const plain = `${test ? '[Deneme] ' : ''}${s.name} · ${periodLabel(period)}`;
+    const { accountId } = s;
     const results: { recipient: string; status: 'SENT' | 'FAILED' | 'SKIPPED'; error: string | null }[] = [];
     for (const r of list) {
+      const { content } = r;
+      const row = {
+        accountId,
+        subscriptionId: s.id,
+        runKey,
+        recipient: r.email,
+        recipientMemberId: r.memberId,
+        subject: content?.mail.subject ?? plain,
+        periodFrom: new Date(`${period.from}T00:00:00Z`),
+        periodTo: new Date(`${period.to}T00:00:00Z`),
+      };
+      // Hak e-postadan önce alınır; alınmışsa e-posta gitti ya da gidiyor.
+      const claim = await this.db.run({ accountId }, async (tx) => {
+        const taken = await tx.reportDeliveryClaim.createMany({ data: row, skipDuplicates: true });
+        return taken.count ? tx.reportDeliveryClaim.findFirst({ where: { subscriptionId: s.id, runKey, recipient: r.email }, select: { id: true } }) : null;
+      });
+      if (!claim) continue;
       let status: 'SENT' | 'FAILED' | 'SKIPPED' = 'SENT';
-      let error: string | null = r.skip;
-      const { mail, files } = forLang(langs.get(r.email) ?? 'tr');
-      if (r.skip) status = 'SKIPPED';
-      else {
+      let error: string | null = null;
+      if (!content) {
+        status = 'SKIPPED';
+        error = r.skip;
+      } else if (this.mailEnabled()) {
         try {
-          await this.mail.send({ to: r.email, subject: mail.subject, text: mail.text, html: mail.html, ...(files.length ? { attachments: files } : {}) });
+          const { digest, chart, report } = content.files;
+          const attachments = [digest, chart, report?.attached ? report : null].filter((f): f is StoredAttachment => !!f).map(({ filename, contentType, content: body }) => ({ filename, contentType, content: body }));
+          await this.mail.send({ to: r.email, ...content.mail, ...(attachments.length ? { attachments } : {}) });
         } catch (e) {
           status = 'FAILED';
           error = ((e as Error).message || 'Gönderilemedi.').slice(0, 300);
         }
+      } else {
+        status = 'SKIPPED';
+        error = MAIL_OFF;
       }
       results.push({ recipient: r.email, status, error });
-      await this.db
-        .run({ accountId: s.accountId }, (tx) =>
-          tx.reportDelivery.create({
-            data: {
-              accountId: s.accountId,
-              subscriptionId: s.id,
-              runKey,
-              isTest: test,
-              recipient: r.email,
-              recipientMemberId: r.memberId,
-              status,
-              error,
-              subject: mail.subject,
-              periodFrom: new Date(`${period.from}T00:00:00Z`),
-              periodTo: new Date(`${period.to}T00:00:00Z`),
-            },
-          }),
-        )
-        .catch((e: unknown) => {
-          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return null;
-          throw e;
-        });
+      const id = await this.db.run({ accountId }, async (tx) => {
+        // Gitmediği kesin olan alıcı, dönem yeniden çalışırsa yeniden denenir.
+        if (status === 'SENT') await tx.reportDeliveryClaim.updateMany({ where: { id: claim.id }, data: { settled: true } });
+        else await tx.reportDeliveryClaim.deleteMany({ where: { id: claim.id } });
+        return this.record(tx, { ...row, isTest: test, status, error });
+      });
+      if (content && status !== 'FAILED') {
+        const { digest, chart, report } = content.files;
+        await this.files.save(accountId, id, [digest, chart, report].filter((f): f is NonNullable<typeof f> => !!f), content.needs);
+      }
     }
     const sent = results.filter((r) => r.status === 'SENT').length;
-    const lastStatus = results.length === 0 ? 'NO_RECIPIENT' : sent === results.length ? 'SENT' : sent === 0 ? 'FAILED' : 'PARTIAL';
-    return { results, sent, lastStatus, subject: forLang(await requestLanguage()).mail.subject };
+    return { results, sent, lastStatus: await this.runStatus(s, runKey, list.map((r) => r.email)), subject: list.find((r) => r.content)?.content?.mail.subject ?? plain };
+  }
+
+  /** Sunucu e-postayı yollarken kapanmış: gidip gitmediği bilinmez, ikinci kez yollanmaz. */
+  private async closeUnknown(accountId: string) {
+    await this.db.run({ accountId }, async (tx) => {
+      const stale = await tx.reportDeliveryClaim.findMany({ where: { settled: false, claimedAt: { lte: new Date(Date.now() - STALE_RUN_MS) } }, take: 500 });
+      for (const { id, settled: _settled, claimedAt, runKey, ...c } of stale) {
+        if (!(await tx.reportDeliveryClaim.updateMany({ where: { id, settled: false }, data: { settled: true } })).count) continue;
+        await this.record(tx, { ...c, runKey, isTest: runKey.startsWith('T:'), status: 'UNKNOWN', error: UNKNOWN_RESULT, createdAt: claimedAt });
+      }
+    });
+  }
+
+  /** Dönemin bütün alıcılardaki sonucu; yarıda kalıp sonra tamamlanan gönderimde öncekiler de sayılır. */
+  private async runStatus(s: ReportSubscription, runKey: string, recipients: string[]) {
+    if (!recipients.length) return 'NO_RECIPIENT';
+    const rows = await this.db.run({ accountId: s.accountId }, (tx) =>
+      tx.reportDelivery.findMany({
+        where: { subscriptionId: s.id, recipient: { in: recipients }, status: 'SENT', OR: [{ runKey }, { runKey: { startsWith: `${runKey}#` } }] },
+        select: { recipient: true },
+        distinct: ['recipient'],
+      }),
+    );
+    const sent = rows.length;
+    return sent === recipients.length ? 'SENT' : sent === 0 ? 'FAILED' : 'PARTIAL';
   }
 
   /** "Şimdi gönder (deneme)": bütün alıcılara, konusu [Deneme] ile; zamanlamayı değiştirmez. */
@@ -709,37 +965,75 @@ export class ReportSubscriptionsService {
     return { period: { from: period.from, to: period.to }, subject: out.subject, results: out.results };
   }
 
-  /** Zamanı gelen etkin abonelikleri gönderir. Dönen: gönderilen e-posta sayısı. */
+  /**
+   * Zamanı gelen etkin abonelikleri gönderir; sunucu kapanıp yarıda kalan
+   * gönderimi kaldığı alıcıdan sürdürür. Dönen: gönderilen e-posta sayısı.
+   */
   async runAccount(accountId: string, now = new Date()): Promise<number> {
-    const due = await this.db.run({ accountId }, (tx) => tx.reportSubscription.findMany({ where: { active: true, nextRunAt: { lte: now } }, orderBy: { nextRunAt: 'asc' }, take: 50 }));
+    await this.files.expire(accountId, now);
+    await this.closeUnknown(accountId);
+    const stale = new Date(now.getTime() - STALE_RUN_MS);
+    const { halted, due } = await this.db.run({ accountId }, async (tx) => {
+      return {
+        halted: await tx.reportSubscription.findMany({ where: { active: true, runAt: { not: null }, runClaimedAt: { lte: stale } }, orderBy: { runAt: 'asc' }, take: 50 }),
+        due: await tx.reportSubscription.findMany({ where: { active: true, nextRunAt: { lte: now } }, orderBy: { nextRunAt: 'asc' }, take: 50 }),
+      };
+    });
     let sent = 0;
+    // İyimser kilit: aynı anda çalışan ikinci sunucu bu satırı alamaz.
+    const claim = (where: Prisma.ReportSubscriptionWhereInput, data: Prisma.ReportSubscriptionUpdateManyMutationInput) =>
+      this.db.run({ accountId }, async (tx) => (await tx.reportSubscription.updateMany({ where: { ...where, active: true }, data: { ...data, runClaimedAt: now } })).count > 0);
+    for (const s of halted) {
+      if (s.runAttempts >= MAX_RUN_ATTEMPTS) {
+        this.logger.error(`Rapor aboneliği ${MAX_RUN_ATTEMPTS} denemede tamamlanamadı (${s.id}).`);
+        await this.db.run({ accountId }, (tx) => tx.reportSubscription.updateMany({ where: { id: s.id, runClaimedAt: s.runClaimedAt }, data: { ...IDLE, lastRunAt: now, lastStatus: 'FAILED' } }));
+      } else if (await claim({ id: s.id, runClaimedAt: s.runClaimedAt }, { runAttempts: { increment: 1 } })) sent += await this.runOne(s, s.runAt!, now);
+    }
     for (const s of due) {
-      // İyimser kilit: aynı anda çalışan ikinci sunucu bu satırı alamaz.
-      const next = nextRunAt(this.schedule(s), now);
-      const claimed = await this.db.run({ accountId }, (tx) => tx.reportSubscription.updateMany({ where: { id: s.id, nextRunAt: s.nextRunAt, active: true }, data: { nextRunAt: next } }));
-      if (!claimed.count) continue;
-      const period = periodFor(this.schedule(s), s.nextRunAt);
-      let lastStatus = 'FAILED';
-      try {
-        const owner = await this.ownerAccess(s);
-        const out = await this.deliver(s, owner, period, false);
-        sent += out.sent;
-        lastStatus = out.lastStatus;
-      } catch (e) {
-        lastStatus = 'FAILED';
-        this.logger.error(`Rapor aboneliği gönderilemedi (${s.id}): ${(e as Error).message}`);
-        await this.db
-          .run({ accountId }, (tx) =>
-            tx.reportDelivery.create({
-              data: { accountId, subscriptionId: s.id, runKey: period.key, recipient: '-', status: 'FAILED', error: (e instanceof HttpException ? e.message : 'Özet hazırlanamadı.').slice(0, 300), subject: s.name, periodFrom: new Date(`${period.from}T00:00:00Z`), periodTo: new Date(`${period.to}T00:00:00Z`) },
-            }),
-          )
-          .catch(() => undefined);
-      }
-      await this.db.run({ accountId }, (tx) => tx.reportSubscription.updateMany({ where: { id: s.id }, data: { lastRunAt: now, lastStatus } }));
+      if (await claim({ id: s.id, nextRunAt: s.nextRunAt }, { nextRunAt: nextRunAt(this.schedule(s), now), runAt: s.nextRunAt, runAttempts: 1 })) sent += await this.runOne(s, s.nextRunAt, now);
     }
     return sent;
   }
+
+  private async runOne(s: ReportSubscription, at: Date, now: Date): Promise<number> {
+    const { accountId } = s;
+    const period = periodFor(this.schedule(s), at);
+    let sent = 0;
+    let lastStatus = 'FAILED';
+    try {
+      const out = await this.deliver(s, await this.ownerAccess(s), period, false);
+      sent = out.sent;
+      lastStatus = out.lastStatus;
+    } catch (e) {
+      this.logger.error(`Rapor aboneliği gönderilemedi (${s.id}): ${(e as Error).message}`);
+      await this.db
+        .run({ accountId }, (tx) =>
+          this.record(tx, { accountId, subscriptionId: s.id, runKey: period.key, recipient: '-', status: 'FAILED', error: (e instanceof HttpException ? e.message : 'Özet hazırlanamadı.').slice(0, 300), subject: s.name, periodFrom: new Date(`${period.from}T00:00:00Z`), periodTo: new Date(`${period.to}T00:00:00Z`) }),
+        )
+        .catch(() => undefined);
+    }
+    // Bu arada başka sunucu devraldıysa ya da abonelik değiştiyse onun izi silinmez.
+    await this.db.run({ accountId }, async (tx) => {
+      await tx.reportSubscription.updateMany({ where: { id: s.id }, data: { lastRunAt: now, lastStatus } });
+      await tx.reportSubscription.updateMany({ where: { id: s.id, runClaimedAt: now }, data: IDLE });
+    });
+    return sent;
+  }
 }
+
+/** Sınırı aşan ek gönderilmez; e-posta yine gider. */
+const fits = (f: StoredAttachment): StoredAttachment | null => (f.content.length > MAX_ATTACHMENT_BYTES ? null : f);
+
+/** Satış bölümü gitmeyen e-postanın verisi: satış okunmaz. */
+const emptyDigest = (period: { from: string; to: string }): DigestData => ({
+  period: { from: period.from, to: period.to },
+  compare: null,
+  totals: { net: 0, gross: 0, receipts: 0, avgBasket: 0, discount: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0 },
+  branches: [],
+  products: [],
+  categories: [],
+  payments: [],
+  hours: [],
+});
 
 const addDaysIso = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00.000Z`) + n * 86_400_000).toISOString().slice(0, 10);
