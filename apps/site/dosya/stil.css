@@ -1,16 +1,18 @@
 /* Roof POS sitesi. Tek dosya. Bölümler: temel, açılış ve fiyat, liste ve özellik, üst menü ve alt bölüm, iç sayfa düzenleri. */
 @font-face{font-family:Onest;src:url(font/onest-latin-ext-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0100-0130,U+0132-02BA,U+02BD-02C5,U+02C7-02CC,U+0304,U+0308,U+1E00-1E9F,U+20A0-20C4}
 @font-face{font-family:Onest;src:url(font/onest-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+2000-206F,U+2122,U+2212}
-/* Renkler. Sayfa stillerinde renk kodu yazılmaz, buradaki adlar kullanılır. Koyu değerler iki kez yazılıdır: sistem ayarı ve ziyaretçinin seçimi. İkisi aynı kalmalı, test denetler.
+/* Renkler. Sayfa stillerinde renk kodu yazılmaz, buradaki adlar kullanılır. Koyu değerler iki kez yazılıdır: sistem ayarı ve ziyaretçinin seçimi. İkisi aynı kalmalı, test denetler. Yalnız ekranda geçerlidir, yazdırılan sayfa açıktır.
    --koyu ve --safran iki görünümde de değişmez: sarı zemindeki yazı ve koyu şeritler. */
 :root{color-scheme:light;--zemin:#fff;--ink:#16262c;--ikinci:#536066;--tas:#efeeea;--cizgi:#d9d8d2;--cizgi-tas:#cfcec7;--kutu:#fff;--kenarlik:#838d91;--uzeri:#e3e2dc;--pasif:#a3a9ab;--kirmizi:#b3261e;--cerceve:#16262c}
-@media(prefers-color-scheme:dark){:root:not([data-tema=acik]){color-scheme:dark;--zemin:#10191d;--ink:#eef1f0;--ikinci:#a9b4b7;--tas:#18252b;--cizgi:#2b3a41;--cizgi-tas:#34454d;--kutu:#0c1316;--kenarlik:#71828a;--uzeri:#24343b;--pasif:#5b6b72;--kirmizi:#ff8a7d;--cerceve:#3a4a52}}
-:root[data-tema=koyu]{color-scheme:dark;--zemin:#10191d;--ink:#eef1f0;--ikinci:#a9b4b7;--tas:#18252b;--cizgi:#2b3a41;--cizgi-tas:#34454d;--kutu:#0c1316;--kenarlik:#71828a;--uzeri:#24343b;--pasif:#5b6b72;--kirmizi:#ff8a7d;--cerceve:#3a4a52}
+@media screen and (prefers-color-scheme:dark){:root:not([data-tema=acik]){color-scheme:dark;--zemin:#10191d;--ink:#eef1f0;--ikinci:#a9b4b7;--tas:#18252b;--cizgi:#2b3a41;--cizgi-tas:#34454d;--kutu:#0c1316;--kenarlik:#71828a;--uzeri:#24343b;--pasif:#5b6b72;--kirmizi:#ff8a7d;--cerceve:#3a4a52}}
+@media screen{:root[data-tema=koyu]{color-scheme:dark;--zemin:#10191d;--ink:#eef1f0;--ikinci:#a9b4b7;--tas:#18252b;--cizgi:#2b3a41;--cizgi-tas:#34454d;--kutu:#0c1316;--kenarlik:#71828a;--uzeri:#24343b;--pasif:#5b6b72;--kirmizi:#ff8a7d;--cerceve:#3a4a52}}
 :root{--koyu:#16262c;--safran:#ffc233;--kenar:clamp(20px,4.45vw,88px);--ara:clamp(80px,10vw,144px)}
 /* Açık ve koyu sürümü olan görseller. Görünmeyen indirilmez: ikisi de loading=lazy ve display:none. */
 @media not all and (prefers-color-scheme:dark){:root:not([data-tema=koyu]) .koyuda{display:none!important}}
 @media(prefers-color-scheme:dark){:root:not([data-tema=acik]) .acikta{display:none!important}}
 :root[data-tema=acik] .koyuda,:root[data-tema=koyu] .acikta{display:none!important}
+/* Kâğıda her zaman açık renkler ve koyu yazılı logo basılır. Ekran görüntüsü sayfada inmiş olan sürümdür. */
+@media print{:root .logo .acikta{display:block!important}:root .logo .koyuda{display:none!important}}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 html.kilit{overflow:hidden}

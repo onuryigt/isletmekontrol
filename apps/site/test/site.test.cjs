@@ -141,12 +141,12 @@ test('karanlık mod: her sayfada stilden önce çalışır, seçim menüdedir, b
 });
 
 test('koyu renkler: iki tanım aynı, sayfa stillerinde renk kodu yok, karşıtlık yeterli', () => {
-  const acik = tanim(STIL.match(/:root\{color-scheme:light[^}]*\}/)[0]), sistem = tanim(STIL.match(/@media\(prefers-color-scheme:dark\)\{:root:not\(\[data-tema=acik\]\)\{([^}]*)\}/)[1]), secim = tanim(STIL.match(/:root\[data-tema=koyu\]\{([^}]*)\}/)[1]);
+  const acik = tanim(STIL.match(/:root\{color-scheme:light[^}]*\}/)[0]), sistem = tanim(STIL.match(/@media screen and \(prefers-color-scheme:dark\)\{:root:not\(\[data-tema=acik\]\)\{([^}]*)\}/)[1]), secim = tanim(STIL.match(/@media screen\{:root\[data-tema=koyu\]\{([^}]*)\}/)[1]);
   for (const r of [acik, sistem]) for (const [k, v] of Object.entries(r)) if (k !== 'color-scheme') assert.match(v, /^#([0-9a-f]{3}|[0-9a-f]{6})$/, k);
   assert.deepEqual(sistem, secim); assert.deepEqual(Object.keys(sistem).sort(), Object.keys(acik).sort()); assert.equal(sistem['color-scheme'], 'dark');
   // Renk yalnız tanımlarda yazılır. Dışında kalanlar iki görünümde de değişmeyen koyu şerit, fotoğraf üstü yazı ve sarı düğmedir.
   for (const f of ['dosya/stil.css', ...fs.readdirSync(__dirname + '/../kaynak').filter(f => f.endsWith('.css')).map(f => 'kaynak/' + f)]) for (const l of fs.readFileSync(`${__dirname}/../${f}`, 'utf8').split('\n')) {
-    if (/^(:root|@media\(prefers-color-scheme)/.test(l)) continue; const k = l.replace(/url\("[^"]*"\)/g, '');
+    if (/^(:root|@media\(prefers-color-scheme|@media screen( and \(prefers-color-scheme:dark\))?\{:root)/.test(l)) continue; const k = l.replace(/url\("[^"]*"\)/g, '');
     for (const [r] of k.matchAll(/#[0-9a-f]{3,8}\b|\brgba?\([^)]*\)/gi)) assert.ok((/^#fff$/.test(r) && /color:#fff/.test(k) && !/background:#fff/.test(k)) || ['#f5b51f', '#120e0c'].includes(r), `${f}: ${r}`);
     if (/background:var\(--safran\)/.test(k)) assert.doesNotMatch(k, /background:var\(--safran\)[^}]*;color:var\(--ink\)/, f);
   }

@@ -40,6 +40,10 @@ async function tema(b, U, adlar) {
     k = await ac(p); await k.getByLabel('Açık').check(); await p.emulateMedia({ colorScheme: 'dark' }); ok(`${ad} Açık, koyu sistemde de açık kalır`, await zemin(p) === ACIK && await cubuk(p) === '#ffffff' && await p.locator('.logo .acikta').first().isVisible());
     await k.getByLabel('Sistem').check(); ok(`${ad} Sistem seçilince kayıt silinir, sistem ayarına döner`, await zemin(p) === KOYU && await p.evaluate(() => localStorage.length) === 0); await c.close();
   }
+  for (const [colorScheme, secim] of [['light', 'koyu'], ['dark', null]]) { // Yazdırma: koyu görünümde kâğıda soluk yazı ve beyaz logo çıkmaz
+    const c = await b.newContext({ colorScheme }), p = await c.newPage(); if (secim) await p.addInitScript(v => localStorage.setItem('roofpos-site-gorunum', v), secim); await git(p, 'satis-ekrani'); const once = await zemin(p);
+    await p.emulateMedia({ media: 'print', colorScheme }); ok(`yazdırma, ${secim ? 'Koyu seçili' : 'koyu sistem'}: açık renkler, koyu yazılı logo`, once === KOYU && await zemin(p) === ACIK && !(await p.evaluate(karsitlik)).length && await p.locator('.logo .acikta').first().isVisible() && !await p.locator('.logo .koyuda').first().isVisible()); await c.close();
+  }
   { // Betik kapalı: sistem ayarı çalışır, işe yaramayan seçim görünmez
     const c = await b.newContext({ colorScheme: 'dark', javaScriptEnabled: false }), p = await c.newPage(); await git(p, 'index'); const r = await p.screenshot({ ...(RESIM && { path: RESIM + '/betiksiz-koyu.png' }), clip: { x: 2, y: 2, width: 1, height: 1 } });
     ok('betik kapalı: koyu sistemde koyu, seçim görünmez', r.length > 0 && !await p.locator('.gorunum').first().isVisible() && await p.locator('.logo .koyuda').first().isVisible() && !await p.locator('.logo .acikta').first().isVisible()); await c.close();
