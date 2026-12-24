@@ -108,11 +108,34 @@ export function barcode(value) {
 
 // --- Satır kırma ------------------------------------------------------------
 
-/** Metni sözcük sınırından satırlara böler. */
+/**
+ * Hizalı satır (sunucu sütunları boşlukla dizer) genişliğe sığıyorsa olduğu gibi, taşıyorsa en geniş
+ * boşlukları kısaltılmış olarak döner; öyle de sığmıyorsa null.
+ */
+function fit(row, w) {
+  const line = row.replace(/ +$/, '');
+  let over = [...line].length - w;
+  if (over <= 0) return line;
+  const parts = line.split(/( +)/);
+  while (over > 0) {
+    const gap = parts.reduce((best, p, i) => (p[0] === ' ' && p.length > (parts[best]?.length ?? 1) ? i : best), -1);
+    if (gap < 0) return null;
+    parts[gap] = parts[gap].slice(1);
+    over--;
+  }
+  return parts.join('');
+}
+
+/** Metni satırlara böler; genişliğe sığan satırın hizası korunur, sığmayan sözcük sınırından bölünür. */
 export function wrap(text, width) {
   const w = Math.max(1, width);
   const out = [];
   for (const para of String(text ?? '').split('\n')) {
+    const whole = fit(para, w);
+    if (whole !== null) {
+      out.push(whole);
+      continue;
+    }
     let line = '';
     for (const word of para.split(/ +/)) {
       if (!word) continue;

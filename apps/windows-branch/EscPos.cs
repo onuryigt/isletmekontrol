@@ -98,11 +98,30 @@ internal static class EscPos
         return output.ToArray();
     }
 
+    // Server rows are aligned with spaces. A row that fits is kept as is; on narrower paper the widest
+    // gaps shrink first so the amount stays on the right. Null: words have to be split.
+    private static string Fit(string row, int width)
+    {
+        var line = new StringBuilder(row.TrimEnd(' '));
+        while (line.Length > width) {
+            int start = -1, longest = 1;
+            for (int i = 0, run = 0; i < line.Length; i++) {
+                run = line[i] == ' ' ? run + 1 : 0;
+                if (run > longest) { longest = run; start = i - run + 1; }
+            }
+            if (start < 0) return null;
+            line.Remove(start, 1);
+        }
+        return line.ToString();
+    }
+
     public static List<string> Wrap(string text, int width)
     {
         var w = Math.Max(1, width);
         var lines = new List<string>();
         foreach (var paragraph in (text ?? "").Split('\n')) {
+            var whole = Fit(paragraph, w);
+            if (whole != null) { lines.Add(whole); continue; }
             var line = "";
             foreach (var word in paragraph.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) {
                 var rest = word;

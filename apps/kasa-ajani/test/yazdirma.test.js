@@ -196,6 +196,11 @@ describe('ESC/POS kodlayıcı', () => {
   it('satır kırma ve büyük yazıda genişlik', () => {
     assert.deepEqual(wrap('iki adet büyük boy çay', 10), ['iki adet', 'büyük boy', 'çay']);
     assert.deepEqual(wrap('abcdefghijkl', 5), ['abcde', 'fghij', 'kl']);
+    // Sunucu tutarı boşlukla sağa yaslar: sığan satır olduğu gibi basılır.
+    assert.deepEqual(wrap('  Latte      135,00\n               x', 19), ['  Latte      135,00', '               x']);
+    // Kâğıt belgeden darsa önce boşluk kısalır, tutar sağda kalır.
+    assert.deepEqual(wrap('GENEL TOPLAM        880,00', 22), ['GENEL TOPLAM    880,00']);
+    assert.deepEqual(wrap('Uzun ürün adı   1.880,00', 12), ['Uzun ürün', 'adı 1.880,00']);
     const t = renderText({ columns: 16, lines: [{ text: 'Mutfak', align: 'center' }, { kind: 'divider', char: '=' }, { kind: 'qr', value: 'x' }], cut: false });
     assert.equal(t, '     Mutfak\n================\n    [QR: x]\n');
   });

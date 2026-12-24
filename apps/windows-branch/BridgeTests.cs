@@ -119,6 +119,9 @@ static class BridgeTests
         Check(Hex(EscPos.Document(Json.Parse("{\"lines\":[{\"text\":\"a\"}],\"cut\":false}"), 32, 1, null)) ==
             "1b401b740d1b61001b45001d21001d4200610a1d42001d21001b45001b61001b6402", "escpos plain line");
         Check(string.Join("|", EscPos.Wrap("aaa bbbbbbbbbbbb  cc\n\ndd", 5)) == "aaa|bbbbb|bbbbb|bb cc||dd", "wrap");
+        Check(string.Join("|", EscPos.Wrap("  Latte      135,00\n               x", 19)) == "  Latte      135,00|               x", "wrap keeps columns");
+        Check(string.Join("|", EscPos.Wrap("GENEL TOPLAM        880,00", 22)) == "GENEL TOPLAM    880,00", "wrap narrows the gap");
+        Check(string.Join("|", EscPos.Wrap("Uzun ürün adı   1.880,00", 12)) == "Uzun ürün|adı 1.880,00", "wrap splits words last");
         Check(Hex(EscPos.Text("ğİ€\u0001x\ty")) == "a798d5782079", "cp857");
 
         Check(EscPos.Status(new byte[] { 0x12, 0x12 }, 2) == null && EscPos.Status(new byte[] { 0x16, 0x12 }, 2).Code == "COVER_OPEN" &&
