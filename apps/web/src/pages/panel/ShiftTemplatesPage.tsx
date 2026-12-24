@@ -269,7 +269,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
                   disabled={!!r.membershipId}
                   onChange={(e) => update(r.key, { headcount: Number(e.target.value) })}
                   slotProps={{ htmlInput: { min: 1, max: 20 } }}
-                  sx={{ width: { md: 110 } }}
+                  sx={{ width: { md: 150 } }}
                 />
                 <TextField size="small" label={translate('Görev')} placeholder={translate('Örn. Kasa')} value={r.label} onChange={(e) => update(r.key, { label: e.target.value })} slotProps={{ htmlInput: { maxLength: 40 } }} />
                 <TextField select size="small" label={translate('Kişi')} value={r.membershipId} onChange={(e) => update(r.key, { membershipId: e.target.value })} sx={{ minWidth: 170 }}>

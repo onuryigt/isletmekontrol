@@ -188,7 +188,7 @@ export function ApprovalsPage() {
                             />
                           </TableCell>
                         )}
-                        <TableCell>
+                        <TableCell sx={{ minWidth: 140 }}>
                           <Typography variant="body2" fontWeight={600}>
                             {i.personName}
                           </Typography>

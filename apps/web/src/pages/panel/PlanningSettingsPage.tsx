@@ -508,7 +508,7 @@ function StaffingDialog({ branchId, rule, onClose }: { branchId: string; rule?: 
               <TextField fullWidth type="time" label={translate('Başlangıç')} value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField fullWidth type="time" label={translate('Bitiş')} value={end} onChange={(e) => setEnd(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
             </Stack>
-            <Stack direction="row" spacing={2}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField fullWidth label={translate('En az kişi')} value={min} onChange={(e) => setMin(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric' } }} helperText={translate('Boş bırakılırsa alt sınır yok.')} />
               <TextField fullWidth label={translate('En çok kişi')} value={max} onChange={(e) => setMax(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric' } }} helperText={translate('Boş bırakılırsa üst sınır yok.')} />
             </Stack>

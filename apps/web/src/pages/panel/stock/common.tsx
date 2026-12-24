@@ -276,7 +276,7 @@ export function RangeFields({ range, onRange, today }: { range: { from: string; 
     <>
       <DayField label={translate('Başlangıç')} value={range.from} onChange={(from) => from && onRange({ ...range, from })} />
       <DayField label={translate('Bitiş')} value={range.to} onChange={(to) => to && onRange({ ...range, to })} />
-      <Stack direction="row" spacing={0.5} alignItems="center" role="group" aria-label={translate('Hazır tarih aralıkları')}>
+      <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" alignItems="center" role="group" aria-label={translate('Hazır tarih aralıkları')}>
         {RANGE_PRESETS.map((p) => {
           const r = presetRange(p.key, today);
           const active = r.from === range.from && r.to === range.to;

@@ -534,7 +534,7 @@ function PolicySection({ businessId }: { businessId: string }) {
             </Typography>
             <Stack spacing={1.5} sx={{ mt: 1 }}>
               {toggle('secondConfirmEnabled', t('Erken giriş, geç çıkış ve erken çıkışta ikinci onay iste'))}
-              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              <Stack direction={{ xs: 'column', lg: 'row' }} spacing={2}>
                 {numField('earlyCheckInMinutes', t('Erken giriş eşiği (dk)'), !form.secondConfirmEnabled)}
                 {numField('lateCheckOutMinutes', t('Geç çıkış eşiği (dk)'), !form.secondConfirmEnabled)}
                 {numField('earlyCheckOutMinutes', t('Erken çıkış eşiği (dk)'), !form.secondConfirmEnabled)}
