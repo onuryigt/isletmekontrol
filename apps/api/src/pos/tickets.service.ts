@@ -466,7 +466,7 @@ export class PosTicketsService {
   }
 
   /** POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer. */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     let id = tableTicketId;
     if (!id) {
@@ -475,7 +475,7 @@ export class PosTicketsService {
       await guardPosOpening(tx,ctx);
       const created = await tx.posTicket.create({ data: {
         accountId, branchId, businessId, terminalId, number: (max._max.number ?? 0) + 1,
-        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null,
+        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, customerLabel: opts.customerLabel ?? null, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null,
         ...autoServiceCharge(await opsPolicy(tx, businessId), orderType),
       } });
       id = created.id;
@@ -1977,7 +1977,7 @@ function selectionLog(children: ResolvedChild[]): unknown[] {
 /** Binde bire yuvarlanmış adet (alt satır = üst adet × birim miktar). */
 const roundQty = (q: number) => Math.round(q * 1000) / 1000;
 
-function shortName(name: string) {
+export function shortName(name: string) {
   const parts = name.trim().split(/\s+/);
   return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
 }

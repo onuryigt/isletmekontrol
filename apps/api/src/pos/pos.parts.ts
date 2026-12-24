@@ -195,6 +195,11 @@ import { QrMenuAdminController } from './qr/menu-admin.controller';
 // Kioska özel ayarlar (panel).
 import { KioskSettingsController } from './qr/kiosk-settings.controller';
 (POS_CONTROLLERS as unknown[]).push(KioskSettingsController);
+// Kioskta üye girişi (kart kodu).
+import { KioskMembersController } from './qr/kiosk-members.controller';
+import { KioskMembersService } from './qr/kiosk-members.service';
+(POS_CONTROLLERS as unknown[]).push(KioskMembersController);
+(POS_PROVIDERS as unknown[]).push(KioskMembersService);
 // menu2 (M46): kataloğu temizleme (deneme verisi): önizleme ve uygulama.
 import { PosCatalogResetController } from './catalog-reset.controller';
 import { PosCatalogResetService } from './catalog-reset.service';

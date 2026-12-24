@@ -24,6 +24,7 @@ export async function readKiosk(tx: Tx, s: BranchScope) {
   return {
     outOfService: kiosk.outOfService ?? false, idleSeconds: kiosk.idleSeconds ?? null,
     callNumber: kiosk.callNumber ?? 'OFF', callNumberKind: kiosk.callNumberKind ?? 'MARKER',
+    memberLogin: kiosk.memberLogin ?? 'OFF',
     suggestions: kiosk.suggestions ?? true, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
     categoryIds: (kiosk.categoryIds ?? []).filter((id) => categories.has(id)),
     home: (kiosk.home ?? []).filter((h) => (h.kind === 'CATEGORY' ? categories : items).has(h.id)),
@@ -102,8 +103,13 @@ export function kioskOrder(kiosk: KioskSettings, cats: readonly VisibilityCatego
   };
 }
 
+/** Kioskta açık olan üye girişi yolları; hiçbiri yoksa undefined. */
+export function memberLoginOf(kiosk: KioskSettings) {
+  return kiosk.memberLogin === 'CARD' ? { card: true } : undefined;
+}
+
 /** Kiosk ekranına giden ayar; hiçbiri doldurulmamışsa undefined (yanıt bugünküyle aynı kalır). */
-export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategory[], items: readonly MenuItem[], categoryOf: (itemId: string) => string | null) {
+export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategory[], items: readonly MenuItem[], categoryOf: (itemId: string) => string | null, memberLogin?: ReturnType<typeof memberLoginOf>) {
   const open = items.filter((i) => !i.soldOut && !i.availableAt);
   const openIds = new Set(open.map((i) => i.id));
   // Satışa açık ürünü olan kategoriler (üst kategoriler dahil).
@@ -121,6 +127,7 @@ export function kioskView(kiosk: KioskSettings, cats: readonly VisibilityCategor
     ...(kiosk.idleSeconds ? { idleSeconds: kiosk.idleSeconds } : {}),
     ...(kiosk.callNumber && kiosk.callNumber !== 'OFF' ? { callNumber: { required: kiosk.callNumber === 'REQUIRED', kind: kiosk.callNumberKind ?? 'MARKER', maxLength: CALL_NUMBER_MAX } } : {}),
     ...(home.length ? { home } : {}),
+    ...(memberLogin ? { memberLogin } : {}),
   };
   return Object.keys(view).length ? view : undefined;
 }

@@ -216,6 +216,8 @@ export class RequestDto extends GuestDto {
   @IsOptional() @IsString() @MaxLength(40) guestName?: string;
   /** Yalnız kiosk: müşterinin girdiği işaretçi ya da masa numarası. */
   @IsOptional() @IsString() @MaxLength(40) callNumber?: string;
+  /** Yalnız kiosk: sipariş bu oturumda tanınan üyeye yazılır. */
+  @IsOptional() @IsBoolean() member?: boolean;
 }
 export class FeedbackDto extends GuestDto {
   @IsOptional() @IsInt() @Min(1) @Max(5) stars?: number;

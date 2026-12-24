@@ -536,6 +536,7 @@ model Branch {
   posDeliveryZoneRows PosDeliveryZone[]
   posExternalOrderRows PosExternalOrder[]
   posQrRequestRows PosQrRequest[]
+  posKioskMembers PosKioskMember[]
   posQrVisitRows PosQrVisit[]
   posQrFeedbackRows PosQrFeedback[]
   posServiceCallRows PosServiceCall[]
@@ -7509,6 +7510,7 @@ model LoyaltyMember {
   emailConsent PosLoyaltyEmailConsent?
   adjustRequests LoyaltyAdjustRequest[]
   fraudReviews   LoyaltyFraudReview[]
+  kioskSessions  PosKioskMember[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -10636,6 +10638,36 @@ model PosQrRequest {
   @@index([ticketId, status])
   @@index([accountId, branchId])
   @@map("pos_qr_requests")
+}
+
+/// Kioskta üye girişi: kart kodu ya da SMS koduyla tanınan üye. Üyesi olmayan satır hatalı kart kodu ya da
+/// kayıtlı olmayan telefondur (deneme sınırı için). Sipariş verilince `usedAt` dolar, giriş bir kez kullanılır.
+model PosKioskMember {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  terminalId  String    @map("terminal_id") @db.Uuid
+  sessionHash String    @map("session_hash")
+  /// CARD ya da SMS.
+  method      String    @db.VarChar(8)
+  memberId    String?   @map("member_id") @db.Uuid
+  phoneHash   String?   @map("phone_hash")
+  codeHash    String?   @map("code_hash")
+  attempts    Int       @default(0)
+  /// Doğrulanana kadar kodun, sonra girişin son anı.
+  expiresAt   DateTime  @map("expires_at")
+  verifiedAt  DateTime? @map("verified_at")
+  usedAt      DateTime? @map("used_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  branch Branch         @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  member LoyaltyMember? @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, branchId, sessionHash])
+  @@index([terminalId, createdAt])
+  @@index([accountId, phoneHash, createdAt])
+  @@index([accountId, memberId])
+  @@map("pos_kiosk_members")
 }
 
 model PosQrVisit {
