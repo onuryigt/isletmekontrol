@@ -9213,6 +9213,18 @@ model PosCouponCode {
   @@map("pos_coupon_codes")
 }
 
+/// Yanlış kupon kodu sayacı: kasa (panelde kişi) başına tek satır.
+model PosCouponMiss {
+  accountId       String   @map("account_id") @db.Uuid
+  /// Terminal; panelde üyelik.
+  actorId         String   @map("actor_id") @db.Uuid
+  count           Int
+  windowStartedAt DateTime @map("window_started_at")
+
+  @@id([accountId, actorId])
+  @@map("pos_coupon_misses")
+}
+
 // ---- POS-6: mutfak, istasyon, KDS, yazıcı, yazdırma kuyruğu, cihaz köprüsü, fiş şablonu (docs/pos-6.md) ----
 
 /// Mutfak istasyonu (Sıcak, Soğuk, Bar, Tatlı, Expo …). Vardiya istasyonu (`Station`) ile karışmasın diye

@@ -80,6 +80,7 @@ import { randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
+import { couponAttempt } from './coupon-codes.service';
 import { paymentProof, type PaymentProof } from './payment-proof';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
@@ -758,9 +759,10 @@ export class PosTicketsService {
     }
     // Personel PIN'i ve sadakat kodu da ayrı işlemde denenir (ödeme reddedilse de sayılır).
     const proof = await paymentProof(this.db, ctx, id, dto);
+    const couponLocked = await couponAttempt(this.db, ctx, id, dto);
     const after = emptyAfter();
     try {
-      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof, relayedAt));
+      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof, relayedAt, couponLocked));
       if (!res.duplicate) {
         for (const o of res.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
@@ -1359,7 +1361,7 @@ export class PosTicketsService {
   async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
     const payment = dto.type === 'PAYMENT_VOID' || dto.type === 'PAYMENT_RETURN' || PAID_TICKET_COMMANDS.has(dto.type);
     if (payment && !canTakePayment((await this.settingsFor(tx, ctx)).role)) throw new ForbiddenException('Ödeme işlemi için kasa gerekir.');
-    if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', tmsg('Bu işlem için uzaktan onay istenemez.'));
+    if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.couponCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', tmsg('Bu işlem için uzaktan onay istenemez.'));
     try {
       await this.apply(tx, ctx, id, dto);
     } catch (err) {
@@ -1395,6 +1397,7 @@ export class PosTicketsService {
     after: AfterOps = emptyAfter(),
     proof: PaymentProof = {},
     relayedAt: Date | null = null,
+    couponLocked: Error | null = null,
   ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
@@ -1466,7 +1469,7 @@ export class PosTicketsService {
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
     if (POS4_COMMANDS.has(dto.type)) {
-      const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host };
+      const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, couponLocked };
       payload = await runOp(env);
     }
     // POS-5: ödeme komutları ayrı dosyada (payments.ts).

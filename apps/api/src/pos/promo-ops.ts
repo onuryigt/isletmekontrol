@@ -21,12 +21,11 @@ import type { Tx } from '../db/prisma.service';
 import { lineTotal } from './money';
 import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
-import { assertCouponAttempt, couponMissed, findCoupon, freeCoupon, reserveCoupon } from './coupon-codes.service';
+import { type findCoupon, freeCoupon, promotionOfCode, reserveCoupon } from './coupon-codes.service';
 import { lostCoupons, promoUsage, usageCounts } from './promo-rights';
 import { applyPromotions, conditionsOf, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
 import { tmsg } from '../i18n/msg';
-import { escapeLike } from '../db/tr-search';
 
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
 
@@ -150,16 +149,11 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
   if (dto.couponCode) {
     // Kodun başka kasada kullanılmadığı bağlantı olmadan bilinemez.
     if (dto.offline) throw new ConflictException({ statusCode: 409, code: 'POS_COUPON_OFFLINE', message: tmsg('Bağlantı yokken kupon kodu kabul edilmez.') });
-    assertCouponAttempt(ctx);
-    p = await tx.posPromotion.findFirst({ where: { businessId: ctx.businessId, applyMode: 'COUPON', couponCode: { equals: escapeLike(dto.couponCode.trim()), mode: 'insensitive' } }, orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }] });
-    if (!p) {
-      single = await findCoupon(tx, ctx.businessId, dto.couponCode);
-      p = single?.promotion ?? null;
-    }
-    if (!p) {
-      couponMissed(ctx);
-      throw couponError('NOT_FOUND', tmsg('Kupon kodu bulunamadı.'));
-    }
+    if (env.couponLocked) throw env.couponLocked;
+    const found = await promotionOfCode(tx, ctx.businessId, dto.couponCode);
+    if (!found) throw couponError('NOT_FOUND', tmsg('Kupon kodu bulunamadı.'));
+    p = found.promotion;
+    single = found.single;
   } else if (dto.promotionId) {
     p = await tx.posPromotion.findUnique({ where: { id: dto.promotionId, businessId: ctx.businessId } });
     if (!p || p.businessId !== ctx.businessId) throw bad('POS_PROMO_NOT_FOUND', tmsg('Promosyon bulunamadı.'));
