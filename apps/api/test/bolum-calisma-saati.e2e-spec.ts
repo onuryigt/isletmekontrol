@@ -125,4 +125,32 @@ describe('bölümler', () => {
     expect(csv.text).not.toContain('Mutfak');
     await api(mgr).get(`/reports/working-hours?from=${yesterday}&to=${yesterday}&branchId=${A.branchId}&format=xlsx`).expect(200);
   });
+
+  it('aynı anda eklenen ya da geri alınan aynı adın yalnız biri kalır', async () => {
+    const both = await Promise.all(['Paket', 'PAKET', 'paket'].map((name) => add(A, { name })));
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+    expect(both.filter((r) => r.status === 409).every((r) => r.body.code === 'NAME_TAKEN')).toBe(true);
+    const first = both.find((r) => r.status === 201)!.body.id;
+    await api(A).post(`/departments/${first}/archive`).expect(200);
+    const second = (await add(A, { name: 'Paket' }).expect(201)).body.id;
+    await api(A).post(`/departments/${second}/archive`).expect(200);
+    const back = await Promise.all([first, second].map((id) => api(A).post(`/departments/${id}/restore`)));
+    expect(back.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('saniyeli girişlerde raporun bölümleri kişinin ve raporun toplamını verir', async () => {
+    const day = addDays(yesterday, -3);
+    for (const [h, dep] of [[8, mutfak], [10, null], [12, servis]] as const) {
+      await db.query(
+        `INSERT INTO attendance_records (id, account_id, branch_id, membership_id, clock_in_at, clock_out_at, department_id, source, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, ($4::timestamptz AT TIME ZONE 'UTC'), ($4::timestamptz AT TIME ZONE 'UTC') + interval '1 hour 20 seconds', $5, 'SELF', now(), now())`,
+        [A.accountId, A.branchId, ali.membershipId, `${day}T${String(h).padStart(2, '0')}:00:00+03:00`, dep],
+      );
+    }
+    const report = (await api(mgr).get(`/reports/working-hours?from=${day}&to=${day}&branchId=${A.branchId}`).expect(200)).body;
+    const total = (list: any[]) => list.reduce((n, d) => n + d.activeMinutes, 0);
+    expect(report.totals.activeMinutes).toBe(181);
+    expect(report.rows.map((r: any) => total(r.departments))).toEqual(report.rows.map((r: any) => r.activeMinutes));
+    expect(total(report.departments)).toBe(181);
+  });
 });

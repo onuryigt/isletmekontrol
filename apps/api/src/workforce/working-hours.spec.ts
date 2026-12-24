@@ -60,4 +60,18 @@ describe('bölüme göre çalışma saati', () => {
     const total = sumDepartments([mine, hoursByDepartment([rec('s', d(8), d(9))], names)]);
     expect(total.map((x) => [x.departmentName, x.people, x.activeMinutes])).toEqual([['Mutfak', 1, 120], ['Servis', 2, 330], [null, 1, 60]]);
   });
+
+  it('saniyeli kayıtlarda bölümlerin toplamı kişinin toplamıyla dakikası dakikasına tutar', () => {
+    const t = (h: number, m: number, sec: number) => new Date(Date.UTC(2027, 0, 4, h, m, sec));
+    for (const sec of [20, 30, 40]) {
+      const list = [
+        rec('s', t(8, 0, 0), t(9, 0, sec), [{ start: t(8, 10, 0), end: t(8, 20, sec) }]),
+        rec('m', t(10, 0, 0), t(11, 0, sec), [{ start: t(10, 10, 0), end: t(10, 20, sec) }]),
+        rec(null, t(12, 0, 0), t(13, 0, sec)),
+      ];
+      const all = workingHoursOf([], list);
+      const sum = hoursByDepartment(list, names).reduce((a, x) => ({ p: a.p + x.presenceMinutes, b: a.b + x.breakMinutes, w: a.w + x.activeMinutes }), { p: 0, b: 0, w: 0 });
+      expect(sum).toEqual({ p: all.presenceMinutes, b: all.breakMinutes, w: all.activeMinutes });
+    }
+  });
 });
