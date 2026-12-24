@@ -263,6 +263,7 @@ model Account {
   posMenuItems            PosMenuItem[]
   posMenuItemPrices       PosMenuItemPrice[]
   posMenuItemBarcodes     PosMenuItemBarcode[]
+  posItemSuggestions      PosItemSuggestion[]
   posMenuPriceSchedules   PosMenuPriceSchedule[]
   posPaymentMethods       PosPaymentMethod[]
   posTickets              PosTicket[]
@@ -424,6 +425,7 @@ model Business {
   posMenuCategories     PosMenuCategory[]
   posMenuItems          PosMenuItem[]
   posMenuItemBarcodes   PosMenuItemBarcode[]
+  posItemSuggestions    PosItemSuggestion[]
   posMenuPriceSchedules PosMenuPriceSchedule[]
   posPaymentMethods     PosPaymentMethod[]
   posTickets            PosTicket[]
@@ -456,6 +458,8 @@ model Branch {
   businessId      String    @map("business_id") @db.Uuid
   name            String
   address         String?
+  city            String?
+  district        String?
   latitude        Float?
   longitude       Float?
   geofenceRadiusM Int?      @map("geofence_radius_m")
@@ -7781,12 +7785,37 @@ model PosMenuItem {
   optionGroups    PosMenuItemOptionGroup[]
   setSlots        PosSetMenuItemSlot[]
   slotEntries     PosSetMenuSlotItem[]
+  suggestions     PosItemSuggestion[]      @relation("PosItemSuggestionSource")
+  suggestedBy     PosItemSuggestion[]      @relation("PosItemSuggestionTarget")
 
   @@unique([accountId, id])
   @@unique([businessId, productKey])
   @@index([accountId])
   @@index([businessId, barcode])
   @@map("pos_menu_items")
+}
+
+/// QR menü ve kioskta ürünün yanında önerilen ürün (ürün başına en çok 5, sıralı).
+model PosItemSuggestion {
+  id              String   @id @default(uuid()) @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  businessId      String   @map("business_id") @db.Uuid
+  itemId          String   @map("item_id") @db.Uuid
+  suggestedItemId String   @map("suggested_item_id") @db.Uuid
+  sortOrder       Int      @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  account   Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business  Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  item      PosMenuItem @relation("PosItemSuggestionSource", fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+  suggested PosMenuItem @relation("PosItemSuggestionTarget", fields: [accountId, suggestedItemId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([itemId, suggestedItemId])
+  @@unique([itemId, sortOrder])
+  @@index([accountId])
+  @@index([businessId])
+  @@index([suggestedItemId])
+  @@map("pos_item_suggestions")
 }
 
 /// Şubeye özel fiyat ve satış durumu. `price` boşsa ürünün varsayılan fiyatı geçer.
@@ -12045,16 +12074,18 @@ model ReportFile {
   @@map("report_files")
 }
 
-/// E-postayla rapor aboneliği (rapor3): günlük ya da haftalık satış özeti.
+/// E-postayla rapor aboneliği (rapor3): günlük, haftalık ya da aylık özet ve süzgeçli rapor.
 model ReportSubscription {
   id           String           @id @default(uuid()) @db.Uuid
   accountId    String           @map("account_id") @db.Uuid
   name         String
   sections     String[]         @default([])
-  /// DAILY | WEEKLY
+  /// DAILY | WEEKLY | MONTHLY
   frequency    String
   /// Haftalıkta gönderim günü: 1 = Pazartesi … 7 = Pazar.
   weekday      Int?
+  /// Aylıkta gönderim günü (1-31); ay daha kısaysa ayın son günü.
+  monthDay     Int?             @map("month_day")
   sendHour     Int              @map("send_hour")
   timeZone     String           @default("Europe/Istanbul") @map("time_zone")
   businessId   String?          @map("business_id") @db.Uuid
@@ -12069,9 +12100,19 @@ model ReportSubscription {
   lastStatus   String?          @map("last_status")
   /// E-postaya özetin XLSX eki eklensin mi (s-rapor).
   attachXlsx   Boolean          @default(true) @map("attach_xlsx")
+  /// Süzgeçleriyle kaydedilen satış raporu; boşsa yalnız özet gider.
+  reportSlug   String?          @map("report_slug")
+  /// csv | xlsx
+  reportFormat String?          @map("report_format")
+  reportParams Json             @default("{}") @map("report_params")
+  /// Süren gönderimin zamanı, sunucunun aldığı an ve deneme sayısı; bitince boşalır.
+  runAt        DateTime?        @map("run_at")
+  runClaimedAt DateTime?        @map("run_claimed_at")
+  runAttempts  Int              @default(0) @map("run_attempts")
   createdAt    DateTime         @default(now()) @map("created_at")
   updatedAt    DateTime         @updatedAt @map("updated_at")
   deliveries   ReportDelivery[]
+  claims       ReportDeliveryClaim[]
 
   @@unique([accountId, id])
   @@index([active, nextRunAt])
@@ -12088,7 +12129,7 @@ model ReportDelivery {
   isTest            Boolean            @default(false) @map("is_test")
   recipient         String
   recipientMemberId String?            @map("recipient_member_id") @db.Uuid
-  /// SENT | FAILED | SKIPPED
+  /// SENT | FAILED | SKIPPED | UNKNOWN (gönderim yarıda kaldı, sonucu bilinmiyor)
   status            String
   error             String?
   subject           String
@@ -12096,10 +12137,53 @@ model ReportDelivery {
   periodTo          DateTime?          @map("period_to") @db.Date
   createdAt         DateTime           @default(now()) @map("created_at")
   subscription      ReportSubscription @relation(fields: [accountId, subscriptionId], references: [accountId, id], onDelete: Cascade)
+  files             ReportDeliveryFile[]
 
   @@unique([subscriptionId, runKey, recipient])
   @@index([accountId, subscriptionId, createdAt])
   @@map("report_deliveries")
+}
+
+/// E-postadan önce alınan gönderim hakkı: aynı dönem aynı kişiye iki kez gitmez.
+model ReportDeliveryClaim {
+  id                String             @id @default(uuid()) @db.Uuid
+  accountId         String             @map("account_id") @db.Uuid
+  subscriptionId    String             @map("subscription_id") @db.Uuid
+  runKey            String             @map("run_key")
+  recipient         String
+  recipientMemberId String?            @map("recipient_member_id") @db.Uuid
+  subject           String
+  periodFrom        DateTime           @map("period_from") @db.Date
+  periodTo          DateTime           @map("period_to") @db.Date
+  /// Sonuç teslim kaydına yazıldı.
+  settled           Boolean            @default(false)
+  claimedAt         DateTime           @default(now()) @map("claimed_at")
+  subscription      ReportSubscription @relation(fields: [accountId, subscriptionId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([subscriptionId, runKey, recipient])
+  @@index([accountId, settled, claimedAt])
+  @@map("report_delivery_claims")
+}
+
+/// Gönderilen e-postanın saklanan eki. İçerik diskte `blobId` adıyla durur.
+model ReportDeliveryFile {
+  id         String         @id @default(uuid()) @db.Uuid
+  accountId  String         @map("account_id") @db.Uuid
+  deliveryId String         @map("delivery_id") @db.Uuid
+  blobId     String         @map("blob_id") @db.Uuid
+  fileName   String         @map("file_name")
+  mime       String
+  sizeBytes  Int            @map("size_bytes")
+  /// İçeriğin gerektirdiği yetkiler (delivery-needs.ts); indirirken yeniden aranır.
+  needs      Json
+  createdAt  DateTime       @default(now()) @map("created_at")
+  expiresAt  DateTime       @map("expires_at")
+  delivery   ReportDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, blobId])
+  @@index([deliveryId])
+  @@index([expiresAt])
+  @@map("report_delivery_files")
 }
 
 // qr2: şubeye özel QR geri bildirim formları. Şube başına en çok bir etkin form (kısmi tekil dizin).

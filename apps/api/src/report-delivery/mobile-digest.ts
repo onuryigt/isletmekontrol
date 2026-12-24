@@ -30,8 +30,8 @@ export async function mobileFigures(tx: Tx, businessId: string, from: Date, to: 
 const empty = (f: DigestMobileFigures) => !f.activeMembers && !f.installs && !f.notificationsSent && !f.inAppOrders && !f.inAppOrderTotal && f.ratingAvg === null;
 
 /** Kapsamdaki işletmeler için bölüm satırları; sahibin hiçbir işletmede yetkisi yoksa null. */
-export async function mobileDigest(tx: Tx, owner: Access, scope: { businessId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestMobileRow[] | null> {
-  const businesses = await tx.business.findMany({ where: { archivedAt: null, ...(scope.businessId ? { id: scope.businessId } : {}) }, select: { id: true, name: true, currency: true, timezone: true }, orderBy: { name: 'asc' } });
+export async function mobileDigest(tx: Tx, owner: Access, scope: { businessIds: string[] }, period: { from: string; to: string }, currency: string | null): Promise<DigestMobileRow[] | null> {
+  const businesses = await tx.business.findMany({ where: { archivedAt: null, id: { in: scope.businessIds } }, select: { id: true, name: true, currency: true, timezone: true }, orderBy: { name: 'asc' } });
   const allowed = businesses.filter((b) => owner.isOwner || owner.coversBusiness('LOYALTY_MANAGE', b.id));
   if (!allowed.length) return null;
   const end = day(addDays(period.to, 1));

@@ -93,6 +93,21 @@ describe('Access', () => {
   });
 
   describe('canGrant (yetki yükseltme koruması)', () => {
+    it('şubede verme: izin o şubede kendisinde yoksa verilemez', () => {
+      const there = { id: 'yeni', businessId: 'b1' };
+      const a = make({
+        permissions: [{ permission: 'POS_SELL', scope: 'BUSINESS' }, { permission: 'FINANCE_VIEW', scope: 'BRANCH' }, { permission: 'SHIFT_VIEW', scope: 'BRANCH' }],
+        unitBranches: [{ branchId: 'eski', businessId: 'b1' }],
+      });
+      expect(a.canGrantAt([{ permission: 'POS_SELL', scope: 'BRANCH' }, { permission: 'SHIFT_VIEW', scope: 'OWN' }], there)).toBe(true);
+      expect(a.canGrant([{ permission: 'FINANCE_VIEW', scope: 'BRANCH' }])).toBe(true);
+      expect(a.canGrantAt([{ permission: 'FINANCE_VIEW', scope: 'BRANCH' }], there)).toBe(false);
+      expect(a.canGrantAt([{ permission: 'FINANCE_VIEW', scope: 'BRANCH' }], { id: 'eski', businessId: 'b1' })).toBe(true);
+      expect(a.canGrantAt([{ permission: 'POS_SELL', scope: 'BRANCH' }], { id: 'x', businessId: 'b2' })).toBe(false);
+      expect(a.canGrantAt([{ permission: 'POS_SELL', scope: 'ACCOUNT' }], there)).toBe(false);
+      expect(make({ isOwner: true }).canGrantAt([{ permission: 'ROLE_MANAGE', scope: 'ACCOUNT' }], there)).toBe(true);
+    });
+
     const manager = make({
       permissions: [
         { permission: 'MEMBER_VIEW', scope: 'BRANCH' },

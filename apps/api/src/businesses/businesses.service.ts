@@ -7,6 +7,7 @@ import type { PricingConfig } from '../billing/pricing';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { unfinishedDays } from '../pos/drawer/days';
+import { branchCards } from './branch-card';
 import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
 
 /**
@@ -64,17 +65,25 @@ export class BusinessesService {
     });
   }
 
-  async listBranches(access: Access, businessId?: string, archived = false) {
+  /** `summary`: son satış ve sonraki ödeme de gelir. Şube seçicileri istemez; onların isteği hafif kalır. */
+  async listBranches(access: Access, businessId?: string, archived = false, summary = false) {
     const where = access.branchWhere('BRANCH_VIEW');
     if (!where) return [];
-    return this.db.run(access, (tx) =>
-      tx.branch.findMany({
+    return this.db.run(access, async (tx) => {
+      const branches = await tx.branch.findMany({
         where: {
           AND: [where, archived ? { archivedAt: { not: null } } : { archivedAt: null }, businessId ? { businessId } : {}],
         },
         orderBy: { createdAt: 'asc' },
-      }),
-    );
+      });
+      return summary ? branchCards(tx, access, branches) : branches;
+    });
+  }
+
+  /** Şube ayrıntısı: şube, son satış ve hesap sahibine sonraki ödeme. */
+  async branchCard(access: Access, id: string) {
+    const branch = await this.getBranch(access, id);
+    return this.db.run(access, async (tx) => (await branchCards(tx, access, [branch]))[0]);
   }
 
   async getBranch(access: Access, id: string) {

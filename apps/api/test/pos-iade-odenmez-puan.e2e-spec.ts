@@ -68,7 +68,7 @@ describe('iadede Ödenmez, personel puanı ve sadakat payı', () => {
     const rows = await returned(t, doc.seq);
     expect(sale.total).toBe(money);
     expect(rows.reduce((a, r) => a + r.total, 0) + sale.service_charge).toBe(money);
-    expect((await k.db.query(`SELECT method FROM sale_payments WHERE sale_id = $1`, [sale.id])).rows.map((r) => r.method)).toEqual(doc.payments.filter((p: any) => p.kind !== 'LOYALTY').map((p: any) => p.kind));
+    expect((await k.db.query(`SELECT method FROM sale_payments WHERE sale_id = $1`, [sale.id])).rows.map((r) => r.method).sort()).toEqual(doc.payments.filter((p: any) => p.kind !== 'LOYALTY').map((p: any) => p.kind).sort());
     expect([...new Set(rows.map((r) => r.name))].sort()).toEqual([...new Set(doc.lines.map((l: any) => l.name))].sort());
     for (const x of [...Object.values(await byItem(next)), ...Object.values(await byMethod(next)), ...Object.values(await net(next))]) expect(x).toBeGreaterThanOrEqual(0);
     return next;
