@@ -263,6 +263,7 @@ model Account {
   posMenuItems            PosMenuItem[]
   posMenuItemPrices       PosMenuItemPrice[]
   posMenuItemBarcodes     PosMenuItemBarcode[]
+  posItemSuggestions      PosItemSuggestion[]
   posMenuPriceSchedules   PosMenuPriceSchedule[]
   posPaymentMethods       PosPaymentMethod[]
   posTickets              PosTicket[]
@@ -424,6 +425,7 @@ model Business {
   posMenuCategories     PosMenuCategory[]
   posMenuItems          PosMenuItem[]
   posMenuItemBarcodes   PosMenuItemBarcode[]
+  posItemSuggestions    PosItemSuggestion[]
   posMenuPriceSchedules PosMenuPriceSchedule[]
   posPaymentMethods     PosPaymentMethod[]
   posTickets            PosTicket[]
@@ -7781,12 +7783,37 @@ model PosMenuItem {
   optionGroups    PosMenuItemOptionGroup[]
   setSlots        PosSetMenuItemSlot[]
   slotEntries     PosSetMenuSlotItem[]
+  suggestions     PosItemSuggestion[]      @relation("PosItemSuggestionSource")
+  suggestedBy     PosItemSuggestion[]      @relation("PosItemSuggestionTarget")
 
   @@unique([accountId, id])
   @@unique([businessId, productKey])
   @@index([accountId])
   @@index([businessId, barcode])
   @@map("pos_menu_items")
+}
+
+/// QR menü ve kioskta ürünün yanında önerilen ürün (ürün başına en çok 5, sıralı).
+model PosItemSuggestion {
+  id              String   @id @default(uuid()) @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  businessId      String   @map("business_id") @db.Uuid
+  itemId          String   @map("item_id") @db.Uuid
+  suggestedItemId String   @map("suggested_item_id") @db.Uuid
+  sortOrder       Int      @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  account   Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business  Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  item      PosMenuItem @relation("PosItemSuggestionSource", fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+  suggested PosMenuItem @relation("PosItemSuggestionTarget", fields: [accountId, suggestedItemId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([itemId, suggestedItemId])
+  @@unique([itemId, sortOrder])
+  @@index([accountId])
+  @@index([businessId])
+  @@index([suggestedItemId])
+  @@map("pos_item_suggestions")
 }
 
 /// Şubeye özel fiyat ve satış durumu. `price` boşsa ürünün varsayılan fiyatı geçer.
