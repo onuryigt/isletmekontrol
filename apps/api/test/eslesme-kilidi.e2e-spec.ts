@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
 import { PrismaService } from '../src/db/prisma.service';
+import { lockMappings } from '../src/pos-hub/resolve';
 import { ensurePosSource, seedMappings } from '../src/pos/sales-bridge';
 import type { NormalizedSale } from '../src/sales/normalized';
 import { upsert } from '../src/sales/sales-writer';
@@ -84,5 +85,42 @@ describe('eşleme satırlarının kilit sırası', () => {
       () => as(app, A.token, A.accountId).patch(`/pos-hub/sources/${sourceId}/mappings/${m.id}`).send({ ignored: true }),
       again as never);
     expect(res.map((r) => [r.status, r.body.message])).toEqual([[200, undefined], [200, undefined]]);
+  });
+
+  it('aynı yeni fişi aynı anda gönderen iki istek kilitlenmez; fiş bir kez yazılır', async () => {
+    const old = randomUUID();
+    const fresh = randomUUID();
+    await prisma.run(ctx(), (tx) => upsert(tx, target(), [sale(old, 'poğaça')]));
+    // Birinci istek yalnız yeni fişi, ikincisi ondan önce yazılmış fişi de taşır.
+    const work = (wait: number, ...ids: string[]) => prisma.run(ctx(), async (tx) => {
+      const slow = new Proxy(tx, { get: (t, k) => (k !== 'sale' ? Reflect.get(t, k) : new Proxy(t.sale, { get: (m, f) => (f !== 'createMany' ? Reflect.get(m, f) : async (args: never) => {
+        const made = await m.createMany(args);
+        await sleep(wait);
+        return made;
+      }) })) });
+      return upsert(slow, target(), ids.map((id) => sale(id, 'poğaça')));
+    });
+    const first = work(800, fresh);
+    await sleep(200);
+    const done = await Promise.allSettled([first, work(0, old, fresh)]);
+    expect(done.map((d) => (d.status === 'rejected' ? (d.reason as Error).message : d.value))).toMatchObject([{ created: 1, updated: 0 }, { created: 0, updated: 2 }]);
+    expect((await db.query('SELECT count(*)::int AS n FROM sales WHERE source_id = $1 AND external_id = $2', [sourceId, fresh])).rows[0].n).toBe(1);
+  });
+
+  it('sütun eşlemesiyle dosya aktaran kişi ile aynı kaynağa fiş yazan işlem birbirini kilitlemez', async () => {
+    const api = as(app, A.token, A.accountId);
+    const file = (await api.post('/sales-sources').send({ businessId: A.businessId, name: 'Dosya', kind: 'FILE', branchId: A.branchId }).expect(201)).body.id as string;
+    // Fiş yazan işlem eşleme kilidini tutarken aktarma başlar; ikisi de kaynağın satırını günceller.
+    const writing = prisma.run(ctx(), async (tx) => {
+      await lockMappings(tx, file);
+      await sleep(1200);
+      return upsert(tx, { ...target(), sourceId: file }, [sale(randomUUID(), 'ayran')]);
+    }).then(() => 'yazıldı', (e: Error) => e.message);
+    await sleep(200);
+    const imported = await api.post(`/sales-sources/${file}/imports`).send({
+      fileName: 'satis.csv', rows: [['Fiş No', 'Tarih', 'Tutar'], ['F1', '01.12.2026 10:00', '10,00']],
+      mapping: { rowMode: 'RECEIPT', dateOrder: 'DMY', decimalSeparator: ',', columns: { externalId: 'Fiş No', date: 'Tarih', total: 'Tutar' } },
+    });
+    expect([await writing, imported.status, imported.body.createdCount]).toEqual(['yazıldı', 201, 1]);
   });
 });

@@ -176,6 +176,7 @@ function saleData(t: WriteTarget, s: NormalizedSale) {
 
 /** Yalnızca yeni fişleri ekler. Var olanlar `duplicates` olarak döner. */
 export async function insertNew(tx: Tx, t: WriteTarget, sales: NormalizedSale[], opts: { skipResolve?: boolean } = {}) {
+  await lockMappings(tx, t.sourceId);
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   const fresh = sales.filter((s) => !existing.has(s.externalId));
   const pairs = fresh.map((sale) => ({ id: randomUUID(), sale }));
@@ -230,6 +231,8 @@ export async function insertPriceChanges(tx: Tx, t: { accountId: string; busines
 
 /** Yeni fişleri ekler, var olanları gönderilenle değiştirir. */
 export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): Promise<{ created: number; updated: number; watch: SaleWatch }> {
+  // Var olan fişler kilitten sonra okunur: aynı fişi aynı anda gönderen ikinci istek onu günceller, birbirini kilitlemez.
+  await lockMappings(tx, t.sourceId);
   const existing = await existingIds(tx, t.sourceId, sales.map((s) => s.externalId));
   // Aynı istekte aynı fiş iki kez geldiyse sonuncusu geçerlidir.
   const last = new Map<string, NormalizedSale>();
@@ -241,7 +244,6 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
     if (id) changed.push({ id, sale: s });
     else fresh.push(s);
   }
-  if (changed.length) await lockMappings(tx, t.sourceId);
   // insertNew kimlikleri `fresh` ile aynı sırada döner.
   const createdIds = fresh.length ? (await insertNew(tx, t, fresh, { skipResolve: true })).ids : [];
   const watch: SaleWatch = { createdIds: createdIds.filter((_, i) => worthWatching(fresh[i])), cancelledIds: [] };
