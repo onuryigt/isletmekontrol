@@ -164,7 +164,8 @@ export async function seedDemoStock(ctx: DemoStockContext) {
       type: p.type ?? 'RAW',
       unitId: unitId(p.unit),
       criticalLevel: p.critical,
-      maxLevel: p.qty * 4,
+      // Ambalaj ayda bir gelir: dört teslimatlık seviye aylarca yeter ve binlerce bardak önerilirdi.
+      maxLevel: p.cat === 5 ? p.qty * 1.5 : p.qty * 4,
       listPrice: p.price,
       barcodes: p.barcode ? [p.barcode] : [],
     });

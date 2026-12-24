@@ -98,16 +98,32 @@ export interface Suggestion {
   target: number;
   daysUntilDelivery: number;
   coverDays: number;
+  /** Hedef miktar bugünkü tüketimle kaç gün yeter; tüketim yoksa null. */
+  daysCovered: number | null;
   why: string[];
   deviations: string[];
 }
 
-const fmt = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+export const fmt = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
 const roundUp = (n: number, whole: boolean) => (whole ? Math.ceil(n - 1e-9) : Math.ceil(n * 100 - 1e-6) / 100);
 const dayText = (day: string) => {
   const [y, m, d] = day.split('-').map(Number);
   return `${d}.${String(m).padStart(2, '0')}.${y} ${WEEKDAY_LABELS[isoWeekday(day)]}`;
 };
+
+/** Azami seviye bundan uzun yetiyorsa öneri uyarı taşır (seviye yanlış yazılmış ya da ürün az tüketiliyor olabilir). */
+export const LONG_COVER_DAYS = 60;
+
+/** Kısa geçmişte ortalamanın bölündüğü en az gün: ilk günün satışı günlük tüketim sayılmasın. */
+const MIN_HISTORY_DAYS = 7;
+
+/**
+ * Ortalamanın bölüneceği gün sayısı: ürün pencerenin içinde izlenmeye
+ * başlandıysa ondan önceki boş günler sayılmaz (28 güne bölünen bir haftalık
+ * tüketim dörtte birine iner).
+ */
+export const trackedDays = (today: string, historyDays: number, trackedSince: string | null) =>
+  trackedSince ? Math.min(historyDays, Math.max(MIN_HISTORY_DAYS, dayDiff(trackedSince, today) + 1)) : historyDays;
 
 /**
  * Sipariş önerisi. Teslim gününe kadar tüketimle düşecek stok ("teslimde
@@ -152,7 +168,7 @@ export function suggest(i: SuggestionInput): Suggestion | null {
   }
   if (i.stock < 0) deviations.push('Stok eksiye düşmüş; önce sayım ya da giriş eksikliğini kontrol edin.');
   if (!i.supplierName) deviations.push('Bu ürün için tedarikçi bulunamadı; siparişte seçmeniz gerekir.');
-  return { quantity, urgency: i.stock - requested <= critical ? 'CRITICAL' : 'SOON', projected, target, daysUntilDelivery: daysUntil, coverDays: cover, why, deviations };
+  return { quantity, urgency: i.stock - requested <= critical ? 'CRITICAL' : 'SOON', projected, target, daysUntilDelivery: daysUntil, coverDays: cover, daysCovered: i.daily > 0 ? Math.floor(target / i.daily + 1e-6) : null, why, deviations };
 }
 
 // ---------------------------------------------------------------------------

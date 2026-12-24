@@ -10,17 +10,18 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, dec, ZERO } from '../stock/stock';
+import { effectiveLevels, levelKey, loadBranchLevels } from '../stock/stock-branch-levels';
 import { CONSUMPTION_TYPES, dailyUseOf } from '../stock/stock-consumption';
 import { lineRemaining } from '../stock/stock-request-shipments';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
-import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
+import { addDays, fmt, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, trackedDays } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
 import { PURCHASE_READERS, PurchasingService, linePrice, unpricedLines } from './purchasing.service';
 import { loadPriceBook, priceIn, rankOffers } from './supplier-prices';
 import { t, type Lang } from '../i18n/dictionary';
-import { accountLanguage } from '../i18n/language';
+import { accountLanguage, requestLanguage } from '../i18n/language';
 
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const pct = (v: number | null) => (v === null ? '' : Math.round(v * 1000) / 10);
@@ -49,6 +50,7 @@ export class PurchasingInsightsService {
     requireAny(access, ['STOCK_VIEW', 'STOCK_MANAGE']);
     const { warehouse, branch } = await coveredWarehouse(tx, access, q.warehouseId, ['STOCK_VIEW', 'STOCK_MANAGE']);
     const settings = await this.purchasing.settingsOf(tx, warehouse.businessId);
+    const lang = await requestLanguage();
     const today = todayIn(branch.tz);
     const historyDays = settings.historyDays;
     const coverDays = q.coverDays ?? settings.coverDays;
@@ -62,7 +64,13 @@ export class PurchasingInsightsService {
     const ids = products.map((p) => p.id);
     const levels = ids.length ? await tx.stockLevel.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, productId: { in: ids } }, _sum: { quantity: true } }) : [];
     const levelOf = new Map(levels.map((l) => [l.productId, Number(l._sum.quantity ?? ZERO)]));
-    const since = dbDay(addDays(today, -historyDays + 1));
+    const levelOverrides = await loadBranchLevels(tx, { branchIds: [branch.id] });
+    // Satıştan düşüm pencerenin içinde başladıysa öncesinde tüketim görünmez: ortalama o günden hesaplanır.
+    const windowStart = addDays(today, 1 - historyDays);
+    const deduction = await tx.stockSettings.findUnique({ where: { businessId: warehouse.businessId }, select: { saleDeduction: true, deductSince: true } });
+    const deductSince = deduction?.saleDeduction && deduction.deductSince ? iso(deduction.deductSince) : windowStart;
+    const from = [windowStart, [deductSince, addDays(today, -6)].sort()[0]].sort()[1];
+    const since = dbDay(from);
     const recentSince = dbDay(addDays(today, -6));
     const used = ids.length
       ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: [...CONSUMPTION_TYPES] }, businessDate: { gte: since } }, _sum: { quantity: true } })
@@ -70,6 +78,11 @@ export class PurchasingInsightsService {
     const recent = ids.length
       ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: [...CONSUMPTION_TYPES] }, businessDate: { gte: recentSince } }, _sum: { quantity: true } })
       : [];
+    const inBranch = { warehouseId: { in: whIds }, productId: { in: used.map((u) => u.productId) } };
+    const first = used.length ? await tx.stockMovement.groupBy({ by: ['productId'], where: { ...inBranch, businessDate: { gte: since } }, _min: { businessDate: true } }) : [];
+    const earlier = used.length ? await tx.stockMovement.groupBy({ by: ['productId'], where: { ...inBranch, businessDate: { lt: since } } }) : [];
+    const trackedBefore = new Set(earlier.map((e) => e.productId));
+    const trackedSince = new Map(first.map((f) => [f.productId, trackedBefore.has(f.productId) ? from : iso(f._min.businessDate!)]));
     const usedOf = new Map(used.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
     const recentOf = new Map(recent.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
     // Açık siparişlerde gelmeyi bekleyen ve taslaktaki miktar (stok biriminde).
@@ -132,15 +145,18 @@ export class PurchasingInsightsService {
       if (q.supplierId && supplier?.id !== q.supplierId) continue;
       const sch = supplier ? schedules.find((s) => s.supplierId === supplier.id) : undefined;
       const delivery = nextDeliveries(today, sch ? { weekdays: sch.weekdays, leadDays: sch.leadDays } : null, coverDays);
-      const daily = (usedOf.get(p.id) ?? 0) / historyDays;
+      const days = trackedDays(today, historyDays, trackedSince.get(p.id) ?? null);
+      const daily = (usedOf.get(p.id) ?? 0) / days;
+      const level = effectiveLevels(p, levelOverrides.get(levelKey(branch.id, p.id)));
+      const [critical, max] = [level.critical && Number(level.critical), level.max && Number(level.max)];
       const s = suggest({
         stock: levelOf.get(p.id) ?? 0,
         incoming: incomingOf.get(p.id) ?? 0,
-        critical: p.criticalLevel === null ? null : Number(p.criticalLevel),
-        max: p.maxLevel === null ? null : Number(p.maxLevel),
+        critical,
+        max,
         daily,
         recentDaily: (recentOf.get(p.id) ?? 0) / 7,
-        historyDays,
+        historyDays: days,
         today,
         delivery,
         supplierName: supplier?.name ?? null,
@@ -153,6 +169,7 @@ export class PurchasingInsightsService {
       const draft = draftOf.get(p.id);
       const deviations = [...s.deviations];
       if (draft) deviations.push(`Taslak siparişte zaten ${draft.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit.abbreviation} var (${[...new Set(draft.orders)].join(', ')}); onaylanmadığı için hesaba katılmadı.`);
+      if (max && s.daysCovered !== null && s.daysCovered > LONG_COVER_DAYS) deviations.push(t(lang, 'Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.', { miktar: fmt(max), birim: unit.abbreviation, gun: s.daysCovered }));
       const agreed = supplier ? book.on(supplier.id, p.id, today) : null;
       const agreedPrice = agreed && priceIn(agreed, units, p.unitId);
       // Siparişe yazılacak fiyatla aynı: anlaşma varsa o, yoksa son alış.
@@ -165,9 +182,9 @@ export class PurchasingInsightsService {
         incoming: incomingOf.get(p.id) ?? 0,
         requested: Math.round((requestedOf.get(p.id)?.quantity ?? 0) * 10000) / 10000,
         requestNos: [...(requestedOf.get(p.id)?.nos ?? [])].filter(Boolean).sort(),
-        critical: p.criticalLevel === null ? null : Number(p.criticalLevel),
-        max: p.maxLevel === null ? null : Number(p.maxLevel),
-        dailyUse: dailyUseOf(usedOf.get(p.id) ?? 0, historyDays),
+        critical,
+        max,
+        dailyUse: dailyUseOf(usedOf.get(p.id) ?? 0, days),
         deliveryDate: delivery.first,
         ...s,
         deviations,
