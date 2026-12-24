@@ -31,6 +31,8 @@ export class CreateCustomerTypeDto extends CustomerTypeDto {
 
 /** Tür değişikliği ile türü kullanan kampanya kaydı sıraya girer; arşivlenen tür kampanyada kalmaz. */
 export const lockTypes = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-customer-types:${businessId}`}, 0))`;
+/** Müşteri kaydı türü okurken tür kaldırılmaz, adı değişmez; kayıtlar birbirini beklemez. */
+export const holdTypes = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`pos-customer-types:${businessId}`}, 0))`;
 
 /** `branchId` verilirse sayılar yalnız o şubenin müşterileridir. */
 export async function listTypes(tx: Tx, s: { businessId: string; branchId?: string }) {

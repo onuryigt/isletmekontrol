@@ -69,6 +69,8 @@ Ekran iki seçenek sunmalı ve isteği satırda `onNameConflict` ile yeniden gö
 | `tax` | `taxId` zorunlu. Vergi numarasında `title`, T.C. kimlik numarasında `firstName` ve `lastName` zorunlu. İsteğe bağlı: `taxOffice`, `city`, `district`, `address`, `email`. Bütün olarak yazılır. |
 | `partyId`, `memberId` | İşletmenin carisi ve üyesi. Kasada yalnız yönetici (`POS_MANAGE`) değiştirir. |
 
+Aynı üyeye birden çok kart bağlıysa üyenin telefonu ya da kart koduyla açılmış kasa adisyonları, telefonu üyeninkiyle aynı olan kartta görünür; öyle bir kart yoksa hiçbirinde görünmez. Paket siparişi her zaman siparişi veren karttadır.
+
 Telefon değişince paket siparişleri kartta kalır; eski telefonla açılmış kasa adisyonları görünmez.
 
 | Hata | Anlamı |
@@ -87,7 +89,7 @@ Telefon değişince paket siparişleri kartta kalır; eski telefonla açılmış
 - adisyonun müşterisini bağlı üye yapar; puan ve müşteriye özel kampanya ona sayılır.
 - yanıta `"customer": { "id", "typeId", "kind", "party", "member", "hasTax" }` ekler (kartta bağ ya da fatura bilgisi yoksa ve yinelenen istekte yoktur).
 
-Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, karttaki `billing` ile aynı biçimdedir. Alan adları `POST …/fiscal/document/:id` gövdesiyle aynıdır; `source`, `kind` ve `taxOffice` gönderilmez, vergi dairesi `officeId` ile seçilir. Müşteri yoksa, bilgi yoksa ya da tahsilat yetkisi yoksa `null`. Karttaki cari faturayı kilitlemez; borcu bir cariye yazılmış adisyonun faturası yine o cariye kesilir.
+Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, karttaki `billing` ile aynı biçimdedir. Alan adları `POST …/fiscal/document/:id` gövdesiyle aynıdır; `source`, `kind` ve `taxOffice` gönderilmez, vergi dairesi `officeId` ile seçilir. Müşteri yoksa, bilgi yoksa ya da tahsilat yetkisi yoksa `null`. Karttaki cari faturayı kilitlemez. Borcu bir cariye yazılmış adisyonun faturası yalnız o cariye kesilir; `buyer` de o caridir (`source: "PARTY"`), carinin vergi numarası yoksa `null` gelir.
 
 ## 4. Müşteri türleri
 
@@ -103,7 +105,7 @@ Fatura penceresi: `GET /pos/terminal/fiscal/:ticketId` yanıtındaki `buyer`, ka
 { "types": [{ "id": "…", "name": "Vip", "sortOrder": 0, "customers": 2 }], "freeTexts": [{ "name": "Site sakini", "customers": 1 }] }
 ```
 
-`freeTexts` türe bağlanmamış eski metinlerdir. Aynı adla tür eklenince o müşteriler kendiliğinden bağlanır (`customers` kaç kişi olduğunu söyler). Seçim listesinde `types` gösterilmeli, eski metni olan müşteride o metin seçili kalmalıdır.
+`freeTexts` türe bağlanmamış eski metinlerdir. Aynı adla tür eklenince o müşteriler kendiliğinden bağlanır (`customers` kaç kişi olduğunu söyler). Önceki kasadan alınan kayıtlarda da tip tanımlı bir türün adıysa o tür seçilir. Seçim listesinde `types` gösterilmeli, eski metni olan müşteride o metin seçili kalmalıdır.
 
 Hatalar: `409 CUSTOMER_TYPE_NAME` (aynı ad), `409 CUSTOMER_TYPE_IN_USE` + `promotionName` (kampanyada kullanılıyor), en çok 100 tür (`400`).
 
@@ -112,6 +114,7 @@ Hatalar: `409 CUSTOMER_TYPE_NAME` (aynı ad), `409 CUSTOMER_TYPE_IN_USE` + `prom
 `POST/PUT /pos/ops/promotions` gövdesine `customerTypeIds` (en çok 100) eklendi; kampanya listesinde de döner. Boş dizi: tür koşulu yok. `PUT` isteğinde gönderilmezse kayıtlı koşul kalır. Başka işletmenin ya da kaldırılmış tür `400 POS_PROMO_INVALID`.
 
 - Yalnız o türdeki müşterinin adisyonunda uygulanır. Müşteri yoksa, kartı yoksa ya da türü başkaysa uygulanmaz; nedeni adisyonun kampanya notlarında yazar ("Bu müşteri türünde geçerli değil.").
+- Müşteri uygulamasının kampanya listesinde türe bağlı kampanya gösterilmez.
 - Tür şubenin müşteri kartından okunur. Kasadaki adisyonda müşteri telefon ya da kart koduyla eklenir (`SET_CUSTOMER`).
 - Kasa kesintide türü doğrulayamaz: kampanya uygulanmaz ve sunucu da o siparişte uygulamaz.
 - Ödeme alındıktan sonra tür değişse de indirim değişmez; müşteri değiştirmek `409 POS_PROMO_CUSTOMER_FIXED` döner.

@@ -9,7 +9,7 @@ import { connectionId } from './drivers';
 import { importCustomers } from './legacy';
 import { LegacyCustomersController, LegacyPreviewDto } from './legacy.controller';
 
-const scope = { accountId: 'a', branchId: 'b' };
+const scope = { accountId: 'a', branchId: 'b', businessId: 'unit' };
 const row = { name: 'Örnek', phone: '05000000000', address: 'Deneme Sokak 1', label: 'Ev', contact: '5000000001' };
 const batch: LegacyPreviewDto = { source: 'GOPOS', rows: [row] };
 function fixture() {
@@ -18,6 +18,7 @@ function fixture() {
     $queryRaw: jest.fn().mockResolvedValue([]),
     posDeliverySettings: { findFirst: jest.fn().mockResolvedValue(null) },
     posCustomer: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
+    posCustomerType: { findMany: jest.fn().mockResolvedValue([]) },
     posAddress: { createMany: jest.fn() },
     auditLog: { create: jest.fn() },
     branch: { findFirst: jest.fn().mockResolvedValue({ ...scope, businessId: 'unit', business: {} }) },
@@ -61,7 +62,8 @@ describe('GoPOS müşteri dosyası', () => {
     expect(db.$executeRaw).not.toHaveBeenCalled();
     const result = await importCustomers(tx, scope, 'u', dto, plan.token!);
     expect(result.committed).toBe(true);
-    expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+    // Müşteri kaydı ve müşteri türü kilitleri; yalnız kayıtta alınır.
+    expect(db.$executeRaw).toHaveBeenCalledTimes(2);
     const people = db.posCustomer.createMany.mock.calls[0][0].data;
     const addresses = db.posAddress.createMany.mock.calls[0][0].data;
     expect(people).toHaveLength(1);

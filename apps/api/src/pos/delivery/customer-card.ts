@@ -16,6 +16,7 @@ import { normalizeMobile, phoneRefHash } from '../../sales/customer-ref';
 import { validateTaxId } from '../tax-id';
 import type { CardFields, CustomerTaxDto, UpdateCustomerDto } from './delivery.dto';
 import { connectionId, type Scope } from './drivers';
+import { holdTypes } from './customer-types';
 import { settings } from './settings';
 
 export type CardScope = Scope & { businessId: string };
@@ -77,7 +78,9 @@ export async function orderLinks(tx: Tx, s: CardScope, c: PosCustomer) {
 /** Faturaya hazır alıcı: karttaki fatura bilgisi, yoksa bağlı carinin vergi bilgisi. */
 function billing(s: Scope, c: PosCustomer, party: Links['party']) {
   const tax = readTax(s, c);
-  if (tax) return { source: 'CUSTOMER' as const, ...tax };
+  return tax ? { source: 'CUSTOMER' as const, ...tax } : partyBilling(party);
+}
+function partyBilling(party: Links['party']) {
   const parsed = party?.taxId ? validateTaxId(party.taxId) : null;
   if (!party || !parsed?.ok) return null;
   const [lastName, ...rest] = party.name.trim().split(/\s+/).reverse();
@@ -108,15 +111,26 @@ export async function findCustomer(tx: Tx, s: CardScope, ref: string | null | un
     if (own) return own;
   }
   const member = await tx.loyaltyMember.findFirst({ where: { ...memberWhere(s), ...(ref.startsWith('p:') ? { phoneHash: value } : { code: value }) }, select: MEMBER });
-  if (!member) return null;
-  const found = await tx.posCustomer.findMany({ where: { ...at, OR: [{ memberId: member.id }, ...(member.phoneHash ? [{ phoneHash: member.phoneHash }] : [])] }, take: 2 });
-  // Aynı üyeye bağlı iki karttan hangisinin geldiği bilinemez.
-  return found.length === 1 ? found[0] : null;
+  return member && memberCard(tx, s, member);
 }
 
+/** Üyenin kartı: telefonu üyeninkiyle aynı olan; yoksa üyeye bağlı tek kart. İki karttan hangisinin geldiği bilinemez. */
+async function memberCard(tx: Tx, s: CardScope, member: NonNullable<Links['member']>): Promise<PosCustomer | null> {
+  const at = { accountId: s.accountId, branchId: s.branchId };
+  const own = member.phoneHash ? await tx.posCustomer.findFirst({ where: { ...at, phoneHash: member.phoneHash } }) : null;
+  if (own) return own;
+  const linked = await tx.posCustomer.findMany({ where: { ...at, memberId: member.id }, take: 2 });
+  return linked.length === 1 ? linked[0] : null;
+}
+
+/** Adisyonun önerilen alıcısı. Borcu cariye yazıldıysa fatura yalnız o cariye kesilebilir. */
 export async function ticketBuyer(tx: Tx, s: CardScope, ticketId: string) {
+  const owed = await tx.posTicketPayment.findFirst({ where: { ticketId, status: 'SUCCESS', partyId: { not: null } }, orderBy: { createdAt: 'asc' }, select: { partyId: true } });
+  const party = owed?.partyId ? partyBilling(await tx.ledgerParty.findFirst({ where: { ...partyWhere(s), id: owed.partyId }, select: PARTY })) : null;
+  if (owed && !party) return null;
   const c = await ticketCustomer(tx, s, ticketId);
-  return c && billing(s, c, (await linksOf(tx, s, [c])).get(c.id)!.party);
+  const card = c && billing(s, c, (await linksOf(tx, s, [c])).get(c.id)!.party);
+  return party && card?.taxId !== party.taxId ? party : card;
 }
 
 /**
@@ -162,6 +176,7 @@ async function customerOf(tx: Tx, s: CardScope, id: string) {
 /** Yalnız gönderilen alanlar değişir. */
 export async function updateCustomer(tx: Tx, s: CardScope, actor: AuditActor, id: string, dto: UpdateCustomerDto, may: { link: boolean; bill: boolean }) {
   await settings(tx, s, true);
+  await holdTypes(tx, s.businessId);
   const c = await customerOf(tx, s, id);
   const data = await cardData(tx, s, dto, c, id, may.link);
   if (dto.name !== undefined) data.name = clean(dto.name);
@@ -201,11 +216,13 @@ export async function customerDetail(tx: Tx, s: CardScope, id: string, mayBill: 
   const links = (await linksOf(tx, s, [c])).get(id)!;
   const addresses = await tx.posAddress.findMany({ where: { branchId: s.branchId, customerId: id, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' } });
   const { accountId, branchId } = s;
+  // Ortak üyelikte üyenin kasadaki adisyonları tek kartta sayılır.
+  const refs = refsOf(c, links.member && (await memberCard(tx, s, links.member))?.id === id ? links.member : null);
   const mine = Prisma.sql`
     FROM pos_tickets t LEFT JOIN pos_deliveries d ON d.account_id = t.account_id AND d.ticket_id = t.id
     WHERE t.account_id = ${accountId}::uuid AND t.branch_id = ${branchId}::uuid AND t.status <> 'MERGED'
       AND t.id IN (SELECT ticket_id FROM pos_deliveries WHERE account_id = ${accountId}::uuid AND branch_id = ${branchId}::uuid AND customer_id = ${id}::uuid
-        UNION SELECT x.id FROM pos_tickets x WHERE x.account_id = ${accountId}::uuid AND x.branch_id = ${branchId}::uuid AND x.customer_ref = ANY(${refsOf(c, links.member)}::text[]))
+        UNION SELECT x.id FROM pos_tickets x WHERE x.account_id = ${accountId}::uuid AND x.branch_id = ${branchId}::uuid AND x.customer_ref = ANY(${refs}::text[]))
       AND (d.customer_id IS NULL OR d.customer_id = ${id}::uuid)`;
   const back = Prisma.sql`(t.status = 'PAID' AND t.refunded_total > 0 AND t.refunded_total >= t.total)`;
   const [sum] = await tx.$queryRaw<{ rows: number; orders: number; total: bigint; refunded: bigint; cancelled: number; open: number; refundedOrders: number; firstAt: Date | null; lastAt: Date | null }[]>(Prisma.sql`

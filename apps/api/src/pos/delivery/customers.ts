@@ -9,6 +9,7 @@ import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret
 import { normalizeMobile, phoneRefHash } from '../../sales/customer-ref';
 import { buildXlsx } from '../../timesheet/xlsx';
 import { type CardScope, cardData, linksOf, linkView } from './customer-card';
+import { holdTypes } from './customer-types';
 import type { CardFields, CustomerDto } from './delivery.dto';
 import { connectionId, Scope } from './drivers';
 import { settings } from './settings';
@@ -77,6 +78,7 @@ function nameConflict(conflicts: { row: number; customerId: string; name: string
 export async function saveCustomers(tx: Tx, s: CardScope, rows: CustomerDto[], actor: AuditActor, mayLink: boolean) {
   const { accountId, branchId } = s;
   const cfg = await settings(tx, s, true);
+  await holdTypes(tx, s.businessId);
   const expiresAt = new Date(Date.now() + cfg.branch.retention * 86400000);
   const ids = [];
   const conflicts: { row: number; customerId: string; name: string }[] = [];
