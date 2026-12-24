@@ -6,6 +6,7 @@ import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { changedAfterExport, EXPORTED_KINDS, exportState, keepExportMark } from '../accounting/invoice-exports';
 import { audit } from '../audit/audit';
+import { ID_FILTER_LIMIT, inChunks, ROW_CHUNK } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
@@ -125,10 +126,6 @@ type InvoiceRow = Prisma.LedgerInvoiceGetPayload<{ include: typeof INVOICE_INCLU
 type LineRow = Prisma.LedgerInvoiceLineGetPayload<object>;
 
 const LIST_LIMIT = 1000;
-/** Koşula yazılabilen en uzun kimlik listesi: PostgreSQL bir sorguda 32.767 değer alır. */
-const ID_FILTER_LIMIT = 10_000;
-/** Bağlı kayıtlarıyla bir seferde açılan belge: bağ (hesap, belge) çiftleriyle sorulur, süresi sayının karesiyle uzar. */
-const ROW_CHUNK = LIST_LIMIT + 1;
 const DUE_SCAN_LIMIT = 5000;
 const EXPORT_LIMIT = 20_000;
 const EDITABLE: InvoiceStatus[] = ['DRAFT', 'PENDING', 'REJECTED'];
@@ -316,9 +313,7 @@ export class InvoicesService {
     if (!keep && take <= ROW_CHUNK) return tx.ledgerInvoice.findMany({ where, include: INVOICE_INCLUDE, orderBy, take });
     const found = await tx.ledgerInvoice.findMany({ where, select: { id: true }, orderBy, ...(keep ? {} : { take }) });
     const ids = (keep ? found.filter((r) => keep(r.id)) : found).slice(0, take).map((r) => r.id);
-    const rows: InvoiceRow[] = [];
-    for (let i = 0; i < ids.length; i += ROW_CHUNK) rows.push(...(await tx.ledgerInvoice.findMany({ where: { id: { in: ids.slice(i, i + ROW_CHUNK) } }, include: INVOICE_INCLUDE, orderBy })));
-    return rows;
+    return inChunks(ids, (part) => tx.ledgerInvoice.findMany({ where: { id: { in: part } }, include: INVOICE_INCLUDE, orderBy }), ROW_CHUNK);
   }
 
   /** Koşula uyan belgelerin türe göre sayısı ve tutarları. */

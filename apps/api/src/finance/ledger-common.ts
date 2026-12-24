@@ -7,6 +7,7 @@ import { LedgerTagOwner, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
+import { ID_FILTER_LIMIT, inChunks } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { csvCell, CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -106,11 +107,13 @@ export interface TagView {
 export async function tagsOf(tx: Tx, ownerType: LedgerTagOwner, ownerIds: string[]): Promise<Map<string, TagView[]>> {
   const map = new Map<string, TagView[]>();
   if (!ownerIds.length) return map;
-  const rows = await tx.ledgerTagLink.findMany({
-    where: { ownerType, ownerId: { in: ownerIds } },
-    include: { tag: { select: { id: true, name: true, color: true, direction: true, archivedAt: true } } },
-    orderBy: { tag: { name: 'asc' } },
-  });
+  const rows = await inChunks(ownerIds, (part) =>
+    tx.ledgerTagLink.findMany({
+      where: { ownerType, ownerId: { in: part } },
+      include: { tag: { select: { id: true, name: true, color: true, direction: true, archivedAt: true } } },
+      orderBy: { tag: { name: 'asc' } },
+    }),
+  );
   for (const r of rows) {
     const list = map.get(r.ownerId) ?? [];
     list.push({ id: r.tag.id, name: r.tag.name, color: r.tag.color, direction: r.tag.direction, archived: !!r.tag.archivedAt });
@@ -123,6 +126,18 @@ export async function tagsOf(tx: Tx, ownerType: LedgerTagOwner, ownerIds: string
 export async function ownersWithTag(tx: Tx, ownerType: LedgerTagOwner, tagId: string): Promise<string[]> {
   const rows = await tx.ledgerTagLink.findMany({ where: { ownerType, tagId }, select: { ownerId: true } });
   return rows.map((r) => r.ownerId);
+}
+
+/**
+ * Etiket süzgeci. Koşula sığan liste `where` ile sorguya girer; sığmayan
+ * uzun listede `keep` döner, okunan kimlikler bellekte onunla süzülür.
+ */
+export async function tagFilter(tx: Tx, ownerType: LedgerTagOwner, tagId: string | undefined): Promise<{ where: { id?: { in: string[] } }; keep: ((id: string) => boolean) | null }> {
+  if (!tagId) return { where: {}, keep: null };
+  const ids = await ownersWithTag(tx, ownerType, tagId);
+  if (ids.length <= ID_FILTER_LIMIT) return { where: { id: { in: ids } }, keep: null };
+  const set = new Set(ids);
+  return { where: {}, keep: (id) => set.has(id) };
 }
 
 /**
