@@ -1202,7 +1202,7 @@ async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: 
   const points = returnedPoints(snapshot, t.refundedTotal, amount, quantities) - before;
   if (points <= 0) return;
   await tx.loyaltyTransaction.create({
-    data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, kind: 'ADJUST', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
+    data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, kind: 'ADJUST', source: 'REFUND', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
   });
   await tx.loyaltyMember.update({ where: { id: earn.memberId }, data: { balance: { increment: -points }, earnedTotal: { decrement: points }, lastActivityAt: new Date() } });
 }

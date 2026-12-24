@@ -7340,6 +7340,8 @@ model LoyaltyTransaction {
   saleId        String?       @map("sale_id") @db.Uuid
   /// Kullanım doğrulaması: SMS ya da CARD (üye kartı kodu).
   verifiedBy    String?       @map("verified_by")
+  /// Hareketin kaynağı: SALE, MANUAL, GIFT, GIFT_RETURN, TRANSFER, BIRTHDAY, REFUND, EXPIRY (bkz. loyalty/tx-source.ts). Boş: eski kayıt, okurken çıkarılır.
+  source        String?
   note          String?
   /// Satış iptal edildi ya da geri alındı: kayıt durur, bakiyeye sayılmaz.
   reversedAt    DateTime?     @map("reversed_at")
@@ -8446,6 +8448,8 @@ model PosTicketPayment {
   @@index([ticketId])
   @@index([status, requestedAt])
   @@index([partyId])
+  /// Sadakat hareketinden ödemeye; yalnız dolu satırlar dizindedir (WHERE loyalty_tx_id IS NOT NULL).
+  @@index([loyaltyTxId])
   @@map("pos_ticket_payments")
 }
 

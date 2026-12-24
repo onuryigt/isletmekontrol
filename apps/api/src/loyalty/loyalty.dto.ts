@@ -1,6 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, Equals, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
+import { TX_SOURCES, type TxSource } from './tx-source';
+
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -107,6 +109,8 @@ export class TransactionQueryDto {
   @IsOptional() @IsUUID() memberId?: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsIn(['EARN', 'REDEEM', 'ADJUST', 'EXPIRE']) kind?: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE';
+  /** Hareketin kaynağı: hediye, satış, elle düzeltme… (bkz. tx-source.ts). */
+  @IsOptional() @IsIn(TX_SOURCES) source?: TxSource;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
   @IsOptional() @Transform(int) @IsInt() @Min(1) @Max(500) limit?: number;

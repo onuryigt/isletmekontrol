@@ -332,7 +332,7 @@ export class LoyaltyBirthdayService {
       const appGave = await tx.mobileAutoSend.findFirst({ where: { memberId: m.id, periodKey: String(year), bonusPoints: { gt: 0 }, accountId: m.accountId }, select: { id: true, ruleId: true } });
       if (appGave && (await tx.mobileAutoRule.findFirst({ where: { id: appGave.ruleId, kind: 'BIRTHDAY' }, select: { id: true } }))) bonus = 0;
     }
-    if (bonus > 0) await applyTx(tx, m, { kind: 'ADJUST', points: bonus, note: 'Doğum günü hediyesi', createdByName: by });
+    if (bonus > 0) await applyTx(tx, m, { kind: 'ADJUST', points: bonus, note: 'Doğum günü hediyesi', source: 'BIRTHDAY', createdByName: by });
     let gift: { id: string; code: string; name: string } | null = null;
     if (p.birthdayGiftProductId && p.type !== 'DISCOUNT') {
       const g = await tx.mobileGiftProduct.findFirst({ where: { id: p.birthdayGiftProductId, businessId: m.businessId, active: true } });

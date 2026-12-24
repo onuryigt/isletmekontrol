@@ -27,6 +27,8 @@ import {
   UpdateMemberDto,
 } from './loyalty.dto';
 import { loyaltyProducts, saveScope } from './loyalty-scope';
+import { txDetails } from './tx-details';
+import { sourceOf, sourceWhere, type TxSource } from './tx-source';
 import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
@@ -91,9 +93,11 @@ const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp
 export async function applyTx(
   tx: Tx,
   member: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>,
-  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date },
+  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date; source?: TxSource },
 ) {
   const at = data.at ?? new Date();
+  // Satışa bağlı kazanım ve süre dolumu kendini belli eder; ötekilerin kaynağını çağıran söyler.
+  const source: TxSource = data.source ?? (data.kind === 'EXPIRE' ? 'EXPIRY' : data.kind === 'EARN' && data.saleId ? 'SALE' : 'MANUAL');
   const row = await tx.loyaltyTransaction.create({
     data: {
       accountId: member.accountId,
@@ -101,6 +105,7 @@ export async function applyTx(
       memberId: member.id,
       branchId: data.branchId ?? null,
       kind: data.kind,
+      source,
       points: data.points,
       amount: data.amount ?? null,
       saleId: data.saleId ?? null,
@@ -393,6 +398,7 @@ export class LoyaltyService {
       branchId: t.branchId,
       branchName: t.branchId ? (branches.get(t.branchId) ?? null) : null,
       fromSale: !!t.saleId,
+      source: sourceOf(t),
       verifiedBy: t.verifiedBy,
       note: t.note,
       reversed: !!t.reversedAt,
@@ -707,6 +713,7 @@ export class LoyaltyService {
         createdAt: { gte: r.gte, lt: r.lt },
         ...(q.memberId ? { memberId: q.memberId } : {}),
         ...(q.kind ? { kind: q.kind } : {}),
+        ...(q.source ? { AND: [sourceWhere(q.source)] } : {}),
         ...(await this.txScope(tx, access, q.businessId, q.branchId)),
       };
       const [total, rows] = await Promise.all([
@@ -714,7 +721,8 @@ export class LoyaltyService {
         tx.loyaltyTransaction.findMany({ where, orderBy: { createdAt: 'desc' }, take: q.limit ?? 100, skip: q.offset ?? 0, include: { member: { select: { name: true } } } }),
       ]);
       const branches = await this.branchNames(tx, rows.map((t) => t.branchId));
-      return { total, from: r.fromDay, to: r.toDay, items: rows.map((t) => this.txView(t, branches, t.member.name)) };
+      const details = await txDetails(tx, rows, { items: true });
+      return { total, from: r.fromDay, to: r.toDay, items: rows.map((t) => ({ ...this.txView(t, branches, t.member.name), ...details.get(t.id)! })) };
     });
   }
 
