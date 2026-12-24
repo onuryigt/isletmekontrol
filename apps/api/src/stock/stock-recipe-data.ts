@@ -6,7 +6,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { isFeeItem } from '../pos/delivery-fee';
+import { FEE_KEY, isFeeItem } from '../pos/delivery-fee';
 import { convertQuantity, Dec, dec, type UnitRef } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, grossQuantity, RecipeShape, SemiLookup } from './stock-calc';
 import { trMatch } from '../db/tr-search';
@@ -200,7 +200,7 @@ export function createsCycle(productId: string, lineProductIds: string[], semiBy
   return false;
 }
 
-/** Satış ürünü: son 90 günde kasadan gelen ürün anahtarları. */
+/** Satış ürünü: son 90 günde kasadan gelen ürün anahtarları. Teslimat ücreti ürün değildir, reçete ve ürün eşlemesi istemez. */
 export interface SaleProductRow {
   key: string;
   name: string;
@@ -225,7 +225,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
     WHERE s."business_id" = ${businessId}::uuid
       AND s."sold_at" >= ${since}
       AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
-      AND si."product_key" IS NOT NULL
+      AND si."product_key" IS NOT NULL AND si."product_key" <> ${FEE_KEY}
       ${text ? Prisma.sql`AND ${trMatch(Prisma.sql`si."name"`, text)}` : Prisma.empty}
     GROUP BY si."product_key"
     ORDER BY SUM(si."quantity") DESC

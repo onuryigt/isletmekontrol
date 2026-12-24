@@ -41,6 +41,7 @@ import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
 import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
 import { FEE_KEY } from '../pos/delivery-fee';
+import { ITEM_UNITS } from './item-units';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
 import { FREE_ITEM, TREAT_VALUE, TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
@@ -722,7 +723,7 @@ export class SalesDepthService {
           i.treat, CASE WHEN i.treat THEN ${TREAT_VALUE} END AS treat_value, i.in_bundle, COALESCE(i.staff_name, s.staff_name) AS staff, s.channel, s.status::text AS status, s.type::text AS type, i.note
         ${J} WHERE ${W} ORDER BY s.sold_at DESC, s.id, i.id ${this.page(ctx)}`),
       ctx.tx.$queryRaw<Row[]>(sql`
-        SELECT COUNT(*)::int AS n, COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE NOT i.deleted), 0)::float8 AS quantity, COALESCE(SUM(${signed(sql`i.total`)}), 0)::float8 AS total,
+        SELECT COUNT(*)::int AS n, COALESCE(SUM(${signed(ITEM_UNITS)}) FILTER (WHERE NOT i.deleted), 0)::float8 AS quantity, COALESCE(SUM(${signed(sql`i.total`)}), 0)::float8 AS total,
           COALESCE(SUM(${signed(sql`i.discount_total`)}), 0)::float8 AS discount, COALESCE(SUM(${TREAT_VALUE}) FILTER (WHERE i.treat), 0)::float8 AS treat
         ${J} WHERE ${W}`),
     ]);
@@ -1328,7 +1329,7 @@ export class SalesDepthService {
     const join = grouped
       ? sql`LEFT JOIN (product_report_group_items gi JOIN product_report_groups g ON g.id = gi.group_id AND g.archived_at IS NULL) ON gi.account_id=s.account_id AND gi.product_key = i.product_key`
       : Prisma.empty;
-    const sold = signed(sql`CASE WHEN i.deleted THEN 0 ELSE i.quantity END`);
+    const sold = signed(sql`CASE WHEN i.deleted THEN 0 ELSE ${ITEM_UNITS} END`);
     const having = ctx.q.minQty ? sql`HAVING COALESCE(SUM(${sold}), 0) >= ${ctx.q.minQty}` : Prisma.empty;
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${key} AS label, MAX(i.product_code) AS code, MAX(COALESCE(i.category, 'Kategorisiz')) AS category, COUNT(DISTINCT i.name) FILTER (WHERE NOT i.deleted)::int AS products,
@@ -1535,15 +1536,15 @@ export class SalesDepthService {
       value = measure === 'receipts' ? sql`COUNT(DISTINCT s.id)` : sql`COALESCE(SUM(${signed(sql`p.amount`)}), 0)`;
     } else if (itemLevel) {
       join = sql`JOIN sale_items i ON i.sale_id = s.id`;
-      value = measure === 'receipts' ? sql`COUNT(DISTINCT s.id)` : measure === 'quantity' ? sql`COALESCE(SUM(${signed(sql`i.quantity`)}), 0)` : sql`COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)`;
+      value = measure === 'receipts' ? sql`COUNT(DISTINCT s.id)` : measure === 'quantity' ? sql`COALESCE(SUM(${signed(ITEM_UNITS)}), 0)` : sql`COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)`;
     } else {
       value = measure === 'receipts' ? sql`COUNT(*) FILTER (WHERE s.type = 'SALE')` : sql`COALESCE(SUM(${SIGNED}), 0)`;
     }
     // Günlük satışlarda hücre adet ve tutarı birlikte gösterir; fiş düzeyindeki kırılımlarda adet kalemlerden toplanır.
-    const paired = itemLevel ? sql`SUM(${signed(sql`i.quantity`)})::float8 AS units, SUM(${signed(ITEM_REVENUE)})::float8 AS revenue`
-      : dim !== 'payment' ? sql`COALESCE(SUM(${signed(sql`(SELECT COALESCE(SUM(i.quantity), 0) FROM sale_items i WHERE i.account_id=s.account_id AND i.sale_id=s.id)`)}), 0)::float8 AS units, COALESCE(SUM(${SIGNED}), 0)::float8 AS revenue`
+    const paired = itemLevel ? sql`SUM(${signed(ITEM_UNITS)})::float8 AS units, SUM(${signed(ITEM_REVENUE)})::float8 AS revenue`
+      : dim !== 'payment' ? sql`COALESCE(SUM(${signed(sql`(SELECT COALESCE(SUM(${ITEM_UNITS}), 0) FROM sale_items i WHERE i.account_id=s.account_id AND i.sale_id=s.id)`)}), 0)::float8 AS units, COALESCE(SUM(${SIGNED}), 0)::float8 AS revenue`
         : sql`0 AS units, 0 AS revenue`;
-    const min = itemLevel && ctx.q.minQty ? sql`HAVING SUM(${signed(sql`i.quantity`)}) >= ${ctx.q.minQty}` : Prisma.empty;
+    const min = itemLevel && ctx.q.minQty ? sql`HAVING SUM(${signed(ITEM_UNITS)}) >= ${ctx.q.minQty}` : Prisma.empty;
     const raw = await ctx.tx.$queryRaw<{ d: string; k: string; v: number; units: number; revenue: number }[]>(sql`
       SELECT ${dimKey[dim]} AS d, ${bk.key} AS k, (${value})::float8 AS v, ${paired}
       ${FROM} ${join} WHERE ${W} GROUP BY 1, 2 ${min}`);
@@ -1588,7 +1589,7 @@ export class SalesDepthService {
     const sections: Section[] = [];
     if (bucket === 'hour' && dim !== 'payment') {
       const hours = await ctx.tx.$queryRaw<{ k: string; units: number; revenue: number }[]>(sql`
-        SELECT ${bk.key} AS k, SUM(${signed(sql`i.quantity`)})::float8 AS units, SUM(${signed(ITEM_REVENUE)})::float8 AS revenue
+        SELECT ${bk.key} AS k, SUM(${signed(ITEM_UNITS)})::float8 AS units, SUM(${signed(ITEM_REVENUE)})::float8 AS revenue
         ${FROM} JOIN sale_items i ON i.account_id=s.account_id AND i.sale_id=s.id
         WHERE ${and([this.ids(ctx.scope), this.days(range), DONE, ...this.itemFilters(ctx.q)])} GROUP BY 1`);
       const span = daySpan(range);
@@ -1680,7 +1681,7 @@ export class SalesDepthService {
     const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
     const load = (r: DayRange) =>
       ctx.tx.$queryRaw<{ label: string; quantity: number; revenue: number }[]>(sql`
-        SELECT ${key} AS label, COALESCE(SUM(${signed(sql`i.quantity`)}), 0)::float8 AS quantity, COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)::float8 AS revenue
+        SELECT ${key} AS label, COALESCE(SUM(${signed(ITEM_UNITS)}), 0)::float8 AS quantity, COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)::float8 AS revenue
         ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${and([this.ids(ctx.scope), this.days(r), DONE, ...this.itemFilters(ctx.q)])} GROUP BY 1`);
     const [ra, rb] = await Promise.all([load(a), load(b)]);
     const map = new Map<string, { label: string; qtyA: number; revA: number; qtyB: number; revB: number }>();
@@ -1817,7 +1818,7 @@ export class SalesDepthService {
     if (by) {
       const measure = ctx.q.measure === 'quantity' ? 'quantity' : 'revenue';
       const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
-      const value = measure === 'quantity' ? signed(sql`i.quantity`) : signed(ITEM_REVENUE);
+      const value = measure === 'quantity' ? signed(ITEM_UNITS) : signed(ITEM_REVENUE);
       const IW = and([this.ids(ctx.scope), sql`s.business_date = ANY(${days}::date[])`, this.untilFilter(ctx.q.until), DONE, ...this.itemFilters(ctx.q)]);
       const raw = await ctx.tx.$queryRaw<{ k: string; d: string; v: number }[]>(sql`
         SELECT ${K} AS k, ${key} AS d, COALESCE(SUM(${value}), 0)::float8 AS v ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${IW} GROUP BY 1, 2`);
@@ -2440,7 +2441,9 @@ export class SalesDepthService {
     const series = collect(raw, (r) => `${r.g}|${r.k}`);
     const platforms = [...collect(raw.filter((r) => r.label !== null), (r) => String(r.label))].map(([label, r]) => ({ label, ...r })).sort((a, b) => b.net - a.net).slice(0, MAX_ROWS);
     // Teslimat ücreti satışta ayrı kalemdir; ciro satırlarının içindedir, burada KDV'siyle ayrıca gösterilir.
-    const feeRows = await ctx.tx.$queryRaw<Row[]>(sql`
+    // Ücret hiç alınmadıysa kalemler taranmaz.
+    const charged = await ctx.tx.posDelivery.findFirst({ where: { branchId: { in: ctx.scope.branchIds }, deliveryFee: { gt: 0 } }, select: { id: true } });
+    const feeRows = !charged ? [] : await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${PLATFORM} AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, SUM(${signed(ITEM_REVENUE)})::float8 AS fee, SUM(${signed(ITEM_REVENUE)} - ${ITEM_BASE})::float8 AS vat
       ${FROM} ${DELIVERY} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id AND i.product_key = ${FEE_KEY}
       WHERE ${W} GROUP BY 1 ORDER BY 3 DESC LIMIT ${MAX_ROWS}`);
@@ -2526,7 +2529,7 @@ export class SalesDepthService {
     const by = ctx.q.groupBy === 'product' ? 'product' : 'category';
     const measure = ctx.q.measure === 'quantity' ? 'quantity' : 'revenue';
     const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
-    const value = measure === 'quantity' ? signed(sql`i.quantity`) : signed(ITEM_REVENUE);
+    const value = measure === 'quantity' ? signed(ITEM_UNITS) : signed(ITEM_REVENUE);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...this.itemFilters(ctx.q)]);
     const raw = await ctx.tx.$queryRaw<{ staff: string; d: string; v: number }[]>(sql`
       SELECT ${ITEM_STAFF} AS staff, ${key} AS d, COALESCE(SUM(${value}), 0)::float8 AS v ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1, 2`);
