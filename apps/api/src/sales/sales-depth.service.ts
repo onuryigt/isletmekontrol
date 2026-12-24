@@ -40,6 +40,7 @@ import { loadCostParts } from './product-cost-data';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
 import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
+import { FEE_KEY } from '../pos/delivery-fee';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
 import { FREE_ITEM, TREAT_VALUE, TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
@@ -2438,6 +2439,11 @@ export class SalesDepthService {
     const groups = collect(raw, (r) => String(r.g));
     const series = collect(raw, (r) => `${r.g}|${r.k}`);
     const platforms = [...collect(raw.filter((r) => r.label !== null), (r) => String(r.label))].map(([label, r]) => ({ label, ...r })).sort((a, b) => b.net - a.net).slice(0, MAX_ROWS);
+    // Teslimat ücreti satışta ayrı kalemdir; ciro satırlarının içindedir, burada KDV'siyle ayrıca gösterilir.
+    const feeRows = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT ${PLATFORM} AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, SUM(${signed(ITEM_REVENUE)})::float8 AS fee, SUM(${signed(ITEM_REVENUE)} - ${ITEM_BASE})::float8 AS vat
+      ${FROM} ${DELIVERY} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id AND i.product_key = ${FEE_KEY}
+      WHERE ${W} GROUP BY 1 ORDER BY 3 DESC LIMIT ${MAX_ROWS}`);
     // s-rapor: elle girilen gerçek hakedişler. Yalnız dönemi rapor aralığının
     // tamamen içinde kalan kayıtlar sayılır; kısmen taşanlar notta belirtilir.
     const settlementRows = await ctx.tx.channelSettlement.findMany({
@@ -2493,7 +2499,11 @@ export class SalesDepthService {
             .filter(([k]) => !platforms.some((p) => platformKey(String(p.label)) === k))
             .map(([, st]) => ({ label: st.label, type: 'Pazaryeri', receipts: 0, net: 0, commission: 0, after: 0, actualCommission: foreign ? null : st.commission, payout: foreign ? null : st.payout, diff: foreign ? null : st.payout })),
         ],
-      }],
+      }, ...(feeRows.length ? [{
+        title: 'Teslimat ücreti',
+        columns: [c('label', 'Platform / kanal'), c('receipts', 'Fiş', 'number'), c('fee', 'Teslimat ücreti (KDV dahil)', 'money'), c('vat', 'KDV', 'money')],
+        rows: feeRows.map((r) => ({ label: String(r.label), receipts: num(r.receipts), fee: num(r.fee), vat: num(r.vat) })),
+      }] : [])],
       chart: {
         labels: keys.map((k) => bk.label(k)),
         series: present.map((g) => ({ name: LABEL[g], values: keys.map((k) => num(series.get(`${g}|${k}`)?.net)) })),
