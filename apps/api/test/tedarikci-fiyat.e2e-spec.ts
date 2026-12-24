@@ -156,7 +156,44 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     expect((await invoice(9000, { documentDate: istDay(-40) })).agreementWarnings).toEqual([]);
   });
 
-  it('şube yetkilisi fiyatları görür ama değiştiremez', async () => {
+  it('yıllık alış 12 ayı tedarikçi ve gruba göre verir; toplamı stok girişleri özetiyle aynıdır', async () => {
+    const year = istDay(-300).slice(0, 4);
+    const enter = async (day: string, productId: string, quantity: number, unitPrice: number | null, supplierName: string | null) =>
+      (await api().post('/stock/entries').send({ warehouseId: depo, entryDate: day, supplierName, confirmPriceDeviation: true, lines: [{ productId, unitId: kg, quantity, unitPrice }] }).expect(201)).body.id;
+    const d1 = istDay(-300);
+    const d2 = istDay(-1).startsWith(year) ? istDay(-1) : `${year}-12-31`;
+    await enter(d1, un, 3.333, 1999, 'DEĞİRMEN');
+    await enter(d1, seker, 2, 777, 'Pazarcı');
+    await enter(d2, seker, 1, 500, null);
+    await enter(d2, seker, 1, null, null);
+    const cancelled = await enter(d2, seker, 50, 500, 'Pazarcı');
+    await api().post(`/stock/entries/${cancelled}/cancel`).send({ reason: 'Yanlış giriş' }).expect(200);
+    const r = (await api().get('/purchasing/yearly').query({ year, businessId: A.businessId }).expect(200)).body;
+    const period = (await api().get('/stock/entries').query({ from: `${year}-01-01`, to: `${year}-12-31`, businessId: A.businessId }).expect(200)).body.total;
+    expect(period.amount).toBeGreaterThan(0);
+    expect(r.total).toEqual({ amount: period.amount, unpricedCount: period.unpricedCount });
+    expect(r.months).toHaveLength(12);
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    for (const rows of [r.suppliers, r.categories]) {
+      expect(sum(rows.map((x: any) => x.total))).toBe(r.total.amount);
+      for (let m = 0; m < 12; m++) expect(sum(rows.map((x: any) => x.months[m]))).toBe(r.months[m].amount);
+    }
+    // Elle yazılan ad, aynı adlı carinin satırında toplanır; tedarikçisi yazılmayan ayrı satırdır.
+    const row = (name: string) => r.suppliers.filter((x: any) => x.name === name);
+    expect(row('Değirmen')).toHaveLength(1);
+    expect(row('Değirmen')[0].id).toBe(ucuz);
+    expect(row('Pazarcı')).toMatchObject([{ id: null, total: 1554 }]);
+    expect(row('')).toMatchObject([{ id: null, total: 500, unpricedCount: 1 }]);
+    expect(r.categories.find((x: any) => x.name === 'Tatlı').total).toBe(2054);
+    const only = (await api().get('/purchasing/yearly').query({ year, categoryId: kuru, supplierId: ucuz }).expect(200)).body;
+    expect(only.suppliers.map((x: any) => x.name)).toEqual(['Değirmen']);
+    expect(only.categories.map((x: any) => x.name)).toEqual(['Kuru gıda']);
+    const file = await api().get('/purchasing/yearly/export').query({ year, groupBy: 'CATEGORY' }).expect(200);
+    expect(file.text).toContain('Tatlı');
+    expect((await api().get('/purchasing/yearly').query({ year: 2001 }).expect(200)).body.total).toEqual({ amount: 0, unpricedCount: 0 });
+  });
+
+  it('şube yetkilisi fiyatları görür ama değiştiremez, yıllık alışta yalnız kendi şubesini görür', async () => {
     const mine = (await api(branchUser).get('/purchasing/prices').expect(200)).body.items;
     expect(mine.length).toBeGreaterThan(0);
     expect(mine.every((x: any) => x.canManage === false)).toBe(true);
@@ -164,6 +201,9 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     await api(branchUser).post('/purchasing/prices').send({ businessId: A.businessId, supplierId: ucuz, lines: [{ productId: seker, unitId: kg, unitPrice: 5 }] }).expect(403);
     await api(branchUser).put(`/purchasing/prices/${anlasma}`).send({ unitPrice: 1 }).expect(403);
     await api(branchUser).delete(`/purchasing/prices/${anlasma}`).expect(403);
+    const year = istDay(-300).slice(0, 4);
+    expect((await api(branchUser).get('/purchasing/yearly').query({ year }).expect(200)).body.total.amount).toBe(0);
+    await api(branchUser).get('/purchasing/yearly').query({ year, branchId: A.branchId }).expect(403);
   });
 
   it('başka hesap fiyatları göremez, değiştiremez, kendi fiyatına karıştıramaz', async () => {
@@ -175,5 +215,7 @@ describe('tedarikçi fiyatları ve yıllık alış', () => {
     await b.delete(`/purchasing/prices/${anlasma}`).expect(404);
     await b.post('/purchasing/prices').send({ businessId: A.businessId, supplierId: ucuz, lines: [{ productId: un, unitId: kg, unitPrice: 5 }] }).expect(404);
     await b.post('/purchasing/prices').send({ businessId: B.businessId, supplierId: ucuz, lines: [{ productId: un, unitId: kg, unitPrice: 5 }] }).expect(400);
+    await b.get('/purchasing/yearly').query({ businessId: A.businessId, branchId: A.branchId }).expect(404);
+    expect((await b.get('/purchasing/yearly').query({ year: istDay(-300).slice(0, 4) }).expect(200)).body.total.amount).toBe(0);
   });
 });

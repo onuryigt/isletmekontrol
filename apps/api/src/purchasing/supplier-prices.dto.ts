@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -52,4 +52,15 @@ export class ComparePricesQueryDto {
   /** Bu tedarikçinin fiyat verdiği ürünler (öteki tedarikçilerin fiyatıyla birlikte). */
   @IsOptional() @IsUUID() supplierId?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) day?: string;
+}
+
+export class YearlyPurchasesQueryDto {
+  @IsOptional() @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value))) @IsInt() @Min(2000) @Max(2100) year?: number;
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() supplierId?: string;
+  @IsOptional() @IsUUID() categoryId?: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+  /** Dökümün satırları: tedarikçi (varsayılan) ya da ürün grubu. */
+  @IsOptional() @IsIn(['SUPPLIER', 'CATEGORY']) groupBy?: 'SUPPLIER' | 'CATEGORY';
 }

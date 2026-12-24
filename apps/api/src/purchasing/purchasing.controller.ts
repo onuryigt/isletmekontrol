@@ -28,7 +28,8 @@ import {
 } from './purchasing.dto';
 import { PurchasingService } from './purchasing.service';
 import { SupplierPricesService } from './supplier-prices.service';
-import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto } from './supplier-prices.dto';
+import { ComparePricesQueryDto, CreateSupplierPricesDto, SupplierPriceQueryDto, UpdateSupplierPriceDto, YearlyPurchasesQueryDto } from './supplier-prices.dto';
+import { YearlyPurchasesService } from './yearly-purchases.service';
 import { requestLanguage } from '../i18n/language';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -40,6 +41,7 @@ export class PurchasingController {
     private readonly purchasing: PurchasingService,
     private readonly insights: PurchasingInsightsService,
     private readonly prices: SupplierPricesService,
+    private readonly yearlyPurchases: YearlyPurchasesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -205,6 +207,18 @@ export class PurchasingController {
   @Delete('prices/:id')
   removePrice(@CurrentAccess() access: Access, @Id() id: string) {
     return this.prices.remove(access, id);
+  }
+
+  // --- Yıllık alış ---
+
+  @Get('yearly')
+  yearly(@CurrentAccess() access: Access, @Query() q: YearlyPurchasesQueryDto) {
+    return this.yearlyPurchases.report(access, q);
+  }
+
+  @Get('yearly/export')
+  async yearlyExport(@CurrentAccess() access: Access, @Query() q: YearlyPurchasesQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'purchase-yearly', await this.yearlyPurchases.export(access, q, await requestLanguage()));
   }
 
   // --- Öneri ve karne ---
