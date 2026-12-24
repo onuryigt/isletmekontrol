@@ -31,6 +31,9 @@ async function effectiveRule(tx: Tx, supplyWarehouseId: string, branchId: string
   return row ? ruleOf(row) : null;
 }
 
+/** Kuralın ve kart maliyetinin para birimi: tedarik eden işletmenin birimi. */
+const currencyOf = async (tx: Tx, businessId: string) => (await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } })).currency;
+
 export interface OrderSides {
   supplyWarehouseId: string;
   supplyBranchId: string;
@@ -42,20 +45,22 @@ export interface OrderSides {
 }
 
 /** Talebin kurala göre durumu. `now` verilirse o ana göre (birleşen talepler açıldıkları ana göre ölçülür). */
-export async function orderCheck(tx: Tx, o: OrderSides, neededDate: Date | null, lines: readonly { productId: string; unitId: string; quantity: Dec }[], now = new Date()): Promise<OrderCheck & { rule: OrderRule | null }> {
+export async function orderCheck(tx: Tx, o: OrderSides, neededDate: Date | null, lines: readonly { productId: string; unitId: string; quantity: Dec }[], now = new Date()): Promise<OrderCheck & { rule: OrderRule | null; currency: string }> {
   const rule = await effectiveRule(tx, o.supplyWarehouseId, o.branchId);
+  const currency = await currencyOf(tx, o.supplyBusinessId);
   const units = await unitMap(tx);
   const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, name: true, unitId: true, lastCost: true, requestPackQuantity: true } })).map((p) => [p.id, p]));
   const checked = checkOrder(rule, {
     neededDate: neededDate ? iso(neededDate) : null,
     now,
     tz: o.tz,
+    currency,
     lines: lines.map((l) => {
       const p = cards.get(l.productId)!;
       return { productId: p.id, productName: p.name, quantity: dec(l.quantity), unit: units.get(l.unitId)!, stockUnit: units.get(p.unitId)!, cost: p.lastCost, pack: p.requestPackQuantity };
     }),
   });
-  return { ...checked, rule };
+  return { ...checked, rule, currency };
 }
 
 export const seesOrderCost = (access: Access, o: Omit<OrderSides, 'tz' | 'supplyWarehouseId'>) =>
@@ -83,7 +88,7 @@ export class StockRequestRulesService {
   constructor(private readonly db: PrismaService) {}
 
   private async views(tx: Tx, access: Access, rows: StockProductRequestRule[]) {
-    const warehouses = new Map((await tx.stockWarehouse.findMany({ where: { id: { in: rows.map((r) => r.supplyWarehouseId) } }, select: { id: true, name: true, branch: { select: { id: true, name: true, businessId: true } } } })).map((w) => [w.id, w]));
+    const warehouses = new Map((await tx.stockWarehouse.findMany({ where: { id: { in: rows.map((r) => r.supplyWarehouseId) } }, select: { id: true, name: true, branch: { select: { id: true, name: true, businessId: true, business: { select: { currency: true } } } } } })).map((w) => [w.id, w]));
     const branches = new Map((await tx.branch.findMany({ where: { id: { in: rows.map((r) => r.branchId).filter((x): x is string => !!x) } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
     return rows.map((r) => {
       const w = warehouses.get(r.supplyWarehouseId)!;
@@ -99,6 +104,7 @@ export class StockRequestRulesService {
         leadDays: r.leadDays,
         cutoffTime: cutoffText(r.cutoffMinute),
         minAmount: r.minAmount,
+        currency: w.branch.business.currency,
         note: r.note,
         updatedByName: r.updatedByName,
         updatedAt: r.updatedAt,
@@ -162,8 +168,8 @@ export class StockRequestRulesService {
 }
 
 /** Talep formunun takvimi: geçerli kural ve yetişilecek ilk teslim günleri. */
-export async function orderCalendar(tx: Tx, supplyWarehouseId: string, branch: { id: string; tz: string }, now = new Date()) {
-  const rule = await effectiveRule(tx, supplyWarehouseId, branch.id);
+export async function orderCalendar(tx: Tx, supply: { id: string; businessId: string }, branch: { id: string; tz: string }, now = new Date()) {
+  const rule = await effectiveRule(tx, supply.id, branch.id);
   if (!rule) return null;
-  return { mode: rule.mode, weekdays: rule.weekdays, leadDays: rule.leadDays, cutoffTime: cutoffText(rule.cutoffMinute), minAmount: rule.minAmount, timezone: branch.tz, days: deliveryDays(rule, now, branch.tz, 14) };
+  return { mode: rule.mode, weekdays: rule.weekdays, leadDays: rule.leadDays, cutoffTime: cutoffText(rule.cutoffMinute), minAmount: rule.minAmount, currency: await currencyOf(tx, supply.businessId), timezone: branch.tz, days: deliveryDays(rule, now, branch.tz, 14) };
 }

@@ -134,7 +134,7 @@ export class StockRequestsService {
     return this.db.run(access, async (tx) => {
       const w = await tx.stockWarehouse.findUnique({ where: { id: q.supplyWarehouseId }, select: { id: true, businessId: true, archivedAt: true } });
       if (!w || w.archivedAt) throw new NotFoundException('Tedarik deposu bulunamadı.');
-      const order = q.warehouseId ? await orderCalendar(tx, w.id, (await coveredWarehouse(tx, access, q.warehouseId, REQUESTERS)).branch) : null;
+      const order = q.warehouseId ? await orderCalendar(tx, w, (await coveredWarehouse(tx, access, q.warehouseId, REQUESTERS)).branch) : null;
       const products = await tx.stockProduct.findMany({
         where: { businessId: w.businessId, requestable: true, archivedAt: null },
         select: { id: true, name: true, code: true, unitId: true, displayUnitId: true, requestPackQuantity: true, category: { select: { name: true } }, barcodes: { select: { barcode: true } } },
@@ -213,6 +213,8 @@ export class StockRequestsService {
         amount: seesCost ? order.amount : null,
         unpricedCount: order.unpricedCount,
         minAmount: order.rule?.minAmount ?? null,
+        /** Tutarların birimi: tedarik eden işletmenin para birimi. */
+        currency: order.currency,
         violations: order.violations.map((v) => violationView(lang, v, seesCost)),
       };
     });

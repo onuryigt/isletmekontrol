@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 
 import { addDays, formatHm, localClock, zonedInstant } from '../common/clock';
 import { t, type Lang } from '../i18n/dictionary';
+import { moneyUnit } from '../pos/printing/money-unit';
 import { convertQuantity, Dec, formatQty, ZERO } from './stock';
 import type { UnitRow } from './stock-common';
 
@@ -43,7 +44,7 @@ export type Violation = { blocking: boolean } & (
   | { code: 'DELIVERY_DAY'; neededDate: string; nextDate: string }
   | { code: 'CUTOFF'; neededDate: string; cutoffAt: string; cutoffLocal: string; nextDate: string }
   /** `amount` boş: maliyeti olmayan ürün var ya da okuyan maliyeti görmüyor. */
-  | { code: 'MIN_AMOUNT'; minAmount: number; amount: number | null; unpricedCount: number }
+  | { code: 'MIN_AMOUNT'; minAmount: number; amount: number | null; unpricedCount: number; currency: string }
   | { code: 'PACK'; productId: string; productName: string; quantity: number; unit: string; packQuantity: number; packUnit: string; suggestedQuantity: number }
 );
 
@@ -86,7 +87,7 @@ function toPack(l: OrderLine, base: Dec): Dec {
   return convertQuantity(up, l.stockUnit, l.unit);
 }
 
-export function checkOrder(rule: OrderRule | null, input: { neededDate: string | null; now: Date; tz: string; lines: readonly OrderLine[] }): OrderCheck {
+export function checkOrder(rule: OrderRule | null, input: { neededDate: string | null; now: Date; tz: string; currency: string; lines: readonly OrderLine[] }): OrderCheck {
   const bases = input.lines.map((l) => convertQuantity(l.quantity, l.unit, l.stockUnit));
   const amount = Number(input.lines.reduce((s, l, i) => s.plus(l.cost ? bases[i].mul(l.cost) : ZERO), ZERO).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));
   const unpricedCount = input.lines.filter((l) => !l.cost).length;
@@ -107,7 +108,7 @@ export function checkOrder(rule: OrderRule | null, input: { neededDate: string |
     }
   }
   // Maliyeti bilinmeyen ürün varken tutarın gerçekten düşük olduğu söylenemez: uyarılır, engellenmez.
-  if (rule.minAmount !== null && amount < rule.minAmount) violations.push({ code: 'MIN_AMOUNT', blocking: blocking && !unpricedCount, minAmount: rule.minAmount, amount: unpricedCount ? null : amount, unpricedCount });
+  if (rule.minAmount !== null && amount < rule.minAmount) violations.push({ code: 'MIN_AMOUNT', blocking: blocking && !unpricedCount, minAmount: rule.minAmount, amount: unpricedCount ? null : amount, unpricedCount, currency: input.currency });
   input.lines.forEach((l, i) => {
     if (!l.pack || bases[i].mod(l.pack).isZero()) return;
     violations.push({
@@ -119,7 +120,7 @@ export function checkOrder(rule: OrderRule | null, input: { neededDate: string |
 }
 
 const trDay = (day: string) => day.split('-').reverse().join('.');
-const lira = (kurus: number) => (kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (minor: number, currency: string) => `${(minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${moneyUnit(currency)}`;
 
 export function violationText(lang: Lang, v: Violation): string {
   switch (v.code) {
@@ -130,9 +131,9 @@ export function violationText(lang: Lang, v: Violation): string {
       return t(lang, '{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.', { gun: trDay(v.neededDate), kesim: `${trDay(day)} ${hour}`, sonraki: trDay(v.nextDate) });
     }
     case 'MIN_AMOUNT':
-      if (v.amount !== null) return t(lang, 'Talebin tutarı {tutar} TL; en düşük tutar {enaz} TL.', { tutar: lira(v.amount), enaz: lira(v.minAmount) });
-      if (v.unpricedCount) return t(lang, 'Talebin tutarı en düşük tutarın ({enaz} TL) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.', { enaz: lira(v.minAmount), sayi: v.unpricedCount });
-      return t(lang, 'Talebin tutarı en düşük tutarın ({enaz} TL) altında.', { enaz: lira(v.minAmount) });
+      if (v.amount !== null) return t(lang, 'Talebin tutarı {tutar}; en düşük tutar {enaz}.', { tutar: money(v.amount, v.currency), enaz: money(v.minAmount, v.currency) });
+      if (v.unpricedCount) return t(lang, 'Talebin tutarı en düşük tutarın ({enaz}) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.', { enaz: money(v.minAmount, v.currency), sayi: v.unpricedCount });
+      return t(lang, 'Talebin tutarı en düşük tutarın ({enaz}) altında.', { enaz: money(v.minAmount, v.currency) });
     case 'PACK':
       return t(lang, '{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.', {
         urun: v.productName, miktar: formatQty(v.quantity), birim: v.unit, koli: formatQty(v.packQuantity), kolibirim: v.packUnit, oneri: formatQty(v.suggestedQuantity),

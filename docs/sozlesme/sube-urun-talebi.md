@@ -13,7 +13,7 @@ Kural tedarik deposunundur. `branchId` boşsa bütün şubelere geçer; şubeye 
 - `mode`: `WARN` uyarır, `BLOCK` engeller. Kuraldaki dört koşulun hepsine birden uygulanır.
 - `weekdays`: teslim günleri; `[]` her gün.
 - `cutoffTime` + `leadDays`: son sipariş saati, teslim gününden `leadDays` (0–30) gün önce, **talep eden şubenin saatiyle**. `cutoffTime: null` o günün sonudur.
-- `minAmount`: en düşük tutar, KDV hariç, tedarik edenin ürün kartındaki son maliyetle. Maliyeti olmayan ürün varsa yalnız uyarılır, engellenmez.
+- `minAmount`: en düşük tutar, KDV hariç, tedarik edenin ürün kartındaki son maliyetle. Maliyeti olmayan ürün varsa yalnız uyarılır, engellenmez. Birimi tedarik eden işletmenin para birimidir: kuralda, `order` içinde, `check` yanıtında ve `MIN_AMOUNT` ihlalinde `currency` (`TRY`, `EUR` …) ile gelir; gönderilmez.
 - Koli katı ürün kartındadır: `requestPackQuantity` (stok birimiyle; `POST/PUT /stock/products`, `null` serbest). Stok birimi değişince kendiliğinden çevrilir, çevrilemiyorsa boşalır.
 
 | Uç | Yetki | Yanıt |
@@ -36,7 +36,7 @@ Yanıt bunlara ek olarak `id`, `supplyWarehouseName`, `supplyBranchName`, `branc
 `GET /stock/product-requests/catalog?supplyWarehouseId=…&warehouseId=…`: `warehouseId` (talep eden depo) verilirse kökte `order` gelir, kural yoksa `null`. Ürünlerde `packQuantity` (stok birimiyle, `null` serbest).
 
 ```json
-"order": { "mode": "WARN", "weekdays": [1, 4], "leadDays": 1, "cutoffTime": "17:00", "minAmount": 50000,
+"order": { "mode": "WARN", "weekdays": [1, 4], "leadDays": 1, "cutoffTime": "17:00", "minAmount": 50000, "currency": "TRY",
   "timezone": "Europe/Istanbul",
   "days": [{ "date": "2027-03-04", "cutoffAt": "2027-03-03T14:00:00.000Z" }] }
 ```
@@ -46,8 +46,8 @@ Yanıt bunlara ek olarak `id`, `supplyWarehouseName`, `supplyBranchName`, `branc
 `POST /stock/product-requests/check`: gövdesi yeni taleple aynıdır, **kayıt açmaz**. Sepet değiştikçe (gecikmeli) çağırın.
 
 ```json
-{ "ok": false, "mode": "WARN", "neededDate": "2027-03-04", "amount": 42000, "minAmount": 50000, "unpricedCount": 0,
-  "violations": [{ "code": "MIN_AMOUNT", "blocking": false, "minAmount": 50000, "amount": 42000, "unpricedCount": 0,
+{ "ok": false, "mode": "WARN", "neededDate": "2027-03-04", "amount": 42000, "minAmount": 50000, "currency": "TRY", "unpricedCount": 0,
+  "violations": [{ "code": "MIN_AMOUNT", "blocking": false, "minAmount": 50000, "amount": 42000, "unpricedCount": 0, "currency": "TRY",
     "message": "Talebin tutarı 420,00 TL; en düşük tutar 500,00 TL." }] }
 ```
 
@@ -57,7 +57,7 @@ Yanıt bunlara ek olarak `id`, `supplyWarehouseName`, `supplyBranchName`, `branc
 |---|---|
 | `DELIVERY_DAY` | `neededDate`, `nextDate` |
 | `CUTOFF` | `neededDate`, `cutoffAt`, `cutoffLocal` (`2027-03-03 17:00`), `nextDate` |
-| `MIN_AMOUNT` | `minAmount`, `amount`, `unpricedCount` |
+| `MIN_AMOUNT` | `minAmount`, `amount`, `unpricedCount`, `currency` |
 | `PACK` | `productId`, `productName`, `quantity`, `unit`, `packQuantity`, `packUnit`, `suggestedQuantity` (satırın birimiyle, yukarı) |
 
 Hepsinde `blocking` ve hazır cümle `message` vardır. `nextDate` ve `suggestedQuantity` için tek dokunuşluk düzeltme düğmesi koyun.

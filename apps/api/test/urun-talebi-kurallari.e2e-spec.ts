@@ -360,6 +360,22 @@ describe('ürün talebi: kural, kalan stok, birleştirme, arşiv', () => {
       expect(r.ruleWarnings).toEqual([expect.objectContaining({ code: 'MIN_AMOUNT', blocking: false })]);
     });
 
+    it('en düşük tutar tedarik eden işletmenin para birimiyle söylenir', async () => {
+      const p = await card('Badem', 100, {}, 'kg', 2_000);
+      await setRule({ minAmount: 10_000 });
+      await db.query(`UPDATE businesses SET currency = 'EUR' WHERE id = $1`, [A.businessId]);
+      try {
+        const no = await api(subeM).post(PR).send(body([kg(p, 3)])).expect(409);
+        expect(no.body.message).toContain('60,00 EUR');
+        expect(no.body.message).not.toContain('TL');
+        expect((await api(subeM).post(`${PR}/check`).send(body([kg(p, 3)])).expect(200)).body.currency).toBe('EUR');
+        expect((await api(subeM).get(`${PR}/catalog`).query({ supplyWarehouseId: merkezDepo, warehouseId: subeDepo }).expect(200)).body.order.currency).toBe('EUR');
+        expect((await api(yoneten).get(`${PR}/rules`).expect(200)).body.items[0].currency).toBe('EUR');
+      } finally {
+        await db.query(`UPDATE businesses SET currency = 'TRY' WHERE id = $1`, [A.businessId]);
+      }
+    });
+
     it('koli katı: birim çevrilerek ölçülür, en yakın uygun miktar önerilir', async () => {
       const p = await card('Makarna', 100, { requestPackQuantity: 2.5 });
       expect((await api(A).get(`/stock/products/${p}`).expect(200)).body.product?.requestPackQuantity ?? (await api(A).get(`/stock/products/${p}`)).body.requestPackQuantity).toBe(2.5);
