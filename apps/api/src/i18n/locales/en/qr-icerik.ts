@@ -7,6 +7,9 @@ const dict: Record<string, string> = {
   "Bir ürüne en çok {n} etiket verilir.": "A product can have up to {n} tags.",
   "Etiketleri bu işletmenin açık etiketlerinden seçin.": "Choose tags from this business's active tags.",
   "Sıralamada bu işletmeye ait olmayan etiket var.": "The order contains a tag that does not belong to this business.",
+  "En çok 5 bahşiş tutarı tanımlanabilir.": "You can define up to 5 tip amounts.",
+  "Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.": "The tip amount must be between 0.01 and 10,000.",
+  "Varsayılan bahşiş seçeneklerden biri olmalı.": "The default tip must be one of the options.",
 };
 
 export default dict;

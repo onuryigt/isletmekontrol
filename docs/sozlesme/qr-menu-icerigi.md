@@ -60,3 +60,25 @@ Bayrak: `contentChannels: ["QR", "APP", "KIOSK"]`. `POST /pos/delivery/:branchId
 - Görsel `POST /pos/delivery/:branchId/image` ile yüklenir (`file` alanı, yanıt `{ "url": … }`). Başka hesabın görseli `400` döner.
 - `channels` bütün olarak yazılır: göndermezseniz kayıtlı içerik kalır, `null` hepsini kaldırır. Boş metin gönderilen alan silinir.
 - Adisyon, mutfak, fiş ve raporlar ürünün asıl adını kullanır. Garsona asıl adı göstermeye devam edin.
+
+## Misafirin telefonunda bahşiş seçenekleri
+
+İşletme ayarı: `PUT /pos/settings` (`settings` tam listedir). Yalnız işletme katmanında yazılır; profil ve terminal gönderirse `400 POS_SETTINGS_INVALID`. `GET` yanıtındaki `keys` içinde `mobileTipKind` varsa sunucu destekliyor demektir.
+
+| Alan | Değer |
+|---|---|
+| `mobileTips` | Öneriler açık mı (bugünkü anahtar) |
+| `mobileTipKind` | `PERCENT` (varsayılan) ya da `AMOUNT` |
+| `tipPresets` | Yüzdeler (bugünkü liste, kasada da kullanılır) |
+| `mobileTipAmounts` | Tutarlar, kuruş; en çok 5 |
+| `mobileTipDefault` | Önceden seçili değer; geçerli listeden biri olmalı, `null` seçimsiz |
+
+Son üç yeni alanı göndermeyen ekran kayıtlı değeri silmez; `null` kaldırır. Yüzde listesinden çıkan varsayılan kendiliğinden düşer.
+
+`POST /pos/qr/quote` yanıtı:
+
+```json
+{ "total": 10000, "tipOptions": { "kind": "AMOUNT", "options": [{ "value": 2000, "amount": 2000 }, { "value": 5000, "amount": 5000 }], "default": 2000 } }
+```
+
+`PERCENT` biçiminde `value` yüzde, `amount` kuruş karşılığıdır ve eski `tips` listesi de döner. `AMOUNT` biçiminde `tips` dönmez; eski ekran o zaman öneri göstermez. Öneri bilgi içindir: adisyon ve ödeme tutarını değiştirmez.

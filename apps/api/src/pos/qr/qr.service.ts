@@ -367,8 +367,7 @@ export class QrService {
         const extra = suggested.length ? { suggestions: suggested } : {};
         if (!qr.showRequestPrice || !price) return { total: null, ...extra };
         if (term || !price.total) return { ...price, ...extra };
-        const tips = await mobileTipOptions(tx, ctx, price.total);
-        return { ...price, ...(tips.length ? { tips } : {}), ...extra };
+        return { ...price, ...await mobileTipOptions(tx, ctx, price.total), ...extra };
       }
       const data = { ...key, guestName, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
       if (!term && !qr.direct) {

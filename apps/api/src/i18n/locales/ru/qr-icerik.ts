@@ -7,6 +7,9 @@ const dict: Record<string, string> = {
   "Bir ürüne en çok {n} etiket verilir.": "У товара может быть не более {n} меток.",
   "Etiketleri bu işletmenin açık etiketlerinden seçin.": "Выберите метки из активных меток этого заведения.",
   "Sıralamada bu işletmeye ait olmayan etiket var.": "В порядке есть метка, не принадлежащая этому заведению.",
+  "En çok 5 bahşiş tutarı tanımlanabilir.": "Можно задать не более 5 сумм чаевых.",
+  "Bahşiş tutarı 0,01 ile 10.000 arasında olmalı.": "Сумма чаевых должна быть от 0,01 до 10 000.",
+  "Varsayılan bahşiş seçeneklerden biri olmalı.": "Чаевые по умолчанию должны быть одним из вариантов.",
 };
 
 export default dict;
