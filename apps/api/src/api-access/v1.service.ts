@@ -10,6 +10,7 @@
 import { BadRequestException, ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { resolve } from '../sales/currency';
 import { addDays, zonedInstant } from '../common/clock';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -265,9 +266,9 @@ export class DataApiService {
     return this.run(key, ['SALES'], async (tx) => {
       const scope = await this.branchFilter(tx, key, q.branchId, 'SALES');
       const rows = await tx.$queryRaw<
-        { branch_id: string; day: Date; receipts: number; gross: number; returns: number; return_count: number; discount: number; cancelled: number; cancelled_total: number; guests: number }[]
+        { branch_id: string; day: Date; currency: string; receipts: number; gross: number; returns: number; return_count: number; discount: number; cancelled: number; cancelled_total: number; guests: number }[]
       >(Prisma.sql`
-        SELECT s.branch_id::text AS branch_id, s.business_date AS day,
+        SELECT s.branch_id::text AS branch_id, s.business_date AS day, UPPER(BTRIM(s.currency)) AS currency,
           COUNT(*) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE')::int AS receipts,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
@@ -279,15 +280,21 @@ export class DataApiService {
         FROM sales s
         WHERE s.business_date >= ${r.from}::date AND s.business_date <= ${r.to}::date
           ${scope ? Prisma.sql`AND s.branch_id = ANY(${scope}::uuid[])` : Prisma.empty}
-        GROUP BY s.branch_id, s.business_date
-        ORDER BY s.business_date, s.branch_id`);
+        GROUP BY s.branch_id, s.business_date, UPPER(BTRIM(s.currency))
+        ORDER BY s.business_date, s.branch_id, UPPER(BTRIM(s.currency))`);
+      // Birim satışın saklanan kodudur; satış yoksa anahtarın gördüğü işletmelerin ortak ayarı.
+      const settings = rows.length ? [] : await tx.business.findMany({ where: { accountId: key.accountId, branches: { some: scope ? { id: { in: scope } } : {} } }, select: { currency: true } });
+      const money = resolve(rows.map((x) => x.currency), settings.map((b) => b.currency));
       return {
         from: q.from,
         to: q.to,
-        currency: 'TRY',
+        // Birden çok birim varsa null: satırlar toplanmadan önce `items[].currency` ile ayrılmalıdır.
+        currency: money.currency,
+        currencies: money.currencies,
         items: rows.map((x) => ({
           branchId: x.branch_id,
           businessDate: x.day.toISOString().slice(0, 10),
+          currency: x.currency,
           receipts: x.receipts,
           grossTotal: tl(x.gross),
           returnsTotal: tl(x.returns),
