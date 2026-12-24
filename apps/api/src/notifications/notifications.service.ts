@@ -452,7 +452,8 @@ export class NotificationsService {
           ...matching,
           ...(q.before
             ? q.beforeId
-              ? { OR: [{ createdAt: { lt: q.before } }, { createdAt: q.before, id: { lt: q.beforeId } }] }
+              ? // Üst sınır ayrıca yazılır: dizin imleçten başlar, atlanan sayfalar yeniden okunmaz.
+                { createdAt: { lte: q.before }, OR: [{ createdAt: { lt: q.before } }, { id: { lt: q.beforeId } }] }
               : { createdAt: { lt: q.before } }
             : {}),
         },
