@@ -10,6 +10,7 @@ import request from 'supertest';
 
 import type { HttpRequest, HttpResponse } from '../src/ai/own-key/providers';
 import { AI_PROVIDER, PlatformAiProvider } from '../src/ai/provider';
+import { AiToolsService } from '../src/ai/tools';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const reply = (text: string, input = 40, output = 10): HttpResponse => ({
@@ -114,5 +115,32 @@ describe('asistan yanıtının ayrıntısı', () => {
     expect((await ask({ text: 'Birimsiz' })).messages[1]).toMatchObject({ provider: 'claude', inputTokens: null, outputTokens: null, effort: 'medium' });
     await db.query('UPDATE ai_messages SET provider=NULL, input_tokens=NULL, output_tokens=NULL, effort=NULL, duration_ms=NULL WHERE conversation_id=$1', [r.conversation.id]);
     expect((await read())[1]).toMatchObject({ content: 'Yanıt.', ...empty });
+  });
+
+  it('okunan her rapor süresi ve sonucuyla listelenir; biri okunamazsa ötekiler yanıtlanır', async () => {
+    const one = (await ask({ text: 'Onay bekleyen neler var?', tool: 'pending_approvals' })).messages[1];
+    expect(one.reports).toEqual([{ key: 'pending_approvals', label: expect.any(String), path: expect.stringMatching(/^\/panel/), ok: true, durationMs: expect.any(Number) }]);
+    expect((await ask({ text: 'Merhaba nasılsın' })).messages[1].reports).toEqual([]);
+
+    const tools = app.get(AiToolsService) as unknown as { runners: Record<string, () => Promise<unknown>> };
+    const real = tools.runners.revenue_today;
+    tools.runners.revenue_today = async () => {
+      throw new Error('sorgu zaman aşımı');
+    };
+    try {
+      const r = await ask({ text: 'Bugün neye öncelik vermeliyim?', tool: 'daily_priorities' });
+      const given = r.messages[1];
+      expect(given.content).toContain('okunamayan alanlar: Satış');
+      expect(given.reports.length).toBeGreaterThan(1);
+      expect(given.reports.filter((x: any) => !x.ok).map((x: any) => x.key)).toEqual(['revenue_today']);
+      expect(given.reports.map((x: any) => x.key)).not.toContain('daily_priorities');
+      const saved = (await api().get(`/ai/conversations/${r.conversation.id}`).expect(200)).body.messages[1];
+      expect(saved.reports).toEqual(given.reports);
+      expect(JSON.stringify(saved)).not.toContain('zaman aşımı');
+      await db.query("UPDATE ai_messages SET data = data - 'reports' WHERE id = $1", [saved.id]);
+      expect((await api().get(`/ai/conversations/${r.conversation.id}`).expect(200)).body.messages[1].reports).toBeNull();
+    } finally {
+      tools.runners.revenue_today = real;
+    }
   });
 });

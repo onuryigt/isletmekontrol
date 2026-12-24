@@ -37,7 +37,7 @@ import { completionCredits } from './credits';
 import { type Effort, thinkingLevels } from './own-key/effort';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
-import { AiToolsService, ToolResult } from './tools';
+import { AiToolsService, type ReportRead, ToolResult } from './tools';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
@@ -51,7 +51,7 @@ const DOCUMENT_LIMIT = 100_000;
 const HISTORY = 10;
 interface Reply { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string; detail?: AnswerDetail }
 /** Konuşmaya yazılmaya hazır yanıt. */
-type Answered = Reply & { scope: string; toolKey: string | null; durationMs: number }
+type Answered = Reply & { scope: string; toolKey: string | null; durationMs: number; reads: ReportRead[] }
 /** Sağlayıcının verdiği yanıtın ayrıntısı; hazır soruda yoktur. */
 type AnswerDetail = { provider: string; inputTokens: number | null; outputTokens: number | null; effort: Effort }
 /** Metindeki "bugün" ve "geçen ay" sözlerinin hangi güne göre yazıldığı. */
@@ -602,13 +602,14 @@ export class AiService {
     // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
     // Rapor araçları dönemi ve şube adını sorunun kendisinden okur.
     const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text } : {};
+    const reads: ReportRead[] = [];
 
-    const answered = (reply: Reply): Answered => ({ ...reply, scope, toolKey, durationMs: Math.round(performance.now() - began) });
+    const answered = (reply: Reply): Answered => ({ ...reply, scope, toolKey, reads, durationMs: Math.round(performance.now() - began) });
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
     const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
-      const r = await this.tools.run(toolKey, access, now, toolInput);
+      const r = await this.tools.run(toolKey, access, now, { ...toolInput, reads });
       const suggestions = r.denied ? [] : suggestedQuestions(toolKey, (await this.tools.shownPresets(access)).presets, r.followUps);
       return answered({
         content: r.text, sources: r.sources, intent: toolKey, model: null, credits: 0,
@@ -640,7 +641,7 @@ export class AiService {
     // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
     const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? (basis && previous);
     // Günlük yanıt ve ciro ilk yanıtın anıyla kurulur; diğer raporların dönemi zaten saklıdır.
-    const context = selected ? await this.tools.run(selected, access, basis && (!('period' in basis.answered) || isRevenue(selected)) ? basis.at : now, basis ? { answered: basis.answered } : toolInput) : null;
+    const context = selected ? await this.tools.run(selected, access, basis && (!('period' in basis.answered) || isRevenue(selected)) ? basis.at : now, { ...(basis ? { answered: basis.answered } : toolInput), reads }) : null;
     // Kapsam bilinmiyor ya da artık görülemiyorsa tahmin edilmez: kredi ayrılmadan yeni soru istenir.
     if (previous && (!context || context.denied)) return answered(this.askAgain((await this.tools.shownPresets(access)).presets, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
     const history = stored.slice(0, HISTORY).filter(m => savedScope(m.data) === scope).reverse();
@@ -735,7 +736,7 @@ export class AiService {
           role: 'ASSISTANT',
           content: reply.content,
           sources: reply.sources as unknown as Prisma.InputJsonValue,
-          data: { ...(reply.data as Prisma.InputJsonObject), scope },
+          data: { ...(reply.data as Prisma.InputJsonObject), reports: reply.reads as unknown as Prisma.InputJsonArray, scope },
           intent: reply.intent,
           model: reply.model,
           credits: spent,
@@ -948,6 +949,8 @@ function messageView(m: { id: string; role: string; content: string; sources: un
     /** u-ai: yanıtın dayanağı ve verinin okunduğu an (eski kayıtlarda yok). */
     grounding: ((m.data as { grounding?: string } | null)?.grounding ?? null) as Grounding | null,
     asOf: (m.data as { asOf?: string } | null)?.asOf ?? null,
+    /** Okunan raporlar, okunma sırasıyla; eski kayıtlarda null. */
+    reports: ((m.data as { reports?: ReportRead[] } | null)?.reports ?? null) as ReportRead[] | null,
     intent: m.intent,
     model: m.model,
     credits: m.credits,
