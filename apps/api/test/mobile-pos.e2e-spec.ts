@@ -55,6 +55,12 @@ describe('Müşteri uygulaması · satış ekranı bağı', () => {
     expect(menu.style.orders).toBe(true);
     const quote = (await http().post(`/mobile-app/pickup/${a.branchId}/quote`).set(h).send({ session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line] }).expect(200)).body;
     expect(quote.total).toBe(10000);
+    // Alt sınırın altında hesap tutarı ve eksik kalanı söyler, sipariş aynı bilgiyle reddedilir.
+    await a.save('/settings', { ...defaults.branch, minimum: 12500 });
+    const small = { session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line] };
+    expect((await http().post(`/mobile-app/pickup/${a.branchId}/quote`).set(h).send(small).expect(200)).body).toEqual({ ...quote, minimum: 12500, missing: 2500 });
+    expect((await http().post(`/mobile-app/pickup/${a.branchId}/order`).set(h).send(small).expect(400)).body).toMatchObject({ code: 'QR_MINIMUM', total: 10000, minimum: 12500, missing: 2500 });
+    await a.save('/settings', defaults.branch);
     // Başka üyenin bileti geçmez.
     const other = await join('Başka Gelal');
     await http().post(`/mobile-app/pickup/${a.branchId}/quote`).set('x-member-session', other.session).send({ session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line] }).expect(403);

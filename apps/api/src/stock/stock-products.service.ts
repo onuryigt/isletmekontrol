@@ -35,7 +35,7 @@ import {
 import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
-import { lockForUnitChange, rebaseRecipes, unitChangeBlocker, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
+import { lockForUnitChange, rebaseBranchLevels, rebasedLevel, rebasedListPrice, rebaseRecipes, unitChangeBlocker, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -482,8 +482,10 @@ export class StockProductsService {
       if (dto.unitId !== undefined && dto.unitId !== row.unitId) {
         // Miktarlar stok birimiyle saklanır: hareket varken birim değişirse geçmiş bozulur.
         await lockForUnitChange(tx, [id]);
-        const current = await tx.stockProduct.findUniqueOrThrow({ where: { id }, select: { unitId: true, lastCost: true } });
+        const current = await tx.stockProduct.findUniqueOrThrow({ where: { id }, select: { unitId: true, lastCost: true, criticalLevel: true, maxLevel: true, listPrice: true, requestPackQuantity: true, branchPrice: true } });
         if (current.unitId !== row.unitId) throw new ConflictException('Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.');
+        // Çevrilecek değerler kilit beklenirken değişmiş olabilir.
+        Object.assign(row, current);
         const moved = await tx.stockMovement.count({ where: { productId: id } });
         if (moved) throw new ConflictException('Bu ürünün hareketi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilirsiniz.');
         // Fiyat geçmişi de stok birimi başınadır: birim değişirse eski fiyatlar yeni birimin fiyatı sanılır.
@@ -498,6 +500,16 @@ export class StockProductsService {
       if (data.unitId) {
         const lines = await rebaseRecipes(tx, row, unitId, units);
         if (lines) changed.recipeLines = lines;
+        // İstekte gelmeyen seviye ve fiyat da yeni birime çevrilir; gelen değer yeni birimle yazılmış sayılır.
+        const [from, to] = [units.get(row.unitId)!, units.get(unitId)!];
+        dto = {
+          ...dto,
+          criticalLevel: dto.criticalLevel === undefined ? num(rebasedLevel(row.criticalLevel, from, to)) : dto.criticalLevel,
+          maxLevel: dto.maxLevel === undefined ? num(rebasedLevel(row.maxLevel, from, to)) : dto.maxLevel,
+          listPrice: dto.listPrice === undefined ? rebasedListPrice(row.listPrice, from, to) : dto.listPrice,
+        };
+        const branches = await rebaseBranchLevels(tx, id, from, to);
+        if (branches) changed.branchLevels = branches;
       }
       if (dto.displayUnitId !== undefined && dto.displayUnitId !== row.displayUnitId) {
         data.displayUnitId = dto.displayUnitId;
@@ -752,8 +764,10 @@ export class StockProductsService {
       const max = parseQuantityCell(cells.maxLevel);
       if (max === 'invalid') messages.push('Azami seviye sayı olmalı.');
       else if (max) data.maxLevel = max;
-      const effCritical = data.criticalLevel ?? existing?.criticalLevel ?? null;
-      const effMax = data.maxLevel ?? existing?.maxLevel ?? null;
+      // Birimi değişen kartın dosyada yazmayan seviyeleri yeni birime çevrilir.
+      const kept = (level: Dec | null | undefined) => (existing && data.unitId ? rebasedLevel(level ?? null, units.get(existing.unitId)!, units.get(data.unitId)!) : (level ?? null));
+      const effCritical = data.criticalLevel ?? kept(existing?.criticalLevel);
+      const effMax = data.maxLevel ?? kept(existing?.maxLevel);
       if (effCritical && effMax && effMax.gt(0) && effCritical.gt(effMax)) messages.push('Kritik seviye azami seviyeden büyük olamaz.');
 
       const price = parsePriceCell(cells.listPrice);
@@ -829,15 +843,28 @@ export class StockProductsService {
       const d = r.data!;
       const barcodes = d.barcodes;
       if (d.productId) {
-        const card = d.unitId ? await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true, requestPackQuantity: true, branchPrice: true } }) : null;
-        if (card) await rebaseRecipes(tx, card, d.unitId!, units);
+        const card = d.unitId ? await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true, requestPackQuantity: true, branchPrice: true, criticalLevel: true, maxLevel: true, listPrice: true } }) : null;
+        const [from, to] = card ? [units.get(card.unitId)!, units.get(d.unitId!)!] : [];
+        if (card) {
+          await rebaseRecipes(tx, card, d.unitId!, units);
+          await rebaseBranchLevels(tx, card.id, from!, to!);
+        }
         await tx.stockProduct.update({
           where: { id: d.productId },
           data: {
             ...(d.name ? { name: d.name } : {}),
             ...(d.categoryName ? { categoryId: categoryId.get(nameKey(d.categoryName))! } : {}),
             ...(d.type ? { type: d.type } : {}),
-            ...(card ? { unitId: d.unitId, requestPackQuantity: rebasedPack(card.requestPackQuantity, units.get(card.unitId)!, units.get(d.unitId!)!), branchPrice: rebasedPrice(card.branchPrice, units.get(card.unitId)!, units.get(d.unitId!)!) } : {}),
+            ...(card && from && to
+              ? {
+                  unitId: d.unitId,
+                  requestPackQuantity: rebasedPack(card.requestPackQuantity, from, to),
+                  branchPrice: rebasedPrice(card.branchPrice, from, to),
+                  criticalLevel: rebasedLevel(card.criticalLevel, from, to),
+                  maxLevel: rebasedLevel(card.maxLevel, from, to),
+                  listPrice: rebasedListPrice(card.listPrice, from, to),
+                }
+              : {}),
             ...(d.displayUnitId !== undefined ? { displayUnitId: d.displayUnitId } : {}),
             ...(d.criticalLevel ? { criticalLevel: d.criticalLevel } : {}),
             ...(d.maxLevel ? { maxLevel: d.maxLevel } : {}),

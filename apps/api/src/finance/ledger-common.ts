@@ -131,10 +131,11 @@ export async function ownersWithTag(tx: Tx, ownerType: LedgerTagOwner, tagId: st
  * süzünce o kalemi içeren belge de görünmelidir.
  */
 export async function invoicesWithTag(tx: Tx, tagId: string): Promise<string[]> {
-  const [own, lineIds] = await Promise.all([ownersWithTag(tx, 'INVOICE', tagId), ownersWithTag(tx, 'INVOICE_LINE', tagId)]);
-  if (lineIds.length === 0) return own;
-  const lines = await tx.ledgerInvoiceLine.findMany({ where: { id: { in: lineIds } }, select: { invoiceId: true } });
-  return [...new Set([...own, ...lines.map((l) => l.invoiceId)])];
+  // Tek sorgu: etiketli kalemler kimlik listesiyle sorulunca 32 binden sonra açılmıyordu.
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT owner_id::text AS id FROM ledger_tag_links WHERE owner_type = 'INVOICE' AND tag_id = ${tagId}::uuid
+    UNION SELECT l.invoice_id::text FROM ledger_tag_links t JOIN ledger_invoice_lines l ON l.id = t.owner_id WHERE t.owner_type = 'INVOICE_LINE' AND t.tag_id = ${tagId}::uuid`;
+  return rows.map((r) => r.id);
 }
 
 /**

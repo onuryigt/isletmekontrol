@@ -10443,6 +10443,7 @@ model PosExternalOrder {
   delivery   PosDelivery @relation(fields: [accountId, branchId, deliveryId], references: [accountId, branchId, id], onDelete: Cascade)
 
   @@unique([branchId, platform, externalId])
+  @@index([accountId, deliveryId])
   @@index([accountId, branchId])
   @@map("pos_external_orders")
 }
@@ -12305,6 +12306,8 @@ model PurchaseReceipt {
   branchId        String    @map("branch_id") @db.Uuid
   warehouseId     String    @map("warehouse_id") @db.Uuid
   stockEntryId    String?   @map("stock_entry_id") @db.Uuid
+  /// Teslimde atlanan mal, onu karşılayan fatura düşünce sonradan yazılan stok girişleri.
+  lateEntryIds    String[]  @default([]) @map("late_entry_ids") @db.Uuid
   receiptDate     DateTime  @map("receipt_date") @db.Date
   /// ACTIVE, CANCELLED
   status          String    @default("ACTIVE")

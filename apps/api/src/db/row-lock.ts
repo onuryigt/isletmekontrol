@@ -9,6 +9,7 @@
  */
 import { Prisma } from '@prisma/client';
 
+import { idList } from './id-list';
 import type { Tx } from './prisma.service';
 
 export type LockableTable =
@@ -28,5 +29,5 @@ export async function lockRow(tx: Tx, table: LockableTable, id: string): Promise
 
 /** Birden çok satırı hep aynı sırayla kilitler: iki işlem birbirini ters sırada bekleyip kilitlenmez. */
 export async function lockRows(tx: Tx, table: LockableTable, ids: string[]): Promise<void> {
-  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM ${Prisma.raw(table)} WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`);
+  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT t.id FROM ${idList(ids)} JOIN ${Prisma.raw(table)} t ON t.id = w.id ORDER BY t.id FOR NO KEY UPDATE OF t`);
 }

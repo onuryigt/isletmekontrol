@@ -100,6 +100,8 @@ export interface ImportPlan {
 
 /** Ad karşılaştırması: Türkçe küçük harf, boşluklar tek. */
 export const foldName = (s: string) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
+/** Kod, veri tabanındaki tekillik kuralıyla karşılaştırılır: lower(code). Türkçe küçültme "SAHIP" ile "sahip"i ayrı sayardı. */
+export const codeKey = (code: string) => code.replace(/İ/g, 'i').toLowerCase();
 
 const text = (v: string | null | undefined) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '') || null;
 
@@ -158,7 +160,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext, lang: 
 
   const byKey = new Map(ctx.items.map((i) => [i.productKey, i]));
   const codes = new Map<string, string>();
-  for (const i of ctx.items) if (i.code && !i.archived) codes.set(foldName(i.code), i.name);
+  for (const i of ctx.items) if (i.code && !i.archived) codes.set(codeKey(i.code), i.name);
   const names = new Map<string, string>();
   for (const i of ctx.items) if (!i.archived) names.set(foldName(i.name), i.name);
 
@@ -310,12 +312,12 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext, lang: 
       continue;
     }
     if (code) {
-      const owner = codes.get(foldName(code));
+      const owner = codes.get(codeKey(code));
       if (owner) {
         fail(`"${code}" kodu "${owner}" ürününde kullanılıyor.`);
         continue;
       }
-      const codeRow = seenCodes.get(foldName(code));
+      const codeRow = seenCodes.get(codeKey(code));
       if (codeRow !== undefined) {
         fail(`"${code}" kodu ${codeRow}. satırda da var.`);
         continue;
@@ -359,7 +361,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext, lang: 
 
     out.status = 'create';
     seenKeys.set(productKey, r.row);
-    if (code) seenCodes.set(foldName(code), r.row);
+    if (code) seenCodes.set(codeKey(code), r.row);
     for (const b of all) seenBarcodes.set(b, r.row);
     items.push({ row: r.row, name, code, barcode, extraBarcodes: extras, productKey, price, taxRateBp: out.taxRateBp, saleUnit: unit, description, nameI18n, descriptionI18n, categoryKey });
   }
