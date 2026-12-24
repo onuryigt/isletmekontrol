@@ -301,7 +301,7 @@ export class FiscalService implements OnApplicationBootstrap {
     if (await tx.posTicketPayment.count({where:{ticketId:id,status:{in:['PENDING','PENDING_DEVICE_VOID']}}}))
       fail(409,'PENDING_PAYMENTS',tmsg('Önce bekleyen cihaz işlemini tamamlayın.'));
     if (!state?.number || (cmd === 'CANCEL' ? state.state !== 'SENT' : !['ISSUED','PARTIAL'].includes(state.state)) ||
-      t.refunds.length || !fiscalDriver().cancel(state.number)) throw new ConflictException('Belge iptal edilemiyor.');
+      t.refunds.some(r => r.kind !== 'OPEN_RETURN') || !fiscalDriver().cancel(state.number)) throw new ConflictException('Belge iptal edilemiyor.');
     await this.record(tx,c,d,cmd,id,{number:state.number});
     if (cmd === 'VOID') await tx.posFiscalDocument.updateMany({where:{ticketId:id,branchId,kind:'RECEIPT',status:'OK'},data:{status:'VOID'}});
     const invoice = await tx.posFiscalDocument.count({where:{branchId,ticketId:id,kind:{in:['INVOICE','ARCHIVE']},status:'OK'}});

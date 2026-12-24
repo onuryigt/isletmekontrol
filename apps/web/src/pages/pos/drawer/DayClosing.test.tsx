@@ -1,3 +1,4 @@
+import { DeliveryScreen } from '../delivery/DeliveryScreen';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
@@ -6,6 +7,7 @@ import { translate } from '../terminalWords';
 import { formatShare } from './CountSummary';
 import { ClosePrompt } from './DayClosing';
 import dayClosingSource from './DayClosing.tsx?raw';
+import { DrawerHistory } from './DrawerHistory';
 import { ClosingResult, Drawer, type DrawerView } from './Drawer';
 import { Result } from './Report';
 import type { Count, State } from './types';
@@ -277,11 +279,51 @@ describe('Sayılmış günü bitirmek', () => {
     fireEvent.click(await button(pastButton));
     post.mockImplementation(async () => { server.state = opened; throw new TypeError('Failed to fetch'); });
     fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
-    expect(await screen.findByText('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.')).toBeVisible();
+    expect(await screen.findByText('1 Oca 2026 · Gün sonu alındı.')).toBeVisible();
+    expect(screen.queryByText('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.')).toBeNull();
     expect(screen.queryByRole('button', { name: pastButton })).toBeNull();
     expect(screen.queryByText('Kapanmamış iş günleri')).toBeNull();
     expect(screen.queryByLabelText('Kapanış fişini yazdır')).toBeNull();
     expect(post).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Kaybolan yanıt ve gizli sayım', () => {
+  it.each([['liste gelmezse', 'offline'], ['gün listede duruyorsa', 'listed'], ['o günün kasası yeniden açıldıysa', 'reopened']])('unutulan günün yanıtı kaybolur ve %s sonuç kesin yazılmaz', async (_, kind) => {
+    const { server, get, post } = show('close', { ...opened, unfinishedDays: [yesterday] });
+    fireEvent.click(await button(pastButton));
+    post.mockImplementation(async () => {
+      if (kind === 'offline') get.mockRejectedValue(new TypeError('Failed to fetch'));
+      if (kind === 'reopened') server.state = { ...opened, day: yesterday, session: { ...till, id: 's2', overdue: true } };
+      throw new TypeError('Failed to fetch');
+    });
+    fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
+    expect(await screen.findByText('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.')).toBeVisible();
+    expect(screen.queryByText(/Gün sonu alındı/)).toBeNull();
+  });
+  it('başkasının sayımı gelmeyince kasiyer yalnız kendi sayımını görür, ekran bozulmaz', () => {
+    const { cash: _a, card: _b, mobile: _c, banks: _d, totalDiff: _e, diff: _f, system: _g, ...rest } = result;
+    const share = { total: 0, currencyTotals: [] };
+    render(<Result data={{ ...rest, currency: 'TRY', countHidden: true, tills: [{ name: 'Ana kasa', cashier: 'Mine', sessionId: 'a', share },
+      { name: 'Ana kasa', cashier: 'Ayşe', sessionId: 'b', share, cash: 700, totalDiff: -300, opening: 1000, previousCarryOver: 1000, openingDifference: 0 }] } as unknown as Count}/>);
+    expect(screen.getByText('Ayşe · Nakit ₺7,00 · Toplam fark -₺3,00')).toBeVisible();
+    expect(screen.queryByText(/^Mine · Nakit/)).toBeNull();
+    expect(screen.getByText('Diğer kasaların sayımını yalnız rapor yetkisi olanlar görür.')).toBeVisible();
+    expect(screen.queryByText(/Beklenen/)).toBeNull();
+  });
+  it('gün sonunda bırakılandan eksik açılan kasa yazar, tam açılan yazmaz', () => {
+    const share = { total: 0, currencyTotals: [] };
+    const till = { name: 'Ana kasa', cashier: 'Ayşe', share, cash: 0, totalDiff: 0, previousCarryOver: 10000 };
+    render(<Result data={{ ...result, currency: 'TRY', tills: [{ ...till, sessionId: 'a', opening: 7000, openingDifference: -3000 }, { ...till, sessionId: 'b', opening: 10000, openingDifference: 0 }] }}/>);
+    expect(screen.getAllByText(/Açılış farkı/)).toHaveLength(1);
+    expect(screen.getByText('Önceki kasadan kalan ₺100,00 · Açılış ₺70,00 · Açılış farkı -₺30,00')).toBeVisible();
+  });
+  it('geçmişte kasa kapanışının ve Z satırının farkı yazar', () => {
+    const row = { actor: 'Ayşe', createdAt: '2026-01-02T08:00:00Z', reason: '' };
+    render(<DrawerHistory tz="Europe/Istanbul" currency="TRY" rows={[{ ...row, id: 'a', kind: 'TILL_CLOSE', amount: 7000, diff: -3000 }, { ...row, id: 'b', kind: 'Z', amount: 9000, diff: 0 }, { ...row, id: 'c', kind: 'IN', amount: 500 }] as never}/>);
+    expect(screen.getByText(/₺70,00 · Fark -₺30,00/)).toBeVisible();
+    expect(screen.getByText(/₺90,00 · Fark ₺0,00/)).toBeVisible();
+    expect(screen.getAllByText(/Fark/)).toHaveLength(2);
   });
 });
 
@@ -551,6 +593,49 @@ describe('Son kontrolde nakit ve adisyon devri', () => {
     expect(screen.queryByText(/Masa 7 ·/)).toBeNull();
     expect(post).not.toHaveBeenCalled();
   });
+});
+
+it.each([true, false])('kurye devrinin yanıtı kaybolunca Z kararı güncel kasa kaydına bağlıdır (kaydedildi %s)', async saved => {
+  const held = { ...opened, till: { businessDate: today, acceptsUntil: opened.to, expired: true },
+    control: { ...control, couriers: 1 }, tillControl: { ...checks, couriers: 1 } };
+  const before = show('close', held);
+  expect(await button('Sayımı kaydet ve Z al')).toBeDisabled();
+  expect(before.post).not.toHaveBeenCalled();
+  before.unmount();
+
+  const person = { membershipId: 'u', name: 'Deniz' };
+  const shift = { ...person, id: 'shift-9', active: 0, daily: 2, cash: 15050, canHandOver: true };
+  let handedOver = false;
+  const delivery = {
+    get: vi.fn(async () => ({ staff: [person], branch: { assign: true }, orders: [], platforms: [],
+      counts: { ALL: 0 }, couriers: handedOver ? [] : [shift], urgent: [], canManage: true })),
+    post: vi.fn(async () => {
+      handedOver = saved;
+      throw new ApiError(0, 'Bağlantı kesildi.');
+    }),
+  };
+  const driver = render(<DeliveryScreen courier api={{ delivery } as unknown as PosApi} membershipId="u"
+    onFatal={() => false} onLock={vi.fn()} />);
+  fireEvent.click(await button('Nakdi devret ve kapat'));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog).toHaveTextContent('₺150,50');
+  twice(within(dialog).getByRole('button', { name: 'Devri onayla' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(delivery.post.mock.calls).toEqual([['/shift/close', { membershipId: 'u', shiftId: 'shift-9', expectedCash: 15050 }]]);
+  expect(await button(saved ? 'Vardiya aç' : 'Nakdi devret ve kapat')).toBeEnabled();
+  driver.unmount();
+
+  const after = show('close', handedOver ? { ...held, control, tillControl: checks } : held);
+  const finish = await button('Sayımı kaydet ve Z al');
+  if (!saved) {
+    expect(finish).toBeDisabled();
+    expect(after.post).not.toHaveBeenCalled();
+    return;
+  }
+  typeCash('160,50');
+  await endWithCount();
+  await waitFor(() => expect(after.post).toHaveBeenCalledTimes(1));
+  expect(after.post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ cash: 16050, sessionId: 's' }));
 });
 
 describe('Onaylanan çevrimdışı kuyruk', () => {

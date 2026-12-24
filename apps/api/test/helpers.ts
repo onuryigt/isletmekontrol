@@ -12,7 +12,7 @@ export function testEnv(): { ownerUrl: string; appUrl: string } {
 /**
  * Test uygulaması. `mail` verilirse e-postalar gerçek gönderici yerine bu
  * nesneye gider (ör. `MemoryMailSender`). `connections` veritabanı bağlantı
- * sayısıdır: verilmezse makinenin çekirdek sayısından çıkar, CI'da 5'e iner.
+ * sayısıdır: verilmezse sunucudaki varsayılan (`poolSize`) geçerlidir.
  */
 export async function createTestApp(
   opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown; connections?: number } = {},

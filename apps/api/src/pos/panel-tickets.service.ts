@@ -30,6 +30,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { currentRequestMeta } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
@@ -38,6 +39,7 @@ import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
 import { lineTotal } from './money';
 import { loadMenuDefs } from './option-defs';
+import { OPEN_RETURN, refundParts } from './payments';
 import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { applyDuePrices } from './price-schedule';
@@ -91,6 +93,7 @@ export const EVENT_LABEL: Record<string, string> = {
   CLOSE: 'Adisyon kapatıldı',
   PAYMENT_VOID: 'Ödeme silindi',
   PAYMENT_EDIT: 'Ödeme düzeltildi',
+  PAYMENT_RETURN: 'Ödeme iade edildi',
   REOPEN: 'Adisyon yeniden açıldı',
   REFUND: 'İade',
   REFUND_RESULT: 'Cihaz iade sonucu',
@@ -219,6 +222,7 @@ export class PosPanelTicketsService {
       select: { name: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } },
     });
     if (!branch) throw new NotFoundException('Şube bulunamadı.');
+    currentRequestMeta().branchId = t.branchId;
     return {
       accountId: access.accountId,
       businessId: t.businessId,
@@ -328,7 +332,7 @@ export class PosPanelTicketsService {
     const [ticket, events, refunds, locked, methods] = await Promise.all([
       this.tickets.get(ctx, id),
       tx.posTicketEvent.findMany({ where: { ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] }),
-      tx.posRefund.findMany({ where: { ticketId: id, saleId: { not: null } }, orderBy: { seq: 'asc' } }),
+      tx.posRefund.findMany({ where: { ticketId: id, OR: [{ saleId: { not: null } }, { kind: OPEN_RETURN }] }, orderBy: { seq: 'asc' } }),
       this.closingLocked(tx, head),
       tx.posPaymentMethod.findMany({
         where: { businessId: head.businessId, archivedAt: null },
@@ -362,7 +366,7 @@ export class PosPanelTicketsService {
           id: e.id,
           at: e.createdAt,
           type: e.type,
-          label: e.type === 'REFUND' && payload?.pendingDeviceRefund === true ? 'Cihaz iade isteği' : (EVENT_LABEL[e.type] ?? e.type),
+          label: (e.type === 'REFUND' || e.type === 'PAYMENT_RETURN') && payload?.pendingDeviceRefund === true ? 'Cihaz iade isteği' : (EVENT_LABEL[e.type] ?? e.type),
           actorName: e.actorName,
           membershipId: e.membershipId,
           terminalName: e.terminalId ? (termName.get(e.terminalId) ?? null) : PANEL_TERMINAL_NAME,
@@ -373,7 +377,8 @@ export class PosPanelTicketsService {
           payload: eventPayloadFor(e.type, payload, showCost),
         };
       }),
-      refunds: refunds.map((r) => ({
+      // Sonucu gelmeyen ya da cihazın reddettiği iade para çıkarmadı.
+      refunds: refunds.filter((r) => r.saleId || refundParts(r).every((p) => p.status === 'SUCCESS')).map((r) => ({
         id: r.id,
         seq: r.seq,
         kind: r.kind,
@@ -405,6 +410,7 @@ export class PosPanelTicketsService {
           removeLine: has('POS_VOID'),
           reopen: has('POS_REOPEN'),
           voidPayment: has('POS_PAYMENT_VOID'),
+          returnPayment: has('POS_REFUND'),
           /** POS-10b: "sonra eşle" kart ödemesini eşleme. */
           matchPayment: has('POS_PAYMENT_EDIT'),
           /** Satılmış kalemin ürününü değiştir: iptal + fiyat değiştirme yetkisi birlikte. */
@@ -511,6 +517,20 @@ export class PosPanelTicketsService {
   }
 
   /**
+   * Kasası sayılmış ödemeyi açık adisyonda iade et (iadenin yetkisi ve onay
+   * kuralı). Para bugünden çıktığı için onaylı eski kapanış buna engel değildir.
+   */
+  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
+    const { t, ctx } = await this.prepare(access, id, 'POS_REFUND');
+    try {
+      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
+      return { ticket: res.ticket };
+    } finally {
+      await this.release(ctx, id);
+    }
+  }
+
+  /**
    * Kalem kaldır (iptal). Açık adisyonda doğrudan VOID_LINE; kapanmış
    * adisyonda 14 gün içinde REOPEN → VOID_LINE → CLOSE (tek istekte).
    */
@@ -524,7 +544,7 @@ export class PosPanelTicketsService {
       const qty = body.quantity !== undefined && body.quantity < full ? body.quantity : full;
       const unpaid = full - Number(line.paidQuantity);
       if (Number(line.paidQuantity) > 0 && qty > unpaid + 1e-9) {
-        throw conflict('LINE_PAID', tmsg('{name} kaleminin {paidQuantity} adedi ödendi; önce ödemeyi silin.', { name: line.name, paidQuantity: Number(line.paidQuantity) }), { lineId });
+        throw conflict('LINE_PAID', tmsg('{name} kaleminin {paidQuantity} adedi ödendi; önce ödemeyi silin ya da iade edin.', { name: line.name, paidQuantity: Number(line.paidQuantity) }), { lineId });
       }
       if (t.status === 'PAID') {
         // Kalem çıkınca toplam ödenenin altına düşüyorsa (önce iade/ödeme silme).
@@ -723,7 +743,7 @@ export class PosPanelTicketsService {
     const line = lines.find((l) => l.id === lineId);
     if (!line || line.parentLineId || line.removedAt) throw new NotFoundException({ statusCode: 404, code: 'POS_LINE_NOT_FOUND', message: 'Kalem bulunamadı.' });
     if (line.menuItemId === pick.menuItemId) throw new BadRequestException({ statusCode: 400, code: 'POS_SAME_PRODUCT', message: 'Kalem zaten bu ürün; başka bir ürün seçin.' });
-    if (Number(line.paidQuantity) > 0) throw conflict('LINE_PAID', tmsg('{name} kalemine ürün bazlı ödeme alındı; önce ödemeyi silin.', { name: line.name }), { lineId });
+    if (Number(line.paidQuantity) > 0) throw conflict('LINE_PAID', tmsg('{name} kalemine ürün bazlı ödeme alındı; önce ödemeyi silin ya da iade edin.', { name: line.name }), { lineId });
     if (Number(line.refundedQuantity) > 0) throw conflict('LINE_REFUNDED', tmsg('{name} kaleminde iade var; ürünü değiştirilemez.', { name: line.name }), { lineId });
 
     const item = await tx.posMenuItem.findFirst({

@@ -128,7 +128,7 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const t = data.ticket;
   const currency = data.currency ?? saleCurrency;
   const panel = data.panel;
-  const can = panel?.can ?? { addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false };
+  const can = panel?.can ?? { addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false, returnPayment: false };
   const rest = remainingOf(t);
   const blocker = closeBlocker(t, currency);
   const locked = !!panel?.closingLocked;
@@ -221,7 +221,9 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
               {t.payments.map((p) => {
                 const s = statusOf(p);
                 const badge = PAYMENT_STATUS_TEXT[s] ?? { label: s, status: 'locked' as const };
-                const voidable = open && can.voidPayment && !locked && (s === 'SUCCESS' || s === 'PENDING');
+                const voidable = open && can.voidPayment && !locked && !p.returnable && (s === 'SUCCESS' || s === 'PENDING');
+                // Kasası sayılmış ödeme silinmez; para bugünden iade edilir, eski günün kapanışı değişmez.
+                const returnable = open && !!can.returnPayment && !!p.returnable;
                 return (
                   <TableRow key={p.id}>
                     <TableCell>
@@ -244,7 +246,11 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
                       )}
                     </TableCell>
                     <TableCell align="right">
-                      {voidable ? (
+                      {returnable ? (
+                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'return', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini iade et', { name: p.name })}>
+                          {translate('İade et')}
+                        </Button>
+                      ) : voidable ? (
                         <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
                           {translate('Sil')}
                         </Button>
@@ -397,7 +403,7 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
               <Box component="li" key={r.id} sx={(th) => ({ ...frame(th), p: 1.25 })}>
                 <Stack direction="row" justifyContent="space-between" spacing={1}>
                   <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
-                    {r.kind === 'FULL' ? translate('Tam iade') : translate('Kısmi iade')}
+                    {r.kind === 'OPEN_RETURN' ? translate('Açık adisyon iadesi') : r.kind === 'FULL' ? translate('Tam iade') : translate('Kısmi iade')}
                     {r.seq ? ` #${r.seq}` : ''}
                   </Typography>
                   <Typography sx={{ fontWeight: 600, fontSize: 14, ...numeric }}>{fmtMoney(r.amount, currency)}</Typography>
@@ -545,11 +551,13 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
 type ReasonTarget =
   | { kind: 'remove'; ticketId: string; lineId: string; label: string; max: number }
   | { kind: 'void'; ticketId: string; paymentId: string; label: string }
+  | { kind: 'return'; ticketId: string; paymentId: string; label: string }
   | { kind: 'reopen'; ticketId: string };
 
 const REASON_COPY: Record<ReasonTarget['kind'], { title: string; action: string; reasons: string[]; hint: string }> = {
   remove: { title: tx('Kalemi kaldır'), action: tx('Kaldır'), reasons: [tx('Hatalı giriş'), tx('Müşteri vazgeçti'), tx('Ürün gelmedi'), tx('Diğer')], hint: tx('Kalem iptal edilir; tutarı adisyondan düşer. 14 gün içinde geri alınabilir.') },
   void: { title: tx('Ödemeyi sil'), action: tx('Sil'), reasons: [tx('Yanlış yöntem'), tx('Yanlış tutar'), tx('Müşteri vazgeçti'), tx('Diğer')], hint: tx('Kart ödemesi cihazda iptal edilir. Silinen ödeme fişte "silindi" olarak kalır, toplamlara girmez.') },
+  return: { title: tx('Ödemeyi iade et'), action: tx('İade et'), reasons: [tx('Müşteri iade etti'), tx('Hatalı tahsilat'), tx('Ürün hatalı'), tx('Şikâyet'), tx('Diğer')], hint: tx('Bu ödemenin kasası sayıldı. Nakit iade şimdi açık olan kasadan çıkar; sayılmış kasa ve o günün kapanışı değişmez.') },
   reopen: { title: tx('Adisyonu yeniden aç'), action: tx('Yeniden aç'), reasons: [tx('Ödeme düzeltme'), tx('Ürün eklenecek'), tx('Yanlış kapatıldı'), tx('Diğer')], hint: tx('Adisyon açılır; ödemeler kalır. Düzeltmeden sonra yeniden kapatın.') },
 };
 
@@ -559,11 +567,11 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
   const [note, setNote] = useState('');
   const [qty, setQty] = useState(target.kind === 'remove' ? String(target.max) : '');
   const [problem, setProblem] = useState<string | null>(null);
-  // Alınmış ödemeyi silmek onay isteyebilir; onay penceresinden vazgeçilirse null döner ve bu pencere açık kalır.
+  // Alınmış ödemeyi silmek ya da iade etmek onay isteyebilir; onay penceresinden vazgeçilirse null döner ve bu pencere açık kalır.
   const approval = useApproval(null);
   const run = useAccountMutation((api, body: Record<string, unknown>): Promise<unknown> => {
     if (target.kind === 'remove') return api.post(`/pos-admin/tickets/${target.ticketId}/lines/${target.lineId}/remove`, body);
-    if (target.kind === 'void') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/void`, { ...body, ...(ok ? { approval: ok } : {}) }), target.label);
+    if (target.kind === 'void' || target.kind === 'return') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/${target.kind}`, { ...body, ...(ok ? { approval: ok } : {}) }), target.label);
     return api.post(`/pos-admin/tickets/${target.ticketId}/reopen`, body);
   }, POS_ADMIN_TICKET_INVALIDATE);
   const titleId = useId();
@@ -579,7 +587,7 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
       if (n !== target.max) body.quantity = n;
     }
     setProblem(null);
-    run.mutate(body, { onSuccess: (done) => { if (target.kind !== 'void' || done) onClose(); } });
+    run.mutate(body, { onSuccess: (done) => { if ((target.kind !== 'void' && target.kind !== 'return') || done) onClose(); } });
   };
   return (
     <>

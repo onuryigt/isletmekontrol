@@ -32,7 +32,7 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
   };
   const trace: string[] = [];
   const tx = {
-    $queryRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     posTerminal: { findUniqueOrThrow: async () => ({ branch: { businessId: ctx.businessId } }), findUnique: async () => ({ name: 'Kasa' }) },
     posSettings: { findUnique: async () => null },
     posPaymentMethod: { findUnique: async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType: 'CARD', loyaltyAllowed: true }) },

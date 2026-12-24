@@ -166,7 +166,7 @@ describe('kurye özeti', () => {
   const load = (deliveries: unknown[], shifts: unknown[], returned: unknown[] = [], units: unknown[] = []) => {
     const calls = { units: jest.fn(async (_: Prisma.Sql) => units), deliveries: jest.fn(async (_: Prisma.Sql) => deliveries), shifts: jest.fn(async (_: any) => shifts), returned: jest.fn(async (_: Prisma.Sql) => returned) };
     const $queryRaw = (sql: Prisma.Sql) => sql.text.includes('FROM pos_deliveries') ? calls.deliveries(sql) : sql.text.includes('FROM pos_courier_shifts') ? calls.units(sql) : calls.returned(sql);
-    return { calls, tx: { posCourierShift: { findMany: calls.shifts }, $queryRaw } as never };
+    return { calls, tx: { posDrawerSession: { findMany: async () => [] }, posCourierShift: { findMany: calls.shifts }, $queryRaw } as never };
   };
   const by = (s: ReturnType<typeof shift>) => ({ membershipId: s.membershipId, name: s.name, shiftAt: s.createdAt });
   const ece = shift('uye-1', 'Ece', 700);
@@ -245,7 +245,7 @@ it('oturum verilince iki liste de o kasa oturumunun aralığına iner', async ()
   const session = { openedAt: new Date(+at + 1000), closedAt: new Date(+at + 5000) };
   const query = jest.fn(async (_: Prisma.Sql) => []);
   const findFirst = jest.fn(async (_: any): Promise<typeof session | null> => session);
-  const tx = { posDrawerSession: { findFirst }, posCourierShift: { findMany: async () => [] },
+  const tx = { posDrawerSession: { findFirst, findMany: async () => [] }, posCourierShift: { findMany: async () => [] },
     posMenuItem: { findMany: async () => [] }, $queryRaw: query } as never;
   const rows = [receipt('a', [item('Çay', 1, 2000)]), receipt('b', [item('Çay', 1, 2000)], { soldAt: new Date(+at + 2000) })] as unknown as Rows;
   const all = await reportLists(tx, period as never, rows, 'TRY', {});

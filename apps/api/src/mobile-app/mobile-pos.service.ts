@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
 import { actorName } from '../finance/finance-common';
 import { OrdersService } from '../pos/delivery/orders.service';
 import { settings as deliverySettings } from '../pos/delivery/settings';
@@ -25,6 +26,7 @@ import { cartOf, checkMinimum, quote, validateCart } from '../pos/qr/cart';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
 import { quoteRefund, refundablePayments } from '../pos/refund-quote';
+import { returnablePayments } from '../pos/payments';
 import { gateAppRefund, reasonOptions } from '../pos/ticket-ops';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
@@ -64,6 +66,7 @@ type Branch = { id: string; name: string; businessId: string; timezone: string |
 
 function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
   const absent = null as unknown as string;
+  currentRequestMeta().branchId = b.id;
   return {
     accountId, businessId: b.businessId, branchId: b.id, branchName: b.name, businessName: b.business.name,
     timezone: b.timezone ?? b.business.timezone, currency: b.business.currency,
@@ -337,7 +340,7 @@ export class MobilePosService {
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
       if (p.status !== 'PAID') return null;
-      const gate = async () => { if (staff) await gateAppRefund(tx, staff.ctx, { ticketId: staff.ticketId, amount: p.amount - p.refundedAmount, approver: staff.approver, requestedAt: approval?.requestedAt }); };
+      const gate = async (returned = false) => staff ? gateAppRefund(tx, staff.ctx, { ticketId: staff.ticketId, amount: p.amount - p.refundedAmount, approver: staff.approver, requestedAt: approval?.requestedAt, returned }) : null;
       const order = await tx.mobileOrder.findFirst({ where: { paymentId: p.id } });
       if (order?.kind === 'PICKUP' && order.deliveryId) {
         const d = await tx.posDelivery.findFirst({ where: { id: order.deliveryId }, select: { status: true } });
@@ -356,20 +359,22 @@ export class MobilePosService {
       }
       const t = await tx.posTicket.findFirstOrThrow({ where: { id: p.ticketId }, select: { status: true, version: true, branchId: true } });
       if (t.status !== 'OPEN') throw new ConflictException('Adisyon kapandı: önce satış ekranında adisyonu yeniden açın ya da iadeyi adisyondan yapın.');
-      await gate();
+      // Kasası sayılmış ya da günü kapanmış ödeme silinmez, adisyonda iade edilir.
+      const returned = (await returnablePayments(tx, p.ticketId)).includes(p.ticketPaymentId);
+      const approvalId = await gate(returned);
       const branch = await tx.branch.findFirstOrThrow({ where: { id: t.branchId }, select: branchSelect });
-      const reasons = await reasonOptions(tx, branch.businessId, 'PAYMENT_VOID');
+      const reasons = await reasonOptions(tx, branch.businessId, returned ? 'REFUND' : 'PAYMENT_VOID');
       const reason = (reasons.find((r) => /iade|müşteri/i.test(r.name)) ?? reasons[0])?.name;
       if (!reason) throw new ConflictException('Ödeme silme sebebi tanımlı değil.');
-      return { t, branch, reason, ticketPaymentId: p.ticketPaymentId, ticketId: p.ticketId, staffName: (await actorName(tx, access)) || 'Panel' };
+      return { t, branch, reason, returned, approvalId, ticketPaymentId: p.ticketPaymentId, ticketId: p.ticketId, staffName: (await actorName(tx, access)) || 'Panel' };
     });
     if (!prep) return;
     const ctx = ctxOf(access.accountId, prep.branch, prep.staffName, access, { membershipId: access.membershipId, userId: access.userId });
     try {
       await this.tickets.command(ctx, prep.ticketId, {
-        clientOpId: opId('void:' + prep.ticketPaymentId), version: prep.t.version, type: 'PAYMENT_VOID', paymentId: prep.ticketPaymentId,
-        reason: prep.reason, reasonNote: `Uygulama ödemesi geri alındı: ${why}`.slice(0, 200), ...(approval ? { approval } : {}),
-      } as TicketCommandDto, null, true);
+        clientOpId: opId('void:' + prep.ticketPaymentId), version: prep.t.version, type: prep.returned ? 'PAYMENT_RETURN' : 'PAYMENT_VOID', paymentId: prep.ticketPaymentId,
+        reason: prep.reason, reasonNote: `Uygulama ödemesi geri alındı: ${why}`.slice(0, 200), ...(approval && !prep.returned ? { approval } : {}),
+      } as TicketCommandDto, null, { approvalId: prep.approvalId });
     } finally {
       await this.tickets.unlock(ctx, prep.ticketId).catch(() => undefined);
     }
@@ -508,20 +513,21 @@ export class MobilePosService {
       if (!lock.count) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_BUSY', message: 'Bu ödemede başka bir iade sürüyor; biraz sonra yeniden deneyin.' });
       const branch = view.ticket ? await tx.branch.findFirstOrThrow({ where: { id: (await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket.id }, select: { branchId: true } })).branchId }, select: branchSelect }) : null;
       const kind = view.posted ? (view.closed ? 'REFUND' as const : 'PAYMENT_VOID' as const) : null;
+      const returned = kind === 'PAYMENT_VOID' && (await returnablePayments(tx, view.ticket!.id)).includes(p.ticketPaymentId!);
       // Kapalı adisyonda aynı kuralı adisyonun iade komutu uygular.
-      if (kind !== 'REFUND' && staff) await gateAppRefund(tx, staff.ctx, { ticketId: staff.ticketId, amount, approver: staff.approver, requestedAt: approval?.requestedAt });
-      const reasons = kind ? await reasonOptions(tx, businessId, kind) : [];
+      const approvalId = kind !== 'REFUND' && staff ? await gateAppRefund(tx, staff.ctx, { ticketId: staff.ticketId, amount, approver: staff.approver, requestedAt: approval?.requestedAt, returned }) : null;
+      const reasons = kind ? await reasonOptions(tx, businessId, returned ? 'REFUND' : kind) : [];
       const ticketReason = kind ? (reasons.find((r) => /iade|müşteri/i.test(r.name)) ?? reasons[0])?.name : undefined;
-      return { p, view, lines, amount, branch, kind, ticketReason, staffName: (await actorName(tx, access)) || 'Panel' };
+      return { p, view, lines, amount, branch, kind, returned, approvalId, ticketReason, staffName: (await actorName(tx, access)) || 'Panel' };
     });
-    const { p, view, lines, branch, kind, ticketReason, staffName } = prep;
+    const { p, view, lines, branch, kind, returned, approvalId, ticketReason, staffName } = prep;
     let amount = prep.amount;
     let ticketRef: string | null = null;
     let done = false;
     let voided = false;
     try {
       if (kind) {
-        if (!ticketReason) throw new ConflictException(kind === 'REFUND' ? 'İade sebebi tanımlı değil.' : 'Ödeme silme sebebi tanımlı değil.');
+        if (!ticketReason) throw new ConflictException(kind === 'REFUND' || returned ? 'İade sebebi tanımlı değil.' : 'Ödeme silme sebebi tanımlı değil.');
         const ctx = ctxOf(access.accountId, branch!, staffName, access, { membershipId: access.membershipId, userId: access.userId });
         const ticketId = view.ticket!.id;
         const version = (await this.db.run(access, (tx) => tx.posTicket.findUniqueOrThrow({ where: { id: ticketId }, select: { version: true } }))).version;
@@ -540,8 +546,8 @@ export class MobilePosService {
             ticketRef = doc.id;
           } else {
             await this.tickets.command(ctx, ticketId, {
-              clientOpId: opId(`part-void:${p.ticketPaymentId}`), version, type: 'PAYMENT_VOID', paymentId: p.ticketPaymentId!, reason: ticketReason, reasonNote: note, ...(approval ? { approval } : {}),
-            } as TicketCommandDto, null, true);
+              clientOpId: opId(`part-void:${p.ticketPaymentId}`), version, type: returned ? 'PAYMENT_RETURN' : 'PAYMENT_VOID', paymentId: p.ticketPaymentId!, reason: ticketReason, reasonNote: note, ...(approval && !returned ? { approval } : {}),
+            } as TicketCommandDto, null, { approvalId });
             ticketRef = p.ticketPaymentId;
             voided = true;
           }

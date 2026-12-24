@@ -46,17 +46,29 @@ export async function voidedSince(tx: Tx, ticketId: string, since: Date): Promis
   return (sum._sum.amount ?? 0) + (sum._sum.tip ?? 0);
 }
 
-/** Satışta `since`ten beri iade edilen tutar: adisyon iadeleri (cihaz yanıtı beklenen dahil) ve uygulama ödemesinin iadeleri. */
+/**
+ * Satışta `since`ten beri iade edilen tutar: adisyon iadeleri (cihaz yanıtı
+ * beklenen dahil), açık adisyonda iade edilen ödemeler ve uygulama ödemesinin
+ * iadeleri. Uygulama iadesi için adisyondan çıkarılan ödeme (`appRefund`) yalnız
+ * uygulama iadesinde sayılır. Belgesi olmayan puan iadesi olay kaydından okunur.
+ */
 export async function refundedSince(tx: Tx, ticketId: string, since: Date): Promise<number> {
   const createdAt = { gte: since };
-  const [refunds, parts, closed] = await Promise.all([
-    tx.posRefund.findMany({ where: { ticketId, createdAt }, select: { amount: true, saleId: true, payments: true } }),
+  const [refunds, returns, parts, closed] = await Promise.all([
+    tx.posRefund.findMany({ where: { ticketId, createdAt }, select: { id: true, kind: true, amount: true, saleId: true, payments: true } }),
+    tx.posTicketEvent.findMany({ where: { ticketId, type: 'PAYMENT_RETURN' }, select: { createdAt: true, payload: true } }),
     // Kapalı adisyonun kalem iadesi adisyon belgesinde sayılır.
     tx.mobilePaymentRefund.aggregate({ where: { payment: { ticketId }, createdAt, ticketAction: { not: 'TICKET_REFUND' } }, _sum: { amount: true } }),
     tx.mobilePayment.findMany({ where: { ticketId, status: { in: ['REFUNDED', 'CANCELLED'] }, closedAt: createdAt }, select: { amount: true, refunds: { select: { amount: true } } } }),
   ]);
-  const live = refunds.filter((r) => r.saleId || (r.payments as { status?: string }[]).some((p) => p.status === 'PENDING'));
-  return live.reduce((a, r) => a + r.amount, 0) + (parts._sum.amount ?? 0) + closed.reduce((a, p) => a + p.amount - p.refunds.reduce((x, r) => x + r.amount, 0), 0);
+  const returned = returns.map((e) => ({ at: e.createdAt, ...(e.payload as { refundId?: string; kind: string; amount: number; appRefund?: boolean }) }));
+  const viaApp = new Set(returned.filter((e) => e.appRefund).map((e) => e.refundId));
+  const points = returned.filter((e) => !e.refundId && !e.appRefund && e.at >= since && !NOT_COLLECTED.includes(e.kind));
+  const live = refunds.filter((r) => {
+    const status = (r.payments as { status?: string }[]).map((p) => p.status);
+    return !viaApp.has(r.id) && (r.saleId || status.includes('PENDING') || (r.kind === 'OPEN_RETURN' && status.every((s) => s === 'SUCCESS')));
+  });
+  return live.reduce((a, r) => a + r.amount, 0) + points.reduce((a, e) => a + e.amount, 0) + (parts._sum.amount ?? 0) + closed.reduce((a, p) => a + p.amount - p.refunds.reduce((x, r) => x + r.amount, 0), 0);
 }
 
 export const refundRuleOwnerOnly = (message = tmsg('İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.')) => new ForbiddenException({ statusCode: 403, code: 'POS_REFUND_RULE_OWNER', message });

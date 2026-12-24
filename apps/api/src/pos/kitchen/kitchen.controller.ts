@@ -17,6 +17,7 @@ import type { Request, Response } from 'express';
 
 import { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
+import { DatabaseBusy } from '../../db/pool';
 import { PrismaService } from '../../db/prisma.service';
 import { PosAuthService } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
@@ -325,6 +326,8 @@ export class PosKitchenTerminalController {
     });
     sse.every(5 * RECHECK_MS, () => {
       this.kds.kdsCtx(authorization).catch((err: unknown) => {
+        // Yoğunlukta denetlenemedi: oturum düşmüş sayılmaz, sonraki turda yeniden denetlenir.
+        if (err instanceof DatabaseBusy) return;
         sse.send('session', errBody(err));
         sse.end();
       });
@@ -401,6 +404,7 @@ export class PosKitchenTerminalController {
           if (changed) sse.send('settings', prefs());
         })
         .catch((err: unknown) => {
+          if (err instanceof DatabaseBusy) return;
           sse.send('session', errBody(err));
           sse.end();
         });
@@ -461,6 +465,7 @@ export class PosBoardController {
           .screen(key)
           .then(({ accountId: _x, branchId: _y, ...b }) => sse.send('board', b))
           .catch((err: unknown) => {
+            if (err instanceof DatabaseBusy) return;
             sse.send('gone', errBody(err));
             sse.end();
           });

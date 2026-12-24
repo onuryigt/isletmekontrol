@@ -151,7 +151,7 @@ export const PERMISSIONS = [
   { key: 'POS_TAKE_PAYMENT', label: 'Satış ekranında ödeme al (parçalı ödeme, hesap bölme, bahşiş)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_PAYMENT_VOID', label: 'Satış ekranında alınmış ödemeyi sil (kartlıda cihazda iptal)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_PAYMENT_EDIT', label: 'Satış ekranında ödemenin yöntemini düzelt', group: 'Satış ekranı', scopes: ABR },
-  { key: 'POS_REFUND', label: 'Kapanmış adisyonda iade yap (kısmi ya da tam)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_REFUND', label: 'Alınmış ödemeyi iade et (kapanmış ya da açık adisyonda)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_UNPAID', label: 'Adisyonu "Ödenmez" ile kapat (ciroya girmez, ikram gibi raporlanır)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_LOYALTY', label: 'Satış ekranında sadakat puanıyla ödeme al ve sadakat ödülü kullandır', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_ACCOUNT_MANAGE', label: 'Satış ekranında cari hesapları gör, cariye yaz, tahsilat al ve cari limitini onayla', group: 'Satış ekranı', scopes: ABR },

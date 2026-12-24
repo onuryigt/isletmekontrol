@@ -310,6 +310,7 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `PAYMENT_VOID` | Ödemeyi siler (yalnız açık adisyonda, sebep zorunlu). Kartlıda cihazda iptal. | `PAYMENT_DELETE` |
 | `PAYMENT_EDIT` | Ödemenin yöntemini düzeltir (aynı tutar). | `PAYMENT_EDIT` |
 | `REOPEN` | Ödenmiş adisyonu yeniden açar (sebep zorunlu). | `REOPEN` |
+| `PAYMENT_RETURN` | Açık adisyonda kasası sayılmış ödemeyi iade eder (sebep zorunlu); bkz. `docs/pos-8.md` "Açık adisyonda ödeme iadesi". | `REFUND` |
 | `REFUND` | Ödenmiş adisyonda tam ya da kısmi iade (`lines` boş = tam). `restock` varsayılan açık. | `REFUND` |
 
 Ödenmiş (PAID) adisyonda yalnız `REOPEN`, `REFUND` ve `PAYMENT_EDIT` çalışır (`PAID_TICKET_COMMANDS`).
@@ -348,6 +349,7 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 | `PUT /pos/ops/policy` | `POS_MANAGE` | Cari açık, bahşiş dağıtımı, şube personel puanı, `staffNoFreeExtras`, ortalama ayarları |
 | `GET /pos-admin/tickets/by-sale/:saleId`, `GET /pos-admin/tickets/:id` | `SALES_VIEW` | Fişten POS adisyonu, olay günlüğü, panel bilgisi |
 | `POST /pos-admin/tickets/:id/payments` | `POS_TAKE_PAYMENT` | Ödeme ekle (yöntem, tutar ≤ kalan, not; kaynak PANEL) |
+| `POST /pos-admin/tickets/:id/payments/:paymentId/return` | `POS_REFUND` | Kasası sayılmış ödemeyi açık adisyonda iade et |
 | `POST /pos-admin/tickets/:id/payments/:paymentId/void` | `POS_PAYMENT_VOID` | Ödeme sil |
 | `POST /pos-admin/tickets/:id/lines/:lineId/remove`, `…/restore` | `POS_VOID` | Kalem kaldır / 14 gün içinde geri al |
 | `POST /pos-admin/tickets/:id/close` | `POS_TAKE_PAYMENT` | Adisyonu kapat (tutar eşitliği) |
@@ -406,7 +408,7 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 **Yeniden açma:** PAID → OPEN, sebep zorunlu, `reopenCount` artar, satış kaydı açığa döner, ödemeler kalır. Masada başka açık adisyon varsa (çoklu adisyon kapalıyken) 409 `TABLE_OCCUPIED`. İade yapılmış adisyon açılmaz (409 `POS_REOPEN_REFUNDED`).
 
 **İade:**
-- Yalnız PAID adisyonda; açık adisyonda ödeme silinir (400 `POS_REFUND_INVALID`).
+- Yalnız PAID adisyonda; açık adisyonda ödeme silinir ya da kasası sayıldıysa `PAYMENT_RETURN` ile iade edilir (400 `POS_REFUND_INVALID`).
 - Onay: iade kuralı onay yetkisi olan kişiye de uygulanır ve eşik aynı satışın bugünkü iadeleriyle toplanarak tartılır; hesap sahibi beklemez. Alınmış ödemeyi silmek de aynı sınıra uyar. Ayrıntı: `docs/pos-4.md`, "Büyük iadede ikinci onay" ve "Alınmış ödemeyi silmede ikinci onay".
 - Kısmi iadede servis ücreti dönmüyorsa iade penceresi bunu yazar.
 - Tutar (`refund-quote.ts`): kısmide kalemlerin net payı ve servis ücretinden payı, tam iadede kalan tahsilatın tamamı. Servis kalemlere net tutarlarıyla bir kez paylaştırılır ve birikimli adetle iade edilir; parçaların toplamı sıradan bağımsız olarak ödenene eşittir. Tutarı olan bütün kalemleri kapatan kısmi iade kalanın tamamını verir. İade yalnız tahsil edilenden: Ödenmez ve personel puanı yazılan pay ile bahşiş geri verilmez.

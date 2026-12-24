@@ -13,6 +13,7 @@ import { canAny } from '../../../lib/permissions';
 import { CLOSING_READERS } from '../../../lib/finance';
 import { useAccess, useSession } from '../../../lib/session';
 import { OpenList, Report, Result, wrap } from './Report';
+import { OpeningDifference } from './CountSummary';
 import { DrawerHistory } from './DrawerHistory';
 import { Issue, localInput, Panel, Pulse, Rules, Stats } from './types';
 
@@ -178,6 +179,7 @@ export default function DrawerPanel() {
         {!data.sessions.length && <Alert severity="info">{translate('Bu aralıkta kasa açılmamış.')}</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
           <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · {translate('Açılış')} {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? translate('Kasa açık')} · {translate(statusTitle[s.status ?? ''] ?? '')}</Typography>
+          <OpeningDifference row={s} currency={data.stats.currency ?? ''}/>
           {s.overdue && <Alert severity="warning">{translate('Kasa önceki iş gününden açık kaldı.')}</Alert>}
           {s.spotCounts?.map(row => <Box key={row.id} sx={{ ...wrap, py: 1, overflowWrap: 'anywhere' }}>
             <Chip label={translate('Ara sayım')}/>{localInput(row.createdAt, data.stats.timezone).replace('T', ' ')} · {row.actor}

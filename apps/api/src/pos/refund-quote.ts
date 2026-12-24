@@ -107,6 +107,8 @@ export function openLines(t: RefundTicket, refunds: RefundRow[], pricing: Pricin
     const payments = r.payments as { status?: string; kind?: string; amount?: number }[];
     if (!r.saleId && payments.some((p) => p.status !== 'SUCCESS')) continue;
     const lines = r.lines as unknown as RefundLine[];
+    // Açık adisyonda geri verilen ödeme kalem iadesi değildir.
+    if (!lines.length) continue;
     const points = pointsBack({ lines, payments });
     lines.forEach((l, i) => {
       const cur = done.get(l.lineId) ?? { amount: 0, points: 0 };

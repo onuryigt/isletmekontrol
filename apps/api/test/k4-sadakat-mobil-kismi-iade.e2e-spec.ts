@@ -217,4 +217,50 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
     const free = await tablePaid(2);
     await panel.post(refunds(free.paymentId)).send({ ...q(), lines: [{ lineId: (await read(free.ticketId)).lines[0].id, quantity: 2 }], reason: 'Soğuk geldi' }).expect(200);
   });
+
+  it('kasası sayılmış uygulama ödemesi açık adisyonda iade edilirken onay bir kez istenir, tutar bir kez sayılır', async () => {
+    const part = await tablePaid(3);
+    const full = await tablePaid(3);
+    const till = (await a.t.get('/pos/day-end').expect(200)).body;
+    await a.t.post(`/pos/drawers/${till.id}/close`).send({ sessionId: till.session.id, cash: 0, banks: [], mobile: 60_000, carryOver: 0, reason: 'Deneme sayımı', endDay: false }).expect(200);
+    // Uygulama ödemesi hiçbir kasaya yazılmaz, günü kapanınca sayılmış olur. Gün beklemeden sayılan kasaya bağlanır.
+    await db.query('SET session_replication_role = replica');
+    await db.query('UPDATE pos_ticket_payments SET drawer_session_id = $1 WHERE ticket_id = ANY($2::uuid[])', [till.session.id, [part.ticketId, full.ticketId]]);
+    await db.query('SET session_replication_role = DEFAULT');
+    // Kasa kapanınca cihazın oturumu biter.
+    const t = a.kit.terminal(a.terminal.deviceToken, await a.kit.login(a.terminal.deviceToken, a.membershipId, '8642'));
+    await t.post(`/pos/drawers/${till.id}/open`).send({ opening: 100_000 }).expect(200);
+    const read = async (id: string) => { const b = (await t.get(`/pos/tickets/${id}`).expect(200)).body; return b.ticket ?? b; };
+    for (const { ticketId } of [part, full]) {
+      await t.post(`/pos/tickets/${ticketId}/commands`).send({ clientOpId: randomUUID(), version: (await read(ticketId)).version, type: 'REOPEN', reason: 'Ürün eklenecek' }).expect(200);
+      expect((await read(ticketId)).payments[0]).toMatchObject({ kind: 'MOBILE', returnable: true });
+    }
+    await a.api.put('/pos/ops/rules').send({ ...q(), rules: [{ action: 'REFUND', enabled: true, threshold: 15_000 }], refundSecondApproval: true }).expect(200);
+    const boss = await a.kit.invite('İşletme Yöneticisi', [{ businessId: a.businessId }], 'Kasa Yöneticisi');
+    const panel = a.kit.api(boss);
+    const approval = { membershipId: a.membershipId, pin: '8642' };
+    const log = async (id: string) => (await db.query(`SELECT id, action, amount FROM pos_approvals WHERE ticket_id = $1 AND status = 'APPROVED' ORDER BY created_at`, [id])).rows;
+    const docs = async (id: string) => (await db.query(`SELECT kind, amount, approval_id FROM pos_refunds WHERE ticket_id = $1 ORDER BY seq`, [id])).rows;
+
+    // Kısmi: ilk ikisi sınırın altında; adisyondaki 300 liralık iade belgesi ayrıca sayılmaz.
+    await panel.post(refunds(part.paymentId)).send({ ...q(), amount: 4_000, reason: 'Eksik ürün' }).expect(200);
+    expect(await docs(part.ticketId)).toEqual([{ kind: 'OPEN_RETURN', amount: 30_000, approval_id: null }]);
+    expect((await ticketPays(part.ticketId)).map((p) => [p.amount, p.status])).toEqual([[30_000, 'RETURNED'], [26_000, 'SUCCESS']]);
+    await panel.post(refunds(part.paymentId)).send({ ...q(), amount: 5_000, reason: 'Eksik ürün' }).expect(200);
+    const need = (await panel.post(refunds(part.paymentId)).send({ ...q(), amount: 6_000, reason: 'Eksik ürün' }).expect(403)).body;
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', action: 'REFUND', amount: 6_000, reasons: ['RULE'] });
+    expect(need.details.join(' ')).toMatch(/150,00 ₺ oluyor/);
+    await panel.post(refunds(part.paymentId)).send({ ...q(), amount: 6_000, reason: 'Eksik ürün', approval }).expect(200);
+    expect(await log(part.ticketId)).toEqual([expect.objectContaining({ action: 'REFUND', amount: 6_000 })]);
+
+    // Tam iade: tek onay; iade belgesi o onaya bağlanır, komut ikinci onay yazmaz.
+    const close = (body: object = {}) => panel.post(`/mobile-admin/payments/${full.paymentId}/close`).send({ ...q(), action: 'REFUND', reason: 'Panelden iade', ...body });
+    expect((await close().expect(403)).body).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 30_000 });
+    expect(await docs(full.ticketId)).toEqual([]);
+    expect((await close({ approval }).expect(200)).body.status).toBe('REFUNDED');
+    const [only, ...rest] = await log(full.ticketId);
+    expect([only.action, only.amount, rest]).toEqual(['REFUND', 30_000, []]);
+    expect(await docs(full.ticketId)).toEqual([{ kind: 'OPEN_RETURN', amount: 30_000, approval_id: only.id }]);
+    expect(await ticketPays(full.ticketId)).toEqual([expect.objectContaining({ amount: 30_000, status: 'RETURNED' })]);
+  });
 });

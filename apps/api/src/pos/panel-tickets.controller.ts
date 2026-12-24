@@ -33,7 +33,7 @@ export class PanelReasonDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reasonNote?: string | null;
 }
 
-/** Alınmış ödemeyi silmek onay isterse başka yetkili PIN'iyle onaylar. */
+/** Alınmış ödemeyi silmek ya da iade etmek onay isterse başka yetkili PIN'iyle onaylar. */
 export class PanelVoidPaymentDto extends PanelReasonDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
@@ -149,6 +149,13 @@ export class PosPanelTicketsController {
   @RequirePermission('POS_PAYMENT_VOID')
   voidPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelVoidPaymentDto) {
     return this.panel.voidPayment(access, id, paymentId, dto);
+  }
+
+  @Post('tickets/:id/payments/:paymentId/return')
+  @HttpCode(200)
+  @RequirePermission('POS_REFUND')
+  returnPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelVoidPaymentDto) {
+    return this.panel.returnPayment(access, id, paymentId, dto);
   }
 
   @Post('tickets/:id/lines/:lineId/remove')

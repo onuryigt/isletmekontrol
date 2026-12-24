@@ -127,7 +127,7 @@ export const policyHasPayment = (p: object | null | undefined) => !!p && 'accoun
 // ---- Panelden adisyon (D·P14) ----
 
 export type AdminTicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
-export type AdminPaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID';
+export type AdminPaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'VOIDED' | 'PENDING_DEVICE_VOID' | 'RETURNED';
 
 export interface AdminTicketLine {
   id: string;
@@ -168,6 +168,8 @@ export interface AdminTicketPayment {
   voidedByName?: string | null;
   voidReason?: string | null;
   refundedAmount?: number;
+  /** Kasası sayıldı: silinemez, açık kasadan iade edilir. */
+  returnable?: boolean;
   edited?: boolean;
   takenByName?: string | null;
   createdAt?: string;
@@ -251,7 +253,7 @@ export interface AdminPanelState {
   editable: boolean;
   /** Geri alınabilir kalem kimlikleri. */
   restorable: string[];
-  can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean; changeProduct?: boolean };
+  can: { addPayment: boolean; close: boolean; removeLine: boolean; reopen: boolean; voidPayment: boolean; returnPayment?: boolean; changeProduct?: boolean };
   printable?: boolean;
 }
 
@@ -299,7 +301,7 @@ export function lineChangeBlocker(l: AdminTicketLine, status: AdminTicketStatus,
   if (panel.closingLocked) return translate('Günün kasa kapanışı onaylı.');
   if (!panel.editable) return translate('Kapanıştan sonra {editWindowDays} gün geçti; kalem değiştirilemez.', { editWindowDays: panel.editWindowDays });
   if (status !== 'OPEN' && status !== 'PAID') return translate('Adisyon iptal edilmiş ya da birleştirilmiş.');
-  if ((l.paidQuantity ?? 0) > 0) return translate('Kaleme ürün bazlı ödeme alınmış; önce ödemeyi silin.');
+  if ((l.paidQuantity ?? 0) > 0) return translate('Kaleme ürün bazlı ödeme alınmış; önce ödemeyi silin ya da iade edin.');
   if ((l.refundedQuantity ?? 0) > 0) return translate('Kalemde iade var; ürünü değiştirilemez.');
   return null;
 }
@@ -351,6 +353,7 @@ export const PAYMENT_STATUS_TEXT: Record<AdminPaymentStatus, { label: string; st
   FAILED: { label: tx('Geçmedi'), status: 'critical' },
   VOIDED: { label: tx('Silindi'), status: 'locked' },
   PENDING_DEVICE_VOID: { label: tx('Cihazda iptal bekliyor'), status: 'behind' },
+  RETURNED: { label: tx('İade edildi'), status: 'locked' },
 };
 
 export const PAYMENT_SOURCE_TEXT: Record<string, string> = {
@@ -371,7 +374,7 @@ export function closeBlocker(t: AdminTicket, currency?: string | null): string |
   if ((t.pendingTotal ?? 0) > 0) return translate('Bekleyen kart ödemesi var; sonuçlanınca kapatılabilir.');
   const rest = remainingOf(t);
   if (rest > 0) return translate('Kalan {moneyText} ödenmeden adisyon kapatılamaz.', { moneyText: fmtMoney(rest, currency) });
-  if (t.paidTotal > t.total) return translate('Ödenen, adisyon toplamından fazla; önce fazla ödemeyi silin.');
+  if (t.paidTotal > t.total) return translate('Ödenen, adisyon toplamından fazla; önce fazla ödemeyi silin ya da iade edin.');
   if (t.canClose === false) return translate('Adisyon şu an kapatılamıyor.');
   return null;
 }
@@ -383,7 +386,7 @@ export function lineRemoveBlocker(l: AdminTicketLine, status: AdminTicketStatus,
   if (panel.closingLocked) return translate('Günün kasa kapanışı onaylı.');
   if (!panel.editable) return translate('Kapanıştan sonra {editWindowDays} gün geçti; kalem değiştirilemez.', { editWindowDays: panel.editWindowDays });
   if (status !== 'OPEN' && status !== 'PAID') return translate('Adisyon iptal edilmiş ya da birleştirilmiş.');
-  if (status === 'OPEN' && (l.paidQuantity ?? 0) >= l.quantity) return translate('Kalemin tamamı ödenmiş; önce ödemeyi silin.');
+  if (status === 'OPEN' && (l.paidQuantity ?? 0) >= l.quantity) return translate('Kalemin tamamı ödenmiş; önce ödemeyi silin ya da iade edin.');
   return null;
 }
 
@@ -403,6 +406,7 @@ export const EVENT_TEXT: Record<string, string> = {
   PAY: tx('Ödeme alındı'),
   PAYMENT_ADD: tx('Panelden ödeme eklendi'),
   PAYMENT_VOID: tx('Ödeme silindi'),
+  PAYMENT_RETURN: tx('Ödeme iade edildi'),
   PAYMENT_EDIT: tx('Ödeme düzenlendi'),
   PAYMENT_FAILED: tx('Ödeme geçmedi'),
   PAYMENT_PENDING: tx('Ödeme bekliyor'),
@@ -427,9 +431,9 @@ export const ADMIN_ERROR_TEXT: Record<string, string> = {
   TICKET_UNBALANCED: tx('Ödenen tutar adisyon toplamını tutmuyor; kalan ödenmeden adisyon kapanmaz.'),
   PAYMENT_PENDING: tx('Bekleyen kart ödemesi var.'),
   POS_EDIT_WINDOW: tx('14 günden eski adisyon değiştirilemez.'),
-  LINE_PAID: tx('Kalemin ödenmiş adedi kaldırılamaz; önce ödemeyi silin.'),
+  LINE_PAID: tx('Kalemin ödenmiş adedi kaldırılamaz; önce ödemeyi silin ya da iade edin.'),
   PAYMENT_EXCEEDS_REMAINING: tx('Tutar kalandan fazla olamaz.'),
-  TICKET_OVERPAID: tx('Ödenen tutar toplamı aşıyor; önce ödemeyi silin.'),
+  TICKET_OVERPAID: tx('Ödenen tutar toplamı aşıyor; önce ödemeyi silin ya da iade edin.'),
 };
 
 // ---- Personel puanı ----
@@ -675,7 +679,7 @@ export function parseReportFilters(p: URLSearchParams, now = new Date()): Report
     from,
     to,
     page,
-    state: pick('durum', ['SUCCESS', 'PENDING', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID']),
+    state: pick('durum', ['SUCCESS', 'PENDING', 'FAILED', 'VOIDED', 'PENDING_DEVICE_VOID', 'RETURNED']),
     method: pick('yontem'),
     bank: pick('banka'),
     source: pick('kaynak'),

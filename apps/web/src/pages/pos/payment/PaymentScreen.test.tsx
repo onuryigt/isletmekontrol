@@ -85,7 +85,7 @@ const cfgOf = (over: Partial<typeof DEFAULT_SETTINGS> = {}): TerminalSettings =>
  * `cardPending` iken PENDING; PAYMENT_VOID yönetici onayı ister (PIN 2468);
  * cari "Limitli Ltd" 422 ACCOUNT_LIMIT.
  */
-function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPending?: boolean } = {}) {
+function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPending?: boolean; /** Alınan ödemenin kasası sayılmış; open: şimdi kasa açık mı. */ till?: { open: boolean; approval?: boolean } } = {}) {
   let ticket: Ticket | null = null;
   const seen = new Map<string, Ticket>();
   const cmds: FakeRequest[] = [];
@@ -168,7 +168,7 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
         const status = method!.kind === 'CARD' && opts.cardPending ? 'PENDING' : 'SUCCESS';
         const p: TicketPayment = {
           id: `p${++seq}`, kind: method!.kind, name: method!.name, amount, tip, tendered: cash ? (b.tendered ?? amount) : null, change: cash ? (b.tendered ?? amount) - amount - tip : 0,
-          status, mode: b.mode ?? 'FULL', takenByName: 'Ayşe Yılmaz', createdAt: new Date().toISOString(), reason: b.reason ?? null,
+          status, ...(opts.till && status === 'SUCCESS' ? { returnable: true } : {}), mode: b.mode ?? 'FULL', takenByName: 'Ayşe Yılmaz', createdAt: new Date().toISOString(), reason: b.reason ?? null,
           ...(t.split?.mode === 'EQUAL' && b.mode === 'SPLIT' ? { splitPart: t.split.paidParts + 1, splitOf: t.split.parts, splitLabel: `Kişi ${t.split.paidParts + 1}/${t.split.parts}` } : {}),
         };
         next.payments.push(p);
@@ -181,6 +181,11 @@ function payServer(opts: { ops?: TerminalOps; cfg?: TerminalSettings; cardPendin
         next.payments = next.payments.map((p) => (p.id === b.paymentId ? { ...p, status: 'VOIDED', voidReason: b.reason, voidedByName: MANAGER.name } : p));
         break;
       }
+      case 'PAYMENT_RETURN':
+        if (!opts.till?.open) return bad(409, { code: 'DRAWER_REQUIRED', message: 'İade edilen para açık kasadan çıkar. Önce kasayı başlatın.' });
+        if (opts.till.approval && b.approval?.pin !== '2468') return bad(403, { code: 'POS_APPROVAL_REQUIRED', message: 'Onay gerekli.', action: 'REFUND', actionLabel: 'İade', amount: 2_000, reasons: ['RULE'], details: ['İşletme kuralı: 10,00 ₺ ve üstü onay ister.'], approvers: [MANAGER] });
+        next.payments = next.payments.map((p) => (p.id === b.paymentId ? { ...p, status: 'RETURNED', returnable: undefined } : p));
+        break;
       case 'CLOSE':
         if ((t.remaining ?? 0) !== 0) return bad(409, { code: 'TICKET_UNBALANCED', message: 'Kalan ödenmeden kapanmaz.' });
         next = { ...next, status: 'PAID' };
@@ -522,6 +527,66 @@ describe('ödeme ekranı (POS-5)', () => {
     const hist = within(ps).getByRole('list', { name: 'Ödeme geçmişi' });
     expect(await within(hist).findByText('Silindi')).toBeInTheDocument();
     expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺60,00');
+  });
+
+  it('kasası sayılmış ödeme: silme ve düzeltme yerine tek düğmeyle iade edilir; kasa kapalıysa ne yapılacağı yazar', async () => {
+    const till = { open: false };
+    const srv = payServer({ cfg: cfgOf({ autoCloseOnPaid: false }), till });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = await payScreen();
+    await userEvent.click(within(ps).getByRole('button', { name: '2' }));
+    await userEvent.click(within(ps).getByRole('button', { name: '0' }));
+    await userEvent.click(within(ps).getByRole('button', { name: 'Nakit ile öde' }));
+    await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.keyboard('{Enter}');
+
+    const back = await within(ps).findByRole('button', { name: 'Nakit ₺20,00 ödemesini iade et' });
+    expect(within(ps).queryByRole('button', { name: /ödemesini sil$/ })).not.toBeInTheDocument();
+    expect(within(ps).queryByRole('button', { name: /yöntemini düzelt$/ })).not.toBeInTheDocument();
+    await userEvent.click(back);
+    const rp = await screen.findByRole('dialog', { name: /Ödemeyi iade et/ });
+    expect(rp).toHaveTextContent('Para açık kasadan çıkar. Sayılmış kasa değişmez.');
+    await userEvent.click(within(rp).getByRole('radio', { name: 'Müşteri iade etti' }));
+    await userEvent.click(within(rp).getByRole('button', { name: 'İade et' }));
+    expect(await within(rp).findByText('İade edilen para açık kasadan çıkar. Önce kasayı başlatın.')).toBeInTheDocument();
+
+    till.open = true;
+    await userEvent.click(within(rp).getByRole('button', { name: 'İade et' }));
+    await waitFor(() => expect(rp).not.toBeInTheDocument());
+    expect(srv.cmds.at(-1)!.body).toMatchObject({ type: 'PAYMENT_RETURN', paymentId: 'p1', reason: 'Müşteri iade etti' });
+    const hist = within(ps).getByRole('list', { name: 'Ödeme geçmişi' });
+    expect(await within(hist).findByText('İade edildi')).toBeInTheDocument();
+    expect(within(hist).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(ps).getByLabelText('Kalan')).toHaveTextContent('₺60,00');
+  });
+
+  it('kasası sayılmış ödemenin iadesi onay isterse onay penceresi açılır, aynı iade PIN ile yeniden gider', async () => {
+    const srv = payServer({ cfg: cfgOf({ autoCloseOnPaid: false }), till: { open: true, approval: true } });
+    renderPos(srv.routes);
+    await addItems(srv, ['Tost']);
+    await userEvent.click(screen.getByRole('button', { name: 'Ödeme ekranı' }));
+    const ps = await payScreen();
+    await userEvent.click(within(ps).getByRole('button', { name: '2' }));
+    await userEvent.click(within(ps).getByRole('button', { name: '0' }));
+    await userEvent.click(within(ps).getByRole('button', { name: 'Nakit ile öde' }));
+    await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(await within(ps).findByRole('button', { name: 'Nakit ₺20,00 ödemesini iade et' }));
+    const rp = await screen.findByRole('dialog', { name: /Ödemeyi iade et/ });
+    await userEvent.click(within(rp).getByRole('radio', { name: 'Müşteri iade etti' }));
+    await userEvent.click(within(rp).getByRole('button', { name: 'İade et' }));
+    const ap = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+    expect(ap).toHaveTextContent('10,00 ₺ ve üstü onay ister');
+    for (const n of '2468') await userEvent.click(within(ap).getByRole('button', { name: n }));
+    await userEvent.click(within(ap).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).not.toBeInTheDocument());
+    const sent = srv.cmds.filter((c) => c.body.type === 'PAYMENT_RETURN').map((c) => c.body);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).not.toHaveProperty('approval');
+    expect(sent[1]).toMatchObject({ paymentId: 'p1', reason: 'Müşteri iade etti', approval: { membershipId: MANAGER.membershipId, pin: '2468' } });
+    expect(await within(within(ps).getByRole('list', { name: 'Ödeme geçmişi' })).findByText('İade edildi')).toBeInTheDocument();
   });
 
   it('cari: limit aşımında 422 mesajı pencerede kalır, "Yetkili onayıyla yaz" sunulur; uygun cariye yazılır', async () => {

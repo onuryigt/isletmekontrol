@@ -14,7 +14,7 @@ import { currentLocale, t as translate, tx } from '../../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const ORDER_TYPE: Record<string, string> = { DINE_IN: tx('Masada'), TAKEAWAY: tx('Gel-al'), DELIVERY: tx('Paket servis') };
-const VOID_STATE: Record<string, string> = { FAILED: tx('Geçmedi'), PENDING: tx('Bekliyor'), REMOVED: tx('Silindi'), VOIDED: tx('Silindi'), PENDING_DEVICE_VOID: tx('Cihazda iptal bekliyor') };
+const VOID_STATE: Record<string, string> = { FAILED: tx('Geçmedi'), PENDING: tx('Bekliyor'), REMOVED: tx('Silindi'), VOIDED: tx('Silindi'), PENDING_DEVICE_VOID: tx('Cihazda iptal bekliyor'), RETURNED: tx('İade edildi') };
 
 /** Fişin özet alanlarına eklenecek satırlar: [başlık, değer]. Boş olanlar gelmez. */
 export function receiptDepthFacts(sale: SaleDetail): [string, ReactNode][] {

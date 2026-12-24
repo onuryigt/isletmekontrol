@@ -253,6 +253,8 @@ interface GateInput {
   ruleOnly?: boolean;
   /** Alınmış ödemenin silinmesi: para kasadan çıkar, iade sınırı geçerlidir (`refund-rule.paidOut`). */
   paidOut?: boolean;
+  /** Tahsil edilmemiş kaydın (Ödenmez, personel puanı) iadesi: para çıkmaz, ikinci onay ve günlük toplam aranmaz. */
+  notCollected?: boolean;
   /** Ödemeyle birlikte silinen bahşiş: `amount`a katılmaz, iade sınırında sayılır. */
   tip?: number;
   /** POS-4b: rolü kısıtlı indirim türü: kişinin rolü listede değilse işlem onaya düşer; onaylayanın rolü listede olmalı. */
@@ -278,7 +280,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const isRefund = i.action === 'REFUND';
   // Büyük iadede ikinci onay: kural onaycıyı da bağlar. Hesap sahibinin üstünde kimse yok; o beklemez.
   const second = isRefund || i.paidOut ? await secondApprovals(tx, ctx.businessId) : null;
-  const bindsApprover = isRefund && isApprover && !ctx.access.isOwner && !!second?.refundSecondApproval;
+  const bindsApprover = isRefund && !i.notCollected && isApprover && !ctx.access.isOwner && !!second?.refundSecondApproval;
   // Alınmış ödemeyi silmek de parayı çıkarır: hesap sahibi dışında herkes iade sınırına uyar.
   const paysOut = !!i.paidOut && !ctx.access.isOwner && !!second?.paymentVoidApproval;
   let payoutRule: ReturnType<typeof resolveRule> = null;
@@ -304,7 +306,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   }
   if (paysOut) payoutRule = await loadRule('REFUND');
   // Para parçalara bölünerek eşiğin altında çıkarılmasın: iade ve silinen ödeme birlikte sayılır.
-  if ((isRefund && rule?.enabled) || payoutRule?.enabled) {
+  if ((isRefund && !i.notCollected && rule?.enabled) || payoutRule?.enabled) {
     const today = startOfDay(ctx.timezone, env.now);
     refundedToday = await refundedSince(tx, env.t.id, today);
     if (second?.paymentVoidApproval) voidedToday = await voidedSince(tx, env.t.id, today);
@@ -392,15 +394,17 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
 
 /**
  * Panelden uygulama ödemesi iadesi (adisyonun iade komutundan geçmeyen yol):
- * aynı iade kuralı, aynı onay kaydı. Onay gerekip verilmediyse 403.
+ * aynı iade kuralı, aynı onay kaydı. Onay gerekip verilmediyse 403. `returned`:
+ * ödeme adisyonda PAYMENT_RETURN ile iade edilecek; o komutun yetkisi de burada
+ * bir kez tartılır, komut yeniden sormaz.
  */
-export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string; amount: number; approver: MemberAccess | null; requestedAt?: string }): Promise<string | null> {
+export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string; amount: number; approver: MemberAccess | null; requestedAt?: string; returned?: boolean }): Promise<string | null> {
   // Aynı satışın eşzamanlı iadeleri birbirinin toplamını görsün.
   await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${i.ticketId}::uuid FOR UPDATE`;
   const t = await tx.posTicket.findUniqueOrThrow({ where: { id: i.ticketId } });
   const dto = { type: 'REFUND', approval: { requestedAt: i.requestedAt } } as unknown as TicketCommandDto;
   const env = { tx, ctx, t, dto, now: new Date(), live: [], approver: i.approver, event: { amount: null, approvalId: null } } as unknown as OpsEnv;
-  return gate(env, { action: 'REFUND', amount: i.amount, ruleOnly: true, summary: `Uygulama ödemesi iadesi #${t.number} ${tl(i.amount)}` });
+  return gate(env, { action: 'REFUND', amount: i.amount, ruleOnly: !i.returned, summary: `Uygulama ödemesi iadesi #${t.number} ${tl(i.amount)}` });
 }
 
 // ---- Satır işlemleri ----
@@ -714,7 +718,7 @@ async function priceOverride(env: OpsEnv) {
 async function cancelTicket(env: OpsEnv) {
   const { ctx, t, now } = env;
   // POS-5: başarılı ya da bekleyen ödeme (silinen ve geçmeyen ödeme sayılmaz).
-  if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da kapanınca iade edin.' });
+  if (livePayments(t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemesi alınmış adisyon iptal edilemez; önce ödemeyi silin ya da iade edin.' });
   const allDraft = env.top.every((l) => isDraft(l, t, ctx.membershipId));
   const r = allDraft ? await takeReason(env, 'CANCEL', { optional: true }) : await takeReason(env, 'CANCEL');
   const amount = t.total;
@@ -1103,7 +1107,7 @@ export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
     // POS-4b: elle kampanya ve kupon (promo-ops.ts)
     case 'APPLY_PROMOTION':
     case 'REMOVE_PROMOTION':
-      if (livePayments(env.t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Kampanyayı değiştirmek için önce ödemeyi silin veya bekleyen ödemeyi iptal edin.' });
+      if (livePayments(env.t).length) throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Kampanyayı değiştirmek için önce ödemeyi silin ya da iade edin veya bekleyen ödemeyi iptal edin.' });
       return env.dto.type === 'APPLY_PROMOTION' ? applyPromotion(env) : removePromotion(env);
     case 'UNDO_REMOVE':
       return undoRemove(env);
@@ -1137,7 +1141,7 @@ export function paidGuard(line: { id: string; name: string; quantity: Prisma.Dec
       code: 'LINE_PAID',
       lineId: line.id,
       paidQuantity: paid,
-      message: open > 0 ? tmsg('{name}: {paid} adedin ödemesi alınmış; en çok {open} adet değiştirilebilir.', { name: line.name, paid, open }) : tmsg('{name} ödendi; değiştirmek için önce ödemesini silin.', { name: line.name }),
+      message: open > 0 ? tmsg('{name}: {paid} adedin ödemesi alınmış; en çok {open} adet değiştirilebilir.', { name: line.name, paid, open }) : tmsg('{name} ödendi; değiştirmek için önce ödemesini silin ya da iade edin.', { name: line.name }),
     });
   }
 }

@@ -248,7 +248,7 @@ export const DAILY_EVENT_TYPES: Partial<Record<ApprovalAction, string[]>> = {
   TICKET_CANCEL: ['VOID_LINE', 'WASTE_LINE', 'CANCEL_TICKET'],
   // POS-5
   PAYMENT_DELETE: ['PAYMENT_VOID'],
-  REFUND: ['REFUND'],
+  REFUND: ['REFUND', 'PAYMENT_RETURN'],
 };
 
 /** Birleştirmenin geri alınabileceği süre. */

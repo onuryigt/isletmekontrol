@@ -102,6 +102,7 @@ Bir işlem üç sebepten yerinde onaya düşer:
 
 - İade kuralı açık ve eşik aşılmışsa `POS_APPROVE` yetkisi olan kişi de onay ister. Onayı `POS_APPROVE` ve `POS_REFUND` yetkisi olan başka biri verir: kasada PIN'iyle ya da uzaktan. Rol limitleri onaycıya yine uygulanmaz.
 - Eşik, aynı satışın bugünkü (şube saatiyle) iadelerinin toplamıyla karşılaştırılır. Cihaz yanıtı beklenen iade sayılır, reddedilen sayılmaz. Bu toplam yetkisi az olan kişi için de geçerlidir.
+- Açık adisyonda kasası sayılmış ödemenin iadesi (`PAYMENT_RETURN`, `docs/pos-8.md`) aynı kurala ve toplama girer: kasa, panel ve uzaktan onay aynı `REFUND` onayını ister. Puanla ödenen pay da sayılır. Tahsil edilmeyen kayıt (Ödenmez, personel puanı) para çıkarmaz: ikinci onay istemez, toplama girmez.
 - Hesap sahibi kendi iadesinde beklemez. Kural kapalıyken ya da toplam eşiğin altındayken hiçbir şey değişmez. Öteki işlemlerde onaycı muafiyeti sürer.
 - Kasada PIN'i olan başka onaycı yoksa onay penceresi bunu ve uzaktan kimin onaylayabileceğini yazar. Uzaktan onay için seçilen kişilerden uygun kimse kalmazsa istek hesap sahibine gider; hesap sahibi iade isteğini her zaman onaylayabilir.
 - Aynı kural kasa, telefon ve panelden uygulama ödemesi iadesinde (iptal edilen gel-al paketi dahil) geçerlidir. Paket adisyonu satış ekranından iade edilmez. Bir adisyona bağlanmamış uygulama ödemesi satış sayılmaz, kurala girmez. Panelde yalnız PIN'le onay vardır; PIN'li onaycı yoksa iadeyi hesap sahibi yapar.
@@ -115,7 +116,8 @@ Alınmış parayı hangi işlem azaltır:
 
 | İşlem | Para azalır mı | Neden |
 | --- | --- | --- |
-| Ödeme silme (`PAYMENT_VOID`; kasa ve panel) | evet | tek yol budur; onay burada istenir |
+| Ödeme silme (`PAYMENT_VOID`; kasa ve panel) | evet | onay burada istenir |
+| Açık adisyonda ödeme iadesi (`PAYMENT_RETURN`; kasa ve panel) | evet | kasası sayılmış ödeme silinmez, iade edilir; iadenin ikinci onayı istenir |
 | Yeniden açma (`REOPEN`) | hayır | ödemeler durur; burada sorulursa aynı iş için iki onay gerekirdi |
 | Ödeme düzenleme (`PAYMENT_EDIT`) | hayır | yalnız yöntem değişir, tutar aynı kalır |
 | Kalem iptali, indirim, ikram, servis kaldırma | hayır | toplam alınan paranın altına inemez (409 `TICKET_OVERPAID`); önce ödeme silinmelidir |
@@ -124,7 +126,7 @@ Alınmış parayı hangi işlem azaltır:
 - **Hangi ödeme alınmış sayılır:** kapanmış satışla alınan her ödeme (yeniden açılmadan önce alınanlar) ve hiç kapanmamış adisyonda alınalı 15 dakikayı geçen ödeme. Süre, tam ödendiği halde açık bırakılan adisyondan ya da uzun oturan masadan sonradan para çıkarılmasını kapatır.
 - **Neden 15 dakika:** yanlış girilen tutar çoğunlukla hemen fark edilir; henüz kapanmamış adisyonda yeni girilen ödemeyi silip yeniden almak onay istemez. Yeniden açıldıktan sonra girilen ödeme de aynı biçimde düzeltilir. Bilinen sınır: bu süre içinde, kapanmamış adisyonda silinen ödeme bu kurala takılmaz; işlem günlüğünde görünür.
 - **Yanlış yöntem:** nakit yerine kart gibi düzeltmeler ödeme düzenleme ile onaysız yapılır. Sunucu bunu kapalı satışta da kabul eder; kasada kapanmış satış önce yeniden açılır, adisyondaki "Ödemeler" düğmesinden "Yöntemi düzelt" seçilir. Silmek ise yeniden alınacağı söylense de onay ister, çünkü silme anında paranın geri alınacağı bilinemez. Kart cihazından geçen ödeme düzenlenemez; silinmesi parayı karta geri verir, onaya tabidir.
-- **Sınır ve toplam:** iade kuralının eşiği geçerlidir. Silinen ödemenin bahşişi de müşteriye döndüğü için tutara katılır. Aynı satışta bugün yapılan iadeler ile silinen alınmış ödemeler birlikte toplanır; bu toplam iadede de kullanılır. Cihazın reddettiği silme ve onaysız düzeltilen yeni ödeme toplama girmez. Uygulama ödemesinin iadesi zaten iade kapısından geçer: ikinci kez sorulmaz, iki kez sayılmaz. Tahsil edilmeyen kayıtlar (Ödenmez, personel puanı) para değildir.
+- **Sınır ve toplam:** iade kuralının eşiği geçerlidir. Silinen ödemenin bahşişi de müşteriye döndüğü için tutara katılır. Aynı satışta bugün yapılan iadeler ile silinen alınmış ödemeler birlikte toplanır; bu toplam iadede de kullanılır. Cihazın reddettiği silme ve onaysız düzeltilen yeni ödeme toplama girmez. Uygulama ödemesinin iadesi zaten iade kapısından geçer: adisyondaki ödeme silinse de `PAYMENT_RETURN` ile iade edilse de ikinci kez sorulmaz, iki kez sayılmaz. Tahsil edilmeyen kayıtlar (Ödenmez, personel puanı) para değildir.
 - **Kim bekler:** hesap sahibi dışında herkes. Onayı `POS_APPROVE` ve `POS_PAYMENT_VOID` yetkisi olan başka biri verir. "Ödeme silme" kuralı ve yetki eksikliği eskisi gibi ayrıca işler; hepsi tek onayda birleşir.
 - **Eski kasa sürümü ve uzaktan onay:** işlem yine `PAYMENT_DELETE`tir, kasa bildiği onay penceresini açar. Uzaktan istek seçili onaycılara, uygun kimse yoksa hesap sahibine gider.
 - **Panel:** `POST /pos-admin/tickets/:id/payments/:paymentId/void` gövdesi isteğe bağlı `approval: { membershipId, pin }` alır. Eski panel sayfası nedeni hata olarak gösterir.
