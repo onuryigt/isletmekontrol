@@ -1,6 +1,6 @@
 import type { Tx } from '../db/prisma.service';
 import { aging, link, matchBook, openDebts, ticketRows, wanted, type MatchEntry } from './account-matching';
-import { chargeRows, productTotals } from './account-products';
+import { chargeRows, productTotals, refundShares } from './account-products';
 
 const DAY = 86_400_000, T0 = Date.UTC(2027, 0, 1);
 const row = (id: string, kind: string, amount: number, day: number, extra: Partial<MatchEntry> = {}): MatchEntry =>
@@ -54,6 +54,15 @@ describe('carinin aldığı ürünler', () => {
     const c = { day: '2027-01-01', net: 500, rows: [line('x', 300, 3), line('y', 700, 7)], refunds: [{ amount: 500, lines: [{ lineId: 'x', amount: 500 }] }] };
     expect(chargeRows(c)).toEqual({ rows: [line('y', 500, 5)], unlisted: 0 });
     expect(chargeRows({ day: '', net: 90, rows: [], refunds: [] })).toEqual({ rows: [], unlisted: 90 });
+  });
+  it('servisli iade kendi kaleminden ve servisten düşer; puanla dönen pay kalemin ağırlığına girmez', () => {
+    const back = (lineId: string, amount: number, service: number, points = 0, servicePoints = 0) => ({ lineId, name: lineId, quantity: 1, amount, service, points, servicePoints, productKey: lineId, taxRateBp: 1000 });
+    const lines = refundShares({ lines: [back('x', 300, 30)], payments: [{ kind: 'ACCOUNT', amount: 330 }] });
+    expect(chargeRows({ day: '', net: 330, rows: [line('x', 300, 3), line('y', 300, 3), line('SERVICE', 60, null)], refunds: [{ amount: 330, lines }] }))
+      .toEqual({ rows: [line('y', 300, 3), line('SERVICE', 30, null)], unlisted: 0 });
+    // İki kalem birlikte iade: x'in 200'ü ve servisin 20'si puandı; cariye 100 + 300 + 40 döner.
+    expect(refundShares({ lines: [back('x', 300, 30, 200, 20), back('y', 300, 30)], payments: [{ kind: 'LOYALTY', amount: 220 }, { kind: 'ACCOUNT', amount: 440 }] }))
+      .toEqual([{ lineId: 'x', amount: 100 }, { lineId: 'y', amount: 300 }, { lineId: 'SERVICE', amount: 40 }]);
   });
   it('aynı ürün toplanır, son alış ve son ad kalır; servis ücretinin miktarı yoktur', () => {
     const at = (day: string, name: string) => ({ day, net: 110, refunds: [], rows: [{ ...line('l', 100, 1), name, menuItemId: 'm' }, line('SERVICE', 10, null)] });
