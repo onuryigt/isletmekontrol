@@ -656,9 +656,10 @@ export class MobileExtrasService {
         const { stars, ...f } = sumFigures(rows);
         return { ...f, activeMembers: (await activeMembers(tx, businessId, from, to)).get('all') ?? 0, openRate: f.notificationsSent ? f.notificationsOpened / f.notificationsSent : null, ratingAvg: f.ratings ? stars / f.ratings : null };
       };
-      const daily = await dailyFigures(tx, businessId, tz, p.fromDay, p.toDay);
+      const both = await dailyFigures(tx, businessId, tz, since, p.toDay);
+      const daily = both.slice(days);
       const current = await period(p.fromDay, p.toDay, daily);
-      const previous = await period(since, until, await dailyFigures(tx, businessId, tz, since, until));
+      const previous = await period(since, until, both.slice(0, days));
       const end = new Date(p.lastDay.getTime() + DAY);
       const top = await tx.mobileContentViewDay.groupBy({ by: ['contentId'], where: { businessId, day: { gte: p.firstDay, lt: end } }, _sum: { views: true }, orderBy: { _sum: { views: 'desc' } }, take: 5 });
       const titles = new Map((await tx.mobileContent.findMany({ where: { id: { in: top.map((t) => t.contentId) } }, select: { id: true, title: true, kind: true } })).map((c) => [c.id, c]));
@@ -671,7 +672,7 @@ export class MobileExtrasService {
         firstSaleStaff: await firstSaleStaff(tx, businessId, tz, p.fromDay, p.toDay),
         topContents: top.map((t) => ({ id: t.contentId, title: titles.get(t.contentId)?.title ?? 'Silinmiş içerik', kind: titles.get(t.contentId)?.kind ?? null, views: t._sum.views ?? 0 })),
       };
-    });
+    }, { snapshot: true, timeoutMs: 30_000 });
   }
 
   /** Raporun gün, hafta ya da ay satırları ve dönem toplamı dosyada. */

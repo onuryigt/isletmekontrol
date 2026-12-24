@@ -42,11 +42,11 @@ const CLOCK = (businessId: string) => Prisma.sql`clock AS (
 const WORKDAY = (at: Prisma.Sql, account: Prisma.Sql, c: Prisma.Sql, tz: string) => Prisma.sql`(SELECT CASE WHEN ${c}.id IS NOT NULL AND pos_previous_till(${account}, ${c}.id, w.d, ${at} AT TIME ZONE 'UTC') THEN w.d - 1 ELSE w.d END
   FROM (SELECT (((${at} AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(${c}.tz, ${tz})) - make_interval(hours => COALESCE(${c}.cutoff, 0)))::date AS d) w)`;
 
-/** İşletmenin uygulama siparişleri: son adisyonu, durumu ve iş günü. */
-const ORDERS = (businessId: string, tz: string) => Prisma.sql`${CLOCK(businessId)},
+/** İşletmenin (`ids` verilirse yalnız o) uygulama siparişleri: son adisyonu, durumu ve iş günü. */
+const ORDERS = (businessId: string, tz: string, ids?: string[]) => Prisma.sql`${CLOCK(businessId)},
   own AS (
     SELECT m.id, m.account_id, m.member_id, m.branch_id, m.ticket_id, m.created_at, q.status AS request
-    FROM mobile_orders m LEFT JOIN pos_qr_requests q ON q.id = m.qr_request_id WHERE m.business_id = ${businessId}::uuid),
+    FROM mobile_orders m LEFT JOIN pos_qr_requests q ON q.id = m.qr_request_id WHERE m.business_id = ${businessId}::uuid ${ids ? Prisma.sql`AND m.id = ANY(${ids}::uuid[])` : Prisma.empty}),
   chain AS (
     SELECT o.id AS order_id, o.ticket_id, 0 AS depth FROM own o
     UNION ALL
@@ -62,17 +62,19 @@ const ORDERS = (businessId: string, tz: string) => Prisma.sql`${CLOCK(businessId
       LEFT JOIN sales s ON s.id = t.sale_id AND s.type = 'SALE' AND s.status = 'COMPLETED')`;
 
 const range = (col: Prisma.Sql, from: string, to: string) => Prisma.sql`${col} BETWEEN ${from}::date AND ${to}::date`;
+/** Yerel gün ve iş günü süzgeci dizini kullanamaz; anı iki gün payla daraltır. */
+const near = (col: string, from: string, to: string) => Prisma.sql`${Prisma.raw(col)} >= ${from}::date - 2 AND ${Prisma.raw(col)} < ${to}::date + 3`;
 
 /** `from`..`to` (dahil) aralığının günlük sayıları; hareketsiz gün de gelir. */
 export async function dailyFigures(tx: Tx, businessId: string, tz: string, from: string, to: string): Promise<DayFigures[]> {
   const local = (col: string) => Prisma.sql`((${Prisma.raw(col)} AT TIME ZONE 'UTC') AT TIME ZONE ${tz})::date`;
-  // Yerel gün süzgeci dizini kullanamaz; anı bir gün payla daraltır.
-  const near = (col: string) => Prisma.sql`${Prisma.raw(col)} >= ${from}::date - 2 AND ${Prisma.raw(col)} < ${to}::date + 3`;
   const own = Prisma.sql`business_id = ${businessId}::uuid`;
+  // Sorgu çok parçalıdır: derlemesi, çalışmasından uzun sürer.
+  await tx.$executeRaw`SET LOCAL jit = off`;
   const rows = await tx.$queryRaw<{ day: string; metric: Metric | 'activeMembers'; value: number }[]>(Prisma.sql`
     WITH RECURSIVE ${ORDERS(businessId, tz)},
     live AS (SELECT DISTINCT ON (ticket_id) ticket_id, state, ticket_total, sale_id, revenue, day FROM orders WHERE state <> 'CANCELLED' ORDER BY ticket_id, day, id),
-    paid AS (${PAYMENTS(businessId, tz)}),
+    paid AS (${PAYMENTS(businessId, tz, from, to)}),
     x AS (
       SELECT day, 'inAppOrders' AS metric, 1::float8 AS value FROM orders WHERE state <> 'CANCELLED'
       UNION ALL SELECT day, 'cancelledOrders', 1 FROM orders WHERE state = 'CANCELLED'
@@ -86,12 +88,12 @@ export async function dailyFigures(tx: Tx, businessId: string, tz: string, from:
       UNION ALL SELECT day, 'activeMembers', 1 FROM mobile_activity_days WHERE ${own} AND ${range(Prisma.sql`day`, from, to)}
       UNION ALL SELECT MIN(day), 'newUsers', 1 FROM mobile_activity_days WHERE ${own} GROUP BY member_id
       UNION ALL SELECT day, 'storyViews', views FROM mobile_content_view_days WHERE ${own} AND ${range(Prisma.sql`day`, from, to)}
-      UNION ALL SELECT ${local('created_at')}, 'installs', 1 FROM mobile_push_subscriptions WHERE ${own} AND ${near('created_at')}
-      UNION ALL SELECT ${local('created_at')}, 'notificationsSent', 1 FROM mobile_push_deliveries WHERE ${own} AND status = 'SENT' AND ${near('created_at')}
-      UNION ALL SELECT ${local('created_at')}, 'notificationsOpened', 1 FROM mobile_push_deliveries WHERE ${own} AND status = 'SENT' AND opened_at IS NOT NULL AND ${near('created_at')}
-      UNION ALL SELECT ${local('closed_at')}, 'giftsRedeemed', 1 FROM mobile_gift_redemptions WHERE ${own} AND status = 'REDEEMED' AND ${near('closed_at')}
-      UNION ALL SELECT ${local('created_at')}, 'ratings', 1 FROM mobile_ratings WHERE ${own} AND ${near('created_at')}
-      UNION ALL SELECT ${local('created_at')}, 'stars', stars FROM mobile_ratings WHERE ${own} AND ${near('created_at')}
+      UNION ALL SELECT ${local('created_at')}, 'installs', 1 FROM mobile_push_subscriptions WHERE ${own} AND ${near('created_at', from, to)}
+      UNION ALL SELECT ${local('created_at')}, 'notificationsSent', 1 FROM mobile_push_deliveries WHERE ${own} AND status = 'SENT' AND ${near('created_at', from, to)}
+      UNION ALL SELECT ${local('created_at')}, 'notificationsOpened', 1 FROM mobile_push_deliveries WHERE ${own} AND status = 'SENT' AND opened_at IS NOT NULL AND ${near('created_at', from, to)}
+      UNION ALL SELECT ${local('closed_at')}, 'giftsRedeemed', 1 FROM mobile_gift_redemptions WHERE ${own} AND status = 'REDEEMED' AND ${near('closed_at', from, to)}
+      UNION ALL SELECT ${local('created_at')}, 'ratings', 1 FROM mobile_ratings WHERE ${own} AND ${near('created_at', from, to)}
+      UNION ALL SELECT ${local('created_at')}, 'stars', stars FROM mobile_ratings WHERE ${own} AND ${near('created_at', from, to)}
     )
     SELECT day::text AS day, metric, SUM(value)::float8 AS value FROM x WHERE ${range(Prisma.sql`day`, from, to)} GROUP BY 1, 2`);
   const days = new Map<string, DayFigures>(buckets(new Date(from), new Date(to), 'day').map((b) => [b.key, { day: b.key, activeMembers: 0, ...zero() }]));
@@ -106,11 +108,12 @@ export async function dailyFigures(tx: Tx, businessId: string, tz: string, from:
  * satırındadır. İade satırı tutulmadan önceki kapanışta eksik kalan tutar kapanış
  * gününün iadesidir. Bankadan sonucu gelmeyen iade beklemededir, toplama girmez.
  */
-const PAYMENTS = (businessId: string, tz: string) => Prisma.sql`
+const PAYMENTS = (businessId: string, tz: string, from: string, to: string) => Prisma.sql`
   SELECT p.id, p.member_id, k.kind, k.amount, ${WORKDAY(Prisma.sql`k.at`, Prisma.sql`p.account_id`, Prisma.sql`c`, tz)} AS day
   FROM mobile_payments p
-    LEFT JOIN LATERAL (SELECT COALESCE((SELECT o.branch_id FROM mobile_orders o WHERE o.payment_id = p.id LIMIT 1), (SELECT t.branch_id FROM pos_tickets t WHERE t.id = p.ticket_id)) AS id) br ON true
-    LEFT JOIN clock c ON c.id = br.id
+    LEFT JOIN (SELECT DISTINCT ON (payment_id) payment_id, branch_id FROM mobile_orders WHERE business_id = ${businessId}::uuid AND payment_id IS NOT NULL ORDER BY payment_id, created_at) o ON o.payment_id = p.id
+    LEFT JOIN pos_tickets t ON t.id = p.ticket_id
+    LEFT JOIN clock c ON c.id = COALESCE(o.branch_id, t.branch_id)
     CROSS JOIN LATERAL (
       SELECT 'PAYMENT' AS kind, p.amount, p.created_at AS at
       UNION ALL SELECT CASE WHEN r.status = 'DONE' THEN 'REFUND' ELSE 'REFUND_PENDING' END, r.amount, COALESCE(r.settled_at, r.created_at) FROM mobile_payment_refunds r WHERE r.payment_id = p.id AND r.status <> 'CANCELLED'
@@ -118,7 +121,7 @@ const PAYMENTS = (businessId: string, tz: string) => Prisma.sql`
         FROM (SELECT COALESCE(SUM(r.amount), 0)::int AS done FROM mobile_payment_refunds r WHERE r.payment_id = p.id AND r.status <> 'CANCELLED') e
         WHERE p.status IN ('REFUNDED', 'CANCELLED') AND e.done < p.amount
     ) k
-  WHERE p.business_id = ${businessId}::uuid AND p.status IN ('PAID', 'REFUNDED', 'CANCELLED')`;
+  WHERE p.business_id = ${businessId}::uuid AND p.status IN ('PAID', 'REFUNDED', 'CANCELLED') AND ${near('k.at', from, to)}`;
 
 /** Dönemde uygulamayı kullanan üye (tekil). Gruplarda da tekildir: günlerin toplamı değildir. */
 export async function activeMembers(tx: Tx, businessId: string, from: string, to: string, size?: BucketSize): Promise<Map<string, number>> {
@@ -142,7 +145,7 @@ export async function groupFigures(tx: Tx, businessId: string, daily: DayFigures
 /** Uygulama ödemelerinin dönem özeti. */
 export async function paymentSummary(tx: Tx, businessId: string, tz: string, from: string, to: string) {
   const [r] = await tx.$queryRaw<{ count: number; amount: number; payers: number; refunds: number; refunded: number; pending: number; pending_amount: number }[]>(Prisma.sql`
-    WITH ${CLOCK(businessId)}, paid AS (${PAYMENTS(businessId, tz)})
+    WITH ${CLOCK(businessId)}, paid AS (${PAYMENTS(businessId, tz, from, to)})
     SELECT COUNT(*) FILTER (WHERE kind = 'PAYMENT')::int AS count, COALESCE(SUM(amount) FILTER (WHERE kind = 'PAYMENT'), 0)::float8 AS amount,
       COUNT(DISTINCT member_id) FILTER (WHERE kind = 'PAYMENT')::int AS payers,
       COUNT(*) FILTER (WHERE kind = 'REFUND')::int AS refunds, COALESCE(SUM(amount) FILTER (WHERE kind = 'REFUND'), 0)::float8 AS refunded,
@@ -178,8 +181,8 @@ export async function firstSaleStaff(tx: Tx, businessId: string, tz: string, fro
 export async function ratingReceipts(tx: Tx, businessId: string, tz: string, rows: { kind: string; refId: string }[]) {
   const refs = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.refId);
   const found = await tx.$queryRaw<{ ref: string; sale_id: string | null; ticket_id: string | null; receipt_no: string | null; number: number | null }[]>(Prisma.sql`
-    WITH RECURSIVE ${ORDERS(businessId, tz)}
-    SELECT id::text AS ref, sale_id::text, ticket_id::text, receipt_no, number FROM orders WHERE id = ANY(${refs('ORDER')}::uuid[])
+    WITH RECURSIVE ${ORDERS(businessId, tz, refs('ORDER'))}
+    SELECT id::text AS ref, sale_id::text, ticket_id::text, receipt_no, number FROM orders
     UNION ALL SELECT s.id::text, s.id::text, t.id::text, s.receipt_no, t.number FROM sales s LEFT JOIN pos_tickets t ON t.account_id = s.account_id AND t.sale_id = s.id
       WHERE s.business_id = ${businessId}::uuid AND s.id = ANY(${refs('VISIT')}::uuid[])`);
   return new Map(found.map((f) => [f.ref, { saleId: f.sale_id, ticketId: f.ticket_id, receiptNo: f.receipt_no, ticketNumber: f.number }]));

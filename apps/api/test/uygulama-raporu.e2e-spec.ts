@@ -63,6 +63,9 @@ describe('müşteri uygulaması raporu', () => {
     expect(rep.current.inAppOrderTotal).toBe(s.businesses[0].net);
     expect(rep.daily.map((d: Row) => d.inAppOrders)).toEqual([1, 1, 0]);
     expect(rep).toMatchObject({ customRange: true, days: 3, fromDay: BEFORE, toDay: TODAY });
+    // Önceki dönem hemen önceki günlerdir ve kendi sayısını taşır.
+    const day = await report({ from: D, to: D });
+    expect([day.current.inAppSales, day.previous.inAppSales, day.previous.payments]).toEqual([20_000, 10_000, 1]);
     // Eski istek biçimi aynı sayıları verir.
     expect((await report({ days: 7 })).current).toMatchObject({ inAppOrders: 2, inAppOrderTotal: 20_000 });
   });
