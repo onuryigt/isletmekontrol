@@ -290,7 +290,7 @@ const COLLECTION_CURRENCY_NOTE = 'Cari tahsilatı gösterilmedi: işletmenin par
 const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 /** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
 const LONG_TIMEOUT_MS = 30_000;
-const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'tables', 'tables-none', 'table-history']);
+const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'matrix', 'covers', 'tables', 'tables-none', 'table-history']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
 /** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */

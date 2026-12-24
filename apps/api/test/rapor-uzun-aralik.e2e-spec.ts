@@ -45,7 +45,7 @@ describe('yoğun şubede uzun aralıklı raporlar', () => {
   });
   afterAll(async () => k?.close());
 
-  it('masa raporu ve masa geçmişi 731 günü açar', async () => {
+  it('masa raporu, masa geçmişi, zaman kırılımı ve kuver 731 günü açar', async () => {
     const from = istDay(DAYS - 1);
     const tables = await report('tables', from, istDay(0));
     expect(tables.totals).toMatchObject({ receipts: SEATED, net: SEATED * TOTAL });
@@ -53,6 +53,9 @@ describe('yoğun şubede uzun aralıklı raporlar', () => {
     expect(none.totals.total).toBe(DELIVERED * TOTAL);
     const history = await report('table-history', from, istDay(0));
     expect(history.count).toBe(SEATED);
+    // Kırılım verilmeyen zaman kırılımı ve kuver de aynı aralığı aylık açar.
+    expect(await report('matrix', from, istDay(0))).toMatchObject({ bucket: 'month', cards: expect.arrayContaining([expect.objectContaining({ key: 'total', value: SALES * TOTAL })]) });
+    expect(await report('covers', from, istDay(0))).toMatchObject({ bucket: 'month' });
   });
 
   it('kanal raporu 366 günü açar; komisyon ve hakediş ay ay toplamla aynıdır', async () => {
