@@ -255,7 +255,8 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
   if (changed.length) {
     const ids = changed.map((c) => c.id);
     // Aynı fiş iki istekte aynı anda gelirse ikincisi ilkinin yazdığını görsün: yoksa kalemler iki kez yazılır, iptal iki kez haber verilir.
-    await tx.$queryRaw`SELECT id FROM sales WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+    // Kimlik değişmediği için fişe bağlanan kayıtları (inceleme, sadakat) bekletmeyen kilit yeter.
+    await tx.$queryRaw`SELECT id FROM sales WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
     const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true, cancelledAfterClose: true, treatTotal: true } });
     const prev = new Map(before.map((b) => [b.id, b]));
     await tx.saleItem.deleteMany({ where: { saleId: { in: ids } } });

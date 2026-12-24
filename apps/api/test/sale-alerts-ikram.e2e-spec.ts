@@ -130,6 +130,27 @@ describe('şüpheli ikram, alıcı seçimi ve sapma', () => {
     await rules({ treatMinTotal: 50 });
   });
 
+  it('hem indirimli hem ikramlı fiş tek işlem olarak, fişin numarasıyla haber verilir', async () => {
+    await push([receipt('COK-1', 60, { discountTotal: 80 })]).expect(200);
+    expect((await notes(k.A))[0]).toMatchObject({ title: 'Merkez: yüksek indirim yapıldı', body: 'Fiş COK-1 · 100 TL · indirim 80 TL (%44,4) · ikram 60 TL · Ali Garson' });
+  });
+
+  it('fişe o sırada inceleme yazılıyorsa kasadan gelen güncelleme beklemez', async () => {
+    const { Client } = await import('pg');
+    const { testEnv } = await import('./helpers');
+    const other = new Client({ connectionString: testEnv().ownerUrl });
+    await other.connect();
+    try {
+      await other.query('BEGIN');
+      // İnceleme kaydının yabancı anahtarı fişi bu kilitle tutar.
+      expect((await other.query(`SELECT 1 FROM sales WHERE account_id = $1 AND external_id = 'COK-1' FOR KEY SHARE`, [k.A.accountId])).rowCount).toBe(1);
+      expect((await Promise.race([push([receipt('COK-1', 60, { discountTotal: 80 })]).then((r) => r.status), new Promise((r) => setTimeout(() => r('bekledi'), 4_000))]))).toBe(200);
+    } finally {
+      await other.query('ROLLBACK');
+      await other.end();
+    }
+  });
+
   it('ödenmez: satış ekranında kapanan adisyon tek iş olarak haber verilir; kısmi ödenmezde ödenmez tutarı sayılır', async () => {
     const before = (await notes(k.A)).length;
     let t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
