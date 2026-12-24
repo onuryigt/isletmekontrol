@@ -38,7 +38,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { loggedPath } from '../observability/adres-maskesi';
 import { describeError } from '../pos-hub/source-events';
 import { hashApiKey } from '../sales/sources.service';
-import type { ApiDataGroup } from './api-access.dto';
+import { type ApiDataGroup, EXPLICIT_DATA_GROUPS } from './api-access.dto';
 
 export const DATA_API_KEY_PREFIX = 'ika_';
 // Eski sunucular tanımadıkları kapsamı READ sayıyordu. Ayrı ön ek sayesinde
@@ -54,6 +54,7 @@ const DATA_GROUP = Symbol('API_DATA_GROUP');
 /**
  * Ucun verdiği veri grubu; `ANY` her anahtara açıktır. İşaretsiz uç, grubu ayrı verilen
  * anahtara kapalıdır: yeni uç eklenince bu anahtarların kapsamı kendiliğinden genişlemez.
+ * Katalog grupları, grubu boş (ayrım gelmeden önceki) anahtara da kapalıdır.
  */
 export const ApiData = (group: ApiDataGroup | 'ANY') => SetMetadata(DATA_GROUP, group);
 
@@ -83,7 +84,7 @@ export interface ApiKeyContext {
   scope: 'READ' | 'READ_WRITE' | 'POS_READ';
   /** Boş: bütün şubeler. */
   branchIds: string[];
-  /** Boş: bütün veri grupları. */
+  /** Boş: katalog dışında bütün veri grupları. */
   dataGroups: string[];
   /** Hesap salt okunur (deneme ya da abonelik bitmiş): okuma serbest, yazma kapalı. */
   readOnly: boolean;
@@ -247,9 +248,10 @@ export class ApiKeyGuard implements CanActivate {
       throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
     }
     if (posRoute && !row.branch_ids?.length) throw fail(403, 'BRANCH_SCOPE', 'Şube yetkisi gerekli.');
-    if (state.dataGroups.length) {
-      const group = Reflect.getMetadata(DATA_GROUP, ctx.getHandler()) as string | undefined;
-      if (group !== 'ANY' && !(group && state.dataGroups.includes(group))) throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
+    const group = Reflect.getMetadata(DATA_GROUP, ctx.getHandler()) as string | undefined;
+    if (state.dataGroups.length || (group && EXPLICIT_DATA_GROUPS.includes(group))) {
+      const granted = !!group && (state.dataGroups.includes(group) || (group === 'CATALOG' && state.dataGroups.includes('CATALOG_WRITE')));
+      if (group !== 'ANY' && !granted) throw fail(403, 'SCOPE', 'Anahtar bu veri grubuna erişemez.');
     }
     const isWrite = req.method !== 'GET' && req.method !== 'HEAD';
     if (isWrite && row.scope !== 'READ_WRITE') throw fail(403, 'SCOPE', 'Bu anahtar yalnızca okuma yetkili; yazma için "okuma ve yazma" anahtarı gerekli.');

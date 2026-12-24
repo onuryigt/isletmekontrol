@@ -109,6 +109,7 @@ export class ApiAccessService {
       return {
         acceptsDataGroups: true,
         acceptsRotation: true,
+        acceptsCatalogGroups: true,
         limits: { perMinute: apiRateLimitPerMinute(), retentionDays: API_LOG_RETENTION_DAYS, prefix: DATA_API_KEY_PREFIX },
         archivable,
         keys: keys.map((k) => ({
@@ -155,6 +156,7 @@ export class ApiAccessService {
     }
     if (dto.scope === 'POS_READ' && dto.dataGroups) throw new BadRequestException('POS okuma anahtarında veri grubu seçilmez.');
     const dataGroups = dto.dataGroups ?? [];
+    if (dataGroups.includes('CATALOG_WRITE') && dto.scope !== 'READ_WRITE') throw new BadRequestException('Katalog yazma izni yalnız "okuma ve yazma" anahtarına verilir.');
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');
     return this.db.run(access, async (tx) => {
