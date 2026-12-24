@@ -7,12 +7,12 @@ aciklama: Deneme, ücret, cihaz, yazıcı, ödeme, yazarkasa, yemek platformlar�
   <nav class="icindekiler" aria-label="Soru grupları"><a href="#deneme">Deneme ve abonelik</a><a href="#cihaz">Cihaz ve yazıcı</a><a href="#odeme">Ödeme ve yazarkasa</a><a href="#siparis">Sipariş ve platformlar</a><a href="#ekip">Ekip ve yetki</a><a href="#stok">Stok ve raporlar</a><a href="#veri">Veriler ve güvenlik</a></nav>
   <div>
 <section class="grup" id="deneme"><h2>Deneme ve abonelik</h2>
-<details><summary>Denemek için kart bilgisi gerekiyor mu?</summary><p>Hayır. Hesap açınca 14 günlük deneme başlar, bütün modüller açıktır. En çok 5 şube ekleyebilirsiniz.</p></details>
+<details><summary>Denemek için kart bilgisi gerekiyor mu?</summary><p><!--kayitli-->Hayır. Hesap açınca 14 günlük deneme başlar, bütün modüller açıktır. En çok 5 şube ekleyebilirsiniz.<!--kayitsiz-->Hayır. Yeni hesap açma şu an kapalı, denemek isterseniz {{yaz bize yazın | | Roof POS hesabı}}. Denemede bütün modüller açıktır, en çok 5 şube ekleyebilirsiniz.<!--/kayit--></p></details>
 <details><summary>14 gün bitince otomatik ücret alınır mı?</summary><p>Alınmaz, çünkü kart vermediniz. Abone olmazsanız hesap salt okunur kalır: kayıtları görürsünüz, yenisini giremezsiniz. Hiçbir şey silinmez.</p></details>
-<details><summary>Tek şubeli bir kafe ayda ne öder?</summary><p>Temel paket, satış ve kasa, satış ekranı birlikte ayda <span data-f="toplam">₺1.770</span> + KDV. Masalar, garson telefonu ve mutfak ekranı bunun içinde. Stok ya da sadakat gibi modüller ayrıca eklenir. <a href="fiyatlar.html">Kendi tutarınızı hesaplayın</a></p></details>
-<details><summary>Personel ya da cihaz sayısı ücreti artırır mı?</summary><p>Hayır. Ücret şube sayısına ve seçtiğiniz modüllere göre hesaplanır.</p></details>
+<details><summary><!--fiyatli-->Tek şubeli bir kafe ayda ne öder?</summary><p>Temel paket, satış ve kasa, satış ekranı birlikte ayda <span data-f="toplam">₺1.770</span> + KDV. Masalar, garson telefonu ve mutfak ekranı bunun içinde. Stok ya da sadakat gibi modüller ayrıca eklenir. <a href="fiyatlar.html">Kendi tutarınızı hesaplayın</a><!--fiyatsiz-->Tek şubeli bir kafeye hangi modüller yeter?</summary><p>Temel paket, Satış ve kasa ile Satış ekranı yeter. Masalar, garson telefonu ve mutfak ekranı bunların içinde. Stok ya da sadakat gibi modüller ayrıca eklenir. <a href="fiyatlar.html">Bütün modüller</a><!--/fiyat--></p></details>
+<details><summary><!--fiyatli-->Personel ya da cihaz sayısı ücreti artırır mı?</summary><p>Hayır. Ücret şube sayısına ve seçtiğiniz modüllere göre hesaplanır.<!--fiyatsiz-->Fiyatı nasıl öğrenirim?</summary><p>Fiyatları henüz yayımlamadık. Şube sayınızı ve istediğiniz modülleri {{yaz bize yazın}}, yanıtlayalım.<!--/fiyat--></p></details>
 <details><summary>Aboneliği nasıl iptal ederim?</summary><p>Panelde hesap sahibi olarak abonelik sayfasından. İptal dönem sonunda geçerli olur, o güne kadar kullanmaya devam edersiniz.</p></details>
-<details><summary>Yaz sezonunda ikinci şube açıp kışın kapatabilir miyim?</summary><p>Evet. Eklediğiniz şube hemen açılır, dönemin kalan günleri için fark ödersiniz. Azaltma dönem sonunda geçerli olur.</p></details>
+<details><summary>Yaz sezonunda ikinci şube açıp kışın kapatabilir miyim?</summary><p>Evet. Eklediğiniz şube hemen açılır<!--fiyatli-->, dönemin kalan günleri için fark ödersiniz<!--fiyatsiz--><!--/fiyat-->. Azaltma dönem sonunda geçerli olur.</p></details>
 </section>
 <section class="grup" id="cihaz"><h2>Cihaz ve yazıcı</h2>
 <details><summary>Uygulamayı mağazadan mı indireceğim?</summary><p>Hayır, mağazada uygulama yok. Kasa telefon, tablet ve bilgisayarın tarayıcısında açılır. Ana ekrana ekleyince uygulama gibi girilir.</p></details>
@@ -49,7 +49,7 @@ aciklama: Deneme, ücret, cihaz, yazıcı, ödeme, yazarkasa, yemek platformlar�
 <details><summary>Bir fiyatı kimin değiştirdiğini bulabilir miyim?</summary><p>Evet. İşlem geçmişinde değişikliği yapan kişi ve saat yazar.</p></details>
 <details><summary>Hesabımı nasıl daha iyi korurum?</summary><p>İki adımlı girişi açın, parolanın yanında ikinci bir kod istenir. Kasada herkes kendi PIN’ini kullansın, ayrılan personelin erişimini aynı gün kapatın.</p></details>
 <details><summary>Asistana sorduğum sorularda verim başka yere gider mi?</summary><p>Hazır sorular kendi kayıtlarınızdan yanıtlanır. Claude ya da OpenAI bağlarsanız sorunuz ve yanıt için gereken veri o şirkete gider. Bu bağlantıyı siz açar, siz kapatırsınız.</p></details>
-<details><summary>Kişisel veriler hakkında nereden bilgi alırım?</summary><p>Hangi verinin neden işlendiği <a href="{{dis kvkk}}">KVKK Aydınlatma Metni</a>’nde yazar.</p></details>
+<details><summary>Kişisel veriler hakkında nereden bilgi alırım?</summary><p><!--metinli-->Hangi verinin neden işlendiği <a href="{{dis kvkk}}">KVKK Aydınlatma Metni</a>’nde yazar.<!--metinsiz-->Aydınlatma metni şirket kurulunca yayımlanacak. Bu sitenin ne tuttuğu şimdiden <a href="{{dis kvkk}}">KVKK sayfasında</a> yazar. Başka sorunuz varsa {{yaz bize yazın | | Roof POS kişisel veriler}}.<!--/metin--></p></details>
 </section>
   </div>
 </div>

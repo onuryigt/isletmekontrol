@@ -4,17 +4,18 @@
  * ürünler ve geriye dönük düşüm. Geriye dönük düşüm önce önizlenir; yazmak
  * ayrıca onay ister.
  */
-import { Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, MenuItem, Radio, RadioGroup, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty } from '../../../lib/stock';
 import {
   type BackfillResult,
+  type CostMethod,
   LINE_STATUS_LABEL,
   type SaleSettings,
   type SaleSync,
@@ -77,6 +78,48 @@ function SettingsCard({ businessId, settings }: { businessId: string; settings: 
         {!settings.canManage && <Alert severity="info">{t('Ayarı işletmenin tamamında stok tanımı yetkisi olan kişi değiştirir.')}</Alert>}
         <ErrorAlert error={save.error} />
       </Stack>
+    </SectionCard>
+  );
+}
+
+/** Satış raporundaki kârın hangi malzeme fiyatıyla hesaplanacağı. Geçmiş günleri de değiştirdiği için onay ister. */
+function CostMethodCard({ businessId, settings }: { businessId: string; settings: SaleSettings }) {
+  const [draft, setDraft] = useState({ costMethod: settings.costMethod, costByBranch: settings.costByBranch });
+  const [asking, setAsking] = useState(false);
+  useEffect(() => setDraft({ costMethod: settings.costMethod, costByBranch: settings.costByBranch }), [settings]);
+  const save = useAccountMutation((api, body: typeof draft) => api.put<SaleSettings>('/stock/sale-deduction/settings', {
+    businessId, saleDeduction: settings.saleDeduction, allowNegative: settings.allowNegative, restockReturns: settings.restockReturns, ...(settings.deductSince ? { deductSince: settings.deductSince } : {}), ...body,
+  }), STOCK2_INVALIDATE);
+  const dirty = draft.costMethod !== settings.costMethod || draft.costByBranch !== settings.costByBranch;
+  const disabled = !settings.canManage;
+  return (
+    <SectionCard
+      title={t('Kâr hesabında maliyet yöntemi')}
+      action={settings.canManage && <Button variant="contained" size="small" disabled={!dirty || save.isPending} onClick={() => setAsking(true)}>{t('Yöntemi kaydet')}</Button>}
+    >
+      <Stack spacing={1}>
+        <RadioGroup aria-label={t('Kâr hesabında maliyet yöntemi')} value={draft.costMethod} onChange={(e) => setDraft({ ...draft, costMethod: e.target.value as CostMethod })}>
+          <FormControlLabel value="LAST" disabled={disabled} control={<Radio />} label={t('Son alış fiyatı')} />
+          <FormControlLabel value="AVERAGE" disabled={disabled} control={<Radio />} label={t('Ağırlıklı ortalama')} />
+        </RadioGroup>
+        <FormControlLabel control={<Checkbox checked={draft.costByBranch} disabled={disabled} onChange={(e) => setDraft({ ...draft, costByBranch: e.target.checked })} />} label={t('Her şube kendi alış fiyatını kullansın')} />
+        <Typography variant="body2" color="text.secondary">
+          {t('Bu seçim satış raporundaki kârı değiştirir. Ay kapanışını, stok değerini ve kapanmış dönemleri değiştirmez.')}
+        </Typography>
+      </Stack>
+      <ConfirmDialog
+        open={asking}
+        title={t('Maliyet yöntemi değişsin mi?')}
+        text={t('Geçmiş günlerin raporu da yeni yöntemle hesaplanır.')}
+        confirmLabel={t('Değiştir')}
+        busy={save.isPending}
+        error={save.error}
+        onConfirm={() => save.mutate(draft, { onSuccess: () => setAsking(false) })}
+        onClose={() => {
+          save.reset();
+          setAsking(false);
+        }}
+      />
     </SectionCard>
   );
 }
@@ -223,7 +266,14 @@ export function StockSaleDeductionPage() {
         </Alert>
       )}
       <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid data-tour="stok-dusum-ayar" size={{ xs: 12, md: 5 }}>{settings.data && scope.businessId ? <SettingsCard businessId={scope.businessId} settings={settings.data} /> : <Loading rows={2} />}</Grid>
+        <Grid data-tour="stok-dusum-ayar" size={{ xs: 12, md: 5 }}>
+          {settings.data && scope.businessId ? (
+            <Stack spacing={2}>
+              <SettingsCard businessId={scope.businessId} settings={settings.data} />
+              {settings.data.costMethod && <CostMethodCard businessId={scope.businessId} settings={settings.data} />}
+            </Stack>
+          ) : <Loading rows={2} />}
+        </Grid>
         <Grid data-tour="stok-dusum-recetesiz" size={{ xs: 12, md: 7 }}>
           <SectionCard title={t('Reçetesiz satılan ürünler')} subtitle={t('Seçili aralıkta stoktan düşülemeyen satırlar')}>
             {!data ? (

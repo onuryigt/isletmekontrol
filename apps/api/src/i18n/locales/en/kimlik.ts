@@ -381,6 +381,7 @@ const sozluk: Record<string, string> = {
   "Sipariş {gun} gün içinde değerlendirilir.": "An order can be rated within {gun} days.",
   "Siparişin hazır": "Your order is ready",
   "Sistem": "System",
+  "Sistem şu an yoğun. Biraz sonra tekrar deneyin.": "The system is busy right now. Try again shortly.",
   "Sizi {hesap} hesabına \"{rol}\" rolüyle davet etti.": "You have been invited to the {hesap} account with the \"{rol}\" role.",
   "Sizi {uygulama} üzerinde {hesap} hesabına \"{rol}\" rolüyle davet etti.": "You have been invited to the {hesap} account on {uygulama} with the \"{rol}\" role.",
   "Slider için görsel gerekli.": "An image is required for the slider.",

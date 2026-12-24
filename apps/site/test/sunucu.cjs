@@ -4,9 +4,16 @@
 const fs = require('fs'), os = require('os'), http = require('http'), yol = require('path'), { spawn, execFileSync } = require('child_process');
 const DEPO = yol.resolve(__dirname, '../../..'), oku = f => fs.readFileSync(yol.join(DEPO, f), 'utf8');
 
-function kur() {
-  const t = fs.mkdtempSync(yol.join(os.tmpdir(), 'site-'));
-  execFileSync(process.execPath, [yol.join(DEPO, 'apps/site/kur.cjs'), t + '/site'], { stdio: ['ignore', 'ignore', 'pipe'] });
+/* fiyatli: site.cjs içindeki fiyatGoster açıkken; metin: yasal metin dosyasını değiştiren işlev. İkisi de deponun kopyasında denenir. */
+function kur({ fiyatli = false, metin = null } = {}) {
+  const t = fs.mkdtempSync(yol.join(os.tmpdir(), 'site-')); let kaynak = DEPO;
+  if (fiyatli || metin) {
+    const yasal = 'apps/web/src/pages/legal/texts.ts'; kaynak = t + '/kopya';
+    fs.cpSync(yol.join(DEPO, 'apps/site'), kaynak + '/apps/site', { recursive: true }); fs.mkdirSync(yol.dirname(`${kaynak}/${yasal}`), { recursive: true });
+    fs.writeFileSync(`${kaynak}/${yasal}`, metin ? metin(oku(yasal)) : oku(yasal));
+    if (fiyatli) fs.writeFileSync(kaynak + '/apps/site/site.cjs', degistir(oku('apps/site/site.cjs'), [['const fiyatGoster = false;', 'const fiyatGoster = true;']]));
+  }
+  execFileSync(process.execPath, [yol.join(kaynak, 'apps/site/kur.cjs'), t + '/site'], { stdio: ['ignore', 'ignore', 'pipe'] });
   fs.mkdirSync(t + '/srv/icons', { recursive: true }); fs.mkdirSync(t + '/srv/assets');
   for (const [f, v] of Object.entries({ 'index.html': 'UYGULAMA', 'robots.txt': 'UYGULAMA', 'sw.js': 'ASIL-SW', 'manifest.webmanifest': '{}', 'icons/icon.svg': '<svg/>', 'assets/a-1.js': 'KOD' })) fs.writeFileSync(`${t}/srv/${f}`, v);
   return t;

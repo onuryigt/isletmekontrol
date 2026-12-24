@@ -61,13 +61,14 @@ import { PosEventsService } from './events.service';
 import { terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
-import { AfterOps, applyChargeResult, emptyAfter, finishTotals, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, runPayment, splitView, voidPaymentRow } from './payments';
+import { AfterOps, applyChargeResult, emptyAfter, finishTotals, OPEN_RETURN, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, returnablePayments, runPayment, settleOpenReturn, splitView, voidPaymentRow } from './payments';
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
 import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
-import { ApprovalNeeded, isDraft, livePayments, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
+import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
+import { ApprovalNeeded, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
 import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
@@ -94,7 +95,7 @@ export const TICKET_INCLUDE = {
   refunds: { orderBy: { seq: 'asc' } },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string> };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[] };
 
 type LineRow = TicketRow['lines'][number];
 
@@ -332,6 +333,8 @@ export function ticketView(t: TicketRow) {
       voidedByName: p.voidedByName,
       voidReason: p.voidReason,
       refundedAmount: p.refundedAmount,
+      /** Kasası sayılmış ya da günü kapanmış: silinmez, iade edilir (PAYMENT_RETURN). */
+      ...(t.returnable?.includes(p.id) ? { returnable: true } : {}),
       edited: Array.isArray(p.edits) && p.edits.length > 0,
       lineShares: (p.lineShares as { lineId: string; quantity: number; amount: number }[] | null) ?? null,
       takenByName: p.takenByName,
@@ -447,6 +450,7 @@ export class PosTicketsService {
     const partyIds = [...new Set([t.partyId, ...t.payments.map((p) => p.partyId)].filter((x): x is string => !!x))];
     const qrs = t.payments.filter((p) => p.status === 'PENDING' && p.qrPayload);
     if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
+    if (t.status === 'OPEN' && t.payments.some((p) => p.status === 'SUCCESS')) t.returnable = await returnablePayments(tx, id);
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
     return t;
   }
@@ -778,8 +782,32 @@ export class PosTicketsService {
       }
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, dto.type, id);
+      if (e instanceof PromoRightLost) throw await this.repriceLost(ctx, id, dto, e);
       throw e;
     }
+  }
+
+  /**
+   * Kampanya hakkı ödeme sırasında başka kasada bitti; ödeme geri alındı.
+   * Adisyon hakkı bitenler olmadan yeniden hesaplanıp kaydedilir: öteki kasa
+   * para almadan yeni tutarı ve nedenini görür.
+   */
+  private async repriceLost(ctx: StaffCtx, id: string, dto: TicketCommandDto, lost: PromoRightLost): Promise<Error> {
+    const ticket = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      const t = await this.load(tx, ctx, id);
+      if (t.status !== 'OPEN') return ticketView(t);
+      await this.commit(tx, ctx, t, {}, { clientOpId: null, type: 'PROMO_LOST', payload: { names: lost.names } }, true);
+      return ticketView(await this.load(tx, ctx, id));
+    });
+    this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: ticket.tableId, version: ticket.version });
+    const { total, remaining } = ticket;
+    // Kesintide alınan nakit kuyruktan geldiyse kasa bunu tutar farkı olarak çözer.
+    return new ConflictException({
+      statusCode: 409, code: dto.offline ? 'POS_OFFLINE_PAY_STALE' : 'POS_PROMO_CHANGED', ticket, total, remaining,
+      message: tmsg('{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.', { name: lost.names.join(', '), total: tl(total) }),
+      ...(dto.offline ? { expectedRemaining: dto.expectedRemaining, amount: dto.amount ?? null } : {}),
+    });
   }
 
   // ---- POS-5: kart terminali (işlem dışında) ----
@@ -876,8 +904,13 @@ export class PosTicketsService {
       const completed = parts.every(p => !p.deviceState || p.deviceState === 'APPROVED');
       const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
       if (completed) {
-        await postRefund({ tx, ctx, t, now: new Date(), notifications: this.notifications }, row, parts);
-        ticketData.refundedTotal = t.refundedTotal + row.amount;
+        if (row.kind === OPEN_RETURN) {
+          const cfg = await this.settingsFor(tx, ctx);
+          await settleOpenReturn({ tx, ctx, t, ticketData, settings: cfg.settings, now: new Date(), effects: { menu: false, floor: false, others: [] } }, row, parts);
+        } else {
+          await postRefund({ tx, ctx, t, now: new Date(), notifications: this.notifications }, row, parts);
+          ticketData.refundedTotal = t.refundedTotal + row.amount;
+        }
       } else {
         await tx.posRefund.update({ where: { id: row.id }, data: { payments: parts as unknown as Prisma.InputJsonValue } });
       }
@@ -887,7 +920,7 @@ export class PosTicketsService {
       };
       if (completed) {
         await this.commit(tx, ctx, t, ticketData, event);
-        await runKitchenHook({ tx, ctx, ticketId: id, type: 'REFUND', payload: { refundId: row.id } });
+        if (row.kind !== OPEN_RETURN) await runKitchenHook({ tx, ctx, ticketId: id, type: 'REFUND', payload: { refundId: row.id } });
       } else {
         await this.commitRefundProgress(tx, ctx, t, event);
       }
@@ -1324,7 +1357,7 @@ export class PosTicketsService {
 
   /** Talep denemesi de aynı kapıdan geçer. Onaysız biten deneme mutlaka geri alınır. */
   async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
-    const payment = dto.type === 'PAYMENT_VOID' || PAID_TICKET_COMMANDS.has(dto.type);
+    const payment = dto.type === 'PAYMENT_VOID' || dto.type === 'PAYMENT_RETURN' || PAID_TICKET_COMMANDS.has(dto.type);
     if (payment && !canTakePayment((await this.settingsFor(tx, ctx)).role)) throw new ForbiddenException('Ödeme işlemi için kasa gerekir.');
     if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', tmsg('Bu işlem için uzaktan onay istenemez.'));
     try {
@@ -1378,7 +1411,7 @@ export class PosTicketsService {
       assertSameOperation(seen, dto.type, id);
       const ticket = ticketView(await this.load(tx, ctx, seen.ticketId));
       const payload = seen.payload as { refundId?: string; paymentId?: string; device?: boolean } | null;
-      const attempt = seen.type === 'REFUND' && ticket.refundAttempts.find(row => row.id === payload?.refundId);
+      const attempt = (seen.type === 'REFUND' || seen.type === 'PAYMENT_RETURN') && ticket.refundAttempts.find(row => row.id === payload?.refundId);
       if (attempt) {
         throw new ConflictException({
           statusCode: 409, code: attempt.status === 'PENDING' ? 'POS_REFUND_PENDING' : 'POS_REFUND_FAILED',
@@ -1397,7 +1430,7 @@ export class PosTicketsService {
       }
       return { ticket, duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     }
-    const t = await this.load(tx, ctx, id);
+    let t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
     if (t.channel && t.channel !== 'QR_ORDER' || (TWO_TICKET_COMMANDS.has(dto.type) && dto.targetTicketId &&
         await tx.posDelivery.findFirst({ where: { branchId: ctx.branchId, ticketId: dto.targetTicketId } }))) {
@@ -1422,6 +1455,7 @@ export class PosTicketsService {
     // Kesintide azaltılan ya da silinen kalem: kira kesintide dolsa ya da öteki kasa araya girse de, kayda geçmemiş
     // ve aynı kişinin eklediği kalem taslak kalır. Yoksa kasanın gösterdiği tutarla alınan nakit takılırdı (§25).
     const draft = (l: LineRow) => isDraft(l, t, ctx.membershipId) || (!!at && !l.sentAt && l.addedByMembershipId === ctx.membershipId);
+    if (at && dto.type === 'PAY') t = await this.withoutLimited(tx, ctx, t, dto, at);
     if (approver?.request && POS5_COMMANDS.has(dto.type) && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
     let payload: Record<string, unknown> = {};
     const active = t.lines.filter((l) => !l.removedAt);
@@ -1438,7 +1472,9 @@ export class PosTicketsService {
     // POS-5: ödeme komutları ayrı dosyada (payments.ts).
     if (dto.type === 'PAY' || dto.type === 'CLOSE') captureKitchenDrafts(tx, t);
     if (POS5_COMMANDS.has(dto.type)) {
-      if (PAID_TICKET_COMMANDS.has(dto.type) && t.refunds.some(refundInProgress)) {
+      // Hak, sadakat ve kasa kayıtlarından önce kilitlenir; ters sıra iki ödemeyi birbirine kilitlerdi.
+      if ((dto.type === 'PAY' || dto.type === 'CLOSE') && !holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
+      if ((t.status === 'OPEN' || PAID_TICKET_COMMANDS.has(dto.type)) && t.refunds.some(refundInProgress)) {
         throw new ConflictException({
           statusCode: 409, code: 'POS_REFUND_PENDING',
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
@@ -1552,6 +1588,7 @@ export class PosTicketsService {
         }
         const raw = dto.customer?.trim() || null;
         if (!raw) {
+          if (livePayments(t).length) await assertPromoCustomerFree(tx, t);
           ticketData.customerRef = null;
           ticketData.customerLabel = null;
           payload = { cleared: true };
@@ -1563,6 +1600,7 @@ export class PosTicketsService {
           where: { businessId: ctx.businessId, deletedAt: null, archivedAt: null, ...(ref.startsWith('p:') ? { phoneHash: ref.slice(2) } : { code: ref.slice(2) }) },
           select: { name: true },
         });
+        if (ref !== t.customerRef && livePayments(t).length) await assertPromoCustomerFree(tx, t);
         const mask = maskCustomer(raw)!;
         ticketData.customerRef = ref;
         ticketData.customerLabel = member ? `${shortName(member.name)} · ${mask}` : mask;
@@ -1625,7 +1663,7 @@ export class PosTicketsService {
 
     if (approver?.request && event.approvalId !== approver.request.id) throw new ConflictException({ code: 'targets_changed' });
     const eventInfo: EventInfo = { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId, offline: !!dto.offline, clientAt: clientTime(dto.clientAt, now.getTime()), at };
-    const done = dto.type === 'REFUND' && after.refunds.length
+    const done = after.refunds.length
       ? await this.commitRefundProgress(tx, ctx, t, eventInfo)
       : await this.commit(tx, ctx, t, ticketData, eventInfo);
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
@@ -1680,13 +1718,19 @@ export class PosTicketsService {
    * Adisyonu kaydeder: toplamlar (fiyatlama), sürüm, olay günlüğü ve satış
    * kaydı. Komutun adisyonu da, birleştirme/taşıma hedefi de buradan geçer.
    */
-  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo): Promise<{ version: number; eventId: string }> {
+  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo, promoLost = false): Promise<{ version: number; eventId: string }> {
     const pick = <K extends keyof TicketRow>(k: K): TicketRow[K] => ((ticketData as Record<string, unknown>)[k as string] !== undefined ? (ticketData as Record<string, unknown>)[k as string] : t[k]) as TicketRow[K];
     // POS-4: açık adisyonda otomatik promosyonlar yeniden değerlendirilir (ödeme/iptal anında donar).
     // POS-5: ilk ödemeden sonra da donar (ödenen tutar promosyon değişimiyle tutarsızlaşmasın).
     const paidRows = await tx.posTicketPayment.findMany({ where: { ticketId: t.id }, orderBy: { createdAt: 'asc' } });
     const paidSums = paymentSums(paidRows);
     if (pick('status') === 'OPEN' && !livePayments({ payments: paidRows }).length) await this.evaluatePromotions(tx, ctx, t, ev.at ?? null, ticketData, { orderType: pick('orderType'), customerRef: pick('customerRef'), selectedPromoIds: pick('selectedPromoIds') });
+    // Hakkı biten kampanya, ödemesi duran (yeniden açılmış) adisyonda da düşer; öteki indirimler donuk kalır.
+    else if (promoLost) await this.evaluatePromotions(tx, ctx, t, t.promoAt, ticketData, t, true);
+    // Ödeme alan ya da kapanan adisyon kampanya hakkını burada kesin alır.
+    else if (!holdsPromoRight(t, t.payments) && holdsPromoRight({ status: pick('status'), channel: t.channel, reopenedAt: pick('reopenedAt') }, paidRows)) {
+      await claimPromoRights(tx, { id: t.id, businessId: t.businessId, promoNotes: pick('promoNotes'), customerRef: pick('customerRef') });
+    }
     const lines = await tx.posTicketLine.findMany({ where: { ticketId: t.id }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
     const after = lines.filter((l) => !l.removedAt);
     const pricing = pricingOf({ lines, discountType: pick('discountType'), discountValue: pick('discountValue'), discountMaxAmount: pick('discountMaxAmount'), serviceChargeType: pick('serviceChargeType'), serviceChargeValue: pick('serviceChargeValue'), guestCount: pick('guestCount'), promoDiscount: pick('promoDiscount') });
@@ -1695,7 +1739,7 @@ export class PosTicketsService {
       throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemeli adisyon boşaltılamaz.' });
     }
     if (pick('status') === 'OPEN' && paidSums.paid + paidSums.pending > pricing.total) {
-      throw new ConflictException({ statusCode: 409, code: 'TICKET_OVERPAID', message: 'Bu işlemden sonra adisyon toplamı alınan ödemenin altına düşer; önce ödemeyi silin.', total: pricing.total, paidTotal: paidSums.paid, pendingTotal: paidSums.pending });
+      throw new ConflictException({ statusCode: 409, code: 'TICKET_OVERPAID', message: 'Bu işlemden sonra adisyon toplamı alınan ödemenin altına düşer; önce ödemeyi silin ya da iade edin.', total: pricing.total, paidTotal: paidSums.paid, pendingTotal: paidSums.pending });
     }
     const version = t.version + 1;
     const merged = pick('status') === 'MERGED';
@@ -1788,12 +1832,16 @@ export class PosTicketsService {
    * promosyon indirimi/açıklamaları güncellenir (`ticketData`'ya yazılır).
    * `opAt`: kesintide yapılan komutun anı; boşsa şimdi. Hesap anı adisyonda
    * geriye gitmez: geç gelen eski komut, sonra yapılmış işin sonucunu bozmaz.
+   * `keepApplied`: yalnız uygulanmış kampanyalar yeniden bakılır (kapatılmış olsalar da).
    */
-  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, t: { id: string; promoAt: Date | null }, opAt: Date | null, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; selectedPromoIds: string[] }) {
+  private async evaluatePromotions(tx: Tx, ctx: StaffCtx, t: { id: string; promoAt: Date | null; channel: string | null; promoNotes: unknown }, opAt: Date | null, ticketData: Prisma.PosTicketUncheckedUpdateInput, info: { orderType: string; customerRef: string | null; selectedPromoIds: string[] }, keepApplied = false) {
     const at = new Date(Math.max((opAt ?? new Date()).getTime(), t.promoAt?.getTime() ?? 0));
     ticketData.promoAt = at;
-    // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar; kullanım sınırı ödenmiş adisyonlardan.
-    const { promos, usage } = await ticketPromotions(tx, ctx.businessId, info.selectedPromoIds);
+    // POS-4b: etkinler + adisyonda seçili (elle/kupon) olanlar. Paket siparişi hakkı ödemede değil burada alır.
+    const kept = keepApplied ? ((t.promoNotes ?? []) as unknown as PromoNote[]).filter((n) => n.applied).map((n) => n.promotionId) : null;
+    const found = await ticketPromotions(tx, ctx.businessId, kept ?? info.selectedPromoIds, { customerRef: info.customerRef, ticketId: t.id, lock: holdsPromoRight({ status: 'OPEN', channel: t.channel, reopenedAt: null }, []) });
+    const { usage, customerUsage, lostCoupons } = found;
+    const promos = kept ? found.promos.filter((p) => kept.includes(p.id)).map((p) => ({ ...p, active: true })) : found.promos;
     const { tops, promoLines } = await ticketPromoLines(tx, t.id);
     const dirty = tops.filter((l) => l.promoDiscount || l.promoId);
     if (!promos.length) {
@@ -1809,6 +1857,9 @@ export class PosTicketsService {
       hasCustomer: !!info.customerRef,
       selectedIds: info.selectedPromoIds,
       usage,
+      customerUsage,
+      lostCoupons,
+      offline: !!opAt && !keepApplied,
     });
     for (const l of tops) {
       const p = res.lines.get(l.id);
@@ -1818,6 +1869,20 @@ export class PosTicketsService {
       }
     }
     Object.assign(ticketData, { promoDiscount: res.ticket.amount, promoNotes: res.notes.length ? (res.notes as unknown as Prisma.InputJsonValue) : Prisma.DbNull });
+  }
+
+  /**
+   * Kasa kesintide sınırlı otomatik kampanyayı düşürüp nakdi o tutarla aldı:
+   * adisyon ödemeden önce aynı kuralla hesaplanır. Kasanın gördüğü kalan zaten
+   * tutuyorsa dokunulmaz; hak kaldıysa indirim de kalır.
+   */
+  private async withoutLimited(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, at: Date): Promise<TicketRow> {
+    if (dto.expectedRemaining === undefined || livePayments(t).length || dto.expectedRemaining === ticketView(t).remaining) return t;
+    if (!(await limitedApplied(tx, ctx.businessId, t.promoNotes)).some((p) => p.applyMode === 'AUTO')) return t;
+    const data: Prisma.PosTicketUncheckedUpdateInput = {};
+    await this.evaluatePromotions(tx, ctx, t, at, data, t);
+    await tx.posTicket.update({ where: { id: t.id }, data });
+    return this.load(tx, ctx, t.id);
   }
 
   /** POS-4: kalem taşımada boş masaya yeni adisyon (açılış kuralları `open` ile aynı). */

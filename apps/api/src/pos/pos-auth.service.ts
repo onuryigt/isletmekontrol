@@ -98,6 +98,7 @@ export class PosAuthService {
       ]);
       if (!account || !t || t.branchId !== hit.branch_id || t.revokedAt || t.tokenHash !== sha256(raw)) throw notPaired();
       currentRequestMeta().diagnosticTerminalAccount = hit.account_id;
+      currentRequestMeta().branchId = t.branchId;
       const state = effectiveAccountState(account, new Date(now));
       if (state.status === 'SUSPENDED') throw new ForbiddenException({ statusCode: 403, code: 'ACCOUNT_SUSPENDED', message: 'Hesap askıya alınmış; satış yapılamıyor.' });
       if (opts.write && state.status !== 'TRIAL' && state.status !== 'ACTIVE') {

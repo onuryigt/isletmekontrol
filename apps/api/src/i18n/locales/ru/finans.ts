@@ -249,7 +249,7 @@ const sozluk: Record<string, string> = {
   "Entegratör bağlı değil. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "Интегратор не подключён. Входящие электронные счета можно загрузить как XML-файлы.",
   "Entegratör seçilmedi. Gelen e-Faturaları XML dosyası olarak yükleyebilirsiniz.": "Интегратор не выбран. Входящие электронные счета можно загрузить как XML-файлы.",
   "Ertesi güne devreden": "Перенесено на следующий день",
-  "Günler arası adisyon tahsilatı": "Оплаты счетов гостей, перенесённые между днями",
+  "Günler arası adisyon tahsilatı": "Оплаты счетов гостей за разные операционные дни",
   "Etiket adı boş olamaz.": "Название метки не может быть пустым.",
   "Etiket bu işletmeye ait değil.": "Метка не принадлежит этому предприятию.",
   "Etiket bulunamadı.": "Метка не найдена.",

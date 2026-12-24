@@ -21,6 +21,7 @@ import {
   PlanItemsDto,
   PlanQueryDto,
   PreviewQueryDto,
+  RequirementQueryDto,
   ProposeVersionDto,
   ReasonDto,
   RecipeSettingsDto,
@@ -91,9 +92,9 @@ export class ProductionController {
   }
 
   @Get('recipes/:id/requirement')
-  requirement(@CurrentAccess() access: Access, @Id() id: string, @Query('warehouseId', new ParseUUIDPipe()) warehouseId: string, @Query() q: PreviewQueryDto) {
+  requirement(@CurrentAccess() access: Access, @Id() id: string, @Query() q: RequirementQueryDto) {
     if (q.quantity === undefined) throw new BadRequestException('Miktarı girin.');
-    return this.orders.recipeRequirement(access, id, warehouseId, q.quantity);
+    return this.orders.recipeRequirement(access, id, q.warehouseId, q.quantity);
   }
 
   @Put('recipes/:id/steps')

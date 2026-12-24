@@ -167,6 +167,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockProductBarcode: 'accountId',
   StockLevel: 'accountId',
   StockMovement: 'accountId',
+  StockDailyTotal: 'accountId',
   StockEntry: 'accountId',
   StockEntryLine: 'accountId',
   StockWasteReason: 'accountId',
@@ -304,6 +305,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosRemotePolicy: 'accountId',
   PosAccessGrant: 'accountId',
   PosPromotion: 'accountId',
+  PosCouponBatch: 'accountId',
+  PosCouponCode: 'accountId',
   // POS-5
   PosRefund: 'accountId',
   PosAccountEntry: 'accountId',

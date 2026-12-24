@@ -5014,6 +5014,8 @@ model StockMovement {
   enteredUnitId   String            @map("entered_unit_id") @db.Uuid
   /// Stok birimi başına kuruş (alışta fiyat, çıkışta o andaki son alış fiyatı).
   unitCost        Decimal?          @map("unit_cost") @db.Decimal(18, 6)
+  /// Fiyat hareketin belgesinden geldi mi (boş: bu alan eklenmeden önce yazıldı).
+  costGiven       Boolean?          @map("cost_given")
   /// Belge tarihi (giriş ya da zayi günü).
   businessDate    DateTime          @map("business_date") @db.Date
   /// Kaynak belge: STOCK_ENTRY, WASTE, ADJUSTMENT, RESET, IMPORT (50. aşama: SALE, COUNT, TRANSFER).
@@ -5036,6 +5038,26 @@ model StockMovement {
   @@index([branchId, createdAt])
   @@index([sourceType, sourceId])
   @@map("stock_movements")
+}
+
+/// Şube, ürün ve gün başına hareket toplamı: ağırlıklı ortalama ve şube fiyatı buradan hesaplanır.
+/// Yalnız `stock_movements` tetikleyicisi yazar.
+model StockDailyTotal {
+  accountId      String   @map("account_id") @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  productId      String   @map("product_id") @db.Uuid
+  day            DateTime @db.Date
+  /// Günün bütün hareketleri (işaretli).
+  netQuantity    Decimal  @default(0) @map("net_quantity") @db.Decimal(18, 4)
+  /// Yalnız fiyatlı girişler, iptalleri düşülmüş: miktar ve tutar (kuruş).
+  pricedQuantity Decimal  @default(0) @map("priced_quantity") @db.Decimal(18, 4)
+  pricedValue    Decimal  @default(0) @map("priced_value") @db.Decimal(24, 6)
+
+  @@id([branchId, productId, day])
+  @@index([accountId])
+  @@index([businessId, productId, day])
+  @@map("stock_daily_totals")
 }
 
 /// Stok girişi (mal kabul). Değiştirilmez; yanlış giriş iptal edilir ve ters hareket yazılır.
@@ -5917,6 +5939,10 @@ model StockSettings {
   recountAmount  Int?      @map("recount_amount")
   /// k4-muhasebe 49–50: tüketim raporunda ürün sapması (%) bu eşiği aşınca eylem bağlantıları (boş: kapalı).
   usageDeviationAlert Int?  @default(10) @map("usage_deviation_alert")
+  /// Satış raporundaki maliyet: LAST (son alış fiyatı) ya da AVERAGE (ağırlıklı ortalama).
+  costMethod     String    @default("LAST") @map("cost_method")
+  /// Her şubenin satışı kendi alış fiyatıyla hesaplanır (kapalı: işletmenin fiyatı).
+  costByBranch   Boolean   @default(false) @map("cost_by_branch")
   updatedById    String?   @map("updated_by_id") @db.Uuid
   updatedByName  String?   @map("updated_by_name")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -5944,6 +5970,10 @@ model StockRecipe {
   yieldQuantity  Decimal         @default(1) @map("yield_quantity") @db.Decimal(18, 4)
   /// Yarı mamul: satışta hammaddelerine açılır (kapalıysa yarı mamulün kendi stoğu düşer).
   explodeOnSale  Boolean         @default(true) @map("explode_on_sale")
+  /// Ek maliyet kalemleri (kuruş, verim miktarı için); stoktan düşmez.
+  laborCost      Int             @default(0) @map("labor_cost")
+  packagingCost  Int             @default(0) @map("packaging_cost")
+  otherCost      Int             @default(0) @map("other_cost")
   /// Satış fiyatı (kuruş, KDV dahil). Boşsa son satış fiyatı kullanılır.
   salePrice      Int?            @map("sale_price")
   /// Stoktan düşülmez (ör. hizmet, deneme ürünü); eşleşmeyenler listesinde görünmez.
@@ -6031,8 +6061,10 @@ model StockRecipeLine {
   /// Girilen miktar ve birim.
   quantity     Decimal  @db.Decimal(18, 4)
   unitId       String   @map("unit_id") @db.Uuid
-  /// Stok birimine çevrilmiş miktar.
+  /// Stok birimine çevrilmiş brüt miktar: net ÷ (1 − fire). Stok düşümü ve maliyet bunu okur.
   baseQuantity Decimal  @map("base_quantity") @db.Decimal(18, 6)
+  /// Net miktarın hazırlanırken verdiği fire (%).
+  wastePercent Decimal  @default(0) @map("waste_percent") @db.Decimal(5, 2)
   sortOrder    Int      @default(0) @map("sort_order")
   createdAt    DateTime @default(now()) @map("created_at")
 
@@ -8039,6 +8071,10 @@ model PosTicket {
   @@index([tableId, status])
   /// POS-2b: satış raporundan adisyona (menü ek ücreti).
   @@index([saleId])
+  /// Önceki adisyonlar: kapanış sırası.
+  @@index([branchId, closedAt, number])
+  /// Yalnız birleştirilmiş adisyonların satırları dizindedir (WHERE merged_into_id IS NOT NULL).
+  @@index([mergedIntoId])
   @@map("pos_tickets")
 }
 
@@ -8158,7 +8194,7 @@ model PosTicketPayment {
   takenByName         String            @map("taken_by_name")
   createdAt           DateTime          @default(now()) @map("created_at")
   // ---- POS-5 ----
-  /// PENDING (terminal yanıtı bekleniyor), SUCCESS, FAILED, VOIDED (silindi), PENDING_DEVICE_VOID (cihazda iptal bekleniyor).
+  /// PENDING (terminal yanıtı bekleniyor), SUCCESS, FAILED, VOIDED (silindi), PENDING_DEVICE_VOID (cihazda iptal bekleniyor), RETURNED (kasası sayıldıktan sonra açık adisyonda geri verildi).
   status              String            @default("SUCCESS")
   /// Bahşiş (kuruş): adisyon toplamına sayılmaz; kartta tutarla birlikte çekilir, nakitte alınandan düşer.
   tip                 Int               @default(0)
@@ -8247,7 +8283,7 @@ model PosRefund {
   ticketId       String   @map("ticket_id") @db.Uuid
   /// Adisyonda iade sırası (1'den).
   seq            Int
-  /// FULL ya da PARTIAL.
+  /// FULL, PARTIAL ya da OPEN_RETURN (açık adisyonda geri verilen ödeme: kalemi ve satışı yoktur).
   kind           String
   /// İade edilen kalemler: [{lineId, name, quantity, amount, productKey, taxRateBp}].
   lines          Json
@@ -8276,6 +8312,7 @@ model PosRefund {
   @@unique([ticketId, seq])
   @@index([accountId])
   @@index([branchId, createdAt])
+  @@index([saleId])
   @@map("pos_refunds")
 }
 
@@ -9089,7 +9126,7 @@ model PosPromotion {
   dailyStart         String?   @map("daily_start")
   dailyEnd           String?   @map("daily_end")
   // ---- Etki ----
-  /// PERCENT (on binde), AMOUNT (kalem başına adet tutarı; adisyonda toplam), FIXED_PRICE (birim fiyat), BUY_X_PAY_Y
+  /// PERCENT (on binde), AMOUNT (kalem başına adet tutarı; adisyonda toplam), FIXED_PRICE (birim fiyat), BUY_X_PAY_Y, FREE_ITEM (kuponla bir adet ücretsiz)
   effectType         String    @map("effect_type")
   effectValue        Int       @default(0) @map("effect_value")
   buyQty             Int?      @map("buy_qty")
@@ -9101,8 +9138,13 @@ model PosPromotion {
   applyMode          String    @default("AUTO") @map("apply_mode")
   /// Kupon kodu: işletmede büyük/küçük harf duyarsız tekil (arşivde olmayanlar arasında; göçte ifade indeksi).
   couponCode         String?   @map("coupon_code")
+  /// SHARED: tek ortak kod (`couponCode`). SINGLE: toplu üretilen tek kullanımlık kodlar (`PosCouponCode`).
+  couponKind         String    @default("SHARED") @map("coupon_kind")
   /// Toplam kullanım (ödenmiş adisyon) sınırı; boş: sınırsız.
   usageLimit         Int?      @map("usage_limit")
+  /// Müşteri başına kullanım sınırı; boş: yok. Gün boşsa tek sefer, doluysa son N günde.
+  customerLimit      Int?      @map("customer_limit")
+  customerLimitDays  Int?      @map("customer_limit_days")
   /// effectType CONDITIONS iken kampanya koşulları: [{title, primary:{qty,itemIds,categoryIds}, secondary:{…}, effectType, effectValue}].
   conditions         Json?
   /// Haftalık program [{weekday, start, end}]; doluysa weekdays/dailyStart/dailyEnd yerine geçer.
@@ -9115,9 +9157,60 @@ model PosPromotion {
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
 
+  couponBatches PosCouponBatch[]
+  couponCodes   PosCouponCode[]
+
+  @@unique([accountId, id])
   @@index([accountId])
   @@index([businessId])
   @@map("pos_promotions")
+}
+
+/// Tek seferde üretilen kupon partisi. `requestId`: tekrar gönderilen istek aynı partiyi bulur.
+model PosCouponBatch {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  promotionId   String   @map("promotion_id") @db.Uuid
+  requestId     String   @map("request_id") @db.Uuid
+  count         Int
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  promotion PosPromotion    @relation(fields: [accountId, promotionId], references: [accountId, id], onDelete: Cascade)
+  codes     PosCouponCode[]
+
+  @@unique([accountId, id])
+  @@unique([accountId, requestId])
+  @@index([promotionId])
+  @@map("pos_coupon_batches")
+}
+
+/// Tek kullanımlık kod. Durumu saklanmaz; ayrıldığı adisyondan ve süreden bulunur (docs/pos-4b.md).
+model PosCouponCode {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  businessId      String    @map("business_id") @db.Uuid
+  promotionId     String    @map("promotion_id") @db.Uuid
+  batchId         String    @map("batch_id") @db.Uuid
+  code            String
+  /// Kodun ayrıldığı son adisyon.
+  ticketId        String?   @map("ticket_id") @db.Uuid
+  reservedAt      DateTime? @map("reserved_at")
+  reservedUntil   DateTime? @map("reserved_until")
+  reservedByName  String?   @map("reserved_by_name")
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelledByName String?   @map("cancelled_by_name")
+
+  promotion PosPromotion   @relation(fields: [accountId, promotionId], references: [accountId, id], onDelete: Cascade)
+  batch     PosCouponBatch @relation(fields: [accountId, batchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([accountId, id])
+  @@unique([businessId, code])
+  @@index([promotionId])
+  @@index([batchId])
+  @@index([ticketId])
+  @@map("pos_coupon_codes")
 }
 
 // ---- POS-6: mutfak, istasyon, KDS, yazıcı, yazdırma kuyruğu, cihaz köprüsü, fiş şablonu (docs/pos-6.md) ----
@@ -10891,8 +10984,10 @@ model StockRecipeVersion {
   status          String
   yieldQuantity   Decimal   @map("yield_quantity") @db.Decimal(18, 4)
   batchMinutes    Int?      @map("batch_minutes")
-  /// [{ productId, quantity, unitId, baseQuantity }]
+  /// [{ productId, quantity, unitId, baseQuantity, wastePercent? }]
   lines           Json
+  /// { laborCost, packagingCost, otherCost }; null = sürüm bu kalemleri değiştirmiyor.
+  extraCosts      Json?     @map("extra_costs")
   changeNote      String?   @map("change_note")
   submittedById   String?   @map("submitted_by_id") @db.Uuid
   submittedByName String    @map("submitted_by_name")

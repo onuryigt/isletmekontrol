@@ -431,7 +431,7 @@ export class StockTransfersService {
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       await lockProducts(tx, [...t.lines, ...lines].map((l) => l.productId));
-      await this.ledger.post(tx, actor, await this.reversals(tx, t, 'source', 'Transfer düzeltildi'), { allowNegative: true });
+      await this.ledger.post(tx, actor, await this.sourceReversals(tx, t, 'Transfer düzeltildi'), { allowNegative: true });
       await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
       await this.writeLines(tx, access.accountId, id, lines);
       await tx.stockTransfer.update({ where: { id }, data: { transferDate: day, note: dto.note !== undefined ? dto.note.trim() || null : t.note, vatRate: dto.vatRate ?? t.vatRate, totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0) } });
@@ -441,13 +441,32 @@ export class StockTransfersService {
     });
   }
 
-  /** Transferin bir tarafındaki hareketlerinin tersi (kart başına net). */
-  private async reversals(tx: Tx, t: { id: string; documentNo: string; sourceWarehouseId: string; targetWarehouseId: string; transferDate: Date }, side: 'source' | 'target', note: string): Promise<MovementInput[]> {
-    const warehouseId = side === 'source' ? t.sourceWarehouseId : t.targetWarehouseId;
-    const net = await tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'STOCK_TRANSFER', sourceId: t.id, warehouseId }, _sum: { quantity: true } });
+  /** Kaynak taraftaki hareketlerin tersi (kart başına net). */
+  private async sourceReversals(tx: Tx, t: { id: string; documentNo: string; sourceWarehouseId: string; transferDate: Date }, note: string): Promise<MovementInput[]> {
+    const net = await tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'STOCK_TRANSFER', sourceId: t.id, warehouseId: t.sourceWarehouseId }, _sum: { quantity: true } });
     return net
       .filter((n) => !(n._sum.quantity ?? ZERO).isZero())
-      .map((n) => ({ warehouseId, productId: n.productId, type: 'TRANSFER_REVERSAL' as const, quantity: (n._sum.quantity ?? ZERO).neg(), businessDate: t.transferDate, sourceType: 'STOCK_TRANSFER', sourceId: t.id, note: `${t.documentNo}: ${note}` }));
+      .map((n) => ({ warehouseId: t.sourceWarehouseId, productId: n.productId, type: 'TRANSFER_REVERSAL' as const, quantity: (n._sum.quantity ?? ZERO).neg(), businessDate: t.transferDate, sourceType: 'STOCK_TRANSFER', sourceId: t.id, note: `${t.documentNo}: ${note}` }));
+  }
+
+  /**
+   * Teslimin tersi: mal girdiği gün ve girdiği fiyatla geri çıkar. Böylece iptal
+   * edilen teslim o günün stoğundan da ortalama maliyetinden de bütünüyle kalkar.
+   */
+  private async receiptReversals(tx: Tx, t: { id: string; documentNo: string; sourceBusinessId: string; targetBusinessId: string; targetWarehouseId: string }, note: string): Promise<MovementInput[]> {
+    const cross = t.sourceBusinessId !== t.targetBusinessId;
+    const received = await tx.stockMovement.findMany({ where: { sourceType: 'STOCK_TRANSFER', sourceId: t.id, warehouseId: t.targetWarehouseId, type: 'TRANSFER_IN' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return received.map((m) => ({
+      warehouseId: t.targetWarehouseId,
+      productId: m.productId,
+      type: 'TRANSFER_REVERSAL' as const,
+      quantity: m.quantity.neg(),
+      unitCost: cross && m.costGiven !== false ? (m.unitCost ?? undefined) : undefined,
+      businessDate: m.businessDate,
+      sourceType: 'STOCK_TRANSFER',
+      sourceId: t.id,
+      note: `${t.documentNo}: ${note}`,
+    }));
   }
 
   /**
@@ -549,7 +568,7 @@ export class StockTransfersService {
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       // Talep satırları ürünlerden önce kilitlenir (sevk de bu sırayı izler).
       await lockRows(tx, 'stock_product_requests', (await requestsOfTransfer(tx, id)).map((r) => r.id));
-      const inputs = [...(await this.reversals(tx, t, 'source', reason)), ...(await this.reversals(tx, t, 'target', reason))];
+      const inputs = [...(await this.sourceReversals(tx, t, reason)), ...(await this.receiptReversals(tx, t, reason))];
       await this.ledger.post(tx, actor, inputs, { allowNegative: true });
       if (t.status === 'RECEIVED' && t.targetBusinessId !== t.sourceBusinessId) await this.costs.revertSource(tx, access.accountId, t.targetBusinessId, 'TRANSFER', t.id);
       const invoices = await tx.ledgerInvoice.updateMany({

@@ -54,6 +54,21 @@ describe('POS-4b promosyon motoru: elle seçim, kupon, kullanım sınırı', () 
     expect(sel(promo({ ...base, name: 'H', dailyStart: '20:00', dailyEnd: '22:00' })).text).toContain('saat');
   });
 
+  it('ücretsiz ürün: kapsamdaki en ucuz tek adet bedava; kodunu yitiren kupon uygulanmaz', () => {
+    const p = promo({ name: 'Bedava', applyMode: 'COUPON', effectType: 'FREE_ITEM', effectValue: 0, itemIds: ['a', 'b'] });
+    const c = { ...ctx, selectedIds: ['Bedava'] };
+    const r = applyPromotions([p], [line('a', 10_000), line('b', 4_000, 3), line('c', 1_000)], c);
+    expect([...r.lines].map(([id, l]) => [id, l.amount])).toEqual([['b', 4_000]]);
+    expect(r.notes[0]).toMatchObject({ applied: true, amount: 4_000, quantity: 1, free: true });
+    expect(applyPromotions([p], [line('c', 1_000)], c).notes[0]).toMatchObject({ applied: false });
+    // Birleşen kampanya satırın kimliğini alamaz: ikram raporu bedava ürünü bu kimlikten tanır.
+    const both = applyPromotions([{ ...p, stackable: true, priority: 1 }, promo({ name: 'Yüzde', stackable: true, itemIds: ['b'] })], [line('b', 4_000, 2)], c);
+    expect(both.lines.get('b')).toMatchObject({ amount: 4_400, promotionId: 'Bedava', name: 'Bedava + Yüzde' });
+    const lost = applyPromotions([p], [line('a', 10_000)], { ...c, lostCoupons: ['Bedava'] });
+    expect(lost.lines.size).toBe(0);
+    expect(lost.notes[0].text).toContain('Kupon kodunun süresi doldu');
+  });
+
   it('kullanım sınırı dolunca uygulanmaz ve nedeni yazılır', () => {
     const p = promo({ name: 'İlk 2', usageLimit: 2 });
     expect(applyPromotions([p], [line('a', 10_000)], { ...ctx, usage: new Map([['İlk 2', 1]]) }).lines.size).toBe(1);

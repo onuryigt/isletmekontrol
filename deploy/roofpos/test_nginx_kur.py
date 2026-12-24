@@ -329,6 +329,31 @@ class Deneme(unittest.TestCase):
     def kurulu(self):
         self.s.dns({a: ['127.0.0.1'] for a in ALT + ANA})
 
+    def test_olcum_sayfasina_dokunulmaz(self):
+        """Durum sayfasını deneme/durum.py üretiyorsa ne üzerine eskisi yazılır ne de geri alma onu siler."""
+        s = self.s
+        self.kurulu()
+        self.assertEqual(s.calistir('--kur', 'alt')[0], 0)
+        sayfa, birim = self.k / 'srv/roofpos-status/index.html', self.k / 'etc/systemd/system/roofpos-durum.timer'
+        eski = sayfa.read_bytes()
+        birim.parent.mkdir(parents=True, exist_ok=True)
+        birim.write_text('')
+        for i, komut in enumerate((('--kur', 'alt'), ('--kur', 'ana'), ('--geri-al', 'ana'))):
+            sayfa.write_text(f'<meta content="Servis durumu">ölçüm {i}')  # dakikada bir değişir
+            kod, cikti = s.calistir(*komut)
+            self.assertEqual(kod, 0, cikti)
+            self.assertEqual(sayfa.read_text(), f'<meta content="Servis durumu">ölçüm {i}')
+        # Ölçüm kaldırılıp eski sayfa geri konunca kurulum onu yine kendi dosyası sayar.
+        sayfa.write_bytes(eski)
+        birim.unlink()
+        kod, cikti = s.calistir('--kur', 'alt')
+        self.assertEqual(kod, 0, cikti)
+        birim.write_text('')
+        kod, cikti = s.calistir('--geri-al')
+        self.assertEqual(kod, 0, cikti)
+        self.assertEqual(sayfa.read_bytes(), eski)
+        birim.unlink()
+
     def test_ortada_hata(self):
         self.kurulu()
         # -t/-T çağrıları: 1-2 ön kontrol, 3-4 uygula, 5 sahne, 6-7 asıl klasör yazıldıktan sonra.

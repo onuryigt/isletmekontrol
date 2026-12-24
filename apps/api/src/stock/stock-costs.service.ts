@@ -17,12 +17,13 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { costJump } from '../finance/controls/controls';
 import { controlsOf } from '../finance/controls/controls.service';
 import { CsvColumn } from '../reports/csv';
-import { COST_READERS } from './cost-access';
+import { COST_READERS, seesCost } from './cost-access';
+import { branchLastPrices, costRules, movingAverage } from './daily-costs';
 import { convertUnitPrice, Dec, num, ZERO } from './stock';
-import { profitOf, recipeCost, unitCostOf } from './stock-calc';
+import { type CostLookup, profitOf, recipeCost, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
-import { lastSalePrices, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
+import { extraCostsOf, lastSalePrices, loadRecipeData, RecipeData, recipeIngredients, RecipeRow, toShape } from './stock-recipe-data';
 import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -187,6 +188,12 @@ export class StockCostsService {
     const prices = await lastSalePrices(tx, q.businessId, filtered.filter((r) => r.productKey && r.salePrice === null).map((r) => r.productKey!));
     const units = await unitMap(tx);
     const { costJumpPct } = await controlsOf(tx, q.businessId);
+    const branch = q.branchId ? await this.branchPrices(tx, access, q.businessId, q.branchId) : null;
+    const branchLookup: CostLookup = (id) => {
+      const info = data.lookup(id);
+      const own = branch?.get(id);
+      return info && own ? { ...info, unitCost: own } : info;
+    };
     const all = filtered.map((r) => {
       const c = this.costOf(r, data);
       const salePrice = r.kind === 'MENU' ? (r.salePrice ?? (r.productKey ? (prices.get(r.productKey) ?? null) : null)) : null;
@@ -208,6 +215,7 @@ export class StockCostsService {
         costMin: c.min,
         costMax: c.max,
         unitCost: c.perUnit,
+        ...extraCostsOf(r),
         incomplete: c.incomplete,
         missing: c.missing,
         salePrice,
@@ -217,10 +225,31 @@ export class StockCostsService {
         lastChangeReason: r.costs[0]?.reason ?? null,
         previousCost: prev?.cost ?? null,
         archived: !!r.archivedAt,
+        ...(branch ? this.branchCost(r, data, branch, branchLookup, c.incomplete ? null : c.cost) : {}),
         ...costJump(c.cost, r.costs.map((x) => x.cost), costJumpPct),
       };
     });
     return q.jump ? all.filter((i) => i.costJump) : all;
+  }
+
+  /** Şubenin kendi son alış fiyatları; kişi o şubenin maliyetini görebiliyorsa. */
+  private async branchPrices(tx: Tx, access: Access, businessId: string, branchId: string) {
+    const branch = await tx.branch.findFirst({ where: { id: branchId, businessId }, select: { id: true, businessId: true } });
+    if (!branch) throw new NotFoundException('Şube bulunamadı.');
+    if (!seesCost(access, [branch])) throw new ForbiddenException('Bu şubenin maliyetini göremezsiniz.');
+    return branchLastPrices(tx, branchId);
+  }
+
+  /** Reçetenin şube fiyatlarıyla maliyeti; şubenin almadığı malzemede işletmenin fiyatı. */
+  private branchCost(r: RecipeRow, data: RecipeData, own: Map<string, Dec>, lookup: CostLookup, cost: number | null) {
+    const c = recipeCost(toShape(r), lookup);
+    const ingredients = [...recipeIngredients([r], data.semiByProduct)].filter((id) => !data.semiByProduct.get(id)?.lines.length);
+    const branchCost = c.incomplete ? null : c.cost;
+    return {
+      branchCost,
+      branchDifference: branchCost === null || cost === null ? null : branchCost - cost,
+      branchPricedIngredients: `${ingredients.filter((id) => own.has(id)).length}/${ingredients.length}`,
+    };
   }
 
   list(access: Access, q: CostQueryDto) {
@@ -253,6 +282,16 @@ export class StockCostsService {
       { header: t(lang, 'Kategori'), value: (r) => r.category ?? '' },
       { header: t(lang, 'Satış fiyatı (TL)'), value: (r) => tl(r.salePrice) },
       { header: t(lang, 'Maliyet (TL)'), value: (r) => tl(r.cost) },
+      ...(q.branchId ? [
+        { header: t(lang, 'Şube maliyeti (TL)'), value: (r: Row) => tl(r.branchCost ?? null) },
+        { header: t(lang, 'Şube farkı (TL)'), value: (r: Row) => tl(r.branchDifference ?? null) },
+        { header: t(lang, 'Şube fiyatı olan malzeme'), value: (r: Row) => r.branchPricedIngredients ?? '' },
+      ] : []),
+      ...(rows.some((r) => r.laborCost || r.packagingCost || r.otherCost) ? [
+        { header: t(lang, 'İşçilik (TL)'), value: (r: Row) => tl(r.laborCost) },
+        { header: t(lang, 'Paketleme (TL)'), value: (r: Row) => tl(r.packagingCost) },
+        { header: t(lang, 'Diğer (TL)'), value: (r: Row) => tl(r.otherCost) },
+      ] : []),
       { header: t(lang, 'En düşük maliyet (TL)'), value: (r) => tl(r.costMin) },
       { header: t(lang, 'En yüksek maliyet (TL)'), value: (r) => tl(r.costMax) },
       { header: t(lang, 'Brüt kâr (TL)'), value: (r) => tl(r.grossProfit) },
@@ -289,6 +328,7 @@ export class StockCostsService {
           productName: p?.name ?? '',
           quantity: Number(l.quantity),
           unit: l.unit.abbreviation,
+          wastePercent: Number(l.wastePercent),
           baseQuantity: Number(l.baseQuantity),
           baseUnit: p ? (units.get(p.unitId)?.abbreviation ?? '') : '',
           unitCost: unit ? Math.round(Number(unit) * 100) / 100 : null,
@@ -454,6 +494,8 @@ export class StockCostsService {
         qty = qty.add(m.quantity);
         value = value.add(m.quantity.mul(m.unitCost!));
       }
+      const average = await movingAverage(tx, p.businessId, productId);
+      const rule = (await costRules(tx, [p.businessId])).get(p.businessId)!;
       const recipe = data.semiByProduct.get(productId);
       const unitCost = unitCostOf(productId, data.lookup);
       return {
@@ -462,6 +504,8 @@ export class StockCostsService {
         lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
         averageCost90: qty.gt(0) ? Math.round(Number(value.div(qty)) * 100) / 100 : null,
         purchaseQuantity90: Number(qty),
+        movingAverageCost: average === null ? null : Math.round(average * 100) / 100,
+        costMethod: rule.method,
         recipeCost: recipe ? (unitCost ? Math.round(Number(unitCost) * 100) / 100 : null) : null,
         semiRecipeId: recipe?.id ?? null,
         usedIn: usage.map((u) => ({ ...u, share: totalConsumed > 0 ? Math.round((u.consumed / totalConsumed) * 1000) / 10 : null })),

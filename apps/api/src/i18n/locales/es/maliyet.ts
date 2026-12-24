@@ -24,6 +24,19 @@ const sozluk: Record<string, string> = {
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "El coste de receta es una estimación: usa el último precio de compra en el día de la venta y la receta actual. Los productos sin receta o con costes incompletos no cuentan como «líneas con coste conocido».",
   "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "Este producto tiene historial de precios; la unidad de stock ya no se puede cambiar. Puede cambiar la unidad de visualización o crear un producto nuevo.",
   "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "Este producto tiene historial de precios; la unidad de stock no se puede cambiar.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coste estimado: media ponderada en el día de la venta y receta actual. Ingredientes sin media: {yedek}. Líneas con coste conocido {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki ağırlıklı ortalama (şubenin kendi alışları) ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coste estimado: media ponderada en el día de la venta (compras propias de la sucursal) y receta actual. Ingredientes sin media: {yedek}. Líneas con coste conocido {bilinen}/{toplam}.",
+  "Tahmini maliyet: satış günündeki son alış fiyatı (şubenin kendi alışları) ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coste estimado: último precio de compra en el día de la venta (compras propias de la sucursal) y receta actual. Líneas con coste conocido {bilinen}/{toplam}.",
+  "Tahmini maliyet: her işletmenin kendi maliyet yöntemi ve bugünkü reçete. Ortalaması olmayan malzeme: {yedek}. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coste estimado: método de coste de cada negocio y receta actual. Ingredientes sin media: {yedek}. Líneas con coste conocido {bilinen}/{toplam}.",
+  "Bu şubenin maliyetini göremezsiniz.": "No puede ver los costes de esta sucursal.",
+  "Şube maliyeti (TL)": "Coste de la sucursal (TRY)",
+  "Şube farkı (TL)": "Diferencia de la sucursal (TRY)",
+  "Şube fiyatı olan malzeme": "Ingredientes con precio de la sucursal",
+  "Fire oranı 0 ile 95 arasında olmalı.": "La merma debe estar entre 0 y 95.",
+  "Fire oranı en çok 2 ondalık olabilir.": "La merma puede tener como máximo 2 decimales.",
+  "İşçilik (TL)": "Mano de obra (TL)",
+  "Paketleme (TL)": "Envasado (TL)",
+  "Diğer (TL)": "Otros (TL)",
 };
 
 export default sozluk;

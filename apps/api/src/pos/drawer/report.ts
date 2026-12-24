@@ -7,7 +7,8 @@ import { currencyCode, resolve } from '../../sales/currency';
 import { receiptIssues } from '../../pos-hub/reconcile';
 import { PLATFORMS } from '../delivery/delivery.dto';
 import { LABELS } from '../delivery/workflow';
-import { PAID_STATUSES } from '../payments';
+import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from '../payments';
+import { FREE_ITEM_REASON } from '../mirror';
 import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
@@ -212,14 +213,17 @@ export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
     JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
     LEFT JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
     LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
-    WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)}) ${where.payments}
+    WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(TAKEN_STATUSES)}) ${where.payments}
     ORDER BY y.created_at, y.id
   `);
   const refunds = await tx.$queryRaw<{ payments: Prisma.JsonValue; currency: string | null; noTill: boolean; outside: boolean[] }[]>(Prisma.sql`
-    SELECT r.payments, s.currency, pos_refund_no_till(r.account_id, r.payments, r.terminal_id) AS "noTill",
+    SELECT r.payments, COALESCE(s.currency, CASE WHEN r.kind = ${OPEN_RETURN} THEN COALESCE(x.currency, b.currency) END) AS currency, pos_refund_no_till(r.account_id, r.payments, r.terminal_id) AS "noTill",
       ARRAY(SELECT pos_refund_part_no_till(r.account_id, q) FROM jsonb_array_elements(r.payments) WITH ORDINALITY x(q, n) ORDER BY n) AS outside
     FROM pos_refunds r
+    JOIN businesses b ON b.id = r.business_id
+    JOIN pos_tickets o ON o.id = r.ticket_id AND o.account_id = r.account_id
     LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
+    LEFT JOIN sales x ON x.id = o.sale_id AND x.account_id = o.account_id
     WHERE r.branch_id = ${branchId}::uuid ${where.refunds}
     ORDER BY r.created_at, r.id
   `);
@@ -260,7 +264,7 @@ export async function courierOutside(tx: Tx, p: Period) {
     JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
     JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
     JOIN pos_courier_shifts c ON c.id = d.shift_id AND c.account_id = d.account_id AND c.closed_at IS NULL
-    WHERE t.branch_id = ${p.site.id}::uuid AND y.kind = 'CASH' AND y.source = 'DELIVERY' AND y.status IN (${Prisma.join(PAID_STATUSES)})
+    WHERE t.branch_id = ${p.site.id}::uuid AND y.kind = 'CASH' AND y.source = 'DELIVERY' AND y.status IN (${Prisma.join(TAKEN_STATUSES)})
       AND COALESCE(y.settled_at, y.created_at) >= ${p.from} AND COALESCE(y.settled_at, y.created_at) < ${p.to}
   `);
   return money(row.cash);
@@ -332,7 +336,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     for (const n of notes.filter(n => n.applied)) operations.push({
       type: 'APPLY_PROMOTION', staff: label(seller(sale)).name, name: n.name, quantity: n.quantity ?? 1,
       total: n.amount, reason: n.mode === 'COUPON' ? 'Kupon' : 'Kampanya', cost: null,
-    });
+    }, ...(n.free ? [{ type: 'TREAT', staff: label(seller(sale)).name, name: n.name, quantity: n.quantity ?? 1, total: n.amount, reason: FREE_ITEM_REASON, cost: null }] : []));
   }
   const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: site.businessId } });
   const control = await checks(tx, p, now);
@@ -403,7 +407,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     tables: group(completed.map(s => ({ name: s.tableName ?? 'Masasız', total: net(s) }))),
     covers: group(covers.map(s => ({ name: String(byId.get(s.externalId)?.serviceChargeValue ?? 0), quantity: s.guestCount ?? 0, total: s.serviceCharge }))),
     waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
-    reasons: group(operations.map(o => ({ ...o, name: o.reason }))),
+    // Ücretsiz ürün kuponu ikram listesinde de durur; nedenlerde bir kez sayılır.
+    reasons: group(operations.filter(o => o.reason !== FREE_ITEM_REASON).map(o => ({ ...o, name: o.reason }))),
     operations, payments: payments.map(payment => {
       const { number, takenByMembershipId: _id, currency: _currency, ...rest } = payment;
       const person = label(cashier(payment));

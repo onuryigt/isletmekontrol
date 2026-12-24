@@ -7,6 +7,9 @@ import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 import { Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(120000);
+// Rastgele kimlikler ('…-4000-92d7-…') aranan tutara benzeyebilir; tutar kimliklerin dışında aranır.
+const withoutIds = (value: unknown) => JSON.stringify(value).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, 'ID');
+
 describe('Ara sayım', () => {
   let k: Pos5, url: string, sessionId: string = randomUUID();
   const spot = (extra: object) => ({ clientRequestId: randomUUID(), sessionId, ...extra });
@@ -46,7 +49,7 @@ describe('Ara sayım', () => {
     expect(mine.session).toMatchObject({ id: sessionId, overdue: false, openedMinutes: expect.any(Number) });
     expect(mine.session).not.toHaveProperty('openWarnedAt');
     expect(JSON.stringify(mine)).not.toMatch(/"(expected|diff|courierOutside|detail)"/);
-    for (const leak of ['79000', '-4000']) expect(JSON.stringify(mine)).not.toContain(leak);
+    for (const leak of ['79000', '-4000']) expect(withoutIds(mine)).not.toContain(leak);
 
     // Rapor yetkisi olan kişi aynı sayımın farkını görür.
     const state = (await M().get('/pos/day-end').expect(200)).body;
@@ -136,7 +139,7 @@ describe('Ara sayım', () => {
     expect((await t.get('/pos/day-end').expect(200)).body.spotCounts).toEqual([]);
     await kit.api(boss).get('/pos-admin/drawers/' + A.branchId).expect(403);
     for (const table of ['audit_logs', 'notifications', 'pos_print_jobs']) {
-      const all = JSON.stringify((await db.query(`SELECT * FROM ${table} WHERE account_id = $1`, [A.accountId])).rows);
+      const all = withoutIds((await db.query(`SELECT * FROM ${table} WHERE account_id = $1`, [A.accountId])).rows);
       for (const leak of ['79000', '-4000', 'courierOutside']) expect(all).not.toContain(leak);
     }
   });

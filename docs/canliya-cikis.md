@@ -236,6 +236,24 @@ curl -fsS https://app.ornekalanadi.com/api/health/ready   # {"status":"ok","data
 - [ ] Dış izleme: `https://.../api/health/ready` adresini birkaç dakikada bir
       yoklayan bir servis (hesap açmak Onur'un kararı).
 
+### Veritabanı bağlantıları
+
+API en çok 15 veritabanı bağlantısı açar. `api.env` içindeki `DB_POOL_SIZE` bunu
+değiştirir; PostgreSQL'in `max_connections` değerinin (varsayılan 100, deneme
+kurulumunda 40) belirgin altında kalmalı: göç, yedek ve kurulum betikleri de bağlanır.
+
+Bir şubenin istekleri bağlantıların en çok üçte birini, bir hesabınkiler üçte
+ikisini tutar. Fazlası bağlantı almadan sırada bekler; gün sonu alan bir şube
+öteki işletmeleri ve aynı işletmenin öteki şubelerini durdurmaz. Sınır her API
+süreci için ayrıdır: birden çok süreçte toplam bağlantı `süreç × DB_POOL_SIZE` olur.
+
+Sırası 4 saniyede gelmeyen ya da kilidi işlem süresinde (çoğu işlemde 5 saniye)
+alamayan istek `503` ve `BUSY` koduyla döner; o veritabanı işlemi hiçbir şey
+yazmaz. Kasa ekranı satış komutunu aynı işlem kimliğiyle kendisi yeniden
+gönderir, çevrimdışı kuyruk kaydı tutup sonra dener. API günlüğünde
+"Veritabanı sırası ya da kilidi zamanında alınamadı" satırları artarsa uzun
+süren işlemi arayın; yalnız bağlantı sayısını artırmak yetmeyebilir.
+
 ## 5. Güncelleme
 
 GitHub ayarları girildiyse ana dala giren her değişiklik kendiliğinden
