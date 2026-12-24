@@ -346,6 +346,9 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const complaints = new Map((await tx.posComplaint.findMany({
     where: { accountId: s.accountId, feedbackId: { in: allFeedback.slice(0, 300).map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
   })).map(c => [c.feedbackId!, c]));
+  const [{ n: complained }] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM pos_qr_feedback f JOIN pos_complaints c ON c.feedback_id = f.id AND c.account_id = f.account_id
+    WHERE f.account_id = ${s.accountId}::uuid AND f.branch_id = ${branchId}::uuid AND f.created_at >= ${range.fromAt} AND f.created_at < ${range.until}`;
   const tableIds = [...new Set(allFeedback.flatMap(f => f.tableId ? [f.tableId] : []))];
   const tableNames = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
   const feedback = allFeedback.slice(0, 300).map(({ tableId, ...f }) => ({
@@ -399,7 +402,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
       avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,
       recommendBp: recommended.length ? share(recommended.filter(f => f.recommend).length, recommended.length) : null,
       moods: { GOOD: allFeedback.filter(f => f.mood === 'GOOD').length, OK: allFeedback.filter(f => f.mood === 'OK').length, BAD: allFeedback.filter(f => f.mood === 'BAD').length },
-      complaints: complaints.size,
+      complaints: complained,
     },
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),

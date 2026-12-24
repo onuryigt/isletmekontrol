@@ -103,4 +103,14 @@ describe('QR raporu: ürün süzgeci ve dosya', () => {
     const manager = await a.kit.invite('Şube Müdürü', [{ branchId: other }], 'Öteki müdür');
     expect([403, 404]).toContain((await a.kit.api(manager).get(a.panel + '/report/export')).status);
   });
+
+  it('şikâyete dönen görüş sayısı listenin ilk 300 satırıyla sınırlı değildir', async () => {
+    await db.query(`INSERT INTO pos_qr_feedback (id, account_id, branch_id, session_hash, stars, created_at)
+      SELECT gen_random_uuid(), $1, $2, 'toplu-' || n, 5, now() - n * interval '1 second' FROM generate_series(1, 301) n`, [a.accountId, a.branchId]);
+    const oldest = (await db.query("SELECT id FROM pos_qr_feedback WHERE account_id = $1 AND session_hash = 'toplu-301'", [a.accountId])).rows[0].id;
+    await a.api.post('/pos/complaints/' + a.branchId + '/from-feedback/' + oldest).expect(r => expect(r.status).toBeLessThan(300));
+    const r = await report();
+    expect(r.feedback).toHaveLength(300);
+    expect(r.totals).toMatchObject({ feedback: 301, complaints: 1 });
+  });
 });
