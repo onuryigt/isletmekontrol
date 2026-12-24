@@ -1,5 +1,6 @@
 /** İş günü bitince açık kalan adisyon: yöneticiye bir kez, taşınanı değil kapanmamış kalanı yazarak gider. */
 import type { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 
 import { OpenTicketNoticeService } from '../src/pos/drawer/open-ticket-notice.service';
 import { createTestApp, signup } from './helpers';
@@ -87,5 +88,55 @@ describe('Açık kalan adisyon bildirimi', () => {
     const B = await signup(k.app, 'Komşu kasa');
     await run(new Date(+midnight(-1) + 8 * HOUR));
     expect((await k.db.query(`SELECT 1 FROM notifications WHERE account_id = $1 AND kind = 'POS_OPEN_TICKETS'`, [B.accountId])).rows).toEqual([]);
+  });
+});
+
+describe('Açık adisyon bildirimi: ileri tarihli sipariş ve çok sayıda açık adisyon', () => {
+  let k: Till;
+  const midnight = (back = 0) => new Date(`${istDay(back)}T00:00:00+03:00`);
+  const utc = (d: Date) => d.toISOString().replace('Z', '');
+  const run = (now: Date) => k.app.get(OpenTicketNoticeService).run(now);
+  const mine = async () => (await k.db.query(`SELECT n.title, n.body FROM notifications n JOIN memberships m ON m.id = n.membership_id WHERE n.account_id = $1 AND m.user_id = $2 AND n.kind = 'POS_OPEN_TICKETS' ORDER BY n.created_at`, [k.A.accountId, k.A.userId])).rows as { title: string; body: string }[];
+  const candidate = async (now: Date) => (await k.db.query(`SELECT 1 FROM pos_open_ticket_account_ids($1) id WHERE id = $2`, [utc(now), k.A.accountId])).rows.length;
+  const order = async (item: string, over: { promised?: Date; collected?: boolean } = {}) => {
+    const t = await k.ticketWith(k.M(), [[item, 1]]);
+    await k.db.query(`UPDATE pos_tickets SET opened_at = $2 WHERE id = $1`, [t.id, utc(new Date(+midnight() - 4 * HOUR))]);
+    await k.db.query(`INSERT INTO pos_deliveries (id, account_id, branch_id, ticket_id, client_op_id, channel, courier, payment_channel, collected, items, note, timeline, commission_bp, promised_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'DELIVERY', 'OWN', $5, $6, '[]', '', '[]', 0, $7)`,
+      [k.A.accountId, k.A.branchId, t.id, randomUUID(), over.collected ? 'ONLINE' : 'CASH', !!over.collected, over.promised ? utc(over.promised) : null]);
+    return t;
+  };
+  beforeAll(async () => { k = await tillKit('İleri tarihli kafe'); });
+  afterAll(async () => { await k?.close(); });
+
+  it('teslim günü gelmemiş sipariş açık kalmış sayılmaz; teslim günü bitince bildirilir, çevrimiçi ödenmiş olan kalana girmez', async () => {
+    const at = new Date(+midnight() + 7 * HOUR);
+    const future = await order(k.items.kebap, { promised: new Date(+midnight() + 19 * HOUR) });
+    expect(await candidate(at)).toBe(0);
+    await run(at);
+    expect(await mine()).toEqual([]);
+    const paid = await order(k.items.tatli, { collected: true }), cash = await order(k.items.cay);
+    expect(await candidate(at)).toBe(1);
+    await run(at);
+    const [first] = await mine();
+    expect(first.body).toBe(`Ödenmemiş kalan ₺20,00. Adisyonlar: #${paid.number}, #${cash.number}.`);
+    await run(new Date(+midnight(-1) + 7 * HOUR));
+    expect((await mine())[1].body).toBe(`Ödenmemiş kalan ₺300,00. Adisyonlar: #${future.number}.`);
+  });
+
+  it('şubede bildirilmiş yüzlerce eski adisyon dururken yeni açık kalan da bildirilir, hepsi tek bildirimde', async () => {
+    await k.db.query(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, number, opened_at, opened_by_name, total, updated_at)
+      SELECT gen_random_uuid(), $1, $2, $3, 10000 + i, $4::timestamp - interval '30 days' + i * interval '1 minute', 'Eski', 100, now() FROM generate_series(1, 620) i`, [k.A.accountId, k.A.businessId, k.A.branchId, utc(midnight())]);
+    const at = new Date(+midnight(-1) + 8 * HOUR), before = (await mine()).length;
+    await run(at);
+    const old = (await mine()).slice(before);
+    expect(old).toHaveLength(1);
+    expect(old[0].title).toContain('620 adisyon');
+    expect(old[0].body).toContain('₺620,00');
+    const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
+    await run(new Date(+midnight(-1) + 9 * HOUR));
+    const all = await mine();
+    expect(all).toHaveLength(before + 2);
+    expect(all.at(-1)!.body).toBe(`Ödenmemiş kalan ₺20,00. Adisyonlar: #${t.number}.`);
+    expect(await candidate(new Date(+midnight(-1) + 9 * HOUR))).toBe(0);
   });
 });

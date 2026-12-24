@@ -18,13 +18,18 @@ const MINUTE = 60_000;
 const OPEN_TILL_WAIT_HOURS = 6;
 /** Bildirimde adı yazılan adisyon sayısı; ötekiler "+n" olur. */
 const LISTED = 10;
+/** Tek turda günlüğe yazılacak en çok adisyon (sorgu parametresi sınırı); kalanı sonraki turda gider. */
+const BATCH = 3000;
+
+interface OpenTicket { id: string; number: number; since: Date; unpaid: number; table: string | null }
 
 /**
  * İş günü bittiği halde açık kalan adisyonları şubenin yöneticisine bildirir.
  * Tutar olarak yalnız ödenmemiş kalan yazılır; ertesi güne geçen tahsilat gün
  * sonunda ayrı görünür (`carriedCollections`). Her adisyon günlükte bir kez yer
  * alır: ertesi gün hâlâ açıksa yeniden bildirilmez, kapanıp yeniden açılır ve
- * yine açık kalırsa bildirilir.
+ * yine açık kalırsa bildirilir. Teslim günü gelmemiş ileri tarihli sipariş açık
+ * kalmış sayılmaz; çevrimiçi ödenmiş siparişin tutarı kalana girmez.
  */
 @Injectable()
 export class OpenTicketNoticeService {
@@ -64,16 +69,27 @@ export class OpenTicketNoticeService {
     if (+now < +until + OPEN_TILL_WAIT_HOURS * 60 * MINUTE && await tx.posDrawerSession.findFirst({ where: { branchId: branch.id, closedAt: null, businessDate: { lt: new Date(today) } }, select: { id: true } })) {
       until = dayStart(branch, addDays(today, -1));
     }
-    const rows = await tx.posTicket.findMany({
-      where: { branchId: branch.id, status: 'OPEN', openedAt: { lt: until }, OR: [{ reopenedAt: null }, { reopenedAt: { lt: until } }] },
-      select: { id: true, number: true, openedAt: true, reopenedAt: true, total: true, paidTotal: true, table: { select: { name: true } } },
-      orderBy: [{ openedAt: 'asc' }, { id: 'asc' }], take: 500,
-    });
+    const before = Prisma.sql`${until.toISOString()}::timestamp`;
+    // Bildirilmiş olanlar sorguda elenir: çok sayıda eski açık adisyon yenisini gizlemez (pos_open_ticket_account_ids ile aynı koşul).
+    const rows = await tx.$queryRaw<OpenTicket[]>(Prisma.sql`
+      SELECT t.id, t.number, COALESCE(t.reopened_at, t.opened_at) AS since, tb.name AS "table",
+        CASE WHEN d.collected THEN 0 ELSE GREATEST(0, t.total - t.paid_total) END AS unpaid
+      FROM pos_tickets t
+      LEFT JOIN pos_tables tb ON tb.id = t.table_id
+      LEFT JOIN pos_deliveries d ON d.account_id = t.account_id AND d.ticket_id = t.id
+      WHERE t.branch_id = ${branch.id}::uuid AND t.status = 'OPEN' AND t.opened_at < ${before}
+        AND COALESCE(t.reopened_at, t.opened_at) < ${before}
+        AND (d.promised_at IS NULL OR d.promised_at < ${before})
+        AND NOT EXISTS (
+          SELECT 1 FROM scheduled_notice_logs l
+          WHERE l.account_id = t.account_id AND l.entity_id = t.id AND l.kind = 'OPEN_TICKET'
+            AND l.created_at >= COALESCE(t.reopened_at, t.opened_at))
+      ORDER BY t.opened_at, t.id LIMIT ${BATCH}`);
     if (!rows.length) return 0;
-    const name = (r: (typeof rows)[number]) => r.table ? `#${r.number} ${r.table.name}` : `#${r.number}`;
+    const name = (r: OpenTicket) => r.table ? `#${r.number} ${r.table}` : `#${r.number}`;
     // İki sunucu aynı anda çalışsa da satırı yalnız biri yazar, bildirimi o gönderir.
     const written = await tx.scheduledNoticeLog.createManyAndReturn({
-      data: rows.map(r => ({ accountId, kind: 'OPEN_TICKET', dedupeKey: `OPEN_TICKET:${r.id}:${(r.reopenedAt ?? r.openedAt).toISOString()}`, branchId: branch.id,
+      data: rows.map(r => ({ accountId, kind: 'OPEN_TICKET', dedupeKey: `OPEN_TICKET:${r.id}:${r.since.toISOString()}`, branchId: branch.id,
         entityType: 'POS_TICKET', entityId: r.id, summary: `${branch.name} · ${name(r)}`, createdAt: now })),
       skipDuplicates: true, select: { entityId: true },
     });
@@ -81,7 +97,7 @@ export class OpenTicketNoticeService {
     const left = rows.filter(r => fresh.has(r.id));
     if (!left.length) return 0;
     const business = await tx.business.findUniqueOrThrow({ where: { id: branch.businessId }, select: { currency: true } });
-    const unpaid = left.reduce((s, r) => s + Math.max(0, r.total - r.paidTotal), 0);
+    const unpaid = left.reduce((s, r) => s + r.unpaid, 0);
     const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: currencyCode(business.currency) }).format(unpaid / 100);
     const list = left.slice(0, LISTED).map(name).join(', ') + (left.length > LISTED ? ` +${left.length - LISTED}` : '');
     const managers = (await membersWithAccess(tx, accountId)).filter(m => m.access.coversBranch('POS_MANAGE', branch));

@@ -1,7 +1,8 @@
 -- Zamanlayıcı hesap bağlamı olmadan çalışır; bu işlevler yalnız işi olabilecek hesapların kimliklerini verir.
 
 -- İş günü bittikten sonra açık kalan ve bildirimi gitmemiş adisyonu olan hesaplar. Şube başına
--- (branch_id, status, opened_at) dizininden okunur; yeniden açılan adisyon yeniden sayılır.
+-- (branch_id, status, opened_at) dizininden okunur; yeniden açılan adisyon yeniden sayılır,
+-- teslim zamanı gelmemiş ileri tarihli sipariş sayılmaz.
 CREATE FUNCTION pos_open_ticket_account_ids(at_time timestamp) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT DISTINCT b.account_id FROM branches b
@@ -9,6 +10,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     SELECT 1 FROM pos_tickets t
     WHERE t.branch_id = b.id AND t.status = 'OPEN' AND t.opened_at < at_time
       AND COALESCE(t.reopened_at, t.opened_at) < at_time
+      AND NOT EXISTS (
+        SELECT 1 FROM pos_deliveries d
+        WHERE d.account_id = t.account_id AND d.ticket_id = t.id AND d.promised_at >= at_time)
       AND NOT EXISTS (
         SELECT 1 FROM scheduled_notice_logs l
         WHERE l.account_id = t.account_id AND l.entity_id = t.id AND l.kind = 'OPEN_TICKET'
