@@ -29,14 +29,42 @@ export const seesTransferCost = (access: Access, t: { sourceBranchId: string; so
 export const costBranches = (tx: Tx, businessId?: string): Promise<BranchRef[]> => tx.branch.findMany({ where: businessId ? { businessId } : {}, select: { id: true, businessId: true } });
 
 /** İşlem geçmişinde stok maliyeti taşıyan alanlar. Miktar ve ad alanları kalır. */
-const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges', 'markupBp'];
+const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges', 'markupBp', 'closingValue', 'cogsValue', 'wasteValue'];
 
-/** İşlem kaydının ayrıntısı; stok, üretim ve satın alma kaydından maliyet alanları çıkarılarak. */
-export function auditMetaWithoutCost<T>(action: string, meta: T): T {
-  if (!/^(stock|production|purchase)\./.test(action) || !meta || typeof meta !== 'object' || Array.isArray(meta)) return meta;
-  // Transfer düzeltmesinde önceki ve sonraki tutar, fiyat kuralında önceki oran bu adlarla yazılır; öteki kayıtlarda miktardır.
-  const hidden = action === 'stock.transfer_updated' || action.startsWith('stock.transfer_price_rule_') ? [...AUDIT_COST_KEYS, 'before', 'after'] : AUDIT_COST_KEYS;
-  return Object.fromEntries(Object.entries(meta).filter(([k]) => !hidden.includes(k))) as T;
+/** Alış belgesinde alınan malın fiyatını veren alanlar: belge ve satır tutarları. */
+const INVOICE_COST_KEYS = ['grandTotal', 'settlementDiscount', 'invoiceDiscount', 'shipping', 'rounding', 'allocated', 'unitPrice', 'lineDiscount', 'lineTotal', 'overAmount', 'effects', 'amount', 'invoiceTotal', 'payableAmount'];
+/** Türü yazılmamış belge kaydı (gelen e-Fatura, okunan fatura, eski itiraz) alış sayılır. */
+const COST_INVOICE_KINDS = ['PURCHASE', 'DISPATCH', undefined];
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const drop = (o: Record<string, unknown>, hidden: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !hidden.includes(k)));
+
+/** Gizli alanları kaydın kendisinden, önceki/sonraki değerlerden ve satır listelerinden çıkarır. */
+function hide(meta: Record<string, unknown>, hidden: string[]) {
+  const out = drop(meta, hidden);
+  for (const k of ['before', 'after', 'old', 'new', 'changes', 'changed', 'lines', 'changeRows']) {
+    const v = out[k];
+    if (Array.isArray(v)) out[k] = v.filter((r) => !isObject(r) || !hidden.includes(r.field as string)).map((r) => (isObject(r) ? drop(r, hidden) : r));
+    else if (isObject(v)) out[k] = drop(v, hidden);
+  }
+  return out;
+}
+
+/**
+ * İşlem kaydının ayrıntısı, kişinin görebildiği tutarlarla. `stock`: stok,
+ * üretim ve satın alma maliyetini görür. `invoice`: alış belgesinin tutarlarını
+ * görür (maliyeti ya da bütün hesabın finansını gören).
+ */
+export function auditMetaFor<T>(action: string, meta: T, sees: { stock: boolean; invoice: boolean }): T {
+  if (!isObject(meta)) return meta;
+  if (/^((stock|production|purchase)\.|accounting\.period_)/.test(action)) {
+    if (sees.stock) return meta;
+    // Transfer düzeltmesinde önceki ve sonraki tutar, fiyat kuralında önceki oran bu adlarla yazılır; öteki kayıtlarda miktardır.
+    const hidden = action === 'stock.transfer_updated' || action.startsWith('stock.transfer_price_rule_') ? [...AUDIT_COST_KEYS, 'before', 'after'] : AUDIT_COST_KEYS;
+    return hide(meta, hidden) as T;
+  }
+  if (!sees.invoice && /^(ledger\.(invoice_|allocations_)|einvoice\.|invoice_read\.)/.test(action) && COST_INVOICE_KINDS.includes(meta.kind as string | undefined)) return hide(meta, INVOICE_COST_KEYS) as T;
+  return meta;
 }
 
 /** Adisyon olayının içeriği; yetkisi olmayana ikramda saklanan reçete maliyeti çıkarılarak. */

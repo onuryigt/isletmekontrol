@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { changeRows, fieldChanges, rowsOf } from '../audit/changes';
 import { audit, AuditEntry, auditMany } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { productKeyOf } from '../sales/normalized';
@@ -102,15 +103,6 @@ function allergensInput(v: unknown) {
   }
 }
 
-/** menu2: denetim kaydı için değişen alanlar { alan: { before, after } }. */
-function changesOf(before: Record<string, unknown>, after: Record<string, unknown>, keys: string[]) {
-  const out: Record<string, { before: unknown; after: unknown }> = {};
-  for (const k of keys) {
-    if (!(k in after) || after[k] === undefined) continue;
-    if (JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null)) out[k] = { before: before[k] ?? null, after: after[k] ?? null };
-  }
-  return out;
-}
 const CATEGORY_AUDIT_KEYS = ['showOnQr', 'showOnKiosk', 'courseNo', 'parentId', 'visibleFrom', 'visibleTo'];
 
 /** M10: saat aralığı iki ucuyla birlikte verilir ve iki uç aynı olamaz. */
@@ -122,7 +114,10 @@ function categoryWindowInput(from: string | null | undefined, to: string | null 
   if (f && f === t) throw badCategory(tmsg('Görünme saatinin başlangıcı ve bitişi aynı olamaz.'));
   return { visibleFrom: f, visibleTo: t };
 }
-const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'saleUnit', 'suggestedItemIds'];
+const ITEM_AUDIT_KEYS = ['courseNo', 'favorite', 'description', 'descriptionI18n', 'allergens', 'calories', 'saleUnit', 'suggestedItemIds', 'name', 'taxRateBp', 'code', 'barcode', 'active', 'openPrice', 'kind', 'category'];
+/** Şubelerin paket fiyatı; `null`: paket fiyatı yok, salon fiyatı geçer. */
+const deliveryPricesOf = async (tx: Tx, itemId: string, branchIds: string[]) =>
+  new Map((await tx.posChannelPrice.findMany({ where: { channel: 'DELIVERY', target: `item:${itemId}`, branchId: { in: branchIds } }, select: { branchId: true, price: true } })).map((p) => [p.branchId, p.price]));
 
 @Injectable()
 export class PosCatalogService {
@@ -504,7 +499,7 @@ export class PosCatalogService {
         },
       });
       await savePrinters(tx, { accountId: access.accountId, businessId: c.businessId }, { menuCategoryId: id }, dto.printerIds);
-      const changes = changesOf(c, dto as Record<string, unknown>, CATEGORY_AUDIT_KEYS);
+      const changes = fieldChanges(c, dto as Record<string, unknown>, CATEGORY_AUDIT_KEYS);
       await audit(tx, access, { action: dto.archived ? 'pos.menu_category_archived' : 'pos.menu_category_updated', entityType: 'PosMenuCategory', entityId: id, meta: { name: row.name, ...(Object.keys(changes).length ? { changes } : {}) } });
       return row;
     });
@@ -713,7 +708,10 @@ export class PosCatalogService {
         },
       }));
       await savePrinters(tx, { accountId: access.accountId, businessId: item.businessId }, { menuItemId: item.id }, dto.printerIds);
+      const deliveryIds = dto.deliveryPrices?.map((p) => p.branchId) ?? [];
+      const oldDelivery = deliveryIds.length ? await deliveryPricesOf(tx, id, deliveryIds) : null;
       await this.setDeliveryPrices(tx, access, item, dto.deliveryPrices, name, true);
+      const newDelivery = deliveryIds.length ? await deliveryPricesOf(tx, id, deliveryIds) : null;
       // Yukarıdaki güncelleme ürün satırını kilitledi; eşzamanlı iki kayıt sırayla yazar.
       const suggested = dto.suggestedItemIds ? await writeSuggestions(tx, item, dto.suggestedItemIds) : null;
       if (dto.price !== undefined && dto.price !== item.price) {
@@ -744,16 +742,18 @@ export class PosCatalogService {
       if (dto.productKey && dto.productKey !== item.productKey) {
         await audit(tx, access, { action: 'pos.item_relinked', entityType: 'PosMenuItem', entityId: id, meta: { before: item.productKey, after: dto.productKey } });
       }
-      const changes = changesOf(
-        { ...item, descriptionI18n: i18nOf(texts?.description), suggestedItemIds: suggested?.before },
-        { ...dto, suggestedItemIds: suggested?.after, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
+      const moved = row.menuCategoryId !== item.menuCategoryId;
+      const categoryName = async (cid: string | null) => (moved && cid ? (await tx.posMenuCategory.findUnique({ where: { id: cid }, select: { name: true } }))?.name ?? null : null);
+      const changes = fieldChanges(
+        { ...item, descriptionI18n: i18nOf(texts?.description), suggestedItemIds: suggested?.before, category: await categoryName(item.menuCategoryId) },
+        { ...dto, taxRateBp: row.taxRateBp, code: row.code, barcode: row.barcode, category: await categoryName(row.menuCategoryId), suggestedItemIds: suggested?.after, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
         ITEM_AUDIT_KEYS,
       );
       await audit(tx, access, {
         action: dto.archived ? 'pos.item_archived' : restoring ? 'pos.item_restored' : 'pos.item_updated',
         entityType: 'PosMenuItem',
         entityId: id,
-        meta: { name: row.name, ...(Object.keys(changes).length ? { changes } : {}), ...(dto.deliveryPrices?.length ? { deliveryPrices: dto.deliveryPrices } : {}), ...(dto.price !== undefined && dto.price !== item.price ? { oldPrice: item.price, newPrice: dto.price } : {}) },
+        meta: { name: row.name, ...(Object.keys(changes).length ? { changes } : {}), ...(dto.deliveryPrices?.length ? { deliveryPrices: dto.deliveryPrices } : {}), ...(dto.price !== undefined && dto.price !== item.price ? { oldPrice: item.price, newPrice: dto.price } : {}), ...changeRows(deliveryIds.flatMap((branchId) => rowsOf({ branchId, channel: 'DELIVERY' }, { price: oldDelivery!.get(branchId) ?? null }, { price: newDelivery!.get(branchId) ?? null }))) },
       });
       return priceDraft ? { ...row, priceDraft: true } : row;
     });

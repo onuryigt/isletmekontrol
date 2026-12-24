@@ -20,6 +20,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows, rowsOf, type ChangeRow } from '../audit/changes';
 import { addDays, localClock } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { productKeyOf } from '../sales/normalized';
@@ -79,6 +80,13 @@ export interface PriceBatchEntry {
   /** Aynı dosyayla değişen şube satırları. */
   branches?: BranchBatchChange[];
 }
+
+/** Toplu değişikliğin işlem kaydındaki satırları: ürün ve şube bazında eski ve yeni değer. */
+export const batchRows = (entries: PriceBatchEntry[]): ChangeRow[] =>
+  entries.flatMap((e) => [
+    ...rowsOf({ item: e.name }, e, { price: e.newPrice, taxRateBp: e.newTaxRateBp }),
+    ...(e.branches ?? []).flatMap((c) => rowsOf({ item: e.name, branchId: c.branchId }, { price: c.price?.from, available: c.available?.from }, { price: c.price?.to, available: c.available?.to })),
+  ]);
 
 /** Kopyanın adı: "Ad (kopya)", doluysa "Ad (kopya 2)"…; en çok `max` karakter. */
 export function copyName(name: string, n: number, max: number): string {
@@ -515,6 +523,7 @@ export class PosCatalogD1bService {
       const w = await PriceWriter.open(tx, a);
       const rates: { id: string; rate: number }[] = [];
       const revived: { id: string; itemId: string }[] = [];
+      const rows: ChangeRow[] = [];
       for (const e of entries) {
         const item = items.get(e.itemId)!;
         const restore = (list: BranchBatchChange[]) => {
@@ -525,6 +534,7 @@ export class PosCatalogD1bService {
             branchPrices += res.price;
             branchAvailability += res.available;
             if (res.price || res.available) touched.add(branch.id);
+            rows.push(...rowsOf({ item: item.name, branchId: branch.id }, { price: c.price?.to, available: c.available?.to }, { price: res.price ? c.price!.from : undefined, available: res.available ? c.available!.from : undefined }));
             if (res.skipped.length) {
               branchSkipped.push(...res.skipped);
               skipped.push(`${item.name} (${branch.name})`);
@@ -544,12 +554,14 @@ export class PosCatalogD1bService {
         if (applied && e.newPrice !== undefined && item.price !== e.price) {
           if (item.price === e.newPrice) {
             w.setDefault(a, item, e.price, { reason, at: now, tag: `undo-${b.id}` });
+            rows.push({ item: item.name, field: 'price', before: e.newPrice, after: e.price });
             prices += 1;
           } else skipped.push(item.name);
         }
         if (e.newTaxRateBp !== undefined && item.taxRateBp !== e.taxRateBp) {
           if (!item.fiscalTaxGroupId && item.taxRateBp === e.newTaxRateBp) {
             rates.push({ id: item.id, rate: e.taxRateBp });
+            rows.push({ item: item.name, field: 'taxRateBp', before: e.newTaxRateBp, after: e.taxRateBp });
             taxes += 1;
           } else if (!skipped.includes(item.name)) skipped.push(item.name);
         }
@@ -563,7 +575,7 @@ export class PosCatalogD1bService {
       if (unlock) await unlock();
       if (b.effectiveFrom && b.effectiveFrom <= now) await applyDuePrices(tx, access.accountId, b.businessId, now);
       await tx.posPriceBatch.update({ where: { id: b.id }, data: { undoneByName: who } });
-      await audit(tx, access, { action: 'pos.prices_bulk_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: b.id, prices, taxes, cancelled, skipped: skipped.length, branchPrices, branchAvailability, branchSkipped: branchSkipped.length } });
+      await audit(tx, access, { action: 'pos.prices_bulk_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: b.id, prices, taxes, cancelled, skipped: skipped.length, branchPrices, branchAvailability, branchSkipped: branchSkipped.length, ...changeRows(rows) } });
       return { result: { prices, taxes, cancelled, skipped, branchPrices, branchAvailability, branchSkipped }, publish: [...touched] };
     }, { timeoutMs: 60_000 });
     if (publish.length) this.events?.publish(publish, { type: 'menu' });
