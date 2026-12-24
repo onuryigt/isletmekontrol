@@ -279,6 +279,7 @@ export class InvoicesService {
     const tagged = q.tagId ? await invoicesWithTag(tx, q.tagId) : null;
     const changed = q.accounting && q.accounting !== 'NONE' ? await changedAfterExport(tx, branchIds) : [];
     const long = changed.length > ID_FILTER_LIMIT ? new Set(changed) : null;
+    const longTag = tagged && tagged.length > ID_FILTER_LIMIT ? new Set(tagged) : null;
     const accounting: Prisma.LedgerInvoiceWhereInput[] =
       q.accounting === 'NONE' ? [{ status: 'APPROVED', kind: { in: [...EXPORTED_KINDS] }, accountingExport: null }] : long ? [{ accountingExport: { isNot: null } }] : q.accounting === 'EXPORTED' ? [{ accountingExport: { isNot: null }, id: { notIn: changed } }] : q.accounting === 'CHANGED' ? [{ id: { in: changed } }] : [];
     const where: Prisma.LedgerInvoiceWhereInput = {
@@ -288,7 +289,7 @@ export class InvoicesService {
       ...(q.kind ? { kind: q.kind } : {}),
       ...(q.status === 'UNAPPROVED' ? { status: { in: ['DRAFT', 'PENDING', 'REJECTED'] } } : q.status ? { status: q.status } : {}),
       ...(q.partyId ? { partyId: q.partyId } : {}),
-      ...(tagged ? { id: { in: tagged } } : {}),
+      ...(tagged && !longTag ? { id: { in: tagged } } : {}),
       ...(accounting.length ? { AND: accounting } : {}),
       ...(term
         ? {
@@ -302,7 +303,8 @@ export class InvoicesService {
           }
         : {}),
     };
-    return { where, keep: long && ((id) => long.has(id) === (q.accounting === 'CHANGED')) };
+    const keep = (id: string) => (!long || long.has(id) === (q.accounting === 'CHANGED')) && (!longTag || longTag.has(id));
+    return { where, keep: long || longTag ? keep : null };
   }
 
   /**

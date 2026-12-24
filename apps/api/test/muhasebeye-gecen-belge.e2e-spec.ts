@@ -151,6 +151,20 @@ describe('muhasebeye geçen belge', () => {
     expect(changed).toMatchObject({ truncated: true, totals: { count: N, byKind: [{ count: N, amount: N * 120, vat: N * 20 }] } });
     expect(nos(await read({ accounting: 'CHANGED', q: `B${N}` }))).toEqual([`B${N}`]);
     expect(nos(await read({ accounting: 'EXPORTED', due: 'OPEN' })).sort()).toEqual([N + 1, N + 2, N + 3].map((n) => `B${n}`));
+    // Etiket süzgeci de aynı sınıra takılırdı: etiket çoğu belgenin kaleminde, ilk ikisinin kendisinde.
+    const tag = (await api(big, big).post('/finance/tags').send({ businessId: big.businessId, name: 'Hammadde' }).expect(201)).body.id;
+    await db.query(`INSERT INTO ledger_invoice_lines (id, account_id, invoice_id, product_name, quantity, unit, unit_price, vat_rate, gross, net, base, vat, total)
+      SELECT gen_random_uuid(), account_id, id, 'Un', 1, 'Adet', 100, 20, 100, 100, 100, 20, 120 FROM ledger_invoices WHERE account_id = $1 AND substring(document_no from 2)::int BETWEEN 2 AND $2`, [big.accountId, N]);
+    await db.query(`INSERT INTO ledger_tag_links (id, account_id, tag_id, owner_type, owner_id)
+      SELECT gen_random_uuid(), $1::uuid, $2::uuid, 'INVOICE_LINE'::"LedgerTagOwner", id FROM ledger_invoice_lines WHERE account_id = $1
+      UNION ALL SELECT gen_random_uuid(), $1::uuid, $2::uuid, 'INVOICE'::"LedgerTagOwner", id FROM ledger_invoices WHERE account_id = $1 AND document_no IN ('B0', 'B1')`, [big.accountId, tag]);
+    await db.query('ANALYZE ledger_invoice_lines, ledger_tag_links');
+    const tagged = await read({ tagId: tag, dir: 'asc' });
+    expect(nos(tagged).slice(0, 2)).toEqual(['B0', 'B1']);
+    expect(tagged.totals).toMatchObject({ count: N + 1, byKind: [{ amount: (N + 1) * 120 }] });
+    expect((await read({ tagId: tag, accounting: 'CHANGED' })).totals.count).toBe(N);
+    expect(nos(await read({ tagId: tag, accounting: 'NONE' }))).toEqual(['B0']);
+
     // Dosya en çok 20.000 satırdır; süzgeçsiz dosya da 16 bin belgeden sonra 500 veriyordu.
     const csv = (await api(big, big).get('/finance/invoices/export').query({ format: 'csv', dir: 'asc' }).expect(200)).text.trim().split(/\r?\n/);
     expect([csv.length, csv.findIndex((l) => l.includes('B19999;'))]).toEqual([20_001, 20_000]);
