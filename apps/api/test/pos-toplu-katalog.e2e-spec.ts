@@ -446,4 +446,48 @@ describe('Toplu katalog işleri', () => {
       await get({ prefix: '20' }).expect(400);
     });
   });
+
+  describe('kasada çok satanlar', () => {
+    it('son 30 günün sırası; bugün satılamayan ve başka şubede satan girmez, adet ve ciro gitmez', async () => {
+      const branch = (await post('/branches', { name: 'Üçüncü' }, 201)).id;
+      const seller = await invite('Personel', [{ branchId: branch }], 'Üçüncü Kasiyer');
+      await api(A).put(`/pos/staff/${seller.membershipId}/pin`).send({ pin: '3690' }).expect(200);
+      const ids: Record<string, string> = {};
+      for (const [k, extra] of [['az', {}], ['cok', {}], ['kapali', {}], ['eski', {}], ['bugun', {}], ['iade', {}], ['baska', {}], ['kilo', { saleUnit: 'KG' }]] as const) ids[k] = await item({ name: `Satan ${k}`, ...extra });
+      const source = async (branchId: string) => (await db.query(`INSERT INTO sales_sources (id, account_id, business_id, branch_id, name, kind, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 'Deneme', 'API', now()) RETURNING id`, [A.accountId, A.businessId, branchId])).rows[0].id;
+      const src = await source(branch);
+      const other = await source(second);
+      const sale = async (key: string, quantity: number, daysAgo: number, opts: { branchId?: string; sourceId?: string; type?: string } = {}) => {
+        const id = randomUUID();
+        await db.query(
+          `INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, total, updated_at)
+           VALUES ($1::uuid, $2, $3, $4, $5, $1::uuid::text, now() - make_interval(days => $6::int), (now() AT TIME ZONE 'Europe/Istanbul')::date - $6::int, $7::"SaleType", 1000, now())`,
+          [id, A.accountId, A.businessId, opts.branchId ?? branch, opts.sourceId ?? src, daysAgo, opts.type ?? 'SALE'],
+        );
+        await db.query(
+          `INSERT INTO sale_items (id, account_id, sale_id, name, product_key, quantity, unit_price, total)
+           SELECT gen_random_uuid(), $1, $2, name, product_key, $4, 100, 1000 FROM pos_menu_items WHERE id = $3`,
+          [A.accountId, id, ids[key], quantity],
+        );
+      };
+      await sale('az', 2, 3);
+      await sale('cok', 9, 30);
+      await sale('kapali', 50, 2);
+      await sale('eski', 80, 31);
+      await sale('bugun', 70, 0);
+      await sale('iade', 4, 5);
+      await sale('iade', 4, 4, { type: 'RETURN' });
+      await sale('baska', 60, 2, { branchId: second, sourceId: other });
+      for (const day of [1, 2, 3]) await sale('kilo', 0.2, day);
+      await setBranch(ids.kapali, branch, { available: false });
+      const device = (await pairedTerminal(A, branch, 'Kasa 3')).deviceToken;
+      tills.set(branch, { device, session: await login(device, seller.membershipId, '3690') });
+      const body = await till(branch);
+      expect(body.topSellingItemIds).toEqual([ids.cok, ids.kilo, ids.az]);
+      expect(Object.keys(body).filter((k) => /revenue|sales|ciro/i.test(k))).toEqual([]);
+      // Kapatılan ürün listeden hemen düşer; sıra gün içinde satışla oynamaz.
+      await setBranch(ids.cok, branch, { available: false });
+      expect((await till(branch)).topSellingItemIds).toEqual([ids.kilo, ids.az]);
+    });
+  });
 });
