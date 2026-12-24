@@ -37,6 +37,7 @@ export const EVENT_LABEL: Record<string, string> = {
   PAY: 'Ödeme alındı',
   PAYMENT_VOID: 'Ödeme silindi',
   PAYMENT_EDIT: 'Ödeme düzeltildi',
+  PAYMENT_RETURN: 'Ödeme iade edildi',
   REOPEN: 'Adisyon yeniden açıldı',
   REFUND: 'İade alındı',
   CLOSE: 'Adisyon kapatıldı',

@@ -125,7 +125,7 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
     'İndirimli ürünler': group(items.filter(i => i.discountTotal > 0).map(i => ({ ...i, total: i.discountTotal }))),
     'İptal edilenler': group(cancellations),
     'İndirim sebepleri': group(losses.filter(l => l.kind === 'İndirim').map(l => ({ ...l, name: l.reason || 'Belirtilmedi' }))),
-    'Ödeme tipleri': group(payments.filter(p => p.status === 'SUCCESS').map(p => ({ name: p.name, total: p.amount }))),
+    'Ödeme tipleri': group(payments.filter(p => p.status === 'SUCCESS' || p.status === 'RETURNED').map(p => ({ name: p.name, total: p.amount }))),
     'Kampanyalar': group(tickets.filter(t => soldIds.has(t.id)).flatMap(t => ((t.promoNotes ?? []) as unknown as PromoNote[]).filter(n => n.applied)
       .map(n => ({ name: n.name, quantity: n.quantity, total: n.amount })))),
     'Kanallar': group(sales.map(s => {

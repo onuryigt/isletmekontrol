@@ -61,7 +61,7 @@ import { PosEventsService } from './events.service';
 import { terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
-import { AfterOps, applyChargeResult, emptyAfter, finishTotals, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, runPayment, splitView, voidPaymentRow } from './payments';
+import { AfterOps, applyChargeResult, emptyAfter, finishTotals, OPEN_RETURN, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, returnablePayments, runPayment, settleOpenReturn, splitView, voidPaymentRow } from './payments';
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
 import { applyDuePrices } from './price-schedule';
@@ -94,7 +94,7 @@ export const TICKET_INCLUDE = {
   refunds: { orderBy: { seq: 'asc' } },
 } satisfies Prisma.PosTicketInclude;
 /** POS-5: `load` cari adlarını ve bekleyen banka QR ödemelerinin QR görselini (SVG) ekler. */
-type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string> };
+type TicketRow = Prisma.PosTicketGetPayload<{ include: typeof TICKET_INCLUDE }> & { partyNames?: Record<string, string>; qrSvgs?: Record<string, string>; returnable?: string[] };
 
 type LineRow = TicketRow['lines'][number];
 
@@ -332,6 +332,8 @@ export function ticketView(t: TicketRow) {
       voidedByName: p.voidedByName,
       voidReason: p.voidReason,
       refundedAmount: p.refundedAmount,
+      /** Kasası sayılmış ya da günü kapanmış: silinmez, iade edilir (PAYMENT_RETURN). */
+      ...(t.returnable?.includes(p.id) ? { returnable: true } : {}),
       edited: Array.isArray(p.edits) && p.edits.length > 0,
       lineShares: (p.lineShares as { lineId: string; quantity: number; amount: number }[] | null) ?? null,
       takenByName: p.takenByName,
@@ -447,6 +449,7 @@ export class PosTicketsService {
     const partyIds = [...new Set([t.partyId, ...t.payments.map((p) => p.partyId)].filter((x): x is string => !!x))];
     const qrs = t.payments.filter((p) => p.status === 'PENDING' && p.qrPayload);
     if (qrs.length) t.qrSvgs = Object.fromEntries(await Promise.all(qrs.map(async (p) => [p.id, await QRCode.toString(p.qrPayload!, { type: 'svg', margin: 1, errorCorrectionLevel: 'H' })] as const)));
+    if (t.status === 'OPEN' && t.payments.some((p) => p.status === 'SUCCESS')) t.returnable = await returnablePayments(tx, id);
     if (partyIds.length) t.partyNames = Object.fromEntries((await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
     return t;
   }
@@ -876,8 +879,13 @@ export class PosTicketsService {
       const completed = parts.every(p => !p.deviceState || p.deviceState === 'APPROVED');
       const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
       if (completed) {
-        await postRefund({ tx, ctx, t, now: new Date(), notifications: this.notifications }, row, parts);
-        ticketData.refundedTotal = t.refundedTotal + row.amount;
+        if (row.kind === OPEN_RETURN) {
+          const cfg = await this.settingsFor(tx, ctx);
+          await settleOpenReturn({ tx, ctx, t, ticketData, settings: cfg.settings, now: new Date(), effects: { menu: false, floor: false, others: [] } }, row, parts);
+        } else {
+          await postRefund({ tx, ctx, t, now: new Date(), notifications: this.notifications }, row, parts);
+          ticketData.refundedTotal = t.refundedTotal + row.amount;
+        }
       } else {
         await tx.posRefund.update({ where: { id: row.id }, data: { payments: parts as unknown as Prisma.InputJsonValue } });
       }
@@ -887,7 +895,7 @@ export class PosTicketsService {
       };
       if (completed) {
         await this.commit(tx, ctx, t, ticketData, event);
-        await runKitchenHook({ tx, ctx, ticketId: id, type: 'REFUND', payload: { refundId: row.id } });
+        if (row.kind !== OPEN_RETURN) await runKitchenHook({ tx, ctx, ticketId: id, type: 'REFUND', payload: { refundId: row.id } });
       } else {
         await this.commitRefundProgress(tx, ctx, t, event);
       }
@@ -1324,7 +1332,7 @@ export class PosTicketsService {
 
   /** Talep denemesi de aynı kapıdan geçer. Onaysız biten deneme mutlaka geri alınır. */
   async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
-    const payment = dto.type === 'PAYMENT_VOID' || PAID_TICKET_COMMANDS.has(dto.type);
+    const payment = dto.type === 'PAYMENT_VOID' || dto.type === 'PAYMENT_RETURN' || PAID_TICKET_COMMANDS.has(dto.type);
     if (payment && !canTakePayment((await this.settingsFor(tx, ctx)).role)) throw new ForbiddenException('Ödeme işlemi için kasa gerekir.');
     if ((!POS4_COMMANDS.has(dto.type) && !payment) || dto.approval || dto.offline || dto.staffPin || dto.loyaltyCode || dto.skipDeviceValidation != null) throw bad('POS_COMMAND_INVALID', tmsg('Bu işlem için uzaktan onay istenemez.'));
     try {
@@ -1378,7 +1386,7 @@ export class PosTicketsService {
       assertSameOperation(seen, dto.type, id);
       const ticket = ticketView(await this.load(tx, ctx, seen.ticketId));
       const payload = seen.payload as { refundId?: string; paymentId?: string; device?: boolean } | null;
-      const attempt = seen.type === 'REFUND' && ticket.refundAttempts.find(row => row.id === payload?.refundId);
+      const attempt = (seen.type === 'REFUND' || seen.type === 'PAYMENT_RETURN') && ticket.refundAttempts.find(row => row.id === payload?.refundId);
       if (attempt) {
         throw new ConflictException({
           statusCode: 409, code: attempt.status === 'PENDING' ? 'POS_REFUND_PENDING' : 'POS_REFUND_FAILED',
@@ -1438,7 +1446,7 @@ export class PosTicketsService {
     // POS-5: ödeme komutları ayrı dosyada (payments.ts).
     if (dto.type === 'PAY' || dto.type === 'CLOSE') captureKitchenDrafts(tx, t);
     if (POS5_COMMANDS.has(dto.type)) {
-      if (PAID_TICKET_COMMANDS.has(dto.type) && t.refunds.some(refundInProgress)) {
+      if ((t.status === 'OPEN' || PAID_TICKET_COMMANDS.has(dto.type)) && t.refunds.some(refundInProgress)) {
         throw new ConflictException({
           statusCode: 409, code: 'POS_REFUND_PENDING',
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
@@ -1625,7 +1633,7 @@ export class PosTicketsService {
 
     if (approver?.request && event.approvalId !== approver.request.id) throw new ConflictException({ code: 'targets_changed' });
     const eventInfo: EventInfo = { clientOpId: dto.clientOpId, type: dto.type, payload, amount: event.amount, approvalId: event.approvalId, offline: !!dto.offline, clientAt: clientTime(dto.clientAt, now.getTime()), at };
-    const done = dto.type === 'REFUND' && after.refunds.length
+    const done = after.refunds.length
       ? await this.commitRefundProgress(tx, ctx, t, eventInfo)
       : await this.commit(tx, ctx, t, ticketData, eventInfo);
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
@@ -1695,7 +1703,7 @@ export class PosTicketsService {
       throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_PAID', message: 'Ödemeli adisyon boşaltılamaz.' });
     }
     if (pick('status') === 'OPEN' && paidSums.paid + paidSums.pending > pricing.total) {
-      throw new ConflictException({ statusCode: 409, code: 'TICKET_OVERPAID', message: 'Bu işlemden sonra adisyon toplamı alınan ödemenin altına düşer; önce ödemeyi silin.', total: pricing.total, paidTotal: paidSums.paid, pendingTotal: paidSums.pending });
+      throw new ConflictException({ statusCode: 409, code: 'TICKET_OVERPAID', message: 'Bu işlemden sonra adisyon toplamı alınan ödemenin altına düşer; önce ödemeyi silin ya da iade edin.', total: pricing.total, paidTotal: paidSums.paid, pendingTotal: paidSums.pending });
     }
     const version = t.version + 1;
     const merged = pick('status') === 'MERGED';

@@ -40,6 +40,7 @@ import {
   paySettings,
   paymentStatus,
   payErrorText,
+  returnHint,
   selectionTotal,
   SPECIAL_KINDS,
   usesCashStep,
@@ -106,6 +107,7 @@ type Special =
   | { kind: 'loyalty'; method: Method; intent: PayIntent }
   | { kind: 'staff'; method: Method }
   | { kind: 'void'; payment: TicketPayment }
+  | { kind: 'return'; payment: TicketPayment }
   | { kind: 'edit'; payment: TicketPayment }
   | { kind: 'refund'; ticket: Ticket }
   | { kind: 'reopen'; ticket: Ticket };
@@ -582,6 +584,32 @@ export function usePayments(d: PaymentDeps) {
         }}
       />
     );
+  } else if (sp?.kind === 'return') {
+    const p = sp.payment;
+    specialLayer = (
+      <ReasonPrompt
+        title={`Ödemeyi iade et: ${p.name} · ${fmtMoney(p.amount)}`}
+        subtitle={returnHint(p)}
+        reasons={reasonsFor(reasonsOps, 'REFUND')}
+        effect={{ label: 'İade edilecek tutar', amount: p.amount }}
+        confirmLabel="İade et"
+        danger
+        hint={hint(can.refund)}
+        onClose={() => setSpecial(null)}
+        onSubmit={async (v) => {
+          const dd = ref.current;
+          const cmd: TicketCommand = { type: 'PAYMENT_RETURN', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
+          const res = await approval.run(a => dd.run({ ...cmd, ...(a ? { approval: a } : {}) }), `${p.name} · ${fmtMoney(p.amount)} iade`, undefined,
+            dd.server ? { ticket: dd.server, cmd, sent: () => {
+              setSpecial(null);
+              dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
+            } } : undefined);
+          if (!res) return;
+          setSpecial(null);
+          dd.notify({ severity: 'success', text: `${p.name} ${fmtMoney(p.amount)} iade edildi.` });
+        }}
+      />
+    );
   } else if (sp?.kind === 'edit') {
     const p = sp.payment;
     specialLayer = <EditPaymentDialog payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
@@ -620,6 +648,7 @@ export function usePayments(d: PaymentDeps) {
         onSplitGroups={setGroups}
         onCloseTicket={closeTicket}
         onVoid={(p) => setSpecial({ kind: 'void', payment: p })}
+        onReturn={(p) => setSpecial({ kind: 'return', payment: p })}
         onEdit={(p) => setSpecial({ kind: 'edit', payment: p })}
         onWait={(p) => {
           const method = d.methods.find(m => m.id === p.paymentMethodId && m.kind === p.kind);

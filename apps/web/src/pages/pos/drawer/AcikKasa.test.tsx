@@ -41,6 +41,16 @@ async function save(calls: FakeRequest[]) {
   return sent[before].body;
 }
 
+describe('Kasada bırakılandan farklı açılış', () => {
+  it('yalnız eksik ya da fazla açılan kasanın kartında yazar', async () => {
+    await panel(pulse, [{ ...shift, id: 'c', opening: 7500, previousCarryOver: 7000, openingDifference: 500 }, { ...shift, id: 'b', opening: 7000, previousCarryOver: 10000, openingDifference: -3000 },
+      { ...shift, id: 'a', previousCarryOver: 0, openingDifference: 0 }, { ...shift, id: 'eski' }]);
+    expect(screen.getByText('Önceki kasadan kalan ₺100,00 · Açılış ₺70,00 · Açılış farkı -₺30,00')).toBeVisible();
+    expect(screen.getByText('Önceki kasadan kalan ₺70,00 · Açılış ₺75,00 · Açılış farkı ₺5,00')).toBeVisible();
+    expect(screen.getAllByText(/Açılış farkı/)).toHaveLength(2);
+  });
+});
+
 describe('Açık kasa uyarısının süresi', () => {
   it.each(['1', '48'])('%s saat kaydedilir', async value => {
     const calls = await panel();
