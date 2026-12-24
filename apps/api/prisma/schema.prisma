@@ -458,6 +458,8 @@ model Branch {
   businessId      String    @map("business_id") @db.Uuid
   name            String
   address         String?
+  city            String?
+  district        String?
   latitude        Float?
   longitude       Float?
   geofenceRadiusM Int?      @map("geofence_radius_m")
