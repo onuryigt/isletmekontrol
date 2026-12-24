@@ -26,6 +26,8 @@ import { COST_METHODS, type CostMethod } from '../stock/daily-costs';
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Saat dilimi içeren ISO 8601 anı. */
 const TZ_RE = /(Z|[+-]\d{2}:?\d{2})$/;
+/** Virgülle ayrılmış en fazla 150 kimlik. */
+const UUID_LIST = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(,[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}){0,149}$/i;
 
 export class CreateSourceDto {
   @IsUUID() businessId!: string;
@@ -387,6 +389,8 @@ export const DEPTH_REPORTS = [
   'option-groups',
   // t-rapor2: kanal payları (salon, gel-al, self servis, paket; pazaryeri ve komisyonsuz).
   'channels',
+  // Kampanyaların aynı uzunluktaki önceki dönemle kıyası (campaign-report.ts).
+  'campaigns',
 ] as const;
 /**
  * rapor3: personel ve şube ağı raporları (network-reports.ts). Ayrı listede
@@ -398,6 +402,13 @@ export type DepthReport = (typeof DEPTH_REPORTS)[number] | NetworkReport;
 
 /** Derin satış raporlarının ortak süzgeçleri. Her rapor kendi kullandığını okur, kalanını yok sayar. */
 export class DepthQueryDto extends SalesQueryDto {
+  /** Bölge (alanları dahil) ve şube formatı; her biri çoklu, ikisi birlikte verilirse ikisine de uyan şubeler. */
+  @IsOptional() @Matches(UUID_LIST, { message: 'Bölge seçimi okunamadı.' }) regions?: string;
+  @IsOptional() @Matches(UUID_LIST, { message: 'Format seçimi okunamadı.' }) formats?: string;
+  /** Rapordan çıkarılan şubeler. */
+  @IsOptional() @Matches(UUID_LIST, { message: 'Çıkarılan şube seçimi okunamadı.' }) excludeBranches?: string;
+  /** Dosyaya yazılacak sütunların anahtarları, istenen sırayla. Ekran yanıtını değiştirmez. */
+  @IsOptional() @IsString() @MaxLength(6000) columns?: string;
   @IsOptional() @IsIn(['yes']) weekly?: 'yes';
   /** Tutar aralığı (kuruş, uçlar dahil): fişin toplamı ya da tek bir ödemesi. */
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(2_000_000_000) amountMin?: number;
@@ -456,8 +467,8 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsString() @MaxLength(6000) devices?: string;
   /** t-rapor2: seçim grupları raporu; "yes" verilmezse yalnız tanımlar (tarihsiz yapı raporu). */
   @IsOptional() @IsIn(['yes']) usage?: 'yes';
-  /** t-rapor2: zaman kırılımı Excel'inde gün başına ayrı sayfa. */
-  @IsOptional() @IsIn(['day']) sheets?: 'day';
+  /** Excel sayfaları. `day`: zaman kırılımında gün başına; `branch`: şube raporunda şube başına gün gün ciro. */
+  @IsOptional() @IsIn(['day', 'branch']) sheets?: 'day' | 'branch';
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   /** Masa anahtarı (masa raporundaki satırdan gelir). */
   @IsOptional() @IsString() @MaxLength(200) table?: string;
@@ -489,8 +500,12 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
 }
 
+/** Satış raporlarının dosya biçimleri. */
+export const REPORT_FORMATS = ['csv', 'xlsx', 'pdf'] as const;
+export type ReportFormat = (typeof REPORT_FORMATS)[number];
+
 export class DepthExportQueryDto extends DepthQueryDto {
-  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+  @IsOptional() @IsIn(REPORT_FORMATS) format?: ReportFormat;
 }
 
 /** Şubenin iş günü kesim saati: 0-12; boş bırakılırsa çalışma saatlerinden türetilir. */

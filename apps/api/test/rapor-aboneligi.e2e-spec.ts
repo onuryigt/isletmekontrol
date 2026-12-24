@@ -223,7 +223,7 @@ describe('süzgeçli, aylık ve stoklu rapor aboneliği', () => {
       const post = (report: object, over: object = {}) => api(A).post('/report-subscriptions').send(body({ report, ...over }));
       await post({ slug: 'yok-boyle' }).expect(404);
       await post({ slug: 'ledger-day' }).expect(404);
-      await post({ slug: 'ledger', format: 'pdf' }).expect(400);
+      await post({ slug: 'ledger', format: 'docx' }).expect(400);
       await post({ slug: 'ledger', params: { hacker: '1' } }).expect(400);
       await post({ slug: 'ledger', params: { amountMin: 'x' } }).expect(400);
       await post({ slug: 'ledger', params: { branchId: north } }).expect(400);

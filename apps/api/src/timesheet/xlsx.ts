@@ -135,6 +135,18 @@ export function sheetName(name: string): string {
   return clean || 'Sayfa';
 }
 
+/** Excel aynı adı (büyük/küçük harf ayırmadan) iki sayfada kabul etmez: ikincisine sıra numarası eklenir. */
+export function sheetNames(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((raw) => {
+    const base = sheetName(raw);
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n += 1) name = `${base.slice(0, 31 - ` (${n})`.length).trimEnd()} (${n})`;
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+
 function sheetXml(sheet: XlsxSheet): string {
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -177,7 +189,7 @@ const STYLES =
 
 export function buildXlsx(sheets: XlsxSheet[]): Buffer {
   if (sheets.length === 0) throw new Error('En az bir sayfa gerekir.');
-  const names = sheets.map((s) => sheetName(s.name));
+  const names = sheetNames(sheets.map((s) => s.name));
   const files: { name: string; data: Buffer }[] = [];
   const add = (name: string, xml: string) => files.push({ name, data: Buffer.from(xml, 'utf8') });
   add(

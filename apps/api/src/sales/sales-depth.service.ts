@@ -20,18 +20,23 @@
  * raporundadır; ikisi aynı hesabı kullanır (product-cost.ts). Atıkta satış
  * tarafındaki tutar gösterilir.
  */
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
-import { CsvColumn, toCsv } from '../reports/csv';
 import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
-import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
+import type { XlsxCell } from '../timesheet/xlsx';
+import { dayIn } from '../workforce/dates';
 import { deliveryPlatform, discountKey, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
-import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport } from './dto';
+import { campaignRows, MAX_CAMPAIGNS } from './campaign-report';
+import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport, REPORT_FORMATS, type ReportFormat } from './dto';
+import { columnKeys, pickColumns } from './report-columns';
+import { renderReport } from './report-export';
+import { type AppliedUnits, narrowScope, NO_UNITS, unitNotes, unitOptions } from './report-units';
+import { reportPeriod } from '../reports/period';
 import { businessModelOf } from '../accounts/business-model';
 import { BRANCH_ONLY, buildNetwork, NETWORK_CATALOG } from './network-reports';
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
@@ -125,6 +130,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'open-checks', title: 'Açık adisyonlar', group: GROUPS.records, description: 'Henüz kapanmamış adisyonlar: masa, kişi, garson, tutar ve ne kadar süredir açık olduğu.', filters: ['range'], paged: true },
   { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q', 'cost', 'costMethod', 'costScope'] },
   { slug: 'channels', title: 'Kanal payları', group: GROUPS.records, description: 'Salon, gel-al, self servis ve paket servisin cirodaki payı; paket siparişlerde pazaryeri ile komisyonsuz kanal ayrımı, tahmini komisyon ve günlük yığılmış kanal grafiği.', filters: ['range'] },
+  { slug: 'campaigns', title: 'Kampanyalar', group: GROUPS.compare, description: 'Kampanyanın kullanıldığı fiş, verdiği indirim ve kapsamındaki ürünlerin aynı uzunluktaki önceki döneme göre adet ve ciro farkı.', filters: ['range'] },
   { slug: 'matrix', title: 'Zaman kırılımı', group: GROUPS.products, description: 'Ürün, kategori, garson, ödeme tipi ya da kanal; saat, haftanın günü, gün, hafta, ay ya da yıl sütunlarında. Yıllık görünüm beş yıla kadar geri gider.', filters: ['range', 'dim', 'bucket', 'measure', 'category', 'group', 'products', 'staffs', 'devices', 'minQty'] },
   { slug: 'category-compare', title: 'Kategori karşılaştırma', group: GROUPS.compare, description: 'İki serbest tarih aralığını kategori ya da ürün bazında yan yana koyar: adet, tutar, fark.', filters: ['range', 'range2', 'groupBy'] },
   { slug: 'day-compare', title: 'Gün karşılaştırma', group: GROUPS.compare, description: 'İki günü aynı saate kadar karşılaştırır: toplam, ödeme tipleri ve kanallar.', filters: ['day', 'day2', 'until'] },
@@ -281,6 +287,9 @@ interface Ctx {
   q: DepthQueryDto;
   limit: number;
   offset: number;
+  /** Süzgeçle daralmadan önceki şubeler ve daraltan seçimler. */
+  allBranches: SalesScope['branches'];
+  units: AppliedUnits;
   /** Raporun para birimi; denetim (`check`) yapılana kadar ve para toplamayan raporda boş. */
   money: CurrencyInfo;
 }
@@ -290,7 +299,7 @@ const COLLECTION_CURRENCY_NOTE = 'Cari tahsilatı gösterilmedi: işletmenin par
 const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 /** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
 const LONG_TIMEOUT_MS = 30_000;
-const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'matrix', 'covers', 'tables', 'tables-none', 'table-history']);
+const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
 /** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */
@@ -314,7 +323,7 @@ export class SalesDepthService {
   catalog(access: Access) {
     return this.db.run(access, async (tx) => {
       const single = (await businessModelOf(tx, access.accountId)) === 'SINGLE';
-      return [...DEPTH_CATALOG, ...NETWORK_CATALOG.filter((e) => !(single && BRANCH_ONLY.has(e.slug)))];
+      return [...DEPTH_CATALOG, ...NETWORK_CATALOG.filter((e) => !(single && BRANCH_ONLY.has(e.slug)))].map((e) => ({ ...e, exportFormats: REPORT_FORMATS }));
     });
   }
 
@@ -442,8 +451,11 @@ export class SalesDepthService {
   // ---- giriş noktaları ----
 
   private async ctx(tx: Tx, access: Access, q: DepthQueryDto, exporting: boolean): Promise<Ctx> {
-    const scope = await this.reports.scope(tx, access, { businessId: q.businessId, branchId: q.branchId }, this.now());
-    return { accountId: access.accountId, access, tx, scope, q, limit: exporting ? EXPORT_ROWS : (q.limit ?? 100), offset: exporting ? 0 : (q.offset ?? 0), money: NO_CURRENCY };
+    const base = await this.reports.scope(tx, access, { businessId: q.businessId, branchId: q.branchId }, this.now());
+    const { branches, applied } = await narrowScope(tx, base, q);
+    // Varsayılan dönem ilk şubenin saat dilimindedir; ilk şube süzgeçle değişmiş olabilir.
+    const scope = applied === NO_UNITS ? base : { ...base, branches, branchIds: branches.map((b) => b.id), period: reportPeriod(undefined, undefined, branches[0].timezone, this.now()) };
+    return { allBranches: base.branches, units: applied, accountId: access.accountId, access, tx, scope, q, limit: exporting ? EXPORT_ROWS : (q.limit ?? 100), offset: exporting ? 0 : (q.offset ?? 0), money: NO_CURRENCY };
   }
 
   private entry(slug: string): CatalogEntry {
@@ -512,6 +524,8 @@ export class SalesDepthService {
         return optionGroups({ ...(await this.optionCtx(ctx, ctx.q.usage === 'yes')), usage: ctx.q.usage === 'yes' });
       case 'channels':
         return this.channels(ctx);
+      case 'campaigns':
+        return this.campaigns(ctx);
       default:
         return this.network(slug, ctx);
     }
@@ -523,7 +537,7 @@ export class SalesDepthService {
     const model = await businessModelOf(ctx.tx, ctx.accountId);
     const thresholds = await loadThresholds(ctx.tx, ctx.accountId);
     return buildNetwork(slug, {
-      tx: ctx.tx, access: ctx.access, scope: ctx.scope, q: ctx.q, model, thresholds,
+      tx: ctx.tx, access: ctx.access, scope: ctx.scope, dropped: ctx.allBranches.filter((b) => !ctx.scope.branchIds.includes(b.id)), q: ctx.q, model, thresholds,
       range: async (maxDays, money = true) => (money ? this.range(ctx, maxDays) : this.bounds(ctx, maxDays)),
       comparable: (previous) => this.comparable(ctx, previous),
       get unit() {
@@ -554,7 +568,7 @@ export class SalesDepthService {
     };
   }
 
-  run(access: Access, slug: string, q: DepthQueryDto) {
+  run(access: Access, slug: string, q: DepthQueryDto, lang: Lang = 'tr') {
     const entry = this.entry(slug);
     return this.db.run(access, async (tx) => {
       const ctx = await this.ctx(tx, access, q, false);
@@ -569,7 +583,10 @@ export class SalesDepthService {
         branchCount: ctx.scope.branches.length,
         generatedAt: this.now().toISOString(),
         ...res,
+        // Şube adı gömülü cümle ekran sözlüğünde bulunmaz; sunucu çevirir.
+        ...(entry.slug === 'campaigns' ? { rows: res.rows.map((r) => ({ ...r, compare: translateText(lang, String(r.compare)) })) } : {}),
         ...ctx.money,
+        ...(ctx.units === NO_UNITS ? {} : { appliedUnits: ctx.units, notes: [...unitNotes(ctx.units, lang), ...(res.notes ?? [])] }),
       };
     }, this.txOptions(entry.slug, q));
   }
@@ -578,44 +595,79 @@ export class SalesDepthService {
     return LONG_REPORTS.has(slug) || (slug === 'sell-counts' && q.cost === 'yes') ? { ...SNAPSHOT, timeoutMs: LONG_TIMEOUT_MS } : SNAPSHOT;
   }
 
-  /** CSV ya da Excel: ekrandaki sütunlar, süzgece uyan bütün satırlar (en fazla 50.000) ve toplam satırı. */
-  export(access: Access, slug: string, q: DepthQueryDto, format: 'csv' | 'xlsx' = 'csv', lang: Lang = 'tr') {
+  /**
+   * CSV, Excel ya da PDF: ekrandaki (ya da `columns` ile seçilen) sütunlar, süzgece uyan
+   * bütün satırlar (en fazla 50.000) ve toplam satırı.
+   */
+  async export(access: Access, slug: string, q: DepthQueryDto, format: ReportFormat = 'csv', lang: Lang = 'tr') {
     const entry = this.entry(slug);
-    return this.db.run(access, async (tx) => {
+    const keys = columnKeys(q.columns);
+    const { ctx, res, daily } = await this.db.run(access, async (tx) => {
       const ctx = await this.ctx(tx, access, q, true);
       const res = await this.build(entry.slug, ctx);
-      const cell = (col: Col, row: Row): string | number | null => {
-        const v = row[col.key];
-        if (v === null || v === undefined) return null;
-        const kind = col.kind === 'rowkind' ? (row._kind as ColKind) : col.kind;
-        if (kind === 'money') return Math.round(num(v)) / 100;
-        if (kind === 'bool') return v ? t(lang, 'Evet') : t(lang, 'Hayır');
-        if (typeof v === 'number') return v;
-        return col.key === 'costStatus' ? translateText(lang, String(v)) : String(v);
-      };
-      // Sütun adları ekrandaki Türkçe etiketlerdir; dışa aktarımda istek diline çevrilir.
-      const header = (col: Col) => {
-        const label = translateText(lang, col.label);
-        return col.kind === 'money' ? `${label} (${moneyUnit(ctx.money.currency)})` : col.kind === 'percent' ? `${label} (%)` : col.kind === 'minutes' ? t(lang, '{etiket} (dk)', { etiket: label }) : label;
-      };
-      const rows = res.totals ? [...res.rows, { ...res.totals, [res.columns[0].key]: t(lang, 'Toplam') }] : [...res.rows];
-      const base = `satis-${entry.slug}-${res.range ? `${res.range.fromDay}_${res.range.toDay}` : this.now().toISOString().slice(0, 10)}`;
-      const meta = { slug: entry.slug, rows: res.rows.length, from: res.range?.fromDay ?? null, to: res.range?.toDay ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null };
-      // Kapatma turu (37): ortalamanın tabanı ve hariç tutulanlar dışa aktarımda da yazılır.
-      const footer: Row[] = [
-        ...(res.basis ? [{ [res.columns[0].key]: translateText(lang, res.basis) }] : []),
-        ...(res.costInfo ? [{ [res.columns[0].key]: translateText(lang, res.costInfo.text) }] : []),
-        ...(res.averageExcluded?.length ? [{ [res.columns[0].key]: t(lang, 'Ortalamadan hariç: {liste}', { liste: res.averageExcluded.join(', ') }) }] : []),
-      ];
-      if (footer.length) rows.push({}, ...footer);
-      if (format === 'xlsx') {
-        const cells: XlsxCell[][] = [res.columns.map(header), ...rows.map((r) => res.columns.map((col) => cell(col, r)))];
-        const sheets = q.sheets === 'day' && entry.slug === 'matrix' ? this.daySheets(res, lang, ctx.money.currency) : [{ name: translateText(lang, entry.title), rows: cells }];
-        return { filename: `${base}${q.sheets === 'day' ? '-gunluk' : ''}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx(sheets) as Buffer | string, meta: { ...meta, sheets: sheets.length } };
-      }
-      const columns: CsvColumn<Row>[] = res.columns.map((col) => ({ header: header(col), value: (r: Row) => cell(col, r) }));
-      return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as Buffer | string, meta };
+      const daily = format === 'xlsx' && q.sheets === 'branch' && entry.slug === 'branches' ? await this.branchDays(ctx, res) : [];
+      return { ctx, res, daily };
     }, this.txOptions(entry.slug, q));
+    const { columns, absent } = pickColumns(entry.slug, res.columns, keys);
+    const byDay = q.sheets === 'day' && entry.slug === 'matrix';
+    // Dosya, veritabanı işlemi kapandıktan sonra yazılır; PDF çizimi bağlantı tutmaz.
+    const file = await renderReport({
+      title: entry.title, res: { ...res, columns }, labelKey: res.columns[0].key, absent, units: ctx.units, currency: ctx.money.currency, lang,
+      sheets: format === 'xlsx' && byDay ? this.daySheets(res, lang, ctx.money.currency) : undefined,
+      extra: daily.map((d) => ({ ...d, columns: keys.length ? d.columns.filter((c) => c.key === 'day' || keys.includes(c.key)) : d.columns })),
+      now: this.now(), timeZone: ctx.scope.branches[0]?.timezone ?? 'Europe/Istanbul',
+    }, format);
+    const base = `satis-${entry.slug}-${res.range ? `${res.range.fromDay}_${res.range.toDay}` : this.now().toISOString().slice(0, 10)}`;
+    const suffix = format !== 'xlsx' ? '' : q.sheets === 'day' ? '-gunluk' : daily.length ? '-subeler' : '';
+    const meta = { slug: entry.slug, rows: res.rows.length, from: res.range?.fromDay ?? null, to: res.range?.toDay ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null, ...(file.sheets ? { sheets: file.sheets } : {}) };
+    return { filename: `${base}${suffix}.${file.ext}`, mime: file.mime, body: file.body, meta };
+  }
+
+  /**
+   * Arka planda hazırlanacak dosyanın ve aboneliğin süzgeç denetimi: bölge, format ve sütun
+   * seçimi yanlışsa kaydedilirken 400/404 döner, gece gönderilirken değil.
+   */
+  async checkFilters(access: Access, slug: string, q: DepthQueryDto): Promise<void> {
+    if (!q.regions && !q.formats && !q.excludeBranches && !q.columns) return;
+    const entry = this.entry(slug);
+    const keys = columnKeys(q.columns);
+    await this.db.run(access, async (tx) => {
+      // Sütunlar tek günle bellidir; bütün dönem boşuna iki kez hesaplanmaz.
+      const day = q.to ?? q.from;
+      const ctx = await this.ctx(tx, access, { ...q, from: day, to: day }, false);
+      if (!keys.length) return;
+      let columns: Col[];
+      try {
+        columns = (await this.build(entry.slug, ctx)).columns;
+      } catch (e) {
+        // Dönem ya da izin yüzünden açılmayan rapor burada sınanamaz; dosya hazırlanırken nedeni yazılır.
+        if (e instanceof HttpException) return;
+        throw e;
+      }
+      pickColumns(entry.slug, columns, keys);
+    }, this.txOptions(entry.slug, q));
+  }
+
+  /** Şube raporundaki her şubenin gün gün cirosu; sütunlar ve toplamlar şube raporuyla aynı hesaptandır. */
+  private async branchDays(ctx: Ctx, res: ReportResult) {
+    const range = res.range!;
+    if (res.rows.length * daySpan(range) > EXPORT_ROWS) throw new BadRequestException('Şube sayfaları için şube sayısı ya da dönem çok büyük. Daha az şube ya da daha kısa dönem seçin.');
+    const { rows: figures } = await this.dayFigures(ctx, range, sql`s.branch_id::text || '|' || to_char(s.business_date, 'YYYY-MM-DD')`, sql`TRUE`, false);
+    const shown = new Set(['receipts', 'guests', 'gross', 'returns', 'net', 'discount', 'treat', 'service', 'waste', 'cancelled', ...METHODS.map((m) => `pay_${m}`)]);
+    const metric = res.columns.filter((col) => shown.has(col.key));
+    const empty = Object.fromEntries(metric.map((col) => [col.key, 0]));
+    const names = new Map(ctx.scope.branches.map((b) => [b.id, b]));
+    return res.rows.map((r) => {
+      const branch = names.get((r._link as { params: { branchId: string } }).params.branchId)!;
+      const today = dayIn(this.now(), branch.timezone);
+      const rows: Row[] = [];
+      for (let day = range.fromDay; day <= range.toDay; day = addDays(day, 1)) {
+        const f = figures.get(`${branch.id}|${day}`);
+        // Satışsız gün sıfırla yazılır; henüz gelmemiş gün yazılmaz.
+        if (f || day <= today) rows.push({ day, ...(f ?? empty) });
+      }
+      return { name: branch.name, columns: [c('day', 'İş günü'), ...metric], rows, totals: this.sum(rows, metric) };
+    });
   }
 
   /**
@@ -681,6 +733,7 @@ export class SalesDepthService {
           WHERE mc.account_id=${access.accountId}::uuid AND mc.business_id=ANY(${ctx.scope.branches.map(b => b.businessId)}::uuid[])`),
         tables: tables.map((t) => ({ value: t.key, label: [t.section, t.name].filter(Boolean).join(' / '), branch: t.branch })),
         groups,
+        ...(await unitOptions(tx, { ...ctx.scope, branches: ctx.allBranches, branchIds: ctx.allBranches.map((b) => b.id) })),
         methods: METHODS.map((m) => ({ value: m, label: PAYMENT_LABEL[m] })),
         // d1c: seçenek raporlarının seçim grubu süzgeci (arşivdekiler sonda).
         optionGroups: (
@@ -821,7 +874,7 @@ export class SalesDepthService {
 
   // ---- S8: gün defteri ----
 
-  private async dayFigures(ctx: Ctx, range: DayRange, key: Sql, extra: Sql = sql`TRUE`) {
+  private async dayFigures(ctx: Ctx, range: DayRange, key: Sql, extra: Sql = sql`TRUE`, withTax = true) {
     const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))} AND ${extra}`;
     const [sales, tax, pays, removed] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
@@ -839,7 +892,7 @@ export class SalesDepthService {
           COUNT(*) FILTER (WHERE s.status = 'OPEN')::int AS open_n,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'OPEN'), 0)::float8 AS open
         ${FROM} WHERE ${W} GROUP BY 1`),
-      ctx.tx.$queryRaw<(ReceiptTax & { day: string })[]>(sql`
+      !withTax ? [] : ctx.tx.$queryRaw<(ReceiptTax & { day: string })[]>(sql`
         SELECT ${key} AS k, to_char(s.business_date, 'YYYY-MM-DD') AS day, CASE WHEN s.type='RETURN' THEN -1 ELSE 1 END AS sign, s.total, s.tax_total AS tax,
           CASE WHEN s.tax_total IS NOT NULL THEN s.service_charge ELSE 0 END AS service,
           COALESCE((SELECT json_agg(x ORDER BY bp) FROM (
@@ -1138,6 +1191,36 @@ export class SalesDepthService {
       ],
       chart: { labels: rows.map((r) => String(r.branch)), series: [{ name: 'Net ciro', values: rows.map((r) => num(r.net)) }], kind: 'money' },
       notes: ['Servis ücreti fiş toplamına ve ciroya dahildir. Zayi, hazırlandıktan sonra silinen kalemlerin satış değeridir; ciroya katılmaz.'],
+    };
+  }
+
+  // ---- Kampanyalar ----
+
+  private async campaigns(ctx: Ctx): Promise<ReportResult> {
+    const range = await this.range(ctx);
+    const today = dayIn(this.now(), ctx.scope.branches[0]?.timezone ?? 'Europe/Istanbul');
+    const { rows, totals, truncated } = await campaignRows({ tx: ctx.tx, accountId: ctx.accountId, scope: ctx.scope, range, today, currency: ctx.money.currency, filters: this.saleFilters(ctx.q) });
+    const several = new Set(ctx.scope.branches.map((b) => b.businessId)).size > 1;
+    return {
+      range,
+      columns: [
+        c('name', 'Kampanya'), ...(several ? [c('business', 'İşletme')] : []), c('receipts', 'Kampanyalı fiş', 'number'), c('items', 'İndirim alan adet', 'number'), c('discount', 'İndirim', 'money'), c('receiptRevenue', 'Kampanyalı fişlerin cirosu', 'money'),
+        c('quantity', 'Kapsamdaki ürün adedi', 'number'), c('prevQuantity', 'Önceki dönem adedi', 'number'), c('quantityDiff', 'Adet farkı', 'number'), c('quantityChange', 'Adet değişimi', 'percent'),
+        c('revenue', 'Kapsamdaki ürün cirosu', 'money'), c('prevRevenue', 'Önceki dönem cirosu', 'money'), c('revenueDiff', 'Ciro farkı', 'money'), c('revenueChange', 'Ciro değişimi', 'percent'), c('compare', 'Karşılaştırma'),
+      ],
+      rows,
+      totals: { ...totals },
+      cards: [
+        { key: 'campaigns', label: 'Kampanya', value: rows.length, kind: 'number' },
+        { key: 'receipts', label: 'Kampanyalı fiş', value: totals.receipts, kind: 'number' },
+        { key: 'discount', label: 'İndirim', value: totals.discount, kind: 'money' },
+      ],
+      chart: { labels: rows.slice(0, 10).map((r) => r.name), series: [{ name: 'İndirim', values: rows.slice(0, 10).map((r) => r.discount) }], kind: 'money' },
+      notes: [
+        'Fark, kampanyanın kapsamındaki ürünlerin bütün satışlarıdır; indirim almayan satışlar da girer, iadeler düşülür. Artışın tamamı kampanyadan gelmiş sayılmaz.',
+        'Bir fişte birden çok kampanya olabilir ve kapsamlar çakışabilir: toplam satırında fiş bir kez sayılır, ürün adedi ve cirosu toplanmaz.',
+        ...(truncated ? [`En çok indirim veren ${MAX_CAMPAIGNS} kampanya gösterilir; toplam satırı hepsini sayar.`] : []),
+      ],
     };
   }
 

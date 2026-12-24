@@ -12118,7 +12118,7 @@ model ReportFile {
   kind          String
   reportSlug    String    @map("report_slug")
   title         String
-  /// csv | xlsx
+  /// csv | xlsx | pdf
   format        String
   params        Json      @default("{}")
   /// PENDING | RUNNING | READY | FAILED
@@ -12169,7 +12169,7 @@ model ReportSubscription {
   attachXlsx   Boolean          @default(true) @map("attach_xlsx")
   /// Süzgeçleriyle kaydedilen satış raporu; boşsa yalnız özet gider.
   reportSlug   String?          @map("report_slug")
-  /// csv | xlsx
+  /// csv | xlsx | pdf
   reportFormat String?          @map("report_format")
   reportParams Json             @default("{}") @map("report_params")
   /// Süren gönderimin zamanı, sunucunun aldığı an ve deneme sayısı; bitince boşalır.
