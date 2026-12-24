@@ -415,6 +415,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ReportFile: 'accountId',
   ReportSubscription: 'accountId',
   ReportDelivery: 'accountId',
+  ReportDeliveryClaim: 'accountId',
+  ReportDeliveryFile: 'accountId',
   // Kardo üstünlük turu 2 (banka): banka, çek/senet, vergi takvimi.
   BankAccount: 'accountId',
   BankStatementImport: 'accountId',

@@ -715,6 +715,7 @@ export const AUDIT_ACTIONS = {
   'report.subscription_updated': 'E-posta rapor aboneliği değiştirildi',
   'report.subscription_toggled': 'E-posta rapor aboneliği açıldı/kapatıldı',
   'report.subscription_deleted': 'E-posta rapor aboneliği silindi',
+  'report.delivery_file_downloaded': 'E-postayla gönderilmiş rapor dosyası indirildi',
   'report.subscription_test_sent': 'E-posta rapor aboneliği için deneme gönderimi yapıldı',
   // qr2: şikâyet ayarları, yanıt şablonları, ekler ve süre aşımı devri
   'pos.complaint_settings_updated': 'Şube şikâyet ayarları değişti',
