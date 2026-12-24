@@ -116,7 +116,8 @@ export class PlatformDto {
   @ValidateIf((_dto, value) => value !== undefined) @IsBoolean() serverWatch?: boolean;
   @IsInt() @Min(5) @Max(60) minutes!: number;
   @IsInt() @Min(1) @Max(180) alertMinutes!: number;
-  @IsInt() @Min(0) @Max(10000) commissionBp!: number;
+  /** Bugünkü oran; verilmezse kayıtlı oran değişmez. Pazaryerinde 0 "girilmedi" demektir (bkz. commission.ts). */
+  @IsOptional() @IsInt() @Min(0) @Max(10000) commissionBp?: number;
   @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => MappingDto) mappings!: MappingDto[];
 }
 export class SwitchDto {

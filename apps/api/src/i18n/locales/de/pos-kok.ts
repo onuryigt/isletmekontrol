@@ -95,7 +95,6 @@ const sozluk: Record<string, string> = {
   "Adisyon veya masa bulunamadı.": "Bon oder Tisch nicht gefunden.",
   "Adisyon zaten açık.": "Der Bon ist bereits offen.",
   "Adisyon zaten bu masada.": "Der Bon ist bereits an diesem Tisch.",
-  "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "Die Rechnung enthält eine Testzahlung. Löschen Sie diese, bevor Sie die tatsächliche Zahlung erfassen.",
   "Adisyonda indirim yok.": "Auf dem Bon gibt es keinen Rabatt.",
   "Adisyonda sadakat üyesi yok. Müşterinin telefonunu ya da kart kodunu girin.": "Dem Bon ist kein Treuemitglied zugeordnet. Geben Sie die Telefonnummer oder den Kartencode des Kunden ein.",
   "Adisyonda servis ücreti yok.": "Keine Servicegebühr auf dem Bon.",
@@ -175,7 +174,6 @@ const sozluk: Record<string, string> = {
   "Bir aksesuar ızgaranın dışına taşıyor.": "Ein Element ragt über das Raster hinaus.",
   "Bir grubun gizlemesi iki kez verilmiş.": "Die Ausblendung einer Gruppe wurde zweimal angegeben.",
   "Bir grubun koşulu iki kez verilmiş.": "Die Bedingung einer Gruppe wurde zweimal angegeben.",
-  "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Sie können maximal {REPLAY_MAX_OPS} Vorgänge auf einmal senden.",
   "Bir ürün listede iki kez geçiyor.": "Ein Artikel kommt in der Liste zweimal vor.",
   "Birden fazla pay eşleşti. Ürün adedini seçin.": "Mehrere Anteile passen. Wählen Sie die Artikelmenge.",
   "Birim fiyat (TL)": "Stückpreis (TL)",
@@ -397,7 +395,6 @@ const sozluk: Record<string, string> = {
   "Eski ana kasanın kuyruğunda gönderilmemiş işlem var. Önce eşitlenmesini bekleyin.": "In der Warteschlange der alten Hauptkasse gibt es nicht gesendete Vorgänge. Warten Sie zuerst, bis sie synchronisiert sind.",
   "Eski masada yeni bir adisyon açılmış; geri alınamaz.": "Am alten Tisch wurde ein neuer Bon geöffnet; dies kann nicht rückgängig gemacht werden.",
   "Etkin": "Aktiv",
-  "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
   "Eşleme kodu 8 karakter olmalı.": "Der Kopplungscode muss 8 Zeichen lang sein.",
   "Fark (TL)": "Differenz (TL)",
   "Fiyat versiyonu açıkken fiyatlar taslağa yazılır; yayın zamanını fiyat versiyonları sayfasında seçin.": "Wenn eine Preisversion offen ist, werden Preise in den Entwurf geschrieben; wählen Sie den Veröffentlichungszeitpunkt auf der Seite Preisversionen.",
@@ -1040,6 +1037,11 @@ const sozluk: Record<string, string> = {
   "İade edildi": "Erstattet",
   "QR ödeme": "QR-Zahlung",
   "Kullanıcı": "Benutzer",
+  "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "Die Rechnung enthält eine Testzahlung. Löschen Sie diese, bevor Sie die tatsächliche Zahlung erfassen.",
+  "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Sie können maximal {REPLAY_MAX_OPS} Vorgänge auf einmal senden.",
+  "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
+  "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" wird nicht als Treueprämie ausgegeben. Wählen Sie ein Produkt, das als Prämie möglich ist.",
+  "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Punkte gelten nur für die ausgewählten Produkte; auf dieser Rechnung höchstens {tutar}.",
 };
 
 export default sozluk;

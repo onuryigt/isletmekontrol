@@ -47,6 +47,7 @@ const cellKind = (col: Col, row: Row): ColKind => (col.kind === 'rowkind' ? (row
 
 function cell(col: Col, row: Row, lang: Lang): string | number | null {
   const v = row[col.key];
+  if (v === null && row.commissionMissing && (col.key === 'commission' || col.key === 'after')) return t(lang, 'Oran girilmedi');
   if (v === null || v === undefined) return null;
   const kind = cellKind(col, row);
   if (kind === 'money') return typeof v === 'string' ? v : Math.round(num(v)) / 100;
