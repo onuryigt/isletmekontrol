@@ -78,6 +78,38 @@ describe('eğitim puanı ve katılmadı işareti', () => {
     expect(kisi(await ayrinti(id), ali)).toMatchObject({ attendance: 'PRESENT' });
   });
 
+  it('son yer iki kişiye verilmez: katılmadı işareti kalkarken, yanıtta ve kodla girişte', async () => {
+    let id = await oturum({ capacity: 1, waitlist: false });
+    const yanit = (p: Kisi) => k.api(p).post(`/training-sessions/my/${id}/respond`).send({ answer: 'ACCEPT' });
+    await yanit(ali).expect(200);
+    await yokla(k.A, id, { membershipId: ali.membershipId, present: false, absent: true }).expect(200);
+    await yokla(k.A, id, { membershipId: veli.membershipId, present: true }).expect(200);
+    // Yeri verilen kişinin işareti yer açılmadan kalkmaz; kişi "katılacağım" diyerek de geri alamaz.
+    await yokla(k.A, id, { membershipId: ali.membershipId, present: false }).expect(409);
+    await yanit(ali).expect(409);
+    // İşaretli kişi yeniden "katılacağım" derse yeri gerçekten tutulur.
+    await yokla(k.A, id, { membershipId: veli.membershipId, present: false, absent: true }).expect(200);
+    await yanit(ali).expect(200);
+    await yanit(can).expect(409);
+    for (let i = 0; i < 4; i++) {
+      id = await oturum({ capacity: 1, waitlist: false });
+      expect((await Promise.all([ali, veli, can].map(yanit))).map((r) => r.status).sort()).toEqual([200, 409, 409]);
+      id = await oturum({ capacity: 1, waitlist: false });
+      const { checkInCode: code } = await ayrinti(id);
+      expect((await Promise.all([ali, veli, can].map((p) => k.api(p).post('/training-sessions/my/check-in').send({ code })))).map((r) => r.status).sort()).toEqual([200, 409, 409]);
+    }
+  });
+
+  it('kapanışla aynı anda kodla giren ya katılmış ve belgelidir ya da katılmamıştır', async () => {
+    for (let i = 0; i < 8; i++) {
+      const id = await oturum();
+      const { checkInCode: code } = await ayrinti(id);
+      const [, giris] = await Promise.all([k.api(k.A).post(`/training-sessions/${id}/close`), k.api(ali).post('/training-sessions/my/check-in').send({ code })]);
+      const a = kisi(await ayrinti(id), ali);
+      expect([a.attendance, !!a.certificateId]).toEqual(giris.status === 200 ? ['PRESENT', true] : ['ABSENT', false]);
+    }
+  });
+
   it('yoklama geri alınınca puan da kalkar; iptal edilen oturuma puan yazılmaz', async () => {
     const id = await oturum();
     await yokla(k.A, id, { membershipId: ali.membershipId, present: true, score: 60 }).expect(200);

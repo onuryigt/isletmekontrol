@@ -147,17 +147,19 @@ export class TrainingSessionService {
     return s;
   }
 
+  /** Davet yanıtı, yoklama, puan ve kapanış aynı oturumda sırayla işlenir: son yer iki kişiye verilmez. */
+  private lock(tx: Tx, id: string) {
+    return tx.$queryRaw(Prisma.sql`SELECT id FROM training_sessions WHERE id = ${id}::uuid FOR UPDATE`);
+  }
+
+  /** Yöneticinin değiştireceği oturum; kilitlenmiş döner. */
   private async managed(tx: Tx, access: Access, id: string) {
     this.requireManage(access);
+    await this.lock(tx, id);
     const ctx = await this.training.context(tx);
     const s = await this.loadSession(tx, id);
     if (!this.canManageSession(access, s, ctx)) throw new NotFoundException('Oturum bulunamadı.');
     return { s, ctx };
-  }
-
-  /** Yoklama, puan ve kapanış aynı oturumda sırayla işlenir. */
-  private lock(tx: Tx, id: string) {
-    return tx.$queryRaw(Prisma.sql`SELECT id FROM training_sessions WHERE id = ${id}::uuid FOR UPDATE`);
   }
 
   private requirePlanned(s: SessionRow) {
@@ -495,12 +497,12 @@ export class TrainingSessionService {
   async panelCheckIn(access: Access, id: string, dto: PanelCheckInDto) {
     if (dto.present ? dto.absent : dto.score != null) throw new BadRequestException('Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.');
     return this.db.run(access, async (tx) => {
-      await this.lock(tx, id);
       const { s } = await this.managed(tx, access, id);
       this.requirePlanned(s);
       const row = await tx.trainingSessionAttendee.findUnique({ where: { sessionId_membershipId: { sessionId: id, membershipId: dto.membershipId } } });
       if (!row) throw new NotFoundException('Davetli bulunamadı.');
-      if (dto.present && !row.checkedInAt) {
+      // Katılmadı işareti kalkan kişi, katılacağını bildirmişse yerini geri ister.
+      if (dto.present ? !row.checkedInAt : !dto.absent && row.absentAt && row.rsvp === 'ACCEPTED') {
         const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: id } });
         if (!holdsSeat(row) && !hasRoom(s.capacity, rows)) throw new ConflictException('Kontenjan dolu. Önce kontenjanı artırın.');
       }
@@ -524,7 +526,6 @@ export class TrainingSessionService {
   /** Katılanın puanını yazar, düzeltir ya da siler. Belgesi verildiyse belgedeki puan da değişir. */
   async setScore(access: Access, id: string, membershipId: string, score: number | null) {
     return this.db.run(access, async (tx) => {
-      await this.lock(tx, id);
       const { s } = await this.managed(tx, access, id);
       if (s.status === 'CANCELLED') throw new ConflictException('Oturum iptal edildi.');
       const row = await tx.trainingSessionAttendee.findUnique({ where: { sessionId_membershipId: { sessionId: id, membershipId } } });
@@ -551,7 +552,6 @@ export class TrainingSessionService {
 
   async close(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      await this.lock(tx, id);
       const { s, ctx } = await this.managed(tx, access, id);
       this.requirePlanned(s);
       if (ctx.now < s.startsAt) throw new ConflictException('Oturum başlamadan bitirilemez.');
@@ -765,6 +765,7 @@ export class TrainingSessionService {
 
   async respond(access: Access, id: string, dto: RespondDto) {
     return this.db.run(access, async (tx) => {
+      await this.lock(tx, id);
       const { s, me } = await this.myRow(tx, access, id);
       this.requirePlanned(s);
       if (me.checkedInAt) throw new ConflictException('Yoklamada bulunuyorsunuz; yanıt değiştirilemez.');
@@ -776,11 +777,11 @@ export class TrainingSessionService {
         if (was === 'ACCEPTED') await this.promote(tx, access, s);
         return { rsvp: 'DECLINED' };
       }
-      if (me.rsvp === 'ACCEPTED' || me.rsvp === 'WAITLIST') return { rsvp: me.rsvp };
+      if (holdsSeat(me) || me.rsvp === 'WAITLIST') return { rsvp: me.rsvp };
       const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: id, NOT: { id: me.id } } });
       const outcome = acceptOutcome(s.capacity, s.waitlist, rows);
       if (outcome === 'FULL') throw new ConflictException('Kontenjan dolu ve bekleme listesi kapalı.');
-      await tx.trainingSessionAttendee.update({ where: { id: me.id }, data: { rsvp: outcome, respondedAt: now, declineReason: null, waitlistedAt: outcome === 'WAITLIST' ? now : null } });
+      await tx.trainingSessionAttendee.update({ where: { id: me.id }, data: { rsvp: outcome, respondedAt: now, declineReason: null, absentAt: null, waitlistedAt: outcome === 'WAITLIST' ? now : null } });
       return { rsvp: outcome };
     });
   }
@@ -792,11 +793,14 @@ export class TrainingSessionService {
       const now = new Date();
       const mine = await tx.trainingSessionAttendee.findMany({ where: { membershipId: access.membershipId, rsvp: { not: 'DECLINED' } } });
       const sessions = mine.length ? await tx.trainingSession.findMany({ where: { id: { in: mine.map((r) => r.sessionId) }, status: 'PLANNED', checkInCode: want } }) : [];
-      const s = sessions.find((x) => checkInOpen(x, now));
-      if (!s) {
+      const found = sessions.find((x) => checkInOpen(x, now));
+      if (!found) {
         throw new BadRequestException(sessions.length ? 'Bu oturumun yoklaması şu an açık değil (başlamadan bir saat önce açılır).' : 'Kod eşleşmedi. Eğitmenin gösterdiği kodu kontrol edin.');
       }
-      const me = mine.find((r) => r.sessionId === s.id)!;
+      // Oturum bu arada bitirilmiş ya da son yer dolmuş olabilir: kilitten sonra yeniden okunur.
+      await this.lock(tx, found.id);
+      const { s, me } = await this.myRow(tx, access, found.id);
+      this.requirePlanned(s);
       if (me.checkedInAt) return { sessionId: s.id, title: s.title, already: true };
       if (!holdsSeat(me)) {
         const rows = await tx.trainingSessionAttendee.findMany({ where: { sessionId: s.id, NOT: { id: me.id } } });

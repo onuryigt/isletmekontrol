@@ -87,7 +87,7 @@ export function acceptOutcome(capacity: number | null, waitlist: boolean, others
 
 /** Boşalan yerlere bekleme listesinden sırayla (ilk giren ilk çıkar) alınacak kişiler. */
 export function promotions(capacity: number | null, rows: SeatRow[]): string[] {
-  const queue = rows.filter((r) => r.rsvp === 'WAITLIST' && !r.checkedInAt).sort((a, b) => (a.waitlistedAt?.getTime() ?? 0) - (b.waitlistedAt?.getTime() ?? 0));
+  const queue = rows.filter((r) => r.rsvp === 'WAITLIST' && !r.checkedInAt && !r.absentAt).sort((a, b) => (a.waitlistedAt?.getTime() ?? 0) - (b.waitlistedAt?.getTime() ?? 0));
   if (capacity == null) return queue.map((r) => r.membershipId);
   const free = Math.max(0, capacity - seatsTaken(rows));
   return queue.slice(0, free).map((r) => r.membershipId);

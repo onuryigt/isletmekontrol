@@ -14,7 +14,7 @@ Sunucu hazır; ekran yapılacak (panelde oturum ayrıntısı, telefonda Eğitiml
 | `PUT /training-sessions/:id/attendees/:membershipId/score` | `{ "score": 85 }`, silmek için `null`. Oturum bittikten sonra da çalışır; kişinin belgesindeki puan da değişir |
 | `POST /training-sessions/:id/close` | Yoklamada bulunmayan herkesi katılmadı yapar (bekleme listesindekiler hariç), belgeyi yalnız katılana verir. Yanıta `absent` sayısı eklendi |
 
-- Katılmadı işaretlenen kişinin yeri boşalır. Sonradan oturum koduyla gelirse, yer varsa katılmış sayılır.
+- Katılmadı işaretlenen kişinin yeri boşalır; yeri dolduysa işaret geri alınırken `409` döner. Sonradan oturum koduyla gelirse, yer varsa katılmış sayılır.
 - Puan 0-100 aralığındadır; belgeye basılır. Puansız bitirmek serbesttir.
 
 `GET /training-sessions/:id` içinde `attendees[]` ve `GET /training-sessions/my` satırları:
