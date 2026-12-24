@@ -19,7 +19,7 @@ import { seesRecipeCost } from '../stock/cost-access';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { lockUnits } from '../stock/stock-unit-change';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
-import { I18nError, i18nOf, mergeI18n } from './catalog-extras';
+import { I18nError, i18nOf, lockedTexts, mergeI18n } from './catalog-extras';
 import { grossQuantity, recipeCost } from '../stock/stock-calc';
 import { lockRows } from '../stock/stock-locks';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
@@ -246,13 +246,14 @@ export class PosOptionsService {
       // Kaynak kaldırıldı: kategoriden gelen açık seçenekler elle seçeneğe döner (adı artık düzenlenir).
       if (g.sourceCategoryId && !source) await tx.posOption.updateMany({ where: { groupId: id, archivedAt: null, sourceItemId: { not: null } }, data: { sourceItemId: null } });
       const name = await actorName(tx, access);
+      const texts = dto.nameI18n !== undefined || dto.promptI18n !== undefined ? await lockedTexts(tx, 'pos_option_groups', id) : undefined;
       await tx.posOptionGroup.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, g.nameI18n)) } : {}),
-          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, g.promptI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, texts?.name)) } : {}),
+          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, texts?.prompt)) } : {}),
           ...rules,
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (g.archivedAt ?? new Date()) : null } : {}),
           ...(dto.sourceCategoryId !== undefined ? { sourceCategoryId: dto.sourceCategoryId } : {}),
@@ -612,13 +613,14 @@ export class PosOptionsService {
       this.assertBusiness(access, s.businessId);
       const f = { minSelect: dto.minSelect ?? s.minSelect, maxSelect: dto.maxSelect ?? s.maxSelect, sourceCategoryId: dto.sourceCategoryId !== undefined ? dto.sourceCategoryId : s.sourceCategoryId, items: dto.items };
       await this.checkSlot(tx, s.businessId, f);
+      const texts = dto.nameI18n !== undefined || dto.promptI18n !== undefined ? await lockedTexts(tx, 'pos_set_menu_slots', id) : undefined;
       await tx.posSetMenuSlot.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.prompt !== undefined ? { prompt: dto.prompt || null } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, s.nameI18n)) } : {}),
-          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, s.promptI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: json(names(dto.nameI18n, 60, texts?.name)) } : {}),
+          ...(dto.promptI18n !== undefined ? { promptI18n: json(names(dto.promptI18n, 120, texts?.prompt)) } : {}),
           minSelect: f.minSelect,
           maxSelect: f.maxSelect,
           ...(dto.allowRepeat !== undefined ? { allowRepeat: dto.allowRepeat } : {}),

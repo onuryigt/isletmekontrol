@@ -5,11 +5,13 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { Client } from 'pg';
+import { Client } from 'pg';
 import request from 'supertest';
 import { defaults } from '../src/pos/delivery/settings';
 import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
+import { testEnv } from './helpers';
 import { kitchenApp } from './pos6-kit';
+import { raceKit } from './yaris-kit';
 
 jest.setTimeout(180000);
 
@@ -120,6 +122,33 @@ describe('Ürün adı ve kasa dili: de, fr, ar', () => {
     // Alanın kendisi null ise bütün diller silinir.
     const cleared = (await a.api.post(forms + '/' + form.id).send({ name: 'Form', i18n: null, questions: [{ id: q.id, kind: 'CHOICE', label: 'Nasıl?', i18n: null, options: q.options.map((o: any) => ({ id: o.id, label: o.label, i18n: null })) }] })).body;
     expect([cleared.i18n, cleared.questions[0].i18n, cleared.questions[0].options[0].i18n ?? {}]).toEqual([{ name: {}, welcome: {} }, {}, {}]);
+  });
+
+  it('eski ekran kaydederken yazılan Almanca metin eski haliyle ezilmez', async () => {
+    const add = async (path: string, dto: object) => (await a.api.post(path).send({ businessId: a.businessId, ...dto }).expect(201)).body.id as string;
+    const old = { nameI18n: { de: 'Alt' } };
+    const cat = await add('/pos/menu/categories', { name: 'Yarış', ...old });
+    const rows: [string, string, string, string][] = [
+      ['pos_menu_categories', 'name_i18n', '/pos/menu/categories/' + cat, 'nameI18n'],
+      ['pos_menu_items', 'name_i18n', '/pos/menu/items/' + await add('/pos/menu/items', { name: 'Yarış', price: 1, taxRateBp: 1000, menuCategoryId: cat, ...old }), 'nameI18n'],
+      ['pos_menu_items', 'description_i18n', '/pos/menu/items/' + await add('/pos/menu/items', { name: 'Yarış 2', price: 1, taxRateBp: 1000, menuCategoryId: cat, descriptionI18n: { de: 'Alt' } }), 'descriptionI18n'],
+      ['pos_option_groups', 'prompt_i18n', '/pos/option-groups/' + await add('/pos/option-groups', { name: 'Yarış', prompt: 'Kaç?', promptI18n: { de: 'Alt' }, options: [{ name: 'Az' }] }), 'promptI18n'],
+      ['pos_set_menu_slots', 'name_i18n', '/pos/set-slots/' + await add('/pos/set-slots', { name: 'Yarış', ...old, items: [{ menuItemId: tea, isDefault: true }] }), 'nameI18n'],
+    ];
+    const holder = new Client({ connectionString: testEnv().ownerUrl });
+    await holder.connect();
+    try {
+      const { race } = raceKit(() => db, () => holder);
+      const seen: unknown[] = [];
+      for (const [table, column, path, field] of rows) {
+        const id = path.split('/').pop();
+        const [r] = await race({ sql: `UPDATE ${table} SET ${column} = '{"de":"Neu"}' WHERE id = $1`, params: [id] }, () => a.api.patch(path).send({ [field]: { en: 'New' } }));
+        seen.push([r.status, (await db.query(`SELECT ${column} AS v FROM ${table} WHERE id = $1`, [id])).rows[0].v]);
+      }
+      expect(seen).toEqual(rows.map(() => [200, { en: 'New', de: 'Neu' }]));
+    } finally { await holder.end(); }
+    await patch('/pos/menu/categories/' + cat, { nameI18n: null });
+    expect((await menu()).categories.find((c: any) => c.id === cat).nameI18n).toEqual({});
   });
 
   it('dosya: kullanılan diller sütun olur, başka işletmeye aktarınca adlar korunur', async () => {

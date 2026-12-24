@@ -5,6 +5,7 @@
  * satırlarının okunması.
  */
 import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomInt } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -59,6 +60,17 @@ export function mergeI18n(saved: unknown, input: unknown, max = 120): I18nNames 
   const out: I18nNames = { ...next };
   for (const l of LATER_LANGS) if (old[l] && (input as Record<string, unknown>)[l] === undefined) out[l] = old[l];
   return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Birleştirilecek kayıtlı çeviriler; satır işlem bitene kadar kilitlidir. Böylece
+ * eski ekranın kaydı, o sırada yazılan Almanca adı eski haliyle ezmez. Satırı
+ * yazan güncellemenin hemen önünde çağrılır: kilit sırası değişmez.
+ */
+export async function lockedTexts(tx: Tx, table: 'pos_menu_items' | 'pos_menu_categories' | 'pos_option_groups' | 'pos_set_menu_slots', id: string) {
+  const [r] = await tx.$queryRaw<{ row: Record<string, unknown> }[]>`
+    SELECT to_jsonb(t) AS row FROM ${Prisma.raw(table)} t WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+  return { name: r?.row.name_i18n, prompt: r?.row.prompt_i18n, description: r?.row.description_i18n };
 }
 
 /** Veritabanındaki JSON'u (boş olabilir) sözlüğe çevirir. */

@@ -32,7 +32,7 @@ import { vatOf } from './money';
 import { BranchPriceDto, CreateCategoryDto, CreateItemDto, ImportItemsDto, ReorderDto, UpdateCategoryDto, UpdateItemDto } from './pos.dto';
 import type { TerminalCtx } from './pos-auth.service';
 import { activePaymentMethods, methodFlags } from './payment-methods.service';
-import { assertBarcodesFree, cleanBarcodes, I18N_LANGS, I18nError, i18nOf, imageUrlOf, mergeI18n } from './catalog-extras';
+import { assertBarcodesFree, cleanBarcodes, I18N_LANGS, I18nError, i18nOf, imageUrlOf, lockedTexts, mergeI18n } from './catalog-extras';
 import { loadSuggestions, SUGGESTION_LIMIT, writeSuggestions } from './qr/suggestions';
 import { AllergenError, normalizeAllergens } from './allergens';
 import { categoryPath, depthOf, moveError } from './menu-tree';
@@ -470,13 +470,14 @@ export class PosCatalogService {
         const p = await tx.posMenuCategory.findUnique({ where: { id: c.parentId }, select: { archivedAt: true } });
         if (p?.archivedAt) throw badCategory(tmsg('Üst kategorisi arşivde; önce üst kategoriyi geri alın.'));
       }
+      const texts = dto.nameI18n !== undefined ? await lockedTexts(tx, 'pos_menu_categories', id) : undefined;
       const row = await tx.posMenuCategory.update({
         where: { id },
         data: {
           printLabel: dto.printLabel,
           ...(dto.parentId !== undefined ? { parentId: dto.parentId } : {}),
           ...(dto.showOnPos !== undefined ? { showOnPos: dto.showOnPos } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, c.nameI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, texts?.name)) } : {}),
           ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.color !== undefined ? { color: dto.color } : {}),
@@ -622,7 +623,6 @@ export class PosCatalogService {
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'LODGING') throw new BadRequestException('Menü ürünü konaklama olamaz.');
       if ((dto.kind ?? item.kind) === 'SET' && (dto.saleUnit ?? item.saleUnit) === 'KG') throw new BadRequestException('Menü ürünü kilogramla satılamaz.');
       const allergens = dto.allergens !== undefined ? allergensInput(dto.allergens) : undefined;
-      const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n, item.descriptionI18n) : undefined;
       if (dto.barcodes !== undefined) await this.writeBarcodes(tx, access.accountId, item.businessId, id, extraCodes!);
       if (dto.productKey && dto.productKey !== item.productKey) {
         const clash = await tx.posMenuItem.findUnique({ where: { businessId_productKey: { businessId: item.businessId, productKey: dto.productKey } }, select: { id: true, name: true } });
@@ -636,6 +636,8 @@ export class PosCatalogService {
         await draftPrice(tx, access, { businessId: item.businessId, itemId: id, branchId: null, price: dto.price!, current: item.price });
         dto = { ...dto, price: undefined };
       }
+      const texts = dto.nameI18n !== undefined || dto.descriptionI18n !== undefined ? await lockedTexts(tx, 'pos_menu_items', id) : undefined;
+      const descriptions = dto.descriptionI18n !== undefined ? descriptionI18nInput(dto.descriptionI18n, texts?.description) : undefined;
       const row = await tx.posMenuItem.update({
         where: { id },
         data: {
@@ -656,7 +658,7 @@ export class PosCatalogService {
           ...(dto.splitOptionsPerUnit !== undefined ? { splitOptionsPerUnit: dto.splitOptionsPerUnit } : {}),
           ...(dto.printAsSingleLine !== undefined ? { printAsSingleLine: dto.printAsSingleLine } : {}),
           ...(dto.openPrice !== undefined ? { openPrice: dto.openPrice } : {}),
-          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, item.nameI18n)) } : {}),
+          ...(dto.nameI18n !== undefined ? { nameI18n: jsonOrNull(i18nInput(dto.nameI18n, texts?.name)) } : {}),
           ...(dto.archived !== undefined ? { archivedAt: dto.archived ? (item.archivedAt ?? new Date()) : null } : {}),
           ...(dto.courseNo !== undefined ? { courseNo: dto.courseNo } : {}),
           ...(dto.favorite !== undefined ? { favorite: dto.favorite } : {}),
@@ -700,7 +702,7 @@ export class PosCatalogService {
         await audit(tx, access, { action: 'pos.item_relinked', entityType: 'PosMenuItem', entityId: id, meta: { before: item.productKey, after: dto.productKey } });
       }
       const changes = changesOf(
-        { ...item, descriptionI18n: i18nOf(item.descriptionI18n), suggestedItemIds: suggested?.before },
+        { ...item, descriptionI18n: i18nOf(texts?.description), suggestedItemIds: suggested?.before },
         { ...dto, suggestedItemIds: suggested?.after, ...(descriptions !== undefined ? { descriptionI18n: descriptions ?? {} } : {}), ...(allergens !== undefined ? { allergens } : {}), ...(dto.description !== undefined ? { description: dto.description || null } : {}) } as Record<string, unknown>,
         ITEM_AUDIT_KEYS,
       );
