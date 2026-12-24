@@ -23,10 +23,11 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { CsvColumn } from '../reports/csv';
-import { convertQuantity, Dec, dec, ZERO } from './stock';
+import { convertQuantity, Dec, dec, num, ZERO } from './stock';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, neededDay, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
+import { closeNextShipment, nextRequestNo, nextShipmentIds, nextShipmentOf, openNextShipment } from './stock-request-carry';
 import { combineLines } from './stock-request-lines';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
 import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
@@ -56,10 +57,6 @@ type RequestRow = Prisma.StockProductRequestGetPayload<object>;
 type LineRow = Prisma.StockProductRequestLineGetPayload<object>;
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
-
-export function requestNo(day: string, seq: number): string {
-  return `TLP-${day.replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
-}
 
 @Injectable()
 export class StockRequestsService {
@@ -177,12 +174,6 @@ export class StockRequestsService {
     });
   }
 
-  private async nextNo(tx: Tx, day: string) {
-    const prefix = requestNo(day, 0).slice(0, -3);
-    const last = await tx.stockProductRequest.findFirst({ where: { documentNo: { startsWith: prefix } }, orderBy: { documentNo: 'desc' }, select: { documentNo: true } });
-    return requestNo(day, last ? Number(last.documentNo.slice(prefix.length)) + 1 : 1);
-  }
-
   create(access: Access, dto: CreateRequestDto) {
     requireAny(access, REQUESTERS);
     return this.db.run(access, async (tx) => {
@@ -195,7 +186,7 @@ export class StockRequestsService {
       const name = await actorName(tx, access);
       const today = iso(documentDay(undefined, branch.tz));
       await lockDocumentNumbers(tx, 'request', access.accountId);
-      const documentNo = await this.nextNo(tx, today);
+      const documentNo = await nextRequestNo(tx, today);
       const r = await tx.stockProductRequest.create({
         data: {
           accountId: access.accountId,
@@ -219,7 +210,8 @@ export class StockRequestsService {
   }
 
   private async load(tx: Tx, id: string, lock = false) {
-    if (lock) await lockRows(tx, 'stock_product_requests', [id]);
+    // Taslağı da değiştiren işlemler (geri alma, ret, geri çekme) ikisini birlikte kilitler.
+    if (lock) await lockRows(tx, 'stock_product_requests', [id, ...(await nextShipmentIds(tx, { carriedFromRequestId: id }))]);
     const r = await tx.stockProductRequest.findUnique({ where: { id } });
     if (!r) throw new NotFoundException('Ürün talebi bulunamadı.');
     return r;
@@ -252,6 +244,7 @@ export class StockRequestsService {
       if (r.status !== 'PENDING' && r.status !== 'APPROVED') throw new ConflictException(r.status === 'SHIPPED' ? 'Sevk edilmiş talep geri çekilemez; önce transferi iptal edin.' : 'Bu talep zaten kapanmış.');
       const name = await actorName(tx, access);
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'CANCELLED', decidedAt: new Date(), decidedByName: name, decisionNote: dto.note?.trim() || null } });
+      await closeNextShipment(tx, access, { carriedFromRequestId: id }, { strict: false, actor: name, documentNo: r.documentNo });
       await audit(tx, access, { action: 'stock.request_cancelled', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status } });
       return this.detailIn(tx, access, id);
     });
@@ -275,6 +268,11 @@ export class StockRequestsService {
       for (const a of approved) await tx.stockProductRequestLine.update({ where: { id: a.id }, data: { approvedQuantity: a.qty } });
       const name = await actorName(tx, access);
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'APPROVED', decidedAt: new Date(), decidedByName: name, decisionNote: dto.note?.trim() || null } });
+      const rest = approved.map((a, i) => ({ productId: lines[i].productId, unitId: lines[i].unitId, quantity: lines[i].quantity.sub(a.qty), note: lines[i].note })).filter((l) => l.quantity.gt(0));
+      if (dto.deferShortage && rest.length) {
+        const branch = await tx.branch.findUniqueOrThrow({ where: { id: r.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+        await openNextShipment(tx, access, { carriedFromRequestId: id }, { route: r, documentNo: r.documentNo, tz: branch.timezone ?? branch.business.timezone, actor: name, requestedById: r.requestedById, requestedByName: r.requestedByName, lines: rest });
+      }
       const reduced = approved.filter((a, i) => !a.qty.eq(lines[i].quantity)).length;
       await audit(tx, access, { action: 'stock.request_approved', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, lineCount: lines.length, changedLines: reduced } });
       await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_APPROVED', (lang) => requestApprovedNotice(lang, { documentNo: r.documentNo, actor: name, reduced }));
@@ -291,6 +289,7 @@ export class StockRequestsService {
       const name = await actorName(tx, access);
       const reason = dto.reason.trim();
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'REJECTED', decidedAt: new Date(), decidedByName: name, decisionNote: reason } });
+      await closeNextShipment(tx, access, { carriedFromRequestId: id }, { strict: false, actor: name, documentNo: r.documentNo });
       await audit(tx, access, { action: 'stock.request_rejected', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status, reason } });
       await this.notifyRequester(tx, access, r, 'STOCK_REQUEST_REJECTED', (lang) => requestRejectedNotice(lang, { documentNo: r.documentNo, actor: name, reason }));
       return this.detailIn(tx, access, id);
@@ -304,6 +303,8 @@ export class StockRequestsService {
       const r = await this.load(tx, id, true);
       await coveredBranch(tx, access, r.supplyBranchId, SUPPLIERS);
       if (r.status !== 'APPROVED' && r.status !== 'REJECTED') throw new ConflictException(r.status === 'SHIPPED' ? 'Sevk edilmiş talebin kararı geri alınamaz; önce transferi iptal edin.' : 'Yalnız onaylanmış ya da reddedilmiş talebin kararı geri alınır.');
+      // Bırakılan miktar yola çıktıysa karar geri alınamaz: yeniden onayda aynı mal ikinci kez onaylanırdı.
+      await closeNextShipment(tx, access, { carriedFromRequestId: id }, { strict: true, actor: await actorName(tx, access), documentNo: r.documentNo });
       await tx.stockProductRequestLine.updateMany({ where: { requestId: id }, data: { approvedQuantity: null } });
       await tx.stockProductRequest.update({ where: { id }, data: { status: 'PENDING', decidedAt: null, decidedByName: null, decisionNote: null } });
       await audit(tx, access, { action: 'stock.request_reverted', entityType: 'STOCK_PRODUCT_REQUEST', entityId: id, meta: { documentNo: r.documentNo, from: r.status, decidedBy: r.decidedByName } });
@@ -561,6 +562,15 @@ export class StockRequestsService {
     });
   }
 
+  /** Aynı tedarik deposundan onaylanıp sevk bekleyen öteki taleplerin kalanı (ürün başına, stok birimiyle). */
+  private async reserved(tx: Tx, r: RequestRow, productIds: string[], unitOf: Map<string, string>, units: Awaited<ReturnType<typeof unitMap>>) {
+    const others = await tx.stockProductRequest.findMany({ where: { supplyWarehouseId: r.supplyWarehouseId, status: { in: ['APPROVED', 'PARTIAL'] }, id: { not: r.id } }, select: { id: true } });
+    const lines = others.length ? await tx.stockProductRequestLine.findMany({ where: { requestId: { in: others.map((o) => o.id) }, productId: { in: productIds } } }) : [];
+    const out = new Map<string, Dec>();
+    for (const l of lines) out.set(l.productId, (out.get(l.productId) ?? ZERO).plus(convertQuantity(lineRemaining(l), units.get(l.unitId)!, units.get(unitOf.get(l.productId)!)!)));
+    return out;
+  }
+
   private async detailIn(tx: Tx, access: Access, id: string) {
     const r = await this.load(tx, id);
     const seen = new Set((await visibleBranches(tx, access, READERS, { includeArchived: true })).map((b) => b.id));
@@ -572,10 +582,44 @@ export class StockRequestsService {
     const levels = lines.length ? await tx.stockLevel.findMany({ where: { warehouseId: r.supplyWarehouseId, productId: { in: lines.map((l) => l.productId) } }, select: { productId: true, quantity: true } }) : [];
     const levelOf = new Map(levels.map((l) => [l.productId, Number(l.quantity)]));
     const units = await unitMap(tx);
+    const view = this.view(access, r, ctx);
+    const ready = r.status === 'APPROVED' || r.status === 'PARTIAL';
+    // Onay bekleyende istenen, onaylıda sevk bekleyen miktar (stok birimiyle, ürün başına).
+    const needOf = new Map<string, Dec>();
+    if (ready || r.status === 'PENDING')
+      for (const l of lines) {
+        const to = units.get(productOf.get(l.productId)?.unitId ?? '');
+        if (to) needOf.set(l.productId, (needOf.get(l.productId) ?? ZERO).plus(convertQuantity(ready ? lineRemaining(l) : l.quantity, units.get(l.unitId)!, to)));
+      }
+    const isSupplier = view.role !== 'REQUESTER';
+    const reservedOf = isSupplier && needOf.size ? await this.reserved(tx, r, [...needOf.keys()], new Map(products.map((p) => [p.id, p.unitId])), units) : new Map<string, Dec>();
+    const carriedRequest = r.carriedFromRequestId ? await tx.stockProductRequest.findUnique({ where: { id: r.carriedFromRequestId }, select: { id: true, documentNo: true } }) : null;
+    const carriedTransfer = r.carriedFromTransferId ? await tx.stockTransfer.findUnique({ where: { id: r.carriedFromTransferId }, select: { id: true, documentNo: true } }) : null;
     const merged = await tx.stockProductRequest.findMany({ where: { mergedIntoId: id }, select: { id: true, documentNo: true }, orderBy: { documentNo: 'asc' } });
+    const stockLeft = (l: LineRow) => {
+      const p = productOf.get(l.productId);
+      const from = units.get(l.unitId);
+      const to = p ? units.get(p.unitId) : undefined;
+      const need = needOf.get(l.productId);
+      const left = need ? dec(levelOf.get(l.productId) ?? 0).sub(need) : null;
+      const reserved = need && isSupplier ? (reservedOf.get(l.productId) ?? ZERO) : null;
+      return {
+        /** Satır biriminin stok birimi karşılığı: onaylanan miktar değişirken ekran kalanı bununla hesaplar. */
+        stockRatio: from && to ? Number(dec(from.ratio).div(dec(to.ratio))) : 1,
+        /** Aynı depodan onaylanmış, sevk edilmemiş öteki talepler (stok birimi). Yalnız tedarik eden görür. */
+        reserved: num(reserved),
+        /** Bu talep gidince depoda kalacak miktar (stok birimi, ürünün bütün satırlarıyla); talep kapandıysa boş. */
+        stockAfter: num(left),
+        stockAfterReserved: num(left && reserved ? left.sub(reserved) : null),
+      };
+    };
     return {
-      ...this.view(access, r, ctx),
+      ...view,
       merged,
+      /** Onayda düşürülüp sonraki sevkiyata bırakılan miktarın taslağı. */
+      nextShipment: await nextShipmentOf(tx, { carriedFromRequestId: id }),
+      /** Bu taslak hangi belgeden kaldı. */
+      carriedFrom: carriedRequest ? { type: 'REQUEST' as const, ...carriedRequest } : carriedTransfer ? { type: 'TRANSFER' as const, ...carriedTransfer } : null,
       lines: lines.map((l) => {
         const p = productOf.get(l.productId);
         return {
@@ -591,6 +635,7 @@ export class StockRequestsService {
           shippedQuantity: Number(l.shippedQuantity),
           remaining: r.status === 'APPROVED' || r.status === 'PARTIAL' ? Number(lineRemaining(l)) : 0,
           available: levelOf.get(l.productId) ?? 0,
+          ...stockLeft(l),
           note: l.note,
         };
       }),

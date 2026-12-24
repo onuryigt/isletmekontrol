@@ -787,6 +787,8 @@ const sozluk: Record<string, string> = {
   "Maliyet kaydı bulunamadı.": "Запись о себестоимости не найдена.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Эта себестоимость взята из документа; отмените документ.",
   "İstenen gün bugünden en çok bir yıl uzak olabilir.": "Желаемый день может отстоять от сегодняшнего не более чем на год.",
+  "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "Количество, оставленное на следующую отгрузку ({belge}), уже отгружено или объединено с другой заявкой; операция невозможна.",
+  "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "Склад-источник или склад-получатель в архиве; недостачу нельзя перенести на следующую отгрузку.",
 };
 
 export default sozluk;

@@ -16,7 +16,8 @@ const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '
 
 export const DIFFERENCE_REASONS = ['SHORT', 'OVER', 'DAMAGED', 'WRONG_ITEM', 'OTHER'] as const;
 export type DifferenceReason = (typeof DIFFERENCE_REASONS)[number];
-export const SHORTAGE_ACTIONS = ['RETURN_TO_SOURCE', 'WRITE_OFF'] as const;
+/** `NEXT_SHIPMENT`: eksik kaynağa geri alınır ve sevke hazır yeni talep olarak bekler. */
+export const SHORTAGE_ACTIONS = ['RETURN_TO_SOURCE', 'WRITE_OFF', 'NEXT_SHIPMENT'] as const;
 export type ShortageAction = (typeof SHORTAGE_ACTIONS)[number];
 
 // --- Teslim alma ---
@@ -79,6 +80,8 @@ export class ApproveRequestDto {
   /** Verilmeyen satır istendiği kadar onaylanır. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ApproveLineDto) lines?: ApproveLineDto[];
   @IsOptional() @IsString() @Length(0, 300) note?: string;
+  /** Düşürülen miktar sonraki sevkiyata bırakılır: sevke hazır tek taslak açılır. */
+  @IsOptional() @IsBoolean() deferShortage?: boolean;
 }
 
 export class RequestIdsDto {
