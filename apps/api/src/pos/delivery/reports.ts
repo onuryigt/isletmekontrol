@@ -16,6 +16,7 @@ import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { storedCart } from '../qr/cart';
+import { seenView } from '../qr/feedback-seen';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { channelPrices } from './channels';
@@ -330,7 +331,8 @@ export function reportItems(raw: unknown): string[] {
  * QR menü raporu. `items` verilirse tıklama, ürün, kategori ve saat sayıları yalnız
  * o ürünleri sayar; menü açılışı, doluluk ve görüşler ürüne bağlı olmadığından değişmez.
  */
-export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = []) {
+export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = [], seen?: boolean) {
+  const asOf = new Date();
   const { branchId } = s;
   if (items.length && await tx.posMenuItem.count({ where: { businessId: s.businessId, id: { in: items } } }) !== items.length) throw new NotFoundException('Ürün bulunamadı.');
   const today = localClock(new Date(), s.timezone).day;
@@ -341,18 +343,20 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const visits = (await tx.posQrVisit.findMany({ where: { branchId, createdAt } })).filter(v => !only.size || !v.itemId || only.has(v.itemId));
   const allFeedback = await tx.posQrFeedback.findMany({
     where: { accountId: s.accountId, branchId, createdAt }, orderBy: { createdAt: 'desc' },
-    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true },
+    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true, seenAt: true, seenByName: true },
   });
+  // Görüldü süzgeci yalnız listeyi daraltır; toplamlar aralığın bütün görüşlerinindir.
+  const listed = allFeedback.filter(f => seen === undefined || !!f.seenAt === seen).slice(0, 300);
   const complaints = new Map((await tx.posComplaint.findMany({
-    where: { accountId: s.accountId, feedbackId: { in: allFeedback.slice(0, 300).map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
+    where: { accountId: s.accountId, feedbackId: { in: listed.map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
   })).map(c => [c.feedbackId!, c]));
   const [{ n: complained }] = await tx.$queryRaw<{ n: number }[]>`
     SELECT count(*)::int AS n FROM pos_qr_feedback f JOIN pos_complaints c ON c.feedback_id = f.id AND c.account_id = f.account_id
     WHERE f.account_id = ${s.accountId}::uuid AND f.branch_id = ${branchId}::uuid AND f.created_at >= ${range.fromAt} AND f.created_at < ${range.until}`;
   const tableIds = [...new Set(allFeedback.flatMap(f => f.tableId ? [f.tableId] : []))];
   const tableNames = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
-  const feedback = allFeedback.slice(0, 300).map(({ tableId, ...f }) => ({
-    ...f, table: tableId ? tableNames.get(tableId) ?? null : null,
+  const feedback = listed.map(({ tableId, seenAt, seenByName, ...f }) => ({
+    ...f, ...seenView({ seenAt, seenByName }), table: tableId ? tableNames.get(tableId) ?? null : null,
     complaint: complaints.has(f.id) ? { id: complaints.get(f.id)!.id, number: complaints.get(f.id)!.number } : null,
   }));
   const rated = allFeedback.filter(f => f.stars != null);
@@ -396,9 +400,9 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const byCategory = new Map<string, number>();
   for (const p of productRows) byCategory.set(p.category ?? '', (byCategory.get(p.category ?? '') ?? 0) + p.clicks);
   return {
-    range: { from: range.from, to: range.to }, items,
+    range: { from: range.from, to: range.to }, items, asOf,
     totals: {
-      opens, clicks, sessions: new Set(visits.filter(v => !only.size || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length,
+      opens, clicks, sessions: new Set(visits.filter(v => !only.size || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length, unseen: allFeedback.filter(f => !f.seenAt).length,
       avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,
       recommendBp: recommended.length ? share(recommended.filter(f => f.recommend).length, recommended.length) : null,
       moods: { GOOD: allFeedback.filter(f => f.mood === 'GOOD').length, OK: allFeedback.filter(f => f.mood === 'OK').length, BAD: allFeedback.filter(f => f.mood === 'BAD').length },

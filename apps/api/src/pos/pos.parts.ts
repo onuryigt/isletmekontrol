@@ -181,8 +181,8 @@ import { PosItemProposalsService } from './item-proposals.service';
 (POS_PROVIDERS as unknown[]).push(PosItemProposalsService);
 
 // qr2: QR geri bildirim formları (panel).
-import { QrFeedbackFormsController } from './qr/feedback-forms.controller';
-(POS_CONTROLLERS as unknown[]).push(QrFeedbackFormsController);
+import { QrFeedbackController, QrFeedbackFormsController } from './qr/feedback-forms.controller';
+(POS_CONTROLLERS as unknown[]).push(QrFeedbackFormsController, QrFeedbackController);
 
 // qr2: şikâyet devri (genel merkez görünümü) ve süre aşımı zamanlayıcısı.
 import { PosEscalatedComplaintsController } from './complaints/complaints.controller';

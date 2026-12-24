@@ -773,6 +773,8 @@ export const AUDIT_ACTIONS = {
   'pos.qr_form_activated': 'QR geri bildirim formu misafirlere açıldı',
   'pos.qr_form_deactivated': 'QR geri bildirim formu kapatıldı',
   'pos.qr_form_archived': 'QR geri bildirim formu arşivlendi',
+  'pos.qr_feedback_seen': 'QR görüşü görüldü yapıldı',
+  'pos.qr_feedback_unseen': 'QR görüşünün görüldü işareti kaldırıldı',
   // Kardo üstünlük turu 2 (banka)
   'bank.account_saved': 'Banka hesabı eklendi ya da değişti',
   'bank.account_archived': 'Banka hesabı arşivlendi ya da geri alındı',

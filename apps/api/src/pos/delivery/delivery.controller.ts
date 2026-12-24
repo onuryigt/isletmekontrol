@@ -16,6 +16,7 @@ import { requestLanguage } from '../../i18n/language';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
+import { seenFilter } from '../qr/feedback-seen';
 import { menuLinks, menuPdf, menuSvg, menuSvgZip } from '../qr/menu';
 import { audit } from '../../audit/audit';
 import { changeRows, rowsOf } from '../../audit/changes';
@@ -75,8 +76,8 @@ export class DeliveryAdminController {
   @HttpCode(200)
   fixPayment(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: PaymentFixDto) { return this.run(a, branch, (tx, s) => fixPayment(tx, s, a, id, dto)); }
   @Get('report')
-  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string) {
-    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined, reportItems(items)));
+  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string, @Query('seen') seen?: string) {
+    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined, reportItems(items), seenFilter(seen)));
   }
   /** Raporun tablosu Excel ya da CSV olarak; sayılar `report` yanıtıyla aynıdır. */
   @Get('report/export')

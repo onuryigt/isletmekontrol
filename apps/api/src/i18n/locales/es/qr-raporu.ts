@@ -12,6 +12,9 @@ const dict: Record<string, string> = {
   "Raporda en çok {max} ürün seçin.": "Seleccione como máximo {max} productos para el informe.",
   "Biçim xlsx ya da csv olmalı.": "El formato debe ser xlsx o csv.",
   "Tablo products, categories ya da hours olmalı.": "La tabla debe ser products, categories u hours.",
+  "Görüldü süzgeci true ya da false olmalı.": "El filtro de vistos debe ser true o false.",
+  "QR görüşü görüldü yapıldı": "Opinión QR marcada como vista",
+  "QR görüşünün görüldü işareti kaldırıldı": "Marca de vista retirada de la opinión QR",
 };
 
 export default dict;
