@@ -29,6 +29,7 @@ import type { DayRange, SalesScope, ScopeBranch } from './sales-reports.service'
 import type { SalesThresholds } from './sales-report-settings';
 import { trMatch } from '../db/tr-search';
 import { TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
+import { saleDays } from './day-sql';
 import { ITEM_UNITS } from './item-units';
 
 type Sql = Prisma.Sql;
@@ -133,7 +134,7 @@ const STAFF_NAME = sql`COALESCE(i.staff_name, s.staff_name, 'Personel bilgisi yo
 const STAFF_REF = sql`COALESCE(i.staff_ref, s.staff_ref)`;
 
 const ids = (scope: SalesScope) => sql`s.branch_id = ANY(${scope.branchIds}::uuid[])`;
-const days = (r: DayRange) => sql`s.business_date >= ${r.fromDay}::date AND s.business_date <= ${r.toDay}::date`;
+const days = saleDays;
 
 export function requireBranchModel(model: BusinessModel) {
   if (model === 'SINGLE') throw new ForbiddenException('Bu rapor yalnız şubeli işletmelerde kullanılır.');
@@ -358,21 +359,27 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
   const measure = ctx.q.measure === 'revenue' ? 'revenue' : 'quantity';
   // Adet görünümü para toplamaz: para birimi denetlenmez.
   const range = await ctx.range(366, measure === 'revenue');
-  const parts: Sql[] = [ids(ctx.scope), days(range), DONE];
-  if (ctx.q.category) parts.push(sql`COALESCE(i.category, 'Kategorisiz') = ${ctx.q.category}`);
-  if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`i.name`, ctx.q.q)} OR ${trMatch(sql`i.product_code`, ctx.q.q)})`);
-  const raw = await ctx.tx.$queryRaw<Row[]>(sql`
-    SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br,
-      COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue
-    ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2, 3`);
   // u-rapor-satis (56): aynı uzunluktaki önceki dönemde şube başına adet ve ciro (aynı süzgeçlerle).
   const span = Math.round((Date.parse(range.toDay) - Date.parse(range.fromDay)) / DAY_MS) + 1;
   const prev: DayRange = { fromDay: shiftDay(range.fromDay, -span), toDay: shiftDay(range.fromDay, -1) };
-  const prevParts: Sql[] = [ids(ctx.scope), days(prev), DONE, ...parts.slice(3)];
   const compared = measure === 'quantity' || (await ctx.comparable(prev));
-  const prevRaw = !compared ? [] : await ctx.tx.$queryRaw<Row[]>(sql`
-    SELECT s.branch_id::text AS br, COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue
-    ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(prevParts, ' AND ')} GROUP BY 1`);
+  // İki dönem bitişiktir ve tek okumada toplanır; ayrı sorgu bütün kalemleri iki kez okurdu.
+  const now = days(range);
+  const parts: Sql[] = [ids(ctx.scope), days({ fromDay: compared ? prev.fromDay : range.fromDay, toDay: range.toDay }), DONE];
+  if (ctx.q.category) parts.push(sql`COALESCE(i.category, 'Kategorisiz') = ${ctx.q.category}`);
+  if (ctx.q.q?.trim()) parts.push(sql`(${trMatch(sql`i.name`, ctx.q.q)} OR ${trMatch(sql`i.product_code`, ctx.q.q)})`);
+  const both = await ctx.tx.$queryRaw<Row[]>(sql`
+    SELECT i.name AS name, COALESCE(i.category, 'Kategorisiz') AS category, s.branch_id::text AS br, COUNT(*) FILTER (WHERE ${now})::int AS n,
+      COALESCE(SUM(${SIGNED_QTY}) FILTER (WHERE ${now}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}) FILTER (WHERE ${now}), 0)::float8 AS revenue,
+      COALESCE(SUM(${SIGNED_QTY}) FILTER (WHERE NOT (${now})), 0)::float8 AS "prevQuantity", COALESCE(SUM(${SIGNED_ITEM}) FILTER (WHERE NOT (${now})), 0)::float8 AS "prevRevenue"
+    FROM sales s JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(parts, ' AND ')} GROUP BY 1, 2, 3`);
+  const raw = both.filter((r) => num(r.n) > 0);
+  const before = new Map<string, { quantity: number; revenue: number }>();
+  for (const r of both) {
+    const own = before.get(String(r.br)) ?? { quantity: 0, revenue: 0 };
+    before.set(String(r.br), { quantity: own.quantity + num(r.prevQuantity), revenue: own.revenue + num(r.prevRevenue) });
+  }
+  const prevRaw = [...before].map(([br, v]) => ({ br, ...v }));
   const active = new Set(raw.map((r) => String(r.br)));
   const branches = ctx.scope.branches.filter((b) => !b.archived || active.has(b.id));
   const value = (r: Row) => (measure === 'revenue' ? num(r.revenue) : qty(r.quantity));

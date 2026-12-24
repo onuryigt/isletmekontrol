@@ -46,6 +46,7 @@ import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
 import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
 import { FEE_KEY } from '../pos/delivery-fee';
+import { saleDays } from './day-sql';
 import { ITEM_UNITS } from './item-units';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
@@ -165,6 +166,8 @@ const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00
 const daySpan = (r: DayRange) => Math.round((Date.parse(r.toDay) - Date.parse(r.fromDay)) / DAY_MS) + 1;
 
 const FROM = sql`FROM sales s JOIN branches br ON br.id = s.branch_id JOIN businesses b ON b.id = s.business_id`;
+/** Şube ve işletme sütunu kullanmayan toplamlar için: bir yıllık fiş ve kalemde iki boş birleştirme saniyeler tutar. */
+const SALES = sql`FROM sales s`;
 const LOCAL = sql`((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
 const localOf = (col: Sql) => sql`((${col} AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
 const stamp = (expr: Sql) => sql`to_char(${expr}, 'YYYY-MM-DD HH24:MI')`;
@@ -203,6 +206,22 @@ const DELIVERY = sql`LEFT JOIN LATERAL (
   FROM pos_tickets t JOIN pos_deliveries d ON d.account_id=t.account_id AND d.ticket_id=t.id AND d.branch_id=t.branch_id
   LEFT JOIN pos_external_orders o ON o.account_id=d.account_id AND o.delivery_id=d.id AND o.branch_id=d.branch_id
   WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id ORDER BY o.created_at LIMIT 1) dv ON true`;
+/**
+ * Aynı bilgi, uzun dönem için: satış başına ayrı arama yerine şubelerin paketleri bir kez okunur. Paketler ve
+ * adisyonları kimlikten bulunduğu için istatistiği olmayan yeni işletmede de hızlıdır. Kısa dönemde satış başına
+ * arama daha ucuzdur (şubenin bütün paket geçmişi okunmaz).
+ */
+const deliveries = (scope: SalesScope, range: DayRange) => {
+  if ((Date.parse(range.toDay) - Date.parse(range.fromDay)) / 86_400_000 < 31) return DELIVERY;
+  const ids = sql`ANY(${scope.branchIds}::uuid[])`;
+  return sql`LEFT JOIN (
+    WITH pd AS MATERIALIZED (SELECT id, ticket_id, branch_id, channel, commission_bp FROM pos_deliveries WHERE branch_id = ${ids}),
+      pt AS MATERIALIZED (SELECT id, sale_id, branch_id FROM pos_tickets WHERE id = ANY(ARRAY(SELECT ticket_id FROM pd)) AND sale_id IS NOT NULL)
+    SELECT DISTINCT ON (pt.sale_id) pt.sale_id, o.platform, pd.channel AS dchannel, pd.commission_bp
+    FROM pt JOIN pd ON pd.ticket_id = pt.id AND pd.branch_id = pt.branch_id
+    LEFT JOIN pos_external_orders o ON o.branch_id = ${ids} AND o.branch_id = pd.branch_id AND o.delivery_id = pd.id
+    ORDER BY pt.sale_id, o.created_at) dv ON dv.sale_id = s.id`;
+};
 const IS_DELIVERY = sql`(s.order_type = 'DELIVERY' OR dv.dchannel IS NOT NULL)`;
 /** Kanal payları raporundaki "Paket platformları" satırı ile şube raporundaki platform sütunu aynı adı kullanır. */
 const PLATFORM = sql`COALESCE(dv.platform, dv.dchannel, s.channel, 'Kanal bilgisi yok')`;
@@ -299,7 +318,8 @@ const COLLECTION_CURRENCY_NOTE = 'Cari tahsilatı gösterilmedi: işletmenin par
 const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 /** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
 const LONG_TIMEOUT_MS = 30_000;
-const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history']);
+const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history',
+  'sell-counts', 'category-compare', 'staff-matrix', 'unusual-treats', 'branch-sell-counts']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
 /** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */
@@ -334,7 +354,7 @@ export class SalesDepthService {
   }
 
   private days(r: DayRange) {
-    return sql`s.business_date >= ${r.fromDay}::date AND s.business_date <= ${r.toDay}::date`;
+    return saleDays(r);
   }
 
   /** Rapor aralığı (`bounds`) ve para birimi denetimi; karışık dönemde 409. */
@@ -588,11 +608,11 @@ export class SalesDepthService {
         ...ctx.money,
         ...(ctx.units === NO_UNITS ? {} : { appliedUnits: ctx.units, notes: [...unitNotes(ctx.units, lang), ...(res.notes ?? [])] }),
       };
-    }, this.txOptions(entry.slug, q));
+    }, this.txOptions(entry.slug));
   }
 
-  private txOptions(slug: string, q: DepthQueryDto) {
-    return LONG_REPORTS.has(slug) || (slug === 'sell-counts' && q.cost === 'yes') ? { ...SNAPSHOT, timeoutMs: LONG_TIMEOUT_MS } : SNAPSHOT;
+  private txOptions(slug: string) {
+    return LONG_REPORTS.has(slug) ? { ...SNAPSHOT, timeoutMs: LONG_TIMEOUT_MS } : SNAPSHOT;
   }
 
   /**
@@ -607,7 +627,7 @@ export class SalesDepthService {
       const res = await this.build(entry.slug, ctx);
       const daily = format === 'xlsx' && q.sheets === 'branch' && entry.slug === 'branches' ? await this.branchDays(ctx, res) : [];
       return { ctx, res, daily };
-    }, this.txOptions(entry.slug, q));
+    }, this.txOptions(entry.slug));
     const { columns, absent } = pickColumns(entry.slug, res.columns, keys);
     const byDay = q.sheets === 'day' && entry.slug === 'matrix';
     // Dosya, veritabanı işlemi kapandıktan sonra yazılır; PDF çizimi bağlantı tutmaz.
@@ -645,14 +665,14 @@ export class SalesDepthService {
         throw e;
       }
       pickColumns(entry.slug, columns, keys);
-    }, this.txOptions(entry.slug, q));
+    }, this.txOptions(entry.slug));
   }
 
   /** Şube raporundaki her şubenin gün gün cirosu; sütunlar ve toplamlar şube raporuyla aynı hesaptandır. */
   private async branchDays(ctx: Ctx, res: ReportResult) {
     const range = res.range!;
     if (res.rows.length * daySpan(range) > EXPORT_ROWS) throw new BadRequestException('Şube sayfaları için şube sayısı ya da dönem çok büyük. Daha az şube ya da daha kısa dönem seçin.');
-    const { rows: figures } = await this.dayFigures(ctx, range, sql`s.branch_id::text || '|' || to_char(s.business_date, 'YYYY-MM-DD')`, sql`TRUE`, false);
+    const { rows: figures } = await this.dayFigures(ctx, range, sql`s.branch_id::text || '|' || to_char(s.business_date, 'YYYY-MM-DD')`, false);
     const shown = new Set(['receipts', 'guests', 'gross', 'returns', 'net', 'discount', 'treat', 'service', 'waste', 'cancelled', ...METHODS.map((m) => `pay_${m}`)]);
     const metric = res.columns.filter((col) => shown.has(col.key));
     const empty = Object.fromEntries(metric.map((col) => [col.key, 0]));
@@ -874,9 +894,17 @@ export class SalesDepthService {
 
   // ---- S8: gün defteri ----
 
-  private async dayFigures(ctx: Ctx, range: DayRange, key: Sql, extra: Sql = sql`TRUE`, withTax = true) {
-    const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))} AND ${extra}`;
-    const [sales, tax, pays, removed] = await Promise.all([
+  /**
+   * Fiş, ödeme, silinen ve (istenirse) KDV toplamları; `key` satırın anahtarıdır.
+   * Bütün toplamlar veritabanında alınır: fişler tek tek okunursa on şubenin yılı 30 saniyeye sığmaz.
+   */
+  private async dayFigures(ctx: Ctx, range: DayRange, key: Sql, withTax = true) {
+    const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))}`;
+    // Servis ücreti KDV oranlarına fiş fiş dağıtılır (`taxParts`); yalnız bu fişler tek tek okunur.
+    const SHARED = sql`(s.tax_total IS NOT NULL AND s.service_charge <> 0)`;
+    const SIGN = sql`(CASE WHEN s.type='RETURN' THEN -1 ELSE 1 END)`;
+    const VAT = sql`(i.total - ROUND(i.total::numeric * 10000 / (10000 + i.tax_rate_bp)))`;
+    const [sales, tax, plainSales, plainRates, pays, removed] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${key} AS k,
           COUNT(*) FILTER (WHERE ${SALE})::int AS receipts,
@@ -891,24 +919,30 @@ export class SalesDepthService {
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'CANCELLED'), 0)::float8 AS cancelled,
           COUNT(*) FILTER (WHERE s.status = 'OPEN')::int AS open_n,
           COALESCE(SUM(s.total) FILTER (WHERE s.status = 'OPEN'), 0)::float8 AS open
-        ${FROM} WHERE ${W} GROUP BY 1`),
-      !withTax ? [] : ctx.tx.$queryRaw<(ReceiptTax & { day: string })[]>(sql`
-        SELECT ${key} AS k, to_char(s.business_date, 'YYYY-MM-DD') AS day, CASE WHEN s.type='RETURN' THEN -1 ELSE 1 END AS sign, s.total, s.tax_total AS tax,
-          CASE WHEN s.tax_total IS NOT NULL THEN s.service_charge ELSE 0 END AS service,
+        ${SALES} WHERE ${W} GROUP BY 1`),
+      !withTax ? [] : ctx.tx.$queryRaw<ReceiptTax[]>(sql`
+        SELECT ${key} AS k, ${SIGN} AS sign, s.total, s.tax_total AS tax, s.service_charge AS service,
           COALESCE((SELECT json_agg(x ORDER BY bp) FROM (
             SELECT i.tax_rate_bp AS bp, SUM(i.total) AS gross,
-              SUM(i.total - ROUND(i.total::numeric * 10000 / (10000 + i.tax_rate_bp))) AS vat
+              SUM(${VAT}) AS vat
             FROM sale_items i WHERE i.account_id=s.account_id AND i.sale_id=s.id GROUP BY i.tax_rate_bp
           ) x), '[]'::json) AS rates
-        ${FROM} WHERE ${W} AND ${DONE}`),
+        ${SALES} WHERE ${W} AND ${DONE} AND ${SHARED}`),
+      !withTax ? [] : ctx.tx.$queryRaw<Row[]>(sql`
+        SELECT ${key} AS k, SUM(${SIGN} * s.total)::float8 AS total, COALESCE(SUM(${SIGN} * s.tax_total), 0)::float8 AS tax
+        ${SALES} WHERE ${W} AND ${DONE} AND NOT ${SHARED} GROUP BY 1`),
+      !withTax ? [] : ctx.tx.$queryRaw<{ k: string; day: string; sent: boolean; bp: number | null; gross: number; vat: number }[]>(sql`
+        SELECT ${key} AS k, to_char(s.business_date, 'YYYY-MM-DD') AS day, s.tax_total IS NOT NULL AS sent, i.tax_rate_bp AS bp,
+          SUM(${SIGN} * i.total)::float8 AS gross, COALESCE(SUM(${SIGN} * ${VAT}), 0)::float8 AS vat
+        ${SALES} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} AND ${DONE} AND NOT ${SHARED} GROUP BY 1, 2, 3, 4`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${key} AS k, p.method::text AS method, COALESCE(SUM(${signed(sql`p.amount`)}), 0)::float8 AS amount
-        ${FROM} JOIN sale_payments p ON p.sale_id = s.id WHERE ${W} AND ${DONE} GROUP BY 1, 2`),
+        ${SALES} JOIN sale_payments p ON p.sale_id = s.id WHERE ${W} AND ${DONE} GROUP BY 1, 2`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${key} AS k, COALESCE(SUM(r.total) FILTER (WHERE NOT r.waste), 0)::float8 AS removed, COALESCE(SUM(r.total) FILTER (WHERE r.waste), 0)::float8 AS waste
-        ${FROM} JOIN sale_removed_items r ON r.sale_id = s.id WHERE ${W} GROUP BY 1`),
+        ${SALES} JOIN sale_removed_items r ON r.sale_id = s.id WHERE ${W} GROUP BY 1`),
     ]);
-    const rates = [...new Set(tax.flatMap(f => f.rates).filter((t) => t.bp !== null).map((t) => num(t.bp)))].sort((a, b) => a - b);
+    const rates = [...new Set([...tax.flatMap(f => f.rates), ...plainRates].filter((t) => t.bp !== null).map((t) => num(t.bp)))].sort((a, b) => a - b);
     const out = new Map<string, Row>();
     const of = (k: unknown) => {
       const key2 = String(k);
@@ -936,7 +970,6 @@ export class SalesDepthService {
     // KDV göndermeyen kasalarda eski gün defteri kuralı geçerli. İadeleri düşüp
     // rapor satırındaki aynı gün ve orandaki brüt toplamdan bir kez KDV ayır:
     // birkaç günü tek satırda toplayan rapor da gün defterinin toplamını verir.
-    const estimatedGross = new Map<Row, Map<string, { bp: number; gross: number }>>();
     for (const t of tax) {
       const row = of(t.k);
       const { parts, delta, difference } = taxParts(t);
@@ -946,25 +979,32 @@ export class SalesDepthService {
       row.unallocated = num(row.unallocated) + difference;
       row.tax = num(row.tax) + delta;
       for (const part of parts) {
-        if (part.bp === null) {
-          row.taxUnknown = num(row.taxUnknown) + part.base;
-          continue;
-        }
-        if (t.tax !== null) {
-          addRate(row, part.bp, part.base, part.tax);
-          continue;
-        }
-        const byRate = estimatedGross.get(row) ?? new Map<string, { bp: number; gross: number }>();
-        const dayRate = `${t.day}|${part.bp}`;
-        byRate.set(dayRate, { bp: part.bp, gross: (byRate.get(dayRate)?.gross ?? 0) + part.base + part.tax });
-        estimatedGross.set(row, byRate);
+        if (part.bp === null) row.taxUnknown = num(row.taxUnknown) + part.base;
+        else addRate(row, part.bp, part.base, part.tax);
       }
     }
-    for (const [row, byRate] of estimatedGross) {
-      for (const { bp, gross } of byRate.values()) {
-        const vat = Math.round((gross * bp) / (10_000 + bp));
-        addRate(row, bp, gross - vat, vat);
+    // Servis payı olmayan fişte aynı hesap toplam üzerinde yapılır: fark = fiş toplamı − kalemler, KDV farkı = fişteki vergi − kalemlerin KDV'si.
+    for (const p of plainSales) {
+      const row = of(p.k);
+      row.receiptTotal = num(row.receiptTotal) + num(p.total);
+      row.unallocated = num(row.unallocated) + num(p.total);
+      row.taxDelta = num(row.taxDelta) + num(p.tax);
+      row.taxBase = num(row.taxBase) - num(p.tax);
+      row.tax = num(row.tax) + num(p.tax);
+    }
+    for (const { k, bp, sent, gross, vat: exact } of plainRates) {
+      const row = of(k);
+      row.unallocated = num(row.unallocated) - gross;
+      if (bp === null) {
+        row.taxUnknown = num(row.taxUnknown) + gross;
+        continue;
       }
+      const vat = sent ? exact : Math.round((gross * bp) / (10_000 + bp));
+      addRate(row, bp, gross - vat, vat);
+      if (!sent) continue;
+      row.taxDelta = num(row.taxDelta) - vat;
+      row.taxBase = num(row.taxBase) + vat;
+      row.tax = num(row.tax) - vat;
     }
     for (const p of pays) of(p.k)[`pay_${String(p.method)}`] = num(p.amount);
     for (const r of removed) Object.assign(of(r.k), { removed: num(r.removed), waste: num(r.waste) });
@@ -1085,7 +1125,7 @@ export class SalesDepthService {
   private async branchPlatforms(ctx: Ctx, range: DayRange) {
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT s.branch_id::text AS b, ${PLATFORM} AS label, COALESCE(SUM(${SIGNED}), 0)::float8 AS net
-      ${FROM} ${DELIVERY} WHERE ${and([this.ids(ctx.scope), this.days(range), DONE, ...this.saleFilters(ctx.q)])} AND ${IS_DELIVERY} GROUP BY 1, 2`);
+      ${SALES} ${deliveries(ctx.scope, range)} WHERE ${and([this.ids(ctx.scope), this.days(range), DONE, ...this.saleFilters(ctx.q)])} AND ${IS_DELIVERY} GROUP BY 1, 2`);
     const totals = new Map<string, number>();
     for (const r of raw) totals.set(String(r.label), (totals.get(String(r.label)) ?? 0) + num(r.net));
     const ordered = [...totals].sort((a, b) => b[1] - a[1]).map(([label]) => label);
@@ -1105,9 +1145,13 @@ export class SalesDepthService {
     const unit = moneyUnit(ctx.money.currency);
     const span = daySpan(range);
     const prev = { fromDay: addDays(range.fromDay, -span), toDay: addDays(range.fromDay, -1) };
-    const [now, before] = await Promise.all([this.dayFigures(ctx, range, sql`s.branch_id::text`), this.dayFigures(ctx, prev, sql`s.branch_id::text`)]);
+    // KDV bu raporda gösterilmez; önceki dönemin yalnız net cirosu gerekir.
+    const now = await this.dayFigures(ctx, range, sql`s.branch_id::text`, false);
     // Önceki dönem başka para birimindeyse sıfır değil boş gösterilir.
     const compared = await this.comparable(ctx, prev);
+    const before = new Map(!compared ? [] : (await ctx.tx.$queryRaw<{ b: string; net: number }[]>(sql`
+      SELECT s.branch_id::text AS b, COALESCE(SUM(${SIGNED}), 0)::float8 AS net
+      ${SALES} WHERE ${and([this.ids(ctx.scope), this.days(prev), DONE, ...this.saleFilters(ctx.q)])} GROUP BY 1`)).map((x) => [x.b, num(x.net)]));
     const { platforms, platformNet } = await this.branchPlatforms(ctx, range);
     const totalNet = [...now.rows.values()].reduce((a, r) => a + num(r.net), 0);
     // u-rapor-satis (37): "Cari ödemeler ve ikramlar ortalamaya katılmasın" ayarı açık işletmenin
@@ -1136,7 +1180,7 @@ export class SalesDepthService {
         const net = num(r.net);
         const receipts = num(r.receipts);
         const guests = num(r.guests);
-        const prevNet = compared ? num(before.rows.get(b.id)?.net) : null;
+        const prevNet = compared ? (before.get(b.id) ?? 0) : null;
         const basket = basketOf(b, num(r.gross), receipts);
         basketGross += basket.gross;
         basketReceipts += basket.receipts;
@@ -1767,16 +1811,15 @@ export class SalesDepthService {
     await this.check(ctx, [a, b]);
     const by = ctx.q.groupBy === 'product' ? 'product' : 'category';
     const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
-    const load = (r: DayRange) =>
-      ctx.tx.$queryRaw<{ label: string; quantity: number; revenue: number }[]>(sql`
-        SELECT ${key} AS label, COALESCE(SUM(${signed(ITEM_UNITS)}), 0)::float8 AS quantity, COALESCE(SUM(${signed(ITEM_REVENUE)}), 0)::float8 AS revenue
-        ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${and([this.ids(ctx.scope), this.days(r), DONE, ...this.itemFilters(ctx.q)])} GROUP BY 1`);
-    const [ra, rb] = await Promise.all([load(a), load(b)]);
-    const map = new Map<string, { label: string; qtyA: number; revA: number; qtyB: number; revB: number }>();
-    const of = (label: string) => map.get(label) ?? map.set(label, { label, qtyA: 0, revA: 0, qtyB: 0, revB: 0 }).get(label)!;
-    for (const r of ra) Object.assign(of(r.label), { qtyA: qty(r.quantity), revA: num(r.revenue) });
-    for (const r of rb) Object.assign(of(r.label), { qtyB: qty(r.quantity), revB: num(r.revenue) });
-    const rows = [...map.values()]
+    // İki dönem tek okumada: dönem başına ayrı sorgu bütün kalemleri iki kez okurdu.
+    const [inA, inB] = [this.days(a), this.days(b)];
+    const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT ${key} AS label,
+        COALESCE(SUM(${signed(ITEM_UNITS)}) FILTER (WHERE ${inA}), 0)::float8 AS qa, COALESCE(SUM(${signed(ITEM_REVENUE)}) FILTER (WHERE ${inA}), 0)::float8 AS ra,
+        COALESCE(SUM(${signed(ITEM_UNITS)}) FILTER (WHERE ${inB}), 0)::float8 AS qb, COALESCE(SUM(${signed(ITEM_REVENUE)}) FILTER (WHERE ${inB}), 0)::float8 AS rb
+      ${SALES} JOIN sale_items i ON i.sale_id = s.id WHERE ${and([this.ids(ctx.scope), sql`((${inA}) OR (${inB}))`, DONE, ...this.itemFilters(ctx.q)])} GROUP BY 1`);
+    const rows = raw
+      .map((r) => ({ label: r.label, qtyA: qty(r.qa), revA: num(r.ra), qtyB: qty(r.qb), revB: num(r.rb) }))
       .map((r) => ({ ...r, qtyDiff: qty(num(r.qtyA) - num(r.qtyB)), diff: num(r.revA) - num(r.revB), change: change(num(r.revA), num(r.revB)) }))
       .sort((x, y) => num(y.revA) - num(x.revA))
       .slice(0, ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : MAX_ROWS);
@@ -2515,7 +2558,7 @@ export class SalesDepthService {
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${bk.key} AS k, ${GROUP} AS g, CASE WHEN ${IS_DELIVERY} THEN ${PLATFORM} END AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
         COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
-      ${FROM} ${DELIVERY} WHERE ${W} GROUP BY 1, 2, 3`);
+      ${FROM} ${deliveries(ctx.scope, range)} WHERE ${W} GROUP BY 1, 2, 3`);
     const collect = (rows: Row[], keyOf: (r: Row) => string) => {
       const out = new Map<string, { receipts: number; guests: number; net: number; commission: number; market: boolean }>();
       for (const r of rows) {
@@ -2533,7 +2576,7 @@ export class SalesDepthService {
     const charged = await ctx.tx.posDelivery.findFirst({ where: { branchId: { in: ctx.scope.branchIds }, deliveryFee: { gt: 0 } }, select: { id: true } });
     const feeRows = !charged ? [] : await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${PLATFORM} AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, SUM(${signed(ITEM_REVENUE)})::float8 AS fee, SUM(${signed(ITEM_REVENUE)} - ${ITEM_BASE})::float8 AS vat
-      ${FROM} ${DELIVERY} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id AND i.product_key = ${FEE_KEY}
+      ${FROM} ${deliveries(ctx.scope, range)} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id AND i.product_key = ${FEE_KEY}
       WHERE ${W} GROUP BY 1 ORDER BY 3 DESC LIMIT ${MAX_ROWS}`);
     // s-rapor: elle girilen gerçek hakedişler. Yalnız dönemi rapor aralığının
     // tamamen içinde kalan kayıtlar sayılır; kısmen taşanlar notta belirtilir.
