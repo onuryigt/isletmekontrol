@@ -14345,6 +14345,8 @@ model BonusShare {
   poolAmount      Int       @map("pool_amount")
   /// Havuz bir prim planının dönem sonucundan alındıysa o plan.
   sourcePlanId    String?   @map("source_plan_id") @db.Uuid
+  /// Havuz tahsil edilen bahşişten gelir; günleri `BonusShareTipDay` ayırır.
+  tipPool         Boolean   @default(false) @map("tip_pool")
   /// EQUAL, HOURS, ROLE, HOURS_ROLE, MANUAL.
   method          String
   /// ATTENDANCE (giriş-çıkış) ya da SHIFTS (planlanan vardiya).
@@ -14395,6 +14397,20 @@ model BonusShareLine {
   @@unique([shareId, membershipId])
   @@index([accountId, shareId])
   @@map("bonus_share_lines")
+}
+
+/// Bahşiş havuzunun ayırdığı şube günü: bir günün bahşişi en çok bir havuza girer.
+model BonusShareTipDay {
+  accountId    String   @map("account_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  shareId      String   @map("share_id") @db.Uuid
+  /// Havuza giren net bahşiş (kuruş).
+  amount       Int
+
+  @@id([accountId, branchId, businessDate])
+  @@index([accountId, shareId])
+  @@map("bonus_share_tip_days")
 }
 
 // ---------------------------------------------------------------------------

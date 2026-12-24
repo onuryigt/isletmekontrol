@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { HOURS_SOURCES, SHARE_METHODS } from './bonus-share';
 
@@ -20,6 +20,8 @@ export class BonusShareBaseDto {
   @IsOptional() @IsObject() roleWeights?: Record<string, number>;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) roleIds?: string[];
   @IsOptional() @IsUUID() sourcePlanId?: string | null;
+  /** Havuz tahsil edilen net bahşişten gelir; tutarı sunucu hesaplar. */
+  @IsOptional() @IsBoolean() tipPool?: boolean;
   @IsOptional() @IsString() @MaxLength(500) note?: string | null;
 }
 
@@ -29,13 +31,17 @@ export class CreateBonusShareDto {
   @IsString() @Length(2, 120) name!: string;
   @Matches(DAY_RE) periodStart!: string;
   @Matches(DAY_RE) periodEnd!: string;
-  @IsInt() @Min(1) @Max(100_000_000_000) poolAmount!: number;
+  /** Bahşiş havuzunda gönderilmeyebilir; gönderilirse sunucunun hesabıyla aynı olmalı. */
+  @ValidateIf((o: CreateBonusShareDto) => o.tipPool !== true || (o.poolAmount !== undefined && o.poolAmount !== null))
+  @IsInt() @Min(1) @Max(100_000_000_000) poolAmount?: number;
   @IsIn(SHARE_METHODS) method!: (typeof SHARE_METHODS)[number];
   @IsOptional() @IsIn(HOURS_SOURCES) hoursSource?: (typeof HOURS_SOURCES)[number];
   @IsOptional() @IsInt() @Min(0) @Max(100_000) minMinutes?: number;
   @IsOptional() @IsObject() roleWeights?: Record<string, number>;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) roleIds?: string[];
   @IsOptional() @IsUUID() sourcePlanId?: string | null;
+  /** Havuz tahsil edilen net bahşişten gelir; tutarı sunucu hesaplar. */
+  @IsOptional() @IsBoolean() tipPool?: boolean;
   @IsOptional() @IsString() @MaxLength(500) note?: string | null;
 }
 
@@ -58,4 +64,13 @@ export class BonusShareListQueryDto {
 export class PlanPoolQueryDto {
   @IsUUID() planId!: string;
   @IsOptional() @Matches(DAY_RE) day?: string;
+}
+
+export class TipPoolQueryDto {
+  @IsUUID() businessId!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @Matches(DAY_RE) periodStart!: string;
+  @Matches(DAY_RE) periodEnd!: string;
+  /** Düzenlenen paylaşım: kendi günleri dolu sayılmaz. */
+  @IsOptional() @IsUUID() shareId?: string;
 }

@@ -9,9 +9,14 @@ import { dayIn, parseDay } from '../workforce/dates';
 import { activeBranches, expandUnits } from '../workforce/workplace';
 import { toKurus } from './bonus';
 import { distribute, HOURS_SOURCE_LABEL, HoursSource, METHOD_LABEL, ShareInput, ShareMethod, workedMinutes } from './bonus-share';
-import { BonusShareLinesDto, CreateBonusShareDto, PlanPoolQueryDto, UpdateBonusShareDto } from './bonus-share.dto';
+import { BonusShareLinesDto, CreateBonusShareDto, PlanPoolQueryDto, TipPoolQueryDto, UpdateBonusShareDto } from './bonus-share.dto';
 import { BonusService } from './bonus.service';
+import { claimTips, collectTips, takenDays, tipConflict, Tips, tipsEnded, TipScope } from './tip-pool';
+import { t } from '../i18n/dictionary';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
+import { moduleDisabled } from '../modules/errors';
+import { TIP_RULE_LABEL } from '../pos/payment-reports.service';
 
 const MANAGE = 'BONUS_MANAGE';
 const DAY_MS = 86_400_000;
@@ -65,7 +70,9 @@ export class BonusShareService {
     if (branch ? !access.coversBranch(MANAGE, branch) : !access.coversBusiness(MANAGE, businessId)) throw new ForbiddenException('Bu işletme ya da şube yetki kapsamınızın dışında.');
   }
 
-  private async load(tx: Tx, access: Access, id: string): Promise<ShareRow> {
+  /** `lock`: değiştiren istekler sıraya girer; aynı paylaşım iki kez aktarılmaz, kaldırılırken günleri yeniden ayrılmaz. */
+  private async load(tx: Tx, access: Access, id: string, lock = false): Promise<ShareRow> {
+    if (lock) await tx.$executeRaw`SELECT id FROM bonus_shares WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`;
     const s = await tx.bonusShare.findUnique({ where: { id } });
     if (!s || s.archivedAt) throw new NotFoundException('Prim paylaşımı bulunamadı.');
     const branch = s.branchId ? await tx.branch.findUnique({ where: { id: s.branchId }, select: { id: true, businessId: true } }) : null;
@@ -181,6 +188,7 @@ export class BonusShareService {
       poolAmount: s.poolAmount,
       sourcePlanId: s.sourcePlanId,
       sourcePlanName: extra.planName ?? null,
+      tipPool: s.tipPool,
       method,
       methodLabel: METHOD_LABEL[method],
       hoursSource: s.hoursSource,
@@ -221,7 +229,47 @@ export class BonusShareService {
       s.branchId ? tx.branch.findUnique({ where: { id: s.branchId }, select: { name: true } }) : null,
       s.sourcePlanId ? tx.bonusPlan.findUnique({ where: { id: s.sourcePlanId }, select: { name: true } }) : null,
     ]);
-    return this.view(s, lines, { businessName: biz?.name, branchName: branch?.name ?? null, planName: plan?.name ?? null });
+    const v = this.view(s, lines, { businessName: biz?.name, branchName: branch?.name ?? null, planName: plan?.name ?? null });
+    if (!s.tipPool) return { ...v, tips: null };
+    const scope = this.tipScope(s);
+    const [now, days] = await Promise.all([collectTips(tx, scope), tx.bonusShareTipDay.findMany({ where: { shareId: s.id, amount: { gt: 0 } }, orderBy: [{ businessDate: 'asc' }, { branchId: 'asc' }] })]);
+    const ended = await tipsEnded(tx, scope, now.branchIds, this.now());
+    const lang = await requestLanguage();
+    if (now.total !== s.poolAmount) {
+      const text = s.status === 'FINAL'
+        ? 'Bu günlerin bahşişi aktarımdan sonra değişti: havuz {havuz}, tahsil edilen {tahsil}. Aktarımı geri alıp yeniden hesaplayın.'
+        : 'Bu günlerin bahşişi değişti: havuz {havuz}, tahsil edilen {tahsil}. Yeniden hesaplayın.';
+      v.warnings.push(t(lang, text, { havuz: now.money(s.poolAmount), tahsil: now.money(now.total) }));
+    } else if (s.status === 'DRAFT' && !ended) v.warnings.push(t(lang, 'Dönemin son günü henüz bitmedi; bahşiş havuzu gün kapanınca aktarılır.'));
+    return {
+      ...v,
+      tips: { collected: now.total, difference: now.total - s.poolAmount, cashPayout: now.cashPayout, ended, days: days.map((d) => ({ branchId: d.branchId, businessDate: dayStr(d.businessDate), amount: d.amount })) },
+    };
+  }
+
+  private tipScope(s: { accountId: string; businessId: string; branchId: string | null; periodStart: Date; periodEnd: Date }): TipScope {
+    return { accountId: s.accountId, businessId: s.businessId, branchId: s.branchId, from: dayStr(s.periodStart), to: dayStr(s.periodEnd) };
+  }
+
+  /** Dönemin bahşişi. `known`: ekranın gösterdiği tutar; arada değiştiyse kişi yeni tutarı görmeden kaydedilmez. */
+  private async tips(tx: Tx, scope: TipScope, known?: number | null) {
+    const tips = await collectTips(tx, scope);
+    if (!tips.total) throw new BadRequestException({ statusCode: 400, code: 'TIP_POOL_EMPTY', message: 'Seçilen şube ve günlerde tahsil edilmiş bahşiş yok.' });
+    if (known !== undefined && known !== null && known !== tips.total) throw this.tipsChanged(tips);
+    return tips;
+  }
+
+  private tipsChanged({ total: amount, money }: Tips) {
+    return tipConflict('TIP_POOL_CHANGED', tmsg('Bahşiş havuzu tahsil edilen bahşişe eşit olmalı; şu an {tutar}.', { tutar: money(amount) }), { amount });
+  }
+
+  /** Bahşiş havuzunun tutarını ve günlerini tahsilata göre yeniler. */
+  private async refreshTips(tx: Tx, access: Access, s: ShareRow): Promise<ShareRow> {
+    if (!s.tipPool) return s;
+    const scope = this.tipScope(s);
+    const tips = await this.tips(tx, scope);
+    await claimTips(tx, access, scope, s.id, tips);
+    return tips.total === s.poolAmount ? s : tx.bonusShare.update({ where: { id: s.id }, data: { poolAmount: tips.total } });
   }
 
   async list(access: Access, businessId?: string) {
@@ -245,6 +293,7 @@ export class BonusShareService {
         periodStart: dayStr(s.periodStart),
         periodEnd: dayStr(s.periodEnd),
         poolAmount: s.poolAmount,
+        tipPool: s.tipPool,
         method: s.method,
         methodLabel: METHOD_LABEL[s.method as ShareMethod],
         status: s.status,
@@ -271,12 +320,20 @@ export class BonusShareService {
     }
   }
 
+  private assertTips(access: Access, planId: string | null | undefined) {
+    if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
+    if (planId) throw new BadRequestException('Havuz hem bahşişten hem prim planından alınamaz.');
+  }
+
   async create(access: Access, dto: CreateBonusShareDto) {
     this.validatePeriod(dto.periodStart, dto.periodEnd);
     return this.db.run(access, async (tx) => {
       await this.checkRefs(tx, access, dto.businessId, dto.branchId, dto.sourcePlanId);
       const name = dto.name.trim();
       if (name.length < 2) throw new BadRequestException('Ad en az 2 karakter olmalı.');
+      const scope: TipScope = { accountId: access.accountId, businessId: dto.businessId, branchId: dto.branchId ?? null, from: dto.periodStart, to: dto.periodEnd };
+      if (dto.tipPool) this.assertTips(access, dto.sourcePlanId);
+      const tips = dto.tipPool ? await this.tips(tx, scope, dto.poolAmount) : null;
       const s = await tx.bonusShare.create({
         data: {
           accountId: access.accountId,
@@ -285,7 +342,8 @@ export class BonusShareService {
           name,
           periodStart: parseDay(dto.periodStart)!,
           periodEnd: parseDay(dto.periodEnd)!,
-          poolAmount: dto.poolAmount,
+          poolAmount: tips ? tips.total : dto.poolAmount!,
+          tipPool: !!tips,
           method: dto.method,
           hoursSource: dto.hoursSource ?? 'ATTENDANCE',
           minMinutes: dto.minMinutes ?? 0,
@@ -297,31 +355,41 @@ export class BonusShareService {
           createdByName: await this.actorName(tx, access),
         },
       });
+      if (tips) await claimTips(tx, access, scope, s.id, tips);
       await this.recalc(tx, s);
-      await audit(tx, access, { action: 'bonus_share.created', entityType: 'BONUS_SHARE', entityId: s.id, meta: { name: s.name, pool: s.poolAmount / 100, method: s.method } });
+      await audit(tx, access, { action: 'bonus_share.created', entityType: 'BONUS_SHARE', entityId: s.id, meta: { name: s.name, pool: s.poolAmount / 100, method: s.method, ...(tips ? { tipPool: true, periodStart: dto.periodStart, periodEnd: dto.periodEnd } : {}) } });
       return this.detailIn(tx, await this.reload(tx, s.id));
     });
   }
 
   async update(access: Access, id: string, dto: UpdateBonusShareDto) {
     return this.db.run(access, async (tx) => {
-      const s = await this.load(tx, access, id);
+      const s = await this.load(tx, access, id, true);
       if (s.status !== 'DRAFT') throw new ConflictException('Aktarılmış paylaşım değiştirilemez; önce aktarımı geri alın.');
       const start = dto.periodStart ?? dayStr(s.periodStart);
       const end = dto.periodEnd ?? dayStr(s.periodEnd);
       this.validatePeriod(start, end);
       const branchId = dto.branchId === undefined ? s.branchId : dto.branchId;
-      const planId = dto.sourcePlanId === undefined ? s.sourcePlanId : dto.sourcePlanId;
+      const tipPool = dto.tipPool ?? s.tipPool;
+      const planId = dto.sourcePlanId === undefined ? (tipPool ? null : s.sourcePlanId) : dto.sourcePlanId;
       await this.checkRefs(tx, access, s.businessId, branchId, planId);
+      if (tipPool && (!s.tipPool || planId)) this.assertTips(access, planId);
+      const scope: TipScope = { accountId: s.accountId, businessId: s.businessId, branchId, from: start, to: end };
+      // Kayıtlı tutarı aynen geri gönderen ekran (dönem değişirken de) tutarı değiştirmek istemiyordur.
+      const tips = tipPool ? await this.tips(tx, scope, s.tipPool && dto.poolAmount === s.poolAmount ? null : dto.poolAmount) : null;
+      const poolAmount = tips ? tips.total : dto.poolAmount;
+      if (tips) await claimTips(tx, access, scope, id, tips);
+      else if (s.tipPool) await tx.bonusShareTipDay.deleteMany({ where: { shareId: id } });
       const next = await tx.bonusShare.update({
         where: { id },
         data: {
           branchId,
+          tipPool,
           sourcePlanId: planId,
           ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
           periodStart: parseDay(start)!,
           periodEnd: parseDay(end)!,
-          ...(dto.poolAmount !== undefined ? { poolAmount: dto.poolAmount } : {}),
+          ...(poolAmount !== undefined ? { poolAmount } : {}),
           ...(dto.method !== undefined ? { method: dto.method } : {}),
           ...(dto.hoursSource !== undefined ? { hoursSource: dto.hoursSource } : {}),
           ...(dto.minMinutes !== undefined ? { minMinutes: dto.minMinutes } : {}),
@@ -331,7 +399,10 @@ export class BonusShareService {
         },
       });
       await this.recalc(tx, next);
-      await audit(tx, access, { action: 'bonus_share.updated', entityType: 'BONUS_SHARE', entityId: id, meta: { name: next.name } });
+      await audit(tx, access, {
+        action: 'bonus_share.updated', entityType: 'BONUS_SHARE', entityId: id,
+        meta: { name: next.name, before: { poolAmount: s.poolAmount, periodStart: dayStr(s.periodStart), periodEnd: dayStr(s.periodEnd), method: s.method, tipPool: s.tipPool }, after: { poolAmount: next.poolAmount, periodStart: start, periodEnd: end, method: next.method, tipPool: next.tipPool } },
+      });
       return this.detailIn(tx, await this.reload(tx, id));
     });
   }
@@ -339,9 +410,9 @@ export class BonusShareService {
   /** Yeniden hesapla (yeni giriş-çıkış kayıtları, yeni katılanlar). */
   async calculate(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const s = await this.load(tx, access, id);
+      const s = await this.load(tx, access, id, true);
       if (s.status !== 'DRAFT') throw new ConflictException('Aktarılmış paylaşım yeniden hesaplanamaz.');
-      await this.recalc(tx, s);
+      await this.recalc(tx, await this.refreshTips(tx, access, s));
       return this.detailIn(tx, await this.reload(tx, id));
     });
   }
@@ -349,7 +420,7 @@ export class BonusShareService {
   /** Elle çıkarma ve elle yüzde. */
   async editLines(access: Access, id: string, dto: BonusShareLinesDto) {
     return this.db.run(access, async (tx) => {
-      const s = await this.load(tx, access, id);
+      const s = await this.load(tx, access, id, true);
       if (s.status !== 'DRAFT') throw new ConflictException('Aktarılmış paylaşım değiştirilemez.');
       for (const e of dto.lines) {
         const data: Prisma.BonusShareLineUpdateManyMutationInput = {};
@@ -366,8 +437,15 @@ export class BonusShareService {
   /** Payları personel ödemeleri defterine hak ediş (prim) olarak yazar. */
   async finalize(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const s = await this.load(tx, access, id);
+      const s = await this.load(tx, access, id, true);
       if (s.status !== 'DRAFT') throw new ConflictException('Paylaşım zaten aktarılmış.');
+      if (s.tipPool) {
+        const scope = this.tipScope(s);
+        const tips = await this.tips(tx, scope);
+        if (tips.total !== s.poolAmount) throw this.tipsChanged(tips);
+        if (!(await tipsEnded(tx, scope, tips.branchIds, this.now()))) throw tipConflict('TIP_PERIOD_OPEN', 'Dönemin son günü henüz bitmedi; bahşiş havuzu gün kapanınca aktarılır.');
+        await claimTips(tx, access, scope, id, tips);
+      }
       await this.recalc(tx, s);
       const lines = await tx.bonusShareLine.findMany({ where: { shareId: id } });
       const v = this.view(s, lines);
@@ -377,7 +455,7 @@ export class BonusShareService {
       const biz = await tx.business.findUnique({ where: { id: s.businessId }, select: { timezone: true } });
       const now = this.now();
       const entryDate = parseDay(dayIn(now, biz?.timezone ?? 'Europe/Istanbul'))!;
-      const description = `Prim paylaşımı: ${s.name}`.slice(0, 300);
+      const description = `${s.tipPool ? 'Bahşiş havuzu' : 'Prim paylaşımı'}: ${s.name}`.slice(0, 300);
       for (const l of lines.filter((x) => x.amount > 0)) {
         const sourceKey = shareSourceKey(id, l.membershipId);
         const amount = Math.min(l.amount, MAX_STAFF_AMOUNT);
@@ -410,7 +488,7 @@ export class BonusShareService {
   /** Aktarımı geri alır: defterdeki hak edişler silinir (silinenlerde görünür). */
   async reopen(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const s = await this.load(tx, access, id);
+      const s = await this.load(tx, access, id, true);
       if (s.status !== 'FINAL') throw new ConflictException('Paylaşım aktarılmamış.');
       const me = await this.actorName(tx, access);
       await tx.staffLedgerEntry.updateMany({
@@ -425,11 +503,37 @@ export class BonusShareService {
 
   async archive(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
-      const s = await this.load(tx, access, id);
+      const s = await this.load(tx, access, id, true);
       if (s.status !== 'DRAFT') throw new ConflictException('Aktarılmış paylaşım kaldırılamaz; önce aktarımı geri alın.');
       await tx.bonusShare.update({ where: { id }, data: { archivedAt: this.now() } });
+      // Kaldırılan havuzun günleri yeni havuza açılır.
+      await tx.bonusShareTipDay.deleteMany({ where: { shareId: id } });
       await audit(tx, access, { action: 'bonus_share.archived', entityType: 'BONUS_SHARE', entityId: id, meta: { name: s.name } });
       return { ok: true };
+    });
+  }
+
+  /** Şube (boşsa bütün işletme) ve dönemin tahsil edilen net bahşişi. */
+  async tipPool(access: Access, q: TipPoolQueryDto) {
+    this.validatePeriod(q.periodStart, q.periodEnd);
+    this.assertTips(access, null);
+    return this.db.run(access, async (tx) => {
+      await this.checkRefs(tx, access, q.businessId, q.branchId, null);
+      const scope: TipScope = { accountId: access.accountId, businessId: q.businessId, branchId: q.branchId ?? null, from: q.periodStart, to: q.periodEnd };
+      const tips = await collectTips(tx, scope);
+      const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: q.businessId }, select: { tipDistribution: true } });
+      const rule = policy?.tipDistribution ?? 'TAKER';
+      return {
+        periodStart: q.periodStart,
+        periodEnd: q.periodEnd,
+        amount: tips.total,
+        cashPayout: tips.cashPayout,
+        ended: await tipsEnded(tx, scope, tips.branchIds, this.now()),
+        rule,
+        ruleLabel: TIP_RULE_LABEL[rule] ?? rule,
+        days: tips.days.map(({ branchId, businessDate, amount }) => ({ branchId, businessDate, amount })),
+        taken: await takenDays(tx, access, scope, tips.branchIds, q.shareId ?? null),
+      };
     });
   }
 
