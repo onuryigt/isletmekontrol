@@ -9,6 +9,7 @@ const dict: Record<string, string> = {
   "{name} menü ürünü: seçim grubu bileşenlerine bağlanır.": "{name} est un menu : les groupes d’options se rattachent à ses composants.",
   "{name}: başka bir grubun koşulu bu gruba bağlı; önce ürünün koşulunu kaldırın.": "{name} : la condition d’un autre groupe dépend de ce groupe ; supprimez d’abord la condition du produit.",
   "Tek seferde en çok {max} şube farkı döndürülür; seçimi daraltın.": "Au plus {max} écarts de succursale peuvent être réinitialisés à la fois ; réduisez la sélection.",
+  "Aynı ürün hem eklenecekler hem kaldırılacaklar listesinde.": "Le même produit figure à la fois dans la liste d’ajout et dans la liste de retrait.",
 };
 
 export default dict;
