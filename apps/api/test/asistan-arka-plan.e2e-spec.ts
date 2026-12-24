@@ -550,4 +550,22 @@ describe('arka planda yanıtlanan asistan sorusu', () => {
       expect((await api(mgr).get('/ai/unread-count').expect(200)).body.unread).toBeGreaterThan(0);
     });
   });
+
+  it('kaydedilemeyen metin sağlayıcıya gitmeden reddedilir, kredi ayrılmış kalmaz', async () => {
+    const before = await wallet();
+    for (const [body, field] of [
+      [{ text: 'Menüm nasıl?\u0000' }, 'text'],
+      [{ text: 'Menüm nasıl? \ud83c' }, 'text'],
+      [{ text: 'Belgeyi özetle', attachment: { name: 'liste\u0000.txt', text: 'Un 10 kg' } }, 'attachment.name'],
+    ] as const) {
+      const r = await api().post('/ai/ask').send(body);
+      expect([r.status, r.body.code, r.body.field]).toEqual([400, 'TEXT_INVALID', field]);
+      const run = await post(body);
+      expect([run.status, run.body.code, run.body.field]).toEqual([400, 'TEXT_INVALID', field]);
+    }
+    expect(calls).toHaveLength(0);
+    expect(await wallet()).toEqual(before);
+    // Belgenin metni saklanmaz; içindeki sıfır baytı soruyu engellemez.
+    await api().post('/ai/ask').send({ text: 'Belgeyi özetle', attachment: { name: 'liste.txt', text: 'Un\u0000 10 kg' } }).expect(200);
+  });
 });

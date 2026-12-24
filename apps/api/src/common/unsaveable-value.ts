@@ -5,8 +5,10 @@
  * İsteğe girişte değil, veritabanı değeri geri çevirdiğinde bakılır: bazı
  * uçlar metni kendisi temizler, bazıları saklamaz (parola, asistana eklenen
  * belge) ve bu istekler çalışmayı sürdürür. Dış bildirimin gövdesi ve imzası
- * da hiç değişmez.
+ * da hiç değişmez. Kayıttan önce ücretli iş yapan uç metne kendisi baştan
+ * bakar (`assertSaveable`).
  */
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { tmsg } from '../i18n/msg';
@@ -25,15 +27,47 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 
 const unsaveable = (s: string) => /[\0\p{Cs}]/u.test(s);
 
-/** Koşula uyan ilk değerin yolu; yığın taşmasın diye kendi yığınıyla gezer. */
-function* walk(root: unknown): Generator<{ path: string[]; value: unknown }> {
-  const stack: { path: string[]; value: unknown }[] = [{ path: [], value: root }];
+/** Gövdenin, metinlerinden kaydedilemeyen karakterler çıkarılmış kopyası. */
+export const saveableCopy = <T extends object>(body: T): T =>
+  JSON.parse(JSON.stringify(body), (_key, v: unknown) => (typeof v === 'string' ? v.replace(/[\0\p{Cs}]/gu, '') : v)) as T;
+
+interface Node {
+  key?: string;
+  value: unknown;
+  parent?: Node;
+}
+
+/** Bütün değerler, istekteki sırasıyla; yığın taşmasın diye kendi yığınıyla gezer. */
+function* walk(root: unknown): Generator<Node> {
+  const stack: Node[] = [{ value: root }];
   while (stack.length) {
     const at = stack.pop()!;
     yield at;
     if (!at.value || typeof at.value !== 'object' || Buffer.isBuffer(at.value)) continue;
-    for (const [key, value] of Object.entries(at.value).reverse()) stack.push({ path: [...at.path, key], value });
+    for (const [key, value] of Object.entries(at.value).reverse()) stack.push({ key, value, parent: at });
   }
+}
+
+function pathOf(node: Node | undefined): string {
+  const keys: string[] = [];
+  for (let at = node; at?.key !== undefined; at = at.parent) keys.push(at.key);
+  return keys.reverse().join('.');
+}
+
+/** Kaydedilemeyen ilk metnin yanıtı; hepsi kaydedilebiliyorsa null. */
+function badText(root: unknown): Rejected | null {
+  for (const node of walk(root)) {
+    const badKey = node.key !== undefined && unsaveable(node.key);
+    if (!badKey && !(typeof node.value === 'string' && unsaveable(node.value))) continue;
+    return { statusCode: 400, code: 'TEXT_INVALID', field: pathOf(badKey ? node.parent : node), message: tmsg('Metinde kaydedilemeyen bir karakter var. Metni silip yeniden yazın.') };
+  }
+  return null;
+}
+
+/** Kaydedilecek metinler kaydedilebilir mi? Kayıttan önce dışarıya iş yaptıran uçlar için. */
+export function assertSaveable(values: Record<string, unknown>): void {
+  const bad = badText(values);
+  if (bad) throw new BadRequestException(bad);
 }
 
 /** Metin çevrilen satırın alanı null olamaz mı? Hata yalnız ilişkiyi suçlayabildiği için şemaya da bakılır. */
@@ -53,19 +87,16 @@ export function rejectedValue(error: Error, request: { body?: unknown; query?: u
   const cause = error instanceof Prisma.PrismaClientValidationError ? (text.trim().split('\n').at(-1) ?? '') : `${text} ${JSON.stringify((error as Prisma.PrismaClientKnownRequestError).meta ?? {})}`;
   if (BAD_TEXT.test(cause)) {
     for (const part of parts) {
-      for (const { path, value } of walk(part)) {
-        const badKey = path.length > 0 && unsaveable(path.at(-1)!);
-        if (!badKey && !(typeof value === 'string' && unsaveable(value))) continue;
-        return { statusCode: 400, code: 'TEXT_INVALID', field: (badKey ? path.slice(0, -1) : path).join('.'), message: tmsg('Metinde kaydedilemeyen bir karakter var. Metni silip yeniden yazın.') };
-      }
+      const bad = badText(part);
+      if (bad) return bad;
     }
   }
   if (error instanceof Prisma.PrismaClientValidationError) {
     for (const part of parts) {
-      for (const { path, value } of walk(part)) {
-        const name = path.at(-1);
-        if (value !== null || !name || !/^\w+$/.test(name) || !required(text, name)) continue;
-        return { statusCode: 400, code: 'VALUE_REQUIRED', field: path.join('.'), message: tmsg('{alan} alanı boş bırakılamaz; değer gönderin ya da alanı hiç göndermeyin.', { alan: path.join('.') }) };
+      for (const node of walk(part)) {
+        if (node.value !== null || !node.key || !/^\w+$/.test(node.key) || !required(text, node.key)) continue;
+        const field = pathOf(node);
+        return { statusCode: 400, code: 'VALUE_REQUIRED', field, message: tmsg('{alan} alanı boş bırakılamaz; değer gönderin ya da alanı hiç göndermeyin.', { alan: field }) };
       }
     }
   }

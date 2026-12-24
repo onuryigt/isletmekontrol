@@ -17,6 +17,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
+import { assertSaveable } from '../common/unsaveable-value';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 import { warnIfLow } from './credit-alert';
@@ -644,6 +645,8 @@ export class AiService {
 
   /** Soru sorulabilir mi: ayar, hazır soru anahtarı ve konuşmanın sahibi. */
   async assertAskable(access: Access, dto: AskDto) {
+    // Soru yanıttan sonra kaydedilir: kaydedilemeyecek metin sağlayıcıya gitmeden ve kredi ayrılmadan reddedilir.
+    assertSaveable({ text: dto.text, attachment: { name: dto.attachment?.name } });
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
     if (dto.tool && !toolMeta(dto.tool)) throw new BadRequestException('Hazır soru bulunamadı.');
