@@ -50,7 +50,7 @@ data: {"topics":["TASKS"]}
 | `FINANCE` | Toplu fatura okuma bitti (yeniden okuma dahil) ve öteki gider bildirimleri | Toplu fatura okuma |
 | ötekiler | O kategoride bildirim | O kategorinin sayfası |
 
-İzin kararı, kararı verebilecek öteki yöneticilere de gider: bekleyenler listesi kendiliğinden kısalır. Kaldırılan ya da verilen açık vardiya şubede vardiya görebilen herkese gider.
+İzin kararı, kararı verebilecek öteki yöneticilere de gider: bekleyenler listesi kendiliğinden kısalır. Yayınlanan, kaldırılan ya da verilen açık vardiya şubede vardiya görebilen herkese gider (bildirim açılmasa da). Devir ya da takas teklifi kabul edilince teklifi açan kişiye de gider.
 
 "Hazır" ve "hazırlanamadı" mesajları için ayrı olay yoktur; bildirimin kendisi kullanılır: `REPORT_FILE_READY`, `REPORT_FILE_FAILED`, `FINANCE_INVOICE_BATCH_READ`.
 
