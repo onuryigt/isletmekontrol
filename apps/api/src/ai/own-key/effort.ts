@@ -35,6 +35,8 @@ export interface ThinkingSetting {
   label: string;
 }
 
+const ALL: readonly Effort[] = ['low', 'medium', 'high'];
+
 /** Düşünme de çıktıya sayılır: yanıt payının üstüne düşünme payı. */
 const THINKING_ROOM: Record<Effort, number> = { low: 2048, medium: 8192, high: 16000 };
 
@@ -61,33 +63,36 @@ const GEMINI_LEVELS: Record<string, readonly Effort[]> = {
 /** Desteklenmeyen düzeyde bir aşağısı, o da yoksa bir yukarısı. */
 function nearest(levels: readonly Effort[], effort: Effort): Effort {
   if (levels.includes(effort)) return effort;
-  const order: Effort[] = ['low', 'medium', 'high'];
-  const i = order.indexOf(effort);
-  return order.slice(0, i).reverse().find((e) => levels.includes(e)) ?? order.slice(i + 1).find((e) => levels.includes(e)) ?? levels[0]!;
+  const i = ALL.indexOf(effort);
+  return ALL.slice(0, i).reverse().find((e) => levels.includes(e)) ?? ALL.slice(i + 1).find((e) => levels.includes(e)) ?? levels[0]!;
 }
 
-export function thinkingFor(provider: OwnKeyProvider, model: string, effort: Effort | undefined): ThinkingSetting | null {
-  if (!effort) return null;
+/** Modelin gerçekten ayırt ettiği düşünme derinlikleri; sağlayıcının ayarı yoksa boş. */
+export function thinkingLevels(provider: OwnKeyProvider, model: string): Effort[] {
   const id = model.trim().toLowerCase();
   switch (provider) {
     case 'claude':
-      if (!CLAUDE_EFFORT.test(id)) return null;
-      return { body: { output_config: { effort } }, maxOutputTokens: THINKING_ROOM[effort], label: `Düşünme çabası: ${effort}` };
+      return CLAUDE_EFFORT.test(id) ? [...ALL] : [];
     case 'openai':
-      if (!OPENAI_REASONING.test(id)) return null;
-      return { body: { reasoning: { effort } }, maxOutputTokens: THINKING_ROOM[effort], label: `Düşünme çabası: ${effort}` };
-    case 'xai': {
-      if (!XAI_REASONING.test(id)) return null;
-      const value = id.startsWith('grok-4.3') && effort === 'high' ? 'medium' : effort;
-      return { body: { reasoning_effort: value }, maxOutputTokens: THINKING_ROOM[effort], label: `Düşünme çabası: ${value}` };
-    }
-    case 'gemini': {
-      const levels = GEMINI_LEVELS[id.replace(/^models\//, '')];
-      if (!levels) return null;
-      const value = nearest(levels, effort);
-      return { body: { generationConfig: { thinkingConfig: { thinkingLevel: value.toUpperCase() } } }, maxOutputTokens: THINKING_ROOM[effort], label: `Düşünme çabası: ${value}` };
-    }
+      return OPENAI_REASONING.test(id) ? [...ALL] : [];
+    case 'xai':
+      return !XAI_REASONING.test(id) ? [] : id.startsWith('grok-4.3') ? ['low', 'medium'] : [...ALL];
+    case 'gemini':
+      return [...(GEMINI_LEVELS[id.replace(/^models\//, '')] ?? [])];
     default:
-      return null;
+      return [];
   }
+}
+
+export function thinkingFor(provider: OwnKeyProvider, model: string, effort: Effort | undefined): ThinkingSetting | null {
+  const levels = thinkingLevels(provider, model);
+  if (!effort || !levels.length) return null;
+  const value = nearest(levels, effort);
+  const body: Record<OwnKeyProvider, Record<string, unknown>> = {
+    claude: { output_config: { effort: value } },
+    openai: { reasoning: { effort: value } },
+    xai: { reasoning_effort: value },
+    gemini: { generationConfig: { thinkingConfig: { thinkingLevel: value.toUpperCase() } } },
+  };
+  return { body: body[provider], maxOutputTokens: THINKING_ROOM[effort], label: `Düşünme çabası: ${value}` };
 }

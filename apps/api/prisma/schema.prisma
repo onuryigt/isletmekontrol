@@ -6678,6 +6678,10 @@ model AiConversation {
   topic         String   @default("GENERAL") @db.VarChar(16)
   /// s-ai: arşivlenen konuşma "Arşiv" sekmesinde görünür.
   archivedAt    DateTime? @map("archived_at")
+  /// Seçilen düşünme derinliği: low, medium, high. Boş: seçilmedi.
+  effort        String?  @db.VarChar(8)
+  /// Arka planda gelen, henüz görülmemiş yanıt sayısı; kişinin kendi sorusu sayılmaz.
+  unreadCount   Int      @default(0) @map("unread_count")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -6685,6 +6689,47 @@ model AiConversation {
   @@index([accountId])
   @@index([membershipId, lastMessageAt])
   @@map("ai_conversations")
+}
+
+/// Arka planda hazırlanan asistan yanıtı. Soru konuşmaya hemen yazılır; iş durumunu ve krediyi taşır.
+model AiRun {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  membershipId   String    @map("membership_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  questionId     String    @map("question_id") @db.Uuid
+  answerId       String?   @map("answer_id") @db.Uuid
+  /// Ekranın ürettiği kimlik: kopan istek yinelenince aynı iş döner.
+  requestId      String    @map("request_id") @db.Uuid
+  requestHash    String    @map("request_hash") @db.Char(64)
+  /// PENDING | RUNNING | READY | FAILED
+  status         String    @default("PENDING")
+  /// Çalışırken READING ya da THINKING.
+  step           String?
+  /// İstekte verilen hazır soru; `reading` o an okunan rapor.
+  tool           String?   @db.VarChar(40)
+  reading        String?   @db.VarChar(40)
+  model          String?   @db.VarChar(60)
+  effort         String?   @db.VarChar(8)
+  /// Ayrılan kredi (ai_call_holds).
+  holdId         String?   @map("hold_id") @db.Uuid
+  errorCode      String?   @map("error_code")
+  error          String?
+  credits        Int       @default(0)
+  attempts       Int       @default(0)
+  /// Sonuç henüz ne görüldü ne bildirildi.
+  noticePending  Boolean   @default(false) @map("notice_pending")
+  /// Durumu en son ne zaman bekleyen ekran sordu.
+  watchedAt      DateTime  @default(now()) @map("watched_at")
+  heartbeatAt    DateTime  @default(now()) @map("heartbeat_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  startedAt      DateTime? @map("started_at")
+  finishedAt     DateTime? @map("finished_at")
+
+  @@unique([accountId, membershipId, requestId])
+  @@index([accountId, conversationId])
+  @@map("ai_runs")
 }
 
 enum AiMessageRole {
@@ -6711,6 +6756,13 @@ model AiMessage {
   rating         Int?          @db.SmallInt
   ratingNote     String?       @map("rating_note") @db.VarChar(300)
   ratedAt        DateTime?     @map("rated_at")
+  /// Yanıtı veren sağlayıcı, saydığı birimler ve seçilen derinlik; hazır soruda ve eski yanıtta boş.
+  provider       String?       @db.VarChar(16)
+  inputTokens    Int?          @map("input_tokens")
+  outputTokens   Int?          @map("output_tokens")
+  effort         String?       @db.VarChar(8)
+  /// Yanıtın hazırlanma süresi; eski yanıtta boş.
+  durationMs     Int?          @map("duration_ms")
   createdAt      DateTime      @default(now()) @map("created_at")
 
   @@index([accountId])

@@ -287,6 +287,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AiCreditEntry: 'accountId',
   AiConversation: 'accountId',
   AiMessage: 'accountId',
+  AiRun: 'accountId',
   AiConnection: 'accountId',
   AiConnectionCall: 'accountId',
   AiWriteAction: 'accountId',
