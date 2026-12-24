@@ -31,6 +31,7 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
   branch_list: 'SALES_VIEW',
+  menu_suggestions: 'SALES_VIEW',
   option_sales: 'SALES_VIEW',
   delivery_sales: 'SALES_VIEW',
   table_history: 'SALES_VIEW',
@@ -469,11 +470,67 @@ const customerTransactions: Run = async (kit, ctx) => {
   };
 };
 
+// ---- Menü önerileri ----
+
+/** Bir ürün, ürün başına ortalama adedin bu payından az sattıysa az satan sayılır. */
+const LOW_SALES = 0.5;
+/** Ortalamanın anlamlı olması için gereken en az ürün. */
+const MIN_PRODUCTS = 3;
+/** Marjı menünün ortalamasından bu kadar puan aşağıda olan ürün düşük marjlıdır. */
+const LOW_MARGIN_POINTS = 10;
+const SUGGESTIONS = 20;
+const NO_MARGIN: Record<string, string> = {
+  NO_PERMISSION: 'Marj önerisi verilmedi: raporun bütün şubelerinde stok değerini görme yetkisi gerekir.',
+  STOCK_OFF: 'Marj önerisi verilmedi: Stok modülü kapalı.',
+  MIXED_CURRENCY: 'Marj önerisi verilmedi: maliyet ve satışın para birimi farklı.',
+};
+/** Kural: önerinin nedeni ve sayıları satırdadır. Maliyeti eksik ürünün marjı bilinmez; marj önerisine girmez, yalnız sayısı söylenir. */
+const menuSuggestions: Run = (kit, ctx) => {
+  // Maliyet stok verisidir: dış bağlantıya yalnız o grup izinliyse verilir.
+  const allowed = !ctx.categories.length || ctx.categories.includes('OPERATIONS');
+  const params = { groupBy: 'product', ...(allowed ? { cost: 'yes' as const } : {}) };
+  return kit.collect(['Ürün', 'Gerekçe', 'Öneri', 'Adet', 'Satış tutarı', 'Marj'], [kit.link('Satış sayıları', 'sell-counts', params)], { rows: SUGGESTIONS }, async (s, fmt) => {
+    const r = await kit.report('sell-counts', { ...params, ...s.q });
+    const state = allowed ? (r.costInfo?.state ?? 'NO_PERMISSION') : 'CONNECTION';
+    const known = state === 'OK';
+    const sold = r.rows.filter((x) => num(x.quantity) > 0)
+      .map((x) => ({ product: String(x.label), quantity: num(x.quantity), revenue: num(x.revenue), marginPct: known && x._costState === 'FULL' && x.margin !== null && x.margin !== undefined ? num(x.margin) : null }));
+    const average = sold.length ? Math.round((sold.reduce((a, x) => a + x.quantity, 0) / sold.length) * 10) / 10 : 0;
+    const totalMargin = r.totals?.margin;
+    const menuMargin = known && totalMargin !== null && totalMargin !== undefined ? num(totalMargin) : null;
+    const unknown = known ? sold.filter((x) => x.marginPct === null).length : sold.length;
+    const list = sold.map((x) => {
+      const lowSales = sold.length >= MIN_PRODUCTS && x.quantity < average * LOW_SALES;
+      const lowMargin = x.marginPct !== null && (x.marginPct <= 0 || (menuMargin !== null && x.marginPct <= menuMargin - LOW_MARGIN_POINTS));
+      const reasons = [
+        ...(lowSales ? [`Az satıyor: ${nf(x.quantity)} adet, ürün başına ortalama ${nf(average)}`] : []),
+        ...(lowMargin ? [`Marjı düşük: ${pctText(x.marginPct!)}${menuMargin === null ? '' : `, menü ortalaması ${pctText(menuMargin)}`}`] : []),
+      ];
+      const advice = lowSales && lowMargin ? 'Menüde kalmasını gözden geçirin' : lowMargin ? 'Fiyatını ya da reçetesini gözden geçirin' : 'Öne çıkarın ya da menüdeki yerini gözden geçirin';
+      return { ...x, lowSales, lowMargin, reasons, advice };
+    }).filter((x) => x.reasons.length)
+      .sort((a, b) => Number(b.lowSales && b.lowMargin) - Number(a.lowSales && a.lowMargin) || Number(b.lowMargin) - Number(a.lowMargin) || (a.lowMargin ? a.marginPct! - b.marginPct! : a.quantity - b.quantity) || a.product.localeCompare(b.product, 'tr'));
+    const [slow, thin] = [list.filter((x) => x.lowSales).length, list.filter((x) => x.lowMargin).length];
+    const data = { products: sold.length, averageQuantity: average, menuMarginPct: menuMargin, unknownCost: known ? unknown : null, costState: state, lowSalesShare: LOW_SALES, lowMarginPoints: LOW_MARGIN_POINTS, suggestions: list.slice(0, SUGGESTIONS) };
+    if (!sold.length) return { text: 'kayıtlı ürün satışı yok; öneri çıkarılamıyor.', rows: [], data };
+    const margin = known
+      ? unknown ? `Maliyeti tam bilinmeyen ${nf(unknown)} ürün marj önerisine girmedi.` : ''
+      : NO_MARGIN[state] ?? 'Marj önerisi verilmedi: maliyet, bu bağlantının izinli grupları dışında.';
+    const few = sold.length < MIN_PRODUCTS ? ` Az satan ürün için en az ${MIN_PRODUCTS} ürünün satışı gerekir.` : '';
+    return {
+      text: `${list.length ? `${nf(list.length)} ürün için öneri var: ${nf(slow)} az satan, ${nf(thin)} düşük marjlı.` : 'Öneri gerektiren ürün bulunmadı.'} Dönemde satılan ${nf(sold.length)} ürüne bakıldı; hiç satılmayan ürün bu listede yer almaz.${few}${margin ? ` ${margin}` : ''}`,
+      rows: list.map((x) => [x.product, x.reasons.join('. '), x.advice, x.quantity, fmt(x.revenue), x.marginPct === null ? 'Bilinmiyor' : pctText(x.marginPct)]),
+      data,
+    };
+  });
+};
+
 export const PRESET_ANSWERS: Record<string, Run> = {
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,
   branch_list: branchList,
+  menu_suggestions: menuSuggestions,
   option_sales: optionSales,
   delivery_sales: deliverySales,
   table_history: tableHistory,

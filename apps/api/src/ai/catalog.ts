@@ -332,6 +332,14 @@ export const TOOL_CATALOG: ToolMeta[] = [
     period: true,
   },
   {
+    key: 'menu_suggestions',
+    question: 'Menüde satışı ya da marjı düşük ürünler hangileri?',
+    description: 'Menü önerileri: seçilen dönemde az satan ve kâr marjı düşük ürünler, gerekçesi ve sayılarıyla. Maliyeti tam bilinmeyen ürün marj önerisine girmez. Dönem verilmezse son 30 gün.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
     key: 'branch_top_products',
     question: 'Bu ay şubelerin en çok satan ürünleri hangileri?',
     description: 'Seçilen dönemde her şubede net satış adedi en yüksek üç ürün, adedi ve satış tutarı (satış sayıları raporu).',
@@ -508,6 +516,7 @@ const FOLLOW_UPS: Record<string, string[]> = {
   branch_basket: ['branch_change', 'branch_top_products', 'branch_list'],
   branch_no_sales: ['branch_list', 'branch_change', 'revenue_today'],
   branch_list: ['branch_change', 'branch_no_sales', 'branch_top_products'],
+  menu_suggestions: ['top_products', 'sales_by_category', 'net_profit'],
   option_sales: ['top_products', 'sales_by_category'],
   delivery_sales: ['daily_sales', 'sales_by_category', 'busiest_hours'],
   table_history: ['covers_today', 'busiest_hours', 'cancellations'],

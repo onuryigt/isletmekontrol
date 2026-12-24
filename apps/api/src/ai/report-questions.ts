@@ -209,6 +209,13 @@ export const REPORT_RULES: ReportRule[] = [
     not: /\b(?:cari|borc|alaca[kg]|tedarikci|fatura|yeni)\w*/,
     words: only('musteri\\w*|uye(?:ler\\w*)?|sadakat\\w*|islem\\w*|hareket\\w*|puan\\w*|kazan\\w*|kullan\\w*|son'),
   },
+  // ---- Hazır sorular: menü önerisi ----
+  {
+    key: 'menu_suggestions', period: { kind: 'days', n: 30 }, first: true, months: true,
+    all: [/\b(?:menu|urun)\w*/, /\bmenu\w* oner\w*|\b(?:marj|satis)\w* (?:(?:ya da|veya|ve) \w+ )?(?:dusuk|zayif|az)\b|\b(?:dusuk|zayif) (?:marj|satis)\w*|\b(?:en )?az sat(?:an|ilan|iyor)\w*|\bmenuden (?:cikar|kaldir)\w*/],
+    not: new RegExp(`${STAFF.source}|\\b(?:stok|subel[ae]r|(?:satan|satilan) sube|kategori|saat|masa|fiyat|mutfak|hazir|qr)\\w*`),
+    words: only('menu\\w*|urun\\w*|marj\\w*|oner\\w*|zayif|az|cikar\\w*|kaldir\\w*|gerek\\w*', SELLS),
+  },
   // ---- Hazır sorular: şubeler ----
   {
     key: 'branch_top_products', period: MONTH, first: true, byBranch: true,

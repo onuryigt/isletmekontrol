@@ -113,3 +113,13 @@ describe('hazır soruların eşleşmesi: veri alanları', () => {
     not('option_sales', ['Seçenek nasıl eklenir', 'seçenek fiyatları', 'porsiyon maliyeti']);
   });
 });
+
+describe('hazır soruların eşleşmesi: menü önerisi', () => {
+  it('az satan ve düşük marjlı ürün soruları', () => {
+    all('menu_suggestions', ['Menü önerileri', 'Marjı düşük ürünler', 'Geçen ay düşük satışlı ürünler', 'En az satan ürünler', 'Son 3 ayda en az satılan ürünler', 'Kadıköy menü önerisi'], NAMES);
+  });
+
+  it('şube, personel, menü düzenleme ve ekran soruları öneri sayılmaz', () => {
+    not('menu_suggestions', ['En az satan şube', 'En az satan garson', 'Menüye ürün nasıl eklenir', 'Menüden ürün nasıl çıkarılır', 'QR menü', 'En çok satan ürün', 'stokta azalan ürünler']);
+  });
+});

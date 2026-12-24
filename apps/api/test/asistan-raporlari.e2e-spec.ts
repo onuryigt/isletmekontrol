@@ -30,6 +30,7 @@ const REPORTS = TOOL_CATALOG.filter((t) => t.period);
 const DEFAULT_RANGE: Record<string, string> = {
   income_expense: '1 Temmuz 2026 – 21 Aralık 2026',
   branch_no_sales: 'Bugün (21 Aralık 2026)',
+  menu_suggestions: '22 Kasım 2026 – 21 Aralık 2026',
   weekly_deviations: '15 Aralık 2026 – 21 Aralık 2026',
   staff_hours: '21 Aralık 2026',
   daily_sales: '15 Aralık 2026 – 21 Aralık 2026',

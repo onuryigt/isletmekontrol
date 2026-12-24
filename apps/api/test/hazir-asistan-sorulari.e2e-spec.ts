@@ -145,6 +145,17 @@ describe('hazır asistan soruları ve veri araçları', () => {
     await point('EARN', 7, 7_000, kadikoy, '2026-12-07T12:00');
     await point('EARN', 99, 99_000, kadikoy, '2026-11-07T12:00');
 
+    // Menü önerisi (eylül): üç ürünün reçetesi ve maliyeti var, Cheesecake'in maliyeti bilinmiyor.
+    const unit = (await api().get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'adet').id;
+    const categoryId = (await api().post('/stock/categories').send({ businessId: A.businessId, name: 'Hammadde' }).expect(201)).body.id;
+    for (const [name, unitCost] of [['Latte', 1_000], ['Menemen', 8_000], ['Limonata', 1_000]] as const) {
+      const productId = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId, name: `${name} malzemesi`, unitId: unit, type: 'RAW' }).expect(201)).body.id;
+      await api().post(`/stock/products/${productId}/costs`).send({ unitId: unit, unitCost, effectiveDate: '2026-01-01' }).expect(201);
+      await api().post('/stock/recipes').send({ businessId: A.businessId, kind: 'MENU', productKey: `urun:${name}`, name, lines: [{ productId, quantity: 1, unitId: unit }], groups: [] }).expect(201);
+    }
+    const menu = await m('2026-09-10T12:00', [['Latte', 'İçecek', 20, 200_000], ['Menemen', 'Yiyecek', 15, 150_000], ['Limonata', 'İçecek', 2, 20_000], ['Cheesecake', 'Tatlı', 1, 10_000]]);
+    await db.query("UPDATE sale_items SET product_key = 'urun:' || name, tax_rate_bp = 1000 WHERE sale_id = $1", [menu]);
+
     // Kasa: gece yarısını geçen çekim oturumunun gününe yazılır; giriş, silinen gider ve nakit gider sayılmaz.
     const drawer = await insert('pos_drawers', { account_id: A.accountId, branch_id: A.branchId });
     const [{ id: owner }] = (await db.query('SELECT id FROM memberships WHERE account_id = $1 ORDER BY created_at LIMIT 1', [A.accountId])).rows;
@@ -492,6 +503,34 @@ describe('hazır asistan soruları ve veri araçları', () => {
       const own = await ask('Bu ay müşterilerin sadakat işlemleri neler?', narrow);
       expect(own.content).toContain('2 sadakat işlemi: 1 kazanım, 1 kullanım');
       expect(JSON.stringify(own.table)).not.toContain('Kadıköy');
+    });
+  });
+
+  describe('menü önerileri', () => {
+    const SEPTEMBER = { from: '2026-09-01', to: '2026-09-30' };
+
+    it('az satan ve düşük marjlı ürün gerekçesi ve raporun sayılarıyla döner; maliyeti bilinmeyen marj önerisine girmez', async () => {
+      const a = await ask('Eylül ayında menü önerileri');
+      expect(a.intent).toBe('menu_suggestions');
+      const r = await panel('/sales-reports/sell-counts', { ...SEPTEMBER, groupBy: 'product', cost: 'yes' });
+      const row = (label: string) => r.rows.find((x: any) => x.label === label);
+      expect([row('Menemen')._costState, row('Cheesecake')._costState, row('Cheesecake').margin]).toEqual(['FULL', 'NONE', null]);
+      expect(a.table.rows).toEqual([
+        ['Menemen', `Marjı düşük: ${pct(row('Menemen').margin)}, menü ortalaması ${pct(r.totals.margin)}`, 'Fiyatını ya da reçetesini gözden geçirin', 15, tl(150_000), pct(row('Menemen').margin)],
+        ['Cheesecake', 'Az satıyor: 1 adet, ürün başına ortalama 9,5', 'Öne çıkarın ya da menüdeki yerini gözden geçirin', 1, tl(10_000), 'Bilinmiyor'],
+        ['Limonata', 'Az satıyor: 2 adet, ürün başına ortalama 9,5', 'Öne çıkarın ya da menüdeki yerini gözden geçirin', 2, tl(20_000), pct(row('Limonata').margin)],
+      ]);
+      expect(a.content).toContain('3 ürün için öneri var: 2 az satan, 1 düşük marjlı.');
+      expect(a.content).toContain('Maliyeti tam bilinmeyen 1 ürün marj önerisine girmedi.');
+    });
+
+    it('stok yetkisi olmayana maliyet ve marj verilmez, yalnız satışa bakan öneri gelir', async () => {
+      const a = await ask('Eylül ayında menü önerileri', narrow);
+      expect(a.table.rows.map((x: any[]) => [x[0], x[5]])).toEqual([['Cheesecake', 'Bilinmiyor'], ['Limonata', 'Bilinmiyor']]);
+      expect(a.content).toContain('stok değerini görme yetkisi gerekir');
+      expect(JSON.stringify(a)).not.toContain('Marjı düşük');
+      expect((await ask('Eylül ayında menü önerileri', bare)).table ?? null).toBeNull();
+      expect((await ask('Kadıköy Eylül ayında menü önerileri')).content).toContain('öneri çıkarılamıyor');
     });
   });
 

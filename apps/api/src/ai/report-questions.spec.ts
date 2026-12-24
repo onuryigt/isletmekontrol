@@ -197,7 +197,7 @@ describe('rapor soruları', () => {
 
   it('araç yalnız gösterebildiği dönemi kabul eder, dönem yoksa varsayılanı kullanır', () => {
     const of = (key: string, text: string) => reportPeriodOf(key, normalizeTr(text));
-    const other: Record<string, object> = { income_expense: { kind: 'months', n: 6 }, revenue_period: { kind: 'today' }, branch_no_sales: { kind: 'today' }, weekly_deviations: { kind: 'days', n: 7 }, staff_hours: { kind: 'week' }, daily_sales: { kind: 'days', n: 7 }, top_products: { kind: 'lastWeek' } };
+    const other: Record<string, object> = { income_expense: { kind: 'months', n: 6 }, revenue_period: { kind: 'today' }, branch_no_sales: { kind: 'today' }, menu_suggestions: { kind: 'days', n: 30 }, weekly_deviations: { kind: 'days', n: 7 }, staff_hours: { kind: 'week' }, daily_sales: { kind: 'days', n: 7 }, top_products: { kind: 'lastWeek' } };
     for (const { key } of REPORT_RULES) expect([key, of(key, '')]).toEqual([key, other[key] ?? { kind: 'month' }]);
     expect(of('net_profit', 'son 3 ay')).toEqual({ kind: 'months', n: 3 });
     expect(of('cancellations', 'son 3 ay')).toBeNull();
