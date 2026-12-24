@@ -15,12 +15,15 @@ import type { ReportResult } from '../sales/sales-depth.service';
 import { normalizeTr } from './catalog';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { DayRange, rangeText, spanDays } from './period';
+import { money } from './business-day';
+import type { TransactionQueryDto } from '../loyalty/loyalty.dto';
+import type { LoyaltyService } from '../loyalty/loyalty.service';
 import { hoursText } from '../workforce/shift-issues';
 import type { WorkingHoursService } from '../workforce/working-hours.service';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
 import type { ToolSource } from './tools';
 
-export type ReportPermission = 'POS_REPORTS_VIEW' | 'REPORT_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
+export type ReportPermission = 'LOYALTY_MANAGE' | 'POS_REPORTS_VIEW' | 'REPORT_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
@@ -28,6 +31,10 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
   branch_list: 'SALES_VIEW',
+  option_sales: 'SALES_VIEW',
+  delivery_sales: 'SALES_VIEW',
+  table_history: 'SALES_VIEW',
+  customer_transactions: 'LOYALTY_MANAGE',
   weekly_deviations: 'SALES_VIEW',
   staff_products: 'SALES_VIEW',
   staff_hours: 'REPORT_VIEW',
@@ -43,6 +50,7 @@ export interface PresetKit {
   report: (slug: string, q: Partial<DepthQueryDto>, range?: DayRange) => Promise<ReportResult>;
   link: (label: string, slug: string, params?: Record<string, string>, range?: DayRange) => ToolSource;
   read: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+  loyalty: (q: TransactionQueryDto) => ReturnType<LoyaltyService['transactions']>;
   hours: (q: DayRange & { branchIds: string[] }) => ReturnType<WorkingHoursService['report']>;
 }
 type Run = (kit: PresetKit, ctx: Ctx) => Promise<Answer>;
@@ -373,11 +381,103 @@ const weeklyDeviations: Run = (kit, ctx) => {
   });
 };
 
+// ---- Veri alanları: seçenek, paket servis, masa, müşteri ----
+
+const optionSales: Run = (kit) => {
+  return kit.collect(['Seçim grubu', 'Seçenek', 'Adet', 'Grup içi pay', 'Ek ciro'], [kit.link('Seçenek satışları', 'option-sales')], { rows: 30 }, async (s, fmt) => {
+    const r = await kit.report('option-sales', s.q);
+    const list = r.rows.map((x) => ({ group: String(x.group), option: String(x.option), quantity: num(x.quantity), sharePct: num(x.share), extra: num(x.extra) }))
+      .sort((a, b) => b.quantity - a.quantity || b.extra - a.extra || a.option.localeCompare(b.option, 'tr'));
+    const data = { quantity: num(r.totals?.quantity), extra: num(r.totals?.extra), options: list.slice(0, PRODUCTS) };
+    if (!list.length) return { text: 'seçenekli satış kaydı yok. Yalnız satış ekranında seçilen seçenekler sayılır.', rows: [], data };
+    const [top] = list;
+    return {
+      text: `En çok seçilen ${top.option} (${top.group}): ${nf(top.quantity)} adet. Toplam ${nf(data.quantity)} seçim, seçeneklerden ek ciro ${fmt(data.extra)}. Yalnız satış ekranında seçilenler sayılır.`,
+      rows: list.map((x) => [x.group, x.option, x.quantity, pctText(x.sharePct), fmt(x.extra)]),
+      data,
+    };
+  });
+};
+
+const deliverySales: Run = (kit) =>
+  kit.collect(['Platform ya da kanal', 'Tür', 'Fiş', 'Ciro', 'Tahmini komisyon', 'Komisyon sonrası'], [kit.link('Satış kanalları', 'channels')], {}, async (s, fmt) => {
+    const r = await kit.report('channels', s.q);
+    const parts = r.rows.filter((x) => String(x.label).startsWith('Paket'));
+    const of = (kind: string) => parts.find((x) => String(x.label).endsWith(kind));
+    const [market, own] = [of('pazaryeri'), of('komisyonsuz')];
+    const [net, receipts, all] = [num(market?.net) + num(own?.net), num(market?.receipts) + num(own?.receipts), num(r.totals?.net)];
+    const platforms = (r.sections?.[0]?.rows ?? []).filter((x) => num(x.receipts) || num(x.net))
+      .map((x) => ({ label: String(x.label), type: String(x.type), receipts: num(x.receipts), net: num(x.net), commission: x.after === null ? null : num(x.commission), after: x.after === null ? null : num(x.after) }));
+    const sharePct = all > 0 ? Math.round((net / all) * 1000) / 10 : null;
+    const data = { net, receipts, sharePct, marketplace: { net: num(market?.net), receipts: num(market?.receipts) }, own: { net: num(own?.net), receipts: num(own?.receipts) }, platforms };
+    if (!platforms.length) return { text: 'paket servis satışı yok.', rows: [], data };
+    const missing = platforms.some((x) => x.after === null) ? ' Komisyon oranı girilmemiş platformun komisyonu hesaplanmadı.' : '';
+    return {
+      text: `Paket servis cirosu ${fmt(net)}, ${nf(receipts)} fiş${sharePct === null ? '' : `; cironun ${pctText(sharePct)} kadarı`}. Pazaryeri ${fmt(num(market?.net))}, komisyonsuz ${fmt(num(own?.net))}.${missing}`,
+      rows: platforms.map((x) => [x.label, x.type, x.receipts, fmt(x.net), x.commission === null ? '—' : fmt(x.commission), x.after === null ? '—' : fmt(x.after)]),
+      data,
+    };
+  });
+
+const LATEST = 15;
+const stampText = (v: unknown) => (v ? `${dayText(String(v).slice(0, 10))} ${String(v).slice(11, 16)}` : '—');
+const tableHistory: Run = (kit) =>
+  kit.collect(['Masa', 'Şube', 'Kapanış', 'Süre', 'Kişi', 'Tutar', 'Durum'], [kit.link('Masa geçmişi', 'table-history')], {}, async (s, fmt) => {
+    const r = await kit.report('table-history', { ...s.q, limit: LATEST });
+    const card = (key: string) => r.cards?.find((c) => c.key === key)?.value;
+    const [count, receipts, net, guests, minutes] = [num(r.count), num(card('receipts')), num(card('net')), num(card('guests')), card('minutes')];
+    const latest = r.rows.slice(0, LATEST).map((x) => ({ table: String(x.table), branch: String(x.branch), closed: x.closed as string | null, minutes: x.minutes === null ? null : num(x.minutes), guests: x.guests === null ? null : num(x.guests), total: num(x.total), status: String(x.status) }));
+    const data = { count, receipts, net, guests, avgMinutes: minutes ?? null, latest };
+    if (!count) return { text: 'masalı adisyon kaydı yok.', rows: [], data };
+    return {
+      text: `${nf(count)} masalı adisyon; kapanan ${nf(receipts)}, ciro ${fmt(net)}, ${nf(guests)} kişi${minutes === null || minutes === undefined ? '' : `, ortalama oturma ${hoursText(num(minutes))}`}.${count > latest.length ? ` Tabloda en son ${LATEST} adisyon gösteriliyor.` : ''}`,
+      rows: latest.map((x) => [x.table, x.branch, stampText(x.closed), x.minutes === null ? '—' : hoursText(x.minutes), x.guests ?? '—', fmt(x.total), x.status]),
+      data,
+    };
+  });
+
+const LOYALTY_KINDS = { EARN: 'Kazanım', REDEEM: 'Kullanım', ADJUST: 'Düzeltme', EXPIRE: 'Süresi dolan' } as const;
+const LOYALTY_BUSINESSES = 10;
+/** Yalnız okuyan hareket listesi kullanılır: sadakat raporu açılınca süresi dolan bakiyeleri işler. */
+const customerTransactions: Run = async (kit, ctx) => {
+  const { from, to } = ctx.period;
+  const businesses = [...new Map(ctx.branches.map((b) => [b.businessId, b])).values()];
+  const counts = { EARN: 0, REDEEM: 0, ADJUST: 0, EXPIRE: 0 };
+  const items: { at: Date; row: Cell[] }[] = [];
+  for (const b of businesses.slice(0, LOYALTY_BUSINESSES)) {
+    const q = { businessId: b.businessId, from, to, ...(ctx.branch ? { branchId: ctx.branch.id } : {}) };
+    const list = await kit.loyalty({ ...q, limit: LATEST });
+    if (!list.total) continue;
+    for (const kind of Object.keys(counts) as (keyof typeof counts)[]) counts[kind] += (await kit.loyalty({ ...q, kind, limit: 1 })).total;
+    for (const t of list.items) {
+      const at = new Date(t.createdAt);
+      const when = at.toLocaleString('tr-TR', { timeZone: b.tz, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      items.push({ at, row: [when, t.memberName ?? '—', LOYALTY_KINDS[t.kind as keyof typeof LOYALTY_KINDS] + (t.reversed ? ' (geri alındı)' : ''), t.points, t.amount === null ? '—' : money(t.amount, b.currency), t.branchName ?? '—'] });
+    }
+  }
+  const total = Object.values(counts).reduce((a, n) => a + n, 0);
+  const sources = [{ label: 'Sadakat hareketleri', path: '/panel/sadakat/hareketler' }];
+  const more = businesses.length > LOYALTY_BUSINESSES ? ` İlk ${LOYALTY_BUSINESSES} işletme okundu; diğerleri için işletmenin adını yazın.` : '';
+  const data = { from, to, total, earned: counts.EARN, redeemed: counts.REDEEM, adjusted: counts.ADJUST, expired: counts.EXPIRE };
+  if (!total) return { text: `${ctx.when}: müşterilerin sadakat işlemi yok.${more}`, sources, data };
+  items.sort((a, b) => b.at.getTime() - a.at.getTime());
+  return {
+    text: `${ctx.when}: ${nf(total)} sadakat işlemi: ${(Object.keys(counts) as (keyof typeof counts)[]).filter((k) => counts[k]).map((k) => `${nf(counts[k])} ${LOYALTY_KINDS[k].toLocaleLowerCase('tr')}`).join(', ')}. Geri alınan işlemler de sayılır.${total > LATEST ? ` Tabloda en son ${LATEST} işlem gösteriliyor.` : ''}${more}`,
+    table: { columns: ['Zaman', 'Müşteri', 'İşlem', 'Puan', 'Tutar', 'Şube'], rows: items.slice(0, LATEST).map((x) => x.row) },
+    sources,
+    data,
+  };
+};
+
 export const PRESET_ANSWERS: Record<string, Run> = {
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,
   branch_list: branchList,
+  option_sales: optionSales,
+  delivery_sales: deliverySales,
+  table_history: tableHistory,
+  customer_transactions: customerTransactions,
   weekly_deviations: weeklyDeviations,
   staff_products: staffProducts,
   staff_hours: staffHours,

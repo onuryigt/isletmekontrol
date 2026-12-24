@@ -21,6 +21,7 @@ import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
 import { hoursText } from '../workforce/shift-issues';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 import { WorkingHoursService } from '../workforce/working-hours.service';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
@@ -33,7 +34,7 @@ import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 /** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
-const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours']);
+const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours', 'customer_transactions']);
 export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
   busiest_hours: 'SALES_VIEW',
@@ -112,6 +113,7 @@ export class AiReportAnswers {
     private readonly finance: FinanceReportsService,
     private readonly breaks: BreaksService,
     private readonly hours: WorkingHoursService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
@@ -213,6 +215,7 @@ export class AiReportAnswers {
       report: (slug, q, range) => this.report(ctx, slug, q, range),
       link: (label, slug, params, range) => this.link(ctx, label, slug, params, range),
       read: (fn) => this.db.run(ctx.access, fn),
+      loyalty: (q) => this.loyalty.transactions(ctx.access, q),
       hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),
     };
   }

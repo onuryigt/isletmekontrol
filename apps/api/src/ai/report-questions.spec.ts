@@ -211,7 +211,7 @@ describe('rapor soruları', () => {
     const catalog = TOOL_CATALOG.filter((t) => t.period);
     expect(REPORT_RULES.map((r) => r.key).sort()).toEqual([...KEYS].sort());
     expect(catalog.map((t) => t.key).sort()).toEqual([...KEYS].sort());
-    expect(catalog.filter((t) => t.personal).map((t) => t.key).sort()).toEqual(['staff_breaks', 'staff_hours', 'staff_products', 'staff_sales']);
+    expect(catalog.filter((t) => t.personal).map((t) => t.key).sort()).toEqual(['customer_transactions', 'staff_breaks', 'staff_hours', 'staff_products', 'staff_sales']);
     for (const t of catalog) expect([t.key, analysisTool('Bunu yorumla', t.key)]).toEqual([t.key, t.personal ? null : t.key]);
   });
 });

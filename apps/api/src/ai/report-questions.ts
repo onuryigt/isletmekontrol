@@ -184,6 +184,31 @@ export const REPORT_RULES: ReportRule[] = [
     not: new RegExp(`${STAFF.source}|\\b(?:butce|hedef|stok|kasa|vardiya|maliyet|recete)\\w*`),
     words: only('sapma\\w*|dikkat|iste(?:yen|yenler)|ceken|haftalik|olagan\\w*|sira|disi\\w*|anormal\\w*|gunler\\w*|gun', SOLD),
   },
+  // ---- Hazır sorular: seçenek, paket servis, masa ve müşteri ----
+  {
+    key: 'option_sales', period: MONTH, first: true, months: true,
+    all: [/\b(?:secenek|opsiyon|porsiyon)\w*/, new RegExp(`${SELLS.source}|\\b(?:tercih|secil|rapor)\\w*`)],
+    not: new RegExp(`${PROFIT}|${STAFF.source}|\\b(?:stok|maliyet|fiyat|recete|menu)\\w*`),
+    words: only('secenek\\w*|opsiyon\\w*|porsiyon\\w*|tercih|secil\\w*|urun\\w*|ek', SELLS),
+  },
+  {
+    key: 'delivery_sales', period: MONTH, first: true, months: true,
+    all: [/\bpaket\w*/, new RegExp(`${SELLS.source}|\\b(?:servis|siparis|platform)\\w*`)],
+    not: new RegExp(`${PROFIT}|${STAFF.source}|\\b(?:hazir|bekle|acik|yolda|iptal|stok|ucret|kurye|nakit|kart)\\w*`),
+    words: only('paket\\w*|servis\\w*|siparis\\w*|teslimat\\w*|platform\\w*|fis\\w*', SELLS),
+  },
+  {
+    key: 'table_history', period: MONTH, first: true, months: true,
+    all: [/\bmasa\w*/, /\bgecmis\w*|\b(?:adisyon|oturma)\w*/],
+    not: new RegExp(`${STAFF.source}|\\b(?:acik|bos|dolu|su an|rezervasyon|iptal|birlestir|tasi)\\w*`),
+    words: only('masa\\w*|gecmis\\w*|adisyon\\w*|oturma\\w*|sure\\w*|ortalama\\w*|hesap\\w*|kapan\\w*'),
+  },
+  {
+    key: 'customer_transactions', period: MONTH, first: true, months: true,
+    all: [/\b(?:musteri|uye|sadakat)\w*/, /\b(?:islem|hareket)\w*|\bpuan (?:kazan|kullan)\w*|\bsadakat puan\w*/],
+    not: /\b(?:cari|borc|alaca[kg]|tedarikci|fatura|yeni)\w*/,
+    words: only('musteri\\w*|uye(?:ler\\w*)?|sadakat\\w*|islem\\w*|hareket\\w*|puan\\w*|kazan\\w*|kullan\\w*|son'),
+  },
   // ---- Hazır sorular: şubeler ----
   {
     key: 'branch_top_products', period: MONTH, first: true, byBranch: true,

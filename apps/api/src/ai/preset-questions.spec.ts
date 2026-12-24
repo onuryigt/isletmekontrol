@@ -97,3 +97,19 @@ describe('hazır soruların eşleşmesi: operasyon', () => {
     not('weekly_deviations', ['Bugünkü sapmalar', 'Bu ay sapma var mı', 'Bütçe sapması ne kadar', 'Stok sapması', 'Personelin sapmaları', 'sapma nasıl hesaplanır']);
   });
 });
+
+describe('hazır soruların eşleşmesi: veri alanları', () => {
+  it('seçenek, paket servis, masa ve müşteri soruları', () => {
+    all('option_sales', ['En çok seçilen seçenekler', 'Geçen hafta hangi porsiyonlar satıldı', 'Son 3 ay ürün seçenekleri satışı'], NAMES);
+    all('delivery_sales', ['Paket servis cirosu', 'Dün paket satışları', 'Geçen hafta paket siparişler', 'Kadıköy bu ay paket servis'], NAMES);
+    all('table_history', ['Masa geçmişi', 'Dün masaların adisyonları', 'Geçen hafta ortalama oturma süresi masalarda'], NAMES);
+    all('customer_transactions', ['Müşteri işlemleri', 'Bu hafta sadakat hareketleri', 'Dün müşterilerin kullandığı sadakat puanları'], NAMES);
+  });
+
+  it('komşu sorular bu araçlara düşmez', () => {
+    not('delivery_sales', ['Paket siparişi nasıl alınır', 'Bekleyen paket siparişler', 'paket ücreti ne kadar', 'Paketleme malzemesi stoku', 'paket servis hariç ciro', 'paket iptalleri']);
+    not('table_history', ['Açık masalar', 'Masa nasıl taşınır', '5 numaralı masanın geçmişi', 'boş masa var mı']);
+    not('customer_transactions', ['Müşteri cari hareketleri', 'müşteri borçları', 'Ahmet Yılmaz müşteri işlemleri', 'müşteri nasıl eklenir']);
+    not('option_sales', ['Seçenek nasıl eklenir', 'seçenek fiyatları', 'porsiyon maliyeti']);
+  });
+});

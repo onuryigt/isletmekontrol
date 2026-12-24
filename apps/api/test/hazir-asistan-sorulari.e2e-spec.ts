@@ -128,6 +128,23 @@ describe('hazır asistan soruları ve veri araçları', () => {
     await clock(ayse, kadikoy, '2026-12-21', '09:00', '12:00');
     await clock(ali, A.branchId, '2026-12-16', '08:00', '16:00');
 
+    // Seçenek: satış ekranından geçen iki fiş.
+    const options = async (branch: string, n: number, at: string, picks: [string, number, number][]) => {
+      const saleId = await sale(A, A.businessId, branch, at, [['Tost', 'Yiyecek', 1, 1_000]]);
+      const ticket = await insert('pos_tickets', { account_id: A.accountId, business_id: A.businessId, branch_id: branch, number: n, status: 'PAID', opened_by_name: 'Kasa', sale_id: saleId, updated_at: new Date() });
+      for (const [name, quantity, total] of picks) await insert('pos_ticket_lines', { account_id: A.accountId, ticket_id: ticket, name, product_key: `secenek:${name}`, tax_rate_bp: 0, unit_price: 0, quantity, total, kind: 'OPTION', group_name: 'Sos', added_by_name: 'Kasa', updated_at: new Date() });
+    };
+    await options(A.branchId, 1, '2026-10-05T12:00', [['Acılı', 3, 600], ['Peynirli', 1, 500]]);
+    await options(kadikoy, 2, '2026-10-06T12:00', [['Peynirli', 4, 2_000]]);
+
+    // Sadakat: iki şubede üç işlem; biri dönem dışında.
+    const loyal = await insert('loyalty_members', { account_id: A.accountId, business_id: A.businessId, code: `U${randomUUID().slice(0, 7)}`, name: 'Müşteri Zeynep', consent_at: new Date(), created_by_name: 'Test', created_at: new Date(), updated_at: new Date() });
+    const point = (kind: string, points: number, amount: number | null, branch: string, at: string) => insert('loyalty_transactions', { account_id: A.accountId, business_id: A.businessId, member_id: loyal, branch_id: branch, kind, points, amount, created_by_name: 'Test', created_at: utc(at) });
+    await point('EARN', 10, 10_000, A.branchId, '2026-12-05T12:00');
+    await point('REDEEM', -5, 500, A.branchId, '2026-12-06T12:00');
+    await point('EARN', 7, 7_000, kadikoy, '2026-12-07T12:00');
+    await point('EARN', 99, 99_000, kadikoy, '2026-11-07T12:00');
+
     // Kasa: gece yarısını geçen çekim oturumunun gününe yazılır; giriş, silinen gider ve nakit gider sayılmaz.
     const drawer = await insert('pos_drawers', { account_id: A.accountId, branch_id: A.branchId });
     const [{ id: owner }] = (await db.query('SELECT id FROM memberships WHERE account_id = $1 ORDER BY created_at LIMIT 1', [A.accountId])).rows;
@@ -413,6 +430,68 @@ describe('hazır asistan soruları ve veri araçları', () => {
       const own = await ask('Haftalık sapmalar', narrow);
       expect(own.content).toContain(tl((await panel('/sales-reports/ledger', { ...SEVEN, branchId: A.branchId })).totals.net));
       expect((await ask('Haftalık sapmalar', bare)).table ?? null).toBeNull();
+    });
+  });
+
+  describe('veri alanları raporlarıyla aynı sayıyı verir', () => {
+    const AREAS = ['daily_sales', 'option_sales', 'delivery_sales', 'table_history', 'discounts', 'customer_transactions'];
+
+    it('altı alanın her biri hazır sorudur, izinsiz kişiye ve başka hesaba kapalıdır', async () => {
+      const presets = (await panel('/ai')).presets as { key: string; question: string }[];
+      for (const key of AREAS) {
+        const p = presets.find((x) => x.key === key)!;
+        expect([key, !!p]).toEqual([key, true]);
+        const none = await ask({ tool: key, text: p.question }, bare);
+        expect([key, none.table ?? null, none.sources]).toEqual([key, null, []]);
+        expect([key, (await ask({ tool: key, text: p.question }, B.token, B)).table ?? null]).toEqual([key, null]);
+      }
+      expect((await panel('/ai', {}, bare)).presets.filter((x: any) => AREAS.includes(x.key))).toEqual([]);
+    });
+
+    it('ürün seçenekleri', async () => {
+      const range = { from: '2026-10-01', to: '2026-10-31' };
+      for (const [token, extra] of [[A.token, {}], [narrow, { branchId: A.branchId }]] as const) {
+        const a = await ask('Ekim ayında en çok seçilen seçenekler', token);
+        expect(a.intent).toBe('option_sales');
+        const r = await panel('/sales-reports/option-sales', { ...range, ...extra });
+        expect(a.table.rows).toEqual(r.rows.sort((x: any, y: any) => y.quantity - x.quantity).map((x: any) => [x.group, x.option, x.quantity, pct(x.share), tl(x.extra)]));
+        expect(a.content).toContain(`Toplam ${r.totals.quantity} seçim, seçeneklerden ek ciro ${tl(r.totals.extra)}`);
+      }
+      expect((await ask('Ekim ayında en çok seçilen seçenekler')).table.rows[0]).toEqual(['Sos', 'Peynirli', 5, expect.any(String), tl(2_500)]);
+    });
+
+    it('paket servis', async () => {
+      const a = await ask('Bu ay paket servis satışları nasıl?');
+      const r = await panel('/sales-reports/channels', DECEMBER);
+      const own = r.rows.find((x: any) => x.label === 'Paket · komisyonsuz');
+      expect([own.net, own.receipts]).toEqual([12_000, 1]);
+      expect(a.content).toContain(`Paket servis cirosu ${tl(own.net)}, 1 fiş; cironun ${pct(own.share)} kadarı`);
+      expect(a.table.rows).toEqual([['Telefon', 'Komisyonsuz', 1, tl(12_000), tl(0), tl(12_000)]]);
+      expect((await ask('Kadıköy bu ay paket servis')).content).toContain('paket servis satışı yok');
+    });
+
+    it('masa geçmişi', async () => {
+      for (const [token, extra, tables] of [[A.token, {}, ['Salon 2', 'Bahçe 1']], [narrow, { branchId: A.branchId }, ['Bahçe 1']]] as const) {
+        const a = await ask('Bu ay masaların adisyon geçmişi nasıl?', token);
+        const r = await panel('/sales-reports/table-history', { ...DECEMBER, ...extra });
+        expect(a.table.rows.map((x: string[]) => x[0])).toEqual(tables);
+        expect(a.table.rows.map((x: string[]) => x[5])).toEqual(r.rows.map((x: any) => tl(x.total)));
+        expect(a.content).toContain(`${r.count} masalı adisyon; kapanan ${r.count}, ciro ${tl(r.totals.total)}, ${r.totals.guests} kişi`);
+      }
+      expect((await ask('Masa geçmişi')).table.rows[0]).toEqual(['Salon 2', 'Kadıköy', '17 Aralık 2026 13:00', '30 dk', 2, tl(38_000), expect.any(String)]);
+    });
+
+    it('müşteri işlemleri; ad yalnız tabloda', async () => {
+      const a = await ask('Bu ay müşterilerin sadakat işlemleri neler?');
+      expect(a.intent).toBe('customer_transactions');
+      const r = await panel('/loyalty/transactions', { businessId: A.businessId, ...DECEMBER });
+      expect(a.table.rows.map((x: any[]) => [x[1], x[3]])).toEqual(r.items.map((x: any) => [x.memberName, x.points]));
+      expect(a.content).toContain(`${r.total} sadakat işlemi: 2 kazanım, 1 kullanım`);
+      expect(a.content).not.toContain('Zeynep');
+      expect(a.table.rows[0][0]).toContain('7 Aralık 2026');
+      const own = await ask('Bu ay müşterilerin sadakat işlemleri neler?', narrow);
+      expect(own.content).toContain('2 sadakat işlemi: 1 kazanım, 1 kullanım');
+      expect(JSON.stringify(own.table)).not.toContain('Kadıköy');
     });
   });
 
