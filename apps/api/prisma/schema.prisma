@@ -518,6 +518,7 @@ model Branch {
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
   posDeliveryRows PosDelivery[]
+  posDeliveryZoneRows PosDeliveryZone[]
   posExternalOrderRows PosExternalOrder[]
   posQrRequestRows PosQrRequest[]
   posQrVisitRows PosQrVisit[]
@@ -2058,7 +2059,7 @@ model SaleItem {
   ourCategory ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   staffMember Membership?      @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
 
-  @@index([accountId])
+  // account_id ile başlayan dizin eklenmemeli (20270301214000).
   @@index([saleId])
   @@map("sale_items")
 }
@@ -2093,7 +2094,7 @@ model SalePayment {
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   sale    Sale    @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
 
-  @@index([accountId])
+  // account_id ile başlayan dizin eklenmemeli (20270301214000).
   @@index([saleId])
   @@map("sale_payments")
 }
@@ -6156,6 +6157,13 @@ model StockCostRecord {
   createdById   String?           @map("created_by_id") @db.Uuid
   createdByName String            @map("created_by_name")
   createdAt     DateTime          @default(now()) @map("created_at")
+  /// Kayıttan önceki maliyetin tarihi (elle girilen kayıtta yazılır; iptalde karta geri konur).
+  previousCostAt  DateTime? @map("previous_cost_at") @db.Date
+  /// Elle girilen kaydın iptali.
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelledById   String?   @map("cancelled_by_id") @db.Uuid
+  cancelledByName String?   @map("cancelled_by_name")
+  cancelReason    String?   @map("cancel_reason")
 
   account Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
   product StockProduct @relation(fields: [accountId, productId], references: [accountId, id], onDelete: Cascade)
@@ -9946,12 +9954,35 @@ model PosAddress {
   customerId String      @map("customer_id") @db.Uuid
   customer   PosCustomer @relation(fields: [accountId, branchId, customerId], references: [accountId, branchId, id], onDelete: Cascade)
   address    String
+  /// Teslimat bölgesini belirleyen mahalle; boşsa açık adres metninden okunur.
+  neighborhood String    @default("")
   note       String
   location   String
   expiresAt  DateTime    @map("expires_at")
 
   @@index([accountId, branchId])
   @@map("pos_addresses")
+}
+
+/// Teslimat bölgesi (mahalle listesi). Tutarlar kuruş; ücret KDV dahil. `minimum` boşsa şubenin alt sınırı geçerlidir.
+model PosDeliveryZone {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  branch        Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  name          String
+  neighborhoods String[]
+  minimum       Int?
+  fee           Int      @default(0)
+  taxRateBp     Int      @default(0) @map("tax_rate_bp")
+  active        Boolean  @default(true)
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([branchId, name])
+  @@index([accountId, branchId])
+  @@map("pos_delivery_zones")
 }
 
 model PosCourierShift {
@@ -10001,6 +10032,11 @@ model PosDelivery {
   kitchenDue     DateTime?          @map("kitchen_due")
   kitchenAt      DateTime?          @map("kitchen_at")
   completedAt    DateTime?          @map("completed_at")
+  /// Sipariş anındaki bölge ve ücret (adisyondaki "Teslimat ücreti" satırıyla aynı tutar ve KDV).
+  zoneId         String?            @map("zone_id") @db.Uuid
+  zoneName       String?            @map("zone_name")
+  deliveryFee    Int                @default(0) @map("delivery_fee")
+  deliveryFeeTax Int                @default(0) @map("delivery_fee_tax")
   externalOrders PosExternalOrder[]
 
   @@unique([accountId, branchId, id])
@@ -10560,6 +10596,22 @@ model PosCashMovement {
 
   @@index([accountId, branchId, createdAt])
   @@map("pos_cash_movements")
+}
+
+/// Ara sayımın onayı ya da reddi. Satır yoksa karar verilmemiştir; bir sayıma tek karar yazılır.
+model PosSpotCountDecision {
+  countId    String   @id @map("count_id") @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  /// APPROVED ya da REJECTED.
+  decision   String
+  note       String?
+  byMemberId String   @map("by_member_id") @db.Uuid
+  byName     String   @map("by_name")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([accountId, branchId])
+  @@map("pos_spot_count_decisions")
 }
 
 /// POS-10b: çevrimdışı alınıp adisyona işlenemeyen nakit (kasa farkı). Adisyon başka cihazda

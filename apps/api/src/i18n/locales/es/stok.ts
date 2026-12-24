@@ -776,6 +776,16 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisi karantinada; gönderilemez.": "{ad}: el lote {lotNo} está en cuarentena; no se puede enviar.",
   "{ad}: {lotNo} partisinde {miktar} {birim} var.": "{ad}: el lote {lotNo} tiene {miktar} {birim}.",
   "{sayi} partinin son kullanma tarihine sevk sınırından az gün kaldı; kontrol edip onaylayın.": "A {sayi} lotes les quedan menos días hasta la caducidad que el límite de envío; revise y confirme.",
+  "{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.": "{ad} no se puede pasar a esta unidad: su cantidad en la receta {recete} quedaría en 0. Elija una unidad más pequeña.",
+  "{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.": "{ad} está en una orden de producción abierta (n.º {no}). Complete o cancele la orden antes de cambiar la unidad de stock.",
+  "Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.": "La unidad de stock del producto acaba de cambiar. Actualice la página e inténtelo de nuevo.",
+  "Hedef marj %1 ile %95 arasında olmalı.": "El margen objetivo debe estar entre el 1 % y el 95 %.",
+  "KDV hariç satış fiyatı (TL)": "Precio de venta sin IVA (TL)",
+  "Hedef marj (%)": "Margen objetivo (%)",
+  "Önerilen fiyat (KDV dahil, TL)": "Precio sugerido (con IVA, TL)",
+  "Satıştan düşen": "Descontado por ventas",
+  "Maliyet kaydı bulunamadı.": "Registro de coste no encontrado.",
+  "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Este coste procede de un documento; anule el documento.",
 };
 
 export default sozluk;

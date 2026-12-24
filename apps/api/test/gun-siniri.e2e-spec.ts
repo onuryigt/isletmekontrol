@@ -258,7 +258,7 @@ describe('gün şubenin saatine göre döner', () => {
     // 01:00'daki puan o gündedir; ertesi gece 01:00'daki değildir.
     expect((await run(D, AFTER)).ratingAvg).toBe(5);
     expect((await run(BEFORE, D)).ratingAvg).toBeNull();
-    const report = await during(NOW, () => app.get(MobileExtrasService).reports(access, A.businessId!, 7));
+    const report = await during(NOW, () => app.get(MobileExtrasService).reports(access, { businessId: A.businessId!, days: 7 }));
     expect(report.daily.at(-1)!.day).toBe(D);
     expect(report.current.ratings).toBe(1);
   });

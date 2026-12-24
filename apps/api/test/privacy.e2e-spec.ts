@@ -230,6 +230,22 @@ describe('KVKK ve güvenlik', () => {
         await db.end();
       }
     });
+
+    it('silmesi 5 saniyeden uzun süren büyük hesap da silinir', async () => {
+      const D = await signup(app, 'Büyük Kapanan');
+      const db = new Client({ connectionString: testEnv().ownerUrl });
+      await db.connect();
+      try {
+        await db.query(`UPDATE accounts SET deletion_scheduled_for = now() - interval '1 day' WHERE id = $1`, [D.accountId]);
+        await db.query(`CREATE FUNCTION test_slow_purge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(6); RETURN OLD; END $$`);
+        await db.query(`CREATE TRIGGER test_slow_purge BEFORE DELETE ON accounts FOR EACH ROW WHEN (OLD.id = '${D.accountId}') EXECUTE FUNCTION test_slow_purge()`);
+        expect(await app.get(PrivacyService).purgeDueAccounts()).toContain(D.accountId);
+        expect((await db.query('SELECT 1 FROM accounts WHERE id = $1', [D.accountId])).rowCount).toBe(0);
+      } finally {
+        await db.query('DROP FUNCTION IF EXISTS test_slow_purge() CASCADE');
+        await db.end();
+      }
+    }, 60_000);
   });
 
   describe('kişisel hesabı silme', () => {

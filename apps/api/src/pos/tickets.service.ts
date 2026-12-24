@@ -49,6 +49,7 @@ import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_ENTRY, isValidQuanti
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
 import { LoyaltyRefusal } from './loyalty-pay';
 import { settleProductEarn } from './loyalty-products';
+import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
@@ -461,7 +462,7 @@ export class PosTicketsService {
   }
 
   /** POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer. */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     let id = tableTicketId;
     if (!id) {
@@ -491,6 +492,12 @@ export class PosTicketsService {
       }, effects, channel, true, !!opts.scopeNotes);
       lines.push(entry);
     }
+    // Teslimat ücreti müşterinin satırı olarak değil, bölgeden sunucuda eklenir.
+    if (opts.fee?.amount) await tx.posTicketLine.create({ data: {
+      accountId, ticketId: id, kind: FEE_KIND, name: FEE_NAME, categoryName: FEE_NAME, productKey: FEE_KEY, configKey: FEE_KEY, taxRateBp: opts.fee.taxRateBp,
+      unitPrice: opts.fee.amount, quantity: new Prisma.Decimal(1), total: opts.fee.amount,
+      addedByMembershipId: membershipId, addedByName: staffName, sortOrder: 100_000,
+    } });
     const now = new Date();
     const lineIds = lines.map(l => String(l.lineId));
     // Paket kalemi ancak gönderim saati gelince işaretlenir. QR'da bu çağrı garson onayıdır.

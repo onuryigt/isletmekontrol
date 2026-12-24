@@ -28,18 +28,18 @@ describe('yoğun şubede uzun aralıklı raporlar', () => {
     // Bugünden geriye her güne aynı sayıda fiş; onda üçü paket, yarısı komisyonlu pazaryeri.
     const day = `($2::date - n / ${PER_DAY})`;
     await run(`INSERT INTO pos_tickets (id, account_id, business_id, branch_id, terminal_id, number, status, opened_by_membership_id, opened_by_name, opened_at, closed_at, business_date, sale_id, total, paid_total, updated_at)
-      SELECT md5('fis' || n)::uuid, account_id, business_id, branch_id, terminal_id, 100000 + n, 'PAID', opened_by_membership_id, opened_by_name, ${day} + time '09:00', ${day} + time '10:00', ${day}, md5('satis' || n)::uuid, ${TOTAL}, ${TOTAL}, now()
+      SELECT md5('uzun-fis' || n)::uuid, account_id, business_id, branch_id, terminal_id, 100000 + n, 'PAID', opened_by_membership_id, opened_by_name, ${day} + time '09:00', ${day} + time '10:00', ${day}, md5('uzun-satis' || n)::uuid, ${TOTAL}, ${TOTAL}, now()
       FROM pos_tickets, generate_series(0, $3::int - 1) n WHERE id = $1`, istDay(0), SALES);
     await run(`INSERT INTO sales (id, account_id, business_id, branch_id, source_id, external_id, sold_at, opened_at, closed_at, business_date, total, order_type, table_key, table_name, table_section, guest_count, currency, updated_at)
-      SELECT md5('satis' || n)::uuid, account_id, business_id, branch_id, source_id, md5('fis' || n)::uuid::text, ${day} + time '10:00', ${day} + time '09:00', ${day} + time '10:00', ${day}, ${TOTAL},
+      SELECT md5('uzun-satis' || n)::uuid, account_id, business_id, branch_id, source_id, md5('uzun-fis' || n)::uuid::text, ${day} + time '10:00', ${day} + time '09:00', ${day} + time '10:00', ${day}, ${TOTAL},
         CASE WHEN n % 10 < 3 THEN 'DELIVERY' ELSE 'DINE_IN' END, CASE WHEN n % 10 >= 3 THEN 'masa-' || n % 60 END, CASE WHEN n % 10 >= 3 THEN 'Masa ' || n % 60 END, CASE WHEN n % 10 >= 3 THEN 'Salon' END, 2, currency, now()
       FROM sales, generate_series(0, $3::int - 1) n WHERE external_id = $1::text`, istDay(0), SALES);
     await k.db.query(`UPDATE sales SET total=0 WHERE external_id=$1::text`, [open.id]);
     await run(`INSERT INTO sale_items (id, account_id, sale_id, product_key, name, category, quantity, unit_price, total)
-      SELECT gen_random_uuid(), account_id, md5('satis' || n)::uuid, 'urun-' || i, 'Ürün ' || i, 'Kahve', 1, 2000, 2000
+      SELECT gen_random_uuid(), account_id, md5('uzun-satis' || n)::uuid, 'urun-' || i, 'Ürün ' || i, 'Kahve', 1, 2000, 2000
       FROM pos_tickets, generate_series(0, $2::int - 1) n, generate_series(1, 2) i WHERE id = $1`, SALES);
     await run(`INSERT INTO pos_deliveries (id, account_id, branch_id, ticket_id, client_op_id, channel, courier, status, payment_channel, items, note, timeline, commission_bp, created_at, completed_at)
-      SELECT gen_random_uuid(), account_id, branch_id, md5('fis' || n)::uuid, gen_random_uuid(), CASE WHEN n % 2 = 0 THEN 'GETIR' ELSE 'DELIVERY' END, 'OWN', 'DELIVERED', 'CARD', '[]', '', '[]', CASE WHEN n % 2 = 0 THEN 1250 ELSE 0 END, now(), now()
+      SELECT gen_random_uuid(), account_id, branch_id, md5('uzun-fis' || n)::uuid, gen_random_uuid(), CASE WHEN n % 2 = 0 THEN 'GETIR' ELSE 'DELIVERY' END, 'OWN', 'DELIVERED', 'CARD', '[]', '', '[]', CASE WHEN n % 2 = 0 THEN 1250 ELSE 0 END, now(), now()
       FROM pos_tickets, generate_series(0, $2::int - 1) n WHERE id = $1 AND n % 10 < 3`, SALES);
     await k.db.query('ANALYZE');
   });

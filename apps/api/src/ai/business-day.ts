@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { ITEM_UNITS } from '../sales/item-units';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import type { ToolResult } from './tools';
 
@@ -161,12 +162,12 @@ export async function reportToday(tx: Tx, branchIds: string[], now: Date, key: '
   if (key === 'top_products_today') {
     const rows = await tx.$queryRaw<{ name: string; quantity: number; amount: number; currency: string }[]>(Prisma.sql`${scope}
       SELECT i.name, s.currency,
-        SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END)::float8 AS quantity,
+        SUM(CASE WHEN s.type = 'RETURN' THEN -${ITEM_UNITS} ELSE ${ITEM_UNITS} END)::float8 AS quantity,
         SUM(CASE WHEN s.type = 'RETURN' THEN -i.total ELSE i.total END)::float8 AS amount
       ${today} JOIN sale_items i ON i.sale_id = s.id
       WHERE NOT i.treat AND NOT i.non_revenue
       GROUP BY i.name,s.currency
-      HAVING SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END) > 0
+      HAVING SUM(CASE WHEN s.type = 'RETURN' THEN -${ITEM_UNITS} ELSE ${ITEM_UNITS} END) > 0
       ORDER BY quantity DESC, i.name, s.currency LIMIT ${LIMIT}`);
     const first = rows[0];
     return {

@@ -27,6 +27,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { Dec, dec, MOVEMENT_TYPES, MovementType, num, roundCost, ZERO } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, visibleBranches, warehousesOf } from '../stock/stock-common';
+import { lockUnits } from '../stock/stock-unit-change';
 import { MovementInput, StockLedger } from '../stock/stock-ledger';
 import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
@@ -129,8 +130,11 @@ export class ProductionOrdersService {
     p: { recipeId: string; branch: StockBranch; sourceWarehouseId: string; outputWarehouseId: string; lineId: string | null; plannedDate: Date; quantity: Dec; lotNo?: string | null; expiryDate?: Date | null; note?: string | null; planId?: string; planItemId?: string },
     name: string,
   ) {
-    const { recipe, product, versionNo, snapshot } = await this.producible(tx, p.recipeId, p.branch.businessId);
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "businesses" WHERE "id" = ${p.branch.businessId}::uuid FOR UPDATE`);
+    // Reçete kartlar kilitlenince okunur: emre donan miktar kartın son birimiyledir.
+    const cards = await tx.stockRecipe.findUnique({ where: { id: p.recipeId }, select: { stockProductId: true, lines: { select: { productId: true } } } });
+    if (cards) await lockUnits(tx, [...cards.lines.map((l) => l.productId), ...(cards.stockProductId ? [cards.stockProductId] : [])]);
+    const { recipe, product, versionNo, snapshot } = await this.producible(tx, p.recipeId, p.branch.businessId);
     const last = await tx.productionWorkOrder.findFirst({ where: { businessId: p.branch.businessId }, orderBy: { no: 'desc' }, select: { no: true } });
     const wo = await tx.productionWorkOrder.create({
       data: {
