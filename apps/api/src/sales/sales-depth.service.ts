@@ -452,6 +452,11 @@ export class SalesDepthService {
     return e;
   }
 
+  /** Raporun adı; kaldırılmış raporda kısa adı. */
+  titleOf(slug: string): string {
+    return (DEPTH_CATALOG.find((x) => x.slug === slug) ?? NETWORK_CATALOG.find((x) => x.slug === slug))?.title ?? slug;
+  }
+
   private async build(slug: DepthReport, ctx: Ctx): Promise<ReportResult> {
     ctx.slug = slug;
     switch (slug) {

@@ -136,6 +136,36 @@ export class Access {
     return limited;
   }
 
+  /**
+   * Aynı yetki, verilen şubeler hariç (rapor aboneliği: alıcının yetkisi
+   * aboneliğin kapsamından taşmasın). İsteğin kendi nesnesi daraltılmaz.
+   */
+  withoutBranches(branchIds: readonly string[]): Access {
+    if (!branchIds.length) return this;
+    const limited = new Access({
+      userId: this.userId, accountId: this.accountId, membershipId: this.membershipId,
+      roleId: this.roleId, isOwner: this.isOwner,
+      unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
+      modules: [...this.modules],
+      permissions: [...this.rolePerms].map(([permission, scope]) => ({ permission, scope })),
+    });
+    for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
+    limited.restrictedBranches = new Set([...(this.restrictedBranches ?? []), ...branchIds.map((id) => id.toLowerCase())]);
+    return limited;
+  }
+
+  /** Aynı izin ve birimlere sahip iki kişi için aynı metin (hazırlanan içeriği paylaşmak için). */
+  signature(): string {
+    return JSON.stringify([
+      this.isOwner,
+      [...this.perms].sort(([a], [b]) => (a < b ? -1 : 1)),
+      [...this.directBusinessIds].sort(),
+      this.unitBranches.map((b) => b.branchId).sort(),
+      [...this.excluded].map(([key, ids]) => [key, [...ids].sort()]),
+      [...(this.restrictedBranches ?? [])].sort(),
+    ]);
+  }
+
   scopeOf(permission: string): PermissionScope | undefined {
     return this.perms.get(permission);
   }
@@ -261,6 +291,21 @@ export class Access {
     return permissions.every(({ permission, scope }) => {
       const mine = this.rolePerms.get(permission);
       return mine !== undefined && SCOPE_RANK[mine] >= SCOPE_RANK[scope];
+    });
+  }
+
+  /**
+   * `canGrant`'in belirli bir şubedeki hali: kişi izni o şubede kendisi
+   * taşımıyorsa veremez (ör. finansı yalnız kendi şubesinde gören müdür,
+   * başka şubede finans gören birini oluşturamaz). Kapalı modül sayılmaz.
+   */
+  canGrantAt(permissions: { permission: string; scope: PermissionScope }[], branch: BranchRef): boolean {
+    if (this.isOwner) return true;
+    return this.canGrant(permissions) && permissions.every(({ permission, scope }) => {
+      const mine = this.rolePerms.get(permission);
+      if (scope === 'OWN' || mine === 'ACCOUNT') return true;
+      if (mine === 'BUSINESS') return this.memberBusinessIds.has(branch.businessId);
+      return this.branchIds.has(branch.id) || this.directBusinessIds.has(branch.businessId);
     });
   }
 }
