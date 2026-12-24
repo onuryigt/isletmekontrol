@@ -124,6 +124,10 @@ type InvoiceRow = Prisma.LedgerInvoiceGetPayload<{ include: typeof INVOICE_INCLU
 type LineRow = Prisma.LedgerInvoiceLineGetPayload<object>;
 
 const LIST_LIMIT = 1000;
+/** Koşula yazılabilen en uzun kimlik listesi: PostgreSQL bir sorguda 32.767 değer alır. */
+const ID_FILTER_LIMIT = 10_000;
+/** Bağlı kayıtlarıyla bir seferde açılan belge: bağ (hesap, belge) çiftleriyle sorulur, süresi sayının karesiyle uzar. */
+const ROW_CHUNK = LIST_LIMIT + 1;
 const DUE_SCAN_LIMIT = 5000;
 const EXPORT_LIMIT = 20_000;
 const EDITABLE: InvoiceStatus[] = ['DRAFT', 'PENDING', 'REJECTED'];
@@ -268,14 +272,15 @@ export class InvoicesService {
   // Liste
   // -------------------------------------------------------------------------
 
-  private async where(tx: Tx, branchIds: string[], q: InvoiceListQueryDto): Promise<Prisma.LedgerInvoiceWhereInput> {
+  private async where(tx: Tx, branchIds: string[], q: InvoiceListQueryDto): Promise<{ where: Prisma.LedgerInvoiceWhereInput; keep: ((id: string) => boolean) | null }> {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
     const tagged = q.tagId ? await invoicesWithTag(tx, q.tagId) : null;
     const changed = q.accounting && q.accounting !== 'NONE' ? await changedAfterExport(tx, branchIds) : [];
+    const long = changed.length > ID_FILTER_LIMIT ? new Set(changed) : null;
     const accounting: Prisma.LedgerInvoiceWhereInput[] =
-      q.accounting === 'NONE' ? [{ status: 'APPROVED', kind: { in: [...EXPORTED_KINDS] }, accountingExport: null }] : q.accounting === 'EXPORTED' ? [{ accountingExport: { isNot: null }, id: { notIn: changed } }] : q.accounting === 'CHANGED' ? [{ id: { in: changed } }] : [];
-    return {
+      q.accounting === 'NONE' ? [{ status: 'APPROVED', kind: { in: [...EXPORTED_KINDS] }, accountingExport: null }] : long ? [{ accountingExport: { isNot: null } }] : q.accounting === 'EXPORTED' ? [{ accountingExport: { isNot: null }, id: { notIn: changed } }] : q.accounting === 'CHANGED' ? [{ id: { in: changed } }] : [];
+    const where: Prisma.LedgerInvoiceWhereInput = {
       branchId: { in: branchIds },
       deletedAt: null,
       ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}),
@@ -296,6 +301,37 @@ export class InvoicesService {
           }
         : {}),
     };
+    return { where, keep: long && ((id) => long.has(id) === (q.accounting === 'CHANGED')) };
+  }
+
+  /**
+   * Koşula uyan ilk `take` belge. Kimlik listesi koşula sığmayacak kadar uzunsa (`keep`) aday belgeler
+   * yalnız kimlikleriyle sırayla okunup burada süzülür, sonra yalnız dönecek olanlar açılır.
+   * Bağlı kayıtlar belge başına iki değerle sorulduğu için belgeler parça parça açılır.
+   */
+  private async matching(tx: Tx, where: Prisma.LedgerInvoiceWhereInput, keep: ((id: string) => boolean) | null, orderBy: Prisma.LedgerInvoiceOrderByWithRelationInput[], take: number): Promise<InvoiceRow[]> {
+    if (!keep && take <= ROW_CHUNK) return tx.ledgerInvoice.findMany({ where, include: INVOICE_INCLUDE, orderBy, take });
+    const found = await tx.ledgerInvoice.findMany({ where, select: { id: true }, orderBy, ...(keep ? {} : { take }) });
+    const ids = (keep ? found.filter((r) => keep(r.id)) : found).slice(0, take).map((r) => r.id);
+    const rows: InvoiceRow[] = [];
+    for (let i = 0; i < ids.length; i += ROW_CHUNK) rows.push(...(await tx.ledgerInvoice.findMany({ where: { id: { in: ids.slice(i, i + ROW_CHUNK) } }, include: INVOICE_INCLUDE, orderBy })));
+    return rows;
+  }
+
+  /** Koşula uyan belgelerin türe göre sayısı ve tutarları. */
+  private async kindTotals(tx: Tx, where: Prisma.LedgerInvoiceWhereInput, keep: ((id: string) => boolean) | null) {
+    if (!keep) {
+      const groups = await tx.ledgerInvoice.groupBy({ by: ['kind'], where, _count: { _all: true }, _sum: { grandTotal: true, vatTotal: true } });
+      return groups.map((g) => ({ kind: g.kind as InvoiceKind, count: g._count._all, amount: g._sum.grandTotal ?? 0, vat: g._sum.vatTotal ?? 0 }));
+    }
+    const sums = new Map<InvoiceKind, { kind: InvoiceKind; count: number; amount: number; vat: number }>();
+    for (const r of await tx.ledgerInvoice.findMany({ where, select: { id: true, kind: true, grandTotal: true, vatTotal: true } })) {
+      if (!keep(r.id)) continue;
+      const kind = r.kind as InvoiceKind;
+      const s = sums.get(kind) ?? { kind, count: 0, amount: 0, vat: 0 };
+      sums.set(kind, { kind, count: s.count + 1, amount: s.amount + r.grandTotal, vat: s.vat + r.vatTotal });
+    }
+    return [...sums.values()];
   }
 
   private orderBy(q: InvoiceListQueryDto): Prisma.LedgerInvoiceOrderByWithRelationInput[] {
@@ -308,13 +344,14 @@ export class InvoicesService {
   private async rows(tx: Tx, access: Access, q: InvoiceListQueryDto, limit: number) {
     const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId, branchId: q.branchId });
     const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
-    const where = await this.where(tx, scope.branchIds, q);
+    const { where, keep } = await this.where(tx, scope.branchIds, q);
     let found: InvoiceRow[];
     let truncated = false;
     if (q.due) {
       // Vade süzgeci açık tutara bakar: açık tutar eşlemelerden hesaplandığı için aday satırlar okunup bellekte süzülür.
-      const candidates = await tx.ledgerInvoice.findMany({
-        where: {
+      const candidates = await this.matching(
+        tx,
+        {
           ...where,
           status: 'APPROVED',
           kind: q.kind && (q.kind === 'PURCHASE' || q.kind === 'SALES') ? q.kind : { in: ['PURCHASE', 'SALES'] },
@@ -323,10 +360,10 @@ export class InvoicesService {
           ...(q.due === 'OVERDUE' ? { dueDate: { lt: dbDate(today) } } : {}),
           ...(q.due === 'SOON' ? { dueDate: { gte: dbDate(today), lte: dbDate(plusDays(today, DUE_SOON_DAYS)) } } : {}),
         },
-        include: INVOICE_INCLUDE,
-        orderBy: q.sort ? this.orderBy(q) : [{ dueDate: { sort: 'asc', nulls: 'last' } }, { documentDate: 'asc' }],
-        take: DUE_SCAN_LIMIT,
-      });
+        keep,
+        q.sort ? this.orderBy(q) : [{ dueDate: { sort: 'asc', nulls: 'last' } }, { documentDate: 'asc' }],
+        DUE_SCAN_LIMIT,
+      );
       const paid = await paidAmounts(tx, candidates.map((c) => c.id));
       const matching = candidates.filter((c) => {
         const open = c.grandTotal - (paid.get(c.id)?.paid ?? 0);
@@ -335,26 +372,25 @@ export class InvoicesService {
       truncated = candidates.length >= DUE_SCAN_LIMIT || matching.length > limit;
       found = matching.slice(0, limit);
     } else {
-      const page = await tx.ledgerInvoice.findMany({ where, include: INVOICE_INCLUDE, orderBy: this.orderBy(q), take: limit + 1 });
+      const page = await this.matching(tx, where, keep, this.orderBy(q), limit + 1);
       truncated = page.length > limit;
       found = page.slice(0, limit);
     }
     const x = await this.extras(tx, found);
-    return { scope, today, where, found, truncated, items: found.map((r) => this.view(r, x, access, today)) };
+    return { scope, today, where, keep, found, truncated, items: found.map((r) => this.view(r, x, access, today)) };
   }
 
   /** Belge listesi: tür, durum, cari, etiket, vade ve metin süzgeçleri; tür bazında toplamlar. */
   list(access: Access, q: InvoiceListQueryDto) {
     requireAny(access, LEDGER_READERS);
     return this.db.run(access, async (tx) => {
-      const { scope, today, where, items, truncated } = await this.rows(tx, access, q, LIST_LIMIT);
-      const groups = q.due ? [] : await tx.ledgerInvoice.groupBy({ by: ['kind'], where, _count: { _all: true }, _sum: { grandTotal: true, vatTotal: true } });
+      const { scope, today, where, keep, items, truncated } = await this.rows(tx, access, q, LIST_LIMIT);
       const byKind = q.due
         ? [...new Set(items.map((i) => i.kind))].map((kind) => {
             const of = items.filter((i) => i.kind === kind);
             return { kind, label: INVOICE_KIND_LABEL[kind], count: of.length, amount: of.reduce((a, i) => a + i.grandTotal, 0), vat: of.reduce((a, i) => a + i.vatTotal, 0) };
           })
-        : groups.map((g) => ({ kind: g.kind as InvoiceKind, label: INVOICE_KIND_LABEL[g.kind as InvoiceKind], count: g._count._all, amount: g._sum.grandTotal ?? 0, vat: g._sum.vatTotal ?? 0 }));
+        : (await this.kindTotals(tx, where, keep)).map((k) => ({ ...k, label: INVOICE_KIND_LABEL[k.kind] }));
       return {
         today,
         items,
@@ -374,7 +410,7 @@ export class InvoicesService {
 
   async export(access: Access, q: InvoiceListQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
-    const { items } = await this.db.run(access, (tx) => this.rows(tx, access, q, EXPORT_LIMIT));
+    const { items } = await this.db.run(access, (tx) => this.rows(tx, access, q, EXPORT_LIMIT), { timeoutMs: 30_000 });
     type Row = (typeof items)[number];
     return tableFile<Row>(
       q.format,

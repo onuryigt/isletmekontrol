@@ -124,4 +124,34 @@ describe('muhasebeye geçen belge', () => {
     const rls = await db.query(`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'ledger_invoice_exports'`);
     expect(rls.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
   });
+
+  it('geçtikten sonra değişen 33 bin belge varken de süzgeç, vade süzgeci ve dosya açılır', async () => {
+    const N = 33_000;
+    const big = await signup(app, 'Çok Belgeli');
+    await api(big, big).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    const cari = (await api(big, big).post('/finance/parties').send({ businessId: big.businessId, name: 'Toptancı', isSupplier: true }).expect(201)).body.id;
+    // Son üç belge aktarıldığı gibi durur; kalanı sonradan yeniden onaylanmıştır. Bir belge hiç aktarılmadı.
+    await db.query(`INSERT INTO ledger_invoices (id, account_id, business_id, branch_id, kind, party_type, party_id, document_no, document_date, due_date, status, grand_total, vat_total, decided_at, created_by_name, created_at, updated_at)
+      SELECT gen_random_uuid(), $1, $2, $3, 'PURCHASE', 'SUPPLIER', $4, 'B' || n, '2026-05-01'::date + n / 1000, '2026-06-01', 'APPROVED', 120, 20, '2026-05-02', 'Test', '2026-05-01'::timestamp + n * interval '1 second', now() FROM generate_series(0, $5::int + 3) n`, [big.accountId, big.businessId, big.branchId, cari, N]);
+    await db.query(`INSERT INTO ledger_invoice_exports (id, account_id, business_id, invoice_id, batch_id, layout, fingerprint, approved_at, exported_at, exported_by_name)
+      SELECT gen_random_uuid(), account_id, business_id, id, gen_random_uuid(), 'GENEL', 'x', CASE WHEN substring(document_no from 2)::int > $2 THEN decided_at ELSE '2026-05-01' END, now(), 'Test'
+      FROM ledger_invoices WHERE account_id = $1 AND document_no <> 'B0'`, [big.accountId, N]);
+    const read = async (q: object) => (await api(big, big).get('/finance/invoices').query(q).expect(200)).body;
+    const nos = (body: any) => body.items.map((i: any) => i.documentNo);
+
+    const same = await read({ accounting: 'EXPORTED' });
+    expect(nos(same)).toEqual([N + 3, N + 2, N + 1].map((n) => `B${n}`));
+    expect(same.totals).toMatchObject({ count: 3, byKind: [{ kind: 'PURCHASE', count: 3, amount: 360, vat: 60 }] });
+    expect(same.truncated).toBe(false);
+    const changed = await read({ accounting: 'CHANGED', sort: 'date', dir: 'asc' });
+    expect(changed.items).toHaveLength(1_000);
+    expect(nos(changed).slice(0, 2)).toEqual(['B1', 'B2']);
+    expect(changed).toMatchObject({ truncated: true, totals: { count: N, byKind: [{ count: N, amount: N * 120, vat: N * 20 }] } });
+    expect(nos(await read({ accounting: 'CHANGED', q: `B${N}` }))).toEqual([`B${N}`]);
+    expect(nos(await read({ accounting: 'EXPORTED', due: 'OPEN' })).sort()).toEqual([N + 1, N + 2, N + 3].map((n) => `B${n}`));
+    // Dosya en çok 20.000 satırdır; süzgeçsiz dosya da 16 bin belgeden sonra 500 veriyordu.
+    const csv = (await api(big, big).get('/finance/invoices/export').query({ format: 'csv', dir: 'asc' }).expect(200)).text.trim().split(/\r?\n/);
+    expect([csv.length, csv.findIndex((l) => l.includes('B19999;'))]).toEqual([20_001, 20_000]);
+    await db.query('DELETE FROM ledger_invoices WHERE account_id = $1', [big.accountId]);
+  });
 });
