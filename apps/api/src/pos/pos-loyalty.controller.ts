@@ -12,6 +12,8 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto, SaveProgramDto } from '../loyalty/loyalty.dto';
 import { loyaltyProducts, saveScope } from '../loyalty/loyalty-scope';
+import { branchBalances, unitLocked, walletTotals } from '../loyalty/loyalty-pool';
+import { UNIT_BRANCH } from '../loyalty/loyalty.service';
 import { pauseTiers } from '../loyalty/loyalty-tiers';
 import { memberOfRef, REF_MEMBER_ID } from '../loyalty/sale-member';
 import { txDetails, type TxItem } from '../loyalty/tx-details';
@@ -117,13 +119,15 @@ export class PosLoyaltyController {
       const methods = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null, kind: { not: 'LOYALTY' } }, select: { id: true, name: true, loyaltyAllowed: true }, orderBy: { sortOrder: 'asc' } });
       const members = await tx.loyaltyMember.aggregate({ where: { businessId, deletedAt: null, archivedAt: null }, _count: true, _sum: { balance: true } });
       // Kaydetmeden önce uyarı: bakiyeli üye varken program birimi değiştirilemez.
-      const withBalance = await tx.loyaltyMember.count({ where: { businessId, deletedAt: null, balance: { not: 0 } } });
+      const wallets = await walletTotals(tx, businessId);
+      const inBranches = [...wallets.values()].reduce((a, b) => a + b, 0);
+      const withBalance = await tx.loyaltyMember.count({ where: { businessId, deletedAt: null, OR: [{ balance: { not: 0 } }, { branchWallets: { some: { balance: { not: 0 } } } }] } });
       const joinUrl = appUrl() + '/sadakat/katil#' + joinToken(access.accountId, businessId);
       const qr = await QRCode.toDataURL(joinUrl, { margin: 2, width: 420 });
       const branches = await cardBranches(tx, businessId);
       const program = await tx.loyaltyProgram.findUnique({ where: { businessId }, select: { type: true } });
       const categories = await tx.posMenuCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true, parentId: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
-      return { products: await loyaltyProducts(tx, businessId, program?.type ?? 'STAMP'), categories, rules: policy?.loyaltyRules, qrTopUp: !!policy?.qrTopUp, items, methods, qr, joinUrl, count: members._count, balance: members._sum.balance ?? 0, withBalance, canEdit: access.coversBusiness('POS_MANAGE', businessId), branches, recordFilters: ['branchId', 'source'] };
+      return { products: await loyaltyProducts(tx, businessId, program?.type ?? 'STAMP'), categories, rules: policy?.loyaltyRules, qrTopUp: !!policy?.qrTopUp, items, methods, qr, joinUrl, count: members._count, balance: (members._sum.balance ?? 0) + inBranches, withBalance, canEdit: access.coversBusiness('POS_MANAGE', businessId), branches, recordFilters: ['branchId', 'source'] };
     });
   }
 
@@ -149,7 +153,9 @@ export class PosLoyaltyController {
       if (ids.length !== await tx.posMenuItem.count({ where: { businessId, archivedAt: null, active: true, id: { in: ids } } })) throw new NotFoundException('Ürün listesi değişti. Yenileyin.');
       const current = await tx.loyaltyProgram.findUnique({ where: { businessId } });
       const wasProduct = current?.type === 'POINTS' && !!await productRules(tx, businessId);
-      if (current && (current.type !== dto.type || wasProduct !== productMode) && await tx.loyaltyMember.count({ where: { businessId, balance: { not: 0 }, deletedAt: null } })) throw new ConflictException('Bakiyeli üyeler varken program birimi değiştirilemez.');
+      const locked = current && (current.type !== dto.type || wasProduct !== productMode) ? await unitLocked(tx, businessId) : null;
+      if (locked === 'BRANCH') throw new ConflictException(UNIT_BRANCH);
+      if (locked) throw new ConflictException('Bakiyeli üyeler varken program birimi değiştirilemez.');
       const by = await actorName(tx, access);
       const fields = {
         name: dto.name.trim(), type: dto.type, active: dto.active, updatedById: access.membershipId, updatedByName: by,
@@ -245,9 +251,10 @@ export class PosLoyaltyController {
         const verifyEmail = await verifyEmailRequired(tx, dto.businessId);
         const rows = await tx.loyaltyMember.findMany({
           where: this.cardWhere(dto, verifyEmail), orderBy: cardOrder(dto.sort, dto.dir), take: EXPORT_ROWS,
-          select: { name: true, phone: true, code: true, balance: true, visitCount: true, earnedTotal: true, redeemedTotal: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
+          select: { id: true, name: true, phone: true, code: true, balance: true, visitCount: true, earnedTotal: true, redeemedTotal: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
         });
-        out = { body: cardsFile(rows, format, verifyEmail, lang), rows: rows.length };
+        const own = await walletTotals(tx, dto.businessId);
+        out = { body: cardsFile(rows.map((r) => ({ ...r, balance: r.balance + (own.get(r.id) ?? 0) })), format, verifyEmail, lang), rows: rows.length };
       } else if (dto.view === 'products') {
         const { items } = await productTotals(tx, access.accountId, dto.businessId, rangeOf(dto.from, dto.to), dto.categoryId, dto.branchId, EXPORT_ROWS);
         out = { body: productsFile(items, format, lang), rows: items.length };
@@ -287,7 +294,8 @@ export class PosLoyaltyController {
           select: { id: true, name: true, code: true, balance: true, visitCount: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, frozenReason: true, posWallet: { select: { email: true, verifiedAt: true, consentAt: true } } },
           orderBy: cardOrder(dto.sort, dto.dir), ...page,
         });
-        return { verifyEmail, items: cards.map((c) => ({ ...c, campaignReady: campaignReady(c.posWallet, verifyEmail) })) };
+        const own = await branchBalances(tx, businessId, cards.map((c) => c.id));
+        return { verifyEmail, items: cards.map((c) => ({ ...c, branchBalances: own.get(c.id) ?? [], campaignReady: campaignReady(c.posWallet, verifyEmail) })) };
       }
       if (view === 'history') return { items: await this.history(tx, dto, page) };
       return { items: await this.tickets(tx, access, dto, page) };

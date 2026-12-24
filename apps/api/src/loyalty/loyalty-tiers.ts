@@ -2,7 +2,7 @@
  * Sadakat kademeleri (isletme-159): işletmenin yazdığı ad, harcama sınırı ve
  * oran. Yalnız para puan ve yüzde indirim programında kullanılır.
  *
- * Kademe, üyenin puan yazılan alışverişlerinin iadesi düşülmüş toplamına
+ * Kademe, üyenin o programda puan yazılan alışverişlerinin iadesi düşülmüş toplamına
  * bakar; satışın kendisi sayılmaz. Kademe tablosu geçmişiyle saklanır: sonradan
  * eşitlenen satış, yapıldığı andaki tablo ve harcamayla hesaplanır. Yazılan
  * kazanım kuralını taşır (`earnRule`), oran değişince geçmiş puan değişmez.
@@ -29,7 +29,8 @@ export const tierRow = (tx: Tx, businessId: string, branchId: string | null, at 
 
 /** Verilen anda uygulanan kademeler; kapalıysa ya da hiç yazılmadıysa null. */
 export async function tierSetAt(tx: Tx, businessId: string, branchId: string | null, at = new Date()): Promise<TierSet | null> {
-  const row = await tierRow(tx, businessId, branchId, at);
+  // Şube ayrılmadan önce yapılmış satış o günkü ortak kademelerle hesaplanır.
+  const row = (await tierRow(tx, businessId, branchId, at)) ?? (branchId ? await tierRow(tx, businessId, null, at) : null);
   const tiers = (row?.tiers ?? []) as unknown as Tier[];
   return row?.enabled && tiers.length ? { enabled: true, resetMonths: row.resetMonths, tiers } : null;
 }
@@ -47,8 +48,8 @@ export function tierState(set: TierSet, spend: number): TierState {
   return { name: set.tiers[i].name, rateBp: set.tiers[i].rateBp, spend, resetMonths: set.resetMonths, next: next ? { name: next.name, threshold: next.threshold, left: next.threshold - spend } : null };
 }
 
-/** Üyelerin `at` anından önceki net harcaması. Sıfırlama dönemi varsa yalnız son aylar. `memberIds` boşsa bütün üyeler. */
-export async function tierSpends(tx: Tx, p: { accountId: string; businessId: string }, memberIds: string[] | null, resetMonths: number | null, at = new Date()): Promise<Map<string, number>> {
+/** Üyelerin bu programda `at` anından önceki net harcaması. Sıfırlama dönemi varsa yalnız son aylar. `memberIds` boşsa bütün üyeler. */
+export async function tierSpends(tx: Tx, p: { accountId: string; businessId: string; programBranchId?: string | null }, memberIds: string[] | null, resetMonths: number | null, at = new Date()): Promise<Map<string, number>> {
   if (memberIds && !memberIds.length) return new Map();
   const rows = await tx.$queryRaw<{ id: string; spend: number }[]>(Prisma.sql`
     SELECT e.member_id AS id, SUM(GREATEST(0, e.amount - COALESCE(t.refunded_total, 0)))::float8 AS spend
@@ -56,13 +57,16 @@ export async function tierSpends(tx: Tx, p: { accountId: string; businessId: str
     LEFT JOIN pos_tickets t ON t.account_id = e.account_id AND t.sale_id = e.sale_id
     WHERE e.account_id = ${p.accountId}::uuid AND e.business_id = ${p.businessId}::uuid AND e.kind = 'EARN' AND e.reversed_at IS NULL
       AND e.amount > 0 AND e.created_at < ${at}
+      AND ${p.programBranchId ? Prisma.sql`e.program_branch_id = ${p.programBranchId}::uuid` : Prisma.sql`e.program_branch_id IS NULL`}
       ${resetMonths ? Prisma.sql`AND e.created_at >= ${at}::timestamp - make_interval(months => ${resetMonths}::int)` : Prisma.empty}
       ${memberIds ? Prisma.sql`AND e.member_id = ANY(${memberIds}::uuid[])` : Prisma.empty}
     GROUP BY e.member_id`);
   return new Map(rows.map((r) => [r.id, r.spend]));
 }
 
-function overlay<P extends LoyaltyProgram>(p: P, r: { rateBp: number; minSpend: number | null; cap: number | null }, tier: TierState | null): TieredProgram<P> {
+type Ruled = LoyaltyProgram & { programBranchId?: string | null };
+
+function overlay<P extends Ruled>(p: P, r: { rateBp: number; minSpend: number | null; cap: number | null }, tier: TierState | null): TieredProgram<P> {
   const minSpend = r.minSpend ?? p.minSpend;
   return p.type === 'DISCOUNT'
     ? { ...p, discountRateBp: r.rateBp, minSpend, discountCap: r.cap ?? p.discountCap, earnCap: null, tier }
@@ -70,8 +74,8 @@ function overlay<P extends LoyaltyProgram>(p: P, r: { rateBp: number; minSpend: 
 }
 
 /** Programı üyenin `at` anındaki kademesiyle döner; kademe yoksa programın kendi oranı kalır. */
-export async function withTier<P extends LoyaltyProgram>(tx: Tx, p: P, memberId: string, at = new Date()): Promise<TieredProgram<P>> {
-  const set = tiersApply(p.type) ? await tierSetAt(tx, p.businessId, null, at) : null;
+export async function withTier<P extends Ruled>(tx: Tx, p: P, memberId: string, at = new Date()): Promise<TieredProgram<P>> {
+  const set = tiersApply(p.type) ? await tierSetAt(tx, p.businessId, p.programBranchId ?? null, at) : null;
   if (!set) return { ...p, earnCap: null, tier: null };
   const spend = (await tierSpends(tx, p, [memberId], set.resetMonths, at)).get(memberId) ?? 0;
   return overlay(p, set.tiers[tierIndex(set.tiers, spend)], tierState(set, spend));

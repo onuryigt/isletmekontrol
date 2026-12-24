@@ -45,6 +45,7 @@ import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { LINE_MODES, rewardRefundOrder, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
+import { bump } from '../loyalty/loyalty-pool';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
@@ -453,7 +454,7 @@ async function pay(env: PayEnv) {
   }
   // Sadakatli adisyonda izinsiz yöntem (Kardo `loyalty_payment_method_not_allowed`).
   if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', tmsg('Sadakat kullanılan adisyonda {name} ile ödeme alınamaz.', { name: method.name }));
-  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, customerRef: t.customerRef }, method);
+  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef }, method);
   const special = SPECIAL_KINDS.includes(method.kind);
   const tip = dto.tip ?? 0;
   if (tip > 0) {
@@ -1203,9 +1204,9 @@ async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: 
   const points = returnedPoints(snapshot, t.refundedTotal, amount, quantities) - before;
   if (points <= 0) return;
   await tx.loyaltyTransaction.create({
-    data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, kind: 'ADJUST', source: 'REFUND', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
+    data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, programBranchId: earn.programBranchId, kind: 'ADJUST', source: 'REFUND', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
   });
-  await tx.loyaltyMember.update({ where: { id: earn.memberId }, data: { balance: { increment: -points }, earnedTotal: { decrement: points }, lastActivityAt: new Date() } });
+  await bump(tx, earn, { balance: -points, earnedTotal: -points, lastActivityAt: new Date() });
 }
 
 /** POS-5 komutunu uygular; olay günlüğü kaydının gövdesini döner. */

@@ -7,6 +7,7 @@ import { registerSalesHook } from '../sales/sales-hooks';
 import { applyTx, reverseTx } from './loyalty.service';
 import { earnFor, ProgramType, qualifies } from './loyalty';
 import { saleEligible, scopeAt } from './loyalty-scope';
+import { overlayProgram } from './loyalty-pool';
 import { type EarnRule, earnRuleOf, withRule, withTier } from './loyalty-tiers';
 
 const SALE_ACTOR = 'Kasa (satış)';
@@ -35,11 +36,13 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onSalesWritten(tx: Tx, saleIds: string[]) {
-    const programs = await tx.loyaltyProgram.findMany({ where: { active: true } });
+    const programs = await tx.loyaltyProgram.findMany();
+    const owns = new Map((await tx.loyaltyBranchProgram.findMany({ where: { endedAt: null } })).map((p) => [p.branchId, p]));
+    const anyActive = programs.some((p) => p.active) || [...owns.values()].some((p) => p.active);
     for (let i = 0; i < saleIds.length; i += CHUNK) {
       const ids = saleIds.slice(i, i + CHUNK);
       const existing = await tx.loyaltyTransaction.findMany({ where: { saleId: { in: ids }, kind: 'EARN', reversedAt: null } });
-      if (!programs.length && !existing.length) continue;
+      if (!anyActive && !existing.length) continue;
       if (!(await isModuleEnabled(tx, 'LOYALTY'))) return;
       const programOf = new Map(programs.map((p) => [p.businessId, p]));
       const sales = await tx.sale.findMany({
@@ -66,9 +69,14 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
       };
       const existingOf = new Map(existing.map((t) => [t.saleId as string, t]));
       for (const s of sales) {
-        const program = programOf.get(s.businessId);
-        const member = s.status === 'COMPLETED' && s.type === 'SALE' && program ? memberOf(s.businessId, s.customerRef) : undefined;
         const cur = existingOf.get(s.id);
+        const found = s.status === 'COMPLETED' && s.type === 'SALE' ? memberOf(s.businessId, s.customerRef) : undefined;
+        // Kendi programı olan şubenin satışı yalnız o programa yazılır. Yazılmış kazanım, yazıldığı programda kalır.
+        const pool = cur && cur.memberId === found?.id ? cur.programBranchId : owns.has(s.branchId) ? s.branchId : null;
+        const main = programOf.get(s.businessId);
+        const effective = main && overlayProgram(main, (pool && owns.get(pool)) || null);
+        const program = effective?.active ? effective : undefined;
+        const member = program && found ? { ...found, programBranchId: pool } : undefined;
         // Yazılmış kazanım, yazıldığı andaki oranla yeniden hesaplanır; yenisi satış anındaki kademeyle.
         const tiered = !program || !member ? null
           : cur?.earnRule && cur.memberId === member.id && program.type === 'POINTS' ? withRule(program, cur.earnRule as EarnRule)

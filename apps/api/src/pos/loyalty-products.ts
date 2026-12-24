@@ -4,6 +4,7 @@ import type { PosTicket, PosTicketLine, PosTicketPayment, Prisma } from '@prisma
 import type { Tx } from '../db/prisma.service';
 import { earnFor, type ProgramType } from '../loyalty/loyalty';
 import { scopeAt, scopedReturn, scopedRows, scopeTest, ticketStart, type ScopedRow, type ScopedRules } from '../loyalty/loyalty-scope';
+import { bump, programAt } from '../loyalty/loyalty-pool';
 import { type EarnRule, withRule } from '../loyalty/loyalty-tiers';
 import type { Pricing } from './pricing';
 import { lineShare } from './split';
@@ -82,7 +83,8 @@ export async function settleProductEarn(tx: Tx, ticket: PosTicket, saleId: strin
   if (!memberId) return;
   let snapshot = ticket.loyaltySnapshot as LoyaltySnapshot | null;
   if (!snapshot) {
-    const program = await tx.loyaltyProgram.findFirst({ where });
+    // Kazanım hangi programa yazıldıysa kuralı da odur.
+    const program = await programAt(tx, ticket.businessId, earn ? earn.programBranchId : ticket.branchId);
     if (!program) return;
     const rules = program.type === 'POINTS' ? await productRules(tx, ticket.businessId) : null;
     const rows = rules && earn ? productEarn(rules, lines, pricing, payments) : [];
@@ -105,7 +107,7 @@ export async function settleProductEarn(tx: Tx, ticket: PosTicket, saleId: strin
   if (earn && LINE_MODES.includes(snapshot.mode) && earn.memberId === snapshot.memberId && earn.points !== snapshot.points) {
     const increment = snapshot.points - earn.points;
     await tx.loyaltyTransaction.update({ where: { id: earn.id }, data: { points: snapshot.points, ...(snapshot.mode === 'PRODUCT' ? { note: 'Ürün puanı' } : {}) } });
-    await tx.loyaltyMember.update({ where: { id: memberId }, data: { balance: { increment }, earnedTotal: { increment } } });
+    await bump(tx, earn, { balance: increment, earnedTotal: increment });
   }
 }
 

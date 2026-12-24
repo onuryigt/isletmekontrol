@@ -36,6 +36,7 @@ import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { checkInService, kioskCallNumber, kioskOrder, kioskView } from './kiosk-settings';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
+import { programAt } from '../../loyalty/loyalty-pool';
 import { currentScope, scopeTest } from '../../loyalty/loyalty-scope';
 
 /** Müşteriye seslenilen numara; kioskta işaretçi girildiyse adisyonun kendi numarası da döner. */
@@ -163,7 +164,8 @@ export class QrService {
       }));
       const metaOf = new Map(qr.products.map((p) => [p.itemId, p]));
       // Üye hangi ürünün damga ya da puan kazandırdığını, hangisinin ödül olduğunu menüde görür.
-      const program = modules.active.includes('LOYALTY') ? await tx.loyaltyProgram.findFirst({ where: { businessId, active: true }, select: { type: true, name: true } }) : null;
+      const rules = modules.active.includes('LOYALTY') ? await programAt(tx, businessId, s.branchId) : null;
+      const program = rules?.active ? rules : null;
       const scope = program ? await currentScope(tx, businessId, program.type) : null;
       const itemIds = rows.map(r => r.id);
       const earns = await scopeTest(tx, businessId, scope?.earn ?? null, itemIds), rewarded = await scopeTest(tx, businessId, scope?.reward ?? null, itemIds);

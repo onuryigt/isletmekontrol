@@ -16,6 +16,7 @@ import type { Tx } from '../db/prisma.service';
 import { applyTx, reverseTx } from '../loyalty/loyalty.service';
 import { discountFor, FREQUENCY_LABEL, ProgramRules, ProgramType, sameWindow } from '../loyalty/loyalty';
 import { REWARD_NONE, scopeAt, scopeTest, ticketStart, type LoyaltyProducts } from '../loyalty/loyalty-scope';
+import { type BranchedProgram, bump, type PooledMember, pooled, programAt } from '../loyalty/loyalty-pool';
 import { withTier } from '../loyalty/loyalty-tiers';
 import { isModuleEnabled } from '../modules/module-state';
 import { spendRedeemCode } from '../loyalty/redeem-code';
@@ -64,10 +65,10 @@ export async function memberOfRef(tx: Tx, businessId: string, ref: string | null
   return tx.loyaltyMember.findFirst({ where: { businessId, deletedAt: null, archivedAt: null, ...(ref.startsWith('p:') ? { phoneHash: v } : { code: v }) } });
 }
 
-/** Etkin program (modül açık ve program etkin), yoksa null. */
-export async function activeProgram(tx: Tx, businessId: string): Promise<LoyaltyProgram | null> {
+/** Şubede geçerli etkin program (modül açık ve program etkin), yoksa null. */
+export async function activeProgram(tx: Tx, businessId: string, branchId: string | null): Promise<BranchedProgram | null> {
   if (!(await isModuleEnabled(tx, 'LOYALTY'))) return null;
-  const p = await tx.loyaltyProgram.findUnique({ where: { businessId } });
+  const p = await programAt(tx, businessId, branchId);
   return p?.active ? p : null;
 }
 
@@ -76,16 +77,16 @@ export async function activeProgram(tx: Tx, businessId: string): Promise<Loyalty
  * programın üyesi. Sadakatli adisyonda `loyaltyAllowed=false` yöntem 422
  * METHOD_NOT_LOYALTY (Kardo `loyalty_payment_method_not_allowed`).
  */
-export async function ticketUsesLoyalty(tx: Tx, t: { id: string; businessId: string; customerRef: string | null }): Promise<boolean> {
+export async function ticketUsesLoyalty(tx: Tx, t: { id: string; businessId: string; branchId: string; customerRef: string | null }): Promise<boolean> {
   const paid = await tx.posTicketPayment.count({ where: { ticketId: t.id, kind: 'LOYALTY', status: { in: ['SUCCESS', 'PENDING'] } } });
   if (paid) return true;
   if (!t.customerRef) return false;
-  if (!(await activeProgram(tx, t.businessId))) return false;
+  if (!(await activeProgram(tx, t.businessId, t.branchId))) return false;
   return !!(await memberOfRef(tx, t.businessId, t.customerRef));
 }
 
 /** Ödeme motoru için: yöntem sadakatli adisyonda kullanılabilir mi (değilse 422 METHOD_NOT_LOYALTY). */
-export async function assertMethodLoyaltyAllowed(tx: Tx, t: { id: string; businessId: string; customerRef: string | null }, method: { name: string; loyaltyAllowed: boolean; kind: string }) {
+export async function assertMethodLoyaltyAllowed(tx: Tx, t: { id: string; businessId: string; branchId: string; customerRef: string | null }, method: { name: string; loyaltyAllowed: boolean; kind: string }) {
   if (method.loyaltyAllowed || method.kind === 'LOYALTY') return;
   if (await ticketUsesLoyalty(tx, t)) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'METHOD_NOT_LOYALTY', message: tmsg('"{name}" sadakat kullanılan adisyonda kullanılamaz.', { name: method.name }) });
@@ -93,11 +94,12 @@ export async function assertMethodLoyaltyAllowed(tx: Tx, t: { id: string; busine
 }
 
 /** Süresi dolan bakiyeyi düşer (loyalty.service `expire` ile aynı kural). */
-async function expired(tx: Tx, program: LoyaltyProgram, member: LoyaltyMember, now = new Date()): Promise<LoyaltyMember> {
+async function expired(tx: Tx, program: BranchedProgram, raw: LoyaltyMember, now = new Date()): Promise<PooledMember> {
+  const member = await pooled(tx, raw, program.programBranchId);
   if (!program.expiryDays || member.balance <= 0 || !member.lastActivityAt) return member;
   if (member.lastActivityAt.getTime() + program.expiryDays * 86_400_000 > now.getTime()) return member;
   await applyTx(tx, member, { kind: 'EXPIRE', points: -member.balance, note: `${program.expiryDays} gün hareketsiz kaldı`, createdByName: 'Sistem' });
-  return (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember;
+  return pooled(tx, (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember, member.programBranchId);
 }
 
 /** Tek ürün adedinin en yüksek net tutarı (damga ödülü) ve kalemi. */
@@ -166,7 +168,7 @@ function rewardAllocation(i: KindInput, lines: RewardLine[], max: number): Alloc
 }
 
 /** Program kuralına göre bu tutarın puan etkisi ve doğrulanması. */
-async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member: LoyaltyMember) {
+async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member: PooledMember) {
   const rules = rulesOf(program);
   let allocation: AllocationRow[] | undefined;
   if (rules.type === 'POINTS') {
@@ -240,7 +242,7 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
   if (rules.discountFrequency !== 'UNLIMITED') {
     const branch = await tx.branch.findUnique({ where: { id: i.ticket.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
     const tz = branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul';
-    const last = await tx.loyaltyTransaction.findMany({ where: { memberId: member.id, kind: 'REDEEM', points: 0, reversedAt: null, createdAt: { gte: new Date(Date.now() - 32 * 86_400_000) } }, select: { createdAt: true } });
+    const last = await tx.loyaltyTransaction.findMany({ where: { memberId: member.id, programBranchId: member.programBranchId, kind: 'REDEEM', points: 0, reversedAt: null, createdAt: { gte: new Date(Date.now() - 32 * 86_400_000) } }, select: { createdAt: true } });
     if (last.some((t) => sameWindow(rules.discountFrequency, t.createdAt, new Date(), tz))) {
       throw new UnprocessableEntityException({
         statusCode: 422,
@@ -266,27 +268,27 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   if (ticket.hasManualDiscount) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_WITH_DISCOUNT', message: 'Elle indirim yapılmış adisyonda sadakatle ödeme alınamaz. Önce indirimi kaldırın.' });
   }
-  const program = await activeProgram(tx, ticket.businessId);
+  const program = await activeProgram(tx, ticket.businessId, ticket.branchId);
   if (!program) throw new ConflictException({ statusCode: 409, code: 'LOYALTY_PROGRAM_INACTIVE', message: 'Sadakat programı etkin değil.' });
-  let member = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
-  if (!member) throw new BadRequestException({ statusCode: 400, code: 'LOYALTY_NO_MEMBER', message: 'Adisyonda sadakat üyesi yok. Müşterinin telefonunu ya da kart kodunu girin.' });
+  let found = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
+  if (!found) throw new BadRequestException({ statusCode: 400, code: 'LOYALTY_NO_MEMBER', message: 'Adisyonda sadakat üyesi yok. Müşterinin telefonunu ya da kart kodunu girin.' });
   // Aynı üye için doğrulama kodu ve harcama aynı kilidin içinde.
-  const lockedId = member.id;
+  const lockedId = found.id;
   await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id = $1::uuid AND id = $2::uuid FOR UPDATE', ctx.accountId, lockedId);
-  member = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
-  if (!member || member.id !== lockedId) throw new BadRequestException('Üye artık etkin değil.');
-  if (member.frozenAt) throw new ConflictException({ statusCode: 409, code: 'LOYALTY_MEMBER_FROZEN', message: 'Üyenin sadakat hesabı donduruldu. Başka bir ödeme yöntemi seçin.' });
+  found = await memberOfRef(tx, ticket.businessId, ticket.customerRef);
+  if (!found || found.id !== lockedId) throw new BadRequestException('Üye artık etkin değil.');
+  if (found.frozenAt) throw new ConflictException({ statusCode: 409, code: 'LOYALTY_MEMBER_FROZEN', message: 'Üyenin sadakat hesabı donduruldu. Başka bir ödeme yöntemi seçin.' });
   // Doğrulama: kart kodu = kart okutuldu; telefonla tanınanda SMS kodu ya da yetkili personel.
   let verifiedBy: string;
   if (ticket.customerRef?.startsWith('c:')) verifiedBy = 'CARD';
   else if (i.dto.loyaltyCode) {
     // Kod bu işlemden önce denendi (`payment-proof`); burada yalnız harcanır, ödeme olmazsa geri kalır.
-    const v = await spendRedeemCode(tx, member.id, i.proof?.loyaltyCodeId);
+    const v = await spendRedeemCode(tx, found.id, i.proof?.loyaltyCodeId);
     if (v instanceof Error) throw v;
     verifiedBy = 'SMS';
   } else if (ctx.access.coversBranch('POS_LOYALTY', branch) || i.approver?.access.coversBranch('POS_LOYALTY', branch)) verifiedBy = 'POS_STAFF';
   else throw new ForbiddenException({ statusCode: 403, code: 'POS_LOYALTY_NOT_ALLOWED', message: 'Sadakatle ödeme almaya yetkiniz yok.' });
-  member = await expired(tx, program, member);
+  const member = await expired(tx, program, found);
   // Üye indirimi, kullanıldığı andaki kademenin oranıyla verilir.
   const plan = await redeemPlan(tx, i, await withTier(tx, program, member.id), member).catch((err: unknown) => {
     if (err instanceof UnprocessableEntityException) throw new LoyaltyRefusal(lockedId, err);
@@ -318,15 +320,15 @@ export async function reverseLoyaltyPayment(tx: Tx, ctx: Pick<StaffCtx, 'account
   const prior = p.refundedAmount ?? 0;
   if (!prior && amount >= p.amount) {
     await reverseTx(tx, t);
-    if (t.points) await tx.loyaltyMember.update({ where: { id: t.memberId }, data: { redeemedTotal: { increment: t.points } } });
+    if (t.points) await bump(tx, t, { redeemedTotal: t.points });
     return;
   }
   const give = refundDelta(-t.points, p.amount, prior, amount);
   if (give <= 0) return;
   const member = await tx.loyaltyMember.findUnique({ where: { id: t.memberId } });
   if (!member) return;
-  await tx.loyaltyMember.update({ where: { id: t.memberId }, data: { redeemedTotal: { decrement: give } } });
-  await applyTx(tx, member, { kind: 'ADJUST', source: 'REFUND', points: give, amount, branchId: t.branchId, note: `${why} · ${tag}`.slice(0, 300), createdById: ctx.membershipId, createdByName: ctx.staffName });
+  await bump(tx, t, { redeemedTotal: -give });
+  await applyTx(tx, { ...member, programBranchId: t.programBranchId }, { kind: 'ADJUST', source: 'REFUND', points: give, amount, branchId: t.branchId, note: `${why} · ${tag}`.slice(0, 300), createdById: ctx.membershipId, createdByName: ctx.staffName });
 }
 
 /** Adisyonda kazandıran ve ödül olabilen kalemler (kasiyer hangi ürünün saydığını görür). */
@@ -350,8 +352,9 @@ export async function loyaltyQuote(tx: Tx, ctx: StaffCtx, ticketId: string) {
   const price = await ticketPricing(tx, ticketId);
   const { ticket, live, pricing, remaining } = price;
   if (ticket.branchId !== ctx.branchId) throw new BadRequestException('Adisyon bu şubede değil.');
-  const active = await activeProgram(tx, ticket.businessId);
-  const member = active ? await memberOfRef(tx, ticket.businessId, ticket.customerRef) : null;
+  const active = await activeProgram(tx, ticket.businessId, ticket.branchId);
+  const found = active ? await memberOfRef(tx, ticket.businessId, ticket.customerRef) : null;
+  const member = active && found ? await pooled(tx, found, active.programBranchId) : null;
   const program = active && member ? await withTier(tx, active, member.id) : active && { ...active, tier: null };
   const hasManualDiscount = !!ticket.discountType || live.some((l) => !!l.discountType);
   const rulesForItems = program?.type === 'POINTS' ? await productRules(tx, ctx.businessId) : null;

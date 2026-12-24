@@ -7420,6 +7420,7 @@ model LoyaltyMember {
   account      Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
   transactions LoyaltyTransaction[]
   redeemCodes  LoyaltyRedeemCode[]
+  branchWallets LoyaltyBranchWallet[]
   emailConsent PosLoyaltyEmailConsent?
   adjustRequests LoyaltyAdjustRequest[]
   fraudReviews   LoyaltyFraudReview[]
@@ -7453,6 +7454,8 @@ model LoyaltyTransaction {
   note          String?
   /// Kazanımın yazıldığı andaki kademe ve oran ({tier, rateBp, minSpend, cap}); satış yeniden yazılınca aynen kullanılır.
   earnRule      Json?         @map("earn_rule")
+  /// Bakiyesi etkilenen program: boşsa ortak, doluysa bu şubenin kendi programı.
+  programBranchId String?     @map("program_branch_id") @db.Uuid
   /// Satış iptal edildi ya da geri alındı: kayıt durur, bakiyeye sayılmaz.
   reversedAt    DateTime?     @map("reversed_at")
   createdById   String?       @map("created_by_id") @db.Uuid
@@ -11375,6 +11378,8 @@ model LoyaltyAdjustRequest {
   createdAt       DateTime  @default(now()) @map("created_at")
   /// u-sadakat-qr 18: hareket satırından açılan talepte düzeltilen hareket.
   sourceTransactionId String? @map("source_transaction_id") @db.Uuid
+  /// Düzeltilen bakiyenin programı (bkz. LoyaltyTransaction).
+  programBranchId String?   @map("program_branch_id") @db.Uuid
   member          LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_adjust_requests_member_fkey")
 
   @@index([accountId])
@@ -14851,6 +14856,53 @@ model UserTrustedDevice {
 
   @@index([userId])
   @@map("user_trusted_devices")
+}
+
+/// Ortak programdan ayrılan şubenin kendi sadakat kuralları (isletme-162). Tür ortak programınkidir.
+model LoyaltyBranchProgram {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  active            Boolean
+  name              String
+  stampThreshold    Int       @map("stamp_threshold")
+  stampReward       String    @map("stamp_reward")
+  earnRateBp        Int       @map("earn_rate_bp")
+  minSpend          Int       @map("min_spend")
+  discountRateBp    Int       @map("discount_rate_bp")
+  discountCap       Int?      @map("discount_cap")
+  discountFrequency String    @map("discount_frequency")
+  expiryDays        Int?      @map("expiry_days")
+  startedAt         DateTime  @default(now()) @map("started_at")
+  /// Şube ortak programa döndü. Şubede aynı anda tek satır boştur.
+  endedAt           DateTime? @map("ended_at")
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+  updatedByName     String?   @map("updated_by_name")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@index([businessId])
+  @@map("loyalty_branch_programs")
+}
+
+/// Üyenin, kendi programı olan şubedeki bakiyesi. Şube ortak programa dönünce üye kartına eklenir.
+model LoyaltyBranchWallet {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  memberId       String    @map("member_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  balance        Int       @default(0)
+  earnedTotal    Int       @default(0) @map("earned_total")
+  redeemedTotal  Int       @default(0) @map("redeemed_total")
+  lastActivityAt DateTime? @map("last_activity_at")
+
+  member LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_branch_wallets_member_fkey")
+
+  @@unique([memberId, branchId])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("loyalty_branch_wallets")
 }
 
 /// Sadakat kademeleri (isletme-159). Her değişiklik yeni satırdır; satış anında geçerli olan kullanılır.

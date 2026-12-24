@@ -5,6 +5,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import type { PrismaService, Tx } from '../db/prisma.service';
+import { walletTotals } from '../loyalty/loyalty-pool';
 import { tierIndex, tierSetAt, tiersApply, tierSpends } from '../loyalty/loyalty-tiers';
 import { memberOfRef, REF_MEMBER_ID, SALE_MEMBER_ID, SALE_MEMBER_JOIN } from '../loyalty/sale-member';
 import { appUrl } from '../mail/mail';
@@ -234,11 +235,14 @@ const DORMANT_DAYS = 60;
 
 export async function insightsFor(tx: Tx, businessId: string, program: { type: string; adjustApprovalLimit: number | null } | null, verifyEmail: boolean, now = new Date()) {
   const stamp = program?.type === 'STAMP';
-  const members = await tx.loyaltyMember.findMany({
+  // Bekleyen bakiye, kendi programı olan şubelerdeki bakiyeyi de içerir.
+  const wallets = await walletTotals(tx, businessId);
+  const rows = await tx.loyaltyMember.findMany({
     where: { businessId, deletedAt: null },
     select: { id: true, accountId: true, earnedTotal: true, balance: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, visitCount: true, posWallet: { select: { consentAt: true, verifiedAt: true, email: true } } },
     take: 100_000,
   });
+  const members = wallets.size ? rows.map((m) => ({ ...m, balance: m.balance + (wallets.get(m.id) ?? 0) })) : rows;
   const live = members.filter((m) => !m.archivedAt);
   // İşletmenin yazdığı kademe varsa dağılım onunla, yoksa bugünkü sabit kademelerle.
   const custom = program && live.length && tiersApply(program.type) ? await tierSetAt(tx, businessId, null, now) : null;

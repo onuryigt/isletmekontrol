@@ -11,6 +11,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto } from '../loyalty/loyalty.dto';
 import { saveScope } from '../loyalty/loyalty-scope';
+import { branchBalances, pooled } from '../loyalty/loyalty-pool';
 import { applyTx } from '../loyalty/loyalty.service';
 import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { campaignReady, emailDigest, FLAG_RULES, flagsFor, insightsFor, prepareVerification, readEmailToken, runLoyalty, verificationMail, verifyEmailRequired } from './loyalty-control';
@@ -135,9 +136,11 @@ export class PosLoyaltyControlController {
         include: { member: { select: { name: true, code: true, balance: true } } },
         orderBy: { createdAt: 'desc' }, take: 200,
       });
+      const own = await branchBalances(tx, q.businessId, [...new Set(rows.map((r) => r.memberId))]);
+      const ownOf = (r: { memberId: string; programBranchId: string | null }) => own.get(r.memberId)?.find((b) => b.branchId === r.programBranchId);
       return {
         items: rows.map((r) => ({
-          id: r.id, memberId: r.memberId, memberName: r.member.name, memberCode: r.member.code, balance: r.member.balance,
+          id: r.id, memberId: r.memberId, memberName: r.member.name, memberCode: r.member.code, balance: r.programBranchId ? (ownOf(r)?.balance ?? 0) : r.member.balance, programBranchId: r.programBranchId, programBranchName: ownOf(r)?.branchName ?? null,
           points: r.points, note: r.note, status: r.status, requestedByName: r.requestedByName, createdAt: r.createdAt,
           decidedByName: r.decidedByName, decidedAt: r.decidedAt, decisionNote: r.decisionNote,
           mine: r.requestedById === access.membershipId, sourceTransactionId: r.sourceTransactionId,
@@ -168,12 +171,13 @@ export class PosLoyaltyControlController {
       await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', access.accountId, t.memberId);
       if (await tx.loyaltyAdjustRequest.count({ where: { sourceTransactionId: id, status: { in: ['PENDING', 'APPROVED'] } } })) throw new ConflictException('Bu hareket için açılmış bir düzeltme var.');
       if (await tx.loyaltyAdjustRequest.count({ where: { memberId: t.memberId, status: 'PENDING' } })) throw new ConflictException('Bu üyenin onay bekleyen bir düzeltmesi var.');
-      if (t.member.balance + dto.points < 0) throw new BadRequestException('Düzeltme bakiyeyi eksiye düşürür.');
+      const { balance } = await pooled(tx, await tx.loyaltyMember.findUniqueOrThrow({ where: { id: t.memberId } }), t.programBranchId);
+      if (balance + dto.points < 0) throw new BadRequestException('Düzeltme bakiyeyi eksiye düşürür.');
       const by = await actorName(tx, access);
       const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: dto.businessId }, select: { timezone: true } });
       const when = localClock(t.createdAt, timezone).day;
       const request = await tx.loyaltyAdjustRequest.create({
-        data: { accountId: access.accountId, businessId: dto.businessId, memberId: t.memberId, points: dto.points, note: `${note} · Hareket ${when}`.slice(0, 300), requestedById: access.membershipId, requestedByName: by, sourceTransactionId: id },
+        data: { accountId: access.accountId, businessId: dto.businessId, memberId: t.memberId, points: dto.points, note: `${note} · Hareket ${when}`.slice(0, 300), requestedById: access.membershipId, requestedByName: by, sourceTransactionId: id, programBranchId: t.programBranchId },
       });
       await audit(tx, access, { action: 'loyalty.adjust_requested', entityType: 'LOYALTY_MEMBER', entityId: t.memberId, meta: { code: t.member.code, points: dto.points, requestId: request.id, sourceTransactionId: id, sourceKind: t.kind } });
       return { id: request.id, status: request.status, points: request.points };
@@ -194,8 +198,9 @@ export class PosLoyaltyControlController {
       const r = await this.pending(tx, dto.businessId, id);
       if (r.requestedById && r.requestedById === access.membershipId) throw new ForbiddenException('Kendi düzeltme talebinizi onaylayamazsınız; başka bir yönetici onaylamalı.');
       await tx.$queryRawUnsafe('SELECT id FROM loyalty_members WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', access.accountId, r.memberId);
-      const m = await tx.loyaltyMember.findFirst({ where: { id: r.memberId, deletedAt: null } });
-      if (!m) throw new NotFoundException('Üye bulunamadı.');
+      const row = await tx.loyaltyMember.findFirst({ where: { id: r.memberId, deletedAt: null } });
+      if (!row) throw new NotFoundException('Üye bulunamadı.');
+      const m = await pooled(tx, row, r.programBranchId);
       if (m.balance + r.points < 0) throw new ConflictException('Onaylanırsa bakiye eksiye düşer; talebi reddedin.');
       const by = await actorName(tx, access);
       const t = await applyTx(tx, m, { kind: 'ADJUST', points: r.points, note: `${r.note} · Onaylayan: ${by}`.slice(0, 300), createdById: r.requestedById, createdByName: r.requestedByName });
@@ -267,6 +272,7 @@ export class PosLoyaltyControlController {
     return this.run(access, businessId, async (tx) => {
       const program = await tx.loyaltyProgram.findUnique({ where: { businessId } });
       if (program) await tx.loyaltyProgram.update({ where: { businessId }, data: { active: false, updatedById: access.membershipId, updatedByName: await actorName(tx, access) } });
+      await tx.loyaltyBranchProgram.updateMany({ where: { businessId, endedAt: null }, data: { active: false } });
       await tx.posOpsPolicy.updateMany({ where: { businessId }, data: { loyaltyRules: Prisma.DbNull, qrTopUp: false } });
       await saveScope(tx, { accountId: access.accountId, businessId, membershipId: access.membershipId, name: await actorName(tx, access) }, { earnScope: null, rewardScope: null });
       const methods = await tx.posPaymentMethod.updateMany({ where: { businessId, archivedAt: null, kind: { not: 'LOYALTY' }, loyaltyAllowed: false }, data: { loyaltyAllowed: true } });
