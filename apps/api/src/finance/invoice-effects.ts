@@ -145,6 +145,12 @@ export class InvoiceEffects {
     return reverted;
   }
 
+  /** İptal edilen ya da silinen belgenin siparişlerinde teslim alınmış mal stokta kalır (`orderIds`: belge düşmeden önce okunur). */
+  async onDropped(tx: Tx, access: Access, inv: { accountId: string; documentNo: string }, actor: string, orderIds: readonly string[]): Promise<AppliedEffect[]> {
+    const kept = await this.stock?.settleOrders(tx, access, inv, actor, orderIds);
+    return kept ? [kept] : [];
+  }
+
   /** Onayın ne yapacağını (ya da yaptığını) düz cümlelerle anlatır: onay penceresinde ve ayrıntıda gösterilir. */
   describe(inv: Pick<EffectInvoice, 'kind' | 'isReturn' | 'partyType' | 'grandTotal' | 'expenseCategoryId' | 'partyName' | 'settlementDiscount'>): string[] {
     const out: string[] = [];

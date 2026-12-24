@@ -43,6 +43,7 @@ import {
 } from './ledger';
 import { agreementWarnings } from '../purchasing/supplier-prices';
 import { keepLinks, readLinks } from '../purchasing/order-line-links';
+import { ordersOfInvoice } from '../purchasing/unbacked-receipts';
 import { lockRows } from '../stock/stock-locks';
 import { buildInvoicePdf, invoicePdfFilename } from './invoice-pdf';
 import {
@@ -1054,7 +1055,9 @@ export class InvoicesService {
       if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge kayıt olarak durur; silinemez.');
       const actor = await actorName(tx, access);
       const dropped = await tx.ledgerAllocation.deleteMany({ where: { OR: [{ paymentId: id }, { invoiceId: id }] } });
+      const orders = await ordersOfInvoice(tx, id);
       await tx.purchaseInvoiceLineLink.deleteMany({ where: { invoiceId: id } });
+      await this.effects.onDropped(tx, access, row, actor, orders);
       await tx.ledgerInvoice.update({ where: { id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: actor } });
       await audit(tx, access, {
         action: 'ledger.invoice_deleted',
@@ -1375,7 +1378,11 @@ export class InvoicesService {
       });
       const reverted = await this.effects.onReverted(tx, access, await this.effectInvoice(tx, row), actor);
       // İptal edilen fatura siparişlerde yer tutmaz.
-      if (cancel) await tx.purchaseInvoiceLineLink.deleteMany({ where: { invoiceId: id } });
+      if (cancel) {
+        const orders = await ordersOfInvoice(tx, id);
+        await tx.purchaseInvoiceLineLink.deleteMany({ where: { invoiceId: id } });
+        reverted.push(...(await this.effects.onDropped(tx, access, row, actor, orders)));
+      }
       await audit(tx, access, {
         action: cancel ? 'ledger.invoice_cancelled' : 'ledger.invoice_unapproved',
         entityType: 'INVOICE',

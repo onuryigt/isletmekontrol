@@ -53,6 +53,13 @@ Sunucu hazır, ekran yapılmadı. Bir alış faturası birden çok siparişe bö
 
 Mal bir kez girer. Sipariş teslim alındıysa bağlı miktar faturanın onayında stoğa girmez, bağsız kalan girer. Teslim alınmadıysa bağlı miktar onayla girer, sonraki teslim o kadarını atlar. Teslim yanıtındaki `receipt.stockSkipped` yalnız hiçbir şey yazılmadıysa `true` olur.
 
+Teslimin atladığı mal, onu karşılayan fatura siparişten ayrılınca teslim adına stoğa yazılır (teslimin deposu, tarihi ve fiyatıyla). Ayrılma şunlardır: faturanın iptali, onayı kalkmış faturanın silinmesi, satır bağının kaldırılması ya da başka siparişe taşınması, bütün eşlemenin `stock=RELEASE` ile kaldırılması. Yeni istek ya da alan gerekmez.
+
+- İptal yanıtındaki `applied[]` listesinde `key: "STOCK"` ikinci bir satır daha gelebilir.
+- Teslim kaydının `stockEntryId` alanı baştan `null` olan teslimde sonradan dolar. Teslim geri alınınca sonradan yazılan giriş de iptal edilir.
+- Yalnız onayı kaldırılan (taslağa dönen) fatura siparişe bağlı kalır: mal yeniden onayla döner, araya yazılmaz.
+- `DELETE /purchasing/matches/:id?confirm=1&stock=KEEP|RELEASE`: mal faturayla girmiş, teslim atlamışsa da geçerlidir. `KEEP` stoğu değiştirmez ve `stockGuard: true` döner; siparişin kalan teslimi de stoğa yeniden yazılmaz. `RELEASE` teslim alınan malı ayrıca yazar. Bugünkü pencere bu durumda seçimi göstermeyip `KEEP` gönderir; seçim teslim varken her zaman gösterilmelidir.
+
 ## Öteki ekranlara etkisi
 
 - `GET /purchasing/orders…` siparişinde `invoiceLinks[]`: `invoiceId`, `documentNo`, `invoiceStatus`, `orderLineId`, `quantity` (stok birimiyle), `unit`, `priceDiffPermille`, `note`, `linkedByName`, `linkedAt`. Bağ varken `can.match` ve `can.cancelReceipt` `false` olur; sipariş "faturasız" süzgecine girmez.
