@@ -956,6 +956,7 @@ const sozluk: Record<string, string> = {
   "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "يصبح مجموع المدفوعات المرتجعة والمحذوفة اليوم في هذا البيع {tutar}.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'أُغلق الصندوق وأُعيد فتحه في هذه الأثناء. أعد عدّ النقود.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'أُغلق الصندوق وأُعيد فتحه في هذه الأثناء. لم تُحفظ هذه العملية. حدّث شاشة الصندوق وأدخلها من جديد.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'أُغلق الصندوق في هذه الأثناء. لم يُحفظ هذا التحصيل. حدّث الشاشة وأدخله من جديد.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'سبق استخدام معرّف الطلب هذا. تحقّق من حركات الصندوق، وإن لم تجد العملية فأدخلها من جديد.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "تغيّرت المدفوعات غير المرسلة التي سُجّلت دون اتصال. راجع القائمة المحدّثة ثم أكّد من جديد.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "لحدّ العميل الواحد، أدخلوا عدد المرات وعدد الأيام.",
@@ -983,6 +984,20 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "لا تُعاد إلا الدفعة المستلمة.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "لم يُعدّ صندوق هذه الدفعة بعد. احذفوا الدفعة بدلاً من إعادتها.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "يُؤخذ المبلغ المعاد من الصندوق المفتوح. ابدؤوا الصندوق أولًا.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "لا يمكن قبول أكثر من {limit} نقدًا في الفاتورة الواحدة. تم استلام {before} نقدًا، ويمكنك استلام {remaining} إضافية كحد أقصى. حصّل الباقي بطريقة أخرى.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "لا يمكن قبول أكثر من {limit} نقدًا من الحساب الواحد في اليوم. تم استلام {before} نقدًا اليوم، ويمكنك استلام {remaining} إضافية كحد أقصى. حصّل الباقي بطريقة أخرى.",
+  "Kasada nakit birikti: {şube}": "تراكم النقد في الصندوق: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "تم تجاوز حد النقد المحدد لـ {kasa}. أرسل المال إلى البنك أو المقر الرئيسي وسجّل خروجه من الصندوق.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "تمت تسوية الفاتورة المحددة أو إلغاؤها في هذه الأثناء. لم يُحفظ التحصيل. حدّث القائمة واختر من جديد.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "تغيّر الدين المتبقي للفاتورة المحددة. لم يُحفظ التحصيل. حدّث القائمة واختر من جديد.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "لا يمكن أن يتجاوز مجموع الفواتير المحددة مبلغ التحصيل، ولا يمكن اختيار الفاتورة مرتين.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "يتطلب إلغاء التحصيل صلاحية إدارة الحسابات وصلاحية حذف المدفوعات.",
+  "Tahsilat iadesi": "إعادة التحصيل",
+  "Tahsilat bulunamadı.": "لم يتم العثور على التحصيل.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "لا يمكن إلغاء هذا التحصيل إلا من الفرع الذي استلمه.",
+  "Ürünü kayıtlı olmayan satış": "بيع دون منتجات مسجلة",
+  "Carinin aldığı ürünler": "المنتجات المشتراة على الحساب",
+  "Son alış tarihi": "تاريخ آخر شراء",
 };
 
 export default sozluk;

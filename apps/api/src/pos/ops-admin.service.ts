@@ -15,6 +15,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName, ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
+import { cashLimits } from './cash-limit';
 import { PosEventsService } from './events.service';
 import type { RemotePolicyDto } from './remote-policy';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAction, defaultReasonOptions, MERGE_UNDO_MS, MOVE_UNDO_MS, REASON_KIND_LABEL, REASON_KINDS, ReasonKind, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
@@ -646,6 +647,7 @@ export class PosOpsService {
       for (const k of REASON_KINDS) reasons[k] = (await reasonOptions(tx, ctx.businessId, k)).map((o) => ({ id: o.id, name: o.name, needsNote: o.needsNote }));
       // POS-5: ödeme düzeltme, motorda ödeme silmeyle aynı sebep listesini kullanır.
       reasons.PAYMENT_EDIT = reasons.PAYMENT_VOID ?? [];
+      const { single } = await cashLimits(tx, ctx.businessId, ctx.branchId);
       const limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
       const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
       const overrides = (remote?.settings as unknown as RemotePolicyDto | undefined)?.rules ?? [];
@@ -659,6 +661,8 @@ export class PosOpsService {
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
+        // Nakit sınırı: yalnız belirlenmişse gelir. Ekran adisyondaki nakdi toplayıp ödemeden önce uyarır.
+        ...(single ? { cashLimit: single } : {}),
         /** Bağlantı yokken tutarı sunucuyla aynı kurallarla hesaplamak için. */
         autoPromotions: await autoPromotions(tx, ctx.businessId, ctx.branchId),
         local,

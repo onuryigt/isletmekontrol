@@ -86,6 +86,12 @@ sürüm notlarına bağlıdır; aşağıdaki "Kararlar" bölümüne bakın.
 
 - Sayfalama `limit` (en çok 200) ve `cursor`; tarih aralığı `from`/`to`
   (YYYY-AA-GG) en çok 93 gün.
+- `from` ve `to` şubenin kendi günüdür: vardiya ve giriş-çıkış şubenin saat
+  dilimine, fiş ve özet satışın iş gününe (`businessDate`) göre süzülür.
+- Özetin birimi satışın saklanan para birimidir. Her satırda `currency`
+  vardır; kapsamda tek birim varsa üstteki `currency` odur, birden çoksa
+  `null` olur ve `currencies` birimleri sayar. Aynı şube ve günde iki birim
+  varsa iki satır döner; satırlar birimi ayrılmadan toplanmamalıdır.
 - Ret kodları: `KEY_INVALID`, `KEY_REVOKED`, `KEY_EXPIRED`,
   `ACCOUNT_SUSPENDED`, `ACCOUNT_READ_ONLY` (yazma), `MODULE_DISABLED`,
   `RATE_LIMIT` (`Retry-After` başlığıyla), `SCOPE`, `BRANCH_SCOPE`,

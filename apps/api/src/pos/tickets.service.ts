@@ -62,6 +62,7 @@ import { terminalSettings } from './profiles.service';
 import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
 import { openLines, quoteRefund, serviceOf, type RefundLine } from './refund-quote';
+import { lockAccounts } from './account-matching';
 import { AfterOps, applyChargeResult, emptyAfter, finishTotals, OPEN_RETURN, PAID_TICKET_COMMANDS, PayEnv, paymentSums, priceOf as pricingOf, POS5_COMMANDS, postRefund, recordDeliveryPayment, refundablePayments, refundInProgress, refundParts, returnablePayments, runPayment, settleOpenReturn, splitView, voidPaymentRow } from './payments';
 import { unpaidNetOf } from './split';
 import { MemberAccess, membersWithAccess } from './members';
@@ -780,12 +781,12 @@ export class PosTicketsService {
 
   /**
    * `relayedAt`: ana kasanın taşıdığı işlemin sınırlanmış anı (bkz. hub.service).
-   * `appRefund`: komut uygulama ödemesinin iadesinden geliyor; ödeme silinir ya da iade edilirken ikinci kez onay sorulmaz.
+   * `appRefund`: komut uygulama ödemesinin iadesinden geliyor; iade kuralı üyeye dönecek tutarla, bir kez tartılır.
    */
   async command(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null = null, appRefund: AppRefund | null = null) {
     // POS-4: yerinde onay — PIN ayrı işlemde doğrulanır (hatalı deneme komut reddedilse de sayılır).
-    let approver: MemberAccess | null = null;
-    if (dto.approval) {
+    let approver: MemberAccess | null = appRefund?.approver ?? null;
+    if (dto.approval && !approver) {
       if (dto.approval.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
       const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
       approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, dto.type, head && head.branchId === ctx.branchId ? head : null);
@@ -924,6 +925,7 @@ export class PosTicketsService {
       const parts = refundParts(row);
       const part = parts.find(p => p.paymentId === job.paymentId);
       if (part?.deviceState !== 'SENT' || part.failureCode) return;
+      await lockAccounts(tx, t.payments);
 
       if (result.outcome === 'APPROVED') part.deviceState = 'APPROVED';
       else {

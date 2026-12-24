@@ -22,6 +22,7 @@ import { moduleDisabled } from '../modules/errors';
 import { loadModuleState } from '../modules/module-state';
 import { requirePosBranch } from './branch-availability';
 import { issuedAt, pinVersion, sessionRevoked, verifyStaffSession } from './pin';
+import { recordedDayShift } from '../common/clock';
 import { tmsg } from '../i18n/msg';
 
 export const TERMINAL_TOKEN_PREFIX = 'ipt_';
@@ -39,6 +40,8 @@ export interface TerminalCtx {
   branchName: string;
   businessName: string;
   timezone: string;
+  /** İş gününün takvim gününden kayması (dakika, `recordedDayShift`). */
+  dayShift?: number;
   currency: string;
   /** D1-13: bu andan önce verilmiş personel oturumları geçersiz. */
   sessionsValidAfter?: Date | null;
@@ -92,7 +95,7 @@ export class PosAuthService {
         tx.account.findUnique({ where: { id: hit.account_id } }),
         tx.posTerminal.findUnique({
           where: { id: hit.terminal_id },
-          include: { branch: { select: { name: true, archivedAt: true, timezone: true, businessId: true, business: { select: { name: true, archivedAt: true, timezone: true, currency: true } } } } },
+          include: { branch: { select: { name: true, archivedAt: true, timezone: true, dayCutoffHour: true, salesTarget: { select: { openHour: true, closeHour: true } }, businessId: true, business: { select: { name: true, archivedAt: true, timezone: true, currency: true } } } } },
         }),
         loadModuleState(tx, hit.account_id, new Date(now)),
       ]);
@@ -123,6 +126,7 @@ export class PosAuthService {
         branchName: t.branch.name,
         businessName: t.branch.business.name,
         timezone: t.branch.timezone ?? t.branch.business.timezone,
+        dayShift: recordedDayShift(t.branch.dayCutoffHour, t.branch.salesTarget),
         currency: t.branch.business.currency,
         sessionsValidAfter: t.staffSessionsValidAfter,
       };

@@ -958,6 +958,7 @@ const sozluk: Record<string, string> = {
   "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Сумма возвращённых и удалённых сегодня оплат по этой продаже составит {tutar}.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'За это время кассу закрыли и открыли снова. Пересчитайте деньги ещё раз.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'За это время кассу закрыли и открыли снова. Эта операция не сохранена. Обновите экран кассы и введите её заново.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'За это время кассу закрыли. Этот платёж не сохранён. Обновите экран и введите его снова.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'Этот идентификатор запроса уже использован. Проверьте движения по кассе; если операции там нет, введите её снова.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Неотправленные офлайн-платежи изменились. Проверьте обновлённый список и подтвердите ещё раз.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "Для лимита на клиента укажите, сколько раз и за сколько дней.",
@@ -985,6 +986,20 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "Вернуть можно только полученный платёж.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "Касса этого платежа ещё не пересчитана. Удалите платёж вместо возврата.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "Возвращаемые деньги берутся из открытой кассы. Сначала откройте кассу.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "По одному счёту можно принять наличными не более {limit}. Уже принято {before}, можно принять ещё не более {remaining}. Остаток примите другим способом.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "С одного клиентского счёта можно принять наличными не более {limit} в день. Сегодня принято {before}, можно принять ещё не более {remaining}. Остаток примите другим способом.",
+  "Kasada nakit birikti: {şube}": "В кассе накопились наличные: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "Превышен лимит наличных, установленный для «{kasa}». Отправьте деньги в банк или головной офис и запишите расход из кассы.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Выбранный счёт за это время был погашен или отменён. Платёж не сохранён. Обновите список и выберите снова.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Остаток долга по выбранному счёту изменился. Платёж не сохранён. Обновите список и выберите снова.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Сумма выбранных счетов не может превышать платёж, и один счёт нельзя выбрать дважды.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Для отмены платежа нужны права на управление счетами клиентов и удаление платежей.",
+  "Tahsilat iadesi": "Возврат поступления",
+  "Tahsilat bulunamadı.": "Платёж не найден.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Отменить этот платёж может только филиал, который его принял.",
+  "Ürünü kayıtlı olmayan satış": "Продажа без записанных товаров",
+  "Carinin aldığı ürünler": "Товары, купленные на счёт",
+  "Son alış tarihi": "Дата последней покупки",
 };
 
 export default sozluk;

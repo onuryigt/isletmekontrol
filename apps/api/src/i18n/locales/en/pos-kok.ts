@@ -924,6 +924,7 @@ const sozluk: Record<string, string> = {
   "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Payments refunded and deleted today on this sale add up to {tutar}.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'The till was closed and reopened in the meantime. Count the cash again.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'The till was closed and reopened in the meantime. This entry was not saved. Refresh the till screen and enter it again.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'The till was closed in the meantime. This collection was not saved. Refresh the screen and enter it again.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'This request ID has already been used. Check the till movements; if the entry is not there, enter it again.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "The unsent offline payments have changed. Review the updated list and confirm again.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "For the per-customer limit, enter how many times and in how many days.",
@@ -951,6 +952,20 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "Only a payment that was received can be refunded.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "This payment's till has not been counted yet. Delete the payment instead of refunding it.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "Refunded money comes out of the open till. Start the till first.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "A ticket can take at most {limit} in cash. {before} has been taken in cash; you can take at most {remaining} more. Take the rest with another method.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "At most {limit} in cash can be taken from one account per day. {before} has been taken in cash today; you can take at most {remaining} more. Take the rest with another method.",
+  "Kasada nakit birikti: {şube}": "Too much cash in the till: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "The cash limit you set for {kasa} has been exceeded. Send the money to the bank or head office and record it as cash out.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "The selected ticket has been settled or reversed in the meantime. The collection was not saved. Refresh the list and select again.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "The remaining debt of the selected ticket has changed. The collection was not saved. Refresh the list and select again.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "The total of the selected tickets cannot exceed the collection, and a ticket cannot be selected twice.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Reversing a collection requires permission to manage accounts and to delete payments.",
+  "Tahsilat iadesi": "Collection refund",
+  "Tahsilat bulunamadı.": "Collection not found.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Only the branch that took this collection can reverse it.",
+  "Ürünü kayıtlı olmayan satış": "Sale without recorded products",
+  "Carinin aldığı ürünler": "Products bought on account",
+  "Son alış tarihi": "Last purchase date",
 };
 
 export default sozluk;

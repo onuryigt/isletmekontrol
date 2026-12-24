@@ -15,6 +15,7 @@ export type LockableTable =
   | 'pos_staff_pins'
   | 'pos_terminals'
   | 'loyalty_redeem_codes'
+  | 'loyalty_members'
   | 'mobile_login_codes'
   | 'email_verifications'
   | 'phone_verifications'

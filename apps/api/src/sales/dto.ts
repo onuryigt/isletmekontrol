@@ -64,6 +64,8 @@ export class SalesSummaryQueryDto extends SalesQueryDto {
   /** Karşılaştırma: önceki eşit uzunlukta dönem ya da geçen yılın aynı günleri. */
   @IsOptional() @IsIn(['previous', 'lastYear']) compare?: 'previous' | 'lastYear';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) top?: number;
+  /** `1`: kapsamda birden çok para birimi varsa 409 yerine birim başına ayrı özet (`byCurrency`). */
+  @IsOptional() @IsIn(['1']) byCurrency?: '1';
 }
 
 export const EXPORT_TABLES = ['branches', 'days', 'hours', 'payments', 'products', 'categories', 'staff', 'tax'] as const;

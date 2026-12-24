@@ -19,7 +19,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
-import { businessClock, businessDayShift } from '../common/clock';
+import { businessClock, businessDayShift, recordedDayShift } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { branchBlocks, branchModuleEnabled } from '../modules/branch-policy';
 import { isModuleEnabled } from '../modules/module-state';
@@ -137,7 +137,7 @@ export class PosSyncService {
     return this.db.run({ accountId }, async (tx) => {
       const s = await tx.salesSource.findUnique({
         where: { id: sourceId },
-        include: { branch: { select: { timezone: true, archivedAt: true, salesTarget: { select: { openHour: true, closeHour: true } } } }, business: { select: { timezone: true, currency: true, archivedAt: true } } },
+        include: { branch: { select: { timezone: true, dayCutoffHour: true, archivedAt: true, salesTarget: { select: { openHour: true, closeHour: true } } } }, business: { select: { timezone: true, currency: true, archivedAt: true } } },
       });
       if (!s || s.archivedAt || s.kind !== 'PULL' || !s.branchId || !s.secretEnc) return null;
       if (!(await pullEnabled(tx, accountId, s.branchId, s.adapter))) return null;
@@ -145,6 +145,11 @@ export class PosSyncService {
       if (!adapter) return null;
       const config = adapter.parseConfig(s.config);
       const secret = openConnectionSecret(s.id, s.secretEnc);
+      // Kesim saati sayılmadan başlamış geçmiş aktarımı kayıtlı sınırıyla biter:
+      // yolda sınır değişirse gece fişleri atlanır ya da iki kez gelir.
+      const byHours = s.branch?.salesTarget ? businessDayShift(s.branch.salesTarget) : 0;
+      const saved = syncStateOf(s.syncState).adapter as { dayShift?: number } | null | undefined;
+      const started = !!saved && (saved.dayShift ?? 0) === byHours;
       return {
         source: s,
         adapter,
@@ -152,7 +157,7 @@ export class PosSyncService {
         secret,
         branchId: s.branchId,
         tz: s.branch?.timezone ?? s.business.timezone,
-        dayShift: s.branch?.salesTarget ? businessDayShift(s.branch.salesTarget) : 0,
+        dayShift: started ? byHours : recordedDayShift(s.branch?.dayCutoffHour, s.branch?.salesTarget),
         archived: !!(s.branch?.archivedAt || s.business.archivedAt),
       };
     });

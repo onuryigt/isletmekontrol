@@ -59,6 +59,6 @@ export class MobilePosGiftController {
   ) {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
-    return this.pos.redeemAtPos(ctx, id, dto.code);
+    return this.pos.redeemAtPos(ctx, id, dto.code, !!dto.clientRequestId);
   }
 }

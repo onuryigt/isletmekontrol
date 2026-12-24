@@ -267,6 +267,23 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
 - Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları ve birden çok kasa sonraki dilimlerdedir.
 
+## Nakit sınırı
+
+İki ayrı sınır vardır, ikisi de işletme ya da şube için belirlenir ve başlangıçta kapalıdır. Kayıt yoksa hiçbir yanıt ve davranış değişmez. Ekran sözleşmesi: `docs/sozlesme/nakit-siniri.md`. Göç: `20270301200000_nakit_siniri`.
+
+**Tek işlem sınırı** (`src/pos/cash-limit.ts`): kapalı, uyar ya da engelle.
+
+- Adisyonda duran bütün nakit toplanır; ödemeyi bölmek sınırdan kaçırmaz. Sınıra eşit tutar geçer. Bahşiş, silinen ve geri verilen ödeme sayılmaz.
+- Aynı kural nakit alan her yoldadır: satış ekranı, panel ödemesi, ödeme yönteminin nakde çevrilmesi ve cari tahsilat. Cari tahsilatta carinin o iş günündeki nakit tahsilatları toplanır.
+- Bağlantı yokken ya da kuryenin kapıda aldığı para "engelle" seçiliyken de reddedilmez; `pos_cash_limit_breaches` tablosunda işaretlenir.
+- Denetim adisyon ya da cari satırı kilitliyken yapılır: iki kasa sınırı birlikte aşamaz.
+
+**Kasa sınırı** (`src/pos/drawer/till-cash.ts`): çekmecede olması gereken para, ara sayımın gösterdiği tutardır (kuryedeki nakit düşülür).
+
+- Sınır aşılınca kasada, panelde ve ana sayfada uyarı görünür. Zamanlayıcı (açık kasa uyarısıyla aynı, `POS_TILL_WARN_INTERVAL_MINUTES`) şubenin `POS_MANAGE` yetkililerine bir bildirim yollar.
+- `pos_till_cash_alerts` satırı sınırın aşıldığı dönemdir. Para çıkışı ya da gider parayı sınıra indirince satır aynı işlemde kapanır; sınır yeniden aşılırsa yeni satır açılır ve yeni bildirim gider.
+- Kasiyer yalnız uyarıyı görür. Tutarlar `POS_REPORTS_VIEW` ister, bildirimde tutar yazmaz.
+
 ## Aynı isteğin tekrarı
 
 `POST /pos/drawers/:id/open`, `POST /pos/drawers/:id/movements` ve `POST /pos/drawers/:id/expenses` isteğe bağlı `clientRequestId` (UUID) alır. Yanıtı kaybolan istek aynı kimlikle yeniden gönderilir; para ikinci kez yazılmaz. Göç yoktur.
@@ -305,14 +322,32 @@ Eski ekrandan ya da geç gelen istek, o anda açık olan başka kasaya yazılmas
 
 `sessionId` almayan ve çekmecedeki parayı etkileyen öteki istekler, yazıldıkları anda açık olan kasaya girer:
 
-- `POST /pos/accounts/:id/collect` (cari tahsilat): ne istek kimliği ne oturum alır. Geç gelen nakit tahsilat yeni kasaya yazılır.
 - Adisyon komutları `PAY` ve `REFUND`: `clientOpId` ve adisyon sürümü ikinci kaydı engeller, kasa oturumuna bakılmaz. Geç gelen nakit ödeme ya da iade yeni kasaya yazılır.
 - Panelden ve sabit giderden "kasadan nakit" gider: iş gününe yazılır, kasaya sayım sırasında bağlanır.
 
 Kimlik almayan öteki kasa istekleri:
 
 - `POST /pos/day-end`, `/pos/drawers/:id/close`, `/pos/day-end/finish`: `sessionId` ve gün denetimi ikinci sayımı ya da kapanışı engeller.
-- `POST /pos/accounts/:id/collect` (cari tahsilat, cari ekranı): kimlik almaz, yinelenirse tahsilat iki kez yazılır. Ayrı bir düzeltme gerekir.
+
+### Cari tahsilatın tekrarı
+
+`POST /pos/accounts/:id/collect` aynı sözleşmeyle isteğe bağlı `clientRequestId` ve `sessionId` alır. Göç yoktur; alan göndermeyen istemcide hiçbir şey değişmez.
+
+- `GET /pos/accounts` ve `GET /pos/accounts/:id` en üst düzeyde `acceptsRequestId`, `acceptsSessionId` ve `drawerSessionId` (açık kasa oturumu, yoksa `null`) verir. Ekran alanları yalnız bunları gördüyse gönderir; `sessionId` değeri `drawerSessionId` alanından alınır.
+- Kimlik, `pos_account_entries` tahsilat satırının birincil anahtarı olur. Kimlik `null` gelirse gönderilmemiş sayılır. İndirim ikinci bir satırdır ve aynı işlemde yazılır; tekrarda o da yinelenmez.
+- Sıra: cari yönetme yetkisi (`POS_ACCOUNT_MANAGE`), kaydedilmiş isteğin tekrarı, cari hesabın açık olması, indirim yetkisi, carinin durumu, kasa oturumu, öteki kurallar. Tekrar; cari arşivlenmiş, borç kapanmış, indirim yetkisi alınmış ya da kasa kapanmış olsa da ilk sonucu `"duplicate":true` ile alır. `entry`, `discount` ve `net` ilk kayıttır (`entry.balanceAfter` o andaki bakiye); `account` carinin şimdiki durumudur.
+- Karşılaştırılan içerik: cari, brüt tutar, indirim, yöntem ve not. Biri farklıysa ya da kimlik başka cari, şube, hesap ya da başka tür kayıtta kullanılmışsa `409 REQUEST_ID_REUSED` döner. `sessionId` içerik değildir.
+- Açık kasa ekrandakinden farklıysa yöntem ne olursa olsun `409 POS_DRAWER_SESSION_CHANGED` döner. Kasa hiç açık değilse nakitte `409 DRAWER_REQUIRED` ya da `DAY_CLOSED`; nakit dışı yöntemde `sessionId` gönderildiyse `409 POS_DRAWER_SESSION_CHANGED`, gönderilmediyse tahsilat eskisi gibi kasasız yazılır. Kasa kapalı görünen ekran `sessionId` göndermez ya da `null` gönderir.
+- `GET /pos/accounts/requests/:clientRequestId` sonucu yalnız okur: `{"recorded":false}` ya da `{"recorded":true,"kind":"COLLECTION","partyId","amount","discount","net","method","createdAt","sessionId"}`. `amount` borçtan düşülen brüt tutardır, kasaya giren `net` alanıdır. Süren isteğin sonunu bekler. Başka şubenin kaydı `recorded:false` görünür. Kasa hareketlerinin uç noktasından ayrıdır, çünkü yetkisi başkadır.
+- Kilit sırası: istek kimliği, cari satırı, paylaşılan kasa kilidi. Cariye yazılan adisyon ödemesi de cari satırından sonra kasa kilidini alır; sayım ve kasa açılışı cari satırına dokunmaz.
+
+### Panelden ödemenin tekrarı
+
+`POST /pos-admin/tickets/:id/payments` isteğe bağlı `clientRequestId` alır; değer ödeme komutunun `clientOpId` alanına yazılır. Önceden parça ödemenin tekrarı ikinci ödeme oluşturuyordu.
+
+- Panel alanı yalnız adisyon yanıtında `panel.acceptsRequestId: true` gördüyse gönderir.
+- Tekrar güncel adisyonu `{"ticket","duplicate":true}` ile alır; adisyon bu arada kapanmış ya da günün kasa kapanışı onaylanmış olsa da. Yöntem, tutar (tutarsız istek "kalanın tamamı" sayılır), not ya da adisyon farklıysa `409 REQUEST_ID_REUSED` döner.
+- Sonradan silinen ödemenin tekrarı onu yeniden yazmaz.
 
 ## Kasa ve gün
 

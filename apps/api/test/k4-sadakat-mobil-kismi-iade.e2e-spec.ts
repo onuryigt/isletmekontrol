@@ -266,6 +266,92 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
       await close(paymentId).expect(200);
       expect(await payment(paymentId)).toMatchObject({ status: 'REFUNDED', refunded_amount: 10_000, refund_lock_at: null });
     });
+
+    const approval = () => ({ membershipId: a.membershipId, pin: '8642' });
+    const approved = async (ticketId: string) => (await db.query(`SELECT action, amount FROM pos_approvals WHERE ticket_id = $1 AND status = 'APPROVED'`, [ticketId])).rows;
+    const openAgain = async (ticketId: string) => {
+      const b = (await a.t.get(`/pos/tickets/${ticketId}`).expect(200)).body;
+      await a.t.post(`/pos/tickets/${ticketId}/commands`).send({ clientOpId: randomUUID(), version: (b.ticket ?? b).version, type: 'REOPEN', reason: 'Ürün eklenecek' }).expect(200);
+    };
+    const reopen = async (quantity: number) => {
+      const p = await tablePaid(quantity);
+      await openAgain(p.ticketId);
+      return p;
+    };
+
+    it('onay bekleyen istek kimliği tüketmez; onaylı istek yinelenince onay ve banka iadesi bir kez olur', async () => {
+      for (const path of ['close', 'refunds']) {
+        refund.mockClear();
+        const { paymentId, ticketId } = await reopen(2);
+        const body = { ...q(), reason: 'Panelden iade', clientRequestId: randomUUID(), ...(path === 'close' ? { action: 'REFUND' } : { amount: 16_000 }) };
+        const send = (extra: object = {}) => panel.post(`/mobile-admin/payments/${paymentId}/${path}`).send({ ...body, ...extra });
+        expect((await send().expect(403)).body.code).toBe('POS_APPROVAL_REQUIRED');
+        expect(await payment(paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 0, refund_lock_at: null });
+        const amount = path === 'close' ? 20_000 : 16_000;
+        const twice = await Promise.all([send({ approval: approval() }), send({ approval: approval() })]);
+        expect(twice.map((r) => r.status)).toContain(200);
+        expect(twice.filter((r) => ![200, 409].includes(r.status))).toEqual([]);
+        // Yanıtı kaybolan istek onaysız da yinelenebilir: ilk sonuç döner.
+        expect((await send().expect(200)).body.duplicate).toBe(true);
+        expect(refund).toHaveBeenCalledTimes(1);
+        expect(refund).toHaveBeenCalledWith(expect.objectContaining({ amount }));
+        expect(await approved(ticketId)).toEqual([{ action: 'REFUND', amount }]);
+        expect(await payment(paymentId)).toMatchObject({ refunded_amount: amount, refund_lock_at: null });
+      }
+    });
+
+    it('geri bırakılan iade sınırda sayılmaz; adisyonda yapılıp bankanın reddettiği iade görünür kalır, bir kez sayılır, yeniden denenmesi onay istemez', async () => {
+      const part = (id: string, body: object) => panel.post(refunds(id)).send({ ...q(), reason: 'Eksik ürün', ...body });
+      const declined = () => refund.mockResolvedValueOnce({ ok: false, error: 'Deneme reddi' });
+      const open = await reopen(2);
+      declined();
+      expect((await part(open.paymentId, { amount: 9_000 }).expect(409)).body.code).toBe('REFUND_FAILED');
+      expect(await payment(open.paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 0, refund_lock_at: null });
+      // Ödemenin tamamı yeniden işlendi, adisyon kapandı.
+      await openAgain(open.ticketId);
+      expect((await part(open.paymentId, { amount: 9_000 })).body).toMatchObject({ refund: { status: 'DONE' } });
+      expect((await part(open.paymentId, { amount: 7_000 }).expect(403)).body).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 7_000 });
+      expect((await ticketPays(open.ticketId)).filter((p) => p.status === 'SUCCESS').map((p) => p.amount)).toEqual([11_000]);
+
+      const { paymentId, ticketId } = await tablePaid(2);
+      const b = (await a.t.get(`/pos/tickets/${ticketId}`).expect(200)).body;
+      const lines = [{ lineId: (b.ticket ?? b).lines[0].id, quantity: 1 }];
+      declined();
+      expect((await part(paymentId, { lines }).expect(409)).body.code).toBe('REFUND_OWED');
+      const [failed] = (await panel.get(refunds(paymentId)).query(q()).expect(200)).body.refunds;
+      expect(failed).toMatchObject({ status: 'FAILED', amount: 10_000 });
+      const need = (await part(paymentId, { lines }).expect(403)).body;
+      expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 10_000 });
+      expect(need.details.join(' ')).toMatch(/200,00 ₺ oluyor/);
+      refund.mockClear();
+      await panel.post(`${refunds(paymentId)}/${failed.id}/retry`).send(q()).expect(200);
+      expect(refund).toHaveBeenCalledTimes(1);
+      expect(await approved(ticketId)).toEqual([]);
+      expect(await payment(paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 10_000 });
+    });
+
+    it('kasada silinen uygulama ödemesi parayı hemen karta gönderir: yeni alınmış, hiç kapanmamış adisyonda da onay ister', async () => {
+      const { paymentId, ticketId } = await reopen(2);
+      // Hiç kapanmamış adisyondaki yeni ödeme gibi: yeniden açılma izi kaldırılır.
+      await db.query('UPDATE pos_tickets SET reopened_at = NULL WHERE id = $1', [ticketId]);
+      await a.api.put('/pos/ops/rules').send({ ...q(), rules: [], paymentVoidApproval: true }).expect(200);
+      expect((await a.t.post(`/pos/tickets/${ticketId}/unlock`)).status).toBeLessThan(300);
+      const boss = await a.kit.invite('İşletme Yöneticisi', [{ businessId: a.businessId }], 'Kasadaki Yönetici');
+      await a.api.put(`/pos/staff/${boss.membershipId}/pin`).send({ pin: '9753' }).expect(200);
+      const t = a.kit.terminal(a.terminal.deviceToken, await a.kit.login(a.terminal.deviceToken, boss.membershipId, '9753'));
+      const read = async () => { const b = (await t.get(`/pos/tickets/${ticketId}`).expect(200)).body; return b.ticket ?? b; };
+      const now = await read();
+      const body = { clientOpId: randomUUID(), version: now.version, type: 'PAYMENT_VOID', paymentId: now.payments[0].id, reason: 'Yanlış tutar' };
+      const send = (extra: object = {}) => t.post(`/pos/tickets/${ticketId}/commands`).send({ ...body, ...extra });
+      expect((await send().expect(403)).body).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', action: 'PAYMENT_DELETE', amount: 20_000 });
+      expect(await payment(paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 0 });
+      await send({ approval: approval() }).expect(200);
+      for (let i = 0; i < 60 && (await payment(paymentId)).status !== 'REFUNDED'; i++) await new Promise((r) => setTimeout(r, 50));
+      expect(await payment(paymentId)).toMatchObject({ status: 'REFUNDED', refunded_amount: 20_000 });
+      expect(refund).toHaveBeenCalledTimes(1);
+      expect(await approved(ticketId)).toEqual([{ action: 'PAYMENT_DELETE', amount: 20_000 }]);
+      await a.api.put('/pos/ops/rules').send({ ...q(), rules: [], paymentVoidApproval: false }).expect(200);
+    });
   });
 
   it('kasası sayılmış uygulama ödemesi açık adisyonda iade edilirken onay bir kez istenir, tutar bir kez sayılır', async () => {
