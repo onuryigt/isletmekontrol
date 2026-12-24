@@ -1,7 +1,10 @@
 // Sunucu sözlüğü: merkez-gorevi (ru). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Bir göreve en fazla {adet} dosya eklenebilir.": "К задаче можно прикрепить не более {adet} файлов.",
+  "Bu PDF betik, gömülü dosya ya da parola taşıyor; eklenemez. Belgeyi yeniden PDF olarak yazdırıp ekleyin.": "Этот PDF содержит сценарий, вложенный файл или пароль, прикрепить его нельзя. Распечатайте документ в PDF заново и прикрепите новый файл.",
   "Bu denetime itiraz etme yetkiniz yok.": "У вас нет прав оспорить эту проверку.",
   "Bu denetimin karar bekleyen bir itirazı zaten var.": "По этой проверке уже есть нерассмотренное возражение.",
+  "Bu dosyayı yalnız yükleyen kişi ya da görevin yöneticisi kaldırabilir.": "Удалить этот файл может только загрузивший его или менеджер задачи.",
   "Bu itiraz karara bağlandı ya da geri alındı.": "Это возражение уже рассмотрено или отозвано.",
   "Bu sonuca yapılan itiraz karara bağlandı; yeniden itiraz edilemez.": "Решение по возражению на этот результат уже принято; оспорить его повторно нельзя.",
   "Denetim itirazı bulunamadı.": "Возражение не найдено.",
@@ -32,6 +35,8 @@ const sozluk: Record<string, string> = {
   "Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.": "Оценку получает только присутствовавший; один человек не может быть одновременно отмечен присутствующим и отсутствующим.",
   "Puan yalnız yoklamada bulunan kişiye verilir.": "Оценку можно поставить только тому, кто отмечен присутствующим.",
   "Reddedilen itirazda yanıt düzeltilmez.": "При отклонении возражения ответы не исправляются.",
+  "Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.": "Файлы завершённой задачи изменить нельзя. Сначала откройте её заново.",
+  "Yalnız PDF, JPEG, PNG ya da WebP dosyası eklenebilir. Dosyanın içeriği bu türlerden biri değil.": "Можно прикрепить только файл PDF, JPEG, PNG или WebP. Содержимое файла не относится ни к одному из этих типов.",
   "Yalnız tamamlanan ve arşivlenmemiş denetime itiraz edilir.": "Оспорить можно только завершённую проверку, не перенесённую в архив.",
   "İtiraz edilen madde bu denetimde yok.": "Оспариваемого пункта нет в этой проверке.",
   "İtiraz kabul edildi: {sube}": "Возражение принято: {sube}",

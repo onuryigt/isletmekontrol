@@ -53,6 +53,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   KioskDevice: 'accountId',
   TaskRecurrence: 'accountId',
   TaskPhoto: 'accountId',
+  TaskFile: 'accountId',
   TaskTemplate: 'accountId',
   TaskPoolItem: 'accountId',
   InspectionSection: 'accountId',

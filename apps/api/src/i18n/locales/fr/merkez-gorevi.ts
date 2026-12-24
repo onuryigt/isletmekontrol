@@ -1,7 +1,10 @@
 // Sunucu sözlüğü: merkez-gorevi (fr). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Bir göreve en fazla {adet} dosya eklenebilir.": "Une tâche peut comporter au maximum {adet} fichiers.",
+  "Bu PDF betik, gömülü dosya ya da parola taşıyor; eklenemez. Belgeyi yeniden PDF olarak yazdırıp ekleyin.": "Ce PDF contient un script, un fichier incorporé ou un mot de passe et ne peut pas être joint. Réimprimez le document en PDF et joignez ce fichier.",
   "Bu denetime itiraz etme yetkiniz yok.": "Vous n'êtes pas autorisé à contester cet audit.",
   "Bu denetimin karar bekleyen bir itirazı zaten var.": "Une contestation de cet audit est déjà en attente de décision.",
+  "Bu dosyayı yalnız yükleyen kişi ya da görevin yöneticisi kaldırabilir.": "Seule la personne qui a envoyé ce fichier ou le responsable de la tâche peut le supprimer.",
   "Bu itiraz karara bağlandı ya da geri alındı.": "Cette contestation a été tranchée ou retirée.",
   "Bu sonuca yapılan itiraz karara bağlandı; yeniden itiraz edilemez.": "La contestation de ce résultat a été tranchée ; il ne peut pas être contesté à nouveau.",
   "Denetim itirazı bulunamadı.": "Contestation introuvable.",
@@ -32,6 +35,8 @@ const sozluk: Record<string, string> = {
   "Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.": "Seules les personnes présentes reçoivent une note ; une même personne ne peut pas être à la fois présente et absente.",
   "Puan yalnız yoklamada bulunan kişiye verilir.": "Seule une personne pointée présente peut recevoir une note.",
   "Reddedilen itirazda yanıt düzeltilmez.": "Aucune réponse n'est corrigée lorsqu'une contestation est rejetée.",
+  "Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.": "Les fichiers d'une tâche terminée ne peuvent pas être modifiés. Rouvrez-la d'abord.",
+  "Yalnız PDF, JPEG, PNG ya da WebP dosyası eklenebilir. Dosyanın içeriği bu türlerden biri değil.": "Seuls les fichiers PDF, JPEG, PNG ou WebP peuvent être joints. Le contenu du fichier ne correspond à aucun de ces types.",
   "Yalnız tamamlanan ve arşivlenmemiş denetime itiraz edilir.": "Seul un audit terminé et non archivé peut être contesté.",
   "İtiraz edilen madde bu denetimde yok.": "Le point contesté ne fait pas partie de cet audit.",
   "İtiraz kabul edildi: {sube}": "Contestation acceptée : {sube}",

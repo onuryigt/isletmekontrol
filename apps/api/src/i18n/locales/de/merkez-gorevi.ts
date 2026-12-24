@@ -1,7 +1,10 @@
 // Sunucu sözlüğü: merkez-gorevi (de). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Bir göreve en fazla {adet} dosya eklenebilir.": "Einer Aufgabe können höchstens {adet} Dateien angehängt werden.",
+  "Bu PDF betik, gömülü dosya ya da parola taşıyor; eklenemez. Belgeyi yeniden PDF olarak yazdırıp ekleyin.": "Dieses PDF enthält ein Skript, eine eingebettete Datei oder ein Kennwort und kann nicht angehängt werden. Drucken Sie das Dokument erneut als PDF und hängen Sie diese Datei an.",
   "Bu denetime itiraz etme yetkiniz yok.": "Sie sind nicht berechtigt, gegen dieses Audit Einspruch einzulegen.",
   "Bu denetimin karar bekleyen bir itirazı zaten var.": "Zu diesem Audit steht bereits ein Einspruch zur Entscheidung aus.",
+  "Bu dosyayı yalnız yükleyen kişi ya da görevin yöneticisi kaldırabilir.": "Nur wer die Datei hochgeladen hat oder die Aufgabe verwaltet, kann sie entfernen.",
   "Bu itiraz karara bağlandı ya da geri alındı.": "Dieser Einspruch wurde entschieden oder zurückgezogen.",
   "Bu sonuca yapılan itiraz karara bağlandı; yeniden itiraz edilemez.": "Über den Einspruch gegen dieses Ergebnis wurde entschieden; ein erneuter Einspruch ist nicht möglich.",
   "Denetim itirazı bulunamadı.": "Einspruch nicht gefunden.",
@@ -32,6 +35,8 @@ const sozluk: Record<string, string> = {
   "Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.": "Punkte gibt es nur für Teilnehmende; eine Person kann nicht zugleich anwesend und abwesend sein.",
   "Puan yalnız yoklamada bulunan kişiye verilir.": "Nur wer als anwesend erfasst ist, kann Punkte erhalten.",
   "Reddedilen itirazda yanıt düzeltilmez.": "Bei einem abgelehnten Einspruch werden keine Antworten korrigiert.",
+  "Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.": "Dateien einer erledigten Aufgabe können nicht geändert werden. Öffnen Sie sie zuerst erneut.",
+  "Yalnız PDF, JPEG, PNG ya da WebP dosyası eklenebilir. Dosyanın içeriği bu türlerden biri değil.": "Nur PDF-, JPEG-, PNG- oder WebP-Dateien können angehängt werden. Der Inhalt der Datei entspricht keinem dieser Typen.",
   "Yalnız tamamlanan ve arşivlenmemiş denetime itiraz edilir.": "Einspruch ist nur gegen ein abgeschlossenes, nicht archiviertes Audit möglich.",
   "İtiraz edilen madde bu denetimde yok.": "Der beanstandete Punkt gehört nicht zu diesem Audit.",
   "İtiraz kabul edildi: {sube}": "Einspruch angenommen: {sube}",

@@ -89,6 +89,7 @@ import { ShiftTemplatesService } from './shift-templates.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
+import { TaskFileUploadInterceptor, UploadedTaskFile } from './task-file';
 import { TaskPhotoUploadInterceptor } from './task-photo-upload.interceptor';
 import { TaskRecurrenceScheduler } from './task-recurrence.scheduler';
 import { TaskLibraryService } from './task-library.service';
@@ -663,6 +664,35 @@ export class TasksController {
   @Delete(':id/photos/:photoId')
   removePhoto(@CurrentAccess() access: Access, @Id() id: string, @Param('photoId', new ParseUUIDPipe()) photoId: string) {
     return this.service.removePhoto(access, id, photoId);
+  }
+
+  /** PDF ya da görsel dosya ekler (multipart, alan adı `file`). Tür içerikten doğrulanır. */
+  @RequirePermission('TASK_VIEW')
+  @Post(':id/files')
+  @UseInterceptors(TaskFileUploadInterceptor)
+  addFile(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: UploadedTaskFile | undefined) {
+    return this.service.addFile(access, id, file);
+  }
+
+  @RequirePermission('TASK_VIEW')
+  @Delete(':id/files/:fileId')
+  removeFile(@CurrentAccess() access: Access, @Id() id: string, @Param('fileId', new ParseUUIDPipe()) fileId: string) {
+    return this.service.removeFile(access, id, fileId);
+  }
+
+  /** Dosyanın kendisi. Görevi görebilen herkes. */
+  @RequirePermission('TASK_VIEW')
+  @Get(':id/files/:fileId')
+  async file(@CurrentAccess() access: Access, @Id() id: string, @Param('fileId', new ParseUUIDPipe()) fileId: string, @Res() res: Response) {
+    const file = await this.service.file(access, id, fileId);
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Length', String(file.data.length));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Dosya doğrudan açılırsa içindeki betikler çalışmasın (PDF dahil).
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+    res.end(file.data);
   }
 
   /** Fotoğraf dosyası. Görevi görebilen herkes. */

@@ -13,6 +13,7 @@ import { dayStartIn } from '../reports/period';
 import { DAY, dayIn, daysInclusive, parseDay } from './dates';
 import { describeRule, RecurrenceFrequency } from './task-recurrence';
 import { detectImage, MAX_PHOTOS_PER_TASK, maxPhotoBytes, TaskPhotoStorage } from './task-photo-storage';
+import { inspectTaskFile, TASK_FILES, UploadedTaskFile } from './task-file';
 import { CreateTaskDto, ReviewTaskDto, TaskCalendarQueryDto, TaskDayQueryDto, TaskQueryDto, TaskQueueQueryDto, UpdateTaskDto } from './dto';
 import {
   average,
@@ -53,6 +54,7 @@ const TASK_INCLUDE = {
   branch: { select: { name: true, businessId: true, timezone: true, business: { select: { timezone: true } } } },
   assignee: { select: { roleId: true, user: { select: { fullName: true } } } },
   photos: { select: { id: true, createdAt: true, uploadedById: true, itemId: true }, orderBy: { createdAt: 'asc' } },
+  files: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, createdAt: true, uploadedById: true }, orderBy: { createdAt: 'asc' } },
   recurrence: { select: { frequency: true, weekdays: true, dueTime: true, dayTimes: true, monthDays: true, times: true } },
 } as const;
 
@@ -116,7 +118,7 @@ export class TasksService {
   private async view(tx: Tx, access: Access, rows: TaskRow[], wp: Workplaces, now = new Date()) {
     const userIds = [
       ...new Set(
-        [...rows.map((r) => r.completedById), ...rows.map((r) => r.startedById), ...rows.map((r) => r.reviewedById), ...rows.flatMap((r) => [r.submittedById, r.approvedById, r.returnedById]), ...rows.flatMap((r) => r.photos.map((p) => p.uploadedById))].filter(
+        [...rows.map((r) => r.completedById), ...rows.map((r) => r.startedById), ...rows.map((r) => r.reviewedById), ...rows.flatMap((r) => [r.submittedById, r.approvedById, r.returnedById]), ...rows.flatMap((r) => [...r.photos, ...r.files].map((p) => p.uploadedById))].filter(
           (id): id is string => !!id,
         ),
       ),
@@ -195,6 +197,15 @@ export class TasksService {
         noteRequired: t.noteRequired,
         urgent: t.urgent,
         photos,
+        files: t.files.map((f) => ({
+          id: f.id,
+          name: f.fileName,
+          mimeType: f.mimeType,
+          sizeBytes: f.sizeBytes,
+          createdAt: f.createdAt,
+          uploadedByName: nameOf(f.uploadedById),
+          canRemove: !done && !waiting && this.canRemoveFile(access, t, f, wp),
+        })),
         recurrenceId: t.recurrenceId,
         groupId: t.groupId,
         templateId: t.templateId,
@@ -715,6 +726,79 @@ export class TasksService {
   }
 
   // ---------------------------------------------------------------------------
+  // Dosyalar: PDF ve görsel
+  // ---------------------------------------------------------------------------
+
+  /** Dosyayı yükleyen kişi ya da görevi yöneten kaldırır; merkez onaylı görevde yönetici merkezdir. */
+  private canRemoveFile(access: Access, task: TaskRow, file: { uploadedById: string }, wp: Workplaces): boolean {
+    const ref = { id: task.branchId, businessId: task.branch.businessId };
+    if (task.approvalRequired ? isTaskHq(access, ref) : access.coversBranch('TASK_MANAGE', ref)) return true;
+    return file.uploadedById === access.userId && canActOnTask(access, task, wp);
+  }
+
+  /** Göreve dosya ekler: görevi tamamlayabilen kişi, görev açıkken. */
+  async addFile(access: Access, id: string, file: UploadedTaskFile | undefined) {
+    if (!file?.buffer?.length) throw new BadRequestException('Dosya seçin.');
+    const kind = inspectTaskFile(file);
+    const fileId = randomUUID();
+    const key = TaskPhotoStorage.keyFor(access.accountId, id, fileId, kind.ext);
+    let written = false;
+    try {
+      return await this.db.run(access, async (tx) => {
+        const { task, wp } = await this.one(tx, access, id, true);
+        if (!canActOnTask(access, task, wp)) throw new ForbiddenException('Bu görev size atanmamış.');
+        assertNotWaiting(task);
+        if (task.status === 'DONE') throw new BadRequestException('Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.');
+        if (task.files.length >= TASK_FILES.max) throw new BadRequestException(tmsg('Bir göreve en fazla {adet} dosya eklenebilir.', { adet: TASK_FILES.max }));
+        await tx.taskFile.create({ data: { id: fileId, accountId: access.accountId, taskId: id, storageKey: key, fileName: kind.name, mimeType: kind.mime, sizeBytes: file.size, uploadedById: access.userId } });
+        // Dosya işlem içinde yazılır: yazılamazsa kayıt da geri alınır.
+        await this.storage.save(key, file.buffer);
+        written = true;
+        const updated = await tx.task.findUniqueOrThrow({ where: { id }, include: TASK_INCLUDE });
+        const [view] = await this.view(tx, access, [updated], wp);
+        return view;
+      });
+    } catch (e) {
+      if (written) await this.storage.remove([key]);
+      throw e;
+    }
+  }
+
+  async removeFile(access: Access, id: string, fileId: string) {
+    let key: string | null = null;
+    const result = await this.db.run(access, async (tx) => {
+      const { task, wp } = await this.one(tx, access, id, true);
+      const file = await tx.taskFile.findFirst({ where: { id: fileId, taskId: id } });
+      if (!file) throw new NotFoundException('Dosya bulunamadı.');
+      if (!this.canRemoveFile(access, task, file, wp)) throw new ForbiddenException('Bu dosyayı yalnız yükleyen kişi ya da görevin yöneticisi kaldırabilir.');
+      assertNotWaiting(task);
+      if (task.status === 'DONE') throw new BadRequestException('Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.');
+      await tx.taskFile.delete({ where: { id: fileId } });
+      key = file.storageKey;
+      const updated = await tx.task.findUniqueOrThrow({ where: { id }, include: TASK_INCLUDE });
+      const [view] = await this.view(tx, access, [updated], wp);
+      return view;
+    });
+    if (key) await this.storage.remove([key]);
+    return result;
+  }
+
+  /** Dosyanın kendisi: görevi görebilen herkes açabilir. */
+  async file(access: Access, id: string, fileId: string): Promise<{ data: Buffer; mimeType: string; name: string }> {
+    const file = await this.db.run(access, async (tx) => {
+      await this.one(tx, access, id);
+      const f = await tx.taskFile.findFirst({ where: { id: fileId, taskId: id }, select: { storageKey: true, mimeType: true, fileName: true } });
+      if (!f) throw new NotFoundException('Dosya bulunamadı.');
+      return f;
+    });
+    try {
+      return { data: await this.storage.read(file.storageKey), mimeType: file.mimeType, name: file.fileName };
+    } catch {
+      throw new NotFoundException('Dosya bulunamadı.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Yönetici değerlendirmesi (43. aşama)
   // ---------------------------------------------------------------------------
 
@@ -970,7 +1054,7 @@ export class TasksService {
       const shift = (n: number) => new Date(date.getTime() + n * DAY).toISOString().slice(0, 10);
       // Rol listesi süzgeç içindir; yalnızca görev yöneticisine verilir.
       const roles = access.has('TASK_MANAGE') ? await tx.role.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [];
-      const meta = { day, today, isToday: day === today, previousDay: shift(-1), nextDay: shift(1), roles, acceptsApproval: true };
+      const meta = { day, today, isToday: day === today, previousDay: shift(-1), nextDay: shift(1), roles, acceptsApproval: true, files: TASK_FILES };
       const emptySummary = { total: 0, done: 0, open: 0, overdue: 0, urgent: 0, carried: 0, awaitingApproval: 0, reviewPending: 0, completionRate: 0, byKind: { TEAM: 0, PERSON: 0, ROLE: 0 } };
       if (!scope) return { ...meta, summary: emptySummary, tasks: [] };
 

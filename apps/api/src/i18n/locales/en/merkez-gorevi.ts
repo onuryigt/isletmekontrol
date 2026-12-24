@@ -1,7 +1,10 @@
 // Sunucu sözlüğü: merkez-gorevi (en). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Bir göreve en fazla {adet} dosya eklenebilir.": "A task can have at most {adet} files.",
+  "Bu PDF betik, gömülü dosya ya da parola taşıyor; eklenemez. Belgeyi yeniden PDF olarak yazdırıp ekleyin.": "This PDF contains a script, an embedded file or a password and cannot be attached. Print the document to PDF again and attach that file.",
   "Bu denetime itiraz etme yetkiniz yok.": "You do not have permission to appeal this audit.",
   "Bu denetimin karar bekleyen bir itirazı zaten var.": "This audit already has an appeal awaiting a decision.",
+  "Bu dosyayı yalnız yükleyen kişi ya da görevin yöneticisi kaldırabilir.": "Only the person who uploaded this file or the task manager can remove it.",
   "Bu itiraz karara bağlandı ya da geri alındı.": "This appeal has been decided or withdrawn.",
   "Bu sonuca yapılan itiraz karara bağlandı; yeniden itiraz edilemez.": "The appeal against this result has been decided; it cannot be appealed again.",
   "Denetim itirazı bulunamadı.": "Audit appeal not found.",
@@ -32,6 +35,8 @@ const sozluk: Record<string, string> = {
   "Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.": "Only people who attended get a score; the same person cannot be both present and absent.",
   "Puan yalnız yoklamada bulunan kişiye verilir.": "Only a person marked present can be given a score.",
   "Reddedilen itirazda yanıt düzeltilmez.": "Answers cannot be corrected when an appeal is rejected.",
+  "Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.": "Files of a completed task cannot be changed. Reopen it first.",
+  "Yalnız PDF, JPEG, PNG ya da WebP dosyası eklenebilir. Dosyanın içeriği bu türlerden biri değil.": "Only PDF, JPEG, PNG or WebP files can be attached. The content of this file is none of these types.",
   "Yalnız tamamlanan ve arşivlenmemiş denetime itiraz edilir.": "Only a completed audit that is not archived can be appealed.",
   "İtiraz edilen madde bu denetimde yok.": "The appealed item is not part of this audit.",
   "İtiraz kabul edildi: {sube}": "Appeal accepted: {sube}",

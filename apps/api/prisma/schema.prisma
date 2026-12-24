@@ -151,6 +151,7 @@ model Account {
   tasks                   Task[]
   taskRecurrences         TaskRecurrence[]
   taskPhotos              TaskPhoto[]
+  taskFiles               TaskFile[]
   taskTemplates           TaskTemplate[]
   taskPoolItems           TaskPoolItem[]
   leaveRequests           LeaveRequest[]
@@ -1318,6 +1319,7 @@ model Task {
   // Veritabanında: kural silinince yalnızca recurrence_id boşalır (migration'a bakın).
   recurrence        TaskRecurrence?    @relation(fields: [accountId, recurrenceId], references: [accountId, id], onDelete: NoAction)
   photos            TaskPhoto[]
+  files             TaskFile[]
   inspectionAnswers InspectionAnswer[]
 
   @@unique([accountId, id])
@@ -1430,6 +1432,28 @@ model TaskPhoto {
   @@index([accountId])
   @@index([taskId])
   @@map("task_photos")
+}
+
+/// Göreve eklenen PDF ya da görsel dosya.
+model TaskFile {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  taskId       String   @map("task_id") @db.Uuid
+  /// Yükleme klasörüne göre yol: <hesap>/tasks/<görev>/<dosya>.<uzantı>
+  storageKey   String   @map("storage_key")
+  /// Yüklenen dosyanın adı; yalnız gösterim içindir.
+  fileName     String   @map("file_name")
+  /// İçerikten bulunan tür.
+  mimeType     String   @map("mime_type")
+  sizeBytes    Int      @map("size_bytes")
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  task    Task    @relation(fields: [accountId, taskId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, taskId])
+  @@map("task_files")
 }
 
 /// Kontrol listesi şablonu (43. aşama): hesabın ortak kitaplığı. Görev

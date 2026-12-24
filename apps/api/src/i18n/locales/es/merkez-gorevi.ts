@@ -1,7 +1,10 @@
 // Sunucu sözlüğü: merkez-gorevi (es). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Bir göreve en fazla {adet} dosya eklenebilir.": "Una tarea puede tener como máximo {adet} archivos.",
+  "Bu PDF betik, gömülü dosya ya da parola taşıyor; eklenemez. Belgeyi yeniden PDF olarak yazdırıp ekleyin.": "Este PDF contiene un script, un archivo incrustado o una contraseña y no se puede adjuntar. Vuelva a imprimir el documento como PDF y adjunte ese archivo.",
   "Bu denetime itiraz etme yetkiniz yok.": "No tiene permiso para reclamar esta auditoría.",
   "Bu denetimin karar bekleyen bir itirazı zaten var.": "Esta auditoría ya tiene una reclamación pendiente.",
+  "Bu dosyayı yalnız yükleyen kişi ya da görevin yöneticisi kaldırabilir.": "Solo quien subió este archivo o el responsable de la tarea puede quitarlo.",
   "Bu itiraz karara bağlandı ya da geri alındı.": "Esta reclamación ya se resolvió o se retiró.",
   "Bu sonuca yapılan itiraz karara bağlandı; yeniden itiraz edilemez.": "La reclamación de este resultado ya se resolvió; no se puede volver a reclamar.",
   "Denetim itirazı bulunamadı.": "Reclamación no encontrada.",
@@ -32,6 +35,8 @@ const sozluk: Record<string, string> = {
   "Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.": "Solo quien asistió recibe puntuación; la misma persona no puede figurar como presente y ausente a la vez.",
   "Puan yalnız yoklamada bulunan kişiye verilir.": "Solo se puede puntuar a quien consta como presente.",
   "Reddedilen itirazda yanıt düzeltilmez.": "No se corrigen respuestas en una reclamación rechazada.",
+  "Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.": "Los archivos de una tarea completada no se pueden cambiar. Vuelva a abrirla primero.",
+  "Yalnız PDF, JPEG, PNG ya da WebP dosyası eklenebilir. Dosyanın içeriği bu türlerden biri değil.": "Solo se pueden adjuntar archivos PDF, JPEG, PNG o WebP. El contenido del archivo no es de ninguno de estos tipos.",
   "Yalnız tamamlanan ve arşivlenmemiş denetime itiraz edilir.": "Solo se puede reclamar una auditoría finalizada y no archivada.",
   "İtiraz edilen madde bu denetimde yok.": "El punto reclamado no pertenece a esta auditoría.",
   "İtiraz kabul edildi: {sube}": "Reclamación aceptada: {sube}",

@@ -1,7 +1,10 @@
 // Sunucu sözlüğü: merkez-gorevi (ar). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
+  "Bir göreve en fazla {adet} dosya eklenebilir.": "يمكن إرفاق {adet} ملفات كحد أقصى بالمهمة.",
+  "Bu PDF betik, gömülü dosya ya da parola taşıyor; eklenemez. Belgeyi yeniden PDF olarak yazdırıp ekleyin.": "يحتوي ملف PDF هذا على برنامج نصي أو ملف مضمّن أو كلمة مرور ولا يمكن إرفاقه. اطبع المستند إلى PDF من جديد ثم أرفقه.",
   "Bu denetime itiraz etme yetkiniz yok.": "ليست لديك صلاحية الاعتراض على هذا التدقيق.",
   "Bu denetimin karar bekleyen bir itirazı zaten var.": "يوجد بالفعل اعتراض على هذا التدقيق بانتظار القرار.",
+  "Bu dosyayı yalnız yükleyen kişi ya da görevin yöneticisi kaldırabilir.": "لا يمكن إزالة هذا الملف إلا لمن رفعه أو لمدير المهمة.",
   "Bu itiraz karara bağlandı ya da geri alındı.": "تم البت في هذا الاعتراض أو سحبه.",
   "Bu sonuca yapılan itiraz karara bağlandı; yeniden itiraz edilemez.": "تم البت في الاعتراض على هذه النتيجة؛ ولا يمكن الاعتراض مرة أخرى.",
   "Denetim itirazı bulunamadı.": "الاعتراض غير موجود.",
@@ -32,6 +35,8 @@ const sozluk: Record<string, string> = {
   "Puan yalnız katılana verilir; aynı kişi hem katıldı hem katılmadı olamaz.": "تُمنح الدرجة لمن حضر فقط؛ ولا يمكن أن يكون الشخص نفسه حاضرًا وغائبًا معًا.",
   "Puan yalnız yoklamada bulunan kişiye verilir.": "لا يمكن منح الدرجة إلا لمن سُجّل حضوره.",
   "Reddedilen itirazda yanıt düzeltilmez.": "لا تُصحَّح الإجابات عند رفض الاعتراض.",
+  "Tamamlanan görevin dosyaları değişmez. Önce yeniden açın.": "لا يمكن تغيير ملفات المهمة المكتملة. أعد فتحها أولًا.",
+  "Yalnız PDF, JPEG, PNG ya da WebP dosyası eklenebilir. Dosyanın içeriği bu türlerden biri değil.": "يمكن إرفاق ملفات PDF أو JPEG أو PNG أو WebP فقط. محتوى الملف ليس من هذه الأنواع.",
   "Yalnız tamamlanan ve arşivlenmemiş denetime itiraz edilir.": "لا يمكن الاعتراض إلا على تدقيق مكتمل وغير مؤرشف.",
   "İtiraz edilen madde bu denetimde yok.": "البند المعترض عليه غير موجود في هذا التدقيق.",
   "İtiraz kabul edildi: {sube}": "تم قبول الاعتراض: {sube}",
