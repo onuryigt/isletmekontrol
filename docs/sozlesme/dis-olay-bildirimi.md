@@ -126,7 +126,7 @@ Dosyadan içe aktarılan eski satışlar olay üretmez. Kasa bağlantısından i
 | `STOCK` | `/v1/stock/levels` |
 | her anahtar | `/v1/me`, `/v1/branches` |
 
-İzinsiz uç `403`, `code: "SCOPE"`. Grubu ayrı verilen anahtar `ikr_` ile başlar. Listede `dataGroups: null` "hepsi" demektir; grup sonradan değiştirilemez, yeni anahtar açılır.
+İzinsiz uç `403`, `code: "SCOPE"`. Grubu ayrı verilen anahtar `ikr_` ile başlar. Listede `dataGroups: null` "katalog dışında hepsi" demektir (`CATALOG` ve `CATALOG_WRITE`: `dis-programdan-urun-yazma.md`); grup sonradan değiştirilemez, yeni anahtar açılır.
 
 ## 5. API anahtarı: yenileme
 
@@ -148,4 +148,4 @@ Hatalar: `409 KEY_NOT_ACTIVE` (iptal ya da süresi dolmuş), `409 KEY_ALREADY_RO
 
 ## 6. İşletim
 
-Kuyruğa `WEBHOOK_DISPATCH_TICK_MS` aralığında bakılır (kurulumda 5000; 0 kapalı). İmza anahtarları `POS_SECRET_KEY` ile şifrelenir (AES-256-GCM); o anahtar değişirse imza anahtarları yenilenmelidir.
+Kuyruğa kurulumda 5 saniyede bir bakılır; geliştirme kipinde kendiliğinden gönderilmez. İmza anahtarları `POS_SECRET_KEY` ile şifrelenir (AES-256-GCM); o anahtar değişirse imza anahtarları yenilenmelidir.

@@ -13,10 +13,12 @@
 import { assertNoVatLockOverlap } from '../finance/controls/controls.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
 import { actorName, businessToday, coveredBusiness, dbDate, visibleBranches } from '../finance/finance-common';
 import { CsvColumn } from '../reports/csv';
 import { costBranches, seesCost } from '../stock/cost-access';
@@ -44,8 +46,9 @@ import {
   systemAccount,
   trialBalance,
 } from './accounting';
-import { ClosePeriodDto, JournalQueryDto, PeriodQueryDto, ReopenPeriodDto, SaveMapsDto } from './accounting.dto';
-import { buildJournal, costCloseEntry, loadMaps } from './journal';
+import { ClosePeriodDto, JournalQueryDto, PeriodQueryDto, ReopenPeriodDto, SaveMapsDto, UnmarkExportsDto } from './accounting.dto';
+import { EXPORTED_KINDS, exportState, invoiceFingerprints } from './invoice-exports';
+import { buildJournal, costCloseEntry, JOURNAL_INVOICE_LIMIT, loadMaps } from './journal';
 import { tmsg } from '../i18n/msg';
 
 const READERS = ['FINANCE_VIEW'] as const;
@@ -544,11 +547,82 @@ export class AccountingService {
     return { from: q.from, to: q.to };
   }
 
+  /** İstenen belge kümesi: `NEW` geçmemiş ya da değişmiş belgeler, `batchId` eski dosyanın belgeleri, yoksa hepsi. */
+  private async documentIds(tx: Tx, q: JournalQueryDto, from: string, to: string): Promise<string[] | undefined> {
+    if (q.batchId) return (await tx.ledgerInvoiceExport.findMany({ where: { businessId: q.businessId, batchId: q.batchId }, select: { invoiceId: true } })).map((r) => r.invoiceId);
+    if (q.documents !== 'NEW') return undefined;
+    const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT i."id" FROM "ledger_invoices" i LEFT JOIN "ledger_invoice_exports" e ON e."invoice_id" = i."id"
+      WHERE i."business_id" = ${q.businessId}::uuid AND i."status" = 'APPROVED' AND i."kind"::text = ANY(${[...EXPORTED_KINDS]}) AND i."document_date" BETWEEN ${from}::date AND ${to}::date
+        AND (e."id" IS NULL OR e."approved_at" IS DISTINCT FROM i."decided_at")
+      ORDER BY i."document_date", i."created_at" LIMIT ${JOURNAL_INVOICE_LIMIT + 1}`);
+    return rows.map((r) => r.id);
+  }
+
+  /** Dosyaya giren belgeleri işaretler (yeniden aktarılan belgede işaret yenilenir). */
+  private async markExported(tx: Tx, access: Access, businessId: string, layout: string, documents: ReadonlyMap<string, Date | null>): Promise<string> {
+    const batchId = randomUUID();
+    const prints = await invoiceFingerprints(tx, [...documents.keys()]);
+    const by = await actorName(tx, access);
+    const at = this.now();
+    const rows = [...prints].map(([invoiceId, p]) => {
+      // Fişler okunduktan sonra onayı kalkıp yeniden verilen belgenin dosyadaki hali eskidir: işaret dosyadakini anlatır, belge "değişti" görünür.
+      const approvedAt = documents.get(invoiceId) ?? null;
+      const same = approvedAt?.getTime() === p.approvedAt?.getTime();
+      return { id: randomUUID(), accountId: access.accountId, businessId, invoiceId, batchId, layout, fingerprint: same ? p.fingerprint : '', approvedAt, exportedAt: at, exportedById: access.userId ?? null, exportedByName: by };
+    });
+    await tx.ledgerInvoiceExport.deleteMany({ where: { invoiceId: { in: rows.map((r) => r.invoiceId) } } });
+    for (let i = 0; i < rows.length; i += 1000) await tx.ledgerInvoiceExport.createMany({ data: rows.slice(i, i + 1000) });
+    return batchId;
+  }
+
+  exportBatches(access: Access, businessId: string) {
+    return this.db.run(access, async (tx) => {
+      await this.businessScope(tx, access, businessId);
+      const rows = await tx.$queryRaw<{ batch_id: string; layout: string; exported_at: Date; name: string; n: bigint; first: Date; last: Date }[]>(Prisma.sql`
+        SELECT e."batch_id", e."layout", e."exported_at", e."exported_by_name" AS name, count(*) AS n, min(i."document_date") AS first, max(i."document_date") AS last
+        FROM "ledger_invoice_exports" e JOIN "ledger_invoices" i ON i."id" = e."invoice_id"
+        WHERE e."business_id" = ${businessId}::uuid
+        GROUP BY e."batch_id", e."layout", e."exported_at", e."exported_by_name" ORDER BY e."exported_at" DESC LIMIT 100`);
+      return { items: rows.map((r) => ({ batchId: r.batch_id, layout: r.layout, exportedAt: r.exported_at.toISOString(), exportedByName: r.name, documentCount: Number(r.n), from: dayOf(r.first), to: dayOf(r.last) })), canUnmark: access.coversBusiness('FINANCE_MANAGE', businessId) };
+    });
+  }
+
+  unmark(access: Access, dto: UnmarkExportsDto) {
+    return this.db.run(access, async (tx) => {
+      await coveredBusiness(tx, access, dto.businessId, 'FINANCE_MANAGE');
+      const ids = [...new Set(dto.invoiceIds)];
+      const marks = await tx.ledgerInvoiceExport.findMany({ where: { businessId: dto.businessId, invoiceId: { in: ids } }, select: { invoiceId: true, batchId: true, exportedAt: true, invoice: { select: { documentNo: true } } } });
+      if (marks.length !== ids.length) throw new NotFoundException('Belge bulunamadı.');
+      await tx.ledgerInvoiceExport.deleteMany({ where: { invoiceId: { in: ids } } });
+      for (const m of marks) await audit(tx, access, { action: 'accounting.export_unmarked', entityType: 'INVOICE', entityId: m.invoiceId, meta: { documentNo: m.invoice.documentNo, batchId: m.batchId, exportedAt: m.exportedAt.toISOString(), reason: dto.reason.trim() } });
+      return { unmarked: marks.length };
+    });
+  }
+
   journal(access: Access, q: JournalQueryDto) {
     return this.db.run(access, async (tx) => {
       await this.businessScope(tx, access, q.businessId);
       const { from, to } = this.journalRange(q);
-      const j = await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET' });
+      const documentIds = await this.documentIds(tx, q, from, to);
+      const j = await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET', documentIds });
+      // Sayılar veritabanında toplanır: bir yılda on binlerce işaretli belge olabilir.
+      const inRange = Prisma.sql`i."business_id" = ${q.businessId}::uuid AND i."kind"::text = ANY(${[...EXPORTED_KINDS]}) AND i."document_date" BETWEEN ${from}::date AND ${to}::date`;
+      const [counts] = await tx.$queryRaw<{ none: number; exported: number; changed: number; removed: number }[]>(Prisma.sql`
+        SELECT count(*) FILTER (WHERE e."id" IS NULL AND i."status" = 'APPROVED' AND i."deleted_at" IS NULL)::int AS none,
+          count(*) FILTER (WHERE e."id" IS NOT NULL AND i."status" = 'APPROVED' AND e."approved_at" IS NOT DISTINCT FROM i."decided_at")::int AS exported,
+          count(*) FILTER (WHERE e."id" IS NOT NULL AND i."status" = 'APPROVED' AND e."approved_at" IS DISTINCT FROM i."decided_at")::int AS changed,
+          count(*) FILTER (WHERE e."id" IS NOT NULL AND i."status" <> 'APPROVED')::int AS removed
+        FROM "ledger_invoices" i LEFT JOIN "ledger_invoice_exports" e ON e."invoice_id" = i."id" WHERE ${inRange}`);
+      const removed = await tx.ledgerInvoiceExport.findMany({
+        where: { invoice: { businessId: q.businessId, kind: { in: [...EXPORTED_KINDS] }, documentDate: { gte: dbDate(from), lte: dbDate(to) }, status: { not: 'APPROVED' } } },
+        select: { invoiceId: true, exportedAt: true, invoice: { select: { status: true, documentNo: true, documentDate: true, grandTotal: true, deletedAt: true } } },
+        orderBy: { exportedAt: 'desc' },
+        take: 100,
+      });
+      const preview = j.entries.slice(0, PREVIEW_ENTRIES);
+      const marks = await tx.ledgerInvoiceExport.findMany({ where: { invoiceId: { in: preview.flatMap((e) => e.documentId ?? []) } }, select: { invoiceId: true, approvedAt: true, exportedAt: true, invoice: { select: { status: true, decidedAt: true } } } });
+      const stateOf = new Map(marks.map((m) => [m.invoiceId, { state: exportState(m.invoice, m), exportedAt: m.exportedAt.toISOString() }]));
       const totals = j.entries.reduce((s, e) => {
         const t = entryTotals(e);
         return { debit: s.debit + t.debit, credit: s.credit + t.credit };
@@ -562,7 +636,11 @@ export class AccountingService {
         truncated: j.truncated,
         totals,
         entryCount: j.entries.length,
-        entries: j.entries.slice(0, PREVIEW_ENTRIES).map((e) => ({ ...e, sourceLabel: SOURCE_LABEL[e.source] ?? e.source })),
+        entries: preview.map((e) => ({ ...e, sourceLabel: SOURCE_LABEL[e.source] ?? e.source, ...(e.documentId ? { exportState: stateOf.get(e.documentId)?.state ?? 'NONE', exportedAt: stateOf.get(e.documentId)?.exportedAt ?? null } : {}) })),
+        /** Aralıktaki belgelerin muhasebeye geçme durumu (belge sayısı). */
+        exportCounts: counts,
+        /** Muhasebeye geçtikten sonra onayı kalkan, iptal edilen ya da silinen belgeler: muhasebeden de çıkarılmalı. */
+        removedDocuments: removed.map((m) => ({ id: m.invoiceId, documentNo: m.invoice.documentNo, documentDate: dayOf(m.invoice.documentDate), grandTotal: m.invoice.grandTotal, status: m.invoice.status, deleted: !!m.invoice.deletedAt, exportedAt: m.exportedAt.toISOString() })),
         trial: trialBalance(j.entries),
       };
     });
@@ -573,13 +651,19 @@ export class AccountingService {
     const j = await this.db.run(access, async (tx) => {
       await this.businessScope(tx, access, q.businessId);
       const { from, to } = this.journalRange(q);
-      return { from, to, ...(await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET' })) };
+      const mark = q.mark !== 'false' && !q.batchId && !currentRequestMeta().readOnly;
+      // Aynı işletmenin dosyaları sırayla alınır: iki istek aynı yeni belgeyi iki dosyaya koymaz.
+      if (mark) await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`accounting-export:${q.businessId}`}))`);
+      const built = await buildJournal(tx, q.businessId, from, to, { ticketSales: q.salesBasis === 'TICKET', documentIds: await this.documentIds(tx, q, from, to) });
+      const documents = new Map(built.entries.flatMap((e) => (e.documentId ? [[e.documentId, built.approvedAt.get(e.documentId) ?? null] as const] : [])));
+      const batchId = mark && documents.size ? await this.markExported(tx, access, q.businessId, layout, documents) : null;
+      return { from, to, ...built, batchId };
     });
     const rows = flatten(j.entries);
     const columns = layoutColumns(layout, { companyCode: q.companyCode }) as CsvColumn<(typeof rows)[number]>[];
-    const base = `yevmiye-${layout.toLowerCase()}${q.salesBasis === 'TICKET' ? '-adisyon' : ''}-${j.from}-${j.to}`;
+    const base = `yevmiye-${layout.toLowerCase()}${q.salesBasis === 'TICKET' && !q.batchId && q.documents !== 'NEW' ? '-adisyon' : ''}${q.documents === 'NEW' && !q.batchId ? '-yeni' : ''}-${j.from}-${j.to}`;
     const sap = layout === 'SAP' ? sapCheck(j.entries) : null;
-    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, salesBasis: q.salesBasis ?? 'INVOICE', entries: j.entries.length, ...(sap ? { sapWarnings: sap.warnings.length } : {}) };
+    const meta = { businessId: q.businessId, from: j.from, to: j.to, layout, salesBasis: q.salesBasis ?? 'INVOICE', entries: j.entries.length, ...(j.batchId ? { batchId: j.batchId } : {}), ...(q.documents === 'NEW' ? { documents: 'NEW' } : {}), ...(sap ? { sapWarnings: sap.warnings.length } : {}) };
     if (q.format === 'xlsx') {
       const trial = trialBalance(j.entries);
       const sheet: XlsxCell[][] = [columns.map((c) => c.header), ...rows.map((r) => columns.map((c) => c.value(r) as XlsxCell))];

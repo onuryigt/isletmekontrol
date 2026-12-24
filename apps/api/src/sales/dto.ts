@@ -396,7 +396,7 @@ export const DEPTH_REPORTS = [
  * rapor3: personel ve şube ağı raporları (network-reports.ts). Ayrı listede
  * durur: bazıları yalnız şubeli işletmede, bazıları ek izinle açılır.
  */
-export const NETWORK_REPORTS = ['staff-hours', 'unusual-treats', 'branch-sell-counts', 'staff-demographics', 'royalty'] as const;
+export const NETWORK_REPORTS = ['staff-hours', 'unusual-treats', 'branch-sell-counts', 'staff-demographics', 'royalty', 'branch-count-diff', 'branch-vat', 'branch-invoices'] as const;
 export type NetworkReport = (typeof NETWORK_REPORTS)[number];
 export type DepthReport = (typeof DEPTH_REPORTS)[number] | NetworkReport;
 
@@ -436,6 +436,12 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['yes', 'no']) excludeStaff?: 'yes' | 'no';
   @IsOptional() @IsIn(['yes', 'no']) includeBundle?: 'yes' | 'no';
   @IsOptional() @IsIn(['yes', 'no']) archived?: 'yes' | 'no';
+  /** Şube satış adetlerinde menü içi adet ve menü ek ücreti sütunları. */
+  @IsOptional() @IsIn(['yes']) bundle?: 'yes';
+  /** Seçim grubu satışlarında şube başına adet sütunları. */
+  @IsOptional() @IsIn(['yes']) byBranch?: 'yes';
+  /** Şubelere göre fatura: alış (varsayılan) ya da satış faturaları. */
+  @IsOptional() @IsIn(['purchase', 'sales']) side?: 'purchase' | 'sales';
   /** Karşılaştırmanın ikinci aralığı (kategori karşılaştırma). */
   @IsOptional() @Matches(DAY_RE, { message: 'from2 YYYY-AA-GG olmalı.' }) from2?: string;
   @IsOptional() @Matches(DAY_RE, { message: 'to2 YYYY-AA-GG olmalı.' }) to2?: string;

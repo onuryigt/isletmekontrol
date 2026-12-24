@@ -6,7 +6,7 @@
  * Gönderim sonucu yazılamadan süreç kapanırsa satır `LEASE_MS` sonra yeniden gönderilir;
  * alıcı `id` ile tekrarı ayıklar.
  *
- * `WEBHOOK_DISPATCH_TICK_MS` verilmezse kapalıdır (testler için). Önerilen: 5000.
+ * Kuyruğa yalnız kurulumda (üretim kipi) kendiliğinden bakılır; testler `start()` çağırır.
  */
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -55,6 +55,9 @@ interface EndpointSecrets {
 /** Alıcı yanıt vermiyor (4xx dışı): sıradakiler de denenip hakları harcanmasın. */
 const unreachable = (r: SendResult) => !r.ok && (r.status === null || r.status >= 500 || r.status === 429);
 
+/** Kuyruğa bakma aralığı (ms). */
+const TICK_MS = 5000;
+
 @Injectable()
 export class WebhookDispatcher implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger('Webhook');
@@ -70,9 +73,8 @@ export class WebhookDispatcher implements OnApplicationBootstrap, OnApplicationS
   ) {}
 
   onApplicationBootstrap() {
-    const ms = Number(process.env.WEBHOOK_DISPATCH_TICK_MS ?? 0);
-    if (!Number.isFinite(ms) || ms <= 0) return;
-    this.timer = setInterval(() => void this.tick(), Math.max(1000, ms));
+    if (process.env.NODE_ENV !== 'production') return;
+    this.timer = setInterval(() => void this.tick(), TICK_MS);
     this.timer.unref();
   }
 

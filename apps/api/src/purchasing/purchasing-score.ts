@@ -16,7 +16,7 @@ import { addDays, scorecard, ScoreOrder } from './purchasing';
 import { supplierScoreNotice } from '../stock/stock-notices';
 import type { Lang } from '../i18n/dictionary';
 
-export const SCORE_INCLUDE = { lines: true, receipts: { where: { status: 'ACTIVE' }, include: { lines: true } }, matches: true } satisfies Prisma.PurchaseOrderInclude;
+export const SCORE_INCLUDE = { lines: true, receipts: { where: { status: 'ACTIVE' }, include: { lines: true } }, matches: true, invoiceLinks: true } satisfies Prisma.PurchaseOrderInclude;
 export type ScoredOrder = Prisma.PurchaseOrderGetPayload<{ include: typeof SCORE_INCLUDE }>;
 type Units = Awaited<ReturnType<typeof unitMap>>;
 
@@ -41,6 +41,7 @@ export function scoreOrderOf(o: ScoredOrder, units: Units, baseOf: Map<string, s
     const rows = (m.summary as { rows?: { priceDiffPermille: number | null }[] })?.rows ?? [];
     for (const r of rows) if (r.priceDiffPermille !== null && r.priceDiffPermille !== undefined) deviations.push(r.priceDiffPermille);
   }
+  for (const l of o.invoiceLinks) if (l.priceDiffPermille !== null) deviations.push(l.priceDiffPermille);
   return {
     orderDate: iso(o.orderDate),
     expectedDate: o.expectedDate ? iso(o.expectedDate) : null,

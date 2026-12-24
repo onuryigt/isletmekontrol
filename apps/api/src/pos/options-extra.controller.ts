@@ -5,7 +5,7 @@ import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PosOptionRecipesService } from './option-recipes.service';
 import { PosOptionsService } from './options.service';
-import { OptionRecipeDto, OptionRecipeLineDto } from './options-extra.dto';
+import { BulkGroupsDto, OptionRecipeDto, OptionRecipeLineDto } from './options-extra.dto';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -41,6 +41,14 @@ export class PosOptionExtrasController {
   @RequirePermission('POS_MANAGE')
   applyAll(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: OptionRecipeLineDto) {
     return this.recipes.applyToAll(access, id, dto);
+  }
+
+  /** Seçili grupların sırası ve ortak alanları tek işlemde. */
+  @Post('option-groups/bulk')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  bulk(@CurrentAccess() access: Access, @Body() dto: BulkGroupsDto) {
+    return this.options.bulkGroups(access, dto);
   }
 
   /** Grubu arşivlemeden satıştan çeker (zorunluysa bağlı ürün satılamaz). */

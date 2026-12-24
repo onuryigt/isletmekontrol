@@ -94,10 +94,13 @@ export function draftPrice(tx: Tx, access: Access, { businessId, ...line }: Draf
   return draftPrices(tx, access, businessId, [line]);
 }
 
+/** Fiyatı yazan: oturumdaki kişi ya da adıyla dış program (`membershipId` boş). */
+export type CatalogActor = Access | { accountId: string; userId: null; membershipId: null; name: string; keyPrefix: string };
+
 /** Fiyatları açık taslağa toplu yazar; taslağın numarası döner. */
-export async function draftPrices(tx: Tx, access: Access, businessId: string, lines: DraftLine[]) {
+export async function draftPrices(tx: Tx, access: CatalogActor, businessId: string, lines: DraftLine[]) {
   await lockVersions(tx, businessId);
-  const name = await actorName(tx, access);
+  const name = 'name' in access ? access.name : await actorName(tx, access);
   const { version } = await openDraft(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name });
   await putLines(tx, access.accountId, version.id, lines);
   await tx.posPriceVersion.update({ where: { id: version.id }, data: { updatedAt: new Date() } });

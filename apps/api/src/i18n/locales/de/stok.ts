@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "Die Anforderung entspricht nicht den Bestellregeln.",
   "Sipariş kuralı bulunamadı.": "Bestellregel nicht gefunden.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ist noch offen; nur angenommene Lieferungen, abgelehnte oder zurückgezogene Anforderungen können archiviert werden.",
+  "Siparişin satırları faturaya bağlı; önce bağları kaldırın.": "Die Bestellpositionen sind mit einer Rechnung verknüpft; entfernen Sie zuerst die Verknüpfungen.",
+  "Fatura ya da sipariş satır satır bağlanmış; bütün olarak eşlemek için önce bağları kaldırın.": "Rechnung oder Bestellung ist zeilenweise verknüpft; entfernen Sie die Verknüpfungen, bevor Sie sie als Ganzes zuordnen.",
+  "Bu fatura bütün olarak bir siparişle eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "Diese Rechnung ist als Ganzes einer Bestellung zugeordnet; heben Sie diese Zuordnung auf, bevor Sie zeilenweise verknüpfen.",
+  "{no} siparişi bütün olarak bir faturayla eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "Bestellung {no} ist als Ganzes einer Rechnung zugeordnet; heben Sie diese Zuordnung auf, bevor Sie zeilenweise verknüpfen.",
+  "Fatura, yetki alanınız dışındaki bir siparişe bağlı.": "Die Rechnung ist mit einer Bestellung außerhalb Ihres Berechtigungsbereichs verknüpft.",
+  "Satır bu faturaya ait değil.": "Die Position gehört nicht zu dieser Rechnung.",
+  "{ad}: stok kartına bağlı olmayan kalem siparişe bağlanamaz.": "{ad}: Eine Position ohne Lagerartikel kann nicht mit einer Bestellung verknüpft werden.",
+  "{ad}: sipariş satırı başka bir ürünün.": "{ad}: Die Bestellposition gehört zu einem anderen Produkt.",
+  "{ad}: faturada {miktar} var; siparişlere {bagli} bağlanamaz.": "{ad}: Die Rechnung enthält {miktar}; {bagli} können nicht mit Bestellungen verknüpft werden.",
+  "{ad}: {no} siparişinde bağlanabilecek {miktar} {birim} var; {bagli} bağlanamaz.": "{ad}: In Bestellung {no} sind noch {miktar} {birim} verknüpfbar; {bagli} geht nicht.",
+  "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "Die Ware der Bestellung {no} ist mit der Lieferung in den Bestand eingegangen. Die nicht verknüpfte Menge geht mit der Freigabe dieser Rechnung zusätzlich ein; ist es dieselbe Ware, wird sie doppelt gezählt. Gehört sie nicht zu dieser Bestellung, bestätigen Sie, um fortzufahren.",
+  "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "Die Position {ad} ist mit einer Bestellung verknüpft; ändern Sie zuerst die Verknüpfung, bevor Sie die Position entfernen oder unter die verknüpfte Menge senken.",
+  "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "Die Rechnungspositionen sind mit Bestellungen verknüpft; entfernen Sie die Verknüpfungen, bevor Sie Lieferant oder Retourenstatus ändern.",
 };
 
 export default sozluk;

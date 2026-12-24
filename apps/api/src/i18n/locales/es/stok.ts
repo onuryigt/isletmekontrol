@@ -798,6 +798,19 @@ const sozluk: Record<string, string> = {
   "Talep sipariş kurallarına uymuyor.": "La solicitud no cumple las reglas de pedido.",
   "Sipariş kuralı bulunamadı.": "Regla de pedido no encontrada.",
   "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} sigue abierta; solo se archivan solicitudes recibidas, rechazadas o retiradas.",
+  "Siparişin satırları faturaya bağlı; önce bağları kaldırın.": "Las líneas del pedido están vinculadas a una factura; elimine primero los vínculos.",
+  "Fatura ya da sipariş satır satır bağlanmış; bütün olarak eşlemek için önce bağları kaldırın.": "La factura o el pedido está vinculado línea por línea; elimine los vínculos antes de vincularlo completo.",
+  "Bu fatura bütün olarak bir siparişle eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "Esta factura está vinculada completa a un pedido; elimine ese vínculo antes de vincular línea por línea.",
+  "{no} siparişi bütün olarak bir faturayla eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.": "El pedido {no} está vinculado completo a una factura; elimine ese vínculo antes de vincular línea por línea.",
+  "Fatura, yetki alanınız dışındaki bir siparişe bağlı.": "La factura está vinculada a un pedido fuera de su ámbito de autorización.",
+  "Satır bu faturaya ait değil.": "La línea no pertenece a esta factura.",
+  "{ad}: stok kartına bağlı olmayan kalem siparişe bağlanamaz.": "{ad}: una línea sin ficha de stock no puede vincularse a un pedido.",
+  "{ad}: sipariş satırı başka bir ürünün.": "{ad}: la línea del pedido es de otro producto.",
+  "{ad}: faturada {miktar} var; siparişlere {bagli} bağlanamaz.": "{ad}: la factura tiene {miktar}; no se pueden vincular {bagli} a pedidos.",
+  "{ad}: {no} siparişinde bağlanabilecek {miktar} {birim} var; {bagli} bağlanamaz.": "{ad}: en el pedido {no} quedan {miktar} {birim} por vincular; no se pueden vincular {bagli}.",
+  "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "La mercancía del pedido {no} entró en stock con la recepción. La cantidad sin vincular entrará además al aprobar esta factura; si es la misma mercancía, se contará dos veces. Si no pertenece a este pedido, confirme para continuar.",
+  "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "La línea {ad} está vinculada a un pedido; cambie primero el vínculo antes de eliminarla o reducirla por debajo de la cantidad vinculada.",
+  "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "Las líneas de la factura están vinculadas a pedidos; elimine los vínculos antes de cambiar el proveedor o el estado de devolución.",
 };
 
 export default sozluk;

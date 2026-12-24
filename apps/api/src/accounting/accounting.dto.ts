@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { ASSET_CATEGORY_KEYS, EXPORT_LAYOUT_KEYS, MAP_SOURCE_TYPES, type MapSourceType } from './accounting';
 
@@ -48,6 +48,25 @@ export class JournalQueryDto {
   @IsOptional() @Matches(/^[A-Za-z0-9]{1,4}$/, { message: 'SAP şirket kodu en çok 4 harf ya da rakam olmalı.' }) companyCode?: string;
   /** u-muhasebe B2: TICKET ise her kapanmış adisyon ayrı satış fişi olarak eklenir. */
   @IsOptional() @IsIn(['INVOICE', 'TICKET']) salesBasis?: 'INVOICE' | 'TICKET';
+  /**
+   * NEW: yalnız muhasebeye hiç geçmemiş ya da geçtikten sonra değişmiş belgeler
+   * (fatura, ödeme, tahsilat). Gider, adisyon ve kapanış fişleri eklenmez.
+   */
+  @IsOptional() @IsIn(['ALL', 'NEW']) documents?: 'ALL' | 'NEW';
+  /** Daha önce alınan dosyanın belgeleri (aynı dosyayı yeniden almak için); işaretleri değiştirmez. */
+  @IsOptional() @IsUUID() batchId?: string;
+  /** `false`: dosyaya giren belgeler geçti diye işaretlenmez. */
+  @IsOptional() @IsIn(['true', 'false']) mark?: 'true' | 'false';
+}
+
+export class ExportBatchQueryDto {
+  @IsUUID() businessId!: string;
+}
+
+export class UnmarkExportsDto {
+  @IsUUID() businessId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(1000) @IsUUID(undefined, { each: true }) invoiceIds!: string[];
+  @IsString() @Length(3, 300, { message: 'Gerekçe en az 3 karakter olmalı.' }) reason!: string;
 }
 
 export class AssetQueryDto {

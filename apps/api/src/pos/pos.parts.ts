@@ -150,9 +150,11 @@ import { PosStockOutPanelController } from './stock-out-panel.controller';
 
 // P3 (menü): katalog toplu işlemleri ve panelden günlük satış sınırı.
 import { PosCatalogBulkController } from './catalog-bulk.controller';
+import { PosBranchResetService } from './branch-reset.service';
+import { PosCatalogBulkEditService } from './catalog-bulk-edit.service';
 import { PosCatalogBulkService } from './catalog-bulk.service';
 (POS_CONTROLLERS as unknown[]).push(PosCatalogBulkController);
-(POS_PROVIDERS as unknown[]).push(PosCatalogBulkService);
+(POS_PROVIDERS as unknown[]).push(PosCatalogBulkService, PosCatalogBulkEditService, PosBranchResetService);
 
 // P5 (menü): Excel ile yeni ürün içe aktarma ve tam katalog dışa aktarımı.
 import { PosCatalogImportController } from './catalog-import.controller';
@@ -204,3 +206,8 @@ import { PosMenuInsightsService } from './menu-insights.service';
 import { PosStockOutReopenScheduler } from './stock-out-reopen.scheduler';
 (POS_CONTROLLERS as unknown[]).push(PosMenuInsightsController);
 (POS_PROVIDERS as unknown[]).push(PosMenuInsightsService, PosStockOutReopenScheduler);
+
+// Terazi ürün dosyası (tartılı ürünlerin kod, ad ve kg fiyatı).
+import { PosScaleExportController, PosScaleExportService } from './kitchen/scale-export';
+(POS_CONTROLLERS as unknown[]).push(PosScaleExportController);
+(POS_PROVIDERS as unknown[]).push(PosScaleExportService);
