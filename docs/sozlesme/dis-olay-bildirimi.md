@@ -126,7 +126,7 @@ Dosyadan içe aktarılan eski satışlar olay üretmez. Kasa bağlantısından i
 | `STOCK` | `/v1/stock/levels` |
 | her anahtar | `/v1/me`, `/v1/branches` |
 
-İzinsiz uç `403`, `code: "SCOPE"`. Grubu ayrı verilen anahtar `ikr_` ile başlar. Listede `dataGroups: null` "hepsi" demektir; grup sonradan değiştirilemez, yeni anahtar açılır.
+İzinsiz uç `403`, `code: "SCOPE"`. Grubu ayrı verilen anahtar `ikr_` ile başlar. Listede `dataGroups: null` "katalog dışında hepsi" demektir (`CATALOG` ve `CATALOG_WRITE`: `dis-programdan-urun-yazma.md`); grup sonradan değiştirilemez, yeni anahtar açılır.
 
 ## 5. API anahtarı: yenileme
 
