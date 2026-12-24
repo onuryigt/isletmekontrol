@@ -217,4 +217,85 @@ describe('Toplu katalog işleri', () => {
       expect(await edit(branch)).toMatchObject({ changed: 5_000 });
     });
   });
+
+  describe('şube farkları merkeze döner', () => {
+    let ids: string[];
+    const reset = (body: object, status = 200) => post('/pos/menu/items/branch-reset', body, status);
+    const undo = (id: string, status = 200) => api(A).post(`/pos/menu/branch-resets/${id}/undo`).expect(status).then((r) => r.body);
+    const last = async (as: Person | undefined = undefined) => (await (as ? api(as) : api(A)).get('/pos/menu/branch-resets/last').query(biz()).expect(200)).body.batch;
+    const rows = async () => (await db.query('SELECT item_id, branch_id, price, available FROM pos_menu_item_prices WHERE item_id = ANY($1::uuid[]) ORDER BY item_id, branch_id', [ids])).rows;
+    const history = async (reason: string) => (await db.query("SELECT product_name, branch_id, old_price, new_price FROM sale_price_changes WHERE account_id = $1 AND reason = $2 ORDER BY product_name, branch_id", [A.accountId, reason])).rows;
+
+    beforeAll(async () => {
+      ids = [];
+      for (const name of ['Fark bir', 'Fark iki', 'Fark üç']) ids.push(await item({ name }));
+      await setBranch(ids[0], second, { price: 1_300, available: false });
+      await setBranch(ids[0], A.branchId, { price: 1_100 });
+      await setBranch(ids[1], second, { available: false });
+    });
+
+    it('yetki dışı şube ya da yabancı ürün varsa hiçbiri değişmez', async () => {
+      const before = await rows();
+      expect(before).toHaveLength(3);
+      await api(manager).post('/pos/menu/items/branch-reset').send({ ...biz(), ids }).expect(403);
+      await api(manager).post('/pos/menu/items/branch-reset').send({ ...biz(), ids, branchIds: [second, A.branchId] }).expect(403);
+      await reset({ ids: [...ids, foreign] }, 404);
+      await reset({ ids, branchIds: [second, B.branchId] }, 404);
+      expect(await reset({ ids, expected: 1 }, 409)).toMatchObject({ code: 'POS_BULK_STALE', changed: 3 });
+      expect(await rows()).toEqual(before);
+    });
+
+    it('ön izleme ile sonuç aynıdır; fiyat geçmişine yazılır ve geri alınır', async () => {
+      const before = await rows();
+      const seen = await post('/pos/menu/items/branch-reset/preview', { ids });
+      expect(seen).toMatchObject({ selected: 3, items: 2, changed: 3, cells: 3, prices: 2, availability: 2, unchangedItems: 1, batchId: null });
+      const oldLast = (await api(A).get('/pos/menu/price-batches/last').query(biz()).expect(200)).body.batch;
+      const done = await reset({ ids, expected: seen.changed, reason: 'Merkez dönüşü' });
+      expect({ ...done, batchId: null }).toEqual(seen);
+      expect(await rows()).toEqual([]);
+      expect((await onTill(second)).get(ids[0])).toMatchObject({ price: 1_000 });
+      const changes = await history('Merkez dönüşü');
+      expect(changes).toHaveLength(2);
+      expect(changes).toEqual(expect.arrayContaining([expect.objectContaining({ branch_id: second, old_price: 1_300, new_price: 1_000 }), expect.objectContaining({ branch_id: A.branchId, old_price: 1_100, new_price: 1_000 })]));
+
+      // Eski ekranın "son toplu fiyatı geri al" düğmesi bu kaydı görmez.
+      expect((await api(A).get('/pos/menu/price-batches/last').query(biz()).expect(200)).body.batch).toEqual(oldLast);
+      await api(A).post(`/pos/menu/price-batches/${done.batchId}/undo`).expect(404);
+      expect(await last()).toMatchObject({ id: done.batchId, cells: 3, reason: 'Merkez dönüşü' });
+      // Merkez şubesini de kapsayan dönüşü yalnız ikinci şubenin yöneticisi görmez ve geri alamaz.
+      expect(await last(manager)).toBeNull();
+      await api(manager).post(`/pos/menu/branch-resets/${done.batchId}/undo`).expect(403);
+      await api(B, B).post(`/pos/menu/branch-resets/${done.batchId}/undo`).expect(404);
+
+      expect(await undo(done.batchId)).toEqual({ prices: 2, availability: 2, skipped: [] });
+      expect(await rows()).toEqual(before);
+      expect((await undo(done.batchId, 400)).code).toBe('POS_BATCH_UNDONE');
+      expect((await history('Toplu değişiklik geri alındı')).filter((h) => h.product_name === 'Fark bir')).toHaveLength(2);
+    });
+
+    it('dönüşten sonra elle değişen şube atlanır; sonraki dönüş önce geri alınır', async () => {
+      const first = await api(manager).post('/pos/menu/items/branch-reset').send({ ...biz(), ids, branchIds: [second], parts: ['PRICE'] }).expect(200).then((r) => r.body);
+      expect(first).toMatchObject({ cells: 1, prices: 1, availability: 0 });
+      expect((await rows()).find((r) => r.item_id === ids[0] && r.branch_id === second)).toMatchObject({ price: null, available: false });
+      expect((await last(manager)).id).toBe(first.batchId);
+      await setBranch(ids[0], second, { price: 1_777 });
+      const next = await reset({ ids, branchIds: [second], parts: ['PRICE'] });
+      expect((await undo(first.batchId, 400)).code).toBe('POS_BATCH_NOT_LATEST');
+      await undo(next.batchId);
+      expect(await undo(first.batchId)).toEqual({ prices: 0, availability: 0, skipped: ['Fark bir'] });
+      expect((await rows()).find((r) => r.item_id === ids[0] && r.branch_id === second)).toMatchObject({ price: 1_777, available: false });
+    });
+
+    it('5.000 ürünün şube farkı tek istekte döner ve geri alınır', async () => {
+      const all = (await db.query("SELECT id FROM pos_menu_items WHERE business_id = $1 AND code LIKE 'B-%'", [A.businessId])).rows.map((r) => r.id);
+      await db.query('UPDATE pos_menu_item_prices SET price = 1900 WHERE item_id = ANY($1::uuid[]) AND branch_id = $2', [all, second]);
+      const count = async () => (await db.query('SELECT count(*)::int AS n FROM pos_menu_item_prices WHERE item_id = ANY($1::uuid[]) AND branch_id = $2 AND price = 1900 AND NOT available', [all, second])).rows[0].n;
+      expect(await count()).toBe(5_000);
+      const done = await reset({ ids: all, branchIds: [second] });
+      expect(done).toMatchObject({ cells: 5_000, prices: 5_000, availability: 5_000 });
+      expect(await count()).toBe(0);
+      expect(await undo(done.batchId)).toEqual({ prices: 5_000, availability: 5_000, skipped: [] });
+      expect(await count()).toBe(5_000);
+    });
+  });
 });

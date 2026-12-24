@@ -660,6 +660,8 @@ export const AUDIT_ACTIONS = {
   'pos.menu_category_image_set': 'Kategori görseli yüklendi',
   'pos.menu_category_image_removed': 'Kategori görseli kaldırıldı',
   'pos.prices_bulk_undone': 'Toplu fiyat değişikliği geri alındı',
+  'pos.branch_prices_reset': 'Şube farkları merkeze döndürüldü',
+  'pos.branch_prices_reset_undone': 'Şube farklarını merkeze döndürme geri alındı',
   // menu2: kiosk görseli
   'pos.item_kiosk_image_set': 'Ürünün kiosk görseli yüklendi',
   'pos.item_kiosk_image_removed': 'Ürünün kiosk görseli kaldırıldı',

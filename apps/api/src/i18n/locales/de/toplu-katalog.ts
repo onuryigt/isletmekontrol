@@ -8,6 +8,7 @@ const dict: Record<string, string> = {
   "Aynı seçim grubu hem eklenip hem çıkarılamaz.": "Dieselbe Optionsgruppe kann nicht gleichzeitig hinzugefügt und entfernt werden.",
   "{name} menü ürünü: seçim grubu bileşenlerine bağlanır.": "{name} ist ein Menü: Optionsgruppen werden mit seinen Bestandteilen verknüpft.",
   "{name}: başka bir grubun koşulu bu gruba bağlı; önce ürünün koşulunu kaldırın.": "{name}: Die Bedingung einer anderen Gruppe hängt von dieser Gruppe ab; entfernen Sie zuerst die Bedingung am Produkt.",
+  "Tek seferde en çok {max} şube farkı döndürülür; seçimi daraltın.": "Es können höchstens {max} Filialabweichungen auf einmal zurückgesetzt werden; schränken Sie die Auswahl ein.",
 };
 
 export default dict;
