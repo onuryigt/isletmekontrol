@@ -406,6 +406,8 @@ describe('Kioskta üye girişi', () => {
   });
 
   describe('aykırı durumlar', () => {
+    const policy = (value: number) => a.api.put('/pos/ops/policy').send({ businessId: a.businessId, serviceChargeType: value ? 'PERCENT' : 'NONE', serviceChargeValue: value, serviceChargeAuto: !!value, serviceChargeOrderTypes: ['TAKEAWAY'], allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
+
     it('üye girişi ya da SMS yolu kapatılınca önceden giren üye de harcayamaz; sipariş üyeye yazılır', async () => {
       const m = await member('Kapanan Yol', 1_000);
       const s = await signedIn(m);
@@ -417,6 +419,78 @@ describe('Kioskta üye girişi', () => {
         }
       } finally { await setKiosk({ memberLogin: 'BOTH' }); }
       expect(await balance(m.id)).toBe(1_000);
+    });
+
+    it('aynı oturumdan aynı anda gelen iki ayrı siparişin biri yazılır, puan bir kez düşer', async () => {
+      const m = await member('Çift Basan', 9_000);
+      const s = await signedIn(m);
+      const res = await many(3, () => kiosk.post(path + '/order').send(cart(s, { member: true, loyaltyAmount: 2_000 })));
+      expect(res.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+      expect(await balance(m.id)).toBe(7_000);
+    });
+
+    it('kiosk siparişi ve kasadaki puan ödemesi aynı bakiyeyi iki kez kullanamaz, birbirini kilitlemez', async () => {
+      for (let i = 0; i < 6; i++) {
+        const m = await member('Kasa Kiosk ' + i, 3_000);
+        const first = await order(await signedIn(m), { member: true });
+        const t = await ticketOf(first.id);
+        const view = (await a.t.get('/pos/tickets/' + t.id).expect(200)).body;
+        await forgetWaits(m);
+        const s = await signedIn(m, kiosk2);
+        const [k, c] = await Promise.all([
+          kiosk2.post(path + '/order').send(cart(s, { member: true, loyaltyAmount: 3_000 })),
+          new Promise((r) => setTimeout(r, i * 40)).then(() => a.t.post(`/pos/tickets/${t.id}/commands`).send({ type: 'PAY', version: (view.ticket ?? view).version, clientOpId: randomUUID(), paymentMethodId: loyaltyMethod, mode: 'AMOUNT', amount: 3_000 })),
+        ]);
+        expect([k.status, c.status]).toEqual(k.status === 201 ? [201, 422] : [409, 200]);
+        expect(await balance(m.id)).toBe(0);
+      }
+    });
+
+    it('servis ücretli ve kampanyalı siparişte hesap, sipariş ve adisyon aynı tutarı söyler', async () => {
+      const m = await member('Servisli Üye', 50_000);
+      await policy(1000);
+      const promo = (await a.api.post('/pos/ops/promotions').send({ businessId: a.businessId, name: 'Üyeye bir kez', effectType: 'PERCENT', effectValue: 1000, itemIds: [burger], customerLimit: 1 }));
+      expect([promo.status, promo.body.message]).toEqual([201, undefined]);
+      try {
+        const s = await signedIn(m);
+        const lines = [{ menuItemId: burger, quantity: 3 }];
+        const q = await quote(s, { member: true, lines });
+        expect(q).toMatchObject({ subtotal: 30_000, discount: 3_000, service: 2_700, total: 29_700, loyalty: { amount: 29_700, remaining: 0 } });
+        const placed = await order(s, { member: true, lines, loyaltyAmount: q.total });
+        expect(placed.loyalty).toEqual({ amount: 29_700, points: 29_700, remaining: 0, paid: true });
+        expect((await ticketOf(placed.id)).total).toBe(29_700);
+        // Kampanya hakkı üyenindir: kart koduyla girince ikinci kez verilmez.
+        const again = await start();
+        await card(again, m.code);
+        expect(await quote(again, { member: true, lines })).toMatchObject({ discount: 0, total: 33_000 });
+      } finally {
+        await db.query('UPDATE pos_promotions SET active = false WHERE id=$1', [promo.body.id]);
+        await policy(0);
+      }
+    });
+
+    it('adisyonu elle kapatan işletmede tam ödenen sipariş açık kalır ve öyle söylenir', async () => {
+      const m = await member('Elle Kapanan', 10_000);
+      const settings = (autoCloseOnPaid: boolean) => a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { autoCloseOnPaid } }).expect(200);
+      await settings(false);
+      try {
+        const placed = await order(await signedIn(m), { member: true, loyaltyAmount: 10_000 });
+        expect(placed.loyalty).toEqual({ amount: 10_000, points: 10_000, remaining: 0, paid: false });
+      } finally { await settings(true); }
+    });
+
+    it('üye hesabı iz bırakmaz; sürerken şubede yeni adisyon açılmasını bekletmez', async () => {
+      const m = await member('İzsiz Üye', 10_000);
+      const s = await signedIn(m);
+      const count = async () => (await db.query(`SELECT (SELECT count(*) FROM sales WHERE branch_id=$1)::int s, (SELECT count(*) FROM pos_ticket_events e JOIN pos_tickets t ON t.id=e.ticket_id WHERE t.branch_id=$1)::int e,
+        (SELECT count(*) FROM loyalty_transactions WHERE member_id=$2)::int l, (SELECT count(*) FROM pos_kitchen_items k WHERE k.branch_id=$1)::int k`, [a.branchId, m.id])).rows[0];
+      const before = await count();
+      // Yeni adisyon numarası başka işlemde: hesap onu beklemez, demek ki kendisi de kimseyi bekletmez.
+      await db.query('BEGIN');
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['pos-ticket-no:' + a.branchId]);
+      const all = await many(4, () => quote(s, { member: true, lines: [{ menuItemId: burger, quantity: 1 }, { menuItemId: burger, quantity: 2 }] })).finally(() => db.query('ROLLBACK'));
+      for (const q of all) expect(q.loyalty).toMatchObject({ amount: 10_000, remaining: 20_000 });
+      expect(await count()).toEqual(before);
     });
   });
 
@@ -450,6 +524,23 @@ describe('Kioskta üye girişi', () => {
       await forgetWaits(m);
       expect((await quote(await signedIn(m), { member: true })).loyalty).toEqual({ canSpend: false, reason: 'FREQUENCY' });
       expect(loyaltyMethod).toBeTruthy();
+    });
+
+    it('damgada tek ürün adedi ödül olur, eşik kadar damga düşer', async () => {
+      await db.query('UPDATE loyalty_members SET balance = 0 WHERE business_id=$1', [a.businessId]);
+      await program({ type: 'STAMP', stampThreshold: 5, stampReward: 'Bir burger' });
+      const m = await member('Damga Üyesi', 7);
+      const s = await signedIn(m);
+      const lines = [{ menuItemId: burger, quantity: 2 }];
+      expect((await quote(s, { member: true, lines })).loyalty).toMatchObject({ canSpend: true, amount: 10_000, exact: true, points: 5, remaining: 10_000 });
+      await order(s, { member: true, lines, loyaltyAmount: 9_999 }, 409);
+      const placed = await order(s, { member: true, lines, loyaltyAmount: 10_000 });
+      expect(placed.loyalty).toEqual({ amount: 10_000, points: 5, remaining: 10_000, paid: false });
+      expect(await balance(m.id)).toBe(2);
+      await pay((await ticketOf(placed.id)).id);
+      expect((await moves(m.id)).map((x) => x.kind).filter((k) => k === 'REDEEM')).toHaveLength(1);
+      await forgetWaits(m);
+      expect((await quote(await signedIn(m), { member: true })).loyalty).toEqual({ canSpend: false, reason: 'NOT_ENOUGH' });
     });
   });
 });

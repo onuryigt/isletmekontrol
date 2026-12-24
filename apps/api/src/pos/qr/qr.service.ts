@@ -378,7 +378,7 @@ export class QrService {
         if (!qr.showRequestPrice || !price) return { total: null, ...extra };
         if (login) {
           // Üyenin kampanyası, puanı ve kalanı siparişin kendi motorundan okunur; yazılanlar geri alınır.
-          const order = await this.write(tx, ctx, lines, undefined, callNumber, login, true).catch(refused);
+          const order = await this.write(tx, ctx, lines, undefined, callNumber, login, 'NEVER').catch(refused);
           const loyalty = await quoteSpend(tx, ctx, this.tickets, order, login, kiosk, dto);
           throw new Rehearsal({ ...price, total: order.total, ...extra, loyalty });
         }
@@ -392,7 +392,7 @@ export class QrService {
         await this.drivers.notify(tx, s, 'QR_ORDER', request.id);
         return { id: request.id, status: request.status, number: ticket!.callNumber || String(ticket!.number) };
       }
-      const order = await this.write(tx, ctx, lines, ticket?.id, callNumber, login).catch(refused);
+      const order = await this.write(tx, ctx, lines, ticket?.id, callNumber, login, login && dto.loyaltyAmount ? 'LATER' : 'NOW').catch(refused);
       const request = await tx.posQrRequest.create({ data: {
         ...data, kiosk: !!term, ticketId: order.id, status: 'APPROVED', decidedAt: new Date(), lineId: order.lineIds[0], lineIds: order.lineIds,
       } }).catch(refused);
@@ -406,13 +406,13 @@ export class QrService {
     }, { timeoutMs: 30000 });
   }
 
-  /** `rehearsal`: kiosk hesabı için denenir ve geri alınır; mutfağa gönderilmez. */
-  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], ticketId?: string, callNumber: string | null = null, login: KioskLogin | null = null, rehearsal = false) {
-    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, login?.ref ?? null, ticketId, { callNumber, customerLabel: login?.label });
+  /** `mirror`: bkz. `orderLines`. `NEVER` kiosk hesabı için denenir ve geri alınır; mutfağa gönderilmez. */
+  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], ticketId?: string, callNumber: string | null = null, login: KioskLogin | null = null, mirror: 'NOW' | 'LATER' | 'NEVER' = 'NOW') {
+    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, login?.ref ?? null, ticketId, { callNumber, customerLabel: login?.label, mirror });
     if (!ticketId) await tx.posTicketLine.updateMany({
       where: { accountId: ctx.accountId, ticketId: order.id, sentAt: null }, data: { sentAt: new Date() },
     });
-    if (rehearsal) return order;
+    if (mirror === 'NEVER') return order;
     // POS-6'nın kayda geçmiş satırları yönlendiren kancası. Masadaki başka taslaklara dokunma.
     await runKitchenHook({ tx, ctx, ticketId: order.id, type: 'UNLOCK', payload: { lineIds: order.lineIds } });
     if (!ticketId && !await tx.posKitchenItem.count({ where: { accountId: ctx.accountId, branchId: ctx.branchId, ticketId: order.id } })) {

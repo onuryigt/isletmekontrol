@@ -186,8 +186,8 @@ async function offer(tx: Tx, ctx: StaffCtx, order: Order, login: KioskLogin, kio
   return q.suggestedAmount > 0 ? { reason: null, memberId: member.id, methodId: method.id, amount: q.suggestedAmount, exact: q.program.type !== 'POINTS' } : { reason: 'NOT_ENOUGH' };
 }
 
-const spendOn = (tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, o: Extract<Offer, { reason: null }>, amount: number) =>
-  tickets.payByMember(tx, ctx, order.id, o.memberId, { paymentMethodId: o.methodId, ...(o.lineId ? { mode: 'ITEMS', lines: [{ lineId: o.lineId, quantity: 1 }] } : { mode: 'AMOUNT', amount }) });
+const spendOn = (tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, o: Extract<Offer, { reason: null }>, amount: number, rehearsal = false) =>
+  tickets.payByMember(tx, ctx, order.id, o.memberId, { paymentMethodId: o.methodId, ...(o.lineId ? { mode: 'ITEMS', lines: [{ lineId: o.lineId, quantity: 1 }] } : { mode: 'AMOUNT', amount }) }, rehearsal);
 
 /** Hesap: harcama gerçekten denenir (çağıran işlemi geri alır), yanıttaki sayı siparişteki sayıdır. */
 export async function quoteSpend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsService, order: Order, login: KioskLogin, kiosk: KioskSettings, dto: RequestDto) {
@@ -195,7 +195,7 @@ export async function quoteSpend(tx: Tx, ctx: StaffCtx, tickets: PosTicketsServi
   if (o.reason) return { canSpend: false as const, reason: o.reason };
   const amount = o.exact ? o.amount : Math.min(dto.loyaltyAmount ?? o.amount, o.amount);
   try {
-    const paid = await spendOn(tx, ctx, tickets, order, o, amount);
+    const paid = await spendOn(tx, ctx, tickets, order, o, amount, true);
     return { canSpend: true as const, reason: null, amount, maxAmount: o.amount, exact: o.exact, points: paid.points, remaining: paid.remaining, ...(o.rewards ? { rewards: o.rewards } : {}) };
   } catch (e) {
     if (!(e instanceof HttpException) || e.getStatus() >= 500) throw e;
