@@ -53,7 +53,7 @@ import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
 import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
-import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from './selection';
+import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
 import { OpenTicketDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
@@ -117,6 +117,7 @@ function childView(l: LineRow, kids: Map<string, LineRow[]>): ChildView {
     priceDelta: l.priceDelta,
     quantity: Number(l.quantity),
     unitQuantity: l.unitQuantity === null ? 1 : Number(l.unitQuantity),
+    ...(l.portionMilli ? { portion: l.portionMilli / 1000 } : {}),
     total: l.total,
     taxRateBp: l.taxRateBp,
     children: (kids.get(l.id) ?? []).map((c) => childView(c, kids)),
@@ -134,6 +135,8 @@ interface ChildView {
   priceDelta: number;
   quantity: number;
   unitQuantity: number;
+  /** Bileşenin porsiyonu (yalnız 1'den farklıysa). */
+  portion?: number;
   total: number;
   /** Seçimin kendi KDV oranı; menü bileşenleri başlıktan farklı olabilir. */
   taxRateBp: number;
@@ -263,6 +266,7 @@ export function ticketView(t: TicketRow) {
         categoryName: l.categoryName,
         unitPrice: l.unitPrice,
         quantity: qty,
+        ...(l.portionMilli ? { portion: l.portionMilli / 1000 } : {}),
         ...(l.measuredKg != null ? { measuredKg: Number(l.measuredKg) } : {}),
         total: l.total,
         taxRateBp: l.taxRateBp,
@@ -791,7 +795,7 @@ export class PosTicketsService {
       if (e instanceof LoyaltyRefusal) {
         // Ödeme işlemi geri alındı. Yalnız reddi, komut başına bir kez kaydet.
         await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posLoyaltyRejection.createMany({
-          data: [{ accountId: ctx.accountId, clientOpId: dto.clientOpId, memberId: e.memberId }], skipDuplicates: true,
+          data: [{ accountId: ctx.accountId, clientOpId: dto.clientOpId, memberId: e.memberId, branchId: ctx.branchId }], skipDuplicates: true,
         }));
       }
       // Aynı komut aynı anda iki kez geldi: ilki uygulandı, ikincisi güncel adisyonu alır.
@@ -1165,6 +1169,7 @@ export class PosTicketsService {
           priceDelta: c.priceDelta,
           quantity: new Prisma.Decimal(qty),
           unitQuantity: new Prisma.Decimal(c.unitQuantity),
+          portionMilli: c.portionMilli ?? null,
           total: lineTotal(c.unitPrice, qty),
           optionGroupId: c.groupId ?? null,
           groupName: c.groupName ?? null,
@@ -1238,7 +1243,7 @@ export class PosTicketsService {
         const item = defs.items.get(itemId);
         const portion = item?.groups.find((g) => g.id === opt.groupId)?.options.find((o) => o.id === opt.id);
         if (!row || !item || !portion?.active || defs.soldOutItems.has(itemId) || limits.get(itemId)?.remaining === 0 || !effectivePrice(row, row.prices[0]).available) return [];
-        const unitPrice = item.price + portion.priceDelta;
+        const unitPrice = item.price + portionDeltaOf(portion, item.price);
         return unitPrice < 0 ? [] : [{ menuItemId: itemId, name: item.name, portionName: portion.name, unitPrice }];
       });
   }
@@ -1319,7 +1324,7 @@ export class PosTicketsService {
     const alike =
       item.saleUnit === 'KG' || item.openPrice || note
         ? []
-        : top.filter((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !l.treat && !l.discountType);
+        : top.filter((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && l.portionMilli === (r.portionMilli ?? null) && !l.note && !l.treat && !l.discountType);
     // Kesintide kasanın gösterdiği kalemlere uyulur (§25): seçimi olan ürünün yalnız aynı komuttaki adetleri
     // (`own`) birleşir, iki ayrı komut aynı milisaniyede verilmiş olsa da ayrı kalır; yalın ürün kayda geçmemiş kaleme katılır (kira kesintide dolmuş olsa da).
     const joins = (l: LineRow) =>
@@ -1347,6 +1352,7 @@ export class PosTicketsService {
           taxRateBp: item.taxRateBp,
           unitPrice: r.unitPrice,
           quantity: new Prisma.Decimal(qty),
+          portionMilli: r.portionMilli ?? null,
           measuredKg: dto.measuredKg,
           total: lineTotal(r.unitPrice, qty),
           note,
@@ -1549,7 +1555,7 @@ export class PosTicketsService {
         const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
-        await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
+        await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), portionMilli: r.portionMilli ?? null, configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
         payload = { lineId: line.id, name: r.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
         break;

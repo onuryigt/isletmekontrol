@@ -10,6 +10,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { convertQuantity, Dec, dec } from './stock';
@@ -21,8 +22,8 @@ type VersionLine = { productId: string; quantity: string; unitId: string; baseQu
 /** Birimi değişecek kartı kilitler: reçete kaydı ve ilk hareket bitene kadar bekler, sonrakiler yeni birimi görür. */
 export async function lockForUnitChange(tx: Tx, productIds: string[]): Promise<void> {
   if (!productIds.length) return;
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_recipes WHERE stock_product_id = ANY(${productIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`);
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_products WHERE id = ANY(${productIds}::uuid[]) ORDER BY id FOR UPDATE`);
+  await tx.$queryRaw(Prisma.sql`SELECT r.id FROM ${idList(productIds)} JOIN stock_recipes r ON r.stock_product_id = w.id ORDER BY r.id FOR NO KEY UPDATE OF r`);
+  await tx.$queryRaw(Prisma.sql`SELECT p.id FROM ${idList(productIds)} JOIN stock_products p ON p.id = w.id ORDER BY p.id FOR UPDATE OF p`);
 }
 
 /**
@@ -31,18 +32,35 @@ export async function lockForUnitChange(tx: Tx, productIds: string[]): Promise<v
  * değişikliğini (`FOR UPDATE`) bekletir; satış düşümüyle birbirini beklemez.
  */
 export async function lockUnits(tx: Tx, productIds: Iterable<string>): Promise<void> {
-  const ids = [...new Set(productIds)];
-  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_products WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR KEY SHARE`);
+  const ids = [...productIds];
+  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT p.id FROM ${idList(ids)} JOIN stock_products p ON p.id = w.id ORDER BY p.id FOR KEY SHARE OF p`);
 }
 
 /** Kartın yer aldığı açık üretim emri: emrin malzemesi eski birimle donmuştur, birim değişmez. */
-export async function openWorkOrder(tx: Tx, productId: string): Promise<number | null> {
+async function openWorkOrder(tx: Tx, productId: string): Promise<number | null> {
   const [row] = await tx.$queryRaw<{ no: number }[]>(Prisma.sql`
     SELECT w.no FROM production_work_orders w JOIN stock_products p ON p.id = ${productId}::uuid AND w.business_id = p.business_id
     WHERE w.status IN ('PLANNED', 'IN_PROGRESS', 'PAUSED')
       AND (w.product_id = p.id OR w.recipe_snapshot->'lines' @> jsonb_build_array(jsonb_build_object('productId', p.id::text)))
     ORDER BY w.no LIMIT 1`);
   return row?.no ?? null;
+}
+
+/**
+ * Kartın gönderen ya da alan tarafta yer aldığı, henüz kapanmamış transferin
+ * belge numarası: satırın miktarı eski birimle saklıdır, birim değişmez.
+ */
+async function openTransfer(tx: Tx, productId: string): Promise<string | null> {
+  const row = await tx.stockTransfer.findFirst({ where: { status: { in: ['PREPARING', 'IN_TRANSIT'] }, lines: { some: { OR: [{ productId }, { targetProductId: productId }] } } }, select: { documentNo: true }, orderBy: { documentNo: 'asc' } });
+  return row?.documentNo ?? null;
+}
+
+/** Birim değişikliğini durduran açık belgenin iletisi; yoksa boş. */
+export async function unitChangeBlocker(tx: Tx, product: { id: string; name: string }): Promise<string | null> {
+  const order = await openWorkOrder(tx, product.id);
+  if (order !== null) return openWorkOrderText(product.name, order);
+  const transfer = await openTransfer(tx, product.id);
+  return transfer === null ? null : tmsg('{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.', { ad: product.name, belge: transfer });
 }
 
 /** Satırın yeni birimdeki brüt miktarı; çevrilemiyorsa boş. */
@@ -95,5 +113,28 @@ function yieldIn(quantity: Dec, from: UnitRow, to: UnitRow, name: string): Dec {
   return next;
 }
 
+/** Seviyenin yeni birimdeki karşılığı; başka aileye geçilirse çevrim bilinemez, sayı kalır. 0'a yuvarlanan seviye izlemeyi kapatmasın. */
+export function rebasedLevel(level: Dec | null, from: UnitRow, to: UnitRow): Dec | null {
+  if (!level || level.isZero() || from.family !== to.family) return level;
+  const next = convertQuantity(level, from, to);
+  return next.isZero() ? dec('0.0001') : next;
+}
+
+/** Liste fiyatının yeni birimdeki karşılığı (kuruş). Kuruşa yuvarlanınca yüzde birden çok sapan fiyat boşalır: yanlış fiyat kalmasın. */
+export function rebasedListPrice(price: number | null, from: UnitRow, to: UnitRow): number | null {
+  if (!price || from.family !== to.family) return price;
+  const exact = dec(price).mul(dec(to.ratio)).div(dec(from.ratio));
+  const next = exact.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+  return next.sub(exact).abs().gt(exact.mul('0.01')) || next.gt(2_147_483_647) ? null : Number(next);
+}
+
+/** Şubelerin kendi kritik ve azami seviyeleri de stok birimiyle saklanır; birimle birlikte çevrilir. */
+export async function rebaseBranchLevels(tx: Tx, productId: string, from: UnitRow, to: UnitRow): Promise<number> {
+  if (from.family !== to.family) return 0;
+  const rows = await tx.stockBranchLevel.findMany({ where: { productId }, select: { id: true, criticalLevel: true, maxLevel: true } });
+  for (const r of rows) await tx.stockBranchLevel.update({ where: { id: r.id }, data: { criticalLevel: rebasedLevel(r.criticalLevel, from, to), maxLevel: rebasedLevel(r.maxLevel, from, to) } });
+  return rows.length;
+}
+
 export const unitTooCoarseText = (name: string, recipe: string) => tmsg('{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.', { ad: name, recete: recipe });
-export const openWorkOrderText = (name: string, no: number) => tmsg('{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.', { ad: name, no });
+const openWorkOrderText = (name: string, no: number) => tmsg('{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.', { ad: name, no });

@@ -96,6 +96,14 @@ const GROUPS = { staff: 'Personel', network: 'Şube ağı' };
 /** Şubeli işletme ister: tek işletmeli hesapta gizlenir ve açılmaz. */
 export const BRANCH_ONLY: ReadonlySet<string> = new Set(['branch-sell-counts', 'royalty', 'branch-count-diff', 'branch-vat', 'branch-invoices']);
 
+/** Satışları görmenin yanında başka izin de isteyen raporlar: yalnız o iznin kapsadığı şubeler sayılır. */
+export const EXTRA_PERMISSION: Readonly<Record<string, 'REPORT_VIEW' | 'PERSONNEL_VIEW' | 'STOCK_VIEW' | 'FINANCE_VIEW' | undefined>> = {
+  'staff-hours': 'REPORT_VIEW',
+  'staff-demographics': 'PERSONNEL_VIEW',
+  'branch-count-diff': 'STOCK_VIEW',
+  'branch-invoices': 'FINANCE_VIEW',
+};
+
 export const NETWORK_CATALOG: { slug: NetworkReport; title: string; group: string; description: string; filters: string[] }[] = [
   { slug: 'staff-hours', title: 'Personel-saat başı satış', group: GROUPS.staff, description: 'Giriş-çıkış kayıtlarındaki aktif çalışma saati ile ciro: kişi başına ya da şube başına saatlik satış ve fiş.', filters: ['range', 'groupBy'] },
   { slug: 'unusual-treats', title: 'Olağandışı ikram', group: GROUPS.staff, description: 'Personel-gün başına ikram, ortalamanın belirgin üstündeyse nedeniyle listelenir. Eşiği siz belirlersiniz.', filters: ['range', 'factor', 'minTreat'] },
@@ -149,6 +157,23 @@ export function requireBranchModel(model: BusinessModel) {
   if (model === 'SINGLE') throw new ForbiddenException('Bu rapor yalnız şubeli işletmelerde kullanılır.');
 }
 
+const EXTRA_DENIED: Readonly<Record<string, string | undefined>> = {
+  'staff-hours': 'Çalışma saatlerini görme yetkiniz yok.',
+  'branch-count-diff': 'Stok sayımlarını görme yetkiniz yok.',
+  'branch-invoices': 'Faturaları görme yetkiniz yok.',
+};
+
+/** Ek izin isteyen raporun, izin hiçbir şubeyi kapsamadığında verilen hatası. */
+export function extraPermissionError(slug: string) {
+  return new ForbiddenException(EXTRA_DENIED[slug] ?? 'Personel bilgilerini görme yetkiniz yok.');
+}
+
+/** Raporun gerçekten kapsadığı şubeler: ek izin isteyen raporda o iznin kapsadıkları. */
+export function reportBranches(slug: string, access: Access, scope: SalesScope): SalesScope['branches'] {
+  const permission = EXTRA_PERMISSION[slug];
+  return permission ? scope.branches.filter((b) => access.coversBranch(permission, { id: b.id, businessId: b.businessId })) : scope.branches;
+}
+
 /** Şubeler yan yana raporlar (branch-side-reports.ts) geniş bağlam ister. */
 export function buildNetwork(slug: Exclude<NetworkReport, SideReport>, ctx: NetworkCtx): Promise<NetworkResult>;
 export function buildNetwork(slug: NetworkReport, ctx: SideCtx): Promise<NetworkResult>;
@@ -178,10 +203,13 @@ export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx & Partia
 // Personel-saat başı satış
 // ---------------------------------------------------------------------------
 
+/** Tek raporda okunacak en çok giriş-çıkış kaydı; fazlası eksik sayılmaz, rapor reddedilir. */
+const MAX_RECORDS = 50_000;
+
 async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
   // Çalışma saatleri ayrı izne bağlıdır: yalnız o iznin kapsadığı şubeler sayılır.
-  const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('REPORT_VIEW', { id: b.id, businessId: b.businessId }));
-  if (!branches.length) throw new ForbiddenException('Çalışma saatlerini görme yetkiniz yok.');
+  const branches = reportBranches('staff-hours', ctx.access, ctx.scope);
+  if (!branches.length) throw extraPermissionError('staff-hours');
   const range = await ctx.range(93);
   const { unit } = ctx;
   const branchIds = branches.map((b) => b.id);
@@ -191,17 +219,19 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
   const [records, sales] = await Promise.all([
     ctx.tx.attendanceRecord.findMany({
       where: { branchId: { in: branchIds }, clockInAt: { gte: start, lt: end }, clockOutAt: { not: null } },
-      select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: { where: { endedAt: { not: null } }, select: { startedAt: true, endedAt: true } } },
-      take: 50_000,
+      // Molaların süzgeci aşağıda: burada "boş değil" koşulu on binlerce kayıtta sorgunun parçalanmasını engeller.
+      select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: { select: { startedAt: true, endedAt: true } } },
+      take: MAX_RECORDS + 1,
     }),
     ctx.tx.$queryRaw<Row[]>(sql`
       SELECT s.staff_membership_id::text AS m, s.branch_id::text AS br, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COUNT(*) FILTER (WHERE ${SALE})::int AS receipts
       ${FROM} WHERE s.branch_id = ANY(${branchIds}::uuid[]) AND ${days(range)} AND ${DONE} GROUP BY 1, 2`),
   ]);
+  if (records.length > MAX_RECORDS) throw new BadRequestException('Bu aralıkta çok fazla giriş-çıkış kaydı var. Tarih aralığını daraltın.');
   const minutesOf = new Map<string, number>();
   const key = (m: string, br: string) => `${m}|${br}`;
   for (const r of records) {
-    const active = workingHoursOf([], [{ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.map((x) => ({ start: x.startedAt, end: x.endedAt! })) }]).activeMinutes;
+    const active = workingHoursOf([], [{ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.flatMap((x) => (x.endedAt ? [{ start: x.startedAt, end: x.endedAt }] : [])) }]).activeMinutes;
     minutesOf.set(key(r.membershipId, r.branchId), (minutesOf.get(key(r.membershipId, r.branchId)) ?? 0) + active);
   }
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
@@ -552,6 +582,19 @@ export function suppress(counts: { label: string; count: number }[], min = MIN_G
   return counts.map((g) => ({ label: g.label, count: hidden.some((h) => h.label === g.label) ? null : g.count }));
 }
 
+export const ALL_HIDDEN = 'Bütün gruplar (gizli)';
+
+/**
+ * Bir boyutun tablo satırları. Boyuttaki bütün gruplar gizlenmişse adlar da
+ * gizlenir: üç kişilik kadroda "Erkek (gizli), Kadın (gizli)" kimin ne olduğunu
+ * sayısız da söylerdi. Tek satır kalır; grup sayısı da yazılmaz.
+ */
+export function dimensionRows(dimension: string, groups: { label: string; count: number }[], total: number) {
+  const shown = suppress(groups);
+  if (shown.length && shown.every((g) => g.count === null)) return [{ dimension, group: ALL_HIDDEN, count: null, share: null }];
+  return shown.map((g) => ({ dimension, group: g.count === null ? `${g.label} (gizli)` : g.label, count: g.count, share: g.count === null ? null : pct(g.count, total) }));
+}
+
 /** Çıkarılan şube küçükse, süzgeçli ve süzgeçsiz dağılımın farkı o birkaç kişiyi gösterirdi. */
 async function assertDroppedLarge(ctx: NetworkCtx, kept: string[]) {
   const asked = new Set((ctx.q.excludeBranches ?? '').toLowerCase().split(','));
@@ -569,8 +612,8 @@ async function assertDroppedLarge(ctx: NetworkCtx, kept: string[]) {
 }
 
 async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
-  const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('PERSONNEL_VIEW', { id: b.id, businessId: b.businessId }));
-  if (!branches.length) throw new ForbiddenException('Personel bilgilerini görme yetkiniz yok.');
+  const branches = reportBranches('staff-demographics', ctx.access, ctx.scope);
+  if (!branches.length) throw extraPermissionError('staff-demographics');
   const branchIds = branches.map((b) => b.id);
   const businessIds = [...new Set(branches.map((b) => b.businessId))];
   // Şube seçilince ya da süzülünce yalnız o şubelere bağlı kişiler sayılır, işletme genelindekiler değil.
@@ -614,14 +657,8 @@ async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
     ['Kıdem', tally(members.map((m) => band(TENURE_BANDS, m.hiredOn ? fullMonths(m.hiredOn, today) : null)), [...TENURE_BANDS.map((x) => x[0]), UNKNOWN])],
     ['Rol', tally(members.map((m) => m.role.name), [...new Set(members.map((m) => m.role.name))].sort((a, b) => a.localeCompare(b, 'tr')))],
   ];
-  const rows: Row[] = [];
-  let hiddenAny = false;
-  for (const [dimension, groups] of dims) {
-    for (const g of suppress(groups)) {
-      if (g.count === null) hiddenAny = true;
-      rows.push({ dimension, group: g.count === null ? `${g.label} (gizli)` : g.label, count: g.count, share: g.count === null ? null : pct(g.count, total) });
-    }
-  }
+  const rows: Row[] = dims.flatMap(([dimension, groups]) => dimensionRows(dimension, groups, total));
+  const hiddenAny = rows.some((r) => r.count === null);
   const known = members.filter((m) => profile.get(m.id)?.birthDate).length;
   return {
     columns: [c('dimension', 'Boyut'), c('group', 'Grup'), c('count', 'Kişi', 'number'), c('share', 'Pay', 'percent')],

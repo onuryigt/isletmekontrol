@@ -60,6 +60,8 @@ export interface StaffItem {
   name: string;
   categoryName: string | null;
   quantity: number;
+  /** Bir adedin porsiyonu, binde (yalnız 1'den farklıysa). */
+  portionMilli?: number;
   pointsEach: number;
   points: number;
   amount: number;
@@ -100,7 +102,7 @@ export async function staffItems(tx: Tx, businessId: string, branchId: string, r
     const qty = r.quantity ?? Number(line.quantity) - Number(line.paidQuantity);
     if (policy?.staffNoFreeExtras && r.amount > lineTotal(line.unitPrice, qty)) throw extrasError(line.name);
     const points = Math.ceil(qty * pts);
-    out.push({ lineId: line.id, menuItemId: item.id, name: line.name, categoryName: item.menuCategory?.name ?? null, quantity: qty, pointsEach: pts, points, amount: r.amount, listValue: lineTotal(line.unitPrice, qty) });
+    out.push({ lineId: line.id, menuItemId: item.id, name: line.name, categoryName: item.menuCategory?.name ?? null, quantity: qty, ...(line.portionMilli ? { portionMilli: line.portionMilli } : {}), pointsEach: pts, points, amount: r.amount, listValue: lineTotal(line.unitPrice, qty) });
   }
   return out;
 }

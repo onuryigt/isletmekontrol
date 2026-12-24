@@ -86,9 +86,14 @@ export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines:
   });
 }
 
-/** Eşik yalnız yeni sepetin sunucudaki net tutarına uygulanır. */
-export function checkMinimum(total: number, minimum: number) {
-  if (total < minimum) throw new BadRequestException('Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.');
+/**
+ * Eşik yalnız yeni sepetin sunucudaki net tutarına uygulanır. Ret sepetin hesabını ve
+ * eksik kalan tutarı taşır; misafire fiyat gösterilmiyorsa (`show`) yalnız cümle gider.
+ */
+export function checkMinimum(price: { total: number }, minimum: number, show: boolean | undefined) {
+  if (price.total >= minimum) return;
+  throw new BadRequestException({ statusCode: 400, code: 'QR_MINIMUM', message: 'Sepet şubenin alt sınırının altında. Sepete ürün ekleyin.',
+    ...(show ? { ...price, minimum, missing: minimum - price.total } : {}) });
 }
 
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */

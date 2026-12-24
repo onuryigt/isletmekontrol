@@ -11,6 +11,7 @@ import { counterState } from './stock-counter';
 import { effectivePrice } from './catalog.service';
 import { byItem } from './catalog-rows';
 import { i18nOf } from './catalog-extras';
+import { hasLimits, rulesInItem } from './item-groups';
 import { refreshSourceGroups } from './options-source';
 import { type CatalogComponent, type CatalogGroup, type CatalogItem, type CatalogSlot, groupMin, pausedGroupBlocker } from './selection';
 
@@ -120,7 +121,7 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   // Seçim grupları (kökler ve bileşenler için).
   // Aynı grup binlerce ürüne bağlı olabilir: grup ve seçenekleri bağ başına değil bir kez okunur.
   const readLinks = async () => {
-    const own = await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: [...rows.keys()] } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true } });
+    const own = await tx.posMenuItemOptionGroup.findMany({ where: { itemId: { in: [...rows.keys()] } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { itemId: true, groupId: true, showWhenOptionIds: true, hiddenOptionIds: true, minSelect: true, maxSelect: true } });
     const groups = own.length
       ? await tx.posOptionGroup.findMany({
           where: { id: { in: [...new Set(own.map((l) => l.groupId))] }, archivedAt: null },
@@ -133,10 +134,14 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   let { groups, groupLinks } = await readLinks();
   // menu2: kategoriden doldurulan grup, kategorinin şu anki ürünleriyle satılır (fark yoksa tek sorgu).
   if (await refreshSourceGroups(tx, businessId, groups)) ({ groups, groupLinks } = await readLinks());
+  // Şubenin kendi seçenek fiyatı merkez fiyatının yerine geçer (kanal fiyatı sonra uygulanır).
+  const optionIds = groups.flatMap((g) => g.options.map((o) => o.id));
+  const branchDelta = new Map(optionIds.length ? (await tx.posOptionPrice.findMany({ where: { branchId, ...(rootIds ? { optionId: { in: optionIds } } : {}) }, select: { optionId: true, priceDelta: true } })).map((p) => [p.optionId, p.priceDelta]) : []);
   const linked = await linkedSaleKeys(tx, businessId, groups.flatMap((g) => g.options.map((o) => o.saleKey)));
   const groupsOf = new Map<string, CatalogGroup[]>();
   for (const l of groupLinks) {
-    const g = l.group;
+    // Ürüne özgü sınır varsa grubun sınırının yerine geçer.
+    const g = rulesInItem(l.group, l);
     // Geçici kapalı grup: isteğe bağlıysa hiç sorulmaz; zorunluysa seçeneksiz
     // (seçilemez) kalır ve ürünü satıştan düşürür (`pausedGroupBlocker`).
     const paused = !!g.pausedAt;
@@ -152,7 +157,8 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
       maxSelect: g.maxSelect,
       allowRepeat: g.allowRepeat,
       // Tükendi seçenek seçilemez (seçim doğrulayıcı kapalı seçenek gibi reddeder).
-      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: !paused && o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
+      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: branchDelta.get(o.id) ?? o.priceDelta, isDefault: o.isDefault, active: !paused && o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey), ...(o.taxRateBp !== null && g.kind !== 'PORTION' ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplierMilli !== null && g.kind === 'PORTION' ? { multiplierMilli: o.multiplierMilli } : {}) })),
+      ...(g !== l.group && hasLimits(l) ? { ownLimits: true } : {}),
       ...(paused ? { paused: true } : {}),
       // POS-2b: koşullu grup (bu ürüne bağlanışına özgü).
       ...(l.showWhenOptionIds.length ? { showWhen: l.showWhenOptionIds } : {}),

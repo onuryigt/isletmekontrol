@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsObject, IsString, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
 import type { Tx } from '../../db/prisma.service';
 import { bridgeMode, marketplaces, orderReferencePattern } from './bridge';
+import { ORDER_RATE } from './commission';
 import { deliveryDemoEnabled } from './drivers';
 import { type BranchScope, settings } from './settings';
 import { GROUPS } from './workflow';
@@ -75,7 +76,7 @@ export async function readOrderSnapshot(tx: Tx, s: BranchScope, platform: string
   return tx.$queryRaw<FinancialSnapshot[]>`
     SELECT i.id AS "externalId",t.total AS "localTotal",d.status,
       t.refunded_total AS "localRefund",d.payment_channel AS "paymentChannel",
-      d.commission_bp AS "commissionBp",t.status::text AS "ticketState",
+      ${ORDER_RATE} AS "commissionBp",t.status::text AS "ticketState",
       coalesce(d.collected OR t.paid_total>0,false) AS paid,
       (x.external_id IS NOT NULL OR coalesce(o.raw @> '{"remoteCancelled":true}'::jsonb,false)) AS stopped,
       r.external_id IS NOT NULL AS waiting, coalesce(r.conflict,false) AS conflict

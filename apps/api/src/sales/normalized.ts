@@ -37,6 +37,8 @@ export interface NormalizedItem {
   productKey?: string | null;
   /** D1b: ciro dışı satır (satış ekranında ciro dışı kategoriden). Fiş toplamına dahildir, ciroya girmez. */
   nonRevenue?: boolean;
+  /** Bir adedin porsiyonu, binde (1500 = 1,5 porsiyon; boşsa 1). Reçete tüketimi ve maliyet adet x porsiyondur. */
+  portionMilli?: number | null;
 }
 
 /** Fişten silinen kalem (38. aşama): satış sayılmaz, ayrı saklanır. */
@@ -60,6 +62,8 @@ export interface NormalizedRemovedItem {
   staffName?: string | null;
   /** POS-4: satış ekranının sabit ürün anahtarı (zayinin reçeteyle stoktan düşümü için). */
   productKey?: string | null;
+  /** Bir adedin porsiyonu, binde (boşsa 1). */
+  portionMilli?: number | null;
 }
 
 export type PaymentState = 'SUCCESS' | 'PENDING' | 'FAILED';

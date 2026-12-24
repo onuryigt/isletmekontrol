@@ -245,6 +245,8 @@ export class InvoiceBatchService {
       if (next === null) {
         // Bildirim yazılamazsa okuma bozulmuş sayılmaz; zamanlayıcı yeniden dener.
         await this.announce(access.accountId, batchId).catch((e) => this.logger.warn(`Okuma partisi ${batchId} bildirilemedi: ${(e as Error).message}`));
+        // Yeniden okuma ikinci bildirim göndermez; okutan kişinin açık ekranı yine tazelenir.
+        if (done) this.notifications.signal('FINANCE', [access.membershipId]);
         return done;
       }
       if (next === undefined) continue;

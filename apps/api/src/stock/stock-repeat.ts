@@ -57,6 +57,8 @@ export const transferKey = (d: CreateTransferDto): RequestKey | null =>
         content: [
           uuid(d.sourceWarehouseId), uuid(d.targetWarehouseId), d.transferDate ?? null, text(d.note), d.vatRate ?? 0, d.receiveNow ?? null, !!d.invoiced,
           d.lines.map((l) => [uuid(l.productId), l.quantity, uuid(l.unitId), l.unitPrice ?? null, l.discountBp ?? 0, ...(l.lotId ? [uuid(l.lotId)] : [])]),
+          // Yalnız verilince eklenir: önceki sürümün sakladığı içerik değişmesin.
+          ...(d.prepare || d.plannedAt || d.vehicle || d.route || d.sourceDecides !== undefined ? [[!!d.prepare, d.plannedAt ?? null, text(d.vehicle), text(d.route), d.sourceDecides ?? null]] : []),
         ],
       }
     : null;

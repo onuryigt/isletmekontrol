@@ -11,10 +11,18 @@ export interface PlanningRuleValues {
   /** Üst üste en fazla çalışma günü; null ise denetlenmez. */
   maxConsecutiveDays: number | null;
   consecutiveMode: PlanningMode;
+  /** Haftalık sınır aşılınca: uyar ya da yazdırma. */
+  weeklyMode: PlanningMode;
 }
 
 /** Kayıt yokken geçerli olan değerler: 36. aşamadaki davranışın aynısı. */
-export const DEFAULT_PLANNING_RULES: PlanningRuleValues = { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN' };
+export const DEFAULT_PLANNING_RULES: PlanningRuleValues = { minRestHours: 11, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN' };
+
+/** Kayıttaki kural değerleri; kayıt yoksa varsayılanlar. */
+export function ruleValues(row: PlanningRuleValues | null): PlanningRuleValues {
+  if (!row) return DEFAULT_PLANNING_RULES;
+  return { minRestHours: row.minRestHours, restMode: row.restMode, maxConsecutiveDays: row.maxConsecutiveDays, consecutiveMode: row.consecutiveMode, weeklyMode: row.weeklyMode };
+}
 
 export const MODE_LABEL: Record<PlanningMode, string> = { WARN: 'Uyar', BLOCK: 'Engelle' };
 

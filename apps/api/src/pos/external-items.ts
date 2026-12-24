@@ -12,8 +12,10 @@ import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
-import { categoryPathParts, foldName } from './catalog-import.service';
+import { categoryPathParts, codeKey, foldName } from './catalog-import.service';
 import { type ExternalActor, fieldChanges, loadCodes, lockPrices, priceMeta, type PriceRow, RowFail, RowReport, saveCodes, toMinor, via, writeDefaultPrices, type WriteResult } from './external-catalog';
+import { ITEM_GROUP_MAX } from './item-groups';
+import { editor, noteNewItems, trackMenu } from './menu-changes';
 import { MAX_CATEGORY_DEPTH } from './menu-tree';
 import { lockItems, pricedItems } from './price-writer';
 
@@ -35,8 +37,6 @@ export interface ExternalItem {
 
 const DEFAULT_TAX_BP = 1000;
 const FIELDS = ['name', 'menuCategoryId', 'code', 'barcode', 'taxRateBp', 'saleUnit', 'description', 'active'] as const;
-/** Kod, veri tabanındaki tekillik kuralıyla karşılaştırılır: lower(code). Türkçe küçültme "SAHIP" ile "sahip"i ayrı sayardı. */
-const codeKey = (code: string) => code.replace(/İ/g, 'i').toLowerCase();
 type Fields = { name: string; menuCategoryId: string | null; code: string | null; barcode: string | null; taxRateBp: number; saleUnit: string; description: string | null; active: boolean; archivedAt: Date | null };
 
 type Category = { id: string; name: string; parentId: string | null };
@@ -228,7 +228,7 @@ export async function writeItems(tx: Tx, a: ExternalActor, businessId: string, r
     const twin = byKey.get(productKey) ?? (names.get(foldName(r.name)) ?? []).filter((x) => !codeOf.has(x)).map((x) => ({ id: x, name: r.name! }))[0];
     if (twin) throw new RowFail('ITEM_EXISTS', tmsg('"{name}" zaten katalogda; dış koda bağlamak için id gönderin ya da ad ve kodu değiştirin.', { name: twin.name }), twin.id);
     free(id, fields);
-    const groups = links.plan({ id, kind: 'ITEM' }, r.optionGroups ?? []);
+    const groups = links.plan({ id, kind: 'ITEM', name: r.name }, r.optionGroups ?? []);
     fields.menuCategoryId = categories.resolve(r.category);
 
     groups.apply();
@@ -249,12 +249,12 @@ export async function writeItems(tx: Tx, a: ExternalActor, businessId: string, r
     // Aynı istekte bir üründen (ya da arşivlenenden) ötekine geçen kod ve barkod: tekillik satır satır denetlendiğinden önce boşaltılır.
     const freed = changed.filter((c) => c.frees).map((c) => c.id);
     if (freed.length) await tx.$executeRaw`UPDATE pos_menu_items i SET code = NULL, barcode = NULL FROM ${idList(freed)} WHERE i.id = w.id AND i.account_id = ${accountId}::uuid AND i.business_id = ${businessId}::uuid`;
-    await tx.$executeRaw`
+    await trackMenu(tx, scope, editor(a, a.name, reason), changed.map((c) => c.id), () => tx.$executeRaw`
       UPDATE pos_menu_items i SET name = v.name, menu_category_id = v."menuCategoryId", code = v.code, barcode = v.barcode, tax_rate_bp = v."taxRateBp", sale_unit = v."saleUnit",
         description = v.description, active = v.active, archived_at = v."archivedAt", updated_by_name = ${a.name}, updated_at = ${new Date()}::timestamp
       FROM jsonb_to_recordset(${JSON.stringify(changed.map((c) => ({ id: c.id, ...c.fields })))}::jsonb)
         AS v(id uuid, name text, "menuCategoryId" uuid, code text, barcode text, "taxRateBp" int, "saleUnit" text, description text, active boolean, "archivedAt" timestamp)
-      WHERE i.id = v.id AND i.account_id = ${accountId}::uuid AND i.business_id = ${businessId}::uuid`;
+      WHERE i.id = v.id AND i.account_id = ${accountId}::uuid AND i.business_id = ${businessId}::uuid`);
   }
   if (fresh.length) {
     const reportCategory = new Map(categoryRows.map((c) => [c.id, c.productCategoryId]));
@@ -267,6 +267,7 @@ export async function writeItems(tx: Tx, a: ExternalActor, businessId: string, r
         return { ...scope, id, ...fields, price, productKey, productCategoryId: reportCategory.get(fields.menuCategoryId!) ?? null, sortOrder, updatedByName: a.name };
       }),
     });
+    await noteNewItems(tx, scope, editor(a, a.name, reason), fresh.map((f) => f.id));
   }
   await saveCodes(tx, accountId, 'ITEM', linked);
   await links.save(accountId);
@@ -305,7 +306,7 @@ async function linkPlan(tx: Tx, rows: ExternalItem[], itemOf: Map<string, string
   const drop: string[] = [];
   const add: { itemId: string; groupId: string; sortOrder: number }[] = [];
   return {
-    plan(item: { id: string; kind: string }, codes: string[]) {
+    plan(item: { id: string; kind: string; name: string }, codes: string[]) {
       if (item.kind === 'SET' && codes.length) throw new RowFail('ITEM_INVALID', tmsg('Menü ürününe seçim grubu bağlanmaz; grupları bileşen ürünlere bağlayın.'), item.id);
       const want = codes.map((code) => {
         const id = byCode.get(code);
@@ -319,6 +320,8 @@ async function linkPlan(tx: Tx, rows: ExternalItem[], itemOf: Map<string, string
       const used = stays.flatMap((l) => l.showWhenOptionIds).some((o) => gone.some((g) => g.groupId === groupOf.get(o)));
       if (used) throw new RowFail('GROUP_IN_USE', tmsg('Çıkarılan seçim grubu, ürünün başka bir grubunun koşulunda kullanılıyor.'), item.id);
       const fresh = want.filter((g) => !mine.some((l) => l.groupId === g));
+      const after = stays.length + fresh.length;
+      if (after > ITEM_GROUP_MAX && after > mine.length) throw new RowFail('GROUP_LIMIT', tmsg('{name}: bir üründe en çok {max} seçim grubu olabilir.', { name: item.name, max: ITEM_GROUP_MAX }), item.id);
       return {
         changed: gone.length + fresh.length > 0,
         apply() {

@@ -66,5 +66,35 @@ export function effectiveLevels(card: CardLevels, override?: BranchOverride | nu
   };
 }
 
+/**
+ * Kritik seviye ne kadar girilmiş: boş kritik listesi "stoklar yeterli" demek
+ * değildir, seviyesi olmayan ürünün azaldığı bilinemez.
+ */
+export interface LevelCoverage {
+  /** Bakılan ürün. */
+  levelProductCount: number;
+  /** Görünen şubelerin en az birinde kritik seviyesi izlenen ürün. */
+  levelTrackedCount: number;
+  /** Kritik seviyesi hiç girilmemiş ya da bulunduğu bir şubede eksik ürün (0 yazılıp izlemesi kapatılan sayılmaz). */
+  levelMissingCount: number;
+}
+
+/** Bir ürünün seviyesi izleniyor mu, eksik mi. `carried`: şubede hareketi var. */
+export function levelState(card: CardLevels, branches: { override?: BranchOverride | null; carried: boolean }[]): { tracked: boolean; missing: boolean } {
+  const list = branches.map((b) => ({ carried: b.carried, level: b.override?.criticalLevel ?? card.criticalLevel }));
+  // Görünen şube yoksa yalnız ürün kartına bakılır.
+  if (!list.length) list.push({ carried: false, level: card.criticalLevel });
+  return {
+    tracked: list.some((b) => !!b.level && b.level.gt(0)),
+    missing: list.some((b) => b.carried && b.level === null) || list.every((b) => b.level === null),
+  };
+}
+
+export const levelCoverage = (states: { tracked: boolean; missing: boolean }[]): LevelCoverage => ({
+  levelProductCount: states.length,
+  levelTrackedCount: states.filter((s) => s.tracked).length,
+  levelMissingCount: states.filter((s) => s.missing).length,
+});
+
 /** Kısayol: şubedeki etkin kritik seviye (izlenmiyorsa null). */
 export const effectiveCritical = (map: BranchLevelMap, branchId: string, productId: string, card: CardLevels) => effectiveLevels(card, map.get(levelKey(branchId, productId))).critical;

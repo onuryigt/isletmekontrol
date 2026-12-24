@@ -33,6 +33,8 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { NormalizedSale } from '../sales/normalized';
@@ -44,7 +46,8 @@ import type { PaymentProof } from './payment-proof';
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
-import { rewardRefundOrder, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
+import { LINE_MODES, rewardRefundOrder, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
+import { bump, holdProgram } from '../loyalty/loyalty-pool';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
@@ -453,7 +456,7 @@ async function pay(env: PayEnv) {
   }
   // Sadakatli adisyonda izinsiz yöntem (Kardo `loyalty_payment_method_not_allowed`).
   if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', tmsg('Sadakat kullanılan adisyonda {name} ile ödeme alınamaz.', { name: method.name }));
-  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, customerRef: t.customerRef }, method);
+  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef }, method);
   const special = SPECIAL_KINDS.includes(method.kind);
   const tip = dto.tip ?? 0;
   if (tip > 0) {
@@ -514,9 +517,10 @@ async function pay(env: PayEnv) {
     const input: KindInput = {
       tx,
       ctx,
-      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
+      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt, offline: t.offline, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
       amount,
       allocation,
+      picked: !!lineShares,
       paymentId,
       dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
       approver: env.approver,
@@ -738,6 +742,12 @@ async function paymentEdit(env: PayEnv) {
     data: { paymentMethodId: method.id, kind: method.kind, name: method.name, provider: method.provider, edits: edits as Prisma.InputJsonValue, ...(cash ? (p.kind === 'CASH' ? {} : { tendered: p.amount + p.tip, change: 0 }) : { tendered: null, change: 0 }) },
   });
   await finishTotals(env, priceOf(env.t).total);
+  await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, {
+    action: 'pos.payment_corrected',
+    entityType: 'PosTicket',
+    entityId: env.t.id,
+    meta: { number: env.t.number, branchId: ctx.branchId, paymentId: p.id, amount: p.amount, ...changed({ method: p.name }, { method: method.name }), ...(r.reason ? { reason: r.reason } : {}) },
+  });
   return { paymentId: p.id, amount: p.amount, from, to, ...(r.reason ? { reason: r.reason } : {}), ...(cashLimit ? { cashLimit } : {}) };
 }
 
@@ -948,7 +958,7 @@ async function refund(env: PayEnv) {
   const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount)} · ${r.reason ?? ''}` });
 
   const refundId = randomUUID();
-  const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines));
+  const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines, new Map([...doneByLine].map(([id, d]) => [id, d.amount]))));
   const parts: RefundPart[] = dist.parts.map((part) => {
     const p = collectible.find((x) => x.id === part.id)!;
     const device = TERMINAL_SOURCES.includes(p.source);
@@ -1134,6 +1144,7 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
           productCode: item.productCode,
           productKey: item.productKey,
           quantity: rf.restock && !k ? quantity : 0,
+          ...(item.portionMilli ? { portionMilli: item.portionMilli } : {}),
           unitPrice: quantity ? Math.round(part.total / quantity) : part.total,
           total: part.total,
           ...(part.nonRevenue ? { nonRevenue: true } : {}),
@@ -1192,18 +1203,19 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
 async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: string | null, seq: number, lines: RefundLine[]) {
   const { tx, t } = env;
   if (!t.saleId) return;
+  await holdProgram(tx, env.ctx.accountId, env.ctx.businessId);
   const earn = await tx.loyaltyTransaction.findFirst({ where: { saleId: t.saleId, kind: 'EARN', reversedAt: null } });
   if (!earn || earn.points <= 0 || !earn.amount) return;
   const snapshot = (t.loyaltySnapshot as LoyaltySnapshot | null) ?? { mode: 'POINTS', points: earn.points, total: t.total, rows: [], memberId: earn.memberId };
   const quantities = new Map(t.lines.map((l) => [l.id, Number(l.refundedQuantity)]));
-  const before = snapshot.mode === 'PRODUCT' ? returnedPoints(snapshot, 0, t.refundedTotal, quantities) : 0;
+  const before = LINE_MODES.includes(snapshot.mode) ? returnedPoints(snapshot, 0, t.refundedTotal, quantities) : 0;
   for (const l of lines) quantities.set(l.lineId, (quantities.get(l.lineId) ?? 0) + l.quantity);
   const points = returnedPoints(snapshot, t.refundedTotal, amount, quantities) - before;
   if (points <= 0) return;
   await tx.loyaltyTransaction.create({
-    data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, kind: 'ADJUST', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
+    data: { accountId: earn.accountId, businessId: earn.businessId, memberId: earn.memberId, branchId: earn.branchId, programBranchId: earn.programBranchId, kind: 'ADJUST', source: 'REFUND', points: -points, amount, saleId: returnSaleId, note: `İade #${t.number}/${seq}: kazanım geri alındı`, createdByName: env.ctx.staffName },
   });
-  await tx.loyaltyMember.update({ where: { id: earn.memberId }, data: { balance: { increment: -points }, earnedTotal: { decrement: points }, lastActivityAt: new Date() } });
+  await bump(tx, earn, { balance: -points, earnedTotal: -points, lastActivityAt: new Date() });
 }
 
 /** POS-5 komutunu uygular; olay günlüğü kaydının gövdesini döner. */

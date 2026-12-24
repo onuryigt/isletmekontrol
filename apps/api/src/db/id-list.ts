@@ -12,3 +12,15 @@ import { Prisma } from '@prisma/client';
  * Buradaki işlev 100 satır sayılır; karma birleştirme seçilir, liste bir kez açılır.
  */
 export const idList = (ids: string[]) => Prisma.sql`jsonb_to_recordset(${JSON.stringify([...new Set(ids)].map((id) => ({ id })))}::jsonb) AS w(id uuid)`;
+
+/** Prisma koşuluna (`in`) yazılan en uzun kimlik listesi: PostgreSQL bir sorguda 32.767 değer alır, öteki koşullara da yer kalır. */
+export const ID_FILTER_LIMIT = 10_000;
+/** Bağlı kayıtlarıyla bir seferde açılan satır: bağ (hesap, kayıt) çiftleriyle sorulur, süresi sayının karesiyle uzar. */
+export const ROW_CHUNK = 1001;
+
+/** Listeyi en çok `size` kimliklik parçalarla sorar, dönen satırları parça sırasıyla birleştirir. */
+export async function inChunks<T>(ids: string[], read: (part: string[]) => Promise<T[]>, size = ID_FILTER_LIMIT): Promise<T[]> {
+  const rows: T[] = [];
+  for (let i = 0; i < ids.length; i += size) for (const row of await read(ids.slice(i, i + size))) rows.push(row);
+  return rows;
+}

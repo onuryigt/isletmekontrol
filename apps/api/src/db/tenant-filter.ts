@@ -119,6 +119,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   ProductReportGroup: 'accountId',
   ProductReportGroupItem: 'accountId',
   BreakEntitlementRule: 'accountId',
+  Department: 'accountId',
   Station: 'accountId',
   QuickShift: 'accountId',
   StaffingRule: 'accountId',
@@ -204,6 +205,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // Kardo üstünlük turu: fiyat versiyonları, kendi yapay zekâ anahtarı, vardiya taslağı.
   PosPriceVersion: 'accountId',
   PosPriceVersionItem: 'accountId',
+  PosMenuChange: 'accountId',
+  PosItemProposal: 'accountId',
   AiOwnKey: 'accountId',
   ShiftDraft: 'accountId',
   AccountingPeriod: 'accountId',
@@ -226,6 +229,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockProductRequestLine: 'accountId',
   StockProductRequestShipment: 'accountId',
   StockProductRequestRule: 'accountId',
+  StockTransferPriceRule: 'accountId',
+  StockProductList: 'accountId',
+  StockProductListLine: 'accountId',
   // İkinci tur (stok2)
   StockRecallDocument: 'accountId',
   StockRecallCount: 'accountId',
@@ -263,6 +269,10 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   IncomingEInvoiceLine: 'accountId',
   InvoiceLineMatch: 'accountId',
   LoyaltyProgram: 'accountId',
+  LoyaltyScope: 'accountId',
+  LoyaltyTierSet: 'accountId',
+  LoyaltyBranchProgram: 'accountId',
+  LoyaltyBranchWallet: 'accountId',
   LoyaltyMember: 'accountId',
   LoyaltyTransaction: 'accountId',
   LoyaltyRedeemCode: 'accountId',
@@ -291,6 +301,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-1b: ek barkod, ileri tarihli fiyat (docs/pos-1b.md).
   PosMenuItemBarcode: 'accountId',
   PosItemSuggestion: 'accountId',
+  PosOptionPrice: 'accountId',
   PosMenuPriceSchedule: 'accountId',
   PosPriceBatch: 'accountId',
   PosPaymentMethod: 'accountId',
@@ -373,6 +384,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-7: paket, platform, kurye ve masa istekleri.
   PosDeliverySettings: 'accountId',
   PosChannelPrice: 'accountId',
+  PosChannelCommission: 'accountId',
   PosCustomer: 'accountId',
   PosCustomerType: 'accountId',
   PosAddress: 'accountId',
@@ -475,6 +487,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   TrainingCertificate: 'accountId',
   BonusShare: 'accountId',
   BonusShareLine: 'accountId',
+  BonusShareTipDay: 'accountId',
   // k-merkez: merkez ofis carisi, ekstre onayı, ücret çizelgesi ve dönem faturası.
   FranchiseLedgerEntry: 'accountId',
   FranchiseStatementAck: 'accountId',

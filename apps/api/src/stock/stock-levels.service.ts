@@ -46,7 +46,8 @@ import {
   visibleBranches,
   warehousesOf,
 } from './stock-common';
-import { effectiveCritical, effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
+import { groupScope, loadGroups, rollUp } from './stock-category-tree';
+import { effectiveCritical, effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { ConsumptionPair, loadConsumption, StockOutlook } from './stock-consumption';
 import { seesCost } from './cost-access';
 import { StockLedger } from './stock-ledger';
@@ -124,13 +125,14 @@ export class StockLevelsService {
     const allWarehouses = await warehousesOf(tx, branches);
     const warehouses = q.warehouseId ? allWarehouses.filter((w) => w.id === q.warehouseId) : allWarehouses;
     if (q.warehouseId && !warehouses.length) throw new BadRequestException('Depo bu kapsamda değil ya da arşivlenmiş.');
-    if (!businessId) return { businessId, businesses, branches, warehouses, allWarehouses, units, rows: [], truncated: false };
+    if (!businessId) return { businessId, businesses, branches, warehouses, allWarehouses, units, rows: [], coverage: levelCoverage([]), truncated: false };
     const text = q.q?.trim();
+    const categoryIds = await groupScope(tx, [businessId], q.categoryId);
     const products = await tx.stockProduct.findMany({
       where: {
         businessId,
         ...(q.includeArchived ? {} : { archivedAt: null }),
-        ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+        ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
         ...(text
           ? { OR: [trContains('name', text), trContains('code', text), trContains('brand', text), { barcodes: { some: { barcode: { contains: escapeLike(text) } } } }] }
           : {}),
@@ -169,6 +171,7 @@ export class StockLevelsService {
       const purchase = purchaseUnitOf.get(p.id);
       const purchaseUnit = purchase ? units.get(purchase) : undefined;
       const focus = focusBranchId ? effectiveLevels(p, overrides.get(levelKey(focusBranchId, p.id))) : null;
+      const level = levelState(p, activeBranches.filter((b) => !focusBranchId || b.id === focusBranchId).map((b) => ({ override: overrides.get(levelKey(b.id, p.id)), carried: allWarehouses.some((w) => w.branchId === b.id && per.has(w.id)) })));
       return {
         productId: p.id,
         name: p.name,
@@ -193,11 +196,16 @@ export class StockLevelsService {
         hasLevel: [...per.keys()].some((w) => shown.has(w)),
         criticalBranchIds,
         critical: criticalBranchIds.length > 0,
+        /** Kritik seviyesi izleniyor mu; izlenmiyorsa "yeterli" denemez. */
+        levelTracked: level.tracked,
+        levelMissing: level.missing,
       };
     });
+    // Süzgeçlerden önce: "yalnız kritik" listesi boşken de kaç üründe seviye olmadığı bilinsin.
+    const coverage = levelCoverage(rows.filter((r) => !r.archived).map((r) => ({ tracked: r.levelTracked, missing: r.levelMissing })));
     if (q.critical) rows = rows.filter((r) => r.critical);
     if (q.hideZero) rows = rows.filter((r) => r.quantity !== 0);
-    return { businessId, businesses, branches, warehouses, allWarehouses, units, rows, truncated: products.length > PRODUCT_LIMIT };
+    return { businessId, businesses, branches, warehouses, allWarehouses, units, rows, coverage, truncated: products.length > PRODUCT_LIMIT };
   }
 
   /** Stok durumu: ürün başına depo depo bakiye, kritik işareti, son alış fiyatıyla değer. */
@@ -206,8 +214,9 @@ export class StockLevelsService {
     return this.db.run(access, async (tx) => {
       const s = await this.loadStatus(tx, access, q);
       const categories = s.businessId
-        ? await tx.stockCategory.findMany({ where: { businessId: s.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } })
+        ? await tx.stockCategory.findMany({ where: { businessId: s.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } })
         : [];
+      const groups = s.businessId ? await loadGroups(tx, [s.businessId]) : [];
       const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
       return {
         businessId: s.businessId,
@@ -216,6 +225,13 @@ export class StockLevelsService {
         warehouses: s.allWarehouses.map((w) => ({ id: w.id, name: w.name, branchId: w.branchId, branchName: branchName.get(w.branchId) ?? '', isSales: w.isSales })),
         shownWarehouseIds: s.warehouses.map((w) => w.id),
         categories,
+        /** Gösterilen satırların grup toplamları; üst grup altındakileri kapsar. */
+        categoryTotals: rollUp(groups, s.rows, (r) => r.category.id, () => ({ count: 0, criticalCount: 0, stockValue: 0, unpricedCount: 0 }), (sum, r) => {
+          sum.count += 1;
+          sum.criticalCount += r.critical ? 1 : 0;
+          sum.stockValue += r.stockValue ?? 0;
+          sum.unpricedCount += r.lastCost === null && r.quantity !== 0 ? 1 : 0;
+        }),
         items: s.rows,
         truncated: s.truncated,
         total: {
@@ -225,6 +241,7 @@ export class StockLevelsService {
           negativeCount: s.rows.filter((r) => r.byWarehouse.some((w) => w.quantity < 0)).length,
           stockValue: s.rows.reduce((sum, r) => sum + (r.stockValue ?? 0), 0),
           unpricedCount: s.rows.filter((r) => r.lastCost === null && r.quantity !== 0).length,
+          ...s.coverage,
         },
       };
     });
@@ -244,7 +261,7 @@ export class StockLevelsService {
       ...s.warehouses.map((w, i): CsvColumn<Row> => ({ header: multiBranch ? `${branchName.get(w.branchId)} / ${w.name}` : w.name, value: (r) => r.byWarehouse[i].quantity })),
       { header: t(lang, 'Toplam'), value: (r) => r.quantity },
       { header: t(lang, 'Kritik seviye'), value: (r) => r.criticalLevel ?? '' },
-      { header: t(lang, 'Durum'), value: (r) => (r.critical ? t(lang, 'Kritik') : t(lang, 'Yeterli')) },
+      { header: t(lang, 'Durum'), value: (r) => (r.critical ? t(lang, 'Kritik') : !r.levelTracked ? t(lang, 'Kritik seviye yok') : r.levelMissing ? t(lang, 'Bazı şubelerde kritik seviye yok') : t(lang, 'Yeterli')) },
       { header: t(lang, 'Son alış fiyatı (TL)'), value: (r) => tlCost(r.lastCost) },
       { header: t(lang, 'Stok değeri (TL)'), value: (r) => tl(r.stockValue) },
     ];
@@ -629,8 +646,10 @@ export class StockLevelsService {
       const critical: CriticalRow[] = [];
       const valueByBranch = new Map<string, number>();
       let unpriced = 0;
+      const states: ReturnType<typeof levelState>[] = [];
       for (const p of products) {
         const per = totals.get(p.id) ?? new Map<string, Dec>();
+        states.push(levelState(p, branches.filter((b) => b.businessId === p.businessId).map((b) => ({ override: overrides.get(levelKey(b.id, p.id)), carried: per.has(b.id) }))));
         let stocked = false;
         for (const b of branches) {
           if (b.businessId !== p.businessId) continue;
@@ -656,6 +675,7 @@ export class StockLevelsService {
         stockValue: [...valueByBranch.values()].reduce((a, b) => a + b, 0),
         unpricedCount: unpriced,
         criticalCount: critical.length,
+        ...levelCoverage(states),
         critical: critical.slice(0, 12),
         recentMovements: recent,
         wasteWeek: {

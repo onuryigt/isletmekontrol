@@ -35,7 +35,7 @@ import { SalesReportsService } from '../sales/sales-reports.service';
 import { stockDigest } from '../stock/stock-digest';
 import { businessModelOf } from '../accounts/business-model';
 import { type DepthQueryDto, REPORT_FORMATS, type ReportFormat } from '../sales/dto';
-import { buildNetwork, treatLimits } from '../sales/network-reports';
+import { buildNetwork, EXTRA_PERMISSION, treatLimits } from '../sales/network-reports';
 import { loadThresholds } from '../sales/sales-report-settings';
 import { comparable, type CurrencyInfo, moneyUnit, settingDiffers, storedCurrencies } from '../sales/currency';
 import { SalesBudgetsService } from '../sales/budgets.service';
@@ -43,7 +43,7 @@ import { MONTH_LABELS } from '../sales/budgets';
 import type { WorkingHoursQueryDto } from '../workforce/phase41.dto';
 import { WorkingHoursService } from '../workforce/working-hours.service';
 import { DELIVERY_FILE_TTL_DAYS, DeliveryFilesService, type StoredAttachment } from './delivery-files.service';
-import { type DeliveryNeeds, needsOf, REPORT_PERMISSION } from './delivery-needs';
+import { type DeliveryNeeds, needsOf } from './delivery-needs';
 import { mobileDigest } from './mobile-digest';
 import { reportFilters, reportQuery } from './scheduled-report';
 import { workHoursAlerts, workHoursLimitText } from './work-hours-alert';
@@ -217,7 +217,7 @@ export class ReportSubscriptionsService {
   /** Kişinin aboneliğe ekleyebileceği raporlar. */
   private async reports(access: Access) {
     return (await this.depth.catalog(access)).filter((r) => {
-      const extra = REPORT_PERMISSION[r.slug];
+      const extra = EXTRA_PERMISSION[r.slug];
       return !('hidden' in r && r.hidden) && (!extra || access.has(extra));
     });
   }
@@ -428,7 +428,7 @@ export class ReportSubscriptionsService {
 
   /** Aboneliğin seçtiklerinden en az birini alabilir mi: satış bölümleri ve rapor bütün şubeleri, stok en az bir şubeyi ister. */
   private sees(access: Access, refs: BranchRef[], wants: Wants) {
-    const extra = wants.report && REPORT_PERMISSION[wants.report];
+    const extra = wants.report && EXTRA_PERMISSION[wants.report];
     const report = !!wants.report && (!extra || refs.some((b) => access.coversBranch(extra, b)));
     if ((report || wants.sections.some((k) => !isStock(k))) && this.seesSales(access, refs)) return true;
     return wants.sections.some(isStock) && access.has('STOCK_VIEW') && refs.some((b) => access.coversBranch('STOCK_VIEW', b));
@@ -610,7 +610,7 @@ export class ReportSubscriptionsService {
             for (const r of hours.rows) if (r.alert) rows.push({ kind: 'Personel-saat', day: '', branch: String(r.branch ?? ''), staff: String(r.staff ?? ''), detail: String(r.alert) });
           } catch (e) {
             if (!(e instanceof HttpException)) throw e;
-            skipped.push('Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.');
+            skipped.push(e instanceof ForbiddenException ? 'Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.' : e.message);
           }
         } else skipped.push('Personel-saat alt eşiği tanımlı değil.');
         const t = treatLimits(q, thresholds);

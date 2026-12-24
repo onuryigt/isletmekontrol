@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
@@ -26,11 +27,12 @@ import { RECENT_DAYS, recentIncreases } from './recent-increases';
 import { applyDuePrices } from './price-schedule';
 import { PriceActor, PricedItem, pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
-import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
+import { batchRows, lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
 import { DraftLine, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
-import { applyBranchPrices } from './catalog.service';
+import { applyBranchPrices, effectivePrice } from './catalog.service';
 import { PosEventsService } from './events.service';
 import { ancestors, categoryPath, descendants, flattenTree, PATH_SEPARATOR } from './menu-tree';
+import { codeKey } from './catalog-import.service';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -139,7 +141,7 @@ export class PosCatalogToolsService {
       const row = await tx.posMenuPriceSchedule.create({
         data: { accountId: access.accountId, businessId: item.businessId, itemId, branchId: dto.branchId ?? null, price: dto.price, effectiveFrom: at, reason: dto.reason?.trim() || null, createdById: a.changedById, createdByName: a.changedByName },
       });
-      await audit(tx, access, { action: 'pos.price_scheduled', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, branchId: row.branchId, price: row.price, effectiveFrom: row.effectiveFrom } });
+      await audit(tx, access, { action: 'pos.price_scheduled', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, branchId: row.branchId, price: row.price, current: effectivePrice(item, item.prices.find((p) => p.branchId === row.branchId)).price, effectiveFrom: row.effectiveFrom } });
       return { id: row.id, branchId: row.branchId, price: row.price, effectiveFrom: row.effectiveFrom, reason: row.reason, createdByName: row.createdByName };
     });
   }
@@ -186,7 +188,7 @@ export class PosCatalogToolsService {
       }
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'BULK', reason: dto.priceReason?.trim() || null, effectiveFrom: at, createdByName: a.changedByName, entries });
-      await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId } });
+      await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId, ...changeRows(batchRows(entries)) } });
       const { drafted, ...rest } = r;
       return { ...rest, batchId, ...(draft ? { priceDraft: true, drafted } : {}) };
     }, { timeoutMs: 60_000 });
@@ -355,7 +357,7 @@ export class PosCatalogToolsService {
       const byBarcode = new Map<string, (typeof items)[number]>();
       const byName = new Map<string, (typeof items)[number][]>();
       for (const i of items) {
-        if (i.code) byCode.set(i.code.toLocaleLowerCase('tr'), i);
+        if (i.code) byCode.set(codeKey(i.code), i);
         if (i.barcode) byBarcode.set(i.barcode, i);
         for (const b of i.barcodes) byBarcode.set(b.barcode, i);
         const k = i.name.trim().toLocaleLowerCase('tr');
@@ -370,7 +372,7 @@ export class PosCatalogToolsService {
         const id = r.id?.trim();
         let item: (typeof items)[number] | undefined;
         if (id && UUID_RE.test(id)) item = byId.get(id.toLowerCase());
-        if (!item && r.code?.trim()) item = byCode.get(r.code.trim().toLocaleLowerCase('tr'));
+        if (!item && r.code?.trim()) item = byCode.get(codeKey(r.code.trim()));
         if (!item && r.barcode?.trim()) item = byBarcode.get(r.barcode.trim());
         if (!item && r.name?.trim()) {
           const hits = byName.get(r.name.trim().toLocaleLowerCase('tr')) ?? [];
@@ -480,7 +482,7 @@ export class PosCatalogToolsService {
       const branchApplied = branchChanges.length;
       if (branchApplied) {
         const fresh = await pricedItems(tx, scope, branchChanges.map((c) => c.item.id));
-        await applyBranchPrices(
+        const done = await applyBranchPrices(
           tx,
           access,
           dto.businessId,
@@ -491,11 +493,33 @@ export class PosCatalogToolsService {
           })),
           a.changedByName ?? (await actorName(tx, access)),
         );
+        // Geri alma kaydı: gerçekten yazılan alanlar (taslağa giden fiyat yazılmamıştır).
+        const entryOf = new Map(entries.map((e) => [e.itemId, e]));
+        const oldOf = new Map<string, { price: number | null; available: boolean }>([...fresh.values()].flatMap((i) => i.prices.map((p) => [`${i.id}:${p.branchId}`, { price: p.price, available: p.available }] as const)));
+        branchChanges.forEach(({ item, branchId }, i) => {
+          const key = `${item.id}:${branchId}`;
+          const old = oldOf.get(key) ?? { price: null, available: true };
+          const { price, available } = done[i];
+          if (price === old.price && available === old.available) return;
+          oldOf.set(key, { price, available });
+          let entry = entryOf.get(item.id);
+          if (!entry) {
+            const now = current(fresh, item.id);
+            entry = { itemId: item.id, name: now.name, price: now.price, taxRateBp: now.taxRateBp };
+            entryOf.set(item.id, entry);
+            entries.push(entry);
+          }
+          (entry.branches ??= []).push({
+            branchId,
+            ...(price !== old.price ? { price: { from: old.price, to: price } } : {}),
+            ...(available !== old.available ? { available: { from: old.available, to: available } } : {}),
+          });
+        });
         this.events?.publish([...new Set(branchChanges.map((c) => c.branchId))], { type: 'menu' });
       }
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'IMPORT', reason, effectiveFrom: at, createdByName: a.changedByName, entries });
-      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId, ...(branchApplied ? { branchApplied } : {}) } });
+      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId, ...(branchApplied ? { branchApplied } : {}), ...changeRows(batchRows(entries)) } });
       return { summary, rows: results, applied: r.updated + r.scheduled + r.drafted + branchApplied, branchApplied, batchId, ...(draft ? { priceDraft: true, drafted: r.drafted } : {}) };
     }, { timeoutMs: 60_000 });
   }

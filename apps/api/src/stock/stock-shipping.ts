@@ -9,10 +9,10 @@
  * Oranlar stok birimine ve hedef kartın birimine aynı katsayıyla taşınır.
  */
 import { BadRequestException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type StockTransfer } from '@prisma/client';
 
 import { Dec, dec, ZERO } from './stock';
-import type { DifferenceReason, ReceiveTransferDto } from './stock-shipping.dto';
+import type { DifferenceReason, ReceiveTransferDto, ShortageAction } from './stock-shipping.dto';
 import { tmsg } from '../i18n/msg';
 
 export const REASON_LABEL: Record<DifferenceReason, string> = {
@@ -24,6 +24,22 @@ export const REASON_LABEL: Record<DifferenceReason, string> = {
 };
 
 export const SHORTAGE_LABEL = { RETURN_TO_SOURCE: 'Kaynağa geri alındı', WRITE_OFF: 'Yolda kayıp' } as const;
+/** Teslim alanın önerisi. */
+export const PROPOSAL_LABEL: Record<ShortageAction, string> = { ...SHORTAGE_LABEL, NEXT_SHIPMENT: 'Sonraki sevkiyata bırakıldı' };
+
+type ShipmentState = Pick<StockTransfer, 'status' | 'plannedAt' | 'receivedAt'>;
+
+/** Planlanan zamanı geçmiş, hâlâ teslim alınmamış sevkiyat. */
+export const isLate = (t: ShipmentState, now = new Date()): boolean => !!t.plannedAt && t.plannedAt < now && (t.status === 'PREPARING' || t.status === 'IN_TRANSIT');
+
+/** Teslim farkının kararı: gönderenin kararına bırakılmayan farkta boş. */
+export function decisionOf(t: Pick<StockTransfer, 'status' | 'hasDifference' | 'sourceDecides' | 'differenceDecidedAt'>): 'PENDING' | 'DECIDED' | null {
+  if (t.status !== 'RECEIVED' || !t.hasDifference || !t.sourceDecides) return null;
+  return t.differenceDecidedAt ? 'DECIDED' : 'PENDING';
+}
+
+/** Gönderenin kararını bekleyen transferler. */
+export const PENDING_DECISION = { status: 'RECEIVED', hasDifference: true, sourceDecides: true, differenceDecidedAt: null } as const;
 
 interface SentLine {
   id: string;
@@ -52,7 +68,7 @@ export interface CountedLine {
 
 const q4 = (d: Dec) => d.toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
 
-export function countReceipt(lines: readonly SentLine[], dto: ReceiveTransferDto): CountedLine[] {
+export function countReceipt(lines: readonly SentLine[], dto: Pick<ReceiveTransferDto, 'lines'>): CountedLine[] {
   const given = new Map<string, NonNullable<ReceiveTransferDto['lines']>[number]>();
   for (const g of dto.lines ?? []) {
     if (!lines.some((l) => l.id === g.lineId)) throw new BadRequestException('Teslim satırı bu transfere ait değil.');

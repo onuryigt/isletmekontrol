@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
-import { audit } from '../audit/audit';
+import { audit, auditMany } from '../audit/audit';
+import { BARCODE_ORDER, barcodeRows } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -12,8 +13,10 @@ import {
   dec,
   ImportCell,
   convertQuantity,
+  convertUnitPrice,
   isCritical,
   MAX_BARCODES,
+  MAX_PRICE,
   nameKey,
   nextProductCode,
   normalizeBarcode,
@@ -32,9 +35,11 @@ import {
 } from './stock';
 import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
-import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
-import { lockForUnitChange, openWorkOrder, openWorkOrderText, rebaseRecipes, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
-import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
+import { effectiveCritical, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
+import { lockForUnitChange, rebaseBranchLevels, rebasedLevel, rebasedListPrice, rebaseRecipes, unitChangeBlocker, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
+import { groupScope } from './stock-category-tree';
+import { lockProducts } from './stock-locks';
+import { BulkRequestableDto, CreateProductDto, ImportProductsDto, PRODUCT_BULK_MAX, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 import { escapeLike, trContains } from '../db/tr-search';
@@ -63,7 +68,7 @@ export function exportFile<T>(base: string, sheet: string, format: 'csv' | 'xlsx
 
 const PRODUCT_INCLUDE = {
   category: { select: { id: true, name: true, sortOrder: true } },
-  barcodes: { select: { barcode: true }, orderBy: { createdAt: 'asc' } },
+  barcodes: { select: { barcode: true }, orderBy: BARCODE_ORDER },
 } satisfies Prisma.StockProductInclude;
 
 export type ProductRow = Prisma.StockProductGetPayload<{ include: typeof PRODUCT_INCLUDE }>;
@@ -93,6 +98,9 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     priceDeviationPct: p.priceDeviationPct,
     requestable: p.requestable,
     requestPackQuantity: num(p.requestPackQuantity),
+    /** Başka şubeye transferde önerilen fiyat (stok birimi başına kuruş) ve indirimi (on binde). */
+    branchPrice: num(p.branchPrice),
+    branchDiscountBp: p.branchDiscountBp,
     listPrice: p.listPrice,
     /** Son alış fiyatı: stok birimi başına kuruş (ondalıklı olabilir). */
     lastCost: num(p.lastCost),
@@ -126,6 +134,13 @@ function rebasedPack(pack: Dec | null, from: UnitRow, to: UnitRow): number | nul
   return convertQuantity(next, to, from).eq(pack) ? Number(next) : null;
 }
 
+/** Şube fiyatının yeni stok birimindeki değeri (0,5 kuruş/g → 500 kuruş/kg); birim ailesi başkaysa ya da fiyat sınırı aşılıyorsa boş. */
+function rebasedPrice(price: Dec | null, from: UnitRow, to: UnitRow): number | null {
+  if (!price || from.family !== to.family) return null;
+  const next = convertUnitPrice(price, from, to);
+  return next.lte(MAX_PRICE) ? Number(next) : null;
+}
+
 interface PlanRow {
   row: number;
   action: 'CREATE' | 'UPDATE' | 'ERROR';
@@ -154,12 +169,12 @@ interface PlanRow {
 export class StockProductsService {
   constructor(private readonly db: PrismaService) {}
 
-  private where(q: ProductListQueryDto): Prisma.StockProductWhereInput {
+  private where(q: ProductListQueryDto, categoryIds?: string[]): Prisma.StockProductWhereInput {
     const text = q.q?.trim();
     return {
       businessId: q.businessId,
       archivedAt: q.archived ? { not: null } : null,
-      ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+      ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
       ...(q.type ? { type: q.type } : {}),
       ...(text
         ? {
@@ -179,7 +194,7 @@ export class StockProductsService {
     if (q.branchId && !branches.length) throw new BadRequestException('Şube bu işletmeye ait değil ya da yetki alanınızda değil.');
     await ensureUnits(tx, access.accountId);
     const units = await unitMap(tx);
-    const rows = await tx.stockProduct.findMany({ where: this.where(q), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
+    const rows = await tx.stockProduct.findMany({ where: this.where(q, await groupScope(tx, [q.businessId], q.categoryId)), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
     const totals = await branchTotals(tx, { product: { businessId: q.businessId }, warehouse: { branchId: { in: branches.map((b) => b.id) } } });
     const overrides = await loadBranchLevels(tx, { businessIds: [q.businessId], branchIds: branches.map((b) => b.id) });
     const items = rows.slice(0, LIST_LIMIT).map((p) => {
@@ -189,15 +204,18 @@ export class StockProductsService {
       const criticalBranches = branches.filter((b) => perBranch.has(b.id) && isCritical(perBranch.get(b.id)!, effectiveCritical(overrides, b.id, p.id, p))).map((b) => b.id);
       return { ...productView(p, units), quantity: Number(total), stockValue: valueOf(total, p.lastCost), criticalBranchIds: criticalBranches, critical: criticalBranches.length > 0 };
     });
-    return { branches, items: q.critical ? items.filter((i) => i.critical) : items, truncated: rows.length > LIST_LIMIT };
+    const coverage = levelCoverage(
+      rows.slice(0, LIST_LIMIT).filter((p) => !p.archivedAt).map((p) => levelState(p, branches.map((b) => ({ override: overrides.get(levelKey(b.id, p.id)), carried: !!totals.get(p.id)?.has(b.id) })))),
+    );
+    return { branches, coverage, items: q.critical ? items.filter((i) => i.critical) : items, truncated: rows.length > LIST_LIMIT };
   }
 
   list(access: Access, q: ProductListQueryDto) {
     requireAny(access, ['STOCK_VIEW']);
     return this.db.run(access, async (tx) => {
-      const { branches, items, truncated } = await this.load(tx, access, q);
+      const { branches, items, coverage, truncated } = await this.load(tx, access, q);
       const [categories, archivedCount] = await Promise.all([
-        tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }),
+        tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } }),
         tx.stockProduct.count({ where: { businessId: q.businessId, archivedAt: { not: null } } }),
       ]);
       return {
@@ -211,8 +229,11 @@ export class StockProductsService {
           stockValue: items.reduce((s, i) => s + (i.stockValue ?? 0), 0),
           unpricedCount: items.filter((i) => i.lastCost === null).length,
           archivedCount,
+          ...coverage,
         },
         canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
+        /** Toplu işlemde bir istekteki en çok kart. */
+        bulkMax: PRODUCT_BULK_MAX,
       };
     });
   }
@@ -416,6 +437,8 @@ export class StockProductsService {
           priceDeviationPct: dto.priceDeviationPct ?? null,
           requestable: dto.requestable ?? false,
           requestPackQuantity: dto.requestPackQuantity ?? null,
+          branchPrice: dto.branchPrice ?? null,
+          branchDiscountBp: dto.branchDiscountBp ?? null,
           listPrice: dto.listPrice ?? null,
           brand: dto.brand?.trim() || null,
           notes: dto.notes?.trim() || null,
@@ -424,7 +447,7 @@ export class StockProductsService {
         },
         select: { id: true, type: true },
       });
-      if (barcodes.length) await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId: dto.businessId, productId: row.id, barcode })) });
+      if (barcodes.length) await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId: dto.businessId, productId: row.id }, barcodes) });
       await audit(tx, access, { action: 'stock.product_created', entityType: 'STOCK_PRODUCT', entityId: row.id, meta: { name, code, type: row.type } });
       return productView(await tx.stockProduct.findUniqueOrThrow({ where: { id: row.id }, include: PRODUCT_INCLUDE }), units);
     });
@@ -464,15 +487,17 @@ export class StockProductsService {
       if (dto.unitId !== undefined && dto.unitId !== row.unitId) {
         // Miktarlar stok birimiyle saklanır: hareket varken birim değişirse geçmiş bozulur.
         await lockForUnitChange(tx, [id]);
-        const current = await tx.stockProduct.findUniqueOrThrow({ where: { id }, select: { unitId: true, lastCost: true } });
+        const current = await tx.stockProduct.findUniqueOrThrow({ where: { id }, select: { unitId: true, lastCost: true, criticalLevel: true, maxLevel: true, listPrice: true, requestPackQuantity: true, branchPrice: true } });
         if (current.unitId !== row.unitId) throw new ConflictException('Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.');
+        // Çevrilecek değerler kilit beklenirken değişmiş olabilir.
+        Object.assign(row, current);
         const moved = await tx.stockMovement.count({ where: { productId: id } });
         if (moved) throw new ConflictException('Bu ürünün hareketi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilirsiniz.');
         // Fiyat geçmişi de stok birimi başınadır: birim değişirse eski fiyatlar yeni birimin fiyatı sanılır.
         const priced = await tx.stockCostRecord.count({ where: { productId: id, status: 'ACTIVE' } });
         if (priced || current.lastCost !== null) throw new ConflictException('Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.');
-        const order = await openWorkOrder(tx, id);
-        if (order !== null) throw new ConflictException(openWorkOrderText(row.name, order));
+        const blocker = await unitChangeBlocker(tx, row);
+        if (blocker !== null) throw new ConflictException(blocker);
         data.unitId = dto.unitId;
         changed.unitId = [row.unitId, dto.unitId];
       }
@@ -480,6 +505,16 @@ export class StockProductsService {
       if (data.unitId) {
         const lines = await rebaseRecipes(tx, row, unitId, units);
         if (lines) changed.recipeLines = lines;
+        // İstekte gelmeyen seviye ve fiyat da yeni birime çevrilir; gelen değer yeni birimle yazılmış sayılır.
+        const [from, to] = [units.get(row.unitId)!, units.get(unitId)!];
+        dto = {
+          ...dto,
+          criticalLevel: dto.criticalLevel === undefined ? num(rebasedLevel(row.criticalLevel, from, to)) : dto.criticalLevel,
+          maxLevel: dto.maxLevel === undefined ? num(rebasedLevel(row.maxLevel, from, to)) : dto.maxLevel,
+          listPrice: dto.listPrice === undefined ? rebasedListPrice(row.listPrice, from, to) : dto.listPrice,
+        };
+        const branches = await rebaseBranchLevels(tx, id, from, to);
+        if (branches) changed.branchLevels = branches;
       }
       if (dto.displayUnitId !== undefined && dto.displayUnitId !== row.displayUnitId) {
         data.displayUnitId = dto.displayUnitId;
@@ -512,6 +547,15 @@ export class StockProductsService {
         data.requestPackQuantity = pack;
         changed.requestPackQuantity = [num(row.requestPackQuantity), pack];
       }
+      const branchPrice = dto.branchPrice !== undefined ? dto.branchPrice : data.unitId ? rebasedPrice(row.branchPrice, units.get(row.unitId)!, units.get(unitId)!) : num(row.branchPrice);
+      if (branchPrice !== num(row.branchPrice)) {
+        data.branchPrice = branchPrice;
+        changed.branchPrice = [num(row.branchPrice), branchPrice];
+      }
+      if (dto.branchDiscountBp !== undefined && dto.branchDiscountBp !== row.branchDiscountBp) {
+        data.branchDiscountBp = dto.branchDiscountBp;
+        changed.branchDiscountBp = [row.branchDiscountBp, dto.branchDiscountBp];
+      }
       if (dto.maxLevel !== undefined && max !== num(row.maxLevel)) {
         data.maxLevel = dto.maxLevel;
         changed.maxLevel = [num(row.maxLevel), dto.maxLevel];
@@ -530,18 +574,38 @@ export class StockProductsService {
       }
       if (dto.barcodes !== undefined) {
         const barcodes = this.cleanBarcodes(dto.barcodes);
-        const current = row.barcodes.map((b) => b.barcode);
+        // Liste baştan yazılır: aynı anda iki kayıt sıraya girer, ikincisi birincinin yazdığını görür.
+        await lockProducts(tx, [id]);
+        const current = (await tx.stockProductBarcode.findMany({ where: { productId: id }, orderBy: BARCODE_ORDER, select: { barcode: true } })).map((b) => b.barcode);
         if (barcodes.join('|') !== current.join('|')) {
           await this.assertBarcodesFree(tx, row.businessId, barcodes, id);
-          await tx.stockProductBarcode.deleteMany({ where: { productId: id, barcode: { notIn: barcodes } } });
-          const add = barcodes.filter((b) => !current.includes(b));
-          if (add.length) await tx.stockProductBarcode.createMany({ data: add.map((barcode) => ({ accountId: access.accountId, businessId: row.businessId, productId: id, barcode })) });
+          // Hepsi yeniden yazılır: sırası değişen ya da araya giren barkod yazıldığı yerde kalsın.
+          await tx.stockProductBarcode.deleteMany({ where: { productId: id } });
+          if (barcodes.length) await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId: row.businessId, productId: id }, barcodes) });
           changed.barcodes = [current, barcodes];
         }
       }
       const updated = await tx.stockProduct.update({ where: { id }, data, include: PRODUCT_INCLUDE });
       if (Object.keys(changed).length) await audit(tx, access, { action: 'stock.product_updated', entityType: 'STOCK_PRODUCT', entityId: id, meta: { name: updated.name, changed } });
       return productView(updated, units);
+    });
+  }
+
+  /** Seçili kartları talebe açar ya da kapatır. Seçimde bulunmayan, arşivli ya da yetki dışı tek kart varsa hiçbiri değişmez. */
+  bulkRequestable(access: Access, dto: BulkRequestableDto) {
+    requireAny(access, ['STOCK_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const ids = [...new Set(dto.ids.map((id) => id.toLowerCase()))];
+      await lockProducts(tx, ids);
+      const rows = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, requestable: true, archivedAt: true } });
+      if (rows.length !== ids.length) throw new NotFoundException('Seçilen ürünlerden biri bulunamadı. Listeyi yenileyip yeniden seçin.');
+      for (const businessId of new Set(rows.map((r) => r.businessId))) await coveredBusiness(tx, access, businessId, 'STOCK_MANAGE');
+      const archived = rows.find((r) => r.archivedAt);
+      if (archived) throw new ConflictException(tmsg('{ad} arşivde. Seçimden çıkarın ya da önce arşivden geri alın.', { ad: archived.name }));
+      const changed = rows.filter((r) => r.requestable !== dto.requestable);
+      if (changed.length) await tx.stockProduct.updateMany({ where: { id: { in: changed.map((r) => r.id) } }, data: { requestable: dto.requestable } });
+      await auditMany(tx, access, changed.map((r) => ({ action: 'stock.product_updated' as const, entityType: 'STOCK_PRODUCT', entityId: r.id, meta: { name: r.name, bulk: true, changed: { requestable: [r.requestable, dto.requestable] } } })));
+      return { requestable: dto.requestable, selected: rows.length, changed: changed.length };
     });
   }
 
@@ -725,8 +789,10 @@ export class StockProductsService {
       const max = parseQuantityCell(cells.maxLevel);
       if (max === 'invalid') messages.push('Azami seviye sayı olmalı.');
       else if (max) data.maxLevel = max;
-      const effCritical = data.criticalLevel ?? existing?.criticalLevel ?? null;
-      const effMax = data.maxLevel ?? existing?.maxLevel ?? null;
+      // Birimi değişen kartın dosyada yazmayan seviyeleri yeni birime çevrilir.
+      const kept = (level: Dec | null | undefined) => (existing && data.unitId ? rebasedLevel(level ?? null, units.get(existing.unitId)!, units.get(data.unitId)!) : (level ?? null));
+      const effCritical = data.criticalLevel ?? kept(existing?.criticalLevel);
+      const effMax = data.maxLevel ?? kept(existing?.maxLevel);
       if (effCritical && effMax && effMax.gt(0) && effCritical.gt(effMax)) messages.push('Kritik seviye azami seviyeden büyük olamaz.');
 
       const price = parsePriceCell(cells.listPrice);
@@ -769,12 +835,12 @@ export class StockProductsService {
     const byId = new Map(products.map((p) => [p.id, p]));
     for (const r of rows) {
       if (!r.data?.productId || !r.data.unitId) continue;
-      const order = await openWorkOrder(tx, r.data.productId);
-      const coarse = order === null ? await unitTooCoarse(tx, r.data.productId, units.get(r.data.unitId)!, units) : null;
-      if (order === null && coarse === null) continue;
       const cardName = byId.get(r.data.productId)!.name;
+      const blocker = await unitChangeBlocker(tx, { id: r.data.productId, name: cardName });
+      const coarse = blocker === null ? await unitTooCoarse(tx, r.data.productId, units.get(r.data.unitId)!, units) : null;
+      if (blocker === null && coarse === null) continue;
       Object.assign(r, { action: 'ERROR', data: undefined });
-      r.messages.push(order !== null ? openWorkOrderText(cardName, order) : unitTooCoarseText(cardName, coarse!));
+      r.messages.push(blocker ?? unitTooCoarseText(cardName, coarse!));
     }
     // Yalnızca geçerli satırların istediği yeni kategoriler sayılır.
     const wanted = new Set(rows.filter((r) => r.data?.categoryName).map((r) => nameKey(r.data!.categoryName!)));
@@ -802,15 +868,28 @@ export class StockProductsService {
       const d = r.data!;
       const barcodes = d.barcodes;
       if (d.productId) {
-        const card = d.unitId ? await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true, requestPackQuantity: true } }) : null;
-        if (card) await rebaseRecipes(tx, card, d.unitId!, units);
+        const card = d.unitId ? await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true, requestPackQuantity: true, branchPrice: true, criticalLevel: true, maxLevel: true, listPrice: true } }) : null;
+        const [from, to] = card ? [units.get(card.unitId)!, units.get(d.unitId!)!] : [];
+        if (card) {
+          await rebaseRecipes(tx, card, d.unitId!, units);
+          await rebaseBranchLevels(tx, card.id, from!, to!);
+        }
         await tx.stockProduct.update({
           where: { id: d.productId },
           data: {
             ...(d.name ? { name: d.name } : {}),
             ...(d.categoryName ? { categoryId: categoryId.get(nameKey(d.categoryName))! } : {}),
             ...(d.type ? { type: d.type } : {}),
-            ...(card ? { unitId: d.unitId, requestPackQuantity: rebasedPack(card.requestPackQuantity, units.get(card.unitId)!, units.get(d.unitId!)!) } : {}),
+            ...(card && from && to
+              ? {
+                  unitId: d.unitId,
+                  requestPackQuantity: rebasedPack(card.requestPackQuantity, from, to),
+                  branchPrice: rebasedPrice(card.branchPrice, from, to),
+                  criticalLevel: rebasedLevel(card.criticalLevel, from, to),
+                  maxLevel: rebasedLevel(card.maxLevel, from, to),
+                  listPrice: rebasedListPrice(card.listPrice, from, to),
+                }
+              : {}),
             ...(d.displayUnitId !== undefined ? { displayUnitId: d.displayUnitId } : {}),
             ...(d.criticalLevel ? { criticalLevel: d.criticalLevel } : {}),
             ...(d.maxLevel ? { maxLevel: d.maxLevel } : {}),
@@ -820,8 +899,8 @@ export class StockProductsService {
           },
         });
         if (barcodes) {
-          await tx.stockProductBarcode.deleteMany({ where: { productId: d.productId, barcode: { notIn: barcodes } } });
-          await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId, productId: d.productId!, barcode })), skipDuplicates: true });
+          await tx.stockProductBarcode.deleteMany({ where: { productId: d.productId } });
+          await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId, productId: d.productId! }, barcodes), skipDuplicates: true });
         }
       } else {
         const code = d.code ?? nextProductCode(codes);
@@ -846,7 +925,7 @@ export class StockProductsService {
           },
           select: { id: true, code: true },
         });
-        if (barcodes?.length) await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId, productId: created.id, barcode })) });
+        if (barcodes?.length) await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId, productId: created.id }, barcodes) });
         r.code = created.code;
       }
     }

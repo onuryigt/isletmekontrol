@@ -29,7 +29,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import type { XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
-import { deliveryPlatform, discountKey, isPackage, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
+import { deliveryPlatform, discountKey, isPackage, kitchenLabel, platformIs, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
 import { campaignRows, MAX_CAMPAIGNS } from './campaign-report';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport, REPORT_FORMATS, type ReportFormat } from './dto';
@@ -38,11 +38,12 @@ import { renderReport } from './report-export';
 import { type AppliedUnits, narrowScope, NO_UNITS, unitNotes, unitOptions } from './report-units';
 import { reportPeriod } from '../reports/period';
 import { businessModelOf } from '../accounts/business-model';
-import { BRANCH_ONLY, buildNetwork, NETWORK_CATALOG } from './network-reports';
+import { BRANCH_ONLY, buildNetwork, EXTRA_PERMISSION, extraPermissionError, NETWORK_CATALOG, reportBranches, requireBranchModel } from './network-reports';
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
 import { CostInfo, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
 import { loadCostParts } from './product-cost-data';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
+import { COMMISSION_PLATFORMS, ORDER_RATE } from '../pos/delivery/commission';
 import { readLayer } from '../pos/settings';
 import { DELIVERY_CHANNEL_LABEL } from '../finance/closings.service';
 import { FEE_KEY } from '../pos/delivery-fee';
@@ -154,7 +155,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
 
 const DAY_MS = 86_400_000;
 const MAX_ROWS = 2000;
-const EXPORT_ROWS = 50_000;
+export const EXPORT_ROWS = 50_000;
 const PLATFORM_COLUMNS = 20;
 const REASON_ROWS = 200;
 const LEDGER_TAX_NOTE = 'Fişte KDV varsa kayıtlı tutar kullanılır. Yoksa aynı gün ve orandaki kalemler toplanıp KDV bir kez yuvarlanır. Satış sayıları raporunda ise her kalem ayrı yuvarlandığı için kuruş farkı oluşabilir.';
@@ -202,7 +203,7 @@ function findFilters(q: DepthQueryDto): Sql[] {
 }
 /** Satış ekranından gelen paket siparişin platformu, kanalı ve komisyon oranı (varsa). */
 const DELIVERY = sql`LEFT JOIN LATERAL (
-  SELECT o.platform, d.channel AS dchannel, d.commission_bp
+  SELECT o.platform, d.channel AS dchannel, ${ORDER_RATE} AS commission_bp
   FROM pos_tickets t JOIN pos_deliveries d ON d.account_id=t.account_id AND d.ticket_id=t.id AND d.branch_id=t.branch_id
   LEFT JOIN pos_external_orders o ON o.account_id=d.account_id AND o.delivery_id=d.id AND o.branch_id=d.branch_id
   WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id ORDER BY o.created_at LIMIT 1) dv ON true`;
@@ -215,7 +216,7 @@ const deliveries = (scope: SalesScope, range: DayRange) => {
   if ((Date.parse(range.toDay) - Date.parse(range.fromDay)) / 86_400_000 < 31) return DELIVERY;
   const ids = sql`ANY(${scope.branchIds}::uuid[])`;
   return sql`LEFT JOIN (
-    WITH pd AS MATERIALIZED (SELECT id, ticket_id, branch_id, channel, commission_bp FROM pos_deliveries WHERE branch_id = ${ids}),
+    WITH pd AS MATERIALIZED (SELECT d.id, d.ticket_id, d.branch_id, d.channel, ${ORDER_RATE} AS commission_bp FROM pos_deliveries d WHERE d.branch_id = ${ids}),
       pt AS MATERIALIZED (SELECT id, sale_id, branch_id FROM pos_tickets WHERE id = ANY(ARRAY(SELECT ticket_id FROM pd)) AND sale_id IS NOT NULL)
     SELECT DISTINCT ON (pt.sale_id) pt.sale_id, o.platform, pd.channel AS dchannel, pd.commission_bp
     FROM pt JOIN pd ON pd.ticket_id = pt.id AND pd.branch_id = pt.branch_id
@@ -258,6 +259,12 @@ function withFees<T extends { amount: number }>(rows: (T & { _raw: string })[], 
 const costTotals = (r: CostTotals) => ({ unitCost: null, cost: r.cost, treatCost: r.treatCost, costBase: r.costBase, grossProfit: r.grossProfit, margin: r.margin, coverage: `${r.covered}/${r.lines}`, costStatus: null });
 const FEE_NOTE = 'Net tahsilat = tutar − POS sağlayıcısı kesintisi (Satış raporu eşikleri › Ödeme kesinti oranları). Oranı girilmeyen yöntemin kesintisi boş, net tahsilatı brüt tutardır. Kesinti bugünkü oranla tahmin edilir; bankanın gerçek kesintisi farklı olabilir.';
 
+/** Komisyon ve sonrası; oranı girilmemiş fiş varsa ikisi de bilinmez (null). */
+const afterCommission = (r: Row) => {
+  const missing = num(r.missing);
+  const commission = missing ? null : num(r.commission);
+  return { commission, after: commission === null ? null : num(r.net) - commission, ...(missing ? { commissionMissing: missing } : {}) };
+};
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
 
 /** d1c: seçim grubu çoklu süzgeci (virgülle ayrılmış kimlikler). */
@@ -286,6 +293,17 @@ export function productKeys(raw: string | undefined): string[] {
 }
 const and = (parts: Sql[]) => (parts.length ? Prisma.join(parts, ' AND ') : sql`TRUE`);
 
+/** Dışa aktarılan dosyanın kapsadığı bilgi. */
+export interface ExportScope {
+  branchIds: string[];
+  permission: string | null;
+  /** Dosyada reçete maliyeti var mı: indirirken maliyeti görme yetkisi de yeniden aranır. */
+  cost: boolean;
+}
+
+/** Bu süzgeçle hazırlanan rapor reçete maliyeti gösterebilir mi. */
+export const costReport = (slug: string, cost: unknown): boolean => slug === 'treats' || (slug === 'sell-counts' && cost === 'yes');
+
 interface Ctx {
   slug?: DepthReport;
   accountId: string;
@@ -300,6 +318,8 @@ interface Ctx {
   units: AppliedUnits;
   /** Raporun para birimi; denetim (`check`) yapılana kadar ve para toplamayan raporda boş. */
   money: CurrencyInfo;
+  /** Rapora reçete maliyeti yazıldı (bkz. `costState`). */
+  costShown?: boolean;
 }
 
 // Kendi para birimini saklamayan tutarlar, işletme ayarı satışların biriminden farklıysa boş bırakılır.
@@ -334,6 +354,19 @@ export class SalesDepthService {
       const single = (await businessModelOf(tx, access.accountId)) === 'SINGLE';
       return [...DEPTH_CATALOG, ...NETWORK_CATALOG.filter((e) => !(single && BRANCH_ONLY.has(e.slug)))].map((e) => ({ ...e, exportFormats: REPORT_FORMATS }));
     });
+  }
+
+  /**
+   * Kişi bu raporu açabilir mi? Bilinmeyen rapor 404; tek işletmeli hesapta şube
+   * ağı raporu ve ek izni olmayan kişiye personel raporu 403 verir. Şube ve
+   * tarih sınırları burada değil, rapor hesaplanırken denetlenir.
+   */
+  async available(access: Access, slug: string): Promise<CatalogEntry> {
+    const entry = this.entry(slug);
+    if (BRANCH_ONLY.has(entry.slug)) requireBranchModel(await this.db.run(access, (tx) => businessModelOf(tx, access.accountId)));
+    const extra = EXTRA_PERMISSION[entry.slug];
+    if (extra && !access.has(extra)) throw extraPermissionError(entry.slug);
+    return entry;
   }
 
   // ---- ortak parçalar ----
@@ -408,7 +441,7 @@ export class SalesDepthService {
     const p: Sql[] = [];
     if (q.segment === 'pos') p.push(sql`s.order_type IS DISTINCT FROM 'DELIVERY' AND NOT ${isPackage}`);
     if (q.segment === 'delivery') p.push(sql`(s.order_type='DELIVERY' OR ${isPackage})`);
-    if (q.platform) p.push(sql`(CASE WHEN ${isPackage} THEN ${deliveryPlatform} ELSE s.channel END) = ${q.platform}`);
+    if (q.platform) p.push(platformIs(q.platform));
     if (q.excludeStaff === 'yes') p.push(sql`NOT EXISTS (SELECT 1 FROM pos_tickets t
       JOIN pos_ticket_payments p ON p.account_id=t.account_id AND p.ticket_id=t.id
       WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id AND p.kind='STAFF_POINTS' AND p.status='SUCCESS')`);
@@ -480,6 +513,8 @@ export class SalesDepthService {
 
   private async build(slug: DepthReport, ctx: Ctx): Promise<ReportResult> {
     ctx.slug = slug;
+    // Uzun raporun her sorgusunda bir saniyeye varan derleme, bir yıllık okumada bile geri kazanılmıyor.
+    if (LONG_REPORTS.has(slug)) await ctx.tx.$executeRaw`SET LOCAL jit = off`;
     switch (slug) {
       case 'items':
         return this.items(ctx);
@@ -614,18 +649,23 @@ export class SalesDepthService {
   /**
    * CSV, Excel ya da PDF: ekrandaki (ya da `columns` ile seçilen) sütunlar, süzgece uyan
    * bütün satırlar (en fazla 50.000) ve toplam satırı.
+   * `scope`: dosyanın kapsadığı şubeler ve raporun istediği ek izin (saklanan dosyada erişim buna göre denetlenir).
+   * `timeoutMs`: arka planda hazırlanan dosyanın süre sınırı; verilmezse isteğin olağan sınırı.
    */
-  async export(access: Access, slug: string, q: DepthQueryDto, format: ReportFormat = 'csv', lang: Lang = 'tr') {
+  async export(access: Access, slug: string, q: DepthQueryDto, format: ReportFormat = 'csv', lang: Lang = 'tr', opts: { timeoutMs?: number } = {}) {
     const entry = this.entry(slug);
     const keys = columnKeys(q.columns);
     const { ctx, res, daily } = await this.db.run(access, async (tx) => {
+      // İşlem süresi dolsa da çalışan sorgu kendiliğinden kesilmez; sınırı veritabanı da uygulasın.
+      if (opts.timeoutMs) await tx.$executeRaw`SELECT set_config('statement_timeout', ${String(opts.timeoutMs)}, true)`;
       const ctx = await this.ctx(tx, access, q, true);
       const res = await this.build(entry.slug, ctx);
       const daily = format === 'xlsx' && q.sheets === 'branch' && entry.slug === 'branches' ? await this.branchDays(ctx, res) : [];
       return { ctx, res, daily };
-    }, this.txOptions(entry.slug));
+    }, { ...this.txOptions(entry.slug), ...opts });
     const { columns, absent } = pickColumns(entry.slug, res.columns, keys);
     const byDay = q.sheets === 'day' && entry.slug === 'matrix';
+    const scope: ExportScope = { branchIds: reportBranches(entry.slug, access, ctx.scope).map((b) => b.id), permission: EXTRA_PERMISSION[entry.slug] ?? null, cost: !!ctx.costShown };
     // Dosya, veritabanı işlemi kapandıktan sonra yazılır; PDF çizimi bağlantı tutmaz.
     const file = await renderReport({
       title: entry.title, res: { ...res, columns }, labelKey: res.columns[0].key, absent, units: ctx.units, currency: ctx.money.currency, lang,
@@ -636,7 +676,7 @@ export class SalesDepthService {
     const base = `satis-${entry.slug}-${res.range ? `${res.range.fromDay}_${res.range.toDay}` : this.now().toISOString().slice(0, 10)}`;
     const suffix = format !== 'xlsx' ? '' : q.sheets === 'day' ? '-gunluk' : daily.length ? '-subeler' : '';
     const meta = { slug: entry.slug, rows: res.rows.length, from: res.range?.fromDay ?? null, to: res.range?.toDay ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null, ...(file.sheets ? { sheets: file.sheets } : {}) };
-    return { filename: `${base}${suffix}.${file.ext}`, mime: file.mime, body: file.body, meta };
+    return { filename: `${base}${suffix}.${file.ext}`, mime: file.mime, body: file.body, meta, scope };
   }
 
   /**
@@ -2529,7 +2569,9 @@ export class SalesDepthService {
     if (!(await isModuleEnabled(ctx.tx, 'STOCK')) || branches.some((b) => ctx.access.moduleBlockedAt('STOCK', b.id))) return 'STOCK_OFF';
     if (!seesCost(ctx.access, branches)) return 'NO_PERMISSION';
     // Kayıtlı satışların birimi baştan denetlenir (409); burada satışı olmayan karışık kapsam kalır.
-    return ctx.money.currency === null && branches.length ? 'MIXED_CURRENCY' : 'OK';
+    if (ctx.money.currency === null && branches.length) return 'MIXED_CURRENCY';
+    ctx.costShown = true;
+    return 'OK';
   }
 
   /** Raporun satış kalemleri, satış günündeki birim maliyetleriyle (bkz. product-cost-data.ts). */
@@ -2544,25 +2586,43 @@ export class SalesDepthService {
   private async channels(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx, 366);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...this.saleFilters(ctx.q)]);
+    const EXTERNAL_MARKET = sql`lower(COALESCE(s.channel, '')) ~ '(yemeksepeti|getir|trendyol|migros|uber|glovo)'`;
+    const CHANNEL_RATE = sql`LEFT JOIN LATERAL (
+      -- Dış kasadan gelen pazaryeri satışı: şubenin o günkü kanal oranı.
+      -- Oran geçmişi yoksa kanal ayarındaki eski tek oran geçerlidir (0: girilmedi).
+      SELECT h.rate_bp FROM (
+        SELECT c.platform, c.valid_from, c.rate_bp FROM pos_channel_commissions c WHERE c.account_id=s.account_id AND c.branch_id=s.branch_id
+        UNION ALL
+        SELECT p.platform, DATE '2000-01-01', NULLIF((ds.settings->'platforms'->p.platform->>'commissionBp')::int, 0)
+        FROM pos_delivery_settings ds CROSS JOIN unnest(${COMMISSION_PLATFORMS}::text[]) AS p(platform)
+        WHERE ds.account_id=s.account_id AND ds.branch_id=s.branch_id
+          AND NOT EXISTS (SELECT 1 FROM pos_channel_commissions x WHERE x.account_id=s.account_id AND x.branch_id=s.branch_id AND x.platform=p.platform)
+      ) h
+      WHERE dv.dchannel IS NULL AND ${EXTERNAL_MARKET} AND h.valid_from <= s.business_date
+        AND position(lower(h.platform) IN lower(s.channel)) > 0
+      ORDER BY h.valid_from DESC LIMIT 1) cr ON true`;
     const MARKET = sql`(dv.platform IS NOT NULL OR COALESCE(dv.commission_bp, 0) > 0
-      OR (dv.dchannel IS NULL AND lower(COALESCE(s.channel, '')) ~ '(yemeksepeti|getir|trendyol|migros|uber|glovo)'))`;
+      OR (dv.dchannel IS NULL AND ${EXTERNAL_MARKET}))`;
     const GROUP = sql`CASE WHEN ${IS_DELIVERY} THEN (CASE WHEN ${MARKET} THEN 'market' ELSE 'own' END)
       WHEN lower(COALESCE(s.channel, '')) ~ '(kiosk|qr|self)' THEN 'self'
       WHEN s.order_type = 'TAKEAWAY' THEN 'takeaway' ELSE 'hall' END`;
-    const COMMISSION = sql`ROUND(${SIGNED}::numeric * COALESCE(dv.commission_bp, 0) / 10000)`;
+    const RATE = sql`COALESCE(dv.commission_bp, cr.rate_bp)`;
+    const COMMISSION = sql`ROUND(${SIGNED}::numeric * COALESCE(${RATE}, 0) / 10000)`;
+    // isletme-48: oranı girilmemiş pazaryeri fişi; yüzde 0 sayılmaz, komisyon sonrası tutar boş kalır.
+    const MISSING = sql`COUNT(*) FILTER (WHERE ${MARKET} AND ${RATE} IS NULL)::int`;
     // Yıllık aralıkta fişler üç kez okunmasın: özet, grafik ve platformlar aynı satırlardan toplanır.
     const bucket = this.autoBucket(ctx, range);
     const bk = this.bucket(bucket);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${bk.key} AS k, ${GROUP} AS g, CASE WHEN ${IS_DELIVERY} THEN ${PLATFORM} END AS label, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
-        COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
-      ${FROM} ${deliveries(ctx.scope, range)} WHERE ${W} GROUP BY 1, 2, 3`);
+        COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests, COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission, ${MISSING} AS missing
+      ${FROM} ${deliveries(ctx.scope, range)} ${CHANNEL_RATE} WHERE ${W} GROUP BY 1, 2, 3`);
     const collect = (rows: Row[], keyOf: (r: Row) => string) => {
-      const out = new Map<string, { receipts: number; guests: number; net: number; commission: number; market: boolean }>();
+      const out = new Map<string, { receipts: number; guests: number; net: number; commission: number; missing: number; market: boolean }>();
       for (const r of rows) {
         const k = keyOf(r);
-        const cur = out.get(k) ?? { receipts: 0, guests: 0, net: 0, commission: 0, market: false };
-        out.set(k, { receipts: cur.receipts + num(r.receipts), guests: cur.guests + num(r.guests), net: cur.net + num(r.net), commission: cur.commission + num(r.commission), market: cur.market || r.g === 'market' });
+        const cur = out.get(k) ?? { receipts: 0, guests: 0, net: 0, commission: 0, missing: 0, market: false };
+        out.set(k, { receipts: cur.receipts + num(r.receipts), guests: cur.guests + num(r.guests), net: cur.net + num(r.net), commission: cur.commission + num(r.commission), missing: cur.missing + num(r.missing), market: cur.market || r.g === 'market' });
       }
       return out;
     };
@@ -2590,9 +2650,11 @@ export class SalesDepthService {
     const get = (g: string) => groups.get(g);
     const rows = order.filter((g) => get(g)).map((g) => {
       const r = get(g)!;
-      const net = num(r.net), receipts = num(r.receipts), commission = num(r.commission);
-      return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: receipts ? Math.round(net / receipts) : 0, commission, after: net - commission };
+      const net = num(r.net), receipts = num(r.receipts);
+      return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: receipts ? Math.round(net / receipts) : 0, ...afterCommission(r) };
     });
+    const missing = [...groups.values()].reduce((a, r) => a + r.missing, 0);
+    const all = afterCommission({ net: total, commission: [...groups.values()].reduce((a, r) => a + r.commission, 0), missing });
     const delivery = num(get('market')?.net) + num(get('own')?.net);
     const keys = this.bucketKeys(bucket, range);
     const present = order.filter((g) => get(g));
@@ -2602,13 +2664,13 @@ export class SalesDepthService {
       bucket,
       columns: [c('label', 'Kanal'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('net', 'Ciro', 'money'), c('share', 'Pay', 'percent'), c('avg', 'Ortalama hesap', 'money'), c('commission', 'Tahmini komisyon', 'money'), c('after', 'Komisyon sonrası', 'money')],
       rows,
-      totals: { receipts: rows.reduce((a, r) => a + r.receipts, 0), guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0, commission: rows.reduce((a, r) => a + r.commission, 0), after: rows.reduce((a, r) => a + r.after, 0) },
+      totals: { receipts: rows.reduce((a, r) => a + r.receipts, 0), guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0, ...all },
       cards: [
         { key: 'hall', label: 'Salon payı', value: pct(num(get('hall')?.net), total), kind: 'percent' },
         { key: 'takeaway', label: 'Gel-al payı', value: pct(num(get('takeaway')?.net), total), kind: 'percent' },
         { key: 'self', label: 'Self servis payı', value: pct(num(get('self')?.net), total), kind: 'percent' },
         { key: 'delivery', label: 'Paket payı', value: pct(delivery, total), kind: 'percent', hint: `${(delivery / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
-        { key: 'market', label: 'Pazaryeri cirosu', value: num(get('market')?.net), kind: 'money', hint: `Tahmini komisyon ${(num(get('market')?.commission) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
+        { key: 'market', label: 'Pazaryeri cirosu', value: num(get('market')?.net), kind: 'money', hint: missing ? 'Komisyon oranı girilmedi' : `Tahmini komisyon ${(num(get('market')?.commission) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
         { key: 'own', label: 'Komisyonsuz paket', value: num(get('own')?.net), kind: 'money', hint: 'Telefon, kendi sitesi, kendi kuryesi' },
       ],
       sections: [{
@@ -2620,10 +2682,10 @@ export class SalesDepthService {
         rows: [
           ...platforms.map((p) => {
             const st = settle.byPlatform.get(platformKey(String(p.label)));
-            const after = num(p.net) - num(p.commission);
+            const { after, ...estimate } = afterCommission(p);
             return {
-              label: p.label, type: p.market ? 'Pazaryeri' : 'Komisyonsuz', receipts: num(p.receipts), net: num(p.net), commission: num(p.commission), after,
-              actualCommission: foreign ? null : (st?.commission ?? null), payout: st && !foreign ? st.payout : null, diff: st && !foreign ? st.payout - after : null,
+              label: p.label, type: p.market ? 'Pazaryeri' : 'Komisyonsuz', receipts: num(p.receipts), net: num(p.net), ...estimate, after,
+              actualCommission: foreign ? null : (st?.commission ?? null), payout: st && !foreign ? st.payout : null, diff: st && !foreign && after !== null ? st.payout - after : null,
             };
           }),
           // Satışı olmayan ama hakedişi girilmiş platform da görünsün.
@@ -2645,6 +2707,7 @@ export class SalesDepthService {
       notes: [
         'Kanal sırası: paket siparişler (satış türü paket ya da teslimat kaydı olan), self servis (kanal adında kiosk/QR), gel-al, kalan her şey salon.',
         'Pazaryeri: platformdan gelen ya da komisyon oranı tanımlı paket siparişler. "Tahmini komisyon" teslimat ayarındaki orandan hesaplanır; "Gerçekleşen hakediş" platformun ödediği ve elle girilen tutardır, fark ikisinin uyuşmazlığını gösterir.',
+        ...(missing ? [`${missing} pazaryeri fişinde komisyon oranı girilmemiş. Bu kanalların komisyonu ve komisyon sonrası tutarı hesaplanmadı; oranı paket sipariş ayarlarından başlangıç tarihiyle girin.`] : []),
         ...(foreign && settle.byPlatform.size ? [SETTLEMENT_CURRENCY_NOTE] : []),
         ...(settle.partial ? [`Dönemi rapor aralığını aşan ${settle.partial} hakediş kaydı karşılaştırmaya katılmadı; aralığı kaydın dönemini kapsayacak biçimde seçin.`] : []),
       ],
