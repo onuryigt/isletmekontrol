@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
 import { ConnectionQueryDto, CreateConnectionDto } from './ai.dto';
@@ -66,7 +67,7 @@ export class AiConnectionsService {
 
   constructor(private readonly db: PrismaService) {}
 
-  private view(c: ConnectionRow, now: Date, names: Map<string, string>, mine: string) {
+  private view(c: ConnectionRow, now: Date, names: Map<string, string>, access: Access) {
     const status = statusOf(c, now);
     return {
       id: c.id,
@@ -83,7 +84,9 @@ export class AiConnectionsService {
       oauthPending: c.oauthPending,
       membershipId: c.membershipId,
       personName: names.get(c.membershipId) ?? 'Ayrılan kişi',
-      mine: c.membershipId === mine,
+      /** Bağlantıya izin veren kişi; yalnız yapay zekâ yöneticisine görünür. */
+      approvedBy: access.has('AI_MANAGE') ? { membershipId: c.membershipId, name: names.get(c.membershipId) ?? 'Ayrılan kişi', at: c.createdAt } : null,
+      mine: c.membershipId === access.membershipId,
       status,
       statusLabel: CONNECTION_STATUS_LABEL[status],
       createdAt: c.createdAt,
@@ -116,7 +119,7 @@ export class AiConnectionsService {
         take: 500,
       });
       const names = await this.names(tx, rows.map((r) => r.membershipId));
-      const items = rows.map((r) => this.view(r, now, names, access.membershipId));
+      const items = rows.map((r) => this.view(r, now, names, access));
       const ids = rows.map((r) => r.id);
       const calls = ids.length
         ? await tx.aiConnectionCall.findMany({ where: { connectionId: { in: ids } }, orderBy: { createdAt: 'desc' }, take: 30 })
@@ -194,7 +197,7 @@ export class AiConnectionsService {
         meta: { name: row.name, days, categories: row.categories, allCategories: allowsAllCategories(row), ...(row.writeEnabled ? { writeTools: row.writeTools } : {}) },
       });
       const names = await this.names(tx, [row.membershipId]);
-      return { connection: this.view(row, now, names, access.membershipId), token };
+      return { connection: this.view(row, now, names, access), token };
     });
   }
 
@@ -203,6 +206,23 @@ export class AiConnectionsService {
     if (!c) throw new NotFoundException('Bağlantı bulunamadı.');
     if (c.membershipId !== access.membershipId && !access.has('AI_MANAGE')) throw new NotFoundException('Bağlantı bulunamadı.');
     return c;
+  }
+
+  /** Listede görünen ad; eski ve yeni ad işlem geçmişinde kalır. */
+  async rename(access: Access, id: string, name: string) {
+    return this.db.run(access, async (tx) => {
+      const c = await this.editable(tx, access, id);
+      const names = await this.names(tx, [c.membershipId]);
+      if (c.name === name) return this.view(c, this.now(), names, access);
+      const row = await tx.aiConnection.update({ where: { id }, data: { name } });
+      await audit(tx, access, {
+        action: 'ai.connection_renamed',
+        entityType: 'AI_CONNECTION',
+        entityId: id,
+        meta: { name, owner: c.membershipId, byManager: c.membershipId !== access.membershipId, ...changed(c, { name }) },
+      });
+      return this.view(row, this.now(), names, access);
+    });
   }
 
   async revoke(access: Access, id: string) {

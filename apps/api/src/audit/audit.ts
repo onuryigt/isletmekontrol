@@ -397,6 +397,7 @@ export const AUDIT_ACTIONS = {
   'stock.request_shipped': 'Ürün talebi sevk edildi (transfer oluşturuldu)',
   'ai.settings_updated': 'Yapay zekâ ayarları değişti',
   'ai.connection_created': 'Dış asistan bağlantısı oluşturuldu',
+  'ai.connection_renamed': 'Dış asistan bağlantısının adı değişti',
   'ai.connection_revoked': 'Dış asistan bağlantısı iptal edildi',
   'ai.connection_archived': 'Dış asistan bağlantısı arşivlendi ya da geri alındı',
   'ai.conversation_deleted': 'Asistan konuşması silindi',

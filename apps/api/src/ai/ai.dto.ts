@@ -168,6 +168,10 @@ export class CreateConnectionDto {
   @IsOptional() @WriteToolNames() writeTools?: string[];
 }
 
+export class RenameConnectionDto {
+  @ConnectionName() name!: string;
+}
+
 export class ConnectionQueryDto {
   /** Hesaptaki bütün bağlantılar (yalnızca yapay zekâ yöneticisi). */
   @IsOptional() @IsIn(['true', 'false']) all?: string;

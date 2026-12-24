@@ -190,4 +190,31 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect(view).toMatchObject({ writeEnabled: true, writeTools: KLASIK });
     });
   });
+
+  // -------------------------------------------------------------------------
+  describe('ad değiştirme', () => {
+    it('ad değişir, eski ve yeni adı kayda geçer; başkası değiştiremez', async () => {
+      const c = await connect(A, { name: 'İlk ad' });
+      const r = await api(A).patch(`/ai/connections/${c.id}`).send({ name: '  Depo asistanı ' }).expect(200);
+      expect(r.body).toMatchObject({ id: c.id, name: 'Depo asistanı' });
+      await api(A).patch(`/ai/connections/${c.id}`).send({ name: 'Depo asistanı' }).expect(200);
+      const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND entity_id = $2 AND action = 'ai.connection_renamed'`, [A.accountId, c.id]);
+      expect(log.rowCount).toBe(1);
+      expect(log.rows[0].meta.changes).toEqual({ name: { before: 'İlk ad', after: 'Depo asistanı' } });
+      for (const name of ['', '   ', 'x'.repeat(61), 'a\u0000b']) await api(A).patch(`/ai/connections/${c.id}`).send({ name }).expect(400);
+      await api(B, B).patch(`/ai/connections/${c.id}`).send({ name: 'Ele geçti' }).expect(404);
+      const other = await member('Meraklı', perms(['AI_USE']));
+      await api(other).patch(`/ai/connections/${c.id}`).send({ name: 'Benim' }).expect(404);
+    });
+
+    it('onaylayan yalnız yapay zekâ yöneticisine görünür', async () => {
+      const p = await member('Bağlayan', perms(['AI_USE']));
+      const c = await connect(p, { name: 'Bağlayanın' });
+      const mine = (await api(p).get('/ai/connections').expect(200)).body.items.find((i: any) => i.id === c.id);
+      expect(mine.approvedBy).toBeNull();
+      const all = (await api(A).get('/ai/connections?all=true').expect(200)).body.items.find((i: any) => i.id === c.id);
+      expect(all.approvedBy).toEqual({ membershipId: p.membershipId, name: 'Bağlayan', at: c.view.createdAt });
+      await api(p).get('/ai/connections?all=true').expect(403);
+    });
+  });
 });
