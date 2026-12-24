@@ -85,7 +85,7 @@ Liste kökü: `canDecide`, `proposeBranchIds` (kişinin öneri yazabildiği aç�
 { "price": 6500, "allBranches": false }
 ```
 
-- `allBranches` verilmezse ürün **yalnız öneren şubede** satışta olur, öteki açık şubelerde kapalı açılır (katalogdaki şube satış durumu). Sonradan açılan şubede ürün satıştadır.
+- `allBranches` verilmezse ürün **yalnız öneren şubede** satışta olur, o an var olan öteki şubelerde kapalı açılır (katalogdaki şube satış durumu). Sonradan açılan şubede ürün satıştadır.
 - `true`: bütün şubelerde satışa açılır; öteki şubeler bunu menü değişikliği olarak öğrenir.
 
 **Ret** gövdesi: `{ "reason": "Tedarikçimiz yok" }`, zorunlu, 3–300 karakter. Sebep bildirimle ve listede şubeye döner.

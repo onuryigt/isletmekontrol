@@ -612,7 +612,8 @@ export class PosCatalogService {
     if (extraCodes.length) await this.writeBarcodes(tx, access.accountId, dto.businessId, item.id, extraCodes);
     if (dto.suggestedItemIds) await writeSuggestions(tx, item, dto.suggestedItemIds);
     if (proposal?.onlyProposer) {
-      const others = await tx.branch.findMany({ where: { businessId: dto.businessId, archivedAt: null, id: { not: proposal.branchId } }, select: { id: true } });
+      // Kapalı şube de sayılır: geri açılınca ürün orada satışa çıkmasın.
+      const others = await tx.branch.findMany({ where: { businessId: dto.businessId, id: { not: proposal.branchId } }, select: { id: true } });
       await tx.posMenuItemPrice.createMany({ data: others.map((b) => ({ accountId: access.accountId, itemId: item.id, branchId: b.id, available: false, updatedByName: name })) });
     }
     await noteNewItems(tx, { accountId: access.accountId, businessId: dto.businessId }, editor(access, name), [item.id], proposal?.branchId);
