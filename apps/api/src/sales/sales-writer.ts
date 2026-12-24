@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
-import { enqueueSaleEvents, saleEventOf, type SaleState, type WebhookEvent } from '../api-access/webhook-events';
+import { enqueueSaleEvents, type SaleChange, saleEventOf, salesBefore } from '../api-access/webhook-events';
 import type { Tx } from '../db/prisma.service';
 import { afterWrite, lockMappings } from '../pos-hub/resolve';
 import { categoryKeyOf, labelKeyOf, NormalizedPriceChange, NormalizedSale, paymentKeyOf, productKeyOf, staffKeyOf, tableKeyOf, taxKeyOf } from './normalized';
@@ -256,10 +256,11 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
   const createdIds = fresh.length ? (await insertNew(tx, t, fresh, { skipResolve: true })).ids : [];
   const closedIds: string[] = [];
   // Dış sisteme gidecek olaylar; kayıtla aynı işlemde sıraya girer, ağa burada çıkılmaz.
-  const events: { saleId: string; event: WebhookEvent }[] = [];
-  const announce = (saleId: string, before: SaleState | null, s: NormalizedSale) => {
-    const event = saleEventOf(before, { type: s.type, status: s.status, total: s.total, discountTotal: s.discountTotal, taxTotal: s.taxTotal, tipTotal: s.tipTotal ?? 0 });
-    if (event) events.push({ saleId, event });
+  const events: SaleChange[] = [];
+  let seen: Map<string, string> | undefined;
+  const announce = (saleId: string, before: SaleChange['before'], s: NormalizedSale) => {
+    const event = saleEventOf(before, s);
+    if (event) events.push({ saleId, event, before });
   };
   createdIds.forEach((id, i) => announce(id, null, fresh[i]));
   const watch: SaleWatch = { closedIds, createdIds: createdIds.filter((_, i) => worthWatching(fresh[i])), cancelledIds: [] };
@@ -268,15 +269,16 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
     // Aynı fiş iki istekte aynı anda gelirse ikincisi ilkinin yazdığını görsün: yoksa kalemler iki kez yazılır, iptal iki kez haber verilir.
     // Kimlik değişmediği için fişe bağlanan kayıtları (inceleme, sadakat) bekletmeyen kilit yeter.
     await tx.$queryRaw`SELECT id FROM sales WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
-    const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true, cancelledAfterClose: true, treatTotal: true, total: true, discountTotal: true, taxTotal: true, tipTotal: true } });
+    const before = await tx.sale.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, cancelledAt: true, cancelledAfterClose: true, treatTotal: true } });
     const prev = new Map(before.map((b) => [b.id, b]));
+    seen = await salesBefore(tx, t.accountId, changed.flatMap((c) => (c.sale.status === 'COMPLETED' && prev.get(c.id)?.status === 'COMPLETED' ? [c.id] : [])));
     await tx.saleItem.deleteMany({ where: { saleId: { in: ids } } });
     await tx.salePayment.deleteMany({ where: { saleId: { in: ids } } });
     await tx.saleRemovedItem.deleteMany({ where: { saleId: { in: ids } } });
     await tx.saleVoidPayment.deleteMany({ where: { saleId: { in: ids } } });
     for (const { id, sale } of changed) {
       const p = prev.get(id);
-      announce(id, p ?? null, sale);
+      announce(id, p?.status ?? null, sale);
       // Tamamlanmış olarak alınmış fiş iptale döndü: "kapandıktan sonra iptal".
       const closedThenCancelled = sale.status === 'CANCELLED' && p?.status === 'COMPLETED';
       // Para birimi ilk kayıtta yazılır: ayar sonradan değişse de tutarlar o birimdedir, yeniden gönderim değiştirmez.
@@ -295,6 +297,6 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
     await insertChildren(tx, t.accountId, changed);
   }
   await afterWrite(tx, { accountId: t.accountId, sourceId: t.sourceId, saleIds: [...createdIds, ...changed.map((c) => c.id)] });
-  await enqueueSaleEvents(tx, t.accountId, events);
+  await enqueueSaleEvents(tx, t.accountId, events, seen);
   return { created: fresh.length, updated: changed.length, watch };
 }

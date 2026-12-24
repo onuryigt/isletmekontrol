@@ -1,3 +1,4 @@
+import type { SaleStatus, SaleType } from '@prisma/client';
 import { createHmac } from 'node:crypto';
 import dns from 'node:dns';
 import http from 'node:http';
@@ -5,26 +6,27 @@ import type { AddressInfo } from 'node:net';
 
 import { ApiData, keyPrefixFor } from './api-key.guard';
 import { DataApiController } from './v1.controller';
-import { saleEventOf, type SaleState } from './webhook-events';
+import { saleEventOf } from './webhook-events';
 import { signatureHeader, type Target, WebhookTransport, webhookUrl } from './webhook-transport';
 
-const sale = (status: SaleState['status'], total = 1000, type: 'SALE' | 'RETURN' = 'SALE') => ({ status, total, type, discountTotal: 0, taxTotal: 90, tipTotal: 0 });
+const sale = (status: SaleStatus, type: SaleType = 'SALE') => ({ status, type });
 
 describe('dış olay: hangi satış yazımı haberdir', () => {
+  // Aynı içerikle yeniden yazım ve hiç duyurulmamış adisyonun iptali kayda bakılarak elenir: test/dis-olay-denetim.e2e-spec.ts.
   it.each([
     ['yeni kapanmış fiş', null, sale('COMPLETED'), 'sale.completed'],
     ['açık adisyon', null, sale('OPEN'), null],
-    ['açık adisyon değişti', sale('OPEN'), sale('OPEN', 2000), null],
-    ['adisyon kapandı', sale('OPEN'), sale('COMPLETED'), 'sale.completed'],
-    ['açıkken iptal: hiç duyurulmadı', sale('OPEN'), sale('CANCELLED'), null],
+    ['açık adisyon değişti', 'OPEN', sale('OPEN'), null],
+    ['adisyon kapandı', 'OPEN', sale('COMPLETED'), 'sale.completed'],
+    ['açıkken iptal', 'OPEN', sale('CANCELLED'), 'sale.cancelled'],
     ['ilk kez iptal olarak geldi', null, sale('CANCELLED'), null],
-    ['kapandıktan sonra iptal', sale('COMPLETED'), sale('CANCELLED'), 'sale.cancelled'],
-    ['iptal yeniden gönderildi', sale('CANCELLED'), sale('CANCELLED'), null],
-    ['iade', null, sale('COMPLETED', 500, 'RETURN'), 'sale.refunded'],
-    ['aynı fiş yeniden gönderildi', sale('COMPLETED'), sale('COMPLETED'), null],
-    ['kapalı fişin tutarı düzeldi', sale('COMPLETED'), sale('COMPLETED', 900), 'sale.updated'],
-    ['kapalı fiş yeniden açıldı', sale('COMPLETED'), sale('OPEN'), 'sale.updated'],
-  ])('%s', (_, before, after, event) => expect(saleEventOf(before, after)).toBe(event));
+    ['kapandıktan sonra iptal', 'COMPLETED', sale('CANCELLED'), 'sale.cancelled'],
+    ['iptal yeniden gönderildi', 'CANCELLED', sale('CANCELLED'), null],
+    ['iptal edilen fiş yeniden tamamlandı', 'CANCELLED', sale('COMPLETED'), 'sale.completed'],
+    ['iade', null, sale('COMPLETED', 'RETURN'), 'sale.refunded'],
+    ['kapalı fiş yeniden yazıldı', 'COMPLETED', sale('COMPLETED'), 'sale.updated'],
+    ['kapalı fiş yeniden açıldı', 'COMPLETED', sale('OPEN'), 'sale.updated'],
+  ] as const)('%s', (_, before, after, event) => expect(saleEventOf(before, after)).toBe(event));
 });
 
 describe('dış olay: adres', () => {

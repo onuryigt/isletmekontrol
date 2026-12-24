@@ -54,6 +54,7 @@ CREATE TABLE webhook_deliveries (
   event_id uuid NOT NULL,
   event text NOT NULL,
   branch_id uuid,
+  sale_id uuid,
   payload jsonb NOT NULL,
   status text NOT NULL DEFAULT 'PENDING' CONSTRAINT webhook_deliveries_status_check CHECK (status IN ('PENDING','DELIVERED','FAILED','CANCELLED')),
   attempts integer NOT NULL DEFAULT 0,
@@ -65,6 +66,8 @@ CREATE TABLE webhook_deliveries (
 );
 CREATE INDEX webhook_deliveries_account_id_endpoint_id_created_at_idx ON webhook_deliveries(account_id, endpoint_id, created_at);
 CREATE INDEX webhook_deliveries_created_at_idx ON webhook_deliveries(created_at);
+-- Satış silinse de iz kalır; yabancı anahtar yoktur. Duyurulmuş fiş mi sorusu bu dizinden okunur.
+CREATE INDEX webhook_deliveries_sale_id_idx ON webhook_deliveries(sale_id) WHERE sale_id IS NOT NULL;
 -- Kuyruk: yalnız bekleyenler. Gönderilmiş satır dizinde yer tutmaz.
 CREATE INDEX webhook_deliveries_pending_idx ON webhook_deliveries(endpoint_id, next_attempt_at) WHERE status = 'PENDING';
 CREATE INDEX webhook_deliveries_failed_idx ON webhook_deliveries(endpoint_id, created_at) WHERE status = 'FAILED';
