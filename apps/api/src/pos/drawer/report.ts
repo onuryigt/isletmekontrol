@@ -8,6 +8,7 @@ import { receiptIssues } from '../../pos-hub/reconcile';
 import { PLATFORMS } from '../delivery/delivery.dto';
 import { LABELS } from '../delivery/workflow';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from '../payments';
+import { FREE_ITEM_REASON } from '../mirror';
 import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
@@ -335,7 +336,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     for (const n of notes.filter(n => n.applied)) operations.push({
       type: 'APPLY_PROMOTION', staff: label(seller(sale)).name, name: n.name, quantity: n.quantity ?? 1,
       total: n.amount, reason: n.mode === 'COUPON' ? 'Kupon' : 'Kampanya', cost: null,
-    });
+    }, ...(n.free ? [{ type: 'TREAT', staff: label(seller(sale)).name, name: n.name, quantity: n.quantity ?? 1, total: n.amount, reason: FREE_ITEM_REASON, cost: null }] : []));
   }
   const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: site.businessId } });
   const control = await checks(tx, p, now);
@@ -406,7 +407,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     tables: group(completed.map(s => ({ name: s.tableName ?? 'Masasız', total: net(s) }))),
     covers: group(covers.map(s => ({ name: String(byId.get(s.externalId)?.serviceChargeValue ?? 0), quantity: s.guestCount ?? 0, total: s.serviceCharge }))),
     waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
-    reasons: group(operations.map(o => ({ ...o, name: o.reason }))),
+    // Ücretsiz ürün kuponu ikram listesinde de durur; nedenlerde bir kez sayılır.
+    reasons: group(operations.filter(o => o.reason !== FREE_ITEM_REASON).map(o => ({ ...o, name: o.reason }))),
     operations, payments: payments.map(payment => {
       const { number, takenByMembershipId: _id, currency: _currency, ...rest } = payment;
       const person = label(cashier(payment));

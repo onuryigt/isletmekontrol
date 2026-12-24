@@ -19,7 +19,7 @@ export const MAX_GROUP_OPTIONS = 30;
 
 export interface RecipeLineShape {
   productId: string;
-  /** Stok birimiyle miktar. */
+  /** Stok birimiyle, fire dahil (brüt) miktar. */
   baseQuantity: Dec;
   optionId: string | null;
 }
@@ -45,6 +45,8 @@ export interface RecipeShape {
   explodeOnSale: boolean;
   lines: RecipeLineShape[];
   groups: RecipeGroupShape[];
+  /** İşçilik, paketleme ve diğer kalemler (kuruş, verim miktarı için). Stoktan düşmez. */
+  extraCost?: Dec;
 }
 
 export interface CostInfo {
@@ -58,6 +60,12 @@ export interface CostInfo {
 export type CostLookup = (productId: string) => CostInfo | undefined;
 
 const kurus = (d: Dec) => Number(d.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));
+
+/** Fireli (brüt) miktar: net ÷ (1 − fire). Fire 0 ise miktar aynen döner. */
+export function grossQuantity(net: Dec, wastePercent: Dec | number): Dec {
+  const waste = dec(wastePercent);
+  return waste.isZero() ? net : net.mul(100).div(dec(100).sub(waste)).toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP);
+}
 
 /** Satırların maliyeti (kuruş, ondalıklı). Maliyeti bilinmeyen kartlar `missing`e yazılır. */
 function linesCost(lines: RecipeLineShape[], lookup: CostLookup, missing: Set<string>, depth: number, seen: Set<string>): Dec {
@@ -86,7 +94,7 @@ export function unitCostOf(productId: string, lookup: CostLookup, missing: Set<s
       const pick = defaultOption(g);
       if (pick) extra = extra.add(linesCost(info.recipe.lines.filter((l) => l.optionId === pick.id), lookup, inner, depth + 1, next));
     }
-    if (!inner.size && info.recipe.lines.length) return base.add(extra).div(info.recipe.yieldQuantity);
+    if (!inner.size && info.recipe.lines.length) return base.add(extra).add(info.recipe.extraCost ?? ZERO).div(info.recipe.yieldQuantity);
     if (info.unitCost) return info.unitCost;
     for (const m of inner) missing.add(m);
     return null;
@@ -104,12 +112,15 @@ export function defaultOption(g: RecipeGroupShape): RecipeOptionShape | undefine
 }
 
 export interface RecipeCost {
-  /** Kuruş: ana reçete + zorunlu grupların varsayılan seçimi. */
+  /** Kuruş: ana reçete + zorunlu grupların varsayılan seçimi + ek kalemler. */
   cost: number;
   /** En ucuz ve en pahalı seçimlerle aralık. İsteğe bağlı gruplar yalnızca üst sınırı artırır. */
   min: number;
   max: number;
+  /** Yalnız ana malzemeler. */
   base: number;
+  /** İşçilik, paketleme ve diğer kalemler; `cost`, `min` ve `max` bunu içerir. */
+  extraCost: number;
   /** Maliyeti bilinmeyen kartlar varsa maliyet eksiktir (yaklaşık). */
   incomplete: boolean;
   missing: string[];
@@ -133,9 +144,10 @@ export function recipeCost(recipe: RecipeShape, lookup: CostLookup): RecipeCost 
   });
   const base = linesCost(mainLines, lookup, missing, 0, new Set());
   const optionCosts: Record<string, number> = {};
-  let cost = base;
-  let min = base;
-  let max = base;
+  const extraCost = recipe.extraCost ?? ZERO;
+  let cost = base.add(extraCost);
+  let min = cost;
+  let max = cost;
   for (const g of recipe.groups) {
     const costs = g.options.map((o) => {
       const c = linesCost(
@@ -160,7 +172,7 @@ export function recipeCost(recipe: RecipeShape, lookup: CostLookup): RecipeCost 
       max = max.add(hi);
     }
   }
-  return { cost: kurus(cost), min: kurus(min), max: kurus(max), base: kurus(base), incomplete: missing.size > 0, missing: [...missing].sort(), lineCosts, optionCosts };
+  return { cost: kurus(cost), min: kurus(min), max: kurus(max), base: kurus(base), extraCost: kurus(extraCost), incomplete: missing.size > 0, missing: [...missing].sort(), lineCosts, optionCosts };
 }
 
 /** Satılan bir adedin yuvarlanmamış maliyeti (kuruş). */
@@ -201,7 +213,8 @@ export function menuUnitCost(recipe: RecipeShape, lookup: CostLookup, chosenOpti
     const pick = defaultOption(g);
     if (pick) lines.push(...recipe.lines.filter((l) => l.optionId === pick.id));
   }
-  return saleLinesCost(lines, lookup, replaced);
+  const sold = saleLinesCost(lines, lookup, replaced);
+  return sold.cost && recipe.extraCost ? { ...sold, cost: sold.cost.add(recipe.extraCost) } : sold;
 }
 
 /** Ayrı satır olarak satılan seçeneğin maliyeti; `consumeOption` ile aynı satırlar. */

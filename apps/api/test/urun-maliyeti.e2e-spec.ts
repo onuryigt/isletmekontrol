@@ -183,8 +183,8 @@ describe('ürün satış raporunda maliyet', () => {
     expect(list.find((x: any) => x.slug === 'sell-counts').filters).toContain('cost');
   });
 
-  it('bilinmeyen değer ve henüz olmayan yöntem 400', async () => {
-    for (const q of [{ cost: 'evet' }, { cost: 'yes', costMethod: 'AVERAGE' }, { cost: 'yes', costMethod: 'x' }] as Q[]) await get('sell-counts', q).expect(400);
+  it('bilinmeyen değer 400', async () => {
+    for (const q of [{ cost: 'evet' }, { cost: 'yes', costScope: 'x' }, { cost: 'yes', costMethod: 'x' }] as Q[]) await get('sell-counts', q).expect(400);
     await get('sell-counts', { cost: 'yes', costMethod: 'LAST' }).expect(200);
   });
 

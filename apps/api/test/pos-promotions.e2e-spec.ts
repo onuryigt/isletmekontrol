@@ -13,6 +13,7 @@ import { Client } from 'pg';
 
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
+import { deliveryKit } from './pos-delivery-kit';
 import { applyPromotions, type PromotionDef } from '../src/pos/promotions';
 
 jest.setTimeout(120_000);
@@ -424,5 +425,166 @@ describe('POS-4b promosyonlar', () => {
     await api(A).get(path).expect(404);
     expect((await list(true)).promotions.some((p: { id: string }) => p.id === id)).toBe(false);
     expect(await sale()).toEqual(before);
+  });
+
+  // ---- Kampanya sınırı ----
+
+  const post = (t: ReturnType<typeof terminal>, tk: { id: string; version: number }, body: Record<string, unknown>) =>
+    t.post(`/pos/tickets/${tk.id}/commands`).send({ clientOpId: randomUUID(), version: tk.version, ...body });
+  const payBody = (tk: { total: number }) => ({ type: 'PAY', paymentMethodId: cash.id, amount: tk.total });
+  const usage = async (id: string) => (await list(true)).promotions.find((x: any) => x.id === id).usage;
+  const noteOf = (tk: any, id: string) => tk.promotions.find((n: any) => n.promotionId === id);
+
+  it('sınırı 1 olan kampanya iki kasada aynı anda ödenince yalnız biri indirim alır; öteki ödeme alınmadan yeni tutarı ve nedeni görür', async () => {
+    for (let i = 0; i < 4; i++) {
+      const p = await create({ name: `İlk müşteri ${i}`, itemIds: [burgerId], usageLimit: 1 });
+      const [a, b] = [await ticketWith(M(), [[burgerId, 1]]), await ticketWith(K(), [[burgerId, 1]])];
+      expect([a.total, b.total]).toEqual([18_000, 18_000]);
+      const res = await Promise.all([post(M(), a, payBody(a)), post(K(), b, payBody(b))]);
+      expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
+      const lost = res.find((r) => r.status === 409)!;
+      expect(lost.body).toMatchObject({ code: 'POS_PROMO_CHANGED', total: 20_000, ticket: { status: 'OPEN', total: 20_000, paidTotal: 0, promoTotal: 0, payments: [] } });
+      expect(lost.body.message).toContain('200,00');
+      expect(noteOf(lost.body.ticket, p.id)).toMatchObject({ applied: false, text: 'Kullanım sınırı doldu (1/1).' });
+      expect(await usage(p.id)).toEqual({ used: 1, limit: 1, left: 0 });
+      // Yeni tutarla ödeme geçer.
+      const t = res[0].status === 409 ? M() : K();
+      expect((await pay(t, lost.body.ticket)).status).toBe('PAID');
+      expect(await usage(p.id)).toEqual({ used: 1, limit: 1, left: 0 });
+      // Fişin geçmişinde tür adı değil, okunur yazı durur.
+      const detail = (await api(A).get(`/pos-admin/tickets/${lost.body.ticket.id}`).expect(200)).body;
+      expect(JSON.stringify(detail)).toContain('"label":"Kampanya hakkı bitti"');
+      await api(A).patch(`${P}/${p.id}`).send({ archived: true }).expect(200);
+    }
+  });
+
+  it('kısmi ödeme hakkı tutar; tekrar gönderilen istek ikinci hak yakmaz; ödeme silinince hak döner', async () => {
+    const p = await create({ name: 'İki hak', itemIds: [burgerId], usageLimit: 2 });
+    let a = await ticketWith(M(), [[burgerId, 1]]);
+    const body = { clientOpId: randomUUID(), version: a.version, type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 5_000 };
+    const [r1, r2] = await Promise.all([M().post(`/pos/tickets/${a.id}/commands`).send(body), M().post(`/pos/tickets/${a.id}/commands`).send(body)]);
+    expect([r1.status, r2.status]).toEqual([200, 200]);
+    await M().post(`/pos/tickets/${a.id}/commands`).send(body).expect(200);
+    expect(await usage(p.id)).toEqual({ used: 1, limit: 2, left: 1 });
+    a = (await M().get(`/pos/tickets/${a.id}`).expect(200)).body;
+    // Hakkı tutan adisyon kalanı öderken hakkını yitirmez.
+    const other = await pay(M(), await ticketWith(M(), [[burgerId, 1]]));
+    expect(other.promoTotal).toBe(2_000);
+    expect(await usage(p.id)).toMatchObject({ used: 2, left: 0 });
+    expect((await ticketWith(M(), [[burgerId, 1]])).promoTotal).toBe(0);
+    a = (await cmd(M(), a, { type: 'PAYMENT_VOID', paymentId: a.payments[0].id, reason: 'Yanlış tutar' })).ticket;
+    expect(await usage(p.id)).toMatchObject({ used: 1, left: 1 });
+    expect(a.promoTotal).toBe(2_000);
+    expect((await pay(M(), a)).status).toBe('PAID');
+    expect(await usage(p.id)).toMatchObject({ used: 2, left: 0 });
+  });
+
+  it('iptal, yeniden açma ve tam iade hakkı geri verir; kısmi iade vermez; yeniden açılanın hakkı bittiyse kapanmadan yeni tutar görünür', async () => {
+    const p = await create({ name: 'Tek hak', itemIds: [burgerId], usageLimit: 1 });
+    // Tam iade: hak döner. Kısmi iade: dönmez.
+    let t = await pay(M(), await ticketWith(M(), [[burgerId, 1], [kolaId, 1]]));
+    t = (await cmd(M(), t, { type: 'REFUND', lines: [{ lineId: t.lines.find((l: any) => l.menuItemId === kolaId).id, quantity: 1 }], reason: 'Müşteri iade etti' })).ticket;
+    expect(await usage(p.id)).toMatchObject({ used: 1, left: 0 });
+    t = (await cmd(M(), t, { type: 'REFUND', lines: [{ lineId: t.lines.find((l: any) => l.menuItemId === burgerId).id, quantity: 1 }], reason: 'Müşteri iade etti' })).ticket;
+    expect(t.refundedTotal).toBe(t.total);
+    expect(await usage(p.id)).toMatchObject({ used: 0, left: 1 });
+    // Yeniden açma: hak döner; başkası alırsa kapatma reddedilir ve yeni tutar görünür.
+    let a = await pay(M(), await ticketWith(M(), [[burgerId, 1]]));
+    expect(a.total).toBe(18_000);
+    a = (await cmd(M(), a, { type: 'REOPEN', reason: 'Yanlış kapatıldı' })).ticket;
+    expect(await usage(p.id)).toMatchObject({ used: 0, left: 1 });
+    const b = await pay(M(), await ticketWith(M(), [[burgerId, 1]]));
+    expect(b.total).toBe(18_000);
+    const lost = await cmd(M(), a, { type: 'CLOSE' }, 409);
+    expect(lost).toMatchObject({ code: 'POS_PROMO_CHANGED', ticket: { status: 'OPEN', total: 20_000, paidTotal: 18_000, remaining: 2_000 } });
+    // İptal: ödemesi silinip iptal edilen adisyon hak tutmaz.
+    let c = (await cmd(M(), b, { type: 'REOPEN', reason: 'Yanlış kapatıldı' })).ticket;
+    c = (await cmd(M(), c, { type: 'PAYMENT_VOID', paymentId: c.payments[0].id, reason: 'Yanlış tutar' })).ticket;
+    c = (await cmd(M(), c, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' })).ticket;
+    expect(c.status).toBe('CANCELLED');
+    expect(await usage(p.id)).toEqual({ used: 0, limit: 1, left: 1 });
+  });
+
+  it('müşteri başına sınır: tek sefer ya da N günde M kez; müşterisi belli olmayan adisyonda uygulanmaz ve nedeni yazar', async () => {
+    expect((await create({ name: 'Günsüz', customerLimitDays: 7 }, 400)).code).toBe('POS_PROMO_INVALID');
+    expect((await create({ name: 'Üç kez', customerLimit: 3 }, 400)).code).toBe('POS_PROMO_INVALID');
+    const once = await create({ name: 'Hoş geldin', itemIds: [burgerId], customerLimit: 1 });
+    const weekly = await create({ name: 'Haftada iki', itemIds: [kolaId], customerLimit: 2, customerLimitDays: 7 });
+    let t = await ticketWith(M(), [[burgerId, 1], [kolaId, 1]]);
+    expect(t.promoTotal).toBe(0);
+    expect(noteOf(t, once.id)).toMatchObject({ applied: false, text: 'Müşteri başına sınırlı: adisyona müşteri ekleyin.' });
+    const who = async (tk: any, phone: string) => (await cmd(M(), tk, { type: 'SET_CUSTOMER', customer: phone })).ticket;
+    t = await who(t, '05321110001');
+    expect(t.promoTotal).toBe(2_400);
+    await pay(M(), t);
+    // Aynı müşteri: tek seferlik bitti, haftalık bir hak kaldı.
+    t = await who(await ticketWith(M(), [[burgerId, 1], [kolaId, 1]]), '05321110001');
+    expect(t.promoTotal).toBe(400);
+    expect(noteOf(t, once.id)).toMatchObject({ applied: false, text: 'Bu müşteri hakkını kullandı (1/1).' });
+    await pay(M(), t);
+    t = await who(await ticketWith(M(), [[kolaId, 1]]), '05321110001');
+    expect(noteOf(t, weekly.id)).toMatchObject({ applied: false, text: 'Bu müşteri son 7 günde hakkını kullandı (2/2).' });
+    // Başka müşterinin hakkı ayrıdır.
+    expect((await who(await ticketWith(M(), [[burgerId, 1]]), '05321110002')).promoTotal).toBe(2_000);
+    // Süre geçince haftalık hak yenilenir, tek seferlik yenilenmez.
+    await db.query(`UPDATE pos_tickets SET closed_at = closed_at - interval '8 days' WHERE account_id = $1 AND status = 'PAID' AND customer_ref IS NOT NULL`, [A.accountId]);
+    t = await who(await ticketWith(M(), [[burgerId, 1], [kolaId, 1]]), '05321110001');
+    expect([noteOf(t, once.id).applied, noteOf(t, weekly.id).applied]).toEqual([false, true]);
+    // Yarış: aynı müşteri iki kasada aynı anda.
+    const [x, y] = [await who(await ticketWith(M(), [[burgerId, 1]]), '05321110003'), await who(await ticketWith(M(), [[burgerId, 1]]), '05321110003')];
+    expect([x.total, y.total]).toEqual([18_000, 18_000]);
+    const res = await Promise.all([post(M(), x, payBody(x)), post(M(), y, payBody(y))]);
+    expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(res.find((r) => r.status === 409)!.body).toMatchObject({ code: 'POS_PROMO_CHANGED', ticket: { total: 20_000 } });
+    // Hak ödemeyle yazıldıktan sonra müşteri değiştirilerek devredilemez.
+    let z = await who(await ticketWith(M(), [[burgerId, 1]]), '05321110004');
+    z = (await cmd(M(), z, { type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 1_000 })).ticket;
+    expect((await cmd(M(), z, { type: 'SET_CUSTOMER', customer: '05321110005' }, 409)).code).toBe('POS_PROMO_CUSTOMER_FIXED');
+  });
+
+  it('müşteri başına sınır, aynı üyeyi telefonla ve kart koduyla tek kişi sayar', async () => {
+    const p = await create({ name: 'Üyeye bir kez', itemIds: [burgerId], customerLimit: 1 });
+    const phone = '05321119999';
+    let t = (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), { type: 'SET_CUSTOMER', customer: phone })).ticket;
+    await pay(M(), t);
+    const ref = (await db.query(`SELECT customer_ref FROM pos_tickets WHERE id = $1`, [t.id])).rows[0].customer_ref as string;
+    await db.query(`INSERT INTO loyalty_members (id, account_id, business_id, name, phone_hash, code, consent_at, created_by_name, created_at, updated_at) VALUES ($1, $2, $3, 'Üye Kişi', $4, 'UYEKOD01', now(), 'Deneme', now(), now())`, [randomUUID(), A.accountId, A.businessId, ref.slice(2)]);
+    t = (await cmd(M(), await ticketWith(M(), [[burgerId, 1]]), { type: 'SET_CUSTOMER', customer: 'UYEKOD01' })).ticket;
+    expect(noteOf(t, p.id)).toMatchObject({ applied: false, text: 'Bu müşteri hakkını kullandı (1/1).' });
+  });
+
+  it('kesintide yapılan işlemde sınırlı otomatik kampanya uygulanmaz ve nedeni yazar; kasanın indirimsiz aldığı nakit adisyonla tutar', async () => {
+    const p = await create({ name: 'Sınırlı', itemIds: [burgerId], usageLimit: 5 });
+    const auto = (await M().get('/pos/terminal/ops').expect(200)).body.autoPromotions.items.find((x: any) => x.id === p.id);
+    expect(auto).toMatchObject({ usageLimit: 5, used: 0 });
+    // Bağlantı varken indirim aldı, sonra kesildi: kasa indirimsiz tutarı gösterip nakit alır.
+    const a = await ticketWith(M(), [[burgerId, 1]]);
+    expect(a.total).toBe(18_000);
+    const off = { offline: true, clientAt: new Date().toISOString() };
+    const paid = (await cmd(M(), a, { type: 'PAY', paymentMethodId: cash.id, mode: 'AMOUNT', amount: 20_000, expectedRemaining: 20_000, ...off })).ticket;
+    expect(paid).toMatchObject({ status: 'PAID', total: 20_000, promoTotal: 0 });
+    expect(await usage(p.id)).toMatchObject({ used: 0, left: 5 });
+    let b = await open(M());
+    b = (await cmd(M(), b, { type: 'ADD_ITEM', menuItemId: burgerId, ...off })).ticket;
+    expect(noteOf(b, p.id)).toMatchObject({ applied: false, offline: true, text: 'Bağlantı yokken uygulanmaz: kullanım hakkı doğrulanamıyor.' });
+    // Bağlantı gelince ilk işlemde yeniden değerlendirilir.
+    b = (await cmd(M(), b, { type: 'SET_NOTE', lineId: b.lines[0].id, note: 'acılı' })).ticket;
+    expect(b.promoTotal).toBe(2_000);
+  });
+
+  it('paket siparişi hakkı kayıtta alır: aynı anda üç siparişten yalnız biri indirimli; iptal hakkı geri verir', async () => {
+    const k = await deliveryKit(app, 'Paket şubesi');
+    const p = (await k.api.post(P).send({ businessId: k.businessId, name: 'Paket sınırlı', itemIds: [k.item], effectType: 'PERCENT', effectValue: 1000, usageLimit: 1 }).expect(201)).body;
+    const used = async () => (await k.api.get(P).query({ businessId: k.businessId }).expect(200)).body.promotions.find((x: any) => x.id === p.id).usage;
+    const res = await Promise.all([1, 2, 3].map(() => k.t.post(`${k.root}/orders`).send(k.order())));
+    expect(res.map((r) => r.status)).toEqual([201, 201, 201]);
+    const rows = res.map((r) => r.body as { id: string; total: number });
+    expect(rows.map((r) => r.total).sort((a, b) => a - b)).toEqual([9_000, 10_000, 10_000]);
+    expect(await used()).toEqual({ used: 1, limit: 1, left: 0 });
+    const id = rows.find((r) => r.total === 9_000)!.id;
+    await k.act(id, 'approve');
+    expect(await used()).toEqual({ used: 1, limit: 1, left: 0 });
+    await k.act(id, 'cancel', { reason: 'Ürün tükendi' });
+    expect(await used()).toEqual({ used: 0, limit: 1, left: 1 });
   });
 });

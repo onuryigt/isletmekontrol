@@ -39,7 +39,7 @@ import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
 import { TopBar } from './TopBar';
-import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
+import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, searchFilter, type StatusParts } from '../../lib/posD1a';
 import { ClosedTicketAction, type ClosedAction } from './payment/usePayments';
 import { HistoryScreen } from './HistoryScreen';
 import { OskProvider } from './OnScreenKeyboard';
@@ -363,8 +363,8 @@ export function TerminalApp({
   const firstTool = useRef(destination === 'tasks' || destination === 'shift' ? destination : undefined);
   useEffect(() => { firstTool.current = undefined; }, []);
   const shell = useMemo<PosShell>(
-    () => ({ deliveryShortcut: settings.deliveryShortcut, onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
-    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut],
+    () => ({ deliveryShortcut: settings.deliveryShortcut, onDrawer: canTakePayment(cfg.role) ? setDrawerView : undefined, onHistory: () => setHistoryOpen(true), onHistorySearch: () => { setHFilter(searchFilter(new Date(), tz)); setHistoryOpen(true); }, canManage: !!cfg.can?.manage, status, bridgeName: cfg.bridge?.name ?? null }),
+    [cfg.role, cfg.can?.manage, status, cfg.bridge, settings.deliveryShortcut, tz],
   );
 
   // POS-4b: masa planından taşıma/birleştirme (menü ve sürükle-bırak); yetkiler işlem ayarından.

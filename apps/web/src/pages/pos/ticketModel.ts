@@ -19,7 +19,7 @@ import {
   setSelectionFromPicks,
   setUnitPrice,
 } from '../../lib/posOptions';
-import type { PriceRules } from './automaticPricing';
+import { dropsLimited, type PriceRules } from './automaticPricing';
 import { childrenTotal, reprice } from './ticketPricing';
 
 export { vatOf } from '../../lib/posPricing/money';
@@ -196,7 +196,7 @@ function applyBatch(
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let base = ticket ?? EMPTY;
-  let touched = false;
+  let touched = dropsLimited(ticket, rules);
   // Menüde olmayan ürünün ya da yeni müşterinin fiyata etkisi bilinmez.
   let unknown = false;
   for (const { opId, cmd, queued, createdAt } of pending) {
@@ -272,13 +272,13 @@ function applyBatch(
     } else if (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) {
       base = { ...base, guestCount: cmd.guestCount };
       touched = true;
-    } else if (cmd.type === 'SET_CUSTOMER' && rules?.autoPromotions?.items.some((p) => p.requireCustomer)) {
+    } else if (cmd.type === 'SET_CUSTOMER' && rules?.autoPromotions?.items.some((p) => p.requireCustomer || p.customerLimit != null)) {
       unknown = touched = true;
     }
   }
   const pays = pending.filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } => p.cmd.type === 'PAY' && !!p.outbox);
   if (!touched && !pays.length) return base;
-  const totals = touched ? { ...reprice(lines, base, items, rules, pending.filter((p) => p.cmd.type !== 'PAY').at(-1)?.createdAt), ...(unknown ? { localPriceIssue: 'INCOMPLETE' as const } : {}) } : null;
+  const totals = touched ? { ...reprice(lines, base, items, rules, (pending.filter((p) => p.cmd.type !== 'PAY').at(-1) ?? pending.at(-1))?.createdAt), ...(unknown ? { localPriceIssue: 'INCOMPLETE' as const } : {}) } : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : base;
   return pays.length ? applyQueuedPayments(next, pays) : next;

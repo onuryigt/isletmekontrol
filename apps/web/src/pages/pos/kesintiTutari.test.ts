@@ -218,8 +218,35 @@ describe('kural cihazda yoksa tutar doğrulanmış sayılmaz', () => {
     expect(after(base, rulesOf([p]))).toBeUndefined();
     expect(after({ ...base, selectedPromotionIds: ['k1'] }, rulesOf([p]))).toBe('INCOMPLETE');
     expect(after(base, rulesOf([]))).toBe('INCOMPLETE');
+    // Bağlantı varken kuyruk boşalana dek hak doğrulanamaz.
     expect(after(base, rulesOf([{ ...p, usageLimit: 10, used: 9 }]))).toBe('INCOMPLETE');
     expect(after(base, rulesOf([p]), { type: 'ADD_ITEM', menuItemId: 'yok', quantity: 1 } as TicketCommand)).toBe('INCOMPLETE');
+  });
+});
+
+describe('kesintide sınırlı kampanya', () => {
+  const p = promo({ usageLimit: 10, used: 2 });
+  const free = promo({ id: 'p2', name: 'Sınırsız', categoryIds: ['c2'], effectValue: 2_000 });
+  const offline = (promos: Promo[]): PriceRules => ({ ...rulesOf(promos), offline: true });
+  it('kendiliğinden uygulanmaz, tutar doğrulanmış kalır ve nedeni notta yazar; sınırsız kampanya sürer', () => {
+    const t = applyOptimistic(ticketOf([tost]), [op(add('cay'), 0)], items, groups, offline([p, free]))!;
+    expect(t).toMatchObject({ total: 20_000 + 1_200, promoTotal: 300 });
+    expect(t.localPriceIssue).toBeUndefined();
+    expect(t.promotions).toContainEqual(expect.objectContaining({ promotionId: 'p1', applied: false, offline: true }));
+  });
+  it('bağlantı varken uygulanmış indirim kesintide düşer; yeni ürün eklenmese de kalan indirimsizdir', () => {
+    const base = ticketOf([tost], {}, [p]);
+    expect(base.total).toBe(18_000);
+    const t = applyOptimistic(base, [], items, groups, offline([p]))!;
+    expect(t).toMatchObject({ total: 20_000, remaining: 20_000, promoTotal: 0 });
+    expect(t.localPriceIssue).toBeUndefined();
+    // Ödemesi alınmış adisyonun hakkı sunucuda tutulmuştur: dokunulmaz.
+    expect(applyOptimistic({ ...base, paidTotal: 1_000, remaining: 17_000 }, [], items, groups, offline([p]))!.total).toBe(18_000);
+    expect(applyOptimistic(base, [], items, groups, rulesOf([p]))!.total).toBe(18_000);
+  });
+  it('müşteri başına sınırlı kampanya da uygulanmaz', () => {
+    const t = applyOptimistic({ ...ticketOf([tost]), customerLabel: 'A. K.' }, [op(add('cay'), 0)], items, groups, offline([{ ...p, usageLimit: null, customerLimit: 1 }]))!;
+    expect([t.promoTotal, t.localPriceIssue]).toEqual([0, undefined]);
   });
 });
 

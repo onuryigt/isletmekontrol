@@ -243,16 +243,21 @@ describe('Kesintide kampanya saati', () => {
     expect((await cmd(far, (await cmd(far, now, add(kolaId))).ticket, add(tostId))).ticket.promoTotal).toBe(0);
   });
 
-  it('kullanım sınırı ve günlük satış sınırı aynen işler', async () => {
+  it('sınırlı kampanya kesintide uygulanmaz, bağlantı gelince sipariş anıyla uygulanır ve hakkı ödeyen alır; günlük satış sınırı aynen işler', async () => {
     await happy({ usageLimit: 1 });
     const sale = async () => {
       const id = randomUUID();
       return (await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]))[1].ticket;
     };
+    const online = async (t: { id: string; version: number }, body: Record<string, unknown>) => (await W().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, ...body }).expect(200)).body.ticket;
+    const touch = { type: 'SET_CUSTOMER', customer: '05321234567' };
     const [first, second] = [await sale(), await sale()];
-    expect([first.promoTotal, second.promoTotal]).toEqual([2_000, 2_000]);
-    await replay([op(first.id, first.version, ago(44), pay(2_000))]);
-    expect((await sale()).promoTotal).toBe(0);
+    expect([first.promoTotal, second.promoTotal]).toEqual([0, 0]);
+    expect(first.promotions).toEqual([expect.objectContaining({ applied: false, offline: true })]);
+    const [a, b] = [await online(first, touch), await online(second, touch)];
+    expect([a.promoTotal, b.promoTotal]).toEqual([2_000, 2_000]);
+    expect(await online(a, pay(2_000))).toMatchObject({ status: 'PAID', total: 2_000 });
+    expect((await online(b, { ...touch, customer: '' })).promoTotal).toBe(0);
 
     const limited = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Günün tatlısı', price: 5_000, taxRateBp: 1000 }).expect(201)).body.id;
     await db.query(`INSERT INTO pos_daily_limits (account_id, branch_id, item_id, limits) VALUES ($1, $2, $3, '{2,2,2,2,2,2,2}')`, [A.accountId, A.branchId, limited]);
