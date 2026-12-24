@@ -104,7 +104,7 @@ export interface Suggestion {
   deviations: string[];
 }
 
-export const fmt = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+const fmt = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
 const roundUp = (n: number, whole: boolean) => (whole ? Math.ceil(n - 1e-9) : Math.ceil(n * 100 - 1e-6) / 100);
 const dayText = (day: string) => {
   const [y, m, d] = day.split('-').map(Number);

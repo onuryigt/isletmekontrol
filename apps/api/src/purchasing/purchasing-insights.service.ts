@@ -4,8 +4,10 @@
  * gidecek e-posta metni (gönderim `order-mail.service.ts` içindedir).
  */
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import { CsvColumn } from '../reports/csv';
@@ -16,7 +18,7 @@ import { lineRemaining } from '../stock/stock-request-shipments';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
-import { addDays, fmt, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, trackedDays } from './purchasing';
+import { addDays, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, trackedDays } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
 import { PURCHASE_READERS, PurchasingService, linePrice, unpricedLines } from './purchasing.service';
 import { loadPriceBook, priceIn, rankOffers } from './supplier-prices';
@@ -78,11 +80,11 @@ export class PurchasingInsightsService {
     const recent = ids.length
       ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: [...CONSUMPTION_TYPES] }, businessDate: { gte: recentSince } }, _sum: { quantity: true } })
       : [];
-    const inBranch = { warehouseId: { in: whIds }, productId: { in: used.map((u) => u.productId) } };
-    const first = used.length ? await tx.stockMovement.groupBy({ by: ['productId'], where: { ...inBranch, businessDate: { gte: since } }, _min: { businessDate: true } }) : [];
-    const earlier = used.length ? await tx.stockMovement.groupBy({ by: ['productId'], where: { ...inBranch, businessDate: { lt: since } } }) : [];
-    const trackedBefore = new Set(earlier.map((e) => e.productId));
-    const trackedSince = new Map(first.map((f) => [f.productId, trackedBefore.has(f.productId) ? from : iso(f._min.businessDate!)]));
+    // Ürünün şubedeki ilk hareket günü günlük toplamlardan okunur: hareket geçmişinin tamamı taranmaz.
+    const first = await tx.$queryRaw<{ id: string; day: string }[]>(Prisma.sql`
+      SELECT d.product_id::text AS id, min(d.day)::text AS day FROM ${idList(used.map((u) => u.productId))} JOIN stock_daily_totals d ON d.product_id = w.id
+      WHERE d.branch_id = ${branch.id}::uuid GROUP BY d.product_id`);
+    const trackedSince = new Map(first.map((f) => [f.id, f.day < from ? from : f.day]));
     const usedOf = new Map(used.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
     const recentOf = new Map(recent.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
     // Açık siparişlerde gelmeyi bekleyen ve taslaktaki miktar (stok biriminde).
@@ -169,7 +171,7 @@ export class PurchasingInsightsService {
       const draft = draftOf.get(p.id);
       const deviations = [...s.deviations];
       if (draft) deviations.push(`Taslak siparişte zaten ${draft.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit.abbreviation} var (${[...new Set(draft.orders)].join(', ')}); onaylanmadığı için hesaba katılmadı.`);
-      if (max && s.daysCovered !== null && s.daysCovered > LONG_COVER_DAYS) deviations.push(t(lang, 'Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.', { miktar: fmt(max), birim: unit.abbreviation, gun: s.daysCovered }));
+      if (max && s.daysCovered !== null && s.daysCovered > LONG_COVER_DAYS) deviations.push(t(lang, 'Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.', { miktar: max.toLocaleString(lang === 'ar' ? 'ar-u-nu-latn' : lang, { maximumFractionDigits: 2 }), birim: unit.abbreviation, gun: s.daysCovered }));
       const agreed = supplier ? book.on(supplier.id, p.id, today) : null;
       const agreedPrice = agreed && priceIn(agreed, units, p.unitId);
       // Siparişe yazılacak fiyatla aynı: anlaşma varsa o, yoksa son alış.

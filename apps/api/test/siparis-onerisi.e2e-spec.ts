@@ -72,7 +72,7 @@ describe('sipariş önerisi: tüketim ve seviye', () => {
     // Azami seviye sipariş için hedeftir, değişmez; günde 8 bardakla 4.000 bardak 500 gün yeter.
     expect(row).toMatchObject({ dailyUse: 8, target: 4_000, daysCovered: 500 });
     expect(row.deviations).toContain('Azami seviye (4.000 adet) bu tüketimle 500 gün yeter; miktarı ve seviyeyi gözden geçirin.');
-    expect((await suggestion(id, 'en')).deviations).toContain('At this rate the maximum level (4.000 adet) lasts 500 days; review the quantity and the level.');
+    expect((await suggestion(id, 'en')).deviations).toContain('At this rate the maximum level (4,000 adet) lasts 500 days; review the quantity and the level.');
 
     const normal = await product('Peçete', { criticalLevel: 100, maxLevel: 300 });
     await entry(normal, 324, 40);
