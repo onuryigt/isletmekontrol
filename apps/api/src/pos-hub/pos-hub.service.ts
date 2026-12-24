@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { addDays, businessDayShift, zonedInstant } from '../common/clock';
+import { addDays, localClock, recordedDayShift, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { normKey } from '../sales/parse';
@@ -99,17 +99,22 @@ function range(from: string, to: string): { from: string; to: string } {
 const toTl = (k: number | null | undefined) => (k === null || k === undefined ? null : Math.round(k) / 100);
 const kurus = (tl: number) => Math.round(tl * 100);
 
-/** Şube iş günü kayması: ciro hedefindeki açılış-kapanış saatlerinden (gece yarısını geçen şube). */
+/** Kasanın saati birkaç dakika ileride olabilir: gece yarısına az kala gelen rapor geri çevrilmez. */
+const CLOCK_LEAD_MS = 15 * 60_000;
+/** Gün sonu raporunun taşıyabileceği en ileri tarih: şubenin takvim günü. */
+export const lastCloseDay = (timeZone: string, now = new Date()) => localClock(new Date(now.getTime() + CLOCK_LEAD_MS), timeZone).day;
+
+/** Şube iş günü kayması: kesim saati, yoksa gece yarısını geçen kapanış saati (`recordedDayShift`). */
 async function branchDay(tx: Tx, branchId: string) {
   const b = await tx.branch.findUnique({
     where: { id: branchId },
-    select: { id: true, name: true, businessId: true, timezone: true, archivedAt: true, business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
+    select: { id: true, name: true, businessId: true, timezone: true, dayCutoffHour: true, archivedAt: true, business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
   });
   if (!b) return null;
   return {
     ...b,
     tz: b.timezone ?? b.business.timezone,
-    shift: b.salesTarget ? businessDayShift({ openHour: b.salesTarget.openHour, closeHour: b.salesTarget.closeHour }) : 0,
+    shift: recordedDayShift(b.dayCutoffHour, b.salesTarget),
   };
 }
 
@@ -862,8 +867,7 @@ export class PosHubService {
       if (!b) throw new NotFoundException('Şube bulunamadı.');
       if (!access.coversBranch(PERM, { id: b.id, businessId: b.businessId })) throw new ForbiddenException('Bu şubeye gün sonu raporu giremezsiniz.');
       if (b.archivedAt) throw new BadRequestException('Arşivlenmiş şubeye gün sonu raporu girilemez.');
-      const today = new Date().toISOString().slice(0, 10);
-      if (dto.businessDate > addDays(today, 1)) throw new BadRequestException('İleri bir tarih için gün sonu raporu girilemez.');
+      if (dto.businessDate > lastCloseDay(b.tz)) throw new BadRequestException('İleri bir tarih için gün sonu raporu girilemez.');
       let tolerance = 100;
       if (dto.sourceId) {
         const src = await tx.salesSource.findUnique({ where: { id: dto.sourceId }, select: { businessId: true, branchId: true, archivedAt: true, reconcileTolerance: true } });
@@ -932,10 +936,6 @@ export class PosHubService {
     return this.db.run(access, async (tx) => {
       const branchIds = await this.branchesFor(tx, access, q.branchId);
       if (branchIds.length === 0) return { items: [], truncated: false };
-      const anyBranch = await branchDay(tx, branchIds[0]);
-      const tz = anyBranch?.tz ?? 'Europe/Istanbul';
-      const start = zonedInstant(r.from, 0, tz);
-      const end = zonedInstant(addDays(r.to, 1), 0, tz);
       const rows = await tx.$queryRaw<
         {
           id: string;
@@ -965,8 +965,7 @@ export class PosHubService {
         LEFT JOIN LATERAL (SELECT COALESCE(sum(amount), 0) AS paid, count(*) AS np FROM sale_payments WHERE sale_id = s.id) p ON true
         LEFT JOIN LATERAL (SELECT COALESCE(sum(total), 0) AS lines, count(*) AS ni FROM sale_items WHERE sale_id = s.id) i ON true
         WHERE s.status = 'COMPLETED' AND s.branch_id = ANY(${branchIds}::uuid[])
-          AND s.sold_at >= (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-          AND s.sold_at < (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+          AND s.business_date BETWEEN ${r.from}::date AND ${r.to}::date
           AND ((p.np > 0 AND abs(p.paid - s.total) > src.reconcile_tolerance)
             OR (i.ni > 0 AND abs(i.lines + s.service_charge - s.total) > src.reconcile_tolerance AND abs(i.lines + s.service_charge - s.discount_total - s.total) > src.reconcile_tolerance))
         ORDER BY s.sold_at DESC
