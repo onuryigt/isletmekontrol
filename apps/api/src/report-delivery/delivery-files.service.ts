@@ -41,12 +41,14 @@ export class DeliveryFilesService {
   /** Dosya saklanamazsa gönderim yine geçerlidir; hata günlüğe yazılır. */
   async save(accountId: string, deliveryId: string, files: StoredAttachment[], needs: DeliveryNeeds): Promise<void> {
     if (!files.length) return;
+    const fresh: StoredAttachment[] = [];
     try {
       for (const f of files) {
         if (f.blobId) continue;
         const blobId = randomUUID();
         await this.storage.write(accountId, blobId, f.content);
         f.blobId = blobId;
+        fresh.push(f);
       }
       const expiresAt = new Date(Date.now() + DELIVERY_FILE_TTL_DAYS * DAY_MS);
       await this.db.run({ accountId }, (tx) =>
@@ -56,6 +58,9 @@ export class DeliveryFilesService {
       );
     } catch (e) {
       this.logger.error(`Gönderilen rapor dosyası saklanamadı (${deliveryId}): ${(e as Error).message}`);
+      // Kaydı olmayan içerik diskte kalmasın; sonraki alıcı aynı içeriği yeniden yazar.
+      await this.dropBlobs(accountId, fresh.map((f) => f.blobId!));
+      for (const f of fresh) delete f.blobId;
     }
   }
 

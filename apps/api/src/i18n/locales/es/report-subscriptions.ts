@@ -24,6 +24,7 @@ const dict: Record<string, string> = {
   "Seçilen bölümleri görme izni yok.": "Sin permiso para ver las secciones elegidas.",
   "Aylık gönderim için gün seçin.": "Elija un día para el envío mensual.",
   "{name} bu kapsamdaki şubelerin stoğunu göremiyor; alıcı olarak eklenemez.": "{name} no puede ver el stock de las sucursales de este ámbito y no se puede añadir como destinatario.",
+  "{name} seçilen bölüm ve raporlardan hiçbirini göremiyor; alıcı olarak eklenemez.": "{name} no puede ver ninguna de las secciones ni de los informes elegidos y no se puede añadir como destinatario.",
   "Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.": "El aviso de horas de personal requiere permiso para ver las horas de trabajo.",
   "Personel-saat alt eşiği tanımlı değil.": "No hay un umbral mínimo definido para las horas de personal.",
   "Çalışma saati farkı uyarısı için raporları görme izni gerekir.": "El aviso de diferencia de horas requiere permiso para ver los informes.",

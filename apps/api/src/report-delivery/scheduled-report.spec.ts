@@ -15,8 +15,10 @@ describe('abonelikteki rapor süzgeci', () => {
   });
 
   it('dönem raporun kendi tarih alanlarına yazılır', () => {
-    expect(reportQuery('ledger', { orderType: 'DELIVERY' }, scope, period)).toMatchObject({ orderType: 'DELIVERY', from: period.from, to: period.to, businessId: 'b1' });
-    expect(reportQuery('day-compare', {}, { businessId: 'b1', branchId: 's1' }, period)).toMatchObject({ day: '2026-11-30', day2: '2026-11-23', branchId: 's1' });
-    expect(reportQuery('days-side', {}, scope, period).days).toBe('2026-11-24,2026-11-25,2026-11-26,2026-11-27,2026-11-28,2026-11-29,2026-11-30');
+    expect(reportQuery('ledger', { orderType: 'DELIVERY' }, scope, period, '2026-12-01')).toMatchObject({ orderType: 'DELIVERY', from: period.from, to: period.to, businessId: 'b1' });
+    expect(reportQuery('day-compare', {}, { businessId: 'b1', branchId: 's1' }, period, '2026-12-01')).toMatchObject({ day: '2026-11-30', day2: '2026-11-23', branchId: 's1' });
+    expect(reportQuery('days-side', {}, scope, period, '2026-12-01').days).toBe('2026-11-24,2026-11-25,2026-11-26,2026-11-27,2026-11-28,2026-11-29,2026-11-30');
+    // Bitmemiş dönemin önizlemesi gelecek günü istemez.
+    expect(reportQuery('day-compare', {}, scope, period, '2026-11-20')).toMatchObject({ day: '2026-11-20', day2: '2026-11-13', to: period.to });
   });
 });

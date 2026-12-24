@@ -39,13 +39,14 @@ export async function reportFilters(raw: Record<string, unknown>, scope: { busin
 }
 
 /** Kayıtlı süzgeç ve gönderim dönemi → rapor isteği. */
-export function reportQuery(slug: string, params: Record<string, string>, scope: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): DepthQueryDto {
-  // Tek tarih aralığı almayan raporlar dönemin son gününe göre kurulur.
+export function reportQuery(slug: string, params: Record<string, string>, scope: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }, today: string): DepthQueryDto {
+  // Tek tarih aralığı almayan raporlar dönemin son gününe göre kurulur; önizlemede dönem henüz bitmemiş olabilir.
+  const last = period.to < today ? period.to : today;
   const days =
     slug === 'day-compare'
-      ? { day: period.to, day2: addDays(period.to, -7) }
+      ? { day: last, day2: addDays(last, -7) }
       : slug === 'days-side'
-        ? { days: Array.from({ length: 7 }, (_, i) => addDays(period.to, i - 6)).join(',') }
+        ? { days: Array.from({ length: 7 }, (_, i) => addDays(last, i - 6)).join(',') }
         : {};
   return plainToInstance(DepthQueryDto, {
     ...params,

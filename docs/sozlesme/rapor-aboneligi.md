@@ -46,13 +46,13 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran değişmeden çalışır: yeni
 | Rapor yok ya da kişinin göremediği rapor | `404` |
 | Bilinmeyen ya da geçersiz süzgeç, kapsamla çelişen şube | `400` |
 | Aylıkta gün yok; ne bölüm ne rapor seçilmiş | `400` |
-| Alıcı seçilenlerden hiçbirini göremiyor | `400` |
+| Alıcı seçilenlerden hiçbirini göremiyor (rapor `staff-hours` ise çalışma saatlerini, `staff-demographics` ise personeli görme izni de aranır) | `400` |
 
 ## Alıcının yetkisi
 
 İçerik her alıcı için onun o anki izniyle hazırlanır; görmediği bölüm ve rapor hiç yazılmaz. `GET /report-subscriptions/recipients` satırında `canSeeSales` yanında `canSeeStock` gelir. Yalnız stok izni olan kişi, stok bölümü (`stockCritical`, `stockOnHand`) seçili abonelikte alıcı olabilir. Hesap dışı adrese aboneliği kaydedenin izniyle gider.
 
-Önizleme, önizleyen kişinin izniyledir ve iki yeni alan döner: `hiddenSections: ["stockOnHand"]` ve `report: { "title", "filename", "bytes", "rows", "attached", "error" }`. `attached: false` dosyanın e-postaya sığmadığını ve yalnız panelden ineceğini söyler.
+Önizleme (taslak ve `GET /report-subscriptions/:id/preview`) önizleyen kişinin izniyledir ve iki yeni alan döner: `hiddenSections: ["stockOnHand"]` ve `report: { "title", "filename", "bytes", "rows", "attached", "error" }`. `attached: false` dosyanın e-postaya sığmadığını ve yalnız panelden ineceğini söyler.
 
 ## Geçmiş gönderimler ve dosyalar
 
@@ -64,6 +64,7 @@ Sunucu hazır, ekran yapılmadı. Bugünkü ekran değişmeden çalışır: yeni
 ```
 
 - `uncertain: true`: sunucu gönderirken kapandı, e-posta gitmiş olabilir; "Sonucu bilinmiyor" yazılır, "Gönderilemedi" değil.
+- Bir alıcının içeriği hazırlanamazsa (ör. satışlar iki para biriminde) yalnız o satır `FAILED` olur, `error` nedeni yazar; ötekilere gider. Hiçbiri hazırlanamazsa `recipient: "-"` olan tek satır yazılır.
 - Aynı alıcı aynı dönemde başarısız olup sonra gönderildiyse iki satır görünür.
 - `downloadable: false` ise düğme kapalı gösterilir.
 
