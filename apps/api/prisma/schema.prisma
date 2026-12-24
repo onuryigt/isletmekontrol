@@ -6791,6 +6791,10 @@ model ApiKey {
   createdByName String?     @map("created_by_name")
   /// Günlük (İstanbul günü) kabul edilen istek tavanı; aşılınca 429. Boş: tavan yok.
   dailyLimit    Int?        @map("daily_limit")
+  /// Verilen veri grupları (SALES, STAFF, STOCK). Boş dizi: sınır yok (ayrım gelmeden önceki anahtarlar).
+  dataGroups    String[]    @default([]) @map("data_groups")
+  /// Bu anahtar yenilemeyle açıldıysa yerine geçtiği anahtar; eskisi `expiresAt` anında kapanır.
+  rotatedFromId String?     @map("rotated_from_id") @db.Uuid
   createdAt     DateTime    @default(now()) @map("created_at")
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
@@ -6799,8 +6803,75 @@ model ApiKey {
   requests ApiRequestLog[]
 
   @@unique([accountId, id])
+  @@unique([accountId, rotatedFromId])
   @@index([accountId])
   @@map("api_keys")
+}
+
+/// Dış sisteme olay bildirimi: alıcı adresi. İmza anahtarı şifreli durur (AES-256-GCM), yalnız oluşturulurken görünür.
+/// Hesap yabancı anahtarı göçtedir; `Account` modeline ilişki eklenmedi.
+model WebhookEndpoint {
+  id                  String    @id @default(uuid()) @db.Uuid
+  accountId           String    @map("account_id") @db.Uuid
+  name                String
+  url                 String
+  /// Olay türleri (bkz. src/api-access/webhook-events.ts).
+  events              String[]
+  /// Boşsa hesabın bütün şubeleri.
+  branchIds           String[]  @map("branch_ids") @db.Uuid
+  /// Adres silinince boşaltılır.
+  secretEnc           String?   @map("secret_enc")
+  /// Anahtar yenilenince eskisiyle de imzalanan süre.
+  previousSecretEnc   String?   @map("previous_secret_enc")
+  previousSecretUntil DateTime? @map("previous_secret_until")
+  active              Boolean   @default(true)
+  /// MANUAL ya da FAILING (üç gün boyunca hiçbir gönderim başarılı olmadı).
+  pausedReason        String?   @map("paused_reason")
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  failingSince        DateTime? @map("failing_since")
+  /// Alıcı yanıt vermiyorsa bu ana kadar yeni deneme yapılmaz.
+  blockedUntil        DateTime? @map("blocked_until")
+  lastAttemptAt       DateTime? @map("last_attempt_at")
+  lastSuccessAt       DateTime? @map("last_success_at")
+  createdById         String?   @map("created_by_id") @db.Uuid
+  createdByName       String?   @map("created_by_name")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  archivedAt          DateTime? @map("archived_at")
+
+  deliveries WebhookDelivery[]
+
+  @@unique([accountId, id])
+  @@map("webhook_endpoints")
+}
+
+/// Kuyruktaki ve gönderilmiş olaylar. Olay, haber verdiği kayıtla aynı işlemde yazılır; 30 gün tutulur.
+model WebhookDelivery {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  endpointId    String    @map("endpoint_id") @db.Uuid
+  /// Alıcının tekrarları ayıklayacağı kimlik: aynı olay her alıcıda ve her denemede aynıdır.
+  eventId       String    @map("event_id") @db.Uuid
+  event         String
+  branchId      String?   @map("branch_id") @db.Uuid
+  /// Satış olayında fişin kimliği: yeniden açılan fişin iptali, duyurulmuşsa duyurulur.
+  saleId        String?   @map("sale_id") @db.Uuid
+  payload       Json
+  /// PENDING, DELIVERED, FAILED (denemeler bitti), CANCELLED (adres silindi).
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  /// Sıradaki deneme anı; alınan satırda gönderim payı kadar ileridedir.
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  /// Son denemeler: [{ at, durationMs, status, error }]. Alıcının yanıt gövdesi saklanmaz.
+  attemptLog    Json      @default("[]") @map("attempt_log")
+  deliveredAt   DateTime? @map("delivered_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  endpoint WebhookEndpoint @relation(fields: [accountId, endpointId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, endpointId, createdAt])
+  @@index([createdAt])
+  @@map("webhook_deliveries")
 }
 
 /// Anahtar başına günlük istek sayacı (süresiz tutulur).

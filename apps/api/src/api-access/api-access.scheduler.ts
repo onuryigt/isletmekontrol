@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../db/prisma.service';
 import { API_LOG_RETENTION_DAYS } from './api-access.service';
+import { WEBHOOK_RETENTION_DAYS } from './webhooks.service';
 
 /**
  * İstek kaydı ve kasa olay günlüğü satırları 90 gün tutulur; günlük sayaçlar
@@ -18,12 +19,26 @@ export class ApiAccessScheduler implements OnApplicationBootstrap, OnApplication
   onApplicationBootstrap() {
     const hours = Number(process.env.API_LOG_PRUNE_HOURS ?? 0);
     if (!Number.isFinite(hours) || hours <= 0) return;
-    this.timer = setInterval(() => void this.prune(), hours * 3_600_000);
+    this.timer = setInterval(() => void this.prune().then(() => this.pruneWebhooks()), hours * 3_600_000);
     this.timer.unref();
   }
 
   onApplicationShutdown() {
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Dış sisteme giden olayların içeriği 30 gün tutulur; büyük birikim parça parça silinir. */
+  async pruneWebhooks(now = new Date()) {
+    const before = new Date(now.getTime() - WEBHOOK_RETENTION_DAYS * 86_400_000);
+    let total = 0;
+    try {
+      for (let n = -1; n !== 0; total += n) {
+        n = Number((await this.db.run({}, (tx) => tx.$queryRaw<{ n: number }[]>(Prisma.sql`SELECT webhook_deliveries_prune(${before}::timestamp) AS n`)))[0]?.n ?? 0);
+      }
+    } catch (e) {
+      this.logger.error(`Eski bildirim kayıtları silinemedi: ${(e as Error).message}`);
+    }
+    return total;
   }
 
   async prune(now = new Date()) {
