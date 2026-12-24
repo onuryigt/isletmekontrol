@@ -3,11 +3,15 @@
  * çiftlerini tek tek listeler; birkaç bin fişte PostgreSQL "stack depth
  * limit exceeded" ile düşüyordu (prim sonuçları ekranı, demo verisi).
  * Burada 9.000 fiş ve 18.000 kalemle uçların çalıştığı denenir.
+ *
+ * Tablo istatistiği bilerek eski bırakılır: satışlarını yeni aktaran işletme
+ * istatistikte yoktur. O durumda prim sonuçları 49 saniye sürüp 503 veriyordu.
  */
 import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 
 const DAY = 86_400_000;
 const monday = (() => {
@@ -21,6 +25,10 @@ describe('büyük hacim', () => {
   let app: INestApplication;
   let A: SignedUp;
   const SALES = 9_000;
+  let owner: Client;
+  const autoAnalyze = async (on: boolean) => {
+    for (const t of ['sales', 'sale_items', 'sale_payments']) await owner.query(`ALTER TABLE ${t} ${on ? 'RESET (autovacuum_enabled)' : 'SET (autovacuum_enabled = false)'}`);
+  };
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -28,8 +36,27 @@ describe('büyük hacim', () => {
     const api = as(app, A.token, A.accountId);
     await api.put('/modules/SALES').send({ enabled: true }).expect(200);
     await api.put('/modules/BONUS').send({ enabled: true }).expect(200);
-    const src = await api.post('/sales-sources').send({ businessId: A.businessId, name: 'Kasa', kind: 'API' }).expect(201);
-    const key = await api.post(`/sales-sources/${src.body.id}/keys`).send({ branchId: A.branchId, name: 'Kasa 1' }).expect(201);
+    const keyOf = async (k: SignedUp) => {
+      const src = await as(app, k.token, k.accountId).post('/sales-sources').send({ businessId: k.businessId, name: 'Kasa', kind: 'API' }).expect(201);
+      return (await as(app, k.token, k.accountId).post(`/sales-sources/${src.body.id}/keys`).send({ branchId: k.branchId, name: 'Kasa 1' }).expect(201)).body.key as string;
+    };
+    const send = (key: string, sales: object[]) => request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales }).expect(200);
+
+    // İstatistik yalnız başka işletmelerin satışlarını bilir.
+    for (let n = 0; n < 3; n++) {
+      const other = await signup(app, `Öteki Kafe ${n}`);
+      await as(app, other.token, other.accountId).put('/modules/SALES').send({ enabled: true }).expect(200);
+      await send(await keyOf(other), Array.from({ length: 400 }, (_, i) => ({
+        externalId: `o${i}`, soldAt: new Date(monday.getTime() + (i % 7) * DAY + 8 * 3_600_000).toISOString(), total: 200,
+        items: [{ name: 'Latte', quantity: 1, unitPrice: 100 }, { name: 'Tost', quantity: 1, unitPrice: 100 }],
+      })));
+    }
+    owner = new Client({ connectionString: testEnv().ownerUrl });
+    await owner.connect();
+    await autoAnalyze(false);
+    await owner.query('ANALYZE sales, sale_items, sale_payments');
+
+    const key = await keyOf(A);
     const batch = 500;
     for (let b = 0; b < SALES / batch; b++) {
       const sales = Array.from({ length: batch }, (_, i) => {
@@ -46,10 +73,14 @@ describe('büyük hacim', () => {
           ],
         };
       });
-      await request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key.body.key}`).send({ sales }).expect(200);
+      await send(key, sales);
     }
   }, 600_000);
-  afterAll(() => app.close());
+  afterAll(async () => {
+    await autoAnalyze(true);
+    await owner.end();
+    await app.close();
+  });
 
   it('prim sonuçları binlerce fiş ve kalemle hesaplanır', async () => {
     const api = as(app, A.token, A.accountId);
