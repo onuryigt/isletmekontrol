@@ -15,6 +15,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { businessToday, finBranch, latestToday } from '../finance/finance-common';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -198,20 +199,31 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const posted = await this.postedOf(tx, saleIds);
     const syncs = await tx.stockSaleSync.findMany({ where: { saleId: { in: saleIds } }, select: { saleId: true, businessDate: true } });
     const dayOf = new Map(syncs.map((s) => [s.saleId, s.businessDate]));
+    const wastes = await this.postedOf(tx, saleIds, WASTE_SOURCE);
+    // Düşüm kaydı olmayan fişin geri alımı deponun şubesinin süren iş gününe yazılır.
+    const today = await this.warehouseToday(tx, [...posted, ...wastes].flatMap(([, m]) => [...m.keys()].map((k) => k.split('|')[0])));
     const inputs: MovementInput[] = [];
     for (const [saleId, m] of posted)
       for (const [k, q] of m) {
         const [warehouseId, productId] = k.split('|');
-        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'SALE_REVERSAL' : 'SALE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? dbDay(iso(new Date())), sourceType: 'SALE', sourceId: saleId, note });
+        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'SALE_REVERSAL' : 'SALE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? today.get(warehouseId)!, sourceType: 'SALE', sourceId: saleId, note });
       }
     // POS-4: satış ekranı zayisi de geri alınır.
-    for (const [saleId, m] of await this.postedOf(tx, saleIds, WASTE_SOURCE))
+    for (const [saleId, m] of wastes)
       for (const [k, q] of m) {
         const [warehouseId, productId] = k.split('|');
-        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'WASTE_REVERSAL' : 'WASTE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? dbDay(iso(new Date())), sourceType: WASTE_SOURCE, sourceId: saleId, note });
+        inputs.push({ warehouseId, productId, type: q.isNegative() ? 'WASTE_REVERSAL' : 'WASTE', quantity: q.neg(), businessDate: dayOf.get(saleId) ?? today.get(warehouseId)!, sourceType: WASTE_SOURCE, sourceId: saleId, note });
       }
     if (inputs.length) await this.ledger.post(tx, { accountId, userId: null, name: SALE_ACTOR_NAME }, inputs, { allowNegative: true });
     return inputs.length;
+  }
+
+  private async warehouseToday(tx: Tx, warehouseIds: string[]) {
+    const rows = await tx.stockWarehouse.findMany({ where: { id: { in: [...new Set(warehouseIds)] } }, select: { id: true, branchId: true } });
+    const now = new Date();
+    const out = new Map<string, Date>();
+    for (const w of rows) out.set(w.id, dbDay(businessToday(await finBranch(tx, w.branchId), now)));
+    return out;
   }
 
   private async salesWarehouses(tx: Tx, branchIds: string[]) {
@@ -570,8 +582,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         if (!(await isModuleEnabled(tx, 'STOCK'))) throw new ForbiddenException('Stok modülü kapalı.');
         const setting = await tx.stockSettings.findUnique({ where: { businessId: dto.businessId } });
         if (!setting?.saleDeduction) throw new BadRequestException('Önce satıştan stok düşümünü açın.');
-        const range = resolveRange(dto.from, dto.to, iso(new Date()), 1, MAX_BACKFILL_DAYS);
         const branchIds = branches.map((b) => b.id);
+        const today = latestToday(await Promise.all(branchIds.map((id) => finBranch(tx, id))), new Date());
+        const range = resolveRange(dto.from, dto.to, today, 1, MAX_BACKFILL_DAYS);
         const where: Prisma.SaleWhereInput = { businessId: dto.businessId, branchId: { in: branchIds }, businessDate: { gte: range.from, lte: range.to } };
         const count = await tx.sale.count({ where });
         if (count > MAX_BACKFILL_SALES) throw new BadRequestException(tmsg('Aralıkta {count} fiş var; en çok {sayi} fiş bir seferde işlenir. Aralığı daraltın.', { count, sayi: MAX_BACKFILL_SALES }));
