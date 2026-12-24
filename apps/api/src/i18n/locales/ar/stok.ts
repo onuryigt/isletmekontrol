@@ -776,6 +776,9 @@ const sozluk: Record<string, string> = {
   "{ad}: {lotNo} partisi karantinada; gönderilemez.": "{ad}: الدفعة {lotNo} في الحجر؛ لا يمكن شحنها.",
   "{ad}: {lotNo} partisinde {miktar} {birim} var.": "{ad}: في الدفعة {lotNo} يوجد {miktar} {birim}.",
   "{sayi} partinin son kullanma tarihine sevk sınırından az gün kaldı; kontrol edip onaylayın.": "بقي على انتهاء صلاحية {sayi} من الدفعات أيام أقل من حد الشحن؛ تحققوا وأكدوا.",
+  "{ad} bu birime geçirilemez: {recete} reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.": "لا يمكن تحويل {ad} إلى هذه الوحدة: ستصبح الكمية في وصفة {recete} صفرًا. اختر وحدة أصغر.",
+  "{ad} açık bir üretim emrinde (No: {no}). Stok birimini değiştirmeden önce emri tamamlayın ya da iptal edin.": "{ad} موجود في أمر إنتاج مفتوح (رقم: {no}). أكمل الأمر أو ألغِه قبل تغيير وحدة المخزون.",
+  "Ürünün stok birimi bu sırada değişti. Sayfayı yenileyip yeniden deneyin.": "تغيّرت وحدة مخزون المنتج للتو. حدّث الصفحة وحاول مرة أخرى.",
 };
 
 export default sozluk;

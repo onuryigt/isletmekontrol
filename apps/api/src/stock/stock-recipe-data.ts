@@ -266,9 +266,9 @@ export interface RecipeUnitIssue {
 const DRIFT = 0.05;
 
 /**
- * Satırın düşülen miktarı girilen miktar ve birimle hâlâ tutuyor mu. Hareketi
- * olmayan kartın stok birimi değişince satırlar yeniden hesaplanmaz: 250 g'lık
- * satır kg'a dönen karttan 250 kg düşer.
+ * Satırın düşülen miktarı girilen miktar ve birimle hâlâ tutuyor mu. Kartın stok
+ * birimi değişince satırlar yeniden hesaplanır (`rebaseRecipes`); bu denetim
+ * başka aileye geçen birimi ve eskiden kalmış bozuk satırı gösterir.
  */
 export function unitIssueOf(line: { quantity: Dec; baseQuantity: Dec; wastePercent: Dec }, from: UnitRef, to: UnitRef): RecipeUnitIssue['reason'] | null {
   if (from.family !== to.family) return 'FAMILY';

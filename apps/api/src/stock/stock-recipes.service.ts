@@ -24,6 +24,7 @@ import { grossQuantity, MAX_RECIPE_LINES, profitOf, recipeCost, type RecipeShape
 import { actorName, assertSeesBusiness, coveredBusiness, requireAny, unitMap, unitsFor } from './stock-common';
 import { COST_READERS, StockCostsService } from './stock-costs.service';
 import { lockRows } from './stock-locks';
+import { lockUnits } from './stock-unit-change';
 import { ExportFile, exportFile } from './stock-products.service';
 import { createsCycle, extraCostOf, type ExtraCosts, extraCostsOf, lastSalePrices, loadRecipeData, mergeExtraCosts, RECIPE_INCLUDE, saleProducts, wasteKeeper } from './stock-recipe-data';
 import { CreateRecipeDto, IgnoreProductDto, PreviewRecipeDto, RecipeLineDto, RecipeQueryDto, SaleProductQueryDto, UpdateRecipeDto } from './stock2.dto';
@@ -514,6 +515,7 @@ export class StockRecipesService {
 
   private async save(tx: Tx, access: Access, id: string, dto: UpdateRecipeDto, actor: string, created: boolean) {
     const r = await tx.stockRecipe.findUniqueOrThrow({ where: { id } });
+    await lockUnits(tx, [...dto.lines, ...(dto.groups ?? []).flatMap((g) => g.options.flatMap((o) => o.lines))].map((l) => l.productId));
     const stored = await storedWaste(tx, id);
     const prepared = await this.prepareContent(tx, r, dto, stored);
     const extras = mergeExtraCosts(dto, r);

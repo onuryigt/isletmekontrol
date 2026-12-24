@@ -1,0 +1,130 @@
+/**
+ * Hareketi olmayan stok kartının birimi değişince reçetenin düşülen miktarı
+ * yeni birime çevrilir: 250 g'lık satır kg'a dönen karttan 250 kg düşmez.
+ */
+import request from 'supertest';
+
+import { SignedUp } from './helpers';
+import { istDay, pos5Setup, Pos5 } from './pos5-kit';
+
+jest.setTimeout(180_000);
+
+describe('stok biriminin değişmesi ve reçeteler', () => {
+  let k: Pos5;
+  let A: SignedUp;
+  let unit: Record<string, string>;
+  let category: string;
+  let depot: string;
+  let approver: { token: string };
+  const api = (p: { token: string } = A) => k.kit.api(p as SignedUp);
+  const make = async (path: string, body: object) => (await api().post(path).send({ businessId: A.businessId, ...body }).expect(201)).body.id as string;
+  const card = (name: string, u: string, type = 'RAW') => make('/stock/products', { categoryId: category, name, unitId: unit[u], type });
+  const toUnit = (id: string, u: string, status = 200) => api().patch(`/stock/products/${id}`).send({ unitId: unit[u] }).expect(status);
+  const recipe = (name: string, lines: object[], extra: object = {}) => make('/stock/recipes', { kind: 'MENU', productKey: `c:${name}`, name, lines, ...extra });
+  const base = async (recipeId: string, productId: string) => (await k.db.query('SELECT base_quantity::float8 AS q FROM stock_recipe_lines WHERE recipe_id = $1 AND product_id = $2 ORDER BY option_id NULLS FIRST', [recipeId, productId])).rows.map((r) => r.q);
+  const cardUnit = async (id: string) => (await k.db.query('SELECT unit_id FROM stock_products WHERE id = $1', [id])).rows[0].unit_id;
+
+  beforeAll(async () => {
+    k = await pos5Setup('Birim Lokantası', ['SALES', 'STOCK']);
+    A = k.A;
+    unit = Object.fromEntries((await api().get('/stock/units').expect(200)).body.items.map((u: any) => [u.abbreviation, u.id]));
+    category = await make('/stock/categories', { name: 'Hammadde' });
+    depot = (await api().get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.isSales).id;
+    await api().post('/roles').send({ name: 'Onaycı', permissions: ['PRODUCTION_MANAGE', 'PRODUCTION_APPROVE', 'STOCK_VIEW'].map((permission) => ({ permission, scope: 'BUSINESS' })) }).expect(201);
+    approver = await k.kit.invite('Onaycı', [{ businessId: A.businessId }], 'Onur Onay');
+  });
+  afterAll(async () => k?.close());
+
+  it('kartın ekranından: ana satır, seçenek satırı ve fire yeni birime çevrilir; satış doğru düşer', async () => {
+    const un = await card('Un', 'g');
+    const id = await recipe('Börek', [{ productId: un, quantity: 250, unitId: unit.g, wastePercent: 20 }], { groups: [{ name: 'Boy', required: false, options: [{ name: 'Büyük', lines: [{ productId: un, quantity: 0.1, unitId: unit.kg }] }] }] });
+    expect(await base(id, un)).toEqual([312.5, 100]);
+    await toUnit(un, 'kg');
+    expect(await base(id, un)).toEqual([0.3125, 0.1]);
+    // Girilen miktar ve birim değişmez.
+    expect((await api().get(`/stock/recipes/${id}`).expect(200)).body.lines[0]).toMatchObject({ quantity: 250, wastePercent: 20, baseQuantity: 0.3125, baseUnit: 'kg' });
+    const [row] = (await k.db.query(`SELECT meta FROM audit_logs WHERE action = 'stock.product_updated' AND entity_id = $1`, [un])).rows;
+    expect(row.meta.changed.recipeLines).toBe(2);
+
+    await api().post('/stock/entries').send({ warehouseId: depot, entryDate: istDay(1), lines: [{ productId: un, quantity: 10, unitId: unit.kg, unitPrice: 4_000 }] }).expect(201);
+    await api().put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: true, restockReturns: false }).expect(200);
+    const src = await make('/sales-sources', { name: 'Kasa', kind: 'API' });
+    const { key } = (await api().post(`/sales-sources/${src}/keys`).send({ branchId: A.branchId, name: 'Kasa' }).expect(201)).body;
+    const sale = { externalId: 'b1', soldAt: new Date(Date.now() - 60_000).toISOString(), total: 100, items: [{ name: 'Börek', quantity: 2, unitPrice: 50 }] };
+    await k.db.query('UPDATE stock_recipes SET product_key = $2 WHERE id = $1', [id, 'n:börek']);
+    await request(k.app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales: [sale] }).expect(200);
+    const left = (await k.db.query('SELECT quantity::float8 AS q FROM stock_levels WHERE warehouse_id = $1 AND product_id = $2', [depot, un])).rows[0].q;
+    expect(left).toBe(9.375);
+  });
+
+  it('dosyadan aktarmada da çevrilir; denemede hiçbir şey değişmez', async () => {
+    const seker = await card('Şeker', 'g');
+    const id = await recipe('Kek', [{ productId: seker, quantity: 40, unitId: unit.g }]);
+    const send = (dryRun: boolean) => api().post('/stock/products/import').send({ businessId: A.businessId, dryRun, rows: [{ name: 'Şeker', unit: 'kg' }] }).expect(200);
+    expect((await send(true)).body.summary).toMatchObject({ update: 1, error: 0 });
+    expect(await base(id, seker)).toEqual([40]);
+    expect((await send(false)).body.summary).toMatchObject({ update: 1, error: 0 });
+    expect(await base(id, seker)).toEqual([0.04]);
+    expect(await cardUnit(seker)).toBe(unit.kg);
+  });
+
+  it('miktarı 0 kalan birime geçilmez; reçete ve kart aynı kalır', async () => {
+    const safran = await card('Safran', 'g');
+    const id = await recipe('Pilav', [{ productId: safran, quantity: 0.02, unitId: unit.g }]);
+    const r = await toUnit(safran, 'kg', 409);
+    expect(r.body.message).toBe('Safran bu birime geçirilemez: Pilav reçetesindeki miktar 0 kalır. Daha küçük bir birim seçin.');
+    const file = (await api().post('/stock/products/import').send({ businessId: A.businessId, dryRun: false, rows: [{ name: 'Safran', unit: 'kg' }] }).expect(200)).body;
+    expect(file.rows[0]).toMatchObject({ action: 'ERROR', messages: [r.body.message] });
+    expect([await base(id, safran), await cardUnit(safran)]).toEqual([[0.02], unit.g]);
+  });
+
+  it('başka aileye geçen birimde satır olduğu gibi kalır', async () => {
+    const sut = await card('Süt', 'lt');
+    const id = await recipe('Sütlaç', [{ productId: sut, quantity: 200, unitId: unit.ml }]);
+    await toUnit(sut, 'kg');
+    expect(await base(id, sut)).toEqual([0.2]);
+  });
+
+  it('yarı mamulün verimi, bekleyen sürümü ve malzemesi yeni birime geçer; açık üretim emri birimi kilitler', async () => {
+    const maya = await card('Maya', 'g');
+    const hamur = await card('Hamur', 'g', 'SEMI');
+    const id = await make('/stock/recipes', { kind: 'SEMI', stockProductId: hamur, yieldQuantity: 5_000, explodeOnSale: true, lines: [{ productId: maya, quantity: 100, unitId: unit.g }] });
+    await api().post(`/production/recipes/${id}/versions`).send({ yieldQuantity: 6_000, lines: [{ productId: maya, quantity: 150, unitId: unit.g }], note: 'Daha çok maya' }).expect(201);
+    await toUnit(maya, 'kg');
+    await toUnit(hamur, 'kg');
+    expect(await base(id, maya)).toEqual([0.1]);
+    expect((await api().get(`/stock/recipes/${id}`).expect(200)).body.yieldQuantity).toBe(5);
+    const v = (await k.db.query(`SELECT id, yield_quantity::float8 AS y, lines FROM stock_recipe_versions WHERE recipe_id = $1 AND status = 'PENDING'`, [id])).rows[0];
+    expect([v.y, v.lines[0].baseQuantity]).toEqual([6, '0.15']);
+    await api(approver).post(`/production/versions/${v.id}/approve`).send({ note: 'Uygun' }).expect(201);
+    expect([await base(id, maya), (await api().get(`/stock/recipes/${id}`).expect(200)).body.yieldQuantity]).toEqual([[0.15], 6]);
+
+    const wo = (await api().post('/production/work-orders').send({ recipeId: id, sourceWarehouseId: depot, plannedDate: istDay(0), quantity: 6 }).expect(201)).body.order;
+    for (const c of [maya, hamur]) expect((await toUnit(c, 'g', 409)).body.message).toContain('açık bir üretim emrinde');
+    await api().post(`/production/work-orders/${wo.id}/cancel`).send({ reason: 'Vazgeçildi' }).expect(201);
+    await toUnit(maya, 'g');
+    expect(await base(id, maya)).toEqual([150]);
+  });
+
+  it('reçete kaydı ile birim değişikliği aynı anda gelince miktar kartın son birimiyle tutar', async () => {
+    const tuz = await card('Tuz', 'g');
+    const id = await recipe('Çorba', [{ productId: tuz, quantity: 10, unitId: unit.g }]);
+    for (let i = 0; i < 6; i++) {
+      const to = i % 2 ? 'g' : 'kg';
+      await Promise.all([
+        toUnit(tuz, to),
+        api().put(`/stock/recipes/${id}`).send({ lines: [{ productId: tuz, quantity: 20 + i, unitId: unit.g }] }).expect(200),
+      ]);
+      expect(await base(id, tuz)).toEqual([to === 'kg' ? (20 + i) / 1000 : 20 + i]);
+    }
+  });
+
+  it('yetkisiz rol ve başka işletme birimi değiştiremez', async () => {
+    const nane = await card('Nane', 'g');
+    await api(approver).patch(`/stock/products/${nane}`).send({ unitId: unit.kg }).expect(403);
+    const { signup } = await import('./helpers');
+    const other = await signup(k.app);
+    await k.kit.api(other).patch(`/stock/products/${nane}`).send({ unitId: unit.kg }).expect((r) => expect([403, 404]).toContain(r.status));
+    expect(await cardUnit(nane)).toBe(unit.g);
+  });
+});

@@ -54,6 +54,7 @@ Sıra sunucudan gelir: ikramda büyük tutar, açık adisyonda en eski, iptalde 
 
 - `FAMILY`: "Latte reçetesinde Süt ml olarak girilmiş, ürünün stok birimi kg."
 - `AMOUNT`: birim çevrilebilir ama ürünün stok birimi sonradan değişmiş; "Börek reçetesindeki Un miktarı eski birimde kalmış. Reçeteyi açıp kaydedin."
+  Yeni birim değişikliklerinde sunucu miktarı kendisi çevirir ([stok-birimi-degisimi](stok-birimi-degisimi.md)); bu neden yalnız eskiden bozulmuş satırda kalır.
 
 `optionName` doluysa satır o seçeneğindir. `recipeKind`: `MENU` ya da `SEMI` (yarı mamul).
 
