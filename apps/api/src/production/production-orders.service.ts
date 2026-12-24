@@ -28,7 +28,7 @@ import { CsvColumn } from '../reports/csv';
 import { Dec, dec, MOVEMENT_TYPES, MovementType, num, roundCost, ZERO } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, visibleBranches, warehousesOf } from '../stock/stock-common';
 import { MovementInput, StockLedger } from '../stock/stock-ledger';
-import { normalizeLotNo } from '../stock/stock-lots';
+import { normalizeLotNo, shelfLifeExpiry } from '../stock/stock-lots';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { extraCostOf } from '../stock/stock-recipe-data';
 import {
@@ -423,8 +423,12 @@ export class ProductionOrdersService {
     const stepLines = stepLineIds.length ? await tx.productionLine.findMany({ where: { id: { in: stepLineIds } }, select: { id: true, name: true } }) : [];
     const stepLineName = new Map(stepLines.map((l) => [l.id, l.name]));
     const canRun = access.coversBranch('PRODUCTION_MANAGE', branch);
+    const view = this.view(wo, access, branch, names);
+    // Tarih yazılmadan üretilen partinin günü raf ömründen hesaplanır; ekranda partinin günü görünür.
+    const outputMoves = new Set(movements.filter((m) => m.type === 'PRODUCTION_OUTPUT').map((m) => m.id));
+    const outputLot = lotOf.get(allocations.find((a) => outputMoves.has(a.movementId))?.lotId ?? '');
     return {
-      order: this.view(wo, access, branch, names),
+      order: { ...view, expiryDate: view.expiryDate ?? (outputLot?.expiryDate ? iso(outputLot.expiryDate) : null) },
       steps: steps.map((st) => ({
         id: st.id,
         stepNo: st.stepNo,
@@ -475,7 +479,7 @@ export class ProductionOrdersService {
         byName: m.createdByName,
         lots: allocations
           .filter((a) => a.movementId === m.id)
-          .map((a) => ({ lotId: a.lotId, lotNo: lotOf.get(a.lotId)?.lotNo ?? '', quantity: Number(a.quantity), recalled: !!lotOf.get(a.lotId)?.recallId })),
+          .map((a) => ({ lotId: a.lotId, lotNo: lotOf.get(a.lotId)?.lotNo ?? '', expiryDate: lotOf.get(a.lotId)?.expiryDate ? iso(lotOf.get(a.lotId)!.expiryDate!) : null, quantity: Number(a.quantity), recalled: !!lotOf.get(a.lotId)?.recallId })),
       })),
     };
   }
@@ -596,7 +600,7 @@ export class ProductionOrdersService {
     const day = documentDay(dayRaw, branch.tz);
     const snapshot = readSnapshot(wo.recipeSnapshot);
     const req = requirementOf(snapshot, qty);
-    const products = await tx.stockProduct.findMany({ where: { id: { in: [...req.keys(), wo.productId] } }, select: { id: true, lastCost: true, trackLots: true, archivedAt: true, name: true } });
+    const products = await tx.stockProduct.findMany({ where: { id: { in: [...req.keys(), wo.productId] } }, select: { id: true, lastCost: true, trackLots: true, archivedAt: true, name: true, shelfLifeDays: true } });
     const pOf = new Map(products.map((p) => [p.id, p]));
     const out = pOf.get(wo.productId);
     if (!out || out.archivedAt) throw new BadRequestException('Üretilen ürünün kartı arşivde.');
@@ -606,6 +610,7 @@ export class ProductionOrdersService {
     const inputs: MovementInput[] = [...req.entries()]
       .filter(([, q]) => q.gt(0))
       .map(([productId, q]) => ({ warehouseId: wo.sourceWarehouseId, productId, type: 'PRODUCTION_CONSUME', quantity: q.neg(), businessDate: day, sourceType: PRODUCTION_SOURCE, sourceId: wo.id, note: label }));
+    const lotNo = wo.lotNo ?? productionLotNo(day, wo.no);
     inputs.push({
       warehouseId: wo.outputWarehouseId,
       productId: wo.productId,
@@ -616,7 +621,7 @@ export class ProductionOrdersService {
       sourceType: PRODUCTION_SOURCE,
       sourceId: wo.id,
       note: label,
-      lot: out.trackLots ? { lotNo: wo.lotNo ?? productionLotNo(day, wo.no), expiryDate: wo.expiryDate } : null,
+      lot: out.trackLots ? { lotNo, expiryDate: wo.expiryDate ?? shelfLifeExpiry(day, out.shelfLifeDays), expiryComputed: !wo.expiryDate } : null,
     });
     await this.ledger.post(tx, { accountId: access.accountId, userId: access.userId, name }, inputs, { allowNegative: !!force });
     if (unitCost) await tx.stockProduct.update({ where: { id: wo.productId }, data: { lastCost: unitCost, lastCostAt: day } });
@@ -626,7 +631,7 @@ export class ProductionOrdersService {
         producedQuantity: { increment: qty },
         totalCost: { increment: cost.total },
         ...(cost.incomplete ? { costIncomplete: true } : {}),
-        ...(out.trackLots && !wo.lotNo ? { lotNo: productionLotNo(day, wo.no) } : {}),
+        ...(out.trackLots && !wo.lotNo ? { lotNo } : {}),
       },
     });
     await this.event(tx, access, wo.id, name, 'RECORD', { quantity: qty, cost: cost.total, day, note: force ? `${note?.trim() ? `${note.trim()} · ` : ''}Malzeme yetmeden kaydedildi` : note });

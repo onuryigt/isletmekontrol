@@ -14,7 +14,7 @@ import { CostChange, StockCostsService } from './stock-costs.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
 import { lockRows } from './stock-locks';
 import { syncLotBlocks } from './stock-lot-blocks';
-import { autoLotNo } from './stock-lots';
+import { autoLotNo, shelfLifeExpiry } from './stock-lots';
 import { entryKey, findRepeat, refuseReused, rememberRequest } from './stock-repeat';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
@@ -35,17 +35,20 @@ export interface EntryInput {
   lines: (Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'brand' | 'lotNo' | 'expiryDate'> & { unitPrice?: number | Dec | null })[];
 }
 
-/** Girişte son alış fiyatından sapma: eşiği (yüzde) aşan satırlar. Fiyatı ya da önceki maliyeti olmayan satır sayılmaz. */
+/**
+ * Girişte son alış fiyatından sapma: eşiği (yüzde) aşan satırlar. Fiyatı ya da önceki maliyeti olmayan
+ * satır sayılmaz. Ürünün kendi sınırı (`limit`) genel eşikten önce gelir; 0 o üründe denetimi kapatır.
+ */
 export function priceDeviations(
-  lines: { index: number; productId: string; name: string; baseCost: Dec | null; lastCost: Dec | null; unit: string }[],
+  lines: { index: number; productId: string; name: string; baseCost: Dec | null; lastCost: Dec | null; unit: string; limit?: number | null }[],
   thresholdPct: number | null,
 ) {
-  if (!thresholdPct) return [];
-  const out: { line: number; productId: string; name: string; unit: string; lastCost: number; newCost: number; pct: number }[] = [];
+  const out: { line: number; productId: string; name: string; unit: string; lastCost: number; newCost: number; pct: number; threshold: number }[] = [];
   for (const l of lines) {
-    if (!l.baseCost || !l.lastCost || l.lastCost.lte(0)) continue;
+    const limit = l.limit ?? thresholdPct;
+    if (!limit || !l.baseCost || !l.lastCost || l.lastCost.lte(0)) continue;
     const pct = Number(l.baseCost.sub(l.lastCost).div(l.lastCost).mul(100).toDecimalPlaces(1));
-    if (Math.abs(pct) >= thresholdPct) out.push({ line: l.index + 1, productId: l.productId, name: l.name, unit: l.unit, lastCost: Number(l.lastCost.toDecimalPlaces(2)), newCost: Number(l.baseCost.toDecimalPlaces(2)), pct });
+    if (Math.abs(pct) >= limit) out.push({ line: l.index + 1, productId: l.productId, name: l.name, unit: l.unit, lastCost: Number(l.lastCost.toDecimalPlaces(2)), newCost: Number(l.baseCost.toDecimalPlaces(2)), pct, threshold: limit });
   }
   return out;
 }
@@ -139,16 +142,16 @@ export class StockEntriesService {
   async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | Dec | null; storedPrice?: boolean }[]; confirmPriceDeviation?: boolean }, showCost = true) {
     const settings = await tx.purchaseSettings.findUnique({ where: { businessId }, select: { entryPriceAlert: true } });
     const threshold = settings ? settings.entryPriceAlert : 20;
-    if (!threshold) return [];
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: [...new Set(dto.lines.map((l) => l.productId))] }, businessId }, select: { id: true, name: true, unitId: true, lastCost: true, priceDeviationPct: true } });
+    if (!threshold && !cards.some((c) => c.priceDeviationPct)) return [];
     const units = await unitMap(tx);
-    const cards = await tx.stockProduct.findMany({ where: { id: { in: [...new Set(dto.lines.map((l) => l.productId))] }, businessId }, select: { id: true, name: true, unitId: true, lastCost: true } });
     const cardOf = new Map(cards.map((c) => [c.id, c]));
     const rows = dto.lines.flatMap((l, index) => {
       const p = cardOf.get(l.productId);
       const from = units.get(l.unitId);
       const to = p ? units.get(p.unitId) : undefined;
       if (!p || !from || !to || from.family !== to.family || l.unitPrice === null || l.unitPrice === undefined) return [];
-      return [{ index, productId: p.id, name: p.name, unit: to.abbreviation, baseCost: convertUnitPrice(l.unitPrice, from, to), lastCost: p.lastCost }];
+      return [{ index, productId: p.id, name: p.name, unit: to.abbreviation, baseCost: convertUnitPrice(l.unitPrice, from, to), lastCost: p.lastCost, limit: p.priceDeviationPct }];
     });
     const deviations = priceDeviations(rows, threshold);
     if (deviations.length && !dto.confirmPriceDeviation) {
@@ -156,7 +159,9 @@ export class StockEntriesService {
       throw new ConflictException({
         statusCode: 409,
         code: 'PRICE_DEVIATION',
-        message: tmsg('{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.', { sayi: deviations.length, threshold }),
+        message: deviations.every((d) => d.threshold === threshold)
+          ? tmsg('{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.', { sayi: deviations.length, threshold })
+          : tmsg('{sayi} satırda fiyat, ürünün son alış fiyatından sapma sınırını aşıyor; kontrol edip onaylayın.', { sayi: deviations.length }),
         threshold,
         deviations,
       });
@@ -172,7 +177,7 @@ export class StockEntriesService {
     const { warehouse, entryDate } = input;
     const units = await unitMap(tx);
     const ids = [...new Set(input.lines.map((l) => l.productId))];
-    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, lastCost: true, archivedAt: true, trackLots: true } });
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, lastCost: true, archivedAt: true, trackLots: true, shelfLifeDays: true } });
     const cardOf = new Map(cards.map((p) => [p.id, p]));
     const prepared = input.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
@@ -230,7 +235,14 @@ export class StockEntriesService {
         businessDate: entryDate,
         sourceType: 'STOCK_ENTRY',
         sourceId: entry.id,
-        lot: p.product.trackLots ? { lotNo: p.line.lotNo?.trim() || autoLotNo(entryDate, p.index + 1), expiryDate: p.line.expiryDate ? new Date(`${p.line.expiryDate}T00:00:00Z`) : null } : null,
+        lot: p.product.trackLots
+          ? {
+              lotNo: p.line.lotNo?.trim() || autoLotNo(entryDate, p.index + 1),
+              autoNo: !p.line.lotNo?.trim(),
+              expiryDate: p.line.expiryDate ? new Date(`${p.line.expiryDate}T00:00:00Z`) : shelfLifeExpiry(entryDate, p.product.shelfLifeDays),
+              expiryComputed: !p.line.expiryDate,
+            }
+          : null,
       })),
     );
     // Satış ekranı parti engeli: yeni stok kullanılabilir miktarı artırmış olabilir.
@@ -412,6 +424,8 @@ export class StockEntriesService {
     const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_ENTRY'], { branchId: e.branchId });
     const branch = branches[0];
     const show = seesCost(access, [branch]);
+    const entered = await tx.stockLotAllocation.groupBy({ by: ['lotId'], where: { sourceType: 'STOCK_ENTRY', sourceId: id, quantity: { gt: 0 } }, _sum: { quantity: true } });
+    const lots = await tx.stockLot.findMany({ where: { id: { in: entered.map((a) => a.lotId) } }, select: { id: true, productId: true, lotNo: true, expiryDate: true, expiryComputed: true }, orderBy: [{ createdAt: 'asc' }, { lotNo: 'asc' }] });
     return {
       id: e.id,
       entryDate: iso(e.entryDate),
@@ -432,6 +446,8 @@ export class StockEntriesService {
       cancelledByName: e.cancelledByName,
       cancelReason: e.cancelReason,
       canCancel: e.status === 'ACTIVE' && access.coversBranch('STOCK_ENTRY', branch),
+      /** Girişin yazıldığı partiler; `expiryComputed`: gün raf ömründen hesaplandı. */
+      lots: lots.map((l) => ({ id: l.id, productId: l.productId, lotNo: l.lotNo, expiryDate: l.expiryDate ? iso(l.expiryDate) : null, expiryComputed: l.expiryComputed, quantity: Number(entered.find((a) => a.lotId === l.id)?._sum.quantity ?? 0) })),
       lines: e.lines.map((l) => ({
         id: l.id,
         productId: l.productId,

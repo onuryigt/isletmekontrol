@@ -35,6 +35,10 @@ import { tmsg } from '../i18n/msg';
 export interface LotInput {
   lotNo: string;
   expiryDate?: Date | null;
+  /** Günü raf ömründen hesaplandı: partinin yazılı günü varsa o geçerlidir. */
+  expiryComputed?: boolean;
+  /** Numara kendiliğinden verildi: günü başka olan mal ayrı partiye girer. */
+  autoNo?: boolean;
 }
 
 export interface LotMovement {
@@ -64,6 +68,16 @@ export function normalizeLotNo(raw: string): string {
 /** Otomatik parti numarası (giriş belgesinden partisiz gelen satırlar için): G + giriş günü + sıra. */
 export function autoLotNo(day: Date, seq: number): string {
   return `G${day.toISOString().slice(0, 10).replace(/-/g, '')}-${seq}`;
+}
+
+/** Mal gününden raf ömrü kadar sonrası. Raf ömrü yoksa boş. */
+export function shelfLifeExpiry(day: Date, shelfLifeDays: number | null | undefined): Date | null {
+  return shelfLifeDays ? new Date(day.getTime() + shelfLifeDays * 86_400_000) : null;
+}
+
+/** İki gün (UTC gece yarısı) arasındaki gün sayısı. */
+export function daysUntil(expiry: Date, day: Date): number {
+  return Math.round((Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) - Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate())) / 86_400_000);
 }
 
 /** Oransal dağıtım: toplamı tam `total` olan paylar (son pay yuvarlama farkını alır). */
@@ -151,13 +165,13 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
       });
       const out = sent.map((s) => ({ lotId: s.lotId, qty: (s._sum.quantity ?? ZERO).neg() })).filter((s) => s.qty.isPositive());
       if (out.length) {
-        const srcLots = await tx.stockLot.findMany({ where: { id: { in: out.map((o) => o.lotId) } }, select: { id: true, lotNo: true, expiryDate: true } });
+        const srcLots = await tx.stockLot.findMany({ where: { id: { in: out.map((o) => o.lotId) } }, select: { id: true, lotNo: true, expiryDate: true, expiryComputed: true } });
         const srcOf = new Map(srcLots.map((l) => [l.id, l]));
         const shares = splitProportionally(rest, out.map((o) => o.qty));
         for (let i = 0; i < out.length; i++) {
           const src = srcOf.get(out[i].lotId);
           if (!src || shares[i].lte(0)) continue;
-          const lot = await openLot(tx, m, { lotNo: src.lotNo, expiryDate: src.expiryDate }, src.id);
+          const lot = await openLot(tx, m, { lotNo: src.lotNo, expiryDate: src.expiryDate, expiryComputed: src.expiryComputed }, src.id);
           await allocate(lot.id, shares[i], true);
         }
       }
@@ -186,15 +200,27 @@ export async function applyLotMovement(tx: Tx, m: LotMovement): Promise<void> {
 
 /** Partiyi açar ya da var olanı döner. Aynı parti numarası farklı son kullanma tarihiyle gelirse reddedilir. */
 async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: string | null) {
-  const lotNo = normalizeLotNo(input.lotNo);
+  let lotNo = normalizeLotNo(input.lotNo);
   if (!lotNo || lotNo.length > LOT_NO_MAX) throw new BadRequestException(tmsg('Parti numarası 1–{sayi} karakter olmalı.', { sayi: LOT_NO_MAX }));
   const expiry = input.expiryDate ?? null;
-  const existing = await tx.stockLot.findUnique({ where: { warehouseId_productId_lotNo: { warehouseId: m.warehouse.id, productId: m.productId, lotNo } }, select: { id: true, expiryDate: true } });
+  const computed = !!expiry && !!input.expiryComputed;
+  const find = (no: string) => tx.stockLot.findUnique({ where: { warehouseId_productId_lotNo: { warehouseId: m.warehouse.id, productId: m.productId, lotNo: no } }, select: { id: true, expiryDate: true, expiryComputed: true } });
+  const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
+  let existing = await find(lotNo);
+  if (input.autoNo && expiry) {
+    const base = lotNo;
+    for (let n = 2; existing?.expiryDate && dayOf(existing.expiryDate) !== dayOf(expiry); n++) existing = await find((lotNo = `${base}-${n}`));
+  }
   if (existing) {
-    const a = existing.expiryDate?.toISOString().slice(0, 10) ?? null;
-    const b = expiry?.toISOString().slice(0, 10) ?? null;
+    const a = dayOf(existing.expiryDate);
+    const b = dayOf(expiry);
+    if (a && b && a !== b && (computed || existing.expiryComputed)) {
+      if (existing.expiryComputed && (!computed || b < a)) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry, expiryComputed: computed } });
+      return existing;
+    }
     if (a && b && a !== b) throw new BadRequestException(tmsg('{lotNo} partisi bu depoda {a} son kullanma tarihiyle kayıtlı; farklı tarihle eklenemez.', { lotNo, a }));
-    if (!a && b) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry } });
+    if (!a && b) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryDate: expiry, expiryComputed: computed } });
+    else if (b && existing.expiryComputed && !computed) await tx.stockLot.update({ where: { id: existing.id }, data: { expiryComputed: false } });
     return existing;
   }
   // Süren geri çağırma varsa yeni gelen kopya da kullanımdan çekilir.
@@ -213,6 +239,7 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
       productId: m.productId,
       lotNo,
       expiryDate: expiry,
+      expiryComputed: computed,
       parentLotId,
       sourceType: m.sourceType,
       sourceId: m.sourceId ?? null,
@@ -226,7 +253,7 @@ async function openLot(tx: Tx, m: LotMovement, input: LotInput, parentLotId: str
 export type ExpiryState = 'EXPIRED' | 'SOON' | 'OK' | 'NONE';
 export function expiryState(expiry: Date | null, today: Date, soonDays: number): ExpiryState {
   if (!expiry) return 'NONE';
-  const days = Math.round((Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) - Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) / 86_400_000);
+  const days = daysUntil(expiry, today);
   if (days < 0) return 'EXPIRED';
   if (days <= soonDays) return 'SOON';
   return 'OK';

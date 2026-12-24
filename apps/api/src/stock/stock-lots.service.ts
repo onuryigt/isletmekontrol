@@ -23,7 +23,7 @@ import { actorName, coveredBranch, ensureWasteReasons, iso, requireAny, stockRep
 import { StockLedger } from './stock-ledger';
 import { lockProducts } from './stock-locks';
 import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
-import { estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
+import { daysUntil, estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
 import { CloseRecallDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto } from './stock-lots.dto';
 import { cleanFileName, detectRecallDoc, MAX_RECALL_DOC_BYTES, MAX_RECALL_DOCS, StockRecallDocsStorage } from './stock-recall-docs-storage';
 import { tmsg } from '../i18n/msg';
@@ -48,6 +48,7 @@ const LOT_SELECT = {
   id: true,
   lotNo: true,
   expiryDate: true,
+  expiryComputed: true,
   receivedQuantity: true,
   remaining: true,
   recallId: true,
@@ -60,12 +61,10 @@ const LOT_SELECT = {
   quarantineReason: true,
   quarantinedByName: true,
   warehouse: { select: { id: true, name: true } },
-  product: { select: { id: true, name: true, code: true, lastCost: true, unit: { select: { abbreviation: true } } } },
+  product: { select: { id: true, name: true, code: true, lastCost: true, expiryWarnDays: true, unit: { select: { abbreviation: true } } } },
 } satisfies Prisma.StockLotSelect;
 type LotRow = Prisma.StockLotGetPayload<{ select: typeof LOT_SELECT }>;
 
-const daysLeft = (expiry: Date | null, today: Date) =>
-  expiry ? Math.round((Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth(), expiry.getUTCDate()) - today.getTime()) / 86_400_000) : null;
 
 @Injectable()
 export class StockLotsService {
@@ -95,12 +94,17 @@ export class StockLotsService {
         ...(q.productId ? { productId: q.productId } : {}),
         ...(text ? { OR: [trContains('lotNo', text), { product: trContains('name', text) }, { product: trContains('code', text) }] } : {}),
       };
-      const soonLimit = new Date(today.getTime() + soonDays * 86_400_000);
+      // Uyarı günü yazılmış ürünler kendi gününü, ötekiler genel değeri kullanır.
+      const limitOf = (days: number) => new Date(today.getTime() + days * 86_400_000);
+      const warnDays = q.state === 'SOON' ? (await tx.stockProduct.findMany({ where: { expiryWarnDays: { not: null }, lots: { some: { branchId: { in: branches.map((b) => b.id) } } } }, select: { expiryWarnDays: true }, distinct: ['expiryWarnDays'] })).map((p) => p.expiryWarnDays!) : [];
+      const soonWhere: Prisma.StockLotWhereInput = {
+        AND: [{ OR: [{ product: { expiryWarnDays: null }, expiryDate: { gte: today, lte: limitOf(soonDays) } }, ...warnDays.map((d) => ({ product: { expiryWarnDays: d }, expiryDate: { gte: today, lte: limitOf(d) } }))] }],
+      };
       const state = q.state ?? 'ACTIVE';
       const where: Prisma.StockLotWhereInput = {
         ...base,
         ...(state === 'ACTIVE' ? { remaining: { gt: 0 } } : {}),
-        ...(state === 'SOON' ? { remaining: { gt: 0 }, recallId: null, quarantinedAt: null, expiryDate: { gte: today, lte: soonLimit } } : {}),
+        ...(state === 'SOON' ? { remaining: { gt: 0 }, recallId: null, quarantinedAt: null, ...soonWhere } : {}),
         ...(state === 'EXPIRED' ? { remaining: { gt: 0 }, expiryDate: { lt: today } } : {}),
         ...(state === 'RECALLED' ? { recallId: { not: null } } : {}),
         ...(state === 'QUARANTINE' ? { quarantinedAt: { not: null } } : {}),
@@ -108,12 +112,12 @@ export class StockLotsService {
       };
       const [rows, active] = await Promise.all([
         tx.stockLot.findMany({ where, select: LOT_SELECT, orderBy: [{ expiryDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }], take: LIST_LIMIT + 1 }),
-        tx.stockLot.findMany({ where: { ...base, remaining: { gt: 0 } }, select: { expiryDate: true, remaining: true, recallId: true, quarantinedAt: true, product: { select: { lastCost: true } } } }),
+        tx.stockLot.findMany({ where: { ...base, remaining: { gt: 0 } }, select: { expiryDate: true, remaining: true, recallId: true, quarantinedAt: true, product: { select: { lastCost: true, expiryWarnDays: true } } } }),
       ]);
       const summary = { active: 0, soon: 0, expired: 0, recalled: 0, quarantined: 0, soonValue: 0, expiredValue: 0 };
       for (const l of active) {
         summary.active++;
-        const s = expiryState(l.expiryDate, today, soonDays);
+        const s = expiryState(l.expiryDate, today, l.product.expiryWarnDays ?? soonDays);
         const value = valueOf(l.remaining, l.product.lastCost) ?? 0;
         if (l.recallId) summary.recalled++;
         if (l.quarantinedAt) summary.quarantined++;
@@ -145,8 +149,11 @@ export class StockLotsService {
       id: l.id,
       lotNo: l.lotNo,
       expiryDate: l.expiryDate ? iso(l.expiryDate) : null,
-      expiryState: expiryState(l.expiryDate, today, soonDays) as ExpiryState,
-      daysLeft: daysLeft(l.expiryDate, today),
+      /** Gün raf ömründen hesaplandı (etiketten yazılmadı). */
+      expiryComputed: l.expiryComputed,
+      expiryState: expiryState(l.expiryDate, today, l.product.expiryWarnDays ?? soonDays) as ExpiryState,
+      warnDays: l.product.expiryWarnDays ?? soonDays,
+      daysLeft: l.expiryDate ? daysUntil(l.expiryDate, today) : null,
       product: { id: l.product.id, name: l.product.name, code: l.product.code, unit: l.product.unit.abbreviation },
       warehouse: l.warehouse,
       branch: { id: l.branchId, name: branchName },
