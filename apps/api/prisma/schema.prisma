@@ -2058,7 +2058,7 @@ model SaleItem {
   ourCategory ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   staffMember Membership?      @relation(fields: [staffMembershipId], references: [id], onDelete: SetNull)
 
-  @@index([accountId])
+  // account_id ile başlayan dizin eklenmemeli (20270301214000).
   @@index([saleId])
   @@map("sale_items")
 }
@@ -2093,7 +2093,7 @@ model SalePayment {
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   sale    Sale    @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
 
-  @@index([accountId])
+  // account_id ile başlayan dizin eklenmemeli (20270301214000).
   @@index([saleId])
   @@map("sale_payments")
 }
