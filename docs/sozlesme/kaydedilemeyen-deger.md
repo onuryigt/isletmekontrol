@@ -15,3 +15,5 @@ Sunucu hazır; ekranda zorunlu iş yok. Eskiden `500` dönen iki durum artık al
 
 - `message` istek dilindedir ve olduğu gibi gösterilebilir. `field` dizilerde sıra numarası taşır; ekran isterse o alanı işaretler.
 - Kayıt oluşmaz; işlem bütünüyle geri alınır. Aynı gövde yeniden gönderilirse yanıt aynıdır, istek kendiliğinden yinelenmez.
+- Asistana sorulan soru (`text`) ve belge adı (`attachment.name`) sağlayıcıya gitmeden denetlenir; reddedilen soru kredi ayırmaz.
+- Kesintiden sonra yeniden oynatılan kasa işlemleri (`POST /pos/replay` ve ana kasa aktarımı) metin yüzünden reddedilmez: satış yapılmıştır, kaydedilemeyen karakter çıkarılıp işlem kaydedilir. Kasada yapılacak iş yoktur.
