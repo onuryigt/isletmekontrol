@@ -4,7 +4,7 @@
  * ve panel raporları.
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
-import { formatHm, localClock, zonedInstant } from '../common/clock';
+import { addDays, formatHm, localClock } from '../common/clock';
 import { loadHolidayCalendar } from '../settings/holiday-calendar';
 import { overridden, resolveDay, ResolvedDay } from '../settings/holiday-hours';
 import type { WorkingDay } from '../settings/working-hours';
@@ -25,7 +25,12 @@ import { requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
 import { tmsg } from '../i18n/msg';
-import { t } from '../i18n/dictionary';
+import { t, type Lang } from '../i18n/dictionary';
+import type { CsvColumn } from '../reports/csv';
+import { reportPeriod } from '../reports/period';
+import { exportFile, type ExportFile } from '../stock/stock-products.service';
+import type { RatingQueryDto, ReportExportQueryDto, ReportQueryDto } from './mobile-app.dto';
+import { activeMembers, type DayFigures, dailyFigures, firstSaleStaff, groupFigures, paymentSummary, ratingReceipts, sumFigures } from './mobile-reports';
 import { accountLanguage } from '../i18n/language';
 
 const DAY = 86_400_000;
@@ -508,14 +513,37 @@ export class MobileExtrasService {
     return done;
   }
 
-  ratings(access: Access, businessId: string) {
+  /** Değerlendirmeler: ortalama ve sayı seçilen dönemin bütün kayıtlarından, liste sayfalı. Süzgeçsiz istek bütün zamanın son 200 kaydıdır. */
+  ratings(access: Access, q: RatingQueryDto) {
+    const { businessId } = q;
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
-      const rows = await tx.mobileRating.findMany({ where: { businessId }, orderBy: { createdAt: 'desc' }, take: 200 });
+      const { timezone: tz } = await this.app.business(tx, access, businessId);
+      const p = q.from || q.to ? reportPeriod(q.from, q.to, tz) : null;
+      const page = q.page ?? 1;
+      const pageSize = q.pageSize ?? 200;
+      const scope = { businessId, ...(q.branchId ? { branchId: q.branchId } : {}), ...(p ? { createdAt: { gte: p.start, lt: p.end } } : {}) };
+      const byStars = await tx.mobileRating.groupBy({ by: ['stars'], where: scope, _count: { _all: true } });
+      const distribution = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, byStars.find((r) => r.stars === n)?._count._all ?? 0]));
+      const count = byStars.reduce((a, r) => a + r._count._all, 0);
+      const inPage = (r: { stars: number }) => q.maxStars === undefined || r.stars <= q.maxStars;
+      const rows = await tx.mobileRating.findMany({ where: { ...scope, ...(q.maxStars === undefined ? {} : { stars: { lte: q.maxStars } }) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize });
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true } })).map((m) => [m.id, `${m.name} · ${m.code}`]));
       const branches = new Map((await tx.branch.findMany({ where: { businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
-      const avg = rows.length ? rows.reduce((s, r) => s + r.stars, 0) / rows.length : null;
-      return { average: avg, count: rows.length, items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null })) };
+      if (q.branchId && !branches.has(q.branchId)) throw new NotFoundException('Şube bulunamadı.');
+      const receipts = rows.length ? await ratingReceipts(tx, businessId, tz, rows) : new Map<string, never>();
+      const receiptOf = (r: { refId: string; branchId: string | null }) => {
+        const found = receipts.get(r.refId);
+        if (!found) return null;
+        const open = found.saleId && r.branchId && access.coversBranch('SALES_VIEW', { id: r.branchId, businessId });
+        return { ...found, link: open ? `/panel/fisler?fis=${found.saleId}` : null };
+      };
+      return {
+        average: count ? byStars.reduce((a, r) => a + r.stars * r._count._all, 0) / count : null, count,
+        from: p?.fromDay ?? null, to: p?.toDay ?? null, distribution, paged: true, page, pageSize,
+        /** Listenin (yıldız süzgeci dahil) toplam satırı. */
+        total: byStars.filter(inPage).reduce((a, r) => a + r._count._all, 0),
+        items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null, receipt: receiptOf(r) })),
+      };
     });
   }
 
@@ -608,49 +636,65 @@ export class MobileExtrasService {
     });
   }
 
-  /** Mobil raporlar: dönem ve önceki dönem karşılaştırması, günlük seyir. */
-  reports(access: Access, businessId: string, days = 30, now = new Date()) {
-    const span = [7, 30, 90].includes(days) ? days : 30;
+  /** Raporun dönemi: verilen günler (bitiş dahil) ya da bugün dahil son `days` gün. */
+  private span(q: ReportQueryDto, tz: string, now: Date) {
+    if (q.from || q.to) return reportPeriod(q.from, q.to, tz, now);
+    const to = localClock(now, tz).day;
+    return reportPeriod(addDays(to, 1 - (q.days ?? 30)), to, tz, now);
+  }
+
+  /** Uygulama raporu: dönem, aynı uzunluktaki önceki dönem, günlük seyir ve gün/hafta/ay grupları. Tanımlar: mobile-reports.ts. */
+  reports(access: Access, q: ReportQueryDto, now = new Date()) {
+    const { businessId } = q;
     return this.db.run(access, async (tx) => {
       const { timezone: tz } = await this.app.business(tx, access, businessId);
-      // Günler işletmenin saatindedir; anlar o günlerin başı ve sonuyla süzülür.
-      const instants = (from: Date, to: Date) => ({ gte: zonedInstant(from.toISOString().slice(0, 10), 0, tz), lt: zonedInstant(to.toISOString().slice(0, 10), 0, tz) });
-      const end = new Date(localClock(now, tz).day);
-      end.setUTCDate(end.getUTCDate() + 1);
-      const since = new Date(end.getTime() - span * DAY);
-      const prev = new Date(since.getTime() - span * DAY);
-      const period = async (from: Date, to: Date) => {
-        const active = (await tx.mobileActivityDay.groupBy({ by: ['memberId'], where: { businessId, day: { gte: from, lt: to } } })).length;
-        const installs = await tx.mobilePushSubscription.count({ where: { businessId, createdAt: instants(from, to) } });
-        const sent = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', createdAt: instants(from, to) } });
-        const opened = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', openedAt: { not: null }, createdAt: instants(from, to) } });
-        const views = (await tx.mobileContentViewDay.aggregate({ where: { businessId, day: { gte: from, lt: to } }, _sum: { views: true } }))._sum.views ?? 0;
-        const orders = await tx.mobileOrder.findMany({ where: { businessId, createdAt: instants(from, to) }, select: { ticketId: true } });
-        const totals = orders.length ? await tx.posTicket.aggregate({ where: { id: { in: orders.map((o) => o.ticketId) } }, _sum: { total: true } }) : null;
-        const redeemed = await tx.mobileGiftRedemption.count({ where: { businessId, status: 'REDEEMED', closedAt: instants(from, to) } });
-        const rating = await tx.mobileRating.aggregate({ where: { businessId, createdAt: instants(from, to) }, _avg: { stars: true }, _count: { _all: true } });
-        return { activeMembers: active, installs, notificationsSent: sent, notificationsOpened: opened, openRate: sent ? opened / sent : null, storyViews: views, inAppOrders: orders.length, inAppOrderTotal: totals?._sum.total ?? 0, giftsRedeemed: redeemed, ratingAvg: rating._avg.stars, ratings: rating._count._all };
+      const p = this.span(q, tz, now);
+      const days = Math.round((p.lastDay.getTime() - p.firstDay.getTime()) / DAY) + 1;
+      const until = addDays(p.fromDay, -1);
+      const since = addDays(p.fromDay, -days);
+      const period = async (from: string, to: string, rows: DayFigures[]) => {
+        const { stars, ...f } = sumFigures(rows);
+        return { ...f, activeMembers: (await activeMembers(tx, businessId, from, to)).get('all') ?? 0, openRate: f.notificationsSent ? f.notificationsOpened / f.notificationsSent : null, ratingAvg: f.ratings ? stars / f.ratings : null };
       };
-      const current = await period(since, end);
-      const previous = await period(prev, since);
-      const activeByDay = await tx.mobileActivityDay.groupBy({ by: ['day'], where: { businessId, day: { gte: since, lt: end } }, _count: { _all: true } });
-      const viewsByDay = await tx.mobileContentViewDay.groupBy({ by: ['day'], where: { businessId, day: { gte: since, lt: end } }, _sum: { views: true } });
-      const ordersRaw = await tx.mobileOrder.findMany({ where: { businessId, createdAt: instants(since, end) }, select: { createdAt: true } });
-      const daily: { day: string; activeMembers: number; storyViews: number; inAppOrders: number }[] = [];
-      for (let t = since.getTime(); t < end.getTime(); t += DAY) {
-        const key = new Date(t).toISOString().slice(0, 10);
-        daily.push({
-          day: key,
-          activeMembers: activeByDay.find((a) => a.day.toISOString().slice(0, 10) === key)?._count._all ?? 0,
-          storyViews: viewsByDay.find((v) => v.day.toISOString().slice(0, 10) === key)?._sum.views ?? 0,
-          inAppOrders: ordersRaw.filter((o) => localClock(o.createdAt, tz).day === key).length,
-        });
-      }
-      const top = await tx.mobileContentViewDay.groupBy({ by: ['contentId'], where: { businessId, day: { gte: since, lt: end } }, _sum: { views: true }, orderBy: { _sum: { views: 'desc' } }, take: 5 });
+      const daily = await dailyFigures(tx, businessId, tz, p.fromDay, p.toDay);
+      const current = await period(p.fromDay, p.toDay, daily);
+      const previous = await period(since, until, await dailyFigures(tx, businessId, tz, since, until));
+      const end = new Date(p.lastDay.getTime() + DAY);
+      const top = await tx.mobileContentViewDay.groupBy({ by: ['contentId'], where: { businessId, day: { gte: p.firstDay, lt: end } }, _sum: { views: true }, orderBy: { _sum: { views: 'desc' } }, take: 5 });
       const titles = new Map((await tx.mobileContent.findMany({ where: { id: { in: top.map((t) => t.contentId) } }, select: { id: true, title: true, kind: true } })).map((c) => [c.id, c]));
       const devices = await tx.mobilePushSubscription.count({ where: { businessId, disabledAt: null } });
-      return { days: span, from: since, to: end, current, previous, devices, daily, topContents: top.map((t) => ({ id: t.contentId, title: titles.get(t.contentId)?.title ?? 'Silinmiş içerik', kind: titles.get(t.contentId)?.kind ?? null, views: t._sum.views ?? 0 })) };
+      return {
+        days, from: p.firstDay, to: end, fromDay: p.fromDay, toDay: p.toDay, customRange: true, current, previous, devices,
+        daily: daily.map(({ stars: _stars, ...d }) => d),
+        ...(q.group ? { group: q.group, groups: await groupFigures(tx, businessId, daily, q.group) } : {}),
+        payments: await paymentSummary(tx, businessId, tz, p.fromDay, p.toDay),
+        firstSaleStaff: await firstSaleStaff(tx, businessId, tz, p.fromDay, p.toDay),
+        topContents: top.map((t) => ({ id: t.contentId, title: titles.get(t.contentId)?.title ?? 'Silinmiş içerik', kind: titles.get(t.contentId)?.kind ?? null, views: t._sum.views ?? 0 })),
+      };
     });
+  }
+
+  /** Raporun gün, hafta ya da ay satırları ve dönem toplamı dosyada. */
+  async exportReports(access: Access, q: ReportExportQueryDto, lang: Lang = 'tr', now = new Date()): Promise<ExportFile> {
+    const { format, ...rest } = q;
+    const group = q.group ?? 'day';
+    const r = await this.reports(access, { ...rest, group }, now);
+    type Row = NonNullable<typeof r.groups>[number] & { total?: boolean };
+    const money = (label: string, key: 'inAppSales' | 'inAppRefunds' | 'openOrderTotal' | 'inAppOrderTotal' | 'paymentTotal' | 'paymentRefundTotal'): CsvColumn<Row> => ({ header: t(lang, label), value: (x) => x[key] / 100 });
+    const plain = (label: string, key: 'activeMembers' | 'newUsers' | 'installs' | 'notificationsSent' | 'notificationsOpened' | 'storyViews' | 'inAppOrders' | 'cancelledOrders' | 'openOrders' | 'payments' | 'paymentRefunds' | 'giftsRedeemed' | 'ratings'): CsvColumn<Row> => ({ header: t(lang, label), value: (x) => x[key] });
+    const columns: CsvColumn<Row>[] = [
+      { header: t(lang, 'Başlangıç'), value: (x) => (x.total ? t(lang, 'Toplam') : x.from) },
+      { header: t(lang, 'Bitiş'), value: (x) => (x.total ? '' : x.to) },
+      plain('Etkin üye (tekil)', 'activeMembers'), plain('Yeni kullanıcı', 'newUsers'), plain('Uygulama kurulumu', 'installs'),
+      plain('Gönderilen bildirim', 'notificationsSent'), plain('Açılan bildirim', 'notificationsOpened'), plain('Hikâye görüntülenmesi', 'storyViews'),
+      plain('Uygulama siparişi', 'inAppOrders'), plain('İptal edilen sipariş', 'cancelledOrders'),
+      money('Sipariş satışı (TL)', 'inAppSales'), money('Sipariş iadesi (TL)', 'inAppRefunds'), plain('Açık sipariş', 'openOrders'), money('Açık sipariş tutarı (TL)', 'openOrderTotal'), money('Sipariş toplamı (TL)', 'inAppOrderTotal'),
+      plain('Uygulama ödemesi', 'payments'), money('Ödeme tutarı (TL)', 'paymentTotal'), plain('Ödeme iadesi', 'paymentRefunds'), money('İade tutarı (TL)', 'paymentRefundTotal'),
+      plain('Teslim edilen hediye', 'giftsRedeemed'), plain('Değerlendirme', 'ratings'),
+      { header: t(lang, 'Ortalama puan'), value: (x) => (x.ratingAvg === null ? '' : Math.round(x.ratingAvg * 100) / 100) },
+    ];
+    const rows: Row[] = [...(r.groups ?? []), { ...r.current, key: 'total', from: r.fromDay, to: r.toDay, total: true }];
+    return exportFile(`uygulama-raporu-${r.fromDay}_${r.toDay}`, 'Uygulama raporu', format, columns, rows, { businessId: q.businessId, from: r.fromDay, to: r.toDay, group }, lang);
   }
 
   // ---------- Zamanlayıcı ----------

@@ -1,0 +1,157 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { unzipSync } from 'fflate';
+
+import { signup } from './helpers';
+import { MobileKit, mobileKit } from './mobil-tekrar-kit';
+import { istAt, istDayAgo } from './saat-kit';
+
+jest.setTimeout(240_000);
+
+/** Müşteri uygulaması raporu satış raporuyla aynı günü ve tutarı verir; iptal girmez, iade düşer. */
+describe('müşteri uygulaması raporu', () => {
+  let k: MobileKit;
+  let m: Awaited<ReturnType<MobileKit['member']>>;
+  let n: Awaited<ReturnType<MobileKit['member']>>;
+  type Row = Record<string, any>;
+  const utc = (at: Date) => at.toISOString().slice(0, 23).replace('T', ' ');
+  const report = async (q: object = {}) => (await k.a.api.get('/mobile-admin/reports').query({ ...k.q, ...q }).expect(200)).body as Row;
+  const sales = async (from: string, to: string) => (await k.a.api.get('/sales/summary').query({ ...k.q, from, to }).expect(200)).body as Row;
+  const order = async (quantity: number, who = m, payMode = 'APP') => {
+    const o = await k.tableOrder(quantity);
+    const link = (await o.link(who, payMode).expect(201)).body as Row;
+    return { ticketId: o.ticketId, orderId: (link.order?.id ?? link.id) as string, paymentId: link.payment?.id as string };
+  };
+  /** Siparişi, ödemesini ve satışını o ana taşır (gün, veritabanının kendi kuralıyla yeniden hesaplanır). */
+  const at = async (o: { ticketId: string; paymentId?: string }, when: Date) => {
+    await k.db.query('UPDATE mobile_orders SET created_at = $2 WHERE ticket_id = $1', [o.ticketId, utc(when)]);
+    if (o.paymentId) await k.db.query('UPDATE mobile_payments SET created_at = $2 WHERE id = $1', [o.paymentId, utc(when)]);
+    await k.db.query('UPDATE sales SET sold_at = $2 WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)', [o.ticketId, utc(when)]);
+  };
+  const D = istDayAgo(1);
+  const BEFORE = istDayAgo(2);
+  const TODAY = istDayAgo(0);
+  let partial: Awaited<ReturnType<typeof order>>;
+  let night: Awaited<ReturnType<typeof order>>;
+
+  beforeAll(async () => {
+    k = await mobileKit();
+    m = await k.member('Gece Üyesi');
+    n = await k.member('Gündüz Üyesi');
+    await k.db.query('UPDATE branches SET day_cutoff_hour = 4 WHERE id = $1', [k.a.branchId]);
+    // Dün 14:00 (2 adet, biri iade), dün 02:00 (önceki iş günü), dün 15:00 iptal.
+    partial = await order(2);
+    const line = (await k.ticket(partial.ticketId)).lines[0].id;
+    expect((await k.cmd(partial.ticketId, { type: 'REFUND', reason: 'Müşteri iade etti', lines: [{ lineId: line, quantity: 1 }] })).status).toBe(200);
+    await at(partial, istAt(1, 14));
+    night = await order(1, n);
+    await at(night, istAt(1, 2));
+    const gone = await order(3, m, 'CASHIER');
+    expect((await k.cmd(gone.ticketId, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' })).status).toBe(200);
+    await at(gone, istAt(1, 15));
+  });
+  afterAll(async () => { await k?.db.end(); await k?.app.close(); });
+
+  it('iptal, kısmi iade ve gece siparişiyle toplam ve günler satış raporuyla aynıdır', async () => {
+    const rep = await report({ from: BEFORE, to: TODAY });
+    const s = await sales(BEFORE, TODAY);
+    const net = rep.daily.map((d: Row) => [d.day, d.inAppSales - d.inAppRefunds]);
+    expect(net).toEqual([[BEFORE, 10_000], [D, 20_000], [TODAY, -10_000]]);
+    const salesDays = new Map(s.days.map((d: Row) => [d.day, d.net]));
+    expect(net).toEqual(net.map(([d]: [string]) => [d, salesDays.get(d) ?? 0]));
+    expect(rep.current).toMatchObject({ inAppOrders: 2, cancelledOrders: 1, inAppSales: 30_000, inAppRefunds: 10_000, inAppOrderTotal: 20_000, openOrders: 0 });
+    expect(rep.current.inAppOrderTotal).toBe(s.businesses[0].net);
+    expect(rep.daily.map((d: Row) => d.inAppOrders)).toEqual([1, 1, 0]);
+    expect(rep).toMatchObject({ customRange: true, days: 3, fromDay: BEFORE, toDay: TODAY });
+    // Eski istek biçimi aynı sayıları verir.
+    expect((await report({ days: 7 })).current).toMatchObject({ inAppOrders: 2, inAppOrderTotal: 20_000 });
+  });
+
+  it('açık sipariş ayrı yazılır, birleştirilen adisyon bir kez sayılır', async () => {
+    const [x, y] = [await order(1, m, 'CASHIER'), await order(2, m, 'CASHIER')];
+    expect((await k.cmd(x.ticketId, { type: 'MERGE', targetTicketId: y.ticketId })).status).toBe(200);
+    const { current } = await report({ from: TODAY, to: TODAY });
+    expect(current).toMatchObject({ inAppOrders: 2, openOrders: 2, openOrderTotal: 30_000, inAppSales: 0, inAppRefunds: 10_000, inAppOrderTotal: 20_000 });
+    expect((await k.cmd(y.ticketId, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' })).status).toBe(200);
+    expect((await report({ from: TODAY, to: TODAY })).current).toMatchObject({ inAppOrders: 0, openOrders: 0, openOrderTotal: 0, cancelledOrders: 2 });
+  });
+
+  it('gün, hafta ve ay gruplarının toplamı dönem toplamına eşittir; 12 ay açılır, dosya iner', async () => {
+    const ADD = ['newUsers', 'installs', 'notificationsSent', 'notificationsOpened', 'storyViews', 'inAppOrders', 'cancelledOrders', 'inAppSales', 'inAppRefunds', 'openOrders', 'openOrderTotal', 'inAppOrderTotal', 'giftsRedeemed', 'ratings', 'payments', 'paymentTotal', 'paymentRefunds', 'paymentRefundTotal'];
+    const push = (endpoint: string, when: Date) => k.db.query(`INSERT INTO mobile_push_subscriptions (id, account_id, business_id, member_id, endpoint, p256dh, auth, created_at) VALUES ($1, $2, $3, $4, $5, 'x', 'x', $6)`, [randomUUID(), k.a.accountId, k.a.businessId, m.id, endpoint, utc(when)]);
+    await push('https://a.test/' + randomUUID(), istAt(40, 12));
+    await push('https://a.test/' + randomUUID(), istAt(1, 1));
+    for (const group of ['day', 'week', 'month']) {
+      const r = await report({ days: 365, group });
+      expect([r.days, r.daily.length, r.group]).toEqual([365, 365, group]);
+      for (const key of ADD) expect([key, r.groups.reduce((a: number, g: Row) => a + g[key], 0)]).toEqual([key, r.current[key]]);
+      expect(r.current).toMatchObject({ installs: 2, newUsers: 2, activeMembers: 2 });
+      expect(r.groups[0].from).toBe(r.fromDay);
+      expect(r.groups.at(-1).to).toBe(r.toDay);
+    }
+    const file = (format: string) => k.a.api.get('/mobile-admin/reports/export').query({ ...k.q, from: BEFORE, to: TODAY, group: 'day', format });
+    const csv = (await file('csv').set('Accept-Language', 'tr').expect(200)).text.replace(/^\uFEFF/, '').trim().split('\r\n').map((l) => l.split(';'));
+    const col = csv[0].indexOf('Sipariş toplamı (TL)');
+    expect(csv.slice(1).map((r) => [r[0], r[col]])).toEqual([[BEFORE, '100'], [D, '200'], [TODAY, '-100'], ['Toplam', '200']]);
+    const xlsx = await file('xlsx').buffer(true).parse((res, cb) => { const parts: Buffer[] = []; res.on('data', (c: Buffer) => parts.push(c)); res.on('end', () => cb(null, Buffer.concat(parts))); }).expect(200);
+    expect(Object.keys(unzipSync(new Uint8Array(xlsx.body)))).toContain('xl/workbook.xml');
+    const log = await k.rows(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'report.exported' AND entity_id = 'mobile-app'`, k.a.accountId);
+    expect(log).toHaveLength(2);
+  });
+
+  it('serbest tarihte ödeme, iade ve ilk satışı yapan personel şube gününde döner', async () => {
+    await k.db.query(`UPDATE sales SET staff_name = 'Ayşe' WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [night.ticketId]);
+    await k.db.query(`UPDATE sales SET staff_name = 'Can', staff_membership_id = NULL WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [partial.ticketId]);
+    await k.db.query(`UPDATE sales SET staff_membership_id = NULL WHERE id = (SELECT sale_id FROM pos_tickets WHERE id = $1)`, [night.ticketId]);
+    const r = await report({ from: BEFORE, to: TODAY });
+    expect(r.payments).toEqual({ count: 2, total: 30_000, payers: 2, average: 15_000, refunds: 1, refundTotal: 10_000, net: 20_000, pendingRefunds: 0, pendingRefundTotal: 0 });
+    expect(r.firstSaleStaff).toMatchObject({ total: 2, items: [{ staffName: 'Ayşe', count: 1 }, { staffName: 'Can', count: 1 }] });
+    // Gece 02:00'deki sipariş ve ödeme önceki iş günündedir.
+    const before = await report({ from: BEFORE, to: BEFORE });
+    expect(before.payments).toMatchObject({ count: 1, total: 10_000, refunds: 0 });
+    expect(before.firstSaleStaff).toMatchObject({ total: 1, items: [{ staffName: 'Ayşe', count: 1 }] });
+    // İade satırı tutulmadan kapatılmış eski ödeme de iade sayılır.
+    await k.db.query(`UPDATE mobile_payments SET status = 'REFUNDED', closed_at = $2 WHERE id = $1`, [night.paymentId, utc(istAt(1, 14))]);
+    expect((await report({ from: D, to: D })).payments).toMatchObject({ count: 1, refunds: 1, refundTotal: 10_000 });
+    await k.db.query(`UPDATE mobile_payments SET status = 'PAID', closed_at = NULL WHERE id = $1`, [night.paymentId]);
+  });
+
+  it('değerlendirme ortalaması dönemin bütün kayıtlarından, liste sayfalı ve fiş bağlantılıdır', async () => {
+    const add = (stars: number, when: Date, kind = 'ORDER', ref = randomUUID()) => k.db.query('INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, branch_id, stars, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [randomUUID(), k.a.accountId, k.a.businessId, m.id, kind, ref, k.a.branchId, stars, utc(when)]);
+    await k.db.query(`INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, stars, created_at)
+      SELECT gen_random_uuid(), $1, $2, $3, 'ORDER', gen_random_uuid(), 5, $4::timestamp + g * interval '1 second' FROM generate_series(1, 210) g`, [k.a.accountId, k.a.businessId, m.id, utc(istAt(3, 12))]);
+    await add(1, istAt(20, 12));
+    const [{ id, sale_id }] = await k.rows('SELECT o.id, t.sale_id FROM mobile_orders o JOIN pos_tickets t ON t.id = o.ticket_id WHERE t.id = $1', partial.ticketId);
+    await add(2, istAt(1, 0.5), 'ORDER', id);
+    const get = async (q: object = {}) => (await k.a.api.get('/mobile-admin/ratings').query({ ...k.q, ...q }).expect(200)).body as Row;
+    const all = await get();
+    expect([all.count, all.items.length, all.total]).toEqual([212, 200, 212]);
+    expect(all.average).toBeCloseTo((210 * 5 + 1 + 2) / 212, 10);
+    expect(all.distribution).toEqual({ 1: 1, 2: 1, 3: 0, 4: 0, 5: 210 });
+    expect(all.items[0].receipt).toMatchObject({ saleId: sale_id, ticketId: partial.ticketId, link: `/panel/fisler?fis=${sale_id}` });
+    expect(all.items[1].receipt).toBeNull();
+    const month = await get({ from: istDayAgo(5), to: TODAY, page: 3, pageSize: 100 });
+    expect(month).toMatchObject({ count: 211, page: 3, pageSize: 100, from: istDayAgo(5), to: TODAY });
+    expect(month.items).toHaveLength(11);
+    const low = await get({ maxStars: 2 });
+    expect([low.count, low.total, low.items.length]).toEqual([212, 2, 2]);
+    expect((await get({ from: D, to: D })).count).toBe(1);
+    await k.a.api.get('/mobile-admin/ratings').query({ ...k.q, branchId: k.b.branchId }).expect(404);
+  });
+
+  it('başka işletme, yetkisiz rol ve geçersiz aralık reddedilir; başka işletmenin sayısı karışmaz', async () => {
+    const paths = ['/mobile-admin/reports', '/mobile-admin/reports/export', '/mobile-admin/ratings'];
+    const roleId = (await k.a.api.get('/roles').expect(200)).body.find((r: Row) => r.name === 'Personel').id;
+    expect(roleId).toBeDefined();
+    const staff = await k.a.kit.invite('Personel', [{ branchId: k.a.branchId }], 'Yetkisiz');
+    const other = await signup(k.app);
+    for (const path of paths) {
+      await k.b.api.get(path).query(k.q).expect(404);
+      await k.a.kit.api({ ...k.a.owner, token: staff.token }).get(path).query(k.q).expect(403);
+      await k.a.kit.api(other).get(path).query(k.q).expect((r) => expect([403, 404]).toContain(r.status));
+    }
+    for (const q of [{ from: TODAY, to: BEFORE }, { from: '2025-01-01', to: '2027-01-01' }, { days: 14 }, { group: 'year' }, { from: 'dün' }]) await k.a.api.get(paths[0]).query({ ...k.q, ...q }).expect(400);
+    const b = (await k.b.api.get(paths[0]).query({ businessId: k.b.businessId, days: 30 }).expect(200)).body as Row;
+    expect(b.current).toMatchObject({ inAppOrders: 0, inAppSales: 0, payments: 0, activeMembers: 0, ratings: 0 });
+  });
+});

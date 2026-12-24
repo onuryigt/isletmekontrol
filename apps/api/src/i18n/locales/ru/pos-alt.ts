@@ -668,6 +668,23 @@ const sozluk: Record<string, string> = {
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "Оплата в приложении не подтверждена. Проверьте заказ.",
   "Bu aralıkta yazdırılacak kayıt yok.": "За этот период нечего печатать.",
   "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "Список слишком длинный для одного чека ({satir} строк, не более {sinir}). Выберите категорию или отключите опции.",
+  "Uygulama raporu": "Отчёт по приложению",
+  "Etkin üye (tekil)": "Активные участники (уникальные)",
+  "Yeni kullanıcı": "Новые пользователи",
+  "Uygulama kurulumu": "Установки приложения",
+  "Açılan bildirim": "Открыто уведомлений",
+  "Hikâye görüntülenmesi": "Просмотры историй",
+  "Uygulama siparişi": "Заказы из приложения",
+  "İptal edilen sipariş": "Отменённые заказы",
+  "Sipariş satışı (TL)": "Продажи по заказам (TL)",
+  "Sipariş iadesi (TL)": "Возвраты по заказам (TL)",
+  "Açık sipariş tutarı (TL)": "Сумма открытых заказов (TL)",
+  "Sipariş toplamı (TL)": "Итого по заказам (TL)",
+  "Uygulama ödemesi": "Платежи в приложении",
+  "Ödeme tutarı (TL)": "Сумма платежей (TL)",
+  "Ödeme iadesi": "Возвраты платежей",
+  "İade tutarı (TL)": "Сумма возвратов (TL)",
+  "Teslim edilen hediye": "Выдано подарков",
 };
 
 export default sozluk;

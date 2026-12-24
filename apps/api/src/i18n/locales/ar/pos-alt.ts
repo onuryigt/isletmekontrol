@@ -668,6 +668,23 @@ const sozluk: Record<string, string> = {
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "لم يتم تأكيد الدفع في التطبيق. راجع الطلب.",
   "Bu aralıkta yazdırılacak kayıt yok.": "لا يوجد ما يُطبع في هذه الفترة.",
   "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "القائمة أطول من أن تُطبع في إيصال واحد ({satir} سطر، بحد أقصى {sinir}). اختر فئة أو أوقف الخيارات.",
+  "Uygulama raporu": "تقرير التطبيق",
+  "Etkin üye (tekil)": "الأعضاء النشطون (بلا تكرار)",
+  "Yeni kullanıcı": "مستخدمون جدد",
+  "Uygulama kurulumu": "تثبيتات التطبيق",
+  "Açılan bildirim": "الإشعارات المفتوحة",
+  "Hikâye görüntülenmesi": "مشاهدات القصص",
+  "Uygulama siparişi": "طلبات التطبيق",
+  "İptal edilen sipariş": "الطلبات الملغاة",
+  "Sipariş satışı (TL)": "مبيعات الطلبات (TL)",
+  "Sipariş iadesi (TL)": "مرتجعات الطلبات (TL)",
+  "Açık sipariş tutarı (TL)": "مبلغ الطلبات المفتوحة (TL)",
+  "Sipariş toplamı (TL)": "إجمالي الطلبات (TL)",
+  "Uygulama ödemesi": "مدفوعات التطبيق",
+  "Ödeme tutarı (TL)": "مبلغ المدفوعات (TL)",
+  "Ödeme iadesi": "استرداد المدفوعات",
+  "İade tutarı (TL)": "مبلغ الاسترداد (TL)",
+  "Teslim edilen hediye": "الهدايا المسلّمة",
 };
 
 export default sozluk;
