@@ -1,0 +1,117 @@
+# Yanında öneri, kioskta numara ve kiosk ayarları: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır. Öneri bağlanmamış ve kiosk ayarı yapılmamış şubede menü, hesap ve sipariş yanıtı bugünküyle birebir aynıdır; bugünkü ekran değişmeden çalışır.
+
+**Yetenek bayrakları**
+
+| Nerede | Bayrak | Anlamı |
+|---|---|---|
+| `GET /pos/menu?businessId=` kökü | `suggestionLimit: 5` | Üründe `suggestedItemIds` yazılabilir |
+| `GET /pos/delivery/:branchId` kökü | `acceptsKioskSettings: true` | 2. bölümdeki uçlar ve QR ayarındaki `suggestions` çalışır |
+| Kiosk menüsü | `kioskSettings.callNumber` | Yalnız bu alan varsa siparişe `callNumber` ekleyin |
+
+Bayrak yoksa sunucu eskidir: bilinmeyen alan `400` verir, göndermeyin.
+
+## 1. Ürüne öneri bağlama (panel)
+
+`POST /pos/menu/items` ve `PATCH /pos/menu/items/:id` gövdesine `suggestedItemIds` eklendi (yetki `POS_MANAGE`, işletme düzeyinde). Sıralı tam listedir, en çok 5. `[]` hepsini kaldırır; alan gönderilmezse liste kalır.
+
+```json
+{ "suggestedItemIds": ["<kola>", "<patates>"] }
+```
+
+`GET /pos/menu` ürünlerinde aynı alan her zaman gelir (`[]`: öneri yok). Ürün kopyalanınca öneriler de kopyalanır.
+
+`400 POS_SUGGESTION_INVALID`: ürün kendisi, başka işletmenin ürünü ya da arşivdeki ürün. Listede dururken arşive giden ürün kayıtta kalır ve yeniden gönderilebilir, misafire gösterilmez. Açık fiyatlı ürün bağlanabilir ama misafir menüsünde satılmadığı için gösterilmez.
+
+## 2. Kiosk ayarları (panel)
+
+| Uç | İş |
+|---|---|
+| `GET /pos/delivery/:branchId/kiosk` | Bütün alanlar, varsayılanlarıyla |
+| `PUT /pos/delivery/:branchId/kiosk` | Yalnız gönderilen alan değişir, `null` alanı kaldırır; yanıt `GET` ile aynı |
+
+Yetki `POS_MANAGE` ve o şube (`403`); başka hesabın şubesi `404`. Kayıt şubenin bütün kioskları içindir ve QR menü ayarından ayrıdır: biri ötekini silmez.
+
+| Alan | Değer | Boşsa |
+|---|---|---|
+| `outOfService` | `true`: sipariş alınmaz | `false` |
+| `idleSeconds` | 15-600 tam sayı | `null`: ekran bugünkü sürelerini kullanır |
+| `callNumber` | `OFF`, `OPTIONAL`, `REQUIRED` | `OFF` |
+| `callNumberKind` | `MARKER` (işaretçi: açık adisyonda tek), `TABLE` (masa: aynı masadan birden çok sipariş) | `MARKER` |
+| `suggestions` | `false`: kioskta öneri kapalı | `true` |
+| `theme`, `color` | QR menüdeki temalar (`LIGHT, DARK, OLIVE, SEA, SPICE`), `#rrggbb` | `null`: QR menününki |
+| `categoryIds` | Kioska özel kategori sırası, en çok 200 | `[]`: bugünkü sıra |
+| `home` | Ana sayfa öğeleri, en çok 9: `{ "kind": "CATEGORY" ya da "ITEM", "id": "…" }` | `[]` |
+
+```json
+{ "outOfService": false, "idleSeconds": 45, "callNumber": "REQUIRED", "callNumberKind": "MARKER", "categoryIds": ["<tatlılar>", "<içecekler>"], "home": [{ "kind": "CATEGORY", "id": "<içecekler>" }, { "kind": "ITEM", "id": "<burger>" }] }
+```
+
+- Tek tuşla hizmet dışı: `PUT … { "outOfService": true }`.
+- `400 POS_KIOSK_REFERENCE`: kategori ya da ürün bu işletmede yok ya da arşivde. Aynı öğe iki kez gönderilirse `400`.
+- `callNumber: "REQUIRED"` ancak kiosk ekranı numara sorabiliyorsa seçtirilmelidir; numara sormayan ekran sipariş veremez.
+- Kioskun kendisini açan `qr.kiosk` anahtarı ve slaytlar bugünkü yerindedir.
+
+QR menüde öneriyi kapatmak için `POST /pos/delivery/:branchId/menu` gövdesine `suggestions: false`. Gönderilmezse kayıtlı değer kalır; hiç yazılmadıysa açıktır.
+
+## 3. Misafir menüsünde öneri
+
+`GET /pos/qr` ve `GET /pos/qr/kiosk` ürünlerinde, o anda önerilebilecek ürün varsa `suggestions` gelir (sırayla, en çok 5 ürün kimliği). Kimlikler aynı yanıtın `items` listesindedir; ad, görsel, fiyat ve seçenek oradan okunur. Tükenen, gizli, şubede kapalı, saati dışında, açık fiyatlı ve o menü görünümünde olmayan ürün listeye girmez. QR ve kiosk ayrı süzülür.
+
+```json
+{ "id": "<burger>", "name": "Burger", "price": 10000, "suggestions": ["<kola>", "<patates>"] }
+```
+
+- Ürün sepete eklenince: `suggestions` içinden sepette olmayanları gösterin (menü ürünü bileşeni de sepette sayılır).
+- Sepet onayında: `POST /pos/qr/quote` ve `/pos/qr/kiosk/quote` yanıtındaki `suggestions` sepetin tamamı içindir; sepettekileri sunucu düşmüştür. Alan yoksa öneri yoktur. Fiyat gizliyken `{ "total": null, "suggestions": […] }` gelir. Sepet alt sınırın altındaysa hesap `400` döner, öneri gelmez; o zaman menüdeki listeyi kullanın.
+- Zorunlu seçimi olan ürün (`groups`, `slots`) ve kilogramlı ürün tek dokunuşla eklenmez, ürün penceresi açılır.
+- Öneri siparişi durdurmamalıdır. Tutarı sunucu hesaplar.
+- Üye uygulamasının gel-al menüsü QR menüden beslenir; ürünlerde `suggestions` orada da gelir, gel-al hesabında gelmez.
+
+## 4. Kiosk menüsü ve siparişi
+
+`GET /pos/qr/kiosk` yanıtına, yalnız doldurulan ayarlarla `kioskSettings` eklenir (hiçbiri yoksa alan yoktur):
+
+```json
+{
+  "open": true,
+  "kioskSettings": {
+    "outOfService": true,
+    "idleSeconds": 45,
+    "callNumber": { "required": true, "kind": "MARKER", "maxLength": 12 },
+    "home": [
+      { "kind": "CATEGORY", "id": "…", "name": "Sıcak", "names": { "en": "Hot" }, "path": ["İçecekler", "Sıcak"], "imageUrl": "/pos/images/…" },
+      { "kind": "ITEM", "id": "<burger>" }
+    ]
+  }
+}
+```
+
+- `outOfService`: `open` da `false` gelir, bugünkü ekran başlat düğmesini gizler. Yeni ekran "Mutfak kapalı" yerine "Hizmet dışı" yazmalıdır.
+- `idleSeconds`: siparişteki 90 saniyelik boşta süresinin yerine geçer. Karşılama ekranının 60 saniyelik yenilemesi kalmalıdır; hizmet dışından çıkış oradan öğrenilir.
+- Kategori sırası `items` dizisinde uygulanmıştır; bugünkü ekran da bu sırayı gösterir. Listede olmayan kategori sona kalır, alt kategori en yakın üstünün sırasını alır.
+- `home`: `CATEGORY` öğesine basınca `categoryPath` değeri `path` ile başlayan ürünler gösterilir. Satışa açık ürünü kalmayan kategori ve satılmayan ürün listeden düşer.
+- Tema ve renk `style` içinde hazır gelir.
+
+`POST /pos/qr/kiosk/order` (ve isteğe bağlı olarak `/quote`) gövdesine `callNumber` eklenir: en çok 12 harf, rakam, tire.
+
+```json
+{ "session": "…", "requestId": "…", "ticketToken": "…", "lines": [{ "menuItemId": "…", "quantity": 1 }], "callNumber": "17" }
+```
+
+```json
+{ "id": "…", "status": "APPROVED", "number": "17", "orderNumber": "245" }
+```
+
+Numara adisyonun `callNumber` alanıdır; mutfak ekranı, mutfak fişi, adisyon fişi, numaratör ve `track` yanıtındaki `number` onu gösterir. `orderNumber` adisyon numarasıdır, yalnız numara girildiyse gelir. Numara girilmeden önce `quote` çağrılabilir; zorunluluk yalnız siparişte aranır. Numarayı hesapta da gönderirseniz çakışma erken görülür.
+
+| Durum | Kod | Ekranda |
+|---|---|---|
+| `403` | `POS_KIOSK_OUT_OF_SERVICE` | Hizmet dışı ekranı, menüyü yenileyin |
+| `400` | `POS_KIOSK_CALL_NUMBER_REQUIRED` | Numara sorun |
+| `400` | `POS_KIOSK_CALL_NUMBER_OFF` | Ayar kapandı; menüyü yenileyin |
+| `400` | `POS_CALL_NUMBER_INVALID` | Biçim hatası |
+| `409` | `POS_CALL_NUMBER_TAKEN` | Numara açık başka siparişte; yeniden sorun |
+
+Sipariş yanıtı kaybolursa aynı `requestId` ile yineleyin: kiosk bu arada hizmet dışına alınsa da ilk siparişin sonucu döner. Yinelemede farklı `callNumber` gönderilse de kayıtlı numara geçerlidir; ekran yanıttaki `number` değerini göstermelidir. QR (masa) siparişinde `callNumber` `400` verir.
