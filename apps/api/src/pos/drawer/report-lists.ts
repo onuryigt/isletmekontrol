@@ -18,7 +18,7 @@ import { optionNote } from '../mirror';
 import { optionItems } from './option-items';
 import { currencyCode, resolve } from '../../sales/currency';
 import type { ReportCourierList, ReportCourierMoney, ReportProduct, ReportProductList, ReportReconcile } from '../printing/print-types';
-import { groupBy, net, staffLabels, type Period, type report, type StaffRef } from './report';
+import { groupBy, inTables, net, staffLabels, type Period, type report, type ReportScope, type StaffRef } from './report';
 import { money, sum } from './rules';
 import { lateTills } from './session-day';
 
@@ -242,9 +242,11 @@ interface ShiftRef { membershipId: string | null; name: string | null; shiftAt: 
 interface DeliveryRow extends ShiftRef { status: string; courier: string; paymentChannel: string; createdAt: Date; completedAt: Date | null; total: number; currency: string | null }
 type CourierOf = { courier: string; person: StaffRef | null };
 
-export async function courierList(tx: Tx, p: Period, filter: { memberId?: string; terminalId?: string }, setting: string): Promise<ReportCourierList> {
+export async function courierList(tx: Tx, p: Period, filter: ReportScope, setting: string): Promise<ReportCourierList> {
   const branchId = p.site.id;
-  const { memberId, terminalId } = filter;
+  const { memberId, terminalId, tables } = filter;
+  // Vardiya nakdi terminale ya da salona bölünemez; bu süzgeçlerde boş gösterilir.
+  const partial = !!terminalId || !!tables;
   const unit = (code: string | null) => currencyCode(code || setting);
   const range = { gte: p.from, lt: p.to };
   const deliveries = await tx.$queryRaw<DeliveryRow[]>(Prisma.sql`
@@ -260,12 +262,13 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
         OR d.status IN (${Prisma.join(ACTIVE)}))
       ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND c.membership_id = ${memberId}::uuid` : Prisma.empty}
+      ${inTables(Prisma.sql`t.table_id`, tables)}
   `);
   // Eldeki nakit rapor anına, devredilen nakit bu aralıkta kapanan vardiyalara aittir.
   // Süresi dolan kasaya yapılan devir, hangi gün yapılırsa yapılsın o kasanın son anına yazılır (docs/pos-8.md).
-  const late = terminalId ? [] : await lateTills(tx, p.site, p.from, p.to);
+  const late = partial ? [] : await lateTills(tx, p.site, p.from, p.to);
   const own = late.filter(s => s.limit > p.from && s.limit <= p.to);
-  const shifts = terminalId ? [] : (await tx.posCourierShift.findMany({
+  const shifts = partial ? [] : (await tx.posCourierShift.findMany({
     where: { branchId, membershipId: memberId, OR: [{ closedAt: null }, { closedAt: range },
       ...own.map(s => ({ closedAt: { gte: s.limit, ...(s.closedAt && { lte: s.closedAt }) } }))] },
     select: { id: true, membershipId: true, name: true, createdAt: true, cash: true, closedAt: true },
@@ -301,6 +304,7 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
       AND s.sold_at >= ${p.from} AND s.sold_at < ${p.to} AND d.status = 'DELIVERED' AND d.courier <> 'PICKUP'
       ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND c.membership_id = ${memberId}::uuid` : Prisma.empty}
+      ${inTables(Prisma.sql`t.table_id`, tables)}
   `);
 
   const personOf = (r: ShiftRef): StaffRef | null => r.membershipId ? { id: r.membershipId, name: r.name, at: r.shiftAt! } : null;
@@ -317,7 +321,7 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
     let row = rows.get(key);
     if (!row) {
       const name = person ? label(person).name : kind === 'CARRIER' ? LABELS[courier] ?? courier : kind === 'PLATFORM' ? 'Platform kuryesi' : 'Kurye seçilmemiş';
-      const cash = person && !terminalId ? 0 : null;
+      const cash = person && !partial ? 0 : null;
       row = { kind, index: 0, name, delivered: 0, total: 0, cash: 0, card: 0, online: 0, returnedTotal: 0, failed: 0, active: 0, averageMinutes: null,
         cashOnHand: cash, cashHandedOver: cash, minutes: 0 };
       rows.set(key, row);
@@ -329,7 +333,7 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
   const add = (row: CourierRow, currency: string, field: keyof Money, value: number) => {
     let own = byCurrency.get(currency);
     if (!own) {
-      const cash = terminalId ? null : 0;
+      const cash = partial ? null : 0;
       own = { total: 0, cash: 0, card: 0, online: 0, returnedTotal: 0, cashOnHand: cash, cashHandedOver: cash };
       byCurrency.set(currency, own);
     }
@@ -364,7 +368,7 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
     rows: list.map(({ minutes, ...r }, i) => ({ ...r, ...blank, index: i + 1, averageMinutes: r.delivered ? Math.round(minutes / r.delivered) : null })),
     totals: { delivered: total(r => r.delivered), total: amount(r => r.total), cash: amount(r => r.cash), card: amount(r => r.card), online: amount(r => r.online),
       returnedTotal: amount(r => r.returnedTotal), failed: total(r => r.failed), active: total(r => r.active),
-      cashOnHand: terminalId ? null : amount(r => r.cashOnHand), cashHandedOver: terminalId ? null : amount(r => r.cashHandedOver),
+      cashOnHand: partial ? null : amount(r => r.cashOnHand), cashHandedOver: partial ? null : amount(r => r.cashHandedOver),
       currencyTotals: mixed ? info.currencies.map(currency => {
         const own = byCurrency.get(currency)!;
         for (const value of Object.values(own)) money(value ?? 0);
@@ -379,7 +383,7 @@ export async function courierList(tx: Tx, p: Period, filter: { memberId?: string
  * Şubede tek kasa varken bir kasa oturumu kendi açılış-kapanış aralığıdır.
  * `setting` işletmenin bugünkü para birimidir.
  */
-export async function reportLists(tx: Tx, p: Period, rows: Rows, setting: string, filter: { memberId?: string; terminalId?: string; sessionId?: string }) {
+export async function reportLists(tx: Tx, p: Period, rows: Rows, setting: string, filter: ReportScope & { sessionId?: string }) {
   const { sessionId, ...rest } = filter;
   let range = p;
   if (sessionId) {

@@ -10591,6 +10591,22 @@ model PosCashMovement {
   @@map("pos_cash_movements")
 }
 
+/// Ara sayımın onayı ya da reddi. Satır yoksa karar verilmemiştir; bir sayıma tek karar yazılır.
+model PosSpotCountDecision {
+  countId    String   @id @map("count_id") @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  /// APPROVED ya da REJECTED.
+  decision   String
+  note       String?
+  byMemberId String   @map("by_member_id") @db.Uuid
+  byName     String   @map("by_name")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([accountId, branchId])
+  @@map("pos_spot_count_decisions")
+}
+
 /// POS-10b: çevrimdışı alınıp adisyona işlenemeyen nakit (kasa farkı). Adisyon başka cihazda
 /// kapanmışsa ya da tutar değişmişse kasiyer "müşteriye iade edildi" ya da "kasada fazla" der.
 /// Ödeme kaydı asla sessizce atılmaz: kuyruktaki ödeme ya adisyona işlenir ya buraya yazılır.
