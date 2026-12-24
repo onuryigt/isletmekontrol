@@ -193,6 +193,7 @@ describe('dış sisteme olay bildirimi', () => {
     const work = await app.get(WebhookDispatcher).start({ accountId: A.accountId });
     expect(work).toHaveLength(2);
     await Promise.race(work);
+    for (let i = 0; i < 100 && !held.length; i++) await new Promise((r) => setTimeout(r, 20));
     expect(hits.map((h) => h.path).sort()).toEqual(['/hizli', '/yavas']);
     // Yavaş gönderim sürerken: satış, ayar değişikliği ve ikinci tur çalışır; süren alıcıya ikinci kez gidilmez.
     const began = Date.now();

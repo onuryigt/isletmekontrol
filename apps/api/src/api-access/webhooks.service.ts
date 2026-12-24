@@ -47,14 +47,15 @@ export class WebhooksService {
   list(access: Access) {
     return this.db.run(access, async (tx) => {
       const rows = await tx.webhookEndpoint.findMany({ where: { accountId: access.accountId, archivedAt: null }, orderBy: { createdAt: 'desc' }, omit: { secretEnc: true, previousSecretEnc: true } });
-      const [branches, counts] = await Promise.all([
+      // Durumlar ayrı sayılır: ikisi tek sorguda istenince kısmi dizinler kullanılmıyor, bütün gönderimler okunuyordu.
+      const countOf = async (status: string) =>
+        new Map((await tx.webhookDelivery.groupBy({ by: ['endpointId'], where: { accountId: access.accountId, endpointId: { in: rows.map((r) => r.id) }, status }, _count: { _all: true } })).map((c) => [c.endpointId, c._count._all]));
+      const [branches, pending, failed] = await Promise.all([
         tx.branch.findMany({ where: { accountId: access.accountId, id: { in: rows.flatMap((r) => r.branchIds) } }, select: { id: true, name: true } }),
-        rows.length
-          ? tx.webhookDelivery.groupBy({ by: ['endpointId', 'status'], where: { accountId: access.accountId, endpointId: { in: rows.map((r) => r.id) }, status: { in: ['PENDING', 'FAILED'] } }, _count: { _all: true } })
-          : [],
+        countOf('PENDING'),
+        countOf('FAILED'),
       ]);
       const names = new Map(branches.map((b) => [b.id, b.name]));
-      const count = (id: string, status: string) => counts.find((c) => c.endpointId === id && c.status === status)?._count._all ?? 0;
       return {
         acceptsWebhooks: true,
         outboundOpen: this.transport.outboundOpen,
@@ -74,8 +75,8 @@ export class WebhooksService {
           lastAttemptAt: r.lastAttemptAt,
           lastSuccessAt: r.lastSuccessAt,
           previousSecretUntil: r.previousSecretUntil && r.previousSecretUntil > new Date() ? r.previousSecretUntil : null,
-          pending: count(r.id, 'PENDING'),
-          failed: count(r.id, 'FAILED'),
+          pending: pending.get(r.id) ?? 0,
+          failed: failed.get(r.id) ?? 0,
           createdAt: r.createdAt,
           createdByName: r.createdByName,
         })),
@@ -145,8 +146,8 @@ export class WebhooksService {
   rotateSecret(access: Access, id: string, dto: RotateWebhookSecretDto, now = new Date()) {
     const hours = dto.graceHours ?? 24;
     return this.db.run(access, async (tx) => {
-      // Aynı anda iki yenileme: ikincisi ilkinin anahtarını eski sayar.
-      await tx.$queryRaw`SELECT id FROM webhook_endpoints WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`;
+      // Aynı anda iki yenileme: ikincisi ilkinin anahtarını eski sayar. Kuyruğa olay yazan satış bu kilidi beklemez.
+      await tx.$queryRaw`SELECT id FROM webhook_endpoints WHERE account_id = ${access.accountId}::uuid AND id = ${id}::uuid FOR NO KEY UPDATE`;
       const e = await this.load(tx, access, id);
       const secret = newWebhookSecret();
       const until = hours ? new Date(now.getTime() + hours * HOUR_MS) : null;

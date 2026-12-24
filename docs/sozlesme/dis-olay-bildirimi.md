@@ -104,16 +104,16 @@ Hatalar: `409 WEBHOOK_PAUSED` (önce açın), `409 WEBHOOK_NOT_RETRYABLE` (sıra
 
 | Olay | Ne zaman |
 |---|---|
-| `sale.completed` | Fiş tamamlandı (açık adisyonun ara kayıtları gelmez) |
-| `sale.updated` | Tamamlanmış fişin tutarı, indirimi, KDV'si ya da bahşişi değişti veya fiş yeniden açıldı (`status: "OPEN"`) |
-| `sale.cancelled` | Tamamlanmış fiş iptal edildi |
+| `sale.completed` | Fiş tamamlandı (açık adisyonun ara kayıtları gelmez). Yeniden açılan fiş kapanınca aynı `sale.id` ile **yeniden** gelir: satışı `sale.id` ile tutun, üstüne eklemeyin |
+| `sale.updated` | Tamamlanmış fişin gövdede görünen bir alanı değişti (tutar, kalem, ödeme yöntemi...) ya da fiş yeniden açıldı (`status: "OPEN"`). Aynı içerik yeniden yazılırsa gelmez |
+| `sale.cancelled` | Tamamlanmış fiş iptal edildi; yeniden açılıp iptal edilen ya da başka adisyona birleşen fiş için de gelir. Hiç tamamlanmamış adisyonun iptali gelmez |
 | `sale.refunded` | İade fişi yazıldı; `type: "RETURN"`, tutar artıdır, `originalSaleId` asıl satış (satış ekranı dışındaki kasalarda `null`) |
 | `stock.changed` | Stok hareketi yazıldı; aynı işlemin hareketleri tek olayda, en çok 200'erlik parçalarla |
 | `webhook.test` | Panelden deneme; `branchId: null` |
 
 `data.sale` alanları `GET /v1/sales/receipts` satırıyla aynıdır; ek olarak `originalSaleId` ve `tipTotal`. Tutarlar para birimi cinsinden ondalıklıdır (`30.5`), kuruş değildir. `data.movements[]`: `id, at, businessDate, type, warehouseId, warehouseName, productId, productCode, productName, unit, quantity, balanceAfter, sourceType, sourceId`; miktarlar metindir ve çıkışta eksidir. Müşteri bilgisi, kart bilgisi ve maliyet gitmez.
 
-Dosyadan içe aktarılan eski satışlar olay üretmez. Kasa bağlantısından ilk kez gelen geçmiş satışlar üretir; alıcı `soldAt` alanına bakmalıdır. Şubede ya da hesapta `API_ACCESS` kapalıysa olay sıraya girmez.
+Dosyadan içe aktarılan eski satışlar olay üretmez. Kasa bağlantısından ilk kez gelen geçmiş satışlar üretir; alıcı `soldAt` alanına bakmalıdır. Şubede ya da hesapta `API_ACCESS` kapalıysa olay sıraya girmez; o sırada bekleyenler modül açılana kadar gönderilmez.
 
 ## 4. API anahtarı: veri grubu
 

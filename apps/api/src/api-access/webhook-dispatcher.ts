@@ -15,6 +15,7 @@ import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { t } from '../i18n/dictionary';
+import { branchBlocks } from '../modules/branch-policy';
 import { isModuleEnabled } from '../modules/module-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { openConnectionSecret } from '../pos-hub/secret';
@@ -114,12 +115,16 @@ export class WebhookDispatcher implements OnApplicationBootstrap, OnApplicationS
 
   private async serve(accountId: string, endpointId: string, now: Date) {
     const started = Date.now();
-    const claimed = await this.db.run({ accountId }, (tx) => this.claim(tx, accountId, endpointId, now));
-    if (!claimed) return;
-    const { endpoint, rows } = claimed;
-    for (const [i, row] of rows.entries()) {
-      if (this.stopping || Date.now() - started > BUDGET_MS) return this.release(accountId, rows.slice(i), now);
-      if (unreachable(await this.deliver(accountId, endpoint, row, now))) return this.release(accountId, rows.slice(i + 1), now);
+    // Hızlı alıcının birikmiş kuyruğu sonraki turu beklemeden sürer.
+    for (;;) {
+      const claimed = await this.db.run({ accountId }, (tx) => this.claim(tx, accountId, endpointId, now));
+      if (!claimed?.rows.length) return;
+      const { endpoint, rows } = claimed;
+      for (const [i, row] of rows.entries()) {
+        if (this.stopping || Date.now() - started > BUDGET_MS) return this.release(accountId, rows.slice(i), now);
+        if (unreachable(await this.deliver(accountId, endpoint, row, now))) return this.release(accountId, rows.slice(i + 1), now);
+      }
+      if (rows.length < BATCH) return;
     }
   }
 
@@ -139,6 +144,11 @@ export class WebhookDispatcher implements OnApplicationBootstrap, OnApplicationS
     if (effectiveAccountState(account, now).status === 'SUSPENDED' || !(await isModuleEnabled(tx, 'API_ACCESS'))) {
       await tx.webhookEndpoint.update({ where: { id: endpointId }, data: { blockedUntil: new Date(now.getTime() + HOLD_MS) } });
       return null;
+    }
+    // Olay beklerken Veri API'si kapatılan şubenin verisi gitmez; açılırsa kaldığı yerden sürer.
+    const closed = (await branchBlocks(tx, accountId)).flatMap((b) => (b.blocked.includes('API_ACCESS') ? [b.branchId] : []));
+    if (closed.length) {
+      await tx.webhookDelivery.updateMany({ where: { accountId, endpointId, status: 'PENDING', nextAttemptAt: { lte: now }, branchId: { in: closed } }, data: { nextAttemptAt: new Date(now.getTime() + HOLD_MS) } });
     }
     const rows = await tx.$queryRaw<Claimed[]>(Prisma.sql`
       UPDATE webhook_deliveries SET next_attempt_at = ${new Date(now.getTime() + LEASE_MS)}::timestamp
