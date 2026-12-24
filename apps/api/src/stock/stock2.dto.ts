@@ -260,9 +260,9 @@ export class TransferLineDto {
   @IsUUID() productId!: string;
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
   @IsUUID() unitId!: string;
-  /** Girilen birim başına kuruş (KDV hariç). Verilmezse kartın maliyeti. */
+  /** Girilen birim başına kuruş (KDV hariç). Verilmezse öneri: kartın şube fiyatı, yoksa maliyeti. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) unitPrice?: number | null;
-  /** İndirim oranı, on binde. */
+  /** İndirim oranı, on binde. Fiyatla birlikte verilmezse önerinin indirimi. */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) discountBp?: number;
   /** Kaynak depoda elle seçilen parti. Boş (`null`): ilk biten ilk çıkar. Düzeltmede hiç verilmezse kayıtlı seçim korunur. */
   @IsOptional() @ValidateIf(nullable) @IsUUID() lotId?: string | null;
@@ -315,6 +315,19 @@ export class TransferQueryDto extends RangeQueryDto {
   @IsOptional() @IsIn(['PENDING']) decision?: 'PENDING';
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() groupByProduct?: boolean;
+}
+
+export class TransferPriceLineDto {
+  @IsUUID() productId!: string;
+  @IsUUID() unitId!: string;
+}
+
+/** Bu depo çiftinde satırlara önerilecek fiyatlar; kayıt açmaz. */
+export class TransferPricesDto {
+  @IsUUID() sourceWarehouseId!: string;
+  @IsUUID() targetWarehouseId!: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TransferPriceLineDto) lines!: TransferPriceLineDto[];
 }
 
 export class TransferTargetsQueryDto {

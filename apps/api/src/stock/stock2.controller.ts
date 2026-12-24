@@ -37,6 +37,7 @@ import {
   SaleSettingsDto,
   SaleSyncQueryDto,
   TransferBodyDto,
+  TransferPricesDto,
   TransferQueryDto,
   TransferLotOptionsDto,
   TransferTargetsQueryDto,
@@ -328,6 +329,13 @@ export class Stock2Controller {
   @Get('transfers/lot-options')
   transferLotOptions(@CurrentAccess() access: Access, @Query() q: TransferLotOptionsDto) {
     return this.transfers.lotOptions(access, q);
+  }
+
+  /** Satırlara önerilen fiyat ve indirim. */
+  @Post('transfers/prices')
+  @HttpCode(200)
+  transferPrices(@CurrentAccess() access: Access, @Body() dto: TransferPricesDto) {
+    return this.transfers.prices(access, dto);
   }
 
   @Post('transfers')

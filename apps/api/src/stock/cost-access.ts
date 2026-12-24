@@ -29,7 +29,7 @@ export const seesTransferCost = (access: Access, t: { sourceBranchId: string; so
 export const costBranches = (tx: Tx, businessId?: string): Promise<BranchRef[]> => tx.branch.findMany({ where: businessId ? { businessId } : {}, select: { id: true, businessId: true } });
 
 /** İşlem geçmişinde stok maliyeti taşıyan alanlar. Miktar ve ad alanları kalır. */
-const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges'];
+const AUDIT_COST_KEYS = ['unitCost', 'previousCost', 'unitCostBefore', 'unitCostAfter', 'cost', 'diffAmount', 'totalAmount', 'grandTotal', 'valueBefore', 'priceDeviations', 'extraCostChanges', 'priceChanges'];
 
 /** İşlem kaydının ayrıntısı; stok, üretim ve satın alma kaydından maliyet alanları çıkarılarak. */
 export function auditMetaWithoutCost<T>(action: string, meta: T): T {

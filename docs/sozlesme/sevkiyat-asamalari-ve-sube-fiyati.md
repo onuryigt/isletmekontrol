@@ -5,6 +5,7 @@ Sunucu hazır, ekran yapılmadı. Yeni alanların hepsi isteğe bağlıdır; gö
 **Yetenek bayrakları** (yoksa sunucu eskidir, o bölümün alanlarını göndermeyin):
 
 - `GET /stock/transfers` ve `GET /stock/transfers/targets` kökünde `acceptsPreparing: true`: 1. ve 2. bölüm.
+- `GET /stock/transfers/targets` kökünde `acceptsPriceSuggestions: true`: 3. bölüm.
 
 Ortak hatalar: başka hesabın kaydı `404`; yetki alanı dışındaki şube `403`; bilinmeyen alan `400`. `message` kişinin dilinde gelir. Düğmeleri ayrıntıdaki `can` ile gösterin.
 
@@ -69,3 +70,33 @@ Satırda ve ayrıntıda yeni alanlar:
 - Karar beklerken fark faturası açılmaz: `409 DIFFERENCE_PENDING`.
 
 `GET /stock/transfer-differences` `decision=PENDING|DECIDED` süzgecini alır; satırda `decision`, `decidedByName`, `decisionNote`, `total.pendingDecisions` (transfer sayısı) gelir.
+
+## 3. Kartta şube fiyatı ve indirimi
+
+`POST` ve `PATCH /stock/products` iki alan alır, ürün yanıtlarında aynı adla döner:
+
+```json
+{ "branchPrice": 1400, "branchDiscountBp": 500 }
+```
+
+- `branchPrice`: **stok birimi** başına kuruş, KDV hariç, en çok 6 ondalık (`1.45` geçerli: kuruşun küsuratı; gram kartında gerekir). `null`: şube fiyatı yok. `branchDiscountBp`: 0–10000; şube fiyatı boşsa uygulanmaz.
+- Stok birimi değişince fiyat yeni birime çevrilir; başka aileye geçerse boşalır.
+
+**Transferde öneri.** Satırda `unitPrice` gönderilmezse sunucu sırayla şube fiyatını (yalnız başka şubeye) ve kartın maliyetini kullanır. `discountBp` da gönderilmezse kartın indirimi uygulanır; `0` göndermek indirimi elle kaldırır. `unitPrice` gönderilip `discountBp` gönderilmezse indirim 0'dır.
+
+Formu doldurmak için `POST /stock/transfers/prices` (kayıt açmaz; `STOCK_TRANSFER`):
+
+```json
+{ "sourceWarehouseId": "…", "targetWarehouseId": "…", "transferDate": "2027-03-04", "lines": [ { "productId": "…", "unitId": "…" } ] }
+```
+
+```json
+{ "priceHidden": false, "items": [ { "productId": "…", "unitId": "…", "source": "CARD", "unitPrice": 1400, "exactUnitPrice": null, "discountBp": 500 } ] }
+```
+
+- Fiyat satırın birimiyledir ve istekteki sırayla döner. `source`: `CARD` şube fiyatı, `COST` maliyet, `null` fiyat bilinmiyor.
+- `exactUnitPrice` doluysa gerçek fiyat odur (küsuratlı); `unitPrice` yuvarlanmıştır.
+- **Kişi fiyata dokunmadıysa `unitPrice` ve `discountBp` göndermeyin**: yuvarlanmış fiyat göndermek elle değişiklik sayılır. Hedef, tarih ya da birim değişince yalnız dokunulmamış satırları yeniden doldurun.
+- `priceHidden: true`: kişi maliyet görmüyor. Fiyat sütununu göstermeyin; öneri gönderimde yine uygulanır.
+
+Transfer ayrıntısının satırında `priceSource` (`CARD`, `COST`, `MANUAL`; bu sürümden önceki satırda `null`), elle değiştirildiyse `suggestedUnitPrice` ve `suggestedDiscountBp` (maliyetle gelen öneride boş). Bunlar yalnız gönderen şubeyi görene gelir. Elle değişiklik işlem geçmişine de yazılır. Kartın sonradan değişmesi eski, hazırlanan ve yoldaki sevkiyatı değiştirmez.

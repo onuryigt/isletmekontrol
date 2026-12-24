@@ -36,13 +36,14 @@ import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAn
 import { StockCostsService } from './stock-costs.service';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
+import { NO_ORIGIN, originOf, PRICE_CARD, PriceOrigin, suggestPrice, TransferSide } from './stock-transfer-suggestions';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { daysUntil, LotShare, sentLots } from './stock-lots';
 import { findRepeat, refuseReused, rememberRequest, transferKey } from './stock-repeat';
 import { closeNextShipment, nextShipmentIds, nextShipmentOf, openNextShipment } from './stock-request-carry';
 import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
 import { ExportFile, exportFile } from './stock-products.service';
-import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferLotOptionsDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
+import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferLotOptionsDto, TransferPricesDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
 import { type CountedLine, countReceipt, decisionOf, isLate, lossValue, PENDING_DECISION, PROPOSAL_LABEL, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
 import type { DifferenceDecisionDto, DispatchTransferDto, ReceiveTransferDto, ShipmentPlanDto, ShortageAction } from './stock-shipping.dto';
 import { tmsg } from '../i18n/msg';
@@ -67,7 +68,7 @@ const TRANSFER_INCLUDE = {
 } satisfies Prisma.StockTransferInclude;
 type TransferRow = Prisma.StockTransferGetPayload<{ include: typeof TRANSFER_INCLUDE }>;
 
-interface Prepared {
+interface Prepared extends PriceOrigin {
   /** Düzeltilen satır kimliğini korur. */
   id?: string;
   productId: string;
@@ -100,7 +101,25 @@ function fitAmounts(lines: Prepared[], seesCost: boolean): Prepared[] {
   const total = lines.reduce((s, l) => s + l.lineTotal, 0);
   if (total <= MAX_AMOUNT && lines.every((l) => l.unitPrice <= MAX_AMOUNT)) return lines;
   if (seesCost) throw new BadRequestException('Tutar çok büyük.');
-  return lines.map((l) => ({ ...l, unitPrice: 0, exactUnitPrice: null, unpriced: true, lineTotal: 0, baseCost: null, targetCost: null }));
+  return lines.map((l) => ({ ...l, unitPrice: 0, exactUnitPrice: null, unpriced: true, lineTotal: 0, baseCost: null, targetCost: null, ...NO_ORIGIN }));
+}
+
+/** Fiyatı değişmeyen satır, fiyatının kaynağını korur: sonradan değişen kart ya da kural eski satıra yansımaz. Fiyatı yeni olan satırları döner. */
+function keepOrigins(lines: Prepared[], old: TransferRow['lines']): Prepared[] {
+  return lines.filter((l) => {
+    const price = l.exactUnitPrice ?? dec(l.unitPrice);
+    const prev = old.find((o) => (l.id ? o.id === l.id : true) && o.productId === l.productId && o.unitId === l.unitId && o.discountBp === l.discountBp && o.unpriced === l.unpriced && (o.exactUnitPrice ?? dec(o.unitPrice)).eq(price));
+    if (prev) Object.assign(l, storedOrigin(prev));
+    return !prev;
+  });
+}
+
+const storedOrigin = (l: { priceSource: string | null; suggestedPrice: Dec | null; suggestedDiscountBp: number | null }): PriceOrigin => ({ priceSource: l.priceSource as PriceOrigin['priceSource'], suggestedPrice: l.suggestedPrice, suggestedDiscountBp: l.suggestedDiscountBp });
+
+/** Öneriden elle ayrılan fiyatlar, işlem geçmişi için. */
+function priceChanges(lines: Prepared[]) {
+  const items = lines.filter((l) => l.suggestedPrice).map((l) => ({ product: l.name, suggested: Number(l.suggestedPrice), suggestedDiscountBp: l.suggestedDiscountBp, price: l.unitPrice, discountBp: l.discountBp }));
+  return items.length ? { priceChanges: items } : {};
 }
 
 /** Planlanan teslim anı; bugünden en çok bir yıl uzak olabilir. */
@@ -175,7 +194,7 @@ export class StockTransfersService {
           canReceive: covers,
         });
       }
-      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE'), acceptsLots: true, acceptsPreparing: true };
+      return { items, financeActive: await isModuleEnabled(tx, 'FINANCE'), acceptsLots: true, acceptsPreparing: true, acceptsPriceSuggestions: true };
     });
   }
 
@@ -196,10 +215,10 @@ export class StockTransfersService {
     return { warehouse: w, branch: tb };
   }
 
-  private async prepare(tx: Tx, source: { businessId: string }, target: { businessId: string }, dto: { lines: readonly PricedTransferLine[] }): Promise<Prepared[]> {
+  private async prepare(tx: Tx, source: TransferSide, target: TransferSide, dto: { lines: readonly PricedTransferLine[] }): Promise<Prepared[]> {
     const units = await unitMap(tx);
     const ids = [...new Set(dto.lines.map((l) => l.productId))];
-    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true, businessId: true, unitId: true, lastCost: true, archivedAt: true } });
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { ...PRICE_CARD, name: true, code: true, businessId: true, unitId: true, archivedAt: true } });
     const cardOf = new Map(cards.map((c) => [c.id, c]));
     const cross = source.businessId !== target.businessId;
     const targetCards = cross ? await tx.stockProduct.findMany({ where: { businessId: target.businessId, archivedAt: null }, select: { id: true, name: true, code: true, unitId: true } }) : [];
@@ -227,13 +246,15 @@ export class StockTransfersService {
         targetId = match.id;
         targetQty = convertQuantity(base, to, targetUnit);
       }
-      // Satırın kayıtlı fiyatı, yoksa yazılan fiyat, yoksa kartın maliyeti; hiçbiri yoksa fiyat bilinmiyordur.
+      // Satırın kayıtlı fiyatı, yoksa yazılan fiyat, yoksa öneri; hiçbiri yoksa fiyat bilinmiyordur.
+      const suggestion = suggestPrice(p, source, target);
+      const offered = suggestion.price ? convertUnitPrice(suggestion.price, to, from) : null;
       const typed = l.stored === undefined && l.unitPrice !== null && l.unitPrice !== undefined;
-      const price = l.stored !== undefined ? l.stored : typed ? dec(l.unitPrice!) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
-      const discountBp = l.discountBp ?? 0;
+      const price = l.stored !== undefined ? l.stored : typed ? dec(l.unitPrice!) : offered;
+      const discountBp = l.discountBp ?? (l.stored === undefined && !typed ? suggestion.discountBp : 0);
       const lineTotal = price ? transferLineTotal(l.quantity, price, discountBp) : 0;
       // Maliyet yuvarlanmış tutardan değil fiyattan gelir: küçük miktarda da kartın maliyeti kaymaz.
-      const net = price ? roundCost(baseCostOf(price, from, to, typed ? null : p.lastCost).mul(10_000 - discountBp).div(10_000)) : ZERO;
+      const net = price ? roundCost(baseCostOf(price, from, to, typed ? null : l.stored !== undefined ? p.lastCost : suggestion.price).mul(10_000 - discountBp).div(10_000)) : ZERO;
       const baseCost = net.gt(0) ? net : null;
       return {
         id: l.id,
@@ -245,6 +266,7 @@ export class StockTransfersService {
         targetQuantity: targetQty,
         ...splitPrice(price ?? ZERO),
         unpriced: price === null,
+        ...originOf({ price, discountBp }, suggestion, offered),
         discountBp,
         lineTotal,
         baseCost,
@@ -452,7 +474,34 @@ export class StockTransfersService {
       name: l.product.name,
       unitAbbr: l.unit.abbreviation,
       lotId: l.lotId,
+      ...storedOrigin(l),
     }));
+  }
+
+  /** Yeni transfer formuna önerilen fiyat ve indirim. Maliyeti göremeyene fiyat gelmez. */
+  prices(access: Access, dto: TransferPricesDto) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    return this.db.run(access, async (tx) => {
+      const { warehouse: source, branch: sb } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER']);
+      const { warehouse: target } = await this.resolveTarget(tx, access, source, dto.targetWarehouseId);
+      documentDay(dto.transferDate, sb.tz);
+      const units = await unitMap(tx);
+      const cards = new Map((await tx.stockProduct.findMany({ where: { id: { in: dto.lines.map((l) => l.productId) }, businessId: source.businessId }, select: { ...PRICE_CARD, name: true, unitId: true } })).map((c) => [c.id, c]));
+      const show = seesTransferCost(access, { sourceBranchId: source.branchId, sourceBusinessId: source.businessId, targetBranchId: target.branchId, targetBusinessId: target.businessId });
+      return {
+        /** Kişi fiyatı göremez: alanlar boştur, gönderimde öneri yine uygulanır. */
+        priceHidden: !show,
+        items: dto.lines.map((l, i) => {
+          const p = cards.get(l.productId);
+          if (!p) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
+          const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
+          const s = suggestPrice(p, source, target);
+          if (!show || !s.price) return { productId: p.id, unitId: l.unitId, source: null, unitPrice: null, exactUnitPrice: null, discountBp: null };
+          const price = splitPrice(convertUnitPrice(s.price, to, from));
+          return { productId: p.id, unitId: l.unitId, source: s.source, unitPrice: price.unitPrice, exactUnitPrice: num(price.exactUnitPrice), discountBp: s.discountBp };
+        }),
+      };
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -519,7 +568,7 @@ export class StockTransfersService {
       action: prepare ? 'stock.transfer_prepared' : 'stock.transfer_sent',
       entityType: 'STOCK_TRANSFER',
       entityId: t.id,
-      meta: { documentNo, from: `${sb.name} / ${source.name}`, to: `${tb.name} / ${target.name}`, lineCount: lines.length, totalAmount: t.totalAmount, received: receiveNow },
+      meta: { documentNo, from: `${sb.name} / ${source.name}`, to: `${tb.name} / ${target.name}`, lineCount: lines.length, totalAmount: t.totalAmount, received: receiveNow, ...priceChanges(lines) },
     });
     if (dto.invoiced) await this.createInvoices(tx, access, t.id, name);
     return { id: t.id, documentNo };
@@ -559,8 +608,9 @@ export class StockTransfersService {
     const receiveNow = this.receivesNow(access, sb, tb, dto.receiveNow);
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
     const day = documentDay(dto.transferDate, sb.tz);
-    const stored = t.lines.map((l) => ({ id: l.id, productId: l.productId, quantity: Number(l.quantity), unitId: l.unitId, discountBp: l.discountBp, lotId: l.lotId, ...(l.unpriced ? {} : { stored: l.exactUnitPrice ?? dec(l.unitPrice) }) }));
+    const stored = t.lines.map((l) => ({ id: l.id, productId: l.productId, quantity: Number(l.quantity), unitId: l.unitId, discountBp: l.unpriced && !l.discountBp ? undefined : l.discountBp, lotId: l.lotId, ...(l.unpriced ? {} : { stored: l.exactUnitPrice ?? dec(l.unitPrice) }) }));
     const lines = fitAmounts(await this.prepare(tx, source, target, { lines: stored }), seesTransferCost(access, t));
+    keepOrigins(lines, t.lines);
     const name = await actorName(tx, access);
     await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
     await this.writeLines(tx, access.accountId, id, lines);
@@ -611,6 +661,9 @@ export class StockTransfersService {
         lineTotal: l.lineTotal,
         baseCost: l.baseCost,
         lotId: l.lotId,
+        priceSource: l.priceSource,
+        suggestedPrice: l.suggestedPrice,
+        suggestedDiscountBp: l.suggestedDiscountBp,
         sortOrder: i,
       })),
     });
@@ -642,7 +695,8 @@ export class StockTransfersService {
         return prev?.lotId ? { ...l, lotId: prev.lotId } : l;
       });
       const kept = keepStoredPrices(chosen, t.lines, await unitMap(tx), { seesCost, nameOf });
-      const lines = fitAmounts(await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, { lines: kept }), seesCost);
+      const lines = fitAmounts(await this.prepare(tx, { id: t.sourceWarehouseId, branchId: t.sourceBranchId, businessId: t.sourceBusinessId }, { id: t.targetWarehouseId, branchId: t.targetBranchId, businessId: t.targetBusinessId }, { lines: kept }), seesCost);
+      const repriced = keepOrigins(lines, t.lines);
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       await lockProducts(tx, [...t.lines, ...lines].map((l) => l.productId));
@@ -655,7 +709,7 @@ export class StockTransfersService {
         await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
         await this.askShortLife(tx, id, dto.confirmShortLife);
       }
-      await audit(tx, access, { action: 'stock.transfer_updated', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, lineCount: lines.length, before: t.totalAmount, after: lines.reduce((s, l) => s + l.lineTotal, 0) } });
+      await audit(tx, access, { action: 'stock.transfer_updated', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, lineCount: lines.length, before: t.totalAmount, after: lines.reduce((s, l) => s + l.lineTotal, 0), ...priceChanges(repriced) } });
       return this.viewIn(tx, access, id);
     });
   }
@@ -1140,6 +1194,10 @@ export class StockTransfersService {
         /** Kuruşun altı varsa asıl birim fiyat (ör. 11,1 kuruş/g); yoksa boş. */
         exactUnitPrice: num(l.exactUnitPrice),
         discountBp: l.discountBp,
+        /** Fiyat nereden geldi (CARD şube fiyatı, COST maliyet, MANUAL elle); elle değiştirildiyse önerilen. Yalnız gönderen taraf görür. */
+        priceSource: l.priceSource as PriceOrigin['priceSource'],
+        suggestedUnitPrice: num(l.suggestedPrice),
+        suggestedDiscountBp: l.suggestedDiscountBp,
         lineTotal: l.unpriced ? null : l.lineTotal,
         baseCost: num(l.baseCost),
         /** Elle seçilen kaynak parti; boşsa kendiliğinden seçildi. */
@@ -1201,12 +1259,15 @@ export class StockTransfersService {
     const d = await this.detailIn(tx, access, id);
     const show = seesTransferCost(access, d);
     const m = <T>(v: T): T | null => (show ? v : null);
+    // Önerinin kaynağı gönderenin iç bilgisidir: alan şube fiyatı görür, öneriyi görmez.
+    const sender = show && READERS.some((p) => access.coversBranch(p, { id: d.sourceBranchId, businessId: d.sourceBusinessId }));
+    const s = <T>(v: T): T | null => (sender ? v : null);
     const bill = <T extends { grandTotal: number }>(i: T) => ({ ...i, grandTotal: m(i.grandTotal) });
     return {
       ...d,
       totalAmount: m(d.totalAmount),
       unpricedCount: m(d.unpricedCount),
-      lines: d.lines.map((l) => ({ ...l, unpriced: m(l.unpriced), exactUnitPrice: m(l.exactUnitPrice), unitPrice: m(l.unitPrice), lineTotal: m(l.lineTotal), baseCost: m(l.baseCost), lossAmount: m(l.lossAmount) })),
+      lines: d.lines.map((l) => ({ ...l, unpriced: m(l.unpriced), exactUnitPrice: m(l.exactUnitPrice), unitPrice: m(l.unitPrice), lineTotal: m(l.lineTotal), baseCost: m(l.baseCost), lossAmount: m(l.lossAmount), priceSource: s(l.priceSource), suggestedUnitPrice: s(l.suggestedUnitPrice), suggestedDiscountBp: s(l.suggestedDiscountBp) })),
       invoices: d.invoices.map(bill),
       differenceInvoices: d.differenceInvoices.map(bill),
     };

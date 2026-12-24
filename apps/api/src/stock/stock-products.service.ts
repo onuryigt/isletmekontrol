@@ -12,6 +12,7 @@ import {
   dec,
   ImportCell,
   convertQuantity,
+  convertUnitPrice,
   isCritical,
   MAX_BARCODES,
   nameKey,
@@ -93,6 +94,9 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     priceDeviationPct: p.priceDeviationPct,
     requestable: p.requestable,
     requestPackQuantity: num(p.requestPackQuantity),
+    /** Başka şubeye transferde önerilen fiyat (stok birimi başına kuruş) ve indirimi (on binde). */
+    branchPrice: num(p.branchPrice),
+    branchDiscountBp: p.branchDiscountBp,
     listPrice: p.listPrice,
     /** Son alış fiyatı: stok birimi başına kuruş (ondalıklı olabilir). */
     lastCost: num(p.lastCost),
@@ -125,6 +129,9 @@ function rebasedPack(pack: Dec | null, from: UnitRow, to: UnitRow): number | nul
   const next = convertQuantity(pack, from, to);
   return convertQuantity(next, to, from).eq(pack) ? Number(next) : null;
 }
+
+/** Şube fiyatının yeni stok birimindeki değeri (0,5 kuruş/g → 500 kuruş/kg); birim ailesi başkaysa boş. */
+const rebasedPrice = (price: Dec | null, from: UnitRow, to: UnitRow): number | null => (price && from.family === to.family ? Number(convertUnitPrice(price, from, to)) : null);
 
 interface PlanRow {
   row: number;
@@ -416,6 +423,8 @@ export class StockProductsService {
           priceDeviationPct: dto.priceDeviationPct ?? null,
           requestable: dto.requestable ?? false,
           requestPackQuantity: dto.requestPackQuantity ?? null,
+          branchPrice: dto.branchPrice ?? null,
+          branchDiscountBp: dto.branchDiscountBp ?? null,
           listPrice: dto.listPrice ?? null,
           brand: dto.brand?.trim() || null,
           notes: dto.notes?.trim() || null,
@@ -511,6 +520,15 @@ export class StockProductsService {
       if (pack !== num(row.requestPackQuantity)) {
         data.requestPackQuantity = pack;
         changed.requestPackQuantity = [num(row.requestPackQuantity), pack];
+      }
+      const branchPrice = dto.branchPrice !== undefined ? dto.branchPrice : data.unitId ? rebasedPrice(row.branchPrice, units.get(row.unitId)!, units.get(unitId)!) : num(row.branchPrice);
+      if (branchPrice !== num(row.branchPrice)) {
+        data.branchPrice = branchPrice;
+        changed.branchPrice = [num(row.branchPrice), branchPrice];
+      }
+      if (dto.branchDiscountBp !== undefined && dto.branchDiscountBp !== row.branchDiscountBp) {
+        data.branchDiscountBp = dto.branchDiscountBp;
+        changed.branchDiscountBp = [row.branchDiscountBp, dto.branchDiscountBp];
       }
       if (dto.maxLevel !== undefined && max !== num(row.maxLevel)) {
         data.maxLevel = dto.maxLevel;
@@ -802,7 +820,7 @@ export class StockProductsService {
       const d = r.data!;
       const barcodes = d.barcodes;
       if (d.productId) {
-        const card = d.unitId ? await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true, requestPackQuantity: true } }) : null;
+        const card = d.unitId ? await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true, requestPackQuantity: true, branchPrice: true } }) : null;
         if (card) await rebaseRecipes(tx, card, d.unitId!, units);
         await tx.stockProduct.update({
           where: { id: d.productId },
@@ -810,7 +828,7 @@ export class StockProductsService {
             ...(d.name ? { name: d.name } : {}),
             ...(d.categoryName ? { categoryId: categoryId.get(nameKey(d.categoryName))! } : {}),
             ...(d.type ? { type: d.type } : {}),
-            ...(card ? { unitId: d.unitId, requestPackQuantity: rebasedPack(card.requestPackQuantity, units.get(card.unitId)!, units.get(d.unitId!)!) } : {}),
+            ...(card ? { unitId: d.unitId, requestPackQuantity: rebasedPack(card.requestPackQuantity, units.get(card.unitId)!, units.get(d.unitId!)!), branchPrice: rebasedPrice(card.branchPrice, units.get(card.unitId)!, units.get(d.unitId!)!) } : {}),
             ...(d.displayUnitId !== undefined ? { displayUnitId: d.displayUnitId } : {}),
             ...(d.criticalLevel ? { criticalLevel: d.criticalLevel } : {}),
             ...(d.maxLevel ? { maxLevel: d.maxLevel } : {}),
