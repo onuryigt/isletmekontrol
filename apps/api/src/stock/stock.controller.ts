@@ -15,6 +15,7 @@ import {
   ArchivedQueryDto,
   BusinessQueryDto,
   CancelDto,
+  CreateCategoryDto,
   CreateEntryDto,
   CreateNamedDto,
   CreateProductDto,
@@ -31,6 +32,7 @@ import {
   ReorderDto,
   ResetDto,
   ScopeQueryDto,
+  UpdateCategoryDto,
   UpdateNamedDto,
   UpdateProductDto,
   UpdateUnitDto,
@@ -155,7 +157,7 @@ export class StockController {
 
   @Post('categories')
   @RequirePermission('STOCK_MANAGE')
-  createCategory(@CurrentAccess() access: Access, @Body() dto: CreateNamedDto) {
+  createCategory(@CurrentAccess() access: Access, @Body() dto: CreateCategoryDto) {
     return this.setup.createCategory(access, dto);
   }
 
@@ -168,7 +170,7 @@ export class StockController {
 
   @Patch('categories/:id')
   @RequirePermission('STOCK_MANAGE')
-  updateCategory(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateNamedDto) {
+  updateCategory(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateCategoryDto) {
     return this.setup.updateCategory(access, id, dto);
   }
 

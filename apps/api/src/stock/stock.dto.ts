@@ -97,6 +97,16 @@ export class UpdateNamedDto {
   @IsOptional() @IsString() @Length(1, 60) name?: string;
 }
 
+export class CreateCategoryDto extends CreateNamedDto {
+  /** Üst grup. Boş: en üstte. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
+}
+
+export class UpdateCategoryDto extends UpdateNamedDto {
+  /** Üst grup. Gönderilmezse değişmez; `null` en üste çıkarır. */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() parentId?: string | null;
+}
+
 export class ReorderDto {
   @IsUUID() businessId!: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @IsUUID(undefined, { each: true }) ids!: string[];

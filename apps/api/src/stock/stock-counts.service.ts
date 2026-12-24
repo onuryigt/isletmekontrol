@@ -24,6 +24,7 @@ import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } fro
 import { seesCost } from './cost-access';
 import { countDiff } from './stock-calc';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { loadGroups, withDescendants } from './stock-category-tree';
 import { StockLedger } from './stock-ledger';
 import { lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
@@ -171,8 +172,9 @@ export class StockCountsService {
           const cats = await tx.stockCategory.count({ where: { id: { in: categoryIds }, businessId: warehouse.businessId } });
           if (cats !== new Set(categoryIds).size) throw new BadRequestException('Kategori bu işletmeye ait değil.');
         }
+        const groups = categoryIds.length ? withDescendants(await loadGroups(tx, [warehouse.businessId]), categoryIds) : [];
         const productIds = dto.productIds ? [...new Set(dto.productIds)] : null;
-        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}), ...(productIds ? { id: { in: productIds } } : {}) }, select: { id: true } });
+        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(groups.length ? { categoryId: { in: groups } } : {}), ...(productIds ? { id: { in: productIds } } : {}) }, select: { id: true } });
         if (productIds && products.length !== productIds.length) throw new BadRequestException('Ürün bu işletmede yok ya da arşivde.');
         // Genel kart isteği eskisi gibi yinelenmez. Ürün isteği yalnızca açık kartı genişletir.
         const existing = await tx.stockCount.findFirst({

@@ -36,6 +36,7 @@ import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
 import { lockForUnitChange, rebaseRecipes, unitChangeBlocker, unitTooCoarse, unitTooCoarseText } from './stock-unit-change';
+import { groupScope } from './stock-category-tree';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -166,12 +167,12 @@ interface PlanRow {
 export class StockProductsService {
   constructor(private readonly db: PrismaService) {}
 
-  private where(q: ProductListQueryDto): Prisma.StockProductWhereInput {
+  private where(q: ProductListQueryDto, categoryIds?: string[]): Prisma.StockProductWhereInput {
     const text = q.q?.trim();
     return {
       businessId: q.businessId,
       archivedAt: q.archived ? { not: null } : null,
-      ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+      ...(categoryIds ? { categoryId: { in: categoryIds } } : {}),
       ...(q.type ? { type: q.type } : {}),
       ...(text
         ? {
@@ -191,7 +192,7 @@ export class StockProductsService {
     if (q.branchId && !branches.length) throw new BadRequestException('Şube bu işletmeye ait değil ya da yetki alanınızda değil.');
     await ensureUnits(tx, access.accountId);
     const units = await unitMap(tx);
-    const rows = await tx.stockProduct.findMany({ where: this.where(q), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
+    const rows = await tx.stockProduct.findMany({ where: this.where(q, await groupScope(tx, [q.businessId], q.categoryId)), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
     const totals = await branchTotals(tx, { product: { businessId: q.businessId }, warehouse: { branchId: { in: branches.map((b) => b.id) } } });
     const overrides = await loadBranchLevels(tx, { businessIds: [q.businessId], branchIds: branches.map((b) => b.id) });
     const items = rows.slice(0, LIST_LIMIT).map((p) => {
@@ -212,7 +213,7 @@ export class StockProductsService {
     return this.db.run(access, async (tx) => {
       const { branches, items, coverage, truncated } = await this.load(tx, access, q);
       const [categories, archivedCount] = await Promise.all([
-        tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }),
+        tx.stockCategory.findMany({ where: { businessId: q.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, parentId: true } }),
         tx.stockProduct.count({ where: { businessId: q.businessId, archivedAt: { not: null } } }),
       ]);
       return {

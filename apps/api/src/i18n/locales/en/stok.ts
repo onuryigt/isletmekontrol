@@ -828,6 +828,12 @@ const sozluk: Record<string, string> = {
   "Sonraki sevkiyata bırakıldı": "Left for the next shipment",
   "{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.": "{ad} is in a transfer that is not completed yet ({belge}). Complete or cancel the transfer before changing the stock unit.",
   "Fiyat kuralı bulunamadı.": "Price rule not found.",
+  "Grup kendisinin ya da altındaki bir grubun altına alınamaz.": "A group cannot be moved under itself or one of its subgroups.",
+  "Stok grupları en fazla {sayi} basamak iç içe olabilir.": "Stock groups can be nested at most {sayi} levels deep.",
+  "Üst grup bu işletmeye ait değil.": "The parent group does not belong to this business.",
+  "Üst grup arşivde.": "The parent group is archived.",
+  "Üst grup arşivde. Önce onu geri alın ya da bu grubu en üste taşıyın.": "The parent group is archived. Restore it first or move this group to the top level.",
+  "Bu grubun altında {sayi} açık grup var. Önce onları taşıyın ya da arşivleyin.": "This group has active subgroups ({sayi}). Move or archive them first.",
 };
 
 export default sozluk;

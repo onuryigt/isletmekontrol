@@ -828,6 +828,12 @@ const sozluk: Record<string, string> = {
   "Sonraki sevkiyata bırakıldı": "Перенесено на следующую отгрузку",
   "{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.": "{ad} входит в ещё не завершённое перемещение ({belge}). Завершите или отмените перемещение, прежде чем менять единицу учёта.",
   "Fiyat kuralı bulunamadı.": "Правило цены не найдено.",
+  "Grup kendisinin ya da altındaki bir grubun altına alınamaz.": "Группу нельзя переместить внутрь неё самой или её подгруппы.",
+  "Stok grupları en fazla {sayi} basamak iç içe olabilir.": "Максимальная вложенность складских групп: {sayi}.",
+  "Üst grup bu işletmeye ait değil.": "Родительская группа не относится к этому предприятию.",
+  "Üst grup arşivde.": "Родительская группа в архиве.",
+  "Üst grup arşivde. Önce onu geri alın ya da bu grubu en üste taşıyın.": "Родительская группа в архиве. Сначала восстановите её или переместите эту группу на верхний уровень.",
+  "Bu grubun altında {sayi} açık grup var. Önce onları taşıyın ya da arşivleyin.": "В этой группе есть активные подгруппы ({sayi}). Сначала переместите их или отправьте в архив.",
 };
 
 export default sozluk;
