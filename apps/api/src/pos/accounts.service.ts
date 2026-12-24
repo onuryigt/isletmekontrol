@@ -407,7 +407,9 @@ export class PosAccountsService {
       if (!e) throw new NotFoundException({ statusCode: 404, code: 'COLLECTION_NOT_FOUND', message: tmsg('Tahsilat bulunamadı.') });
       const answer = async (entry: typeof e, extra: object = {}) => {
         const [account] = await this.views(tx, [p]);
-        return { account, entry: entryRows([entry], new Map())[0], ...await this.openSheet(tx, p), ...extra };
+        // Tek satırdan yürüyen bakiye çıkmaz; carinin bakiyesi `account` alanındadır.
+        const [{ balanceAfter: _, ...row }] = entryRows([entry], new Map());
+        return { account, entry: row, ...await this.openSheet(tx, p), ...extra };
       };
       if (e.reversal || e.reversedAt) return answer(e, { duplicate: true });
       if (e.branchId !== ctx.branchId) throw new ConflictException({ statusCode: 409, code: 'COLLECTION_OTHER_BRANCH', message: tmsg('Bu tahsilatı yalnız alındığı şube geri alabilir.') });

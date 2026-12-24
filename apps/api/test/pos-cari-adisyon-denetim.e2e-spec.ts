@@ -62,6 +62,8 @@ describe('Cari eşleşmesi denetimi', () => {
     const r = await back!;
     expect(r.status).toBe(200);
     expect(r.body.entry).toMatchObject({ reversed: false, reversal: { entryId: expect.any(String) } });
+    // Bir satırın yürüyen bakiyesi geri alma yanıtında uydurulmaz.
+    expect(r.body.entry).not.toHaveProperty('balanceAfter');
     expect(r.body.account.balance).toBe(0);
   });
 

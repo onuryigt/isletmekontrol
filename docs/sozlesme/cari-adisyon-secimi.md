@@ -75,7 +75,7 @@ Reddedilen istek hiçbir şey yazmaz ve kimliği tüketmez.
 
 `POST /pos/accounts/:id/collections/:entryId/reverse` gövde `{ "reason": "Yanlış cari", "sessionId": "…" }`. `reason` zorunlu, 1-200 karakter. İndirimi de geri alınır, kapattığı adisyonlar yeniden açılır.
 
-Yanıt: `account`, `entry`, 1. bölümün alanları ve daha önce geri alınmışsa `duplicate: true`. `entry.reversal`: `{ "at", "byName", "reason", "entryId" }`. `entryId` doluysa tahsilatın kasası sayılmıştı: eski kayıt durur, para bugünkü açık kasadan çıkar ve bu kimlikle "Tahsilat iadesi" satırı oluşur. Kişiye "Nakit açık kasadan verilecek" denmelidir.
+Yanıt: `account` (güncel bakiye), `entry` (`balanceAfter` taşımaz), 1. bölümün alanları ve daha önce geri alınmışsa `duplicate: true`. `entry.reversal`: `{ "at", "byName", "reason", "entryId" }`. `entryId` doluysa tahsilatın kasası sayılmıştı: eski kayıt durur, para bugünkü açık kasadan çıkar ve bu kimlikle "Tahsilat iadesi" satırı oluşur. Kişiye "Nakit açık kasadan verilecek" denmelidir.
 
 | Kod | HTTP | Anlamı |
 | --- | --- | --- |
