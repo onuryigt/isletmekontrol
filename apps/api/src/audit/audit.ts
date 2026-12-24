@@ -627,6 +627,7 @@ export const AUDIT_ACTIONS = {
   'pos.price_list_exported': 'Satış fiyat listesi dışa aktarıldı',
   // qr2: QR menü ekleri
   'pos.qr_menu_settings': 'QR menü ayarları değişti',
+  'pos.kiosk_settings': 'Kiosk ayarları değişti',
   'pos.qr_slug_changed': 'Özel menü adresi değişti',
   'pos.qr_view_created': 'QR menü görünümü eklendi',
   'pos.qr_view_updated': 'QR menü görünümü değişti',

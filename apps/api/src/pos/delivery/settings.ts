@@ -10,6 +10,7 @@ import { loadMenuDefs } from '../option-defs';
 import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
+import type { KioskSettings } from '../qr/kiosk-settings.dto';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
@@ -18,6 +19,8 @@ export interface Settings {
   branch: BranchDto;
   platforms: Record<string, Connection>;
   qr: MenuDto;
+  /** Kioska özel ayarlar; QR menü ayarından bağımsız yazılır. */
+  kiosk?: KioskSettings;
 }
 export const defaults: Settings = {
   branch: { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },
@@ -144,7 +147,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
           throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
         }
       }
-      cfg.qr = dto;
+      // Alanı göndermeyen ekran öneri tercihini silmesin.
+      cfg.qr = { ...dto, suggestions: dto.suggestions ?? cfg.qr.suggestions };
     }
   }
   return saveSettings(tx, s, cfg);
