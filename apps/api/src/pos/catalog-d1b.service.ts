@@ -216,6 +216,10 @@ export class PosCatalogD1bService {
     if (src.optionGroups.length) {
       await tx.posMenuItemOptionGroup.createMany({ data: src.optionGroups.map((g) => ({ accountId: access.accountId, itemId: item.id, groupId: g.groupId, sortOrder: g.sortOrder, showWhenOptionIds: g.showWhenOptionIds, hiddenOptionIds: g.hiddenOptionIds })) });
     }
+    const suggestions = await tx.posItemSuggestion.findMany({ where: { itemId: src.id }, select: { suggestedItemId: true, sortOrder: true } });
+    if (suggestions.length) {
+      await tx.posItemSuggestion.createMany({ data: suggestions.map((s) => ({ ...s, accountId: access.accountId, businessId: src.businessId, itemId: item.id })) });
+    }
     if (src.setSlots.length) {
       await tx.posSetMenuItemSlot.createMany({ data: src.setSlots.map((s) => ({ accountId: access.accountId, setItemId: item.id, slotId: s.slotId, alternativeGroup: s.alternativeGroup, sortOrder: s.sortOrder })) });
     }
