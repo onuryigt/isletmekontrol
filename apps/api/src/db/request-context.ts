@@ -60,7 +60,7 @@ export interface RequestMeta {
   /** Günlük kayıtlarını ve hata olaylarını aynı isteğe bağlar. */
   requestId?: string;
   method?: string;
-  /** Sorgu dizesi olmadan yol (kişisel veri ya da anahtar taşıyabilir). */
+  /** Günlüğe yazılabilir yol: sorgu dizesi yok, yol içindeki anahtar maskeli (bkz. `loggedPath`). */
   path?: string;
   /**
    * Platform destek ekibinin salt okunur görüntüleme isteği: bu istekteki
