@@ -41,9 +41,27 @@ export class NotificationQueryDto {
   @Max(100)
   limit?: number;
 
+  /** Son satırın `createdAt` değeri; `beforeId` ile birlikte aynı anda gelenler de kaçmaz. */
   @IsOptional()
   @IsDateString()
   before?: string;
+
+  @IsOptional()
+  @IsUUID()
+  beforeId?: string;
+
+  /** Okunmuşlar ya da okunmamışlar; verilmezse hepsi. */
+  @IsOptional()
+  @IsIn(['READ', 'UNREAD'])
+  state?: 'READ' | 'UNREAD';
+
+  /** Kategoriler: virgülle ayrılır ya da yinelenir. */
+  @IsOptional()
+  @Transform(({ value }) => (Array.isArray(value) ? value : [value]).flatMap((v) => String(v).split(',')).filter(Boolean))
+  @IsArray()
+  @ArrayMaxSize(CATEGORY_CODES.length)
+  @IsIn(CATEGORY_CODES, { each: true })
+  category?: string[];
 }
 
 export class NotificationIdsDto {
@@ -230,7 +248,13 @@ export class NotificationsController {
 
   @Get()
   list(@CurrentAccess() access: Access, @Query() q: NotificationQueryDto) {
-    return this.service.list(access, { unread: q.unread, limit: q.limit, before: q.before ? new Date(q.before) : undefined });
+    return this.service.list(access, {
+      state: q.state ?? (q.unread ? 'UNREAD' : undefined),
+      categories: q.category,
+      limit: q.limit,
+      before: q.before ? new Date(q.before) : undefined,
+      beforeId: q.beforeId,
+    });
   }
 
   @Get('unread-count')
@@ -306,6 +330,22 @@ export class NotificationsController {
   @Post(':id/read')
   read(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.markRead(access, id);
+  }
+
+  /** Okunmadıya geri çevir: sayaçta yeniden görünür, telefona tekrar gitmez. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post(':id/unread')
+  unread(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.markUnread(access, id);
+  }
+
+  /** Bildirimler sayfası: seçilenleri okunmadı yap. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('unread-selected')
+  unreadSelected(@CurrentAccess() access: Access, @Body() body: NotificationIdsDto) {
+    return this.service.markManyUnread(access, body.ids);
   }
 
   /** Bildirimler sayfası: seçilenleri okundu yap. */

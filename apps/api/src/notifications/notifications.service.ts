@@ -127,9 +127,13 @@ export interface MutedKindView {
 }
 
 export interface NotificationListQuery {
-  unread?: boolean;
+  state?: 'READ' | 'UNREAD';
+  /** Kategori kodları; boşsa hepsi. */
+  categories?: string[];
   limit?: number;
   before?: Date;
+  /** `before` anındaki son satır: aynı anda gelenler sayfa sınırında kaçmaz. */
+  beforeId?: string;
 }
 
 const MAX_TITLE = 200;
@@ -434,15 +438,29 @@ export class NotificationsService {
   async list(access: Access, q: NotificationListQuery) {
     const limit = Math.min(Math.max(q.limit ?? 30, 1), 100);
     return this.db.run(access, async (tx) => {
-      const rows = await tx.notification.findMany({
+      const mine = { membershipId: access.membershipId };
+      const matching: Prisma.NotificationWhereInput = {
+        ...mine,
+        ...(q.state ? { readAt: q.state === 'READ' ? { not: null } : null } : {}),
+        // Kategori kayıtta yazmaz; kural tek yerde (`categoryOf`) kalsın diye kişinin türlerinden süzülür.
+        ...(q.categories?.length
+          ? { kind: { in: (await tx.notification.groupBy({ by: ['kind'], where: mine })).map((g) => g.kind).filter((k) => q.categories!.includes(categoryOf(k))) } }
+          : {}),
+      };
+      const found = await tx.notification.findMany({
         where: {
-          membershipId: access.membershipId,
-          ...(q.unread ? { readAt: null } : {}),
-          ...(q.before ? { createdAt: { lt: q.before } } : {}),
+          ...matching,
+          ...(q.before
+            ? q.beforeId
+              ? { OR: [{ createdAt: { lt: q.before } }, { createdAt: q.before, id: { lt: q.beforeId } }] }
+              : { createdAt: { lt: q.before } }
+            : {}),
         },
-        orderBy: { createdAt: 'desc' },
-        take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
       });
+      const rows = found.slice(0, limit);
+      const last = found.length > limit ? rows[rows.length - 1] : null;
       // Kullanıcının şube erişimi kalkınca eski özetlerdeki ciroyu da gizle.
       if (rows.some(row => row.kind === BRIEF_KIND)) {
         const allowed = new Set((await briefBranches(tx, access)).map(b => b.id));
@@ -455,13 +473,18 @@ export class NotificationsService {
         }
       }
       const unread = await tx.notification.count({ where: { membershipId: access.membershipId, readAt: null } });
-      const total = await tx.notification.count({ where: { membershipId: access.membershipId } });
+      const total = await tx.notification.count({ where: mine });
       return {
         unread,
         total,
+        /** Süzgece uyanların sayısı; `unread` ve `total` süzgeçten bağımsızdır. */
+        matching: q.state || q.categories?.length ? await tx.notification.count({ where: matching }) : total,
+        /** Sonraki sayfa; son sayfada null. */
+        next: last && { before: last.createdAt, beforeId: last.id },
         items: rows.map((r) => ({
           id: r.id,
           kind: r.kind,
+          category: categoryOf(r.kind),
           title: r.title,
           body: r.body,
           link: r.link,
@@ -488,6 +511,26 @@ export class NotificationsService {
       if (!n || n.membershipId !== access.membershipId) throw new NotFoundException('Bildirim bulunamadı.');
       if (!n.readAt) await tx.notification.update({ where: { id }, data: { readAt: new Date() } });
       return { id, read: true };
+    });
+  }
+
+  /** Okunmuş bildirimi okunmadıya çevirir. Başkasınınki "bulunamadı" sayılır. */
+  async markUnread(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.updateMany({ where: { id, membershipId: access.membershipId }, data: { readAt: null } });
+      if (r.count === 0) throw new NotFoundException('Bildirim bulunamadı.');
+      return { id, read: false };
+    });
+  }
+
+  /** Seçilen bildirimleri okunmadı yapar. Başkasının bildirimi sessizce atlanır. */
+  async markManyUnread(access: Access, ids: string[]) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.updateMany({
+        where: { id: { in: [...new Set(ids)] }, membershipId: access.membershipId, readAt: { not: null } },
+        data: { readAt: null },
+      });
+      return { updated: r.count };
     });
   }
 
