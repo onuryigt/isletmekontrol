@@ -7,6 +7,7 @@ import { registerSalesHook } from '../sales/sales-hooks';
 import { applyTx, reverseTx } from './loyalty.service';
 import { earnFor, ProgramType, qualifies } from './loyalty';
 import { saleEligible, scopeAt } from './loyalty-scope';
+import { type EarnRule, earnRuleOf, withRule, withTier } from './loyalty-tiers';
 
 const SALE_ACTOR = 'Kasa (satış)';
 const CHUNK = 500;
@@ -44,6 +45,8 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
       const sales = await tx.sale.findMany({
         where: { id: { in: ids } },
         select: { id: true, businessId: true, branchId: true, type: true, status: true, total: true, customerRef: true, soldAt: true, openedAt: true, externalId: true, source: { select: { kind: true } } },
+        // Kademe önceki alışverişlere bakar: aynı partideki satışlar yapılış sırasıyla işlenir.
+        orderBy: [{ soldAt: 'asc' }, { id: 'asc' }],
       });
       // Kapanmış adisyonun kazanımı kapanıştaki kuralla donar; satış yeniden yazılınca bugünkü oranla değişmez.
       const ticketIds = sales.filter((s) => s.source.kind === 'POS' && s.type === 'SALE' && s.customerRef && isUUID(s.externalId)).map((s) => s.externalId);
@@ -65,7 +68,12 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
       for (const s of sales) {
         const program = programOf.get(s.businessId);
         const member = s.status === 'COMPLETED' && s.type === 'SALE' && program ? memberOf(s.businessId, s.customerRef) : undefined;
-        const rules = program ? { ...program, type: program.type as ProgramType } : null;
+        const cur = existingOf.get(s.id);
+        // Yazılmış kazanım, yazıldığı andaki oranla yeniden hesaplanır; yenisi satış anındaki kademeyle.
+        const tiered = !program || !member ? null
+          : cur?.earnRule && cur.memberId === member.id && program.type === 'POINTS' ? withRule(program, cur.earnRule as EarnRule)
+            : await withTier(tx, program, member.id, s.soldAt);
+        const rules = tiered ? { ...tiered, type: tiered.type as ProgramType } : null;
         let wanted = member && rules && qualifies(rules, s.total) ? { member, points: earnFor(rules, s.total) } : null;
         const frozen = frozenOf.get(s.externalId);
         if (wanted && frozen && ['PRODUCT', 'SCOPED'].includes(frozen.mode) && frozen.memberId === wanted.member.id) wanted = { ...wanted, points: frozen.points };
@@ -74,11 +82,10 @@ export class LoyaltySalesService implements OnModuleInit, OnModuleDestroy {
           const { earn } = await scopeAt(tx, s.businessId, s.openedAt ?? s.soldAt);
           if (earn) wanted = { ...wanted, points: earnFor(rules, await saleEligible(tx, s, earn)) };
         }
-        const cur = existingOf.get(s.id);
         if (cur && wanted && cur.memberId === wanted.member.id && cur.points === wanted.points && cur.amount === s.total) continue;
         if (cur) await reverseTx(tx, cur);
         if (wanted) {
-          await applyTx(tx, wanted.member, { kind: 'EARN', points: wanted.points, amount: s.total, branchId: s.branchId, saleId: s.id, createdByName: SALE_ACTOR, at: s.soldAt });
+          await applyTx(tx, wanted.member, { kind: 'EARN', points: wanted.points, amount: s.total, branchId: s.branchId, saleId: s.id, createdByName: SALE_ACTOR, at: s.soldAt, earnRule: tiered && earnRuleOf(tiered) });
         }
       }
     }

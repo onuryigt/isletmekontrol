@@ -15,6 +15,7 @@ import {
   RedeemDto,
   ReportQueryDto,
   SaveProgramDto,
+  SaveTiersDto,
   SendCodeDto,
   TransactionQueryDto,
   UpdateMemberDto,
@@ -49,6 +50,17 @@ export class LoyaltyController {
   @Put('program')
   saveProgram(@CurrentAccess() access: Access, @Body() dto: SaveProgramDto) {
     return this.loyalty.saveProgram(access, dto);
+  }
+
+  /** Kademe adı, harcama sınırı ve oranı (isletme-159). */
+  @Get('tiers')
+  tiers(@CurrentAccess() access: Access, @Query() q: LoyaltyBusinessQueryDto) {
+    return this.loyalty.tiers(access, q.businessId);
+  }
+
+  @Put('tiers')
+  saveTiers(@CurrentAccess() access: Access, @Body() dto: SaveTiersDto) {
+    return this.loyalty.saveTiers(access, dto);
   }
 
   @Get('members')

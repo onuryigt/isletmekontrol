@@ -22,18 +22,21 @@ import {
   RedeemDto,
   ReportQueryDto,
   SaveProgramDto,
+  SaveTiersDto,
   SendCodeDto,
+  TierDto,
   TransactionQueryDto,
   UpdateMemberDto,
 } from './loyalty.dto';
 import { loyaltyProducts, saveScope } from './loyalty-scope';
 import { txDetails } from './tx-details';
+import { type EarnRule, earnRuleOf, pauseTiers, type Tier, tierIndex, tierRow, tiersApply, tierSpends, withTier, writeTiers } from './loyalty-tiers';
 import { sourceOf, sourceWhere, type TxSource } from './tx-source';
 import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
-import { trContains } from '../db/tr-search';
+import { foldTr, trContains } from '../db/tr-search';
 
 export const LOYALTY_ALL = ['LOYALTY_MANAGE', 'LOYALTY_OPERATE'] as const satisfies readonly PermissionKey[];
 const MANAGE = ['LOYALTY_MANAGE'] as const satisfies readonly PermissionKey[];
@@ -79,7 +82,7 @@ const DEFAULT_RULES: Omit<LoyaltyProgram, 'id' | 'accountId' | 'businessId' | 'c
   birthdayMessage: null,
 };
 
-const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp' | 'minSpend' | 'discountRateBp' | 'discountCap' | 'discountFrequency'>): ProgramRules => ({
+const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp' | 'minSpend' | 'discountRateBp' | 'discountCap' | 'discountFrequency'> & { earnCap?: number | null }): ProgramRules => ({
   type: p.type as ProgramType,
   stampThreshold: p.stampThreshold,
   earnRateBp: p.earnRateBp,
@@ -87,13 +90,14 @@ const rulesOf = (p: Pick<LoyaltyProgram, 'type' | 'stampThreshold' | 'earnRateBp
   discountRateBp: p.discountRateBp,
   discountCap: p.discountCap,
   discountFrequency: p.discountFrequency,
+  earnCap: p.earnCap ?? null,
 });
 
 /** Üyenin bakiyesini işlemle birlikte günceller. */
 export async function applyTx(
   tx: Tx,
   member: Pick<LoyaltyMember, 'id' | 'accountId' | 'businessId'>,
-  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date; source?: TxSource },
+  data: { kind: 'EARN' | 'REDEEM' | 'ADJUST' | 'EXPIRE'; points: number; amount?: number | null; branchId?: string | null; saleId?: string | null; verifiedBy?: string | null; note?: string | null; createdById?: string | null; createdByName: string; at?: Date; source?: TxSource; earnRule?: EarnRule | null },
 ) {
   const at = data.at ?? new Date();
   // Satışa bağlı kazanım ve süre dolumu kendini belli eder; ötekilerin kaynağını çağıran söyler.
@@ -111,6 +115,7 @@ export async function applyTx(
       saleId: data.saleId ?? null,
       verifiedBy: data.verifiedBy ?? null,
       note: data.note ?? null,
+      ...(data.earnRule ? { earnRule: data.earnRule } : {}),
       createdById: data.createdById ?? null,
       createdByName: data.createdByName,
       createdAt: at,
@@ -138,6 +143,16 @@ export async function reverseTx(tx: Tx, t: { id: string; memberId: string; kind:
       ...(t.kind === 'EARN' ? { earnedTotal: { increment: -t.points }, visitCount: { increment: -1 } } : {}),
     },
   });
+}
+
+/** Kademeleri sınıra göre sıralar. İlk kademe 0'dan başlar; ad ve sınır yinelenmez. */
+function cleanTiers(items: TierDto[]): Tier[] {
+  const tiers = items.map((x) => ({ name: x.name.trim(), threshold: x.threshold, rateBp: x.rateBp, minSpend: x.minSpend ?? null, cap: x.cap ?? null })).sort((a, b) => a.threshold - b.threshold);
+  if (tiers.some((x) => !x.name)) throw new BadRequestException('Kademe adı yazın.');
+  if (tiers[0].threshold !== 0) throw new BadRequestException('İlk kademenin sınırı 0 olmalı; yeni üye bu kademeden başlar.');
+  if (new Set(tiers.map((x) => foldTr(x.name))).size !== tiers.length) throw new BadRequestException('Her kademenin adı farklı olmalı.');
+  if (new Set(tiers.map((x) => x.threshold)).size !== tiers.length) throw new BadRequestException('Her kademenin sınırı farklı olmalı.');
+  return tiers;
 }
 
 @Injectable()
@@ -183,7 +198,7 @@ export class LoyaltyService {
           programName: p?.name ?? null,
         };
       });
-      return { items, businesses, smsEnabled: this.sms.enabled, memberReport: true };
+      return { items, businesses, smsEnabled: this.sms.enabled, memberReport: true, tiers: true };
     });
   }
 
@@ -262,9 +277,64 @@ export class LoyaltyService {
       const row = cur
         ? await tx.loyaltyProgram.update({ where: { id: cur.id }, data })
         : await tx.loyaltyProgram.create({ data: { ...data, accountId: access.accountId, businessId: dto.businessId } });
+      if (cur && cur.type !== dto.type) await pauseTiers(tx, { accountId: access.accountId, businessId: dto.businessId, membershipId: access.membershipId, name: actor });
       const scope = await saveScope(tx, { accountId: access.accountId, businessId: dto.businessId, membershipId: access.membershipId, name: actor }, dto);
       await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { earnScope: scope.earn, rewardScope: scope.reward, type: row.type, active: row.active, name: row.name, stampThreshold: row.stampThreshold, earnRateBp: row.earnRateBp, minSpend: row.minSpend, discountRateBp: row.discountRateBp, discountCap: row.discountCap, discountFrequency: row.discountFrequency, expiryDays: row.expiryDays } });
       return { ...this.programView(access, dto.businessId, row), products: await loyaltyProducts(tx, dto.businessId, row.type) };
+    });
+  }
+
+  private async tiersView(tx: Tx, access: Access, businessId: string, program: LoyaltyProgram | null) {
+    const row = await tierRow(tx, businessId, null);
+    const tiers = (row?.tiers ?? []) as unknown as Tier[];
+    const manager = this.canManage(access, businessId);
+    const counts = tiers.map(() => 0);
+    if (manager && tiers.length) {
+      const spends = await tierSpends(tx, { accountId: access.accountId, businessId }, null, row!.resetMonths);
+      const members = await tx.loyaltyMember.findMany({ where: { businessId, deletedAt: null, archivedAt: null }, select: { id: true } });
+      for (const m of members) counts[tierIndex(tiers, spends.get(m.id) ?? 0)]++;
+    }
+    return {
+      businessId,
+      programType: program?.type ?? null,
+      supported: !!program && tiersApply(program.type),
+      enabled: !!row?.enabled,
+      resetMonths: row?.resetMonths ?? null,
+      items: tiers.map((x, i) => ({ ...x, members: manager ? counts[i] : null })),
+      updatedByName: row?.createdByName ?? null,
+      updatedAt: row?.validFrom.toISOString() ?? null,
+      canEdit: manager,
+    };
+  }
+
+  /** Kademeler ve (sadakat yönetene) kademedeki üye sayısı. */
+  tiers(access: Access, businessId: string) {
+    requireLoyalty(access, LOYALTY_ALL);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, businessId);
+      return this.tiersView(tx, access, businessId, await this.programOf(tx, businessId));
+    });
+  }
+
+  saveTiers(access: Access, dto: SaveTiersDto) {
+    requireLoyalty(access, MANAGE);
+    if (!this.canManage(access, dto.businessId)) throw new ForbiddenException('Sadakat programını işletmenin tamamında sadakat yönetme yetkisi olan kişi değiştirir.');
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId, MANAGE);
+      // İki yönetici aynı anda kaydederse ikincisi birincinin yazdığını okur.
+      await tx.$queryRawUnsafe('SELECT id FROM businesses WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', access.accountId, dto.businessId);
+      const program = await this.programOf(tx, dto.businessId);
+      const row = await tierRow(tx, dto.businessId, null);
+      const items = dto.items ? cleanTiers(dto.items) : ((row?.tiers ?? []) as unknown as Tier[]);
+      if (dto.enabled) {
+        if (!program || !tiersApply(program.type)) throw new ConflictException({ statusCode: 409, code: 'TIERS_NOT_SUPPORTED', message: 'Kademe yalnız para puan ve yüzde indirim programında kullanılır.' });
+        if (!items.length) throw new BadRequestException('En az bir kademe yazın.');
+        if (program.type === 'POINTS' && items.some((x) => x.rateBp > 5_000)) throw new BadRequestException('Para puanda kademe oranı en çok %50 olabilir.');
+      }
+      const next = { enabled: dto.enabled, resetMonths: dto.resetMonths !== undefined ? dto.resetMonths : (row?.resetMonths ?? null), tiers: items };
+      await writeTiers(tx, { accountId: access.accountId, businessId: dto.businessId, membershipId: access.membershipId, name: await actorName(tx, access) }, null, next);
+      await audit(tx, access, { action: 'loyalty.tiers_saved', entityType: 'LOYALTY_PROGRAM', entityId: program?.id ?? dto.businessId, meta: next });
+      return this.tiersView(tx, access, dto.businessId, program);
     });
   }
 
@@ -376,6 +446,7 @@ export class LoyaltyService {
       return {
         ...this.memberView(access, m, program, m.partyId ? parties.get(m.partyId) : null),
         program: this.programView(access, m.businessId, program),
+        tier: program ? (await withTier(tx, program, id)).tier : null,
         transactions: txs.map((t) => this.txView(t, branches)),
       };
     });
@@ -545,9 +616,10 @@ export class LoyaltyService {
     if (m.frozenAt) throw new ConflictException({ statusCode: 409, code: 'MEMBER_FROZEN', message: 'Üyenin hesabı donduruldu; puan verilemez ve ödül kullanılamaz.' });
     const branch = await coveredBranch(tx, access, branchId, LOYALTY_ALL, { active: true });
     if (branch.businessId !== m.businessId) throw new BadRequestException('Şube bu üyenin işletmesinde değil.');
-    const program = await this.programOf(tx, m.businessId);
-    if (!program?.active) throw new ConflictException({ statusCode: 409, code: 'PROGRAM_INACTIVE', message: 'Sadakat programı etkin değil.' });
-    const member = await this.expire(tx, program, m);
+    const base = await this.programOf(tx, m.businessId);
+    if (!base?.active) throw new ConflictException({ statusCode: 409, code: 'PROGRAM_INACTIVE', message: 'Sadakat programı etkin değil.' });
+    const member = await this.expire(tx, base, m);
+    const program = await withTier(tx, base, m.id);
     return { member, branch, program, rules: rulesOf(program) };
   }
 
@@ -559,7 +631,7 @@ export class LoyaltyService {
       if (!qualifies(rules, dto.amount)) throw new BadRequestException(tmsg('En az {tutar} TL harcamada puan verilir.', { tutar: (rules.minSpend / 100).toLocaleString('tr-TR') }));
       const points = earnFor(rules, dto.amount);
       const actor = await actorName(tx, access);
-      const t = await applyTx(tx, member, { kind: 'EARN', points, amount: dto.amount, branchId: branch.id, note: dto.note?.trim() || null, createdById: access.membershipId, createdByName: actor });
+      const t = await applyTx(tx, member, { kind: 'EARN', points, amount: dto.amount, branchId: branch.id, note: dto.note?.trim() || null, createdById: access.membershipId, createdByName: actor, earnRule: earnRuleOf(program) });
       await audit(tx, access, { action: 'loyalty.points_earned', entityType: 'LOYALTY_MEMBER', entityId: member.id, meta: { code: member.code, branchName: branch.name, amount: dto.amount, points, type: program.type } });
       const fresh = (await tx.loyaltyMember.findUnique({ where: { id: member.id } })) as LoyaltyMember;
       return { member: this.memberView(access, fresh, program), transaction: this.txView(t, new Map([[branch.id, branch.name]])) };

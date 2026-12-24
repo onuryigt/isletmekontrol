@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, Equals, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, Equals, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { TX_SOURCES, type TxSource } from './tx-source';
 
@@ -40,6 +40,27 @@ export class SaveProgramDto {
   @IsOptional() @ValidateNested() @Type(() => LoyaltyScopeDto) earnScope?: LoyaltyScopeDto | null;
   /** Ödül olabilen ya da üye indirimi alan ürünler; aynı kuralla. */
   @IsOptional() @ValidateNested() @Type(() => LoyaltyScopeDto) rewardScope?: LoyaltyScopeDto | null;
+}
+
+export class TierDto {
+  @IsString() @Length(1, 40) name!: string;
+  /** Kademenin başladığı net harcama (kuruş); ilk kademede 0. */
+  @IsInt() @Min(0) @Max(2_000_000_000) threshold!: number;
+  /** On binde: 500 = %5. Para puanda kazanım, yüzde indirimde indirim oranı. */
+  @IsInt() @Min(0) @Max(10_000) rateBp!: number;
+  /** En az alışveriş (kuruş); boş: programınki. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) minSpend?: number | null;
+  /** Alışveriş başına en çok puan ya da indirim (kuruş); boş: programınki. */
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) cap?: number | null;
+}
+
+export class SaveTiersDto extends LoyaltyBusinessQueryDto {
+  /** Kapatılınca kademeler silinmez, bekler. */
+  @IsBoolean() enabled!: boolean;
+  /** Son kaç ayın harcaması sayılır; boş: bütün harcama. Gönderilmezse aynen kalır. */
+  @IsOptional() @IsInt() @Min(1) @Max(36) resetMonths?: number | null;
+  /** Gönderilmezse kayıtlı kademeler aynen kalır. */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => TierDto) items?: TierDto[];
 }
 
 export class MemberQueryDto {

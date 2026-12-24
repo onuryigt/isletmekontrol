@@ -267,6 +267,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   InvoiceLineMatch: 'accountId',
   LoyaltyProgram: 'accountId',
   LoyaltyScope: 'accountId',
+  LoyaltyTierSet: 'accountId',
   LoyaltyMember: 'accountId',
   LoyaltyTransaction: 'accountId',
   LoyaltyRedeemCode: 'accountId',

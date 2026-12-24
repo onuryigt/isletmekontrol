@@ -438,6 +438,7 @@ export const AUDIT_ACTIONS = {
   'loyalty.member_frozen': 'Sadakat hesabı donduruldu ya da çözüldü',
   'loyalty.flag_reviewed': 'Sadakat uyarısı incelendi',
   'loyalty.controls_saved': 'Sadakat denetim ayarları değişti',
+  'loyalty.tiers_saved': 'Sadakat kademeleri değişti',
   'loyalty.setup_reset': 'Sadakat kurulumu sıfırlandı',
   'loyalty.email_verification_sent': 'Sadakat üyesine e-posta doğrulama iletisi gönderildi',
   'loyalty.email_verified': 'Sadakat üyesi e-postasını doğruladı',

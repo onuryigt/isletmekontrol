@@ -12,6 +12,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto, SaveProgramDto } from '../loyalty/loyalty.dto';
 import { loyaltyProducts, saveScope } from '../loyalty/loyalty-scope';
+import { pauseTiers } from '../loyalty/loyalty-tiers';
 import { memberOfRef, REF_MEMBER_ID } from '../loyalty/sale-member';
 import { txDetails, type TxItem } from '../loyalty/tx-details';
 import { sourceWhere, TX_SOURCES, type TxSource } from '../loyalty/tx-source';
@@ -156,6 +157,7 @@ export class PosLoyaltyController {
         discountRateBp: dto.discountRateBp ?? undefined, codeFormat: dto.codeFormat ?? undefined, cardTitle: dto.cardTitle,
       };
       const row = await tx.loyaltyProgram.upsert({ where: { businessId }, create: { businessId, accountId, ...fields }, update: fields });
+      if (current && current.type !== dto.type) await pauseTiers(tx, { accountId, businessId, membershipId: access.membershipId, name: by });
       const scope = await saveScope(tx, { accountId, businessId, membershipId: access.membershipId, name: by }, dto);
       if (locationBranchId && !await checkCardBranch(tx, businessId, locationBranchId)) throw new BadRequestException('Seçilen şubenin adresi ya da konumu yok; harita bağlantısı üretilemez. Şube ayarlarından adres girin.');
       const loyaltyRules = { productMode, earn, rewards, theme, icon, location, locationBranchId, verifyEmail, appleLogo, samsungLogo, samsungColor } as unknown as Prisma.InputJsonValue;

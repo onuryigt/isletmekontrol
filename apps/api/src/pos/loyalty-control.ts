@@ -5,6 +5,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import type { PrismaService, Tx } from '../db/prisma.service';
+import { tierIndex, tierSetAt, tiersApply, tierSpends } from '../loyalty/loyalty-tiers';
 import { memberOfRef, REF_MEMBER_ID, SALE_MEMBER_ID, SALE_MEMBER_JOIN } from '../loyalty/sale-member';
 import { appUrl } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
@@ -235,14 +236,17 @@ export async function insightsFor(tx: Tx, businessId: string, program: { type: s
   const stamp = program?.type === 'STAMP';
   const members = await tx.loyaltyMember.findMany({
     where: { businessId, deletedAt: null },
-    select: { earnedTotal: true, balance: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, visitCount: true, posWallet: { select: { consentAt: true, verifiedAt: true, email: true } } },
+    select: { id: true, accountId: true, earnedTotal: true, balance: true, lastVisitAt: true, createdAt: true, archivedAt: true, frozenAt: true, visitCount: true, posWallet: { select: { consentAt: true, verifiedAt: true, email: true } } },
     take: 100_000,
   });
   const live = members.filter((m) => !m.archivedAt);
-  const labels = ['Bronz', 'Gümüş', 'Altın', 'Platin', 'Elmas'];
+  // İşletmenin yazdığı kademe varsa dağılım onunla, yoksa bugünkü sabit kademelerle.
+  const custom = program && live.length && tiersApply(program.type) ? await tierSetAt(tx, businessId, null, now) : null;
+  const spends = custom ? await tierSpends(tx, { accountId: live[0].accountId, businessId }, null, custom.resetMonths, now) : null;
+  const labels = custom ? custom.tiers.map((x) => x.name) : ['Bronz', 'Gümüş', 'Altın', 'Platin', 'Elmas'];
   const tiers = labels.map((name) => ({ name, members: 0, balance: 0 }));
   for (const m of live) {
-    const t = tiers.find((x) => x.name === tierOf(m.earnedTotal, stamp).name)!;
+    const t = custom ? tiers[tierIndex(custom.tiers, spends!.get(m.id) ?? 0)] : tiers.find((x) => x.name === tierOf(m.earnedTotal, stamp).name)!;
     t.members += 1;
     t.balance += m.balance;
   }

@@ -16,6 +16,7 @@ import type { Tx } from '../db/prisma.service';
 import { applyTx, reverseTx } from '../loyalty/loyalty.service';
 import { discountFor, FREQUENCY_LABEL, ProgramRules, ProgramType, sameWindow } from '../loyalty/loyalty';
 import { REWARD_NONE, scopeAt, scopeTest, ticketStart, type LoyaltyProducts } from '../loyalty/loyalty-scope';
+import { withTier } from '../loyalty/loyalty-tiers';
 import { isModuleEnabled } from '../modules/module-state';
 import { spendRedeemCode } from '../loyalty/redeem-code';
 import { type ProductRules, productRules, refundDelta, rewardsOf, tierOf } from './loyalty-products';
@@ -35,7 +36,7 @@ const FREQUENCY_LIMIT_MESSAGE = {
 } as const;
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
-const rulesOf = (p: LoyaltyProgram): ProgramRules => ({
+const rulesOf = (p: LoyaltyProgram & { earnCap?: number | null }): ProgramRules => ({
   type: p.type as ProgramType,
   stampThreshold: p.stampThreshold,
   earnRateBp: p.earnRateBp,
@@ -43,6 +44,7 @@ const rulesOf = (p: LoyaltyProgram): ProgramRules => ({
   discountRateBp: p.discountRateBp,
   discountCap: p.discountCap,
   discountFrequency: p.discountFrequency,
+  earnCap: p.earnCap ?? null,
 });
 
 /** Adisyonun güncel fiyatlaması ve ödenmemiş kalan (veritabanından; tickets.service'e bağımlı olmadan). */
@@ -285,7 +287,8 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   } else if (ctx.access.coversBranch('POS_LOYALTY', branch) || i.approver?.access.coversBranch('POS_LOYALTY', branch)) verifiedBy = 'POS_STAFF';
   else throw new ForbiddenException({ statusCode: 403, code: 'POS_LOYALTY_NOT_ALLOWED', message: 'Sadakatle ödeme almaya yetkiniz yok.' });
   member = await expired(tx, program, member);
-  const plan = await redeemPlan(tx, i, program, member).catch((err: unknown) => {
+  // Üye indirimi, kullanıldığı andaki kademenin oranıyla verilir.
+  const plan = await redeemPlan(tx, i, await withTier(tx, program, member.id), member).catch((err: unknown) => {
     if (err instanceof UnprocessableEntityException) throw new LoyaltyRefusal(lockedId, err);
     throw err;
   });
@@ -347,8 +350,9 @@ export async function loyaltyQuote(tx: Tx, ctx: StaffCtx, ticketId: string) {
   const price = await ticketPricing(tx, ticketId);
   const { ticket, live, pricing, remaining } = price;
   if (ticket.branchId !== ctx.branchId) throw new BadRequestException('Adisyon bu şubede değil.');
-  const program = await activeProgram(tx, ticket.businessId);
-  const member = program ? await memberOfRef(tx, ticket.businessId, ticket.customerRef) : null;
+  const active = await activeProgram(tx, ticket.businessId);
+  const member = active ? await memberOfRef(tx, ticket.businessId, ticket.customerRef) : null;
+  const program = active && member ? await withTier(tx, active, member.id) : active && { ...active, tier: null };
   const hasManualDiscount = !!ticket.discountType || live.some((l) => !!l.discountType);
   const rulesForItems = program?.type === 'POINTS' ? await productRules(tx, ctx.businessId) : null;
   const rewards = rulesForItems ? rewardsOf(rulesForItems, live, pricing, remaining) : undefined;
@@ -362,7 +366,9 @@ export async function loyaltyQuote(tx: Tx, ctx: StaffCtx, ticketId: string) {
   const pickable = program ? await rewardLines(tx, price) : null;
   const base = {
     products: program ? await quoteProducts(tx, price, program, rulesForItems, pickable, rewards) : null,
-    tier: member ? tierOf(member.earnedTotal, program?.type === 'STAMP') : null,
+    // İşletme kademelerini kendisi yazdıysa sabit kademe gösterilmez; `memberTier` okunur.
+    tier: member && !program?.tier ? tierOf(member.earnedTotal, program?.type === 'STAMP') : null,
+    memberTier: program?.tier ?? null,
     reserved, rewards,
     ticketId,
     remaining,
