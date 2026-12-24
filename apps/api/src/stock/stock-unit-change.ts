@@ -10,6 +10,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { convertQuantity, Dec, dec } from './stock';
@@ -21,8 +22,8 @@ type VersionLine = { productId: string; quantity: string; unitId: string; baseQu
 /** Birimi değişecek kartı kilitler: reçete kaydı ve ilk hareket bitene kadar bekler, sonrakiler yeni birimi görür. */
 export async function lockForUnitChange(tx: Tx, productIds: string[]): Promise<void> {
   if (!productIds.length) return;
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_recipes WHERE stock_product_id = ANY(${productIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`);
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_products WHERE id = ANY(${productIds}::uuid[]) ORDER BY id FOR UPDATE`);
+  await tx.$queryRaw(Prisma.sql`SELECT r.id FROM ${idList(productIds)} JOIN stock_recipes r ON r.stock_product_id = w.id ORDER BY r.id FOR NO KEY UPDATE OF r`);
+  await tx.$queryRaw(Prisma.sql`SELECT p.id FROM ${idList(productIds)} JOIN stock_products p ON p.id = w.id ORDER BY p.id FOR UPDATE OF p`);
 }
 
 /**
@@ -31,8 +32,8 @@ export async function lockForUnitChange(tx: Tx, productIds: string[]): Promise<v
  * değişikliğini (`FOR UPDATE`) bekletir; satış düşümüyle birbirini beklemez.
  */
 export async function lockUnits(tx: Tx, productIds: Iterable<string>): Promise<void> {
-  const ids = [...new Set(productIds)];
-  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM stock_products WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR KEY SHARE`);
+  const ids = [...productIds];
+  if (ids.length) await tx.$queryRaw(Prisma.sql`SELECT p.id FROM ${idList(ids)} JOIN stock_products p ON p.id = w.id ORDER BY p.id FOR KEY SHARE OF p`);
 }
 
 /** Kartın yer aldığı açık üretim emri: emrin malzemesi eski birimle donmuştur, birim değişmez. */
