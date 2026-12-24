@@ -397,4 +397,53 @@ describe('Toplu katalog işleri', () => {
       expect(seen.recentIncreases).toHaveLength(5_000);
     });
   });
+
+  describe('terazi dosyası', () => {
+    const ean = (d: string) => d + ((10 - ([...d].reduce((a, c, i) => a + Number(c) * (i % 2 ? 3 : 1), 0) % 10)) % 10);
+    const get = (q: object, as?: Person) => (as ? api(as) : api(A)).get('/pos/menu/scale-export').query({ branchId: second, ...q });
+    let ids: Record<string, string>;
+
+    beforeAll(async () => {
+      ids = {};
+      const kg = { saleUnit: 'KG', price: 40_000 };
+      ids.peynir = await item({ ...kg, name: 'Tartılı peynir', code: '12' });
+      ids.zeytin = await item({ ...kg, name: 'Tartılı zeytin', barcode: '2700345' });
+      ids.ikiz = await item({ ...kg, name: 'Aynı kodlu', code: '00012' });
+      ids.kodsuz = await item({ ...kg, name: 'Kodsuz tartılı', code: 'PEY' });
+      ids.kapali = await item({ ...kg, name: 'Kapalı tartılı', code: '77' });
+      ids.adet = await item({ name: 'Adetli', code: '88' });
+      await setBranch(ids.peynir, second, { price: 45_000 });
+      await setBranch(ids.kapali, second, { available: false });
+    });
+
+    it('kod, ad ve şubenin kg fiyatı; dosyadaki kod kasada aynı ürünü bulur', async () => {
+      const list = (await get({ format: 'json' }).expect(200)).body;
+      expect(list.items).toEqual([
+        { itemId: ids.peynir, code: '00012', name: 'Tartılı peynir', pricePerKg: 45_000 },
+        { itemId: ids.zeytin, code: '00345', name: 'Tartılı zeytin', pricePerKg: 40_000 },
+      ]);
+      expect(list.skipped).toEqual([
+        { itemId: ids.ikiz, name: 'Aynı kodlu', reason: 'CODE_TAKEN', takenBy: 'Tartılı peynir' },
+        { itemId: ids.kodsuz, name: 'Kodsuz tartılı', reason: 'NO_CODE', takenBy: null },
+      ]);
+      const { device, session } = tills.get(second)!;
+      const T = terminal(device, session);
+      let t = (await T.post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+      for (const i of list.items) t = (await kit.cmd(T, t, { type: 'ADD_ITEM', barcode: ean(`${list.prefix}${i.code}00500`) })).ticket;
+      expect(t.lines.map((l: any) => [l.menuItemId, l.quantity, l.unitPrice])).toEqual(list.items.map((i: any) => [i.itemId, 0.5, i.pricePerKg]));
+    });
+
+    it('CSV ve Excel; yetki şubeyle sınırlı', async () => {
+      const csv = await get({}).expect(200);
+      expect(csv.headers['content-type']).toContain('text/csv');
+      expect(csv.headers['x-skipped-items']).toBe('2');
+      expect(csv.text.replace(/^\uFEFF/, '').trim().split(/\r?\n/)).toEqual(['Kod;Ürün;Kg fiyatı (TL)', '00012;Tartılı peynir;450', '00345;Tartılı zeytin;400'].map((l) => expect.stringMatching(new RegExp('^' + l.replace(/[()]/g, '\\$&') + '(,00)?$'))));
+      expect((await get({ format: 'xlsx' }).expect(200)).headers['content-type']).toContain('spreadsheetml');
+      await get({}, manager).expect(200);
+      await get({ branchId: A.branchId }, manager).expect(403);
+      await get({}, cashier).expect(403);
+      await api(B, B).get('/pos/menu/scale-export').query({ branchId: second }).expect(404);
+      await get({ prefix: '20' }).expect(400);
+    });
+  });
 });
