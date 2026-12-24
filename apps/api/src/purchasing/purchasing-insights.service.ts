@@ -117,8 +117,8 @@ export class PurchasingInsightsService {
     const supplierIds = [...new Set([...preferred.values()].map((p) => p.supplierId))];
     const book = await loadPriceBook(tx, { businessIds: [warehouse.businessId], productIds: ids });
     for (const id of ids) for (const o of book.offers(id, today)) if (!supplierIds.includes(o.supplierId)) supplierIds.push(o.supplierId);
-    const suppliers = supplierIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true, archivedAt: true } }) : [];
-    const activeSupplier = new Map(suppliers.filter((s) => !s.archivedAt).map((s) => [s.id, s]));
+    const suppliers = supplierIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: supplierIds }, isSupplier: true, archivedAt: null }, select: { id: true, name: true } }) : [];
+    const activeSupplier = new Map(suppliers.map((s) => [s.id, s]));
     const schedules = await tx.supplierDeliverySchedule.findMany({ where: { businessId: warehouse.businessId } });
     const seesPrices = access.coversBranch('STOCK_VIEW', branch) || access.coversBranch('STOCK_MANAGE', branch);
     const items = [];
@@ -127,8 +127,8 @@ export class PurchasingInsightsService {
       const pref = preferred.get(p.id);
       const offers = rankOffers(book.offers(p.id, today).filter((o) => activeSupplier.has(o.supplierId)).map((o) => ({ supplierId: o.supplierId, basePrice: priceIn(o, units, p.unitId) })));
       const best = offers.find((o) => o.best);
-      // Daha önce alınmamış üründe en ucuz fiyatı veren tedarikçi önerilir.
-      const supplier = activeSupplier.get(pref?.supplierId ?? best?.supplierId ?? '');
+      // Son alınan tedarikçi yoksa ya da artık sipariş açılamıyorsa en ucuz fiyatı veren önerilir.
+      const supplier = activeSupplier.get(pref?.supplierId ?? '') ?? activeSupplier.get(best?.supplierId ?? '');
       if (q.supplierId && supplier?.id !== q.supplierId) continue;
       const sch = supplier ? schedules.find((s) => s.supplierId === supplier.id) : undefined;
       const delivery = nextDeliveries(today, sch ? { weekdays: sch.weekdays, leadDays: sch.leadDays } : null, coverDays);
