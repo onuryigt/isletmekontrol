@@ -23,6 +23,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { QR_TIMEOUT_MS } from '../card-terminal';
+import { FEE_KIND } from '../delivery-fee';
 import { paymentSums } from '../payments';
 import { priceOf } from '../pricing';
 import { terminalSettings } from '../profiles.service';
@@ -173,7 +174,7 @@ export class PosCustomerDisplayService {
       number: t.number,
       status: t.status,
       lines,
-      itemCount: lines.reduce((a, l) => a + l.quantity, 0),
+      itemCount: live.reduce((a, l) => a + (l.parentLineId || l.kind === FEE_KIND ? 0 : Number(l.quantity)), 0),
       subtotal: pricing.subtotal,
       discountTotal: pricing.discountTotal + pricing.promoTotal,
       treatTotal: pricing.treatTotal,

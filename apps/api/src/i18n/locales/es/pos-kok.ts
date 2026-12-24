@@ -110,6 +110,15 @@ const sozluk: Record<string, string> = {
   "Alınan nakit tutardan az.": "El efectivo recibido es inferior al importe.",
   "Ana kasa": "Caja principal",
   "Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.": "Solo puede ser caja principal un terminal conectado con la aplicación de caja (Windows).",
+  "Ara sayımı yalnız onay ve kasa raporu yetkisi olan kişi onaylayabilir.": "Solo una persona con permiso de aprobación y de informes de caja puede aprobar el recuento intermedio.",
+  "Ara sayım bulunamadı.": "Recuento intermedio no encontrado.",
+  "Bu ara sayıma daha önce karar verilmiş.": "Ya se tomó una decisión sobre este recuento intermedio.",
+  "Sayımı yapan kişi ya da kasanın kasiyeri onaylayamaz. Başka bir yetkili onaylamalı.": "Quien hizo el recuento o el cajero de la caja no puede aprobar. Debe aprobar otra persona autorizada.",
+  "Salon bulunamadı.": "Salón no encontrado.",
+  "Seçilen yazıcı bu şubede bulunamadı ya da rapor basamaz.": "La impresora seleccionada no se encontró en esta sucursal o no puede imprimir informes.",
+  "Hazır açılış tutarları liste olmalı.": "Los importes de apertura predefinidos deben ser una lista.",
+  "En çok 6 hazır açılış tutarı tanımlanabilir.": "Se pueden definir como máximo 6 importes de apertura predefinidos.",
+  "Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.": "Un importe de apertura predefinido debe ser cero o positivo.",
   "Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.": "Solo el cajero o una persona con permiso de aprobación puede hacer el recuento intermedio.",
   "Aralık en fazla {MAX_DAYS} gün olabilir.": "El intervalo puede ser como máximo de {MAX_DAYS} días.",
   "Arşivde": "Archivado",
@@ -1027,6 +1036,9 @@ const sozluk: Record<string, string> = {
   "Ürünü kayıtlı olmayan satış": "Venta sin productos registrados",
   "Carinin aldığı ürünler": "Productos comprados a cuenta",
   "Son alış tarihi": "Fecha de la última compra",
+  "Gün bitti, {n} adisyon açık kaldı: {şube}": "Fin del día con {n} comandas abiertas: {şube}",
+  "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Saldo sin pagar: {kalan}. Comandas: {liste}.",
+  "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Comandas: {liste}. Cóbrelas y ciérrelas, o anúlelas.",
 };
 
 export default sozluk;

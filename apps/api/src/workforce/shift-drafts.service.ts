@@ -1,11 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
+import type { ShiftSource } from '@prisma/client';
+
 import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { addDays, localParts } from './availability';
@@ -37,6 +40,7 @@ type DraftRow = {
   endsAt: Date;
   note: string | null;
   stationId: string | null;
+  source: ShiftSource | null;
 };
 
 /** Taslak tablosu kişiye ilişki taşımaz; adlar tek sorguyla eklenir. */
@@ -57,6 +61,7 @@ const view = (d: DraftRow & { personName: string }) => ({
   endsAt: d.endsAt,
   note: d.note,
   stationId: d.stationId,
+  source: d.source,
 });
 
 function range(dto: { from: string; to: string }) {
@@ -176,6 +181,7 @@ export class ShiftDraftsService {
           endsAt: end,
           note: dto.note || null,
           stationId: dto.stationId ?? null,
+          source: 'MANUAL',
           createdById: access.userId,
         },
       });
@@ -250,6 +256,7 @@ export class ShiftDraftsService {
       let warnings = 0;
       let openShifts = 0;
       const now = Date.now();
+      await lockRows(tx, 'memberships', drafts.flatMap((d) => d.membershipId ?? []));
       for (const d of drafts) {
         const skip = (reason: string) =>
           skipped.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, reason });
@@ -295,6 +302,8 @@ export class ShiftDraftsService {
             endsAt: d.endsAt,
             note: d.note,
             stationId: d.stationId,
+            source: d.source,
+            ...(d.source ? { proposedById: d.createdById, approvedById: access.userId } : {}),
             createdById: access.userId,
           },
         });
@@ -387,6 +396,7 @@ export class ShiftDraftsService {
             endsAt: end,
             note: s.note,
             stationId: s.stationId,
+            source: 'COPY',
             createdById: access.userId,
           },
         });
@@ -434,6 +444,7 @@ export async function writeShiftDrafts(
   access: Access,
   branch: Parameters<typeof loadShiftIssues>[4],
   rows: DraftWriteRow[],
+  source: ShiftSource,
 ): Promise<{ created: WrittenDraft[]; skipped: SkippedDraft[]; warnings: number }> {
   const created: WrittenDraft[] = [];
   const skipped: SkippedDraft[] = [];
@@ -451,7 +462,7 @@ export async function writeShiftDrafts(
         continue;
       }
       const d = await tx.shiftDraft.create({
-        data: { accountId: access.accountId, branchId: branch.id, membershipId: null, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null, createdById: access.userId },
+        data: { accountId: access.accountId, branchId: branch.id, membershipId: null, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null, source, createdById: access.userId },
         select: { id: true },
       });
       created.push({ id: d.id, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt });
@@ -497,6 +508,7 @@ export async function writeShiftDrafts(
         endsAt: r.endsAt,
         note: r.note || null,
         stationId: r.stationId ?? null,
+        source,
         createdById: access.userId,
       },
       select: { id: true },

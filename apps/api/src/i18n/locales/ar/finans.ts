@@ -729,6 +729,12 @@ const sozluk: Record<string, string> = {
   "KDV %": "KDV %",
   "KDV (%)": "KDV (%)",
   "VKN / TCKN": "VKN / TCKN",
+  "{no} numaralı alış faturası": "فاتورة الشراء رقم {no}",
+  "{what}: kalan {amount} bugün ödenecek (fatura toplamı {total}).": "{what}: المتبقي {amount} للدفع اليوم (إجمالي الفاتورة {total}).",
+  "{what}: kalan {amount} {date} tarihinde ödenecek (fatura toplamı {total}).": "{what}: المتبقي {amount} للدفع بتاريخ {date} (إجمالي الفاتورة {total}).",
+  "Toplu fatura okuma bitti: {ad}": "انتهت قراءة دفعة الفواتير: {ad}",
+  "{okunan} belge okundu.": "المستندات المقروءة: {okunan}.",
+  "{okunan} belge okundu, {okunamayan} belge okunamadı.": "المستندات المقروءة: {okunan}، تعذّرت قراءة: {okunamayan}.",
 };
 
 export default sozluk;

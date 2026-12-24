@@ -1,9 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
+import type { ShiftSource } from '@prisma/client';
+
 import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
@@ -11,6 +14,7 @@ import { loadSlots } from './availability.service';
 import { DAY, parseRange } from './dates';
 import { blockingIssues, loadShiftIssues, PersonIssues, ShiftIssue, unconfirmedWarnings, warningIssues } from './shift-issues';
 import { parseShiftTimes } from './shift-rules';
+import { ShiftOrigin, shiftOrigins, writtenBy } from './shift-source';
 import { CheckShiftDto, CreateShiftDto, ShiftQueryDto, UpdateShiftDto } from './dto';
 import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadActiveMember, loadBranch, loadShiftMember, visibility, workplacesOf, worksAt } from './workplace';
 
@@ -30,6 +34,7 @@ type ShiftRow = {
   note: string | null;
   stationId?: string | null;
   confirmedAt?: Date | null;
+  source?: ShiftSource | null;
   membership: { user: { fullName: string } };
   branch: { name: string };
 };
@@ -69,7 +74,7 @@ async function assertStation(tx: Tx, businessId: string, stationId: string | nul
   if (!station || station.archivedAt || station.businessId !== businessId) throw new BadRequestException('İstasyon bu işletmede bulunamadı.');
 }
 
-export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warnings?: ShiftIssue[]) {
+export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warnings?: ShiftIssue[], origin?: ShiftOrigin) {
   return {
     id: s.id,
     branchId: s.branchId,
@@ -83,6 +88,10 @@ export function shiftView(s: ShiftRow, availability?: AvailabilityCheck, warning
     stationId: s.stationId ?? null,
     /** 42. aşama: çalışanın vardiyayı onayladığı an (onaylamadıysa null). */
     confirmedAt: s.confirmedAt ?? null,
+    /** Nereden geldiği; alan eklenmeden önceki kayıtta null. */
+    source: s.source ?? null,
+    /** Yalnız vardiya planlayanlara: hazırlayan ve yayınlayan. */
+    ...(origin ? { proposedByName: origin.proposedByName, approvedByName: origin.approvedByName } : {}),
     /** Yalnız vardiya planlayanlara: kişinin bildirdiği müsaitliğe uyuyor mu (25. aşama). */
     ...(availability ? { availability } : {}),
     /** Kaydederken onaylanan uyarılar (36. aşama); yalnız kaydetme yanıtında. */
@@ -121,8 +130,9 @@ export class ShiftsService {
       const fromDay = new Date(range.from.getTime() - DAY).toISOString().slice(0, 10);
       const toDay = new Date(range.to.getTime() + DAY).toISOString().slice(0, 10);
       const slots = await loadSlots(tx, [...new Set(rows.map((r) => r.membershipId))], fromDay, toDay);
+      const origins = await shiftOrigins(tx, access, rows);
       return rows.map((r) =>
-        shiftView(r, checkAvailability(slots.get(r.membershipId) ?? [], r.startsAt, r.endsAt, branchTimeZone(r.branch), r.membership.user.fullName)),
+        shiftView(r, checkAvailability(slots.get(r.membershipId) ?? [], r.startsAt, r.endsAt, branchTimeZone(r.branch), r.membership.user.fullName), undefined, origins.get(r.id)),
       );
     });
   }
@@ -136,6 +146,8 @@ export class ShiftsService {
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
+      // Aynı anda yazılan başka vardiya (sabit mesai, ikinci yönetici) görülmeden üst üste yazılmasın.
+      await lockRow(tx, 'memberships', member.id);
       const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch)).get(dto.membershipId)!;
       assertShiftAllowed(found, dto);
       await assertStation(tx, branch.businessId, dto.stationId);
@@ -149,6 +161,7 @@ export class ShiftsService {
           endsAt: end,
           note: dto.note || null,
           stationId: dto.stationId ?? null,
+          ...writtenBy('MANUAL', access.userId),
           createdById: access.userId,
         },
         include: SHIFT_INCLUDE,
@@ -163,7 +176,7 @@ export class ShiftsService {
         recipients: [shift.membershipId],
         exclude: access.membershipId,
       });
-      return shiftView(shift, availability, warningIssues(found.issues));
+      return shiftView(shift, availability, warningIssues(found.issues), (await shiftOrigins(tx, access, [shift])).get(shift.id));
     });
   }
 
@@ -240,6 +253,7 @@ export class ShiftsService {
           throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
         }
       }
+      await lockRow(tx, 'memberships', membershipId);
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
       const member = await loadActiveMember(tx, membershipId).catch(() => null);
       const found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id])).get(membershipId)!;
@@ -289,7 +303,7 @@ export class ShiftsService {
           exclude: access.membershipId,
         });
       }
-      return shiftView(shift, availability, planChanged ? warningIssues(found.issues) : undefined);
+      return shiftView(shift, availability, planChanged ? warningIssues(found.issues) : undefined, (await shiftOrigins(tx, access, [shift])).get(shift.id));
     });
   }
 

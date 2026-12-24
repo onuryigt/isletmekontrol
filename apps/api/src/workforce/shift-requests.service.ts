@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
@@ -497,6 +498,11 @@ export class ShiftRequestsService {
   }
 
   /** Onaylanırsa planı değiştirmeden önce bütün kuralları dener (hata fırlatır). */
+  /** Onay sırasında kişilere başka vardiya yazılmasın. */
+  private lockPeople(tx: Tx, r: RequestRow) {
+    return lockRows(tx, 'memberships', [r.requesterId, r.targetMembershipId].filter((x): x is string => !!x));
+  }
+
   private async assertApplicable(tx: Tx, r: RequestRow) {
     this.assertStillValid(r);
     const tz = branchTimeZone(r.branch);
@@ -617,6 +623,7 @@ export class ShiftRequestsService {
         if (!approveSource && !approveTarget) {
           throw new ConflictException(tmsg('Bu talep şubeniz adına zaten onaylandı; {subeler} onayı bekleniyor.', { subeler: awaitingBranches(r).map((b) => b.name).join(', ') }));
         }
+        await this.lockPeople(tx, r);
         await this.assertApplicable(tx, r);
         const sourceDone = !!r.sourceApprovedAt || approveSource;
         const targetDone = !!r.targetApprovedAt || approveTarget;
@@ -650,6 +657,7 @@ export class ShiftRequestsService {
         return this.finish(tx, access, r, dto, marks);
       }
       if (approved) {
+        await this.lockPeople(tx, r);
         await this.assertApplicable(tx, r);
         await this.apply(tx, r);
       }

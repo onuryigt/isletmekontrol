@@ -13,6 +13,7 @@
  */
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { CARD_TERMINAL, type CardTerminal } from './card-terminal';
+import { FEE_KIND } from './delivery-fee';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
@@ -278,7 +279,7 @@ export class PosCatalogService {
 
   /** Ürün anahtarına bağlı menü reçeteleri ve son maliyetleri (`show` kapalıysa maliyet boş). */
   async deliveryCost(tx: Tx, businessId: string, ticketId: string) {
-    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null, kind: { not: 'SET' }, asSaleLine: true } });
+    const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null, kind: { notIn: ['SET', FEE_KIND] }, asSaleLine: true } });
     const costs = await this.recipeCosts(tx, businessId, lines.map(l => l.productKey));
     let total = 0;
     for (const line of lines) {

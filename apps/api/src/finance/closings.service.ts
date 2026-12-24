@@ -1142,10 +1142,10 @@ export const DELIVERY_CHANNEL_LABEL: Record<string, string> = {
  */
 export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
   const paid = (channel: string) => Prisma.sql`COALESCE(SUM(t.total) FILTER (WHERE d.payment_channel = ${channel}), 0)::float8`;
-  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number; cash: number; card: number; excluded: number }[]>(Prisma.sql`
+  const rows = await tx.$queryRaw<{ channel: string; n: number; total: number; online: number; cash: number; card: number; excluded: number; fee: number; feeTax: number }[]>(Prisma.sql`
     SELECT d.channel, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total,
       ${paid('ONLINE')} AS online, ${paid('CASH')} AS cash, ${paid('CARD')} AS card,
-      COALESCE(SUM(s.non_revenue_total), 0)::float8 AS excluded
+      COALESCE(SUM(s.non_revenue_total), 0)::float8 AS excluded, SUM(d.delivery_fee)::float8 AS fee, SUM(d.delivery_fee_tax)::float8 AS "feeTax"
     FROM pos_deliveries d JOIN pos_tickets t ON t.id = d.ticket_id
     LEFT JOIN sales s ON s.account_id = t.account_id AND s.id = t.sale_id
     WHERE d.branch_id = ${branchId}::uuid AND t.status = 'PAID' AND t.business_date = ${day}::date
@@ -1154,5 +1154,7 @@ export async function deliveryChannels(tx: Tx, branchId: string, day: string) {
   return rows.map((r) => ({
     channel: r.channel, label: DELIVERY_CHANNEL_LABEL[r.channel] ?? r.channel, count: Number(r.n), total: Number(r.total),
     online: Number(r.online), cash: Number(r.cash), card: Number(r.card), net: Number(r.total) - Number(r.excluded),
+    // `total` içindeki teslimat ücreti ve KDV'si; ücret alınmadıysa alan yoktur.
+    ...(Number(r.fee) ? { deliveryFee: Number(r.fee), deliveryFeeTax: Number(r.feeTax) } : {}),
   }));
 }

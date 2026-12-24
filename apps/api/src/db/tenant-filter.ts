@@ -76,6 +76,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   OpenShift: 'accountId',
   OpenShiftApplication: 'accountId',
   ShiftTemplate: 'accountId',
+  FixedShift: 'accountId',
+  FixedShiftWeek: 'accountId',
   ShiftTemplateSlot: 'accountId',
   AccountModule: 'accountId',
   BreakType: 'accountId',
@@ -102,6 +104,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosCashLimitBreach: 'accountId',
   PosTillCashAlert: 'accountId',
   PosCashMovement: 'accountId',
+  PosSpotCountDecision: 'accountId',
   PosDayClose: 'accountId',
   SaleAlertSettings: 'accountId',
   SaleReview: 'accountId',
@@ -234,6 +237,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PurchaseReceiptLine: 'accountId',
   PurchaseInvoiceMatch: 'accountId',
   PurchaseInvoiceStockGuard: 'accountId',
+  SupplierPrice: 'accountId',
+  PurchaseOrderMail: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
   // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
@@ -362,6 +367,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosChannelPrice: 'accountId',
   PosCustomer: 'accountId',
   PosAddress: 'accountId',
+  PosDeliveryZone: 'accountId',
   PosCourierShift: 'accountId',
   PosDelivery: 'accountId',
   PosExternalOrder: 'accountId',

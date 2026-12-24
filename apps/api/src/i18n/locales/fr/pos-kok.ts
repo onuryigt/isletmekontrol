@@ -110,6 +110,15 @@ const sozluk: Record<string, string> = {
   "Alınan nakit tutardan az.": "L’espèce reçue est inférieure au montant.",
   "Ana kasa": "Caisse principale",
   "Ana kasa yalnız kasa uygulamasıyla (Windows) bağlanmış terminal olabilir.": "La caisse principale ne peut être qu’un terminal connecté via l’application de caisse (Windows).",
+  "Ara sayımı yalnız onay ve kasa raporu yetkisi olan kişi onaylayabilir.": "Seule une personne autorisée à approuver et à voir les rapports de caisse peut valider un comptage intermédiaire.",
+  "Ara sayım bulunamadı.": "Comptage intermédiaire introuvable.",
+  "Bu ara sayıma daha önce karar verilmiş.": "Une décision a déjà été prise pour ce comptage intermédiaire.",
+  "Sayımı yapan kişi ya da kasanın kasiyeri onaylayamaz. Başka bir yetkili onaylamalı.": "La personne qui a compté ou le caissier de la caisse ne peut pas valider. Une autre personne autorisée doit valider.",
+  "Salon bulunamadı.": "Salle introuvable.",
+  "Seçilen yazıcı bu şubede bulunamadı ya da rapor basamaz.": "L'imprimante choisie est introuvable dans cet établissement ou ne peut pas imprimer de rapports.",
+  "Hazır açılış tutarları liste olmalı.": "Les montants d'ouverture prédéfinis doivent être une liste.",
+  "En çok 6 hazır açılış tutarı tanımlanabilir.": "Vous pouvez définir au maximum 6 montants d'ouverture prédéfinis.",
+  "Hazır açılış tutarı sıfır ya da pozitif bir tutar olmalı.": "Un montant d'ouverture prédéfini doit être nul ou positif.",
   "Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.": "Seul le caissier ou une personne autorisée à approuver peut faire un comptage intermédiaire.",
   "Aralık en fazla {MAX_DAYS} gün olabilir.": "La période peut couvrir au plus {MAX_DAYS} jours.",
   "Arşivde": "Archivé",
@@ -1027,6 +1036,9 @@ const sozluk: Record<string, string> = {
   "Ürünü kayıtlı olmayan satış": "Vente sans produits enregistrés",
   "Carinin aldığı ürünler": "Produits achetés sur le compte",
   "Son alış tarihi": "Date du dernier achat",
+  "Gün bitti, {n} adisyon açık kaldı: {şube}": "Journée terminée, additions restées ouvertes ({n}) : {şube}",
+  "Ödenmemiş kalan {kalan}. Adisyonlar: {liste}.": "Reste impayé : {kalan}. Additions : {liste}.",
+  "Adisyonlar: {liste}. Tahsil edip kapatın ya da iptal edin.": "Additions : {liste}. Encaissez-les et clôturez-les, ou annulez-les.",
 };
 
 export default sozluk;

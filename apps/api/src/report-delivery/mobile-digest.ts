@@ -8,27 +8,26 @@
  * işletmede LOYALTY_MANAGE yetkisi gerekir (panel raporuyla aynı kural).
  * Dönemde ve önceki dönemde hiç uygulama hareketi olmayan işletme yazılmaz.
  */
-import { zonedInstant } from '../common/clock';
 import { Access } from '../access/access';
 import { Tx } from '../db/prisma.service';
+import { activeMembers, dailyFigures, sumFigures } from '../mobile-app/mobile-reports';
 import { currencyCode } from '../sales/currency';
 import { addDays, DigestMobileFigures, DigestMobileRow } from './digest';
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
+/** `to` hariç. Sayılar panel raporundan gelir (mobile-reports.ts): iptal çıkar, iade düşer, satış iş gününe yazılır. */
 export async function mobileFigures(tx: Tx, businessId: string, from: Date, to: Date, tz: string): Promise<DigestMobileFigures> {
-  const at = { gte: zonedInstant(from.toISOString().slice(0, 10), 0, tz), lt: zonedInstant(to.toISOString().slice(0, 10), 0, tz) };
-  const active = (await tx.mobileActivityDay.groupBy({ by: ['memberId'], where: { businessId, day: { gte: from, lt: to } } })).length;
-  const installs = await tx.mobilePushSubscription.count({ where: { businessId, createdAt: at } });
-  const sent = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', createdAt: at } });
-  const opened = await tx.mobilePushDelivery.count({ where: { businessId, status: 'SENT', openedAt: { not: null }, createdAt: at } });
-  const orders = await tx.mobileOrder.findMany({ where: { businessId, createdAt: at }, select: { ticketId: true } });
-  const totals = orders.length ? await tx.posTicket.aggregate({ where: { id: { in: orders.map((o) => o.ticketId) } }, _sum: { total: true } }) : null;
-  const rating = await tx.mobileRating.aggregate({ where: { businessId, createdAt: at }, _avg: { stars: true } });
-  return { activeMembers: active, installs, notificationsSent: sent, openRate: sent ? opened / sent : null, inAppOrders: orders.length, inAppOrderTotal: totals?._sum.total ?? 0, ratingAvg: rating._avg.stars ?? null };
+  const first = from.toISOString().slice(0, 10);
+  const last = addDays(to.toISOString().slice(0, 10), -1);
+  const f = sumFigures(await dailyFigures(tx, businessId, tz, first, last));
+  return {
+    activeMembers: (await activeMembers(tx, businessId, first, last)).get('all') ?? 0, installs: f.installs, notificationsSent: f.notificationsSent, openRate: f.notificationsSent ? f.notificationsOpened / f.notificationsSent : null,
+    inAppOrders: f.inAppOrders, inAppOrderTotal: f.inAppOrderTotal, ratingAvg: f.ratings ? f.stars / f.ratings : null,
+  };
 }
 
-const empty = (f: DigestMobileFigures) => !f.activeMembers && !f.installs && !f.notificationsSent && !f.inAppOrders && f.ratingAvg === null;
+const empty = (f: DigestMobileFigures) => !f.activeMembers && !f.installs && !f.notificationsSent && !f.inAppOrders && !f.inAppOrderTotal && f.ratingAvg === null;
 
 /** Kapsamdaki işletmeler için bölüm satırları; sahibin hiçbir işletmede yetkisi yoksa null. */
 export async function mobileDigest(tx: Tx, owner: Access, scope: { businessId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestMobileRow[] | null> {

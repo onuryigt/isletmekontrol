@@ -17,6 +17,8 @@ export class UpdateReminderPolicyDto {
   @IsOptional() @IsInt() @Min(0) @Max(120) lateToleranceMinutes?: number;
   @IsOptional() @IsBoolean() notStartedEnabled?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(240) notStartedMinutes?: number;
+  /** Gönderilmezse `notStartedEnabled` izlenir. */
+  @IsOptional() @IsBoolean() noShowEnabled?: boolean;
   @IsOptional() @IsBoolean() lateArrivalEnabled?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(240) lateArrivalMinutes?: number;
   @IsOptional() @IsBoolean() clockOutEnabled?: boolean;

@@ -8,7 +8,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
 import { productKeyOf } from '../src/sales/normalized';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, uniqueEmail, secretScan } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
@@ -136,7 +136,7 @@ describe('anasayfa kartları: stok nabzı, izinler, doğum günleri, son muhaseb
       expect(res.body.leaves.approved[0]).toMatchObject({ personName: 'Selin Kasa', typeLabel: 'Yıllık izin', startDate: today });
       expect(res.body.leaves.pendingCount).toBe(1);
       expect(res.body.birthdays.items).toEqual([{ membershipId: staff.membershipId, personName: 'Selin Kasa', date: today, monthDay: today.slice(5), inDays: 0, canCelebrate: true, celebrated: false }]);
-      expect(JSON.stringify(res.body)).not.toContain('1990');
+      expect(secretScan(res.body)).not.toContain('1990');
 
       const own = await api(staff).get('/overview/people').expect(200);
       expect(own.body).toMatchObject({ leaves: null, birthdays: null });

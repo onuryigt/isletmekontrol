@@ -28,6 +28,7 @@ import type { DayRange, SalesScope } from './sales-reports.service';
 import type { SalesThresholds } from './sales-report-settings';
 import { trMatch } from '../db/tr-search';
 import { TREATED, TREATED_QTY, TREATED_VALUE } from './treat-sql';
+import { ITEM_UNITS } from './item-units';
 
 type Sql = Prisma.Sql;
 const sql = Prisma.sql;
@@ -123,7 +124,7 @@ const SALE = sql`s.status = 'COMPLETED' AND s.type = 'SALE'`;
 const REVENUE = sql`(s.total - s.non_revenue_total)`;
 const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE} END)`;
 const ITEM_REVENUE = sql`(CASE WHEN i.non_revenue THEN 0 ELSE i.total END)`;
-const SIGNED_QTY = sql`(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END)`;
+const SIGNED_QTY = sql`(CASE WHEN s.type = 'RETURN' THEN -${ITEM_UNITS} ELSE ${ITEM_UNITS} END)`;
 const SIGNED_ITEM = sql`(CASE WHEN s.type = 'RETURN' THEN -${ITEM_REVENUE} ELSE ${ITEM_REVENUE} END)`;
 const STAFF_NAME = sql`COALESCE(i.staff_name, s.staff_name, 'Personel bilgisi yok')`;
 const STAFF_REF = sql`COALESCE(i.staff_ref, s.staff_ref)`;

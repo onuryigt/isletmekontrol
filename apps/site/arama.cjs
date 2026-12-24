@@ -35,4 +35,4 @@ function uret(secim) {
   return { js, veri, destek, listeGuncel: destek === d };
 }
 module.exports = uret;
-if (require.main === module) { const y = uret({ fiyat: S.fiyatGoster, kayit: true }); if (!y.listeGuncel) fs.writeFileSync(K + '/kaynak/destek.html', y.destek); console.log(`${y.veri.length} yazı tarandı, konu listesi ${y.listeGuncel ? 'zaten günceldi' : 'yenilendi'}.`); }
+if (require.main === module) { const y = uret({ fiyat: S.fiyatGoster, kayit: true, magaza: S.magazada }); if (!y.listeGuncel) fs.writeFileSync(K + '/kaynak/destek.html', y.destek); console.log(`${y.veri.length} yazı tarandı, konu listesi ${y.listeGuncel ? 'zaten günceldi' : 'yenilendi'}.`); }
