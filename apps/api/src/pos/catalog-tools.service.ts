@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
@@ -26,9 +27,9 @@ import { RECENT_DAYS, recentIncreases } from './recent-increases';
 import { applyDuePrices } from './price-schedule';
 import { PriceActor, PricedItem, pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
-import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
+import { batchRows, lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
 import { DraftLine, draftPrices, lockDrafting, priceVersioningOn } from './price-versions.service';
-import { applyBranchPrices } from './catalog.service';
+import { applyBranchPrices, effectivePrice } from './catalog.service';
 import { PosEventsService } from './events.service';
 import { ancestors, categoryPath, descendants, flattenTree, PATH_SEPARATOR } from './menu-tree';
 import { tmsg } from '../i18n/msg';
@@ -139,7 +140,7 @@ export class PosCatalogToolsService {
       const row = await tx.posMenuPriceSchedule.create({
         data: { accountId: access.accountId, businessId: item.businessId, itemId, branchId: dto.branchId ?? null, price: dto.price, effectiveFrom: at, reason: dto.reason?.trim() || null, createdById: a.changedById, createdByName: a.changedByName },
       });
-      await audit(tx, access, { action: 'pos.price_scheduled', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, branchId: row.branchId, price: row.price, effectiveFrom: row.effectiveFrom } });
+      await audit(tx, access, { action: 'pos.price_scheduled', entityType: 'PosMenuItem', entityId: itemId, meta: { name: item.name, branchId: row.branchId, price: row.price, current: effectivePrice(item, item.prices.find((p) => p.branchId === row.branchId)).price, effectiveFrom: row.effectiveFrom } });
       return { id: row.id, branchId: row.branchId, price: row.price, effectiveFrom: row.effectiveFrom, reason: row.reason, createdByName: row.createdByName };
     });
   }
@@ -186,7 +187,7 @@ export class PosCatalogToolsService {
       }
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'BULK', reason: dto.priceReason?.trim() || null, effectiveFrom: at, createdByName: a.changedByName, entries });
-      await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId } });
+      await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId, ...changeRows(batchRows(entries)) } });
       const { drafted, ...rest } = r;
       return { ...rest, batchId, ...(draft ? { priceDraft: true, drafted } : {}) };
     }, { timeoutMs: 60_000 });
@@ -517,7 +518,7 @@ export class PosCatalogToolsService {
       }
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'IMPORT', reason, effectiveFrom: at, createdByName: a.changedByName, entries });
-      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId, ...(branchApplied ? { branchApplied } : {}) } });
+      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId, ...(branchApplied ? { branchApplied } : {}), ...changeRows(batchRows(entries)) } });
       return { summary, rows: results, applied: r.updated + r.scheduled + r.drafted + branchApplied, branchApplied, batchId, ...(draft ? { priceDraft: true, drafted: r.drafted } : {}) };
     }, { timeoutMs: 60_000 });
   }
