@@ -69,7 +69,7 @@ Reddedilen istek hiçbir şey yazmaz ve kimliği tüketmez.
 
 ## 3. Eşleşmemiş para
 
-`POST /pos/accounts/:id/match` gövde `{ "tickets": ["A"] }` ya da `{}` (en eskiden). Duran avansı ve eşleşmemiş eski tahsilatı bağlar; bakiye değişmez, tekrarı zararsızdır. Yanıt: 1. bölümdeki nesne ve `"matched": 5000`.
+`POST /pos/accounts/:id/match` gövde `{ "tickets": ["A"] }` ya da `{}` (en eskiden). Duran avansı ve eşleşmemiş eski tahsilatı bağlar; bakiye değişmez, tekrarı zararsızdır. Boş dizi hiçbir şey bağlamaz. `totals.advance` ve `totals.due` birlikte sıfırdan büyükse (ör. ödenmiş adisyon iade edildi, başka adisyon açık) önce bu düğmeyi önerin: müşterinin duran parası varken aynı borç yeniden istenmez. Yanıt: 1. bölümdeki nesne ve `"matched": 5000`.
 
 ## 4. Tahsilatı geri alma
 

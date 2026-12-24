@@ -956,6 +956,7 @@ const sozluk: Record<string, string> = {
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Le solde restant de l'addition sélectionnée a changé. L'encaissement n'a pas été enregistré. Actualisez la liste et sélectionnez à nouveau.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Le total des additions sélectionnées ne peut pas dépasser l'encaissement et une addition ne peut pas être sélectionnée deux fois.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "L'annulation d'un encaissement exige les droits de gestion des comptes et de suppression des paiements.",
+  "Tahsilat iadesi": "Remboursement d'encaissement",
   "Tahsilat bulunamadı.": "Encaissement introuvable.",
   "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Seul l'établissement qui a reçu cet encaissement peut l'annuler.",
   "Ürünü kayıtlı olmayan satış": "Vente sans produits enregistrés",

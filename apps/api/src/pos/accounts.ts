@@ -32,7 +32,7 @@ export const COLLECT_METHOD_LABEL: Record<CollectMethod, string> = {
 export const ENTRY_KIND_LABEL: Record<string, string> = { CHARGE: 'Harcama', COLLECTION: 'Tahsilat', ADJUST: 'Düzeltme' };
 
 type EntryKind = { kind: string; reversesId?: string | null; reversal?: unknown };
-export const entryLabel = (e: EntryKind) => (e.reversesId ? 'Tahsilat iadesi' : ENTRY_KIND_LABEL[e.kind] ?? e.kind);
+export const entryLabel = (e: EntryKind) => (e.reversesId ? tmsg('Tahsilat iadesi') : ENTRY_KIND_LABEL[e.kind] ?? e.kind);
 /** Geri alınan tahsilatın bilgisi ve geri veren satırın bağı; öteki satırlarda alan yoktur. */
 export const reversalView = (e: EntryKind) => ({ ...(e.reversal ? { reversal: e.reversal as CollectionReversal } : {}), ...(e.reversesId ? { reversesId: e.reversesId } : {}) });
 export interface CollectionReversal { at: string; byName: string; reason: string; entryId: string | null }

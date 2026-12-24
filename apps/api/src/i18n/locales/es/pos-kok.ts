@@ -956,6 +956,7 @@ const sozluk: Record<string, string> = {
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "La deuda pendiente de la cuenta seleccionada ha cambiado. El cobro no se ha guardado. Actualice la lista y vuelva a seleccionar.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "El total de las cuentas seleccionadas no puede superar el cobro y una cuenta no puede seleccionarse dos veces.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Para anular un cobro se necesita permiso para gestionar cuentas y eliminar pagos.",
+  "Tahsilat iadesi": "Devolución de cobro",
   "Tahsilat bulunamadı.": "Cobro no encontrado.",
   "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Solo la sucursal que recibió este cobro puede anularlo.",
   "Ürünü kayıtlı olmayan satış": "Venta sin productos registrados",

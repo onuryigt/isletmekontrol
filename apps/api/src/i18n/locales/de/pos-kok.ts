@@ -937,6 +937,7 @@ const sozluk: Record<string, string> = {
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Der Restbetrag des ausgewählten Bons hat sich geändert. Der Zahlungseingang wurde nicht gespeichert. Aktualisieren Sie die Liste und wählen Sie erneut.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Die Summe der ausgewählten Bons darf den Zahlungseingang nicht übersteigen, und ein Bon kann nicht zweimal ausgewählt werden.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Zum Stornieren eines Zahlungseingangs sind die Rechte zum Verwalten von Kundenkonten und zum Löschen von Zahlungen erforderlich.",
+  "Tahsilat iadesi": "Erstattung eines Zahlungseingangs",
   "Tahsilat bulunamadı.": "Zahlungseingang nicht gefunden.",
   "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Nur die Filiale, die diesen Zahlungseingang angenommen hat, kann ihn stornieren.",
   "Ürünü kayıtlı olmayan satış": "Verkauf ohne erfasste Produkte",

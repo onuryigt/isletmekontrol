@@ -962,6 +962,7 @@ const sozluk: Record<string, string> = {
   "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Остаток долга по выбранному счёту изменился. Платёж не сохранён. Обновите список и выберите снова.",
   "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Сумма выбранных счетов не может превышать платёж, и один счёт нельзя выбрать дважды.",
   "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Для отмены платежа нужны права на управление счетами клиентов и удаление платежей.",
+  "Tahsilat iadesi": "Возврат поступления",
   "Tahsilat bulunamadı.": "Платёж не найден.",
   "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Отменить этот платёж может только филиал, который его принял.",
   "Ürünü kayıtlı olmayan satış": "Продажа без записанных товаров",
