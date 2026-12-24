@@ -893,6 +893,14 @@ const sozluk: Record<string, string> = {
   "şubeler arası": "cross-branch",
   "Mesaiye gelmeyen: {n} kişi": "Did not come to work: {n}",
   "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "The task is completed. Reopen it before changing its start time.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "The task's planned end must be after its start.",
+  "Sabit mesai bulunamadı.": "Fixed shift not found.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "A fixed shift that opens tasks also requires permission to assign tasks at this branch.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} already has another fixed shift on this day and time.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "A fixed shift must create a shift or a task: turn on the shift or enter a task name.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "A person can have at most {adet} fixed shift rows.",
+  "{adet} yeni görev": "{adet} new tasks",
 };
 
 export default sozluk;

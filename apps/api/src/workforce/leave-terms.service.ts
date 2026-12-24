@@ -21,6 +21,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { dayIn, daysInclusive, parseDay } from './dates';
@@ -238,6 +239,8 @@ export class LeaveTermsService {
       const { m, branches } = await this.person(tx, access, dto.membershipId, ['LEAVE_MANAGE']);
       if (m.id === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendinize izin atayamazsınız; talep olarak açın.');
       if (m.status !== 'ACTIVE') throw new ConflictException('Ayrılmış ya da erişimi kapalı kişiye izin atanamaz.');
+      // İzin yazılırken o günlere vardiya eklenmesin.
+      await lockRow(tx, 'memberships', m.id);
       const overlap = await findLeaveOverlap(tx, m.id, start, end, hours);
       if (overlap) {
         throw new ConflictException(

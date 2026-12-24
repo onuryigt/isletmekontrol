@@ -7,6 +7,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
@@ -28,6 +29,7 @@ import {
   slotsFromShifts,
   TemplateSlot,
 } from './shift-template';
+import { writtenBy } from './shift-source';
 import { activeBranches, assertCoversBranch, branchFilter, branchTimeZone, expandUnits, loadBranch, visibility } from './workplace';
 import { escapeLike } from '../db/tr-search';
 
@@ -129,6 +131,9 @@ export interface TemplatePlan {
   /** Uygun olmadığını bildiren birine vardiya yazılacaksa true: uygulamak için onay gerekir. */
   needsConfirmation: boolean;
 }
+
+/** Kayıtlı şablondan mı, başka haftanın kopyasından mı. */
+const planSource = (plan: TemplatePlan) => (plan.templateId ? 'TEMPLATE' : 'COPY');
 
 type PlanBranch = TemplateRow['branch'];
 
@@ -446,7 +451,7 @@ export class ShiftTemplatesService {
   async apply(access: Access, id: string, dto: ApplyShiftTemplateDto, now = new Date()) {
     assertDraftMode(dto);
     return this.db.run(access, async (tx) => {
-      const { plan, template, timeZone } = await this.buildPlan(tx, access, id, dto, now);
+      const { plan, template, timeZone } = await this.buildPlan(tx, access, id, dto, now, true);
       if (dto.target === 'draft') {
         const result = await this.writeDraftPlan(tx, access, plan, template.branch);
         await audit(tx, access, {
@@ -506,7 +511,7 @@ export class ShiftTemplatesService {
     assertDraftMode(dto);
     return this.db.run(access, async (tx) => {
       const source = await this.weekSource(tx, access, dto);
-      const { plan, timeZone } = await this.planFrom(tx, source, dto, now);
+      const { plan, timeZone } = await this.planFrom(tx, source, dto, now, true);
       if (dto.target === 'draft') {
         const result = await this.writeDraftPlan(tx, access, plan, source.branch);
         await audit(tx, access, {
@@ -550,7 +555,7 @@ export class ShiftTemplatesService {
       }
       skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason: it.reason ?? 'Atlandı.' });
     }
-    const written = await writeShiftDrafts(tx, access, branch, rows);
+    const written = await writeShiftDrafts(tx, access, branch, rows, planSource(plan));
     for (const s of written.skipped) skipped.push({ membershipId: s.membershipId, personName: s.personName, startsAt: s.startsAt, endsAt: s.endsAt, reason: s.reason });
     const unassigned = written.created.filter((d) => !d.membershipId).length;
     return { target: 'draft' as const, drafted: written.created.length, draftUnassigned: unassigned, draftSkipped: skipped, draftWarnings: written.warnings };
@@ -597,6 +602,7 @@ export class ShiftTemplatesService {
           startsAt: i.startsAt,
           endsAt: i.endsAt,
           note: i.label,
+          ...writtenBy(planSource(plan), access.userId),
           createdById: access.userId,
         })),
       });
@@ -681,7 +687,7 @@ export class ShiftTemplatesService {
    * Şablonun verilen haftaya uygulanınca ne olacağını hesaplar; hiçbir şey
    * yazmaz. Uygulama aynı hesabı aynı işlem içinde yeniden yapar.
    */
-  private async buildPlan(tx: Tx, access: Access, id: string, dto: ApplyShiftTemplateDto, now: Date) {
+  private async buildPlan(tx: Tx, access: Access, id: string, dto: ApplyShiftTemplateDto, now: Date, lock = false) {
     if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
     const template = await this.one(tx, access, id);
     const source: PlanSource = {
@@ -691,10 +697,11 @@ export class ShiftTemplatesService {
       slots: slotRows(template),
       names: new Map(template.slots.filter((s) => s.membership).map((s) => [s.membershipId!, s.membership!.user.fullName])),
     };
-    return { ...(await this.planFrom(tx, source, dto, now)), template };
+    return { ...(await this.planFrom(tx, source, dto, now, lock)), template };
   }
 
-  private async planFrom(tx: Tx, source: PlanSource, dto: ApplyShiftTemplateDto, now: Date) {
+  /** `lock`: plan uygulanacak; bu sırada kişilere başka vardiya yazılmaz (önizleme salt okunurdur). */
+  private async planFrom(tx: Tx, source: PlanSource, dto: ApplyShiftTemplateDto, now: Date, lock = false) {
     if (!parseDay(dto.weekStart) || !isMonday(dto.weekStart)) throw new BadRequestException('Hafta Pazartesi günüyle başlamalı.');
     if (source.branch.archivedAt || source.branch.business.archivedAt) throw new BadRequestException('Bu şube arşivlenmiş.');
     const branch = source.branch;
@@ -710,6 +717,7 @@ export class ShiftTemplatesService {
     }
     if (!source.slots.length) throw new BadRequestException(source.id ? 'Şablonda hiç satır yok.' : 'Kopyalanacak haftada vardiya yok.');
 
+    if (lock) await lockRows(tx, 'memberships', [...new Set(source.slots.flatMap((s) => s.membershipId ?? []))]);
     const weekFrom = zonedInstant(dto.weekStart, 0, tz);
     const weekTo = zonedInstant(addDays(dto.weekStart, 7), 0, tz);
     const keep = new Set(dto.keepShiftIds ?? []);

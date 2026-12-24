@@ -6,6 +6,7 @@ import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringPerson } from '../notifications/recipients';
@@ -348,6 +349,7 @@ export class LeavesService {
         throw new ForbiddenException('Kendi izin talebinizi onaylayamazsınız.');
       }
       if (leave.status !== 'PENDING') throw new ConflictException('Bu talep zaten sonuçlanmış.');
+      await lockRow(tx, 'memberships', leave.membershipId);
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {

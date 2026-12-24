@@ -895,6 +895,14 @@ const sozluk: Record<string, string> = {
   "şubeler arası": "между филиалами",
   "Mesaiye gelmeyen: {n} kişi": "Не вышли на работу: {n}",
   "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "Задача выполнена. Чтобы изменить время начала, сначала откройте её снова.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "Плановое окончание задачи должно быть позже её начала.",
+  "Sabit mesai bulunamadı.": "Постоянная смена не найдена.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Для постоянной смены с задачей нужно также право назначать задачи в этом филиале.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "У сотрудника {ad} уже есть другая постоянная смена в этот день и время.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Постоянная смена должна создавать смену или задачу: включите смену или укажите название задачи.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Для одного сотрудника можно задать не более {adet} строк постоянных смен.",
+  "{adet} yeni görev": "Новых задач: {adet}",
 };
 
 export default sozluk;

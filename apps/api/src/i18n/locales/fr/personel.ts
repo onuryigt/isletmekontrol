@@ -895,6 +895,14 @@ const sozluk: Record<string, string> = {
   "şubeler arası": "inter-établissements",
   "Mesaiye gelmeyen: {n} kişi": "Absents au travail : {n}",
   "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "La tâche est terminée. Rouvrez-la avant de modifier son heure de début.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "La fin prévue de la tâche doit être postérieure à son début.",
+  "Sabit mesai bulunamadı.": "Horaire fixe introuvable.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Un horaire fixe qui crée des tâches exige aussi le droit d'attribuer des tâches dans cet établissement.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} a déjà un autre horaire fixe ce jour et à ces heures.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Un horaire fixe doit créer un service ou une tâche : activez le service ou saisissez un nom de tâche.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Une personne peut avoir au maximum {adet} lignes d'horaire fixe.",
+  "{adet} yeni görev": "{adet} nouvelles tâches",
 };
 
 export default sozluk;

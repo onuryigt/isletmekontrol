@@ -895,6 +895,14 @@ const sozluk: Record<string, string> = {
   "şubeler arası": "entre sucursales",
   "Mesaiye gelmeyen: {n} kişi": "No se presentaron a trabajar: {n}",
   "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "La tarea está terminada. Vuelva a abrirla antes de cambiar la hora de inicio.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "El final previsto de la tarea debe ser posterior a su inicio.",
+  "Sabit mesai bulunamadı.": "Turno fijo no encontrado.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Un turno fijo que crea tareas también requiere permiso para asignar tareas en esta sucursal.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} ya tiene otro turno fijo en ese día y horario.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Un turno fijo debe crear un turno o una tarea: active el turno o escriba el nombre de la tarea.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Una persona puede tener como máximo {adet} filas de turno fijo.",
+  "{adet} yeni görev": "{adet} tareas nuevas",
 };
 
 export default sozluk;
