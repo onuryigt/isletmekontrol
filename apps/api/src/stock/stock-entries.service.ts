@@ -198,7 +198,7 @@ export class StockEntriesService {
         lineTotal: price && Number(dec(l.quantity).mul(price).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)),
       };
     });
-    const totalAmount = documentTotal(prepared.map((p) => ({ name: p.product.name, price: p.price && dec(p.price.unitPrice), total: p.lineTotal ?? 0 })));
+    const totalAmount = documentTotal(prepared.map((p) => ({ name: p.product.name, price: p.price && dec(p.price.unitPrice), total: p.lineTotal ?? 0, baseCost: p.baseCost })));
     const entry = await tx.stockEntry.create({
       data: {
         accountId: actor.accountId,

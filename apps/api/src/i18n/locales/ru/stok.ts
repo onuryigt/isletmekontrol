@@ -414,6 +414,7 @@ const sozluk: Record<string, string> = {
   "Kart ID": "ID карточки пересчёта",
   "Bu ölçümden sonra başka bir sayım işlendi. Miktarları yeniden sayın.": "После этого замера был обработан другой пересчёт. Пересчитайте остатки заново.",
   "{ad}: birim fiyat ya da satır tutarı {amount} sınırını aşıyor.": "{ad}: цена за единицу или сумма строки превышает предел {amount}.",
+  "{ad}: fiyat stok birimine çevrilince çok büyük kalıyor; fiyatı ve birimi kontrol edin.": "{ad}: цена получается слишком большой при пересчёте в складскую единицу; проверьте цену и единицу.",
   "Önce bu depoda bekleyen sayımı onaylayın veya arşivleyin.": "Сначала утвердите или архивируйте ожидающий пересчёт на этом складе.",
   "Bu depoda daha yeni bir sayım var. Önce o kartı inceleyin.": "На этом складе есть более новый пересчёт. Сначала проверьте его карточку.",
   "Bu depoda aynı gün için devam eden veya daha yeni bir sayım var.": "На этом складе за тот же день есть незавершённый или более новый пересчёт.",

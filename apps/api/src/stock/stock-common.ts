@@ -296,9 +296,13 @@ const MAX_DOCUMENT = 2_147_483_647;
 const DOCUMENT_LIMIT = '21.474.836,47 TL';
 const tooLarge = (message: string) => new BadRequestException({ statusCode: 400, code: 'DOCUMENT_AMOUNT_LIMIT', message });
 
-/** Satırların tutarını toplar; sınırı aşan satırı ya da toplamı nedeniyle reddeder. `price` kuruştur. */
-export function documentTotal(lines: readonly { name: string; price: Dec | null; total: number }[]): number {
+/** Stok birimi maliyeti sütunlarının sınırı: numeric(18, 6). */
+const MAX_BASE_COST = 1e12;
+
+/** Satırların tutarını toplar; sınırı aşan satırı ya da toplamı nedeniyle reddeder. `price` kuruş, `baseCost` stok birimi maliyetidir. */
+export function documentTotal(lines: readonly { name: string; price: Dec | null; total: number; baseCost?: Dec | null }[]): number {
   for (const l of lines) {
+    if (l.baseCost?.gte(MAX_BASE_COST)) throw tooLarge(tmsg('{ad}: fiyat stok birimine çevrilince çok büyük kalıyor; fiyatı ve birimi kontrol edin.', { ad: l.name }));
     if (l.total > MAX_DOCUMENT || l.price?.gt(MAX_DOCUMENT)) throw tooLarge(tmsg('{ad}: birim fiyat ya da satır tutarı {amount} sınırını aşıyor.', { ad: l.name, amount: DOCUMENT_LIMIT }));
   }
   const total = lines.reduce((sum, l) => sum + l.total, 0);

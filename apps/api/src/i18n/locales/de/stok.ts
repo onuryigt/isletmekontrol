@@ -414,6 +414,7 @@ const sozluk: Record<string, string> = {
   "Kart ID": "Zählkarten-ID",
   "Bu ölçümden sonra başka bir sayım işlendi. Miktarları yeniden sayın.": "Nach dieser Messung wurde eine weitere Zählung verarbeitet. Zählen Sie die Mengen erneut.",
   "{ad}: birim fiyat ya da satır tutarı {amount} sınırını aşıyor.": "{ad}: Einzelpreis oder Zeilenbetrag überschreitet die Grenze von {amount}.",
+  "{ad}: fiyat stok birimine çevrilince çok büyük kalıyor; fiyatı ve birimi kontrol edin.": "{ad}: Der Preis wird bei Umrechnung in die Lagereinheit zu groß; prüfen Sie Preis und Einheit.",
   "Önce bu depoda bekleyen sayımı onaylayın veya arşivleyin.": "Bestätigen oder archivieren Sie zunächst die ausstehende Zählung in diesem Lager.",
   "Bu depoda daha yeni bir sayım var. Önce o kartı inceleyin.": "In diesem Lager gibt es eine neuere Zählung. Prüfen Sie zuerst die zugehörige Karte.",
   "Bu depoda aynı gün için devam eden veya daha yeni bir sayım var.": "In diesem Lager gibt es für denselben Tag eine laufende oder neuere Zählung.",
