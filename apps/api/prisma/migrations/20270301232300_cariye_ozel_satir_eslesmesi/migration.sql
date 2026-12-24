@@ -8,7 +8,8 @@ BEGIN
   PERFORM set_config('lock_timeout','150ms',true);
   FOR attempt IN 1..300 LOOP
     BEGIN
-      LOCK TABLE ledger_parties, invoice_line_matches IN ACCESS EXCLUSIVE MODE;
+      LOCK TABLE ledger_parties IN SHARE ROW EXCLUSIVE MODE;
+      LOCK TABLE invoice_line_matches IN ACCESS EXCLUSIVE MODE;
       PERFORM set_config('lock_timeout',before,true);
       RETURN;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
