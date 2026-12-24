@@ -57,6 +57,19 @@ describe('Bağlantı payı', () => {
     expect(Date.now() - at).toBeLessThan(4000);
   });
 
+  it('süresi dolan işlemler yerlerini geri verir', async () => {
+    const slow = Array.from({ length: 30 }, (_, i) => settle(db.run({ accountId: [...stuck, other][i % 5].accountId }, async tx => {
+      await sleep(400);
+      await tx.$queryRaw`SELECT 1`;
+    }, { timeoutMs: 150 })));
+    expect(new Set(await Promise.all(slow))).toEqual(new Set(['DatabaseBusy']));
+    // Sıra boşalmıştır: hepsi birden yeniden yer bulur.
+    const at = Date.now();
+    expect(await Promise.all(Array.from({ length: 30 }, () => settle(db.run({ accountId: other.accountId }, tx => tx.$queryRaw`SELECT 1`))))).toEqual(Array(30).fill('ok'));
+    expect(Date.now() - at).toBeLessThan(3000);
+    expect((db as unknown as { turns: object }).turns).toMatchObject({ total: 0, queue: [] });
+  });
+
   it('hesabı belli olmayan işler (giriş, dış bildirim) bütün bağlantıları alamaz', async () => {
     await gate.query('BEGIN');
     await gate.query(`SELECT pg_advisory_xact_lock(hashtextextended('pay:genel', 0))`);

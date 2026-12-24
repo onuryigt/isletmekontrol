@@ -48,8 +48,8 @@ type Keys = { account: string; branch?: string };
  *
  * - Şube bağlantıların en çok üçte birini, hesap üçte ikisini tutar.
  * - İkinci ve sonraki bağlantı boş kalanla orantılıdır (şube boş kalanın üçte
- *   ikisine, hesap iki katına kadar): birkaç işletme birden kilitlenirse payları küçülür,
- *   yeni gelen işletmeye yer kalır.
+ *   ikisine, hesap iki katına kadar): birkaç işletme birden kilitlenirse payları
+ *   küçülür, yeni gelen işletmeye yer kalır.
  * - Kısa süre önce kilitte kalmış şube ya da hesap son çeyreğe giremez; orası
  *   kilitlenmemiş işletmelerindir.
  * - Beşte biri (en az bir) ayrılır: işlem içinden açılan işlem sıra beklemez ve
