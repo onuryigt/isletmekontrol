@@ -61,7 +61,7 @@ Satışta sınırı sunucu uygular: `400 POS_OPTION_REQUIRED` (`groups: [{ group
 
 Yanıt `{ "groupId", "branchId", "changed": 2, "prices": [{ "optionId", "priceDelta" }] }`; `prices` şubenin bütün kendi fiyatlarıdır. Yalnız gönderilen seçenek değişir, `null` merkez fiyatına döndürür. Şubenin kasaları menüyü hemen yeniler. Merkez fiyatı değişince şubenin kendi fiyatı kalır: merkez formunda `branchPrices` dolu seçeneği işaretleyin.
 
-Öncelik: kanal fiyatı (paket, QR), yoksa şube fiyatı, yoksa merkez fiyatı. Eksi fark yalnız boyda girilir. Bir şubede eksi farkı olan boy grubu seçeneğe çevrilemez. "Şube fiyatlarını merkeze döndür" ürün işi seçenek fiyatına dokunmaz.
+Öncelik: kanal fiyatı (paket, QR), yoksa şube fiyatı, yoksa merkez fiyatı. Eksi fark yalnız boyda girilir. Açık bir şubede eksi farkı olan boy grubu seçeneğe çevrilemez; kapatılmış şubenin eksi farkı çevrilirken silinir. "Şube fiyatlarını merkeze döndür" ürün işi seçenek fiyatına dokunmaz.
 
 | Durum | Ne zaman |
 |---|---|
@@ -87,7 +87,8 @@ Boy grubunun seçeneğinde `multiplier` (0,001-20, en çok 3 ondalık). `null` �
 - **Fiyat:** ürünün o şube ve kanaldaki fiyatı × çarpan, yarım kuruş yukarı yuvarlanır, üstüne varsa `priceDelta` (şube ya da kanal fiyatı da bu farkı değiştirir) eklenir. 300,01 TL × 1,5 = 450,02 TL.
 - **Stok:** ürünün reçetesi o kadar katlanır; ikram ve personel maliyeti, zayi, iade ve maliyet raporları aynı katsayıyla hesaplanır. Boyun kendi stok malzemesi varsa bir kez **ayrıca** düşer: çarpan yazılan boya reçetenin tamamını girmeyin, ekranda uyarın.
 - Ayrı satılan seçenekler (ek peynir) katlanmaz, kendi adediyle düşer.
-- Raporlarda satış adedi 1 kalır, çarpan yalnız tüketim ve maliyete girer.
+- Raporlarda satış adedi 1 kalır, çarpan yalnız tüketim ve maliyete girer. Satışla karşılaştırılan ürün sayımında 1,5 porsiyon 1,5 adet beklenir.
+- Reçetenin satış fiyatı elle girilmediyse son satıştan bulunur; 1,5 porsiyonun fiyatı bir porsiyona indirilir, kâr oranı böyle hesaplanır.
 - Üründe iki boy grubu varsa farklar toplanır: 1,5 ve 0,5 birlikte 1 porsiyondur. Toplam sıfırın altına inerse `400 POS_OPTION_INVALID`.
 - Menü (set) içindeki ürünün boyu menü fiyatını değiştirmez, yalnız payı ve tüketimi etkiler.
 - Seçenek grubunda çarpan `400 POS_OPTIONS_INVALID`. Boy grubu seçenek grubuna çevrilince çarpan silinir.

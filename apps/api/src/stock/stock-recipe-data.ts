@@ -211,6 +211,9 @@ export interface SaleProductRow {
   lastSoldAt: Date;
 }
 
+/** Bir porsiyonun satış fiyatı (`si`): 1,5 porsiyon satılan kalemin fiyatı bir porsiyona indirilir, reçete maliyetiyle öyle kıyaslanır. */
+const PORTION_PRICE = Prisma.sql`CASE WHEN si."portion_milli" IS NULL THEN si."unit_price" ELSE ROUND(si."unit_price" * 1000.0 / si."portion_milli")::int END`;
+
 export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: string): Promise<SaleProductRow[]> {
   const since = new Date(Date.now() - days * 86_400_000);
   const text = q?.trim();
@@ -218,7 +221,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
     SELECT si."product_key" AS key,
            (array_agg(si."name" ORDER BY s."sold_at" DESC))[1] AS name,
            (array_agg(si."category" ORDER BY s."sold_at" DESC))[1] AS category,
-           (array_agg(si."unit_price" ORDER BY s."sold_at" DESC))[1] AS price,
+           (array_agg(${PORTION_PRICE} ORDER BY s."sold_at" DESC))[1] AS price,
            SUM(si."quantity") AS quantity,
            MAX(s."sold_at") AS last
     FROM "sale_items" si
@@ -238,7 +241,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
 export async function lastSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
   if (!keys.length) return new Map();
   const rows = await tx.$queryRaw<{ key: string; price: number }[]>(Prisma.sql`
-    SELECT DISTINCT ON (si."product_key") si."product_key" AS key, si."unit_price" AS price
+    SELECT DISTINCT ON (si."product_key") si."product_key" AS key, ${PORTION_PRICE} AS price
     FROM "sale_items" si
     JOIN "sales" s ON s."id" = si."sale_id"
     WHERE s."business_id" = ${businessId}::uuid
