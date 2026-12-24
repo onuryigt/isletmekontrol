@@ -41,6 +41,7 @@ import {
   LATE_STATUS_LABEL,
   LateStatus,
   lateStatus,
+  leaveCoversShift,
   localDayOf,
   minutesSince,
   noShowAt,
@@ -198,7 +199,7 @@ export class RemindersService {
     if (!membershipIds.length) return [];
     return tx.leaveRequest.findMany({
       where: { membershipId: { in: membershipIds }, status: 'APPROVED', startDate: { lte: to }, endDate: { gte: from } },
-      select: { membershipId: true, startDate: true, endDate: true },
+      select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
     });
   }
 
@@ -417,8 +418,9 @@ export class RemindersService {
     });
     const leaves = await this.approvedLeaves(tx, memberIds, new Date(first - DAY), new Date(now.getTime() + DAY));
     const absent = open.filter(({ s }) => {
-      const day = parseDay(localDayOf(s.startsAt, ctx.branchById.get(s.branchId)!.timezone))!;
-      return !records.some((r) => cameToShift(s, r)) && !leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= day && l.endDate >= day);
+      const tz = ctx.branchById.get(s.branchId)!.timezone;
+      const day = parseDay(localDayOf(s.startsAt, tz))!;
+      return !records.some((r) => cameToShift(s, r)) && !leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= day && l.endDate >= day && leaveCoversShift(l, s, tz));
     });
     if (!absent.length) return;
     const nameOf = ({ s }: (typeof absent)[number]) => `${ctx.people.get(s.membershipId)!.name} (${shiftSpan(s, ctx.branchById.get(s.branchId)!.timezone)})`;

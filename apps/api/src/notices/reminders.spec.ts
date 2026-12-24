@@ -7,6 +7,7 @@ import {
   expectedEnd,
   hmIn,
   lateStatus,
+  leaveCoversShift,
   minutesSince,
   noShowAt,
   noticeKey,
@@ -202,6 +203,14 @@ describe('mesaiye gelmeyen', () => {
     expect(came('2027-03-10T02:00:00', '2027-03-10T05:00:00')).toBe(false);
     expect(came('2027-03-10T17:00:00', null)).toBe(false);
     expect(came('2027-03-10T09:00:00', null, 'b')).toBe(false);
+  });
+
+  it('saatlik izin yalnız vardiyanın tamamını kapsıyorsa sayılır', () => {
+    const covers = (startMinute: number | null, endMinute: number | null) => leaveCoversShift({ startMinute, endMinute }, shift, 'Europe/Istanbul');
+    expect(covers(null, null)).toBe(true);
+    expect(covers(9 * 60, 17 * 60)).toBe(true);
+    expect(covers(9 * 60, 16 * 60)).toBe(false);
+    expect(covers(10 * 60, 17 * 60)).toBe(false);
   });
 
   it('ayar boşsa "giriş yapılmadı" anahtarını izler', () => {

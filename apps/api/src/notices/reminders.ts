@@ -210,6 +210,13 @@ export const noShowAt = (shiftEnd: Date, businessDayEnd: Date) => new Date(Math.
 export const cameToShift = (s: Pick<ShiftLite, 'membershipId' | 'startsAt' | 'endsAt'>, r: { membershipId: string; clockInAt: Date; clockOutAt: Date | null }) =>
   r.membershipId === s.membershipId && r.clockInAt < s.endsAt && (r.clockInAt.getTime() >= s.startsAt.getTime() - 3 * 60 * MIN || (r.clockOutAt?.getTime() ?? r.clockInAt.getTime() + 14 * 60 * MIN) > s.startsAt.getTime());
 
+/** İzin, başladığı güne düşen vardiyayı bütünüyle kapsıyor mu? Saatlik izin vardiyanın yalnız bir kısmıysa gelmemeyi açıklamaz. */
+export const leaveCoversShift = (l: { startMinute: number | null; endMinute: number | null }, s: Pick<ShiftLite, 'startsAt' | 'endsAt'>, tz: string) => {
+  if (l.startMinute === null || l.endMinute === null) return true;
+  const start = localClock(s.startsAt, tz).minute;
+  return l.startMinute <= start && l.endMinute >= start + (s.endsAt.getTime() - s.startsAt.getTime()) / MIN;
+};
+
 /** Görevin son zamanından önceki hatırlatma zamanı geldi mi? Pencere açıldıktan sonra açılan görev hatırlatılmaz. */
 export function taskDueSoon(t: { dueAt: Date; createdAt: Date }, now: Date, minutes: number): boolean {
   const windowStart = t.dueAt.getTime() - minutes * MIN;

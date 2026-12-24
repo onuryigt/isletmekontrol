@@ -265,5 +265,17 @@ describe('vade, toplu okuma ve gelmeyen kişi bildirimi', () => {
       await db.query(`DELETE FROM leave_requests WHERE id = $1`, [leave]);
       expect(await run(at(H, '02:00'))).toBe(1);
     });
+
+    it('saatlik izin yalnız vardiyayı bütünüyle kapsıyorsa gelmeyeni saklar', async () => {
+      const J = '2032-08-10', K = '2032-08-11';
+      await shift(staff, A.branchId, at(J, '09:00'), at(J, '17:00'));
+      const leave = (from: number, to: number) => db.query(`INSERT INTO leave_requests (id, account_id, membership_id, type, start_date, end_date, start_minute, end_minute, status, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, 'ANNUAL', $3, $3, $4, $5, 'APPROVED', now(), now())`, [A.accountId, staff.membershipId, J, from, to]);
+      await leave(9 * 60, 17 * 60);
+      expect(await run(at(K, '02:00'))).toBe(0);
+      await db.query(`DELETE FROM leave_requests WHERE membership_id = $1`, [staff.membershipId]);
+      await leave(9 * 60, 11 * 60);
+      expect(await run(at(K, '02:00'))).toBe(1);
+      await db.query(`DELETE FROM leave_requests WHERE membership_id = $1`, [staff.membershipId]);
+    });
   });
 });
