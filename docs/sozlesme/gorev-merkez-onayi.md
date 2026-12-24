@@ -43,6 +43,13 @@ Görev yanıtındaki yeni alanlar:
 
 Bildirimler (var olan türler): gönderince merkeze `TASK_COMPLETED`, onayda `TASK_REVIEWED`, geri gönderince `TASK_ASSIGNED`.
 
+## Değerlendirme ve prim
+
+- Değerlendirme süresi onaydan başlar: `waitingHours`, `GET /tasks/review-queue` ve `GET /tasks/overdue` geç onaylanan görevi gecikmiş saymaz.
+- Görev puanı şubenin bitirdiği döneme yazılır. Onay ay kapandıktan sonra gelse de puan o ayındır; önceden verilen ödül değişmez.
+- Puan planında (`GET /bonus/plans/:id/results`) kişide ve `totals` içinde `pendingTaskPoints`: o dönemde bitirilip onay bekleyen görevlerin puanı. Toplama dahil değildir. Personelin `GET /bonus/my` yanıtında `current` ve `history[]` içindedir. `0` değilse "Onay bekleyen görev puanı: 30" gösterin. Alan yoksa sunucu eskidir.
+- Bitmiş dönemin geç onayı kişiyi yeni bir ödül eşiğine ulaştırırsa planı yönetenlere `TASK_LATE_REWARD` bildirimi gider (kişi, plan, dönem, ödül). Ödül Prim ekranında o dönemden verilir.
+
 ## Hata kodları
 
 | Kod | Durum | Anlamı |

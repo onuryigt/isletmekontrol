@@ -25,7 +25,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses, membersCoveringPerson } from '../notifications/recipients';
-import { REVIEW_LATE_HOURS } from '../workforce/task-model';
+import { REVIEW_LATE_HOURS, reviewableIn } from '../workforce/task-model';
 import { targetMembers } from '../workforce/task-targets';
 import { activeBranches, coversPerson, expandUnits, visibility, WorkBranch } from '../workforce/workplace';
 import { parseDay } from '../workforce/dates';
@@ -646,7 +646,7 @@ export class RemindersService {
       const [overdue, waiting, doneToday] = await Promise.all([
         tx.task.findMany({ where: { branchId: { in: branchIds }, status: 'OPEN', submittedAt: null, dueAt: { lt: now, gte: new Date(now.getTime() - 7 * DAY) } }, select: { branchId: true } }),
         tx.task.findMany({
-          where: { branchId: { in: branchIds }, status: 'DONE', rating: null, completedAt: { lt: new Date(now.getTime() - REVIEW_LATE_HOURS * HOUR), gte: new Date(now.getTime() - 30 * DAY) } },
+          where: { branchId: { in: branchIds }, status: 'DONE', rating: null, ...reviewableIn({ lt: new Date(now.getTime() - REVIEW_LATE_HOURS * HOUR), gte: new Date(now.getTime() - 30 * DAY) }) },
           select: { branchId: true, completedById: true },
         }),
         tx.task.findMany({ where: { branchId: { in: branchIds }, status: 'DONE', completedAt: { gte: new Date(now.getTime() - DAY) } }, select: { branchId: true } }),

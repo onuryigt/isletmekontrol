@@ -6,7 +6,9 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { BonusService } from '../bonus/bonus.service';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses } from '../notifications/recipients';
 import { dayStartIn } from '../reports/period';
@@ -28,6 +30,8 @@ import {
   readChecklist,
   readItemDefs,
   REMIND_COOLDOWN_MINUTES,
+  reviewableIn,
+  reviewableSince,
   REVIEW_LATE_HOURS,
   TARGET_LABEL,
   TargetKind,
@@ -113,6 +117,7 @@ export class TasksService {
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly storage: TaskPhotoStorage,
+    private readonly bonus: BonusService,
   ) {}
 
   private async view(tx: Tx, access: Access, rows: TaskRow[], wp: Workplaces, now = new Date()) {
@@ -220,7 +225,7 @@ export class TasksService {
         reviewPending: done && !t.rating,
         /** Kişi kendi tamamladığı görevi değerlendiremez. */
         canReview: canManage && done && t.completedById !== access.userId,
-        waitingHours: done && !t.rating && t.completedAt ? waitingHours(t.completedAt, now) : null,
+        waitingHours: done && !t.rating && t.completedAt ? waitingHours(reviewableSince(t)!, now) : null,
         overdueHours: !done && !waiting && t.dueAt && t.dueAt < now ? Math.floor((now.getTime() - t.dueAt.getTime()) / 3_600_000) : null,
         lastRemindedAt: t.lastRemindedAt,
       };
@@ -593,6 +598,10 @@ export class TasksService {
         exclude: access.membershipId,
       });
       await this.signalApproval(tx, access, task);
+      if (approved && task.submittedById) {
+        const late = { id, branchId: task.branchId, businessId: task.branch.businessId, completedAt: task.submittedAt, completedById: task.submittedById };
+        onCommit(() => this.bonus.lateTaskApproved(access, late));
+      }
       const [view] = await this.view(tx, access, [updated], wp);
       return view;
     });
@@ -868,7 +877,7 @@ export class TasksService {
   }
 
   /**
-   * "Değerlendirme bekleyen" kuyruğu: son 30 günde tamamlanmış, puan
+   * "Değerlendirme bekleyen" kuyruğu: son 30 günde tamamlanmış (merkez onaylıysa onaylanmış), puan
    * verilmemiş görevler (yöneticinin kapsadığı şubelerde, en çok bekleyen
    * üstte). Kişinin kendi tamamladıkları kuyruğa girmez.
    */
@@ -881,13 +890,14 @@ export class TasksService {
       const since = new Date(now.getTime() - 30 * DAY);
       const [rows, reviewed] = await Promise.all([
         tx.task.findMany({
-          where: { ...base, rating: null, completedAt: { gte: since }, NOT: { completedById: access.userId } },
+          where: { ...base, rating: null, ...reviewableIn({ gte: since }), NOT: { completedById: access.userId } },
           include: TASK_INCLUDE,
           orderBy: { completedAt: 'asc' },
           take: 300,
         }),
         tx.task.findMany({ where: { ...base, rating: { not: null }, reviewedAt: { gte: since } }, select: { rating: true, reviewedAt: true } }),
       ]);
+      rows.sort((a, b) => reviewableSince(a)!.getTime() - reviewableSince(b)!.getTime());
       const tasks = await this.view(tx, access, rows, await workplacesOf(tx, access.membershipId), now);
       return {
         summary: {
@@ -922,7 +932,7 @@ export class TasksService {
             ...where,
             status: 'DONE',
             rating: null,
-            completedAt: { lt: new Date(now.getTime() - REVIEW_LATE_HOURS * 3_600_000), gte: new Date(now.getTime() - 30 * DAY) },
+            ...reviewableIn({ lt: new Date(now.getTime() - REVIEW_LATE_HOURS * 3_600_000), gte: new Date(now.getTime() - 30 * DAY) }),
             NOT: { completedById: access.userId },
           },
         }),

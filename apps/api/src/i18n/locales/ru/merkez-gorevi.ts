@@ -45,5 +45,6 @@ const sozluk: Record<string, string> = {
   "İtirazı karara bağlanan denetimi, denetimi yapan kişi yeniden açamaz.": "Проводивший проверку не может открыть её заново после решения по возражению.",
   "İtirazı yalnız itiraz eden geri alır.": "Отозвать возражение может только тот, кто его подал.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "Решение по возражению принимает только руководитель уровня компании или аккаунта.",
+  "Geç onaylanan görev ödül kazandırdı: {kisi}": "Поздно одобренная задача принесла награду: {kisi}",
 };
 export default sozluk;

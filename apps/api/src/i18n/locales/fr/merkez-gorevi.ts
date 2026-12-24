@@ -45,5 +45,6 @@ const sozluk: Record<string, string> = {
   "İtirazı karara bağlanan denetimi, denetimi yapan kişi yeniden açamaz.": "La personne qui a réalisé l'audit ne peut pas le rouvrir une fois la contestation tranchée.",
   "İtirazı yalnız itiraz eden geri alır.": "Seule la personne qui a contesté peut retirer la contestation.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "Seul un responsable au niveau de l'établissement ou du compte peut trancher une contestation.",
+  "Geç onaylanan görev ödül kazandırdı: {kisi}": "Une tâche approuvée tardivement a donné droit à une récompense : {kisi}",
 };
 export default sozluk;

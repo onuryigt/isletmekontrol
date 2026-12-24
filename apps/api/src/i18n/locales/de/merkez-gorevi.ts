@@ -45,5 +45,6 @@ const sozluk: Record<string, string> = {
   "İtirazı karara bağlanan denetimi, denetimi yapan kişi yeniden açamaz.": "Wer das Audit durchgeführt hat, kann es nach entschiedenem Einspruch nicht wieder öffnen.",
   "İtirazı yalnız itiraz eden geri alır.": "Nur die Person, die Einspruch eingelegt hat, kann ihn zurückziehen.",
   "İtirazı yalnız işletme ya da hesap düzeyindeki yönetici karara bağlar.": "Nur Führungskräfte auf Betriebs- oder Kontoebene entscheiden über Einsprüche.",
+  "Geç onaylanan görev ödül kazandırdı: {kisi}": "Spät genehmigte Aufgabe brachte eine Prämie: {kisi}",
 };
 export default sozluk;
