@@ -134,6 +134,9 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
   let { groups, groupLinks } = await readLinks();
   // menu2: kategoriden doldurulan grup, kategorinin şu anki ürünleriyle satılır (fark yoksa tek sorgu).
   if (await refreshSourceGroups(tx, businessId, groups)) ({ groups, groupLinks } = await readLinks());
+  // Şubenin kendi seçenek fiyatı merkez fiyatının yerine geçer (kanal fiyatı sonra uygulanır).
+  const optionIds = groups.flatMap((g) => g.options.map((o) => o.id));
+  const branchDelta = new Map(optionIds.length ? (await tx.posOptionPrice.findMany({ where: { branchId, ...(rootIds ? { optionId: { in: optionIds } } : {}) }, select: { optionId: true, priceDelta: true } })).map((p) => [p.optionId, p.priceDelta]) : []);
   const linked = await linkedSaleKeys(tx, businessId, groups.flatMap((g) => g.options.map((o) => o.saleKey)));
   const groupsOf = new Map<string, CatalogGroup[]>();
   for (const l of groupLinks) {
@@ -154,7 +157,7 @@ export async function loadMenuDefs(tx: Tx, businessId: string, branchId: string,
       maxSelect: g.maxSelect,
       allowRepeat: g.allowRepeat,
       // Tükendi seçenek seçilemez (seçim doğrulayıcı kapalı seçenek gibi reddeder).
-      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, active: !paused && o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey) })),
+      options: g.options.map((o) => ({ id: o.id, name: o.name, priceDelta: branchDelta.get(o.id) ?? o.priceDelta, isDefault: o.isDefault, active: !paused && o.active && !out.options.has(o.id), saleKey: o.saleKey, linked: linked.has(o.saleKey), ...(o.taxRateBp !== null && g.kind !== 'PORTION' ? { taxRateBp: o.taxRateBp } : {}) })),
       ...(g !== l.group && hasLimits(l) ? { ownLimits: true } : {}),
       ...(paused ? { paused: true } : {}),
       // POS-2b: koşullu grup (bu ürüne bağlanışına özgü).

@@ -272,6 +272,7 @@ model Account {
   posTicketEvents         PosTicketEvent[]
   posOptionGroups         PosOptionGroup[]
   posOptions              PosOption[]
+  posOptionPrices         PosOptionPrice[]
   posMenuItemOptionGroups PosMenuItemOptionGroup[]
   posSetMenuSlots         PosSetMenuSlot[]
   posSetMenuSlotItems     PosSetMenuSlotItem[]
@@ -517,6 +518,7 @@ model Branch {
   posTerminals         PosTerminal[]
   posHub               PosBranchHub?
   posMenuItemPrices    PosMenuItemPrice[]
+  posOptionPrices      PosOptionPrice[]
   posTickets           PosTicket[]
   posAreas             PosArea[]
   posDeliverySettingsRows PosDeliverySettings[]
@@ -8805,14 +8807,38 @@ model PosOption {
   updatedAt  DateTime  @updatedAt @map("updated_at")
   /// menu2: kategoriden doldurulan seçeneğin kaynak ürünü (FK yalnız göçte).
   sourceItemId String?   @map("source_item_id") @db.Uuid
+  /// Seçeneğin kendi KDV oranı; boşsa ürünün oranı geçer. Porsiyonda kullanılmaz.
+  taxRateBp  Int?      @map("tax_rate_bp")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)
+  prices  PosOptionPrice[]
 
   @@unique([accountId, id])
   @@index([accountId])
   @@index([groupId])
   @@map("pos_options")
+}
+
+/// Seçeneğin şubeye özgü ek fiyatı (satır yoksa merkez fiyatı geçer).
+model PosOptionPrice {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  optionId      String   @map("option_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  priceDelta    Int      @map("price_delta")
+  updatedByName String?  @map("updated_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  option  PosOption @relation(fields: [accountId, optionId], references: [accountId, id], onDelete: Cascade)
+  branch  Branch    @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([optionId, branchId])
+  @@index([accountId])
+  @@index([branchId])
+  @@map("pos_option_prices")
 }
 
 /// Ürün ↔ seçim grubu bağı (sıra satış ekranındaki sıradır).

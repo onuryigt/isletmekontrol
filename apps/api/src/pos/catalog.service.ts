@@ -816,7 +816,7 @@ export class PosCatalogService {
       const optionGroups = new Map<string, unknown>();
       const groupIds = (groups: PackageGroup[]) =>
         groups.map((g) => {
-          optionGroups.set(g.id, { id: g.id, ...(g.baseGroupId ? { baseGroupId: g.baseGroupId } : {}), name: g.name, prompt: g.prompt ?? null, ...(g.nameI18n ? { nameI18n: g.nameI18n } : {}), ...(g.promptI18n ? { promptI18n: g.promptI18n } : {}), kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
+          optionGroups.set(g.id, { id: g.id, ...(g.baseGroupId ? { baseGroupId: g.baseGroupId } : {}), name: g.name, prompt: g.prompt ?? null, ...(g.nameI18n ? { nameI18n: g.nameI18n } : {}), ...(g.promptI18n ? { promptI18n: g.promptI18n } : {}), kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
           // Koşul ürünün bağına özgüdür: grup tanımı ortak, koşul ürünün `conditions` alanında.
           return g.id;
         });

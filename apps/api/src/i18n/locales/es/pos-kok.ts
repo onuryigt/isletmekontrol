@@ -1044,6 +1044,9 @@ const sozluk: Record<string, string> = {
   "Bir grubun sınırı iki kez verilmiş.": "El límite de un grupo se indicó dos veces.",
   "{name} porsiyon (boy) grubu: ürün başına sınır verilmez, tek seçim yapılır.": "{name} es un grupo de porciones (tamaño): no admite límite por producto, se hace una sola elección.",
   "{item}: {name} için en az seçim ({min}) en çok seçimden ({max}) büyük olamaz.": "{item}: la selección mínima de {name} ({min}) no puede superar la máxima ({max}).",
+  "Bir seçeneğin fiyatı iki kez verilmiş.": "El precio de una opción se indicó dos veces.",
+  "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "El precio de la porción forma parte del precio del producto; un IVA propio solo se admite en las opciones.",
+  "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "Una sucursal tiene una diferencia negativa; elimine los precios de sucursal antes de convertir las porciones en opciones.",
 };
 
 export default sozluk;

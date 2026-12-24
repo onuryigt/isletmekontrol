@@ -13,7 +13,7 @@
  *  - Grup: en az / en çok seçim; tekrar kapalıysa her seçenek en çok bir kez.
  *  - Porsiyon (boy) grubu tek seçimdir; ek fiyatı ürünün birim fiyatına
  *    katılır, adı ürün adının yanına yazılır ("Latte (Büyük)").
- *  - Seçenek: ek fiyatı kendi alt satırında (KDV oranı üst satırınki).
+ *  - Seçenek: ek fiyatı kendi alt satırında (KDV oranı kendininki, boşsa üst satırınki).
  *  - Set menü: her slot en az / en çok kadar bileşen; aynı alternatif grubu
  *    paylaşan slotlardan yalnız biri doldurulur. Menü fiyatı bileşenlere
  *    liste fiyatları oranında paylaştırılır (KDV bileşenden), bileşenin fiyat
@@ -33,6 +33,8 @@ export interface CatalogOption {
   isDefault: boolean;
   active: boolean;
   saleKey: string;
+  /** Seçeneğin kendi KDV oranı; boşsa ürününki. */
+  taxRateBp?: number;
   /** Stok reçetesindeki bir opsiyona bağlı (satış kaydında ayrı satır yazılır). */
   linked?: boolean;
 }
@@ -286,7 +288,7 @@ export function resolveOptions(all: CatalogGroup[], picks: OptionPick[] | undefi
       children.push({ kind: 'PORTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: 0, priceDelta: o.priceDelta, unitQuantity: 1, asSaleLine: !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
     } else {
       if (o.priceDelta < 0) throw new SelectionError('POS_OPTION_INVALID', tmsg('{name}: ek fiyat eksi olamaz.', { name: o.name }));
-      children.push({ kind: 'OPTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp, unitPrice: o.priceDelta, priceDelta: o.priceDelta, unitQuantity: q, asSaleLine: o.priceDelta > 0 || !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
+      children.push({ kind: 'OPTION', name: o.name, productKey: o.saleKey, code: null, categoryName: null, taxRateBp: o.taxRateBp ?? taxRateBp, unitPrice: o.priceDelta, priceDelta: o.priceDelta, unitQuantity: q, asSaleLine: o.priceDelta > 0 || !!o.linked, groupId: g.id, groupName: g.name, optionId: o.id, children: [] });
     }
   }
   // POS-2b: koşullu grup — koşulu sağlanmayan gruptan seçim olamaz, zorunluluğu da aranmaz.

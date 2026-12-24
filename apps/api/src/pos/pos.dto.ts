@@ -380,6 +380,8 @@ export class OptionInputDto {
   @IsOptional() @IsBoolean() active?: boolean;
   /** Stok reçetesindeki opsiyona bağla (boş: bağı kaldırır). */
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockOptionId?: string | null;
+  /** Seçeneğin kendi KDV oranı (yalnız seçenek grubunda; null: ürünün oranı, verilmezse değişmez). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) taxRateBp?: number | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda): okutulunca ürün bu boyla eklenir. */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Matches(/^[0-9A-Za-z\-.]{3,40}$/, { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.' }) barcode?: string | null;
   /** POS-2b: diğer dillerde ad. */
