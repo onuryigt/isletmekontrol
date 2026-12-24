@@ -6,6 +6,7 @@ import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AvailabilityCheck, checkAvailability } from './availability';
@@ -145,6 +146,8 @@ export class ShiftsService {
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) {
         throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       }
+      // Aynı anda yazılan başka vardiya (sabit mesai, ikinci yönetici) görülmeden üst üste yazılmasın.
+      await lockRow(tx, 'memberships', member.id);
       const found = (await loadShiftIssues(tx, [{ membershipId: dto.membershipId, name: member.user.fullName }], start, end, branch)).get(dto.membershipId)!;
       assertShiftAllowed(found, dto);
       await assertStation(tx, branch.businessId, dto.stationId);
@@ -250,6 +253,7 @@ export class ShiftsService {
           throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
         }
       }
+      await lockRow(tx, 'memberships', membershipId);
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
       const member = await loadActiveMember(tx, membershipId).catch(() => null);
       const found = (await loadShiftIssues(tx, [{ membershipId, name: member?.user.fullName }], start, end, branch, [id])).get(membershipId)!;

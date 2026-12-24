@@ -5,6 +5,7 @@ import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { memberAccesses, membersCoveringBranch } from '../notifications/recipients';
@@ -187,6 +188,7 @@ export class OpenShiftsService {
       if (!member.shiftEnabled) throw new ConflictException(tmsg('{ad} için mesai kapalı; vardiyaya yazılamaz.', { ad: member.user.fullName }));
       if (!worksAt(await workplacesOf(tx, app.membershipId), r.branchId)) throw new ConflictException('Bu kişi artık bu şubede çalışmıyor.');
       const tz = branchTimeZone(r.branch);
+      await lockRow(tx, 'memberships', app.membershipId);
       const conflict = await findShiftConflict(tx, app.membershipId, r.startsAt, r.endsAt, tz, [], member.user.fullName);
       if (conflict) throw new ConflictException(conflict);
       assertAvailabilityConfirmed(await availabilityFor(tx, app.membershipId, r.startsAt, r.endsAt, tz, member.user.fullName), dto.allowUnavailable);

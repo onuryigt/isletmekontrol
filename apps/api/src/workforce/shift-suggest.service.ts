@@ -16,6 +16,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { addDays, isoWeekday, localParts } from './availability';
@@ -185,6 +186,7 @@ export class ShiftSuggestService {
       const lastDay = addDays(dto.weekStart, 6);
       const stored: StoredItem[] = [];
       const warnings: { membershipId: string; personName: string; message: string }[] = [];
+      await lockRows(tx, 'memberships', dto.items.map((i) => i.membershipId));
       for (const item of dto.items) {
         const startsAt = new Date(item.startsAt);
         const endsAt = new Date(item.endsAt);

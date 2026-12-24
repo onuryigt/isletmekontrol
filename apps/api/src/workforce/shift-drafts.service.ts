@@ -8,6 +8,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
 import { addDays, localParts } from './availability';
@@ -255,6 +256,7 @@ export class ShiftDraftsService {
       let warnings = 0;
       let openShifts = 0;
       const now = Date.now();
+      await lockRows(tx, 'memberships', drafts.flatMap((d) => d.membershipId ?? []));
       for (const d of drafts) {
         const skip = (reason: string) =>
           skipped.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, reason });
