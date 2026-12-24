@@ -35,7 +35,7 @@ export async function paymentProof(db: PrismaService, ctx: StaffCtx, ticketId: s
       return staff instanceof Error ? refused(staff) : { staff };
     }
     if (method.kind === 'LOYALTY' && dto.loyaltyCode && !t.customerRef?.startsWith('c:')) {
-      const member = (await activeProgram(tx, ctx.businessId)) && (await memberOfRef(tx, ctx.businessId, t.customerRef));
+      const member = (await activeProgram(tx, ctx.businessId, ctx.branchId)) && (await memberOfRef(tx, ctx.businessId, t.customerRef));
       if (!member || member.frozenAt) return {};
       const code = await checkRedeemCode(tx, member.id, dto.loyaltyCode);
       return code instanceof Error ? refused(code) : { loyaltyCodeId: code.id };

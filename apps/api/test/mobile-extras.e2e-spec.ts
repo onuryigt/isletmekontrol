@@ -190,6 +190,39 @@ describe('Müşteri uygulaması · ikinci tur', () => {
     expect(log.some((d: { ruleKind: string }) => d.ruleKind === 'BIRTHDAY')).toBe(true);
   });
 
+  it('puanı sona erecek kuralı kendi programı olan şubenin bakiyesine ve süresine de bakar', async () => {
+    const x = app.get(MobileExtrasService);
+    const programs = '/loyalty/branch-programs';
+    const branchId = (await a.api.post('/branches').send({ ...q(), name: 'Sahil' }).expect(201)).body.id;
+    await a.api.post(`${programs}/${branchId}/split`).send({ confirm: { cards: 0, balance: 0 } }).expect(200);
+    const save = (expiryDays: number | null) => a.api.put(`${programs}/${branchId}`).send({ name: 'Sahil kartı', active: true, expiryDays }).expect(200);
+    const rule = (status: number) => a.api.put('/mobile-admin/auto-rules/EXPIRING').query(q()).send({ active: true, days: 7, title: 'Puanın gidiyor', body: 'x', sendHour: 10 }).expect(status);
+    const main = (await db.query(`SELECT expiry_days FROM loyalty_programs WHERE business_id = $1`, [a.businessId])).rows[0].expiry_days;
+    await db.query(`UPDATE loyalty_programs SET expiry_days = NULL WHERE business_id = $1`, [a.businessId]);
+    await save(null);
+    await rule(400);
+    await save(30);
+    // Süre yalnız şubenin programında tanımlı.
+    await rule(200);
+    expect((await a.api.get('/mobile-admin/auto-rules').query(q()).expect(200)).body.expiryDays).toBe(30);
+
+    const day = new Date('2029-05-10T09:00:00Z');
+    const m = await join('Sahil Üyesi');
+    await http().post('/mobile-app/push').set({ 'x-member-session': m.session }).send(sub()).expect(200);
+    const id = (await me(m.session)).member.id;
+    await db.query(`INSERT INTO loyalty_branch_wallets (id, account_id, member_id, branch_id, balance, last_activity_at) VALUES (gen_random_uuid(), $1, $2, $3, 500, $4)`, [a.accountId, id, branchId, new Date(day.getTime() - 25 * 86_400_000)]);
+    const sent = async () => (await db.query(`SELECT 1 FROM mobile_auto_sends s JOIN mobile_auto_rules r ON r.id = s.rule_id WHERE s.member_id = $1 AND r.kind = 'EXPIRING'`, [id])).rowCount;
+    await x.runAutoRules(a.accountId, day);
+    expect(await sent()).toBe(1);
+    await db.query(`UPDATE mobile_auto_rules SET last_run_on = NULL WHERE account_id = $1`, [a.accountId]);
+    await x.runAutoRules(a.accountId, day);
+    expect(await sent()).toBe(1);
+
+    await db.query(`DELETE FROM loyalty_branch_wallets WHERE member_id = $1`, [id]);
+    await a.api.post(`${programs}/${branchId}/join`).send({ confirm: { cards: 0, balance: 0 } }).expect(200);
+    await db.query(`UPDATE loyalty_programs SET expiry_days = $2 WHERE business_id = $1`, [a.businessId, main]);
+  });
+
   it('raporlar: etkin üye, kurulum, açılma oranı, hikâye görüntülenmesi, uygulama siparişi; önceki dönem ve günlük seyir', async () => {
     const story = (await a.api.post('/mobile-admin/contents').send({ ...q(), kind: 'STORY', title: 'Kış menüsü', imageUrl: 'https://cdn.example.com/k.webp' }).expect(201)).body;
     await http().post(`/mobile-app/contents/${story.id}/view`).set(appH()).expect(200);

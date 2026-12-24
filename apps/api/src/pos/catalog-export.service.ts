@@ -13,11 +13,12 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { BARCODE_ORDER } from '../db/barcodes';
 import { PrismaService } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx } from '../timesheet/xlsx';
 import { CatalogExportQueryDto } from './catalog-import.dto';
-import { BARCODE_ORDER, I18N_LANGS, i18nOf } from './catalog-extras';
+import { I18N_LANGS, i18nOf } from './catalog-extras';
 import { byItem } from './catalog-rows';
 import { applyDuePrices } from './price-schedule';
 import { allergenName } from './allergens';

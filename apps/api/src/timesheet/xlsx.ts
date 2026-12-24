@@ -147,6 +147,10 @@ export function sheetNames(names: string[]): string[] {
   });
 }
 
+/** Excel bir hücreye en çok bu kadar karakter alır; uzunu yazılırsa dosyayı bozuk sayar. */
+const CELL_MAX = 32_767;
+const cellText = (s: string) => (s.length > CELL_MAX ? `${s.slice(0, CELL_MAX - 1)}…` : s);
+
 function sheetXml(sheet: XlsxSheet): string {
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -169,7 +173,7 @@ function sheetXml(sheet: XlsxSheet): string {
       const ref = `${columnName(c)}${r + 1}`;
       const style = r === 0 ? ' s="1"' : '';
       if (typeof v === 'number' && Number.isFinite(v)) cells.push(`<c r="${ref}"${style}><v>${v}</v></c>`);
-      else cells.push(`<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(String(v))}</t></is></c>`);
+      else cells.push(`<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(cellText(String(v)))}</t></is></c>`);
     });
     out.push(`<row r="${r + 1}">${cells.join('')}</row>`);
   });

@@ -58,6 +58,8 @@ export class CheckShiftDto {
   @IsISO8601() endsAt: string;
   /** Düzenlenen vardiya: kendisiyle çakışma sayılmaz. */
   @IsOptional() @IsUUID() exceptShiftId?: string;
+  /** Verilirse kişinin istasyon sınırı da denetlenir. */
+  @IsOptional() @IsUUID() stationId?: string | null;
 }
 
 export class UpdateShiftDto {
@@ -86,6 +88,8 @@ export class PositionDto {
 export class ClockInDto extends PositionDto {
   @IsOptional() @IsBoolean() automaticBranch?: boolean;
   @IsOptional() @IsUUID() branchId?: string;
+  /** Çalışılan bölüm; verilmezse kayıt bölümsüz açılır. */
+  @IsOptional() @IsUUID() departmentId?: string;
 }
 
 // ---- QR ile giriş-çıkış ve kiosk (28. aşama) ----
@@ -97,6 +101,8 @@ export class QrScanDto extends PositionDto {
   @IsOptional() @IsIn(['auto', 'in', 'out']) action?: 'auto' | 'in' | 'out';
   /** Mola kodu okutulduysa başlayan molanın türü (isteğe bağlı; sonradan da seçilebilir). */
   @IsOptional() @IsUUID() breakTypeId?: string;
+  /** Çalışılan bölüm; verilmezse kayıt bölümsüz açılır (çıkışta ve molada yok sayılır). */
+  @IsOptional() @IsUUID() departmentId?: string;
 }
 
 export class KioskQueryDto {
@@ -128,6 +134,7 @@ export class CreateAttendanceDto {
   @IsUUID() branchId: string;
   @IsISO8601() clockInAt: string;
   @IsOptional() @IsISO8601() clockOutAt?: string;
+  @IsOptional() @IsUUID() departmentId?: string | null;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
   /** Düzeltme geçmişine yazılır (41. aşama). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) reason?: string;
@@ -136,6 +143,8 @@ export class CreateAttendanceDto {
 export class UpdateAttendanceDto {
   @IsOptional() @IsISO8601() clockInAt?: string;
   @IsOptional() @IsISO8601() clockOutAt?: string;
+  /** null bölümü kaldırır; verilmezse bölüm değişmez. */
+  @IsOptional() @IsUUID() departmentId?: string | null;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string | null;
   /** Saatler değişiyorsa zorunlu; düzeltme geçmişine yazılır (41. aşama). */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) reason?: string;

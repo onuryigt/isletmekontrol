@@ -5,6 +5,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 import { keepConnections } from './common/keep-alive';
+import { rememberValidationRules } from './common/validation-rules';
 import { PrismaService } from './db/prisma.service';
 import { requestMetaStorage } from './db/request-context';
 import { responseLanguageMiddleware } from './i18n/response-language';
@@ -16,6 +17,7 @@ import { accessLogEnabled, accessLogMiddleware, resolveRequestId } from './obser
 export function configureApp(app: INestApplication) {
   // Satış dosyaları (binlerce satır) JSON olarak gelir; varsayılan 100 KB yetmez.
   (app as NestExpressApplication).useBodyParser('json', { limit: process.env.JSON_BODY_LIMIT ?? '15mb' });
+  rememberValidationRules();
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );

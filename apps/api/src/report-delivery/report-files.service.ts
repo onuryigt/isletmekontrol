@@ -283,7 +283,11 @@ export class ReportFilesService {
       this.logger.error(`Rapor dosyasının sonucu yazılamadı (${claimed.id}): ${(e as Error).message}`);
       if (this.db.closing) return false;
       await this.db
-        .run({ accountId: claimed.accountId }, (tx) => tx.reportFile.updateMany({ where: { id: claimed.id, status: 'RUNNING', attempts: claimed.attempts }, data: { status: 'FAILED', error: error.slice(0, 300), finishedAt: new Date() } }))
+        .run({ accountId: claimed.accountId }, async (tx) => {
+          await tx.reportFile.updateMany({ where: { id: claimed.id, status: 'RUNNING', attempts: claimed.attempts }, data: { status: 'FAILED', error: error.slice(0, 300), finishedAt: new Date() } });
+          const owner = await tx.membership.findFirst({ where: { accountId: claimed.accountId, userId: claimed.createdById, status: 'ACTIVE' }, select: { id: true } });
+          this.notifications.signal('REPORTS', [owner?.id]);
+        })
         .catch((err: Error) => this.logger.error(`Rapor dosyası kapatılamadı (${claimed.id}): ${err.message}`));
     }
     return false;

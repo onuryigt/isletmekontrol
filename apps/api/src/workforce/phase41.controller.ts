@@ -7,7 +7,9 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { AttendanceService } from './attendance.service';
 import { BreakPolicyService } from './break-policy.service';
+import { ChooseDepartmentDto } from './departments.dto';
 import { BreaksService } from './breaks.service';
 import {
   BusinessQueryDto,
@@ -111,7 +113,18 @@ export class AttendancePolicyController {
 /** Personelin giriş-çıkış ekranındaki 41. aşama işlemleri. */
 @Controller('attendance')
 export class AttendanceExtrasController {
-  constructor(private readonly breaks: BreaksService) {}
+  constructor(
+    private readonly breaks: BreaksService,
+    private readonly attendance: AttendanceService,
+  ) {}
+
+  /** Açık girişin bölümünü seç; girişten sonraki 10 dakika içinde. */
+  @RequirePermission('ATTENDANCE_SELF')
+  @Post('department')
+  @HttpCode(200)
+  chooseDepartment(@CurrentAccess() access: Access, @Body() dto: ChooseDepartmentDto) {
+    return this.attendance.chooseDepartment(access, dto.departmentId);
+  }
 
   /** Süren molanın türünü seç (mola QR'ı molayı türsüz başlatır). */
   @RequirePermission('ATTENDANCE_SELF')

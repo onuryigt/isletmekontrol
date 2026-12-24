@@ -9,6 +9,8 @@ import { OVERTIME_CONTROLLERS } from './overtime.controller';
 import { OvertimeService } from './overtime.service';
 import { PHASE41_CONTROLLERS as BREAK_CONTROLLERS } from './phase41.controller';
 import { PLANNING_CONTROLLERS } from './planning.controller';
+import { DepartmentsController } from './departments.controller';
+import { DepartmentsService } from './departments.service';
 import { PlanningService } from './planning.service';
 import { SHIFT_DRAFT_CONTROLLERS } from './shift-drafts.controller';
 import { ShiftDraftsService } from './shift-drafts.service';
@@ -16,5 +18,5 @@ import { WORKING_HOURS_CONTROLLERS } from './working-hours.controller';
 import { WorkingHoursService } from './working-hours.service';
 import { ShiftListSendService } from './shift-list-send.service';
 
-export const PHASE41_CONTROLLERS = [...BREAK_CONTROLLERS, ...OVERTIME_CONTROLLERS, ...APPROVAL_CONTROLLERS, ...WORKING_HOURS_CONTROLLERS, ...PLANNING_CONTROLLERS, ...SHIFT_DRAFT_CONTROLLERS];
-export const PHASE41_PROVIDERS = [BreakPolicyService, BreakMonitorScheduler, OvertimeService, AttendanceCorrectionsService, OperationalRequestsService, ApprovalsService, WorkingHoursService, PlanningService, ShiftDraftsService, ShiftListSendService];
+export const PHASE41_CONTROLLERS = [...BREAK_CONTROLLERS, ...OVERTIME_CONTROLLERS, ...APPROVAL_CONTROLLERS, ...WORKING_HOURS_CONTROLLERS, ...PLANNING_CONTROLLERS, ...SHIFT_DRAFT_CONTROLLERS, DepartmentsController];
+export const PHASE41_PROVIDERS = [BreakPolicyService, BreakMonitorScheduler, OvertimeService, AttendanceCorrectionsService, OperationalRequestsService, ApprovalsService, WorkingHoursService, PlanningService, ShiftDraftsService, ShiftListSendService, DepartmentsService];

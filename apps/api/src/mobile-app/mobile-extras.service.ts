@@ -132,6 +132,13 @@ const firstName = (n: string) => n.trim().split(/\s+/)[0] ?? '';
 const fill = (t: string, name: string) => t.replace(/\{ad\}/g, firstName(name)).slice(0, 200);
 const newCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
+/** Bakiyenin süresi dolan programlar: önce ortak program, sonra kendi programı olan şubeler (`branchId`). */
+async function expiringPools(tx: Tx, businessId: string) {
+  const main = await tx.loyaltyProgram.findFirst({ where: { businessId }, select: { active: true, expiryDays: true } });
+  const own = await tx.loyaltyBranchProgram.findMany({ where: { businessId, endedAt: null }, select: { branchId: true, active: true, expiryDays: true }, orderBy: { startedAt: 'asc' } });
+  return [...(main ? [{ branchId: null, ...main }] : []), ...own].flatMap((p) => (p.expiryDays ? [{ ...p, expiryDays: p.expiryDays }] : []));
+}
+
 @Injectable()
 export class MobileExtrasService {
   constructor(private readonly db: PrismaService, private readonly app: MobileAppService, private readonly pos: MobilePosService) {}
@@ -568,10 +575,11 @@ export class MobileExtrasService {
     return this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId);
       const rows = await tx.mobileAutoRule.findMany({ where: { businessId } });
-      const program = await tx.loyaltyProgram.findFirst({ where: { businessId }, select: { expiryDays: true, type: true } });
+      const expiryDays = (await expiringPools(tx, businessId))[0]?.expiryDays ?? null;
       const sent = await tx.mobilePushDelivery.groupBy({ by: ['ruleKind'], where: { businessId, kind: 'AUTO', createdAt: { gte: new Date(Date.now() - 30 * DAY) } }, _count: { _all: true } });
       return {
-        expiryDays: program?.expiryDays ?? null,
+        /** Ortak programın süresi; onda yoksa kendi programı olan şubeninki. */
+        expiryDays,
         weeklyCap: AUTO_WEEKLY_CAP,
         items: AUTO_KINDS.map((kind) => {
           const r = rows.find((x) => x.kind === kind);
@@ -586,8 +594,7 @@ export class MobileExtrasService {
     return this.db.run(access, async (tx) => {
       await this.app.business(tx, access, businessId);
       if (kind === 'EXPIRING' && dto.active) {
-        const p = await tx.loyaltyProgram.findFirst({ where: { businessId }, select: { expiryDays: true } });
-        if (!p?.expiryDays) throw new BadRequestException('Programda puan süresi tanımlı değil; önce sadakat ayarlarından süre girin.');
+        if (!(await expiringPools(tx, businessId)).length) throw new BadRequestException('Programda puan süresi tanımlı değil; önce sadakat ayarlarından süre girin.');
       }
       const data = { active: dto.active, days: dto.days, title: dto.title.trim().slice(0, 80), body: dto.body.trim().slice(0, 200), bonusPoints: kind === 'BIRTHDAY' ? (dto.bonusPoints ?? 0) : 0, sendHour: dto.sendHour ?? 11, updatedByName: await actorName(tx, access) };
       const row = await tx.mobileAutoRule.upsert({ where: { businessId_kind: { businessId, kind } }, create: { accountId: access.accountId, businessId, kind, ...data }, update: data });
@@ -723,8 +730,10 @@ export class MobileExtrasService {
         const t = localParts(now, tz);
         if (t.hour < rule.sendHour || t.hour >= 21) return null;
         if (rule.lastRunOn && rule.lastRunOn.toISOString().slice(0, 10) === t.date) return null;
-        const program = await tx.loyaltyProgram.findFirst({ where: { businessId: rule.businessId, active: true } });
-        if (!program) return null;
+        const program = await tx.loyaltyProgram.findFirst({ where: { businessId: rule.businessId } });
+        const pools = rule.kind === 'EXPIRING' ? (await expiringPools(tx, rule.businessId)).filter((p) => p.active) : [];
+        // Süre kuralı, ortak program kapalıyken de kendi programı açık olan şubede çalışır.
+        if (!program || (rule.kind !== 'EXPIRING' && !program.active)) return null;
         const base = { businessId: rule.businessId, deletedAt: null, archivedAt: null, frozenAt: null };
         let candidates: { id: string; name: string; key: string }[] = [];
         if (rule.kind === 'BIRTHDAY') {
@@ -735,12 +744,20 @@ export class MobileExtrasService {
           const before = new Date(now.getTime() - rule.days * DAY);
           const ms = await tx.loyaltyMember.findMany({ where: { ...base, lastVisitAt: { lt: before, gte: new Date(before.getTime() - 60 * DAY) } }, select: { id: true, name: true, lastVisitAt: true }, take: 5000 });
           candidates = ms.map((m) => ({ id: m.id, name: m.name, key: m.lastVisitAt!.toISOString().slice(0, 10) }));
-        } else if (rule.kind === 'EXPIRING' && program.expiryDays) {
-          const from = new Date(now.getTime() - program.expiryDays * DAY);
-          const to = new Date(now.getTime() - (program.expiryDays - rule.days) * DAY);
-          const ms = await tx.loyaltyMember.findMany({ where: { ...base, balance: { gt: 0 }, lastActivityAt: { gt: from, lte: to } }, select: { id: true, name: true, lastActivityAt: true }, take: 5000 });
-          candidates = ms.map((m) => ({ id: m.id, name: m.name, key: new Date(m.lastActivityAt!.getTime() + program.expiryDays! * DAY).toISOString().slice(0, 10) }));
         }
+        // Her bakiyenin süresi kendi programınınkidir; üyeye en yakın tarih için tek bildirim gider.
+        const near = new Map<string, { id: string; name: string; key: string }>();
+        for (const p of pools) {
+          const last = { gt: new Date(now.getTime() - p.expiryDays * DAY), lte: new Date(now.getTime() - (p.expiryDays - rule.days) * DAY) };
+          const due = p.branchId
+            ? (await tx.loyaltyBranchWallet.findMany({ where: { branchId: p.branchId, balance: { gt: 0 }, lastActivityAt: last, member: base }, select: { lastActivityAt: true, member: { select: { id: true, name: true } } }, take: 5000 })).map((w) => ({ ...w.member, at: w.lastActivityAt! }))
+            : (await tx.loyaltyMember.findMany({ where: { ...base, balance: { gt: 0 }, lastActivityAt: last }, select: { id: true, name: true, lastActivityAt: true }, take: 5000 })).map((m) => ({ id: m.id, name: m.name, at: m.lastActivityAt! }));
+          for (const m of due) {
+            const key = new Date(m.at.getTime() + p.expiryDays * DAY).toISOString().slice(0, 10);
+            if (key < (near.get(m.id)?.key ?? '9')) near.set(m.id, { id: m.id, name: m.name, key });
+          }
+        }
+        if (pools.length) candidates = [...near.values()];
         if (rule.kind !== 'BIRTHDAY' && candidates.length) {
           const off = new Set((await tx.mobileMemberProfile.findMany({ where: { memberId: { in: candidates.map((c) => c.id) }, autoOff: true }, select: { memberId: true } })).map((p) => p.memberId));
           candidates = candidates.filter((c) => !off.has(c.id));

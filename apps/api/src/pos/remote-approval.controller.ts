@@ -3,6 +3,7 @@ import { IsDateString, IsOptional, IsUUID } from 'class-validator';
 import type { Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
+import { openLiveResponse } from '../common/live-response';
 import { PosEventsService } from './events.service';
 import { PosAuthService } from './pos-auth.service';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
@@ -43,14 +44,10 @@ export class ApprovalPanelController {
   @RequirePermission('POS_APPROVE')
   async stream(@CurrentAccess() access: Access, @Res() res: Response) {
     const branches = await this.service.branches(access);
-    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-    res.write('event: hello\ndata: {}\n\n');
-    const off = branches.map(b => this.events.subscribe(b.id, e => {
-      if (e.type === 'approval') res.write('event: approval\ndata: {}\n\n');
-    }));
-    const ping = setInterval(() => res.write(': canlı\n\n'), 15000);
-    const end = setTimeout(() => res.end(), 300000);
-    res.once('close', () => { off.forEach(stop => stop()); clearInterval(ping); clearTimeout(end); });
+    openLiveResponse(res, (send) => {
+      const off = branches.map(b => this.events.subscribe(b.id, e => { if (e.type === 'approval') send('approval'); }));
+      return () => off.forEach(stop => stop());
+    });
   }
 }
 

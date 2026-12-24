@@ -10,11 +10,11 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 
 import { Access } from '../access/access';
 import { auditMany } from '../audit/audit';
+import { BARCODE_ORDER } from '../db/barcodes';
 import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { openBusiness, selectedIds } from './bulk-selection';
-import { BARCODE_ORDER } from './catalog-extras';
 import { BulkItemsDto, BulkMoveDto } from './catalog-bulk.dto';
 import { byItem } from './catalog-rows';
 import { trackMenu } from './menu-changes';

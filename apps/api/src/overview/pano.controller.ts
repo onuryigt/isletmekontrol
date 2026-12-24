@@ -5,6 +5,7 @@ import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, 
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { openLiveResponse } from '../common/live-response';
 import { PrismaService } from '../db/prisma.service';
 import { PosEventsService } from '../pos/events.service';
 import { ActivityService } from './activity.service';
@@ -70,29 +71,24 @@ export class PanoController {
     const where = access.branchWhere('SALES_VIEW') ?? access.branchWhere('STOCK_VIEW');
     if (!where) throw new ForbiddenException('Satış ya da stok görme yetkiniz yok.');
     const branches = await this.db.run(access, (tx) => tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true } }));
-    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-    res.write('event: hello\ndata: {}\n\n');
     let last = 0;
     let pending: NodeJS.Timeout | null = null;
-    const send = () => {
-      pending = null;
-      last = Date.now();
-      res.write('event: changed\ndata: {}\n\n');
-    };
-    const off = branches.map((b) =>
-      this.events.subscribe(b.id, (e) => {
-        if (!PANO_EVENTS.has(e.type) || pending) return;
-        const wait = Math.max(0, last + PANO_THROTTLE_MS - Date.now());
-        pending = setTimeout(send, wait);
-      }),
-    );
-    const ping = setInterval(() => res.write(': canlı\n\n'), 15000);
-    const end = setTimeout(() => res.end(), 300000);
-    res.once('close', () => {
-      off.forEach((stop) => stop());
-      clearInterval(ping);
-      clearTimeout(end);
-      if (pending) clearTimeout(pending);
+    openLiveResponse(res, (send) => {
+      const flush = () => {
+        pending = null;
+        last = Date.now();
+        send('changed');
+      };
+      const off = branches.map((b) =>
+        this.events.subscribe(b.id, (e) => {
+          if (!PANO_EVENTS.has(e.type) || pending) return;
+          pending = setTimeout(flush, Math.max(0, last + PANO_THROTTLE_MS - Date.now()));
+        }),
+      );
+      return () => {
+        off.forEach((stop) => stop());
+        if (pending) clearTimeout(pending);
+      };
     });
   }
 

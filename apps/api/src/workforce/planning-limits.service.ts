@@ -96,7 +96,7 @@ export class PlanningLimitsService {
 
   /** En dar işletme kuralı (görünüm için): kişi birden çok işletmede çalışıyorsa. */
   private narrowest(list: { limits: BusinessLimits }[]): BusinessLimits {
-    if (!list.length) return { weeklyLimitMinutes: null, rules: { minRestHours: 0, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN' } };
+    if (!list.length) return { weeklyLimitMinutes: null, rules: { minRestHours: 0, restMode: 'WARN', maxConsecutiveDays: null, consecutiveMode: 'WARN', weeklyMode: 'WARN' } };
     const weekly = list.map((b) => b.limits.weeklyLimitMinutes).filter((v): v is number => v !== null);
     const consecutive = list.map((b) => b.limits.rules.maxConsecutiveDays).filter((v): v is number => v !== null);
     const base = list[0].limits.rules;

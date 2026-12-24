@@ -29,7 +29,8 @@ import {
   STOCK_PERMISSIONS,
   visibleBranches,
 } from './stock-common';
-import { BusinessQueryDto, CreateNamedDto, CreateUnitDto, CreateWarehouseDto, ReorderDto, UpdateNamedDto, UpdateUnitDto, UpdateWarehouseDto, WarehouseQueryDto } from './stock.dto';
+import { assertGroupParent, groupDepths, loadGroups, lockGroups, MAX_GROUP_DEPTH, rollUp } from './stock-category-tree';
+import { BusinessQueryDto, CreateCategoryDto, CreateNamedDto, CreateUnitDto, CreateWarehouseDto, ReorderDto, UpdateCategoryDto, UpdateNamedDto, UpdateUnitDto, UpdateWarehouseDto, WarehouseQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 
 const MAX_WAREHOUSES_PER_BRANCH = 20;
@@ -272,40 +273,67 @@ export class StockSetupService {
     });
   }
 
-  // --- Kategoriler (işletme başına) ---
+  // --- Kategoriler (işletme başına, kademeli) ---
 
   categories(access: Access, q: BusinessQueryDto) {
     requireAny(access, STOCK_PERMISSIONS);
     return this.db.run(access, async (tx) => {
       await assertSeesBusiness(tx, access, q.businessId, STOCK_PERMISSIONS);
       const rows = await tx.stockCategory.findMany({
-        where: { businessId: q.businessId, ...(q.includeArchived ? {} : { archivedAt: null }) },
+        where: { businessId: q.businessId },
         include: { _count: { select: { products: { where: { archivedAt: null } } } } },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       });
-      return { canManage: access.coversBusiness('STOCK_MANAGE', q.businessId), items: rows.map((c) => ({ ...namedView(c), productCount: c._count.products })) };
+      const depths = groupDepths(rows);
+      const totals = new Map(rollUp(rows, rows, (c) => c.id, () => ({ count: 0 }), (sum, c) => { sum.count += c._count.products; }).map((r) => [r.id, r.count]));
+      return {
+        canManage: access.coversBusiness('STOCK_MANAGE', q.businessId),
+        maxDepth: MAX_GROUP_DEPTH,
+        items: rows.filter((c) => q.includeArchived || !c.archivedAt).map((c) => ({ ...categoryView(c), depth: depths.get(c.id)!, productCount: c._count.products, totalProductCount: totals.get(c.id) ?? 0 })),
+      };
     });
   }
 
-  createCategory(access: Access, dto: CreateNamedDto) {
+  /** Üst grubu denetler. Çağıran `lockGroups` kilidini almış olmalı. */
+  private async checkParent(tx: Tx, businessId: string, id: string | null, parentId: string) {
+    const parent = await tx.stockCategory.findUnique({ where: { id: parentId }, select: { businessId: true, archivedAt: true } });
+    if (!parent || parent.businessId !== businessId) throw new BadRequestException('Üst grup bu işletmeye ait değil.');
+    if (parent.archivedAt) throw new BadRequestException('Üst grup arşivde.');
+    assertGroupParent(await loadGroups(tx, [businessId]), id, parentId);
+  }
+
+  createCategory(access: Access, dto: CreateCategoryDto) {
     return this.db.run(access, async (tx) => {
       await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
       const name = clean(dto.name);
+      if (dto.parentId) {
+        await lockGroups(tx, dto.businessId);
+        await this.checkParent(tx, dto.businessId, null, dto.parentId);
+      }
       const existing = await tx.stockCategory.findMany({ where: { businessId: dto.businessId }, select: { name: true, archivedAt: true, sortOrder: true } });
       if (existing.filter((c) => !c.archivedAt).length >= MAX_CATEGORIES) throw new BadRequestException(tmsg('Bir işletmede en fazla {sayi} stok kategorisi olabilir.', { sayi: MAX_CATEGORIES }));
       assertUnique(existing, name, 'kategori');
-      const row = await tx.stockCategory.create({ data: { accountId: access.accountId, businessId: dto.businessId, name, sortOrder: Math.max(-1, ...existing.map((c) => c.sortOrder)) + 1 } });
-      await audit(tx, access, { action: 'stock.category_saved', entityType: 'STOCK_CATEGORY', entityId: row.id, meta: { name, created: true } });
-      return { ...namedView(row), productCount: 0 };
+      const row = await tx.stockCategory.create({ data: { accountId: access.accountId, businessId: dto.businessId, parentId: dto.parentId ?? null, name, sortOrder: Math.max(-1, ...existing.map((c) => c.sortOrder)) + 1 } });
+      await audit(tx, access, { action: 'stock.category_saved', entityType: 'STOCK_CATEGORY', entityId: row.id, meta: { name, created: true, ...(row.parentId ? { parentId: row.parentId } : {}) } });
+      return { ...categoryView(row), productCount: 0 };
     });
   }
 
-  updateCategory(access: Access, id: string, dto: UpdateNamedDto) {
+  updateCategory(access: Access, id: string, dto: UpdateCategoryDto) {
     return this.db.run(access, async (tx) => {
-      const row = await tx.stockCategory.findUnique({ where: { id } });
-      if (!row) throw new NotFoundException('Kategori bulunamadı.');
-      await coveredBusiness(tx, access, row.businessId, 'STOCK_MANAGE');
-      const data: Prisma.StockCategoryUpdateInput = {};
+      const found = await tx.stockCategory.findUnique({ where: { id } });
+      if (!found) throw new NotFoundException('Kategori bulunamadı.');
+      await coveredBusiness(tx, access, found.businessId, 'STOCK_MANAGE');
+      const data: Prisma.StockCategoryUncheckedUpdateInput = {};
+      let row = found;
+      if (dto.parentId !== undefined) {
+        await lockGroups(tx, found.businessId);
+        row = await tx.stockCategory.findUniqueOrThrow({ where: { id } });
+        if (dto.parentId !== row.parentId) {
+          if (dto.parentId) await this.checkParent(tx, row.businessId, row.id, dto.parentId);
+          data.parentId = dto.parentId;
+        }
+      }
       if (dto.name !== undefined) {
         const name = clean(dto.name);
         const others = await tx.stockCategory.findMany({ where: { businessId: row.businessId, id: { not: id } }, select: { name: true, archivedAt: true } });
@@ -313,8 +341,8 @@ export class StockSetupService {
         data.name = name;
       }
       const updated = await tx.stockCategory.update({ where: { id }, data });
-      await audit(tx, access, { action: 'stock.category_saved', entityType: 'STOCK_CATEGORY', entityId: id, meta: { name: updated.name, previousName: row.name } });
-      return namedView(updated);
+      await audit(tx, access, { action: 'stock.category_saved', entityType: 'STOCK_CATEGORY', entityId: id, meta: { name: updated.name, previousName: row.name, ...(data.parentId !== undefined ? { parentId: updated.parentId, previousParentId: row.parentId } : {}) } });
+      return categoryView(updated);
     });
   }
 
@@ -336,16 +364,21 @@ export class StockSetupService {
       const row = await tx.stockCategory.findUnique({ where: { id } });
       if (!row) throw new NotFoundException('Kategori bulunamadı.');
       await coveredBusiness(tx, access, row.businessId, 'STOCK_MANAGE');
+      await lockGroups(tx, row.businessId);
       if (archived) {
+        const children = await tx.stockCategory.count({ where: { parentId: id, archivedAt: null } });
+        if (children) throw new ConflictException(tmsg('Bu grubun altında {sayi} açık grup var. Önce onları taşıyın ya da arşivleyin.', { sayi: children }));
         const used = await tx.stockProduct.count({ where: { categoryId: id, archivedAt: null } });
         if (used) throw new ConflictException(tmsg('Bu kategoride {used} ürün var. Önce ürünleri başka kategoriye taşıyın ya da arşivleyin.', { used }));
       } else {
         const others = await tx.stockCategory.findMany({ where: { businessId: row.businessId, id: { not: id } }, select: { name: true, archivedAt: true } });
         assertUnique(others, row.name, 'kategori');
+        const { parentId } = await tx.stockCategory.findUniqueOrThrow({ where: { id }, select: { parentId: true } });
+        if (parentId && (await tx.stockCategory.findUniqueOrThrow({ where: { id: parentId }, select: { archivedAt: true } })).archivedAt) throw new ConflictException('Üst grup arşivde. Önce onu geri alın ya da bu grubu en üste taşıyın.');
       }
       const updated = await tx.stockCategory.update({ where: { id }, data: { archivedAt: archived ? new Date() : null } });
       await audit(tx, access, { action: 'stock.category_archived', entityType: 'STOCK_CATEGORY', entityId: id, meta: { name: row.name, archived } });
-      return namedView(updated);
+      return categoryView(updated);
     });
   }
 
@@ -441,3 +474,5 @@ function warehouseView(w: { id: string; name: string; branchId: string; business
 function namedView(r: { id: string; name: string; sortOrder: number; archivedAt: Date | null }) {
   return { id: r.id, name: r.name, sortOrder: r.sortOrder, archived: !!r.archivedAt };
 }
+
+const categoryView = (r: Parameters<typeof namedView>[0] & { parentId: string | null }) => ({ ...namedView(r), parentId: r.parentId });
