@@ -1,8 +1,10 @@
 /**
  * Toplu katalog işleri: 5.000 ürün tek istekte taşınır, arşivlenir ve geri
- * alınır.
+ * alınır; seçili ürünlerin alanları ön izlemedeki sayıyla değişir; şubede bir
+ * kategori topluca kapatılır; şube farkları merkeze döner ve geri alınır.
  */
 import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
@@ -35,7 +37,6 @@ describe('Toplu katalog işleri', () => {
   const onTill = async (branchId: string) => new Map<string, any>((await till(branchId)).items.map((i: any) => [i.id, i]));
   const setBranch = (id: string, branchId: string, body: object) => api(A).put(`/pos/menu/items/${id}/branches/${branchId}`).send(body).expect(200);
   const audits = async (action: string, ids: string[]) => (await db.query('SELECT entity_id, meta FROM audit_logs WHERE account_id = $1 AND action = $2 AND entity_id = ANY($3::text[])', [A.accountId, action, ids])).rows;
-  void [setBranch, onTill];
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -116,6 +117,104 @@ describe('Toplu katalog işleri', () => {
       expect(await count('menu_category_id = \'' + to + '\'')).toBe(before);
       await api(cashier).post('/pos/menu/items/bulk-move').send({ ...biz(), ids: ids.slice(0, 1), menuCategoryId: from }).expect(403);
       await api(manager).post('/pos/menu/items/bulk-move').send({ ...biz(), ids: ids.slice(0, 1), menuCategoryId: from }).expect(403);
+    });
+  });
+
+  describe('kapsamı kilitli toplu düzenleme', () => {
+    let cat: string;
+    let sub: string;
+    let ids: string[];
+    let group: string;
+    let station: string;
+    const preview = (body: object, status = 200) => post('/pos/menu/items/bulk-edit/preview', body, status);
+    const edit = (body: object, status = 200) => post('/pos/menu/items/bulk-edit', body, status);
+
+    beforeAll(async () => {
+      cat = await category('Kahveler');
+      sub = await category('Soğuk kahveler', cat);
+      ids = [];
+      for (const [name, menuCategoryId] of [['Filtre', cat], ['Latte', cat], ['Soğuk latte', sub]]) ids.push(await item({ name, menuCategoryId }));
+      group = (await post('/pos/option-groups', { name: 'Süt seçimi', minSelect: 0, options: [{ name: 'Yulaf', priceDelta: 500 }] }, 201)).id;
+      station = (await post('/pos/stations', { name: 'Bar' }, 201)).id;
+    });
+
+    it('istasyon, görünürlük, açıklama ve seçim grubu tek işlemde değişir; sayılar ön izlemeyle aynıdır', async () => {
+      await api(A).patch(`/pos/menu/items/${ids[0]}`).send({ description: 'Yeni metin' }).expect(200);
+      const body = { ids, set: { stationIds: [station], active: false, description: ' Yeni metin ', addGroupIds: [group] } };
+      const seen = await preview(body);
+      expect(seen).toEqual({ scope: 'BUSINESS', branchId: null, selected: 3, changed: 3, unchanged: 0, fields: { stationIds: 3, active: 3, description: 2, addGroupIds: 3 } });
+      expect((await menu()).get(ids[1])).toMatchObject({ active: true });
+      expect(await edit({ ...body, expected: seen.changed })).toEqual(seen);
+      const after = await menu();
+      for (const id of ids) expect(after.get(id)).toMatchObject({ active: false, description: 'Yeni metin' });
+      expect((await db.query('SELECT count(*)::int AS n FROM pos_station_routes WHERE station_id = $1 AND menu_item_id = ANY($2::uuid[])', [station, ids])).rows[0].n).toBe(3);
+      expect((await db.query('SELECT count(*)::int AS n FROM pos_menu_item_option_groups WHERE group_id = $1 AND item_id = ANY($2::uuid[])', [group, ids])).rows[0].n).toBe(3);
+      expect((await audits('pos.item_updated', ids)).filter((a) => a.meta.bulk === 'edit')).toHaveLength(3);
+      // Aynı istek yeniden gelirse hiçbir şey değişmez.
+      expect(await edit(body)).toMatchObject({ changed: 0, unchanged: 3 });
+    });
+
+    it('tek yetkisiz ya da yabancı ürün, eski ön izleme ve bozuk alan hiçbir ürünü değiştirmez', async () => {
+      const set = { active: true };
+      await edit({ ids: [...ids, foreign], set }, 404);
+      expect((await edit({ ids, set, expected: 2 }, 409))).toMatchObject({ code: 'POS_BULK_STALE', expected: 2, changed: 3 });
+      expect((await edit({ ids, set: { ...set, addGroupIds: [randomUUID()] } }, 400)).code).toBe('POS_OPTIONS_INVALID');
+      expect((await edit({ ids, set: { ...set, stationIds: [randomUUID()] } }, 400)).code).toBe('POS_STATION_NOT_FOUND');
+      expect((await edit({ ids, set: {} }, 400)).code).toBe('POS_BULK_EMPTY');
+      expect((await edit({ set }, 400)).code).toBe('POS_BULK_SELECTION');
+      expect((await edit({ ids, categoryId: cat, set }, 400)).code).toBe('POS_BULK_SELECTION');
+      await edit({ ids, set: { active: null } }, 400);
+      await api(cashier).post('/pos/menu/items/bulk-edit').send({ ...biz(), ids, set }).expect(403);
+      await api(manager).post('/pos/menu/items/bulk-edit').send({ ...biz(), ids, set }).expect(403);
+      await api(B, B).post('/pos/menu/items/bulk-edit').send({ ...biz(), ids, set }).expect((r) => expect([403, 404]).toContain(r.status));
+      const after = await menu();
+      for (const id of ids) expect(after.get(id).active).toBe(false);
+      await edit({ ids, set }, 200);
+    });
+
+    it('koşulu başka gruba bağlı grup çıkarılmaz; menü ürününe grup eklenmez', async () => {
+      const option = (await db.query('SELECT id FROM pos_options WHERE group_id = $1', [group])).rows[0].id;
+      const other = (await post('/pos/option-groups', { name: 'Köpük', minSelect: 0, options: [{ name: 'Bol', priceDelta: 0 }] }, 201)).id;
+      await api(A).put(`/pos/menu/items/${ids[1]}/option-groups`).send({ groupIds: [group, other], conditions: [{ groupId: other, showWhenOptionIds: [option] }] }).expect(200);
+      const res = await edit({ ids, set: { removeGroupIds: [group] } }, 400);
+      expect(res).toMatchObject({ code: 'POS_GROUP_CONDITION', message: expect.stringContaining('Latte') });
+      expect(await edit({ ids, set: { removeGroupIds: [group, other] } })).toMatchObject({ changed: 3 });
+      const set = await item({ name: 'Kahvaltı menüsü', kind: 'SET' });
+      expect(await edit({ ids: [set, ids[0]], set: { addGroupIds: [group] } }, 400)).toMatchObject({ code: 'POS_OPTIONS_INVALID', message: expect.stringContaining('Kahvaltı menüsü') });
+    });
+
+    it('bir kategori tek şubede topluca kapanır; diğer şube ve şube fiyatı aynı kalır, kasa menüsü yenilenir', async () => {
+      await setBranch(ids[0], second, { price: 1_250 });
+      const before = await till(second);
+      const body = { categoryId: cat, branchId: second, set: { available: false } };
+      const seen = await preview(body);
+      expect(seen).toEqual({ scope: 'BRANCH', branchId: second, selected: 3, changed: 3, unchanged: 0, fields: { available: 3 } });
+      // Yalnız o şubenin yöneticisi de kapatabilir; başka şubeyi kapatamaz.
+      await api(manager).post('/pos/menu/items/bulk-edit').send({ ...biz(), ...body, branchId: A.branchId }).expect(403);
+      await api(manager).post('/pos/menu/items/bulk-edit').send({ ...biz(), ...body, expected: 3 }).expect(200);
+      const after = await till(second);
+      expect(after.version ?? after.etag).not.toBe(before.version ?? before.etag);
+      const here = await onTill(second);
+      const there = await onTill(A.branchId);
+      for (const id of ids) {
+        expect(here.get(id)?.available ?? false).toBe(false);
+        expect(there.has(id)).toBe(true);
+      }
+      await edit({ ...body, set: { available: true } });
+      expect((await onTill(second)).get(ids[0]).price).toBe(1_250);
+      expect((await edit({ ...body, set: { active: false } }, 400)).code).toBe('POS_BULK_SCOPE');
+      expect((await edit({ ids, set: { available: false } }, 400)).code).toBe('POS_BULK_SCOPE');
+    });
+
+    it('5.000 ürünle ön izleme ve kayıt', async () => {
+      const all = (await db.query("SELECT id FROM pos_menu_items WHERE business_id = $1 AND code LIKE 'B-%'", [A.businessId])).rows.map((r) => r.id);
+      expect(all).toHaveLength(5_000);
+      const body = { ids: all, set: { favorite: true, stationIds: [station], addGroupIds: [group] } };
+      const seen = await preview(body);
+      expect(seen.changed).toBe(5_000);
+      expect(await edit({ ...body, expected: 5_000 })).toEqual(seen);
+      const branch = { ids: all, branchId: second, set: { available: false }, expected: 5_000 };
+      expect(await edit(branch)).toMatchObject({ changed: 5_000 });
     });
   });
 });
