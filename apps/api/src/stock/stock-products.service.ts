@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit, auditMany } from '../audit/audit';
+import { BARCODE_ORDER, barcodeRows } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -67,7 +68,7 @@ export function exportFile<T>(base: string, sheet: string, format: 'csv' | 'xlsx
 
 const PRODUCT_INCLUDE = {
   category: { select: { id: true, name: true, sortOrder: true } },
-  barcodes: { select: { barcode: true }, orderBy: { createdAt: 'asc' } },
+  barcodes: { select: { barcode: true }, orderBy: BARCODE_ORDER },
 } satisfies Prisma.StockProductInclude;
 
 export type ProductRow = Prisma.StockProductGetPayload<{ include: typeof PRODUCT_INCLUDE }>;
@@ -446,7 +447,7 @@ export class StockProductsService {
         },
         select: { id: true, type: true },
       });
-      if (barcodes.length) await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId: dto.businessId, productId: row.id, barcode })) });
+      if (barcodes.length) await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId: dto.businessId, productId: row.id }, barcodes) });
       await audit(tx, access, { action: 'stock.product_created', entityType: 'STOCK_PRODUCT', entityId: row.id, meta: { name, code, type: row.type } });
       return productView(await tx.stockProduct.findUniqueOrThrow({ where: { id: row.id }, include: PRODUCT_INCLUDE }), units);
     });
@@ -576,9 +577,9 @@ export class StockProductsService {
         const current = row.barcodes.map((b) => b.barcode);
         if (barcodes.join('|') !== current.join('|')) {
           await this.assertBarcodesFree(tx, row.businessId, barcodes, id);
-          await tx.stockProductBarcode.deleteMany({ where: { productId: id, barcode: { notIn: barcodes } } });
-          const add = barcodes.filter((b) => !current.includes(b));
-          if (add.length) await tx.stockProductBarcode.createMany({ data: add.map((barcode) => ({ accountId: access.accountId, businessId: row.businessId, productId: id, barcode })) });
+          // Hepsi yeniden yazılır: sırası değişen ya da araya giren barkod yazıldığı yerde kalsın.
+          await tx.stockProductBarcode.deleteMany({ where: { productId: id } });
+          if (barcodes.length) await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId: row.businessId, productId: id }, barcodes) });
           changed.barcodes = [current, barcodes];
         }
       }
@@ -896,8 +897,8 @@ export class StockProductsService {
           },
         });
         if (barcodes) {
-          await tx.stockProductBarcode.deleteMany({ where: { productId: d.productId, barcode: { notIn: barcodes } } });
-          await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId, productId: d.productId!, barcode })), skipDuplicates: true });
+          await tx.stockProductBarcode.deleteMany({ where: { productId: d.productId } });
+          await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId, productId: d.productId! }, barcodes), skipDuplicates: true });
         }
       } else {
         const code = d.code ?? nextProductCode(codes);
@@ -922,7 +923,7 @@ export class StockProductsService {
           },
           select: { id: true, code: true },
         });
-        if (barcodes?.length) await tx.stockProductBarcode.createMany({ data: barcodes.map((barcode) => ({ accountId: access.accountId, businessId, productId: created.id, barcode })) });
+        if (barcodes?.length) await tx.stockProductBarcode.createMany({ data: barcodeRows({ accountId: access.accountId, businessId, productId: created.id }, barcodes) });
         r.code = created.code;
       }
     }

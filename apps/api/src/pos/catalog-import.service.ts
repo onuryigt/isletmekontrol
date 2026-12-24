@@ -19,13 +19,14 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { barcodeRows } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { translateText } from '../i18n/dictionary';
 import { type Lang, requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
-import { barcodeRows, cleanBarcodes, I18nError, type I18nNames, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
+import { cleanBarcodes, I18nError, type I18nNames, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
 import { ProductImportDto, ProductImportRowDto } from './catalog-import.dto';
 import { noteNewItems } from './menu-changes';
 import { categoryPath, MAX_CATEGORY_DEPTH, PATH_SEPARATOR } from './menu-tree';

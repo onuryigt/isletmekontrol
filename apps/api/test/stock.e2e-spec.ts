@@ -357,6 +357,17 @@ describe('stok', () => {
       expect(lookup.body.items.find((p: any) => p.id === un)).toMatchObject({ code: 'ST000001', barcodes: ['8690000000017', '8690000000024'], family: 'WEIGHT', lastCost: null });
 
       const temp = await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: catKuru, name: 'Geçici ürün', unitId: unit.adet }).expect(201);
+      // Barkodlar yazıldığı sırada kalır; eklenen ya da yeri değişen de.
+      const kept = async () => (await api(A).get('/stock/products').query({ businessId: A.businessId, q: 'Geçici ürün' }).expect(200)).body.items[0].barcodes;
+      const typed = Array.from({ length: 10 }, (_, i) => `88${(i * 7) % 10}00${i}`);
+      for (const barcodes of [typed.slice(2), typed, [...typed].reverse()]) {
+        await api(A).patch(`/stock/products/${temp.body.id}`).send({ barcodes }).expect(200);
+        expect(await kept()).toEqual(barcodes);
+      }
+      // Eski kayıtlarda ekleme anı aynıdır: sıra barkoda göredir, okumadan okumaya değişmez.
+      await db.query('UPDATE stock_product_barcodes SET created_at = now() WHERE product_id = $1', [temp.body.id]);
+      expect(await kept()).toEqual([...typed].sort());
+      await api(A).patch(`/stock/products/${temp.body.id}`).send({ barcodes: [] }).expect(200);
       await api(A).post(`/stock/products/${temp.body.id}/archive`).expect(200);
       expect((await api(A).get('/stock/products').query({ businessId: A.businessId }).expect(200)).body.items).toHaveLength(3);
       const arch = await api(A).get('/stock/products').query({ businessId: A.businessId, archived: true }).expect(200);

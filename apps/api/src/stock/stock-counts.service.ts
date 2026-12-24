@@ -18,6 +18,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { BARCODE_ORDER } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } from './stock';
@@ -47,7 +48,7 @@ const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const COUNT_INCLUDE = {
   warehouse: { select: { name: true } },
   lines: {
-    include: { product: { select: { name: true, code: true, unitId: true, categoryId: true, archivedAt: true, category: { select: { name: true, sortOrder: true } }, barcodes: { select: { barcode: true } } } } },
+    include: { product: { select: { name: true, code: true, unitId: true, categoryId: true, archivedAt: true, category: { select: { name: true, sortOrder: true } }, barcodes: { select: { barcode: true }, orderBy: BARCODE_ORDER } } } },
   },
 } satisfies Prisma.StockCountInclude;
 type CountRow = Prisma.StockCountGetPayload<{ include: typeof COUNT_INCLUDE }>;
