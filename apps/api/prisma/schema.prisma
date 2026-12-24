@@ -2049,6 +2049,8 @@ model SaleItem {
   category          String?
   productCode       String? @map("product_code")
   quantity          Decimal @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   /// Birim fiyat (kuruş, KDV dahil).
   unitPrice         Int     @map("unit_price")
   /// Satır toplamı (kuruş, KDV dahil, satır indirimi düşülmüş).
@@ -2141,6 +2143,8 @@ model SaleRemovedItem {
   productKey            String?   @map("product_key")
   categoryKey           String?   @map("category_key")
   quantity              Decimal   @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   unitPrice             Int       @map("unit_price")
   /// Silinen satırın tutarı (kuruş).
   total                 Int
@@ -8270,6 +8274,8 @@ model PosTicketLine {
   /// Kuruş, KDV dahil.
   unitPrice             Int       @map("unit_price")
   quantity              Decimal   @db.Decimal(12, 3)
+  /// Bir adedin porsiyonu, binde; boşsa 1. Reçete tüketimi adet x porsiyondur.
+  portionMilli Int? @map("portion_milli")
   /// Kuruş: adet × birim fiyat (yuvarlanmış).
   total                 Int
   note                  String?
@@ -8809,6 +8815,8 @@ model PosOption {
   sourceItemId String?   @map("source_item_id") @db.Uuid
   /// Seçeneğin kendi KDV oranı; boşsa ürünün oranı geçer. Porsiyonda kullanılmaz.
   taxRateBp  Int?      @map("tax_rate_bp")
+  /// Boyun çarpanı, binde (1500 = 1,5 porsiyon). Boşsa boy yalnız fark ekler.
+  multiplierMilli Int?  @map("multiplier_milli")
 
   account Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   group   PosOptionGroup @relation(fields: [accountId, groupId], references: [accountId, id], onDelete: Cascade)

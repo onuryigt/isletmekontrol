@@ -1051,6 +1051,8 @@ const sozluk: Record<string, string> = {
   "Bir seçeneğin fiyatı iki kez verilmiş.": "تم تحديد سعر أحد الخيارات مرتين.",
   "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "سعر الحصة جزء من سعر المنتج؛ ولا يمكن تحديد ضريبة منفصلة إلا للخيارات.",
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "يوجد فرق سالب في أحد الفروع؛ أزل أسعار الفروع قبل تحويل الحصص إلى خيارات.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: مضاعفات الأحجام المختارة مجتمعة تساوي صفرًا أو أقل.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "يُحدَّد المضاعف للحجم فقط؛ أدخل سعرًا إضافيًا للخيار.",
 };
 
 export default sozluk;

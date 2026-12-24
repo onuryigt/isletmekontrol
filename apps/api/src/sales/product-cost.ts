@@ -55,6 +55,8 @@ export interface CostPart {
   lines: number;
   /** Eksiye çevrilmemiş adet. */
   quantity: number;
+  /** Adet x porsiyon (1,5 porsiyon 1,5 sayılır); verilmezse adet. Maliyet bununla çarpılır. */
+  portions?: number;
   /** KDV dahil ve hariç tutar; iadede eksi. */
   revenue: number;
   base: number;
@@ -205,7 +207,7 @@ export function productCosts(parts: Iterable<CostPart>, labels: Iterable<string>
   for (const p of parts) {
     const row = rows.get(p.label);
     if (!row) continue;
-    const amount = p.unit.cost ? p.unit.cost.mul(p.quantity) : null;
+    const amount = p.unit.cost ? p.unit.cost.mul(p.portions ?? p.quantity) : null;
     const reason = reasonOf(p);
     row.add(p, reason, amount);
     total.add(p, reason, amount);

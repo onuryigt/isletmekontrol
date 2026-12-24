@@ -816,7 +816,7 @@ export class PosCatalogService {
       const optionGroups = new Map<string, unknown>();
       const groupIds = (groups: PackageGroup[]) =>
         groups.map((g) => {
-          optionGroups.set(g.id, { id: g.id, ...(g.baseGroupId ? { baseGroupId: g.baseGroupId } : {}), name: g.name, prompt: g.prompt ?? null, ...(g.nameI18n ? { nameI18n: g.nameI18n } : {}), ...(g.promptI18n ? { promptI18n: g.promptI18n } : {}), kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
+          optionGroups.set(g.id, { id: g.id, ...(g.baseGroupId ? { baseGroupId: g.baseGroupId } : {}), name: g.name, prompt: g.prompt ?? null, ...(g.nameI18n ? { nameI18n: g.nameI18n } : {}), ...(g.promptI18n ? { promptI18n: g.promptI18n } : {}), kind: g.kind, minSelect: g.minSelect, maxSelect: g.maxSelect, allowRepeat: g.allowRepeat, options: g.options.filter((o) => o.active || defs.soldOutOptions.has(o.id)).map((o) => ({ id: o.id, name: o.name, priceDelta: o.priceDelta, isDefault: o.isDefault, ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplierMilli ? { multiplier: o.multiplierMilli / 1000 } : {}), ...(defs.soldOutOptions.has(o.id) ? { soldOut: true } : {}) })) });
           // Koşul ürünün bağına özgüdür: grup tanımı ortak, koşul ürünün `conditions` alanında.
           return g.id;
         });
@@ -953,7 +953,7 @@ export async function applyBranchPrices(tx: Tx, access: Access, businessId: stri
 /** Satış paketinde ürünün seçim tanımı (POS-2). */
 function selectionOf(def: CatalogItem | undefined, groupIds: (groups: PackageGroup[]) => string[]) {
   if (!def) return { kind: 'ITEM' as const, groupIds: [] as string[], conditions: {} as Record<string, string[]>, slots: [] as ReturnType<typeof slotView>[] };
-  const groups = packageGroups(def.groups);
+  const groups = packageGroups(def.groups, def.price);
   const hidden = hiddenOf(groups);
   return { kind: def.kind, groupIds: groupIds(groups), conditions: conditionsOf(groups), slots: visibleSlots(def.slots).map((s) => slotView(s, groupIds)), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
 }
@@ -980,7 +980,7 @@ function slotView(s: CatalogItem['slots'][number], groupIds: (groups: PackageGro
     allowRepeat: s.allowRepeat,
     alternativeGroup: s.alternativeGroup,
     components: s.components.map((c) => {
-      const groups = packageGroups(c.groups);
+      const groups = packageGroups(c.groups, c.listPrice);
       const hidden = hiddenOf(groups);
       return { menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(groups), conditions: conditionsOf(groups), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
     }),

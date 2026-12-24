@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
-import { GROUP_SELECT_MAX, ITEM_GROUP_MAX } from './item-groups';
+import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -382,6 +382,8 @@ export class OptionInputDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() stockOptionId?: string | null;
   /** Seçeneğin kendi KDV oranı (yalnız seçenek grubunda; null: ürünün oranı, verilmezse değişmez). */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) taxRateBp?: number | null;
+  /** Boyun çarpanı (yalnız porsiyon grubunda; 1.5 = 1,5 porsiyon): fiyat ve reçete bu kadar katlanır. null: çarpan yok, verilmezse değişmez. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(MULTIPLIER_MAX) multiplier?: number | null;
   /** Porsiyon barkodu (yalnız porsiyon grubunda): okutulunca ürün bu boyla eklenir. */
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Matches(/^[0-9A-Za-z\-.]{3,40}$/, { message: 'Barkod 3-40 karakter, rakam ve harf olmalı.' }) barcode?: string | null;
   /** POS-2b: diğer dillerde ad. */

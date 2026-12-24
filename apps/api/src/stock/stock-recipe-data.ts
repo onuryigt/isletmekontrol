@@ -167,10 +167,11 @@ export function saleRecipe(productKey: string, keys: ReadonlySet<string>, data: 
  * Satış satırlarının reçeteye göre tüketimi (satıştan düşüm ve POS ikram
  * maliyeti ortak kullanır): menü reçetesi × adet (zorunlu grupta kasadan
  * seçim gelmediyse varsayılan seçim), kasadan ayrı satır olarak gelen
- * opsiyon kendi reçete satırlarıyla. Miktarlar pozitif, stok birimiyle.
+ * opsiyon kendi reçete satırlarıyla. Porsiyonu olan kalemde (1,5 porsiyon)
+ * reçete o kadar katlanır. Miktarlar pozitif, stok birimiyle.
  */
 export function itemsConsumption(
-  items: { productKey: string | null; quantity: Dec }[],
+  items: { productKey: string | null; quantity: Dec; portionMilli?: number | null }[],
   data: Pick<RecipeData, 'menuByKey' | 'optionsByKey' | 'semi'>,
   shape: (r: RecipeRow) => RecipeShape = toShape,
 ): { out: Consumption; statuses: { status: ItemConsumptionStatus; recipeId?: string }[] } {
@@ -178,7 +179,7 @@ export function itemsConsumption(
   const keys = new Set(items.map((i) => i.productKey).filter((k): k is string => !!k));
   const chosen = chosenOptions(keys, data.optionsByKey);
   const statuses = items.map((item): { status: ItemConsumptionStatus; recipeId?: string } => {
-    const qty = item.quantity.abs();
+    const qty = item.portionMilli ? item.quantity.abs().mul(item.portionMilli).div(1000) : item.quantity.abs();
     if (!item.productKey || isFeeItem(item) || qty.isZero()) return { status: 'SKIPPED' };
     const source = saleRecipe(item.productKey, keys, data);
     if (!('recipe' in source)) return { status: source.status };

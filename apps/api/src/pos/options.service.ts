@@ -36,7 +36,7 @@ import {
   UpdateSlotDto,
 } from './pos.dto';
 import { type BulkGroupsDto, GROUP_BULK_MAX } from './options-extra.dto';
-import { assertGroupLimit, GROUP_SELECT_MAX, hasLimits, rulesInItem } from './item-groups';
+import { assertGroupLimit, GROUP_SELECT_MAX, hasLimits, MULTIPLIER_MAX, rulesInItem } from './item-groups';
 import { lockItems } from './price-writer';
 import { applyStockOption } from './stock-option-items';
 import { checkNoteScope, NOTE_TOP, NOTE_USAGE_DAYS, noteUsage } from './note-presets';
@@ -58,8 +58,9 @@ interface GroupRules {
 }
 
 /** Grup kuralları ve seçenekleri birbiriyle tutarlı mı. */
-export function checkGroup(g: GroupRules, options: { name: string; priceDelta: number; isDefault: boolean; active: boolean; barcode?: string | null; taxRateBp?: number | null }[]) {
+export function checkGroup(g: GroupRules, options: { name: string; priceDelta: number; isDefault: boolean; active: boolean; barcode?: string | null; taxRateBp?: number | null; multiplierMilli?: number | null }[]) {
   if (g.kind !== 'PORTION' && options.some((o) => o.barcode)) throw bad(tmsg('Barkod yalnız porsiyon (boy) seçeneklerine verilir.'));
+  if (g.kind !== 'PORTION' && options.some((o) => o.multiplierMilli != null)) throw bad(tmsg('Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.'));
   if (g.kind === 'PORTION' && options.some((o) => o.taxRateBp != null)) throw bad(tmsg('Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.'));
   if (g.kind === 'PORTION') {
     if (g.minSelect !== 1 || g.maxSelect !== 1 || g.allowRepeat) throw bad(tmsg('Porsiyon grubunda tam bir seçim yapılır (en az 1, en çok 1, tekrar yok).'));
@@ -131,6 +132,7 @@ export class PosOptionsService {
         itemLimitMax: GROUP_SELECT_MAX,
         /** Varsa seçeneğe şube fiyatı (`option-groups/:id/branches/:branchId/prices`) ve ayrı KDV (`taxRateBp`) yazılabilir. */
         optionBranchPrices: true,
+        multiplierMax: MULTIPLIER_MAX,
         groups: groups.map((g) => ({
           id: g.id,
           name: g.name,
@@ -150,7 +152,7 @@ export class PosOptionsService {
           sourceCategoryId: g.sourceCategoryId,
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
-            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, branchPrices: branchPrices.filter((p) => p.optionId === o.id).map((p) => ({ branchId: p.branchId, priceDelta: p.priceDelta })), stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
+            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplier: o.multiplierMilli === null ? null : o.multiplierMilli / 1000, branchPrices: branchPrices.filter((p) => p.optionId === o.id).map((p) => ({ branchId: p.branchId, priceDelta: p.priceDelta })), stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
           }),
           items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name, ...(hasLimits(l) ? { minSelect: l.minSelect, maxSelect: l.maxSelect } : {}) })),
         })),
@@ -179,7 +181,7 @@ export class PosOptionsService {
       const cur = o.id ? existing.find((x) => x.id === o.id) : undefined;
       // menu2: kategoriden gelen seçeneğin adı ürünü izler; fiyat, varsayılan ve durum değişir.
       const named = cur?.sourceItemId ? {} : { name: o.name, ...(o.nameI18n !== undefined ? { nameI18n: json(names(o.nameI18n, 80, cur?.nameI18n)) } : {}) };
-      const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}), ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}) };
+      const data = { ...named, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, sortOrder: i, ...(o.barcode !== undefined ? { barcode: o.barcode || null } : {}), ...(o.taxRateBp !== undefined ? { taxRateBp: o.taxRateBp } : {}), ...(o.multiplier !== undefined ? { multiplierMilli: milliOf(o.multiplier) } : {}) };
       if (o.id) {
         if (!cur) throw bad(tmsg('Seçenek bu gruba ait değil.'));
         keep.add(o.id);
@@ -256,7 +258,7 @@ export class PosOptionsService {
     const rules = normalizeRules(kind, dto.minSelect ?? (dto.kind === 'PORTION' ? 1 : g.minSelect), dto.maxSelect !== undefined ? dto.maxSelect : dto.kind === 'PORTION' ? 1 : g.maxSelect, dto.allowRepeat ?? (dto.kind === 'PORTION' ? false : g.allowRepeat));
     const source = dto.sourceCategoryId !== undefined ? dto.sourceCategoryId : g.sourceCategoryId;
     if (dto.sourceCategoryId !== undefined || dto.kind) await this.checkSource(tx, g.businessId, rules.kind, source);
-    if (!source) checkGroup(rules, dto.options ? dto.options.map(optionRule) : g.options.map((o) => ({ ...o, taxRateBp: null })));
+    if (!source) checkGroup(rules, dto.options ? dto.options.map(optionRule) : g.options.map((o) => ({ ...o, taxRateBp: null, multiplierMilli: null })));
     if (rules.kind !== 'PORTION' && g.kind === 'PORTION' && (await tx.posOptionPrice.count({ where: { option: { groupId: id, archivedAt: null }, priceDelta: { lt: 0 } } }))) {
       throw bad(tmsg('Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.'));
     }
@@ -299,6 +301,7 @@ export class PosOptionsService {
     // Porsiyonda ürüne özgü sınır olmaz (tek seçimdir).
     if (rules.kind === 'PORTION' && g.kind !== 'PORTION') await tx.posMenuItemOptionGroup.updateMany({ where: { groupId: id }, data: { minSelect: null, maxSelect: null } });
     if (rules.kind === 'PORTION') await tx.posOption.updateMany({ where: { groupId: id, taxRateBp: { not: null } }, data: { taxRateBp: null } });
+    else if (g.kind === 'PORTION') await tx.posOption.updateMany({ where: { groupId: id, multiplierMilli: { not: null } }, data: { multiplierMilli: null } });
     // Düzenlenen grup, ürün başına gizleme ya da sınır yüzünden seçilemez hâle gelmemeli.
     if (dto.options || dto.minSelect !== undefined || dto.maxSelect !== undefined || dto.kind || dto.allowRepeat !== undefined || sync) {
       const links = await tx.posMenuItemOptionGroup.findMany({
@@ -361,7 +364,7 @@ export class PosOptionsService {
       // Barkod kopyalanmaz (tekil olmalı). Kategoriden gelen seçenek kaynağıyla kopyalanır.
       const prices: Prisma.PosOptionPriceCreateManyInput[] = [];
       for (const o of g.options) {
-        const made = await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp } });
+        const made = await tx.posOption.create({ data: { accountId: access.accountId, groupId: copy.id, name: o.name, nameI18n: o.nameI18n ?? Prisma.DbNull, priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, sortOrder: o.sortOrder, sourceItemId: o.sourceItemId, taxRateBp: o.taxRateBp, multiplierMilli: o.multiplierMilli } });
         prices.push(...o.prices.map((p) => ({ accountId: access.accountId, optionId: made.id, branchId: p.branchId, priceDelta: p.priceDelta, updatedByName: p.updatedByName })));
       }
       if (prices.length) await tx.posOptionPrice.createMany({ data: prices });
@@ -799,7 +802,11 @@ function normalizeRules(kind: string, minSelect: number | undefined, maxSelect: 
   return { kind: 'OPTION', minSelect: minSelect ?? 0, maxSelect: maxSelect === undefined ? 1 : maxSelect, allowRepeat: allowRepeat ?? false };
 }
 
-const optionRule = (o: OptionInputDto) => ({ name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, barcode: o.barcode ?? null, taxRateBp: o.taxRateBp ?? null });
+const optionRule = (o: OptionInputDto) => ({ name: o.name, priceDelta: o.priceDelta ?? 0, isDefault: o.isDefault ?? false, active: o.active ?? true, barcode: o.barcode ?? null, taxRateBp: o.taxRateBp ?? null, multiplierMilli: milliOf(o.multiplier) });
+
+function milliOf(multiplier: number | null | undefined): number | null {
+  return multiplier == null ? null : Math.round(multiplier * 1000);
+}
 
 type RecipeData = Awaited<ReturnType<typeof loadRecipeData>>;
 

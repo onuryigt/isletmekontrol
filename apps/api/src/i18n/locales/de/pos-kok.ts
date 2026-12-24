@@ -1028,6 +1028,8 @@ const sozluk: Record<string, string> = {
   "Bir seçeneğin fiyatı iki kez verilmiş.": "Der Preis einer Option wurde zweimal angegeben.",
   "Porsiyonun fiyatı ürünün fiyatına katılır; ayrı KDV yalnız seçenekte verilir.": "Der Portionspreis ist Teil des Produktpreises; ein eigener MwSt.-Satz ist nur bei Optionen möglich.",
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "In einer Filiale ist eine negative Differenz eingetragen; entfernen Sie die Filialpreise, bevor Sie die Portionsgruppe in Optionen umwandeln.",
+  "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: Die Faktoren der gewählten Größen ergeben zusammen null oder weniger.",
+  "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Ein Faktor ist nur bei Größen möglich; geben Sie für die Option einen Aufpreis ein.",
 };
 
 export default sozluk;

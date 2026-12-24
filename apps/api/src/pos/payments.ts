@@ -1134,6 +1134,7 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
           productCode: item.productCode,
           productKey: item.productKey,
           quantity: rf.restock && !k ? quantity : 0,
+          ...(item.portionMilli ? { portionMilli: item.portionMilli } : {}),
           unitPrice: quantity ? Math.round(part.total / quantity) : part.total,
           total: part.total,
           ...(part.nonRevenue ? { nonRevenue: true } : {}),

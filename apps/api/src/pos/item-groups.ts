@@ -9,6 +9,9 @@ export const ITEM_GROUP_MAX = 30;
 /** En az ve en çok seçimin üst değeri (grupta ve ürün bağında). */
 export const GROUP_SELECT_MAX = 50;
 
+/** Boy çarpanının üst değeri. */
+export const MULTIPLIER_MAX = 20;
+
 type Limits = { minSelect: number | null; maxSelect: number | null };
 type Rules = { kind: string; minSelect: number; maxSelect: number | null };
 
