@@ -175,6 +175,12 @@ describe('POS-5 personel puanı', () => {
     await api(A).put(`/pos-admin/staff-points/items/${ids.cay}`).send({ branchId: A.branchId, staffPoints: 5 }).expect(200);
     const t = await ticketWith([[ids.cay, 1]]);
     expect((await C().get('/pos/staff-points/eligible').query({ ticketId: t.id }).expect(200)).body.lines[0].pointsEach).toBe(5);
+    // Şube fiyatı merkez fiyatına dönünce şubenin puanı durur; fiyat ve satış durumu varsayılana döner.
+    const points = async () => (await C().get('/pos/staff-points/eligible').query({ ticketId: t.id }).expect(200)).body.lines[0].pointsEach;
+    const branchPrice = (body: object) => api(A).put(`/pos/menu/items/${ids.cay}/branches/${A.branchId}`).send(body).expect(200);
+    await branchPrice({ price: 2_500, available: false });
+    expect((await branchPrice({ price: null, available: true })).body).toMatchObject({ price: null, available: true, effectivePrice: 2_000 });
+    expect(await points()).toBe(5);
     await policy({ branchStaffPoints: false });
     expect((await C().get('/pos/staff-points/eligible').query({ ticketId: t.id }).expect(200)).body.lines[0].pointsEach).toBe(10);
     // Ek ücretli seçenek.

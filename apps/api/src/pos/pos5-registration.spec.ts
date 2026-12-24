@@ -31,6 +31,7 @@ it('terminalde cari ayarı, ödeme sebepleri, yerinde onaycı ve şubenin öncel
     posApprovalRule: { findMany: async () => [{ ...rule, branchId: null, threshold: 100 }, { ...rule, branchId: ctx.branchId, threshold: 50 }] },
     posRemotePolicy: { findUnique: jest.fn().mockResolvedValue({ settings: { rules: [{ ...rule, threshold: 10 }] } }) },
     posRoleLimit: { findUnique: async () => null },
+    posCashLimit: { findMany: async () => [] },
     stockWasteReason: { findMany: async () => [], count: async () => 1 },
     posReason: { findMany: async ({ where }: { where: { kind: string } }) => where.kind === 'PAYMENT_VOID' ? [reason] : [] },
   };
@@ -41,6 +42,7 @@ it('terminalde cari ayarı, ödeme sebepleri, yerinde onaycı ve şubenin öncel
   expect(tx.posOpsPolicy.findUnique).toHaveBeenCalledWith({ where: { businessId: ctx.businessId } });
   expect(tx.posRemotePolicy.findUnique).toHaveBeenCalledWith({ where: { branchId: ctx.branchId } });
   expect(result.policy).toMatchObject({ accountsEnabled: true, onlyDefinedDiscounts: true });
+  expect(result).not.toHaveProperty('cashLimit');
   expect(result.rules).toEqual([{ action: rule.action, threshold: 10, scope: 'BRANCH' }]);
   expect(result.local.PAYMENT_EDIT).toEqual([{ membershipId: 'yetkili', name: 'Onaycı' }]);
   expect(result.local.PAYMENT_DELETE).toEqual([]);

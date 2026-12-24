@@ -922,6 +922,7 @@ const sozluk: Record<string, string> = {
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "Es gibt Kanalpreispositionen ohne Filiale; löschen Sie diese Positionen und versuchen Sie es erneut.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'Die Kasse wurde inzwischen geschlossen und neu geöffnet. Zählen Sie das Geld erneut.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'Die Kasse wurde inzwischen geschlossen und neu geöffnet. Dieser Vorgang wurde nicht gespeichert. Aktualisieren Sie die Kassenansicht und geben Sie ihn erneut ein.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'Die Kasse wurde inzwischen geschlossen. Dieser Zahlungseingang wurde nicht gespeichert. Aktualisieren Sie die Ansicht und geben Sie ihn erneut ein.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'Diese Anfrage-ID wurde bereits verwendet. Prüfen Sie die Kassenbewegungen; falls der Vorgang fehlt, geben Sie ihn erneut ein.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Die nicht gesendeten Offline-Zahlungen haben sich geändert. Prüfen Sie die aktuelle Liste und bestätigen Sie erneut.",
   "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "Geben Sie für das Limit pro Kunde an, wie oft und in wie vielen Tagen.",
@@ -949,6 +950,20 @@ const sozluk: Record<string, string> = {
   "Yalnız alınmış ödeme iade edilir.": "Nur eine erhaltene Zahlung kann erstattet werden.",
   "Bu ödemenin kasası henüz sayılmadı. İade yerine ödemeyi silin.": "Die Kasse dieser Zahlung wurde noch nicht gezählt. Löschen Sie die Zahlung, statt sie zu erstatten.",
   "İade edilen para açık kasadan çıkar. Önce kasayı başlatın.": "Das erstattete Geld kommt aus der offenen Kasse. Starten Sie zuerst die Kasse.",
+  "Bir adisyonda en çok {limit} nakit alınır. Alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Auf einem Bon dürfen höchstens {limit} bar kassiert werden. {before} wurden bar kassiert, höchstens {remaining} sind noch möglich. Kassieren Sie den Rest mit einer anderen Zahlungsart.",
+  "Bir cariden bir günde en çok {limit} nakit alınır. Bugün alınan nakit {before}, en çok {remaining} daha alabilirsiniz. Kalanı başka yöntemle alın.": "Von einem Kundenkonto dürfen pro Tag höchstens {limit} bar angenommen werden. Heute wurden {before} bar kassiert, höchstens {remaining} sind noch möglich. Kassieren Sie den Rest mit einer anderen Zahlungsart.",
+  "Kasada nakit birikti: {şube}": "Zu viel Bargeld in der Kasse: {şube}",
+  "{kasa} için belirlediğiniz nakit sınırı aşıldı. Parayı bankaya ya da merkeze gönderip kasaya çıkışını yazın.": "Das für {kasa} festgelegte Bargeldlimit wurde überschritten. Bringen Sie das Geld zur Bank oder in die Zentrale und erfassen Sie den Ausgang in der Kasse.",
+  "Seçilen adisyonun borcu bu arada kapandı ya da geri alındı. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Der ausgewählte Bon wurde inzwischen beglichen oder storniert. Der Zahlungseingang wurde nicht gespeichert. Aktualisieren Sie die Liste und wählen Sie erneut.",
+  "Seçilen adisyonun kalan borcu değişti. Tahsilat kaydedilmedi. Listeyi yenileyip yeniden seçin.": "Der Restbetrag des ausgewählten Bons hat sich geändert. Der Zahlungseingang wurde nicht gespeichert. Aktualisieren Sie die Liste und wählen Sie erneut.",
+  "Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.": "Die Summe der ausgewählten Bons darf den Zahlungseingang nicht übersteigen, und ein Bon kann nicht zweimal ausgewählt werden.",
+  "Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.": "Zum Stornieren eines Zahlungseingangs sind die Rechte zum Verwalten von Kundenkonten und zum Löschen von Zahlungen erforderlich.",
+  "Tahsilat iadesi": "Erstattung eines Zahlungseingangs",
+  "Tahsilat bulunamadı.": "Zahlungseingang nicht gefunden.",
+  "Bu tahsilatı yalnız alındığı şube geri alabilir.": "Nur die Filiale, die diesen Zahlungseingang angenommen hat, kann ihn stornieren.",
+  "Ürünü kayıtlı olmayan satış": "Verkauf ohne erfasste Produkte",
+  "Carinin aldığı ürünler": "Auf Konto gekaufte Produkte",
+  "Son alış tarihi": "Letztes Kaufdatum",
 };
 
 export default sozluk;

@@ -189,7 +189,7 @@ const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
 /** Kalemin KDV hariç tutarı; oranı bilinmeyen kalemde 0. Satış ve maliyet sorgusu aynı yuvarlamayı kullanır. */
 const ITEM_BASE = sql`(CASE WHEN i.tax_rate_bp IS NOT NULL THEN ${signed(sql`ROUND(${ITEM_REVENUE}::numeric * 10000 / (10000+i.tax_rate_bp))`)} ELSE 0 END)`;
-const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)`;
+const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::float8)`;
 /** Ücretsiz ürün kuponu: satırın bir adedi indirimle bedavadır, geri kalanı satıştır. */
 const FREE_ITEM = sql`(NOT i.treat AND i.discount_reason = ${FREE_ITEM_REASON})`;
 /**

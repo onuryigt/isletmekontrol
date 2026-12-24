@@ -105,6 +105,12 @@ export class StatementQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+export class PartyProductsQueryDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
 // --- Etiketler ve KDV grupları ---
 
 export class LedgerBusinessQueryDto {

@@ -14,6 +14,7 @@ import { sourceCounters } from '../pos-hub/agent-status';
 import { CreateKeyDto, CreateSourceDto, FileRowsDto, UpdateSourceDto } from './dto';
 import { mappingProblems, mapRows, MapResult, parseMapping, SalesMapping, tableProblem } from './mapping';
 import type { Cell } from './parse';
+import { lockMappings } from '../pos-hub/resolve';
 import { insertNew, existingIds } from './sales-writer';
 import { hasSalesHooks, runSalesBeforeDelete } from './sales-hooks';
 
@@ -263,6 +264,8 @@ export class SalesSourcesService {
       async (tx) => {
         const source = await this.loadSource(tx, access, sourceId);
         const { mapping, result } = await this.readFile(tx, source, dto);
+        // Fiş yazan işlem de kaynağın satırını eşleme kilidinden sonra günceller; aynı sıra.
+        await lockMappings(tx, sourceId);
         if (dto.mapping) await tx.salesSource.update({ where: { id: sourceId }, data: { mapping: mapping as unknown as Prisma.InputJsonValue } });
         const imp = await tx.salesImport.create({
           data: { accountId: access.accountId, sourceId, fileName: dto.fileName.slice(0, 200), rowCount: result.rowCount, createdCount: 0, duplicateCount: 0, errorCount: result.errors.length, errors: result.errors as unknown as Prisma.InputJsonValue, createdById: access.userId },

@@ -6,21 +6,29 @@
  * rota korumasızdı); ödeme ekranında cari seçmek POS_TAKE_PAYMENT yeter.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { Prisma } from '@prisma/client';
 import { tmsg } from '../i18n/msg';
 
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, ENTRY_KIND_LABEL } from './accounts';
+import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LABEL, CollectMethod, DEFAULT_TERM_DAYS, entryLabel, reversalView, type CollectionReversal } from './accounts';
+import { collectionResult, discountNote, discountOf, findCollection, picksOf, openTill, refuseReusedCollection, sameTill } from './collection-repeat';
+import { entryMatches, aging, link, loadBook, lockParty, matchOldest, releaseCredits, ticketRows, wanted, type MatchBook } from './account-matching';
+import { takeCash } from './cash-limit';
 import { businessDayAt } from './drawer/session-day';
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
-import type { CollectDto, CreatePosAccountDto } from './pos5-extras.dto';
+import type { CollectDto, CreatePosAccountDto, MatchAccountDto, ReverseCollectionDto } from './pos5-extras.dto';
 import { escapeLike, trContains } from '../db/tr-search';
 
 const LIST_LIMIT = 200;
 const ENTRY_LIMIT = 300;
+const OPEN_LIMIT = 500;
+
+interface MatchResult { tickets: { id: string; ticketId: string | null; ticketNumber: number | null; amount: number; remaining: number; closed: boolean }[]; advance: number }
+interface Matching { picks?: unknown[]; result?: MatchResult }
 
 type PartyRow = Prisma.LedgerPartyGetPayload<object>;
 
@@ -31,6 +39,7 @@ export function entryRows(
   entries: Prisma.PosAccountEntryGetPayload<object>[],
   saleOf: Map<string, string | null>,
   opening = 0,
+  matches?: Map<string, object>,
 ) {
   const asc = [...entries].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   let running = opening;
@@ -39,7 +48,7 @@ export function entryRows(
     return {
       id: e.id,
       kind: e.kind,
-      kindLabel: ENTRY_KIND_LABEL[e.kind] ?? e.kind,
+      kindLabel: entryLabel(e),
       amount: e.amount,
       method: e.method,
       methodLabel: e.method ? (COLLECT_METHOD_LABEL[e.method as CollectMethod] ?? e.method) : null,
@@ -54,6 +63,8 @@ export function entryRows(
       reversed: !!e.reversedAt,
       reversedAt: e.reversedAt,
       balanceAfter: running,
+      ...reversalView(e),
+      ...(matches?.has(e.id) ? { match: matches.get(e.id) } : {}),
     };
   });
   return rows.reverse();
@@ -130,7 +141,7 @@ export class PosAccountsService {
     return this.run(ctx, async (tx) => {
       await this.requireEnabled(tx, ctx);
       const items = await this.views(tx, await this.search(tx, ctx, q, initial));
-      return { items, totals: { count: items.length, debt: items.reduce((a, i) => a + Math.min(0, i.balance), 0), overdue: items.filter((i) => i.overdue).length } };
+      return { items, ...await this.collectFlags(tx, ctx), totals: { count: items.length, debt: items.reduce((a, i) => a + Math.min(0, i.balance), 0), overdue: items.filter((i) => i.overdue).length } };
     });
   }
 
@@ -168,8 +179,13 @@ export class PosAccountsService {
       const older = total > entries.length ? await tx.posAccountEntry.aggregate({ where: { partyId: id, reversedAt: null, id: { notIn: shownIds } }, _sum: { amount: true } }) : null;
       const saleOf = await saleIdsOf(tx, entries.map((e) => e.ticketId));
       const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: ctx.businessId }, select: { qrTopUp: true } });
-      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0), truncated: total > entries.length };
+      return { account: { ...view, qrTopUp: policy?.qrTopUp ?? false, canDiscount: this.canDiscount(ctx), archived: !!p.archivedAt, note: p.note }, entries: entryRows(entries, saleOf, older?._sum.amount ?? 0, await entryMatches(tx, id, await loadBook(tx, id))), truncated: total > entries.length, ...await this.collectFlags(tx, ctx) };
     });
+  }
+
+  /** Tahsilat isteğinin kabul ettiği alanlar ve ekranın göndereceği kasa oturumu (docs/pos-8.md "Cari tahsilatın tekrarı"). */
+  private async collectFlags(tx: Tx, ctx: StaffCtx) {
+    return { acceptsRequestId: true, acceptsSessionId: true, acceptsTickets: true, canReverseCollection: this.canReverse(ctx), drawerSessionId: (await openTill(tx, ctx.branchId))?.id ?? null };
   }
 
   /** Satış ekranından yeni cari (müşteri kartı, satış ekranında cari açık). */
@@ -240,23 +256,40 @@ export class PosAccountsService {
   /** Tahsilat: cari bakiyesine ödeme (nakit, kart, EFT, hesaba ödeme, diğer). */
   collect(ctx: StaffCtx, id: string, dto: CollectDto) {
     this.requireManage(ctx);
-    return this.run(ctx, async (tx) => {
+    return refuseReusedCollection(this.run(ctx, async (tx) => {
+      // Cari, kasa ya da borç bu arada değişmiş olabilir; tekrar bu yüzden bütün denetimlerden önce aranır.
+      const saved = await findCollection(tx, ctx.branchId, id, dto);
+      if (saved) {
+        const { result } = saved.entry.matching as unknown as Matching ?? {};
+        const [account] = await this.views(tx, [await this.party(tx, ctx, id)]);
+        return { account, discount: saved.discount, net: saved.entry.amount, entry: entryRows([saved.entry], new Map(), saved.opening)[0], ...(dto.tickets && result ? { matching: result } : {}), duplicate: true };
+      }
       await this.requireEnabled(tx, ctx);
       const discount = dto.discount ?? 0;
       if (discount && !this.canDiscount(ctx)) throw new ForbiddenException('Tahsilat indirimi için indirim ve onay yetkisi gerekli.');
       if (discount >= dto.amount) throw new BadRequestException('İndirim tutardan küçük olmalı.');
       const net = dto.amount - discount;
+      const picks = dto.tickets ?? [];
+      if (new Set(picks.map((t) => t.id.toLowerCase())).size !== picks.length || picks.reduce((a, t) => a + (t.amount ?? 0), 0) > dto.amount) {
+        throw new BadRequestException({ statusCode: 400, code: 'ACCOUNT_SELECTION_INVALID', message: tmsg('Seçilen adisyonların toplamı tahsilattan fazla olamaz ve bir adisyon iki kez seçilemez.') });
+      }
       await tx.$queryRawUnsafe('SELECT id FROM ledger_parties WHERE account_id=$1::uuid AND id=$2::uuid FOR UPDATE', ctx.accountId, id);
       const p = await this.party(tx, ctx, id);
       if (p.archivedAt) throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_ARCHIVED', message: 'Cari arşivde.' });
+      // Seçim para yazılmadan önce denetlenir: borcu bu arada kapanan adisyona ikinci tahsilat girmez.
+      if (picks.length) wanted(await loadBook(tx, p.id), picks);
+      await sameTill(tx, ctx.branchId, dto.sessionId, dto.method === 'CASH');
       if (discount) {
         const [before] = await this.views(tx, [p]);
         if (dto.amount > -before.balance) throw new BadRequestException('İndirimli tahsilat borcu aşamaz.');
       }
       const now = new Date();
       const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
+      const entryId = dto.clientRequestId ?? randomUUID();
+      const cashLimit = dto.method === 'CASH' ? await this.collectedCash(tx, ctx, p.id, entryId, net, new Date(`${day}T00:00:00.000Z`)) : null;
       const e = await tx.posAccountEntry.create({
         data: {
+          id: entryId,
           accountId: ctx.accountId,
           businessId: ctx.businessId,
           partyId: p.id,
@@ -270,19 +303,151 @@ export class PosAccountsService {
           terminalId: ctx.terminalId,
           businessDate: new Date(`${day}T00:00:00.000Z`),
           createdAt: now,
+          matching: {},
         },
       });
+      const credits = [e.id];
       if (discount) {
-        await tx.posAccountEntry.create({ data: {
+        const cut = await tx.posAccountEntry.create({ data: {
           accountId: ctx.accountId, businessId: ctx.businessId, partyId: id, branchId: ctx.branchId, kind: 'ADJUST',
-          amount: discount, note: 'Tahsilat indirimi · ' + e.id, byMembershipId: ctx.membershipId,
-          byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: e.businessDate,
+          amount: discount, note: discountNote(e.id), byMembershipId: ctx.membershipId,
+          byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: e.businessDate, matching: {},
         } });
+        credits.push(cut.id);
       }
+      const result = await this.place(tx, ctx, p, credits, dto);
+      await tx.posAccountEntry.update({ where: { id: e.id }, data: { matching: { picks: picksOf(dto), result } as unknown as Prisma.InputJsonValue } });
       await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollection: true, name: p.name, amount: net, discount, method: dto.method, terminalId: ctx.terminalId } });
       const [view] = await this.views(tx, [p]);
-      return { account: view, discount, net, entry: entryRows([e], new Map(), view.balance - dto.amount)[0] };
+      return { account: view, discount, net, entry: entryRows([e], new Map(), view.balance - dto.amount)[0], ...(cashLimit ? { cashLimit } : {}), ...(dto.tickets ? { matching: result } : {}) };
+    }));
+  }
+
+  /** Yeni tahsilatı (indirimiyle birlikte) seçilen adisyonlara, seçim yoksa en eski borca yazar. */
+  private async place(tx: Tx, ctx: StaffCtx, p: PartyRow, creditIds: string[], dto: CollectDto): Promise<MatchResult> {
+    const owner = { accountId: ctx.accountId, businessId: ctx.businessId, partyId: p.id, byName: ctx.staffName };
+    const book = await loadBook(tx, p.id);
+    const own = book.credits.filter((c) => creditIds.includes(c.entryId));
+    const picks = dto.tickets ?? [];
+    let rows;
+    if (picks.length) {
+      const { debts, want } = wanted(book, picks);
+      rows = await link(tx, owner, own, debts, want);
+    } else rows = await matchOldest(tx, owner, book);
+    const amountOf = new Map<string, number>(picks.map((t) => [t.id.toLowerCase(), 0]));
+    const groupOf = new Map(book.debts.map((d) => [d.entryId, d.group]));
+    for (const r of rows) if (creditIds.includes(r.creditEntryId)) amountOf.set(groupOf.get(r.chargeEntryId)!, (amountOf.get(groupOf.get(r.chargeEntryId)!) ?? 0) + r.amount);
+    const { items } = this.sheet(book, p, new Date());
+    return {
+      tickets: items.filter((t) => amountOf.has(t.id)).map((t) => ({ id: t.id, ticketId: t.ticketId, ticketNumber: t.ticketNumber, amount: amountOf.get(t.id)!, remaining: t.remaining, closed: t.remaining === 0 })),
+      advance: own.reduce((a, c) => a + c.free, 0),
+    };
+  }
+
+  private sheet(book: MatchBook, p: Pick<PartyRow, 'paymentTermDays'>, now: Date) {
+    const items = ticketRows(book, p.paymentTermDays ?? DEFAULT_TERM_DAYS, now);
+    const { remaining, unmatched, advance } = book.totals;
+    return { items, totals: { remaining, unmatched, advance, balance: unmatched + advance - remaining, due: items.reduce((a, t) => a + t.due, 0) } };
+  }
+
+  /** Kalan borcu olan adisyonlar (eskiden yeniye), toplamlar ve vade dağılımı. */
+  private async openSheet(tx: Tx, p: PartyRow) {
+    const { items, totals } = this.sheet(await loadBook(tx, p.id), p, new Date());
+    const open = items.filter((t) => t.remaining > 0);
+    const saleOf = await saleIdsOf(tx, open.map((t) => t.ticketId));
+    return { items: open.slice(0, OPEN_LIMIT).map((t) => ({ ...t, saleId: t.ticketId ? saleOf.get(t.ticketId) ?? null : null })), truncated: open.length > OPEN_LIMIT, totals, aging: aging(items) };
+  }
+
+  openTickets(ctx: StaffCtx, id: string) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      return this.openSheet(tx, await this.party(tx, ctx, id));
     });
+  }
+
+  /**
+   * Eşleşmemiş eski tahsilat ve duran avans kişinin kararıyla adisyonlara bağlanır.
+   * Tekrarı zararsızdır: kapanan borca ikinci kez yazılmaz, serbest para bir kez kullanılır.
+   */
+  match(ctx: StaffCtx, id: string, dto: MatchAccountDto) {
+    this.requireManage(ctx);
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      await lockParty(tx, id);
+      const p = await this.party(tx, ctx, id);
+      if (p.archivedAt) throw new ConflictException({ statusCode: 409, code: 'ACCOUNT_ARCHIVED', message: 'Cari arşivde.' });
+      const book = await loadBook(tx, id);
+      const ids = dto.tickets && [...new Set(dto.tickets.map((t) => t.toLowerCase()))];
+      const debts = ids ? ids.flatMap((g) => book.debts.filter((d) => d.group === g)) : book.debts;
+      const owner = { accountId: ctx.accountId, businessId: ctx.businessId, partyId: id, byName: ctx.staffName };
+      const rows = await link(tx, owner, book.credits, debts, new Map(debts.map((d) => [d.entryId, d.remaining])));
+      const matched = rows.reduce((a, r) => a + r.amount, 0);
+      if (matched) await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: id, meta: { posMatch: true, name: p.name, amount: matched, terminalId: ctx.terminalId } });
+      return { matched, ...await this.openSheet(tx, p) };
+    });
+  }
+
+  private canReverse(ctx: StaffCtx) {
+    return ctx.access.coversBranch('POS_ACCOUNT_MANAGE', this.branch(ctx)) && ctx.access.coversBranch('POS_PAYMENT_VOID', this.branch(ctx));
+  }
+
+  /**
+   * Tahsilatı geri alır; kapattığı adisyonlar yeniden açılır. Kasası sayılmamışsa kayıt
+   * geri alınır. Sayılmışsa o sayım ve kapanan gün değişmez: para bugün açık kasadan çıkar.
+   */
+  reverseCollection(ctx: StaffCtx, id: string, entryId: string, dto: ReverseCollectionDto) {
+    this.requireManage(ctx);
+    if (!this.canReverse(ctx)) throw new ForbiddenException({ statusCode: 403, code: 'COLLECTION_REVERSE_NOT_ALLOWED', message: tmsg('Tahsilatı geri almak için cari yönetme ve ödeme silme yetkisi gerekir.') });
+    return this.run(ctx, async (tx) => {
+      await this.requireEnabled(tx, ctx);
+      await lockParty(tx, id);
+      const p = await this.party(tx, ctx, id);
+      const e = await tx.posAccountEntry.findFirst({ where: { id: entryId, partyId: p.id, kind: 'COLLECTION', reversesId: null } });
+      if (!e) throw new NotFoundException({ statusCode: 404, code: 'COLLECTION_NOT_FOUND', message: tmsg('Tahsilat bulunamadı.') });
+      const answer = async (entry: typeof e, extra: object = {}) => {
+        const [account] = await this.views(tx, [p]);
+        // Tek satırdan yürüyen bakiye çıkmaz; carinin bakiyesi `account` alanındadır.
+        const [{ balanceAfter: _, ...row }] = entryRows([entry], new Map());
+        return { account, entry: row, ...await this.openSheet(tx, p), ...extra };
+      };
+      if (e.reversal || e.reversedAt) return answer(e, { duplicate: true });
+      if (e.branchId !== ctx.branchId) throw new ConflictException({ statusCode: 409, code: 'COLLECTION_OTHER_BRANCH', message: tmsg('Bu tahsilatı yalnız alındığı şube geri alabilir.') });
+      await sameTill(tx, ctx.branchId, dto.sessionId, e.method === 'CASH');
+      const now = new Date();
+      // Satır kasa kilidinden sonra yeniden okunur: süren sayım, kasasız tahsilatı bu arada kendi açılışına bağlamış olabilir.
+      const [state] = await tx.$queryRaw<{ counted: boolean }[]>(Prisma.sql`
+        SELECT s.closed_at IS NOT NULL OR pos_day_closed(e.account_id, e.branch_id, pos_business_day(e.account_id, e.branch_id, e.created_at AT TIME ZONE 'UTC')) AS counted
+        FROM pos_account_entries e LEFT JOIN pos_drawer_sessions s ON s.id = e.drawer_session_id AND s.account_id = e.account_id
+        WHERE e.id = ${e.id}::uuid`);
+      let back: string | null = null;
+      if (state.counted) {
+        const day = await businessDayAt(tx, ctx.accountId, ctx.branchId, now);
+        back = (await tx.posAccountEntry.create({ data: {
+          accountId: ctx.accountId, businessId: ctx.businessId, partyId: p.id, branchId: ctx.branchId, kind: 'COLLECTION', amount: -e.amount, method: e.method, note: dto.reason,
+          byMembershipId: ctx.membershipId, byName: ctx.staffName, terminalId: ctx.terminalId, businessDate: new Date(`${day}T00:00:00.000Z`), createdAt: now, reversesId: e.id,
+        } })).id;
+      }
+      const reversal: CollectionReversal = { at: now.toISOString(), byName: ctx.staffName, reason: dto.reason, entryId: back };
+      const cut = await discountOf(tx, e);
+      const done = await tx.posAccountEntry.update({ where: { id: e.id }, data: { reversal: reversal as unknown as Prisma.InputJsonValue, ...(back ? {} : { reversedAt: now }) } });
+      if (cut) await tx.posAccountEntry.update({ where: { id: cut.id }, data: { reversedAt: now } });
+      await releaseCredits(tx, cut ? [e.id, cut.id] : [e.id], dto.reason);
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'ledger.party_updated', entityType: 'LEDGER_PARTY', entityId: p.id, meta: { posCollectionReversed: true, name: p.name, amount: e.amount + (cut?.amount ?? 0), method: e.method, reason: dto.reason, terminalId: ctx.terminalId } });
+      return answer(done);
+    });
+  }
+
+  /** Nakit sınırı: carinin o iş gününde verdiği bütün nakit toplanır; cari satırı kilitliyken çağrılır. */
+  private async collectedCash(tx: Tx, { accountId, businessId, branchId, staffName }: StaffCtx, partyId: string, recordId: string, amount: number, businessDate: Date) {
+    const taken = await tx.posAccountEntry.aggregate({ where: { partyId, kind: 'COLLECTION', method: 'CASH', businessDate, amount: { gt: 0 }, reversal: { equals: Prisma.DbNull }, reversedAt: null }, _sum: { amount: true } });
+    return takeCash(tx, { accountId, businessId, branchId, staffName, source: 'COLLECTION', recordId, ownerId: partyId, before: taken._sum.amount ?? 0, amount });
+  }
+
+  /** Yanıtı kaybolan tahsilatın sonucu; hiçbir şey yazmaz. */
+  collectResult(ctx: StaffCtx, clientRequestId: string) {
+    this.requireManage(ctx);
+    return this.run(ctx, (tx) => collectionResult(tx, ctx.branchId, clientRequestId));
   }
 
   /** Ödeme ekranı: adisyonun sadakat durumu ve önerilen tutar. */

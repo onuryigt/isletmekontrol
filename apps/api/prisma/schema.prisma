@@ -8345,14 +8345,40 @@ model PosAccountEntry {
   /// Tahsilatın kasası ve açılışı (tetikleyici yazar).
   drawerId        String?  @map("drawer_id") @db.Uuid
   drawerSessionId String?  @map("drawer_session_id") @db.Uuid
+  /// Tahsilatın dağıtım kararı ve ilk sonucu; boşsa eşleşmemiş eski tahsilattır.
+  matching        Json?
+  /// Geri alınan tahsilat: kim, ne zaman, neden, varsa parayı geri veren satır.
+  reversal        Json?
+  /// Bu satır kasası sayılmış bir tahsilatı geri verir.
+  reversesId      String?  @map("reverses_id") @db.Uuid
 
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   party   LedgerParty @relation(fields: [accountId, partyId], references: [accountId, id], onDelete: Cascade)
 
+  @@unique([accountId, id])
   @@index([accountId])
   @@index([partyId, createdAt])
   @@index([businessId, createdAt])
   @@map("pos_account_entries")
+}
+
+/// Tahsilatın kapattığı adisyon borcu. Bakiyeye girmez; geri alınınca silinmez, `releasedAt` dolar.
+model PosAccountAllocation {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  partyId       String    @map("party_id") @db.Uuid
+  creditEntryId String    @map("credit_entry_id") @db.Uuid
+  chargeEntryId String    @map("charge_entry_id") @db.Uuid
+  amount        Int
+  byName        String    @map("by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  releasedAt    DateTime? @map("released_at")
+  releaseReason String?   @map("release_reason")
+
+  @@index([creditEntryId])
+  @@index([chargeEntryId])
+  @@map("pos_account_allocations")
 }
 
 /// POS-5: personel puan cüzdanı (Kardo "Personel İndirimleri": kalan puan, günlük puan).
@@ -10418,6 +10444,56 @@ model PosDrawerDay {
   @@unique([accountId, id])
   @@unique([branchId, businessDate, part])
   @@map("pos_drawer_days")
+}
+
+/// Nakit sınırı. `branchId` boşsa işletmenin satırıdır; şube satırında boş alan işletmeden gelir.
+model PosCashLimit {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  branchId      String?  @map("branch_id") @db.Uuid
+  singleMode    String?  @map("single_mode")
+  singleLimit   Int?     @map("single_limit")
+  tillLimit     Int?     @map("till_limit")
+  updatedByName String   @map("updated_by_name")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("pos_cash_limits")
+}
+
+/// Nakit sınırını aşarak alınan para (docs/pos-8.md "Nakit sınırı").
+model PosCashLimitBreach {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  source      String
+  recordId    String   @unique @map("record_id") @db.Uuid
+  ownerId     String   @map("owner_id") @db.Uuid
+  mode        String
+  limitAmount Int      @map("limit_amount")
+  cashTotal   Int      @map("cash_total")
+  amount      Int
+  offline     Boolean  @default(false)
+  byName      String   @map("by_name")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([branchId, createdAt])
+  @@map("pos_cash_limit_breaches")
+}
+
+/// Kasadaki paranın kasa sınırını aştığı dönem; `clearedAt` boşsa sürüyor.
+model PosTillCashAlert {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  sessionId   String    @map("session_id") @db.Uuid
+  limitAmount Int       @map("limit_amount")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  clearedAt   DateTime? @map("cleared_at")
+
+  @@index([sessionId])
+  @@map("pos_till_cash_alerts")
 }
 
 model PosCashMovement {
@@ -13107,7 +13183,7 @@ model MobilePayment {
   note           String?
   provider       String
   providerRef    String?   @map("provider_ref")
-  /// PAID, FAILED, REFUNDED ya da CANCELLED.
+  /// PENDING (sağlayıcı yanıtı bekleniyor), PAID, FAILED, REFUNDED ya da CANCELLED.
   status         String
   closedAt       DateTime? @map("closed_at")
   closedByName   String?   @map("closed_by_name")
@@ -13122,6 +13198,8 @@ model MobilePayment {
   refundedAmount  Int       @default(0) @map("refunded_amount")
   /// k4-sadakat 6: süren iade kilidi (eşzamanlı iade sıraya girer).
   refundLockAt    DateTime? @map("refund_lock_at")
+  /// Siparişin istek kimliği. Bekleyen ya da alınmış ödemede tekildir (kısmi dizin: mobile_payments_request_live_key).
+  requestId       String?   @map("request_id") @db.Uuid
   refunds         MobilePaymentRefund[]
 
   @@index([accountId])
@@ -13147,9 +13225,20 @@ model MobilePaymentRefund {
   ticketAction   String        @map("ticket_action")
   ticketRef      String?       @map("ticket_ref")
   createdAt      DateTime      @default(now()) @map("created_at")
+  /// PENDING, DONE, FAILED (adisyonda iade edildi, sağlayıcı reddetti) ya da CANCELLED (reddedildi, tutar geri bırakıldı).
+  status          String    @default("DONE")
+  error           String?
+  attemptedAt     DateTime? @map("attempted_at")
+  settledAt       DateTime? @map("settled_at")
+  /// Kesin ret sayısı: elle yeniden denemede sağlayıcıya yeni istek kimliği gider.
+  declines        Int       @default(0)
+  /// Ödemeyi kapatan iade: REFUND ya da CANCEL.
+  closeAction     String?   @map("close_action")
+  clientRequestId String?   @map("client_request_id") @db.Uuid
   payment        MobilePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
 
   @@index([accountId])
+  @@unique([accountId, clientRequestId], map: "mobile_payment_refunds_request_key")
   @@index([paymentId, createdAt], map: "mobile_payment_refunds_payment_created_idx")
   @@map("mobile_payment_refunds")
 }

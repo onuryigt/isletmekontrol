@@ -427,7 +427,7 @@ export class PosPaymentReportsService {
         ${base}
         ORDER BY r.created_at DESC, r.id
         LIMIT ${take} OFFSET ${skip}`),
-      tx.$queryRaw<{ n: number; amount: number }[]>(Prisma.sql`SELECT count(*)::int AS n, COALESCE(SUM(r.amount), 0)::int AS amount ${base}`),
+      tx.$queryRaw<{ n: number; amount: number }[]>(Prisma.sql`SELECT count(*)::int AS n, COALESCE(SUM(r.amount), 0)::float8 AS amount ${base}`),
     ]);
     const byMethodTotal = new Map<string, number>();
     const out = rows.map((r) => {
@@ -618,7 +618,7 @@ export class PosPaymentReportsService {
     const tol = Math.max(0, Math.trunc(q.tolerance ?? 0));
     const base = Prisma.sql`
       FROM pos_tickets t
-      LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::int AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status IN (${Prisma.join(PAID_STATUSES)})) x ON true
+      LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::float8 AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status IN (${Prisma.join(PAID_STATUSES)})) x ON true
       LEFT JOIN pos_ticket_reviews r ON r.ticket_id = t.id
       WHERE t.status = 'PAID' AND t.branch_id = ANY(${s.branchIds}::uuid[])
         AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
@@ -637,9 +637,9 @@ export class PosPaymentReportsService {
           (count(*) FILTER (WHERE ${bad} AND ${marked} AND r.status = 'RECONCILED'))::int AS reconciled,
           (count(*) FILTER (WHERE ${bad} AND r.id IS NOT NULL AND NOT ${marked}))::int AS stale,
           (count(*) FILTER (WHERE ${bad} AND x.paid > t.total))::int AS over,
-          COALESCE(SUM(x.paid - t.total) FILTER (WHERE ${bad} AND x.paid > t.total), 0)::int AS over_amount,
+          COALESCE(SUM(x.paid - t.total) FILTER (WHERE ${bad} AND x.paid > t.total), 0)::float8 AS over_amount,
           (count(*) FILTER (WHERE ${bad} AND x.paid < t.total))::int AS under,
-          COALESCE(SUM(t.total - x.paid) FILTER (WHERE ${bad} AND x.paid < t.total), 0)::int AS under_amount
+          COALESCE(SUM(t.total - x.paid) FILTER (WHERE ${bad} AND x.paid < t.total), 0)::float8 AS under_amount
         ${base}`),
       tx.$queryRaw<{ id: string; paid: number }[]>(Prisma.sql`
         SELECT t.id, x.paid
@@ -912,21 +912,21 @@ export class PosPaymentReportsService {
     const inRange = Prisma.sql`t.branch_id = ANY(${s.branchIds}::uuid[]) AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
     const [tickets, pays, removed, open] = await Promise.all([
       tx.$queryRaw<{ d: string; n: number; total: number; tax: number; discount: number; treat: number; service: number; refunded: number }[]>(Prisma.sql`
-        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total, COALESCE(SUM(t.tax_total), 0)::int AS tax,
-          COALESCE(SUM(t.discount_total), 0)::int AS discount, COALESCE(SUM(t.treat_total), 0)::int AS treat, COALESCE(SUM(t.service_charge_total), 0)::int AS service,
-          COALESCE(SUM(t.refunded_total), 0)::int AS refunded
+        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(SUM(t.total), 0)::float8 AS total, COALESCE(SUM(t.tax_total), 0)::float8 AS tax,
+          COALESCE(SUM(t.discount_total), 0)::float8 AS discount, COALESCE(SUM(t.treat_total), 0)::float8 AS treat, COALESCE(SUM(t.service_charge_total), 0)::float8 AS service,
+          COALESCE(SUM(t.refunded_total), 0)::float8 AS refunded
         FROM pos_tickets t WHERE t.status = 'PAID' AND ${inRange}
         GROUP BY 1 ORDER BY 1 DESC`),
       tx.$queryRaw<{ d: string; method_id: string | null; name: string; kind: string; amount: number; n: number }[]>(Prisma.sql`
         SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, p.payment_method_id AS method_id, p.name, p.kind::text AS kind,
-          COALESCE(SUM(p.amount - COALESCE(p.refunded_amount, 0)), 0)::int AS amount, count(*)::int AS n
+          COALESCE(SUM(p.amount - COALESCE(p.refunded_amount, 0)), 0)::float8 AS amount, count(*)::int AS n
         FROM pos_ticket_payments p JOIN pos_tickets t ON t.id = p.ticket_id
         WHERE p.status IN (${Prisma.join(PAID_STATUSES)}) AND ${inRange}
         GROUP BY 1, 2, 3, 4`),
       tx.$queryRaw<{ d: string; voided: number; waste: number }[]>(Prisma.sql`
         SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d,
-          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'VOID'), 0)::int AS voided,
-          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'WASTE'), 0)::int AS waste
+          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'VOID'), 0)::float8 AS voided,
+          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'WASTE'), 0)::float8 AS waste
         FROM pos_ticket_lines l JOIN pos_tickets t ON t.id = l.ticket_id
         WHERE l.parent_line_id IS NULL AND l.removed_at IS NOT NULL AND t.status <> 'MERGED' AND ${inRange}
         GROUP BY 1`),
