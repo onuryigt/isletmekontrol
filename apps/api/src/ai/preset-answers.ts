@@ -12,12 +12,15 @@ import { addDays } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import type { DepthQueryDto } from '../sales/dto';
 import type { ReportResult } from '../sales/sales-depth.service';
+import { normalizeTr } from './catalog';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { DayRange, rangeText, spanDays } from './period';
+import { hoursText } from '../workforce/shift-issues';
+import type { WorkingHoursService } from '../workforce/working-hours.service';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
 import type { ToolSource } from './tools';
 
-export type ReportPermission = 'POS_REPORTS_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
+export type ReportPermission = 'POS_REPORTS_VIEW' | 'REPORT_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
@@ -25,6 +28,8 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
   branch_list: 'SALES_VIEW',
+  staff_products: 'SALES_VIEW',
+  staff_hours: 'REPORT_VIEW',
   discounts: 'SALES_VIEW',
   cash_out: 'POS_REPORTS_VIEW',
   daily_sales: 'SALES_VIEW',
@@ -37,12 +42,13 @@ export interface PresetKit {
   report: (slug: string, q: Partial<DepthQueryDto>, range?: DayRange) => Promise<ReportResult>;
   link: (label: string, slug: string, params?: Record<string, string>, range?: DayRange) => ToolSource;
   read: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+  hours: (q: DayRange & { branchIds: string[] }) => ReturnType<WorkingHoursService['report']>;
 }
 type Run = (kit: PresetKit, ctx: Ctx) => Promise<Answer>;
 
 /** Ürün dökümü şube şube okunur; bir yanıtta en çok bu kadar şube. */
 const BRANCHES = 20;
-const PER_BRANCH = 3;
+const TOP = 3;
 /** Şube tablolarının satır sınırı. */
 const BRANCH_ROWS = 100;
 
@@ -57,11 +63,11 @@ const byQuantity = (r: ReportResult) =>
 // ---- Şubeler ----
 
 const branchTopProducts: Run = (kit) =>
-  kit.collect(['Şube', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', { groupBy: 'product' })], { rows: BRANCHES * PER_BRANCH }, async (s, fmt) => {
+  kit.collect(['Şube', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', { groupBy: 'product' })], { rows: BRANCHES * TOP }, async (s, fmt) => {
     const selling = (await kit.report('branches', s.q)).rows.filter((r) => num(r.receipts));
     const branches = [];
     for (const r of selling.slice(0, BRANCHES)) {
-      const products = byQuantity(await kit.report('sell-counts', { groupBy: 'product', branchId: branchId(r) })).slice(0, PER_BRANCH);
+      const products = byQuantity(await kit.report('sell-counts', { groupBy: 'product', branchId: branchId(r) })).slice(0, TOP);
       branches.push({ branch: branchName(r), products: products.map(({ product, quantity, revenue }) => ({ product, quantity, revenue })) });
     }
     const found = branches.filter((b) => b.products.length);
@@ -248,11 +254,92 @@ export const tillOut = (ids: string[], from: string, to: string) => Prisma.sql`
     WHERE e.branch_id = ANY(${ids}::uuid[]) AND e.payment_method = 'CASH_REGISTER' AND e.deleted_at IS NULL AND e.business_date BETWEEN ${from}::date AND ${to}::date
   ) x GROUP BY 1, 2`;
 
+// ---- Personel ----
+
+/** "Ali'nin", "Ayşe'yi", "Mehmet beyin": adın sonuna gelen ek. */
+const NAME_SUFFIX = /^(?:[yns]?(?:in|un|i|u|a|e)|n?[dt][ae]n?)$/;
+const TITLES = /^(?:bey|hanim|abi|abla|usta)(?:in|i|e|a)?$/;
+/** Sorudaki ad ile eşleşen kişiler; tam ad yazıldıysa yalnız o. Kesme işaretinden kalan ek ada katılmaz. */
+export function peopleNamed(asked: string[], names: string[]): string[] {
+  const words = asked.filter((w, i) => !(i > 0 && (TITLES.test(w) || NAME_SUFFIX.test(w))));
+  const fits = (w: string, part: string) => w === part || (part.length > 1 && w.startsWith(part) && NAME_SUFFIX.test(w.slice(part.length)));
+  const found = names.filter((name) => {
+    const parts = normalizeTr(name).split(' ');
+    return words.length > 0 && words.every((w) => parts.some((part) => fits(w, part)));
+  });
+  const full = found.filter((name) => normalizeTr(name).split(' ').length === words.length);
+  return words.length > 1 && full.length ? full : found;
+}
+const NO_PERSON = 'Yazdığınız adı bu dönemin kayıtlarında bulamadım. Ad kayıttaki gibi yazılmamış, kişinin bu dönemde kaydı olmamış ya da ad görebildiğiniz bir şubeye ait olmayabilir.';
+const MANY_PEOPLE = 'Bu ada uyan birden fazla kişi var. Kişinin soyadını da yazın.';
+
+const PEOPLE_PER_PART = 15;
+const staffProducts: Run = async (kit, ctx) => {
+  const { from, to } = ctx.period;
+  const ids = ctx.branches.map((b) => b.id);
+  // Kişi, raporun kendi kuralıyla okunur: kalemin personeli, yoksa fişinki.
+  const people = await kit.read((tx) => tx.$queryRaw<{ name: string; ref: string | null }[]>(Prisma.sql`
+    SELECT DISTINCT COALESCE(i.staff_name, s.staff_name) AS name, COALESCE(i.staff_ref, s.staff_ref) AS ref FROM sales s JOIN sale_items i ON i.sale_id = s.id
+    WHERE s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${from}::date AND ${to}::date AND s.status = 'COMPLETED' AND COALESCE(i.staff_name, s.staff_name) IS NOT NULL`));
+  const named = ctx.person.length ? peopleNamed(ctx.person, [...new Set(people.map((p) => p.name))]) : [];
+  if (ctx.person.length && !named.length) return refuse(NO_PERSON);
+  if (named.length > 1) return refuse(MANY_PEOPLE);
+  if (named.length) {
+    const refs = [...new Set(people.filter((p) => p.name === named[0] && p.ref).map((p) => p.ref!))];
+    if (!refs.length) return refuse(NO_PERSON);
+    const params = { groupBy: 'product', staffs: refs.map(encodeURIComponent).join(',') };
+    return kit.collect(['Kişi', 'Ürün', 'Adet', 'Satış tutarı'], [kit.link('Satış sayıları', 'sell-counts', params)], { rows: 30 }, async (s, fmt) => {
+      const products = byQuantity(await kit.report('sell-counts', { ...params, ...s.q }));
+      const [quantity, revenue] = [products.reduce((a, p) => a + p.quantity, 0), products.reduce((a, p) => a + p.revenue, 0)];
+      const data = { productCount: products.length, quantity, revenue, products: products.slice(0, PRODUCTS) };
+      if (!products.length) return { text: 'bu kişinin kayıtlı ürün satışı yok.', rows: [], data };
+      return { text: `Bu kişi ${nf(products.length)} ürün sattı: ${nf(quantity)} adet, ${fmt(revenue)}. En çok ${products[0].product} (${nf(products[0].quantity)} adet).`, rows: products.map((p) => [named[0], p.product, p.quantity, fmt(p.revenue)]), data };
+    });
+  }
+  const params = { groupBy: 'product', measure: 'quantity' as const };
+  return kit.collect(['Kişi', 'En çok sattığı ürünler', 'Toplam adet'], [kit.link('Personel dağılımı', 'staff-matrix', params)], { rows: PEOPLE_PER_PART }, async (s) => {
+    const r = await kit.report('staff-matrix', { ...params, ...s.q });
+    const products = r.columns.filter((c) => c.key.startsWith('c_'));
+    const list = r.rows.filter((x) => num(x.total) > 0).map((x) => ({ staff: String(x.staff), quantity: num(x.total), top: products.map((c) => ({ product: c.label, quantity: num(x[c.key]) })).filter((p) => p.quantity > 0).sort((a, b) => b.quantity - a.quantity).slice(0, TOP) }))
+      .sort((a, b) => b.quantity - a.quantity || a.staff.localeCompare(b.staff, 'tr'));
+    const data = { people: list.length, quantity: num(r.totals?.total) };
+    if (!list.length) return { text: 'personeli belli ürün satışı yok.', rows: [], data };
+    return { text: `${nf(list.length)} kişi ${nf(data.quantity)} adet ürün sattı. Tek kişinin bütün ürünleri için adını yazın.`, rows: list.map((x) => [x.staff, x.top.map((p) => `${p.product} (${nf(p.quantity)})`).join(', '), x.quantity]), data };
+  });
+};
+
+/** Çalışma saatleri raporunun okuduğu en uzun dönem. */
+const HOURS_DAYS = 93;
+const signedHours = (minutes: number) => `${minutes > 0 ? '+' : minutes < 0 ? '-' : ''}${hoursText(Math.abs(minutes))}`;
+const staffHours: Run = async (kit, ctx) => {
+  const { period } = ctx;
+  if (spanDays(period) > HOURS_DAYS) return refuse(`Çalışma saatleri raporu en fazla ${HOURS_DAYS} günlük dönem okur. Örneğin "geçen ay" ya da "son 30 gün" yazabilirsiniz.`);
+  const r = await kit.hours({ from: period.from, to: period.to, branchIds: ctx.branches.map((b) => b.id) });
+  const names = ctx.person.length ? peopleNamed(ctx.person, [...new Set(r.rows.map((x) => x.personName))]) : null;
+  if (names && !names.length) return refuse(NO_PERSON);
+  if (names && (names.length > 1 || r.rows.filter((x) => x.personName === names[0]).length > 1)) return refuse(MANY_PEOPLE);
+  const rows = r.rows.filter((x) => (names ? x.personName === names[0] : x.workedDays > 0 || x.plannedMinutes > 0)).sort((a, b) => b.activeMinutes - a.activeMinutes || a.personName.localeCompare(b.personName, 'tr'));
+  const sum = (f: (x: (typeof rows)[number]) => number) => rows.reduce((a, x) => a + f(x), 0);
+  const worked = rows.filter((x) => x.workedDays > 0).length;
+  const data = { from: period.from, to: period.to, people: worked, activeMinutes: sum((x) => x.activeMinutes), breakMinutes: sum((x) => x.breakMinutes), plannedMinutes: sum((x) => x.plannedMinutes) };
+  const sources = [{ label: 'Çalışma saatleri', path: `/panel/calisma-saatleri?${new URLSearchParams({ from: period.from, to: period.to, ...(ctx.branches.length === 1 ? { branchId: ctx.branches[0].id } : {}) })}` }];
+  if (!rows.length) return { text: `${ctx.when}: tamamlanmış giriş-çıkış kaydı yok.`, sources, data };
+  return {
+    text: `${ctx.when}: ${nf(worked)} kişi toplam ${hoursText(data.activeMinutes)} çalıştı (mola hariç); planlanan ${hoursText(data.plannedMinutes)}. Çıkışı girilmemiş kayıtlar sayılmaz.${rows.length > HOURS_ROWS ? ` Tabloda ilk ${HOURS_ROWS} kişi gösteriliyor.` : ''}`,
+    table: { columns: ['Kişi', 'Gün', 'Çalıştığı', 'Mola', 'Planlanan', 'Fark'], rows: rows.slice(0, HOURS_ROWS).map((x) => [x.personName, x.workedDays, hoursText(x.activeMinutes), hoursText(x.breakMinutes), hoursText(x.plannedMinutes), signedHours(x.differenceMinutes)]) },
+    sources,
+    data,
+  };
+};
+const HOURS_ROWS = 50;
+
 export const PRESET_ANSWERS: Record<string, Run> = {
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,
   branch_list: branchList,
+  staff_products: staffProducts,
+  staff_hours: staffHours,
   discounts,
   cash_out: cashOut,
   daily_sales: dailySales,

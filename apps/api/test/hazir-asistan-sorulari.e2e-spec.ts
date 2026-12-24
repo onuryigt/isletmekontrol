@@ -120,6 +120,14 @@ describe('hazır asistan soruları ve veri araçları', () => {
     await m('2026-12-18T20:00', [['Lahmacun', 'Yiyecek', 7, 70_000]], { status: 'CANCELLED', staff: 'Ali Yılmaz' });
     await m('2026-12-21T10:00', [['Kahve', 'İçecek', 2, 20_000]], { staff: 'Ayşe Demir' });
 
+    // Çalışma: üç kişi, biri başka şubede.
+    const worker = async (name: string, branchId: string) => (await member(name, [{ permission: 'SHIFT_VIEW', scope: 'OWN' }], branchId)).membershipId;
+    const clock = (membershipId: string, branchId: string, day: string, start: string, end: string) => insert('attendance_records', { account_id: A.accountId, branch_id: branchId, membership_id: membershipId, clock_in_at: utc(`${day}T${start}`), clock_out_at: utc(`${day}T${end}`), updated_at: new Date() });
+    const [ali, ayse] = [await worker('Ali Yılmaz', A.branchId), await worker('Ayşe Demir', kadikoy)];
+    await clock(ali, A.branchId, '2026-12-21', '08:00', '14:30');
+    await clock(ayse, kadikoy, '2026-12-21', '09:00', '12:00');
+    await clock(ali, A.branchId, '2026-12-16', '08:00', '16:00');
+
     // Kasa: gece yarısını geçen çekim oturumunun gününe yazılır; giriş, silinen gider ve nakit gider sayılmaz.
     const drawer = await insert('pos_drawers', { account_id: A.accountId, branch_id: A.branchId });
     const [{ id: owner }] = (await db.query('SELECT id FROM memberships WHERE account_id = $1 ORDER BY created_at LIMIT 1', [A.accountId])).rows;
@@ -322,6 +330,57 @@ describe('hazır asistan soruları ve veri araçları', () => {
       expect(JSON.stringify(own)).not.toContain('Kadıköy');
       expect((await ask('Dün kasadan para çıkışı')).content).toContain('kasadan para çıkışı kaydı yok');
       expect((await ask('Bu ay kasadan ne kadar para çıktı?', bare)).table ?? null).toBeNull();
+    });
+  });
+
+  describe('personel soruları', () => {
+    it('kişinin sattığı ürünler satış sayıları raporuyla aynıdır', async () => {
+      const ref = encodeURIComponent('n:Ali Yılmaz');
+      for (const [text, range, token] of [['Ali hangi ürünleri sattı', DECEMBER, A.token], ['Geçen hafta Ali ne sattı?', LAST_WEEK, A.token], ["Ali'nin bu ay sattığı ürünler", { ...DECEMBER, branchId: A.branchId }, narrow]] as const) {
+        const a = await ask(text, token);
+        expect(a.intent).toBe('staff_products');
+        const r = await panel('/sales-reports/sell-counts', { ...range, groupBy: 'product', staffs: ref });
+        const rows = r.rows.sort((x: any, y: any) => y.quantity - x.quantity).map((x: any) => ['Ali Yılmaz', x.label, x.quantity, tl(x.revenue)]);
+        expect(a.table.rows).toEqual(rows);
+        expect(a.content).toContain(tl(r.totals.revenue));
+        expect(a.content).not.toContain('Yılmaz');
+      }
+      expect((await ask('Ali hangi ürünleri sattı')).table.rows).toContainEqual(['Ali Yılmaz', 'Kahve', 1, tl(10_000)]);
+      expect(JSON.stringify((await ask('Ali hangi ürünleri sattı', narrow)).table)).not.toContain('Kahve');
+      expect(JSON.stringify((await ask('Ali hangi ürünleri sattı')).table)).not.toContain('Lahmacun');
+    });
+
+    it('adı belirsiz ya da kayıtta olmayan kişi için rakam verilmez; görülmeyen şubedeki ad açılmaz', async () => {
+      const many = await ask('Ayşe hangi ürünleri sattı');
+      expect([many.table ?? null, many.content.includes('birden fazla kişi')]).toEqual([null, true]);
+      expect((await ask('Ayşe Kara hangi ürünleri sattı')).table.rows).toEqual([['Ayşe Kara', 'Çay', 6, tl(12_000)]]);
+      const none = await ask('Veli hangi ürünleri sattı');
+      expect([none.table ?? null, none.content.includes('bulamadım')]).toEqual([null, true]);
+      const hidden = await ask('Ali geçen hafta Kadıköy şubesinde hangi ürünleri sattı', narrow);
+      expect(hidden.table ?? null).toBeNull();
+      expect((await ask('Ali hangi ürünleri sattı', bare)).table ?? null).toBeNull();
+      expect((await ask('Ali hangi ürünleri sattı', B.token, B)).table ?? null).toBeNull();
+    });
+
+    it('ad yazılmazsa kişilerin en çok sattıkları personel dağılımı raporundan gelir', async () => {
+      const a = await ask('Bu ay hangi personel hangi ürünleri sattı?');
+      const r = await panel('/sales-reports/staff-matrix', { ...DECEMBER, groupBy: 'product', measure: 'quantity' });
+      expect(Object.fromEntries(a.table.rows.map((x: any[]) => [x[0], x[2]]))).toEqual(Object.fromEntries(r.rows.map((x: any) => [x.staff, x.total])));
+      expect(a.table.rows[0]).toEqual(['Ali Yılmaz', 'Çay (14), Tost (8), Kahve (1)', 23]);
+    });
+
+    it('çalışılan saat çalışma saatleri raporuyla aynıdır ve izin denetlenir', async () => {
+      const a = await ask('Bu hafta kim kaç saat çalıştı?');
+      expect(a.intent).toBe('staff_hours');
+      const r = await panel('/reports/working-hours', TODAY);
+      expect(r.rows.map((x: any) => [x.personName, x.activeMinutes])).toEqual([['Ali Yılmaz', 390], ['Ayşe Demir', 180]]);
+      expect(a.table.rows.map((x: string[]) => x.slice(0, 3))).toEqual([['Ali Yılmaz', 1, '6 saat 30 dk'], ['Ayşe Demir', 1, '3 saat']]);
+      const own = await ask('Bu hafta kim kaç saat çalıştı?', narrow);
+      expect(own.table.rows.map((x: string[]) => x[0])).toEqual(['Ali Yılmaz']);
+      expect((await ask('Ali son 7 gün kaç saat çalıştı')).table.rows).toEqual([['Ali Yılmaz', 2, '14 saat 30 dk', expect.any(String), expect.any(String), expect.any(String)]]);
+      expect((await ask('Bu hafta kim kaç saat çalıştı?', bare)).table ?? null).toBeNull();
+      const sales = (await member('Yalnız Satış', [{ permission: 'AI_USE', scope: 'BRANCH' }, { permission: 'SALES_VIEW', scope: 'BRANCH' }], A.branchId)).token;
+      expect((await ask('Bu hafta kim kaç saat çalıştı?', sales)).table ?? null).toBeNull();
     });
   });
 

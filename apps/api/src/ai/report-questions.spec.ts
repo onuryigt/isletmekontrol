@@ -197,7 +197,7 @@ describe('rapor soruları', () => {
 
   it('araç yalnız gösterebildiği dönemi kabul eder, dönem yoksa varsayılanı kullanır', () => {
     const of = (key: string, text: string) => reportPeriodOf(key, normalizeTr(text));
-    const other: Record<string, object> = { income_expense: { kind: 'months', n: 6 }, revenue_period: { kind: 'today' }, branch_no_sales: { kind: 'today' }, daily_sales: { kind: 'days', n: 7 }, top_products: { kind: 'lastWeek' } };
+    const other: Record<string, object> = { income_expense: { kind: 'months', n: 6 }, revenue_period: { kind: 'today' }, branch_no_sales: { kind: 'today' }, staff_hours: { kind: 'week' }, daily_sales: { kind: 'days', n: 7 }, top_products: { kind: 'lastWeek' } };
     for (const { key } of REPORT_RULES) expect([key, of(key, '')]).toEqual([key, other[key] ?? { kind: 'month' }]);
     expect(of('net_profit', 'son 3 ay')).toEqual({ kind: 'months', n: 3 });
     expect(of('cancellations', 'son 3 ay')).toBeNull();
@@ -211,7 +211,7 @@ describe('rapor soruları', () => {
     const catalog = TOOL_CATALOG.filter((t) => t.period);
     expect(REPORT_RULES.map((r) => r.key).sort()).toEqual([...KEYS].sort());
     expect(catalog.map((t) => t.key).sort()).toEqual([...KEYS].sort());
-    expect(catalog.filter((t) => t.personal).map((t) => t.key).sort()).toEqual(['staff_breaks', 'staff_sales']);
+    expect(catalog.filter((t) => t.personal).map((t) => t.key).sort()).toEqual(['staff_breaks', 'staff_hours', 'staff_products', 'staff_sales']);
     for (const t of catalog) expect([t.key, analysisTool('Bunu yorumla', t.key)]).toEqual([t.key, t.personal ? null : t.key]);
   });
 });

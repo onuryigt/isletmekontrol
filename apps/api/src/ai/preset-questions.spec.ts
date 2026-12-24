@@ -1,4 +1,5 @@
 import { matchTool, normalizeTr, toolMeta } from './catalog';
+import { peopleNamed } from './preset-answers';
 import { reportPeriodOf } from './report-questions';
 
 const NAMES = ['Merkez', 'Kadıköy', 'Moda', 'Lezzet Dünyası'];
@@ -63,5 +64,29 @@ describe('hazır soruların eşleşmesi: gelir ve gider', () => {
     expect(matchTool('bugün indirim ne kadar')).toBe('payments_today');
     not('discounts', ['İndirim nasıl yapılır', 'indirim nasıl tanımlanır', 'neden indirim yapıldı', 'indirim yapsam ne olur', 'öğrenciye indirim ne kadar', 'garsonların indirimleri', 'indirim hariç ciro']);
     not('cash_out', ['Kasa nasıl kapatılır', 'Kasada ne kadar para var', 'kasa farkı ne kadar', 'kasadan para nasıl çıkarılır', 'bankadan çıkan para']);
+  });
+});
+
+describe('hazır soruların eşleşmesi: personel', () => {
+  it('kişinin sattığı ürünler ve çalıştığı saat', () => {
+    all('staff_products', ['Ali hangi ürünleri sattı', "Ayşe Demir'in sattığı ürünler", 'Geçen hafta Ali ne sattı?', 'Garson Ali bu ay ne sattı', 'Kim hangi ürünü sattı', 'Kadıköy Ali hangi ürünleri sattı'], NAMES);
+    all('staff_hours', ['Geçen ay kim kaç saat çalıştı', 'Personelin çalışma saatleri', 'Ali bu hafta kaç saat çalıştı?', 'Dün kim ne kadar çalıştı'], NAMES);
+  });
+
+  it('kişi sormayan cümle ve komşu sorular kişi raporuna düşmez', () => {
+    not('staff_products', ['Kadıköy bu ay ne sattı', 'ne sattık', 'hangi ürünler satıldı', 'Bugün en çok satan ürün', 'zararına satılan ürünler', 'Bostancı dün ne kadar sattı', 'lahmacundan ne kadar sattık', 'Kasım hangi ürünleri sattı', 'geçen aya göre hangi ürünler sattı', '3 numaralı garson ne sattı']);
+    not('staff_hours', ['Bu hafta kaç saat çalışma planlandı?', 'Fazla mesai saatleri', 'şu an kim çalışıyor', 'Şube saat kaça kadar çalışıyor', 'çalışma saatlerini nasıl değiştiririm']);
+  });
+
+  it('kişi adı eki ve hitabıyla bulunur; iki kişiye uyan ad seçilmez', () => {
+    const people = ['Ali Yılmaz', 'Ayşe Demir', 'Ayşe Kara', 'Alina Su', 'İnci'];
+    expect(peopleNamed(['ali'], people)).toEqual(['Ali Yılmaz']);
+    expect(peopleNamed(['alinin'], people)).toEqual(['Ali Yılmaz']);
+    expect(peopleNamed(['ali', 'nin'], people)).toEqual(['Ali Yılmaz']);
+    expect(peopleNamed(['ali', 'bey'], people)).toEqual(['Ali Yılmaz']);
+    expect(peopleNamed(['ayse'], people)).toEqual(['Ayşe Demir', 'Ayşe Kara']);
+    expect(peopleNamed(['ayse', 'kara'], people)).toEqual(['Ayşe Kara']);
+    expect(peopleNamed(['in'], people)).toEqual([]);
+    expect(peopleNamed(['veli'], people)).toEqual([]);
   });
 });

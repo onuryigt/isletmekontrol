@@ -32,6 +32,8 @@ export interface ReportRule {
    * tanınmıyorsa soru hiç denenmemiş gibi diğer kurallara kalır.
    */
   first?: boolean;
+  /** Tanınmayan sözcükler kişi adı olabilir: "Ali hangi ürünleri sattı". Ad kayıtlarda aranır, bulunamazsa söylenir. */
+  person?: boolean;
   /** Yalnız sorusunda bugünden başka bir dönem yazılıysa eşleşir. */
   asksPeriod?: boolean;
   /** Aracın kabul etmediği dönem. */
@@ -160,6 +162,19 @@ export const REPORT_RULES: ReportRule[] = [
     key: 'cash_out', period: MONTH, first: true, months: true,
     all: [/\bkasa(?:dan|lardan|miz(?:dan)?)?\b/, /\b(?:para|nakit) (?:cik\w*|alin\w*|cekil\w*)|\bcik(?:an|is\w*|ti|tilar)\b|\bpara cikis\w*|\bara cekim\w*|\bodenen gider\w*/],
     words: only('kasa(?:dan|lardan|miz|mizdan)?|nakit|cik\\w*|alin(?:di|an|mis)|ceki(?:m|len|ldi)\\w*|ara|odenen|gider\\w*'),
+  },
+  // ---- Hazır sorular: personel ----
+  {
+    key: 'staff_products', period: MONTH, first: true, person: true,
+    all: [/\bhangi (?:\w+ )?urun\w*|\bne(?:ler)? sat(?:ti|mis|iyor)|\burun\w*/, /\bsat(?:ti|mis|iyor|tigi)\w*/],
+    not: new RegExp(`${PROFIT}|\\ben (?:cok|iyi|fazla)\\b|\\b(?:kategori|saat|masa|kanal|stok|maliyet|fiyat|iade|iptal|ikram|indirim|sube(?=l[ae]r))\\w*`),
+    words: only('urun\\w*|kim(?:ler|in)?|kisi\\w*|bas(?:i|ina)', STAFF, SOLD),
+  },
+  {
+    key: 'staff_hours', period: { kind: 'week' }, first: true, person: true,
+    all: [/\bcalis(?:ti|tik|tilar|mis|tigi|ilan|ma)\w*/, /\bsaat\w*|\bne kadar\b|\bsure(?:si|ler\w*)?\b/],
+    not: /\b(?:plan\w*|fazla|mesai\w*|vardiya\w*|su an|suan|mola\w*|maliyet\w*|gec|acik|kapan\w*|sube\w* (?:kac|calis)\w*|haftaya|yarin|satis\w*)\b/,
+    words: only('calis(?:ti|tik|tilar|mis|tigi|ilan|ma|an)\\w*|saat\\w*|sure(?:si|ler\\w*)?|kim(?:ler|in|lerin)?|kisi\\w*|bas(?:i|ina)', STAFF),
   },
   // ---- Hazır sorular: şubeler ----
   {
@@ -384,6 +399,17 @@ export interface ReportMatch {
   foreign?: boolean;
 }
 
+/** Bir kişi adında en çok bu kadar sözcük aranır. */
+const NAME_WORDS = 3;
+const asksPerson = (n: string, unknown: string[]) =>
+  unknown.length ? namesUnit(n, unknown) || (unknown.length <= NAME_WORDS && new RegExp(`\\b${unknown.join(' ')}\\b`).test(n) && !unknown.some((w) => /\d/.test(w) || w.length < 2)) : STAFF.test(n);
+
+/** Rapor kişi adı kabul ediyorsa sorudaki kişi; şube adı gibi yazılmışsa kişi değildir. */
+export const personAsked = (key: string, n: string): string[] => {
+  const unknown = BY_KEY.get(key)?.person ? unknownWords(key, n) : [];
+  return unknown.length && unknown.length <= NAME_WORDS && !namesUnit(n, unknown) ? unknown : [];
+};
+
 /** Hazır soruların dar kuralları. Yalnız bütünüyle tanınan soru eşleşir; gerisi eskisi gibi değerlendirilir. */
 function firstMatch(n: string): string | null {
   if (EXCLUDING.test(n)) return null;
@@ -392,7 +418,8 @@ function firstMatch(n: string): string | null {
     const asked = parsePeriod(forRule(r.key, n))?.spec;
     if (r.asksPeriod && (!asked || asked.kind === 'today')) continue;
     const unknown = unknownWords(r.key, n);
-    if (!unknown.length || namesUnit(n, unknown)) return r.key;
+    // Kişi raporu ya bir ad ya da "kim", "personel" sözcüğü ister; ikisi de yoksa ürün sorusudur.
+    if (r.person ? asksPerson(n, unknown) : !unknown.length || namesUnit(n, unknown)) return r.key;
   }
   return null;
 }

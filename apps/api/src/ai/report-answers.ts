@@ -21,16 +21,19 @@ import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
 import { hoursText } from '../workforce/shift-issues';
+import { WorkingHoursService } from '../workforce/working-hours.service';
 import { change, nf, num, pctText, signedPct } from './answer-format';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
 import { UNITS_CHANGED, unitsOf } from './coverage';
 import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission, tillOut } from './preset-answers';
 import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
-import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
+import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, personAsked, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
+/** Takvim gününe bakan raporlar; ötekiler iş gününe bakar. */
+const CALENDAR_DAY = new Set(['staff_breaks', 'staff_hours']);
 export const REPORT_PERMISSION: Record<string, ReportPermission> = {
   sales_by_category: 'SALES_VIEW',
   busiest_hours: 'SALES_VIEW',
@@ -77,6 +80,8 @@ export interface Ctx {
   /** Dış bağlantının izinli grupları; boşsa hepsi. */
   categories: string[];
   now: Date;
+  /** Sorudaki kişi adının sözcükleri; yalnız kişi adı kabul eden raporlarda. */
+  person: string[];
   /** Geçmiş yanıt, verildiği anla yeniden kuruluyor. */
   replay: boolean;
 }
@@ -106,6 +111,7 @@ export class AiReportAnswers {
     private readonly sales: SalesReportsService,
     private readonly finance: FinanceReportsService,
     private readonly breaks: BreaksService,
+    private readonly hours: WorkingHoursService,
   ) {}
 
   async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
@@ -124,7 +130,7 @@ export class AiReportAnswers {
     // Mola ve giriş-çıkış ekranı takvim gününe, satış ve finans raporları iş gününe bakar.
     // Arşivdeki şube günü belirlemez; kapsamda yalnız arşiv varsa belirler.
     const live = branches.some((b) => b.active) ? branches.filter((b) => b.active) : branches;
-    const workdays = key === 'staff_breaks' ? [dayIn(now, zoneOf(branches))] : [...new Set(live.map((b) => days.get(b.id)!))].sort();
+    const workdays = CALENDAR_DAY.has(key) ? [dayIn(now, zoneOf(branches))] : [...new Set(live.map((b) => days.get(b.id)!))].sort();
     const workday = workdays.at(-1)!;
     // Takipte tarihler aynen kalır; yalnız dönemin sürüp sürmediği bugüne göredir.
     const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : resolvePeriod(spec!, workday);
@@ -137,7 +143,7 @@ export class AiReportAnswers {
       : business
         ? `${business.name}${partial ? ' (görebildiğiniz şubeler)' : ''}`
         : visible.length === 1 ? visible[0].name : partial ? 'Görebildiğiniz şubeler' : 'Tüm şubeler';
-    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, replay: !!input.answered };
+    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, person: picked.person ?? [], replay: !!input.answered };
     const out = await this.answerOf(key, ctx);
     if (out.denied) return out;
     const answered: AnsweredScope = { period, ...(branch ? { branchId: branch.id } : {}), ...(business ? { businessId: business.id } : {}), units };
@@ -165,6 +171,8 @@ export class AiReportAnswers {
     }
     const unit = unitOf(found, visible);
     if (typeof unit === 'string') return unit;
+    const person = personAsked(rule, rest);
+    if (person.length) return { ...unit, spec, person };
     const unknown = unknownWords(rule, rest);
     if (unknown.length) return notFound(asked, unknown);
     return { ...unit, spec };
@@ -205,6 +213,7 @@ export class AiReportAnswers {
       report: (slug, q, range) => this.report(ctx, slug, q, range),
       link: (label, slug, params, range) => this.link(ctx, label, slug, params, range),
       read: (fn) => this.db.run(ctx.access, fn),
+      hours: ({ branchIds, ...range }) => this.hours.report(ctx.access, range, { branchIds }),
     };
   }
 
@@ -636,7 +645,7 @@ function notFound(asked: string, unknown: string[]): string {
 }
 
 type Unit = { branch?: Branch; business?: { id: string; name: string } };
-type Picked = Unit & { spec?: PeriodSpec };
+type Picked = Unit & { spec?: PeriodSpec; person?: string[] };
 
 /** Saklanan şube ya da işletme, kişinin şimdi görebildikleri arasında yeniden bulunur. */
 function unitAgain(s: AnsweredScope, all: Branch[]): Picked | string {
