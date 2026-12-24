@@ -115,8 +115,8 @@ describe('asistan rapor yanıtları', () => {
     await db.connect();
     A = await signup(app, 'Rapor Kafe');
     B = await signup(app, 'Öbür Lokanta');
-    for (const m of ['AI', 'FINANCE', 'STOCK']) await api().put(`/modules/${m}`).send({ enabled: true }).expect(200);
-    for (const m of ['AI', 'FINANCE']) await api(B.token, B).put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    for (const m of ['AI', 'FINANCE', 'STOCK', 'POS', 'LOYALTY']) await api().put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    for (const m of ['AI', 'FINANCE', 'POS', 'LOYALTY']) await api(B.token, B).put(`/modules/${m}`).send({ enabled: true }).expect(200);
     kadikoy = (await api().post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
 
     const wide = ['SALES_VIEW', 'ATTENDANCE_VIEW', 'FINANCE_VIEW'].map((permission) => ({ permission, scope: 'ACCOUNT' }));

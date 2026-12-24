@@ -17,7 +17,7 @@ import { DayRange, rangeText, spanDays } from './period';
 import type { Answer, Cell, CollectOpts, Ctx, Part, Scope } from './report-answers';
 import type { ToolSource } from './tools';
 
-export type ReportPermission = 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
+export type ReportPermission = 'POS_REPORTS_VIEW' | 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const PRESET_PERMISSION: Record<string, ReportPermission> = {
@@ -25,6 +25,8 @@ export const PRESET_PERMISSION: Record<string, ReportPermission> = {
   branch_basket: 'SALES_VIEW',
   branch_no_sales: 'SALES_VIEW',
   branch_list: 'SALES_VIEW',
+  discounts: 'SALES_VIEW',
+  cash_out: 'POS_REPORTS_VIEW',
   daily_sales: 'SALES_VIEW',
   top_products: 'SALES_VIEW',
 };
@@ -195,11 +197,64 @@ const topProducts: Run = (kit) => {
 /** Ham veride verilen en çok ürün. */
 const PRODUCTS = 50;
 
+// ---- Gelir ve gider ----
+
+const discounts: Run = (kit) => {
+  const [byName, byReason] = [{ groupBy: 'name' }, { groupBy: 'reason' }];
+  return kit.collect(['Dağılım', 'İndirim', 'Fiş', 'Tutar', 'Pay'], [kit.link('İndirimler', 'discounts', byName), kit.link('İndirimler · Neden', 'discounts', byReason)], { rows: 30 }, async (s, fmt) => {
+    const [names, reasons] = [await kit.report('discounts', { ...byName, ...s.q }), await kit.report('discounts', { ...byReason, ...s.q })];
+    const list = (r: ReportResult) => r.rows.map((x) => ({ name: String(x.label), receipts: num(x.receipts), discount: num(x.discount), sharePct: num(x.share) }));
+    const [total, receipts, rate] = [num(names.totals?.discount), num(names.totals?.receipts), num(names.totals?.rate)];
+    const data = { discount: total, receipts, ratePct: rate, byName: list(names).slice(0, 15), byReason: list(reasons).slice(0, 15) };
+    if (!names.rows.length) return { text: 'indirimli fiş yok.', rows: [], data };
+    const [top] = data.byName;
+    const more = Math.max(names.rows.length, reasons.rows.length) > 15 ? ' Her dağılımın ilk 15 satırı gösteriliyor.' : '';
+    return {
+      text: `İndirim toplamı ${fmt(total)}, ${nf(receipts)} fişte; indirim öncesi tutarın ${pctText(rate)} kadarı. En yüksek: ${top.name} ${fmt(top.discount)}.${more}`,
+      rows: [...data.byName.map((x): Cell[] => ['İndirim adı', x.name, x.receipts, fmt(x.discount), pctText(x.sharePct)]), ...data.byReason.map((x): Cell[] => ['Neden', x.name, x.receipts, fmt(x.discount), pctText(x.sharePct)])],
+      data,
+    };
+  });
+};
+
+const CASH_OUT_KINDS: Record<string, string> = { OUT: 'Para çıkışı', DROP: 'Ara çekim', EXPENSE: 'Kasadan ödenen gider' };
+/** Kasa hareketleri ekranındaki çıkışlar; gün, hareketin bağlı olduğu kasa oturumunun iş günüdür. */
+const cashOut: Run = (kit, ctx) =>
+  kit.collect(['Şube', 'Çıkış türü', 'Adet', 'Tutar'], [{ label: 'Kasa hareketleri', path: '/panel/satis-ekrani/kasa' }], { idle: 'till', rows: BRANCH_ROWS }, async (s, fmt) => {
+    const { from, to } = ctx.period;
+    const branches = ctx.branches.filter((b) => (!s.q.branchId || b.id === s.q.branchId) && (!s.q.businessId || b.businessId === s.q.businessId));
+    const names = new Map(branches.map((b) => [b.id, `${b.business} · ${b.name}`]));
+    const raw = await kit.read((tx) => tx.$queryRaw<{ branch: string; kind: string; n: number; amount: number }[]>(Prisma.sql`${tillOut([...names.keys()], from, to)} ORDER BY amount DESC, branch, kind`));
+    const rows = raw.map((r) => ({ branch: names.get(r.branch)!, kind: CASH_OUT_KINDS[r.kind], count: r.n, amount: r.amount }));
+    const total = rows.reduce((a, r) => a + r.amount, 0);
+    const byKind = Object.values(CASH_OUT_KINDS).map((kind) => ({ kind, amount: rows.filter((r) => r.kind === kind).reduce((a, r) => a + r.amount, 0) })).filter((k) => k.amount);
+    const data = { total, byKind, rows };
+    if (!rows.length) return { text: 'kasadan para çıkışı kaydı yok.', rows: [], data };
+    return {
+      text: `Kasadan çıkan para ${fmt(total)} (${byKind.map((k) => `${k.kind.toLocaleLowerCase('tr')} ${fmt(k.amount)}`).join(', ')}). Nakit iadeler ve ödenen bahşişler bu toplama girmez.`,
+      rows: rows.map((r) => [r.branch, r.kind, r.count, fmt(r.amount)]),
+      data,
+    };
+  });
+/** Şube ve türe göre kasa çıkışları. Silinen gider sayılmaz, düzeltilen gider son tutarıyla sayılır. */
+export const tillOut = (ids: string[], from: string, to: string) => Prisma.sql`
+  SELECT branch, kind, COUNT(*)::int AS n, SUM(amount)::float8 AS amount FROM (
+    SELECT m.branch_id::text AS branch, m.kind, m.amount FROM pos_cash_movements m LEFT JOIN pos_drawer_sessions d ON d.id = m.session_id AND d.account_id = m.account_id
+    WHERE m.branch_id = ANY(${ids}::uuid[]) AND m.kind IN ('OUT','DROP')
+      AND m.created_at >= ${from}::date - 3 AND m.created_at < ${to}::date + 4
+      AND COALESCE(d.business_date, pos_business_day(m.account_id, m.branch_id, m.created_at AT TIME ZONE 'UTC')) BETWEEN ${from}::date AND ${to}::date
+    UNION ALL
+    SELECT e.branch_id::text, 'EXPENSE', e.amount FROM expenses e
+    WHERE e.branch_id = ANY(${ids}::uuid[]) AND e.payment_method = 'CASH_REGISTER' AND e.deleted_at IS NULL AND e.business_date BETWEEN ${from}::date AND ${to}::date
+  ) x GROUP BY 1, 2`;
+
 export const PRESET_ANSWERS: Record<string, Run> = {
   branch_top_products: branchTopProducts,
   branch_basket: branchBasket,
   branch_no_sales: branchNoSales,
   branch_list: branchList,
+  discounts,
+  cash_out: cashOut,
   daily_sales: dailySales,
   top_products: topProducts,
 };

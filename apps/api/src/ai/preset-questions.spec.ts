@@ -52,3 +52,16 @@ describe('hazır soruların eşleşmesi: satış ve ürünler', () => {
     expect(of('bu ay günlük satış trendi')).toEqual({ kind: 'month' });
   });
 });
+
+describe('hazır soruların eşleşmesi: gelir ve gider', () => {
+  it('dönemin indirimleri ve kasadan çıkan para', () => {
+    all('discounts', ['Geçen hafta ne kadar indirim yaptık', 'Bu ayki indirimler', 'İndirimlerin nedenlerine göre dağılımı', 'Kasım ayında indirim toplamı', 'Kadıköy geçen ay indirimler'], NAMES);
+    all('cash_out', ['Bugün kasadan çıkan para', 'Geçen hafta kasadan ne kadar para çıktı', 'Dün kasadan para çıkışı', 'Bu ay kasadan ödenen giderler'], NAMES);
+  });
+
+  it('bugünün indirimi ödeme aracında, nasıl yapılır ve hedef soruları dışarıda kalır', () => {
+    expect(matchTool('bugün indirim ne kadar')).toBe('payments_today');
+    not('discounts', ['İndirim nasıl yapılır', 'indirim nasıl tanımlanır', 'neden indirim yapıldı', 'indirim yapsam ne olur', 'öğrenciye indirim ne kadar', 'garsonların indirimleri', 'indirim hariç ciro']);
+    not('cash_out', ['Kasa nasıl kapatılır', 'Kasada ne kadar para var', 'kasa farkı ne kadar', 'kasadan para nasıl çıkarılır', 'bankadan çıkan para']);
+  });
+});

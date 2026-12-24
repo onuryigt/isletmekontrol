@@ -119,6 +119,23 @@ describe('hazır asistan soruları ve veri araçları', () => {
     await k('2026-12-20T11:00', [['Kahve', 'İçecek', 1, 10_000], ['Çay', 'İçecek', 2, 4_000]], { staff: 'Ali Yılmaz' });
     await m('2026-12-18T20:00', [['Lahmacun', 'Yiyecek', 7, 70_000]], { status: 'CANCELLED', staff: 'Ali Yılmaz' });
     await m('2026-12-21T10:00', [['Kahve', 'İçecek', 2, 20_000]], { staff: 'Ayşe Demir' });
+
+    // Kasa: gece yarısını geçen çekim oturumunun gününe yazılır; giriş, silinen gider ve nakit gider sayılmaz.
+    const drawer = await insert('pos_drawers', { account_id: A.accountId, branch_id: A.branchId });
+    const [{ id: owner }] = (await db.query('SELECT id FROM memberships WHERE account_id = $1 ORDER BY created_at LIMIT 1', [A.accountId])).rows;
+    const session = await insert('pos_drawer_sessions', { account_id: A.accountId, branch_id: A.branchId, drawer_id: drawer, terminal_id: randomUUID(), business_date: '2026-11-30', cashier_id: owner, cashier: 'Test', opened_by: 'Test', opening: 0, opened_at: utc('2026-11-30T09:00'), closed_at: utc('2026-12-01T01:00') });
+    const move = (branch: string, kind: string, amount: number, at: string, sessionId: string | null = null) => insert('pos_cash_movements', { account_id: A.accountId, branch_id: branch, member_id: owner, actor: 'Test', kind, amount, created_at: utc(at), session_id: sessionId, reason: 'Elden verildi' });
+    await move(A.branchId, 'OUT', 7_000, '2026-12-01T00:30', session);
+    await move(A.branchId, 'OUT', 3_000, '2026-12-10T12:00');
+    await move(A.branchId, 'OUT', 1_500, '2026-12-16T12:00');
+    await move(A.branchId, 'DROP', 25_000, '2026-12-16T18:00');
+    await move(A.branchId, 'IN', 90_000, '2026-12-16T18:30');
+    await move(kadikoy, 'DROP', 11_000, '2026-12-17T18:00');
+    const category = await insert('expense_categories', { account_id: A.accountId, business_id: A.businessId, name: 'Malzeme', updated_at: new Date() });
+    const spend = (branch: string, amount: number, method: string, deleted: Date | null = null) => insert('expenses', { account_id: A.accountId, business_id: A.businessId, branch_id: branch, category_id: category, business_date: '2026-12-16', amount, payment_method: method, created_by_name: 'Test', updated_at: new Date(), deleted_at: deleted });
+    await spend(A.branchId, 4_000, 'CASH_REGISTER');
+    await spend(A.branchId, 60_000, 'CASH_REGISTER', new Date());
+    await spend(A.branchId, 8_000, 'CASH');
   });
   afterAll(async () => {
     await db?.end();
@@ -269,6 +286,42 @@ describe('hazır asistan soruları ve veri araçları', () => {
       const one = await ask('Kadıköy geçen hafta en çok satan ürünler');
       expect(one.table.rows.map((x: unknown[]) => x.slice(0, 2))).toEqual([['Kahve', 5], ['Çay', 2]]);
       expect((await ask('Bugün en çok ne sattık?')).intent).toBe('top_products_today');
+    });
+  });
+
+  describe('gelir ve gider soruları', () => {
+    it('indirim toplamı ve dağılımı İndirimler raporuyla aynıdır', async () => {
+      for (const [text, range, token] of [['Bu ay ne kadar indirim yapıldı, hangi indirimler kullanıldı?', DECEMBER, A.token], ['Geçen hafta ne kadar indirim yaptık', LAST_WEEK, A.token], ['Bu ayki indirimler', { ...DECEMBER, branchId: A.branchId }, narrow]] as const) {
+        const a = await ask(text, token);
+        expect(a.intent).toBe('discounts');
+        const [names, reasons] = [await panel('/sales-reports/discounts', { ...range, groupBy: 'name' }), await panel('/sales-reports/discounts', { ...range, groupBy: 'reason' })];
+        const row = (kind: string) => (x: any) => [kind, x.label, x.receipts, tl(x.discount), pct(x.share)];
+        expect(a.table.rows).toEqual([...names.rows.map(row('İndirim adı')), ...reasons.rows.map(row('Neden'))]);
+        expect(a.content).toContain(`İndirim toplamı ${tl(names.totals.discount)}, ${names.totals.receipts} fişte`);
+      }
+      expect((await ask('Bu ayki indirimler')).content).toContain(`İndirim toplamı ${tl(7_000)}, 2 fişte`);
+      expect((await ask('Kasım ayında indirim toplamı')).content).toContain('indirimli fiş yok');
+    });
+
+    it('kasadan çıkan para kasa hareketleri ve kasa giderleriyle aynıdır', async () => {
+      const a = await ask('Bu ay kasadan ne kadar para çıktı?');
+      expect(a.intent).toBe('cash_out');
+      const moves = async (id: string) => (await panel(`/pos-admin/drawers/${id}`, { from: '2026-12-02T00:00', to: '2026-12-21T23:59' })).timeline as { kind: string; amount: number }[];
+      const sum = (rows: { kind: string; amount: number }[], kind: string) => rows.filter((r) => r.kind === kind).reduce((x, r) => x + r.amount, 0);
+      const [merkez, other] = [await moves(A.branchId), await moves(kadikoy)];
+      expect([sum(merkez, 'OUT'), sum(merkez, 'DROP'), sum(other, 'DROP')]).toEqual([4_500, 25_000, 11_000]);
+      expect(a.table.rows).toEqual([
+        [expect.stringContaining('Merkez'), 'Ara çekim', 1, tl(25_000)], [expect.stringContaining('Kadıköy'), 'Ara çekim', 1, tl(11_000)],
+        [expect.stringContaining('Merkez'), 'Para çıkışı', 2, tl(4_500)], [expect.stringContaining('Merkez'), 'Kasadan ödenen gider', 1, tl(4_000)],
+      ]);
+      expect(a.content).toContain(`Kasadan çıkan para ${tl(44_500)}`);
+      expect(JSON.stringify(a)).not.toContain('Elden verildi');
+      expect((await ask('Kasım ayında kasadan çıkan para')).content).toContain(`Kasadan çıkan para ${tl(7_000)}`);
+      const own = await ask('Bu ay kasadan ne kadar para çıktı?', narrow);
+      expect(own.content).toContain(`Kasadan çıkan para ${tl(33_500)}`);
+      expect(JSON.stringify(own)).not.toContain('Kadıköy');
+      expect((await ask('Dün kasadan para çıkışı')).content).toContain('kasadan para çıkışı kaydı yok');
+      expect((await ask('Bu ay kasadan ne kadar para çıktı?', bare)).table ?? null).toBeNull();
     });
   });
 

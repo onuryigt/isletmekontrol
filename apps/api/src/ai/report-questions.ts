@@ -148,6 +148,19 @@ export const REPORT_RULES: ReportRule[] = [
     not: new RegExp(`${STAFF.source}|\\b(?:kategori|saat|masa|kanal)\\w*|\\bsat(?:an|ilan) sube|\\bne kadar`),
     words: only('urun\\w*|ilk', SELLS),
   },
+  // ---- Hazır sorular: gelir ve gider ----
+  {
+    // Bugünün indirimi `payments_today` aracındadır.
+    key: 'discounts', period: MONTH, first: true, months: true, refuses: (spec) => spec.kind === 'today',
+    all: [/\bindirim\w*/],
+    words: only('indirim\\w*|iskonto\\w*|kullanil\\w*|uygulan\\w*|neden(?:i|ine|leri|lerine)|ad(?:i|ina|lari|larina)', SOLD),
+    not: /\bindirim(?:e|den|in) (?:gir|tanim|kur)/,
+  },
+  {
+    key: 'cash_out', period: MONTH, first: true, months: true,
+    all: [/\bkasa(?:dan|lardan|miz(?:dan)?)?\b/, /\b(?:para|nakit) (?:cik\w*|alin\w*|cekil\w*)|\bcik(?:an|is\w*|ti|tilar)\b|\bpara cikis\w*|\bara cekim\w*|\bodenen gider\w*/],
+    words: only('kasa(?:dan|lardan|miz|mizdan)?|nakit|cik\\w*|alin(?:di|an|mis)|ceki(?:m|len|ldi)\\w*|ara|odenen|gider\\w*'),
+  },
   // ---- Hazır sorular: şubeler ----
   {
     key: 'branch_top_products', period: MONTH, first: true, byBranch: true,

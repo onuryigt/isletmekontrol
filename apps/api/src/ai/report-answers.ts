@@ -25,7 +25,7 @@ import { change, nf, num, pctText, signedPct } from './answer-format';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
 import { UNITS_CHANGED, unitsOf } from './coverage';
-import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission } from './preset-answers';
+import { PRESET_ANSWERS, PRESET_PERMISSION, type PresetKit, type ReportPermission, tillOut } from './preset-answers';
 import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
 import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
@@ -582,7 +582,7 @@ const weekly = (p: Period): Period => (p.label === TODAY || p.label === YESTERDA
 const unitOrAll = (unit: Unit | string): Unit => (typeof unit === 'string' ? {} : unit);
 
 /** Satışı olmayan işletmelerin de sayıldığı raporlar ve baktıkları kayıtlar. */
-type Idle = 'finance' | 'stock';
+type Idle = 'finance' | 'stock' | 'till';
 export interface CollectOpts {
   idle?: Idle;
   /** Para birimlerinin arandığı günler; varsayılanı yanıtın dönemi. */
@@ -594,6 +594,7 @@ export interface CollectOpts {
 
 /** Dönemde kaydı olan şubeler. Yalnız kapsamı belirler; tutarlar raporlardan gelir. */
 function recordedIn(idle: Idle, ids: string[], range: DayRange) {
+  if (idle === 'till') return Prisma.sql`SELECT DISTINCT branch AS id FROM (${tillOut(ids, range.from, range.to)}) t`;
   const from = (table: string, day: string, live = 'TRUE') =>
     Prisma.sql`SELECT branch_id::text AS id FROM ${Prisma.raw(table)} WHERE branch_id = ANY(${ids}::uuid[]) AND ${Prisma.raw(day)} BETWEEN ${range.from}::date AND ${range.to}::date AND ${Prisma.raw(live)}`;
   const parts = idle === 'stock'
