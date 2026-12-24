@@ -270,6 +270,7 @@ export class LeaveTermsService {
           }
         }
         removed = (await tx.shift.deleteMany({ where: { id: { in: shifts.map((s) => s.id) } } })).count;
+        this.notifications.signal('SHIFTS', [m.id]);
       }
       const leave = await tx.leaveRequest.create({
         data: {
@@ -363,6 +364,7 @@ export class LeaveTermsService {
       const max = daysInclusive(leave.startDate, leave.endDate);
       if (dto.workDays > max) throw new BadRequestException(tmsg('İş günü takvim gününden ({gun}) fazla olamaz.', { gun: max }));
       const updated = await tx.leaveRequest.update({ where: { id }, data: { workDays: dto.workDays }, include: LEAVE_INCLUDE });
+      this.notifications.signal('LEAVES', [leave.membershipId]);
       await audit(tx, access, {
         action: 'leave.work_days_changed',
         entityType: 'LeaveRequest',
@@ -509,6 +511,7 @@ export class LeaveTermsService {
       const row = await tx.leaveBalanceAdjustment.create({
         data: { accountId: access.accountId, membershipId: m.id, effectiveOn: parseDay(dto.effectiveOn)!, days, kind: dto.kind, note: dto.note, createdById: access.userId },
       });
+      this.notifications.signal('LEAVES', [m.id]);
       await audit(tx, access, {
         action: 'leave.balance_adjusted',
         entityType: 'LeaveBalanceAdjustment',
@@ -526,6 +529,7 @@ export class LeaveTermsService {
       const { m } = await this.person(tx, access, row.membershipId, ['LEAVE_MANAGE']);
       if (m.id === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendi bakiyenizi düzeltemezsiniz.');
       await tx.leaveBalanceAdjustment.delete({ where: { id } });
+      this.notifications.signal('LEAVES', [m.id]);
       await audit(tx, access, {
         action: 'leave.balance_adjustment_removed',
         entityType: 'LeaveBalanceAdjustment',
@@ -710,6 +714,7 @@ export class LeaveTermsService {
       if (!row) throw new NotFoundException('İşaret bulunamadı.');
       const { m } = await this.person(tx, access, row.membershipId, ['LEAVE_MANAGE', 'SHIFT_MANAGE']);
       await tx.weeklyOffDay.delete({ where: { id } });
+      this.notifications.signal('LEAVES', [m.id]);
       await audit(tx, access, { action: 'weekly_off.removed', entityType: 'WeeklyOffDay', entityId: id, meta: { person: m.user.fullName, day: isoDay(row.day) } });
       return { deleted: true };
     });

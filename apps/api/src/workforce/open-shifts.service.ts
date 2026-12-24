@@ -243,6 +243,7 @@ export class OpenShiftsService {
           exclude: access.membershipId,
         });
       }
+      this.notifications.signal('SHIFTS', await this.staffOf(tx, access.accountId, r.branchId));
       await audit(tx, access, {
         action: 'open_shift.filled',
         entityType: 'OpenShift',
@@ -276,6 +277,7 @@ export class OpenShiftsService {
           });
         }
       }
+      this.notifications.signal('SHIFTS', await this.staffOf(tx, access.accountId, r.branchId));
       await audit(tx, access, { action: 'open_shift.cancelled', entityType: 'OpenShift', entityId: r.id, meta: { branch: r.branch.name } });
       const fresh = (await tx.openShift.findUniqueOrThrow({ where: { id }, include: OPEN_SHIFT_INCLUDE })) as OpenShiftRow;
       return this.managerView(tx, fresh, Date.now());
@@ -371,10 +373,12 @@ export class OpenShiftsService {
     return this.db.run(access, async (tx) => {
       const app = await tx.openShiftApplication.findUnique({
         where: { openShiftId_membershipId: { openShiftId: id, membershipId: access.membershipId } },
+        include: { openShift: { select: { branch: { select: { id: true, businessId: true } } } } },
       });
       if (!app) throw new NotFoundException('Başvuru bulunamadı.');
       if (app.status !== 'APPLIED') throw new ConflictException('Bu başvuru sonuçlanmış; geri çekilemez.');
       await tx.openShiftApplication.update({ where: { id: app.id }, data: { status: 'WITHDRAWN' } });
+      this.notifications.signal('SHIFTS', [access.membershipId, ...(await membersCoveringBranch(tx, access.accountId, 'SHIFT_MANAGE', app.openShift.branch))]);
       return { withdrawn: true };
     });
   }

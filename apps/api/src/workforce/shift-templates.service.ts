@@ -586,6 +586,8 @@ export class ShiftTemplatesService {
     }
     const removeIds = plan.existing.filter((e) => e.action === 'REMOVE').map((e) => e.id);
     if (removeIds.length) await tx.shift.deleteMany({ where: { id: { in: removeIds } } });
+    // Saati geçmiş vardiya bildirimsiz kalkar.
+    this.notifications.signal('SHIFTS', plan.existing.filter((e) => e.action === 'REMOVE').map((e) => e.membershipId));
     const cancelIds = plan.existingOpen.filter((o) => o.action === 'CANCEL').map((o) => o.id);
     if (cancelIds.length) {
       await tx.openShift.updateMany({ where: { id: { in: cancelIds }, status: 'OPEN' }, data: { status: 'CANCELLED', cancelledAt: now } });

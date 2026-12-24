@@ -163,6 +163,8 @@ export class LeavesService {
         data: { status: 'CANCELLED' },
         include: LEAVE_INCLUDE,
       });
+      // Bekleyen talep onaylayanların listesinden düşer; bildirim gitmez.
+      this.notifications.signal('LEAVES', [access.membershipId, ...(await membersCoveringPerson(tx, access.accountId, 'LEAVE_APPROVE', access.membershipId))]);
       return leaveView(updated, (await loadLeaveConfig(tx)).types);
     });
   }
@@ -373,6 +375,7 @@ export class LeavesService {
         recipients: [updated.membershipId],
         exclude: access.membershipId,
       });
+      this.notifications.signal('LEAVES', await membersCoveringPerson(tx, access.accountId, 'LEAVE_APPROVE', updated.membershipId));
       await audit(tx, access, {
         action: 'leave.decided',
         entityType: 'LeaveRequest',

@@ -254,6 +254,9 @@ export class ShiftSuggestService {
             exclude: access.membershipId,
           });
         }
+      } else {
+        // "Bildirim gönderme" seçildi: zil çalmaz, açık vardiya ekranı tazelenir.
+        this.notifications.signal('SHIFTS', stored.map((s) => s.membershipId));
       }
       return { id: run.id, created: stored.length, minutes, notified: !!dto.notify, warnings: warnings.slice(0, 20), warningCount: warnings.length };
     });
@@ -424,6 +427,8 @@ export class ShiftSuggestService {
             exclude: access.membershipId,
           });
         }
+      } else {
+        this.notifications.signal('SHIFTS', removable.map((s) => s.membershipId));
       }
       return { id, removed: removable.length, kept };
     });
