@@ -172,4 +172,44 @@ describe('vardiya kuralları', () => {
       expect(item.reason).toContain('haftada en fazla 10 saat yazılabilir');
     });
   });
+
+  describe('geçmişten hazır vardiya önerisi', () => {
+    /** Geçmişe elle yazılmış vardiyalar (ekran geçmişe de vardiya yazdırır). */
+    const past = (branchId: string, who: Person, daysAgo: number, from: string, to: string) => {
+      const d = addDays(today, -daysAgo);
+      return db.query(
+        `INSERT INTO shifts (id, account_id, branch_id, membership_id, starts_at, ends_at, created_by_id, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, ($4::timestamptz AT TIME ZONE 'UTC'), ($5::timestamptz AT TIME ZONE 'UTC'), (SELECT user_id FROM memberships WHERE id = $3), now(), now())`,
+        [A.accountId, branchId, who.membershipId, ist(d, from), ist(to < from ? addDays(d, 1) : d, to)],
+      );
+    };
+    const suggested = (p: { token: string }, account = A) => api(p, account).get(`/planning/quick-shifts/suggestions?businessId=${A.businessId}`);
+
+    it('son 8 haftanın en sık saatleri, tanımlı olanlar çıkarılarak ve yetkili şubelerden gelir', async () => {
+      for (const d of [2, 3, 4, 5]) await past(A.branchId, ali, d, '09:00', '17:00');
+      for (const d of [6, 7, 8]) await past(A.branchId, ali, d, '18:00', '02:00');
+      for (const d of [9, 10]) await past(kadikoyId, kmgr, d, '07:00', '15:00');
+      await past(A.branchId, ali, 12, '11:15', '13:45');
+      for (const d of [60, 61, 62, 63, 64]) await past(A.branchId, ali, d, '05:00', '06:00');
+
+      const all = (await suggested(A).expect(200)).body;
+      expect(all).toMatchObject({ weeks: 8, since: addDays(today, -56) });
+      expect(all.items).toEqual([
+        { startMinute: 540, endMinute: 1020, start: '09:00', end: '17:00', overnight: false, durationMinutes: 480, count: 4 },
+        { startMinute: 1080, endMinute: 120, start: '18:00', end: '02:00', overnight: true, durationMinutes: 480, count: 3 },
+        { startMinute: 420, endMinute: 900, start: '07:00', end: '15:00', overnight: false, durationMinutes: 480, count: 2 },
+      ]);
+      const quick = await api(A).post('/planning/quick-shifts').send({ businessId: A.businessId, name: 'Gündüz', startMinute: 540, endMinute: 1020 }).expect(201);
+      // Merkezin müdürü Kadıköy'ün saatlerini görmez.
+      expect((await suggested(mgr).expect(200)).body.items.map((i: any) => i.start)).toEqual(['18:00']);
+      await api(A).post(`/planning/quick-shifts/${quick.body.id}/archive`).expect(200);
+      expect((await suggested(mgr).expect(200)).body.items.map((i: any) => i.start)).toEqual(['09:00', '18:00']);
+    });
+
+    it('personel açamaz; başka hesap boş alır', async () => {
+      await suggested(ali).expect(403);
+      expect((await suggested(B, B).expect(200)).body.items).toEqual([]);
+      await api(A).get('/planning/quick-shifts/suggestions').expect(400);
+    });
+  });
 });
