@@ -18,6 +18,8 @@ export class AppGiftDto {
   @IsString() @Length(4, 20) toCode!: string;
   @IsInt() @Min(1) @Max(10_000_000) points!: number;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 140) note?: string | null;
+  /** Yanıtı kaybolan isteğin tekrarı (bkz. mobile-repeat); boş değer gönderilmemiş sayılır. */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 export class AppSubscribeDto {
   @IsString() @Length(10, 1000) endpoint!: string;
@@ -89,6 +91,7 @@ export class PartialRefundDto extends BusinessQueryDto {
 // ---- ikinci tur ----
 export class AppRedeemDto {
   @IsUUID() productId!: string;
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 export class AppRateDto {
   @IsIn(['VISIT', 'ORDER']) kind!: 'VISIT' | 'ORDER';
@@ -162,4 +165,6 @@ export class PickupOrderDto extends RequestDto {
 
 export class PosGiftCodeDto {
   @IsString() @Length(6, 12) code!: string;
+  /** Verilirse aynı kodun aynı adisyonda yinelenen isteği ilk sonucu alır. */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }

@@ -359,37 +359,52 @@ export class MobileAppService {
   }
 
   /** Üyeden üyeye puan ya da damga hediyesi; alıcıya bildirim gider. */
-  async gift(raw: string | undefined, dto: { toCode: string; points: number; note?: string | null }) {
-    const prepared = await this.member(raw, async (tx, { member, program }) => {
+  async gift(raw: string | undefined, dto: { toCode: string; points: number; note?: string | null; clientRequestId?: string | null }) {
+    const prepared = await refuseReused(this.member(raw, async (tx, { member: seen, program }) => {
+      const note = dto.note?.trim().slice(0, 140) || null;
+      const id = await lockRequest(tx, dto.clientRequestId);
+      const prev = id && (await tx.mobilePointGift.findUnique({ where: { id } }));
+      if (prev) {
+        const to = await tx.loyaltyMember.findUnique({ where: { id: prev.toMemberId }, select: { code: true } });
+        if (prev.fromMemberId !== seen.id || prev.points !== dto.points || prev.note !== note || to?.code !== normalizeMemberCode(dto.toCode)) requestReused();
+        const now = await tx.loyaltyMember.findUnique({ where: { id: seen.id }, select: { balance: true } });
+        return { gift: prev, balance: now?.balance ?? 0, notify: null };
+      }
       if (program.type === 'DISCOUNT') throw new BadRequestException('Bu programda hediye edilecek puan yok.');
-      if (member.frozenAt) throw new ForbiddenException('Kartınız incelemede; hediye gönderilemez.');
       const code = normalizeMemberCode(dto.toCode);
       if (!code) throw new BadRequestException('Alıcının kart kodunu girin.');
-      if (code === member.code) throw new BadRequestException('Kendinize hediye gönderemezsiniz.');
+      if (code === seen.code) throw new BadRequestException('Kendinize hediye gönderemezsiniz.');
       if (!Number.isInteger(dto.points) || dto.points <= 0) throw new BadRequestException('Hediye miktarı pozitif olmalı.');
-      const to = await tx.loyaltyMember.findFirst({ where: { businessId: member.businessId, code, deletedAt: null, archivedAt: null } });
-      if (!to) throw new NotFoundException('Bu kart koduyla üye bulunamadı.');
+      const found = await tx.loyaltyMember.findFirst({ where: { businessId: seen.businessId, code, deletedAt: null, archivedAt: null }, select: { id: true } });
+      const gone = () => new NotFoundException('Bu kart koduyla üye bulunamadı.');
+      if (!found) throw gone();
+      // Bakiye, dondurma ve günlük sınır kilitten sonra okunur.
+      await lockMembers(tx, seen.id, found.id);
+      const member = await tx.loyaltyMember.findUniqueOrThrow({ where: { id: seen.id } });
+      const to = await tx.loyaltyMember.findUnique({ where: { id: found.id } });
+      if (member.frozenAt) throw new ForbiddenException('Kartınız incelemede; hediye gönderilemez.');
+      if (!to || to.deletedAt || to.archivedAt) throw gone();
       if (to.frozenAt) throw new BadRequestException('Alıcının kartı şu anda hediye alamıyor.');
       const since = new Date(Date.now() - 86_400_000);
       const today = await tx.mobilePointGift.count({ where: { fromMemberId: member.id, createdAt: { gte: since } } });
       if (today >= GIFTS_PER_DAY) throw new HttpException({ statusCode: 429, code: 'GIFT_LIMIT', message: tmsg('Günde en çok {sayi} hediye gönderebilirsiniz.', { sayi: GIFTS_PER_DAY }) }, HttpStatus.TOO_MANY_REQUESTS);
       if (member.balance < dto.points) throw new BadRequestException('Bakiyeniz yetmiyor.');
-      const note = dto.note?.trim().slice(0, 140) || null;
-      const gift = await tx.mobilePointGift.create({ data: { accountId: member.accountId, businessId: member.businessId, fromMemberId: member.id, toMemberId: to.id, points: dto.points, note } });
+      const gift = await tx.mobilePointGift.create({ data: { id, accountId: member.accountId, businessId: member.businessId, fromMemberId: member.id, toMemberId: to.id, points: dto.points, note } });
       const label = `Uygulamadan hediye`;
       await applyTx(tx, member, { kind: 'ADJUST', points: -dto.points, note: `${label}: ${to.code} kartına`, createdByName: 'Müşteri uygulaması' });
       await applyTx(tx, to, { kind: 'ADJUST', points: dto.points, note: `${label}: ${member.code} kartından`, createdByName: 'Müşteri uygulaması' });
       const after = await tx.loyaltyMember.findUnique({ where: { id: member.id }, select: { balance: true } });
-      // Bakiye aynı anda başka işlemle düşmüş olabilir: eksiye inerse işlem geri alınır.
-      if (!after || after.balance < 0) throw new BadRequestException('Bakiyeniz yetmiyor.');
       // Alıcıya giden ileti: işletmenin varsayılan dili.
       const lang = await accountLanguage(tx, member.accountId);
       const v = { ad: member.name.split(' ')[0], sayi: dto.points, tutar: (dto.points / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) };
       const body = program.type === 'STAMP' ? t(lang, '{ad} size {sayi} damga gönderdi.', v) : t(lang, '{ad} size {tutar} TL puan gönderdi.', v);
-      return { gift, to, from: member, title: t(lang, 'Hediye puan geldi'), body, balance: after.balance };
-    });
-    await this.notifyMembers(prepared.from.accountId, prepared.from.businessId, [prepared.to.id], { title: prepared.title, body: prepared.body, url: '/uye' }, { kind: 'GIFT' });
-    return { id: prepared.gift.id, balance: prepared.balance };
+      return { gift, balance: after?.balance ?? 0, notify: { title: t(lang, 'Hediye puan geldi'), body, url: '/uye' } };
+    }));
+    const { gift, balance, notify } = prepared;
+    if (!notify) return { id: gift.id, balance, duplicate: true };
+    // Hediye yazıldı: bildirim gidemese de istek başarılıdır (yoksa ekran ikinci hediyeye yönlendirirdi).
+    await this.notifyMembers(gift.accountId, gift.businessId, [gift.toMemberId], notify, { kind: 'GIFT' }).catch(() => Logger.warn('Hediye bildirimi gönderilemedi.'));
+    return { id: gift.id, balance };
   }
 
   subscribe(raw: string | undefined, dto: { endpoint: string; p256dh: string; auth: string }) {

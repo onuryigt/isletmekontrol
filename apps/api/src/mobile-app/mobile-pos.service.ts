@@ -594,12 +594,18 @@ export class MobilePosService {
    * iki adisyona eklenemez), sonra kasiyerin kendi yetkisiyle ürün eklenir ve ikram edilir.
    * Ekleme ya da ikram düşerse kod yeniden açılır ve eklenen kalem kaldırılır.
    */
-  async redeemAtPos(ctx: StaffCtx, ticketId: string, rawCode: string) {
+  async redeemAtPos(ctx: StaffCtx, ticketId: string, rawCode: string, repeatable = false) {
     const code = String(rawCode ?? '').replace(/\D/g, '');
     if (code.length !== 6) throw new BadRequestException('6 haneli teslim kodunu girin.');
     const prep = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findFirst({ where: { id: ticketId, branchId: ctx.branchId }, select: { id: true, status: true, version: true } });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      // Yanıtı kaybolan teslimin tekrarı: kod bu adisyonda kullanılmış ve kalemi eklenmiş.
+      const past = repeatable && (await tx.mobileGiftRedemption.findFirst({ where: { businessId: ctx.businessId, code, ticketId, status: 'REDEEMED', ticketLineId: { not: null } }, orderBy: { closedAt: 'desc' } }));
+      if (past) {
+        const m = await tx.loyaltyMember.findUnique({ where: { id: past.memberId }, select: { name: true, code: true } });
+        return { past, memberName: m ? `${firstName(m.name)} · ${maskCustomer(m.code) ?? ''}` : '' };
+      }
       if (t.status !== 'OPEN') throw new ConflictException('Hediye yalnız açık adisyona eklenir.');
       const r = await tx.mobileGiftRedemption.findFirst({ where: { businessId: ctx.businessId, code, status: 'ISSUED' } });
       if (!r) throw new NotFoundException('Bu kodla açık hediye yok.');
@@ -614,6 +620,7 @@ export class MobilePosService {
       const m = await tx.loyaltyMember.findUnique({ where: { id: r.memberId }, select: { name: true, code: true } });
       return { t, r, product, before, reason, memberName: m ? `${firstName(m.name)} · ${maskCustomer(m.code) ?? ''}` : '' };
     });
+    if ('past' in prep) return { productName: prep.past!.productName, memberName: prep.memberName, lineId: prep.past!.ticketLineId, ticket: await this.tickets.get(ctx, ticketId), duplicate: true };
     const { r, product, before, reason } = prep;
     let lineId: string | null = null;
     try {
