@@ -89,6 +89,12 @@ describe('ana sayfa kartları', () => {
       expect(hourly[14]).toMatchObject({ net: 0, receipts: 0 });
       expect((await period({ ...q, branchId: second })).sales.hourly[13].net).toBe(3_000);
       expect((await period(q, manager)).sales.hourly[13].net).toBe(-2_000);
+      // Saat dilimi başka olan şubenin satışı kendi saatine düşer.
+      await db.query(`UPDATE branches SET timezone = 'Asia/Dubai' WHERE id = $1`, [second]);
+      const mixed = (await period(q)).sales;
+      await db.query('UPDATE branches SET timezone = NULL WHERE id = $1', [second]);
+      expect([mixed.hourly[13].net, mixed.hourly[14].net]).toEqual([-2_000, 3_000]);
+      expect(sum(mixed.hourly)).toBe(mixed.total.net);
     });
 
     it('açık masa anlıktır: her dönemde aynı sayı; şube, hesap ve kapanış izlenir', async () => {
