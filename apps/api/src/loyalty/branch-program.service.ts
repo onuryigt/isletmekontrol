@@ -7,7 +7,7 @@ import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch, type FinBranch } from '../finance/finance-common';
 import { tmsg } from '../i18n/msg';
-import { lockProgram, ownProgram } from './loyalty-pool';
+import { lockProgram, lockRules, ownProgram } from './loyalty-pool';
 import { AUDITED_RULES } from './loyalty';
 import { tierRow, type Tier, writeTiers } from './loyalty-tiers';
 import type { ProgramRulesDto } from './loyalty.dto';
@@ -135,7 +135,8 @@ export class BranchProgramService {
   save(access: Access, branchId: string, dto: ProgramRulesDto) {
     requireLoyalty(access, MANAGE);
     return this.db.run(access, async (tx) => {
-      await coveredBranch(tx, access, branchId, MANAGE);
+      const { businessId } = await coveredBranch(tx, access, branchId, MANAGE);
+      await lockRules(tx, access.accountId, businessId);
       const own = await ownProgram(tx, branchId);
       if (!own) throw conflict('NO_OWN_PROGRAM', NO_OWN_PROGRAM);
       // Boş gelen alan aynen kalır; yalnız indirim tavanı ve kullanım süresi boş olabilir.

@@ -83,6 +83,21 @@ describe('Sadakat programı değişirken', () => {
     expect((await b).status).toBe(409);
   });
 
+  it('şubenin kuralı aynı anda iki kez kaydedilirse işlem kaydındaki eski değer doğrudur', async () => {
+    await split();
+    const save = (earnRateBp: number) => api(A).put(`${base}/${sube}`).send({ name: 'Sahil kartı', active: true, earnRateBp }).then((r) => r);
+    await block.query('BEGIN');
+    await block.query('SELECT 1 FROM loyalty_branch_programs WHERE branch_id = $1 FOR UPDATE', [sube]);
+    const a = save(2_000);
+    await waiting(1);
+    const b = save(3_000);
+    await waiting(2);
+    await block.query('ROLLBACK');
+    expect([(await a).status, (await b).status]).toEqual([200, 200]);
+    const { rows } = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'loyalty.branch_program_saved' ORDER BY created_at DESC, id DESC LIMIT 1`, [A.accountId]);
+    expect(rows[0].meta.changes.earnRateBp).toEqual({ before: 2_000, after: 3_000 });
+  });
+
   it('ayrılan şubenin yeniden gelen fişi bakiyeyi eksiye düşürmez, işlemler birbirini kilitlemez', async () => {
     const m = await newMember('Fişli Üye');
     await push(sube, 'Y-1', 1_000, m.code).expect(200);
