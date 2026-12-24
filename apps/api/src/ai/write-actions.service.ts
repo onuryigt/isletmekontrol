@@ -5,7 +5,7 @@
  *  - Yazma, bağlantı sahibinin GÜNCEL yetkisiyle ilgili servis üzerinden
  *    yapılır (şube kapsamı, modül ve iş kuralları orada denetlenir).
  *  - Fatura, tahsilat ve vardiya yalnız taslak olarak yazılır. Cari kart açma
- *    ve güncelleme öneridir; panelde, ilgili izni olan bir kişi onaylayınca
+ *    ve güncelleme, fatura satırı eşlemesi ve stok kartı öneridir; panelde, ilgili izni olan bir kişi onaylayınca
  *    uygulanır. Bağlantının sahibi de onaylayabilir: onay adımı yapay zekâ ile
  *    kayıt arasındaki insan denetimidir (küçük işletmede ikinci kişi şartı
  *    özelliği kullanılamaz kılar). Onaylayan ayrıca denetim kaydına geçer.
@@ -14,19 +14,28 @@
  */
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isUUID } from 'class-validator';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { InvoicesService } from '../finance/invoices.service';
+import { coversAnyBranch } from '../finance/ledger-common';
+import { LINE_MATCH_PERMS, textKeyOf } from '../finance/line-matches';
+import type { SaveLineMatchDto } from '../finance/line-matches.dto';
+import { LineMatchesService } from '../finance/line-matches.service';
 import { PartiesService } from '../finance/parties.service';
 import { CsvColumn } from '../reports/csv';
-import { exportFile, ExportFile } from '../stock/stock-products.service';
+import { PRODUCT_TYPES, type ProductType } from '../stock/stock';
+import { ensureUnits } from '../stock/stock-common';
+import type { CreateProductDto } from '../stock/stock.dto';
+import { exportFile, ExportFile, StockProductsService } from '../stock/stock-products.service';
 import { ShiftDraftsService } from '../workforce/shift-drafts.service';
 import { assertCanConnect } from './connection-scope';
 import {
   assertOwnWriteTools,
+  BUSINESS_LOOKUPS,
   chosenWriteTools,
   grantedWriteTools,
   INVOICE_PERMS,
@@ -35,6 +44,7 @@ import {
   PARTY_PERMS,
   parseWrite,
   SHIFT_PERMS,
+  STOCK_ITEM_PERMS,
   usableWriteTools,
   withLookupKinds,
   WRITE_KIND_LABEL,
@@ -72,6 +82,14 @@ const ENTITY: Record<WriteKind, string> = {
   PARTY_CREATE: 'LEDGER_PARTY',
   PARTY_UPDATE: 'LEDGER_PARTY',
   SHIFT_DRAFT: 'SHIFT_DRAFT',
+  LINE_MATCH: 'LINE_MATCH',
+  STOCK_ITEM: 'STOCK_PRODUCT',
+};
+
+/** Öneride gösterilen alanlar, sırasıyla. */
+const DETAIL_FIELDS: Record<string, [string, string][]> = {
+  LINE_MATCH: [['businessId', 'İşletme'], ['lineText', 'Fatura satırı'], ['supplierPartyId', 'Tedarikçi'], ['productId', 'Stok kartı'], ['unitId', 'Birim'], ['multiplier', 'Çarpan'], ['barcode', 'Barkod'], ['supplierCode', 'Tedarikçi ürün kodu']],
+  STOCK_ITEM: [['businessId', 'İşletme'], ['name', 'Ad'], ['type', 'Tür'], ['categoryId', 'Kategori'], ['unitId', 'Birim'], ['code', 'Stok kodu'], ['barcodes', 'Barkod'], ['brand', 'Marka'], ['criticalLevel', 'Kritik seviye'], ['notes', 'Not']],
 };
 
 /** Panelde nereye gidilir. */
@@ -80,6 +98,8 @@ export function entityPath(kind: string, id: string | null): string | null {
   if (kind === 'INVOICE_DRAFT' || kind === 'COLLECTION_DRAFT') return `/panel/finans/faturalar/${id}/duzenle`;
   if (kind === 'PARTY_CREATE' || kind === 'PARTY_UPDATE') return `/panel/finans/cariler/${id}`;
   if (kind === 'SHIFT_DRAFT') return '/panel/vardiya';
+  if (kind === 'LINE_MATCH') return '/panel/finans/fatura-eslesmeleri';
+  if (kind === 'STOCK_ITEM') return `/panel/stok/urunler/${id}`;
   return null;
 }
 
@@ -106,6 +126,8 @@ export class AiWriteActionsService {
     private readonly invoices: InvoicesService,
     private readonly parties: PartiesService,
     private readonly shiftDrafts: ShiftDraftsService,
+    private readonly lineMatches: LineMatchesService,
+    private readonly products: StockProductsService,
   ) {}
 
   /** Bağlantıda görünecek yazma araçları (yazma açıksa): izin verilen ve kişinin yetkisi yetenler. */
@@ -131,7 +153,7 @@ export class AiWriteActionsService {
         return { text: errText(e), structured: { tool: name, error: 'INVALID_INPUT' }, isError: true };
       }
     }
-    let parsed;
+    let parsed: Awaited<ReturnType<typeof parseWrite>>;
     try {
       parsed = await parseWrite(t, args);
     } catch (e) {
@@ -148,6 +170,17 @@ export class AiWriteActionsService {
           if (!isHttp(e)) throw e;
           return { text: errText(e), structured: { tool: name, error: 'NOT_FOUND' }, isError: true };
         }
+      }
+      // Uygulanamayacak öneri kişinin önüne gelmez: aynı kurallar yazmadan önce de sınanır.
+      try {
+        if (parsed.kind === 'LINE_MATCH') {
+          const { productName } = await this.lineMatches.check(access, parsed.payload as unknown as SaveLineMatchDto);
+          parsed = { ...parsed, summary: `${parsed.summary} -> ${productName}` };
+        }
+        if (parsed.kind === 'STOCK_ITEM') await this.products.checkCreate(access, parsed.payload as unknown as CreateProductDto);
+      } catch (e) {
+        if (!isHttp(e)) throw e;
+        return { text: `Öneri kaydedilmedi: ${errText(e)}`, structured: { tool: name, error: 'INVALID_INPUT' }, isError: true };
       }
       const row = await this.db.run(access, async (tx) => {
         const r = await tx.aiWriteAction.create({
@@ -259,6 +292,14 @@ export class AiWriteActionsService {
         await this.parties.update(access, targetId!, payload as never);
         return { entityId: targetId!, warnings: [] };
       }
+      case 'LINE_MATCH': {
+        const r = await this.lineMatches.create(access, payload as unknown as SaveLineMatchDto);
+        return { entityId: r.id, warnings: [] };
+      }
+      case 'STOCK_ITEM': {
+        const r = await this.products.create(access, payload as unknown as CreateProductDto);
+        return { entityId: r.id, warnings: [] };
+      }
     }
   }
 
@@ -276,13 +317,14 @@ export class AiWriteActionsService {
 
   private async lookup(access: Access, raw: unknown, granted: readonly string[]): Promise<WriteToolOutput> {
     const a = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
-    const extra = Object.keys(a).filter((k) => k !== 'tur' && k !== 'ara');
+    const extra = Object.keys(a).filter((k) => k !== 'tur' && k !== 'ara' && k !== 'isletmeId');
     if (extra.length) throw new WriteInputError(`Tanınmayan alan: ${extra.join(', ')}.`);
     const tur = a.tur;
     const kinds = lookupKinds(usableWriteTools(access, granted).map((t) => t.name));
     if (typeof tur !== 'string' || !kinds.includes(tur)) throw new WriteInputError(`"tur" şunlardan biri olmalı: ${kinds.join(', ')}.`);
     const ara = typeof a.ara === 'string' ? a.ara.trim().slice(0, 60) : '';
-    const writePerms = [...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS];
+    const writePerms = [...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS, ...STOCK_ITEM_PERMS];
+    if (BUSINESS_LOOKUPS.includes(tur)) return this.businessLookup(access, tur, a.isletmeId, ara);
     return this.db.run(access, async (tx) => {
       if (tur === 'sube') {
         const rows = await tx.branch.findMany({
@@ -333,9 +375,77 @@ export class AiWriteActionsService {
     });
   }
 
+  /** Stok önerilerinin kimlikleri; yalnız kişinin fatura girdiği ya da stoğunu yönettiği işletmede. */
+  private async businessLookup(access: Access, tur: string, isletmeId: unknown, ara: string): Promise<WriteToolOutput> {
+    if (!isUUID(isletmeId)) throw new WriteInputError('Bu arama için "isletmeId" gerekli (tur: sube ile bulun).');
+    const businessId = isletmeId as string;
+    const reply = <T extends object>(items: T[], line: (i: T) => string, none: string): WriteToolOutput => ({ text: items.length ? items.map(line).join('\n') : none, structured: { tur, items }, isError: false });
+    if (tur === 'eslenmemis_satir') {
+      const { items } = await this.lineMatches.unmatched(access, { businessId, q: ara || undefined, limit: 20 });
+      const taxIds = items.map((i) => i.supplierTaxId).filter((x): x is string => !!x);
+      const cards = taxIds.length ? await this.db.run(access, (tx) => tx.ledgerParty.findMany({ where: { businessId, isSupplier: true, archivedAt: null, taxId: { in: taxIds } }, select: { id: true, taxId: true } })) : [];
+      const cardOf = new Map(cards.map((c) => [c.taxId, c.id]));
+      return reply(
+        items.map((i) => ({ satirAdi: i.name, tedarikci: i.supplierName, cariId: i.supplierPartyId ?? cardOf.get(i.supplierTaxId) ?? null, barkod: i.barcode, tedarikciKodu: i.code, adet: i.count, oneriUrunId: i.suggestion?.productId ?? null, oneriUrun: i.suggestion?.productName ?? null })),
+        (i) => `${i.satirAdi} (${i.tedarikci ?? 'tedarikçi yok'}, ${i.adet} kez) — cariId: ${i.cariId ?? 'yok'}${i.oneriUrun ? `; aday: ${i.oneriUrun} (${i.oneriUrunId})` : ''}`,
+        'Eşlenmemiş fatura satırı yok.',
+      );
+    }
+    return this.db.run(access, async (tx) => {
+      const known = await tx.business.count({ where: { id: businessId } });
+      if (!known || !(await coversAnyBranch(tx, access, businessId, [...LINE_MATCH_PERMS, ...STOCK_ITEM_PERMS]))) throw new WriteInputError('Bu işletme yetki alanınızda değil.');
+      if (tur === 'stok') {
+        const rows = await tx.stockProduct.findMany({
+          where: { businessId, archivedAt: null, ...(ara ? { OR: [trContains('name', ara), trContains('code', ara), { barcodes: { some: { barcode: ara } } }] } : {}) },
+          select: { id: true, name: true, code: true, unitId: true },
+          orderBy: { name: 'asc' },
+          take: 20,
+        });
+        return reply(rows.map((r) => ({ urunId: r.id, ad: r.name, kod: r.code, birimId: r.unitId })), (r) => `${r.ad} (${r.kod}) — urunId: ${r.urunId}, birimId: ${r.birimId}`, 'Eşleşen stok kartı yok.');
+      }
+      if (tur === 'stok_kategorisi') {
+        const rows = await tx.stockCategory.findMany({ where: { businessId, archivedAt: null, ...(ara ? trContains('name', ara) : {}) }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 20 });
+        return reply(rows.map((r) => ({ kategoriId: r.id, ad: r.name })), (r) => `${r.ad} — kategoriId: ${r.kategoriId}`, 'Eşleşen stok kategorisi yok.');
+      }
+      await ensureUnits(tx, access.accountId);
+      const rows = await tx.stockUnit.findMany({ where: { archivedAt: null, ...(ara ? { OR: [trContains('name', ara), { abbreviation: { equals: ara, mode: 'insensitive' as const } }] } : {}) }, select: { id: true, name: true, abbreviation: true }, orderBy: { sortOrder: 'asc' }, take: 20 });
+      return reply(rows.map((r) => ({ birimId: r.id, ad: r.name, kisaltma: r.abbreviation })), (r) => `${r.ad} (${r.kisaltma}) — birimId: ${r.birimId}`, 'Eşleşen birim yok.');
+    });
+  }
+
   // -------------------------------------------------------------------------
   // Panel
   // -------------------------------------------------------------------------
+
+  /** Stok önerilerinde kimliklerin yerine adlar: kişi neyi onayladığını görür. Öteki türlerde null. */
+  private async details(tx: Tx, rows: ActionRow[], lang: Lang) {
+    const stock = rows.filter((r) => r.kind === 'LINE_MATCH' || r.kind === 'STOCK_ITEM');
+    const names = new Map<string, string>();
+    if (stock.length) {
+      const ids = (field: string) => [...new Set(stock.map((r) => (r.payload as Record<string, unknown>)[field]).filter((x): x is string => typeof x === 'string'))];
+      const select = { id: true, name: true };
+      const found = [
+        await tx.business.findMany({ where: { id: { in: ids('businessId') } }, select }),
+        await tx.stockProduct.findMany({ where: { id: { in: ids('productId') } }, select }),
+        await tx.stockUnit.findMany({ where: { id: { in: ids('unitId') } }, select }),
+        await tx.stockCategory.findMany({ where: { id: { in: ids('categoryId') } }, select }),
+        await tx.ledgerParty.findMany({ where: { id: { in: ids('supplierPartyId') } }, select }),
+      ].flat();
+      for (const f of found) names.set(f.id, f.name);
+    }
+    return (r: ActionRow) => {
+      const fields = DETAIL_FIELDS[r.kind];
+      if (!fields) return null;
+      const p = r.payload as Record<string, unknown>;
+      return fields.flatMap(([field, label]) => {
+        const v = p[field];
+        if (field === 'supplierPartyId' && !v) return [{ field, label: t(lang, label), value: t(lang, 'Bütün tedarikçiler') }];
+        if (v === undefined || v === null || v === '') return [];
+        const value = field.endsWith('Id') ? (names.get(v as string) ?? '') : field === 'type' ? t(lang, PRODUCT_TYPES[v as ProductType] ?? String(v)) : Array.isArray(v) ? v.join(', ') : String(v);
+        return [{ field, label: t(lang, label), value }];
+      });
+    };
+  }
 
   private scopeWhere(access: Access, all: boolean): Prisma.AiWriteActionWhereInput {
     if (all) {
@@ -345,7 +455,8 @@ export class AiWriteActionsService {
     return { membershipId: access.membershipId };
   }
 
-  private async view(tx: Tx, rows: ActionRow[]) {
+  private async view(tx: Tx, rows: ActionRow[], lang: Lang) {
+    const details = await this.details(tx, rows, lang);
     const connIds = [...new Set(rows.map((r) => r.connectionId).filter((x): x is string => !!x))];
     const memberIds = [...new Set(rows.flatMap((r) => [r.membershipId, r.decidedById, r.undoneById]).filter((x): x is string => !!x))];
     const conns = connIds.length ? await tx.aiConnection.findMany({ where: { id: { in: connIds } }, select: { id: true, name: true } }) : [];
@@ -361,10 +472,12 @@ export class AiWriteActionsService {
       membershipId: r.membershipId,
       tool: r.tool,
       kind: r.kind,
-      kindLabel: WRITE_KIND_LABEL[r.kind as WriteKind] ?? r.kind,
+      kindLabel: t(lang, WRITE_KIND_LABEL[r.kind as WriteKind] ?? r.kind),
       status: r.status,
-      statusLabel: WRITE_STATUS_LABEL[r.status as WriteStatus] ?? r.status,
+      statusLabel: t(lang, WRITE_STATUS_LABEL[r.status as WriteStatus] ?? r.status),
       summary: r.summary,
+      /** Satır eşlemesi ve stok kartı önerisinde alanların okunur hâli. */
+      details: details(r),
       payload: r.payload,
       before: r.before,
       entityId: r.entityId,
@@ -386,7 +499,7 @@ export class AiWriteActionsService {
     };
   }
 
-  async list(access: Access, q: WriteListQuery) {
+  async list(access: Access, q: WriteListQuery, lang: Lang = 'tr') {
     const page = Math.max(1, q.page ?? 1);
     const pageSize = Math.min(100, Math.max(1, q.pageSize ?? 20));
     return this.db.run(access, async (tx) => {
@@ -396,12 +509,12 @@ export class AiWriteActionsService {
         tx.aiWriteAction.count({ where }),
         tx.aiWriteAction.count({ where: { ...this.scopeWhere(access, q.all === 'true'), status: 'PENDING' } }),
       ]);
-      return { items: await this.view(tx, rows), total, page, pageSize, pending, canManage: access.has('AI_MANAGE') };
+      return { items: await this.view(tx, rows, lang), total, page, pageSize, pending, canManage: access.has('AI_MANAGE') };
     });
   }
 
   async export(access: Access, q: WriteListQuery & { format?: 'csv' | 'xlsx' }, lang: Lang = 'tr'): Promise<ExportFile> {
-    const items = await this.db.run(access, async (tx) => this.view(tx, await tx.aiWriteAction.findMany({ where: this.where(access, q), orderBy: { createdAt: 'desc' }, take: 5000 })));
+    const items = await this.db.run(access, async (tx) => this.view(tx, await tx.aiWriteAction.findMany({ where: this.where(access, q), orderBy: { createdAt: 'desc' }, take: 5000 }), lang));
     type V = (typeof items)[number];
     const columns: CsvColumn<V>[] = [
       { header: t(lang, 'Tarih'), value: (r) => r.createdAt.toISOString() },
@@ -482,6 +595,19 @@ export class AiWriteActionsService {
       const restore: Record<string, unknown> = {};
       for (const k of changed) if (k in before) restore[k] = before[k];
       await this.parties.update(access, target, restore as never);
+    } else if (kind === 'LINE_MATCH') {
+      const rule = await this.db.run(access, (tx) => tx.invoiceLineMatch.findUnique({ where: { id: target } }));
+      const p = r.payload as { lineText?: string; productId?: string; unitId?: string; multiplier?: number };
+      if (!rule) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_GONE', message: 'Eşleşme artık yok.' });
+      // Onaydan sonra elle düzeltilen kural kişinindir; geri alma onu silmez.
+      if (rule.productId !== p.productId || rule.unitId !== p.unitId || Number(rule.multiplier) !== (p.multiplier ?? 1) || rule.textKey !== textKeyOf(p.lineText)) {
+        throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_LOCKED', message: 'Eşleşme onaydan sonra değiştirilmiş. Fatura eşleşmeleri ekranından yönetin.' });
+      }
+      if (!rule.archivedAt) await this.lineMatches.setArchived(access, target, true);
+    } else if (kind === 'STOCK_ITEM') {
+      const card = await this.db.run(access, (tx) => tx.stockProduct.findUnique({ where: { id: target }, select: { archivedAt: true } }));
+      if (!card) throw new ConflictException({ statusCode: 409, code: 'AI_WRITE_GONE', message: 'Stok kartı artık yok.' });
+      if (!card.archivedAt) await this.products.setArchived(access, target, true);
     }
     await this.transition(access, id, 'APPLIED', { status: 'UNDONE', undoneById: access.membershipId, undoneAt: this.now() });
     await this.db.run(access, (tx) => audit(tx, access, { action: 'ai.write_undone', entityType: 'AI_WRITE_ACTION', entityId: id, meta: { kind, target } }));

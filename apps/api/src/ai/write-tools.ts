@@ -6,8 +6,8 @@
  *  - Araçlar yalnız bağlantıda "yazma" açıkken, o araca izin verilmişse ve
  *    bağlantı sahibinin güncel yetkisi yetiyorsa listelenir.
  *  - Hiçbir araç kesinleşmiş kayıt üretmez: fatura ve tahsilat TASLAK olarak,
- *    vardiya TASLAK planına yazılır; cari kart açma ve güncelleme panelde
- *    onaylanana kadar yalnız ÖNERİ olarak bekler.
+ *    vardiya TASLAK planına yazılır; cari kart açma ve güncelleme, fatura satırı
+ *    eşlemesi ve stok kartı panelde onaylanana kadar yalnız ÖNERİ olarak bekler.
  *  - Tutarlar TL (ondalıklı) alınır, kuruşa çevrilir.
  */
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
@@ -16,9 +16,14 @@ import { validate } from 'class-validator';
 
 import type { Access } from '../access/access';
 import { CreateInvoiceDto, CreatePartyDto, UpdatePartyDto } from '../finance/ledger.dto';
+import { SaveLineMatchDto } from '../finance/line-matches.dto';
+import { LINE_MATCH_PERMS } from '../finance/line-matches';
+import type { ModuleKey } from '../modules/modules';
+import { MAX_BARCODES, type ProductType } from '../stock/stock';
+import { CreateProductDto } from '../stock/stock.dto';
 import { CreateShiftDraftDto } from '../workforce/shift-drafts.dto';
 
-export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT';
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT' | 'LINE_MATCH' | 'STOCK_ITEM';
 
 export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   INVOICE_DRAFT: 'Fatura taslağı',
@@ -26,6 +31,8 @@ export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
   PARTY_CREATE: 'Cari kart açma',
   PARTY_UPDATE: 'Cari kart güncelleme',
   SHIFT_DRAFT: 'Vardiya taslağı',
+  LINE_MATCH: 'Fatura satırı eşlemesi',
+  STOCK_ITEM: 'Stok kartı açma',
 };
 
 export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
@@ -42,6 +49,7 @@ export const WRITE_STATUS_LABEL: Record<WriteStatus, string> = {
 export const INVOICE_PERMS = ['INVOICE_CREATE'] as const;
 export const PARTY_PERMS = ['INVOICE_CREATE', 'FINANCE_MANAGE'] as const;
 export const SHIFT_PERMS = ['SHIFT_MANAGE'] as const;
+export const STOCK_ITEM_PERMS = ['STOCK_MANAGE'] as const;
 
 export interface WriteToolDef {
   name: string;
@@ -52,6 +60,8 @@ export interface WriteToolDef {
   /** Panelde onay bekler mi? */
   needsApproval: boolean;
   perms: readonly string[];
+  /** İzinden ayrı olarak açık olması gereken modül. */
+  module?: ModuleKey;
   inputSchema: Record<string, unknown>;
 }
 
@@ -79,11 +89,11 @@ export const WRITE_TOOLS: WriteToolDef[] = [
   {
     name: 'kayit_ara',
     title: 'Şube, cari ya da personel kimliği bul',
-    description: 'Yazma araçlarına verilecek kimlikleri bulur. tur: "sube" (şube ve işletme kimlikleri), "cari" (ad ya da vergi numarasıyla), "personel" (adla). En çok 20 sonuç; yalnız yetkinizin gördüğü kayıtlar. Salt okunur.',
+    description: 'Yazma araçlarına verilecek kimlikleri bulur. tur: "sube" (şube ve işletme kimlikleri), "cari" (ad ya da vergi numarasıyla), "personel" (adla), "stok" (stok kartları), "birim", "stok_kategorisi", "eslenmemis_satir" (stok kartına bağlanmamış alış faturası satırları). Son dördü isletmeId ister. Bağlantıya verilen izne göre bir kısmı açıktır. En çok 20 sonuç; yalnız yetkinizin gördüğü kayıtlar. Salt okunur.',
     kind: null,
     needsApproval: false,
-    perms: [...new Set([...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS])],
-    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)') }, ['tur']),
+    perms: [...new Set([...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS, ...STOCK_ITEM_PERMS])],
+    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel', 'stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)'), isletmeId: uuid }, ['tur']),
   },
   {
     name: 'fatura_taslagi_yaz',
@@ -167,6 +177,53 @@ export const WRITE_TOOLS: WriteToolDef[] = [
     perms: SHIFT_PERMS,
     inputSchema: obj({ subeId: uuid, personelId: uuid, baslangic: text(40), bitis: text(40), not: text(200) }, ['subeId', 'personelId', 'baslangic', 'bitis']),
   },
+  {
+    name: 'satir_eslemesi_oner',
+    title: 'Fatura satırı eşlemesi öner',
+    description:
+      'Alış faturasındaki bir satır adını stok kartına bağlayan kuralı ÖNERİR. Kural panelde onaylanınca kurulur ve geri alınabilir. cariId verilmezse kural bütün tedarikçilere uygulanır. carpan: faturadaki bir birimde kaç stok birimi olduğu (ör. 25 kg\'lık çuval için 25).',
+    kind: 'LINE_MATCH',
+    needsApproval: true,
+    perms: LINE_MATCH_PERMS,
+    module: 'STOCK',
+    inputSchema: obj(
+      {
+        isletmeId: uuid,
+        satirAdi: text(160, 'Faturadaki satır adı, aynen'),
+        cariId: { ...uuid, description: 'Tedarikçinin cari kart kimliği' },
+        barkod: text(60),
+        tedarikciKodu: text(60, 'Tedarikçinin satırdaki ürün kodu'),
+        urunId: { ...uuid, description: 'Stok kartı kimliği (kayit_ara ile bulun)' },
+        birimId: uuid,
+        carpan: { type: 'number', exclusiveMinimum: 0, maximum: 100_000 },
+      },
+      ['isletmeId', 'satirAdi', 'urunId', 'birimId'],
+    ),
+  },
+  {
+    name: 'stok_kalemi_oner',
+    title: 'Yeni stok kartı öner',
+    description: 'Yeni stok kartı ÖNERİR; miktar ve maliyet yazmaz. Kart panelde onaylanınca açılır ve geri alınabilir. Önce kayit_ara ile aynı ürünün olmadığına bakın.',
+    kind: 'STOCK_ITEM',
+    needsApproval: true,
+    perms: STOCK_ITEM_PERMS,
+    module: 'STOCK',
+    inputSchema: obj(
+      {
+        isletmeId: uuid,
+        ad: text(120),
+        kategoriId: uuid,
+        birimId: { ...uuid, description: 'Stok birimi' },
+        tur: { type: 'string', enum: ['hammadde', 'yari_mamul', 'mamul'] },
+        kod: text(40, 'Verilmezse sıradaki kod yazılır'),
+        barkodlar: { type: 'array', maxItems: MAX_BARCODES, items: text(80) },
+        marka: text(80),
+        kritikSeviye: { type: 'number', minimum: 0 },
+        not: text(1000),
+      },
+      ['isletmeId', 'ad', 'kategoriId', 'birimId'],
+    ),
+  },
 ];
 
 export const WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
@@ -189,9 +246,16 @@ export function writeTool(name: string): WriteToolDef | undefined {
 
 /** Kimlik aramasının türü ve onu gerektiren yazma araçları. */
 const LOOKUPS: Record<string, readonly string[]> = {
-  cari: ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner'],
+  cari: ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner', 'satir_eslemesi_oner'],
   personel: ['vardiya_taslagi_yaz'],
+  stok: ['satir_eslemesi_oner', 'stok_kalemi_oner'],
+  birim: ['satir_eslemesi_oner', 'stok_kalemi_oner'],
+  stok_kategorisi: ['stok_kalemi_oner'],
+  eslenmemis_satir: ['satir_eslemesi_oner'],
 };
+
+/** İşletmesi verilmeden aranamayan türler. */
+export const BUSINESS_LOOKUPS = ['stok', 'birim', 'stok_kategorisi', 'eslenmemis_satir'];
 
 /** İzinli araçlarla aranabilen türler: vardiya yazan bağlantı carileri listeleyemez. */
 export function lookupKinds(granted: readonly string[]): string[] {
@@ -205,13 +269,14 @@ export function canUseWriteTool(t: WriteToolDef, has: (perm: string) => boolean)
 
 /** Verilen izin listesinden kişinin bugünkü yetkisiyle kullanabildiği yazma araçları. */
 export function usableWriteTools(access: Access, granted: readonly string[] = GRANTABLE_WRITE_TOOLS): WriteToolDef[] {
-  return WRITE_TOOLS.filter((t) => t.kind !== null && granted.includes(t.name) && canUseWriteTool(t, (p) => access.has(p)));
+  return WRITE_TOOLS.filter((t) => t.kind !== null && granted.includes(t.name) && (!t.module || access.moduleEnabled(t.module)) && canUseWriteTool(t, (p) => access.has(p)));
 }
 
 /** Kimlik araması, bağlantının arayabildiği türlerle. */
 export function withLookupKinds(t: WriteToolDef, kinds: string[]): WriteToolDef {
   const schema = t.inputSchema as { properties: Record<string, unknown> };
-  return { ...t, inputSchema: { ...schema, properties: { ...schema.properties, tur: { type: 'string', enum: kinds } } } };
+  const { isletmeId, ...rest } = schema.properties;
+  return { ...t, inputSchema: { ...schema, properties: { ...rest, tur: { type: 'string', enum: kinds }, ...(kinds.some((k) => BUSINESS_LOOKUPS.includes(k)) ? { isletmeId } : {}) } } };
 }
 
 /** Onay ekranında ve bağlantı ayarında gösterilen araç. */
@@ -253,6 +318,8 @@ const str = (a: Args, k: string, required = false): string | undefined => {
     return undefined;
   }
   if (typeof v !== 'string') throw new WriteInputError(`"${k}" metin olmalı.`);
+  // Veritabanı bu karakteri saklayamaz; yazma sırasında değil burada geri çevrilir.
+  if (v.includes('\u0000')) throw new WriteInputError(`"${k}" geçersiz karakter içeriyor.`);
   return v.trim();
 };
 
@@ -292,6 +359,8 @@ export async function check<T extends object>(cls: new () => T, plain: Record<st
 }
 
 const METHOD: Record<string, 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'OTHER'> = { nakit: 'CASH', kart: 'CARD', havale: 'BANK_TRANSFER', diger: 'OTHER' };
+
+const STOCK_TYPE: Record<string, ProductType> = { hammadde: 'RAW', yari_mamul: 'SEMI', mamul: 'FINISHED' };
 
 export const fmtTl = (k: number) => (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
 
@@ -396,6 +465,39 @@ export async function parseWrite(t: WriteToolDef, raw: unknown): Promise<ParsedW
       };
       await check(CreateShiftDraftDto, payload);
       return { kind: 'SHIFT_DRAFT', payload, summary: 'Vardiya taslağı' };
+    }
+    case 'satir_eslemesi_oner': {
+      const payload: Record<string, unknown> = {
+        businessId: str(a, 'isletmeId', true),
+        lineText: str(a, 'satirAdi', true),
+        supplierPartyId: str(a, 'cariId') ?? null,
+        barcode: str(a, 'barkod') ?? null,
+        supplierCode: str(a, 'tedarikciKodu') ?? null,
+        productId: str(a, 'urunId', true),
+        unitId: str(a, 'birimId', true),
+        multiplier: num(a, 'carpan') ?? 1,
+      };
+      await check(SaveLineMatchDto, payload);
+      return { kind: 'LINE_MATCH', payload, summary: `Fatura satırı eşleme önerisi: "${payload.lineText as string}"` };
+    }
+    case 'stok_kalemi_oner': {
+      const tur = str(a, 'tur') ?? 'hammadde';
+      if (!STOCK_TYPE[tur]) throw new WriteInputError('"tur" hammadde, yari_mamul ya da mamul olmalı.');
+      if (a.barkodlar !== undefined && !Array.isArray(a.barkodlar)) throw new WriteInputError('"barkodlar" bir liste olmalı.');
+      const payload: Record<string, unknown> = {
+        businessId: str(a, 'isletmeId', true),
+        name: str(a, 'ad', true),
+        categoryId: str(a, 'kategoriId', true),
+        unitId: str(a, 'birimId', true),
+        type: STOCK_TYPE[tur],
+        ...(str(a, 'kod') ? { code: str(a, 'kod') } : {}),
+        ...(a.barkodlar ? { barcodes: a.barkodlar } : {}),
+        ...(str(a, 'marka') ? { brand: str(a, 'marka') } : {}),
+        ...(num(a, 'kritikSeviye') !== undefined ? { criticalLevel: num(a, 'kritikSeviye') } : {}),
+        ...(str(a, 'not') ? { notes: str(a, 'not') } : {}),
+      };
+      await check(CreateProductDto, payload);
+      return { kind: 'STOCK_ITEM', payload, summary: `Yeni stok kartı önerisi: "${payload.name as string}"` };
     }
     default:
       throw new WriteInputError('Bu araç yazma aracı değil.');

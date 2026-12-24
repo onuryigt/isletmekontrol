@@ -12285,7 +12285,7 @@ model AiWriteAction {
   /// MCP ya da ASSISTANT
   source       String    @db.VarChar(16)
   tool         String    @db.VarChar(64)
-  /// INVOICE_DRAFT, COLLECTION_DRAFT, PARTY_CREATE, PARTY_UPDATE, SHIFT_DRAFT
+  /// INVOICE_DRAFT, COLLECTION_DRAFT, PARTY_CREATE, PARTY_UPDATE, SHIFT_DRAFT, LINE_MATCH, STOCK_ITEM
   kind         String    @db.VarChar(24)
   /// PENDING, APPLIED, REJECTED, UNDONE, FAILED
   status       String    @db.VarChar(16)

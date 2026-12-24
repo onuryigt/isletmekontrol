@@ -37,7 +37,7 @@ export const MCP_INSTRUCTIONS =
 
 export const MCP_WRITE_INSTRUCTIONS =
   'İşletme Kontrol paneline bağlanan kişinin yetkisiyle çalışan araçlar. Okuma araçlarına ek olarak bu bağlantıda yazma açık: ' +
-  'fatura ve tahsilatı yalnız TASLAK olarak, vardiyayı taslak plana yazabilirsin; cari kart açma ve güncelleme ise panelde onaylanana kadar öneri olarak bekler. ' +
+  'fatura ve tahsilatı yalnız TASLAK olarak, vardiyayı taslak plana yazabilirsin; cari kart açma ve güncelleme, fatura satırını stok kartına bağlama ve yeni stok kartı ise panelde onaylanana kadar öneri olarak bekler. Yalnız listede gördüğün araçlara izin verildi. ' +
   'Hiçbir şeyi silemez, onaylayamaz ya da kesinleştiremezsin. Yazmadan önce kişiye ne yazacağını özetle ve onayını al; kimlikleri kayit_ara ile bul, tahmin etme. ' +
   'Yanıtları Türkçe ver; veride olmayanı uydurma ve kişiler hakkında tahminde bulunma.';
 

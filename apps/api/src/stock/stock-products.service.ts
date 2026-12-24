@@ -405,18 +405,31 @@ export class StockProductsService {
     }
   }
 
+  private async validateCreate(tx: Tx, access: Access, dto: CreateProductDto) {
+    await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
+    await ensureUnits(tx, access.accountId);
+    const units = await unitMap(tx);
+    const name = dto.name.trim().replace(/\s+/g, ' ');
+    await this.checkCategory(tx, dto.businessId, dto.categoryId);
+    this.checkUnits(units, dto.unitId, dto.displayUnitId);
+    this.levelsOk(dto.criticalLevel, dto.maxLevel);
+    await this.assertNameFree(tx, dto.businessId, name);
+    const barcodes = this.cleanBarcodes(dto.barcodes);
+    await this.assertBarcodesFree(tx, dto.businessId, barcodes);
+    return { units, name, barcodes };
+  }
+
+  /** Yazmadan sınar: bu kart bugün açılabilir mi (öneri olarak bekletilmeden önce). */
+  checkCreate(access: Access, dto: CreateProductDto) {
+    return this.db.run(access, async (tx) => {
+      await this.validateCreate(tx, access, dto);
+      if (dto.code?.trim()) await this.resolveCode(tx, dto.businessId, dto.code);
+    });
+  }
+
   create(access: Access, dto: CreateProductDto) {
     return this.db.run(access, async (tx) => {
-      await coveredBusiness(tx, access, dto.businessId, 'STOCK_MANAGE');
-      await ensureUnits(tx, access.accountId);
-      const units = await unitMap(tx);
-      const name = dto.name.trim().replace(/\s+/g, ' ');
-      await this.checkCategory(tx, dto.businessId, dto.categoryId);
-      this.checkUnits(units, dto.unitId, dto.displayUnitId);
-      this.levelsOk(dto.criticalLevel, dto.maxLevel);
-      await this.assertNameFree(tx, dto.businessId, name);
-      const barcodes = this.cleanBarcodes(dto.barcodes);
-      await this.assertBarcodesFree(tx, dto.businessId, barcodes);
+      const { units, name, barcodes } = await this.validateCreate(tx, access, dto);
       const code = await this.resolveCode(tx, dto.businessId, dto.code);
       const row = await tx.stockProduct.create({
         data: {

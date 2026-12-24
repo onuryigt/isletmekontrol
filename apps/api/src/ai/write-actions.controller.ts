@@ -45,8 +45,8 @@ export class AiWriteActionsController {
 
   @Get('write-actions')
   @RequirePermission('AI_USE')
-  list(@CurrentAccess() access: Access, @Query() q: WriteActionQueryDto) {
-    return this.writes.list(access, q);
+  async list(@CurrentAccess() access: Access, @Query() q: WriteActionQueryDto) {
+    return this.writes.list(access, q, await requestLanguage());
   }
 
   @Get('write-actions/export')
