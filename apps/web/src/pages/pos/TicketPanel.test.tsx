@@ -13,12 +13,12 @@ const methods: Parameters<typeof TicketPanel>[0]['methods'] = [
   { id: 'meal', kind: 'MEAL_CARD', name: 'Yemek kartı' },
 ] as Parameters<typeof TicketPanel>[0]['methods'];
 
-function panel() {
-  const onQuantity = vi.fn(), onRemove = vi.fn(), onPay = vi.fn(), onSend = vi.fn(), onPayScreen = vi.fn();
-  render(<TicketPanel ticket={ticket} methods={methods} selectedLineId={line.id} onSelectLine={vi.fn()}
+function panel(selected: string | null = line.id) {
+  const onSelectLine = vi.fn(), onQuantity = vi.fn(), onRemove = vi.fn(), onPay = vi.fn(), onSend = vi.fn(), onPayScreen = vi.fn();
+  render(<TicketPanel ticket={ticket} methods={methods} selectedLineId={selected} onSelectLine={onSelectLine}
     onQuantity={onQuantity} onRemove={onRemove} onPay={onPay} onPayScreen={onPayScreen}
     onCustomer={vi.fn()} onSend={onSend} onHold={vi.fn()} onClear={vi.fn()} busy={false} />);
-  return { onQuantity, onRemove, onPay, onSend, onPayScreen, panel: within(screen.getByRole('complementary', { name: 'Adisyon' })) };
+  return { onSelectLine, onQuantity, onRemove, onPay, onSend, onPayScreen, panel: within(screen.getByRole('complementary', { name: 'Adisyon' })) };
 }
 
 describe('adisyonun ana işlemleri', () => {
@@ -30,7 +30,7 @@ describe('adisyonun ana işlemleri', () => {
     expect(p.panel.queryByRole('button', { name: 'Yemek kartı ile öde' })).not.toBeInTheDocument();
 
     const order = p.panel.getByRole('button', { name: 'Adisyona ekle' });
-    expect(order).toHaveTextContent('Siparişi gönder');
+    expect(order).toHaveTextContent('Gönder');
     await user.click(order);
     const checkout = p.panel.getByRole('button', { name: 'Ödeme ekranı' });
     expect(checkout).toHaveTextContent('Ödeme al');
@@ -43,14 +43,24 @@ describe('adisyonun ana işlemleri', () => {
     expect(p.onPay.mock.calls.map(([method]) => method.id)).toEqual(['cash', 'card']);
   });
 
-  it('adet düzenleme doğrudan, kalem silme ve diğer yöntemler kendi araçlarında erişilir', async () => {
+  it('kapalı satır fiş gibidir: adet, ürün, tutar; düğmeler dokunulunca açılır', async () => {
+    const user = userEvent.setup();
+    const p = panel(null);
+    const row = within(p.panel.getByRole('listitem'));
+    expect(p.panel.getByRole('listitem')).toHaveTextContent(/^2Çay20,00$/);
+    expect(row.getAllByRole('button')).toHaveLength(1);
+    const open = row.getByRole('button', { name: /^Çay, 2 adet/ });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    await user.click(open);
+    expect(p.onSelectLine).toHaveBeenCalledWith(line.id);
+  });
+
+  it('dokunulan satırda adet ve silme, öbür yöntemler sepet araçlarında erişilir', async () => {
     const user = userEvent.setup();
     const p = panel();
     const row = within(p.panel.getByRole('listitem'));
     await user.click(row.getByRole('button', { name: 'Çay adedini artır' }));
     expect(p.onQuantity).toHaveBeenCalledWith(line, 1);
-    expect(row.queryByRole('button', { name: 'Çay kalemini sil' })).not.toBeInTheDocument();
-    await user.click(row.getByRole('button', { name: 'Çay araçları' }));
     await user.click(row.getByRole('button', { name: 'Çay kalemini sil' }));
     expect(p.onRemove).toHaveBeenCalledWith(line);
 

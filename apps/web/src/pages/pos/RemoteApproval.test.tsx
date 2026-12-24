@@ -121,7 +121,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     const api = mount();
     await order();
     const send = screen.getByRole('button', { name: 'Gönder' });
-    expect(getComputedStyle(send).minHeight).toBe('48px');
+    expect(getComputedStyle(send).minHeight).toBe('52px');
     expect(screen.queryByRole('button', { name: 'Nakit' })).toBeNull();
     await userEvent.click(send);
     await screen.findByRole('button', { name: /^Masa 1, Boş/ });

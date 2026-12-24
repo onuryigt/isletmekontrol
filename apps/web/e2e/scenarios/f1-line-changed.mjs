@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 
 import { duplicateOpIds, expireLock, itemTotals } from '../lib/db.mjs';
 import { chooseConflict, expectConflict, leave, tableWithItem } from '../lib/flows.mjs';
-import { addItem, expectQueued, noPendingLines, openTable, sel, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
+import { addItem, expectQueued, noPendingLines, openLine, openTable, sel, TEXT, until, visible, waitBackOnline, waitConn, ONLINE_AFTER_OUTAGE_MS, waitOfflineReady, waitQueueDrained } from '../lib/pos.mjs';
 
 export default {
   name: 'f1',
@@ -33,6 +33,7 @@ export default {
     await expireLock(A.T.id); // A'nın kirası kesintide doldu
     const B = await t.pairedDevice('B', 'lead');
     await openTable(B.page, tableName);
+    await openLine(B.page, 'Çay');
     await sel.qtyPlus(B.page, 'Çay').click();
     await until(() => noPendingLines(B.page), { message: 'B: adet gönderilmedi' });
     await until(async () => (await itemTotals(A.T.id)).Çay === 2, { message: 'B: sunucuda Çay 2 olmadı' });

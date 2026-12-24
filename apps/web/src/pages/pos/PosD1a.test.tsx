@@ -498,7 +498,8 @@ describe('ayrıntıyla ekleme ve başlık (D1-8)', () => {
     await waitFor(() => expect(s.commands[0].body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 2, note: 'Demli' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Çay' })).not.toBeInTheDocument());
     const panel = within(screen.getByRole('complementary', { name: 'Adisyon' }));
-    expect(await panel.findByText('Adisyon · 2 ürün')).toBeVisible();
+    await openBasketTools();
+    expect(await panel.findByText('2 ürün')).toBeVisible();
     expect(panel.getByText('Açılış saati').parentElement).toHaveTextContent('14:05');
 
     // Uzun basma: ekleme yapılmaz, pencere açılır.

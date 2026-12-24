@@ -359,7 +359,7 @@ describe('masa planı (POS-3)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Hesap iste' }));
     await waitFor(() => expect(cmds).toHaveLength(1));
     expect(cmds[0].body).toMatchObject({ type: 'SET_STAGE', stage: 'BILL', version: 1 });
-    expect(await screen.findByRole('button', { name: 'Hesap istendi' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('button', { name: 'Hesap istedi' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('canlı akış: olay gelince masa planı tazelenir; akış koparsa yeniden bağlanıp tam özet okunur', async () => {

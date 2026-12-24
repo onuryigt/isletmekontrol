@@ -1,24 +1,8 @@
-import CallSplitIcon from '@mui/icons-material/CallSplit';
-import { imageSrc, demoImagePosition } from './CatalogPane';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
-import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
 /** Sağdaki adisyon paneli: kalemler, toplamlar, müşteri, ödeme ve adisyon düğmeleri. */
 import { PaidOpenWarning } from './PaidOpenWarning';
 import { useLanguage } from './terminalLanguage';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
-import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
-import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
-import RemoveIcon from '@mui/icons-material/Remove';
-import ScaleOutlinedIcon from '@mui/icons-material/ScaleOutlined';
-import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
-import TuneIcon from '@mui/icons-material/Tune';
-import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
-import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
-import BoltIcon from '@mui/icons-material/Bolt';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { Box, Button, ButtonBase, IconButton, Stack, type SxProps, type Theme, Typography } from '@mui/material';
@@ -36,7 +20,7 @@ import { LineAmount, LineBadges, lineOpsText, RemovedList, SelectedPromotions, S
 import { QueuedBadge } from './QueuedBadge';
 import { displayNumberSx, Kbd, useFocusRing } from './ui';
 import { useLongPress } from './useLongPress';
-import { TableFooter } from './TableContext';
+import { footerButtonSx, TableFooter } from './TableContext';
 
 type Method = SalePackage['paymentMethods'][number];
 
@@ -77,7 +61,7 @@ export function TicketPanel({
   title,
   onLineActions,
   isDraft,
-  headerAction, quickActions,
+  headerAction, quickActions, guestAction,
   offlineHint,
   offlineOk,
   confirmPayment,
@@ -85,7 +69,7 @@ export function TicketPanel({
   onPayScreen,
   payBlocked,
   onCloseTicket,
-  timeZone, orderType, lineImage, showImages, onSplit,
+  timeZone, orderType, onSplit,
   onPromotions,
   pendingLines,
 }: {
@@ -135,6 +119,8 @@ export function TicketPanel({
   /** Başlıktaki ek düğme (adisyon işlemleri). */
   headerAction?: ReactNode;
   quickActions?: ReactNode;
+  /** Başlığın altındaki kişi sayısı düğmesi. */
+  guestAction?: ReactNode;
   // ---- POS-10a ----
   /** Ödeme şu an alınamaz (internet yok / kuyruk gönderiliyor): düğmeler kapalı, neden yazılı. */
   offlineHint?: string | null;
@@ -152,8 +138,6 @@ export function TicketPanel({
   onCloseTicket?(): void;
   timeZone?: string;
   orderType?: string;
-  lineImage?(id: string): string | null | undefined;
-  showImages?: boolean;
   onSplit?(): void;
   // ---- POS-4b ----
   /** Seçili kampanya rozetine dokununca (Kampanya / kupon penceresi). */
@@ -167,7 +151,6 @@ export function TicketPanel({
   const lines = ticket?.lines ?? NO_LINES;
   const [tab, setTab] = useState<'basket' | 'history' | 'all'>();
   const [units, setUnits] = useState<string>();
-  const [lineTools, setLineTools] = useState<string>();
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsId = useId();
   const draft = (l: ViewLine) => !l.sent;
@@ -198,7 +181,6 @@ export function TicketPanel({
   const otherMethods = methods.filter(m => !fastMethods.includes(m));
   useEffect(() => {
     setToolsOpen(false);
-    setLineTools(undefined);
     setBreakdownOpen(false);
   }, [ticket?.id]);
   // POS-5: kısmi ödeme sonrası ödenen ve kalan.
@@ -215,8 +197,6 @@ export function TicketPanel({
 
   const payButton = (m: Method) => {
     const key = keys.get(m.id);
-
-    const icon = m.kind === 'CASH' ? <PaymentsOutlinedIcon /> : m.kind === 'CARD' ? <CreditCardOutlinedIcon /> : undefined;
     const fast = !!m.fastPayment && !confirmPayment && !(m.kind === 'CASH' && m.showChangeCalculator !== false);
     // Kesintide kapalı yöntem (kart, yemek kartı, cari…): düğme kapalı, nedeni `offlineHint` ve erişilebilir açıklamada.
     const offlineClosed = !!offlineHint && !offlineOk?.(m);
@@ -225,9 +205,8 @@ export function TicketPanel({
         disabled={!hasLines || busy || locked || !!payBlocked || offlineClosed || (partlyPaid && remaining === 0)}
         onClick={() => onPay(m)} aria-label={`${m.name} ile öde${fast ? ' (tek dokunuşla tam tutar)' : ''}`}
         aria-description={offlineClosed ? `${m.name} kesintide kapalı: internet gerekli. Kesintide yalnız nakit alınır.` : undefined}
-        startIcon={fast ? <BoltIcon aria-hidden /> : icon} aria-keyshortcuts={key}
+        aria-keyshortcuts={key}
         sx={{ minHeight: 48, px: 1, borderColor: ds.line2, borderRadius: '8px', minWidth: 0, flex: 1, fontWeight: 700, fontSize: 15, ...ring,
-          '& .MuiButton-startIcon': { ml: 0, mr: 0.75 },
           '& .MuiButton-endIcon': { mr: 0, ml: 0.75 },
           '@container checkout (max-width: 352px)': { '& .MuiButton-endIcon': { display: 'none' } },
           bgcolor: ds.surface, '&:hover': { bgcolor: ds.surface2 } }}
@@ -236,8 +215,7 @@ export function TicketPanel({
       </Button>
     );
   };
-  const primary = { minHeight: 56, borderRadius: '12px', fontSize: 17, px: 1, fontWeight: 700, bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' }, ...ring } as const;
-  const secondary = { minHeight: 56, borderColor: ds.line2, borderRadius: '12px', fontSize: 16, px: 1, fontWeight: 700, ...ring } as const;
+  const primary = { ...footerButtonSx(ds), bgcolor: ds.button, color: ds.buttonText, '&:hover': { bgcolor: ds.button, filter: 'brightness(0.94)' }, ...ring } as const;
   const sendFirst = !!payBlocked && (!!tableFooter?.basket || !!onSend);
 
   // Yeni eklenen kalem görünür kalsın.
@@ -260,27 +238,20 @@ export function TicketPanel({
         display: 'flex',
         flexDirection: 'column',
         bgcolor: ds.surface, color: ds.ink,
-        borderLeft: { md: '1px solid '+ds.line },
-        px: { xs: 1.5, lg: 2, xl: 3 },
+        borderInlineStart: { md: '1px solid '+ds.line },
+        '--pad': { xs: '14px', lg: '20px' }, px: 'var(--pad)',
         containerType: 'inline-size', containerName: 'receipt',
       }}
     >
       {/* Adisyon uzadığında ödeme bölümü masaüstünde görünür kalsın. */}
-      <Box sx={{ display: { xs: 'contents', md: 'flex' }, flexDirection: 'column', minHeight: 0, flex: 1, overflowY: 'auto' }}>
+      <Box sx={{ display: { xs: 'contents', md: 'flex' }, flexDirection: 'column', minHeight: 0, flex: 1, overflowY: 'auto', mx: 'calc(-1 * var(--pad))', px: 'var(--pad)' }}>
       <Stack direction="row" alignItems="center" gap={0.5} sx={{ pt: { xs: 1.5, lg: 2.5 }, pb: 0.5, flexWrap: 'wrap' }}>
         <Box sx={{ flex: 1, minWidth: 104 }}>
-          <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 'clamp(21px, 7.4cqw, 29px)', letterSpacing: '-.04em', lineHeight: 1.2, overflowWrap: 'anywhere' }}>
+          <Typography component="h2" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 24, letterSpacing: '-.01em', lineHeight: 1.2, overflowWrap: 'anywhere' }}>
             {showTableName && tableName && title ? <>
-              {tableName}<Box component="span" sx={{ color: ds.ink2, fontSize: '0.62em', fontWeight: 500, letterSpacing: 0 }}>{title.slice(tableName.length)}</Box>
+              {tableName}<Box component="span" sx={{ color: ds.ink2, fontSize: 15, fontWeight: 500, letterSpacing: 0 }}>{title.slice(tableName.length)}</Box>
             </> : title ?? (ticket?.number ? `${t('Adisyon', 'Ticket')} #${ticket.number}` : t('Yeni satış', 'New sale'))}
           </Typography>
-          {orderType && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ color: ds.ink2, fontSize: 13, mt: 0.25 }}>
-            <span>{t('Adisyon', 'Ticket')} · {qtyText(ticket?.itemCount ?? 0)} {t('ürün', 'items')}</span>
-            {ticket?.status === 'OPEN' && <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5,
-              '&::before': { content: '""', width: 7, height: 7, borderRadius: '50%', bgcolor: ds.good } }}>
-              {t('Açık', 'Open')}
-            </Box>}
-          </Stack>}
           {!orderType && (ticket?.number ? (
             <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>
               {t('Açılış', 'Opened')} {branchTime(ticket.openedAt, timeZone)} · {qtyText(ticket.itemCount)} {t('ürün', 'items')}
@@ -299,21 +270,25 @@ export function TicketPanel({
           <MoreHorizIcon />
         </IconButton>
       </Stack>
-      {orderType && <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap"
-        sx={{ pb: 0.75, fontSize: 12, color: ds.ink2, lineHeight: 1.3 }}>
-        <Button onClick={onCustomer} disabled={locked} aria-label={ticket?.customerLabel ? `Müşteri: ${ticket.customerLabel}` : t('Müşteri ekle', 'Add customer')} startIcon={<PersonAddAlt1OutlinedIcon />}
-          sx={{ minHeight: 44, px: 1, bgcolor: ds.surface2, color: ds.ink, borderRadius: '10px', fontSize: 13, textAlign: 'left', overflowWrap: 'anywhere',
-            '& .MuiButton-startIcon': { mx: 0, mr: 0.75 } }}>
+      {orderType && <Stack direction="row" useFlexGap alignItems="baseline" flexWrap="wrap" sx={{ columnGap: 1.5, pb: 0.75, '& > button': { justifyContent: 'flex-start', minWidth: 0 }, fontSize: 16, color: ds.ink2, lineHeight: 1.3 }}>
+        {guestAction}
+        {tableFooter && ticket?.waiterName && <span>{ticket.waiterName}</span>}
+        {tableFooter && ticket?.openedAt && <span>{durationText(minutesSince(ticket.openedAt, Date.now()))}</span>}
+        {tableFooter?.billRequested && <Box component="span" sx={{ color: ds.ink, fontWeight: 700 }}>{t('Hesap istedi', 'Bill requested')}</Box>}
+        <Button color="inherit" onClick={onCustomer} disabled={locked} aria-label={ticket?.customerLabel ? `Müşteri: ${ticket.customerLabel}` : t('Müşteri ekle', 'Add customer')}
+          sx={{ minHeight: 44, px: 0, color: ds.ink, fontSize: 'inherit', fontWeight: 600, textAlign: 'start', overflowWrap: 'anywhere' }}>
           {ticket?.customerLabel || t('Müşteri ekle', 'Add customer')}
         </Button>
-        <span title={t('Sipariş tipi', 'Order type')}>{orderType}</span>
-        {ticket?.openedAt && <span><span>{t('Açılış saati', 'Opened')}</span> {branchTime(ticket.openedAt, timeZone)}</span>}
-        {ticket?.lastOrderAt && <span>{t('Son sipariş', 'Last order')} · {sinceText(minutesSince(ticket.lastOrderAt, Date.now()))}</span>}
       </Stack>}
-      <Box id={toolsId} hidden={!toolsOpen} sx={{ bgcolor: ds.surface2, px: 1.5, pb: 1, borderBottom: `1px solid ${ds.line}` }}>
+      <Box id={toolsId} hidden={!toolsOpen} sx={{ bgcolor: ds.surface2, mx: 'calc(-1 * var(--pad))', px: 'var(--pad)', py: 1, borderTop: `1px solid ${ds.line}` }}>
+        {orderType && <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ columnGap: 1.5, rowGap: 0.25, py: 0.5, fontSize: 14, color: ds.ink2 }}>
+          <span title={t('Sipariş tipi', 'Order type')}>{orderType}</span>
+          <span>{qtyText(ticket?.itemCount ?? 0)} {t('ürün', 'items')}</span>
+          {ticket?.openedAt && <span><span>{t('Açılış saati', 'Opened')}</span> {branchTime(ticket.openedAt, timeZone)}</span>}
+          {ticket?.lastOrderAt && <span>{t('Son sipariş', 'Last order')} · {sinceText(minutesSince(ticket.lastOrderAt, Date.now()))}</span>}
+        </Stack>}
         <Stack direction="row" alignItems="center" gap={0.5} flexWrap="wrap">
           {!orderType && (<Button size="small" onClick={onCustomer} disabled={locked} sx={{ minHeight: 44 }}
-            startIcon={ticket?.customerLabel ? <PersonOutlineIcon /> : <PersonAddAlt1OutlinedIcon />}
             aria-label={ticket?.customerLabel ? `Müşteri: ${ticket.customerLabel}` : 'Müşteri ekle'}>
             {ticket?.customerLabel ?? t('Müşteri ekle', 'Add customer')}
           </Button>)}
@@ -336,9 +311,9 @@ export function TicketPanel({
       </Box>
       {context}
       {separate && hasLines && <Box role="tablist" aria-label={t('Adisyon', 'Ticket')} sx={{
-        display: 'flex', gap: 1,
-        '& > button': { flex: 1, minHeight: 44, fontSize: 13, color: ds.ink2, borderRadius: 0, borderBottom: '2px solid transparent' },
-        '& > button[aria-selected="true"]': { color: ds.ink, borderBottomColor: ds.button },
+        display: 'flex', flexWrap: 'wrap', columnGap: 2.5,
+        '& > button': { minHeight: 48, minWidth: 0, px: 0, fontSize: 16, fontWeight: 500, color: ds.ink2 },
+        '& > button[aria-selected="true"]': { color: ds.ink, fontWeight: 700 },
       }}>
         {!!basket.length && !!history && <Button role="tab" color="inherit" aria-selected={selectedTab === 'all'} onClick={() => { setTab('all'); onSelectLine(null); }}>{t('Tümü', 'All')}</Button>}
         {(['basket', 'history'] as const).map(key => <Button key={key} role="tab" aria-selected={selectedTab === key}
@@ -348,18 +323,17 @@ export function TicketPanel({
         </Button>)}
       </Box>}
 
-      <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', borderTop: `1px solid ${ds.line}` }}>
+      <Box sx={{ flex: 1, minHeight: { xs: 120, md: 128 }, maxHeight: { xs: '34dvh', md: 'none' }, overflow: 'auto', mx: 'calc(-1 * var(--pad))' }}>
         {shown.length ? (
           <TicketLines
-            shown={shown} selectedLineId={selectedLineId} showImages={showImages} lineImage={lineImage} onEdit={onEdit} isEditable={isEditable}
+            shown={shown} mixed={selectedTab === 'all' && !!basket.length && !!history} selectedLineId={selectedLineId} onEdit={onEdit} isEditable={isEditable}
             locked={locked} unitOf={unitOf} isDraft={isDraft} onLineActions={onLineActions} busy={busy} onVoid={onVoid} onSelectLine={onSelectLine}
             pendingLines={pendingLines} onEditQuantity={onEditQuantity} onQuantity={onQuantity} onNote={onNote} onRemove={onRemove}
-            lineTools={lineTools} setLineTools={setLineTools} units={units} setUnits={setUnits} listRef={listRef} lastTap={lastTap} editTimer={editTimer}
+            units={units} setUnits={setUnits} listRef={listRef} lastTap={lastTap} editTimer={editTimer}
           />
         ) : (
           <Box sx={{ height: ticket?.removed?.length ? 'auto' : '100%', minHeight: 120, display: 'grid', placeItems: 'center', textAlign: 'center', px: 3, color: ds.ink3 }}>
             <Box>
-              <ReceiptLongOutlinedIcon sx={{ fontSize: 36, color: ds.ink3, mb: 0.5 }} />
               <Typography fontWeight={600} sx={{ color: ds.ink2 }}>
                 {hasLines ? (selectedTab === 'basket' ? t('Sepet boş', 'Empty basket') : t('Gönderilmiş ürün yok', 'No sent items')) : t('Adisyon boş', 'Empty ticket')}
               </Typography>
@@ -369,7 +343,7 @@ export function TicketPanel({
         )}
         {!!ticket?.removed?.length && <RemovedList removed={ticket.removed} />}
         {ticket?.ticketNote && (
-          <Box role="note" aria-label="Adisyon notu" sx={{ mx: 1, mt: 1, px: 1.5, py: 1, borderRadius: '8px', bgcolor: ds.surface2, color: ds.ink2, fontSize: 14, whiteSpace: 'pre-wrap' }}>
+          <Box role="note" aria-label="Adisyon notu" sx={{ px: 'var(--pad)', py: 1.5, borderTop: `1px solid ${ds.line}`, color: ds.ink2, fontSize: 15, whiteSpace: 'pre-wrap' }}>
             <Box component="span" sx={{ fontWeight: 700, mr: 0.75 }}>
               Not:
             </Box>
@@ -380,25 +354,26 @@ export function TicketPanel({
 
       </Box>
       <Box sx={{ flexShrink: 0, containerName: 'checkout', containerType: 'inline-size',
-        '& .MuiButton-root': { borderRadius: '12px', lineHeight: 1.2 },
+        '& .MuiButton-root': { borderRadius: '10px', lineHeight: 1.2 },
+        mx: 'calc(-1 * var(--pad))', px: 'var(--pad)',
         '@container checkout (max-width: 352px)': { '& .MuiButton-endIcon': { display: 'none' } },
-        maxHeight: { md: '54%' }, overflowY: 'auto', pt: 1.5, borderTop: '1px dashed '+ds.line2, pb: { xs: 'max(16px, env(safe-area-inset-bottom))', lg: 2.5 } }}>
+        maxHeight: { md: '54%' }, overflowY: 'auto', pt: 1.5, borderTop: '1px solid '+ds.line, pb: { xs: 'max(16px, env(safe-area-inset-bottom))', lg: 2.5 } }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ gap: 1, mb: 1.25 }}>
           <ButtonBase onClick={() => setBreakdownOpen(o => !o)} aria-label={t('Toplam dökümü', 'Total breakdown')}
             aria-expanded={breakdownOpen} aria-controls={breakdownId}
-            sx={{ color: ds.ink, minHeight: 44, gap: 0.5, borderRadius: 1, fontSize: 18, fontWeight: 700, ...ring }}>
+            sx={{ color: ds.ink, minHeight: 48, gap: 0.5, borderRadius: 1, fontSize: { xs: 22, md: 26 }, fontWeight: 700, ...ring }}>
             {t('Toplam', 'Total')}
             {breakdownOpen ? <ExpandLessIcon fontSize="small" aria-hidden /> : <ExpandMoreIcon fontSize="small" aria-hidden />}
           </ButtonBase>
-          <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, color: ds.ink, fontWeight: 800, letterSpacing: '-.045em', fontSize: { xs: 25, md: 29 }, lineHeight: 1.1,
-            textAlign: 'right', overflowWrap: 'anywhere', minWidth: 0,
-            ...(fmtMoney(total).length > 10 && { fontSize: 'clamp(19px, 7.5cqw, 28px)' }) }}>
+          <Typography aria-label="Toplam" aria-live="polite" sx={{ ...displayNumberSx, color: ds.ink, fontWeight: 700, fontSize: { xs: 24, md: 26 }, lineHeight: 1.1,
+            textAlign: 'end', overflowWrap: 'anywhere', minWidth: 0,
+            ...(fmtMoney(total).length > 10 && { fontSize: 'clamp(19px, 7cqw, 26px)' }) }}>
             {fmtMoney(total)}
           </Typography>
         </Stack>
         <Box id={breakdownId} hidden={!breakdownOpen} sx={{ mb: 1 }}>
           {ticket && hasAdjustments(ticket) ? <TotalsBreakdown ticket={ticket} /> : (
-            <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}>
+            <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 0.25, '& dt': { color: ds.ink2 }, '& dd': { m: 0, textAlign: 'end', fontVariantNumeric: 'tabular-nums' } }}>
               <Typography component="dt" variant="body2">{t('Ara toplam (KDV hariç)', 'Subtotal before VAT')}</Typography>
               <Typography component="dd" variant="body2">{fmtMoney(total - tax)}</Typography>
               <Typography component="dt" variant="body2">{t('KDV (dahil)', 'VAT')}</Typography>
@@ -421,17 +396,17 @@ export function TicketPanel({
         {hasLines && payBlocked && <Typography variant="body2" role="note" sx={{ color: ds.warn, mb: 1 }}>{payBlocked}</Typography>}
         {canPay && !settled && (!!fastMethods.length || onSplit) && <Stack direction="row" gap={0.75} sx={{ mb: 1, '& .MuiButton-endIcon': { display: 'none' } }}>
           {fastMethods.map(payButton)}
-          {onSplit && <Button variant="outlined" color="inherit" startIcon={<CallSplitIcon />} onClick={onSplit}
+          {onSplit && <Button variant="outlined" color="inherit" onClick={onSplit}
             disabled={!ticket?.id || !hasLines || busy || locked || !!offlineHint || !!payBlocked}
-            sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2 }}>{t('Böl', 'Split')}</Button>}
+            sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2, fontWeight: 700, fontSize: 15 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
         {tableFooter && sendHint && <Typography id={sendHintId} variant="body2" sx={{ color: ds.warn, mb: 1 }}>{sendHint}</Typography>}
-        <Stack direction="row" gap={0.75} sx={{ '& > *':  { flex: 1, minWidth: 0 } }}>
+        <Stack direction="row" gap={1.25} sx={{ '& > *': { flex: 1, minWidth: 0 }, '& > :last-child:not(:first-of-type)': { flex: 1.5 } }}>
           {tableFooter ? <TableFooter {...tableFooter} hintId={sendHint ? sendHintId : undefined} layout="primary" emphasize={!canPay || sendFirst} /> : (
-            onSend && <Button variant={!canPay || sendFirst ? 'contained' : 'outlined'} color="inherit" onClick={onSend} startIcon={<SendOutlinedIcon />}
+            onSend && <Button color="inherit" onClick={onSend}
               disabled={busy || locked} aria-label={t('Adisyona ekle', 'Add to ticket')}
-              sx={!canPay || sendFirst ? primary : secondary}>
-              {t('Siparişi gönder', 'Send order')}
+              sx={{ ...footerButtonSx(ds, !canPay || sendFirst), ...ring }}>
+              {t('Gönder', 'Send')}
             </Button>
           )}
           {canPay && (settled && onCloseTicket ? (
@@ -439,9 +414,9 @@ export function TicketPanel({
               {t('Adisyonu kapat', 'Close ticket')}
             </Button>
           ) : onPayScreen ? (
-            <Button variant={sendFirst ? 'outlined' : 'contained'} color={sendFirst ? 'inherit' : 'primary'}
+            <Button variant={sendFirst ? 'text' : 'contained'} color={sendFirst ? 'inherit' : 'primary'}
               disabled={!ticket?.id || !hasLines || busy || locked || !!offlineHint} onClick={onPayScreen}
-              aria-label={t('Ödeme ekranı', 'Payment screen')} aria-keyshortcuts="F7" sx={sendFirst ? secondary : primary} endIcon={<Kbd>F7</Kbd>}>
+              aria-label={t('Ödeme ekranı', 'Payment screen')} aria-keyshortcuts="F7" title="F7" sx={sendFirst ? { ...footerButtonSx(ds), ...ring } : primary}>
               {t('Ödeme al', 'Take payment')}
             </Button>
           ) : null)}
@@ -470,14 +445,14 @@ export function TicketPanel({
  * ilgisiz durumlar değişirken kalem satırları yeniden çizilmez.
  */
 const TicketLines = memo(function TicketLines({
-  shown, selectedLineId, showImages, lineImage, onEdit, isEditable, locked, unitOf, isDraft, onLineActions, busy, onVoid,
-  onSelectLine, pendingLines, onEditQuantity, onQuantity, onNote, onRemove, lineTools, setLineTools, units, setUnits,
+  shown, mixed, selectedLineId, onEdit, isEditable, locked, unitOf, isDraft, onLineActions, busy, onVoid,
+  onSelectLine, pendingLines, onEditQuantity, onQuantity, onNote, onRemove, units, setUnits,
   listRef, lastTap, editTimer,
 }: {
   shown: ViewLine[];
+  /** Gönderilmiş ve gönderilmemiş kalemler bir arada: gönderilmemişi yazıyla ayır. */
+  mixed: boolean;
   selectedLineId: string | null;
-  showImages?: boolean;
-  lineImage?(id: string): string | null | undefined;
   onEdit?(line: ViewLine): void;
   isEditable?(line: ViewLine): boolean;
   locked: boolean;
@@ -492,8 +467,6 @@ const TicketLines = memo(function TicketLines({
   onQuantity(line: ViewLine, delta: number): void;
   onNote?(line: ViewLine): void;
   onRemove(line: ViewLine): void;
-  lineTools: string | undefined;
-  setLineTools(id: string | undefined): void;
   units: string | undefined;
   setUnits(id: string | undefined): void;
   listRef: RefObject<HTMLUListElement | null>;
@@ -507,8 +480,6 @@ const TicketLines = memo(function TicketLines({
 
     <Box component="ul" ref={listRef} aria-label="Kalemler" sx={{ listStyle: 'none', m: 0, p: 0 }}>
       {shown.map((l) => {
-        const photo = showImages && l.menuItemId ? lineImage?.(l.menuItemId) : undefined;
-        const demo = showImages && !photo ? demoImagePosition(l.name) : undefined;
         const selected = l.id === selectedLineId;
         const editable = !!onEdit && !!isEditable?.(l) && !l.pending && !locked;
         const rows = childRows(l.children ?? []);
@@ -519,6 +490,9 @@ const TicketLines = memo(function TicketLines({
         const nights = unit === 'LODGING';
         const qtyLabel = isKg ? quantityText(l.quantity, 'KG') : `${qtyText(l.quantity)} ${nights ? 'gece' : 'adet'}`;
         const opsText = lineOpsText(l);
+        const listed = rows.some(r => r.depth > 0) || (l.children ?? []).some(c => c.kind === 'COMPONENT');
+        const small = { display: 'block', fontSize: 15, color: ds.ink2 } as const;
+        const off = !!l.pending || locked;
         const sentLine = !!isDraft && !l.pending && !isDraft(l);
         return (
           <LineItem
@@ -528,29 +502,11 @@ const TicketLines = memo(function TicketLines({
             pending={!!l.pending}
             onLongPress={onLineActions && !l.pending && !locked ? () => onLineActions(l) : undefined}
             sx={{
-              display: 'grid',
-              gridTemplateColumns: photo || demo ? 'auto minmax(0, 1fr) fit-content(38%)' : 'minmax(0, 1fr) fit-content(38%)',
-              alignItems: 'center', columnGap: 1.25, rowGap: 0.5,
-              py: { xs: 1, lg: 1.5 },
-              borderBottom: '1px solid '+ds.line,
-              minWidth: 0, overflowWrap: 'anywhere',
-              ...(selected && { boxShadow: `inset 3px 0 0 ${ds.button}`, pl: 1, bgcolor: ds.accentSoft }),
+              borderTop: '1px solid ' + ds.line, minWidth: 0, overflowWrap: 'anywhere',
+              ...(selected && { bgcolor: ds.surface2 }),
               opacity: l.pending ? 0.6 : 1,
             }}
           >
-            {(photo || demo) && <Box aria-hidden sx={{
-              gridRow: '1 / 3', width: 'clamp(40px, 15cqw, 54px)', aspectRatio: '1',
-              borderRadius: '9px', overflow: 'hidden', bgcolor: ds.surface2,
-              display: 'grid', placeItems: 'center', color: ds.ink2,
-              ...(demo && { backgroundImage: 'url(/demo-menu.webp)', backgroundSize: '400% 200%', backgroundPosition: demo }),
-            }}>
-              {photo && <>
-                <Box component="img" alt="" src={imageSrc(photo)} key={photo}
-                  onError={event => { event.currentTarget.hidden = true; }}
-                  sx={{ width: '100%', height: '100%', objectFit: 'cover', gridArea: '1/1', '&:not([hidden]) + svg': { display: 'none' } }} />
-                <ReceiptLongOutlinedIcon fontSize="small" />
-              </>}
-            </Box>}
             <ButtonBase
               onClick={() => {
                 clearTimeout(editTimer.current);
@@ -561,109 +517,72 @@ const TicketLines = memo(function TicketLines({
                   return;
                 }
                 lastTap.current = { id: l.id, at };
-                if (editable) {
-                  onSelectLine(l.id);
-                  // İkinci dokunuşta düzenleme penceresi iptal kararının önüne geçmesin.
-                  if (onVoid) editTimer.current = setTimeout(() => onEdit!(l), 350);
-                  else onEdit!(l);
-                } else onSelectLine(selected ? null : l.id);
+                if (!selected) onSelectLine(l.id);
+                else if (!editable) onSelectLine(null);
+                // Açık satıra yeniden dokunmak seçimi düzenler; pencere çift dokunuşla iptalin önüne geçmesin.
+                else if (onVoid) editTimer.current = setTimeout(() => onEdit!(l), 350);
+                else onEdit!(l);
               }}
-              disabled={l.pending || locked}
-              aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable ? ', düzenlemek için dokunun' : ''}`}
-              sx={{ justifyContent: 'flex-start', textAlign: 'left', minHeight: 44, borderRadius: '8px', display: 'block', ...ring }}
+              disabled={off}
+              aria-expanded={selected}
+              aria-label={`${l.name}, ${qtyLabel}, ${fmtMoney(shownTotal(l))}${l.queued ? ', kuyrukta' : ''}${opsText ? `, ${opsText}` : ''}${summary ? `, ${summary}` : ''}${l.note ? `, not: ${l.note}` : ''}${selected ? ' (seçili)' : ''}${editable && selected ? ', düzenlemek için dokunun' : ''}`}
+              sx={{ width: '100%', minHeight: 48, px: 'var(--pad)', py: 1.5, display: 'grid', gridTemplateColumns: 'minmax(26px, auto) minmax(0, 1fr) fit-content(42%)', columnGap: 1, alignItems: 'start',
+                fontSize: 18, lineHeight: 1.35, textAlign: 'start', fontVariantNumeric: 'tabular-nums', ...ring }}
             >
-              <Typography fontWeight={600} sx={{ fontSize: 16, lineHeight: 1.25, letterSpacing: '-.02em', overflowWrap: 'anywhere' }}>
-                {l.name}
-                {editable && <EditOutlinedIcon aria-hidden sx={{ ml: 0.5, fontSize: 15, color: ds.ink2, verticalAlign: '-2px' }} />}
+              <Box component="span" aria-hidden sx={{ fontWeight: 700 }}>{isKg ? qtyLabel : qtyText(l.quantity)}</Box>
+              <Box component="span" sx={{ minWidth: 0 }}>
+                <span>{l.name}</span>
+                {rows.length > 0 && (
+                  <Box component="span" sx={small}>
+                    {rows.map((r, i) => (
+                      <Box component="span" key={i} sx={listed ? { display: 'block', paddingInlineStart: r.depth * 1.5 } : undefined}>
+                        <span>{r.text.replace(/^\+ /, '')}</span>
+                        {r.amount > 0 && <> <span>{fmtMoney(r.amount)}</span></>}
+                        {!listed && i < rows.length - 1 && ', '}
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+                {l.note && <Box component="span" sx={small}>{t('Not', 'Note')}: <span>{l.note}</span></Box>}
+                {(isKg || nights || (selected && l.quantity !== 1)) && (
+                  <Box component="span" sx={small}>{isKg ? quantityText(l.quantity, 'KG') : nights ? qtyLabel : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}</Box>
+                )}
+                <LineBadges line={l} />
+                {l.pending && <Box component="span" sx={small}>{t('Gönderiliyor', 'Sending')}</Box>}
+                {pendingLines?.includes(l.id) && <Box component="span" sx={{ ...small, color: ds.ink, fontWeight: 700 }}>{t('Onay bekliyor', 'Pending approval')}</Box>}
                 {l.sent && <SentMark />}
-                {l.queued && <QueuedBadge />}
-              </Typography>
-              {pendingLines?.includes(l.id) && <Typography component="span" color="warning.main" fontWeight={700}>{t('Onay bekliyor', 'Pending approval')}</Typography>}
-              <LineBadges line={l} />
-              {rows.length > 0 && (
-                <Box component="span" sx={{ display: 'block', mt: 0.25 }}>
-                  {rows.map((r, i) => (
-                    <Box
-                      component="span"
-                      key={i}
-                      sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, pl: 1 + r.depth * 1.5, fontSize: 13, lineHeight: 1.45, color: r.depth ? ds.ink3 : ds.ink2 }}
-                    >
-                      <span>{r.text}</span>
-                      {r.amount > 0 && <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', flex: 'none' }}>{fmtMoney(r.amount)}</Box>}
-                    </Box>
-                  ))}
-                </Box>
-              )}
-              {l.note && (
-                <Box component="span" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, mt: 0.25, pl: 1, fontSize: 13, color: ds.ink2 }}>
-                  <StickyNote2OutlinedIcon sx={{ fontSize: 15, mt: '2px' }} aria-hidden />
-                  <span>{l.note}</span>
-                </Box>
-              )}
-              <Typography variant="body2" sx={{ mt: 0.25, color: ds.ink2, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
-                {isKg ? quantityText(l.quantity, 'KG') : nights ? qtyLabel : qtyText(l.quantity)} × {fmtMoney(shownUnitPrice(l))}
-                {l.pending ? ' · gönderiliyor' : ''}
-              </Typography>
+                {l.queued ? <QueuedBadge /> : mixed && !l.sent && !l.pending && <Box component="span" sx={{ ...small, color: ds.ink, fontWeight: 600 }}>{t('Gönderilmedi', 'Not sent')}</Box>}
+              </Box>
+              <Box component="span" sx={{ fontWeight: 600, textAlign: 'end' }}><LineAmount line={l} /></Box>
             </ButtonBase>
-            <Typography component="div" sx={{ ...displayNumberSx, fontSize: 16, fontWeight: 600, textAlign: 'right', alignSelf: 'start', pt: 0.75 }}>
-              <LineAmount line={l} />
-            </Typography>
-            <Stack direction="row" alignItems="center" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ gridColumn: '-3 / -1', minWidth: 0,
-              '& > button:not(:disabled)': { color: ds.ink }, '& button': { minHeight: 44, flexShrink: 0 } }}>
+            {selected && !off && <Stack data-line-controls direction="row" useFlexGap sx={{ px: 'var(--pad)', pb: 1.5, gap: 1, flexWrap: 'wrap', alignItems: 'center',
+              '& > button': { minHeight: 52, minWidth: 48, flex: '1 0 auto', px: 1.25, borderRadius: '8px', bgcolor: ds.surface, color: ds.ink, fontSize: 17, fontWeight: 600, '&:hover': { bgcolor: ds.accentSoft } },
+              '& > button[data-step]': { flex: '0 0 52px', px: 0, fontSize: 24 },
+              // Dar adisyonda adet, not ve çıkar tek sırada kalsın.
+              '@container receipt (max-width: 330px)': { columnGap: 0.75, '& > button': { px: 0.5, fontSize: 16 }, '& > button[data-step]': { flexBasis: 48 }, '& > span': { minWidth: 20 } } }}>
               {isKg ? (
-                <Button
-                  variant="outlined"
-                  color="inherit"
-                  startIcon={<ScaleOutlinedIcon />}
-                  disabled={l.pending || locked || !onEditQuantity}
-                  onClick={() => onEditQuantity?.(l)}
-                  aria-label={`${l.name} miktarını düzenle (${qtyLabel})`}
-                  sx={{ minHeight: 44, borderColor: ds.line2, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-                >
+                <Button color="inherit" disabled={!onEditQuantity} onClick={() => onEditQuantity?.(l)} aria-label={`${l.name} miktarını düzenle (${qtyLabel})`}>
                   {qtyLabel}
                 </Button>
               ) : (
                 <>
-                  <IconButton aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} azalt`} disabled={l.pending || locked} onClick={() => onQuantity(l, -1)} sx={qtyBtn(ds.line2)}>
-                    <RemoveIcon fontSize="small" />
-                  </IconButton>
-                  <Typography aria-hidden sx={{ minWidth: 26, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                  <Button color="inherit" data-step aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} azalt`} onClick={() => onQuantity(l, -1)}>−</Button>
+                  <Box component="span" aria-hidden sx={{ minWidth: 28, textAlign: 'center', fontSize: 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                     {nights ? qtyLabel : qtyText(l.quantity)}
-                  </Typography>
-                  <IconButton aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} artır`} disabled={l.pending || locked} onClick={() => onQuantity(l, 1)} sx={qtyBtn(ds.line2)}>
-                    <AddIcon fontSize="small" />
-                  </IconButton>
+                  </Box>
+                  <Button color="inherit" data-step aria-label={`${l.name} ${nights ? 'gece sayısını' : 'adedini'} artır`} onClick={() => onQuantity(l, 1)}>+</Button>
                 </>
               )}
-              <Box sx={{ flex: 1 }} />
-              <IconButton aria-label={`${l.name} araçları`} aria-expanded={lineTools === l.id} disabled={l.pending || locked}
-                onClick={() => setLineTools(lineTools === l.id ? undefined : l.id)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
-                <MoreHorizIcon />
-              </IconButton>
-            </Stack>
-            {lineTools === l.id && <Stack direction="row" gap={0.5} flexWrap="wrap" sx={{ gridColumn: '1 / -1' }}>
-              {onVoid && !isKg && Number.isInteger(l.quantity) && l.quantity > 1 &&
-                <Button size="small" aria-expanded={units === l.id} onClick={() => setUnits(units === l.id ? undefined : l.id)}>{t('Tek tek', 'Units')}</Button>}
-              {onNote && (
-                <IconButton aria-label={`${l.name} notu`} disabled={l.pending || locked} onClick={() => onNote(l)} sx={{ width: 44, height: 44, color: l.note ? ds.accent : ds.ink2 }}>
-                  <StickyNote2OutlinedIcon />
-                </IconButton>
-              )}
-              {editable && (
-                <IconButton aria-label={`${l.name} seçimlerini düzenle`} onClick={() => onEdit!(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
-                  <TuneIcon />
-                </IconButton>
-              )}
+              {onNote && <Button color="inherit" aria-label={`${l.name} notu`} onClick={() => onNote(l)}>{t('Not', 'Note')}</Button>}
+              <Button color="inherit" aria-label={sentLine ? `${l.name} kalemini iptal et` : `${l.name} kalemini sil`} onClick={() => onRemove(l)}>{t('Çıkar', 'Remove')}</Button>
               {onLineActions && (
-                <IconButton aria-label={`${l.name} işlemleri`} aria-haspopup="dialog" aria-keyshortcuts={selected ? 'F4' : undefined} disabled={l.pending || locked} onClick={() => onLineActions(l)} sx={{ width: 44, height: 44, color: ds.ink2 }}>
-                  <MoreHorizIcon />
-                </IconButton>
+                <Button color="inherit" aria-label={`${l.name} işlemleri`} aria-haspopup="dialog" aria-keyshortcuts="F4" title="F4" onClick={() => onLineActions(l)}>{t('İşlemler', 'Actions')}</Button>
               )}
-              <IconButton aria-label={sentLine ? `${l.name} kalemini iptal et` : `${l.name} kalemini sil`} disabled={l.pending || locked} onClick={() => onRemove(l)} sx={{ width: 44, height: 44, color: ds.crit }}>
-                <DeleteOutlineIcon />
-              </IconButton>
+              {editable && <Button color="inherit" aria-label={`${l.name} seçimlerini düzenle`} onClick={() => onEdit!(l)}>{t('Seçenekler', 'Options')}</Button>}
+              {onVoid && !isKg && Number.isInteger(l.quantity) && l.quantity > 1 &&
+                <Button color="inherit" aria-expanded={units === l.id} onClick={() => setUnits(units === l.id ? undefined : l.id)}>{t('Tek tek', 'Units')}</Button>}
             </Stack>}
-            {lineTools === l.id && units === l.id && onVoid && <UnitList line={l} disabled={busy || locked || !!l.pending} onVoid={() => onVoid(l, 1)} />}
+            {selected && units === l.id && onVoid && <Box sx={{ px: 'var(--pad)', pb: 1.5 }}><UnitList line={l} disabled={busy || off} onVoid={() => onVoid(l, 1)} /></Box>}
           </LineItem>
         );
       })}
@@ -719,8 +638,6 @@ const sinceText = (min: number | null) => (min === null ? '' : min < 1 ? 'az ön
 
 /** POS-4: ikram, indirim ya da servis ücreti var (toplam dökümü gösterilir). */
 const hasAdjustments = (t: TicketView) => t.subtotal !== undefined && !!((t.treatTotal ?? 0) || (t.discountTotal ?? 0) || (t.serviceChargeTotal ?? 0) || (t.promoTotal ?? 0) || t.promotions?.length);
-
-const qtyBtn = (border: string) => ({ border: `1px solid ${border}`, borderRadius: '50%', width: 44, height: 44 });
 
 /** Büyük toplu girişte binlerce düğme oluşturma. Her seçim aynı kalemin tek adetlik iptal akışını açar. */
 function UnitList({ line, disabled, onVoid }: { line: ViewLine; disabled: boolean; onVoid(): void }) {

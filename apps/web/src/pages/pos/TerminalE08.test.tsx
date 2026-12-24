@@ -1,4 +1,4 @@
-import { openBasketTools } from './ticketPanelTestTools';
+import { openBasketTools, openLineTools } from './ticketPanelTestTools';
 import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
@@ -431,7 +431,7 @@ describe('E08 · satış ekranı', () => {
     const dialog = await screen.findByRole('dialog', { name: /Ürün iki: iptal/ });
     await userEvent.click(within(dialog).getByRole('button', { name: /^Vazgeç/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await userEvent.click(within(row.closest('li')!).getByRole('button', { name: /araçları$/ }));
+    await openLineTools('Ürün iki');
     await userEvent.click(within(row.closest('li')!).getByText('Tek tek'));
     await userEvent.click(screen.getByText('2 · Ürün iki · Kalemi iptal et'));
     expect(await screen.findByLabelText('Adet: 1')).toBeVisible();
