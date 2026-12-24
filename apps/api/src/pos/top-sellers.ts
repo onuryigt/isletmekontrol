@@ -23,20 +23,27 @@ export async function topSellers(tx: Tx, ctx: { accountId: string; businessId: s
   const hit = cache.get(ctx.branchId);
   if (hit && hit.day === day && now.getTime() - hit.at < TTL) return hit.ids;
   const from = addDays(day, -TOP_SELLER_DAYS);
-  // Tartılı ürün kaç fişte geçtiğiyle sayılır: 0,3 kg'lık satış bir adettir.
-  const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT m.id
-    FROM sales s JOIN sale_items i ON i.sale_id = s.id JOIN pos_menu_items m ON m.business_id = s.business_id AND m.product_key = i.product_key
-    WHERE s.account_id = ${ctx.accountId}::uuid AND i.account_id = s.account_id AND m.account_id = s.account_id
+  // Ürünler ayrı okunur: istatistiği güncellenmemiş hesapta (yeni işletme) birleştirme her satış için bütün kataloğu tarayıp dakikalar sürerdi.
+  const sold = await tx.$queryRaw<{ key: string; units: number; receipts: number }[]>(Prisma.sql`
+    SELECT i.product_key AS key,
+      SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END)::float8 AS units,
+      (COUNT(DISTINCT s.id) FILTER (WHERE s.type <> 'RETURN'))::int AS receipts
+    FROM sales s JOIN sale_items i ON i.sale_id = s.id
+    WHERE s.account_id = ${ctx.accountId}::uuid AND i.account_id = s.account_id
       AND s.branch_id = ${ctx.branchId}::uuid AND s.status = 'COMPLETED'
       AND s.sold_at >= ${from}::date - 2 AND s.sold_at < ${day}::date + 2
       AND COALESCE(s.business_date, ((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${ctx.timezone})::date) BETWEEN ${from}::date AND ${day}::date - 1
-      AND m.archived_at IS NULL
-    GROUP BY m.id
-    HAVING SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END) > 0
-    ORDER BY CASE WHEN m.sale_unit = 'KG' THEN COUNT(DISTINCT s.id) FILTER (WHERE s.type <> 'RETURN') ELSE SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END) END DESC, m.id
-    LIMIT ${READ}`);
-  const ids = rows.map((r) => r.id);
+      AND i.product_key IS NOT NULL
+    GROUP BY i.product_key
+    HAVING SUM(CASE WHEN s.type = 'RETURN' THEN -i.quantity ELSE i.quantity END) > 0`);
+  const of = new Map(sold.map((r) => [r.key, r]));
+  const items = sold.length ? await tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, archivedAt: null, productKey: { in: [...of.keys()] } }, select: { id: true, productKey: true, saleUnit: true } }) : [];
+  // Tartılı ürün kaç fişte geçtiğiyle sayılır: 0,3 kg'lık satış bir adettir.
+  const ids = items
+    .map((i) => ({ id: i.id, n: i.saleUnit === 'KG' ? of.get(i.productKey)!.receipts : of.get(i.productKey)!.units }))
+    .sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1))
+    .slice(0, READ)
+    .map((r) => r.id);
   cache.set(ctx.branchId, { day, at: now.getTime(), ids });
   return ids;
 }
