@@ -6,8 +6,8 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
-import { Dec, dec } from './stock';
-import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, RecipeShape, SemiLookup } from './stock-calc';
+import { convertQuantity, Dec, dec, type UnitRef } from './stock';
+import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, grossQuantity, RecipeShape, SemiLookup } from './stock-calc';
 import { trMatch } from '../db/tr-search';
 
 export const RECIPE_INCLUDE = {
@@ -244,4 +244,63 @@ export async function lastSalePrices(tx: Tx, businessId: string, keys: string[])
       AND si."product_key" IN (${Prisma.join(keys)})
     ORDER BY si."product_key", s."sold_at" DESC`);
   return new Map(rows.map((r) => [r.key, Number(r.price)]));
+}
+
+/** Birimi ürün kartıyla bağdaşmayan reçete satırı. */
+export interface RecipeUnitIssue {
+  recipeId: string;
+  recipeName: string;
+  recipeKind: string;
+  optionName: string | null;
+  productId: string;
+  productName: string;
+  /** Satıra girilen miktar ve birim. */
+  quantity: number;
+  unit: string;
+  stockUnit: string;
+  /** FAMILY: birim stok birimine çevrilemez (ör. ml ile kg). AMOUNT: çevrilir ama stoktan düşen miktar eski birimde kalmıştır. */
+  reason: 'FAMILY' | 'AMOUNT';
+}
+
+/** Düşülen miktarın yuvarlama payını aşan en küçük sapması. */
+const DRIFT = 0.05;
+
+/**
+ * Satırın düşülen miktarı girilen miktar ve birimle hâlâ tutuyor mu. Hareketi
+ * olmayan kartın stok birimi değişince satırlar yeniden hesaplanmaz: 250 g'lık
+ * satır kg'a dönen karttan 250 kg düşer.
+ */
+export function unitIssueOf(line: { quantity: Dec; baseQuantity: Dec; wastePercent: Dec }, from: UnitRef, to: UnitRef): RecipeUnitIssue['reason'] | null {
+  if (from.family !== to.family) return 'FAMILY';
+  const expected = grossQuantity(convertQuantity(line.quantity, from, to), line.wastePercent);
+  const off = line.baseQuantity.sub(expected).abs();
+  // Miktar da çevrilmiş miktar da 4 basamağa yuvarlanır.
+  const rounding = grossQuantity(dec(from.ratio).div(dec(to.ratio)).add(1).mul(0.0001), line.wastePercent);
+  return off.gt(rounding) && off.gt(expected.mul(DRIFT)) ? 'AMOUNT' : null;
+}
+
+/** İşletmenin stoktan düşen reçetelerinde birimi bağdaşmayan satırlar, reçete adıyla sıralı. */
+export async function recipeUnitIssues(tx: Tx, businessId: string): Promise<RecipeUnitIssue[]> {
+  const [lines, units] = await Promise.all([
+    tx.stockRecipeLine.findMany({
+      where: { recipe: { businessId, archivedAt: null, ignored: false } },
+      select: {
+        quantity: true, baseQuantity: true, wastePercent: true, unitId: true,
+        recipe: { select: { id: true, name: true, kind: true } }, option: { select: { name: true } }, product: { select: { id: true, name: true, unitId: true } },
+      },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    }),
+    tx.stockUnit.findMany({ select: { id: true, abbreviation: true, family: true, ratio: true } }),
+  ]);
+  const unitOf = new Map(units.map((u) => [u.id, u]));
+  const out = lines.flatMap((l): RecipeUnitIssue[] => {
+    const from = unitOf.get(l.unitId)!;
+    const to = unitOf.get(l.product.unitId)!;
+    const reason = unitIssueOf(l, from, to);
+    return reason ? [{
+      recipeId: l.recipe.id, recipeName: l.recipe.name, recipeKind: l.recipe.kind, optionName: l.option?.name ?? null, productId: l.product.id, productName: l.product.name,
+      quantity: Number(l.quantity), unit: from.abbreviation, stockUnit: to.abbreviation, reason,
+    }] : [];
+  });
+  return out.sort((a, b) => a.recipeName.localeCompare(b.recipeName, 'tr') || a.recipeId.localeCompare(b.recipeId) || (a.optionName ?? '').localeCompare(b.optionName ?? '', 'tr'));
 }
