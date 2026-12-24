@@ -204,6 +204,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // Kardo üstünlük turu: fiyat versiyonları, kendi yapay zekâ anahtarı, vardiya taslağı.
   PosPriceVersion: 'accountId',
   PosPriceVersionItem: 'accountId',
+  PosMenuChange: 'accountId',
   AiOwnKey: 'accountId',
   ShiftDraft: 'accountId',
   AccountingPeriod: 'accountId',

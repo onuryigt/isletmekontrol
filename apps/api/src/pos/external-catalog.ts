@@ -165,7 +165,7 @@ export async function writeDefaultPrices(tx: Tx, a: ExternalActor, businessId: s
   const now = new Date();
   const w = await PriceWriter.open(tx, scope);
   const by = { ...scope, changedById: null, changedByName: a.name };
-  for (const r of rows) if (w.setDefault(by, r.item, r.price, { reason, at: now, tag: `api-${now.getTime()}` })) live.add(r.externalId);
+  for (const r of rows) if (w.setDefault(by, r.item, r.price, { reason, at: now, tag: `api-${now.getTime()}`, work: { single: true } })) live.add(r.externalId);
   await w.flush();
   return { live, draft };
 }

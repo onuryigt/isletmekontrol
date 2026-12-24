@@ -8042,6 +8042,29 @@ model PosMenuPriceSchedule {
   @@map("pos_menu_price_schedules")
 }
 
+/// Bildirimi bekleyen menü ve fiyat değişikliği: işi yapan işlem yazar, zamanlayıcı
+/// özetleyip siler (src/pos/menu-changes.ts). Bağlar göçte (FK) kurulur.
+model PosMenuChange {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  /// Aynı işin satırları aynı kümededir; her küme tek bildirim olur.
+  batch      String
+  /// Tek tek düzenleme: aynı kişinin art arda kayıtları kısa süre biriktirilir.
+  single     Boolean
+  scheduled  Boolean  @default(false)
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorName  String?  @map("actor_name")
+  reason     String?
+  branchIds  String[] @map("branch_ids") @db.Uuid
+  /// [sıra, ürün, kanal|null, önceki fiyat|null, yeni fiyat|null]; null fiyat: şubede satışta değil.
+  changes    Json
+  createdAt  DateTime @default(dbgenerated("(statement_timestamp() AT TIME ZONE 'UTC'::text)")) @map("created_at") @db.Timestamp(6)
+
+  @@index([accountId, businessId, batch])
+  @@map("pos_menu_changes")
+}
+
 /// D1b: toplu fiyat değişikliği (toplu fiyat sekmesi ya da Excel ile fiyat). Tek
 /// adımda geri almak için her ürünün önceki fiyatı ve KDV'si, ileri tarihli
 /// fiyatın kaydı saklanır. Hesap ve işletme bağları göçte (FK) kurulur.

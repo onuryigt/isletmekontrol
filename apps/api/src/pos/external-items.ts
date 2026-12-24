@@ -14,6 +14,7 @@ import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
 import { categoryPathParts, foldName } from './catalog-import.service';
 import { type ExternalActor, fieldChanges, loadCodes, lockPrices, priceMeta, type PriceRow, RowFail, RowReport, saveCodes, toMinor, via, writeDefaultPrices, type WriteResult } from './external-catalog';
+import { editor, noteNewItems, trackMenu } from './menu-changes';
 import { MAX_CATEGORY_DEPTH } from './menu-tree';
 import { lockItems, pricedItems } from './price-writer';
 
@@ -249,12 +250,12 @@ export async function writeItems(tx: Tx, a: ExternalActor, businessId: string, r
     // Aynı istekte bir üründen (ya da arşivlenenden) ötekine geçen kod ve barkod: tekillik satır satır denetlendiğinden önce boşaltılır.
     const freed = changed.filter((c) => c.frees).map((c) => c.id);
     if (freed.length) await tx.$executeRaw`UPDATE pos_menu_items i SET code = NULL, barcode = NULL FROM ${idList(freed)} WHERE i.id = w.id AND i.account_id = ${accountId}::uuid AND i.business_id = ${businessId}::uuid`;
-    await tx.$executeRaw`
+    await trackMenu(tx, scope, editor(a, a.name, reason), changed.map((c) => c.id), () => tx.$executeRaw`
       UPDATE pos_menu_items i SET name = v.name, menu_category_id = v."menuCategoryId", code = v.code, barcode = v.barcode, tax_rate_bp = v."taxRateBp", sale_unit = v."saleUnit",
         description = v.description, active = v.active, archived_at = v."archivedAt", updated_by_name = ${a.name}, updated_at = ${new Date()}::timestamp
       FROM jsonb_to_recordset(${JSON.stringify(changed.map((c) => ({ id: c.id, ...c.fields })))}::jsonb)
         AS v(id uuid, name text, "menuCategoryId" uuid, code text, barcode text, "taxRateBp" int, "saleUnit" text, description text, active boolean, "archivedAt" timestamp)
-      WHERE i.id = v.id AND i.account_id = ${accountId}::uuid AND i.business_id = ${businessId}::uuid`;
+      WHERE i.id = v.id AND i.account_id = ${accountId}::uuid AND i.business_id = ${businessId}::uuid`);
   }
   if (fresh.length) {
     const reportCategory = new Map(categoryRows.map((c) => [c.id, c.productCategoryId]));
@@ -267,6 +268,7 @@ export async function writeItems(tx: Tx, a: ExternalActor, businessId: string, r
         return { ...scope, id, ...fields, price, productKey, productCategoryId: reportCategory.get(fields.menuCategoryId!) ?? null, sortOrder, updatedByName: a.name };
       }),
     });
+    await noteNewItems(tx, scope, editor(a, a.name, reason), fresh.map((f) => f.id));
   }
   await saveCodes(tx, accountId, 'ITEM', linked);
   await links.save(accountId);

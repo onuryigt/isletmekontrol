@@ -19,6 +19,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PosEventsService } from '../pos/events.service';
+import { type MenuActor, trackMenu } from '../pos/menu-changes';
 import { newChecklist, readItemDefs } from '../workforce/task-model';
 import { branchPeople, targetMembers } from '../workforce/task-targets';
 import {
@@ -971,10 +972,12 @@ export class NetworkService {
       const by = await this.actor(tx, access);
       // Durum değişikliği kasaya yansır: LIVE ürünü açar, LIVE'dan çıkış geri alır.
       if (dto.status === 'LIVE' && l.status !== 'LIVE') {
-        touched = await this.goLive(tx, access.accountId, { ...l, itemId: dto.itemId !== undefined ? dto.itemId : l.itemId }, by, now);
+        const itemId = dto.itemId !== undefined ? dto.itemId : l.itemId;
+        touched = await this.trackLaunch(tx, access.accountId, { id: access.membershipId, name: by, reason: l.name }, itemId, () => this.goLive(tx, access.accountId, { ...l, itemId }, by, now));
         await audit(tx, access, { action: 'network.launch_live', entityType: 'ProductLaunch', entityId: id, meta: { branches: touched.length } });
       } else if (dto.status && dto.status !== 'LIVE' && l.status === 'LIVE') {
-        touched = await this.revertLive(tx, access.accountId, l);
+        const itemId = (l.posBefore as unknown as LaunchPosBefore | null)?.itemId ?? null;
+        touched = await this.trackLaunch(tx, access.accountId, { id: access.membershipId, name: by, reason: l.name }, itemId, () => this.revertLive(tx, access.accountId, l));
         await audit(tx, access, { action: 'network.launch_reverted', entityType: 'ProductLaunch', entityId: id, meta: { branches: touched.length } });
       }
       await tx.productLaunch.update({
@@ -1011,6 +1014,12 @@ export class NetworkService {
   private async actor(tx: Tx, access: Access): Promise<string | null> {
     const m = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
     return m?.user.fullName ?? null;
+  }
+
+  /** Lansmanla satışı açılan ya da kapanan şubelere menü değişikliği bildirimi gider. */
+  private async trackLaunch<T>(tx: Tx, accountId: string, by: MenuActor, itemId: string | null, work: () => Promise<T>): Promise<T> {
+    const item = itemId ? await tx.posMenuItem.findUnique({ where: { id: itemId }, select: { businessId: true } }) : null;
+    return item ? trackMenu(tx, { accountId, businessId: item.businessId }, by, [itemId!], work) : work();
   }
 
   /**
@@ -1088,7 +1097,8 @@ export class NetworkService {
           let n = 0;
           for (const l of due) {
             try {
-              touched.push(...(await this.goLive(tx, accountId, l, 'Lansman günü (kendiliğinden)', now)));
+              const work = { id: null, name: null, reason: l.name, batch: `launch:${l.id}` };
+              touched.push(...(await this.trackLaunch(tx, accountId, work, l.itemId, () => this.goLive(tx, accountId, l, 'Lansman günü (kendiliğinden)', now))));
               n += 1;
             } catch {
               // Açılamayan lansman (ürün arşivde, hedef başka işletmede) bir daha denenmesin.

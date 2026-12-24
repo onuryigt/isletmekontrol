@@ -447,7 +447,7 @@ export class PosPriceVersionsService {
         const item = items.get(l.itemId)!;
         const old = w.current(item, l.branchId, l.channel);
         if (at) return { id: l.id, old, schedule: randomUUID() };
-        const done = l.channel && l.branchId ? w.setChannel(item.id, l.branchId, l.channel, l.newPrice) : l.branchId ? w.setBranch(a, item, l.branchId, l.newPrice, note) : w.setDefault(a, item, l.newPrice, note);
+        const done = l.channel && l.branchId ? w.setChannel(a, item, l.branchId, l.channel, l.newPrice, note) : l.branchId ? w.setBranch(a, item, l.branchId, l.newPrice, note) : w.setDefault(a, item, l.newPrice, note);
         if (done) changed += 1;
         return { id: l.id, old };
       });

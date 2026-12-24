@@ -28,6 +28,7 @@ import { imageKeyFor, imageUrlOf, MAX_ITEM_IMAGE_BYTES, removeImage, saveImage }
 import type { ImageUpload } from './catalog-tools.service';
 import { CopyCategoryDto } from './d1b.dto';
 import { membersWithAccess } from './members';
+import { editor, noteNewItems } from './menu-changes';
 import { applyDuePrices } from './price-schedule';
 import { pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { tmsg } from '../i18n/msg';
@@ -108,7 +109,9 @@ export class PosCatalogD1bService {
       if (!src) throw new NotFoundException('Ürün bulunamadı.');
       this.assertBusiness(access, src.businessId);
       if (src.archivedAt) throw bad('POS_ITEM_ARCHIVED', tmsg('Arşivdeki ürün kopyalanmaz; önce arşivden geri alın.'));
-      const copy = await this.copyItemIn(tx, access, id, src.menuCategoryId, await actorName(tx, access));
+      const who = await actorName(tx, access);
+      const copy = await this.copyItemIn(tx, access, id, src.menuCategoryId, who);
+      await noteNewItems(tx, { accountId: access.accountId, businessId: src.businessId }, editor(access, who), [copy.id]);
       await audit(tx, access, { action: 'pos.item_copied', entityType: 'PosMenuItem', entityId: copy.id, meta: { from: id, name: copy.name } });
       return copy;
     });
@@ -148,10 +151,10 @@ export class PosCatalogD1bService {
       if (dto.withItems !== false) {
         const who = await actorName(tx, access);
         const list = await tx.posMenuItem.findMany({ where: { menuCategoryId: id, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true } });
-        for (const it of list) {
-          await this.copyItemIn(tx, access, it.id, row.id, who);
-          items += 1;
-        }
+        const copies: string[] = [];
+        for (const it of list) copies.push((await this.copyItemIn(tx, access, it.id, row.id, who)).id);
+        items = copies.length;
+        await noteNewItems(tx, { accountId: access.accountId, businessId: row.businessId }, { id: access.membershipId, name: who }, copies);
       }
       await audit(tx, access, { action: 'pos.menu_category_copied', entityType: 'PosMenuCategory', entityId: row.id, meta: { from: id, name: row.name, items } });
       return { ...row, copiedItems: items };
