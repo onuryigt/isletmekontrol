@@ -34,6 +34,8 @@ import { guestTranslations } from './guest-i18n';
 import { resolveSlug } from './menu-slug';
 import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
+import { signalFeedback } from './feedback-seen';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { checkInService, kioskCallNumber, kioskOrder, kioskView } from './kiosk-settings';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
@@ -61,7 +63,7 @@ export async function serviceCall(tx: Tx, s: Scope, tableId: string, kind: strin
 
 @Injectable()
 export class QrService {
-  constructor(private db: PrismaService, private drivers: DeliveryDrivers, private tickets: PosTicketsService) { }
+  constructor(private db: PrismaService, private drivers: DeliveryDrivers, private tickets: PosTicketsService, private notifications: NotificationsService) { }
 
   receiptStatus(token: unknown) { return receiptStatus(this.db, token); }
 
@@ -277,18 +279,20 @@ export class QrService {
     const comment = dto.comment?.trim() || null;
     if (!dto.formId && !dto.stars && !dto.mood && dto.recommend == null && !comment) throw new BadRequestException('En az bir yanıt verin.');
     return this.db.run(s, async tx => {
-      await this.context(tx, s);
+      const { branch } = await this.context(tx, s);
       const key = { accountId, branchId, sessionHash: sessionOf(token, dto.session) };
       // qr2: özel form yanıtları etkin forma göre doğrulanır; yoksa sabit form aynen saklanır.
       const custom = dto.formId ? await formFeedback(tx, s, dto.formId, dto.answers) : null;
       const data = custom?.data ?? { comment, stars: dto.stars ?? null, mood: dto.mood ?? null, recommend: dto.recommend ?? null, formId: null };
       // Yanıtını değiştiren misafirin görüşü yeniden görülmemiş sayılır; aynı isteğin tekrarı işareti kaldırmaz.
       const old = await tx.posQrFeedback.findUnique({ where: { accountId_branchId_sessionHash: key }, include: { answers: true } });
-      const update = old && sameFeedback(old, data, custom?.answers ?? []) ? data : { ...data, changedAt: new Date(), seenAt: null, seenById: null, seenByName: null };
+      const same = !!old && sameFeedback(old, data, custom?.answers ?? []);
+      const update = same ? data : { ...data, changedAt: new Date(), seenAt: null, seenById: null, seenByName: null };
       const row = await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data, tableId: s.tableId ?? null }, update });
       await writeAnswers(tx, s, row.id, custom?.answers ?? []);
       // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
       await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);
+      if (!same) await signalFeedback(tx, this.notifications, { accountId, branchId, businessId: branch.businessId });
       return { ok: true };
     });
   }

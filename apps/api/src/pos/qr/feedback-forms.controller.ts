@@ -2,10 +2,11 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } fr
 import type { Access } from '../../access/access';
 import { CurrentAccess, RequirePermission } from '../../common/decorators';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { adminScope, BranchScope } from '../delivery/settings';
 import { archiveForm, formDetail, formReport, listForms, saveForm, setFormActive } from './feedback-forms';
 import { FeedbackFormDto, FeedbackSeenDto, FormActiveDto } from './feedback-forms.dto';
-import { markSeen, seenFilter } from './feedback-seen';
+import { markSeen, seenFilter, signalFeedback } from './feedback-seen';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -50,10 +51,15 @@ export class QrFeedbackFormsController {
 @Controller('pos/delivery/:branchId/feedback')
 @RequirePermission('POS_MANAGE')
 export class QrFeedbackController {
-  constructor(private db: PrismaService) { }
+  constructor(private db: PrismaService, private notifications: NotificationsService) { }
   @Post('seen')
   @HttpCode(200)
   seen(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: FeedbackSeenDto) {
-    return this.db.run(a, async tx => markSeen(tx, await adminScope(tx, a, b), a, dto));
+    return this.db.run(a, async tx => {
+      const s = await adminScope(tx, a, b);
+      const result = await markSeen(tx, s, a, dto);
+      if (result.updated) await signalFeedback(tx, this.notifications, s);
+      return result;
+    });
   }
 }

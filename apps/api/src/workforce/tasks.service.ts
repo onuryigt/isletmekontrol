@@ -458,6 +458,7 @@ export class TasksService {
       assertCoversBranch(access, 'TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId }, tmsg('Bu görevi silme yetkiniz yok.'));
       if (task.approvalRequired && !isTaskHq(access, { id: task.branchId, businessId: task.branch.businessId })) throw hqOnly('Merkez onaylı görevi yalnız merkez siler.');
       await tx.task.delete({ where: { id } });
+      if (task.status === 'OPEN' && task.submittedAt) await this.signalApproval(tx, access, task);
       return { deleted: true };
     });
     // Kayıt silindi: dosyalar da gider (silme başarısız olsa bile görev silinmiştir).
@@ -535,7 +536,9 @@ export class TasksService {
           recipients: (await memberAccesses(tx, access.accountId)).filter((a) => isTaskHq(a, ref)).map((a) => a.membershipId),
           exclude: access.membershipId,
         });
+        this.notifications.signal('TASKS', [access.membershipId, task.assigneeId]);
       }
+      if (!done && waiting) await this.signalApproval(tx, access, task);
       if (done && !submit && task.status !== 'DONE') {
         const creator = await tx.membership.findFirst({ where: { userId: updated.createdById, status: 'ACTIVE' }, select: { id: true } });
         const by = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
@@ -553,6 +556,13 @@ export class TasksService {
       const [view] = await this.view(tx, access, [updated], wp);
       return view;
     });
+  }
+
+  /** Onay kuyruğundan çıkan görev: kuyruğu gören merkezin ve işi gönderenin açık ekranları tazelenir. */
+  private async signalApproval(tx: Tx, access: Access, task: TaskRow) {
+    const ref = { id: task.branchId, businessId: task.branch.businessId };
+    const people = (await memberAccesses(tx, access.accountId)).filter((a) => isTaskHq(a, ref) || a.userId === task.submittedById).map((a) => a.membershipId);
+    this.notifications.signal('TASKS', [...people, access.membershipId, task.assigneeId]);
   }
 
   /** Merkezin kararı: `returnReason` null ise onaylar, değilse gerekçeyle şubeye geri gönderir. */
@@ -582,6 +592,7 @@ export class TasksService {
         recipients: [submitter?.id ?? null, task.assigneeId],
         exclude: access.membershipId,
       });
+      await this.signalApproval(tx, access, task);
       const [view] = await this.view(tx, access, [updated], wp);
       return view;
     });

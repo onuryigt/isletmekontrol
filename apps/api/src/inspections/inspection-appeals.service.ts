@@ -55,6 +55,7 @@ export class InspectionAppealsService {
         recipients: deciders,
         exclude: access.membershipId,
       });
+      this.notifications.signal('INSPECTIONS', [access.membershipId]);
       // 0: karar verebilecek bağımsız yönetici yok; ekran uyarır.
       return { id: appeal.id, status: appeal.status, deciders: deciders.length };
     });
@@ -67,13 +68,20 @@ export class InspectionAppealsService {
     return appeal;
   }
 
+  /** İtiraz kapandı: karar verebilenlerin ve itiraz edenin açık ekranları tazelenir. */
+  private async signalClosed(tx: Tx, access: Access, insp: Parameters<typeof refOf>[0], appellantId: string) {
+    const people = (await memberAccesses(tx, access.accountId)).filter((a) => a.userId === appellantId || canOversee(a, refOf(insp))).map((a) => a.membershipId);
+    this.notifications.signal('INSPECTIONS', people);
+  }
+
   async withdraw(access: Access, id: string, appealId: string) {
     return this.db.run(access, async (tx) => {
-      await this.inspections.load(tx, access, id, true);
+      const insp = await this.inspections.load(tx, access, id, true);
       const appeal = await this.pending(tx, id, appealId);
       if (appeal.createdById !== access.userId) throw new ForbiddenException('İtirazı yalnız itiraz eden geri alır.');
       await tx.inspectionAppeal.update({ where: { id: appealId }, data: { status: 'WITHDRAWN' } });
       await audit(tx, access, { action: 'inspection.appeal_withdrawn', entityType: 'Inspection', entityId: id, meta: { appealId } });
+      await this.signalClosed(tx, access, insp, appeal.createdById);
       return { status: 'WITHDRAWN' };
     });
   }
@@ -114,6 +122,7 @@ export class InspectionAppealsService {
         recipients: [appellant?.id ?? null, insp.auditorId],
         exclude: access.membershipId,
       });
+      await this.signalClosed(tx, access, insp, appeal.createdById);
       return { status, ...outcome, openTaskIds };
     });
   }
