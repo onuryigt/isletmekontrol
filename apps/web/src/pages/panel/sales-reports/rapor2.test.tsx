@@ -132,7 +132,7 @@ describe('rapor2 grafikler', () => {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
       Reflect.deleteProperty(URL, 'createObjectURL');
-      Reflect.deleteProperty(URL, 'revokeObjectURL');
+      // revokeObjectURL kalır: indirme bağlantıyı 1 sn sonra, test bittikten sonra kapatır.
     });
     const chart = () => render(<BarChart title="Günlük ciro" axis={String} points={[{ key: 'a', label: 'Pazartesi', value: 1, title: 'a', detail: '1' }]} />);
 

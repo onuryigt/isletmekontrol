@@ -156,10 +156,12 @@ describe('ürün menü bilgileri (M23, M31, M33, M26)', () => {
     expect(dialog.getByText('(gece)')).toBeInTheDocument();
     await user.click(dialog.getByRole('switch', { name: /Favori/ }));
     await user.click(dialog.getByRole('button', { name: /Açıklama, alerjen ve kalori/ }));
-    fireEvent.change(dialog.getByRole('textbox', { name: 'Açıklama' }), { target: { value: 'Çikolatalı' } });
-    await user.click(dialog.getByRole('checkbox', { name: 'Süt (laktoz dahil)' }));
-    fireEvent.change(dialog.getByRole('textbox', { name: 'Kalori' }), { target: { value: '3a10' } });
-    expect(dialog.getByRole('textbox', { name: 'Kalori' })).toHaveValue('310');
+    // Alanlar yalnız açılan bölümde aranır: bütün formu her aramada gezmek saniyeler sürer.
+    const info = within(dialog.getByRole('region'));
+    fireEvent.change(info.getByRole('textbox', { name: 'Açıklama' }), { target: { value: 'Çikolatalı' } });
+    await user.click(info.getByRole('checkbox', { name: 'Süt (laktoz dahil)' }));
+    fireEvent.change(info.getByRole('textbox', { name: 'Kalori' }), { target: { value: '3a10' } });
+    expect(info.getByRole('textbox', { name: 'Kalori' })).toHaveValue('310');
     await user.click(dialog.getByText('Ürünü ekle'));
     await waitFor(() => expect(api.find('POST', '/pos/menu/items')).toHaveLength(1), { timeout: 5000 });
     expect(api.find('POST', '/pos/menu/items')[0].body).toMatchObject({ name: 'Mocha', menuCategoryId: LEAF, favorite: true, description: 'Çikolatalı', allergens: ['MILK'], calories: 310 });
@@ -172,7 +174,8 @@ describe('ürün menü bilgileri (M23, M31, M33, M26)', () => {
     await user.click(await screen.findByRole('button', { name: 'Latte ürününü düzenle' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Ürünü düzenle' }));
     await user.click(dialog.getByRole('button', { name: /Açıklama, alerjen ve kalori/ }));
-    fireEvent.change(dialog.getByRole('textbox', { name: 'Kalori' }), { target: { value: '25000' } });
+    const info = within(dialog.getByRole('region'));
+    fireEvent.change(info.getByRole('textbox', { name: 'Kalori' }), { target: { value: '25000' } });
     await user.click(dialog.getByRole('button', { name: /Kaydet/ }));
     expect(await dialog.findByText(/0–20\.000 arasında/)).toBeInTheDocument();
     expect(api.find('PATCH', `/pos/menu/items/${LATTE}`)).toHaveLength(0);
