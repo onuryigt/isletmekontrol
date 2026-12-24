@@ -2,7 +2,7 @@
 
 Sunucu hazır, ekran yapılmadı. Yeni uç, alan ya da yetenek bayrağı yoktur; yanıt eski sunucuda da aynıdır, ekran doğrudan `code` değerine bakar.
 
-**Ne zaman gelir:** İstek veritabanı sırasını (istek başına toplam 4 sn) ya da satır/kasa kilidini (5 sn) zamanında alamadığında. Herhangi bir uçtan gelebilir. Kasa ekranının 10 saniyelik kesme süresinden önce döner.
+**Ne zaman gelir:** İstek veritabanı sırasını (istek başına toplam 4 sn) ya da satır/kasa kilidini (5 sn) zamanında alamadığında. Herhangi bir uçtan gelebilir. Satış ve ödeme isteklerinde kasa ekranının 10 saniyelik kesme süresinden önce dönmesi hedeflenir. Süresi uzatılmış işlerde (kasa açma, kapama, sayım; kilit sınırı 8 sn) ya da art arda birkaç kilit bekleyen istekte daha geç kalabilir; o zaman ekran bugünkü gibi kesilmiş istek akışını uygular ve aynı işlem kimliğiyle sorar.
 
 ```json
 { "statusCode": 503, "code": "BUSY", "message": "Sistem şu an yoğun. Biraz sonra tekrar deneyin." }

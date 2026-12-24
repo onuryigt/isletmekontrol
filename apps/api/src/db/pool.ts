@@ -31,6 +31,9 @@ export const isBusy = (e: unknown) =>
 export interface QueueTime {
   since: number;
   ms: number;
+  /** Şu an bekleyen işlem sayısı ve ilkinin başladığı an: yan yana bekleyenler süreyi bir kez harcar. */
+  waiting?: number;
+  from?: number;
 }
 
 const STUCK_MS = 10_000;
@@ -154,18 +157,21 @@ export class Turns {
   private wait(keys: Keys, spent?: QueueTime): Promise<void> {
     const from = Date.now();
     // İstemcinin çoktan bıraktığı uzun istekte (içe aktarma) eski bekleme sayılmaz.
-    if (spent && from - spent.since > 10_000) Object.assign(spent, { since: from, ms: 0 });
+    if (spent && from - spent.since > 10_000) Object.assign(spent, { since: from, ms: 0, from });
+    if (spent && !spent.waiting) spent.from = from;
+    const used = spent ? spent.ms + from - spent.from! : 0;
+    if (spent) spent.waiting = (spent.waiting ?? 0) + 1;
     return new Promise<void>((resolve, reject) => {
       const done = () => {
         clearTimeout(timer);
-        if (spent) spent.ms += Date.now() - from;
+        if (spent && --spent.waiting! === 0) spent.ms += Date.now() - spent.from!;
       };
       const waiting: Waiting = { keys, start: () => { done(); resolve(); } };
       const timer = setTimeout(() => {
         this.queue.splice(this.queue.indexOf(waiting), 1);
         done();
         reject(new DatabaseBusy());
-      }, Math.max(0, this.waitMs - (spent?.ms ?? 0)));
+      }, Math.max(0, this.waitMs - used));
       this.queue.push(waiting);
     });
   }

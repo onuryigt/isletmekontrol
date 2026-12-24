@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import type { QueueTime } from './pool';
+
 /**
  * Bir veritabanı işleminin kimin adına ve hangi hesapta yapıldığı.
  *
@@ -55,7 +57,7 @@ export interface RequestMeta {
   /** İsteğin çalıştığı satış şubesi: yalnız bağlantı sırası için (bkz. `Turns`); terminal ya da adisyon bulununca yazılır. */
   branchId?: string;
   /** İsteğin bağlantı sırasında geçirdiği süre; istek içindeki işlemler aynı bekleme payını kullanır. */
-  queued?: { since: number; ms: number };
+  queued?: QueueTime;
   diagnosticCode?: string;
   ip?: string;
   userAgent?: string;

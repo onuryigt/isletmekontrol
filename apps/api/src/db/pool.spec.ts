@@ -110,6 +110,20 @@ describe('Bağlantı sırası', () => {
     await first;
   });
 
+  it('yan yana bekleyen işlemler payı bir kez harcar', async () => {
+    const turns = new Turns(3, 200); // şube 1
+    const spent = { since: Date.now(), ms: 0 };
+    const in80 = () => turns.run({ accountId: 'A', branchId: 'a' }, () => new Promise<void>(r => setTimeout(r, 80)));
+    const read = (branchId: string) => turns.run({ accountId: 'A', branchId }, async () => 'ok', spent);
+    const first = in80();
+    expect(await Promise.all([read('a'), read('a'), read('a'), read('a')])).toEqual(Array(4).fill('ok'));
+    await first;
+    // Geçen süre 80 ms kadar; dört beklemenin toplamı (320 ms) sayılsaydı pay biterdi.
+    const second = in80();
+    expect(await read('a').catch(e => e)).toBe('ok');
+    await second;
+  });
+
   it('kilit, karşılıklı kilit ve sıra hataları yoğunluk sayılır', () => {
     for (const text of ['code: "55P03"', 'SqlState(E55P03)', 'Code: `40P01`', 'ERROR: deadlock detected']) expect(isBusy(new Error(text))).toBe(true);
     expect(isBusy(new Error('tutar 40001'))).toBe(false);

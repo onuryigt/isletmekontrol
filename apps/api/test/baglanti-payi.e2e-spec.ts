@@ -70,6 +70,26 @@ describe('Bağlantı payı', () => {
     expect((db as unknown as { turns: object }).turns).toMatchObject({ total: 0, queue: [] });
   });
 
+  it('işlem sonrası iş (yazdırma, çekmece) isteğin tükenmiş bekleme payını devralmaz', async () => {
+    const { dbContextStorage, onCommit, requestMetaStorage } = await import('../src/db/request-context');
+    const scope = { accountId: other.accountId, branchId: other.branchId };
+    let open!: () => void;
+    const hold = new Promise<void>(r => { open = r; });
+    let busy: Promise<unknown>[] = [];
+    let job = 'çalışmadı';
+    // İstek sırada 4 sn beklemiş; işlemi kaydolurken şubenin yerleri yeniden dolmuş.
+    await requestMetaStorage.run({ queued: { since: Date.now(), ms: 4_000 } }, () => db.run(scope, async () => {
+      onCommit(async () => { job = await settle(db.run(scope, tx => tx.$queryRaw`SELECT 1`)); });
+      busy = Array.from({ length: 5 }, () => requestMetaStorage.exit(() => dbContextStorage.exit(() => db.run(scope, () => hold))));
+      await sleep(300);
+    }));
+    await sleep(700);
+    open();
+    await Promise.all(busy);
+    await db.settleBackground();
+    expect(job).toBe('ok');
+  });
+
   it('hesabı belli olmayan işler (giriş, dış bildirim) bütün bağlantıları alamaz', async () => {
     await gate.query('BEGIN');
     await gate.query(`SELECT pg_advisory_xact_lock(hashtextextended('pay:genel', 0))`);

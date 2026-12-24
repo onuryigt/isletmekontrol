@@ -153,10 +153,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const result = await (currentDbContext()?.afterCommit ? this.turns.nested(start) : this.turns.run(scope, start, meta?.queued)).catch((e) => {
       throw isBusy(e) ? new DatabaseBusy(e) : e;
     });
-    // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
+    // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır. İstemci bunları
+    // beklemez ve yeniden denemez; bu yüzden isteğin kalan sıra payı değil kendi payları vardır.
     for (const job of afterCommit) {
       const work = Promise.resolve()
-        .then(job)
+        .then(() => (meta ? requestMetaStorage.run({ ...meta, queued: undefined }, job) : job()))
         .catch((e) => this.logger.error(`İşlem sonrası iş çalışmadı: ${(e as Error).message}`));
       this.trackBackground(work);
     }
