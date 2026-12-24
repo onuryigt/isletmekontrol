@@ -99,7 +99,11 @@ describe('serbest ölçü ve yön', () => {
   it('60×40 ve A4 bugünkü ölçülerle çizilir; A4 yönden etkilenmez', async () => {
     const all = { name: true, price: true, unitPrice: true, barcode: true };
     expect(labelLayout(LABEL_60x40.width, LABEL_60x40.height, all).scale).toBe(1);
-    const content = (pdf: Buffer) => pdf.toString('latin1').replace(/\/CreationDate \([^)]*\)|\/ID \[[^\]]*\]/g, '');
-    expect(content(await labelsPdf([item], 'A4', all, 'VERTICAL'))).toBe(content(await labelsPdf([item], 'A4', all)));
+    const content = (pdf: Buffer) => pdf.toString('latin1').replace(/\(D:\d{14}Z\)|\/ID \[[^\]]*\]/g, '');
+    const upright = content(await labelsPdf([item], 'A4', all, 'VERTICAL'));
+    // Belge oluşturulduğu saniyeyi de taşır: iki belge ayrı saniyeye düşse de içerik aynıdır.
+    const second = Math.floor(Date.now() / 1000);
+    while (Math.floor(Date.now() / 1000) === second) await new Promise((done) => setTimeout(done, 20));
+    expect(content(await labelsPdf([item], 'A4', all))).toBe(upright);
   });
 });
