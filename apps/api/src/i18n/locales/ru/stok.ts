@@ -786,6 +786,18 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "Списано по продажам",
   "Maliyet kaydı bulunamadı.": "Запись о себестоимости не найдена.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "Эта себестоимость взята из документа; отмените документ.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "Желаемый день может отстоять от сегодняшнего не более чем на год.",
+  "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "Количество, оставленное на следующую отгрузку ({belge}), уже отгружено или объединено с другой заявкой; операция невозможна.",
+  "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "Склад-источник или склад-получатель в архиве; недостачу нельзя перенести на следующую отгрузку.",
+  "{gun} teslim günü değil. İlk uygun teslim günü: {sonraki}.": "{gun} не является днём доставки. Ближайший возможный день доставки: {sonraki}.",
+  "{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.": "Срок заказа ({kesim}) для доставки {gun} истёк. Ближайший возможный день доставки: {sonraki}.",
+  "Talebin tutarı {tutar}; en düşük tutar {enaz}.": "Сумма заявки {tutar}; минимальная сумма {enaz}.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.": "Сумма заявки может быть ниже минимальной ({enaz}): себестоимость {sayi} товаров неизвестна.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında.": "Сумма заявки ниже минимальной ({enaz}).",
+  "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun}: {miktar} {birim} не кратно коробке (коробка {koli} {kolibirim}). Ближайшее подходящее количество: {oneri} {birim}.",
+  "Talep sipariş kurallarına uymuyor.": "Заявка не соответствует правилам заказа.",
+  "Sipariş kuralı bulunamadı.": "Правило заказа не найдено.",
+  "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} ещё открыта; архивировать можно только полученные, отклонённые или отозванные заявки.",
 };
 
 export default sozluk;

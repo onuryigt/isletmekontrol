@@ -786,6 +786,18 @@ const sozluk: Record<string, string> = {
   "Satıştan düşen": "Deducted by sales",
   "Maliyet kaydı bulunamadı.": "Cost record not found.",
   "Bu maliyet bir belgeden geliyor; belgeyi iptal edin.": "This cost comes from a document; cancel the document instead.",
+  "İstenen gün bugünden en çok bir yıl uzak olabilir.": "The requested day can be at most one year from today.",
+  "Sonraki sevkiyata bırakılan miktar ({belge}) sevk edilmiş ya da başka taleple birleştirilmiş; bu işlem yapılamaz.": "The quantity left for the next shipment ({belge}) has been shipped or merged into another request; this cannot be done.",
+  "Kaynak ya da hedef depo arşivde; eksik sonraki sevkiyata bırakılamaz.": "The source or target warehouse is archived; the shortage cannot be left for the next shipment.",
+  "{gun} teslim günü değil. İlk uygun teslim günü: {sonraki}.": "{gun} is not a delivery day. First available delivery day: {sonraki}.",
+  "{gun} teslimi için son sipariş saati ({kesim}) geçti. İlk uygun teslim günü: {sonraki}.": "The order deadline ({kesim}) for delivery on {gun} has passed. First available delivery day: {sonraki}.",
+  "Talebin tutarı {tutar}; en düşük tutar {enaz}.": "The request totals {tutar}; the minimum is {enaz}.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında olabilir: {sayi} ürünün maliyeti bilinmiyor.": "The request may be below the minimum amount ({enaz}): the cost of {sayi} products is unknown.",
+  "Talebin tutarı en düşük tutarın ({enaz}) altında.": "The request is below the minimum amount ({enaz}).",
+  "{urun}: {miktar} {birim} koli katı değil (koli {koli} {kolibirim}). En yakın uygun miktar: {oneri} {birim}.": "{urun}: {miktar} {birim} is not a multiple of the case size (case {koli} {kolibirim}). Nearest valid quantity: {oneri} {birim}.",
+  "Talep sipariş kurallarına uymuyor.": "The request does not meet the ordering rules.",
+  "Sipariş kuralı bulunamadı.": "Ordering rule not found.",
+  "{documentNo} kapanmamış; yalnız teslim alınmış, reddedilmiş ya da geri çekilmiş talep arşivlenir.": "{documentNo} is still open; only received, rejected or withdrawn requests can be archived.",
 };
 
 export default sozluk;

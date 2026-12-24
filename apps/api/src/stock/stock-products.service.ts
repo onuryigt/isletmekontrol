@@ -11,6 +11,7 @@ import {
   Dec,
   dec,
   ImportCell,
+  convertQuantity,
   isCritical,
   MAX_BARCODES,
   nameKey,
@@ -91,6 +92,7 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     expiryWarnDays: p.expiryWarnDays,
     priceDeviationPct: p.priceDeviationPct,
     requestable: p.requestable,
+    requestPackQuantity: num(p.requestPackQuantity),
     listPrice: p.listPrice,
     /** Son alış fiyatı: stok birimi başına kuruş (ondalıklı olabilir). */
     lastCost: num(p.lastCost),
@@ -115,6 +117,13 @@ export async function branchTotals(tx: Tx, where: Prisma.StockLevelWhereInput): 
     byProduct.set(l.productId, m);
   }
   return byProduct;
+}
+
+/** Talep kolisinin yeni stok birimindeki değeri; birim ailesi başkaysa ya da miktar kaybolacaksa boş. */
+function rebasedPack(pack: Dec | null, from: UnitRow, to: UnitRow): number | null {
+  if (!pack || from.family !== to.family) return null;
+  const next = convertQuantity(pack, from, to);
+  return convertQuantity(next, to, from).eq(pack) ? Number(next) : null;
 }
 
 interface PlanRow {
@@ -406,6 +415,7 @@ export class StockProductsService {
           expiryWarnDays: dto.expiryWarnDays ?? null,
           priceDeviationPct: dto.priceDeviationPct ?? null,
           requestable: dto.requestable ?? false,
+          requestPackQuantity: dto.requestPackQuantity ?? null,
           listPrice: dto.listPrice ?? null,
           brand: dto.brand?.trim() || null,
           notes: dto.notes?.trim() || null,
@@ -495,6 +505,12 @@ export class StockProductsService {
       if (dto.requestable !== undefined && dto.requestable !== row.requestable) {
         data.requestable = dto.requestable;
         changed.requestable = [row.requestable, dto.requestable];
+      }
+      // Birim değişince yazılmayan koli de çevrilir (2.500 g → 2,5 kg); çevrilemiyorsa boşalır.
+      const pack = dto.requestPackQuantity !== undefined ? dto.requestPackQuantity : data.unitId ? rebasedPack(row.requestPackQuantity, units.get(row.unitId)!, units.get(unitId)!) : num(row.requestPackQuantity);
+      if (pack !== num(row.requestPackQuantity)) {
+        data.requestPackQuantity = pack;
+        changed.requestPackQuantity = [num(row.requestPackQuantity), pack];
       }
       if (dto.maxLevel !== undefined && max !== num(row.maxLevel)) {
         data.maxLevel = dto.maxLevel;
@@ -786,14 +802,15 @@ export class StockProductsService {
       const d = r.data!;
       const barcodes = d.barcodes;
       if (d.productId) {
-        if (d.unitId) await rebaseRecipes(tx, await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true } }), d.unitId, units);
+        const card = d.unitId ? await tx.stockProduct.findUniqueOrThrow({ where: { id: d.productId }, select: { id: true, businessId: true, name: true, unitId: true, requestPackQuantity: true } }) : null;
+        if (card) await rebaseRecipes(tx, card, d.unitId!, units);
         await tx.stockProduct.update({
           where: { id: d.productId },
           data: {
             ...(d.name ? { name: d.name } : {}),
             ...(d.categoryName ? { categoryId: categoryId.get(nameKey(d.categoryName))! } : {}),
             ...(d.type ? { type: d.type } : {}),
-            ...(d.unitId ? { unitId: d.unitId } : {}),
+            ...(card ? { unitId: d.unitId, requestPackQuantity: rebasedPack(card.requestPackQuantity, units.get(card.unitId)!, units.get(d.unitId!)!) } : {}),
             ...(d.displayUnitId !== undefined ? { displayUnitId: d.displayUnitId } : {}),
             ...(d.criticalLevel ? { criticalLevel: d.criticalLevel } : {}),
             ...(d.maxLevel ? { maxLevel: d.maxLevel } : {}),

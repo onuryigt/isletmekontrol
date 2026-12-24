@@ -1,4 +1,4 @@
-import { cleanBarcodes, ean13CheckDigit, i18nOf, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, isValidEan13, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
+import { cleanBarcodes, I18N_LANGS, mergeI18n, ean13CheckDigit, i18nOf, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, isValidEan13, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
 
 describe('POS-1b katalog yardımcıları', () => {
   describe('çok dilli ad', () => {
@@ -8,9 +8,25 @@ describe('POS-1b katalog yardımcıları', () => {
       expect(normalizeI18n(null)).toBeNull();
     });
     it('bilinmeyen dil ve çok uzun ad hata', () => {
-      expect(() => normalizeI18n({ de: 'Kaffee' })).toThrow('Desteklenmeyen dil');
+      expect(() => normalizeI18n({ xx: 'Kaffee' })).toThrow('Desteklenmeyen dil');
       expect(() => normalizeI18n({ en: 'x'.repeat(121) })).toThrow('120');
       expect(() => normalizeI18n(['en'])).toThrow();
+    });
+    it('Almanca, Fransızca ve Arapça ad kaydolur ve okunur', () => {
+      expect(I18N_LANGS).toEqual(expect.arrayContaining(['de', 'fr', 'ar']));
+      const names = { de: ' Tee ', fr: 'Thé', ar: 'شاي' };
+      expect(normalizeI18n(names)).toEqual({ de: 'Tee', fr: 'Thé', ar: 'شاي' });
+      expect(i18nOf(names)).toEqual(names);
+    });
+    it('eski ekranın göndermediği de, fr, ar silinmez; boş metin ve null siler', () => {
+      const saved = { en: 'Tea', ru: 'Чай', de: 'Tee', fr: 'Thé', ar: 'شاي' };
+      // Eski ekran yalnız bildiği dilleri gönderir; bildiği dilde tam liste kuralı değişmez.
+      expect(mergeI18n(saved, { en: 'Hot tea' })).toEqual({ en: 'Hot tea', de: 'Tee', fr: 'Thé', ar: 'شاي' });
+      expect(mergeI18n(saved, {})).toEqual({ de: 'Tee', fr: 'Thé', ar: 'شاي' });
+      expect(mergeI18n(saved, { en: 'Tea', de: '', fr: null, ar: 'شاي ساخن' })).toEqual({ en: 'Tea', ar: 'شاي ساخن' });
+      expect(mergeI18n(saved, null)).toBeNull();
+      expect(mergeI18n(null, { en: '' })).toBeNull();
+      expect(() => mergeI18n(saved, { xx: 'y' })).toThrow('Desteklenmeyen dil');
     });
     it('veritabanı değerini güvenle okur', () => {
       expect(i18nOf({ en: 'Tea', xx: 'y', ru: 5 })).toEqual({ en: 'Tea' });

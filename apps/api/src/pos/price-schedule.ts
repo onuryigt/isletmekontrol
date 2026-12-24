@@ -12,6 +12,7 @@
  */
 import type { PosMenuPriceSchedule } from '@prisma/client';
 
+import { idList } from '../db/id-list';
 import type { Tx } from '../db/prisma.service';
 import { PriceActor, pricedItems, PriceWriter } from './price-writer';
 
@@ -35,7 +36,7 @@ export async function applyDuePrices(tx: Tx, accountId: string, businessId: stri
     WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid AND applied_at IS NULL AND cancelled_at IS NULL AND effective_from <= ${now}::timestamp
     ORDER BY effective_from, branch_id NULLS LAST, created_at, id FOR UPDATE`;
   if (!due.length) return 0;
-  await tx.$executeRaw`UPDATE pos_menu_price_schedules SET applied_at = ${now}::timestamp WHERE id = ANY(${due.map((s) => s.id)}::uuid[]) AND account_id = ${accountId}::uuid`;
+  await tx.$executeRaw`UPDATE pos_menu_price_schedules s SET applied_at = ${now}::timestamp FROM ${idList(due.map((s) => s.id))} WHERE s.id = w.id AND s.account_id = ${accountId}::uuid`;
   const items = await pricedItems(tx, { accountId, businessId }, due.map((s) => s.itemId));
   const open = new Set((await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true } })).map((b) => b.id));
   const w = await PriceWriter.open(tx, { accountId, businessId }, due.flatMap((s) => (s.channel && s.branchId ? [{ itemId: s.itemId, branchId: s.branchId }] : [])));

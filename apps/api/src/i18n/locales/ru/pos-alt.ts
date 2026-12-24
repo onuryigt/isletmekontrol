@@ -706,6 +706,7 @@ const sozluk: Record<string, string> = {
   "Bu numara şu an başka bir siparişte. Numaranızı kontrol edin.": "Этот номер уже используется в другом заказе. Проверьте свой номер.",
   "Numara yalnız kioskta girilir.": "Номер вводится только в киоске.",
   "Önerilecek ürünleri bu işletmenin satıştaki ürünlerinden seçin; ürün kendisine önerilemez.": "Выберите рекомендуемые товары из товаров, которые продаёт это заведение; товар нельзя рекомендовать к самому себе.",
+  "Etiket ölçüsü A4 ya da en x boy olmalı (ör. 58x30); en ve boy {en_az}–{en_cok} mm.": "Размер этикетки: A4 или ширина x высота (например, 58x30); ширина и высота {en_az}–{en_cok} мм.",
 };
 
 export default sozluk;
