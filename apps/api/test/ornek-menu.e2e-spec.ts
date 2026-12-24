@@ -95,6 +95,22 @@ describe('sektöre göre örnek menü', () => {
     expect((x.created ? x : y).rows.map((r: Row) => [r.key, r.price])).toEqual([['hamburger', null], ['fries', 8550]]);
   });
 
+  it('sekiz örneğin her ürünü boş katalogda eklenebilir; fiyat kuruşu kuruşuna, üst sınırda da aynı yazılır', async () => {
+    const c = await deliveryKit(app, 'Örnek menü C');
+    const { sectors } = (await c.api.get('/pos/menu/samples').query({ businessId: c.businessId }).expect(200)).body;
+    for (const { key, items: n } of sectors) expect(await add(c, { sector: key, dryRun: true })).toMatchObject({ summary: { create: n, exists: 0, errors: 0 } });
+    const prices = { tea: 100_000_000, latte: 114_999, espresso: 1, water: 35, cola: 1_005 };
+    await add(c, { items: Object.entries(prices).map(([key, price]) => ({ key, price })) });
+    const byNumber = (x: number, y: number) => x - y;
+    expect((await items(c)).filter(i => !i.active).map(i => i.price).sort(byNumber)).toEqual(Object.values(prices).sort(byNumber));
+    // Bütün sektörler art arda eklense de ürün ve kategori adı yinelenmez.
+    for (const { key } of sectors) expect((await add(c, { sector: key })).summary.errors).toBe(0);
+    const names = (await items(c)).map(i => i.name.toLocaleLowerCase('tr'));
+    expect(new Set(names).size).toBe(names.length);
+    const cats = (await db.query('SELECT name FROM pos_menu_categories WHERE business_id = $1', [c.businessId])).rows.map(r => r.name);
+    expect(new Set(cats).size).toBe(cats.length);
+  });
+
   it('başka hesap, başka işletme, şube yetkilisi ve bozuk istek reddedilir', async () => {
     const count = (await items(a)).length;
     for (const [api, status] of [[b.api, [403, 404]], [a.kit.api(await a.kit.invite('Şube Müdürü', [{ branchId: a.branchId }], 'Örnek müdür')), [403]], [a.kit.api(await a.kit.invite('Personel', [{ branchId: a.branchId }], 'Örnek personel')), [403]]] as const) {
