@@ -20,6 +20,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loadAiSettings } from './ai.service';
 import { ConnectionQueryDto, CreateConnectionDto } from './ai.dto';
+import { allowsAllCategories, chosenCategories, readableCategories } from './connection-scope';
 import { tmsg } from '../i18n/msg';
 
 export const MCP_TOKEN_PREFIX = 'ikm_';
@@ -71,6 +72,7 @@ export class AiConnectionsService {
       name: c.name,
       prefix: c.prefix,
       categories: c.categories,
+      allCategories: allowsAllCategories(c),
       writeEnabled: c.writeEnabled,
       clientKind: c.clientKind,
       oauthClientName: c.oauthClientName,
@@ -157,6 +159,7 @@ export class AiConnectionsService {
     const now = this.now();
     const days = dto.days ?? DEFAULT_DAYS;
     if (days > MAX_CONNECTION_DAYS) throw new BadRequestException('Bağlantı en çok 90 gün geçerli olabilir.');
+    const scope = chosenCategories(dto, false);
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
       if (!settings.connectionsEnabled) {
@@ -175,7 +178,7 @@ export class AiConnectionsService {
           name: dto.name,
           prefix: token.slice(0, 10),
           tokenHash: hashMcpToken(token),
-          categories: [...new Set(dto.categories ?? [])],
+          ...scope,
           expiresAt: new Date(now.getTime() + days * DAY),
         },
       });
@@ -183,7 +186,7 @@ export class AiConnectionsService {
         action: 'ai.connection_created',
         entityType: 'AI_CONNECTION',
         entityId: row.id,
-        meta: { name: row.name, days, categories: row.categories },
+        meta: { name: row.name, days, categories: row.categories, allCategories: allowsAllCategories(row) },
       });
       const names = await this.names(tx, [row.membershipId]);
       return { connection: this.view(row, now, names, access.membershipId), token };
@@ -254,14 +257,10 @@ export class AiConnectionsService {
     return rows[0] ?? null;
   }
 
-  async categoriesOf(accountId: string, connectionId: string): Promise<string[]> {
-    return (await this.infoOf(accountId, connectionId)).categories;
-  }
-
   /** MCP çağrısında gereken bağlantı bilgisi: kapsam, ad ve yazma izni. */
-  async infoOf(accountId: string, connectionId: string): Promise<{ categories: string[]; name: string; writeEnabled: boolean }> {
-    const c = await this.db.run({ accountId }, (tx) => tx.aiConnection.findUnique({ where: { id: connectionId }, select: { categories: true, name: true, writeEnabled: true } }));
-    return { categories: c?.categories ?? [], name: c?.name ?? '', writeEnabled: c?.writeEnabled ?? false };
+  async infoOf(accountId: string, connectionId: string): Promise<{ categories: string[] | null; name: string; writeEnabled: boolean }> {
+    const c = await this.db.run({ accountId }, (tx) => tx.aiConnection.findUnique({ where: { id: connectionId }, select: { categories: true, allCategories: true, name: true, writeEnabled: true } }));
+    return { categories: c ? readableCategories(c) : [], name: c?.name ?? '', writeEnabled: c?.writeEnabled ?? false };
   }
 
   /** Her çağrı kaydedilir; bağlantının son kullanımı güncellenir. */

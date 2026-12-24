@@ -126,7 +126,7 @@ export class McpController {
 
     const info = await this.connections.infoOf(conn.account_id, conn.connection_id);
     // Kişi bazında rapor yalnız panelde yanıtlanır; adlar dış modele gitmez.
-    const available = this.tools.available(access, info.categories).filter((t) => !t.personal);
+    const available = info.categories?.length === 0 ? [] : this.tools.available(access, info.categories ?? []).filter((t) => !t.personal);
     const writeTools = info.writeEnabled ? this.writes.toolsFor(access) : [];
     const ctx: McpContext = {
       serverVersion: process.env.APP_RELEASE || '1.0.0',
@@ -159,7 +159,7 @@ export class McpController {
           const r = await this.tools.run(name, access, this.connections.now(), {
             q: typeof args.q === 'string' ? args.q : undefined,
             period: typeof args.period === 'string' && args.period.trim() ? args.period.slice(0, 60) : undefined,
-            categories: info.categories,
+            categories: info.categories ?? [],
           });
           return {
             text: toolText(r),

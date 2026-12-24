@@ -6852,8 +6852,10 @@ model AiConnection {
   /// Jetonun ilk karakterleri (listede tanımak için).
   prefix       String
   tokenHash    String    @unique @map("token_hash")
-  /// İzin verilen araç kategorileri; boşsa kişinin yetkisinin izin verdiği hepsi.
+  /// İzin verilen araç kategorileri.
   categories   String[]  @default([])
+  /// true: hepsi açıkça seçildi; false: yalnız `categories`. NULL: seçim yokken açılmış bağlantı, boş `categories` hepsi demektir.
+  allCategories Boolean? @map("all_categories")
   expiresAt    DateTime  @map("expires_at")
   lastUsedAt   DateTime? @map("last_used_at")
   lastTool     String?   @map("last_tool")

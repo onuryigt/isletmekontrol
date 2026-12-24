@@ -1,4 +1,5 @@
 /** 56. aşama: yapay zekâ asistanı, kredi, dış asistan bağlantısı DTO'ları. */
+import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -18,6 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { CONNECTION_CATEGORIES } from './connection-scope';
 import { ConversationTopic, TOPICS } from './topics';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -147,12 +149,17 @@ export class UsageQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+/** Bağlantının listede görünen adı. */
+export const ConnectionName = () => applyDecorators(Transform(trim), IsString(), Length(1, 60, { message: 'Bağlantı adı 1 ile 60 karakter arasında olmalı.' }), Storable());
+
 export class CreateConnectionDto {
-  @Transform(trim) @IsString() @Length(1, 60, { message: 'Bağlantı adı 1 ile 60 karakter arasında olmalı.' }) name!: string;
+  @ConnectionName() name!: string;
   /** Geçerlilik (gün): en çok 90. */
   @IsOptional() @IsInt() @Min(1) @Max(90, { message: 'Bağlantı en çok 90 gün geçerli olabilir.' }) days?: number;
-  /** Erişilebilecek veri grupları; boş: bütün gruplar (yine kişinin yetkisiyle). */
-  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(['SALES', 'FINANCE', 'STAFF', 'OPERATIONS'], { each: true }) categories?: string[];
+  /** Erişilebilecek veri grupları (yine kişinin yetkisiyle). Boş dizi reddedilir; alan hiç yoksa eski ekrandır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(CONNECTION_CATEGORIES, { each: true }) categories?: string[];
+  /** Bütün gruplar açıkça seçildi. */
+  @IsOptional() @IsBoolean() allCategories?: boolean;
 }
 
 export class ConnectionQueryDto {
