@@ -811,6 +811,21 @@ const sozluk: Record<string, string> = {
   "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "دخلت بضاعة الطلب {no} المخزون عند الاستلام. ستدخل الكمية غير المرتبطة المخزون أيضًا عند اعتماد هذه الفاتورة؛ فإن كانت البضاعة نفسها فستُحتسب مرتين. إن لم تكن من هذا الطلب فأكّد للمتابعة.",
   "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "البند {ad} مرتبط بطلب؛ غيّر الربط أولاً قبل حذف البند أو خفض كميته دون الكمية المرتبطة.",
   "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "بنود الفاتورة مرتبطة بطلبات؛ أزل الروابط قبل تغيير المورّد أو حالة الإرجاع.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "فرق التسليم بانتظار قرار المرسل؛ يمكن فتح فاتورة الفرق بعد ذلك.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "يجب كتابة وقت التسليم المخطط مع المنطقة الزمنية.",
+  "Planlanan teslim zamanı geçersiz.": "وقت التسليم المخطط غير صالح.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "يمكن أن يكون التسليم المخطط على بعد سنة واحدة من اليوم كحد أقصى.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "لا يمكن استلام الشحنة قيد التحضير أو إصدار فاتورة لها بعد؛ أرسلها أولاً.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "الشحنة لم تعد قيد التحضير؛ حدّث الصفحة.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "يمكن تغيير الخطة فقط أثناء تحضير الشحنة أو وجودها في الطريق.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "الشحنة قيد التحضير؛ لا يمكن استلامها قبل إرسالها.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "لا يوجد في هذا النقل فرق تسليم بانتظار قرار؛ حدّث الصفحة.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "الشحنة قيد التحضير؛ لا يمكن إصدار فاتورة لها قبل إرسالها.",
+  "Hazırlanıyor": "قيد التحضير",
+  "Sevkiyat hazırlanıyor": "الشحنة قيد التحضير",
+  "Sonraki sevkiyata bırakıldı": "تُرك للشحنة التالية",
+  "{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.": "{ad} موجود في نقل لم يكتمل بعد ({belge}). أكمل النقل أو ألغِه قبل تغيير وحدة المخزون.",
+  "Fiyat kuralı bulunamadı.": "لم يتم العثور على قاعدة السعر.",
 };
 
 export default sozluk;

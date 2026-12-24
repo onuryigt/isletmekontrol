@@ -811,6 +811,21 @@ const sozluk: Record<string, string> = {
   "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "Товар заказа {no} поступил на склад при приёмке. Непривязанное количество дополнительно поступит при утверждении этого счёта; если это тот же товар, он будет учтён дважды. Если он не относится к этому заказу, подтвердите, чтобы продолжить.",
   "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "Строка {ad} привязана к заказу; сначала измените привязку, прежде чем удалять строку или уменьшать её ниже привязанного количества.",
   "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "Строки счёта привязаны к заказам; удалите привязки, прежде чем менять поставщика или признак возврата.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "Расхождение при приёмке ожидает решения отправителя; счёт на разницу можно создать после него.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "Планируемое время доставки нужно указать с часовым поясом.",
+  "Planlanan teslim zamanı geçersiz.": "Недопустимое планируемое время доставки.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "Планируемая доставка может отстоять от сегодняшнего дня не более чем на год.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "Подготавливаемую отгрузку пока нельзя принять или выставить по ней счёт; сначала отправьте её.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "Отгрузка больше не подготавливается; обновите страницу.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "План можно изменить, только пока отгрузка подготавливается или находится в пути.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "Отгрузка подготавливается; её нельзя принять до отправки.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "В этом перемещении нет расхождения, ожидающего решения; обновите страницу.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "Отгрузка подготавливается; до отправки счёт выставить нельзя.",
+  "Hazırlanıyor": "Подготавливается",
+  "Sevkiyat hazırlanıyor": "Отгрузка подготавливается",
+  "Sonraki sevkiyata bırakıldı": "Перенесено на следующую отгрузку",
+  "{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.": "{ad} входит в ещё не завершённое перемещение ({belge}). Завершите или отмените перемещение, прежде чем менять единицу учёта.",
+  "Fiyat kuralı bulunamadı.": "Правило цены не найдено.",
 };
 
 export default sozluk;

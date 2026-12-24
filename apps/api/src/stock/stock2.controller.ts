@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 
@@ -11,6 +11,7 @@ import { ExportFile } from './stock-products.service';
 import { StockRecipesService } from './stock-recipes.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockSalesService } from './stock-sales.service';
+import { StockTransferPriceRulesService } from './stock-transfer-price-rules.service';
 import { StockTransfersService } from './stock-transfers.service';
 import { ReceiveTransferDto } from './stock-shipping.dto';
 import {
@@ -37,6 +38,8 @@ import {
   SaleSettingsDto,
   SaleSyncQueryDto,
   TransferBodyDto,
+  TransferPriceRuleDto,
+  TransferPricesDto,
   TransferQueryDto,
   TransferLotOptionsDto,
   TransferTargetsQueryDto,
@@ -73,6 +76,7 @@ export class Stock2Controller {
     private readonly sales: StockSalesService,
     private readonly counts: StockCountsService,
     private readonly transfers: StockTransfersService,
+    private readonly priceRules: StockTransferPriceRulesService,
     private readonly reports: StockReportsService,
     private readonly audit: AuditService,
   ) {}
@@ -328,6 +332,31 @@ export class Stock2Controller {
   @Get('transfers/lot-options')
   transferLotOptions(@CurrentAccess() access: Access, @Query() q: TransferLotOptionsDto) {
     return this.transfers.lotOptions(access, q);
+  }
+
+  // --- Transfer fiyat kuralı ---
+
+  @Get('transfer-price-rules')
+  transferPriceRules(@CurrentAccess() access: Access) {
+    return this.priceRules.list(access);
+  }
+
+  @Put('transfer-price-rules')
+  saveTransferPriceRule(@CurrentAccess() access: Access, @Body() dto: TransferPriceRuleDto) {
+    return this.priceRules.save(access, dto);
+  }
+
+  @Delete('transfer-price-rules/:id')
+  @HttpCode(204)
+  async removeTransferPriceRule(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    await this.priceRules.remove(access, id);
+  }
+
+  /** Satırlara önerilen fiyat ve indirim. */
+  @Post('transfers/prices')
+  @HttpCode(200)
+  transferPrices(@CurrentAccess() access: Access, @Body() dto: TransferPricesDto) {
+    return this.transfers.prices(access, dto);
   }
 
   @Post('transfers')

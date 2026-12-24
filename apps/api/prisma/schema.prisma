@@ -5030,6 +5030,10 @@ model StockProduct {
   requestable   Boolean          @default(false)
   /// Talep kolisi (stok birimi): şube bu miktarın katlarını ister. Boş: serbest.
   requestPackQuantity Decimal? @map("request_pack_quantity") @db.Decimal(18, 4)
+  /// Başka şubeye gönderimde önerilen fiyat: stok birimi başına kuruş, KDV hariç.
+  branchPrice         Decimal? @map("branch_price") @db.Decimal(18, 6)
+  /// Şube fiyatının indirimi, on binde.
+  branchDiscountBp    Int?     @map("branch_discount_bp")
   archivedAt    DateTime?        @map("archived_at")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String           @map("created_by_name")
@@ -6022,6 +6026,8 @@ enum StockCountStatus {
 }
 
 enum StockTransferStatus {
+  /// Hazırlanıyor: stok kaynak depoda duruyor.
+  PREPARING
   /// Kaynaktan çıktı, hedefte teslim alınmadı (yoldaki stok).
   IN_TRANSIT
   RECEIVED
@@ -6383,6 +6389,20 @@ model StockTransfer {
   /// Eksik gelen miktarın akıbeti: RETURN_TO_SOURCE (kaynağa geri girer) ya da WRITE_OFF (yolda kayıp).
   shortageAction    String?             @map("shortage_action")
   receiveNote       String?             @map("receive_note")
+  /// Planlanan teslim; geçtiyse ve teslim alınmadıysa sevkiyat gecikmiştir.
+  plannedAt         DateTime?           @map("planned_at")
+  vehicle           String?
+  route             String?
+  preparedByName    String?             @map("prepared_by_name")
+  /// Gönderim anı (stoğun düştüğü an). Eski kayıtta boş.
+  sentAt            DateTime?           @map("sent_at")
+  /// Teslim farkını gönderen taraf karara bağlar.
+  sourceDecides     Boolean             @default(false) @map("source_decides")
+  /// Teslim alanın eksik için önerisi; karar gönderenindir.
+  shortageProposal  String?             @map("shortage_proposal")
+  differenceDecidedAt     DateTime?     @map("difference_decided_at")
+  differenceDecidedByName String?       @map("difference_decided_by_name")
+  differenceDecisionNote  String?       @map("difference_decision_note")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
 
@@ -6432,6 +6452,11 @@ model StockTransferLine {
   differenceNote   String?  @map("difference_note")
   /// Elle seçilen kaynak parti. Boş: ilk biten ilk çıkar.
   lotId            String?  @map("lot_id") @db.Uuid
+  /// Fiyat nereden geldi: RULE, CARD, COST, MANUAL. Eski satırda ve fiyatsızda boş.
+  priceSource      String?  @map("price_source")
+  /// Elle değiştirildiyse önerilen fiyat (satır birimiyle) ve indirim.
+  suggestedPrice      Decimal? @map("suggested_price") @db.Decimal(18, 6)
+  suggestedDiscountBp Int?     @map("suggested_discount_bp")
   createdAt       DateTime @default(now()) @map("created_at")
 
   account       Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -11705,6 +11730,26 @@ model StockProductRequestRule {
   @@unique([accountId, id])
   @@index([accountId])
   @@map("stock_product_request_rules")
+}
+
+/// Transferde satış fiyatı kuralı: bu depo çiftinde fiyat, kaynağın maliyetine oran eklenerek önerilir.
+model StockTransferPriceRule {
+  id                String   @id @default(uuid()) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  sourceWarehouseId String   @map("source_warehouse_id") @db.Uuid
+  targetWarehouseId String   @map("target_warehouse_id") @db.Uuid
+  /// Maliyete eklenen oran, on binde (1500 = %15). 0: maliyetine.
+  markupBp          Int      @map("markup_bp")
+  note              String?
+  updatedByName     String   @map("updated_by_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([sourceWarehouseId, targetWarehouseId])
+  @@index([accountId])
+  @@index([accountId, targetWarehouseId])
+  @@map("stock_transfer_price_rules")
 }
 
 /// Talep satırı. Ürün, tedarik deposunun işletmesindeki karttır.

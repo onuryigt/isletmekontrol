@@ -145,6 +145,10 @@ export class CreateProductDto {
   @IsOptional() @IsBoolean() requestable?: boolean;
   /** Talep kolisi (stok birimiyle): sipariş kuralı olan depodan bu miktarın katları istenir. */
   @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) requestPackQuantity?: number | null;
+  /** Şube fiyatı: başka şubeye transferde önerilir. Stok birimi başına kuruş, KDV hariç, en çok 6 ondalık. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 6 }) @Min(0) @Max(MAX_PRICE) branchPrice?: number | null;
+  /** Şube fiyatının indirimi, on binde. Şube fiyatı boşsa uygulanmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) branchDiscountBp?: number | null;
 }
 
 export class UpdateProductDto {
@@ -174,6 +178,10 @@ export class UpdateProductDto {
   @IsOptional() @IsBoolean() requestable?: boolean;
   /** Talep kolisi (stok birimiyle): sipariş kuralı olan depodan bu miktarın katları istenir. */
   @IsOptional() @ValidateIf(nullable) @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) requestPackQuantity?: number | null;
+  /** Şube fiyatı: başka şubeye transferde önerilir. Stok birimi başına kuruş, KDV hariç, en çok 6 ondalık. */
+  @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 6 }) @Min(0) @Max(MAX_PRICE) branchPrice?: number | null;
+  /** Şube fiyatının indirimi, on binde. Şube fiyatı boşsa uygulanmaz. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) branchDiscountBp?: number | null;
 }
 
 /** İçe aktarma: web dosyayı okur, satırları başlık anahtarlarıyla gönderir. */

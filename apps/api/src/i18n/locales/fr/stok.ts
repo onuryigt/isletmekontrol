@@ -811,6 +811,21 @@ const sozluk: Record<string, string> = {
   "{no} siparişinin malı teslimle stoğa girdi. Bağsız kalan miktar bu faturanın onayıyla stoğa ayrıca girer; aynı malsa ikinci kez girmiş olur. Miktar bu siparişin malı değilse onaylayarak devam edin.": "La marchandise de la commande {no} est entrée en stock à la réception. La quantité non liée entrera en plus à l’approbation de cette facture ; s’il s’agit de la même marchandise, elle sera comptée deux fois. Si elle n’appartient pas à cette commande, confirmez pour continuer.",
   "{ad} kalemi siparişe bağlı; kalemi kaldırmak ya da miktarını bağlı miktarın altına indirmek için önce sipariş bağını değiştirin.": "La ligne {ad} est liée à une commande ; modifiez d’abord ce lien avant de supprimer la ligne ou de passer sous la quantité liée.",
   "Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.": "Les lignes de la facture sont liées à des commandes ; supprimez les liens avant de changer le fournisseur ou le statut de retour.",
+  "Teslim farkı gönderenin kararını bekliyor; fark faturası karardan sonra açılır.": "L'écart de livraison attend la décision de l'expéditeur ; la facture d'écart pourra être créée ensuite.",
+  "Planlanan teslim zamanı saat dilimiyle birlikte yazılmalı.": "L'heure de livraison prévue doit indiquer le fuseau horaire.",
+  "Planlanan teslim zamanı geçersiz.": "L'heure de livraison prévue n'est pas valide.",
+  "Planlanan teslim bugünden en çok bir yıl uzak olabilir.": "La livraison prévue ne peut pas être à plus d'un an d'aujourd'hui.",
+  "Hazırlanan sevkiyat henüz teslim alınamaz ve faturalanamaz; önce gönderin.": "Une expédition en préparation ne peut pas encore être réceptionnée ni facturée ; expédiez-la d'abord.",
+  "Sevkiyat hazırlanıyor durumunda değil; sayfayı yenileyin.": "L'expédition n'est plus en préparation ; actualisez la page.",
+  "Plan yalnız hazırlanan ya da yoldaki sevkiyatta değişir.": "Le plan ne peut être modifié que si l'expédition est en préparation ou en transit.",
+  "Sevkiyat hazırlanıyor; gönderilmeden teslim alınamaz.": "L'expédition est en préparation ; elle ne peut pas être réceptionnée avant son départ.",
+  "Bu transferde karar bekleyen teslim farkı yok; sayfayı yenileyin.": "Ce transfert n'a aucun écart de livraison en attente de décision ; actualisez la page.",
+  "Sevkiyat hazırlanıyor; gönderilmeden faturalanamaz.": "L'expédition est en préparation ; elle ne peut pas être facturée avant son départ.",
+  "Hazırlanıyor": "En préparation",
+  "Sevkiyat hazırlanıyor": "Expédition en préparation",
+  "Sonraki sevkiyata bırakıldı": "Reporté à la prochaine expédition",
+  "{ad} henüz tamamlanmamış bir transferde ({belge}). Stok birimini değiştirmeden önce transferi tamamlayın ya da iptal edin.": "{ad} figure dans un transfert pas encore terminé ({belge}). Terminez ou annulez le transfert avant de changer l'unité de stock.",
+  "Fiyat kuralı bulunamadı.": "Règle de prix introuvable.",
 };
 
 export default sozluk;
