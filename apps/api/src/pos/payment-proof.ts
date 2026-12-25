@@ -15,6 +15,8 @@ export interface PaymentProof {
   staff?: { membershipId: string; name: string };
   /** Doğru girilen, henüz harcanmamış sadakat kodunun kaydı. */
   loyaltyCodeId?: string;
+  /** Kioskta SMS koduyla doğrulanan üye. Yalnız sunucu yazar (`payByMember`); personel yetkisinin yerine geçer. */
+  kioskMemberId?: string;
 }
 
 export async function paymentProof(db: PrismaService, ctx: StaffCtx, ticketId: string, dto: TicketCommandDto): Promise<PaymentProof> {

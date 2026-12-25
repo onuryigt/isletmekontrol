@@ -38,14 +38,16 @@ import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
 import { runView, triesOf } from './run-view';
 import { type Effort, thinkingLevels } from './own-key/effort';
+import { cleanAnswer, fileLimits, fileTypes } from './file-question';
+import { PROVIDER_INFO } from './own-key/providers';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, type ReportRead, ToolResult } from './tools';
+import { usableWriteTools, writeToolView } from './write-tools';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { type Lang, prepareLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
-import { shorten } from '../common/shorten';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -53,7 +55,7 @@ export const CONVERSATION_RETENTION_DAYS = 90;
 const DOCUMENT_LIMIT = 100_000;
 /** Sağlayıcıya giden konuşma geçmişi (mesaj). */
 const HISTORY = 10;
-interface Reply { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string; detail?: AnswerDetail }
+interface Reply { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string; /** Ayrılan tutar kişinin onayladığı en yüksek tutardır. */ capped?: boolean; detail?: AnswerDetail }
 /** Konuşmaya yazılmaya hazır yanıt. */
 export type Answered = Reply & { scope: string; toolKey: string | null; durationMs: number; reads: ReportRead[] }
 /** Arka plan işinin adımları; iş başkasına geçtiyse hata atar ve yanıt yarıda kalır. */
@@ -190,7 +192,7 @@ export class AiService {
     return [...models].sort((a, b) => idx(a.key) - idx(b.key) || Number(b.recommended) - Number(a.recommended) || a.label.localeCompare(b.label, 'tr'));
   }
 
-  private resolveModel(requested: string | undefined, order: string[], task?: ModelTask): AiModel {
+  resolveModel(requested: string | undefined, order: string[], task?: ModelTask): AiModel {
     // Hesabın kendi sırası yoksa platformun görev varsayılanı öne alınır.
     const platformDefault = !order.length && task ? this.provider.taskModel?.(task) : null;
     const models = this.orderedModels(platformDefault ? [platformDefault] : order);
@@ -206,7 +208,8 @@ export class AiService {
   // -------------------------------------------------------------------------
 
   private async credit(tx: Tx, accountId: string, settings: AiSettingsValue, now: Date) {
-    await ensureMonthlyGrant(tx, accountId, this.pricing.aiMonthlyCredits, now);
+    // Destek görüntülemesi hiçbir kayıt yazamaz: ayın ilk kaydı, müşteri girince oluşur.
+    if (!currentRequestMeta().readOnly) await ensureMonthlyGrant(tx, accountId, this.pricing.aiMonthlyCredits, now);
     return balanceOf(tx, now, settings.warnPercent);
   }
 
@@ -254,8 +257,28 @@ export class AiService {
     });
   }
 
+  /** Kişinin onayladığı en yüksek tutarı bütünüyle ayırır; karşılanmıyorsa hiçbir şey ayırmaz. */
+  async reserveApproved(access: Access, settings: AiSettingsValue, model: AiModel, credits: number, run: RunHooks): Promise<string> {
+    return this.db.run(access, async (tx) => {
+      const now = this.now();
+      await this.assertCanSpend(tx, access, settings, now);
+      const { holdId } = await reserveCall(tx, { accountId: access.accountId, membershipId: access.membershipId, credits, feature: 'DOCUMENT', model: model.key, now, perUserMonthlyLimit: settings.perUserMonthlyLimit, full: true });
+      await run.thinking({ tx, holdId });
+      return holdId;
+    });
+  }
+
+  /** Hesabın kullanılabilir kredisi ve kişinin bu ayki kullanımı. */
+  async creditView(access: Access, settings: AiSettingsValue) {
+    const now = this.now();
+    return this.db.run(access, async (tx) => ({
+      balance: await this.credit(tx, access.accountId, settings, now),
+      me: { used: await memberUsage(tx, access.membershipId, now), limit: settings.perUserMonthlyLimit },
+    }));
+  }
+
   /** Sağlayıcı hata verdi ya da zaman aşımına uğradı: ayrılan kredi geri bırakılır. */
-  private async release(access: Access, holdId: string) {
+  async release(access: Access, holdId: string) {
     await this.db.run(access, (tx) => releaseCall(tx, access.accountId, holdId, this.now())).catch(() => undefined);
   }
 
@@ -376,6 +399,13 @@ export class AiService {
         retentionDays: CONVERSATION_RETENTION_DAYS,
         /** Soru arka planda yanıtlanabilir (`POST /ai/runs`); ekran durumu bu aralıkla yoklar. */
         backgroundAnswers: { pollSeconds: 3 },
+        /** Fotoğraf ya da PDF ile soru (`POST /ai/runs/file`); `types` boşsa bu hesapta kapalıdır. */
+        fileQuestions: {
+          types: settings.assistantEnabled && settings.documentEnabled && (own || this.provider.askDocument) ? fileTypes(own ? PROVIDER_INFO[own.provider].readsPdf : !!this.provider.readsPdf) : [],
+          ...fileLimits(),
+        },
+        /** Dış asistan bağlantısı: bağlama izni ve araç başına verilebilen yazma izinleri. */
+        externalAssistants: { canConnect: access.has('AI_CONNECT') && settings.connectionsEnabled, writeTools: usableWriteTools(access).map(writeToolView) },
         unread: await this.unread(tx, access),
         settings: canManage ? { ...settings } : null,
         ratings: canManage ? await this.ratingSummary(tx, now) : null,
@@ -646,7 +676,7 @@ export class AiService {
   /** Soru sorulabilir mi: ayar, hazır soru anahtarı ve konuşmanın sahibi. */
   async assertAskable(access: Access, dto: AskDto) {
     // Soru yanıttan sonra kaydedilir: kaydedilemeyecek metin sağlayıcıya gitmeden ve kredi ayrılmadan reddedilir.
-    assertSaveable({ text: dto.text, attachment: { name: dto.attachment?.name } });
+    assertSaveable({ text: dto.text, model: dto.model, attachment: { name: dto.attachment?.name } });
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
     if (dto.tool && !toolMeta(dto.tool)) throw new BadRequestException('Hazır soru bulunamadı.');
@@ -821,6 +851,7 @@ export class AiService {
         conversationId,
         model: reply.model ?? '',
         now,
+        capped: reply.capped,
       });
     }
     const answer = await tx.aiMessage.create({
@@ -829,7 +860,7 @@ export class AiService {
         accountId: access.accountId,
         conversationId,
         role: 'ASSISTANT',
-        content: reply.content,
+        content: cleanAnswer(reply.content),
         sources: reply.sources as unknown as Prisma.InputJsonValue,
         data: { ...(reply.data as Prisma.InputJsonObject), reports: reply.reads as unknown as Prisma.InputJsonArray, questionId, scope: reply.scope },
         intent: reply.intent,
@@ -845,7 +876,7 @@ export class AiService {
   }
 
   /** Arka planda yanıtlanacak soruyu hemen konuşmaya yazar; konuşma yoksa açar. */
-  async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null) {
+  async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null, file?: { name: string; type: string }) {
     const now = this.now();
     await this.purgeOld(tx, now);
     const conv = dto.conversationId
@@ -855,7 +886,7 @@ export class AiService {
         });
     const at = dto.conversationId ? after(conv.lastMessageAt, now) : now;
     const question = await tx.aiMessage.create({
-      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access) }, attachmentName: dto.attachment?.name ?? null, createdAt: at },
+      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access), ...(file ? { fileType: file.type } : {}) }, attachmentName: file?.name ?? dto.attachment?.name ?? null, createdAt: at },
     });
     await tx.aiConversation.update({
       where: { id: conv.id },
@@ -1061,8 +1092,9 @@ export class AiService {
 const after = (last: Date, now: Date) => new Date(Math.max(now.getTime(), last.getTime() + 2));
 
 function titleOf(text: string): string {
-  const t = text.replace(/\s+/g, ' ').trim();
-  return t.length > 60 ? `${shorten(t, 57)}...` : t;
+  // Kod noktasıyla sayılır: emoji ortadan bölünmez.
+  const chars = [...text.replace(/\s+/g, ' ').trim()];
+  return chars.length > 60 ? `${chars.slice(0, 57).join('')}...` : chars.join('');
 }
 
 export type StoredMessage = { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null; provider: string | null; inputTokens: number | null; outputTokens: number | null; effort: string | null; durationMs: number | null };
@@ -1095,6 +1127,10 @@ export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> 
     attempts: answer ? (tries?.attempts ?? 1) : null,
     totalCredits: answer ? (tries?.totalCredits ?? m.credits) : null,
     attachmentName: m.attachmentName,
+    /** Fotoğraf ya da PDF ile sorulan sorunun dosya türü; metin belgesinde ve eski kayıtlarda null. */
+    fileType: (m.data as { fileType?: string } | null)?.fileType ?? null,
+    /** Yanıt uzunluk sınırında kesildi. */
+    truncated: (m.data as { truncated?: boolean } | null)?.truncated ?? false,
     /** Yanıtın sorusu; eski kayıtlarda ve kişinin sorusunda null. */
     questionId: (m.data as { questionId?: string } | null)?.questionId ?? null,
     createdAt: m.createdAt,

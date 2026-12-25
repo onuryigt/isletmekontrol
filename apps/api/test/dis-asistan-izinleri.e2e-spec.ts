@@ -1,0 +1,532 @@
+/**
+ * Dış asistan bağlantısının izinleri ve kayıtları: veri grubunun açıkça seçilmesi,
+ * araç başına yazma izni, ad değiştirme, ayrı bağlama izni, satır eşlemesi ve stok
+ * kalemi önerisi, süzgeçli yazma ve çağrı kaydı.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
+import request from 'supertest';
+
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+
+interface Person {
+  token: string;
+  membershipId: string;
+}
+type Rpc = { isError: boolean; content: { text: string }[]; structuredContent: any };
+
+const KLASIK = ['fatura_taslagi_yaz', 'tahsilat_taslagi_yaz', 'cari_kart_oner', 'cari_kart_guncelleme_oner', 'vardiya_taslagi_yaz'];
+const DAY = 86_400_000;
+const istDay = (offset: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() + offset * DAY));
+
+describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
+  let app: INestApplication;
+  let db: Client;
+  let A: SignedUp;
+  let B: SignedUp;
+  let supplierId: string;
+  let categoryId: string;
+  let unitId: string;
+  let flourId: string;
+
+  const api = (p: { token: string }, account: SignedUp = A) => as(app, p.token, account.accountId);
+  const rpc = (key: string, method: string, params?: object) => request(app.getHttpServer()).post('/mcp').set('Authorization', `Bearer ${key}`).send({ jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) });
+  const tools = async (key: string) => (await rpc(key, 'tools/list').expect(200)).body.result.tools as { name: string; inputSchema: any; annotations: { readOnlyHint: boolean } }[];
+  const names = async (key: string) => (await tools(key)).map((t) => t.name);
+  const call = async (key: string, name: string, args: object) => (await rpc(key, 'tools/call', { name, arguments: args }).expect(200)).body.result as Rpc;
+  const connect = async (p: { token: string }, body: object, account = A) => {
+    const r = (await api(p, account).post('/ai/connections').send(body).expect(201)).body;
+    return { key: r.token as string, id: r.connection.id as string, view: r.connection };
+  };
+  const perms = (keys: string[], scope = 'BRANCH') => keys.map((permission) => ({ permission, scope }));
+
+  async function member(name: string, permissions: object[], account = A, unit: object = { branchId: account.branchId }): Promise<Person & { roleId: string }> {
+    const role = (await api(account, account).post('/roles').send({ name: `${name} rolü`, permissions }).expect(201)).body;
+    const inv = await api(account, account).post('/invitations').send({ email: uniqueEmail('disasistan'), roleId: role.id, units: [unit] }).expect(201);
+    const acc = await request(app.getHttpServer())
+      .post('/invitations/accept')
+      .send({ token: inv.body.token, fullName: name, password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(200);
+    return { token: acc.body.accessToken, membershipId: acc.body.membershipId, roleId: role.id };
+  }
+
+  beforeAll(async () => {
+    delete process.env.AI_DRIVER;
+    process.env.JWT_SECRET ||= 'test-jwt-secret';
+    app = await createTestApp();
+    db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    A = await signup(app, 'Bağlantılı Kafe');
+    B = await signup(app, 'Yandaki Hesap');
+    for (const m of ['AI', 'FINANCE', 'STOCK']) await api(A).put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    await api(B, B).put('/modules/AI').send({ enabled: true }).expect(200);
+    supplierId = (await api(A).post('/finance/parties').send({ businessId: A.businessId, name: 'Değirmen Un', isSupplier: true }).expect(201)).body.id;
+    categoryId = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Kuru gıda' }).expect(201)).body.id;
+    unitId = (await api(A).get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'kg').id;
+    flourId = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId, name: 'Un', unitId }).expect(201)).body.id;
+  });
+  afterAll(async () => {
+    await db.end();
+    await app.close();
+  });
+
+  // -------------------------------------------------------------------------
+  describe('onay ekranı ve veri grupları', () => {
+    const redirectUri = 'https://asistan.example/cb';
+    const verifier = randomBytes(40).toString('base64url');
+    const codeChallenge = createHash('sha256').update(verifier).digest('base64url');
+    let clientId: string;
+    const approve = (body: object) => api(A).post('/ai/oauth/approve').send({ clientId, redirectUri, codeChallenge, days: 7, ...body });
+    const exchange = async (redirectTo: string) =>
+      (await request(app.getHttpServer()).post('/oauth/token').send({ grant_type: 'authorization_code', code: new URL(redirectTo).searchParams.get('code'), client_id: clientId, redirect_uri: redirectUri, code_verifier: verifier }).expect(200)).body;
+    const count = async () => (await db.query('SELECT count(*)::int AS n FROM ai_connections WHERE account_id = $1', [A.accountId])).rows[0].n;
+
+    beforeAll(async () => {
+      clientId = (await request(app.getHttpServer()).post('/oauth/register').send({ client_name: 'Deneme Asistan', redirect_uris: [redirectUri] }).expect(201)).body.client_id;
+    });
+
+    it('hiç grup seçilmezse onay reddedilir ve bağlantı açılmaz', async () => {
+      const before = await count();
+      for (const body of [{ categories: [] }, { allCategories: false }, { name: 'Yeni ekran' }, { writeTools: [] }, { categories: [], allCategories: false }]) {
+        const r = await approve(body).expect(400);
+        expect(r.body.code).toBe('AI_CATEGORY_REQUIRED');
+      }
+      expect((await approve({ categories: ['SALES'], allCategories: true }).expect(400)).body.code).toBe('AI_CATEGORY_CONFLICT');
+      for (const body of [{ name: 'x', categories: [] }, { name: 'x', allCategories: false }, { name: 'x', writeTools: [] }]) {
+        expect((await api(A).post('/ai/connections').send(body).expect(400)).body.code).toBe('AI_CATEGORY_REQUIRED');
+      }
+      expect(await count()).toBe(before);
+    });
+
+    it('hepsi yalnız açıkça seçilir; ad kaydedilir', async () => {
+      const info = (await api(A).get('/ai/oauth/request').query({ client_id: clientId, redirect_uri: redirectUri }).expect(200)).body;
+      expect(info).toMatchObject({ clientName: 'Deneme Asistan', suggestedName: 'Deneme Asistan', requiresCategoryChoice: true, canWrite: true });
+      const tok = await exchange((await approve({ allCategories: true, name: '  Muhasebe asistanım ' }).expect(200)).body.redirectTo);
+      expect(tok.scope).toBe('read:sales read:finance read:staff read:operations');
+      const all = await names(tok.access_token);
+      expect(all).toEqual(expect.arrayContaining(['revenue_today', 'tomorrow_shifts', 'expenses_month', 'daily_priorities']));
+      const row = (await api(A).get('/ai/connections').expect(200)).body.items.find((c: any) => c.name === 'Muhasebe asistanım');
+      expect(row).toMatchObject({ clientKind: 'OAUTH', oauthClientName: 'Deneme Asistan', categories: [], allCategories: true });
+
+      const one = await exchange((await approve({ categories: ['SALES'], name: 'Yalnız satış' }).expect(200)).body.redirectTo);
+      expect(one.scope).toBe('read:sales');
+      expect(await names(one.access_token)).not.toContain('tomorrow_shifts');
+    });
+
+    it('bugünkü ekranın isteği (grup alanı hiç yok) aynen çalışır', async () => {
+      const r = await approve({ write: true }).expect(200);
+      const tok = await exchange(r.body.redirectTo);
+      expect(tok.scope).toBe('read:sales read:finance read:staff read:operations write:draft');
+      expect(await names(tok.access_token)).toEqual(expect.arrayContaining(['daily_priorities', ...KLASIK]));
+      const old = await connect(A, { name: 'Eski ekran', days: 30 });
+      expect(old.view).toMatchObject({ categories: [], allCategories: true, writeEnabled: false });
+      expect(await names(old.key)).toContain('daily_priorities');
+    });
+
+    it('grubu boşalmış yeni kayıt hiçbir okuma aracı görmez; seçim alanı olmayan eski kayıt bugünkü yetkisini korur', async () => {
+      const c = await connect(A, { name: 'Boşalan', categories: ['SALES'] });
+      expect((await db.query('SELECT all_categories FROM ai_connections WHERE id = $1', [c.id])).rows[0].all_categories).toBe(false);
+      await db.query(`UPDATE ai_connections SET categories = '{}' WHERE id = $1`, [c.id]);
+      expect(await names(c.key)).toEqual([]);
+      await db.query('UPDATE ai_connections SET all_categories = NULL WHERE id = $1', [c.id]);
+      expect(await names(c.key)).toContain('tomorrow_shifts');
+    });
+
+    afterAll(async () => {
+      await db.query('UPDATE ai_connections SET revoked_at = now() WHERE account_id = $1', [A.accountId]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('araç başına yazma izni', () => {
+    it('yalnız seçilen araç görünür ve çağrılır; kimlik araması da ona göre daralır', async () => {
+      const c = await connect(A, { name: 'Yalnız vardiya', categories: ['STAFF'], writeTools: ['vardiya_taslagi_yaz'] });
+      expect(c.view).toMatchObject({ writeEnabled: true, writeTools: ['vardiya_taslagi_yaz'] });
+      const list = await tools(c.key);
+      expect(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual(['vardiya_taslagi_yaz']);
+      expect(list.find((t) => t.name === 'kayit_ara')!.inputSchema.properties.tur.enum).toEqual(['sube', 'personel']);
+      expect((await call(c.key, 'kayit_ara', { tur: 'personel' })).isError).toBe(false);
+      expect((await call(c.key, 'kayit_ara', { tur: 'cari' })).isError).toBe(true);
+      const denied = await rpc(c.key, 'tools/call', { name: 'cari_kart_oner', arguments: { isletmeId: A.businessId, ad: 'Kaçak' } }).expect(200);
+      expect(denied.body.error.code).toBe(-32602);
+
+      // Seçim değişir; eski ekranın aç/kapa anahtarı seçimi genişletmez.
+      await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: true, tools: ['cari_kart_oner'] }).expect(200);
+      expect(await names(c.key)).toContain('cari_kart_oner');
+      expect(await names(c.key)).not.toContain('vardiya_taslagi_yaz');
+      await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: false }).expect(200);
+      expect(await names(c.key)).not.toContain('cari_kart_oner');
+      const on = await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: true }).expect(200);
+      expect(on.body).toMatchObject({ writeEnabled: true, writeTools: ['cari_kart_oner'] });
+      expect(await names(c.key)).not.toContain('fatura_taslagi_yaz');
+      const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND entity_id = $2 AND action = 'ai.connection_write_toggled' ORDER BY created_at`, [A.accountId, c.id]);
+      expect(log.rows[0].meta).toMatchObject({ changes: { tools: { before: ['vardiya_taslagi_yaz'], after: ['cari_kart_oner'] } } });
+      expect(log.rowCount).toBe(3);
+    });
+
+    it('geçersiz seçim reddedilir; başka hesap ve yetkisiz araç', async () => {
+      const c = await connect(A, { name: 'Seçim', categories: ['SALES'] });
+      const put = (body: object, p: { token: string } = A, acc = A) => api(p, acc).put(`/ai/connections/${c.id}/write`).send(body);
+      expect((await put({ enabled: true, tools: [] }).expect(400)).body.code).toBe('AI_WRITE_TOOL_REQUIRED');
+      await put({ enabled: true, tools: ['her_sey'] }).expect(400);
+      await put({ enabled: true, tools: ['kayit_ara'] }).expect(400);
+      await put({ enabled: true, tools: ['cari_kart_oner'] }, B, B).expect(404);
+      const lead = await member('Vardiyacı', perms(['AI_USE', 'AI_CONNECT', 'SHIFT_VIEW', 'SHIFT_MANAGE']));
+      const no = await api(lead).post('/ai/connections').send({ name: 'Fatura isteyen', categories: ['FINANCE'], writeTools: ['fatura_taslagi_yaz'] }).expect(403);
+      expect(no.body.code).toBe('AI_WRITE_TOOL_DENIED');
+      await connect(lead, { name: 'Vardiya yazan', categories: ['STAFF'], writeTools: ['vardiya_taslagi_yaz'] });
+    });
+
+    it('eski bağlantı (araç seçimi yok) klasik beş araca izinlidir, yeni araçları kendiliğinden almaz', async () => {
+      const c = await connect(A, { name: 'Klasik' });
+      await api(A).put(`/ai/connections/${c.id}/write`).send({ enabled: true }).expect(200);
+      const list = await tools(c.key);
+      expect(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual(KLASIK);
+      expect(list.find((t) => t.name === 'kayit_ara')!.inputSchema.properties.tur.enum).toEqual(['sube', 'cari', 'personel']);
+      const view = (await api(A).get('/ai/connections').expect(200)).body.items.find((i: any) => i.id === c.id);
+      expect(view).toMatchObject({ writeEnabled: true, writeTools: KLASIK });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('ad değiştirme', () => {
+    it('ad değişir, eski ve yeni adı kayda geçer; başkası değiştiremez', async () => {
+      const c = await connect(A, { name: 'İlk ad' });
+      const r = await api(A).patch(`/ai/connections/${c.id}`).send({ name: '  Depo asistanı ' }).expect(200);
+      expect(r.body).toMatchObject({ id: c.id, name: 'Depo asistanı' });
+      await api(A).patch(`/ai/connections/${c.id}`).send({ name: 'Depo asistanı' }).expect(200);
+      const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND entity_id = $2 AND action = 'ai.connection_renamed'`, [A.accountId, c.id]);
+      expect(log.rowCount).toBe(1);
+      expect(log.rows[0].meta.changes).toEqual({ name: { before: 'İlk ad', after: 'Depo asistanı' } });
+      for (const name of ['', '   ', 'x'.repeat(61), 'a\u0000b']) await api(A).patch(`/ai/connections/${c.id}`).send({ name }).expect(400);
+      await api(B, B).patch(`/ai/connections/${c.id}`).send({ name: 'Ele geçti' }).expect(404);
+      const other = await member('Meraklı', perms(['AI_USE', 'AI_CONNECT']));
+      await api(other).patch(`/ai/connections/${c.id}`).send({ name: 'Benim' }).expect(404);
+    });
+
+    it('onaylayan yalnız yapay zekâ yöneticisine görünür', async () => {
+      const p = await member('Bağlayan', perms(['AI_USE', 'AI_CONNECT']));
+      const c = await connect(p, { name: 'Bağlayanın' });
+      const mine = (await api(p).get('/ai/connections').expect(200)).body.items.find((i: any) => i.id === c.id);
+      expect(mine.approvedBy).toBeNull();
+      const all = (await api(A).get('/ai/connections?all=true').expect(200)).body.items.find((i: any) => i.id === c.id);
+      expect(all.approvedBy).toEqual({ membershipId: p.membershipId, name: 'Bağlayan', at: c.view.createdAt });
+      await api(p).get('/ai/connections?all=true').expect(403);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('ayrı bağlama izni', () => {
+    const migration = () => readFileSync(join(__dirname, '../prisma/migrations/20270301255300_dis_asistan_baglama_izni/migration.sql'), 'utf8');
+
+    it('asistanı kullanan ama bağlama izni olmayan kişi bağlantı açamaz, yazmayı açamaz; kesebilir', async () => {
+      const user = await member('Yalnız kullanan', perms(['AI_USE']));
+      expect((await api(user).get('/ai').expect(200)).body.externalAssistants).toMatchObject({ canConnect: false });
+      expect((await api(A).get('/ai').expect(200)).body.externalAssistants).toMatchObject({ canConnect: true });
+      await api(user).post('/ai/connections').send({ name: 'Olmaz' }).expect(403);
+      await api(user).get('/ai/oauth/request').query({ client_id: 'x', redirect_uri: 'https://a.example/cb' }).expect(403);
+      await api(user).post('/ai/oauth/approve').send({ clientId: 'x', redirectUri: 'https://a.example/cb', codeChallenge: 'x' }).expect(403);
+      await api(user).get('/ai/connections').expect(200);
+
+      const c = await member('Bağlayıp yitiren', perms(['AI_USE', 'AI_CONNECT']));
+      const conn = await connect(c, { name: 'Sonra kesilen' });
+      await rpc(conn.key, 'ping').expect(200);
+      await api(A).patch(`/roles/${c.roleId}`).send({ permissions: perms(['AI_USE']) }).expect(200);
+      expect((await rpc(conn.key, 'ping').expect(403)).body.code).toBe('AI_CONNECT_DENIED');
+      expect((await api(c).put(`/ai/connections/${conn.id}/write`).send({ enabled: true }).expect(403)).body.code).toBe('AI_CONNECT_DENIED');
+      await api(c).put(`/ai/connections/${conn.id}/write`).send({ enabled: false }).expect(200);
+      await api(c).post(`/ai/connections/${conn.id}/revoke`).expect(200);
+    });
+
+    it('bağlama izni şubeyle sınırlıysa dış asistan hesabın tamamını okumaz', async () => {
+      const wide = [{ permission: 'AI_USE', scope: 'ACCOUNT' }, { permission: 'SHIFT_VIEW', scope: 'ACCOUNT' }];
+      const second = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Uzak Şube' }).expect(201)).body.id;
+      const p = await member('Geniş', [...wide, { permission: 'AI_CONNECT', scope: 'BRANCH' }]);
+      const worker = await member('Uzakta Çalışan', perms(['SHIFT_VIEW']), A, { branchId: second });
+      const day = istDay(1);
+      await api(A).post('/shifts').send({ branchId: second, membershipId: worker.membershipId, startsAt: `${day}T09:00:00+03:00`, endsAt: `${day}T17:00:00+03:00` }).expect(201);
+      const c = await connect(p, { name: 'Şubeli' });
+      expect((await call(c.key, 'tomorrow_shifts', {})).content[0].text).not.toContain('Uzakta Çalışan');
+      await api(A).patch(`/roles/${p.roleId}`).send({ permissions: [...wide, { permission: 'AI_CONNECT', scope: 'ACCOUNT' }] }).expect(200);
+      expect((await call(c.key, 'tomorrow_shifts', {})).content[0].text).toContain('Uzakta Çalışan');
+    });
+
+    it('bağlama izni şubeyle sınırlıysa dış asistan öteki şubeyi arayamaz ve oraya yazamaz', async () => {
+      const wide = [{ permission: 'AI_USE', scope: 'ACCOUNT' }, { permission: 'SHIFT_MANAGE', scope: 'ACCOUNT' }, { permission: 'SHIFT_VIEW', scope: 'ACCOUNT' }];
+      const far = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Yazılmaz Şube' }).expect(201)).body.id;
+      const p = await member('Geniş yazan', [...wide, { permission: 'AI_CONNECT', scope: 'BRANCH' }]);
+      const worker = await member('Uzak Vardiyalı', perms(['SHIFT_VIEW']), A, { branchId: far });
+      const c = await connect(p, { name: 'Şubeli yazan', categories: ['STAFF'], writeTools: ['vardiya_taslagi_yaz'] });
+      const day = istDay(2);
+      const plan = { subeId: far, personelId: worker.membershipId, baslangic: `${day}T09:00:00+03:00`, bitis: `${day}T17:00:00+03:00` };
+      const drafts = async () => (await db.query('SELECT count(*)::int AS n FROM shift_drafts WHERE branch_id = $1', [far])).rows[0].n;
+
+      expect((await call(c.key, 'kayit_ara', { tur: 'sube' })).content[0].text).not.toContain('Yazılmaz Şube');
+      expect((await call(c.key, 'vardiya_taslagi_yaz', plan)).isError).toBe(true);
+      expect(await drafts()).toBe(0);
+
+      await api(A).patch(`/roles/${p.roleId}`).send({ permissions: [...wide, { permission: 'AI_CONNECT', scope: 'ACCOUNT' }] }).expect(200);
+      expect((await call(c.key, 'kayit_ara', { tur: 'sube' })).content[0].text).toContain('Yazılmaz Şube');
+      expect((await call(c.key, 'vardiya_taslagi_yaz', plan)).isError).toBe(false);
+      expect(await drafts()).toBe(1);
+    });
+
+    it('göç: asistanı kullanabilen her rol ve kişisel istisna bağlama iznini aynı kapsamla alır', async () => {
+      const p = await member('Göçen', perms(['AI_USE', 'AI_CONNECT']));
+      const c = await connect(p, { name: 'Göçten önceki' });
+      const off = await member('Kapalı', perms(['SHIFT_VIEW']));
+      await db.query('BEGIN');
+      try {
+        await db.query('DELETE FROM role_permissions WHERE account_id = $1 AND permission = $2', [A.accountId, 'AI_CONNECT']);
+        await db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, scope, updated_at) VALUES (gen_random_uuid(), $1, $2, 'AI_USE', 'REVOKE', NULL, now())`, [A.accountId, off.membershipId]);
+        await db.query(migration());
+        const rows = await db.query(
+          `SELECT u.scope AS use, c.scope AS connect FROM role_permissions u LEFT JOIN role_permissions c ON c.role_id = u.role_id AND c.permission = 'AI_CONNECT' WHERE u.account_id = $1 AND u.permission = 'AI_USE'`,
+          [A.accountId],
+        );
+        expect(rows.rowCount).toBeGreaterThan(3);
+        expect(rows.rows.every((r) => r.use === r.connect)).toBe(true);
+        expect((await db.query(`SELECT count(*)::int AS n FROM role_permissions WHERE role_id = $1 AND permission = 'AI_CONNECT'`, [off.roleId])).rows[0].n).toBe(0);
+        const o = await db.query(`SELECT effect FROM member_permission_overrides WHERE membership_id = $1 AND permission = 'AI_CONNECT'`, [off.membershipId]);
+        expect(o.rows).toEqual([{ effect: 'REVOKE' }]);
+        const forced = await db.query(`SELECT bool_and(relforcerowsecurity) AS ok FROM pg_class WHERE relname IN ('role_permissions', 'member_permission_overrides')`);
+        expect(forced.rows[0].ok).toBe(true);
+      } finally {
+        await db.query('ROLLBACK');
+      }
+      await rpc(c.key, 'ping').expect(200);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('satır eşlemesi ve stok kalemi önerisi', () => {
+    let key: string;
+    const cards = async (name: string) => (await db.query('SELECT id, archived_at FROM stock_products WHERE account_id = $1 AND name = $2', [A.accountId, name])).rows;
+    const rules = async (text: string) => (await db.query('SELECT id, archived_at, product_id FROM invoice_line_matches WHERE account_id = $1 AND line_text = $2', [A.accountId, text])).rows;
+    const act = (id: string, what: string, p: { token: string } = A, acc = A) => api(p, acc).post(`/ai/write-actions/${id}/${what}`).send({});
+
+    beforeAll(async () => {
+      await db.query('UPDATE ai_connections SET revoked_at = now() WHERE account_id = $1', [A.accountId]);
+      key = (await connect(A, { name: 'Stokçu', categories: ['OPERATIONS'], writeTools: ['satir_eslemesi_oner', 'stok_kalemi_oner'] })).key;
+    });
+
+    it('kimlikler aranır: stok kartı, birim, kategori ve eşlenmemiş fatura satırı', async () => {
+      await api(A).post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplierId, documentNo: 'DA-1', documentDate: istDay(0), lines: [{ productName: 'UN TİP 550 25 KG', quantity: 1, unit: 'çuval', unitPrice: 50_000, vatRate: 1 }] }).expect(201);
+      const items = async (args: object) => (await call(key, 'kayit_ara', args)).structuredContent.items;
+      expect(await items({ tur: 'stok', isletmeId: A.businessId, ara: 'un' })).toEqual([expect.objectContaining({ urunId: flourId, ad: 'Un' })]);
+      expect(await items({ tur: 'birim', isletmeId: A.businessId, ara: 'kg' })).toEqual([expect.objectContaining({ birimId: unitId })]);
+      expect(await items({ tur: 'stok_kategorisi', isletmeId: A.businessId })).toEqual(expect.arrayContaining([{ kategoriId: categoryId, ad: 'Kuru gıda' }]));
+      expect(await items({ tur: 'eslenmemis_satir', isletmeId: A.businessId })).toEqual([expect.objectContaining({ satirAdi: 'UN TİP 550 25 KG', cariId: supplierId })]);
+      for (const tur of ['stok', 'stok_kategorisi', 'eslenmemis_satir']) {
+        expect((await call(key, 'kayit_ara', { tur })).isError).toBe(true);
+        expect((await call(key, 'kayit_ara', { tur, isletmeId: B.businessId })).isError).toBe(true);
+      }
+    });
+
+    it('satır eşlemesi onaysız uygulanmaz; onaylanınca kurulur, geri alınınca arşive gider', async () => {
+      const arg = { isletmeId: A.businessId, satirAdi: 'UN TİP 550 25 KG', cariId: supplierId, urunId: flourId, birimId: unitId, carpan: 25 };
+      const p = await call(key, 'satir_eslemesi_oner', arg);
+      expect(p.structuredContent).toMatchObject({ status: 'PENDING' });
+      expect(await rules(arg.satirAdi)).toEqual([]);
+      const id = p.structuredContent.actionId;
+      const row = (await api(A).get('/ai/write-actions?status=PENDING').expect(200)).body.items[0];
+      expect(row.summary).toBe('Fatura satırı eşleme önerisi: "UN TİP 550 25 KG" -> Un');
+      expect(row).toMatchObject({ id, kind: 'LINE_MATCH', kindLabel: 'Fatura satırı eşlemesi', details: expect.arrayContaining([{ field: 'productId', label: 'Stok kartı', value: 'Un' }, { field: 'unitId', label: 'Birim', value: expect.any(String) }]) });
+      await act(id, 'approve', B, B).expect(404);
+      const ok = await act(id, 'approve').expect(200);
+      expect(ok.body.path).toBe('/panel/finans/fatura-eslesmeleri');
+      expect(await rules(arg.satirAdi)).toEqual([{ id: ok.body.entityId, archived_at: null, product_id: flourId }]);
+      expect((await call(key, 'satir_eslemesi_oner', arg)).isError).toBe(true);
+      await act(id, 'undo').expect(200);
+      expect((await rules(arg.satirAdi))[0].archived_at).not.toBeNull();
+      await act(id, 'undo').expect(409);
+
+      // Onaydan sonra elle değiştirilen kural geri almayla silinmez.
+      const again = (await call(key, 'satir_eslemesi_oner', arg)).structuredContent.actionId;
+      const rule = (await act(again, 'approve').expect(200)).body.entityId;
+      await api(A).put(`/finance/line-matches/${rule}`).send({ businessId: A.businessId, lineText: arg.satirAdi, supplierPartyId: supplierId, productId: flourId, unitId, multiplier: 10 }).expect(200);
+      expect((await act(again, 'undo').expect(409)).body.code).toBe('AI_WRITE_LOCKED');
+      expect((await db.query('SELECT archived_at FROM invoice_line_matches WHERE id = $1', [rule])).rows[0].archived_at).toBeNull();
+    });
+
+    it('stok kalemi onaysız açılmaz; geri alınınca arşive gider, bakiyesi varsa alınmaz', async () => {
+      const arg = { isletmeId: A.businessId, ad: 'Pirinç unu', kategoriId: categoryId, birimId: unitId };
+      const p = await call(key, 'stok_kalemi_oner', arg);
+      expect(p.structuredContent.status).toBe('PENDING');
+      expect(await cards(arg.ad)).toEqual([]);
+      const ok = await act(p.structuredContent.actionId, 'approve').expect(200);
+      expect(ok.body.path).toBe(`/panel/stok/urunler/${ok.body.entityId}`);
+      expect(await cards(arg.ad)).toEqual([{ id: ok.body.entityId, archived_at: null }]);
+      const wh = (await api(A).get('/stock/warehouses').expect(200)).body.items[0].id;
+      await db.query(`INSERT INTO stock_levels (id, account_id, warehouse_id, product_id, quantity, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 4, now())`, [A.accountId, wh, ok.body.entityId]);
+      await act(p.structuredContent.actionId, 'undo').expect(409);
+      await db.query('DELETE FROM stock_levels WHERE product_id = $1', [ok.body.entityId]);
+      await act(p.structuredContent.actionId, 'undo').expect(200);
+      expect((await cards(arg.ad))[0].archived_at).not.toBeNull();
+      const no = await call(key, 'stok_kalemi_oner', { ...arg, ad: 'Reddedilen' });
+      await act(no.structuredContent.actionId, 'reject').expect(200);
+      expect(await cards('Reddedilen')).toEqual([]);
+    });
+
+    it('geçersiz ya da başka hesabın kimliği öneri bile bırakmaz', async () => {
+      const n = async () => (await api(A).get('/ai/write-actions').expect(200)).body.total;
+      const before = await n();
+      const bad = [
+        ['stok_kalemi_oner', { isletmeId: A.businessId, ad: 'Un', kategoriId: categoryId, birimId: unitId }],
+        ['stok_kalemi_oner', { isletmeId: B.businessId, ad: 'Yeni', kategoriId: categoryId, birimId: unitId }],
+        ['stok_kalemi_oner', { isletmeId: A.businessId, ad: 'Yeni', kategoriId: flourId, birimId: unitId }],
+        ['satir_eslemesi_oner', { isletmeId: B.businessId, satirAdi: 'x', urunId: flourId, birimId: unitId }],
+        ['satir_eslemesi_oner', { isletmeId: A.businessId, satirAdi: 'x', urunId: categoryId, birimId: unitId }],
+        ['satir_eslemesi_oner', { isletmeId: A.businessId, urunId: flourId, birimId: unitId }],
+        ['satir_eslemesi_oner', { isletmeId: A.businessId, satirAdi: 'x', urunId: flourId, birimId: unitId, carpan: -1 }],
+      ] as const;
+      for (const [name, args] of bad) expect([name, args, (await call(key, name, args)).isError]).toEqual([name, args, true]);
+      expect(await n()).toBe(before);
+    });
+
+    it('stok modülü kapalıyken araçlar görünmez', async () => {
+      await api(A).put('/modules/STOCK').send({ enabled: false }).expect(200);
+      try {
+        expect((await names(key)).filter((x) => x.endsWith('_oner'))).toEqual([]);
+      } finally {
+        await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+      }
+      expect(await names(key)).toEqual(expect.arrayContaining(['satir_eslemesi_oner', 'stok_kalemi_oner']));
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('yazma kaydı süzgeci', () => {
+    let W: SignedUp & Person;
+    let other: Person;
+    const seed = (n: number, v: { at: string; kind?: string; status?: string; decider?: string | null; membershipId: string; summary: string }) =>
+      db.query(
+        `INSERT INTO ai_write_actions (id, account_id, membership_id, source, tool, kind, status, summary, payload, decided_by_id, decided_at, created_at)
+         SELECT gen_random_uuid(), $1, $2, 'MCP', 'cari_kart_oner', $3, $4, $5 || g, '{}', $6::uuid, CASE WHEN $6 IS NULL THEN NULL ELSE now() END, $7::timestamptz AT TIME ZONE 'UTC'
+           FROM generate_series(1, $8) g`,
+        [W.accountId, v.membershipId, v.kind ?? 'PARTY_CREATE', v.status ?? 'APPLIED', v.summary, v.decider ?? null, v.at, n],
+      );
+    const both = async (q: string, p: { token: string } = W) => {
+      const list = (await api(p, W).get(`/ai/write-actions?pageSize=100&${q}`).expect(200)).body;
+      const csv = (await api(p, W).get(`/ai/write-actions/export?format=csv&${q}`).expect(200)).text;
+      const rows = csv.split(/\r?\n/).slice(1).filter(Boolean);
+      expect(rows).toHaveLength(list.total);
+      if (list.total <= 100) expect(rows.map((r) => /(?:Bir|İki|Üç)-?\d*/.exec(r)?.[0])).toEqual(list.items.map((i: any) => i.summary));
+      return list;
+    };
+
+    beforeAll(async () => {
+      const owner = await signup(app, 'Kayıtlı Kafe');
+      W = { ...owner, membershipId: (await db.query('SELECT id FROM memberships WHERE account_id = $1', [owner.accountId])).rows[0].id };
+      await api(W, W).put('/modules/AI').send({ enabled: true }).expect(200);
+      other = await member('Karar Veren', [...perms(['AI_USE', 'AI_CONNECT', 'AI_MANAGE'], 'ACCOUNT')], W);
+      // 10 Mart gece yarısı İstanbul saatiyle 9 Mart 21.00 UTC'dir.
+      await seed(1, { at: '2027-03-09T20:59:59Z', membershipId: W.membershipId, decider: W.membershipId, summary: 'Bir-' });
+      await seed(2, { at: '2027-03-09T21:00:00Z', membershipId: W.membershipId, decider: other.membershipId, summary: 'İki-' });
+      await seed(1, { at: '2027-03-11T10:00:00Z', kind: 'INVOICE_DRAFT', membershipId: W.membershipId, summary: 'Üç-' });
+    });
+
+    it('tarih, işlem türü ve onaylayan listede ve dosyada aynı sonucu verir', async () => {
+      expect((await both('')).total).toBe(4);
+      expect((await both('from=2027-03-10&to=2027-03-10')).items.map((i: any) => i.summary).sort()).toEqual(['İki-1', 'İki-2']);
+      expect((await both('to=2027-03-09')).total).toBe(1);
+      expect((await both('from=2027-03-11')).total).toBe(1);
+      expect((await both('kind=INVOICE_DRAFT')).items.map((i: any) => i.summary)).toEqual(['Üç-1']);
+      expect((await both(`decidedById=${other.membershipId}`)).total).toBe(2);
+      const list = await both(`kind=PARTY_CREATE&decidedById=${W.membershipId}&from=2027-03-01&to=2027-03-31`);
+      expect(list.total).toBe(1);
+      expect(list.deciders.map((d: any) => d.id).sort()).toEqual([W.membershipId, other.membershipId].sort());
+      expect(list.kinds.find((k: any) => k.key === 'LINE_MATCH')).toBeTruthy();
+      for (const q of ['from=2027-03-12&to=2027-03-10', 'from=dun', 'from=2027-02-31', 'kind=HEPSI', 'decidedById=x']) {
+        await api(W, W).get(`/ai/write-actions?${q}`).expect(400);
+        await api(W, W).get(`/ai/write-actions/export?${q}`).expect(400);
+      }
+    });
+
+    it('sayfalar aynı anda yazılanları yinelemez; dosya beş bin satırda kesilmez', async () => {
+      await seed(5100, { at: '2027-04-01T10:00:00Z', membershipId: W.membershipId, summary: 'Bir-' });
+      const page = async (n: number) => (await api(W, W).get(`/ai/write-actions?pageSize=100&from=2027-04-01&page=${n}`).expect(200)).body.items.map((i: any) => i.id);
+      const ids = [...(await page(1)), ...(await page(2)), ...(await page(3))];
+      expect(new Set(ids).size).toBe(300);
+      expect((await both('from=2027-04-01')).total).toBe(5100);
+    });
+
+    it('başka hesabın ve başkasının kaydı süzgeçle de görünmez', async () => {
+      expect((await api(B, B).get(`/ai/write-actions?decidedById=${W.membershipId}`).expect(200)).body).toMatchObject({ total: 0, deciders: [] });
+      const mine = (await api(other, W).get(`/ai/write-actions?decidedById=${other.membershipId}`).expect(200)).body;
+      expect(mine).toMatchObject({ total: 0, deciders: [] });
+      expect((await api(other, W).get(`/ai/write-actions?all=true&decidedById=${other.membershipId}`).expect(200)).body.total).toBe(2);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('çağrı kaydı', () => {
+    let K: SignedUp;
+    let person: Person;
+    let one: { id: string };
+    let two: { id: string };
+    let hers: { id: string };
+    const seed = (id: string, at: string, n: number, ok = true, tool: string | null = 'revenue_today') =>
+      db.query(
+        `INSERT INTO ai_connection_calls (id, account_id, connection_id, method, tool, ok, error, duration_ms, created_at)
+         SELECT gen_random_uuid(), $1, $2, 'tools/call', $3, $4, CASE WHEN $4 THEN NULL ELSE 'Araç hata döndürdü' END, 10, $5::timestamptz AT TIME ZONE 'UTC' FROM generate_series(1, $6)`,
+        [K.accountId, id, tool, ok, at, n],
+      );
+    const calls = async (q: string, p: { token: string } = K) => {
+      const b = (await api(p, K).get(`/ai/connections/calls?${q}`).expect(200)).body;
+      expect(b.days.reduce((s: number, d: any) => s + d.calls, 0)).toBe(b.total);
+      expect(b.days.reduce((s: number, d: any) => s + d.errors, 0)).toBe(b.errors);
+      return b;
+    };
+    const MART = 'from=2027-03-01&to=2027-03-31';
+
+    beforeAll(async () => {
+      K = await signup(app, 'Çağrılı Kafe');
+      await api(K, K).put('/modules/AI').send({ enabled: true }).expect(200);
+      person = await member('Çağıran', perms(['AI_USE', 'AI_CONNECT']), K);
+      one = await connect(K, { name: 'Birinci' }, K);
+      two = await connect(K, { name: 'İkinci' }, K);
+      hers = await connect(person, { name: 'Onunki' }, K);
+      await seed(one.id, '2027-03-09T20:59:59Z', 3);
+      await seed(one.id, '2027-03-09T21:00:00Z', 130);
+      await seed(two.id, '2027-03-10T09:00:00Z', 2, false, 'critical_stock');
+      await seed(hers.id, '2027-03-10T09:00:00Z', 7);
+    });
+
+    it('tarih, bağlantı ve hata ile süzülür, sayfalanır; günlük sayılar listeyle tutar', async () => {
+      const all = await calls(`${MART}&pageSize=50`);
+      expect(all).toMatchObject({ total: 135, errors: 2, page: 1, pageSize: 50, from: '2027-03-01', to: '2027-03-31' });
+      expect(all.days.filter((d: any) => d.calls)).toEqual([{ day: '2027-03-09', calls: 3, errors: 0 }, { day: '2027-03-10', calls: 132, errors: 2 }]);
+      expect(all.days).toHaveLength(31);
+      const seen = new Set<string>();
+      for (const page of [1, 2, 3]) for (const i of (await calls(`${MART}&pageSize=50&page=${page}`)).items) seen.add(i.id);
+      expect(seen.size).toBe(135);
+      expect((await calls(`${MART}&connectionId=${two.id}`)).items.map((i: any) => i.connectionName)).toEqual(['İkinci', 'İkinci']);
+      expect((await calls(`${MART}&result=error`)).items.every((i: any) => !i.ok && i.tool === 'critical_stock' && i.error)).toBe(true);
+      expect((await calls(`${MART}&result=ok`)).total).toBe(133);
+      expect((await calls(`${MART}&tool=critical_stock`)).total).toBe(2);
+      expect((await calls('from=2027-03-09&to=2027-03-09')).total).toBe(3);
+      for (const q of ['from=2027-03-12&to=2027-03-10', 'from=2020-01-01&to=2027-01-01', 'from=2027-02-31', 'result=belki', 'connectionId=x', 'pageSize=500']) await api(K, K).get(`/ai/connections/calls?${q}`).expect(400);
+    });
+
+    it('kişi yalnız kendi bağlantısını, yönetici all=true ile hepsini görür; başka hesap göremez', async () => {
+      expect((await calls(MART, person)).total).toBe(7);
+      await api(person, K).get(`/ai/connections/calls?${MART}&connectionId=${one.id}`).expect(404);
+      await api(person, K).get(`/ai/connections/calls?${MART}&all=true`).expect(403);
+      expect((await calls(`${MART}&all=true`)).total).toBe(142);
+      expect((await calls(`${MART}&all=true&connectionId=${hers.id}`)).items[0]).toMatchObject({ connectionName: 'Onunki', personName: 'Çağıran' });
+      await api(B, B).get(`/ai/connections/calls?${MART}&all=true&connectionId=${one.id}`).expect(404);
+      expect((await api(B, B).get(`/ai/connections/calls?${MART}&all=true`).expect(200)).body.total).toBe(0);
+    });
+
+    it('gerçek çağrı bugünün kaydına düşer', async () => {
+      const c = await connect(K, { name: 'Canlı' }, K);
+      await rpc(c.key, 'tools/list').expect(200);
+      await rpc(c.key, 'olmayan').expect(200);
+      expect(await calls(`connectionId=${c.id}`)).toMatchObject({ total: 2, errors: 1, to: istDay(0) });
+    });
+  });
+});

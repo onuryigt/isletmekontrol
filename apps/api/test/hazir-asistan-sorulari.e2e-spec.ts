@@ -106,7 +106,7 @@ describe('hazır asistan soruları ve veri araçları', () => {
     moda = (await api().post('/branches').send({ businessId: A.businessId, name: 'Moda' }).expect(201)).body.id;
 
     const wide = ['SALES_VIEW', 'FINANCE_VIEW', 'REPORT_VIEW', 'POS_REPORTS_VIEW', 'LOYALTY_MANAGE'].map((permission) => ({ permission, scope: 'ACCOUNT' }));
-    narrow = (await member('Dar Yönetici', [...wide, { permission: 'AI_USE', scope: 'BRANCH' }], A.branchId)).token;
+    narrow = (await member('Dar Yönetici', [...wide, { permission: 'AI_USE', scope: 'BRANCH' }, { permission: 'AI_CONNECT', scope: 'BRANCH' }], A.branchId)).token;
     bare = (await member('Yalnız Asistan', [{ permission: 'AI_USE', scope: 'BRANCH' }], A.branchId)).token;
 
     const m = (at: string, items: Item[], o: SaleOpts = {}) => sale(A, A.businessId, A.branchId, at, items, o);

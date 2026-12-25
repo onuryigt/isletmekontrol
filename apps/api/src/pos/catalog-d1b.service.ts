@@ -181,6 +181,7 @@ export class PosCatalogD1bService {
           // menu2: görünürlük ve servis sırası kopyaya geçer (kopya kardeş olur; seviye artmaz).
           showOnQr: c.showOnQr,
           showOnKiosk: c.showOnKiosk,
+          showOnApp: c.showOnApp,
           courseNo: c.courseNo,
         },
       });
@@ -237,13 +238,14 @@ export class PosCatalogD1bService {
         openPrice: src.openPrice,
         sortOrder: (max._max.sortOrder ?? -1) + 1,
         updatedByName: who,
-        // menu2: kopya açıklama, alerjen, kalori, servis sırası ve favoriyi taşır (görseller kopyalanmaz).
+        // menu2: kopya açıklama, alerjen, kalori, hazırlama süresi, servis sırası ve favoriyi taşır (görseller kopyalanmaz).
         courseNo: src.courseNo,
         favorite: src.favorite,
         description: src.description,
         descriptionI18n: jsonOrNull(src.descriptionI18n),
         allergens: src.allergens,
         calories: src.calories,
+        prepMinutes: src.prepMinutes,
       },
     });
     // Kanal fiyatı ürün kimliğine bağlıdır. Kopyanın kendi hedefi olur.
@@ -264,6 +266,8 @@ export class PosCatalogD1bService {
     if (suggestions.length) {
       await tx.posItemSuggestion.createMany({ data: suggestions.map((s) => ({ ...s, accountId: access.accountId, businessId: src.businessId, itemId: item.id })) });
     }
+    const tags = await tx.posMenuItemTag.findMany({ where: { itemId: src.id }, select: { tagId: true } });
+    if (tags.length) await tx.posMenuItemTag.createMany({ data: tags.map((t) => ({ ...t, accountId: access.accountId, businessId: src.businessId, itemId: item.id })) });
     if (src.setSlots.length) {
       await tx.posSetMenuItemSlot.createMany({ data: src.setSlots.map((s) => ({ accountId: access.accountId, setItemId: item.id, slotId: s.slotId, alternativeGroup: s.alternativeGroup, sortOrder: s.sortOrder })) });
     }

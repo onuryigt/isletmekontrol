@@ -94,6 +94,22 @@ export interface AiDocumentRead {
   outputUnits: number;
 }
 
+/** Dosyaya soru: istekte yalnız yönerge, soru ve dosya vardır. */
+export interface AiDocumentQuestionInput {
+  model: string;
+  system: string;
+  question: string;
+  mimeType: string;
+  bytes: Buffer;
+  maxOutputTokens: number;
+  effort: Effort;
+}
+
+export interface AiDocumentAnswer extends AiCompletion {
+  /** Yanıt çıktı sınırında kesildi. */
+  truncated: boolean;
+}
+
 export interface AiProvider {
   readonly driver: AiDriver;
   /** Serbest metin üretebilir mi? `none` sağlayıcıda false. */
@@ -102,6 +118,12 @@ export interface AiProvider {
   complete(input: AiCompletionInput): Promise<AiCompletion>;
   /** Belgeden alan okur (56. aşama: fatura okuma sürücüsü bunu kullanır). */
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead>;
+  /** Dosyaya soru; yoksa özellik bu sağlayıcıda kapalıdır. */
+  askDocument?(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer>;
+  /** Fotoğraftan başka PDF de okuyabilir mi? */
+  readonly readsPdf?: boolean;
+  /** Aynı isteğin girdi birimini soruyu göndermeden sayar; sağlayıcıda sayım yoksa null. */
+  countDocument?(input: AiDocumentQuestionInput): Promise<number | null>;
   /** Görevin platform varsayılan modeli (hesabın kendi sırası yoksa); yoksa null. */
   taskModel?(task: string): string | null;
 }
@@ -134,6 +156,7 @@ export class FakeAiProvider implements AiProvider {
   readonly available = true;
   calls: AiCompletionInput[] = [];
   documentCalls: Omit<AiDocumentReadInput, 'bytes'>[] = [];
+  readonly readsPdf = true;
 
   models(): AiModel[] {
     return [
@@ -205,6 +228,15 @@ export class FakeAiProvider implements AiProvider {
       },
     };
   }
+
+  async askDocument(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer> {
+    const text = `Deneme yanıtı: "${input.question.slice(0, 120)}" sorusunu ve dosyayı aldım.`;
+    return { text, model: input.model, inputUnits: 1500, outputUnits: wordCount(text), truncated: false };
+  }
+
+  async countDocument(input: AiDocumentQuestionInput): Promise<number> {
+    return 1500 + wordCount(input.question);
+  }
 }
 
 /** Platform sağlayıcısının hata metinleri: kullanıcıya anahtar ya da sağlayıcı gövdesi gösterilmez. */
@@ -223,6 +255,9 @@ export const PLATFORM_ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
 export function platformError(code: OwnKeyErrorCode): HttpException {
   return new HttpException({ statusCode: HttpStatus.BAD_GATEWAY, code: `AI_PROVIDER_${code}`, message: PLATFORM_ERROR_TEXT[code] }, HttpStatus.BAD_GATEWAY);
 }
+
+/** Sayım ücretsiz ve kısadır; soru bu sırada bekler. */
+const COUNT_TIMEOUT = 15_000;
 
 /** Önerideki maliyet sınıfından kredi çarpanı ve hız. */
 const COST_MULTIPLIER = { 1: 0.5, 2: 1, 3: 3 } as const;
@@ -317,6 +352,10 @@ export class PlatformAiProvider implements AiProvider {
     return this.config.provider;
   }
 
+  get readsPdf(): boolean {
+    return PROVIDER_INFO[this.config.provider].readsPdf;
+  }
+
   models(): AiModel[] {
     const info = PROVIDER_INFO[this.config.provider];
     return this.config.models.map((key, i) => {
@@ -340,9 +379,9 @@ export class PlatformAiProvider implements AiProvider {
     return this.config.taskModels[task] ?? null;
   }
 
-  private async client(model: string): Promise<OwnKeyClient> {
+  private async client(model: string, maxTimeoutMs = Infinity): Promise<OwnKeyClient> {
     if (!this.config.models.includes(model)) throw platformError('MODEL_NOT_FOUND');
-    const timeout = this.config.timeoutMs;
+    const timeout = this.config.timeoutMs && Math.min(this.config.timeoutMs, maxTimeoutMs);
     const transport: HttpTransport = timeout ? (req) => this.transport({ ...req, timeoutMs: timeout }) : (req) => this.transport(req);
     return new OwnKeyClient(this.config.provider, await this.apiKey(), model, transport);
   }
@@ -362,6 +401,14 @@ export class PlatformAiProvider implements AiProvider {
 
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead> {
     return this.guard(async () => (await this.client(input.model)).readDocument(input));
+  }
+
+  askDocument(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer> {
+    return this.guard(async () => (await this.client(input.model)).askDocument(input));
+  }
+
+  countDocument(input: AiDocumentQuestionInput): Promise<number | null> {
+    return this.guard(async () => (await this.client(input.model, COUNT_TIMEOUT)).countDocument(input));
   }
 }
 
