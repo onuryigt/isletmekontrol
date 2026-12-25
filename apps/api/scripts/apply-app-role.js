@@ -103,6 +103,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "report_shortcuts", "branch_royalty_rates" TO ${r}`,
       // rapor3: rapor dosyaları kuyruğu ve abonelik zamanlayıcısı; teslim kaydı yalnızca eklenir ve okunur.
       `GRANT EXECUTE ON FUNCTION report_job_account_ids(timestamp) TO ${r}`,
+      // Arka planda hazırlanan asistan yanıtları: zamanlayıcı yalnız hesap kimliklerini görür.
+      `GRANT EXECUTE ON FUNCTION ai_run_account_ids() TO ${r}`,
       // Merkez ofis: dönem sonu taslakları için yalnız ücret kalemi olan hesaplar görülür.
       `GRANT EXECUTE ON FUNCTION franchise_fee_account_ids() TO ${r}`,
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "report_deliveries" FROM ${r}`,

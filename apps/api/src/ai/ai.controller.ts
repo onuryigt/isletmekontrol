@@ -5,11 +5,12 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionQueryDto, RateMessageDto, ConversationQueryDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionQueryDto, RateMessageDto, ConversationQueryDto, RetryRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
 import { AiConnectionsService } from './connections.service';
+import { AiRunsService } from './runs.service';
 import { requestLanguage } from '../i18n/language';
 
 const Id = () => Param('id', new ParseUUIDPipe());
@@ -22,6 +23,7 @@ export class AiController {
     private readonly connections: AiConnectionsService,
     private readonly invoiceDraft: AiInvoiceDraftService,
     private readonly audit: AuditService,
+    private readonly runs: AiRunsService,
   ) {}
 
   @Get()
@@ -43,10 +45,53 @@ export class AiController {
     return this.ai.ask(access, dto);
   }
 
+  /** Soru arka planda yanıtlanır; ekran durumu yoklar. */
+  @Post('runs')
+  @HttpCode(202)
+  @RequirePermission('AI_USE')
+  startRun(@CurrentAccess() access: Access, @Body() dto: StartRunDto) {
+    return this.runs.start(access, dto);
+  }
+
+  @Get('runs/:id')
+  @RequirePermission('AI_USE')
+  run(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.runs.get(access, id);
+  }
+
+  @Post('runs/:id/retry')
+  @HttpCode(202)
+  @RequirePermission('AI_USE')
+  retryRun(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RetryRunDto) {
+    return this.runs.retry(access, id, dto);
+  }
+
   @Get('conversations')
   @RequirePermission('AI_USE')
   conversations(@CurrentAccess() access: Access, @Query() q: ConversationQueryDto) {
     return this.ai.conversations(access, q);
+  }
+
+  /** Okunmamış yanıtların toplamı (arşiv dışı). */
+  @Get('unread-count')
+  @RequirePermission('AI_USE')
+  unreadCount(@CurrentAccess() access: Access) {
+    return this.ai.unreadCount(access);
+  }
+
+  /** Bütün sohbetleri okundu sayar. */
+  @Post('conversations/read')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  readAll(@CurrentAccess() access: Access) {
+    return this.ai.markRead(access);
+  }
+
+  @Post('conversations/:id/read')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  readConversation(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.ai.markRead(access, id);
   }
 
   @Get('conversations/:id')

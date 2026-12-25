@@ -374,4 +374,16 @@ describe('POS-10a çevrimdışı kuyruk: yeniden oynatma ve eşitleme', () => {
     expect((await get(t.id)).status).toBe('OPEN');
     await cmd(W(), t, { type: 'DISCARD' });
   });
+
+  it('kaydedilemeyen karakter kuyruğu durdurmaz; satış karaktersiz işlenir', async () => {
+    const id = randomUUID();
+    const open = openOp({ id, customerName: 'Ayşe \ud83c', offline: true });
+    const add = cmdOp(id, 1, { type: 'ADD_ITEM', menuItemId: cayId, note: 'Az şekerli\u0000', offline: true });
+    const sonraki = openOp({ offline: true });
+    const r = (await replay(W(), [open, add, sonraki])).results;
+    expect(r.map((x: any) => [x.status, x.error?.code])).toEqual([['ok', undefined], ['ok', undefined], ['ok', undefined]]);
+    const t = await get(id);
+    expect([t.customerName, t.lines.map((l: any) => l.note)]).toEqual([expect.stringMatching(/^Ayşe ?$/), ['Az şekerli']]);
+    expect((await replay(W(), [open, add])).results.map((x: any) => x.status)).toEqual(['duplicate', 'duplicate']);
+  });
 });

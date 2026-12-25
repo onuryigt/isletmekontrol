@@ -152,6 +152,7 @@ model Account {
   tasks                   Task[]
   taskRecurrences         TaskRecurrence[]
   taskPhotos              TaskPhoto[]
+  taskFiles               TaskFile[]
   taskTemplates           TaskTemplate[]
   taskPoolItems           TaskPoolItem[]
   leaveRequests           LeaveRequest[]
@@ -310,6 +311,7 @@ model Account {
   inspections             Inspection[]
   inspectionAnswers       InspectionAnswer[]
   inspectionPhotos        InspectionPhoto[]
+  inspectionAppeals       InspectionAppeal[]
   posAreas                PosArea[]
   posTables               PosTable[]
   posSettings             PosSettings[]
@@ -1323,6 +1325,16 @@ model Task {
   reviewedAt     DateTime?      @map("reviewed_at")
   /// Geciken görev için son hatırlatma zamanı.
   lastRemindedAt DateTime?      @map("last_reminded_at")
+  /// Şube bitirince kapanmaz, merkez onayını bekler. Bekleyen görev OPEN durumundadır ve submittedAt doludur.
+  approvalRequired Boolean      @default(false) @map("approval_required")
+  submittedAt    DateTime?      @map("submitted_at")
+  submittedById  String?        @map("submitted_by_id") @db.Uuid
+  approvedAt     DateTime?      @map("approved_at")
+  approvedById   String?        @map("approved_by_id") @db.Uuid
+  /// Merkezin son geri gönderişi.
+  returnedAt     DateTime?      @map("returned_at")
+  returnedById   String?        @map("returned_by_id") @db.Uuid
+  returnReason   String?        @map("return_reason")
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
 
@@ -1333,6 +1345,7 @@ model Task {
   // Veritabanında: kural silinince yalnızca recurrence_id boşalır (migration'a bakın).
   recurrence        TaskRecurrence?    @relation(fields: [accountId, recurrenceId], references: [accountId, id], onDelete: NoAction)
   photos            TaskPhoto[]
+  files             TaskFile[]
   inspectionAnswers InspectionAnswer[]
 
   @@unique([accountId, id])
@@ -1445,6 +1458,28 @@ model TaskPhoto {
   @@index([accountId])
   @@index([taskId])
   @@map("task_photos")
+}
+
+/// Göreve eklenen PDF ya da görsel dosya.
+model TaskFile {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  taskId       String   @map("task_id") @db.Uuid
+  /// Yükleme klasörüne göre yol: <hesap>/tasks/<görev>/<dosya>.<uzantı>
+  storageKey   String   @map("storage_key")
+  /// Yüklenen dosyanın adı; yalnız gösterim içindir.
+  fileName     String   @map("file_name")
+  /// İçerikten bulunan tür.
+  mimeType     String   @map("mime_type")
+  sizeBytes    Int      @map("size_bytes")
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  task    Task    @relation(fields: [accountId, taskId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, taskId])
+  @@map("task_files")
 }
 
 /// Kontrol listesi şablonu (43. aşama): hesabın ortak kitaplığı. Görev
@@ -5739,6 +5774,7 @@ model Inspection {
   auditor  Membership?         @relation("InspectionAuditor", fields: [accountId, auditorId], references: [accountId, id], onDelete: NoAction)
   answers  InspectionAnswer[]
   photos   InspectionPhoto[]
+  appeals  InspectionAppeal[]
 
   @@unique([accountId, id])
   /// Bir zamanlama bir gün için tek denetim açar.
@@ -5816,6 +5852,38 @@ model InspectionPhoto {
   @@index([accountId])
   @@index([answerId])
   @@map("inspection_photos")
+}
+
+/// Şubenin tamamlanan denetime itirazı ve denetçiden bağımsız karar.
+model InspectionAppeal {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  inspectionId  String    @map("inspection_id") @db.Uuid
+  /// PENDING, ACCEPTED, REJECTED, WITHDRAWN. Bir denetimde en çok bir bekleyen olur (kısmi tekil dizin).
+  status        String    @default("PENDING")
+  reason        String
+  /// İtiraz edilen maddeler: [{ answerId, note }]
+  items         Json      @default("[]")
+  /// Kullanıcı kimlikleri; adlar o anki halleriyle saklanır.
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdByName String    @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  decidedById   String?   @map("decided_by_id") @db.Uuid
+  decidedByName String?   @map("decided_by_name")
+  decisionNote  String?   @map("decision_note")
+  decidedAt     DateTime? @map("decided_at")
+  scoreBefore   Float?    @map("score_before")
+  scoreAfter    Float?    @map("score_after")
+  passedBefore  Boolean?  @map("passed_before")
+  passedAfter   Boolean?  @map("passed_after")
+  /// Karar ile değişen yanıtlar: [{ answerId, text, before, after }]
+  changes       Json      @default("[]")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  inspection Inspection @relation(fields: [accountId, inspectionId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, inspectionId])
+  @@map("inspection_appeals")
 }
 
 // ---------------------------------------------------------------------------
@@ -6678,6 +6746,10 @@ model AiConversation {
   topic         String   @default("GENERAL") @db.VarChar(16)
   /// s-ai: arşivlenen konuşma "Arşiv" sekmesinde görünür.
   archivedAt    DateTime? @map("archived_at")
+  /// Seçilen düşünme derinliği: low, medium, high. Boş: seçilmedi.
+  effort        String?  @db.VarChar(8)
+  /// Arka planda gelen, henüz görülmemiş yanıt sayısı; kişinin kendi sorusu sayılmaz.
+  unreadCount   Int      @default(0) @map("unread_count")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -6685,6 +6757,47 @@ model AiConversation {
   @@index([accountId])
   @@index([membershipId, lastMessageAt])
   @@map("ai_conversations")
+}
+
+/// Arka planda hazırlanan asistan yanıtı. Soru konuşmaya hemen yazılır; iş durumunu ve krediyi taşır.
+model AiRun {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  membershipId   String    @map("membership_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  questionId     String    @map("question_id") @db.Uuid
+  answerId       String?   @map("answer_id") @db.Uuid
+  /// Ekranın ürettiği kimlik: kopan istek yinelenince aynı iş döner.
+  requestId      String    @map("request_id") @db.Uuid
+  requestHash    String    @map("request_hash") @db.Char(64)
+  /// PENDING | RUNNING | READY | FAILED
+  status         String    @default("PENDING")
+  /// Çalışırken READING ya da THINKING.
+  step           String?
+  /// İstekte verilen hazır soru; `reading` o an okunan rapor.
+  tool           String?   @db.VarChar(40)
+  reading        String?   @db.VarChar(40)
+  model          String?   @db.VarChar(60)
+  effort         String?   @db.VarChar(8)
+  /// Ayrılan kredi (ai_call_holds).
+  holdId         String?   @map("hold_id") @db.Uuid
+  errorCode      String?   @map("error_code")
+  error          String?
+  credits        Int       @default(0)
+  attempts       Int       @default(0)
+  /// Sonuç henüz ne görüldü ne bildirildi.
+  noticePending  Boolean   @default(false) @map("notice_pending")
+  /// Durumu en son ne zaman bekleyen ekran sordu.
+  watchedAt      DateTime  @default(now()) @map("watched_at")
+  heartbeatAt    DateTime  @default(now()) @map("heartbeat_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  startedAt      DateTime? @map("started_at")
+  finishedAt     DateTime? @map("finished_at")
+
+  @@unique([accountId, membershipId, requestId])
+  @@index([accountId, conversationId])
+  @@map("ai_runs")
 }
 
 enum AiMessageRole {
@@ -6711,6 +6824,13 @@ model AiMessage {
   rating         Int?          @db.SmallInt
   ratingNote     String?       @map("rating_note") @db.VarChar(300)
   ratedAt        DateTime?     @map("rated_at")
+  /// Yanıtı veren sağlayıcı, saydığı birimler ve seçilen derinlik; hazır soruda ve eski yanıtta boş.
+  provider       String?       @db.VarChar(16)
+  inputTokens    Int?          @map("input_tokens")
+  outputTokens   Int?          @map("output_tokens")
+  effort         String?       @db.VarChar(8)
+  /// Yanıtın hazırlanma süresi; eski yanıtta boş.
+  durationMs     Int?          @map("duration_ms")
   createdAt      DateTime      @default(now()) @map("created_at")
 
   @@index([accountId])
@@ -10558,6 +10678,11 @@ model PosQrFeedback {
   formId String? @map("form_id") @db.Uuid
   form PosQrFeedbackForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
   answers PosQrFeedbackAnswer[]
+  // Görüldü: ilk işaretleyen ve saati; misafir yanıtını değiştirince silinir, `changedAt` yazılır.
+  seenAt DateTime? @map("seen_at")
+  seenById String? @map("seen_by_id") @db.Uuid
+  seenByName String? @map("seen_by_name")
+  changedAt DateTime? @map("changed_at")
 
   @@unique([accountId, branchId, sessionHash])
   @@index([accountId, branchId, createdAt])
@@ -14695,7 +14820,7 @@ model InspectionSurveyResponse {
   personName   String   @map("person_name")
   /// Şubenin yerel günü.
   day          DateTime @db.Date
-  /// [{ questionId, text, yes }]
+  /// [{ questionId, text, yes, weight?, reason? }]
   answers      Json     @default("[]")
   yesCount     Int      @map("yes_count")
   total        Int
@@ -14719,6 +14844,10 @@ model TrainingSessionAttendee {
   checkedInAt     DateTime? @map("checked_in_at")
   checkInMethod   String?   @map("check_in_method")
   checkedInByName String?   @map("checked_in_by_name")
+  /// Katılmadı olarak işaretlendiği an; yoklaması alınanda boştur.
+  absentAt        DateTime? @map("absent_at")
+  /// Katılana eğitmenin verdiği puan (0-100).
+  score           Int?
   completedAt     DateTime? @map("completed_at")
   certificateId   String?   @map("certificate_id") @db.Uuid
   rating          Int?

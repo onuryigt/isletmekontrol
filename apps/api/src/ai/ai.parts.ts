@@ -11,6 +11,8 @@ import { PrismaService } from '../db/prisma.service';
 import { PlatformKeyStore } from './platform-key-store';
 import { AI_PROVIDER, aiProviderFromEnv } from './provider';
 import { AiReportAnswers } from './report-answers';
+import { AiRunsScheduler } from './runs.scheduler';
+import { AiRunsService } from './runs.service';
 import { AiToolsService } from './tools';
 import { AiWriteActionsController } from './write-actions.controller';
 import { AiWriteActionsService } from './write-actions.service';
@@ -30,4 +32,6 @@ export const AI_PROVIDERS = [
   AiWriteActionsService,
   AiInvoiceDraftService,
   AiOAuthService,
+  AiRunsService,
+  AiRunsScheduler,
 ];

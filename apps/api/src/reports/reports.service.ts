@@ -446,7 +446,7 @@ export class ReportsService {
             else a.doneOnTime += 1;
           } else {
             a.open += 1;
-            if (t.dueAt && t.dueAt < now) a.overdue += 1;
+            if (!t.submittedAt && t.dueAt && t.dueAt < now) a.overdue += 1;
           }
         }
         return [...m.values()]

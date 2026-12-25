@@ -160,9 +160,18 @@ export function taskDurations(t: { plannedStartAt: Date | null; dueAt: Date | nu
 }
 
 /** Değerlendirme bekleyen görev kaç saattir bekliyor. */
-export function waitingHours(completedAt: Date, now: Date): number {
-  return Math.max(0, Math.floor((now.getTime() - completedAt.getTime()) / 3_600_000));
+export function waitingHours(since: Date, now: Date): number {
+  return Math.max(0, Math.floor((now.getTime() - since.getTime()) / 3_600_000));
 }
+
+/**
+ * Değerlendirmenin beklemeye başladığı an. Merkez onaylı görev onaylanana dek
+ * değerlendirilemez; süre şubenin bitirdiği andan değil onaydan başlar.
+ */
+export const reviewableSince = (t: { completedAt: Date | null; approvedAt: Date | null }) => t.approvedAt ?? t.completedAt;
+
+/** `reviewableSince` için sorgu koşulu. */
+export const reviewableIn = (range: { gte?: Date; lt?: Date }) => ({ OR: [{ approvedAt: null, completedAt: range }, { approvedAt: range }] });
 
 /** Bu süreden uzun bekleyen değerlendirme "geciken" sayılır. */
 export const REVIEW_LATE_HOURS = 48;

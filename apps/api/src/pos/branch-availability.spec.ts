@@ -91,7 +91,7 @@ describe('Şube satış modülü', () => {
 
   it('basılı şube bağlantısını kapatır, ortak QR kodunda diğer şubeyi gösterir', async () => {
     const { db } = fixture();
-    const qr = new QrService(db, {} as never, {} as never);
+    const qr = new QrService(db, {} as never, {} as never, {} as never);
     await expect(qr.menu(menuToken({ accountId, branchId: off, tableId: null }))).rejects.toMatchObject({ status: 403 });
     await expect(qr.menu(businessToken(accountId, 'business'))).resolves.toEqual({
       name: 'Marka', branches: [{ name: 'Açık', token: menuToken({ accountId, branchId: on, tableId: null }) }],
