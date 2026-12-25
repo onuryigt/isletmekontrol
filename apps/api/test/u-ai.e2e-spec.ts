@@ -42,13 +42,14 @@ describe('u-ai: platform sağlayıcısı, kaynak gösterimi, kendi anahtar tavan
   const balance = async (who: SignedUp) => (await api(who).get('/ai').expect(200)).body.balance;
 
   beforeAll(async () => {
-    const keys = ['AI_DRIVER', 'AI_API_KEY', 'AI_MODELS', 'AI_TASK_MODELS'] as const;
+    const keys = ['AI_DRIVER', 'AI_API_KEY', 'AI_MODELS', 'AI_TASK_MODELS', 'INVOICE_READER_DRIVER'] as const;
     const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
     Object.assign(process.env, {
       AI_DRIVER: 'claude',
       AI_API_KEY: PLATFORM_KEY,
       AI_MODELS: 'claude-opus-5-5,claude-haiku-5-5',
       AI_TASK_MODELS: 'SHIFT_EXPLAIN=claude-haiku-5-5',
+      INVOICE_READER_DRIVER: 'ai',
     });
     try {
       app = await createTestApp();
@@ -139,7 +140,8 @@ describe('u-ai: platform sağlayıcısı, kaynak gösterimi, kendi anahtar tavan
     expect(after.balance).toBe(before);
     expect(after.reserved).toBe(0);
     const released = await db.query("SELECT count(*)::int AS n FROM ai_call_holds WHERE account_id = $1 AND state = 'released'", [A.accountId]);
-    expect(released.rows[0].n).toBe(2);
+    // İki sorunun her birinde iki model denendi; dört ayırma da geri bırakıldı.
+    expect(released.rows[0].n).toBe(4);
     expect((await api(A).get('/ai/conversations').expect(200)).body.items.length).toBe(convs);
   });
 
@@ -170,6 +172,73 @@ describe('u-ai: platform sağlayıcısı, kaynak gösterimi, kendi anahtar tavan
     // Kayıttan yeniden okununca da aynı.
     const conv = await api(A).get(`/ai/conversations/${res.body.conversation.id}`).expect(200);
     expect(conv.body.messages[1]).toMatchObject({ grounding: 'document', sources: [{ ref: 'K1', cited: true }] });
+  });
+
+  describe('ilk model hata verince sıradaki dener', () => {
+    const OPUS = 'claude-opus-5-5', HAIKU = 'claude-haiku-5-5';
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)]);
+    const modelOf = (r: HttpRequest) => (r.body as any).model as string;
+    const usage = async (who: SignedUp) => (await db.query("SELECT amount, model FROM ai_credit_entries WHERE account_id = $1 AND kind = 'USAGE' ORDER BY created_at", [who.accountId])).rows;
+    let F: SignedUp;
+    const since = (n: number) => platformCalls.slice(n).map(modelOf);
+
+    beforeAll(async () => {
+      F = await signup(app, 'Yedek Kafe');
+      for (const m of ['AI', 'FINANCE']) await api(F).put('/modules/' + m).send({ enabled: true }).expect(200);
+    });
+
+    it('sohbet: kredi yalnız yanıt veren modelden bir kez düşer; seçilen modelde ve modelin reddinde geçiş yok', async () => {
+      const before = (await balance(F)).balance, from = platformCalls.length;
+      platformReply = (r) => (modelOf(r) === OPUS ? { status: 529, json: {} } : claudeReply('Yedekten yanıt.', 4000, 400));
+      const res = await api(F).post('/ai/ask').send({ text: 'Bu hafta neye bakmalıyım?' }).expect(200);
+      expect(since(from)).toEqual([OPUS, HAIKU]);
+      expect(res.body.messages[1]).toMatchObject({ content: 'Yedekten yanıt.', model: HAIKU, credits: 7 });
+      expect(await usage(F)).toEqual([{ amount: -7, model: HAIKU }]);
+      expect(await balance(F)).toMatchObject({ balance: before - 7, reserved: 0 });
+
+      const picked = platformCalls.length;
+      await api(F).post('/ai/ask').send({ text: 'Peki sonra?', model: OPUS }).expect(502);
+      expect(since(picked)).toEqual([OPUS]);
+      const refused = platformCalls.length;
+      platformReply = () => { throw new OwnKeyError('REFUSED'); };
+      await api(F).post('/ai/ask').send({ text: 'Peki ya bu?' }).expect(502);
+      expect(since(refused)).toEqual([OPUS]);
+      expect(await usage(F)).toHaveLength(1);
+    });
+
+    it('hesabın sırasında tek model varsa başkasına geçilmez', async () => {
+      await api(F).put('/ai/settings').send({ taskModelOrder: { ASSISTANT: [OPUS] } }).expect(200);
+      const from = platformCalls.length;
+      platformReply = () => ({ status: 500, json: {} });
+      await api(F).post('/ai/ask').send({ text: 'Neden?' }).expect(502);
+      expect(since(from)).toEqual([OPUS]);
+      await api(F).put('/ai/settings').send({ taskModelOrder: { ASSISTANT: [] } }).expect(200);
+    });
+
+    it('fatura okuma: ilk model okuyamayınca sıradaki okur, taslak ve düşüm bir tane', async () => {
+      const from = platformCalls.length, spent = (await usage(F)).length;
+      const doc = { documentNo: 'YDK2026000000001', documentDate: '2026-01-15', supplierName: 'Yedek Gıda', lines: [{ productName: 'Un', quantity: 2, unit: 'Kg', unitPrice: 5_000, vatRate: 1 }], expectedTotal: 10_100 };
+      platformReply = (r) => claudeReply(modelOf(r) === OPUS ? '{"lines":[]}' : JSON.stringify(doc), 1000, 100);
+      const res = await api(F).post('/ai/invoice-draft').query({ branchId: F.branchId, kind: 'PURCHASE' }).attach('file', PNG, { filename: 'fis.png', contentType: 'image/png' }).expect(200);
+      expect(since(from)).toEqual([OPUS, HAIKU]);
+      expect(res.body).toMatchObject({ result: { status: 'APPLIED' }, reading: { documentNo: doc.documentNo, model: HAIKU } });
+      expect((await db.query('SELECT count(*)::int AS n FROM ledger_invoices WHERE account_id = $1', [F.accountId])).rows[0].n).toBe(1);
+      const rows = await usage(F);
+      expect(rows).toHaveLength(spent + 1);
+      expect(rows.at(-1).model).toBe(HAIKU);
+    });
+
+    it('kendi anahtarı: görevin modeli hata verince ana model yanıtlar, kredi düşmez', async () => {
+      ownReply = () => ({ status: 200, json: { id: OPUS } });
+      await api(F).put('/ai/own-keys/claude').send({ apiKey: OWN_KEY, model: OPUS, taskModels: { ASSISTANT: HAIKU }, activate: true }).expect(200);
+      const from = ownCalls.length, spent = (await usage(F)).length;
+      ownReply = (r) => (modelOf(r) === HAIKU ? { status: 429, json: {} } : claudeReply('Ana modelden.', 10, 10));
+      const res = await api(F).post('/ai/ask').send({ text: 'Nasıl gidiyor?' }).expect(200);
+      expect(ownCalls.slice(from).map(modelOf)).toEqual([HAIKU, OPUS]);
+      expect(res.body.messages[1]).toMatchObject({ content: 'Ana modelden.', model: OPUS, credits: 0 });
+      expect(await usage(F)).toHaveLength(spent);
+      expect((await api(F).get('/ai/own-keys').expect(200)).body.providers[0]).toMatchObject({ status: 'OK' });
+    });
   });
 
   describe('kendi anahtarda aylık harcama tavanı', () => {

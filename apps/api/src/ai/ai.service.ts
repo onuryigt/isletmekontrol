@@ -37,10 +37,11 @@ import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, nu
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
 import { runView, triesOf } from './run-view';
+import { modelChain, tryInOrder } from './model-fallback';
 import { type Effort, thinkingLevels } from './own-key/effort';
 import { cleanAnswer, fileLimits, fileTypes } from './file-question';
 import { PROVIDER_INFO } from './own-key/providers';
-import { OwnKeysService } from './own-key/own-keys.service';
+import { type OwnKeyRoute, OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, type ReportRead, ToolResult } from './tools';
 import { usableWriteTools, writeToolView } from './write-tools';
@@ -203,6 +204,14 @@ export class AiService {
     return m;
   }
 
+  /** İlk model hata verirse sırayla denenecekler; kişi modeli seçtiyse yalnız o. */
+  private modelsToTry(requested: string | undefined, settings: AiSettingsValue, task: ModelTask): AiModel[] {
+    const order = orderFor(settings, task);
+    const first = this.resolveModel(requested, order, task);
+    if (requested && requested !== 'auto') return [first];
+    return modelChain([first, ...this.orderedModels(order).filter((m) => m.key !== first.key)], order);
+  }
+
   // -------------------------------------------------------------------------
   // Kredi
   // -------------------------------------------------------------------------
@@ -311,6 +320,7 @@ export class AiService {
     access: Access,
     feature: AiFeatureKey,
     work: (model: AiModel, provider: AiProvider) => Promise<{ result: T; inputUnits: number; outputUnits: number }>,
+    o: { model?: string; unreadable?: (e: unknown) => boolean } = {},
   ): Promise<{ result: T; credits: number }> {
     if (!access.moduleEnabled('AI')) throw featureOff('Yapay zekâ asistanı modülü kapalı.');
     const own = await this.ownKeys.route(access, feature === 'INVOICE_READ' || feature === 'SHIFT_EXPLAIN' ? feature : 'ASSISTANT');
@@ -320,21 +330,20 @@ export class AiService {
     if (feature === 'SHIFT_EXPLAIN' && !settings.shiftExplainEnabled) throw featureOff('Vardiya önerisi açıklaması yapay zekâ ayarlarında kapalı.');
     if (own) {
       // Kendi anahtarı: ücreti sağlayıcı alır, kredi düşmez; kullanım anahtarın satırına yazılır.
-      const ownModel = own.client.models()[0]!;
-      const out = await this.ownKeys.run(access, own, () => work(ownModel, own.client));
+      const out = await tryInOrder(own.spare ? [own, own.spare] : [own], (route) => this.ownKeys.run(access, route, () => work(route.client.models()[0]!, route.client)), o.unreadable);
       return { result: out.result, credits: 0 };
     }
     const task: ModelTask = feature === 'DOCUMENT' ? 'ASSISTANT' : feature;
-    const model = this.resolveModel(undefined, orderFor(settings, task), task);
-    // Belge okumada girdi bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
-    const hold = await this.reserve(access, settings, feature, model, 8_000, 4096);
-    let out: Awaited<ReturnType<typeof work>>;
-    try {
-      out = await work(model, this.provider);
-    } catch (e) {
-      await this.release(access, hold.holdId);
-      throw e;
-    }
+    const { model, hold, out } = await tryInOrder(this.modelsToTry(o.model, settings, task), async (model) => {
+      // Belge okumada girdi bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
+      const hold = await this.reserve(access, settings, feature, model, 8_000, 4096);
+      try {
+        return { model, hold, out: await work(model, this.provider) };
+      } catch (e) {
+        await this.release(access, hold.holdId);
+        throw e;
+      }
+    }, o.unreadable);
     const credits = await this.db.run(access, async (tx) => {
       const now = this.now();
       const spent = await settleCall(tx, {
@@ -743,12 +752,12 @@ export class AiService {
     if (previous && (!context || context.denied)) return answered(this.askAgain((await this.tools.shownPresets(access)).presets, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
     const history = stored.slice(0, HISTORY).filter(m => savedScope(m.data) === scope).reverse();
     // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
-    const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
+    // İlk model hata verirse sıradaki dener: kendi anahtarında ana model, platformda hesabın sırası.
+    const tries: { route: OwnKeyRoute | null; model: AiModel }[] = own ? [own, ...(own.spare ? [own.spare] : [])].map((route) => ({ route, model: route.client.models()[0]! })) : this.modelsToTry(dto.model, settings, 'ASSISTANT').map((model) => ({ route: null, model }));
     // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
     const usable = context && !context.denied ? context : null;
     const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
     const input = {
-      model: model.key,
       system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
       maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
       effort: dto.effort ?? 'medium',
@@ -759,15 +768,20 @@ export class AiService {
     // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
     const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
     const chars = input.system.length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0);
-    const hold = own ? null : await this.reserve(access, settings, feature, model, chars, input.maxOutputTokens, run);
-    if (own) await run?.thinking(null);
-    let out: Awaited<ReturnType<AiProvider['complete']>>;
-    try {
-      out = own ? await this.ownKeys.run(access, own, () => own.client.complete(input)) : await this.provider.complete(input);
-    } catch (e) {
-      if (hold) await this.release(access, hold.holdId);
-      throw e;
-    }
+    const { model, hold, out } = await tryInOrder(tries, async ({ route, model }) => {
+      const ask = { ...input, model: model.key };
+      if (route) {
+        await run?.thinking(null);
+        return { model, hold: null, out: await this.ownKeys.run(access, route, () => route.client.complete(ask)) };
+      }
+      const hold = await this.reserve(access, settings, feature, model, chars, input.maxOutputTokens, run);
+      try {
+        return { model, hold, out: await this.provider.complete(ask) };
+      } catch (e) {
+        await this.release(access, hold.holdId);
+        throw e;
+      }
+    });
     const credits = hold ? completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier) : 0;
     const cited = applyCitations(out.text, numbered.sources);
     return answered({
@@ -1070,9 +1084,8 @@ export class AiService {
     if (!access.has('SHIFT_MANAGE')) throw new ForbiddenException('Vardiya yönetimi yetkiniz yok.');
     const preview = await this.suggest.preview(access, { branchId: dto.branchId, weekStart: dto.weekStart });
     const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model, provider) => {
-      const own = provider !== this.provider;
       const out = await provider.complete({
-        model: !own && dto.model && dto.model !== 'auto' ? this.resolveModel(dto.model, []).key : model.key,
+        model: model.key,
         system: `${SYSTEM_PROMPT} Kural tabanlı bir vardiya önerisini yöneticiye 3-5 cümleyle açıkla; öneriyi değiştirme.`,
         messages: [{ role: 'user', content: 'Bu haftanın vardiya önerisini açıklar mısın?' }],
         context: {
@@ -1083,7 +1096,7 @@ export class AiService {
         },
       });
       return { result: out.text, inputUnits: out.inputUnits, outputUnits: out.outputUnits };
-    });
+    }, { model: dto.model });
     return { text: result, summary: preview.summary, credits };
   }
 }
