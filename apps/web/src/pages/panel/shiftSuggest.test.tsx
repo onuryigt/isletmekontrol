@@ -10,6 +10,7 @@ import type { PersonLimits, RoleLimits, SuggestionPreview, SuggestionRun } from 
 import { fmtHours, hoursToMinutes, targetText } from '../../lib/shiftSuggest';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { detailRoutes, ID } from '../../test/personnelFixtures';
+import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
