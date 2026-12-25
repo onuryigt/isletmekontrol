@@ -61,7 +61,7 @@ export class PurchasingController {
 
   @Get('meta')
   async meta(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsInvoiceLinks: true, orderMail: this.mails.availability(await requestLanguage()) };
+    return { ...(await this.purchasing.meta(access, q)), acceptsSupplierPrices: true, acceptsInvoiceLinks: true, acceptsRejected: true, orderMail: this.mails.availability(await requestLanguage()) };
   }
 
   @Put('settings')
@@ -268,5 +268,10 @@ export class PurchasingController {
   @Get('scorecard/export')
   async scorecardExport(@CurrentAccess() access: Access, @Query() q: PeriodQueryDto, @Res() res: Response) {
     await this.send(access, res, 'purchase-scorecard', await this.insights.scorecardExport(access, q, await requestLanguage()));
+  }
+
+  @Get('scorecard/:supplierId')
+  supplierCard(@CurrentAccess() access: Access, @Id('supplierId') supplierId: string, @Query() q: PeriodQueryDto) {
+    return this.insights.supplierCard(access, supplierId, q);
   }
 }

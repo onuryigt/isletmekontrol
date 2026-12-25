@@ -19,6 +19,22 @@ import { convertQuantity, Dec, dec, UnitRef, ZERO } from '../stock/stock';
 import { unitMap, unitsFor } from '../stock/stock-common';
 import type { Tx } from '../db/prisma.service';
 
+type ReceiptGoods = { stockEntryId: string | null; lines: readonly { quantity: Dec; rejectedQuantity: Dec }[] };
+
+/**
+ * Siparişin malını stoğa teslim mi yazdı? Mal yalnız geri çevrildiyse de evet:
+ * hiçbir şey kabul edilmedi, fatura onaylanınca stoğa girmemeli.
+ */
+export function stockedByReceipt(active: readonly ReceiptGoods[]): boolean {
+  return active.some((r) => r.stockEntryId) || refusedOnly(active);
+}
+
+/** Gelen malın tamamı geri çevrildi mi (kabul edilen yok). */
+export function refusedOnly(active: readonly Pick<ReceiptGoods, 'lines'>[]): boolean {
+  const lines = active.flatMap((r) => r.lines);
+  return lines.some((l) => l.rejectedQuantity.gt(0)) && !lines.some((l) => l.quantity.gt(0));
+}
+
 /** Bağlı miktarın faturanın onayıyla stoğa girecek kısmı. */
 export function stockedShare(quantity: Dec, line: { receivedToStock: boolean; skipped: Dec; stockedByOthers: Dec }): Dec {
   if (!line.receivedToStock) return quantity;
@@ -47,8 +63,8 @@ export async function planStocked(tx: Tx, invoiceId: string, links: readonly Lin
   if (!links.length) return out;
   const orderIds = [...new Set(links.map((l) => l.orderId))];
   const lineIds = [...new Set(links.map((l) => l.orderLineId))];
-  const receipts = await tx.purchaseReceipt.findMany({ where: { orderId: { in: orderIds }, status: 'ACTIVE' }, select: { orderId: true, stockEntryId: true, lines: { select: { orderLineId: true, stockSkipped: true } } } });
-  const toStock = new Set(receipts.filter((r) => r.stockEntryId).map((r) => r.orderId));
+  const receipts = await tx.purchaseReceipt.findMany({ where: { orderId: { in: orderIds }, status: 'ACTIVE' }, select: { orderId: true, stockEntryId: true, lines: { select: { orderLineId: true, stockSkipped: true, quantity: true, rejectedQuantity: true } } } });
+  const toStock = new Set(orderIds.filter((id) => stockedByReceipt(receipts.filter((r) => r.orderId === id))));
   const others = await tx.purchaseInvoiceLineLink.findMany({ where: { orderLineId: { in: lineIds }, invoiceId: { not: invoiceId } }, select: { orderLineId: true, stockedQuantity: true } });
   const stocked = new Map<string, Dec>();
   for (const o of others) stocked.set(o.orderLineId, (stocked.get(o.orderLineId) ?? ZERO).add(o.stockedQuantity));

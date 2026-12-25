@@ -19,7 +19,7 @@ import type { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import type { AppliedEffect, EffectInvoice } from '../finance/invoice-effects';
 import { isModuleEnabled } from '../modules/module-state';
-import { notStockedByLine, planStocked } from '../purchasing/order-line-links';
+import { notStockedByLine, planStocked, stockedByReceipt } from '../purchasing/order-line-links';
 import { enterUnbackedReceipts, ordersOfInvoice } from '../purchasing/unbacked-receipts';
 import { convertQuantity, dec, roundCost, roundQty, ZERO } from './stock';
 import { unitsFor, unitMap } from './stock-common';
@@ -52,6 +52,12 @@ export class StockInvoiceEffect {
     return tx.stockWarehouse.findFirst({ where: { branchId: inv.branchId, isSales: true, archivedAt: null }, select: { id: true, name: true, businessId: true, branchId: true } });
   }
 
+  /** Malı teslimle stoğa girmiş (ya da tamamı geri çevrilmiş) sipariş. */
+  private async orderStockedByReceipt(tx: Tx, orderId: string): Promise<{ number: number } | null> {
+    const receipts = await tx.purchaseReceipt.findMany({ where: { orderId, status: 'ACTIVE' }, select: { stockEntryId: true, lines: { select: { quantity: true, rejectedQuantity: true } } } });
+    return stockedByReceipt(receipts) ? tx.purchaseOrder.findUnique({ where: { id: orderId }, select: { number: true } }) : null;
+  }
+
   async onApproved(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect | null> {
     if (!this.applies(inv) || !(await isModuleEnabled(tx, 'STOCK'))) return null;
     // Satın alma: fatura, teslim alınmış (stoğa girmiş) bir siparişle eşliyse mal ikinci kez girmez.
@@ -59,22 +65,22 @@ export class StockInvoiceEffect {
       const match = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
       // Sipariş o sırada teslim alınıyorsa sonucu beklenir (faturayı onaylayan işlem zaten kilitledi).
       if (match) await lockRows(tx, 'purchase_orders', [match.orderId]);
-      const receipt = match ? await tx.purchaseReceipt.findFirst({ where: { orderId: match.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
+      const receipt = match ? await this.orderStockedByReceipt(tx, match.orderId) : null;
       if (receipt) {
         // Onay kalkıkken gelen teslim stoğa yazdıysa, önceki teslimin atladığı miktar artık faturayla dönmez.
         await this.settleOrders(tx, access, inv, actor, [match!.orderId]);
-        return { key: 'STOCK', text: `Kalemler S-${String(receipt.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti; ikinci kez girilmedi.`, meta: { purchaseOrderMatched: true } };
+        return { key: 'STOCK', text: `Kalemler S-${String(receipt.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti; ikinci kez girilmedi.`, meta: { purchaseOrderMatched: true } };
       }
       // Eşleme kaldırılmış ama mal teslimle girmişti (koruma): yine girmez.
       if (!match) {
         const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
         if (guard) await lockRows(tx, 'purchase_orders', [guard.orderId]);
-        const guarded = guard ? await tx.purchaseReceipt.findFirst({ where: { orderId: guard.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
+        const guarded = guard ? await this.orderStockedByReceipt(tx, guard.orderId) : null;
         if (guarded) {
           await this.settleOrders(tx, access, inv, actor, [guard!.orderId]);
           return {
             key: 'STOCK',
-            text: `Kalemler S-${String(guarded.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti (eşleme kaldırılmış, stok koruması açık); ikinci kez girilmedi.`,
+            text: `Kalemler S-${String(guarded.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti (eşleme kaldırılmış, stok koruması açık); ikinci kez girilmedi.`,
             meta: { purchaseOrderGuard: true },
           };
         }
