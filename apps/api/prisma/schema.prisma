@@ -2614,6 +2614,9 @@ model AccountOnboarding {
   salesMethod String?   @map("sales_method")
   /// Sahip kurulum kartını panelden kaldırdı.
   dismissedAt DateTime? @map("dismissed_at")
+  /// İlk gerçek satış (deneme satışı sayılmaz) ve kutlamasının görüldüğü an.
+  firstSaleAt     DateTime? @map("first_sale_at")
+  firstSaleSeenAt DateTime? @map("first_sale_seen_at")
   updatedById String?   @map("updated_by_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")

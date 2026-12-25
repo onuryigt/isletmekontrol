@@ -12,6 +12,7 @@ const PHONE = /^\+?[0-9 ]{10,20}$/;
 const PHONE_MESSAGE = 'Telefonu 05xx xxx xx xx biçiminde yazın.';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const empty = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value);
 const lower = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
 
@@ -26,6 +27,8 @@ export class SignupDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) accountName?: string;
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
+  @IsOptional() @Transform(empty) @IsString() @MaxLength(60) city?: string;
+  @IsOptional() @Transform(empty) @IsString() @MaxLength(60) district?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) branchName?: string;
   /** İşletme türü: tek işletme (varsayılan) ya da çok şubeli. Franchise'ı yalnız destek ekibi açar. */
   @IsOptional() @IsIn(CUSTOMER_MODELS, { message: 'İşletme türü "tek işletme" ya da "çok şubeli" olmalı.' }) businessModel?: CustomerModel;
@@ -33,6 +36,10 @@ export class SignupDto {
   @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptTerms: boolean;
   /** KVKK aydınlatma metnini okudum (zorunlu). */
   @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptPrivacyNotice: boolean;
+  /** `GET /auth/signup/form` ile alınan imzalı zaman; eski form göndermez. */
+  @IsOptional() @IsString() @MaxLength(200) formToken?: string;
+  /** Ekranda görünmeyen alan: yalnız otomatik doldurucular doldurur. */
+  @IsOptional() @IsString() @MaxLength(2000) referralNote?: string;
 }
 
 export class LoginDto {
@@ -53,6 +60,8 @@ export class CreateAccountDto {
   @Transform(trim) @IsString() @Length(2, 120) accountName: string;
   @Transform(trim) @IsString() @Length(2, 120) businessName: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
+  @IsOptional() @Transform(empty) @IsString() @MaxLength(60) city?: string;
+  @IsOptional() @Transform(empty) @IsString() @MaxLength(60) district?: string;
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) branchName?: string;
   @IsOptional() @IsIn(CUSTOMER_MODELS, { message: 'İşletme türü "tek işletme" ya da "çok şubeli" olmalı.' }) businessModel?: CustomerModel;
   /** Kullanıcının kayıtlı telefonu yoksa gerekli (deneme telefon başına bir kez). */
@@ -76,6 +85,14 @@ export class AcceptInvitationDto {
 
 export class ForgotPasswordDto {
   @Transform(lower) @IsEmail() @MaxLength(254) email: string;
+}
+
+export class ResetLinkDto {
+  @IsString() @MaxLength(100) token: string;
+}
+
+export class InvitationLinkDto {
+  @IsString() @MaxLength(300) token: string;
 }
 
 export class ResetPasswordDto {

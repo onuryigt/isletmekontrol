@@ -17,6 +17,8 @@ export interface ProvisionInput {
   accountName: string;
   businessName: string;
   sector?: string;
+  city?: string;
+  district?: string;
   /** Verilmezse şube işletmenin adını alır (tek şubeli işletme şube sormadan kurulur). */
   branchName?: string;
   /** İşletme türü; verilmezse tek işletme. */
@@ -39,7 +41,7 @@ export async function provisionAccount(tx: Tx, input: ProvisionInput) {
   });
   const accountId = input.accountId;
   const business = await tx.business.create({
-    data: { accountId, name: input.businessName, sector: input.sector },
+    data: { accountId, name: input.businessName, sector: input.sector, city: input.city, district: input.district },
   });
   const branch = await tx.branch.create({
     data: { accountId, businessId: business.id, name: input.branchName ?? input.businessName },

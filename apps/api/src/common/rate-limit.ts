@@ -149,6 +149,7 @@ export const LIMITS = {
     { name: 'forgot-ip', limit: 20, windowSec: HOUR, by: ['ip'] },
     { name: 'forgot', limit: 5, windowSec: HOUR, by: ['ip', 'email'] },
   ],
+  passwordResetCheck: [{ name: 'reset-check', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
   passwordReset: [{ name: 'reset', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
   /** u-merkez G10: giriş ikinci adımı; asıl hatalı kod sınırı serviste (kişi başına 15 dk'da 5). */
   loginTwoFactor: [{ name: 'login-2fa', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
