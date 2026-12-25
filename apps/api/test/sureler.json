@@ -47,6 +47,7 @@
  "hazir-asistan-sorulari.e2e-spec.ts": 17,
  "hazir-stok-listesi.e2e-spec.ts": 9,
  "home-stock-outlook.e2e-spec.ts": 8,
+ "ilk-adimlar.e2e-spec.ts": 6,
  "ingest-stale-stats.e2e-spec.ts": 28,
  "intraday.e2e-spec.ts": 6,
  "islem-kaydi-eski-yeni.e2e-spec.ts": 12,
