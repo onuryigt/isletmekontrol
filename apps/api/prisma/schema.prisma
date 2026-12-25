@@ -13060,6 +13060,46 @@ model PosQrMenuView {
   @@map("pos_qr_menu_views")
 }
 
+/// Kurulum sihirbazının şube kaydı: adımların durumu ve cevapları.
+model PosSetup {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @unique @map("branch_id") @db.Uuid
+  steps         Json      @default("{}")
+  currentStep   String    @default("BUSINESS") @map("current_step") @db.VarChar(20)
+  version       Int       @default(1)
+  finishedAt    DateTime? @map("finished_at")
+  updatedByName String?   @map("updated_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([accountId])
+  @@map("pos_setups")
+}
+
+/// Geri alınabilen toplu ekleme: menü yükleme ya da toplu masa.
+model PosSetupBatch {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  businessId    String    @map("business_id") @db.Uuid
+  branchId      String?   @map("branch_id") @db.Uuid
+  /// MENU, TABLES
+  kind          String    @db.VarChar(10)
+  /// AI, SAMPLE, EXCEL, TABLES
+  source        String    @db.VarChar(10)
+  /// Eklenen ürünler ya da masalar.
+  itemIds       String[]  @default([]) @map("item_ids") @db.Uuid
+  /// Bu eklemeyle açılan kategoriler ya da bölümler.
+  groupIds      String[]  @default([]) @map("group_ids") @db.Uuid
+  createdByName String?   @map("created_by_name")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  undoneAt      DateTime? @map("undone_at")
+  undoneByName  String?   @map("undone_by_name")
+
+  @@index([accountId, businessId, createdAt])
+  @@map("pos_setup_batches")
+}
+
 /// QR menü taslağı (şubede tek) ve yayın geçmişi.
 model PosQrMenuVersion {
   id              String    @id @default(uuid()) @db.Uuid

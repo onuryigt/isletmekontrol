@@ -53,6 +53,7 @@
  "izin-ret-nedeni.e2e-spec.ts": 6,
  "k4-sadakat-mobil-kismi-iade.e2e-spec.ts": 9,
  "kritik-seviye-yok.e2e-spec.ts": 10,
+ "kurulum-sihirbazi.e2e-spec.ts": 33,
  "large-volume.e2e-spec.ts": 49,
  "ledger.e2e-spec.ts": 31,
  "loyalty-urun-kapsami.e2e-spec.ts": 42,
@@ -145,11 +146,11 @@
  "pos-urun-satis-listesi.e2e-spec.ts": 20,
  "pos-yerel-merkez-odeme.e2e-spec.ts": 14,
  "pos-yerel-merkez.e2e-spec.ts": 23,
- "qr-gorus-goruldu.e2e-spec.ts": 9,
- "qr-raporu.e2e-spec.ts": 9,
  "qr-fiyat-kaynagi.e2e-spec.ts": 28,
+ "qr-gorus-goruldu.e2e-spec.ts": 9,
  "qr-icerik-sinir.e2e-spec.ts": 12,
  "qr-menu-taslagi.e2e-spec.ts": 13,
+ "qr-raporu.e2e-spec.ts": 9,
  "qr-urun-icerigi.e2e-spec.ts": 12,
  "rapor-aboneligi-denetim.e2e-spec.ts": 20,
  "rapor-aboneligi.e2e-spec.ts": 14,
@@ -191,8 +192,8 @@
  "urun-maliyeti.e2e-spec.ts": 8,
  "uye-raporlari-sinir.e2e-spec.ts": 8,
  "uye-raporlari.e2e-spec.ts": 29,
- "uzun-kimlik-listesi.e2e-spec.ts": 8,
- "vardiya-kurallari.e2e-spec.ts": 8,
  "uygulama-gel-al.e2e-spec.ts": 12,
- "uygulama-menu-ayari.e2e-spec.ts": 16
+ "uygulama-menu-ayari.e2e-spec.ts": 16,
+ "uzun-kimlik-listesi.e2e-spec.ts": 8,
+ "vardiya-kurallari.e2e-spec.ts": 8
 }
