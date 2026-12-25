@@ -13,6 +13,7 @@ function fixture() {
     branch: { findFirst: jest.fn().mockResolvedValue({ id: 'br', businessId: 'biz', business: {} }) },
     membership: { findUnique: jest.fn().mockResolvedValue(null) },
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     posDeliverySettings: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
     posMenuCategory: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
     posMenuItem: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },

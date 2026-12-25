@@ -15,11 +15,11 @@ import { audit } from '../../audit/audit';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { actorName } from '../../stock/stock-common';
-import { clearLooseRefs } from '../catalog-reset.service';
-import { adminScope, saveSettings, settings } from '../delivery/settings';
+import { adminScope } from '../delivery/settings';
 import { PosEventsService } from '../events.service';
 import { footprint, freeSpot, readFixtures } from '../floor-admin.service';
 import { trackMenu } from '../menu-changes';
+import { lockItems } from '../price-writer';
 import { suggestedSector } from '../menu-samples';
 import { GRID_MAX } from '../pos3.dto';
 import { menuPlan, recordBatch, tablesPlan } from './batches';
@@ -125,6 +125,8 @@ export class PosSetupService {
       await tx.posSetupBatch.findMany({ where: { accountId, businessId, OR: [{ branchId }, { branchId: null }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20 }),
     ];
     const saved = readSteps(row?.steps);
+    // Hazır yöntemler (nakit dahil) ilk satışta ya da ödeme sayfasında açılır; hiç açılmamışsa eksik değildir.
+    const cashReady = cash > 0 || (methods === 0 && !(await tx.posPaymentMethod.count({ where: { businessId } })));
     const relevant = new Set(relevantSteps(saved));
     const openHour = branch.salesTarget?.openHour ?? null, closeHour = branch.salesTarget?.closeHour ?? null;
     const sample = suggestedSector(branch.business.sector);
@@ -133,7 +135,7 @@ export class PosSetupService {
       HOURS: { ready: openHour !== null && closeHour !== null, summary: { openHour, closeHour, dayCutoffHour: branch.dayCutoffHour } },
       MENU: { ready: active > 0 && free < active, summary: { active, drafts, zeroPrice: free, sampleSector: sample } },
       TABLES: { ready: tables > 0, summary: { areas, tables } },
-      PAYMENT: { ready: cash > 0, summary: { methods, cash: cash > 0 } },
+      PAYMENT: { ready: cashReady, summary: { methods, cash: cashReady } },
       TEAM: { ready: pins > 0, summary: { members, pins } },
       DEVICES: { ready: terminals > 0, summary: { terminals, printers } },
       TRIAL: { ready: sales > 0, summary: { closedTickets: sales } },
@@ -174,7 +176,9 @@ export class PosSetupService {
         await tx.$queryRaw`SELECT id FROM pos_areas WHERE account_id = ${s.accountId}::uuid AND branch_id = ${s.branchId}::uuid ORDER BY id FOR UPDATE`;
       }
       const areas = await tx.posArea.findMany({ where: { branchId: s.branchId, archivedAt: null }, include: { tables: { where: { archivedAt: null } } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
-      const taken = new Set(areas.flatMap((a) => a.tables.flatMap((t) => keysOf(t.name))));
+      // Ad şubede tektir: arşivdeki bölümde kalan masanın adı da doludur.
+      const names = await tx.posTable.findMany({ where: { branchId: s.branchId, archivedAt: null }, select: { name: true } });
+      const taken = new Set(names.flatMap((t) => keysOf(t.name)));
       const by = await actorName(tx, access);
       const newTables: string[] = [], newAreas: string[] = [];
       let order = Math.max(-1, ...areas.map((a) => a.sortOrder)) + 1;
@@ -218,8 +222,11 @@ export class PosSetupService {
       if (!dto.dryRun) {
         await this.lock(tx, s.branchId);
         if (isMenu) {
-          await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${s.businessId}::uuid FOR UPDATE`;
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-price-versions:' + s.businessId}, 0))`;
+          // Yüklemelerle sıraya girer; ürün satırları kilitlenir ki bu arada yapılan fiyat ya da ad değişikliği görülsün.
+          // İşletme satırı kilitlenmez: geri alma sürerken adisyon açılabilir. Ürün silinmediği için araya giren satış onu yine bulur.
+          for (const k of ['pos-product-import:', 'pos-onboarding:', 'pos-price-versions:']) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${k + s.businessId}, 0))`;
+          await lockItems(tx, s.accountId, found.itemIds);
+          if (found.groupIds.length) await tx.$queryRaw`SELECT id FROM pos_menu_categories WHERE business_id = ${s.businessId}::uuid AND id = ANY(${found.groupIds}::uuid[]) ORDER BY id FOR UPDATE`;
         } else {
           await tx.$queryRaw`SELECT id FROM pos_areas WHERE account_id = ${s.accountId}::uuid AND branch_id = ${s.branchId}::uuid ORDER BY id FOR UPDATE`;
           // Adisyon açılışıyla aynı sıra ve kilit: denetimden sonra masaya adisyon açılamasın.
@@ -228,12 +235,15 @@ export class PosSetupService {
       }
       const b = await tx.posSetupBatch.findUniqueOrThrow({ where: { id } });
       if (b.undoneAt) throw conflict('SETUP_BATCH_UNDONE', tmsg('Bu toplu ekleme zaten geri alındı.'));
-      const plan = isMenu ? await menuPlan(tx, b, !!dto.includeEdited) : await tablesPlan(tx, b);
+      const plan = isMenu ? await menuPlan(tx, b, !!dto.includeEdited) : await tablesPlan(tx, b, !!dto.includeEdited);
       const out = { dryRun: dto.dryRun, kind: b.kind, removed: plan.remove, kept: plan.kept, groups: plan.groups };
       if (dto.dryRun) return { out, floor: false, menu: [] as string[] };
       const ids = plan.remove.map((r) => r.id), groups = plan.groups.map((g) => g.id), now = new Date(), by = await actorName(tx, access);
       if (isMenu) {
-        await trackMenu(tx, s, { id: access.membershipId, name: by }, ids, () => this.dropMenu(tx, s, ids, groups));
+        await trackMenu(tx, s, { id: access.membershipId, name: by }, ids, async () => {
+          await tx.posMenuItem.updateMany({ where: { businessId: s.businessId, id: { in: ids } }, data: { archivedAt: now, updatedByName: by } });
+          await tx.posMenuCategory.deleteMany({ where: { businessId: s.businessId, id: { in: groups } } });
+        });
       } else {
         const touched = await tx.posTable.findMany({ where: { id: { in: ids } }, select: { areaId: true }, distinct: ['areaId'] });
         await tx.posTable.updateMany({ where: { id: { in: ids } }, data: { archivedAt: now } });
@@ -248,20 +258,6 @@ export class PosSetupService {
     if (floor) this.events.publish(branchId, { type: 'floor' });
     if (menu.length) this.events.publish(menu, { type: 'menu' });
     return out;
-  }
-
-  private async dropMenu(tx: Tx, s: Scope, itemIds: string[], categoryIds: string[]) {
-    const { accountId, businessId } = s;
-    await clearLooseRefs(tx, businessId, { itemIds, optionIds: [], categoryIds });
-    // QR menüdeki açıklama ve sıra ürünün kimliğiyle durur; silinen ürününki kalmasın.
-    const gone = new Set(itemIds);
-    for (const { branchId } of await tx.posDeliverySettings.findMany({ where: { accountId, branch: { businessId } }, select: { branchId: true }, orderBy: { branchId: 'asc' } })) {
-      const cfg = await settings(tx, { accountId, branchId }, true);
-      const products = cfg.qr.products.filter((p) => !gone.has(p.itemId));
-      if (products.length !== cfg.qr.products.length) await saveSettings(tx, { accountId, branchId }, { ...cfg, qr: { ...cfg.qr, products } });
-    }
-    await tx.posMenuItem.deleteMany({ where: { businessId, id: { in: itemIds } } });
-    await tx.posMenuCategory.deleteMany({ where: { businessId, id: { in: categoryIds } } });
   }
 }
 

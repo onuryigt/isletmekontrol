@@ -18,6 +18,7 @@ describe('kurulum sihirbazı', () => {
   const menu = async (k: DeliveryKit) => (await db.query('SELECT id, name FROM pos_menu_items WHERE business_id = $1 AND archived_at IS NULL ORDER BY name', [k.businessId])).rows as { id: string; name: string }[];
   const apply = (k: DeliveryKit, names: string[], category = 'Yeni kategori', status = 201) =>
     k.api.post(`/pos/onboarding/${k.branchId}/apply`).send({ confirmed: true, items: names.map(name => ({ name, category, description: name + ' açıklaması', price: 5000, taxRateBp: 1000 })) }).expect(status);
+  const terminal = async (k: DeliveryKit) => (await k.t.get('/pos/menu/terminal').expect(200)).body;
   const lastBatch = async (k: DeliveryKit) => (await read(k)).batches[0];
 
   beforeAll(async () => {
@@ -95,6 +96,7 @@ describe('kurulum sihirbazı', () => {
     expect((await tables(b, [{ name: 'Kat', count: 1 }, { name: 'KAT', count: 2 }], false, 400)).code).toBe('SETUP_AREA_REPEATED');
     await tables(b, [{ name: 'Kat', count: 201 }], false, 400);
     await tables(b, [], false, 400);
+    expect((await tables(b, [{ name: 'Kat', count: 200 }], true)).created).toBe(0);
     expect(await plan(b)).toEqual([]);
   });
 
@@ -113,7 +115,7 @@ describe('kurulum sihirbazı', () => {
     expect(await tables(b, [{ name: 'Salon', count: 3 }])).toMatchObject({ created: 2 });
   });
 
-  it('menü yükleme geri alınır: satılan ve düzenlenen ürün kalır, öteki silinir ve aynı menü yeniden yüklenir', async () => {
+  it('menü yükleme geri alınır: satılan ve düzenlenen ürün kalır, öteki kalkar ve aynı menü yeniden yüklenir', async () => {
     const before = await menu(a);
     await apply(a, ['Mercimek', 'Ezogelin', 'Lahmacun', 'Pide']);
     const id = async (name: string) => (await menu(a)).find(i => i.name === name)!.id;
@@ -129,8 +131,10 @@ describe('kurulum sihirbazı', () => {
     await undo(a, batch.id);
     expect((await menu(a)).map(i => i.name).sort()).toEqual([...before.map(i => i.name), 'Mercimek', 'Pide'].sort());
     const qr = (await db.query("SELECT settings->'qr'->'products' AS p FROM pos_delivery_settings WHERE branch_id = $1", [a.branchId])).rows[0].p as { description: string }[];
-    expect(qr.map(p => p.description).sort()).toEqual(['Mercimek açıklaması', 'Pide açıklaması']);
+    expect(qr).toHaveLength(4);
+    // Kaldırılanın yazısı yeni yüklemede yenilenir, ikinci kez eklenmez.
     await apply(a, ['Ezogelin', 'Lahmacun']);
+    expect((await db.query("SELECT jsonb_array_length(settings->'qr'->'products') AS n FROM pos_delivery_settings WHERE branch_id = $1", [a.branchId])).rows[0].n).toBe(4);
   });
 
   it('örnek menü ve Excel yüklemesi de geri alınır; boş kalan kategori kalkar, eskiden olan kalır', async () => {
@@ -157,12 +161,116 @@ describe('kurulum sihirbazı', () => {
     await b.api.patch('/pos/menu/items/' + own).send({ archived: true }).expect(200);
   });
 
+  it('geri alınan ürün silinmez: aynı menü yeniden yüklenince kendi kimliğiyle, yeni fiyatla açılır', async () => {
+    await apply(a, ['Tulumba', 'Kadayıf'], 'Tatlı');
+    const [kadayif, tulumba] = (await menu(a)).filter(i => ['Tulumba', 'Kadayıf'].includes(i.name)).sort((x, y) => x.name.localeCompare(y.name, 'tr')).map(i => i.id);
+    await db.query('INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, updated_at) VALUES ($1,$2,$3,$4,100,true,now()) ON CONFLICT DO NOTHING', [randomUUID(), a.accountId, tulumba, a.branchId]);
+    const first = await lastBatch(a);
+    expect((await undo(a, first.id, { dryRun: true })).kept).toEqual([{ id: tulumba, name: 'Tulumba', reason: 'EDITED' }]);
+    expect(await undo(a, first.id, { includeEdited: true })).toMatchObject({ kept: [], groups: [{ name: 'Tatlı' }] });
+    expect((await db.query('SELECT count(*)::int AS n FROM pos_menu_items WHERE id = ANY($1) AND archived_at IS NOT NULL', [[kadayif, tulumba]])).rows[0].n).toBe(2);
+    await apply(a, ['Tulumba', 'Kadayıf'], 'Tatlı');
+    expect((await menu(a)).filter(i => [kadayif, tulumba].includes(i.id))).toHaveLength(2);
+    const sale = (await terminal(a)).items.find((i: { id: string }) => i.id === tulumba);
+    expect(sale.price).toBe(5000);
+    const qr = (await db.query("SELECT settings->'qr'->'products' AS p FROM pos_delivery_settings WHERE branch_id = $1", [a.branchId])).rows[0].p as { itemId: string }[];
+    expect(qr.filter(p => p.itemId === tulumba)).toHaveLength(1);
+    // Yeniden açılan ürün yeni yüklemenindir ve yine geri alınır; Excel de aynı ürünü açar.
+    await undo(a, (await lastBatch(a)).id);
+    const rows = [{ row: 2, category: 'Tatlı', name: 'Tulumba', price: '70,00', taxPercent: 10 }];
+    const send = (dryRun: boolean) => a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun, rows }).expect(200);
+    expect((await send(true)).body.summary).toMatchObject({ create: 1, errors: 0 });
+    await send(false);
+    expect((await db.query('SELECT id, price FROM pos_menu_items WHERE business_id = $1 AND name = $2', [a.businessId, 'Tulumba'])).rows).toEqual([{ id: tulumba, price: 7000 }]);
+    // Kişinin kendi arşivlediği ürün yükleme ile kendiliğinden açılmaz.
+    await a.api.patch('/pos/menu/items/' + tulumba).send({ archived: true }).expect(200);
+    expect((await send(true)).body.summary).toMatchObject({ create: 0, errors: 1 });
+  });
+
+  it('başka ayarın gösterdiği ürün ve kategori kalır, nedeni yazılır', async () => {
+    await apply(a, ['Ayran', 'Şalgam'], 'İçecekler');
+    await apply(a, ['Kampanyalı', 'Eşlenen', 'Ödül', 'Kodlu', 'Koşullu', 'Boşta'], 'Bağlı');
+    const id = async (name: string) => (await menu(a)).find(i => i.name === name)!.id;
+    const cat = (await db.query("SELECT id FROM pos_menu_categories WHERE business_id = $1 AND name = 'İçecekler'", [a.businessId])).rows[0].id;
+    const [linked, drinks] = (await read(a)).batches;
+    await db.query("INSERT INTO pos_set_menu_slots (id, account_id, business_id, name, source_category_id, updated_at) VALUES ($1,$2,$3,'İçecek seçimi',$4,now())", [randomUUID(), a.accountId, a.businessId, cat]);
+    const promo = 'INSERT INTO pos_promotions (id, account_id, business_id, name, effect_type, effect_value, item_ids, conditions, updated_at) VALUES ($1,$2,$3,$4,$5,1000,$6::uuid[],$7::jsonb,now())';
+    await db.query(promo, [randomUUID(), a.accountId, a.businessId, 'Ürün', 'PERCENT', [await id('Kampanyalı')], null]);
+    await db.query(promo, [randomUUID(), a.accountId, a.businessId, 'Koşul', 'CONDITIONS', [], JSON.stringify([{ primary: { itemIds: [await id('Koşullu')] } }])]);
+    await db.query("UPDATE pos_delivery_settings SET settings = jsonb_set(settings, '{platforms}', $2::jsonb) WHERE branch_id = $1", [a.branchId, JSON.stringify({ GETIR: { mappings: [{ external: 'x', itemId: await id('Eşlenen') }] } })]);
+    await db.query("INSERT INTO mobile_gift_products (id, account_id, business_id, name, points, menu_item_id, updated_at) VALUES ($1,$2,$3,'Ödül',10,$4,now())", [randomUUID(), a.accountId, a.businessId, await id('Ödül')]);
+    await db.query("INSERT INTO pos_external_codes (id, account_id, kind, scope_id, external_id, item_id) VALUES ($1,$2,'ITEM',$3,'erp-1',$4)", [randomUUID(), a.accountId, a.businessId, await id('Kodlu')]);
+    const one = await undo(a, drinks.id, { includeEdited: true });
+    expect(one).toMatchObject({ removed: [], groups: [] });
+    expect(one.kept.map((k: { reason: string }) => k.reason)).toEqual(['IN_SET', 'IN_SET']);
+    const two = await undo(a, linked.id, { includeEdited: true });
+    expect(two.removed.map((r: { name: string }) => r.name)).toEqual(['Boşta']);
+    expect(two.kept.every((k: { reason: string }) => k.reason === 'LINKED')).toBe(true);
+    expect(two.kept).toHaveLength(5);
+  });
+
+  it('geri alma, ürünü o anda düzenleyen işi bekler ve düzenlemeyi görür', async () => {
+    await apply(a, ['Beklenen'], 'Bekleyen');
+    const batch = await lastBatch(a), item = (await menu(a)).find(i => i.name === 'Beklenen')!.id;
+    await db.query('BEGIN');
+    await db.query("UPDATE pos_menu_items SET price = 9900, updated_at = now() + interval '1 second' WHERE id = $1", [item]);
+    const waiting = undo(a, batch.id);
+    await new Promise(r => setTimeout(r, 500));
+    await db.query('COMMIT');
+    expect((await waiting).kept).toEqual([{ id: item, name: 'Beklenen', reason: 'EDITED' }]);
+  });
+
+  it('arşivdeki bölümde kalan masa adı atlanır; düzenlenen masa kişi istemeden kaldırılmaz', async () => {
+    await tables(b, [{ name: 'Eski kat', count: 3, prefix: 'K' }]);
+    const old = (await plan(b)).find(x => x.name === 'Eski kat')!;
+    await db.query('UPDATE pos_areas SET archived_at = now() WHERE id = $1', [old.id]);
+    const again = await tables(b, [{ name: 'Eski kat', count: 2, prefix: 'K' }]);
+    expect(again.areas[0]).toMatchObject({ newArea: true, added: ['K 4', 'K 5'] });
+    const area = (await b.api.get('/pos/floor-plan').query({ branchId: b.branchId }).expect(200)).body.areas.find((x: { name: string }) => x.name === 'Eski kat');
+    const layout = area.tables.map(({ id, name, shape, x, y, w, h, rotation, seats }: Record<string, unknown>) => ({ id, name: name === 'K 4' ? 'VIP' : name, shape, x, y, w, h, rotation, seats }));
+    await b.api.put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: area.layoutVersion, fixtures: [], tables: layout }).expect(200);
+    const kept = (await undo(b, again.batchId, { dryRun: true })).kept as { name: string; reason: string }[];
+    expect(kept.map(k => [k.name, k.reason]).sort()).toEqual([['K 5', 'EDITED'], ['VIP', 'EDITED']]);
+    expect(await undo(b, again.batchId, { includeEdited: true })).toMatchObject({ kept: [], groups: [{ name: 'Eski kat' }] });
+  });
+
+  it('toplu masa ekleme ile masayı bölümler arasında taşıyan yerleşim kaydı birbirini kilitlemez', async () => {
+    const areas = async () => (await a.api.get('/pos/floor-plan').query({ branchId: a.branchId }).expect(200)).body.areas as { id: string; name: string; layoutVersion: number; fixtures: object[]; tables: Record<string, unknown>[] }[];
+    await db.query('UPDATE pos_areas SET grid_rows = 30 WHERE branch_id = $1', [a.branchId]);
+    let saved = 0;
+    for (let n = 0; n < 6; n++) {
+      const [from, to] = (await areas()).sort((x, y) => x.id.localeCompare(y.id));
+      const pick = ({ id, name, shape, w, h, rotation, seats, x, y }: Record<string, unknown>) => ({ id, name, shape, w, h, rotation, seats, x, y });
+      const free = Array.from({ length: 900 }, (_, i) => ({ x: i % 10, y: Math.floor(i / 10) })).find(p => !to.tables.some(t => t.x === p.x && t.y === p.y))!;
+      const [layout, bulk] = await Promise.all([
+        a.api.put(`/pos/areas/${to.id}/layout`).send({ layoutVersion: to.layoutVersion, fixtures: to.fixtures, tables: [...to.tables.map(pick), { ...pick(from.tables[0]), ...free }] }),
+        a.api.post(`/pos/setup/${a.branchId}/tables`).send({ dryRun: false, areas: [{ name: 'Salon', count: 14 + n }, { name: 'Bahçe', count: 60 }] }),
+      ]);
+      expect(bulk.status).toBe(200);
+      expect([200, 409]).toContain(layout.status);
+      if (layout.status === 200) saved++;
+    }
+    expect(saved).toBeGreaterThan(0);
+  });
+
+  it('geri alma sürerken paket siparişler ve adisyonlar düşmez', async () => {
+    const names = Array.from({ length: 200 }, (_, i) => 'Yük ' + i);
+    const orders = async () => (await Promise.all(Array.from({ length: 4 }, () => a.t.post(a.root + '/orders').send(a.order())))).map(r => r.status);
+    for (let n = 0; n < 3; n++) {
+      await apply(a, names, 'Yük');
+      const { id } = await lastBatch(a);
+      const [done, ...sales] = await Promise.all([undo(a, id), orders(), orders()]);
+      expect(done.removed).toHaveLength(200);
+      expect(sales.flat()).toEqual(Array(8).fill(201));
+    }
+  });
+
   it('zorunlu bilgi eksikken bitmez; bitince de düzenlenir ve yeniden açılır', async () => {
     const s = await read(b);
     const miss = (await b.api.post(`/pos/setup/${b.branchId}/finish`).send({ version: s.version }).expect(409)).body;
     expect(miss).toMatchObject({ code: 'SETUP_INCOMPLETE', missing: expect.arrayContaining(['BUSINESS']) });
     let v = (await save(b, 'BUSINESS', { version: s.version, services: ['tables'] })).body.version;
-    await b.api.get('/pos/payment-methods').query({ businessId: b.businessId }).expect(200);
+    await db.query('DELETE FROM pos_payment_methods WHERE business_id = $1', [b.businessId]);
     const done = (await b.api.post(`/pos/setup/${b.branchId}/finish`).send({ version: v }).expect(200)).body;
     expect(done.finishedAt).toBeTruthy();
     v = (await save(b, 'BUSINESS', { version: done.version, services: ['tables', 'qr'] })).body.version;
