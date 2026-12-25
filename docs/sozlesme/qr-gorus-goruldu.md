@@ -1,0 +1,47 @@
+# QR görüşünü görüldü yapma (ekran sözleşmesi)
+
+Sunucu hazır, ekran yapılmadı. İzin `POS_MANAGE`, kapsam o şube. Hem sabit formun hem özel formların görüşleri için geçerlidir. Yeni alanlar isteğe bağlıdır; bugünkü ekran aynen çalışır.
+
+**Yetenek bayrağı:** `GET /pos/delivery/:branchId/feedback-forms` kökünde ya da rapor yanıtında `unseen` varsa bölümü gösterin.
+
+## Okuma
+
+| Uç | Yeni alanlar |
+|---|---|
+| `GET /pos/delivery/:branchId/report?seen=false` | `asOf`, `totals.unseen`, `feedback[].seenAt`, `feedback[].seenBy` |
+| `GET /pos/delivery/:branchId/feedback-forms/:id/report?seen=false` | `asOf`, `unseen`, `rows[].seenAt`, `rows[].seenBy` |
+| `GET /pos/delivery/:branchId/feedback-forms` | kökte `unseen` (şubenin bütün görülmemişleri, tarihe bakmaz), `forms[].unseen` |
+
+- `seen=false` yalnız görülmemişleri, `seen=true` yalnız görülenleri listeler; verilmezse hepsi. Süzgeç yalnız `feedback` ve `rows` listesini daraltır; toplamlar, soru sonuçları ve sayılar aralığın bütün görüşlerinindir.
+- Rapordaki `unseen` seçili tarih aralığınındır; rozet için formlar listesindeki kök sayıyı kullanın.
+- `seenBy` işaretleyen kişinin adı, `seenAt` UTC zamandır; şubenin `timezone` değeriyle gösterin. Görülmemişte ikisi de `null`.
+- Bu özellikten önce gelen görüşler görülmemiş başlar; "Hepsini görüldü yap" düğmesi koyun.
+
+## İşaretleme
+
+`POST /pos/delivery/:branchId/feedback/seen`
+
+```json
+{ "ids": ["…", "…"], "asOf": "2026-11-20T09:15:00.000Z" }
+```
+
+```json
+{ "updated": 1, "unseen": 3,
+  "items": [{ "id": "…", "seenAt": "2026-11-20T09:16:02.120Z", "seenBy": "Ayşe Kaya" }, { "id": "…", "seenAt": null, "seenBy": null }] }
+```
+
+- `ids`: 1-2000 görüş. Daha çoğunu parça parça gönderin.
+- `asOf`: listeyi okuduğunuz yanıttaki değer; her zaman gönderin. Misafir o andan sonra yanıtını değiştirdiyse görüş işaretlenmez, `items` içinde `seenAt: null` döner: listeyi yenileyin.
+- İlk işaretleyen ve saati kalır; aynı isteği yinelemek güvenlidir. Satırları `items` ile güncelleyin.
+- İşareti kaldırmak için `"seen": false` ekleyin.
+- Misafir yanıtını değiştirirse işaret kendiliğinden kalkar.
+
+## Hatalar
+
+| Kod | Durum |
+|---|---|
+| `400` | `ids` boş ya da bozuk, `asOf` tarih değil, `seen` süzgeci `true`/`false` değil |
+| `403` | İzin yok |
+| `404` | Şube ya da görüşlerden biri bu şubede yok; hiçbiri işaretlenmez |
+
+`message` kişinin dilinde gelir, olduğu gibi gösterin.

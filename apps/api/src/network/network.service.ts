@@ -21,6 +21,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PosEventsService } from '../pos/events.service';
 import { type MenuActor, trackMenu } from '../pos/menu-changes';
 import { lockItems } from '../pos/price-writer';
+import { hqOnly, isTaskHq } from '../workforce/task-approval';
 import { newChecklist, readItemDefs } from '../workforce/task-model';
 import { branchPeople, targetMembers } from '../workforce/task-targets';
 import {
@@ -549,6 +550,7 @@ export class NetworkService {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
       const target = await this.resolveTarget(tx, access, dto, 'TASK_MANAGE');
+      if (dto.approvalRequired && !target.branches.every((b) => isTaskHq(access, b))) throw hqOnly('Merkez onayını yalnız işletme ya da hesap düzeyindeki görev yöneticisi isteyebilir.');
       const id = randomUUID();
       const defs = readItemDefs(dto.checklist ?? []);
       const dueAt = dto.dueAt ? new Date(dto.dueAt) : null;
@@ -566,6 +568,7 @@ export class NetworkService {
             checklist: newChecklist(defs) as unknown as Prisma.InputJsonValue,
             dueAt,
             photoRequired: dto.photoRequired ?? false,
+            approvalRequired: dto.approvalRequired ?? false,
             urgent: dto.urgent ?? false,
             groupId: id,
             createdById: access.userId,
@@ -598,13 +601,14 @@ export class NetworkService {
       const list = await tx.networkTaskDispatch.findMany({ orderBy: { createdAt: 'desc' }, take: 50 });
       const tasks = await tx.task.findMany({
         where: { groupId: { in: list.map((d) => d.id) }, branch: where as Prisma.BranchWhereInput },
-        select: { id: true, groupId: true, branchId: true, status: true, completedAt: true, dueAt: true, branch: { select: { name: true } } },
+        select: { id: true, groupId: true, branchId: true, status: true, completedAt: true, dueAt: true, approvalRequired: true, submittedAt: true, branch: { select: { name: true } } },
       });
       return list
         .map((d) => {
           const own = tasks.filter((t) => t.groupId === d.id);
           const done = own.filter((t) => t.status === 'DONE');
-          const late = own.filter((t) => t.status !== 'DONE' && t.dueAt && t.dueAt < now);
+          const waiting = own.filter((t) => t.status === 'OPEN' && !!t.submittedAt);
+          const late = own.filter((t) => t.status !== 'DONE' && !t.submittedAt && t.dueAt && t.dueAt < now);
           return {
             id: d.id,
             title: d.title,
@@ -616,9 +620,11 @@ export class NetworkService {
             visible: own.length,
             done: done.length,
             late: late.length,
+            approvalRequired: own.some((t) => t.approvalRequired),
+            awaitingApproval: waiting.length,
             percent: own.length ? Math.round((done.length / own.length) * 100) : 0,
             branches: own
-              .map((t) => ({ taskId: t.id, branchId: t.branchId, branchName: t.branch.name, status: t.status, completedAt: t.completedAt, late: late.includes(t) }))
+              .map((t) => ({ taskId: t.id, branchId: t.branchId, branchName: t.branch.name, status: t.status, completedAt: t.completedAt, late: late.includes(t), awaitingApproval: waiting.includes(t) }))
               .sort((a, b) => Number(a.status === 'DONE') - Number(b.status === 'DONE') || a.branchName.localeCompare(b.branchName, 'tr')),
           };
         })
@@ -632,7 +638,7 @@ export class NetworkService {
       await requireBranches(tx, access.accountId);
       const d = await tx.networkTaskDispatch.findUnique({ where: { id } });
       if (!d) throw new NotFoundException('Dağıtım bulunamadı.');
-      const open = await tx.task.findMany({ where: { groupId: id, status: { not: 'DONE' } }, select: { id: true, branchId: true, branch: { select: { name: true, businessId: true } } } });
+      const open = await tx.task.findMany({ where: { groupId: id, status: { not: 'DONE' }, submittedAt: null }, select: { id: true, branchId: true, branch: { select: { name: true, businessId: true } } } });
       let reminded = 0;
       for (const task of open) {
         if (!access.coversBranch('TASK_MANAGE', { id: task.branchId, businessId: task.branch.businessId })) continue;

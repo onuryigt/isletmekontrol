@@ -59,6 +59,18 @@ export function deletionGraceDays(env: NodeJS.ProcessEnv = process.env): number 
 
 const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase('tr') === b.trim().toLocaleLowerCase('tr');
 
+/** Kişinin çağrıldığı eğitim oturumları: katılımı, puanı ve kendi yazdıkları. */
+async function ownTrainingSessions(tx: Tx, membershipId: string) {
+  const rows = await tx.trainingSessionAttendee.findMany({
+    where: { membershipId },
+    select: { sessionId: true, rsvp: true, declineReason: true, checkedInAt: true, absentAt: true, score: true, rating: true, feedback: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  const sessions = await tx.trainingSession.findMany({ where: { id: { in: rows.map((r) => r.sessionId) } }, select: { id: true, title: true, startsAt: true } });
+  const byId = new Map(sessions.map((x) => [x.id, x]));
+  return rows.map(({ sessionId, ...r }) => ({ title: byId.get(sessionId)?.title ?? null, startsAt: byId.get(sessionId)?.startsAt ?? null, ...r }));
+}
+
 @Injectable()
 export class PrivacyService {
   private readonly logger = new Logger('Privacy');
@@ -136,7 +148,7 @@ export class PrivacyService {
               orderBy: { clockInAt: 'asc' },
             }),
             tx.task.findMany({
-              where: { OR: [{ assigneeId: mid }, { createdById: userId }, { completedById: userId }] },
+              where: { OR: [{ assigneeId: mid }, { createdById: userId }, { completedById: userId }, { submittedById: userId }] },
               select: {
                 title: true,
                 description: true,
@@ -146,6 +158,10 @@ export class PrivacyService {
                 startedAt: true,
                 completedAt: true,
                 completionNote: true,
+                submittedAt: true,
+                approvedAt: true,
+                returnedAt: true,
+                returnReason: true,
                 rating: true,
                 reviewComment: true,
                 reviewedAt: true,
@@ -289,6 +305,13 @@ export class PrivacyService {
             select: { readAt: true, createdAt: true, announcement: { select: { title: true, body: true, sentAt: true, createdByName: true } } },
             orderBy: { createdAt: 'asc' },
           });
+          // Yüz yüze eğitimleri (puanıyla) ve şube adına açtığı denetim itirazları.
+          const trainingSessions = await ownTrainingSessions(tx, mid);
+          const inspectionAppeals = await tx.inspectionAppeal.findMany({
+            where: { createdById: userId },
+            select: { reason: true, status: true, createdAt: true, decidedAt: true, decisionNote: true },
+            orderBy: { createdAt: 'asc' },
+          });
           // Yapay zekâ (56. aşama): kişinin kendi asistan konuşmaları, bağlantıları ve planlama sınırları.
           const ai = await ownAiExport(tx, mid);
           return {
@@ -309,6 +332,8 @@ export class PrivacyService {
             // Kişisel dışa aktarma üyelik kapandıktan sonra da açıktır. Şube cirosunu taşıma.
             notifications: notifications.map(n => n.kind === BRIEF_KIND ? { ...n, title: BRIEF_KIND, body: null } : n),
             announcements,
+            trainingSessions,
+            inspectionAppeals,
             payRates,
             notificationPreferences,
             availability,
@@ -370,7 +395,7 @@ export class PrivacyService {
           }),
           tx.shift.findMany({ orderBy: { startsAt: 'asc' } }),
           tx.attendanceRecord.findMany({ orderBy: { clockInAt: 'asc' } }),
-          tx.task.findMany({ orderBy: { createdAt: 'asc' } }),
+          tx.task.findMany({ include: { files: { omit: { storageKey: true }, orderBy: { createdAt: 'asc' } } }, orderBy: { createdAt: 'asc' } }),
           tx.leaveRequest.findMany({ orderBy: { startDate: 'asc' } }),
           tx.shiftChangeRequest.findMany({ orderBy: { createdAt: 'asc' } }),
           tx.availabilitySlot.findMany({ orderBy: [{ membershipId: 'asc' }, { createdAt: 'asc' }] }),
@@ -763,6 +788,8 @@ export class PrivacyService {
         await tx.memberDocument.deleteMany({ where: { membershipId: own.id } });
         await tx.memberProfile.deleteMany({ where: { membershipId: own.id } });
         await tx.weeklySummarySend.deleteMany({ where: { membershipId: own.id } });
+        // Asistan sohbetini yalnız kişinin kendisi görür: soruları, yanıtları ve hazırlanan yanıt işleriyle silinir.
+        await tx.aiConversation.deleteMany({ where: { membershipId: own.id } });
         ownMemberships.push({ accountId: m.accountId, membershipId: own.id });
         await audit(tx, { accountId: m.accountId, userId }, { action: 'member.self_deleted', entityType: 'MEMBER', entityId: own.id });
       });

@@ -1,12 +1,14 @@
 import { cancellationReason, afterCancellation, wasCancelled } from './marketplace-cancellations';
 import { localClock, recordedClock, zonedInstant } from '../../common/clock';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Access } from '../../access/access';
 import { seesCost } from '../../stock/cost-access';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
+import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
 import { tillExpired } from '../drawer/session-day';
@@ -14,6 +16,7 @@ import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { storedCart } from '../qr/cart';
+import { seenView } from '../qr/feedback-seen';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { channelPrices } from './channels';
@@ -314,24 +317,48 @@ export async function panel(tx: Tx, s: BranchScope) {
   };
 }
 
-export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string) {
+/** Rapora bakılacak ürünler: virgülle ayrılmış kimlikler. Boşsa süzgeç yoktur. */
+const REPORT_ITEMS_MAX = 100;
+export function reportItems(raw: unknown): string[] {
+  if (raw === undefined || raw === '') return [];
+  const ids = [...new Set(String(raw).split(',').map(v => v.trim().toLowerCase()).filter(Boolean))];
+  if (typeof raw !== 'string' || ids.some(id => !isUUID(id))) throw new BadRequestException('Ürün süzgeci geçersiz.');
+  if (ids.length > REPORT_ITEMS_MAX) throw new BadRequestException(tmsg('Raporda en çok {max} ürün seçin.', { max: REPORT_ITEMS_MAX }));
+  return ids;
+}
+
+/**
+ * QR menü raporu. `items` verilirse tıklama, ürün, kategori ve saat sayıları yalnız
+ * o ürünleri sayar; menü açılışı, doluluk ve görüşler ürüne bağlı olmadığından değişmez.
+ */
+export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = [], seen?: boolean) {
+  const asOf = new Date();
   const { branchId } = s;
+  if (items.length && await tx.posMenuItem.count({ where: { businessId: s.businessId, id: { in: items } } }) !== items.length) throw new NotFoundException('Ürün bulunamadı.');
   const today = localClock(new Date(), s.timezone).day;
   const [y, m, d] = today.split('-').map(Number);
   const range = deliveryReportRange(from ?? (to ? undefined : new Date(Date.UTC(y, m - 1, d - 29)).toISOString().slice(0, 10)), to, s.timezone);
   const createdAt = { gte: range.fromAt, lt: range.until };
-  const visits = await tx.posQrVisit.findMany({ where: { branchId, createdAt } });
+  const visits = await tx.posQrVisit.findMany({
+    where: { branchId, createdAt, ...(items.length ? { OR: [{ itemId: null }, { itemId: { in: items } }] } : {}) },
+    select: { itemId: true, sessionHash: true, occupancyBp: true, createdAt: true },
+  });
   const allFeedback = await tx.posQrFeedback.findMany({
     where: { accountId: s.accountId, branchId, createdAt }, orderBy: { createdAt: 'desc' },
-    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true },
+    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true, seenAt: true, seenByName: true },
   });
+  // Görüldü süzgeci yalnız listeyi daraltır; toplamlar aralığın bütün görüşlerinindir.
+  const listed = allFeedback.filter(f => seen === undefined || !!f.seenAt === seen).slice(0, 300);
   const complaints = new Map((await tx.posComplaint.findMany({
-    where: { accountId: s.accountId, feedbackId: { in: allFeedback.slice(0, 300).map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
+    where: { accountId: s.accountId, feedbackId: { in: listed.map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
   })).map(c => [c.feedbackId!, c]));
+  const [{ n: complained }] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM pos_qr_feedback f JOIN pos_complaints c ON c.feedback_id = f.id AND c.account_id = f.account_id
+    WHERE f.account_id = ${s.accountId}::uuid AND f.branch_id = ${branchId}::uuid AND f.created_at >= ${range.fromAt} AND f.created_at < ${range.until}`;
   const tableIds = [...new Set(allFeedback.flatMap(f => f.tableId ? [f.tableId] : []))];
   const tableNames = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
-  const feedback = allFeedback.slice(0, 300).map(({ tableId, ...f }) => ({
-    ...f, table: tableId ? tableNames.get(tableId) ?? null : null,
+  const feedback = listed.map(({ tableId, seenAt, seenByName, ...f }) => ({
+    ...f, ...seenView({ seenAt, seenByName }), table: tableId ? tableNames.get(tableId) ?? null : null,
     complaint: complaints.has(f.id) ? { id: complaints.get(f.id)!.id, number: complaints.get(f.id)!.number } : null,
   }));
   const rated = allFeedback.filter(f => f.stars != null);
@@ -351,33 +378,42 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     select: { id: true, name: true, menuCategory: { select: { name: true } } },
   });
   const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: { not: null }, tableId: { not: null }, createdAt } });
+  const hitsOf = new Map<string, typeof visits>();
+  for (const v of visits) if (v.itemId) (hitsOf.get(v.itemId) ?? hitsOf.set(v.itemId, []).get(v.itemId)!).push(v);
+  const boughtBy = new Map<string, Set<string>>();
+  for (const q of requests) if (q.lineId && paid.has(q.lineId)) (boughtBy.get(q.itemId) ?? boughtBy.set(q.itemId, new Set()).get(q.itemId)!).add(q.sessionHash);
   const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, opens: 0, clicks: 0, occupancy: [] as number[] }));
+  // Saat dilimi çevirisi pahalıdır (200 bin kayıtta 15 sn); aynı çeyrek saatin yerel saati birdir, bir kez çevrilir.
+  const hourOf = new Map<number, number>();
   for (const v of visits) {
-    const bucket = buckets[Math.floor(localClock(v.createdAt, s.timezone).minute / 60)];
+    const quarter = Math.floor(v.createdAt.getTime() / 900_000);
+    let hour = hourOf.get(quarter);
+    if (hour === undefined) hourOf.set(quarter, hour = Math.floor(localClock(v.createdAt, s.timezone).minute / 60));
+    const bucket = buckets[hour];
     bucket[v.itemId ? 'clicks' : 'opens']++;
     if (v.occupancyBp !== null) bucket.occupancy.push(v.occupancyBp);
   }
   const opens = visits.filter(v => !v.itemId).length;
   const clicks = visits.length - opens;
   const share = (n: number, total: number) => total ? Math.round(n * 10000 / total) : 0;
-  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy), shareBp: share(row.opens + row.clicks, visits.length) }));
+  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy), shareBp: items.length ? share(row.clicks, clicks) : share(row.opens + row.clicks, visits.length) }));
   const productRows = products.map(p => {
-    const hits = visits.filter(v => v.itemId === p.id);
+    const hits = hitsOf.get(p.id)!;
     const seen = new Set(hits.map(v => v.sessionHash));
-    const bought = new Set(requests.filter(r => r.itemId === p.id && r.lineId && paid.has(r.lineId) && seen.has(r.sessionHash)).map(r => r.sessionHash));
-    return { name: p.name, category: p.menuCategory?.name ?? null, clicks: hits.length, views: seen.size, bought: bought.size,
+    const bought = new Set([...boughtBy.get(p.id) ?? []].filter(h => seen.has(h)));
+    return { itemId: p.id, name: p.name, category: p.menuCategory?.name ?? null, clicks: hits.length, views: seen.size, bought: bought.size,
       missedBp: Math.round((seen.size - bought.size) * 10000 / seen.size) };
   }).sort((a, b) => b.clicks - a.clicks || a.name.localeCompare(b.name, 'tr'));
   const byCategory = new Map<string, number>();
   for (const p of productRows) byCategory.set(p.category ?? '', (byCategory.get(p.category ?? '') ?? 0) + p.clicks);
   return {
-    range: { from: range.from, to: range.to },
+    range: { from: range.from, to: range.to }, items, asOf,
     totals: {
-      opens, clicks, sessions: new Set(visits.map(v => v.sessionHash)).size, feedback: allFeedback.length,
+      opens, clicks, sessions: new Set(visits.filter(v => !items.length || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length, unseen: allFeedback.filter(f => !f.seenAt).length,
       avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,
       recommendBp: recommended.length ? share(recommended.filter(f => f.recommend).length, recommended.length) : null,
       moods: { GOOD: allFeedback.filter(f => f.mood === 'GOOD').length, OK: allFeedback.filter(f => f.mood === 'OK').length, BAD: allFeedback.filter(f => f.mood === 'BAD').length },
-      complaints: complaints.size,
+      complaints: complained,
     },
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),

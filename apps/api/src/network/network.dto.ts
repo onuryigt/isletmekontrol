@@ -157,6 +157,8 @@ export class DispatchDto extends TargetDto {
   @IsOptional() @IsISO8601() dueAt?: string;
   @IsOptional() @IsBoolean() urgent?: boolean;
   @IsOptional() @IsBoolean() photoRequired?: boolean;
+  /** Şube bitirince görev kapanmaz, merkez onayı bekler. */
+  @IsOptional() @IsBoolean() approvalRequired?: boolean;
 }
 
 export class RangeQueryDto {

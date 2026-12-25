@@ -291,7 +291,8 @@ export class TerminalAccessController {
     const ctx = await this.auth.staff(h.authorization, h['x-pos-session'], { write: true });
     if (!ctx.access.has('TASK_VIEW')) throw new ForbiddenException();
     const task = await this.tasks.get(ctx.access, id);
-    if (task.branchId !== ctx.branchId || !task.canComplete) throw new ForbiddenException();
+    // Onay bekleyen görevde yanıtı kaybolan "bitir" isteğinin tekrarı da geçer; sonucu değişmez.
+    if (task.branchId !== ctx.branchId || !(task.canComplete || task.canWithdraw)) throw new ForbiddenException();
     return ctx.access;
   }
 

@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
 import {
+  AttendeeScoreDto,
   CancelSessionDto,
   CodeCheckInDto,
   CreateNeedDto,
@@ -104,6 +105,12 @@ export class TrainingSessionsController {
   @Delete(':id/attendees/:membershipId')
   removeAttendee(@CurrentAccess() access: Access, @Id() id: string, @Id('membershipId') membershipId: string) {
     return this.service.removeAttendee(access, id, membershipId);
+  }
+
+  /** Katılanın puanı (0-100). Oturum bittikten sonra da düzeltilir; belgesindeki puan da değişir. */
+  @Put(':id/attendees/:membershipId/score')
+  score(@CurrentAccess() access: Access, @Id() id: string, @Id('membershipId') membershipId: string, @Body() dto: AttendeeScoreDto) {
+    return this.service.setScore(access, id, membershipId, dto.score);
   }
 
   @Post(':id/check-in')

@@ -53,6 +53,9 @@ Sunucu tarafı hazır; ekran yapılacak (İşlem geçmişi). Bugünkü alanlar d
 - **İzin ayarı** (`leave.settings_updated`): `rejectReasonRequired`. Hazır izin hakkı ve izin türü ayarlarının eski değeri yazılmaz.
 - **Çalışma bölümü:** `department.updated` (`name`, `sortOrder`), `department.archived` ve `department.restored` (`archived`). `meta.name` bölümün bugünkü adıdır.
 - **Giriş kaydı** (`attendance.updated`): `clockInAt`, `clockOutAt`, `department` (bölümün adı; `null` bölümsüz).
+- **Görevde merkez onayı** (`task.approval_changed`): `approvalRequired`.
+- **Denetim itirazı kararı** (`inspection.appeal_decided`): `scorePct` ve `passed`; itiraz reddedilince ikisi de gelmez.
+- **Eğitim puanı** (`training.session_scored`): `score`; `item` katılan kişidir.
 
 İzin adı (`item`) ve işlem adı (`label`) işlem listesindeki gibi Türkçe gelebilir; ekran kendi sözlüğünden çevirir.
 
@@ -63,3 +66,7 @@ Bütün şubelerde stok değerini göremeyen kişiye stok, üretim ve satın alm
 ## İzin nedeni
 
 Bütün hesabın izinlerini göremeyen kişiye (`LEAVE_APPROVE` ya da `LEAVE_MANAGE` hesap kapsamında yok) `leave.*` kayıtlarının `meta.type` ve `meta.note` alanları gelmez; dosyada da yoktur. Kişi, tarih ve karar kalır. Ret nedeni işlem kaydına hiç yazılmaz.
+
+## Eğitim puanı
+
+Bütün hesabın personel dosyasını göremeyen kişiye (`PERSONNEL_VIEW` ya da `PERSONNEL_MANAGE` hesap kapsamında yok) `training.*` kayıtlarının puanı gelmez; dosyada da yoktur. Kişinin adı ve oturum kalır.

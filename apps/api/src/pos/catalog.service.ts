@@ -838,7 +838,7 @@ export class PosCatalogService {
       await applyDuePrices(tx, ctx.accountId, ctx.businessId);
       // M20: açılma zamanı gelen tükendi işareti pakete girmeden kalkar (zamanlayıcı kapalı olsa da).
       if ((await expireStockOuts(tx, ctx.accountId, { branchId: ctx.branchId })).length) this.events.publish(ctx.branchId, { type: 'menu' });
-      const [categories, items, barcodes, methods, notes, defs, limits] = await Promise.all([
+      const [categories, items, barcodes, methods, notes, defs, limits, drafts] = await Promise.all([
         tx.posMenuCategory.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItem.findMany({
           where: { businessId: ctx.businessId, archivedAt: null, active: true },
@@ -850,7 +850,9 @@ export class PosCatalogService {
         tx.posNotePreset.findMany({ where: { businessId: ctx.businessId, archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { text: 'asc' }], select: { id: true, text: true, sortOrder: true, itemIds: true, categoryIds: true } }),
         loadMenuDefs(tx, ctx.businessId, ctx.branchId, null),
         dailyLimits(tx, ctx),
+        tx.posMenuItem.groupBy({ by: ['menuCategoryId'], where: { businessId: ctx.businessId, archivedAt: null, active: false } }),
       ]);
+      const draftOnly = draftCategories(categories, items, drafts);
       await applyChannel(tx, ctx.branchId, channel, defs);
       // POS-2: seçim grupları bir kez, ürünler kimlikleriyle anar.
       const optionGroups = new Map<string, unknown>();
@@ -899,7 +901,7 @@ export class PosCatalogService {
         .filter((i) => i.kind === 'SET' || !pausedGroupBlocker(defs.items.get(i.id)?.groups ?? []));
       const body = {
         terminal: { id: ctx.terminalId, name: ctx.terminalName, branchName: ctx.branchName, businessName: ctx.businessName, timezone: ctx.timezone, currency: ctx.currency },
-        categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos, kind: c.kind, imageUrl: imageUrlOf(c.imageKey), courseNo: c.courseNo ?? null })),
+        categories: categories.map((c) => ({ id: c.id, name: c.name, nameI18n: i18nOf(c.nameI18n), color: c.color, sortOrder: c.sortOrder, parentId: c.parentId && live.has(c.parentId) ? c.parentId : null, showOnPos: c.showOnPos && !draftOnly.has(c.id), kind: c.kind, imageUrl: imageUrlOf(c.imageKey), courseNo: c.courseNo ?? null })),
         items: sellable,
         topSellingItemIds: sellableTop(await topSellers(tx, ctx), sellable),
         paymentMethods: methods.map((m) => ({ id: m.id, kind: m.kind, name: m.name, ...methodFlags(m), ...(!this.cardTerminal.available ? { terminalAvailable: false } : {}) })),
@@ -1029,4 +1031,16 @@ function slotView(s: CatalogItem['slots'][number], groupIds: (groups: PackageGro
       return { menuItemId: c.menuItemId, name: c.name, listPrice: c.listPrice, priceDelta: c.priceDelta, isDefault: c.isDefault, taxRateBp: c.taxRateBp, groupIds: groupIds(groups), conditions: conditionsOf(groups), ...(Object.keys(hidden).length ? { hiddenOptions: hidden } : {}) };
     }),
   };
+}
+
+/** Yalnız satışa kapalı (taslak) ürünü olan kategoriler: kasada boş sekme olarak durmasın. Hiç ürünü olmayan kategori eskisi gibi görünür. */
+export function draftCategories(categories: { id: string; parentId: string | null }[], active: { menuCategoryId: string | null }[], drafts: { menuCategoryId: string | null }[]): Set<string> {
+  const parent = new Map(categories.map((c) => [c.id, c.parentId]));
+  const chains = (rows: { menuCategoryId: string | null }[]) => {
+    const out = new Set<string>();
+    for (const r of rows) for (let id = r.menuCategoryId; id && !out.has(id); id = parent.get(id) ?? null) out.add(id);
+    return out;
+  };
+  const selling = chains(active);
+  return new Set([...chains(drafts)].filter((id) => !selling.has(id)));
 }
