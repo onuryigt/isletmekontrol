@@ -61,7 +61,7 @@ describe('yapay zekâ ile belgeden okuma', () => {
     const reader = new AiInvoiceReader({ spendFor, invoiceReadStatus: jest.fn() } as never, provider);
     expect(reader.enabled).toBe(true);
     const draft = await reader.read({ fileName: 'f.png', mimeType: 'image/png', bytes: Buffer.from('x'), access: {} as never });
-    expect(spendFor).toHaveBeenCalledWith(expect.anything(), 'INVOICE_READ', expect.any(Function));
+    expect(spendFor).toHaveBeenCalledWith(expect.anything(), 'INVOICE_READ', expect.any(Function), { unreadable: expect.any(Function) });
     expect(provider.documentCalls).toEqual([{ model: model.key, kind: 'INVOICE', fileName: 'f.png', mimeType: 'image/png' }]);
     expect(draft.lines).toHaveLength(2);
     expect(draft.warnings[draft.warnings.length - 1]).toBe('Bu okuma 2 yapay zekâ kredisi harcadı.');
