@@ -67,38 +67,85 @@ export async function freeInvoiceStock(tx: Tx, orderId: string) {
 /** Teslimin ayı kapanmış olabilir; düşüm, malın faturayla girdiği günden önceye yazılmaz. */
 const later = (a: Date, b: Date) => (a > b ? a : b);
 
-/** Faturayla stoğa girmiş ama geri çevrilmiş malı, faturanın girdiği depodan ve maliyetiyle düşer. */
+/** Stoğa giren ya da stoktan düşen malın bir kısmı: nereden, hangi partiden, hangi maliyetle. */
+interface Part {
+  warehouseId: string;
+  productId: string;
+  unitCost: Dec | undefined;
+  businessDate: Date;
+  /** Boş: hiçbir partiye yazılmamış. */
+  lotId: string | null;
+  quantity: Dec;
+}
+
+/** Hareketlerin partilere bölünmüş hâli, en yeniden eskiye. */
+async function partsOf(tx: Tx, where: { sourceType: string; sourceId: { in: string[] }; productId?: { in: string[] } }) {
+  if (!where.sourceId.in.length) return [];
+  const moves = await tx.stockMovement.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { id: true, sourceId: true, warehouseId: true, productId: true, quantity: true, unitCost: true, costGiven: true, businessDate: true } });
+  const lots = new Map<string, { lotId: string | null; quantity: Dec }[]>();
+  for (const a of await tx.stockLotAllocation.findMany({ where: { movementId: { in: moves.map((m) => m.id) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { movementId: true, lotId: true, quantity: true } })) lots.set(a.movementId, [...(lots.get(a.movementId) ?? []), a]);
+  return moves.flatMap(({ id, unitCost, costGiven, quantity, ...m }) => {
+    const own = lots.get(id) ?? [];
+    const rest = own.reduce((left, a) => left.sub(a.quantity), quantity);
+    return [...own, ...(rest.isZero() ? [] : [{ lotId: null, quantity: rest }])].map((x) => ({ ...m, unitCost: costGiven === false ? undefined : (unitCost ?? undefined), lotId: x.lotId, quantity: x.quantity }));
+  });
+}
+
+/** Teslim satırlarının geri çevrildiği için şu an stoktan düşük duran malı; geri konanlar düşülmüş. */
+async function refusedNow(tx: Tx, lineIds: string[]) {
+  const out = new Map<string, Part & { lineId: string }>();
+  for (const { sourceId, quantity, ...m } of await partsOf(tx, { sourceType: REFUSED, sourceId: { in: lineIds } })) {
+    const key = [sourceId, m.warehouseId, m.productId, m.unitCost?.toString() ?? '', m.businessDate.getTime(), m.lotId].join('|');
+    out.set(key, { ...m, lineId: sourceId!, quantity: (out.get(key)?.quantity ?? ZERO).sub(quantity) });
+  }
+  return [...out.values()].filter((g) => g.quantity.gt(0));
+}
+
+/** Düşülen malın bu girişten çıkmış olma olasılığı: önce fiyatı, sonra düşüm günü, sonra partisi uymalı. 0: bu girişten değil. */
+function likeness(refused: Part, entered: Part, receiptDate: Date): number {
+  if (refused.productId !== entered.productId || refused.warehouseId !== entered.warehouseId) return 0;
+  const [a, b] = [refused.unitCost, entered.unitCost];
+  if (a && b ? a.sub(b).abs().gte(0.01) : !!a || !!b) return 0;
+  return 1 + (later(receiptDate, entered.businessDate).getTime() === refused.businessDate.getTime() ? 2 : 0) + (refused.lotId && refused.lotId === entered.lotId ? 1 : 0);
+}
+
+/** Faturaların stoktaki girişleri. */
+async function enteredBy(tx: Tx, invoiceIds: string[], productIds?: string[]) {
+  const entries = await tx.stockEntry.findMany({ where: { invoiceId: { in: invoiceIds }, status: 'ACTIVE' }, select: { id: true } });
+  return partsOf(tx, { sourceType: 'STOCK_ENTRY', sourceId: { in: entries.map((e) => e.id) }, ...(productIds && { productId: { in: productIds } }) });
+}
+
+/**
+ * Faturayla stoğa girmiş ama geri çevrilmiş malı, faturanın girdiği depodan,
+ * partiden ve maliyetiyle düşer. Önceki retlerin aynı girişlerden düştüğü kısım
+ * yeniden kullanılmaz.
+ */
 export async function removeRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderId: string, rows: readonly { lineId: string; productId: string; base: Dec; date: Date; note: string }[]) {
   if (!rows.length) return;
   const linked = await tx.purchaseInvoiceLineLink.findMany({ where: { orderId }, select: { invoiceId: true } });
-  const stocked = await tx.stockEntryLine.findMany({
-    where: { productId: { in: rows.map((r) => r.productId) }, entry: { invoiceId: { in: [...linked.map((l) => l.invoiceId), ...(await wholeInvoices(tx, orderId))] }, status: 'ACTIVE' } },
-    select: { productId: true, baseQuantity: true, baseCost: true, entryId: true, entry: { select: { warehouseId: true, entryDate: true } } },
-    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-  });
-  const lots = new Map((await tx.stockLotAllocation.findMany({ where: { sourceType: 'STOCK_ENTRY', sourceId: { in: stocked.map((l) => l.entryId) }, quantity: { gt: 0 } }, select: { sourceId: true, productId: true, lotId: true } })).map((a) => [`${a.sourceId}:${a.productId}`, a.lotId]));
-  const left = stocked.map((l) => ({ ...l, left: l.baseQuantity }));
+  const left = await enteredBy(tx, [...linked.map((l) => l.invoiceId), ...(await wholeInvoices(tx, orderId))], rows.map((r) => r.productId));
+  const lines = await tx.purchaseReceiptLine.findMany({ where: { receipt: { orderId } }, select: { id: true, receipt: { select: { receiptDate: true } } } });
+  const dateOf = new Map(lines.map((l) => [l.id, l.receipt.receiptDate]));
+  for (const g of await refusedNow(tx, lines.map((l) => l.id))) {
+    let used = g.quantity;
+    for (const { l } of left.map((l) => ({ l, like: likeness(g, l, dateOf.get(g.lineId)!) })).filter((x) => x.like > 0).sort((a, b) => b.like - a.like)) {
+      const quantity = l.quantity.lt(used) ? l.quantity : used;
+      l.quantity = l.quantity.sub(quantity);
+      used = used.sub(quantity);
+    }
+  }
   const inputs = rows.flatMap((r) => {
     let rest = r.base;
     const mine = left.filter((l) => l.productId === r.productId);
     return mine.flatMap((l, i) => {
-      const quantity = i === mine.length - 1 || l.left.gte(rest) ? rest : l.left;
+      const quantity = i === mine.length - 1 || l.quantity.gte(rest) ? rest : l.quantity;
       if (quantity.lte(0)) return [];
       rest = rest.sub(quantity);
-      l.left = l.left.sub(quantity);
-      return [{ warehouseId: l.entry.warehouseId, productId: r.productId, type: 'PURCHASE_REVERSAL' as const, quantity: quantity.neg(), unitCost: l.baseCost ?? undefined, businessDate: later(r.date, l.entry.entryDate), sourceType: REFUSED, sourceId: r.lineId, note: r.note, lotId: lots.get(`${l.entryId}:${r.productId}`) ?? null }];
+      l.quantity = l.quantity.sub(quantity);
+      return [{ warehouseId: l.warehouseId, productId: r.productId, type: 'PURCHASE_REVERSAL' as const, quantity: quantity.neg(), unitCost: l.unitCost, businessDate: later(r.date, l.businessDate), sourceType: REFUSED, sourceId: r.lineId, note: r.note, lotId: l.lotId }];
     });
   });
   await entries.postMovements(tx, who, inputs);
-}
-
-/** Hareketin partilere dağılımı; partiye yazılmayan kısım boş partidir. */
-async function lotParts(tx: Tx, movements: readonly { id: string; quantity: Dec }[]) {
-  const rows = movements.length ? await tx.stockLotAllocation.findMany({ where: { movementId: { in: movements.map((m) => m.id) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { movementId: true, lotId: true, quantity: true } }) : [];
-  return (m: { id: string; quantity: Dec }) => {
-    const parts: { lotId: string | null; quantity: Dec }[] = rows.filter((a) => a.movementId === m.id);
-    return [...parts, { lotId: null, quantity: parts.reduce((left, a) => left.sub(a.quantity), m.quantity) }].filter((x) => !x.quantity.isZero());
-  };
 }
 
 /**
@@ -108,39 +155,19 @@ async function lotParts(tx: Tx, movements: readonly { id: string; quantity: Dec 
  */
 export async function restoreRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, rows: readonly { lineId: string; base: Dec; date: Date; note: string }[], leaving?: string) {
   if (!rows.length) return;
-  const own = leaving ? await tx.stockEntryLine.findMany({ where: { entry: { invoiceId: leaving, status: 'ACTIVE' } }, select: { productId: true, baseCost: true, entryId: true, entry: { select: { warehouseId: true, entryDate: true } } } }) : [];
-  const ownLots = new Set((await tx.stockLotAllocation.findMany({ where: { sourceType: 'STOCK_ENTRY', sourceId: { in: own.map((l) => l.entryId) }, quantity: { gt: 0 } }, select: { lotId: true } })).map((a) => a.lotId));
-  const inputs = [];
-  for (const r of rows) {
-    type Group = { warehouseId: string; productId: string; unitCost: Dec | undefined; businessDate: Date; lotId: string | null; left: Dec };
-    const out = new Map<string, Group>();
-    const moves = await tx.stockMovement.findMany({ where: { sourceType: REFUSED, sourceId: r.lineId }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { id: true, warehouseId: true, productId: true, quantity: true, unitCost: true, costGiven: true, businessDate: true } });
-    const partsOf = await lotParts(tx, moves);
-    for (const m of moves) {
-      const unitCost = m.costGiven ? (m.unitCost ?? undefined) : undefined;
-      for (const part of partsOf(m)) {
-        const key = [m.warehouseId, m.productId, unitCost?.toString() ?? '', m.businessDate.getTime(), part.lotId].join('|');
-        const g = out.get(key) ?? { warehouseId: m.warehouseId, productId: m.productId, unitCost, businessDate: m.businessDate, lotId: part.lotId, left: ZERO };
-        out.set(key, { ...g, left: g.left.sub(part.quantity) });
-      }
-    }
-    // Giden faturanın payı: fiyatı, düşüm günü ve partisi en çok uyan.
-    const likeness = (g: Group) =>
-      Math.max(0, ...own.map((l) => {
-        if (l.productId !== g.productId || l.entry.warehouseId !== g.warehouseId) return 0;
-        if (l.baseCost && g.unitCost ? l.baseCost.sub(g.unitCost).abs().gte(0.01) : !!l.baseCost || !!g.unitCost) return 0;
-        return 1 + (later(r.date, l.entry.entryDate).getTime() === g.businessDate.getTime() ? 2 : 0) + (g.lotId && ownLots.has(g.lotId) ? 1 : 0);
-      }));
+  const own = leaving ? await enteredBy(tx, [leaving]) : [];
+  const refused = await refusedNow(tx, rows.map((r) => r.lineId));
+  const inputs = rows.flatMap((r) => {
     let rest = r.base;
-    const groups = [...out.values()].filter((g) => g.left.gt(0)).map((g) => ({ g, like: likeness(g) }));
-    for (const { g: { left, lotId, ...g } } of groups.sort((a, b) => b.like - a.like)) {
+    const groups = refused.filter((g) => g.lineId === r.lineId).map((g) => ({ g, like: Math.max(0, ...own.map((l) => likeness(g, l, r.date))) }));
+    return groups.sort((a, b) => b.like - a.like).flatMap(({ g: { lineId, lotId, quantity: left, ...g } }) => {
       const quantity = left.lt(rest) ? left : rest;
-      if (quantity.lte(0)) continue;
+      if (quantity.lte(0)) return [];
       rest = rest.sub(quantity);
       // Boş liste: bu kısım hiçbir partiden çıkmamıştı, partisiz döner.
-      inputs.push({ ...g, type: 'PURCHASE' as const, quantity, sourceType: REFUSED, sourceId: r.lineId, note: r.note, lotShares: lotId ? [{ lotId, quantity }] : [] });
-    }
-  }
+      return [{ ...g, type: 'PURCHASE' as const, quantity, sourceType: REFUSED, sourceId: lineId, note: r.note, lotShares: lotId ? [{ lotId, quantity }] : [] }];
+    });
+  });
   await entries.postMovements(tx, who, inputs);
 }
 
