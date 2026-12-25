@@ -1,0 +1,136 @@
+import 'reflect-metadata';
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { Client } from 'pg';
+import request from 'supertest';
+import { defaults } from '../src/pos/delivery/settings';
+import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
+import { kitchenApp } from './pos6-kit';
+
+jest.setTimeout(120000);
+type Row = Record<string, string | number | null>;
+describe('QR raporu: ürün süzgeci ve dosya', () => {
+  let app: INestApplication, db: Client, a: DeliveryKit, b: DeliveryKit;
+  let tea: string, coffee: string, cake: string, water: string;
+  const report = async (query = '') => (await a.api.get(a.panel + '/report' + query).expect(200)).body;
+  const file = async (query: string, lang = 'tr') => {
+    const res = await a.api.get(a.panel + '/report/export' + query).set('accept-language', lang).buffer(true).parse((r, done) => {
+      const parts: Buffer[] = []; r.on('data', (c: Buffer) => parts.push(c)); r.on('end', () => done(null, Buffer.concat(parts)));
+    }).expect(200);
+    return { headers: res.headers as Record<string, string>, body: res.body as Buffer };
+  };
+  const csv = async (query: string, lang?: string) => {
+    const [head, ...rows] = (await file(query, lang)).body.toString('utf8').replace(/^\uFEFF/, '').trimEnd().split('\r\n').map(l => l.split(';'));
+    return { head, rows };
+  };
+  const pct = (bp: number | null) => bp === null ? '' : Number.isInteger(bp / 100) ? String(bp / 100) : (bp / 100).toFixed(2).replace('.', ',');
+
+  beforeAll(async () => {
+    ({ app, db } = await kitchenApp());
+    a = await deliveryKit(app, 'Rapor A'); b = await deliveryKit(app, 'Rapor B');
+    const { businessId } = a;
+    const cat = async (name: string) => (await a.api.post('/pos/menu/categories').send({ businessId, name }).expect(201)).body.id as string;
+    const food = async (name: string, menuCategoryId: string) => (await a.api.post('/pos/menu/items').send({ businessId, name, price: 1000, taxRateBp: 1000, menuCategoryId }).expect(201)).body.id as string;
+    const drinks = await cat('Sıcak içecek');
+    [tea, coffee, water, cake] = [await food('Çay', drinks), await food('=Kahve', drinks), await food('Su', drinks), await food('Kek', await cat('Tatlı'))];
+    await a.save('/menu', { ...defaults.qr, published: true });
+    const code = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string | null }) => l.id === null).url.split('#')[1];
+    const visit = (session: string, itemId?: string) => request(app.getHttpServer()).post('/pos/qr/visit').set('x-menu-token', code).send({ session, ...(itemId ? { itemId } : {}) }).expect(201);
+    const [first, second] = [randomUUID(), randomUUID()];
+    const at = (hour: number) => new Date(new Date(Date.now() - 86_400_000).setUTCHours(hour, 30, 0, 0)).toISOString();
+    const stamp = (hour: number) => db.query("UPDATE pos_qr_visits SET created_at = $2 WHERE account_id = $1 AND created_at > now() - interval '5 minutes'", [a.accountId, at(hour)]);
+    for (const itemId of [undefined, undefined, tea, tea, coffee]) await visit(first, itemId);
+    await stamp(6);
+    for (const itemId of [undefined, cake, a.item, tea]) await visit(second, itemId);
+    await stamp(10);
+  });
+  afterAll(async () => { await db?.end(); await app?.close(); });
+
+  it('her tablonun CSV satırı ekrandaki sayıyla aynıdır; formül gibi başlayan ad metin kalır', async () => {
+    const r = await report();
+    expect(r.totals).toMatchObject({ opens: 3, clicks: 6, sessions: 2 });
+    const products = await csv('?format=csv&table=products');
+    expect(products.head).toEqual(['Ürün', 'Kategori', 'Ürün tıklaması', 'Bakan misafir', 'Alan misafir', 'Bakıp almayan (%)']);
+    expect(products.rows).toEqual(r.products.map((p: Row) => [String(p.name).startsWith('=') ? "'" + p.name : p.name, p.category ?? 'Kategorisiz', String(p.clicks), String(p.views), String(p.bought), pct(p.missedBp as number)]));
+    expect(products.rows).toHaveLength(4);
+    const categories = await csv('?format=csv&table=categories');
+    expect(categories.rows).toEqual(r.categories.map((c: Row) => [c.name ?? 'Kategorisiz', String(c.clicks), pct(c.shareBp as number)]));
+    const hours = await csv('?format=csv&table=hours');
+    expect(hours.rows).toEqual(r.hours.map((h: Row) => [String(h.hour).padStart(2, '0') + ':00', String(h.opens), String(h.clicks), pct(h.shareBp as number), pct(h.occupancyBp as number | null)]));
+    expect(hours.rows[9].slice(0, 3)).toEqual(['09:00', '2', '3']);
+  });
+
+  it('ürün süzgeci tıklama, kategori ve saatleri daraltır; menü açılışı aynı kalır; dosya da süzülür', async () => {
+    const r = await report('?items=' + [tea, cake].join(','));
+    expect(r.items).toEqual([tea, cake]);
+    expect(r.totals).toMatchObject({ opens: 3, clicks: 4, sessions: 2 });
+    expect(r.products.map((p: Row) => [p.itemId, p.clicks])).toEqual([[tea, 3], [cake, 1]]);
+    expect(r.categories).toEqual([{ name: 'Sıcak içecek', clicks: 3, shareBp: 7500 }, { name: 'Tatlı', clicks: 1, shareBp: 2500 }]);
+    expect(r.hours.filter((h: Row) => h.clicks).map((h: Row) => [h.hour, h.opens, h.clicks, h.shareBp])).toEqual([[9, 2, 2, 5000], [13, 1, 2, 5000]]);
+    expect((await report('?items=' + coffee)).totals).toMatchObject({ opens: 3, clicks: 1, sessions: 1 });
+    expect((await csv('?format=csv&items=' + tea)).rows).toEqual([['Çay', 'Sıcak içecek', '3', '2', '0', '100']]);
+    // Tıklanmamış ürün boş tablo verir, hata vermez.
+    expect((await report('?items=' + water))).toMatchObject({ products: [], categories: [], totals: { opens: 3, clicks: 0, sessions: 0 } });
+  });
+
+  it('Excel bütün tabloları ve özeti taşır; başlıklar istek dilindedir', async () => {
+    const x = await file('?from=2026-01-01&to=2026-01-02');
+    expect(x.headers['content-type']).toContain('spreadsheetml');
+    expect(x.headers['content-disposition']).toBe('attachment; filename="qr_menu_2026-01-01_2026-01-02.xlsx"');
+    const text = (await file('')).body.toString('utf8');
+    for (const name of ['Özet', 'Ürünler', 'Kategoriler', 'Saatler']) expect(text).toContain(`<sheet name="${name}"`);
+    expect(text).toContain('=Kahve');
+    expect(text).not.toContain('<f>');
+    expect((await csv('?format=csv&table=hours', 'de')).head).toEqual(['Stunde', 'Menüaufrufe', 'Produktklicks', 'Anteil (%)', 'Tischbelegung beim Öffnen (%)']);
+    // "Aralık" sözlükte ay adıdır (December); özet satırı dönemi söylemeli.
+    const german = (await file('', 'de')).body.toString('utf8');
+    expect(german).toContain('Zeitraum');
+    expect(german).not.toContain('Dezember');
+    const one = (await file('?table=hours')).body.toString('utf8');
+    expect(one).toContain('<sheet name="Saatler"');
+    expect(one).not.toContain('<sheet name="Ürünler"');
+  });
+
+  it('yabancı ürün, bozuk istek, başka hesap ve izinsiz personel reddedilir', async () => {
+    for (const path of ['/report', '/report/export']) {
+      await a.api.get(a.panel + path + '?items=' + b.item).expect(404);
+      await a.api.get(a.panel + path + '?items=abc').expect(400);
+      await a.api.get(a.panel + path + '?items=' + Array.from({ length: 101 }, () => randomUUID()).join(',')).expect(400);
+      await a.api.get(a.panel + path + '?from=2025-01-01&to=2026-06-01').expect(400);
+      await b.api.get(a.panel + path).expect(404);
+    }
+    await a.api.get(a.panel + '/report/export?format=pdf').expect(400);
+    await a.api.get(a.panel + '/report/export?table=visits').expect(400);
+    const staff = await a.kit.invite('Personel', [{ branchId: a.branchId }], 'Rapor Personeli');
+    await a.kit.api(staff).get(a.panel + '/report/export').expect(403);
+    const other = (await a.api.post('/branches').send({ businessId: a.businessId, name: 'Öteki' }).expect(201)).body.id;
+    const manager = await a.kit.invite('Şube Müdürü', [{ branchId: other }], 'Öteki müdür');
+    expect([403, 404]).toContain((await a.kit.api(manager).get(a.panel + '/report/export')).status);
+  });
+
+  it('bir yılın ziyaretleri yerel saate dağılır; saat dilimi her kayıtta yeniden çevrilmez', async () => {
+    const from = new Date(Date.now() - 340 * 86_400_000).toISOString().slice(0, 10), to = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
+    await db.query(`INSERT INTO pos_qr_visits (id, account_id, branch_id, session_hash, item_id, created_at)
+      SELECT gen_random_uuid(), $1, $2, 'yil-' || n % 9000, CASE WHEN n % 4 = 0 THEN NULL ELSE $3::uuid END, $4::date + (1 + n % 299) * interval '1 day' + (n % 24) * interval '1 hour' + (n % 15) * interval '1 minute'
+      FROM generate_series(1, 20000) n`, [a.accountId, a.branchId, tea, from]);
+    // Çeviri pahalıdır: 200 bin ziyarette her kayıt çevrilince rapor sunucuyu 15 saniye tutuyordu.
+    const convert = jest.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    const r = await report(`?from=${from}&to=${to}&items=${tea}`);
+    const calls = convert.mock.calls.length;
+    convert.mockRestore();
+    expect(calls).toBeLessThan(299 * 24 + 100);
+    expect(r.totals).toMatchObject({ opens: 5000, clicks: 15000 });
+    const sums = (await db.query("SELECT extract(hour FROM created_at AT TIME ZONE 'UTC' AT TIME ZONE $2)::int AS hour, count(*) FILTER (WHERE item_id IS NULL)::int AS opens, count(item_id)::int AS clicks FROM pos_qr_visits WHERE branch_id = $1 AND session_hash LIKE 'yil-%' GROUP BY 1 ORDER BY 1", [a.branchId, r.timezone])).rows;
+    expect(r.hours.map((h: Row) => ({ hour: h.hour, opens: h.opens, clicks: h.clicks }))).toEqual(sums);
+  });
+
+  it('şikâyete dönen görüş sayısı listenin ilk 300 satırıyla sınırlı değildir', async () => {
+    await db.query(`INSERT INTO pos_qr_feedback (id, account_id, branch_id, session_hash, stars, created_at)
+      SELECT gen_random_uuid(), $1, $2, 'toplu-' || n, 5, now() - n * interval '1 second' FROM generate_series(1, 301) n`, [a.accountId, a.branchId]);
+    const oldest = (await db.query("SELECT id FROM pos_qr_feedback WHERE account_id = $1 AND session_hash = 'toplu-301'", [a.accountId])).rows[0].id;
+    await a.api.post('/pos/complaints/' + a.branchId + '/from-feedback/' + oldest).expect(r => expect(r.status).toBeLessThan(300));
+    const r = await report();
+    expect(r.feedback).toHaveLength(300);
+    expect(r.totals).toMatchObject({ feedback: 301, complaints: 1 });
+  });
+});

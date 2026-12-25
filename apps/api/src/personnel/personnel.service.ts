@@ -290,7 +290,7 @@ export class PersonnelService {
       const [openTasks, overdueTasks] = covers(access, 'TASK_VIEW', ctx)
         ? await Promise.all([
             tx.task.count({ where: { assigneeId: id, status: 'OPEN' } }),
-            tx.task.count({ where: { assigneeId: id, status: 'OPEN', dueAt: { lt: now } } }),
+            tx.task.count({ where: { assigneeId: id, status: 'OPEN', submittedAt: null, dueAt: { lt: now } } }),
           ])
         : [null, null];
       const todayDate = dayDate(today);

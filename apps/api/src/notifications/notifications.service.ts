@@ -44,9 +44,10 @@ import { tmsg } from '../i18n/msg';
 import { recipientLanguage } from '../i18n/language';
 import { effectiveLanguage } from '../accounts/languages';
 import { t, type Lang } from '../i18n/dictionary';
+import { shorten } from '../common/shorten';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
-export type NotificationEntity = 'POS_APPROVAL' | 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'CASH_CLOSING' | 'STOCK_PRODUCT' | 'ACK_DOCUMENT' | 'SALE' | 'INVOICE' | 'ATTENDANCE_BREAK' | 'OVERTIME' | 'ATTENDANCE_CORRECTION' | 'OPERATIONAL_REQUEST' | 'INSPECTION' | 'ANNOUNCEMENT' | 'ATTENDANCE' | 'RELEASE_NOTE' | 'SUPPORT_TICKET' | 'REPORT_FILE';
+export type NotificationEntity = 'POS_APPROVAL' | 'LEAVE' | 'TASK' | 'SHIFT' | 'SHIFT_REQUEST' | 'OPEN_SHIFT' | 'MEMBER' | 'ACCOUNT' | 'BRANCH' | 'COUNT_SESSION' | 'SALES_SOURCE' | 'CASH_CLOSING' | 'STOCK_PRODUCT' | 'ACK_DOCUMENT' | 'SALE' | 'INVOICE' | 'ATTENDANCE_BREAK' | 'OVERTIME' | 'ATTENDANCE_CORRECTION' | 'OPERATIONAL_REQUEST' | 'INSPECTION' | 'ANNOUNCEMENT' | 'ATTENDANCE' | 'RELEASE_NOTE' | 'SUPPORT_TICKET' | 'REPORT_FILE' | 'AI_CONVERSATION';
 
 export interface NewNotification {
   /** Kendi sürücüsü olan akışlar yalnız panel kaydı açar. */
@@ -191,8 +192,8 @@ export class NotificationsService {
     // Türü sessize alan kişide bildirim oluşmaz, açık ekranı yine tazelenir.
     this.signal(topic, candidates.filter((id) => !recipients.includes(id)));
     if (recipients.length === 0) return 0;
-    const title = n.title.slice(0, MAX_TITLE);
-    const body = n.body ? n.body.slice(0, MAX_BODY) : null;
+    const title = shorten(n.title, MAX_TITLE);
+    const body = n.body ? shorten(n.body, MAX_BODY) : null;
     await tx.notification.createMany({
       data: recipients.map((membershipId) => ({
         accountId,

@@ -17,6 +17,7 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 
 import { MAX_QUESTIONS_PER_FORM } from './inspection';
@@ -112,6 +113,8 @@ export class InspectionListQueryDto {
   @IsOptional() @IsUUID() auditorId?: string;
   @IsOptional() @IsIn(STATUSES) status?: (typeof STATUSES)[number];
   @IsOptional() @IsIn(['passed', 'failed', 'critical']) result?: 'passed' | 'failed' | 'critical';
+  /** İtirazı olan denetimler: karar bekleyenler ya da itiraz edilmiş bütün denetimler. */
+  @IsOptional() @IsIn(['PENDING', 'ANY']) appeal?: 'PENDING' | 'ANY';
   @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
   @IsOptional() @IsString() @MaxLength(80) q?: string;
@@ -151,6 +154,36 @@ export class AnswerDto {
 
 export class CompleteInspectionDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @MaxLength(2000) summary?: string | null;
+}
+
+const trimText = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export class AppealItemDto {
+  @IsUUID() answerId!: string;
+  @IsOptional() @ValidateIf(nullable) @Transform(trimText) @IsString() @MaxLength(1000) note?: string | null;
+}
+
+export class CreateAppealDto {
+  @Transform(trimText) @IsString() @Length(3, 2000) reason!: string;
+  /** İtiraz edilen maddeler; verilmezse itiraz denetimin bütününedir. */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_QUESTIONS_PER_FORM) @ValidateNested({ each: true }) @Type(() => AppealItemDto) items?: AppealItemDto[];
+}
+
+/** Kararla düzeltilen yanıt: sorunun türündeki değer ya da `na: true`. */
+export class AppealAnswerDto {
+  @IsUUID() answerId!: string;
+  @IsOptional() @IsBoolean() na?: boolean;
+  @IsOptional() @IsBoolean() yes?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(5) scale?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(-100000) @Max(100000) number?: number;
+  @IsOptional() @IsString() @MaxLength(1000) textValue?: string;
+}
+
+export class DecideAppealDto {
+  @IsBoolean() accept!: boolean;
+  @Transform(trimText) @IsString() @Length(3, 2000) note!: string;
+  /** Kabulde en az bir düzeltme; rette gönderilmez. */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_QUESTIONS_PER_FORM) @ValidateNested({ each: true }) @Type(() => AppealAnswerDto) answers?: AppealAnswerDto[];
 }
 
 export class ReasonDto {

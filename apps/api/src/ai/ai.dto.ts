@@ -63,6 +63,20 @@ export class AskDto {
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
 }
 
+/** Arka planda yanıtlanan soru. `requestId`: yinelenen istek aynı işi döndürür. */
+export class StartRunDto extends AskDto {
+  @IsUUID() requestId!: string;
+}
+
+/** Aynı sorunun yeni denemesi; verilmeyen seçimler önceki denemeden alınır. */
+export class RetryRunDto {
+  @IsUUID() requestId!: string;
+  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+  /** Belgenin metni saklanmaz; belgeli soru yeniden denenirken yeniden gönderilir. */
+  @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
+}
+
 export class ConversationQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) q?: string;
   @IsOptional() @IsIn(['newest', 'oldest']) sort?: 'newest' | 'oldest';
@@ -70,6 +84,8 @@ export class ConversationQueryDto {
   @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
   /** s-ai: "1" arşivdekiler, verilmezse arşivde olmayanlar. */
   @IsOptional() @IsIn(['0', '1']) archived?: '0' | '1';
+  /** "1" yalnız okunmamış yanıtı olanlar. */
+  @IsOptional() @IsIn(['0', '1']) unread?: '0' | '1';
 }
 
 /** s-ai: konuşmayı yeniden adlandırma, konusunu değiştirme, arşivleme. */
@@ -77,6 +93,8 @@ export class UpdateConversationDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) title?: string;
   @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
   @IsOptional() @IsBoolean() archived?: boolean;
+  /** Düşünme derinliği; null: seçimi kaldırır. */
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high' | null;
 }
 
 /** s-ai: sohbete yüklenen faturadan taslak. */

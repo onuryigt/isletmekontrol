@@ -7,6 +7,7 @@ import type { AttendanceRecord, MissedShift, Shift } from '../../api/types';
 import { addDays, dayKey, fmtDay, startOfWeek } from '../../lib/format';
 import { hoursLabel } from '../../lib/phase41';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
+import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
 import { attendancePreset, rolesIn } from './attendanceInsights';
 import { parseQuickHours } from './ShiftPlanExtras';
