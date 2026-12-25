@@ -10,7 +10,8 @@
  *    kez sorulmaz, kredisi geri bırakılarak başarısız biter.
  *  - Yanıt, soranın o anki yetkisiyle hazırlanır.
  *  - Sonuç, sohbeti kapatan kişiye bir kez bildirilir; ekranda görülmüşse bildirilmez.
- *  - Eklenen belgenin metni saklanmaz; sunucu yeniden başlarsa belge yeniden istenir.
+ *  - Eklenen belgenin metni ve yüklenen dosya saklanmaz; sunucu yeniden başlarsa yeniden istenir.
+ *  - Dosyalı soruda onaylanan en yüksek kredi işe yazılır; düşüm onu aşmaz.
  */
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, OnApplicationShutdown } from '@nestjs/common';
 import type { AiRun } from '@prisma/client';
@@ -21,16 +22,23 @@ import { AccessService } from '../access/access.service';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { currentRequestMeta, onCommit, requestMetaStorage } from '../db/request-context';
 import { t } from '../i18n/dictionary';
-import { prepareLanguage } from '../i18n/language';
+import { prepareLanguage, requestLanguage } from '../i18n/language';
 import { NotificationsService } from '../notifications/notifications.service';
 import { releaseCall, walletLock } from './ai-ledger';
-import type { AskDto, RetryRunDto, StartRunDto } from './ai.dto';
-import { type Answered, AiService, messageView } from './ai.service';
+import type { AskDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto } from './ai.dto';
+import { type Answered, AiService, messageView, type RunHooks } from './ai.service';
+import { AiFileQuestionService } from './file-question.service';
+import { normalizeQuestion, PDF } from './file-question';
+import type { ReadyFile } from './question-file';
 import { runView } from './run-view';
 import { AiToolsService } from './tools';
 
 type Attachment = NonNullable<AskDto['attachment']>;
+/** İşle birlikte yalnız bellekte taşınan ek: metin belgesi ya da hazırlanmış dosya. */
+type Input = Attachment | ReadyFile;
 type Failure = { code: string; message: string };
+type NewRun = Pick<AiRun, 'conversationId' | 'questionId' | 'requestId' | 'requestHash'> &
+  Partial<Pick<AiRun, 'tool' | 'model' | 'effort' | 'fileType' | 'fileHash' | 'approvedCredits'>>;
 
 /** Bir kişinin aynı anda hazırlanan en çok sorusu. */
 const ACTIVE_PER_PERSON = 3;
@@ -50,16 +58,30 @@ const INTERRUPTED: Failure = { code: 'AI_RUN_INTERRUPTED', message: 'Yanıt yar�
 const NO_ATTACHMENT: Failure = { code: 'AI_ATTACHMENT_REQUIRED', message: 'Eklenen belge saklanmaz. Yeniden denemek için belgeyi tekrar ekleyin.' };
 const NO_ACCESS: Failure = { code: 'AI_ACCESS_CHANGED', message: 'Asistanı kullanma izniniz değiştiği için yanıt hazırlanmadı.' };
 
+const OTHER_ATTACHMENT: Failure = { code: 'AI_ATTACHMENT_DIFFERENT', message: 'Yeniden denemede sorudaki belgeyi ekleyin; başka bir belge için yeni soru sorun.' };
+
 /** İş başka bir denemeye geçti ya da silindi: bu denemenin sonucu yazılmaz. */
 class RunLost extends Error {}
 
 const hashOf = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const badRequest = (f: Failure) => new BadRequestException({ statusCode: 400, ...f });
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+/** Veritabanı istemcisinin hatası yazılan metni taşıyabilir: günlüğe yalnız türü düşer. */
+const reason = (e: unknown) => {
+  const { name, code, message } = e as Error & { code?: string };
+  return name?.startsWith('Prisma') ? `${name} ${code ?? ''}`.trim() : message;
+};
 const conflict = (code: string, message: string) => new ConflictException({ statusCode: 409, code, message });
 const failureOf = (e: unknown): Failure | null => {
   if (!(e instanceof HttpException)) return null;
   const code = (e.getResponse() as { code?: unknown } | string | null);
   return { code: (typeof code === 'object' && typeof code?.code === 'string' && code.code) || FAILED.code, message: e.message };
 };
+
+function digestOf(bytes: Buffer | undefined): string {
+  if (!bytes?.length) throw new BadRequestException('Dosya seçilmedi.');
+  return sha256(bytes);
+}
 
 @Injectable()
 export class AiRunsService implements OnApplicationShutdown {
@@ -81,6 +103,7 @@ export class AiRunsService implements OnApplicationShutdown {
     private readonly ai: AiService,
     private readonly tools: AiToolsService,
     private readonly notifications: NotificationsService,
+    private readonly files: AiFileQuestionService,
   ) {}
 
   onApplicationShutdown() {
@@ -108,25 +131,69 @@ export class AiRunsService implements OnApplicationShutdown {
     return this.get(access, id);
   }
 
+  /** Fotoğraf ya da PDF ile soru: aynı iş düzeni; dosya ve onaylanan tutar iş açılmadan denetlenir. */
+  async startFile(access: Access, dto: StartFileRunDto, bytes: Buffer | undefined) {
+    const { requestId, approvedCredits, conversationId } = dto;
+    const text = normalizeQuestion(dto.text);
+    const digest = digestOf(bytes);
+    const requestHash = hashOf(['file', conversationId ?? null, text, dto.model ?? null, dto.effort ?? null, approvedCredits, digest]);
+    const again = await this.repeated(access, requestId, requestHash);
+    if (again) return this.get(access, again.id);
+    const { file, ...opened } = await this.files.open(access, { text, conversationId, model: dto.model, effort: dto.effort }, approvedCredits, bytes!);
+    const name = dto.fileName ?? t(await requestLanguage(), opened.fileType === PDF ? 'PDF belge' : 'Fotoğraf');
+    const id = await this.db.run(access, async (tx) => {
+      const same = await this.admit(tx, access, requestId, requestHash, conversationId);
+      if (same) return same.id;
+      const { conversationId: conv, question } = await this.ai.writeQuestion(tx, access, { text, conversationId, effort: dto.effort }, null, { name, type: opened.fileType });
+      return this.create(tx, access, { ...opened, conversationId: conv, questionId: question.id, requestId, requestHash, fileHash: hashOf([question.id, digest]) }, file);
+    });
+    return this.get(access, id);
+  }
+
+  /** Dosyalı sorunun yeni denemesi: aynı dosya ve yeni onay ister. */
+  async retryFile(access: Access, id: string, dto: RetryFileRunDto, bytes: Buffer | undefined) {
+    const digest = digestOf(bytes);
+    const requestHash = hashOf(['retry-file', id, dto.model ?? null, dto.effort ?? null, dto.approvedCredits, digest]);
+    const again = await this.repeated(access, dto.requestId, requestHash);
+    if (again) return this.get(access, again.id);
+    const { previous, text } = await this.db.run(access, async (tx) => {
+      const run = await this.mine(tx, access, id);
+      const { content } = await tx.aiMessage.findUniqueOrThrow({ where: { id: run.questionId }, select: { content: true } });
+      return { previous: run, text: content };
+    });
+    const fileHash = hashOf([previous.questionId, digest]);
+    if (previous.fileHash !== fileHash) throw badRequest(OTHER_ATTACHMENT);
+    const { file, ...opened } = await this.files.open(
+      access, { text, conversationId: previous.conversationId, model: dto.model ?? previous.model, effort: dto.effort ?? previous.effort }, dto.approvedCredits, bytes!);
+    return this.repeat(access, previous, { ...opened, requestId: dto.requestId, requestHash, fileHash }, dto.effort, file);
+  }
+
   /** Aynı sorunun yeni denemesi: soru ikinci kez yazılmaz. */
   async retry(access: Access, id: string, dto: RetryRunDto) {
     const { requestId, attachment } = dto;
     const requestHash = hashOf(['retry', id, dto.model ?? null, dto.effort ?? null, attachment ?? null]);
     const again = await this.repeated(access, requestId, requestHash);
     if (again) return this.get(access, again.id);
+    const previous = await this.db.run(access, async (tx) => {
+      const run = await this.mine(tx, access, id);
+      const question = await tx.aiMessage.findUniqueOrThrow({ where: { id: run.questionId } });
+      if (question.attachmentName && !attachment) throw badRequest(NO_ATTACHMENT);
+      if (attachment && (run.fileType || attachment.name !== question.attachmentName)) throw badRequest(OTHER_ATTACHMENT);
+      return run;
+    });
+    return this.repeat(access, previous, { requestId, requestHash, tool: previous.tool, model: dto.model ?? previous.model, effort: dto.effort ?? previous.effort }, dto.effort, attachment);
+  }
+
+  /** Önceki denemenin sorusu için yeni iş; `effort` seçildiyse sohbette de saklanır. */
+  private async repeat(access: Access, previous: AiRun, r: Omit<NewRun, 'conversationId' | 'questionId'>, effort: string | undefined, input?: Input) {
+    const { conversationId, questionId } = previous;
     const newId = await this.db.run(access, async (tx) => {
-      const previous = await this.mine(tx, access, id);
-      const same = await this.admit(tx, access, requestId, requestHash, previous.conversationId);
+      await this.mine(tx, access, previous.id);
+      const same = await this.admit(tx, access, r.requestId, r.requestHash, conversationId);
       if (same) return same.id;
-      const question = await tx.aiMessage.findUniqueOrThrow({ where: { id: previous.questionId } });
-      if (question.attachmentName && !attachment) throw new BadRequestException({ statusCode: 400, ...NO_ATTACHMENT });
-      if (attachment && attachment.name !== question.attachmentName) throw new BadRequestException({ statusCode: 400, code: 'AI_ATTACHMENT_DIFFERENT', message: 'Yeniden denemede sorudaki belgeyi ekleyin; başka bir belge için yeni soru sorun.' });
       // Yeni soru gibi yeniden deneme de sohbeti arşivden çıkarır; yoksa yanıtı okunmamış sayısında görünmezdi.
-      await tx.aiConversation.update({ where: { id: previous.conversationId }, data: { archivedAt: null, ...(dto.effort ? { effort: dto.effort } : {}) } });
-      return this.create(tx, access, {
-        conversationId: previous.conversationId, questionId: previous.questionId, requestId, requestHash,
-        tool: previous.tool, model: dto.model ?? previous.model, effort: dto.effort ?? previous.effort,
-      }, attachment);
+      await tx.aiConversation.update({ where: { id: conversationId }, data: { archivedAt: null, ...(effort ? { effort } : {}) } });
+      return this.create(tx, access, { ...r, conversationId, questionId }, input);
     });
     return this.get(access, newId);
   }
@@ -177,16 +244,12 @@ export class AiRunsService implements OnApplicationShutdown {
     return null;
   }
 
-  private async create(
-    tx: Tx, access: Access,
-    r: Pick<AiRun, 'conversationId' | 'questionId' | 'requestId' | 'requestHash'> & { tool?: string | null; model?: string | null; effort?: string | null },
-    attachment?: Attachment,
-  ) {
+  private async create(tx: Tx, access: Access, r: NewRun, input?: Input) {
     // Yeni soru soran kişi önceki sonucu görmüştür.
     await tx.aiRun.updateMany({ where: { conversationId: r.conversationId, noticePending: true, finishedAt: { not: null } }, data: { noticePending: false } });
     const now = new Date();
     const { id } = await tx.aiRun.create({ data: { ...r, accountId: access.accountId, membershipId: access.membershipId, userId: access.userId, heartbeatAt: now, watchedAt: now, noticePending: true } });
-    if (this.autoStart) onCommit(() => void this.process(access.accountId, id, attachment));
+    if (this.autoStart) onCommit(() => void this.process(access.accountId, id, input));
     return id;
   }
 
@@ -198,14 +261,14 @@ export class AiRunsService implements OnApplicationShutdown {
    * İşi sırası gelince hazırlar; başka bir sunucu aldıysa hiçbir şey yapmaz.
    * Dönen: yanıt bu çağrıyla hazır oldu mu.
    */
-  process(accountId: string, id: string, attachment?: Attachment): Promise<boolean> {
+  process(accountId: string, id: string, input?: Input): Promise<boolean> {
     // İsteğin bekleme payı ve salt okunur işareti işe geçmez.
     return this.db.trackBackground(requestMetaStorage.exit(async () => {
       this.hold(accountId, id);
       if (this.active >= PARALLEL) await new Promise<void>((go) => this.waiting.push(go));
       else this.active += 1;
       try {
-        return await this.prepare(accountId, id, attachment);
+        return await this.prepare(accountId, id, input);
       } catch (e) {
         this.logger.error(`Asistan yanıtı işlenemedi (${id}): ${(e as Error).message}`);
         return false;
@@ -241,7 +304,7 @@ export class AiRunsService implements OnApplicationShutdown {
     }
   }
 
-  private async prepare(accountId: string, id: string, attachment?: Attachment): Promise<boolean> {
+  private async prepare(accountId: string, id: string, input?: Input): Promise<boolean> {
     // Kapanan sunucu yeni iş almaz; iş beklemede kalır ve sonra alınır.
     if (this.db.closing) return false;
     const claimed = await this.db.run({ accountId }, async (tx) => {
@@ -267,21 +330,24 @@ export class AiRunsService implements OnApplicationShutdown {
       const loaded = await this.accessService.load(run.userId, accountId);
       if (!loaded.ok || loaded.accountStatus === 'SUSPENDED' || loaded.access.membershipId !== run.membershipId || !loaded.access.has('AI_USE') || !loaded.access.moduleEnabled('AI')) return await this.fail(run, NO_ACCESS);
       access = loaded.access;
-      if (question.attachmentName && !attachment) return await this.fail(run, NO_ATTACHMENT);
-      const ask: AskDto = {
-        conversationId: run.conversationId, text: question.content, tool: run.tool ?? undefined, model: run.model ?? undefined,
-        effort: (claimed.effort as AskDto['effort']) ?? undefined, attachment,
-      };
-      const settings = await this.ai.assertAskable(access, ask);
-      reply = await this.ai.answer(access, ask, settings, {
+      if (question.attachmentName && !input) return await this.fail(run, NO_ATTACHMENT);
+      const hooks: RunHooks = {
         askedAt: question.createdAt,
         reading: (tool) => this.db.run({ accountId }, (tx) => step(tx, { step: 'READING', reading: tool })),
         thinking: (hold) => (hold ? step(hold.tx, { step: 'THINKING', holdId: hold.holdId }) : this.db.run({ accountId }, (tx) => step(tx, { step: 'THINKING' }))),
-      });
+      };
+      if (input && 'bytes' in input) reply = await this.files.answer(access, run, question.content, input, hooks);
+      else {
+        const ask: AskDto = {
+          conversationId: run.conversationId, text: question.content, tool: run.tool ?? undefined, model: run.model ?? undefined,
+          effort: (claimed.effort as AskDto['effort']) ?? undefined, attachment: input,
+        };
+        reply = await this.ai.answer(access, ask, await this.ai.assertAskable(access, ask), hooks);
+      }
     } catch (e) {
       if (e instanceof RunLost) return false;
       const known = failureOf(e);
-      if (!known) this.logger.error(`Asistan yanıtı hazırlanamadı (${id}): ${(e as Error).message}`);
+      if (!known) this.logger.error(`Asistan yanıtı hazırlanamadı (${id}): ${reason(e)}`);
       // Kapanış işi yarıda kesti: zamanlayıcı yeniden alır ya da kapatır.
       if (!known && this.db.closing) return false;
       return this.fail(run, known ?? FAILED);
@@ -312,7 +378,7 @@ export class AiRunsService implements OnApplicationShutdown {
         if (!won && reply.holdId) await this.release(run.accountId, reply.holdId);
         return won;
       } catch (e) {
-        this.logger.error(`Asistan yanıtı kaydedilemedi (${run.id}): ${(e as Error).message}`);
+        this.logger.error(`Asistan yanıtı kaydedilemedi (${run.id}): ${reason(e)}`);
         if (this.db.closing) return false;
         if (attempt >= 3) return this.fail(run, FAILED);
         await new Promise((r) => setTimeout(r, attempt * 500));

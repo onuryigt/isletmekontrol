@@ -2,25 +2,24 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
-import { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { actorName, requireAny } from './finance-common';
 import { normalizeTaxId } from './ledger';
 import { clean, coversAnyBranch } from './ledger-common';
-import { applyMultiplier, codeKeyOf, LineSupplier, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
+import { applyMultiplier, codeKeyOf, LINE_MATCH_PERMS, LineSupplier, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
 import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
 import { tmsg } from '../i18n/msg';
 import { escapeLike, foldTr, trContains } from '../db/tr-search';
 
-/** Eşleşmeleri görmek ve yönetmek: fatura giren kişi. */
-export const LINE_MATCH_PERMS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
 /** u-muhasebe B4: bu kadar gündür hiç kullanılmamış eşleşme arşive önerilir. */
 export const UNUSED_MATCH_DAYS = 90;
 const unusedBefore = (now: Date) => new Date(now.getTime() - UNUSED_MATCH_DAYS * 86_400_000);
 
 const MAX_LIST = 500;
+
+const matchExists = () => new ConflictException({ statusCode: 409, code: 'LINE_MATCH_EXISTS', message: 'Bu tedarikçi ve satır adı için bir eşleşme zaten var.' });
 
 type MatchRow = Prisma.InvoiceLineMatchGetPayload<object>;
 
@@ -317,7 +316,7 @@ export class LineMatchesService {
       }
       const term = foldTr(textKeyOf(q.q) ?? '');
       const supplier = foldTr(q.q ?? '');
-      let items = [...merged.values()].filter((m) => !term || foldTr(textKeyOf(m.name) ?? '').includes(term) || foldTr(m.supplierName ?? '').includes(supplier) || (m.supplierTaxId ?? '').includes(term));
+      const items = [...merged.values()].filter((m) => !term || foldTr(textKeyOf(m.name) ?? '').includes(term) || foldTr(m.supplierName ?? '').includes(supplier) || (m.supplierTaxId ?? '').includes(term));
       // Eşleşmesi olanlar listeden çıkar (tedarikçiye göre ayrı ayrı çözülür).
       const out: (typeof items[number] & { suggestion: ResolvedLine['suggestion'] })[] = [];
       const byTax = new Map<string, typeof items>();
@@ -331,8 +330,8 @@ export class LineMatchesService {
           if (!res[i].match) out.push({ ...g, suggestion: res[i].suggestion });
         });
       }
-      items = out.sort((a, b) => (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : a.name.localeCompare(b.name, 'tr')));
-      return { total: items.length, items: items.slice(0, q.limit ?? 200) };
+      out.sort((a, b) => (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : a.name.localeCompare(b.name, 'tr')));
+      return { total: out.length, items: out.slice(0, q.limit ?? 200) };
     });
   }
 
@@ -363,9 +362,21 @@ export class LineMatchesService {
 
   private duplicate(e: unknown) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-      return new ConflictException({ statusCode: 409, code: 'LINE_MATCH_EXISTS', message: 'Bu tedarikçi ve satır adı için bir eşleşme zaten var.' });
+      return matchExists();
     }
     return e;
+  }
+
+  /** Yazmadan sınar: bu eşleşme bugün kurulabilir mi (öneri olarak bekletilmeden önce). */
+  check(access: Access, dto: SaveLineMatchDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId);
+      const v = await this.validate(tx, dto.businessId, dto);
+      if (v.textKey && (await tx.invoiceLineMatch.count({ where: { businessId: dto.businessId, supplierTaxId: v.taxId, supplierPartyId: v.partyId, textKey: v.textKey, archivedAt: null } }))) throw matchExists();
+      return { productName: v.product.name };
+    });
   }
 
   create(access: Access, dto: SaveLineMatchDto) {
