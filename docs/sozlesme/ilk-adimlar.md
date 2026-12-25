@@ -18,7 +18,7 @@ Sunucu hazır, ekran yapılmadı. Eski ekranlar değişmeden çalışır.
 
 ## Kurulumu süren işletme (`GET /me/access`)
 
-`setupInProgress: true`: hesap sahibi kurulumu bitirmedi. Yalnız çalışana döner; sahipte `false`. Bilgi bandı içindir, ekran kilitlenmez. Kurulum bitince, kapatılınca, ilk satış yapılınca ya da hesap 30 günü geçince kalkar.
+`setupInProgress: true`: hesap sahibi kurulumu bitirmedi. Yalnız çalışana döner; sahipte `false`. Bilgi bandı içindir, ekran kilitlenmez. Kurulum bitince, kapatılınca, ilk gerçek satış yapılınca ya da hesap 30 günü geçince kalkar.
 
 ## Kayıt
 

@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { Equals, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { Allow, Equals, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
 
 import { CUSTOMER_MODELS } from '../accounts/business-model';
 import { ProfileInputDto } from '../personnel/profile-fields';
@@ -37,9 +37,9 @@ export class SignupDto {
   /** KVKK aydınlatma metnini okudum (zorunlu). */
   @IsBoolean() @Equals(true, { message: MUST_ACCEPT }) acceptPrivacyNotice: boolean;
   /** `GET /auth/signup/form` ile alınan imzalı zaman; eski form göndermez. */
-  @IsOptional() @IsString() @MaxLength(200) formToken?: string;
-  /** Ekranda görünmeyen alan: yalnız otomatik doldurucular doldurur. */
-  @IsOptional() @IsString() @MaxLength(2000) referralNote?: string;
+  @Allow() formToken?: unknown;
+  /** Ekranda görünmeyen alan: yalnız otomatik doldurucular doldurur. Doğrulama iletisi alanı ele vermesin diye ikisini `form-guard` denetler. */
+  @Allow() referralNote?: unknown;
 }
 
 export class LoginDto {

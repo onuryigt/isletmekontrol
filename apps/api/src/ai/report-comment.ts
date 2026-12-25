@@ -81,7 +81,7 @@ export function commentContext(r: CommentInput) {
   const cards = (r.cards ?? []).map((c) => ({ ad: c.label, deger: c.kind === 'text' ? (isEmpty(c.value) ? null : hide(String(c.value))) : value(c.kind, c.value), ...(c.hint ? { aciklama: c.hint } : {}) }));
   // Tek geçiş ve tam ad: masa adı "12" cümledeki "123 fiş" sayısını, bir im de öbürünü bozmaz.
   const swept = [...marks.keys()].filter((name) => name.trim().length > 1 && /\p{L}/u.test(name)).sort((a, b) => b.length - a.length);
-  const pattern = swept.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${swept.map((name) => name.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'gu') : null;
+  const pattern = swept.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${swept.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'gu') : null;
   const sweep = (text: string) => (pattern ? text.replace(pattern, (name) => marks.get(name) ?? name) : text);
   const context = {
     rapor: r.title,

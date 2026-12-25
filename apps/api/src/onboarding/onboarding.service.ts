@@ -28,7 +28,7 @@ export async function accountSettingUp(tx: Tx, accountId: string, now = new Date
   const row = await tx.accountOnboarding.findUnique({ where: { accountId } });
   if (row?.dismissedAt || row?.firstSaleAt || SAVED_STEPS.every((step) => row?.completed.includes(step) || row?.skipped.includes(step))) return false;
   if (await tx.posSetup.findFirst({ where: { accountId, finishedAt: { not: null } }, select: { id: true } })) return false;
-  return !(await tx.posTicket.findFirst({ where: { accountId, status: 'PAID' }, select: { id: true } }));
+  return !(await findFirstSale(tx, accountId));
 }
 
 /**

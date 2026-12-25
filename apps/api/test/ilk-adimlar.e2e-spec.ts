@@ -61,6 +61,8 @@ describe('ilk adımlar ve kayıt', () => {
     await ticket(p, first);
     const both = await Promise.all([activation(p), activation(p)]);
     for (const a of both) expect(a.firstSale).toEqual({ at: first + 'Z', isNew: true });
+    // Süresi biten hesapta da pencere kapanabilir.
+    await db.query("UPDATE accounts SET status = 'READ_ONLY' WHERE id = $1", [p.accountId]);
     expect((await api(p).post('/onboarding/first-sale/seen').expect(200)).body.activation.firstSale).toEqual({ at: first + 'Z', isNew: false });
     expect((await activation(p)).firstSale.isNew).toBe(false);
   });
@@ -93,7 +95,11 @@ describe('ilk adımlar ve kayıt', () => {
     const flag = async (who: { token: string }) => (await api({ token: who.token, accountId: p.accountId }).get('/me/access').expect(200)).body.setupInProgress;
     expect([await flag(p), await flag(worker)]).toEqual([false, true]);
     await api({ token: worker.token, accountId: p.accountId }).get('/onboarding').expect(403);
+    // Sihirbaz sürerken yapılan deneme satışı kurulumu bitmiş saymaz.
+    const setup = await insert('pos_setups', { account_id: p.accountId, branch_id: p.branchId, created_at: ago(3), updated_at: ago(2) });
     await ticket(p, ago(1));
+    expect(await flag(worker)).toBe(true);
+    await db.query('DELETE FROM pos_setups WHERE id = $1', [setup]);
     expect(await flag(worker)).toBe(false);
     await db.query('DELETE FROM pos_tickets WHERE account_id = $1', [p.accountId]);
     expect(await flag(worker)).toBe(true);
@@ -104,7 +110,7 @@ describe('ilk adımlar ve kayıt', () => {
   it('otomatik doldurulan kayıt reddedilir ve iz bırakmaz; şehir ve ilçe işletmeye yazılır', async () => {
     const form = (extra: object) => ({ fullName: 'Yeni Sahip', email: uniqueEmail('yeni'), phone: uniquePhone(), password: 'parola-12345', businessName: 'Yeni Kafe', acceptTerms: true, acceptPrivacyNotice: true, ...extra });
     const { formToken } = (await http().get('/auth/signup/form').expect(200)).body;
-    for (const bad of [form({ formToken }), form({ referralNote: 'http://ornek.test' }), form({ formToken: 'uydurma.imza' })]) {
+    for (const bad of [form({ formToken }), form({ referralNote: 'http://ornek.test' }), form({ formToken: 'uydurma.imza' }), form({ referralNote: 'x'.repeat(5_000) }), form({ formToken: 5 })]) {
       const res = await http().post('/auth/signup').send(bad).expect(400);
       expect(res.body.message).toBe('Kayıt tamamlanamadı. Birkaç saniye bekleyip yeniden deneyin.');
       expect((await db.query('SELECT 1 FROM users WHERE email = $1', [(bad as { email?: string }).email])).rows).toEqual([]);
@@ -112,7 +118,7 @@ describe('ilk adımlar ve kayıt', () => {
     const ok = (await http().post('/auth/signup').send(form({ formToken: newFormToken(Date.now() - 5_000), city: ' Manisa ', district: 'Yunusemre' })).expect(201)).body;
     const row = async (id: string) => (await db.query('SELECT city, district FROM businesses WHERE id = $1', [id])).rows[0];
     expect(await row(ok.business.id)).toEqual({ city: 'Manisa', district: 'Yunusemre' });
-    const old = (await http().post('/auth/signup').send(form({ city: '' })).expect(201)).body;
+    const old = (await http().post('/auth/signup').send(form({ city: '', formToken: null })).expect(201)).body;
     expect(await row(old.business.id)).toEqual({ city: null, district: null });
   });
 

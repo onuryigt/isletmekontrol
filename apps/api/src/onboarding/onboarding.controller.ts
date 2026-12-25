@@ -38,6 +38,7 @@ export class OnboardingController {
   }
 
   @Post('first-sale/seen')
+  @AllowWhenReadOnly()
   @HttpCode(200)
   firstSaleSeen(@CurrentAccess() access: Access) {
     return this.onboarding.firstSaleSeen(access);

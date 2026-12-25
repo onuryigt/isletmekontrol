@@ -18,9 +18,11 @@ export function newFormToken(now = Date.now()) {
   return issued + '.' + sign(issued);
 }
 
-export function looksAutomated(form: { formToken?: string; referralNote?: string }, now = Date.now()): boolean {
-  if (form.referralNote?.trim()) return true;
-  if (form.formToken === undefined) return false;
+export function looksAutomated(form: { formToken?: unknown; referralNote?: unknown }, now = Date.now()): boolean {
+  const note = form.referralNote ?? '';
+  if (typeof note !== 'string' || note.trim()) return true;
+  if (form.formToken === undefined || form.formToken === null) return false;
+  if (typeof form.formToken !== 'string') return true;
   const [issued = '', given = ''] = form.formToken.split('.');
   const expected = Buffer.from(sign(issued)), got = Buffer.from(given);
   if (expected.length !== got.length || !timingSafeEqual(expected, got)) return true;

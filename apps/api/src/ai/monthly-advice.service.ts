@@ -142,7 +142,7 @@ export class MonthlyAdviceService {
       if (e instanceof HttpException && e.getStatus() < 500) return null;
       throw e;
     });
-    if (!now.branches.totals?.receipts && before && !before.branches.totals?.receipts) return { content: null, credits: 0, model: null, table: null as never, sources: [] };
+    if (!now.branches.totals?.receipts && !before?.branches.totals?.receipts) return { content: null, credits: 0, model: null, table: null as never, sources: [] };
     // Birimi değişen ayla kıyas yapılmaz.
     const past = before?.branches.totals?.receipts && before.currency === now.currency ? before : null;
     const { advice, table } = monthlyAdvice(now.months, past?.months ?? null, now.currency, lang);

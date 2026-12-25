@@ -37,12 +37,12 @@ describe('modele giden rapor', () => {
   });
 
   it('sayı olan masa adları açıklamadaki sayıları, uzun ad kısa adı bozmaz', () => {
-    const names = [...Array.from({ length: 40 }, (_, i) => String(i + 1)), 'Ali', 'Ali Kaya (Bahçe)'];
+    const names = [...Array.from({ length: 40 }, (_, i) => String(i + 1)), 'Ali', 'Ali Kaya (Bahçe)', 'B-4', 'Ayşe-Nur', 'a.*+?^${}[]|\\/b'];
     const r = make({
       columns: [c('table', 'Masa')], rows: names.map((table) => ({ table })),
-      cards: [{ key: 'none', label: 'Masasız', value: 1, kind: 'number' as const, hint: '123 fiş (paket), Ali Kaya (Bahçe) ve Ali, Alinti' }],
+      cards: [{ key: 'none', label: 'Masasız', value: 1, kind: 'number' as const, hint: '123 fiş (paket), Ali Kaya (Bahçe) ve Ali, Alinti, B-4, Ayşe-Nur, a.*+?^${}[]|\\/b' }],
     });
-    expect(r.context.ozet[0]).toMatchObject({ aciklama: '123 fiş (paket), @42 ve @41, Alinti' });
+    expect(r.context.ozet[0]).toMatchObject({ aciklama: '123 fiş (paket), @42 ve @41, Alinti, @43, @44, @45' });
   });
 
   it('aynı adlı iki sütunun toplamı ayrı gider', () => {
