@@ -12,6 +12,7 @@ const sozluk: Record<string, string> = {
   "Toplu ekleme kaydı bulunamadı.": "Sammelhinzufügung nicht gefunden.",
   "Bu toplu ekleme zaten geri alındı.": "Diese Sammelhinzufügung wurde bereits rückgängig gemacht.",
   "\"{name}\" bölümünde bu kadar masaya yer yok. Masaları iki bölüme ayırın.": "In „{name}“ ist nicht genug Platz für so viele Tische. Verteilen Sie die Tische auf zwei Bereiche.",
+  "Katalog bu sırada başka bir ekranda değişti. Hiçbir ürün eklenmedi; yeniden deneyin.": "Der Katalog wurde inzwischen auf einem anderen Bildschirm geändert. Es wurde kein Produkt hinzugefügt; versuchen Sie es erneut.",
   "Kurulum adımı kaydedildi": "Einrichtungsschritt gespeichert",
   "Kurulum bitirildi": "Einrichtung abgeschlossen",
   "Kurulum yeniden açıldı": "Einrichtung wieder geöffnet",

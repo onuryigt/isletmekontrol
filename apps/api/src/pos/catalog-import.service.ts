@@ -493,7 +493,7 @@ export class PosCatalogImportService {
       };
     });
     const revived = new Set(plan.items.flatMap((i) => i.reviveId ?? []));
-    await reviveItems(tx, access, items.filter((i) => revived.has(i.id)));
+    await reviveItems(tx, access, businessId, items.filter((i) => revived.has(i.id)));
     const fresh = items.filter((i) => !revived.has(i.id));
     if (fresh.length) await tx.posMenuItem.createMany({ data: fresh });
     await noteNewItems(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name: who }, items.map((i) => i.id));

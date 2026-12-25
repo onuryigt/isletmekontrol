@@ -12,7 +12,7 @@ import { productKeyOf } from '../../sales/normalized';
 import { normKey } from '../../sales/parse';
 import { actorName } from '../../stock/stock-common';
 import { adminScope, saveSettings, settings } from '../delivery/settings';
-import { recordBatch, revivable, reviveItems } from '../setup/batches';
+import { clearQrRows, recordBatch, revivable, reviveItems } from '../setup/batches';
 
 class ApplyItemDto {
   @IsString() @Matches(/\S/) @Matches(/^[^\0]*$/) @MaxLength(120) name!: string;
@@ -46,19 +46,19 @@ export async function applyMenu(tx: Tx, access: Access, branchId: string, dto: A
     throw new ForbiddenException('Menü tüm işletmeye aittir. İşletme düzeyinde katalog yetkisi gerekli.');
   }
 
-  // A second onboarding wizard in another branch shares this catalog.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-onboarding:' + businessId},0))`;
+  // A second onboarding wizard in another branch shares this catalog; so do Excel and sample imports.
+  for (const k of ['pos-product-import:', 'pos-onboarding:']) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${k + businessId},0))`;
+  // Geri alınan yüklemenin ürünleri yeniden yüklenince kendi kimlikleriyle açılır; yalnız bu listedekilerin eski QR satırı kalkar.
+  const back = await revivable(tx, businessId);
+  await clearQrRows(tx, businessId, [...new Set(dto.items.flatMap(row => back.get(productKeyOf(row.name.trim().normalize('NFC'), null)) ?? []))], branchId);
   const cfg = await settings(tx, scope, true);
   const where = { accountId, businessId };
   const categories = await tx.posMenuCategory.findMany({
     where, select: { id: true, name: true, archivedAt: true, kind: true, showOnPos: true, productCategoryId: true, sortOrder: true },
   });
   const products = await tx.posMenuItem.findMany({ where, select: { productKey: true, name: true, sortOrder: true } });
-  // Geri alınan yüklemenin ürünleri yeniden yüklenince kendi kimlikleriyle açılır.
   const previousQrCount = cfg.qr.products.length;
-  const back = await revivable(tx, businessId);
   const archived = new Set(back.values());
-  cfg.qr.products = cfg.qr.products.filter(p => !archived.has(p.itemId));
   const used = new Set(products.filter(p => !back.has(p.productKey)).flatMap(p => [p.productKey, productKeyOf(p.name.normalize('NFC'), null)]));
   const available = new Map<string, { id: string; name: string; productCategoryId: string | null } | null>();
   let catOrder = 0;
@@ -102,9 +102,9 @@ export async function applyMenu(tx: Tx, access: Access, branchId: string, dto: A
   }
   if (cfg.qr.products.length > 1000) throw new ConflictException('QR menü açıklama sınırı aşıldı. Hiçbir ürün eklenmedi.');
   if (newCategories.length) await tx.posMenuCategory.createMany({ data: newCategories });
-  await reviveItems(tx, access, newItems.filter(i => archived.has(i.id!)) as (typeof newItems[number] & { id: string })[]);
+  await reviveItems(tx, access, businessId, newItems.filter(i => archived.has(i.id!)) as (typeof newItems[number] & { id: string })[]);
   await tx.posMenuItem.createMany({ data: newItems.filter(i => !archived.has(i.id!)) });
-  if (cfg.qr.products.length !== previousQrCount || archived.size) await saveSettings(tx, scope, cfg);
+  if (cfg.qr.products.length !== previousQrCount) await saveSettings(tx, scope, cfg);
   await recordBatch(tx, access, { businessId, source: 'AI', itemIds: items.map(i => i.id), groupIds: newCategories.map(c => c.id!) });
   await audit(tx, access, { action: 'pos.items_imported', entityType: 'Business', entityId: businessId,
     meta: { source: 'onboarding', branchId, created: items.length, categories: newCategories.length, skipped: 0 } });

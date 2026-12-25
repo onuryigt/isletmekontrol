@@ -187,6 +187,118 @@ describe('kurulum sihirbazı', () => {
     expect((await send(true)).body.summary).toMatchObject({ create: 0, errors: 1 });
   });
 
+  it('yeniden açılan ürün yeni açılmış gibidir: eski birim, KDV grubu, barkod, görsel, seçenek ve hiçbir bağ kalmaz', async () => {
+    const excel = (name: string, more: object = {}) => a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: [{ row: 2, category: 'Temiz', name, price: '400,00', taxPercent: 20, ...more }] }).expect(200);
+    await excel('Kıyma', { unit: 'kg', barcode: '86900001', extraBarcodes: '86900002', description: 'Eski yazı' });
+    const old = (await menu(a)).find(i => i.name === 'Kıyma')!.id, batch = await lastBatch(a);
+    // Bütün sütunlar ve bağlı tablolar doldurulur; yeni bir ayar eklenir de sıfırlanmazsa bu test düşer.
+    const other = a.item, [group, option, tag] = [randomUUID(), randomUUID(), randomUUID()];
+    await db.query("INSERT INTO pos_option_groups (id, account_id, business_id, name, updated_at) VALUES ($1,$2,$3,'Boy',now())", [group, a.accountId, a.businessId]);
+    await db.query("INSERT INTO pos_item_tags (id, account_id, business_id, name, name_key, updated_at) VALUES ($1,$2,$3,'Acılı','acılı',now())", [tag, a.accountId, a.businessId]);
+    await db.query('INSERT INTO pos_menu_item_option_groups (id, account_id, item_id, group_id) VALUES ($1,$2,$3,$4)', [option, a.accountId, old, group]);
+    await db.query('INSERT INTO pos_menu_item_tags (id, account_id, business_id, item_id, tag_id) VALUES ($1,$2,$3,$4,$5)', [randomUUID(), a.accountId, a.businessId, old, tag]);
+    await db.query('INSERT INTO pos_item_suggestions (id, account_id, business_id, item_id, suggested_item_id, sort_order) VALUES ($1,$2,$3,$4,$5,0), ($6,$2,$3,$5,$4,0)', [randomUUID(), a.accountId, a.businessId, old, other, randomUUID()]);
+    await db.query('INSERT INTO pos_daily_limits (account_id, branch_id, item_id, limits) VALUES ($1,$2,$3,$4)', [a.accountId, a.branchId, old, [1, 1, 1, 1, 1, 1, 1]]);
+    await db.query('INSERT INTO pos_stock_outs (id, account_id, branch_id, menu_item_id, name, set_by_name) VALUES ($1,$2,$3,$4,\'Kıyma\',\'Kasa\')', [randomUUID(), a.accountId, a.branchId, old]);
+    await db.query("INSERT INTO pos_channel_prices (id, account_id, branch_id, channel, target, price) VALUES ($1,$2,$3,'DELIVERY',$4,1)", [randomUUID(), a.accountId, a.branchId, 'item:' + old]);
+    await db.query('INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, updated_at) VALUES ($1,$2,$3,$4,1,false,now())', [randomUUID(), a.accountId, old, a.branchId]);
+    const version = randomUUID();
+    await db.query("INSERT INTO pos_price_versions (id, account_id, business_id, number, status, updated_at) VALUES ($1,$2,$3,9001,'DRAFT',now())", [version, a.accountId, a.businessId]);
+    await db.query('INSERT INTO pos_price_version_items (id, account_id, version_id, item_id, old_price, new_price, updated_at) VALUES ($1,$2,$3,$4,1,1234,now())', [randomUUID(), a.accountId, version, old]);
+    const vat = randomUUID();
+    await db.query('INSERT INTO pos_tax_groups (id, account_id, business_id, name, rate_bp) VALUES ($1,$2,$3,\'Yirmi\',2000)', [vat, a.accountId, a.businessId]);
+    await db.query(`UPDATE pos_menu_items SET color='#ff0000', image_key='x', kiosk_image_key='y', open_price=true, split_options_per_unit=true, print_as_single_line=true, print_label=true, staff_allowed=true, staff_points=5,
+      course_no=3, favorite=true, allergens='{A}', calories=10, prep_minutes=4, name_i18n='{"en":"x"}', description_i18n='{"en":"y"}', code='KY1', fiscal_tax_group_id=$2 WHERE id=$1`, [old, vat]);
+    await db.query("UPDATE pos_delivery_settings SET settings = jsonb_set(settings, '{qr,products}', (settings #> '{qr,products}') || $2::jsonb) WHERE branch_id = $1", [a.branchId, JSON.stringify([{ itemId: old, description: 'Eski QR', rank: 1, hidden: true, allergens: 'süt' }])]);
+    expect((await undo(a, batch.id, { dryRun: true })).kept).toMatchObject([{ reason: 'EDITED' }]);
+    expect((await undo(a, batch.id, { includeEdited: true })).removed).toHaveLength(1);
+    // Barkodu ve kodu bu arada başka ürün aldı: eski ürün yeniden yüklenirken engel olmaz.
+    await a.api.post('/pos/menu/items').send({ businessId: a.businessId, name: 'Yeni sahip', price: 100, taxRateBp: 1000, barcode: '86900001', code: 'KY1' }).expect(201);
+    await apply(a, ['Kıyma', 'Kıyma benzeri'], 'Temiz');
+    const cols = async (name: string) => {
+      const { id, name: _n, product_key: _k, created_at: _c, updated_at: _u, sort_order: _s, ...row } = (await db.query('SELECT * FROM pos_menu_items WHERE business_id = $1 AND name = $2', [a.businessId, name])).rows[0];
+      return { id, row };
+    };
+    const [back, fresh] = [await cols('Kıyma'), await cols('Kıyma benzeri')];
+    expect(back.id).toBe(old);
+    expect(back.row).toEqual(fresh.row);
+    expect(back.row).toMatchObject({ sale_unit: 'PIECE', price: 5000, tax_rate_bp: 1000, barcode: null, code: null });
+    const { rows: refs } = await db.query("SELECT c.table_name AS t, c.column_name AS c FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name) WHERE c.table_schema = 'public' AND x.table_type = 'BASE TABLE' AND c.data_type = 'uuid' AND c.column_name LIKE '%item_id'");
+    expect(refs.length).toBeGreaterThan(20);
+    const left = [];
+    for (const { t, c } of refs) if ((await db.query(`SELECT 1 FROM "${t}" WHERE "${c}" = $1 LIMIT 1`, [old])).rowCount) left.push(t + '.' + c);
+    expect(left).toEqual([]);
+    expect((await db.query('SELECT 1 FROM pos_channel_prices WHERE target = $1', ['item:' + old])).rowCount).toBe(0);
+    const qr = (await db.query("SELECT settings #> '{qr,products}' AS p FROM pos_delivery_settings WHERE branch_id = $1", [a.branchId])).rows[0].p as { itemId: string }[];
+    expect(qr.filter(p => p.itemId === old)).toEqual([expect.objectContaining({ description: 'Kıyma açıklaması', hidden: false, allergens: '' })]);
+    // Dokunulmamış ürün yeniden geri alınırken "düzenlenmiş" sayılmaz.
+    expect(await undo(a, (await lastBatch(a)).id)).toMatchObject({ kept: [], removed: [{ name: 'Kıyma' }, { name: 'Kıyma benzeri' }] });
+    await db.query("UPDATE pos_price_versions SET status = 'DISCARDED' WHERE id = $1", [version]);
+  });
+
+  it('yeniden yükleme yalnız kendi ürünlerinin QR satırını yeniler; arşivdeki ötekinin yazısı durur', async () => {
+    const rows = async () => (await db.query("SELECT settings #> '{qr,products}' AS p FROM pos_delivery_settings WHERE branch_id = $1", [a.branchId])).rows[0].p as { itemId: string; description: string; hidden: boolean }[];
+    await apply(a, ['Yazılı bir', 'Yazılı iki'], 'Yazılı');
+    const [one, two] = (await menu(a)).filter(i => i.name.startsWith('Yazılı')).sort((x, y) => x.name.localeCompare(y.name, 'tr')).map(i => i.id);
+    await db.query("UPDATE pos_delivery_settings SET settings = jsonb_set(settings, '{qr,products}', (SELECT jsonb_agg(CASE WHEN q->>'itemId' = $2 THEN q || '{\"hidden\":true}' ELSE q END) FROM jsonb_array_elements(settings #> '{qr,products}') q)) WHERE branch_id = $1", [a.branchId, one]);
+    await undo(a, (await lastBatch(a)).id, { includeEdited: true });
+    await apply(a, ['Başka biri'], 'Yazılı');
+    expect((await rows()).filter(r => [one, two].includes(r.itemId))).toHaveLength(2);
+    await a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: [{ row: 2, category: 'Yazılı', name: 'Yazılı bir', price: '10,00', taxPercent: 10, description: 'Yeni yazı' }] }).expect(200);
+    expect((await rows()).filter(r => r.itemId === one)).toEqual([]);
+    await a.api.patch('/pos/menu/items/' + two).send({ archived: false }).expect(200);
+    expect((await rows()).find(r => r.itemId === two)).toMatchObject({ description: 'Yazılı iki açıklaması' });
+  });
+
+  it('kişi ürünü arşivden alırken gelen yükleme onu ezmez; iki yükleme aynı ürünü birlikte açmaz', async () => {
+    await apply(a, ['Yarışan'], 'Yarış');
+    const id = (await menu(a)).find(i => i.name === 'Yarışan')!.id;
+    await undo(a, (await lastBatch(a)).id);
+    const excel = () => a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: [{ row: 2, category: 'Yarış', name: 'Yarışan', price: '45,00', taxPercent: 10 }] });
+    await db.query('BEGIN');
+    await db.query('UPDATE pos_menu_items SET archived_at = NULL, price = 9900, updated_at = now() WHERE id = $1', [id]);
+    const waiting = excel().then(r => r);
+    await new Promise(r => setTimeout(r, 700));
+    await db.query('COMMIT');
+    expect(await waiting).toMatchObject({ status: 409, body: { code: 'POS_CATALOG_CHANGED' } });
+    expect((await db.query('SELECT price FROM pos_menu_items WHERE id = $1', [id])).rows[0].price).toBe(9900);
+    await apply(a, ['Paylaşılan'], 'Yarış');
+    await undo(a, (await lastBatch(a)).id);
+    const body = { confirmed: true, items: [{ name: 'Paylaşılan', category: 'Yarış', description: '', price: 100, taxRateBp: 1000 }] };
+    await Promise.all([a.api.post(`/pos/onboarding/${a.branchId}/apply`).send(body), a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: [{ row: 2, category: 'Yarış', name: 'Paylaşılan', price: '2,00', taxPercent: 10 }] })]);
+    const shared = (await menu(a)).filter(i => i.name === 'Paylaşılan');
+    expect(shared).toHaveLength(1);
+    expect((await db.query('SELECT 1 FROM pos_setup_batches WHERE undone_at IS NULL AND $1 = ANY(item_ids)', [shared[0].id])).rowCount).toBe(1);
+  });
+
+  it('alt kategorideki ürün üst kategoriden dolan bölümün içinde sayılmaz; arşivdeki bölüm, iptal lansman ve kapalı ödül ürünü tutmaz', async () => {
+    const send = (rows: object[]) => a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: rows.map((r, i) => ({ row: i + 2, price: '10,00', taxPercent: 10, ...r })) }).expect(200);
+    await send([{ category: 'Bar', name: 'Üstteki' }, { category: 'Bar', subCategory: 'Soğuk', name: 'Alttaki' }, { category: 'Bar', subCategory: 'Soğuk', name: 'Eski bağlı' }]);
+    const batch = await lastBatch(a), id = async (name: string) => (await menu(a)).find(i => i.name === name)!.id;
+    const bar = (await db.query("SELECT id FROM pos_menu_categories WHERE business_id = $1 AND name = 'Bar'", [a.businessId])).rows[0].id, old = await id('Eski bağlı'), slot = randomUUID();
+    await db.query("INSERT INTO pos_set_menu_slots (id, account_id, business_id, name, source_category_id, updated_at) VALUES ($1,$2,$3,'Bar seçimi',$4,now())", [randomUUID(), a.accountId, a.businessId, bar]);
+    await db.query("INSERT INTO pos_set_menu_slots (id, account_id, business_id, name, archived_at, updated_at) VALUES ($1,$2,$3,'Kalkan bölüm',now(),now())", [slot, a.accountId, a.businessId]);
+    await db.query('INSERT INTO pos_set_menu_slot_items (id, account_id, slot_id, menu_item_id) VALUES ($1,$2,$3,$4)', [randomUUID(), a.accountId, slot, old]);
+    await db.query("INSERT INTO product_launches (id, account_id, name, item_id, launch_on, status, updated_at) VALUES ($1,$2,'İptal',$3,now(),'CANCELLED',now())", [randomUUID(), a.accountId, old]);
+    await db.query("INSERT INTO mobile_gift_products (id, account_id, business_id, name, points, active, menu_item_id, updated_at) VALUES ($1,$2,$3,'Kapalı',10,false,$4,now())", [randomUUID(), a.accountId, a.businessId, old]);
+    const out = await undo(a, batch.id);
+    expect(out.kept).toMatchObject([{ name: 'Üstteki', reason: 'IN_SET' }]);
+    expect(out.removed.map((r: { name: string }) => r.name).sort()).toEqual(['Alttaki', 'Eski bağlı']);
+    expect(out.groups.map((g: { name: string }) => g.name)).toEqual(['Soğuk']);
+  });
+
+  it('kategori sıralaması ile geri alma birbirini kilitlemez', async () => {
+    const names = Array.from({ length: 12 }, (_, i) => 'Sıra ' + i);
+    for (let n = 0; n < 4; n++) {
+      await a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: names.map((name, i) => ({ row: i + 2, category: name, name, price: '10,00', taxPercent: 10 })) }).expect(200);
+      const batch = await lastBatch(a);
+      const ids = (await db.query("SELECT id FROM pos_menu_categories WHERE business_id = $1 AND name LIKE 'Sıra %' ORDER BY id DESC", [a.businessId])).rows.map(r => r.id);
+      const [done, ...orders] = await Promise.all([a.api.post(`/pos/setup/${a.branchId}/batches/${batch.id}/undo`).send({ dryRun: false, includeEdited: true }), ...[1, 2, 3].map(() => a.api.put('/pos/menu/categories/order').send({ businessId: a.businessId, ids }))]);
+      expect(done.status).toBe(200);
+      for (const r of orders) expect([200, 400]).toContain(r.status); // 400: kategori geri almayla kalktı
+    }
+  });
+
   it('başka ayarın gösterdiği ürün ve kategori kalır, nedeni yazılır', async () => {
     await apply(a, ['Ayran', 'Şalgam'], 'İçecekler');
     await apply(a, ['Kampanyalı', 'Eşlenen', 'Ödül', 'Kodlu', 'Koşullu', 'Boşta'], 'Bağlı');

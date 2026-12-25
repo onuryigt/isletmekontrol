@@ -63,14 +63,15 @@ Yanıt: `{ dryRun, kind, removed: [{ id, name }], kept: [{ id, name, reason }], 
 
 Ekran önce `dryRun: true` ile neyin kalkacağını ve neyin kalacağını gösterir, sonra onay alır.
 
-`reason`: `OPEN_TICKET` açık adisyonda, `USED` satışta ya da adisyonda kullanılmış, `RECIPE` reçetesi var, `IN_SET` menü ürününde ya da seçim grubunda (bölümü dolduran kategori dahil), `LINKED` platform eşlemesi, kampanya, sadakat, ödül, dış program kodu, hazır not, QR görünümü ya da slayt bu ürünü gösteriyor, `EDITED` eklendikten sonra düzenlenmiş. `includeEdited: true` yalnız `EDITED` olanları da kaldırır; öteki nedenler hiçbir zaman aşılmaz.
+`reason`: `OPEN_TICKET` açık adisyonda, `USED` satışta ya da adisyonda kullanılmış, `RECIPE` reçetesi var, `IN_SET` menü ürününde ya da seçim grubunda (bölümü dolduran kategorinin kendi ürünleri dahil, alt kategorisininkiler değil), `LINKED` platform eşlemesi, kampanya, sadakat, ödül, dış program kodu, hazır not, QR görünümü ya da slayt bu ürünü gösteriyor, `EDITED` eklendikten sonra düzenlenmiş ya da açık fiyat taslağında. QR menüde yalnız açıklaması değişen ürün `EDITED` sayılmaz; yazı arşivdeki ürünle durur. `includeEdited: true` yalnız `EDITED` olanları da kaldırır; öteki nedenler hiçbir zaman aşılmaz.
 
-- Hiçbir ürün silinmez, arşive kalkar. Aynı ad ve kodla yeniden yüklenince kendi kimliğiyle, yeni yüklemenin fiyatıyla açılır; eski şube fiyatı, bekleyen fiyatı ve barkodu taşınmaz, görseli ve seçenekleri kalır. Kişinin kendi arşivlediği ürün yükleme ile açılmaz.
+- Hiçbir ürün silinmez, arşive kalkar. Aynı ad ve kodla yeniden yüklenince kendi kimliğiyle ama yeni açılmış gibi gelir: yalnız yüklemede yazan bilgi vardır; eski fiyat, birim, KDV grubu, barkod, görsel, seçenek, etiket, QR yazısı, yazıcı ve fiyat taslağı taşınmaz. Eski ayarıyla istenen ürün arşivden elle geri alınır. Kişinin kendi arşivlediği ürün yükleme ile açılmaz.
 - Kesintide yapılıp daha gelmemiş satış geri alma anında görülemez. O satış ürünü arşivde bulur; ürün arşivden geri alınınca yeniden gönderilir. Bağlantısı kopuk kasa varken ekran uyarmalıdır.
 - Yüklemenin açtığı kategori boş kaldıysa ve başka bir ayar onu göstermiyorsa silinir. Adı, görseli ya da sırası değişmişse `includeEdited` ister.
 - Masa ve bölüm arşive kalkar. Bölümün yerleşimi kaydedildiyse o bölümün bütün masaları `EDITED` sayılır.
 - Menü bütün işletmenindir: yalnız işletme düzeyinde yetkili kişi geri alır (403). `canUndo` bunu söyler.
 - 409 `SETUP_BATCH_UNDONE`: daha önce geri alınmış.
+- Yüklemede (Yapay zeka, örnek menü, Excel) 409 `POS_CATALOG_CHANGED`: yeniden açılacak ürünü o anda başkası arşivden aldı. Hiçbir ürün eklenmez; aynı istek yeniden gönderilir.
 
 Bu sürümden önce yapılan yüklemelerin kaydı yoktur, listede görünmez.
 

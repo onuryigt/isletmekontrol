@@ -12,6 +12,7 @@ const sozluk: Record<string, string> = {
   "Toplu ekleme kaydı bulunamadı.": "Bulk addition not found.",
   "Bu toplu ekleme zaten geri alındı.": "This bulk addition has already been undone.",
   "\"{name}\" bölümünde bu kadar masaya yer yok. Masaları iki bölüme ayırın.": "There is no room for this many tables in \"{name}\". Split the tables into two areas.",
+  "Katalog bu sırada başka bir ekranda değişti. Hiçbir ürün eklenmedi; yeniden deneyin.": "The catalog was changed on another screen. No products were added; try again.",
   "Kurulum adımı kaydedildi": "Setup step saved",
   "Kurulum bitirildi": "Setup finished",
   "Kurulum yeniden açıldı": "Setup reopened",
