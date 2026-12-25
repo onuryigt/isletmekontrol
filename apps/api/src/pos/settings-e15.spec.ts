@@ -44,9 +44,9 @@ describe('E15 · işletme ve cihaz sınırları', () => {
     const findFirst = jest.fn().mockResolvedValueOnce({ settings: { mobileTips: true, tipPresets: [10] } });
     const tx = { posSettings: { findFirst } } as unknown as Tx;
     const scope = { accountId: 'a', businessId: 'işletme' };
-    expect(await mobileTipOptions(tx, scope, 1005)).toEqual([{ percent: 10, amount: 101 }]);
+    expect(await mobileTipOptions(tx, scope, 1005)).toEqual({ tips: [{ percent: 10, amount: 101 }], tipOptions: { kind: 'PERCENT', options: [{ value: 10, amount: 101 }], default: null } });
     expect(findFirst).toHaveBeenCalledWith({ where: scope, select: { settings: true } });
-    expect(await mobileTipOptions(tx, { ...scope, accountId: 'b' }, 1005)).toEqual([]);
+    expect(await mobileTipOptions(tx, { ...scope, accountId: 'b' }, 1005)).toEqual({});
   });
 
   it('X-26/02 · iki köprüde de hesap ve şube denetlenir, altıncı saniyede sinyal biter', async () => {

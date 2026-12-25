@@ -6,7 +6,7 @@ import type { CartLineDto, MenuDto, QrItemDto } from '../delivery/delivery.dto';
 import { loadMenuDefs, type MenuDefs } from '../option-defs';
 import { pausedGroupBlocker, setSellable } from '../selection';
 import { categoryParents, hasWindow, viewAllows, windowOpen, windowText, type MenuView } from './menu-rules';
-import { categoryClosedText, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories, type MenuChannel } from './visibility';
+import { categoryClosedText, hiddenByCategory, hiddenCategoryIds, itemHidden, loadVisibilityCategories, type MenuChannel } from './visibility';
 
 export const SUGGESTION_LIMIT = 5;
 
@@ -39,6 +39,7 @@ type StateInput = {
   row: { id: string; menuCategoryId: string | null; price: number; active: boolean; archivedAt: Date | null };
   defs: MenuDefs;
   meta: QrItemDto | undefined;
+  channel: MenuChannel;
   place: { hidden: boolean; closed: string | null };
   view: MenuView | null;
   parents: Map<string, string | null>;
@@ -46,9 +47,9 @@ type StateInput = {
   timezone: string;
 };
 /** Misafir menüsünde ürünün durumu: null ise listelenmez; `availableAt` doluysa şu an sipariş edilemez. */
-export function guestItemState({ row, defs, meta, place, view, parents, now, timezone }: StateInput): { availableAt?: string } | null {
+export function guestItemState({ row, defs, meta, channel, place, view, parents, now, timezone }: StateInput): { availableAt?: string } | null {
   const def = defs.items.get(row.id);
-  if (!def || meta?.hidden || place.hidden || !effectivePrice(row, defs.rows.get(row.id)?.prices[0]).available) return null;
+  if (!def || itemHidden(meta, channel) || place.hidden || !effectivePrice(row, defs.rows.get(row.id)?.prices[0]).available) return null;
   if (!viewAllows(view, row, parents)) return null;
   if (def.kind === 'SET' ? !setSellable(def.slots) : pausedGroupBlocker(def.groups)) return null;
   // M10: ürünün ya da kategorisinin saat aralığı dışındaysa "şu saatlerde" diye listelenir, sipariş edilemez.
@@ -78,7 +79,7 @@ export async function cartSuggestions(tx: Tx, ctx: { accountId: string; business
   const hidden = hiddenCategoryIds(cats, channel), now = new Date();
   const open = new Set(rows.filter((row) => {
     const state = guestItemState({
-      row, defs, view, parents, now, timezone: ctx.timezone, meta: qr.products.find((p) => p.itemId === row.id),
+      row, defs, channel, view, parents, now, timezone: ctx.timezone, meta: qr.products.find((p) => p.itemId === row.id),
       place: { hidden: hiddenByCategory(hidden, row.menuCategoryId), closed: categoryClosedText(cats, row.menuCategoryId, now, ctx.timezone) },
     });
     return state && !state.availableAt && !defs.soldOutItems.has(row.id);

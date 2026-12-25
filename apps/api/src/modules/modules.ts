@@ -132,7 +132,7 @@ export const MODULES = [
     description:
       'Satış, stok ve ekip verileriniz hakkında hazır soruları kredi harcamadan sorun. Satış ekranı olan şubelerde yapay zekâ ile kurulum için menü fotoğraflarından ürün ve fiyat taslakları çıkarın, ürün görsellerini düzenleyin. Bu işlemler sağlayıcı ayarlarına ve şube iznine bağlıdır. Aylık krediyi tüm şubeler paylaşır. Kişi başına sınır belirleyin ve kullanımı izleyin. ChatGPT veya Claude gibi dış asistanlara salt okunur erişim verebilirsiniz. Modülü kapatınca konuşmalar ve kredi geçmişi korunur.',
     defaultEnabled: false,
-    permissions: ['AI_USE', 'AI_MANAGE'],
+    permissions: ['AI_USE', 'AI_CONNECT', 'AI_MANAGE'],
     requires: [],
   },
   {

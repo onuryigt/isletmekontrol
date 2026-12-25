@@ -18,6 +18,7 @@ export type LockableTable =
   | 'loyalty_redeem_codes'
   | 'loyalty_members'
   | 'mobile_login_codes'
+  | 'pos_kiosk_members'
   | 'email_verifications'
   | 'phone_verifications'
   | 'memberships'

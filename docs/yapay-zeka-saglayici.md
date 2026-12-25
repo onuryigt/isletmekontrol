@@ -28,6 +28,7 @@ Sağlayıcı gerektiren işler kapalı görünür:
 | --- | --- |
 | Hazır sorulara uymayan serbest soru | Asistan hazır soruları önerir (kredisiz). |
 | Belge okuma (eklenen .txt, .csv, .md, .json) | Ekleme düğmesi açıklamayla devre dışı. |
+| Fotoğraf ya da PDF ile soru (`POST /ai/runs/file`) | `403 AI_FEATURE_OFF`; `fileQuestions.types` boş gelir. |
 | Vardiya önerisinin açıklaması (`POST /ai/shift-explain`) | `403 AI_FEATURE_OFF`. |
 | Fatura okuma (`AiService.spendFor(..., 'INVOICE_READ', ...)`) | `403 AI_FEATURE_OFF`. |
 
@@ -65,6 +66,9 @@ interface AiProvider {
   models(): AiModel[];                  // anahtar, ad, sağlayıcı, hız (1–3), kredi çarpanı, önerilen mi, açıklama
   complete(input: AiCompletionInput): Promise<AiCompletion>;
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead>;
+  readsPdf?: boolean;                   // soruyla birlikte PDF okuyabilir mi
+  askDocument?(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer>;
+  countDocument?(input: AiDocumentQuestionInput): Promise<number | null>;
 }
 ```
 
@@ -77,6 +81,17 @@ birimler. Uygulama JSON'u doğrulayıp kendi biçimine çevirir
 mesajları, varsa eklenen belgenin metni ve gerekiyorsa araçların ürettiği
 hazır veri (JSON). Çıktı: yanıt metni, kullanılan model ve sağlayıcının
 saydığı girdi/çıktı birimleri. Kredi bu birimlerden hesaplanır.
+
+`askDocument` fotoğraf ya da PDF ile sorulan soruyu yanıtlar; yöntem yoksa özellik
+kapalıdır. Girdi yönerge, soru, model, derinlik, çıktı sınırı ve dosyadır; sohbet
+geçmişi ve işletme verisi gitmez. `countDocument` PDF'in girdi birimini ücretsiz
+sayar; sayamayan sağlayıcı `null` döner.
+
+En yüksek tutar soru gönderilmeden hesaplanır (`file-question.ts`): fotoğraf 4.000,
+PDF sayfası 8.000 birim, yönerge ile sorunun bayt sayısı ve sağlayıcıya gönderilen
+çıktı sınırı. Kişi onaylar, tutarın tamamı ayrılır; sağlayıcı daha çok birim saysa da
+onaylanandan fazlası düşmez, aradaki maliyet platformundur. Ekran için:
+`docs/sozlesme/asistan-dosya-sorusu.md`.
 
 ## Yeni sağlayıcı bağlamak
 

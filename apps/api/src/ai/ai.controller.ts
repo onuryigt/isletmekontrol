@@ -5,13 +5,19 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionQueryDto, RateMessageDto, ConversationQueryDto, RetryRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
+import { AiFileQuestionService } from './file-question.service';
+import { RateLimit } from '../common/rate-limit';
 import { AiConnectionsService } from './connections.service';
 import { AiRunsService } from './runs.service';
 import { requestLanguage } from '../i18n/language';
+
+/** Kişi başına, 15 dakikada: tutar sorma ve dosya gönderme (dosya sunucuda çözülür). */
+const FILE_QUOTES = { name: 'ai-dosya-tutar', limit: 60, windowSec: 900, by: ['user' as const] };
+const FILE_RUNS = { name: 'ai-dosya-soru', limit: 20, windowSec: 900, by: ['user' as const] };
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -24,6 +30,7 @@ export class AiController {
     private readonly invoiceDraft: AiInvoiceDraftService,
     private readonly audit: AuditService,
     private readonly runs: AiRunsService,
+    private readonly files: AiFileQuestionService,
   ) {}
 
   @Get()
@@ -64,6 +71,34 @@ export class AiController {
   @RequirePermission('AI_USE')
   retryRun(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RetryRunDto) {
     return this.runs.retry(access, id, dto);
+  }
+
+  /** Fotoğraf ya da PDF ile sorunun en çok kaç kredi harcayacağı; ücretsizdir, dosya gönderilmez. */
+  @Post('runs/file/quote')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  @RateLimit(FILE_QUOTES)
+  quoteFileRun(@CurrentAccess() access: Access, @Body() dto: QuoteFileDto) {
+    return this.files.quote(access, dto);
+  }
+
+  /** Fotoğraf ya da PDF ile soru (multipart, dosya alanı `file`). */
+  @Post('runs/file')
+  @HttpCode(202)
+  @RequirePermission('AI_USE')
+  @RateLimit(FILE_RUNS)
+  @UseInterceptors(FinanceDocumentUploadInterceptor)
+  startFileRun(@CurrentAccess() access: Access, @Body() dto: StartFileRunDto, @UploadedFile() file: UploadedXml | undefined) {
+    return this.runs.startFile(access, dto, file?.buffer);
+  }
+
+  @Post('runs/:id/retry-file')
+  @HttpCode(202)
+  @RequirePermission('AI_USE')
+  @RateLimit(FILE_RUNS)
+  @UseInterceptors(FinanceDocumentUploadInterceptor)
+  retryFileRun(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RetryFileRunDto, @UploadedFile() file: UploadedXml | undefined) {
+    return this.runs.retryFile(access, id, dto, file?.buffer);
   }
 
   @Get('conversations')
@@ -160,10 +195,22 @@ export class AiController {
     return this.connections.list(access, q);
   }
 
-  @Post('connections')
+  @Get('connections/calls')
   @RequirePermission('AI_USE')
+  connectionCalls(@CurrentAccess() access: Access, @Query() q: ConnectionCallQueryDto) {
+    return this.connections.calls(access, q);
+  }
+
+  @Post('connections')
+  @RequirePermission('AI_CONNECT')
   createConnection(@CurrentAccess() access: Access, @Body() dto: CreateConnectionDto) {
     return this.connections.create(access, dto);
+  }
+
+  @Patch('connections/:id')
+  @RequirePermission('AI_USE')
+  renameConnection(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RenameConnectionDto) {
+    return this.connections.rename(access, id, dto.name);
   }
 
   @Post('connections/archive-inactive')

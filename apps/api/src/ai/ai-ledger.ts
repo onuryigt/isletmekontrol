@@ -11,6 +11,7 @@ import { HttpException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { tmsg } from '../i18n/msg';
 import { balanceView, BalanceView, creditPeriod, expiringFree, PeriodTotals } from './credits';
 
 export type AiFeatureKey = 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
@@ -47,6 +48,13 @@ export function insufficientCredits(): never {
 
 export function memberLimit(): never {
   throw new HttpException({ statusCode: 429, code: 'AI_USER_LIMIT', message: 'Kişi başı aylık yapay zekâ kredisi sınırına ulaşıldı.' }, 429);
+}
+
+/** Onaylanan en yüksek tutar karşılanmıyorsa nedeni ve kişiye gösterilen metin; `left`: kişi sınırından kalan. */
+export function shortOf(credits: number, balance: number, left: number | null): { reason: 'CREDITS' | 'USER_LIMIT'; message: string } | null {
+  if (credits > balance) return { reason: 'CREDITS', message: tmsg('Bu soru en çok {azami} kredi harcayabilir; kullanılabilir krediniz {kalan}.', { azami: credits, kalan: balance }) };
+  if (left !== null && credits > left) return { reason: 'USER_LIMIT', message: tmsg('Bu soru en çok {azami} kredi harcayabilir; bu ayki kişisel sınırınızdan {kalan} kredi kaldı.', { azami: credits, kalan: Math.max(0, left) }) };
+  return null;
 }
 
 async function heldByPeriod(tx: Tx, now: Date, membershipId?: string) {
@@ -156,11 +164,12 @@ export async function chargeCredits(
  * Sağlayıcıya gitmeden önce tahmini krediyi ayırır (hesap kilidi altında).
  * Ayrılan tutar bakiyeden ve kişi sınırından düşülmüş görünür; böylece aynı
  * anda gelen istekler bakiyeyi aşamaz. Bakiye tahminden azsa kalan kadarı
- * ayrılır (eski davranış: düşüm bakiyeyle sınırlı). Döner: ayırma kimliği.
+ * ayrılır (eski davranış: düşüm bakiyeyle sınırlı). `full`: kişinin onayladığı
+ * tutar ya bütünüyle ayrılır ya da hiç. Döner: ayırma kimliği.
  */
 export async function reserveCall(
   tx: Tx,
-  o: { accountId: string; membershipId: string; credits: number; feature: AiFeatureKey; model: string; now: Date; perUserMonthlyLimit: number | null },
+  o: { accountId: string; membershipId: string; credits: number; feature: AiFeatureKey; model: string; now: Date; perUserMonthlyLimit: number | null; full?: boolean },
 ): Promise<{ holdId: string; credits: number }> {
   await walletLock(tx, o.accountId);
   const { balance, period } = await balanceOf(tx, o.now, 0);
@@ -169,14 +178,22 @@ export async function reserveCall(
   if (o.perUserMonthlyLimit !== null) {
     const remaining = o.perUserMonthlyLimit - (await memberUsage(tx, o.membershipId, o.now));
     if (remaining <= 0) memberLimit();
+    if (o.full) assertCovered(o.credits, balance, remaining);
     amount = Math.min(amount, remaining);
-  }
+  } else if (o.full) assertCovered(o.credits, balance, null);
   const expires = new Date(o.now.getTime() + 10 * 60_000);
   const [row] = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO ai_call_holds (account_id, membership_id, feature, model, credits, period, created_at, expires_at)
     VALUES (${o.accountId}::uuid, ${o.membershipId}::uuid, ${o.feature}, ${o.model.slice(0, 128)}, ${amount}, ${period}, ${o.now}, ${expires})
     RETURNING id`;
   return { holdId: row!.id, credits: amount };
+}
+
+function assertCovered(credits: number, balance: number, left: number | null) {
+  const short = shortOf(credits, balance, left);
+  if (!short) return;
+  const status = short.reason === 'CREDITS' ? 402 : 429;
+  throw new HttpException({ statusCode: status, code: short.reason === 'CREDITS' ? 'AI_CREDITS_EXHAUSTED' : 'AI_USER_LIMIT', message: short.message }, status);
 }
 
 /** Hata ya da zaman aşımı: ayırma geri bırakılır, kredi düşülmez. Kapalı ayırmaya dokunmaz. */
@@ -192,11 +209,12 @@ export async function releaseCall(tx: Tx, accountId: string, holdId: string, now
  * Başarı: ayırma kapanır ve gerçek kullanım (sağlayıcının saydığı birimlerden
  * hesaplanan kredi) yazılır. Gerçek kullanım ayrılandan fazlaysa kalan
  * bakiye ve kişi sınırı kadarı düşülür; hiçbir durumda hata atmaz (yanıt
- * kullanıcıya zaten ulaştı). Düşülen krediyi döner.
+ * kullanıcıya zaten ulaştı). `capped`: ayrılan tutar kişinin onayladığı en
+ * yüksek tutardır; düşüm onu aşmaz. Düşülen krediyi döner.
  */
 export async function settleCall(
   tx: Tx,
-  o: { accountId: string; membershipId: string; holdId: string; credits: number; feature: AiFeatureKey; model: string; conversationId?: string | null; now: Date },
+  o: { accountId: string; membershipId: string; holdId: string; credits: number; feature: AiFeatureKey; model: string; conversationId?: string | null; now: Date; capped?: boolean },
 ): Promise<number> {
   await walletLock(tx, o.accountId);
   const [hold] = await tx.$queryRaw<{ state: string; credits: number; period: string }[]>`
@@ -204,11 +222,17 @@ export async function settleCall(
   if (!hold || hold.state !== 'reserved') return 0;
   // Önce ayırmayı kapat; sonra (ayırma artık sayılmazken) bakiyeyi oku.
   await tx.$executeRaw`UPDATE ai_call_holds SET state = 'charged', finished_at = ${o.now} WHERE id = ${o.holdId}::uuid`;
-  const { balance } = await balanceOf(tx, o.now, 0);
-  let amount = Math.max(0, Math.min(Math.ceil(o.credits), balance));
-  const limits = await tx.aiSettings.findUnique({ where: { accountId: o.accountId }, select: { perUserMonthlyLimit: true } });
-  if (limits?.perUserMonthlyLimit != null) {
-    amount = Math.min(amount, Math.max(hold.credits, limits.perUserMonthlyLimit - (await memberUsage(tx, o.membershipId, o.now))));
+  let amount: number;
+  if (o.capped) {
+    // Tutar bütünüyle ayrılmıştı: bakiye yeniden okunmaz, ay dönümünde de doğru düşer.
+    amount = Math.min(Math.ceil(o.credits), hold.credits);
+  } else {
+    const { balance } = await balanceOf(tx, o.now, 0);
+    amount = Math.max(0, Math.min(Math.ceil(o.credits), balance));
+    const limits = await tx.aiSettings.findUnique({ where: { accountId: o.accountId }, select: { perUserMonthlyLimit: true } });
+    if (limits?.perUserMonthlyLimit != null) {
+      amount = Math.min(amount, Math.max(hold.credits, limits.perUserMonthlyLimit - (await memberUsage(tx, o.membershipId, o.now))));
+    }
   }
   await tx.$executeRaw`UPDATE ai_call_holds SET charged = ${amount} WHERE id = ${o.holdId}::uuid`;
   if (amount > 0) {

@@ -79,7 +79,7 @@ import { captureKitchenDrafts } from './kitchen/kitchen-hook';
 import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
 import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
 import { defaultCourse } from './kitchen/default-course';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
@@ -426,6 +426,9 @@ const roleError = (role: TerminalRole, what: 'satış yapamaz' | 'ödeme alamaz'
       : tmsg('Bu terminal "{role}" olarak ayarlı; satış yapamaz.', { role: ROLE_LABEL[role] }),
   });
 
+/** Adisyonun satış kaydı: şimdi, aynı işlemdeki sonraki kayıtta ya da (deneme) hiç. */
+type Mirror = 'NOW' | 'LATER' | 'NEVER';
+
 @Injectable()
 export class PosTicketsService {
   constructor(
@@ -465,17 +468,21 @@ export class PosTicketsService {
     return t;
   }
 
-  /** POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer. */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string } = {}) {
+  /**
+   * POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer.
+   * `mirror: 'LATER'`: aynı işlemde `payByMember` izler, satış kaydını o yazar. Kayıt kilidi puandan önce
+   * alınsaydı, puanı önce kilitleyen kasayla karşılıklı beklerdi. `'NEVER'`: deneme siparişi; satış kaydı yazılmaz,
+   * adisyon numarası sıradan alınmaz (şubedeki kasaları bekletmez), işlem mutlaka geri alınır.
+   */
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; customerLabel?: string | null; mirror?: Mirror; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     let id = tableTicketId;
     if (!id) {
-      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${branchId}`}, 0))`);
-      const max = await tx.posTicket.aggregate({ where: { branchId }, _max: { number: true } });
+      const number = opts.mirror === 'NEVER' ? -randomInt(1, 2 ** 31) : await this.nextNumber(tx, branchId);
       await guardPosOpening(tx,ctx);
       const created = await tx.posTicket.create({ data: {
-        accountId, branchId, businessId, terminalId, number: (max._max.number ?? 0) + 1,
-        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null,
+        accountId, branchId, businessId, terminalId, number,
+        orderType, channel, openedByMembershipId: membershipId, openedByName: staffName, customerRef, customerLabel: opts.customerLabel ?? null, partyId: opts.partyId ?? null, callNumber: opts.callNumber ?? null,
         ...autoServiceCharge(await opsPolicy(tx, businessId), orderType),
       } });
       id = created.id;
@@ -493,7 +500,7 @@ export class PosTicketsService {
       const entry = await this.addItem(tx, ctx, { ...cur, lockSince: null }, {
         type: 'ADD_ITEM', clientOpId: randomUUID(), version: t.version, menuItemId: line.menuItemId,
         quantity: line.quantity, options: line.options, components: line.components, note: line.note,
-      }, effects, channel, true, !!opts.scopeNotes);
+      }, effects, opts.priceChannel ?? channel, true, !!opts.scopeNotes);
       lines.push(entry);
     }
     // Teslimat ücreti müşterinin satırı olarak değil, bölgeden sunucuda eklenir.
@@ -511,12 +518,42 @@ export class PosTicketsService {
     }
     const { version } = await this.commit(tx, ctx, t, {
       lastOrderAt: now, billRequestedAt: null, payingAt: null, ...(!t.lines.length ? { channel } : {}),
-    }, { type: tableTicketId ? 'QR_ORDER' : 'DELIVERY_ORDER', clientOpId: null, payload: { lines, channel }, customerId: opts.customerId });
+    }, { type: tableTicketId ? 'QR_ORDER' : 'DELIVERY_ORDER', clientOpId: null, payload: { lines, channel }, customerId: opts.customerId }, false, opts.mirror);
     onCommit(() => {
       this.events.publish(branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version });
       if (effects.menu) this.events.publish(branchId, { type: 'menu' });
     });
     return { ...ticketView(await this.load(tx, ctx, id)), lineIds, ...droppedNotesOf({ lines }) };
+  }
+
+  /** Şubenin sıradaki adisyon numarası; işlem bitene dek başka adisyon numara almaz. */
+  private async nextNumber(tx: Tx, branchId: string): Promise<number> {
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${branchId}`}, 0))`);
+    return ((await tx.posTicket.aggregate({ where: { branchId }, _max: { number: true } }))._max.number ?? 0) + 1;
+  }
+
+  /**
+   * Kiosk: telefonuyla doğrulanan üye, aynı işlemde yazılan siparişini puanıyla öder. Kasadaki ödemeyle
+   * aynı yoldan geçer; cihaz yetkisi ve kira aranmaz. Tekrarı siparişin istek kimliği önler.
+   */
+  async payByMember(tx: Tx, ctx: StaffCtx, id: string, memberId: string, pay: Pick<TicketCommandDto, 'paymentMethodId' | 'mode' | 'amount' | 'lines'>, rehearsal = false) {
+    await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND id = ${id}::uuid FOR UPDATE`;
+    const t = await this.load(tx, ctx, id);
+    if (t.status !== 'OPEN') throw closedError(t);
+    const cfg = await this.settingsFor(tx, ctx);
+    const live = t.lines.filter((l) => !l.removedAt);
+    const dto: TicketCommandDto = { ...pay, type: 'PAY', version: t.version, clientOpId: randomUUID() };
+    const ticketData: Prisma.PosTicketUncheckedUpdateInput = {};
+    if (!holdsPromoRight(t, t.payments)) await claimPromoRights(tx, t);
+    const payload = await runPayment({
+      tx, ctx, t, dto, now: new Date(), settings: cfg.settings, live, top: live.filter((l) => !l.parentLineId), ticketData, effects: { menu: false, floor: false, others: [] },
+      approver: null, event: { amount: null, approvalId: null }, host: this.host, role: cfg.role, terminal: this.terminal, notifications: this.notifications, after: emptyAfter(), proof: { kioskMemberId: memberId },
+    });
+    const { version } = await this.commit(tx, ctx, t, ticketData, { clientOpId: dto.clientOpId, type: 'PAY', payload }, false, rehearsal ? 'NEVER' : 'NOW');
+    if (!rehearsal) await runKitchenHook({ tx, ctx, ticketId: id, type: 'PAY', payload, before: { tableId: t.tableId, tableName: null, status: t.status, number: t.number } });
+    onCommit(() => this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version }));
+    const view = ticketView(await this.load(tx, ctx, id));
+    return { points: -Number(payload.points ?? 0), remaining: view.remaining };
   }
 
   /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
@@ -1740,7 +1777,7 @@ export class PosTicketsService {
    * Adisyonu kaydeder: toplamlar (fiyatlama), sürüm, olay günlüğü ve satış
    * kaydı. Komutun adisyonu da, birleştirme/taşıma hedefi de buradan geçer.
    */
-  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo, promoLost = false): Promise<{ version: number; eventId: string }> {
+  private async commit(tx: Tx, ctx: StaffCtx, t: TicketRow, ticketData: Prisma.PosTicketUncheckedUpdateInput, ev: EventInfo, promoLost = false, mirror: Mirror = 'NOW'): Promise<{ version: number; eventId: string }> {
     const pick = <K extends keyof TicketRow>(k: K): TicketRow[K] => ((ticketData as Record<string, unknown>)[k as string] !== undefined ? (ticketData as Record<string, unknown>)[k as string] : t[k]) as TicketRow[K];
     // POS-4: açık adisyonda otomatik promosyonlar yeniden değerlendirilir (ödeme/iptal anında donar).
     // POS-5: ilk ödemeden sonra da donar (ödenen tutar promosyon değişimiyle tutarsızlaşmasın).
@@ -1781,7 +1818,7 @@ export class PosTicketsService {
     const event = await this.writeTicketEvent(tx, ctx, t.id, version, ev);
 
     // Satış kaydı: kalemi (ya da iptal/zayi izi) olan adisyon yazılır; kalmayan açık adisyonun kaydı silinir.
-    if (after.length || updated.saleId || lines.some((l) => l.removeKind === 'VOID' || l.removeKind === 'WASTE')) {
+    if (mirror === 'NOW' && (after.length || updated.saleId || lines.some((l) => l.removeKind === 'VOID' || l.removeKind === 'WASTE'))) {
       const payments = paidRows;
       const mirrorPayments = payments.map((p) => ({ ...p, allocation: (p.allocation as { lineId: string; amount: number }[] | null) ?? null }));
       const itemIds = [...new Set(after.map((l) => l.menuItemId).filter((x): x is string => !!x))];
@@ -1977,7 +2014,7 @@ function selectionLog(children: ResolvedChild[]): unknown[] {
 /** Binde bire yuvarlanmış adet (alt satır = üst adet × birim miktar). */
 const roundQty = (q: number) => Math.round(q * 1000) / 1000;
 
-function shortName(name: string) {
+export function shortName(name: string) {
   const parts = name.trim().split(/\s+/);
   return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
 }
