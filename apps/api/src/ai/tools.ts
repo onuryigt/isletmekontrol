@@ -8,7 +8,7 @@
  * Çıktı: kısa Türkçe yanıt, isteğe bağlı tablo ve verinin geldiği panel
  * sayfaları (kaynaklar).
  */
-import { ForbiddenException, HttpException, Injectable } from '@nestjs/common';
+import { ForbiddenException, HttpException, Injectable, Logger } from '@nestjs/common';
 
 import { Access, anyBranchWhere } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
@@ -77,6 +77,15 @@ export interface ToolResult {
   data?: unknown;
 }
 
+/** Yanıt hazırlanırken okunan bir rapor: ne kadar sürdü, okunabildi mi. */
+export interface ReportRead {
+  key: string;
+  label: string;
+  path: string | null;
+  ok: boolean;
+  durationMs: number;
+}
+
 /** Aracın iç çıktısı: dayandığı kayıtlar `run` içinde yetkiye göre bağlantıya çevrilir. */
 type RunnerResult = Omit<ToolResult, 'tool'> & { records?: (Omit<ToolRecord, 'branch'> & { branchId?: string })[] };
 
@@ -101,6 +110,8 @@ export interface ToolInput {
   answered?: AnsweredUnits | AnsweredScope;
   /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
   categories?: string[];
+  /** Verilirse okunan her rapor buraya yazılır. */
+  reads?: ReportRead[];
 }
 
 type Runner = (access: Access, now: Date, input: ToolInput) => Promise<RunnerResult>;
@@ -129,6 +140,8 @@ const dmy = (day: string) => {
 
 @Injectable()
 export class AiToolsService {
+  private readonly logger = new Logger('AiTools');
+
   constructor(
     private readonly db: PrismaService,
     private readonly team: TeamService,
@@ -229,14 +242,23 @@ export class AiToolsService {
     const runner = this.runners[key];
     if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
+    const began = performance.now();
+    // Birleşik özet kendisi rapor değildir; okuduğu raporlar tek tek yazılır.
+    const read = (out: RunnerResult | null) => {
+      if (meta.combined || !input.reads) return;
+      const source = out?.denied ? undefined : out?.sources[0];
+      input.reads.push({ key, label: source?.label ?? meta.question, path: source?.path || null, ok: !!out && !out.denied, durationMs: Math.round(performance.now() - began) });
+    };
     try {
       const units = await this.coverage(key, access);
       if (units && input.answered && input.answered.units !== units) return { tool: key, text: UNITS_CHANGED, sources: [], denied: true };
       const { records, ...out } = await runner(access, now, input);
+      read(out);
       // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
       const linked = recordSources(access, await this.withBranches(access, records), out.data);
       return { tool: key, ...out, sources: [...out.sources, ...linked], ...(units && !out.denied ? { answered: { units } } : {}) };
     } catch (e) {
+      read(null);
       if (e instanceof ForbiddenException || (e instanceof HttpException && e.getStatus() === 403)) return { tool: key, ...this.deniedResult(key, access) };
       throw e;
     }
@@ -326,7 +348,11 @@ export class AiToolsService {
   }
 
   private readonly runners: Record<string, Runner> = {
-    daily_priorities: (access, now) => dailyPriorities(key => this.run(key, access, now)),
+    daily_priorities: (access, now, { reads }) => dailyPriorities((key) =>
+      this.run(key, access, now, { reads }).catch((e: Error) => {
+        this.logger.error(`Günlük özetin raporu okunamadı (${key}): ${e.message}`);
+        return null;
+      })),
     setup_status: (access, now) => this.db.run(access, async tx =>
       setupStatus(tx, access, now, await this.assistantBranches(tx, access, 'POS_MANAGE'))),
     top_products_today: this.salesToday('top_products_today'),
@@ -604,7 +630,7 @@ export class AiToolsService {
         if (!branches.length) return { text: 'Görevini görebildiğiniz şube yok.', sources };
         const tz = branches[0].timezone;
         const rows = await tx.task.findMany({
-          where: { branchId: { in: branches.map((b) => b.id) }, status: 'OPEN', dueAt: { lt: now, gte: new Date(now.getTime() - 7 * 86_400_000) } },
+          where: { branchId: { in: branches.map((b) => b.id) }, status: 'OPEN', submittedAt: null, dueAt: { lt: now, gte: new Date(now.getTime() - 7 * 86_400_000) } },
           select: { title: true, dueAt: true, branchId: true, assignee: { select: { user: { select: { fullName: true } } } } },
           orderBy: { dueAt: 'asc' },
           take: 200,

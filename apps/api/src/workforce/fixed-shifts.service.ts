@@ -322,7 +322,7 @@ export class FixedShiftsService {
     });
     const tasks = await tx.task.findMany({
       where: { id: { in: taskIds } },
-      include: { photos: { select: { id: true } } },
+      include: { photos: { select: { id: true } }, files: { select: { id: true } } },
     });
     const drop: typeof weeks = [];
     let kept = 0;
@@ -346,9 +346,12 @@ export class FixedShiftsService {
           !k.startedAt &&
           !k.completionNote &&
           !k.photos.length &&
+          !k.files.length &&
           !k.photoRequired &&
           !k.noteRequired &&
           !k.urgent &&
+          !k.approvalRequired &&
+          !k.submittedAt &&
           !readChecklist(k.checklist).length &&
           k.assigneeId === r.membershipId &&
           k.title === w.taskTitle &&

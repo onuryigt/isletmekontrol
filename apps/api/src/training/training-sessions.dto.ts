@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 import { NEED_PRIORITIES, NEED_SOURCES, NEED_STATUSES, SESSION_STATUSES } from './training-sessions';
 
@@ -46,6 +46,15 @@ export class InviteDto {
 export class PanelCheckInDto {
   @IsUUID() membershipId!: string;
   @IsBoolean() present!: boolean;
+  /** `present: false` ile: kişi gelmedi. Verilmezse yoklama yalnız geri alınır. */
+  @IsOptional() @IsBoolean() absent?: boolean;
+  /** `present: true` ile: katılanın puanı. Verilmezse puana dokunulmaz. */
+  @IsOptional() @IsInt() @Min(0) @Max(100) score?: number | null;
+}
+
+export class AttendeeScoreDto {
+  /** null: puanı siler. */
+  @ValidateIf((_, v) => v !== null) @IsInt() @Min(0) @Max(100) score!: number | null;
 }
 
 export class CancelSessionDto {

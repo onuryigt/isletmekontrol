@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { draftToInvoiceBody, placeholderDocNo } from './invoice-draft';
-import { thinkingFor } from './own-key/effort';
+import { thinkingFor, thinkingLevels } from './own-key/effort';
 import { modelsOfRow, taskModelsOf } from './own-key/own-keys.service';
 import { HttpRequest, HttpResponse, OwnKeyClient } from './own-key/providers';
 import { topicOf } from './topics';
@@ -65,6 +65,10 @@ describe('çaba seçimi → düşünme çabası', () => {
     expect(thinkingFor('claude', 'claude-opus-5-5', 'high')?.body).toEqual({ output_config: { effort: 'high' } });
     expect(thinkingFor('claude', 'claude-sonnet-4-6', 'low')?.body).toEqual({ output_config: { effort: 'low' } });
     expect(thinkingFor('claude', 'claude-3-5-haiku-latest', 'low')).toBeNull();
+    expect(thinkingLevels('claude', 'claude-opus-5-5')).toEqual(['low', 'medium', 'high']);
+    expect(thinkingLevels('claude', 'claude-3-5-haiku-latest')).toEqual([]);
+    expect(thinkingLevels('xai', 'grok-4.3')).toEqual(['low', 'medium']);
+    expect(thinkingLevels('gemini', 'gemini-3-pro-preview')).toEqual(['low', 'high']);
     expect(thinkingFor('openai', 'gpt-5-mini', 'low')?.body).toEqual({ reasoning: { effort: 'low' } });
     expect(thinkingFor('openai', 'gpt-4.1', 'low')).toBeNull();
     expect(thinkingFor('xai', 'grok-4.7', 'high')?.body).toEqual({ reasoning_effort: 'high' });

@@ -51,6 +51,7 @@ import {
   CreateTaskPoolItemsDto,
   CreateTaskTemplateDto,
   ChecklistItemUpdateDto,
+  ReturnTaskDto,
   ReviewTaskDto,
   SingleTaskStatsQueryDto,
   TaskDayQueryDto,
@@ -88,6 +89,7 @@ import { ShiftTemplatesService } from './shift-templates.service';
 import { ShiftWeekSummaryService } from './shift-week-summary.service';
 import { StaffService } from './staff.service';
 import { TaskPhotoStorage } from './task-photo-storage';
+import { TaskFileUploadInterceptor, UploadedTaskFile } from './task-file';
 import { TaskPhotoUploadInterceptor } from './task-photo-upload.interceptor';
 import { TaskRecurrenceScheduler } from './task-recurrence.scheduler';
 import { TaskLibraryService } from './task-library.service';
@@ -544,6 +546,13 @@ export class TasksController {
     return this.service.reviewQueue(access, q);
   }
 
+  /** Merkez onayı bekleyen görevler (en çok bekleyen üstte). */
+  @RequirePermission('TASK_MANAGE')
+  @Get('approval-queue')
+  approvalQueue(@CurrentAccess() access: Access, @Query() q: TaskQueueQueryDto) {
+    return this.service.approvalQueue(access, q);
+  }
+
   /** Süresi geçmiş açık görevler ve geciken değerlendirmeler (hatırlatma verisi). */
   @RequirePermission('TASK_MANAGE')
   @Get('overdue')
@@ -596,6 +605,22 @@ export class TasksController {
     return this.service.setDone(access, id, dto.done, dto.note);
   }
 
+  /** Merkez onayı: görev kapanır. */
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/approve')
+  @HttpCode(200)
+  approve(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.decide(access, id, null);
+  }
+
+  /** Görevi gerekçeyle şubeye geri gönderir. */
+  @RequirePermission('TASK_MANAGE')
+  @Post(':id/return')
+  @HttpCode(200)
+  returnTask(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReturnTaskDto) {
+    return this.service.decide(access, id, dto.reason);
+  }
+
   /** Yönetici değerlendirmesi: 1 ile 5 arası puan ve yorum. */
   @RequirePermission('TASK_MANAGE')
   @Post(':id/review')
@@ -639,6 +664,35 @@ export class TasksController {
   @Delete(':id/photos/:photoId')
   removePhoto(@CurrentAccess() access: Access, @Id() id: string, @Param('photoId', new ParseUUIDPipe()) photoId: string) {
     return this.service.removePhoto(access, id, photoId);
+  }
+
+  /** PDF ya da görsel dosya ekler (multipart, alan adı `file`). Tür içerikten doğrulanır. */
+  @RequirePermission('TASK_VIEW')
+  @Post(':id/files')
+  @UseInterceptors(TaskFileUploadInterceptor)
+  addFile(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: UploadedTaskFile | undefined) {
+    return this.service.addFile(access, id, file);
+  }
+
+  @RequirePermission('TASK_VIEW')
+  @Delete(':id/files/:fileId')
+  removeFile(@CurrentAccess() access: Access, @Id() id: string, @Param('fileId', new ParseUUIDPipe()) fileId: string) {
+    return this.service.removeFile(access, id, fileId);
+  }
+
+  /** Dosyanın kendisi. Görevi görebilen herkes. */
+  @RequirePermission('TASK_VIEW')
+  @Get(':id/files/:fileId')
+  async file(@CurrentAccess() access: Access, @Id() id: string, @Param('fileId', new ParseUUIDPipe()) fileId: string, @Res() res: Response) {
+    const file = await this.service.file(access, id, fileId);
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Length', String(file.data.length));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Dosya doğrudan açılırsa içindeki betikler çalışmasın (PDF dahil).
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+    res.end(file.data);
   }
 
   /** Fotoğraf dosyası. Görevi görebilen herkes. */

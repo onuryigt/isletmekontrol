@@ -73,19 +73,30 @@ function urgent(r: ToolResult): boolean {
   return !!(d?.notArrived || d?.count || d?.total || d?.overduePayable?.count || d?.overdueReceivable?.count);
 }
 
-export async function dailyPriorities(run: (key: string) => Promise<ToolResult>): Promise<Answer> {
+/** `run` raporu okuyamazsa null döner: öteki alanlar yine özetlenir, okunamayan alan adıyla söylenir. */
+export async function dailyPriorities(run: (key: string) => Promise<ToolResult | null>): Promise<Answer> {
   const items: { key: string; label: string; action: string; text: string; priority: boolean; source: ToolSource }[] = [];
+  const unread: string[] = [];
   for (const [key, label, action] of areas) {
     const r = await run(key);
+    if (!r) {
+      unread.push(label);
+      continue;
+    }
     if (r.denied || !r.sources.length) continue;
     items.push({ key, label, action, text: r.text, priority: urgent(r), source: r.sources[0] });
   }
+  const missing = unread.length ? `Şu an okunamayan alanlar: ${unread.join(', ')}. Biraz sonra yeniden sorun.` : '';
+  if (!items.length && missing) return { text: missing, sources: [], denied: true };
   if (!items.length) return { text: 'Günlük özet için görüntüleyebildiğiniz bir alan yok.', sources: [], denied: true };
   items.sort((a, b) => Number(b.priority) - Number(a.priority));
   const pending = items.filter(i => i.priority);
   return {
-    text: pending.length ? `${pending.length} alanda takip gereken kayıt var. ${pending[0].action}` :
-      'Görüntüleyebildiğiniz alanlarda bu kontrollerin işaretlediği acil bir kayıt yok.',
+    text: [
+      pending.length ? `${pending.length} alanda takip gereken kayıt var. ${pending[0].action}` :
+        `${missing ? 'Okunabilen' : 'Görüntüleyebildiğiniz'} alanlarda bu kontrollerin işaretlediği acil bir kayıt yok.`,
+      missing,
+    ].filter(Boolean).join(' '),
     table: { columns: ['Alan', 'Güncel durum', 'Öneri'], rows: items.map(i => [i.label, i.text, i.priority || i.key === 'revenue_today' ? i.action : '—']) },
     sources: items.map(i => i.source),
     followUps: items.map(i => i.key),

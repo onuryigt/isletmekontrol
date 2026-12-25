@@ -6,6 +6,9 @@ import { audit } from '../audit/audit';
 import { addDays, zonedInstant } from '../common/clock';
 import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { t } from '../i18n/dictionary';
+import { NotificationsService } from '../notifications/notifications.service';
+import { memberAccesses } from '../notifications/recipients';
 import { recordBonusAccrual, withdrawBonusAccrual } from '../staff-payments/staff-payments';
 import { dayIn, parseDay } from '../workforce/dates';
 import { expandUnits } from '../workforce/workplace';
@@ -102,6 +105,8 @@ interface MemberResult {
   // Puan
   salesPoints?: number | null;
   taskPoints?: number;
+  /** Dönemde bitirilip merkez onayı bekleyen görevlerin puanı; toplama girmez. */
+  pendingTaskPoints?: number;
   manualPoints?: number;
   rewardsEarned?: Reward[];
   nextReward?: (Reward & { remaining: number }) | null;
@@ -155,7 +160,10 @@ export class BonusService {
   /** Şimdiki an; testler değiştirir. */
   now: () => Date = () => new Date();
 
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Planlar
@@ -277,6 +285,55 @@ export class BonusService {
         members: c.members,
       };
     });
+  }
+
+  /**
+   * Merkez, bitmiş bir dönemin görevini onayladı: puan o döneme yazılır.
+   * Onayla ulaşılan ödül eşiği planı yönetenlere bildirilir; yoksa kapanmış
+   * sayılan dönemdeki yeni hakediş gözden kaçar.
+   */
+  async lateTaskApproved(access: Access, task: { id: string; branchId: string; businessId: string; completedAt: Date; completedById: string; approvedAt: Date }): Promise<void> {
+    if (!access.moduleEnabled('BONUS')) return;
+    await this.db.run(access, async (tx) => {
+      const plans = await tx.bonusPlan.findMany({
+        where: { archivedAt: null, kind: 'POINTS', pointsPerTask: { gt: 0 }, businessId: task.businessId, OR: [{ branchId: null }, { branchId: task.branchId }] },
+        include: PLAN_INCLUDE,
+      });
+      const shared = { now: this.now(), reads: new Map() as Reads };
+      let managers: Access[] | null = null;
+      for (const p of plans) {
+        const day = dayIn(task.completedAt, p.business.timezone);
+        const period = this.periodAt(p, day);
+        if (day < period.start || day > period.end || zonedInstant(addDays(period.end, 1), 0, p.business.timezone) > shared.now) continue;
+        const members = await this.eligibleMembers(tx, p);
+        const person = members.find((m) => m.userId === task.completedById);
+        if (!person) continue;
+        const c = await this.compute(tx, access, p, period, { only: person.id, members, ...shared });
+        const m = c.members[0];
+        // Bu onaydan sonra onaylananlar da puana girmiştir; onlar sayılmazsa eş zamanlı iki onayın arasındaki eşik bildirilmeden geçilir.
+        const approvals = await tx.task.count({
+          where: {
+            status: 'DONE',
+            branchId: { in: await this.scopeBranchIds(tx, p) },
+            completedById: task.completedById,
+            completedAt: { gte: zonedInstant(period.start, 0, p.business.timezone), lt: zonedInstant(addDays(period.end, 1), 0, p.business.timezone) },
+            approvedAt: { gte: task.approvedAt },
+          },
+        });
+        const reached = (m.rewardsEarned ?? []).filter((r) => r.points > (m.value ?? 0) - approvals * p.pointsPerTask && !m.payouts.some((x) => x.rewardPoints === r.points));
+        if (!reached.length) continue;
+        managers ??= await memberAccesses(tx, access.accountId, true);
+        await this.notifications.notifyLocalized(tx, access.accountId, {
+          kind: 'TASK_LATE_REWARD',
+          title: (l) => t(l, 'Geç onaylanan görev ödül kazandırdı: {kisi}', { kisi: person.name }),
+          body: [p.name, c.label, reached.map((r) => r.label).join(', ')].join(' · ').slice(0, 300),
+          entityType: 'TASK',
+          entityId: task.id,
+          branchId: task.branchId,
+          recipients: managers.filter((a) => this.coversPlan(a, p)).map((a) => a.membershipId),
+        });
+      }
+    }, { timeoutMs: READ_TIMEOUT_MS });
   }
 
   /** Hakedişi ödendi işaretler; o anki tutar saklanır. Dönem bitmiş olmalı. */
@@ -597,7 +654,7 @@ export class BonusService {
         };
       });
     } else {
-      const taskPoints = await this.taskPoints(tx, p, scopeBranchIds, members, from, until);
+      const { done: taskPoints, waiting } = await this.taskPoints(tx, p, scopeBranchIds, members, from, until);
       const adjustments = await tx.bonusPointAdjustment.groupBy({
         by: ['membershipId'],
         where: { planId: p.id, businessDate: { gte: parseDay(period.start)!, lte: parseDay(period.end)! } },
@@ -618,6 +675,7 @@ export class BonusService {
           value: total,
           salesPoints,
           taskPoints: tp,
+          pendingTaskPoints: waiting.get(m.id) ?? 0,
           manualPoints: mp,
           rewardsEarned: r.earned,
           nextReward: r.next,
@@ -738,21 +796,25 @@ export class BonusService {
     return rows.map((r) => ({ membershipId: r.membershipId, branchId: r.branchId, from: r.clockInAt, to: countedEnd(r, now) }));
   }
 
-  /** Dönemde kapsamdaki şubelerde kişinin tamamladığı görevler × görev puanı. */
+  /**
+   * Dönemde kapsamdaki şubelerde kişinin tamamladığı görevler × görev puanı.
+   * Merkez onaylı görev bitirildiği dönemin puanıdır; onaylanana dek `waiting`
+   * içinde durur.
+   */
   private async taskPoints(tx: Tx, p: PlanRow, branchIds: string[], members: MemberInfo[], from: Date, to: Date) {
-    const out = new Map<string, number>();
-    if (p.pointsPerTask <= 0 || branchIds.length === 0 || members.length === 0) return out;
+    const done = new Map<string, number>();
+    const waiting = new Map<string, number>();
+    if (p.pointsPerTask <= 0 || branchIds.length === 0 || members.length === 0) return { done, waiting };
     const byUser = new Map(members.map((m) => [m.userId, m.id]));
-    const rows = await tx.task.groupBy({
-      by: ['completedById'],
-      where: { status: 'DONE', branchId: { in: branchIds }, completedAt: { gte: from, lt: to }, completedById: { in: [...byUser.keys()] } },
-      _count: { _all: true },
-    });
-    for (const r of rows) {
-      const id = r.completedById ? byUser.get(r.completedById) : undefined;
-      if (id) out.set(id, r._count._all * p.pointsPerTask);
-    }
-    return out;
+    const people = { in: [...byUser.keys()] };
+    const within = { gte: from, lt: to };
+    const [closed, submitted] = await Promise.all([
+      tx.task.groupBy({ by: ['completedById'], where: { status: 'DONE', branchId: { in: branchIds }, completedAt: within, completedById: people }, _count: { _all: true } }),
+      tx.task.groupBy({ by: ['submittedById'], where: { status: 'OPEN', branchId: { in: branchIds }, submittedAt: within, submittedById: people }, _count: { _all: true } }),
+    ]);
+    for (const r of closed) done.set(byUser.get(r.completedById!)!, r._count._all * p.pointsPerTask);
+    for (const r of submitted) waiting.set(byUser.get(r.submittedById!)!, r._count._all * p.pointsPerTask);
+    return { done, waiting };
   }
 
   /**
@@ -1026,6 +1088,7 @@ export class BonusService {
       value: m.value,
       salesPoints: m.salesPoints ?? null,
       taskPoints: m.taskPoints ?? 0,
+      pendingTaskPoints: m.pendingTaskPoints ?? 0,
       manualPoints: m.manualPoints ?? 0,
       rewardsEarned: (m.rewardsEarned ?? []).map((r) => ({ ...r, given: given.has(r.points) })),
       nextReward: m.nextReward ?? null,
@@ -1041,7 +1104,8 @@ export class BonusService {
     }
     const earned = c.members.reduce((a, m) => a + (m.rewardsEarned?.length ?? 0), 0);
     const given = c.members.reduce((a, m) => a + m.payouts.length, 0);
-    return { people: c.members.length, rewardsEarned: earned, rewardsGiven: given };
+    const pendingTaskPoints = c.members.reduce((a, m) => a + (m.pendingTaskPoints ?? 0), 0);
+    return { people: c.members.length, rewardsEarned: earned, rewardsGiven: given, pendingTaskPoints };
   }
 
   private async myName(tx: Tx, access: Access) {

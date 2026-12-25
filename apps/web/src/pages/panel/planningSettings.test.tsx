@@ -6,6 +6,7 @@ import type { PlanningRules, QuickShift, StaffingGaps, StaffingRule, Station } f
 import type { MyAccess, Shift } from '../../api/types';
 import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
+import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
