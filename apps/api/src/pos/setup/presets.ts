@@ -39,6 +39,6 @@ export const STEP_HELP: Record<SetupStep, [open: string, ready: string]> = {
   PAYMENT: ['Kasada aldığınız ödeme yöntemlerini açın. Deneme satışı için nakit açık olmalı.', 'Nakit açık. Kart ya da yemek kartı alıyorsanız onları da açın.'],
   TEAM: ['Kasayı kullanacak kişiye satış yetkisi ve kendi PIN’ini verin. PIN başkasıyla paylaşılmaz.', 'En az bir kişinin PIN’i var. Herkesin kendi PIN’iyle girdiğini kontrol edin.'],
   DEVICES: ['Kasayı eşleme koduyla bağlayın. Yazıcıyı sonra da ekleyebilirsiniz.', 'Kasa bağlı. Yazıcınız varsa deneme fişi basıp doğru yazıcıdan çıktığını görün.'],
-  TRIAL: ['Kasada bir ürün satıp nakit ödeme alın. Fişteki tutarı ve KDV’yi kontrol edin.', 'Tamamlanmış satış var. Tutarını raporda kontrol edin, sonra kurulumu bitirin.'],
+  TRIAL: ['Kasada bir ürün satıp nakit ödeme alın. Fişteki tutarı ve KDV’yi kontrol edin.', 'Tamamlanmış satış var. Tutarını raporda kontrol edin. Denemeyse ciroya girmemesi için gün sonundan önce iade edin, sonra kurulumu bitirin.'],
 };
 export const stepHelp = (step: SetupStep, ready: boolean, lang: Lang) => t(lang, STEP_HELP[step][ready ? 1 : 0]);

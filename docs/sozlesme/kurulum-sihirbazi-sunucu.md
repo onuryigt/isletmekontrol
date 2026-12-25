@@ -86,4 +86,4 @@ Bu sürümden önce yapılan yüklemelerin kaydı yoktur, listede görünmez.
 
 ## Sonraki dilim
 
-Deneme satışlarının ayrılması ve silinmesi.
+Deneme satışını silen bir uç bilerek yok: gerçek nakit satıştan güvenle ayrılamıyor, geç gelen internetsiz kayıt da silineni geri açabilir. Deneme satışı gün sonundan önce iade edilir; TRIAL adımının `help` metni bunu söyler.

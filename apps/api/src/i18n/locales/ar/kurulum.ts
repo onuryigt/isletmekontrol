@@ -28,7 +28,7 @@ const sozluk: Record<string, string> = {
   "Kasayı eşleme koduyla bağlayın. Yazıcıyı sonra da ekleyebilirsiniz.": "اربط الصندوق برمز الاقتران. يمكنك إضافة الطابعة لاحقًا.",
   "Kasa bağlı. Yazıcınız varsa deneme fişi basıp doğru yazıcıdan çıktığını görün.": "الصندوق متصل. إذا كانت لديك طابعة فاطبع إيصالًا تجريبيًا وتأكد من خروجه من الطابعة الصحيحة.",
   "Kasada bir ürün satıp nakit ödeme alın. Fişteki tutarı ve KDV’yi kontrol edin.": "بع منتجًا واحدًا على الصندوق واستلم دفعة نقدية. تحقق من المبلغ وضريبة القيمة المضافة في الإيصال.",
-  "Tamamlanmış satış var. Tutarını raporda kontrol edin, sonra kurulumu bitirin.": "توجد عملية بيع مكتملة. تحقق من مبلغها في التقرير ثم أنهِ الإعداد.",
+  "Tamamlanmış satış var. Tutarını raporda kontrol edin. Denemeyse ciroya girmemesi için gün sonundan önce iade edin, sonra kurulumu bitirin.": "توجد عملية بيع مكتملة. تحقق من مبلغها في التقرير. إذا كانت تجريبية فأعد مبلغها قبل إغلاق اليوم حتى لا تُحتسب في الإيرادات، ثم أنهِ الإعداد.",
   "Kurulum adımı kaydedildi": "تم حفظ خطوة الإعداد",
   "Kurulum bitirildi": "تم إنهاء الإعداد",
   "Kurulum yeniden açıldı": "أُعيد فتح الإعداد",

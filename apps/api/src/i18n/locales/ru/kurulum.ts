@@ -28,7 +28,7 @@ const sozluk: Record<string, string> = {
   "Kasayı eşleme koduyla bağlayın. Yazıcıyı sonra da ekleyebilirsiniz.": "Подключите кассу с помощью кода сопряжения. Принтер можно добавить позже.",
   "Kasa bağlı. Yazıcınız varsa deneme fişi basıp doğru yazıcıdan çıktığını görün.": "Касса подключена. Если есть принтер, напечатайте пробный чек и убедитесь, что он вышел на нужном принтере.",
   "Kasada bir ürün satıp nakit ödeme alın. Fişteki tutarı ve KDV’yi kontrol edin.": "Продайте один товар на кассе и примите оплату наличными. Проверьте сумму и НДС в чеке.",
-  "Tamamlanmış satış var. Tutarını raporda kontrol edin, sonra kurulumu bitirin.": "Есть завершённая продажа. Проверьте её сумму в отчёте, затем завершите настройку.",
+  "Tamamlanmış satış var. Tutarını raporda kontrol edin. Denemeyse ciroya girmemesi için gün sonundan önce iade edin, sonra kurulumu bitirin.": "Есть завершённая продажа. Проверьте её сумму в отчёте. Если это была проба, оформите возврат до закрытия дня, чтобы она не попала в выручку, затем завершите настройку.",
   "Kurulum adımı kaydedildi": "Шаг настройки сохранён",
   "Kurulum bitirildi": "Настройка завершена",
   "Kurulum yeniden açıldı": "Настройка открыта снова",

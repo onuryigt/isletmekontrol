@@ -28,7 +28,7 @@ const sozluk: Record<string, string> = {
   "Kasayı eşleme koduyla bağlayın. Yazıcıyı sonra da ekleyebilirsiniz.": "Verbinden Sie die Kasse mit dem Kopplungscode. Den Drucker können Sie auch später hinzufügen.",
   "Kasa bağlı. Yazıcınız varsa deneme fişi basıp doğru yazıcıdan çıktığını görün.": "Die Kasse ist verbunden. Haben Sie einen Drucker, drucken Sie einen Testbon und prüfen Sie, ob er am richtigen Drucker herauskommt.",
   "Kasada bir ürün satıp nakit ödeme alın. Fişteki tutarı ve KDV’yi kontrol edin.": "Verkaufen Sie an der Kasse ein Produkt und nehmen Sie eine Barzahlung an. Prüfen Sie Betrag und Mehrwertsteuer auf dem Bon.",
-  "Tamamlanmış satış var. Tutarını raporda kontrol edin, sonra kurulumu bitirin.": "Es gibt einen abgeschlossenen Verkauf. Prüfen Sie den Betrag im Bericht und schließen Sie dann die Einrichtung ab.",
+  "Tamamlanmış satış var. Tutarını raporda kontrol edin. Denemeyse ciroya girmemesi için gün sonundan önce iade edin, sonra kurulumu bitirin.": "Es gibt einen abgeschlossenen Verkauf. Prüfen Sie den Betrag im Bericht. War es nur ein Test, erstatten Sie ihn vor dem Tagesabschluss, damit er nicht zum Umsatz zählt, und schließen Sie dann die Einrichtung ab.",
   "Kurulum adımı kaydedildi": "Einrichtungsschritt gespeichert",
   "Kurulum bitirildi": "Einrichtung abgeschlossen",
   "Kurulum yeniden açıldı": "Einrichtung wieder geöffnet",
