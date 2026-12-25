@@ -320,7 +320,7 @@ export class AiService {
     access: Access,
     feature: AiFeatureKey,
     work: (model: AiModel, provider: AiProvider) => Promise<{ result: T; inputUnits: number; outputUnits: number }>,
-    o: { model?: string; unreadable?: (e: unknown) => boolean } = {},
+    o: { model?: string; unreadable?: (e: unknown) => boolean; chars?: number } = {},
   ): Promise<{ result: T; credits: number }> {
     if (!access.moduleEnabled('AI')) throw featureOff('Yapay zekâ asistanı modülü kapalı.');
     const own = await this.ownKeys.route(access, feature === 'INVOICE_READ' || feature === 'SHIFT_EXPLAIN' ? feature : 'ASSISTANT');
@@ -335,8 +335,8 @@ export class AiService {
     }
     const task: ModelTask = feature === 'DOCUMENT' ? 'ASSISTANT' : feature;
     const { model, hold, out } = await tryInOrder(this.modelsToTry(o.model, settings, task), async (model) => {
-      // Belge okumada girdi bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
-      const hold = await this.reserve(access, settings, feature, model, 8_000, 4096);
+      // Belge okumada girdi uzunluğu bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
+      const hold = await this.reserve(access, settings, feature, model, o.chars ?? 8_000, 4096);
       try {
         return { model, hold, out: await work(model, this.provider) };
       } catch (e) {
@@ -1080,6 +1080,20 @@ export class AiService {
   // -------------------------------------------------------------------------
 
   /** "Neden bu öneri": kural tabanlı önerinin yapay zekâyla açıklaması (kredi harcar). */
+  async assertCommentable(access: Access) {
+    const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
+    if (!settings.assistantEnabled || !settings.freeTextEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
+  }
+
+  /** Hazır veriye tek yorum; konuşmaya yazılmaz. */
+  async comment(access: Access, input: { system: string; question: string; context: unknown; model?: string }) {
+    const { result, credits } = await this.spendFor(access, 'ASSISTANT', async (model, provider) => {
+      const out = await provider.complete({ model: model.key, system: input.system, messages: [{ role: 'user', content: input.question }], context: input.context });
+      return { result: { text: out.text, model: model.key }, inputUnits: out.inputUnits, outputUnits: out.outputUnits };
+    }, { model: input.model, chars: input.system.length + JSON.stringify(input.context).length });
+    return { ...result, credits };
+  }
+
   async shiftExplain(access: Access, dto: ShiftExplainDto) {
     if (!access.has('SHIFT_MANAGE')) throw new ForbiddenException('Vardiya yönetimi yetkiniz yok.');
     const preview = await this.suggest.preview(access, { branchId: dto.branchId, weekStart: dto.weekStart });

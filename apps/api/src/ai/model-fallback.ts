@@ -31,13 +31,14 @@ export function modelChain(ordered: AiModel[], listed: string[]): AiModel[] {
 /** `unreadable`: yanıt geldi ama kullanılamadı (okunamayan fatura); bunun için en çok bir kez daha denenir. */
 export async function tryInOrder<M, T>(models: readonly M[], attempt: (model: M) => Promise<T>, unreadable: (e: unknown) => boolean = () => false): Promise<T> {
   const began = performance.now();
-  let last: unknown, reread = false;
+  let last: unknown;
+  let reread = false;
   for (const [i, model] of models.entries()) {
     try {
       return await attempt(model);
     } catch (e) {
       if (i > 0 && NOT_COVERED.includes(codeOf(e))) throw last;
-      const again = unreadable(e) && !reread;
+      const again: boolean = unreadable(e) && !reread;
       if (!(again || NEXT_MODEL.test(codeOf(e))) || i === models.length - 1 || performance.now() - began > TRY_WINDOW_MS) throw e;
       reread ||= again;
       last = e;
