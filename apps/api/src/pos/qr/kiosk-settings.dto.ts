@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { PRICE_SOURCES, type PriceSource } from './price-source';
 
 export const CALL_NUMBER_MODES = ['OFF', 'OPTIONAL', 'REQUIRED'] as const;
 export const CALL_NUMBER_KINDS = ['MARKER', 'TABLE'] as const;
@@ -22,6 +23,8 @@ export class KioskSettingsDto {
   @IsOptional() @IsIn(CALL_NUMBER_KINDS) callNumberKind?: (typeof CALL_NUMBER_KINDS)[number] | null;
   /** false: kioskta ürün önerisi gösterilmez. */
   @IsOptional() @IsBoolean() suggestions?: boolean | null;
+  /** Kioskta fiyatın kaynağı; boşsa QR menünün kaynağı. */
+  @IsOptional() @IsIn(PRICE_SOURCES) priceSource?: PriceSource | null;
   @IsOptional() @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme?: string | null;
   @IsOptional() @Matches(/^#[a-fA-F0-9]{6}$/) color?: string | null;
   /** Kioska özel kategori sırası; yazılmayan kategori sona kalır. */

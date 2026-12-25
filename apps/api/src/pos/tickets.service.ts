@@ -466,7 +466,7 @@ export class PosTicketsService {
   }
 
   /** POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer. */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string } = {}) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean; fee?: { amount: number; taxRateBp: number } | null; callNumber?: string | null; partyId?: string | null; customerId?: string; /** Fiyatın alındığı kanal; verilmezse siparişin kanalı. */ priceChannel?: string } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     let id = tableTicketId;
     if (!id) {
@@ -493,7 +493,7 @@ export class PosTicketsService {
       const entry = await this.addItem(tx, ctx, { ...cur, lockSince: null }, {
         type: 'ADD_ITEM', clientOpId: randomUUID(), version: t.version, menuItemId: line.menuItemId,
         quantity: line.quantity, options: line.options, components: line.components, note: line.note,
-      }, effects, channel, true, !!opts.scopeNotes);
+      }, effects, opts.priceChannel ?? channel, true, !!opts.scopeNotes);
       lines.push(entry);
     }
     // Teslimat ücreti müşterinin satırı olarak değil, bölgeden sunucuda eklenir.

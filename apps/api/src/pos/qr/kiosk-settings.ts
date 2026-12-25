@@ -24,7 +24,7 @@ export async function readKiosk(tx: Tx, s: BranchScope) {
   return {
     outOfService: kiosk.outOfService ?? false, idleSeconds: kiosk.idleSeconds ?? null,
     callNumber: kiosk.callNumber ?? 'OFF', callNumberKind: kiosk.callNumberKind ?? 'MARKER',
-    suggestions: kiosk.suggestions ?? true, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
+    suggestions: kiosk.suggestions ?? true, priceSource: kiosk.priceSource ?? null, theme: kiosk.theme ?? null, color: kiosk.color ?? null,
     categoryIds: (kiosk.categoryIds ?? []).filter((id) => categories.has(id)),
     home: (kiosk.home ?? []).filter((h) => (h.kind === 'CATEGORY' ? categories : items).has(h.id)),
   };

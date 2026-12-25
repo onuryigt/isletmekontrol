@@ -37,6 +37,11 @@ import { guestWifi } from './wifi';
 import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { checkInService, kioskCallNumber, kioskOrder, kioskView } from './kiosk-settings';
+import type { MenuContentDto } from '../delivery/delivery.dto';
+import { withContent } from './menu-draft';
+import { guestTags, loadItemTags } from './item-tags';
+import { contentOf } from './channel-content';
+import { priceSourceOf, type PriceSource } from './price-source';
 import { cartSuggestions, guestItemState, loadSuggestions, SUGGESTION_LIMIT } from './suggestions';
 import { programAt } from '../../loyalty/loyalty-pool';
 import { currentScope, scopeTest } from '../../loyalty/loyalty-scope';
@@ -67,13 +72,16 @@ export class QrService {
 
   receiptStatus(token: unknown) { return receiptStatus(this.db, token); }
 
-  private async context(tx: Tx, s: MenuScope, term?: TerminalCtx) {
+  /** Menünün yayında olduğunu ve şubenin açık olduğunu doğrular; gel-al siparişi de buradan geçer. */
+  async context(tx: Tx, s: MenuScope, term?: TerminalCtx, preview?: MenuContentDto) {
     const { accountId, branchId, tableId } = s;
     if ((!term && await marketPaused(tx, accountId, branchId, 'QR_MENU')) || !await branchModuleEnabled(tx, accountId, branchId, 'POS')) throw new ForbiddenException('Menü yayında değil.');
     const account = await tx.account.findUnique({ where: { id: accountId } });
     const modules = await loadModuleState(tx, accountId);
     const branch = await tx.branch.findFirst({ where: { accountId, id: branchId, archivedAt: null, business: { archivedAt: null } }, include: { business: { select: { timezone: true, currency: true, name: true } } } });
-    const { qr, kiosk = {}, branch: { minimum } } = await settings(tx, s);
+    const { qr: live, kiosk = {}, app = {}, branch: { minimum } } = await settings(tx, s);
+    // Ön izlemede taslak içerik, menü henüz yayında değilken de görünür.
+    const qr = preview ? { ...withContent(live, preview), published: true } : live;
     if (term && (!qr.kiosk || (await terminalSettings(tx, term.terminalId)).role !== 'KIOSK')) {
       throw new ForbiddenException('Kiosk bu şubede veya terminalde etkin değil.');
     }
@@ -86,7 +94,7 @@ export class QrService {
     const now = new Date();
     const { week } = await branchWeekNow(tx, { id: branchId, businessId: branch.businessId }, timezone, now);
     const open = kitchenOpen(now, timezone, qr.start, qr.end, week);
-    return { qr, kiosk, branch, timezone, table, open, minimum, modules };
+    return { qr, kiosk, app, branch, timezone, table, open, minimum, modules };
   }
 
   private businessMenu(token: string) {
@@ -119,11 +127,13 @@ export class QrService {
     return { ...await this.menu(token, undefined, target.viewId), token, slug };
   }
 
-  menu(token: string, term?: TerminalCtx, forcedView?: string | null) {
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null, app = false, preview?: MenuContentDto) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
-      const { qr, kiosk: kioskCfg, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term);
+      const { qr, kiosk: kioskCfg, app: appCfg, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term, preview);
+      const noImages = app && !!appCfg.hideImages;
+      const surface = term ? 'KIOSK' : app ? 'APP' : 'QR';
       const minimum = qr.showRequestPrice ? threshold : undefined;
       const { businessId } = branch;
       const rows = await tx.posMenuItem.findMany({
@@ -131,10 +141,10 @@ export class QrService {
         include: { menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
-      await applyChannel(tx, s.branchId, 'QR_ORDER', defs);
+      await applyChannel(tx, s.branchId, priceSourceOf({ qr, kiosk: kioskCfg, app: appCfg }, surface), defs);
       // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
       const cats = await loadVisibilityCategories(tx, businessId);
-      const hiddenCats = hiddenCategoryIds(cats, term ? 'KIOSK' : 'QR');
+      const hiddenCats = hiddenCategoryIds(cats, surface);
       const live = new Set(cats.filter((c) => !c.archivedAt).map((c) => c.id));
       const { promos, usage } = await ticketPromotions(tx, { accountId: s.accountId, businessId, branchId: s.branchId }, []);
       const now = new Date();
@@ -171,23 +181,28 @@ export class QrService {
       const scope = program ? await currentScope(tx, businessId, program.type) : null;
       const itemIds = rows.map(r => r.id);
       const earns = await scopeTest(tx, businessId, scope?.earn ?? null, itemIds), rewarded = await scopeTest(tx, businessId, scope?.reward ?? null, itemIds);
+      const componentName = (id: string, own: string) => {
+        const { name, names } = contentOf(metaOf.get(id), surface);
+        return name ? { name, names: names ?? undefined } : { name: own, names: i18n.items.get(id) };
+      };
       const items = rows.flatMap(row => {
         const def = defs.items.get(row.id);
         const meta = metaOf.get(row.id);
         const place = placeOf.get(row.menuCategoryId)!;
-        const state = guestItemState({ row, defs, meta, place, view, parents, now, timezone });
+        const state = guestItemState({ row, defs, meta, channel: surface, place, view, parents, now, timezone });
         if (!def || !state) return [];
         const availableAt = viewClosed && view ? windowText(viewWindow(view)) : state.availableAt;
         const gross = def.price;
         const promo = applyPromotions(promos, [{ id: row.id, menuItemId: row.id, categoryId: row.menuCategoryId, quantity: 1, unitGross: gross, gross, at: now, excluded: false }],
-          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term ? 'TAKEAWAY' : 'DINE_IN' });
+          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term || app ? 'TAKEAWAY' : 'DINE_IN' });
         const discount = (promo.lines.get(row.id)?.amount ?? 0) + promo.ticket.amount;
         // M31: şube QR ayarındaki ürün bilgisi doluysa o, boşsa katalogdaki açıklama, alerjen ve kalori.
         const ownText = meta?.description?.trim();
         const ownAllergens = meta?.allergens?.trim();
         const catalogText = i18nOf(row.descriptionI18n);
+        const content = contentOf(meta, surface);
         return [{
-          id: row.id, saleUnit: row.saleUnit, name: row.name, names: row.nameI18n, category: row.menuCategory?.name,
+          id: row.id, saleUnit: row.saleUnit, name: content.name ?? row.name, names: content.name ? content.names : row.nameI18n, category: row.menuCategory?.name,
           ...(program ? { loyalty: { earn: program.type !== 'DISCOUNT' && earns(row.id), reward: rewarded(row.id) } } : {}),
           categoryNames: row.menuCategory?.nameI18n ?? undefined, ...(availableAt ? { availableAt } : {}),
           // M11: kökten yaprağa kategori yolu (derin ağaçta misafir menüsü bununla gruplar).
@@ -195,17 +210,18 @@ export class QrService {
           // Yol adlarının çevirileri: misafir kendi dilinde üst kategori adıyla da arayabilsin.
           ...(place.names.some((n) => Object.keys(n).length) ? { categoryPathNames: place.names } : {}),
           // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
-          imageUrl: imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
+          imageUrl: noImages ? null : content.imageUrl ?? imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
           tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
           description: ownText || row.description?.trim() || undefined,
           ...(!ownText && Object.keys(catalogText).length ? { descriptions: catalogText } : {}),
           allergens: ownAllergens || undefined,
           ...(!ownAllergens && row.allergens.length ? { allergenCodes: row.allergens } : {}),
           calories: meta?.calories ?? row.calories ?? undefined,
+          prepMinutes: meta?.prepMinutes ?? row.prepMinutes ?? undefined,
           soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
           groups: groups(def.groups, def.price), slots: visibleSlots(def.slots).map(slot => ({
             ...slot, components: slot.components.map(c => ({
-              menuItemId: c.menuItemId, name: c.name, names: i18n.items.get(c.menuItemId), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups, c.listPrice),
+              menuItemId: c.menuItemId, ...componentName(c.menuItemId, c.name), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups, c.listPrice),
             }))
           }))
         }];
@@ -221,21 +237,29 @@ export class QrService {
           if (open.length) Object.assign(i, { suggestions: open });
         }
       }
-      const { products, slides, kiosk, suggestions: _suggestions, ...style } = qr;
+      // Ürünü olmayan etiket listelenmez; etiket kullanılmıyorsa yanıt değişmez.
+      const { tags: allTags, links: tagsOf } = await loadItemTags(tx, businessId);
+      for (const i of items) if (tagsOf.has(i.id)) Object.assign(i, { tagIds: tagsOf.get(i.id) });
+      const usedTags = guestTags(allTags, new Set(items.flatMap((i) => tagsOf.get(i.id) ?? [])));
+      const tags = usedTags.length ? { tags: usedTags } : {};
+      const { products, slides, kiosk, suggestions: _suggestions, priceSource: _priceSource, ...style } = qr;
       // u-sadakat-qr 53: sahip açtıysa şubenin kayıtlı Wi-Fi ağları karekoduyla.
       const wifi = qr.wifiQr ? await guestWifi((await tx.posBranchInfo.findUnique({ where: { branchId: s.branchId }, select: { wifi: true } }))?.wifi) : [];
       const loyalty = program && scope ? { loyalty: { type: program.type, name: program.name, mode: scope.mode } } : {};
       if (term) {
         const session = randomUUID();
         // k-cihaz: panelden yönetilen kiosk slaytları (görsel, video, canlı fiyatlı ürün kartı; tükenen ürünün kartı düşer).
-        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product }));
+        // Slayttaki ad, görsel ve fiyat menüdekiyle aynıdır.
+        const shown = new Map(items.map((i) => [i.id, { name: i.name, ...(i.price != null ? { price: i.price } : {}), ...(i.imageUrl ? { imageUrl: i.imageUrl } : {}) }]));
+        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product: product && { ...product, ...shown.get(product.id) } }));
         const kioskSettings = kioskView(kioskCfg, cats, items, (id) => categoryOf.get(id) ?? null);
         const look = { ...(kioskCfg.theme ? { theme: kioskCfg.theme } : {}), ...(kioskCfg.color ? { color: kioskCfg.color } : {}) };
-        return { name: branch.name, ...loyalty, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
+        return { name: branch.name, ...loyalty, ...tags, minimum, open: open && !kioskCfg.outOfService, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
           ...(kioskSettings ? { kioskSettings } : {}),
           style: { ...style, ...look, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
-      return { name: branch.name, ...loyalty, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
+      if (noImages) Object.assign(style, { logo: '', cover: '' });
+      return { name: branch.name, ...loyalty, ...tags, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
     }, { timeoutMs: 15_000 });
   }
 
@@ -340,8 +364,9 @@ export class QrService {
       // Yinelenen istek yukarıda yanıtlandı: hizmet dışına alma, verilmiş siparişin sonucunu gizlemez.
       if (term) checkInService(kiosk);
       const view = term ? null : await tableView(tx, s, table, new Date(), timezone);
-      await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, view);
-      const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR');
+      await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, view, term ? 'KIOSK' : 'QR');
+      const priceSource = priceSourceOf({ qr, kiosk }, term ? 'KIOSK' : 'QR');
+      const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR', priceSource);
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
@@ -353,8 +378,7 @@ export class QrService {
         const extra = suggested.length ? { suggestions: suggested } : {};
         if (!qr.showRequestPrice || !price) return { total: null, ...extra };
         if (term || !price.total) return { ...price, ...extra };
-        const tips = await mobileTipOptions(tx, ctx, price.total);
-        return { ...price, ...(tips.length ? { tips } : {}), ...extra };
+        return { ...price, ...await mobileTipOptions(tx, ctx, price.total), ...extra };
       }
       const data = { ...key, guestName, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
       if (!term && !qr.direct) {
@@ -364,7 +388,7 @@ export class QrService {
       }
       // Personel kilidi veya mali kilit yanıtındaki adisyon bilgisi halka açık uca taşınmaz.
       try {
-        const order = await this.write(tx, ctx, lines, ticket?.id, callNumber);
+        const order = await this.write(tx, ctx, lines, priceSource, ticket?.id, callNumber);
         const request = await tx.posQrRequest.create({ data: {
           ...data, kiosk: !!term, ticketId: order.id, status: 'APPROVED', decidedAt: new Date(), lineId: order.lineIds[0], lineIds: order.lineIds,
         } });
@@ -376,8 +400,8 @@ export class QrService {
     }, { timeoutMs: 30000 });
   }
 
-  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], ticketId?: string, callNumber: string | null = null) {
-    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, null, ticketId, { callNumber });
+  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], priceSource: PriceSource, ticketId?: string, callNumber: string | null = null) {
+    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, null, ticketId, { callNumber, priceChannel: priceSource });
     if (!ticketId) await tx.posTicketLine.updateMany({
       where: { accountId: ctx.accountId, ticketId: order.id, sentAt: null }, data: { sentAt: new Date() },
     });
@@ -406,7 +430,7 @@ export class QrService {
         if (!current) throw closed();
         checkMinimum(await quote(tx, ctx, cart, current), branch.minimum, true);
       }
-      const ticket = await this.write(tx, ctx, lines, row.ticketId);
+      const ticket = await this.write(tx, ctx, lines, priceSourceOf({ qr }, 'QR'), row.ticketId);
       await tx.posQrRequest.update({ where, data: { lineId: ticket.lineIds[0], lineIds: ticket.lineIds } });
       await this.drivers.kitchen.send({ accountId, branchId, id, ticketId: row.ticketId, lineIds: ticket.lineIds, print: false });
     }

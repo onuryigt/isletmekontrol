@@ -3,6 +3,8 @@ import { inWindow, parseHm } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import type { CartLineDto, MenuDto } from '../delivery/delivery.dto';
+import { contentOf } from './channel-content';
+import type { MenuChannel } from './visibility';
 import { localClock } from '../promotions';
 
 /** Görünme aralığı: saat (SS:DD, şube saatiyle) ve isteğe bağlı günler (1 Pazartesi … 7 Pazar). */
@@ -97,7 +99,7 @@ export function viewAllows(view: Pick<MenuView, 'categoryIds' | 'itemIds'> | nul
 }
 
 /** Sunucudaki son denetim: saat dışındaki ve görünüm dışındaki ürün siparişe girmez. */
-export async function checkOrderRules(tx: Tx, ctx: { businessId: string; timezone: string }, qr: MenuDto, lines: CartLineDto[], view: MenuView | null, now = new Date()) {
+export async function checkOrderRules(tx: Tx, ctx: { businessId: string; timezone: string }, qr: MenuDto, lines: CartLineDto[], view: MenuView | null, channel: MenuChannel = 'QR', now = new Date()) {
   const ids = [...new Set(lines.map(l => l.menuItemId))];
   const rows = await tx.posMenuItem.findMany({ where: { businessId: ctx.businessId, id: { in: ids } }, select: { id: true, name: true, menuCategoryId: true } });
   const parents = view ? await categoryParents(tx, ctx.businessId) : new Map<string, string | null>();
@@ -105,7 +107,7 @@ export async function checkOrderRules(tx: Tx, ctx: { businessId: string; timezon
     if (!viewAllows(view, row, parents)) throw new BadRequestException('Ürün bu menüde yok. Menüyü yenileyin.');
     const meta = qr.products.find(p => p.itemId === row.id);
     if (hasWindow(meta) && !windowOpen(meta, now, ctx.timezone)) {
-      throw new BadRequestException(tmsg('"{urun}" yalnız şu saatlerde sipariş edilebilir: {saatler}.', { urun: row.name, saatler: windowText(meta) }));
+      throw new BadRequestException(tmsg('"{urun}" yalnız şu saatlerde sipariş edilebilir: {saatler}.', { urun: contentOf(meta, channel).name ?? row.name, saatler: windowText(meta) }));
     }
   }
 }

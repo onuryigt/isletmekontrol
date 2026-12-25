@@ -266,6 +266,8 @@ model Account {
   posMenuItemPrices       PosMenuItemPrice[]
   posMenuItemBarcodes     PosMenuItemBarcode[]
   posItemSuggestions      PosItemSuggestion[]
+  posItemTags             PosItemTag[]
+  posMenuItemTags         PosMenuItemTag[]
   posMenuPriceSchedules   PosMenuPriceSchedule[]
   posPaymentMethods       PosPaymentMethod[]
   posTickets              PosTicket[]
@@ -433,6 +435,8 @@ model Business {
   posMenuItems          PosMenuItem[]
   posMenuItemBarcodes   PosMenuItemBarcode[]
   posItemSuggestions    PosItemSuggestion[]
+  posItemTags           PosItemTag[]
+  posMenuItemTags       PosMenuItemTag[]
   posMenuPriceSchedules PosMenuPriceSchedule[]
   posPaymentMethods     PosPaymentMethod[]
   posTickets            PosTicket[]
@@ -8084,6 +8088,8 @@ model PosMenuCategory {
   showOnQr          Boolean   @default(true) @map("show_on_qr")
   /// false: kioskta bu kategori ve alt kategorileri görünmez.
   showOnKiosk       Boolean   @default(true) @map("show_on_kiosk")
+  /// Üye uygulamasında görünür mü; boşsa showOnQr geçer.
+  showOnApp         Boolean?  @map("show_on_app")
   /// Varsayılan servis sırası (marş 1–9); ürün kendi değerini vermezse bu geçer.
   courseNo          Int?      @map("course_no")
   /// M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD", şube saatiyle; gece yarısını aşabilir).
@@ -8165,6 +8171,8 @@ model PosMenuItem {
   allergens           String[]  @default([])
   /// Porsiyon kalorisi (kcal).
   calories            Int?
+  /// Misafir menüsünde gösterilen hazırlama süresi (dakika); boşsa yazılmaz.
+  prepMinutes         Int?      @map("prep_minutes")
   /// Kioskta gösterilecek ayrı görsel; boşsa ürün görseli.
   kioskImageKey       String?   @map("kiosk_image_key")
 
@@ -8179,6 +8187,7 @@ model PosMenuItem {
   optionGroups    PosMenuItemOptionGroup[]
   setSlots        PosSetMenuItemSlot[]
   slotEntries     PosSetMenuSlotItem[]
+  tags            PosMenuItemTag[]
   suggestions     PosItemSuggestion[]      @relation("PosItemSuggestionSource")
   suggestedBy     PosItemSuggestion[]      @relation("PosItemSuggestionTarget")
 
@@ -8187,6 +8196,51 @@ model PosMenuItem {
   @@index([accountId])
   @@index([businessId, barcode])
   @@map("pos_menu_items")
+}
+
+/// Ürün etiketi (Vegan, Acılı…): işletme tanımlar, ürün birden çok etiket alır.
+model PosItemTag {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String    @db.VarChar(40)
+  nameKey    String    @map("name_key") @db.VarChar(60)
+  nameI18n   Json?     @map("name_i18n")
+  groupName  String?   @map("group_name") @db.VarChar(40)
+  groupI18n  Json?     @map("group_i18n")
+  /// Misafir menüsünde hızlı süzgeç düğmesi.
+  quick      Boolean   @default(false)
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business         @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  items    PosMenuItemTag[]
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("pos_item_tags")
+}
+
+model PosMenuItemTag {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  tagId      String   @map("tag_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  item     PosMenuItem @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+  tag      PosItemTag  @relation(fields: [accountId, tagId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([itemId, tagId])
+  @@index([accountId, businessId])
+  @@index([tagId])
+  @@map("pos_menu_item_tags")
 }
 
 /// QR menü ve kioskta ürünün yanında önerilen ürün (ürün başına en çok 5, sıralı).
@@ -12964,6 +13018,29 @@ model PosQrMenuView {
   @@unique([accountId, id])
   @@index([accountId, branchId])
   @@map("pos_qr_menu_views")
+}
+
+/// QR menü taslağı (şubede tek) ve yayın geçmişi.
+model PosQrMenuVersion {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  /// DRAFT, PUBLISHED, UNDONE
+  status          String    @default("DRAFT") @db.VarChar(10)
+  revision        Int       @default(1)
+  content         Json
+  /// Taslakta açıldığı andaki menü; yayında yerine geçtiği menü.
+  base            Json
+  updatedByName   String?   @map("updated_by_name")
+  publishedAt     DateTime? @map("published_at")
+  publishedByName String?   @map("published_by_name")
+  undoneAt        DateTime? @map("undone_at")
+  undoneByName    String?   @map("undone_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([accountId, branchId, publishedAt])
+  @@map("pos_qr_menu_versions")
 }
 
 /// Özel menü adresi (/menu/<slug>). Bütün hesaplarda tekildir; değişen adres 90 gün yeni adrese yönlendirir.
