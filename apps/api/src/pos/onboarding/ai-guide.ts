@@ -42,10 +42,11 @@ const stepChecks: Record<SetupStep, string[]> = {
 };
 const core = ['business', 'catalog', 'staff', 'terminals', 'payments'];
 
-export function practiceGuide(checks: State[]) {
-  const missing = core.filter(id => checks.some(c => c.key === id && c.status !== 'configured'));
-  const steps = (missing.length ? missing : core).slice(0, 3);
-  const message = steps.map(id => hints[id][missing.length ? 0 : 1]).join(' ');
+export function practiceGuide(checks: State[], step?: SetupStep) {
+  const open = (id: string) => checks.some(c => c.key === id && c.status !== 'configured');
+  const missing = core.filter(open);
+  const steps = [...new Set([...(step ? stepChecks[step] : []), ...(missing.length ? missing : core)])].slice(0, 3);
+  const message = steps.map(id => hints[id][open(id) ? 0 : 1]).join(' ');
   return { steps, guidance: 'Yerel deneme. Kurulum listesine göre örnek öneriler. ' + message };
 }
 
@@ -64,6 +65,7 @@ export async function guideBranch(key: string, checks: State[], question: string
     ['configured', 'missing', 'blocked', 'optional'].includes(c.status)).map(({ key, status }) => ({ key, status }));
   const ids = states.map(c => c.key);
   if (!ids.length) throw new BadRequestException('Kurulum adımları bulunamadı.');
+  const focus = step ? stepChecks[step].filter(id => ids.includes(id)) : [];
   const response = await structuredOutput(key, provider, model, {
     name: 'branch_guide', images: [],
     instructions: [
@@ -74,7 +76,7 @@ export async function guideBranch(key: string, checks: State[], question: string
       ...(step ? ['focus kullanıcının bulunduğu adımın kontrol kodlarıdır. Soru açıkça başka bir konuyu sormuyorsa önce onları seç.'] : []),
       'optional zorunlu değildir. configured yalnızca kayıtlı ayarı gösterir.',
     ].join(' '),
-    text: JSON.stringify({ checks: states, question: safeQuestion(question), ...(step && { focus: stepChecks[step].filter(id => ids.includes(id)) }) }),
+    text: JSON.stringify({ checks: states, question: safeQuestion(question), ...(step && { focus }) }),
     schema: {
       type: 'object', additionalProperties: false, required: ['steps'],
       properties: { steps: { type: 'array', items: { type: 'string', enum: ids }, minItems: 1, maxItems: 3 } },
@@ -85,7 +87,8 @@ export async function guideBranch(key: string, checks: State[], question: string
     if (!Array.isArray(steps) || !steps.length || steps.length > 3 || new Set(steps).size !== steps.length ||
         steps.some(step => !ids.includes(step))) throw new Error();
     const status = new Map(states.map(c => [c.key, c.status]));
-    const required = question ? [] : core.filter(id => status.has(id) && status.get(id) !== 'configured');
+    // Soru yokken kişinin adımı önce gelir; eksik zorunlu adımlar onu listeden düşürmez.
+    const required = question ? [] : [...focus, ...core.filter(id => status.has(id) && status.get(id) !== 'configured')];
     const keys = [...new Set([...required, ...steps])].slice(0, 3);
     // Pause details are local. Never send installation metadata to the model,
     // or advise re-pairing a device while the operator has paused the service.

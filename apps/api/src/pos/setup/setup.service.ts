@@ -25,6 +25,7 @@ import { suggestedSector } from '../menu-samples';
 import { GRID_MAX } from '../pos3.dto';
 import { menuPlan, recordBatch, tablesPlan } from './batches';
 import type { SetupAreaDto, SetupStepDto, SetupTablesDto, SetupUndoDto } from './dto';
+import { targetHoursFromWeek } from '../../settings/working-hours';
 import { stepHelp, suggestedAreas, suggestedHours } from './presets';
 import { nextStep, readSteps, relevantSteps, REQUIRED_STEPS, SETUP_STEPS, type SetupStep, type StepRecord, type StepRecords, suggestedServices } from './steps';
 
@@ -130,7 +131,9 @@ export class PosSetupService {
     // Hazır yöntemler (nakit dahil) ilk satışta ya da ödeme sayfasında açılır; hiç açılmamışsa eksik değildir.
     const cashReady = cash > 0 || (methods === 0 && !(await tx.posPaymentMethod.count({ where: { businessId } })));
     const relevant = new Set(relevantSteps(saved));
-    const openHour = branch.salesTarget?.openHour ?? null, closeHour = branch.salesTarget?.closeHour ?? null;
+    // Saatler ciro hedefinde ya da şubenin çalışma saatlerinde girilmiş olabilir.
+    const hours = branch.salesTarget ?? targetHoursFromWeek(await tx.branchWorkingHours.findMany({ where: { branchId }, orderBy: { weekday: 'asc' } }));
+    const openHour = hours?.openHour ?? null, closeHour = hours?.closeHour ?? null;
     const sample = suggestedSector(branch.business.sector);
     await prepareLanguage(tx);
     const lang = currentLanguage();

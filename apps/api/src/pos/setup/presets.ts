@@ -19,7 +19,7 @@ const PRESETS: Record<SampleSector, Preset> = {
   KEBAB: { openHour: 11, closeHour: 23, areas: [['HALL', 15, 4]] },
   PIZZERIA: { openHour: 11, closeHour: 23, areas: [['HALL', 10, 4]] },
   BURGER: { openHour: 11, closeHour: 23, areas: [['HALL', 8, 4]] },
-  SEAFOOD: { openHour: 12, closeHour: 24, areas: [['HALL', 12, 4], ['TERRACE', 8, 4]] },
+  SEAFOOD: { openHour: 12, closeHour: 23, areas: [['HALL', 12, 4], ['TERRACE', 8, 4]] },
   BREAKFAST: { openHour: 8, closeHour: 17, areas: [['HALL', 10, 4], ['GARDEN', 8, 4]] },
   BAKERY: { openHour: 7, closeHour: 21, areas: [['HALL', 6, 2]] },
 };
@@ -33,7 +33,7 @@ export const suggestedAreas = (sample: SampleSector | null, lang: Lang) =>
 /** [yapılmamışken, tamamken]: kişi takılınca o adımda ne yapacağı. Yapay zekâ kapalıyken de görünür. */
 export const STEP_HELP: Record<SetupStep, [open: string, ready: string]> = {
   BUSINESS: ['Verdiğiniz hizmetleri seçin: masa servisi, hızlı satış, paket ya da QR menü. Sonradan değiştirebilirsiniz.', 'Hizmetler seçildi. Değişirse bu adıma dönüp düzeltin.'],
-  HOURS: ['Açılış ve kapanış saatini yazın. Gece yarısından sonra kapanıyorsanız gün başlangıcını kapanış saatinden sonraya alın.', 'Saatler kayıtlı. Gece yarısından sonraki satış, gün başlangıcına kadar önceki güne yazılır.'],
+  HOURS: ['Açılış ve kapanış saatini yazın. Gece yarısından sonra kapanıyorsanız iş günü kesim saatini kapanıştan sonraya alın.', 'Saatler kayıtlı. Gece yarısından sonra satış yapıyorsanız iş günü kesim saatinin kapanıştan sonra olduğunu kontrol edin.'],
   MENU: ['Menü fotoğrafı, Excel ya da hazır örnek menüyle başlayın. En az bir ürün satışa açık ve fiyatı yazılı olmalı.', 'Satışa açık ürün var. Fiyatları ve KDV oranlarını kendi menünüzle karşılaştırın.'],
   TABLES: ['Bölümün adını ve orada toplam kaç masa olduğunu yazın. Yanlış olursa geri alabilirsiniz.', 'Masalar hazır. Eksik varsa bölümün yeni toplamını yazın; yalnız eksik kadarı eklenir.'],
   PAYMENT: ['Kasada aldığınız ödeme yöntemlerini açın. Deneme satışı için nakit açık olmalı.', 'Nakit açık. Kart ya da yemek kartı alıyorsanız onları da açın.'],

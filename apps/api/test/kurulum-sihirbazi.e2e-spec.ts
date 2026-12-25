@@ -62,6 +62,12 @@ describe('kurulum sihirbazı', () => {
     expect(tr('BUSINESS').help).toContain('hizmetleri seçin');
     expect(en('BUSINESS').help).toContain('Choose the services');
     expect((await db.query('SELECT 1 FROM pos_setups WHERE branch_id = $1', [b.branchId])).rowCount).toBe(0);
+    // Saatler yalnız çalışma saatleri ekranından girildiyse de adım tamamdır.
+    const target = await db.query('DELETE FROM branch_sales_targets WHERE branch_id = $1 RETURNING *', [b.branchId]);
+    expect(target.rowCount).toBeLessThanOrEqual(1);
+    await b.api.put(`/branches/${b.branchId}/working-hours`).send({ days: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, closed: false, openMinute: 8 * 60, closeMinute: 17 * 60 })) }).expect(200);
+    const saved = (await read('tr'))('HOURS');
+    expect(saved).toMatchObject({ ready: true, summary: { openHour: 8, closeHour: 17 } });
     await db.query("UPDATE businesses SET sector = 'Bilinmeyen' WHERE id = $1", [b.businessId]);
     expect((await read('tr'))('HOURS').summary.suggested).toBeNull();
     await db.query('UPDATE businesses SET sector = $2 WHERE id = $1', [b.businessId, sector]);

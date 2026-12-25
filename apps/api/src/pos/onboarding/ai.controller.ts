@@ -19,7 +19,7 @@ import { platformAiConnection, platformAiKey, platformAiOffers, type AiProvider 
 import { adminScope } from '../delivery/settings';
 import { isPracticeAi, practiceMenu, extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
 import { descriptionForSetup, suggestBusiness } from './business-intake';
-import { type AreaDraft, suggestAreas } from './table-intake';
+import { type AreaDraft, suggestAreas, tableText } from './table-intake';
 import { SETUP_STEPS, type SetupStep } from '../setup/steps';
 import { practiceGuide, guideBranch, safeQuestion } from './ai-guide';
 import { readiness } from './readiness.controller';
@@ -148,7 +148,7 @@ export class OnboardingAiController {
     const checks = async () => (await this.db.run(access, tx => readiness(tx, access, id))).checks;
     return this.execute(access, id, 'guide', dto, 1,
       async (key,provider,baseUrl) => guideBranch(key, await checks(), question, dto.model,provider,baseUrl,dto.step),
-      async () => practiceGuide(await checks()));
+      async () => practiceGuide(await checks(), dto.step));
   }
 
   // A second kind of setup guidance. Same model, price, shared quota and ledger as the guide.
@@ -169,7 +169,7 @@ export class OnboardingAiController {
   @RateLimit({ name: 'table-intake', limit: 4, windowSec: 60, by: ['user'] })
   @Header('Cache-Control', 'no-store')
   async tables(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: BusinessDto): Promise<{ areas: AreaDraft[] }> {
-    const text = descriptionForSetup(dto.description);
+    const text = tableText(dto.description);
     return this.execute(access, id, 'guide', dto, 1,
       (key, provider, baseUrl) => suggestAreas(key, text, dto.model, provider, baseUrl),
       async () => ({ areas: [{ name: 'Salon', count: 12, check: false }, { name: 'Bahçe', count: 8, check: false }] }));

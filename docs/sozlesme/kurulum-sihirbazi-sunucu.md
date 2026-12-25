@@ -20,7 +20,7 @@ Hepsi `POS_MANAGE` yetkisi ister. Yol: `/pos/setup/:branchId`. Kayıt şubeye ai
     - BUSINESS `{ business, branch, sector, suggestedServices }`
     - HOURS `{ openHour, closeHour, dayCutoffHour, suggested: { openHour, closeHour } }`
     - MENU `{ active, drafts, zeroPrice, sampleSector }`. `zeroPrice` satışta olup fiyatı 0 olan ürün sayısıdır; sıfırdan büyükse uyarı gösterilir. İkram ürünü olabileceği için bitirmeyi engellemez.
-    - TABLES `{ areas, tables, suggested: [{ name, count, seats }] }`. `suggested` işletme türünden gelen başlangıç önerisidir; tür tanınmazsa `null`. Kendiliğinden kaydedilmez, kişi görüp değiştirir
+    - TABLES `{ areas, tables, suggested: [{ name, count, seats }] }`. `suggested` işletme türünden gelen başlangıç önerisidir; tür tanınmazsa `null`. Kendiliğinden kaydedilmez, kişi görüp değiştirir. Saatler `PUT /branches/:id/working-hours` ile (dakika) ya da ciro hedefinde kaydedilir; ikisi de HOURS adımını tamamlar
     - PAYMENT `{ methods, cash }`
     - TEAM `{ members, pins }`: hesabın bütünü.
     - DEVICES `{ terminals, printers }`
@@ -50,8 +50,8 @@ Hatalar:
 
 Kredi, onay ve model alanları var olan uçlarla aynıdır (`apps/api/src/pos/onboarding/ai.md`). Hiçbiri kayıt yapmaz.
 
-- `POST /pos/onboarding/:branchId/ai/tables` `{ …, description }`: "Bahçede 8, salonda 12" yazısını `{ areas: [{ name, count, check }] }` taslağına çevirir. `check: true` olan sayı yazıda rakamla geçmez; ekran işaretler. Taslak ekranda düzeltilir, sonra `POST tables` ile önizlenip eklenir. Bölüm adı küçük harfle gelebilir.
-- `POST /pos/onboarding/:branchId/ai/guide` isteğe bağlı `step` alır (kurulum adımı); öneri oradan başlar. Yönergeler Türkçedir.
+- `POST /pos/onboarding/:branchId/ai/tables` `{ …, description }`: "Bahçede 8, salonda 12" yazısını `{ areas: [{ name, count, check }] }` taslağına çevirir. `check: true`: ad ya da sayı yazıyla kesin eşleşmedi; ekran o satırı işaretler, kişi bakar. Taslak ekranda düzeltilir, sonra `POST tables` ile önizlenip eklenir. Bölüm adı küçük harfle gelebilir.
+- `POST /pos/onboarding/:branchId/ai/guide` isteğe bağlı `step` alır (kurulum adımı); öneri oradan başlar. Soru yazılmasa da o adım listenin başında kalır. Yönergeler Türkçedir.
 - `POST …/ai/business` ve `POST …/ai/extract` değişmedi.
 
 ## Toplu masa
@@ -84,6 +84,6 @@ Ekran önce `dryRun: true` ile neyin kalkacağını ve neyin kalacağını göst
 
 Bu sürümden önce yapılan yüklemelerin kaydı yoktur, listede görünmez.
 
-## Sonraki dilim
+## Deneme satışı
 
 Deneme satışını silen bir uç bilerek yok: gerçek nakit satıştan güvenle ayrılamıyor, geç gelen internetsiz kayıt da silineni geri açabilir. Deneme satışı gün sonundan önce iade edilir; TRIAL adımının `help` metni bunu söyler.
