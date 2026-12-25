@@ -204,6 +204,11 @@ import { ItemTagsController } from './qr/item-tags.controller';
 import { ItemTagsService } from './qr/item-tags';
 (POS_CONTROLLERS as unknown[]).push(ItemTagsController);
 (POS_PROVIDERS as unknown[]).push(ItemTagsService);
+// Kioskta üye girişi (kart kodu, SMS kodu).
+import { KioskMembersController } from './qr/kiosk-members.controller';
+import { KioskMembersService } from './qr/kiosk-members.service';
+(POS_CONTROLLERS as unknown[]).push(KioskMembersController);
+(POS_PROVIDERS as unknown[]).push(KioskMembersService);
 // menu2 (M46): kataloğu temizleme (deneme verisi): önizleme ve uygulama.
 import { PosCatalogResetController } from './catalog-reset.controller';
 import { PosCatalogResetService } from './catalog-reset.service';

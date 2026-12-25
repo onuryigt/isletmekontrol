@@ -4,6 +4,7 @@ import { PRICE_SOURCES, type PriceSource } from './price-source';
 
 export const CALL_NUMBER_MODES = ['OFF', 'OPTIONAL', 'REQUIRED'] as const;
 export const CALL_NUMBER_KINDS = ['MARKER', 'TABLE'] as const;
+export const MEMBER_LOGINS = ['OFF', 'CARD', 'SMS', 'BOTH'] as const;
 export const HOME_KINDS = ['CATEGORY', 'ITEM'] as const;
 
 export class KioskHomeDto {
@@ -21,6 +22,10 @@ export class KioskSettingsDto {
   @IsOptional() @IsIn(CALL_NUMBER_MODES) callNumber?: (typeof CALL_NUMBER_MODES)[number] | null;
   /** MARKER: aynı numara iki açık adisyonda olamaz. TABLE: aynı masadan birden çok sipariş alınır. */
   @IsOptional() @IsIn(CALL_NUMBER_KINDS) callNumberKind?: (typeof CALL_NUMBER_KINDS)[number] | null;
+  /** Sadakat üyesi kioskta nasıl tanınır: kart koduyla, telefona gelen SMS koduyla ya da ikisiyle. */
+  @IsOptional() @IsIn(MEMBER_LOGINS) memberLogin?: (typeof MEMBER_LOGINS)[number] | null;
+  /** false: üye kioskta yalnız kazanır, harcamaz. */
+  @IsOptional() @IsBoolean() memberSpend?: boolean | null;
   /** false: kioskta ürün önerisi gösterilmez. */
   @IsOptional() @IsBoolean() suggestions?: boolean | null;
   /** Kioskta fiyatın kaynağı; boşsa QR menünün kaynağı. */

@@ -398,6 +398,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosDelivery: 'accountId',
   PosExternalOrder: 'accountId',
   PosQrRequest: 'accountId',
+  PosKioskMember: 'accountId',
   PosQrVisit: 'accountId',
   PosQrFeedback: 'accountId',
   // qr2: özel geri bildirim formları.
