@@ -254,6 +254,26 @@ describe('dış asistan bağlantısının izinleri ve kayıtları', () => {
       expect((await call(c.key, 'tomorrow_shifts', {})).content[0].text).toContain('Uzakta Çalışan');
     });
 
+    it('bağlama izni şubeyle sınırlıysa dış asistan öteki şubeyi arayamaz ve oraya yazamaz', async () => {
+      const wide = [{ permission: 'AI_USE', scope: 'ACCOUNT' }, { permission: 'SHIFT_MANAGE', scope: 'ACCOUNT' }, { permission: 'SHIFT_VIEW', scope: 'ACCOUNT' }];
+      const far = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Yazılmaz Şube' }).expect(201)).body.id;
+      const p = await member('Geniş yazan', [...wide, { permission: 'AI_CONNECT', scope: 'BRANCH' }]);
+      const worker = await member('Uzak Vardiyalı', perms(['SHIFT_VIEW']), A, { branchId: far });
+      const c = await connect(p, { name: 'Şubeli yazan', categories: ['STAFF'], writeTools: ['vardiya_taslagi_yaz'] });
+      const day = istDay(2);
+      const plan = { subeId: far, personelId: worker.membershipId, baslangic: `${day}T09:00:00+03:00`, bitis: `${day}T17:00:00+03:00` };
+      const drafts = async () => (await db.query('SELECT count(*)::int AS n FROM shift_drafts WHERE branch_id = $1', [far])).rows[0].n;
+
+      expect((await call(c.key, 'kayit_ara', { tur: 'sube' })).content[0].text).not.toContain('Yazılmaz Şube');
+      expect((await call(c.key, 'vardiya_taslagi_yaz', plan)).isError).toBe(true);
+      expect(await drafts()).toBe(0);
+
+      await api(A).patch(`/roles/${p.roleId}`).send({ permissions: [...wide, { permission: 'AI_CONNECT', scope: 'ACCOUNT' }] }).expect(200);
+      expect((await call(c.key, 'kayit_ara', { tur: 'sube' })).content[0].text).toContain('Yazılmaz Şube');
+      expect((await call(c.key, 'vardiya_taslagi_yaz', plan)).isError).toBe(false);
+      expect(await drafts()).toBe(1);
+    });
+
     it('göç: asistanı kullanabilen her rol ve kişisel istisna bağlama iznini aynı kapsamla alır', async () => {
       const p = await member('Göçen', perms(['AI_USE', 'AI_CONNECT']));
       const c = await connect(p, { name: 'Göçten önceki' });

@@ -22,11 +22,11 @@ Yetenek bayrağı: `GET /ai` yanıtındaki `externalAssistants`. Alan yoksa sunu
 
 Dış asistan bağlamak ayrı izindir: `AI_CONNECT`, "Kendi adına dış asistan bağla". Rol ekranına `GET /permissions` yanıtından kendiliğinden gelir (grup: Yapay zekâ). `AI_USE` ile birlikte geçerlidir.
 
-- Göçte `AI_USE` izni olan her role ve kişiye özel istisnaya aynı kapsamla yazıldı: hiçbir bağlantı ve kişi yetki yitirmez. Yeni roller izni ayrıca seçer.
+- Göçte `AI_USE` izni olan her role ve kişiye özel istisnaya aynı kapsamla yazıldı: hiçbir kişi yetki yitirmez. Tek değişen: asistan izni şubeyle sınırlı kişinin bağlantısı artık okuyamadığı şubeye yazamaz. Yeni roller izni ayrıca seçer.
 - `AI_CONNECT` ister: bağlantı açma, onay ekranı, yazmayı açma ya da araç seçme.
 - Yalnız `AI_USE` ister: listeleme, ad değiştirme, yazmayı kapatma, kesme, arşivleme, kayıtlar.
 - İzin sonradan kaldırılırsa kişinin bağlantıları durur (`403 AI_CONNECT_DENIED`), izin gelince yeniden çalışır.
-- `AI_CONNECT` kapsamı `AI_USE` kapsamından darsa dış asistan yalnız o şubeleri okur.
+- `AI_USE` ya da `AI_CONNECT` kapsamı kişinin öteki izinlerinden darsa dış asistan yalnız o şubelerde okur, arar ve yazar. Panelde onay, onaylayan kişinin kendi yetkisiyle yapılır.
 
 ## 1. Veri grubu seçimi
 
