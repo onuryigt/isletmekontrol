@@ -21,8 +21,8 @@ describe('teslimde geri çevrilen mal', () => {
     return { id: o.id as string, line: o.lines[0].id as string };
   };
   const receive = (id: string, line: object, receiptCount?: number) => api().post(`/purchasing/orders/${id}/receipts`).send({ ...(receiptCount !== undefined && { receiptCount }), lines: [line] });
-  const invoice = async (productId: string, quantity: number, unitPrice = 1_000) =>
-    (await api().post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplier, documentNo: `RET2027${String(++no).padStart(9, '0')}`, documentDate: today(), stockWarehouseId: depo,
+  const invoice = async (productId: string, quantity: number, unitPrice = 1_000, documentDate = today()) =>
+    (await api().post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplier, documentNo: `RET2027${String(++no).padStart(9, '0')}`, documentDate, stockWarehouseId: depo,
       lines: [{ productName: 'Kalem', quantity, unit: 'Kg', unitPrice, vatRate: 1, stockProductId: productId, stockUnitId: kg }] }).expect(201)).body.id as string;
   const newSupplier = async (name: string) => (await api().post('/finance/parties').send({ businessId: A.businessId, name, isSupplier: true }).expect(201)).body.id as string;
   const card = async (id = supplier) => (await api().get(`/purchasing/scorecard/${id}`).expect(200)).body;
@@ -255,6 +255,27 @@ describe('teslimde geri çevrilen mal', () => {
     expect(await level(p)).toBe(12);
   });
 
+  it('iki faturadan düşülen ret kendi partisine ve gününe döner', async () => {
+    const lots = async (id: string) => Object.fromEntries((await db.query('SELECT lot_no AS n, remaining::float8 AS r FROM stock_lots WHERE product_id = $1 AND remaining <> 0', [id])).rows.map((x) => [x.n, x.r]));
+    const d = new Date(`${today()}T00:00:00Z`); d.setUTCDate(0);
+    const last = d.toISOString().slice(0, 10);
+    for (const [name, prices] of [['Kaşar', [1_000, 2_000]], ['Lor', [1_000, 1_000]]] as const) {
+      const p = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name, unitId: kg, trackLots: true }).expect(201)).body.id as string;
+      await stockIn(p, 5, 500, { lotNo: 'ESKI', expiryDate: '2099-01-05' });
+      const o = await order(p), a = await invoice(p, 4, prices[0]), b = await invoice(p, 6, prices[1], last);
+      for (const inv of [a, b]) { await approve(inv); await match(o.id, inv); }
+      await receive(o.id, reject(o.line, 0, 10), 0).expect(201);
+      expect(await lots(p)).toEqual({ ESKI: 5 });
+      for (const [x, y] of [[a, b], [b, a]]) {
+        await unapprove(x); expect([name, await lots(p)]).toEqual([name, { ESKI: 5 }]);
+        // Ortalama gün gün hesaplanır; iki günün yalnız biri geri alınmışken bakılmaz.
+        await unapprove(y); expect([name, await lots(p), await average(p)]).toEqual([name, { ESKI: 5 }, 500]);
+        await approve(y); expect([name, await lots(p)]).toEqual([name, { ESKI: 5 }]);
+        await approve(x); expect([name, await lots(p), await average(p)]).toEqual([name, { ESKI: 5 }, 500]);
+      }
+    }
+  });
+
   it('teslimin ayı kapandıysa bu ayın faturası yine geri alınır, eşlenir ve onaylanır', async () => {
     const d = new Date(`${today()}T00:00:00Z`); d.setUTCDate(0);
     const last = d.toISOString().slice(0, 10);
@@ -267,7 +288,17 @@ describe('teslimde geri çevrilen mal', () => {
     await approve(inv); await match(o.id, inv); await o.take();
     const q = await product('Badem'), x = await old(q, (id) => reject(id, 0, 10)), late = await invoice(q, 10);
     await approve(late); await x.take();
+    // Aynı fiyatlı iki fatura, girişleri farklı ayda: açık aydaki geri alınırken kapalı güne yazılmaz.
+    const pairs: { product: string; open: string }[] = [];
+    for (const [name, openFirst] of [['Antep', true], ['Siirt', false]] as const) {
+      const r = await product(name), y = await old(r, (id) => reject(id, 0, 10)), dates = openFirst ? [today(), last] : [last, today()];
+      const made = [await invoice(r, 5, 1_000, dates[0]), await invoice(r, 5, 1_000, dates[1])];
+      for (const i of made) { await approve(i); await match(y.id, i); }
+      await y.take();
+      pairs.push({ product: r, open: made[openFirst ? 0 : 1] });
+    }
     await api().post('/accounting/periods/close').send({ businessId: A.businessId, period: last.slice(0, 7), acceptPending: true, note: 'Ay sonu' }).expect(201);
+    for (const x of pairs) { await unapprove(x.open); expect(await level(x.product)).toBe(0); await approve(x.open); expect(await level(x.product)).toBe(0); }
     await unapprove(inv); expect(await level(p)).toBe(0);
     await approve(inv); expect(await level(p)).toBe(7);
     await match(x.id, late); expect(await level(q)).toBe(0);

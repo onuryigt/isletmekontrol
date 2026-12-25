@@ -1029,7 +1029,7 @@ export class PurchasingService {
         const units = await orderLineUnits(tx, back.map((l) => l.orderLineId));
         await restoreRefused(tx, this.entries, { accountId: access.accountId, userId: access.userId, name }, back.flatMap((l) => {
           const u = units.get(l.orderLineId);
-          return u ? [{ lineId: l.id, base: convertQuantity(l.rejectedStocked, u.from, u.to), note: `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}` }] : [];
+          return u ? [{ lineId: l.id, base: convertQuantity(l.rejectedStocked, u.from, u.to), date: r.receiptDate, note: `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}` }] : [];
         }));
       }
       for (const l of r.lines) await tx.purchaseOrderLine.update({ where: { id: l.orderLineId }, data: { receivedQuantity: { decrement: l.quantity } } });
