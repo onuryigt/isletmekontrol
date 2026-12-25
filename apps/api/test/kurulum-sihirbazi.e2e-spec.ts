@@ -48,6 +48,32 @@ describe('kurulum sihirbazı', () => {
     expect(both.find(r => r.status === 409)!.body).toMatchObject({ code: 'SETUP_CHANGED', version: version + 1 });
   });
 
+  it('türe göre saat ve bölüm önerir, adım yardımı istek dilinde gelir; öneri hiçbir şey kaydetmez', async () => {
+    const read = async (lang: string) => {
+      const body = (await b.api.get('/pos/setup/' + b.branchId).set('Accept-Language', lang).expect(200)).body;
+      return (key: string) => body.steps.find((x: { key: string }) => x.key === key);
+    };
+    const { rows: [{ sector }] } = await db.query('SELECT sector FROM businesses WHERE id = $1', [b.businessId]);
+    await db.query("UPDATE businesses SET sector = 'Kahvaltı salonu' WHERE id = $1", [b.businessId]);
+    const tr = await read('tr'), en = await read('en');
+    expect(tr('HOURS').summary.suggested).toEqual({ openHour: 8, closeHour: 17 });
+    expect(tr('TABLES').summary).toMatchObject({ suggested: [{ name: 'Salon', count: 10, seats: 4 }, { name: 'Bahçe', count: 8, seats: 4 }] });
+    expect(en('TABLES').summary.suggested.map((x: { name: string }) => x.name)).toEqual(['Dining room', 'Garden']);
+    expect(tr('BUSINESS').help).toContain('hizmetleri seçin');
+    expect(en('BUSINESS').help).toContain('Choose the services');
+    expect((await db.query('SELECT 1 FROM pos_setups WHERE branch_id = $1', [b.branchId])).rowCount).toBe(0);
+    await db.query("UPDATE businesses SET sector = 'Bilinmeyen' WHERE id = $1", [b.businessId]);
+    expect((await read('tr'))('HOURS').summary.suggested).toBeNull();
+    await db.query('UPDATE businesses SET sector = $2 WHERE id = $1', [b.businessId, sector]);
+  });
+
+  it('yazıdan masa taslağı: modül kapalıyken 403, başka hesap 404, eksik istek 400', async () => {
+    const url = `/pos/onboarding/${a.branchId}/ai/tables`, body = { consent: true, requestId: randomUUID(), model: 'gpt-4.1-mini', expectedCredits: 1, description: 'Bahçede 8, salonda 12 masa' };
+    await a.api.post(url).send(body).expect(403);
+    await b.api.post(url).send(body).expect(404);
+    await a.api.post(url).send({ ...body, consent: false }).expect(400);
+  });
+
   it('zorunlu adım atlanmaz, yanlış cevap ve bilinmeyen adım reddedilir', async () => {
     const { version } = await read(a);
     expect((await a.api.post(`/pos/setup/${a.branchId}/steps/MENU/skip`).send({ version }).expect(400)).body.code).toBe('SETUP_STEP_REQUIRED');

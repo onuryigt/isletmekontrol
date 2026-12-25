@@ -1,4 +1,4 @@
-# Kurulum sihirbazı: sunucu sözleşmesi (birinci dilim)
+# Kurulum sihirbazı: sunucu sözleşmesi
 
 Hepsi `POS_MANAGE` yetkisi ister. Yol: `/pos/setup/:branchId`. Kayıt şubeye aittir.
 Ürün, masa, kişi ve cihaz sayıları her okumada gerçek veriden gelir; başka sayfada yapılan değişiklik burada da görünür.
@@ -15,11 +15,12 @@ Hepsi `POS_MANAGE` yetkisi ister. Yol: `/pos/setup/:branchId`. Kayıt şubeye ai
   - `ready`: adımın gerçekten tamam olup olmadığı. `status: DONE` ve `ready: false` birlikte olabilir (örneğin ürünler sonradan silindi); ekran bunu göstermelidir.
   - `relevant: false`: bu işletmeye sorulmaz (masası olmayana masa). Gizlenir.
   - `required: true`: atlanamaz (`BUSINESS`, `MENU`, `PAYMENT`).
+  - `help`: o adımda ne yapılacağı, istek dilinde bir iki cümle. Adım tamamlanınca (`ready`) metin değişir. Ücretsizdir, yapay zekâ kapalıyken de gelir.
   - `summary`:
     - BUSINESS `{ business, branch, sector, suggestedServices }`
-    - HOURS `{ openHour, closeHour, dayCutoffHour }`
+    - HOURS `{ openHour, closeHour, dayCutoffHour, suggested: { openHour, closeHour } }`
     - MENU `{ active, drafts, zeroPrice, sampleSector }`. `zeroPrice` satışta olup fiyatı 0 olan ürün sayısıdır; sıfırdan büyükse uyarı gösterilir. İkram ürünü olabileceği için bitirmeyi engellemez.
-    - TABLES `{ areas, tables }`
+    - TABLES `{ areas, tables, suggested: [{ name, count, seats }] }`. `suggested` işletme türünden gelen başlangıç önerisidir; tür tanınmazsa `null`. Kendiliğinden kaydedilmez, kişi görüp değiştirir
     - PAYMENT `{ methods, cash }`
     - TEAM `{ members, pins }`: hesabın bütünü.
     - DEVICES `{ terminals, printers }`
@@ -44,6 +45,14 @@ Hatalar:
 - 409 `SETUP_INCOMPLETE` `{ missing: [adım] }`: `finish` için eksik zorunlu adımlar.
 - 400 `SETUP_STEP_REQUIRED`: zorunlu adım atlanmaz.
 - 400 `SETUP_ANSWER_INVALID`
+
+## Yapay zekâ
+
+Kredi, onay ve model alanları var olan uçlarla aynıdır (`apps/api/src/pos/onboarding/ai.md`). Hiçbiri kayıt yapmaz.
+
+- `POST /pos/onboarding/:branchId/ai/tables` `{ …, description }`: "Bahçede 8, salonda 12" yazısını `{ areas: [{ name, count, check }] }` taslağına çevirir. `check: true` olan sayı yazıda rakamla geçmez; ekran işaretler. Taslak ekranda düzeltilir, sonra `POST tables` ile önizlenip eklenir. Bölüm adı küçük harfle gelebilir.
+- `POST /pos/onboarding/:branchId/ai/guide` isteğe bağlı `step` alır (kurulum adımı); öneri oradan başlar. Yönergeler Türkçedir.
+- `POST …/ai/business` ve `POST …/ai/extract` değişmedi.
 
 ## Toplu masa
 
@@ -77,4 +86,4 @@ Bu sürümden önce yapılan yüklemelerin kaydı yoktur, listede görünmez.
 
 ## Sonraki dilim
 
-Deneme satışlarının ayrılması ve silinmesi, işletme türüne göre hazır ayarlar, adım adım yapay zeka yardımı.
+Deneme satışlarının ayrılması ve silinmesi.

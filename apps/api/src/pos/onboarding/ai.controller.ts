@@ -19,6 +19,8 @@ import { platformAiConnection, platformAiKey, platformAiOffers, type AiProvider 
 import { adminScope } from '../delivery/settings';
 import { isPracticeAi, practiceMenu, extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
 import { descriptionForSetup, suggestBusiness } from './business-intake';
+import { type AreaDraft, suggestAreas } from './table-intake';
+import { SETUP_STEPS, type SetupStep } from '../setup/steps';
 import { practiceGuide, guideBranch, safeQuestion } from './ai-guide';
 import { readiness } from './readiness.controller';
 
@@ -34,6 +36,8 @@ class RequestDto {
 class GuideDto extends RequestDto {
   @IsString() @MaxLength(64) @Matches(textModelCode) model!: string;
   @IsOptional() @IsString() @MaxLength(400) question?: string;
+  /** Kurulum sihirbazında kişinin bulunduğu adım; öneri oradan başlar. */
+  @IsOptional() @IsIn(SETUP_STEPS) step?: SetupStep;
 }
 class BusinessDto extends RequestDto {
   @IsString() @MaxLength(64) @Matches(textModelCode) model!: string;
@@ -143,7 +147,7 @@ export class OnboardingAiController {
     const question = safeQuestion(dto.question);
     const checks = async () => (await this.db.run(access, tx => readiness(tx, access, id))).checks;
     return this.execute(access, id, 'guide', dto, 1,
-      async (key,provider,baseUrl) => guideBranch(key, await checks(), question, dto.model,provider,baseUrl),
+      async (key,provider,baseUrl) => guideBranch(key, await checks(), question, dto.model,provider,baseUrl,dto.step),
       async () => practiceGuide(await checks()));
   }
 
@@ -157,6 +161,18 @@ export class OnboardingAiController {
     return this.execute(access, id, 'guide', dto, 1,
       (key, provider, baseUrl) => suggestBusiness(key, text, dto.model, provider, baseUrl),
       async () => ({ name: 'Örnek Kafe', sector: 'Kafe', services: ['tables' as const] }));
+  }
+
+  /** "Bahçede 8, salonda 12" yazısından masa taslağı. Masa eklemez; ekleme `/pos/setup/:branchId/tables` ile yapılır. */
+  @Post('tables')
+  @HttpCode(200)
+  @RateLimit({ name: 'table-intake', limit: 4, windowSec: 60, by: ['user'] })
+  @Header('Cache-Control', 'no-store')
+  async tables(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: BusinessDto): Promise<{ areas: AreaDraft[] }> {
+    const text = descriptionForSetup(dto.description);
+    return this.execute(access, id, 'guide', dto, 1,
+      (key, provider, baseUrl) => suggestAreas(key, text, dto.model, provider, baseUrl),
+      async () => ({ areas: [{ name: 'Salon', count: 12, check: false }, { name: 'Bahçe', count: 8, check: false }] }));
   }
 
   @Post('extract')

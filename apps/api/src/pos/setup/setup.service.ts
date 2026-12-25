@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { audit } from '../../audit/audit';
 import { PrismaService, type Tx } from '../../db/prisma.service';
+import { currentLanguage, prepareLanguage } from '../../i18n/language';
 import { tmsg } from '../../i18n/msg';
 import { actorName } from '../../stock/stock-common';
 import { adminScope } from '../delivery/settings';
@@ -24,6 +25,7 @@ import { suggestedSector } from '../menu-samples';
 import { GRID_MAX } from '../pos3.dto';
 import { menuPlan, recordBatch, tablesPlan } from './batches';
 import type { SetupAreaDto, SetupStepDto, SetupTablesDto, SetupUndoDto } from './dto';
+import { stepHelp, suggestedAreas, suggestedHours } from './presets';
 import { nextStep, readSteps, relevantSteps, REQUIRED_STEPS, SETUP_STEPS, type SetupStep, type StepRecord, type StepRecords, suggestedServices } from './steps';
 
 type Scope = Awaited<ReturnType<typeof adminScope>>;
@@ -130,11 +132,13 @@ export class PosSetupService {
     const relevant = new Set(relevantSteps(saved));
     const openHour = branch.salesTarget?.openHour ?? null, closeHour = branch.salesTarget?.closeHour ?? null;
     const sample = suggestedSector(branch.business.sector);
+    await prepareLanguage(tx);
+    const lang = currentLanguage();
     const facts: Record<SetupStep, { ready: boolean; summary: object }> = {
       BUSINESS: { ready: !!saved.BUSINESS, summary: { business: branch.business.name, branch: branch.name, sector: branch.business.sector, suggestedServices: suggestedServices(sample) } },
-      HOURS: { ready: openHour !== null && closeHour !== null, summary: { openHour, closeHour, dayCutoffHour: branch.dayCutoffHour } },
+      HOURS: { ready: openHour !== null && closeHour !== null, summary: { openHour, closeHour, dayCutoffHour: branch.dayCutoffHour, suggested: suggestedHours(sample) } },
       MENU: { ready: active > 0 && free < active, summary: { active, drafts, zeroPrice: free, sampleSector: sample } },
-      TABLES: { ready: tables > 0, summary: { areas, tables } },
+      TABLES: { ready: tables > 0, summary: { areas, tables, suggested: suggestedAreas(sample, lang) } },
       PAYMENT: { ready: cashReady, summary: { methods, cash: cashReady } },
       TEAM: { ready: pins > 0, summary: { members, pins } },
       DEVICES: { ready: terminals > 0, summary: { terminals, printers } },
@@ -150,7 +154,7 @@ export class PosSetupService {
       steps: SETUP_STEPS.map((key) => ({
         key, relevant: relevant.has(key), required: REQUIRED_STEPS.includes(key),
         status: saved[key]?.status ?? 'OPEN', answer: saved[key]?.answer ?? {}, savedAt: saved[key]?.at ?? null, savedByName: saved[key]?.by ?? null,
-        ready: facts[key].ready, summary: facts[key].summary,
+        ready: facts[key].ready, help: stepHelp(key, facts[key].ready, lang), summary: facts[key].summary,
       })),
       batches: batches.map((b) => ({
         id: b.id, kind: b.kind, source: b.source, count: b.itemIds.length, createdAt: b.createdAt, createdByName: b.createdByName,
