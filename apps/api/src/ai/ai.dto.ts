@@ -1,4 +1,5 @@
 /** 56. aşama: yapay zekâ asistanı, kredi, dış asistan bağlantısı DTO'ları. */
+import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -18,10 +19,14 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { CONNECTION_CATEGORIES } from './connection-scope';
 import { ConversationTopic, TOPICS } from './topics';
+import { GRANTABLE_WRITE_TOOLS } from './write-tools';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+export const DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+/** Veritabanının kabul etmediği karakterler (NUL, eşsiz vekil) alana girmesin. */
+const Storable = () => Matches(/^(?:(?![\0\ud800-\udfff])[^])*$/u, { message: 'Metinde geçersiz karakter var.' });
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 /** Görev başına model sırası; boş dizi: genel sırayı kullan. */
@@ -51,6 +56,7 @@ export class AttachmentDto {
   @IsString() @Length(1, 100_000, { message: 'Belge metni en çok 100 000 karakter olabilir.' }) text!: string;
 }
 
+/** Saklanan metinler kaydedilemeyen karaktere karşı `assertAskable` içinde denetlenir: yanıt alanı kodla söyler. */
 export class AskDto {
   @IsOptional() @IsUUID() conversationId?: string;
   @Transform(trim) @IsString() @Length(1, 2000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
@@ -71,10 +77,39 @@ export class StartRunDto extends AskDto {
 /** Aynı sorunun yeni denemesi; verilmeyen seçimler önceki denemeden alınır. */
 export class RetryRunDto {
   @IsUUID() requestId!: string;
-  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
   /** Belgenin metni saklanmaz; belgeli soru yeniden denenirken yeniden gönderilir. */
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
+}
+
+/** Dosyaya sorunun en yüksek tutarı: dosyanın kendisi gelmez. */
+export class QuoteFileDto {
+  /** Uzunluk ve karakter denetimi `normalizeQuestion` içinde (satır sonları tekleştikten sonra). */
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsString() @Length(1, 100) mimeType!: string;
+  @IsInt() @Min(1) @Max(2_147_483_647) size!: number;
+  /** PDF'in sayfa sayısı; verilmezse izin verilen en çok sayfa sayılır. */
+  @IsOptional() @IsInt() @Min(1) @Max(10_000) pages?: number;
+  @IsOptional() @IsUUID() conversationId?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+}
+
+/** Dosyalı sorunun yeniden denenmesi (multipart; dosya alanı `file`). */
+export class RetryFileRunDto {
+  @IsUUID() requestId!: string;
+  /** Kişinin onayladığı en yüksek kredi. */
+  @Type(() => Number) @IsInt({ message: 'Onaylanan kredi geçersiz.' }) @Min(0) @Max(1_000_000) approvedCredits!: number;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
+}
+
+/** Fotoğraf ya da PDF ile yeni soru (multipart; dosya alanı `file`). */
+export class StartFileRunDto extends RetryFileRunDto {
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsOptional() @IsUUID() conversationId?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Storable() fileName?: string;
 }
 
 export class ConversationQueryDto {
@@ -90,7 +125,7 @@ export class ConversationQueryDto {
 
 /** s-ai: konuşmayı yeniden adlandırma, konusunu değiştirme, arşivleme. */
 export class UpdateConversationDto {
-  @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) title?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) @Storable() title?: string;
   @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
   @IsOptional() @IsBoolean() archived?: boolean;
   /** Düşünme derinliği; null: seçimi kaldırır. */
@@ -116,12 +151,26 @@ export class UsageQueryDto {
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
+/** Bağlantıda izin verilen yazma araçlarının adları. */
+export const WriteToolNames = () => applyDecorators(IsArray(), ArrayMaxSize(GRANTABLE_WRITE_TOOLS.length), IsIn(GRANTABLE_WRITE_TOOLS, { each: true }));
+
+/** Bağlantının listede görünen adı. */
+export const ConnectionName = () => applyDecorators(Transform(trim), IsString(), Length(1, 60, { message: 'Bağlantı adı 1 ile 60 karakter arasında olmalı.' }), Storable());
+
 export class CreateConnectionDto {
-  @Transform(trim) @IsString() @Length(1, 60, { message: 'Bağlantı adı 1 ile 60 karakter arasında olmalı.' }) name!: string;
+  @ConnectionName() name!: string;
   /** Geçerlilik (gün): en çok 90. */
   @IsOptional() @IsInt() @Min(1) @Max(90, { message: 'Bağlantı en çok 90 gün geçerli olabilir.' }) days?: number;
-  /** Erişilebilecek veri grupları; boş: bütün gruplar (yine kişinin yetkisiyle). */
-  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(['SALES', 'FINANCE', 'STAFF', 'OPERATIONS'], { each: true }) categories?: string[];
+  /** Erişilebilecek veri grupları (yine kişinin yetkisiyle). Boş dizi reddedilir; alan hiç yoksa eski ekrandır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(CONNECTION_CATEGORIES, { each: true }) categories?: string[];
+  /** Bütün gruplar açıkça seçildi. */
+  @IsOptional() @IsBoolean() allCategories?: boolean;
+  /** İzin verilen yazma araçları; verilmezse bağlantı yalnız okur. */
+  @IsOptional() @WriteToolNames() writeTools?: string[];
+}
+
+export class RenameConnectionDto {
+  @ConnectionName() name!: string;
 }
 
 export class ConnectionQueryDto {
@@ -130,13 +179,26 @@ export class ConnectionQueryDto {
   @IsOptional() @IsIn(['true', 'false']) archived?: string;
 }
 
+export class ConnectionCallQueryDto {
+  /** Hesaptaki bütün bağlantıların çağrıları (yalnızca yapay zekâ yöneticisi). */
+  @IsOptional() @IsIn(['true', 'false']) all?: string;
+  @IsOptional() @IsUUID() connectionId?: string;
+  /** Çağrının günü (İstanbul), iki uç dahil. Boşsa son 30 gün; en çok 366 gün. */
+  @IsOptional() @Matches(DAY, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(['ok', 'error']) result?: 'ok' | 'error';
+  @IsOptional() @IsString() @MaxLength(80) @Storable() tool?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+}
+
 export class ShiftExplainDto {
   @IsUUID() branchId!: string;
   @Matches(DAY, DAY_MSG) weekStart!: string;
-  @IsOptional() @IsString() @MaxLength(60) model?: string;
+  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
 }
 
 export class RateMessageDto {
   @IsIn([1, -1]) rating!: 1 | -1;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) @Storable() note?: string;
 }

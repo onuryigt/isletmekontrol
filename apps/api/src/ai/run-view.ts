@@ -25,6 +25,8 @@ export function runView(r: AiRun, runs: AiRun[]) {
     errorCode: r.errorCode,
     error: r.error && translateText(currentLanguage(), r.error),
     credits: r.credits,
+    /** Dosyalı soruda onaylanan en yüksek kredi; öteki sorularda null. */
+    approvedCredits: r.approvedCredits,
     ...triesOf(runs, r.questionId)!,
     createdAt: r.createdAt,
     startedAt: r.startedAt,

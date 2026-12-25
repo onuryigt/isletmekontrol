@@ -220,7 +220,7 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
 
   it('yönetici olmayan kişi yalnız kendi bağlantısını ve yazmalarını görür, keser; rolden alınan izin bir sonraki çağrıda geçerlidir', async () => {
     const perms = (keys: string[]) => keys.map((permission) => ({ permission, scope: 'BRANCH' }));
-    const role = (await api(A).post('/roles').send({ name: 'Asistan Kullanan', permissions: perms(['AI_USE', 'SHIFT_VIEW', 'SHIFT_MANAGE']) }).expect(201)).body;
+    const role = (await api(A).post('/roles').send({ name: 'Asistan Kullanan', permissions: perms(['AI_USE', 'AI_CONNECT', 'SHIFT_VIEW', 'SHIFT_MANAGE']) }).expect(201)).body;
     const ece = await inviteInto(app, A, role.name, [{ branchId: A.branchId }], 'Ece Kullanan');
     const can = await inviteInto(app, A, role.name, [{ branchId: A.branchId }], 'Can Kullanan');
     const connect = async (p: Person, name: string) => {
@@ -245,7 +245,7 @@ describe('yapay zekâ yazma araçları ve OAuth (ai2)', () => {
     await api(ece).post(`/ai/write-actions/${hisAction}/undo`).expect(404);
 
     // Rolden tek izin alınınca aynı anahtarla araç listeden düşer ve yazamaz; bağlantı çalışmaya devam eder.
-    await api(A).patch(`/roles/${role.id}`).send({ permissions: perms(['AI_USE', 'SHIFT_VIEW']) }).expect(200);
+    await api(A).patch(`/roles/${role.id}`).send({ permissions: perms(['AI_USE', 'AI_CONNECT', 'SHIFT_VIEW']) }).expect(200);
     expect((await toolNames(mine.key)).map((t) => t.name)).not.toContain('vardiya_taslagi_yaz');
     // Girdi geçerlidir: tek engel alınan izindir.
     const refused = await mcp(mine.key).send({ jsonrpc: '2.0', id: rpcId++, method: 'tools/call', params: { name: 'vardiya_taslagi_yaz', arguments: shift(7) } }).expect(200);

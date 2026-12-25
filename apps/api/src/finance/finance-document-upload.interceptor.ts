@@ -14,7 +14,7 @@ export class FinanceDocumentUploadInterceptor implements NestInterceptor {
   private readonly inner: NestInterceptor;
 
   constructor() {
-    const Mixin = FileInterceptor('file', { limits: { fileSize: maxDocumentBytes(), files: 1, fields: 5, parts: 6 } }) as Type<NestInterceptor>;
+    const Mixin = FileInterceptor('file', { limits: { fileSize: maxDocumentBytes(), files: 1, fields: 8, parts: 9 } }) as Type<NestInterceptor>;
     this.inner = new Mixin();
   }
 

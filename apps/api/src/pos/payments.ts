@@ -361,13 +361,15 @@ function ticketCash({ tx, ctx, t }: Pick<PayEnv, 'tx' | 'ctx' | 't'>, recordId: 
 async function pay(env: PayEnv) {
   const { tx, ctx, t, dto, now, settings } = env;
   if (dto.skipDeviceValidation !== undefined) throw bad('POS_SKIP_VALIDATION_REJECTED', tmsg('Cihaz doğrulaması istemciden kapatılamaz; yöntemin ayarı geçerlidir.'));
-  requireTakePayment(env);
+  // Kioskta üye kendi puanını kullanır: kasiyer ve ödeme yetkisi yoktur, yalnız sadakat yöntemi geçer.
+  if (!env.proof?.kioskMemberId) requireTakePayment(env);
   if (!env.top.length) throw bad('POS_TICKET_EMPTY', tmsg('Adisyonda ürün yok.'));
   const pricing = priceOf(t);
   const total = pricing.total;
   // Tamamı ikram ya da %100 indirimli adisyon 0 ₺ ile kapanır.
   if (total <= 0 && pricing.subtotal <= 0) throw bad('POS_TICKET_EMPTY', tmsg('Adisyon tutarı sıfır.'));
   const method = await findMethod(env, dto.paymentMethodId);
+  if (env.proof?.kioskMemberId && method.kind !== 'LOYALTY') throw bad('POS_PAYMENT_METHOD_INVALID', tmsg('Ödeme yöntemi bulunamadı.'));
   await settleDrafts(env);
   const live = livePayments(t);
   const sums = paymentSums(live);

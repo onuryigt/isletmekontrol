@@ -58,6 +58,7 @@
  "loyalty-urun-kapsami.e2e-spec.ts": 42,
  "merkez-islem-kaydi.e2e-spec.ts": 7,
  "metin-fatura.e2e-spec.ts": 4,
+ "mobil-bahsis-secenekleri.e2e-spec.ts": 12,
  "mobile-extras.e2e-spec.ts": 11,
  "muhasebeye-gecen-belge.e2e-spec.ts": 20,
  "ornek-menu.e2e-spec.ts": 8,
@@ -149,6 +150,10 @@
  "pos-yerel-merkez.e2e-spec.ts": 23,
  "qr-gorus-goruldu.e2e-spec.ts": 9,
  "qr-raporu.e2e-spec.ts": 9,
+ "qr-fiyat-kaynagi.e2e-spec.ts": 28,
+ "qr-icerik-sinir.e2e-spec.ts": 12,
+ "qr-menu-taslagi.e2e-spec.ts": 13,
+ "qr-urun-icerigi.e2e-spec.ts": 12,
  "rapor-aboneligi-denetim.e2e-spec.ts": 20,
  "rapor-aboneligi.e2e-spec.ts": 14,
  "rapor-suzgec-sutun.e2e-spec.ts": 20,
@@ -184,10 +189,13 @@
  "transfer-sube-fiyati.e2e-spec.ts": 13,
  "u-sadakat-qr-loyalty.e2e-spec.ts": 13,
  "u-sadakat-qr-menu.e2e-spec.ts": 9,
+ "urun-etiketleri.e2e-spec.ts": 14,
  "urun-maliyeti-iade-fiyat.e2e-spec.ts": 22,
  "urun-maliyeti.e2e-spec.ts": 8,
  "uye-raporlari-sinir.e2e-spec.ts": 8,
  "uye-raporlari.e2e-spec.ts": 29,
  "uzun-kimlik-listesi.e2e-spec.ts": 8,
- "vardiya-kurallari.e2e-spec.ts": 8
+ "vardiya-kurallari.e2e-spec.ts": 8,
+ "uygulama-gel-al.e2e-spec.ts": 12,
+ "uygulama-menu-ayari.e2e-spec.ts": 16
 }
