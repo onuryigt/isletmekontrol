@@ -13,7 +13,7 @@
  * mevcut fatura/kurulum okuyucusundaki gibi doğrudan HTTPS çağrısı kullanılır.
  * Taşıyıcı (`HttpTransport`) testlerde sahtesiyle değiştirilir.
  */
-import type { AiCompletion, AiCompletionInput, AiDocumentRead, AiDocumentReadInput, AiModel, AiProvider } from '../provider';
+import type { AiCompletion, AiCompletionInput, AiDocumentAnswer, AiDocumentQuestionInput, AiDocumentRead, AiDocumentReadInput, AiModel, AiProvider } from '../provider';
 import { thinkingFor, thinkingLevels } from './effort';
 import { tmsg } from '../../i18n/msg';
 
@@ -246,9 +246,11 @@ export function statusForError(code: OwnKeyErrorCode): OwnKeyStatus | null {
 
 const COMPLETION_TIMEOUT = 90_000;
 const CHECK_TIMEOUT = 10_000;
+const COUNT_TIMEOUT = 15_000;
 const MAX_OUTPUT = 4096;
 
 type Msg = AiCompletionInput['messages'][number];
+type Thinking = Pick<AiCompletionInput, 'model' | 'maxOutputTokens' | 'effort'>;
 
 /** Hazır veri ve belge modele düz metin olarak, son kullanıcı mesajına eklenir. */
 function enrich(input: AiCompletionInput): Msg[] {
@@ -271,17 +273,17 @@ const INVOICE_PROMPT =
   '"uncertain": [string] (okuyup emin olmadığın alanların adı; kalemde "lines.0.quantity" gibi, sıra 0\'dan başlar)}. ' +
   'Tutarları belgenin kendi para biriminde, çevirmeden yaz. Okuyamadığın alanı null bırak, tahmin etme.';
 
-/** Metinden ilk JSON nesnesini ayıklar (model kod bloğu içine yazmış olabilir). */
 /** Çaba seçimi düşünme ayarına dönüşüyorsa çıktı sınırı düşünme payını da kapsar. */
-function cap(provider: OwnKeyProvider, input: AiCompletionInput): number {
+export function cap(provider: OwnKeyProvider, input: Thinking): number {
   const base = input.maxOutputTokens ?? MAX_OUTPUT;
   return Math.max(base, thinkingFor(provider, input.model, input.effort)?.maxOutputTokens ?? 0);
 }
 
-function thinkingBody(provider: OwnKeyProvider, input: AiCompletionInput): Record<string, unknown> {
+function thinkingBody(provider: OwnKeyProvider, input: Thinking): Record<string, unknown> {
   return thinkingFor(provider, input.model, input.effort)?.body ?? {};
 }
 
+/** Metinden ilk JSON nesnesini ayıklar (model kod bloğu içine yazmış olabilir). */
 export function parseJsonObject(text: string): unknown {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
@@ -305,6 +307,12 @@ interface Call {
   completion: (input: AiCompletionInput) => HttpRequest;
   parseCompletion: (json: unknown) => { text: string; input: number; output: number };
   document: (input: AiDocumentReadInput) => HttpRequest;
+  /** Dosyaya soru: yalnız yönerge, soru ve dosya gider. */
+  question: (input: AiDocumentQuestionInput) => HttpRequest;
+  /** Yanıt çıktı sınırında kesildi mi? */
+  truncated: (json: unknown) => boolean;
+  /** Birimleri önceden sayan istek; yalnız bu ucu olan sağlayıcıda var. */
+  count?: (input: AiDocumentQuestionInput) => HttpRequest;
   check: (model: string) => HttpRequest;
   list: () => HttpRequest;
   parseList: (json: unknown) => string[];
@@ -325,7 +333,21 @@ function calls(provider: OwnKeyProvider, key: string): Call {
         if (!text && r.stop_reason === 'model_context_window_exceeded') throw new OwnKeyError('CONTEXT_LIMIT');
         return { text, input: num(r.usage?.input_tokens), output: num(r.usage?.output_tokens) };
       };
+      const asked = (input: AiDocumentQuestionInput) => {
+        const source = { type: 'base64', media_type: input.mimeType, data: input.bytes.toString('base64') };
+        const block = isPdf(input.mimeType) ? { type: 'document', source } : { type: 'image', source };
+        return { model: input.model, system: input.system, messages: [{ role: 'user', content: [block, { type: 'text', text: input.question }] }] };
+      };
       return {
+        question: (input) => ({
+          method: 'POST',
+          url: 'https://api.anthropic.com/v1/messages',
+          headers,
+          timeoutMs: COMPLETION_TIMEOUT,
+          body: { ...asked(input), max_tokens: cap('claude', input), ...thinkingBody('claude', input) },
+        }),
+        truncated: (json) => asRecord(json).stop_reason === 'max_tokens',
+        count: (input) => ({ method: 'POST', url: 'https://api.anthropic.com/v1/messages/count_tokens', headers, timeoutMs: COUNT_TIMEOUT, body: asked(input) }),
         completion: (input) => ({
           method: 'POST',
           url: 'https://api.anthropic.com/v1/messages',
@@ -353,6 +375,32 @@ function calls(provider: OwnKeyProvider, key: string): Call {
     case 'openai': {
       const headers = { Authorization: `Bearer ${key}` };
       return {
+        question: (input) => ({
+          method: 'POST',
+          url: 'https://api.openai.com/v1/responses',
+          headers,
+          timeoutMs: COMPLETION_TIMEOUT,
+          body: {
+            model: input.model,
+            store: false,
+            instructions: input.system,
+            max_output_tokens: cap('openai', input),
+            input: [
+              {
+                role: 'user',
+                content: [
+                  isPdf(input.mimeType)
+                    ? { type: 'input_file', filename: 'belge.pdf', file_data: dataUrl(input.mimeType, input.bytes) }
+                    : { type: 'input_image', image_url: dataUrl(input.mimeType, input.bytes) },
+                  { type: 'input_text', text: input.question },
+                ],
+              },
+            ],
+            ...thinkingBody('openai', input),
+          },
+        }),
+        // Süzgece takılan yanıt da "incomplete" gelir; o uzunluktan kesilmiş değildir.
+        truncated: (json) => asRecord(json).status === 'incomplete' && asRecord(asRecord(json).incomplete_details).reason !== 'content_filter',
         completion: (input) => ({
           method: 'POST',
           url: 'https://api.openai.com/v1/responses',
@@ -401,6 +449,25 @@ function calls(provider: OwnKeyProvider, key: string): Call {
     case 'xai': {
       const headers = { Authorization: `Bearer ${key}` };
       return {
+        question: (input) => ({
+          method: 'POST',
+          url: 'https://api.x.ai/v1/chat/completions',
+          headers,
+          timeoutMs: COMPLETION_TIMEOUT,
+          body: {
+            model: input.model,
+            max_tokens: cap('xai', input),
+            messages: [
+              { role: 'system', content: input.system },
+              { role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl(input.mimeType, input.bytes) } }, { type: 'text', text: input.question }] },
+            ],
+            ...thinkingBody('xai', input),
+          },
+        }),
+        truncated: (json) => {
+          const choices = asRecord(json).choices;
+          return asRecord(Array.isArray(choices) ? choices[0] : null).finish_reason === 'length';
+        },
         completion: (input) => ({
           method: 'POST',
           url: 'https://api.x.ai/v1/chat/completions',
@@ -449,6 +516,21 @@ function calls(provider: OwnKeyProvider, key: string): Call {
         return { text, input: num(r.usageMetadata?.promptTokenCount), output: num(r.usageMetadata?.candidatesTokenCount) };
       };
       return {
+        question: (input) => ({
+          method: 'POST',
+          url: `${base}${encodeURIComponent(input.model)}:generateContent`,
+          headers,
+          timeoutMs: COMPLETION_TIMEOUT,
+          body: {
+            systemInstruction: { parts: [{ text: input.system }] },
+            contents: [{ role: 'user', parts: [{ inlineData: { mimeType: input.mimeType, data: input.bytes.toString('base64') } }, { text: input.question }] }],
+            generationConfig: { maxOutputTokens: cap('gemini', input), ...((thinkingBody('gemini', input).generationConfig as object | undefined) ?? {}) },
+          },
+        }),
+        truncated: (json) => {
+          const candidates = asRecord(json).candidates;
+          return asRecord(Array.isArray(candidates) ? candidates[0] : null).finishReason === 'MAX_TOKENS';
+        },
         completion: (input) => ({
           method: 'POST',
           url: `${base}${encodeURIComponent(input.model)}:generateContent`,
@@ -508,6 +590,10 @@ export class OwnKeyClient implements AiProvider {
     this.call = calls(provider, key);
   }
 
+  get readsPdf(): boolean {
+    return PROVIDER_INFO[this.provider].readsPdf;
+  }
+
   models(): AiModel[] {
     const info = PROVIDER_INFO[this.provider];
     const s = info.suggestions.find((x) => x.id === this.model);
@@ -546,6 +632,39 @@ export class OwnKeyClient implements AiProvider {
     const json = await this.send(this.call.document({ ...input, model: this.model }));
     const out = this.call.parseCompletion(json);
     return { data: parseJsonObject(out.text), model: this.model, inputUnits: out.input, outputUnits: out.output };
+  }
+
+  /**
+   * Dosyaya soru istekleri: 400/413/422 burada dosyanın kabul edilmediğini
+   * gösterir (model adı daha önce doğrulanmıştır). Yanlış kodla anahtarın durumu bozuk yazılmaz.
+   */
+  private async sendFile(req: HttpRequest): Promise<unknown> {
+    const res = await this.transport(req);
+    if (!res.contextLimit && [400, 413, 422].includes(res.status)) throw new OwnKeyError('UNSUPPORTED_DOCUMENT');
+    if (res.status < 200 || res.status >= 300) throw new OwnKeyError(res.contextLimit ? 'CONTEXT_LIMIT' : errorForStatus(res.status));
+    if (res.json === null || res.json === undefined) throw new OwnKeyError('EMPTY_RESPONSE');
+    return res.json;
+  }
+
+  private assertReadable(mimeType: string) {
+    if (!isImage(mimeType) && !(isPdf(mimeType) && this.readsPdf)) throw new OwnKeyError('UNSUPPORTED_DOCUMENT');
+  }
+
+  async askDocument(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer> {
+    this.assertReadable(input.mimeType);
+    const json = await this.sendFile(this.call.question({ ...input, model: this.model }));
+    const out = this.call.parseCompletion(json);
+    if (!out.text) throw new OwnKeyError('EMPTY_RESPONSE');
+    return { text: out.text, model: this.model, inputUnits: out.input, outputUnits: out.output, truncated: this.call.truncated(json) };
+  }
+
+  async countDocument(input: AiDocumentQuestionInput): Promise<number | null> {
+    this.assertReadable(input.mimeType);
+    if (!this.call.count) return null;
+    const inputUnits = asRecord(await this.sendFile(this.call.count({ ...input, model: this.model }))).input_tokens;
+    // Sayı gelmediyse bütçe denetlenmiş sayılmaz.
+    if (typeof inputUnits !== 'number' || !Number.isFinite(inputUnits) || inputUnits <= 0) throw new OwnKeyError('EMPTY_RESPONSE');
+    return inputUnits;
   }
 
   /** Ücretsiz sınama: anahtarla seçilen modelin bilgisini ister (jeton harcamaz). */

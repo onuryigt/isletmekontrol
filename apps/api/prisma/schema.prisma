@@ -266,6 +266,8 @@ model Account {
   posMenuItemPrices       PosMenuItemPrice[]
   posMenuItemBarcodes     PosMenuItemBarcode[]
   posItemSuggestions      PosItemSuggestion[]
+  posItemTags             PosItemTag[]
+  posMenuItemTags         PosMenuItemTag[]
   posMenuPriceSchedules   PosMenuPriceSchedule[]
   posPaymentMethods       PosPaymentMethod[]
   posTickets              PosTicket[]
@@ -433,6 +435,8 @@ model Business {
   posMenuItems          PosMenuItem[]
   posMenuItemBarcodes   PosMenuItemBarcode[]
   posItemSuggestions    PosItemSuggestion[]
+  posItemTags           PosItemTag[]
+  posMenuItemTags       PosMenuItemTag[]
   posMenuPriceSchedules PosMenuPriceSchedule[]
   posPaymentMethods     PosPaymentMethod[]
   posTickets            PosTicket[]
@@ -538,6 +542,7 @@ model Branch {
   posDeliveryZoneRows PosDeliveryZone[]
   posExternalOrderRows PosExternalOrder[]
   posQrRequestRows PosQrRequest[]
+  posKioskMembers PosKioskMember[]
   posQrVisitRows PosQrVisit[]
   posQrFeedbackRows PosQrFeedback[]
   posServiceCallRows PosServiceCall[]
@@ -6780,6 +6785,10 @@ model AiRun {
   reading        String?   @db.VarChar(40)
   model          String?   @db.VarChar(60)
   effort         String?   @db.VarChar(8)
+  /// Dosyayla sorulduysa türü, aynı dosya mı diye bakılan özeti ve onaylanan en yüksek kredi. Dosya saklanmaz.
+  fileType        String?  @map("file_type") @db.VarChar(20)
+  fileHash        String?  @map("file_hash") @db.Char(64)
+  approvedCredits Int?     @map("approved_credits")
   /// Ayrılan kredi (ai_call_holds).
   holdId         String?   @map("hold_id") @db.Uuid
   errorCode      String?   @map("error_code")
@@ -6848,8 +6857,10 @@ model AiConnection {
   /// Jetonun ilk karakterleri (listede tanımak için).
   prefix       String
   tokenHash    String    @unique @map("token_hash")
-  /// İzin verilen araç kategorileri; boşsa kişinin yetkisinin izin verdiği hepsi.
+  /// İzin verilen araç kategorileri.
   categories   String[]  @default([])
+  /// true: hepsi açıkça seçildi; false: yalnız `categories`. NULL: seçim yokken açılmış bağlantı, boş `categories` hepsi demektir.
+  allCategories Boolean? @map("all_categories")
   expiresAt    DateTime  @map("expires_at")
   lastUsedAt   DateTime? @map("last_used_at")
   lastTool     String?   @map("last_tool")
@@ -6859,6 +6870,8 @@ model AiConnection {
   archivedAt   DateTime? @map("archived_at")
   /// Dış asistan bu bağlantıyla taslak/onaylı yazma yapabilir mi (ai2).
   writeEnabled      Boolean @default(false) @map("write_enabled")
+  /// İzin verilen yazma araçları. Boşsa araç seçilmemiş eski bağlantıdır: yazma açıksa klasik beş araç.
+  writeTools        String[] @default([]) @map("write_tools")
   /// TOKEN: elle kopyalanan jeton; OAUTH: bağlayıcı onay ekranıyla kuruldu.
   clientKind        String  @default("TOKEN") @map("client_kind") @db.VarChar(16)
   oauthClientName   String? @map("oauth_client_name") @db.VarChar(120)
@@ -6885,7 +6898,7 @@ model AiConnectionCall {
   durationMs   Int      @map("duration_ms")
   createdAt    DateTime @default(now()) @map("created_at")
 
-  @@index([accountId])
+  @@index([accountId, createdAt])
   @@index([connectionId, createdAt])
   @@map("ai_connection_calls")
 }
@@ -7629,6 +7642,7 @@ model LoyaltyMember {
   emailConsent PosLoyaltyEmailConsent?
   adjustRequests LoyaltyAdjustRequest[]
   fraudReviews   LoyaltyFraudReview[]
+  kioskSessions  PosKioskMember[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -8084,6 +8098,8 @@ model PosMenuCategory {
   showOnQr          Boolean   @default(true) @map("show_on_qr")
   /// false: kioskta bu kategori ve alt kategorileri görünmez.
   showOnKiosk       Boolean   @default(true) @map("show_on_kiosk")
+  /// Üye uygulamasında görünür mü; boşsa showOnQr geçer.
+  showOnApp         Boolean?  @map("show_on_app")
   /// Varsayılan servis sırası (marş 1–9); ürün kendi değerini vermezse bu geçer.
   courseNo          Int?      @map("course_no")
   /// M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD", şube saatiyle; gece yarısını aşabilir).
@@ -8165,6 +8181,8 @@ model PosMenuItem {
   allergens           String[]  @default([])
   /// Porsiyon kalorisi (kcal).
   calories            Int?
+  /// Misafir menüsünde gösterilen hazırlama süresi (dakika); boşsa yazılmaz.
+  prepMinutes         Int?      @map("prep_minutes")
   /// Kioskta gösterilecek ayrı görsel; boşsa ürün görseli.
   kioskImageKey       String?   @map("kiosk_image_key")
 
@@ -8179,6 +8197,7 @@ model PosMenuItem {
   optionGroups    PosMenuItemOptionGroup[]
   setSlots        PosSetMenuItemSlot[]
   slotEntries     PosSetMenuSlotItem[]
+  tags            PosMenuItemTag[]
   suggestions     PosItemSuggestion[]      @relation("PosItemSuggestionSource")
   suggestedBy     PosItemSuggestion[]      @relation("PosItemSuggestionTarget")
 
@@ -8187,6 +8206,51 @@ model PosMenuItem {
   @@index([accountId])
   @@index([businessId, barcode])
   @@map("pos_menu_items")
+}
+
+/// Ürün etiketi (Vegan, Acılı…): işletme tanımlar, ürün birden çok etiket alır.
+model PosItemTag {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @map("account_id") @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String    @db.VarChar(40)
+  nameKey    String    @map("name_key") @db.VarChar(60)
+  nameI18n   Json?     @map("name_i18n")
+  groupName  String?   @map("group_name") @db.VarChar(40)
+  groupI18n  Json?     @map("group_i18n")
+  /// Misafir menüsünde hızlı süzgeç düğmesi.
+  quick      Boolean   @default(false)
+  sortOrder  Int       @default(0) @map("sort_order")
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business         @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  items    PosMenuItemTag[]
+
+  @@unique([accountId, id])
+  @@index([accountId, businessId])
+  @@map("pos_item_tags")
+}
+
+model PosMenuItemTag {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  tagId      String   @map("tag_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  account  Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business Business    @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  item     PosMenuItem @relation(fields: [accountId, itemId], references: [accountId, id], onDelete: Cascade)
+  tag      PosItemTag  @relation(fields: [accountId, tagId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([itemId, tagId])
+  @@index([accountId, businessId])
+  @@index([tagId])
+  @@map("pos_menu_item_tags")
 }
 
 /// QR menü ve kioskta ürünün yanında önerilen ürün (ürün başına en çok 5, sıralı).
@@ -10767,6 +10831,36 @@ model PosQrRequest {
   @@map("pos_qr_requests")
 }
 
+/// Kioskta üye girişi: kart kodu ya da SMS koduyla tanınan üye. Üyesi olmayan satır hatalı kart kodu ya da
+/// kayıtlı olmayan telefondur (deneme sınırı için). Sipariş verilince `usedAt` dolar, giriş bir kez kullanılır.
+model PosKioskMember {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  terminalId  String    @map("terminal_id") @db.Uuid
+  sessionHash String    @map("session_hash")
+  /// CARD ya da SMS.
+  method      String    @db.VarChar(8)
+  memberId    String?   @map("member_id") @db.Uuid
+  phoneHash   String?   @map("phone_hash")
+  codeHash    String?   @map("code_hash")
+  attempts    Int       @default(0)
+  /// Doğrulanana kadar kodun, sonra girişin son anı.
+  expiresAt   DateTime  @map("expires_at")
+  verifiedAt  DateTime? @map("verified_at")
+  usedAt      DateTime? @map("used_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  branch Branch         @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+  member LoyaltyMember? @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, branchId, sessionHash])
+  @@index([terminalId, createdAt])
+  @@index([accountId, phoneHash, createdAt])
+  @@index([accountId, memberId])
+  @@map("pos_kiosk_members")
+}
+
 model PosQrVisit {
   occupancyBp Int?     @map("occupancy_bp")
   id          String   @id @default(uuid()) @db.Uuid
@@ -12281,7 +12375,7 @@ model AiWriteAction {
   /// MCP ya da ASSISTANT
   source       String    @db.VarChar(16)
   tool         String    @db.VarChar(64)
-  /// INVOICE_DRAFT, COLLECTION_DRAFT, PARTY_CREATE, PARTY_UPDATE, SHIFT_DRAFT
+  /// INVOICE_DRAFT, COLLECTION_DRAFT, PARTY_CREATE, PARTY_UPDATE, SHIFT_DRAFT, LINE_MATCH, STOCK_ITEM
   kind         String    @db.VarChar(24)
   /// PENDING, APPLIED, REJECTED, UNDONE, FAILED
   status       String    @db.VarChar(16)
@@ -12968,6 +13062,29 @@ model PosQrMenuView {
   @@unique([accountId, id])
   @@index([accountId, branchId])
   @@map("pos_qr_menu_views")
+}
+
+/// QR menü taslağı (şubede tek) ve yayın geçmişi.
+model PosQrMenuVersion {
+  id              String    @id @default(uuid()) @db.Uuid
+  accountId       String    @map("account_id") @db.Uuid
+  branchId        String    @map("branch_id") @db.Uuid
+  /// DRAFT, PUBLISHED, UNDONE
+  status          String    @default("DRAFT") @db.VarChar(10)
+  revision        Int       @default(1)
+  content         Json
+  /// Taslakta açıldığı andaki menü; yayında yerine geçtiği menü.
+  base            Json
+  updatedByName   String?   @map("updated_by_name")
+  publishedAt     DateTime? @map("published_at")
+  publishedByName String?   @map("published_by_name")
+  undoneAt        DateTime? @map("undone_at")
+  undoneByName    String?   @map("undone_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([accountId, branchId, publishedAt])
+  @@map("pos_qr_menu_versions")
 }
 
 /// Özel menü adresi (/menu/<slug>). Bütün hesaplarda tekildir; değişen adres 90 gün yeni adrese yönlendirir.

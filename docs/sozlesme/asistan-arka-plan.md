@@ -73,6 +73,8 @@ Biten (`READY` ya da `FAILED`) iş için. Soru ikinci kez yazılmaz, yanıt sohb
 { "requestId": "yeni uuid", "effort": "high", "model": "auto", "attachment": { "name": "menu.txt", "text": "..." } }
 ```
 
+Fotoğraf ya da PDF ile sorulan soru (`question.fileType` dolu) `retry-file` ile denenir: `asistan-dosya-sorusu.md`.
+
 Yalnız `requestId` zorunludur; verilmeyen model ve derinlik önceki denemeden alınır. Yanıt `202` ve **yeni** işin durumudur. Eklenen belgenin metni sunucuda saklanmaz: sorunun `attachmentName` alanı doluysa ekran aynı adlı belgeyi yeniden göndermelidir.
 
 ## 4. Sohbet listesi, okunmamışlar ve derinlik

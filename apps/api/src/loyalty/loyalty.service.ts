@@ -624,6 +624,7 @@ export class LoyaltyService {
       await tx.sale.updateMany({ where: { businessId: m.businessId, customerRef: { in: refs } }, data: { customerRef: null } });
       await tx.loyaltyTransaction.updateMany({ where: { memberId: id }, data: { note: null } });
       await tx.loyaltyRedeemCode.deleteMany({ where: { memberId: id } });
+      await tx.posKioskMember.deleteMany({ where: { OR: [{ memberId: id }, ...(m.phoneHash ? [{ phoneHash: m.phoneHash }] : [])] } });
       // Doğum günü, doğum yılı ve cinsiyet de kişisel veridir.
       await tx.mobileMemberProfile.deleteMany({ where: { memberId: id } });
       await tx.loyaltyMember.update({

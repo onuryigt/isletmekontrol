@@ -117,7 +117,9 @@ export const PERMISSIONS = [
   // Veri API'si ve dış bağlantılar (52. aşama, API_ACCESS modülü): anahtarlar, kullanım, yazma kayıtları.
   { key: 'API_MANAGE', label: 'Veri API\'si anahtarlarını oluştur ve iptal et, kullanım ve yazma kayıtlarını gör', group: 'Bağlantılar', scopes: A },
   // Yapay zekâ asistanı (56. aşama, AI modülü). Asistan yalnız kişinin kendi yetkisindeki veriyi okur.
-  { key: 'AI_USE', label: 'Yapay zekâ asistanını kullan, kendi adına dış asistan bağla (yalnız kendi yetkisindeki veriyi okur)', group: 'Yapay zekâ', scopes: ABR },
+  { key: 'AI_USE', label: 'Yapay zekâ asistanını kullan (yalnız kendi yetkisindeki veriyi okur)', group: 'Yapay zekâ', scopes: ABR },
+  // Dış asistana veri vermek ayrı izindir; asistanı kullanma izniyle birlikte geçerlidir.
+  { key: 'AI_CONNECT', label: 'Kendi adına dış asistan bağla (ChatGPT, Claude gibi; yalnız kendi yetkisindeki veriyi okur)', group: 'Yapay zekâ', scopes: ABR },
   { key: 'AI_MANAGE', label: 'Yapay zekâ ayarlarını, kredi kullanımını ve bütün dış asistan bağlantılarını yönet', group: 'Yapay zekâ', scopes: A },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },

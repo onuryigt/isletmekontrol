@@ -93,8 +93,8 @@ export async function assertMethodLoyaltyAllowed(tx: Tx, t: { id: string; busine
   }
 }
 
-/** Süresi dolan bakiyeyi düşer (loyalty.service `expire` ile aynı kural). */
-async function expired(tx: Tx, program: BranchedProgram, raw: LoyaltyMember, now = new Date()): Promise<PooledMember> {
+/** Süresi dolan bakiyeyi düşer (loyalty.service `expire` ile aynı kural). Üye kilitliyken çağrılır. */
+export async function expireBalance(tx: Tx, program: BranchedProgram, raw: LoyaltyMember, now = new Date()): Promise<PooledMember> {
   const member = await pooled(tx, raw, program.programBranchId);
   if (!program.expiryDays || member.balance <= 0 || !member.lastActivityAt) return member;
   if (member.lastActivityAt.getTime() + program.expiryDays * 86_400_000 > now.getTime()) return member;
@@ -282,6 +282,11 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   // Doğrulama: kart kodu = kart okutuldu; telefonla tanınanda SMS kodu ya da yetkili personel.
   let verifiedBy: string;
   if (ticket.customerRef?.startsWith('c:')) verifiedBy = 'CARD';
+  else if (i.proof?.kioskMemberId) {
+    // Kioskta telefonuna gelen kodla bu siparişten hemen önce doğrulandı.
+    if (i.proof.kioskMemberId !== found.id) throw new BadRequestException('Üye artık etkin değil.');
+    verifiedBy = 'SMS';
+  }
   else if (i.dto.loyaltyCode) {
     // Kod bu işlemden önce denendi (`payment-proof`); burada yalnız harcanır, ödeme olmazsa geri kalır.
     const v = await spendRedeemCode(tx, found.id, i.proof?.loyaltyCodeId);
@@ -289,7 +294,7 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
     verifiedBy = 'SMS';
   } else if (ctx.access.coversBranch('POS_LOYALTY', branch) || i.approver?.access.coversBranch('POS_LOYALTY', branch)) verifiedBy = 'POS_STAFF';
   else throw new ForbiddenException({ statusCode: 403, code: 'POS_LOYALTY_NOT_ALLOWED', message: 'Sadakatle ödeme almaya yetkiniz yok.' });
-  const member = await expired(tx, program, found);
+  const member = await expireBalance(tx, program, found);
   // Üye indirimi, kullanıldığı andaki kademenin oranıyla verilir.
   const plan = await redeemPlan(tx, i, await withTier(tx, program, member.id), member).catch((err: unknown) => {
     if (err instanceof UnprocessableEntityException) throw new LoyaltyRefusal(lockedId, err);

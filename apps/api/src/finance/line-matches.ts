@@ -7,6 +7,9 @@
  * (VKN dolu) genel eşleşmeden (VKN boş: bütün tedarikçiler) önce gelir.
  */
 
+/** Eşleşmeleri görmek ve yönetmek: fatura giren kişi. */
+export const LINE_MATCH_PERMS = ['INVOICE_CREATE'] as const;
+
 /** Satır adının karşılaştırma anahtarı: küçük harf, tek boşluk, noktalama yok. */
 export function textKeyOf(value: string | null | undefined): string | null {
   if (!value) return null;

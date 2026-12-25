@@ -123,7 +123,7 @@ describe('asistan rapor yanıtları', () => {
     kadikoy = (await api().post('/branches').send({ businessId: A.businessId, name: 'Kadıköy' }).expect(201)).body.id;
 
     const wide = ['SALES_VIEW', 'ATTENDANCE_VIEW', 'FINANCE_VIEW'].map((permission) => ({ permission, scope: 'ACCOUNT' }));
-    narrow = (await member('Dar Yönetici', [...wide, { permission: 'AI_USE', scope: 'BRANCH' }], A.branchId)).token;
+    narrow = (await member('Dar Yönetici', [...wide, { permission: 'AI_USE', scope: 'BRANCH' }, { permission: 'AI_CONNECT', scope: 'BRANCH' }], A.branchId)).token;
     bare = (await member('Yalnız Asistan', [{ permission: 'AI_USE', scope: 'BRANCH' }, { permission: 'ATTENDANCE_VIEW', scope: 'OWN' }], A.branchId)).token;
     ayse = (await member('Ayşe Merkezli', [{ permission: 'ATTENDANCE_VIEW', scope: 'OWN' }], A.branchId)).membershipId;
     burak = (await member('Burak Kadıköylü', [{ permission: 'ATTENDANCE_VIEW', scope: 'OWN' }], kadikoy)).membershipId;

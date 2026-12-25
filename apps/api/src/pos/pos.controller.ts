@@ -28,7 +28,7 @@ import {
   CreatePaymentMethodDto,
   CreateTerminalDto,
   ImportItemsDto,
-  MenuQueryDto,
+  CatalogQueryDto, MenuQueryDto,
   OpenTicketDto,
   PairTerminalDto,
   RenewPairingDto,
@@ -360,8 +360,8 @@ export class PosAdminController {
   // ---- Katalog ----
   @Get('menu')
   @RequirePermission('POS_MANAGE')
-  menu(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
-    return this.catalog.menu(access, q.businessId);
+  menu(@CurrentAccess() access: Access, @Query() q: CatalogQueryDto) {
+    return this.catalog.menu(access, q.businessId, q.tagId);
   }
 
   @Post('menu/publish')

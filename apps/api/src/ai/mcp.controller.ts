@@ -17,6 +17,7 @@ import { PrismaService } from '../db/prisma.service';
 import { getModule } from '../modules/modules';
 import { loadAiSettings } from './ai.service';
 import { CATEGORY_LABEL } from './catalog';
+import { CONNECT_DENIED } from './connection-scope';
 import { AiConnectionsService } from './connections.service';
 import { handleMcp, McpContext, McpToolOutput } from './mcp';
 import { resourceMetadataUrl } from './oauth.controller';
@@ -36,7 +37,7 @@ export const MCP_INSTRUCTIONS =
 
 export const MCP_WRITE_INSTRUCTIONS =
   'İşletme Kontrol paneline bağlanan kişinin yetkisiyle çalışan araçlar. Okuma araçlarına ek olarak bu bağlantıda yazma açık: ' +
-  'fatura ve tahsilatı yalnız TASLAK olarak, vardiyayı taslak plana yazabilirsin; cari kart açma ve güncelleme ise panelde onaylanana kadar öneri olarak bekler. ' +
+  'fatura ve tahsilatı yalnız TASLAK olarak, vardiyayı taslak plana yazabilirsin; cari kart açma ve güncelleme, fatura satırını stok kartına bağlama ve yeni stok kartı ise panelde onaylanana kadar öneri olarak bekler. Yalnız listede gördüğün araçlara izin verildi. ' +
   'Hiçbir şeyi silemez, onaylayamaz ya da kesinleştiremezsin. Yazmadan önce kişiye ne yazacağını özetle ve onayını al; kimlikleri kayit_ara ile bul, tahmin etme. ' +
   'Yanıtları Türkçe ver; veride olmayanı uydurma ve kişiler hakkında tahminde bulunma.';
 
@@ -121,13 +122,16 @@ export class McpController {
       return this.deny(res, 403, 'MODULE_DISABLED', `${getModule('AI')?.label ?? 'Yapay zekâ'} modülü kapalı. Hesap sahibi Ayarlar > Modüller sayfasından açabilir.`);
     }
     if (!access.has('AI_USE')) return this.deny(res, 403, 'FORBIDDEN', 'Yapay zekâ asistanını kullanma yetkiniz yok.');
+    if (!access.has('AI_CONNECT')) return this.deny(res, 403, 'AI_CONNECT_DENIED', CONNECT_DENIED);
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.connectionsEnabled) return this.deny(res, 403, 'AI_FEATURE_OFF', 'Dış asistan bağlantıları yapay zekâ ayarlarında kapalı.');
 
     const info = await this.connections.infoOf(conn.account_id, conn.connection_id);
+    // Asistanı kullanma ya da bağlama izni bir şubeyle sınırlıysa dış asistan da o şubede kalır: okurken, ararken ve yazarken.
+    const scoped = access.withScopeCeiling('AI_USE').withScopeCeiling('AI_CONNECT');
     // Kişi bazında rapor yalnız panelde yanıtlanır; adlar dış modele gitmez.
-    const available = this.tools.available(access, info.categories).filter((t) => !t.personal);
-    const writeTools = info.writeEnabled ? this.writes.toolsFor(access) : [];
+    const available = info.categories?.length === 0 ? [] : this.tools.available(access, info.categories ?? []).filter((t) => !t.personal);
+    const writeTools = info.writeEnabled ? this.writes.toolsFor(scoped, info.writeTools) : [];
     const ctx: McpContext = {
       serverVersion: process.env.APP_RELEASE || '1.0.0',
       instructions: writeTools.length ? MCP_WRITE_INSTRUCTIONS : MCP_INSTRUCTIONS,
@@ -150,16 +154,16 @@ export class McpController {
           const wl = this.limiter.hit(`mcp-write:${conn.connection_id}`, mcpWritePerMinute(), 60_000);
           if (!wl.allowed) return { text: `Bu bağlantıyla dakikada en çok ${mcpWritePerMinute()} yazma yapılabilir. ${wl.retryAfterSec} saniye sonra yeniden deneyin.`, structured: { tool: name, error: 'RATE_LIMITED' }, isError: true };
           try {
-            return await this.writes.runTool(access, { id: conn.connection_id, name: info.name }, name, args);
+            return await this.writes.runTool(scoped, { id: conn.connection_id, name: info.name, writeTools: info.writeTools }, name, args);
           } catch {
             return { text: 'Yazma sırasında beklenmeyen bir hata oluştu; hiçbir şey kesinleşmedi.', structured: { tool: name, error: true }, isError: true };
           }
         }
         try {
-          const r = await this.tools.run(name, access, this.connections.now(), {
+          const r = await this.tools.run(name, scoped, this.connections.now(), {
             q: typeof args.q === 'string' ? args.q : undefined,
             period: typeof args.period === 'string' && args.period.trim() ? args.period.slice(0, 60) : undefined,
-            categories: info.categories,
+            categories: info.categories ?? [],
           });
           return {
             text: toolText(r),

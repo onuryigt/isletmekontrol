@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 
-import { canUseWriteTool, parseWrite, toKurus, WRITE_TOOLS, WriteInputError, writeTool } from './write-tools';
+import { canUseWriteTool, CLASSIC_WRITE_TOOLS, grantedWriteTools, lookupKinds, parseWrite, toKurus, WRITE_TOOLS, WriteInputError, writeTool } from './write-tools';
 
 const B = '11111111-1111-4111-8111-111111111111';
 const P = '22222222-2222-4222-8222-222222222222';
@@ -13,7 +13,7 @@ describe('yazma araçları', () => {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
       expect(t.description).not.toMatch(/onaylar\b|kesinleştirir|siler/);
     }
-    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner']);
+    expect(WRITE_TOOLS.filter((t) => t.needsApproval).map((t) => t.name).sort()).toEqual(['cari_kart_guncelleme_oner', 'cari_kart_oner', 'satir_eslemesi_oner', 'stok_kalemi_oner']);
   });
 
   it('izin denetimi: yalnız izni olan araç görünür', () => {
@@ -66,5 +66,22 @@ describe('yazma araçları', () => {
     const u = await parseWrite(tool('cari_kart_guncelleme_oner'), { cariId: P, paymentTermDays: 30 });
     expect(u).toMatchObject({ kind: 'PARTY_UPDATE', targetId: P, payload: { paymentTermDays: 30 } });
     await expect(parseWrite(tool('cari_kart_guncelleme_oner'), { cariId: P })).rejects.toThrow('en az bir alan');
+  });
+
+  it('satır eşlemesi ve stok kartı önerisi', async () => {
+    const m = await parseWrite(tool('satir_eslemesi_oner'), { isletmeId: B, satirAdi: ' UN 25 KG ', urunId: P, birimId: M, carpan: 25 });
+    expect(m).toMatchObject({ kind: 'LINE_MATCH', payload: { businessId: B, lineText: 'UN 25 KG', supplierPartyId: null, productId: P, unitId: M, multiplier: 25 } });
+    const s = await parseWrite(tool('stok_kalemi_oner'), { isletmeId: B, ad: 'Un', kategoriId: P, birimId: M, tur: 'yari_mamul', barkodlar: ['869'] });
+    expect(s).toMatchObject({ kind: 'STOCK_ITEM', payload: { businessId: B, name: 'Un', type: 'SEMI', barcodes: ['869'] } });
+    await expect(parseWrite(tool('stok_kalemi_oner'), { isletmeId: B, ad: 'Un', kategoriId: P, birimId: M, fiyat: 5 })).rejects.toThrow('Tanınmayan alan: fiyat');
+    await expect(parseWrite(tool('stok_kalemi_oner'), { isletmeId: B, ad: 'U\0n', kategoriId: P, birimId: M })).rejects.toThrow('geçersiz karakter');
+  });
+
+  it('araç seçimi: eski bağlantı klasik araçlarla kalır, kimlik araması seçime göre daralır', () => {
+    expect(grantedWriteTools([])).toEqual(CLASSIC_WRITE_TOOLS);
+    expect(grantedWriteTools([])).not.toContain('stok_kalemi_oner');
+    expect(grantedWriteTools(['stok_kalemi_oner'])).toEqual(['stok_kalemi_oner']);
+    expect(lookupKinds(['stok_kalemi_oner'])).toEqual(['sube', 'stok', 'birim', 'stok_kategorisi']);
+    expect(lookupKinds(CLASSIC_WRITE_TOOLS)).toEqual(['sube', 'cari', 'personel']);
   });
 });
