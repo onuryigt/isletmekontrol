@@ -2,27 +2,126 @@
  * Mal onaylı faturayla stoğa girdiyse teslim onu yeniden yazmaz (`stockSkipped`).
  * O fatura iptal edilince, silinince ya da siparişten ayrılınca stok girişi de
  * gider; oysa teslim alınan mal depodadır. Burada karşılığı kalmayan miktar
- * teslim adına, teslimin deposuna ve fiyatıyla yazılır.
+ * teslim adına, teslimin deposuna ve fiyatıyla yazılır; geri çevrildiği için
+ * düşülmüş mal da geri konur (faturanın girişi zaten gitti).
  *
- * Onayı geçici kalkan (taslağa dönen) fatura için çağrılmaz: yeniden onayda mal
- * faturanın fiyatıyla döner.
+ * Onayı geçici kalkan (taslağa dönen) faturada teslim alınan mal yazılmaz, yeniden
+ * onayda faturanın fiyatıyla döner; yalnız geri çevrilenin düşümü geri alınır
+ * (`refusedOnly`), yeniden onay o malı zaten sokmaz.
  */
 import type { Tx } from '../db/prisma.service';
 import { convertQuantity, Dec, dec, ZERO } from '../stock/stock';
 import type { StockEntriesService } from '../stock/stock-entries.service';
 import type { LedgerActor } from '../stock/stock-ledger';
 import { lockRows } from '../stock/stock-locks';
-import { orderLineUnits } from './order-line-links';
+import { orderLineUnits, skippedBase } from './order-line-links';
 
 const EPS = 1e-6;
 
-/** Siparişe bütün olarak eşli ya da eşlemesi korumayla kaldırılmış fatura şu an stokta mı (bütün teslimleri karşılar). */
-export async function wholeInvoiceStocked(tx: Tx, orderId: string): Promise<boolean> {
-  const invoices = [
+/** Teslimde geri çevrilip stoktan düşülen malın hareketleri; `sourceId` teslim satırıdır. */
+const REFUSED = 'PURCHASE_REJECT';
+
+const wholeInvoices = async (tx: Tx, orderId: string) =>
+  [
     ...(await tx.purchaseInvoiceMatch.findMany({ where: { orderId }, select: { invoiceId: true } })),
     ...(await tx.purchaseInvoiceStockGuard.findMany({ where: { orderId }, select: { invoiceId: true } })),
   ].map((m) => m.invoiceId);
-  return invoices.length > 0 && (await tx.stockEntry.count({ where: { invoiceId: { in: invoices }, status: 'ACTIVE' } })) > 0;
+
+/**
+ * Siparişin malından onaylı faturalarla şu an stokta olan miktar (stok
+ * birimiyle): satır bağları satıra, bütün eşli ya da korumalı faturalar ürüne
+ * göre. `take` istenen miktarın karşılanan kısmını düşüp döner.
+ */
+export async function invoiceStock(tx: Tx, orderId: string) {
+  const byLine = new Map<string, Dec>(), byProduct = new Map<string, Dec>();
+  const add = (m: Map<string, Dec>, k: string, q: Dec) => m.set(k, (m.get(k) ?? ZERO).add(q));
+  for (const l of await tx.purchaseInvoiceLineLink.findMany({ where: { orderId, stockedQuantity: { gt: 0 } }, select: { orderLineId: true, stockedQuantity: true } })) add(byLine, l.orderLineId, l.stockedQuantity);
+  const whole = await wholeInvoices(tx, orderId);
+  if (whole.length) for (const l of await tx.stockEntryLine.findMany({ where: { entry: { invoiceId: { in: whole }, status: 'ACTIVE' } }, select: { productId: true, baseQuantity: true } })) add(byProduct, l.productId, l.baseQuantity);
+  const from = (m: Map<string, Dec>, k: string, want: Dec) => {
+    const have = m.get(k) ?? ZERO;
+    const got = have.lt(want) ? have : want;
+    m.set(k, have.sub(got));
+    return got;
+  };
+  return {
+    any: byLine.size > 0 || byProduct.size > 0,
+    take(line: { orderLineId: string; productId: string }, base: Dec): Dec {
+      const got = from(byLine, line.orderLineId, base);
+      return got.add(from(byProduct, line.productId, base.sub(got)));
+    },
+  };
+}
+
+/** Teslimlerin henüz kullanmadığı fatura malı. */
+export async function freeInvoiceStock(tx: Tx, orderId: string) {
+  const stock = await invoiceStock(tx, orderId);
+  if (!stock.any) return stock;
+  const lines = await tx.purchaseReceiptLine.findMany({ where: { receipt: { orderId, status: 'ACTIVE' } }, select: { orderLineId: true, productId: true, stockSkipped: true, rejectedStocked: true } });
+  const productOf = new Map(lines.map((l) => [l.orderLineId, l.productId]));
+  for (const [orderLineId, used] of await skippedBase(tx, lines)) stock.take({ orderLineId, productId: productOf.get(orderLineId)! }, used);
+  return stock;
+}
+
+/** Faturayla stoğa girmiş ama geri çevrilmiş malı, faturanın girdiği depodan ve maliyetiyle düşer. */
+export async function removeRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderId: string, rows: readonly { lineId: string; productId: string; base: Dec; date: Date; note: string }[]) {
+  if (!rows.length) return;
+  const linked = await tx.purchaseInvoiceLineLink.findMany({ where: { orderId }, select: { invoiceId: true } });
+  const stocked = await tx.stockEntryLine.findMany({
+    where: { productId: { in: rows.map((r) => r.productId) }, entry: { invoiceId: { in: [...linked.map((l) => l.invoiceId), ...(await wholeInvoices(tx, orderId))] }, status: 'ACTIVE' } },
+    select: { productId: true, baseQuantity: true, baseCost: true, entryId: true, entry: { select: { warehouseId: true } } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+  });
+  const lots = new Map((await tx.stockLotAllocation.findMany({ where: { sourceType: 'STOCK_ENTRY', sourceId: { in: stocked.map((l) => l.entryId) }, quantity: { gt: 0 } }, select: { sourceId: true, productId: true, lotId: true } })).map((a) => [`${a.sourceId}:${a.productId}`, a.lotId]));
+  const left = stocked.map((l) => ({ ...l, left: l.baseQuantity }));
+  const inputs = rows.flatMap((r) => {
+    let rest = r.base;
+    const mine = left.filter((l) => l.productId === r.productId);
+    return mine.flatMap((l, i) => {
+      const quantity = i === mine.length - 1 || l.left.gte(rest) ? rest : l.left;
+      if (quantity.lte(0)) return [];
+      rest = rest.sub(quantity);
+      l.left = l.left.sub(quantity);
+      return [{ warehouseId: l.entry.warehouseId, productId: r.productId, type: 'PURCHASE_REVERSAL' as const, quantity: quantity.neg(), unitCost: l.baseCost ?? undefined, businessDate: r.date, sourceType: REFUSED, sourceId: r.lineId, note: r.note, lotId: lots.get(`${l.entryId}:${r.productId}`) ?? null }];
+    });
+  });
+  await entries.postMovements(tx, who, inputs);
+}
+
+/** `removeRefused` ile düşülen malı düşüldüğü depoya geri koyar. */
+export async function restoreRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, rows: readonly { lineId: string; base: Dec; date: Date; note: string }[]) {
+  const inputs = [];
+  for (const r of rows) {
+    let rest = r.base;
+    for (const m of await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: REFUSED, sourceId: r.lineId }, _sum: { quantity: true }, orderBy: { warehouseId: 'asc' } })) {
+      const out = (m._sum.quantity ?? ZERO).neg();
+      const quantity = out.lt(rest) ? out : rest;
+      if (quantity.lte(0)) continue;
+      rest = rest.sub(quantity);
+      inputs.push({ warehouseId: m.warehouseId, productId: m.productId, type: 'PURCHASE' as const, quantity, businessDate: r.date, sourceType: REFUSED, sourceId: r.lineId, note: r.note });
+    }
+  }
+  await entries.postMovements(tx, who, inputs);
+}
+
+/** Önceden geri çevrilmiş mal, siparişe sonradan eşlenen faturayla stoktaysa düşülür. */
+export async function settleRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderId: string, note: string): Promise<number> {
+  const lines = await tx.purchaseReceiptLine.findMany({ where: { rejectedQuantity: { gt: 0 }, receipt: { orderId, status: 'ACTIVE' } }, include: { receipt: { select: { receiptDate: true } } }, orderBy: { id: 'asc' } });
+  const free = lines.length ? await freeInvoiceStock(tx, orderId) : null;
+  if (!free?.any) return 0;
+  const units = await orderLineUnits(tx, lines.map((l) => l.orderLineId));
+  const rows = [];
+  for (const l of lines) {
+    const u = units.get(l.orderLineId);
+    const open = l.rejectedQuantity.sub(l.rejectedStocked);
+    if (!u || open.lte(0)) continue;
+    const base = free.take(l, convertQuantity(open, u.from, u.to));
+    if (base.lte(0)) continue;
+    rows.push({ lineId: l.id, productId: l.productId, base, date: l.receipt.receiptDate, note });
+    await tx.purchaseReceiptLine.update({ where: { id: l.id }, data: { rejectedStocked: { increment: convertQuantity(base, u.to, u.from) } } });
+  }
+  await removeRefused(tx, entries, who, orderId, rows);
+  return rows.length;
 }
 
 /** Faturanın bağlı, eşli ya da korumalı olduğu siparişler. */
@@ -37,7 +136,7 @@ export async function ordersOfInvoice(tx: Tx, invoiceId: string): Promise<string
  * miktarı stoğa yazar; dönen: yazılan satır sayısı. Çağıran bağları ve faturanın
  * stok girişini önceden son hâline getirir.
  */
-export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderIds: readonly string[], reason: string): Promise<number> {
+export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderIds: readonly string[], reason: string, refusedOnly = false): Promise<number> {
   const ids = [...new Set(orderIds)];
   if (!ids.length) return 0;
   await lockRows(tx, 'purchase_orders', ids);
@@ -47,29 +146,35 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
     const missing = receipts.flatMap((receipt) => {
       // Satır bağlarından önceki kayıtlar: girişi olmayan teslimin tamamı faturayla girmişti.
       const all = !receipt.stockEntryId && receipt.lines.every((l) => l.stockSkipped.isZero());
-      return receipt.lines.map((line) => ({ receipt, line, skipped: all ? line.quantity : line.stockSkipped })).filter((x) => x.skipped.gt(0));
+      return receipt.lines.map((line) => ({ receipt, line, skipped: all ? line.quantity : line.stockSkipped })).filter((x) => x.skipped.gt(0) || x.line.rejectedStocked.gt(0));
     });
-    if (!missing.length || (await wholeInvoiceStocked(tx, orderId))) continue;
+    if (!missing.length) continue;
 
     const units = await orderLineUnits(tx, missing.map((x) => x.line.orderLineId));
-    const backed = new Map<string, Dec>();
-    for (const l of await tx.purchaseInvoiceLineLink.findMany({ where: { orderId, stockedQuantity: { gt: 0 } }, select: { orderLineId: true, stockedQuantity: true } })) backed.set(l.orderLineId, (backed.get(l.orderLineId) ?? ZERO).add(l.stockedQuantity));
+    const backed = await invoiceStock(tx, orderId);
     // Faturayla karşılanan miktar son teslimlere sayılır; eksik, en eski teslimden yazılır.
     const enter: ((typeof missing)[number] & { quantity: Dec; left: Dec; unitId: string })[] = [];
+    const restore: Parameters<typeof restoreRefused>[3][number][] = [];
     const order = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: orderId }, select: { number: true, supplierId: true, lines: { select: { id: true, unitId: true } } } });
     for (const x of [...missing].reverse()) {
       const u = units.get(x.line.orderLineId);
       const unitId = order.lines.find((l) => l.id === x.line.orderLineId)?.unitId;
       if (!u || !unitId) continue;
       const base = convertQuantity(x.skipped, u.from, u.to);
+      const refused = convertQuantity(x.line.rejectedStocked, u.from, u.to);
+      const covered = backed.take(x.line, base);
+      // Geri çevrildiği için düşülen mal, karşılığı fatura girişi gittiyse geri konur.
+      const back = refused.sub(backed.take(x.line, refused));
+      if (back.gt(0)) {
+        restore.push({ lineId: x.line.id, base: back, date: x.receipt.receiptDate, note: `Sipariş S-${String(order.number).padStart(5, '0')} teslimi · ${reason}` });
+        await tx.purchaseReceiptLine.update({ where: { id: x.line.id }, data: { rejectedStocked: back.eq(refused) ? 0 : convertQuantity(refused.sub(back), u.to, u.from) } });
+      }
       // Stok biriminde 0'a yuvarlanan miktar hiçbir yoldan stoğa yazılamaz.
-      if (base.isZero()) continue;
-      const have = backed.get(x.line.orderLineId) ?? ZERO;
-      const covered = have.lt(base) ? have : base;
-      backed.set(x.line.orderLineId, have.sub(covered));
+      if (refusedOnly || base.isZero()) continue;
       const quantity = covered.isZero() ? x.skipped : convertQuantity(base.sub(covered), u.to, u.from);
       if (quantity.gt(EPS)) enter.push({ ...x, quantity, left: covered.isZero() ? ZERO : x.skipped.sub(quantity), unitId });
     }
+    await restoreRefused(tx, entries, who, restore);
     if (!enter.length) continue;
 
     const supplier = await tx.ledgerParty.findUnique({ where: { id: order.supplierId }, select: { name: true } });

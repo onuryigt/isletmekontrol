@@ -14,9 +14,11 @@ Gövdenin köküne `receiptCount` eklenir: ekrandaki siparişin `receipts.length
 
 Geri çevrilen miktar siparişte eksik kalır (`remaining`): yerine mal gelirse yeni teslim olarak girilir, gelmezse sipariş eksikle kapatılır. Tamamı geri çevrilip kapatılan sipariş `CLOSED` olur (karnede kalır), malın istendiği talep yeniden siparişe dönebilir.
 
-Yanıtın `receipt` alanında `rejectedInStock: [{ orderLineId, quantity }]`: bu mal onaylı faturayla **zaten stoğa girmişti** ve stokta duruyor. Boş değilse kişiye söyleyin: iade faturası ya da zayi girilmeli. Sunucu stoğu kendiliğinden düşmez.
+Yanıtın `receipt` alanında `rejectedRemoved: [{ orderLineId, quantity }]`: bu mal onaylı faturayla stoğa girmişti, sunucu geri çevrilen miktarı stoktan **kendisi düştü**. Boş değilse kişiye söyleyin; ayrıca zayi girilmez, girilirse stok iki kez düşer. Tedarikçiye iade faturası kesilirken geri çevrilen kaleme stok kartı bağlanmaz.
 
-Tamamı geri çevrilen siparişin faturası sonradan onaylanırsa mal stoğa girmez. Teslim geri alınırsa (`receipts/:id/cancel`) geri çevirme kaydı da düşer.
+Geri çevrilen malın faturası sonradan bağlanır, eşlenir ya da onaylanırsa mal stoğa girmez; yerine gelen mal teslim alınınca girer. Mal zaten stoktayken fatura siparişe eşlenirse sunucu o an düşer: eşleme yanıtında `match.refusedRemoved` düşülen satır sayısıdır. Teslim geri alınırsa (`receipts/:id/cancel`) geri çevirme kaydı ve stok düşümü de geri alınır.
+
+Bağ ya da eşleme kaldırılırken mal geri çevrilmişse `UNLINK_STOCK_WARNING` / `UNMATCH_STOCK_WARNING` (409) döner; metni gösterip onay alın.
 
 Siparişte `receipts[].lines[]` artık `rejectedQuantity` ve `rejectReason` (yoksa `null`) döner.
 
@@ -27,6 +29,7 @@ Siparişte `receipts[].lines[]` artık `rejectedQuantity` ve `rejectReason` (yok
 - `rejectRate`: geri çevrilen / (kabul edilen + geri çevrilen), 0–1; hiç mal gelmediyse `null`.
 - `rejectedLines`: mal geri çevrilen teslim satırı sayısı. `rejectedAmount`: tutarı (kuruş, KDV hariç; fiyatsız satır sayılmaz).
 - Puanın karşılama payı (%40) artık karşılama ile (1 − geri çevirme) oranının küçüğüdür. Geri çevirme yoksa puan eskisiyle aynıdır.
+- Hiç kabul edilir mal getirmemiş tedarikçinin zamanında teslim payı sıfırdır. Excel'de iki yeni sütun sondadır.
 - Tamamı geri çevrilen araç teslim sayılmaz; süre malın kabul edildiği güne kadar işler.
 
 `GET /purchasing/scorecard/:supplierId` (aynı `businessId`, `branchId`, `from`, `to`; varsayılan son 90 gün). Tedarikçi görünen işletmede yoksa 404.

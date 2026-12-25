@@ -291,7 +291,7 @@ export class PurchasingInsightsService {
       g.score.push(scoreOrderOf(o, units, baseOf));
       g.ordered += o.totalAmount;
       g.orderedUnpriced += unpricedLines(o.lines);
-      g.receivedUnpriced += o.receipts.reduce((s, r) => s + unpricedLines(r.lines), 0);
+      g.receivedUnpriced += o.receipts.reduce((s, r) => s + unpricedLines(r.lines.filter((l) => l.quantity.gt(0))), 0);
       g.received += o.receipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + (l.unitPrice === null ? 0 : Math.round(Number(l.quantity) * Number(linePrice(l)))), 0), 0);
       for (const r of o.receipts) g.rejected += rejectedAmount(r.lines);
       const st = o.status as OrderStatus;
@@ -334,7 +334,7 @@ export class PurchasingInsightsService {
     return this.db.run(access, async (tx) => {
       const { range, rows, scoreAlert } = await this.scoreRows(tx, access, q, supplierId);
       const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_MANAGE'], { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
-      const supplier = await tx.ledgerParty.findFirst({ where: { id: supplierId, businessId: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { id: true, name: true } });
+      const supplier = await tx.ledgerParty.findFirst({ where: { id: supplierId, isSupplier: true, businessId: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { id: true, name: true } });
       if (!supplier) throw new NotFoundException('Tedarikçi bulunamadı.');
       const inPeriod = { status: 'ACTIVE', branchId: { in: branches.map((b) => b.id) }, receiptDate: { gte: dbDay(range.from), lte: dbDay(range.to) }, order: { supplierId } };
       const receipts = await tx.purchaseReceipt.findMany({
@@ -420,8 +420,6 @@ export class PurchasingInsightsService {
         { header: t(lang, 'Geç teslim'), value: (r) => r.late },
         { header: t(lang, 'Karşılama (%)'), value: (r) => pct(r.fillRate) },
         { header: t(lang, 'Eksik teslimli sipariş'), value: (r) => r.shortOrders },
-        { header: t(lang, 'Geri çevrilen (%)'), value: (r) => pct(r.rejectRate) },
-        { header: t(lang, 'Geri çevrilen (TL)'), value: (r) => tl(r.rejectedAmount) },
         { header: t(lang, 'Ort. fiyat sapması (%)'), value: (r) => (r.avgPriceDeviationPermille === null ? '' : r.avgPriceDeviationPermille / 10) },
         { header: t(lang, 'Ort. teslim süresi (gün)'), value: (r) => r.avgLeadDays ?? '' },
         { header: t(lang, 'Açık sipariş'), value: (r) => r.openOrders },
@@ -429,6 +427,8 @@ export class PurchasingInsightsService {
         { header: t(lang, 'Faturası eşlenmemiş'), value: (r) => r.unmatchedOrders },
         { header: t(lang, 'Puan'), value: (r) => r.score ?? '' },
         { header: t(lang, 'Not'), value: (r) => r.grade ?? '' },
+        { header: t(lang, 'Geri çevrilen (%)'), value: (r) => pct(r.rejectRate) },
+        { header: t(lang, 'Geri çevrilen (TL)'), value: (r) => tl(r.rejectedAmount) },
       ];
       return exportFile(`tedarikci-karnesi_${range.from}_${range.to}`, 'Tedarikçi karnesi', q.format, cols, rows, { from: range.from, to: range.to }, lang);
     });

@@ -318,7 +318,9 @@ export function scorecard(orders: ScoreOrder[]) {
   // Geri çevrilen mal yerine gelmediyse zaten eksik teslimdir; iki kez düşülmez, büyük olan sayılır.
   const goods = Math.min(fillRate ?? 1, 1 - (rejectRate ?? 0));
   const scored = onTimeRate !== null || fillRate !== null || avgDev !== null || rejected > 0;
-  const score = scored ? Math.round(((onTimeRate ?? 1) * 0.4 + goods * 0.4 + pricePart * 0.2) * 100) : null;
+  // Kabul edilir hiç mal getirmemiş tedarikçi zamanında sayılmaz.
+  const timePart = onTimeRate ?? (rejected > 0 && !withReceipt.length ? 0 : 1);
+  const score = scored ? Math.round((timePart * 0.4 + goods * 0.4 + pricePart * 0.2) * 100) : null;
   return {
     orders: orders.length,
     receivedOrders: withReceipt.length,

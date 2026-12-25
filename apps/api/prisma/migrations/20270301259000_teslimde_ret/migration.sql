@@ -19,6 +19,8 @@ END $$;
 
 ALTER TABLE purchase_receipt_lines ADD COLUMN rejected_quantity numeric(18,4) NOT NULL DEFAULT 0;
 ALTER TABLE purchase_receipt_lines ADD COLUMN reject_reason varchar(20);
+-- Geri çevrilen malın faturayla stoğa girmiş olup teslimde stoktan düşülen kısmı (sipariş birimiyle).
+ALTER TABLE purchase_receipt_lines ADD COLUMN rejected_stocked numeric(18,6) NOT NULL DEFAULT 0;
 ALTER TABLE purchase_receipt_lines ADD CONSTRAINT purchase_receipt_lines_reject_check
   CHECK (rejected_quantity >= 0 AND (rejected_quantity > 0) = (reject_reason IS NOT NULL)) NOT VALID;
 -- Kabul edilen miktar, malın tamamı geri çevrildiyse sıfır olabilir.

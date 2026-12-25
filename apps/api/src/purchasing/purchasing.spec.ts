@@ -154,6 +154,8 @@ describe('tedarikçi karnesi', () => {
     expect(scorecard([order(8, 2)])).toMatchObject({ fillRate: 0.8, rejectRate: 0.2, rejectedLines: 1, score: 92 });
     // Yerine geldi: karşılama tam ama bozuk mal gönderdiği puanda görünür.
     expect(scorecard([order(10, 10)])).toMatchObject({ fillRate: 1, rejectRate: 0.5, score: 80 });
+    // Kabul edilir hiç mal getirmemiş tedarikçi zamanında getirmiş sayılmaz.
+    expect(scorecard([{ ...order(0, 10), firstReceipt: null }])).toMatchObject({ onTimeRate: null, rejectRate: 1, score: 20, grade: 'D' });
   });
 });
 

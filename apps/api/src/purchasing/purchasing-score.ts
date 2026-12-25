@@ -112,6 +112,7 @@ export async function checkScoreAlert(
       grade: card.grade,
       onTime: card.onTimeRate === null ? null : Math.round(card.onTimeRate * 100),
       fill: card.fillRate === null ? null : Math.round(card.fillRate * 100),
+      rejected: card.rejectRate === null ? null : Math.round(card.rejectRate * 100),
       priceDeviation: card.avgPriceDeviationPermille === null ? null : (card.avgPriceDeviationPermille / 10).toLocaleString('tr-TR', { maximumFractionDigits: 1 }),
     });
   await notifications.notifyLocalized(tx, accountId, {

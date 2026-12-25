@@ -12652,6 +12652,8 @@ model PurchaseReceiptLine {
   stockSkipped   Decimal  @default(0) @map("stock_skipped") @db.Decimal(18, 6)
   /// Teslimde geri çevrilen miktar; `quantity`ye sayılmaz, stoğa girmez.
   rejectedQuantity Decimal @default(0) @map("rejected_quantity") @db.Decimal(18, 4)
+  /// Geri çevrilen miktarın onaylı faturayla stoğa girmiş olup teslimde stoktan düşülen kısmı, sipariş satırının birimiyle.
+  rejectedStocked  Decimal @default(0) @map("rejected_stocked") @db.Decimal(18, 6)
   /// DAMAGED, EXPIRED, WRONG_ITEM, QUALITY, TEMPERATURE, OTHER
   rejectReason     String? @map("reject_reason") @db.VarChar(20)
 
