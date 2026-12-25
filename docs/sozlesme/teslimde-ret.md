@@ -18,6 +18,8 @@ Yanıtın `receipt` alanında `rejectedRemoved: [{ orderLineId, quantity }]`: bu
 
 Geri çevrilen malın faturası sonradan bağlanır, eşlenir ya da onaylanırsa mal stoğa girmez; yerine gelen mal teslim alınınca girer. Mal zaten stoktayken fatura siparişe eşlenirse sunucu o an düşer: eşleme yanıtında `match.refusedRemoved` düşülen satır sayısıdır. Teslim geri alınırsa (`receipts/:id/cancel`) geri çevirme kaydı ve stok düşümü de geri alınır.
 
+Fatura teslimden önce onaylandıysa faturadaki malın **tamamı** stoktadır. Eksik gelen sipariş kapatılınca hiç gelmeyen miktar stokta kalır, sunucu onu düşmez: sipariş kapatma penceresi bunu söylemeli, kişi faturayı ya da sayımı düzeltmelidir.
+
 Bağ ya da eşleme kaldırılırken mal geri çevrilmişse `UNLINK_STOCK_WARNING` / `UNMATCH_STOCK_WARNING` (409) döner; metni gösterip onay alın.
 
 Siparişte `receipts[].lines[]` artık `rejectedQuantity` ve `rejectReason` (yoksa `null`) döner.

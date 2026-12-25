@@ -202,8 +202,8 @@ export class StockInvoiceEffect {
     const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
     const entry = await tx.stockEntry.findFirst({ where: { invoiceId: inv.id, status: 'ACTIVE' }, select: { id: true } });
     if (entry) {
+      await enterUnbackedReceipts(tx, this.entries, who, orderIds, `Fatura ${inv.documentNo} onayı kaldırıldı`, { refusedOnly: true, except: inv.id });
       await this.entries.cancelIn(tx, who, entry.id, `Fatura ${inv.documentNo} onayı kaldırıldı`);
-      await enterUnbackedReceipts(tx, this.entries, who, orderIds, `Fatura ${inv.documentNo} onayı kaldırıldı`, true);
       return { key: 'STOCK', text: 'Faturadan gelen stok girişi iptal edildi; kalemler stoktan düşüldü.', meta: { entryId: entry.id } };
     }
     const net = await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: 'INVOICE', sourceId: inv.id }, _sum: { quantity: true } });

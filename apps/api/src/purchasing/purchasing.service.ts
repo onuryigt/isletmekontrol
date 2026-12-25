@@ -1156,7 +1156,11 @@ export class PurchasingService {
       if (received) {
         const dup = await tx.stockEntry.findFirst({ where: { invoiceId: inv.id, status: 'ACTIVE' }, select: { id: true } });
         if (dup) {
+          // Bu faturanın karşıladığı mal: geri çevrilenin düşümü girişten önce geri alınır, teslim alınan ardından yazılır.
+          const who = { accountId: access.accountId, userId: access.userId, name }, reason = `Fatura ${inv.documentNo} yeniden eşlendi`;
+          await enterUnbackedReceipts(tx, this.entries, who, [id], reason, { refusedOnly: true, except: inv.id });
           await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, dup.id, `Fatura ${inv.documentNo} sipariş ${orderNo(order.number)} ile eşlendi; mal teslimle stoğa girmişti`, access);
+          await enterUnbackedReceipts(tx, this.entries, who, [id], reason);
           stockEntryCancelled = true;
         }
       }
