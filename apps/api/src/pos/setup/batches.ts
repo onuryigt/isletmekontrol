@@ -190,24 +190,31 @@ type Revive = Pick<Prisma.PosMenuItemUncheckedCreateInput, 'name' | 'code' | 'ba
   | 'menuCategoryId' | 'productCategoryId' | 'sortOrder' | 'active' | 'updatedByName'> & { id: string };
 
 /**
- * Yeniden açılacak ürünlerin QR menüdeki eski satırlarını her şubede kaldırır.
+ * Yeniden açılacak ürünlerin QR menüdeki eski satırlarını her şubede kaldırır:
+ * yayındaki menüden, açık taslaktan ve geri dönülebilecek önceki yayınlardan.
  * Kilit sırası: fiyat sürümü, şubelerin paket ayarı (kimliğe göre), ürün.
  * Ürün satırları kilitlenmeden önce çağrılır; paket sipariş de önce şube ayarını kilitler.
  */
 export async function clearQrRows(tx: Tx, businessId: string, ids: string[], branchId?: string) {
   if (!ids.length) return;
   await lockVersions(tx, businessId);
+  const has = (rows: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM jsonb_path_query(${rows}, '$.products[*]') q WHERE q->>'itemId' IN (SELECT w.id::text FROM ${idList(ids)}))`;
+  const without = (rows: Prisma.Sql) => Prisma.sql`CASE WHEN jsonb_typeof(${rows} -> 'products') = 'array' THEN jsonb_set(${rows}, '{products}', coalesce((
+      SELECT jsonb_agg(q.row ORDER BY q.n) FROM jsonb_array_elements(${rows} -> 'products') WITH ORDINALITY q(row, n)
+      WHERE q.row->>'itemId' NOT IN (SELECT w.id::text FROM ${idList(ids)})), '[]'::jsonb)) ELSE ${rows} END`;
+  const live = Prisma.sql`(s.settings -> 'qr')`, content = Prisma.sql`v.content`, base = Prisma.sql`v.base`;
   const found = await tx.$queryRaw<{ id: string }[]>`
-    SELECT s.branch_id AS id FROM pos_delivery_settings s JOIN branches b ON b.id = s.branch_id WHERE b.business_id = ${businessId}::uuid
-      AND EXISTS (SELECT 1 FROM jsonb_path_query(s.settings, '$.qr.products[*]') q WHERE q->>'itemId' IN (SELECT w.id::text FROM ${idList(ids)}))`;
+    SELECT s.branch_id AS id FROM pos_delivery_settings s JOIN branches b ON b.id = s.branch_id WHERE b.business_id = ${businessId}::uuid AND ${has(live)}
+    UNION SELECT v.branch_id FROM pos_qr_menu_versions v JOIN branches b ON b.id = v.branch_id
+      WHERE b.business_id = ${businessId}::uuid AND v.status IN ('DRAFT', 'PUBLISHED') AND (${has(content)} OR ${has(base)})`;
   const branches = [...new Set([...found.map((r) => r.id), ...(branchId ? [branchId] : [])])].sort();
   for (const b of branches) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-delivery:' + b}, 0))`;
   if (!found.length) return;
-  await tx.$executeRaw`
-    UPDATE pos_delivery_settings s SET settings = jsonb_set(s.settings, '{qr,products}', coalesce((
-      SELECT jsonb_agg(q.row ORDER BY q.n) FROM jsonb_array_elements(s.settings #> '{qr,products}') WITH ORDINALITY q(row, n)
-      WHERE q.row->>'itemId' NOT IN (SELECT w.id::text FROM ${idList(ids)})), '[]'::jsonb))
-    WHERE s.branch_id = ANY(${found.map((r) => r.id)}::uuid[])`;
+  const at = found.map((r) => r.id);
+  await tx.$executeRaw`UPDATE pos_delivery_settings s SET settings = jsonb_set(s.settings, '{qr}', ${without(live)}) WHERE s.branch_id = ANY(${at}::uuid[]) AND ${has(live)}`;
+  // Açık taslağı düzenleyen ekran eski satırı geri yazmasın diye sürümü ilerler.
+  await tx.$executeRaw`UPDATE pos_qr_menu_versions v SET content = ${without(content)}, base = ${without(base)}, revision = v.revision + 1
+    WHERE v.branch_id = ANY(${at}::uuid[]) AND v.status IN ('DRAFT', 'PUBLISHED') AND (${has(content)} OR ${has(base)})`;
 }
 
 /**

@@ -519,8 +519,9 @@ export class PosCatalogService {
     this.assertBusiness(access, dto.businessId);
     return this.db.run(access, async (tx) => {
       await this.ensureBusiness(tx, dto.businessId);
-      // Kilit sırası kimliğe göredir: iki sıralama ya da kurulumun geri alınması birbirini kilitlemesin. Beklerken silinen kategori sayılmaz.
-      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM pos_menu_categories WHERE business_id = ${dto.businessId}::uuid AND id = ANY(${dto.ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      // Kilit sırası kimliğe göredir: iki sıralama ya da kurulumun geri alınması birbirini kilitlemesin.
+      // NO KEY: ürün ekleyen yükleme kategorisini anahtarıyla kilitler, sıralama onu bekletmez. Beklerken silinen kategori sayılmaz.
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM pos_menu_categories WHERE business_id = ${dto.businessId}::uuid AND id = ANY(${dto.ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
       if (rows.length !== new Set(dto.ids).size) throw new BadRequestException('Sıralamada bu işletmeye ait olmayan kategori var.');
       for (const [i, id] of dto.ids.entries()) await tx.posMenuCategory.update({ where: { id }, data: { sortOrder: i } });
       return { ok: true };

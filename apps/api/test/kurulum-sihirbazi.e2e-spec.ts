@@ -299,6 +299,58 @@ describe('kurulum sihirbazı', () => {
     }
   });
 
+  it('açık QR taslağı ve önceki yayın, yeniden yüklenen ürünün eski satırını geri getirmez', async () => {
+    const draft = `/pos/delivery/${a.branchId}/qr-menu/draft`;
+    const excel = () => a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: [{ row: 2, category: 'Taslak', name: 'Taslaklı', price: '10,00', taxPercent: 10 }] }).expect(200);
+    await excel();
+    const id = (await menu(a)).find(i => i.name === 'Taslaklı')!.id, batch = (await lastBatch(a)).id;
+    const before = (await a.api.get(draft).expect(200)).body;
+    const row = { itemId: id, description: 'Eski yazı', rank: 900, hidden: true, allergens: '' };
+    const saved = (await a.api.put(draft).send({ revision: before.draft?.revision ?? null, content: { ...before.live, products: [...before.live.products, row] } }).expect(200)).body;
+    await undo(a, batch);
+    await excel();
+    expect((await menu(a)).find(i => i.name === 'Taslaklı')!.id).toBe(id);
+    // Eski taslağı açık tutan ekran satırı geri yazamaz.
+    expect((await a.api.post(draft + '/publish').send({ revision: saved.revision }).expect(409)).body.code).toBe('QR_DRAFT_CHANGED');
+    const now = (await a.api.get(draft).expect(200)).body;
+    expect(now.draft.content.products.some((p: { itemId: string }) => p.itemId === id)).toBe(false);
+    expect(now.draft.content.products).toHaveLength(before.live.products.length);
+    await a.api.post(draft + '/publish').send({ revision: now.draft.revision }).expect(200);
+    expect((await a.api.get(draft).expect(200)).body.live.products.some((p: { itemId: string }) => p.itemId === id)).toBe(false);
+  });
+
+  it('menü yüklenirken kanal fiyatı ve kategori sırası kaydedilir; hiçbiri ötekini kilitlemez', async () => {
+    const names = Array.from({ length: 200 }, (_, i) => 'Yoğun ' + i);
+    await a.api.put('/pos/price-versions/setting').send({ businessId: a.businessId, enabled: true }).expect(200);
+    try {
+      for (let n = 0; n < 5; n++) {
+        await apply(a, names, 'Yoğun');
+        await undo(a, (await lastBatch(a)).id);
+        const results = await Promise.all([
+          a.api.post(`/pos/onboarding/${a.branchId}/apply`).send({ confirmed: true, items: names.map(name => ({ name, category: 'Yoğun', description: '', price: 100, taxRateBp: 1000 })) }),
+          ...Array.from({ length: 12 }, (_, i) => a.api.post(`/pos/delivery/${a.branchId}/prices`).send({ target: 'item:' + a.item, channel: 'DELIVERY', price: 1000 + i })),
+        ]);
+        expect(results.map(r => r.status).filter(c => c >= 400)).toEqual([]);
+        await undo(a, (await lastBatch(a)).id);
+      }
+    } finally { await a.api.put('/pos/price-versions/setting').send({ businessId: a.businessId, enabled: false }).expect(200); }
+    const groups = Array.from({ length: 40 }, (_, i) => 'Küme ' + i);
+    const load = (tag: string, count: number) => a.api.post('/pos/menu/items-import').send({ businessId: a.businessId, dryRun: false, rows: Array.from({ length: count }, (_, i) => ({ row: i + 2, category: groups[(i * 7) % 40], name: `Küme ${tag} ${i}`, price: '10,00', taxPercent: 10 })) });
+    await load('ilk', 40).expect(200);
+    const ids = (await db.query("SELECT id FROM pos_menu_categories WHERE business_id = $1 AND name LIKE 'Küme %' ORDER BY id DESC", [a.businessId])).rows.map(r => r.id);
+    for (let n = 0; n < 3; n++) {
+      let going = true;
+      const orders: number[] = [];
+      const sorting = Promise.all([0, 1].map(async () => { while (going) orders.push((await a.api.put('/pos/menu/categories/order').send({ businessId: a.businessId, ids })).status); }));
+      const loaded = await load('tur' + n, 1500);
+      going = false;
+      await sorting;
+      expect(loaded.status).toBe(200);
+      expect(orders.filter(c => c !== 200)).toEqual([]);
+      expect(orders.length).toBeGreaterThan(2);
+    }
+  });
+
   it('başka ayarın gösterdiği ürün ve kategori kalır, nedeni yazılır', async () => {
     await apply(a, ['Ayran', 'Şalgam'], 'İçecekler');
     await apply(a, ['Kampanyalı', 'Eşlenen', 'Ödül', 'Kodlu', 'Koşullu', 'Boşta'], 'Bağlı');
