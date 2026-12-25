@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, No
 import { Prisma, type NotificationPreference } from '@prisma/client';
 import { AccessService } from '../access/access.service';
 import { BRIEF_KIND, briefBranches, briefUpdate, briefView, type BriefInput } from './assistant-brief';
+import { monthlyUpdate, monthlyView, type MonthlyInput } from './assistant-monthly';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -90,6 +91,7 @@ export interface QuietHoursInput {
 
 export interface PreferencesInput {
   assistantBrief?: BriefInput;
+  assistantMonthly?: MonthlyInput;
   categories?: CategoryChoice[];
   quietHours?: QuietHoursInput;
 }
@@ -667,7 +669,7 @@ export class NotificationsService {
         tx.notificationPreference.findUnique({ where: { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } } }),
         tx.pushDevice.count({ where: { membershipId: access.membershipId } }),
       ]);
-      return { ...this.preferencesView(access, pref, devices, await this.mutedKindsView(tx, access, pref)), ...briefView(pref, branches) };
+      return { ...this.preferencesView(access, pref, devices, await this.mutedKindsView(tx, access, pref)), ...briefView(pref, branches), ...monthlyView(pref, branches) };
     });
   }
 
@@ -682,7 +684,7 @@ export class NotificationsService {
       const previous = await tx.notificationPreference.findUnique({ where: key });
       const branches = await briefBranches(tx, access);
       const brief = input.assistantBrief ? briefUpdate(input.assistantBrief, branches, previous, this.now()) : null;
-      const stored = { ...toStored(choices, previous), ...(quiet ?? {}), ...brief };
+      const stored = { ...toStored(choices, previous), ...(quiet ?? {}), ...brief, ...(input.assistantMonthly ? monthlyUpdate(input.assistantMonthly, branches, this.now()) : {}) };
       const row = await tx.notificationPreference.upsert({
         where: key,
         create: { accountId: access.accountId, membershipId: access.membershipId, ...stored },
@@ -693,7 +695,7 @@ export class NotificationsService {
         || !inAppOn(row, BRIEF_KIND)) {
         await tx.notificationOutbox.deleteMany({ where: { membershipId: access.membershipId, kind: BRIEF_KIND } });
       }
-      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches) };
+      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches), ...monthlyView(row, branches) };
     });
   }
 
@@ -722,7 +724,7 @@ export class NotificationsService {
       if (kind === BRIEF_KIND && choice !== 'unmute') {
         await tx.notificationOutbox.deleteMany({ where: { membershipId: access.membershipId, kind: BRIEF_KIND } });
       }
-      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches) };
+      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches), ...monthlyView(row, branches) };
     });
   }
 

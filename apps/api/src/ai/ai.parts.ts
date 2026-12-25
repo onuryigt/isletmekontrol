@@ -17,6 +17,7 @@ import { AiToolsService } from './tools';
 import { AiWriteActionsController } from './write-actions.controller';
 import { AiWriteActionsService } from './write-actions.service';
 import { AiFileQuestionService } from './file-question.service';
+import { MonthlyAdviceService } from './monthly-advice.service';
 import { ReportCommentService } from './report-comment.service';
 import { AiInvoiceDraftService } from './invoice-draft.service';
 
@@ -35,6 +36,7 @@ export const AI_PROVIDERS = [
   AiInvoiceDraftService,
   AiFileQuestionService,
   ReportCommentService,
+  MonthlyAdviceService,
   AiOAuthService,
   AiRunsService,
   AiRunsScheduler,
