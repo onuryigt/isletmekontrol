@@ -143,7 +143,19 @@ export class AssistantBriefDto {
   @IsBoolean() risksOnly!: boolean;
 }
 
+export class AssistantMonthlyDto {
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsUUID() branchId?: string | null;
+  @IsBoolean() comment!: boolean;
+}
+
 export class SetPreferencesDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AssistantMonthlyDto)
+  assistantMonthly?: AssistantMonthlyDto;
+
   @IsOptional()
   @IsObject()
   @ValidateNested()
@@ -271,7 +283,7 @@ export class NotificationsController {
   @AllowWhenReadOnly()
   @Put('preferences')
   setPreferences(@CurrentAccess() access: Access, @Body() body: SetPreferencesDto) {
-    return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours, assistantBrief: body.assistantBrief });
+    return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours, assistantBrief: body.assistantBrief, assistantMonthly: body.assistantMonthly });
   }
 
   /** "Bu sayfayı neden göremiyorum?" (izin gerekmez: kişi kendi eksiğini görür). */

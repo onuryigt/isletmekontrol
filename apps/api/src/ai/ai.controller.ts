@@ -5,10 +5,11 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionCallQueryDto, ConnectionQueryDto, RateMessageDto, RenameConnectionDto, ReportCommentDto, ConversationQueryDto, QuoteFileDto, RetryFileRunDto, RetryRunDto, StartFileRunDto, StartRunDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
+import { ReportCommentService } from './report-comment.service';
 import { AiFileQuestionService } from './file-question.service';
 import { RateLimit } from '../common/rate-limit';
 import { AiConnectionsService } from './connections.service';
@@ -17,6 +18,7 @@ import { requestLanguage } from '../i18n/language';
 
 /** Kişi başına, 15 dakikada: tutar sorma ve dosya gönderme (dosya sunucuda çözülür). */
 const FILE_QUOTES = { name: 'ai-dosya-tutar', limit: 60, windowSec: 900, by: ['user' as const] };
+const REPORT_COMMENTS = { name: 'ai-rapor-yorum', limit: 30, windowSec: 900, by: ['user' as const] };
 const FILE_RUNS = { name: 'ai-dosya-soru', limit: 20, windowSec: 900, by: ['user' as const] };
 
 const Id = () => Param('id', new ParseUUIDPipe());
@@ -31,6 +33,7 @@ export class AiController {
     private readonly audit: AuditService,
     private readonly runs: AiRunsService,
     private readonly files: AiFileQuestionService,
+    private readonly reportComments: ReportCommentService,
   ) {}
 
   @Get()
@@ -185,6 +188,15 @@ export class AiController {
   @RequirePermission('AI_USE')
   shiftExplain(@CurrentAccess() access: Access, @Body() dto: ShiftExplainDto) {
     return this.ai.shiftExplain(access, dto);
+  }
+
+  /** Ekranda açık satış raporunun yorumu; kişi adları modele gitmez. */
+  @Post('report-comment')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  @RateLimit(REPORT_COMMENTS)
+  async reportComment(@CurrentAccess() access: Access, @Body() dto: ReportCommentDto) {
+    return this.reportComments.comment(access, dto, await requestLanguage());
   }
 
   // --- Dış asistan bağlantıları ---

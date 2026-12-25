@@ -2527,6 +2527,12 @@ model NotificationPreference {
   assistantBriefRisksOnly Boolean   @default(false) @map("assistant_brief_risks_only")
   assistantBriefNextAt    DateTime? @map("assistant_brief_next_at")
   assistantBriefLastDay   DateTime? @map("assistant_brief_last_day") @db.Date
+  /// Ay sonu önerisi: seçilen şube, yapay zekâ yorumu, sıradaki gönderim, başlanan ve gönderilen ay.
+  assistantMonthlyBranchId String?   @map("assistant_monthly_branch_id") @db.Uuid
+  assistantMonthlyComment  Boolean   @default(false) @map("assistant_monthly_comment")
+  assistantMonthlyNextAt   DateTime? @map("assistant_monthly_next_at")
+  assistantMonthlyStarted  DateTime? @map("assistant_monthly_started") @db.Date
+  assistantMonthlyLast     DateTime? @map("assistant_monthly_last") @db.Date
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -2608,6 +2614,9 @@ model AccountOnboarding {
   salesMethod String?   @map("sales_method")
   /// Sahip kurulum kartını panelden kaldırdı.
   dismissedAt DateTime? @map("dismissed_at")
+  /// İlk gerçek satış (deneme satışı sayılmaz) ve kutlamasının görüldüğü an.
+  firstSaleAt     DateTime? @map("first_sale_at")
+  firstSaleSeenAt DateTime? @map("first_sale_seen_at")
   updatedById String?   @map("updated_by_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
