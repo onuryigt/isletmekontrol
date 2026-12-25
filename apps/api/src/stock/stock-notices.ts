@@ -56,11 +56,12 @@ export function requestShippedNotice(lang: Lang, r: { documentNo: string; transf
 /** Tedarikçi karnesi eşiğin altına düştü. Oranlar biçimlenmiş gelir (null: veri yok). */
 export function supplierScoreNotice(
   lang: Lang,
-  s: { supplier: string | null; score: number; threshold: number | null; grade: string | null; onTime: number | null; fill: number | null; priceDeviation: string | null },
+  s: { supplier: string | null; score: number; threshold: number | null; grade: string | null; onTime: number | null; fill: number | null; rejected: number | null; priceDeviation: string | null },
 ): NoticeText {
   const parts = [
     s.onTime === null ? null : t(lang, 'zamanında teslim %{oran}', { oran: s.onTime }),
     s.fill === null ? null : t(lang, 'karşılama %{oran}', { oran: s.fill }),
+    s.rejected ? t(lang, 'geri çevrilen mal %{oran}', { oran: s.rejected }) : null,
     s.priceDeviation === null ? null : t(lang, 'ortalama fiyat sapması %{oran}', { oran: s.priceDeviation }),
   ].filter(Boolean);
   return {

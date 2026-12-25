@@ -74,7 +74,18 @@ siteye dokunmadan `SONUÇ: BAŞLAMADI` yazar. Kasa ya da test sitesinin yayını
 
 Bundan sonra sunucu 5 dakikada bir GitHub'daki `release/roofpos` dalına bakar ve dal ilerlediyse o sürümü kurar.
 **Bu dal yalnız CI'ı ve denetimi geçmiş commit'e ilerletilir**; dala yazabilen kişi siteye kod gönderebilir, dal GitHub'da korunmalıdır.
-Sunucuya dışarıdan bağlantı açılmaz, GitHub'da sunucunun anahtarı yoktur. Depo gizliye alınırsa sunucu dalı okuyamaz; `durum` "GitHub okunamadı" der, site çalışmayı sürdürür.
+Sunucuya dışarıdan bağlantı açılmaz. Depo gizliyken sunucu dalı ancak salt okunur bir anahtarla okur; anahtar yoksa `durum` "GitHub okunamadı" der,
+site eski sürümle çalışmayı sürdürür. Anahtar yalnız sunucuda üretilir, açık yarısı GitHub'da depo → Settings → Deploy keys altına
+**"Allow write access" işaretlenmeden** eklenir. Ayar yalnız `depo.git` içindedir, başka hiçbir git işini etkilemez:
+
+```sh
+(umask 077; D=/root/roofpos-kur; K=$D/github-okuma
+[ -d $D/depo.git ] && { [ -f $K ] || ssh-keygen -q -t ed25519 -N '' -C roofpos-okuma -f $K; } &&
+curl -fsS https://api.github.com/meta | python3 -c 'import json,sys; [print("github.com",k) for k in json.load(sys.stdin)["ssh_keys"]]' > $K.hosts &&
+git -C $D/depo.git config core.sshCommand "ssh -i $K -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$K.hosts" &&
+git -C $D/depo.git config url.git@github.com:onuryigt/isletmekontrol.git.insteadOf https://github.com/onuryigt/isletmekontrol.git &&
+echo && echo 'GitHub sayfasına yapıştırılacak satır:' && cat $K.pub && echo 'SONUÇ: ANAHTAR HAZIR' || echo 'SONUÇ: TAMAMLANMADI. Siteye dokunulmadı.')
+```
 
 ### Bakmak ve durdurmak
 
