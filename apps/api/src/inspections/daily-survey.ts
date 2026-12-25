@@ -18,6 +18,8 @@ export interface SurveyAnswer {
    * kullanır.
    */
   weight?: number;
+  /** Kişinin yazdığı gerekçe; yazmadıysa alan yoktur. */
+  reason?: string;
 }
 
 /** Geçerli ağırlık: 1-100 arası tam sayı; değilse 1. */
@@ -53,14 +55,17 @@ export function pct(yes: number, total: number): number | null {
  * Yanıtları sorularla eşler: her etkin soru tam bir kez yanıtlanmalı, fazlası
  * kabul edilmez. Hata metni ya da eşleşmiş yanıt listesi döner.
  */
-export function matchAnswers(questions: { id: string; text: string; weight?: number }[], answers: { questionId: string; yes: boolean }[]): SurveyAnswer[] | string {
+export function matchAnswers(questions: { id: string; text: string; weight?: number }[], answers: { questionId: string; yes: boolean; reason?: string | null }[]): SurveyAnswer[] | string {
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   if (byId.size !== answers.length) return tmsg('Aynı soru iki kez yanıtlanmış.');
   const known = new Set(questions.map((q) => q.id));
   if (answers.some((a) => !known.has(a.questionId))) return tmsg('Ankette olmayan bir soru yanıtlanmış.');
   const missing = questions.filter((q) => !byId.has(q.id));
   if (missing.length) return tmsg('Bütün soruları yanıtlayın ({sayi} soru boş).', { sayi: missing.length });
-  return questions.map((q) => ({ questionId: q.id, text: q.text, yes: byId.get(q.id)!.yes, ...(q.weight !== undefined ? { weight: weightOf(q.weight) } : {}) }));
+  return questions.map((q) => {
+    const a = byId.get(q.id)!;
+    return { questionId: q.id, text: q.text, yes: a.yes, ...(q.weight !== undefined ? { weight: weightOf(q.weight) } : {}), ...(a.reason ? { reason: a.reason } : {}) };
+  });
 }
 
 /** Gün listesi (dahil): from..to, YYYY-MM-DD. */
@@ -95,13 +100,14 @@ export function summarize(days: string[], rows: SummaryRow[]) {
     const w = weighted(list.flatMap((r) => r.answers));
     return { day, responses: list.length, yesPct: pct(yes, total), weightedYesPct: pct(w.yes, w.total), noCount: total - yes };
   });
-  const q = new Map<string, { questionId: string; text: string; weight: number; yes: number; no: number }>();
+  const q = new Map<string, { questionId: string; text: string; weight: number; yes: number; no: number; reasonCount: number }>();
   for (const r of rows) {
     for (const a of r.answers) {
-      const e = q.get(a.questionId) ?? { questionId: a.questionId, text: a.text, weight: weightOf(a.weight), yes: 0, no: 0 };
+      const e = q.get(a.questionId) ?? { questionId: a.questionId, text: a.text, weight: weightOf(a.weight), yes: 0, no: 0, reasonCount: 0 };
       e.text = a.text;
       if (a.yes) e.yes++;
       else e.no++;
+      if (a.reason) e.reasonCount++;
       q.set(a.questionId, e);
     }
   }

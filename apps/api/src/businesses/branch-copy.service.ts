@@ -23,6 +23,7 @@ import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { applyDuePrices } from '../pos/price-schedule';
 import { actorName } from '../stock/stock-common';
+import { shorten } from '../common/shorten';
 import { COPY_PARTS, type CopyBranchDto, type CopyPart } from './dto';
 
 /** Kişinin yeni şubeye bağlanmama nedeni ve ekranda gösterilecek açıklaması. */
@@ -312,8 +313,7 @@ export class BranchCopyService {
   }
 }
 
-/** Kısaltır; kesim emojinin ortasına gelirse yarım harf bırakmaz. */
-const clip = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim();
+const clip = (text: string, max: number) => shorten(text, max).trim();
 const short = (branch: string) => clip(branch, 18);
 
 /** "Bar" → "Bar (Moda)"; kopyanın kopyasında eski şubenin eki düşer, ad sığmazsa kısalır, doluysa numara alır. */

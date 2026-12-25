@@ -6,6 +6,8 @@
  *
  *   <UPLOAD_DIR>/<hesap>/tasks/<görev>/<foto>.<uzantı>
  *
+ * Göreve eklenen dosyalar (task-file.ts) aynı klasördedir.
+ *
  * Yollar yalnızca veritabanının ürettiği UUID'lerden kurulur; kullanıcının
  * verdiği dosya adı hiç kullanılmaz. Dosyalar doğrudan sunulmaz: API
  * yetkiyi denetleyip kendisi okur (bkz. TasksService.photoFile).
@@ -32,7 +34,7 @@ export function detectImage(buf: Buffer): DetectedImage | null {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KEY_RE = /^[0-9a-f-]{36}\/tasks\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/i;
+const KEY_RE = /^[0-9a-f-]{36}\/tasks\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/i;
 
 const MB = 1024 * 1024;
 /** Varsayılan en büyük fotoğraf: 8 MB. `TASK_PHOTO_MAX_MB` ile değişir (1–25). */

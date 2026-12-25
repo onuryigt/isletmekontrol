@@ -10,6 +10,9 @@ import { Prisma } from '@prisma/client';
  * çevirip baştan tarar (5.000 ürün: 13 ms yerine 12 saniye). `unnest` de yetmez:
  * planlayıcı onu 10 satır sayar, tek satırlık hesap tahmininde iç içe döngü seçer.
  * Buradaki işlev 100 satır sayılır; karma birleştirme seçilir, liste bir kez açılır.
+ *
+ * Kısmi dizinin koşulunu taşıyan sorguda (ör. "bekleyen" satırlar) birleştirme yine iç içe döngüye
+ * dönebilir. Orada `(t.id IN (SELECT w.id FROM ${idList(ids)})) IS TRUE` yazılır (bkz. price-versions.service.ts).
  */
 export const idList = (ids: string[]) => Prisma.sql`jsonb_to_recordset(${JSON.stringify([...new Set(ids)].map((id) => ({ id })))}::jsonb) AS w(id uuid)`;
 

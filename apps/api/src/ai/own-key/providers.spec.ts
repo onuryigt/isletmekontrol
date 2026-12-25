@@ -1,4 +1,8 @@
-import { errorForStatus, HttpRequest, HttpResponse, OwnKeyClient, OwnKeyError, parseJsonObject, PROVIDER_INFO, statusForError } from './providers';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { platformError } from '../provider';
+import { errorForStatus, fetchTransport, isContextLimit, HttpRequest, HttpResponse, OwnKeyClient, OwnKeyError, parseJsonObject, PROVIDER_INFO, statusForError } from './providers';
 
 const KEYS = {
   claude: 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWX1234',
@@ -77,6 +81,43 @@ describe('kendi anahtar istemcileri', () => {
     await expect(new OwnKeyClient('openai', KEYS.openai, 'gpt-5', f.transport).check()).rejects.toBeInstanceOf(OwnKeyError);
     expect(f.calls[0]!.method).toBe('GET');
     expect(f.calls[0]!.url).toBe('https://api.openai.com/v1/models/gpt-5');
+  });
+
+  it('bağlam sınırı: her sağlayıcının hatası tanınır, model hatası sayılmaz, anahtarın durumunu bozmaz', async () => {
+    const said = [
+      { error: { type: 'invalid_request_error', message: 'prompt is too long: 214305 tokens > 200000 maximum' } },
+      { error: { type: 'invalid_request_error', message: 'input length and `max_tokens` exceed context limit: 199000 + 8192 > 200000' } },
+      { error: { code: 'context_length_exceeded', message: 'Your input exceeds the context window of this model.' } },
+      { error: "This model's maximum prompt length is 131072 but the request contains 180012 tokens." },
+      { error: { status: 'INVALID_ARGUMENT', message: 'The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).' } },
+    ];
+    for (const body of said) expect(isContextLimit(JSON.stringify(body))).toBe(true);
+    expect(isContextLimit(JSON.stringify({ error: { message: 'model: gpt-9 does not exist' } }))).toBe(false);
+    expect(isContextLimit(JSON.stringify({ error: { message: 'max_tokens: 999999 > 64000, which is the maximum allowed number of output tokens' } }))).toBe(false);
+
+    const client = (res: HttpResponse) => new OwnKeyClient('claude', KEYS.claude, 'claude-opus-5-5', fake(res).transport).complete(input);
+    await expect(client({ status: 400, json: null, contextLimit: true })).rejects.toMatchObject({ code: 'CONTEXT_LIMIT' });
+    await expect(client({ status: 413, json: null })).rejects.toMatchObject({ code: 'CONTEXT_LIMIT' });
+    await expect(client({ status: 400, json: null })).rejects.toMatchObject({ code: 'MODEL_NOT_FOUND' });
+    // Yanıt daha başlamadan sınır doldu: başarılı durum koduyla gelir, metni yoktur.
+    await expect(client({ status: 200, json: { stop_reason: 'model_context_window_exceeded', content: [] } })).rejects.toMatchObject({ code: 'CONTEXT_LIMIT' });
+    expect(statusForError('CONTEXT_LIMIT')).toBeNull();
+    expect(platformError('CONTEXT_LIMIT').getResponse()).toMatchObject({ code: 'AI_PROVIDER_CONTEXT_LIMIT', message: expect.stringContaining('Kredi düşülmedi') });
+  });
+
+  it('taşıyıcı hata gövdesini yalnız sınıflar, dışarı vermez', async () => {
+    let body = '';
+    const server = createServer((_req, res) => res.writeHead(400, { 'Content-Type': 'application/json' }).end(body));
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const req: HttpRequest = { method: 'POST', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, headers: {}, body: {}, timeoutMs: 5000 };
+    try {
+      body = JSON.stringify({ error: { message: 'prompt is too long: 3 tokens > 2 maximum' } });
+      expect(await fetchTransport(req)).toEqual({ status: 400, json: null, contextLimit: true });
+      body = JSON.stringify({ error: { message: 'iç ayrıntı' } });
+      expect(await fetchTransport(req)).toEqual({ status: 400, json: null });
+    } finally {
+      await new Promise((ok) => server.close(ok));
+    }
   });
 
   it('model listesi yalnız sohbet modellerini, sıralı ve tekil verir', async () => {

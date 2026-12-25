@@ -401,14 +401,11 @@ export class PosCatalogImportService {
     return this.db.run(access, async (tx) => {
       const b = await tx.business.findUnique({ where: { id: dto.businessId }, select: { archivedAt: true } });
       if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
-      if (!dto.dryRun) {
-        // Aynı işletmeye eşzamanlı iki içe aktarma aynı ürünü iki kez açmasın.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-product-import:' + dto.businessId}, 0))`;
-      }
+      if (!dto.dryRun) await this.lock(tx, dto.businessId);
       const plan = planImport(dto.rows, await this.context(tx, dto.businessId), lang);
       const out = { summary: plan.summary, rows: plan.rows, newCategories: plan.newCategories.map((c) => ({ name: c.name, parent: c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey)?.name ?? null : null })) };
       if (dto.dryRun) return { ...out, created: 0, categoriesCreated: 0 };
-      const created = await this.apply(tx, access, dto.businessId, plan);
+      const created = (await this.apply(tx, access, dto.businessId, plan)).length;
       await audit(tx, access, {
         action: 'pos.items_imported',
         entityType: 'Business',
@@ -419,7 +416,12 @@ export class PosCatalogImportService {
     }, { timeoutMs: 60_000 });
   }
 
-  private async context(tx: Tx, businessId: string): Promise<PlanContext> {
+  /** Aynı işletmeye eşzamanlı iki içe aktarma aynı ürünü iki kez açmasın. */
+  async lock(tx: Tx, businessId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-product-import:' + businessId}, 0))`;
+  }
+
+  async context(tx: Tx, businessId: string): Promise<PlanContext> {
     const [categories, items, extra, portions] = await Promise.all([
       tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, name: true, parentId: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       tx.posMenuItem.findMany({ where: { businessId }, select: { id: true, name: true, productKey: true, code: true, barcode: true, archivedAt: true } }),
@@ -438,7 +440,8 @@ export class PosCatalogImportService {
     };
   }
 
-  private async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan) {
+  /** Planı yazar, açılan ürünlerin kimliklerini `plan.items` sırasıyla döner. `active: false` ürünü taslak (satışa kapalı) açar. */
+  async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan, opts: { active?: boolean; categoryI18n?: ReadonlyMap<string, I18nNames> } = {}) {
     const ids = new Map(plan.newCategories.map((c) => [c.key, randomUUID() as string]));
     const catId = (key: string) => (key.startsWith('id:') ? key.slice(3) : ids.get(key)!);
     const catMax = await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } });
@@ -453,7 +456,7 @@ export class PosCatalogImportService {
     for (const c of plan.newCategories) (levels[levelOf(c)] ??= []).push(c);
     for (const level of levels) {
       await tx.posMenuCategory.createMany({
-        data: level.map((c) => ({ id: ids.get(c.key)!, accountId: access.accountId, businessId, name: c.name, parentId: c.parentKey ? catId(c.parentKey) : null, sortOrder: catOrder++ })),
+        data: level.map((c) => ({ id: ids.get(c.key)!, accountId: access.accountId, businessId, name: c.name, nameI18n: opts.categoryI18n?.get(c.name) ?? Prisma.DbNull, parentId: c.parentKey ? catId(c.parentKey) : null, sortOrder: catOrder++ })),
       });
     }
     const reportCat = new Map((await tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, productCategoryId: true } })).map((c) => [c.id, c.productCategoryId]));
@@ -481,6 +484,7 @@ export class PosCatalogImportService {
         nameI18n: i.nameI18n ?? Prisma.DbNull,
         descriptionI18n: i.descriptionI18n ?? Prisma.DbNull,
         sortOrder,
+        active: opts.active ?? true,
         updatedByName: who,
       };
     });
@@ -492,6 +496,6 @@ export class PosCatalogImportService {
       await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: extra.map((b) => b.barcode) }, item: { archivedAt: { not: null } } } });
       await tx.posMenuItemBarcode.createMany({ data: extra });
     }
-    return items.length;
+    return items.map((i) => i.id);
   }
 }

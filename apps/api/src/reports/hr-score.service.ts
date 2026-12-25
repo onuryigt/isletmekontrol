@@ -158,7 +158,7 @@ export class HrScoreService {
           select: { membershipId: true, startedAt: true, endedAt: true, limitMinutes: true },
         }),
         tx.task.findMany({
-          where: { assigneeId: { in: memberIds }, dueAt: { gte: start, lt: end }, branchId: { in: branchIds } },
+          where: { assigneeId: { in: memberIds }, dueAt: { gte: start, lt: end }, branchId: { in: branchIds }, NOT: { status: 'OPEN', submittedAt: { not: null } } },
           select: { assigneeId: true, dueAt: true, status: true, completedAt: true, rating: true },
         }),
         tx.inspection.findMany({

@@ -193,6 +193,11 @@ const FIELDS: Record<string, readonly [label: string, kind: ChangeKind]> = {
   clockOutAt: [tmsg('Çıkış saati'), 'date'],
   department: [tmsg('Çalışma bölümü'), 'text'],
   sortOrder: [tmsg('Sıra'), 'number'],
+  // Merkez onayı, denetim itirazı ve eğitim
+  approvalRequired: [tmsg('Merkez onayı ister'), 'bool'],
+  scorePct: [tmsg('Denetim puanı'), 'percent'],
+  passed: [tmsg('Denetimi geçti'), 'bool'],
+  score: [tmsg('Sınav puanı'), 'number'],
   // Fatura
   documentNo: [tmsg('Belge no'), 'text'],
   documentDate: [tmsg('Belge tarihi'), 'date'],

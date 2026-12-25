@@ -54,7 +54,7 @@ Kredi akışı (platform sürücüsü):
 
 1. Sağlayıcıya gitmeden önce tahmini kredi (metin uzunluğu ÷ 4 + en çok çıktı) hesap kilidi altında `ai_call_holds` tablosunda ayrılır. Ayrılan tutar bakiyeden ve kişi sınırından düşülmüş görünür; aynı anda gelen istekler bakiyeyi aşamaz.
 2. Başarıda ayırma kapanır ve sağlayıcının döndürdüğü gerçek girdi/çıktı birimleriyle hesaplanan kredi tek bir kullanım hareketi olarak yazılır (ay, ayırmanın ayıdır).
-3. Sağlayıcı hatasında ya da zaman aşımında ayırma geri bırakılır; kredi düşmez, konuşmaya yazılmaz, kullanıcı `502 AI_PROVIDER_<kod>` ve "kredi düşülmedi" metnini görür. Sunucu çökerse ayırma 10 dakikada kendiliğinden düşer.
+3. Sağlayıcı hatasında ya da zaman aşımında ayırma geri bırakılır; kredi düşmez, konuşmaya yazılmaz, kullanıcı `502 AI_PROVIDER_<kod>` ve "kredi düşülmedi" metnini görür. Soru, geçmiş ve belge modele sığmazsa kod `AI_PROVIDER_CONTEXT_LIMIT` olur. Sunucu çökerse ayırma 10 dakikada kendiliğinden düşer. Arka planda yürüyen soru (`POST /ai/runs`) hatayı işin durumuna yazar; ayrıntı `docs/sozlesme/asistan-arka-plan.md`.
 
 ## Arayüz
 

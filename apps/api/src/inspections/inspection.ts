@@ -42,7 +42,7 @@ export const STATUS_LABEL: Record<InspectionStatus, string> = {
 export const ANSWER_TYPE_LABEL: Record<AnswerType, string> = Object.fromEntries(ANSWER_TYPES.map((t) => [t.key, t.label])) as Record<AnswerType, string>;
 
 export const MAX_QUESTIONS_PER_FORM = 200;
-export const MAX_PHOTOS_PER_ANSWER = 4;
+export const MAX_PHOTOS_PER_ANSWER = 10;
 export const MAX_PHOTOS_PER_INSPECTION = 120;
 export const SCALE_PASS = 3;
 
