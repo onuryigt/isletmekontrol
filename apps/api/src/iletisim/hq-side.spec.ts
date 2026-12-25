@@ -1,6 +1,6 @@
 import { Access } from '../access/access';
 import { supportTiming } from '../support/support.service';
-import { sideFor, unreadFor, waitState } from './hq-side';
+import { firstReply, sideFor, unreadFor, waitState } from './hq-side';
 
 const B1 = { id: '11111111-1111-1111-1111-111111111111', businessId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' };
 const B2 = { id: '22222222-2222-2222-2222-222222222222', businessId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' };
@@ -63,5 +63,17 @@ describe('destek yanıt süresi', () => {
     const now = new Date('2027-03-01T12:00:00Z');
     expect(supportTiming({ category: 'TECHNICAL', status: 'OPEN', createdAt: created, firstSupportReplyAt: null }, now)).toMatchObject({ waitingMinutes: 120, overdue: false });
     expect(supportTiming({ category: 'TECHNICAL', status: 'CANCELLED', createdAt: created, firstSupportReplyAt: null }, now)).toMatchObject({ waitingMinutes: null, overdue: false });
+  });
+});
+
+describe('ilk yanıt', () => {
+  const createdAt = new Date('2027-03-01T10:00:00Z');
+  const now = new Date('2027-03-01T14:30:00Z');
+  it('yanıtsız yazışmada bekleme, yanıtlanmışta süre sayılır; acilin hedefi kısadır', () => {
+    expect(firstReply({ priority: 'NORMAL', status: 'OPEN', createdAt, firstReplyAt: null }, now)).toEqual({ targetMinutes: 240, replyMinutes: null, waitingMinutes: 270, late: true });
+    expect(firstReply({ priority: 'URGENT', status: 'OPEN', createdAt, firstReplyAt: new Date('2027-03-01T10:45:00Z') }, now)).toEqual({ targetMinutes: 60, replyMinutes: 45, waitingMinutes: null, late: false });
+  });
+  it('yanıtsız kapanan yazışma gecikmiş sayılmaz', () => {
+    expect(firstReply({ priority: 'NORMAL', status: 'CLOSED', createdAt, firstReplyAt: null }, now)).toMatchObject({ waitingMinutes: null, late: false });
   });
 });

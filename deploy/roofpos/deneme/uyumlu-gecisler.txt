@@ -7,3 +7,5 @@
 
 # Bildirim tercihine varsayılanı olan beş sütun ve bir işlev ekler; eski sürüm ikisine de dokunmaz.
 20270301259100_asistan_aylik_oneri def56b5534ddffd3fd71eb6d71cf259f968f7fea893ca7fe45a095f5606a185b
+# Yazışma tablosuna boş geçilebilen sütunlar, yeni dosya tablosu; eski sürüm ikisini de kullanmaz.
+20270301265000_merkez_yazismasi_sorumlu eb0ece68c42bc91cebc1c67b520cfd5b827537adf4ca1839dcc9d7348962a771
