@@ -23,6 +23,12 @@ import { commentPrompt } from './report-comment.service';
 const LEASE_MS = 30 * 60_000;
 const RECHECK_MS = 24 * 60 * 60_000;
 
+/** Önceki kişinin yanıtı uzun sürdüyse sonrakinin süresi baştan geçmiş olmasın. */
+function clockFrom(now: Date) {
+  const started = Date.now();
+  return () => new Date(now.getTime() + Date.now() - started);
+}
+
 @Injectable()
 export class MonthlyAdviceService {
   private readonly logger = new Logger('MonthlyAdvice');
@@ -37,17 +43,19 @@ export class MonthlyAdviceService {
 
   async runDue(now: Date): Promise<number> {
     const accounts = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT assistant_monthly_due_account_ids AS id FROM assistant_monthly_due_account_ids(${now}::timestamp)`));
+    const at = clockFrom(now);
     let sent = 0;
-    for (const { id } of accounts) sent += await this.runAccount(id, now);
+    for (const { id } of accounts) sent += await this.runAccount(id, at());
     return sent;
   }
 
   async runAccount(accountId: string, now: Date): Promise<number> {
     const due = await this.db.run({ accountId }, (tx) => tx.notificationPreference.findMany({ where: { assistantMonthlyNextAt: { lte: now } }, orderBy: { assistantMonthlyNextAt: 'asc' }, take: 100, select: { id: true } }));
+    const at = clockFrom(now);
     let sent = 0;
     for (const { id } of due) {
       try {
-        sent += (await this.prepare(accountId, id, now)) ? 1 : 0;
+        sent += (await this.prepare(accountId, id, at())) ? 1 : 0;
       } catch (e) {
         this.logger.error(`Aylık öneri hazırlanamadı (${id}): ${(e as Error).message}`);
       }
@@ -129,18 +137,22 @@ export class MonthlyAdviceService {
       return { branches, products, currency: branches.currency, months: { totals: branches.totals ?? {}, products: products.rows } satisfies MonthFigures };
     };
     const now = await figures(month);
-    const before = await figures(previous);
-    if (!now.branches.totals?.receipts && !before.branches.totals?.receipts) return { content: null, credits: 0, model: null, table: null as never, sources: [] };
+    // Önceki ay açılamıyorsa (ör. o ayda iki para birimi) kapanan ay kıyassız gider.
+    const before = await figures(previous).catch((e) => {
+      if (e instanceof HttpException && e.getStatus() < 500) return null;
+      throw e;
+    });
+    if (!now.branches.totals?.receipts && before && !before.branches.totals?.receipts) return { content: null, credits: 0, model: null, table: null as never, sources: [] };
     // Birimi değişen ayla kıyas yapılmaz.
-    const comparable = !!before.branches.totals?.receipts && before.currency === now.currency;
-    const { advice, table } = monthlyAdvice(now.months, comparable ? before.months : null, now.currency, lang);
+    const past = before?.branches.totals?.receipts && before.currency === now.currency ? before : null;
+    const { advice, table } = monthlyAdvice(now.months, past?.months ?? null, now.currency, lang);
     let text: string | null = null, credits = 0, model: string | null = null;
     if (comment) {
       try {
         await this.ai.assertCommentable(access);
         // Kart ve not gönderilmez; ürün ve şube tablolarında kişi adı yoktur.
         const part = (r: typeof now.branches) => commentContext({ ...r, cards: [], notes: [], sections: [], filters: [] }).context;
-        const context = { buAy: [part(now.branches), part(now.products)], oncekiAy: comparable ? [part(before.branches), part(before.products)] : null, hesaplananOneriler: advice };
+        const context = { buAy: [part(now.branches), part(now.products)], oncekiAy: past && [part(past.branches), part(past.products)], hesaplananOneriler: advice };
         const out = await this.ai.comment(access, { system: commentPrompt(lang), question: 'Kapanan ayı önceki ayla karşılaştırıp gelecek ay için en çok beş somut öneri yazar mısın?', context });
         ({ text, credits, model } = out);
       } catch (e) {

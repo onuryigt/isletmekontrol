@@ -38,8 +38,10 @@ export function monthlyView(pref: MonthlyPref | null, branches: Branch[]) {
   };
 }
 
-export function monthlyUpdate(input: MonthlyInput, branches: Branch[], now: Date) {
+export function monthlyUpdate(input: MonthlyInput, branches: Branch[], previous: MonthlyPref | null, now: Date) {
   const branch = input.enabled ? branches.find((b) => b.id === input.branchId) : undefined;
   if (input.enabled && !branch) throw new BadRequestException('Aylık öneri için erişebildiğiniz bir şube seçin.');
-  return { assistantMonthlyBranchId: branch?.id ?? null, assistantMonthlyComment: input.comment, assistantMonthlyNextAt: branch ? nextMonthly(branch, now) : null };
+  // Şube aynıysa zamanı gelmiş ya da hazırlanan ay korunur: ayarı yeniden kaydetmek öneriyi düşürmez.
+  const kept = branch && previous?.assistantMonthlyBranchId === branch.id ? previous.assistantMonthlyNextAt : null;
+  return { assistantMonthlyBranchId: branch?.id ?? null, assistantMonthlyComment: input.comment, assistantMonthlyNextAt: branch ? kept ?? nextMonthly(branch, now) : null };
 }

@@ -684,7 +684,7 @@ export class NotificationsService {
       const previous = await tx.notificationPreference.findUnique({ where: key });
       const branches = await briefBranches(tx, access);
       const brief = input.assistantBrief ? briefUpdate(input.assistantBrief, branches, previous, this.now()) : null;
-      const stored = { ...toStored(choices, previous), ...(quiet ?? {}), ...brief, ...(input.assistantMonthly ? monthlyUpdate(input.assistantMonthly, branches, this.now()) : {}) };
+      const stored = { ...toStored(choices, previous), ...(quiet ?? {}), ...brief, ...(input.assistantMonthly ? monthlyUpdate(input.assistantMonthly, branches, previous, this.now()) : {}) };
       const row = await tx.notificationPreference.upsert({
         where: key,
         create: { accountId: access.accountId, membershipId: access.membershipId, ...stored },

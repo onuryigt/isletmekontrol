@@ -168,4 +168,30 @@ describe('ay sonu önerisi', () => {
     now = new Date('2026-11-02T06:10:00Z');
     expect(await service().runAccount(denied.accountId, now)).toBe(1);
   });
+
+  it('zamanı gelmişken ya da yanıt beklenirken ayarı yeniden kaydetmek öneriyi düşürmez', async () => {
+    const [due, waiting] = [await cafe('Bekleyen Kafe'), await cafe('Kaydeden Kafe')];
+    for (const p of [due, waiting]) await choose(p).expect(200);
+    closed();
+    expect((await choose(due).expect(200)).body.assistantMonthlyNextAt).toBe('2026-11-01T06:00:00.000Z');
+    expect(await service().runAccount(due.accountId, now)).toBe(1);
+    answer = async () => {
+      await choose(waiting, { comment: true }).expect(200);
+      return reply('Yine de geldi.');
+    };
+    expect(await service().runAccount(waiting.accountId, now)).toBe(1);
+    answer = () => reply('Tamam.');
+    expect(await notices(waiting)).toHaveLength(1);
+    expect(await usage(waiting)).toEqual([-13]);
+  });
+
+  it('önceki ay iki para birimliyse kapanan ay kıyassız gider', async () => {
+    const p = await cafe('Dövizli Kafe');
+    await db.query("UPDATE sales SET currency = 'EUR' WHERE account_id = $1 AND sold_at::date = '2026-09-11'", [p.accountId]);
+    await choose(p, { comment: false }).expect(200);
+    closed();
+    expect(await service().runAccount(p.accountId, now)).toBe(1);
+    const message = (await api(p).get(`/ai/conversations/${(await conversations(p))[0].id}`).expect(200)).body.messages.at(-1);
+    expect(message.table.rows[0]).toEqual(['Net ciro', tl(60_000), '-']);
+  });
 });

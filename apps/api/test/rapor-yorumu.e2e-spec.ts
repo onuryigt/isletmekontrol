@@ -57,6 +57,7 @@ describe('satış raporu yorumu', () => {
         total, discount_total: 0, currency: 'TRY', staff_ref: `n:${staff.toLocaleLowerCase('tr')}`, staff_name: staff, updated_at: new Date(),
       });
       await insert('sale_items', { account_id: A.accountId, sale_id: sale, name, category: 'Yiyecek', quantity: 2, unit_price: total / 2, total, tax_rate_bp: 0 });
+      await insert('sale_payments', { account_id: A.accountId, sale_id: sale, method: 'OTHER', label: 'Veresiye Ahmet Yılmaz', amount: total });
     }
   });
   afterAll(async () => {
@@ -84,11 +85,12 @@ describe('satış raporu yorumu', () => {
     answer = () => reply('@1 öne çıktı.');
     const cases: [string, Record<string, string>][] = [
       ['staff-matrix', {}], ['matrix', { dim: 'staff', bucket: 'day' }], ['items', {}], ['register', { groupBy: 'staff' }],
+      ['register', {}], ['matrix', { dim: 'payment', bucket: 'day' }], ['day-compare', { from: '', to: '', day: '2026-10-10', day2: '2026-10-09' }], ['payments', {}],
       ['sell-counts', { groupBy: 'product', staffs: encodeURIComponent('n:ece tan') }],
     ];
     for (const [slug, params] of cases) {
       const res = await comment(slug, { ...RANGE, ...params }).expect(200);
-      expect({ slug, sent: /Ece Tan|Veli Kaya/i.test(sent()) }).toEqual({ slug, sent: false });
+      expect({ slug, sent: /Ece Tan|Veli Kaya|Ahmet/i.test(sent()) }).toEqual({ slug, sent: false });
       if (slug === 'staff-matrix') expect(res.body.text).toBe('Ece Tan öne çıktı.');
     }
   });

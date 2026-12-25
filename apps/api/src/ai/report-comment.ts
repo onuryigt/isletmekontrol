@@ -6,6 +6,7 @@
  * yazılmış not taşımayan sütunlar açık gider. Rapora sonradan eklenen bir sütun
  * bu listeye yazılmadıkça gizli kalır.
  */
+import { PAYMENT_LABEL } from '../sales/normalized';
 import type { Card, Col, ColKind, Row, Section } from '../sales/sales-depth.service';
 
 const MAX_ROWS = 80;
@@ -21,7 +22,12 @@ const OPEN_LABELS = new Set(['Kaynak', 'Saat', 'Gün', 'Kırılım', 'Şube', 'K
 /** Yorumda işe yaramayan kimlikler hiç gitmez. */
 const DROPPED = new Set(['receipt', 'code', 'authCode', 'reference', 'terminal', 'batch', 'card']);
 
-const open = (c: Col) => OPEN_KEYS.has(c.key) || (c.key === 'label' && OPEN_LABELS.has(c.label)) || c.label === 'Neden';
+/** Ödeme adını kasa elle yazabilir ("Veresiye Ahmet"): yalnız bilinen yöntem adları açık gider. */
+const METHOD_NAMES = new Set<string>(Object.values(PAYMENT_LABEL));
+const isPaymentName = (c: Col, row: Row) => c.key === 'label' && (c.label === 'Ödeme' || row.section === 'Ödeme tipi');
+
+const openColumn = (c: Col) => OPEN_KEYS.has(c.key) || (c.key === 'label' && OPEN_LABELS.has(c.label)) || c.label === 'Neden';
+const open = (c: Col, row: Row) => (isPaymentName(c, row) ? METHOD_NAMES.has(String(row[c.key])) : openColumn(c));
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '';
 
 export interface CommentInput {
@@ -58,7 +64,7 @@ export function commentContext(r: CommentInput) {
       const kind = c.kind === 'rowkind' ? ((row._kind as ColKind | undefined) ?? 'number') : c.kind;
       const v = row[c.key];
       if (kind !== 'text') return value(kind, v);
-      return isEmpty(v) ? null : open(c) ? String(v) : hide(String(v));
+      return isEmpty(v) ? null : open(c, row) ? String(v) : hide(String(v));
     };
     return { sutunlar: shown.map((c) => c.label), satirlar: rows.map((row) => shown.map((c) => cell(c, row))) };
   };
@@ -68,12 +74,15 @@ export function commentContext(r: CommentInput) {
   const main = table(r.columns, r.rows.slice(0, used));
   const sections = (r.sections ?? []).map((s) => ({ baslik: s.title, ...table(s.columns, s.rows.slice(0, SECTION_ROWS)) }));
   const totals = r.totals
-    ? Object.fromEntries(r.columns.filter((c) => c.kind !== 'text' && c.kind !== 'rowkind' && !isEmpty(r.totals![c.key])).map((c) => [c.label, value(c.kind, r.totals![c.key])]))
+    // Sütun sırasıyla: aynı adlı iki şubenin toplamı birbirini ezmez.
+    ? r.columns.filter((c) => !DROPPED.has(c.key)).map((c) => (c.kind === 'text' || c.kind === 'rowkind' ? null : value(c.kind, r.totals![c.key])))
     : null;
   // Kart, açıklama ve not cümle içinde ad taşıyabilir: gizlenen her ad orada da değişir.
   const cards = (r.cards ?? []).map((c) => ({ ad: c.label, deger: c.kind === 'text' ? (isEmpty(c.value) ? null : hide(String(c.value))) : value(c.kind, c.value), ...(c.hint ? { aciklama: c.hint } : {}) }));
-  const byLength = [...marks].filter(([name]) => name.trim().length > 1).sort((a, b) => b[0].length - a[0].length);
-  const sweep = (text: string) => byLength.reduce((s, [name, mark]) => s.split(name).join(mark), text);
+  // Tek geçiş ve tam ad: masa adı "12" cümledeki "123 fiş" sayısını, bir im de öbürünü bozmaz.
+  const swept = [...marks.keys()].filter((name) => name.trim().length > 1 && /\p{L}/u.test(name)).sort((a, b) => b.length - a.length);
+  const pattern = swept.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${swept.map((name) => name.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'gu') : null;
+  const sweep = (text: string) => (pattern ? text.replace(pattern, (name) => marks.get(name) ?? name) : text);
   const context = {
     rapor: r.title,
     donem: r.range ? { ilkGun: r.range.fromDay, sonGun: r.range.toDay } : null,
