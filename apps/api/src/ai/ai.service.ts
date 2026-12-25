@@ -11,13 +11,15 @@
  *  - Konuşmalar 90 gün saklanır; kişi kendi konuşmasını silebilir.
  */
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { type AiRun, Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
+import { assertSaveable } from '../common/unsaveable-value';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { currentRequestMeta } from '../db/request-context';
 import { warnIfLow } from './credit-alert';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CsvColumn } from '../reports/csv';
@@ -34,13 +36,16 @@ import { greetingFor, presetGroup, presetGroups, suggestedQuestions, TOOL_CATALO
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
+import { runView, triesOf } from './run-view';
+import { type Effort, thinkingLevels } from './own-key/effort';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
-import { AiToolsService, ToolResult } from './tools';
+import { AiToolsService, type ReportRead, ToolResult } from './tools';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
-import type { Lang } from '../i18n/language';
+import { type Lang, prepareLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
+import { shorten } from '../common/shorten';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -48,7 +53,19 @@ export const CONVERSATION_RETENTION_DAYS = 90;
 const DOCUMENT_LIMIT = 100_000;
 /** Sağlayıcıya giden konuşma geçmişi (mesaj). */
 const HISTORY = 10;
-interface Reply { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string }
+interface Reply { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string; detail?: AnswerDetail }
+/** Konuşmaya yazılmaya hazır yanıt. */
+export type Answered = Reply & { scope: string; toolKey: string | null; durationMs: number; reads: ReportRead[] }
+/** Arka plan işinin adımları; iş başkasına geçtiyse hata atar ve yanıt yarıda kalır. */
+export interface RunHooks {
+  /** Sorunun yazıldığı an: geçmişe yalnız öncesi girer. */
+  askedAt: Date;
+  reading(tool: string): Promise<void>;
+  /** Sağlayıcıya gidilmeden hemen önce; `hold` varsa kredi ayırmayla aynı işlemde. */
+  thinking(hold: { tx: Tx; holdId: string } | null): Promise<void>;
+}
+/** Sağlayıcının verdiği yanıtın ayrıntısı; hazır soruda yoktur. */
+type AnswerDetail = { provider: string; inputTokens: number | null; outputTokens: number | null; effort: Effort }
 /** Metindeki "bugün" ve "geçen ay" sözlerinin hangi güne göre yazıldığı. */
 const datedNote = (at: Date) => {
   const day = dayIn(at, 'Europe/Istanbul');
@@ -218,12 +235,12 @@ export class AiService {
    * u-ai: platform sağlayıcısına gitmeden önce tahmini krediyi ayırır. Ayırma
    * ayrı işlemde yapılır; sağlayıcı çağrısı boyunca kilit tutulmaz.
    */
-  private async reserve(access: Access, settings: AiSettingsValue, feature: AiFeatureKey, model: AiModel, chars: number, maxOutput: number) {
+  private async reserve(access: Access, settings: AiSettingsValue, feature: AiFeatureKey, model: AiModel, chars: number, maxOutput: number, run?: RunHooks) {
     const est = estimateUnits(chars, maxOutput);
     return this.db.run(access, async (tx) => {
       const now = this.now();
       await this.assertCanSpend(tx, access, settings, now);
-      return reserveCall(tx, {
+      const hold = await reserveCall(tx, {
         accountId: access.accountId,
         membershipId: access.membershipId,
         credits: completionCredits(est.input, est.output, model.creditMultiplier),
@@ -232,6 +249,8 @@ export class AiService {
         now,
         perUserMonthlyLimit: settings.perUserMonthlyLimit,
       });
+      await run?.thinking({ tx, holdId: hold.holdId });
+      return hold;
     });
   }
 
@@ -332,7 +351,7 @@ export class AiService {
       const canManage = access.has('AI_MANAGE');
       const available = !!own || this.provider.available;
       const models = own
-        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.' }]
+        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.', thinkingLevels: thinkingLevels(own.provider, own.model) }]
         : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
@@ -355,6 +374,9 @@ export class AiService {
         presets,
         categories: presetGroups(manyBranches),
         retentionDays: CONVERSATION_RETENTION_DAYS,
+        /** Soru arka planda yanıtlanabilir (`POST /ai/runs`); ekran durumu bu aralıkla yoklar. */
+        backgroundAnswers: { pollSeconds: 3 },
+        unread: await this.unread(tx, access),
         settings: canManage ? { ...settings } : null,
         ratings: canManage ? await this.ratingSummary(tx, now) : null,
       };
@@ -429,7 +451,7 @@ export class AiService {
         ...(term ? { OR: [trContains('title', term), { id: { in: await this.conversationsMatching(tx, access, term) } }] } : {}),
       };
       const rows = await tx.aiConversation.findMany({
-        where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}) },
+        where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}), ...(q.unread === '1' ? { unreadCount: { gt: 0 } } : {}) },
         orderBy: { lastMessageAt: q.sort === 'oldest' ? 'asc' : 'desc' },
         take: 200,
       });
@@ -437,10 +459,12 @@ export class AiService {
       const groups = await tx.aiConversation.groupBy({ by: ['topic'], where: { ...base, archivedAt: null }, _count: { _all: true } });
       const archivedCount = await tx.aiConversation.count({ where: { ...base, archivedAt: { not: null } } });
       const counts = new Map(groups.map((g) => [g.topic, g._count._all]));
+      const running = new Set((await tx.aiRun.findMany({ where: { membershipId: access.membershipId, status: { in: ['PENDING', 'RUNNING'] } }, select: { conversationId: true } })).map((r) => r.conversationId));
       return {
         retentionDays: CONVERSATION_RETENTION_DAYS,
         topics: TOPICS.map((t) => ({ key: t, label: TOPIC_LABEL[t], count: counts.get(t) ?? 0 })),
         archivedCount,
+        unread: await this.unread(tx, access),
         items: rows.map((c) => ({
           id: c.id,
           title: c.title,
@@ -449,6 +473,10 @@ export class AiService {
           archivedAt: c.archivedAt,
           messageCount: c.messageCount,
           creditsUsed: c.creditsUsed,
+          effort: c.effort,
+          unreadCount: c.unreadCount,
+          /** Yanıtı şu an arka planda hazırlanıyor. */
+          running: running.has(c.id),
           lastMessageAt: c.lastMessageAt,
           createdAt: c.createdAt,
         })),
@@ -480,17 +508,55 @@ export class AiService {
   async conversation(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
+      // Önce okundu sayılır, sonra iletiler okunur: araya giren yanıt okunmamış kalır.
+      if (!currentRequestMeta().readOnly) await this.seen(tx, access, id);
       const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
-      const scope = conversationScope(access);
-      const visible = messages.map(m => {
-        const previous = savedScope(m.data);
-        if (m.role === 'ASSISTANT' && previous && previous !== scope) {
-          return messageView({ ...m, content: 'Erişim kapsamınız değişti. Güncel veriler için soruyu tekrar sorun.', data: null, sources: [] });
-        }
-        return withOpenableSources(access, messageView(m));
-      });
-      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: visible };
+      const runs = await tx.aiRun.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
+      const visible = messages.map((m) => this.visibleMessage(access, m, runs));
+      const latest = runs.at(-1);
+      await prepareLanguage(tx);
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, effort: c.effort, lastMessageAt: c.lastMessageAt, messages: visible, run: latest && latest.status !== 'READY' ? runView(latest, runs) : null };
     });
+  }
+
+  private async unread(tx: Tx, access: Access): Promise<number> {
+    const r = await tx.aiConversation.aggregate({ where: { membershipId: access.membershipId, archivedAt: null }, _sum: { unreadCount: true } });
+    return r._sum.unreadCount ?? 0;
+  }
+
+  async unreadCount(access: Access) {
+    return this.db.run(access, async (tx) => ({ unread: await this.unread(tx, access) }));
+  }
+
+  /** Sohbeti (verilmezse kişinin bütün sohbetlerini) okundu sayar. Dönen: okunmamış yanıtı olan sohbet sayısı. */
+  private async seen(tx: Tx, access: Access, id?: string): Promise<number> {
+    const { count } = await tx.aiConversation.updateMany({ where: { membershipId: access.membershipId, unreadCount: { gt: 0 }, ...(id ? { id } : {}) }, data: { unreadCount: 0 } });
+    // Görülen sonuç için bildirim gitmez; gitmiş bildirim de okunmuş sayılır.
+    await tx.aiRun.updateMany({ where: { membershipId: access.membershipId, noticePending: true, finishedAt: { not: null }, ...(id ? { conversationId: id } : {}) }, data: { noticePending: false } });
+    const notes = await tx.notification.updateMany({
+      where: { membershipId: access.membershipId, readAt: null, entityType: 'AI_CONVERSATION', ...(id ? { entityId: id } : {}) },
+      data: { readAt: new Date() },
+    });
+    if (count || notes.count) this.notifications.signal('ASSISTANT_REPLIES', [access.membershipId], { inbox: notes.count > 0 });
+    return count;
+  }
+
+  async markRead(access: Access, id?: string) {
+    return this.db.run(access, async (tx) => {
+      if (id) await this.ownConversation(tx, access, id);
+      const updated = await this.seen(tx, access, id);
+      return { updated, unread: await this.unread(tx, access) };
+    });
+  }
+
+  /** Kişinin göreceği ileti: kapsam değiştiyse eski yanıtın içeriği verilmez, açılamayan kaynak bağlantısız kalır. */
+  visibleMessage(access: Access, m: StoredMessage, runs: AiRun[]) {
+    const tries = triesOf(runs, (m.data as { questionId?: string } | null)?.questionId ?? '');
+    const previous = savedScope(m.data);
+    if (m.role === 'ASSISTANT' && previous && previous !== conversationScope(access)) {
+      return messageView({ ...m, content: 'Erişim kapsamınız değişti. Güncel veriler için soruyu tekrar sorun.', data: null, sources: [] }, tries);
+    }
+    return withOpenableSources(access, messageView(m, tries));
   }
 
   /** s-ai: yeniden adlandırma, konu değiştirme, arşivleme ve arşivden çıkarma (yalnız kendi konuşması). */
@@ -501,6 +567,7 @@ export class AiService {
       if (dto.title !== undefined && dto.title !== c.title) data.title = dto.title;
       if (dto.topic !== undefined && dto.topic !== c.topic) data.topic = dto.topic;
       if (dto.archived !== undefined && dto.archived !== !!c.archivedAt) data.archivedAt = dto.archived ? this.now() : null;
+      if (dto.effort !== undefined && dto.effort !== c.effort) data.effort = dto.effort;
       if (Object.keys(data).length) {
         await tx.aiConversation.update({ where: { id }, data });
         // Başlık kişinin sorusundan türer: denetim kaydına yazılmaz.
@@ -512,7 +579,7 @@ export class AiService {
         });
       }
       const r = await tx.aiConversation.findUniqueOrThrow({ where: { id } });
-      return { id: r.id, title: r.title, topic: r.topic, archivedAt: r.archivedAt };
+      return { id: r.id, title: r.title, topic: r.topic, archivedAt: r.archivedAt, effort: r.effort };
     });
   }
 
@@ -572,101 +639,134 @@ export class AiService {
   // -------------------------------------------------------------------------
 
   async ask(access: Access, dto: AskDto) {
-    const now = this.now();
+    const settings = await this.assertAskable(access, dto);
+    return this.saveReply(access, dto, settings, await this.answer(access, dto, settings));
+  }
+
+  /** Soru sorulabilir mi: ayar, hazır soru anahtarı ve konuşmanın sahibi. */
+  async assertAskable(access: Access, dto: AskDto) {
+    // Soru yanıttan sonra kaydedilir: kaydedilemeyecek metin sağlayıcıya gitmeden ve kredi ayrılmadan reddedilir.
+    assertSaveable({ text: dto.text, attachment: { name: dto.attachment?.name } });
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
     if (dto.tool && !toolMeta(dto.tool)) throw new BadRequestException('Hazır soru bulunamadı.');
     if (dto.conversationId) await this.db.run(access, (tx) => this.ownConversation(tx, access, dto.conversationId!));
+    return settings;
+  }
+
+  /**
+   * Yanıtı hazırlar; konuşmaya yazmaz. `run`: arka plan işi. Okunan raporu ve
+   * sağlayıcıya gidildiğini kaydeder; ayrılan kredi iş kaydıyla aynı işlemde yazılır.
+   */
+  async answer(access: Access, dto: AskDto, settings: AiSettingsValue, run?: RunHooks): Promise<Answered> {
+    const began = performance.now();
+    const now = this.now();
     const scope = conversationScope(access);
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
     const toolKey = dto.tool ?? (await this.tools.match(access, dto.text));
     // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
     // Rapor araçları dönemi ve şube adını sorunun kendisinden okur.
     const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text } : {};
+    const reads: ReportRead[] = [];
 
-    let reply: Reply;
+    const answered = (reply: Reply): Answered => ({ ...reply, scope, toolKey, reads, durationMs: Math.round(performance.now() - began) });
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
     const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
-      const r = await this.tools.run(toolKey, access, now, toolInput);
+      await run?.reading(toolKey);
+      const r = await this.tools.run(toolKey, access, now, { ...toolInput, reads });
       const suggestions = r.denied ? [] : suggestedQuestions(toolKey, (await this.tools.shownPresets(access)).presets, r.followUps);
-      reply = {
+      return answered({
         content: r.text, sources: r.sources, intent: toolKey, model: null, credits: 0,
         data: {
           ...(r.table ? { table: r.table } : {}), ...(suggestions.length ? { suggestions } : {}),
           grounding: r.denied ? 'none' : 'data', asOf: now.toISOString(),
           ...(r.answered ? { answered: r.answered } : {}),
         },
-      };
-    } else if (!own && !this.provider.available) {
-      const { presets } = await this.tools.shownPresets(access);
-      reply = { content: this.helpText(presets, !!attachment), sources: [], data: { suggestions: presets.slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
-    } else {
-      if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
-      if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
-      const stored = dto.conversationId
-        ? await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: Math.max(HISTORY, 60) }))
-        : [];
-      const last = stored[0];
-      // Art arda yorumlar aynı rapora dayanır; dayanılan rapor da bugünkü yetkiyle verilmiş olmalı.
-      const report = commentedReport(stored);
-      const permitted = savedScope(last?.data) === scope && (!report || savedScope(report.data) === scope);
-      // Kapsam değiştiyse aradaki yorumlar da modele gitmez; konuşmadaki son rapor aranır.
-      const reportTool = report?.tool ?? (permitted ? null : stored.find((m) => analysisTool(dto.text, m.intent))?.intent);
-      const previous = !toolKey && !attachment ? analysisTool(dto.text, reportTool) : null;
-      // Yorum, önceki yanıtın saklanan tarihi ve şubesiyle yapılır; soru yeniden okunmaz.
-      const answered = previous && permitted ? answeredScope(previous, report?.data, now) : null;
-      // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
-      const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? (answered && previous);
-      // Günlük yanıt ve ciro ilk yanıtın anıyla kurulur; diğer raporların dönemi zaten saklıdır.
-      const context = selected ? await this.tools.run(selected, access, answered && (!('period' in answered.answered) || isRevenue(selected)) ? answered.at : now, answered ? { answered: answered.answered } : toolInput) : null;
-      // Kapsam bilinmiyor ya da artık görülemiyorsa tahmin edilmez: kredi ayrılmadan yeni soru istenir.
-      if (previous && (!context || context.denied)) return this.saveReply(access, dto, scope, settings, toolKey, attachment, this.askAgain((await this.tools.shownPresets(access)).presets, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
-      const history = stored.slice(0, HISTORY).filter(m => savedScope(m.data) === scope).reverse();
-      // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
-      const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
-      // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
-      const usable = context && !context.denied ? context : null;
-      const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
-      const input = {
-        model: model.key,
-        system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
-        maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
-        effort: dto.effort ?? 'medium',
-        messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
-        document: attachment,
-        context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: answered ? null : usable.data ?? null, ...(answered ? { tarih: datedNote(answered.at) } : {}) } : {}), kaynaklar: numbered.list } : null,
-      };
-      // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
-      const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
-      const chars = input.system.length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0);
-      const hold = own ? null : await this.reserve(access, settings, feature, model, chars, input.maxOutputTokens);
-      let out: Awaited<ReturnType<AiProvider['complete']>>;
-      try {
-        out = own ? await this.ownKeys.run(access, own, () => own.client.complete(input)) : await this.provider.complete(input);
-      } catch (e) {
-        if (hold) await this.release(access, hold.holdId);
-        throw e;
-      }
-      const credits = hold ? completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier) : 0;
-      const cited = applyCitations(out.text, numbered.sources);
-      reply = {
-        content: cited.text,
-        sources: cited.sources,
-        data: {
-          grounding: groundingOf(!!usable, !!attachment), asOf: now.toISOString(),
-          // Sonraki yorum aynı rapora dönebilsin: aracı, anı ve çözülmüş kapsamı yorumla da saklanır.
-          ...(answered && previous ? { basis: { tool: previous, at: answered.at.toISOString() } satisfies Basis, answered: answered.answered } : {}),
-        },
-        intent: attachment ? 'document' : 'free',
-        model: model.key,
-        credits,
-        holdId: hold?.holdId,
-      };
+      });
     }
+    if (!own && !this.provider.available) {
+      const { presets } = await this.tools.shownPresets(access);
+      return answered({ content: this.helpText(presets, !!attachment), sources: [], data: { suggestions: presets.slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 });
+    }
+    if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
+    if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
+    const stored = dto.conversationId
+      ? await this.db.run(access, (tx) => this.answeredMessages(tx, dto.conversationId!, run?.askedAt))
+      : [];
+    const last = stored[0];
+    // Art arda yorumlar aynı rapora dayanır; dayanılan rapor da bugünkü yetkiyle verilmiş olmalı.
+    const report = commentedReport(stored);
+    const permitted = savedScope(last?.data) === scope && (!report || savedScope(report.data) === scope);
+    // Kapsam değiştiyse aradaki yorumlar da modele gitmez; konuşmadaki son rapor aranır.
+    const reportTool = report?.tool ?? (permitted ? null : stored.find((m) => analysisTool(dto.text, m.intent))?.intent);
+    const previous = !toolKey && !attachment ? analysisTool(dto.text, reportTool) : null;
+    // Yorum, önceki yanıtın saklanan tarihi ve şubesiyle yapılır; soru yeniden okunmaz.
+    const basis = previous && permitted ? answeredScope(previous, report?.data, now) : null;
+    // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
+    const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? (basis && previous);
+    // Günlük yanıt ve ciro ilk yanıtın anıyla kurulur; diğer raporların dönemi zaten saklıdır.
+    if (selected) await run?.reading(selected);
+    const context = selected ? await this.tools.run(selected, access, basis && (!('period' in basis.answered) || isRevenue(selected)) ? basis.at : now, { ...(basis ? { answered: basis.answered } : toolInput), reads }) : null;
+    // Kapsam bilinmiyor ya da artık görülemiyorsa tahmin edilmez: kredi ayrılmadan yeni soru istenir.
+    if (previous && (!context || context.denied)) return answered(this.askAgain((await this.tools.shownPresets(access)).presets, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
+    const history = stored.slice(0, HISTORY).filter(m => savedScope(m.data) === scope).reverse();
+    // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
+    const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
+    // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
+    const usable = context && !context.denied ? context : null;
+    const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
+    const input = {
+      model: model.key,
+      system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
+      maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
+      effort: dto.effort ?? 'medium',
+      messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
+      document: attachment,
+      context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: basis ? null : usable.data ?? null, ...(basis ? { tarih: datedNote(basis.at) } : {}) } : {}), kaynaklar: numbered.list } : null,
+    };
+    // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
+    const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
+    const chars = input.system.length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0);
+    const hold = own ? null : await this.reserve(access, settings, feature, model, chars, input.maxOutputTokens, run);
+    if (own) await run?.thinking(null);
+    let out: Awaited<ReturnType<AiProvider['complete']>>;
+    try {
+      out = own ? await this.ownKeys.run(access, own, () => own.client.complete(input)) : await this.provider.complete(input);
+    } catch (e) {
+      if (hold) await this.release(access, hold.holdId);
+      throw e;
+    }
+    const credits = hold ? completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier) : 0;
+    const cited = applyCitations(out.text, numbered.sources);
+    return answered({
+      content: cited.text,
+      sources: cited.sources,
+      data: {
+        grounding: groundingOf(!!usable, !!attachment), asOf: now.toISOString(),
+        // Sonraki yorum aynı rapora dönebilsin: aracı, anı ve çözülmüş kapsamı yorumla da saklanır.
+        ...(basis && previous ? { basis: { tool: previous, at: basis.at.toISOString() } satisfies Basis, answered: basis.answered } : {}),
+      },
+      intent: attachment ? 'document' : 'free',
+      model: model.key,
+      credits,
+      holdId: hold?.holdId,
+      // Birim saymayan sağlayıcıda sıfır değil, bilinmiyor yazılır.
+      detail: { provider: own?.provider ?? model.provider, inputTokens: out.inputUnits || null, outputTokens: out.outputUnits || null, effort: input.effort },
+    });
+  }
 
-    return this.saveReply(access, dto, scope, settings, toolKey, attachment, reply);
+  /** Yanıtlanmış iletiler, yeniden eskiye. Yanıtı hazırlanan ya da alınamayan soru geçmişe girmez. */
+  private async answeredMessages(tx: Tx, conversationId: string, before?: Date) {
+    const runs = await tx.aiRun.findMany({ where: { conversationId }, select: { questionId: true, answerId: true } });
+    const done = new Set(runs.filter((r) => r.answerId).map((r) => r.questionId));
+    const open = [...new Set(runs.map((r) => r.questionId))].filter((id) => !done.has(id));
+    return tx.aiMessage.findMany({
+      where: { conversationId, ...(open.length ? { id: { notIn: open } } : {}), ...(before ? { createdAt: { lt: before } } : {}) },
+      orderBy: { createdAt: 'desc' },
+      take: Math.max(HISTORY, 60),
+    });
   }
 
   /** Yorumlanacak yanıtın kapsamı yoksa ya da görülemiyorsa verilen ücretsiz yanıt. */
@@ -682,10 +782,8 @@ export class AiService {
     };
   }
 
-  private saveReply(
-    access: Access, dto: AskDto, scope: string, settings: Awaited<ReturnType<typeof loadAiSettings>>,
-    toolKey: string | null | undefined, attachment: { name: string } | null, reply: Reply,
-  ) {
+  private saveReply(access: Access, dto: AskDto, settings: AiSettingsValue, reply: Answered) {
+    const { scope } = reply;
     return this.db.run(access, async (tx) => {
       if (reply.holdId) await walletLock(tx, access.accountId);
       const now = this.now();
@@ -693,47 +791,89 @@ export class AiService {
       const conv = dto.conversationId
         ? await tx.aiConversation.findUniqueOrThrow({ where: { id: dto.conversationId } })
         : await tx.aiConversation.create({
-            data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), topic: topicOf(dto.text, toolKey), lastMessageAt: now },
+            data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), topic: topicOf(dto.text, reply.toolKey), lastMessageAt: now },
           });
-      let spent = 0;
-      if (reply.holdId) {
-        spent = await settleCall(tx, {
-          accountId: access.accountId,
-          membershipId: access.membershipId,
-          holdId: reply.holdId,
-          credits: reply.credits,
-          feature: reply.intent === 'document' ? 'DOCUMENT' : 'ASSISTANT',
-          conversationId: conv.id,
-          model: reply.model ?? '',
-          now,
-        });
-      }
       const userMsg = await tx.aiMessage.create({
-        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope }, attachmentName: attachment?.name ?? null, createdAt: now },
+        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope }, attachmentName: dto.attachment?.name ?? null, createdAt: now },
       });
-      const answer = await tx.aiMessage.create({
-        data: {
-          accountId: access.accountId,
-          conversationId: conv.id,
-          role: 'ASSISTANT',
-          content: reply.content,
-          sources: reply.sources as unknown as Prisma.InputJsonValue,
-          data: { ...(reply.data as Prisma.InputJsonObject), scope },
-          intent: reply.intent,
-          model: reply.model,
-          credits: spent,
-          createdAt: new Date(now.getTime() + 1),
-        },
-      });
+      const { answer, spent } = await this.writeAnswer(tx, access, conv.id, userMsg.id, reply, new Date(now.getTime() + 1));
       await tx.aiConversation.update({
         where: { id: conv.id },
         // Arşivdeki konuşmaya yeni soru gelirse arşivden çıkar.
-        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, archivedAt: null, ...(reply.model ? { model: reply.model } : {}) },
+        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, archivedAt: null, ...(reply.model ? { model: reply.model, effort: dto.effort ?? 'medium' } : {}) },
       });
-      if (spent > 0) await warnIfLow(tx, access.accountId, now, this.notifications);
       const balance = await balanceOf(tx, now, settings.warnPercent);
       return { conversation: { id: conv.id, title: conv.title, topic: conv.topic }, messages: [messageView(userMsg), messageView(answer)], credits: spent, balance };
     });
+  }
+
+  /** Yanıtı konuşmaya yazar ve ayrılan krediyi kapatır; aynı ayırma ikinci kez düşülmez. */
+  async writeAnswer(tx: Tx, access: Access, conversationId: string, questionId: string, reply: Answered, at: Date, id?: string) {
+    const now = this.now();
+    let spent = 0;
+    if (reply.holdId) {
+      spent = await settleCall(tx, {
+        accountId: access.accountId,
+        membershipId: access.membershipId,
+        holdId: reply.holdId,
+        credits: reply.credits,
+        feature: reply.intent === 'document' ? 'DOCUMENT' : 'ASSISTANT',
+        conversationId,
+        model: reply.model ?? '',
+        now,
+      });
+    }
+    const answer = await tx.aiMessage.create({
+      data: {
+        ...(id ? { id } : {}),
+        accountId: access.accountId,
+        conversationId,
+        role: 'ASSISTANT',
+        content: reply.content,
+        sources: reply.sources as unknown as Prisma.InputJsonValue,
+        data: { ...(reply.data as Prisma.InputJsonObject), reports: reply.reads as unknown as Prisma.InputJsonArray, questionId, scope: reply.scope },
+        intent: reply.intent,
+        model: reply.model,
+        credits: spent,
+        ...reply.detail,
+        durationMs: reply.durationMs,
+        createdAt: at,
+      },
+    });
+    if (spent > 0) await warnIfLow(tx, access.accountId, now, this.notifications);
+    return { answer, spent };
+  }
+
+  /** Arka planda yanıtlanacak soruyu hemen konuşmaya yazar; konuşma yoksa açar. */
+  async writeQuestion(tx: Tx, access: Access, dto: AskDto, toolKey: string | null) {
+    const now = this.now();
+    await this.purgeOld(tx, now);
+    const conv = dto.conversationId
+      ? await this.ownConversation(tx, access, dto.conversationId)
+      : await tx.aiConversation.create({
+          data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), topic: topicOf(dto.text, toolKey), lastMessageAt: now },
+        });
+    const at = dto.conversationId ? after(conv.lastMessageAt, now) : now;
+    const question = await tx.aiMessage.create({
+      data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope: conversationScope(access) }, attachmentName: dto.attachment?.name ?? null, createdAt: at },
+    });
+    await tx.aiConversation.update({
+      where: { id: conv.id },
+      data: { messageCount: { increment: 1 }, lastMessageAt: at, archivedAt: null, ...(dto.effort ? { effort: dto.effort } : {}) },
+    });
+    return { conversationId: conv.id, question };
+  }
+
+  /** Arka planda hazırlanan yanıtı yazar. Konuşma satırı önce kilitlenir (silme ile aynı sıra). */
+  async writeRunAnswer(tx: Tx, access: Access, conversationId: string, questionId: string, reply: Answered, id: string) {
+    const conv = await tx.aiConversation.findUniqueOrThrow({ where: { id: conversationId } });
+    const at = after(conv.lastMessageAt, this.now());
+    const { spent } = await this.writeAnswer(tx, access, conversationId, questionId, reply, at, id);
+    await tx.aiConversation.update({
+      where: { id: conversationId },
+      data: { messageCount: { increment: 1 }, unreadCount: { increment: 1 }, creditsUsed: { increment: spent }, lastMessageAt: at, ...(reply.model ? { model: reply.model } : {}) },
+    });
+    return spent;
   }
 
   /** s-ai: konuşmanın sahibi mi (yoksa 404). */
@@ -813,6 +953,8 @@ export class AiService {
     const memberIds = [...new Set(withBalance.map((e) => e.membershipId).filter((x): x is string => !!x))];
     const members = memberIds.length ? await tx.membership.findMany({ where: { id: { in: memberIds } }, select: { id: true, user: { select: { fullName: true } } } }) : [];
     const name = new Map(members.map((m) => [m.id, m.user.fullName]));
+    const own = await tx.aiConversation.findMany({ where: { membershipId: access.membershipId }, select: { id: true, title: true } });
+    const titles = new Map(own.map((c) => [c.id, c.title]));
     const items = rows.map((e) => ({
       id: e.id,
       createdAt: e.createdAt,
@@ -821,6 +963,9 @@ export class AiService {
       feature: e.feature,
       featureLabel: e.feature ? FEATURE_LABEL[e.feature] : null,
       membershipId: e.membershipId,
+      // Başkasının sohbeti ne kimliğiyle ne başlığıyla görünür; silinen sohbet null olur.
+      conversationId: e.conversationId && titles.has(e.conversationId) ? e.conversationId : null,
+      conversationTitle: (e.conversationId && titles.get(e.conversationId)) || null,
       personName: e.membershipId ? (name.get(e.membershipId) ?? 'Ayrılan kişi') : null,
       model: e.model,
       amount: e.amount,
@@ -912,12 +1057,18 @@ export class AiService {
   }
 }
 
+/** İletiler yazılış sırasıyla dizilir: sonraki ileti öncekiyle aynı ana düşmez. */
+const after = (last: Date, now: Date) => new Date(Math.max(now.getTime(), last.getTime() + 2));
+
 function titleOf(text: string): string {
   const t = text.replace(/\s+/g, ' ').trim();
-  return t.length > 60 ? `${t.slice(0, 57)}...` : t;
+  return t.length > 60 ? `${shorten(t, 57)}...` : t;
 }
 
-function messageView(m: { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null }) {
+export type StoredMessage = { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null; provider: string | null; inputTokens: number | null; outputTokens: number | null; effort: string | null; durationMs: number | null };
+
+export function messageView(m: StoredMessage, tries: ReturnType<typeof triesOf> = null) {
+  const answer = m.role === 'ASSISTANT';
   return {
     id: m.id,
     rating: m.rating ?? null,
@@ -929,10 +1080,23 @@ function messageView(m: { id: string; role: string; content: string; sources: un
     /** u-ai: yanıtın dayanağı ve verinin okunduğu an (eski kayıtlarda yok). */
     grounding: ((m.data as { grounding?: string } | null)?.grounding ?? null) as Grounding | null,
     asOf: (m.data as { asOf?: string } | null)?.asOf ?? null,
+    /** Okunan raporlar, okunma sırasıyla; eski kayıtlarda null. */
+    reports: ((m.data as { reports?: ReportRead[] } | null)?.reports ?? null) as ReportRead[] | null,
     intent: m.intent,
     model: m.model,
     credits: m.credits,
+    /** Yanıtın ayrıntısı; eski kayıtlarda ve kişinin sorusunda null. */
+    provider: m.provider,
+    inputTokens: m.inputTokens,
+    outputTokens: m.outputTokens,
+    effort: m.effort,
+    durationMs: m.durationMs,
+    /** Aynı soru kaç kez denendi ve bütün denemelerde kaç kredi harcandı; kişinin sorusunda null. */
+    attempts: answer ? (tries?.attempts ?? 1) : null,
+    totalCredits: answer ? (tries?.totalCredits ?? m.credits) : null,
     attachmentName: m.attachmentName,
+    /** Yanıtın sorusu; eski kayıtlarda ve kişinin sorusunda null. */
+    questionId: (m.data as { questionId?: string } | null)?.questionId ?? null,
     createdAt: m.createdAt,
   };
 }

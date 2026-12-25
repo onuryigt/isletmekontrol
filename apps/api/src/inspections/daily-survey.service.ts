@@ -49,12 +49,14 @@ export class DailySurveyService {
       const wp = await workplacesOf(tx, access.membershipId);
       const forms = await this.forms(tx);
       const pairs = wp.branches.flatMap((b) => forms.filter((f) => DailySurveyService.applies(f, b)).map((f) => ({ f, b, day: dayIn(now, b.timezone) })));
-      if (!pairs.length) return { items: [] };
+      if (!pairs.length) return { acceptsReason: true, items: [] };
       const done = await tx.inspectionSurveyResponse.findMany({
         where: { membershipId: access.membershipId, formId: { in: [...new Set(pairs.map((p) => p.f.id))] }, day: { in: [...new Set(pairs.map((p) => new Date(`${p.day}T00:00:00Z`)))] } },
-        select: { formId: true, branchId: true, day: true, yesCount: true, total: true, createdAt: true },
+        select: { formId: true, branchId: true, day: true, yesCount: true, total: true, createdAt: true, answers: true },
       });
       return {
+        /** Yanıtta `reason` gönderilebilir (eski sunucu bilinmeyen alanı reddeder). */
+        acceptsReason: true,
         items: pairs.map(({ f, b, day }) => {
           // Aynı form aynı gün tek kez doldurulur (kişi iki şubede çalışsa da).
           const r = done.find((d) => d.formId === f.id && d.day.toISOString().slice(0, 10) === day);
@@ -72,6 +74,7 @@ export class DailySurveyService {
             answeredAt: r?.createdAt ?? null,
             yesCount: r?.yesCount ?? null,
             total: r?.total ?? null,
+            answers: r ? ((r.answers ?? []) as unknown as SurveyAnswer[]).map((a) => ({ questionId: a.questionId, yes: a.yes, reason: a.reason ?? null })) : null,
           };
         }),
       };
@@ -180,6 +183,7 @@ export class DailySurveyService {
           yesCount: r.yesCount,
           total: r.total,
           no: r.answers.filter((a) => !a.yes).map((a) => a.text),
+          reasons: r.answers.filter((a) => a.reason).map((a) => ({ questionId: a.questionId, text: a.text, yes: a.yes, reason: a.reason! })),
           createdAt: r.createdAt,
         })),
       };
