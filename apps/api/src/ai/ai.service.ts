@@ -48,7 +48,6 @@ import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { type Lang, prepareLanguage } from '../i18n/language';
 import { trContains } from '../db/tr-search';
-import { shorten } from '../common/shorten';
 
 /** Konuşmaların saklanma süresi (gün). */
 export const CONVERSATION_RETENTION_DAYS = 90;
@@ -677,7 +676,7 @@ export class AiService {
   /** Soru sorulabilir mi: ayar, hazır soru anahtarı ve konuşmanın sahibi. */
   async assertAskable(access: Access, dto: AskDto) {
     // Soru yanıttan sonra kaydedilir: kaydedilemeyecek metin sağlayıcıya gitmeden ve kredi ayrılmadan reddedilir.
-    assertSaveable({ text: dto.text, attachment: { name: dto.attachment?.name } });
+    assertSaveable({ text: dto.text, model: dto.model, attachment: { name: dto.attachment?.name } });
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
     if (dto.tool && !toolMeta(dto.tool)) throw new BadRequestException('Hazır soru bulunamadı.');
@@ -1093,8 +1092,9 @@ export class AiService {
 const after = (last: Date, now: Date) => new Date(Math.max(now.getTime(), last.getTime() + 2));
 
 function titleOf(text: string): string {
-  const t = text.replace(/\s+/g, ' ').trim();
-  return t.length > 60 ? `${shorten(t, 57)}...` : t;
+  // Kod noktasıyla sayılır: emoji ortadan bölünmez.
+  const chars = [...text.replace(/\s+/g, ' ').trim()];
+  return chars.length > 60 ? `${chars.slice(0, 57).join('')}...` : chars.join('');
 }
 
 export type StoredMessage = { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null; provider: string | null; inputTokens: number | null; outputTokens: number | null; effort: string | null; durationMs: number | null };

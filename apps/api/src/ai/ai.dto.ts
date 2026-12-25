@@ -51,18 +51,19 @@ export class UpdateAiSettingsDto {
 }
 
 export class AttachmentDto {
-  @Transform(trim) @IsString() @Length(1, 120) @Storable() name!: string;
+  @Transform(trim) @IsString() @Length(1, 120) name!: string;
   /** Belgenin metni (tarayıcıda okunur; .txt, .csv, .md, .json). En çok 100 000 karakter. */
   @IsString() @Length(1, 100_000, { message: 'Belge metni en çok 100 000 karakter olabilir.' }) text!: string;
 }
 
+/** Saklanan metinler kaydedilemeyen karaktere karşı `assertAskable` içinde denetlenir: yanıt alanı kodla söyler. */
 export class AskDto {
   @IsOptional() @IsUUID() conversationId?: string;
-  @Transform(trim) @IsString() @Length(1, 2000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) @Storable() text!: string;
+  @Transform(trim) @IsString() @Length(1, 2000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
   /** Hazır soru anahtarı (ör. late_today); verilirse metin eşlemesi yapılmaz. */
   @IsOptional() @IsString() @MaxLength(40) tool?: string;
   /** "auto" ya da model anahtarı. */
-  @IsOptional() @IsString() @MaxLength(60) @Storable() model?: string;
+  @IsOptional() @IsString() @MaxLength(60) model?: string;
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
   /** Yanıtın ayrıntısı: kısa, dengeli ya da ayrıntılı (yanıt uzunluğu ve yönerge). */
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
