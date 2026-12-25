@@ -21,9 +21,9 @@ describe('teslimde geri çevrilen mal', () => {
     return { id: o.id as string, line: o.lines[0].id as string };
   };
   const receive = (id: string, line: object, receiptCount?: number) => api().post(`/purchasing/orders/${id}/receipts`).send({ ...(receiptCount !== undefined && { receiptCount }), lines: [line] });
-  const invoice = async (productId: string, quantity: number) =>
+  const invoice = async (productId: string, quantity: number, unitPrice = 1_000) =>
     (await api().post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplier, documentNo: `RET2027${String(++no).padStart(9, '0')}`, documentDate: today(), stockWarehouseId: depo,
-      lines: [{ productName: 'Kalem', quantity, unit: 'Kg', unitPrice: 1_000, vatRate: 1, stockProductId: productId, stockUnitId: kg }] }).expect(201)).body.id as string;
+      lines: [{ productName: 'Kalem', quantity, unit: 'Kg', unitPrice, vatRate: 1, stockProductId: productId, stockUnitId: kg }] }).expect(201)).body.id as string;
   const newSupplier = async (name: string) => (await api().post('/finance/parties').send({ businessId: A.businessId, name, isSupplier: true }).expect(201)).body.id as string;
   const card = async (id = supplier) => (await api().get(`/purchasing/scorecard/${id}`).expect(200)).body;
 
@@ -85,7 +85,7 @@ describe('teslimde geri çevrilen mal', () => {
     const l = (await db.query('SELECT id FROM ledger_invoice_lines WHERE invoice_id = $1', [inv])).rows[0].id;
     return api().put(`/purchasing/invoices/${inv}/links`).send({ links: quantity ? [{ invoiceLineId: l, orderLineId: line, quantity }] : [], note: 'Fark biliniyor', ...body });
   };
-  const approve = (inv: string) => api().post(`/finance/invoices/${inv}/approve`).expect(200);
+  const approve = (inv: string) => api().post(`/finance/invoices/${inv}/approve`).send({ acknowledgePriceDeviation: true }).expect(200);
   const unapprove = (inv: string) => api().post(`/finance/invoices/${inv}/unapprove`).send({ reason: 'Yanlış onay' }).expect(200);
   const match = (id: string, inv: string) => api().post(`/purchasing/orders/${id}/matches`).send({ invoiceId: inv, note: 'Fark biliniyor' }).expect(201);
   const reject = (line: string, quantity: number, rejectedQuantity: number) => ({ orderLineId: line, quantity, rejectedQuantity, rejectReason: 'DAMAGED' });
@@ -225,6 +225,19 @@ describe('teslimde geri çevrilen mal', () => {
     await approve(inv); expect(await average(p)).toBe(before);
     expect(await level(p)).toBe(17);
     expect((await api().get(`/stock/products/${p}/insights`).expect(200)).body).toMatchObject({ purchaseQuantity90: 17, averageCost90: before });
+  });
+
+  it('iki faturadan düşülen ret, giden faturanın fiyatıyla geri döner', async () => {
+    const p = await product('Kaju'), o = await order(p), a = await invoice(p, 4, 1_000), b = await invoice(p, 6, 2_000);
+    await stockIn(p, 10, 500);
+    for (const inv of [a, b]) { await approve(inv); await match(o.id, inv); }
+    await receive(o.id, reject(o.line, 0, 10), 0).expect(201);
+    expect(await average(p)).toBe(500);
+    await unapprove(b); expect(await average(p)).toBe(500);
+    await unapprove(a); expect(await average(p)).toBe(500);
+    await approve(a); await approve(b); expect(await average(p)).toBe(500);
+    await unapprove(a); expect(await average(p)).toBe(500);
+    expect(await level(p)).toBe(10);
   });
 
   it('parti takipli üründe onay kaldırma ve iptal başka partiye dokunmaz', async () => {

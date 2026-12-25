@@ -92,18 +92,32 @@ export async function removeRefused(tx: Tx, entries: StockEntriesService, who: L
   await entries.postMovements(tx, who, inputs);
 }
 
-/** `removeRefused` ile düşülen malı düşüldüğü depoya, güne ve maliyetle geri koyar (ortalama maliyet bozulmaz). */
-export async function restoreRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, rows: readonly { lineId: string; base: Dec; date: Date; note: string }[]) {
+/**
+ * `removeRefused` ile düşülen malı düşüldüğü depoya, güne ve maliyetle geri
+ * koyar. Mal birkaç faturadan düşülmüşse önce `leaving` faturasının (girişi
+ * giden) payı döner; yoksa kalan malın ortalama maliyeti bozulur.
+ */
+export async function restoreRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, rows: readonly { lineId: string; base: Dec; note: string }[], leaving?: string) {
+  if (!rows.length) return;
+  const own = leaving ? await tx.stockEntryLine.findMany({ where: { entry: { invoiceId: leaving, status: 'ACTIVE' } }, select: { productId: true, baseCost: true, entry: { select: { warehouseId: true } } } }) : [];
   const inputs = [];
   for (const r of rows) {
+    const out = new Map<string, { warehouseId: string; productId: string; unitCost: Dec | undefined; businessDate: Date; left: Dec }>();
+    for (const m of await tx.stockMovement.findMany({ where: { sourceType: REFUSED, sourceId: r.lineId }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { warehouseId: true, productId: true, quantity: true, unitCost: true, costGiven: true, businessDate: true } })) {
+      const unitCost = m.costGiven ? (m.unitCost ?? undefined) : undefined;
+      const key = [m.warehouseId, m.productId, unitCost?.toString() ?? '', m.businessDate.getTime()].join('|');
+      const g = out.get(key) ?? { warehouseId: m.warehouseId, productId: m.productId, unitCost, businessDate: m.businessDate, left: ZERO };
+      out.set(key, { ...g, left: g.left.sub(m.quantity) });
+    }
+    const mine = (g: { warehouseId: string; productId: string; unitCost: Dec | undefined }) =>
+      own.some((l) => l.productId === g.productId && l.entry.warehouseId === g.warehouseId && (l.baseCost && g.unitCost ? l.baseCost.sub(g.unitCost).abs().lt(0.01) : !l.baseCost && !g.unitCost));
     let rest = r.base;
-    for (const m of await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: REFUSED, sourceId: r.lineId }, _sum: { quantity: true }, orderBy: { warehouseId: 'asc' } })) {
-      const out = (m._sum.quantity ?? ZERO).neg();
-      const quantity = out.lt(rest) ? out : rest;
+    const groups = [...out.values()].filter((g) => g.left.gt(0));
+    for (const { left, ...g } of [...groups.filter(mine), ...groups.filter((g) => !mine(g))]) {
+      const quantity = left.lt(rest) ? left : rest;
       if (quantity.lte(0)) continue;
       rest = rest.sub(quantity);
-      const last = await tx.stockMovement.findFirst({ where: { sourceType: REFUSED, sourceId: r.lineId, warehouseId: m.warehouseId, productId: m.productId, quantity: { lt: 0 } }, orderBy: { createdAt: 'desc' }, select: { unitCost: true, costGiven: true, businessDate: true } });
-      inputs.push({ warehouseId: m.warehouseId, productId: m.productId, type: 'PURCHASE' as const, quantity, unitCost: last?.costGiven ? (last.unitCost ?? undefined) : undefined, businessDate: later(r.date, last?.businessDate ?? r.date), sourceType: REFUSED, sourceId: r.lineId, note: r.note });
+      inputs.push({ ...g, type: 'PURCHASE' as const, quantity, sourceType: REFUSED, sourceId: r.lineId, note: r.note });
     }
   }
   await entries.postMovements(tx, who, inputs);
@@ -141,9 +155,9 @@ export async function ordersOfInvoice(tx: Tx, invoiceId: string): Promise<string
  * miktarı stoğa yazar; dönen: yazılan satır sayısı. Çağıran bağları ve faturanın
  * stok girişini önceden son hâline getirir; yalnız geri çevrilen geri konurken
  * (`refusedOnly`) giriş sonra iptal edilir ve fatura `except` ile verilir, yoksa
- * iptal eksik kalan miktarı başka partiden düşer.
+ * iptal eksik kalan miktarı başka partiden düşer. `leaving`: siparişten ayrılan fatura.
  */
-export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderIds: readonly string[], reason: string, { refusedOnly = false, except }: { refusedOnly?: boolean; except?: string } = {}): Promise<number> {
+export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderIds: readonly string[], reason: string, { refusedOnly = false, except, leaving = except }: { refusedOnly?: boolean; except?: string; leaving?: string } = {}): Promise<number> {
   const ids = [...new Set(orderIds)];
   if (!ids.length) return 0;
   await lockRows(tx, 'purchase_orders', ids);
@@ -173,7 +187,7 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
       // Geri çevrildiği için düşülen mal, karşılığı fatura girişi gittiyse geri konur.
       const back = refused.sub(backed.take(x.line, refused));
       if (back.gt(0)) {
-        restore.push({ lineId: x.line.id, base: back, date: x.receipt.receiptDate, note: `Sipariş S-${String(order.number).padStart(5, '0')} teslimi · ${reason}` });
+        restore.push({ lineId: x.line.id, base: back, note: `Sipariş S-${String(order.number).padStart(5, '0')} teslimi · ${reason}` });
         await tx.purchaseReceiptLine.update({ where: { id: x.line.id }, data: { rejectedStocked: back.eq(refused) ? 0 : convertQuantity(refused.sub(back), u.to, u.from) } });
       }
       // Stok biriminde 0'a yuvarlanan miktar hiçbir yoldan stoğa yazılamaz.
@@ -181,7 +195,7 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
       const quantity = covered.isZero() ? x.skipped : convertQuantity(base.sub(covered), u.to, u.from);
       if (quantity.gt(EPS)) enter.push({ ...x, quantity, left: covered.isZero() ? ZERO : x.skipped.sub(quantity), unitId });
     }
-    await restoreRefused(tx, entries, who, restore);
+    await restoreRefused(tx, entries, who, restore, leaving);
     if (!enter.length) continue;
 
     const supplier = await tx.ledgerParty.findUnique({ where: { id: order.supplierId }, select: { name: true } });

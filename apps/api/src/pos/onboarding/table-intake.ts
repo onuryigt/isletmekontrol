@@ -10,18 +10,20 @@ const words = (s: string) => fold(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 const digits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
 
 /**
- * Masa sayısı değil iletişim bilgisi: beş haneli sayı, tek tek yazılmış yedi rakam, alan koduyla
- * başlayan dizi ya da en az birinde üç hane olan eşit boyda olmayan parçalar ("321 45 67").
- * "101 102 103" ve "01-08, 09-16" masa numarasıdır.
+ * Masa sayısı değil iletişim bilgisi: beş haneli sayı ya da toplamı yedi haneyi bulan dizi. Artarak giden
+ * sayılar ("101 102 103", "1-50, 51-100") ve kısa sayılar ("10 12 14 16 18", "01-08, 09-16") masa numarasıdır.
  */
 const hasPhone = (s: string) => /\d{5,}/.test(s) || (s.match(/\d+(?:[\s().+\-/_,]+\d+)+/g) ?? []).some((run) => {
   const groups = run.match(/\d+/g)!, all = groups.join('');
   if (all.length < 7) return false;
-  return groups.every((g) => g.length === 1) || /^(?:(?:90|0090|0)[2-5]\d{9}|05\d{8})$/.test(all) || (groups.some((g) => g.length >= 3) && new Set(groups.map((g) => g.length)).size > 1);
+  if (/^(?:(?:90|0090|0)[2-5]\d{9}|05\d{8})$/.test(all) || groups.some((g) => g.length >= 3 && g.startsWith('0'))) return true;
+  if (groups.every((g, i) => !g.startsWith('0') && (i === 0 || Number(g) > Number(groups[i - 1])))) return false;
+  return groups.every((g) => g.length === 1) || (groups.some((g) => g.length >= 3) && !groups.every((g) => g.length === 3 && Number(g) <= MAX_TABLES));
 });
-const LINK = /@|:\/\/|www\.|[\p{L}\p{N}]\.(?:com|net|org|tr|io|app|biz|info|co|fr|ru|es|ly|me|gl|site|online|xyz|dev|link|shop|cafe|store|restaurant)(?![\p{L}\p{N}])|[\p{L}\p{N}]\s*\.\s*(?:com|net|org)(?![\p{L}\p{N}])|\.\p{L}{2,}\//u;
-/** Şifre sözü hiçbir masa açıklamasında geçmez; "kod" ve "pin" ise yalnız ardından değer gelirse sırdır. */
-const SECRET = /(?:ş|s)ifre|parola|password|passwort|contraseña|mot de passe|пароль|كلمة (?:ال)?(?:سر|مرور)|(?:token|anahtar)\p{L}*\s*[:=\d]|(?<!\p{L})(?:pin|pini|pinim)(?:\s+no)?\s*[:=\d]|(?<!\p{L})(?:kod|kodu|code|код|pass|clave|الرمز|رمز)\s*[:=]|\b(?:bearer|sk-|ipc_|ikpos_)|[\w-]{24,}/u;
+/** "bahçe.de 8" ve "Bahçe.Cafe 8" bağlantı değildir: ardından masa sayısı gelir. */
+const LINK = /@|:\/\/|www\.|[\p{L}\p{N}]\.(?:com|net|org|tr|io|app|biz|info|co|fr|ru|es|ly|me|gl|site|online|xyz|dev|link)(?![\p{L}\p{N}])|\p{L}\.(?:de|shop|cafe|store|restaurant)(?![\p{L}\p{N}]|\s*\d)|[\p{L}\p{N}]\s*\.\s*(?:com|net|org)(?![\p{L}\p{N}])|\.\p{L}{2,}\//u;
+/** Şifre sözü masa açıklamasında beklenmez; "kod" ve "pin" ise yalnız ardından değer gelirse sırdır. */
+const SECRET = /(?:ş|s)ifre|parola|password|passwort|contraseña|mot de passe|пароль|كلمة (?:ال)?(?:سر|مرور)|(?:token|anahtar)\p{L}*\s*[:=\d]|(?<!\p{L})(?:pin|pini|pinim)(?:\s+no)?\s*[:=\d]|(?<!\p{L})(?:kod|kodu|code|код|pass|wi-?fi|clave|الرمز|رمز)\s*(?:[:=]|\d{4,})|\b(?:bearer|sk-|ipc_|ikpos_)|[\w-]{24,}/u;
 
 /** Masa sayıları yan yana yazılabilir ("10 - 12 teras"); yalnız iletişim bilgisi, bağlantı ve sır reddedilir. */
 export function tableText(raw: string) {
@@ -70,7 +72,7 @@ export function validatedAreas(text: string, value: unknown): AreaDraft[] {
     const at = parts.findIndex((part) => {
       const list = words(part), numbers = list.filter((w) => /^\d+$/.test(w));
       // "2. kat" sıra sayısıdır, masa sayısı olduğu bilinemez.
-      if (/\d\.\s*\p{L}|[~≈?±]/u.test(part) || numbers.length !== 1 || Number(numbers[0]) !== count) return false;
+      if (/\d\.\s*\p{L}|[~≈?±%]|(?:^|\s)-\d/u.test(part) || numbers.length !== 1 || Number(numbers[0]) !== count) return false;
       const wanted = words(name);
       // "Salon 2" ya da "masa" bölüm adı sayılmaz: sayı adın parçası olabilir, ad boştur.
       if (wanted.some((w) => /\d/.test(w)) || wanted.every((w) => NEUTRAL.has(w))) return false;
