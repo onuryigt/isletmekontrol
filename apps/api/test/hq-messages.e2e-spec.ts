@@ -243,7 +243,7 @@ describe('Genel merkez ↔ şube yazışması ve öneriler', () => {
     const late = await api(A).get('/hq-messages?status=overdue').expect(200);
     expect(late.body.items.map((i: any) => i.id)).toEqual([c.id]);
     expect(late.body.items[0]).toMatchObject({ resolveOverdue: true, preview: 'Servis lazım.', firstReply: { waitingMinutes: 90, late: true } });
-    expect(late.body.counts.resolveOverdue).toBe(1);
+    expect(late.body.counts).toMatchObject({ resolveOverdue: 1, overdueAll: 1 });
 
     // Kendi yanının ikinci mesajı ilk yanıt sayılmaz; karşı yanınki sayılır ve sonra değişmez.
     expect((await api(mgr).post(`/hq-messages/${c.id}/messages`).send({ body: 'Acele edin.' }).expect(200)).body.firstReplyAt).toBeNull();
@@ -283,6 +283,7 @@ describe('Genel merkez ↔ şube yazışması ve öneriler', () => {
       await api(mgrKadikoy).get(`/hq-messages/attachments/${f.id}`).expect(404);
       await api(B, B).get(`/hq-messages/attachments/${f.id}`).expect(404);
     }
+    await api(A).post(`/hq-messages/${c.id}/messages`).field('body', 'Boş').attach('files', Buffer.alloc(0), 'bos.pdf').expect(400);
     // Biri geçersizse hiçbiri kalmaz.
     await api(A).post(`/hq-messages/${c.id}/messages`).field('body', 'Bozuk').attach('files', PDF, 'a.pdf').attach('files', Buffer.from('metin'), 'b.txt').expect(400);
     expect((await api(A).get(`/hq-messages/${c.id}`).expect(200)).body.messages).toHaveLength(1);
@@ -348,7 +349,37 @@ describe('Genel merkez ↔ şube yazışması ve öneriler', () => {
     const list = (await api(both).get('/hq-messages?kind=branch&status=unread').expect(200)).body;
     expect(list.items.map((i: any) => i.id)).not.toContain(c.id);
     const r = (await api(both).post(`/hq-messages/${c.id}/messages`).send({ body: 'Olur.' }).expect(200)).body;
-    expect(r).toMatchObject({ lastMessageSide: 'HQ', waitingOn: 'BRANCH' });
+    expect(r).toMatchObject({ lastMessageSide: 'HQ', waitingOn: 'BRANCH', waitingOnMe: false });
+    // Üst üste yazınca yan değişmez.
+    await api(both).post(`/hq-messages/${c.id}/messages`).send({ body: 'Listeyi atın.' }).expect(200);
+    const names = (await api(mgr).get(`/hq-messages/${c.id}`).expect(200)).body.messages.map((m: any) => m.sideLabel);
+    expect(names.slice(1)).toEqual(['Kadıköy', 'Kadıköy']);
+
+    await grant(both, 'BRANCH_MESSAGE', 'BRANCH');
+    const own = (await api(both).post('/hq-messages/peer').send({ fromBranchId: A.branchId, toBranchId: kadikoyId, subject: 'Kendi açtığı', body: 'Bir.' }).expect(201)).body;
+    const again = (await api(both).post(`/hq-messages/${own.id}/messages`).send({ body: 'Ek bilgi.' }).expect(200)).body;
+    expect(again).toMatchObject({ mySide: 'BRANCH', lastMessageSide: 'BRANCH', firstReplyAt: null, waitingOnMe: false, unread: false });
+    const ids = async (q: string) => (await api(both).get(`/hq-messages?kind=branch&${q}`).expect(200)).body.items.map((i: any) => i.id);
+    expect(await ids('status=waiting')).not.toContain(own.id);
+    expect(await ids('status=unread')).not.toContain(own.id);
+    // Sorumlu süzgeci satırla aynı şeyi söyler.
+    expect(await ids('assignee=none')).toContain(own.id);
+    await api(both).post(`/hq-messages/${own.id}/assignee`).send({ membershipId: both.membershipId }).expect(200);
+    expect([(await ids('assignee=me')).includes(own.id), (await ids('assignee=none')).includes(own.id)]).toEqual([true, false]);
+    // Üyelik bitince yazışma sorumlusuz sayılır.
+    await api(A).delete(`/members/${both.membershipId}`).expect(200);
+    const free = (await api(mgr).get('/hq-messages?kind=branch&assignee=none').expect(200)).body.items.map((i: any) => i.id);
+    expect(free).toContain(own.id);
+  });
+
+  it('arşivdeki şubeye yanıt yazılmaz; yetkilisi yazışmayı yalnız okur', async () => {
+    const oldId = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kapanan Şube' }).expect(201)).body.id;
+    const oldMgr = await invite('Şube Müdürü', [{ branchId: oldId }], 'Kapanan Müdür');
+    const c = (await api(mgr).post('/hq-messages/peer').send({ fromBranchId: A.branchId, toBranchId: oldId, subject: 'Kalan mal', body: 'Ne var?' }).expect(201)).body;
+    await app.get(PrismaService).run({ accountId: A.accountId } as never, (tx) => tx.branch.update({ where: { id: oldId }, data: { archivedAt: new Date() } }));
+    expect((await api(mgr).post(`/hq-messages/${c.id}/messages`).send({ body: 'Orada mısınız?' }).expect(409)).body).toMatchObject({ code: 'HQ_PEER_ARCHIVED', message: 'Kapanan Şube şubesi arşivde; yazışmaya yanıt yazılamaz.' });
+    expect((await api(oldMgr).get(`/hq-messages/${c.id}`).expect(200)).body).toMatchObject({ readOnly: true, waitingOnMe: false });
+    await api(mgr).post(`/hq-messages/${c.id}/close`).expect(200);
   });
 
   it('yalnız okuma izni yazışmayı gösterir, yazdırmaz', async () => {

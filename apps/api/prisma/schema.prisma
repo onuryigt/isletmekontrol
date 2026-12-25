@@ -14005,6 +14005,8 @@ model HqConversation {
   supportTicketId   String?   @map("support_ticket_id") @db.Uuid
   /// Şubeler arası yazışmada karşı şube; "HQ" yanının alanları ona aittir. Boşsa karşı yan genel merkezdir.
   peerBranchId      String?   @map("peer_branch_id") @db.Uuid
+  /// Son mesajı yazan üyelik: iki şubeyi de yöneten kişi kendi mesajının ardından yan değiştirmez.
+  lastMessageById   String?   @map("last_message_by_id") @db.Uuid
   hqAssigneeId      String?   @map("hq_assignee_id") @db.Uuid
   hqAssigneeName    String?   @map("hq_assignee_name")
   branchAssigneeId   String?  @map("branch_assignee_id") @db.Uuid

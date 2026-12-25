@@ -9,5 +9,7 @@ const dict: Record<string, string> = {
   "Bu kişi yazışmanın sizin yanınızda yetkili değil.": "هذا الشخص غير مخوّل من جانبك في هذه المراسلة.",
   "Çözüm hedefini yazışmayı açan yan ya da genel merkez değiştirir.": "لا يغيّر موعد الحل إلا الطرف الذي بدأ المراسلة أو الإدارة العامة.",
   "Yazışmanın sorumlusu oldunuz: {konu}": "أصبحت مسؤولًا عن المراسلة: {konu}",
+  "Boş dosya eklenemez.": "لا يمكن إرفاق ملف فارغ.",
+  "{sube} şubesi arşivde; yazışmaya yanıt yazılamaz.": "فرع {sube} مؤرشف؛ لا يمكن الرد على هذه المراسلة.",
 };
 export default dict;

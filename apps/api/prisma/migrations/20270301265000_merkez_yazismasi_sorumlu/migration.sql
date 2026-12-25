@@ -20,6 +20,7 @@ END $$;
 
 ALTER TABLE hq_conversations
   ADD COLUMN peer_branch_id uuid,
+  ADD COLUMN last_message_by_id uuid,
   ADD COLUMN hq_assignee_id uuid,
   ADD COLUMN hq_assignee_name text,
   ADD COLUMN branch_assignee_id uuid,

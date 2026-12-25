@@ -29,11 +29,12 @@ import { TasksService } from '../workforce/tasks.service';
 import { HqListQueryDto, HqToTaskDto, HqToTicketDto, StartConversationDto, StartPeerConversationDto } from './dto';
 import { HQ_CATEGORY_LABELS, firstReply, HqSide, otherSide, sideFor, unreadFor, waitState } from './hq-side';
 import { t, type Lang } from '../i18n/dictionary';
+import { tmsg } from '../i18n/msg';
 import { notifyLocalized, type Localized } from '../notices/localized-notify';
 import { trContains } from '../db/tr-search';
 
 type ConvRow = Prisma.HqConversationGetPayload<object>;
-type BranchInfo = BranchRef & { name: string };
+type BranchInfo = BranchRef & { name: string; archivedAt?: Date | null };
 type StoredFile = NonNullable<Awaited<ReturnType<typeof storeSupportFile>>>;
 type Where = Prisma.HqConversationWhereInput;
 
@@ -44,7 +45,7 @@ const START_MAX_BYTES = 2048 * 1024 * 1024;
 
 /**
  * Kişinin yazışmadaki yeri. `side` boşsa yalnız okur. İki şubeyi de yöneten
- * kişi şubeler arası yazışmada sırası gelen yandadır (`both`).
+ * kişi (`both`) sırası gelen yandadır; son mesajı kendi yazdıysa o yanda kalır.
  */
 interface Seat {
   side: HqSide | null;
@@ -85,14 +86,19 @@ export class HqMessagesService {
   }
 
   /** Kişinin yazışmadaki yeri; hiç göremiyorsa boş. */
-  private seat(access: Access, branch: BranchRef, peer: BranchRef | null, lastMessageSide: string): Seat | null {
+  private seat(access: Access, branch: BranchInfo, peer: BranchInfo | null, last: Pick<ConvRow, 'lastMessageSide' | 'lastMessageById'>): Seat | null {
     const own = sideFor(access, branch);
     const reads = (b: BranchRef) => access.coversBranch('HQ_MESSAGE_VIEW', b);
     if (!peer) return own ? { side: own, both: false } : reads(branch) ? { side: null, both: false } : null;
     const other = sideFor(access, peer);
-    if (own === 'BRANCH' && other === 'BRANCH') return { side: otherSide(lastMessageSide as HqSide), both: true };
-    if (own === 'BRANCH') return { side: 'BRANCH', both: false };
-    if (other === 'BRANCH') return { side: 'HQ', both: false };
+    // Arşivdeki şube adına yazılmaz; yetkilisi yazışmayı yalnız okur.
+    const asBranch = own === 'BRANCH' && !branch.archivedAt, asPeer = other === 'BRANCH' && !peer.archivedAt;
+    if (asBranch && asPeer) {
+      const wrote = last.lastMessageSide as HqSide;
+      return { side: last.lastMessageById === access.membershipId ? wrote : otherSide(wrote), both: true };
+    }
+    if (asBranch) return { side: 'BRANCH', both: false };
+    if (asPeer) return { side: 'HQ', both: false };
     return own || other || reads(branch) || reads(peer) ? { side: null, both: false } : null;
   }
 
@@ -104,10 +110,10 @@ export class HqMessagesService {
   private async load(tx: Tx, access: Access, id: string): Promise<Loaded> {
     const c = await tx.hqConversation.findUnique({ where: { id } });
     if (!c) throw new NotFoundException('Yazışma bulunamadı.');
-    const rows = await tx.branch.findMany({ where: { id: { in: [c.branchId, ...(c.peerBranchId ? [c.peerBranchId] : [])] } }, select: { id: true, businessId: true, name: true } });
+    const rows = await tx.branch.findMany({ where: { id: { in: [c.branchId, ...(c.peerBranchId ? [c.peerBranchId] : [])] } }, select: { id: true, businessId: true, name: true, archivedAt: true } });
     const branch = rows.find((b) => b.id === c.branchId);
     const peer = rows.find((b) => b.id === c.peerBranchId) ?? null;
-    const seat = branch && this.seat(access, branch, peer, c.lastMessageSide);
+    const seat = branch && this.seat(access, branch, peer, c);
     if (!branch || !seat) throw new NotFoundException('Yazışma bulunamadı.');
     return { c, branch, peer, seat };
   }
@@ -168,7 +174,8 @@ export class HqMessagesService {
       ...wait,
       waitingOnMe: !!side && wait.waitingOnMe,
       waitingOnName: wait.waitingOn && this.sideName(wait.waitingOn, branchName, peerName),
-      assignee: side && assignee(side),
+      /** İki yanı da yöneten kişide yanı boşsa öteki yanın sorumlusu. */
+      assignee: side && (assignee(side) ?? (seat.both ? assignee(otherSide(side)) : null)),
       /** Karşı yanın sorumlusu; yalnız okuyan iki yanı da `assignees` içinde görür. */
       otherAssignee: side && assignee(otherSide(side)),
       assignees: { HQ: assignee('HQ'), BRANCH: assignee('BRANCH') },
@@ -260,14 +267,29 @@ export class HqMessagesService {
         const between: Where = { peerBranchId: { not: null }, OR: [{ branchId: { in: ids } }, { peerBranchId: { in: ids } }] };
         return kind === 'hq' ? withHq : kind === 'branch' ? between : { OR: [withHq, between] };
       };
-      const waiting: Where = { status: 'OPEN', OR: [{ AND: [asBranch, { lastMessageSide: 'HQ' }] }, { AND: [asHq, { lastMessageSide: 'BRANCH' }] }] };
+      // İki şubeyi de yöneten kişi kendi yazdığı mesajı beklemez.
+      const notMine: Where = { OR: [{ peerBranchId: null }, { lastMessageById: null }, { lastMessageById: { not: access.membershipId } }] };
+      const waiting: Where = { status: 'OPEN', AND: [notMine], OR: [{ AND: [asBranch, { lastMessageSide: 'HQ' }] }, { AND: [asHq, { lastMessageSide: 'BRANCH' }] }] };
       const unread: Where = {
+        AND: [notMine],
         OR: [
           { AND: [asBranch, { lastMessageSide: 'HQ', OR: [{ branchReadAt: null }, { branchReadAt: { lt: f.lastMessageAt } }] }] },
           { AND: [asHq, { lastMessageSide: 'BRANCH', OR: [{ hqReadAt: null }, { hqReadAt: { lt: f.lastMessageAt } }] }] },
         ],
       };
-      const assigned = (id: string | null): Where => ({ OR: [{ AND: [asBranch, { branchAssigneeId: id }] }, { AND: [asHq, { hqAssigneeId: id }] }] });
+      const assigned = (id: string): Where => ({ OR: [{ AND: [asBranch, { branchAssigneeId: id }] }, { AND: [asHq, { hqAssigneeId: id }] }] });
+      // Üyeliği biten sorumlu yok sayılır; yoksa yazışma sahipsiz kalır.
+      const members = q.assignee === 'none' ? (await tx.membership.findMany({ where: { accountId: access.accountId, status: 'ACTIVE' }, select: { id: true } })).map((m) => m.id) : [];
+      const freeBranch: Where = { OR: [{ branchAssigneeId: null }, { branchAssigneeId: { notIn: members } }] };
+      const freeHq: Where = { OR: [{ hqAssigneeId: null }, { hqAssigneeId: { notIn: members } }] };
+      // İki şubeyi de yönetende iki yanın da sorumlusu olmamalı.
+      const unassigned: Where = {
+        OR: [
+          { AND: [asBranch, freeBranch, { OR: [{ peerBranchId: null }, { peerBranchId: { notIn: own } }] }] },
+          { AND: [asHq, freeHq, { branchId: { notIn: own } }] },
+          { AND: [asBranch, { peerBranchId: { in: own } }, freeBranch, freeHq] },
+        ],
+      };
       const late: Where = { status: 'OPEN', OR: [{ replyDueAt: { lt: now } }, { resolveDueAt: { lt: now } }] };
       const status = q.status ?? 'active';
       const where: Where = {
@@ -275,7 +297,7 @@ export class HqMessagesService {
           seen(q.branchId ? [q.branchId] : all),
           status === 'closed' ? { status: 'CLOSED' } : status === 'all' ? {} : { status: 'OPEN' },
           status === 'waiting' ? waiting : status === 'unread' ? unread : status === 'overdue' ? late : {},
-          q.assignee ? assigned(q.assignee === 'none' ? null : q.assignee === 'me' ? access.membershipId : q.assignee.toLowerCase()) : {},
+          q.assignee === 'none' ? unassigned : q.assignee ? assigned(q.assignee === 'me' ? access.membershipId : q.assignee.toLowerCase()) : {},
           q.q ? { OR: [trContains('subject', q.q), trContains('createdByName', q.q)] } : {},
         ],
       };
@@ -293,6 +315,8 @@ export class HqMessagesService {
         waitingOnMe: await count(waiting),
         overdue: await count(waiting, { replyDueAt: { lt: now } }),
         resolveOverdue: await count({ resolveDueAt: { lt: now } }),
+        /** `status=overdue` listesinin tam karşılığı. */
+        overdueAll: await count(late),
         assignedToMe: await count(assigned(access.membershipId)),
       };
       const names = await this.namesOf(tx, rows);
@@ -300,7 +324,7 @@ export class HqMessagesService {
       const items = rows.map((c) => {
         const branch = names.get(c.branchId)!;
         const peer = c.peerBranchId ? names.get(c.peerBranchId)! : null;
-        const seat = this.seat(access, branch, peer, c.lastMessageSide) ?? { side: null, both: false };
+        const seat = this.seat(access, branch, peer, c) ?? { side: null, both: false };
         return { ...this.view(c, seat, branch.name, peer?.name ?? null, now), preview: previews.get(c.id) ?? null };
       });
       const sides = new Set([...mine.values()].flatMap((b) => (b.side ? [b.side] : [])));
@@ -310,7 +334,7 @@ export class HqMessagesService {
 
   private async namesOf(tx: Tx, rows: ConvRow[]) {
     const ids = [...new Set(rows.flatMap((c) => [c.branchId, ...(c.peerBranchId ? [c.peerBranchId] : [])]))];
-    const branches = ids.length ? await tx.branch.findMany({ where: { id: { in: ids } }, select: { id: true, businessId: true, name: true } }) : [];
+    const branches = ids.length ? await tx.branch.findMany({ where: { id: { in: ids } }, select: { id: true, businessId: true, name: true, archivedAt: true } }) : [];
     return new Map(branches.map((b) => [b.id, b]));
   }
 
@@ -392,7 +416,8 @@ export class HqMessagesService {
         stored.set(cid, own);
         for (const f of files) {
           const s = await storeSupportFile(this.files, accountId, cid, f);
-          if (s) own.push(s);
+          if (!s) throw new BadRequestException('Boş dosya eklenemez.');
+          own.push(s);
         }
       }
       return await work(stored);
@@ -455,6 +480,7 @@ export class HqMessagesService {
         createdAt: p.now,
         lastMessageAt: p.now,
         lastMessageSide: p.side,
+        lastMessageById: access.membershipId,
         ...this.readData(p.seat, p.now, p.name),
       },
     });
@@ -544,6 +570,8 @@ export class HqMessagesService {
         await tx.$queryRaw`SELECT id FROM hq_conversations WHERE id = ${id}::uuid FOR UPDATE`;
         const r = await this.loadToWrite(tx, access, id);
         const { c, branch, peer, side, seat } = r;
+        const gone = peer && (branch.archivedAt ? branch : peer.archivedAt ? peer : null);
+        if (gone) throw new ConflictException({ statusCode: 409, code: 'HQ_PEER_ARCHIVED', message: tmsg('{sube} şubesi arşivde; yazışmaya yanıt yazılamaz.', { sube: gone.name }) });
         const name = await this.userName(tx, access);
         const now = new Date();
         await this.addMessage(tx, access, c.id, side, name, body, stored.get(id));
@@ -554,6 +582,7 @@ export class HqMessagesService {
             messageCount: { increment: 1 },
             lastMessageAt: now,
             lastMessageSide: side,
+            lastMessageById: access.membershipId,
             // Yanıt gelince beklenen zaman yerine geldi; yeni bir bekleme yoksa temizlenir.
             ...(c.lastMessageSide !== side ? { replyDueAt: null } : {}),
             ...(!c.firstReplyAt && side !== c.startedBy ? { firstReplyAt: now } : {}),
@@ -600,10 +629,13 @@ export class HqMessagesService {
         if (!m) throw new BadRequestException('Bu kişi yazışmanın sizin yanınızda yetkili değil.');
         name = m.user.fullName;
       }
-      if (before === target) return this.view(c, seat, branch.name, peer?.name ?? null);
+      if (before === target && !(seat.both && !target)) return this.view(c, seat, branch.name, peer?.name ?? null);
       const u = await tx.hqConversation.update({
         where: { id: c.id },
-        data: side === 'HQ' ? { hqAssigneeId: target, hqAssigneeName: name } : { branchAssigneeId: target, branchAssigneeName: name },
+        data: {
+          ...(side === 'HQ' || (seat.both && !target) ? { hqAssigneeId: target, hqAssigneeName: name } : {}),
+          ...(side === 'BRANCH' || (seat.both && !target) ? { branchAssigneeId: target, branchAssigneeName: name } : {}),
+        },
       });
       await audit(tx, access, { action: 'hq_message.assigned', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: (side === 'HQ' && peer ? peer : branch).id, number: c.number, name } });
       if (target) await this.notify(tx, access, { c: u, branch, peer }, side, (l) => t(l, 'Yazışmanın sorumlusu oldunuz: {konu}', { konu: c.subject }), c.subject, [target]);
@@ -626,6 +658,7 @@ export class HqMessagesService {
 
   async setStatus(access: Access, id: string, status: 'OPEN' | 'CLOSED') {
     return this.db.run(access, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM hq_conversations WHERE id = ${id}::uuid FOR UPDATE`;
       const { c, branch, peer, side, seat } = await this.loadToWrite(tx, access, id);
       if (c.status === status) return this.view(c, seat, branch.name, peer?.name ?? null);
       const name = await this.userName(tx, access);
@@ -635,7 +668,7 @@ export class HqMessagesService {
       });
       const u = await tx.hqConversation.update({
         where: { id: c.id },
-        data: { status, closedAt: status === 'CLOSED' ? now : null, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: side },
+        data: { status, closedAt: status === 'CLOSED' ? now : null, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: side, lastMessageById: access.membershipId },
       });
       await audit(tx, access, { action: status === 'CLOSED' ? 'hq_message.closed' : 'hq_message.reopened', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id, number: c.number } });
       return this.view(u, seat, branch.name, peer?.name ?? null);
@@ -674,7 +707,7 @@ export class HqMessagesService {
       await tx.hqMessage.create({
         data: { accountId: access.accountId, conversationId: c.id, side: 'HQ', authorMembershipId: access.membershipId, authorName: name, body: `Yazışmadan şubeye görev açıldı: ${task.title}` },
       });
-      await tx.hqConversation.update({ where: { id: c.id }, data: { taskId: task.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: 'HQ', hqReadAt: now, hqReadByName: name } });
+      await tx.hqConversation.update({ where: { id: c.id }, data: { taskId: task.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: 'HQ', lastMessageById: access.membershipId, hqReadAt: now, hqReadByName: name } });
       await audit(tx, access, { action: 'hq_message.to_task', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id, number: c.number, taskId: task.id } });
       return { taskId: task.id };
     });
@@ -688,7 +721,7 @@ export class HqMessagesService {
       const msgs = await tx.hqMessage.findMany({ where: { conversationId: r.c.id }, orderBy: { createdAt: 'desc' }, take: 5 });
       return { ...r, last: msgs.reverse() };
     });
-    const body = [`Şube: ${branch.name}`, ...last.map((m) => `${this.sideName(m.side as HqSide, branch.name, peer?.name ?? null)} · ${m.authorName}: ${m.body}`)].join('\n\n').slice(0, 5000);
+    const body = [`Şube: ${side === 'HQ' && peer ? peer.name : branch.name}`, ...last.map((m) => `${this.sideName(m.side as HqSide, branch.name, peer?.name ?? null)} · ${m.authorName}: ${m.body}`)].join('\n\n').slice(0, 5000);
     const ticket = await this.support.create(
       access,
       { category: dto.category, subject: c.subject.length >= 3 ? c.subject : `Yazışma #${c.number}`, body, context: { page: `/panel/sube-yazismalari/${c.id}` } },
@@ -701,7 +734,7 @@ export class HqMessagesService {
       await tx.hqMessage.create({
         data: { accountId: access.accountId, conversationId: c.id, side, authorMembershipId: access.membershipId, authorName: name, body: `Yazışma destek ekibine talep olarak iletildi (#${ticket.number}).` },
       });
-      await tx.hqConversation.update({ where: { id: c.id }, data: { supportTicketId: ticket.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: side } });
+      await tx.hqConversation.update({ where: { id: c.id }, data: { supportTicketId: ticket.id, messageCount: { increment: 1 }, lastMessageAt: now, lastMessageSide: side, lastMessageById: access.membershipId } });
       await audit(tx, access, { action: 'hq_message.to_ticket', entityType: 'HQ_CONVERSATION', entityId: c.id, meta: { branchId: branch.id, number: c.number, ticket: ticket.number } });
       return { ticketId: ticket.id, ticketNumber: ticket.number };
     });
