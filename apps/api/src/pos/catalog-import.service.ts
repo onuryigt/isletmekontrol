@@ -30,6 +30,7 @@ import { cleanBarcodes, I18nError, type I18nNames, normalizeI18n, priceCellToKur
 import { ProductImportDto, ProductImportRowDto } from './catalog-import.dto';
 import { noteNewItems } from './menu-changes';
 import { categoryPath, MAX_CATEGORY_DEPTH, PATH_SEPARATOR } from './menu-tree';
+import { type BatchSource, recordBatch } from './setup/batches';
 
 const PERM = 'POS_MANAGE';
 const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
@@ -405,7 +406,7 @@ export class PosCatalogImportService {
       const plan = planImport(dto.rows, await this.context(tx, dto.businessId), lang);
       const out = { summary: plan.summary, rows: plan.rows, newCategories: plan.newCategories.map((c) => ({ name: c.name, parent: c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey)?.name ?? null : null })) };
       if (dto.dryRun) return { ...out, created: 0, categoriesCreated: 0 };
-      const created = (await this.apply(tx, access, dto.businessId, plan)).length;
+      const created = (await this.apply(tx, access, dto.businessId, plan, { source: 'EXCEL' })).length;
       await audit(tx, access, {
         action: 'pos.items_imported',
         entityType: 'Business',
@@ -441,7 +442,7 @@ export class PosCatalogImportService {
   }
 
   /** Planı yazar, açılan ürünlerin kimliklerini `plan.items` sırasıyla döner. `active: false` ürünü taslak (satışa kapalı) açar. */
-  async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan, opts: { active?: boolean; categoryI18n?: ReadonlyMap<string, I18nNames> } = {}) {
+  async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan, opts: { active?: boolean; categoryI18n?: ReadonlyMap<string, I18nNames>; source: BatchSource }) {
     const ids = new Map(plan.newCategories.map((c) => [c.key, randomUUID() as string]));
     const catId = (key: string) => (key.startsWith('id:') ? key.slice(3) : ids.get(key)!);
     const catMax = await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } });
@@ -496,6 +497,8 @@ export class PosCatalogImportService {
       await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: extra.map((b) => b.barcode) }, item: { archivedAt: { not: null } } } });
       await tx.posMenuItemBarcode.createMany({ data: extra });
     }
-    return items.map((i) => i.id);
+    const itemIds = items.map((i) => i.id);
+    await recordBatch(tx, access, { businessId, source: opts.source, itemIds, groupIds: [...ids.values()] });
+    return itemIds;
   }
 }

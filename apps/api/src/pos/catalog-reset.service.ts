@@ -296,17 +296,7 @@ export class PosCatalogResetService {
     if (d.archiveSlotIds.length) await tx.posSetMenuSlot.updateMany({ where: { businessId, id: { in: d.archiveSlotIds } }, data: { archivedAt: now } });
     if (d.archiveCategoryIds.length) await tx.posMenuCategory.updateMany({ where: { businessId, id: { in: d.archiveCategoryIds } }, data: { archivedAt: now } });
 
-    // Yabancı anahtarı olmayan ayar kayıtları: silinen ürün/seçenek/kategoriye bağlı olanlar.
-    const branches = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
-    const targets = [...d.removeItemIds.map((id) => `item:${id}`), ...d.removeOptionIds.map((id) => `option:${id}`)];
-    if (targets.length && branches.length) await tx.posChannelPrice.deleteMany({ where: { branchId: { in: branches }, target: { in: targets } } });
-    if (branches.length && (d.removeItemIds.length || d.removeOptionIds.length)) {
-      await tx.posStockOut.deleteMany({ where: { branchId: { in: branches }, OR: [{ menuItemId: { in: d.removeItemIds } }, { optionId: { in: d.removeOptionIds } }] } });
-    }
-    if (d.removeItemIds.length || d.removeCategoryIds.length) {
-      await tx.posStationRoute.deleteMany({ where: { businessId, OR: [{ menuItemId: { in: d.removeItemIds } }, { menuCategoryId: { in: d.removeCategoryIds } }] } });
-    }
-    if (d.removeItemIds.length) await tx.posSlide.updateMany({ where: { businessId, menuItemId: { in: d.removeItemIds } }, data: { menuItemId: null } });
+    await clearLooseRefs(tx, businessId, { itemIds: d.removeItemIds, optionIds: d.removeOptionIds, categoryIds: d.removeCategoryIds });
 
     // Kalıcı silme (bağlı fiyat, barkod, seçim bağı, günlük sınır kayıtları yabancı anahtarla birlikte gider).
     if (d.removeItemIds.length) await tx.posMenuItem.deleteMany({ where: { businessId, id: { in: d.removeItemIds } } });
@@ -314,4 +304,18 @@ export class PosCatalogResetService {
     if (d.removeSlotIds.length) await tx.posSetMenuSlot.deleteMany({ where: { businessId, id: { in: d.removeSlotIds } } });
     if (d.removeCategoryIds.length) await tx.posMenuCategory.deleteMany({ where: { businessId, id: { in: d.removeCategoryIds } } });
   }
+}
+
+/** Yabancı anahtarı olmayan ayar kayıtları: silinecek ürün, seçenek ve kategoriye bağlı olanlar. */
+export async function clearLooseRefs(tx: Tx, businessId: string, d: { itemIds: string[]; optionIds: string[]; categoryIds: string[] }) {
+  const branches = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
+  const targets = [...d.itemIds.map((id) => `item:${id}`), ...d.optionIds.map((id) => `option:${id}`)];
+  if (targets.length && branches.length) {
+    await tx.posChannelPrice.deleteMany({ where: { branchId: { in: branches }, target: { in: targets } } });
+    await tx.posStockOut.deleteMany({ where: { branchId: { in: branches }, OR: [{ menuItemId: { in: d.itemIds } }, { optionId: { in: d.optionIds } }] } });
+  }
+  if (d.itemIds.length || d.categoryIds.length) {
+    await tx.posStationRoute.deleteMany({ where: { businessId, OR: [{ menuItemId: { in: d.itemIds } }, { menuCategoryId: { in: d.categoryIds } }] } });
+  }
+  if (d.itemIds.length) await tx.posSlide.updateMany({ where: { businessId, menuItemId: { in: d.itemIds } }, data: { menuItemId: null } });
 }

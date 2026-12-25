@@ -12,6 +12,7 @@ import { productKeyOf } from '../../sales/normalized';
 import { normKey } from '../../sales/parse';
 import { actorName } from '../../stock/stock-common';
 import { adminScope, saveSettings, settings } from '../delivery/settings';
+import { recordBatch } from '../setup/batches';
 
 class ApplyItemDto {
   @IsString() @Matches(/\S/) @Matches(/^[^\0]*$/) @MaxLength(120) name!: string;
@@ -99,6 +100,7 @@ export async function applyMenu(tx: Tx, access: Access, branchId: string, dto: A
   if (newCategories.length) await tx.posMenuCategory.createMany({ data: newCategories });
   await tx.posMenuItem.createMany({ data: newItems });
   if (cfg.qr.products.length > previousQrCount) await saveSettings(tx, scope, cfg);
+  await recordBatch(tx, access, { businessId, source: 'AI', itemIds: items.map(i => i.id), groupIds: newCategories.map(c => c.id!) });
   await audit(tx, access, { action: 'pos.items_imported', entityType: 'Business', entityId: businessId,
     meta: { source: 'onboarding', branchId, created: items.length, categories: newCategories.length, skipped: 0 } });
   return { items };

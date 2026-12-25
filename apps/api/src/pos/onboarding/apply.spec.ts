@@ -16,6 +16,7 @@ function fixture() {
     posDeliverySettings: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
     posMenuCategory: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
     posMenuItem: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
+    posSetupBatch: { create: jest.fn().mockResolvedValue({ id: 'yukleme' }) },
     auditLog: { create: jest.fn() },
   };
   return { db, tx: db as unknown as Tx };

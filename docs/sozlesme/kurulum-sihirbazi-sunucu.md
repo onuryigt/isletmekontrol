@@ -1,0 +1,76 @@
+# Kurulum sihirbazı: sunucu sözleşmesi (birinci dilim)
+
+Hepsi `POS_MANAGE` yetkisi ister. Yol: `/pos/setup/:branchId`. Kayıt şubeye aittir.
+Ürün, masa, kişi ve cihaz sayıları her okumada gerçek veriden gelir; başka sayfada yapılan değişiklik burada da görünür.
+
+## Okuma
+
+`GET /pos/setup/:branchId`
+
+- `version`: her yazmada gönderilir. Kayıt yoksa 0.
+- `currentStep`: kişinin kaldığı adım. `next`: ilk yapılmamış adım, hepsi bittiyse `null`.
+- `finishedAt`: bitirildiyse zamanı. Bitmiş kurulumun adımları da değiştirilebilir.
+- `steps[]`: sırayla `BUSINESS, HOURS, MENU, TABLES, PAYMENT, TEAM, DEVICES, TRIAL`.
+  - `status`: `OPEN`, `DONE`, `SKIPPED`. `answer`, `savedAt`, `savedByName`.
+  - `ready`: adımın gerçekten tamam olup olmadığı. `status: DONE` ve `ready: false` birlikte olabilir (örneğin ürünler sonradan silindi); ekran bunu göstermelidir.
+  - `relevant: false`: bu işletmeye sorulmaz (masası olmayana masa). Gizlenir.
+  - `required: true`: atlanamaz (`BUSINESS`, `MENU`, `PAYMENT`).
+  - `summary`:
+    - BUSINESS `{ business, branch, sector, suggestedServices }`
+    - HOURS `{ openHour, closeHour, dayCutoffHour }`
+    - MENU `{ active, drafts, zeroPrice, sampleSector }`. `zeroPrice` satışta olup fiyatı 0 olan ürün sayısıdır; sıfırdan büyükse uyarı gösterilir. İkram ürünü olabileceği için bitirmeyi engellemez.
+    - TABLES `{ areas, tables }`
+    - PAYMENT `{ methods, cash }`
+    - TEAM `{ members, pins }`: hesabın bütünü.
+    - DEVICES `{ terminals, printers }`
+    - TRIAL `{ closedTickets }`
+- `batches[]`: son 20 toplu ekleme. `kind` `MENU`/`TABLES`, `source` `AI`/`SAMPLE`/`EXCEL`/`TABLES`, `count`, `createdAt`, `createdByName`, `undoneAt`, `undoneByName`, `canUndo`.
+
+## Yazma
+
+| İstek | Gövde |
+|---|---|
+| `PUT steps/:step` | `{ version, services? }` yalnız BUSINESS, `{ version, method? }` yalnız MENU (`AI`, `SAMPLE`, `EXCEL`, `MANUAL`), ötekiler `{ version }` |
+| `POST steps/:step/skip` | `{ version }` |
+| `POST finish`, `POST reopen` | `{ version }` |
+
+`services`: `tables`, `counter`, `delivery`, `qr`; en az biri. Hepsi okumadaki yanıtı döner.
+
+Adımın kendi bilgisi var olan uçlarla kaydedilir (saatler, ödeme yöntemleri, kişiler, kasa eşleştirme). Ekran önce onu kaydeder, sonra adımı `DONE` yapar.
+
+Hatalar:
+
+- 409 `SETUP_CHANGED` `{ version }`: başka ekranda değişti. Yeniden okuyup kişinin yazdığını koruyarak sorulur.
+- 409 `SETUP_INCOMPLETE` `{ missing: [adım] }`: `finish` için eksik zorunlu adımlar.
+- 400 `SETUP_STEP_REQUIRED`: zorunlu adım atlanmaz.
+- 400 `SETUP_ANSWER_INVALID`
+
+## Toplu masa
+
+`POST tables` `{ dryRun, areas: [{ name, count, seats?, prefix? }] }`
+
+`count` bölümde olması istenen **toplam** masadır. Eksik kadarı eklenir, fazlasına dokunulmaz; aynı isteği yinelemek ikinci kez eklemez. Bölüm adı büyük/küçük harf ayırmaz. Önek verilmezse `Masa`, kişi sayısı verilmezse 4. Bölüm başına en çok 200, istekte en çok 20 bölüm.
+
+Yanıt: `{ dryRun, batchId, created, areas: [{ name, areaId, newArea, existing, added: [ad] }] }`. Eklenecek bir şey yoksa `batchId` boştur.
+
+Hatalar: 400 `SETUP_AREA_REPEATED`, 400 `POS_LAYOUT_FULL` (hiçbiri eklenmez).
+
+## Geri alma
+
+`POST batches/:id/undo` `{ dryRun, includeEdited? }`
+
+Yanıt: `{ dryRun, kind, removed: [{ id, name }], kept: [{ id, name, reason }], groups: [{ id, name }] }`. `groups` kaldırılan kategori ya da bölümlerdir.
+
+Ekran önce `dryRun: true` ile neyin kalkacağını ve neyin kalacağını gösterir, sonra onay alır.
+
+`reason`: `OPEN_TICKET` açık adisyonda, `USED` satışta ya da adisyonda kullanılmış, `RECIPE` reçetesi var, `IN_SET` menü ürününün içinde, `EDITED` eklendikten sonra düzenlenmiş. `includeEdited: true` yalnız `EDITED` olanları da kaldırır; öteki nedenler hiçbir zaman aşılmaz.
+
+- Ürün silinir; aynı menü yeniden yüklenebilir. Masa arşivlenir.
+- Menü bütün işletmenindir: yalnız işletme düzeyinde yetkili kişi geri alır (403). `canUndo` bunu söyler.
+- 409 `SETUP_BATCH_UNDONE`: daha önce geri alınmış.
+
+Bu sürümden önce yapılan yüklemelerin kaydı yoktur, listede görünmez.
+
+## Sonraki dilim
+
+Deneme satışlarının ayrılması ve silinmesi, işletme türüne göre hazır ayarlar, adım adım yapay zeka yardımı.
