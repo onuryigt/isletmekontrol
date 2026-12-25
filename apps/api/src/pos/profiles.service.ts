@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isRole, normalizePartial, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -27,7 +27,8 @@ export function parseLayer(raw: unknown, target: 'business' | 'profile' | 'termi
   try {
     const layer = normalizePartial(raw);
     if (target !== 'terminal' && 'marketplaceWatch' in layer) throw new SettingsError(tmsg('Yemek platformu eşitlemesi yalnız terminale özel ayarlardan değiştirilebilir.'));
-    if (target !== 'business' && ('mobileTips' in layer || 'breakQr' in layer)) throw new SettingsError(tmsg('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.'));
+    if (target !== 'business' && Object.keys(layer).some(isBusinessOnly)) throw new SettingsError(tmsg('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.'));
+    if (layer.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...layer }).includes(layer.mobileTipDefault)) throw new SettingsError(tmsg('Varsayılan bahşiş seçeneklerden biri olmalı.'));
     return layer;
   } catch (e) {
     if (e instanceof SettingsError) throw bad('POS_SETTINGS_INVALID', e.message);
@@ -150,6 +151,12 @@ export class PosProfilesService {
       const by = await actorName(tx, access);
       const offlineBefore = readOffline(before?.offline);
       const offline = dto.offline === undefined ? undefined : { ...offlineBefore, ...stripUndefined({ ...dto.offline }) };
+      // Bahşiş seçeneklerini bilmeyen ekran tam listeyi onlarsız yollar: kayıtlı tercih silinmez, null kaldırır.
+      if (settings) {
+        const saved = readLayer(before?.settings);
+        for (const k of MOBILE_TIP_KEYS) if (!(k in dto.settings!) && saved[k] !== undefined) Object.assign(settings, { [k]: saved[k] });
+        if (!('mobileTipDefault' in dto.settings!) && settings.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...settings }).includes(settings.mobileTipDefault)) delete settings.mobileTipDefault;
+      }
       const data = {
         ...(settings !== undefined ? { settings: settings as Prisma.InputJsonValue } : {}),
         ...(offline !== undefined ? { offline: offline as unknown as Prisma.InputJsonValue } : {}),

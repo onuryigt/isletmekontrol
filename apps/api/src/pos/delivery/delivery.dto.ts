@@ -2,6 +2,8 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 import { FormAnswerDto } from '../qr/feedback-forms.dto';
+import { ItemChannelsDto } from '../qr/channel-content.dto';
+import { PRICE_SOURCES, type PriceSource } from '../qr/price-source';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
@@ -160,32 +162,30 @@ export class QrItemDto {
   @IsUUID() itemId!: string;
   @IsOptional() @IsString() @MaxLength(48) tag?: string;
   @IsBoolean() hidden!: boolean;
+  /** Üye uygulamasında görünürlük; null ya da yoksa QR menüdeki `hidden` geçer. */
+  @IsOptional() @IsBoolean() showOnApp?: boolean | null;
   @IsInt() @Min(0) @Max(10000) rank!: number;
   @IsString() @MaxLength(300) description!: string;
   @IsString() @MaxLength(160) allergens!: string;
   @IsOptional() @IsInt() @Min(0) @Max(50000) calories?: number;
+  /** Şubeye özel hazırlama süresi (dakika); boşsa katalogdaki geçer. */
+  @IsOptional() @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
+  /** Ürünün bu menülerde görünen adı ve görseli. */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ItemChannelsDto) channels?: ItemChannelsDto | null;
   // qr2: görünme saat aralığı (şube saatiyle) ve günler (1 Pazartesi … 7 Pazar).
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) from?: string;
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) to?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) days?: number[];
 }
-export class MenuDto {
-  @IsBoolean() published!: boolean;
-  @IsBoolean() orders!: boolean;
-  @IsBoolean() calls!: boolean;
+/** Misafirin gördüğü içerik; taslakta durabilir (menu-draft.ts). */
+export class MenuContentDto {
   @IsBoolean() showRequestPrice!: boolean;
-  @IsBoolean() validateProductRequest!: boolean;
-  @IsBoolean() gps!: boolean;
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) start!: string;
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) end!: string;
   @Matches(/^#[a-fA-F0-9]{6}$/) color!: string;
   @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme!: string;
-  @IsOptional() @IsBoolean() kiosk?: boolean;
-  @IsOptional() @IsBoolean() direct?: boolean;
   /** false: QR menüde ürün önerisi gösterilmez. Gönderilmezse kayıtlı değer kalır. */
   @IsOptional() @IsBoolean() suggestions?: boolean;
-  /** qr2: siparişte misafir adı zorunlu. */
-  @IsOptional() @IsBoolean() requireName?: boolean;
+  /** Menüde ve siparişte geçen fiyatın kaynağı. Gönderilmezse kayıtlı değer kalır; null QR kanalına döner. */
+  @IsOptional() @IsIn(PRICE_SOURCES) priceSource?: PriceSource | null;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(200, { each: true }) slides?: string[];
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) instagram?: string;
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) facebook?: string;
@@ -198,6 +198,20 @@ export class MenuDto {
   @Matches(/^(\/pos\/images\/[\w./-]+)?$/) @MaxLength(200) logo!: string;
   @Matches(/^(\/pos\/images\/[\w./-]+)?$/) @MaxLength(200) cover!: string;
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => QrItemDto) products!: QrItemDto[];
+}
+/** Yayındaki menü: içerik ve hemen geçen işletim anahtarları. */
+export class MenuDto extends MenuContentDto {
+  @IsBoolean() published!: boolean;
+  @IsBoolean() orders!: boolean;
+  @IsBoolean() calls!: boolean;
+  @IsBoolean() validateProductRequest!: boolean;
+  @IsBoolean() gps!: boolean;
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) start!: string;
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) end!: string;
+  @IsOptional() @IsBoolean() kiosk?: boolean;
+  @IsOptional() @IsBoolean() direct?: boolean;
+  /** qr2: siparişte misafir adı zorunlu. */
+  @IsOptional() @IsBoolean() requireName?: boolean;
 }
 export class GuestDto {
   @IsUUID() session!: string;
@@ -216,6 +230,12 @@ export class RequestDto extends GuestDto {
   @IsOptional() @IsString() @MaxLength(40) guestName?: string;
   /** Yalnız kiosk: müşterinin girdiği işaretçi ya da masa numarası. */
   @IsOptional() @IsString() @MaxLength(40) callNumber?: string;
+  /** Yalnız kiosk: sipariş bu oturumda tanınan üyeye yazılır. */
+  @IsOptional() @IsBoolean() member?: boolean;
+  /** Yalnız kiosk: siparişte puanla (damga, üye indirimi) karşılanacak tutar, kuruş. */
+  @IsOptional() @IsInt() @Min(1) @Max(1_000_000_000) loyaltyAmount?: number;
+  /** Ürün puanında ödül alınacak kalemin sepetteki sırası (0'dan başlar). */
+  @IsOptional() @IsInt() @Min(0) @Max(39) loyaltyLine?: number;
 }
 export class FeedbackDto extends GuestDto {
   @IsOptional() @IsInt() @Min(1) @Max(5) stars?: number;

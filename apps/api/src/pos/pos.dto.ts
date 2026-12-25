@@ -87,6 +87,11 @@ export class MenuQueryDto {
   @IsUUID() businessId!: string;
 }
 
+export class CatalogQueryDto extends MenuQueryDto {
+  /** Yalnız bu etiketi taşıyan ürünler; kategoriler ve sayıları değişmez. */
+  @IsOptional() @IsUUID() tagId?: string;
+}
+
 export class BarcodeQueryDto extends MenuQueryDto {
   @IsOptional() @IsIn(['EAN13', 'S10']) format?: 'EAN13' | 'S10';
 }
@@ -111,6 +116,8 @@ export class CreateCategoryDto {
   // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
   @IsOptional() @IsBoolean() showOnQr?: boolean;
   @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  /** Üye uygulamasında görünürlük; null: QR menüdeki ayar geçer. */
+  @IsOptional() @IsBoolean() showOnApp?: boolean | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
   /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;
@@ -131,6 +138,8 @@ export class UpdateCategoryDto {
   // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
   @IsOptional() @IsBoolean() showOnQr?: boolean;
   @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  /** Üye uygulamasında görünürlük; null: QR menüdeki ayar geçer. */
+  @IsOptional() @IsBoolean() showOnApp?: boolean | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
   /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;
@@ -187,8 +196,12 @@ export class CreateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
+  /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
@@ -225,8 +238,12 @@ export class UpdateItemDto {
   /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
   @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
+  /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
+  @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) tagIds?: string[];
   @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
