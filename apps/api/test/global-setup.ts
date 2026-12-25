@@ -33,6 +33,7 @@ export default async function globalSetup() {
   );
   await admin.query(`DROP DATABASE IF EXISTS ${TEST_DB}`);
   await admin.query(`CREATE DATABASE ${TEST_DB}`);
+  await logSlowQueries(admin);
   const role = await admin.query(`SELECT 1 FROM pg_roles WHERE rolname = $1`, [APP_ROLE]);
   if (role.rowCount === 0) {
     await admin.query(`CREATE ROLE ${APP_ROLE} LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOBYPASSRLS`);
@@ -54,6 +55,25 @@ export default async function globalSetup() {
 
   mkdirSync(join(apiDir, '.pgtest'), { recursive: true });
   writeFileSync(join(apiDir, '.pgtest', 'env.json'), JSON.stringify({ ownerUrl, appUrl }));
+}
+
+/**
+ * 5 saniyeyi aşan sorgu planıyla, uzayan kilit beklemesi de sahibiyle veritabanı
+ * kaydına düşer: süre aşan testin nedeni CI kaydından okunur. Yalnız test
+ * veritabanıdır; süper kullanıcı olmayan bağlantıda ayar atlanır.
+ */
+async function logSlowQueries(admin: Client) {
+  const { rows } = await admin.query(`SELECT rolsuper FROM pg_roles WHERE rolname = current_user`);
+  if (!rows[0]?.rolsuper) return;
+  for (const [name, value] of [
+    ['session_preload_libraries', 'auto_explain'],
+    ['auto_explain.log_min_duration', '5s'],
+    ['auto_explain.log_nested_statements', 'on'],
+    ['auto_explain.log_parameter_max_length', '0'],
+    ['log_lock_waits', 'on'],
+  ]) {
+    await admin.query(`ALTER DATABASE ${TEST_DB} SET ${name} = '${value}'`);
+  }
 }
 
 function withDatabase(url: string, db: string) {

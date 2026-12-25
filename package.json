@@ -16,5 +16,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "nwsapi": "2.2.23"
   }
 }
