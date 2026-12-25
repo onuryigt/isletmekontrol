@@ -54,6 +54,14 @@ describe('E08 · terminal, mesai ve hesap sınırı', () => {
     const listed = (await terminal(d.deviceToken, token).get('/pos/terminal/work').expect(200)).body;
     expect(listed.tasks.find((t: any) => t.id === task.id).startedAt).toBeTruthy();
     expect((await terminal(d.deviceToken, token).post(start).send({ started: false }).expect(200)).body.startedAt).toBeNull();
+    // Merkez onayı isteyen görev kasadan bitirilince onaya gider ve listeden düşer; yanıtı kaybolan isteğin tekrarı da geçer.
+    const gated = (await api(a).post('/tasks').send({ branchId: a.branchId, assigneeId: member.membershipId, title: 'Afiş', approvalRequired: true }).expect(201)).body;
+    const finish = () => terminal(d.deviceToken, token).post(`/pos/terminal/tasks/${gated.id}/complete`).send({ done: true }).expect(201);
+    const sent = (await finish()).body;
+    expect(sent).toMatchObject({ status: 'OPEN', awaitingApproval: true });
+    expect((await finish()).body.submittedAt).toBe(sent.submittedAt);
+    const left = (await terminal(d.deviceToken, token).get('/pos/terminal/work').expect(200)).body;
+    expect(left.tasks.map((t: any) => t.id)).not.toContain(gated.id);
   });
 
   it('dil ve Self Servis ayarları işletme dışına taşınmaz', async () => {

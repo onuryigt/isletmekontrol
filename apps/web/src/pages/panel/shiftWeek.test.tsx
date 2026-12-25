@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Shift, ShiftTemplatePlan, ShiftWeekSummary } from '../../api/types';
 import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
 import { coverageRows, shiftsCsv } from './ShiftWeekInsights';
 

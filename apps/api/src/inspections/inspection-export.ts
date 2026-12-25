@@ -11,6 +11,7 @@ export async function inspectionExport(tx: Tx) {
   const photos = await tx.inspectionPhoto.findMany({ omit: { storageKey: true }, orderBy: { createdAt: 'asc' } });
   const photosByAnswer = new Map<string, typeof photos>();
   for (const p of photos) photosByAnswer.set(p.answerId, [...(photosByAnswer.get(p.answerId) ?? []), p]);
+  const appeals = await tx.inspectionAppeal.findMany({ orderBy: { createdAt: 'asc' } });
   const answersByInspection = new Map<string, unknown[]>();
   for (const a of answers) answersByInspection.set(a.inspectionId, [...(answersByInspection.get(a.inspectionId) ?? []), { ...a, photos: photosByAnswer.get(a.id) ?? [] }]);
   return {
@@ -18,6 +19,6 @@ export async function inspectionExport(tx: Tx) {
     questions: await tx.inspectionQuestion.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
     forms: await tx.inspectionForm.findMany({ orderBy: { createdAt: 'asc' } }),
     schedules: await tx.inspectionSchedule.findMany({ orderBy: { createdAt: 'asc' } }),
-    inspections: inspections.map((i) => ({ ...i, answers: answersByInspection.get(i.id) ?? [] })),
+    inspections: inspections.map((i) => ({ ...i, answers: answersByInspection.get(i.id) ?? [], appeals: appeals.filter((a) => a.inspectionId === i.id) })),
   };
 }

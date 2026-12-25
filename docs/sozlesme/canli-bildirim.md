@@ -48,11 +48,15 @@ data: {"topics":["TASKS"]}
 | `SHIFTS` | Kişinin vardiyası (yalnız not değişse de), vardiya talebi, açık vardiya | Vardiyalarım, Vardiya talepleri, Açık vardiyalar |
 | `REPORTS` | Rapor dosyası hazır ya da hazırlanamadı | Rapor dosyaları |
 | `FINANCE` | Toplu fatura okuma bitti (yeniden okuma dahil) ve öteki gider bildirimleri | Toplu fatura okuma |
+| `ASSISTANT_REPLIES` | Arka planda hazırlanan asistan yanıtı ilerledi ya da bitti, sohbet okundu (`asistan-arka-plan.md`) | Açık sohbet, sohbet listesi, okunmamış sayısı |
+| `TASKS` | Görev verildi, bitti; merkez onayına gönderildi, geri çekildi, onaylandı, geri gönderildi ya da onay beklerken silindi (`gorev-merkez-onayi.md`) | Görevler, onay kuyruğu ve sayısı, açık görev |
+| `INSPECTIONS` | Denetime itiraz edildi, itiraz geri alındı ya da karara bağlandı (`denetim-itirazi.md`) | Denetimler, açık denetim |
+| `COMPLAINTS` | Yeni ya da değişen QR görüşü, görüldü işareti (`qr-gorus-goruldu.md`) ve şikâyet | Görüşler, görülmemiş sayısı, şikâyetler |
 | ötekiler | O kategoride bildirim | O kategorinin sayfası |
 
-İzin kararı, kararı verebilecek öteki yöneticilere de gider: bekleyenler listesi kendiliğinden kısalır. Yayınlanan, kaldırılan ya da verilen açık vardiya şubede vardiya görebilen herkese gider (bildirim açılmasa da). Devir ya da takas teklifi kabul edilince teklifi açan kişiye de gider.
+İzin kararı, kararı verebilecek öteki yöneticilere de gider: bekleyenler listesi kendiliğinden kısalır. Yayınlanan, kaldırılan ya da verilen açık vardiya şubede vardiya görebilen herkese gider (bildirim açılmasa da). Onay kuyruğundan çıkan görev merkezdeki herkese, kapanan itiraz karar verebilen herkese ve itiraz edene, QR görüşü şubede satışı yöneten herkese gider; bunlar bildirim açmaz. Devir ya da takas teklifi kabul edilince teklifi açan kişiye de gider.
 
-"Hazır" ve "hazırlanamadı" mesajları için ayrı olay yoktur; bildirimin kendisi kullanılır: `REPORT_FILE_READY`, `REPORT_FILE_FAILED`, `FINANCE_INVOICE_BATCH_READ`.
+"Hazır" ve "hazırlanamadı" mesajları için ayrı olay yoktur; bildirimin kendisi kullanılır: `REPORT_FILE_READY`, `REPORT_FILE_FAILED`, `AI_REPLY_READY`, `AI_REPLY_FAILED`, `FINANCE_INVOICE_BATCH_READ`.
 
 ## 2. Bildirimler sayfası
 

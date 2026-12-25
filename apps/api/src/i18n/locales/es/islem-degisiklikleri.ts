@@ -118,6 +118,9 @@ const dict: Record<string, string> = {
   "Günde bir": "Una vez al día",
   "Haftada bir": "Una vez a la semana",
   "Ayda bir": "Una vez al mes",
+  "Merkez onayı ister": "Requiere aprobación de la central",
+  "Denetimi geçti": "Inspección superada",
+  "Sınav puanı": "Nota del examen",
 };
 
 export default dict;
