@@ -7,6 +7,7 @@ import type { Shift, ShiftCheck, ShiftIssue } from '../../api/types';
 import { fmtDay, startOfWeek } from '../../lib/format';
 import { blockingIssues, hoursText, shiftBlockConflict, shiftWarningConflict, warningIssues } from '../../lib/shiftIssues';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
+import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };

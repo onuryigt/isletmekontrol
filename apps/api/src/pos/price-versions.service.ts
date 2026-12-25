@@ -485,9 +485,12 @@ export class PosPriceVersionsService {
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId: v.businessId, status: 'DRAFT' }, select: { number: true } });
       if (draft) throw bad('POS_VERSION_DRAFT_OPEN', tmsg('Açık bir taslak var (#{number}). Önce onu yayınlayın ya da atın.', { number: draft.number }));
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id }, select: { scheduleId: true } });
+      // Liste birleştirilmez, bir kez açılıp aranır (IS TRUE bunu zorunlu kılar): bekleyenler dizini boşken alınan
+      // istatistikte planlayıcı tek satır bekleyip listeyi her fiyat için baştan tarıyordu (35.000 fiyat: iki dakika).
       const cancelled = await tx.$executeRaw`
-        UPDATE pos_menu_price_schedules s SET cancelled_at = ${now}::timestamp FROM ${idList(scheduleIds(lines))}
-        WHERE s.id = w.id AND s.account_id = ${access.accountId}::uuid AND s.applied_at IS NULL AND s.cancelled_at IS NULL`;
+        UPDATE pos_menu_price_schedules s SET cancelled_at = ${now}::timestamp
+        WHERE s.account_id = ${access.accountId}::uuid AND s.applied_at IS NULL AND s.cancelled_at IS NULL
+          AND (s.id IN (SELECT w.id FROM ${idList(scheduleIds(lines))})) IS TRUE`;
       await tx.posPriceVersionItem.updateMany({ where: { versionId: id }, data: { scheduleId: null } });
       const row = await tx.posPriceVersion.update({ where: { id }, data: { status: 'DRAFT', effectiveAt: null, publishedByName: null } });
       await audit(tx, access, { action: 'pos.price_version_unscheduled', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, cancelled } });
