@@ -750,6 +750,8 @@ export class HubServer {
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
     const known = this.d.ticket(e.ticketId);
+    const stale = payStale(cmd, known, this.otherPaid(e));
+    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now), ...(known ? {} : { paidElsewhere: true as const }) });
     if (cmd.cloudPhase === 'check') {
       // İkinci kasa yalnızca sorguyu hızlandırabilir. Kararı sunucu verir.
       if (await this.d.cloudPayment?.(e, 'check').catch(() => false)) return this.reply(e, 'accepted');
@@ -763,8 +765,6 @@ export class HubServer {
         return this.reject(e, 'PAY_STALE', 'Ana kasa kalanı doğrulayamadı. Kart çekmeyin.');
       }
     }
-    const stale = payStale(cmd, known, this.otherPaid(e));
-    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now), ...(known ? {} : { paidElsewhere: true as const }) });
     const held = this.payReservations.get(e.ticketId);
     // Yazıcı yanıtı beklenen gerçek bir tahsilat, geçici bir ayırmadan farklıdır.
     if (held?.localOp) {
