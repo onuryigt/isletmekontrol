@@ -48,8 +48,8 @@ export class FrameDto {
 export class ContentDto extends BusinessQueryDto {
   @IsIn(['STORY', 'SLIDER', 'POPUP', 'ARTICLE', 'INTRO']) kind!: 'STORY' | 'SLIDER' | 'POPUP' | 'ARTICLE' | 'INTRO';
   @IsString() @Length(1, 80) title!: string;
-  /** Yazıda (ARTICLE) zengin metin; ötekilerde en çok 600 karakter düz metin. */
-  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 30_000) body?: string | null;
+  /** Yazıda (ARTICLE) zengin metin; ötekilerde en çok 600 karakter düz metin. Yazının asıl sınırı düz metninde ölçülür. */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 100_000) body?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) summary?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 2000) coverUrl?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 560_000) imageUrl?: string | null;

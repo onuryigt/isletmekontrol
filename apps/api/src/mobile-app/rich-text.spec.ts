@@ -23,10 +23,15 @@ describe('yazının zengin metni', () => {
     expect(cleanRichText(`<a href='https://ornek.example/?a="b"&amp;c=1'>x</a><a href=/uye>y</a>`)).toBe('<a href="https://ornek.example/?a=&quot;b&quot;&amp;c=1" rel="noopener noreferrer">x</a><a href="/uye" rel="noopener noreferrer">y</a>');
   });
 
+  it('bağlantıdaki yarım karakter atılır', () => {
+    const out = cleanRichText('<a href="https://ornek.example/&#xD800;a&#57343;">x</a>');
+    expect(out).toBe('<a href="https://ornek.example/a" rel="noopener noreferrer">x</a>');
+  });
+
   it('düz metin ve kötü niyetli uzun girdi', () => {
     expect(plainText('<p>Kahve</p><p>&amp;&nbsp;çay</p>')).toBe('Kahve & çay');
     const start = Date.now();
-    cleanRichText('<a "'.repeat(7500));
-    expect(Date.now() - start).toBeLessThan(1000);
+    for (const part of ['<a "', '<!--', '<p>', '<p></b>', "<a '"]) cleanRichText(part.repeat(Math.floor(100_000 / part.length)));
+    expect(Date.now() - start).toBeLessThan(3000);
   });
 });
