@@ -345,7 +345,7 @@ function focusWithoutScroll(button: HTMLButtonElement | null) {
  * POS-5: bütün ödemeler (yöntem, tutar, bahşiş, alınan), bahşiş toplamı;
  * yetkiye göre "İade" ve "Yeniden aç".
  */
-export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Ticket | null; onNew(): void; onRefund?(t: Ticket): void; onReopen?(t: Ticket): void }) {
+export function PaidScreen({ ticket, onNew, onRefund, onReopen, persistent = true }: { persistent?: boolean; ticket: Ticket | null; onNew(): void; onRefund?(t: Ticket): void; onReopen?(t: Ticket): void }) {
   const ds = useDs();
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
@@ -366,7 +366,7 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
             </Typography>
             {ticket.queuedClose && (
               <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={paidWarningSx}>
-                <b>Kapandı (kuyrukta).</b> Ödeme bu cihazda kayıtlı. Bağlantı gelince sunucuya gönderilecek.
+                <b>Kapandı (kuyrukta).</b> {persistent ? 'Ödeme bu cihazda kayıtlı. Bağlantı gelince sunucuya gönderilecek.' : 'Ödeme yalnızca bellekte. Eşitleme bitene kadar bu sayfayı kapatmayın veya yenilemeyin.'}
               </Alert>
             )}
             {ticket.localPrintWarning && (

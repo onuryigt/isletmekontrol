@@ -7,7 +7,8 @@ import { openBasketTools } from './ticketPanelTestTools';
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ITEM_CAY, ITEM_TOST, offlineServer, pkg, renderPos, terminalOps } from './offlineTestKit';
 
@@ -332,4 +333,33 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(srv.applied.find((c) => c.type === 'PAY')).toMatchObject({ amount: 7500, expectedRemaining: 7500, tendered: 10000 });
     expect([...srv.tickets.values()][0].status).toBe('PAID');
   });
+});
+
+it('kalıcı depolama açılmadığında kesinti ödemesini önce sorar ve yalnız bellekte olduğunu belirtir', async () => {
+  const srv = offlineServer({ replay: true });
+  const factory = new IDBFactory();
+  vi.spyOn(factory, 'open').mockImplementation(() => { throw new Error('IDB unavailable'); });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  try {
+    renderPos(srv, { signedIn: true, factory });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    srv.net.down = true;
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
+    const take = () => screen.findByRole('button', { name: /^Ödemeyi al/ });
+    await userEvent.click(await take());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('₺15,00'));
+    expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).toBeNull();
+    if (!screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })) {
+      await userEvent.click(await screen.findByRole('button', { name: 'Nakit ile öde' }));
+    }
+    await userEvent.click(await take());
+    const done = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    expect(done).toHaveTextContent('yalnızca bellekte');
+    expect(done).not.toHaveTextContent('Ödeme bu cihazda kayıtlı');
+    srv.net.down = false;
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+  } finally { confirm.mockRestore(); }
 });

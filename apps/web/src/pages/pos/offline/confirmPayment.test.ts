@@ -41,3 +41,12 @@ it('kayıt yazılamıyorsa tahsilat başlamaz', async () => {
   await expect(a.confirm(item, pay)).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
   expect(pay).not.toHaveBeenCalled();
 });
+
+it('yanıt belirsiz ve kalıcı kayıt yoksa sekme yenilendiğinde aynı işlem incelemede kalır', async () => {
+  await expect(page().confirm(item, async retain => {
+    retain();
+    throw new Error('yanıt yok');
+  })).rejects.toThrow('yanıt yok');
+  expect(await page().interrupted('k')).toEqual([{ ...item, confirmation: true }]);
+  await expect(page().verify('k', 'tmp')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+});

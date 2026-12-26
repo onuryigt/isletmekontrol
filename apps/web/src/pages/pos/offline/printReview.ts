@@ -47,20 +47,22 @@ export class PrintReviews {
   }
 
   // İlk ağ veya veritabanı beklemesinden önce yaz. Yenilemede yalnız kontrol istenir.
-  async confirm<T>(entry: PrintReview, run: () => Promise<T>): Promise<T> {
+  async confirm<T>(entry: PrintReview, run: (retain: () => void) => Promise<T>): Promise<T> {
     const { terminalId, opId } = entry;
     const rows = this.confirmations(terminalId);
     if (!terminalId || rows.some(r => this.alias(r.ticketId) === this.alias(entry.ticketId))) throw review();
     try {
       sessionStorage.setItem(intentKey(terminalId), JSON.stringify([...rows, { ...entry, confirmation: true }]));
     } catch { throw review(); }
+    let retained = false;
     this.confirming.add(opId);
     try {
-      return await run();
+      return await run(() => { retained = true; });
     } finally {
       this.confirming.delete(opId);
       // Kesinleşen ödemeyi kayıt temizliği yüzünden başarısız gösterme.
-      try { this.clearConfirmation(terminalId, opId); }
+      if (retained) { for (const listener of this.listeners) listener(); }
+      else try { this.clearConfirmation(terminalId, opId); }
       catch { for (const listener of this.listeners) listener(); }
     }
   }

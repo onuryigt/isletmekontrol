@@ -573,6 +573,9 @@ export function useTicket(
       const res = await outcome;
       const ticket = res.status === 'ok' ? res.ticket : optimisticNow();
       if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review(true);
+      if (res.status !== 'ok' && !rt.db.persistent && !ticket.queuedClose) {
+        printWarning = ['Ödeme yalnızca bellekte. Eşitleme bitene kadar bu sayfayı kapatmayın veya yenilemeyin.', printWarning].filter(Boolean).join(' ');
+      }
       return { ticket: printWarning ? { ...ticket, localPrintWarning: printWarning } : ticket, queued: res.status !== 'ok' };
     },
     [rt, optimisticNow, baseOf, opsOf],
@@ -645,6 +648,10 @@ export function useTicket(
         return current.version === seen.version || (!!seen.tableId && !seen.payingAt &&
           !!current.payingAt && current.version === seen.version + 1);
       };
+      // Eşitlemeden önce sayfa kapanırsa bellek kuyruğu geri getirilemez.
+      if (o.queue && !rt.db.persistent && !window.confirm(
+        `${fmtMoney(cmd.amount ?? expectedRemaining ?? 0)} ödeme yalnızca bellekte tutulacak. Bağlantı gelmeden sayfayı yeniler veya kapatırsanız kayıt kaybolur. Devam edilsin mi?`
+      )) throw new ApiError(409, 'Ödeme kaydedilmedi. Bağlantı gelince tekrar deneyin.', 'POS_MEMORY_CANCELLED');
       const verify = (current: Ticket | null) => {
         if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId ||
             rt.terminalId !== terminalId ||
@@ -661,7 +668,7 @@ export function useTicket(
       return rt.printReviews.confirm({
         terminalId, opId, ticketId, membershipId: staff.membershipId, ticket: rt.ticketName(ticketId),
         amount: cmd.amount ?? expectedRemaining ?? 0, card: !!(o.card || cmd.matchLater), at: new Date().toISOString(),
-      }, async () => {
+      }, async retain => {
         await rt.verifyBeforePayment(ticketId);
         verify(serverRef.current);
         if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
@@ -697,7 +704,7 @@ export function useTicket(
           // Kalem veya kişi dağılımını düz tutar olarak yeniden göndermek
           // aynı bakiye ile farklı bir ödeme kaydı yaratabilir.
           const simpleCash = (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
-          if (o.cashFallback && simpleCash && !cmd.approval && !st && terminalId === rt.terminalId && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
+          if (o.cashFallback && rt.db.persistent && simpleCash && !cmd.approval && !st && terminalId === rt.terminalId && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
               rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
             try {
               return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label, false, 'recovery');
@@ -706,6 +713,7 @@ export function useTicket(
               // the server. Preserve that original key for reconciliation below.
             }
           }
+          if (!rt.db.persistent) retain();
           await rt.rememberLostOp({ opId, ticketId, label: o.label ?? 'Ödeme', at: new Date().toISOString(), membershipId: staff.membershipId });
           throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
         }
