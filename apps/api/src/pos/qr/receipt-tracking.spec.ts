@@ -46,6 +46,24 @@ it('yalnız takip seçilen gerçek fişe QR kod basar, ön izlemede geçerli ba�
   expect(readReceiptToken(link.hash.slice(1))).toEqual(scope);
 });
 
+it('dijital fiş 30 gün açılır; takip belirteci fişi açmaz', async () => {
+  const now = Date.now();
+  const digital = new URL(receiptTrackingUrl(scope, now, 'receipt')).hash.slice(1);
+  const day = 24 * 3600000;
+  expect(readReceiptToken(digital, now + 29 * day, 'receipt')).toEqual(scope);
+  expect(() => readReceiptToken(digital, now + 30 * day, 'receipt')).toThrow(NotFoundException);
+  expect(() => readReceiptToken(digital, now)).toThrow(NotFoundException);
+  expect(() => readReceiptToken(token(now), now, 'receipt')).toThrow(NotFoundException);
+
+  const blocks = defaultBlocks('BILL');
+  blocks.find((b) => b.type === 'QR')!.options.digitalReceipt = true;
+  const tx = { posReceiptTemplate: { findMany: async () => [{ blocks, stationIds: [] }] }, posPrintSettings: { findUnique: async () => null } } as unknown as Tx;
+  const { document } = await new PosReceiptsService().document(tx, { ...scope, businessId: randomUUID() }, 'BILL', sampleBill(), { columns: 42, trackingTicketId: scope.ticketId });
+  const link = new URL(document.lines.find((l) => l.kind === 'qr')!.value!);
+  expect(readReceiptToken(link.hash.slice(1), Date.now(), 'receipt')).toEqual(scope);
+  expect(JSON.stringify(document.lines)).toContain('Fişinizi telefonunuzda açın');
+});
+
 it('hesap ve şube kapsamını doğrular, yalnız durum döndürür', async () => {
   const findFirst = jest.fn().mockResolvedValue({ status: 'PAID', deliveries: [], customerName: 'Gizli' });
   const findMany = jest.fn().mockResolvedValue([{ status: 'READY' }, { status: 'SENT' }]);

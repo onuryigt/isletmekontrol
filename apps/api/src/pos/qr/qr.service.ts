@@ -2,6 +2,7 @@ import { marketPaused } from '../../modules/market-runtime';
 import { branchWeekNow } from '../../settings/holiday-calendar';
 import { syncFeedbackComplaint } from '../complaints/complaints';
 import { formFeedback, guestForm, sameFeedback, writeAnswers } from './feedback-forms';
+import { digitalReceipt } from './digital-receipt';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -81,6 +82,7 @@ export class QrService {
     @Optional() @Inject(SMS_SENDER) private sms?: SmsSender) { }
 
   receiptStatus(token: unknown) { return receiptStatus(this.db, token); }
+  digitalReceipt(token: unknown) { return digitalReceipt(this.db, token); }
 
   /** Menünün yayında olduğunu ve şubenin açık olduğunu doğrular; gel-al siparişi de buradan geçer. */
   async context(tx: Tx, s: MenuScope, term?: TerminalCtx, preview?: MenuContentDto) {

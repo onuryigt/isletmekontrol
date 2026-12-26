@@ -159,6 +159,7 @@ const BILL_BLOCKS: BlockSpec[] = [
     common: [],
     options: [
       { key: 'orderTracking', label: 'Sipariş takibi için 6 saatlik QR kod kullan', type: 'boolean', default: false },
+      { key: 'digitalReceipt', label: 'Karekodla 30 gün dijital fiş', type: 'boolean', default: false, help: 'Müşteri fişin ürünlerini, tutarlarını ve ödemelerini telefonunda görür; sipariş takibi de aynı koddan açılır. Karekodu gören herkes açabilir. Müşteri ve personel adı yazılmaz.' },
       { key: 'url', label: 'QR bağlantısı', type: 'url', default: '', help: 'Boşsa şube bilgisindeki QR bağlantısı.' },
       { key: 'caption', label: 'QR üstü metin', type: 'text', default: '' },
     ],

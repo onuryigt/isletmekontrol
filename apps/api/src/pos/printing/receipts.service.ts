@@ -111,8 +111,10 @@ export class PosReceiptsService {
     const effKind = templateKindFor(kind, data);
     const [tpl, settings] = await Promise.all([activeTemplate(tx, scope, effKind, opts.stationId), this.printSettings(tx, scope.businessId)]);
     const blocks = tpl ? safeBlocks(effKind, tpl.blocks) : defaultBlocks(effKind);
-    if (effKind === 'BILL' && 'wifi' in data && opts.trackingTicketId && blocks.some(b => b.enabled && b.type === 'QR' && b.options.orderTracking === true)) {
-      data = { ...data, trackingUrl: receiptTrackingUrl({ accountId: scope.accountId, branchId: scope.branchId, ticketId: opts.trackingTicketId }) };
+    const qr = blocks.filter((b) => b.enabled && b.type === 'QR');
+    const digital = qr.some((b) => b.options.digitalReceipt === true);
+    if (effKind === 'BILL' && 'wifi' in data && opts.trackingTicketId && (digital || qr.some((b) => b.options.orderTracking === true))) {
+      data = { ...data, trackingUrl: receiptTrackingUrl({ accountId: scope.accountId, branchId: scope.branchId, ticketId: opts.trackingTicketId }, Date.now(), digital ? 'receipt' : 'tracking') };
     }
     if (effKind === 'REPORT' && 'summary' in data) {
       const noSaleOpened = await tx.posDeviceCommand.count({

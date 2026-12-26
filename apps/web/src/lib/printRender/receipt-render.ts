@@ -433,8 +433,9 @@ function renderBill(out: Out, b: ReceiptBlock, d: BillReceiptData, cfg: RenderSe
       if (cfg.notesOnBill && d.ticketNote) out.text(`Not: ${d.ticketNote}`, s);
       return;
     case 'QR': {
-      if (opt(b, 'orderTracking', false)) {
-        out.text('Siparişinizi takip edin', { align: 'center' });
+      const receipt = opt(b, 'digitalReceipt', false);
+      if (receipt || opt(b, 'orderTracking', false)) {
+        out.text(receipt ? 'Fişinizi telefonunuzda açın' : 'Siparişinizi takip edin', { align: 'center' });
         if (d.trackingUrl) out.lines.push({ kind: 'qr', value: d.trackingUrl, align: 'center' });
         else out.text('[Takip kodu baskıda oluşur]', { align: 'center' });
         return;
