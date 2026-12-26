@@ -16,6 +16,14 @@ const sozluk: Record<string, string> = {
   "Şu anda başka personel ve PIN işlemleri sürüyor. Biraz sonra yeniden deneyin.": "Andere Personal- und PIN-Änderungen laufen gerade. Versuchen Sie es in Kürze erneut.",
   "Kişinin bilgileri siz düzenlerken değişti. Sayfayı yenileyip yeniden deneyin.": "Die Angaben dieser Person wurden während Ihrer Bearbeitung geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
   "Kişinin çalıştığı şubelerden birinde PIN yönetme yetkiniz yok; kişiyi o şubeden çıkaramazsınız.": "Sie dürfen in einer der Filialen dieser Person keine PINs verwalten und können sie deshalb nicht aus dieser Filiale entfernen.",
+  "Başka bir şube": "Andere Filiale",
+  "Bu kişinin yetkileri sizinkinden geniş. PIN'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.": "Diese Person hat weitergehende Rechte als Sie. Ihre PIN kann sie selbst oder eine Führungskraft mit weitergehenden Rechten festlegen.",
+  "Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.": "Für diese Person ist ein Austritt erfasst. Wenn sie wieder arbeiten soll, stellen Sie sie über die Personenkarte wieder ein.",
+  "Bu kişi yetkiniz dışındaki bir şubede de çalışıyor. Bu işlemi bütün şubelerini yöneten biri yapabilir.": "Diese Person arbeitet auch in einer Filiale außerhalb Ihrer Rechte. Das kann jemand tun, der alle ihre Filialen verwaltet.",
+  "Bu kişinin yetkileri sizinkinden geniş. Bu değişikliği daha yetkili bir yönetici yapabilir.": "Diese Person hat weitergehende Rechte als Sie. Eine Führungskraft mit weitergehenden Rechten kann diese Änderung vornehmen.",
+  "Bu rolün izinleri sizinkinden geniş. Bu rolü daha yetkili bir yönetici değiştirebilir ya da silebilir.": "Diese Rolle hat weitergehende Rechte als Sie. Eine Führungskraft mit weitergehenden Rechten kann sie ändern oder löschen.",
+  "Bu kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, elindeki nakdi teslim alıp vardiyayı kapatın.": "Diese Person hat eine nicht abgeschlossene Kurierschicht. Schließen Sie zuerst auf dem Verkaufsbildschirm die Lieferungen ab, nehmen Sie das Bargeld entgegen und beenden Sie die Schicht.",
+  "Bu roldeki {sayi} kişinin kapanmamış kurye vardiyası var. Önce satış ekranında paketleri sonuçlandırın, ellerindeki nakdi teslim alıp vardiyaları kapatın.": "Personen in dieser Rolle mit nicht abgeschlossener Kurierschicht: {sayi}. Schließen Sie zuerst auf dem Verkaufsbildschirm die Lieferungen ab, nehmen Sie das Bargeld entgegen und beenden Sie die Schichten.",
 };
 
 export default sozluk;

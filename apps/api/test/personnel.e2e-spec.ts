@@ -849,7 +849,7 @@ describe('personel kartı ve özlük dosyası', () => {
       expect((await audits('member.rehired'))[0].meta).toMatchObject({ previousReason: 'RESIGNED' });
     });
 
-    it('eski "pasif" anahtarı ayrılış sayılmaz; ayrılmış kişi oradan etkinleştirilirse ayrılış bilgisi kalkar', async () => {
+    it('eski "pasif" anahtarı ayrılış sayılmaz; ayrılmış kişi oradan yalnız kartın sürümüyle etkinleşir ve ayrılış bilgisi kalkar', async () => {
       await api(A).patch(`/members/${cem.membershipId}`).send({ status: 'DISABLED' }).expect(200);
       const passive = (await api(A).get('/personnel/people?state=PASSIVE').expect(200)).body;
       expect(passive.people.map((p: any) => p.user.fullName)).toEqual(['Cem Kadıköylü']);
@@ -857,7 +857,10 @@ describe('personel kartı ve özlük dosyası', () => {
       // Pasif kişi için de ayrılış kaydedilebilir.
       await api(A).post(`/personnel/people/${cem.membershipId}/departure`).send({ leftOn: istDay(-2), reason: 'CONTRACT_END' }).expect(200);
       expect((await api(A).get('/personnel/people?state=DEPARTED').expect(200)).body.people).toHaveLength(1);
-      const back = (await api(A).patch(`/members/${cem.membershipId}`).send({ status: 'ACTIVE' }).expect(200)).body;
+      const departed = (await api(A).get(`/personnel/people/${cem.membershipId}`).expect(200)).body.person;
+      expect((await api(A).patch(`/members/${cem.membershipId}`).send({ status: 'ACTIVE' }).expect(409)).body.code).toBe('MEMBER_DEPARTED');
+      expect((await api(A).get(`/personnel/people/${cem.membershipId}`).expect(200)).body.person).toEqual(departed);
+      const back = (await api(A).patch(`/members/${cem.membershipId}`).send({ status: 'ACTIVE', expectedVersion: departed.version }).expect(200)).body;
       expect(back.status).toBe('ACTIVE');
       const card = (await api(A).get(`/personnel/people/${cem.membershipId}`).expect(200)).body;
       expect(card.person).toMatchObject({ state: 'ACTIVE', leftOn: null, leaveReason: null });

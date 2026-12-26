@@ -18,10 +18,15 @@ import { useAccess } from '../../../lib/session';
 import { PinDialog } from './common';
 import { t } from '../../../i18n';
 
-/** Davette PIN alanı gösterilsin mi: satış ekranı modülü açık, davet eden PIN yönetebiliyor, rolde satış yetkisi var. */
-export function useInvitePinAllowed(role: Role | undefined) {
+/**
+ * Davette PIN: satış ekranı modülü açık, davet eden PIN yönetebiliyor ve rolde satış yetkisi varsa sorulur (`field`).
+ * Onay ya da kasa yönetimi yetkisi taşıyan rolde kişi PIN'ini kendisi belirler (`own`).
+ */
+export function useInvitePin(role: Role | undefined): 'field' | 'own' | null {
   const { data: access } = useAccess();
-  return !!role && access?.modules?.POS !== false && can(access, 'POS_MANAGE') && role.permissions.some((p) => p.permission === 'POS_SELL');
+  const has = (...keys: string[]) => !!role?.permissions.some((p) => keys.includes(p.permission));
+  if (access?.modules?.POS === false || !can(access, 'POS_MANAGE') || !has('POS_SELL')) return null;
+  return has('POS_APPROVE', 'POS_MANAGE') ? 'own' : 'field';
 }
 
 /** Davet formunda isteğe bağlı satış ekranı PIN'i. Boşsa gönderilmez; kural istemcide anında söylenir. */

@@ -6,9 +6,10 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 
 import type { Access, BranchRef } from '../access/access';
-import { getPermission } from '../access/permissions';
+import { permissionLabel } from '../access/role-text';
 import { tillRoleProblem, type ScopedPermission } from '../access/till-permissions';
 import type { Tx } from '../db/prisma.service';
+import type { Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { moduleDisabled } from '../modules/errors';
 
@@ -19,19 +20,19 @@ export const TILL_MAX_BRANCHES = 20;
 
 export type TillBlockedReason = 'NO_SELL' | 'NOT_TILL_PERMISSION' | 'ABOVE_YOUR_RIGHTS';
 
-/** Rolü bu yetkili kasa personeline verebilir mi? Birden çok engel varsa sıradaki ilki döner. */
-export function tillRoleCheck(access: Access, role: { isOwner: boolean; permissions: ScopedPermission[] }) {
+/** Rolü bu yetkili kasa personeline verebilir mi? Birden çok engel varsa sıradaki ilki döner. İzin adları `lang` dilindedir. */
+export function tillRoleCheck(access: Access, role: { isOwner: boolean; permissions: ScopedPermission[] }, lang: Lang) {
   const problem = tillRoleProblem(role);
   const blockedReason: TillBlockedReason | null = problem?.blockedReason ?? (access.canGrant(role.permissions) ? null : 'ABOVE_YOUR_RIGHTS');
   return {
     allowed: !blockedReason,
     blockedReason,
-    blockedPermissions: (problem?.blockedPermissions ?? []).map((p) => ({ ...p, label: getPermission(p.permission)?.label ?? p.permission })),
+    blockedPermissions: (problem?.blockedPermissions ?? []).map((p) => ({ ...p, label: permissionLabel(p.permission, lang) })),
   };
 }
 
-export function assertTillRole(access: Access, role: { isOwner: boolean; permissions: ScopedPermission[] }): void {
-  const { allowed, blockedReason, blockedPermissions } = tillRoleCheck(access, role);
+export function assertTillRole(access: Access, role: { isOwner: boolean; permissions: ScopedPermission[] }, lang: Lang): void {
+  const { allowed, blockedReason, blockedPermissions } = tillRoleCheck(access, role, lang);
   if (allowed) return;
   throw new BadRequestException({
     statusCode: 400,

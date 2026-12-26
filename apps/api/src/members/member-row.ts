@@ -1,5 +1,6 @@
 /** Kişi listesindeki satır: GET /members ve kasa personeli ekleme aynı biçimi döner. */
 import type { Access } from '../access/access';
+import { managesMember } from '../access/member-visibility';
 import { emailText, loginTypeOf } from './login-type';
 import { memberVersion } from './member-version';
 import { canRemoveTillStaff } from './till-rules';
@@ -64,5 +65,7 @@ export function memberRow(access: Access, m: MemberRowSource) {
     shiftEnabled: m.shiftEnabled,
     leftOn: m.leftOn ? m.leftOn.toISOString().slice(0, 10) : null,
     leaveReason: m.leaveReason,
+    /** Kişinin bütün birimlerini yönetebilir mi? Kaydetme de aynı kurala bakar. */
+    manageable: managesMember(access, m.units),
   };
 }
