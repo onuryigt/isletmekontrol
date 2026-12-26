@@ -101,7 +101,7 @@ export interface PaymentDeps {
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
   view?: Ticket | null;
   /** PAY gönderimi (kuyruk ya da doğrudan; yanıt kaybında anahtarla sorgu). Verilmezse `run`. */
-  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
+  runPay?(cmd: Extract<TicketCommand, { type: 'PAY' }>, opts: { queue: boolean; card?: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }>;
 }
 
 /** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
@@ -481,7 +481,7 @@ export function usePayments(d: PaymentDeps) {
               throw new ApiError(409, CHECK_PAYMENT, 'POS_PAYMENT_CHANGED');
             }
             return dd.runPay
-              ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, cashFallback: method.kind === 'CASH' && !a, label })
+              ? dd.runPay({ ...cmd, ...(a ? { approval: a } : {}) } as Extract<TicketCommand, { type: 'PAY' }>, { queue: false, card: CARD_LATER_KINDS.has(method.kind), cashFallback: method.kind === 'CASH' && !a, label })
               : { ticket: await dd.run({ ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand) };
           },
           override?.label ?? `${method.name} · ${fmtMoney(intent.amount)}`,

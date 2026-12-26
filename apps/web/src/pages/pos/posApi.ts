@@ -140,6 +140,8 @@ export function createPosApi(deps: PosApiDeps) {
     syncReport: (report: SyncReport) => api.post<unknown>('/pos/terminal/sync-reports', report, staff()),
     // ---- POS-10b: çevrimdışı ödeme ----
     /** İşlem bu anahtarla sunucuda uygulandı mı (yanıtı kaybolan ödeme yeniden denenmeden önce sorulur). */
+    abandonPayment: (clientOpId: string, body: { ticketId: string; startedByMembershipId: string; amount: number; approval?: { membershipId: string; pin: string } }) =>
+      api.post<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}/abandon`, body, staff()),
     opStatus: (clientOpId: string) => api.get<OpStatus>(`/pos/ops/${encodeURIComponent(clientOpId)}`, staff()),
     /** Kuyruktaki nakit adisyona işlenemedi: kasa farkı. */
     cashDiff: (body: CashDiffBody) => api.post<unknown>('/pos/offline/cash-diffs', body, staff()),
@@ -174,7 +176,7 @@ export function createPosApi(deps: PosApiDeps) {
     /** Sebepler, indirim türleri, politika, onay kuralları ve kişinin yetki bayrakları. */
     ops: () => api.get<TerminalOps>('/pos/terminal/ops', staff()),
     /** İşlemi onaylayabilecek kişiler (PIN'i olan, POS_APPROVE ve işlemin yetkisi olan). */
-    approvers: (action: ApprovalAction) => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
+    approvers: (action: ApprovalAction | 'PAYMENT_ABANDONED') => api.get<Approver[]>(`/pos/terminal/approvers?action=${encodeURIComponent(action)}`, staff()),
     // ---- POS-5: ödeme, cari, personel puanı ----
     checkPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/check`, {}, staff()),
     cancelPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/cancel`, {}, staff()),

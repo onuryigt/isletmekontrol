@@ -15,7 +15,7 @@ import { cachedMenuRevision, POS_PACKAGE_KEY, readCachedPackage } from '../../..
 import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
-import { PrintReviews } from './printReview';
+import { PrintReviews, type PrintReview } from './printReview';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
@@ -29,7 +29,7 @@ import { idbRelayLog } from './hub/server';
 
 // applied:false only means no event yet. Allow in-flight PAYs to settle before a manual review.
 const PAYMENT_REVIEW_DELAY_MS = 120_000;
-type LostPayment = { opId: string; ticketId: string; label: string; at: string; membershipId: string };
+type LostPayment = { amount?: number; card?: boolean; terminalId?: string; opId: string; ticketId: string; label: string; at: string; membershipId: string };
 
 type ServerPrintJob = NonNullable<OpStatus['print']>['jobs'][number];
 const UNCERTAIN = 'Teslim belirsiz. Çıktıyı kontrol edin.';
@@ -1156,44 +1156,115 @@ export class OfflineRuntime {
   async rememberLostOp(op: LostPayment) {
     this.lostPayments.set(op.opId, op);
     await this.updateLost(new Set());
+    if (op.terminalId && op.amount && this.db.persistent) {
+      try {
+        await this.printReviews.begin({ ...op, ticket: this.ticketName(op.ticketId), terminalId: op.terminalId,
+          amount: op.amount, card: !!op.card, confirmation: true });
+        this.printReviews.finish(op.opId);
+      } catch { /* Kayıp ödeme kaydı ve sekme koruması devam eder. */
+        return false;
+      }
+    }
     void this.log.add('queued', op.label + ' · Ödeme sonucu bilinmiyor. Yeniden tahsil etmeyin.');
+    return true;
   }
 
   /** A new tap on an unresolved ticket only checks the old operation. Never turn
    * that same gesture into a second PAY, even if the old response has just arrived. */
+  hasLostPayment(ticketId: string) {
+    return [...this.lostPayments.values()].some(op => op.ticketId === ticketId);
+  }
+
+  async paymentReviewApprovers(member: string, terminalId: string) {
+    const token = this.o.getSessionToken();
+    const valid = () => token && token === this.o.getSessionToken() && this.staff?.membershipId === member &&
+      this.terminalId === terminalId && !this.offline;
+    if (!valid()) throw new Error();
+    const result = await this.api(token).approvers('PAYMENT_ABANDONED');
+    if (!valid()) throw new Error();
+    return result;
+  }
+
   async verifyBeforePayment(ticketId: string) {
-    await this.printReviews.verify(this.terminalId, ticketId);
+    if (!this.hasLostPayment(ticketId)) await this.printReviews.verify(this.terminalId, ticketId);
     const blocked = () => new ApiError(409, 'Önceki ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
     const unresolved = async () => {
       try { return (await this.listLost()).some(op => op.ticketId === ticketId); }
       catch { throw blocked(); }
     };
     if (!await unresolved()) return;
-    await this.checkLostOps(ticketId);
+    await this.checkLostOps();
     if (await unresolved()) throw blocked();
     throw new ApiError(409, 'Önceki işlem sorgulandı. Yeni tahsilat yapılmadı. Adisyonu ve ödeme geçmişini kontrol edin.', 'POS_PAY_REVIEW');
   }
 
-  async checkLostOps(reviewTicketId?: string) {
+  // İşlem sorgusu tahsilat yapmaz. Tek başına bir "bulunamadı" yanıtı
+  // yeni tahsilat izni değildir; yalnız elle kontrol seçeneğini açabilir.
+  async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }) {
+    const token = this.o.getSessionToken();
+    const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
+      this.o.getSessionToken() === token && !this.offline;
+    if (!token || !current()) return 'unknown';
+    const api = this.api(token);
+    const ticketId = this.engine.ticketAlias(row.ticketId);
+    let status = await api.opStatus(row.opId).catch(() => null);
+    if (!current() || status?.clientOpId !== row.opId) return 'unknown';
+    if (status.applied === false && !status.abandoned && !status.ticket && !status.payment && !status.cashDiff && !status.print &&
+        !this.outbox.byOp(row.opId) && Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS) {
+      if (!abandon) return 'missing';
+      status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
+      if (!current() || status?.clientOpId !== row.opId) return 'unknown';
+    }
+    if (status.cashDiff) return 'difference';
+    if (status.ticketId && status.ticketId !== ticketId) return 'unknown';
+    if (status.ticket && status.ticket.id !== ticketId) return 'unknown';
+    if (status.applied === false && status.abandoned?.at && status.ticketId === ticketId && !status.payment) return 'abandoned';
+    if (status.applied !== true || !status.ticket || !status.payment?.id || status.payment.amount !== row.amount) return 'unknown';
+    await this.publishSettlement(status.ticket);
+    if (!current()) return 'unknown';
+    if (status.payment.status === 'SUCCESS') return 'recorded';
+    if (status.payment.status === 'FAILED' || status.payment.status === 'VOIDED') return 'failed';
+    return 'unknown';
+  }
+
+  // Ana kasadaki eski bakiye yeni bir ayırmaya açılmadan önce güncellenir.
+  private async publishSettlement(ticket: Ticket) {
+    this.engine.noteTicket(ticket);
+    const latest = this.engine.knownTicket(ticket.id) ?? ticket;
+    await this.snapshots.saveTicket(latest);
+    this.outbox.touch();
+    for (const fn of [...this.ticketListeners]) fn(latest);
+  }
+
+  async finishPaymentReview(row: PrintReview) {
+    await this.updateLost(new Set([row.opId]));
+    await this.printReviews.remove(row.terminalId, row.opId);
+  }
+
+  async checkLostOps() {
     if (this.conn.offline) return;
-    this.checkingLost ??= this.resolveLost(reviewTicketId).catch(() => undefined).finally(() => { this.checkingLost = null; });
+    this.checkingLost ??= this.resolveLost().catch(() => undefined).finally(() => { this.checkingLost = null; });
     return this.checkingLost;
   }
 
-  private async resolveLost(reviewTicketId?: string) {
+  private async resolveLost() {
     const resolved = new Set<string>();
     for (const op of await this.listLost()) {
       try {
         const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
-        if (st?.clientOpId !== op.opId) continue;
+        if (st?.clientOpId !== op.opId || st.cashDiff || (st.ticketId && st.ticketId !== op.ticketId)) continue;
+        if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
+          (op.amount !== undefined && op.amount !== st.payment.amount))) continue;
         if (st.applied === true && st.ticket?.id === op.ticketId) {
-          this.serverTicket(st.ticket);
+          await this.publishSettlement(st.ticket);
           this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · İşlem kaydı bulundu. Yeniden tahsil etmeyin. Ödeme durumunu kontrol edin.' });
           void this.log.add('sent', op.label + ' · İşlem kaydı bulundu (' + ticketLabel(st.ticket) + ').');
-        } else if (st.applied === false && op.ticketId === reviewTicketId && Date.now() - Date.parse(op.at) >= PAYMENT_REVIEW_DELAY_MS) {
-          this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · Sunucuda işlem kaydı bulunamadı. Tahsilattan önce cihazı kontrol edin.' });
-          void this.log.add('discarded', op.label + ' · Sunucuda işlem kaydı bulunamadı.');
+        } else if (st.applied === false && st.abandoned?.at && st.ticketId === op.ticketId && !st.payment && (!st.ticket || st.ticket.id === op.ticketId)) {
+          this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · İşlem sunucuda alınmadı olarak kapatıldı.' });
+          void this.log.add('discarded', op.label + ' · İşlem sunucuda kapatıldı.');
         } else continue;
+        if (op.terminalId) await this.printReviews.remove(op.terminalId, op.opId);
+        else if (this.lostPayments.has(op.opId)) this.printReviews.clearConfirmation(this.terminalId, op.opId);
         resolved.add(op.opId);
       } catch { /* Keep unresolved until a later independent status check. */ }
     }
