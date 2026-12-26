@@ -4,6 +4,8 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { ApiUsageRecorder } from '../src/api-access/api-key.guard';
+import { PrismaService } from '../src/db/prisma.service';
+import { removeStockOuts } from '../src/pos/stock-out-locks';
 import { as, testEnv } from './helpers';
 import { Till, tillKit } from './pos-kasa-gun-kit';
 
@@ -191,6 +193,37 @@ describe('dış programdan sipariş ve adisyon: sınır durumları', () => {
     } finally {
       if (before === undefined) delete process.env.API_RATE_LIMIT_PER_MIN;
       else process.env.API_RATE_LIMIT_PER_MIN = before;
+    }
+  });
+
+  it('toplu temizlik satırları satışla aynı sırada kilitler', async () => {
+    const [holder, probe] = [0, 1].map(() => new Client({ connectionString: testEnv().ownerUrl }));
+    await Promise.all([holder.connect(), probe.connect()]);
+    const db = k.app.get(PrismaService);
+    try {
+      for (const order of [[high, low], [low, high]]) {
+        // Yazılma sırası ne olursa olsun: büyük kimlikli satır tutulurken temizlik küçüğünü çoktan almış olmalı.
+        await sql('DELETE FROM pos_stock_outs WHERE branch_id = $1', [k.A.branchId]);
+        for (const id of order) await sql("INSERT INTO pos_stock_outs (id, account_id, branch_id, menu_item_id, name, set_by_name) VALUES ($1, $2, $3, $4, 'Deneme', 'Deneme')", [randomUUID(), k.A.accountId, k.A.branchId, id]);
+        const { pid } = (await holder.query('SELECT pg_backend_pid() AS pid')).rows[0];
+        const at = (id: string, wait = '') => ({ text: `SELECT 1 FROM pos_stock_outs WHERE branch_id = $1 AND menu_item_id = $2 FOR UPDATE ${wait}`, values: [k.A.branchId, id] });
+        await holder.query('BEGIN');
+        await holder.query(at(high));
+        const done = db.run({ accountId: k.A.accountId }, (tx) => removeStockOuts(tx, { branchId: k.A.branchId, remaining: null }));
+        let taken = false;
+        try {
+          for (let i = 0; i < 50; i++) {
+            await sleep(60);
+            if ((await probe.query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid])).rowCount) break;
+          }
+          taken = await probe.query(at(low, 'NOWAIT')).then(() => false, (e: { code: string }) => e.code === '55P03');
+        } finally {
+          await holder.query('ROLLBACK');
+        }
+        expect([await done, taken]).toEqual([2, true]);
+      }
+    } finally {
+      await Promise.all([holder.end(), probe.end()]);
     }
   });
 });
