@@ -57,7 +57,7 @@ export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
 });
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
+export function offlineServer(opts: { unsent?: boolean; replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps> | null; serviceBp?: number; layout?: 'PHONE' } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -108,7 +108,7 @@ export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; car
       const item = pkg.items.find((i) => i.id === body.menuItemId)!;
       const i = lines.findIndex((l) => l.menuItemId === item.id);
       const qty = (i >= 0 ? lines[i].quantity : 0) + (body.quantity ?? 1);
-      const line: TicketLine = { id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
+      const line: TicketLine = { ...(opts.unsent ? { sent: false } : {}), id: i >= 0 ? lines[i].id : `line-${item.id.slice(-1)}`, menuItemId: item.id, kind: 'ITEM', name: item.name, code: null, categoryName: null, unitPrice: item.price, quantity: qty, total: lineTotal(item.price, qty), taxRateBp: 1000, addedByName: 'Ayşe Yılmaz', note: null, configKey: null, children: [], displayUnitPrice: item.price, displayTotal: lineTotal(item.price, qty) };
       if (i >= 0) lines[i] = line;
       else lines.push(line);
       added.set(body.clientOpId, [line.id]);

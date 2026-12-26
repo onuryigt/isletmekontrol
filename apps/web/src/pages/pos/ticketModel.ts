@@ -23,7 +23,7 @@ import {
 
 import { kitchenSend, markKitchenLines } from './offline/kitchenGuard';
 import { tmpOwner } from './offline/outbox';
-import { changesPrice, reprice } from './ticketPricing';
+import { changesPrice, lastPriceTime, reprice } from './ticketPricing';
 export { vatOf } from '../../lib/posPricing/money';
 
 export interface PendingOp {
@@ -221,13 +221,13 @@ export function applyOptimistic(
   // eski ödemeye kampanya kazandıramaz, saat geçince ödenmiş fiş açılamaz.
   const first = pending.findIndex(p => p.outbox && p.cmd.type === 'PAY');
   if (first < 0) return applyBatch(ticket, pending, items, groups, pricing);
-  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, pending[first].createdAt);
+  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing);
   if (!paid || first + 1 === pending.length) return paid;
   return applyBatch(paid, pending.slice(first + 1), items, groups, pricing);
 }
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
-  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, paidAt?: string): TicketView | null {
+  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let unknown = false;
   let base = ticket ?? EMPTY;
@@ -340,7 +340,8 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   const drop = dropsLimited(base, pricing);
   if (!drop && !touched && !pays.length) return base;
   // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
-  const totals = drop || touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base, items, pricing, paidAt) : null;
+  const edits = pending.filter(p => changesPrice(p.cmd));
+  const totals = drop || touched && edits.length ? reprice(lines, base, items, pricing, lastPriceTime(edits)) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   const view = adjusted.size ? { ...next, hubAdjustedAdds: [...adjusted] } : next;
