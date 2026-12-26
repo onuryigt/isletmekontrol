@@ -403,8 +403,9 @@ export class PanoService {
    * Kasa kaynaklarının veri tazeliği (SALES_VIEW kapsamındaki şubeler): kaynak
    * kaynak ve şube başına tek satır. İşletme düzeyindeki kaynağın adı ve hatası
    * yalnız işletmenin tamamını görene gider; şubesini gören müdür durumu görür.
+   * `branchIds` yalnız dönecek şube satırlarını seçer: yetkiyi genişletmez, sayıları değiştirmez.
    */
-  freshness(access: Access, q: PanoQuery, now = new Date()) {
+  freshness(access: Access, q: PanoQuery, branchIds?: readonly string[], now = new Date()) {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satışları görme yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       const branches = (await this.branches(tx, access, 'SALES_VIEW', q, now)) ?? [];
@@ -484,6 +485,7 @@ export class PanoService {
           };
         }),
         now,
+        branchIds,
       );
       return { asOf: now.toISOString(), sources, counts, ...perBranch };
     });
