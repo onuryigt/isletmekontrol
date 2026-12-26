@@ -14,7 +14,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { guideFor } from '../pos-hub/error-guide';
 import { hashApiKey } from '../sales/sources.service';
-import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, RotateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
+import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, ORDER_GROUPS, RotateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
 import { apiRateLimitPerMinute, DATA_API_KEY_PREFIX, keyPrefixFor, newDataApiKey, usageDay } from './api-key.guard';
 
 export const API_LOG_RETENTION_DAYS = 90;
@@ -42,6 +42,9 @@ export const API_REASON_LABEL: Record<string, string> = {
   VALIDATION: 'İstek doğrulanamadı',
   BAD_RANGE: 'Tarih aralığı geçersiz',
   NOT_FOUND: 'Kayıt bulunamadı',
+  IDEMPOTENCY_REQUIRED: 'Tekrar kimliği gönderilmedi',
+  IDEMPOTENCY_CONFLICT: 'Tekrar kimliği başka istekte kullanılmış',
+  PRICE_NOT_ALLOWED: 'Dışarıdan fiyat gönderildi',
   SERVER_ERROR: 'Sunucu hatası',
 };
 
@@ -110,6 +113,7 @@ export class ApiAccessService {
         acceptsDataGroups: true,
         acceptsRotation: true,
         acceptsCatalogGroups: true,
+        acceptsOrderGroups: true,
         limits: { perMinute: apiRateLimitPerMinute(), retentionDays: API_LOG_RETENTION_DAYS, prefix: DATA_API_KEY_PREFIX },
         archivable,
         keys: keys.map((k) => ({
@@ -157,6 +161,7 @@ export class ApiAccessService {
     if (dto.scope === 'POS_READ' && dto.dataGroups) throw new BadRequestException('POS okuma anahtarında veri grubu seçilmez.');
     const dataGroups = dto.dataGroups ?? [];
     if (dataGroups.includes('CATALOG_WRITE') && dto.scope !== 'READ_WRITE') throw new BadRequestException('Katalog yazma izni yalnız "okuma ve yazma" anahtarına verilir.');
+    if (dataGroups.some((g) => (ORDER_GROUPS as readonly string[]).includes(g)) && dto.scope !== 'READ_WRITE') throw new BadRequestException('Sipariş, müşteri ve adisyon izinleri yalnız "okuma ve yazma" anahtarına verilir.');
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= now.getTime() + 60_000) throw new BadRequestException('Son kullanma tarihi ileri bir tarih olmalı.');
     return this.db.run(access, async (tx) => {

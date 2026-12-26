@@ -49,3 +49,11 @@ export function customerRefOf(raw: string | null | undefined, env: NodeJS.Proces
   const code = normalizeMemberCode(v);
   return code ? `c:${code}` : null;
 }
+
+/** Ekranda gösterilen maskeli müşteri bilgisi ("0532 *** ** 67", "Kart ••1234"). */
+export function maskCustomer(raw: string): string | null {
+  const phone = normalizeMobile(raw);
+  if (phone) return `0${phone.slice(2, 5)} *** ** ${phone.slice(-2)}`;
+  const code = normalizeMemberCode(raw);
+  return code ? `Kart ••${code.slice(-4)}` : null;
+}

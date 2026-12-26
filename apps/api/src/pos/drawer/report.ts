@@ -16,6 +16,7 @@ import { attention, mean, money, sum, treatWarning } from './rules';
 import { tillCash } from './till-cash';
 import { branchTills } from './tills';
 import type { ReportFilter } from './drawer.dto';
+import { undoneEvents } from '../undone-events';
 import { soldOptions } from './option-items';
 import { dayWindow } from './session-day';
 import { paymentBreakdown } from './breakdown';
@@ -331,19 +332,19 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportScope =
   });
   const completed = rows.filter(s => s.type === 'SALE');
   const { payments, refunds, collections } = await tenders(tx, p, filter);
-  const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId, ...(tables && { tableId: { in: tables } }) }, createdAt: range, terminalId, membershipId: memberId,
+  const logged = await tx.posTicketEvent.findMany({ where: { ticket: { branchId, ...(tables && { tableId: { in: tables } }) }, createdAt: range, terminalId, membershipId: memberId,
     type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
-    select: { type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
+    select: { id: true, type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
+  const undone = logged.some(e => VOIDS.includes(e.type) || e.type === 'WASTE_LINE') ? await undoneEvents(tx, { ticket: { branchId } }, from, to) : new Set<string>();
+  const events = logged.filter(e => !undone.has(e.id));
   // İptal edilen satırın adisyonu bu aralıkta satışa dönüşmemiş olabilir; birimi kendi satışından okunur.
-  const voidUnits = events.some(e => VOIDS.includes(e.type) && e.amount) ? await tx.$queryRaw<{ currency: string | null }[]>(Prisma.sql`
+  const voidIds = events.filter(e => VOIDS.includes(e.type) && e.amount).map(e => e.id);
+  const voidUnits = voidIds.length ? await tx.$queryRaw<{ currency: string | null }[]>(Prisma.sql`
     SELECT DISTINCT x.currency
     FROM pos_ticket_events e
     JOIN pos_tickets t ON t.id = e.ticket_id AND t.account_id = e.account_id
     LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
-    WHERE t.branch_id = ${branchId}::uuid AND e.type IN (${Prisma.join(VOIDS)}) AND e.amount <> 0 AND e.created_at >= ${from} AND e.created_at < ${to}
-      ${terminalId ? Prisma.sql`AND e.terminal_id = ${terminalId}::uuid` : Prisma.empty}
-      ${memberId ? Prisma.sql`AND e.membership_id = ${memberId}::uuid` : Prisma.empty}
-      ${inTables(Prisma.sql`t.table_id`, tables)}
+    WHERE t.branch_id = ${branchId}::uuid AND e.id = ANY(${voidIds}::uuid[])
   `) : [];
   const seller = (s: Sale) => ({ id: s.staffMembershipId ?? byId.get(s.externalId)?.openedByMembershipId, name: s.staffName, at: s.soldAt });
   const actor = (e: typeof events[number]) => ({ id: e.membershipId, name: e.actorName, at: e.createdAt });

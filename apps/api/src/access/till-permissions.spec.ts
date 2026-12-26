@@ -11,8 +11,8 @@ const till = (over: Partial<ConstructorParameters<typeof Access>[0]> = {}) =>
     unitBusinessIds: [], unitBranches: [{ branchId: 's1', businessId: 'b1' }], tillOnly: true, ...over,
   });
 
-/** Kasa ekranı izinlerinden bilerek dışarıda bırakılanlar: onay, yönetim, rapor, cari ve panel bildirimleri. */
-const POS_BUT_NOT_TILL = ['POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY'];
+/** Kasa ekranı izinlerinden bilerek dışarıda bırakılanlar: onay, yönetim, rapor, cari, misafir geçmişi ve panel bildirimleri. */
+const POS_BUT_NOT_TILL = ['POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY', 'POS_GUEST_HISTORY'];
 
 describe('kasa personelinin yetki tavanı', () => {
   it('hazır rollerden yalnız Personel verilebilir', () => {

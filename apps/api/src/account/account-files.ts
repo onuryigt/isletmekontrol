@@ -4,6 +4,7 @@
  *
  *   <UPLOAD_DIR>/<hesap>/settings/logo/<işletme>/<dosya>.<uzantı>
  *   <UPLOAD_DIR>/<hesap>/support/<talep>/<dosya>.<uzantı>
+ *   <UPLOAD_DIR>/<hesap>/mobile/<işletme>/<dosya>.webp (müşteri uygulaması, mobile-files.ts)
  *
  * Yollar yalnızca veritabanının ürettiği UUID'lerden kurulur; kullanıcının
  * verdiği dosya adı yolda hiç kullanılmaz. Hesap kalıcı silinince hesap
@@ -49,7 +50,7 @@ export function detectSupportFile(buf: Buffer): { mime: AccountFileMime; ext: st
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KEY_RE = /^[0-9a-f-]{36}\/(settings\/logo|settings\/tax-certificate|support)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|gif|pdf)$/i;
+const KEY_RE = /^[0-9a-f-]{36}\/(settings\/logo|settings\/tax-certificate|support|mobile)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|gif|pdf)$/i;
 
 @Injectable()
 export class AccountFileStorage {
@@ -76,6 +77,11 @@ export class AccountFileStorage {
   static supportKey(accountId: string, ticketId: string, fileId: string, ext: string) {
     for (const id of [accountId, ticketId, fileId]) if (!UUID_RE.test(id)) throw new Error('Geçersiz kimlik.');
     return `${accountId}/support/${ticketId}/${fileId}.${ext}`;
+  }
+
+  static mobileKey(accountId: string, businessId: string, fileId: string) {
+    for (const id of [accountId, businessId, fileId]) if (!UUID_RE.test(id)) throw new Error('Geçersiz kimlik.');
+    return `${accountId}/mobile/${businessId}/${fileId}.webp`;
   }
 
   async save(key: string, data: Buffer): Promise<void> {

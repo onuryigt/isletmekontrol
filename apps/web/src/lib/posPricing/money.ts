@@ -29,6 +29,9 @@ export function isValidQuantity(quantity: unknown): quantity is number {
   return Math.abs(toMilli(quantity) - quantity * QTY_SCALE) < 1e-6;
 }
 
+/** Veritabanındaki tutar alanının sınırı. */
+export const MAX_AMOUNT = 2_147_483_647;
+
 /** Kalem tutarı: adet × birim fiyat, yarım kuruş yukarı yuvarlanır (pozitif tutarlar). */
 export function lineTotal(unitPrice: number, quantity: number): number {
   assertKurus(unitPrice, 'Birim fiyat');

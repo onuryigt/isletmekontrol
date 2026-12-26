@@ -13,11 +13,12 @@ Sunucu hazır, ekran yapılmadı. Kırılan ya da dökülen ürün, adisyon açm
 - Sebepler `GET /pos/terminal/ops` içindeki `reasons.WASTE` listesidir.
 - Yanıt: `{ "ticketId", "number", "count", "amount", "undoUntil", "duplicate" }`. Aynı `clientOpId` ikinci kez yazılmaz.
 - Onay kuralı adisyondaki zayiyle aynıdır: 403 `POS_APPROVAL_REQUIRED`, ardından `approval` ile yeniden gönderilir. Bu uçta uzaktan onay yoktur, yalnız kasada PIN.
+- Tükendi işaretli, günlük sınırı dolmuş ya da satış saati dışındaki ürün de girilir. Kalan adet 0'ın altına inmez; geri alınca düştüğü kadar döner.
 - Bağlantı yokken kullanılamaz.
 
 ## `POST /pos/waste/:ticketId/undo`
 
-`{ "clientOpId": "uuid" }`. Giren kişi 30 dakika içinde (`undoUntil`) geri alır. Hatalar: 403 `POS_UNDO_NOT_YOURS`, 409 `POS_UNDO_EXPIRED`, 400 `POS_UNDO_INVALID`.
+`{ "clientOpId": "uuid" }`. Giren kişi 30 dakika içinde (`undoUntil`) geri alır. Geri alınan zayi gün sonunda, onay özetlerinde ve rol sınırında sayılmaz; işlem günlüğünde geri alındığıyla durur. Hatalar: 403 `POS_UNDO_NOT_YOURS`, 409 `POS_UNDO_EXPIRED`, 400 `POS_UNDO_INVALID`.
 
 ## Nasıl kaydolur
 

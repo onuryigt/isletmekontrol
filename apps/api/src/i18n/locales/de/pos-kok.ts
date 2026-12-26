@@ -961,6 +961,8 @@ const sozluk: Record<string, string> = {
   "İstek ödemeye dönüştü; ödemeyi silin.": "Die Anfrage wurde in eine Zahlung umgewandelt; löschen Sie die Zahlung.",
   "İsteğin süresi doldu. Kasadan yeni QR isteyin.": "Die Anfrage ist abgelaufen. Fordern Sie an der Kasse einen neuen QR-Code an.",
   "İzin verilen oranlar: {rates}.": "Zulässige Sätze: {rates}.",
+  "İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.": "Die Rabatte überschreiten zusammen den höchsten zulässigen Satz ({max} %).",
+  "İşlem yapılacak ürünleri seçin.": "Wählen Sie die Artikel aus, auf die dies angewendet werden soll.",
   "İş günü": "Geschäftstag",
   "İşaret": "Markierung",
   "İşaret geçersiz.": "Ungültige Markierung.",
@@ -1078,11 +1080,14 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "In einer Filiale ist eine negative Differenz eingetragen; entfernen Sie die Filialpreise, bevor Sie die Portionsgruppe in Optionen umwandeln.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: Die Faktoren der gewählten Größen ergeben zusammen null oder weniger.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Ein Faktor ist nur bei Größen möglich; geben Sie für die Option einen Aufpreis ein.",
+  "Masadaki adisyon bu sırada değişti. Yeniden deneyin.": "Der Bon am Tisch wurde inzwischen geändert. Versuchen Sie es erneut.",
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Bei mehreren ausgewählten Positionen gilt die Aktion für die gesamte Menge; eine Menge kann nicht angegeben werden.",
   "{name} yalnız şu saatlerde satılır: {saatler}.": "{name} wird nur zu diesen Zeiten verkauft: {saatler}.",
   "Satış saatleri": "Verkaufszeiten",
   "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "Der Verkauf von Artikeln außerhalb der Karte ist ausgeschaltet. Er kann in den Kasseneinstellungen eingeschaltet werden.",
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "Für einen Artikel außerhalb der Karte können nur Name, Preis, MwSt., Menge und Notiz eingegeben werden.",
+  "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Der Betrag ist zu hoch; verringern Sie Menge oder Preis.",
+  "Bu KDV oranı işletmede tanımlı değil.": "Dieser Mehrwertsteuersatz ist im Betrieb nicht hinterlegt.",
 };
 
 export default sozluk;

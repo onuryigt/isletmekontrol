@@ -64,7 +64,9 @@ Uçlar: `GET /overview/period?preset=&from=&to=&branchId=`,
 - **Kayıt araması:** `GET /search?q=` en az 2 harf; kişi, işletme, şube,
   görev, fiş no; modül açıksa cari, fatura ve stok kartı. Her sonuç izin ve
   şube kapsamıyla süzülür; tür başına en fazla 8 sonuç; kullanıcı başına
-  dakikada 120 istek.
+  dakikada 120 istek. Yazıldığı gibi bulunmayan ad, en az 4 harfte tek harf
+  yanlışıyla (yanlış, eksik, fazla ya da yer değiştirmiş) bir kez daha
+  aranır; 8 harften kısa yazım sözcüğün tamamını tutmalıdır.
 - **Canlı durum şeridi:** içerideki kişi, bugünkü ciro, son satış ve bekleyen
   onaylar (sekme sekme, onay kutusuna bağlantılı). Dakikada bir yenilenir;
   hiçbir veri yoksa görünmez.

@@ -26,6 +26,7 @@ import { ApprovalDevices, approvalError, assertPending, canDecide, canDecideHere
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
+import { undoneEvents } from './undone-events';
 
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value));
 const missing = () => new NotFoundException('Onay talebi bulunamadı.');
@@ -177,8 +178,9 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       }, gate.ownerDecides).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
+      const undone = [...await undoneEvents(tx, { membershipId: requesterId }, startOfDay(ctx.timezone, now))];
       const daily = async (types: string[]) => {
-        const v = await tx.posTicketEvent.aggregate({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types },
+        const v = await tx.posTicketEvent.aggregate({ where: { membershipId: requesterId, ticket: { branchId }, type: { in: types }, id: { notIn: undone },
           createdAt: { gte: startOfDay(ctx.timezone, now), lte: now } }, _sum: { amount: true }, _count: true });
         return { count: v._count, amount: v._sum.amount ?? 0 };
       };

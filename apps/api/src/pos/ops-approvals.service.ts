@@ -13,6 +13,7 @@ import { membersWithAccess } from './members';
 import { OPS_EVENT_TYPES, SUSPICIOUS_LABEL } from './ops-admin.service';
 import { ApprovalsQueryDto, PreviewRulesDto } from './ops.dto';
 import { tmsg } from '../i18n/msg';
+import { undoneEvents } from './undone-events';
 
 const PERM = 'POS_MANAGE';
 const DAY = 86_400_000;
@@ -52,7 +53,7 @@ export class PosApprovalsService {
       const LIMIT = 50_000;
       const rows = await tx.posTicketEvent.findMany({
         where: { type: { in: PREVIEW_EVENT_TYPES }, amount: { gt: 0 }, createdAt: { gte: from, lte: now }, ticket: { branchId: { in: visible.map((b) => b.id) } } },
-        select: { type: true, amount: true, payload: true, membershipId: true, actorName: true, ticket: { select: { branchId: true } } },
+        select: { id: true, type: true, amount: true, payload: true, membershipId: true, actorName: true, ticket: { select: { branchId: true } } },
         orderBy: { createdAt: 'desc' },
         take: LIMIT,
       });
@@ -62,7 +63,9 @@ export class PosApprovalsService {
       const branchOf = new Map(visible.map((b) => [b.id, b]));
       const events: PreviewEvent[] = [];
       let exempt = 0;
+      const undone = await undoneEvents(tx, { ticket: { branchId: { in: visible.map((b) => b.id) } } }, from);
       for (const r of rows) {
+        if (undone.has(r.id)) continue;
         const action = actionOfEvent(r);
         if (!action) continue;
         const a = r.membershipId ? accessOf.get(r.membershipId) : undefined;
@@ -152,9 +155,11 @@ export class PosApprovalsService {
             createdAt: { gte: new Date(Math.min(...times) - 2 * DAY), lte: new Date(Math.max(...times) + 2 * DAY) },
             ticket: { branchId: { in: all.map((b) => b.id) } },
           },
-          select: { membershipId: true, type: true, amount: true, payload: true, createdAt: true },
+          select: { id: true, membershipId: true, type: true, amount: true, payload: true, createdAt: true },
         });
+        const undone = await undoneEvents(tx, { membershipId: { in: requesters } }, new Date(Math.min(...times) - 2 * DAY));
         for (const e of evs) {
+          if (undone.has(e.id)) continue;
           if (e.type === 'VOID_LINE' && (e.payload as { kind?: string } | null)?.kind === 'DRAFT') continue;
           const k = `${e.membershipId}|${day(e.createdAt)}`;
           const s = dayStats.get(k) ?? { counts: { VOID: 0, WASTE: 0, TREAT: 0 }, amounts: { VOID: 0, WASTE: 0, TREAT: 0 }, voidWaste: 0 };

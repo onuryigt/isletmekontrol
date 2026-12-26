@@ -11,6 +11,7 @@ import { audit } from '../audit/audit';
 import { addDays, formatHm, localClock, parseHm, zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
+import { lockStockOuts } from './stock-out-locks';
 
 /** "SS:DD" saatinin bugün ya da yarın şube saatiyle karşılığı. Geçmişte kalan an reddedilir. */
 export function reopenInstant(now: Date, timeZone: string, time: string, tomorrow: boolean): Date {
@@ -28,6 +29,8 @@ export function reopenInstant(now: Date, timeZone: string, time: string, tomorro
  */
 export async function expireStockOuts(tx: Tx, accountId: string, where: { branchId?: string } = {}, now = new Date()): Promise<string[]> {
   const due = await tx.posStockOut.findMany({ where: { ...where, reopenAt: { lte: now } }, select: { id: true, branchId: true, menuItemId: true, optionId: true, name: true, reopenAt: true } });
+  // Satışla aynı sırada kilitlenir; tek tek silmek ürünleri rastgele sırada tutardı.
+  await lockStockOuts(tx, due.map((r) => r.id));
   const branches = new Set<string>();
   for (const row of due) {
     // Aynı anda elle açılan ya da yeniden işaretlenen kaydı ikinci kez silme.

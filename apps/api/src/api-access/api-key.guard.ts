@@ -33,7 +33,7 @@ import { catchError, Observable, throwError } from 'rxjs';
 
 import { effectiveAccountState } from '../billing/account-state';
 import { MemoryRateLimiter, NoopRateLimiter, RateLimiter } from '../common/rate-limit';
-import { PrismaService } from '../db/prisma.service';
+import { PrismaService, Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
 import { loggedPath } from '../observability/adres-maskesi';
 import { describeError } from '../pos-hub/source-events';
@@ -79,6 +79,8 @@ export function apiRateLimiterFromEnv(env: NodeJS.ProcessEnv = process.env): Rat
 
 export interface ApiKeyContext {
   keyId: string;
+  /** Yenileme zincirinin ilk anahtarı; yenilenmemişse kendisi. Yalnız tekrar koruması ve sayaç içindir, yetki vermez. */
+  rootKeyId: string;
   accountId: string;
   prefix: string;
   scope: 'READ' | 'READ_WRITE' | 'POS_READ';
@@ -103,6 +105,16 @@ interface ResolvedRow {
 type ApiRequest = Request & { apiKey?: ApiKeyContext };
 
 const deny = (status: number, code: string, message: string) => new HttpException({ statusCode: status, code, message }, status);
+
+async function rootOf(tx: Tx, accountId: string, keyId: string): Promise<string> {
+  const [root] = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    WITH RECURSIVE chain AS (
+      SELECT id, rotated_from_id FROM api_keys WHERE account_id = ${accountId}::uuid AND id = ${keyId}::uuid
+      UNION SELECT k.id, k.rotated_from_id FROM api_keys k JOIN chain c ON k.id = c.rotated_from_id WHERE k.account_id = ${accountId}::uuid
+    )
+    SELECT id FROM chain WHERE rotated_from_id IS NULL`);
+  return root?.id ?? keyId;
+}
 
 /** İstanbul saatine göre gün (günlük sayaç için). */
 export function usageDay(now = new Date()): string {
@@ -207,7 +219,7 @@ export class ApiKeyGuard implements CanActivate {
     const state = await this.db.run({ accountId: row.account_id }, async (tx) => {
       const account = await tx.account.findUnique({ where: { id: row.account_id } });
       if (!account) return null;
-      const key = await tx.apiKey.findUnique({ where: { id: row.key_id }, select: { dailyLimit: true, dataGroups: true } });
+      const key = await tx.apiKey.findUnique({ where: { id: row.key_id }, select: { dailyLimit: true, dataGroups: true, rotatedFromId: true } });
       let usedToday = 0;
       if (key?.dailyLimit) {
         const u = await tx.apiUsageDaily.findUnique({ where: { keyId_day: { keyId: row.key_id, day: new Date(`${usageDay()}T00:00:00Z`) } } });
@@ -218,6 +230,7 @@ export class ApiKeyGuard implements CanActivate {
         module: await isModuleEnabled(tx, 'API_ACCESS'),
         dailyLimit: key?.dailyLimit ?? null,
         dataGroups: key?.dataGroups ?? [],
+        rootKeyId: key?.rotatedFromId ? await rootOf(tx, row.account_id, row.key_id) : row.key_id,
         usedToday,
       };
     });
@@ -260,6 +273,7 @@ export class ApiKeyGuard implements CanActivate {
 
     req.apiKey = {
       keyId: row.key_id,
+      rootKeyId: state.rootKeyId,
       accountId: row.account_id,
       prefix: row.prefix,
       scope: posRoute ? 'POS_READ' : row.scope === 'READ_WRITE' ? 'READ_WRITE' : 'READ',

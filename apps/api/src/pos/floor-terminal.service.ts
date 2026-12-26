@@ -23,6 +23,7 @@ import { counterFields, counterState } from './stock-counter';
 import { nextReason, readReason } from './stock-out-reasons';
 import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
+import { upcomingByTable } from './reservations/upcoming';
 import { lockView } from './tickets.service';
 import { tmsg } from '../i18n/msg';
 
@@ -69,6 +70,7 @@ export class PosFloorTerminalService {
           },
         }),
       ]);
+      const reservations = await upcomingByTable(tx, ctx.branchId, new Date(now));
       const { day } = await period(tx, await finBranch(tx, ctx.branchId), new Date(now));
       const dayClosed = await isDayClosed(tx, ctx.accountId, ctx.branchId, day);
       const summary = (t: (typeof tickets)[number]) => ({
@@ -125,6 +127,8 @@ export class PosFloorTerminalService {
               state: tableState(open, t.dirtyAt),
               minutesOpen: minutesOpen(open, now),
               tickets: open,
+              /** Masanın 3 saat içindeki ya da geciken rezervasyonu. */
+              reservation: reservations.get(t.id) ?? null,
             };
           }),
         })),

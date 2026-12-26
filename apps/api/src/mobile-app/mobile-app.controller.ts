@@ -1,8 +1,11 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
+import { sendStoredFile, singleFileUpload } from '../account/account-files';
 import { CurrentAccess, Public } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
+import { PrismaService } from '../db/prisma.service';
 import {
   AppCodeDto,
   AppGiftDto,
@@ -12,16 +15,21 @@ import {
   AppSubscribeDto,
   AppUnsubscribeDto,
   AppVerifyDto,
+  ArticlesQueryDto,
   AudienceDto,
   BusinessQueryDto,
   CampaignDto,
   ClosePaymentDto,
   PartialRefundDto,
   ContentDto,
+  ContentOrderDto,
   DeliveriesQueryDto,
+  SelectedMembersDto,
+  SendCampaignDto,
 } from './mobile-app.dto';
 import { MobilePosService } from './mobile-pos.service';
 import { MobileAppService } from './mobile-app.service';
+import { MOBILE_IMAGE_MAX_BYTES, readMobileImage } from './mobile-files';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -38,6 +46,16 @@ export class MobileAppController {
   @Get('home')
   home(@Headers('x-app-token') token: string) {
     return this.app.home(token);
+  }
+
+  @Get('articles')
+  articles(@Headers('x-app-token') token: string, @Query() q: ArticlesQueryDto) {
+    return this.app.articles(token, q.page, q.pageSize);
+  }
+
+  @Get('articles/:id')
+  article(@Headers('x-app-token') token: string, @Id() id: string) {
+    return this.app.article(token, id);
   }
 
   @Post('contents/:id/view')
@@ -106,7 +124,23 @@ export class MobileAppController {
   }
 }
 
-/** Panel: içerik, bildirim kampanyası, gönderim kaydı, hediyeler ve ödemeler (LOYALTY_MANAGE). */
+/** Yüklenen görseller: uygulama `<img>` ile oturumsuz okur. Dosya adı her yüklemede değişir. */
+@Controller('mobile-app/files')
+@Public()
+// Aynı ağdaki onlarca telefon ilk açılışta bütün görselleri ister; sonrası telefonun önbelleğindedir.
+@RateLimit({ name: 'musteri-uygulamasi-gorsel', limit: 1200, windowSec: 60, by: ['ip'] })
+export class MobileFilesController {
+  constructor(private readonly db: PrismaService) {}
+
+  @Get(':accountId/:file')
+  async file(@Param('accountId') accountId: string, @Param('file') name: string, @Res() res: Response) {
+    const img = await readMobileImage(this.db, accountId, name);
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    sendStoredFile(res, { ...img, name }, 'public, max-age=31536000, immutable');
+  }
+}
+
+/** Panel: içerik (MOBILE_CONTENT), bildirim (MOBILE_NOTIFY), ödeme (MOBILE_PAYMENT) ve hediyeler (LOYALTY_MANAGE). */
 @Controller('mobile-admin')
 export class MobileAdminController {
   constructor(private readonly app: MobileAppService, private readonly pos: MobilePosService) {}
@@ -114,6 +148,17 @@ export class MobileAdminController {
   @Get()
   overview(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto) {
     return this.app.overview(access, q.businessId);
+  }
+
+  @Post('files')
+  @UseInterceptors(singleFileUpload(MOBILE_IMAGE_MAX_BYTES))
+  upload(@CurrentAccess() access: Access, @Query() q: BusinessQueryDto, @UploadedFile() file: { buffer: Buffer } | undefined) {
+    return this.app.uploadImage(access, q.businessId, file?.buffer);
+  }
+
+  @Put('contents/order')
+  orderContents(@CurrentAccess() access: Access, @Body() dto: ContentOrderDto) {
+    return this.app.orderContents(access, dto.businessId, dto.kind, dto.ids);
   }
 
   @Post('contents')
@@ -136,6 +181,28 @@ export class MobileAdminController {
     return this.app.audienceCount(access, q.businessId, q);
   }
 
+  @Post('audience')
+  @HttpCode(200)
+  selectedMembers(@CurrentAccess() access: Access, @Body() dto: SelectedMembersDto) {
+    return this.app.audienceCount(access, dto.businessId, { audience: 'MEMBERS', memberIds: dto.memberIds });
+  }
+
+  @Get('campaigns/:id')
+  campaign(@CurrentAccess() access: Access, @Id() id: string, @Query() q: BusinessQueryDto) {
+    return this.app.campaign(access, q.businessId, id);
+  }
+
+  @Patch('campaigns/:id')
+  updateCampaign(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CampaignDto) {
+    return this.app.updateCampaign(access, dto.businessId, id, dto);
+  }
+
+  @Post('campaigns/:id/unschedule')
+  @HttpCode(200)
+  unschedule(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: BusinessQueryDto) {
+    return this.app.unscheduleCampaign(access, dto.businessId, id);
+  }
+
   @Post('campaigns')
   createCampaign(@CurrentAccess() access: Access, @Body() dto: CampaignDto) {
     return this.app.createCampaign(access, dto.businessId, dto);
@@ -148,8 +215,8 @@ export class MobileAdminController {
 
   @Post('campaigns/:id/send')
   @HttpCode(200)
-  send(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: BusinessQueryDto) {
-    return this.app.sendCampaign(access, dto.businessId, id);
+  send(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: SendCampaignDto) {
+    return this.app.sendCampaign(access, dto.businessId, id, dto.scheduledAt);
   }
 
   @Get('deliveries')
