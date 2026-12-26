@@ -43,3 +43,27 @@ it('bir parça bir kez düşer, yanlış bakiye, eski sürüm ve farklı adisyon
   expect(partialSettlement(base, e, { ...result, version: 3 })).toBeNull();
   expect(partialSettlement({ ...base, id: 'farkli' }, e, result)).toBeNull();
 });
+
+it('aynı tutarda eski ödeme yeni işlem yerine geçmez, başka bir yöntemle de doğrulanamaz', () => {
+  const base = { id: 'masa', status: 'OPEN', version: 3, total: 6000, paidTotal: 0, payments: [] } as unknown as Ticket;
+  const e = toHubEntry(hold);
+  const next = partialSettlement(base, e, result)!;
+  expect(partialSettlement(next, { ...e, opId: 'farkli' }, result)).toBeNull();
+  expect(partialSettlement({ ...next, payments: [{ ...next.payments[0], paymentMethodId: 'nakit' }] }, e, result)).toBeNull();
+  expect(partialSettlement(next, e, { ...result, remaining: 3999 })).toBeNull();
+  expect(partialSettlement({ ...base, appliedOps: ['ISLEM'] }, e, result)).toBeNull();
+});
+
+it('bir adisyonun aktarımı hata verirse diğer sonuç iletilir, yalnız başarısız olan saklanır', async () => {
+  const db = memoryDb();
+  const payCheck = vi.fn().mockRejectedValueOnce(new Error('kesinti'))
+    .mockResolvedValueOnce({ kind: 'accepted', response: { cloudHeld: true, opId: 'ikinci-islem' } });
+  const link = { route: 'cloud', payCheck };
+  const queue = new ResultQueue(db, link as unknown as HubLink, () => hold.terminalId);
+  await queue.save(hold, result);
+  await queue.save({ ...hold, opId: 'ikinci-islem', ticketId: 'diger' }, { status: 'REJECTED' });
+  link.route = 'hub';
+  await queue.flush();
+  expect(payCheck).toHaveBeenCalledTimes(2);
+  expect(await db.get('meta', 'hubCloudResult:' + hold.terminalId)).toEqual([{ hold, result }]);
+});

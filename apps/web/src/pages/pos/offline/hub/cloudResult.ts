@@ -27,8 +27,9 @@ export class ResultQueue {
       this.sending.add(hold.opId);
       try {
         const cmd = { ...hold.cmd, cloudResult: result } as unknown as TicketCommand;
-        const ack = await this.hub.payCheck({ ...hold, cmd }, undefined, 'result');
-        if (ack.kind === 'accepted' && ack.response.opId === hold.opId && ack.response.cloudHeld === true) {
+        // Bağlantı hatasında yalnız bu adisyon bekler. Kalıcı kayıt bir sonraki turda yeniden denenir.
+        const ack = await this.hub.payCheck({ ...hold, cmd }, undefined, 'result').catch(() => null);
+        if (ack?.kind === 'accepted' && ack.response.opId === hold.opId && ack.response.cloudHeld === true) {
           await this.db.updateMeta<Message[]>(key(terminal), (pending = []) => pending.filter(m => m.hold.opId !== hold.opId));
         }
       } finally { this.sending.delete(hold.opId); }
@@ -40,11 +41,18 @@ export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudRe
   const cmd = entry.cmd;
   if (result.status !== 'SUCCESS' || cmd?.type !== 'PAY' || !cmd.amount || base.id !== entry.ticketId) return null;
   const prior = base.payments.find(p => p.id === result.paymentId);
-  if (prior) return prior.amount === cmd.amount && (prior.status ?? 'SUCCESS') === 'SUCCESS' ? base : null;
+  const applied = base.appliedOps?.some(id => id.toLowerCase() === entry.opId.toLowerCase());
   const left = base.remaining ?? base.total - base.paidTotal;
+  // Kayıt yazıldıktan sonra yanıt kaybolduysa yalnız aynı işlemin aynı payını doğrula.
+  if (prior) {
+    return applied && prior.amount === cmd.amount && prior.paymentMethodId === cmd.paymentMethodId &&
+      prior.status === 'SUCCESS' && base.version >= result.version &&
+      result.remaining > 0 && cmd.expectedRemaining === result.remaining + cmd.amount &&
+      (base.version !== result.version || left === result.remaining) ? base : null;
+  }
   if (base.status !== 'OPEN' || base.pendingTotal || result.version !== base.version + 1 ||
       cmd.expectedRemaining !== left || result.remaining <= 0 || left - cmd.amount !== result.remaining ||
-      base.appliedOps?.includes(entry.opId)) return null;
+      applied) return null;
   return {
     ...base, version: result.version, paidTotal: base.paidTotal + cmd.amount, remaining: result.remaining,
     appliedOps: [...(base.appliedOps ?? []), entry.opId],
