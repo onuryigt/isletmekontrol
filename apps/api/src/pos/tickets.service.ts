@@ -54,7 +54,7 @@ import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
-import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto } from './pos.dto';
+import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { writeMirror } from './sales-bridge';
 import { audit } from '../audit/audit';
@@ -73,7 +73,7 @@ import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
 import { ApprovalNeeded, type AppRefund, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
-import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS } from './ops-policy';
+import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
 import { captureKitchenDrafts } from './kitchen/kitchen-hook';
@@ -700,6 +700,82 @@ export class PosTicketsService {
       if (isUniqueClash(e)) return this.byOp(ctx, dto.clientOpId, 'OPEN', dto.id, dto.id ? idTakenError : undefined);
       throw e;
     }
+  }
+
+  /**
+   * Adisyon açmadan zayi: kırılan ya da dökülen ürün. Arkada numaralı bir adisyon açılır, ürünler zayi edilir ve
+   * adisyon aynı işlemde kapanır; böylece reçete düşümü, onay, rol sınırı ve raporlar adisyondaki zayiyle aynı işler.
+   * Mutfağa bir şey gitmez.
+   */
+  async waste(ctx: StaffCtx, dto: WasteEntryDto) {
+    if (dto.approval?.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'));
+    const approver = dto.approval ? await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, 'WASTE_LINE', null) : null;
+    const view = async (tx: Tx, ticketId: string, duplicate: boolean) => {
+      const t = await tx.posTicket.findUniqueOrThrow({ where: { id: ticketId }, select: { id: true, number: true } });
+      const events = await tx.posTicketEvent.findMany({ where: { ticketId, type: 'WASTE_LINE' }, orderBy: { createdAt: 'asc' }, select: { amount: true, createdAt: true } });
+      return { ticketId: t.id, number: t.number, count: events.length, amount: events.reduce((a, e) => a + (e.amount ?? 0), 0), undoUntil: new Date(events[0].createdAt.getTime() + MOVE_UNDO_MS), duplicate };
+    };
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      // Aynı istek aynı anda iki kez gelirse ikincisi ilkinin sonucunu bekleyip onu alır.
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-open:${ctx.accountId}:${dto.clientOpId.toLowerCase()}`}, 0))`);
+      const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { ticketId: true, type: true } });
+      if (seen) {
+        assertSameOperation(seen, 'WASTE_LINE');
+        return view(tx, seen.ticketId, true);
+      }
+      const cfg = await this.settingsFor(tx, ctx);
+      if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
+      const number = await this.nextNumber(tx, ctx.branchId);
+      await guardPosOpening(tx, ctx);
+      const { id } = await tx.posTicket.create({ data: {
+        accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, terminalId: ctx.terminalId, number, orderType: 'TAKEAWAY',
+        openedByMembershipId: ctx.membershipId, openedByName: ctx.staffName, waiterMembershipId: ctx.membershipId, waiterName: ctx.staffName,
+        ...this.lease(ctx, new Date()), lockSince: new Date(),
+      } });
+      await this.writeTicketEvent(tx, ctx, id, 1, { clientOpId: null, type: 'OPEN', payload: { orderType: 'TAKEAWAY', by: 'WASTE' } });
+      const effects = { menu: false };
+      const lineIds = new Set<string>();
+      for (const item of dto.items) {
+        const cur = await this.load(tx, ctx, id);
+        const added = await this.addItem(tx, ctx, cur, { type: 'ADD_ITEM', clientOpId: randomUUID(), version: 1, menuItemId: item.menuItemId, quantity: item.quantity, options: item.options, components: item.components, note: item.note, unitPrice: item.unitPrice }, effects);
+        lineIds.add(String(added.lineId));
+      }
+      await this.apply(tx, ctx, id, { type: 'WASTE_LINE', clientOpId: dto.clientOpId, version: 1, lineIds: [...lineIds], reason: dto.reason, reasonNote: dto.reasonNote, approval: dto.approval }, approver);
+      const closed = await this.load(tx, ctx, id);
+      const { version } = await this.commit(tx, ctx, closed, { status: 'CANCELLED', closedAt: new Date(), closedByName: ctx.staffName, cancelReason: 'Adisyonsuz zayi', cancelledByName: ctx.staffName, ...NO_LOCK }, { clientOpId: null, type: 'DISCARD', payload: { by: 'WASTE' } });
+      onCommit(() => {
+        this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: null, version });
+        if (effects.menu) this.events.publish(ctx.branchId, { type: 'menu' });
+      });
+      return view(tx, id, false);
+    });
+  }
+
+  /** Adisyonsuz zayiyi geri alır (30 dk, yalnız giren kişi): stok ve kalan adet döner, satış kaydındaki izi kalkar. */
+  undoWaste(ctx: StaffCtx, id: string, dto: WasteUndoDto) {
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${id}::uuid FOR UPDATE`);
+      const t = await this.load(tx, ctx, id);
+      const events = await tx.posTicketEvent.findMany({ where: { ticketId: id, type: { in: ['OPEN', 'WASTE_LINE', 'UNDO_REMOVE'] } }, orderBy: { createdAt: 'asc' } });
+      if ((events.find((e) => e.type === 'OPEN')?.payload as { by?: string } | null)?.by !== 'WASTE') throw bad('POS_UNDO_INVALID', tmsg('Bu işlem geri alınamaz.'));
+      const undone = events.filter((e) => e.type === 'UNDO_REMOVE');
+      if (undone.some((e) => e.clientOpId === dto.clientOpId)) return { ticketId: id, number: t.number, count: undone.length, duplicate: true };
+      if (undone.length) throw bad('POS_UNDO_INVALID', tmsg('Bu işlem zaten geri alındı.'));
+      const wastes = events.filter((e) => e.type === 'WASTE_LINE');
+      if (wastes.some((e) => e.membershipId !== ctx.membershipId)) throw new ForbiddenException({ statusCode: 403, code: 'POS_UNDO_NOT_YOURS', message: 'Yalnız işlemi yapan kişi geri alabilir.' });
+      if (undoExpired(wastes[0].createdAt, new Date(), MOVE_UNDO_MS)) throw new ConflictException({ statusCode: 409, code: 'POS_UNDO_EXPIRED', message: tmsg('Geri alma süresi geçti.') });
+      const effects = { menu: false };
+      for (const l of t.lines) if (!l.parentLineId && l.menuItemId) await this.consume(tx, ctx, l.menuItemId, l.name, -Number(l.quantity), effects, l.createdAt);
+      await tx.posTicketLine.updateMany({ where: { ticketId: id }, data: { removeKind: 'DRAFT' } });
+      const undo = (e: (typeof wastes)[number]) => ({ eventId: e.id, undoneType: 'WASTE_LINE', lineId: (e.payload as { lineId?: string }).lineId, name: (e.payload as { name?: string }).name, quantity: (e.payload as { quantity?: number }).quantity, amount: e.amount });
+      const { version } = await this.commit(tx, ctx, await this.load(tx, ctx, id), {}, { clientOpId: dto.clientOpId, type: 'UNDO_REMOVE', payload: undo(wastes[0]) });
+      for (const e of wastes.slice(1)) await this.writeTicketEvent(tx, ctx, id, version, { clientOpId: null, type: 'UNDO_REMOVE', payload: undo(e) });
+      onCommit(() => {
+        this.events.publish(ctx.branchId, { type: 'ticket', ticketId: id, tableId: null, version });
+        if (effects.menu) this.events.publish(ctx.branchId, { type: 'menu' });
+      });
+      return { ticketId: id, number: t.number, count: wastes.length, duplicate: false };
+    });
   }
 
   /** İadeden önce ekranda gösterilecek tutarlar; iade komutunun hesabı, bir şey yazılmaz. */

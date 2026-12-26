@@ -102,7 +102,7 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
   it('üretimde deneme yöntemini listeden çıkarır ve eski kasanın gönderdiği yöntemi de reddeder', async () => {
     jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
     const { send, tx } = setup();
-    const demo = { id: 'demo', businessId: ctx.businessId, kind: 'MOBILE', provider: 'UYGULAMA', terminalType: 'NONE', loyaltyAllowed: true, allowCloseWithoutIntegration: true };
+    const demo = { id: 'demo', businessId: ctx.businessId, kind: 'MOBILE', provider: 'UYGULAMA', terminalType: 'NONE', loyaltyAllowed: true, roleIds: [], tipMaxPercent: null, allowCloseWithoutIntegration: true };
     const terminal = { ...demo, id: 'terminal', terminalType: 'MOBILE' };
     const other = { ...demo, id: 'other', provider: 'KASA' };
     const methods = { findFirst: async () => demo, findMany: async () => [demo, terminal, other] };

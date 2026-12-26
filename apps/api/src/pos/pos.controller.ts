@@ -30,6 +30,8 @@ import {
   ImportItemsDto,
   CatalogQueryDto, MenuQueryDto,
   OpenTicketDto,
+  WasteEntryDto,
+  WasteUndoDto,
   PairTerminalDto,
   RenewPairingDto,
   PinLoginDto,
@@ -591,6 +593,23 @@ export class PosTerminalController {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
     return this.tickets.command(ctx, id, dto);
+  }
+
+  /** Adisyon açmadan zayi. */
+  @Post('waste')
+  @HttpCode(200)
+  async waste(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: WasteEntryDto, @Headers('x-pos-version') version?: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
+    return this.tickets.waste(ctx, dto);
+  }
+
+  @Post('waste/:id/undo')
+  @HttpCode(200)
+  async wasteUndo(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: WasteUndoDto, @Headers('x-pos-version') version?: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
+    return this.tickets.undoWaste(ctx, id, dto);
   }
 
   // ---- POS-5: bekleyen terminal ödemeleri ----

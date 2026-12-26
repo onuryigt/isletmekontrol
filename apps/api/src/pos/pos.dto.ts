@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
 import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups';
 
@@ -637,6 +637,26 @@ export class ApprovalPinDto {
   @IsString() @Matches(/^\d{4,6}$/) pin!: string;
   /** POS-4b: 403 POS_APPROVAL_REQUIRED gövdesindeki `requestedAt` (karar süresi; sunucu kırpar). */
   @IsOptional() @IsDateString() requestedAt?: string;
+}
+
+/** Adisyonsuz zayi: ürün, seçimi ve adedi. */
+export class WasteItemDto extends UnitSelectionDto {
+  @IsUUID() menuItemId!: string;
+  @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(100) quantity!: number;
+  /** Açık fiyatlı üründe birim fiyat (kuruş): zayi tutarı ve onay sınırı için. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) unitPrice?: number;
+}
+
+export class WasteEntryDto {
+  @IsUUID() clientOpId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => WasteItemDto) items!: WasteItemDto[];
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 80) reason?: string;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reasonNote?: string | null;
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
+}
+
+export class WasteUndoDto {
+  @IsUUID() clientOpId!: string;
 }
 
 /** POS-4 MOVE_LINES: taşınacak kalem ve (kısmi taşımada) adet. */
