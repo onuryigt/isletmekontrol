@@ -21,5 +21,8 @@ Geçerli fiyat, özelden genele: masanın bölümüne bağlı liste, satış kan
 - Şubeye bağlı liste raf etiketine, terazi dosyasına, basılı QR menüye ve müşteri ekranındaki ürün tanıtımına da geçer. Liste değişince etiket ve terazi dosyası yeniden alınmalı.
 - Şube kopyalanınca liste bağları da taşınır (`copies.priceLists`, `copied.priceLists`; bağ yoksa alan gelmez). Bölümün bağı masa planı da kopyalanırsa taşınır.
 - Arşivdeki bölüm `areaIds` içinde gelmez; bağı saklanır, bölüm geri alınınca sürer.
-- Bölüm bağı şimdilik kapalıdır: `links` içinde listeye bağlı olmayan bir bölüm gelirse 409 `POS_AREA_PRICES_NOT_READY`. Kasa ekranı `areaPrices` alanını okuyunca sunucuda açılır; önce açılırsa kasa bir tutar gösterir, sunucu başka tutar yazar.
+- Bölüm bağı şimdilik kapalıdır: `links` içinde listeye bağlı olmayan bir bölüm gelirse 409 `POS_AREA_PRICES_NOT_READY`. Önce açılırsa kasa bir tutar gösterir, sunucu başka tutar yazar. Engel geçicidir ve şöyle kalkar:
+  1. Kasa ekranı `areaPrices` alanını okumaya başlayınca `GET /pos/menu/terminal` isteğine `areaPrices=1` ekler. Bilinmeyen parametre bugünkü sunucuda sorun çıkarmaz.
+  2. Sunucu bu bildirimi terminalde saklar ve engeli şuna çevirir: bölümün şubesindeki etkin kasalardan bildirmeyen varsa 409, yanıtta o kasaların adları (`terminals`); hepsi bildirdiyse bağ kurulur.
+  3. Bağ kurulduktan sonra şubeye eklenen eski sürüm kasa, bildirene kadar bölüm fiyatı olan masada satış yapamaz; iletide ekranı yenilemesi yazar.
 - Liste fiyatı hemen geçer; fiyat versiyonu taslağına girmez. Ekran bunu söylemeli.
