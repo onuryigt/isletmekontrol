@@ -536,6 +536,7 @@ export interface LocalPrintOutcome {
   error: string | null;
   /** Mutfağa basılan kalemler (adetleriyle). */
   kitchen: LocalLine[];
+  kitchenRoutes?: KitchenPlan['routes'];
   jobs: number;
 }
 
@@ -597,5 +598,5 @@ export async function printLocally(
   // Bir yazıcı bile bastıysa kalemler basıldı sayılır; basamayan yazıcının fişini bağlantı gelince sunucu basar.
   if (kitchenOk) markSent(view.id, fresh, store);
   const bad = jobs.find((j) => notDelivered(results[j.id]));
-  return { marks, ...warnings, ...(payment && pending.length ? { pendingPayment: pending } : {}), ...(unsure ? { unsure } : {}), error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
+  return { marks, ...warnings, ...(payment && pending.length ? { pendingPayment: pending } : {}), ...(unsure ? { unsure } : {}), error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], ...(payment && kitchenOk ? { kitchenRoutes: routes } : {}), jobs: jobs.length };
 }

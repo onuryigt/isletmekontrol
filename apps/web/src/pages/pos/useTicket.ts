@@ -514,6 +514,14 @@ export function useTicket(
             },
           });
           if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
+          // Adisyon değişirse eski kalemlerin adetlerini yalnız basıldıkları yazıcıdan düş.
+          if (local.kitchen.length && local.marks.some(mark => mark.includes(':KITCHEN:'))) {
+            draft.hubPrint = {
+              state: local.unsure ? 'unsure' : 'done', marks: local.marks, routes: local.kitchenRoutes,
+              lines: local.kitchen.map(({ id, quantity }) => ({ id, quantity })),
+              label: rt.ticketName(tid), at: Date.now(),
+            };
+          }
           const alerts: string[] = [];
           if (local.missingStations) alerts.push(missingKitchen(local.missingStations, tr));
           if (local.receiptDeferred) alerts.push('Önceki ödeme tutarı doğrulanamadı. Bu cihaz kapanış fişi basmadı. Adisyonu ana kasadan kontrol edin.');

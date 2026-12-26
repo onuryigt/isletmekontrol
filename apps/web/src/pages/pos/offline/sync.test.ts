@@ -854,13 +854,19 @@ describe('eşitleyici (sync)', () => {
     const task = await s.outbox.add(s.base({ ticketId: id, cmd: type === 'SEND'
       ? { type: 'SEND', lineIds: ['eski', line] }
       : { type: 'PAY', paymentMethodId: 'cash', amount: 2000, mode: 'AMOUNT', localPrinted: marks } }));
-    if (type === 'PAY') await s.outbox.update(task.seq, { hubPrint: { state: 'done', marks, at: 1, label: '1',
+    if (type === 'PAY') await s.outbox.update(task.seq, {
+      pendingPaymentPrint: [{ id: 'bar-1', at: 1, marks: [marks[0]] }, { id: 'bill-1', at: 1, marks: [marks[1]] }],
+      hubPrint: { state: 'unsure', marks, at: 1, label: '1',
       lines: [{ id: line, quantity: 1 }, { id: 'eski', quantity: 1 }], routes: { bar: [line, 'eski'] } } });
     await s.outbox.update(add.seq, { state: 'conflict', conflict: { kind: 'closed', message: 'kapandı', options: ['to_new_ticket'], status: 409, at: '' } });
     await s.engine.resolve(add.seq, 'to_new_ticket');
     const moved = s.outbox.byOp(task.opId);
     expect(moved?.cmd).toMatchObject(type === 'SEND' ? { type, lineIds: [line] }
       : { type, amount: 2000, localPrinted: ['bar:KITCHEN:1000', 'kasa:RECEIPT'] });
+    if (type === 'PAY') expect(moved?.pendingPaymentPrint).toEqual([
+      { id: 'bar-1', at: 1, marks: ['bar:KITCHEN:1000'] },
+      { id: 'bill-1', at: 1, marks: ['kasa:RECEIPT'] },
+    ]);
     expect(moved?.ticketId).toBe(s.outbox.byOp(add.opId)?.ticketId);
     expect(moved?.ticketId).not.toBe(id);
   });

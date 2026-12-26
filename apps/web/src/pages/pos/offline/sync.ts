@@ -1359,8 +1359,14 @@ export class SyncEngine {
               keep.push({ ...x, cmd: { ...cmd, ...(selected ? { lineIds: selected } : {}), ...(localPrinted ? { localPrinted } : {}) } });
             } else drop.push(x);
           } else if (cmd?.type === 'PAY' && cmd.localPrinted?.length) {
-            const localPrinted = movedKitchenMarks(cmd.localPrinted, x.hubPrint, new Set(Object.keys(movedLines)));
-            keep.push({ ...x, cmd: { ...cmd, localPrinted } });
+            const carried = new Set(Object.keys(movedLines));
+            const localPrinted = movedKitchenMarks(cmd.localPrinted, x.hubPrint, carried);
+            // Yazıcının kesin ret yanıtı geç gelebilir. İşaretin yeni adetle eşleşmesi gerekir.
+            const pendingPaymentPrint = x.maybeSent || x.relay?.maybeRelayed ? undefined
+              : x.pendingPaymentPrint?.map(job => ({
+                ...job, marks: movedKitchenMarks(job.marks, x.hubPrint, carried),
+              })).filter(job => job.marks.length);
+            keep.push({ ...x, cmd: { ...cmd, localPrinted }, pendingPaymentPrint });
           } else if (cmd?.type === 'PAY' || isTmpLine(cmdLineId(cmd))) keep.push(x);
           else drop.push(x);
         }
@@ -1387,6 +1393,7 @@ export class SyncEngine {
               ticketId: id,
               kind: 'COMMAND' as const,
               cmd: k.cmd,
+              ...(k.pendingPaymentPrint?.length ? { pendingPaymentPrint: k.pendingPaymentPrint } : {}),
               base: k.base,
               membershipId: k.membershipId,
               staffName: k.staffName,

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ac, adet, baglan, basimIsareti, dur, ekle, fisler, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, satirlar, sunucuGonderimleri } from './kesintiKorumaKit';
 import { DEFAULT_SETTINGS } from '../../lib/posFloor';
+import { movedKitchenMarks } from './offline/kitchenGuard';
 import { createPosDb } from './offline/idb';
 import type { OutboxEntry } from './offline/outbox';
 import { home } from './offlineTestKit';
@@ -35,6 +36,37 @@ const yenidenBasilan = (srv: KorumaSunucusu, id: string) =>
   sunucuGonderimleri(srv, id).gonderimler.filter((g) => g.basilan !== Object.values(g.urunler).reduce((a, b) => a + b, 0));
 
 describe('mutfağa ikinci fiş çıkmaz', () => {
+  it('nakit kapanışında cihazın bastığı iki üründen yalnız taşınan ürünün işareti korunur', async () => {
+    const srv = korumaSunucusu({ 'm-ayse': opsOf({ autoPromotions: { timezone: 'Europe/Istanbul', items: [] } }) });
+    const view = ac(srv, factory, true);
+    await ekle('Tost'); // internet varken eklendi, mutfağa gönderilmedi
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    await bosaldi();
+    const eski = [...srv.tickets.keys()][0];
+    const t = srv.tickets.get(eski)!;
+    srv.tickets.set(eski, { ...t, version: t.version + 1, lines: t.lines.map((l) => ({ ...l, sent: false })) });
+    view.unmount();
+    ac(srv, factory, true);
+    await waitFor(() => expect(adet('Tost')).toBe(1), { timeout: 10_000 });
+    await dur(1500); // satırın mutfak durumu öğrenildi
+    await kes(srv);
+    await ekle('Çay');
+    const cash = await screen.findByRole('button', { name: 'Nakit ile öde' });
+    await waitFor(() => expect(cash).toBeEnabled(), { timeout: 5000 });
+    fireEvent.click(cash);
+    const dialog = await screen.findByRole('dialog', { name: 'Nakit ile ödeme' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Ödemeyi al/ }));
+    await waitFor(async () => expect((await kuyruk(factory)).some(e => e.cmd?.type === 'PAY')).toBe(true), { timeout: 8000 });
+    expect(fisler(kasa)).toEqual([{ Tost: 1, Çay: 1 }]);
+    const rows = await kuyruk(factory);
+    const add = rows.find(e => e.cmd?.type === 'ADD_ITEM')!;
+    const pay = rows.find(e => e.cmd?.type === 'PAY')!;
+    const marks = pay.cmd?.type === 'PAY' ? pay.cmd.localPrinted ?? [] : [];
+    expect(basimIsareti({ localPrinted: marks })).toBe(2);
+    const localPrinted = movedKitchenMarks(marks, pay.hubPrint, new Set(['tmp-' + add.opId]));
+    expect(basimIsareti({ localPrinted })).toBe(1);
+  });
+
   it('yeni adisyona aktarımda eski adisyonda kalan ürün basım işaretinden düşülür', async () => {
     const srv = korumaSunucusu({ 'm-ayse': opsOf() });
     const view = ac(srv, factory, true);
