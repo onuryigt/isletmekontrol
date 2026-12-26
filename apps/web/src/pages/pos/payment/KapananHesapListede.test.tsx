@@ -1,0 +1,66 @@
+/**
+ * Hesabı başka kasa çevrimiçi kapattı, hemen ardından internet gitti. Açık hesap listesi canlı bildirimle
+ * tazelenmezse bu kasa kapanmış hesabı eski listeden açıp yeniden tahsil eder.
+ */
+import { act, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+
+import { ITEM_CAY, offlineServer, renderPos } from '../offlineTestKit';
+
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+async function acilis() {
+  const srv = offlineServer({ replay: true });
+  const sunucu = srv.fetchImpl;
+  const id = crypto.randomUUID();
+  await sunucu('/api/pos/tickets', { method: 'POST', body: JSON.stringify({ id, clientOpId: crypto.randomUUID() }) });
+  srv.otherDevice(id, { type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 1 });
+  let akis!: ReadableStreamDefaultController<Uint8Array>;
+  /** Doluysa bir sonraki liste yanıtı, okunduktan sonra bu söz bitene kadar yolda bekler. */
+  const yol: { bekle: Promise<void> | null; bekleyen: number } = { bekle: null, bekleyen: 0 };
+  srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/pos/stream') && !srv.net.down) {
+      return new Response(new ReadableStream<Uint8Array>({ start: (c) => { akis = c; } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    const res = await sunucu(input, init);
+    if (/\/pos\/tickets(\?|$)/.test(String(input)) && (init?.method ?? 'GET') === 'GET' && yol.bekle) {
+      const b = yol.bekle;
+      yol.bekle = null;
+      yol.bekleyen++;
+      await b;
+    }
+    return res;
+  }) as typeof fetch;
+  renderPos(srv, { signedIn: true });
+  await screen.findByRole('button', { name: 'Bekleyenler (1)' }, { timeout: 20_000 });
+  await waitFor(() => expect(akis).toBeTruthy());
+  const olay = () => act(() => akis.enqueue(new TextEncoder().encode(`event: ticket\ndata: ${JSON.stringify({ ticketId: id, version: srv.tickets.get(id)!.version })}\n\n`)));
+  const kapat = () => { const t = srv.tickets.get(id)!; srv.tickets.set(id, { ...t, status: 'PAID', version: t.version + 1 }); };
+  return { srv, yol, olay, kapat };
+}
+
+it('başka kasanın kapattığı hesap canlı bildirimle listeden düşer, kesintide yeniden açılamaz', async () => {
+  const { srv, olay, kapat } = await acilis();
+  kapat();
+  olay();
+  await screen.findByRole('button', { name: 'Bekleyenler (0)' }, { timeout: 5_000 });
+  srv.net.down = true;
+  await screen.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 20_000 });
+  expect(screen.getByRole('button', { name: 'Bekleyenler (0)' })).toBeInTheDocument();
+}, 60_000);
+
+it('geç gelen eski liste yanıtı kapanmış hesabı geri getirmez', async () => {
+  const { yol, olay, kapat } = await acilis();
+  let birak!: () => void;
+  yol.bekle = new Promise<void>((r) => { birak = r; });
+  olay();
+  await waitFor(() => expect(yol.bekleyen).toBe(1), { timeout: 5_000 });
+  kapat();
+  olay();
+  await screen.findByRole('button', { name: 'Bekleyenler (0)' }, { timeout: 5_000 });
+  await act(async () => { birak(); await new Promise((r) => setTimeout(r, 300)); });
+  expect(screen.getByRole('button', { name: 'Bekleyenler (0)' })).toBeInTheDocument();
+}, 60_000);

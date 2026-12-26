@@ -10,6 +10,7 @@ import type { PaymentStatus, PayMode, SalePackage, Ticket, TicketLine, TicketPay
 import { methodKeys } from '../../../lib/posD1a';
 import { DEFAULT_SETTINGS, type PosSettingsValues } from '../../../lib/posFloor';
 import { errorCode, opsErrorText, type TerminalOps } from '../../../lib/posTicketOps';
+import { fillWords } from '../terminalWords';
 import { parseMoneyInput } from '../ticketModel';
 
 export type Method = SalePackage['paymentMethods'][number];
@@ -417,7 +418,10 @@ const PAY_ERRORS: Record<string, string> = {
 };
 
 /** Ödeme hatasının Türkçe metni: sunucunun mesajı önceliklidir (ACCOUNT_LIMIT, STAFF_POINTS_SHORT gibi ayrıntı taşır). */
-export function payErrorText(err: unknown): string {
+export function payErrorText(err: unknown, t?: (tr: string, en: string) => string): string {
+  // Kasa dilinde karşılığı olan metin (`details.words`: Türkçe ve İngilizce kalıp).
+  const words = err instanceof ApiError ? (err.details as { words?: { tr: string; en: string; vars: Record<string, string> } } | undefined)?.words : undefined;
+  if (t && words) return fillWords(t(words.tr, words.en), words.vars);
   // Network status 0 normally suggests retry. An uncertain payment must never do that.
   if (err instanceof ApiError && err.code === 'POS_PAY_UNKNOWN') return err.message;
   const code = errorCode(err);

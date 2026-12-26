@@ -27,6 +27,22 @@ describe('çalışma ortamı (runtime)', () => {
     }
   });
 
+  it('kapanan adisyon uygulama yeniden açılınca da kapalı bilinir (ana kasa ona ödeme kabul etmesin)', async () => {
+    const idbFactory = new IDBFactory();
+    const ac = () => new OfflineRuntime({ apiBase: '/api', idbFactory, fetchImpl: vi.fn(async () => { throw new TypeError('ağ yok'); }), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+    const once = ac();
+    once.noteTicket({ id: 'tk', version: 4, status: 'PAID', lines: [], payments: [] } as never);
+    await once.snapshots.closedTickets();
+    once.stop();
+    const rt = ac();
+    try {
+      rt.start();
+      await vi.waitFor(() => expect(rt.engine.knownTicket('tk')).toMatchObject({ status: 'PAID', version: 4 }));
+    } finally {
+      rt.stop();
+    }
+  });
+
   it('ödeme kararı gönderim onayından önce masaya eklenmiş gibi gösterilmez', async () => {
     const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
     try {
@@ -330,18 +346,66 @@ describe('terminal kuyruk bildirimi', () => {
   });
 
   it('ana kasa bağlantı kesildiği anda fiyatı kesinti kuralıyla hesaplar: saklanan menü eski bağlantı durumunu taşımaz', async () => {
-    writeCachedPackage({ items: [], categories: [] } as unknown as SalePackage);
+    writeCachedPackage({ terminal: { id: 'test' }, items: [], categories: [] } as unknown as SalePackage);
     const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
-    const menu = () => (rt as unknown as { hubMenu(): { rules?: { offline?: boolean } | null } }).hubMenu();
+    const menu = () => (rt as unknown as { hubMenu(table: boolean): { pricing?: { offline?: boolean } | null } }).hubMenu(false);
     try {
-      await rt.snapshots.save('ops', { policy: {} } as never);
-      expect(menu().rules?.offline).toBe(false);
+      rt.start();
+      rt.setTerminal('test');
+      rt.notePricing({ policy: {} } as never);
+      expect(menu().pricing?.offline).toBe(false);
       rt.conn.setBrowserOnline(false);
       expect(rt.offline).toBe(true);
-      expect(menu().rules?.offline).toBe(true);
+      expect(menu().pricing?.offline).toBe(true);
     } finally {
       writeCachedPackage(null);
       rt.stop();
     }
   });
+});
+
+it.each(['DINE_IN', 'TAKEAWAY'] as const)('ana kasa %s fiyatını menü değiştiği anda yeniler', async channel => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => null });
+  const save = (price: number) => writeCachedPackage({
+    terminal: { id: 't' }, version: String(price), categories: [], optionGroups: [],
+    items: [{ id: 'tea', name: 'Çay', price, kind: 'ITEM', taxRateBp: 0, groupIds: [], slots: [] }],
+  } as unknown as SalePackage, channel);
+  try {
+    rt.engine.stop();
+    rt.setTerminal('t');
+    rt.setStaff({ membershipId: 'm', name: 'Ali' });
+    const open = await rt.newOpenEntry(channel === 'DINE_IN' ? { tableId: 'table' } : {}, false);
+    await rt.outbox.add(open);
+    save(1000);
+    expect(rt.hub.view(open.ticketId)?.ticket.total).toBe(0);
+    save(1200);
+    await rt.outbox.add({
+      opId: crypto.randomUUID(), terminalId: 't', ticketId: open.ticketId, kind: 'COMMAND', membershipId: 'm',
+      staffName: 'Ali', createdAt: new Date().toISOString(), offline: true,
+      cmd: { type: 'ADD_ITEM', menuItemId: 'tea', quantity: 1 },
+    });
+    expect(rt.hub.view(open.ticketId)?.ticket.total).toBe(1200);
+    writeCachedPackage(null);
+    expect(rt.hub.view(open.ticketId)?.ticket.lines[0].incomplete).toBe(true);
+  } finally {
+    writeCachedPackage(null);
+    rt.stop();
+  }
+});
+
+it('başka görevlinin kısmi ödemesi mutfağı bekleyen ürünü düşürmez, gönderim ve kapanış düşürür', () => {
+  const rt = new OfflineRuntime({ apiBase: '/api', idbFactory: null, fetchImpl: vi.fn(), getDeviceToken: () => 'ipt', getSessionToken: () => 'pss' });
+  const synced = (type: string, status = 'OPEN') => rt['onSyncEvent']({
+    type: 'sent', ticket: { id: 't', status }, entry: { ticketId: 't', cmd: { type }, offline: true, membershipId: type === 'PAY' ? 'b' : 'a' },
+  } as Parameters<OfflineRuntime['onSyncEvent']>[0]);
+  try {
+    synced('ADD_ITEM');
+    synced('PAY');
+    expect(rt['kitchenReady']('t')).toBe(true);
+    synced('SEND');
+    expect(rt['kitchenReady']('t')).toBe(false);
+    synced('ADD_ITEM');
+    synced('PAY', 'PAID');
+    expect(rt['kitchenReady']('t')).toBe(false);
+  } finally { rt.stop(); }
 });

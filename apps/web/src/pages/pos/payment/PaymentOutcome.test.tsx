@@ -1,0 +1,116 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ApiError } from '../../../api/client';
+import type { Ticket } from '../../../lib/pos';
+import type { Method } from './paymentModel';
+import { type PaymentDeps, usePayments } from './usePayments';
+
+const initial = {
+  id: 'first', version: 5, status: 'OPEN', tableId: 'table', payingAt: 'now', total: 5000, paidTotal: 0, customerLabel: 'Üye',
+  lines: [{ id: 'l', name: 'Kahve', quantity: 1, total: 5000 }], payments: [],
+} as unknown as Ticket;
+const M: Record<string, Method> = {
+  unpaid: { id: 'unpaid', kind: 'UNPAID', name: 'Ödenmez' } as Method,
+  points: { id: 'points', kind: 'LOYALTY', name: 'Puan' } as Method,
+  later: { id: 'card', kind: 'CARD', name: 'Kart', terminalType: 'NONE', allowCloseWithoutIntegration: true } as Method,
+  cash: { id: 'cash', kind: 'CASH', name: 'Nakit' } as Method,
+};
+function Pos({ deps }: { deps: PaymentDeps }) {
+  const p = usePayments(deps);
+  return <><button onClick={() => p.quick(deps.methods[0])}>Öde</button><button onClick={() => p.openScreen()}>Ekran</button>{p.layer}</>;
+}
+function setup(m: Method, api = {}, ticket = initial, extra: Partial<PaymentDeps> = {}) {
+  const run = vi.fn(), notify = vi.fn(), onPaid = vi.fn();
+  const deps = {
+    api: { approvers: async () => [{ membershipId: 'mgr', name: 'Mine' }], ...api }, methods: [m], ops: null, staff: [], can: { accountsEnabled: true, unpaid: true },
+    server: ticket, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
+    isDraft: () => false, run, adopt: vi.fn(), notify, onFatal: () => false, onPaid, ...extra,
+  } as unknown as PaymentDeps;
+  const { rerender } = render(<Pos deps={deps} />);
+  return { run, notify, onPaid, deps, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) => rerender(<Pos deps={{ ...deps, ...flags, server: { ...ticket, ...patch } }} />) };
+}
+const texts = () => [...document.querySelectorAll('[role=dialog],[role=alert]')].map(e => e.textContent?.slice(0, 220));
+
+describe('ödeme sonucu ve pencere kapanışı', () => {
+  it('ödenmez: ödeme yoldayken adisyon değişir, sonuç hatası görünür kalmalı', async () => {
+    const { run, notify, update } = setup(M.unpaid);
+    let fail!: (e: unknown) => void;
+    run.mockImplementation(() => new Promise((_, r) => { fail = r; }));
+    fireEvent.click(screen.getByText('Öde'));
+    const d = within(screen.getByRole('dialog'));
+    fireEvent.click(d.getByRole('radio',{name:'Personel yemeği'}));
+    await act(async () => { fireEvent.click(d.getByRole('button',{name:/^Ödenmez yaz/})); });
+    expect(run).toHaveBeenCalledTimes(1);
+    update({ version: 6, paidTotal: 1000 });
+    await act(async () => { fail(new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin.', 'POS_PAY_UNKNOWN')); });
+    console.log('R1', texts(), notify.mock.calls);
+    expect(document.body.textContent + JSON.stringify(notify.mock.calls)).toMatch(/sonucu bilinmiyor|kontrol edin/);
+  });
+
+  it('ödenmez: yönetici onayı açıkken kalan değişir; PIN sonrası ödeme gitmemeli ve neden söylenmeli', async () => {
+    const { run, notify, update } = setup(M.unpaid);
+    run.mockRejectedValue(new ApiError(403, 'Onay gerekli', 'POS_APPROVAL_REQUIRED', { action: 'UNPAID', reasons: ['PERMISSION'] }));
+    fireEvent.click(screen.getByText('Öde'));
+    const d = within(screen.getByRole('dialog'));
+    fireEvent.click(d.getByRole('radio',{name:'Personel yemeği'}));
+    await act(async () => { fireEvent.click(d.getByRole('button',{name:/^Ödenmez yaz/})); });
+    await waitFor(() => expect(document.querySelectorAll('[role=dialog]').length).toBeGreaterThan(0));
+    run.mockClear();
+    update({ version: 6, paidTotal: 1000 });
+    await act(async () => { await Promise.resolve(); });
+    console.log('R2 değişince', texts());
+    const mine = screen.queryAllByText('Mine')[0];
+    if (mine) await act(async () => { fireEvent.click(mine); });
+    for (const n of ['1', '2', '3', '4']) { const b = screen.queryAllByRole('button', { name: n })[0]; if (b) await act(async () => { fireEvent.click(b); }); }
+    const pin = document.querySelector('input[type=password],input[autocomplete=one-time-code]');
+    if (pin) fireEvent.change(pin, { target: { value: '1234' } });
+    const ok = screen.queryAllByRole('button').find(b => /onayla/i.test(b.textContent ?? ''));
+    if (ok) await act(async () => { fireEvent.click(ok); });
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    console.log('R2 sonra run', JSON.stringify(run.mock.calls), texts(), notify.mock.calls);
+    expect(run).not.toHaveBeenCalled();
+    expect(document.body.textContent + JSON.stringify(notify.mock.calls)).toMatch(/kontrol edin|değişti/);
+  });
+
+  it('kişiye göre bölmede başka kişinin ödülü seçilememeli', async () => {
+    const lines = [{ id: 'a', name: 'Kahve', quantity: 1, total: 3000 }, { id: 'b', name: 'Çay', quantity: 1, total: 2000 }];
+    const quote = { ticketId: 'first', remaining: 5000, canPay: true, suggestedAmount: 2000, program: { type: 'POINTS' }, member: { balance: 1000 },
+      rewards: [{ lineId: 'b', name: 'Çay', amount: 2000, cost: 10 }, { lineId: 'a', name: 'Kahve', amount: 3000, cost: 10 }] };
+    setup(M.points, { loyaltyQuote: async () => quote }, { ...initial, lines, split: { mode: 'ITEMS', groups: [
+      { label: 'Kişi 1', lines: [{ lineId: 'a', quantity: 1 }], amount: 3000, paid: false }, { label: 'Kişi 2', lines: [{ lineId: 'b', quantity: 1 }], amount: 2000, paid: false }] } } as unknown as Ticket);
+    await act(async () => { fireEvent.click(screen.getByText('Ekran')); });
+    const tab = screen.queryByText('Kişilere böl'); if (tab) fireEvent.click(tab);
+    fireEvent.click(screen.getByLabelText('Kişi 1 payını seç'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Puan ile öde' })); });
+    await act(async () => { await Promise.resolve(); });
+    const cay = screen.getByRole('button', { name: /Çay · 10 puan/ });
+    console.log('R3 Çay', cay.getAttribute('aria-pressed'), (cay as HTMLButtonElement).disabled);
+    expect(cay).toBeDisabled();
+  });
+
+  it('kesikte "kart çekildi, sonra eşle" açıkken bağlantı gelir: uyarı kartı yeniden çekmeyin demeli', async () => {
+    const view = { ...initial, version: 5 };
+    const getTicket = vi.fn().mockResolvedValue({ ...initial, version: 6 });
+    const { update } = setup(M.later, { getTicket }, initial, { online: false, runPay: vi.fn(), view, queue: { active: true, allowCash: true, cardLater: true } } as Partial<PaymentDeps>);
+    await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+    expect(screen.getByRole('button', { name: /Kart çekildi/ })).toBeVisible();
+    // Kesikte eklenen ürün sunucuya gitti: sürüm ilerledi, tutar aynı.
+    await act(async () => {
+      update({ version: 6 }, { online: true, runPay: vi.fn(), view: null, queue: { active: false, allowCash: true, cardLater: true } });
+    });
+    expect(getTicket).toHaveBeenCalledWith(initial.id);
+    expect(screen.queryByRole('button', { name: /Kart çekildi/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Cihaz kaydını doğruladım/ })).toBeEnabled();
+    expect(document.body.textContent).toMatch(/yeniden çekmeyin/);
+  });
+
+  it('süresi geçen nakit penceresi kapatılınca aynı masa ödeme aşamasında kalmamalı', async () => {
+    const { run, update } = setup(M.cash);
+    run.mockResolvedValue(undefined);
+    await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+    update({ version: 7 });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Vazgeç/ })); });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ type: 'SET_STAGE', stage: 'ORDERING' }));
+  });
+});

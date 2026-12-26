@@ -7,6 +7,7 @@ import { RegisterTextField } from '../RegisterTextField';
 import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import type { TerminalHome, Ticket } from '../../../lib/pos';
@@ -55,6 +56,7 @@ export function StaffPurchase({
   ticket,
   staff,
   onPayPin,
+  onPending,
   onTicket,
   onClose,
 }: {
@@ -63,6 +65,7 @@ export function StaffPurchase({
   staff: TerminalHome['staff'];
   onPayPin(v: { staffMembershipId: string; staffPin: string; lines: { lineId: string; quantity: number }[] }): Promise<void>;
   /** QR yolu tamamlandı: güncel adisyon. */
+  onPending?(value: boolean): void;
   onTicket(t: Ticket): void;
   onClose(): void;
 }) {
@@ -77,7 +80,9 @@ export function StaffPurchase({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purchase, setPurchase] = useState<Purchase | null>(null);
-  const finished = useRef(false);
+  const onTicketRef = useRef(onTicket);
+  useEffect(() => () => onPending?.(false), [onPending]);
+  onTicketRef.current = onTicket;
 
   useEffect(() => {
     api.staffEligible(ticket.id).then(
@@ -99,40 +104,69 @@ export function StaffPurchase({
   // QR: personel onaylayınca tamamlanır.
   useEffect(() => {
     if (!purchase) return;
-    const t = setInterval(() => {
-      api.staffPurchaseStatus(purchase.id).then(
-        async (r) => {
-          if (finished.current) return;
-          const p = r as Purchase & { ticket?: Ticket };
-          const st = (p.status ?? '').toUpperCase();
-          const direct = ticketOf(r);
-          if (direct && st !== 'PENDING') {
-            finished.current = true;
-            return onTicket(direct);
-          }
-          if (st === 'APPROVED' || st === 'CONFIRMED') {
-            finished.current = true;
-            try {
-              const done = ticketOf(await api.completeStaffPurchase(purchase.id));
-              if (done) onTicket(done);
-              else onTicket(await api.getTicket(ticket.id));
-            } catch (err) {
-              finished.current = false;
-              setError(payErrorText(err));
-            }
-          } else if (st === 'COMPLETED' || st === 'PAID') {
-            finished.current = true;
-            onTicket(await api.getTicket(ticket.id));
-          } else if (st === 'EXPIRED' || st === 'CANCELLED' || st === 'REJECTED') {
-            setPurchase(null);
-            setError(st === 'EXPIRED' ? 'QR süresi doldu; yeniden oluşturun.' : 'Personel onaylamadı.');
-          }
-        },
-        () => undefined,
-      );
+    let live = true;
+    let checking = false;
+    let awaitingResult = false;
+    let mounted = true;
+    const t = setInterval(async () => {
+      if (!live || checking) return;
+      checking = true;
+      try {
+        const r = await api.staffPurchaseStatus(purchase.id);
+        if (!live) return;
+        const response = r as Purchase & { ticketId: string };
+        if (response.id !== purchase.id || response.ticketId !== ticket.id) {
+          live = false;
+          setError('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.');
+          return;
+        }
+        const st = (response.status ?? '').toUpperCase();
+        if (st === 'EXPIRED' || st === 'CANCELLED' || st === 'REJECTED') {
+          live = false;
+          setPurchase(null);
+          setError(st === 'EXPIRED' ? 'QR süresi doldu; yeniden oluşturun.' : 'Personel onaylamadı.');
+          return;
+        }
+        if (!['APPROVED', 'CONFIRMED', 'COMPLETED', 'PAID'].includes(st)) return;
+        // Durum hâlâ onaylıysa önceki istek ulaşmamıştır: yeniden gönderilir (sunucu aynı alımı bir kez öder).
+        awaitingResult = true;
+        onPending?.(true);
+        setBusy(true);
+        let done = ticketOf(r);
+        if (!done && (st === 'APPROVED' || st === 'CONFIRMED')) {
+          done = ticketOf(await api.completeStaffPurchase(purchase.id));
+        }
+        if (!live) return;
+        const current = done ?? await api.getTicket(ticket.id);
+        if (!live) return;
+        if (current.id !== ticket.id) {
+          live = false;
+          setError('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.');
+          return;
+        }
+        live = false;
+        onTicketRef.current(current);
+      } catch (err) {
+        if (!live) return;
+        if (awaitingResult && err instanceof ApiError && err.status >= 400 && err.status < 500 &&
+            ![408, 429].includes(err.status)) live = false;
+        if (mounted) setError(live && awaitingResult
+          ? 'Ödeme sonucu kontrol ediliyor. Yeniden tahsil etmeyin.'
+          : payErrorText(err));
+      } finally {
+        checking = false;
+        if (mounted && (!live || !awaitingResult)) {
+          setBusy(false);
+          onPending?.(false);
+        }
+      }
     }, POLL_MS);
-    return () => clearInterval(t);
-  }, [api, purchase, ticket.id, onTicket]);
+    return () => {
+      mounted = false;
+      live = false;
+      clearInterval(t);
+    };
+  }, [api, purchase, ticket.id, onPending]);
 
   const payPin = async () => {
     if (!who || pin.length < 4 || !lines.length) return;
@@ -208,10 +242,10 @@ export function StaffPurchase({
             <Typography sx={{ fontWeight: 700, mb: 1 }}>Gereken: {points.toLocaleString('tr-TR')} puan</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Günlük içecek hakkı varsa personel tanındığında düşülür.</Typography>
             <ToggleButtonGroup exclusive value={tab} onChange={(_, v) => v && setTab(v)} size="small" sx={{ mb: 1.5 }} aria-label="Doğrulama yolu">
-              <ToggleButton value="pin" sx={{ minHeight: 44, px: 2 }} disabled={!!purchase}>
+              <ToggleButton value="pin" sx={{ minHeight: 48, px: 2 }} disabled={!!purchase}>
                 PIN ile
               </ToggleButton>
-              <ToggleButton value="qr" sx={{ minHeight: 44, px: 2 }}>
+              <ToggleButton value="qr" sx={{ minHeight: 48, px: 2 }}>
                 QR ile
               </ToggleButton>
             </ToggleButtonGroup>
@@ -219,7 +253,7 @@ export function StaffPurchase({
               <Stack spacing={1.5}>
                 <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }} role="radiogroup" aria-label="Personel">
                   {staff.map((s) => (
-                    <Chip key={s.membershipId} role="radio" aria-checked={who === s.membershipId} label={s.name} onClick={() => setWho(s.membershipId)} color={who === s.membershipId ? 'primary' : 'default'} variant={who === s.membershipId ? 'filled' : 'outlined'} sx={{ minHeight: 44 }} />
+                    <Chip key={s.membershipId} role="radio" aria-checked={who === s.membershipId} label={s.name} onClick={() => setWho(s.membershipId)} color={who === s.membershipId ? 'primary' : 'default'} variant={who === s.membershipId ? 'filled' : 'outlined'} sx={{ minHeight: 48 }} />
                   ))}
                 </Stack>
                 <RegisterTextField
@@ -249,7 +283,7 @@ export function StaffPurchase({
                 <Typography role="status" aria-live="polite" color="text.secondary">
                   Personel telefonunda "Puanım" ekranından onaylasın. Bekleniyor…
                 </Typography>
-                <Button color="error" onClick={() => void cancelQr()} sx={{ minHeight: 48 }}>
+                <Button color="error" disabled={busy} onClick={() => void cancelQr()} sx={{ minHeight: 48 }}>
                   QR'ı iptal et
                 </Button>
               </Stack>

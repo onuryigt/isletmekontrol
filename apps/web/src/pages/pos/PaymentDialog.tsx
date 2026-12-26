@@ -23,6 +23,7 @@ import { displayNumberSx, Kbd } from './ui';
 import { ticketLabel } from './offline/labels';
 import { useSystemKeyboardHidden } from './OnScreenKeyboard';
 import { applyKey, Numpad } from './QuantityDialogs';
+import { useLanguage } from './terminalLanguage';
 
 type Method = SalePackage['paymentMethods'][number];
 
@@ -45,6 +46,7 @@ export interface PayStep {
   offline?: boolean;
   /** POS-10b: kart bağımsız cihazdan çekilir, panelde "sonra eşle". */
   matchLater?: boolean;
+  recordedOffline?: boolean;
 }
 
 export interface PayConfirm {
@@ -58,6 +60,10 @@ export interface PayConfirm {
 
 export function PaymentDialog({
   step,
+  warning,
+  checking = false,
+  onRestart,
+  restartLabel = 'Güncel tutarla devam et',
   onClose,
   onConfirm,
   // Eski çağrı biçimi (POS-1): yöntem + toplam.
@@ -65,6 +71,11 @@ export function PaymentDialog({
   total: legacyTotal,
 }: {
   step?: PayStep | null;
+  warning?: string;
+  /** Hesap eşitleniyor: yazılan tutar ve odak korunur, onay kısa süre bekler. */
+  checking?: boolean;
+  onRestart?(): void;
+  restartLabel?: string;
   method?: Method | null;
   total?: number;
   onClose(): void;
@@ -72,6 +83,7 @@ export function PaymentDialog({
   onConfirm(r: PayConfirm): Promise<void>;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -101,13 +113,13 @@ export function PaymentDialog({
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
-  const canPay = !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
+  const canPay = !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
   async function submit(e?: FormEvent, force = false) {
     e?.preventDefault();
-    if (!canPay || !s || submitLock.current) return;
+    if (!canPay || checking || !s || submitLock.current) return;
     submitLock.current = true;
     setSubmitting(true);
     setError(null);
@@ -124,6 +136,19 @@ export function PaymentDialog({
     }
   }
 
+  if (warning && method) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-changed">
+        <DialogTitle id="pos-pay-changed">{method.name} ile ödeme</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning">{warning}</Alert>
+          {onRestart && <Button onClick={onRestart} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="outlined">{restartLabel}</Button>}
+          <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">Vazgeç</Button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   const kindText = method ? `${PAYMENT_KIND_LABEL[method.kind] ?? method.kind}${method.provider ? ` · ${method.provider}` : ''}` : '';
   return (
     <Dialog
@@ -137,7 +162,15 @@ export function PaymentDialog({
       slotProps={{ paper: { sx: { m: { xs: 1, sm: 3 }, width: 'calc(100% - 16px)', maxHeight: 'calc(100% - 16px)' } }, transition: { onEntered: () => { if (!cash || !touchKeyboardDevice()) (cashRef.current ?? confirmRef.current)?.focus(); } } }}
     >
       {s && method && (
-        <Box component="form" onSubmit={submit} noValidate sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Box component="form" onSubmit={submit} noValidate
+          onKeyDownCapture={(e) => {
+            // Pencereyi açan Enter basılı kalırsa ikinci bir onay saymayın.
+            if (e.key === 'Enter' && e.repeat) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+          sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <DialogTitle id="pos-pay-title" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
             {method.name} ile ödeme
           </DialogTitle>
@@ -233,12 +266,14 @@ export function PaymentDialog({
                     </Box>
                   )}
                 </Box>
-                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} />
+                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((v) => applyKey(v, k, 9))} />
               </Box>
             ) : (
               <Alert severity="info" icon={false}>
                 {method.kind === 'CASH'
                   ? `${fmtMoney(need)} tutarını nakit alın.`
+                  : s.recordedOffline
+                    ? `Kartı yeniden çekmeyin. Cihazda ${fmtMoney(need)} tutarındaki önceki işlemi doğrulayın. Yalnızca onaylanmış işlemi eşleme için kaydedin.`
                   : s.matchLater
                     ? `Çekilecek: ${fmtMoney(need)}. Bağımsız kart cihazından çekin; cihaz onayladıktan sonra onaylayın.`
                     : external
@@ -249,22 +284,22 @@ export function PaymentDialog({
               </Alert>
             )}
 
-            {!!error && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
+            {!!error && s.mode !== 'SPLIT' && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
               // §24: bilgi, engel değil: kasiyer önce öteki kasaya sorar, gerekirse yine de alır.
               <Alert
                 severity="warning"
                 sx={{ mt: 2 }}
                 action={
-                  <Button color="inherit" size="small" disabled={!canPay} onClick={() => void submit(undefined, true)}>
+                  <Button color="inherit" disabled={!canPay} sx={{ minHeight: 48 }} onClick={() => void submit(undefined, true)}>
                     Yine de al
                   </Button>
                 }
               >
-                {payErrorText(error)}
+                {payErrorText(error, t)}
               </Alert>
             ) : !!error && (
               <Alert severity="error" sx={{ mt: 2 }}>
-                {payErrorText(error)}
+                {payErrorText(error, t)}
               </Alert>
             )}
 
@@ -279,11 +314,12 @@ export function PaymentDialog({
                 variant="contained"
                 color={partial ? 'warning' : 'primary'}
                 disabled={!canPay}
-                sx={{ flex: 2, minHeight: 52, fontSize: 16, fontWeight: 700 }}
+                aria-disabled={checking || undefined}
+                sx={{ flex: 2, ...(checking ? { opacity: 0.6 } : {}), minHeight: 52, fontSize: 16, fontWeight: 700 }}
                 aria-keyshortcuts="Enter"
                 autoFocus={!cash}
               >
-                {submitting ? 'Ödeme alınıyor…' : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
+                {submitting ? 'Ödeme alınıyor…' : checking ? t('Adisyon kontrol ediliyor…', 'Checking the ticket…') : partial ? `${fmtMoney(partial.amount)} al, kalanı bırak` : cash ? (s.offline ? 'Ödemeyi al (kuyruğa)' : 'Ödemeyi al') : s.recordedOffline ? 'Cihaz kaydını doğruladım, kaydet' : s.matchLater ? 'Kart çekildi, sonra eşle' : external ? 'Cihazda onaylandı, kaydet' : terminal ? 'Terminale gönder' : 'Onaylandı, kapat'}
                 <Kbd sx={{ ml: 1, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>
           </Stack>
@@ -291,6 +327,17 @@ export function PaymentDialog({
       )}
     </Dialog>
   );
+}
+
+
+// Kısa ekranda uyarıların, para üstünün ve yeni satışın birlikte görünmesi gerekir.
+const shortScreen = '@media (max-height: 680px)';
+const paidWarningSx = {
+  textAlign: 'left', fontSize: 16, overflowWrap: 'anywhere',
+  [shortScreen]: { px: 1.5, py: 0, fontSize: 15, '& .MuiAlert-message': { py: 0.75 } },
+};
+function focusWithoutScroll(button: HTMLButtonElement | null) {
+  button?.focus({ preventScroll: true });
 }
 
 /**
@@ -303,36 +350,42 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
   const payments = (ticket?.payments ?? []).filter((p) => paymentStatus(p) === 'SUCCESS');
   const payment = payments[payments.length - 1];
   const change = lastChange(ticket);
+  const changeLabel = fmtMoney(change);
+  // 640 px iç genişlikten veya dar ekranda kalan alandan kartın iki kenarını düş.
+  const changeSize = `calc((min(100vw - 48px, 640px) - 34px) / ${changeLabel.length * 0.68})`;
   const zero = ticket?.total === 0 && !ticket.paidTotal;
   const tipTotal = ticket?.tipTotal ?? 0;
   return (
     <Dialog open={!!ticket} fullScreen onClose={onNew} aria-labelledby="pos-paid-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
       {ticket && (
-        <Box sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: 3, textAlign: 'center' }}>
-          <Stack alignItems="center" spacing={1.5} sx={{ maxWidth: 640, width: '100%' }}>
-            <CheckCircleRoundedIcon sx={{ fontSize: 72, color: ds.good }} />
-            <Typography id="pos-paid-title" variant="h4" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
+        <Box sx={{ minHeight: '100%', flexShrink: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', p: 3, textAlign: 'center', [shortScreen]: { p: 1.5 } }}>
+          <Stack alignItems="center" sx={{ gap: 1.5, maxWidth: 640, width: '100%', [shortScreen]: { gap: 1 } }}>
+            <CheckCircleRoundedIcon sx={{ fontSize: 72, color: ds.good, [shortScreen]: { display: 'none' } }} />
+            <Typography id="pos-paid-title" variant="h4" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, [shortScreen]: { fontSize: 24 } }}>
               {zero ? (ticket.treatTotal ? 'İkramla kapatıldı' : 'Adisyon kapatıldı') : 'Ödeme alındı'}
             </Typography>
             {ticket.queuedClose && (
-              <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={{ textAlign: 'left', fontSize: 16 }}>
-                <b>Kapandı (kuyrukta).</b> Ödeme bu cihazda kayıtlı; bağlantı gelince sunucuya gönderilir, fiş o zaman basılır. Adisyon açık listelerden çıktı.
+              <Alert severity="warning" icon={<CloudOffIcon />} role="status" sx={paidWarningSx}>
+                <b>Kapandı (kuyrukta).</b> Ödeme bu cihazda kayıtlı. Bağlantı gelince sunucuya gönderilecek.
               </Alert>
             )}
-            <Typography color="text.secondary" sx={{ fontSize: 18 }}>
+            {ticket.localPrintWarning && (
+              <Alert severity="warning" sx={paidWarningSx}>{ticket.localPrintWarning}</Alert>
+            )}
+            <Typography color="text.secondary" sx={{ fontSize: 18, [shortScreen]: { fontSize: 16 } }}>
               Fiş {ticketLabel(ticket)} · {fmtMoney(ticket.total)}
               {payments.length === 1 && payment ? ` · ${payment.name}` : payments.length > 1 ? ` · ${payments.length} ödeme` : ''}
               {payments.length === 1 && payment?.tendered ? ` · Alınan ${fmtMoney(payment.tendered)}` : ''}
               {tipTotal ? ` · Bahşiş ${fmtMoney(tipTotal)}` : ''}
             </Typography>
-            {!zero && <Box sx={{ mt: 2, px: { xs: 3, sm: 6 }, py: 3, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
-              <Typography sx={{ fontWeight: 600, color: ds.ink2 }}>Para üstü</Typography>
-              <Typography aria-label="Verilecek para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: 64, sm: 96 }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
-                {fmtMoney(change)}
+            {!zero && <Box sx={{ maxWidth: '100%', px: 2, py: 3, [shortScreen]: { py: 1 }, borderRadius: '20px', bgcolor: change > 0 ? ds.goodSoft : ds.surface, border: `1px solid ${ds.line}` }}>
+              <Typography sx={{ fontWeight: 700, letterSpacing: '0.08em', color: ds.ink2 }}>PARA ÜSTÜ</Typography>
+              <Typography aria-label="Verilecek para üstü" aria-live="polite" sx={{ ...displayNumberSx, fontSize: { xs: `min(64px, ${changeSize})`, sm: `min(96px, ${changeSize})` }, [shortScreen]: { fontSize: `min(48px, ${changeSize})` }, lineHeight: 1.05, color: change > 0 ? ds.good : ds.ink }}>
+                {changeLabel}
               </Typography>
             </Box>}
             {payments.length > 1 && (
-              <Box component="ul" aria-label="Ödemeler" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1, width: '100%', maxWidth: 420, textAlign: 'left' }}>
+              <Box component="ul" aria-label="Ödemeler" sx={{ listStyle: 'none', p: 0, m: 0, width: '100%', maxWidth: 420, textAlign: 'left' }}>
                 {payments.map((p) => (
                   <Box component="li" key={p.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, py: 0.5, borderBottom: `1px solid ${ds.line}`, fontVariantNumeric: 'tabular-nums' }}>
                     <span>
@@ -350,8 +403,8 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
                 ))}
               </Box>
             )}
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 3 }}>
-              <Button variant="contained" size="large" onClick={onNew} autoFocus aria-keyshortcuts="Enter" sx={{ minWidth: 260, minHeight: 60, fontSize: 18, fontWeight: 700 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <Button variant="contained" size="large" onClick={onNew} ref={focusWithoutScroll} aria-keyshortcuts="Enter" sx={{ minWidth: 260, minHeight: 60, fontSize: 18, fontWeight: 700 }}>
                 Yeni satış
                 <Kbd sx={{ ml: 1.5, bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}>Enter</Kbd>
               </Button>

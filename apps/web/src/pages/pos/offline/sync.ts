@@ -20,8 +20,11 @@
 import { ApiError } from '../../../api/client';
 import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
-import { cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
+import { kitchenSend } from './kitchenGuard';
+import { printedAtTill, remapPrinted } from './localPrint';
+import { resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
+import { losesSent } from './snapshots';
 
 export const REPLAY_MAX = 100;
 export const BACKOFF_MAX_MS = 30_000;
@@ -377,7 +380,7 @@ export class SyncEngine {
   /** Bilinen son sunucu hali (yalnız daha yeni sürüm alınır). */
   noteTicket(t: Ticket) {
     const prev = this.known.get(t.id);
-    if (!prev || t.version >= prev.version) this.known.set(t.id, t);
+    if (!prev || t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) this.known.set(t.id, t);
   }
 
   knownTicket(id: string): Ticket | undefined {
@@ -782,10 +785,14 @@ export class SyncEngine {
       // Gönderimden ÖNCE kalıcı işaret: yanıt kaybolsa / sayfa kapansa da "gönderilmiş olabilir" bilinir.
       const unmarked = fresh.filter((e) => !e.maybeSent).map((e) => e.seq);
       if (unmarked.length) {
-        const marked = await this.d.outbox.updateMany(unmarked, () => ({ maybeSent: true }));
+        const marked = await this.d.outbox.updateMany(unmarked, e => ({ ...resolvePaymentPrint(e), maybeSent: true }));
         // Başka sekme ürünü sildiyse eski paketi gönderme. Kalan komutların
         // sürüm sırasını ve geçici kalem bağımlılıklarını yeniden hesapla.
         if (marked.length !== unmarked.length) return true;
+        if (fresh.some(e => e.pendingPaymentPrint)) {
+          const latest = new Map(marked.map(e => [e.seq, e]));
+          for (const [i, entry] of batch.entries()) batch[i] = latest.get(entry.seq) ?? entry;
+        }
       }
       for (const e of fresh) this.probed.delete(e.opId);
       if (token === HUB_RELAY_TOKEN) return await this.sendRelayed(batch);
@@ -955,6 +962,7 @@ export class SyncEngine {
       if (t.id !== e.ticketId) {
         this.ticketAliases.set(e.ticketId, t.id);
         await this.d.outbox.rewriteTicketId(e.ticketId, t.id);
+        remapPrinted(e.ticketId, t.id);
         this.d.onEvent({ type: 'remap', from: e.ticketId, to: t.id });
       }
       if (e.offline) this.d.onEvent({ type: 'opened', from: e.ticketId, ticketId: t.id, tempNumber: e.open?.tempNumber, number: t.number });
@@ -964,6 +972,7 @@ export class SyncEngine {
       if (Object.keys(map).length) {
         this.rememberAliases(map);
         await this.d.outbox.rewriteLineIds(t.id, map);
+        remapPrinted(t.id, t.id, map);
         this.d.onEvent({ type: 'lines', ticketId: t.id, map });
       }
     }
@@ -1063,6 +1072,12 @@ export class SyncEngine {
       conflict = relayedPayConflict(conflict);
     }
     const next = await this.d.outbox.update(e.seq, { state: 'conflict', conflict, lastError: { status: err.status, code: err.code, message: err.message } });
+    if (e.offline && e.cmd?.type === 'PAY') {
+      // Cihazdan alınmış para, bağlantı dönmüş olsa da kasiyer inceleyene kadar kalır.
+      this.settle(e.opId, { error: new ApiError(409,
+        e.cmd.matchLater ? 'Kartı yeniden çekmeyin. Cihaz kaydını ve eşitleme çakışmasını kontrol edin.'
+          : 'Yeniden tahsil etmeyin. Eşitleme çakışmasını kontrol edin.', 'POS_PAY_REVIEW') });
+    }
     this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });
   }
 
@@ -1102,6 +1117,7 @@ export class SyncEngine {
           this.noteTicket(d.ticket);
           this.d.onTicket(d.ticket);
         }
+        if (e.offline && e.cmd?.type === 'PAY') return this.toConflict(e, err, d.conflict);
         // Ekran bekliyorsa (çevrimiçi, ilk gönderim) hata eskisi gibi hemen gösterilir; kuyruğa çakışma yazılmaz.
         if (this.waiters.has(e.opId)) return this.dropInteractive(e, asError());
         return this.toConflict(e, err, d.conflict);
@@ -1111,7 +1127,7 @@ export class SyncEngine {
   private async dropInteractive(e: OutboxEntry, error: unknown) {
     // Açılış reddedildiyse o adisyonun bütün işlemleri düşer (gönderilemezler).
     // POS-10b: bekleyen (ekranın beklemediği) ödeme kaydı düşürülmez; kendi çakışmasıyla sorulur.
-    const victims = e.kind === 'OPEN' ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && (x.cmd?.type !== 'PAY' || x.opId === e.opId || this.waiters.has(x.opId))) : [e];
+    const victims = e.kind === 'OPEN' ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && (x.cmd?.type !== 'PAY' || x.opId === e.opId || (!x.offline && this.waiters.has(x.opId)))) : [e];
     await this.d.outbox.remove(victims.map((x) => x.seq));
     for (const v of victims) this.settle(v.opId, { error });
   }
@@ -1127,8 +1143,11 @@ export class SyncEngine {
     const add = owner ? this.d.outbox.byOp(owner) : undefined;
     if (!add || add.cmd?.type !== 'ADD_ITEM') return false;
     const single = !add.cmd.units?.length || mergeUnits(add.cmd.units).length === 1;
-    if (!single || add.maybeSent || add.state === 'sending' || this.waiters.has(add.opId)) return false;
-    const deps = this.d.outbox.entries().filter((x) => x.ticketId === add.ticketId && (cmdLineId(x.cmd) ?? '').startsWith(`tmp-${owner}`));
+    if (!single || add.maybeSent || add.relay?.maybeRelayed || add.state === 'sending' || this.waiters.has(add.opId)) return false;
+    const entries = this.d.outbox.forTicket(add.ticketId);
+    if (printedAtTill(add.ticketId, lineId) || entries.some(e => e.seq > add.seq && kitchenSend(e.cmd)
+      && (e.cmd?.type !== 'SEND' || !e.cmd.lineIds?.length || e.cmd.lineIds.includes(lineId)))) return false;
+    const deps = entries.filter(x => cmdLineId(x.cmd) === lineId);
     await this.d.outbox.remove([add.seq, ...deps.map((x) => x.seq)]);
     return true;
   }
@@ -1221,8 +1240,24 @@ export class SyncEngine {
         // Aktarılmış (başka cihazın) kayıtları taşınmaz: imzaları eski adisyonu kapsar; yerinde kalır.
         const all = this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && !x.relayed);
         // POS-10b: ödemeler de yeni adisyona taşınır (tutarı tutmazsa orada ödeme çakışması olarak sorulur; asla düşmez).
-        const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || x.cmd?.type === 'PAY' || isTmpLine(cmdLineId(x.cmd))));
-        const drop = all.filter((x) => !keep.includes(x));
+        const movedLines: Record<string, string> = {};
+        const keep: OutboxEntry[] = [];
+        const drop: OutboxEntry[] = [];
+        for (const x of all) {
+          const cmd = x.cmd;
+          if (cmd?.type === 'ADD_ITEM') {
+            for (const line of tmpIdsOf(cmd, x.opId)) movedLines[line] = line;
+            keep.push(x);
+          } else if (cmd?.type === 'SEND' && cmd.localPrinted?.some(m => m.includes(':KITCHEN:'))) {
+            // Basılan eklemelerin arkasındaki gönderimi sırasıyla ve ilk işlem numarasıyla koru.
+            // Eski adisyona ait kalemleri taşıma. Boş seçim, tüm adisyon anlamına gelir.
+            const selected = cmd.lineIds?.length ? cmd.lineIds.filter(id => Object.hasOwn(movedLines, id)) : null;
+            if (selected ? selected.length : Object.keys(movedLines).length) {
+              keep.push(selected ? { ...x, cmd: { ...cmd, lineIds: selected } } : x);
+            } else drop.push(x);
+          } else if (cmd?.type === 'PAY' || isTmpLine(cmdLineId(cmd))) keep.push(x);
+          else drop.push(x);
+        }
         const id = this.d.newId();
         const tempNumber = await this.d.assignTempNumber();
         // Yeni açılış ve taşınan kayıtlar eskilerin silinmesiyle TEK işlemde yazılır: arada çökse de ürün kaybolmaz.
@@ -1257,6 +1292,7 @@ export class SyncEngine {
             })),
           ],
         );
+        remapPrinted(e.ticketId, id, movedLines);
         if (drop.filter((x) => x.kind === 'COMMAND').length) this.d.onEvent({ type: 'discarded', entries: drop.filter((x) => x.kind === 'COMMAND'), reason: 'to_new_ticket' });
         this.d.onEvent({ type: 'moved', from: e.ticketId, to: id, tempNumber, count: keep.length });
         break;
@@ -1310,6 +1346,7 @@ export class SyncEngine {
         await this.d.outbox.remove(seq);
         this.ticketAliases.set(e.ticketId, target.id);
         await this.d.outbox.rewriteTicketId(e.ticketId, target.id);
+        remapPrinted(e.ticketId, target.id);
         this.d.onEvent({ type: 'remap', from: e.ticketId, to: target.id });
         this.d.onEvent({ type: 'resolved', entry: e, option });
         break;

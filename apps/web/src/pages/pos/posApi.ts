@@ -118,6 +118,7 @@ export function createPosApi(deps: PosApiDeps) {
     openTicket: (clientOpId: string) => api.post<TicketResult>('/pos/tickets', { clientOpId }, staff()),
     listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
+    refundPreview: (id: string, body: { lines?: { lineId: string; quantity: number }[] }) => api.post<unknown>(`/pos/tickets/${encodeURIComponent(id)}/refund-preview`, body, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),
     /** k-mobil: uygulama hediyesinin teslim kodu (ürün ikram olarak eklenir). */
     mobileGift: (id: string, code: string) => api.post<{ productName: string; memberName: string; lineId: string; ticket: Ticket }>(`/pos/tickets/${encodeURIComponent(id)}/mobile-gift`, { code }, staff()),
@@ -248,6 +249,13 @@ export function classifyPosError(err: unknown): PosErrorKind {
   if (err.code === 'MODULE_DISABLED') return 'module';
   if (err.code === 'ACCOUNT_READ_ONLY' || err.code === 'ACCOUNT_SUSPENDED' || err.code === 'POS_BRANCH_CLOSED' || err.code === 'POS_NOT_ALLOWED') return 'blocked';
   return 'other';
+}
+
+/** Yalnız okuma için. Geçit bir yazma isteğini sunucuya iletmiş olabilir. */
+export function canReadSnapshot(err: unknown): boolean {
+  if (classifyPosError(err) === 'network') return true;
+  return err instanceof ApiError && (err.status === 502 || err.status === 503 || err.status === 504) &&
+    (!err.code || ['BAD_GATEWAY', 'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT'].includes(err.code));
 }
 
 /** Aynı `clientOpId` ile yeniden denenebilir mi (sunucuya ulaşılamadı ya da geçici sunucu hatası). */

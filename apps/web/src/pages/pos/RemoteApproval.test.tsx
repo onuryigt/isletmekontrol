@@ -3,6 +3,7 @@ import { CacheProvider } from '@emotion/react';
 import { ThemeProvider } from '@mui/material/styles';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../api/types';
@@ -14,11 +15,11 @@ import { renderApp } from '../../test/render';
 import { makeTheme } from '../../theme';
 import { ApprovalCard } from './ApprovalCard';
 import { metrics, pushHandler, type RequestRow } from './approvals';
+import { kuyruk, pinSaklanmadi } from './kesintiKorumaKit';
 import { PosScreen } from './PosScreenPage';
 import type { PosApi } from './posApi';
 import { TerminalQr } from './TerminalQr';
 import { VersionBanner } from './VersionBanner';
-import { localAction } from './useTicketOps';
 
 const now = '2032-03-15T08:00:00.000Z';
 const expiresAt = '2032-03-15T08:10:00.000Z';
@@ -36,7 +37,7 @@ afterEach(() => {
   localStorage.clear(); sessionStorage.clear();
 });
 
-function mount(extra: Record<string, Route> = {}, stream?: ReadableStream<Uint8Array>, hasPin = true) {
+function mount(extra: Record<string, Route> = {}, stream?: ReadableStream<Uint8Array>, hasPin = true, idbFactory?: IDBFactory) {
   localStorage.setItem(POS_TERMINAL_KEY, 'ipt_deneme');
   const staff = { membershipId: 's', name: 'Satıcı Bir', initials: 'SB' };
   sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify({ sessionToken: 'pss_deneme', expiresAt, staff }));
@@ -69,7 +70,7 @@ function mount(extra: Record<string, Route> = {}, stream?: ReadableStream<Uint8A
     'POST /pos/terminal/approvals/ticket/tk': { id: row.id },
     ...extra,
   });
-  render(<CacheProvider value={freshEmotionCache()}><ThemeProvider theme={makeTheme('light')}><PosScreen fetchImpl={(input, init) => stream && String(input).endsWith('/pos/stream')
+  render(<CacheProvider value={freshEmotionCache()}><ThemeProvider theme={makeTheme('light')}><PosScreen idbFactory={idbFactory} fetchImpl={(input, init) => stream && String(input).endsWith('/pos/stream')
     ? Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
     : api.fetchImpl(input, init)} /></ThemeProvider></CacheProvider>);
   return api;
@@ -81,7 +82,8 @@ async function order() {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Gönder' })).toBeEnabled());
 }
 async function treat() {
-  await userEvent.click(screen.getByRole('button', { name: /Adisyon 1/ }));
+  // Telefonda sepet kapalıysa açılır.
+  if (!screen.queryByRole('button', { name: 'Çay araçları' })) await userEvent.click(screen.getByRole('button', { name: /Adisyon 1/ }));
   await openLineTools('Çay');
   await userEvent.click(screen.getByRole('button', { name: 'Çay işlemleri' }));
   const item = await screen.findByRole('menuitem', { name: /^İkram/ });
@@ -157,32 +159,81 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await waitFor(() => expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(1));
   });
 
-  it('telefon bağlantısı onay penceresinde kesilirse PIN ile ilk istek zamanını birlikte gönderir', async () => {
-    const api = mount();
-    await order();
+  /** Kesintide PIN istenmez; yazılan rakamlar hiçbir isteğe, kuyruğa ve depoya girmez. */
+  async function pinCikmaz(api: ReturnType<typeof mount>, db: IDBFactory, komut: number) {
+    expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull();
+    // İnsan hızı: saat bu dosyada durur, barkod okuyucu aralıksız rakamları okuma sayardı.
+    for (const tus of ['2', '8', '6', '4', '1', '7', '{Enter}']) {
+      vi.setSystemTime(Date.now() + 150);
+      await userEvent.keyboard(tus);
+    }
+    expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull();
+    expect(JSON.stringify(api.calls)).not.toMatch(/286417|"approval"/);
+    expect(api.find('POST', '/pos/tickets/tk/commands')).toHaveLength(komut);
+    expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(0);
+    expect(await kuyruk(db)).toEqual([]);
+    await pinSaklanmadi(db, ['286417']);
+  }
+  async function acikPencereleriKapat() {
+    for (let i = 0; i < 4 && screen.queryByRole('dialog'); i++) await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+  /** Bağlantı dönünce işlem baştan başlatılır; PIN çevrimiçi istekle ve ilk istek zamanıyla gider. */
+  async function yenidenBaslat(api: ReturnType<typeof mount>, db: IDBFactory, tuslar = '286417') {
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await acikPencereleriKapat();
+    // İşlem kendiliğinden sürmez.
+    expect(JSON.stringify(api.calls)).not.toContain('"approval"');
     const dialog = await treat();
-    act(() => { window.dispatchEvent(new Event('offline')); });
-    expect(dialog.queryByText('Uzaktan onay iste')).toBeNull();
-    await userEvent.keyboard('2864{Enter}');
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Uzaktan onay iste' })).toBeEnabled());
+    await userEvent.keyboard(tuslar);
+    const pin = tuslar.replace('{Enter}', '');
     await waitFor(() => expect(api.find('POST', '/pos/tickets/tk/commands').at(-1)?.body).toMatchObject({
-      type: 'TREAT', version: 2, approval: { membershipId: 'y', pin: '2864', requestedAt: now },
+      type: 'TREAT', lineId: 'l', version: 2, approval: { membershipId: 'y', pin, requestedAt: now },
     }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull());
     expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(0);
-  });
+    // Dört haneli PIN zaman damgalarında rastlantıyla geçebilir; depolarda altı haneli aranır.
+    if (pin.length === 6) await pinSaklanmadi(db, [pin]);
+  }
 
-  it('bağlantı kesilince yalnız yerinde PIN denenir, uzaktan talep ve ödeme kuyruğa girmez', async () => {
-    const api = mount();
+  it('bağlantı onay penceresi açıkken kesilirse pencere kapanır, PIN hiçbir yere gitmez; bağlantı dönünce işlem yeniden yapılır', async () => {
+    const db = new IDBFactory();
+    const api = mount({}, undefined, true, db);
     await order();
+    await waitFor(async () => expect(await kuyruk(db)).toEqual([])); // siparişin kendisi sunucuya ulaştı
+    await treat();
+    await userEvent.keyboard('28'); // yarım girilmiş PIN de kapanan pencereyle gider
+    const komut = api.find('POST', '/pos/tickets/tk/commands').length;
     act(() => { window.dispatchEvent(new Event('offline')); });
-    const dialog = await treat();
-    expect(dialog.queryByText('Uzaktan onay iste')).toBeNull();
-    expect(dialog.getByText(/Yalnız yerinde PIN/)).toBeInTheDocument();
-    await userEvent.keyboard('2864{Enter}');
-    await waitFor(() => expect(api.find('POST', '/pos/tickets/tk/commands').at(-1)?.body.approval).toEqual({ membershipId: 'y', pin: '2864' }));
-    expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(0);
-    expect(localAction('CANCEL_TICKET')).toBeUndefined();
-    expect(localAction('PAY')).toBeUndefined();
-  });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull());
+    await pinCikmaz(api, db, komut);
+    await yenidenBaslat(api, db);
+  }, 45_000);
+
+  it('kesintide onay isteyen işlem PIN penceresi açmaz, istek ve kuyruk kaydı oluşturmaz; bağlantı dönünce çalışır', async () => {
+    const db = new IDBFactory();
+    const api = mount({}, undefined, true, db);
+    await order();
+    await waitFor(async () => expect(await kuyruk(db)).toEqual([]));
+    const komut = api.find('POST', '/pos/tickets/tk/commands').length;
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    // Düğme kapalı olabilir ya da sebep penceresi işlemi göndermeyebilir: açık olan yolun sonuna kadar gidilir.
+    await userEvent.click(screen.getByRole('button', { name: /Adisyon 1/ }));
+    await openLineTools('Çay');
+    const islemler = screen.queryByRole('button', { name: 'Çay işlemleri' }) as HTMLButtonElement | null;
+    if (islemler && !islemler.disabled) await userEvent.click(islemler);
+    const ikram = screen.queryByRole('menuitem', { name: /^İkram/ }) as HTMLButtonElement | null;
+    if (ikram && !ikram.disabled) {
+      await userEvent.click(ikram);
+      const sebep = screen.queryByRole('radio', { name: 'İşletme ikramı' });
+      if (sebep) await userEvent.click(sebep);
+      const et = screen.queryByRole('button', { name: /^İkram et/ }) as HTMLButtonElement | null;
+      if (et && !et.disabled) await userEvent.click(et);
+    }
+    await pinCikmaz(api, db, komut);
+    await yenidenBaslat(api, db, '2864{Enter}');
+  }, 45_000);
 
   it('panelde bağlam, süre, karar notu ve ret teyidi; onaydan sonraki başarısızlık ayrı', async () => {
     const decide = vi.fn().mockResolvedValue(undefined);

@@ -11,33 +11,38 @@ import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { Alert, Box, Button, Chip, Stack } from '@mui/material';
 
 import { useLanguage } from './terminalLanguage';
+import { fillWords } from './terminalWords';
 import { useDs } from '../../design/ds';
 import type { Ticket } from '../../lib/pos';
 import { AFTER_ORDER_LABEL, type PosSettingsValues, TABLE_STATE_LABEL, ticketState } from '../../lib/posFloor';
 import type { ReadOnlyReason } from './useLease';
 
 export function LockBanner({ reason, canTakeover, busy, onTakeover, onRetry }: { reason: ReadOnlyReason; canTakeover: boolean; busy: boolean; onTakeover(): void; onRetry(): void }) {
-  const who = `${reason.name ?? 'Başka bir personel'}${reason.terminalName ? ` (${reason.terminalName})` : ''}`;
+  const { t } = useLanguage();
+  const who = `${reason.name ?? t('Başka bir personel', 'Another staff member')}${reason.terminalName ? ` (${reason.terminalName})` : ''}`;
   const text =
     reason.kind === 'taken'
       ? reason.sameStaff
-        ? `Bu adisyonu ${reason.terminalName ?? 'başka bir terminal'} terminalinde açtınız; burada salt okunur.`
-        : `${who} bu adisyonu devraldı. Ekran salt okunur.`
-      : `${who} bu adisyonu düzenliyor. Salt okunur açıldı.`;
+        ? reason.terminalName
+          ? fillWords(t('Bu adisyonu {terminal} terminalinde açtınız; burada salt okunur.', 'You opened this ticket on terminal {terminal}. It is read-only here.'), { terminal: reason.terminalName })
+          : t('Bu adisyonu başka bir terminalde açtınız; burada salt okunur.', 'You opened this ticket on another terminal. It is read-only here.')
+        : fillWords(t('{kim} bu adisyonu devraldı. Ekran salt okunur.', '{kim} took over this ticket. This screen is read-only.'), { kim: who })
+      : fillWords(t('{kim} bu adisyonu düzenliyor. Salt okunur açıldı.', '{kim} is editing this ticket. It was opened read-only.'), { kim: who });
   return (
     <Alert
       severity="warning"
       icon={<LockOutlinedIcon />}
       role="status"
-      sx={{ mx: 1.5, mb: 1, alignItems: 'center' }}
+      // Dar ekranda düğmeler metnin altına iner.
+      sx={{ mx: 1.5, mb: 1, alignItems: 'center', flexWrap: 'wrap', '& .MuiAlert-message': { flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' } }}
       action={
         <Stack direction="row" spacing={0.5}>
-          <Button color="inherit" size="small" onClick={onRetry} disabled={busy}>
-            Yenile
+          <Button color="inherit" size="small" onClick={onRetry} disabled={busy} sx={{ minHeight: 48 }}>
+            {t('Yenile', 'Refresh')}
           </Button>
           {canTakeover && (
-            <Button color="inherit" size="small" variant="outlined" onClick={onTakeover} disabled={busy}>
-              Devral
+            <Button color="inherit" size="small" variant="outlined" onClick={onTakeover} disabled={busy} sx={{ minHeight: 48 }}>
+              {t('Devral', 'Take over')}
             </Button>
           )}
         </Stack>
