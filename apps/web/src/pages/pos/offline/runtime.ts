@@ -1195,6 +1195,16 @@ export class OfflineRuntime {
     return [...this.lostPayments.values()].some(op => op.ticketId === ticketId);
   }
 
+  async paymentReviewApprovers(member: string, terminalId: string) {
+    const token = this.o.getSessionToken();
+    const valid = () => token && token === this.o.getSessionToken() && this.staff?.membershipId === member &&
+      this.terminalId === terminalId && !this.offline;
+    if (!valid()) throw new Error();
+    const result = await this.api(token).approvers('PAYMENT_ABANDONED');
+    if (!valid()) throw new Error();
+    return result;
+  }
+
   async verifyBeforePayment(ticketId: string) {
     if (!this.hasLostPayment(ticketId)) await this.printReviews.verify(this.terminalId, ticketId);
     const blocked = () => new ApiError(409, 'Önceki ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
@@ -1210,7 +1220,7 @@ export class OfflineRuntime {
 
   // İşlem sorgusu tahsilat yapmaz. Tek başına bir "bulunamadı" yanıtı
   // yeni tahsilat izni değildir; yalnız elle kontrol seçeneğini açabilir.
-  async inspectPaymentReview(row: PrintReview, member: string, abandon = false) {
+  async inspectPaymentReview(row: PrintReview, member: string, abandon = false, approval?: { membershipId: string; pin: string }) {
     const token = this.o.getSessionToken();
     const current = () => this.terminalId === row.terminalId && this.staff?.membershipId === member &&
       this.o.getSessionToken() === token && !this.offline;
@@ -1222,7 +1232,7 @@ export class OfflineRuntime {
     if (status.applied === false && !status.abandoned && !status.ticket && !status.payment && !status.cashDiff && !status.print &&
         !this.outbox.byOp(row.opId) && Date.now() - Date.parse(row.at) >= PAYMENT_REVIEW_DELAY_MS) {
       if (!abandon) return 'missing';
-      status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount });
+      status = await api.abandonPayment(row.opId, { ticketId, startedByMembershipId: row.membershipId, amount: row.amount, ...(approval ? { approval } : {}) });
       if (!current() || status?.clientOpId !== row.opId) return 'unknown';
     }
     if (status.cashDiff) return 'difference';
@@ -1233,7 +1243,7 @@ export class OfflineRuntime {
     await this.publishSettlement(status.ticket);
     if (!current()) return 'unknown';
     if (status.payment.status === 'SUCCESS') return 'recorded';
-    if (status.payment.status === 'FAILED') return 'failed';
+    if (status.payment.status === 'FAILED' || status.payment.status === 'VOIDED') return 'failed';
     return 'unknown';
   }
 
@@ -1263,7 +1273,7 @@ export class OfflineRuntime {
       try {
         const st = await this.api(this.tokens.get(op.membershipId) ?? this.o.getSessionToken()).opStatus(op.opId);
         if (st?.clientOpId !== op.opId || st.cashDiff || (st.ticketId && st.ticketId !== op.ticketId)) continue;
-        if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED'].includes(st.payment.status) ||
+        if (st.applied && (!st.payment?.id || !['SUCCESS', 'FAILED', 'VOIDED'].includes(st.payment.status) ||
           (op.amount !== undefined && op.amount !== st.payment.amount))) continue;
         if (st.applied === true && st.ticket?.id === op.ticketId) {
           await this.publishSettlement(st.ticket);
