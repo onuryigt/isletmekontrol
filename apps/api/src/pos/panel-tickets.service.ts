@@ -94,6 +94,7 @@ export const EVENT_LABEL: Record<string, string> = {
   PAYMENT_VOID: 'Ödeme silindi',
   PAYMENT_EDIT: 'Ödeme düzeltildi',
   PAYMENT_RETURN: 'Ödeme iade edildi',
+  PAYMENT_RESTORE: 'Silinen ödeme geri alındı',
   REOPEN: 'Adisyon yeniden açıldı',
   REFUND: 'İade',
   REFUND_RESULT: 'Cihaz iade sonucu',
@@ -535,6 +536,16 @@ export class PosPanelTicketsService {
     try {
       const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
+    } finally {
+      await this.release(ctx, id);
+    }
+  }
+
+  /** Yanlışlıkla silinen ödemeyi geri getirir (motor kuralları). */
+  async restorePayment(access: Access, id: string, paymentId: string) {
+    const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
+    try {
+      return { ticket: (await this.run(ctx, id, t.version, { type: 'PAYMENT_RESTORE', paymentId } as TicketCommandDto)).ticket };
     } finally {
       await this.release(ctx, id);
     }

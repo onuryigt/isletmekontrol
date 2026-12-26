@@ -153,6 +153,13 @@ export class PosPanelTicketsController {
     return this.panel.voidPayment(access, id, paymentId, dto);
   }
 
+  @Post('tickets/:id/payments/:paymentId/restore')
+  @HttpCode(200)
+  @RequirePermission('POS_PAYMENT_VOID')
+  restorePayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string) {
+    return this.panel.restorePayment(access, id, paymentId);
+  }
+
   @Post('tickets/:id/payments/:paymentId/return')
   @HttpCode(200)
   @RequirePermission('POS_REFUND')

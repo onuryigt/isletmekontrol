@@ -65,7 +65,7 @@ import { tmsg } from '../i18n/msg';
 
 export { refundablePayments };
 
-export const POS5_COMMANDS = new Set(['PAY', 'SET_SPLIT', 'CLOSE', 'PAYMENT_VOID', 'PAYMENT_EDIT', 'PAYMENT_RETURN', 'REOPEN', 'REFUND']);
+export const POS5_COMMANDS = new Set(['PAY', 'SET_SPLIT', 'CLOSE', 'PAYMENT_VOID', 'PAYMENT_EDIT', 'PAYMENT_RETURN', 'PAYMENT_RESTORE', 'REOPEN', 'REFUND']);
 /** Ödenmiş (PAID) adisyonda çalışan komutlar; diğerleri 409 TICKET_CLOSED. */
 export const PAID_TICKET_COMMANDS = new Set(['REOPEN', 'REFUND', 'PAYMENT_EDIT']);
 /** Kart terminaline giden yöntem türleri (yöntemin `terminalType`'ı). */
@@ -745,6 +745,36 @@ async function paymentVoid(env: PayEnv) {
   return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device, ...(out ? { paidOut: true } : {}) };
 }
 
+/**
+ * Yanlışlıkla silinen ödemeyi geri getirir: aynı kayıt (alan kişi, saat, bahşiş, kalem payları)
+ * yeniden geçerli olur. Para kasadan hiç çıkmamış demektir; cihazda ya da uygulamada iptal edilen,
+ * cari, sadakat, personel puanı ve ödenmez ödemesi geri gelmez, yeniden alınır. Kasası sayılmış
+ * ya da günü kapanmış ödemeyi veritabanı kuralı geri çevirir.
+ */
+async function paymentRestore(env: PayEnv) {
+  const { tx, ctx } = env;
+  requireTakePayment(env);
+  if (!ctx.access.coversBranch('POS_PAYMENT_VOID', branchOf(ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: tmsg('Silinen ödemeyi geri almak için ödeme silme yetkisi gerekir.') });
+  const p = findPayment(env, env.dto.paymentId);
+  if (p.status !== 'VOIDED') throw bad('POS_PAYMENT_STATE', tmsg('Yalnız silinmiş ödeme geri alınır.'));
+  if (SPECIAL_KINDS.includes(p.kind) || TERMINAL_SOURCES.includes(p.source) || p.refundedAmount > 0 || (await mobilePaymentOf(tx, p))) throw conflict('POS_PAYMENT_NOT_RESTORABLE', tmsg('Bu ödemenin parası geri verildi ya da hesabı geri alındı. Ödemeyi yeniden alın.'));
+  const total = priceOf(env.t).total;
+  const s = paymentSums(livePayments(env.t));
+  const remaining = total - s.paid - s.pending;
+  if (p.amount > remaining) throw conflict('POS_PAYMENT_EXCEEDS', tmsg('Silinen ödeme ({amount}) kalan tutardan ({remaining}) fazla. Kalan tutarı yeniden alın.', { amount: tl(p.amount), remaining: tl(Math.max(0, remaining)) }), { remaining });
+  const top = new Map(env.top.map((l) => [l.id, l]));
+  for (const x of (p.lineShares as { lineId: string; quantity: number; amount: number }[] | null) ?? []) {
+    const line = top.get(x.lineId);
+    if (!line || Number(line.paidQuantity) + x.quantity > Number(line.quantity) + 1e-9) throw conflict('POS_PAYMENT_LINES_CHANGED', tmsg('Bu ödemenin ürünleri değişti ya da başka ödemeyle ödendi. Ödemeyi yeniden alın.'));
+  }
+  const cashLimit = p.kind === 'CASH' ? await ticketCash(env, p.id, livePayments(env.t), p.amount) : null;
+  await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'SUCCESS', voidedAt: null, voidedByName: null, voidReason: null, voidNote: null } });
+  await applyLineShares(tx, p.lineShares, 1);
+  env.event.amount = p.amount;
+  await finishTotals(env, total);
+  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, voided: { at: p.voidedAt, by: p.voidedByName, reason: p.voidReason }, ...(cashLimit ? { cashLimit } : {}) };
+}
+
 /** Uygulamadan alınan para bankadadır: kasada başka yönteme çevrilirse gün sonu ile banka ayrışır. */
 export const mobileEditRefusal = () => conflict('MOBILE_PAYMENT_EDIT', tmsg('Uygulamadan alınan ödemenin yöntemi değiştirilemez. Ödemeyi silin ya da iade edin; tutar üyenin kartına döner.'));
 
@@ -1269,7 +1299,7 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
   if (env.t.payments.some(p => p.status === 'PENDING_DEVICE_VOID')) {
     throw conflict('PAYMENT_VOID_PENDING', tmsg('Bekleyen cihaz iptali çözülmeden ödeme işlemi yapılamaz.'));
   }
-  if (['PAY', 'CLOSE', 'PAYMENT_EDIT'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
+  if (['PAY', 'CLOSE', 'PAYMENT_EDIT', 'PAYMENT_RESTORE'].includes(env.dto.type) && hasDisabledAppPayment(env.t.payments)) {
     throw conflict('MOBILE_PAYMENT_DISABLED', tmsg('Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.'));
   }
   // Cariyi geri alan komut cariyi baştan kilitler: tahsilatla aynı sıra (cari, sonra kasa).
@@ -1285,6 +1315,8 @@ export async function runPayment(env: PayEnv): Promise<Record<string, unknown>> 
       return paymentVoid(env);
     case 'PAYMENT_EDIT':
       return paymentEdit(env);
+    case 'PAYMENT_RESTORE':
+      return paymentRestore(env);
     case 'PAYMENT_RETURN':
       return paymentReturn(env);
     case 'REOPEN':
