@@ -36,7 +36,7 @@ import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { signalFeedback } from './feedback-seen';
 import { NotificationsService } from '../../notifications/notifications.service';
-import { checkInService, kioskCallNumber, kioskOrder, kioskView, memberLoginOf } from './kiosk-settings';
+import { checkInService, kioskCallNumber, kioskOrder, kioskOrderType, kioskView, memberLoginOf } from './kiosk-settings';
 import { currentLogin, type KioskLogin, memberResult, quoteSpend, spend, useLogin } from './kiosk-members';
 import { SMS_SENDER, type SmsSender } from '../../phone/sms';
 import type { MenuContentDto } from '../delivery/delivery.dto';
@@ -362,6 +362,7 @@ export class QrService {
     return this.db.run(s, async tx => {
       const { qr, kiosk, branch, timezone, open, minimum, table } = await this.context(tx, s, term);
       if (!term && dto.callNumber) throw new BadRequestException('Numara yalnız kioskta girilir.');
+      if (!term && dto.place) throw new BadRequestException('Yer seçimi yalnız kioskta yapılır.');
       const wantsSpend = dto.loyaltyAmount !== undefined || dto.loyaltyLine !== undefined;
       if (!term && (dto.member || wantsSpend)) throw new BadRequestException('Üye girişi yalnız kioskta yapılır.');
       if (wantsSpend && !dto.member) throw new BadRequestException('Puan kullanmak için önce üye girişi yapın.');
@@ -401,7 +402,8 @@ export class QrService {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
       const login = term && dto.member ? await currentLogin(tx, { term, sessionHash }) : null;
-      const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined, login ? login.ref : undefined) : null;
+      const orderType = term ? kioskOrderType(kiosk, dto.place, preview) : 'DINE_IN';
+      const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined, login ? login.ref : undefined, orderType) : null;
       if (price) checkMinimum(price, minimum, qr.showRequestPrice);
       const callNumber = term ? await kioskCallNumber(tx, branchId, kiosk, dto.callNumber, preview) : null;
       if (preview) {
@@ -410,7 +412,7 @@ export class QrService {
         if (!qr.showRequestPrice || !price) return { total: null, ...extra };
         if (login) {
           // Üyenin kampanyası, puanı ve kalanı siparişin kendi motorundan okunur; yazılanlar geri alınır.
-          const order = await this.write(tx, ctx, lines, priceSource, undefined, callNumber, login, 'NEVER').catch(refused);
+          const order = await this.write(tx, ctx, lines, priceSource, undefined, callNumber, login, 'NEVER', orderType).catch(refused);
           const loyalty = await quoteSpend(tx, ctx, this.tickets, order, login, kiosk, dto);
           throw new Rehearsal({ ...price, total: order.total, ...extra, loyalty });
         }
@@ -423,7 +425,7 @@ export class QrService {
         await this.drivers.notify(tx, s, 'QR_ORDER', request.id);
         return { id: request.id, status: request.status, number: ticket!.callNumber || String(ticket!.number) };
       }
-      const order = await this.write(tx, ctx, lines, priceSource, ticket?.id, callNumber, login, login && dto.loyaltyAmount ? 'LATER' : 'NOW').catch(refused);
+      const order = await this.write(tx, ctx, lines, priceSource, ticket?.id, callNumber, login, login && dto.loyaltyAmount ? 'LATER' : 'NOW', orderType).catch(refused);
       const request = await tx.posQrRequest.create({ data: {
         ...data, kiosk: !!term, ticketId: order.id, status: 'APPROVED', decidedAt: new Date(), lineId: order.lineIds[0], lineIds: order.lineIds,
       } }).catch(refused);
@@ -438,8 +440,8 @@ export class QrService {
   }
 
   /** `mirror`: bkz. `orderLines`. `NEVER` kiosk hesabı için denenir ve geri alınır; mutfağa gönderilmez. */
-  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], priceSource: PriceSource, ticketId?: string, callNumber: string | null = null, login: KioskLogin | null = null, mirror: 'NOW' | 'LATER' | 'NEVER' = 'NOW') {
-    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, login?.ref ?? null, ticketId, { callNumber, customerLabel: login?.label, mirror, priceChannel: priceSource });
+  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], priceSource: PriceSource, ticketId?: string, callNumber: string | null = null, login: KioskLogin | null = null, mirror: 'NOW' | 'LATER' | 'NEVER' = 'NOW', orderType: 'DINE_IN' | 'TAKEAWAY' = ticketId ? 'DINE_IN' : 'TAKEAWAY') {
+    const order = await this.tickets.orderLines(tx, ctx, orderType, 'QR_ORDER', lines, login?.ref ?? null, ticketId, { callNumber, customerLabel: login?.label, mirror, priceChannel: priceSource });
     if (!ticketId) await tx.posTicketLine.updateMany({
       where: { accountId: ctx.accountId, ticketId: order.id, sentAt: null }, data: { sentAt: new Date() },
     });

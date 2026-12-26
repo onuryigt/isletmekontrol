@@ -63,7 +63,7 @@ import { writeMirror } from './sales-bridge';
 import { audit } from '../audit/audit';
 import { PosEventsService } from './events.service';
 import { terminalSettings } from './profiles.service';
-import { canSell, canTakePayment, effectiveSettings, ROLE_LABEL, type TerminalRole } from './settings';
+import { canSell, canTakePayment, effectiveSettings, readLayer, ROLE_LABEL, type TerminalRole } from './settings';
 import { CARD_TERMINAL, PENDING_CHECK_AFTER_MS, PENDING_CLOSE_AFTER_MS, QR_TIMEOUT_MS, type CardTerminal, type TerminalResult } from './card-terminal';
 import { openLines, quoteRefund, serviceOf, type RefundLine } from './refund-quote';
 import { lockAccounts } from './account-matching';
@@ -547,7 +547,11 @@ export class PosTicketsService {
   /** Şubenin sıradaki adisyon numarası; işlem bitene dek başka adisyon numara almaz. */
   private async nextNumber(tx: Tx, branchId: string): Promise<number> {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${branchId}`}, 0))`);
-    return ((await tx.posTicket.aggregate({ where: { branchId }, _max: { number: true } }))._max.number ?? 0) + 1;
+    const [max, cfg] = await Promise.all([
+      tx.posTicket.aggregate({ where: { branchId }, _max: { number: true } }),
+      tx.posSettings.findFirst({ where: { business: { branches: { some: { id: branchId } } } }, select: { settings: true } }),
+    ]);
+    return Math.max((max._max.number ?? 0) + 1, readLayer(cfg?.settings).ticketNumberStart ?? 1);
   }
 
   /**
@@ -629,8 +633,13 @@ export class PosTicketsService {
           if (!cfg.settings.tableSales) throw bad('POS_TABLE_SALES_OFF', tmsg('Bu terminalde masalı satış kapalı.'));
           // Aynı masaya aynı anda iki adisyon açılmasın: masa başına işlem kilidi.
           await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${dto.tableId}`}, 0))`);
-          const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, area: { select: { archivedAt: true } } } });
+          const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, areaId: true, area: { select: { archivedAt: true } } } });
           if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
+          // Kesintide açılmış adisyon, ayar o arada değişse de kaybolmaz.
+          const { areaIds } = cfg.settings;
+          if (!dto.offline && areaIds.length && !areaIds.includes(row.areaId) && (await tx.posArea.count({ where: { id: { in: areaIds }, branchId: ctx.branchId, archivedAt: null } }))) {
+            throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: tmsg('Bu bölüm bu terminalde kapalı.') });
+          }
           const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true } });
           if (open.length && !cfg.settings.multiTicket) {
             throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: open });
@@ -641,8 +650,7 @@ export class PosTicketsService {
           throw bad('POS_QUICK_SALES_OFF', tmsg('Bu terminalde hızlı satış kapalı; masa seçin.'));
         }
         // Şubede artan numara: aynı anda açılan iki adisyon aynı numarayı almasın.
-        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${ctx.branchId}`}, 0))`);
-        const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
+        const number = await this.nextNumber(tx, ctx.branchId);
         const clientAt = clientTime(dto.clientAt);
         await guardPosOpening(tx,ctx);
         const guests = dto.guests ? readGuests(dto.guests, dto.guestCount) : null;
@@ -655,7 +663,7 @@ export class PosTicketsService {
             branchId: ctx.branchId,
             terminalId: ctx.terminalId,
             // Gerçek numarayı her zaman sunucu verir; cihazdaki geçici numara `offlineNumber`da kalır.
-            number: (max._max.number ?? 0) + 1,
+            number,
             // `openedAt` bilerek sunucu saatidir (varsayılan): adisyon sunucuya ulaştığında açılmış sayılır.
             // Açık adisyonun satış kaydı ve iş günü kapanışta `closedAt`'e göre yeniden belirlenir; masa
             // süresi/renk ve "son kapananlar" sunucu saatine göre çalışır. Cihaz saati güvenilir değildir
@@ -2104,8 +2112,7 @@ export class PosTicketsService {
 
   /** POS-4: kalem taşımada boş masaya yeni adisyon (açılış kuralları `open` ile aynı). */
   private async createTableTicket(tx: Tx, ctx: StaffCtx, tableId: string): Promise<string> {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-ticket-no:${ctx.branchId}`}, 0))`);
-    const max = await tx.posTicket.aggregate({ where: { branchId: ctx.branchId }, _max: { number: true } });
+    const number = await this.nextNumber(tx, ctx.branchId);
     const now = new Date();
     const policy = await opsPolicy(tx, ctx.businessId);
     await guardPosOpening(tx,ctx);
@@ -2115,7 +2122,7 @@ export class PosTicketsService {
         businessId: ctx.businessId,
         branchId: ctx.branchId,
         terminalId: ctx.terminalId,
-        number: (max._max.number ?? 0) + 1,
+        number: number,
         orderType: 'DINE_IN',
         openedByMembershipId: ctx.membershipId,
         openedByName: ctx.staffName,

@@ -16,7 +16,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { PosEventsService } from './events.service';
 import { CreateProfileDto, PutSettingsDto, UpdateProfileDto } from './pos3.dto';
-import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isRole, MOBILE_TIP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
+import { canSell, DEFAULT_OFFLINE, DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, POS_LANGUAGES, isBusinessOnly, isNumbering, isRole, MOBILE_TIP_KEYS, mobileTipValues, normalizePartial, readLayer, readOffline, ROLE_LABEL, SETTING_KEYS, SettingsError, type TerminalRole } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
 
@@ -28,6 +28,7 @@ export function parseLayer(raw: unknown, target: 'business' | 'profile' | 'termi
     const layer = normalizePartial(raw);
     if (target !== 'terminal' && 'marketplaceWatch' in layer) throw new SettingsError(tmsg('Yemek platformu eşitlemesi yalnız terminale özel ayarlardan değiştirilebilir.'));
     if (target !== 'business' && Object.keys(layer).some(isBusinessOnly)) throw new SettingsError(tmsg('Mobil bahşiş ve mola yalnız işletme genelinde değiştirilebilir.'));
+    if (target !== 'business' && Object.keys(layer).some(isNumbering)) throw new SettingsError(tmsg('Adisyon numarası başlangıcı yalnız işletme genelinde değiştirilebilir.'));
     if (layer.mobileTipDefault != null && !mobileTipValues({ ...DEFAULT_SETTINGS, ...layer }).includes(layer.mobileTipDefault)) throw new SettingsError(tmsg('Varsayılan bahşiş seçeneklerden biri olmalı.'));
     return layer;
   } catch (e) {

@@ -17,7 +17,7 @@ import { period } from './drawer/report';
 import { PosEventsService } from './events.service';
 import { discardEmptyTickets } from './empty-ticket';
 import { readColorBase, readFixtures, readRules } from './floor-admin.service';
-import { minutesOpen, tableState } from './floor';
+import { minutesOpen, tableState, visibleAreas } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { counterFields, counterState } from './stock-counter';
 import { nextReason, readReason } from './stock-out-reasons';
@@ -101,13 +101,16 @@ export class PosFloorTerminalService {
       // Masası arşivlenmiş ya da bölümü kapatılmış açık adisyonlar kaybolmasın: masasızlarla listelenir.
       const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));
       for (const [tableId, list] of byTable) if (!shown.has(tableId)) quick.push(...list);
+      const seen = visibleAreas(areas, cfg.settings.areaIds);
       return {
         swept: swept.length,
         serverNow: new Date(now).toISOString(),
         /** Bugünün gün sonu alındı: şube yeni iş gününe kadar satış yapamaz. Tutar taşımaz. */
         dayClosed,
         settingsVersion: cfg.version,
-        areas: areas.map((a) => ({
+        /** Bu terminalde ilk açılacak bölüm; boşsa son bakılan. */
+        startAreaId: seen.find((a) => a.id === cfg.settings.startAreaId)?.id ?? null,
+        areas: seen.map((a) => ({
           id: a.id,
           name: a.name,
           gridCols: a.gridCols,
