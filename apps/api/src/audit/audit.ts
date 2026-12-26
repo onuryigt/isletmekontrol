@@ -492,6 +492,7 @@ export const AUDIT_ACTIONS = {
   'pos.category_archived': 'Ürün kategorisi kaldırıldı',
   'pos.day_close_saved': 'Gün sonu (Z) raporu girildi',
   'pos.day_close_deleted': 'Gün sonu (Z) raporu silindi',
+  'pos.day_reopened': 'Alınan gün sonu yeniden açıldı',
   // 52. aşama: yerel kasa ajanı, kaynak duraklatma, veri API'si
   'pos.source_paused': 'Satış kaynağı duraklatıldı',
   'pos.source_resumed': 'Satış kaynağı yeniden açıldı',

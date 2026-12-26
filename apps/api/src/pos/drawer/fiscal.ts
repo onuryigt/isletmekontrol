@@ -45,9 +45,12 @@ export class FiscalEnd {
     return !await tx.posFiscalDocument.count({ where: { ...scope, status: 'OK', kind: { in: ['RECEIPT', 'REFUND'] }, createdAt: { gte: from, lt: to } } });
   }
 
-  async close(tx: Tx, ctx: Actor, { stats, rows }: Awaited<ReturnType<typeof report>>): Promise<FiscalZ> {
+  /** `earlier`: yeniden açılan günde önceki bölümler. Z yalnız onlardan sonra kalan satışı bekler. */
+  async close(tx: Tx, ctx: Actor, { stats, rows }: Awaited<ReturnType<typeof report>>, earlier?: { from: Date | null; total: number; plans: FiscalZ[] }): Promise<FiscalZ> {
     const { accountId, branchId } = ctx;
-    const { from, to, receiptTotal: expected } = stats;
+    const { to } = stats;
+    const from = earlier?.from ?? stats.from;
+    const expected = stats.receiptTotal - (earlier?.total ?? 0);
     const scope = { accountId, branchId };
     const cfg = await tx.posFiscalConfig.findUnique({ where: scope });
     const targets = new Map<string, Target>();
@@ -74,6 +77,13 @@ export class FiscalEnd {
       for (const row of rows) {
         const target = include(byTicket.get(ticketId(row.externalId)) ?? fallback);
         if (target) target.expected += receiptAmount(row);
+      }
+      if (earlier?.plans.length) {
+        for (const d of earlier.plans.flatMap(p => p.devices)) if (targets.has(d.deviceId)) targets.get(d.deviceId)!.expected -= d.expected;
+        // Bu bölümde satışı olmayan cihazdan ikinci Z istenmez.
+        for (const [id, t] of targets) if (!t.expected && !usedIds.has(id)) targets.delete(id);
+        // Önceki bölümün payı hiçbir cihaza yazılamadıysa tek cihaz bu bölümün tamamını alır.
+        if (targets.size === 1) for (const t of targets.values()) t.expected = expected;
       }
       if (!targets.size) include(fallback);
     }

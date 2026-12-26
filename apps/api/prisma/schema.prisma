@@ -3294,6 +3294,8 @@ model PosDayClose {
   sourceId      String?           @map("source_id") @db.Uuid
   businessDate  DateTime          @map("business_date") @db.Date
   zNo           String?           @map("z_no")
+  /// Yeniden açılan günün kaçıncı gün sonu. Dışarıdan gelen raporda hep 1.
+  part          Int               @default(1)
   /// Şubenin iş günü için cihaz sonuçları ve POS ile mutabakat.
   fiscalZ       Json?             @map("fiscal_z")
   /// Net satış (iade düşülmüş, KDV dahil), kuruş.
