@@ -12,8 +12,8 @@
 import type { Tx } from '../db/prisma.service';
 import { convertQuantity, Dec, dec, ZERO } from '../stock/stock';
 import type { StockEntriesService } from '../stock/stock-entries.service';
-import type { LedgerActor } from '../stock/stock-ledger';
-import { lockRows } from '../stock/stock-locks';
+import type { LedgerActor, MovementInput } from '../stock/stock-ledger';
+import { lockProducts, lockRows } from '../stock/stock-locks';
 import { orderLineUnits, skippedBase } from './order-line-links';
 
 const EPS = 1e-6;
@@ -55,8 +55,8 @@ export async function invoiceStock(tx: Tx, orderId: string, except?: string) {
 }
 
 /** Teslimlerin henüz kullanmadığı fatura malı. */
-export async function freeInvoiceStock(tx: Tx, orderId: string) {
-  const stock = await invoiceStock(tx, orderId);
+export async function freeInvoiceStock(tx: Tx, orderId: string, except?: string) {
+  const stock = await invoiceStock(tx, orderId, except);
   if (!stock.any) return stock;
   const lines = await tx.purchaseReceiptLine.findMany({ where: { receipt: { orderId, status: 'ACTIVE' } }, select: { orderLineId: true, productId: true, stockSkipped: true, rejectedStocked: true } });
   const productOf = new Map(lines.map((l) => [l.orderLineId, l.productId]));
@@ -67,114 +67,124 @@ export async function freeInvoiceStock(tx: Tx, orderId: string) {
 /** Teslimin ayı kapanmış olabilir; düşüm, malın faturayla girdiği günden önceye yazılmaz. */
 const later = (a: Date, b: Date) => (a > b ? a : b);
 
-/** Stoğa giren ya da stoktan düşen malın bir kısmı: nereden, hangi partiden, hangi maliyetle. */
-interface Part {
-  warehouseId: string;
-  productId: string;
-  unitCost: Dec | undefined;
-  businessDate: Date;
-  /** Boş: hiçbir partiye yazılmamış. */
-  lotId: string | null;
-  quantity: Dec;
-}
-
-/** Hareketlerin partilere bölünmüş hâli, en yeniden eskiye. */
+/** Hareketlerin partilere bölünmüş hâli, en yeniden eskiye. `lotId` boş: hiçbir partiye yazılmamış. */
 async function partsOf(tx: Tx, where: { sourceType: string; sourceId: { in: string[] }; productId?: { in: string[] } }) {
   if (!where.sourceId.in.length) return [];
-  const moves = await tx.stockMovement.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { id: true, sourceId: true, warehouseId: true, productId: true, quantity: true, unitCost: true, costGiven: true, businessDate: true } });
+  const moves = await tx.stockMovement.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { id: true, sourceId: true, originId: true, warehouseId: true, productId: true, quantity: true, unitCost: true, costGiven: true, businessDate: true } });
   const lots = new Map<string, { lotId: string | null; quantity: Dec }[]>();
   for (const a of await tx.stockLotAllocation.findMany({ where: { movementId: { in: moves.map((m) => m.id) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { movementId: true, lotId: true, quantity: true } })) lots.set(a.movementId, [...(lots.get(a.movementId) ?? []), a]);
-  return moves.flatMap(({ id, unitCost, costGiven, quantity, ...m }) => {
-    const own = lots.get(id) ?? [];
+  return moves.flatMap(({ unitCost, costGiven, quantity, ...m }) => {
+    const own = lots.get(m.id) ?? [];
     const rest = own.reduce((left, a) => left.sub(a.quantity), quantity);
     return [...own, ...(rest.isZero() ? [] : [{ lotId: null, quantity: rest }])].map((x) => ({ ...m, unitCost: costGiven === false ? undefined : (unitCost ?? undefined), lotId: x.lotId, quantity: x.quantity }));
   });
 }
 
-/** Teslim satırlarının geri çevrildiği için şu an stoktan düşük duran malı; geri konanlar düşülmüş. */
-async function refusedNow(tx: Tx, lineIds: string[]) {
-  const out = new Map<string, Part & { lineId: string }>();
-  for (const { sourceId, quantity, ...m } of await partsOf(tx, { sourceType: REFUSED, sourceId: { in: lineIds } })) {
-    const key = [sourceId, m.warehouseId, m.productId, m.unitCost?.toString() ?? '', m.businessDate.getTime(), m.lotId].join('|');
-    out.set(key, { ...m, lineId: sourceId!, quantity: (out.get(key)?.quantity ?? ZERO).sub(quantity) });
+/** Geri çevrildiği için şu an stoktan düşük duran mal; `originId` malı sokan giriş hareketi, `invoiceId` o girişin faturası. */
+interface Refused {
+  lineId: string;
+  originId: string | null;
+  invoiceId: string | null;
+  warehouseId: string;
+  productId: string;
+  unitCost: Dec | undefined;
+  businessDate: Date;
+  lotId: string | null;
+  quantity: Dec;
+}
+
+async function refusedNow(tx: Tx, lineIds: string[]): Promise<Refused[]> {
+  const out = new Map<string, Refused>();
+  for (const { id: _, sourceId, quantity, ...m } of await partsOf(tx, { sourceType: REFUSED, sourceId: { in: lineIds } })) {
+    const key = [sourceId, m.originId, m.businessDate.getTime(), m.lotId].join('|');
+    out.set(key, { ...m, lineId: sourceId!, invoiceId: null, quantity: (out.get(key)?.quantity ?? ZERO).sub(quantity) });
   }
-  return [...out.values()].filter((g) => g.quantity.gt(0));
+  const rows = [...out.values()].filter((g) => g.quantity.gt(0));
+  const origins = await tx.stockMovement.findMany({ where: { id: { in: rows.flatMap((g) => g.originId ?? []) } }, select: { id: true, sourceId: true } });
+  const entries = new Map((await tx.stockEntry.findMany({ where: { id: { in: origins.flatMap((o) => o.sourceId ?? []) } }, select: { id: true, invoiceId: true } })).map((e) => [e.id, e.invoiceId]));
+  const invoiceOf = new Map(origins.map((o) => [o.id, entries.get(o.sourceId ?? '') ?? null]));
+  return rows.map((g) => ({ ...g, invoiceId: invoiceOf.get(g.originId ?? '') ?? null }));
 }
 
-/** Düşülen malın bu girişten çıkmış olma olasılığı: önce fiyatı, sonra düşüm günü, sonra partisi uymalı. 0: bu girişten değil. */
-function likeness(refused: Part, entered: Part, receiptDate: Date): number {
-  if (refused.productId !== entered.productId || refused.warehouseId !== entered.warehouseId) return 0;
-  const [a, b] = [refused.unitCost, entered.unitCost];
-  if (a && b ? a.sub(b).abs().gte(0.01) : !!a || !!b) return 0;
-  return 1 + (later(receiptDate, entered.businessDate).getTime() === refused.businessDate.getTime() ? 2 : 0) + (refused.lotId && refused.lotId === entered.lotId ? 1 : 0);
-}
-
-/** Faturaların stoktaki girişleri. */
-async function enteredBy(tx: Tx, invoiceIds: string[], productIds?: string[]) {
-  const entries = await tx.stockEntry.findMany({ where: { invoiceId: { in: invoiceIds }, status: 'ACTIVE' }, select: { id: true } });
-  return partsOf(tx, { sourceType: 'STOCK_ENTRY', sourceId: { in: entries.map((e) => e.id) }, ...(productIds && { productId: { in: productIds } }) });
+/** Her faturanın bu siparişte karşılayabileceği geri çevrilen miktar: satır bağında bağın payı kadar, bütün eşli faturada girişi kadar. */
+async function refusalRoom(tx: Tx, orderId: string, except?: string) {
+  const links = new Map<string, Dec>();
+  const rows = await tx.purchaseInvoiceLineLink.findMany({ where: { orderId, stockedQuantity: { gt: 0 } }, select: { invoiceId: true, orderLineId: true, stockedQuantity: true } });
+  for (const l of rows) if (l.invoiceId !== except) links.set(`${l.invoiceId}|${l.orderLineId}`, (links.get(`${l.invoiceId}|${l.orderLineId}`) ?? ZERO).add(l.stockedQuantity));
+  const whole = new Set((await wholeInvoices(tx, orderId)).filter((id) => id !== except));
+  return {
+    invoiceIds: [...new Set([...whole, ...rows.map((l) => l.invoiceId)])].filter((id) => id !== except),
+    /** İstenenin bu faturaya sığan kısmı; sığan düşülür. */
+    take(invoiceId: string | null, orderLineId: string, want: Dec): Dec {
+      if (invoiceId && whole.has(invoiceId)) return want;
+      const have = links.get(`${invoiceId}|${orderLineId}`) ?? ZERO;
+      const got = have.lt(want) ? have : want;
+      links.set(`${invoiceId}|${orderLineId}`, have.sub(got));
+      return got;
+    },
+  };
 }
 
 /**
  * Faturayla stoğa girmiş ama geri çevrilmiş malı, faturanın girdiği depodan,
- * partiden ve maliyetiyle düşer. Önceki retlerin aynı girişlerden düştüğü kısım
- * yeniden kullanılmaz.
+ * partiden ve maliyetiyle düşer. Aynı girişten önce düşülmüş miktar (faturanın
+ * bağlı olduğu öteki siparişlerinki de) yeniden kullanılmaz.
  */
-export async function removeRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderId: string, rows: readonly { lineId: string; productId: string; base: Dec; date: Date; note: string }[]) {
+export async function removeRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderId: string, rows: readonly { lineId: string; productId: string; base: Dec; date: Date; note: string }[], except?: string) {
   if (!rows.length) return;
-  const linked = await tx.purchaseInvoiceLineLink.findMany({ where: { orderId }, select: { invoiceId: true } });
-  const left = await enteredBy(tx, [...linked.map((l) => l.invoiceId), ...(await wholeInvoices(tx, orderId))], rows.map((r) => r.productId));
-  const lines = await tx.purchaseReceiptLine.findMany({ where: { receipt: { orderId } }, select: { id: true, receipt: { select: { receiptDate: true } } } });
-  const dateOf = new Map(lines.map((l) => [l.id, l.receipt.receiptDate]));
-  for (const g of await refusedNow(tx, lines.map((l) => l.id))) {
-    let used = g.quantity;
-    for (const { l } of left.map((l) => ({ l, like: likeness(g, l, dateOf.get(g.lineId)!) })).filter((x) => x.like > 0).sort((a, b) => b.like - a.like)) {
-      const quantity = l.quantity.lt(used) ? l.quantity : used;
-      l.quantity = l.quantity.sub(quantity);
-      used = used.sub(quantity);
-    }
+  // Ortak faturanın öteki siparişi de aynı girişten düşebilir; ürün kilidi ikisini sıraya koyar.
+  await lockProducts(tx, rows.map((r) => r.productId));
+  const room = await refusalRoom(tx, orderId, except);
+  const stock = await tx.stockEntry.findMany({ where: { invoiceId: { in: room.invoiceIds }, status: 'ACTIVE' }, select: { id: true, invoiceId: true } });
+  const invoiceOf = new Map(stock.map((e) => [e.id, e.invoiceId!]));
+  const left = await partsOf(tx, { sourceType: 'STOCK_ENTRY', sourceId: { in: stock.map((e) => e.id) }, productId: { in: rows.map((r) => r.productId) } });
+  const shared = [orderId];
+  for (const id of room.invoiceIds) shared.push(...(await ordersOfInvoice(tx, id)));
+  const lines = new Map((await tx.purchaseReceiptLine.findMany({ where: { receipt: { orderId: { in: shared } } }, select: { id: true, orderLineId: true, receipt: { select: { orderId: true } } } })).map((l) => [l.id, l]));
+  for (const g of await refusedNow(tx, [...lines.keys()])) {
+    const line = lines.get(g.lineId)!, part = left.find((l) => l.id === g.originId && l.lotId === g.lotId);
+    if (part) part.quantity = part.quantity.sub(g.quantity);
+    if (line.receipt.orderId === orderId) room.take(g.invoiceId, line.orderLineId, g.quantity);
   }
-  const inputs = rows.flatMap((r) => {
+  const inputs: MovementInput[] = [];
+  for (const r of rows) {
     let rest = r.base;
-    const mine = left.filter((l) => l.productId === r.productId);
-    return mine.flatMap((l, i) => {
-      const quantity = i === mine.length - 1 || l.quantity.gte(rest) ? rest : l.quantity;
-      if (quantity.lte(0)) return [];
+    const take = (l: (typeof left)[number], quantity: Dec) => {
+      if (quantity.lte(0)) return;
       rest = rest.sub(quantity);
       l.quantity = l.quantity.sub(quantity);
-      return [{ warehouseId: l.warehouseId, productId: r.productId, type: 'PURCHASE_REVERSAL' as const, quantity: quantity.neg(), unitCost: l.unitCost, businessDate: later(r.date, l.businessDate), sourceType: REFUSED, sourceId: r.lineId, note: r.note, lotId: l.lotId }];
-    });
-  });
+      inputs.push({ warehouseId: l.warehouseId, productId: r.productId, type: 'PURCHASE_REVERSAL', quantity: quantity.neg(), unitCost: l.unitCost, businessDate: later(r.date, l.businessDate), sourceType: REFUSED, sourceId: r.lineId, originId: l.id, note: r.note, lotId: l.lotId });
+    };
+    const mine = left.filter((l) => l.productId === r.productId);
+    for (const l of mine) {
+      const want = l.quantity.lt(rest) ? l.quantity : rest;
+      if (want.gt(0)) take(l, room.take(invoiceOf.get(l.sourceId!)!, lines.get(r.lineId)!.orderLineId, want));
+    }
+    // Yuvarlamadan artan: girişlerin birinden çıkar, toplam stok tutar.
+    const last = mine.find((l) => l.quantity.gte(rest)) ?? mine[0];
+    if (last) take(last, rest);
+  }
   await entries.postMovements(tx, who, inputs);
 }
 
-/**
- * `removeRefused` ile düşülen malı düşüldüğü depoya, partiye, güne ve maliyetle
- * geri koyar. Mal birkaç faturadan düşülmüşse önce `leaving` faturasının (girişi
- * giden) payı döner; yoksa kalan malın ortalaması, partisi ya da günü bozulur.
- */
-export async function restoreRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, rows: readonly { lineId: string; base: Dec; date: Date; note: string }[], leaving?: string) {
-  if (!rows.length) return;
-  const own = leaving ? await enteredBy(tx, [leaving]) : [];
-  const refused = await refusedNow(tx, rows.map((r) => r.lineId));
-  const inputs = rows.flatMap((r) => {
-    let rest = r.base;
-    const groups = refused.filter((g) => g.lineId === r.lineId).map((g) => ({ g, like: Math.max(0, ...own.map((l) => likeness(g, l, r.date))) }));
-    return groups.sort((a, b) => b.like - a.like).flatMap(({ g: { lineId, lotId, quantity: left, ...g } }) => {
-      const quantity = left.lt(rest) ? left : rest;
-      if (quantity.lte(0)) return [];
-      rest = rest.sub(quantity);
-      // Boş liste: bu kısım hiçbir partiden çıkmamıştı, partisiz döner.
-      return [{ ...g, type: 'PURCHASE' as const, quantity, sourceType: REFUSED, sourceId: lineId, note: r.note, lotShares: lotId ? [{ lotId, quantity }] : [] }];
-    });
-  });
-  await entries.postMovements(tx, who, inputs);
+/** `removeRefused` ile düşülen malı çıktığı depoya, partiye, güne ve maliyetle geri koyar. */
+async function putBack(tx: Tx, entries: StockEntriesService, who: LedgerActor, rows: readonly { refused: Refused; quantity: Dec; note: string }[]) {
+  await entries.postMovements(tx, who, rows.map(({ refused: g, quantity, note }) => ({
+    warehouseId: g.warehouseId, productId: g.productId, type: 'PURCHASE' as const, quantity, unitCost: g.unitCost, businessDate: g.businessDate, sourceType: REFUSED, sourceId: g.lineId, originId: g.originId, note,
+    // Boş liste: bu kısım hiçbir partiden çıkmamıştı, partisiz döner.
+    lotShares: g.lotId ? [{ lotId: g.lotId, quantity }] : [],
+  })));
+}
+
+/** Teslim geri alınıyor: satırlarının geri çevrildiği için düşülen malı geri konur. */
+export async function restoreRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, lineIds: string[], note: string) {
+  await putBack(tx, entries, who, (await refusedNow(tx, lineIds)).map((refused) => ({ refused, quantity: refused.quantity, note })));
 }
 
 /** Önceden geri çevrilmiş mal, siparişe sonradan eşlenen faturayla stoktaysa düşülür. */
-export async function settleRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderId: string, note: string): Promise<number> {
+export async function settleRefused(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderId: string, note: string, except?: string): Promise<number> {
   const lines = await tx.purchaseReceiptLine.findMany({ where: { rejectedQuantity: { gt: 0 }, receipt: { orderId, status: 'ACTIVE' } }, include: { receipt: { select: { receiptDate: true } } }, orderBy: { id: 'asc' } });
-  const free = lines.length ? await freeInvoiceStock(tx, orderId) : null;
+  const free = lines.length ? await freeInvoiceStock(tx, orderId, except) : null;
   if (!free?.any) return 0;
   const units = await orderLineUnits(tx, lines.map((l) => l.orderLineId));
   const rows = [];
@@ -187,7 +197,7 @@ export async function settleRefused(tx: Tx, entries: StockEntriesService, who: L
     rows.push({ lineId: l.id, productId: l.productId, base, date: l.receipt.receiptDate, note });
     await tx.purchaseReceiptLine.update({ where: { id: l.id }, data: { rejectedStocked: { increment: convertQuantity(base, u.to, u.from) } } });
   }
-  await removeRefused(tx, entries, who, orderId, rows);
+  await removeRefused(tx, entries, who, orderId, rows, except);
   return rows.length;
 }
 
@@ -203,9 +213,12 @@ export async function ordersOfInvoice(tx: Tx, invoiceId: string): Promise<string
  * miktarı stoğa yazar; dönen: yazılan satır sayısı. Çağıran bağları ve faturanın
  * stok girişini önceden son hâline getirir; yalnız geri çevrilen geri konurken
  * (`refusedOnly`) giriş sonra iptal edilir ve fatura `except` ile verilir, yoksa
- * iptal eksik kalan miktarı başka partiden düşer. `leaving`: siparişten ayrılan fatura.
+ * iptal eksik kalan miktarı başka partiden düşer.
+ *
+ * Geri çevrilen mal, düşüldüğü fatura ayrıldıysa geri konur; siparişin başka
+ * faturasında yer varsa oradan yeniden düşülür.
  */
-export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderIds: readonly string[], reason: string, { refusedOnly = false, except, leaving = except }: { refusedOnly?: boolean; except?: string; leaving?: string } = {}): Promise<number> {
+export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService, who: LedgerActor, orderIds: readonly string[], reason: string, { refusedOnly = false, except }: { refusedOnly?: boolean; except?: string } = {}): Promise<number> {
   const ids = [...new Set(orderIds)];
   if (!ids.length) return 0;
   await lockRows(tx, 'purchase_orders', ids);
@@ -223,30 +236,40 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
     const backed = await invoiceStock(tx, orderId, except);
     // Faturayla karşılanan miktar son teslimlere sayılır; eksik, en eski teslimden yazılır.
     const enter: ((typeof missing)[number] & { quantity: Dec; left: Dec; unitId: string })[] = [];
-    const restore: Parameters<typeof restoreRefused>[3][number][] = [];
     const order = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: orderId }, select: { number: true, supplierId: true, lines: { select: { id: true, unitId: true } } } });
-    for (const x of [...missing].reverse()) {
+    const note = `Sipariş S-${String(order.number).padStart(5, '0')} teslimi · ${reason}`;
+    const newest = [...missing].reverse().flatMap((x) => {
       const u = units.get(x.line.orderLineId);
       const unitId = order.lines.find((l) => l.id === x.line.orderLineId)?.unitId;
-      if (!u || !unitId) continue;
-      const base = convertQuantity(x.skipped, u.from, u.to);
-      const refused = convertQuantity(x.line.rejectedStocked, u.from, u.to);
-      const covered = backed.take(x.line, base);
-      // Geri çevrildiği için düşülen mal, karşılığı fatura girişi gittiyse geri konur.
-      const back = refused.sub(backed.take(x.line, refused));
-      if (back.gt(0)) {
-        restore.push({ lineId: x.line.id, base: back, date: x.receipt.receiptDate, note: `Sipariş S-${String(order.number).padStart(5, '0')} teslimi · ${reason}` });
-        await tx.purchaseReceiptLine.update({ where: { id: x.line.id }, data: { rejectedStocked: back.eq(refused) ? 0 : convertQuantity(refused.sub(back), u.to, u.from) } });
-      }
+      return u && unitId ? [{ ...x, u, unitId, base: convertQuantity(x.skipped, u.from, u.to) }] : [];
+    });
+    // Teslim alınan mal önce sayılır: karşılığı kalmayan önce geri çevrilenden geri konur.
+    for (const x of newest) {
+      const covered = backed.take(x.line, x.base);
       // Stok biriminde 0'a yuvarlanan miktar hiçbir yoldan stoğa yazılamaz.
-      if (refusedOnly || base.isZero()) continue;
-      const quantity = covered.isZero() ? x.skipped : convertQuantity(base.sub(covered), u.to, u.from);
-      if (quantity.gt(EPS)) enter.push({ ...x, quantity, left: covered.isZero() ? ZERO : x.skipped.sub(quantity), unitId });
+      if (refusedOnly || x.base.isZero()) continue;
+      const quantity = covered.isZero() ? x.skipped : convertQuantity(x.base.sub(covered), x.u.to, x.u.from);
+      if (quantity.gt(EPS)) enter.push({ ...x, quantity, left: covered.isZero() ? ZERO : x.skipped.sub(quantity) });
     }
-    await restoreRefused(tx, entries, who, restore, leaving);
-    if (!enter.length) continue;
-
-    const supplier = await tx.ledgerParty.findUnique({ where: { id: order.supplierId }, select: { name: true } });
+    const down = await refusedNow(tx, newest.filter((x) => x.line.rejectedStocked.gt(0)).map((x) => x.line.id));
+    const room = down.length ? await refusalRoom(tx, orderId, except) : null;
+    const back: Parameters<typeof putBack>[3][number][] = [];
+    for (const x of newest) {
+      const mine = down.filter((g) => g.lineId === x.line.id).map((g) => ({ g, stays: room!.take(g.invoiceId, x.line.orderLineId, g.quantity) }));
+      let kept = backed.take(x.line, mine.reduce((sum, m) => sum.add(m.stays), ZERO));
+      let returned = ZERO;
+      for (const { g, stays } of mine) {
+        const stay = stays.lt(kept) ? stays : kept;
+        kept = kept.sub(stay);
+        if (g.quantity.gt(stay)) back.push({ refused: g, quantity: g.quantity.sub(stay), note });
+        returned = returned.add(g.quantity).sub(stay);
+      }
+      if (returned.isZero()) continue;
+      const left = convertQuantity(x.line.rejectedStocked, x.u.from, x.u.to).sub(returned);
+      await tx.purchaseReceiptLine.update({ where: { id: x.line.id }, data: { rejectedStocked: left.lte(0) ? 0 : convertQuantity(left, x.u.to, x.u.from) } });
+    }
+    await putBack(tx, entries, who, back);
+    const supplier = enter.length ? await tx.ledgerParty.findUnique({ where: { id: order.supplierId }, select: { name: true } }) : null;
     for (const receipt of receipts) {
       const mine = enter.filter((x) => x.receipt.id === receipt.id);
       if (!mine.length) continue;
@@ -257,7 +280,7 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
         entryDate: receipt.receiptDate,
         supplierName: supplier?.name ?? null,
         supplierId: order.supplierId,
-        note: `Sipariş S-${String(order.number).padStart(5, '0')} teslimi · ${reason}`,
+        note,
         allowArchived: true,
         lines: mine.map((x) => ({ productId: x.line.productId, quantity: Number(x.quantity), unitId: x.unitId, unitPrice: x.line.exactUnitPrice ?? x.line.unitPrice })),
       });
@@ -265,6 +288,7 @@ export async function enterUnbackedReceipts(tx: Tx, entries: StockEntriesService
       for (const x of mine) await tx.purchaseReceiptLine.update({ where: { id: x.line.id }, data: { stockSkipped: x.left.lt(0) ? dec(0) : x.left } });
       written += mine.length;
     }
+    if (back.length) await settleRefused(tx, entries, who, orderId, note, except);
   }
   return written;
 }
