@@ -766,10 +766,13 @@ export class HubLink {
       } catch {
         results = {};
       }
-      const marks = printedMarks(plan.jobs, results);
-      // Bir yazıcı bile bastıysa kalemler basıldı sayılır (§22 kuralı); basamayanın fişini sunucu basar.
-      if (plan.jobs.some((j) => results[j.id]?.ok)) markSent(e.ticketId, lines, this.store);
-      const failed = [...new Set(plan.jobs.filter((j) => !results[j.id]?.ok).map((j) => {
+      // Yanıt yoksa fiş çıkmış olabilir. Yalnız kesin teslim edilemeyen işi sunucuya bırak.
+      const guarded = { ...results };
+      const unknown = plan.jobs.filter(j => uncertainPrint(results[j.id]));
+      for (const j of unknown) guarded[j.id] = { ok: true, at: this.now() };
+      const marks = printedMarks(plan.jobs, guarded);
+      if (marks.length) markSent(e.ticketId, lines, this.store);
+      const failed = [...new Set(plan.jobs.filter((j) => !guarded[j.id]?.ok).map((j) => {
         const sid = kit.printers.find((p) => p.id === j.printer.id)?.stationId;
         return (sid && stationName.get(sid)) || j.printer.name;
       }))].map((station) => ({ station, reason: 'FAILED' as const }));
@@ -777,10 +780,10 @@ export class HubLink {
       if (cur) {
         await this.d.outbox.update(cur.seq, {
           ...(cur.cmd && marks.length ? { cmd: { ...cur.cmd, localPrinted: marks } as TicketCommand } : {}),
-          hubPrint: { ...intent, state: 'done', marks },
+          hubPrint: { ...intent, state: unknown.length ? 'unsure' : 'done', marks },
         });
       }
-      const report: HubPrintReport = { by: 'hub', done: true, marks, missed: [...missed, ...failed] };
+      const report: HubPrintReport = { by: 'hub', done: true, ...(unknown.length ? { unsure: true, kitchenCheck: true } : {}), marks, missed: [...missed, ...failed] };
       this.notePrintIssue(label, who, report);
       return report;
     })().finally(() => {
@@ -1304,7 +1307,7 @@ export function describeHubPrint(r: HubPrintReport, payment = false): { severity
     if (alerts.length) return { severity: 'warning', text: alerts.join(' ') };
     return null;
   }
-  if (r.missed.length) return { severity: 'warning', text: `Mutfak fişi (ana kasa): ${missedText(r)}` };
+  if (r.missed.length || r.kitchenCheck) return { severity: 'warning', text: `Mutfak fişi (ana kasa): ${missedText(r)}` };
   if (r.unsure) return { severity: 'warning', text: 'Mutfak fişi belirsiz: ana kasa basarken kapandı. Mutfakta kontrol edin.' };
   if (r.by === 'hub') return { severity: 'info', text: r.done ? 'Mutfak fişi ana kasada basıldı.' : 'Mutfak fişi ana kasada basılıyor.' };
   if (r.by === 'server') return { severity: 'info', text: 'Mutfak fişi ana kasaya iletildi; sunucudan basılacak.' };

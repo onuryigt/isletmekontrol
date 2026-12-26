@@ -1076,13 +1076,13 @@ function fakeTill(fail: string[] = []) {
   return { jobs, printTill, st, release: () => release?.() };
 }
 
-async function kitchenPair(o: { barHere?: boolean; fail?: string[]; waitForever?: boolean } = {}) {
+async function kitchenPair(o: { print?: (jobs: TillJob[]) => Promise<Record<string, TillResult>>; barHere?: boolean; fail?: string[]; waitForever?: boolean } = {}) {
   const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
   const cloud = fakeCloud();
   const sent: CommandRequest[] = [];
   const till = fakeTill(o.fail);
   const notes: { hub: string[]; client: string[] } = { hub: [], client: [] };
-  const hub = device({ role: 'hub', cloud, clock, printTill: till.printTill, printWait: o.waitForever === false ? async () => undefined : () => new Promise<void>(() => undefined), notify: (_s, t) => notes.hub.push(t) });
+  const hub = device({ role: 'hub', cloud, clock, printTill: o.print ?? till.printTill, printWait: o.waitForever === false ? async () => undefined : () => new Promise<void>(() => undefined), notify: (_s, t) => notes.hub.push(t) });
   const client = device({ role: 'client', cloud, clock, transport: shellTransport(() => hub, clock, sent), terminalName: 'Kasa 2', notify: (_s, t) => notes.client.push(t) });
   saveKit(hubKit(o.barHere ?? true), hub.store);
   await Promise.all([hub.outbox.ready, client.outbox.ready]);
@@ -1310,6 +1310,20 @@ describe('ana kasa: kesintide mutfak fişi', () => {
     await k.hub.link.fast();
     expect(k.hub.link.snapshot().printIssue).toMatch(/\(Kasa 2 · Ayşe\): Bar basılamadı/);
     expect(k.notes.hub[0]).toMatch(/Bar basılamadı/);
+  });
+
+  it.each(['DELIVERY_UNKNOWN', 'yanıtsız', 'kopuk'])('mutfak basımı %s olursa iki kasada da tekrar engellenir', async durum => {
+    const k = await kitchenPair({ print: async jobs => {
+      if (durum === 'kopuk') throw new Error('kopuk');
+      if (durum === 'yanıtsız') return {};
+      return Object.fromEntries(jobs.map(j => [j.id, { ok: false, code: durum, at: 0 }]));
+    } });
+    const op = await orderAndSend(k);
+    const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
+    expect(sendResponse(k, op.opId).print).toMatchObject({ done: true, unsure: true, marks, missed: [] });
+    for (const kasa of [k.hub, k.client]) expect(kasa.outbox.byOp(op.opId)?.cmd).toMatchObject({ localPrinted: marks });
+    expect(k.hub.outbox.byOp(op.opId)?.hubPrint?.state).toBe('unsure');
+    for (const notes of [k.notes.hub, k.notes.client]) expect(notes.join(' ')).toMatch(/belirsiz/);
   });
 
   it('yazıcı hatası da bildirilir; o yazıcının işareti yazılmaz', async () => {
