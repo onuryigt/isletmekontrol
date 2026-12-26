@@ -28,7 +28,7 @@ import { actorName, coveredBranch, iso, requireAny, UnitRow, unitMap, unitsFor, 
 import { StockInvoiceEffect } from '../stock/stock-invoices';
 import { lockRows } from '../stock/stock-locks';
 import { notStockedByLine, planStocked } from './order-line-links';
-import { ordersOfInvoice } from './unbacked-receipts';
+import { ordersOfInvoice, lockSettled } from './unbacked-receipts';
 import { orderNo } from './purchasing';
 import type { SaveInvoiceLinksDto } from './purchasing.dto';
 import { checkScoreAlert } from './purchasing-score';
@@ -186,7 +186,9 @@ export class InvoiceLinksService {
       if (['CANCELLED', 'REJECTED'].includes(inv.status)) throw new BadRequestException('İptal edilmiş ya da reddedilmiş fatura eşlenemez.');
       const old = await tx.purchaseInvoiceLineLink.findMany({ where: { invoiceId } });
       const orderLines = await tx.purchaseOrderLine.findMany({ where: { id: { in: [...new Set(dto.links.map((l) => l.orderLineId))] } }, select: { id: true, orderId: true } });
-      await lockRows(tx, 'purchase_orders', [...old, ...orderLines].map((l) => l.orderId));
+      const before = await ordersOfInvoice(tx, invoiceId);
+      const touched = [...new Set([...before, ...orderLines.map((l) => l.orderId)])];
+      await lockRows(tx, 'purchase_orders', touched);
       if (dto.revision !== undefined && dto.revision !== revisionOf(old)) throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
       if (await tx.purchaseInvoiceMatch.count({ where: { invoiceId } })) throw new ConflictException({ statusCode: 409, code: 'WHOLE_MATCH_EXISTS', message: 'Bu fatura bütün olarak bir siparişle eşli; satır satır bağlamak için önce o eşlemeyi kaldırın.' });
 
@@ -266,7 +268,8 @@ export class InvoiceLinksService {
       }
       await this.confirmRelease(tx, inv.id, old, next, orderOf, refused, lines, dto.confirm === true);
 
-      const before = await ordersOfInvoice(tx, invoiceId);
+      // Fatura girişi yenilenir, ardından siparişlerin karşılıksız kalanı yazılır: ürünler baştan birlikte kilitlenir.
+      await lockSettled(tx, touched, invoiceId, lines.map((l) => l.stockProductId));
       const stock = await this.write(tx, access, inv, old, next, lines, name, note);
       await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId } });
       await this.stock.settleOrders(tx, access, inv, name, before);

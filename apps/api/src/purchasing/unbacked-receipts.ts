@@ -212,13 +212,14 @@ export async function ordersOfInvoice(tx: Tx, invoiceId: string): Promise<string
 /**
  * Yazılacak bütün ürünleri baştan, tek sırayla kilitler: siparişler ayrı ayrı,
  * geri çevrilen ile teslim alınan ayrı ayrı, `except` faturasının girişi de
- * ardından yazılır; aynı ürünlere ters sırayla yazan başka işlem kilitlenmesin.
+ * ardından yazılır; aynı ürünlere ters sırayla yazan başka işlem kilitlenmesin. Çağıran daha
+ * önce stok yazacaksa bunu kendisi, o yazımın ürünleriyle (`also`) birlikte çağırır.
  */
-async function lockSettled(tx: Tx, orderIds: readonly string[], except?: string) {
+export async function lockSettled(tx: Tx, orderIds: readonly string[], except?: string, also: readonly (string | null)[] = []) {
   const lines = await tx.purchaseReceiptLine.findMany({ where: { receipt: { orderId: { in: [...orderIds] }, status: 'ACTIVE' } }, select: { productId: true } });
   const entry = except ? await tx.stockEntryLine.findMany({ where: { entry: { invoiceId: except, status: 'ACTIVE' } }, select: { entryId: true, productId: true } }) : [];
   await lockRows(tx, 'stock_entries', new Set(entry.map((l) => l.entryId)));
-  await lockProducts(tx, new Set([...lines, ...entry].map((l) => l.productId)));
+  await lockProducts(tx, new Set([...[...lines, ...entry].map((l) => l.productId), ...also.filter((id): id is string => !!id)]));
 }
 
 /**
