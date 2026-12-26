@@ -54,6 +54,7 @@ import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, portionDeltaOf, ResolvedChild, resolveSelection, SelectionError } from './selection';
+import { CUSTOM_CATEGORY, customItemKey } from './custom-item';
 import { assertSaleWindow, assertSaleWindowOf } from './sale-window';
 import { OpenTicketDto, RefundPreviewDto, TicketCommandDto, TicketListQueryDto, WasteEntryDto, WasteUndoDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
@@ -1527,6 +1528,23 @@ export class PosTicketsService {
     }
   }
 
+  /** Menüde olmayan ürün (custom-item.ts). Her giriş ayrı kalemdir. */
+  private async addCustomItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, enabled: boolean, orderedAt: Date | null): Promise<Record<string, unknown>> {
+    if (!enabled) throw new ForbiddenException({ statusCode: 403, code: 'POS_CUSTOM_ITEM_OFF', message: tmsg('Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.') });
+    if (dto.menuItemId || dto.barcode || dto.options || dto.components || dto.units || dto.unitPrice !== undefined || dto.measuredKg != null) throw bad('POS_COMMAND_INVALID', tmsg('Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.'));
+    const { name, price, taxRateBp } = dto.customItem!;
+    const qty = dto.quantity ?? 1;
+    if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet 0\'dan büyük olmalı (en çok 3 ondalık).'));
+    if (qty > MAX_ENTRY) throw bad('POS_QUANTITY_INVALID', tmsg('Tek seferde en fazla {MAX_ENTRY} ürün girilebilir.', { MAX_ENTRY }));
+    const note = dto.note?.trim() || null;
+    const line = await tx.posTicketLine.create({ data: {
+      accountId: ctx.accountId, ticketId: t.id, name, productKey: customItemKey(name), categoryName: CUSTOM_CATEGORY, taxRateBp,
+      unitPrice: price, quantity: new Prisma.Decimal(qty), total: lineTotal(price, qty), note,
+      addedByMembershipId: ctx.membershipId, addedByName: ctx.staffName, sortOrder: t.lines.length, orderedAt,
+    } });
+    return { lineId: line.id, lineIds: [line.id], menuItemId: null, custom: true, name, quantity: qty, unitPrice: price, ...(note ? { note } : {}) };
+  }
+
   /** Talep denemesi de aynı kapıdan geçer. Onaysız biten deneme mutlaka geri alınır. */
   async preview(tx: Tx, ctx: StaffCtx, id: string, dto: TicketCommandDto) {
     const payment = dto.type === 'PAYMENT_VOID' || dto.type === 'PAYMENT_RETURN' || PAID_TICKET_COMMANDS.has(dto.type);
@@ -1666,6 +1684,11 @@ export class PosTicketsService {
 
     switch (dto.type) {
       case 'ADD_ITEM': {
+        if (dto.customItem) {
+          payload = await this.addCustomItem(tx, ctx, t, dto, cfg.settings.customItems, at);
+          Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
+          break;
+        }
         // POS-2b: "seçenekleri adet boyunca dağıt" — her adet kendi seçimiyle (aynı seçimler tek kalemde birleşir).
         const units = dto.units?.length ? dto.units : null;
         if (units && dto.quantity !== undefined && dto.quantity !== units.length) throw bad('POS_QUANTITY_INVALID', tmsg('Adet, adet adet seçim sayısına eşit olmalı.'));

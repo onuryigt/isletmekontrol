@@ -6,6 +6,7 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { CUSTOM_KEY_LIKE, isCustomItem } from '../pos/custom-item';
 import { FEE_KEY, isFeeItem } from '../pos/delivery-fee';
 import { convertQuantity, Dec, dec, type UnitRef } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, grossQuantity, RecipeShape, SemiLookup } from './stock-calc';
@@ -180,7 +181,7 @@ export function itemsConsumption(
   const chosen = chosenOptions(keys, data.optionsByKey);
   const statuses = items.map((item): { status: ItemConsumptionStatus; recipeId?: string } => {
     const qty = item.portionMilli ? item.quantity.abs().mul(item.portionMilli).div(1000) : item.quantity.abs();
-    if (!item.productKey || isFeeItem(item) || qty.isZero()) return { status: 'SKIPPED' };
+    if (!item.productKey || isFeeItem(item) || isCustomItem(item) || qty.isZero()) return { status: 'SKIPPED' };
     const source = saleRecipe(item.productKey, keys, data);
     if (!('recipe' in source)) return { status: source.status };
     if (source.status === 'OPTION') consumeOption(out, shape(source.recipe), source.optionId, qty, data.semi);
@@ -229,7 +230,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
     WHERE s."business_id" = ${businessId}::uuid
       AND s."sold_at" >= ${since}
       AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
-      AND si."product_key" IS NOT NULL AND si."product_key" <> ${FEE_KEY}
+      AND si."product_key" IS NOT NULL AND si."product_key" <> ${FEE_KEY} AND si."product_key" NOT LIKE ${CUSTOM_KEY_LIKE}
       ${text ? Prisma.sql`AND ${trMatch(Prisma.sql`si."name"`, text)}` : Prisma.empty}
     GROUP BY si."product_key"
     ORDER BY SUM(si."quantity") DESC

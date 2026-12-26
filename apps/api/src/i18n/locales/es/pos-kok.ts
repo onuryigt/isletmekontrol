@@ -1092,6 +1092,8 @@ const sozluk: Record<string, string> = {
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Con varias líneas seleccionadas, la acción se aplica a cada línea completa; no se puede indicar una cantidad.",
   "{name} yalnız şu saatlerde satılır: {saatler}.": "{name} solo se vende en este horario: {saatler}.",
   "Satış saatleri": "Horario de venta",
+  "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "La venta de artículos fuera del menú está desactivada. Se puede activar en los ajustes de la caja.",
+  "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "En un artículo fuera del menú solo se indican nombre, precio, IVA, cantidad y nota.",
 };
 
 export default sozluk;

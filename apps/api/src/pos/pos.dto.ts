@@ -159,8 +159,8 @@ export class ItemDeliveryPriceDto {
 
 /** Ürünün kasada satıldığı saatler (şube saatiyle; gece yarısını aşabilir) ve günler (1 Pazartesi … 7 Pazar). */
 export class SaleWindowDto {
-  @ValidateIf((o: SaleWindowDto) => o.from != null || o.to != null || !o.days?.length) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Saat SS:DD olmalı.' }) from?: string | null;
-  @ValidateIf((o: SaleWindowDto) => o.from != null || o.to != null || !o.days?.length) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Saat SS:DD olmalı.' }) to?: string | null;
+  @ValidateIf((o: SaleWindowDto) => o.from != null || o.to != null || !o.days?.length) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Saat SS:DD biçiminde olmalı (ör. 08:00).' }) from?: string | null;
+  @ValidateIf((o: SaleWindowDto) => o.from != null || o.to != null || !o.days?.length) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Saat SS:DD biçiminde olmalı (ör. 08:00).' }) to?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @ArrayUnique() @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) days?: number[];
 }
 
@@ -677,6 +677,14 @@ export class MoveLineDto {
 }
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
+/** ADD_ITEM: menüde olmayan ürün. KDV bilerek zorunludur: yanlış oranla fiş kesilmesin. */
+export class CustomItemDto {
+  @Transform(trim) @IsString() @Length(1, 60) name!: string;
+  /** Kuruş, KDV dahil. */
+  @IsInt() @Min(1) @Max(100_000_000) price!: number;
+  @IsInt() @Min(0) @Max(10_000) taxRateBp!: number;
+}
+
 /** Komut: tür ve türün alanları. Alanların türe göre doğrulaması serviste yapılır. */
 export class TicketCommandDto {
   @IsUUID() clientOpId!: string;
@@ -685,6 +693,8 @@ export class TicketCommandDto {
   @IsIn(COMMAND_TYPES) type!: CommandType;
   @IsOptional() @IsUUID() menuItemId?: string;
   @IsOptional() @IsString() @Length(1, 40) barcode?: string;
+  /** ADD_ITEM: menüde olmayan ürün (`customItems` ayarı açıkken; `menuItemId` ve `barcode` yerine). */
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => CustomItemDto) customItem?: CustomItemDto;
   @IsOptional() @IsUUID() lineId?: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) quantity?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 5 }) @Min(0.0005) @Max(9999) measuredKg?: number;

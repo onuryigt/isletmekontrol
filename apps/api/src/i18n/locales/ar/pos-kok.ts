@@ -1096,6 +1096,8 @@ const sozluk: Record<string, string> = {
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "عند تحديد عدة بنود، يُطبَّق الإجراء على كل بند بالكامل ولا يمكن إدخال كمية.",
   "{name} yalnız şu saatlerde satılır: {saatler}.": "يُباع {name} في هذه الأوقات فقط: {saatler}.",
   "Satış saatleri": "ساعات البيع",
+  "Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.": "بيع الأصناف غير الموجودة في القائمة متوقف. يمكن تشغيله من إعدادات شاشة البيع.",
+  "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "للصنف غير الموجود في القائمة يمكن إدخال الاسم والسعر والضريبة والكمية والملاحظة فقط.",
 };
 
 export default sozluk;

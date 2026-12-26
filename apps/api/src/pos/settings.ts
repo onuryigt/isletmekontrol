@@ -138,6 +138,8 @@ export interface PosSettingsValues {
   openingPresets: number[];
   /** Ödemeye geçmek için taslak kalem kalmamalı (kapalıysa taslaklar ödemede kayda geçer). */
   payRequiresSaved: boolean;
+  /** Kasiyer adını, fiyatını ve KDV'sini yazarak menüde olmayan ürün satabilir. Stoktan düşmez. */
+  customItems: boolean;
   /** Kısmi ödemede tek mali fiş (POS-9'da uygulanır). */
   singleFiscalReceipt: boolean;
   /**
@@ -212,6 +214,7 @@ export const DEFAULT_SETTINGS: PosSettingsValues = {
   tipPresets: [5, 10, 15],
   openingPresets: [],
   payRequiresSaved: false,
+  customItems: false,
   singleFiscalReceipt: true,
   colorBase: 'LAST_ORDER',
   staleMinutes: 720,
