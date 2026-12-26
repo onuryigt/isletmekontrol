@@ -45,6 +45,8 @@ export interface MovementInput {
   businessDate: Date;
   sourceType: string;
   sourceId?: string | null;
+  /** Geri çevrilen malın düşümünde ve geri konmasında: malı sokan giriş hareketi. */
+  originId?: string | null;
   reasonCode?: string | null;
   note?: string | null;
   /** Parti takipli üründe girişin partisi. */
@@ -171,6 +173,7 @@ export class StockLedger {
           businessDate: input.businessDate,
           sourceType: input.sourceType,
           sourceId: input.sourceId ?? null,
+          originId: input.originId ?? null,
           reasonCode: input.reasonCode ?? null,
           note: input.note?.trim() || null,
           createdById: actor.userId ?? null,

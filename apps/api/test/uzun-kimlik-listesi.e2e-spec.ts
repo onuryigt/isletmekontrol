@@ -40,12 +40,12 @@ describe('Uzun kimlik listesi: küçük hesapların istatistiğiyle büyük hesa
   const small = Array.from({ length: 6_000 }, () => randomUUID());
   const times: string[] = [];
 
-  const fast = async <T>(name: string, work: (tx: Tx) => Promise<T>): Promise<T> => {
+  const fast = async <T>(name: string, work: (tx: Tx) => Promise<T>, limit = LIMIT_MS): Promise<T> => {
     const start = Date.now();
     const result = await app.get(PrismaService).run({ accountId: A.accountId }, async (tx) => {
       // Genel plan altıncı çalıştırmada değil baştan kullanılır; takılan sorgu dakikalarca beklenmez.
       await tx.$executeRaw`SET LOCAL plan_cache_mode = force_generic_plan`;
-      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMIT_MS}`);
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${limit}`);
       return work(tx);
     }, { timeoutMs: 120_000 });
     times.push(`${name}: ${Date.now() - start} ms`);
@@ -123,6 +123,14 @@ describe('Uzun kimlik listesi: küçük hesapların istatistiğiyle büyük hesa
 
   it('ikram tutarı okunur', async () => {
     expect((await fast('ikram', (tx) => treatTotalsOf(tx, sales))).size).toBe(N);
+  });
+
+  it('fişin alt sorguları pahalı görünse de ikram tutarı hızlı okunur', async () => {
+    // İki planın maliyet farkı sabit, alt sorguların payı büyüdükçe fark yüzde 1'in altına iner ve planlayıcı iç içe döngüye geçerdi.
+    expect((await fast('ikram, pahalı okuma', async (tx) => {
+      await tx.$executeRaw`SET LOCAL random_page_cost = 16`;
+      return treatTotalsOf(tx, sales);
+    }, 2_000)).size).toBe(N);
   });
 
   it('prim, kalemini başka garsonun girdiği fişleri okur', async () => {
