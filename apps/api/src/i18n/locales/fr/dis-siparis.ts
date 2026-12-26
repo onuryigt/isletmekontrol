@@ -22,5 +22,6 @@ const sozluk: Record<string, string> = {
   "Bu adisyon paket siparişidir; paket panosundan yönetilir.": "Cette addition est une commande à livrer ; gérez-la depuis le tableau des livraisons.",
   "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "L'en-tête Idempotency-Key est obligatoire ; envoyez une nouvelle valeur pour chaque opération.",
   "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "Cet Idempotency-Key a déjà été utilisé et sa réponse n'est plus conservée ; envoyez une nouvelle valeur pour une nouvelle requête.",
+  'Gövde çok fazla iç içe.': 'Le corps contient trop de niveaux imbriqués.',
 };
 export default sozluk;

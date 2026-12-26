@@ -1,12 +1,13 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, UseInterceptors } from '@nestjs/common';
 import type { Request } from 'express';
 
 import { Public } from '../common/decorators';
+import { tmsg } from '../i18n/msg';
 import { ApiData, ApiKeyContext, ApiKeyGuard, ApiReasonInterceptor } from './api-key.guard';
-import { BranchBodyDto } from './order-write.dto';
 import { OrderWriteService } from './order-write.service';
 
 type ApiRequest = Request & { apiKey: ApiKeyContext };
+const TicketId = new ParseUUIDPipe({ exceptionFactory: () => new BadRequestException({ statusCode: 400, code: 'VALIDATION', message: tmsg('{alan} geçerli bir kimlik olmalı.', { alan: 'id' }) }) });
 
 /** Dış programdan müşteri, paket siparişi ve adisyon (docs/sozlesme/dis-siparis.md). */
 @Controller('v1')
@@ -42,21 +43,21 @@ export class OrderWriteController {
   @Get('tickets/options')
   @ApiData('TICKETS_WRITE')
   @Header('Cache-Control', 'no-store')
-  options(@Req() req: ApiRequest, @Query() q: BranchBodyDto) {
-    return this.orders.options(req.apiKey, q.branchId);
+  options(@Req() req: ApiRequest, @Query() q: object) {
+    return this.orders.options(req.apiKey, q);
   }
 
   @Get('tickets')
   @ApiData('TICKETS_WRITE')
   @Header('Cache-Control', 'no-store')
-  openTickets(@Req() req: ApiRequest, @Query() q: BranchBodyDto) {
-    return this.orders.openTickets(req.apiKey, q.branchId);
+  openTickets(@Req() req: ApiRequest, @Query() q: object) {
+    return this.orders.openTickets(req.apiKey, q);
   }
 
   @Get('tickets/:id')
   @ApiData('TICKETS_WRITE')
   @Header('Cache-Control', 'no-store')
-  ticket(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string) {
+  ticket(@Req() req: ApiRequest, @Param('id', TicketId) id: string) {
     return this.orders.ticket(req.apiKey, id);
   }
 
@@ -70,14 +71,14 @@ export class OrderWriteController {
   @Post('tickets/:id/items')
   @ApiData('TICKETS_WRITE')
   @HttpCode(200)
-  addItems(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+  addItems(@Req() req: ApiRequest, @Param('id', TicketId) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
     return this.orders.addItems(req.apiKey, id, body, requestId);
   }
 
   @Post('tickets/:id/note')
   @ApiData('TICKETS_WRITE')
   @HttpCode(200)
-  note(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+  note(@Req() req: ApiRequest, @Param('id', TicketId) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
     return this.orders.note(req.apiKey, id, body, requestId);
   }
 
@@ -85,7 +86,7 @@ export class OrderWriteController {
   @Post('tickets/:id/close')
   @ApiData('TICKETS_PAY')
   @HttpCode(200)
-  close(@Req() req: ApiRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
+  close(@Req() req: ApiRequest, @Param('id', TicketId) id: string, @Body() body: unknown, @Headers('idempotency-key') requestId?: string) {
     return this.orders.close(req.apiKey, id, body, requestId);
   }
 }

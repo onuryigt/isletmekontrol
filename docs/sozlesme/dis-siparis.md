@@ -13,7 +13,7 @@ Ayarlar > Veri API'si, anahtar oluşturma. **Yetenek bayrağı:** `GET /api-acce
 | `CUSTOMERS_WRITE` | Müşteri açar, tam telefonla bulur | "Müşteri açar ve bulur" |
 | `ORDERS_WRITE` | Paket ve gel-al siparişi açar | "Paket siparişi açar" |
 | `TICKETS_WRITE` | Açık adisyonları görür, adisyon açar, ürün ve not ekler | "Adisyon açar, ürün ve not ekler" |
-| `TICKETS_PAY` | Adisyonun ödemesini yazar ve kapatır | "Adisyonu öder ve kapatır"; yanında "Dış programın bildirdiği nakit ve kart satışa ve gün sonuna yazılır" deyin |
+| `TICKETS_PAY` | Adisyonun ödemesini yazar ve kapatır | "Adisyonu öder ve kapatır"; tek başına yetmez, `TICKETS_WRITE` ile birlikte seçtirin (adisyonu ve ödeme yöntemlerini o izin okur); yanında "Dış programın bildirdiği nakit ve kart satışa ve gün sonuna yazılır" deyin |
 
 - Dördü de yalnız `scope: "READ_WRITE"` ile verilir (yoksa `400`) ve kendiliğinden açılmaz: `dataGroups: null` olan ya da başka izin taşıyan eski anahtarda kapalıdır. İzin sonradan eklenmez, yeni anahtar açılır.
 - Şube seçtirin. `branchIds` boşsa anahtar bütün şubelere yazar.
@@ -39,14 +39,17 @@ Ayarlar > Veri API'si, anahtar oluşturma. **Yetenek bayrağı:** `GET /api-acce
 
 **Tekrar kimliği zorunlu.** Her yazma `Idempotency-Key` başlığı ister (1-200 karakter, boşluksuz; `customers/find` hariç); yoksa `400 IDEMPOTENCY_REQUIRED`.
 
-- Yanıt ulaşmadıysa aynı kimlik ve aynı gövdeyle yeniden gönderin: iş ikinci kez yapılmaz, ilk yanıt `replayed: true` ile döner. Aynı anda gelen iki istek de tek kayıt açar.
+- Yanıt ulaşmadıysa aynı kimlik ve aynı gövdeyle yeniden gönderin. Gövdeyi yeniden üretmeyin, ilk gönderdiğinizi bayt bayt aynı yollayın: alan sırası ya da sayı yazımı değişirse başka gövde sayılabilir. İş ikinci kez yapılmaz, ilk yanıt `replayed: true` ile döner. Aynı anda gelen iki istek de tek kayıt açar.
 - Aynı kimlik başka gövde ya da başka uçla gelirse `409 IDEMPOTENCY_CONFLICT`.
 - Reddedilen istek hiçbir şey yazmaz ve kimliği harcamaz; nedeni giderip aynı kimlikle gönderebilirsiniz.
+- Anahtar yenilenince kimlikler geçerli kalır: eski anahtarla gönderilen istek yeni anahtarla yinelenirse yine ilk yanıt döner. Yetki ve şube her zaman isteği getiren anahtarındır.
 - Yanıt 30 gün saklanır. Daha eski sipariş ve adisyon kimliği `409 IDEMPOTENCY_EXPIRED` alır, yine ikinci kayıt açmaz.
 
 **Fiyat sunucudadır.** Fiyat, KDV, indirim ve ücret şubenin bugünkü tanımından gelir. Gövdede `price`, `total`, `discount`, `tax` gibi bir alan varsa istek yok sayılmaz, `400 PRICE_NOT_ALLOWED` alır. `expectedTotal` ve `expectedRemaining` yalnız karşılaştırılır: tutmazsa `409 TOTAL_CHANGED` ve doğru tutar döner, hiçbir şey yazılmaz. Açık fiyatlı ürün dışarıdan eklenemez (`400 POS_PRICE_REQUIRED`).
 
 **Kapsam.** Gövdedeki şube anahtarın dışındaysa `403 BRANCH_SCOPE`. Başka şubenin ya da başka hesabın adisyonu ve müşterisi yok sayılır (`404`).
+
+**Metin alanları tek satırdır.** Ad, adres, mahalle, adres notu, sipariş, adisyon ve ürün notunda satır sonu, denetim karakteri ya da yazı yönünü çeviren karakter varsa `400 VALIDATION`.
 
 **Ürün satırı** (`items`, 1-40 satır; bir satır geçersizse hiçbiri yazılmaz):
 
@@ -74,7 +77,7 @@ Kimlikler `GET /v1/catalog/items` ve `GET /v1/catalog/option-groups` yanıtında
 
 `POST /v1/customers/find` `{ "branchId": "…", "phone": "05321112233" }` → `{ "customerId": "…", "name": "Ayşe Y." }`; yoksa `404`. Yalnız numaranın tamamıyla tek kişi bulunur. Liste, ad ya da numara parçasıyla arama yoktur; tam ad, adres, telefon, borç ve sipariş geçmişi dönmez. Telefonu adrese yazmayın, gövdede gönderin.
 
-İki uç birlikte anahtar başına dakikada 30, günde 1.000 istek alır; aşılırsa `429 RATE_LIMIT` ve `retryAfterSec`.
+İki uç birlikte anahtar başına dakikada 30, günde 1.000 istek alır; aşılırsa `429 RATE_LIMIT` ve `retryAfterSec`. Bu sınır genel istek sınırından ayrıdır, ayarla kapanmaz; anahtarı yenilemek sayacı sıfırlamaz.
 
 ## 4. Paket siparişi
 
@@ -133,7 +136,8 @@ Kısmi ödeme, bahşiş, ödeme silme ve iade dışarıdan yapılmaz. Kapanmış
 
 | Durum | `code` | Neden |
 |---|---|---|
-| 400 | `VALIDATION` | Gövde geçersiz; bilinmeyen alan da hatadır |
+| 400 | `VALIDATION` | Gövde, `branchId` ya da adisyon kimliği geçersiz; bilinmeyen alan ve aşırı iç içe gövde de hatadır |
+| 400 | `TEXT_INVALID` | Metinde kaydedilemeyen karakter var; `field` alanın yeridir |
 | 400 | `IDEMPOTENCY_REQUIRED` | `Idempotency-Key` yok |
 | 400 | `PRICE_NOT_ALLOWED` | Dışarıdan fiyat, vergi ya da indirim gönderildi |
 | 400 | `PAYMENT_METHOD_NOT_ALLOWED`, `TENDERED_SHORT` | Yöntem dışarıya kapalı; alınan nakit az |
@@ -145,7 +149,12 @@ Kısmi ödeme, bahşiş, ödeme silme ve iade dışarıdan yapılmaz. Kapanmış
 | 409 | `TOTAL_CHANGED` | Beklenen tutar tutmuyor; `total` ya da `remaining` doğrusudur |
 | 409 | `TICKET_LOCKED` | Adisyon kasada düzenleniyor; biraz sonra aynı kimlikle yeniden gönderin |
 | 409 | `TICKET_CLOSED`, `TICKET_DELIVERY` | Adisyon kapanmış; adisyon paket siparişidir, panodan yönetilir |
+| 409 | `POS_DRAFT_LINES`, `POS_PENDING_COURSES` | Kapatmadan önce kasada kaydedilmemiş ürün ya da bekleyen marş sonuçlanmalı |
 | 409 | `PAYMENT_PENDING`, `DRAWER_REQUIRED`, `DAY_CLOSED`, `POS_PROMO_CHANGED` | Ödeme şu an alınamaz |
+| 422 | `CASH_LIMIT_EXCEEDED` | Adisyon yasal nakit sınırının üstünde; nakit alınamaz |
+| 422 | `METHOD_NOT_LOYALTY` | Adisyonda sadakat kullanılmış, bu yöntem onunla geçmez |
+| 423 | `TICKET_FISCAL_LOCKED` | Yazarkasa bu adisyonda işlem yapıyor; bitince yeniden gönderin |
 | 429 | `RATE_LIMIT`, `DAILY_LIMIT` | İstek sınırı |
+| 503 | `BUSY` | Sistem yoğun; birkaç saniye sonra aynı kimlik ve aynı gövdeyle yineleyin |
 
 Hata yanıtı yalnız `statusCode`, `code`, `message` ve yukarıda adı geçen alanları taşır; satış ekranı ek alan döndürse de dışarı verilmez.

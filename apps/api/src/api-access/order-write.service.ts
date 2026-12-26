@@ -22,7 +22,7 @@ import { opId } from '../mobile-app/mobile-refund';
 import { branchBlocks } from '../modules/branch-policy';
 import { moduleDisabled } from '../modules/errors';
 import { isModuleEnabled } from '../modules/module-state';
-import { validateBody } from '../pos-hub/source-events';
+import { MAX_BODY_DEPTH, validateBody } from '../pos-hub/source-events';
 import type { CartLineDto } from '../pos/delivery/delivery.dto';
 import { phoneOf, saveCustomers } from '../pos/delivery/customers';
 import { OrdersService } from '../pos/delivery/orders.service';
@@ -36,8 +36,9 @@ import { PromoRightLost } from '../pos/promo-rights';
 import { PosTicketsService, shortName, type TicketView } from '../pos/tickets.service';
 import { phoneRefHash } from '../sales/customer-ref';
 import { API_RATE_LIMITER, ApiKeyContext, assertBranchInScope } from './api-key.guard';
-import { AddItemsDto, CloseTicketDto, FindCustomerDto, OpenExternalTicketDto, TicketNoteDto, WriteCustomerDto, WriteOrderDto } from './order-write.dto';
+import { AddItemsDto, BranchBodyDto, CloseTicketDto, FindCustomerDto, OpenExternalTicketDto, TicketNoteDto, WriteCustomerDto, WriteOrderDto } from './order-write.dto';
 import { tl } from './v1.service';
+import { rememberRequest, replayOf } from './write-request';
 
 const TIMEOUT_MS = 30_000;
 const NEEDS = ['API_ACCESS', 'SALES', 'POS'] as const;
@@ -74,15 +75,15 @@ function plain(e: unknown): unknown {
   return new HttpException({ statusCode: e.getStatus(), ...(code ? { code } : {}), message }, e.getStatus());
 }
 
-/** Dışarıdan gelen fiyat sessizce atlanmaz. */
-function refusePrices(value: unknown): void {
-  if (Array.isArray(value)) return value.forEach(refusePrices);
-  if (!value || typeof value !== 'object') return;
+/** Dışarıdan gelen fiyat sessizce atlanmaz. Aşırı iç içe gövdeyi `validateBody` reddeder. */
+function refusePrices(value: unknown, depth = 0): void {
+  if (!value || typeof value !== 'object' || depth > MAX_BODY_DEPTH) return;
+  if (Array.isArray(value)) return value.forEach((v) => refusePrices(v, depth + 1));
   for (const [name, v] of Object.entries(value)) {
     if (name !== 'expectedTotal' && PRICE_FIELD.test(name)) {
       throw new Refused(400, 'PRICE_NOT_ALLOWED', tmsg('Fiyat, vergi ve indirim gönderilemez; sunucudaki değerler geçerlidir ({alan}).', { alan: name.slice(0, 40) }));
     }
-    refusePrices(v);
+    refusePrices(v, depth + 1);
   }
 }
 
@@ -139,7 +140,7 @@ export class OrderWriteService {
 
   private limitCustomers(key: ApiKeyContext) {
     for (const [limit, windowMs] of CUSTOMER_LIMITS) {
-      const hit = this.limiter.hit(`api-customer:${windowMs}:${key.keyId}`, limit, windowMs);
+      const hit = this.limiter.hit(`api-customer:${windowMs}:${key.rootKeyId}`, limit, windowMs);
       if (!hit.allowed) throw new Refused(429, 'RATE_LIMIT', tmsg('Müşteri uçları için istek sınırı doldu. {saniye} saniye sonra yeniden deneyin.', { saniye: hit.retryAfterSec }), { retryAfterSec: hit.retryAfterSec });
     }
   }
@@ -169,7 +170,8 @@ export class OrderWriteService {
 
   // ---- Adisyon ----
 
-  options(key: ApiKeyContext, branchId: string) {
+  async options(key: ApiKeyContext, query: object) {
+    const { branchId } = await validateBody(BranchBodyDto, query);
     return this.read(key, branchId, async (tx, id, businessId) => {
       const tables = await tx.posTable.findMany({
         where: { branchId: id, archivedAt: null, area: { archivedAt: null } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -183,7 +185,8 @@ export class OrderWriteService {
     });
   }
 
-  openTickets(key: ApiKeyContext, branchId: string) {
+  async openTickets(key: ApiKeyContext, query: object) {
+    const { branchId } = await validateBody(BranchBodyDto, query);
     return this.read(key, branchId, async (tx, id) => {
       const rows = await tx.posTicket.findMany({
         where: { branchId: id, status: 'OPEN', deliveries: { none: {} }, OR: [{ channel: null }, { channel: 'QR_ORDER' }] },
@@ -301,21 +304,18 @@ export class OrderWriteService {
     if (requestId === undefined) throw new Refused(400, 'IDEMPOTENCY_REQUIRED', 'Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.');
     if (!/^[\x21-\x7e]{1,200}$/.test(requestId)) throw new Refused(400, 'VALIDATION', 'Idempotency-Key en çok 200 karakter, boşluksuz ASCII olmalı.');
     const hash = createHash('sha256').update(JSON.stringify([route, target, body])).digest('hex');
-    const op = opId(`dis:${key.keyId}:${requestId}`);
+    const op = opId(`dis:${key.rootKeyId}:${requestId}`);
     try {
       return await this.db.run({ accountId: key.accountId }, async (tx) => {
         const ctx = await this.context(tx, key, await this.branchOf(tx, key, target), route === 'tickets/close' ? ['POS_TAKE_PAYMENT'] : []);
-        // Aynı istek aynı anda iki kez gelirse ikincisi ilkinin yanıtını bekler.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`api-write:${key.keyId}:${requestId}`}, 0))`;
-        const old = await tx.apiWriteRequest.findUnique({ where: { accountId_keyId_requestId: { accountId: key.accountId, keyId: key.keyId, requestId } } });
-        if (old && old.bodyHash !== hash) throw new Refused(409, 'IDEMPOTENCY_CONFLICT', 'Bu Idempotency-Key başka bir istekte kullanıldı; yeni istek için yeni değer gönderin.');
-        if (old) return { ...(old.response as unknown as T), replayed: true };
+        const old = await replayOf<T>(tx, key, requestId, hash);
+        if (old) return { ...old, replayed: true };
         // İsteğin kaydı 30 günde silinir; işlem kimliği sipariş ve adisyonda kalır, ikinci kayıt yine açılmaz.
         if (await tx.posTicketEvent.count({ where: { accountId: key.accountId, clientOpId: op } }) || await tx.posDelivery.count({ where: { accountId: key.accountId, clientOpId: op } })) {
           throw new Refused(409, 'IDEMPOTENCY_EXPIRED', 'Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.');
         }
         const result = await fn({ tx, ctx, op });
-        await tx.apiWriteRequest.create({ data: { accountId: key.accountId, keyId: key.keyId, requestId, bodyHash: hash, response: result as Json } });
+        await rememberRequest(tx, key, requestId, hash, result);
         const { ticketId, orderId, customerId, number } = result as { ticketId?: string; orderId?: string; customerId?: string; number?: number };
         await audit(tx, { accountId: key.accountId, userId: null }, {
           action: 'api.order_written', entityType: ticketId ? 'PosTicket' : 'PosCustomer', entityId: ticketId ?? customerId,
