@@ -24,7 +24,6 @@ import { Access } from '../access/access';
 import { LiveSessionsService } from '../account/live-sessions.service';
 import type { UsedSession } from '../account/member-session-gate';
 import { AllowWhenReadOnly, CurrentAccess, CurrentSession, CurrentSessionId, RequirePermission } from '../common/decorators';
-import { personKey, PosEventsService } from '../pos/events.service';
 import { openPersonStream } from './live-stream';
 import { NotificationsService } from './notifications.service';
 import { CATEGORY_CODES, MUTE_DAYS } from './preferences';
@@ -248,7 +247,6 @@ export class BranchQuietHoursDto {
 export class NotificationsController {
   constructor(
     private readonly service: NotificationsService,
-    private readonly events: PosEventsService,
     private readonly liveSessions: LiveSessionsService,
   ) {}
 
@@ -258,7 +256,7 @@ export class NotificationsController {
    */
   @Get('stream')
   stream(@CurrentAccess() access: Access, @CurrentSession() session: UsedSession | undefined, @Res() res: Response) {
-    openPersonStream(res, (fn) => this.events.subscribe(personKey(access.membershipId), fn), (end) => this.liveSessions.follow(access, session, end));
+    openPersonStream(res, (fn, end) => this.liveSessions.follow(access, session, end, fn));
   }
 
   @Get()

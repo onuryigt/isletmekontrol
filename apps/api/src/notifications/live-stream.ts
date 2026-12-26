@@ -18,7 +18,7 @@ import type { PosEvent } from '../pos/events.service';
 const GATHER_MS = 100;
 const THROTTLE_MS = 1000;
 
-export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) => void) => () => void, follow: (end: () => void) => () => void = () => () => undefined) {
+export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) => void, end: () => void) => () => void) {
   const topics = new Set<string>();
   let inbox = false;
   let resync = false;
@@ -34,10 +34,7 @@ export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) =>
       resync = inbox = false;
       topics.clear();
     };
-    const unfollow = follow(end);
     const off = subscribe((e) => {
-      // Oturum olayı içerik değildir; bağlantıyı `follow` kapatır.
-      if (e.type === 'session') return;
       // Köprü yeniden bağlanınca bütün dinleyicilere şube olayları verilir.
       if (e.type !== 'person') resync = true;
       else {
@@ -45,10 +42,9 @@ export function openPersonStream(res: Response, subscribe: (fn: (e: PosEvent) =>
         if (e.inbox) inbox = true;
       }
       pending ??= setTimeout(flush, Math.max(GATHER_MS, last + THROTTLE_MS - Date.now()));
-    });
+    }, end);
     return () => {
       off();
-      unfollow();
       if (pending) clearTimeout(pending);
     };
   });

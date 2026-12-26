@@ -9,7 +9,7 @@ import { Injectable } from '@nestjs/common';
 import type { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
-import { personKey, PosEventsService } from '../pos/events.service';
+import { personKey, type PosEvent, PosEventsService } from '../pos/events.service';
 import { memberSessionOpen, type UsedSession } from './member-session-gate';
 
 @Injectable()
@@ -19,8 +19,8 @@ export class LiveSessionsService {
     private readonly events: PosEventsService,
   ) {}
 
-  /** Bağlantıyı açan oturum kapatılınca `stop` çağrılır. Dönen işlev izlemeyi bırakır. */
-  follow(access: Access, session: UsedSession | undefined, stop: () => void): () => void {
+  /** Bağlantıyı açan oturum kapatılınca `stop` çağrılır; kişinin öbür olayları `each`e gider. Dönen işlev izlemeyi bırakır. */
+  follow(access: Access, session: UsedSession | undefined, stop: () => void, each?: (e: PosEvent) => void): () => void {
     const check = () => {
       if (!session) return;
       void this.db
@@ -30,7 +30,10 @@ export class LiveSessionsService {
     const off = this.events.subscribe(personKey(access.membershipId), (e) => {
       if (e.type === 'session') {
         if (!e.sessions || (session?.id && e.sessions.includes(session.id))) stop();
-      } else if (e.type !== 'person') check();
+        return;
+      }
+      if (e.type !== 'person') check();
+      each?.(e);
     });
     // Yetki denetimi ile dinlemenin başlaması arasında kapatılmış olabilir.
     check();
