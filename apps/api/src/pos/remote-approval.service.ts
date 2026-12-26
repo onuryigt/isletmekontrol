@@ -13,6 +13,7 @@ import { PosEventsService } from './events.service';
 import { membersWithAccess } from './members';
 import { verifyPin } from './pin-check';
 import { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible } from './ticket-visibility';
 import { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import { PosTicketsService } from './tickets.service';
 import { guard as guardFiscal } from './edocument/fiscal.service';
@@ -166,6 +167,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         if (old.requesterId !== requesterId || old.ticketId !== ticketId || old.terminalId !== terminalId) throw missing();
         return { id: old.id, decision: old.decision };
       }
+      await assertTicketsVisible(tx, ctx, [ticketId, command.targetTicketId]);
       const targets = await approvalTargets(tx, ctx, ticketId, command);
       const gate = await this.tickets.preview(tx, ctx, ticketId, targets.command);
       const { ticket } = targets;

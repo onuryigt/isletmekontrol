@@ -9,6 +9,7 @@ import type { PosPrinter, PosPrintJob } from '@prisma/client';
 import { PrismaService, type Tx } from '../../db/prisma.service';
 import { i18nOf } from '../catalog-extras';
 import type { StaffCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { channelOf } from '../kitchen/board';
 import { isReprint } from './print-queue-machine';
 import { billPrinter } from './terminal-print';
@@ -191,6 +192,7 @@ export class PosPrintTerminalService {
         code: 'POS_TICKET_NOT_FOUND',
         message: 'Adisyon bulunamadı.',
       });
+    await assertTicketsVisible(tx, ctx, [t.id]);
     return t;
   }
 

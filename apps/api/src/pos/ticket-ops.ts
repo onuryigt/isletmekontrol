@@ -52,6 +52,7 @@ import type { PosSettingsValues } from './settings';
 import { applyPromotion, removePromotion } from './promo-ops';
 import { lineShare } from './split';
 import { treatCostOf } from './treat-cost';
+import { assertTicketsVisible, OWNER_FIELDS, publicTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 /** `tickets.service` ile paylaşılan satır ve adisyon biçimi (döngüsel bağımlılık olmasın diye gevşek). */
@@ -841,9 +842,9 @@ async function moveTable(env: OpsEnv) {
   await tableLock(tx, [t.tableId, dto.tableId]);
   const target = await loadTable(tx, ctx, dto.tableId);
   await assertAreaVisible(tx, ctx.branchId, env.settings.areaIds, target.areaId);
-  const open = await tx.posTicket.findMany({ where: { tableId: target.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, total: true } });
+  const open = await tx.posTicket.findMany({ where: { tableId: target.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, total: true, ...OWNER_FIELDS } });
   if (open.length && !env.settings.multiTicket) {
-    throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}); birleştirmeyi seçebilirsiniz.', { name: target.name, number: open[0].number }), tickets: open });
+    throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}); birleştirmeyi seçebilirsiniz.', { name: target.name, number: open[0].number }), tickets: publicTickets(ctx, open) });
   }
   await tx.posTable.update({ where: { id: target.id }, data: { dirtyAt: null } });
   Object.assign(env.ticketData, { tableId: target.id, orderType: 'DINE_IN' });
@@ -932,13 +933,18 @@ async function moveLines(env: OpsEnv) {
   // Hedef: adisyon ya da masa (boşsa yeni adisyon açılır; birden çok açık adisyonda seçim istenir).
   let targetId = dto.targetTicketId ?? null;
   let created = false;
+  if (!targetId && dto.tableId) {
+    // Masadaki tek adisyon kişiye kapalıysa onay istemeden söylenir.
+    const there = await tx.posTicket.findMany({ where: { tableId: dto.tableId, status: 'OPEN', id: { not: t.id } }, select: { id: true }, take: 2 });
+    if (there.length === 1) await assertTicketsVisible(tx, ctx, [there[0].id]);
+  }
   await gate(env, { action: 'MOVE_LINES', amount: 0, summary: `Ürün taşıma #${t.number}` });
   if (!targetId) {
     if (!dto.tableId) throw bad('POS_COMMAND_INVALID', tmsg('Hedef masayı ya da adisyonu seçin.'));
     await tableLock(tx, [t.tableId, dto.tableId]);
     const table = await loadTable(tx, ctx, dto.tableId);
-    const open = await tx.posTicket.findMany({ where: { tableId: table.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, customerName: true, total: true }, orderBy: { openedAt: 'asc' } });
-    if (open.length > 1) throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_AMBIGUOUS', message: tmsg('{name} masasında birden çok adisyon var; adisyonu seçin.', { name: table.name }), tickets: open });
+    const open = await tx.posTicket.findMany({ where: { tableId: table.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, customerName: true, total: true, ...OWNER_FIELDS }, orderBy: { openedAt: 'asc' } });
+    if (open.length > 1) throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_AMBIGUOUS', message: tmsg('{name} masasında birden çok adisyon var; adisyonu seçin.', { name: table.name }), tickets: publicTickets(ctx, open) });
     if (open.length === 1) {
       targetId = open[0].id;
       // Masanın adisyonu biz kilidi beklerken değişti. Masa kilidi elimizdeyken satırını beklemek masa taşımayla kilitlenirdi.
@@ -951,6 +957,7 @@ async function moveLines(env: OpsEnv) {
       created = true;
     }
   }
+  await assertTicketsVisible(tx, ctx, [targetId]);
   const target = await loadTarget(env, targetId);
   const moved: { lineId: string; name: string; quantity: number }[] = [];
   // POS-4b: geri alma için taşınan satırlar (eski sıralarıyla), ayrılan kalemler ve kalemin taşındığı andaki hali.
@@ -1109,8 +1116,8 @@ async function undoMoveTable(env: OpsEnv, ev: EventRow) {
   await tableLock(tx, [t.tableId, back]);
   if (back) {
     const table = await loadTable(tx, ctx, back);
-    const busy = await tx.posTicket.findMany({ where: { tableId: table.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, total: true } });
-    if (busy.length && !env.settings.multiTicket) throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}); geri alınamaz.', { name: table.name, number: busy[0].number }), tickets: busy });
+    const busy = await tx.posTicket.findMany({ where: { tableId: table.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, total: true, ...OWNER_FIELDS } });
+    if (busy.length && !env.settings.multiTicket) throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}); geri alınamaz.', { name: table.name, number: busy[0].number }), tickets: publicTickets(ctx, busy) });
     await tx.posTable.update({ where: { id: table.id }, data: { dirtyAt: null } });
     Object.assign(env.ticketData, { tableId: table.id, orderType: p.orderTypeBefore ?? 'DINE_IN' });
   } else {
@@ -1154,8 +1161,8 @@ async function undoMoveLines(env: OpsEnv, ev: EventRow) {
   await gate(env, { action: 'MOVE_LINES', amount: 0, summary: `Ürün taşıma geri alındı #${dst.number} → #${src.number}` });
   await tableLock(tx, [src.tableId, dst.tableId]);
   if (p.emptied && src.tableId && src.tableId !== dst.tableId) {
-    const busy = await tx.posTicket.findMany({ where: { tableId: src.tableId, status: 'OPEN', id: { not: src.id } }, select: { id: true, number: true, total: true } });
-    if (busy.length && !env.settings.multiTicket) throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: 'Eski masada yeni bir adisyon açılmış; geri alınamaz.', tickets: busy });
+    const busy = await tx.posTicket.findMany({ where: { tableId: src.tableId, status: 'OPEN', id: { not: src.id } }, select: { id: true, number: true, total: true, ...OWNER_FIELDS } });
+    if (busy.length && !env.settings.multiTicket) throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: 'Eski masada yeni bir adisyon açılmış; geri alınamaz.', tickets: publicTickets(ctx, busy) });
   }
   for (const r of p.rows) await tx.posTicketLine.update({ where: { id: r.id }, data: { ticketId: src.id, sortOrder: r.sortOrder } });
   if (p.emptied && p.traceRowIds?.length) await tx.posTicketLine.updateMany({ where: { id: { in: p.traceRowIds }, ticketId: dst.id }, data: { ticketId: src.id } });

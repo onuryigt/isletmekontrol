@@ -40,6 +40,16 @@ describe('dış asistan bağlama izni', () => {
   });
 });
 
+describe('başkasının adisyonunu görme izni', () => {
+  it('satış yapan her hazır rolde aynı kapsamla vardır', () => {
+    expect(moduleOfPermission('POS_VIEW_ALL_TICKETS')).toBe('POS');
+    for (const t of ROLE_TEMPLATES) {
+      const scope = new Map(t.permissions);
+      expect([t.key, scope.get('POS_VIEW_ALL_TICKETS')]).toEqual([t.key, scope.get('POS_SELL')]);
+    }
+  });
+});
+
 describe('bölümler arası birleştirme izni', () => {
   it('masa birleştirebilen her hazır rolde aynı kapsamla vardır', () => {
     expect(moduleOfPermission('POS_MERGE_AREAS')).toBe('POS');

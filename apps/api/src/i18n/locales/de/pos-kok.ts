@@ -1113,6 +1113,7 @@ const sozluk: Record<string, string> = {
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "Für einen Artikel außerhalb der Karte können nur Name, Preis, MwSt., Menge und Notiz eingegeben werden.",
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "Der Betrag ist zu hoch; verringern Sie Menge oder Preis.",
   "Bu KDV oranı işletmede tanımlı değil.": "Dieser Mehrwertsteuersatz ist im Betrieb nicht hinterlegt.",
+  'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "Dieser Bon gehört einem anderen Mitarbeiter; Sie können nur Ihre eigenen Bons öffnen.",
 };
 
 export default sozluk;

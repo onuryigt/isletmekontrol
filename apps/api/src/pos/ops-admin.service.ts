@@ -761,6 +761,8 @@ export class PosOpsService {
           /** Farklı bölümlerin adisyonlarını birleştirme; `mergeTable` ile birlikte gerekir. */
           mergeAreas: has('POS_MERGE_AREAS'),
           moveLines: has('POS_MOVE_LINES'),
+          /** Yoksa yalnız kendi adisyonları görünür (bkz. `ticket-visibility.ts`). */
+          viewAllTickets: has('POS_VIEW_ALL_TICKETS'),
           approve: has('POS_APPROVE'),
           // POS-5: ödeme işlemleri.
           takePayment: has('POS_TAKE_PAYMENT'),

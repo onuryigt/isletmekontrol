@@ -22,6 +22,7 @@ import { lineTotal } from './money';
 import { HHMM, PatchPromotionDto, PromotionDto, PromotionOrderDto, SimulatePromotionDto } from './ops.dto';
 import { lockTypes } from './delivery/customer-types';
 import type { StaffCtx } from './pos-auth.service';
+import { assertTicketsVisible } from './ticket-visibility';
 import { priceTicket } from './pricing';
 import { CouponReason, manualChoices, promoDefOf } from './promo-ops';
 import { usageCounts } from './promo-rights';
@@ -448,6 +449,9 @@ export class PosPromoService {
 
   /** Terminal: elle seçilebilir kampanyalar (adisyona göre uygun mu, değilse neden). */
   terminalPromotions(ctx: StaffCtx, ticketId: string | undefined) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => ({ promotions: await manualChoices(tx, ctx, ticketId ?? null) }));
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
+      return { promotions: await manualChoices(tx, ctx, ticketId ?? null) };
+    });
   }
 }

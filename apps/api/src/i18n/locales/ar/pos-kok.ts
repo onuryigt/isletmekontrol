@@ -1136,6 +1136,7 @@ const sozluk: Record<string, string> = {
   "Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.": "للصنف غير الموجود في القائمة يمكن إدخال الاسم والسعر والضريبة والكمية والملاحظة فقط.",
   "Tutar çok büyük; adedi ya da fiyatı düşürün.": "المبلغ كبير جدًا؛ خفّض الكمية أو السعر.",
   "Bu KDV oranı işletmede tanımlı değil.": "نسبة ضريبة القيمة المضافة هذه غير معرّفة في المنشأة.",
+  'Bu adisyon başka bir personelin; yalnız kendi adisyonlarınızı açabilirsiniz.': "هذا الحساب يخص موظفًا آخر؛ يمكنك فتح حساباتك فقط.",
 };
 
 export default sozluk;

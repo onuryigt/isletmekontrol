@@ -21,6 +21,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { onCommit } from '../../db/request-context';
 import { PosAuthService, type StaffCtx, type TerminalCtx } from '../pos-auth.service';
+import { assertTicketsVisible } from '../ticket-visibility';
 import { PosPrintQueueService } from '../printing/print-queue.service';
 import { DEFAULT_PRINT_SETTINGS } from '../printing/print-settings';
 import { PosReceiptsService } from '../printing/receipts.service';
@@ -411,6 +412,7 @@ export class PosKdsService {
   /** Garsonun adisyon mutfak özeti: kalem durumu, marşlar, zil numarası, yazdırma rozeti. */
   async ticketKitchen(ctx: StaffCtx, ticketId: string) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await assertTicketsVisible(tx, ctx, [ticketId]);
       const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, number: true, callNumber: true, billPrintedAt: true, lines: { where: { removedAt: null, OR: [{ parentLineId: null }, { kind: 'COMPONENT' }] }, orderBy: [{ course: { sort: 'asc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, parentLineId: true, name: true, quantity: true, course: true, sentAt: true } } } });
       if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
       const values = { ...DEFAULT_PRINT_SETTINGS, ...(await this.receipts.printSettings(tx, ctx.businessId)).values };

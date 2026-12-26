@@ -96,6 +96,7 @@ import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
 import { clientTime, offlineCommandAt } from './offline-time';
 import { prepareLanguage } from '../i18n/language';
+import { assertTicketsVisible, seesAllTickets, visibleTickets } from './ticket-visibility';
 import { tmsg } from '../i18n/msg';
 
 export const TICKET_INCLUDE = {
@@ -867,6 +868,15 @@ export class PosTicketsService {
     return ticketView(await this.load(tx, ctx, id));
   }
 
+  /** Kasadan gelen canlı istek: adisyon kişiye kapalıysa 403. İşlenmiş komutun yinelenmesi (garsonu devredilmiş adisyon) yanıtını alır. */
+  visible(ctx: StaffCtx, ids: (string | undefined)[], clientOpId?: string): Promise<void> {
+    if (seesAllTickets(ctx)) return Promise.resolve();
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      if (clientOpId && await tx.posTicketEvent.count({ where: { accountId: ctx.accountId, clientOpId, ticketId: ids[0], membershipId: ctx.membershipId } })) return;
+      await assertTicketsVisible(tx, ctx, ids);
+    });
+  }
+
   /** Şubenin açık adisyonları ya da bugünkü son kapananlar. */
   list(ctx: StaffCtx, q: TicketListQueryDto) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
@@ -885,7 +895,7 @@ export class PosTicketsService {
         : [{ [time]: q.sort === 'OLDEST' ? 'asc' : 'desc' }, { id: 'asc' }];
       const rows = await tx.posTicket.findMany({
         where: {
-          AND: [found],
+          AND: [found, visibleTickets(ctx)],
           branchId: ctx.branchId,
           ...(recent ? { status: { in: ['PAID', 'CANCELLED'] }, closedAt: { gte: new Date(Date.now() - 24 * 3600_000) } } : { status: 'OPEN', deliveries: { none: {} } }),
         },
@@ -1303,12 +1313,12 @@ export class PosTicketsService {
   pendingPayments(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const [rows, refunds] = await Promise.all([tx.posTicketPayment.findMany({
-        where: { status: { in: ['PENDING', 'PENDING_DEVICE_VOID'] }, ticket: { branchId: ctx.branchId } },
+        where: { status: { in: ['PENDING', 'PENDING_DEVICE_VOID'] }, ticket: { branchId: ctx.branchId, ...visibleTickets(ctx) } },
         include: { ticket: { select: { id: true, number: true, tableId: true, table: { select: { name: true } }, total: true } } },
         orderBy: { createdAt: 'asc' },
         take: 200,
       }), tx.posRefund.findMany({
-        where: { branchId: ctx.branchId, saleId: null, payments: { array_contains: [{ status: 'PENDING' }] } },
+        where: { branchId: ctx.branchId, saleId: null, payments: { array_contains: [{ status: 'PENDING' }] }, ticket: visibleTickets(ctx) },
         include: { ticket: { select: { number: true, table: { select: { name: true } } } } },
         orderBy: { createdAt: 'asc' },
         take: 200,
