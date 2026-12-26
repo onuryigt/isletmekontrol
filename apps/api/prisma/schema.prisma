@@ -358,6 +358,8 @@ model Account {
   posOrderBoards          PosOrderBoard[]
   posSlides               PosSlide[]
   posCustomerDisplays     PosCustomerDisplay[]
+  posReservations         PosReservation[]
+  posReservationTables    PosReservationTable[]
   posWaiterCalls          PosWaiterCall[]
   posCallButtons          PosCallButton[]
   posLabelPrints          PosLabelPrint[]
@@ -536,6 +538,7 @@ model Branch {
   posChannelPriceRows PosChannelPrice[]
   posChannelCommissions PosChannelCommission[]
   posCustomerRows PosCustomer[]
+  posReservationRows PosReservation[]
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
   posDeliveryRows PosDelivery[]
@@ -8689,6 +8692,7 @@ model PosTicket {
   events   PosTicketEvent[]
   refunds  PosRefund[]
   review   PosTicketReview?
+  reservations PosReservation[]
 
   @@unique([accountId, id])
   @@unique([branchId, number])
@@ -9489,6 +9493,7 @@ model PosTable {
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   area    PosArea     @relation(fields: [accountId, areaId], references: [accountId, id], onDelete: Cascade)
   tickets PosTicket[]
+  reservations PosReservationTable[]
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -10579,7 +10584,14 @@ model PosCustomer {
   memberId    String?      @map("member_id") @db.Uuid
   /// Fatura bilgisi (unvan, vergi ya da T.C. kimlik no, adres), şifreli.
   taxCipher   String?      @map("tax_cipher")
+  /// Misafir notu (ör. "pencere kenarı sever"); rezervasyona bakan herkes görür.
+  guestNote   String?      @map("guest_note")
+  /// Engel notu, şifreli. Doluysa misafir engellidir; varlığını da yalnız POS_GUEST_HISTORY izni olan görür.
+  blockCipher   String?    @map("block_cipher")
+  blockedAt     DateTime?  @map("blocked_at")
+  blockedByName String?    @map("blocked_by_name")
   addresses   PosAddress[]
+  reservations PosReservation[]
 
   @@unique([accountId, branchId, id])
   @@unique([branchId, phoneHash])
@@ -10589,6 +10601,68 @@ model PosCustomer {
   @@index([partyId])
   @@index([memberId])
   @@map("pos_customers")
+}
+
+/// Rezervasyon ve bekleme listesi (docs/sozlesme/rezervasyon.md).
+model PosReservation {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  /// Kaydı açan isteğin kimliği: aynı istek ikinci kayıt açmaz.
+  requestId     String    @map("request_id") @db.Uuid
+  /// Son değişikliği yapan istek: yanıtı kaybolan istek yeniden gelirse aynı sonuç döner.
+  lastRequestId String?   @map("last_request_id") @db.Uuid
+  /// PENDING (onay bekler), WAITING (bekleme listesi), CONFIRMED, SEATED, CANCELLED, REJECTED, NO_SHOW.
+  status        String
+  /// Şubenin müşteri kartı; telefonu verilmeyen kayıtta ve silinen misafirde boş.
+  customerId    String?   @map("customer_id") @db.Uuid
+  name          String
+  partySize     Int       @map("party_size")
+  startsAt      DateTime  @map("starts_at")
+  endsAt        DateTime  @map("ends_at")
+  note          String?
+  /// Oturtulduğu adisyon. Taşıma ve birleştirme buraya yazılmaz; güncel adisyon okunurken izlenir.
+  ticketId      String?   @map("ticket_id") @db.Uuid
+  seatedAt      DateTime? @map("seated_at")
+  closedAt      DateTime? @map("closed_at")
+  closedByName  String?   @map("closed_by_name")
+  closeReason   String?   @map("close_reason")
+  createdByName String    @map("created_by_name")
+  updatedByName String?   @map("updated_by_name")
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  account  Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch   Branch                @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_reservations_branch_fkey")
+  customer PosCustomer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  ticket   PosTicket?            @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  tables   PosReservationTable[]
+
+  @@unique([accountId, requestId])
+  @@index([branchId, startsAt])
+  /// Yalnız dolu satırlar dizindedir.
+  @@index([customerId])
+  @@index([ticketId])
+  @@map("pos_reservations")
+}
+
+/// Rezervasyona ayrılan masalar. Çakışma, masa kilidi altında sunucuda denetlenir (reservations/holds.ts).
+model PosReservationTable {
+  reservationId String @map("reservation_id") @db.Uuid
+  tableId       String @map("table_id") @db.Uuid
+  accountId     String @map("account_id") @db.Uuid
+  /// 0: ilk masa; adisyon bu masada açılır.
+  sortOrder     Int    @default(0) @map("sort_order")
+
+  account     Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  reservation PosReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  table       PosTable       @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@id([reservationId, tableId])
+  @@index([accountId])
+  @@index([tableId])
+  @@map("pos_reservation_tables")
 }
 
 /// Müşteri türü (ör. "Bireysel", "VIP"). Ad arşivde olmayanlar arasında `nameKey` ile tekildir (göçte koşullu dizin).

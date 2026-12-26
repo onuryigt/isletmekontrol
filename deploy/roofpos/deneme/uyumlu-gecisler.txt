@@ -11,3 +11,7 @@
 20270301265000_merkez_yazismasi_sorumlu c43c29da6fcbf19bf0eb44e8d9927613c7046a6a55cab6d65a17dbe3e2bd7779
 # Stok hareketine boş geçilebilen bir sütun; eski sürüm kullanmaz.
 20270301265100_ret_hareketinin_girisi eb722d3eb875a2df4bc4b35b766bb4fd0ff145da149505bc4bca13498aec291d
+# İki yeni tablo ve müşteri kartına boş geçilebilen dört sütun; eski sürüm hiçbirini kullanmaz.
+20270301257000_rezervasyon d8243dd2f0aed9c1915b48cc20ea8b48d1fe4336ac65598a0db0822680aedd2d
+# İki yeni izin satırı; eski sürüm tanımadığı izni yok sayar.
+20270301257100_rezervasyon_izinleri f79c0c178b608856c31302f40551e573f705bbfa5be6047a6511a3d3e5fb78f3
