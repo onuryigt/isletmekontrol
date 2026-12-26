@@ -32,7 +32,7 @@ Kişi, bağlı olduğu bütün birimlerle birlikte yöneticinin kapsamında olma
 
 IP adresi ve tarayıcının ham bilgisi yöneticiye verilmez. Kasadaki PIN oturumları ve dış asistan bağlantıları bu listede yoktur; onların kendi ekranları vardır.
 
-Kapatma işlem kaydına yazılır, kişiye bildirim gider. Ekran: kişi ayrıntısında liste, satırda "Kapat", altta "Hepsini kapat" (onaylı). `closed: 0` hata değildir, oturum o arada kapanmıştır; liste yenilenir.
+Kapatma işlem kaydına yazılır, kişiye bildirim gider. "Hepsini kapat" bu hesapta henüz kullanılmamış, listede görünmeyen oturumları da geçersiz kılar; `closed` yalnız listedekileri sayar, bu yüzden `closed: 0` dönse de işlem yapılmış ve kaydolmuştur. Aynı yetkili bir dakika içinde yinelerse ve kapanan oturum yoksa ikinci kayıt yazılmaz. Kişiye haber yalnız gerçekten bir oturumu kapandıysa gider. Ekran: kişi ayrıntısında liste, satırda "Kapat", altta "Hepsini kapat" (onaylı). Tek oturumda `closed: 0` hata değildir, oturum o arada kapanmıştır; liste yenilenir.
 
 Oturumu kapatılan istemci 401 `SESSION_ENDED` alır ve giriş ekranına döner; bu davranış yeni değildir.
 
@@ -41,15 +41,15 @@ Oturumu kapatılan istemci 401 `SESSION_ENDED` alır ve giriş ekranına döner;
 `POST /members/bulk` (200)
 
 ```json
-{ "action": "ROLE", "roleId": "uuid", "members": [{ "id": "uuid", "expectedVersion": 3 }] }
+{ "action": "ROLE", "roleId": "uuid", "members": [{ "id": "uuid", "expectedVersion": "q3ZkT0…" }] }
 ```
 
-`action`: `ROLE` (`roleId` zorunlu) ya da `DISABLE`. En çok 100 kişi, her kişi bir kez. `expectedVersion` kişi listesindeki `version`'dır.
+`action`: `ROLE` (`roleId` zorunlu) ya da `DISABLE`. En çok 100 kişi, her kişi bir kez. `expectedVersion` kişi listesindeki `version`'dır: sayı değil, içeriği anlamsız bir **metindir**. Listeden geldiği gibi geri gönderilir, hesaplanmaz ve karşılaştırılmaz; başka türde gönderilirse istek 400 ile reddedilir.
 
 ```json
 { "done": 1, "unchanged": 1, "skipped": 1, "items": [
-  { "id": "…", "result": "DONE", "version": 4, "pinRemoved": true },
-  { "id": "…", "result": "UNCHANGED", "version": 7 },
+  { "id": "…", "result": "DONE", "version": "b81xRm…", "pinRemoved": true },
+  { "id": "…", "result": "UNCHANGED", "version": "Zp0e5c…" },
   { "id": "…", "result": "SKIPPED", "code": "MEMBER_CHANGED", "message": "…" } ] }
 ```
 
@@ -93,8 +93,12 @@ Açıkken kişi kasaya yalnız telefonundan QR onayıyla girer. PIN'i silinir; y
 - `qrOnly` alanı `GET /pos/staff`, `GET /pos/me/pin` ve kasanın personel listesinde vardır; bu kişide `hasPin` `false`'tur.
 - Kapatınca eski PIN geri gelmez, yeni PIN verilir.
 - **Yönetici onayı:** işaretli kişinin PIN'i onayda ve personel puanı harcamada da geçmez; onayı telefonundan (uzaktan onay) verir. PIN'i bilmek hiçbir yerde yetmemelidir.
-- **İnternet kesikken** PIN yine çalışmaz. Kasada başka yetkili girer; kimse yoksa bağlantı gelince yönetici işareti kaldırıp yeni PIN verir. Kişinin o kasada açık oturumu varsa bilinen süre kuralıyla sürer.
-- **Kasanın yerel kopyası:** kasa `qrOnly` olan kişi için çevrimdışı PIN kaydı oluşturmaz, eskisini personel listesini ilk aldığında siler. Yerel merkez işaretli kişiyi yalnız kendisine daha önce QR girişiyle bildirilmiş oturumla tanır.
+  - Kasada PIN'iyle onaylayacak başka kimse yoksa yanıt yine 403 `POS_APPROVAL_REQUIRED`'dır; `approvers` boş gelir, `details` içinde "Uzaktan onay isteyin" ve kimin onaylayabileceği yazar. Ekran PIN alanı göstermez, "Uzaktan onay iste" düğmesini öne çıkarır (`POST /pos/terminal/approvals/ticket/:id`, komutun aynı gövdesi). Şubede uzaktan onay ayarı yapılmış olması gerekmez. Ayar yapılmış ve kişi onaycılar arasında değilse kişi sayılmaz.
+  - `POS_NO_APPROVER`, kasada PIN'iyle onaylayacak biri ve telefonundan onaylayacak işaretli ya da uzaktan onay ayarında seçili biri yoksa döner.
+  - `GET /pos/terminal/approvers` yalnız kasada PIN girebilenleri verir. İşlem kurallarındaki `approverCount` ve kural kaydı (422 `APPROVER_REQUIRED`) telefonundan onaylayabilen işaretli kişiyi de sayar.
+- **İnternet kesikken** (aşağıdaki işi yapmış ekranda) PIN yine çalışmaz. Kasada başka yetkili girer; kimse yoksa bağlantı gelince yönetici işareti kaldırıp yeni PIN verir. Kişinin o kasada açık oturumu varsa bilinen süre kuralıyla sürer.
+- **Kasanın yerel kopyası:** kasa `qrOnly` olan kişi için çevrimdışı PIN kaydı oluşturmaz, eskisini personel listesini ilk aldığında siler. Bu iş ekrandadır: yapılana kadar, kişinin işaretten önce o kasada açılmış çevrimdışı PIN kaydı son çevrimiçi girişinden 7 gün sonrasına kadar kesinti sırasında geçerli kalır. Bağlantı gelince PIN'le ne giriş ne onay yapılır.
+- **Yerel merkez:** işaretten sonra o cihazda yalnız QR girişi personel kanıtı yazar. İşaretten önceki PIN girişi de 7 gün boyunca kanıt sayılmaya devam eder; böylece kesintide yapılmış satış bağlantı gelince kaybolmaz.
 
 Kodlar: `POS_QR_ONLY` 403 (PIN ile giriş ya da onay) ve 409 (PIN verme ya da belirleme), `POS_QR_ONLY_SELF` 403 (kendi işareti; hesap sahibi hariç), `POS_QR_ONLY_NEEDS_PHONE` 409 (kişinin telefonda oturum açacak hesabı yok; önce telefona bağlayın).
 
@@ -111,6 +115,7 @@ Yeni sekme `viewToken` ile (`Authorization: Bearer`) ve aynı `X-Account-Id` ile
 - `GET /me/access` kişinin rolünü, birimlerini ve **iki tarafın kesişen** izinlerini verir; menü buna göre çizilir. Bir izni kişi kullanıp yönetici aynı genişlikte kullanamıyorsa o izin tümüyle düşer.
 - Yalnız okuma. Her yazma, indirme ve dışa aktarma 403 `MEMBER_VIEW_READ_ONLY`. İlk açılışta kendi varsayılanını oluşturan az sayıda okuma ucu da (örneğin hiç açılmamış ödeme yöntemleri) bu kodu verir; ekran "Bu sayfa görüntüleme sırasında açılmaz" boş durumunu gösterir.
 - Kişiye özel sayfalar kapalıdır: hesap ve güvenlik ayarları, oturumlar, bildirimler, mesajlar, geri bildirim, destek, asistan, özlük dosyası ve talepleri, izin talepleri, primi, eğitimleri, telefon ana sayfası.
+- Kimse kendi hakkındaki uyarı, ikaz ve notları ya da kendi düzeltme isteğini yönetici ekranından göremez (hesap sahibi hariç). Görüntülemede bu kural hem bakan hem görülen kişi için geçerlidir: ikisinin kayıtları kapalıdır, `can.recordsView` `false` gelir.
 - Kişinin kendi vardiya, mesai ve görev listesi, yönetici o kayıtların bulunduğu bütün şubeleri görebiliyorsa görünür.
 - Görüntüleme kişinin kimliğiyle çalışmaz; "benim" diyen bölümler boş gelebilir.
 
@@ -127,6 +132,6 @@ Başlama ve bitirme işlem kaydına yöneticinin adıyla yazılır. Kendiliğind
 ## Eski sürümlerle uyum
 
 - Var olan uçların yanıtlarına yalnız alan eklendi. Yeni alanları bilmeyen ekran aynı çalışır.
-- Eski kasa ekranı `qrOnly` kişiyi PIN'i olmayan kişi gibi gösterir; PIN denemesi reddedilir.
+- Eski kasa ekranı `qrOnly` kişiyi PIN'i olmayan kişi gibi gösterir; bağlantı varken PIN denemesi reddedilir. Kesintide, kasada önceden duran çevrimdışı PIN kaydıyla giriş kayıt süresi (7 gün) dolana kadar sürer; hemen kapanması için kasa ekranı güncellenmelidir (4. bölüm).
 - `X-App-Version` yollamayan istemci çalışır, listede sürümü boş kalır.
 - Göçler yalnız tablo ve sütun ekler; önceki sunucu sürümü yeni şemayla çalışır. Önceki sürüme dönülürse işaretli kişinin PIN'i yine geçmez.
