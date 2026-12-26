@@ -5223,6 +5223,8 @@ model StockMovement {
   /// Kaynak belge: STOCK_ENTRY, WASTE, ADJUSTMENT, RESET, IMPORT (50. aşama: SALE, COUNT, TRANSFER).
   sourceType      String            @map("source_type")
   sourceId        String?           @map("source_id") @db.Uuid
+  /// Teslimde geri çevrilen malın düşümünde: malı stoğa sokan fatura girişinin hareketi.
+  originId        String?           @map("origin_id") @db.Uuid
   /// Elle düzeltme ve sıfırlamada zorunlu gerekçe.
   reasonCode      String?           @map("reason_code")
   note            String?
