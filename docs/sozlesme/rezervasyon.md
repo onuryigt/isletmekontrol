@@ -135,7 +135,7 @@ Ayrı defter yoktur: misafir, paket servisteki müşteri kartıdır (`docs/sozle
 - `block` dolu metinse misafir engellenir, `null` engeli kaldırır. İzni olmayanın gönderdiği `block` her zaman `403` alır; ekran alanı göstermemeli ve göndermemelidir.
 - Engelli misafire kayıt açarken izinli kişi `409 RESERVATION_GUEST_BLOCKED` alır. Notu gösterin, onaylarsa isteği `acceptBlocked: true` ile yeniden gönderin.
 - Silme (KVKK): kart, adresler, not ve engel silinir; rezervasyonlar "Silinmiş misafir" adıyla sayı olarak kalır. Engel de silindiği için kişi yeniden gelirse tanınmaz; silmeden önce bunu söyleyin. Açık rezervasyonu, siparişi ya da adisyonu olan misafir silinmez (`409 GUEST_BUSY`).
-- Sadakat üyeliği ayrıdır. Aynı kişi, aynı telefon demektir: üyeye elle bağlanmış başka telefonlu kartın yalnız üyelik bağı kopar, rezervasyonu, adı ve notu kalır. Üye silinince aynı kişinin rezervasyon ve adisyondaki adı, misafir notu ve engel notu da silinir. Saati geçmemiş onaylı, bekleyen ve bekleme listesindeki kayıtları "Üyelik silindi" nedeniyle iptal edilir, masaları boşalır; oturan misafirin kaydı ve hesabı sürer: açık adisyonda ad ve etiket hemen silinir, müşteriye özel kampanya kapanışa kadar geçerli kalır, puan yazılmaz ve kimlik satışa geçmez. Kasalara ayrıca olay gitmez, plan bir sonraki yenilemede güncellenir.
+- Sadakat üyeliği ayrıdır. Aynı kişi, aynı telefon demektir: üyeye elle bağlanmış başka telefonlu kartın yalnız üyelik bağı kopar, rezervasyonu, adı ve notu kalır. Üye silinince aynı kişinin rezervasyon ve adisyondaki adı, misafir notu ve engel notu da silinir. Saati geçmemiş onaylı, bekleyen ve bekleme listesindeki kayıtları "Üyelik silindi" nedeniyle iptal edilir, masaları boşalır; oturan misafirin kaydı ve hesabı sürer: açık adisyonda ad ve etiket hemen silinir, müşteriye özel kampanya kapanışa kadar geçerli kalır, puan yazılmaz ve kimlik satışa geçmez. Üye silinirken aynı üye başka adisyona yazılıyorsa silme onu da bulur; üç denemede bitiremezse `503 BUSY` döner ve hiçbir şey silinmez, yeniden deneyin. Kasalara ayrıca olay gitmez, plan bir sonraki yenilemede güncellenir.
 
 **Silmede ne gider, ne kalır**
 
@@ -143,12 +143,22 @@ Ayrı defter yoktur: misafir, paket servisteki müşteri kartıdır (`docs/sozle
 |---|---|
 | Rezervasyonun bugüne dek açtığı ya da bağlandığı bütün adisyonlar (iptal edilip yeniden oturtulan dahil) | Misafirin adı ve telefonunu taşıyan etiket silinir. Bağlanılan adisyonda başkasının adı ya da etiketi varsa kalır |
 | Misafirin telefonu ya da aynı telefonlu üyeliğin kartı okutulmuş öteki adisyonlar | Ad ve etiket silinir; tutar ve ürünler kalır |
+| Üyenin eski telefonuyla yazılmış adisyon, satış ve rezervasyonlar | Numaranın onda durduğu güne kadar olanlar silinir. Numara sonradan başkasına geçtiyse yeni sahibinin kayıtları kalır |
+| Telefonu bu kayıt tutulmadan önce (`20270301259400` göçünden önce) değişmiş üye | Puan kazandığı ya da puanla ödediği fişler ve aynı numarayla son puan hareketine kadar yazılanlar silinir. Hiç puan hareketi yoksa eski numara bilinemez, o kayıtlar **kalır** |
+| Silinenin kartı ya da telefonu seçilmiş adisyondaki ad | Silinir. Ad, adisyona bağlanan başka misafirin rezervasyonundan geldiyse kalır; iki kişinin adı aynıysa silinir |
 | Müşterisi seçilmemiş adisyona elle yazılmış ad | **Kalır.** Serbest metindir, kime ait olduğu bilinemez. Silinmesi istenirse adisyonda elle boşaltılır |
 | Adisyon olay kaydı: açılışta ya da sonradan elle yazılan ad, müşteri seçerken yazılan kısa ad ve maskeli telefon ("Ayşe U. · 0532 *** ** 01") | **Kalır.** Olay kaydı değiştirilemez, veritabanı güncellemeyi reddeder. Rezervasyondan açılan adisyonun açılış olayında ad yoktur, yalnız rezervasyon kimliği vardır |
 | Yazdırma kuyruğundaki basılmış fiş kopyaları | **Kalır.** Üzerinde ad olabilir |
 | Fatura ve öteki mali belgeler | **Kalır** (yasal saklama süresi) |
 
 Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
+
+**Silmeden sonra adisyon**
+
+- Uygulanmış kampanya donar: kişi başı sınır, müşteri türü ve "müşteri gerekli" koşulu yeniden sorulmaz. Adisyon açıkken ya da kapanıp yeniden açılınca toplam bu yüzden artmaz. Ürün, saat, alt tutar ve toplam kullanım sınırı koşulları sürer; koşulu tutmayıp düşen kampanya kapanmış ve yeniden açılmış adisyonda geri gelmez. Çevrimdışı kasanın sınırlı otomatik kampanyayı düşürme kuralı değişmez.
+- Müşteri boşaltılırsa ya da yeni müşteri seçilirse donma biter, kampanyalar yeni duruma göre hesaplanır.
+- Silinmiş üyenin kart koduyla gelen müşteri seçimi (geç gelen çevrimdışı komut dahil) kabul edilir ama kimlik yazılmaz; adisyon müşterisiz görünür.
+- Masadaki adisyona yeni misafir oturtulur ya da uygulamadan sipariş bağlanırsa silinmiş kimlik boş sayılır, yeni kişininki yazılır. Ödeme alınmışsa kimlik değişmez.
 
 ## 7. Hatalar
 
