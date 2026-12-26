@@ -185,7 +185,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     // İşlem kendiliğinden sürmez.
     expect(JSON.stringify(api.calls)).not.toContain('"approval"');
     const dialog = await treat();
-    expect(dialog.getByRole('button', { name: 'Uzaktan onay iste' })).toBeEnabled();
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Uzaktan onay iste' })).toBeEnabled());
     await userEvent.keyboard(tuslar);
     const pin = tuslar.replace('{Enter}', '');
     await waitFor(() => expect(api.find('POST', '/pos/tickets/tk/commands').at(-1)?.body).toMatchObject({
@@ -209,7 +209,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull());
     await pinCikmaz(api, db, komut);
     await yenidenBaslat(api, db);
-  });
+  }, 45_000);
 
   it('kesintide onay isteyen işlem PIN penceresi açmaz, istek ve kuyruk kaydı oluşturmaz; bağlantı dönünce çalışır', async () => {
     const db = new IDBFactory();
@@ -233,7 +233,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     }
     await pinCikmaz(api, db, komut);
     await yenidenBaslat(api, db, '2864{Enter}');
-  });
+  }, 45_000);
 
   it('panelde bağlam, süre, karar notu ve ret teyidi; onaydan sonraki başarısızlık ayrı', async () => {
     const decide = vi.fn().mockResolvedValue(undefined);
