@@ -340,6 +340,7 @@ export interface HubServerDeps {
   queued: (opId: string) => boolean;
   /** Kuyrukta bu adisyon için `terminalId` dışında bir kasanın ödemesi var mı. */
   otherPayments?: (ticketId: string, terminalId: string) => boolean;
+  otherPriceChanges?: (ticketId: string, terminalId: string) => boolean;
   /** Kuyruğa yaz (kalıcı). Kuyruk doluysa `OutboxFullError` (kod `POS_OUTBOX_FULL`) atar. */
   enqueue: (entry: RelayedOutboxEntry) => Promise<void>;
   /** Ana kasanın geçici numara sayacı (`Ç-n`). */
@@ -750,6 +751,9 @@ export class HubServer {
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
     const known = this.d.ticket(e.ticketId);
+    if (!known && this.d.otherPriceChanges?.(e.ticketId, who)) {
+      return this.reject(e, 'PAY_STALE', 'Başka kasada adisyon değişti. Tutar doğrulanmadan para almayın.');
+    }
     const stale = payStale(cmd, known, this.otherPaid(e));
     if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now), ...(known ? {} : { paidElsewhere: true as const }) });
     if (cmd.cloudPhase === 'check') {

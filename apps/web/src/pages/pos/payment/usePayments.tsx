@@ -95,7 +95,7 @@ export interface PaymentDeps {
   resolveTicket?(id: string): string;
   /** Kesintide eklenen kalemin geçici kimliğinden sunucudaki kimliğine. */
   resolveLine?(id: string): string;
-  queue?: { active: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
+  queue?: { active: boolean; hubCash?: boolean; shared?: boolean; allowCash: boolean; cardLater: boolean; /** POS-8 kasası kapalı / bilinmiyor: nakit neden alınmaz. */ cashBlock?: string | null };
   /** POS-10b: çevrimiçi öğrenilen kasa durumu (kesikte nakdin ön koşulu). */
   onDrawerStatus?(open: boolean): void;
   /** İyimser görünüm (kuyruktaki ürünler ve ödemeler dahil). */
@@ -415,7 +415,8 @@ export function usePayments(d: PaymentDeps) {
       const checkCard = checkCardOf(method);
       const cardWarning = cardTaken ? checkCard : undefined;
       const recordCard = !!extra.matchLater && !!dd.queue?.cardLater && method.allowCloseWithoutIntegration !== false && CARD_LATER_KINDS.has(method.kind);
-      const viaQueue = (!!dd.queue?.active || recordCard) && !!dd.runPay;
+      const hubCash = method.kind === 'CASH' && !!dd.queue?.hubCash;
+      const viaQueue = (!!dd.queue?.active || hubCash || recordCard) && !!dd.runPay;
       // Bir bağlantı değişikliği, haricen tahsil edilmiş bir kartı yeniden cihaza göndermemeli.
       if (CARD_LATER_KINDS.has(method.kind) && viaQueue !== !!extra.matchLater)
         throw new ApiError(409, 'Bağlantı değişti. Kartı yeniden çekmeyin. Ödeme cihazı kaydını kontrol edin.', 'POS_CARD_ROUTE_CHANGED');
@@ -426,7 +427,7 @@ export function usePayments(d: PaymentDeps) {
       if (viaQueue && (intent.mode === 'SPLIT' || intent.mode === 'ITEMS')) {
         throw new ApiError(409, 'Kalem ve kişi ödemesi için bağlantı ve eşitleme gerekli.', 'POS_QUEUE_PENDING');
       }
-      if (viaQueue && !recordCard && !offlineOk(method)) {
+      if (viaQueue && !recordCard && !(hubCash ? dd.queue?.allowCash : offlineOk(method))) {
         if (!dd.online) throw new ApiError(0, 'Bağlantı gelince yeniden deneyin.', 'OFFLINE');
         throw new ApiError(409, 'Kuyruktaki işlemler gönderildikten sonra yeniden deneyin.', 'POS_QUEUE_PENDING');
       }

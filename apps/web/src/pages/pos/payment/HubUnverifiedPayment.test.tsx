@@ -319,6 +319,20 @@ describe('internet varken açılmış hesap', () => {
   });
 
   // Hesabı tanımayan ana kasa kendi kuyruğundaki ₺35,00 ödemeyi hesaba katmalı.
+  it('ana kasa adisyonu tanımıyorsa başka kasanın eklediği ürün eski tutarla kapatılamaz', async () => {
+    s = await sahne({ ikinci: true });
+    const id = await buluttaAc({}, false);
+    await kes(s);
+    await bekle(1_000);
+    const ek = istek(id, UCUNCU, { tutar: 1, kalan: 1 });
+    ek.entry.cmd = { type: 'ADD_ITEM', menuItemId: ITEM_CAY, quantity: 1 };
+    expect(y((await gonder(s, ek)).body)).toBe('accepted');
+    const result = await ayir(s, id, IKINCI, 7500, 7500);
+    expect(y(result)).toBe('rejected PAY_STALE');
+    expect(result.paidElsewhere).toBeUndefined();
+    expect(await odemeler(s.ana, id)).toEqual([]);
+  });
+
   it('ana kasanın hiç açmadığı hesapta üçüncü kasa ₺35,00 aldıktan sonra eski ₺75,00 alınmaz', async () => {
     s = await sahne({ ikinci: true });
     const id = await buluttaAc({}, false);

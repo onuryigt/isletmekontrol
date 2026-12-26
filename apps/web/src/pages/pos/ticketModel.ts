@@ -1,3 +1,4 @@
+import { unapplied } from './appliedOps';
 import { dropsLimited, type PriceRules } from './automaticPricing';
 /**
  * Adisyonun iyimser görünümü: sunucu yanıtı gelene kadar bekleyen komutlar
@@ -211,6 +212,7 @@ export function applyOptimistic(
   groups: ReadonlyMap<string, SaleOptionGroup> = NO_GROUPS,
   pricing?: PriceRules | null,
 ): TicketView | null {
+  pending = unapplied(ticket, pending);
   // Ana kasada birleşip ardından silinen veya adedi değiştirilen ekleme
   // artık ayrı bir satır değildir. Yalnız yerel görüntüde tekrarını önle.
   if (ticket?.hubAdjustedAdds?.length) {
