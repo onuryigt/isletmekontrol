@@ -51,6 +51,12 @@ export class FiscalTickets extends PosTicketsService {
     await guard(tx,c,id,dto.type,dto.targetTicketId,true);
     return super.applyRequest(...args);
   }
+  override async commandIn(...args:Args<'commandIn'>) {
+    const [tx,c,id,dto] = args;
+    await lockTicket(tx,c,id);
+    await guard(tx,c,id,dto.type);
+    return super.commandIn(...args);
+  }
   override async orderLines(...args:Args<'orderLines'>) {
     const [tx,c,,,,,id] = args;
     if (id) {
