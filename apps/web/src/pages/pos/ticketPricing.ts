@@ -61,12 +61,15 @@ export function rowNet(p: Pricing, id: string, promo = 0) {
   return row.treat ? 0 : Math.max(0, row.gross - row.lineDiscount - promo);
 }
 
+// Yerel hesap ve eski ana kasa protokolü yalnız ilk indirim kuralını taşıyor.
+export const stackedDiscount = (t: Ticket) => (t.discounts?.length ?? 0) > 1;
+
 // Eski bir kopyada yalnız sonuç varsa dağıtımı tahmin etmeyelim.
 export function missingRules(t: Ticket, refreshed = false) {
   const lineDiscount = t.lines.reduce((sum, l) => sum + (l.discount?.amount ?? 0), 0);
   const unknownLimit = (d: LineDiscount | null | undefined) => d?.type === 'PERCENT' && d.maxAmount === undefined;
   // Yüzde tavanını ve dinamik kupon koşullarını eski adisyondan tahmin edemeyiz.
-  return !!t.localPriceIssue || !!t.hubManualPromotion || unknownLimit(t.discount) || t.lines.some(l => unknownLimit(l.discount)) ||
+  return stackedDiscount(t) || !!t.localPriceIssue || !!t.hubManualPromotion || unknownLimit(t.discount) || t.lines.some(l => unknownLimit(l.discount)) ||
     (!refreshed && ((t.promoTotal ?? 0) > 0 || t.lines.some(l => !!l.promo))) || !!t.selectedPromotionIds?.length ||
     ((t.discountTotal ?? 0) > lineDiscount && !t.discount) ||
     ((t.serviceChargeTotal ?? 0) > 0 && !t.serviceCharge) ||

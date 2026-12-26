@@ -931,6 +931,8 @@ export interface Ticket {
   treatTotal?: number;
   serviceChargeTotal?: number;
   discount?: LineDiscount | null;
+  /** İlk indirim dahil sunucunun uygulama sırasındaki indirimler. */
+  discounts?: LineDiscount[];
   serviceCharge?: { type: ServiceChargeType; value: number; amount: number; guestCountMissing: boolean } | null;
   serviceChargeRemoved?: boolean;
   cancel?: { reason: string | null; note: string | null; byName: string | null } | null;

@@ -336,3 +336,14 @@ describe('kurallar bilinmiyorsa', () => {
     expect([t.own, t.second, t.secondOwn].map((v) => v.localPriceIssue)).toEqual(['INCOMPLETE', 'INCOMPLETE', 'INCOMPLETE']);
   });
 });
+
+it('iki indirim varsa kesintide yalnız ilkini uygulayarak fazla tahsilat yapmaz', () => {
+  const base = serverTicket([tost], { discount: { type: 'PERCENT', value: 1000, maxAmount: null } });
+  // Sunucuda 100 TL üzerinden önce %10, kalan 90 TL üzerinden %10 daha düşüldü.
+  const stacked = {
+    ...base, total: 8100, discountTotal: 1900, remaining: 8100,
+    discount: { ...base.discount!, amount: 1900 },
+    discounts: [{ ...base.discount!, amount: 1000 }, { ...base.discount!, amount: 900 }],
+  };
+  expectStopped(stacked, [add('cay')], rulesOf([]));
+});
