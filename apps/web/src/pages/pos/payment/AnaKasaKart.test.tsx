@@ -106,7 +106,7 @@ it('ana kasa bağlantısı kopunca bilinen nakit sunucuya ulaşmadan tam kart ta
   expect(s.srv.tickets.get(id)!.payments).toEqual([]);
 });
 
-it('ikinci kasada 20 TL karttan sonra ana kasa 60 yerine yalnız kalan 40 TL için izin verir', async () => {
+async function karttanSonraKalanNakit() {
   const id = await ac();
   await bekle(4000);
   const k = s.ikinci!;
@@ -118,6 +118,11 @@ it('ikinci kasada 20 TL karttan sonra ana kasa 60 yerine yalnız kalan 40 TL iç
   expect(s.kabuk.yayin(id)?.paid).toBe(2000);
   expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected' });
   expect(await ayir(s, id, UCUNCU, 4000, 4000)).toMatchObject({ result: 'accepted' });
+  return id;
+}
+
+it('ikinci kasada 20 TL karttan sonra ana kasa 60 yerine yalnız kalan 40 TL için izin verir', async () => {
+  const id = await karttanSonraKalanNakit();
   const db = createPosDb(s.ana.depo);
   try {
     const [op, payment] = [...s.srv.paymentsByOp.entries()][0];
@@ -169,4 +174,17 @@ it('kartı cihazda çekme talimatı açılmadan hesap ayrılır, çekim yapılma
   await bekle(1000);
   expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'accepted' });
   expect(s.srv.tickets.get(id)?.paidTotal).toBe(0);
+});
+
+it('karttan sonra nakitle kapanan adisyonun fişi iki yöntemi ayrı gösterir ve tekrar basılmaz', async () => {
+  const id = await karttanSonraKalanNakit();
+  const opId = crypto.randomUUID();
+  expect(await kesinKayit(s, id, UCUNCU, 4000, 4000, opId)).toMatchObject({ result: 'accepted' });
+  expect(await kesinKayit(s, id, UCUNCU, 4000, 4000, opId)).toMatchObject({ result: 'duplicate' });
+  expect(s.kabuk.fisler).toHaveLength(1);
+  const rows = s.kabuk.fisler[0].document?.lines.map(line => JSON.stringify(line)) ?? [];
+  expect(rows.filter(r => r.includes('Kredi kartı'))).toHaveLength(1);
+  expect(rows.find(r => r.includes('Kredi kartı'))).toContain('20,00');
+  expect(rows.filter(r => r.includes('Nakit'))).toHaveLength(1);
+  expect(rows.find(r => r.includes('Nakit'))).toContain('40,00');
 });

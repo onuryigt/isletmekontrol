@@ -68,6 +68,7 @@ export class Kabuk {
   yazici: 'bas' | 'tut' | 'hata' = 'bas';
   /** İşi alınmış, sonucu bekleyen fişler. */
   tutulan: TillJob[] = [];
+  fisler: TillJob[] = [];
   /** Yazıcıya ulaşan işler (`ok`: basıldı, çekmece açıldı). */
   isler: { id: string; kind: string; ok: boolean; openDrawer: boolean }[] = [];
   /** İkinci kasaya dönen yanıt yolda kaybolsun mu (istek ana kasada işlenmiştir). */
@@ -163,6 +164,7 @@ export class Kabuk {
     const jobs = oku<TillJob[]>(QUEUE_KEY, []);
     if (jobs.length) {
       yaz(QUEUE_KEY, []);
+      this.fisler.push(...jobs.filter(j => j.kind === 'RECEIPT'));
       if (this.yazici === 'tut') this.tutulan.push(...jobs);
       else this.yaziciSonucu(jobs, this.yazici === 'bas');
     }

@@ -37,7 +37,7 @@ export class ResultQueue {
   }
 }
 
-export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudResult, method?: SalePaymentMethod): Ticket | null {
+export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudResult, method?: Pick<SalePaymentMethod, 'name' | 'id'> & Partial<Pick<SalePaymentMethod, 'kind'>>): Ticket | null {
   const cmd = entry.cmd;
   if (result.status !== 'SUCCESS' || cmd?.type !== 'PAY' || !cmd.amount || base.id !== entry.ticketId) return null;
   const prior = base.payments.find(p => p.id === result.paymentId);
@@ -57,7 +57,8 @@ export function partialSettlement(base: Ticket, entry: HubEntry, result: CloudRe
     ...base, version: result.version, paidTotal: base.paidTotal + cmd.amount, remaining: result.remaining,
     appliedOps: [...(base.appliedOps ?? []), entry.opId],
     payments: [...base.payments, {
-      id: result.paymentId, paymentMethodId: cmd.paymentMethodId, name: method?.name ?? 'Diğer kasada ödeme', kind: method?.kind ?? 'OTHER',
+      id: result.paymentId, paymentMethodId: cmd.paymentMethodId, name: method?.id === cmd.paymentMethodId ? method.name : 'Diğer kasada ödeme',
+      kind: method?.id === cmd.paymentMethodId ? method.kind ?? 'OTHER' : 'OTHER',
       amount: cmd.amount, tendered: null, change: 0, takenByName: entry.staffName, createdAt: entry.createdAt, status: 'SUCCESS',
     }],
   };

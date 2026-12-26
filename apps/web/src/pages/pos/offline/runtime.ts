@@ -361,7 +361,8 @@ export class OfflineRuntime {
           if (result.status === 'SUCCESS') {
             const base = this.engine.knownTicket(e.ticketId);
             const methodId = e.cmd.paymentMethodId;
-            const method = readCachedPackage(terminalId, base?.tableId ? 'DINE_IN' : 'TAKEAWAY')?.paymentMethods.find(m => m.id === methodId);
+            const method = readCachedPackage(terminalId, base?.tableId ? 'DINE_IN' : 'TAKEAWAY')?.paymentMethods?.find(m => m.id === methodId)
+              ?? loadKit()?.methods?.find(m => m.id === methodId);
             const updated = base && partialSettlement(base, e, result, method);
             if (!updated) return false;
             await this.db.updateMeta<SettlementCheck[]>('hubChecks:' + terminalId, (rows = []) =>
