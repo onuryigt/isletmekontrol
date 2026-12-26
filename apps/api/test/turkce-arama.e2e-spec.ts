@@ -149,6 +149,22 @@ const approve = (body: object) => api().post(`/finance/invoices/${inv.id}/approv
     expect(await found('kasat')).toEqual(['Kasap Ahmet', 'Kasar Dünyası']);
     for (const q of ['yıldorin', 'tapta',  'ıldırrm', 'ksp', '1234567', '%%%%', '____', '100% dogsl x', '\\\\\\\\']) expect([q, await found(q)]).toEqual([q, []]);
     expect(await found('100% dogsl')).toEqual(['Yüzde 100% Doğal']);
+    for (const n of ['Domates (salkım)', 'Et/Balık Evi', 'Coca-Cola İçecek']) await party(n);
+    for (const [q, name] of [['salkın', 'Domates (salkım)'], ['balil', 'Et/Balık Evi'], ['et/balil', 'Et/Balık Evi'], ['coca-colq', 'Coca-Cola İçecek']]) expect([q, await found(q)]).toEqual([q, [name]]);
+    // Bir türde tam sonuç varken öteki türden yakın yazım gelmez; emojide kesilen uzun metin 500 vermez.
+    await api().post('/branches').send({ businessId: A.businessId, name: 'Kasat' }).expect(201);
+    expect((await api().get('/search').query({ q: 'kasat' }).expect(200)).body.groups.map((g: any) => g.type)).toEqual(['branch']);
+    await api().get('/search').query({ q: `${'a'.repeat(59)}😀😀` }).expect(200);
+  });
+
+  it('yakın yazım aynı adlı çok kayıtta en yeni ve yetki içindeki kaydı kaçırmaz', async () => {
+    const other = (await api().post('/branches').send({ businessId: A.businessId, name: 'Uzak Şube' }).expect(201)).body.id;
+    const add = (branch: string, count: number, at: string) =>
+      db.query(`INSERT INTO tasks (id, account_id, branch_id, title, created_by_id, created_at, updated_at) SELECT gen_random_uuid(), $1, $2, 'Kasa sayımı', (SELECT id FROM users LIMIT 1), $4::timestamp, now() FROM generate_series(1, $3) RETURNING id`, [A.accountId, branch, count, at]);
+    await add(other, 8000, '2026-01-01');
+    const mine = (await add(A.branchId, 1, '2026-02-01')).rows[0].id;
+    const near = (await api().get('/search').query({ q: 'kasa sayimu' }).expect(200)).body.groups.find((g: any) => g.type === 'task').items;
+    expect(near.map((i: any) => i.id)).toContain(mine);
   });
 
   it('yakın arama 50 bin cari kaydında hızlıdır', async () => {

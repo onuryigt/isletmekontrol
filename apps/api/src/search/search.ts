@@ -31,9 +31,10 @@ export interface SearchHit {
 
 /** Aranacak metni temizler: boşlukları sadeleştirir. */
 export function normalizeQuery(raw: string | undefined): string | null {
-  const q = (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, SEARCH_MAX);
+  const q = (raw ?? '').replace(/\s+/g, ' ').trim();
   if (q.length < SEARCH_MIN) return null;
-  return q;
+  // Harf harf kesilir: emojinin ortasından bölünen metni veritabanı kabul etmez.
+  return [...q].slice(0, SEARCH_MAX).join('');
 }
 
 /** Telefon araması için yalnız rakamlar (en az 4). */
