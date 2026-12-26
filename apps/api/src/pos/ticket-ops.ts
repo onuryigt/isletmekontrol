@@ -28,6 +28,7 @@ import { Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import { lockCounters } from './daily-limits.service';
 import type { MemberAccess } from './members';
 import { membersWithAccess } from './members';
 import { isValidQuantity, lineTotal } from './money';
@@ -679,6 +680,7 @@ async function cancelTicket(env: OpsEnv) {
   if (!allDraft) await gate(env, { action: 'TICKET_CANCEL', amount, summary: `Adisyon iptali #${t.number} (${tl(amount)}) · ${r.reason}` });
   Object.assign(env.ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, cancelReason: r.reason, cancelNote: r.note, cancelledByName: ctx.staffName, billRequestedAt: null, payingAt: null, ...NO_LOCK });
   // Kalemler adisyonda kalır: satış kaydı "iptal" olarak ürünleriyle görünür. Kalan adet sayaçları geri döner.
+  await lockCounters(env.tx, ctx, env.top.map((l) => l.menuItemId), false);
   for (const l of env.top) if (l.menuItemId) await env.host.consume(env.tx, ctx, l.menuItemId, l.name, -Number(l.quantity), env.effects);
   env.event.amount = allDraft ? null : amount;
   env.effects.floor = !!t.tableId;

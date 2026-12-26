@@ -46,7 +46,7 @@ import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/cu
 import { checkChangedQuantity, checkNights } from './catalog-settings';
 import { counterFields, counterState } from './stock-counter';
 import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_ENTRY, isValidQuantity, lineTotal, totalsOf } from './money';
-import { checkDailyLimit, dailyLimits } from './daily-limits.service';
+import { checkDailyLimit, dailyLimits, lockCounters } from './daily-limits.service';
 import { LoyaltyRefusal } from './loyalty-pay';
 import { settleProductEarn } from './loyalty-products';
 import { FEE_KEY, FEE_KIND, FEE_NAME } from './delivery-fee';
@@ -494,6 +494,7 @@ export class PosTicketsService {
     if (held && held.membershipId !== membershipId) throw lockedError(t, held);
     const effects = { menu: false };
     const lines = [];
+    await lockCounters(tx, ctx, items.map((l) => l.menuItemId), true);
     for (const line of items) {
       // Başka taslakla birleşmez. Fiyat ve kimlikler yalnız sunucudan gelir.
       const cur = lines.length ? await this.load(tx, ctx, id) : t;
@@ -573,6 +574,7 @@ export class PosTicketsService {
       }, collection.channel, collection.amount);
     } else if (action === 'reject') {
       Object.assign(data, { status: 'CANCELLED', cancelReason: reason, cancelledByName: ctx.staffName });
+      await lockCounters(tx, ctx, t.lines.filter((l) => !l.parentLineId).map((l) => l.menuItemId), false);
       for (const l of t.lines) if (!l.parentLineId && l.menuItemId) await this.consume(tx, ctx, l.menuItemId, l.name, -Number(l.quantity), { menu: false });
     } else {
       const options = await reasonOptions(tx, ctx.businessId, 'CANCEL');
