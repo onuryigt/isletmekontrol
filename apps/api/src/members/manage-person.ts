@@ -27,9 +27,9 @@ const INCLUDE = {
 export async function managedPerson(tx: Tx, access: Access, membershipId: string, change: PersonChange, opts: { lock?: boolean } = {}) {
   if (opts.lock) await lockRow(tx, 'memberships', membershipId);
   const target = await tx.membership.findUnique({ where: { id: membershipId }, include: INCLUDE });
-  if (!target) throw new NotFoundException('Kişi bulunamadı.');
+  if (!target) throw new NotFoundException({ statusCode: 404, code: 'MEMBER_NOT_FOUND', message: 'Kişi bulunamadı.' });
   if (target.id === access.membershipId) {
-    throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_SELF', message: 'Bu işlem kendiniz için yapılamaz. Kendi oturumlarınızı Hesabım sayfasından yönetin.' });
+    throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_SELF', message: 'Bu işlem kendiniz için yapılamaz.' });
   }
   if (target.role.isOwner && !access.isOwner) {
     throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_OWNER', message: 'Hesap sahibi üzerinde bu işlemi yalnızca hesap sahibi yapabilir.' });

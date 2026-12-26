@@ -133,12 +133,12 @@ export class MembersService {
         where: { id: membershipId },
         include: { role: true, user: { select: { fullName: true, tillAccountId: true } }, units: { include: { branch: { select: { businessId: true, archivedAt: true } } } } },
       });
-      if (!target) throw new NotFoundException('Kişi bulunamadı.');
+      if (!target) throw new NotFoundException({ statusCode: 404, code: 'MEMBER_NOT_FOUND', message: 'Kişi bulunamadı.' });
       if (target.id === access.membershipId && !access.isOwner) {
-        throw new ForbiddenException('Kendi rolünüzü veya şubenizi değiştiremezsiniz.');
+        throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_SELF', message: 'Kendi rolünüzü veya şubenizi değiştiremezsiniz.' });
       }
       if (target.role.isOwner && !access.isOwner) {
-        throw new ForbiddenException('Hesap sahibini yalnızca hesap sahibi değiştirebilir.');
+        throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_OWNER', message: 'Hesap sahibini yalnızca hesap sahibi değiştirebilir.' });
       }
       const renamed = dto.fullName != null && dto.fullName !== target.user.fullName;
       const roleChanges = !!dto.roleId && dto.roleId !== target.roleId;
@@ -149,7 +149,7 @@ export class MembersService {
       const covered =
         this.unitsCovered(access, 'MEMBER_MANAGE', this.toResolved(target.units)) ||
         (disables && !roleChanges && !unitsChange && !renamed && coversWhole(access, 'MEMBER_MANAGE', target));
-      if (!covered) throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
+      if (!covered) throw new ForbiddenException({ statusCode: 403, code: 'MEMBER_NOT_COVERED', message: 'Bu kişiyi yönetme yetkiniz yok.' });
       await assertMayChange(tx, access, target.id, ...(roleChanges || unitsChange ? (['RIGHTS'] as const) : []), ...(statusChanges ? (['EMPLOYMENT'] as const) : []));
 
       assertMemberVersion(dto.expectedVersion, target);
@@ -173,12 +173,12 @@ export class MembersService {
 
       if (roleChanges) {
         const role = await tx.role.findUnique({ where: { id: dto.roleId }, include: { permissions: true } });
-        if (!role) throw new BadRequestException('Rol bulunamadı.');
+        if (!role) throw new BadRequestException({ statusCode: 400, code: 'ROLE_NOT_FOUND', message: 'Rol bulunamadı.' });
         if (role.isOwner && !access.isOwner) {
-          throw new ForbiddenException('Hesap Sahibi rolünü yalnızca hesap sahibi verebilir.');
+          throw new ForbiddenException({ statusCode: 403, code: 'ROLE_OWNER_ONLY', message: 'Hesap Sahibi rolünü yalnızca hesap sahibi verebilir.' });
         }
         if (!access.canGrant(role.permissions)) {
-          throw new ForbiddenException('Kendi yetkinizden geniş bir rol veremezsiniz.');
+          throw new ForbiddenException({ statusCode: 403, code: 'ROLE_ABOVE_YOUR_RIGHTS', message: 'Kendi yetkinizden geniş bir rol veremezsiniz.' });
         }
         if (till) assertTillRole(access, role, lang);
       }
@@ -338,7 +338,7 @@ export class MembersService {
     const others = await tx.membership.count({
       where: { id: { not: exceptMembershipId }, status: 'ACTIVE', role: { isOwner: true } },
     });
-    if (others === 0) throw new ConflictException('Hesapta en az bir hesap sahibi kalmalı.');
+    if (others === 0) throw new ConflictException({ statusCode: 409, code: 'LAST_OWNER', message: 'Hesapta en az bir hesap sahibi kalmalı.' });
   }
 
   async invite(access: Access, dto: CreateInvitationDto) {

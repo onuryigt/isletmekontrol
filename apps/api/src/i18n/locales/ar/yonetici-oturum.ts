@@ -1,6 +1,7 @@
 // Sunucu sözlüğü: yonetici-oturum (ar). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
 const sozluk: Record<string, string> = {
-  "Bu işlem kendiniz için yapılamaz. Kendi oturumlarınızı Hesabım sayfasından yönetin.": "لا يمكن تنفيذ ذلك لنفسك. أدر جلساتك من صفحة حسابي.",
+  "Bu işlem kendiniz için yapılamaz.": "لا يمكن تنفيذ ذلك لنفسك.",
+  "Bu kişi kaydedilemedi. Biraz sonra yeniden deneyin.": "تعذر حفظ بيانات هذا الشخص. حاول مجددًا بعد قليل.",
   "Hesap sahibi üzerinde bu işlemi yalnızca hesap sahibi yapabilir.": "لا يمكن تنفيذ ذلك على مالك الحساب إلا من مالك الحساب.",
   "Oturumunuz kapatıldı": "تم إغلاق جلستك",
   "Yöneticiniz": "مديرك",

@@ -44,6 +44,7 @@ import { MemberAccessController } from './members/member-access.controller';
 import { MemberSessionsService } from './members/member-sessions.service';
 import { LiveSessionsService } from './account/live-sessions.service';
 import { MemberProfileService } from './members/member-profile.service';
+import { MembersBulkService } from './members/members-bulk.service';
 import { MembersService } from './members/members.service';
 import { TillStaffService } from './members/till-staff.service';
 import { RolesController } from './roles/roles.controller';
@@ -184,6 +185,7 @@ import { DownloadStorage } from './downloads/download-storage';
     MembersService,
     LiveSessionsService,
     MemberSessionsService,
+    MembersBulkService,
     TillStaffService,
     MemberProfileService,
     TokenVerifier,
