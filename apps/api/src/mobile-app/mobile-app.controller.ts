@@ -127,6 +127,8 @@ export class MobileAppController {
 /** Yüklenen görseller: uygulama `<img>` ile oturumsuz okur. Dosya adı her yüklemede değişir. */
 @Controller('mobile-app/files')
 @Public()
+// Aynı ağdaki onlarca telefon ilk açılışta bütün görselleri ister; sonrası telefonun önbelleğindedir.
+@RateLimit({ name: 'musteri-uygulamasi-gorsel', limit: 1200, windowSec: 60, by: ['ip'] })
 export class MobileFilesController {
   constructor(private readonly db: PrismaService) {}
 

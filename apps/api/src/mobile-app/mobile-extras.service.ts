@@ -26,7 +26,7 @@ import { maskCustomer } from '../pos/tickets.service';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { requireMobilePay } from './mobile-pay';
 import { MobileAppService } from './mobile-app.service';
-import { imageAddress, lockMobileContent } from './mobile-files';
+import { imageAddress, lockMobileContent, ownImage } from './mobile-files';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -476,8 +476,11 @@ export class MobileExtrasService {
       await this.app.business(tx, access, businessId);
       const name = dto.name?.trim();
       if (!name) throw new BadRequestException('Hediyenin adını girin.');
-      const img = dto.imageUrl?.trim() || null;
-      if (img && !/^https:\/\//.test(img) && !/^data:image\/(png|jpeg|webp);base64,/.test(img)) throw new BadRequestException('Görsel https bağlantısı ya da yüklenen resim olmalı.');
+      const raw = dto.imageUrl?.trim() || null;
+      if (raw) await lockMobileContent(tx, businessId);
+      const own = await ownImage(tx, { accountId: access.accountId, businessId }, raw);
+      const img = own ?? raw;
+      if (img && !own && !/^https:\/\//.test(img) && !/^data:image\/(png|jpeg|webp);base64,/.test(img)) throw new BadRequestException('Görsel https bağlantısı ya da yüklenen resim olmalı.');
       if (img && img.length > 550_000) throw new BadRequestException('Görsel çok büyük.');
       const data = {
         name: name.slice(0, 80), description: dto.description?.trim().slice(0, 300) || null, imageUrl: img, points: dto.points,
