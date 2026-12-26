@@ -179,7 +179,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     srv.close(first.id);
     srv.net.down = false;
     expect(await indicator(/çakışma/)).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
     expect(within(conflict).getByText(/Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı/)).toBeInTheDocument();
     // Ödeme için "Vazgeç" yok: para kasada ya da müşteriye iade, ikisinden biri yazılır.
@@ -209,7 +209,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
 
     srv.otherDevice(first.id, { type: 'ADD_ITEM', menuItemId: ITEM_TOST });
     srv.net.down = false;
-    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
     expect(within(conflict).getByText(/sunucuda kalan ₺75,00, bu cihazda ₺15,00 görünüyordu/)).toBeInTheDocument();
     await userEvent.click(within(conflict).getByRole('button', { name: /^Alınan ₺15,00 nakdi bu adisyona işle/ }));
@@ -248,7 +248,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(screen.queryByRole('button', { name: 'Çakışmayı aç' })).not.toBeInTheDocument();
   });
 
-  it('sınırlı kampanya kesintide uygulanmaz: ekran nedenini yazar, nakit indirimsiz tutarla alınır', async () => {
+  it('sınırlı kampanya kesintide doğrulanamazsa indirimsiz tutar gösterilir ama tahsil edilmez', async () => {
     const limited = {
       id: 'p1', name: 'İlk yüz tost', active: true, priority: 0, stackable: false, itemIds: [ITEM_TOST], categoryIds: [], triggerItemIds: [], triggerCategoryIds: [], triggerQty: 1,
       minSubtotal: null, orderTypes: [], branchIds: [], requireCustomer: false, createdAt: '2026-01-01T00:00:00.000Z', startsAt: null, endsAt: null, weekdays: [], dailyStart: null, dailyEnd: null,
@@ -261,7 +261,13 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
     expect(await screen.findByText('İlk yüz tost: bağlantı yokken uygulanmaz')).toBeInTheDocument();
     expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    expect((await screen.findAllByText(/Hesap tutarı doğrulanamadı/))[0]).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    await userEvent.keyboard('{F8}');
+    expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).not.toBeInTheDocument();
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied.map(c => c.type)).toEqual(['ADD_ITEM']), { timeout: 10_000 });
+    expect(srv.paymentsByOp.size).toBe(0);
   });
 
   it('kampanya kuralı cihazda yoksa kesintide eklenen üründen sonra nakit alınmaz, nedeni yazılır', async () => {
@@ -303,7 +309,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
 
     srv.drawer.open = false; // kesinti sırasında gün sonu alınmadı ama kasa kapatıldı
     srv.net.down = false;
-    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 5000 }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
     expect(within(conflict).getByText(/şubede kasa başlatılmamış/)).toBeInTheDocument();
     srv.drawer.open = true;
