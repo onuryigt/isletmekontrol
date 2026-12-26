@@ -4,8 +4,9 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { ApiUsageRecorder } from '../src/api-access/api-key.guard';
-import { PrismaService } from '../src/db/prisma.service';
+import { PrismaService, type Tx } from '../src/db/prisma.service';
 import { removeStockOuts } from '../src/pos/stock-out-locks';
+import { expireStockOuts } from '../src/pos/stock-out-reopen';
 import { as, testEnv } from './helpers';
 import { Till, tillKit } from './pos-kasa-gun-kit';
 
@@ -201,15 +202,19 @@ describe('dış programdan sipariş ve adisyon: sınır durumları', () => {
     await Promise.all([holder.connect(), probe.connect()]);
     const db = k.app.get(PrismaService);
     try {
-      for (const order of [[high, low], [low, high]]) {
+      const clean = {
+        toplu: (tx: Tx) => removeStockOuts(tx, { branchId: k.A.branchId, remaining: null }),
+        zamanli: async (tx: Tx) => ((await expireStockOuts(tx, k.A.accountId, { branchId: k.A.branchId })).length ? 2 : 0),
+      };
+      for (const [order, run] of [[high, low], [low, high]].flatMap((o) => Object.values(clean).map((r) => [o, r] as const))) {
         // Yazılma sırası ne olursa olsun: büyük kimlikli satır tutulurken temizlik küçüğünü çoktan almış olmalı.
         await sql('DELETE FROM pos_stock_outs WHERE branch_id = $1', [k.A.branchId]);
-        for (const id of order) await sql("INSERT INTO pos_stock_outs (id, account_id, branch_id, menu_item_id, name, set_by_name) VALUES ($1, $2, $3, $4, 'Deneme', 'Deneme')", [randomUUID(), k.A.accountId, k.A.branchId, id]);
+        for (const id of order) await sql("INSERT INTO pos_stock_outs (id, account_id, branch_id, menu_item_id, name, set_by_name, reopen_at) VALUES ($1, $2, $3, $4, 'Deneme', 'Deneme', now() - interval '1 day')", [randomUUID(), k.A.accountId, k.A.branchId, id]);
         const { pid } = (await holder.query('SELECT pg_backend_pid() AS pid')).rows[0];
         const at = (id: string, wait = '') => ({ text: `SELECT 1 FROM pos_stock_outs WHERE branch_id = $1 AND menu_item_id = $2 FOR UPDATE ${wait}`, values: [k.A.branchId, id] });
         await holder.query('BEGIN');
         await holder.query(at(high));
-        const done = db.run({ accountId: k.A.accountId }, (tx) => removeStockOuts(tx, { branchId: k.A.branchId, remaining: null }));
+        const done = db.run({ accountId: k.A.accountId }, run);
         let taken = false;
         try {
           for (let i = 0; i < 50; i++) {

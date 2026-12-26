@@ -99,7 +99,7 @@ const NEAR_PREFIX = 8;
  * ucuza daraltır: tek yanlışta terimin iki yarısından biri bozulmadan kalır (ortadaki yer değiştirme ayrıca aranır).
  */
 export function trNear(key: Prisma.Sql, term: string): Prisma.Sql {
-  const c = [...foldTr(term)].map(escapeLike);
+  const c = [...foldTr(term.replace(/[()/.,&+-]/g, ' '))].map(escapeLike);
   const at = (from: number, to?: number) => c.slice(from, to).join('');
   const swap = (i: number) => at(0, i) + (c[i + 1] ?? '') + c[i] + at(i + 2);
   const mid = c.length >> 1;
@@ -108,5 +108,5 @@ export function trNear(key: Prisma.Sql, term: string): Prisma.Sql {
   return Prisma.sql`(${key} LIKE ANY(${some}::text[]) AND ${key} LIKE ANY(${[...forms].map((p) => `% ${p}${c.length < NEAR_PREFIX ? ' ' : ''}%`)}::text[]))`;
 }
 
-/** `trNear` için ad anahtarı: sade harfler, başında ve sonunda boşluk (sözcük sınırı aranır). */
-export const trNearKey = (text: Prisma.Sql): Prisma.Sql => Prisma.sql`(' ' || lower(translate(${text}, 'çÇğĞıIİöÖşŞüÜÂÎÛÉ', 'ccggiiioossuuâîûé')) || ' ')`;
+/** `trNear` için ad anahtarı: sade harfler, başında, sonunda ve noktalama yerinde boşluk (sözcük sınırı aranır). */
+export const trNearKey = (text: Prisma.Sql): Prisma.Sql => Prisma.sql`(' ' || lower(translate(${text}, 'çÇğĞıIİöÖşŞüÜÂÎÛÉ()/.,&+-', 'ccggiiioossuuâîûé        ')) || ' ')`;
