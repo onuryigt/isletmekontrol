@@ -32,8 +32,8 @@ export class CurrencyRatesService {
       rates: rows.filter((r) => r.code !== currency).map((r) => ({ code: r.code, rate: Number(r.rate), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
   }
 
-  put(access: Access, { businessId, rates }: PutCurrencyRatesDto) {
-    return this.db.run(access, async (tx) => {
+  async put(access: Access, { businessId, rates }: PutCurrencyRatesDto) {
+    const { view, ids } = await this.db.run(access, async (tx) => {
       const business = await tx.business.findUnique({ where: { id: businessId }, select: { currency: true } });
       if (!business) throw new NotFoundException('İşletme bulunamadı.');
       if (!access.coversBusiness('POS_MANAGE', businessId)) throw new ForbiddenException('Bu işletmenin satış ekranı işlem kurallarını yönetme yetkiniz yok.');
@@ -52,8 +52,10 @@ export class CurrencyRatesService {
       await audit(tx, access, { action: 'pos.currency_rates_updated', entityType: 'Business', entityId: businessId,
         meta: { businessId, ...changed({ rates: text(old.filter((o) => o.active)) }, { rates: text(next) }) } });
       const ids = (await tx.branch.findMany({ where: { businessId }, select: { id: true } })).map((b) => b.id);
-      if (ids.length) this.events.publish(ids, { type: 'menu' });
-      return this.view(tx, access, businessId);
+      return { view: await this.view(tx, access, businessId), ids };
     });
+    // Kayıt kesinleşmeden haber verilirse kasa eski kuru yeniden okurdu.
+    if (ids.length) this.events.publish(ids, { type: 'menu' });
+    return view;
   }
 }

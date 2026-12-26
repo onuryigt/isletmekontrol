@@ -15,6 +15,9 @@ describe('dövizle nakit', () => {
   });
   it('alınmayan döviz sayıma katılmaz; sıfır sayım sorun değildir', () => {
     expect(() => countForeign([], [{ code: 'USD', amount: 100 }])).toThrow();
+    // Sıfır yazılmış döviz, ardındaki alınmamış dövizi gizlemez.
+    expect(() => countForeign([], [{ code: 'EUR', amount: 0 }, { code: 'USD', amount: 100 }])).toThrow();
+    expect(countForeign([], [{ code: 'EUR', amount: 0 }])).toEqual({ lines: [], value: 0 });
     expect(countForeign([], [{ code: 'USD', amount: 0 }])).toEqual({ lines: [], value: 0 });
   });
   it('gün toplamında sayılmamış kasa toplamı eksik bırakır', () => {

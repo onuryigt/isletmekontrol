@@ -75,7 +75,7 @@ import { promoNotesView } from './promo-note-language';
 import { applyPromotions, type PromoNote } from './promotions';
 import { branchTimezone, manualChoices, ticketPromoLines, ticketPromotions } from './promo-ops';
 import { assertPromoCustomerFree, claimPromoRights, holdsPromoRight, limitedApplied, PromoRightLost } from './promo-rights';
-import { ApprovalNeeded, type AppRefund, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
+import { ApprovalNeeded, type AppRefund, assertAreaVisible, isDraft, livePayments, tl, lockOf, paidGuard, opsPolicy, OpsEnv, OpsHost, POS4_COMMANDS, reasonOptions, runOp, ticketDiscounts, TWO_TICKET_COMMANDS, undoPeer, type EventInfo } from './ticket-ops';
 import { MOVE_UNDO_MS, UNDO_OF, UNDO_REMOVE_BUTTON_SECONDS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { recordPriceChanges } from './sales-bridge';
 // POS-6: mutfağa gönderim, iptal/taşıma fişi (docs/pos-6.md).
@@ -636,10 +636,7 @@ export class PosTicketsService {
           const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, areaId: true, area: { select: { archivedAt: true } } } });
           if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
           // Kesintide açılmış adisyon, ayar o arada değişse de kaybolmaz.
-          const { areaIds } = cfg.settings;
-          if (!dto.offline && areaIds.length && !areaIds.includes(row.areaId) && (await tx.posArea.count({ where: { id: { in: areaIds }, branchId: ctx.branchId, archivedAt: null } }))) {
-            throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: tmsg('Bu bölüm bu terminalde kapalı.') });
-          }
+          if (!dto.offline) await assertAreaVisible(tx, ctx.branchId, cfg.settings.areaIds, row.areaId);
           const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true } });
           if (open.length && !cfg.settings.multiTicket) {
             throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: open });
@@ -1425,7 +1422,7 @@ export class PosTicketsService {
   private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean; waste?: boolean }, channel = t.orderType, fromCart = false, scopeNotes = !fromCart, orderedAt: Date | null = null, own: Record<string, unknown>[] = []): Promise<Record<string, unknown>> {
     // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
     if (dto.barcode && !dto.menuItemId) {
-      const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode);
+      const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode, channel, t.tableId);
       if (w) dto = { ...dto, barcode: undefined, menuItemId: w.menuItemId, quantity: w.quantity };
     }
     const live = t.lines.filter((l) => !l.removedAt);
@@ -1735,9 +1732,9 @@ export class PosTicketsService {
         if (qty > Number(line.quantity)) await assertSaleWindowOf(tx, ctx, line.menuItemId, at ?? now);
         const lineScope = dto.note === undefined ? { note: line.note, dropped: [] as string[] } : await this.scopeNote(tx, ctx, line.menuItemId, dto.note?.trim() || null);
         const note = lineScope.note;
-        // An already sent set can only change quantity or note here. Keep its
-        // chosen components, prices, courses and kitchen line identities intact.
-        if (line.kind === 'SET' && line.sentAt) {
+        // An already sent line can only change quantity or note here. Keep its price (the ticket
+        // may have moved to an area with another price list), selection, courses and kitchen identity.
+        if (!draft(line)) {
           if (qty !== Number(line.quantity)) {
             await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
             await this.setLineQuantity(tx, line, live, qty);

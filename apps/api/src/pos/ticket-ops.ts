@@ -801,8 +801,14 @@ async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
   }
 }
 
+/** Terminalde gizli bölümün masasında yeni adisyon açılmaz, oraya adisyon taşınmaz. Seçilen bölümlerin hepsi kaldırılmışsa kural yok. */
+export async function assertAreaVisible(tx: Tx, branchId: string, areaIds: string[], areaId: string) {
+  if (!areaIds.length || areaIds.includes(areaId) || !(await tx.posArea.count({ where: { id: { in: areaIds }, branchId, archivedAt: null } }))) return;
+  throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: tmsg('Bu bölüm bu terminalde kapalı.') });
+}
+
 async function loadTable(tx: Tx, ctx: StaffCtx, tableId: string) {
-  const row = await tx.posTable.findUnique({ where: { id: tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, area: { select: { archivedAt: true, name: true } } } });
+  const row = await tx.posTable.findUnique({ where: { id: tableId }, select: { id: true, name: true, branchId: true, areaId: true, archivedAt: true, area: { select: { archivedAt: true, name: true } } } });
   if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
   return row;
 }
@@ -815,6 +821,7 @@ async function moveTable(env: OpsEnv) {
   await gate(env, { action: 'MOVE_TABLE', amount: 0, summary: `Masa taşıma #${t.number}` });
   await tableLock(tx, [t.tableId, dto.tableId]);
   const target = await loadTable(tx, ctx, dto.tableId);
+  await assertAreaVisible(tx, ctx.branchId, env.settings.areaIds, target.areaId);
   const open = await tx.posTicket.findMany({ where: { tableId: target.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, total: true } });
   if (open.length && !env.settings.multiTicket) {
     throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}); birleştirmeyi seçebilirsiniz.', { name: target.name, number: open[0].number }), tickets: open });
@@ -905,6 +912,7 @@ async function moveLines(env: OpsEnv) {
     if (open.length > 1) throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_AMBIGUOUS', message: tmsg('{name} masasında birden çok adisyon var; adisyonu seçin.', { name: table.name }), tickets: open });
     if (open.length === 1) targetId = open[0].id;
     else {
+      await assertAreaVisible(tx, ctx.branchId, env.settings.areaIds, table.areaId);
       targetId = await env.host.createTableTicket(tx, ctx, table.id);
       created = true;
     }

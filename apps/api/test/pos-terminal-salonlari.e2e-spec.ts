@@ -36,7 +36,12 @@ describe('terminal salonları ve adisyon numarası', () => {
     expect(f.startAreaId).toBe(area['Salon'].id);
     expect(f.quickTickets.map((t: any) => t.id)).not.toContain(garden.id);
     expect((await open({ tableId: area['Bahçe'].table }, 403)).body.code).toBe('POS_AREA_HIDDEN');
-    await open({ tableId: area['Salon'].table });
+    const own = (await open({ tableId: area['Salon'].table })).body.ticket;
+    // Taşıyarak da açılmaz: ne masa ne kalem gizli bölüme geçer.
+    await k.kit.cmd(k.M(), garden, { type: 'CANCEL_TICKET' } as any);
+    const filled = (await k.kit.cmd(k.M(), own, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 2 } as any)).ticket;
+    expect((await k.kit.cmd(k.M(), filled, { type: 'MOVE_TABLE', tableId: area['Bahçe'].table } as any, 403)).code).toBe('POS_AREA_HIDDEN');
+    expect((await k.kit.cmd(k.M(), filled, { type: 'MOVE_LINES', tableId: area['Bahçe'].table, lines: [{ lineId: filled.lines[0].id, quantity: 1 }] } as any, 403)).code).toBe('POS_AREA_HIDDEN');
     await terminal({ areaIds: ['bahce'] }, 400);
     // Seçilen bölüm kaldırılmışsa salon boş kalmaz.
     await terminal({ areaIds: [randomUUID()], startAreaId: area['Salon'].id });

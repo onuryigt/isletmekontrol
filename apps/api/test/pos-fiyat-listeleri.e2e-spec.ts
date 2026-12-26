@@ -6,6 +6,8 @@ import { pos5Setup, Pos5 } from './pos5-kit';
 
 jest.setTimeout(180_000);
 
+const ean13 = (head: string) => head + ((10 - ([...head].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 3 : 1), 0) % 10)) % 10);
+
 describe('fiyat listeleri', () => {
   let k: Pos5;
   const area: Record<string, { id: string; table: string }> = {};
@@ -72,6 +74,53 @@ describe('fiyat listeleri', () => {
     await api().delete(`/pos-admin/price-lists/${coast.id}`).expect(200);
     expect((await priced(null)).price).toBe(2_000);
     expect(kept.ticket.lines[0].unitPrice).toBe(2_300);
+  });
+
+  it('şubeye bağlı liste etiketli ürüne, terazi dosyasına ve şube kopyasına da geçer', async () => {
+    const kg = (await api().post('/pos/menu/items').send({ businessId: k.A.businessId, name: 'Peynir', price: 20_000, taxRateBp: 1000, saleUnit: 'KG', code: '12345' }).expect(201)).body.id;
+    const list = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Şube' }).expect(201)).body;
+    const links = (body: object, status = 200) => api().put(`/pos-admin/price-lists/${list.id}/links`).send(body).expect(status);
+    await api().put(`/pos-admin/price-lists/${list.id}/prices`).send({ prices: [{ target: item(kg), price: 25_000 }] }).expect(200);
+    await links({ branchIds: [k.A.branchId], areaIds: [area['Bahçe'].id] });
+    // Etikette 100,00 yazan ürün 100,00 tutar.
+    const { ticket } = (await k.M().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body;
+    const line = (await k.kit.cmd(k.M(), ticket, { type: 'ADD_ITEM', barcode: ean13('281234510000') } as any)).ticket.lines[0];
+    expect([line.quantity, line.unitPrice, line.total]).toEqual([0.4, 25_000, 10_000]);
+    const scale = (await api().get('/pos/menu/scale-export').query({ branchId: k.A.branchId, format: 'json' }).expect(200)).body;
+    expect(scale.items).toEqual([expect.objectContaining({ itemId: kg, pricePerKg: 25_000 })]);
+    // Ürünün kopyası listedeki fiyatı da alır.
+    const copy = (await api().post(`/pos/menu/items/${kg}/copy`).send({}).expect(201)).body;
+    expect((await api().get(`/pos-admin/price-lists/${list.id}`).expect(200)).body.prices.find((p: any) => p.target === item(copy.id)).price).toBe(25_000);
+
+    const linked = async (branchId: string) => (await k.db.query('SELECT a.name FROM pos_price_list_links l LEFT JOIN pos_areas a ON a.id = l.area_id WHERE l.branch_id = $1 ORDER BY a.name NULLS FIRST', [branchId])).rows.map((r) => r.name);
+    const branch = (await api().post(`/branches/${k.A.branchId}/copy`).send({ name: 'Moda', city: 'İstanbul', district: 'Kadıköy' }).expect(201)).body;
+    expect(branch.copied.priceLists).toBe(2);
+    expect(await linked(branch.branch.id)).toEqual([null, 'Bahçe']);
+    const onlyPrices = (await api().post(`/branches/${k.A.branchId}/copy`).send({ name: 'Bebek', city: 'İstanbul', district: 'Beşiktaş', parts: ['PRICES'] }).expect(201)).body;
+    expect(await linked(onlyPrices.branch.id)).toEqual([null]);
+
+    // Arşivdeki bölüm yanıtta yoktur ama bağı kalır; geri gelince fiyatı aynıdır.
+    await k.db.query('UPDATE pos_areas SET archived_at = now() WHERE id = $1', [area['Bahçe'].id]);
+    const seen = (await api().get(`/pos-admin/price-lists/${list.id}`).expect(200)).body;
+    expect(seen.areaIds).not.toContain(area['Bahçe'].id);
+    await links({ branchIds: seen.branchIds, areaIds: seen.areaIds });
+    await k.db.query('UPDATE pos_areas SET archived_at = NULL WHERE id = $1', [area['Bahçe'].id]);
+    expect(await linked(k.A.branchId)).toEqual([null, 'Bahçe']);
+    await api().delete(`/pos-admin/price-lists/${list.id}`).expect(200);
+  });
+
+  it('mutfağa giden kalem başka bölüme taşınıp adedi artınca fiyatını korur', async () => {
+    const at = (await api().put(`/pos-admin/price-lists/${garden.id}/links`).send({ branchIds: [], areaIds: [area['Bahçe'].id] }).expect(200)).body;
+    expect(at.prices[0].price).toBe(3_000);
+    let { ticket: t } = await priced(area['Bahçe'].table);
+    t = (await k.M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
+    expect(t.lines[0].sent).toBe(true);
+    t = (await k.kit.cmd(k.M(), t, { type: 'MOVE_TABLE', tableId: area['Salon'].table } as any)).ticket;
+    t = (await k.kit.cmd(k.M(), t, { type: 'UPDATE_LINE', lineId: t.lines[0].id, quantity: 2 } as any)).ticket;
+    expect([t.lines[0].quantity, t.lines[0].unitPrice, t.total]).toEqual([2, 3_000, 6_000]);
+    t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay } as any)).ticket;
+    // Yeni ürün salonun fiyatıyla girer (yukarıda yazılan kanal fiyatı 21,00).
+    expect(t.total).toBe(8_100);
   });
 
   it('yabancı ürün, bölüm ve hesap geri çevrilir', async () => {

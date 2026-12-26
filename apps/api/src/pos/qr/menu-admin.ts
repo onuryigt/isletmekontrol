@@ -4,6 +4,7 @@ import { audit } from '../../audit/audit';
 import type { Tx } from '../../db/prisma.service';
 import { byItem } from '../catalog-rows';
 import { effectivePrice } from '../catalog.service';
+import { branchListPrices } from '../price-lists/price-lists';
 import { i18nOf } from '../catalog-extras';
 import type { BranchScope } from '../delivery/settings';
 import { settings } from '../delivery/settings';
@@ -139,6 +140,7 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
     tx.branch.findFirst({ where: { id: s.branchId }, select: { name: true, business: { select: { name: true } } } }),
     tx.posQrMenuSlug.findFirst({ where: { accountId: s.accountId, branchId: s.branchId, viewId: view?.id ?? null, retiredAt: null } }),
   ]);
+  const listed = await branchListPrices(tx, s.branchId);
   const lang = opts.lang;
   const local = (name: string, names: unknown) => lang === 'tr' ? name : ((i18nOf(names) as Record<string, string>)[lang] || name);
   const groups = new Map<string, { name: string; items: { name: string; price: number; description?: string; allergens?: string; calories?: number; hours?: string }[] }>();
@@ -154,7 +156,7 @@ export async function printedMenu(tx: Tx, s: BranchScope, opts: PrintOptions) {
     const group = groups.get(key) ?? { name: cat ? local(cat.name, cat.nameI18n) : (OTHER[lang] ?? OTHER.en), items: [] };
     const content = contentOf(meta, 'QR');
     group.items.push({
-      name: content.name ? local(content.name, content.names) : local(r.name, r.nameI18n), price: channelPrice.get('item:' + r.id) ?? effectivePrice(r, pricesOf(r.id)[0]).price,
+      name: content.name ? local(content.name, content.names) : local(r.name, r.nameI18n), price: channelPrice.get('item:' + r.id) ?? listed.get(r.id) ?? effectivePrice(r, pricesOf(r.id)[0]).price,
       description: opts.description ? meta?.description || undefined : undefined,
       allergens: opts.allergens ? meta?.allergens || undefined : undefined,
       calories: opts.calories ? meta?.calories ?? undefined : undefined,

@@ -15,6 +15,12 @@ export async function listPrices(tx: Tx, branchId: string, tableId?: string | nu
   return { branch: of(branch), area: of(area) };
 }
 
+/** Şubeye bağlı listede fiyatı olan ürünler: etiket, terazi, basılı menü ve tanıtım ekranı kasayla aynı fiyatı yazar. */
+export async function branchListPrices(tx: Tx, branchId: string | null): Promise<Map<string, number>> {
+  const { branch } = branchId ? await listPrices(tx, branchId) : { branch: [] };
+  return new Map(branch.flatMap((r) => (r.target.startsWith('item:') ? [[r.target.slice(5), r.price] as const] : [])));
+}
+
 /** Satış paketi: bölümlere bağlı listeler ve yalnız ayrı fiyatlı hedefleri. */
 export async function areaPrices(tx: Tx, branchId: string) {
   const links = await tx.posPriceListLink.findMany({ where: { branchId, areaId: { not: null } }, select: { listId: true, areaId: true }, orderBy: { areaId: 'asc' } });

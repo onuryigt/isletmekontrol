@@ -26,7 +26,8 @@ export class PriceListsService {
     return this.db.run(access, async (tx) => {
       if (!(await visibleBranches(tx, access, ['POS_MANAGE'], { businessId })).length) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
       const rows = await tx.posPriceList.findMany({ where: { businessId }, orderBy: { name: 'asc' }, include: { links: true, _count: { select: { prices: true } } } });
-      return { canEdit: access.coversBusiness('POS_MANAGE', businessId), lists: rows.map((r) => ({ id: r.id, name: r.name, priceCount: r._count.prices, ...links(r.links), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
+      const open = await openAreas(tx, rows.flatMap((r) => r.links));
+      return { canEdit: access.coversBusiness('POS_MANAGE', businessId), lists: rows.map((r) => ({ id: r.id, name: r.name, priceCount: r._count.prices, ...links(r.links, open), updatedByName: r.updatedByName, updatedAt: r.updatedAt })) };
     });
   }
 
@@ -50,7 +51,7 @@ export class PriceListsService {
     ]);
     const known = new Map<string, { name: string; centerPrice: number }>([...items.map((i) => [`item:${i.id}`, { name: i.name, centerPrice: i.price }] as const), ...options.map((o) => [`option:${o.id}`, { name: `${o.group.name} · ${o.name}`, centerPrice: o.priceDelta }] as const)]);
     return {
-      id, businessId: row.businessId, name: row.name, ...links(linked), updatedByName: row.updatedByName, updatedAt: row.updatedAt,
+      id, businessId: row.businessId, name: row.name, ...links(linked, await openAreas(tx, linked)), updatedByName: row.updatedByName, updatedAt: row.updatedAt,
       // Arşivdeki ürünün fiyatı kayıtta kalır, listede gösterilmez.
       prices: prices.flatMap((p) => { const k = known.get(p.target); return k ? [{ target: p.target, ...k, price: p.price }] : []; }).sort((a, b) => a.name.localeCompare(b.name, 'tr')),
     };
@@ -143,7 +144,11 @@ export class PriceListsService {
         tx.posArea.findMany({ where: { id: { in: dto.areaIds }, archivedAt: null, branch: { businessId } }, select: { id: true, branchId: true } }),
       ]);
       if (branches.length !== dto.branchIds.length || areas.length !== dto.areaIds.length) throw new BadRequestException(tmsg('Seçilen şube ya da bölüm bu işletmede yok.'));
-      await tx.posPriceListLink.deleteMany({ where: { OR: [{ listId: id }, { areaId: { in: dto.areaIds } }, { areaId: null, branchId: { in: dto.branchIds } }] } });
+      // Arşivdeki bölüm yanıtta görünmez; bağı kalır ki geri alınınca fiyatı değişmesin.
+      const linked = await tx.posPriceListLink.findMany({ where: { listId: id } });
+      const open = await openAreas(tx, linked);
+      const dropped = linked.filter((l) => !l.areaId || open.has(l.areaId)).map((l) => l.id);
+      await tx.posPriceListLink.deleteMany({ where: { OR: [{ id: { in: dropped } }, { areaId: { in: dto.areaIds } }, { areaId: null, branchId: { in: dto.branchIds } }] } });
       const row = { accountId: access.accountId, listId: id };
       await tx.posPriceListLink.createMany({ data: [...branches.map((b) => ({ id: randomUUID(), ...row, branchId: b.id, areaId: null })), ...areas.map((a) => ({ id: randomUUID(), ...row, branchId: a.branchId, areaId: a.id }))] });
       return { meta: { branches: branches.length, areas: areas.length }, branchIds: [...branches.map((b) => b.id), ...areas.map((a) => a.branchId)] };
@@ -163,4 +168,6 @@ export class PriceListsService {
   }
 }
 
-const links = (rows: { branchId: string; areaId: string | null }[]) => ({ branchIds: rows.filter((r) => !r.areaId).map((r) => r.branchId), areaIds: rows.flatMap((r) => r.areaId ?? []) });
+type Linked = { branchId: string; areaId: string | null };
+const openAreas = async (tx: Tx, rows: Linked[]) => new Set((await tx.posArea.findMany({ where: { id: { in: rows.flatMap((r) => r.areaId ?? []) }, archivedAt: null }, select: { id: true } })).map((a) => a.id));
+const links = (rows: Linked[], open: Set<string>) => ({ branchIds: rows.filter((r) => !r.areaId).map((r) => r.branchId), areaIds: rows.flatMap((r) => (r.areaId && open.has(r.areaId) ? [r.areaId] : [])) });

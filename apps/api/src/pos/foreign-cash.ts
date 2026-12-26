@@ -29,8 +29,8 @@ export function foreignTaken(payments: ForeignPaid[]) {
 /** Sayılan döviz, alındığı ortalama kurla işletme birimine çevrilir: kur değişse de kasada fark oluşmaz. */
 export function countForeign(payments: ForeignPaid[], counted: ForeignCount[] = []): { lines: ForeignLine[]; value: number } {
   const taken = foreignTaken(payments);
-  const extra = counted.find((c) => !taken.has(c.code));
-  if (extra?.amount) throw new BadRequestException({ statusCode: 400, code: 'FOREIGN_NOT_TAKEN', message: tmsg('Bu kasada {birim} ile ödeme alınmadı. Kasaya ait olmayan dövizi sayıma katmayın.', { birim: extra.code }) });
+  const extra = counted.find((c) => c.amount && !taken.has(c.code));
+  if (extra) throw new BadRequestException({ statusCode: 400, code: 'FOREIGN_NOT_TAKEN', message: tmsg('Bu kasada {birim} ile ödeme alınmadı. Kasaya ait olmayan dövizi sayıma katmayın.', { birim: extra.code }) });
   let value = 0;
   const lines = [...taken].sort(([a], [b]) => a.localeCompare(b)).map(([code, t]): ForeignLine => {
     const line = counted.find((c) => c.code === code);

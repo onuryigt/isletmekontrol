@@ -27,7 +27,11 @@ export function channelPrices(items: Iterable<CatalogItem>, prices: Map<string, 
  * Geçerli fiyat, özelden genele: masanın bölümüne bağlı liste, satış kanalının fiyatı, şubeye bağlı liste,
  * şube ve merkez fiyatı. `tableId` masadaki adisyonda verilir.
  */
-export async function applyChannel(tx: Tx, branchId: string, channel: string, defs: MenuDefs, tableId?: string | null) {
+export async function specialPrices(tx: Tx, branchId: string, channel: string, tableId?: string | null) {
   const [rows, lists] = await Promise.all([tx.posChannelPrice.findMany({ where: { branchId, channel } }), listPrices(tx, branchId, tableId)]);
-  return channelPrices(defs.items.values(), new Map([...lists.branch, ...rows, ...lists.area].map(r => [r.target, r.price])));
+  return new Map([...lists.branch, ...rows, ...lists.area].map(r => [r.target, r.price]));
+}
+
+export async function applyChannel(tx: Tx, branchId: string, channel: string, defs: MenuDefs, tableId?: string | null) {
+  return channelPrices(defs.items.values(), await specialPrices(tx, branchId, channel, tableId));
 }

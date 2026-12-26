@@ -22,6 +22,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { detectImage, uploadRoot } from '../../workforce/task-photo-storage';
 import { imageUrlOf } from '../catalog-extras';
 import { effectivePrice } from '../catalog.service';
+import { branchListPrices } from '../price-lists/price-lists';
 import { tmsg } from '../../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -107,10 +108,11 @@ async function productsOf(tx: Tx, rows: SlideRow[], branchId: string | null) {
   const items = await tx.posMenuItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, price: true, active: true, archivedAt: true, saleUnit: true, imageKey: true } });
   const overrides = branchId ? await tx.posMenuItemPrice.findMany({ where: { branchId, itemId: { in: ids } }, select: { itemId: true, price: true, available: true } }) : [];
   const ov = new Map(overrides.map((o) => [o.itemId, o]));
+  const listed = await branchListPrices(tx, branchId);
   return new Map(
     items.map((i) => {
       const p = effectivePrice(i, ov.get(i.id));
-      return [i.id, { id: i.id, name: i.name, price: p.price, saleUnit: i.saleUnit, imageUrl: imageUrlOf(i.imageKey), available: p.available }];
+      return [i.id, { id: i.id, name: i.name, price: listed.get(i.id) ?? p.price, saleUnit: i.saleUnit, imageUrl: imageUrlOf(i.imageKey), available: p.available }];
     }),
   );
 }

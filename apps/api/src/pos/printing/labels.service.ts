@@ -12,6 +12,7 @@ import { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { actorName } from '../../stock/stock-common';
 import { effectivePrice } from '../catalog.service';
+import { branchListPrices } from '../price-lists/price-lists';
 import { PosPrintQueueService } from './print-queue.service';
 import { PosReceiptsService } from './receipts.service';
 import { DEFAULT_LABEL_FIELDS, labelsPdf, pageCount, type LabelFields, type LabelItem, type LabelOrientation, type LabelSize } from './labels';
@@ -91,7 +92,7 @@ export class PosLabelsService {
     return { businessId: bizId, branchId: branchId ?? null, timezone: timezone ?? b.timezone, currency: b.currency };
   }
 
-  /** Ürünlerin geçerli fiyatı (şube fiyatı varsa o). */
+  /** Ürünlerin geçerli fiyatı (şube listesi, şube fiyatı, merkez fiyatı). */
   private async items(tx: Tx, businessId: string, branchId: string | null, ids?: string[]) {
     const items = await tx.posMenuItem.findMany({
       where: { businessId, archivedAt: null, ...(ids ? { id: { in: ids } } : {}) },
@@ -100,7 +101,8 @@ export class PosLabelsService {
     });
     const overrides = branchId ? await tx.posMenuItemPrice.findMany({ where: { branchId, itemId: { in: items.map((i) => i.id) } }, select: { itemId: true, price: true, available: true } }) : [];
     const byItem = new Map(overrides.map((o) => [o.itemId, o]));
-    return items.map((i) => ({ ...i, price: effectivePrice(i, byItem.get(i.id)).price }));
+    const listed = await branchListPrices(tx, branchId);
+    return items.map((i) => ({ ...i, price: listed.get(i.id) ?? effectivePrice(i, byItem.get(i.id)).price }));
   }
 
   async pdf(access: Access, input: LabelsPdfInput) {

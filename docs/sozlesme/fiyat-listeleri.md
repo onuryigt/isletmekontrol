@@ -17,5 +17,9 @@ Geçerli fiyat, özelden genele: masanın bölümüne bağlı liste, satış kan
 
 - Kasa: `GET /pos/menu/terminal` yanıtında `areaPrices: [{ name, areaIds, prices: [{ target, price }] }]`. Masanın bölümü `areaIds` içindeyse ürünün ve seçeneğin fiyatı buradan gösterilir. Alan yoksa bölüm listesi yoktur. Kesin fiyatı sunucu yazar.
 - Masadaki QR menü ve QR sipariş aynı fiyatı kullanır.
-- Adisyon başka bölüme taşınınca eklenmiş kalemlerin fiyatı değişmez, yeni eklenenler yeni bölümün fiyatıyla girer.
+- Adisyon başka bölüme taşınınca eklenmiş kalemlerin fiyatı değişmez, yeni eklenenler yeni bölümün fiyatıyla girer. Mutfağa gitmemiş kalemin seçimi yeniden kaydedilirse kalem yeni bölümün fiyatını alır.
+- Şubeye bağlı liste raf etiketine, terazi dosyasına, basılı QR menüye ve müşteri ekranındaki ürün tanıtımına da geçer. Liste değişince etiket ve terazi dosyası yeniden alınmalı.
+- Şube kopyalanınca liste bağları da taşınır (`copies.priceLists`, `copied.priceLists`; bağ yoksa alan gelmez). Bölümün bağı masa planı da kopyalanırsa taşınır.
+- Arşivdeki bölüm `areaIds` içinde gelmez; bağı saklanır, bölüm geri alınınca sürer.
+- Bölüm listesi, kasa `areaPrices` alanını okuyana kadar bağlatılmamalı: eski kasa ürünü eski fiyatıyla gösterir.
 - Liste fiyatı hemen geçer; fiyat versiyonu taslağına girmez. Ekran bunu söylemeli.
