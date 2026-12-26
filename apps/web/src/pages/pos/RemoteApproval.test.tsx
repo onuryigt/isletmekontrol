@@ -276,6 +276,33 @@ describe('Garson telefonu ve yönetici onayı', () => {
     expect(api.find('GET', '/pos/tickets/tk')).toHaveLength(1);
   });
 
+  it.each(['vazgeç', 'gizle', 'çevrimdışı', 'zaman aşımı'])('PIN beklerken kod istemez, %s sonrası geç onayı reddeder', async reason => {
+    vi.useRealTimers(); vi.useFakeTimers();
+    const qr = vi.fn(async () => ({ token: 'kod', expiresAt: new Date(Date.now() + 30000).toISOString(), svg: '<svg />' }));
+    let finish!: () => void;
+    const consume = vi.fn(() => new Promise(resolve => { finish = () => resolve({ sessionToken: 'geç' }); }));
+    const onSession = vi.fn();
+    render(<TerminalQr api={{ qr, consume } as unknown as PosApi} onSession={onSession} />);
+    await act(() => vi.advanceTimersByTimeAsync(90000));
+    expect(qr).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Telefonla giriş' }));
+    await act(() => vi.advanceTimersByTimeAsync(1300));
+    if (reason === 'vazgeç') fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    if (reason === 'gizle') {
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      fireEvent(document, new Event('visibilitychange'));
+      hidden.mockRestore();
+    }
+    if (reason === 'çevrimdışı') fireEvent(window, new Event('offline'));
+    if (reason === 'zaman aşımı') await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    finish();
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(onSession).not.toHaveBeenCalled();
+    expect(consume).toHaveBeenCalledTimes(1);
+    expect(qr).toHaveBeenCalledTimes(1);
+  });
+
   it('QR süresi dolunca kod yenilenir, giriş için yalnız yeni kod yoklanır', async () => {
     vi.useRealTimers(); vi.useFakeTimers(); vi.setSystemTime(new Date(now));
     const start = Date.now();
@@ -283,6 +310,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
     const consume = vi.fn(async (token: string) => token === String(start) ? { pending: true } : { sessionToken: 'oturum' });
     const onSession = vi.fn();
     render(<TerminalQr api={{ qr, consume } as unknown as PosApi} onSession={onSession} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Telefonla giriş' }));
     await act(() => vi.advanceTimersByTimeAsync(31200));
     expect(qr).toHaveBeenCalledTimes(2);
     expect(consume).toHaveBeenLastCalledWith(String(start + 30000));

@@ -1,4 +1,5 @@
-import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
+import QrCodeIcon from '@mui/icons-material/QrCode';
+import { Alert, Box, Button, Dialog, LinearProgress, Stack, Typography } from '@mui/material';
 import { useLocation } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../components/common';
@@ -9,47 +10,81 @@ import type { LoginQr, PosApi } from './posApi';
 import { useLanguage } from './terminalLanguage';
 
 export function TerminalQr({ api, onSession }: { api: PosApi; onSession(s: StaffSession): void }) {
-  const image = useRef<HTMLImageElement>(null);
-  const [qr, setQr] = useState<LoginQr>();
-  const now = useClock();
+  const [open, setOpen] = useState(false);
   const online = useOnline();
   const { t } = useLanguage();
+  useEffect(() => { if (!online) setOpen(false); }, [online]);
+  if (!online) return null;
+  const label = t('Telefonla giriş', 'Sign in by phone');
+  return <>
+    <Button startIcon={<QrCodeIcon />} sx={{ minHeight: 44 }} onClick={() => setOpen(true)}>{label}</Button>
+    {open && <Dialog open aria-label={label} onClose={() => setOpen(false)}>
+      <PhoneCode api={api} onSession={onSession} close={() => setOpen(false)} />
+    </Dialog>}
+  </>;
+}
+
+function PhoneCode({ api, onSession, close }: { api: PosApi; onSession(s: StaffSession): void; close(): void }) {
+  const [qr, setQr] = useState<LoginQr>();
+  const [failed, setFailed] = useState(false);
+  const callbacks = useRef({ onSession, close });
+  callbacks.current = { onSession, close };
+  const now = useClock();
+  const { t } = useLanguage();
   useEffect(() => {
-    if (!online) return;
     let active = true;
     let code: LoginQr | undefined;
     let timer: ReturnType<typeof setTimeout>;
+    const until = Date.now() + 60000;
+    function cancel() {
+      active = false;
+      clearTimeout(timer);
+      callbacks.current.close();
+    }
+    function hidden() { if (document.hidden) cancel(); }
+    const valid = () => active && !document.hidden && navigator.onLine !== false && Date.now() < until;
     async function poll() {
-      let delay = 1200;
+      if (!valid()) return;
       try {
         if (!code || Date.parse(code.expiresAt) <= Date.now()) {
           code = await api.qr();
-          if (active) setQr(code);
+          if (valid()) setQr(code);
         } else {
           const answer = await api.consume(code.token);
           if ('sessionToken' in answer) {
-            if (active) onSession(answer);
+            if (valid()) {
+              cancel();
+              callbacks.current.onSession(answer);
+            }
             return;
           }
         }
+        if (valid()) timer = setTimeout(poll, 1200);
       } catch {
-        code = undefined;
-        if (active) setQr(undefined);
-        delay = 5000;
+        if (valid()) { setQr(undefined); setFailed(true); }
       }
-      if (active) timer = setTimeout(poll, delay);
     }
-    void poll();
-    return () => { active = false; clearTimeout(timer); };
-  }, [api, online, onSession]);
-  if (!online || !qr) return null;
-  const left = Math.max(0, Date.parse(qr.expiresAt) - now.getTime());
-  return <Stack alignItems="center" spacing={1} sx={{ p: 1 }}>
-    <Button onClick={() => image.current?.scrollIntoView({ block: 'center' })}>
-      {t('Telefonla giriş', 'Sign in by phone')}
-    </Button>
-    {left > 0 && <Box component="img" ref={image} width={176} height={176} src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr.svg)} alt="Terminal QR" />}
-    <LinearProgress aria-label="QR süresi" sx={{ width: 176 }} variant="determinate" value={Math.min(100, left / 300)} />
+    const timeout = setTimeout(cancel, 60000);
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('offline', cancel);
+    if (document.hidden) cancel();
+    else void poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('offline', cancel);
+    };
+  }, [api]);
+  const left = qr ? Math.max(0, Date.parse(qr.expiresAt) - now.getTime()) : 0;
+  return <Stack alignItems="center" spacing={2} sx={{ p: 3 }}>
+    <Typography component="h2" variant="h6">{t('Telefonla giriş', 'Sign in by phone')}</Typography>
+    {failed ? <Alert severity="warning">{t('Bağlantı hatası', 'Connection error')}</Alert> : <>
+      {qr && left > 0 && <Box component="img" sx={{ bgcolor: 'white', p: 1 }} width={192} height={192} src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr.svg)} alt="Terminal QR" />}
+      <LinearProgress aria-label="QR" sx={{ width: 192 }} variant={left ? 'determinate' : 'indeterminate'} value={Math.min(100, left / 300)} />
+    </>}
+    <Button sx={{ minHeight: 48 }} onClick={close}>{t('Vazgeç', 'Cancel')}</Button>
   </Stack>;
 }
 

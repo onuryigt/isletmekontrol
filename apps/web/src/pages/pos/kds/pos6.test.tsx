@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { contrastRatio, POS_BOARD_COLORS, POS_KDS_NIGHT } from '../../../design/tokens';
-import { writeTerminalToken } from '../../../lib/posTerminal';
+import { readTerminalToken, writeTerminalToken } from '../../../lib/posTerminal';
 import { BoardPage } from '../board/BoardPage';
 import { CustomerDisplayPage } from '../display/CustomerDisplayPage';
 import { device } from '../deviceScreen';
@@ -474,4 +474,44 @@ it('ikinci pencere masalara dönünce sepeti temizler ve slaytları bağlı tuta
   sent.mockClear();
   await tick(6500);
   expect(sent.mock.calls.map(([message]) => message.mode)).toEqual(['CART', 'CART', 'CART']);
+});
+
+it('mutfak yetkisi kalkınca kartları gizler, kasanın eşlemesini korur ve sorguyu durdurur', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  const post = vi.spyOn(device, 'post');
+  render(<KdsPage />);
+  await tick();
+  expect(screen.getAllByText(/Çorba/).length).toBeGreaterThan(0);
+  get.mockRejectedValue(new ApiError(403, 'Kasa profilini değiştir', 'TERMINAL_ROLE'));
+  event('kitchen');
+  await tick();
+  expect(screen.getByText('Mutfak için ayrı cihaz kullanın')).toBeVisible();
+  expect(screen.queryByText(/Kasa profilini değiştir|Çorba/)).toBeNull();
+  const count = get.mock.calls.length;
+  await tick(65000);
+  expect(get).toHaveBeenCalledTimes(count);
+  expect(post).not.toHaveBeenCalled();
+  expect(readTerminalToken()).toBe('deneme');
+});
+
+it('tarayıcı çevrimiçi kalsa da kasa bağlantısı kopunca telefon girişi durur ve kendiliğinden başlamaz', async () => {
+  const home = { terminal: { id: 'd', name: 'Kasa' }, staff: [] } as unknown as TerminalHome;
+  const qr = vi.fn(async () => ({ token: 'kod', expiresAt: new Date(Date.now() + 30000).toISOString(), svg: '<svg/>' }));
+  const consume = vi.fn(async () => ({ pending: true }));
+  const api = { qr, consume } as unknown as PosApi;
+  const props = { home, api, login: vi.fn(), onSession: vi.fn(), onFatal: vi.fn() };
+  const pin = (active: boolean) => <MemoryRouter><PinScreen {...props} offline={{ active, available: {} }} /></MemoryRouter>;
+  const view = render(pin(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Telefonla giriş' }));
+  await tick();
+  expect(screen.getByAltText('Terminal QR')).toBeVisible();
+  view.rerender(pin(true));
+  await tick(5000);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Telefonla giriş' })).toBeNull();
+  view.rerender(pin(false));
+  await tick(5000);
+  expect(screen.getByRole('button', { name: 'Telefonla giriş' })).toBeVisible();
+  expect(consume).not.toHaveBeenCalled();
+  expect(qr).toHaveBeenCalledTimes(1);
 });

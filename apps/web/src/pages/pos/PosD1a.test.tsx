@@ -790,12 +790,11 @@ describe('D1a ve ana dal birlikte', () => {
     s.routes['POST /pos/terminal/qr'] = { svg: '<svg/>', token: 'örnek', expiresAt: session.expiresAt };
     localStorage.setItem('ik.pos.recent.' + terminal.id, JSON.stringify([session.staff.membershipId]));
     renderPos(s.routes, { signedIn: false });
-    const qr = await screen.findByRole('img', { name: 'Terminal QR' });
-    expect(qr).toBeVisible();
-    const scroll = vi.fn();
-    qr.scrollIntoView = scroll;
-    await userEvent.click(screen.getByText('Telefonla giriş'));
-    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }));
+    const phone = await screen.findByRole('button', { name: 'Telefonla giriş' });
+    expect(screen.queryByRole('img', { name: 'Terminal QR' })).toBeNull();
+    await userEvent.click(phone);
+    expect(await screen.findByRole('img', { name: 'Terminal QR' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
     expect(screen.getByRole('region', { name: 'PIN ile doğrudan giriş' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(screen.getByRole('region', { name: 'Direct PIN sign-in' })).toBeVisible();
