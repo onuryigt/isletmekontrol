@@ -17,6 +17,9 @@ export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'UNLIMITED';
 export const FREQUENCIES: Frequency[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'UNLIMITED'];
 export const PROGRAM_TYPES: ProgramType[] = ['STAMP', 'POINTS', 'DISCOUNT'];
 
+/** İşlem kaydında eski ve yeni değeriyle yazılan program kuralları. */
+export const AUDITED_RULES = ['name', 'type', 'active', 'stampThreshold', 'stampReward', 'earnRateBp', 'minSpend', 'discountRateBp', 'discountCap', 'discountFrequency', 'expiryDays'] as const;
+
 export const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = {
   STAMP: 'Damga kartı',
   POINTS: 'Para puan',
@@ -37,13 +40,15 @@ export interface ProgramRules {
   discountRateBp: number;
   discountCap: number | null;
   discountFrequency: string;
+  /** Kademenin tavanı: bir alışverişte en çok bu kadar puan. */
+  earnCap?: number | null;
 }
 
 /** Bir alışverişte kazanılan damga ya da puan. En az harcamanın altında 0. */
 export function earnFor(p: ProgramRules, amount: number): number {
   if (!Number.isFinite(amount) || amount <= 0 || amount < p.minSpend) return 0;
   if (p.type === 'STAMP') return 1;
-  if (p.type === 'POINTS') return Math.floor((amount * p.earnRateBp) / 10_000);
+  if (p.type === 'POINTS') return Math.min(Math.floor((amount * p.earnRateBp) / 10_000), p.earnCap ?? Infinity);
   return 0;
 }
 

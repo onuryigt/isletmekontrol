@@ -6,6 +6,23 @@
 import { PRINT_CHANNELS, PRINT_EVENTS, type PrintChannel, type PrintEvent, type PrintRule, type PrintTarget } from './print-types';
 import { tmsg } from '../../i18n/msg';
 
+/** 'A4' (3 × 8 tabaka) ya da etiketin eni x boyu, mm ('60x40'). */
+export type LabelSize = 'A4' | `${number}x${number}`;
+export const LABEL_ORIENTATIONS = ['HORIZONTAL', 'VERTICAL'] as const;
+export type LabelOrientation = (typeof LABEL_ORIENTATIONS)[number];
+/** Etiketin eni ve boyu için sınırlar (mm). */
+export const LABEL_MM = { min: 20, max: 150 };
+
+/** Etiketin eni ve boyu (mm); A4 tabakada ve geçersiz ölçüde null. */
+export function labelMm(size: unknown): { width: number; height: number } | null {
+  const m = typeof size === 'string' ? /^([1-9]\d{1,2})x([1-9]\d{1,2})$/.exec(size) : null;
+  if (!m) return null;
+  const [width, height] = [Number(m[1]), Number(m[2])];
+  return [width, height].every((n) => n >= LABEL_MM.min && n <= LABEL_MM.max) ? { width, height } : null;
+}
+
+export const isLabelSize = (size: unknown): size is LabelSize => size === 'A4' || !!labelMm(size);
+
 export interface PrintSettingsValues {
   // ---- Kardo "Yazdırma" anahtarları (1–14) ----
   /** 1 Sipariş girilince (mutfağa gönderilince) yazdır. */
@@ -67,8 +84,10 @@ export interface PrintSettingsValues {
   billCopies: number;
   /** Müşteri ekranında canlı adisyon (Kardo "arka ekranda adisyon göster"); kapalıysa ekran hep boşta slayt. */
   customerDisplayTicket: boolean;
-  /** Etiket basımında son kullanılan ölçü (işletmede hatırlanır). */
-  labelSize: 'A4' | '60x40';
+  /** Etiket basımında son kullanılan ölçü (işletmede hatırlanır): A4 tabaka ya da en x boy, mm. */
+  labelSize: LabelSize;
+  /** Yazının etiketteki yönü: enine (HORIZONTAL) ya da boyuna (VERTICAL). A4 tabakada geçmez. */
+  labelOrientation: LabelOrientation;
   // ---- Kuyruk ----
   /** Deneme hakkı (iş başına). */
   maxAttempts: number;
@@ -107,6 +126,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettingsValues = {
   billCopies: 1,
   customerDisplayTicket: true,
   labelSize: 'A4',
+  labelOrientation: 'HORIZONTAL',
   maxAttempts: 6,
   failoverAfter: 2,
 };
@@ -130,7 +150,7 @@ export const PRINT_SETTING_KEYS = Object.keys(DEFAULT_PRINT_SETTINGS) as PrintSe
 
 const ENUMS: Partial<Record<PrintSettingKey, readonly string[]>> = {
   callNumberMode: ['OFF', 'TICKET', 'MANUAL'],
-  labelSize: ['A4', '60x40'],
+  labelOrientation: LABEL_ORIENTATIONS,
 };
 const RANGES: Partial<Record<PrintSettingKey, [number, number]>> = {
   maxAttempts: [1, 10],
@@ -164,20 +184,22 @@ export function normalizePrintSettings(raw: unknown): Partial<PrintSettingsValue
       out[k] = v.map((x: string) => x.trim());
     } else {
       const allowed = ENUMS[key];
-      if (typeof v !== 'string' || (allowed && !allowed.includes(v))) throw new PrintSettingsError(tmsg('{ayar} geçersiz.', { ayar: k }));
+      if (typeof v !== 'string' || (allowed && !allowed.includes(v)) || (key === 'labelSize' && !isLabelSize(v))) throw new PrintSettingsError(tmsg('{ayar} geçersiz.', { ayar: k }));
       out[k] = v;
     }
   }
   return out as Partial<PrintSettingsValues>;
 }
 
-/** Saklanan katman + varsayılan → geçerli değerler (bozuk katman varsayılana düşer). */
+/** Saklanan katman + varsayılan → geçerli değerler. Tanınmayan ya da bozuk anahtar yalnız kendisi varsayılana düşer. */
 export function effectivePrintSettings(stored: unknown): PrintSettingsValues {
   let layer: Partial<PrintSettingsValues> = {};
-  try {
-    layer = normalizePrintSettings(stored);
-  } catch {
-    layer = {};
+  for (const [k, v] of isObj(stored) ? Object.entries(stored) : []) {
+    try {
+      layer = { ...layer, ...normalizePrintSettings({ [k]: v }) };
+    } catch {
+      /* bu anahtar varsayılanda kalır */
+    }
   }
   return { ...DEFAULT_PRINT_SETTINGS, ...layer, courseNames: [...(layer.courseNames ?? DEFAULT_PRINT_SETTINGS.courseNames)] };
 }

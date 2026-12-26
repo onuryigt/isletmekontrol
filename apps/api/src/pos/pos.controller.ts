@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { requireVersion } from './remote-policy';
 import type { Request, Response } from 'express';
 
@@ -28,15 +28,19 @@ import {
   CreatePaymentMethodDto,
   CreateTerminalDto,
   ImportItemsDto,
-  MenuQueryDto,
+  CatalogQueryDto, MenuQueryDto,
   OpenTicketDto,
+  WasteEntryDto,
+  WasteUndoDto,
   PairTerminalDto,
   RenewPairingDto,
   PinLoginDto,
   ReorderDto,
   SetPinDto,
+  SetStaffPinDto,
   StaffQueryDto,
   TerminalQueryDto,
+  RefundPreviewDto,
   TicketCommandDto,
   TicketListQueryDto,
   UpdateCategoryDto,
@@ -334,8 +338,10 @@ export class PosAdminController {
 
   @Put('staff/:membershipId/pin')
   @RequirePermission('POS_MANAGE')
-  setPin(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Body() dto: SetPinDto) {
-    return this.staff.setPin(access, membershipId, dto.pin);
+  @RateLimit(...LIMITS.staffPinSet)
+  @Header('Cache-Control', 'no-store')
+  setPin(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Body() dto: SetStaffPinDto) {
+    return this.staff.setPin(access, membershipId, dto);
   }
 
   @Delete('staff/:membershipId/pin')
@@ -352,6 +358,7 @@ export class PosAdminController {
 
   @Put('me/pin')
   @RequirePermission('POS_SELL')
+  @RateLimit(...LIMITS.staffPinSet)
   setMyPin(@CurrentAccess() access: Access, @Body() dto: SetPinDto) {
     return this.staff.setMyPin(access, dto.pin);
   }
@@ -359,8 +366,8 @@ export class PosAdminController {
   // ---- Katalog ----
   @Get('menu')
   @RequirePermission('POS_MANAGE')
-  menu(@CurrentAccess() access: Access, @Query() q: MenuQueryDto) {
-    return this.catalog.menu(access, q.businessId);
+  menu(@CurrentAccess() access: Access, @Query() q: CatalogQueryDto) {
+    return this.catalog.menu(access, q.businessId, q.tagId);
   }
 
   @Post('menu/publish')
@@ -566,6 +573,14 @@ export class PosTerminalController {
     return this.tickets.get(ctx, id);
   }
 
+  /** İadeden önce: tutar, servis payı ve ödeme türlerine dağılım (yazmaz). */
+  @Post('tickets/:id/refund-preview')
+  @HttpCode(200)
+  async refundPreview(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: RefundPreviewDto) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.tickets.refundPreview(ctx, id, dto);
+  }
+
   @Post('tickets/:id/commands')
   @HttpCode(200)
   async command(
@@ -578,6 +593,23 @@ export class PosTerminalController {
     const ctx = await this.auth.staff(authorization, session, { write: true });
     requireVersion(version);
     return this.tickets.command(ctx, id, dto);
+  }
+
+  /** Adisyon açmadan zayi. */
+  @Post('waste')
+  @HttpCode(200)
+  async waste(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Body() dto: WasteEntryDto, @Headers('x-pos-version') version?: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
+    return this.tickets.waste(ctx, dto);
+  }
+
+  @Post('waste/:id/undo')
+  @HttpCode(200)
+  async wasteUndo(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: WasteUndoDto, @Headers('x-pos-version') version?: string) {
+    const ctx = await this.auth.staff(authorization, session, { write: true });
+    requireVersion(version);
+    return this.tickets.undoWaste(ctx, id, dto);
   }
 
   // ---- POS-5: bekleyen terminal ödemeleri ----

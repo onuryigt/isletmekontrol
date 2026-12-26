@@ -22,6 +22,8 @@ import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
 import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
 import { newMemberCode } from '../loyalty/loyalty';
+import { branchBalances } from '../loyalty/loyalty-pool';
+import { loyaltyProducts } from '../loyalty/loyalty-scope';
 import { loadModuleState } from '../modules/module-state';
 import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender } from '../phone/sms';
@@ -29,7 +31,7 @@ import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { answered, MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
-import { ATTEMPT_MS, CloseAction, leftOf, reserveRefund, settleRefund } from './mobile-refund';
+import { ATTEMPT_MS, CloseAction, leftOf, PreparedRefund, reserveRefund, settleRefund } from './mobile-refund';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
 import { tmsg } from '../i18n/msg';
@@ -200,8 +202,9 @@ export class MobileAppService {
       const now = new Date();
       const contents = await tx.mobileContent.findMany({ where: { businessId, ...live(now) }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }], take: 60 });
       const shape = (c: (typeof contents)[number]) => ({ id: c.id, title: c.title, body: c.body, imageUrl: c.imageUrl, frames: (c.frames as { imageUrl: string; caption?: string }[] | null) ?? [], linkUrl: c.linkUrl, updatedAt: c.updatedAt });
+      // Türe özel kampanya herkese duyurulmaz: uygulamayı açanın türü burada bilinmez.
       const promos = await tx.posPromotion.findMany({
-        where: { businessId, active: true, archivedAt: null, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
+        where: { businessId, active: true, archivedAt: null, customerTypeIds: { isEmpty: true }, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] },
         orderBy: [{ priority: 'desc' }, { name: 'asc' }],
         take: 30,
         select: { id: true, name: true, description: true, endsAt: true, weekdays: true, dailyStart: true, dailyEnd: true, applyMode: true, couponCode: true, requireCustomer: true },
@@ -348,7 +351,9 @@ export class MobileAppService {
         /** Hediye, hediye kodu ve ödeme istekleri `clientRequestId` alır. */
         acceptsRequestId: true,
         member: { id: member.id, name: member.name, code: member.code, balance: member.balance, earnedTotal: member.earnedTotal, redeemedTotal: member.redeemedTotal, visitCount: member.visitCount, lastVisitAt: member.lastVisitAt, frozen: !!member.frozenAt, hasPhone: !!member.phone },
-        program: { name: program.name, type: program.type, stampThreshold: program.stampThreshold, stampReward: program.stampReward, codeFormat: program.codeFormat, cardTitle: program.cardTitle },
+        program: { name: program.name, type: program.type, stampThreshold: program.stampThreshold, stampReward: program.stampReward, codeFormat: program.codeFormat, cardTitle: program.cardTitle, products: await loyaltyProducts(tx, member.businessId, program.type) },
+        /** Kendi programı olan şubelerdeki bakiyeler; `member.balance` ortak programınkidir. */
+        branchBalances: (await branchBalances(tx, member.businessId, [member.id])).get(member.id) ?? [],
         transactions: txs.map((t) => ({ id: t.id, kind: t.kind, points: t.points, amount: t.amount, note: t.note, reversed: !!t.reversedAt, branchName: t.branchId ? (branches.get(t.branchId) ?? null) : null, createdAt: t.createdAt })),
         orders: sales.map((s) => ({ id: s.id, soldAt: s.soldAt, total: s.total, status: s.status, receiptNo: s.receiptNo, branchName: branches.get(s.branchId) ?? null, items: s.items.map((i) => ({ name: i.name, quantity: Number(i.quantity), total: i.total })) })),
         gifts: gifts.map((g) => ({ id: g.id, direction: g.fromMemberId === member.id ? 'SENT' : 'RECEIVED', other: others.get(g.fromMemberId === member.id ? g.toMemberId : g.fromMemberId) ?? '–', points: g.points, note: g.note, createdAt: g.createdAt })),
@@ -394,8 +399,8 @@ export class MobileAppService {
       if (member.balance < dto.points) throw new BadRequestException('Bakiyeniz yetmiyor.');
       const gift = await tx.mobilePointGift.create({ data: { id, accountId: member.accountId, businessId: member.businessId, fromMemberId: member.id, toMemberId: to.id, points: dto.points, note } });
       const label = `Uygulamadan hediye`;
-      await applyTx(tx, member, { kind: 'ADJUST', points: -dto.points, note: `${label}: ${to.code} kartına`, createdByName: 'Müşteri uygulaması' });
-      await applyTx(tx, to, { kind: 'ADJUST', points: dto.points, note: `${label}: ${member.code} kartından`, createdByName: 'Müşteri uygulaması' });
+      await applyTx(tx, member, { kind: 'ADJUST', points: -dto.points, note: `${label}: ${to.code} kartına`, source: 'TRANSFER', createdByName: 'Müşteri uygulaması' });
+      await applyTx(tx, to, { kind: 'ADJUST', points: dto.points, note: `${label}: ${member.code} kartından`, source: 'TRANSFER', createdByName: 'Müşteri uygulaması' });
       const after = await tx.loyaltyMember.findUnique({ where: { id: member.id }, select: { balance: true } });
       // Alıcıya giden ileti: işletmenin varsayılan dili.
       const lang = await accountLanguage(tx, member.accountId);
@@ -803,17 +808,19 @@ export class MobileAppService {
    * gelen ikinci istek 409 alır. Adisyondaki ödemesi önce `beforeRefund` ile silinir; iade orada ayrılmışsa
    * (`prepared`) burada yalnız sonuca bağlanır.
    */
-  async closePayment(access: Access, businessId: string, id: string, action: CloseAction, reason: string, clientRequestId?: string | null, prepared?: string | null) {
+  async closePayment(access: Access, businessId: string, id: string, action: CloseAction, reason: string, clientRequestId?: string | null, prepared: PreparedRefund = {}) {
     requireMobilePay(this.pay);
     const why = reason.trim().slice(0, 200);
     const start = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
       const key = await lockRequest(tx, clientRequestId);
+      // Kilit sırası adisyon komutuyla aynıdır: önce adisyon, sonra uygulama ödemesi.
+      await tx.$queryRaw`SELECT 1 FROM pos_tickets WHERE id = (SELECT ticket_id FROM mobile_payments WHERE id = ${id}::uuid AND account_id = ${access.accountId}::uuid) FOR UPDATE`;
       // Adisyona işleme ve iade bu satırda sıraya girer: aşağıdaki karar ödemenin son hâline göredir.
       await tx.$queryRaw`SELECT 1 FROM mobile_payments WHERE id = ${id}::uuid FOR UPDATE`;
       const p = await tx.mobilePayment.findFirst({ where: { id, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
-      if (prepared) return { refundId: prepared, repeat: false, retry: false };
+      if (prepared.refundId) return { refundId: prepared.refundId, repeat: false, retry: false };
       const prev = key && (await tx.mobilePaymentRefund.findFirst({ where: { clientRequestId: key } }));
       if (prev) {
         if (prev.paymentId !== p.id || prev.closeAction !== action || prev.reason !== why) requestReused();
@@ -829,6 +836,8 @@ export class MobileAppService {
       if (owed) return { refundId: owed.id, repeat: false, retry: true };
       // `beforeRefund` baktıktan sonra adisyona işlendi: adisyondan silinmeden iade edilirse hesap ödenmiş kalır.
       if (p.ticketPaymentId && (await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } }))?.status === 'SUCCESS') throw new ConflictException('Ödeme bu arada değişti.');
+      // Onay, tutarın ayrıldığı işlemde bir kez tartılır; reddedilirse hiçbir şey yazılmaz.
+      if (leftOf(p) > 0) await prepared.gate?.(tx, leftOf(p));
       const r = leftOf(p) > 0 && (await reserveRefund(tx, p, { amount: leftOf(p), reason: why, byName: (await actorName(tx, access)) || 'Panel', byMembershipId: access.membershipId, ticketAction: 'NONE', closeAction: action, clientRequestId: key }));
       if (!r) throw new ConflictException('Bu ödemenin iadesi zaten sürüyor ya da tamamlandı.');
       return { refundId: r.id, repeat: false, retry: false };

@@ -4,7 +4,11 @@ import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
+import { changedAfterExport, EXPORTED_KINDS, exportState, keepExportMark } from '../accounting/invoice-exports';
 import { audit } from '../audit/audit';
+import { ID_FILTER_LIMIT, inChunks, ROW_CHUNK } from '../db/id-list';
+import { changeRows, type ChangeRow } from '../audit/changes';
+import { lineChanges } from './invoice-changes';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
@@ -40,6 +44,9 @@ import {
   sideOf,
   tagFits,
 } from './ledger';
+import { agreementWarnings } from '../purchasing/supplier-prices';
+import { keepLinks, readLinks } from '../purchasing/order-line-links';
+import { ordersOfInvoice } from '../purchasing/unbacked-receipts';
 import { lockRows } from '../stock/stock-locks';
 import { buildInvoicePdf, invoicePdfFilename } from './invoice-pdf';
 import {
@@ -113,6 +120,7 @@ const INVOICE_INCLUDE = {
   branch: { select: { name: true } },
   party: { select: { id: true, name: true, archivedAt: true, isSupplier: true, isCustomer: true, paymentTermDays: true } },
   counterBranch: { select: { id: true, name: true } },
+  accountingExport: { select: { approvedAt: true, exportedAt: true, exportedByName: true, layout: true, batchId: true } },
   _count: { select: { lines: true } },
 } satisfies Prisma.LedgerInvoiceInclude;
 
@@ -126,6 +134,10 @@ const EDITABLE: InvoiceStatus[] = ['DRAFT', 'PENDING', 'REJECTED'];
 const money = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 const invoiceLink = (id: string) => `/panel/finans/faturalar?belge=${id}`;
 const partyNameOf = (i: { party: { name: string } | null; counterBranch: { name: string } | null }) => i.party?.name ?? i.counterBranch?.name ?? null;
+/** Belge başlığının işlem kaydında eski ve yeni değeri tutulan öteki alanları. */
+const headerAudit = (r: { isReturn: boolean; description: string | null; paymentMethod: string | null; discount: number; shipping: number; rounding: number }) =>
+  ({ isReturn: r.isReturn, description: r.description, paymentMethod: r.paymentMethod, invoiceDiscount: r.discount, shipping: r.shipping, rounding: r.rounding });
+
 const lineInput = (l: LineRow): LineInput => ({
   quantity: Number(l.quantity),
   unitPrice: Number(l.unitPrice),
@@ -227,6 +239,10 @@ export class InvoicesService {
       lineCount: i._count.lines,
       documentCount: x.docCounts.get(i.id) ?? 0,
       tags: x.tags.get(i.id) ?? [],
+      /** Muhasebeye geçme durumu; irsaliyede null. */
+      accounting: (EXPORTED_KINDS as readonly string[]).includes(kind)
+        ? { state: exportState(i, i.accountingExport), exportedAt: i.accountingExport?.exportedAt ?? null, exportedByName: i.accountingExport?.exportedByName ?? null, layout: i.accountingExport?.layout ?? null, batchId: i.accountingExport?.batchId ?? null }
+        : null,
       createdByName: i.createdByName,
       createdAt: i.createdAt,
       submittedByName: i.submittedByName,
@@ -260,18 +276,24 @@ export class InvoicesService {
   // Liste
   // -------------------------------------------------------------------------
 
-  private async where(tx: Tx, branchIds: string[], q: InvoiceListQueryDto): Promise<Prisma.LedgerInvoiceWhereInput> {
+  private async where(tx: Tx, branchIds: string[], q: InvoiceListQueryDto): Promise<{ where: Prisma.LedgerInvoiceWhereInput; keep: ((id: string) => boolean) | null }> {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
     const tagged = q.tagId ? await invoicesWithTag(tx, q.tagId) : null;
-    return {
+    const changed = q.accounting && q.accounting !== 'NONE' ? await changedAfterExport(tx, branchIds) : [];
+    const long = changed.length > ID_FILTER_LIMIT ? new Set(changed) : null;
+    const longTag = tagged && tagged.length > ID_FILTER_LIMIT ? new Set(tagged) : null;
+    const accounting: Prisma.LedgerInvoiceWhereInput[] =
+      q.accounting === 'NONE' ? [{ status: 'APPROVED', kind: { in: [...EXPORTED_KINDS] }, accountingExport: null }] : long ? [{ accountingExport: { isNot: null } }] : q.accounting === 'EXPORTED' ? [{ accountingExport: { isNot: null }, id: { notIn: changed } }] : q.accounting === 'CHANGED' ? [{ id: { in: changed } }] : [];
+    const where: Prisma.LedgerInvoiceWhereInput = {
       branchId: { in: branchIds },
       deletedAt: null,
       ...(dateWhere(range) ? { documentDate: dateWhere(range) } : {}),
       ...(q.kind ? { kind: q.kind } : {}),
       ...(q.status === 'UNAPPROVED' ? { status: { in: ['DRAFT', 'PENDING', 'REJECTED'] } } : q.status ? { status: q.status } : {}),
       ...(q.partyId ? { partyId: q.partyId } : {}),
-      ...(tagged ? { id: { in: tagged } } : {}),
+      ...(tagged && !longTag ? { id: { in: tagged } } : {}),
+      ...(accounting.length ? { AND: accounting } : {}),
       ...(term
         ? {
             OR: [
@@ -284,6 +306,36 @@ export class InvoicesService {
           }
         : {}),
     };
+    const keep = (id: string) => (!long || long.has(id) === (q.accounting === 'CHANGED')) && (!longTag || longTag.has(id));
+    return { where, keep: long || longTag ? keep : null };
+  }
+
+  /**
+   * Koşula uyan ilk `take` belge. Kimlik listesi koşula sığmayacak kadar uzunsa (`keep`) aday belgeler
+   * yalnız kimlikleriyle sırayla okunup burada süzülür, sonra yalnız dönecek olanlar açılır.
+   * Bağlı kayıtlar belge başına iki değerle sorulduğu için belgeler parça parça açılır.
+   */
+  private async matching(tx: Tx, where: Prisma.LedgerInvoiceWhereInput, keep: ((id: string) => boolean) | null, orderBy: Prisma.LedgerInvoiceOrderByWithRelationInput[], take: number): Promise<InvoiceRow[]> {
+    if (!keep && take <= ROW_CHUNK) return tx.ledgerInvoice.findMany({ where, include: INVOICE_INCLUDE, orderBy, take });
+    const found = await tx.ledgerInvoice.findMany({ where, select: { id: true }, orderBy, ...(keep ? {} : { take }) });
+    const ids = (keep ? found.filter((r) => keep(r.id)) : found).slice(0, take).map((r) => r.id);
+    return inChunks(ids, (part) => tx.ledgerInvoice.findMany({ where: { id: { in: part } }, include: INVOICE_INCLUDE, orderBy }), ROW_CHUNK);
+  }
+
+  /** Koşula uyan belgelerin türe göre sayısı ve tutarları. */
+  private async kindTotals(tx: Tx, where: Prisma.LedgerInvoiceWhereInput, keep: ((id: string) => boolean) | null) {
+    if (!keep) {
+      const groups = await tx.ledgerInvoice.groupBy({ by: ['kind'], where, _count: { _all: true }, _sum: { grandTotal: true, vatTotal: true } });
+      return groups.map((g) => ({ kind: g.kind as InvoiceKind, count: g._count._all, amount: g._sum.grandTotal ?? 0, vat: g._sum.vatTotal ?? 0 }));
+    }
+    const sums = new Map<InvoiceKind, { kind: InvoiceKind; count: number; amount: number; vat: number }>();
+    for (const r of await tx.ledgerInvoice.findMany({ where, select: { id: true, kind: true, grandTotal: true, vatTotal: true } })) {
+      if (!keep(r.id)) continue;
+      const kind = r.kind as InvoiceKind;
+      const s = sums.get(kind) ?? { kind, count: 0, amount: 0, vat: 0 };
+      sums.set(kind, { kind, count: s.count + 1, amount: s.amount + r.grandTotal, vat: s.vat + r.vatTotal });
+    }
+    return [...sums.values()];
   }
 
   private orderBy(q: InvoiceListQueryDto): Prisma.LedgerInvoiceOrderByWithRelationInput[] {
@@ -296,13 +348,14 @@ export class InvoicesService {
   private async rows(tx: Tx, access: Access, q: InvoiceListQueryDto, limit: number) {
     const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: q.businessId, branchId: q.branchId });
     const today = dayIn(this.now(), scope.branches[0]?.tz ?? 'Europe/Istanbul');
-    const where = await this.where(tx, scope.branchIds, q);
+    const { where, keep } = await this.where(tx, scope.branchIds, q);
     let found: InvoiceRow[];
     let truncated = false;
     if (q.due) {
       // Vade süzgeci açık tutara bakar: açık tutar eşlemelerden hesaplandığı için aday satırlar okunup bellekte süzülür.
-      const candidates = await tx.ledgerInvoice.findMany({
-        where: {
+      const candidates = await this.matching(
+        tx,
+        {
           ...where,
           status: 'APPROVED',
           kind: q.kind && (q.kind === 'PURCHASE' || q.kind === 'SALES') ? q.kind : { in: ['PURCHASE', 'SALES'] },
@@ -311,10 +364,10 @@ export class InvoicesService {
           ...(q.due === 'OVERDUE' ? { dueDate: { lt: dbDate(today) } } : {}),
           ...(q.due === 'SOON' ? { dueDate: { gte: dbDate(today), lte: dbDate(plusDays(today, DUE_SOON_DAYS)) } } : {}),
         },
-        include: INVOICE_INCLUDE,
-        orderBy: q.sort ? this.orderBy(q) : [{ dueDate: { sort: 'asc', nulls: 'last' } }, { documentDate: 'asc' }],
-        take: DUE_SCAN_LIMIT,
-      });
+        keep,
+        q.sort ? this.orderBy(q) : [{ dueDate: { sort: 'asc', nulls: 'last' } }, { documentDate: 'asc' }],
+        DUE_SCAN_LIMIT,
+      );
       const paid = await paidAmounts(tx, candidates.map((c) => c.id));
       const matching = candidates.filter((c) => {
         const open = c.grandTotal - (paid.get(c.id)?.paid ?? 0);
@@ -323,26 +376,25 @@ export class InvoicesService {
       truncated = candidates.length >= DUE_SCAN_LIMIT || matching.length > limit;
       found = matching.slice(0, limit);
     } else {
-      const page = await tx.ledgerInvoice.findMany({ where, include: INVOICE_INCLUDE, orderBy: this.orderBy(q), take: limit + 1 });
+      const page = await this.matching(tx, where, keep, this.orderBy(q), limit + 1);
       truncated = page.length > limit;
       found = page.slice(0, limit);
     }
     const x = await this.extras(tx, found);
-    return { scope, today, where, found, truncated, items: found.map((r) => this.view(r, x, access, today)) };
+    return { scope, today, where, keep, found, truncated, items: found.map((r) => this.view(r, x, access, today)) };
   }
 
   /** Belge listesi: tür, durum, cari, etiket, vade ve metin süzgeçleri; tür bazında toplamlar. */
   list(access: Access, q: InvoiceListQueryDto) {
     requireAny(access, LEDGER_READERS);
     return this.db.run(access, async (tx) => {
-      const { scope, today, where, items, truncated } = await this.rows(tx, access, q, LIST_LIMIT);
-      const groups = q.due ? [] : await tx.ledgerInvoice.groupBy({ by: ['kind'], where, _count: { _all: true }, _sum: { grandTotal: true, vatTotal: true } });
+      const { scope, today, where, keep, items, truncated } = await this.rows(tx, access, q, LIST_LIMIT);
       const byKind = q.due
         ? [...new Set(items.map((i) => i.kind))].map((kind) => {
             const of = items.filter((i) => i.kind === kind);
             return { kind, label: INVOICE_KIND_LABEL[kind], count: of.length, amount: of.reduce((a, i) => a + i.grandTotal, 0), vat: of.reduce((a, i) => a + i.vatTotal, 0) };
           })
-        : groups.map((g) => ({ kind: g.kind as InvoiceKind, label: INVOICE_KIND_LABEL[g.kind as InvoiceKind], count: g._count._all, amount: g._sum.grandTotal ?? 0, vat: g._sum.vatTotal ?? 0 }));
+        : (await this.kindTotals(tx, where, keep)).map((k) => ({ ...k, label: INVOICE_KIND_LABEL[k.kind] }));
       return {
         today,
         items,
@@ -352,6 +404,8 @@ export class InvoicesService {
           open: items.reduce((a, i) => a + (i.open ?? 0), 0),
           byKind,
         },
+        /** `accounting` süzgeci ve belgelerdeki `accounting` alanı var. */
+        accountingExport: true,
         canCreate: scope.branches.some((b) => !b.archived && access.coversBranch('INVOICE_CREATE', b)),
         canApprove: scope.branches.some((b) => access.coversBranch('INVOICE_APPROVE', b)),
       };
@@ -360,7 +414,7 @@ export class InvoicesService {
 
   async export(access: Access, q: InvoiceListQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
-    const { items } = await this.db.run(access, (tx) => this.rows(tx, access, q, EXPORT_LIMIT));
+    const { items } = await this.db.run(access, (tx) => this.rows(tx, access, q, EXPORT_LIMIT), { timeoutMs: 30_000 });
     type Row = (typeof items)[number];
     return tableFile<Row>(
       q.format,
@@ -585,6 +639,8 @@ export class InvoicesService {
         stockProductId: l.stockProductId,
         stockUnitId: l.stockUnitId,
       })),
+      /** Belge gününde tedarikçiyle anlaşılan fiyattan pahalı kalemler (stok kartına bağlı satırlarda). */
+      agreementWarnings: row.status !== 'CANCELLED' && access.moduleEnabled('STOCK') ? await agreementWarnings(tx, row, lines) : [],
       stockWarehouseId: row.stockWarehouseId,
       stockTransferId: row.stockTransferId,
       stockEntryId: (await tx.stockEntry.findFirst({ where: { invoiceId: row.id }, orderBy: { createdAt: 'desc' }, select: { id: true } }))?.id ?? null,
@@ -921,6 +977,8 @@ export class InvoicesService {
       if (h.documentNo !== row.documentNo || h.partyId !== row.partyId || h.counterBranchId !== row.counterBranchId) {
         await this.assertNoDuplicate(tx, { businessId: row.businessId, kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: h.counterBranchId, exceptId: id });
       }
+      const orderLinks = await readLinks(tx, id);
+      if (orderLinks.links.length && (h.partyId !== row.partyId || h.isReturn !== row.isReturn)) throw new ConflictException({ statusCode: 409, code: 'INVOICE_LINES_LINKED', message: 'Faturanın kalemleri siparişlere bağlı; tedarikçiyi ya da iade durumunu değiştirmek için önce bağları kaldırın.' });
       const actor = await actorName(tx, access);
       await tx.ledgerInvoice.update({
         where: { id },
@@ -944,12 +1002,16 @@ export class InvoicesService {
           updatedByName: actor,
         },
       });
+      let lines: ChangeRow[] = [];
       if (t.calc && dto.lines) {
+        const old = await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } });
+        lines = lineChanges(old, dto.lines.map((l, i) => ({ ...l, ...t.calc!.lines[i] })));
         await this.writeLines(tx, access.accountId, row.businessId, id, kind, dto.lines, t.calc);
       } else if (t.calc && headerChanged) {
         // Kalemler aynı, fatura iskontosu değişti: satırlara düşen pay ve KDV yeniden yazılır.
         for (let i = 0; i < existing.length; i++) await tx.ledgerInvoiceLine.update({ where: { id: existing[i].id }, data: t.calc.lines[i] });
       }
+      if (t.calc && (dto.lines || headerChanged)) await keepLinks(tx, id, orderLinks);
       if (dto.tagIds) {
         const current = await tx.ledgerTagLink.findMany({ where: { ownerType: 'INVOICE', ownerId: id }, select: { tagId: true } });
         await this.validTags(tx, row.businessId, kind, dto.tagIds, new Set(current.map((c) => c.tagId)));
@@ -976,9 +1038,10 @@ export class InvoicesService {
           kind,
           documentNo: h.documentNo,
           branchName: branch.name,
-          before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount, status },
-          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount },
+          before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount, status, ...headerAudit(row), dueDate: row.dueDate ? dayOf(row.dueDate) : null },
+          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount, ...headerAudit({ ...h, ...t.data }), dueDate: h.dueDate ?? null },
           linesRewritten: !!dto.lines,
+          ...changeRows(lines),
           ...(allocated !== undefined ? { allocated } : {}),
         },
       });
@@ -999,6 +1062,9 @@ export class InvoicesService {
       if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge kayıt olarak durur; silinemez.');
       const actor = await actorName(tx, access);
       const dropped = await tx.ledgerAllocation.deleteMany({ where: { OR: [{ paymentId: id }, { invoiceId: id }] } });
+      const orders = await ordersOfInvoice(tx, id);
+      await tx.purchaseInvoiceLineLink.deleteMany({ where: { invoiceId: id } });
+      await this.effects.onDropped(tx, access, row, actor, orders);
       await tx.ledgerInvoice.update({ where: { id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: actor } });
       await audit(tx, access, {
         action: 'ledger.invoice_deleted',
@@ -1185,7 +1251,7 @@ export class InvoicesService {
    * Belgeyi onaylar. Bakiyeye, raporlara ve gidere etkisi bu anda başlar:
    * yan etkilerin tamamı `InvoiceEffects.onApproved` içinde çalışır.
    */
-  approve(access: Access, id: string, acknowledgePriceDeviation = false) {
+  approve(access: Access, id: string, acknowledgePriceDeviation = false, confirmAgreementPrice?: boolean) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id, true);
@@ -1197,6 +1263,7 @@ export class InvoicesService {
       // u-muhasebe B5 ve A8: KDV beyanname kilidi ve son alış fiyatından sapma.
       if (kind === 'SALES' || kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
       const deviations = kind === 'PURCHASE' ? await priceDeviations(tx, id) : { threshold: 0, items: [] };
+      const overAgreed = kind === 'PURCHASE' && access.moduleEnabled('STOCK') ? await agreementWarnings(tx, row, await tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id } })) : [];
       if (deviations.items.length && !acknowledgePriceDeviation) {
         throw new ConflictException({
           statusCode: 409,
@@ -1205,7 +1272,19 @@ export class InvoicesService {
             ? tmsg('{count} kalemin fiyatı son alıştan %{threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length, threshold: deviations.threshold })
             : tmsg('{count} kalemin fiyatı, ürünün son alıştan sapma sınırını aşıyor. Farkları gördüğünüzü onaylayın.', { count: deviations.items.length }),
           deviations: deviations.items,
+          agreementWarnings: overAgreed,
         });
+      }
+      if (overAgreed.length) {
+        if (confirmAgreementPrice === false) {
+          throw new ConflictException({
+            statusCode: 409,
+            code: 'AGREEMENT_PRICE_EXCEEDED',
+            message: tmsg('{sayi} kalem tedarikçiyle anlaşılan fiyattan pahalı. Farkları gördüğünüzü onaylayın.', { sayi: overAgreed.length }),
+            agreementWarnings: overAgreed,
+          });
+        }
+        await audit(tx, access, { action: 'ledger.invoice_agreement_exceeded', entityType: 'INVOICE', entityId: id, meta: { documentNo: row.documentNo, lines: overAgreed.map((w) => ({ product: w.productName, overPct: w.overPct, overAmount: w.overAmount })) } });
       }
       if (deviations.items.length) {
         await audit(tx, access, { action: 'ledger.invoice_price_deviation_acknowledged', entityType: 'INVOICE', entityId: id, meta: { documentNo: row.documentNo, threshold: deviations.threshold, lines: deviations.items.map((d) => ({ product: d.productName, changePct: d.changePct })) } });
@@ -1226,6 +1305,7 @@ export class InvoicesService {
       }
       const actor = await actorName(tx, access);
       await tx.ledgerInvoice.update({ where: { id }, data: { status: 'APPROVED', decidedAt: this.now(), decidedById: access.membershipId, decidedByName: actor, decisionReason: null } });
+      await keepExportMark(tx, id);
       const applied = await this.effects.onApproved(tx, access, await this.effectInvoice(tx, row), actor);
       // 55. aşama: stok kartına bağlanan alış satırları tedarikçiye göre eşleşme olarak öğrenilir.
       await learnLineMatches(tx, access, id, actor);
@@ -1304,6 +1384,12 @@ export class InvoicesService {
         data: { status: cancel ? 'CANCELLED' : 'DRAFT', decidedAt: this.now(), decidedById: access.membershipId, decidedByName: actor, decisionReason: reason },
       });
       const reverted = await this.effects.onReverted(tx, access, await this.effectInvoice(tx, row), actor);
+      // İptal edilen fatura siparişlerde yer tutmaz.
+      if (cancel) {
+        const orders = await ordersOfInvoice(tx, id);
+        await tx.purchaseInvoiceLineLink.deleteMany({ where: { invoiceId: id } });
+        reverted.push(...(await this.effects.onDropped(tx, access, row, actor, orders)));
+      }
       await audit(tx, access, {
         action: cancel ? 'ledger.invoice_cancelled' : 'ledger.invoice_unapproved',
         entityType: 'INVOICE',

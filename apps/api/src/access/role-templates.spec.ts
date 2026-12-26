@@ -30,6 +30,16 @@ describe('hazır roller', () => {
   });
 });
 
+describe('dış asistan bağlama izni', () => {
+  it('asistan modülüne bağlıdır ve asistanı kullanan her hazır rolde aynı kapsamla vardır', () => {
+    expect(moduleOfPermission('AI_CONNECT')).toBe('AI');
+    for (const t of ROLE_TEMPLATES) {
+      const scope = new Map(t.permissions);
+      expect([t.key, scope.get('AI_CONNECT')]).toEqual([t.key, scope.get('AI_USE')]);
+    }
+  });
+});
+
 describe('satış ekranı izin ayrıntısı (Kardo eşlemesi)', () => {
   it('adisyon iptali ve fiş yeniden yazdırma katalogda, POS modülüne bağlı', () => {
     for (const key of ['POS_TICKET_CANCEL', 'POS_REPRINT']) {

@@ -103,20 +103,6 @@
 1800
 ]
 },
-"masalar": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
-],
-"dar": [
-"ekran/masalar-dar.webp",
-860,
-860
-]
-},
 "satis": {
 "yol": "ekran",
 "w": 2000,
@@ -129,24 +115,6 @@
 "ekran/satis-ekrani-dar.webp",
 780,
 1688
-]
-},
-"hesap": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
-]
-},
-"odeme": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
 ]
 },
 "bol": {
@@ -164,15 +132,6 @@
 ]
 },
 "sayim": {
-"yol": "ekran",
-"w": 2000,
-"h": 1124,
-"boylar": [
-1000,
-2000
-]
-},
-"kapanis": {
 "yol": "ekran",
 "w": 2000,
 "h": 1124,
@@ -201,13 +160,13 @@
 "dar": [
 "ekran/panel-menu-dar.webp",
 960,
-760
+761
 ]
 },
 "mutfak": {
 "yol": "ekran",
 "w": 2000,
-"h": 1124,
+"h": 1125,
 "boylar": [
 1000,
 2000
@@ -215,7 +174,7 @@
 "dar": [
 "ekran/mutfak-dar.webp",
 960,
-720
+960
 ]
 },
 "asistan": {
@@ -229,7 +188,7 @@
 "dar": [
 "ekran/asistan-dar.webp",
 960,
-800
+801
 ]
 },
 "finans": {
@@ -243,7 +202,7 @@
 "dar": [
 "ekran/finans-dar.webp",
 960,
-760
+761
 ]
 },
 "musteri": {
@@ -257,7 +216,7 @@
 "dar": [
 "ekran/musteri-dar.webp",
 960,
-760
+761
 ]
 },
 "paket": {
@@ -271,7 +230,7 @@
 "dar": [
 "ekran/paket-dar.webp",
 960,
-760
+861
 ]
 },
 "puantaj": {
@@ -285,13 +244,13 @@
 "dar": [
 "ekran/puantaj-dar.webp",
 960,
-760
+761
 ]
 },
 "recete": {
 "yol": "ekran",
 "w": 2000,
-"h": 1124,
+"h": 1414,
 "boylar": [
 1000,
 2000
@@ -299,7 +258,7 @@
 "dar": [
 "ekran/recete-dar.webp",
 960,
-760
+761
 ]
 },
 "satis-rapor": {
@@ -313,7 +272,7 @@
 "dar": [
 "ekran/satis-dar.webp",
 960,
-760
+761
 ]
 },
 "stok": {
@@ -323,6 +282,11 @@
 "boylar": [
 1000,
 2000
+],
+"dar": [
+"ekran/stok-telefon.webp",
+986,
+1270
 ]
 },
 "sube": {
@@ -336,7 +300,7 @@
 "dar": [
 "ekran/sube-dar.webp",
 960,
-760
+761
 ]
 },
 "vardiya": {
@@ -346,6 +310,11 @@
 "boylar": [
 1000,
 2000
+],
+"dar": [
+"ekran/vardiya-telefon.webp",
+1000,
+1076
 ]
 },
 "yetki": {
@@ -359,7 +328,7 @@
 "dar": [
 "ekran/yetki-dar.webp",
 960,
-760
+761
 ]
 },
 "tel-adisyon": {
@@ -379,14 +348,6 @@
 ]
 },
 "tel-masalar": {
-"yol": "ekran",
-"w": 780,
-"h": 1688,
-"boylar": [
-780
-]
-},
-"tel-mutfak": {
 "yol": "ekran",
 "w": 780,
 "h": 1688,
@@ -434,14 +395,6 @@
 780
 ]
 },
-"tel-hesap": {
-"yol": "ekran",
-"w": 780,
-"h": 1688,
-"boylar": [
-780
-]
-},
 "tel-kurye": {
 "yol": "ekran",
 "w": 780,
@@ -477,7 +430,7 @@
 "bar-ekrani": {
 "yol": "ekran",
 "w": 2000,
-"h": 668,
+"h": 1124,
 "boylar": [
 1000,
 2000
@@ -485,7 +438,7 @@
 "dar": [
 "ekran/bar-dar.webp",
 780,
-1120
+780
 ]
 },
 "menu-kahve": {
@@ -493,22 +446,13 @@
 "w": 992,
 "h": 509,
 "boylar": [
-1000,
 992
-]
-},
-"adisyon": {
-"yol": "ekran",
-"w": 758,
-"h": 1536,
-"boylar": [
-758
 ]
 },
 "masalar-kesit": {
 "yol": "ekran",
 "w": 2000,
-"h": 974,
+"h": 1027,
 "boylar": [
 1000,
 2000
@@ -519,36 +463,32 @@
 860
 ]
 },
-"satis-urunler": {
-"yol": "ekran",
-"w": 1974,
-"h": 1160,
-"boylar": [
-1000,
-1974
-]
-},
 "hesap-odeme": {
 "yol": "ekran",
 "w": 754,
-"h": 402,
+"h": 371,
 "boylar": [
 754
 ]
 },
 "kapanis-kesit": {
 "yol": "ekran",
-"w": 1850,
+"w": 1772,
 "h": 708,
 "boylar": [
 1000,
-1850
+1772
+],
+"dar": [
+"ekran/kapanis-kesit-dar.webp",
+600,
+944
 ]
 },
 "tukendi": {
 "yol": "ekran",
 "w": 780,
-"h": 450,
+"h": 222,
 "boylar": [
 780
 ]
@@ -564,46 +504,16 @@
 "dar": [
 "ekran/yetki-dar.webp",
 960,
-760
+761
 ]
 },
 "recete-kesit": {
 "yol": "ekran",
-"w": 2000,
-"h": 1272,
+"w": 1800,
+"h": 1804,
 "boylar": [
 1000,
-2000
-]
-},
-"tezgah": {
-"yol": "foto",
-"dosya": "tezgah",
-"w": 2480,
-"h": 1130,
-"boylar": [
-1440,
-2480
-]
-},
-"tezgah-dar": {
-"yol": "foto",
-"dosya": "tezgah-dar",
-"w": 1180,
-"h": 1475,
-"boylar": [
-780,
-1180
-]
-},
-"garson": {
-"yol": "foto",
-"dosya": "garson",
-"w": 1500,
-"h": 1288,
-"boylar": [
-860,
-1500
+1800
 ]
 },
 "mutfak-foto": {
@@ -643,6 +553,65 @@
 "h": 683,
 "boylar": [
 964
+]
+},
+"recete-genis": {
+"yol": "ekran",
+"w": 2000,
+"h": 1414,
+"boylar": [
+1000,
+2000
+],
+"dar": [
+"ekran/recete-dar.webp",
+960,
+761
+]
+},
+"gorevler": {
+"yol": "ekran",
+"w": 2000,
+"h": 1124,
+"boylar": [
+1000,
+2000
+],
+"dar": [
+"ekran/gorevler-dar.webp",
+986,
+1270
+]
+},
+"numara-ekrani": {
+"yol": "ekran",
+"w": 2000,
+"h": 1124,
+"boylar": [
+1000,
+2000
+]
+},
+"sikayetler": {
+"yol": "ekran",
+"w": 2000,
+"h": 1124,
+"boylar": [
+1000,
+2000
+],
+"dar": [
+"ekran/sikayetler-dar.webp",
+986,
+1270
+]
+},
+"stok-siparis": {
+"yol": "ekran",
+"w": 922,
+"h": 434,
+"boylar": [
+922
 ]
 }
 }

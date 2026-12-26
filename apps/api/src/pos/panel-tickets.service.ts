@@ -40,7 +40,7 @@ import { applyChannel } from './delivery/channels';
 import { lineTotal } from './money';
 import { loadMenuDefs } from './option-defs';
 import { OPEN_RETURN, refundParts } from './payments';
-import type { TicketCommandDto } from './pos.dto';
+import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { applyDuePrices } from './price-schedule';
 import { type ResolvedChild, resolveSelection, SelectionError } from './selection';
@@ -94,6 +94,7 @@ export const EVENT_LABEL: Record<string, string> = {
   PAYMENT_VOID: 'Ödeme silindi',
   PAYMENT_EDIT: 'Ödeme düzeltildi',
   PAYMENT_RETURN: 'Ödeme iade edildi',
+  PAYMENT_RESTORE: 'Silinen ödeme geri alındı',
   REOPEN: 'Adisyon yeniden açıldı',
   REFUND: 'İade',
   REFUND_RESULT: 'Cihaz iade sonucu',
@@ -168,6 +169,7 @@ interface ChangePlan {
   name: string;
   unitPrice: number;
   listUnitPrice: number;
+  portionMilli: number | null;
   configKey: string | null;
   children: ResolvedChild[];
   quantity: number;
@@ -529,11 +531,21 @@ export class PosPanelTicketsService {
   }
 
   /** Ödeme sil (yalnız açık adisyonda; motor kuralları). */
-  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody) {
+  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null } as TicketCommandDto);
+      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
+    } finally {
+      await this.release(ctx, id);
+    }
+  }
+
+  /** Yanlışlıkla silinen ödemeyi geri getirir (motor kuralları). */
+  async restorePayment(access: Access, id: string, paymentId: string) {
+    const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
+    try {
+      return { ticket: (await this.run(ctx, id, t.version, { type: 'PAYMENT_RESTORE', paymentId } as TicketCommandDto)).ticket };
     } finally {
       await this.release(ctx, id);
     }
@@ -543,10 +555,10 @@ export class PosPanelTicketsService {
    * Kasası sayılmış ödemeyi açık adisyonda iade et (iadenin yetkisi ve onay
    * kuralı). Para bugünden çıktığı için onaylı eski kapanış buna engel değildir.
    */
-  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody) {
+  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_REFUND');
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null } as TicketCommandDto);
+      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
     } finally {
       await this.release(ctx, id);
@@ -815,7 +827,7 @@ export class PosPanelTicketsService {
       for (const c of list) {
         const q = roundQty(parentQty * c.unitQuantity);
         const fid = randomUUID();
-        fakeChildren.push({ ...line, id: fid, parentLineId: parentId, menuItemId: c.menuItemId ?? null, kind: c.kind, name: c.name, productKey: c.productKey, taxRateBp: c.taxRateBp, unitPrice: c.unitPrice, quantity: new Prisma.Decimal(q), total: lineTotal(c.unitPrice, q), treat: false, discountType: null, discountValue: null, discountMaxAmount: null, promoDiscount: 0, removedAt: null });
+        fakeChildren.push({ ...line, id: fid, parentLineId: parentId, menuItemId: c.menuItemId ?? null, kind: c.kind, name: c.name, productKey: c.productKey, taxRateBp: c.taxRateBp, unitPrice: c.unitPrice, quantity: new Prisma.Decimal(q), portionMilli: c.portionMilli ?? null, total: lineTotal(c.unitPrice, q), treat: false, discountType: null, discountValue: null, discountMaxAmount: null, promoDiscount: 0, removedAt: null });
         flatten(c.children, fid, q);
       }
     };
@@ -828,7 +840,7 @@ export class PosPanelTicketsService {
       unitPrice = Math.round((oldAmount - childAmount) / qty);
       if (unitPrice < 0) throw new BadRequestException({ statusCode: 400, code: 'POS_KEEP_PRICE_IMPOSSIBLE', message: 'Yeni ürünün seçim tutarı eski kalem tutarını aşıyor; fiyat korunamaz.' });
     }
-    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: lineTotal(unitPrice, qty), taxRateBp: item.taxRateBp, promoDiscount: 0 };
+    const newTop: LineRow = { ...line, menuItemId: item.id, name: r.name, unitPrice, total: lineTotal(unitPrice, qty), portionMilli: r.portionMilli ?? null, taxRateBp: item.taxRateBp, promoDiscount: 0 };
     const before = pricingOf({ ...ticket, lines });
     const after = pricingOf({ ...ticket, lines: [...lines.filter((l) => !subtreeIds.has(l.id)), newTop, ...fakeChildren] });
     const payments = await tx.posTicketPayment.findMany({ where: { ticketId }, select: { amount: true, status: true } });
@@ -842,6 +854,7 @@ export class PosPanelTicketsService {
       name: r.name,
       unitPrice,
       listUnitPrice,
+      portionMilli: r.portionMilli ?? null,
       configKey: r.configKey,
       children: r.children,
       quantity: qty,
@@ -960,6 +973,7 @@ export class PosPanelTicketsService {
           priceDelta: c.priceDelta,
           quantity: new Prisma.Decimal(qty),
           unitQuantity: new Prisma.Decimal(c.unitQuantity),
+          portionMilli: c.portionMilli ?? null,
           total: lineTotal(c.unitPrice, qty),
           optionGroupId: c.groupId ?? null,
           groupName: c.groupName ?? null,
@@ -1014,8 +1028,8 @@ export class PosPanelTicketsService {
         for (const x of await tx.posTicketLine.findMany({ where: { ticketId: id }, select: { id: true } })) if (!before.has(x.id)) created.push(x.id);
         let treatCost: number | null = p.line.treatCost;
         if (p.line.treat) {
-          const kids = await tx.posTicketLine.findMany({ where: { id: { in: created } }, select: { productKey: true, quantity: true } });
-          treatCost = await treatCostOf(tx, ctx.businessId, [{ productKey: p.item.productKey, quantity: p.quantity }, ...kids]);
+          const kids = await tx.posTicketLine.findMany({ where: { id: { in: created } }, select: { productKey: true, quantity: true, portionMilli: true } });
+          treatCost = await treatCostOf(tx, ctx.businessId, [{ productKey: p.item.productKey, quantity: p.quantity, portionMilli: p.portionMilli }, ...kids]);
         }
         await tx.posTicketLine.update({
           where: { id: p.line.id },
@@ -1029,6 +1043,7 @@ export class PosPanelTicketsService {
             taxRateBp: p.item.taxRateBp,
             unitPrice: p.unitPrice,
             total: lineTotal(p.unitPrice, p.quantity),
+            portionMilli: p.portionMilli,
             configKey: p.configKey,
             listUnitPrice: p.keepPrice && p.listUnitPrice !== p.unitPrice ? p.listUnitPrice : null,
             priceReason: p.keepPrice && p.listUnitPrice !== p.unitPrice ? 'Ürün değişimi (tutar korundu)' : null,
@@ -1051,7 +1066,7 @@ export class PosPanelTicketsService {
           }
           await tx.posTicketLine.update({
             where: { id: o.id },
-            data: { menuItemId: o.menuItemId, kind: o.kind, name: o.name, code: o.code, productKey: o.productKey, categoryName: o.categoryName, taxRateBp: o.taxRateBp, unitPrice: o.unitPrice, total: o.total, configKey: o.configKey, listUnitPrice: o.listUnitPrice, priceReason: o.priceReason, treatCost: o.treatCost, promoDiscount: o.promoDiscount, promoId: o.promoId, promoName: o.promoName },
+            data: { menuItemId: o.menuItemId, kind: o.kind, name: o.name, code: o.code, productKey: o.productKey, categoryName: o.categoryName, taxRateBp: o.taxRateBp, unitPrice: o.unitPrice, total: o.total, portionMilli: o.portionMilli, configKey: o.configKey, listUnitPrice: o.listUnitPrice, priceReason: o.priceReason, treatCost: o.treatCost, promoDiscount: o.promoDiscount, promoId: o.promoId, promoName: o.promoName },
           });
         });
       try {

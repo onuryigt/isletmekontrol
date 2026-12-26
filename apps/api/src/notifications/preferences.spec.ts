@@ -7,6 +7,8 @@ describe('bildirim tercihleri', () => {
     expect(categoryOf('TASK_ASSIGNED')).toBe('TASKS');
     expect(categoryOf('LEAVE_APPROVED')).toBe('LEAVES');
     expect(categoryOf('INVITATION_ACCEPTED')).toBe('ACCOUNT');
+    expect(categoryOf('AI_REPLY_READY')).toBe('ASSISTANT_REPLIES');
+    expect(categoryOf('AI_CREDITS_LOW')).toBe('AI');
     expect(categoryOf('POS_COMPLAINT_ESCALATED')).toBe('COMPLAINTS');
   });
 
@@ -19,6 +21,18 @@ describe('bildirim tercihleri', () => {
     expect(wantsEmail(muted, 'POS_COMPLAINT_ESCALATED')).toBe(false);
     // Var olan kayıt (göçten önce açılmış, listede yok) olduğu gibi okunur.
     expect(wantsEmail({ mutedInApp: [], mutedPush: [], emailOn: [] }, 'POS_COMPLAINT_ESCALATED')).toBe(false);
+  });
+
+  it('rapor dosyası kendi kategorisindedir: sessize alınabilir, e-postası varsayılan kapalı', () => {
+    for (const kind of ['REPORT_FILE_READY', 'REPORT_FILE_FAILED']) {
+      expect(categoryOf(kind)).toBe('REPORTS');
+      expect(wantsInApp(null, kind)).toBe(true);
+      expect(wantsPush(null, kind)).toBe(true);
+      expect(wantsEmail(null, kind)).toBe(false);
+      expect(wantsEmail(toStored([{ code: 'REPORTS', inApp: true, push: true, email: true }]), kind)).toBe(true);
+      expect(wantsPush(toStored([{ code: 'REPORTS', inApp: false, push: true }]), kind)).toBe(false);
+      expect(kindMuted({ mutedInApp: [], mutedPush: [], mutedKinds: { [kind]: null } }, kind)).toBe(true);
+    }
   });
 
   it('tercih yoksa her şey açık', () => {

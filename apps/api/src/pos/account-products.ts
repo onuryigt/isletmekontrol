@@ -12,6 +12,7 @@ import { allocate } from './money';
 import type { AllocationRow } from './payment-kinds';
 import { OPEN_RETURN } from './payments';
 import { priceOf } from './pricing';
+import { pointsBack, serviceOf, type RefundLine } from './refund-quote';
 import { SERVICE_ROW } from './split';
 
 export type ProductKind = 'PRODUCT' | 'SERVICE' | 'UNLISTED';
@@ -68,12 +69,22 @@ export function productTotals(charges: ProductCharge[]): AccountProduct[] {
   return [...out.values()].map((r) => ({ ...r, quantity: r.quantity === null ? null : Math.round(r.quantity * 1000) / 1000 })).sort((a, b) => b.amount - a.amount || (a.name ?? '').localeCompare(b.name ?? '', 'tr'));
 }
 
+/**
+ * İadenin ağırlıkları: kalemlerin para olarak dönen payı ve ayrı duran servis payı.
+ * Puan olarak dönen pay cariye yazılmamıştır, hiçbir kaleme yüklenmez.
+ */
+export function refundShares(r: { lines: RefundLine[]; payments: { kind?: string; amount?: number }[] }): { lineId: string; amount: number }[] {
+  const points = pointsBack(r);
+  return [...r.lines.map((l, i) => ({ lineId: l.lineId, amount: Math.max(0, l.amount - points.lines[i]) })),
+    { lineId: SERVICE_ROW, amount: Math.max(0, serviceOf(r.lines) - points.service) }];
+}
+
 /** Dönem verilmezse carinin bütün geçmişi okunur: adisyonlar parça parça, yalnız fiyatın istediği alanlarla gelir. */
 const BATCH = 1000;
 const DISCOUNT = { discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true } as const;
 const TICKET_FIELDS = {
-  id: true, ...DISCOUNT, serviceChargeType: true, serviceChargeValue: true, guestCount: true,
-  lines: { select: { id: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, removedAt: true, ...DISCOUNT } },
+  id: true, ...DISCOUNT, extraDiscounts: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true,
+  lines: { select: { id: true, kind: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, removedAt: true, ...DISCOUNT } },
   refunds: { where: { kind: { not: OPEN_RETURN }, saleId: { not: null } }, orderBy: { seq: 'asc' }, select: { payments: true, lines: true } },
 } satisfies Prisma.PosTicketSelect;
 
@@ -111,8 +122,8 @@ export async function accountProducts(tx: Tx, partyId: string, range: { from: st
       const l = lineOf.get(lineId);
       return { lineId, name, menuItemId: menuItemId ?? null, amount, quantity: quantity ?? (l?.net ? (l.quantity * amount) / l.net : null) };
     }),
-    refunds: (refundsOf.get(c.ticketId ?? '') ?? []).flatMap((r) => (r.payments as unknown as { paymentId: string; amount: number }[])
-      .filter((p) => p.paymentId === c.paymentId).map((p) => ({ amount: p.amount, lines: r.lines as unknown as { lineId: string; amount: number }[] }))),
+    refunds: (refundsOf.get(c.ticketId ?? '') ?? []).flatMap((r) => (r.payments as unknown as { paymentId: string; kind: string; amount: number }[])
+      .filter((p) => p.paymentId === c.paymentId).map((p, _, all) => ({ amount: p.amount, lines: refundShares({ lines: r.lines as unknown as RefundLine[], payments: all }) }))),
   })));
   return { items, total: total(items) };
 }

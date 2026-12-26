@@ -7,18 +7,18 @@ aciklama: Hesabı eşit ya da ürün seçerek bölün, nakit, kart, yemek kartı
     <h1>Hesap kapanır, gün sayılarak biter</h1>
     <div class="soz">
       <p>Kimin ne ödediğini ve çekmecede ne olması gerektiğini kasadan görürsünüz.</p>
-      <p class="eylem">{{kayit}}{{ornek Gün sonu ekranını açın | gun-sonu}}</p>
+      <p class="eylem">{{kayit}}{{goster}}</p>
     </div>
   </div>
-  <div class="kap acilis-ekran">{{ekran sayim | Kör sayım ekranı: 62 tane 200’lük, 48 tane 100’lük, toplam 19.805 lira | (max-width:699px) 100vw, 91vw | genis}}{{ekran tel-gun-sonu-sayim | Telefonda kör sayım, toplam 19.805 lira | 320px | telefon yalniz-tel}}</div>
+  <div class="kap acilis-ekran">{{ekran sayim | Kör sayım ekranı: 50 tane 200’lük, 43 tane 100’lük, sayılan nakit 16.255 lira | (max-width:699px) 100vw, 91vw | genis}}{{ekran tel-gun-sonu-sayim | Telefonda kör sayım, sayılan nakit 16.255 lira | 320px | telefon yalniz-tel}}</div>
 </section>
 
 <section class="kap pay" aria-labelledby="bol">
   <div class="ikili">
     <h2 id="bol">“Ben kendi yediğimi ödeyeyim”</h2>
-    <p>Masa 5’in hesabı 1.130 lira. İlk misafir kendi kebabını ve şalgamını, toplam 445 lirayı, kartla ödedi. İkincisi arkadaşına kebap ve künefe ısmarlıyor. Seçilen ürünlerin tutarı sağda yazar, kalan ürünler açık durur.</p>
+    <p>Masa 5’in hesabı 1.578,50 lira. İlk misafir bir Sezar salatayla üç limonatayı üstleniyor. Seçtiği ürünler 675 lira tutuyor, kalan 903,50 lira açık durur.</p>
   </div>
-  <div class="sahne">{{ekran bol | Masa 5’in hesabında seçilen Adana ve künefe için alınacak 635 lira | (max-width:699px) 100vw, 91vw}}</div>
+  <div class="sahne">{{ekran bol | Masa 5’in hesabında seçilen bir salata ve üç limonata için alınacak 675 lira | (max-width:699px) 100vw, 91vw}}</div>
 </section>
 
 <section class="kap pay karsi" aria-labelledby="esit">
@@ -57,11 +57,11 @@ aciklama: Hesabı eşit ya da ürün seçerek bölün, nakit, kart, yemek kartı
   <div class="akis-yan">
     <ol class="akis">
       <li><h3>Kontroller</h3><p>Açık adisyon, bekleyen ödeme ya da kuryedeki nakit varsa ekran söyler. Önce bunlar kapanır.</p></li>
-      <li><h3>Sayım</h3><p>62 tane 200’lük, 48 tane 100’lük. Adedi yazarsınız, tutarı kasa toplar. Olması gereken tutar bu sırada görünmez.</p></li>
-      <li><h3>Fark</h3><p>Açılış parası, nakit satış ve kasadan yapılan giderler hesaplanır. Bu örnekte 19.825 lira olmalıydı, 19.805 sayıldı.</p></li>
+      <li><h3>Sayım</h3><p>50 tane 200’lük, 43 tane 100’lük. Adedi yazarsınız, tutarı kasa toplar. Olması gereken tutar bu sırada görünmez.</p></li>
+      <li><h3>Fark</h3><p>Açılış parası, nakit satış ve kasadan yapılan giderler hesaplanır. Bu örnekte 16.275 lira olmalıydı, 16.255 sayıldı.</p></li>
       <li><h3>Kapanış</h3><p>Yarına kalacak para çekmecede bırakılır, gerisi teslim edilir. Gün sonu raporu fiş yazıcısından basılır, <a href="raporlar.html">panelde</a> de saklanır.</p></li>
     </ol>
-    <div class="yapis">{{ekran kapanis-kesit | Nakit ve diğer ödemelerin dökümü. Beklenen 19.825, sayılan 19.805, eksik 20 lira | (max-width:899px) 100vw, 53vw | genis}}{{ekran tel-gun-sonu-kapanis | Telefonda gün sonu. Beklenen 19.825, sayılan 19.805, eksik 20 lira | 320px | telefon yalniz-tel}}<p class="altyazi">20 lira eksik. Fark, kasiyer daha çıkmadan görünür. Karekod satırı elle kaydedilen bir ödeme türüdür, bankadan kendiliğinden gelmez.</p></div>
+    <div class="yapis">{{ekran kapanis-kesit | Nakit ve kart dökümü. Beklenen nakit 16.275, sayılan 16.255, eksik 20 lira | (max-width:899px) 100vw, 53vw | genis}}{{ekran tel-gun-sonu-kapanis | Telefonda gün sonu. Beklenen nakit 16.275, sayılan 16.255, eksik 20 lira | 320px | telefon yalniz-tel}}<p class="altyazi">20 lira eksik. Fark, kasiyer daha çıkmadan görünür.</p></div>
   </div>
 </section>
 

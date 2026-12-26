@@ -8,8 +8,9 @@
  *   vardiya yazılamaz; yönetici saati ya da kişiyi değiştirir.
  * - **Uyarı (WARN):** iki vardiya arasında dinlenme süresi kısa
  *   (kapanış → açılış), haftalık planlanan süre işletmenin haftalık sınırını
- *   aşıyor, kişi o saatlerde uygun olmadığını bildirmiş. Yönetici onaylarsa
- *   yazılır.
+ *   aşıyor, kişi o saatlerde uygun olmadığını bildirmiş, vardiyanın istasyonu
+ *   kişinin istasyonları dışında. Yönetici onaylarsa yazılır. Dinlenme, ardışık
+ *   gün, kadro ve haftalık sınır işletme kuralıyla engele çevrilebilir.
  *
  * Bu dosyanın üst yarısı saf mantıktır (veritabanına dokunmaz); alt yarısı
  * gereken kayıtları yükler.
@@ -25,9 +26,9 @@ import { loadSlots } from './availability.service';
 import { dayStartIn } from '../reports/period';
 import { DAY, dayIn } from './dates';
 import { LimitSource, loadEffectiveLimits } from './planning-limits';
-import { consecutiveRun, DEFAULT_PLANNING_RULES, headcountIn, PlanningMode, PlanningRuleValues, ruleWindow, clockOf, StaffingRuleLike } from './planning-rules';
+import { consecutiveRun, DEFAULT_PLANNING_RULES, headcountIn, PlanningMode, PlanningRuleValues, ruleValues, ruleWindow, clockOf, StaffingRuleLike } from './planning-rules';
 
-export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING' | 'DAILY_HOURS' | 'WORK_DAY';
+export type ShiftIssueKind = 'OVERLAP' | 'LEAVE' | 'REST' | 'WEEKLY_HOURS' | 'AVAILABILITY' | 'CONSECUTIVE_DAYS' | 'STAFFING' | 'DAILY_HOURS' | 'WORK_DAY' | 'STATION';
 export type ShiftIssueSeverity = 'BLOCK' | 'WARN';
 
 export interface ShiftIssueShift {
@@ -118,6 +119,8 @@ export interface ShiftIssueInput {
    * sınırlarla daraltılmış olarak gelir.
    */
   limits?: { dailyMaxMinutes: number | null; workDays: number[]; weeklySource: LimitSource };
+  /** Vardiyanın istasyonu kişinin çalıştığı istasyonlardan değilse o istasyonların adları. */
+  otherStations?: string[];
 }
 
 const minutesBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 60_000);
@@ -286,11 +289,17 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
     const planned = plannedWeekMinutes(others, week, timeZone) + minutesBetween(start, end);
     if (planned > input.weeklyLimitMinutes) {
       const source = input.limits?.weeklySource ?? 'BUSINESS';
-      warns.push({
+      const blocksIt = rules.weeklyMode === 'BLOCK';
+      (blocksIt ? blocks : warns).push({
         kind: 'WEEKLY_HOURS',
-        severity: 'WARN',
-        message:
-          source === 'BUSINESS'
+        severity: blocksIt ? 'BLOCK' : 'WARN',
+        message: blocksIt
+          ? say(
+              tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; haftada en fazla {sinir} yazılabilir.'),
+              tmsg('Bu kişi bu vardiyayla o hafta {plan} planlanmış oluyor; haftada en fazla {sinir} yazılabilir.'),
+              { plan: hoursText(planned), sinir: hoursText(input.weeklyLimitMinutes) },
+            )
+          : source === 'BUSINESS'
             ? say(
                 tmsg('{ad} bu vardiyayla o hafta {plan} planlanmış oluyor; haftalık normal çalışma {sinir}. Aşan süre fazla mesai sayılır.'),
                 tmsg('Bu kişi bu vardiyayla o hafta {plan} planlanmış oluyor; haftalık normal çalışma {sinir}. Aşan süre fazla mesai sayılır.'),
@@ -350,6 +359,14 @@ export function evaluateShift(input: ShiftIssueInput): ShiftIssue[] {
     });
   }
 
+  if (input.otherStations?.length) {
+    warns.push({
+      kind: 'STATION',
+      severity: 'WARN',
+      message: say(tmsg('{ad} şu istasyonlarda çalışıyor: {istasyonlar}.'), tmsg('Bu kişi şu istasyonlarda çalışıyor: {istasyonlar}.'), { istasyonlar: input.otherStations.join(', ') }),
+    });
+  }
+
   const a = input.availability;
   if (a && (a.status === 'UNAVAILABLE' || a.status === 'OUTSIDE')) {
     warns.push({ kind: 'AVAILABILITY', severity: 'WARN', message: a.message ?? say(tmsg('{ad} bu saatlerde uygun olmadığını bildirdi.'), tmsg('Bu kişi bu saatlerde uygun olmadığını bildirdi.'), {}) });
@@ -388,9 +405,7 @@ export interface IssueBranch {
 /** İşletmenin planlama kuralları; kayıt yoksa varsayılanlar (11 saat dinlenme uyarısı). */
 export async function planningRulesOf(tx: Tx, businessId: string): Promise<PlanningRuleValues> {
   const row = await tx.planningRule.findUnique({ where: { businessId } });
-  return row
-    ? { minRestHours: row.minRestHours, restMode: row.restMode, maxConsecutiveDays: row.maxConsecutiveDays, consecutiveMode: row.consecutiveMode }
-    : DEFAULT_PLANNING_RULES;
+  return ruleValues(row);
 }
 
 /**
@@ -452,6 +467,7 @@ export interface PersonIssues {
 /**
  * Bir ya da birkaç kişi için aynı saat aralığının denetimi (kişi başına ayrı
  * sorgu atmadan). `exceptIds`: sayılmayacak vardiyalar (düzenlenen vardiya).
+ * `stationId`: vardiyanın istasyonu; verilirse kişinin istasyon sınırına bakılır.
  */
 export async function loadShiftIssues(
   tx: Tx,
@@ -460,6 +476,7 @@ export async function loadShiftIssues(
   end: Date,
   branch: IssueBranch,
   exceptIds: string[] = [],
+  stationId: string | null = null,
 ): Promise<Map<string, PersonIssues>> {
   const out = new Map<string, PersonIssues>();
   if (!people.length) return out;
@@ -501,6 +518,13 @@ export async function loadShiftIssues(
     loadEffectiveLimits(tx, ids, { weeklyLimitMinutes: null, rules }),
   ]);
   const week = weekOf(start, timeZone);
+  // Kişi başka işletmede de çalışabilir; yalnız bu işletmenin açık istasyonlarına bakılır.
+  const limited = stationId ? [...new Set([...personLimits.values()].flatMap((l) => l.stationIds.value))] : [];
+  const stationNames = new Map(
+    limited.length
+      ? (await tx.station.findMany({ where: { id: { in: limited }, businessId: branch.businessId, archivedAt: null }, select: { id: true, name: true } })).map((s) => [s.id, s.name])
+      : [],
+  );
   for (const p of people) {
     const others: OtherShift[] = shifts
       .filter((s) => s.membershipId === p.membershipId)
@@ -524,6 +548,7 @@ export async function loadShiftIssues(
         weeklyLimitMinutes: weekly,
         availability,
         rules: lim?.rules ?? rules,
+        otherStations: stationId && !lim?.stationIds.value.includes(stationId) ? (lim?.stationIds.value ?? []).flatMap((id) => stationNames.get(id) ?? []) : undefined,
         limits: lim
           ? {
               dailyMaxMinutes: lim.dailyMaxMinutes.value,
@@ -544,4 +569,39 @@ export async function loadShiftIssues(
     });
   }
   return out;
+}
+
+type Times = { startsAt: Date; endsAt: Date };
+
+/** Vardiya kişinin aynı haftasında kalıyor ve uzamıyorsa haftalık toplam artmaz. */
+export function weekNotLonger(before: Times, after: Times, timeZone: string): boolean {
+  return (
+    weekOf(before.startsAt, timeZone).monday === weekOf(after.startsAt, timeZone).monday &&
+    after.endsAt.getTime() - after.startsAt.getTime() <= before.endsAt.getTime() - before.startsAt.getTime()
+  );
+}
+
+/** Sınırı zaten aşmış haftada toplamı artırmayan değişiklik engellenmez; engel uyarıya iner. */
+export function relaxWeekly(found: PersonIssues): PersonIssues {
+  const issues = found.issues.map((i) => (i.kind === 'WEEKLY_HOURS' ? { ...i, severity: 'WARN' as const } : i));
+  return { ...found, issues: [...blockingIssues(issues), ...warningIssues(issues)] };
+}
+
+/**
+ * Haftalık sınır engel kipindeyse ve bu vardiya sınırı aşıyorsa nedeni, yoksa
+ * null. Açık vardiya seçimi ve vardiya talebi onayı uyarı sormadan yazdığı için
+ * yalnız engeli buradan dener. `instead`: kişinin karşılığında bıraktığı vardiya.
+ */
+export async function weeklyBlock(
+  tx: Tx,
+  person: { membershipId: string; name?: string },
+  times: Times,
+  branch: IssueBranch,
+  exceptIds: string[] = [],
+  instead?: Times,
+): Promise<string | null> {
+  if ((await planningRulesOf(tx, branch.businessId)).weeklyMode !== 'BLOCK') return null;
+  if (instead && weekNotLonger(instead, times, branch.timezone ?? branch.business.timezone)) return null;
+  const found = (await loadShiftIssues(tx, [person], times.startsAt, times.endsAt, branch, exceptIds)).get(person.membershipId)!;
+  return found.issues.find((i) => i.kind === 'WEEKLY_HOURS' && i.severity === 'BLOCK')?.message ?? null;
 }

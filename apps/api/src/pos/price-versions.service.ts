@@ -32,6 +32,8 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { changeRows, rowsOf } from '../audit/changes';
+import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
@@ -93,10 +95,13 @@ export function draftPrice(tx: Tx, access: Access, { businessId, ...line }: Draf
   return draftPrices(tx, access, businessId, [line]);
 }
 
+/** Fiyatı yazan: oturumdaki kişi ya da adıyla dış program (`membershipId` boş). */
+export type CatalogActor = Access | { accountId: string; userId: null; membershipId: null; name: string; keyPrefix: string };
+
 /** Fiyatları açık taslağa toplu yazar; taslağın numarası döner. */
-export async function draftPrices(tx: Tx, access: Access, businessId: string, lines: DraftLine[]) {
+export async function draftPrices(tx: Tx, access: CatalogActor, businessId: string, lines: DraftLine[]) {
   await lockVersions(tx, businessId);
-  const name = await actorName(tx, access);
+  const name = 'name' in access ? access.name : await actorName(tx, access);
   const { version } = await openDraft(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name });
   await putLines(tx, access.accountId, version.id, lines);
   await tx.posPriceVersion.update({ where: { id: version.id }, data: { updatedAt: new Date() } });
@@ -173,8 +178,8 @@ const scheduleIds = (lines: { scheduleId: string | null }[]) => lines.map((l) =>
 /** Kalemlerin ileri tarihli kayıtları. Kimlikler tek dizi değişkeniyle gider: kalem sayısı sorgunun değişken sınırını (32.767) aşabilir. */
 const scheduleStates = (tx: Tx, accountId: string, ids: string[]) =>
   tx.$queryRaw<{ id: string; appliedAt: Date | null; cancelledAt: Date | null }[]>`
-    SELECT id::text AS id, applied_at AS "appliedAt", cancelled_at AS "cancelledAt" FROM pos_menu_price_schedules
-    WHERE id = ANY(${ids}::uuid[]) AND account_id = ${accountId}::uuid`;
+    SELECT s.id::text AS id, s.applied_at AS "appliedAt", s.cancelled_at AS "cancelledAt"
+    FROM ${idList(ids)} JOIN pos_menu_price_schedules s ON s.id = w.id WHERE s.account_id = ${accountId}::uuid`;
 
 /**
  * İleri tarihli versiyonların durumunu günceller: zamanı gelmiş fiyatlar önce
@@ -443,7 +448,7 @@ export class PosPriceVersionsService {
         const item = items.get(l.itemId)!;
         const old = w.current(item, l.branchId, l.channel);
         if (at) return { id: l.id, old, schedule: randomUUID() };
-        const done = l.channel && l.branchId ? w.setChannel(item.id, l.branchId, l.channel, l.newPrice) : l.branchId ? w.setBranch(a, item, l.branchId, l.newPrice, note) : w.setDefault(a, item, l.newPrice, note);
+        const done = l.channel && l.branchId ? w.setChannel(a, item, l.branchId, l.channel, l.newPrice, note) : l.branchId ? w.setBranch(a, item, l.branchId, l.newPrice, note) : w.setDefault(a, item, l.newPrice, note);
         if (done) changed += 1;
         return { id: l.id, old };
       });
@@ -463,7 +468,7 @@ export class PosPriceVersionsService {
         where: { id },
         data: at ? { status: 'SCHEDULED', effectiveAt: at, publishedByName: who } : { status: 'PUBLISHED', effectiveAt: now, publishedAt: now, publishedByName: who },
       });
-      await audit(tx, access, { action: at ? 'pos.price_version_scheduled' : 'pos.price_version_published', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, lines: lines.length, changed, effectiveAt: row.effectiveAt } });
+      await audit(tx, access, { action: at ? 'pos.price_version_scheduled' : 'pos.price_version_published', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, lines: lines.length, changed, effectiveAt: row.effectiveAt, ...changeRows(lines.flatMap((l, i) => rowsOf({ item: items.get(l.itemId)!.name, branchId: l.branchId, channel: l.channel }, { price: updates[i].old }, { price: l.newPrice }))) } });
       return { version: this.view(row, lines.length), changed };
     }, { timeoutMs: 60_000 });
   }
@@ -480,9 +485,12 @@ export class PosPriceVersionsService {
       const draft = await tx.posPriceVersion.findFirst({ where: { businessId: v.businessId, status: 'DRAFT' }, select: { number: true } });
       if (draft) throw bad('POS_VERSION_DRAFT_OPEN', tmsg('Açık bir taslak var (#{number}). Önce onu yayınlayın ya da atın.', { number: draft.number }));
       const lines = await tx.posPriceVersionItem.findMany({ where: { versionId: id }, select: { scheduleId: true } });
+      // Liste birleştirilmez, bir kez açılıp aranır (IS TRUE bunu zorunlu kılar): bekleyenler dizini boşken alınan
+      // istatistikte planlayıcı tek satır bekleyip listeyi her fiyat için baştan tarıyordu (35.000 fiyat: iki dakika).
       const cancelled = await tx.$executeRaw`
-        UPDATE pos_menu_price_schedules SET cancelled_at = ${now}::timestamp
-        WHERE id = ANY(${scheduleIds(lines)}::uuid[]) AND account_id = ${access.accountId}::uuid AND applied_at IS NULL AND cancelled_at IS NULL`;
+        UPDATE pos_menu_price_schedules s SET cancelled_at = ${now}::timestamp
+        WHERE s.account_id = ${access.accountId}::uuid AND s.applied_at IS NULL AND s.cancelled_at IS NULL
+          AND (s.id IN (SELECT w.id FROM ${idList(scheduleIds(lines))})) IS TRUE`;
       await tx.posPriceVersionItem.updateMany({ where: { versionId: id }, data: { scheduleId: null } });
       const row = await tx.posPriceVersion.update({ where: { id }, data: { status: 'DRAFT', effectiveAt: null, publishedByName: null } });
       await audit(tx, access, { action: 'pos.price_version_unscheduled', entityType: 'PosPriceVersion', entityId: id, meta: { number: v.number, cancelled } });

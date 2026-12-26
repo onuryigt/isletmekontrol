@@ -156,6 +156,8 @@ export interface OwnKeyRoute {
   label: string;
   model: string;
   client: OwnKeyClient;
+  /** Görevin modeli hata verirse denenecek ana model; ikisi aynıysa yok. */
+  spare?: OwnKeyRoute;
 }
 
 @Injectable()
@@ -394,7 +396,8 @@ export class OwnKeysService {
     const provider = row.provider as OwnKeyProvider;
     // Göreve ayrı model seçildiyse o, yoksa anahtarın ana modeli.
     const model = (task && taskModelsOf(row.taskModels)[task]) || row.model;
-    return { id: row.id, provider, label: PROVIDER_INFO[provider].label, model, client: this.client(row, model) };
+    const at = (m: string): OwnKeyRoute => ({ id: row.id, provider, label: PROVIDER_INFO[provider].label, model: m, client: this.client(row, m) });
+    return { ...at(model), ...(model === row.model ? {} : { spare: at(row.model) }) };
   }
 
   /** İsteği çalıştırır, kullanımı ya da hatayı anahtarın satırına yazar. */

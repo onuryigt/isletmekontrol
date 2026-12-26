@@ -8,9 +8,13 @@
  */
 import { t, type Lang } from '../i18n/dictionary';
 import { moneyHead, moneyUnit } from '../sales/currency';
+import { criticalRows, type StockDigestRow } from '../stock/stock-digest';
 
-export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'budget', 'mobile', 'chart', 'alerts'] as const;
+export const SECTION_KEYS = ['totals', 'branches', 'products', 'categories', 'payments', 'hours', 'franchise', 'budget', 'mobile', 'chart', 'alerts', 'stockCritical', 'stockOnHand'] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
+
+/** Satış görme izni isteyen bölümler; stok bölümleri yalnız stok izni ister. */
+export const SALES_SECTIONS: ReadonlySet<SectionKey> = new Set(SECTION_KEYS.filter((k) => k !== 'stockCritical' && k !== 'stockOnHand'));
 
 export const SECTION_CATALOG: { key: SectionKey; label: string; description: string }[] = [
   { key: 'totals', label: 'Ciro özeti', description: 'Net ciro, fiş sayısı, ortalama hesap, indirim, iptal ve iade; önceki döneme göre değişim.' },
@@ -27,9 +31,12 @@ export const SECTION_CATALOG: { key: SectionKey; label: string; description: str
   // u-rapor-satis (28, 58)
   { key: 'chart', label: 'Satış grafiği (görsel)', description: 'Günlükte saat saat, haftalıkta gün gün net ciro sütun grafiği; e-postaya görsel (SVG) olarak eklenir.' },
   { key: 'alerts', label: 'Eşik uyarıları', description: 'Olağandışı ikram yapan personel-günler, saat başı cirosu alt eşiğin altında kalan personel ve planlanan–gerçekleşen çalışma farkı eşiği aşan kişiler (Satış raporu eşikleri). Uyarı yoksa "uyarı yok" yazar.' },
+  { key: 'stockCritical', label: 'Kritik stok', description: 'Kritik seviyenin altına düşen ürünler, şube şube: kalan miktar ve kritik seviye. Yalnız stok görme izni olan alıcıya yazılır.' },
+  { key: 'stockOnHand', label: 'Eldeki stok', description: 'Şubelerdeki ürün miktarları ve son alış fiyatıyla değerleri, gönderildiği andaki durumla. Yalnız stok görme izni olan alıcıya yazılır.' },
 ];
 
-export type Frequency = 'DAILY' | 'WEEKLY';
+export const FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY'] as const;
+export type Frequency = (typeof FREQUENCIES)[number];
 
 export const WEEKDAY_LABELS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
@@ -89,6 +96,8 @@ export function addDays(day: string, n: number): string {
 export interface Schedule {
   frequency: Frequency;
   weekday: number | null;
+  /** Aylıkta gönderim günü (1-31); kısa ayda ayın son günü. */
+  monthDay?: number | null;
   sendHour: number;
   timeZone: string;
 }
@@ -97,26 +106,32 @@ export interface Schedule {
 export function nextRunAt(s: Schedule, after: Date): Date {
   const local = localParts(after, s.timeZone);
   let day = dayStr(local.y, local.m, local.d);
-  for (let i = 0; i < 15; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     const [y, m, d] = day.split('-').map(Number);
     const at = zonedInstant(y, m, d, s.sendHour, s.timeZone);
     const wd = ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1;
-    const dayOk = s.frequency === 'DAILY' || wd === (s.weekday ?? 1);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const dayOk = s.frequency === 'DAILY' || (s.frequency === 'MONTHLY' ? d === Math.min(s.monthDay ?? 1, lastDay) : wd === (s.weekday ?? 1));
     if (dayOk && at.getTime() > after.getTime()) return at;
     day = addDays(day, 1);
   }
-  // Ulaşılmaz: 15 gün içinde her zaman bir gün bulunur.
+  // Ulaşılmaz: 40 gün içinde her zaman bir gün bulunur.
   return new Date(after.getTime() + DAY_MS);
 }
 
 /**
  * Gönderimin özetlediği dönem: günlükte gönderim gününden önceki gün,
- * haftalıkta önceki yedi gün (dün dahil). Anahtar aynı dönemin iki kez
- * gönderilmesini engeller.
+ * haftalıkta önceki yedi gün (dün dahil), aylıkta önceki takvim ayı. Anahtar
+ * aynı dönemin iki kez gönderilmesini engeller.
  */
 export function periodFor(s: Pick<Schedule, 'frequency' | 'timeZone'>, at: Date): { from: string; to: string; key: string } {
   const local = localParts(at, s.timeZone);
   const today = dayStr(local.y, local.m, local.d);
+  if (s.frequency === 'MONTHLY') {
+    const to = addDays(dayStr(local.y, local.m, 1), -1);
+    const from = `${to.slice(0, 7)}-01`;
+    return { from, to, key: `M:${from}` };
+  }
   const to = addDays(today, -1);
   const from = s.frequency === 'DAILY' ? to : addDays(today, -7);
   return { from, to, key: `${s.frequency === 'DAILY' ? 'D' : 'W'}:${from}` };
@@ -124,6 +139,7 @@ export function periodFor(s: Pick<Schedule, 'frequency' | 'timeZone'>, at: Date)
 
 export function scheduleLabel(s: Schedule): string {
   const hour = `${pad(s.sendHour)}:00`;
+  if (s.frequency === 'MONTHLY') return `Her ayın ${(s.monthDay ?? 1) >= 31 ? 'son günü' : `${s.monthDay ?? 1}. günü`} ${hour}`;
   return s.frequency === 'DAILY' ? `Her gün ${hour}` : `Her ${WEEKDAY_LABELS[(s.weekday ?? 1) - 1]} ${hour}`;
 }
 
@@ -165,6 +181,10 @@ export interface DigestData {
   budgetHidden?: boolean;
   /** u-rapor-isletme: müşteri uygulaması (işletme başına); uygulama yetkisi yoksa null. */
   mobile?: DigestMobileRow[] | null;
+  /** Stok satırları (şube × ürün); stok bölümü seçilmediyse ya da izin yoksa boş. */
+  stock?: StockDigestRow[] | null;
+  /** Alıcının görme izni olmayan bölümler: e-postaya ve eklere hiç yazılmaz. */
+  hidden?: SectionKey[];
 }
 
 export interface DigestBudgetRow {
@@ -207,6 +227,8 @@ export interface DigestInput {
   appName: string;
   link: string;
   test?: boolean;
+  /** Başlığın altına yazılan ek bilgiler (ör. ekteki rapor dosyası). */
+  notes?: string[];
 }
 
 /** Kuruş → "1.234,50 TL"; `unit` başka para biriminin yazısıdır. */
@@ -237,13 +259,38 @@ interface Block {
   empty: string;
 }
 
+/** E-posta gövdesinde bir stok bölümünün en çok satırı; tamamı stok durumu sayfasında ve XLSX ekindedir. */
+const STOCK_ROWS = 50;
+
+function stockBlock(key: 'stockCritical' | 'stockOnHand', rows: StockDigestRow[], lang: Lang): Block {
+  const critical = key === 'stockCritical';
+  const list = critical ? criticalRows(rows) : rows;
+  const amount = (r: StockDigestRow) => `${qty(r.quantity)} ${r.unit}`;
+  const more = list.length - STOCK_ROWS;
+  return {
+    title: critical ? t(lang, 'Kritik stok (gönderim anındaki durum)') : t(lang, 'Eldeki stok (gönderim anındaki durum)'),
+    head: [t(lang, 'Şube'), t(lang, 'Ürün'), t(lang, 'Kalan'), critical ? t(lang, 'Kritik seviye') : t(lang, 'Değer')],
+    rows: [
+      ...list.slice(0, STOCK_ROWS).map((r) => [r.branch, r.name, amount(r), critical ? `${qty(r.criticalLevel ?? 0)} ${r.unit}` : r.value === null ? '—' : moneyText(r.value, moneyUnit(r.currency))]),
+      ...(more > 0 ? [[t(lang, '{n} satır daha var; tamamı stok durumu sayfasındadır.', { n: more }), '', '', '']] : []),
+    ],
+    empty: critical ? t(lang, 'Kritik seviyenin altında ürün yok.') : t(lang, 'Elde stok yok.'),
+  };
+}
+
+const writes = (data: DigestData, key: SectionKey) => !data.hidden?.includes(key);
+
 function blocks(data: DigestData, sections: SectionKey[], lang: Lang = 'tr'): Block[] {
   const out: Block[] = [];
   const unit = moneyUnit(data.currency);
   const money = (kurus: number | null) => (kurus === null ? '—' : moneyText(kurus, unit));
   const tot = data.totals;
   for (const key of SECTION_KEYS) {
-    if (!sections.includes(key) || (key === 'budget' && data.budgetHidden)) continue;
+    if (!sections.includes(key) || !writes(data, key) || (key === 'budget' && data.budgetHidden)) continue;
+    if (key === 'stockCritical' || key === 'stockOnHand') {
+      if (data.stock) out.push(stockBlock(key, data.stock, lang));
+      continue;
+    }
     if (key === 'totals') {
       const ch = data.compare?.change;
       out.push({
@@ -332,13 +379,16 @@ export function renderDigest(input: DigestInput, data: DigestData, lang: Lang = 
   const period = periodLabel(data.period);
   const subject = `${input.test ? t(lang, '[Deneme] ') : ''}${input.name} · ${period}`;
   const list = blocks(data, input.sections, lang);
-  const noSales = data.totals.receipts === 0 && data.totals.net === 0;
+  // Yalnız stok ya da rapor dosyası giden e-postada satıştan söz edilmez.
+  const noSales = input.sections.some((k) => SALES_SECTIONS.has(k) && writes(data, k)) && data.totals.receipts === 0 && data.totals.net === 0;
+  const notes = input.notes ?? [];
   const footer = t(lang, 'Bu e-postayı {app} üzerindeki rapor aboneliği gönderdi. Aboneliği panelde Raporlar › Rapor dosyaları ve abonelikler sayfasından değiştirebilir ya da kapatabilirsiniz.', { app: '{app}' });
   const lines: string[] = [];
   if (input.test) lines.push(t(lang, 'Bu bir deneme gönderimidir.'), '');
   lines.push(`${input.name}`, t(lang, 'Dönem: {period}', { period }), t(lang, 'Kapsam: {scope}', { scope: input.scopeLabel }));
   if (data.compare) lines.push(t(lang, 'Karşılaştırma: {period}', { period: periodLabel(data.compare) }));
   lines.push('');
+  if (notes.length) lines.push(...notes, '');
   if (noSales) lines.push(t(lang, 'Bu dönemde satış kaydı yok.'), '');
   for (const b of list) {
     lines.push(b.title.toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : lang));
@@ -363,6 +413,7 @@ export function renderDigest(input: DigestInput, data: DigestData, lang: Lang = 
     input.test ? `<p style="background:#fff0c9;padding:8px 12px;border-radius:6px">${escapeHtml(t(lang, 'Bu bir deneme gönderimidir.'))}</p>` : '',
     `<h1 style="font-size:20px;margin:0 0 4px">${escapeHtml(input.name)}</h1>`,
     `<p style="margin:0;color:#596468">${escapeHtml(t(lang, 'Dönem: {period}', { period }))} · ${escapeHtml(t(lang, 'Kapsam: {scope}', { scope: input.scopeLabel }))}${data.compare ? ` · ${escapeHtml(t(lang, 'Karşılaştırma: {period}', { period: periodLabel(data.compare) }))}` : ''}</p>`,
+    ...notes.map((n) => `<p>${escapeHtml(n)}</p>`),
     noSales ? `<p>${escapeHtml(t(lang, 'Bu dönemde satış kaydı yok.'))}</p>` : '',
     tables,
     `<p style="margin-top:24px"><a href="${escapeHtml(input.link)}">${escapeHtml(t(lang, 'Ayrıntıları panelde aç'))}</a></p>`,
@@ -456,7 +507,9 @@ export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'sco
   const tot = data.totals;
   const head = (text: string) => moneyHead(text, data.currency);
   const ch = data.compare?.change;
-  const sheets: DigestSheet[] = [
+  const on = (k: SectionKey) => input.sections.includes(k) && writes(data, k);
+  // Özet sayfası ciro yazar: satış bölümü gitmeyen alıcının ekinde olmaz.
+  const sheets: DigestSheet[] = !input.sections.some((k) => SALES_SECTIONS.has(k) && writes(data, k)) ? [] : [
     {
       name: t(lang, 'Özet'),
       widths: [28, 18, 22],
@@ -477,7 +530,6 @@ export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'sco
       ],
     },
   ];
-  const on = (k: SectionKey) => input.sections.includes(k);
   if (on('branches')) sheets.push({ name: t(lang, 'Şubeler'), widths: [30, 30, 16, 10, 12], rows: [[t(lang, 'İşletme'), t(lang, 'Şube'), head(t(lang, 'Net ciro (TL)')), t(lang, 'Fiş'), t(lang, 'Değişim (%)')], ...data.branches.map((b) => [b.businessName, b.branchName, tl(b.net), b.receipts, b.change])] });
   if (on('products')) sheets.push({ name: t(lang, 'Ürünler'), widths: [36, 10, 16], rows: [[t(lang, 'Ürün'), t(lang, 'Adet'), head(t(lang, 'Tutar (TL)'))], ...data.products.map((p) => [p.name, p.quantity, tl(p.revenue)])] });
   if (on('categories')) sheets.push({ name: t(lang, 'Kategoriler'), widths: [30, 10, 16], rows: [[t(lang, 'Kategori'), t(lang, 'Adet'), head(t(lang, 'Ciro (TL)'))], ...data.categories.map((c) => [c.category, c.quantity, tl(c.revenue)])] });
@@ -492,6 +544,13 @@ export function digestSheets(input: Pick<DigestInput, 'name' | 'sections' | 'sco
   }
   if (on('alerts') && data.alerts) sheets.push({ name: t(lang, 'Uyarılar'), widths: [16, 12, 24, 28, 60], rows: [[t(lang, 'Uyarı'), t(lang, 'Gün'), t(lang, 'Şube'), t(lang, 'Personel'), t(lang, 'Ayrıntı')], ...data.alerts.rows.map((r) => [r.kind, r.day || null, r.branch, r.staff, r.detail])] });
   if (on('hours')) sheets.push({ name: t(lang, 'Saatler'), widths: [14, 16, 10], rows: [[t(lang, 'Saat'), head(t(lang, 'Net ciro (TL)')), t(lang, 'Fiş')], ...data.hours.map((h) => [`${pad(h.hour)}:00–${pad((h.hour + 1) % 24)}:00`, tl(h.net), h.receipts])] });
+  if (data.stock) {
+    const headRow = [t(lang, 'İşletme'), t(lang, 'Şube'), t(lang, 'Stok kodu'), t(lang, 'Ürün'), t(lang, 'Kategori'), t(lang, 'Kalan'), t(lang, 'Birim'), t(lang, 'Kritik seviye'), t(lang, 'Değer'), t(lang, 'Para birimi')];
+    const row = (r: StockDigestRow) => [r.business, r.branch, r.code, r.name, r.category, r.quantity, r.unit, r.criticalLevel, r.value === null ? null : tl(r.value), r.currency];
+    const widths = [24, 24, 14, 32, 20, 12, 8, 14, 14, 12];
+    if (on('stockCritical')) sheets.push({ name: t(lang, 'Kritik stok'), widths, rows: [headRow, ...criticalRows(data.stock).map(row)] });
+    if (on('stockOnHand')) sheets.push({ name: t(lang, 'Eldeki stok'), widths, rows: [headRow, ...data.stock.map(row)] });
+  }
   return sheets;
 }
 

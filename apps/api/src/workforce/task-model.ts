@@ -151,10 +151,27 @@ export function finishedOnTime(t: { dueAt: Date | null; completedAt: Date | null
   return !(t.dueAt && t.completedAt && t.completedAt > t.dueAt);
 }
 
-/** Değerlendirme bekleyen görev kaç saattir bekliyor. */
-export function waitingHours(completedAt: Date, now: Date): number {
-  return Math.max(0, Math.floor((now.getTime() - completedAt.getTime()) / 3_600_000));
+/** Planlı ve gerçek süre (dakika) ile farkı. Başlatılmadan bitirilen görevin gerçek süresi bilinmez. */
+export function taskDurations(t: { plannedStartAt: Date | null; dueAt: Date | null; startedAt: Date | null; completedAt: Date | null }) {
+  const minutes = (a: Date | null, b: Date | null) => (a && b ? Math.max(0, Math.round((b.getTime() - a.getTime()) / 60_000)) : null);
+  const plannedMinutes = minutes(t.plannedStartAt, t.dueAt);
+  const actualMinutes = minutes(t.startedAt, t.completedAt);
+  return { plannedMinutes, actualMinutes, durationDifferenceMinutes: plannedMinutes !== null && actualMinutes !== null ? actualMinutes - plannedMinutes : null };
 }
+
+/** Değerlendirme bekleyen görev kaç saattir bekliyor. */
+export function waitingHours(since: Date, now: Date): number {
+  return Math.max(0, Math.floor((now.getTime() - since.getTime()) / 3_600_000));
+}
+
+/**
+ * Değerlendirmenin beklemeye başladığı an. Merkez onaylı görev onaylanana dek
+ * değerlendirilemez; süre şubenin bitirdiği andan değil onaydan başlar.
+ */
+export const reviewableSince = (t: { completedAt: Date | null; approvedAt: Date | null }) => t.approvedAt ?? t.completedAt;
+
+/** `reviewableSince` için sorgu koşulu. */
+export const reviewableIn = (range: { gte?: Date; lt?: Date }) => ({ OR: [{ approvedAt: null, completedAt: range }, { approvedAt: range }] });
 
 /** Bu süreden uzun bekleyen değerlendirme "geciken" sayılır. */
 export const REVIEW_LATE_HOURS = 48;

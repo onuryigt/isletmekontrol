@@ -149,6 +149,7 @@ export const LIMITS = {
     { name: 'forgot-ip', limit: 20, windowSec: HOUR, by: ['ip'] },
     { name: 'forgot', limit: 5, windowSec: HOUR, by: ['ip', 'email'] },
   ],
+  passwordResetCheck: [{ name: 'reset-check', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
   passwordReset: [{ name: 'reset', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
   /** u-merkez G10: giriş ikinci adımı; asıl hatalı kod sınırı serviste (kişi başına 15 dk'da 5). */
   loginTwoFactor: [{ name: 'login-2fa', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
@@ -178,6 +179,10 @@ export const LIMITS = {
   kioskPair: [{ name: 'kiosk-pair', limit: 20, windowSec: 15 * MIN, by: ['ip'] }],
   /** Kiosk her 20 sn'de yeni QR ister; aynı ağda birden çok kiosk olabilir. */
   kioskQr: [{ name: 'kiosk-qr', limit: 900, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Kasa personeli ekleme: yanıt, PIN'in şubede kullanıldığını söyler; deneme sayısı sınırlı kalsın. */
+  tillStaffCreate: [{ name: 'till-staff-create', limit: 60, windowSec: HOUR, by: ['user'] }],
+  /** PIN verme (yönetici ve kişinin kendisi): her istek şubedeki PIN'lerle tek tek karşılaştırma yapar. */
+  staffPinSet: [{ name: 'staff-pin-set', limit: 120, windowSec: HOUR, by: ['user'] }],
   /** Personelin QR okutması: şubede herkes aynı ağdan gelir, sınır kişi başına. */
   qrScan: [{ name: 'qr-scan', limit: 30, windowSec: 15 * MIN, by: ['ip', 'user'] }],
 } satisfies Record<string, RateRule[]>;

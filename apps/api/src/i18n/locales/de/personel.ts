@@ -568,6 +568,8 @@ const sozluk: Record<string, string> = {
   "Saatlik izin tek gün için girilir.": "Stundenweiser Urlaub wird für einen einzelnen Tag eingegeben.",
   "Saatlik izinde başlangıç ve bitiş saatini birlikte girin.": "Geben Sie bei stundenweisem Urlaub Start- und Endzeit gemeinsam ein.",
   "Sahiplik yalnızca etkin bir kişiye devredilebilir.": "Die Inhaberschaft kann nur an eine aktive Person übertragen werden.",
+  "Kullanıcının e-posta adresi yok.": "Der Benutzer hat keine E-Mail-Adresse.",
+  "Hesap sahipliği kasa personeline devredilemez.": "Die Kontoinhaberschaft kann nicht an Kassenpersonal übertragen werden.",
   "Sahipliği kendinize devredemezsiniz.": "Sie können die Inhaberschaft nicht auf sich selbst übertragen.",
   "Sal": "Di.",
   "Salı": "Dienstag",
@@ -893,6 +895,18 @@ const sozluk: Record<string, string> = {
   "Şubelerden biri artık etkin değil; bu talep uygulanamaz.": "Eine der Filialen ist nicht mehr aktiv; diese Anfrage kann nicht angewendet werden.",
   "Şubeye yaklaşık {mesafe} m uzaktasınız. Giriş için {yaricap} m içinde olmalısınız.": "Sie sind etwa {mesafe} m von der Filiale entfernt. Zum Einstempeln müssen Sie sich innerhalb von {yaricap} m befinden.",
   "şubeler arası": "filialübergreifend",
+  "Mesaiye gelmeyen: {n} kişi": "Nicht zur Arbeit erschienen: {n}",
+  "{sube} · {gun}: {kisiler}.": "{sube} · {gun}: {kisiler}.",
+  "Görev tamamlanmış. Başlama saatini değiştirmek için önce yeniden açın.": "Die Aufgabe ist erledigt. Öffnen Sie sie erneut, bevor Sie die Startzeit ändern.",
+  "Görevin planlanan bitişi başlangıcından sonra olmalı.": "Das geplante Ende der Aufgabe muss nach dem Beginn liegen.",
+  "Sabit mesai bulunamadı.": "Feste Schicht nicht gefunden.",
+  "Görev açan sabit mesai için bu şubeye görev verme yetkiniz de olmalı.": "Für eine feste Schicht mit Aufgabe benötigen Sie auch das Recht, in dieser Filiale Aufgaben zu vergeben.",
+  "{ad} için bu gün ve saatlerde başka bir sabit mesai var.": "{ad} hat an diesem Tag und zu dieser Zeit bereits eine andere feste Schicht.",
+  "Sabit mesai vardiya ya da görev oluşturmalı: vardiyayı açın ya da görev adı yazın.": "Eine feste Schicht muss eine Schicht oder eine Aufgabe erzeugen: Schicht einschalten oder Aufgabennamen eingeben.",
+  "Bir kişiye en fazla {adet} sabit mesai satırı yazılabilir.": "Pro Person sind höchstens {adet} feste Schichtzeilen möglich.",
+  "{adet} yeni görev": "{adet} neue Aufgaben",
+  "{ad} izinli ama vardiyası duruyor": "{ad} ist im Urlaub, hat aber noch eine Schicht",
+  "Vardiyayı kaldırın ya da başkasına verin.": "Entfernen Sie die Schicht oder geben Sie sie jemand anderem.",
 };
 
 export default sozluk;

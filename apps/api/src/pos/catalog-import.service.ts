@@ -14,16 +14,23 @@
  * değişmez; onun yolu "Excel ile fiyat"tır.
  */
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { barcodeRows } from '../db/barcodes';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { translateText } from '../i18n/dictionary';
+import { type Lang, requestLanguage } from '../i18n/language';
+import { tmsg } from '../i18n/msg';
 import { productKeyOf } from '../sales/normalized';
 import { actorName } from '../stock/stock-common';
-import { cleanBarcodes, priceCellToKurus, taxCellToBp } from './catalog-extras';
+import { cleanBarcodes, I18nError, type I18nNames, normalizeI18n, priceCellToKurus, taxCellToBp } from './catalog-extras';
 import { ProductImportDto, ProductImportRowDto } from './catalog-import.dto';
+import { noteNewItems } from './menu-changes';
 import { categoryPath, MAX_CATEGORY_DEPTH, PATH_SEPARATOR } from './menu-tree';
+import { type BatchSource, recordBatch, revivable, reviveItems } from './setup/batches';
 
 const PERM = 'POS_MANAGE';
 const BARCODE_RE = /^[0-9A-Za-z\-.]{3,40}$/;
@@ -56,7 +63,8 @@ export interface PlanCategory {
 
 export interface PlanContext {
   categories: PlanCategory[];
-  items: { name: string; productKey: string; code: string | null; archived: boolean }[];
+  /** `reviveId`: kurulumun geri alınmasıyla arşive kalktı; yeniden yüklenince kendi kimliğiyle açılır. */
+  items: { name: string; productKey: string; code: string | null; archived: boolean; reviveId?: string }[];
   /** Kullanılan barkod → nerede kullanıldığı (ör. `"Latte" ürününde`). */
   barcodes: Map<string, string>;
 }
@@ -80,8 +88,11 @@ export interface PlannedItem {
   saleUnit: 'PIECE' | 'KG' | 'LODGING';
   /** Menü açıklaması (QR menü ve kiosk); boşsa yazılmaz. */
   description: string | null;
+  nameI18n: I18nNames | null;
+  descriptionI18n: I18nNames | null;
   /** `id:<kimlik>` (var olan) ya da `new:…` (oluşturulacak). */
   categoryKey: string;
+  reviveId?: string;
 }
 
 export interface ImportPlan {
@@ -93,6 +104,8 @@ export interface ImportPlan {
 
 /** Ad karşılaştırması: Türkçe küçük harf, boşluklar tek. */
 export const foldName = (s: string) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
+/** Kod, veri tabanındaki tekillik kuralıyla karşılaştırılır: lower(code). Türkçe küçültme "SAHIP" ile "sahip"i ayrı sayardı. */
+export const codeKey = (code: string) => code.replace(/İ/g, 'i').toLowerCase();
 
 const text = (v: string | null | undefined) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '') || null;
 
@@ -125,6 +138,14 @@ export function unitOf(v: string | null | undefined): 'PIECE' | 'KG' | 'LODGING'
   return null;
 }
 
+/** Diğer dillerdeki metin; hatalıysa hangi dilde olduğunu da söyleyen `I18nError`. */
+function rowTexts(v: Record<string, unknown> | null | undefined, max: number, tooLong: (max: number, lang: string) => string) {
+  const long = Object.entries(v ?? {}).find(([, x]) => typeof x === 'string' && x.trim().length > max);
+  const texts = normalizeI18n(v, Infinity);
+  if (long) throw new I18nError(tooLong(max, long[0]));
+  return texts;
+}
+
 /** Ek barkod hücresi: virgül, noktalı virgül ya da boşlukla ayrılmış liste. */
 export const splitBarcodes = (v: string | null | undefined) => cleanBarcodes((v ?? '').split(/[,;\s]+/));
 
@@ -132,7 +153,7 @@ export const splitBarcodes = (v: string | null | undefined) => cleanBarcodes((v 
  * Satırları denetler ve yazılacakları çıkarır (veritabanına dokunmaz).
  * Hatalı satır yazılmaz; diğer satırları engellemez.
  */
-export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): ImportPlan {
+export function planImport(rows: ProductImportRowDto[], ctx: PlanContext, lang: Lang = 'tr'): ImportPlan {
   const open = ctx.categories.filter((c) => !c.archived);
   const roots = new Map<string, PlanCategory>();
   for (const c of open) if (!c.parentId && !roots.has(foldName(c.name))) roots.set(foldName(c.name), c);
@@ -143,7 +164,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
 
   const byKey = new Map(ctx.items.map((i) => [i.productKey, i]));
   const codes = new Map<string, string>();
-  for (const i of ctx.items) if (i.code && !i.archived) codes.set(foldName(i.code), i.name);
+  for (const i of ctx.items) if (i.code && !i.archived) codes.set(codeKey(i.code), i.name);
   const names = new Map<string, string>();
   for (const i of ctx.items) if (!i.archived) names.set(foldName(i.name), i.name);
 
@@ -285,7 +306,7 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       out.message = `"${sameName}" adında bir ürün zaten katalogda; atlanır.`;
       continue;
     }
-    if (clash) {
+    if (clash && !clash.reviveId) {
       fail(`"${clash.name}" arşivde duruyor; yeni ürün açmak yerine arşivden geri alın.`);
       continue;
     }
@@ -295,12 +316,12 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       continue;
     }
     if (code) {
-      const owner = codes.get(foldName(code));
+      const owner = codes.get(codeKey(code));
       if (owner) {
         fail(`"${code}" kodu "${owner}" ürününde kullanılıyor.`);
         continue;
       }
-      const codeRow = seenCodes.get(foldName(code));
+      const codeRow = seenCodes.get(codeKey(code));
       if (codeRow !== undefined) {
         fail(`"${code}" kodu ${codeRow}. satırda da var.`);
         continue;
@@ -332,11 +353,21 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
       continue;
     }
 
+    let nameI18n: I18nNames | null, descriptionI18n: I18nNames | null;
+    try {
+      nameI18n = rowTexts(r.nameI18n, 120, (max, lang) => tmsg('Diğer dildeki ürün adı en çok {max} karakter olabilir ({lang}).', { max, lang }));
+      descriptionI18n = rowTexts(r.descriptionI18n, DESCRIPTION_MAX, (max, lang) => tmsg('Diğer dildeki açıklama en çok {max} karakter olabilir ({lang}).', { max, lang }));
+    } catch (e) {
+      if (!(e instanceof I18nError)) throw e;
+      fail(translateText(lang, e.message));
+      continue;
+    }
+
     out.status = 'create';
     seenKeys.set(productKey, r.row);
-    if (code) seenCodes.set(foldName(code), r.row);
+    if (code) seenCodes.set(codeKey(code), r.row);
     for (const b of all) seenBarcodes.set(b, r.row);
-    items.push({ row: r.row, name, code, barcode, extraBarcodes: extras, productKey, price, taxRateBp: out.taxRateBp, saleUnit: unit, description, categoryKey });
+    items.push({ row: r.row, name, code, barcode, extraBarcodes: extras, productKey, price, taxRateBp: out.taxRateBp, saleUnit: unit, description, nameI18n, descriptionI18n, categoryKey, ...(clash?.reviveId && { reviveId: clash.reviveId }) });
   }
 
   // Yalnız yazılacak ürünlerin gerektirdiği kategoriler oluşturulur.
@@ -367,19 +398,17 @@ export function planImport(rows: ProductImportRowDto[], ctx: PlanContext): Impor
 export class PosCatalogImportService {
   constructor(private readonly db: PrismaService) {}
 
-  importProducts(access: Access, dto: ProductImportDto) {
+  async importProducts(access: Access, dto: ProductImportDto) {
     if (!access.coversBusiness(PERM, dto.businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const b = await tx.business.findUnique({ where: { id: dto.businessId }, select: { archivedAt: true } });
       if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
-      if (!dto.dryRun) {
-        // Aynı işletmeye eşzamanlı iki içe aktarma aynı ürünü iki kez açmasın.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-product-import:' + dto.businessId}, 0))`;
-      }
-      const plan = planImport(dto.rows, await this.context(tx, dto.businessId));
+      if (!dto.dryRun) await this.lock(tx, dto.businessId);
+      const plan = planImport(dto.rows, await this.context(tx, dto.businessId), lang);
       const out = { summary: plan.summary, rows: plan.rows, newCategories: plan.newCategories.map((c) => ({ name: c.name, parent: c.parentKey ? plan.newCategories.find((p) => p.key === c.parentKey)?.name ?? null : null })) };
       if (dto.dryRun) return { ...out, created: 0, categoriesCreated: 0 };
-      const created = await this.apply(tx, access, dto.businessId, plan);
+      const created = (await this.apply(tx, access, dto.businessId, plan, { source: 'EXCEL' })).length;
       await audit(tx, access, {
         action: 'pos.items_imported',
         entityType: 'Business',
@@ -390,13 +419,19 @@ export class PosCatalogImportService {
     }, { timeoutMs: 60_000 });
   }
 
-  private async context(tx: Tx, businessId: string): Promise<PlanContext> {
+  /** Aynı işletmeye eşzamanlı iki içe aktarma aynı ürünü iki kez açmasın. */
+  async lock(tx: Tx, businessId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-product-import:' + businessId}, 0))`;
+  }
+
+  async context(tx: Tx, businessId: string): Promise<PlanContext> {
     const [categories, items, extra, portions] = await Promise.all([
       tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, name: true, parentId: true, archivedAt: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       tx.posMenuItem.findMany({ where: { businessId }, select: { id: true, name: true, productKey: true, code: true, barcode: true, archivedAt: true } }),
       tx.posMenuItemBarcode.findMany({ where: { businessId }, select: { barcode: true, itemId: true } }),
       tx.posOption.findMany({ where: { archivedAt: null, barcode: { not: null }, group: { businessId } }, select: { name: true, barcode: true } }),
     ]);
+    const back = await revivable(tx, businessId);
     const barcodes = new Map<string, string>();
     for (const i of items) if (i.barcode && !i.archivedAt) barcodes.set(i.barcode, `"${i.name}" ürününde`);
     const openName = new Map(items.filter((i) => !i.archivedAt).map((i) => [i.id, i.name]));
@@ -404,12 +439,13 @@ export class PosCatalogImportService {
     for (const p of portions) if (p.barcode && !barcodes.has(p.barcode)) barcodes.set(p.barcode, `"${p.name}" porsiyonunda`);
     return {
       categories: categories.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, archived: !!c.archivedAt })),
-      items: items.map((i) => ({ name: i.name, productKey: i.productKey, code: i.code, archived: !!i.archivedAt })),
+      items: items.map((i) => ({ name: i.name, productKey: i.productKey, code: i.code, archived: !!i.archivedAt, ...(i.archivedAt && back.has(i.productKey) && { reviveId: back.get(i.productKey) }) })),
       barcodes,
     };
   }
 
-  private async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan) {
+  /** Planı yazar, açılan ürünlerin kimliklerini `plan.items` sırasıyla döner. `active: false` ürünü taslak (satışa kapalı) açar. */
+  async apply(tx: Tx, access: Access, businessId: string, plan: ImportPlan, opts: { active?: boolean; categoryI18n?: ReadonlyMap<string, I18nNames>; source: BatchSource }) {
     const ids = new Map(plan.newCategories.map((c) => [c.key, randomUUID() as string]));
     const catId = (key: string) => (key.startsWith('id:') ? key.slice(3) : ids.get(key)!);
     const catMax = await tx.posMenuCategory.aggregate({ where: { businessId }, _max: { sortOrder: true } });
@@ -424,7 +460,7 @@ export class PosCatalogImportService {
     for (const c of plan.newCategories) (levels[levelOf(c)] ??= []).push(c);
     for (const level of levels) {
       await tx.posMenuCategory.createMany({
-        data: level.map((c) => ({ id: ids.get(c.key)!, accountId: access.accountId, businessId, name: c.name, parentId: c.parentKey ? catId(c.parentKey) : null, sortOrder: catOrder++ })),
+        data: level.map((c) => ({ id: ids.get(c.key)!, accountId: access.accountId, businessId, name: c.name, nameI18n: opts.categoryI18n?.get(c.name) ?? Prisma.DbNull, parentId: c.parentKey ? catId(c.parentKey) : null, sortOrder: catOrder++ })),
       });
     }
     const reportCat = new Map((await tx.posMenuCategory.findMany({ where: { businessId }, select: { id: true, productCategoryId: true } })).map((c) => [c.id, c.productCategoryId]));
@@ -436,7 +472,7 @@ export class PosCatalogImportService {
       const sortOrder = nextOrder.get(menuCategoryId) ?? 0;
       nextOrder.set(menuCategoryId, sortOrder + 1);
       return {
-        id: randomUUID() as string,
+        id: i.reviveId ?? (randomUUID() as string),
         accountId: access.accountId,
         businessId,
         menuCategoryId,
@@ -449,17 +485,26 @@ export class PosCatalogImportService {
         taxRateBp: i.taxRateBp,
         saleUnit: i.saleUnit,
         description: i.description,
+        nameI18n: i.nameI18n ?? Prisma.DbNull,
+        descriptionI18n: i.descriptionI18n ?? Prisma.DbNull,
         sortOrder,
+        active: opts.active ?? true,
         updatedByName: who,
       };
     });
-    if (items.length) await tx.posMenuItem.createMany({ data: items });
-    const extra = plan.items.flatMap((i, n) => i.extraBarcodes.map((barcode) => ({ accountId: access.accountId, businessId, itemId: items[n].id, barcode })));
+    const revived = new Set(plan.items.flatMap((i) => i.reviveId ?? []));
+    await reviveItems(tx, access, businessId, items.filter((i) => revived.has(i.id)));
+    const fresh = items.filter((i) => !revived.has(i.id));
+    if (fresh.length) await tx.posMenuItem.createMany({ data: fresh });
+    await noteNewItems(tx, { accountId: access.accountId, businessId }, { id: access.membershipId, name: who }, items.map((i) => i.id));
+    const extra = plan.items.flatMap((i, n) => barcodeRows({ accountId: access.accountId, businessId, itemId: items[n].id }, i.extraBarcodes));
     if (extra.length) {
       // Arşivdeki ürünün ek barkodu yeni ürüne geçer (ürün formundaki davranış).
       await tx.posMenuItemBarcode.deleteMany({ where: { businessId, barcode: { in: extra.map((b) => b.barcode) }, item: { archivedAt: { not: null } } } });
       await tx.posMenuItemBarcode.createMany({ data: extra });
     }
-    return items.length;
+    const itemIds = items.map((i) => i.id);
+    await recordBatch(tx, access, { businessId, source: opts.source, itemIds, groupIds: [...ids.values()] });
+    return itemIds;
   }
 }

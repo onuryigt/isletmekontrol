@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { RequestDto } from '../pos/delivery/delivery.dto';
+import { ApprovalPinDto } from '../pos/pos.dto';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 
@@ -74,6 +75,8 @@ export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
   @IsString() @Length(2, 200) reason!: string;
   @IsOptional() @IsUUID() clientRequestId?: string | null;
+  /** İade kuralı onay isterse başka bir yetkilinin satış ekranı PIN'i. */
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
 // k4-sadakat 6: kısmi iade (tutar ya da adisyon kalemi).
@@ -86,6 +89,8 @@ export class PartialRefundDto extends BusinessQueryDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PartialRefundLineDto) lines?: PartialRefundLineDto[];
   @IsString() @Length(2, 200) reason!: string;
   @IsOptional() @IsUUID() clientRequestId?: string | null;
+  /** İade kuralı onay isterse başka bir yetkilinin satış ekranı PIN'i. */
+  @IsOptional() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
 // ---- ikinci tur ----
@@ -153,8 +158,26 @@ export class BranchInfoDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 200) note?: string | null;
   @IsOptional() @IsBoolean() visible?: boolean;
 }
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+export class RatingQueryDto extends BusinessQueryDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  /** Yalnız bu ve daha az yıldızlı kayıtlar listelenir; ortalamayı ve sayıyı değiştirmez. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(5) maxStars?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) pageSize?: number;
+}
 export class ReportQueryDto extends BusinessQueryDto {
-  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90]) days?: number;
+  /** Bugün dahil son gün sayısı; `from` ya da `to` verilince okunmaz. */
+  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90, 365]) days?: number;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) from?: string;
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
+  @IsOptional() @IsIn(['day', 'week', 'month']) group?: 'day' | 'week' | 'month';
+}
+export class ReportExportQueryDto extends ReportQueryDto {
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
 // ---- k-mobil üçüncü geçiş: gel-al ve satış ekranında hediye kodu ----

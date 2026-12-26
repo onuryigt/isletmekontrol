@@ -53,10 +53,14 @@ POST /mobile-app/payments
 
 | Uç | Gövde | Not |
 | --- | --- | --- |
-| `POST /mobile-admin/payments/:id/close` | `businessId`, `action`, `reason`, `clientRequestId?` | yanıta `refundPending`, `duplicate?` eklendi |
-| `POST /mobile-admin/payments/:id/refunds` | `businessId`, `amount` ya da `lines`, `reason`, `clientRequestId?` | yanıtta `refund.status` |
+| `POST /mobile-admin/payments/:id/close` | `businessId`, `action`, `reason`, `clientRequestId?`, `approval?` | yanıta `refundPending`, `duplicate?` eklendi |
+| `POST /mobile-admin/payments/:id/refunds` | `businessId`, `amount` ya da `lines`, `reason`, `clientRequestId?`, `approval?` | yanıtta `refund.status` |
 | `POST /mobile-admin/payments/:id/refunds/:refundId/retry` | `businessId` | yeni; reddedilen iadeyi yeniden dener |
 | `GET /mobile-admin/payments/:id/refunds` | | `refunds[]` satırında `status`, `error` |
+
+İkinci onay (`docs/pos-4.md`, "Büyük iadede ikinci onay"): iki uç da 403 `POS_APPROVAL_REQUIRED` dönebilir; hiçbir tutar ayrılmamıştır.
+Yanıttaki `approvers` listesinden biri seçilir, istek **aynı `clientRequestId`** ve `approval: { membershipId, pin, requestedAt }` ile
+yinelenir. Onaylanan isteğin tekrarı onay istemez. Onaycı yoksa 403 `POS_NO_APPROVER`, kendi PIN'inde 400 `POS_APPROVER_SELF`.
 
 İade durumu: `DONE` para döndü; `PENDING` ödeme kuruluşu yanıt vermedi, sunucu aynı işlem kimliğiyle yeniden sorar (ekranda "İade
 sürüyor", düğme kapalı); `FAILED` adisyonda iade edildi ama kuruluş reddetti: para üyeye borçludur, "Yeniden dene" düğmesi gösterilir.

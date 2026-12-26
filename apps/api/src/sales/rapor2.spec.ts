@@ -22,7 +22,7 @@ type Rows = Record<string, unknown>[];
 const ctx = (q: object, route: (text: string) => Rows) => ({
   accountId: 'hesap', access: { isOwner: true, moduleBlockedAt: () => false }, q, scope, limit: 20, offset: 0, money: { currency: 'TRY', currencies: ['TRY'] },
   // Para birimi denetimi raporun kendi sorgusu değildir: kayıtlı satış yok sayılır, ayar geçerlidir.
-  tx: { $queryRaw: jest.fn(async ({ text }: { text: string }) => (text.includes('BTRIM(s.currency)') ? [] : route(text))), channelSettlement: { findMany: jest.fn(async () => []) } },
+  tx: { $queryRaw: jest.fn(async ({ text }: { text: string }) => (text.includes('AS w, s.currency') ? [] : route(text))), channelSettlement: { findMany: jest.fn(async () => []) }, posDelivery: { findFirst: jest.fn(async () => null) } },
 }) as never;
 
 describe('ikram: reçete maliyeti ve kapsama', () => {

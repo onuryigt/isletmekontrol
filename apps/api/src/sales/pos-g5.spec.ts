@@ -10,7 +10,8 @@ function setup() {
   const query = jest.fn().mockResolvedValue([{}]);
   const tx = {
     // Para birimi denetimi ayrı yanıtlanır; `query` sırası raporun kendi sorgularıdır.
-    $queryRaw: (q: { text: string }) => (q.text.includes('BTRIM(s.currency)') ? Promise.resolve([]) : query(q)),
+    $executeRaw: async () => 0,
+    $queryRaw: (q: { text: string }) => (q.text.includes('AS w, s.currency') ? Promise.resolve([]) : query(q)),
     business: { findUnique: async () => ({ id: 'işletme', timezone: 'Europe/Istanbul' }) },
     branch: { findMany: async () => [{ id: 'şube' }] },
     salesReportSettings: { findUnique: async () => null },

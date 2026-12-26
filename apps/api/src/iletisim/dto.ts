@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 import { SUPPORT_CATEGORIES } from '../support/support.dto';
 import { HQ_CATEGORIES } from './hq-side';
@@ -23,15 +23,26 @@ const idList = ({ value }: { value: unknown }) => {
 };
 const bool = ({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value);
 
-export class StartConversationDto {
-  /** Genel merkez birden çok şubeye aynı konuyu tek seferde açabilir (her şubeye ayrı dizi). */
-  @Transform(idList) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsUUID('all', { each: true }) branchIds: string[];
+class NewConversationDto {
   @Transform(trim) @IsString() @Length(3, 150, { message: 'Konu 3 ile 150 karakter arasında olmalı.' }) subject: string;
   @Transform(trim) @IsString() @Length(1, 5000, { message: 'Mesaj 1 ile 5000 karakter arasında olmalı.' }) body: string;
   @IsOptional() @IsIn(HQ_CATEGORIES) category?: string;
   @IsOptional() @Transform(bool) @IsBoolean() urgent?: boolean;
   /** Karşı yandan yanıt beklenen son zaman. */
   @IsOptional() @Transform(trimOrUndef) @IsISO8601() replyDueAt?: string;
+  /** Konunun bitmesi beklenen zaman. */
+  @IsOptional() @Transform(trimOrUndef) @IsISO8601() resolveDueAt?: string;
+}
+
+export class StartConversationDto extends NewConversationDto {
+  /** Genel merkez birden çok şubeye aynı konuyu tek seferde açabilir (her şubeye ayrı dizi). */
+  @Transform(idList) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsUUID('all', { each: true }) branchIds: string[];
+}
+
+/** Şubeden başka bir şubeye yazışma. */
+export class StartPeerConversationDto extends NewConversationDto {
+  @IsUUID() fromBranchId: string;
+  @IsUUID() toBranchId: string;
 }
 
 export class HqMessageDto {
@@ -39,7 +50,14 @@ export class HqMessageDto {
 }
 
 export class HqListQueryDto {
-  @IsOptional() @IsIn(['active', 'closed', 'all', 'waiting', 'unread']) status?: string;
+  @IsOptional() @IsIn(['active', 'closed', 'all', 'waiting', 'unread', 'overdue']) status?: string;
+  /** hq: genel merkezle (varsayılan), branch: şubeler arası, all: ikisi. */
+  @IsOptional() @IsIn(['hq', 'branch', 'all']) kind?: string;
+  /** me: bende, none: sorumlusu yok, ya da kişinin üyelik kimliği. Yalnız kendi yanının sorumlusuna bakar. */
+  @IsOptional() @Matches(/^(me|none|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i) assignee?: string;
+  /** Verilirse liste sayfalıdır. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) page?: number;
+  @IsOptional() @Type(() => Number) @IsIn([20, 50, 100]) pageSize?: number;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @Transform(trimOrUndef) @IsString() @MaxLength(100) q?: string;
 }
@@ -56,6 +74,16 @@ export class HqToTicketDto {
 
 export class HqDueDto {
   @IsOptional() @IsISO8601() replyDueAt?: string | null;
+}
+
+export class HqAssigneeDto {
+  /** Boş: sorumlu kaldırılır. */
+  @ValidateIf((o: HqAssigneeDto) => o.membershipId !== null) @IsUUID() membershipId: string | null;
+}
+
+export class HqTargetDto {
+  /** Boş: çözüm hedefi kaldırılır. */
+  @ValidateIf((o: HqTargetDto) => o.resolveDueAt !== null) @IsISO8601() resolveDueAt: string | null;
 }
 
 // ---- Öneri ve geri bildirim ----

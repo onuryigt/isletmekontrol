@@ -29,6 +29,11 @@ describe('Kasa ve gün tutarlarının birimi', () => {
     expect(lateSum([], 'TRY')).toEqual({});
   });
 
+  it('puanla ödeme gibi puanla dönen iade de paya girmez', () => {
+    const out = share({ payments: [pay('CASH', 280), pay('LOYALTY', 120)], refunds: [{ kind: 'CASH', amount: 70, status: 'SUCCESS', currency: null }, { kind: 'LOYALTY', amount: 30, status: 'SUCCESS', currency: null }] }, 'TRY');
+    expect(out).toMatchObject({ total: 210, cash: 210, other: 0, refund: 70 });
+  });
+
   it('gün farkı yalnız bütün paylar ve fişler aynı birimdeyse hesaplanır', () => {
     const of = (...payments: MoneyRows['payments']) => share(rows(payments), 'TRY');
     const lira = of(pay('CARD', 10)), euro = of(pay('CARD', 10, 'EUR')), empty = of(), mixed = of(pay('CARD', 10), pay('CARD', 10, 'EUR'));

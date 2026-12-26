@@ -1,7 +1,11 @@
 import { DENOMINATIONS } from '../../finance/finance';
 import { applyTenantFilter } from '../../db/tenant-filter';
-import { attention, checkEnd, tillRefusal, declaration, expected, mean, money, Tender, treatWarning } from './rules';
+import { attention, checkEnd, tillRefusal, declaration, expected, kindCounts, mean, money, Tender, treatWarning } from './rules';
 import { group, net, period } from './report';
+import { countLines } from './spot-counts';
+import { SpotCount } from './drawer.dto';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import type { DayEnd } from './drawer.dto';
 
 const pay = (kind: string, amount: number, extra: Partial<Tender> = {}): Tender =>
@@ -70,6 +74,27 @@ describe('Kasa ve gün sonu', () => {
     expect(tillRefusal(db('başka hata'))).toBeNull();
     expect(tillRefusal(new Error('POS8_DAY_CLOSED'))).toBeNull();
   });
+  it('ara sayımda her tür ayrı karşılaştırılır; bahşiş, tahsilat ve iade beklenene girer, sayılmayan tür açık kalır', () => {
+    const rows = { payments: [pay('CARD', 1000, { tip: 50 }), pay('MEAL_CARD', 700), pay('UNPAID', 400), pay('ACCOUNT', 900)],
+      refunds: [{ kind: 'CARD', amount: 300, status: 'SUCCESS' }, { kind: 'CARD', amount: 999, status: 'PENDING' }], collections: [{ method: 'CARD', amount: 200 }] };
+    const result = kindCounts({ expected: 500, counted: 450 }, [{ kind: 'CARD', amount: 960 }, { kind: 'MOBILE', amount: 0 }], rows);
+    expect(result).toEqual({ totalDiff: -40, counts: [
+      { kind: 'CASH', expected: 500, counted: 450, diff: -50 }, { kind: 'CARD', expected: 950, counted: 960, diff: 10 },
+      { kind: 'MOBILE', expected: 0, counted: 0, diff: 0 }, { kind: 'MEAL_CARD', expected: 700, counted: null, diff: null }] });
+    // Kör sayım: beklenen, fark ve sayılmayan türün adı çıkmaz.
+    expect(countLines({ expected: 500, diff: -50, courierOutside: 0, ...result }, false, true)).toEqual({ counts: [{ kind: 'CASH', counted: 450 }, { kind: 'CARD', counted: 960 }, { kind: 'MOBILE', counted: 0 }] });
+    // Başkasının sayımında tür tutarı hiç çıkmaz.
+    expect(countLines({ expected: 500, diff: -50, courierOutside: 0, ...result }, false, false)).toEqual({});
+    expect(countLines({ expected: 500, diff: -50, courierOutside: 0 }, true, true)).toEqual({});
+    // Fark sınır hatası vermez; hata beklenen toplamı ele verirdi.
+    expect(kindCounts({ expected: 500, counted: 2_000_000_000 }, [{ kind: 'CARD', amount: 2_000_000_000 }], rows).totalDiff).toBe(3_999_998_550);
+  });
+  it('ara sayım türleri tekildir ve nakdi yinelemez; alan gönderilmeyebilir', () => {
+    const id = '7f6cbf2e-7b1a-4f0e-9b43-1f1f1f1f1f1f';
+    const errors = (counts?: unknown) => validateSync(plainToInstance(SpotCount, { clientRequestId: id, sessionId: id, cash: 1, ...(counts === undefined ? {} : { counts }) })).length;
+    expect([errors(), errors([]), errors([{ kind: 'CARD', amount: -5 }, { kind: 'OTHER', amount: 1 }])]).toEqual([0, 0, 0]);
+    for (const bad of [[{ kind: 'CASH', amount: 1 }], [{ kind: 'LOYALTY', amount: 1 }], [{ kind: 'CARD', amount: 1 }, { kind: 'CARD', amount: 2 }], [{ kind: 'CARD' }], [null], 5]) expect(errors(bad)).toBeGreaterThan(0);
+  });
   it('şube gün sınırını ve geçen süreyi cihaz saat diliminden bağımsız hesaplar', async () => {
     const now = new Date('2026-01-02T01:59:00Z');
     const tx = { branch: { findUniqueOrThrow: async () => ({ dayCutoffHour: 5 }) }, posDrawerSession: { findMany: async () => [] } };
@@ -85,7 +110,7 @@ describe('Kasa ve gün sonu', () => {
     expect(treatWarning(15,10,5,51)).toBe(false);
     expect(treatWarning(6,0,5,50)).toBe(true);
   });
-  it.each(['PosDrawer','PosDrawerSession','PosCashMovement','PosDayClose','PosFiscalDevice','PosFiscalConfig','PosFiscalTicket','PosFiscalDocument'])('%s başka hesapla yazılamaz', model => {
+  it.each(['PosDrawer','PosDrawerSession','PosCashMovement','PosSpotCountDecision','PosDayClose','PosFiscalDevice','PosFiscalConfig','PosFiscalTicket','PosFiscalDocument'])('%s başka hesapla yazılamaz', model => {
     expect(() => applyTenantFilter(model, 'create', { data: { accountId: 'b' } }, { accountId: 'a' })).toThrow();
   });
 });

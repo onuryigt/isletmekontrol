@@ -1,15 +1,14 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
-import { sendStoredFile, singleFileUpload, SUPPORT_FILE_MAX_BYTES } from '../account/account-files';
+import { multiFileUpload, sendStoredFile, SUPPORT_FILE_MAX_BYTES, uploadedFiles, type UploadedFileFields } from '../account/account-files';
 import { CurrentAccess } from '../common/decorators';
 import { RateLimit } from '../common/rate-limit';
 import { CurrentPlatformAdmin, PlatformActor, PlatformOnly } from '../platform/decorators';
-import type { UploadedSupportFile } from '../support/support.service';
-import { CreateFeedbackDto, HqDueDto, HqListQueryDto, HqMessageDto, HqToTaskDto, HqToTicketDto, PlatformFeedbackQueryDto, PlatformFeedbackUpdateDto, StartConversationDto } from './dto';
+import { CreateFeedbackDto, HqAssigneeDto, HqDueDto, HqListQueryDto, HqMessageDto, HqTargetDto, HqToTaskDto, HqToTicketDto, PlatformFeedbackQueryDto, PlatformFeedbackUpdateDto, StartConversationDto, StartPeerConversationDto } from './dto';
 import { FeedbackService } from './feedback.service';
-import { HqMessagesService } from './hq-messages.service';
+import { HQ_MESSAGE_FILES, HqMessagesService } from './hq-messages.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -31,9 +30,22 @@ export class HqMessagesController {
 
   @Post()
   @RateLimit({ name: 'hq-message-start', limit: 30, windowSec: 300, by: ['user'] })
-  @UseInterceptors(singleFileUpload(SUPPORT_FILE_MAX_BYTES))
-  start(@CurrentAccess() access: Access, @Body() dto: StartConversationDto, @UploadedFile() file?: UploadedSupportFile) {
-    return this.service.start(access, dto, file);
+  @UseInterceptors(multiFileUpload(SUPPORT_FILE_MAX_BYTES, HQ_MESSAGE_FILES))
+  start(@CurrentAccess() access: Access, @Body() dto: StartConversationDto, @UploadedFiles() files?: UploadedFileFields) {
+    return this.service.start(access, dto, uploadedFiles(files));
+  }
+
+  /** Şubeler arası yazışma: kişinin adına yazabildiği şubeler ve yazılabilecek şubeler. */
+  @Get('peers')
+  peers(@CurrentAccess() access: Access) {
+    return this.service.peers(access);
+  }
+
+  @Post('peer')
+  @RateLimit({ name: 'hq-message-start', limit: 30, windowSec: 300, by: ['user'] })
+  @UseInterceptors(multiFileUpload(SUPPORT_FILE_MAX_BYTES, HQ_MESSAGE_FILES))
+  startPeer(@CurrentAccess() access: Access, @Body() dto: StartPeerConversationDto, @UploadedFiles() files?: UploadedFileFields) {
+    return this.service.startPeer(access, dto, uploadedFiles(files));
   }
 
   @Get('attachments/:id')
@@ -55,9 +67,28 @@ export class HqMessagesController {
 
   @Post(':id/messages')
   @HttpCode(200)
-  @UseInterceptors(singleFileUpload(SUPPORT_FILE_MAX_BYTES))
-  reply(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: HqMessageDto, @UploadedFile() file?: UploadedSupportFile) {
-    return this.service.reply(access, id, dto.body, file);
+  @RateLimit({ name: 'hq-message-reply', limit: 60, windowSec: 300, by: ['user'] })
+  @UseInterceptors(multiFileUpload(SUPPORT_FILE_MAX_BYTES, HQ_MESSAGE_FILES))
+  reply(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: HqMessageDto, @UploadedFiles() files?: UploadedFileFields) {
+    return this.service.reply(access, id, dto.body, uploadedFiles(files));
+  }
+
+  /** Kişinin kendi yanında sorumlu olabilecekler. */
+  @Get(':id/assignees')
+  assignees(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.service.assignees(access, id);
+  }
+
+  @Post(':id/assignee')
+  @HttpCode(200)
+  assign(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: HqAssigneeDto) {
+    return this.service.assign(access, id, dto.membershipId);
+  }
+
+  @Post(':id/target')
+  @HttpCode(200)
+  target(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: HqTargetDto) {
+    return this.service.setTarget(access, id, dto.resolveDueAt);
   }
 
   @Post(':id/close')

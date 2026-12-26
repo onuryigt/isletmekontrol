@@ -255,6 +255,8 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Beklenen tutar gün sonuyla aynı hesaptan çıkar. Vardiyası süren kuryenin teslimat nakdi beklenenden düşülür ve `courierOutside` alanında verilir.
 - Kayıt `pos_cash_movements` tablosunda `COUNT` türüyle durur. Beklenen parayı ve gün sonunu değiştirmez. Aynı `clientRequestId` ilk kaydı döndürür.
 - `expected`, `diff` ve `courierOutside` yalnız rapor yetkisi (`POS_REPORTS_VIEW`) olana verilir. Yetkisi olmayan `{"id","createdAt","cash","recorded":true}` alır; kasa durumundaki `spotCounts` satırlarında da bu alanlar yoktur, `timeline` boş kalır.
+- İsteğe bağlı `counts` öteki ödeme türlerini de sayar (`CARD`, `MOBILE`, `MEAL_CARD`, `ONLINE`, `OTHER`). Beklenen, gün sonunun tür hesabıdır (bahşiş ve cari tahsilat dahil, iade düşülür). Satırlar `detail.counts` içinde `kind`, `expected`, `counted`, `diff` olarak saklanır; para beklenip sayılmayan tür `counted: null` kalır. Yetkisi olmayana yalnız kendi yazdığı sayılar döner, sayılmayan türün adı bile dönmez.
+- Onay ayrı tablodadır: `pos_spot_count_decisions`, birincil anahtarı sayımın kimliğidir, bir sayıma tek karar yazılır. Karar `POS_APPROVE` ile `POS_REPORTS_VIEW` ister; sayan kişi ve sayım anındaki kasiyer karar veremez. Karar hiçbir tutarı ve gün sonunu değiştirmez. Ekran sözleşmesi: `docs/sozlesme/ara-sayim-turleri.md`.
 - Panelde her vardiyanın `spotCounts` dizisi vardır. Geçmişte `COUNT` satırı sayılan parayı `amount`, farkı `diff` alanında taşır.
 
 ### Açık kalan kasa
@@ -392,9 +394,9 @@ Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlay
 
 ### Açık adisyonda ödeme iadesi
 
-Kasası sayılmış ya da günü kapanmış ödeme silinemez ve düzeltilemez (`TILL_CLOSED`). Adisyon hâlâ açıksa ödeme `PAYMENT_RETURN` komutuyla iade edilir: `{"type":"PAYMENT_RETURN","paymentId":"…","reason":"Müşteri iade etti"}`. Panelde `POST /pos-admin/tickets/:id/payments/:paymentId/return`, gövde `{reason, reasonNote}`.
+Kasası sayılmış ya da günü kapanmış ödeme silinemez ve düzeltilemez (`TILL_CLOSED`). Adisyon hâlâ açıksa ödeme `PAYMENT_RETURN` komutuyla iade edilir: `{"type":"PAYMENT_RETURN","paymentId":"…","reason":"Müşteri iade etti"}`. Panelde `POST /pos-admin/tickets/:id/payments/:paymentId/return`, gövde `{reason, reasonNote, approval?: {membershipId, pin}}`.
 
-- Yetki, sebep listesi ve ikinci onay iadenin kuralıdır (`POS_REFUND`, `REFUND`); uzaktan onay da çalışır. Aynı komut kimliği ya da aynı anda gelen iki istek parayı bir kez çıkarır.
+- Yetki, sebep listesi ve ikinci onay iadenin kuralıdır (`POS_REFUND`, `REFUND`); uzaktan onay da çalışır. Sınır, aynı satışın bugünkü iadeleri ve silinen alınmış ödemeleriyle birlikte tartılır (`docs/pos-4.md`, "Büyük iadede ikinci onay"). Uygulama ödemesinin iadesinde onay bir kez istenir ve iade belgesine yazılır. Aynı komut kimliği ya da aynı anda gelen iki istek parayı bir kez çıkarır.
 - Ödeme `RETURNED` olur ve alındığı kasada kalır. Sayım, Z, kapanış toplamları ve o günün onaylı finans kapanışı değişmez; onaylı kapanış panelden iadeyi durdurmaz.
 - Para bugünün iade belgesiyle (`pos_refunds.kind = 'OPEN_RETURN'`, `sale_id` boş, `lines` boş) o an açık olan kasadan çıkar. Adisyonun kalanı, kalem payları ve bölmesi düzelir; adisyon yeniden ödenebilir ya da iptal edilebilir. Fişin iade toplamına, ciroya ve muhasebe iade fişine girmez, mutfağa ve stoğa dokunmaz.
 - Açık kasa yoksa `DRAWER_REQUIRED` ve "Önce kasayı başlatın"; açık kasanın süresi dolduysa aynı kod `EXPIRED` nedeni ve günüyle; bugünün günü kapandıysa `DAY_CLOSED`.

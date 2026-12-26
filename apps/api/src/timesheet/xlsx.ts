@@ -135,6 +135,22 @@ export function sheetName(name: string): string {
   return clean || 'Sayfa';
 }
 
+/** Excel aynı adı (büyük/küçük harf ayırmadan) iki sayfada kabul etmez: ikincisine sıra numarası eklenir. */
+export function sheetNames(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((raw) => {
+    const base = sheetName(raw);
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n += 1) name = `${base.slice(0, 31 - ` (${n})`.length).trimEnd()} (${n})`;
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+
+/** Excel bir hücreye en çok bu kadar karakter alır; uzunu yazılırsa dosyayı bozuk sayar. */
+const CELL_MAX = 32_767;
+const cellText = (s: string) => (s.length > CELL_MAX ? `${s.slice(0, CELL_MAX - 1)}…` : s);
+
 function sheetXml(sheet: XlsxSheet): string {
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -157,7 +173,7 @@ function sheetXml(sheet: XlsxSheet): string {
       const ref = `${columnName(c)}${r + 1}`;
       const style = r === 0 ? ' s="1"' : '';
       if (typeof v === 'number' && Number.isFinite(v)) cells.push(`<c r="${ref}"${style}><v>${v}</v></c>`);
-      else cells.push(`<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(String(v))}</t></is></c>`);
+      else cells.push(`<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(cellText(String(v)))}</t></is></c>`);
     });
     out.push(`<row r="${r + 1}">${cells.join('')}</row>`);
   });
@@ -177,7 +193,7 @@ const STYLES =
 
 export function buildXlsx(sheets: XlsxSheet[]): Buffer {
   if (sheets.length === 0) throw new Error('En az bir sayfa gerekir.');
-  const names = sheets.map((s) => sheetName(s.name));
+  const names = sheetNames(sheets.map((s) => s.name));
   const files: { name: string; data: Buffer }[] = [];
   const add = (name: string, xml: string) => files.push({ name, data: Buffer.from(xml, 'utf8') });
   add(

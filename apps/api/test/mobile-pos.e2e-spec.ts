@@ -55,6 +55,12 @@ describe('Müşteri uygulaması · satış ekranı bağı', () => {
     expect(menu.style.orders).toBe(true);
     const quote = (await http().post(`/mobile-app/pickup/${a.branchId}/quote`).set(h).send({ session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line] }).expect(200)).body;
     expect(quote.total).toBe(10000);
+    // Alt sınırın altında hesap tutarı ve eksik kalanı söyler, sipariş aynı bilgiyle reddedilir.
+    await a.save('/settings', { ...defaults.branch, minimum: 12500 });
+    const small = { session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line] };
+    expect((await http().post(`/mobile-app/pickup/${a.branchId}/quote`).set(h).send(small).expect(200)).body).toEqual({ ...quote, minimum: 12500, missing: 2500 });
+    expect((await http().post(`/mobile-app/pickup/${a.branchId}/order`).set(h).send(small).expect(400)).body).toMatchObject({ code: 'QR_MINIMUM', total: 10000, minimum: 12500, missing: 2500 });
+    await a.save('/settings', defaults.branch);
     // Başka üyenin bileti geçmez.
     const other = await join('Başka Gelal');
     await http().post(`/mobile-app/pickup/${a.branchId}/quote`).set('x-member-session', other.session).send({ session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line] }).expect(403);
@@ -108,6 +114,25 @@ describe('Müşteri uygulaması · satış ekranı bağı', () => {
     await a.act(o.delivery_id, 'reject', { reason: 'Malzeme bitti' });
     const closed = (await a.api.post(`/mobile-admin/payments/${o.payment_id}/close`).send({ ...q(), action: 'REFUND', reason: 'Vazgeçti' }).expect(200)).body;
     expect(closed.status).toBe('REFUNDED');
+  });
+
+  it('iptal edilen paketin (gel-al) ödemesi büyük iade kuralına uyar: yönetici başka yetkilinin PIN\'i olmadan iade edemez', async () => {
+    const m = await join('Onay Gelal');
+    const h = { 'x-member-session': m.session };
+    const menu = (await http().get(`/mobile-app/pickup/${a.branchId}`).set(h).expect(200)).body;
+    const placed = (await http().post(`/mobile-app/pickup/${a.branchId}/order`).set(h).send({ session: randomUUID(), requestId: randomUUID(), ticketToken: menu.ticketToken, lines: [a.line], payMode: 'APP' }).expect(201)).body;
+    const o = (await db.query('SELECT payment_id, delivery_id FROM mobile_orders WHERE id = $1', [placed.id])).rows[0];
+    await a.act(o.delivery_id, 'reject', { reason: 'Malzeme bitti' });
+    const boss = await a.kit.invite('İşletme Yöneticisi', [{ businessId: a.businessId }], 'Paket Yöneticisi');
+    const rule = (enabled: boolean) => a.api.put('/pos/ops/rules').send({ ...q(), rules: [{ action: 'REFUND', enabled, threshold: 0 }] }).expect(200);
+    await rule(true);
+    for (const action of ['REFUND', 'CANCEL']) {
+      const need = (await a.kit.api(boss).post(`/mobile-admin/payments/${o.payment_id}/close`).send({ ...q(), action, reason: 'Vazgeçti' }).expect(403)).body;
+      expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 10000, approvers: [{ membershipId: a.membershipId }] });
+    }
+    const closed = (await a.kit.api(boss).post(`/mobile-admin/payments/${o.payment_id}/close`).send({ ...q(), action: 'REFUND', reason: 'Vazgeçti', approval: { membershipId: a.membershipId, pin: '8642' } }).expect(200)).body;
+    expect(closed.status).toBe('REFUNDED');
+    await rule(false);
   });
 
   it('masa siparişi uygulamadan ödenince adisyona "Mobil ödeme" olarak işlenir; tekrar işlenmez; iadede adisyondan silinir', async () => {

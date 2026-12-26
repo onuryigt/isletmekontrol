@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Inject, Param, ParseUUIDPipe, 
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
+import { ApiKeysQueryDto, ApiRequestsQueryDto, ApiUsageQueryDto, ApiWritesQueryDto, CreateApiKeyDto, RotateApiKeyDto, UpdateApiKeyDto } from './api-access.dto';
 import { API_RATE_LIMITER } from './api-key.guard';
 import type { RateLimiter } from '../common/rate-limit';
 import { ApiAccessService } from './api-access.service';
@@ -48,6 +48,13 @@ export class ApiAccessController {
   @HttpCode(200)
   revoke(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.api.revoke(access, id);
+  }
+
+  /** Yeni anahtar yalnızca bu yanıtta görünür. */
+  @Post('keys/:id/rotate')
+  @Header('Cache-Control', 'no-store')
+  rotate(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RotateApiKeyDto) {
+    return this.api.rotate(access, id, dto);
   }
 
   @Post('keys/:id/restore')

@@ -1,22 +1,28 @@
 import { cancellationReason, afterCancellation, wasCancelled } from './marketplace-cancellations';
 import { localClock, recordedClock, zonedInstant } from '../../common/clock';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { CsvColumn, toCsv } from '../../reports/csv';
 import type { Access } from '../../access/access';
 import { seesCost } from '../../stock/cost-access';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
+import { tmsg } from '../../i18n/msg';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
 import { tillExpired } from '../drawer/session-day';
 import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
+import { CONTENT_CHANNELS } from '../qr/channel-content';
+import { PRICE_SOURCES } from '../qr/price-source';
 import { storedCart } from '../qr/cart';
+import { seenView } from '../qr/feedback-seen';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { channelPrices } from './channels';
+import { commissionView, orderRate } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
 import { PAYMENTS, PROVIDERS } from './delivery.dto';
@@ -24,6 +30,7 @@ import { connectionId, DeliveryDrivers, deliveryDemoEnabled, type Connection } f
 import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
+import { zonesOn } from './zones';
 import { deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
 
 function compatible(c: Connection) {
@@ -87,6 +94,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
       channel: d.channel, status: d.status, group: d.group, paymentChannel: d.paymentChannel, collected: d.collected,
       name: customer?.name, phone: customer ? openConnectionSecret<string>(connectionId(s, customer.id), customer.phoneCipher) : null,
       addressLabel: address?.label, contact: address && addressContact(s, address), address: address?.address, location: address?.location, addressNote: address?.note, note: d.note,
+      zoneName: d.zoneName, deliveryFee: d.deliveryFee,
       scheduled: d.scheduled, age: d.age, late: d.late, urgent: d.urgent, promisedAt: d.promisedAt, timeSource: deliveryTimeSource(d), kitchenAt: d.kitchenAt, kitchenDue: d.kitchenDue,
       timeline: d.timeline, courierReceipt: lastCourierReceipt(d.timeline), reason: d.reason, courier: d.courier, shiftId: d.shiftId,
       lines: lines.filter(l => l.ticketId === d.ticketId).map(({ menuItemId, ...l }) => ({ ...l, quantity: Number(l.quantity), ...(menuItemId && weighed.has(menuItemId) ? { saleUnit: 'KG' } : {}) })),
@@ -102,7 +110,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const assigned = all.filter(d => d.shiftId === shift.id);
     const active = activeOf(shift.id);
     return {
-      ...shift, active, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      ...shift, active, full: !shift.closedAt && !!cfg.branch.courierLimit && active >= cfg.branch.courierLimit, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.status === 'DELIVERED' && d.completedAt && d.completedAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
       averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
     };
   });
@@ -115,6 +123,7 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     bridgeMode: bridgeMode(),
     bridgePlatforms: bridgeMode() ? marketplaces.filter(p => cfg.platforms[p]?.enabled && cfg.platforms[p].driver === 'bridge') : [],
     counts, orders, couriers, staff, platforms, branch: cfg.branch, timezone: s.timezone, labels: LABELS,
+    acceptsZones: true, acceptsCustomerCards: true, zonesActive: await zonesOn(tx, s),
     canManage: !ctx || manager(ctx), urgent: all.filter(d => d.urgent).map(d => d.id)
   };
   if (ctx) return base;
@@ -129,11 +138,15 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const list = reportAll.filter(d => d.channel === channel);
     const delivered = list.filter(d => d.group === 'DONE');
     const gross = sum(delivered.map(d => d.ticket.total));
-    const commission = sum(delivered.map(d => Math.round(d.ticket.total * d.commissionBp / 10000)));
+    // isletme-48: oranı girilmemiş siparişin komisyonu bilinmez ve toplamlara girmez;
+    // `commissionMissing` sıfırdan büyükse komisyon, net ve kâr eksiktir. Tutarlar sayı
+    // kalır: bu alanı tanımayan ekran boş değeri 0 ya da "maliyet eksik" diye gösterir.
+    const commissionMissing = delivered.filter(d => orderRate(d) === null).length;
+    const commission = sum(delivered.map(d => Math.round(d.ticket.total * (orderRate(d) ?? 0) / 10000)));
     const net = gross - commission;
     const cancelled = list.filter(d => d.status === 'CANCELLED');
     return {
-      channel, count: list.length, shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net,
+      channel, count: list.length, deliveryFee: sum(delivered.map(d => d.deliveryFee)), deliveryFeeTax: sum(delivered.map(d => d.deliveryFeeTax)), shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net, commissionMissing,
       profit: delivered.some(d => d.cost === null) ? null : net - sum(delivered.map(d => d.ticket.taxTotal + (d.cost ?? 0))),
       acceptSeconds: mean(list.filter(d => d.acceptedAt).map(d => (Number(d.acceptedAt) - Number(d.createdAt)) / 1000)),
       rejected: list.filter(d => d.status === 'REJECTED').length, cancelled: cancelled.length, cancelBp: Math.round(cancelled.length * 10000 / list.length),
@@ -153,24 +166,32 @@ export function channelProfit<T extends object>(access: Access, s: BranchScope, 
   return { ...data, channels: (data.channels as DeliveryChannelSummary[]).map(c => ({ ...c, profit: null })) };
 }
 
-type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number };
+type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number; deliveryFee?: number; deliveryFeeTax?: number };
+/** Komisyon oranı girilmemiş kanalın dışa aktarımdaki karşılığı. */
+const RATE_MISSING = 'Oran girilmedi';
 export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
   { header: 'Kanal', value: r => LABELS[r.channel] ?? r.channel }, { header: 'Sipariş', value: r => r.count },
   { header: 'Sipariş payı (%)', value: r => r.shareBp / 100 }, { header: 'İade öncesi brüt ciro (kuruş)', value: r => r.gross },
-  { header: 'Tahmini komisyon (kuruş)', value: r => r.commission }, { header: 'Tahmini net ciro (kuruş, platform ödemesini doğrulamaz)', value: r => r.net },
-  { header: 'Tahmini kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
+  { header: 'Tahmini komisyon (kuruş)', value: r => r.commissionMissing ? RATE_MISSING : r.commission }, { header: 'Tahmini net ciro (kuruş, platform ödemesini doğrulamaz)', value: r => r.commissionMissing ? RATE_MISSING : r.net },
+  { header: 'Tahmini kâr (kuruş)', value: r => r.commissionMissing ? null : r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
   { header: 'Ret', value: r => r.rejected }, { header: 'İptal', value: r => r.cancelled }, { header: 'İptal oranı (%)', value: r => r.cancelBp / 100 },
 ];
+/** Yalnız aralıkta teslimat ücreti alındıysa eklenir. */
+const feeCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
+  { header: 'Teslimat ücreti (kuruş, brüt içinde)', value: r => r.deliveryFee ?? 0 }, { header: 'Teslimat ücreti KDV (kuruş)', value: r => r.deliveryFeeTax ?? 0 },
+];
 /** Sütun başlıkları ve kanal adları istek dilinde; Türkçede eskisiyle aynı. */
-export function deliveryChannelCsvColumnsFor(lang: Lang = 'tr'): CsvColumn<DeliveryChannelSummary>[] {
-  if (lang === 'tr') return deliveryChannelCsvColumns;
-  return deliveryChannelCsvColumns.map((c, i) => ({
+export function deliveryChannelCsvColumnsFor(lang: Lang = 'tr', fees = false): CsvColumn<DeliveryChannelSummary>[] {
+  const columns = fees ? [...deliveryChannelCsvColumns, ...feeCsvColumns] : deliveryChannelCsvColumns;
+  if (lang === 'tr') return columns;
+  return columns.map((c, i) => ({
     header: t(lang, c.header),
-    value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel) : c.value,
+    value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel)
+      : (r: DeliveryChannelSummary) => { const v = c.value(r); return v === RATE_MISSING ? t(lang, v) : v; },
   }));
 }
 export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string, lang: Lang = 'tr') {
-  return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumnsFor(lang), channels) };
+  return { filename: `teslimat_kanal_${from}_${to}.csv`, body: toCsv(deliveryChannelCsvColumnsFor(lang, channels.some(c => c.deliveryFee)), channels) };
 }
 
 async function marketplaceInbox(tx: Tx, { accountId, branchId }: StaffCtx, platforms: Record<string, Connection>) {
@@ -275,13 +296,15 @@ export async function panel(tx: Tx, s: BranchScope) {
     WHERE r.account_id=${s.accountId}::uuid AND r.branch_id=${branchId}::uuid
     GROUP BY r.account_id,r.branch_id,r.platform` : [];
   const last = await tx.posExternalOrder.groupBy({ by: ['platform'], where: { branchId }, _max: { createdAt: true } });
+  const rates = await commissionView(tx, s, cfg.platforms);
   const platforms = PROVIDERS.map(platform => {
     const c = cfg.platforms[platform];
+    const rate = rates.get(platform);
     const { secret, ...safe } = c ?? {};
     const run = runs.find(r => r.platform === platform && r.store === c?.remoteBranch);
     return {
       ...(run ? { serverStatus: { lastOk: run.lastOk, failed: run.failed, waiting: run.waiting, conflicts: run.conflicts, samples: run.samples } } : {}),
-      ...safe, platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
+      ...safe, ...(rate ? { ...(c ? { commissionBp: rate.rateBp ?? 0 } : {}), commission: rate } : {}), platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
       unmatched: items.filter(i => !c?.mappings.some(m => m.itemId === i.id)).length
     };
   });
@@ -290,30 +313,54 @@ export async function panel(tx: Tx, s: BranchScope) {
   for (const t of terminals) if ((await terminalSettings(tx, t.id)).settings.waiterCalls) receivers.push(t.name);
   return {
     printPolicy: deliveryPrintPolicy(await tx.posPrintSettings.findUnique({ where: { businessId }, select: { settings: true, rules: true } })),
-    bridgeMode: bridgeMode(), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
+    bridgeMode: bridgeMode(), acceptsZones: true, acceptsCustomerCards: true, acceptsKioskSettings: true, acceptsKioskMembers: true, acceptsAppSettings: true, contentChannels: CONTENT_CHANNELS, acceptsMenuDraft: true, priceSources: PRICE_SOURCES, zonesActive: await zonesOn(tx, s), branch: cfg.branch, qr: cfg.qr, labels: LABELS, platforms, receivers, staff: await staffList(tx, s), links: menuLinks(s, await tables(tx, s)),
     targets: channelPrices(defs.items.values(), new Map()), prices: await tx.posChannelPrice.findMany({ where: { branchId } }),
     items: items.map(i => ({ id: i.id, name: i.name, imageUrl: imageUrlOf(i.imageKey) }))
   };
 }
 
-export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string) {
+/** Rapora bakılacak ürünler: virgülle ayrılmış kimlikler. Boşsa süzgeç yoktur. */
+const REPORT_ITEMS_MAX = 100;
+export function reportItems(raw: unknown): string[] {
+  if (raw === undefined || raw === '') return [];
+  const ids = [...new Set(String(raw).split(',').map(v => v.trim().toLowerCase()).filter(Boolean))];
+  if (typeof raw !== 'string' || ids.some(id => !isUUID(id))) throw new BadRequestException('Ürün süzgeci geçersiz.');
+  if (ids.length > REPORT_ITEMS_MAX) throw new BadRequestException(tmsg('Raporda en çok {max} ürün seçin.', { max: REPORT_ITEMS_MAX }));
+  return ids;
+}
+
+/**
+ * QR menü raporu. `items` verilirse tıklama, ürün, kategori ve saat sayıları yalnız
+ * o ürünleri sayar; menü açılışı, doluluk ve görüşler ürüne bağlı olmadığından değişmez.
+ */
+export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string, items: string[] = [], seen?: boolean) {
+  const asOf = new Date();
   const { branchId } = s;
+  if (items.length && await tx.posMenuItem.count({ where: { businessId: s.businessId, id: { in: items } } }) !== items.length) throw new NotFoundException('Ürün bulunamadı.');
   const today = localClock(new Date(), s.timezone).day;
   const [y, m, d] = today.split('-').map(Number);
   const range = deliveryReportRange(from ?? (to ? undefined : new Date(Date.UTC(y, m - 1, d - 29)).toISOString().slice(0, 10)), to, s.timezone);
   const createdAt = { gte: range.fromAt, lt: range.until };
-  const visits = await tx.posQrVisit.findMany({ where: { branchId, createdAt } });
+  const visits = await tx.posQrVisit.findMany({
+    where: { branchId, createdAt, ...(items.length ? { OR: [{ itemId: null }, { itemId: { in: items } }] } : {}) },
+    select: { itemId: true, sessionHash: true, occupancyBp: true, createdAt: true },
+  });
   const allFeedback = await tx.posQrFeedback.findMany({
     where: { accountId: s.accountId, branchId, createdAt }, orderBy: { createdAt: 'desc' },
-    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true },
+    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true, seenAt: true, seenByName: true },
   });
+  // Görüldü süzgeci yalnız listeyi daraltır; toplamlar aralığın bütün görüşlerinindir.
+  const listed = allFeedback.filter(f => seen === undefined || !!f.seenAt === seen).slice(0, 300);
   const complaints = new Map((await tx.posComplaint.findMany({
-    where: { accountId: s.accountId, feedbackId: { in: allFeedback.slice(0, 300).map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
+    where: { accountId: s.accountId, feedbackId: { in: listed.map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
   })).map(c => [c.feedbackId!, c]));
+  const [{ n: complained }] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM pos_qr_feedback f JOIN pos_complaints c ON c.feedback_id = f.id AND c.account_id = f.account_id
+    WHERE f.account_id = ${s.accountId}::uuid AND f.branch_id = ${branchId}::uuid AND f.created_at >= ${range.fromAt} AND f.created_at < ${range.until}`;
   const tableIds = [...new Set(allFeedback.flatMap(f => f.tableId ? [f.tableId] : []))];
   const tableNames = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
-  const feedback = allFeedback.slice(0, 300).map(({ tableId, ...f }) => ({
-    ...f, table: tableId ? tableNames.get(tableId) ?? null : null,
+  const feedback = listed.map(({ tableId, seenAt, seenByName, ...f }) => ({
+    ...f, ...seenView({ seenAt, seenByName }), table: tableId ? tableNames.get(tableId) ?? null : null,
     complaint: complaints.has(f.id) ? { id: complaints.get(f.id)!.id, number: complaints.get(f.id)!.number } : null,
   }));
   const rated = allFeedback.filter(f => f.stars != null);
@@ -333,33 +380,42 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     select: { id: true, name: true, menuCategory: { select: { name: true } } },
   });
   const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: { not: null }, tableId: { not: null }, createdAt } });
+  const hitsOf = new Map<string, typeof visits>();
+  for (const v of visits) if (v.itemId) (hitsOf.get(v.itemId) ?? hitsOf.set(v.itemId, []).get(v.itemId)!).push(v);
+  const boughtBy = new Map<string, Set<string>>();
+  for (const q of requests) if (q.lineId && paid.has(q.lineId)) (boughtBy.get(q.itemId) ?? boughtBy.set(q.itemId, new Set()).get(q.itemId)!).add(q.sessionHash);
   const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, opens: 0, clicks: 0, occupancy: [] as number[] }));
+  // Saat dilimi çevirisi pahalıdır (200 bin kayıtta 15 sn); aynı çeyrek saatin yerel saati birdir, bir kez çevrilir.
+  const hourOf = new Map<number, number>();
   for (const v of visits) {
-    const bucket = buckets[Math.floor(localClock(v.createdAt, s.timezone).minute / 60)];
+    const quarter = Math.floor(v.createdAt.getTime() / 900_000);
+    let hour = hourOf.get(quarter);
+    if (hour === undefined) hourOf.set(quarter, hour = Math.floor(localClock(v.createdAt, s.timezone).minute / 60));
+    const bucket = buckets[hour];
     bucket[v.itemId ? 'clicks' : 'opens']++;
     if (v.occupancyBp !== null) bucket.occupancy.push(v.occupancyBp);
   }
   const opens = visits.filter(v => !v.itemId).length;
   const clicks = visits.length - opens;
   const share = (n: number, total: number) => total ? Math.round(n * 10000 / total) : 0;
-  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy), shareBp: share(row.opens + row.clicks, visits.length) }));
+  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy), shareBp: items.length ? share(row.clicks, clicks) : share(row.opens + row.clicks, visits.length) }));
   const productRows = products.map(p => {
-    const hits = visits.filter(v => v.itemId === p.id);
+    const hits = hitsOf.get(p.id)!;
     const seen = new Set(hits.map(v => v.sessionHash));
-    const bought = new Set(requests.filter(r => r.itemId === p.id && r.lineId && paid.has(r.lineId) && seen.has(r.sessionHash)).map(r => r.sessionHash));
-    return { name: p.name, category: p.menuCategory?.name ?? null, clicks: hits.length, views: seen.size, bought: bought.size,
+    const bought = new Set([...boughtBy.get(p.id) ?? []].filter(h => seen.has(h)));
+    return { itemId: p.id, name: p.name, category: p.menuCategory?.name ?? null, clicks: hits.length, views: seen.size, bought: bought.size,
       missedBp: Math.round((seen.size - bought.size) * 10000 / seen.size) };
   }).sort((a, b) => b.clicks - a.clicks || a.name.localeCompare(b.name, 'tr'));
   const byCategory = new Map<string, number>();
   for (const p of productRows) byCategory.set(p.category ?? '', (byCategory.get(p.category ?? '') ?? 0) + p.clicks);
   return {
-    range: { from: range.from, to: range.to },
+    range: { from: range.from, to: range.to }, items, asOf,
     totals: {
-      opens, clicks, sessions: new Set(visits.map(v => v.sessionHash)).size, feedback: allFeedback.length,
+      opens, clicks, sessions: new Set(visits.filter(v => !items.length || v.itemId).map(v => v.sessionHash)).size, feedback: allFeedback.length, unseen: allFeedback.filter(f => !f.seenAt).length,
       avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,
       recommendBp: recommended.length ? share(recommended.filter(f => f.recommend).length, recommended.length) : null,
       moods: { GOOD: allFeedback.filter(f => f.mood === 'GOOD').length, OK: allFeedback.filter(f => f.mood === 'OK').length, BAD: allFeedback.filter(f => f.mood === 'BAD').length },
-      complaints: complaints.size,
+      complaints: complained,
     },
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),

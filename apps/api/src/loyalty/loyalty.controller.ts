@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
@@ -8,14 +9,23 @@ import {
   EarnDto,
   LoyaltyBusinessQueryDto,
   MemberQueryDto,
+  MemberReportExportDto,
+  MemberReportQueryDto,
+  MemberSeriesQueryDto,
+  MoveBranchProgramDto,
   RedeemDto,
   ReportQueryDto,
+  SaveBranchProgramDto,
   SaveProgramDto,
+  SaveTiersDto,
   SendCodeDto,
+  TiersQueryDto,
   TransactionQueryDto,
   UpdateMemberDto,
 } from './loyalty.dto';
+import { BranchProgramService } from './branch-program.service';
 import { LoyaltyService } from './loyalty.service';
+import { MemberReportService } from './member-report.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -26,7 +36,11 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
  */
 @Controller('loyalty')
 export class LoyaltyController {
-  constructor(private readonly loyalty: LoyaltyService) {}
+  constructor(
+    private readonly loyalty: LoyaltyService,
+    private readonly memberReports: MemberReportService,
+    private readonly branchPrograms: BranchProgramService,
+  ) {}
 
   @Get('scope')
   scope(@CurrentAccess() access: Access) {
@@ -41,6 +55,46 @@ export class LoyaltyController {
   @Put('program')
   saveProgram(@CurrentAccess() access: Access, @Body() dto: SaveProgramDto) {
     return this.loyalty.saveProgram(access, dto);
+  }
+
+  /** Kademe adı, harcama sınırı ve oranı (isletme-159). */
+  @Get('tiers')
+  tiers(@CurrentAccess() access: Access, @Query() q: TiersQueryDto) {
+    return this.loyalty.tiers(access, q);
+  }
+
+  @Put('tiers')
+  saveTiers(@CurrentAccess() access: Access, @Body() dto: SaveTiersDto) {
+    return this.loyalty.saveTiers(access, dto);
+  }
+
+  /** Hangi şube ortak programda, hangisi kendi programında (isletme-162). */
+  @Get('branch-programs')
+  branchProgramList(@CurrentAccess() access: Access, @Query() q: LoyaltyBusinessQueryDto) {
+    return this.branchPrograms.list(access, q.businessId);
+  }
+
+  /** Şube ayrılırsa (ya da ortak programa dönerse) etkilenecek kart ve bakiye. */
+  @Get('branch-programs/:branchId/preview')
+  branchProgramPreview(@CurrentAccess() access: Access, @Id('branchId') branchId: string) {
+    return this.branchPrograms.preview(access, branchId);
+  }
+
+  @Post('branch-programs/:branchId/split')
+  @HttpCode(200)
+  splitBranch(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Body() dto: MoveBranchProgramDto) {
+    return this.branchPrograms.split(access, branchId, dto.confirm);
+  }
+
+  @Post('branch-programs/:branchId/join')
+  @HttpCode(200)
+  joinBranch(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Body() dto: MoveBranchProgramDto) {
+    return this.branchPrograms.join(access, branchId, dto.confirm);
+  }
+
+  @Put('branch-programs/:branchId')
+  saveBranchProgram(@CurrentAccess() access: Access, @Id('branchId') branchId: string, @Body() dto: SaveBranchProgramDto) {
+    return this.branchPrograms.save(access, branchId, dto);
   }
 
   @Get('members')
@@ -106,6 +160,27 @@ export class LoyaltyController {
   @Get('report')
   report(@CurrentAccess() access: Access, @Query() q: ReportQueryDto) {
     return this.loyalty.report(access, q);
+  }
+
+  /** Çok harcayan, çok gelen, bir kez gelen üyeler; kazanılan ve kullanılana göre sıralama. */
+  @Get('member-report')
+  memberReport(@CurrentAccess() access: Access, @Query() q: MemberReportQueryDto) {
+    return this.memberReports.list(access, q);
+  }
+
+  @Get('member-report/export')
+  async memberReportFile(@CurrentAccess() access: Access, @Query() q: MemberReportExportDto, @Res({ passthrough: true }) res: Response) {
+    const file = await this.memberReports.file(access, q);
+    res.setHeader('Content-Type', file.format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="uye-raporu.${file.format}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Export-Rows', String(file.rows));
+    return typeof file.body === 'string' ? file.body : new StreamableFile(file.body);
+  }
+
+  @Get('members/:id/series')
+  memberSeries(@CurrentAccess() access: Access, @Id() id: string, @Query() q: MemberSeriesQueryDto) {
+    return this.memberReports.series(access, id, q);
   }
 
   @Get('parties/:partyId')

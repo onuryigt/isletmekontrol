@@ -9,9 +9,10 @@ import { audit } from '../../audit/audit';
 import { localClock } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
-import { I18nError, i18nOf, normalizeI18n, type I18nNames } from '../catalog-extras';
+import { I18nError, i18nOf, mergeI18n, type I18nNames } from '../catalog-extras';
 import { deliveryReportRange } from '../delivery/reports';
 import type { BranchScope } from '../delivery/settings';
+import { seenView } from './feedback-seen';
 import type { FeedbackFormDto, FormAnswerDto, FormOptionDto, QuestionKind } from './feedback-forms.dto';
 
 type Scope = { accountId: string; branchId: string };
@@ -23,8 +24,9 @@ const optionsOf = (v: unknown): FormOption[] => Array.isArray(v)
   ? v.flatMap(o => o && typeof o === 'object' && typeof (o as FormOption).id === 'string' && typeof (o as FormOption).label === 'string'
     ? [{ id: (o as FormOption).id, label: (o as FormOption).label, i18n: i18nOf((o as FormOption).i18n), ...((o as FormOption).archived ? { archived: true } : {}) }] : [])
   : [];
-function i18n(input: unknown, max: number) {
-  try { return normalizeI18n(input, max); }
+/** Düzenlemede kayıtlı çeviriyle birleşir; hiç gönderilmeyen alan, bildiği dilleri boş gönderen eski ekran sayılır. */
+function i18n(input: unknown, max: number, saved?: unknown) {
+  try { return mergeI18n(saved, input === undefined ? {} : input, max); }
   catch (e) { if (e instanceof I18nError) throw new BadRequestException(e.message); throw e; }
 }
 const json = (v: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull => v == null ? Prisma.DbNull : v as Prisma.InputJsonValue;
@@ -58,11 +60,15 @@ export async function listForms(tx: Tx, s: BranchScope) {
     by: ['formId'], where: { accountId: s.accountId, branchId: s.branchId, formId: { in: forms.map(f => f.id) } }, _max: { createdAt: true },
   }) : [];
   const lastAt = new Map(last.map(r => [r.formId, r._max.createdAt]));
+  const waiting = await tx.posQrFeedback.groupBy({ by: ['formId'], where: { accountId: s.accountId, branchId: s.branchId, seenAt: null }, _count: { _all: true } });
+  const unseenOf = new Map(waiting.map(r => [r.formId, r._count._all]));
   return {
     timezone: s.timezone,
+    // Şubenin görülmemiş bütün görüşleri; sabit formdan gelenler de sayılır.
+    unseen: waiting.reduce((n, r) => n + r._count._all, 0),
     forms: forms.map(f => ({
       id: f.id, name: f.name, welcome: f.welcome, active: f.active, updatedAt: f.updatedAt,
-      questions: f._count.questions, responses: f._count.feedback, lastResponseAt: lastAt.get(f.id) ?? null,
+      questions: f._count.questions, responses: f._count.feedback, lastResponseAt: lastAt.get(f.id) ?? null, unseen: unseenOf.get(f.id) ?? 0,
     })),
   };
 }
@@ -93,8 +99,9 @@ function cleanOptions(input: FormOptionDto[] | undefined, previous: FormOption[]
     const key = label.toLocaleLowerCase('tr');
     if (labels.has(key)) throw new BadRequestException(tmsg('“{secenek}” seçeneği iki kez yazılmış.', { secenek: label }));
     labels.add(key);
-    const id = o.id && previous.some(p => p.id === o.id) ? o.id : 'o' + randomBytes(5).toString('hex');
-    const names = i18n(o.i18n, 80);
+    const saved = previous.find(p => p.id === o.id);
+    const id = saved?.id ?? 'o' + randomBytes(5).toString('hex');
+    const names = i18n(o.i18n, 80, saved?.i18n);
     out.push({ id, label, ...(names ? { i18n: names } : {}) });
   }
   if (out.length < 2) throw new BadRequestException('Çoktan seçmeli soruya en az iki seçenek yazın.');
@@ -109,17 +116,21 @@ export async function saveForm(tx: Tx, s: BranchScope, a: Access, dto: FeedbackF
   const live = dto.questions.filter(q => q.label.trim());
   if (live.length !== dto.questions.length) throw new BadRequestException('Her sorunun metnini yazın.');
   if (!live.length) throw new BadRequestException('En az bir soru ekleyin.');
-  const data = {
-    name, welcome: dto.welcome?.trim() || null,
-    i18n: json(dto.i18n && { name: i18n(dto.i18n.name, 80) ?? undefined, welcome: i18n(dto.i18n.welcome, 500) ?? undefined }),
+  const dataOf = (saved: unknown) => {
+    const old = (saved ?? {}) as { name?: unknown; welcome?: unknown };
+    const names = i18n(dto.i18n === null ? null : dto.i18n?.name, 80, old.name), welcome = i18n(dto.i18n === null ? null : dto.i18n?.welcome, 500, old.welcome);
+    return {
+      name, welcome: dto.welcome?.trim() || null,
+      i18n: json(names || welcome ? { name: names ?? undefined, welcome: welcome ?? undefined } : null),
+    };
   };
   let formId = id;
   if (id) {
     await lockForm(tx, id);
-    await findForm(tx, s, id);
-    await tx.posQrFeedbackForm.update({ where: { id }, data: { ...data, updatedAt: new Date() } });
+    const form = await findForm(tx, s, id);
+    await tx.posQrFeedbackForm.update({ where: { id }, data: { ...dataOf(form.i18n), updatedAt: new Date() } });
   } else {
-    formId = (await tx.posQrFeedbackForm.create({ data: { ...data, accountId: s.accountId, branchId: s.branchId } })).id;
+    formId = (await tx.posQrFeedbackForm.create({ data: { ...dataOf(null), accountId: s.accountId, branchId: s.branchId } })).id;
   }
   const existing = id ? await tx.posQrFeedbackQuestion.findMany({ where: { accountId: s.accountId, formId: id, archivedAt: null } }) : [];
   const counts = id ? await answerCounts(tx, s, id) : { questions: new Map<string, number>(), options: new Map<string, number>() };
@@ -137,7 +148,7 @@ export async function saveForm(tx: Tx, s: BranchScope, a: Access, dto: FeedbackF
       ? cleanOptions(q.options, prev?.kind === 'CHOICE' ? optionsOf(prev.options) : [], oid => prev ? counts.options.get(prev.id + ':' + oid) ?? 0 : 0)
       : null;
     const row = {
-      kind: q.kind, label: q.label.trim(), i18n: json(i18n(q.i18n, 200)), options: json(options), required: !!q.required, sortOrder: index,
+      kind: q.kind, label: q.label.trim(), i18n: json(i18n(q.i18n, 200, prev?.i18n)), options: json(options), required: !!q.required, sortOrder: index,
     };
     if (prev) await tx.posQrFeedbackQuestion.update({ where: { id: prev.id }, data: row });
     else await tx.posQrFeedbackQuestion.create({ data: { ...row, accountId: s.accountId, formId: formId! } });
@@ -244,6 +255,16 @@ export async function formFeedback(tx: Tx, s: Scope, formId: string, answers: Fo
   };
 }
 
+type FeedbackData = { formId: string | null; stars: number | null; mood: string | null; recommend: boolean | null; comment: string | null };
+const answerKey = (a: { questionId: string; numberValue?: number | null; boolValue?: boolean | null; optionId?: string | null; textValue?: string | null }) =>
+  JSON.stringify([a.questionId, a.numberValue ?? null, a.boolValue ?? null, a.optionId ?? null, a.textValue ?? null]);
+
+/** Kayıtlı görüş ile yeni gelen aynı mı (tekrar gönderim). */
+export function sameFeedback(old: FeedbackData & { answers: Parameters<typeof answerKey>[0][] }, data: FeedbackData, answers: Parsed[]) {
+  return (['formId', 'stars', 'mood', 'recommend', 'comment'] as const).every(k => old[k] === data[k])
+    && old.answers.map(answerKey).sort().join() === answers.map(answerKey).sort().join();
+}
+
 export async function writeAnswers(tx: Tx, s: Scope, feedbackId: string, answers: Parsed[]) {
   await tx.posQrFeedbackAnswer.deleteMany({ where: { accountId: s.accountId, feedbackId } });
   await tx.posQrFeedbackAnswer.createMany({ data: answers.map(a => ({ ...a, accountId: s.accountId, feedbackId })) });
@@ -252,7 +273,8 @@ export async function writeAnswers(tx: Tx, s: Scope, feedbackId: string, answers
 const share = (n: number, total: number) => total ? Math.round(n * 10000 / total) : 0;
 
 /** Soru bazlı sonuç: yıldızda ortalama ve dağılım, evet/hayır oranı, seçenek dağılımı, metin sayısı. */
-export async function formReport(tx: Tx, s: BranchScope, id: string, from?: string, to?: string) {
+export async function formReport(tx: Tx, s: BranchScope, id: string, from?: string, to?: string, seen?: boolean) {
+  const asOf = new Date();
   const form = await tx.posQrFeedbackForm.findFirst({ where: { id, accountId: s.accountId, branchId: s.branchId } });
   if (!form) throw new NotFoundException('Form bulunamadı.');
   const today = localClock(new Date(), s.timezone).day;
@@ -262,7 +284,7 @@ export async function formReport(tx: Tx, s: BranchScope, id: string, from?: stri
   const questions = await tx.posQrFeedbackQuestion.findMany({ where: { accountId: s.accountId, formId: id }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
   const feedback = await tx.posQrFeedback.findMany({
     where: { accountId: s.accountId, branchId: s.branchId, formId: id, createdAt }, orderBy: { createdAt: 'desc' },
-    select: { id: true, createdAt: true, tableId: true, answers: { select: { questionId: true, numberValue: true, boolValue: true, optionId: true, textValue: true } } },
+    select: { id: true, createdAt: true, tableId: true, seenAt: true, seenByName: true, answers: { select: { questionId: true, numberValue: true, boolValue: true, optionId: true, textValue: true } } },
   });
   const tableIds = [...new Set(feedback.flatMap(f => f.tableId ? [f.tableId] : []))];
   const tables = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId: s.branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
@@ -298,9 +320,10 @@ export async function formReport(tx: Tx, s: BranchScope, id: string, from?: stri
   return {
     form: { id: form.id, name: form.name, active: form.active, archived: !!form.archivedAt },
     range: { from: range.from, to: range.to }, timezone: s.timezone, responses: feedback.length, questions: results,
-    // Dışa aktarma için yanıt başına bir satır (en çok 2000).
-    rows: feedback.slice(0, 2000).map(f => ({
-      id: f.id, createdAt: f.createdAt, table: f.tableId ? tables.get(f.tableId) ?? null : null,
+    asOf, unseen: feedback.filter(f => !f.seenAt).length,
+    // Dışa aktarma için yanıt başına bir satır (en çok 2000). Görüldü süzgeci yalnız satırları daraltır.
+    rows: feedback.filter(f => seen === undefined || !!f.seenAt === seen).slice(0, 2000).map(f => ({
+      id: f.id, createdAt: f.createdAt, table: f.tableId ? tables.get(f.tableId) ?? null : null, ...seenView(f),
       answers: Object.fromEntries(f.answers.map(a => [a.questionId, label(questions.find(q => q.id === a.questionId)!, a)])),
     })),
   };

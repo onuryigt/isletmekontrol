@@ -1,25 +1,30 @@
 /**
  * Satın alma içgörüleri: sipariş önerisi (ve öneriden tek tıkla sipariş),
  * tedarikçi özeti ve karnesi, dışa aktarma, sipariş PDF'i ve tedarikçiye
- * gönderilecek e-posta metni (gönderim yapılmaz; metin kopyalanır).
+ * gidecek e-posta metni (gönderim `order-mail.service.ts` içindedir).
  */
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { idList } from '../db/id-list';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, dec, ZERO } from '../stock/stock';
+import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from '../stock/stock-branch-levels';
 import { CONSUMPTION_TYPES, dailyUseOf } from '../stock/stock-consumption';
 import { lineRemaining } from '../stock/stock-request-shipments';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
-import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
+import { addDays, LONG_COVER_DAYS, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest, trackedDays } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
+import { refusedOnly } from './order-line-links';
 import { PURCHASE_READERS, PurchasingService, linePrice, unpricedLines } from './purchasing.service';
+import { loadPriceBook, priceIn, rankOffers } from './supplier-prices';
 import { t, type Lang } from '../i18n/dictionary';
-import { accountLanguage } from '../i18n/language';
+import { accountLanguage, requestLanguage } from '../i18n/language';
 
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const pct = (v: number | null) => (v === null ? '' : Math.round(v * 1000) / 10);
@@ -28,6 +33,10 @@ const pct = (v: number | null) => (v === null ? '' : Math.round(v * 1000) / 10);
 const unitFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const unitMoney = (kurus: number) => (Number.isInteger(kurus) ? pdfMoney(kurus) : `₺${unitFmt.format(kurus / 100)}`);
 const unpricedNote = (lang: Lang, sayi: number) => t(lang, 'Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.', { sayi });
+
+type PricedReject = { rejectedQuantity: Prisma.Decimal; unitPrice: Prisma.Decimal | null; exactUnitPrice: Prisma.Decimal | null };
+const rejectedAmount = (lines: readonly PricedReject[]) => lines.reduce((s, l) => s + Math.round(Number(l.rejectedQuantity) * Number(linePrice(l) ?? 0)), 0);
+const DELIVERY_LIMIT = 10;
 
 @Injectable()
 export class PurchasingInsightsService {
@@ -48,6 +57,7 @@ export class PurchasingInsightsService {
     requireAny(access, ['STOCK_VIEW', 'STOCK_MANAGE']);
     const { warehouse, branch } = await coveredWarehouse(tx, access, q.warehouseId, ['STOCK_VIEW', 'STOCK_MANAGE']);
     const settings = await this.purchasing.settingsOf(tx, warehouse.businessId);
+    const lang = await requestLanguage();
     const today = todayIn(branch.tz);
     const historyDays = settings.historyDays;
     const coverDays = q.coverDays ?? settings.coverDays;
@@ -61,7 +71,13 @@ export class PurchasingInsightsService {
     const ids = products.map((p) => p.id);
     const levels = ids.length ? await tx.stockLevel.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, productId: { in: ids } }, _sum: { quantity: true } }) : [];
     const levelOf = new Map(levels.map((l) => [l.productId, Number(l._sum.quantity ?? ZERO)]));
-    const since = dbDay(addDays(today, -historyDays + 1));
+    const levelOverrides = await loadBranchLevels(tx, { branchIds: [branch.id] });
+    // Satıştan düşüm pencerenin içinde başladıysa öncesinde tüketim görünmez: ortalama o günden hesaplanır.
+    const windowStart = addDays(today, 1 - historyDays);
+    const deduction = await tx.stockSettings.findUnique({ where: { businessId: warehouse.businessId }, select: { saleDeduction: true, deductSince: true } });
+    const deductSince = deduction?.saleDeduction && deduction.deductSince ? iso(deduction.deductSince) : windowStart;
+    const from = [windowStart, [deductSince, addDays(today, -6)].sort()[0]].sort()[1];
+    const since = dbDay(from);
     const recentSince = dbDay(addDays(today, -6));
     const used = ids.length
       ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: [...CONSUMPTION_TYPES] }, businessDate: { gte: since } }, _sum: { quantity: true } })
@@ -69,6 +85,11 @@ export class PurchasingInsightsService {
     const recent = ids.length
       ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: [...CONSUMPTION_TYPES] }, businessDate: { gte: recentSince } }, _sum: { quantity: true } })
       : [];
+    // Ürünün şubedeki ilk hareket günü günlük toplamlardan okunur: hareket geçmişinin tamamı taranmaz.
+    const first = await tx.$queryRaw<{ id: string; day: string }[]>(Prisma.sql`
+      SELECT d.product_id::text AS id, min(d.day)::text AS day FROM ${idList(used.map((u) => u.productId))} JOIN stock_daily_totals d ON d.product_id = w.id
+      WHERE d.branch_id = ${branch.id}::uuid GROUP BY d.product_id`);
+    const trackedSince = new Map(first.map((f) => [f.id, f.day < from ? from : f.day]));
     const usedOf = new Map(used.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
     const recentOf = new Map(recent.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
     // Açık siparişlerde gelmeyi bekleyen ve taslaktaki miktar (stok biriminde).
@@ -114,26 +135,37 @@ export class PurchasingInsightsService {
     }
     const preferred = await this.purchasing.preferredSuppliers(tx, warehouse.businessId, ids);
     const supplierIds = [...new Set([...preferred.values()].map((p) => p.supplierId))];
-    const suppliers = supplierIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true, archivedAt: true } }) : [];
+    const book = await loadPriceBook(tx, { businessIds: [warehouse.businessId], productIds: ids });
+    for (const id of ids) for (const o of book.offers(id, today)) if (!supplierIds.includes(o.supplierId)) supplierIds.push(o.supplierId);
+    const suppliers = supplierIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: supplierIds }, isSupplier: true, archivedAt: null }, select: { id: true, name: true } }) : [];
+    const activeSupplier = new Map(suppliers.map((s) => [s.id, s]));
     const schedules = await tx.supplierDeliverySchedule.findMany({ where: { businessId: warehouse.businessId } });
     const seesPrices = access.coversBranch('STOCK_VIEW', branch) || access.coversBranch('STOCK_MANAGE', branch);
     const items = [];
+    const considered: typeof products = [];
     for (const p of products) {
       const unit = units.get(p.unitId)!;
       const pref = preferred.get(p.id);
-      const supplier = pref ? suppliers.find((s) => s.id === pref.supplierId && !s.archivedAt) : undefined;
+      const offers = rankOffers(book.offers(p.id, today).filter((o) => activeSupplier.has(o.supplierId)).map((o) => ({ supplierId: o.supplierId, basePrice: priceIn(o, units, p.unitId) })));
+      const best = offers.find((o) => o.best);
+      // Son alınan tedarikçi yoksa ya da artık sipariş açılamıyorsa en ucuz fiyatı veren önerilir.
+      const supplier = activeSupplier.get(pref?.supplierId ?? '') ?? activeSupplier.get(best?.supplierId ?? '');
       if (q.supplierId && supplier?.id !== q.supplierId) continue;
+      considered.push(p);
       const sch = supplier ? schedules.find((s) => s.supplierId === supplier.id) : undefined;
       const delivery = nextDeliveries(today, sch ? { weekdays: sch.weekdays, leadDays: sch.leadDays } : null, coverDays);
-      const daily = (usedOf.get(p.id) ?? 0) / historyDays;
+      const days = trackedDays(today, historyDays, trackedSince.get(p.id) ?? null);
+      const daily = (usedOf.get(p.id) ?? 0) / days;
+      const level = effectiveLevels(p, levelOverrides.get(levelKey(branch.id, p.id)));
+      const [critical, max] = [level.critical && Number(level.critical), level.max && Number(level.max)];
       const s = suggest({
         stock: levelOf.get(p.id) ?? 0,
         incoming: incomingOf.get(p.id) ?? 0,
-        critical: p.criticalLevel === null ? null : Number(p.criticalLevel),
-        max: p.maxLevel === null ? null : Number(p.maxLevel),
+        critical,
+        max,
         daily,
         recentDaily: (recentOf.get(p.id) ?? 0) / 7,
-        historyDays,
+        historyDays: days,
         today,
         delivery,
         supplierName: supplier?.name ?? null,
@@ -146,7 +178,11 @@ export class PurchasingInsightsService {
       const draft = draftOf.get(p.id);
       const deviations = [...s.deviations];
       if (draft) deviations.push(`Taslak siparişte zaten ${draft.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit.abbreviation} var (${[...new Set(draft.orders)].join(', ')}); onaylanmadığı için hesaba katılmadı.`);
-      const unitCost = p.lastCost ? Number(p.lastCost) : null;
+      if (max && s.daysCovered !== null && s.daysCovered > LONG_COVER_DAYS) deviations.push(t(lang, 'Azami seviye ({miktar} {birim}) bu tüketimle {gun} gün yeter; miktarı ve seviyeyi gözden geçirin.', { miktar: max.toLocaleString(lang === 'ar' ? 'ar-u-nu-latn' : lang, { maximumFractionDigits: 2 }), birim: unit.abbreviation, gun: s.daysCovered }));
+      const agreed = supplier ? book.on(supplier.id, p.id, today) : null;
+      const agreedPrice = agreed && priceIn(agreed, units, p.unitId);
+      // Siparişe yazılacak fiyatla aynı: anlaşma varsa o, yoksa son alış.
+      const unitCost = agreedPrice ? Number(agreedPrice) : p.lastCost ? Number(p.lastCost) : null;
       items.push({
         product: { id: p.id, name: p.name, code: p.code },
         unit: { id: unit.id, abbreviation: unit.abbreviation },
@@ -155,13 +191,16 @@ export class PurchasingInsightsService {
         incoming: incomingOf.get(p.id) ?? 0,
         requested: Math.round((requestedOf.get(p.id)?.quantity ?? 0) * 10000) / 10000,
         requestNos: [...(requestedOf.get(p.id)?.nos ?? [])].filter(Boolean).sort(),
-        critical: p.criticalLevel === null ? null : Number(p.criticalLevel),
-        max: p.maxLevel === null ? null : Number(p.maxLevel),
-        dailyUse: dailyUseOf(usedOf.get(p.id) ?? 0, historyDays),
+        critical,
+        max,
+        dailyUse: dailyUseOf(usedOf.get(p.id) ?? 0, days),
         deliveryDate: delivery.first,
         ...s,
         deviations,
         unitCost: seesPrices ? unitCost : null,
+        priceSource: !seesPrices || unitCost === null ? null : agreedPrice ? ('AGREEMENT' as const) : ('LAST_COST' as const),
+        /** Bugün en ucuz fiyatı veren tedarikçi (stok birimi başına kuruş). */
+        bestOffer: seesPrices && best ? { supplier: { id: best.supplierId, name: activeSupplier.get(best.supplierId)!.name }, unitPrice: best.basePrice, offerCount: offers.length } : null,
         estimatedAmount: seesPrices && unitCost !== null ? Math.round(unitCost * s.quantity) : null,
       });
     }
@@ -181,6 +220,8 @@ export class PurchasingInsightsService {
       historyDays,
       coverDays,
       canOrder: access.coversBranch('STOCK_MANAGE', branch),
+      // Öneri çıkmaması "stok yeterli" demek değildir: bu şubede kritik seviyesi girilmemiş ürün sayısı da döner.
+      ...levelCoverage(considered.map((p) => levelState(p, [{ override: levelOverrides.get(levelKey(branch.id, p.id)), carried: true }]))),
       items,
       suppliers: [...groups.values()].map((g) => ({ ...g, belowMinimum: g.amount !== null && g.minOrderAmount !== null && g.amount < g.minOrderAmount })),
     };
@@ -230,12 +271,12 @@ export class PurchasingInsightsService {
   // Tedarikçi özeti ve karnesi
   // ---------------------------------------------------------------------------
 
-  private async scoreRows(tx: Tx, access: Access, q: PeriodQueryDto) {
+  private async scoreRows(tx: Tx, access: Access, q: PeriodQueryDto, supplierId?: string) {
     requireAny(access, ['STOCK_VIEW', 'STOCK_MANAGE']);
     const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_MANAGE'], { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
     const range = resolveRange(q.from, q.to, stockReportDay(branches), 90);
     const orders = await tx.purchaseOrder.findMany({
-      where: { branchId: { in: branches.map((b) => b.id) }, status: { notIn: ['DRAFT', 'CANCELLED'] }, orderDate: { gte: range.from, lte: range.to } },
+      where: { branchId: { in: branches.map((b) => b.id) }, status: { notIn: ['DRAFT', 'CANCELLED'] }, orderDate: { gte: range.from, lte: range.to }, ...(supplierId && { supplierId }) },
       include: SCORE_INCLUDE,
     });
     const units = await unitMap(tx);
@@ -243,21 +284,22 @@ export class PurchasingInsightsService {
     const baseOf = new Map(products.map((p) => [p.id, p.unitId]));
     const suppliers = await tx.ledgerParty.findMany({ where: { id: { in: [...new Set(orders.map((o) => o.supplierId))] } }, select: { id: true, name: true } });
     const today = new Map(branches.map((b) => [b.id, todayIn(b.tz)]));
-    const bySupplier = new Map<string, { score: ScoreOrder[]; ordered: number; received: number; orderedUnpriced: number; receivedUnpriced: number; open: number; overdue: number; unmatched: number; diffMatches: number }>();
+    const bySupplier = new Map<string, { score: ScoreOrder[]; ordered: number; received: number; orderedUnpriced: number; receivedUnpriced: number; open: number; overdue: number; unmatched: number; diffMatches: number; rejected: number }>();
     for (const o of orders) {
-      const g = bySupplier.get(o.supplierId) ?? { score: [], ordered: 0, received: 0, orderedUnpriced: 0, receivedUnpriced: 0, open: 0, overdue: 0, unmatched: 0, diffMatches: 0 };
+      const g = bySupplier.get(o.supplierId) ?? { score: [], ordered: 0, received: 0, orderedUnpriced: 0, receivedUnpriced: 0, open: 0, overdue: 0, unmatched: 0, diffMatches: 0, rejected: 0 };
       for (const m of o.matches) if (m.quantityDiff || m.priceDiff) g.diffMatches += 1;
       g.score.push(scoreOrderOf(o, units, baseOf));
       g.ordered += o.totalAmount;
       g.orderedUnpriced += unpricedLines(o.lines);
-      g.receivedUnpriced += o.receipts.reduce((s, r) => s + unpricedLines(r.lines), 0);
+      g.receivedUnpriced += o.receipts.reduce((s, r) => s + unpricedLines(r.lines.filter((l) => l.quantity.gt(0))), 0);
       g.received += o.receipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + (l.unitPrice === null ? 0 : Math.round(Number(l.quantity) * Number(linePrice(l)))), 0), 0);
+      for (const r of o.receipts) g.rejected += rejectedAmount(r.lines);
       const st = o.status as OrderStatus;
       if (OPEN_ORDER.includes(st)) {
         g.open += 1;
         if (o.expectedDate && iso(o.expectedDate) < (today.get(o.branchId) ?? '')) g.overdue += 1;
       }
-      if (['PARTIAL', 'RECEIVED', 'CLOSED'].includes(st) && !o.matches.length) g.unmatched += 1;
+      if (['PARTIAL', 'RECEIVED', 'CLOSED'].includes(st) && !o.matches.length && !o.invoiceLinks.length && !refusedOnly(o.receipts)) g.unmatched += 1;
       bySupplier.set(o.supplierId, g);
     }
     const seesPrices = branches.some((b) => access.coversBranch('STOCK_VIEW', b) || access.coversBranch('STOCK_MANAGE', b));
@@ -271,6 +313,8 @@ export class PurchasingInsightsService {
       /** Fiyatı girilmemiş satır sayıları; tutarlar bu satırları içermez. */
       orderedUnpricedCount: seesPrices ? g.orderedUnpriced : null,
       receivedUnpricedCount: seesPrices ? g.receivedUnpriced : null,
+      /** Teslimde geri çevrilen malın tutarı (fiyatı bilinen satırlar). */
+      rejectedAmount: seesPrices ? g.rejected : null,
       openOrders: g.open,
       overdueOrders: g.overdue,
       unmatchedOrders: g.unmatched,
@@ -283,6 +327,56 @@ export class PurchasingInsightsService {
 
   scorecard(access: Access, q: PeriodQueryDto) {
     return this.db.run(access, (tx) => this.scoreRows(tx, access, q));
+  }
+
+  /** Bir tedarikçinin karnesi, dönemdeki son teslimatları ve geri çevirme nedenleri. */
+  supplierCard(access: Access, supplierId: string, q: PeriodQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const { range, rows, scoreAlert } = await this.scoreRows(tx, access, q, supplierId);
+      const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_MANAGE'], { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+      const supplier = await tx.ledgerParty.findFirst({ where: { id: supplierId, isSupplier: true, businessId: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { id: true, name: true } });
+      if (!supplier) throw new NotFoundException('Tedarikçi bulunamadı.');
+      const inPeriod = { status: 'ACTIVE', branchId: { in: branches.map((b) => b.id) }, receiptDate: { gte: dbDay(range.from), lte: dbDay(range.to) }, order: { supplierId } };
+      const receipts = await tx.purchaseReceipt.findMany({
+        where: inPeriod,
+        include: { lines: { orderBy: { id: 'asc' } }, order: { select: { id: true, number: true, orderDate: true, expectedDate: true, lines: { select: { id: true, unitId: true } } } } },
+        orderBy: [{ receiptDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        take: DELIVERY_LIMIT,
+      });
+      const rejects = await tx.purchaseReceiptLine.findMany({ where: { rejectedQuantity: { gt: 0 }, receipt: inPeriod }, select: { rejectReason: true, rejectedQuantity: true, unitPrice: true, exactUnitPrice: true } });
+      const units = await unitMap(tx);
+      const products = new Map((await tx.stockProduct.findMany({ where: { id: { in: [...new Set(receipts.flatMap((r) => r.lines.map((l) => l.productId)))] } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+      const byReason = new Map<string, typeof rejects>();
+      for (const r of rejects) byReason.set(r.rejectReason!, [...(byReason.get(r.rejectReason!) ?? []), r]);
+      return {
+        range,
+        supplier,
+        scoreAlert,
+        /** Dönemde siparişi yoksa null. */
+        card: rows[0] ?? null,
+        rejectReasons: [...byReason].map(([reason, list]) => ({ reason, lines: list.length, amount: rejectedAmount(list) })).sort((a, b) => b.lines - a.lines || (a.reason < b.reason ? -1 : 1)),
+        deliveries: receipts.map((r) => {
+          const day = iso(r.receiptDate), expected = r.order.expectedDate && iso(r.order.expectedDate);
+          return {
+            id: r.id,
+            receiptDate: day,
+            order: { id: r.order.id, no: orderNo(r.order.number), orderDate: iso(r.order.orderDate), expectedDate: expected },
+            branch: { id: r.branchId, name: branches.find((b) => b.id === r.branchId)?.name ?? '' },
+            receivedByName: r.receivedByName,
+            late: expected ? day > expected : null,
+            acceptedLines: r.lines.filter((l) => l.quantity.gt(0)).length,
+            acceptedAmount: r.lines.reduce((s, l) => s + Math.round(Number(l.quantity) * Number(linePrice(l) ?? 0)), 0),
+            rejectedAmount: rejectedAmount(r.lines),
+            rejected: r.lines.filter((l) => l.rejectedQuantity.gt(0)).map((l) => ({
+              product: { id: l.productId, name: products.get(l.productId) ?? '' },
+              quantity: Number(l.rejectedQuantity),
+              unit: units.get(r.order.lines.find((x) => x.id === l.orderLineId)?.unitId ?? '')?.abbreviation ?? '',
+              reason: l.rejectReason,
+            })),
+          };
+        }),
+      };
+    });
   }
 
   /** Genel özet: açık, geciken, eşlenmemiş siparişler, onay bekleyen talepler, en çok alım yapılan tedarikçiler. */
@@ -333,6 +427,8 @@ export class PurchasingInsightsService {
         { header: t(lang, 'Faturası eşlenmemiş'), value: (r) => r.unmatchedOrders },
         { header: t(lang, 'Puan'), value: (r) => r.score ?? '' },
         { header: t(lang, 'Not'), value: (r) => r.grade ?? '' },
+        { header: t(lang, 'Geri çevrilen (%)'), value: (r) => pct(r.rejectRate) },
+        { header: t(lang, 'Geri çevrilen (TL)'), value: (r) => tl(r.rejectedAmount) },
       ];
       return exportFile(`tedarikci-karnesi_${range.from}_${range.to}`, 'Tedarikçi karnesi', q.format, cols, rows, { from: range.from, to: range.to }, lang);
     });
@@ -355,7 +451,7 @@ export class PurchasingInsightsService {
         { header: t(lang, 'Tutar (TL, KDV hariç)'), value: (r) => tl(r.totalAmount) },
         { header: t(lang, 'Teslim alınan (TL)'), value: (r) => tl(r.receivedAmount) },
         { header: t(lang, 'Fiyatsız satır'), value: (r) => r.unpricedCount ?? '' },
-        { header: t(lang, 'Fatura'), value: (r) => r.matches.map((m) => m.documentNo).join(', ') },
+        { header: t(lang, 'Fatura'), value: (r) => [...new Set([...r.matches, ...r.invoiceLinks].map((m) => m.documentNo))].join(', ') },
         { header: t(lang, 'Fatura farkı'), value: (r) => (r.matches.some((m) => m.quantityDiff || m.priceDiff) ? t(lang, 'Var') : '') },
         { header: t(lang, 'Oluşturan'), value: (r) => r.createdByName },
         { header: t(lang, 'Onaylayan'), value: (r) => r.approvedByName ?? '' },
@@ -368,12 +464,17 @@ export class PurchasingInsightsService {
   // Sipariş belgesi ve tedarikçiye mesaj
   // ---------------------------------------------------------------------------
 
+  /** Siparişin gideceği adres: teslim takvimindeki sipariş adresi, yoksa cari kartındaki. */
+  async supplierEmail(tx: Tx, businessId: string, supplierId: string): Promise<string | null> {
+    const schedule = await tx.supplierDeliverySchedule.findUnique({ where: { businessId_supplierId: { businessId, supplierId } }, select: { email: true } });
+    return schedule?.email || (await tx.ledgerParty.findUnique({ where: { id: supplierId }, select: { email: true } }))?.email || null;
+  }
+
   private async document(tx: Tx, access: Access, id: string) {
     const view = await this.purchasing.orderDetailIn(tx, access, id);
     const business = await tx.business.findUnique({ where: { id: view.businessId }, select: { name: true, timezone: true } });
     const supplier = await tx.ledgerParty.findUnique({ where: { id: view.supplier.id }, select: { name: true, taxId: true, taxOffice: true, address: true, city: true, phone: true, email: true, contactName: true } });
-    const schedule = await tx.supplierDeliverySchedule.findUnique({ where: { businessId_supplierId: { businessId: view.businessId, supplierId: view.supplier.id } } });
-    return { view, business, supplier, schedule };
+    return { view, business, supplier };
   }
 
   async pdf(access: Access, id: string, lang: Lang = 'tr'): Promise<ExportFile> {
@@ -421,10 +522,10 @@ export class PurchasingInsightsService {
     });
   }
 
-  /** Tedarikçiye gönderilecek e-posta metni. Gönderim yapılmaz; kullanıcı kopyalayıp kendi e-postasından gönderir. */
+  /** Tedarikçiye gidecek e-posta metni; e-postayla gönderim de bu metni kullanır. */
   message(access: Access, id: string, uiLang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
-      const { view, business, supplier, schedule } = await this.document(tx, access, id);
+      const { view, business, supplier } = await this.document(tx, access, id);
       // Tedarikçiye giden metin işletmenin dilinde; ekrandaki açıklama isteğin dilinde.
       const lang = await accountLanguage(tx, access.accountId);
       const qty = (x: number) => x.toLocaleString('tr-TR', { maximumFractionDigits: 4 });
@@ -449,7 +550,7 @@ export class PurchasingInsightsService {
         t(lang, 'Teşekkürler.'),
       ].join('\n');
       return {
-        to: schedule?.email || supplier?.email || null,
+        to: await this.supplierEmail(tx, view.businessId, view.supplier.id),
         subject: t(lang, 'Sipariş {no} · {isletme}', { no: view.no, isletme: business?.name ?? '' }),
         body,
         sent: !!view.sentAt,

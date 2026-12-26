@@ -29,10 +29,13 @@ import type { Lang } from '../i18n/language';
 import { localizedTableFile } from './export-lang';
 import { CsvColumn } from '../reports/csv';
 import { actorName } from '../stock/stock-common';
+import { fileSlug } from '../pdf/pdf';
+import { paymentsPdf, PDF_ROWS } from './payments-pdf';
 import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { OPEN_RETURN, PAID_STATUSES, TAKEN_STATUSES } from './payments';
 import { priceOf } from './pricing';
+import { serviceOf } from './refund-quote';
 import { tmsg } from '../i18n/msg';
 import { trContains } from '../db/tr-search';
 
@@ -215,12 +218,20 @@ export class PosPaymentReportsService {
     return localizedTableFile(lang, format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
 
-  /** Günlük hesap tablosunun PDF'i (yalnız daily-methods). */
+  /** Günlük hesap tablosunun ve ödemeler listesinin PDF'i. Ödemeler, listeyle aynı sorgudan ve aynı süzgeçlerle çıkar. */
   async exportPdf(access: Access, report: string, q: PaymentReportQuery, lang: Lang = 'tr') {
-    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu için hazırlanır.');
+    const now = this.now();
+    if (report === 'payments') {
+      const out = await this.run(access, report, { ...q, offset: 0, limit: PDF_ROWS });
+      const scopeLabel = String(out.scopeLabel ?? '');
+      const labels = { status: STATUS_LABEL, source: SOURCE_LABEL, match: MATCH_LABEL, kind: PAYMENT_LABEL as Record<string, string> };
+      const body = await paymentsPdf(out, q, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now, labels, lang });
+      return { body, filename: `odemeler-${fileSlug(scopeLabel)}-${out.range!.fromDay}_${out.range!.toDay}.pdf`, meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length, count: out.count } };
+    }
+    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu ve ödemeler listesi için hazırlanır.');
     const out = await this.run(access, report, q, true);
     const scopeLabel = String(out.scopeLabel ?? '');
-    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now: this.now(), lang });
+    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now, lang });
     return { body, filename: dailyMethodsPdfName(out, scopeLabel), meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length } };
   }
 
@@ -276,6 +287,8 @@ export class PosPaymentReportsService {
     return {
       report: 'payments',
       range: { fromDay: s.fromDay, toDay: s.toDay },
+      timeZone: s.branches[0]?.timezone ?? 'Europe/Istanbul',
+      scopeLabel: s.branches.length === 1 ? s.branches[0].name : `${s.branches.length} şube`,
       count,
       rows: rows.map((p) => ({
         id: p.id,
@@ -422,7 +435,11 @@ export class PosPaymentReportsService {
     const [rows, totals] = await Promise.all([
       tx.$queryRaw<Row[]>(Prisma.sql`
         SELECT r.id, r.created_at, r.ticket_id, t.number AS ticket_number, t.sale_id AS ticket_sale_id, r.sale_id, r.seq, r.kind, r.amount, r.payments, r.lines,
-          r.reason, r.note, r.by_name, r.restock, br.id AS branch_id, br.name AS branch_name, a.approver_name,
+          r.reason, r.note, r.by_name, r.restock AS restock_requested,
+          -- Seçim değil sonuç: iade fişi stoğa net giriş yazdı mı (eski kayıtlarda ayar kapalıysa yazmamıştır).
+          EXISTS (SELECT 1 FROM stock_movements m WHERE m.account_id = r.account_id AND m.source_type = 'SALE' AND m.source_id = r.sale_id
+            GROUP BY m.warehouse_id, m.product_id HAVING SUM(m.quantity) > 0) AS restock,
+          br.id AS branch_id, br.name AS branch_name, a.approver_name,
           to_char(${day}, 'YYYY-MM-DD') AS business_date
         ${base}
         ORDER BY r.created_at DESC, r.id
@@ -438,7 +455,7 @@ export class PosPaymentReportsService {
         methods.set(name, (methods.get(name) ?? 0) + (p.amount ?? 0));
         byMethodTotal.set(name, (byMethodTotal.get(name) ?? 0) + (p.amount ?? 0));
       }
-      const lines = (Array.isArray(r.lines) ? r.lines : []) as { name?: string; quantity?: number }[];
+      const lines = (Array.isArray(r.lines) ? r.lines : []) as { name?: string; quantity?: number; service?: number }[];
       return {
         id: r.id,
         createdAt: r.created_at,
@@ -459,7 +476,11 @@ export class PosPaymentReportsService {
         note: r.note,
         byName: r.by_name,
         approverName: r.approver_name ?? null,
+        /** Stoğa gerçekten döndü. */
         restock: r.restock,
+        /** Kasada "stoğa geri al" seçilmişti. */
+        restockRequested: r.restock_requested,
+        service: serviceOf(lines),
       };
     });
     return {
@@ -828,7 +849,7 @@ export class PosPaymentReportsService {
       ? await Promise.all([
           tx.posTicket.findMany({
             where: { id: { in: ticketIds } },
-            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
+            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, extraDiscounts: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, kind: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
           }),
           tx.posTicketLine.findMany({ where: { parentLineId: { in: rows.map((r) => r.id) } }, select: { parentLineId: true, name: true, removedAt: true }, orderBy: { sortOrder: 'asc' } }),
         ])

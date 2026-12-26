@@ -30,6 +30,8 @@ export interface PulseEntry {
   revenue?: number;
   /** Birim maliyet (kuruş) ya da doğrudan toplam maliyet (`totalCost`). */
   unitCost?: UnitCost;
+  /** Adet x porsiyon; verilmezse adet. Birim maliyet bununla çarpılır. */
+  portions?: number;
   totalCost?: number | null;
 }
 
@@ -70,7 +72,7 @@ export function pulseLine(kind: PulseKind, entries: PulseEntry[], costAvailable:
     } else if (e.unitCost === null || e.unitCost === undefined) {
       k.known = false;
     } else {
-      cost += Math.round(e.unitCost * e.quantity);
+      cost += Math.round(e.unitCost * (e.portions ?? e.quantity));
     }
     byKey.set(e.key, k);
   }

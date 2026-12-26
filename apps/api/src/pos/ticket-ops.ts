@@ -23,8 +23,10 @@
  * yöneticinin yerinde PIN onayıyla uygulanır ve onay kaydı olay günlüğüne
  * bağlanır.
  */
+import { randomUUID } from 'node:crypto';
+
 import { BadRequestException, ConflictException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { PosTicket, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
@@ -33,13 +35,14 @@ import { membersWithAccess } from './members';
 import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
-import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
+import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
-import { eligible, type RemotePolicyDto } from './remote-policy';
+import { refundedSince, secondApprovals, voidedSince } from './refund-rule';
+import { defaults, remoteApprovers, type RemotePolicyDto } from './remote-policy';
 import { planPriceChange, SKIP_CODE } from './price-plan';
-import { cappedDiscount, percentOf, priceTicket } from './pricing';
+import { cappedDiscount, ExtraDiscount, extraDiscountsOf, percentOf, PriceTicket, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
 import type { PosSettingsValues } from './settings';
 import { applyPromotion, removePromotion } from './promo-ops';
@@ -62,6 +65,8 @@ export interface EventInfo {
   clientAt?: Date | null;
   /** Kampanyaların hesaplanacağı an (kesintide yapılan komutta kendi anı); boşsa şimdi. Olaya yazılmaz. */
   at?: Date | null;
+  /** Yeni siparişte seçilen müşteri kartı (kampanya türü için); olaya yazılmaz. */
+  customerId?: string;
 }
 
 /** `apply`ın işlemlere açtığı yardımcılar. */
@@ -75,6 +80,13 @@ export interface OpsHost {
   createTableTicket(tx: Tx, ctx: StaffCtx, tableId: string): Promise<string>;
   lockedError(t: TicketRowLike, held: NonNullable<ReturnType<typeof lockOf>>): Error;
 }
+
+/**
+ * Uygulama ödemesinin panelden iadesi için gelen komut. Ödeme silinirken ya da iade edilirken iade kuralı
+ * `amount` ile (üyeye dönecek tutar) tartılır, tutar uygulama iadelerinde sayılır. Kapalı adisyonun iadesinde
+ * tutarı adisyon hesaplar. `approver`: PIN'i önceden doğrulanmış onaylayan.
+ */
+export interface AppRefund { amount?: number; approver?: MemberAccess | null }
 
 export interface OpsEnv {
   tx: Tx;
@@ -90,9 +102,14 @@ export interface OpsEnv {
   approver: (MemberAccess & { request?: { id: string; action: string; amount: number; via: string; requestedAt: Date; decidedAt: Date } }) | null;
   /** Olay kaydının parasal etkisi ve onay kaydı. */
   event: { amount: number | null; approvalId: string | null };
+  appRefund?: AppRefund | null;
   /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
   couponLocked?: Error | null;
   host: OpsHost;
+  /** Toplu işlemde kalemlerin kapı girdileri burada birikir; hepsi bir kez, toplam tutarla tartılır. */
+  collect?: GateInput[];
+  /** Toplu işlemde ilk kalemden sonrakilerin olayları (`tickets.service` aynı sürümle yazar). */
+  extra?: { payload: Record<string, unknown>; amount: number | null }[];
 }
 
 export const POS4_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'UNDO_REMOVE', 'UNDO_MOVE', 'APPLY_PROMOTION', 'REMOVE_PROMOTION']);
@@ -236,9 +253,9 @@ function approvalSnapshot(env: OpsEnv) {
   };
 }
 
-/** Ek yetki ve rol süzgeci yalnız sunucuda kalır. Talebi uygun kişilere yöneltmek için kullanılır. */
+/** Ek yetki ve rol süzgeci yalnız sunucuda kalır. Talebi uygun kişilere yöneltmek için kullanılır. `ownerDecides`: seçili kimse kalmazsa talep hesap sahibine gider. */
 export class ApprovalNeeded extends ForbiddenException {
-  constructor(body: Record<string, unknown>, readonly allows: (m: MemberAccess) => boolean) {
+  constructor(body: Record<string, unknown>, readonly allows: (m: MemberAccess) => boolean, readonly ownerDecides = false) {
     super(body);
   }
 }
@@ -250,8 +267,18 @@ interface GateInput {
   amount: number;
   percent?: number;
   summary: string;
+  /** İşlemin kendi yetkisi aranmaz, yalnız işletme kuralı tartılır (uygulama ödemesinin iadesi). */
+  ruleOnly?: boolean;
+  /** Alınmış ödemenin silinmesi: para kasadan çıkar, iade sınırı geçerlidir (`refund-rule.paidOut`). */
+  paidOut?: boolean;
+  /** Tahsil edilmemiş kaydın (Ödenmez, personel puanı) iadesi: para çıkmaz, ikinci onay ve günlük toplam aranmaz. */
+  notCollected?: boolean;
+  /** Ödemeyle birlikte silinen bahşiş: `amount`a katılmaz, iade sınırında sayılır. */
+  tip?: number;
   /** POS-4b: rolü kısıtlı indirim türü: kişinin rolü listede değilse işlem onaya düşer; onaylayanın rolü listede olmalı. */
   roleOnly?: { roleIds: string[]; name: string };
+  /** Toplu işlemde kalem sayısı (günlük adet sınırı); boşsa 1. */
+  count?: number;
 }
 
 /**
@@ -260,9 +287,13 @@ interface GateInput {
  * varsa onay kaydını yazar ve kimliğini döner.
  */
 async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
+  if (env.collect) {
+    env.collect.push(i);
+    return null;
+  }
   const { tx, ctx } = env;
   const permission = ACTION_PERMISSION[i.action];
-  const hasPermission = ctx.access.coversBranch(permission, branchOf(ctx));
+  const hasPermission = !!i.ruleOnly || ctx.access.coversBranch(permission, branchOf(ctx));
   const isApprover = ctx.access.coversBranch('POS_APPROVE', branchOf(ctx));
   const isRuleAction = !(i.action in GATE_ONLY_LABEL);
   let limit: RoleLimitValues | null = null;
@@ -270,14 +301,25 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
   const policy = remote?.settings as unknown as RemotePolicyDto | undefined;
   let usedToday: { amount: number; count: number } | undefined;
-  if (isRuleAction && !isApprover) {
+  const isRefund = i.action === 'REFUND';
+  // Büyük iadede ikinci onay: kural onaycıyı da bağlar. Hesap sahibinin üstünde kimse yok; o beklemez.
+  const second = isRefund || i.paidOut ? await secondApprovals(tx, ctx.businessId) : null;
+  const bindsApprover = isRefund && !i.notCollected && isApprover && !ctx.access.isOwner && !!second?.refundSecondApproval;
+  // Alınmış ödemeyi silmek de parayı çıkarır: hesap sahibi dışında herkes iade sınırına uyar.
+  const paysOut = !!i.paidOut && !ctx.access.isOwner && !!second?.paymentVoidApproval;
+  let payoutRule: ReturnType<typeof resolveRule> = null;
+  let refundedToday = 0;
+  let voidedToday = 0;
+  const loadRule = async (action: GateAction) => resolveRule(
+    // POS-4b: şube kuralı varsa o işlem için işletme kuralını ezer.
+    await tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, action, OR: [{ branchId: null }, { branchId: ctx.branchId }] } }),
+    action, ctx.branchId, policy?.rules);
+  if (isRuleAction && (!isApprover || bindsApprover)) {
     // Kaldırma yeni bir harcama oluşturmaz. Yetki ve kural eşiği yine denetlenir.
-    if (env.dto.type !== 'UNTREAT' && env.dto.type !== 'REMOVE_DISCOUNT') {
+    if (!isApprover && env.dto.type !== 'UNTREAT' && env.dto.type !== 'REMOVE_DISCOUNT') {
       limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
     }
-    // POS-4b: şube kuralı varsa o işlem için işletme kuralını ezer.
-    const rules = await tx.posApprovalRule.findMany({ where: { businessId: ctx.businessId, action: i.action, OR: [{ branchId: null }, { branchId: ctx.branchId }] } });
-    rule = resolveRule(rules, i.action, ctx.branchId, policy?.rules);
+    rule = await loadRule(i.action);
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -286,7 +328,14 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
     }
   }
-  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule });
+  if (paysOut) payoutRule = await loadRule('REFUND');
+  // Para parçalara bölünerek eşiğin altında çıkarılmasın: iade ve silinen ödeme birlikte sayılır.
+  if ((isRefund && !i.notCollected && rule?.enabled) || payoutRule?.enabled) {
+    const today = startOfDay(ctx.timezone, env.now);
+    refundedToday = await refundedSince(tx, env.t.id, today);
+    if (second?.paymentVoidApproval) voidedToday = await voidedSince(tx, env.t.id, today);
+  }
+  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule, tip: i.tip, count: i.count });
   const roleOk = (roleId: string) => !i.roleOnly || !i.roleOnly.roleIds.length || i.roleOnly.roleIds.includes(roleId);
   if (!roleOk(ctx.access.roleId)) {
     d.required = true;
@@ -302,13 +351,21 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const allows = (m: MemberAccess) => roleOk(m.access.roleId) && (!i.needsIncrease || m.access.coversBranch(ACTION_PERMISSION.PRICE_INCREASE, branchOf(ctx)));
   if (!a) {
     const approvers = await approversFor(tx, ctx, permission, allows);
-    // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir.
-    const available = approvers.length > 0 || (!!policy && (await membersWithAccess(tx, ctx.accountId))
-      .some((m) => m.membershipId !== ctx.membershipId && allows(m) && eligible(m, branchOf(ctx), i.action, policy)));
+    // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir. İadede ve iade sınırını aşan ödeme silmede hesap sahibi her zaman uzaktan onaylayabilir.
+    const ownerDecides = isRefund || overRefundLimit(payoutRule, i.amount + (i.tip ?? 0), refundedToday + voidedToday);
+    const others = (m: MemberAccess) => m.membershipId !== ctx.membershipId && allows(m);
+    const away = approvers.length || (ownerDecides ? !ctx.terminalId : !policy) ? [] : remoteApprovers(await membersWithAccess(tx, ctx.accountId), branchOf(ctx), i.action, policy ?? defaults, others, ownerDecides);
+    const available = approvers.length > 0 || away.length > 0;
+    if (ownerDecides && away.length) d.details.push(`Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: ${away.slice(0, 3).map((m) => m.fullName).join(', ')}${away.length > 3 ? ` ve ${away.length - 3} kişi daha` : ''}.`);
+    const nobody = ownerDecides && !ctx.terminalId
+      ? isRefund
+        ? tmsg("İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.")
+        : tmsg("Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.")
+      : `${label} için yönetici onayı gerekli, ancak bu şubede bu işleme onay verebilecek kimse yok (satış ekranı PIN'i ve onay yetkisi olan). Yöneticinize başvurun.`;
     throw new ApprovalNeeded({
       statusCode: 403,
       code: available ? 'POS_APPROVAL_REQUIRED' : 'POS_NO_APPROVER',
-      message: available ? `${label} için yönetici onayı gerekli.` : `${label} için yönetici onayı gerekli, ancak bu şubede bu işleme onay verebilecek kimse yok (satış ekranı PIN'i ve onay yetkisi olan). Yöneticinize başvurun.`,
+      message: available ? `${label} için yönetici onayı gerekli.` : nobody,
       approvalRequired: true,
       action: i.action,
       actionLabel: label,
@@ -320,7 +377,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
       approvers,
       /** Karar süresi için: terminal onaylı yeniden gönderimde `approval.requestedAt` olarak geri yollar. */
       requestedAt: env.now.toISOString(),
-    }, allows);
+    }, allows, ownerDecides);
   }
   if (a.membershipId === ctx.membershipId) throw bad('POS_APPROVER_SELF', tmsg('Kendi işleminizi onaylayamazsınız.'));
   if (!a.access.coversBranch('POS_APPROVE', branchOf(ctx)) || !a.access.coversBranch(permission, branchOf(ctx)) || !allows(a)) {
@@ -357,6 +414,23 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: 'pos.approval_granted', entityType: 'PosTicket', entityId: env.t.id, meta: { action: i.action, amount: i.amount, approver: a.fullName, number: env.t.number } });
   env.event.approvalId = approval.id;
   return approval.id;
+}
+
+/** Uygulama ödemesinin iadesinde iade kuralı. `ruleOnly`: iade yetkisi aranmaz (ödeme silinir ya da adisyonda yoktur). */
+export const gateAppAmount = (env: OpsEnv, amount: number, ruleOnly: boolean) =>
+  gate(env, { action: 'REFUND', amount, ruleOnly, summary: `Uygulama ödemesi iadesi #${env.t.number} ${tl(amount)}` });
+
+/**
+ * Adisyon komutundan geçmeyen uygulama ödemesi iadesi: aynı iade kuralı, aynı onay
+ * kaydı. Onay gerekip verilmediyse 403. Tutarın ayrıldığı işlemde çağrılır.
+ */
+export async function gateAppRefund(tx: Tx, ctx: StaffCtx, i: { ticketId: string; amount: number; approver: MemberAccess | null; requestedAt?: string }): Promise<string | null> {
+  // Aynı satışın eşzamanlı iadeleri birbirinin toplamını görsün.
+  await tx.$queryRaw`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${i.ticketId}::uuid FOR UPDATE`;
+  const t = await tx.posTicket.findUniqueOrThrow({ where: { id: i.ticketId } });
+  const dto = { type: 'REFUND', approval: { requestedAt: i.requestedAt } } as unknown as TicketCommandDto;
+  const env = { tx, ctx, t, dto, now: new Date(), live: [], approver: i.approver, event: { amount: null, approvalId: null } } as unknown as OpsEnv;
+  return gateAppAmount(env, i.amount, true);
 }
 
 // ---- Satır işlemleri ----
@@ -501,6 +575,18 @@ async function opsPolicy(tx: Tx, businessId: string) {
 }
 export { opsPolicy };
 
+const MAX_TICKET_DISCOUNTS = 5;
+const asJson = (v: ExtraDiscount[]) => v as unknown as Prisma.JsonArray;
+
+/** Adisyonun elle indirimleri, uygulanma sırasıyla. İlki sütunlarda durur ve kimliği `FIRST`tür; ek indirim varsa ilki de vardır. */
+export function ticketDiscounts(t: Pick<PosTicket, 'discountType' | 'discountValue' | 'discountMaxAmount' | 'discountName' | 'discountReason' | 'discountId' | 'discountByName' | 'extraDiscounts'>): ExtraDiscount[] {
+  if (!t.discountType) return [];
+  return [{ id: 'FIRST', type: t.discountType as ExtraDiscount['type'], value: t.discountValue ?? 0, maxAmount: t.discountMaxAmount, name: t.discountName, reason: t.discountReason, discountId: t.discountId, byName: t.discountByName }, ...extraDiscountsOf(t.extraDiscounts)];
+}
+
+const ticketPricing = (env: OpsEnv, over: PriceTicket = {}) =>
+  priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { ...env.t, ...over, promoAmount: env.t.promoDiscount });
+
 async function discount(env: OpsEnv) {
   const { tx, ctx, dto } = env;
   const policy = await opsPolicy(tx, ctx.businessId);
@@ -541,7 +627,14 @@ async function discount(env: OpsEnv) {
     throw new UnprocessableEntityException({ statusCode: 422, code: 'LOYALTY_WITH_DISCOUNT', message: 'Sadakat puanıyla ödeme alınmış adisyonda elle indirim yapılamaz; önce sadakat ödemesini silin.' });
   }
   const r = await takeReason(env, 'DISCOUNT', name ? { fallback: name } : {});
+  const add = !!dto.addDiscount;
+  if (add && forLine) throw bad('POS_COMMAND_INVALID', tmsg('Kalemde tek indirim olur; ikinci indirim yalnız adisyona eklenir.'));
+  const current = add ? ticketDiscounts(env.t) : [];
+  if (current.length >= MAX_TICKET_DISCOUNTS) throw bad('POS_DISCOUNT_LIMIT', tmsg('Bir adisyona en çok {n} indirim eklenir.', { n: MAX_TICKET_DISCOUNTS }));
+  if (discountId && current.some((d) => d.discountId === discountId)) throw bad('POS_DISCOUNT_DUPLICATE', tmsg('"{name}" indirimi bu adisyonda zaten var.', { name: name! }));
   let base: number;
+  /** Eklemede önceki indirimlerin tutarı: sınır ve onay toplam indirimle tartılır. */
+  let before = 0;
   let line: LineRow | null = null;
   if (forLine) {
     line = topLine(env, dto.lineId);
@@ -552,25 +645,29 @@ async function discount(env: OpsEnv) {
     // Taban: kalem indirimleri ve otomatik promosyonlardan sonra (fiyatlamadaki sırayla aynı).
     const p = priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { promoAmount: env.t.promoDiscount });
     base = p.total;
+    if (add) before = ticketPricing(env).ticketDiscount;
   }
-  if (type === 'AMOUNT' && value > base) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı toplamı aşamaz.'));
+  if (type === 'AMOUNT' && value > base - before) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı toplamı aşamaz.'));
   // Yüzde ve üst sınır birlikte saklanır. Sepet büyüyünce sınır, küçülünce oran korunur.
-  const { amount, capped } = cappedDiscount(base, type, value, maxAmount);
+  const { amount, capped } = cappedDiscount(base - before, type, value, maxAmount);
   if (amount <= 0) throw bad('POS_DISCOUNT_INVALID', tmsg('İndirim tutarı sıfır.'));
-  const percent = percentOf(amount, base);
+  const percent = percentOf(before + amount, base);
   const label = type === 'PERCENT' ? `%${(value / 100).toLocaleString('tr-TR')}` : tl(value);
-  await gate(env, { action: 'DISCOUNT', amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : 'Adisyon indirimi'} ${label} (${tl(amount)}) · ${r.reason ?? ''}` });
+  await gate(env, { action: 'DISCOUNT', amount: before + amount, percent, roleOnly, summary: `${forLine ? `Kalem indirimi: ${line!.name}` : before ? 'Ek adisyon indirimi' : 'Adisyon indirimi'} ${label} (${tl(amount)}${before ? `, toplam ${tl(before + amount)}` : ''}) · ${r.reason ?? ''}` });
   const fields = { discountType: type, discountValue: value, discountMaxAmount: type === 'PERCENT' ? maxAmount : null, discountName: name, discountReason: r.reason, discountId, discountByName: ctx.staffName };
   const from = line ? { type: line.discountType, value: line.discountValue, name: line.discountName } : { type: env.t.discountType, value: env.t.discountValue, name: env.t.discountName };
   if (line) await tx.posTicketLine.update({ where: { id: line.id }, data: fields });
-  else Object.assign(env.ticketData, fields);
+  else if (current.length) {
+    const extra: ExtraDiscount = { id: randomUUID(), type: type as ExtraDiscount['type'], value, maxAmount: fields.discountMaxAmount, name, reason: r.reason, discountId, byName: ctx.staffName };
+    env.ticketData.extraDiscounts = asJson([...extraDiscountsOf(env.t.extraDiscounts), extra]);
+  } else Object.assign(env.ticketData, fields, { extraDiscounts: [] });
   env.event.amount = amount;
-  return { ...(line ? { lineId: line.id, name: line.name } : { scope: 'TICKET' }), type, value, amount, percent, ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(from.type ? { from } : {}) };
+  return { ...(line ? { lineId: line.id, name: line.name } : { scope: 'TICKET' }), type, value, amount, percent, ...(current.length ? { added: true, discountTotal: before + amount } : {}), ...(capped ? { capped: true, maxAmount } : {}), ...(discountId ? { discountId } : {}), ...(name ? { discountName: name } : {}), reason: r.reason, ...(r.note ? { note: r.note } : {}), ...(from.type && !current.length ? { from } : {}) };
 }
 
 async function removeDiscount(env: OpsEnv) {
   const { tx, dto } = env;
-  const pricing = priceTicket(env.live.map((l) => ({ ...l, quantity: Number(l.quantity), promoAmount: l.parentLineId ? 0 : l.promoDiscount })), { ...env.t, promoAmount: env.t.promoDiscount });
+  const pricing = ticketPricing(env);
   const clear = { discountType: null, discountValue: null, discountMaxAmount: null, discountName: null, discountReason: null, discountId: null, discountByName: null };
   if (dto.lineId) {
     const line = topLine(env, dto.lineId);
@@ -582,10 +679,22 @@ async function removeDiscount(env: OpsEnv) {
     return { lineId: line.id, name: line.name, from: { type: line.discountType, value: line.discountValue, name: line.discountName, reason: line.discountReason, by: line.discountByName } };
   }
   if (!env.t.discountType) throw bad('POS_NO_DISCOUNT', tmsg('Adisyonda indirim yok.'));
+  const all = ticketDiscounts(env.t);
+  const gone = dto.discountKey ? all.find((d) => d.id === dto.discountKey) : undefined;
+  if (dto.discountKey && !gone) throw bad('POS_NO_DISCOUNT', tmsg('Adisyonda indirim yok.'));
+  if (gone && all.length > 1) {
+    const [first, ...rest] = all.filter((d) => d !== gone);
+    const next = { discountType: first.type, discountValue: first.value, discountMaxAmount: first.maxAmount, discountName: first.name, discountReason: first.reason, discountId: first.discountId, discountByName: first.byName, extraDiscounts: asJson(rest) };
+    // Yüzdeler kalan tutara uygulandığından etki, toplamların farkıdır.
+    env.event.amount = pricing.ticketDiscount - ticketPricing(env, next).ticketDiscount;
+    await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: `Adisyon indirimi kaldırıldı${gone.name ? `: ${gone.name}` : ''}` });
+    Object.assign(env.ticketData, next);
+    return { scope: 'TICKET', from: { type: gone.type, value: gone.value, name: gone.name, reason: gone.reason, by: gone.byName }, left: all.length - 1 };
+  }
   env.event.amount = pricing.ticketDiscount;
   await gate(env, { action: 'DISCOUNT', amount: env.event.amount, summary: 'Adisyon indirimi kaldırıldı' });
-  Object.assign(env.ticketData, clear);
-  return { scope: 'TICKET', from: { type: env.t.discountType, value: env.t.discountValue, name: env.t.discountName, reason: env.t.discountReason, by: env.t.discountByName } };
+  Object.assign(env.ticketData, clear, { extraDiscounts: [] });
+  return { scope: 'TICKET', ...(all.length > 1 ? { removed: all.length } : {}), from: { type: env.t.discountType, value: env.t.discountValue, name: env.t.discountName, reason: env.t.discountReason, by: env.t.discountByName } };
 }
 
 async function serviceCharge(env: OpsEnv) {
@@ -1027,8 +1136,56 @@ async function undoMoveLines(env: OpsEnv, ev: EventRow) {
   return result;
 }
 
+/** `lineIds` ile birden çok kaleme uygulanabilen işlemler (PRICE_OVERRIDE kendi içinde çözer). */
+const BULK_COMMANDS = new Set(['TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT']);
+const BULK_LABEL: Record<string, string> = { TREAT: 'İkram', UNTREAT: 'İkram kaldırıldı', VOID_LINE: 'İptal', WASTE_LINE: 'Zayi', DISCOUNT: 'Kalem indirimi', REMOVE_DISCOUNT: 'Kalem indirimi kaldırıldı' };
+
+/**
+ * Seçilen kalemlerin hepsine aynı işlem: ya hepsi uygulanır ya hiçbiri. Yetki, sınır ve
+ * onay kalem kalem değil toplam tutarla bir kez tartılır; bölerek sınırın altında kalınmaz.
+ * Her kalem kendi olayını alır (rapor ve günlük sayımlar tek tek yapılmış gibi kalır).
+ */
+async function runBulk(env: OpsEnv, dtos: TicketCommandDto[], label: string): Promise<Record<string, unknown>> {
+  const collect: GateInput[] = [];
+  const done: { payload: Record<string, unknown>; amount: number | null }[] = [];
+  for (const dto of dtos) {
+    const event: OpsEnv['event'] = { amount: null, approvalId: null };
+    done.push({ payload: await runOne({ ...env, dto, event, collect }), amount: event.amount });
+  }
+  const sum = (rows: { amount?: number | null }[]) => rows.reduce((a, x) => a + (x.amount ?? 0), 0);
+  if (collect.length) {
+    const percents = collect.flatMap((i) => (i.percent === undefined ? [] : [i.percent]));
+    const amount = sum(collect);
+    await gate(env, { ...collect[0], amount, count: collect.length, ...(percents.length ? { percent: Math.max(...percents) } : {}), summary: `${label}: ${collect.length} kalem (${tl(amount)})${env.dto.reason ? ` · ${env.dto.reason}` : ''}` });
+  }
+  const [first, ...rest] = done;
+  env.event.amount = first.amount;
+  env.extra = rest;
+  return { ...first.payload, bulk: { count: done.length, amount: sum(done.map((x) => ({ amount: x.amount ?? (x.payload.amount as number | null) }))) } };
+}
+
 /** POS-4 komutunu uygular; olay günlüğü kaydının gövdesini döner. */
 export async function runOp(env: OpsEnv): Promise<Record<string, unknown>> {
+  const { dto } = env;
+  if (BULK_COMMANDS.has(dto.type) && dto.lineIds?.length) {
+    const ids = [...new Set(dto.lineIds)];
+    if (dto.lineId || (dto.quantity !== undefined && ids.length > 1)) throw bad('POS_COMMAND_INVALID', tmsg('Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.'));
+    if (ids.length === 1) return runOne({ ...env, dto: { ...dto, lineId: ids[0], lineIds: undefined } });
+    return runBulk(env, ids.map((lineId) => ({ ...dto, lineId, lineIds: undefined })), BULK_LABEL[dto.type]);
+  }
+  if (dto.type === 'UNDO_REMOVE' && dto.eventId) {
+    // Toplu çıkarma birlikte geri gelir; tek tek geri alınmış kalemler atlanır.
+    const rest = await env.tx.posTicketEvent.findMany({ where: { ticketId: env.t.id, type: { in: ['VOID_LINE', 'WASTE_LINE'] }, payload: { path: ['bulkOf'], equals: dto.eventId } }, select: { id: true }, orderBy: { createdAt: 'asc' } });
+    if (rest.length) {
+      const open: string[] = [];
+      for (const id of [dto.eventId, ...rest.map((e) => e.id)]) if (!(await alreadyUndone(env.tx, 'UNDO_REMOVE', id))) open.push(id);
+      if (open.length) return runBulk(env, open.map((eventId) => ({ ...dto, eventId })), 'Geri alma');
+    }
+  }
+  return runOne(env);
+}
+
+async function runOne(env: OpsEnv): Promise<Record<string, unknown>> {
   switch (env.dto.type) {
     case 'TREAT':
       return treat(env);

@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { CurrentAccess } from '../common/decorators';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
+import { InspectionAppealsService } from './inspection-appeals.service';
 import { InspectionLibraryService } from './inspection-library.service';
 import { InspectionReportsService } from './inspection-reports.service';
 import {
@@ -12,7 +13,9 @@ import {
   BulkQuestionsDto,
   CompleteInspectionDto,
   CorrectiveTaskDto,
+  CreateAppealDto,
   CreateInspectionDto,
+  DecideAppealDto,
   InspectionListQueryDto,
   QuestionQueryDto,
   ReasonDto,
@@ -56,6 +59,7 @@ export class InspectionsController {
     private readonly library: InspectionLibraryService,
     private readonly inspections: InspectionsService,
     private readonly reports: InspectionReportsService,
+    private readonly appeals: InspectionAppealsService,
   ) {}
 
   @Get('meta')
@@ -311,6 +315,25 @@ export class InspectionsController {
   @HttpCode(200)
   reopen(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
     return this.inspections.reopen(access, id, dto);
+  }
+
+  /** Şube tamamlanan denetime gerekçeyle itiraz eder. */
+  @Post(':id/appeals')
+  appeal(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CreateAppealDto) {
+    return this.appeals.create(access, id, dto);
+  }
+
+  /** Denetimi yapmamış bir yönetici itirazı kabul eder (yanıtı düzeltir, puan yenilenir) ya da reddeder. */
+  @Post(':id/appeals/:appealId/decide')
+  @HttpCode(200)
+  decideAppeal(@CurrentAccess() access: Access, @Id() id: string, @Id('appealId') appealId: string, @Body() dto: DecideAppealDto) {
+    return this.appeals.decide(access, id, appealId, dto);
+  }
+
+  @Post(':id/appeals/:appealId/withdraw')
+  @HttpCode(200)
+  withdrawAppeal(@CurrentAccess() access: Access, @Id() id: string, @Id('appealId') appealId: string) {
+    return this.appeals.withdraw(access, id, appealId);
   }
 
   @Post(':id/cancel')

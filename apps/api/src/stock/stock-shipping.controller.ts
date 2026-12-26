@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
@@ -6,18 +6,23 @@ import { AuditService } from '../audit/audit.service';
 import { CurrentAccess } from '../common/decorators';
 import { TaskPhotoUploadInterceptor } from '../workforce/task-photo-upload.interceptor';
 import { ExportFile } from './stock-products.service';
+import { StockRequestRulesService } from './stock-request-rules.service';
 import { StockRequestsService } from './stock-requests.service';
 import {
   ApproveRequestDto,
   CreateRequestDto,
+  DifferenceDecisionDto,
   DifferenceQueryDto,
+  DispatchTransferDto,
   PendingDemandQueryDto,
   RequestBodyDto,
   RequestCatalogQueryDto,
   RequestIdsDto,
   RequestNoteDto,
   RequestQueryDto,
+  RequestRuleDto,
   RequestSourcesQueryDto,
+  ShipmentPlanDto,
   ShipRequestsDto,
   TransferPhotoQueryDto,
 } from './stock-shipping.dto';
@@ -41,6 +46,7 @@ const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 export class StockShippingController {
   constructor(
     private readonly requests: StockRequestsService,
+    private readonly rules: StockRequestRulesService,
     private readonly shipping: StockShippingService,
     private readonly audit: AuditService,
     private readonly transfers: StockTransfersService,
@@ -53,6 +59,27 @@ export class StockShippingController {
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.end(file.body);
+  }
+
+  // --- Sevkiyat aşamaları ---
+
+  /** Hazırlanan sevkiyatı gönderir: stok bu anda düşer, talep edene bildirilir. */
+  @Post('transfers/:id/dispatch')
+  @HttpCode(200)
+  dispatchTransfer(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DispatchTransferDto) {
+    return this.requests.dispatch(access, id, dto);
+  }
+
+  @Patch('transfers/:id/plan')
+  planTransfer(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ShipmentPlanDto) {
+    return this.transfers.plan(access, id, dto);
+  }
+
+  /** Teslim farkında gönderenin kararı. */
+  @Post('transfers/:id/difference-decision')
+  @HttpCode(200)
+  decideDifference(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: DifferenceDecisionDto) {
+    return this.transfers.decideDifference(access, id, dto);
   }
 
   // --- Transfer teslim farkı ---
@@ -140,6 +167,41 @@ export class StockShippingController {
   @Post('product-requests')
   createRequest(@CurrentAccess() access: Access, @Body() dto: CreateRequestDto) {
     return this.requests.create(access, dto);
+  }
+
+  /** Talebi yazmadan sipariş kurallarına göre denetler. */
+  @Post('product-requests/check')
+  @HttpCode(200)
+  checkRequest(@CurrentAccess() access: Access, @Body() dto: CreateRequestDto) {
+    return this.requests.check(access, dto);
+  }
+
+  @Get('product-requests/rules')
+  requestRules(@CurrentAccess() access: Access) {
+    return this.rules.list(access);
+  }
+
+  @Put('product-requests/rules')
+  saveRequestRule(@CurrentAccess() access: Access, @Body() dto: RequestRuleDto) {
+    return this.rules.save(access, dto);
+  }
+
+  @Delete('product-requests/rules/:id')
+  @HttpCode(204)
+  async removeRequestRule(@CurrentAccess() access: Access, @Id() id: string) {
+    await this.rules.remove(access, id);
+  }
+
+  @Post('product-requests/archive')
+  @HttpCode(200)
+  archiveRequests(@CurrentAccess() access: Access, @Body() dto: RequestIdsDto) {
+    return this.requests.archive(access, dto, true);
+  }
+
+  @Post('product-requests/unarchive')
+  @HttpCode(200)
+  unarchiveRequests(@CurrentAccess() access: Access, @Body() dto: RequestIdsDto) {
+    return this.requests.archive(access, dto, false);
   }
 
   @Post('product-requests/merge')

@@ -9,6 +9,7 @@
  * edilmez: XML üzerinden dosya okuma ya da bellek şişirme denemelerine
  * kapalıdır. Ad alanı önekleri (cbc:, cac:) eşlemede yok sayılır.
  */
+import { currencyWarning } from './document-currency';
 
 export interface XmlNode {
   /** Önek atılmış ad (ör. "InvoiceLine"). */
@@ -200,6 +201,8 @@ export interface ParsedEInvoice {
   typeCode: string | null;
   isReturn: boolean;
   currency: string;
+  /** Belgede yazan kur (1 birim belge parası = ? TL). */
+  exchangeRate?: number | null;
   senderTaxId: string;
   senderName: string;
   senderTaxOffice: string | null;
@@ -261,6 +264,11 @@ export function paymentMeansLabel(code: string | null): string | null {
 }
 
 /** UBL-TR faturasını okur. Fatura olmayan ya da eksik belgede `UblError`. */
+const rateOf = (v: string | null): number | null => {
+  const n = v ? Number(v.replace(',', '.')) : 0;
+  return Number.isFinite(n) && n > 0 && n <= 100_000 ? n : null;
+};
+
 export function parseUblInvoice(xml: string): ParsedEInvoice {
   const doc = parseXml(xml);
   if (doc.name !== 'Invoice') throw new UblError('Dosya bir UBL-TR e-Fatura değil (Invoice kökü bulunamadı).');
@@ -324,7 +332,8 @@ export function parseUblInvoice(xml: string): ParsedEInvoice {
     profile: text(doc, 'ProfileID'),
     typeCode,
     isReturn: (typeCode ?? '').toUpperCase() === 'IADE',
-    currency: text(doc, 'DocumentCurrencyCode') ?? 'TRY',
+    currency: text(doc, 'DocumentCurrencyCode')?.trim().toUpperCase() || 'TRY',
+    exchangeRate: rateOf(text(doc, 'PricingExchangeRate', 'CalculationRate')),
     senderTaxId,
     senderName: senderName.slice(0, 200),
     senderTaxOffice: text(supplier, 'PartyTaxScheme', 'TaxScheme', 'Name'),
@@ -374,6 +383,17 @@ export interface InvoiceDraft {
   /** Fatura geneli iskonto (kuruş, KDV hariç). */
   discount: number;
   warnings: string[];
+  /** Belgenin para birimi (üç harf); okunamadıysa null. */
+  currency?: string | null;
+  /** Belgede yazan kur. */
+  exchangeRate?: number | null;
+  /**
+   * Güvenle okunamayan alanlar: `documentNo`, `documentDate`, `supplierName`, `supplierTaxId`, `currency`,
+   * `expectedTotal` ve kalemlerde `lines.<sıra>.<alan>` (sıra bu taslaktaki sıradır). Form bunları işaretler.
+   */
+  uncertainFields?: string[];
+  /** Belgeyi okuyan model (yalnız yapay zekâ okuyucusunda). */
+  readerModel?: string | null;
 }
 
 const MAX_LINES = 200;
@@ -385,7 +405,7 @@ const MAX_LINES = 200;
  */
 export function draftFromEInvoice(p: ParsedEInvoice, compute: (lines: InvoiceDraftLine[], discount: number) => number): InvoiceDraft {
   const warnings: string[] = [];
-  if (p.currency !== 'TRY') warnings.push(`Belge ${p.currency} cinsinden; tutarlar TL olarak aktarıldı, kontrol edin.`);
+  if (p.currency !== 'TRY') warnings.push(currencyWarning(p.currency));
   let lines: InvoiceDraftLine[] = p.lines.map((l) => ({
     productName: l.name,
     quantity: l.quantity > 0 ? l.quantity : 1,
@@ -421,5 +441,8 @@ export function draftFromEInvoice(p: ParsedEInvoice, compute: (lines: InvoiceDra
     rounding,
     discount,
     warnings,
+    currency: p.currency,
+    exchangeRate: p.exchangeRate ?? null,
+    uncertainFields: [],
   };
 }

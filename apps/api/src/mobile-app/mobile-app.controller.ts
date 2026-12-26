@@ -171,7 +171,7 @@ export class MobileAdminController {
   @HttpCode(200)
   async closePayment(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ClosePaymentDto) {
     // Adisyona işlenmiş ödeme önce adisyondan silinir (kullanıcının kendi yetkisiyle), sonra iade edilir.
-    const prepared = await this.pos.beforeRefund(access, dto.businessId, id, dto.reason, dto.action, dto.clientRequestId);
+    const prepared = await this.pos.beforeRefund(access, dto.businessId, id, dto.reason, dto.action, dto.clientRequestId, dto.approval);
     return this.app.closePayment(access, dto.businessId, id, dto.action, dto.reason, dto.clientRequestId, prepared);
   }
 

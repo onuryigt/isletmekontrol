@@ -4,7 +4,7 @@
  */
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf, ValidateNested } from 'class-validator';
 import type { Response } from 'express';
 import { requestLanguage } from '../i18n/language';
 
@@ -12,6 +12,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PosPanelTicketsService } from './panel-tickets.service';
+import { ApprovalPinDto } from './pos.dto';
 import { PDF_MIME } from '../pdf/pdf';
 import { PAYMENT_REPORTS, PosPaymentReportsService, REVIEW_STATUSES, ReviewStatus } from './payment-reports.service';
 
@@ -32,6 +33,11 @@ export class PanelPaymentDto {
 export class PanelReasonDto {
   @Transform(trim) @IsString() @Length(1, 80) reason!: string;
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 200) reasonNote?: string | null;
+}
+
+/** Alınmış ödemeyi silmek ya da iade etmek onay isterse başka yetkili PIN'iyle onaylar. */
+export class PanelVoidPaymentDto extends PanelReasonDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => ApprovalPinDto) approval?: ApprovalPinDto;
 }
 
 export class PanelRemoveLineDto extends PanelReasonDto {
@@ -143,14 +149,21 @@ export class PosPanelTicketsController {
   @Post('tickets/:id/payments/:paymentId/void')
   @HttpCode(200)
   @RequirePermission('POS_PAYMENT_VOID')
-  voidPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelReasonDto) {
+  voidPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelVoidPaymentDto) {
     return this.panel.voidPayment(access, id, paymentId, dto);
+  }
+
+  @Post('tickets/:id/payments/:paymentId/restore')
+  @HttpCode(200)
+  @RequirePermission('POS_PAYMENT_VOID')
+  restorePayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string) {
+    return this.panel.restorePayment(access, id, paymentId);
   }
 
   @Post('tickets/:id/payments/:paymentId/return')
   @HttpCode(200)
   @RequirePermission('POS_REFUND')
-  returnPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelReasonDto) {
+  returnPayment(@CurrentAccess() access: Access, @Id() id: string, @Id('paymentId') paymentId: string, @Body() dto: PanelVoidPaymentDto) {
     return this.panel.returnPayment(access, id, paymentId, dto);
   }
 

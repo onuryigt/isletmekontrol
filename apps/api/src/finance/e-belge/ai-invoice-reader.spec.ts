@@ -28,6 +28,22 @@ describe('yapay zekâ ile belgeden okuma', () => {
     expect(d).not.toHaveProperty('ekAlan');
   });
 
+  it('emin olunmayan alanları işaretler; sıra atlanan kalemden etkilenmez', () => {
+    const d = draftFromAiData({
+      documentNo: 'A1', documentDate: '2027-03-01', supplierName: 'T', supplierTaxId: '1234567891', currency: 'usd',
+      lines: [{ productName: '', quantity: 1, unitPrice: 1 }, { productName: 'Un', quantity: 1, unitPrice: 1000 }, { productName: 'Yağ', quantity: 1, unitPrice: 500, unit: 'Lt', vatRate: 10 }],
+      expectedTotal: 9_999,
+      uncertain: ['documentNo', 'lines.2.quantity', 'lines.99.unit', 'bilinmeyen', 5],
+    });
+    expect(d.currency).toBe('USD');
+    expect(d.warnings.some((w) => w.includes('USD cinsinden'))).toBe(true);
+    // Vergi numarası denetim hanesine uymuyor, toplam tutmuyor, ilk kalemin birimi ve KDV oranı okunamadı.
+    expect([...d.uncertainFields!].sort()).toEqual(['documentNo', 'expectedTotal', 'lines.0.unit', 'lines.0.vatRate', 'lines.1.quantity', 'supplierTaxId']);
+    const clean = draftFromAiData({ documentNo: 'A1', documentDate: '2027-03-01', supplierName: 'T', supplierTaxId: '1234567890', currency: 'TL', lines: [{ productName: 'Un', quantity: 1, unit: 'Kg', unitPrice: 1000, vatRate: 0 }], expectedTotal: 1000 });
+    expect(clean).toMatchObject({ currency: 'TRY', uncertainFields: [] });
+    expect(draftFromAiData({ currency: null, lines: [{ productName: 'Un', quantity: 1, unitPrice: 1000 }] }).uncertainFields).toContain('currency');
+  });
+
   it('kalem yoksa ya da veri bozuksa okunamadı der', () => {
     expect(() => draftFromAiData(null)).toThrow(InvoiceReaderError);
     expect(() => draftFromAiData({ lines: [] })).toThrow(/kalem bulunamadı/);
@@ -45,7 +61,7 @@ describe('yapay zekâ ile belgeden okuma', () => {
     const reader = new AiInvoiceReader({ spendFor, invoiceReadStatus: jest.fn() } as never, provider);
     expect(reader.enabled).toBe(true);
     const draft = await reader.read({ fileName: 'f.png', mimeType: 'image/png', bytes: Buffer.from('x'), access: {} as never });
-    expect(spendFor).toHaveBeenCalledWith(expect.anything(), 'INVOICE_READ', expect.any(Function));
+    expect(spendFor).toHaveBeenCalledWith(expect.anything(), 'INVOICE_READ', expect.any(Function), { unreadable: expect.any(Function) });
     expect(provider.documentCalls).toEqual([{ model: model.key, kind: 'INVOICE', fileName: 'f.png', mimeType: 'image/png' }]);
     expect(draft.lines).toHaveLength(2);
     expect(draft.warnings[draft.warnings.length - 1]).toBe('Bu okuma 2 yapay zekâ kredisi harcadı.');

@@ -102,7 +102,7 @@ describe('POS-4b ve POS-5 birlikte', () => {
     expect(result.ticket.amount).toBe(2700);
     const pricing = priceOf({
       lines: [{ id: 'a', parentLineId: null, quantity: 3, unitPrice: 10_001, taxRateBp: 1000, removedAt: null, promoDiscount: result.lines.get('a')!.amount }],
-      promoDiscount: result.ticket.amount, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 1001,
+      promoDiscount: result.ticket.amount, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 1001, extraDiscounts: [],
       serviceChargeType: 'PERCENT', serviceChargeValue: 1000,
     });
     expect(pricing).toMatchObject({ subtotal: 30003, promoTotal: 5700, discountTotal: 1001, serviceCharge: 2330, total: 25632 });
@@ -125,7 +125,7 @@ describe('POS-4b ve POS-5 birlikte', () => {
     const root = { id: 'a', parentLineId: null, unitPrice: 5000, quantity: 1, removedAt: null, taxRateBp: 1000, promoDiscount: 0, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 501 };
     const p = priceOf({
       lines: [root, { ...root, id: 'b', parentLineId: 'a', unitPrice: 101, promoDiscount: 80 }, { ...root, id: 'c', removedAt: at('18:00') }],
-      promoDiscount: 0, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 701,
+      promoDiscount: 0, discountType: 'PERCENT', discountValue: 5000, discountMaxAmount: 701, extraDiscounts: [],
     });
     expect(p).toMatchObject({ lineDiscountTotal: 501, ticketDiscount: 701, promoTotal: 0, total: 3899 });
   });

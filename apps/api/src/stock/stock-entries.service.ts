@@ -11,7 +11,7 @@ import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, num, splitPric
 import { seesCost, seesRecipeCost } from './cost-access';
 import { actorName, coveredWarehouse, documentDay, documentTotal, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
-import { LedgerActor, StockLedger } from './stock-ledger';
+import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { lockRows } from './stock-locks';
 import { syncLotBlocks } from './stock-lot-blocks';
 import { autoLotNo, shelfLifeExpiry } from './stock-lots';
@@ -31,6 +31,8 @@ export interface EntryInput {
   invoiceId?: string | null;
   invoiceNo?: string | null;
   note?: string | null;
+  /** Zaten depodaki mal sonradan yazılıyor (sipariş teslimi): kartın arşivde olması engellemez. */
+  allowArchived?: boolean;
   /** `Dec` fiyat: birim çevrimiyle hesaplanmış, kuruşun altını taşıyan fiyat (sipariş teslimi). */
   lines: (Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'brand' | 'lotNo' | 'expiryDate'> & { unitPrice?: number | Dec | null })[];
 }
@@ -182,7 +184,7 @@ export class StockEntriesService {
     const prepared = input.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
       if (!p || p.businessId !== warehouse.businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
-      if (p.archivedAt && !input.invoiceId) throw new BadRequestException(tmsg('{ad} arşivde; giriş yapılamaz.', { ad: p.name }));
+      if (p.archivedAt && !input.invoiceId && !input.allowArchived) throw new BadRequestException(tmsg('{ad} arşivde; giriş yapılamaz.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
       let base: Dec;
       try {
@@ -489,6 +491,14 @@ export class StockEntriesService {
       await this.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, id, dto.reason, access);
       return this.detailIn(tx, access, id);
     });
+  }
+
+  /** Belgesi giriş olmayan stok hareketleri (geri çevrilen mal); bakiye eksiye düşebilir. */
+  async postMovements(tx: Tx, actor: LedgerActor, inputs: MovementInput[]) {
+    if (!inputs.length) return;
+    await this.ledger.post(tx, actor, inputs, { allowNegative: true });
+    const branches = await tx.stockWarehouse.findMany({ where: { id: { in: inputs.map((i) => i.warehouseId) } }, select: { branchId: true }, distinct: ['branchId'] });
+    for (const b of branches) await this.syncBlocks(tx, actor.accountId, b.branchId);
   }
 
   /**

@@ -15,7 +15,7 @@ import { unitCostOf } from '../stock/stock-calc';
 import { itemsConsumption, loadRecipeData } from '../stock/stock-recipe-data';
 import { ZERO } from '../stock/stock';
 
-export async function treatCostOf(tx: Tx, businessId: string, rows: { productKey: string | null; quantity: Prisma.Decimal | number }[]): Promise<number | null> {
+export async function treatCostOf(tx: Tx, businessId: string, rows: { productKey: string | null; quantity: Prisma.Decimal | number; portionMilli?: number | null }[]): Promise<number | null> {
   const keys = rows.map((r) => r.productKey).filter((k): k is string => !!k);
   if (!keys.length) return null;
   // Reçetesi olmayan işletmede kart ve reçete yüklemeye gerek yok.
@@ -23,7 +23,7 @@ export async function treatCostOf(tx: Tx, businessId: string, rows: { productKey
   if (!any) return null;
   const data = await loadRecipeData(tx, businessId);
   const { out, statuses } = itemsConsumption(
-    rows.map((r) => ({ productKey: r.productKey, quantity: new Prisma.Decimal(r.quantity) })),
+    rows.map((r) => ({ productKey: r.productKey, quantity: new Prisma.Decimal(r.quantity), portionMilli: r.portionMilli })),
     data,
   );
   if (!statuses.some((s) => s.status === 'DEDUCTED' || s.status === 'OPTION')) return null;

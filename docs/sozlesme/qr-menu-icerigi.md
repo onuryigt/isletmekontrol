@@ -1,0 +1,84 @@
+# QR menü, kiosk ve uygulama menüsünün içeriği: ekran sözleşmesi
+
+Sunucu hazır, ekran yapılmadı. Bugünkü ekran değişmeden çalışır: yeni alanların hepsi isteğe bağlıdır, göndermeyen ekran kayıtlı değeri bozmaz, değer yoksa misafir yanıtında yeni alan görünmez. Tutarlar kuruştur.
+
+Bütün yönetim uçları `POS_MANAGE` ister: başka hesabın şubesi `404`, yetkisiz şube `403` döner. `GET /pos/delivery/:branchId` yanıtındaki bayrak yoksa ilgili bölümü göstermeyin.
+
+## Fiyat kaynağı
+
+Bayrak: `GET /pos/delivery/:branchId` yanıtında `priceSources` (seçenek listesi).
+
+| Uç | Alan |
+|---|---|
+| `POST /pos/delivery/:branchId/menu` | `priceSource`: QR menünün kaynağı |
+| `PUT /pos/delivery/:branchId/kiosk` | `priceSource`: kioskun kaynağı; `null` ise QR menününki |
+
+Seçenekler: `QR_ORDER` QR kanal fiyatı (varsayılan), `BRANCH` şube fiyatı, `DINE_IN` masa, `TAKEAWAY` gel-al, `DELIVERY` paket kanalının fiyatı. O kanala fiyat yazılmamış ürün şube fiyatından satılır. `null` varsayılana döner, tanınmayan değer `400`.
+
+Seçilen kaynak menüde, sepet hesabında, adisyonda, kiosk slaytındaki ürün kartında ve basılı menüde aynıdır.
+
+## Uygulama menüsünün şube ayarı
+
+Bayrak: `acceptsAppSettings: true`. Uçlar: `GET` ve `PUT /pos/delivery/:branchId/app`. Yalnız gönderilen alan değişir, `null` varsayılana döndürür.
+
+```json
+{ "pickup": true, "hideImages": false, "priceSource": null }
+```
+
+- `pickup: false`: şube uygulamadan gel-al almaz. `GET /mobile-app/pickup/:branchId`, `/quote` ve `/order` uçları `403 APP_PICKUP_OFF` döner. Telefon siparişi, QR menü ve önceden verilmiş sipariş etkilenmez.
+- `hideImages: true`: uygulama menüsünde ürün görseli, logo ve kapak gelmez (`imageUrl: null`, `logo` ve `cover` boş). QR menü ve kiosk değişmez.
+- `priceSource`: uygulamanın fiyat kaynağı; `null` ise QR menününki.
+- `GET /mobile-app/branches` her şubede `pickup` döner: `false` ise "Gel-al siparişi" düğmesini gizleyin. Telefon siparişi kapalı ya da menüsü yayında olmayan şubede de `false` gelir.
+
+## Uygulamada görünürlük
+
+- Ürün: `POST /pos/delivery/:branchId/menu` gövdesinde `products[].showOnApp`. `false` ürünü yalnız uygulamada gizler, `true` QR menüde gizli ürünü uygulamada gösterir, `null` ya da yoksa QR menüdeki `hidden` geçer.
+- Kategori: `POST /pos/menu/categories` ve `PATCH /pos/menu/categories/:id` gövdesinde `showOnApp` (`true`, `false`, `null`). `null` ise `showOnQr` geçer. `GET /pos/menu` yanıtındaki kategoride `showOnApp` alanı varsa sunucu destekliyor demektir. Üst kategori kapalıysa bütün alt kategoriler de kapalıdır.
+- Gizlenen ürün uygulama menüsünde, "yeni dene" ve "yine ister misin" önerilerinde görünmez; hesap ve sipariş `400` döner.
+- Alan bütün ürün satırlarında isteğe bağlıdır. Göndermeyen ekran kayıtlı seçimi bozmaz; ekran satırı listeden tamamen çıkarırsa satırın bütün ayarı silinir.
+
+## Hazırlama süresi
+
+- Ürün: `POST /pos/menu/items` ve `PATCH /pos/menu/items/:id` gövdesinde `prepMinutes` (dakika, 1-600; `null` kaldırır). `GET /pos/menu` ürün satırında `prepMinutes` alanı varsa sunucu destekliyor demektir.
+- Şubeye özel süre: `POST /pos/delivery/:branchId/menu` gövdesinde `products[].prepMinutes`; `null` ise ürününki geçer.
+- Misafir menüsünde (QR, kiosk, uygulama) ürün satırında `prepMinutes` döner. Süre yoksa alan hiç gelmez; ekran da bir şey yazmaz.
+
+## Kanala özel ad ve görsel
+
+Bayrak: `contentChannels: ["QR", "APP", "KIOSK"]`. `POST /pos/delivery/:branchId/menu` gövdesinde ürün satırına yazılır:
+
+```json
+{ "itemId": "…", "hidden": false, "rank": 0, "description": "", "allergens": "",
+  "channels": {
+    "QR": { "name": "Serpme kahvaltı (2 kişi)", "names": { "en": "Breakfast for two" }, "imageUrl": "/pos/images/…/….jpg" },
+    "APP": { "name": "Serpme kahvaltı" }
+  } }
+```
+
+- Yazılan ad ve görsel yalnız o menüde görünür; yazılmayan kanal ürünün kendi adını ve görselini gösterir. Kioskta sıra: kanal görseli, ürünün kiosk görseli, ürün görseli.
+- `names` yalnız `name` doluyken geçer; dilleri `GET /pos/menu` yanıtındaki `contentLanguages` listesidir. Çevirisi yazılmayan dilde kanal adı görünür.
+- Görsel `POST /pos/delivery/:branchId/image` ile yüklenir (`file` alanı, yanıt `{ "url": … }`). Başka hesabın görseli `400` döner.
+- `channels` bütün olarak yazılır: göndermezseniz kayıtlı içerik kalır, `null` hepsini kaldırır. Boş metin gönderilen alan silinir.
+- Adisyon, mutfak, fiş ve raporlar ürünün asıl adını kullanır. Garsona asıl adı göstermeye devam edin.
+
+## Misafirin telefonunda bahşiş seçenekleri
+
+İşletme ayarı: `PUT /pos/settings` (`settings` tam listedir). Yalnız işletme katmanında yazılır; profil ve terminal gönderirse `400 POS_SETTINGS_INVALID`. `GET` yanıtındaki `keys` içinde `mobileTipKind` varsa sunucu destekliyor demektir.
+
+| Alan | Değer |
+|---|---|
+| `mobileTips` | Öneriler açık mı (bugünkü anahtar) |
+| `mobileTipKind` | `PERCENT` (varsayılan) ya da `AMOUNT` |
+| `tipPresets` | Yüzdeler (bugünkü liste, kasada da kullanılır) |
+| `mobileTipAmounts` | Tutarlar, kuruş; en çok 5 |
+| `mobileTipDefault` | Önceden seçili değer; geçerli listeden biri olmalı, `null` seçimsiz |
+
+Son üç yeni alanı göndermeyen ekran kayıtlı değeri silmez; `null` kaldırır. Yüzde listesinden çıkan varsayılan kendiliğinden düşer.
+
+`POST /pos/qr/quote` yanıtı:
+
+```json
+{ "total": 10000, "tipOptions": { "kind": "AMOUNT", "options": [{ "value": 2000, "amount": 2000 }, { "value": 5000, "amount": 5000 }], "default": 2000 } }
+```
+
+`PERCENT` biçiminde `value` yüzde, `amount` kuruş karşılığıdır ve eski `tips` listesi de döner. `AMOUNT` biçiminde `tips` dönmez; eski ekran o zaman öneri göstermez. Öneri bilgi içindir: adisyon ve ödeme tutarını değiştirmez.

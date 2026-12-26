@@ -4,6 +4,7 @@
  */
 import { Access, BranchRef } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { loginTypeOf } from '../members/login-type';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
 
 export async function memberAccesses(tx: Tx, accountId: string, withOverrides = false): Promise<Access[]> {
@@ -12,6 +13,7 @@ export async function memberAccesses(tx: Tx, accountId: string, withOverrides = 
     include: {
       role: { include: { permissions: true } },
       units: { include: { branch: { select: { id: true, businessId: true } } } },
+      user: { select: { tillAccountId: true } },
     },
   });
   const overrides = withOverrides ? await tx.memberPermissionOverride.findMany({
@@ -32,6 +34,7 @@ export async function memberAccesses(tx: Tx, accountId: string, withOverrides = 
         membershipId: m.id,
         roleId: m.roleId,
         isOwner: m.role.isOwner,
+        tillOnly: loginTypeOf(m.user) === 'TILL',
         overrides: byMember.get(m.id)?.map((o) => ({ ...o, effect: o.effect === 'GRANT' ? 'GRANT' : 'REVOKE' })),
         permissions: m.role.permissions.map((p) => ({ permission: p.permission, scope: p.scope })),
         unitBusinessIds: m.units.filter((u) => u.businessId).map((u) => u.businessId!),
@@ -58,4 +61,17 @@ export async function membersCoveringPerson(
 export async function membersCoveringBranch(tx: Tx, accountId: string, permission: string, branch: BranchRef): Promise<string[]> {
   const all = await memberAccesses(tx, accountId);
   return all.filter((a) => a.coversBranch(permission, branch)).map((a) => a.membershipId);
+}
+
+/** Bu şubede çalışıp vardiya görebilen herkes (açık vardiyayı görenler). */
+export async function openShiftAudience(tx: Tx, accountId: string, branchId: string): Promise<string[]> {
+  const branches = await activeBranches(tx);
+  const units = await tx.membershipUnit.findMany({ select: { membershipId: true, businessId: true, branchId: true } });
+  const byMember = new Map<string, { businessId: string | null; branchId: string | null }[]>();
+  for (const u of units) byMember.set(u.membershipId, [...(byMember.get(u.membershipId) ?? []), u]);
+  const accesses = await memberAccesses(tx, accountId);
+  return accesses
+    .filter((a) => a.scopeOf('SHIFT_VIEW'))
+    .filter((a) => expandUnits(byMember.get(a.membershipId) ?? [], branches).branches.some((b) => b.id === branchId))
+    .map((a) => a.membershipId);
 }

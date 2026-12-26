@@ -1,13 +1,17 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 
+import type { ShiftSource } from '@prisma/client';
+
 import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRows } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
+import { openShiftAudience } from '../notifications/recipients';
 import { addDays, localParts } from './availability';
 import { DAY } from './dates';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
@@ -37,6 +41,7 @@ type DraftRow = {
   endsAt: Date;
   note: string | null;
   stationId: string | null;
+  source: ShiftSource | null;
 };
 
 /** Taslak tablosu kişiye ilişki taşımaz; adlar tek sorguyla eklenir. */
@@ -57,6 +62,7 @@ const view = (d: DraftRow & { personName: string }) => ({
   endsAt: d.endsAt,
   note: d.note,
   stationId: d.stationId,
+  source: d.source,
 });
 
 function range(dto: { from: string; to: string }) {
@@ -105,14 +111,14 @@ export class ShiftDraftsService {
   }
 
   /** Kişi şubede çalışmalı, mesaisi açık olmalı; taslaklar kendi aralarında çakışmamalı; engel (Engelle kuralı) varsa yazılmaz. */
-  private async assertWritable(tx: Tx, branch: Branch, membershipId: string, start: Date, end: Date, exceptDraftId?: string) {
+  private async assertWritable(tx: Tx, branch: Branch, membershipId: string, start: Date, end: Date, stationId: string | null | undefined, exceptDraftId?: string) {
     const member = await loadShiftMember(tx, membershipId);
     if (!worksAt(await workplacesOf(tx, membershipId), branch.id)) throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
     const clash = await tx.shiftDraft.findFirst({
       where: { membershipId, startsAt: { lt: end }, endsAt: { gt: start }, ...(exceptDraftId ? { id: { not: exceptDraftId } } : {}) },
     });
     if (clash) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: tmsg('{ad} için bu saatlerde başka bir taslak var.', { ad: member.user.fullName }) });
-    const found = (await loadShiftIssues(tx, [{ membershipId, name: member.user.fullName }], start, end, branch)).get(membershipId)!;
+    const found = (await loadShiftIssues(tx, [{ membershipId, name: member.user.fullName }], start, end, branch, [], stationId)).get(membershipId)!;
     const blocks = blockingIssues(found.issues);
     if (blocks.length) throw new ConflictException({ statusCode: 409, code: 'SHIFT_CONFLICT', message: blocks[0].message, issues: found.issues });
     return warningIssues(found.issues);
@@ -153,7 +159,7 @@ export class ShiftDraftsService {
           out.push({ ...view(d), issues: [] });
           continue;
         }
-        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch)).get(d.membershipId)!;
+        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch, [], d.stationId)).get(d.membershipId)!;
         out.push({ ...view(d), issues: found.issues.map((x) => ({ kind: x.kind, severity: x.severity, message: x.message })) });
       }
       return out;
@@ -165,8 +171,8 @@ export class ShiftDraftsService {
     return this.db.run(access, async (tx) => {
       const branch = await this.branch(tx, access, dto.branchId);
       const membershipId = dto.membershipId ?? null;
-      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end) : [];
       await this.assertStation(tx, branch, dto.stationId);
+      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end, dto.stationId) : [];
       const d = await tx.shiftDraft.create({
         data: {
           accountId: access.accountId,
@@ -176,6 +182,7 @@ export class ShiftDraftsService {
           endsAt: end,
           note: dto.note || null,
           stationId: dto.stationId ?? null,
+          source: 'MANUAL',
           createdById: access.userId,
         },
       });
@@ -189,8 +196,9 @@ export class ShiftDraftsService {
       // null: kişiyi kaldırır (atanmamış taslak); undefined: kişi aynı kalır.
       const membershipId = dto.membershipId === undefined ? current.membershipId : dto.membershipId;
       const { start, end } = parseShiftTimes(dto.startsAt ?? current.startsAt.toISOString(), dto.endsAt ?? current.endsAt.toISOString());
-      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end, id) : [];
       if (dto.stationId) await this.assertStation(tx, branch, dto.stationId);
+      const stationId = dto.stationId === undefined ? current.stationId : dto.stationId;
+      const warnings = membershipId ? await this.assertWritable(tx, branch, membershipId, start, end, stationId, id) : [];
       const d = await tx.shiftDraft.update({
         where: { id },
         data: {
@@ -250,6 +258,7 @@ export class ShiftDraftsService {
       let warnings = 0;
       let openShifts = 0;
       const now = Date.now();
+      await lockRows(tx, 'memberships', drafts.flatMap((d) => d.membershipId ?? []));
       for (const d of drafts) {
         const skip = (reason: string) =>
           skipped.push({ id: d.id, membershipId: d.membershipId, personName: d.personName, startsAt: d.startsAt, endsAt: d.endsAt, reason });
@@ -279,7 +288,7 @@ export class ShiftDraftsService {
           continue;
         }
         // Daha önce onaylanan taslaklar da artık vardiya: aralarındaki çakışma burada yakalanır.
-        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch)).get(d.membershipId)!;
+        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch, [], d.stationId)).get(d.membershipId)!;
         const blocks = blockingIssues(found.issues);
         if (blocks.length) {
           skip(blocks[0].message);
@@ -295,6 +304,8 @@ export class ShiftDraftsService {
             endsAt: d.endsAt,
             note: d.note,
             stationId: d.stationId,
+            source: d.source,
+            ...(d.source ? { proposedById: d.createdById, approvedById: access.userId } : {}),
             createdById: access.userId,
           },
         });
@@ -321,6 +332,7 @@ export class ShiftDraftsService {
           exclude: access.membershipId,
         });
       }
+      if (openShifts) this.notifications.signal('SHIFTS', await openShiftAudience(tx, access.accountId, branch.id));
       const approved = drafts.length - skipped.length;
       if (drafts.length) {
         await audit(tx, access, {
@@ -387,6 +399,7 @@ export class ShiftDraftsService {
             endsAt: end,
             note: s.note,
             stationId: s.stationId,
+            source: 'COPY',
             createdById: access.userId,
           },
         });
@@ -418,6 +431,8 @@ export interface WrittenDraft {
   personName: string;
   startsAt: Date;
   endsAt: Date;
+  note: string | null;
+  stationId: string | null;
 }
 
 /**
@@ -434,6 +449,7 @@ export async function writeShiftDrafts(
   access: Access,
   branch: Parameters<typeof loadShiftIssues>[4],
   rows: DraftWriteRow[],
+  source: ShiftSource,
 ): Promise<{ created: WrittenDraft[]; skipped: SkippedDraft[]; warnings: number }> {
   const created: WrittenDraft[] = [];
   const skipped: SkippedDraft[] = [];
@@ -451,10 +467,10 @@ export async function writeShiftDrafts(
         continue;
       }
       const d = await tx.shiftDraft.create({
-        data: { accountId: access.accountId, branchId: branch.id, membershipId: null, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null, createdById: access.userId },
+        data: { accountId: access.accountId, branchId: branch.id, membershipId: null, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null, source, createdById: access.userId },
         select: { id: true },
       });
-      created.push({ id: d.id, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt });
+      created.push({ id: d.id, membershipId: null, personName: UNASSIGNED_NAME, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null });
       continue;
     }
     const membershipId: string = r.membershipId;
@@ -481,7 +497,7 @@ export async function writeShiftDrafts(
       skip('Bu saatlerde taslağı var.');
       continue;
     }
-    const found = (await loadShiftIssues(tx, [{ membershipId: membershipId, name: person.name }], r.startsAt, r.endsAt, branch)).get(membershipId)!;
+    const found = (await loadShiftIssues(tx, [{ membershipId: membershipId, name: person.name }], r.startsAt, r.endsAt, branch, [], r.stationId)).get(membershipId)!;
     const blocks = blockingIssues(found.issues);
     if (blocks.length) {
       skip(blocks[0].message);
@@ -497,11 +513,12 @@ export async function writeShiftDrafts(
         endsAt: r.endsAt,
         note: r.note || null,
         stationId: r.stationId ?? null,
+        source,
         createdById: access.userId,
       },
       select: { id: true },
     });
-    created.push({ id: d.id, membershipId: membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt });
+    created.push({ id: d.id, membershipId: membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt, note: r.note || null, stationId: r.stationId ?? null });
   }
   return { created, skipped, warnings };
 }

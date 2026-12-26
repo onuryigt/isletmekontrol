@@ -424,7 +424,7 @@ export function TicketPanel({
             </Typography>
           </Box>
         )}
-        {settled && pending === 0 && paid > 0 && <PaidOpenWarning />}
+        {settled && pending === 0 && paid > 0 && <PaidOpenWarning onPayments={canPay ? onPayScreen : undefined} disabled={busy || locked || !!offlineHint} />}
         {hasLines && payBlocked && <Typography variant="body2" role="note" sx={{ color: ds.warn, mb: 1 }}>{payBlocked}</Typography>}
         {canPay && !settled && (!!fastMethods.length || onSplit) && <Stack direction="row" gap={0.75} sx={{ mb: 1, '& .MuiButton-endIcon': { display: 'none' } }}>
           {fastMethods.map(payButton)}

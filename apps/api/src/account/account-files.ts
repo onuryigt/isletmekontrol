@@ -10,6 +10,7 @@
  * klasörü bütünüyle silinir (TaskPhotoStorage.removeAccount).
  */
 import {
+  BadRequestException,
   CallHandler,
   ExecutionContext,
   Injectable,
@@ -19,7 +20,7 @@ import {
   Type,
   mixin,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -116,6 +117,38 @@ export function singleFileUpload(maxBytes: number): Type<NestInterceptor> {
   }
   return mixin(SingleFileUpload);
 }
+
+/** Çok dosyalık yükleme: `files` alanı; eski ekranın tek `file` alanı da geçer. Dosyaları `uploadedFiles` toplar. */
+export function multiFileUpload(maxBytes: number, maxFiles: number): Type<NestInterceptor> {
+  @Injectable()
+  class MultiFileUpload implements NestInterceptor {
+    private readonly inner: NestInterceptor;
+    constructor() {
+      const Mixin = FileFieldsInterceptor([{ name: 'file', maxCount: 1 }, { name: 'files', maxCount: maxFiles + 1 }], {
+        limits: { fileSize: maxBytes, files: maxFiles, fields: 12, parts: maxFiles + 13 },
+      }) as Type<NestInterceptor>;
+      this.inner = new Mixin();
+    }
+    async intercept(ctx: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+      try {
+        return await this.inner.intercept(ctx, next);
+      } catch (e) {
+        if (e instanceof PayloadTooLargeException) {
+          throw new PayloadTooLargeException({ statusCode: 413, code: 'FILE_TOO_LARGE', message: tmsg('Dosya en fazla {mb} MB olabilir.', { mb: Math.round(maxBytes / MB) }) });
+        }
+        if (e instanceof BadRequestException && /^too many files/i.test(e.message)) throw new BadRequestException(tmsg('En fazla {n} dosya eklenir.', { n: maxFiles }));
+        throw e;
+      }
+    }
+  }
+  return mixin(MultiFileUpload);
+}
+
+export interface UploadedFileFields {
+  file?: { buffer: Buffer; originalname: string; size: number }[];
+  files?: { buffer: Buffer; originalname: string; size: number }[];
+}
+export const uploadedFiles = (f: UploadedFileFields | undefined) => [...(f?.file ?? []), ...(f?.files ?? [])];
 
 /** Dosyayı güvenli başlıklarla gönderir (betik çalışmaz, ortak önbellekte tutulmaz). */
 export function sendStoredFile(res: Response, file: { data: Buffer; mime: string; name: string }, cache = 'private, no-store') {

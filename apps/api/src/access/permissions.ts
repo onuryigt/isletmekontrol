@@ -76,6 +76,9 @@ export const PERMISSIONS = [
   { key: 'DOC_ACK_MANAGE', label: 'Onaya sunulan belgeleri hazırla, yayınla, hatırlat ve soruları yanıtla', group: 'Belge onayı', scopes: ABR },
   // Yönetici duyuruları (42. aşama). Personelin kendi duyurularını görmesi izin istemez.
   { key: 'ANNOUNCEMENT_MANAGE', label: 'Personele duyuru gönder, zamanla, şablon kaydet ve okundu bilgisini gör', group: 'Duyuru', scopes: ABR },
+  // Merkez yazışması. Yazma, duyuru ya da görev yönetimi olan kişidedir; bu ikisi hazır rollerde kapalı gelir.
+  { key: 'HQ_MESSAGE_VIEW', label: 'Genel merkez ile şube yazışmalarını yalnız oku', group: 'Duyuru', scopes: ABR },
+  { key: 'BRANCH_MESSAGE', label: 'Başka şubelerle yazışma başlat', group: 'Duyuru', scopes: ABR },
   { key: 'DOC_ACK_VIEW', label: 'Belge onay kayıtlarını gör ve indir', group: 'Belge onayı', scopes: ABR },
   // Gider ve kasa (47. aşama, FINANCE modülü). Kapanışı giren kişi sistem tutarını ve farkı
   // yalnızca FINANCE_VIEW ile görür (kör sayım ilkesi).
@@ -117,7 +120,9 @@ export const PERMISSIONS = [
   // Veri API'si ve dış bağlantılar (52. aşama, API_ACCESS modülü): anahtarlar, kullanım, yazma kayıtları.
   { key: 'API_MANAGE', label: 'Veri API\'si anahtarlarını oluştur ve iptal et, kullanım ve yazma kayıtlarını gör', group: 'Bağlantılar', scopes: A },
   // Yapay zekâ asistanı (56. aşama, AI modülü). Asistan yalnız kişinin kendi yetkisindeki veriyi okur.
-  { key: 'AI_USE', label: 'Yapay zekâ asistanını kullan, kendi adına dış asistan bağla (yalnız kendi yetkisindeki veriyi okur)', group: 'Yapay zekâ', scopes: ABR },
+  { key: 'AI_USE', label: 'Yapay zekâ asistanını kullan (yalnız kendi yetkisindeki veriyi okur)', group: 'Yapay zekâ', scopes: ABR },
+  // Dış asistana veri vermek ayrı izindir; asistanı kullanma izniyle birlikte geçerlidir.
+  { key: 'AI_CONNECT', label: 'Kendi adına dış asistan bağla (ChatGPT, Claude gibi; yalnız kendi yetkisindeki veriyi okur)', group: 'Yapay zekâ', scopes: ABR },
   { key: 'AI_MANAGE', label: 'Yapay zekâ ayarlarını, kredi kullanımını ve bütün dış asistan bağlantılarını yönet', group: 'Yapay zekâ', scopes: A },
   // Ücret (hassas: hazır rollerde yalnızca hesap sahibinde)
   { key: 'PAYROLL_VIEW', label: 'Personel ücretlerini, maliyetini, ödemelerini ve tahmini maaşı gör', group: 'Ücret', scopes: ABR },
@@ -146,7 +151,7 @@ export const PERMISSIONS = [
   { key: 'POS_PRICE_OVERRIDE', label: 'Satış ekranında kalemin fiyatını düşür, açık fiyatlı ürün sat', group: 'Satış ekranı', scopes: ABR },
   // POS-4b: fiyat artırma ayrı yetki (düşürme POS_PRICE_OVERRIDE).
   { key: 'POS_PRICE_INCREASE', label: 'Satış ekranında kalemin fiyatını artır', group: 'Satış ekranı', scopes: ABR },
-  { key: 'POS_APPROVE', label: 'Satış ekranında başkasının işlemini PIN ile onayla (onay kurallarından ve rol limitlerinden muaf)', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_APPROVE', label: 'Satış ekranında başkasının işlemini PIN ile onayla (rol limitlerinden ve iade dışındaki onay kurallarından muaf)', group: 'Satış ekranı', scopes: ABR },
   // POS-5: ödeme, iade, cari, sadakat.
   { key: 'POS_TAKE_PAYMENT', label: 'Satış ekranında ödeme al (parçalı ödeme, hesap bölme, bahşiş)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_PAYMENT_VOID', label: 'Satış ekranında alınmış ödemeyi sil (kartlıda cihazda iptal)', group: 'Satış ekranı', scopes: ABR },

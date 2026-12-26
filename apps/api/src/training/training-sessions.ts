@@ -49,10 +49,24 @@ export interface SeatRow {
   rsvp: string;
   waitlistedAt: Date | null;
   checkedInAt?: Date | null;
+  absentAt?: Date | null;
 }
 
-/** Yer tutan kişi: katılacağını söyleyen ya da yoklamada bulunan. */
-export const holdsSeat = (r: SeatRow): boolean => r.rsvp === 'ACCEPTED' || !!r.checkedInAt;
+/** Yer tutan kişi: katılacağını söyleyen ya da yoklamada bulunan. Katılmadı işaretlenen yerini bırakır. */
+export const holdsSeat = (r: SeatRow): boolean => !!r.checkedInAt || (r.rsvp === 'ACCEPTED' && !r.absentAt);
+
+export type Attendance = 'PRESENT' | 'ABSENT';
+
+/**
+ * Kişinin katılımı; henüz belli değilse null. İşareti olmayan eski kapanmış
+ * oturumda yoklamada bulunmayan katılmamıştır. Bekleme listesinde yer
+ * bulamayan kişi katılmadı sayılmaz.
+ */
+export function attendanceOf(r: SeatRow, sessionStatus: string): Attendance | null {
+  if (r.checkedInAt) return 'PRESENT';
+  if (r.absentAt || (sessionStatus === 'DONE' && r.rsvp !== 'WAITLIST')) return 'ABSENT';
+  return null;
+}
 
 export function seatsTaken(rows: SeatRow[]): number {
   return rows.filter(holdsSeat).length;
@@ -73,7 +87,7 @@ export function acceptOutcome(capacity: number | null, waitlist: boolean, others
 
 /** Boşalan yerlere bekleme listesinden sırayla (ilk giren ilk çıkar) alınacak kişiler. */
 export function promotions(capacity: number | null, rows: SeatRow[]): string[] {
-  const queue = rows.filter((r) => r.rsvp === 'WAITLIST' && !r.checkedInAt).sort((a, b) => (a.waitlistedAt?.getTime() ?? 0) - (b.waitlistedAt?.getTime() ?? 0));
+  const queue = rows.filter((r) => r.rsvp === 'WAITLIST' && !r.checkedInAt && !r.absentAt).sort((a, b) => (a.waitlistedAt?.getTime() ?? 0) - (b.waitlistedAt?.getTime() ?? 0));
   if (capacity == null) return queue.map((r) => r.membershipId);
   const free = Math.max(0, capacity - seatsTaken(rows));
   return queue.slice(0, free).map((r) => r.membershipId);

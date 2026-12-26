@@ -1,4 +1,4 @@
-import { effectiveSettings, normalizePartial, POS_LANGUAGES, SettingsError } from './settings';
+import { DEFAULT_SETTINGS, effectiveSettings, legacyLanguages, normalizePartial, POS_LANGUAGES, SettingsError } from './settings';
 import { TerminalAccessController } from './terminal-access.controller';
 import { isValidQuantity, lineTotal, MAX_QTY } from './money';
 
@@ -11,6 +11,15 @@ describe('E08 terminal tercihleri ve mesai', () => {
     expect(settings.source.languages).toBe('business');
     expect(settings.values.selfServiceTable).toBe('Salon / 3');
     expect(() => normalizePartial({ selfServiceTable: 3 })).toThrow(SettingsError);
+  });
+
+  it('de, fr ve ar terminal dili olur; varsayılan liste değişmez, eski ekrana bilmediği dil gitmez', () => {
+    expect(normalizePartial({ languages: ['ar', 'de', 'fr', 'tr'] })).toEqual({ languages: ['ar', 'de', 'fr', 'tr'] });
+    expect(DEFAULT_SETTINGS.languages).toEqual(['tr', 'en', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr']);
+    expect(legacyLanguages(['de', 'en', 'tr'])).toEqual(['tr', 'en']);
+    expect(legacyLanguages(['de', 'ar'])).toEqual(['tr']);
+    expect(legacyLanguages(['en', 'de', 'tr'])).toEqual(['en', 'tr']);
+    expect(legacyLanguages(['ru', 'tr'])).toEqual(['ru', 'tr']);
   });
 
   it('X-10 · gram ve toplu sınır, kuruş yarımda yukarı', () => {

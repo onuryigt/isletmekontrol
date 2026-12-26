@@ -211,7 +211,7 @@ export class PosStaffAccountReportsService {
         const uc = unitCost.get(i.menuItemId);
         if (g.cost !== null) {
           if (uc === null || uc === undefined) g.costMissing = true;
-          else g.cost += Math.round(uc * i.quantity);
+          else g.cost += Math.round(uc * portionsOf(i));
         }
         groups.set(key, g);
       }
@@ -228,7 +228,7 @@ export class PosStaffAccountReportsService {
         quantity: i.quantity,
         points: i.points,
         listValue: i.listValue ?? i.amount,
-        cost: stockOn ? (unitCost.get(i.menuItemId) != null ? Math.round((unitCost.get(i.menuItemId) as number) * i.quantity) : null) : null,
+        cost: stockOn ? (unitCost.get(i.menuItemId) != null ? Math.round((unitCost.get(i.menuItemId) as number) * portionsOf(i)) : null) : null,
       }));
       return {
         from: s.from,
@@ -561,3 +561,6 @@ export function reportFile(report: StaffAccountReport, data: any, format: 'csv' 
     { header: 'Son hareket', value: (r) => r.lastEntryDay ?? null, width: 12 },
   ], data.rows, meta, ['Toplam', '', tl(data.totals.debt + data.totals.credit), '', '', tl(data.totals.overdueAmount), '']);
 }
+
+/** Reçeteye giren miktar: adet x porsiyon. */
+const portionsOf = (i: StaffItem) => (i.quantity * (i.portionMilli ?? 1000)) / 1000;

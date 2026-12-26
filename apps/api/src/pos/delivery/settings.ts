@@ -4,13 +4,19 @@ import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import type { Access } from '../../access/access';
 import type { Tx } from '../../db/prisma.service';
+import { actorName } from '../../finance/finance-common';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
-import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
+import { editor, trackChannel } from '../menu-changes';
+import { draftChannelPrice, priceVersioningOn, lockDrafting } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
-import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
+import { channelImages, cleanChannels } from '../qr/channel-content';
+import type { AppSettings } from '../qr/app-settings.dto';
+import type { KioskSettings } from '../qr/kiosk-settings.dto';
+import { COMMISSION_PLATFORMS, commissionOf, setCommission } from './commission';
+import { CARRIERS, BranchDto, MenuContentDto, MenuDto, PlatformDto, PriceDto, PROVIDERS, QrItemDto } from './delivery.dto';
 import { Connection, connectionId, DeliveryDrivers, Scope, serverWatchEnabled } from './drivers';
 
 export type BranchScope = Scope & { businessId: string; timezone: string; /** İş günü kayması (dakika); yoksa gün gece yarısı döner. */ dayShift?: number };
@@ -18,6 +24,10 @@ export interface Settings {
   branch: BranchDto;
   platforms: Record<string, Connection>;
   qr: MenuDto;
+  /** Kioska özel ayarlar; QR menü ayarından bağımsız yazılır. */
+  kiosk?: KioskSettings;
+  /** Üye uygulamasındaki menüye özel ayarlar. */
+  app?: AppSettings;
 }
 export const defaults: Settings = {
   branch: { phone: true, assign: false, printOnAccept: true, requireMinutes: false, scheduledOrders: false, alertMinutes: 10, minimum: 0, retention: 365, couriers: [] },
@@ -75,7 +85,39 @@ export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
       revision=pos_field_checks.revision+1,
       status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
 }
+/** Ürün satırında yalnız yeni ekranın bildiği alanlar. */
+const LATER_ITEM_KEYS = ['showOnApp', 'prepMinutes', 'channels'] as const;
+function keepUnsent(row: QrItemDto, saved?: QrItemDto): QrItemDto {
+  const next: QrItemDto = { ...row };
+  for (const key of LATER_ITEM_KEYS) {
+    const sent = key === 'channels' && row.channels ? cleanChannels(row.channels) : row[key];
+    const value = sent === undefined ? saved?.[key] : sent;
+    if (value == null) delete next[key];
+    else Object.assign(next, { [key]: value });
+  }
+  return next;
+}
+/** Alanı bilmeyen (göndermeyen) ekran kayıtlı tercihi silmesin; null bilerek kaldırır. */
+export function mergeMenu(old: MenuDto, dto: MenuDto): MenuDto {
+  const saved = new Map(old.products.map((p) => [p.itemId, p]));
+  const products = dto.products.map((p) => keepUnsent(p, saved.get(p.itemId)));
+  const next = { ...dto, products, suggestions: dto.suggestions ?? old.suggestions, priceSource: dto.priceSource === undefined ? old.priceSource : dto.priceSource };
+  if (next.priceSource == null) delete next.priceSource;
+  return next;
+}
+/** İçerikteki ürünler bu işletmenin, görseller bu hesabın olmalı. Satıştan kalkmış ürünün kayıtlı satırı (`saved`) kalabilir. */
+export function checkMenuContent(s: Scope, dto: MenuContentDto, defs: { items: ReadonlyMap<string, unknown> }, saved: MenuContentDto) {
+  const known = new Set(saved.products.map(item => item.itemId));
+  if (dto.products.some(item => !defs.items.has(item.itemId) && !known.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
+  for (const url of [dto.logo, dto.cover, ...(dto.slides ?? []), ...channelImages(dto.products)]) {
+    if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || !/^\/pos\/images\/[\da-f-]{36}\/[\da-f-]{36}\.(jpg|png|webp)$/.test(url))) {
+      throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
+    }
+  }
+}
 export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers, access?: Access) {
+  // Kanal fiyatı taslağa gidebilir: versiyon kilidi şubenin ayar kilidinden önce alınır (menü yüklemesiyle aynı sıra).
+  if ('target' in dto) await lockDrafting(tx, s.businessId);
   const cfg = await settings(tx, s, true);
   if ('couriers' in dto) {
     const staff = await staffList(tx, s);
@@ -86,7 +128,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
     })) throw new ConflictException('Önce ilgili kuryelerin açık vardiyalarını kapatın.');
     if (cfg.branch.assign !== dto.assign || !isDeepStrictEqual([...cfg.branch.couriers].sort(), [...dto.couriers].sort()))
       await requireRetest(tx, s, 'courier');
-    cfg.branch = { ...dto, scheduledOrders: dto.scheduledOrders ?? cfg.branch.scheduledOrders };
+    cfg.branch = { ...dto, scheduledOrders: dto.scheduledOrders ?? cfg.branch.scheduledOrders,
+      courierLimit: dto.courierLimit ?? cfg.branch.courierLimit };
   } else {
     const defs = await loadMenuDefs(tx, s.businessId, s.branchId, null);
     if ('target' in dto) {
@@ -95,8 +138,12 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
       // menu2: fiyat versiyonu açıkken ürün fiyatı taslağa gider (fark ve kaldırma hemen geçer).
       if (dto.price != null && access && dto.target.startsWith('item:') && await priceVersioningOn(tx, s.businessId))
         return { ok: true, draft: await draftChannelPrice(tx, access, { businessId: s.businessId, branchId: s.branchId, channel: dto.channel, itemId: dto.target.slice(5), price: dto.price }) };
-      if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
-      else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
+      const write = async () => {
+        if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
+        else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
+      };
+      if (access && dto.target.startsWith('item:')) await trackChannel(tx, s, editor(access, await actorName(tx, access)), dto.target.slice(5), [s.branchId], dto.channel, write);
+      else await write();
       return { ok: true };
     }
     if ('platform' in dto) {
@@ -128,22 +175,24 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
         : old?.driver === driver ? old?.secret : undefined;
       if (!secret || !dto.remoteBranch.trim()) throw new BadRequestException('Bağlantı anahtarı ve şube kodu gerekli.');
       if (dto.platform !== 'MAXIJETT' && ![10, 15, 20, 30].includes(dto.minutes)) throw new BadRequestException('Hazırlama süresini seçin.');
-      const connection = { ...rest, driver, secret, serverWatch: dto.serverWatch ?? false };
+      // isletme-48: oran geçmişiyle ayrı saklanır; ayardaki sayı yalnız bugünkü oranın kopyasıdır.
+      const now = new Date();
+      const rate = await commissionOf(tx, s, dto.platform, old, now) ?? 0;
+      const commissionBp = dto.commissionBp ?? rate;
+      if (COMMISSION_PLATFORMS.includes(dto.platform) && commissionBp !== rate) {
+        await setCommission(tx, s, old, access ? await actorName(tx, access) : 'Kanal ayarı', { platform: dto.platform, rateBp: commissionBp || null }, now);
+      }
+      const connection = { ...rest, commissionBp, driver, secret, serverWatch: dto.serverWatch ?? false };
       if (connection.serverWatch !== false && !serverWatchEnabled(connection, dto.platform)) {
         throw new BadRequestException('Sunucudan takip yalnız açık bir yemek platformu test köprüsünde kullanılabilir.');
       }
       if (dto.enabled && !await drivers.provider(s, connection).test()) throw new BadRequestException('Anahtarı ve şube kodunu kontrol edin.');
-      if (marketplaces.includes(dto.platform) && !isDeepStrictEqual(old, json(connection)))
+      if (marketplaces.includes(dto.platform) && !isDeepStrictEqual(old && { ...old, commissionBp: rate }, json(connection)))
         await requireRetest(tx, s, dto.platform);
       cfg.platforms[dto.platform] = connection;
     } else {
-      if (dto.products.some(item => !defs.items.has(item.itemId))) throw new BadRequestException('QR ürünü bulunamadı.');
-      for (const url of [dto.logo, dto.cover, ...(dto.slides ?? [])]) {
-        if (url && (!url.startsWith('/pos/images/' + s.accountId + '/') || !/^\/pos\/images\/[\da-f-]{36}\/[\da-f-]{36}\.(jpg|png|webp)$/.test(url))) {
-          throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
-        }
-      }
-      cfg.qr = dto;
+      checkMenuContent(s, dto, defs, cfg.qr);
+      cfg.qr = mergeMenu(cfg.qr, dto);
     }
   }
   return saveSettings(tx, s, cfg);

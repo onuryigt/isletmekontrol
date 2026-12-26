@@ -38,6 +38,16 @@ describe('bildirim kanalları', () => {
     expect(mail.sent).toHaveLength(0);
   });
 
+  it('e-postası olmayan kasa personeline e-posta gönderilmez', async () => {
+    const mail = new MemoryMailSender();
+    for (const email of [null, '']) {
+      const recipient = { fullName: 'Kasım', email, phone: null };
+      await new EmailChannel(mail).deliver({ accountId: 'a', membershipId: 'm', kind: 'TASK_ASSIGNED', title: 'Görev', body: null, link: null, recipient, devices: [] });
+      await new EmailChannel(mail).deliverDigest({ accountId: 'a', membershipId: 'm', timeZone: 'Europe/Istanbul', items: [], recipient, devices: [] });
+    }
+    expect(mail.sent).toHaveLength(0);
+  });
+
   it('e-posta kanalı özeti tek e-posta olarak gönderir', async () => {
     const mail = new MemoryMailSender();
     await new EmailChannel(mail).deliverDigest({

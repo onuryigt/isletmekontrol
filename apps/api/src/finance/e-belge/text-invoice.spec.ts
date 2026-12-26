@@ -1,0 +1,78 @@
+import { decodeText, draftFromText, refusedKind, TextInvoiceError } from './text-invoice';
+
+const read = (s: string) => draftFromText(Buffer.from(s));
+
+describe('CSV ve metin faturadan taslak', () => {
+  it('noktalı virgüllü Türkçe CSV: üst bilgi, tırnaklı alan, ondalık virgül', () => {
+    const d = read(`\uFEFFFatura No;HAL2027000000005\r\nTarih;05.03.2027;Tedarikçi;Hal Sebze Ltd.\r\nVKN;1234567890\r\nÜrün Adı;Miktar;Birim;Birim Fiyat;KDV %;Tutar\r\n"Domates; salkım";5,5;Kg;40,00;1;220,00\r\n"Koli ""büyük""";2;Koli;1.250,50;20;2.501,00\r\nGenel Toplam;;;;;3.223,40\r\n`);
+    expect(d).toMatchObject({ documentNo: 'HAL2027000000005', documentDate: '2027-03-05', supplierName: 'Hal Sebze Ltd.', supplierTaxId: '1234567890', currency: null, expectedTotal: 322_340, rounding: 0, uncertainFields: [] });
+    expect(d.lines).toEqual([
+      expect.objectContaining({ productName: 'Domates; salkım', quantity: 5.5, unit: 'Kg', unitPrice: 4_000, vatRate: 1, vatIncluded: false }),
+      expect.objectContaining({ productName: 'Koli "büyük"', quantity: 2, unitPrice: 125_050, vatRate: 20 }),
+    ]);
+  });
+
+  it('virgüllü İngilizce CSV: belge bilgisi sütunda, ondalık nokta; KDV dahil fiyat', () => {
+    const d = read('invoice no,invoice date,supplier,currency,name,qty,unit,price,vat,barcode\nA1,2027-03-05,Acme,USD,Coffee,1.500,kg,12.75,10,869\nA1,2027-03-05,Acme,USD,Tea,2,kg,3,10,\n');
+    expect(d).toMatchObject({ documentNo: 'A1', supplierName: 'Acme', currency: 'USD' });
+    expect(d.lines[0]).toMatchObject({ quantity: 1.5, unitPrice: 1_275, barcode: '869' });
+    const gross = read('Ürün\tMiktar\tKDV dahil fiyat\tKDV\nSu\t1\t10,00\t10');
+    expect(gross.lines[0]).toMatchObject({ unitPrice: 1_000, vatIncluded: true });
+  });
+
+  it('serbest metin satırları', () => {
+    const d = read('Fatura No: M-12\nTarih: 5/3/2027\nTedarikçi: Manav Ali\n\n1. Domates 5 kg x 40,00 TL KDV %1\n- Yeşil biber 2,5 kg * 60 TL KDV %1\nGenel Toplam: 353,50 TL\n');
+    expect(d).toMatchObject({ documentNo: 'M-12', documentDate: '2027-03-05', supplierName: 'Manav Ali', expectedTotal: 35_350, rounding: 0 });
+    expect(d.lines.map((l) => [l.productName, l.quantity, l.unit, l.unitPrice, l.vatRate])).toEqual([['Domates', 5, 'kg', 4_000, 1], ['Yeşil biber', 2.5, 'kg', 6_000, 1]]);
+  });
+
+  it('iki türlü okunan ya da eksik değer işaretlenir, gizlenmez', () => {
+    const d = read('Ürün;Miktar;Fiyat\nKasa;1;1.250\n');
+    expect(d.lines[0].unitPrice).toBe(125_000);
+    expect(d.uncertainFields).toEqual(expect.arrayContaining(['lines.0.unitPrice', 'lines.0.vatRate', 'lines.0.unit', 'documentNo', 'documentDate']));
+    const wrong = read('Ürün;Miktar;Birim;Fiyat;KDV;Tutar\nUn;2;Kg;10,00;1;50,00\n');
+    expect(wrong.uncertainFields).toEqual(expect.arrayContaining(['lines.0.quantity', 'lines.0.unitPrice']));
+    expect(read('Ürün;Miktar;Birim;KDV;Tutar\nUn;4;Kg;1;50,00\n').lines[0].unitPrice).toBe(1_250);
+  });
+
+  it('eski Türkçe Windows kodlaması okunur; ikili dosya metin sayılmaz', () => {
+    const cp1254 = Buffer.from('Ürün;Miktar;Fiyat\nY00;1;10,00\n'.replace('Y00', 'Biber'), 'latin1');
+    expect(draftFromText(cp1254).lines[0].productName).toBe('Biber');
+    expect(decodeText(Buffer.from([0x50, 0x4b, 3, 4, 0, 0]))).toBeNull();
+    expect(refusedKind(Buffer.from([0x50, 0x4b, 3, 4, 0, 0]))).toBe('Excel ya da Word');
+    expect(refusedKind(Buffer.from('GIF89a'))).toBe('GIF');
+  });
+
+  it('fatura olmayan metin ve birden çok faturalı dosya reddedilir', () => {
+    expect(() => read('merhaba')).toThrow(TextInvoiceError);
+    expect(() => read('{"a":1}')).toThrow(/kalemi bulunamadı/);
+    expect(() => read('Fatura No;Ürün;Miktar;Fiyat\nA1;Un;1;10,00\nA2;Un;1;10,00\n')).toThrow(/birden çok fatura/);
+    expect(() => draftFromText(Buffer.alloc(1024 * 1024 + 1, 65))).toThrow(/1 MB/);
+  });
+
+  it('tutarın ya da sütun başlığının yanındaki para birimi okunur; yoksa TL varsayılmaz', () => {
+    const cur = (text: string) => read(text).currency;
+    expect(cur('Domates 5 kg x 40,00 EUR KDV %1')).toBe('EUR');
+    expect(cur('Domates 5 kg x €40,00 KDV %1')).toBe('EUR');
+    expect(cur('Domates 5 kg x 40,00 TL KDV %1')).toBe('TRY');
+    expect(cur('Domates 5 kg x 40,00')).toBeNull();
+    expect(cur('Ürün;Miktar;Birim Fiyat;KDV\nFiltre;2;$12.50;20')).toBe('USD');
+    expect(cur('Ürün;Miktar;Birim Fiyat (USD);KDV\nFiltre;2;12,50;20')).toBe('USD');
+    expect(cur('Ürün;Miktar;Birim Fiyat (€);KDV\nFiltre;2;12,50;20')).toBe('EUR');
+    const both = read('Ürün;Miktar;Birim Fiyat;KDV\nFiltre;2;12,50 USD;20\nGenel Toplam;1.200,00 TL');
+    expect(both.currency).toBe('USD');
+    expect(both.uncertainFields).toContain('currency');
+    // Ürün adındaki harfler para birimi sayılmaz.
+    expect(cur('Ürün;Miktar;Birim Fiyat\nEUR palet;2;12,50')).toBeNull();
+  });
+
+  it('yüzde iskonto tutar sayılmaz; kayan sütun işaretlenir', () => {
+    expect(read('Ürün;Miktar;Birim Fiyat;KDV;İskonto\nUn;5;40,00;1;%10').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });
+    expect(read('Ürün;Miktar;Birim Fiyat;İskonto %;Tutar\nUn;5;40,00;10;180,00').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });
+    expect(read('Ürün;Miktar;İskonto %;Tutar\nUn;5;10;180,00').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });
+    expect(read('Ürün;Miktar;Birim Fiyat;İskonto\nUn;5;40,00;20,00').lines[0]).toMatchObject({ unitPrice: 4_000, discount: 2_000 });
+    const shifted = read('Ürün,Miktar,Birim,Birim Fiyat,KDV\nDomates,5,kg,40,00,1');
+    expect(shifted.uncertainFields).toEqual(expect.arrayContaining(['lines.0.unitPrice', 'lines.0.vatRate']));
+    expect(shifted.warnings).toEqual([expect.stringContaining('başlıktan çok sütun')]);
+  });
+});

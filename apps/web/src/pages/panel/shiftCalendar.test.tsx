@@ -6,6 +6,7 @@ import type { StaffingGaps } from '../../api/phase41';
 import type { Shift, ShiftWeekSummary } from '../../api/types';
 import { addDays, dayKey, startOfWeek } from '../../lib/format';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
+import '../../test/gunOrtasi';
 import { renderApp } from '../../test/render';
 import { dayCellLabel, dayExtras, dayTimeline, dayTotalsOf, draftTotalsOf, monthGrid, parseDay } from './ShiftCalendarViews';
 import { draftBadge, type ShiftDraft } from './ShiftDrafts';

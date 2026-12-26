@@ -9,6 +9,7 @@
  * satırların KDV oranlarına net ağırlığıyla paylaştırılır. Bütün paylaştırma
  * `allocate` ile: toplamlar her zaman kuruşu kuruşuna tutar.
  */
+
 import { allocate, lineTotal, vatOf } from './money';
 
 export type DiscountType = 'PERCENT' | 'AMOUNT';
@@ -30,12 +31,30 @@ export interface PriceLine {
   discountMaxAmount?: number | null;
   /** Otomatik promosyon indirimi (üst kalem; alt ağaca paylaştırılır). */
   promoAmount?: number;
+  /** `FEE` (teslimat ücreti): adisyon promosyonu, adisyon indirimi ve servis ücreti matrahına girmez. */
+  kind?: string | null;
 }
+
+/** Adisyona ilk indirimden sonra eklenen indirim; her biri bir öncekinden kalan tutara uygulanır. */
+export interface ExtraDiscount {
+  id: string;
+  type: DiscountType;
+  value: number;
+  maxAmount: number | null;
+  name: string | null;
+  reason: string | null;
+  discountId: string | null;
+  byName: string | null;
+}
+/** Veritabanındaki listenin tipli hâli. */
+export const extraDiscountsOf = (v: unknown): ExtraDiscount[] => (Array.isArray(v) ? (v as ExtraDiscount[]) : []);
 
 export interface PriceTicket {
   discountType?: string | null;
   discountValue?: number | null;
   discountMaxAmount?: number | null;
+  /** `ExtraDiscount[]` (JSON sütunu). */
+  extraDiscounts?: unknown;
   serviceChargeType?: string | null;
   serviceChargeValue?: number | null;
   guestCount?: number | null;
@@ -65,6 +84,8 @@ export interface Pricing {
   treatTotal: number;
   lineDiscountTotal: number;
   ticketDiscount: number;
+  /** `ticketDiscount`ın dökümü: ilk indirim, sonra eklenenler. */
+  ticketDiscounts: number[];
   /** Elle kalem + adisyon indirimi (ikram ve promosyon hariç). */
   discountTotal: number;
   /** Otomatik promosyon indirimleri (kalem + adisyon). */
@@ -134,20 +155,28 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
   }
 
   const priced = [...out.values()];
+  const fees = new Set(lines.filter((l) => l.kind === 'FEE').map((l) => l.id));
+  const goods = fees.size ? priced.filter((p) => !fees.has(p.id)) : priced;
   // Adisyon kapsamlı promosyon: kalan nete oranla.
-  const tPromo = Math.max(0, Math.min(t.promoAmount ?? 0, priced.reduce((a, p) => a + p.net, 0)));
+  const tPromo = Math.max(0, Math.min(t.promoAmount ?? 0, goods.reduce((a, p) => a + p.net, 0)));
   if (tPromo) {
-    const shares = allocate(tPromo, priced.map((p) => p.net));
-    priced.forEach((p, i) => {
+    const shares = allocate(tPromo, goods.map((p) => p.net));
+    goods.forEach((p, i) => {
       p.promo += shares[i];
       p.net -= shares[i];
     });
   }
-  const netBefore = priced.reduce((a, p) => a + p.net, 0);
-  const tDisc = cappedDiscount(netBefore, t.discountType, t.discountValue, t.discountMaxAmount).amount;
+  const netBefore = goods.reduce((a, p) => a + p.net, 0);
+  const ticketDiscounts: number[] = [];
+  let tDisc = 0;
+  for (const d of [{ type: t.discountType, value: t.discountValue, maxAmount: t.discountMaxAmount }, ...extraDiscountsOf(t.extraDiscounts)]) {
+    const amount = cappedDiscount(netBefore - tDisc, d.type, d.value, d.maxAmount).amount;
+    ticketDiscounts.push(amount);
+    tDisc += amount;
+  }
   if (tDisc) {
-    const shares = allocate(tDisc, priced.map((p) => p.net));
-    priced.forEach((p, i) => {
+    const shares = allocate(tDisc, goods.map((p) => p.net));
+    goods.forEach((p, i) => {
       p.ticketDiscount = shares[i];
       p.net -= shares[i];
     });
@@ -164,7 +193,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
   }
 
   const net = priced.reduce((a, p) => a + p.net, 0);
-  const service = serviceChargeAmount(net, t.serviceChargeType, t.serviceChargeValue, t.guestCount);
+  const service = serviceChargeAmount(goods.reduce((a, p) => a + p.net, 0), t.serviceChargeType, t.serviceChargeValue, t.guestCount);
   let serviceTax = 0;
   if (service > 0) {
     // Servis ücretinin KDV'si: net tutarın KDV oranlarına dağılımıyla.
@@ -184,6 +213,7 @@ export function priceTicket(lines: PriceLine[], t: PriceTicket = {}): Pricing {
     treatTotal,
     lineDiscountTotal,
     ticketDiscount: tDisc,
+    ticketDiscounts,
     discountTotal: lineDiscountTotal + tDisc,
     promoTotal: priced.reduce((a, p) => a + p.promo, 0),
     ticketPromo: tPromo,
@@ -203,6 +233,8 @@ export function percentOf(amount: number, base: number): number {
 
 /** Kayıtlı kalemlerden tek fiyat hesabı. Ödeme, sadakat, fiş ve müşteri ekranı aynı neti kullanır. */
 export function priceOf(t: PriceTicket & {
+  /** Zorunlu: sorguda unutulursa toplam yanlış çıkar. */
+  extraDiscounts: unknown;
   promoDiscount: number;
   lines: (Omit<PriceLine, 'quantity'> & { quantity: number | { toNumber(): number }; removedAt: Date | null; promoDiscount: number })[];
 }): Pricing {

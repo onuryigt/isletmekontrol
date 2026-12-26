@@ -17,7 +17,8 @@ import type { SalePaymentMethod } from '@prisma/client';
 
 import type { NormalizedPayment, NormalizedRemovedItem, NormalizedSale } from '../sales/normalized';
 import { allocate, totalsOf, vatOf } from './money';
-import type { Pricing } from './pricing';
+import { extraDiscountsOf, Pricing } from './pricing';
+import { SERVICE_ROW } from './split';
 
 /** Ücretsiz ürün kuponunun satış ve kasa raporundaki nedeni. İkram raporu bu metinle tanır. */
 export const FREE_ITEM_REASON = 'Ücretsiz ürün kuponu';
@@ -29,6 +30,7 @@ export interface MirrorTicket {
   status: 'OPEN' | 'PAID' | 'CANCELLED';
   // POS-4
   promoNotes?: unknown;
+  extraDiscounts?: unknown;
   discountName?: string | null;
   discountReason?: string | null;
   cancelReason?: string | null;
@@ -66,6 +68,8 @@ export interface MirrorLine {
   taxRateBp: number;
   unitPrice: number;
   quantity: number;
+  /** Bir adedin porsiyonu, binde (boşsa 1). */
+  portionMilli?: number | null;
   addedByMembershipId: string | null;
   addedByName: string;
   removedAt: Date | null;
@@ -86,6 +90,7 @@ export interface MirrorLine {
 }
 
 export interface MirrorPayment {
+  id?: string;
   kind: SalePaymentMethod;
   name: string;
   amount: number;
@@ -104,6 +109,8 @@ export interface MirrorPayment {
   voidedByName?: string | null;
   /** Ödenmez / personel puanı / sadakat ödemesinin kalemlere payı (`SERVICE`: servis ücreti). */
   allocation?: { lineId: string; amount: number }[] | null;
+  /** Kalem seçilerek alınan ödemenin payları (`{ lineId, quantity, amount }[]`). */
+  lineShares?: unknown;
 }
 
 /** POS-5: satış kaydına ödeme satırı olarak yazılmayan, kalemlere yansıyan türler. */
@@ -114,42 +121,111 @@ const ALLOCATED_KINDS: Partial<Record<string, { as: 'treat' | 'discount'; label:
 };
 const SOURCE_LABEL: Record<string, string> = { TERMINAL: 'POS cihazı', QR: 'Banka QR', ECR: 'ÖKC', PANEL: 'Panel', DELIVERY: 'Paket' };
 /** Adisyona sayılan (başarılı ya da cihazda iptali beklenen) ödeme. */
-const counts = (p: MirrorPayment) => !p.status || p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID';
+const counts = (p: Pick<MirrorPayment, 'status'>) => !p.status || p.status === 'SUCCESS' || p.status === 'PENDING_DEVICE_VOID';
 
 type Cut = { amount: number; as: 'treat' | 'discount'; label: string };
+type TreeLine = Pick<MirrorLine, 'id' | 'parentLineId'>;
+type AllocatedPayment = Pick<MirrorPayment, 'id' | 'kind' | 'status' | 'createdAt' | 'allocation' | 'lineShares'>;
 
 /**
  * POS-5: ödenmez, personel puanı ve sadakat paylarının satırlara dağılımı.
- * Üst kalemin payı alt satırlarına net tutarlarıyla paylaştırılır.
+ * Üst kalemin payı alt satırlarına, satırlarda önceki paylardan kalan tutarla
+ * paylaştırılır; hiçbir satır netinden fazlasını almaz. Kalemine sığmayan pay
+ * (ödemeden sonra kalem çıkarılmış, indirim değişmiş ya da ödeme eski sürümde
+ * bütün kaleme oranla yazılmış) öbür satırların ve servis ücretinin kalanından
+ * düşer: satış toplamı her zaman adisyon toplamı eksi bu ödemelerdir.
+ *
+ * `open`: üst kalemlerin ve servis ücretinin hiçbir ödemeye yazılmamış tutarı.
  */
-function allocationCuts(active: MirrorLine[], payments: MirrorPayment[], pricing?: Pricing) {
-  const rows = new Map<string, Cut[]>();
-  const service: Cut[] = [];
-  if (!pricing) return { rows, service };
-  const kids = new Map<string, MirrorLine[]>();
+function allocationCuts(active: TreeLine[], payments: AllocatedPayment[], pricing?: Pricing) {
+  const cuts = new Map<string, Cut[]>();
+  if (!pricing) return { rows: cuts, service: [] as Cut[], open: { lines: [] as { id: string; open: number }[], service: 0 } };
+  const kids = new Map<string, TreeLine[]>();
   for (const l of active) if (l.parentLineId) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) ?? []), l]);
-  const subtree = (l: MirrorLine): MirrorLine[] => [l, ...(l.id ? (kids.get(l.id) ?? []) : []).flatMap(subtree)];
-  const byId = new Map(active.map((l) => [l.id, l]));
-  for (const p of payments) {
+  const subtree = (l: TreeLine): string[] => (l.id ? [l.id, ...(kids.get(l.id) ?? []).flatMap(subtree)] : []);
+  const trees = new Map<string, string[]>();
+  for (const l of active) if (l.id && !l.parentLineId) trees.set(l.id, subtree(l));
+  trees.set(SERVICE_ROW, [SERVICE_ROW]);
+  // Satırın kalemlere yansıyan ödemelerden sonra kalan neti.
+  const left = new Map([...trees.values()].flat().map((id) => [id, id === SERVICE_ROW ? pricing.serviceCharge : (pricing.lines.get(id)?.net ?? 0)]));
+  const leftOf = (ids: string[]) => ids.map((id) => left.get(id)!);
+  /** Tutarı satırlara ağırlıkları kadar yazar; sığmayanı döner. */
+  const place = (amount: number, ids: string[], weights: number[], rule: Omit<Cut, 'amount'>) => {
+    const within = Math.min(amount, sum(weights));
+    if (within <= 0) return amount;
+    allocate(within, weights).forEach((part, i) => {
+      if (!part) return;
+      left.set(ids[i], left.get(ids[i])! - part);
+      cuts.set(ids[i], [...(cuts.get(ids[i]) ?? []), { amount: part, ...rule }]);
+    });
+    return amount - within;
+  };
+  // Aynı kayıt her hesapta aynı satırlara dağılsın diye ödeme sırası sabittir.
+  const ordered = [...payments].sort((x, y) => +x.createdAt - +y.createdAt || (x.id ?? '').localeCompare(y.id ?? ''));
+  const spill: { amount: number; rule: Omit<Cut, 'amount'> }[] = [];
+  // Üst kaleme ya da servis ücretine yazılmış, ciroda kalan ödemeler (kalemle alınan nakit/kart, cari).
+  const collected = new Map<string, number>();
+  for (const p of ordered) {
     const rule = ALLOCATED_KINDS[p.kind];
-    if (!rule || !counts(p) || !p.allocation?.length) continue;
-    for (const a of p.allocation) {
-      if (a.amount <= 0) continue;
-      if (a.lineId === 'SERVICE') {
-        service.push({ amount: a.amount, ...rule });
-        continue;
+    if (rule && counts(p)) {
+      let over = 0;
+      for (const a of Array.isArray(p.allocation) ? p.allocation : []) {
+        if (a.amount <= 0) continue;
+        const ids = trees.get(a.lineId) ?? [];
+        over += place(a.amount, ids, leftOf(ids), rule);
       }
-      const top = byId.get(a.lineId);
-      if (!top) continue;
-      const tree = subtree(top);
-      const nets = tree.map((r) => (r.id ? (pricing.lines.get(r.id)?.net ?? 0) : 0));
-      const parts = allocate(a.amount, nets);
-      tree.forEach((r, i) => {
-        if (parts[i] > 0 && r.id) rows.set(r.id, [...(rows.get(r.id) ?? []), { amount: parts[i], ...rule }]);
-      });
+      if (over) spill.push({ amount: over, rule });
+    } else if (!rule && (counts(p) || p.status === 'PENDING')) {
+      // Kayıtta boş JSON da olabilir; pay yalnız dizideyse okunur.
+      const shares = [p.allocation, p.lineShares].find(Array.isArray) as { lineId: string; amount: number }[] | undefined;
+      for (const a of shares ?? []) collected.set(a.lineId, (collected.get(a.lineId) ?? 0) + a.amount);
     }
   }
-  return { rows, service };
+  /** Satırların tahsil edilmemiş kalanı: kalemin tahsilatı satırlarının kalanından oranla düşülür. */
+  const openRows = () =>
+    [...trees].flatMap(([top, ids]) => {
+      const rest = leftOf(ids);
+      const taken = allocate(Math.min(collected.get(top) ?? 0, sum(rest)), rest);
+      return rest.map((r, i) => r - taken[i]);
+    });
+  const all = [...trees.values()].flat();
+  // Sığmayan pay önce tahsil edilmemiş tutardan, yetmezse satırların kalanından düşer.
+  for (const { amount, rule } of spill) place(place(amount, all, openRows(), rule), all, leftOf(all), rule);
+  const openOf = (top: string) => Math.max(0, sum(leftOf(trees.get(top)!)) - (collected.get(top) ?? 0));
+  const service = cuts.get(SERVICE_ROW) ?? [];
+  cuts.delete(SERVICE_ROW);
+  return { rows: cuts, service, open: { lines: [...trees.keys()].filter((id) => id !== SERVICE_ROW).map((id) => ({ id, open: openOf(id) })), service: openOf(SERVICE_ROW) } };
+}
+
+const sum = (xs: number[]) => xs.reduce((a, x) => a + x, 0);
+
+/** Yeni ödenmez, sadakat, personel ya da cari ödemesinin dağılacağı kalanlar: önceki ödemelerin payları düşülmüş üst kalemler ve servis ücreti. */
+export function openShares(lines: (TreeLine & Pick<MirrorLine, 'removedAt'>)[], payments: AllocatedPayment[], pricing: Pricing) {
+  return allocationCuts(lines.filter((l) => !l.removedAt), payments, pricing).open;
+}
+
+/** Kalemin (ve `SERVICE`: servis ücretinin) satışa yazılmayan payları. */
+export interface UncollectedShare {
+  /** Ödenmez ve personel puanı. */
+  free: number;
+  /** Sadakat puanı. */
+  points: number;
+}
+
+/** Üst kalem başına satıştan düşülen paylar: kalemin satışta kalan parası netinden bunlar çıkınca kalandır. */
+export function uncollectedShares(lines: (TreeLine & Pick<MirrorLine, 'removedAt'>)[], payments: AllocatedPayment[], pricing: Pricing): Map<string, UncollectedShare> {
+  const active = lines.filter((l) => !l.removedAt);
+  const { rows, service } = allocationCuts(active, payments, pricing);
+  const parent = new Map(active.map((l) => [l.id, l.parentLineId]));
+  const out = new Map<string, UncollectedShare>();
+  for (const [id, cuts] of [...rows, [SERVICE_ROW, service] as const]) {
+    let top = id;
+    for (let up = parent.get(top); up; up = parent.get(top)) top = up;
+    const share = out.get(top) ?? { free: 0, points: 0 };
+    for (const c of cuts) share[c.as === 'treat' ? 'free' : 'points'] += c.amount;
+    out.set(top, share);
+  }
+  return out;
 }
 
 /** Satış kaydında POS masasının anahtarı: masa kimliği (ad ya da bölüm değişse de masa aynı kalır). */
@@ -197,8 +273,10 @@ export function ticketToSale(t: MirrorTicket, lines: MirrorLine[], payments: Mir
   const items = saleItems(active, pricing, cuts.rows);
   const discounted = items.filter(i => i.discountTotal && !i.treat);
   // Fiş indiriminin dağıtılan payında kaynağın adını koru.
-  const headerName = t.discountName ?? (ticketPromo || null);
-  const headerReason = t.discountReason ?? (ticketPromo ? 'Promosyon' : null);
+  const extras = extraDiscountsOf(t.extraDiscounts);
+  const joined = (names: (string | null | undefined)[]) => [...new Set(names.filter(Boolean))].join(' + ') || null;
+  const headerName = joined([t.discountName, ...extras.map((d) => d.name)]) ?? (ticketPromo || null);
+  const headerReason = joined([t.discountReason, ...extras.map((d) => d.reason)]) ?? (ticketPromo ? 'Promosyon' : null);
   for (const item of discounted) {
     if (!item.discountName) {
       item.discountName = headerName;
@@ -316,6 +394,7 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<st
     productCode: l.code,
     productKey: l.productKey,
     quantity: l.quantity,
+    ...(l.portionMilli ? { portionMilli: l.portionMilli } : {}),
     unitPrice: l.unitPrice,
     total: totalsOf([l]).total,
     ...priced(l),
@@ -379,6 +458,7 @@ export function removedItems(lines: MirrorLine[]): NormalizedRemovedItem[] {
       productCode: l.code,
       productKey: l.productKey,
       quantity: l.quantity,
+      ...(l.portionMilli ? { portionMilli: l.portionMilli } : {}),
       unitPrice: l.quantity ? Math.round(total / l.quantity) : l.unitPrice,
       total,
       waste: l.removeKind === 'WASTE',

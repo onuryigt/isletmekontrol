@@ -12,7 +12,7 @@
 @media(max-width:699px){
   .saatler>li{grid-template-columns:minmax(0,1fr);row-gap:8px;padding:20px 0}
   .roller thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .roller tr{display:block;padding:16px 0;border-top:1px solid #cfcec7}.roller tr:last-child{border-bottom:1px solid #cfcec7}
+  .roller tr{display:block;padding:16px 0;border-top:1px solid var(--cizgi-tas)}.roller tr:last-child{border-bottom:1px solid var(--cizgi-tas)}
   .roller tbody th{display:block;width:auto;border:0!important;padding:0 0 4px}
   .roller tbody td{display:grid;grid-template-columns:92px minmax(0,1fr);border:0!important;padding:3px 0}
   .roller td::before{content:attr(data-ad);color:var(--ikinci)}

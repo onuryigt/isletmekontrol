@@ -4,7 +4,9 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { OnboardingBusinessDto } from './dto';
-import { markDone, markSkipped, progress, type SavedStep } from './steps';
+import { CELEBRATE_MS, findFirstSale } from './first-sale';
+import { markDone, markSkipped, progress, SAVED_STEPS, type SavedStep } from './steps';
+import { emailText } from '../members/login-type';
 
 function validTimeZone(tz: string) {
   try {
@@ -13,6 +15,21 @@ function validTimeZone(tz: string) {
   } catch {
     return false;
   }
+}
+
+const SETUP_MS = 30 * 86_400_000;
+
+/**
+ * Hesap sahibi kurulumu sürdürüyor mu: hesap yeni, adımları bitmemiş, kurulum kartı
+ * kapatılmamış ve satış başlamamış. Çalışana gösterilir, hiçbir şeyi engellemez.
+ */
+export async function accountSettingUp(tx: Tx, accountId: string, now = new Date()): Promise<boolean> {
+  const account = await tx.account.findUnique({ where: { id: accountId }, select: { createdAt: true } });
+  if (!account || account.createdAt.getTime() < now.getTime() - SETUP_MS) return false;
+  const row = await tx.accountOnboarding.findUnique({ where: { accountId } });
+  if (row?.dismissedAt || row?.firstSaleAt || SAVED_STEPS.every((step) => row?.completed.includes(step) || row?.skipped.includes(step))) return false;
+  if (await tx.posSetup.findFirst({ where: { accountId, finishedAt: { not: null } }, select: { id: true } })) return false;
+  return !(await findFirstSale(tx, accountId));
 }
 
 /**
@@ -35,7 +52,7 @@ export class OnboardingService {
 
   private async state(tx: Tx, access: Access) {
     const row = await tx.accountOnboarding.findUnique({ where: { accountId: access.accountId } });
-    return row ?? { completed: [] as string[], skipped: [] as string[], dismissedAt: null as Date | null };
+    return row ?? { completed: [] as string[], skipped: [] as string[], dismissedAt: null as Date | null, firstSaleAt: null as Date | null, firstSaleSeenAt: null as Date | null };
   }
 
   private async save(tx: Tx, access: Access, data: { completed?: string[]; skipped?: string[]; dismissedAt?: Date | null }) {
@@ -52,7 +69,8 @@ export class OnboardingService {
     await audit(tx, access, { action: 'onboarding.step_completed', entityType: 'Account', entityId: access.accountId, meta: { step, ...meta } });
   }
 
-  async get(access: Access) {
+  /** `readOnly`: destek ekibinin salt okunur görüntülemesi; kayıt yazılmaz, kutlama çıkmaz. */
+  async get(access: Access, readOnly = false) {
     return this.db.run(access, async (tx) => {
       const [user, s, units, invitations, members] = await Promise.all([
         tx.user.findUniqueOrThrow({ where: { id: access.userId! }, select: { email: true, emailVerifiedAt: true } }),
@@ -62,10 +80,18 @@ export class OnboardingService {
         tx.membership.count({ where: { status: 'ACTIVE' } }),
       ]);
       const { business, branch } = units;
+      const printers = { archivedAt: null, kind: 'PRINTER' };
+      const [printerCount, untested] = [await tx.posPrinter.count({ where: printers }), await tx.posPrinter.count({ where: { ...printers, lastPrintedAt: null } })];
+      const firstSaleAt = s.firstSaleAt ?? (await findFirstSale(tx, access.accountId));
+      if (firstSaleAt && !s.firstSaleAt && !readOnly) {
+        // Panel aynı anda iki kez sorabilir: kayıt yoksa bir kez açılır, zaman bir kez yazılır.
+        await tx.accountOnboarding.createMany({ data: [{ accountId: access.accountId }], skipDuplicates: true });
+        await tx.accountOnboarding.updateMany({ where: { accountId: access.accountId, firstSaleAt: null }, data: { firstSaleAt } });
+      }
       return {
         ...progress({ emailVerified: !!user.emailVerifiedAt, completed: s.completed, skipped: s.skipped, dismissed: !!s.dismissedAt }),
         dismissed: !!s.dismissedAt,
-        email: user.email,
+        email: emailText(user.email),
         emailVerified: !!user.emailVerifiedAt,
         business: business && {
           id: business.id,
@@ -76,10 +102,17 @@ export class OnboardingService {
           taxOffice: business.taxOffice,
           timezone: business.timezone,
           currency: business.currency,
+          city: business.city,
+          district: business.district,
         },
         /** Davetler bu şubeye bağlanır. */
         branch: branch && { id: branch.id, name: branch.name },
         team: { invitations, members },
+        /** Gerçek kayıttan okunan ilk adımlar: ilk çıktı ve ilk satış. */
+        activation: {
+          printers: { total: printerCount, untested },
+          firstSale: firstSaleAt && { at: firstSaleAt.toISOString(), isNew: !readOnly && !s.firstSaleSeenAt && firstSaleAt.getTime() > Date.now() - CELEBRATE_MS },
+        },
       };
     });
   }
@@ -97,6 +130,8 @@ export class OnboardingService {
         taxOffice: dto.taxOffice ?? null,
         ...(dto.timezone ? { timezone: dto.timezone } : {}),
         ...(dto.currency ? { currency: dto.currency } : {}),
+        ...(dto.city ? { city: dto.city } : {}),
+        ...(dto.district ? { district: dto.district } : {}),
       };
       await tx.business.update({ where: { id: business.id }, data });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: business.id, meta: { fields: Object.keys(data), via: 'onboarding' } });
@@ -134,6 +169,12 @@ export class OnboardingService {
       await this.save(tx, access, markSkipped(s, step));
       await audit(tx, access, { action: 'onboarding.step_skipped', entityType: 'Account', entityId: access.accountId, meta: { step } });
     });
+    return this.get(access);
+  }
+
+  /** İlk satış kutlaması görüldü: hesapta bir daha çıkmaz. */
+  async firstSaleSeen(access: Access) {
+    await this.db.run(access, (tx) => tx.accountOnboarding.updateMany({ where: { accountId: access.accountId, firstSaleAt: { not: null }, firstSaleSeenAt: null }, data: { firstSaleSeenAt: new Date() } }));
     return this.get(access);
   }
 

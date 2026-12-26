@@ -7,7 +7,7 @@ import { detectImage } from '../../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
 import { PosItemImageInterceptor } from '../catalog-tools.controller';
 import type { ImageUpload } from '../catalog-tools.service';
-import { HttpCode, BadGatewayException, BadRequestException, UnauthorizedException, UploadedFile, UseInterceptors, Body, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { HttpCode, BadGatewayException, BadRequestException, UnauthorizedException, UploadedFile, UseInterceptors, Body, Controller, Delete, ForbiddenException, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
@@ -16,15 +16,24 @@ import { requestLanguage } from '../../i18n/language';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
+import { seenFilter } from '../qr/feedback-seen';
 import { menuLinks, menuPdf, menuSvg, menuSvgZip } from '../qr/menu';
 import { audit } from '../../audit/audit';
+import { changeRows, rowsOf } from '../../audit/changes';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
+import { actorName } from '../../finance/finance-common';
+import { CommissionDto, commissionOn, commissionView, setCommission } from './commission';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
-import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto } from './delivery.dto';
+import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
+import { customerDetail, pageSizeOf, updateCustomer } from './customer-card';
+import { listTypes } from './customer-types';
+import { courierReport } from './courier-report';
+import { listZones, quoteZone, removeZone, saveZone } from './zones';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
-import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
+import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, reportItems, tables } from './reports';
+import { qrReportFile } from './qr-report-export';
 import { adminScope, BranchScope, change, settings, toggle } from './settings';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -67,8 +76,15 @@ export class DeliveryAdminController {
   @HttpCode(200)
   fixPayment(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: PaymentFixDto) { return this.run(a, branch, (tx, s) => fixPayment(tx, s, a, id, dto)); }
   @Get('report')
-  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string) {
-    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined));
+  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string, @Query('seen') seen?: string) {
+    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined, reportItems(items), seenFilter(seen)));
+  }
+  /** Raporun tablosu Excel ya da CSV olarak; sayılar `report` yanıtıyla aynıdır. */
+  @Get('report/export')
+  async exportReport(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string, @Query('items') items?: string, @Query('format') format?: string, @Query('table') table?: string) {
+    const lang = await requestLanguage();
+    const file = await this.run(a, id, async (tx, s) => qrReportFile(await qrReport(tx, s, from || undefined, to || undefined, reportItems(items)), lang, format || undefined, table || undefined));
+    return new StreamableFile(file.body, { type: file.mime, disposition: `attachment; filename="${file.filename}"` });
   }
   @Post('image')
   @UseInterceptors(PosItemImageInterceptor)
@@ -122,10 +138,34 @@ export class DeliveryAdminController {
   compare(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string, @Body() dto: StatementDto) {
     return this.run(a, id, (tx, s) => reconcile(tx, s, platform, dto));
   }
+  @Get('zones')
+  zones(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, listZones); }
+  @Post('zones')
+  addZone(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: ZoneDto) { return this.run(a, id, (tx, s) => saveZone(tx, s, a, dto)); }
+  @Put('zones/:id')
+  editZone(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: ZoneDto) { return this.run(a, branch, (tx, s) => saveZone(tx, s, a, dto, id)); }
+  @Delete('zones/:id')
+  dropZone(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => removeZone(tx, s, a, id)); }
+  @Get('courier-deliveries')
+  courierDeliveries(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('courier') courier?: string, @Query('from') from?: string, @Query('to') to?: string, @Query('page') page = '') {
+    return this.run(a, id, (tx, s) => courierReport(tx, s, a, { courier: courier || undefined, from, to, page: pageOf(page) }));
+  }
   @Post('settings')
   branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('platform')
-  platform(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PlatformDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  platform(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PlatformDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers, a)); }
+  /** Oranı verilen günden başlatır; geçmiş siparişin yazılmış oranı değişmez. */
+  @Post('commission')
+  @HttpCode(200)
+  commission(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: CommissionDto) {
+    return this.run(a, id, async (tx, s) => {
+      const { platforms } = await settings(tx, s, true);
+      const old = await commissionOn(tx, s, platforms[dto.platform], dto);
+      const filled = await setCommission(tx, s, platforms[dto.platform], await actorName(tx, a), dto);
+      await audit(tx, a, { action: 'pos.channel_commission', entityType: 'Branch', entityId: s.branchId, meta: { platform: dto.platform, from: dto.from ?? null, rateBp: dto.rateBp ?? null, filled, ...changeRows(rowsOf({ channel: dto.platform }, { rateBp: old }, { rateBp: dto.rateBp ?? null })) } });
+      return { platform: dto.platform, ...(await commissionView(tx, s, platforms)).get(dto.platform)!, filled };
+    });
+  }
   @Post('prices')
   prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers, a)); }
   @Post('menu')
@@ -150,7 +190,17 @@ export class DeliveryAdminController {
   @Post('customers')
   search(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: SearchDto) { return this.run(a, id, (tx, s) => customers(tx, s, dto.query)); }
   @Post('import')
-  importRows(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: ImportDto) { return this.run(a, id, (tx, s) => saveCustomers(tx, s, dto.rows)); }
+  importRows(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: ImportDto) { return this.run(a, id, (tx, s) => saveCustomers(tx, s, dto.rows, a, true)); }
+  @Get('customer-types')
+  types(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, listTypes); }
+  @Get('customers/:id')
+  customer(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Query('page') page = '', @Query('pageSize') size?: string) {
+    return this.run(a, branch, (tx, s) => customerDetail(tx, s, id, true, pageOf(page), pageSizeOf(size)));
+  }
+  @Put('customers/:id')
+  editCustomer(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: UpdateCustomerDto) {
+    return this.run(a, branch, (tx, s) => updateCustomer(tx, s, a, id, dto, { link: true, bill: true }));
+  }
   @Post('address/:id/remove')
   remove(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => removeAddress(tx, s, id)); }
   @Get('export')
@@ -161,6 +211,7 @@ export class DeliveryAdminController {
 }
 
 type Head = Record<string, string>;
+const mayBill = (c: StaffCtx) => ['POS_TAKE_PAYMENT', 'POS_MANAGE'].some(p => c.access.coversBranch(p, { id: c.branchId, businessId: c.businessId }));
 @Controller('pos/terminal/delivery')
 @Public()
 export class DeliveryTerminalController {
@@ -178,6 +229,12 @@ export class DeliveryTerminalController {
   list(@Headers() h: Head, @Query('mine') mine: string, @Query('filter') filter: string, @Query('page') page: string) {
     return this.run(h, (tx, c) => board(tx, c, this.drivers, filter, pageOf(page), c, mine === '1'), false);
   }
+  @Get('zones')
+  zones(@Headers() h: Head) { return this.run(h, listZones, false); }
+  /** Yalnız hesaplar: sipariş gönderilmeden bölgeyi, alt sınırı ve ücreti gösterir. */
+  @Post('quote')
+  @HttpCode(200)
+  quote(@Headers() h: Head, @Body() dto: ZoneQuoteDto) { return this.run(h, (tx, c) => quoteZone(tx, c, dto), false); }
   @Get('inbox')
   inbox(@Headers() h: Head) { return this.run(h, inbox, false); }
   @Post('orders')
@@ -226,7 +283,17 @@ export class DeliveryTerminalController {
   @Post('customers')
   search(@Headers() h: Head, @Body() dto: SearchDto) { return this.run(h, (tx, c) => customers(tx, c, dto.query), false); }
   @Post('customer')
-  save(@Headers() h: Head, @Body() dto: CustomerDto) { return this.run(h, (tx, c) => saveCustomers(tx, c, [dto])); }
+  save(@Headers() h: Head, @Body() dto: CustomerDto) { return this.run(h, (tx, c) => saveCustomers(tx, c, [dto], c, manager(c))); }
+  @Get('customer-types')
+  types(@Headers() h: Head) { return this.run(h, listTypes, false); }
+  @Get('customers/:id')
+  customer(@Headers() h: Head, @Id() id: string, @Query('page') page = '', @Query('pageSize') size?: string) {
+    return this.run(h, (tx, c) => customerDetail(tx, c, id, mayBill(c), pageOf(page), pageSizeOf(size)), false);
+  }
+  @Put('customers/:id')
+  editCustomer(@Headers() h: Head, @Id() id: string, @Body() dto: UpdateCustomerDto) {
+    return this.run(h, (tx, c) => updateCustomer(tx, c, c, id, dto, { link: manager(c), bill: mayBill(c) }));
+  }
   @Post('address/:id/remove')
   remove(@Headers() h: Head, @Id() id: string) { return this.run(h, (tx, c) => removeAddress(tx, c, id)); }
   @Post('push')

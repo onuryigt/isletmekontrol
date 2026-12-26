@@ -6,6 +6,7 @@
  * Bütün miktarlar ürünün stok birimiyle, maliyetler stok birimi başına
  * kuruşla (ondalıklı) hesaplanır; ekrana giden tutarlar kuruşa yuvarlanır.
  */
+import { vatOf } from '../pos/money';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
@@ -221,15 +222,57 @@ export function menuUnitCost(recipe: RecipeShape, lookup: CostLookup, chosenOpti
 export const optionUnitCost = (recipe: RecipeShape, optionId: string, lookup: CostLookup): SaleUnitCost =>
   saleLinesCost(recipe.lines.filter((l) => l.optionId === optionId), lookup, false);
 
-/** Brüt kâr, marj ve maliyet üzerine kâr. Fiyat yoksa ya da sıfırsa null. */
-export function profitOf(salePrice: number | null, cost: number): { grossProfit: number | null; margin: number | null; markup: number | null } {
-  if (salePrice === null || salePrice <= 0) return { grossProfit: null, margin: null, markup: null };
-  const grossProfit = salePrice - cost;
+export interface Profit {
+  /** KDV hariç satış fiyatı. */
+  netPrice: number | null;
+  grossProfit: number | null;
+  margin: number | null;
+  markup: number | null;
+}
+
+/**
+ * Brüt kâr, marj ve maliyet üzerine kâr: her yerde KDV hariç fiyat üzerinden
+ * (menü kataloğu ve satış raporuyla aynı kural; alış maliyeti de KDV
+ * hariçtir). `salePrice` KDV dahildir. Oranı bilinmeyen üründe KDV ayrılamaz.
+ * Fiyat yoksa ya da sıfırsa null.
+ */
+export function profitOf(salePrice: number | null, cost: number, taxRateBp: number | null): Profit {
+  const netPrice = salePrice === null ? null : salePrice - vatOf(salePrice, taxRateBp ?? 0);
+  if (netPrice === null || netPrice <= 0) return { netPrice: null, grossProfit: null, margin: null, markup: null };
+  const grossProfit = netPrice - cost;
   return {
+    netPrice,
     grossProfit,
-    margin: Math.round((grossProfit / salePrice) * 1000) / 10,
+    margin: Math.round((grossProfit / netPrice) * 1000) / 10,
     markup: cost > 0 ? Math.round((grossProfit / cost) * 1000) / 10 : null,
   };
+}
+
+export interface PriceSuggestion {
+  /** KDV dahil önerilen fiyat (kuruş); önerilemiyorsa null. */
+  suggestedPrice: number | null;
+  /** COST: maliyeti eksik ya da yok. TAX: KDV oranı bilinmiyor. */
+  suggestionBlocked: 'COST' | 'TAX' | null;
+}
+
+/**
+ * Hedef marjı tutturan en düşük KDV dahil fiyat; `step` kuruşun katına
+ * yukarı yuvarlanır. Yalnız öneridir, hiçbir fiyatı değiştirmez.
+ */
+export function suggestPrice(cost: { cost: number; incomplete: boolean }, taxRateBp: number | null, targetMargin: number, step = 1): PriceSuggestion {
+  if (cost.incomplete || cost.cost <= 0) return { suggestedPrice: null, suggestionBlocked: 'COST' };
+  if (taxRateBp === null) return { suggestedPrice: null, suggestionBlocked: 'TAX' };
+  const reaches = (price: number) => {
+    const net = price - vatOf(price, taxRateBp);
+    return net > 0 && (net - cost.cost) * 100 >= targetMargin * net;
+  };
+  // Yuvarlamanın bir kuruş altından başlanır: sonuç hedefi tutturan en düşük fiyattır.
+  const net = cost.cost / (1 - targetMargin / 100);
+  let price = Math.max(1, Math.floor(net * (1 + taxRateBp / 10_000)) - 1);
+  while (!reaches(price)) price++;
+  price = Math.ceil(price / step) * step;
+  while (!reaches(price)) price += step;
+  return { suggestedPrice: price, suggestionBlocked: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -298,12 +341,12 @@ export function consumeOption(out: Consumption, recipe: RecipeShape, optionId: s
 export interface SaleContent {
   status: string;
   type: string;
-  items: { productKey: string | null; quantity: Dec | number | string; treat: boolean }[];
+  items: { productKey: string | null; quantity: Dec | number | string; treat: boolean; portionMilli?: number | null }[];
 }
 
 /** Fiş içeriğinin özeti: aynı içerik yeniden gelirse düşüm tekrar hesaplanmaz. */
 export function saleContentHash(s: SaleContent): string {
-  const items = s.items.map((i) => `${i.productKey ?? ''}|${dec(i.quantity).toFixed(3)}|${i.treat ? 1 : 0}`).sort();
+  const items = s.items.map((i) => `${i.productKey ?? ''}|${dec(i.quantity).toFixed(3)}|${i.treat ? 1 : 0}${i.portionMilli ? `|${i.portionMilli}` : ''}`).sort();
   return createHash('sha256').update(JSON.stringify([s.status, s.type, items])).digest('hex').slice(0, 32);
 }
 

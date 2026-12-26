@@ -98,6 +98,8 @@ export interface Suggestion {
   target: number;
   daysUntilDelivery: number;
   coverDays: number;
+  /** Hedef miktar bugünkü tüketimle kaç gün yeter; tüketim yoksa null. */
+  daysCovered: number | null;
   why: string[];
   deviations: string[];
 }
@@ -108,6 +110,20 @@ const dayText = (day: string) => {
   const [y, m, d] = day.split('-').map(Number);
   return `${d}.${String(m).padStart(2, '0')}.${y} ${WEEKDAY_LABELS[isoWeekday(day)]}`;
 };
+
+/** Azami seviye bundan uzun yetiyorsa öneri uyarı taşır (seviye yanlış yazılmış ya da ürün az tüketiliyor olabilir). */
+export const LONG_COVER_DAYS = 60;
+
+/** Kısa geçmişte ortalamanın bölündüğü en az gün: ilk günün satışı günlük tüketim sayılmasın. */
+const MIN_HISTORY_DAYS = 7;
+
+/**
+ * Ortalamanın bölüneceği gün sayısı: ürün pencerenin içinde izlenmeye
+ * başlandıysa ondan önceki boş günler sayılmaz (28 güne bölünen bir haftalık
+ * tüketim dörtte birine iner).
+ */
+export const trackedDays = (today: string, historyDays: number, trackedSince: string | null) =>
+  trackedSince ? Math.min(historyDays, Math.max(MIN_HISTORY_DAYS, dayDiff(trackedSince, today) + 1)) : historyDays;
 
 /**
  * Sipariş önerisi. Teslim gününe kadar tüketimle düşecek stok ("teslimde
@@ -152,7 +168,7 @@ export function suggest(i: SuggestionInput): Suggestion | null {
   }
   if (i.stock < 0) deviations.push('Stok eksiye düşmüş; önce sayım ya da giriş eksikliğini kontrol edin.');
   if (!i.supplierName) deviations.push('Bu ürün için tedarikçi bulunamadı; siparişte seçmeniz gerekir.');
-  return { quantity, urgency: i.stock - requested <= critical ? 'CRITICAL' : 'SOON', projected, target, daysUntilDelivery: daysUntil, coverDays: cover, why, deviations };
+  return { quantity, urgency: i.stock - requested <= critical ? 'CRITICAL' : 'SOON', projected, target, daysUntilDelivery: daysUntil, coverDays: cover, daysCovered: i.daily > 0 ? Math.floor(target / i.daily + 1e-6) : null, why, deviations };
 }
 
 // ---------------------------------------------------------------------------
@@ -263,8 +279,10 @@ export interface ScoreOrder {
   firstReceipt: string | null;
   /** Sipariş durumu tamamlanmış mı (teslim alındı ya da eksikle kapatıldı). */
   done: boolean;
-  /** Satır başına sipariş ve teslim miktarı. */
-  lines: { ordered: number; received: number }[];
+  /** Satır başına sipariş, teslim ve teslimde geri çevrilen miktar. */
+  lines: { ordered: number; received: number; rejected?: number }[];
+  /** Mal geri çevrilen teslim satırı sayısı. */
+  rejectedLines?: number;
   /** Teslim ve fatura fiyatlarının sipariş fiyatına göre bindeki sapmaları. */
   priceDeviations: number[];
 }
@@ -286,14 +304,23 @@ export function scorecard(orders: ScoreOrder[]) {
     }
     if (short) shortOrders += 1;
   }
+  // Oran gelen mala göredir: kabul edilen + geri çevrilen.
+  const sumOf = (k: 'received' | 'rejected') => orders.reduce((s, o) => s + o.lines.reduce((t, l) => t + (l[k] ?? 0), 0), 0);
+  const rejected = sumOf('rejected');
+  const arrived = sumOf('received') + rejected;
+  const rejectRate = arrived > 0 ? rejected / arrived : null;
   const devs = orders.flatMap((o) => o.priceDeviations);
   const avgDev = devs.length ? devs.reduce((s, d) => s + d, 0) / devs.length : null;
   const leads = withReceipt.map((o) => dayDiff(o.orderDate, o.firstReceipt!));
   const onTimeRate = timed.length ? onTime / timed.length : null;
   const fillRate = ordered > 0 ? filled / ordered : null;
   const pricePart = avgDev === null ? 1 : 1 - Math.min(Math.abs(avgDev) / 100, 1);
-  const parts = [onTimeRate, fillRate].filter((x): x is number => x !== null);
-  const score = parts.length || avgDev !== null ? Math.round(((onTimeRate ?? 1) * 0.4 + (fillRate ?? 1) * 0.4 + pricePart * 0.2) * 100) : null;
+  // Geri çevrilen mal yerine gelmediyse zaten eksik teslimdir; iki kez düşülmez, büyük olan sayılır.
+  const goods = Math.min(fillRate ?? 1, 1 - (rejectRate ?? 0));
+  const scored = onTimeRate !== null || fillRate !== null || avgDev !== null || rejected > 0;
+  // Kabul edilir hiç mal getirmemiş tedarikçi zamanında sayılmaz.
+  const timePart = onTimeRate ?? (rejected > 0 && !withReceipt.length ? 0 : 1);
+  const score = scored ? Math.round((timePart * 0.4 + goods * 0.4 + pricePart * 0.2) * 100) : null;
   return {
     orders: orders.length,
     receivedOrders: withReceipt.length,
@@ -302,6 +329,8 @@ export function scorecard(orders: ScoreOrder[]) {
     onTimeRate,
     fillRate,
     shortOrders,
+    rejectRate,
+    rejectedLines: orders.reduce((s, o) => s + (o.rejectedLines ?? 0), 0),
     avgPriceDeviationPermille: avgDev === null ? null : Math.round(avgDev),
     avgLeadDays: leads.length ? Math.round((leads.reduce((s, d) => s + d, 0) / leads.length) * 10) / 10 : null,
     score,

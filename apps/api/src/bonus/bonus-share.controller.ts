@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { BonusShareLinesDto, BonusShareListQueryDto, CreateBonusShareDto, PlanPoolQueryDto, UpdateBonusShareDto } from './bonus-share.dto';
+import { BonusShareLinesDto, BonusShareListQueryDto, CreateBonusShareDto, PlanPoolQueryDto, TipPoolQueryDto, UpdateBonusShareDto } from './bonus-share.dto';
 import { BonusShareService } from './bonus-share.service';
 
 const Id = () => Param('id', ParseUUIDPipe);
@@ -23,6 +23,13 @@ export class BonusSharesController {
   @RequirePermission('BONUS_MANAGE')
   planPool(@CurrentAccess() access: Access, @Query() q: PlanPoolQueryDto) {
     return this.service.planPool(access, q);
+  }
+
+  /** Şube ve dönemin tahsil edilen net bahşişi (havuz önerisi) ve başka havuza girmiş günleri. */
+  @Get('tip-pool')
+  @RequirePermission('BONUS_MANAGE')
+  tipPool(@CurrentAccess() access: Access, @Query() q: TipPoolQueryDto) {
+    return this.service.tipPool(access, q);
   }
 
   @Post()

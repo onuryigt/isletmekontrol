@@ -100,7 +100,7 @@ export async function mobileKit() {
     let menuToken = on?.menuToken;
     if (!menuToken) {
       const area = (await a.api.post('/pos/areas').send({ branchId: a.branchId, name: 'Bölüm ' + randomUUID().slice(0, 8) }).expect(201)).body;
-      const layout = await a.api.put('/pos/areas/' + area.id + '/layout').send({ layoutVersion: 1, tables: [{ name: 'M' + randomUUID().slice(0, 4), shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200);
+      const layout = await a.api.put('/pos/areas/' + area.id + '/layout').send({ layoutVersion: 1, tables: [{ name: 'M' + randomUUID().slice(0, 18), shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200);
       const table = layout.body.tables[0].id as string;
       menuToken = (await a.api.get(a.panel).expect(200)).body.links.find((l: { id: string }) => l.id === table).url.split('#')[1] as string;
       await a.t.post('/pos/tickets').send({ tableId: table, clientOpId: randomUUID() }).expect(200);

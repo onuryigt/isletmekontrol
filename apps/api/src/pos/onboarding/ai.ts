@@ -126,7 +126,7 @@ function validateMenu(result: { items: unknown; warnings: unknown }) {
 
 export type {AiProvider} from '../../platform/ai-model';
 type JsonTask = {
-  name: 'branch_guide' | 'business_intake' | 'menu';
+  name: 'branch_guide' | 'business_intake' | 'table_intake' | 'menu';
   schema: object;
   instructions: string;
   text: string;

@@ -5,7 +5,7 @@ import { CurrentAccess, Public, RequirePermission } from '../../common/decorator
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount, SpotCountDecision } from './drawer.dto';
 import { DrawerService } from './drawer.service';
 import { refuse, tillRefusal } from './rules';
 
@@ -47,6 +47,9 @@ export class DrawerController {
   @Post('drawers/:id/spot-counts') @HttpCode(200)
   async spotCount(@Headers() h: PosHeaders, @Id() id: string, @Body() b: SpotCount) { return this.service.spotCount(await this.staff(h), id, b); }
 
+  @Post('drawers/spot-counts/:id/decision') @HttpCode(200)
+  async decideCount(@Headers() h: PosHeaders, @Id() id: string, @Body() b: SpotCountDecision) { return this.service.decideCount(await this.staff(h), id, b); }
+
   @Post('drawers/:id/expenses') @HttpCode(200)
   async expense(@Headers() h: PosHeaders, @Id() id: string, @Body() b: ExpenseInput) { return this.service.expense(await this.staff(h), id, b); }
 
@@ -85,6 +88,11 @@ export class DrawerPanelController {
   @Post(':id/sessions/:sessionId/z') @HttpCode(200) @RequirePermission('POS_MANAGE')
   retryZ(@CurrentAccess() a: Access, @Id() id: string, @Param('sessionId', new ParseUUIDPipe()) sessionId: string) {
     return this.service.retryZ(a, id, sessionId);
+  }
+
+  @Post(':id/spot-counts/:countId/decision') @HttpCode(200) @RequirePermission('POS_APPROVE')
+  decideCount(@CurrentAccess() a: Access, @Id() id: string, @Param('countId', new ParseUUIDPipe()) countId: string, @Body() b: SpotCountDecision) {
+    return this.service.decideCountInPanel(a, id, countId, b);
   }
 
   @Put(':id/rules') @RequirePermission('POS_MANAGE')

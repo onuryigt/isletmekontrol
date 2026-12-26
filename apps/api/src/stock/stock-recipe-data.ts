@@ -6,6 +6,8 @@
 import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { CUSTOM_KEY_LIKE, isCustomItem } from '../pos/custom-item';
+import { FEE_KEY, isFeeItem } from '../pos/delivery-fee';
 import { convertQuantity, Dec, dec, type UnitRef } from './stock';
 import { Consumption, consumeMenu, consumeOption, CostInfo, CostLookup, grossQuantity, RecipeShape, SemiLookup } from './stock-calc';
 import { trMatch } from '../db/tr-search';
@@ -166,10 +168,11 @@ export function saleRecipe(productKey: string, keys: ReadonlySet<string>, data: 
  * Satış satırlarının reçeteye göre tüketimi (satıştan düşüm ve POS ikram
  * maliyeti ortak kullanır): menü reçetesi × adet (zorunlu grupta kasadan
  * seçim gelmediyse varsayılan seçim), kasadan ayrı satır olarak gelen
- * opsiyon kendi reçete satırlarıyla. Miktarlar pozitif, stok birimiyle.
+ * opsiyon kendi reçete satırlarıyla. Porsiyonu olan kalemde (1,5 porsiyon)
+ * reçete o kadar katlanır. Miktarlar pozitif, stok birimiyle.
  */
 export function itemsConsumption(
-  items: { productKey: string | null; quantity: Dec }[],
+  items: { productKey: string | null; quantity: Dec; portionMilli?: number | null }[],
   data: Pick<RecipeData, 'menuByKey' | 'optionsByKey' | 'semi'>,
   shape: (r: RecipeRow) => RecipeShape = toShape,
 ): { out: Consumption; statuses: { status: ItemConsumptionStatus; recipeId?: string }[] } {
@@ -177,8 +180,8 @@ export function itemsConsumption(
   const keys = new Set(items.map((i) => i.productKey).filter((k): k is string => !!k));
   const chosen = chosenOptions(keys, data.optionsByKey);
   const statuses = items.map((item): { status: ItemConsumptionStatus; recipeId?: string } => {
-    const qty = item.quantity.abs();
-    if (!item.productKey || qty.isZero()) return { status: 'SKIPPED' };
+    const qty = item.portionMilli ? item.quantity.abs().mul(item.portionMilli).div(1000) : item.quantity.abs();
+    if (!item.productKey || isFeeItem(item) || isCustomItem(item) || qty.isZero()) return { status: 'SKIPPED' };
     const source = saleRecipe(item.productKey, keys, data);
     if (!('recipe' in source)) return { status: source.status };
     if (source.status === 'OPTION') consumeOption(out, shape(source.recipe), source.optionId, qty, data.semi);
@@ -199,7 +202,7 @@ export function createsCycle(productId: string, lineProductIds: string[], semiBy
   return false;
 }
 
-/** Satış ürünü: son 90 günde kasadan gelen ürün anahtarları. */
+/** Satış ürünü: son 90 günde kasadan gelen ürün anahtarları. Teslimat ücreti ürün değildir, reçete ve ürün eşlemesi istemez. */
 export interface SaleProductRow {
   key: string;
   name: string;
@@ -209,6 +212,9 @@ export interface SaleProductRow {
   lastSoldAt: Date;
 }
 
+/** Bir porsiyonun satış fiyatı (`si`): 1,5 porsiyon satılan kalemin fiyatı bir porsiyona indirilir, reçete maliyetiyle öyle kıyaslanır. */
+const PORTION_PRICE = Prisma.sql`CASE WHEN si."portion_milli" IS NULL THEN si."unit_price" ELSE ROUND(si."unit_price" * 1000.0 / si."portion_milli")::int END`;
+
 export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: string): Promise<SaleProductRow[]> {
   const since = new Date(Date.now() - days * 86_400_000);
   const text = q?.trim();
@@ -216,7 +222,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
     SELECT si."product_key" AS key,
            (array_agg(si."name" ORDER BY s."sold_at" DESC))[1] AS name,
            (array_agg(si."category" ORDER BY s."sold_at" DESC))[1] AS category,
-           (array_agg(si."unit_price" ORDER BY s."sold_at" DESC))[1] AS price,
+           (array_agg(${PORTION_PRICE} ORDER BY s."sold_at" DESC))[1] AS price,
            SUM(si."quantity") AS quantity,
            MAX(s."sold_at") AS last
     FROM "sale_items" si
@@ -224,7 +230,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
     WHERE s."business_id" = ${businessId}::uuid
       AND s."sold_at" >= ${since}
       AND s."status" = 'COMPLETED' AND s."type" = 'SALE'
-      AND si."product_key" IS NOT NULL
+      AND si."product_key" IS NOT NULL AND si."product_key" <> ${FEE_KEY} AND si."product_key" NOT LIKE ${CUSTOM_KEY_LIKE}
       ${text ? Prisma.sql`AND ${trMatch(Prisma.sql`si."name"`, text)}` : Prisma.empty}
     GROUP BY si."product_key"
     ORDER BY SUM(si."quantity") DESC
@@ -236,7 +242,7 @@ export async function saleProducts(tx: Tx, businessId: string, days = 90, q?: st
 export async function lastSalePrices(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
   if (!keys.length) return new Map();
   const rows = await tx.$queryRaw<{ key: string; price: number }[]>(Prisma.sql`
-    SELECT DISTINCT ON (si."product_key") si."product_key" AS key, si."unit_price" AS price
+    SELECT DISTINCT ON (si."product_key") si."product_key" AS key, ${PORTION_PRICE} AS price
     FROM "sale_items" si
     JOIN "sales" s ON s."id" = si."sale_id"
     WHERE s."business_id" = ${businessId}::uuid
@@ -244,6 +250,27 @@ export async function lastSalePrices(tx: Tx, businessId: string, keys: string[])
       AND si."product_key" IN (${Prisma.join(keys)})
     ORDER BY si."product_key", s."sold_at" DESC`);
   return new Map(rows.map((r) => [r.key, Number(r.price)]));
+}
+
+/**
+ * Satış ürünlerinin KDV oranı (on binde): menü kataloğundaki oran; katalogda
+ * yoksa son satışında bilinen oran. İkisi de yoksa anahtar haritada bulunmaz.
+ */
+export async function saleTaxRates(tx: Tx, businessId: string, keys: string[]): Promise<Map<string, number>> {
+  if (!keys.length) return new Map();
+  const items = await tx.posMenuItem.findMany({ where: { businessId, productKey: { in: keys } }, select: { productKey: true, taxRateBp: true } });
+  const out = new Map(items.map((i) => [i.productKey, i.taxRateBp]));
+  const rest = keys.filter((k) => !out.has(k));
+  if (!rest.length) return out;
+  const rows = await tx.$queryRaw<{ key: string; rate: number }[]>(Prisma.sql`
+    SELECT DISTINCT ON (si."product_key") si."product_key" AS key, si."tax_rate_bp" AS rate
+    FROM "sale_items" si
+    JOIN "sales" s ON s."id" = si."sale_id"
+    WHERE s."business_id" = ${businessId}::uuid AND s."status" = 'COMPLETED' AND si."tax_rate_bp" IS NOT NULL
+      AND si."product_key" IN (${Prisma.join(rest)})
+    ORDER BY si."product_key", s."sold_at" DESC`);
+  for (const r of rows) out.set(r.key, Number(r.rate));
+  return out;
 }
 
 /** Birimi ürün kartıyla bağdaşmayan reçete satırı. */
@@ -266,9 +293,9 @@ export interface RecipeUnitIssue {
 const DRIFT = 0.05;
 
 /**
- * Satırın düşülen miktarı girilen miktar ve birimle hâlâ tutuyor mu. Hareketi
- * olmayan kartın stok birimi değişince satırlar yeniden hesaplanmaz: 250 g'lık
- * satır kg'a dönen karttan 250 kg düşer.
+ * Satırın düşülen miktarı girilen miktar ve birimle hâlâ tutuyor mu. Kartın stok
+ * birimi değişince satırlar yeniden hesaplanır (`rebaseRecipes`); bu denetim
+ * başka aileye geçen birimi ve eskiden kalmış bozuk satırı gösterir.
  */
 export function unitIssueOf(line: { quantity: Dec; baseQuantity: Dec; wastePercent: Dec }, from: UnitRef, to: UnitRef): RecipeUnitIssue['reason'] | null {
   if (from.family !== to.family) return 'FAMILY';

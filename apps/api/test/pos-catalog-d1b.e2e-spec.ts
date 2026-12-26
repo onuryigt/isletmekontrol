@@ -344,6 +344,6 @@ describe('D1b katalog ekleri', () => {
   it('Hollandaca ad kaydedilir; desteklenmeyen dil 400', async () => {
     const cat = await category({ name: 'Diller', nameI18n: { nl: 'Talen' } });
     expect((await menu()).categories.find((c: any) => c.id === cat.id).nameI18n).toEqual({ nl: 'Talen' });
-    await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'X', nameI18n: { de: 'Y' } }).expect(400);
+    await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'X', nameI18n: { xx: 'Y' } }).expect(400);
   });
 });

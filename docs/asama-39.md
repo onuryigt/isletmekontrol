@@ -236,6 +236,61 @@ yalnızca başka bir etkin kişinin kartında görünür.
 `POST /invitations/accept` isteğe bağlı `profile` alanı alır. `GET /members`
 yanıtına `hiredOn`, `shiftEnabled`, `leftOn`, `leaveReason` eklendi.
 
+### Kişi sürümü: eski form yeni değişikliği ezmez
+
+Form açıkken başka bir yönetici kişinin ayrılışını kaydederse, pasife alırsa,
+rolünü ya da şubesini değiştirirse, eski formdan yapılan kayıt bunu geri
+almamalıdır (ayrılış tarihi ve nedeni silinir, pasif kişinin PIN'i yeniden
+çalışırdı).
+
+- `version` alanı `GET /members`, `GET /personnel/people` ve
+  `GET /personnel/people/:id` (`person`) yanıtlarındaki her kişide,
+  `POST /members/till` yanıtının `member` alanında ve `PATCH /members/:id`,
+  `departure`, `rehire`, `employment` yanıtlarında gelir. Anlamı yoktur; olduğu
+  gibi saklanır ve geri gönderilir.
+- `PATCH /members/:id`, `POST …/departure`, `POST …/rehire` ve
+  `PATCH …/employment` isteğe bağlı `expectedVersion` alır (formun **açıldığı**
+  andaki `version`). Kişi o andan beri değiştiyse 409 `MEMBER_CHANGED` döner ve
+  hiçbir şey yazılmaz. Denetim, üyelik satırı kilitlendikten sonra yapılır.
+- Alan gönderilmezse denetim yapılmaz; eski istemciler önceki gibi çalışır.
+- Yanıtı kaybolan ama kaydedilmiş bir istek aynı sürümle yeniden gönderilirse
+  de 409 döner: istemci kişiyi yeniden okur.
+- Sürüm bir sayaç değil, kişinin verisinin özetidir: ad, rol, durum, birimler,
+  işe giriş, mesai anahtarı, ayrılış bilgisi ve giriş biçimi. Hiçbir yazan yer
+  onu ilerletmeyi unutamaz. PIN, rolün adı ve izinleri, kişinin panel dili,
+  e-postası, telefonu ve fotoğrafı girmez; PIN yenilemek açık formu düşürmez.
+  Kişi aynı hale dönerse sürüm de eskisi olur.
+
+Sahiplik devri `expectedVersion` almaz; iki kişiyi de kilitledikten sonra okur.
+O sırada ayrılışı ya da pasifliği kaydedilen kişiye sahiplik geçmez (400), hesap
+sahipsiz kalmaz.
+
+**Yeniden işe alma:** `PATCH /members/:id` içindeki `status: "ACTIVE"` ayrılmış
+kişiyi yeniden işe alır ve ayrılış bilgisini siler. Sürüm gönderilmediğinde
+sunucu, ayrılmış kişinin formunda "Etkin" anahtarını açan yöneticiyi kişiyi
+hâlâ etkin sanan eski formdan ayıramaz: iki istek birebir aynıdır. Panel bu
+anahtarı ayrılmış kişide de sunduğu için davranış kaldırılmadı.
+`expectedVersion` gönderen istemcide yeniden işe alma yalnız ayrılışı görmüş
+formdan yapılabilir. Panel her zaman sürüm gönderdikten sonra yeniden işe alma
+yalnız `POST …/rehire` ucuna bırakılabilir.
+
+### Yetkilinin seçemediği şubeler
+
+Kişinin `units` satırlarında `businessId` ve `branchId` yanında iki işaret
+vardır. Şubenin adı verilmez.
+
+| `archived` | `locked` | Anlamı |
+| --- | --- | --- |
+| `true` | `false` | Şube kapatılmış. Kişi oradan çıkarılabilir. |
+| `false` | `true` | Yetkilinin o şubede PIN yönetme yetkisi yok (ya da satış ekranı modülü kapalı). Kasa personeli oradan çıkarılamaz. |
+| `false` | `false` | Engel yok. Şube `GET /members/till/options` içinde yine de yoksa satış ekranı yalnız o şubede kapatılmıştır. |
+
+Kasa personelinin şubesini değiştirmek, kaldığı ve çıkarıldığı bütün açık
+şubelerde `POS_MANAGE` ister; eksikse 403 `TILL_BRANCH_FORBIDDEN` döner. Yani
+`locked` birimi olan kişinin şubeleri hiç değiştirilemez; `units`
+gönderilmezse (ya da aynı şubelerle gönderilirse) ad, rol ve pasife alma
+kaydedilir. `locked` yalnız kasa personelinde `true` olur.
+
 ## Ayarlar
 
 | Değişken | Açıklama |

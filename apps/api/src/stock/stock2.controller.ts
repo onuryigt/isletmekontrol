@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 
@@ -11,6 +11,7 @@ import { ExportFile } from './stock-products.service';
 import { StockRecipesService } from './stock-recipes.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockSalesService } from './stock-sales.service';
+import { StockTransferPriceRulesService } from './stock-transfer-price-rules.service';
 import { StockTransfersService } from './stock-transfers.service';
 import { ReceiveTransferDto } from './stock-shipping.dto';
 import {
@@ -29,6 +30,7 @@ import {
   CreateTransferDto,
   IgnoreProductDto,
   PreviewRecipeDto,
+  PriceTargetDto,
   ReasonDto,
   RecalculateDto,
   RecipeQueryDto,
@@ -36,10 +38,13 @@ import {
   SaleSettingsDto,
   SaleSyncQueryDto,
   TransferBodyDto,
+  TransferPriceRuleDto,
+  TransferPricesDto,
   TransferQueryDto,
   TransferLotOptionsDto,
   TransferTargetsQueryDto,
   UpdateRecipeDto,
+  UsageExportQueryDto,
   UsageQueryDto,
 } from './stock2.dto';
 import { requestLanguage } from '../i18n/language';
@@ -71,6 +76,7 @@ export class Stock2Controller {
     private readonly sales: StockSalesService,
     private readonly counts: StockCountsService,
     private readonly transfers: StockTransfersService,
+    private readonly priceRules: StockTransferPriceRulesService,
     private readonly reports: StockReportsService,
     private readonly audit: AuditService,
   ) {}
@@ -165,8 +171,8 @@ export class Stock2Controller {
   }
 
   @Get('costs/:id')
-  cost(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.costs.detail(access, id);
+  cost(@CurrentAccess() access: Access, @Id() id: string, @Query() target: PriceTargetDto) {
+    return this.costs.detail(access, id, target);
   }
 
   @Get('products/:id/costs')
@@ -178,6 +184,13 @@ export class Stock2Controller {
   @RequirePermission('STOCK_MANAGE')
   addCost(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CostRecordDto) {
     return this.costs.addCost(access, id, dto);
+  }
+
+  @Post('cost-records/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('STOCK_MANAGE')
+  cancelCost(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
+    return this.costs.cancelCost(access, id, dto);
   }
 
   @Get('products/:id/insights')
@@ -321,6 +334,31 @@ export class Stock2Controller {
     return this.transfers.lotOptions(access, q);
   }
 
+  // --- Transfer fiyat kuralı ---
+
+  @Get('transfer-price-rules')
+  transferPriceRules(@CurrentAccess() access: Access) {
+    return this.priceRules.list(access);
+  }
+
+  @Put('transfer-price-rules')
+  saveTransferPriceRule(@CurrentAccess() access: Access, @Body() dto: TransferPriceRuleDto) {
+    return this.priceRules.save(access, dto);
+  }
+
+  @Delete('transfer-price-rules/:id')
+  @HttpCode(204)
+  async removeTransferPriceRule(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    await this.priceRules.remove(access, id);
+  }
+
+  /** Satırlara önerilen fiyat ve indirim. */
+  @Post('transfers/prices')
+  @HttpCode(200)
+  transferPrices(@CurrentAccess() access: Access, @Body() dto: TransferPricesDto) {
+    return this.transfers.prices(access, dto);
+  }
+
   @Post('transfers')
   createTransfer(@CurrentAccess() access: Access, @Body() dto: CreateTransferDto) {
     return this.transfers.create(access, dto);
@@ -369,5 +407,11 @@ export class Stock2Controller {
   @Get('usage')
   usage(@CurrentAccess() access: Access, @Query() q: UsageQueryDto) {
     return this.reports.usage(access, q);
+  }
+
+  /** Dönem sütunlu kullanım dosyası: toplam sütunları `usage` tablosuyla aynıdır. */
+  @Get('usage/export')
+  async usageExport(@CurrentAccess() access: Access, @Query() q: UsageExportQueryDto, @Res() res: Response) {
+    await this.send(access, res, 'stock-usage', await this.reports.exportUsage(access, q, await requestLanguage()));
   }
 }

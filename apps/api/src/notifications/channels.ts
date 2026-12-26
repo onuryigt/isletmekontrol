@@ -38,8 +38,8 @@ export interface OutgoingNotification {
   /** Bildirimin neyle ilgili olduğu (telefon uygulaması ilgili ekranı açar). */
   entityType?: string | null;
   entityId?: string | null;
-  /** `emailVerifiedAt` boşsa (adres doğrulanmamış) e-posta kanalı göndermez. Verilmezse doğrulanmış sayılır. */
-  recipient: { fullName: string; email: string; phone: string | null; emailVerifiedAt?: Date | null };
+  /** `email` boşsa (kasa personeli) ya da `emailVerifiedAt` boşsa (adres doğrulanmamış) e-posta kanalı göndermez. Verilmezse doğrulanmış sayılır. */
+  recipient: { fullName: string; email: string | null; phone: string | null; emailVerifiedAt?: Date | null };
   /** Kişinin bu hesapta kayıtlı telefonları (push adresleri). */
   devices: { token: string; platform: string }[];
   /** Alıcının dili (kanalın kendi sabit metinleri ve e-posta şablonu için). Yoksa Türkçe. */
@@ -93,13 +93,13 @@ export class EmailChannel implements NotificationChannel {
   constructor(private readonly mail: MailSender) {}
 
   async deliver(n: OutgoingNotification) {
-    if (n.recipient.emailVerifiedAt === null) return;
+    if (!n.recipient.email || n.recipient.emailVerifiedAt === null) return;
     const m = notificationMail({ name: n.recipient.fullName, item: { title: n.title, body: n.body, link: n.link } }, n.language);
     await this.mail.send({ to: n.recipient.email, ...m });
   }
 
   async deliverDigest(d: OutgoingDigest) {
-    if (d.recipient.emailVerifiedAt === null) return;
+    if (!d.recipient.email || d.recipient.emailVerifiedAt === null) return;
     const m = digestMail({ name: d.recipient.fullName, items: d.items, timeZone: d.timeZone }, d.language);
     await this.mail.send({ to: d.recipient.email, ...m });
   }

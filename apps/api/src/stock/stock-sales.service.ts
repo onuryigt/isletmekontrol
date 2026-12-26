@@ -70,9 +70,9 @@ interface SaleRow {
   receiptNo: string | null;
   status: string;
   type: string;
-  items: { name: string; productKey: string | null; quantity: Dec; treat: boolean }[];
+  items: { name: string; productKey: string | null; quantity: Dec; treat: boolean; portionMilli?: number | null }[];
   /** POS-4: zayi olarak çıkarılan kalemler (satış ekranı); reçeteyle zayi hareketi olur. */
-  removedItems?: { name: string; productKey: string | null; quantity: Dec; reason?: string | null; note?: string | null; removedByName?: string | null }[];
+  removedItems?: { name: string; productKey: string | null; quantity: Dec; portionMilli?: number | null; reason?: string | null; note?: string | null; removedByName?: string | null }[];
   /** POS-4b: satış ekranı fişinde adisyon kimliği (dış kimlik) ve kaynak türü. */
   externalId?: string;
   source?: { kind: string };
@@ -85,7 +85,7 @@ const WASTE_SOURCE = 'SALE_WASTE';
 function contentHash(s: SaleRow): string {
   const base = saleContentHash(s);
   if (!s.removedItems?.length) return base;
-  const waste = s.removedItems.map((i) => `${i.productKey ?? ''}|${i.quantity.toFixed(3)}`).sort();
+  const waste = s.removedItems.map((i) => `${i.productKey ?? ''}|${i.quantity.toFixed(3)}${i.portionMilli ? `|${i.portionMilli}` : ''}`).sort();
   return saleContentHash({ ...s, items: [...s.items, ...waste.map((w) => ({ name: 'zayi', productKey: `zayi:${w}`, quantity: ZERO, treat: false }))] });
 }
 
@@ -172,8 +172,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         receiptNo: true,
         status: true,
         type: true,
-        items: { select: { name: true, productKey: true, quantity: true, treat: true } },
-        removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true, reason: true, note: true, removedByName: true } },
+        items: { select: { name: true, productKey: true, quantity: true, treat: true, portionMilli: true }, orderBy: { lineNo: 'asc' } },
+        removedItems: { where: { waste: true }, select: { name: true, productKey: true, quantity: true, portionMilli: true, reason: true, note: true, removedByName: true } },
         externalId: true,
         source: { select: { kind: true } },
       },
@@ -248,7 +248,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const lines: SyncLine[] = [];
     if (sale.status === 'CANCELLED') return { consumption: new Map(), lines: [], status: 'REVERSED' };
     const isReturn = sale.type === 'RETURN';
-    if (isReturn && !setting.restockReturns) {
+    // Kasadaki iadede kararı kasiyer verir (stoğa alınmayan kalem 0 adet yazılır); ayar dışarıdan gelen iadelerindir.
+    const restock = sale.source?.kind === 'POS' ? sale.items.some((i) => !i.quantity.isZero()) : setting.restockReturns;
+    if (isReturn && !restock) {
       return { consumption: new Map(), lines: sale.items.map((i) => ({ name: i.name, key: i.productKey, quantity: Number(i.quantity), status: 'SKIPPED' })), status: 'SKIPPED' };
     }
     // Reçeteye göre tüketim (POS ikram maliyetiyle ortak: `itemsConsumption`).
@@ -287,7 +289,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const ticketNo = sale.receiptNo && /^\d+$/.test(sale.receiptNo) ? Number(sale.receiptNo) : null;
     const rows: Prisma.StockWasteCreateManyInput[] = [];
     for (const item of sale.removedItems) {
-      const t = this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: [{ name: item.name, productKey: item.productKey, quantity: item.quantity, treat: false }] }, setting, data);
+      const t = this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: [{ name: item.name, productKey: item.productKey, quantity: item.quantity, portionMilli: item.portionMilli, treat: false }] }, setting, data);
       for (const [productId, q] of t.consumption) {
         const card = data.products.get(productId);
         if (!card || q.isZero()) continue;

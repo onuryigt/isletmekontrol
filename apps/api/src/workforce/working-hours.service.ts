@@ -11,7 +11,7 @@ import { DAY, dayIn, parseDay } from './dates';
 import { ShiftListQueryDto, WorkingHoursQueryDto } from './phase41.dto';
 import { clockText } from './second-confirm';
 import { branchFilter, visibility } from './workplace';
-import { sumWorkingHours, WorkedRecord, WorkingHours, workingHoursOf, Interval } from './working-hours';
+import { DepartmentHours, hoursByDepartment, sumDepartments, sumWorkingHours, WorkedRecord, WorkingHours, workingHoursOf, Interval } from './working-hours';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const CSV = 'text/csv; charset=utf-8';
@@ -85,7 +85,7 @@ export class WorkingHoursService {
         }),
         tx.attendanceRecord.findMany({
           where: { AND: [{ clockInAt: { gte: p.start, lt: p.end } }, { clockOutAt: { not: null } }, ...filter] },
-          select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, breaks: { where: { endedAt: { not: null } }, select: { startedAt: true, endedAt: true } } },
+          select: { membershipId: true, branchId: true, departmentId: true, clockInAt: true, clockOutAt: true, breaks: { where: { endedAt: { not: null } }, select: { startedAt: true, endedAt: true } } },
           take: 20000,
         }),
       ]);
@@ -94,6 +94,12 @@ export class WorkingHoursService {
       const branchIds = [...new Set([...shifts.map((s) => s.branchId), ...records.map((r) => r.branchId)])];
       const branches = branchIds.length ? await tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true } }) : [];
       const branchName = new Map(branches.map((b) => [b.id, b.name]));
+
+      // Hiç bölüm seçilmemişse dağılım boş döner.
+      const departmentIds = [...new Set(records.flatMap((r) => r.departmentId ?? []))];
+      const departmentName = new Map(
+        departmentIds.length ? (await tx.department.findMany({ where: { id: { in: departmentIds } }, select: { id: true, name: true } })).map((d) => [d.id, d.name]) : [],
+      );
 
       const rows = [];
       for (const id of ids) {
@@ -108,9 +114,10 @@ export class WorkingHoursService {
           slot(dayIn(r.clockInAt, p.timeZone)).records.push({ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.map((b) => ({ start: b.startedAt, end: b.endedAt! })) });
         }
         // Gece yarısını aşan kayıt bir önceki günün vardiyasına denk gelebilir: toplam kişi bazında hesaplanır.
+        const worked = myRecords.map((r) => ({ departmentId: r.departmentId, start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.map((b) => ({ start: b.startedAt, end: b.endedAt! })) }));
         const all = workingHoursOf(
           myShifts.map((s) => ({ start: s.startsAt, end: s.endsAt })),
-          myRecords.map((r) => ({ start: r.clockInAt, end: r.clockOutAt!, breaks: r.breaks.map((b) => ({ start: b.startedAt, end: b.endedAt! })) })),
+          worked,
         );
         const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, shiftCount: v.shifts.length, recordCount: v.records.length, ...workingHoursOf(v.shifts, v.records) }));
         rows.push({
@@ -123,6 +130,8 @@ export class WorkingHoursService {
           workedDays: new Set(myRecords.map((r) => dayIn(r.clockInAt, p.timeZone))).size,
           missedShifts: days.filter((d) => d.shiftCount > 0 && d.recordCount === 0).length,
           ...all,
+          /** Çalışılan sürenin bölümlere dağılımı; dönemde hiç bölüm seçilmediyse boş. */
+          departments: departmentIds.length ? hoursByDepartment(worked, departmentName) : [],
           days,
         });
       }
@@ -135,6 +144,7 @@ export class WorkingHoursService {
         scope: vis.kind === 'own' ? ('own' as const) : ('branches' as const),
         roles,
         rows,
+        departments: sumDepartments(rows.map((r) => r.departments)),
         totals: { people: rows.length, shiftCount: rows.reduce((s, r) => s + r.shiftCount, 0), missedShifts: rows.reduce((s, r) => s + r.missedShifts, 0), ...sumWorkingHours(rows) },
       };
     });
@@ -161,6 +171,10 @@ export class WorkingHoursService {
     const cell = (v: ReturnType<CsvColumn<Row>['value']>): XlsxCell => (v instanceof Date ? v.toISOString() : typeof v === 'boolean' ? (v ? t(lang, 'Evet') : t(lang, 'Hayır')) : v);
     const daily: XlsxCell[][] = [[t(lang, 'Kişi'), t(lang, 'Gün'), t(lang, 'Tanımlı vardiya (saat)'), t(lang, 'Vardiyada geçen (saat)'), t(lang, 'Mola (saat)'), t(lang, 'Aktif çalışma (saat)'), t(lang, 'Vardiyayla sınırlı (saat)'), t(lang, 'Fark (saat)')]];
     for (const x of r.rows) for (const d of x.days) daily.push([x.personName, d.day, hours(d.plannedMinutes), hours(d.presenceMinutes), hours(d.breakMinutes), hours(d.activeMinutes), hours(d.limitedMinutes), hours(d.differenceMinutes)]);
+    const byDepartment: XlsxCell[][] = [[t(lang, 'Kişi'), t(lang, 'Çalışma bölümü'), t(lang, 'Kayıt sayısı'), t(lang, 'Vardiyada geçen (saat)'), t(lang, 'Mola (saat)'), t(lang, 'Aktif çalışma (saat)')]];
+    const share = (name: string, d: DepartmentHours): XlsxCell[] => [name, d.departmentName ?? t(lang, 'Bölümsüz'), d.recordCount, hours(d.presenceMinutes), hours(d.breakMinutes), hours(d.activeMinutes)];
+    for (const x of r.rows) for (const d of x.departments) byDepartment.push(share(x.personName, d));
+    for (const d of r.departments) byDepartment.push(share(t(lang, 'Toplam'), d));
     const info: XlsxCell[][] = [
       [t(lang, 'Çalışma saatleri raporu'), ''],
       [t(lang, 'Dönem'), `${r.from} – ${r.to}`],
@@ -178,6 +192,7 @@ export class WorkingHoursService {
       body: buildXlsx([
         { name: t(lang, 'Kişi bazında'), rows: [cols.map((c) => c.header), ...r.rows.map((x) => cols.map((c) => cell(c.value(x))))], freezeFirstColumn: true, widths: [24, 18, 22, ...cols.slice(3).map(() => 16)] },
         { name: t(lang, 'Gün gün'), rows: daily, freezeFirstColumn: true, widths: [24, 12, 18, 18, 12, 18, 20, 12] },
+        ...(r.departments.length ? [{ name: t(lang, 'Bölüm bazında'), rows: byDepartment, freezeFirstColumn: true, widths: [24, 22, 14, 18, 12, 18] }] : []),
         { name: t(lang, 'Bilgi'), rows: info, widths: [22, 80] },
       ]),
     };
