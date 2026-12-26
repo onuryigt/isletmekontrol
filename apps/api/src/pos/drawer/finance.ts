@@ -13,6 +13,8 @@ import type { report } from './report';
 import { tmsg } from '../../i18n/msg';
 
 export const json = (data: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(data));
+/** Kasa kalemine girmeyen ödeme türleri. */
+const POINT_KINDS = ['UNPAID', 'STAFF_POINTS', 'LOYALTY'];
 type Stats = Awaited<ReturnType<typeof report>>['stats'];
 
 export type SessionCount = Omit<ReturnType<typeof declaration>, 'note'> & { note?: string | null };
@@ -104,13 +106,14 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, { businessDate, session
     if (l) map.set(l.id, money((map.get(l.id) ?? 0) + amount));
   };
   for (const t of rows.payments) {
-    if (['UNPAID','STAFF_POINTS','LOYALTY'].includes(t.kind)) continue;
+    if (POINT_KINDS.includes(t.kind)) continue;
     const kind = t.kind === 'MOBILE' ? 'ONLINE' : t.kind;
     const counted = ['CASH','CARD','MOBILE'].includes(t.kind);
     add(actual, kind, t.amount, counted ? t.bankName ?? t.name : t.name);
     if (!counted) for (const map of [declared, filled]) add(map, kind, t.amount, t.name);
   }
-  const refunds = rows.refunds.filter(r => r.status === 'SUCCESS');
+  // Puan olarak dönen iade, puanla ödeme gibi kasa kalemlerine girmez.
+  const refunds = rows.refunds.filter(r => r.status === 'SUCCESS' && !POINT_KINDS.includes(r.kind));
   // Ödeme bankasının kalemine yazıldıysa iadesi de o bankadan düşer; iade kaydında banka adı yoktur.
   const carded = refunds.flatMap(r => ['CARD','MOBILE'].includes(r.kind) && r.paymentId ? [r.paymentId] : []);
   const banks = new Map((carded.length ? await tx.posTicketPayment.findMany({ where: { id: { in: carded }, ticket: { branchId } },

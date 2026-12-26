@@ -985,6 +985,67 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(open.api.find('POST', `/pos-admin/tickets/${TICKET}/lines/l1/remove`)[0].body).toEqual({ reason: 'Müşteri vazgeçti', reasonNote: null, quantity: 1 });
   });
 
+  it('ödeme silmek onay isterse onay penceresi açılır; aynı silme başka yetkilinin PIN\'iyle yeniden gider', async () => {
+    const user = userEvent.setup();
+    const path = `/pos-admin/tickets/${TICKET}/payments/p1/void`;
+    let sent = 0;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, {
+      ...signedIn,
+      routes: posRoutes({
+        [`POST ${path}`]: () => sent++
+          ? { ticket: ticket().ticket }
+          : reply(403, { code: 'POS_APPROVAL_REQUIRED', message: 'Ödeme silme için yönetici onayı gerekli.', approvalRequired: true, action: 'PAYMENT_DELETE', actionLabel: 'Ödeme silme', amount: 6_000, reasons: ['RULE'], details: ['Alınmış ödemeyi silmek iade gibidir: 50,00 ₺ ve üstü onay ister.'], approvers: [{ membershipId: 'm2', name: 'Banu Yönetici' }] }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Nakit ödemesini sil' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödemeyi sil' });
+    await user.click(within(dialog).getByLabelText(/Sebep/));
+    await user.click(await screen.findByRole('option', { name: 'Yanlış tutar' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Sil' }));
+    const ask = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+    expect(ask).toHaveTextContent('50,00 ₺ ve üstü onay ister');
+    for (const n of '9753') await user.click(within(ask).getByRole('button', { name: n }));
+    await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(2));
+    expect(api.find('POST', path)[1].body).toEqual({ reason: 'Yanlış tutar', reasonNote: null, approval: { membershipId: 'm2', pin: '9753' } });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödemeyi sil' })).not.toBeInTheDocument());
+  });
+
+  it('ödeme iadesi onay isterse onay penceresi açılır; vazgeçince iade penceresi durur, onayla aynı iade yeniden gider', async () => {
+    const user = userEvent.setup();
+    const path = `/pos-admin/tickets/${TICKET}/payments/p1/return`;
+    const data = ticket();
+    let sent = 0;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, {
+      ...signedIn,
+      routes: posRoutes({
+        ['GET /pos-admin/tickets/by-sale/' + SALE_P]: ticket({
+          ticket: { ...data.ticket, payments: [{ ...data.ticket.payments[0], returnable: true }] },
+          panel: { ...data.panel, can: { ...data.panel.can, returnPayment: true } },
+        }),
+        [`POST ${path}`]: () => sent++ > 1
+          ? { ticket: data.ticket }
+          : reply(403, { code: 'POS_APPROVAL_REQUIRED', message: 'İade için yönetici onayı gerekli.', approvalRequired: true, action: 'REFUND', actionLabel: 'İade', amount: 6_000, reasons: ['RULE'], details: ['İşletme kuralı: 50,00 ₺ ve üstü onay ister.'], approvers: [{ membershipId: 'm2', name: 'Banu Yönetici' }] }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Nakit ödemesini iade et' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödemeyi iade et' });
+    await user.click(within(dialog).getByLabelText(/Sebep/));
+    await user.click(await screen.findByRole('option', { name: 'Hatalı tahsilat' }));
+    await user.click(within(dialog).getByRole('button', { name: 'İade et' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Yönetici onayı' })).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: 'Ödemeyi iade et' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'İade et' }));
+    const ask = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+    expect(ask).toHaveTextContent('50,00 ₺ ve üstü onay ister');
+    for (const n of '9753') await user.click(within(ask).getByRole('button', { name: n }));
+    await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(3));
+    expect(api.find('POST', path)[2].body).toEqual({ reason: 'Hatalı tahsilat', reasonNote: null, approval: { membershipId: 'm2', pin: '9753' } });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödemeyi iade et' })).not.toBeInTheDocument());
+  });
+
   it('listede açık POS adisyonunun kısmi ödemesi "toplamdan farklı" sayılmaz', async () => {
     renderApp('/panel/fisler', {
       ...signedIn,

@@ -60,6 +60,15 @@ describe('şablon', () => {
     const arr = { statusCode: 400, message: ['a', 'b'] };
     expect(translateErrorBody(arr, 'de')).toBe(arr);
   });
+
+  it('onay isteyen yanıtın gerekçeleri de çevrilir; tutar ve öteki alanlar kalır', () => {
+    const body = { statusCode: 403, approvalRequired: true, amount: 5, message: 'x', details: ['Alınmış ödemeyi silmek iade gibidir: 500,00 ₺ ve üstü onay ister.', 'Bilinmeyen satır'] };
+    const en = translateErrorBody(body, 'en');
+    expect(en).toEqual({ ...body, details: ['Deleting a received payment counts like a refund: 500,00 ₺ and above needs approval.', 'Bilinmeyen satır'] });
+    // Onay yanıtı olmayan gövdenin `details` alanına dokunulmaz.
+    const other = { ...body, approvalRequired: undefined };
+    expect(translateErrorBody(other, 'en')).toBe(other);
+  });
 });
 
 describe('sözlük bekçisi', () => {

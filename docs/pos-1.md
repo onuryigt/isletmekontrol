@@ -18,7 +18,8 @@ aşamaların (POS-2 …) dayanacağı parçaları anlatır.
   `SECURITY DEFINER` fonksiyonlarıyla (`pos_terminal_resolve`,
   `pos_terminal_pairing_resolve`) hesaba çözülür, gerisi RLS altında.
 - **Personel PIN'i.** `PosStaffPin` (4–6 rakam, scrypt; aynı rakam tekrarı ve
-  ardışık PIN reddedilir). Yönetici ya da kişinin kendisi belirler. Terminalde
+  ardışık PIN reddedilir). Yönetici ya da kişinin kendisi belirler
+  (iade onayı verenlerde sınır: `docs/pos-4.md`, "Büyük iadede ikinci onay"). Terminalde
   şubede `POS_SELL`'i olan ve PIN'i bulunan kişiler listelenir; ad + PIN ile
   giriş, `pss_...` imzalı 12 saatlik personel oturumu (`X-Pos-Session`).
   5 hatalı denemede 15 dk kilit (423 `POS_PIN_LOCKED`, işlem kaydına yazılır);

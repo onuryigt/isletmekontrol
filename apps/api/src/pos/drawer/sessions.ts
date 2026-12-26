@@ -76,7 +76,8 @@ export async function lateRefunds(tx: Tx, p: Period) {
     SELECT r.payments, s.currency FROM pos_refunds r JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
     WHERE r.branch_id = ${p.site.id}::uuid ${lateRefund(p)}
   `);
-  return rows.flatMap(r => (r.payments as unknown as { paymentId?: string; kind: string; name?: string; amount: number; status: string }[]).map(x => ({ ...x, currency: r.currency })));
+  return rows.flatMap(r => (r.payments as unknown as { paymentId?: string; kind: string; name?: string; amount: number; status: string }[])
+    .filter(x => !OUTSIDE_RECEIPT.includes(x.kind)).map(x => ({ ...x, currency: r.currency })));
 }
 
 /**
@@ -137,7 +138,7 @@ export async function loose(tx: Tx, p: Period, past: boolean) {
   return { uncounted: { count: size(uncounted), rows: { ...moneyRows(uncounted), refunds: partsOf(uncounted.refunds, true) } }, noTill: { count: size(noTill), rows: moneyRows(noTill) } };
 }
 
-/** Bu türler satışın tutarına girmez (ikram, indirim); fiş toplamıyla karşılaştırılan paya da girmez. */
+/** Bu türler satışın tutarına girmez (ikram, indirim); fiş toplamıyla karşılaştırılan paya ödemesi de iadesi de girmez. */
 const OUTSIDE_RECEIPT = ['UNPAID', 'STAFF_POINTS', 'LOYALTY'];
 export interface Share {
   total: number | null; cash: number | null; card: number | null; mobile: number | null; other: number | null; refund: number | null;
@@ -147,7 +148,7 @@ export interface Share {
 /** Z payı: açılışta alınan adisyon parası, bahşiş ve cari tahsilat hariç, iadeler düşülmüş. */
 export function share({ payments, refunds }: Pick<MoneyRows, 'payments' | 'refunds'>, currency: string): Share {
   const rows = [...payments.filter(p => !OUTSIDE_RECEIPT.includes(p.kind)).map(p => ({ kind: p.kind, amount: p.amount, currency: currencyCode(p.currency || currency) })),
-    ...refunds.filter(r => r.status === 'SUCCESS').map(r => ({ kind: r.kind, amount: -r.amount, currency: currencyCode(r.currency || currency) }))].filter(r => r.amount);
+    ...refunds.filter(r => r.status === 'SUCCESS' && !OUTSIDE_RECEIPT.includes(r.kind)).map(r => ({ kind: r.kind, amount: -r.amount, currency: currencyCode(r.currency || currency) }))].filter(r => r.amount);
   const units = unitsOf(rows);
   const currencyTotals = foreign(units, currency) ? units.map(c => ({ currency: c, total: money(sum(rows.filter(r => r.currency === c), r => r.amount)) })) : [];
   if (units.length > 1) return { total: null, cash: null, card: null, mobile: null, other: null, refund: null, currencyTotals };

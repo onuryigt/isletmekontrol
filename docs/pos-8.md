@@ -394,9 +394,9 @@ Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlay
 
 ### Açık adisyonda ödeme iadesi
 
-Kasası sayılmış ya da günü kapanmış ödeme silinemez ve düzeltilemez (`TILL_CLOSED`). Adisyon hâlâ açıksa ödeme `PAYMENT_RETURN` komutuyla iade edilir: `{"type":"PAYMENT_RETURN","paymentId":"…","reason":"Müşteri iade etti"}`. Panelde `POST /pos-admin/tickets/:id/payments/:paymentId/return`, gövde `{reason, reasonNote}`.
+Kasası sayılmış ya da günü kapanmış ödeme silinemez ve düzeltilemez (`TILL_CLOSED`). Adisyon hâlâ açıksa ödeme `PAYMENT_RETURN` komutuyla iade edilir: `{"type":"PAYMENT_RETURN","paymentId":"…","reason":"Müşteri iade etti"}`. Panelde `POST /pos-admin/tickets/:id/payments/:paymentId/return`, gövde `{reason, reasonNote, approval?: {membershipId, pin}}`.
 
-- Yetki, sebep listesi ve ikinci onay iadenin kuralıdır (`POS_REFUND`, `REFUND`); uzaktan onay da çalışır. Aynı komut kimliği ya da aynı anda gelen iki istek parayı bir kez çıkarır.
+- Yetki, sebep listesi ve ikinci onay iadenin kuralıdır (`POS_REFUND`, `REFUND`); uzaktan onay da çalışır. Sınır, aynı satışın bugünkü iadeleri ve silinen alınmış ödemeleriyle birlikte tartılır (`docs/pos-4.md`, "Büyük iadede ikinci onay"). Uygulama ödemesinin iadesinde onay bir kez istenir ve iade belgesine yazılır. Aynı komut kimliği ya da aynı anda gelen iki istek parayı bir kez çıkarır.
 - Ödeme `RETURNED` olur ve alındığı kasada kalır. Sayım, Z, kapanış toplamları ve o günün onaylı finans kapanışı değişmez; onaylı kapanış panelden iadeyi durdurmaz.
 - Para bugünün iade belgesiyle (`pos_refunds.kind = 'OPEN_RETURN'`, `sale_id` boş, `lines` boş) o an açık olan kasadan çıkar. Adisyonun kalanı, kalem payları ve bölmesi düzelir; adisyon yeniden ödenebilir ya da iptal edilebilir. Fişin iade toplamına, ciroya ve muhasebe iade fişine girmez, mutfağa ve stoğa dokunmaz.
 - Açık kasa yoksa `DRAWER_REQUIRED` ve "Önce kasayı başlatın"; açık kasanın süresi dolduysa aynı kod `EXPIRED` nedeni ve günüyle; bugünün günü kapandıysa `DAY_CLOSED`.

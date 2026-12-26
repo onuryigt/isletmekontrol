@@ -123,7 +123,10 @@ describe('ürün satış listesi ve fişi', () => {
     balanced(r);
     expect(find(r, 'Kategorisiz', 'Kebap')).toMatchObject({ quantity: before.quantity, returnedQuantity: 3 });
     expect(find(r, 'Kategorisiz', 'Çay').returnedQuantity).toBe(2);
-    expect(r.products.reconcile.returned).toBe(t.refundedTotal);
+    // Ürün iadesi yalnız ürünlerdir; servis ücretinin iadesi servis satırından düşer.
+    const service = t.refunds.reduce((a: number, x: any) => a + x.service, 0);
+    expect(service).toBe(9_400);
+    expect(r.products.reconcile.returned).toBe(t.refundedTotal - service);
 
     let old = await k.ticketWith(k.M(), [[id.mocha, 1]], false);
     old = await pay(old);

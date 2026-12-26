@@ -17,6 +17,7 @@ import { useSession } from '../../../lib/session';
 import { UnitSelects, useLoyaltyUnits } from './common';
 import { AutoRulesTab, BranchesTab, CatalogTab, OrdersTab, RatingsTab, ReportsTab } from './MobileAppExtras';
 import { PartialRefundDialog } from './MobilePaymentRefund';
+import { useApproval } from '../../pos/payment/useApproval';
 import { currentLocale, t, tx } from '../../../i18n';
 
 type Kind = 'STORY' | 'SLIDER' | 'POPUP';
@@ -349,7 +350,8 @@ function GiftsTab({ businessId, type }: { businessId: string; type?: string }) {
 
 function PaymentsTab({ businessId }: { businessId: string }) {
   const q = useAdmin<{ items: Payment[]; provider: string }>('mobile-payments', '/mobile-admin/payments', businessId);
-  const close = useAccountMutation((api, v: { id: string; action: 'REFUND' | 'CANCEL' }) => api.post(`/mobile-admin/payments/${v.id}/close`, { businessId, action: v.action, reason: v.action === 'REFUND' ? 'Panelden iade' : 'Panelden iptal' }), KEYS);
+  const approval = useApproval(null);
+  const close = useAccountMutation((api, v: { id: string; action: 'REFUND' | 'CANCEL' }) => approval.run((ok) => api.post(`/mobile-admin/payments/${v.id}/close`, { businessId, action: v.action, reason: v.action === 'REFUND' ? 'Panelden iade' : 'Panelden iptal', ...(ok ? { approval: ok } : {}) })), KEYS);
   // k4-sadakat 6: kısmi iade penceresi.
   const [partial, setPartial] = useState<string>();
   if (q.isPending) return <Loading />;
@@ -364,6 +366,7 @@ function PaymentsTab({ businessId }: { businessId: string }) {
       {!available && <Alert severity="info">{t('Uygulama ödemeleri kapalı. Geçmiş işlemler yalnızca görüntülenebilir.')}</Alert>}
       {provider === 'FAKE' && <Alert severity="warning">{t('Ödeme sağlayıcısı deneme kipinde: gerçek tahsilat ve iade yapılmaz. Gerçek tahsilat bir ödeme kuruluşu hesabı ister.')}</Alert>}
       <ErrorAlert error={close.error} />
+      {approval.layer}
       {partial && available && q.data.items.some(r => r.id === partial && r.provider === provider && r.status === 'PAID') && <PartialRefundDialog businessId={businessId} paymentId={partial} invalidate={KEYS} onClose={() => setPartial(undefined)} />}
       {!q.data.items.length ? <EmptyState title={t('Henüz uygulama ödemesi yok')} /> : (
         <ResponsiveTable label={t('Uygulama ödemeleri')} rows={q.data.items} rowKey={(r) => r.id} card={(r) => ({ title: r.memberName, subtitle: fmtDateTime(r.createdAt), amount: fmtMoney(r.amount), badge: <StatusBadge status={r.status === 'PAID' ? 'ontrack' : 'info'} label={paymentLabel(r) + refunded(r)} />, fields: [!!r.note && { label: t('Not'), value: r.note }, !!r.closedByName && { label: t('Kapatan'), value: `${r.closedByName} · ${r.closeReason ?? ''}` }], actions: actions(r) })}>

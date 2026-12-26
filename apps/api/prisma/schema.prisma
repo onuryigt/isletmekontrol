@@ -5236,6 +5236,8 @@ model StockMovement {
   /// Kaynak belge: STOCK_ENTRY, WASTE, ADJUSTMENT, RESET, IMPORT (50. aşama: SALE, COUNT, TRANSFER).
   sourceType      String            @map("source_type")
   sourceId        String?           @map("source_id") @db.Uuid
+  /// Teslimde geri çevrilen malın düşümünde: malı stoğa sokan fatura girişinin hareketi.
+  originId        String?           @map("origin_id") @db.Uuid
   /// Elle düzeltme ve sıfırlamada zorunlu gerekçe.
   reasonCode      String?           @map("reason_code")
   note            String?
@@ -8188,6 +8190,8 @@ model PosMenuItem {
   /// Personel bu ürünü puanla alabilir mi; kaç puanla ücretsiz.
   staffAllowed        Boolean   @default(false) @map("staff_allowed")
   staffPoints         Int?      @map("staff_points")
+  /// Kasada satıldığı saatler ve günler: {from, to, days}. Boş: her zaman (pos/qr/menu-rules.ts TimeWindow).
+  saleWindow          Json?     @map("sale_window")
   archivedAt          DateTime? @map("archived_at")
   updatedByName       String?   @map("updated_by_name")
   createdAt           DateTime  @default(now()) @map("created_at")
@@ -8544,6 +8548,10 @@ model PosPaymentMethod {
   loyaltyAllowed               Boolean           @default(true) @map("loyalty_allowed")
   /// Bu yöntemle bahşiş alınabilir.
   allowTip                     Boolean           @default(false) @map("allow_tip")
+  /// Bir ödemede bahşiş, tutarın en çok bu yüzdesi olur. Boş: tavan yok.
+  tipMaxPercent                Int?              @map("tip_max_percent")
+  /// Yalnız bu roller bu yöntemle ödeme alır. Boş: herkes. Hesap sahibi kısıtlanmaz.
+  roleIds                      String[]          @default([]) @map("role_ids") @db.Uuid
   sortOrder                    Int               @default(0) @map("sort_order")
   // ---- D1-10: hızlı ödeme ----
   /// Adisyon panelinde tek dokunuşla tutarın tamamını bu yöntemle kapatır (onay penceresi açılmaz).
@@ -8644,6 +8652,8 @@ model PosTicket {
   discountReason       String?         @map("discount_reason")
   discountId           String?         @map("discount_id") @db.Uuid
   discountByName       String?         @map("discount_by_name")
+  /// İlk indirimden sonra eklenenler, uygulanma sırasıyla: [{ id, type, value, maxAmount, name, reason, discountId, byName }].
+  extraDiscounts       Json            @default("[]") @map("extra_discounts")
   /// Servis ücreti: FIXED (kuruş), PERCENT (on binde), PER_GUEST (kişi başı kuruş). Boş: yok.
   serviceChargeType    String?         @map("service_charge_type")
   serviceChargeValue   Int?            @map("service_charge_value")
@@ -9676,6 +9686,10 @@ model PosOpsPolicy {
   branchStaffPoints       Boolean  @default(false) @map("branch_staff_points")
   /// Personel puanla alımda ek ücretli seçenekleri puanla alamaz (yalnız ürünün kendisi).
   staffNoFreeExtras       Boolean  @default(false) @map("staff_no_free_extras")
+  /// İade kuralı onay yetkisi olan kişiye de uygulanır (hesap sahibi hariç).
+  refundSecondApproval    Boolean  @default(true) @map("refund_second_approval")
+  /// Alınmış ödemeyi silmek iade sınırında onay ister, onay yetkisi olan kişiden de (hesap sahibi hariç).
+  paymentVoidApproval     Boolean  @default(true) @map("payment_void_approval")
   updatedByName           String?  @map("updated_by_name")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
@@ -14024,6 +14038,18 @@ model HqConversation {
   branchReadByName  String?   @map("branch_read_by_name")
   taskId            String?   @map("task_id") @db.Uuid
   supportTicketId   String?   @map("support_ticket_id") @db.Uuid
+  /// Şubeler arası yazışmada karşı şube; "HQ" yanının alanları ona aittir. Boşsa karşı yan genel merkezdir.
+  peerBranchId      String?   @map("peer_branch_id") @db.Uuid
+  /// Son mesajı yazan üyelik: iki şubeyi de yöneten kişi kendi mesajının ardından yan değiştirmez.
+  lastMessageById   String?   @map("last_message_by_id") @db.Uuid
+  hqAssigneeId      String?   @map("hq_assignee_id") @db.Uuid
+  hqAssigneeName    String?   @map("hq_assignee_name")
+  branchAssigneeId   String?  @map("branch_assignee_id") @db.Uuid
+  branchAssigneeName String?  @map("branch_assignee_name")
+  /// Konunun bitmesi beklenen zaman (yanıt zamanından ayrıdır; yanıt gelince silinmez).
+  resolveDueAt      DateTime? @map("resolve_due_at")
+  /// Açan yanın karşısından gelen ilk yanıt.
+  firstReplyAt      DateTime? @map("first_reply_at")
   closedAt          DateTime? @map("closed_at")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
@@ -14031,6 +14057,7 @@ model HqConversation {
   @@unique([accountId, number])
   @@unique([accountId, id])
   @@index([accountId, branchId, lastMessageAt])
+  @@index([accountId, peerBranchId, lastMessageAt])
   @@map("hq_conversations")
 }
 
@@ -14053,6 +14080,23 @@ model HqMessage {
   @@index([accountId])
   @@index([conversationId, createdAt])
   @@map("hq_messages")
+}
+
+/// Mesajın ikinci ve sonraki dosyaları; ilki mesaj satırındadır.
+model HqMessageFile {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  fileKey   String   @map("file_key")
+  fileName  String   @map("file_name")
+  fileMime  String   @map("file_mime")
+  fileSize  Int      @map("file_size")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([messageId])
+  @@map("hq_message_files")
 }
 
 /// Panelden ürün ekibine gönderilen öneri ya da geri bildirim. Platform

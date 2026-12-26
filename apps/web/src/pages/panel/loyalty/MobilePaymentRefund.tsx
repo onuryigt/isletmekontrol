@@ -14,6 +14,7 @@ import { fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { t } from '../../../i18n';
+import { useApproval } from '../../pos/payment/useApproval';
 
 export interface RefundInfo {
   id: string;
@@ -42,8 +43,10 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
   const [text, setText] = useState('');
   const [picks, setPicks] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
+  // Onay penceresi iadeyi beklerken açılır; vazgeçilirse null döner.
+  const approval = useApproval(null);
   const save = useAccountMutation(
-    (a, body: { amount?: number; lines?: { lineId: string; quantity: number }[]; reason: string }) => a.post(`/mobile-admin/payments/${paymentId}/refunds`, { businessId, ...body }),
+    (a, body: { amount?: number; lines?: { lineId: string; quantity: number }[]; reason: string }) => approval.run((ok) => a.post<object>(`/mobile-admin/payments/${paymentId}/refunds`, { businessId, ...body, ...(ok ? { approval: ok } : {}) })),
     [...invalidate, 'mobile-payment-refunds'],
   );
   const d = info.data;
@@ -58,7 +61,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
     const body = active === 'amount'
       ? { amount, reason: reason.trim() }
       : { lines: Object.entries(picks).filter(([, q]) => q > 0).map(([lineId, quantity]) => ({ lineId, quantity })), reason: reason.trim() };
-    save.mutate(body, { onSuccess: () => { setText(''); setPicks({}); setReason(''); } });
+    save.mutate(body, { onSuccess: (done) => { if (!done) return; setText(''); setPicks({}); setReason(''); } });
   };
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="mobile-refund-title">
@@ -97,7 +100,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
             )}
             {!block && <TextField label={t('İade nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} required slotProps={{ htmlInput: { maxLength: 200 } }} />}
             <ErrorAlert error={save.error} />
-            {save.isSuccess && <Alert severity="success">{t('Kısmi iade yapıldı.')}</Alert>}
+            {save.isSuccess && save.data && <Alert severity="success">{t('Kısmi iade yapıldı.')}</Alert>}
             {!!d.refunds.length && (
               <div>
                 <Typography variant="subtitle2">{t('Önceki iadeler')}</Typography>
@@ -117,6 +120,7 @@ export function PartialRefundDialog({ businessId, paymentId, onClose, invalidate
         <Button onClick={onClose}>{t('Kapat')}</Button>
         <Button variant="contained" disabled={!valid || save.isPending} onClick={submit}>{t('İade et')}</Button>
       </DialogActions>
+      {approval.layer}
     </Dialog>
   );
 }
