@@ -36,10 +36,17 @@ describe('terminal salonları ve adisyon numarası', () => {
     expect(f.startAreaId).toBe(area['Salon'].id);
     expect(f.quickTickets.map((t: any) => t.id)).not.toContain(garden.id);
     expect((await open({ tableId: area['Bahçe'].table }, 403)).body.code).toBe('POS_AREA_HIDDEN');
+    await k.kit.api(k.A).put('/pos/settings').send({ businessId: k.A.businessId, offline: { enabled: false } }).expect(200);
+    // Çevrimdışı satış kapalıyken istemcinin kesinti beyanı kuralı aşmaz.
+    expect((await open({ tableId: area['Bahçe'].table, offline: true, id: randomUUID() }, 403)).body.code).toBe('POS_AREA_HIDDEN');
     const own = (await open({ tableId: area['Salon'].table })).body.ticket;
+    // Gizli bölümün açık adisyonu hedef olamaz: ne birleştirilir ne üzerine ürün taşınır.
+    const mixed = (await k.kit.cmd(k.M(), own, { type: 'ADD_ITEM', menuItemId: k.items.cay } as any)).ticket;
+    expect((await k.kit.cmd(k.M(), mixed, { type: 'MERGE', targetTicketId: garden.id } as any, 403)).code).toBe('POS_AREA_HIDDEN');
+    expect((await k.kit.cmd(k.M(), mixed, { type: 'MOVE_LINES', targetTicketId: garden.id, lines: [{ lineId: mixed.lines[0].id, quantity: 1 }] } as any, 403)).code).toBe('POS_AREA_HIDDEN');
     // Taşıyarak da açılmaz: ne masa ne kalem gizli bölüme geçer.
     await k.kit.cmd(k.M(), garden, { type: 'CANCEL_TICKET' } as any);
-    const filled = (await k.kit.cmd(k.M(), own, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 2 } as any)).ticket;
+    const filled = (await k.kit.cmd(k.M(), mixed, { type: 'ADD_ITEM', menuItemId: k.items.cay } as any)).ticket;
     expect((await k.kit.cmd(k.M(), filled, { type: 'MOVE_TABLE', tableId: area['Bahçe'].table } as any, 403)).code).toBe('POS_AREA_HIDDEN');
     expect((await k.kit.cmd(k.M(), filled, { type: 'MOVE_LINES', tableId: area['Bahçe'].table, lines: [{ lineId: filled.lines[0].id, quantity: 1 }] } as any, 403)).code).toBe('POS_AREA_HIDDEN');
     await terminal({ areaIds: ['bahce'] }, 400);

@@ -123,6 +123,9 @@ describe('menüde olmayan ürün', () => {
     await api.patch(`/pos/terminals/${terminalId}`).send({ profileId: profile.id }).expect(200);
     t = (await queued(t, soldAt)).ticket;
     expect((await queued(t, now(), 403)).code).toBe('POS_CUSTOM_ITEM_OFF');
+    // Adisyondan çok önceki satış anı beyanı sayılmaz: sunucu saati geçer.
+    t = await k.ticketWith(k.W(), [], false);
+    expect((await queued(t, new Date(Date.now() - 60 * 60_000).toISOString(), 403)).code).toBe('POS_CUSTOM_ITEM_OFF');
   });
 
   it('hiç açılmamış kasada kesinti beyanı kabul edilmez', async () => {

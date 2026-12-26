@@ -645,7 +645,7 @@ export class PosTicketsService {
           const row = await tx.posTable.findUnique({ where: { id: dto.tableId }, select: { id: true, name: true, branchId: true, archivedAt: true, areaId: true, area: { select: { archivedAt: true } } } });
           if (!row || row.branchId !== ctx.branchId || row.archivedAt || row.area.archivedAt) throw bad('POS_TABLE_NOT_FOUND', tmsg('Masa bulunamadı.'));
           // Kesintide açılmış adisyon, ayar o arada değişse de kaybolmaz.
-          if (!dto.offline) await assertAreaVisible(tx, ctx.branchId, cfg.settings.areaIds, row.areaId);
+          if (!(dto.offline && cfg.offline?.enabled)) await assertAreaVisible(tx, ctx.branchId, cfg.settings.areaIds, row.areaId);
           const open = await tx.posTicket.findMany({ where: { tableId: row.id, status: 'OPEN' }, select: { id: true, number: true } });
           if (open.length && !cfg.settings.multiTicket) {
             throw new ConflictException({ statusCode: 409, code: 'TABLE_OCCUPIED', message: tmsg('{name} masasında açık adisyon var (#{number}).', { name: row.name, number: open[0].number }), tickets: open });
@@ -1559,9 +1559,9 @@ export class PosTicketsService {
   }
 
   /** Menüde olmayan ürün (custom-item.ts). Her giriş ayrı kalemdir. */
-  private async addCustomItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, enabled: boolean, orderedAt: Date | null, saidAt: Date | null): Promise<Record<string, unknown>> {
+  private async addCustomItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, enabled: boolean, orderedAt: Date | null): Promise<Record<string, unknown>> {
     // Kesintide satılan ürünün parası alınmıştır: satış anında açık olan ayar sonradan kapansa da işlenir.
-    if (!enabled && !(orderedAt && (await customItemsWereOn(tx, ctx.terminalId, saidAt)))) throw new ForbiddenException({ statusCode: 403, code: 'POS_CUSTOM_ITEM_OFF', message: tmsg('Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.') });
+    if (!enabled && !(orderedAt && (await customItemsWereOn(tx, ctx.terminalId, orderedAt)))) throw new ForbiddenException({ statusCode: 403, code: 'POS_CUSTOM_ITEM_OFF', message: tmsg('Menüde olmayan ürün satışı kapalı. Satış ekranı ayarlarından açılabilir.') });
     if (dto.menuItemId || dto.barcode || dto.options || dto.components || dto.units || dto.unitPrice !== undefined || dto.measuredKg != null) throw bad('POS_COMMAND_INVALID', tmsg('Menüde olmayan üründe yalnız ad, fiyat, KDV, adet ve not girilir.'));
     const { name, price, taxRateBp } = dto.customItem!;
     if (!(await knownTaxRate(tx, ctx.businessId, taxRateBp))) throw bad('POS_TAX_RATE_INVALID', tmsg('Bu KDV oranı işletmede tanımlı değil.'));
@@ -1719,7 +1719,7 @@ export class PosTicketsService {
     switch (dto.type) {
       case 'ADD_ITEM': {
         if (dto.customItem) {
-          payload = await this.addCustomItem(tx, ctx, t, dto, cfg.settings.customItems, at, relayedAt ?? clientTime(dto.clientAt, now.getTime()));
+          payload = await this.addCustomItem(tx, ctx, t, dto, cfg.settings.customItems, at);
           Object.assign(ticketData, { lastOrderAt: now, billRequestedAt: null, payingAt: null });
           break;
         }
@@ -1765,7 +1765,17 @@ export class PosTicketsService {
           payload = { lineId: line.id, name: line.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
           break;
         }
-        const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, t.tableId);
+        // Seçim gönderilmediyse ya da aynıysa fiyat da kalemdeki gibi kalır: not yazmak ya da adet değiştirmek fiyatı değiştirmez.
+        const picked = dto.options || dto.components ? await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType, t.tableId) : null;
+        if (!picked || (picked.configKey ?? null) === (line.configKey ?? null)) {
+          if (qty > Number(line.quantity)) await assertSaleWindowOf(tx, ctx, parts, at ?? now);
+          await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
+          if (qty !== Number(line.quantity)) await this.setLineQuantity(tx, line, live, qty);
+          await tx.posTicketLine.update({ where: { id: line.id }, data: { note } });
+          payload = { lineId: line.id, name: line.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
+          break;
+        }
+        const r = picked;
         // Adet artmadıkça yalnız yeni seçilen bileşenin saati aranır.
         await assertSaleWindowOf(tx, ctx, r.children.map((c) => c.menuItemId).filter((id) => qty > Number(line.quantity) || !parts.includes(id ?? null)), at ?? now);
         await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);

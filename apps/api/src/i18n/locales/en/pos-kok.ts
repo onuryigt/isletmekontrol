@@ -110,6 +110,8 @@ const sozluk: Record<string, string> = {
   "Açılışta gösterilecek bölümü listeden seçin.": "Choose the area to open first from the list.",
   "Adisyon numarası 1 ile 9.999.999 arasında başlamalı.": "Ticket numbers must start between 1 and 9,999,999.",
   "Adisyon numarası başlangıcı yalnız işletme genelinde değiştirilebilir.": "The starting ticket number can only be changed for the whole business.",
+  "Fiyat listesi bu arada değişti. Listeyi yenileyip yeniden deneyin.": "The price list has changed meanwhile. Refresh the list and try again.",
+  "Bölüme özel fiyat henüz açılmadı: kasa ekranı bu fiyatı göstermiyor. Listeyi şimdilik şubeye bağlayın.": "Area-specific prices are not available yet: the till does not show them. Link the list to the branch for now.",
   "Bu bölüm bu terminalde kapalı.": "This area is not available on this terminal.",
   "Bu adla bir fiyat listesi var.": "There is already a price list with this name.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "You are not allowed to manage this business's price lists.",

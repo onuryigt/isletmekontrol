@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 const Trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
 export const MAX_LIST_PRICE = 1_000_000_000;
@@ -32,6 +32,8 @@ export class FillPriceListDto {
   @IsOptional() @IsIn([1, 5, 10, 25, 50, 100, 250, 500, 1000]) roundTo?: number;
   /** `CENTER`: merkez fiyatından; `LIST`: listedeki fiyattan, listede yoksa merkezden. */
   @IsIn(['CENTER', 'LIST']) from!: 'CENTER' | 'LIST';
+  /** `LIST` ile zorunlu: listenin okunduğu andaki `updatedAt`. */
+  @ValidateIf((d: FillPriceListDto) => d.from === 'LIST') @IsISO8601({ strict: true }) expectedUpdatedAt?: string;
   /** Yalnız bu kategorilerin ürünleri; boşsa hepsi. */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID('all', { each: true }) categoryIds?: string[];
 }

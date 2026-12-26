@@ -20,6 +20,11 @@ describe('fiyat listeleri', () => {
     const price = t.lines[0].unitPrice;
     return { price, ticket: t };
   };
+  // Bölüm bağı panelden henüz kapalı (kasa ekranı `areaPrices` okumuyor); fiyat kuralı bağ kayıttayken denenir.
+  const linkArea = async (listId: string, areaId: string) => {
+    await k.db.query('DELETE FROM pos_price_list_links WHERE area_id = $1', [areaId]);
+    await k.db.query('INSERT INTO pos_price_list_links (id, account_id, list_id, branch_id, area_id) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), k.A.accountId, listId, k.A.branchId, areaId]);
+  };
   const menu = async (channel = 'DINE_IN') => (await k.M().get('/pos/menu/terminal').query({ channel }).expect(200)).body;
 
   beforeAll(async () => {
@@ -39,7 +44,8 @@ describe('fiyat listeleri', () => {
     garden = (await api().put(`/pos-admin/price-lists/${garden.id}/prices`).send({ prices: [{ target: item(k.items.cay), price: 3_000 }] }).expect(200)).body;
     expect(garden.prices).toEqual([{ target: item(k.items.cay), name: 'Çay', centerPrice: 2_000, price: 3_000 }]);
     expect((await priced(area['Bahçe'].table)).price).toBe(2_000);
-    await api().put(`/pos-admin/price-lists/${garden.id}/links`).send({ branchIds: [], areaIds: [area['Bahçe'].id] }).expect(200);
+    expect((await api().put(`/pos-admin/price-lists/${garden.id}/links`).send({ branchIds: [], areaIds: [area['Bahçe'].id] }).expect(409)).body.code).toBe('POS_AREA_PRICES_NOT_READY');
+    await linkArea(garden.id, area['Bahçe'].id);
     expect((await priced(area['Bahçe'].table)).price).toBe(3_000);
     expect((await priced(area['Salon'].table)).price).toBe(2_000);
     expect((await priced(null)).price).toBe(2_000);
@@ -65,7 +71,7 @@ describe('fiyat listeleri', () => {
     expect((await priced(area['Salon'].table)).price).toBe(2_100);
     expect((await priced(area['Bahçe'].table)).price).toBe(3_000);
     // Yer başka listeye bağlanınca ilkinden çıkar.
-    await api().put(`/pos-admin/price-lists/${coast.id}/links`).send({ branchIds: [k.A.branchId], areaIds: [area['Bahçe'].id] }).expect(200);
+    await linkArea(coast.id, area['Bahçe'].id);
     expect((await priced(area['Bahçe'].table)).price).toBe(2_300);
     const lists = (await api().get('/pos-admin/price-lists').query({ businessId: k.A.businessId }).expect(200)).body.lists;
     expect(lists.find((l: any) => l.id === garden.id)).toMatchObject({ areaIds: [], branchIds: [], priceCount: 1 });
@@ -81,7 +87,8 @@ describe('fiyat listeleri', () => {
     const list = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Şube' }).expect(201)).body;
     const links = (body: object, status = 200) => api().put(`/pos-admin/price-lists/${list.id}/links`).send(body).expect(status);
     await api().put(`/pos-admin/price-lists/${list.id}/prices`).send({ prices: [{ target: item(kg), price: 25_000 }] }).expect(200);
-    await links({ branchIds: [k.A.branchId], areaIds: [area['Bahçe'].id] });
+    await links({ branchIds: [k.A.branchId], areaIds: [] });
+    await linkArea(list.id, area['Bahçe'].id);
     // Etikette 100,00 yazan ürün 100,00 tutar.
     const { ticket } = (await k.M().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body;
     const line = (await k.kit.cmd(k.M(), ticket, { type: 'ADD_ITEM', barcode: ean13('281234510000') } as any)).ticket.lines[0];
@@ -110,8 +117,7 @@ describe('fiyat listeleri', () => {
   });
 
   it('mutfağa giden kalem başka bölüme taşınıp adedi artınca fiyatını korur', async () => {
-    const at = (await api().put(`/pos-admin/price-lists/${garden.id}/links`).send({ branchIds: [], areaIds: [area['Bahçe'].id] }).expect(200)).body;
-    expect(at.prices[0].price).toBe(3_000);
+    await linkArea(garden.id, area['Bahçe'].id);
     let { ticket: t } = await priced(area['Bahçe'].table);
     t = (await k.M().post(`/pos/tickets/${t.id}/unlock`).expect(200)).body.ticket;
     expect(t.lines[0].sent).toBe(true);
@@ -121,6 +127,32 @@ describe('fiyat listeleri', () => {
     t = (await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay } as any)).ticket;
     // Yeni ürün salonun fiyatıyla girer (yukarıda yazılan kanal fiyatı 21,00).
     expect(t.total).toBe(8_100);
+  });
+
+  it('taslak kalemde yalnız not ya da adet değişince fiyat aynı kalır', async () => {
+    let { ticket: t } = await priced(area['Bahçe'].table);
+    t = (await k.kit.cmd(k.M(), t, { type: 'MOVE_TABLE', tableId: area['Salon'].table } as any)).ticket;
+    t = (await k.kit.cmd(k.M(), t, { type: 'UPDATE_LINE', lineId: t.lines[0].id, note: 'Açık' } as any)).ticket;
+    expect(t.lines[0]).toMatchObject({ note: 'Açık', unitPrice: 3_000, sent: false });
+    // Satış ekranı seçimi değişmese de gönderir.
+    t = (await k.kit.cmd(k.M(), t, { type: 'UPDATE_LINE', lineId: t.lines[0].id, quantity: 2, options: [], note: 'Koyu' } as any)).ticket;
+    expect(t.lines[0]).toMatchObject({ note: 'Koyu', quantity: 2, unitPrice: 3_000, total: 6_000 });
+  });
+
+  it('aynı zam iki kez gönderilince katlanmaz; ek ücretli seçenek eksi yazılamaz', async () => {
+    const list = (await api().post('/pos-admin/price-lists').send({ businessId: k.A.businessId, name: 'Zam', copyFromId: garden.id }).expect(201)).body;
+    const fill = (body: object, status: number) => api().post(`/pos-admin/price-lists/${list.id}/fill`).send({ from: 'LIST', percentBp: 1_000, ...body }).expect(status);
+    await fill({}, 400);
+    const once = (await fill({ expectedUpdatedAt: list.updatedAt }, 200)).body;
+    expect(once.prices.find((p: any) => p.target === item(k.items.cay)).price).toBe(3_300);
+    expect((await fill({ expectedUpdatedAt: list.updatedAt }, 409)).body.code).toBe('POS_PRICE_LIST_CHANGED');
+    const options = async (kind: string) => (await api().post('/pos/option-groups').send({ businessId: k.A.businessId, name: kind, kind, minSelect: kind === 'PORTION' ? 1 : 0, maxSelect: 1, options: [{ name: `${kind} A`, priceDelta: 100 }] }).expect(201)).body.id;
+    for (const [kind, status] of [['OPTION', 400], ['PORTION', 200]] as const) {
+      const groupId = await options(kind);
+      const optionId = (await k.db.query('SELECT id FROM pos_options WHERE group_id = $1', [groupId])).rows[0].id;
+      await api().put(`/pos-admin/price-lists/${list.id}/prices`).send({ prices: [{ target: `option:${optionId}`, price: -50 }] }).expect(status);
+    }
+    await api().delete(`/pos-admin/price-lists/${list.id}`).expect(200);
   });
 
   it('yabancı ürün, bölüm ve hesap geri çevrilir', async () => {

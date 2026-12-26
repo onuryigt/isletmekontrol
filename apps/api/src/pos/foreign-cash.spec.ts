@@ -1,4 +1,4 @@
-import { countForeign, foreignValue, sumForeign } from './foreign-cash';
+import { cashLines, countForeign, foreignValue, sumForeign } from './foreign-cash';
 
 const eur = (foreignAmount: number, tendered: number) => ({ kind: 'CASH', foreignCode: 'EUR', foreignAmount, tendered });
 
@@ -19,6 +19,15 @@ describe('dövizle nakit', () => {
     expect(() => countForeign([], [{ code: 'EUR', amount: 0 }, { code: 'USD', amount: 100 }])).toThrow();
     expect(countForeign([], [{ code: 'EUR', amount: 0 }])).toEqual({ lines: [], value: 0 });
     expect(countForeign([], [{ code: 'USD', amount: 0 }])).toEqual({ lines: [], value: 0 });
+  });
+  it('gün sonu fişinde döviz kendi satırındadır, nakit yalnız yerel paradır', () => {
+    const tl = (v: number) => `${(v / 100).toFixed(2)} TL`;
+    const rows = [eur(3_300, 163_000)];
+    const full = countForeign(rows, [{ code: 'EUR', amount: 3_300 }]);
+    expect(cashLines(50_000 + full.value, full.lines, tl)).toEqual([{ label: 'Nakit', value: '500.00 TL' }, { label: 'Nakit EUR', value: '33.00 = 1630.00 TL' }]);
+    const none = countForeign(rows);
+    expect(cashLines(50_000 + none.value, none.lines, tl)).toEqual([{ label: 'Nakit', value: '500.00 TL' }, { label: 'Nakit EUR', value: 'sayılmadı' }]);
+    expect(cashLines(50_000, undefined, tl)).toEqual([{ label: 'Nakit', value: '500.00 TL' }]);
   });
   it('gün toplamında sayılmamış kasa toplamı eksik bırakır', () => {
     const a = countForeign([eur(100, 4_400)], [{ code: 'EUR', amount: 100 }]).lines;

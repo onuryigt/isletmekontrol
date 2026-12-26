@@ -11,7 +11,7 @@ Sunucu hazır, ekran yapılmadı. Döviz tutarları dövizin yüzde biridir (25,
 - `PAY` komutu, nakit yöntemle: `foreign: { code, amount, rate }`, `tendered` gönderilmez, `mode: "FULL"` önerilir. `rate` ekranda görünen kurdur.
 - Karşılık = `round(amount × rate)`. Fazlası işletme biriminde para üstüdür (`change`), azı kısmi ödemedir.
 - 409 `POS_CURRENCY_RATE_CHANGED` (`currency`, `rate`: yeni kur): menüyü yenile, yeni tutarı göster. 409 `POS_CURRENCY_CLOSED`. 400 `POS_FOREIGN_INVALID` (nakit değil ya da `tendered` da var). 400 `POS_FOREIGN_OFFLINE`: internet yokken düğme kapalı olmalı.
-- Adisyonda ödeme satırı: `payments[].foreign { code, amount, rate }`; fişte de yazar. İade ve para üstü işletme birimindedir.
+- Adisyonda ödeme satırı: `payments[].foreign { code, amount, rate }`; fişte de yazar. İade ve para üstü işletme birimindedir. Gün sonu fişinde her döviz ayrı satırdadır ("Nakit EUR: 33,00 = 1.630,00 TL"); "Nakit" yalnız işletme biriminde sayılan paradır.
 
 ## Kasa sayımı
 - `GET /pos/day-end`: `foreignCurrencies` sayım formunda gösterilecek dövizler. O kasada döviz alındığını söylemez.

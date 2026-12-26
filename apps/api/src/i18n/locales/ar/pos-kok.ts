@@ -110,6 +110,8 @@ const sozluk: Record<string, string> = {
   "Açılışta gösterilecek bölümü listeden seçin.": "اختر قسم البداية من القائمة.",
   "Adisyon numarası 1 ile 9.999.999 arasında başlamalı.": "يجب أن يبدأ رقم الحساب بين 1 و9,999,999.",
   "Adisyon numarası başlangıcı yalnız işletme genelinde değiştirilebilir.": "لا يمكن تغيير رقم بداية الحساب إلا على مستوى المنشأة كلها.",
+  "Fiyat listesi bu arada değişti. Listeyi yenileyip yeniden deneyin.": "تغيّرت قائمة الأسعار في هذه الأثناء. حدّث القائمة وحاول مرة أخرى.",
+  "Bölüme özel fiyat henüz açılmadı: kasa ekranı bu fiyatı göstermiyor. Listeyi şimdilik şubeye bağlayın.": "أسعار الأقسام غير متاحة بعد: شاشة الصندوق لا تعرضها. اربط القائمة بالفرع حاليًا.",
   "Bu bölüm bu terminalde kapalı.": "هذا القسم غير متاح على هذا الجهاز.",
   "Bu adla bir fiyat listesi var.": "توجد قائمة أسعار بهذا الاسم.",
   "Bu işletmenin fiyat listelerini yönetme yetkiniz yok.": "ليس لديك صلاحية إدارة قوائم أسعار هذه المنشأة.",

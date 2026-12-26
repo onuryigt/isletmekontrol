@@ -105,9 +105,12 @@ export class PriceListsService {
       const [items, options] = [idsOf(prices, 'item'), idsOf(prices, 'option')];
       const [i, o] = await Promise.all([
         tx.posMenuItem.count({ where: { businessId, id: { in: items } } }),
-        tx.posOption.count({ where: { id: { in: options }, group: { businessId } } }),
+        tx.posOption.findMany({ where: { id: { in: options }, group: { businessId } }, select: { id: true, name: true, group: { select: { kind: true } } } }),
       ]);
-      if (i !== items.length || o !== options.length || prices.some((p) => p.target.startsWith('item:') && (p.price ?? 0) < 0)) throw new BadRequestException(tmsg('Listede bu işletmede olmayan ürün ya da seçenek var.'));
+      if (i !== items.length || o.length !== options.length || prices.some((p) => p.target.startsWith('item:') && (p.price ?? 0) < 0)) throw new BadRequestException(tmsg('Listede bu işletmede olmayan ürün ya da seçenek var.'));
+      // Satış ekranı ek ücreti eksi olan seçeneği satmaz; yalnız boy (porsiyon) ürünü ucuzlatabilir.
+      const minus = o.find((x) => x.group.kind !== 'PORTION' && prices.some((p) => p.target === `option:${x.id}` && (p.price ?? 0) < 0));
+      if (minus) throw new BadRequestException(tmsg('{name}: ek fiyat eksi olamaz.', { name: minus.name }));
       await this.replace(tx, access.accountId, id, prices);
       return { meta: { prices: prices.length } };
     });
@@ -122,6 +125,11 @@ export class PriceListsService {
   fill(access: Access, id: string, dto: FillPriceListDto) {
     if (dto.percentBp === undefined && dto.amount === undefined) throw new BadRequestException(tmsg('Yüzde ya da tutar girin.'));
     return this.write(access, id, async (tx, { businessId }) => {
+      // Listedeki fiyata yapılan zam yinelenirse katlanır: istek, gördüğü listenin hâlâ aynı olduğunu söyler.
+      if (dto.from === 'LIST') {
+        const { updatedAt } = await tx.posPriceList.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } });
+        if (updatedAt.getTime() !== new Date(dto.expectedUpdatedAt!).getTime()) throw new ConflictException({ statusCode: 409, code: 'POS_PRICE_LIST_CHANGED', message: tmsg('Fiyat listesi bu arada değişti. Listeyi yenileyip yeniden deneyin.') });
+      }
       const items = await tx.posMenuItem.findMany({ where: { businessId, archivedAt: null, openPrice: false, ...(dto.categoryIds?.length ? { menuCategoryId: { in: dto.categoryIds } } : {}) }, select: { id: true, name: true, price: true } });
       const old = new Map(dto.from === 'LIST' ? (await tx.posPriceListPrice.findMany({ where: { listId: id } })).map((p) => [p.target, p.price]) : []);
       const step = dto.roundTo ?? 1;
@@ -146,6 +154,8 @@ export class PriceListsService {
       if (branches.length !== dto.branchIds.length || areas.length !== dto.areaIds.length) throw new BadRequestException(tmsg('Seçilen şube ya da bölüm bu işletmede yok.'));
       // Arşivdeki bölüm yanıtta görünmez; bağı kalır ki geri alınınca fiyatı değişmesin.
       const linked = await tx.posPriceListLink.findMany({ where: { listId: id } });
+      // Kasa ekranı `areaPrices` alanını okumadan bölüm bağlanırsa kasa bir tutar gösterir, sunucu başka tutar yazar. Var olan bağ kalır.
+      if (dto.areaIds.some((a) => !linked.some((l) => l.areaId === a))) throw new ConflictException({ statusCode: 409, code: 'POS_AREA_PRICES_NOT_READY', message: tmsg('Bölüme özel fiyat henüz açılmadı: kasa ekranı bu fiyatı göstermiyor. Listeyi şimdilik şubeye bağlayın.') });
       const open = await openAreas(tx, linked);
       const dropped = linked.filter((l) => !l.areaId || open.has(l.areaId)).map((l) => l.id);
       await tx.posPriceListLink.deleteMany({ where: { OR: [{ id: { in: dropped } }, { areaId: { in: dto.areaIds } }, { areaId: null, branchId: { in: dto.branchIds } }] } });

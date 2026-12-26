@@ -32,7 +32,7 @@ import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseR
 import { checks, mismatches, offlineChecks, period, type Period, pulse, report, reportArea, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, kindCounts, money, reason, refuse, sameSession, sum, tillRequired } from './rules';
-import { countForeign } from '../foreign-cash';
+import { cashLines, countForeign } from '../foreign-cash';
 import { coverAtClose, dayExpired, tillState } from './session-day';
 import { cashInTill, clearTillCash, onlySession, systemTotals, tillCash, tillCashView } from './till-cash';
 import { MAIN_TILL, openMinutes, overdueTill } from './tills';
@@ -796,7 +796,7 @@ export class DrawerService {
       { label: 'ÖKC', value: zLabel(fiscalZ) },
       ...(fiscalZ.difference ? [{ label: 'ÖKC farkı', value: tl(fiscalZ.difference) }] : []),
       { label: 'Açılış', value: tl(d.totals.opening) }, { label: 'Gider', value: tl(system.expenses) }, { label: 'Cari tahsilat', value: tl(system.collections) },
-      { label: 'Kurye nakdi', value: tl(system.courier) }, { label: 'Nakit', value: tl(count.cash) }, { label: 'Kart', value: tl(count.card) },
+      { label: 'Kurye nakdi', value: tl(system.courier) }, ...cashLines(count.cash, count.foreign, tl), { label: 'Kart', value: tl(count.card) },
       ...count.banks.map(b => ({ label: b.name, value: tl(b.amount) })), { label: 'Mobil', value: tl(count.mobile) }, { label: 'Fark', value: tl(count.totalDiff) },
     ]) : undefined;
     const saved = await saveClosing(tx, ctx, { businessDate: new Date(p.day), sessions: d.sessions, stats, money: d.rows, totals: d.totals, fiscalZ, closes: d.closes,

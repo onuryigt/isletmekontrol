@@ -812,7 +812,7 @@ async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
   }
 }
 
-/** Terminalde gizli bölümün masasında yeni adisyon açılmaz, oraya adisyon taşınmaz. Seçilen bölümlerin hepsi kaldırılmışsa kural yok. */
+/** Terminalde gizli bölümün masasında yeni adisyon açılmaz, oraya adisyon ya da ürün taşınmaz, oradakiyle birleştirilmez. Seçilen bölümlerin hepsi kaldırılmışsa kural yok. */
 export async function assertAreaVisible(tx: Tx, branchId: string, areaIds: string[], areaId: string) {
   if (!areaIds.length || areaIds.includes(areaId) || !(await tx.posArea.count({ where: { id: { in: areaIds }, branchId, archivedAt: null } }))) return;
   throw new ForbiddenException({ statusCode: 403, code: 'POS_AREA_HIDDEN', message: tmsg('Bu bölüm bu terminalde kapalı.') });
@@ -850,6 +850,8 @@ async function loadTarget(env: OpsEnv, id: string) {
   if (target.status !== 'OPEN') throw new ConflictException({ statusCode: 409, code: 'TICKET_CLOSED', message: tmsg('#{number} adisyonu kapanmış.', { number: target.number }) });
   const held = lockOf(target, env.now.getTime());
   if (held && held.membershipId !== env.ctx.membershipId) throw env.host.lockedError(target, held);
+  const table = target.tableId && env.settings.areaIds.length ? await env.tx.posTable.findUnique({ where: { id: target.tableId }, select: { areaId: true } }) : null;
+  if (table) await assertAreaVisible(env.tx, env.ctx.branchId, env.settings.areaIds, table.areaId);
   return target;
 }
 

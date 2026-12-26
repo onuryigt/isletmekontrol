@@ -440,7 +440,7 @@ export class PosFloorAdminService {
       }
       const row = await tx.posArea.update({ where: { id }, data: { layoutVersion: { increment: 1 }, updatedByName: await actorName(tx, access) }, include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } } });
       await audit(tx, access, { action: 'pos.tables_bulk', entityType: 'PosArea', entityId: id, meta: { count: created.length } });
-      return { view: { ...this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), created }, branchId: a.branchId };
+      return { view: { ...this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), created, requested: dto.count }, branchId: a.branchId };
     });
     this.events.publish(res.branchId, { type: 'floor' });
     return res.view;

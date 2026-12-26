@@ -41,6 +41,15 @@ export function countForeign(payments: ForeignPaid[], counted: ForeignCount[] = 
   return { lines, value };
 }
 
+/** Sayılan dövizin, `countForeign` ile sayıma katılan karşılığı. */
+const countedValue = (l: ForeignLine) => (l.counted === null ? 0 : l.counted === l.expected || !l.expected ? l.value : Math.round((l.counted * l.value) / l.expected));
+
+/** Gün sonu fişi: döviz kendi satırında, "Nakit" yalnız işletme biriminde sayılan paradır. */
+export function cashLines(cash: number, foreign: ForeignLine[] = [], format: (v: number) => string): { label: string; value: string }[] {
+  const units = foreign.map((l) => ({ label: `Nakit ${l.code}`, value: l.counted === null ? 'sayılmadı' : `${format(l.counted).replace(/ TL$/, '')} = ${format(countedValue(l))}` }));
+  return [{ label: 'Nakit', value: format(cash - foreign.reduce((a, l) => a + countedValue(l), 0)) }, ...units];
+}
+
 /** Birkaç kasanın gün toplamı. */
 export function sumForeign(all: (ForeignLine[] | undefined)[]): ForeignLine[] {
   const total = new Map<string, ForeignLine>();
