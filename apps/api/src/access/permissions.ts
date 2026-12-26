@@ -100,6 +100,10 @@ export const PERMISSIONS = [
   // Sadakat (55. aşama, LOYALTY modülü). Programı değiştirmek için LOYALTY_MANAGE işletmeyi kapsamalıdır.
   { key: 'LOYALTY_MANAGE', label: 'Sadakat programını, üyeleri ve sadakat raporunu yönet', group: 'Sadakat', scopes: ABR },
   { key: 'LOYALTY_OPERATE', label: 'Sadakat üyesi kaydet, puan ver ve ödül kullandır', group: 'Sadakat', scopes: ABR },
+  // Müşteri uygulaması. Geçiş, o güne kadar LOYALTY_MANAGE izni olan rollere üçünü de verdi.
+  { key: 'MOBILE_CONTENT', label: 'Müşteri uygulamasının içeriğini ve şube bilgilerini yönet', group: 'Sadakat', scopes: AB },
+  { key: 'MOBILE_NOTIFY', label: 'Müşteri uygulamasından üyelere bildirim gönder', group: 'Sadakat', scopes: AB },
+  { key: 'MOBILE_PAYMENT', label: 'Müşteri uygulamasından alınan ödemeleri gör ve iade et', group: 'Sadakat', scopes: AB },
   // Operasyon denetimi (44. aşama). Soru bankası ve formlar hesap geneldir; düzenlemek için
   // INSPECTION_MANAGE işletme ya da hesap kapsamında olmalıdır. Şube kapsamında şubenin denetimlerini planlar.
   { key: 'INSPECTION_MANAGE', label: 'Denetim soru bankasını ve formlarını yönet, şubeye denetim planla, düzeltici görev aç', group: 'Operasyon denetimi', scopes: ABR },

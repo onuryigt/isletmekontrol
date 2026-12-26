@@ -527,6 +527,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LoyaltyBirthdaySend: 'accountId',
   // k4-sadakat 6: mobil ödemede kısmi iade.
   MobilePaymentRefund: 'accountId',
+  MobileFile: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */
