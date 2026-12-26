@@ -88,7 +88,7 @@ function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
                   ],
                 })}
                 footer={
-                  <Typography variant="body2" sx={{ mt: 1, mb: 2, fontWeight: 700, ...NUM }}>
+                  <Typography variant="body2" sx={{ mt: 1, mb: 2, fontWeight: 700, ...NUM, whiteSpace: 'normal' }}>
                     {translate('Toplam: {n} fatura · matrah {matrah} · KDV {kdv}', { n: r.totals.invoiceCount, matrah: fmtMoney(r.totals.base), kdv: fmtMoney(r.totals.vat) })}
                   </Typography>
                 }

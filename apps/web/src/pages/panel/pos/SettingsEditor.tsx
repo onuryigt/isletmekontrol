@@ -198,7 +198,7 @@ export function SettingsEditor({
                         )}
                       </Stack>
                     </Box>
-                    {!isBool && <Box sx={{ minWidth: 0, maxWidth: { xs: '100%', md: ['colorRules', 'languages'].includes(m.key) ? '100%' : '50%' } }}>{control(m.key, translate(m.label))}</Box>}
+                    {!isBool && <Box sx={{ minWidth: { xs: 0, md: ['colorRules', 'languages'].includes(m.key) ? 0 : 280 }, maxWidth: { xs: '100%', md: ['colorRules', 'languages'].includes(m.key) ? '100%' : '50%' } }}>{control(m.key, translate(m.label))}</Box>}
                   </Stack>
                 );
               })}

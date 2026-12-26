@@ -15,6 +15,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Typography,
@@ -95,6 +96,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                 {t('E-posta bildirimleri bu sunucuda henüz açılmadı. Seçimleriniz saklanır, açıldığında geçerli olur.')}
               </Alert>
             )}
+            <TableContainer>
             <Table size="small" aria-label={t('Bildirim türleri')}>
               <TableHead>
                 <TableRow>
@@ -134,6 +136,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
                 })}
               </TableBody>
             </Table>
+            </TableContainer>
             {!!data.mutedKinds?.length && (
               <>
                 <Divider sx={{ my: 2 }} />

@@ -262,22 +262,22 @@ export function InspectionsPage() {
       {data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Denetim')} value={data.totals.count} note={translate('{completed} tamamlandı', { completed: data.totals.completed })} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Ortalama puan')} value={pctText(data.totals.avgPct)} note={translate('Tamamlananlar')} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Geçme oranı')} value={pctText(data.totals.passRate)} note={translate('{failed} denetim kaldı', { failed: data.totals.failed })} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Kritik uygunsuzluk')} value={data.totals.criticalFails} note={translate('Denetim sayısı')} trend={data.totals.criticalFails ? 'bad' : 'neutral'} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Açık / geciken')} value={`${data.totals.open} / ${data.totals.overdue}`} note={translate('Planlı ya da süren')} />
             </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
+            <Grid size={{ xs: 6, md: 4, xl: 2 }}>
               <StatTile label={translate('Açık düzeltici görev')} value={data.totals.openTasks} note={translate('Tamamlananlardan')} />
             </Grid>
           </Grid>

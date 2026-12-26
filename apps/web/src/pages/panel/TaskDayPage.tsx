@@ -97,7 +97,7 @@ function DayTable({ tasks, onReview }: { tasks: DayTask[]; onReview(task: Task):
                     </Typography>
                   )}
                 </TableCell>
-                <TableCell>
+                <TableCell sx={{ minWidth: 140 }}>
                   <Typography variant="body2">{t.targetLabel ?? t.assigneeName ?? translate('Şubedeki herkes')}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     {[t.targetKindLabel, t.branchName].filter(Boolean).join(' · ')}

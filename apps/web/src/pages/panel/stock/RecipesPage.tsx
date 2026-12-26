@@ -299,10 +299,10 @@ function RecipeForm({ target, businessId, recipe, loadError, onClose }: { target
                     <ProductPicker products={products} value={stockProductId} onChange={(p) => setStockProductId(p?.id ?? '')} label={t('Yarı mamul kartı')} required fullWidth />
                   )}
                 </Grid>
-                <Grid size={{ xs: 6, sm: 3 }}>
+                <Grid size={{ xs: 12, sm: 3 }}>
                   <QtyField label={t('Verim')} value={yieldQty} onChange={setYieldQty} unit={recipe?.stockProductUnit ?? units.find((u) => u.id === products.find((p) => p.id === stockProductId)?.unitId)?.abbreviation} fullWidth required />
                 </Grid>
-                <Grid size={{ xs: 6, sm: 3 }}>
+                <Grid size={{ xs: 12, sm: 3 }}>
                   <FormControlLabel control={<Checkbox checked={explode} onChange={(e) => setExplode(e.target.checked)} />} label={t('Satışta malzemelerinden düş')} />
                 </Grid>
               </Grid>

@@ -296,7 +296,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
         </CardContent>
       </Card>
 
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+      <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
         <IconButton aria-label={translate('Önceki dönem')} disabled={!r.previous} onClick={() => r.previous && setDay(r.previous)}>
           <ChevronLeftIcon />
         </IconButton>
@@ -312,7 +312,7 @@ function PlanDetail({ id, onBack }: { id: string; onBack(): void }) {
           <Chip size="small" label={translate('Dönem bitti')} />
         )}
         {!r.period.ended && (
-          <Box sx={{ flex: 1, maxWidth: 260, ml: 1 }}>
+          <Box sx={{ flex: '1 1 160px', maxWidth: 260 }}>
             <PeriodMeter start={r.period.start} end={r.period.end} ended={r.period.ended} />
           </Box>
         )}
@@ -974,7 +974,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
                 label={translate('Roller (pozisyon)')}
                 value={f.roleIds}
                 onChange={(e) => set({ roleIds: (typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value) as string[] })}
-                slotProps={{ select: { multiple: true, renderValue: (v) => ((v as string[]).length ? (v as string[]).map((id) => staffRoles.find((r) => r.id === id)?.name ?? '').join(', ') : translate('Hepsi')) } }}
+                slotProps={{ inputLabel: { shrink: true }, select: { multiple: true, displayEmpty: true, renderValue: (v) => ((v as string[]).length ? (v as string[]).map((id) => staffRoles.find((r) => r.id === id)?.name ?? '').join(', ') : translate('Hepsi')) } }}
                 helperText={translate('Boş: şubedeki herkes')}
                 fullWidth
               >
@@ -989,7 +989,7 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
                 label={translate('Yalnızca bu kişiler')}
                 value={f.memberIds}
                 onChange={(e) => set({ memberIds: (typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value) as string[] })}
-                slotProps={{ select: { multiple: true, renderValue: (v) => ((v as string[]).length ? translate('{length} kişi', { length: (v as string[]).length }) : translate('Hepsi')) } }}
+                slotProps={{ inputLabel: { shrink: true }, select: { multiple: true, displayEmpty: true, renderValue: (v) => ((v as string[]).length ? translate('{length} kişi', { length: (v as string[]).length }) : translate('Hepsi')) } }}
                 helperText={translate('Boş: rol ve şubeye uyan herkes')}
                 fullWidth
               >
