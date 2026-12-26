@@ -1006,6 +1006,8 @@ const sozluk: Record<string, string> = {
   "İstek ödemeye dönüştü; ödemeyi silin.": "Запрос уже превращён в платёж; удалите платёж.",
   "İsteğin süresi doldu. Kasadan yeni QR isteyin.": "Срок действия запроса истёк. Попросите на кассе новый QR-код.",
   "İzin verilen oranlar: {rates}.": "Допустимые ставки: {rates}.",
+  "İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.": "Скидки вместе превышают максимально допустимую ставку ({max} %).",
+  "İşlem yapılacak ürünleri seçin.": "Выберите позиции, к которым применить действие.",
   "İş günü": "Рабочий день",
   "İşaret": "Отметка",
   "İşaret geçersiz.": "Недопустимая отметка.",

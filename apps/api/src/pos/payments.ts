@@ -54,7 +54,7 @@ import { paidOut } from './refund-rule';
 import { NOT_COLLECTED, pointsBack, quoteRefund, refundablePayments, serviceOf, sharesOf, type RefundLine } from './refund-quote';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
-import { allocateOpen, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
+import { allocateOpen, equalShare, isValidSplitParts, itemShares, sameShare, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, gateAppAmount, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
 import { lockAccounts } from './account-matching';
 import { cashOf, takeCash, type CashOver } from './cash-limit';
@@ -238,6 +238,12 @@ async function findMethod(env: PayEnv, id: string | undefined) {
 function assertMethodRole(env: PayEnv, method: { name: string; roleIds: string[] }) {
   if (!env.ctx.membershipId || env.proof?.kioskMemberId || env.dto.offline || !methodRestricted(method, env.ctx.access)) return;
   throw new ForbiddenException({ statusCode: 403, code: 'POS_METHOD_ROLE', message: tmsg('{name} ile ödemeyi rolünüz alamaz. Yetkili birinden isteyin ya da başka yöntem seçin.', { name: method.name }) });
+}
+
+/** Sadakat kullanılan adisyonda izinsiz yöntem. */
+async function assertLoyaltyMethod({ tx, ctx, t }: PayEnv, method: { name: string; kind: string; loyaltyAllowed: boolean }, live: PaymentRow[]) {
+  if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', tmsg('Sadakat kullanılan adisyonda {name} ile ödeme alınamaz.', { name: method.name }));
+  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef }, method);
 }
 
 /** Bahşiş yöntemin tavanını aşamaz. Bağlantı kesikken alınmış bahşiş reddedilmez. */
@@ -494,8 +500,7 @@ async function pay(env: PayEnv) {
     throw unprocessable('PAYMENT_EXCEEDS_REMAINING', tmsg('Tutar kalan tutardan ({remaining}) fazla.', { remaining: tl(Math.max(0, remaining)) }), { remaining: Math.max(0, remaining), amount });
   }
   // Sadakatli adisyonda izinsiz yöntem (Kardo `loyalty_payment_method_not_allowed`).
-  if (!method.loyaltyAllowed && live.some((p) => p.kind === 'LOYALTY')) throw unprocessable('METHOD_NOT_LOYALTY', tmsg('Sadakat kullanılan adisyonda {name} ile ödeme alınamaz.', { name: method.name }));
-  await assertMethodLoyaltyAllowed(tx, { id: t.id, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef }, method);
+  await assertLoyaltyMethod(env, method, live);
   const special = SPECIAL_KINDS.includes(method.kind);
   const tip = dto.tip ?? 0;
   if (tip > 0) {
@@ -776,16 +781,25 @@ async function paymentRestore(env: PayEnv) {
   const p = findPayment(env, env.dto.paymentId);
   if (p.status !== 'VOIDED') throw bad('POS_PAYMENT_STATE', tmsg('Yalnız silinmiş ödeme geri alınır.'));
   if (SPECIAL_KINDS.includes(p.kind) || TERMINAL_SOURCES.includes(p.source) || p.refundedAmount > 0 || (await mobilePaymentOf(tx, p))) throw conflict('POS_PAYMENT_NOT_RESTORABLE', tmsg('Bu ödemenin parası geri verildi ya da hesabı geri alındı. Ödemeyi yeniden alın.'));
-  const total = priceOf(env.t).total;
-  const s = paymentSums(livePayments(env.t));
+  const live = livePayments(env.t);
+  // Silinmiş yöntemle alınmış ödeme geri gelir; duran yöntemin bugünkü kısıtları aranır.
+  const method = p.paymentMethodId ? await tx.posPaymentMethod.findUnique({ where: { id: p.paymentMethodId } }) : null;
+  if (method) {
+    assertMethodRole(env, method);
+    await assertLoyaltyMethod(env, method, live);
+  }
+  const pricing = priceOf(env.t);
+  const total = pricing.total;
+  const s = paymentSums(live);
   const remaining = total - s.paid - s.pending;
   if (p.amount > remaining) throw conflict('POS_PAYMENT_EXCEEDS', tmsg('Silinen ödeme ({amount}) kalan tutardan ({remaining}) fazla. Kalan tutarı yeniden alın.', { amount: tl(p.amount), remaining: tl(Math.max(0, remaining)) }), { remaining });
-  const top = new Map(env.top.map((l) => [l.id, l]));
+  const lines = new Map(shareLines(env.t, pricing).map((l) => [l.id, l]));
   for (const x of (p.lineShares as { lineId: string; quantity: number; amount: number }[] | null) ?? []) {
-    const line = top.get(x.lineId);
-    if (!line || Number(line.paidQuantity) + x.quantity > Number(line.quantity) + 1e-9) throw conflict('POS_PAYMENT_LINES_CHANGED', tmsg('Bu ödemenin ürünleri değişti ya da başka ödemeyle ödendi. Ödemeyi yeniden alın.'));
+    const line = lines.get(x.lineId);
+    if (!line || !sameShare(line, x)) throw conflict('POS_PAYMENT_LINES_CHANGED', tmsg('Bu ödemenin ürünleri değişti ya da başka ödemeyle ödendi. Ödemeyi yeniden alın.'));
   }
-  const cashLimit = p.kind === 'CASH' ? await ticketCash(env, p.id, livePayments(env.t), p.amount) : null;
+  await settleDrafts(env);
+  const cashLimit = p.kind === 'CASH' ? await ticketCash(env, p.id, live, p.amount) : null;
   await tx.posTicketPayment.update({ where: { id: p.id }, data: { status: 'SUCCESS', voidedAt: null, voidedByName: null, voidReason: null, voidNote: null } });
   await applyLineShares(tx, p.lineShares, 1);
   env.event.amount = p.amount;

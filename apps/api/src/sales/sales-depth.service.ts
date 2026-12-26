@@ -2500,7 +2500,7 @@ export class SalesDepthService {
     const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`s.discount_total > 0`, ...this.saleFilters(ctx.q)]);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${key} AS label, COUNT(*)::int AS n,
-        SUM(COALESCE((SELECT GREATEST(1, (t.discount_type IS NOT NULL)::int + jsonb_array_length(t.extra_discounts) + (t.promo_discount>0)::int +
+        SUM(COALESCE((SELECT GREATEST(1, (CASE WHEN t.discount_type IS NULL THEN 0 ELSE 1 + jsonb_array_length(t.extra_discounts) END) + (t.promo_discount>0)::int +
           (SELECT COUNT(*) FROM pos_ticket_lines l WHERE l.ticket_id=t.id AND l.account_id=t.account_id
             AND l.removed_at IS NULL AND l.discount_type IS NOT NULL))
           FROM pos_tickets t WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id LIMIT 1),

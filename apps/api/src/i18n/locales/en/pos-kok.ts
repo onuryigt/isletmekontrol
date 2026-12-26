@@ -973,6 +973,8 @@ const sozluk: Record<string, string> = {
   "İstek ödemeye dönüştü; ödemeyi silin.": "The request has become a payment; delete the payment.",
   "İsteğin süresi doldu. Kasadan yeni QR isteyin.": "The request has expired. Ask the register for a new QR code.",
   "İzin verilen oranlar: {rates}.": "Allowed rates: {rates}.",
+  "İndirimlerin toplamı izin verilen en yüksek oranı (%{max}) aşıyor.": "The combined discounts exceed the highest allowed rate ({max}%).",
+  "İşlem yapılacak ürünleri seçin.": "Select the items to apply this to.",
   "İş günü": "Business day",
   "İşaret": "Mark",
   "İşaret geçersiz.": "Invalid mark.",
