@@ -272,6 +272,26 @@ describe('pano dönem görünümü', () => {
     trend: null,
   });
 
+  it('panoda son satış ile kasa bağlantı hatasını ilgili şubede gösterir', async () => {
+    const data = period('today');
+    const first = data.sales!.branches[0];
+    data.sales!.branches.push({ ...first, id: 'b2', name: 'Moda' });
+    renderApp('/panel', {
+      ...signedIn, routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /overview/period': data,
+        'GET /overview/freshness': {
+          asOf: data.asOf, counts: { ERROR: 1, STALE: 0 }, sources: [],
+          branches: [{ branchId: 'b2', lastSaleAt: '2026-12-16T09:17:00Z', state: 'ERROR', late: true, openNow: true }],
+        },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Şubelere göre satış' });
+    const error = await within(table).findByText('Bağlantı hatası');
+    expect(error.closest('tr')).toHaveTextContent(/Moda.*Son satış.*:17/);
+    expect(within(table).getByText('Kadıköy').closest('tr')).not.toHaveTextContent('Bağlantı hatası');
+  });
+
   it('hazır dönem seçilince adres ve sorgu değişir', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel', {
