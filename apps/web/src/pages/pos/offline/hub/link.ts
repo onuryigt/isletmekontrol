@@ -901,7 +901,7 @@ export class HubLink {
     const old = kitchen(view.ticket.lines.filter(l => l.sent == null && !isTmpLine(l.id)));
     const mismatch = plan.mismatch || old.mismatch;
     const check = mismatch ? { kitchenCheck: true, kitchenQuantityMismatch: true }
-      : old.jobs.length || old.missed.length ? { kitchenCheck: true } : {};
+      : old.jobs.length || old.missed.length ? { kitchenCheck: true, kitchenHistoryUnknown: true } : {};
     const missed: HubPrintReport['missed'] = plan.missed.map(m => ({ station: m.station, reason: 'NO_PRINTER' }));
     // Çekmeceyi yalnız parayı alan cihaz açar. İstemcinin kendi fişini tekrarlama.
     const hasReceipt = marks.some(mark => mark.endsWith(':RECEIPT'));
@@ -965,10 +965,10 @@ export class HubLink {
       const report: HubPrintReport = {
         by: 'hub', done: true, marks: combined, missed: [...missed, ...failed],
         ...(billPending ? { unsure: true } : {}),
-        ...check, ...(kitchenPending ? { kitchenCheck: true } : {}),
+        ...check, ...(kitchenPending ? { kitchenCheck: true, kitchenHistoryUnknown: false } : {}),
       };
       if (billPending) {
-        const text = label + ': Fiş veya çekmece sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.';
+        const text = label + ': Ödeme fişi sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.';
         this.printIssue = { at: this.now(), text };
         this.d.notify?.('warning', text);
       }
@@ -1287,10 +1287,11 @@ export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed' | 'noR
 }
 
 /** Ana kasanın basamadıkları, ekranda okunacak biçimde. */
-export function missedText(r: Pick<HubPrintReport, 'missed' | 'kitchenCheck' | 'kitchenQuantityMismatch'>): string {
+export function missedText(r: Pick<HubPrintReport, 'missed' | 'kitchenCheck' | 'kitchenHistoryUnknown' | 'kitchenQuantityMismatch'>): string {
   if (r.kitchenCheck) {
     const failed = r.missed.length ? ' ' + missedText({ missed: r.missed }) : '';
     if (r.kitchenQuantityMismatch) return 'Kasaların bildirdiği miktarlar farklı. Yeniden göndermeden önce miktarı mutfakta kontrol edin.' + failed;
+    if (r.kitchenHistoryUnknown) return 'Önceki ürünlerin gönderim bilgisi yok. Yeniden göndermeden önce mutfakta kontrol edin.' + failed;
     return 'Mutfak fişinin durumu belirsiz. Tekrar göndermeden önce mutfakta kontrol edin.' + failed;
   }
   if (r.missed.some((m) => m.reason === 'NO_KIT')) return 'ana kasa fiş basamıyor (yazdırma paketi yok ya da kasa uygulaması yanıt vermiyor); fiş internet gelince basılacak.';
@@ -1302,7 +1303,7 @@ export function missedText(r: Pick<HubPrintReport, 'missed' | 'kitchenCheck' | '
 export function describeHubPrint(r: HubPrintReport, payment = false): { severity: 'info' | 'warning'; text: string } | null {
   if (payment) {
     const alerts = [];
-    if (r.unsure) alerts.push('Ana kasada fiş veya çekmece sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.');
+    if (r.unsure) alerts.push('Ana kasada ödeme fişi sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.');
     if (r.missed.length || r.kitchenCheck) alerts.push(`Ödeme fişi (ana kasa): ${missedText(r)}`);
     if (alerts.length) return { severity: 'warning', text: alerts.join(' ') };
     return null;

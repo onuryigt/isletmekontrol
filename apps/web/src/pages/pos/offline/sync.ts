@@ -1349,15 +1349,18 @@ export class SyncEngine {
           if (cmd?.type === 'ADD_ITEM') {
             for (const line of tmpIdsOf(cmd, x.opId)) movedLines[line] = line;
             keep.push(x);
-          } else if (cmd?.type === 'SEND' && cmd.localPrinted?.some(m => m.includes(':KITCHEN:'))) {
+          } else if (cmd?.type === 'SEND') {
             // Basılan eklemelerin arkasındaki gönderimi sırasıyla ve ilk işlem numarasıyla koru.
             // Eski adisyona ait kalemleri taşıma. Boş seçim, tüm adisyon anlamına gelir.
             const selected = cmd.lineIds?.length ? cmd.lineIds.filter(id => Object.hasOwn(movedLines, id)) : null;
             if (selected ? selected.length : Object.keys(movedLines).length) {
               const carried = new Set(selected ?? Object.keys(movedLines));
-              const localPrinted = movedKitchenMarks(cmd.localPrinted, x.hubPrint, carried);
-              keep.push({ ...x, cmd: { ...cmd, ...(selected ? { lineIds: selected } : {}), localPrinted } });
+              const localPrinted = cmd.localPrinted && movedKitchenMarks(cmd.localPrinted, x.hubPrint, carried);
+              keep.push({ ...x, cmd: { ...cmd, ...(selected ? { lineIds: selected } : {}), ...(localPrinted ? { localPrinted } : {}) } });
             } else drop.push(x);
+          } else if (cmd?.type === 'PAY' && cmd.localPrinted?.length) {
+            const localPrinted = movedKitchenMarks(cmd.localPrinted, x.hubPrint, new Set(Object.keys(movedLines)));
+            keep.push({ ...x, cmd: { ...cmd, localPrinted } });
           } else if (cmd?.type === 'PAY' || isTmpLine(cmdLineId(cmd))) keep.push(x);
           else drop.push(x);
         }

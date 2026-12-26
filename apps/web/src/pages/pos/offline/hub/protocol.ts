@@ -141,14 +141,15 @@ export interface HubPrintReport {
   marks: string[];
   /**
    * Ana kasanın basamadıkları. `NO_PRINTER`: istasyonun yazıcısı ana kasanın
-   * paketinde yok (ör. başka kasaya USB ile bağlı); `FAILED`: yazıcı basamadı ya
-   * da teslim belirsiz; `NO_KIT`: ana kasada yazdırma paketi yok ya da kasa
+   * paketinde yok (ör. başka kasaya USB ile bağlı); `FAILED`: teslim edilmediği kesin; `NO_KIT`: ana kasada yazdırma paketi yok ya da kasa
    * uygulaması yanıt vermiyor. Bunlar için `localPrinted` yazılmaz: internet
    * gelince sunucu basar.
    */
   missed: { station: string; reason: 'NO_PRINTER' | 'FAILED' | 'NO_KIT' }[];
   /** Gönderim bilgisi, yazıcı yanıtı veya basılan miktar kontrol gerektiriyor. */
   kitchenCheck?: boolean;
+  /** Eski kalemin gönderim bilgisi yok, bu işlemde mutfağa basım denenmedi. */
+  kitchenHistoryUnknown?: boolean;
   /** Aynı yazıcıya düşen miktar iki kasada farklı. */
   kitchenQuantityMismatch?: boolean;
 }

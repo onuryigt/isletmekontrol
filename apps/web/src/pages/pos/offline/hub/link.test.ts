@@ -1570,6 +1570,20 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     expect(JSON.stringify(bills[0].document?.lines)).toContain('İlk ödeme');
   });
 
+  it('yalnız ödeme fişi belirsizse iki kasada da ödeme fişi uyarısı gösterilir', async () => {
+    const k = await kitchenPair({ print: async () => ({}) });
+    saveKit(billKit(), k.hub.store);
+    await known(k, 's4');
+    const draft = payEntry('s4', 30000, 30000);
+    expect((await take(k, draft, [])).kind).toBe('accepted');
+    await k.hub.link.fast();
+    await k.client.link.slow();
+    for (const notes of [k.notes.hub, k.notes.client]) {
+      expect(notes.join(' ')).toMatch(/ödeme fişi.*belirsiz/i);
+      expect(notes.join(' ')).not.toMatch(/mutfak fiş/i);
+    }
+  });
+
   it('yazıcısı olmayan ikinci kasanın fişini ana kasa basar (çekmeceyi açmaz); işaret iki kayda da yazılır, buluta bir kez', async () => {
     const k = await kitchenPair({ waitForever: false });
     saveKit(billKit(), k.hub.store);
