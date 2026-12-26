@@ -339,7 +339,7 @@ describe('rezervasyon denetimi', () => {
       expect(await left(seated.body.ticket.id)).toEqual([]);
     });
 
-    it('üye silme kasayla aynı sırada kilitler: rezervasyon, adisyon, satış, üye, puan hareketi', async () => {
+    it('üye silme kasayla aynı sırada kilitler: rezervasyon, adisyon, satış, puan hareketi, üye', async () => {
       await api(A).put('/loyalty/program').send({ businessId: A.businessId, active: true, name: 'Kart', type: 'POINTS', earnRateBp: 500 }).expect(200);
       const prepare = async (n: number) => {
         const phone = phoneOf(n);
@@ -353,7 +353,7 @@ describe('rezervasyon denetimi', () => {
       const [a, b, c] = [await prepare(2), await prepare(3), await prepare(4)];
       await order(['pos_reservations', a.r], a.start, ['pos_tickets', a.t], ['sales', a.sale], ['loyalty_members', a.member]);
       await order(['pos_tickets', b.t], b.start, ['sales', b.sale], ['loyalty_members', b.member], ['loyalty_transactions', b.move]);
-      await order(['loyalty_members', c.member], c.start, ['loyalty_transactions', c.move]);
+      await order(['loyalty_transactions', c.move], c.start, ['loyalty_members', c.member]);
       await api(A).put('/loyalty/program').send({ businessId: A.businessId, active: false, name: 'Kart', type: 'POINTS', earnRateBp: 500 }).expect(200);
     });
 
