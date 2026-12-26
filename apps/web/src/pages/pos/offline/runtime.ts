@@ -337,6 +337,26 @@ export class OfflineRuntime {
       roleOwner: () => this.hubOwner,
       snapshots: this.snapshots,
       fetchAssignment: () => this.api(null).hub(),
+      cloudPayment: async (e, phase) => {
+        const terminalId = this.terminalId;
+        const originTerminalId = e.origin.terminalId;
+        if (e.cmd?.type !== 'PAY' || !e.cmd.amount || !originTerminalId || !terminalId) return false;
+        const amount = e.cmd.amount;
+        if (phase === 'check') {
+          const rows = await this.printReviews.list(terminalId);
+          if (!rows.some(r => r.opId === e.opId && r.ticketId === e.ticketId &&
+              r.originTerminalId === originTerminalId && r.amount === amount)) return false;
+          this.printReviews.refresh();
+          return true;
+        }
+        await this.printReviews.begin({
+          terminalId, originTerminalId, opId: e.opId, ticketId: e.ticketId,
+          membershipId: e.membershipId, staffName: e.staffName, ticket: this.ticketName(e.ticketId),
+          card: true, confirmation: true, amount, at: new Date().toISOString(),
+        });
+        this.printReviews.finish(e.opId);
+        return true;
+      },
       pendingAmount: (terminalId, ticketId) => this.printReviews.pendingAmount(terminalId, ticketId),
       cloudReachable: () => !this.conn.offline,
       outbox: this.outbox,

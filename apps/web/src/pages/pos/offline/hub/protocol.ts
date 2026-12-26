@@ -265,6 +265,7 @@ export interface CommandResponse extends HubEnvelope {
   paymentInProgress?: true;
   paymentTerminal?: string;
   paymentUncertain?: true;
+  cloudHeld?: true;
   pendingAmount?: number;
   /** PAY_STALE: ana kasa hesabı bilmiyor ama başka kasanın ödemesi kuyruğunda. */
   paidElsewhere?: true;
@@ -387,7 +388,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
   SET_STAGE: ['stage'],
   DISCARD: [],
   SEND: ['lineIds', 'holdCourses', 'localPrinted'],
-  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve'],
+  PAY: ['paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve', 'cloudPhase'],
 };
 
 /** Mutfak işareti (sunucudaki `LOCAL_PRINTED` biçiminin SEND'de anlamlı olan kısmı). */
@@ -408,6 +409,11 @@ function command(v: unknown, where: string): TicketCommand {
     for (const k of ['amount', 'tendered', 'tip', 'expectedRemaining']) optType(o, k, where, ['number']);
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
+    if (o.cloudPhase !== undefined && (o.reserve !== true || !['hold', 'check'].includes(String(o.cloudPhase)) ||
+        typeof o.cloudPhase !== 'string' || !Number.isSafeInteger(o.amount) || !Number.isSafeInteger(o.expectedRemaining) ||
+        Number(o.expectedRemaining) < Number(o.amount) || o.localPrinted !== undefined)) {
+      throw new Bad('HUB_BAD_REQUEST', 'Kart ayırması geçersiz.');
+    }
     if (typeof o.amount !== 'number' || !(o.amount > 0) || !relayablePay(o)) throw new Bad('HUB_BAD_REQUEST', `${where}: yalnız tutarla nakit ödeme`);
     // Mutfağa henüz gönderilmemiş ürünleri kasa, kapanış sırasında
     // mutfak fişiyle birlikte basabilir. SEND yine yalnız mutfak içindir.

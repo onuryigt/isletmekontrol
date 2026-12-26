@@ -3,6 +3,7 @@ import type { PosDb } from './idb';
 
 // Gerçek ödeme kuyruğundan ayrı tutulur. Bu kayıt hiçbir zaman PAY'e dönüşmez.
 export interface PrintReview {
+  originTerminalId?: string;
   confirmation?: true;
   abandonBy?: string;
   opId: string;
@@ -114,7 +115,7 @@ export class PrintReviews {
       await this.db.ready;
       if (!item.terminalId || !this.db.persistent) throw unavailable();
       await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
-        if (rows.some(row => this.alias(row.ticketId) === this.alias(item.ticketId))) throw blocked();
+        if (rows.some(row => row.opId === item.opId || this.alias(row.ticketId) === this.alias(item.ticketId))) throw blocked();
         return [...rows, item];
       });
     } catch (err) {
@@ -137,6 +138,8 @@ export class PrintReviews {
     this.clearConfirmation(terminalId, opId);
     await this.db.updateMeta<PrintReview[]>(key(terminalId), (rows = []) => rows.filter(row => row.opId !== opId));
   }
+
+  refresh() { for (const listener of this.listeners) listener(); }
 
   finish(opId: string) {
     if (this.active.delete(opId)) for (const listener of this.listeners) listener();

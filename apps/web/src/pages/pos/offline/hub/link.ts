@@ -27,7 +27,7 @@ import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
-import { type CommandResponse, HUB_LIMITS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
+import { type HubEntry, type CommandResponse, HUB_LIMITS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
 import { checkBase, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -107,6 +107,7 @@ const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: nul
 export interface HubLinkDeps {
   /** Tam ödenen adisyon kendiliğinden kapanır mı (işletme ayarı). */
   autoClose?: () => boolean;
+  cloudPayment?: (entry: HubEntry, phase: 'hold' | 'check') => Promise<boolean>;
   pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
@@ -364,6 +365,7 @@ export class HubLink {
       if (info?.role === 'hub') {
         clearHubInbox(this.store);
         this.server = new HubServer({
+          cloudPayment: this.d.cloudPayment,
           pendingAmount: this.d.pendingAmount,
           terminalId: info.terminalId,
           name: info.name ?? 'Ana kasa',
@@ -1077,7 +1079,7 @@ export class HubLink {
    * 2. aşama kesin kayıttır: para alındıktan sonra kuyruktaki kayıt fiş işaretiyle
    * (`localPrinted`) ana kasaya gönderilir (`sendPay`).
    */
-  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs): Promise<
+  async payCheck(e: NewOutboxEntry, timeoutMs: number = HUB_LIMITS.payCheckMs, cloudPhase?: 'hold' | 'check'): Promise<
     | { kind: 'accepted'; response: CommandResponse }
     | { kind: 'rejected'; response: CommandResponse }
     | { kind: 'unreachable' }
@@ -1086,7 +1088,7 @@ export class HubLink {
     if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
     const { signal } = this.relaySession;
     if (signal.aborted || !await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
-    const entry = toHubEntry({ ...e, opId: this.d.newId(), cmd: { ...e.cmd, reserve: true } as unknown as TicketCommand });
+    const entry = toHubEntry({ ...e, opId: cloudPhase ? e.opId : this.d.newId(), cmd: { ...e.cmd, reserve: true, ...(cloudPhase ? { cloudPhase } : {}) } as unknown as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + timeoutMs;
