@@ -65,6 +65,34 @@ describe('mutfağa ikinci fiş çıkmaz', () => {
     expect(basimIsareti({ localPrinted: marks })).toBe(2);
     const localPrinted = movedKitchenMarks(marks, pay.hubPrint, new Set(['tmp-' + add.opId]));
     expect(basimIsareti({ localPrinted })).toBe(1);
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    await userEvent.click(within(paid).getByRole('button', { name: /^Yeni satış/ }));
+    srv.close(eski);
+    await baglan(srv);
+    await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }, { timeout: 20_000 }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: /^Çakışma/ })).getByRole('button', { name: /^Kuyruktaki ürünleri yeni adisyona aktar/ }));
+    await waitFor(async () => {
+      const moved = (await kuyruk(factory)).find(e => e.opId === pay.opId);
+      expect(moved?.ticketId).not.toBe(eski);
+      expect(moved?.conflict).toMatchObject({ kind: 'payment', pay: { amount: 7500, remaining: 1500 } });
+      expect(moved?.cmd).toMatchObject({ type: 'PAY', amount: 7500, localPrinted });
+    }, { timeout: 10000 });
+    expect(srv.paymentsByOp.size).toBe(0);
+    expect(srv.cashDiffs).toHaveLength(0);
+    const partial = /^Kalanı .*15,00.*işle.*60,00/;
+    await userEvent.click(await screen.findByRole('button', { name: partial }));
+    expect(srv.cashDiffs).toHaveLength(0);
+    await userEvent.click(await screen.findByRole('button', { name: /^Kalanı .*onayla/ }));
+    await bosaldi();
+    expect(srv.cashDiffs).toEqual([expect.objectContaining({ amount: 6000, resolution: 'REFUNDED' })]);
+    expect([...srv.paymentsByOp.values()].map(p => p.amount)).toEqual([1500]);
+    const yeni = [...srv.tickets.values()].find(t => t.id !== eski)!;
+    expect(yeni).toMatchObject({ status: 'PAID', total: 1500 });
+    expect(yeni.lines.map(l => l.name)).toEqual(['Çay']);
+    const payments = srv.applied.filter(c => c.ticketId === yeni.id && c.type === 'PAY' && c.amount === 1500);
+    expect(payments).toHaveLength(1);
+    expect(basimIsareti(payments[0])).toBe(1);
+    expect(fisler(kasa)).toEqual([{ Tost: 1, Çay: 1 }]);
   });
 
   it('yeni adisyona aktarımda eski adisyonda kalan ürün basım işaretinden düşülür', async () => {
