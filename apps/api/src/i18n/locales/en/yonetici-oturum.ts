@@ -11,6 +11,8 @@ const sozluk: Record<string, string> = {
   "Bu kişi panele girmiyor; gösterilecek bir panel yok.": "This person does not use the panel, so there is nothing to show.",
   "Bu kişinin telefonda girişi yok. Önce telefonunu bağlayın.": "This person has no phone sign-in. Link their phone first.",
   "Hesap sahibi üzerinde bu işlemi yalnızca hesap sahibi yapabilir.": "Only an account owner can do this to an account owner.",
+  "Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: {adlar} ve {adet} kişi daha.": "No one can approve at the till. Request remote approval. Can approve: {adlar} and {adet} more.",
+  "Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: {adlar}.": "No one can approve at the till. Request remote approval. Can approve: {adlar}.",
   "Kasaya artık QR ile gireceksiniz": "You now sign in at the till with QR",
   "Kasaya yeniden PIN ile girebilirsiniz": "You can sign in at the till with a PIN again",
   "Oturumunuz kapatıldı": "Your session was closed",

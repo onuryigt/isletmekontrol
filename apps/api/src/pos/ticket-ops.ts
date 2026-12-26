@@ -31,7 +31,7 @@ import { PosTicket, Prisma } from '@prisma/client';
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
 import type { MemberAccess } from './members';
-import { WITH_PIN } from './pin';
+import { QR_ONLY_PIN, WITH_PIN } from './pin';
 import { membersWithAccess } from './members';
 import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
@@ -41,7 +41,7 @@ import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
 import { refundedSince, secondApprovals, voidedSince } from './refund-rule';
-import { defaults, remoteApprovers, type RemotePolicyDto } from './remote-policy';
+import { chosen, defaults, remoteApprovers, type RemotePolicyDto } from './remote-policy';
 import { planPriceChange, SKIP_CODE } from './price-plan';
 import { cappedDiscount, ExtraDiscount, extraDiscountsOf, percentOf, PriceTicket, priceTicket } from './pricing';
 import { recordPriceChanges } from './sales-bridge';
@@ -218,10 +218,24 @@ export function startOfDay(tz: string, now: Date): Date {
 }
 
 /** Satış ekranı PIN'i olan etkin üyeler (kasada onaycı adayları). Yalnız QR ile giren kişi kasada PIN'le onay veremez, telefonundan onaylar. */
-export async function pinHolders(tx: Tx, accountId: string): Promise<MemberAccess[]> {
-  const pins = await tx.posStaffPin.findMany({ where: WITH_PIN, select: { membershipId: true } });
+export const pinHolders = (tx: Tx, accountId: string) => membersByPin(tx, accountId, WITH_PIN);
+
+/** Kasaya yalnız QR ile giren etkin üyeler: uzaktan onay ayarı yapılmamış şubede de telefonlarından onay verirler. */
+const qrOnlyMembers = (tx: Tx, accountId: string) => membersByPin(tx, accountId, QR_ONLY_PIN);
+
+async function membersByPin(tx: Tx, accountId: string, where: Prisma.PosStaffPinWhereInput): Promise<MemberAccess[]> {
+  const pins = await tx.posStaffPin.findMany({ where, select: { membershipId: true } });
   if (!pins.length) return [];
   return membersWithAccess(tx, accountId, { ids: pins.map((p) => p.membershipId) });
+}
+
+/** Şubede onaycı olabilecekler: kasada PIN'iyle ya da (yalnız QR ile giriyorsa) telefonundan. Yetkileri ayrıca denetlenir. */
+export async function approverPool(tx: Tx, accountId: string): Promise<(branchId: string) => MemberAccess[]> {
+  const pinned = await pinHolders(tx, accountId);
+  const away = await qrOnlyMembers(tx, accountId);
+  if (!away.length) return () => pinned;
+  const policies = new Map((await tx.posRemotePolicy.findMany({ where: { accountId } })).map((p) => [p.branchId, p.settings as unknown as RemotePolicyDto]));
+  return (branchId) => [...pinned, ...away.filter((m) => chosen(m, policies.get(branchId) ?? defaults))];
 }
 
 /** POS-4b: şubede bu yetkideki işlemi onaylayabilir mi (POS_APPROVE + işlemin yetkisi). */
@@ -355,9 +369,16 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir. İadede ve iade sınırını aşan ödeme silmede hesap sahibi her zaman uzaktan onaylayabilir.
     const ownerDecides = isRefund || overRefundLimit(payoutRule, i.amount + (i.tip ?? 0), refundedToday + voidedToday);
     const others = (m: MemberAccess) => m.membershipId !== ctx.membershipId && allows(m);
-    const away = approvers.length || (ownerDecides ? !ctx.terminalId : !policy) ? [] : remoteApprovers(await membersWithAccess(tx, ctx.accountId), branchOf(ctx), i.action, policy ?? defaults, others, ownerDecides);
+    // Yalnız QR ile giren onaycı kasada PIN kullanamaz; şubede uzaktan onay ayarı yapılmamışsa da talep telefonuna gidebilir.
+    const candidates = approvers.length ? [] : (ownerDecides ? ctx.terminalId : policy) ? await membersWithAccess(tx, ctx.accountId) : ctx.terminalId ? await qrOnlyMembers(tx, ctx.accountId) : [];
+    const away = remoteApprovers(candidates, branchOf(ctx), i.action, policy ?? defaults, others, ownerDecides);
     const available = approvers.length > 0 || away.length > 0;
-    if (ownerDecides && away.length) d.details.push(`Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: ${away.slice(0, 3).map((m) => m.fullName).join(', ')}${away.length > 3 ? ` ve ${away.length - 3} kişi daha` : ''}.`);
+    if (away.length) {
+      const adlar = away.slice(0, 3).map((m) => m.fullName).join(', ');
+      d.details.push(away.length > 3
+        ? tmsg('Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: {adlar} ve {adet} kişi daha.', { adlar, adet: away.length - 3 })
+        : tmsg('Kasada onaylayacak kimse yok. Uzaktan onay isteyin. Onaylayabilecek: {adlar}.', { adlar }));
+    }
     const nobody = ownerDecides && !ctx.terminalId
       ? isRefund
         ? tmsg("İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.")

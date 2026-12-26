@@ -139,6 +139,38 @@ describe('kasaya yalnız QR ile giriş', () => {
     await cancel({ approval: { membershipId: manager.membershipId, pin: '8642' } }).expect(200);
   });
 
+  it('tek onaycı yalnız QR ile giriyorsa iş durmaz: kasa uzaktan onaya yönlendirir, onay telefondan verilir, kurallar kaydedilir', async () => {
+    const remote = `/pos/approvals/settings/${A.branchId}`;
+    const putRules = (threshold: number) => api(A).put('/pos/ops/rules').send({ businessId: A.businessId, rules: [{ action: 'DISCOUNT', enabled: true, threshold }] });
+    const count = async () => (await api(A).get('/pos/ops').query({ businessId: A.businessId }).expect(200)).body.branches.find((b: any) => b.id === A.branchId).approverCount;
+    await putRules(1_000).expect(200);
+    const before = await count();
+    await setQr(manager, true).expect(200);
+    expect(await count()).toBe(before);
+    await putRules(2_000).expect(200);
+    await api(A).put('/pos/ops/rules').send({ businessId: A.businessId, branchId: A.branchId, rules: [{ action: 'DISCOUNT', enabled: true, threshold: 2_000 }] }).expect(200);
+
+    const t = await ticket();
+    const cancel = { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' };
+    const need = await send(t, cancel).set('Accept-Language', 'en').expect(403);
+    expect(need.body).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', approvers: [] });
+    expect(need.body.details).toContainEqual('No one can approve at the till. Request remote approval. Can approve: Mine Müdür.');
+    const asked = (await terminal(deviceToken, session).post(`/pos/terminal/approvals/ticket/${t.id}`).send({ clientOpId: randomUUID(), version: t.version, ...cancel }).expect(201)).body;
+    expect((await api(manager).post(`/pos/approvals/${asked.id}/decision`).send({ decision: 'APPROVED' }).expect(200)).body).toMatchObject({ decision: 'APPROVED', result: 'APPLIED' });
+
+    // Uzaktan onaycı olarak başkası seçiliyse işaretli müdür onaycı sayılmaz.
+    const other = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Naz Müdür');
+    await api(A).put(remote).send({ minutes: 5, timeout: 'WAIT', roles: [], rules: [], people: [{ membershipId: other.membershipId }] }).expect(200);
+    expect(await count()).toBe(before - 1);
+    await api(A).patch('/members/' + other.membershipId).send({ status: 'DISABLED' }).expect(200);
+    expect((await send(await ticket(), cancel).expect(403)).body.code).toBe('POS_NO_APPROVER');
+    const refused = await putRules(3_000).expect(422);
+    expect(refused.body).toMatchObject({ code: 'APPROVER_REQUIRED', actions: ['DISCOUNT'] });
+    expect(refused.body.message).toContain("satış ekranı PIN'i ya da yalnız QR ile giriş");
+    await db.query('DELETE FROM pos_remote_policies WHERE branch_id = $1', [A.branchId]);
+    await setQr(manager, false).expect(200);
+  });
+
   it('yetki: kapsam dışı ve geniş yetkili kişi işaretlenemez; telefonu olmayan kasa personeli önce bağlanır', async () => {
     const branch = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Uzak' }).expect(201)).body.id;
     const far = await invite('Personel', [{ branchId: branch }], 'Uzak Kişi');

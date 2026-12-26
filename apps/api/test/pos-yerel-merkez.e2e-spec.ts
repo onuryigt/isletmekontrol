@@ -580,6 +580,17 @@ describe('Yerel merkez: bulut tarafı', () => {
     expect((await hello(s.till.deviceToken, { hub: { addresses: ['192.168.1.20'], port: 47820 } })).body.hub).toMatchObject({ isHub: true });
   });
 
+  it('yalnız QR ile girişe alınan kişinin önceki PIN girişine dayanan satışı kaybolmaz', async () => {
+    const p = await s.kit.invite('Personel', [{ branchId: s.A.branchId }], 'Kerem Garson');
+    await s.admin().put(`/pos/staff/${p.membershipId}/pin`).send({ pin: '7391' }).expect(200);
+    await s.kit.login(kasa2.deviceToken, p.membershipId, '7391');
+    const t = await relayedTicket(null, { membershipId: p.membershipId });
+    await s.admin().put(`/pos/staff/${p.membershipId}/qr-only`).send({ enabled: true }).expect(200);
+    const sold = addItem(t);
+    expect((await relay([op(k2Key, kasa2.id, p.membershipId, 'COMMAND', t.id, sold)]).expect(200)).body.results[0].status).toBe('ok');
+    expect(await events(sold.clientOpId)).toEqual(viaHub(kasa2.id, p.membershipId));
+  });
+
   it('ana kasa değişince eskisi 7 gün aktarım yapabilir; süre dolunca ya da kapatılınca kimse sır almaz', async () => {
     const t = await relayedTicket(null);
     await s.M().post('/pos/terminal/queue-status').send({ pending: 3, payments: 0, paymentTotal: 0, oldestAt: now() }).expect(200);

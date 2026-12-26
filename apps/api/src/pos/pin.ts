@@ -40,8 +40,9 @@ export function pinProblem(pin: string): string | null {
 const QR_ONLY = '!qr-';
 export const newQrOnlyMark = () => QR_ONLY + randomUUID();
 export const isQrOnly = (p: { pinHash: string } | null | undefined): boolean => !!p?.pinHash.startsWith(QR_ONLY);
-/** Sorgu koşulu: kasada PIN'i geçerli kişiler. */
-export const WITH_PIN = { NOT: { pinHash: { startsWith: QR_ONLY } } };
+/** Sorgu koşulları: işaretli kişiler; kasada PIN'i geçerli kişiler. */
+export const QR_ONLY_PIN = { pinHash: { startsWith: QR_ONLY } };
+export const WITH_PIN = { NOT: QR_ONLY_PIN };
 export const qrOnlyRefused = () =>
   new ForbiddenException({ statusCode: 403, code: 'POS_QR_ONLY', message: 'Bu kişi PIN kullanamaz; kasaya telefonundan QR onayıyla girer.' });
 
