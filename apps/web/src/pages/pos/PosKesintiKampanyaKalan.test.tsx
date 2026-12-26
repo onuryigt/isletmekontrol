@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 
 import { autoPromo, autoPromotions, terminalOps } from './offline/hub/fiyatOrnekleri';
-import { offlineServer, renderPos } from './offlineTestKit';
+import { ITEM_CAY, offlineServer, renderPos } from './offlineTestKit';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -54,6 +54,17 @@ it('kullanım sınırı olan kampanya uygulanacaksa daha ilk satışta ödeme du
   srv.net.down = false;
   await waitFor(() => expect(srv.applied.map((c) => c.type)).toEqual(['ADD_ITEM']), slow);
   expect(srv.paymentsByOp.size).toBe(0);
+}, 60_000);
+
+it('yalnız çay için kalan son kampanya hakkı, tostun nakit satışını durdurmaz', async () => {
+  const cay = autoPromo({ scope: 'LINE', itemIds: [ITEM_CAY], usageLimit: 1, used: 0 });
+  const srv = offlineServer({ replay: true, ops: terminalOps({ autoPromotions: autoPromotions(cay) }) });
+  renderPos(srv, { signedIn: true });
+  const tost = await screen.findByRole('button', { name: /^Tost, ₺/ }, slow);
+  srv.net.down = true;
+  await userEvent.click(tost);
+  await screen.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, slow);
+  expect(await nakitAl(srv, '₺60,00')).toMatchObject({ amount: 6000, expectedRemaining: 6000 });
 }, 60_000);
 
 it('sınırsız kampanya kesintide normal satılır: indirimli tutar alınır', async () => {
