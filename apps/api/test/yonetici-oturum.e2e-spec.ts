@@ -133,6 +133,32 @@ describe('yönetici oturum yönetimi', () => {
     expect(await sessions(mgr, p.membershipId)).toHaveLength(1);
   });
 
+  it('hepsi kapanınca listede görünmeyen oturum için de kayıt ve haber oluşur; kapanacak oturum yoksa haber gitmez', async () => {
+    const p = await invite('Personel');
+    // Oturum bu hesapta henüz kullanılmadı: listede yok.
+    expect(await sessions(mgr, p.membershipId)).toEqual([]);
+    const closeAll = async (by: { token: string } = mgr) => (await api(by).post(`/members/${p.membershipId}/sessions/close-all`).expect(200)).body;
+    expect(await closeAll()).toEqual({ closed: 0 });
+    await api(p).get('/me/access').expect(401);
+    expect(await audits(p.membershipId)).toEqual([{ all: true, count: 0, devices: [] }]);
+    expect(await notices(p.membershipId)).toHaveLength(1);
+    // Aynı yetkilinin hemen yinelemesi ikinci kayıt ve haber yazmaz; başkasının işlemi kaydolur ama kapanan oturum yoktur.
+    await closeAll();
+    expect(await audits(p.membershipId)).toHaveLength(1);
+    await closeAll(A);
+    expect(await audits(p.membershipId)).toHaveLength(2);
+    expect(await notices(p.membershipId)).toHaveLength(1);
+  });
+
+  it('hepsini kapatma aynı anda yinelenirse oturum bir kez sayılır, kayıt ve haber bir tanedir', async () => {
+    const p = await invite('Personel');
+    await use(await login(p.email), CHROME).expect(200);
+    const all = await Promise.all(Array.from({ length: 4 }, () => api(mgr).post(`/members/${p.membershipId}/sessions/close-all`).expect(200)));
+    expect(all.map((r) => r.body.closed).sort()).toEqual([0, 0, 0, 1]);
+    expect(await audits(p.membershipId)).toEqual([expect.objectContaining({ all: true, count: 1 })]);
+    expect(await notices(p.membershipId)).toHaveLength(1);
+  });
+
   it('canlı bağlantı hemen kapanır, başka sunucu sürecinde de; öteki cihazınki açık kalır', async () => {
     const p = await invite('Personel');
     const web = await login(p.email);
@@ -187,6 +213,10 @@ describe('yönetici oturum yönetimi', () => {
     await use(renewed, CHROME).expect(401);
     await use(renewed, CHROME, B).expect(200);
     expect(await notices(inB.membershipId)).toHaveLength(0);
+    // Komşu hesapta açık oturum kalması yinelemede haber doğurmaz ve yöneticinin kaydından anlaşılmaz.
+    await api(mgr).post(`/members/${p.membershipId}/sessions/close-all`).expect(200);
+    expect(await notices(p.membershipId)).toHaveLength(1);
+    expect(await audits(p.membershipId)).toHaveLength(1);
     // B'nin kaydı A'dan kapatılamaz.
     const row = (await as(app, B.token, B.accountId).get(`/members/${inB.membershipId}/sessions`).expect(200)).body.items[0];
     await api(mgr).delete(`/members/${p.membershipId}/sessions/${row.id}`).expect(404);

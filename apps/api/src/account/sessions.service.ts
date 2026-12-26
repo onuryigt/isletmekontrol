@@ -225,16 +225,15 @@ export class SessionsService {
     });
   }
 
-  /** Kişinin verilen oturumlarından hâlâ açık olanlar (yönetici listesi için; kimlikler hesabın kendi kaydından gelir). */
-  async openAmong(userId: string, sessionIds: string[], now = this.now()): Promise<Set<string>> {
-    if (!sessionIds.length) return new Set();
+  /** Kişinin hâlâ açık oturumları ve açılış anları. Başka hesapta kullandıklarını da içerir: yöneticiye olduğu gibi gösterilmez. */
+  async openSessions(userId: string, now = this.now()): Promise<Map<string, Date>> {
     return this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUnique({ where: { id: userId }, select: { passwordChangedAt: true } });
       const rows = await tx.userSession.findMany({
-        where: { userId, id: { in: sessionIds }, revokedAt: null, expiresAt: { gt: now }, ...(user?.passwordChangedAt ? { createdAt: { gte: user.passwordChangedAt } } : {}) },
-        select: { id: true },
+        where: { userId, revokedAt: null, expiresAt: { gt: now }, ...(user?.passwordChangedAt ? { createdAt: { gte: user.passwordChangedAt } } : {}) },
+        select: { id: true, createdAt: true },
       });
-      return new Set(rows.map((r) => r.id));
+      return new Map(rows.map((r) => [r.id, r.createdAt]));
     });
   }
 

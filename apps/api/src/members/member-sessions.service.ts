@@ -20,6 +20,8 @@ import { actorName, managedPerson } from './manage-person';
 
 /** Listelenen en fazla oturum. */
 const LIST_MAX = 100;
+/** Bu süre içinde aynı yetkilinin "hepsini kapat" yinelemesi, kapanan oturum yoksa ayrıca kaydolmaz. */
+const REPEAT_MS = 60_000;
 
 @Injectable()
 export class MemberSessionsService {
@@ -55,32 +57,57 @@ export class MemberSessionsService {
       const app = describeDevice(row.userAgent).kind === 'app';
       await tx.pushDevice.deleteMany({ where: { membershipId, OR: [{ sessionId: row.sessionId }, ...(app ? [{ sessionId: null }] : [])] } });
       this.live.end(membershipId, [row.sessionId]);
-      await this.record(tx, access, membershipId, byName, [row.userAgent], false);
+      await this.log(tx, access, membershipId, [row.userAgent], false);
+      await this.tell(tx, access, membershipId, byName, describeDevice(row.userAgent).label);
       return 1;
     });
     if (closed) await this.sessions.endForAccount(userId, access.accountId, [row.sessionId]);
     return { closed };
   }
 
-  /** Kişinin bu hesaptaki bütün oturumlarını kapatır; hiç kaydı görünmeyen eski jetonlar da geçersiz olur. */
+  /**
+   * Kişinin bu hesaptaki bütün oturumlarını kapatır; bu hesapta henüz
+   * kullanılmamış (listede olmayan) oturumlar da geçersiz olur. Dönen sayı
+   * yalnız listedekilerdir. Listede olmayan bir oturumun kapandığını yalnız
+   * kişi öğrenir: o oturum başka hesabın olabilir, yöneticiye söylenmez.
+   */
   async closeAll(access: Access, membershipId: string) {
-    const { userId, rows } = await this.openRows(access, membershipId);
-    await this.db.run(access, async (tx) => {
+    const { userId, rows, open, revoked } = await this.openRows(access, membershipId);
+    const closed = await this.db.run(access, async (tx) => {
       await managedPerson(tx, access, membershipId, 'EMPLOYMENT', { lock: true });
       const byName = await actorName(tx, access);
       const now = new Date();
+      // Kilitten sonra okunur: aynı anda gelen istek kapattıysa kapanacak bir şey kalmamıştır.
+      const before = (await tx.memberSecurity.findUnique({ where: { membershipId }, select: { sessionsValidAfter: true } }))?.sessionsValidAfter;
       await tx.memberSecurity.upsert({
         where: { membershipId },
         create: { membershipId, accountId: access.accountId, sessionsValidAfter: now },
         update: { sessionsValidAfter: now },
       });
-      await tx.memberSession.updateMany({ where: { membershipId, revokedAt: null }, data: { revokedAt: now, revokedByName: byName } });
+      const data = { revokedAt: now, revokedByName: byName };
+      const { count } = await tx.memberSession.updateMany({ where: { id: { in: rows.map((r) => r.id) }, revokedAt: null }, data });
+      await tx.memberSession.updateMany({ where: { membershipId, revokedAt: null }, data });
       await tx.pushDevice.deleteMany({ where: { membershipId } });
       this.live.end(membershipId);
-      if (rows.length) await this.record(tx, access, membershipId, byName, rows.map((r) => r.userAgent), true);
+      if (count || !(await this.justClosedAll(tx, access, membershipId, now))) await this.log(tx, access, membershipId, rows.slice(0, count).map((r) => r.userAgent), true);
+      const unlisted = [...open].some(([id, openedAt]) => !revoked.has(id) && !(before && openedAt <= before));
+      if (count || unlisted) await this.tell(tx, access, membershipId, byName);
+      return count;
     });
     await this.sessions.endForAccount(userId, access.accountId);
-    return { closed: rows.length };
+    return { closed };
+  }
+
+  /** Aynı yetkili bu işi az önce yaptı mı (çift tıklama, ağ yinelemesi)? */
+  private async justClosedAll(tx: Tx, access: Access, membershipId: string, now: Date): Promise<boolean> {
+    const last = await tx.auditLog.findFirst({
+      where: {
+        accountId: access.accountId, createdAt: { gt: new Date(now.getTime() - REPEAT_MS) }, actorUserId: access.userId,
+        action: 'member.sessions_closed', entityId: membershipId, meta: { path: ['all'], equals: true },
+      },
+      select: { id: true },
+    });
+    return !!last;
   }
 
   /** Yetkiyi denetler; kişinin bu hesapta kullandığı ve hâlâ açık olan oturumlar (son hareket önce). */
@@ -92,21 +119,31 @@ export class MemberSessionsService {
       return { userId: person.userId, all, cutoff: security?.sessionsValidAfter ?? null };
     });
     const alive = all.filter((r) => !r.revokedAt && !(cutoff && r.createdAt <= cutoff));
-    const open = await this.sessions.openAmong(userId, alive.map((r) => r.sessionId));
-    return { userId, known: new Set(all.map((r) => r.id)), rows: alive.filter((r) => open.has(r.sessionId)) };
+    const open = await this.sessions.openSessions(userId);
+    return {
+      userId,
+      known: new Set(all.map((r) => r.id)),
+      rows: alive.filter((r) => open.has(r.sessionId)),
+      open,
+      revoked: new Set(all.filter((r) => r.revokedAt).map((r) => r.sessionId)),
+    };
   }
 
-  private async record(tx: Tx, access: Access, membershipId: string, byName: string | null, userAgents: (string | null)[], all: boolean) {
+  private async log(tx: Tx, access: Access, membershipId: string, userAgents: (string | null)[], all: boolean) {
     const devices = [...new Set(userAgents.map((ua) => describeDevice(ua).label))];
     await audit(tx, access, { action: 'member.sessions_closed', entityType: 'Membership', entityId: membershipId, meta: { all, count: userAgents.length, devices } });
+  }
+
+  /** Kişiye haber; `device` yoksa bütün oturumları kapanmıştır. */
+  private async tell(tx: Tx, access: Access, membershipId: string, byName: string | null, device?: string) {
     await this.notifications.notifyLocalized(tx, access.accountId, {
       kind: 'MEMBER_SESSION_CLOSED',
       title: (lang) => t(lang, 'Oturumunuz kapatıldı'),
       body: (lang) => {
         const ad = byName ?? t(lang, 'Yöneticiniz');
-        return all
+        return device === undefined
           ? t(lang, '{ad} bu hesaptaki bütün oturumlarınızı kapattı. Yeniden giriş yapabilirsiniz.', { ad })
-          : t(lang, '{ad} şu cihazdaki oturumunuzu kapattı: {cihaz}. Yeniden giriş yapabilirsiniz.', { ad, cihaz: t(lang, devices[0]) });
+          : t(lang, '{ad} şu cihazdaki oturumunuzu kapattı: {cihaz}. Yeniden giriş yapabilirsiniz.', { ad, cihaz: t(lang, device) });
       },
       entityType: 'MEMBER',
       entityId: membershipId,
