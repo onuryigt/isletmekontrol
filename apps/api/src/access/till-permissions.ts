@@ -21,6 +21,27 @@ export const TILL_PERMISSIONS: readonly PermissionKey[] = [
 ];
 const TILL_SET: ReadonlySet<string> = new Set(TILL_PERMISSIONS);
 
+/** Kasa personelinde bulunan ama PIN'le açılan oturumun hiçbir işinde okunmayan izinler: panel ve "Benim" ekranı içindir. */
+const NOT_USED_WITH_PIN: readonly PermissionKey[] = [
+  'BUSINESS_VIEW', 'BRANCH_VIEW', 'SHIFT_VIEW', 'LEAVE_REQUEST', 'COUNT_SUBMIT', 'BONUS_SELF', 'LOYALTY_OPERATE',
+];
+
+/**
+ * PIN'le kullanılabilen izinler: kasa ve el terminali oturumu, PIN'le verilen
+ * onay ve terminaldeki görev, mesai ve maliyet görünümü. Kasa izinlerine ek
+ * olarak yalnız yöneticide bulunanlar da vardır. Panel izinleri burada yoktur;
+ * PIN bilen kişi onları kullanamaz (oturum yetkisi `PIN_SESSION_PERMISSIONS`
+ * ile daraltılır). Kasada yeni bir izin okunursa buraya eklenir, yoksa oturumda
+ * bulunmaz.
+ */
+export const PIN_PERMISSIONS: ReadonlySet<string> = new Set<PermissionKey>([
+  ...TILL_PERMISSIONS.filter((p) => !NOT_USED_WITH_PIN.includes(p)),
+  'POS_APPROVE', 'POS_MANAGE', 'POS_REPORTS_VIEW', 'POS_ACCOUNT_MANAGE', 'TASK_MANAGE', 'STOCK_VIEW', 'STOCK_MANAGE',
+]);
+
+/** PIN oturumunun taşıdığı izinler. `AI_USE` yalnız asistan düğmesinin görünüp görünmediğini söyler, bir iş yaptırmaz. */
+export const PIN_SESSION_PERMISSIONS: ReadonlySet<string> = new Set([...PIN_PERMISSIONS, 'AI_USE']);
+
 export interface ScopedPermission {
   permission: string;
   scope: PermissionScope;

@@ -23,6 +23,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
+import { PIN_SESSION_PERMISSIONS } from '../access/till-permissions';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { loadBranch } from '../workforce/workplace';
@@ -357,7 +358,7 @@ export class PosHubService {
     if (!m || m.status !== 'ACTIVE' || !m.posStaffPin) return null;
     const loaded = await this.accessService.load(m.userId, hub.accountId);
     if (!loaded.ok || !loaded.access.coversBranch('POS_SELL', { id: hub.branchId, businessId: hub.businessId })) return null;
-    return { ...hub, membershipId: m.id, userId: m.userId, staffName: m.user.fullName, access: loaded.access };
+    return { ...hub, membershipId: m.id, userId: m.userId, staffName: m.user.fullName, access: loaded.access.only(PIN_SESSION_PERMISSIONS) };
   }
 
   /**
