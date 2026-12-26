@@ -81,12 +81,13 @@ export async function encodeMobileImage(input?: Buffer) {
   if (input[0] === 0xff && jpegScans(input) > MAX_JPEG_SCANS) throw unreadable();
   return inTurn(() => new Promise<{ data: Buffer; width: number; height: number }>((resolve, reject) => {
     const child = execFile(process.execPath, ['-e', RESIZE, require.resolve('sharp')], { env: { MALLOC_ARENA_MAX: '1' }, encoding: 'buffer', maxBuffer: 20 * 1024 * 1024, timeout: 30_000, killSignal: 'SIGKILL' }, (e, out) => {
-      if (!e) return resolve({ data: out.subarray(8), width: out.readUInt32BE(0), height: out.readUInt32BE(4) });
+      if (!e) return out.length > 8 ? resolve({ data: out.subarray(8), width: out.readUInt32BE(0), height: out.readUInt32BE(4) }) : reject(unreadable());
       if (e.code === 3) return reject(new BadRequestException({ statusCode: 400, code: 'IMAGE_PIXELS', message: 'Fotoğraf çok büyük. Küçültüp yeniden yükleyin ya da ekran görüntüsünü alıp onu yükleyin.' }));
       // Süreç hiç açılamadıysa sorun fotoğrafta değildir.
       reject(typeof e.code === 'string' ? busy() : unreadable());
     });
-    child.stdin!.on('error', () => undefined).end(input);
+    // Süreç açılamadıysa giriş ucu yoktur; yanıtı yukarıdaki geri çağrı verir.
+    child.stdin?.on('error', () => undefined).end(input);
   }));
 }
 
