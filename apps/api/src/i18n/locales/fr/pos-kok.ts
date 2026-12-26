@@ -1090,6 +1090,8 @@ const sozluk: Record<string, string> = {
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name} : les multiplicateurs des tailles choisies donnent zéro ou moins.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Le multiplicateur ne se définit que sur une taille ; saisissez un supplément pour l'option.",
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Lorsque plusieurs lignes sont sélectionnées, l’action s’applique à leur totalité ; aucune quantité ne peut être saisie.",
+  "{name} yalnız şu saatlerde satılır: {saatler}.": "{name} n’est vendu qu’à ces horaires : {saatler}.",
+  "Satış saatleri": "Horaires de vente",
 };
 
 export default sozluk;

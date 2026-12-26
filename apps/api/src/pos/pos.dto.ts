@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 
 import { GROUP_SELECT_MAX, ITEM_GROUP_MAX, MULTIPLIER_MAX } from './item-groups';
 
@@ -157,6 +157,13 @@ export class ItemDeliveryPriceDto {
   @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) price!: number | null;
 }
 
+/** Ürünün kasada satıldığı saatler (şube saatiyle; gece yarısını aşabilir) ve günler (1 Pazartesi … 7 Pazar). */
+export class SaleWindowDto {
+  @ValidateIf((o: SaleWindowDto) => o.from != null || o.to != null || !o.days?.length) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Saat SS:DD olmalı.' }) from?: string | null;
+  @ValidateIf((o: SaleWindowDto) => o.from != null || o.to != null || !o.days?.length) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Saat SS:DD olmalı.' }) to?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @ArrayUnique() @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) days?: number[];
+}
+
 export class CreateItemDto {
   @IsOptional() @IsBoolean() printLabel?: boolean | null;
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];
@@ -198,6 +205,8 @@ export class CreateItemDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
   /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
+  /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
+  @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   /** Ürünün etiketleri (tam liste; boş liste kaldırır). */
@@ -240,6 +249,8 @@ export class UpdateItemDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
   /** Misafir menüsünde gösterilen hazırlama süresi (dakika); null kaldırır. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(600) prepMinutes?: number | null;
+  /** Kasada satış saatleri; null ya da gönderilmezse kısıt yok (güncellemede gönderilmezse değişmez). */
+  @IsOptional() @ValidateIf(nullable) @IsObject() @ValidateNested() @Type(() => SaleWindowDto) saleWindow?: SaleWindowDto | null;
   /** QR menü ve kioskta yanında önerilecek ürünler (sırayla, tam liste; boş liste kaldırır). */
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(5) @IsUUID('all', { each: true }) suggestedItemIds?: string[];
   /** Ürünün etiketleri (tam liste; boş liste kaldırır). */

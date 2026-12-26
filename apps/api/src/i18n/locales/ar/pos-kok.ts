@@ -1094,6 +1094,8 @@ const sozluk: Record<string, string> = {
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: مضاعفات الأحجام المختارة مجتمعة تساوي صفرًا أو أقل.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "يُحدَّد المضاعف للحجم فقط؛ أدخل سعرًا إضافيًا للخيار.",
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "عند تحديد عدة بنود، يُطبَّق الإجراء على كل بند بالكامل ولا يمكن إدخال كمية.",
+  "{name} yalnız şu saatlerde satılır: {saatler}.": "يُباع {name} في هذه الأوقات فقط: {saatler}.",
+  "Satış saatleri": "ساعات البيع",
 };
 
 export default sozluk;

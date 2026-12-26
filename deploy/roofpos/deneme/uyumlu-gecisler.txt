@@ -11,3 +11,5 @@
 20270301265000_merkez_yazismasi_sorumlu c43c29da6fcbf19bf0eb44e8d9927613c7046a6a55cab6d65a17dbe3e2bd7779
 # Ödeme yöntemine varsayılanı olan rol listesi ve boş geçilebilen bahşiş tavanı; eski sürüm ikisini de yazmaz.
 20270301270000_odeme_yontemi_kurallari 22cc85fae42651bc1f17e34f1b93b112f388e76ff99e5d31cabca3fc19e2acb8
+# Ürüne boş geçilebilen satış saati; eski sürüm okumaz ve yazmaz.
+20270301275000_urun_satis_saati 51aed7a4c961d592407a19b7d4c75ade916fa16c45ffdf395055e23b72ec7447

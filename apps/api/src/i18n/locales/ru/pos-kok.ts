@@ -1096,6 +1096,8 @@ const sozluk: Record<string, string> = {
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: множители выбранных размеров вместе дают ноль или меньше.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Множитель задаётся только для размера; для опции укажите доплату.",
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "Если выбрано несколько позиций, действие применяется к ним целиком; количество указать нельзя.",
+  "{name} yalnız şu saatlerde satılır: {saatler}.": "{name} продаётся только в это время: {saatler}.",
+  "Satış saatleri": "Часы продажи",
 };
 
 export default sozluk;

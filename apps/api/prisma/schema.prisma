@@ -8188,6 +8188,8 @@ model PosMenuItem {
   /// Personel bu ürünü puanla alabilir mi; kaç puanla ücretsiz.
   staffAllowed        Boolean   @default(false) @map("staff_allowed")
   staffPoints         Int?      @map("staff_points")
+  /// Kasada satıldığı saatler ve günler: {from, to, days}. Boş: her zaman (pos/qr/menu-rules.ts TimeWindow).
+  saleWindow          Json?     @map("sale_window")
   archivedAt          DateTime? @map("archived_at")
   updatedByName       String?   @map("updated_by_name")
   createdAt           DateTime  @default(now()) @map("created_at")
