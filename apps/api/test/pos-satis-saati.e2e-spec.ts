@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { defaults } from '../src/pos/delivery/settings';
 import { pos5Setup, Pos5 } from './pos5-kit';
 
 jest.setTimeout(180_000);
@@ -46,5 +47,36 @@ describe('ürün satış saati', () => {
     for (const bad of [{ from: '25:00', to: '10:00' }, { from: '10:00' }, {}, { days: [8] }, { days: [1, 1] }]) await setWindow(bad, 400);
     await setWindow(null);
     await add(await fresh());
+  });
+
+  it('menünün içindeki ürünün saati de aranır; yazılmış kalemin notu değişebilir', async () => {
+    const api = k.kit.api(k.A);
+    const { businessId } = k.A;
+    const menu = (await api.post('/pos/menu/items').send({ businessId, name: 'Kahvaltı menüsü', price: 20_000, taxRateBp: 1000, kind: 'SET' }).expect(201)).body.id;
+    const slotId = (await api.post('/pos/set-slots').send({ businessId, name: 'İçecek', minSelect: 1, maxSelect: 1, items: [{ menuItemId: k.items.cay }] }).expect(201)).body.id;
+    await api.put(`/pos/menu/items/${menu}/set-slots`).send({ slots: [{ slotId }] }).expect(200);
+    const components = [{ slotId, menuItemId: k.items.cay }];
+    const addMenu = (t: any, status = 200) => k.kit.cmd(k.W(), t, { type: 'ADD_ITEM', menuItemId: menu, quantity: 1, components }, status);
+    await setWindow(open());
+    const { ticket } = await addMenu(await fresh());
+    await setWindow(closed());
+    expect((await addMenu(ticket, 400)).code).toBe('POS_ITEM_HOURS');
+    const lineId = ticket.lines.find((l: any) => l.menuItemId === menu).id;
+    expect((await k.kit.cmd(k.W(), ticket, { type: 'SET_QUANTITY', lineId, quantity: 2 }, 400)).code).toBe('POS_ITEM_HOURS');
+    expect((await k.kit.cmd(k.W(), ticket, { type: 'UPDATE_LINE', lineId, quantity: 2, components }, 400)).code).toBe('POS_ITEM_HOURS');
+    await k.kit.cmd(k.W(), ticket, { type: 'UPDATE_LINE', lineId, components, note: 'Açık çay' });
+    await setWindow(null);
+  });
+
+  it('telefon ve gel-al siparişinde de aranır; ileri tarihli siparişte teslim saatine bakılır', async () => {
+    const order = (extra: object, status: number) => k.M().post('/pos/terminal/delivery/orders').send({ clientOpId: randomUUID(), items: [{ menuItemId: k.items.cay, quantity: 1 }], orderType: 'TAKEAWAY', paymentChannel: 'CASH', ...extra }).expect(status);
+    await setWindow(closed());
+    expect((await order({}, 400)).body.code).toBe('POS_ITEM_HOURS');
+    await k.kit.api(k.A).post(`/pos/delivery/${k.A.branchId}/settings`).send({ ...defaults.branch, scheduledOrders: true }).expect(201);
+    const at = new Date(Date.now() + 150 * 60_000);
+    const promisedLocal = `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(at)}T${hm(150)}`;
+    await order({ promisedLocal }, 201);
+    await setWindow(null);
+    await order({}, 201);
   });
 });

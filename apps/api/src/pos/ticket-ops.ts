@@ -36,6 +36,7 @@ import { isValidQuantity, lineTotal } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
+import { undoneEvents } from './undone-events';
 import type { TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { clampRequestedAt, resolveRule } from './approvals';
@@ -324,7 +325,8 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     if (types && limit) {
       const branch = await tx.branch.findUnique({ where: { id: ctx.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
       const since = startOfDay(branch?.timezone ?? branch?.business.timezone ?? 'Europe/Istanbul', env.now);
-      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since } }, _sum: { amount: true }, _count: { _all: true } });
+      const undone = await undoneEvents(tx, { membershipId: ctx.membershipId }, since);
+      const agg = await tx.posTicketEvent.aggregate({ where: { membershipId: ctx.membershipId, type: { in: types }, createdAt: { gte: since }, id: { notIn: [...undone] } }, _sum: { amount: true }, _count: { _all: true } });
       usedToday = { amount: agg._sum.amount ?? 0, count: agg._count._all };
     }
   }

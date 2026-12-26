@@ -65,4 +65,25 @@ describe('menüde olmayan ürün', () => {
     t = (await k.kit.cmd(k.M(), t, { type: 'VOID_LINE', lineId, reason: 'Yanlış giriş' })).ticket;
     for (const bad of [{ menuItemId: k.items.cay }, { unitPrice: 5 }, { customItem: { name: '', price: 100, taxRateBp: 0 } }, { customItem: { name: 'X', price: 100 } }, { customItem: { name: 'X', price: 0, taxRateBp: 0 } }]) await k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem, ...bad }, 400);
   });
+
+  it('ad temizlenir; tanımsız KDV oranı ve sığmayan tutar reddedilir', async () => {
+    const t = await k.ticketWith(k.M(), []);
+    const send = (over: object, body: object = {}, status = 400) => k.kit.cmd(k.M(), t, { type: 'ADD_ITEM', customItem: { ...customItem, ...over }, ...body }, status);
+    expect((await send({ taxRateBp: 1234 })).code).toBe('POS_TAX_RATE_INVALID');
+    expect((await send({ name: '\u001b\u202e\n' }))).toBeTruthy();
+    expect((await send({ price: 100_000_000 }, { quantity: 100 })).code).toBe('POS_AMOUNT_TOO_LARGE');
+    const added = await send({ name: ' Özel\u001b\n\u202etabak \u0007', price: 100_000_000 }, { quantity: 20 }, 200);
+    expect(added.ticket.lines.at(-1)).toMatchObject({ name: 'Özel tabak', total: 2_000_000_000 });
+    expect((await k.kit.cmd(k.M(), added.ticket, { type: 'SET_QUANTITY', lineId: added.addedLineIds[0], quantity: 22 }, 400)).code).toBe('POS_AMOUNT_TOO_LARGE');
+    expect((await k.kit.cmd(k.M(), added.ticket, { type: 'ADD_ITEM', customItem: { ...customItem, price: 100_000_000 }, quantity: 5 }, 400)).code).toBe('POS_AMOUNT_TOO_LARGE');
+  });
+
+  it('kesintide satılan ürün, ayar sonradan kapansa da işlenir', async () => {
+    await k.kit.api(k.A).put('/pos/settings').send({ businessId: k.A.businessId, offline: { enabled: true } }).expect(200);
+    const t = await k.ticketWith(k.W(), [], false);
+    await k.putSettings({ customItems: false });
+    expect((await add(t, {}, 403)).code).toBe('POS_CUSTOM_ITEM_OFF');
+    const r = await add(t, { offline: true, clientAt: new Date().toISOString() });
+    expect(r.ticket.lines).toHaveLength(1);
+  });
 });

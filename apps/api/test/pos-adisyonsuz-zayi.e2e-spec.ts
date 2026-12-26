@@ -80,4 +80,42 @@ describe('adisyonsuz zayi', () => {
     const t = await k.ticketWith(k.M(), [[k.items.cay, 1]]);
     expect((await k.M().post(`/pos/waste/${t.id}/undo`).send({ clientOpId: randomUUID() }).expect(400)).body.code).toBe('POS_UNDO_INVALID');
   });
+
+  it('geri alınan zayi gün sonunda ve rol sınırında sayılmaz', async () => {
+    const report = async () => (await k.M().get('/pos/reports/x?scope=branch').expect(200)).body;
+    const wasted = (r: any) => r.staffDetail.reduce((a: number, s: any) => a + s.waste, 0);
+    const roleId = (await k.kit.api(k.A).post('/roles').send({ name: 'Kıdemli', permissions: ['POS_SELL', 'POS_WASTE'].map((permission) => ({ permission, scope: 'BRANCH' })) }).expect(201)).body.id;
+    await k.kit.api(k.A).put('/pos/ops/limits').send({ businessId: k.A.businessId, limits: [{ roleId, maxVoidCountDaily: 1 }] }).expect(200);
+    const senior = await k.kit.invite('Kıdemli', [{ branchId: k.A.branchId }], 'Kemal Kıdemli');
+    await k.kit.api(k.A).put(`/pos/staff/${senior.membershipId}/pin`).send({ pin: '2468' }).expect(200);
+    const S = k.kit.terminal(k.deviceToken, await k.kit.login(k.deviceToken, senior.membershipId, '2468'));
+    const before = await report();
+    const items = [{ menuItemId: k.items.cay, quantity: 1 }];
+    const first = (await waste(S, { items }).expect(200)).body;
+    expect(wasted(await report())).toBe(wasted(before) + 2_000);
+    expect((await waste(S, { items }).expect(403)).body.code).toBe('POS_APPROVAL_REQUIRED');
+    await S.post(`/pos/waste/${first.ticketId}/undo`).send({ clientOpId: randomUUID() }).expect(200);
+    const after = await report();
+    expect(wasted(after)).toBe(wasted(before));
+    expect(after.cards.find((c: any) => c.label === 'İptal ve iade adedi')).toEqual(before.cards.find((c: any) => c.label === 'İptal ve iade adedi'));
+    await waste(S, { items }).expect(200);
+  });
+
+  it('tükenen ya da kalandan çok zayi edilen ürün girilir; geri alınca sayaç eski değerine döner', async () => {
+    const mark = (body: object) => k.M().put('/pos/stock-outs').send({ menuItemId: k.items.buyuk, out: true, ...body }).expect(200);
+    const left = async () => (await k.db.query('SELECT remaining FROM pos_stock_outs WHERE menu_item_id = $1', [k.items.buyuk])).rows[0].remaining;
+    const enter = async (quantity: number) => (await waste(k.M(), { items: [{ menuItemId: k.items.buyuk, quantity }, { menuItemId: k.items.buyuk, quantity: 1 }] }).expect(200)).body.ticketId;
+    const undo = (id: string) => k.M().post(`/pos/waste/${id}/undo`).send({ clientOpId: randomUUID() }).expect(200);
+    await mark({ remaining: 2 });
+    const id = await enter(3);
+    expect(await left()).toBe(0);
+    await undo(id);
+    expect(await left()).toBe(2);
+    await k.M().put('/pos/stock-outs').send({ menuItemId: k.items.buyuk, out: false }).expect(200);
+    await mark({});
+    await undo(await enter(1));
+    expect(await left()).toBeNull();
+    await k.kit.api(k.A).put(`/pos/menu/items/${k.items.tatli}/daily-limits`).send({ branchId: k.A.branchId, limits: [1, 1, 1, 1, 1, 1, 1] }).expect(200);
+    await waste(k.M(), { items: [{ menuItemId: k.items.tatli, quantity: 3 }] }).expect(200);
+  });
 });

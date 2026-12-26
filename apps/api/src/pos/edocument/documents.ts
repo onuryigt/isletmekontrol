@@ -5,6 +5,7 @@ import { PosPrintQueueService } from '../printing/print-queue.service';
 import { PosReceiptsService, ReceiptScope } from '../printing/receipts.service';
 import { validateTaxId } from '../tax-id';
 import { FEE_KIND } from '../delivery-fee';
+import { isCustomItem } from '../custom-item';
 import { priceOf } from '../pricing';
 import { allocate, vatOf } from '../money';
 import { DocumentDto, Mapping, RecipientDto } from './fiscal.dto';
@@ -49,8 +50,9 @@ export async function fiscalLines(tx: Tx, t: Ticket, exceptions: Record<string,s
   const products = await tx.posMenuItem.findMany({ where: { businessId: t.businessId, id: { in: t.lines.flatMap(l => l.menuItemId ? [l.menuItemId] : []) } },
     select: { id: true, fiscalTaxGroupId: true } });
   const rows = linesOf(t);
-  // Teslimat ücretinin ürünü yoktur: aynı KDV oranındaki departmana yazılır.
-  const fees = new Set(t.lines.filter(l => l.kind === FEE_KIND).map(l => l.id));
+  // Teslimat ücretinin ve menüde olmayan ürünün menü kaydı yoktur: onlar da onlara dağılan servis de aynı KDV oranındaki departmana yazılır.
+  const fees = new Set(t.lines.filter(l => l.kind === FEE_KIND || isCustomItem(l)).map(l => l.id));
+  for (const l of rows) if (l.parent && fees.has(l.parent)) fees.add(l.id);
   const byDepartment = groups.filter(g => g.fiscalDepartment).sort((a, b) => a.fiscalDepartment! - b.fiscalDepartment!);
   // Kendi KDV oranı olan seçenek (ve ona dağılan servis) ürünün grubunda değildir: o oranın departmanına yazılır.
   const own = new Set(rows.filter(l => !l.menuItemId && l.parent && rows.some(r => r.id === l.parent && (r.rateBp !== l.rateBp))).map(l => l.id));
