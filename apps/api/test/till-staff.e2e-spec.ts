@@ -191,6 +191,7 @@ describe('kasa personeli ekleme ve yönetme', () => {
         shiftEnabled: true,
         leftOn: null,
         leaveReason: null,
+        manageable: true,
       },
       pin: expect.stringMatching(/^\d{6}$/),
       replayed: false,

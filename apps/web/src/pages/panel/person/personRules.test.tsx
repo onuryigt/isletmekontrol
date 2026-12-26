@@ -141,6 +141,18 @@ describe('kişi kaydında sunucu kuralları', () => {
     expect(await screen.findByText('Bu kişinin ayrılışını kaydetme yetkiniz yok.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /düzenle/ })).not.toBeInTheDocument();
   });
+
+  it('kapatılmış şubesi kapsam dışında kalan kişi yalnız pasife alınır; pasifse düğme görünmez', async () => {
+    const first = open({}, 'hesap', withRights({ editMember: false, changeRole: true, depart: true }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Durumu düzenle' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Ali Demir' })).queryByRole('combobox', { name: 'Rol' })).not.toBeInTheDocument();
+    first.unmount();
+
+    const c = withRights({ editMember: false, changeRole: true, depart: true });
+    open({}, 'hesap', { ...c, person: { ...c.person, status: 'DISABLED', state: 'PASSIVE' } });
+    expect(await screen.findByText('Hesap ve rol')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /düzenle/ })).not.toBeInTheDocument();
+  });
 });
 
 describe('ayrılış ve pasife almada açık işler', () => {

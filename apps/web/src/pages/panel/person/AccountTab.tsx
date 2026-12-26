@@ -45,8 +45,11 @@ export function AccountTab({ id, card }: PersonTabProps) {
   const { data: access } = useAccess();
   const p = card.person;
   const roles = useRoles(can(access, 'ROLE_VIEW') && card.can.manageAccount);
-  // Kasa personelinin penceresinde ad da düzeltilir; ad yetki değişikliği değildir.
-  const changeRole = card.can.changeRole !== false || p.loginType === 'TILL';
+  // Rol ve birimler: kişinin bütün birimleri kapsanmalı. Kasa personelinin penceresinde ad da düzeltilir; ad yetki değişikliği değildir.
+  const editMember = card.can.editMember ?? card.can.manageAccount;
+  const changeRole = editMember && (card.can.changeRole !== false || p.loginType === 'TILL');
+  // Kapatılmış şubesi kapsam dışında kalan kişi yalnız pasife alınabilir.
+  const changeStatus = card.can.depart && (editMember || (p.loginType !== 'TILL' && p.status === 'ACTIVE'));
   const [dialog, setDialog] = useState<'member' | 'wage' | 'depart' | 'rehire' | 'transfer' | null>(null);
   const member: Member = { id: p.id, version: p.version, loginType: p.loginType, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
 
@@ -56,7 +59,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
         title={t('Hesap ve rol')}
         subtitle={t('Rol, kişinin ne görebileceğini; birimler hangi işletme ve şubelerde çalıştığını belirler.')}
         action={
-          card.can.manageAccount && (changeRole || card.can.depart) && (
+          card.can.manageAccount && (changeRole || changeStatus) && (
             <Button onClick={() => setDialog('member')} sx={{ minHeight: 48 }}>{changeRole ? t('Rol ve birimleri düzenle') : t('Durumu düzenle')}</Button>
           )
         }

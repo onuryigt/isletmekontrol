@@ -508,7 +508,7 @@ function RoleMatrix({
         <Table size="small" aria-label={t('İzin karşılaştırması')}>
           <TableHead>
             <TableRow>
-              <TableCell>{t('İzin|yetki')}</TableCell>
+              <TableCell sx={{ minWidth: 160 }}>{t('İzin|yetki')}</TableCell>
               {roles.map((r) => (
                 <TableCell key={r.id} align="center">
                   {r.name}

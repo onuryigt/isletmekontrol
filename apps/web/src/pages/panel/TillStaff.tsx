@@ -101,7 +101,9 @@ function TillStaffDialog({ options, member, onClose, limited = false }: { limite
   const fixed = limited || !!member?.units.some(u => u.locked);
   const role = roles.find(r => r.id === roleId);
   const selected = branches.filter(b => branchIds.includes(b.id));
-  const missing = selected.length !== branchIds.length;
+  // Kapatılmış şube listede görünmez ama eksik sayılmaz; bağı yalnız şubeler değişince kalkar.
+  const closed = oldBranches.filter(id => member?.units.some(u => u.branchId === id && u.archived) && !branches.some(b => b.id === id));
+  const missing = selected.length !== branchIds.filter(id => !closed.includes(id)).length;
   const visibleOld = oldBranches.filter(id => branches.some(b => b.id === id));
   const sameVisible = visibleOld.length === selected.length && selected.every(b => visibleOld.includes(b.id));
   // Eski sunucuda kilit bilgisi yoksa görünür ve gizli atamaları birlikte değiştirme.
@@ -113,7 +115,10 @@ function TillStaffDialog({ options, member, onClose, limited = false }: { limite
   const simpleEdit = member && !roleChanged && !branchesChanged &&
     (nameChanged || statusChanged) && (!statusChanged || !active || limited);
   const problem = manual ? pinProblem(pin) : null;
-  const assignmentValid = role?.allowed && selected.length > 0 && !missing &&
+  // Yalnız rol değişiyorsa kapalı şubedeki kişiye yeni şube seçtirilmez.
+  const closedOnly = closed.length > 0 && !selected.length && !branchesChanged;
+  const placed = selected.length > 0 || (closedOnly && !(statusChanged && active));
+  const assignmentValid = role?.allowed && placed && !missing &&
     !selected.some(atLimit) && selected.length <= 20 && !(branchesChanged && ambiguous);
   const dirty = !member || nameChanged || statusChanged || roleChanged || branchesChanged;
   const valid = !stale && dirty && name.trim().length >= 2 && !problem && (simpleEdit || assignmentValid);
@@ -228,8 +233,9 @@ function TillStaffDialog({ options, member, onClose, limited = false }: { limite
                   <Box>{branchLabel(b)}<Typography display="block" variant="caption">{b.activeTillStaff} / {b.limit} · {atLimit(b) ? t('Kontenjan dolu') : t('Kasa personeli')}</Typography></Box>
                 </li>}
                 renderInput={params => <TextField {...params} label={t('Şubeler')} error={missing || selected.some(atLimit)}
-                  helperText={ambiguous ? t('Salt okunur') : missing ? t('Şube artık listede yok. Yeni bir şube seçin veya kişiyi pasife alın.') : !branches.length ? t('Yetkili olduğunuz şube yok.') :
+                  helperText={ambiguous ? t('Salt okunur') : missing || closedOnly ? t('Şube artık listede yok. Yeni bir şube seçin veya kişiyi pasife alın.') : !branches.length ? t('Yetkili olduğunuz şube yok.') :
                     !free.length || selected.some(atLimit) ? t('Kontenjan dolu') : branches.length > 20 ? t('En fazla 20 şube seçebilirsiniz.') : undefined} />} />
+              {branchesChanged && closed.length > 0 && <Alert severity="warning">{t('Kapatılmış şubenin bağı kaydedince kaldırılacak.')}</Alert>}
             </>}
             {member ? <FormControlLabel control={<Switch checked={active} onChange={e => setActive(e.target.checked)} disabled={locked} />} label={t('Etkin')} /> : <>
               <Box>

@@ -6,6 +6,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DepartureReason } from '@prisma/client';
 
 import { Access, BranchRef } from '../access/access';
+import { managesMember } from '../access/member-visibility';
 import type { Tx } from '../db/prisma.service';
 import { emailText, loginTypeOf } from '../members/login-type';
 import { unitViews } from '../members/member-row';
@@ -113,6 +114,8 @@ export function personRights(access: Access, ctx: PersonCtx) {
   return {
     view,
     manageAccount,
+    /** Rol ve birim değişikliği: kişinin bütün birimleri kapsanmalı. */
+    editMember: manageAccount && managesMember(access, ctx.member.units),
     /** İşten çıkış ve yeniden işe alma: kendisi için asla. */
     depart: manageAccount && !ctx.self && coversWhole(access, 'MEMBER_MANAGE', ctx.member),
     fileView,

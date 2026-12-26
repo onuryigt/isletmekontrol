@@ -229,6 +229,7 @@ export class PersonnelService {
         },
         can: {
           manageAccount: rights.manageAccount,
+          editMember: rights.editMember,
           depart: rights.depart && !!changes?.EMPLOYMENT,
           /** Rolü, birimleri ve kişiye özel izinleri: kişinin yetkisi yetkilininkinden geniş olmamalı. */
           changeRole: !!changes?.RIGHTS,
