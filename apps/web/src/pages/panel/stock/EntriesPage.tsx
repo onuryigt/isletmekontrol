@@ -36,7 +36,8 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { convertQty, costChangePct, type EntryDetail, fmtQty, fmtUnitCost, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useProductLookup } from '../../../lib/stock';
+import { convertQty, costChangePct, type EntryDetail, fmtEntryPrice, fmtQty, fmtUnitCost, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useEntries, useEntry, useProductLookup } from '../../../lib/stock';
+import { useStockCreate } from './useStockCreate';
 import { ApiError } from '../../../api/client';
 import {
   initialWarehouse,
@@ -104,7 +105,8 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
   const lookup = useProductLookup(warehouse?.businessId);
   const products = lookup.data?.items ?? [];
   const units = lookup.data?.units ?? [];
-  const save = useAccountMutation((api, body: Record<string, unknown>) => api.post<EntryDetail>('/stock/entries', body), STOCK_INVALIDATE);
+  const create = useStockCreate('/stock/entries', STOCK_INVALIDATE);
+  const save = useAccountMutation((_, body: Record<string, unknown>) => create<EntryDetail>(body), STOCK_INVALIDATE);
 
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) => {
@@ -149,7 +151,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
     });
 
   return (
-    <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="lg" fullWidth>
       <DialogTitle>{t('Stok girişi')}</DialogTitle>
       <DialogContent>
         <Grid container spacing={2} sx={{ mt: 0 }}>
@@ -273,7 +275,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button disabled={save.isPending} onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Girişi kaydet')}
         </Button>
@@ -286,9 +288,9 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
               {deviation.message}
             </Alert>
             <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
-              {deviation.rows.map((r) => (
-                <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
-                  {r.lastCost == null || r.pct == null ? (
+              {deviation.rows.map((r, index) => (
+                <Typography key={`${index}-${r.productId}`} component="li" variant="body2">
+                  {r.lastCost == null || r.newCost == null || r.pct == null ? (
                     <><strong>{r.name}</strong> · {fmtUnitCost(r.newCost)} / {r.unit}</>
                   ) : (
                     <>{withBold(t('{urun}: son alış {son}, girilen {yeni}', { urun: BOLD_MARK, son: `${fmtUnitCost(r.lastCost)} / ${r.unit}`, yeni: `${fmtUnitCost(r.newCost)} / ${r.unit}` }), r.name)} ({r.pct > 0 ? '+' : ''}%{fmtQty(r.pct)})</>
@@ -320,12 +322,12 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
 
 /** Sunucunun döndürdüğü fiyat sapması satırı (stok birimi başına kuruş). */
 interface PriceDeviation {
-  line: number;
+  line: number | null;
   productId: string;
   name: string;
   unit: string;
   lastCost: number | null;
-  newCost: number;
+  newCost: number | null;
   pct: number | null;
 }
 
@@ -386,7 +388,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
                         )}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
-                        <Money v={l.unitPrice} />
+                        {fmtEntryPrice(l)}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
                         <Money v={l.lineTotal} />
@@ -538,7 +540,7 @@ export function StockEntriesPage() {
                     badge: e.status === 'CANCELLED' ? <StatusBadge status="critical" label={t('İptal edildi')} /> : undefined,
                     fields: [
                       { label: t('Miktar'), value: `${fmtQty(e.quantity)} ${e.unit}` },
-                      { label: t('Birim fiyat'), value: <Money v={e.unitPrice} /> },
+                      { label: t('Birim fiyat'), value: fmtEntryPrice(e) },
                       { label: t('Depo'), value: scope.branches.length > 1 ? `${e.warehouseName} · ${e.branchName}` : e.warehouseName },
                       { label: t('Tedarikçi'), value: e.supplierName ?? '–' },
                       !!e.invoiceNo && { label: t('Fatura no'), value: e.invoiceNo },
@@ -586,7 +588,7 @@ export function StockEntriesPage() {
                               {fmtQty(e.quantity)} {e.unit}
                             </TableCell>
                             <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
-                              <Money v={e.unitPrice} />
+                              {fmtEntryPrice(e)}
                             </TableCell>
                             <TableCell align="right" sx={numCell}>
                               <Money v={e.lineTotal} />
