@@ -368,6 +368,13 @@ export function lockView(t: LockFields, now = Date.now()) {
   return { membershipId: t.lockMembershipId, name: t.lockName, terminalId: t.lockTerminalId, terminalName: t.lockTerminalName, since: t.lockSince, expiresAt: t.lockExpiresAt };
 }
 
+/** Masaya oturtulan rezervasyonun adisyona yazılan müşterisi (`SET_CUSTOMER` ile aynı değerler). */
+export interface SeatedGuest {
+  reservationId: string;
+  customerRef: string | null;
+  customerLabel: string | null;
+}
+
 const NO_LOCK = { lockMembershipId: null, lockName: null, lockTerminalId: null, lockTerminalName: null, lockSince: null, lockExpiresAt: null };
 
 /** "0532 *** ** 67" ya da "Kart ••12AB". */
@@ -604,8 +611,8 @@ export class PosTicketsService {
     }
   }
 
-  /** Adisyonu açık işlemin içinde açar (dış program); yayını çağıran yapar. */
-  async openIn(tx: Tx, ctx: StaffCtx, dto: OpenTicketDto, relayedAt: Date | null = null): Promise<{ ticket: TicketView; duplicate: boolean }> {
+  /** Açılışın kendisi, çağıranın işlemi içinde (dış program, rezervasyon); yayını çağıran yapar. `seat`: rezervasyon oturtulurken açılan adisyonun misafiri. */
+  async openIn(tx: Tx, ctx: StaffCtx, dto: OpenTicketDto, relayedAt: Date | null = null, seat: SeatedGuest | null = null): Promise<{ ticket: TicketView; duplicate: boolean }> {
     // Henüz kilitlenecek adisyon yok. Aynı açılışın paralel tekrarını olay
     // sorgusundan önce sırala, yoksa tekrar yanlışlıkla TABLE_OCCUPIED döner.
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-open:${ctx.accountId}:${dto.clientOpId.toLowerCase()}`}, 0))`);
@@ -665,6 +672,8 @@ export class PosTicketsService {
         tableId: table?.id ?? null,
         guestCount: dto.guestCount ?? null,
         customerName: dto.customerName?.trim() || null,
+        customerRef: seat?.customerRef ?? null,
+        customerLabel: seat?.customerLabel ?? null,
         waiterMembershipId: ctx.membershipId,
         waiterName: ctx.staffName,
         ...(ctx.membershipId ? { ...this.lease(ctx, new Date()), lockSince: new Date() } : {}),
@@ -683,7 +692,8 @@ export class PosTicketsService {
           orderType: t.orderType,
           ...(table ? { tableId: table.id, tableName: table.name } : {}),
           ...(dto.guestCount ? { guestCount: dto.guestCount } : {}),
-          ...(t.customerName ? { customerName: t.customerName } : {}),
+          // Rezervasyondan açılanda misafirin adı olaya yazılmaz; ad silinince burada kalmasın.
+          ...(seat ? { reservationId: seat.reservationId } : t.customerName ? { customerName: t.customerName } : {}),
           ...(dto.tempNumber ? { tempNumber: dto.tempNumber } : {}),
         },
         versionAfter: 1,
@@ -695,6 +705,26 @@ export class PosTicketsService {
       },
     });
     return { ticket: ticketView(await this.load(tx, ctx, t.id)), duplicate: false };
+  }
+
+  /**
+   * Rezervasyonu masadaki açık adisyona bağlar: kişi sayısı, ad ve müşteri yalnız boşsa yazılır.
+   * Çağıran adisyon satırını masa kilidinden ÖNCE kilitlemiştir (taşıma ve birleştirmeyle aynı sıra).
+   */
+  async joinReservation(tx: Tx, ctx: StaffCtx, id: string, guest: SeatedGuest & { name: string; guestCount: number }): Promise<{ id: string; tableId: string | null; version: number }> {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${ctx.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
+    const t = await this.load(tx, ctx, id);
+    if (t.status !== 'OPEN') throw closedError(t);
+    if (t.channel && t.channel !== 'QR_ORDER') throw new ConflictException(tmsg('Paket adisyonuna rezervasyon bağlanmaz.'));
+    const held = lockView(t);
+    if (held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
+    const paying = livePayments(t).length > 0;
+    const { version } = await this.commit(tx, ctx, t, {
+      ...(t.guestCount || paying ? {} : { guestCount: guest.guestCount }),
+      ...(t.customerName ? {} : { customerName: guest.name }),
+      ...(t.customerRef || paying ? {} : { customerRef: guest.customerRef, customerLabel: guest.customerLabel }),
+    }, { clientOpId: null, type: 'RESERVATION', payload: { reservationId: guest.reservationId } });
+    return { id: t.id, tableId: t.tableId, version };
   }
 
   get(ctx: StaffCtx, id: string) {

@@ -1,0 +1,76 @@
+/** Rezervasyon uçları: panel (`/pos/reservations/:branchId`) ve kasa (`/pos/terminal/reservations`). Oturtma adisyon açtığı için yalnız kasadadır. */
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import type { Access } from '../../access/access';
+import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
+import { PosAuthService } from '../pos-auth.service';
+import { CloseReservationDto, ConfirmReservationDto, CreateReservationDto, DayQueryDto, GuestCardDto, GuestLookupDto, SeatReservationDto, SuggestDto, UpdateReservationDto } from './reservations.dto';
+import { ReservationsService } from './reservations.service';
+
+const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
+type Head = Record<string, string | undefined>;
+
+@Controller('pos/reservations/:branchId')
+@RequirePermission('POS_RESERVATION')
+export class ReservationsPanelController {
+  constructor(private readonly r: ReservationsService) {}
+  @Get()
+  list(@CurrentAccess() a: Access, @Id('branchId') b: string, @Query() q: DayQueryDto) { return this.r.panel(a, b, (tx, s) => this.r.list(tx, s, q.day)); }
+  @Post('suggest') @HttpCode(200)
+  suggest(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: SuggestDto) { return this.r.panel(a, b, (tx, s) => this.r.suggest(tx, s, dto)); }
+  @Post('guests/lookup') @HttpCode(200)
+  lookup(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: GuestLookupDto) { return this.r.panel(a, b, (tx, s) => this.r.lookup(tx, s, dto.phone)); }
+  @Get('guests/:id')
+  guest(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string) { return this.r.panel(a, b, (tx, s) => this.r.guest(tx, s, id)); }
+  @Put('guests/:id')
+  saveGuest(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: GuestCardDto) { return this.r.panel(a, b, (tx, s) => this.r.saveGuest(tx, s, id, dto)); }
+  /** KVKK silme isteği: satış ekranını yöneten yapar. */
+  @Delete('guests/:id') @RequirePermission('POS_MANAGE')
+  erase(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string) { return this.r.panel(a, b, (tx, s) => this.r.erase(tx, s, id), { permission: 'POS_MANAGE' }); }
+  @Post()
+  create(@CurrentAccess() a: Access, @Id('branchId') b: string, @Body() dto: CreateReservationDto) { return this.r.panel(a, b, (tx, s) => this.r.create(tx, s, dto), { write: true }); }
+  @Get(':id')
+  get(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string) { return this.r.panel(a, b, (tx, s) => this.r.get(tx, s, id)); }
+  @Put(':id')
+  update(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: UpdateReservationDto) { return this.r.panel(a, b, (tx, s) => this.r.update(tx, s, id, dto), { write: true }); }
+  @Post(':id/confirm') @HttpCode(200)
+  confirm(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: ConfirmReservationDto) { return this.r.panel(a, b, (tx, s) => this.r.confirm(tx, s, id, dto), { write: true }); }
+  @Post(':id/cancel') @HttpCode(200)
+  cancel(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: CloseReservationDto) { return this.r.panel(a, b, (tx, s) => this.r.close(tx, s, id, dto, 'CANCELLED'), { write: true }); }
+  @Post(':id/reject') @HttpCode(200)
+  reject(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: CloseReservationDto) { return this.r.panel(a, b, (tx, s) => this.r.close(tx, s, id, dto, 'REJECTED'), { write: true }); }
+  @Post(':id/no-show') @HttpCode(200)
+  noShow(@CurrentAccess() a: Access, @Id('branchId') b: string, @Id() id: string, @Body() dto: CloseReservationDto) { return this.r.panel(a, b, (tx, s) => this.r.close(tx, s, id, dto, 'NO_SHOW'), { write: true }); }
+}
+
+@Public()
+@Controller('pos/terminal/reservations')
+export class ReservationsTerminalController {
+  constructor(private readonly r: ReservationsService, private readonly auth: PosAuthService) {}
+  private staff(h: Head, write = true) { return this.auth.staff(h.authorization, h['x-pos-session'], { write }); }
+  @Get()
+  async list(@Headers() h: Head, @Query() q: DayQueryDto) { return this.r.terminal(await this.staff(h, false), (tx, s) => this.r.list(tx, s, q.day)); }
+  @Post('suggest') @HttpCode(200)
+  async suggest(@Headers() h: Head, @Body() dto: SuggestDto) { return this.r.terminal(await this.staff(h, false), (tx, s) => this.r.suggest(tx, s, dto)); }
+  @Post('guests/lookup') @HttpCode(200)
+  async lookup(@Headers() h: Head, @Body() dto: GuestLookupDto) { return this.r.terminal(await this.staff(h, false), (tx, s) => this.r.lookup(tx, s, dto.phone)); }
+  @Get('guests/:id')
+  async guest(@Headers() h: Head, @Id() id: string) { return this.r.terminal(await this.staff(h, false), (tx, s) => this.r.guest(tx, s, id)); }
+  @Put('guests/:id')
+  async saveGuest(@Headers() h: Head, @Id() id: string, @Body() dto: GuestCardDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.saveGuest(tx, s, id, dto)); }
+  @Post()
+  async create(@Headers() h: Head, @Body() dto: CreateReservationDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.create(tx, s, dto), true); }
+  @Get(':id')
+  async get(@Headers() h: Head, @Id() id: string) { return this.r.terminal(await this.staff(h, false), (tx, s) => this.r.get(tx, s, id)); }
+  @Put(':id')
+  async update(@Headers() h: Head, @Id() id: string, @Body() dto: UpdateReservationDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.update(tx, s, id, dto), true); }
+  @Post(':id/confirm') @HttpCode(200)
+  async confirm(@Headers() h: Head, @Id() id: string, @Body() dto: ConfirmReservationDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.confirm(tx, s, id, dto), true); }
+  @Post(':id/cancel') @HttpCode(200)
+  async cancel(@Headers() h: Head, @Id() id: string, @Body() dto: CloseReservationDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.close(tx, s, id, dto, 'CANCELLED'), true); }
+  @Post(':id/reject') @HttpCode(200)
+  async reject(@Headers() h: Head, @Id() id: string, @Body() dto: CloseReservationDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.close(tx, s, id, dto, 'REJECTED'), true); }
+  @Post(':id/no-show') @HttpCode(200)
+  async noShow(@Headers() h: Head, @Id() id: string, @Body() dto: CloseReservationDto) { return this.r.terminal(await this.staff(h), (tx, s) => this.r.close(tx, s, id, dto, 'NO_SHOW'), true); }
+  @Post(':id/seat') @HttpCode(200)
+  async seat(@Headers() h: Head, @Id() id: string, @Body() dto: SeatReservationDto) { return this.r.seat(await this.staff(h), id, dto); }
+}

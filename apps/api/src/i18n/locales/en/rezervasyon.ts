@@ -1,0 +1,28 @@
+const dict: Record<string, string> = {
+  "{masa} masası {bas} ile {bit} arasında başka rezervasyona ayrılmış.": "Table {masa} is already reserved between {bas} and {bit}.",
+  "Süre 15 dakika ile 24 saat arasında olmalı.": "The duration must be between 15 minutes and 24 hours.",
+  "Bir rezervasyona en çok 10 masa verilir.": "A reservation can have at most 10 tables.",
+  "Misafirin adını girin (en çok 60 harf).": "Enter the guest's name (at most 60 characters).",
+  "Engel nedenini yazın (en çok 500 harf).": "Enter the reason for blocking (at most 500 characters).",
+  "Rezervasyonun durumu bu işleme uygun değil. Listeyi yenileyin.": "The reservation's status does not allow this action. Refresh the list.",
+  "Rezervasyonun saati geçmiş.": "The reservation time has passed.",
+  "Bu şubenin rezervasyonlarını yönetme yetkiniz yok.": "You are not allowed to manage this branch's reservations.",
+  "Rezervasyon bulunamadı.": "Reservation not found.",
+  "Gün ya da saat geçersiz. Saatin ileri alındığı gece o saat yoktur.": "The date or time is invalid. On the night the clocks go forward, that time does not exist.",
+  "Rezervasyon en çok bir yıl sonraya alınır.": "Reservations can be made at most one year ahead.",
+  "Bu misafir engelli. Notunu okuyun; yine de almak için onaylayın.": "This guest is blocked. Read the note; confirm to accept the reservation anyway.",
+  "Rezervasyonun gününü ve saatini girin.": "Enter the date and time of the reservation.",
+  "Bu istek kimliği başka bir işlemde kullanılmış. Yeniden deneyin.": "This request ID was used for another action. Try again.",
+  "Rezervasyon bu arada değişti. Listeyi yenileyin.": "The reservation has changed in the meantime. Refresh the list.",
+  "Rezervasyonun saati gelmeden \"gelmedi\" denemez.": "A reservation cannot be marked as a no-show before its time.",
+  "Rezervasyona bir günden çok var. Önce gününü değiştirin.": "The reservation is more than a day away. Change its date first.",
+  "Seçilen adisyon bir masada değil.": "The selected check is not at a table.",
+  "Seçilen adisyon bu masalarda değil.": "The selected check is not at these tables.",
+  "Misafirin oturacağı masayı seçin.": "Select the table where the guest will be seated.",
+  "Misafir bulunamadı.": "Guest not found.",
+  "Misafir engelleme yetkiniz yok.": "You are not allowed to block guests.",
+  "Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.": "The guest has an open reservation or order. Close it first.",
+  "Paket adisyonuna rezervasyon bağlanmaz.": "A reservation cannot be linked to a delivery check.",
+};
+
+export default dict;

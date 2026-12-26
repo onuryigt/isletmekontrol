@@ -171,6 +171,9 @@ export const PERMISSIONS = [
   // Kardo eşlemesi (personel2): adisyon iptali kalem iptalinden ayrıldı; hesap fişini yeniden basmak ayrı yetki.
   { key: 'POS_TICKET_CANCEL', label: 'Satış ekranında adisyonun tamamını iptal et', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_REPRINT', label: 'Satış ekranında hesap fişini yeniden yazdır', group: 'Satış ekranı', scopes: ABR },
+  // Rezervasyon: gelmeme geçmişi ve engel notu ayrı izindir; izni olmayana varlığı da söylenmez.
+  { key: 'POS_RESERVATION', label: 'Rezervasyonları, bekleme listesini ve misafir kartını gör ve yönet', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_GUEST_HISTORY', label: 'Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];

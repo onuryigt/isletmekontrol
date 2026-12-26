@@ -1,0 +1,28 @@
+const dict: Record<string, string> = {
+  "{masa} masası {bas} ile {bit} arasında başka rezervasyona ayrılmış.": "La mesa {masa} ya está reservada entre las {bas} y las {bit}.",
+  "Süre 15 dakika ile 24 saat arasında olmalı.": "La duración debe estar entre 15 minutos y 24 horas.",
+  "Bir rezervasyona en çok 10 masa verilir.": "Una reserva puede tener como máximo 10 mesas.",
+  "Misafirin adını girin (en çok 60 harf).": "Introduzca el nombre del cliente (máximo 60 caracteres).",
+  "Engel nedenini yazın (en çok 500 harf).": "Escriba el motivo del bloqueo (máximo 500 caracteres).",
+  "Rezervasyonun durumu bu işleme uygun değil. Listeyi yenileyin.": "El estado de la reserva no permite esta acción. Actualice la lista.",
+  "Rezervasyonun saati geçmiş.": "La hora de la reserva ya ha pasado.",
+  "Bu şubenin rezervasyonlarını yönetme yetkiniz yok.": "No tiene permiso para gestionar las reservas de esta sucursal.",
+  "Rezervasyon bulunamadı.": "Reserva no encontrada.",
+  "Gün ya da saat geçersiz. Saatin ileri alındığı gece o saat yoktur.": "La fecha o la hora no es válida. La noche en que se adelanta el reloj, esa hora no existe.",
+  "Rezervasyon en çok bir yıl sonraya alınır.": "Las reservas se pueden hacer con un año de antelación como máximo.",
+  "Bu misafir engelli. Notunu okuyun; yine de almak için onaylayın.": "Este cliente está bloqueado. Lea la nota y confirme si desea aceptar la reserva de todos modos.",
+  "Rezervasyonun gününü ve saatini girin.": "Introduzca la fecha y la hora de la reserva.",
+  "Bu istek kimliği başka bir işlemde kullanılmış. Yeniden deneyin.": "Este identificador de solicitud ya se usó en otra operación. Inténtelo de nuevo.",
+  "Rezervasyon bu arada değişti. Listeyi yenileyin.": "La reserva ha cambiado mientras tanto. Actualice la lista.",
+  "Rezervasyonun saati gelmeden \"gelmedi\" denemez.": "No se puede marcar como no presentado antes de la hora de la reserva.",
+  "Rezervasyona bir günden çok var. Önce gününü değiştirin.": "Falta más de un día para la reserva. Cambie primero la fecha.",
+  "Seçilen adisyon bir masada değil.": "La cuenta seleccionada no está en ninguna mesa.",
+  "Seçilen adisyon bu masalarda değil.": "La cuenta seleccionada no está en estas mesas.",
+  "Misafirin oturacağı masayı seçin.": "Seleccione la mesa donde se sentará el cliente.",
+  "Misafir bulunamadı.": "Cliente no encontrado.",
+  "Misafir engelleme yetkiniz yok.": "No tiene permiso para bloquear clientes.",
+  "Misafirin açık rezervasyonu ya da siparişi var. Önce onu kapatın.": "El cliente tiene una reserva o un pedido abierto. Ciérrelo primero.",
+  "Paket adisyonuna rezervasyon bağlanmaz.": "No se puede vincular una reserva a una cuenta de reparto.",
+};
+
+export default dict;
