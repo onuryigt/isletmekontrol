@@ -81,7 +81,7 @@ function SettingsForm({ data }: { data: LeaveSettings }) {
             <Grid size={{ xs: 6, md: 3 }}>{num('daysTier1', translate('1-5 yıl'), translate('varsayılan 14'))}</Grid>
             <Grid size={{ xs: 6, md: 3 }}>{num('daysTier2', translate('5-15 yıl'), translate('varsayılan 20'))}</Grid>
             <Grid size={{ xs: 6, md: 3 }}>{num('daysTier3', translate('15 yıl ve üstü'), translate('varsayılan 26'))}</Grid>
-            <Grid size={{ xs: 6, md: 3 }}>{num('minDaysYoungOld', translate('18 yaş altı / 50 yaş üstü en az'), translate('varsayılan 20'))}</Grid>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>{num('minDaysYoungOld', translate('18 yaş altı / 50 yaş üstü en az'), translate('varsayılan 20'))}</Grid>
             <Grid size={{ xs: 12, md: 6 }}>{num('maxCarryDays', translate('Sonraki yıla devreden en fazla gün'), translate('boş: sınır yok'))}</Grid>
           </Grid>
           <Stack sx={{ mt: 1 }}>

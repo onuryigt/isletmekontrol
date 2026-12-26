@@ -145,7 +145,7 @@ export function StatTile({
         {value}
       </Typography>
       {(change || note) && (
-        <Stack direction="row" spacing={0.75} alignItems="baseline" sx={{ mt: 0.5, fontSize: 14 }}>
+        <Stack direction="row" columnGap={0.75} flexWrap="wrap" alignItems="baseline" sx={{ mt: 0.5, fontSize: 14 }}>
           {change && (
             <Box component="span" sx={{ color: changeColor, fontWeight: 600 }}>
               {change}

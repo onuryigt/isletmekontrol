@@ -123,7 +123,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
           />
         ))}
       </Stack>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }} alignItems={{ md: 'center' }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} useFlexGap flexWrap={{ md: 'wrap' }} sx={{ mb: 2 }} alignItems={{ md: 'center' }}>
         <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => set({ bit: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
         <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={(v) => set({ sube: v })} allLabel={translate('Tüm şubeler')} />

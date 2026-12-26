@@ -456,7 +456,7 @@ function GroupsTab({ menu }: { menu: MenuAdmin }) {
                       <TableCell>
                         <KindChip g={g} />
                       </TableCell>
-                      <TableCell>
+                      <TableCell sx={{ minWidth: 130 }}>
                         <Typography variant="body2">{selectionText(g)}</Typography>
                       </TableCell>
                       <TableCell sx={{ maxWidth: 320 }}>
@@ -689,7 +689,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
                     <TableRow key={s.id} hover {...sort.rowProps(s)} sx={draggingSx}>
                       {canDrag && <TableCell padding="checkbox">{sort.handle(s)}</TableCell>}
                       <TableCell>{nameCell(s)}</TableCell>
-                      <TableCell>
+                      <TableCell sx={{ minWidth: 200 }}>
                         <Typography variant="body2">{slotComponents(s, menu)}</Typography>
                         {!s.sourceCategoryId && s.items.length > 0 && (
                           <Typography variant="caption" color="text.secondary">
@@ -701,7 +701,7 @@ function SlotsTab({ menu }: { menu: MenuAdmin }) {
                           </Typography>
                         )}
                       </TableCell>
-                      <TableCell>{slotSelection(s)}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{slotSelection(s)}</TableCell>
                       <TableCell>{s.allowRepeat ? translate('Evet') : translate('Hayır')}</TableCell>
                       <TableCell>
                         <SlotState s={s} />
@@ -953,9 +953,9 @@ function NoteRow({ note, handle, rowProps, onArchive, busy, scope, onScope }: { 
           </Box>
         </Box>
       ) : (
-        <Stack direction="row" alignItems="center" spacing={1}>
+        <Stack direction="row" alignItems="center" spacing={1} useFlexGap flexWrap={{ xs: 'wrap', sm: 'nowrap' }}>
           {handle}
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box sx={{ flex: { xs: '1 1 calc(100% - 56px)', sm: 1 }, minWidth: 0 }}>
             <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
               {note.text}
             </Typography>

@@ -304,7 +304,7 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
             {open ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
           </IconButton>
         </TableCell>
-        <TableCell>
+        <TableCell sx={{ minWidth: 170 }}>
           {canOpenPerson ? (
             <Link component={RouterLink} to={`/panel/kisiler/${row.membershipId}`} underline="hover" color="inherit" fontWeight={600} variant="body2">
               {row.personName}
