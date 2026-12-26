@@ -5,7 +5,7 @@
  * Yerleşim bölüm başına tek seferde kaydedilir (`PUT /pos/areas/:id/layout`):
  * istemci bildiği `layoutVersion`'ı gönderir; iki yönetici aynı anda
  * kaydederse ikincisi 409 POS_LAYOUT_VERSION alır. Listede olmayan masa
- * arşivlenir (açık adisyonu varsa 409 POS_TABLE_HAS_OPEN). Masalar ızgara
+ * arşivlenir (açık adisyonu varsa 409 POS_TABLE_HAS_OPEN, rezervasyonu varsa sorulur). Masalar ızgara
  * dışına taşamaz, üst üste binemez; ad şubede tekildir.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -21,6 +21,7 @@ import { AreaOrderDto, BulkTablesDto, CreateAreaDto, FIXTURE_KINDS, LayoutFixtur
 import { effectiveSettings, normalizeColorRules, SettingsError, type ColorRule } from './settings';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
+import { assertNoReservation } from './reservations/holds';
 
 const PERM = 'POS_MANAGE';
 
@@ -247,6 +248,7 @@ export class PosFloorAdminService {
           await this.lockForArchive(tx, a.tables);
           const open = await tx.posTicket.count({ where: { status: 'OPEN', table: { areaId: a.id } } });
           if (open) throw conflict('POS_AREA_HAS_OPEN', tmsg('Bu bölümde {open} açık adisyon var; kapanmadan arşivlenemez.', { open }));
+          if (!dto.acceptReservations) await assertNoReservation(tx, a, a.tables);
           data.archivedAt = new Date();
         } else {
           await this.assertAreaName(tx, a.branchId, typeof data.name === 'string' ? data.name : a.name, a.id);
@@ -255,7 +257,7 @@ export class PosFloorAdminService {
       }
       data.updatedByName = await actorName(tx, access);
       const row = await tx.posArea.update({ where: { id }, data, include: { tables: { where: { archivedAt: null }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } } });
-      await audit(tx, access, { action: 'pos.area_updated', entityType: 'PosArea', entityId: id, meta: { changes: Object.keys(dto) } });
+      await audit(tx, access, { action: 'pos.area_updated', entityType: 'PosArea', entityId: id, meta: { changes: Object.keys(dto).filter((k) => k !== 'acceptReservations') } });
       return { view: this.areaView(row, await this.openCounts(tx, row.tables.map((t) => t.id))), branchId: a.branchId };
     });
     this.events.publish(res.branchId, { type: 'floor' });
@@ -309,6 +311,7 @@ export class PosFloorAdminService {
       const busy = await this.openCounts(tx, removed.map((t) => t.id));
       const blocked = removed.find((t) => busy.get(t.id));
       if (blocked) throw conflict('POS_TABLE_HAS_OPEN', tmsg('"{name}" masasında açık adisyon var; kaldırılamaz.', { name: blocked.name }));
+      if (!dto.acceptReservations) await assertNoReservation(tx, a, removed);
       const now = new Date();
       if (removed.length) await tx.posTable.updateMany({ where: { id: { in: removed.map((t) => t.id) } }, data: { archivedAt: now } });
       // Ad değişimlerinde geçici çakışma olmasın: önce adlar geçici yapılır.
@@ -383,6 +386,7 @@ export class PosFloorAdminService {
         await this.lockForArchive(tx, [t]);
         const busy = await tx.posTicket.count({ where: { tableId, status: 'OPEN' } });
         if (busy) throw conflict('POS_TABLE_HAS_OPEN', tmsg('"{name}" masasında açık adisyon var; kaldırılamaz.', { name: t.name }));
+        if (!dto.acceptReservations) await assertNoReservation(tx, a, [t]);
         await tx.posTable.update({ where: { id: tableId }, data: { archivedAt: new Date() } });
       } else {
         if (a.archivedAt) throw bad('POS_AREA_ARCHIVED', tmsg('Masanın bölümü arşivde; önce bölümü geri alın.'));

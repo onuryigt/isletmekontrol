@@ -60,7 +60,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 type Branch = { id: string; name: string; businessId: string; timezone: string | null; business: { name: string; timezone: string; currency: string } };
 
-function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
+export function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, who: { membershipId?: string | null; userId?: string | null } = {}): StaffCtx {
   const absent = null as unknown as string;
   currentRequestMeta().branchId = b.id;
   return {
@@ -72,7 +72,7 @@ function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, 
 }
 
 /** Üyenin uygulamada yaptığı tahsilatı adisyona yazan dar yetkili aktör (yalnız ödeme alma). */
-function appAccess(accountId: string, permissions: string[]) {
+export function appAccess(accountId: string, permissions: string[]) {
   const absent = null as unknown as string;
   return new Access({
     accountId, userId: absent, membershipId: absent, roleId: absent, isOwner: false,
@@ -80,7 +80,7 @@ function appAccess(accountId: string, permissions: string[]) {
   });
 }
 
-const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
+export const branchSelect = { id: true, name: true, businessId: true, timezone: true, business: { select: { name: true, timezone: true, currency: true } } } as const;
 
 @Injectable()
 export class MobilePosService {
@@ -357,7 +357,7 @@ export class MobilePosService {
     const key = clientRequestId?.toLowerCase();
     const repeated = async (tx: Tx) => !!key && !!(await tx.mobilePaymentRefund.findFirst({ where: { clientRequestId: key }, select: { id: true } }));
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -418,7 +418,7 @@ export class MobilePosService {
   /** İade penceresi: kalan iade edilebilir tutar, seçilebilen adisyon kalemleri, geçmiş iadeler. */
   async refundInfo(access: Access, businessId: string, paymentId: string) {
     return this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       const view = await this.refundView(tx, p);
@@ -479,7 +479,7 @@ export class MobilePosService {
     const { approval } = dto;
     const staff = await this.refundStaff(access, businessId, paymentId, approval);
     const prep = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       requireMobilePay(this.app.pay, p.provider);
@@ -614,7 +614,7 @@ export class MobilePosService {
   async retryRefund(access: Access, businessId: string, paymentId: string, refundId: string) {
     requireMobilePay(this.app.pay);
     const before = await this.db.run(access, async (tx) => {
-      await this.app.business(tx, access, businessId);
+      await this.app.business(tx, access, businessId, ['MOBILE_PAYMENT']);
       const row = await tx.mobilePaymentRefund.findFirst({ where: { id: refundId, paymentId, businessId, status: { not: 'CANCELLED' } } });
       if (!row) throw new NotFoundException('İade bulunamadı.');
       return row;

@@ -30,6 +30,7 @@ import { PosTicket, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
 import type { Tx } from '../db/prisma.service';
+import { lockCounters } from './daily-limits.service';
 import type { MemberAccess } from './members';
 import { membersWithAccess } from './members';
 import { isValidQuantity, lineTotal } from './money';
@@ -105,6 +106,8 @@ export interface OpsEnv {
   appRefund?: AppRefund | null;
   /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
   couponLocked?: Error | null;
+  /** Satırı bu adisyonla birlikte, kimlik sırasıyla kilitlenmiş öbür adisyon. */
+  peer?: string | null;
   host: OpsHost;
   /** Toplu işlemde kalemlerin kapı girdileri burada birikir; hepsi bir kez, toplam tutarla tartılır. */
   collect?: GateInput[];
@@ -786,6 +789,7 @@ async function cancelTicket(env: OpsEnv) {
   if (!allDraft) await gate(env, { action: 'TICKET_CANCEL', amount, summary: `Adisyon iptali #${t.number} (${tl(amount)}) · ${r.reason}` });
   Object.assign(env.ticketData, { status: 'CANCELLED', closedAt: now, closedByName: ctx.staffName, cancelReason: r.reason, cancelNote: r.note, cancelledByName: ctx.staffName, billRequestedAt: null, payingAt: null, ...NO_LOCK });
   // Kalemler adisyonda kalır: satış kaydı "iptal" olarak ürünleriyle görünür. Kalan adet sayaçları geri döner.
+  await lockCounters(env.tx, ctx, env.top.map((l) => l.menuItemId), false);
   for (const l of env.top) if (l.menuItemId) await env.host.consume(env.tx, ctx, l.menuItemId, l.name, -Number(l.quantity), env.effects);
   env.event.amount = allDraft ? null : amount;
   env.effects.floor = !!t.tableId;
@@ -794,8 +798,9 @@ async function cancelTicket(env: OpsEnv) {
 
 // ---- Masa ve adisyonlar arası ----
 
-async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
-  for (const id of [...new Set(ids.filter((x): x is string => !!x))].sort()) {
+/** Masa kilitleri hep aynı sırayla alınır; adisyon açma, taşıma, birleştirme ve rezervasyon aynı kilidi kullanır. */
+export async function tableLock(tx: Tx, ids: (string | null | undefined)[]) {
+  for (const id of [...new Set(ids.flatMap((x) => x?.toLowerCase() ?? []))].sort()) {
     await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`pos-table:${id}`}, 0))`);
   }
 }
@@ -886,6 +891,13 @@ async function undoMerge(env: OpsEnv) {
   return { restored: { ticketId: source.id, number: source.number, tableId: source.tableId }, lineIds: ids };
 }
 
+/** Ürün taşınan masanın tek açık adisyonu. Kilitsiz bakıştır; masa kilidinden sonra yeniden denetlenir. */
+export async function tablePeer(tx: Tx, ctx: Pick<StaffCtx, 'branchId'>, id: string, tableId?: string): Promise<string | null> {
+  if (!tableId) return null;
+  const open = await tx.posTicket.findMany({ where: { branchId: ctx.branchId, tableId, status: 'OPEN', id: { not: id } }, select: { id: true }, take: 2 });
+  return open.length === 1 ? open[0].id : null;
+}
+
 async function moveLines(env: OpsEnv) {
   const { tx, ctx, t, dto, now } = env;
   const picks = dto.lines ?? [];
@@ -900,8 +912,13 @@ async function moveLines(env: OpsEnv) {
     const table = await loadTable(tx, ctx, dto.tableId);
     const open = await tx.posTicket.findMany({ where: { tableId: table.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, customerName: true, total: true }, orderBy: { openedAt: 'asc' } });
     if (open.length > 1) throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_AMBIGUOUS', message: tmsg('{name} masasında birden çok adisyon var; adisyonu seçin.', { name: table.name }), tickets: open });
-    if (open.length === 1) targetId = open[0].id;
-    else {
+    if (open.length === 1) {
+      targetId = open[0].id;
+      // Masanın adisyonu biz kilidi beklerken değişti. Masa kilidi elimizdeyken satırını beklemek masa taşımayla kilitlenirdi.
+      if (targetId !== env.peer && !(await tx.$queryRaw<unknown[]>(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${targetId}::uuid FOR UPDATE SKIP LOCKED`)).length) {
+        throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_CHANGED', message: tmsg('Masadaki adisyon bu sırada değişti. Yeniden deneyin.') });
+      }
+    } else {
       targetId = await env.host.createTableTicket(tx, ctx, table.id);
       created = true;
     }

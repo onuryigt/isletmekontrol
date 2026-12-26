@@ -1,0 +1,362 @@
+/**
+ * Rezervasyon denetiminin bulguları: silinen misafirin adı hiçbir adisyonda kalmaz, masa arşivi yaklaşan
+ * rezervasyonu söyler, ürün taşıma masa taşımayla kilitlenmez. Gerçek PostgreSQL ile.
+ */
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
+
+import { createTestApp, signup, SignedUp, testEnv } from './helpers';
+import { Person, posKit } from './pos-helpers';
+import { raceKit } from './yaris-kit';
+
+jest.setTimeout(240_000);
+
+const local = (at: Date) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(at).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+};
+const later = (minutes: number) => local(new Date(Date.now() + minutes * 60_000));
+
+describe('rezervasyon denetimi', () => {
+  let app: INestApplication;
+  let A: SignedUp;
+  let db: Client;
+  let holder: Client;
+  let manager: Person;
+  let device: string;
+  let device2: string;
+  let pin: string;
+  let session: string;
+  let session2: string;
+  let cash: string;
+  let item: string;
+  let areaId: string;
+  const T: Record<string, string> = {};
+  const { api, invite, pairedTerminal, terminal, login, cmd } = posKit(() => app, () => A);
+  const { race, row } = raceKit(() => db, () => holder);
+  const M = () => terminal(device, session);
+  const M2 = () => terminal(device2, session2);
+  const R = '/pos/terminal/reservations';
+  const panel = () => '/pos/reservations/' + A.branchId;
+  let next = 0;
+  /** Her sınamaya kendi masası. */
+  const table = () => T[`M${++next}`];
+
+  const body = (extra: object = {}) => ({ clientRequestId: randomUUID(), name: 'Deniz Misafir', partySize: 4, ...later(5), ...extra });
+  const create = async (extra: object = {}, status = 201) => (await M().post(R).send(body(extra)).expect(status)).body;
+  const act = async (r: { id: string; version: number }, action: string, extra: object = {}, status = 200) =>
+    (await M().post(`${R}/${r.id}/${action}`).send({ clientRequestId: randomUUID(), version: r.version, ...extra }).expect(status)).body;
+  const update = async (r: { id: string; version: number }, extra: object, status = 200) =>
+    (await M().put(`${R}/${r.id}`).send({ clientRequestId: randomUUID(), version: r.version, ...extra }).expect(status)).body;
+  const get = async (id: string) => (await M().get(`${R}/${id}`).expect(200)).body;
+  const ticketOf = async (id: string) => (await M().get('/pos/tickets/' + id).expect(200)).body;
+  const open = async (tableId: string, extra: object = {}) => (await M().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId, ...extra }).expect(200)).body.ticket;
+  const add = async (t: { id: string; version: number }, quantity = 1) => (await cmd(M(), t, { type: 'ADD_ITEM', menuItemId: item, quantity })).ticket;
+  const pay = async (id: string) => cmd(M(), await add(await ticketOf(id)), { type: 'PAY', paymentMethodId: cash });
+  const cancelTicket = async (id: string) => cmd(M(), await ticketOf(id), { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı' });
+  const erase = (id: string, status = 200) => api(A).delete(`${panel()}/guests/${id}`).expect(status);
+  /** Adisyonlarda kalan kişisel bilgi. */
+  const left = async (...ids: string[]) => (await db.query(`SELECT customer_name AS name, customer_label AS label FROM pos_tickets WHERE id = ANY($1::uuid[]) AND (customer_name IS NOT NULL OR customer_label IS NOT NULL)`, [ids])).rows;
+  /** Yanıt kısa sürede geldiyse kendisi, kilit bekliyorsa 'bekliyor'. */
+  const soon = <V>(running: Promise<V>) => Promise.race([running, new Promise<'bekliyor'>((r) => setTimeout(() => r('bekliyor'), 1500))]);
+  const newMember = async (phone: string, name = 'Ayşe Uzun') => (await api(A).post('/loyalty/members').send({ businessId: A.businessId, name, phone, consent: true }).expect(201)).body;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    [db, holder] = [new Client({ connectionString: testEnv().ownerUrl }), new Client({ connectionString: testEnv().ownerUrl })];
+    await Promise.all([db.connect(), holder.connect()]);
+    A = await signup(app, 'Denetimli Lokanta');
+    for (const m of ['POS', 'LOYALTY']) await api(A).put('/modules/' + m).send({ enabled: true }).expect(200);
+    manager = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Mine Müdür');
+    pin = '8642';
+    await api(A).put(`/pos/staff/${manager.membershipId}/pin`).send({ pin }).expect(200);
+    item = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Çay', price: 2_000, taxRateBp: 1000 }).expect(201)).body.id;
+    areaId = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Salon', gridRows: 10 }).expect(201)).body.id;
+    const tables = Array.from({ length: 60 }, (_, i) => ({ name: `M${i + 1}`, shape: 'RECT', x: i % 10, y: Math.floor(i / 10), w: 1, h: 1, rotation: 0, seats: 4 }));
+    for (const t of (await api(A).put(`/pos/areas/${areaId}/layout`).send({ layoutVersion: 1, tables, fixtures: [] }).expect(200)).body.tables) T[t.name] = t.id;
+    device = (await pairedTerminal(A, A.branchId, 'Salon 1')).deviceToken;
+    device2 = (await pairedTerminal(A, A.branchId, 'Salon 2')).deviceToken;
+    session = await login(device, manager.membershipId, pin);
+    session2 = await login(device2, manager.membershipId, pin);
+    cash = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((m: any) => m.kind === 'CASH').id;
+  });
+  afterAll(async () => {
+    await db?.end();
+    await holder?.end();
+    await app?.close();
+  });
+
+  describe('silinen misafirin adı adisyonda kalmaz', () => {
+    it('oturtulup adisyonu ve rezervasyonu iptal edilen misafir', async () => {
+      const seated = await act(await create({ phone: '05331110001', tableIds: [table()] }), 'seat');
+      await cancelTicket(seated.ticket.id);
+      await act(await get(seated.id), 'cancel');
+      await erase(seated.guest.id);
+      expect(await left(seated.ticket.id)).toEqual([]);
+    });
+
+    it('yeniden oturtulan misafirin eski adisyonu; müşterisi başkası olan adisyona bağlanmış olsa da', async () => {
+      const other = await cmd(M(), await open(table()), { type: 'SET_CUSTOMER', customer: '05339990000' });
+      const first = await act(await create({ phone: '05331110002', tableIds: [other.ticket.tableId] }), 'seat', { ticketId: other.ticket.id });
+      expect((await ticketOf(other.ticket.id)).customerName).toBe('Deniz Misafir');
+      await cancelTicket(first.ticket.id);
+      const second = await act(await get(first.id), 'seat', { tableIds: [table()] });
+      await pay(second.ticket.id);
+      await erase(first.guest.id);
+      expect((await left(first.ticket.id, second.ticket.id)).map((x) => x.name).filter(Boolean)).toEqual([]);
+    });
+
+    it('rezervasyonsuz adisyonda aynı telefon; açık adisyonu olan silinmez', async () => {
+      const phone = '05331110003';
+      const r = await create({ phone, day: later(1440 * 5).day });
+      await act(r, 'cancel');
+      const t = (await cmd(M(), await open(table(), { customerName: 'Deniz Misafir' }), { type: 'SET_CUSTOMER', customer: phone })).ticket;
+      expect((await erase(r.guest.id, 409)).body.code).toBe('GUEST_BUSY');
+      await pay(t.id);
+      await erase(r.guest.id);
+      expect(await left(t.id)).toEqual([]);
+    });
+
+    it('aynı telefonla üye varken de ad silinir; üyenin adisyon bağı kalır', async () => {
+      const phone = '05331110004';
+      await newMember(phone);
+      const seated = await act(await create({ phone, tableIds: [table()] }), 'seat');
+      await pay(seated.ticket.id);
+      await erase(seated.guest.id);
+      expect(await left(seated.ticket.id)).toEqual([]);
+      expect((await db.query('SELECT customer_ref FROM pos_tickets WHERE id = $1', [seated.ticket.id])).rows[0].customer_ref).toMatch(/^p:/);
+    });
+
+    it('üye silinince: rezervasyonlu, bağı kopmuş ve yalnız üye kartı okutulmuş adisyonlar', async () => {
+      const phone = '05331110005';
+      const member = await newMember(phone);
+      const seated = await act(await create({ phone, tableIds: [table()] }), 'seat');
+      await cancelTicket(seated.ticket.id);
+      const again = await act(await get(seated.id), 'seat', { tableIds: [table()] });
+      await pay(again.ticket.id);
+      const walkIn = (await cmd(M(), await open(table(), { customerName: 'Ayşe Uzun' }), { type: 'SET_CUSTOMER', customer: member.code })).ticket;
+      expect(walkIn.customerLabel).toContain('Ayşe U.');
+      const stranger = (await cmd(M(), await open(table(), { customerName: 'Başka Kişi' }), { type: 'SET_CUSTOMER', customer: '05338880000' })).ticket;
+      await api(A).delete('/loyalty/members/' + member.id).expect(200);
+      expect(await left(seated.ticket.id, again.ticket.id, walkIn.id)).toEqual([]);
+      expect(await left(stranger.id)).toHaveLength(1);
+      const refs = (await db.query('SELECT id FROM pos_tickets WHERE id = ANY($1::uuid[]) AND customer_ref IS NOT NULL', [[again.ticket.id, walkIn.id, stranger.id]])).rows;
+      expect(refs.map((x) => x.id).sort()).toEqual([walkIn.id, stranger.id].sort());
+    });
+  });
+
+  it('büyük harfli kimlikler aynı kaydı bulur ve aynı masa kilidini alır', async () => {
+    const [x, y] = [table(), table()];
+    const up = (s: string) => s.toUpperCase();
+    const b = body({ tableIds: [up(x), y], phone: '05331110006', clientRequestId: up(randomUUID()) });
+    const [one, two] = await Promise.all([M().post(R).send(b), M2().post(R).send(b)]);
+    expect([one.status, two.status]).toEqual([201, 201]);
+    expect(one.body.id).toBe(two.body.id);
+    await create({ tableIds: [x.toLowerCase(), up(x)] }, 400);
+    const guest = `${R}/guests/${up(one.body.guest.id)}`;
+    expect((await M().put(guest).send({ block: 'Neden' }).expect(200)).body.guest).toMatchObject({ id: one.body.guest.id, block: { note: 'Neden' } });
+    expect((await M().get(`${R}/guests/${one.body.guest.id}`).expect(200)).body.guest.block.note).toBe('Neden');
+    // Açma ve masa taşıma, büyük harfli masa kimliğiyle de aynı kilidi bekler.
+    for (const start of [
+      async (to: string) => () => M().post('/pos/tickets').send({ clientOpId: randomUUID(), tableId: up(to) }),
+      async (to: string) => {
+        const t = await open(table());
+        return () => M().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'MOVE_TABLE', tableId: up(to) });
+      },
+    ]) {
+      const to = table();
+      const request = await start(to);
+      await holder.query('BEGIN');
+      await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`pos-table:${to}`]);
+      const running = request().then((r) => r.status);
+      expect(await soon(running)).toBe('bekliyor');
+      await holder.query('COMMIT');
+      expect(await running).toBe(200);
+    }
+    const seated = await act(one.body, 'seat', { tableIds: [up(x), up(y)], clientRequestId: b.clientRequestId });
+    expect(seated.tables.map((t: any) => t.id)).toEqual([x, y]);
+  });
+
+  it('birleşmiş adisyondaki iki rezervasyon çakışma sayılmaz: süre uzar, üçüncüsü yine çakışır', async () => {
+    const [x, y] = [table(), table()];
+    const a = await act(await create({ tableIds: [x] }), 'seat');
+    const b = await act(await create({ tableIds: [y] }), 'seat');
+    await cmd(M(), await add(await ticketOf(a.ticket.id)), { type: 'MERGE', targetTicketId: b.ticket.id });
+    const longer = await update(await get(a.id), { durationMinutes: 180 });
+    expect(longer).toMatchObject({ status: 'SEATED', durationMinutes: 180, tables: [{ id: y }] });
+    const c = await act(await create({}), 'seat', { ticketId: b.ticket.id });
+    expect(c.ticket.id).toBe(b.ticket.id);
+    await create({ ...later(200), tableIds: [y] });
+    expect((await update(longer, { durationMinutes: 400 }, 409)).code).toBe('RESERVATION_CONFLICT');
+  });
+
+  it('satış yapamayan terminal misafiri açık adisyona da bağlayamaz', async () => {
+    const t = await open(table());
+    const r = await create({ tableIds: [t.tableId] });
+    const kds = await pairedTerminal(A, A.branchId, 'Mutfak');
+    const s = await login(kds.deviceToken, manager.membershipId, pin);
+    const profile = (await api(A).post('/pos/terminal-profiles').send({ businessId: A.businessId, name: 'Mutfak', role: 'KDS' }).expect(201)).body;
+    await db.query('UPDATE pos_terminals SET profile_id = $1 WHERE id = $2', [profile.id, kds.id]);
+    const res = await terminal(kds.deviceToken, s).post(`${R}/${r.id}/seat`).send({ clientRequestId: randomUUID(), version: 1, ticketId: t.id });
+    expect([res.status, res.body.code]).toEqual([403, 'TERMINAL_ROLE']);
+    expect((await get(r.id)).status).toBe('CONFIRMED');
+  });
+
+  it('oturtma etiketi kasadaki müşteri etiketiyle aynıdır: soyadı kısalır, üye değilse yalnız telefon', async () => {
+    await newMember('05331110007');
+    const member = await act(await create({ phone: '05331110007', tableIds: [table()] }), 'seat');
+    expect((await ticketOf(member.ticket.id)).customerLabel).toBe('Ayşe U. · 0533 *** ** 07');
+    const plain = await act(await create({ phone: '05331110008', tableIds: [table()] }), 'seat');
+    expect((await ticketOf(plain.ticket.id)).customerLabel).toBe('0533 *** ** 08');
+  });
+
+  it('üye silinince ileri tarihli rezervasyonları iptal olur, masa boşalır, işlem kaydı yazılır', async () => {
+    const phone = '05331110009';
+    const member = await newMember(phone);
+    const [tableId, day] = [table(), later(1440 * 6).day];
+    const booked = await create({ phone, day, tableIds: [tableId] });
+    const pending = await create({ phone, day, status: 'PENDING' });
+    const seated = await act(await create({ phone, tableIds: [table()] }), 'seat');
+    await api(A).delete('/loyalty/members/' + member.id).expect(200);
+    for (const r of [booked, pending]) expect(await get(r.id)).toMatchObject({ status: 'CANCELLED', name: 'Silinmiş misafir', closeReason: 'Üyelik silindi', guest: null });
+    expect((await get(seated.id)).status).toBe('SEATED');
+    await create({ day, tableIds: [tableId] });
+    const logs = (await db.query(`SELECT entity_id, meta::text AS meta FROM audit_logs WHERE action = 'pos.reservation_closed' AND entity_id = ANY($1)`, [[booked.id, pending.id, seated.id]])).rows;
+    expect(logs.map((l) => l.entity_id).sort()).toEqual([booked.id, pending.id].sort());
+    expect(logs.map((l) => l.meta).join()).not.toMatch(/Ayşe|533111/);
+  });
+
+  it('engel notunda kaydedilemeyen karakter 400 alır', async () => {
+    const r = await create({ phone: '05331110010', day: later(1440 * 7).day });
+    for (const block of ['a\u0000b', 'a\ud83d']) {
+      const res = await M().put(`${R}/guests/${r.guest.id}`).set('Content-Type', 'application/json').send(JSON.stringify({ block })).expect(400);
+      expect(res.body).toMatchObject({ code: 'TEXT_INVALID', field: 'block' });
+    }
+    expect((await M().get(`${R}/guests/${r.guest.id}`).expect(200)).body.guest.blocked).toBe(false);
+  });
+
+  it('silme ile aynı anda alınan rezervasyon: önce kayıt gelirse silme bekler ve reddedilir, önce silme gelirse yeni kart açılır', async () => {
+    const day = later(1440 * 8).day;
+    for (const first of ['kayıt', 'silme']) {
+      const phone = first === 'kayıt' ? '05331110011' : '05331110012';
+      const r = await create({ phone, day });
+      await act(r, 'cancel');
+      const save = () => M().post(R).send(body({ phone, day }));
+      const remove = () => api(A).delete(`${panel()}/guests/${r.guest.id}`);
+      const [a, b] = await race(row('pos_customers', r.guest.id), ...(first === 'kayıt' ? [save, remove] : [remove, save]));
+      const [saved, removed] = first === 'kayıt' ? [a, b] : [b, a];
+      expect(saved.status).toBe(201);
+      if (first === 'kayıt') expect([removed.status, removed.body.code]).toEqual([409, 'GUEST_BUSY']);
+      else {
+        expect(removed.status).toBe(200);
+        expect(saved.body.guest.id).not.toBe(r.guest.id);
+      }
+    }
+  });
+
+  it('üye silinirken alınan rezervasyon da iptal olur; adı kalmaz', async () => {
+    const [phone, day] = ['05331110013', later(1440 * 9).day];
+    const member = await newMember(phone);
+    const old = await create({ phone, day });
+    const [saved, removed] = await race(row('pos_customers', old.guest.id), () => M().post(R).send(body({ phone, day })), () => api(A).delete('/loyalty/members/' + member.id));
+    expect([saved.status, removed.status]).toEqual([201, 200]);
+    for (const id of [old.id, saved.body.id]) expect(await get(id)).toMatchObject({ status: 'CANCELLED', name: 'Silinmiş misafir', guest: null });
+  });
+
+  describe('masa arşivi', () => {
+    const view = async () => (await api(A).get('/pos/floor-plan').query({ branchId: A.branchId }).expect(200)).body.areas.find((a: any) => a.id === areaId);
+    const input = (t: any) => ({ id: t.id, name: t.name, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats });
+
+    it('yaklaşan rezervasyonu olan masa sorulmadan kaldırılmaz; onaylanınca kalkar ve oturtma başka masa ister', async () => {
+      const [x, y] = [table(), table()];
+      const [near, far] = [later(1440 * 2), later(1440 * 3)];
+      await create({ ...far, tableIds: [x] });
+      const r = await create({ ...near, tableIds: [x] });
+      const patch = (extra: object = {}) => api(A).patch('/pos/tables/' + x).send({ archived: true, ...extra });
+      const refused = (await patch().expect(409)).body;
+      expect(refused).toMatchObject({ code: 'POS_TABLE_HAS_RESERVATION', count: 2, nextAt: r.startsAt });
+      expect(refused.message).toContain('Önce');
+      const area = await view();
+      const layout = (extra: object = {}) => api(A).put(`/pos/areas/${areaId}/layout`).send({ layoutVersion: area.layoutVersion, tables: area.tables.filter((t: any) => t.id !== x).map(input), fixtures: [], ...extra });
+      expect((await layout().expect(409)).body).toMatchObject({ code: 'POS_TABLE_HAS_RESERVATION', count: 2 });
+      expect((await api(A).patch('/pos/areas/' + areaId).send({ archived: true }).expect(409)).body.code).toBe('POS_AREA_HAS_OPEN');
+      await layout({ acceptReservations: true }).expect(200);
+
+      // Kaldırılan masa rezervasyonda görünür kalır ama oturtmada sayılmaz.
+      expect(await get(r.id)).toMatchObject({ status: 'CONFIRMED', tableRemoved: true });
+      const today = await update(r, later(5));
+      expect((await act(today, 'seat', {}, 400)).code).toBe('RESERVATION_TABLE_REQUIRED');
+      expect(await act(today, 'seat', { tableIds: [y] })).toMatchObject({ status: 'SEATED', tableRemoved: false, tables: [{ id: y }] });
+      const two = await create({ tableIds: [table(), table()] });
+      await api(A).patch('/pos/tables/' + two.tables[0].id).send({ archived: true, acceptReservations: true }).expect(200);
+      expect((await act(two, 'seat')).tables).toEqual([two.tables[1]]);
+    });
+
+    it('rezervasyonu biten ya da iptal edilen masa eskisi gibi kaldırılır; bölüm arşivi de sorar', async () => {
+      const x = table();
+      await act(await create({ ...later(1440), tableIds: [x] }), 'cancel');
+      await api(A).patch('/pos/tables/' + x).send({ archived: true }).expect(200);
+      const area = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Bahçe' }).expect(201)).body;
+      const t = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: [{ name: 'B1', shape: 'RECT', x: 0, y: 0, w: 1, h: 1, rotation: 0, seats: 4 }], fixtures: [] }).expect(200)).body.tables[0];
+      await create({ ...later(1440), tableIds: [t.id] });
+      expect((await api(A).patch('/pos/areas/' + area.id).send({ archived: true }).expect(409)).body.code).toBe('POS_TABLE_HAS_RESERVATION');
+      await api(A).patch('/pos/areas/' + area.id).send({ archived: true, acceptReservations: true }).expect(200);
+    });
+  });
+
+  it('masaya ürün taşıma masadaki adisyonun satırını masa kilidinden önce bekler; adisyon beklerken değiştiyse yeniden denetir', async () => {
+    const [x, y] = [table(), table()];
+    const source = await add(await open(x), 5);
+    const target = await add(await open(y));
+    const line = (t: any, tableId: string) => ({ clientOpId: randomUUID(), version: t.version, type: 'MOVE_LINES', tableId, lines: [{ lineId: t.lines[0].id, quantity: 1 }] });
+    const lines = (t: any, tableId: string) => M().post(`/pos/tickets/${t.id}/commands`).send(line(t, tableId));
+    const [moved] = await race(row('pos_tickets', target.id), () => lines(source, y));
+    expect([moved.status, moved.body.code]).toEqual([200, undefined]);
+
+    // Bakışta boş olan masaya, kaynak satırı beklenirken başka adisyon taşınır; o adisyonun satırı da tutulur.
+    const z = table();
+    const [from, to] = [await ticketOf(source.id), await ticketOf(target.id)];
+    const second = new Client({ connectionString: testEnv().ownerUrl });
+    await second.connect();
+    try {
+      await holder.query('BEGIN');
+      const lock = row('pos_tickets', from.id);
+      await holder.query(lock.sql, lock.params);
+      const running = lines(from, z).then((r) => [r.status, r.body.code]);
+      expect(await soon(running)).toBe('bekliyor');
+      await cmd(M2(), to, { type: 'MOVE_TABLE', tableId: z });
+      await second.query('BEGIN');
+      const other = row('pos_tickets', to.id);
+      await second.query(other.sql, other.params);
+      await holder.query('COMMIT');
+      expect(await soon(running)).toEqual([409, 'POS_TARGET_CHANGED']);
+    } finally {
+      await second.query('ROLLBACK');
+      await second.end();
+    }
+    expect((await lines(from, z)).status).toBe(200);
+  });
+
+  it('ürün taşıma ile masa taşıma aynı anda: kimse kilitte kalmaz', async () => {
+    const [x, y, z] = [table(), table(), table()];
+    let source = await add(await open(x), 200);
+    let target = await add(await open(y));
+    const seen: unknown[] = [];
+    for (let i = 0; i < 30; i++) {
+      const to = target.tableId === y ? z : y;
+      const op = (t: any, extra: object) => ({ clientOpId: randomUUID(), version: t.version, ...extra });
+      const [lines, move] = await Promise.all([
+        M().post(`/pos/tickets/${source.id}/commands`).send(op(source, { type: 'MOVE_LINES', tableId: target.tableId, lines: [{ lineId: source.lines[0].id, quantity: 1 }] })),
+        M2().post(`/pos/tickets/${target.id}/commands`).send(op(target, { type: 'MOVE_TABLE', tableId: to })),
+      ]);
+      for (const r of [lines, move]) if (r.status !== 200) seen.push([r.status, r.body.code]);
+      // Masa önce boşaldıysa ürün yeni adisyona gitti: o adisyon kapatılır, sıradaki tur temiz başlar.
+      const stray = (await db.query(`SELECT id FROM pos_tickets WHERE status = 'OPEN' AND table_id = ANY($1::uuid[]) AND id <> $2`, [[y, z], target.id])).rows;
+      for (const s of stray) await cancelTicket(s.id);
+      [source, target] = [await ticketOf(source.id), await ticketOf(target.id)];
+    }
+    expect(seen.filter((s) => (s as [number])[0] !== 409)).toEqual([]);
+    expect(seen.length).toBeLessThan(31);
+  });
+});

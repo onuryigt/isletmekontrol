@@ -110,6 +110,7 @@ export const EVENT_LABEL: Record<string, string> = {
   APPLY_PROMOTION: 'Kampanya seçildi',
   REMOVE_PROMOTION: 'Kampanya kaldırıldı',
   PROMO_LOST: 'Kampanya hakkı bitti',
+  RESERVATION: 'Rezervasyon oturtuldu',
 };
 
 /** Yetkiyi yalnız bu istekte genişletir (panel düzeltme zincirinin iç adımları için). */

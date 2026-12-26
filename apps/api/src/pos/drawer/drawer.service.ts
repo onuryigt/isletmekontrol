@@ -39,6 +39,7 @@ import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockU
 import { isDayClosed, unfinishedDays } from './days';
 import { dayTotals, json, saveClosing, type DayTotals, type SessionCount } from './finance';
 import { currencyCode, moneyUnit } from '../../sales/currency';
+import { removeStockOuts } from '../stock-out-locks';
 
 /** Köprünün baskı onayı süresine göre bir rapor fişinin en çok satırı. */
 const REPORT_MAX_LINES = 600;
@@ -801,7 +802,7 @@ export class DrawerService {
     await log(tx, ctx, d.sessions.at(-1)!, 'Z', stats.receiptTotal, count.note ?? undefined, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id, ...(offline.queues.length ? { offlineQueue: offline.queues } : {}), offline: offline.payments,
       ...(control.open.length ? { carriedTickets: control.open.map(t => t.id) } : {}) });
     if ((await tx.posDrawer.findUnique({ where: { branchId } }))?.resetStock) {
-      await tx.posStockOut.deleteMany({ where: { branchId, OR: [{ remaining: null }, { remaining: 0, remainingMilli: 0 }] } });
+      await removeStockOuts(tx, { branchId, OR: [{ remaining: null }, { remaining: 0, remainingMilli: 0 }] });
     }
     return { ...saved, system, ...count, job, dayEnded: true as const, part: 1, ...lines, carriedTickets: control.open.length, paymentBreakdown: stats.paymentBreakdown };
   }

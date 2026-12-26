@@ -1,0 +1,27 @@
+// Sunucu sözlüğü: dis-siparis (de). Anahtar Türkçe metindir; bkz. src/i18n/dictionary.ts.
+const sozluk: Record<string, string> = {
+  "Sipariş, müşteri ve adisyon izinleri yalnız \"okuma ve yazma\" anahtarına verilir.": "Rechte für Bestellungen, Kunden und Rechnungen gibt es nur für einen Schlüssel mit \"Lesen und Schreiben\".",
+  "Dış program sipariş, adisyon ya da müşteri yazdı": "Ein externes Programm hat eine Bestellung, Rechnung oder einen Kunden angelegt oder geändert",
+  "Tekrar kimliği gönderilmedi": "Wiederholungsschlüssel fehlt",
+  "Tekrar kimliği başka istekte kullanılmış": "Wiederholungsschlüssel in anderer Anfrage verwendet",
+  "Dışarıdan fiyat gönderildi": "Preis von außen gesendet",
+  "Bu işlem kasadaki cihazdan yapılmalı.": "Dieser Vorgang muss am Gerät an der Kasse erfolgen.",
+  "Adisyon şu anda kasada düzenleniyor; biraz sonra yeniden deneyin.": "Die Rechnung wird gerade an der Kasse bearbeitet; versuchen Sie es gleich noch einmal.",
+  "Fiyat, vergi ve indirim gönderilemez; sunucudaki değerler geçerlidir ({alan}).": "Preise, Steuern und Rabatte können nicht gesendet werden; es gelten die Werte des Servers ({alan}).",
+  "Bu numarayla kayıtlı müşteri yok.": "Zu dieser Nummer gibt es keinen Kunden.",
+  "Müşteri uçları için istek sınırı doldu. {saniye} saniye sonra yeniden deneyin.": "Das Anfragelimit für Kunden ist erreicht. Versuchen Sie es in {saniye} Sekunden erneut.",
+  "Sipariş açılamadı.": "Die Bestellung konnte nicht angelegt werden.",
+  "Tutar sunucudakiyle aynı değil; güncel tutarla yeniden gönderin.": "Der Betrag weicht vom Server ab; senden Sie ihn mit dem aktuellen Betrag erneut.",
+  "Adisyonun notu dolu; yeni not eklenemedi.": "Die Notiz der Rechnung ist voll; die neue Notiz wurde nicht hinzugefügt.",
+  "Şubede yazarkasa bağlı; adisyon kasadan kapatılmalı.": "In dieser Filiale ist ein Fiskalgerät angeschlossen; schließen Sie die Rechnung an der Kasse ab.",
+  "Bu ödeme yöntemi dışarıdan kullanılamaz.": "Diese Zahlungsart kann nicht von außen verwendet werden.",
+  "Alınan tutar yalnız nakitte gönderilir.": "Der erhaltene Betrag wird nur bei Barzahlung gesendet.",
+  "Adisyonda sonucu beklenen ödeme var.": "Die Rechnung hat eine Zahlung, deren Ergebnis noch aussteht.",
+  "Alınan nakit kalan tutardan az.": "Das erhaltene Bargeld ist geringer als der Restbetrag.",
+  "Bu adisyon kapanmış.": "Diese Rechnung ist geschlossen.",
+  "Bu adisyon paket siparişidir; paket panosundan yönetilir.": "Diese Rechnung ist eine Lieferbestellung; sie wird im Lieferboard verwaltet.",
+  "Idempotency-Key başlığı zorunlu; her yeni işlem için yeni değer gönderin.": "Der Header Idempotency-Key ist erforderlich; senden Sie für jeden neuen Vorgang einen neuen Wert.",
+  "Bu Idempotency-Key daha önce kullanıldı ve yanıtı artık saklanmıyor; yeni istek için yeni değer gönderin.": "Dieser Idempotency-Key wurde bereits verwendet, die Antwort ist nicht mehr gespeichert; senden Sie für eine neue Anfrage einen neuen Wert.",
+  'Gövde çok fazla iç içe.': 'Der Inhalt ist zu tief verschachtelt.',
+};
+export default sozluk;

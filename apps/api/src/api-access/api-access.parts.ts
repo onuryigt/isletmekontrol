@@ -7,6 +7,8 @@ import { ApiAccessService } from './api-access.service';
 import { API_RATE_LIMITER, ApiKeyGuard, ApiReasonInterceptor, ApiUsageRecorder } from './api-key.guard';
 import { CatalogWriteController } from './catalog-write.controller';
 import { CatalogWriteService } from './catalog-write.service';
+import { OrderWriteController } from './order-write.controller';
+import { OrderWriteService } from './order-write.service';
 import { PosReadController } from './pos-read.controller';
 import { DataApiController } from './v1.controller';
 import { DataApiService } from './v1.service';
@@ -16,7 +18,7 @@ import { WebhooksController } from './webhooks.controller';
 import { WebhooksService } from './webhooks.service';
 
 /** Yerel kasa ajanı, bağlantı günlüğü ve veri API'si (52. aşama): app.module.ts bunları tek satırla ekler. */
-export const API_ACCESS_CONTROLLERS = [PosAgentsController, ApiAccessController, WebhooksController, DataApiController, CatalogWriteController, PosReadController];
+export const API_ACCESS_CONTROLLERS = [PosAgentsController, ApiAccessController, WebhooksController, DataApiController, CatalogWriteController, OrderWriteController, PosReadController];
 export const API_ACCESS_PROVIDERS = [
   PosAgentsService,
   ApiAccessService,
@@ -26,6 +28,7 @@ export const API_ACCESS_PROVIDERS = [
   WebhooksService,
   DataApiService,
   CatalogWriteService,
+  OrderWriteService,
   ApiUsageRecorder,
   ApiKeyGuard,
   ApiReasonInterceptor,

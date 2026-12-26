@@ -100,6 +100,10 @@ export const PERMISSIONS = [
   // Sadakat (55. aşama, LOYALTY modülü). Programı değiştirmek için LOYALTY_MANAGE işletmeyi kapsamalıdır.
   { key: 'LOYALTY_MANAGE', label: 'Sadakat programını, üyeleri ve sadakat raporunu yönet', group: 'Sadakat', scopes: ABR },
   { key: 'LOYALTY_OPERATE', label: 'Sadakat üyesi kaydet, puan ver ve ödül kullandır', group: 'Sadakat', scopes: ABR },
+  // Müşteri uygulaması. Geçiş, o güne kadar LOYALTY_MANAGE izni olan rollere üçünü de verdi.
+  { key: 'MOBILE_CONTENT', label: 'Müşteri uygulamasının içeriğini ve şube bilgilerini yönet', group: 'Sadakat', scopes: AB },
+  { key: 'MOBILE_NOTIFY', label: 'Müşteri uygulamasından üyelere bildirim gönder', group: 'Sadakat', scopes: AB },
+  { key: 'MOBILE_PAYMENT', label: 'Müşteri uygulamasından alınan ödemeleri gör ve iade et', group: 'Sadakat', scopes: AB },
   // Operasyon denetimi (44. aşama). Soru bankası ve formlar hesap geneldir; düzenlemek için
   // INSPECTION_MANAGE işletme ya da hesap kapsamında olmalıdır. Şube kapsamında şubenin denetimlerini planlar.
   { key: 'INSPECTION_MANAGE', label: 'Denetim soru bankasını ve formlarını yönet, şubeye denetim planla, düzeltici görev aç', group: 'Operasyon denetimi', scopes: ABR },
@@ -167,6 +171,9 @@ export const PERMISSIONS = [
   // Kardo eşlemesi (personel2): adisyon iptali kalem iptalinden ayrıldı; hesap fişini yeniden basmak ayrı yetki.
   { key: 'POS_TICKET_CANCEL', label: 'Satış ekranında adisyonun tamamını iptal et', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_REPRINT', label: 'Satış ekranında hesap fişini yeniden yazdır', group: 'Satış ekranı', scopes: ABR },
+  // Rezervasyon: gelmeme geçmişi ve engel notu ayrı izindir; izni olmayana varlığı da söylenmez.
+  { key: 'POS_RESERVATION', label: 'Rezervasyonları, bekleme listesini ve misafir kartını gör ve yönet', group: 'Satış ekranı', scopes: ABR },
+  { key: 'POS_GUEST_HISTORY', label: 'Misafirin gelmeme geçmişini ve engel notunu gör, misafiri engelle', group: 'Satış ekranı', scopes: ABR },
 ] as const satisfies readonly PermissionDef[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]['key'];

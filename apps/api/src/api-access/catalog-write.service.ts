@@ -8,7 +8,7 @@
  * değiştirir. İstek tek işlemdir; `Idempotency-Key` ile yinelenirse ilk yanıt
  * döner.
  */
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 
@@ -29,6 +29,7 @@ import { categoryPath } from '../pos/menu-tree';
 import { ApiKeyContext, assertBranchInScope } from './api-key.guard';
 import { CatalogReadQueryDto, WriteGroupsDto, WriteItemsDto, WritePricesDto } from './catalog-write.dto';
 import { decodeCursor, page, tl, V1_DEFAULT_LIMIT } from './v1.service';
+import { rememberRequest, replayOf } from './write-request';
 
 export const WRITE_REQUEST_RETENTION_DAYS = 30;
 const WRITE_TIMEOUT_MS = 60_000;
@@ -101,17 +102,14 @@ export class CatalogWriteService {
         async (tx) => {
           const t = await this.target(tx, key, businessId, branchId);
           if (requestId && !dryRun) {
-            // Aynı istek aynı anda iki kez gelirse ikincisi ilkinin yanıtını bekler.
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`api-write:${key.keyId}:${requestId}`}, 0))`;
-            const old = await tx.apiWriteRequest.findUnique({ where: { accountId_keyId_requestId: { accountId: key.accountId, keyId: key.keyId, requestId } } });
-            if (old && old.bodyHash !== hash) throw new ConflictException({ statusCode: 409, code: 'IDEMPOTENCY_CONFLICT', message: 'Bu Idempotency-Key başka bir istekte kullanıldı; yeni istek için yeni değer gönderin.' });
-            if (old) return { ...(old.response as unknown as WriteResult), replayed: true };
+            const old = await replayOf<WriteResult>(tx, key, requestId, hash);
+            if (old) return { ...old, replayed: true };
           }
           const row = await tx.apiKey.findUniqueOrThrow({ where: { id: key.keyId }, select: { name: true } });
           const a: ExternalActor = { accountId: key.accountId, userId: null, membershipId: null, name: `API · ${row.name}`, keyPrefix: key.prefix };
           const result = await fn(tx, a, t);
           if (dryRun) throw new DryRun(result);
-          if (requestId) await tx.apiWriteRequest.create({ data: { accountId: key.accountId, keyId: key.keyId, requestId, bodyHash: hash, response: result as unknown as Prisma.InputJsonObject } });
+          if (requestId) await rememberRequest(tx, key, requestId, hash, result as unknown as Prisma.InputJsonObject);
           if (result.created + result.updated > 0) {
             await audit(tx, a, {
               action: 'api.catalog_written', entityType: 'API_KEY', entityId: key.keyId,

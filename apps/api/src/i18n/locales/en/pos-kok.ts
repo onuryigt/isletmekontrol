@@ -1069,6 +1069,7 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "A branch has a negative difference; remove the branch prices before turning the portion group into options.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: the multipliers of the selected sizes add up to zero or less.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "A multiplier can only be set on a size; enter an extra price for the option.",
+  "Masadaki adisyon bu sırada değişti. Yeniden deneyin.": "The ticket at the table changed in the meantime. Try again.",
   "Birden çok kalem seçiliyken işlem kalemlerin tamamına uygulanır; adet girilmez.": "When several items are selected, the action applies to the whole of each item; no quantity can be entered.",
   "{name} yalnız şu saatlerde satılır: {saatler}.": "{name} is sold only at these times: {saatler}.",
   "Satış saatleri": "Sales hours",

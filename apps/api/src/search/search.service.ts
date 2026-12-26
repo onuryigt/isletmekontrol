@@ -1,10 +1,23 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { Access, anyBranchWhere } from '../access/access';
 import { seesMember } from '../access/member-visibility';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { digitsOf, normalizeQuery, PER_TYPE, rankHits, SearchHit, SearchType, TYPE_LABEL } from './search';
-import { escapeLike, trContains } from '../db/tr-search';
+import { escapeLike, foldTr, NEAR_MIN, trContains, trNear, trNearKey } from '../db/tr-search';
+
+/** Adı yakın yazımla aranan türler. Belge numaraları tam yazılır. */
+const NAMES = {
+  person: Prisma.sql`SELECT u.full_name AS name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.status = 'ACTIVE' AND m.account_id`,
+  business: Prisma.sql`SELECT name FROM businesses WHERE archived_at IS NULL AND account_id`,
+  branch: Prisma.sql`SELECT name FROM branches WHERE archived_at IS NULL AND account_id`,
+  task: Prisma.sql`SELECT title AS name FROM tasks WHERE account_id`,
+  party: Prisma.sql`SELECT name FROM ledger_parties WHERE archived_at IS NULL AND account_id`,
+  product: Prisma.sql`SELECT name FROM stock_products WHERE archived_at IS NULL AND account_id`,
+};
+/** Yakın yazımla bulunup izin süzgecine giren en çok ayrı ad. */
+const NEAR_LIMIT = 1000;
 
 const LEDGER_READERS = ['FINANCE_VIEW', 'INVOICE_CREATE', 'INVOICE_APPROVE', 'INVOICE_DELETE'];
 
@@ -22,7 +35,7 @@ export class SearchService {
     const q = normalizeQuery(raw);
     if (!q) return { q: raw ?? '', groups: [], total: 0 };
     return this.db.run(access, async (tx) => {
-      const results = await Promise.all([
+      let results: SearchHit[][] = await Promise.all([
         this.people(tx, access, q),
         this.businesses(tx, access, q),
         this.branches(tx, access, q),
@@ -32,11 +45,34 @@ export class SearchService {
         this.invoices(tx, access, q),
         this.products(tx, access, q),
       ]);
+      // Hiçbir türde yazıldığı gibi yoksa tek harf yanlışıyla bir kez daha aranır; izin ve şube süzgeci aynıdır.
+      if (!results.some((g) => g.length) && [...foldTr(q)].length >= NEAR_MIN && /\p{L}/u.test(q)) {
+        const near = async (type: keyof typeof NAMES, find: (names: string[]) => Promise<SearchHit[]>) => {
+          const names = await this.nearNames(tx, access, type, q);
+          return names.length ? find(names) : [];
+        };
+        results = await Promise.all([
+          near('person', (names) => this.people(tx, access, q, names)),
+          near('business', (names) => this.businesses(tx, access, q, names)),
+          near('branch', (names) => this.branches(tx, access, q, names)),
+          near('task', (names) => this.tasks(tx, access, q, names)),
+          near('party', (names) => this.parties(tx, access, q, names)),
+          near('product', (names) => this.products(tx, access, q, names)),
+        ]);
+      }
       const groups = results
         .filter((g) => g.length > 0)
         .map((hits) => ({ type: hits[0]!.type, label: TYPE_LABEL[hits[0]!.type], items: rankHits(hits, q).slice(0, PER_TYPE) }));
       return { q, groups, total: groups.reduce((a, g) => a + g.items.length, 0) };
     });
+  }
+
+  /** Yakın yazımlı adlar. Kayıt değil ad döner: aynı adlı çok kayıt sınırı doldurmaz, süzgeç ve sıra asıl sorgudadır. */
+  private async nearNames(tx: Tx, access: Access, type: keyof typeof NAMES, q: string): Promise<string[]> {
+    const rows = await tx.$queryRaw<{ name: string }[]>`
+      SELECT DISTINCT name FROM (SELECT name, ${trNearKey(Prisma.sql`name`)} AS key FROM (${NAMES[type]} = ${access.accountId}::uuid) n OFFSET 0) k
+      WHERE ${trNear(Prisma.sql`key`, q)} LIMIT ${NEAR_LIMIT}`;
+    return rows.map((r) => r.name);
   }
 
   private async coveredBranches(tx: Tx, access: Access, permissions: string[]) {
@@ -48,13 +84,13 @@ export class SearchService {
     });
   }
 
-  private async people(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
+  private async people(tx: Tx, access: Access, q: string, near?: string[]): Promise<SearchHit[]> {
     if (!access.has('MEMBER_VIEW')) return [];
     const digits = digitsOf(q);
     const rows = await tx.membership.findMany({
       where: {
         status: 'ACTIVE',
-        user: { OR: [trContains('fullName', q), trContains('email', q), ...(digits ? [{ phone: { contains: digits } }] : [])] },
+        ...(near ? { user: { fullName: { in: near } } } : { user: { OR: [trContains('fullName', q), trContains('email', q), ...(digits ? [{ phone: { contains: digits } }] : [])] } }),
       },
       include: {
         user: { select: { fullName: true, email: true } },
@@ -74,30 +110,30 @@ export class SearchService {
       }));
   }
 
-  private async businesses(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
+  private async businesses(tx: Tx, access: Access, q: string, near?: string[]): Promise<SearchHit[]> {
     const vis = access.visibleBusinessIds('BUSINESS_VIEW');
     if (!vis) return [];
-    const rows = await tx.business.findMany({ where: { ...trContains('name', q), archivedAt: null, ...(vis === 'ALL' ? {} : { id: { in: vis } }) }, select: { id: true, name: true }, take: 20 });
+    const rows = await tx.business.findMany({ where: { AND: [near ? { name: { in: near } } : trContains('name', q), vis === 'ALL' ? {} : { id: { in: vis } }], archivedAt: null }, select: { id: true, name: true }, take: 20 });
     return rows.map((b) => ({ type: 'business' as SearchType, id: b.id, title: b.name, subtitle: null, link: '/panel/isletmeler' }));
   }
 
-  private async branches(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
+  private async branches(tx: Tx, access: Access, q: string, near?: string[]): Promise<SearchHit[]> {
     const where = access.branchWhere('BRANCH_VIEW');
     if (!where) return [];
     const rows = await tx.branch.findMany({
-      where: { AND: [where, { archivedAt: null }, trContains('name', q)] },
+      where: { AND: [where, { archivedAt: null }, near ? { name: { in: near } } : trContains('name', q)] },
       select: { id: true, name: true, business: { select: { name: true } } },
       take: 20,
     });
     return rows.map((b) => ({ type: 'branch' as SearchType, id: b.id, title: b.name, subtitle: b.business.name, link: '/panel/subeler' }));
   }
 
-  private async tasks(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
+  private async tasks(tx: Tx, access: Access, q: string, near?: string[]): Promise<SearchHit[]> {
     if (!access.has('TASK_VIEW') && !access.has('TASK_MANAGE')) return [];
     const branches = await this.coveredBranches(tx, access, ['TASK_VIEW', 'TASK_MANAGE']);
     const covered = branches.filter((b) => access.coversBranch('TASK_VIEW', b) || access.coversBranch('TASK_MANAGE', b));
     const rows = await tx.task.findMany({
-      where: { ...trContains('title', q), OR: [{ branchId: { in: covered.map((b) => b.id) } }, { assigneeId: access.membershipId }] },
+      where: { ...(near ? { title: { in: near } } : trContains('title', q)), OR: [{ branchId: { in: covered.map((b) => b.id) } }, { assigneeId: access.membershipId }] },
       select: { id: true, title: true, status: true, submittedAt: true, branch: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
       take: 20,
@@ -136,7 +172,7 @@ export class SearchService {
     });
   }
 
-  private async parties(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
+  private async parties(tx: Tx, access: Access, q: string, near?: string[]): Promise<SearchHit[]> {
     if (!LEDGER_READERS.some((p) => access.has(p))) return [];
     const ids = new Set<string>();
     let all = false;
@@ -146,7 +182,7 @@ export class SearchService {
       else v?.forEach((id) => ids.add(id));
     }
     const rows = await tx.ledgerParty.findMany({
-      where: { archivedAt: null, OR: [trContains('name', q), { taxId: { contains: escapeLike(q) } }], ...(all ? {} : { businessId: { in: [...ids] } }) },
+      where: { archivedAt: null, ...(near ? { name: { in: near } } : { OR: [trContains('name', q), { taxId: { contains: escapeLike(q) } }] }), ...(all ? {} : { businessId: { in: [...ids] } }) },
       select: { id: true, name: true, isSupplier: true, isCustomer: true, business: { select: { name: true } } },
       take: 20,
     });
@@ -179,11 +215,11 @@ export class SearchService {
     }));
   }
 
-  private async products(tx: Tx, access: Access, q: string): Promise<SearchHit[]> {
+  private async products(tx: Tx, access: Access, q: string, near?: string[]): Promise<SearchHit[]> {
     const vis = access.visibleBusinessIds('STOCK_VIEW');
     if (!vis) return [];
     const rows = await tx.stockProduct.findMany({
-      where: { archivedAt: null, OR: [trContains('name', q), trContains('code', q)], ...(vis === 'ALL' ? {} : { businessId: { in: vis } }) },
+      where: { archivedAt: null, ...(near ? { name: { in: near } } : { OR: [trContains('name', q), trContains('code', q)] }), ...(vis === 'ALL' ? {} : { businessId: { in: vis } }) },
       select: { id: true, name: true, code: true, business: { select: { name: true } } },
       take: 20,
     });

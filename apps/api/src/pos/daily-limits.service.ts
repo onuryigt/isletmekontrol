@@ -76,6 +76,24 @@ export async function checkDailyLimit(tx: Tx, ctx: StaffCtx, itemId: string, nam
   return rule.start;
 }
 
+/**
+ * Birden çok ürünün sayacına dokunan işlem, satırları baştan ve hep aynı sırayla kilitler; ters sıralı iki
+ * sipariş birbirini beklemez. `consume` ile aynı satırlardır: üst kalemin günlük sınırı (yalnız satışta) ve
+ * "kalan adet" satırı. Seçenek ve menü içeriği sayaç düşürmez, kilitlenmez.
+ */
+export async function lockCounters(tx: Tx, ctx: Pick<StaffCtx, 'accountId' | 'branchId'>, itemIds: (string | null)[], selling: boolean) {
+  const ids = [...new Set(itemIds.filter((id): id is string => !!id))];
+  if (ids.length < 2) return;
+  if (selling) await tx.$queryRaw`
+    SELECT item_id FROM pos_daily_limits
+    WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND item_id = ANY(${ids}::uuid[])
+    ORDER BY item_id FOR UPDATE`;
+  await tx.$queryRaw`
+    SELECT id FROM pos_stock_outs
+    WHERE account_id = ${ctx.accountId}::uuid AND branch_id = ${ctx.branchId}::uuid AND menu_item_id = ANY(${ids}::uuid[])
+    ORDER BY menu_item_id FOR UPDATE`;
+}
+
 @Injectable()
 export class PosDailyLimitsService {
   constructor(private readonly db: PrismaService, private readonly events: PosEventsService) {}

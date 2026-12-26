@@ -9,8 +9,18 @@
 20270301259100_asistan_aylik_oneri def56b5534ddffd3fd71eb6d71cf259f968f7fea893ca7fe45a095f5606a185b
 # Yazışma tablosuna boş geçilebilen sütunlar, yeni dosya tablosu; eski sürüm ikisini de kullanmaz.
 20270301265000_merkez_yazismasi_sorumlu c43c29da6fcbf19bf0eb44e8d9927613c7046a6a55cab6d65a17dbe3e2bd7779
+# Anahtar izin listesinin kısıtını genişletir (dört yeni ad); eski sürüm bu adları yazmaz, yazdıkları reddedilmez.
+20270301264000_api_siparis_izni 9545ce9bc408dc8a977703ad214eca95d3de6b70ba6cc747e5d6a2f49777bb5e
+# Boş geçilebilen ya da varsayılanlı sütunlar, yeni dosya tablosu, genişleyen iki tür denetimi (içerik, otomatik kural), yalnız yeni
+# sütunu dolduranı bağlayan bir denetim, saatin işlevine zamanı gelmiş taslak ve sadakat yöneten rollere üç yeni izin ekler.
+# Yeni durumlar eski sürümün tanıdığı değerlerle saklanır; eski sürüm bilmediği izni atlar.
+20270301271000_uygulama_icerigi 2a22853fbd745f671a56c1984f26b0d17056f2d0d88a4a27d66899421b8f3cd5
 # Stok hareketine boş geçilebilen bir sütun; eski sürüm kullanmaz.
 20270301265100_ret_hareketinin_girisi eb722d3eb875a2df4bc4b35b766bb4fd0ff145da149505bc4bca13498aec291d
+# Üç yeni tablo ve müşteri kartına boş geçilebilen dört sütun; eski sürüm hiçbirini kullanmaz.
+20270301257000_rezervasyon 8a858eb41489ff3644a57e83d79fa2d624a02a1097f165143e6d81f86d4f1f6a
+# Var olan rollere iki yeni izin satırı. Eski sürüm bu izinleri tanımaz: erişimde etkisizdirler, ama böyle bir rolün izinleri eski sürümde aynen kaydedilirse "Tanımsız izin" (400) döner.
+20270301257100_rezervasyon_izinleri f79c0c178b608856c31302f40551e573f705bbfa5be6047a6511a3d3e5fb78f3
 # Ödeme yöntemine varsayılanı olan rol listesi ve boş geçilebilen bahşiş tavanı; eski sürüm ikisini de yazmaz.
 20270301270000_odeme_yontemi_kurallari 22cc85fae42651bc1f17e34f1b93b112f388e76ff99e5d31cabca3fc19e2acb8
 # Ürüne boş geçilebilen satış saati; eski sürüm okumaz ve yazmaz.

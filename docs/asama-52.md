@@ -85,7 +85,8 @@ sürüm notlarına bağlıdır; aşağıdaki "Kararlar" bölümüne bakın.
 | `POST /v1/sales?branchId=&dryRun=1` | satış yazma (kasa bağlantısı biçimi) | Satış ve kasa, okuma ve yazma anahtarı |
 
 Veri grubu (satış, personel, stok) ayrı verilen anahtar, geçiş süreli yenileme ve dış
-sisteme olay bildirimi: `docs/sozlesme/dis-olay-bildirimi.md`.
+sisteme olay bildirimi: `docs/sozlesme/dis-olay-bildirimi.md`. Dış programdan müşteri, paket
+siparişi ve adisyon (`/v1/customers`, `/v1/orders`, `/v1/tickets`): `docs/sozlesme/dis-siparis.md`.
 
 - Sayfalama `limit` (en çok 200) ve `cursor`; tarih aralığı `from`/`to`
   (YYYY-AA-GG) en çok 93 gün.
