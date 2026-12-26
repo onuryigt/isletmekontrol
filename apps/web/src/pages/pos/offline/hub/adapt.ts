@@ -287,8 +287,8 @@ function paidSeen(h: HubTicket, ownOps: ReadonlySet<string>): number {
 
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
   if (Array.isArray(h.appliedOps) && h.appliedOps.length) {
-    const pending = new Set(ownOps);
-    for (const id of h.appliedOps) pending.delete(id);
+    const applied = new Set(h.appliedOps.map(id => id.toLowerCase()));
+    const pending = new Set([...ownOps].filter(id => !applied.has(id.toLowerCase())));
     ownOps = pending;
   }
   const lines: TicketLine[] = h.lines

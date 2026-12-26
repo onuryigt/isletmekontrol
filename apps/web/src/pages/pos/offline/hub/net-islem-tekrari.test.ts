@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { hubView } from './adapt';
+import { fromHubTicket, hubView } from './adapt';
 import { HubMirror } from './client';
 import { checkedView } from './paymentBalance';
 import { groups, items, opId, pending, queue, rulesOf, serverTicket, tills, type Op } from './sunucuModeli';
@@ -36,4 +36,13 @@ it('menü yüklenmese bile sunucuda uygulanan işlem yayın sırasında ayıklan
 it('eski sunucuda eşit tutarlı farklı tahsilatlar birbirini silmez', () => {
   const v = hubView(serverTicket([{ ...tea, qty: 5 }], { paid: 3500 }), queue([pay]), () => undefined);
   expect(v.ticket.paid).toBe(7000);
+});
+
+it('büyük harfli yerel kimlik sunucunun küçük harfli kaydıyla aynı tahsilattır', () => {
+  const id = 'ABCDEF00-0000-4000-8000-000000000000';
+  const ticket = { ...paid, appliedOps: [id.toLowerCase()] };
+  const entries = queue([pay]).map(entry => ({ ...entry, opId: id }));
+  const view = hubView(ticket, entries, () => undefined).ticket;
+  expect(view.paid).toBe(3500);
+  expect(fromHubTicket({ ...view, paidOps: { [id]: 3500 } }, new Set([id]))).toMatchObject({ paidTotal: 3500 });
 });
