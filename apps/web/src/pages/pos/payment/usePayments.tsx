@@ -379,6 +379,16 @@ export function usePayments(d: PaymentDeps) {
         ? (rows.length === 1 ? rows[0] : undefined)
         : rows.find(p => p.id === paymentId);
       const st = fresh && paymentStatus(fresh);
+      // Başka bir pay hesabı kapatmış olsa da bu tahsilatın sonucu ayrı doğrulanır.
+      if (!retry && (paymentId === null || (paymentId !== undefined && !fresh) ||
+          (fresh && (st !== 'SUCCESS' || fresh.amount !== amount)))) {
+        closeAll();
+        const reason = st === 'VOIDED' ? 'Ödeme iptal edilmiş.' : st === 'PENDING_DEVICE_VOID'
+          ? 'Cihazda iptal bekleniyor.' : st === 'FAILED' ? 'Ödeme reddedildi.'
+          : st === 'PENDING' ? 'Ödeme bekliyor.' : 'Ödeme doğrulanamadı.';
+        dd.notify({ severity: 'warning', sticky: true, text: reason + ' Yeniden tahsil etmeyin. Ödeme geçmişini kontrol edin.' });
+        return;
+      }
       if (retry && (!fresh || fresh.kind !== retry.method.kind ||
           (fresh.paymentMethodId && fresh.paymentMethodId !== retry.method.id) ||
           fresh.amount !== amount || (fresh.tip ?? 0) !== retry.tip ||

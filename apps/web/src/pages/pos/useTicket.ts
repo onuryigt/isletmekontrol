@@ -686,12 +686,13 @@ export function useTicket(
       const verify = (current: Ticket | null) => {
         if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId ||
             rt.terminalId !== terminalId ||
-            (cmd.matchLater && (!o.queue || !rt.policy.cardLater)) ||
+            (cmd.matchLater && (!o.queue || !rt.policy.cardLater || rt.hub.role === 'client' || rt.hub.needsPaymentCheck)) ||
             ((!o.queue || cmd.matchLater) && (!unchanged(current) || !unchanged(serverRef.current)))) {
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
         }
         // Yalnız ana kasa kesikse sunucudaki kalan eskidir: ana kasada bekleyen para henüz ona ulaşmadı.
-        if (rt.hub.route === 'hub' && !rt.offline && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).length) {
+        const applied = new Set(current?.appliedOps?.map(id => id.toLowerCase()));
+        if (!rt.offline && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).some(id => !applied.has(id.toLowerCase()))) {
           throw new ApiError(409, PAID_ELSEWHERE.tr, 'POS_HUB_PAY_STALE', { words: PAID_ELSEWHERE });
         }
         if (!o.queue && o.cashFallback && rt.hub.route === 'hub') {
@@ -707,9 +708,9 @@ export function useTicket(
         verify(serverRef.current);
         if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
         try {
-          const heldError = () => new ApiError(409, 'Ana kasada kart işlemi doğrulanamadı. Kartı yeniden çekmeyin. Ödeme geçmişini kontrol edin.', 'POS_HUB_CARD_HELD');
+          const heldError = () => new ApiError(409, 'Ana kasada ödeme doğrulanamadı. Yeniden tahsil etmeyin. Ödeme geçmişini kontrol edin.', 'POS_HUB_CARD_HELD');
           let hold: NewOutboxEntry | undefined;
-          if (o.card && rt.hub.route === 'hub') {
+          if (rt.hub.route === 'hub') {
             // Yalnız tutar ve işlem kimliği. Kalemler, kart bilgileri ve onay ana kasaya gitmez.
             hold = {
               opId, terminalId, ticketId, kind: 'COMMAND', membershipId: staff.membershipId,
@@ -718,11 +719,12 @@ export function useTicket(
                 amount: cmd.amount ?? expectedRemaining, expectedRemaining },
             };
             const ack = await rt.hub.payCheck(hold, undefined, 'hold').catch(() => null);
+            if (ack?.kind === 'rejected' && ack.response.message) throw new ApiError(409, ack.response.message, 'POS_HUB_CARD_HELD');
             if (ack?.kind !== 'accepted' || ack.response.cloudHeld !== true || ack.response.opId !== opId) throw heldError();
           }
           const ticket = await runDirect(cmd, opId, current => {
             verify(current);
-            if (o.card && (rt.hub.route === 'hub') !== !!hold) throw heldError();
+            if ((rt.hub.route === 'hub') !== !!hold) throw heldError();
           }).finally(() => {
             if (hold) void rt.hub.payCheck(hold, undefined, 'check').catch(() => {});
           });

@@ -126,3 +126,27 @@ it('başkasının eksik ödemesi sunucu yetkili isteyince yalnız PIN ile kapan�
     startedByMembershipId: 'first', approval: { membershipId: 'manager', pin: '1234' } });
   expect(JSON.stringify(sessionStorage)).not.toContain('1234');
 });
+
+it('ilk ödeme beklerken sonraki adisyonun kesinleşen kaydı da kontrol edilir', async () => {
+  const { rt, query } = await setup();
+  const second = { ...row, opId: 'op2', ticketId: 't2' };
+  await rt.printReviews.confirm(second, async retain => retain());
+  query.mockImplementation(async id => id === 'op' ? missing : {
+    ...paid, clientOpId: 'op2', ticket: { ...paid.ticket, id: 't2' }, ticketId: 't2',
+  });
+  render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+  await waitFor(async () => expect((await rt.printReviews.interrupted('k')).map(r => r.opId)).toEqual(['op']));
+  expect(query).toHaveBeenCalledWith('op2');
+});
+
+it.each([[400, /Sunucu kapatma bilgilerini kabul etmedi/], [404, /Sunucuda kapatma işlemi bulunamadı/]] as const)(
+  'kapatma yanıtı %i olunca neden gösterilir ve işlem kilitli kalır', async (status, text) => {
+    const { rt, query, abandon } = await setup();
+    query.mockResolvedValue(missing);
+    abandon.mockRejectedValue(new ApiError(status, 'Kapatılamadı'));
+    render(<InterruptedPayment rt={rt} terminalId="k" member="first" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Kontrol et' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Para alınmadı, işlemi kapat' }));
+    expect(await screen.findByText(text)).toHaveTextContent('Ödeme kilitli kaldı');
+    await expect(rt.verifyBeforePayment('t')).rejects.toMatchObject({ code: 'POS_PAY_REVIEW' });
+  });
