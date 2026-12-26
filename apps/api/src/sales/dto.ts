@@ -391,6 +391,8 @@ export const DEPTH_REPORTS = [
   'channels',
   // Kampanyaların aynı uzunluktaki önceki dönemle kıyası (campaign-report.ts).
   'campaigns',
+  // Ürünün kategorisindeki satış ve kâr sınıfı (menu-engineering.ts).
+  'menu-engineering',
 ] as const;
 /**
  * rapor3: personel ve şube ağı raporları (network-reports.ts). Ayrı listede
