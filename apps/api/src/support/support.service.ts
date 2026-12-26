@@ -190,7 +190,14 @@ export class SupportService {
     });
   }
 
-  async create(access: Access, dto: CreateTicketDto, file: UploadedSupportFile | undefined, userAgent: string | undefined) {
+  /** `link`: talebi başka bir kayda aynı işlemde bağlar; `before` hesap kilidinden önce, `after` talep yazılınca çalışır. */
+  async create(
+    access: Access,
+    dto: CreateTicketDto,
+    file: UploadedSupportFile | undefined,
+    userAgent: string | undefined,
+    link?: { before: (tx: Tx) => Promise<void>; after: (tx: Tx, ticket: { id: string; number: number }) => Promise<void> },
+  ) {
     this.assertCanUse(access);
     const team = await supportMailConfig(this.db).then(c => c.teamEmail).catch(() => {
       this.logger.error('Destek postası okunamadı. Ekip bildirimi atlandı.');
@@ -200,6 +207,7 @@ export class SupportService {
     const stored = await storeSupportFile(this.files, access.accountId, ticketId, file);
     try {
       const out = await this.db.run(access, async (tx) => {
+        await link?.before(tx);
         await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR UPDATE`;
         const recent = await tx.supportTicket.count({ where: { createdAt: { gt: new Date(Date.now() - 3600_000) } } });
         if (recent >= SUPPORT_TICKETS_PER_HOUR) {
@@ -247,6 +255,7 @@ export class SupportService {
           });
         }
         await audit(tx, access, { action: 'support.ticket_created', entityType: 'SUPPORT_TICKET', entityId: ticketId, meta: { number, category: dto.category, title: dto.subject } });
+        await link?.after(tx, { id: ticketId, number });
         if (team) {
           const mail = supportTeamNoticeMail({
             accountName: account?.name ?? '',

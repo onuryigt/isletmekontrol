@@ -307,8 +307,15 @@ export class TasksService {
    * kişi varsa ortak `groupId` ile); yanıt ilk görevi ve açılan görev
    * sayısını verir. `urgentShortcut`: "yeni acil görev" kısayolu.
    */
-  async create(access: Access, dto: CreateTaskDto, opts: { urgentShortcut?: boolean } = {}, now = new Date()) {
+  /** `link`: görevi başka bir kayda aynı işlemde bağlar. */
+  async create(
+    access: Access,
+    dto: CreateTaskDto,
+    opts: { urgentShortcut?: boolean; link?: { before: (tx: Tx) => Promise<void>; after: (tx: Tx, task: { id: string; title: string }) => Promise<void> } } = {},
+    now = new Date(),
+  ) {
     return this.db.run(access, async (tx) => {
+      await opts.link?.before(tx);
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'TASK_MANAGE', branch, tmsg('Bu şubeye görev verme yetkiniz yok.'));
       if (dto.approvalRequired && !isTaskHq(access, branch)) throw hqOnly('Merkez onayını yalnız işletme ya da hesap düzeyindeki görev yöneticisi isteyebilir.');
@@ -353,6 +360,7 @@ export class TasksService {
         );
       }
       await this.notifyCreated(tx, access, created, people, target.silentIds);
+      await opts.link?.after(tx, created[0]);
       const [view] = await this.view(tx, access, [created[0]], await workplacesOf(tx, access.membershipId));
       return { ...view, createdCount: created.length };
     });
