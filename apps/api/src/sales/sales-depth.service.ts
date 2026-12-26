@@ -1595,6 +1595,8 @@ export class SalesDepthService {
     const { range, rows: sold, costInfo } = await this.sellCounts(inner);
     // İndirme yetkisi buna bakar: dosyada maliyet varsa indirirken yeniden aranır.
     ctx.costShown = inner.costShown;
+    // Birim iç raporda okunur; yanıtın ve dosya başlıklarının birimi de odur.
+    ctx.money = inner.money;
     const rows = classifyMenu(sold.map((r) => {
       const paid = num(r.quantity) - num(r.treatQty);
       return {
