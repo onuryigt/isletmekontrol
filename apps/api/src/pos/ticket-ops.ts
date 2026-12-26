@@ -95,6 +95,8 @@ export interface OpsEnv {
   event: { amount: number | null; approvalId: string | null };
   /** Yanlış kupon kodu sınırı doldu (bkz. `couponAttempt`). */
   couponLocked?: Error | null;
+  /** Satırı bu adisyonla birlikte, kimlik sırasıyla kilitlenmiş öbür adisyon. */
+  peer?: string | null;
   host: OpsHost;
 }
 
@@ -782,6 +784,13 @@ async function undoMerge(env: OpsEnv) {
   return { restored: { ticketId: source.id, number: source.number, tableId: source.tableId }, lineIds: ids };
 }
 
+/** Ürün taşınan masanın tek açık adisyonu. Kilitsiz bakıştır; masa kilidinden sonra yeniden denetlenir. */
+export async function tablePeer(tx: Tx, ctx: Pick<StaffCtx, 'branchId'>, id: string, tableId?: string): Promise<string | null> {
+  if (!tableId) return null;
+  const open = await tx.posTicket.findMany({ where: { branchId: ctx.branchId, tableId, status: 'OPEN', id: { not: id } }, select: { id: true }, take: 2 });
+  return open.length === 1 ? open[0].id : null;
+}
+
 async function moveLines(env: OpsEnv) {
   const { tx, ctx, t, dto, now } = env;
   const picks = dto.lines ?? [];
@@ -796,8 +805,13 @@ async function moveLines(env: OpsEnv) {
     const table = await loadTable(tx, ctx, dto.tableId);
     const open = await tx.posTicket.findMany({ where: { tableId: table.id, status: 'OPEN', id: { not: t.id } }, select: { id: true, number: true, customerName: true, total: true }, orderBy: { openedAt: 'asc' } });
     if (open.length > 1) throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_AMBIGUOUS', message: tmsg('{name} masasında birden çok adisyon var; adisyonu seçin.', { name: table.name }), tickets: open });
-    if (open.length === 1) targetId = open[0].id;
-    else {
+    if (open.length === 1) {
+      targetId = open[0].id;
+      // Masanın adisyonu biz kilidi beklerken değişti. Masa kilidi elimizdeyken satırını beklemek masa taşımayla kilitlenirdi.
+      if (targetId !== env.peer && !(await tx.$queryRaw<unknown[]>(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${targetId}::uuid FOR UPDATE SKIP LOCKED`)).length) {
+        throw new ConflictException({ statusCode: 409, code: 'POS_TARGET_CHANGED', message: tmsg('Masadaki adisyon bu sırada değişti. Yeniden deneyin.') });
+      }
+    } else {
       targetId = await env.host.createTableTicket(tx, ctx, table.id);
       created = true;
     }

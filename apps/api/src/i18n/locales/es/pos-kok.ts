@@ -1071,6 +1071,7 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "Una sucursal tiene una diferencia negativa; elimine los precios de sucursal antes de convertir las porciones en opciones.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: los multiplicadores de los tamaños elegidos suman cero o menos.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "El multiplicador solo se define en un tamaño; introduzca un recargo para la opción.",
+  "Masadaki adisyon bu sırada değişti. Yeniden deneyin.": "La cuenta de la mesa ha cambiado mientras tanto. Inténtelo de nuevo.",
 };
 
 export default sozluk;

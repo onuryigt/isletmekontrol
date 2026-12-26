@@ -304,4 +304,59 @@ describe('rezervasyon denetimi', () => {
       await api(A).patch('/pos/areas/' + area.id).send({ archived: true, acceptReservations: true }).expect(200);
     });
   });
+
+  it('masaya ürün taşıma masadaki adisyonun satırını masa kilidinden önce bekler; adisyon beklerken değiştiyse yeniden denetir', async () => {
+    const [x, y] = [table(), table()];
+    const source = await add(await open(x), 5);
+    const target = await add(await open(y));
+    const line = (t: any, tableId: string) => ({ clientOpId: randomUUID(), version: t.version, type: 'MOVE_LINES', tableId, lines: [{ lineId: t.lines[0].id, quantity: 1 }] });
+    const lines = (t: any, tableId: string) => M().post(`/pos/tickets/${t.id}/commands`).send(line(t, tableId));
+    const [moved] = await race(row('pos_tickets', target.id), () => lines(source, y));
+    expect([moved.status, moved.body.code]).toEqual([200, undefined]);
+
+    // Bakışta boş olan masaya, kaynak satırı beklenirken başka adisyon taşınır; o adisyonun satırı da tutulur.
+    const z = table();
+    const [from, to] = [await ticketOf(source.id), await ticketOf(target.id)];
+    const second = new Client({ connectionString: testEnv().ownerUrl });
+    await second.connect();
+    try {
+      await holder.query('BEGIN');
+      const lock = row('pos_tickets', from.id);
+      await holder.query(lock.sql, lock.params);
+      const running = lines(from, z).then((r) => [r.status, r.body.code]);
+      expect(await soon(running)).toBe('bekliyor');
+      await cmd(M2(), to, { type: 'MOVE_TABLE', tableId: z });
+      await second.query('BEGIN');
+      const other = row('pos_tickets', to.id);
+      await second.query(other.sql, other.params);
+      await holder.query('COMMIT');
+      expect(await soon(running)).toEqual([409, 'POS_TARGET_CHANGED']);
+    } finally {
+      await second.query('ROLLBACK');
+      await second.end();
+    }
+    expect((await lines(from, z)).status).toBe(200);
+  });
+
+  it('ürün taşıma ile masa taşıma aynı anda: kimse kilitte kalmaz', async () => {
+    const [x, y, z] = [table(), table(), table()];
+    let source = await add(await open(x), 200);
+    let target = await add(await open(y));
+    const seen: unknown[] = [];
+    for (let i = 0; i < 30; i++) {
+      const to = target.tableId === y ? z : y;
+      const op = (t: any, extra: object) => ({ clientOpId: randomUUID(), version: t.version, ...extra });
+      const [lines, move] = await Promise.all([
+        M().post(`/pos/tickets/${source.id}/commands`).send(op(source, { type: 'MOVE_LINES', tableId: target.tableId, lines: [{ lineId: source.lines[0].id, quantity: 1 }] })),
+        M2().post(`/pos/tickets/${target.id}/commands`).send(op(target, { type: 'MOVE_TABLE', tableId: to })),
+      ]);
+      for (const r of [lines, move]) if (r.status !== 200) seen.push([r.status, r.body.code]);
+      // Masa önce boşaldıysa ürün yeni adisyona gitti: o adisyon kapatılır, sıradaki tur temiz başlar.
+      const stray = (await db.query(`SELECT id FROM pos_tickets WHERE status = 'OPEN' AND table_id = ANY($1::uuid[]) AND id <> $2`, [[y, z], target.id])).rows;
+      for (const s of stray) await cancelTicket(s.id);
+      [source, target] = [await ticketOf(source.id), await ticketOf(target.id)];
+    }
+    expect(seen.filter((s) => (s as [number])[0] !== 409)).toEqual([]);
+    expect(seen.length).toBeLessThan(31);
+  });
 });

@@ -1077,6 +1077,7 @@ const sozluk: Record<string, string> = {
   "Bir şubede eksi fark girilmiş; porsiyonu seçeneğe çevirmeden önce şube fiyatlarını kaldırın.": "В одном из филиалов указана отрицательная разница; удалите цены филиалов, прежде чем превращать порции в варианты.",
   "{name}: seçilen boyların çarpanları birlikte sıfırın altına iniyor.": "{name}: множители выбранных размеров вместе дают ноль или меньше.",
   "Çarpan yalnız boyda verilir; seçeneğe ek fiyat girin.": "Множитель задаётся только для размера; для опции укажите доплату.",
+  "Masadaki adisyon bu sırada değişti. Yeniden deneyin.": "Счёт за столом за это время изменился. Попробуйте ещё раз.",
 };
 
 export default sozluk;

@@ -38,7 +38,7 @@ Hepsi `POST /pos/tickets/:id/commands` ile gelir ve `apply` içinde kira, sürü
 | `CANCEL_TICKET` | Ödemesi alınmamış adisyonu sebeple iptal eder. Kalemler adisyonda kalır; satış kaydı ürünleriyle "iptal" olur. |
 | `MOVE_TABLE` | Adisyonu başka masaya taşır. Hızlı satıştan masaya da taşınabilir. |
 | `MERGE` / `UNDO_MERGE` | Adisyonu başka adisyona birleştirir; kaynak `MERGED` olur. 30 dk içinde geri alınabilir. |
-| `MOVE_LINES` | Kalemleri (kısmi adet, alt satırlarıyla) başka adisyona ya da masaya taşır. Boş masada yeni adisyon açılır; kaynak boşalırsa hedefe karışır. |
+| `MOVE_LINES` | Kalemleri (kısmi adet, alt satırlarıyla) başka adisyona ya da masaya taşır. Boş masada yeni adisyon açılır; kaynak boşalırsa hedefe karışır. Masadaki adisyon aynı anda değişirse 409 `POS_TARGET_CHANGED`: aynı komut yeniden denenir. |
 
 Açık fiyatlı ürün (`PosMenuItem.openPrice`, Kardo "dinamik fiyat"):
 - `ADD_ITEM` `unitPrice` ister; yoksa 400 `POS_PRICE_REQUIRED` ve önerilen fiyat döner.
