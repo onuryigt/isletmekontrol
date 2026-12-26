@@ -935,7 +935,8 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     ok: [400],
   });
   const nextSat = (() => {
-    let d = addDays(today, 1);
+    // En az iki gün sonrası: gece yarısını aşan kurulumda cumartesi akşamı geçmişte kalmasın.
+    let d = addDays(today, 2);
     while (weekdayMon0(d) !== 5) d = addDays(d, 1);
     return d;
   })();
