@@ -38,12 +38,13 @@ export class PrintReviews {
     } catch { throw review(); }
   }
 
-  private clearConfirmation(terminalId: string, opId: string) {
+  clearConfirmation(terminalId: string, opId: string) {
     const rows = this.confirmations(terminalId);
     const left = rows.filter(r => r.opId !== opId);
     if (rows.length === left.length) return;
     if (left.length) sessionStorage.setItem(intentKey(terminalId), JSON.stringify(left));
     else sessionStorage.removeItem(intentKey(terminalId));
+    if (!this.confirming.has(opId)) for (const listener of this.listeners) listener();
   }
 
   // İlk ağ veya veritabanı beklemesinden önce yaz. Yenilemede yalnız kontrol istenir.
@@ -59,11 +60,11 @@ export class PrintReviews {
     try {
       return await run(() => { retained = true; });
     } finally {
-      this.confirming.delete(opId);
       // Kesinleşen ödemeyi kayıt temizliği yüzünden başarısız gösterme.
-      if (retained) { for (const listener of this.listeners) listener(); }
-      else try { this.clearConfirmation(terminalId, opId); }
-      catch { for (const listener of this.listeners) listener(); }
+      try { if (!retained) this.clearConfirmation(terminalId, opId); }
+      catch { retained = true; }
+      this.confirming.delete(opId);
+      if (retained) for (const listener of this.listeners) listener();
     }
   }
 

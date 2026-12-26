@@ -648,6 +648,12 @@ export function useTicket(
         return current.version === seen.version || (!!seen.tableId && !seen.payingAt &&
           !!current.payingAt && current.version === seen.version + 1);
       };
+      // Aynı oturumda kayıtlı belirsiz işlemi yalnız sorgula. Bu dokunuş
+      // sırasında eski işlem çözülse bile yeni bir ödeme oluşturulmaz.
+      if (rt.hasLostPayment(ticketId)) {
+        await rt.verifyBeforePayment(ticketId);
+        throw new ApiError(409, 'Ödeme geçmişini kontrol edin. Yeni tahsilat yapılmadı.', 'POS_PAY_REVIEW');
+      }
       // Eşitlemeden önce sayfa kapanırsa bellek kuyruğu geri getirilemez.
       if (o.queue && !rt.db.persistent && !window.confirm(
         `${fmtMoney(cmd.amount ?? expectedRemaining ?? 0)} ödeme yalnızca bellekte tutulacak. Bağlantı gelmeden sayfayı yeniler veya kapatırsanız kayıt kaybolur. Devam edilsin mi?`

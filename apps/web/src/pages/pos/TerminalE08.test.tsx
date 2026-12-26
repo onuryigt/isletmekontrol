@@ -381,8 +381,13 @@ describe('E08 · satış ekranı', () => {
     const payment = within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' }));
     await userEvent.click(payment.getByRole('button', { name: '₺100,00 alındı' }));
     expect(payment.getByLabelText('Para üstü')).toHaveTextContent('₺40,00');
-    await userEvent.click(payment.getByRole('button', { name: /Ödemeyi al \(kuyruğa\)/ }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+    try {
+      await userEvent.click(payment.getByRole('button', { name: /Ödemeyi al \(kuyruğa\)/ }));
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('₺60,00'));
+    } finally { confirm.mockRestore(); }
     const paid = within(await screen.findByRole('dialog', { name: 'Ödeme alındı' }));
+    expect(paid.getByText(/yalnızca bellekte/)).toBeVisible();
     expect(paid.getByText(/Kapandı \(kuyrukta\)/)).toBeVisible();
     expect(paid.getByLabelText('Verilecek para üstü')).toHaveTextContent('₺40,00');
     expect(api.find('POST', '/pos/tickets/tk/commands')).toHaveLength(0);

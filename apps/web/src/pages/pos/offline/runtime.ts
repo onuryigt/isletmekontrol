@@ -1161,8 +1161,12 @@ export class OfflineRuntime {
 
   /** A new tap on an unresolved ticket only checks the old operation. Never turn
    * that same gesture into a second PAY, even if the old response has just arrived. */
+  hasLostPayment(ticketId: string) {
+    return [...this.lostPayments.values()].some(op => op.ticketId === ticketId);
+  }
+
   async verifyBeforePayment(ticketId: string) {
-    await this.printReviews.verify(this.terminalId, ticketId);
+    if (!this.hasLostPayment(ticketId)) await this.printReviews.verify(this.terminalId, ticketId);
     const blocked = () => new ApiError(409, 'Önceki ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
     const unresolved = async () => {
       try { return (await this.listLost()).some(op => op.ticketId === ticketId); }
@@ -1211,6 +1215,7 @@ export class OfflineRuntime {
           this.ui({ type: 'toast', severity: 'warning', text: op.label + ' · Sunucuda işlem kaydı bulunamadı. Tahsilattan önce cihazı kontrol edin.' });
           void this.log.add('discarded', op.label + ' · Sunucuda işlem kaydı bulunamadı.');
         } else continue;
+        if (this.lostPayments.has(op.opId)) this.printReviews.clearConfirmation(this.terminalId, op.opId);
         resolved.add(op.opId);
       } catch { /* Keep unresolved until a later independent status check. */ }
     }
