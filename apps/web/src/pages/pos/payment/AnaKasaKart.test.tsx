@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createPosDb } from '../offline/idb';
 import { PrintReviews } from '../offline/printReview';
 import { ITEM_TOST, pkg } from '../offlineTestKit';
-import { ANA, adisyon, kes, kesinKayit, uyarilar, anaKasayiKes, bekle, bekleyeniAc, nakitPenceresi, odemeler, type Sahne, sahne, UCUNCU, IKINCI, KART, istek, gonder, ayir } from '../twoTillTestKit';
+import { ANA, adisyon, kes, kesinKayit, uyarilar, anaKasayiKes, bekle, bekleyeniAc, nakitAl, nakitPenceresi, odemeler, type Sahne, sahne, UCUNCU, IKINCI, KART, istek, gonder, ayir } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
 const UZUN = { timeout: 30_000 };
@@ -29,6 +29,14 @@ it('kart ayırması ana kasada tahsilata dönüşmez, başka kasanın nakdini du
     tutar: 2000, kalan: 6000, ayir: true, opId, ek: { cloudPhase, paymentMethodId: KART },
   }));
   expect((await ask('hold')).body).toMatchObject({ result: 'accepted', cloudHeld: true });
+  // İlk yanıt kaybolduysa aynı ayırma ikinci kilit oluşturmadan doğrulanmalı.
+  expect((await ask('hold')).body).toMatchObject({ result: 'accepted', cloudHeld: true });
+  for (const [terminal, amount] of [[UCUNCU, 2000], [IKINCI, 1000]] as const) {
+    const other = await gonder(s, istek(id, terminal, {
+      tutar: amount, kalan: 6000, ayir: true, opId, ek: { cloudPhase: 'hold', paymentMethodId: KART },
+    }));
+    expect(other.body).toMatchObject({ result: 'rejected' });
+  }
   await ask('check');
   const result = (terminalId: string, tutar: number) => gonder(s, istek(id, terminalId, {
     tutar, kalan: 6000, ayir: true, opId,
@@ -45,6 +53,9 @@ it('kart ayırması ana kasada tahsilata dönüşmez, başka kasanın nakdini du
   } finally { db.close(); }
   expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'rejected', paymentUncertain: true });
   expect(await odemeler(s.ana, id)).toEqual([]);
+  expect((await result(IKINCI, 2000)).body).toMatchObject({ result: 'accepted' });
+  expect((await ask('hold')).body).toMatchObject({ result: 'rejected' });
+  expect(await ayir(s, id, UCUNCU, 6000, 6000)).toMatchObject({ result: 'accepted' });
 });
 
 it('ikinci kasa kartla tahsil edince ana kasa sonucu doğrulayana kadar nakit alamaz', async () => {
@@ -125,8 +136,7 @@ it('ikinci kasada 20 TL karttan sonra ana kasa 60 yerine yalnız kalan 40 TL iç
   const id = await karttanSonraKalanNakit();
   const db = createPosDb(s.ana.depo);
   try {
-    const [op, payment] = [...s.srv.paymentsByOp.entries()][0];
-    payment.status = 'SUCCESS';
+    const [op] = s.srv.paymentsByOp.keys();
     const key = 'hubChecks:' + ANA;
     expect(await db.get('meta', key)).toMatchObject([{ opId: op, ticketId: id }]);
     const fetch = s.srv.fetchImpl;
@@ -139,6 +149,14 @@ it('ikinci kasada 20 TL karttan sonra ana kasa 60 yerine yalnız kalan 40 TL iç
     await waitFor(async () => expect(await db.get('meta', key)).toEqual([]), { timeout: 60_000 });
     expect(checked).toBe(true);
     expect(s.srv.paymentsByOp.size).toBe(1);
+    await waitFor(() => expect(s.ana.q.getByLabelText('Kalan')).toHaveTextContent('₺40,00'), UZUN);
+    await nakitAl(s.ana);
+    await waitFor(() => expect(s.srv.tickets.get(id)).toMatchObject({
+      status: 'PAID', remaining: 0, paidTotal: 6000,
+      payments: [{ kind: 'CARD', amount: 2000 }, { kind: 'CASH', amount: 4000 }],
+    }), UZUN);
+    expect(s.srv.paymentsByOp.size).toBe(2);
+    expect(await odemeler(s.ana, id)).toEqual([]);
   } finally { db.close(); }
 });
 

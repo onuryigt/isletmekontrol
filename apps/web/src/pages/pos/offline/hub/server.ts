@@ -787,6 +787,11 @@ export class HubServer {
       let unreadable = false;
       try { amount = await this.d.pendingAmount(this.d.terminalId, e.ticketId); }
       catch { unreadable = true; }
+      if (!unreadable && amount === cmd.amount && cmd.cloudPhase === 'hold' &&
+          await this.d.cloudPayment?.(e, 'check').catch(() => false)) {
+        // İlk ayırmanın yanıtı yolda kalmış. Aynı işlemi yeniden ayırma.
+        return this.reply(e, 'accepted', { cloudHeld: true });
+      }
       if (unreadable || amount !== undefined) {
         return this.reject(e, 'PAY_BUSY', 'Ana kasada ödeme belirsiz. Tekrar para almayın.', {
           ticket: this.view(e.ticketId, now), paymentInProgress: true, paymentTerminal: this.d.name,

@@ -346,10 +346,10 @@ export class OfflineRuntime {
         const originTerminalId = e.origin.terminalId;
         if (e.cmd?.type !== 'PAY' || !e.cmd.amount || !originTerminalId || !terminalId) return false;
         const { amount, paymentMethodId, expectedRemaining } = e.cmd;
+        const receiptKey = 'cloudReceipt:' + terminalId;
         if (phase === 'result') {
           const result = (e.cmd as { cloudResult?: CloudResult }).cloudResult;
           if (!result) return false;
-          const receiptKey = 'cloudReceipt:' + terminalId;
           const identity = JSON.stringify([e.opId, e.ticketId, originTerminalId, e.membershipId, amount, e.cmd.paymentMethodId,
             e.cmd.expectedRemaining, result.status, result.status === 'REJECTED' ? null : [result.paymentId, result.version, result.remaining]]);
           const seen = await this.db.get<string[]>('meta', receiptKey);
@@ -374,9 +374,12 @@ export class OfflineRuntime {
           this.printReviews.refresh();
           return true;
         }
+        // Sonucu işlenmiş bir ayırmanın gecikmiş tekrarı hesabı yeniden kilitlemesin.
+        const receipts = await this.db.get<string[]>('meta', receiptKey);
+        if (receipts?.some(identity => JSON.parse(identity)[0] === e.opId)) return false;
         if (phase === 'check') {
           const rows = await this.printReviews.list(terminalId);
-          if (!rows.some(r => r.opId === e.opId && r.ticketId === e.ticketId &&
+          if (!rows.some(r => r.confirmation && !r.abandonBy && r.opId === e.opId && r.ticketId === e.ticketId &&
               r.originTerminalId === originTerminalId && r.amount === amount && r.membershipId === e.membershipId &&
               r.methodId === paymentMethodId && r.expectedRemaining === expectedRemaining)) return false;
           this.printReviews.refresh();
