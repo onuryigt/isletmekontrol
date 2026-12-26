@@ -111,6 +111,7 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
     select: { lastPrintedAt: true, lastErrorAt: true },
   });
   const faults = printers.filter(p => p.lastErrorAt && (!p.lastPrintedAt || p.lastPrintedAt < p.lastErrorAt)).length;
+  const untested = printers.filter(p => !p.lastPrintedAt).length;
   const fiscal = await tx.posFiscalDevice.count({ where: atBranch });
   // A missing Market row leaves existing installations under their original settings.
   // Fetch only paused keys, never the customer file or connection credentials.
@@ -145,8 +146,8 @@ export async function readiness(tx: Tx, access: Access, id: string, now = new Da
       registers ? registers + ' kasa eşleşmiş. Cihazda PIN ile giriş yapın.' : 'Kasa profilinde terminal eşleyin. Hızlı satış kapalıysa masa ekleyin.'),
     check('payments', 'Deneme tahsilatı', methods ? 'configured' : 'missing',
       methods ? 'Nakit yöntemi açık. Banka ve kart bağlantısı doğrulanmadı.' : 'Ödeme yöntemlerini açın ve nakit yöntemini etkinleştirin.'),
-    check('printers', 'Yazıcılar', faults ? 'blocked' : printers.length ? 'configured' : 'optional',
-      faults ? faults + ' yazıcıda son işlem hatalı. Bağlantıyı kontrol edin.' : printers.length ? printers.length + ' yazıcı kayıtlı. Fiziksel çıktıyı ayrıca kontrol edin.' : 'Fiş veya mutfak çıktısı gerekiyorsa yazıcı tanımlayın.'),
+    check('printers', 'Yazıcılar', faults ? 'blocked' : untested ? 'missing' : printers.length ? 'configured' : 'optional',
+      faults ? faults + ' yazıcıda son işlem hatalı. Bağlantıyı kontrol edin.' : untested ? untested + ' yazıcı denenmedi. Deneme fişi yazdırın.' : printers.length ? printers.length + ' yazıcı çıktı verdi.' : 'Fiş veya mutfak çıktısı gerekiyorsa yazıcı tanımlayın.'),
     check('fiscal', 'ÖKC ve mali fiş', 'blocked', fiscal + ' cihaz tanımlı. Gerçek mali fiş sürücüsü ve fiziksel doğrulama gerekiyor.'),
     paused.has('ANDROID_CALLER_ID') ? pausedCheck('caller', 'Android arayan kimliği') :
       check('caller', 'Android arayan kimliği', !cfg.branch.phone ? 'optional' : caller ? 'configured' : 'optional',

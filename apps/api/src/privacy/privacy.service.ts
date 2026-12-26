@@ -227,6 +227,8 @@ export class PrivacyService {
                 assistantBriefHour: true,
                 assistantBriefRisksOnly: true,
                 assistantBriefNextAt: true,
+                assistantMonthlyComment: true,
+                assistantMonthlyNextAt: true,
                 quietEnabled: true,
                 quietStart: true,
                 quietEnd: true,

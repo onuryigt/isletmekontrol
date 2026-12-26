@@ -10,6 +10,8 @@ const MAX_QTY = 10_000_000;
 const MAX_PRICE = 100_000_000_00;
 const num = ({ value }: { value: unknown }) => (value === undefined || value === '' ? undefined : Number(value));
 
+/** Teslimde geri çevirme nedenleri. */
+export const REJECT_REASONS = ['DAMAGED', 'EXPIRED', 'WRONG_ITEM', 'QUALITY', 'TEMPERATURE', 'OTHER'] as const;
 export const REQUEST_FILTERS = ['SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'CANCELLED', 'OPEN', 'ALL'] as const;
 export const ORDER_FILTERS = ['DRAFT', 'APPROVED', 'SENT', 'PARTIAL', 'RECEIVED', 'CLOSED', 'CANCELLED', 'OPEN', 'OVERDUE', 'UNMATCHED', 'TO_RECEIVE', 'ALL'] as const;
 
@@ -106,7 +108,11 @@ export class CloseOrderDto {
 
 export class ReceiptLineDto {
   @IsUUID() orderLineId!: string;
+  /** Kabul edilen miktar; stoğa bu girer. */
   @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QTY) quantity!: number;
+  /** Geri çevrilen miktar (`quantity`ye dahil değildir) ve nedeni. */
+  @IsOptional() @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QTY) rejectedQuantity?: number;
+  @IsOptional() @ValidateIf(nullable) @IsIn(REJECT_REASONS) rejectReason?: (typeof REJECT_REASONS)[number] | null;
   /** Ekranda görülen teslim alınmış miktar. Verilir ve güncel değerden farklıysa 409: yinelenen istek ikinci kez işlenmez. */
   @IsOptional() @IsNumber(QTY, QTY_MSG) @Min(0) receivedBefore?: number;
   /** Teslimde gerçekleşen fiyat (satır birimi başına kuruş). Boşsa sipariş fiyatı. */
@@ -119,6 +125,8 @@ export class ReceiveDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) receiptDate?: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(300) @ValidateNested({ each: true }) @Type(() => ReceiptLineDto) lines!: ReceiptLineDto[];
+  /** Ekranda görülen teslim kaydı sayısı (geri alınanlar dahil). Geri çevrilen mal varsa zorunlu: yinelenen istek ikinci kez işlenmez. */
+  @IsOptional() @IsInt() @Min(0) receiptCount?: number;
   /** Son alış fiyatından sapma uyarısı görüldü (409 `PRICE_DEVIATION` sonrası yineleme). */
   @IsOptional() @IsBoolean() confirmPriceDeviation?: boolean;
 }

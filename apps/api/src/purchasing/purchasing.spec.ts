@@ -146,6 +146,17 @@ describe('tedarikçi karnesi', () => {
   it('veri yoksa puan yok', () => {
     expect(scorecard([]).score).toBeNull();
   });
+
+  it('geri çevrilen mal oranı ve puanı etkiler; yerine gelmeyen mal iki kez düşülmez', () => {
+    const order = (received: number, rejected: number) => ({ orderDate: '2027-03-01', expectedDate: '2027-03-03', firstReceipt: '2027-03-03', done: true, lines: [{ ordered: 10, received, rejected }], rejectedLines: rejected ? 1 : 0, priceDeviations: [] });
+    expect(scorecard([order(10, 0)])).toMatchObject({ rejectRate: 0, rejectedLines: 0, score: 100 });
+    // Yerine gelmedi: karşılama 0.8, ret 0.2; tek kez düşer.
+    expect(scorecard([order(8, 2)])).toMatchObject({ fillRate: 0.8, rejectRate: 0.2, rejectedLines: 1, score: 92 });
+    // Yerine geldi: karşılama tam ama bozuk mal gönderdiği puanda görünür.
+    expect(scorecard([order(10, 10)])).toMatchObject({ fillRate: 1, rejectRate: 0.5, score: 80 });
+    // Kabul edilir hiç mal getirmemiş tedarikçi zamanında getirmiş sayılmaz.
+    expect(scorecard([{ ...order(0, 10), firstReceipt: null }])).toMatchObject({ onTimeRate: null, rejectRate: 1, score: 20, grade: 'D' });
+  });
 });
 
 describe('teslim sonrası durum ve numaralar', () => {

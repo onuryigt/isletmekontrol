@@ -55,7 +55,7 @@ export class PosMenuSamplesService {
         if (archived.has(productKeyOf(name, null))) return t(lang, '"{name}" arşivde duruyor. Yeni ürün açmak yerine arşivden geri alın (satış geçmişi korunur).', { name });
         return t(lang, '"{category}" adında birden çok alt kategori var; bu ürünü elle ekleyin.', { category });
       };
-      const ids = dto.dryRun ? [] : await this.importer.apply(tx, access, dto.businessId, plan, { active: false, categoryI18n: sampleCategoryI18n });
+      const ids = dto.dryRun ? [] : await this.importer.apply(tx, access, dto.businessId, plan, { active: false, categoryI18n: sampleCategoryI18n, source: 'SAMPLE' });
       const idOf = new Map(plan.items.map((i, n) => [i.row, ids[n]]));
       if (ids.length) {
         await audit(tx, access, {

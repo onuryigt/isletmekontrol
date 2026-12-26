@@ -236,3 +236,8 @@ import { PosStockOutReopenScheduler } from './stock-out-reopen.scheduler';
 import { PosScaleExportController, PosScaleExportService } from './kitchen/scale-export';
 (POS_CONTROLLERS as unknown[]).push(PosScaleExportController);
 (POS_PROVIDERS as unknown[]).push(PosScaleExportService);
+
+import { PosSetupController } from './setup/setup.controller';
+import { PosSetupService } from './setup/setup.service';
+(POS_CONTROLLERS as unknown[]).push(PosSetupController);
+(POS_PROVIDERS as unknown[]).push(PosSetupService);

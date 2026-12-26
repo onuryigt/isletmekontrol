@@ -12,6 +12,8 @@ export class OnboardingBusinessDto {
   @IsOptional() @Transform(empty) @IsString() @MaxLength(200) legalName?: string;
   @IsOptional() @Transform(empty) @IsString() @MaxLength(20) taxNumber?: string;
   @IsOptional() @Transform(empty) @IsString() @MaxLength(80) taxOffice?: string;
+  @IsOptional() @Transform(empty) @IsString() @MaxLength(60) city?: string;
+  @IsOptional() @Transform(empty) @IsString() @MaxLength(60) district?: string;
   @IsOptional() @IsString() @MaxLength(60) timezone?: string;
   @IsOptional() @Transform(currencyCode) @Matches(CURRENCY_RE, { message: 'Para birimi üç harfli kod olmalı (TRY, EUR, USD).' }) currency?: string;
 }
