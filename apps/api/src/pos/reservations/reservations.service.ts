@@ -32,7 +32,7 @@ export interface Desk extends BranchScope {
   history: boolean;
 }
 
-const INCLUDE = { tables: { orderBy: { sortOrder: 'asc' as const }, select: { tableId: true, table: { select: { id: true, name: true, seats: true } } } }, customer: true } satisfies Prisma.PosReservationInclude;
+const INCLUDE = { tables: { orderBy: { sortOrder: 'asc' as const }, select: { tableId: true, table: { select: { id: true, name: true, seats: true, archivedAt: true, area: { select: { archivedAt: true } } } } } }, customer: true } satisfies Prisma.PosReservationInclude;
 type Row = Prisma.PosReservationGetPayload<{ include: typeof INCLUDE }>;
 /** SEATED satırının adisyona göre durumu: açık SEATED, ödenmiş COMPLETED, iptal TICKET_CANCELLED. */
 type Status = 'PENDING' | 'WAITING' | 'CONFIRMED' | 'SEATED' | 'COMPLETED' | 'TICKET_CANCELLED' | 'CANCELLED' | 'REJECTED' | 'NO_SHOW';
@@ -47,6 +47,9 @@ function statusOf(r: { status: string }, ticket: LiveTicket | undefined): Status
   if (r.status !== 'SEATED') return r.status as Status;
   return ticket?.status === 'OPEN' ? 'SEATED' : ticket?.status === 'CANCELLED' ? 'TICKET_CANCELLED' : 'COMPLETED';
 }
+const removed = (t: Row['tables'][number]['table']) => !!(t.archivedAt || t.area.archivedAt);
+/** Kayıttaki masalardan duranlar; arşivlenen masa ne oturtulur ne ayrılır. */
+const standing = (r: Row) => r.tables.filter((t) => !removed(t.table)).map((t) => t.table);
 /** Oturan misafirin süresi oturduğu andan sayılır. */
 const durationOf = (r: Row) => minutesBetween(r.seatedAt ?? r.startsAt, r.endsAt);
 
@@ -101,6 +104,8 @@ export class ReservationsService {
         id: r.id, version: r.version, status: veiled ? ('CLOSED' as const) : status, name: r.name, partySize: r.partySize, note: r.note,
         day: start.day, time: formatHm(start.minute), startsAt: r.startsAt, endsAt: r.endsAt, durationMinutes: durationOf(r),
         tables: moved ? [{ id: ticket!.tableId!, name: ticket!.tableName ?? '' }] : assigned.map(({ id, name }) => ({ id, name })),
+        /** Ayrılan masalardan biri arşivlendi; başka masa verilmeli. */
+        tableRemoved: status === 'CONFIRMED' && assigned.some(removed),
         /** Masaların toplam sandalyesi kişi sayısına yetmiyor. */
         seatsShort: !moved && assigned.length > 0 && assigned.reduce((n, t) => n + t.seats, 0) < r.partySize,
         late: status === 'CONFIRMED' && now >= plus(r.startsAt, LATE_AFTER),
@@ -241,7 +246,7 @@ export class ReservationsService {
       ({ startsAt, endsAt } = this.slot(s, dto, { startsAt: row.startsAt, minutes: durationOf(row) }));
       if ((timed || dto.durationMinutes) && endsAt <= now) throw pastError();
       if (dto.tableIds) tables = await branchTables(tx, s.branchId, dto.tableIds);
-      const held = tables ?? row.tables.map((x) => x.table);
+      const held = tables ?? standing(row);
       if (status === 'CONFIRMED' && (tables || timed || dto.durationMinutes)) {
         await tableLock(tx, held.map((x) => x.id));
         await assertFree(tx, s, held, startsAt, endsAt, { id });
@@ -266,11 +271,11 @@ export class ReservationsService {
     const { startsAt, endsAt } = this.slot(s, dto, { startsAt: row.startsAt, minutes: durationOf(row) });
     if (endsAt <= new Date()) throw pastError();
     this.guardBlocked(s, row.customer, dto.acceptBlocked);
-    const tables = await branchTables(tx, s.branchId, dto.tableIds ?? row.tables.map((x) => x.tableId));
+    const tables = await branchTables(tx, s.branchId, dto.tableIds ?? standing(row).map((x) => x.id));
     await tableLock(tx, tables.map((x) => x.id));
     await assertFree(tx, s, tables, startsAt, endsAt, { id });
     await this.save(tx, s, id, dto, { status: 'CONFIRMED', startsAt, endsAt, ticketId: null, seatedAt: null, closedAt: null, closedByName: null, closeReason: null });
-    if (dto.tableIds) await this.assign(tx, s, id, tables.map((x) => x.id));
+    await this.assign(tx, s, id, tables.map((x) => x.id));
     await this.log(tx, s, 'pos.reservation_confirmed', id);
     return this.one(tx, s, id);
   }
@@ -305,7 +310,7 @@ export class ReservationsService {
     if (row.startsAt < plus(now, -MAX_DURATION)) throw pastError();
 
     // Adisyon satırı masa kilidinden önce kilitlenir: taşıma ve birleştirme de bu sırayla ilerler.
-    let wanted = dto.tableIds ?? row.tables.map((x) => x.tableId);
+    let wanted = dto.tableIds ?? standing(row).map((x) => x.id);
     if (dto.ticketId) {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE account_id = ${s.accountId}::uuid AND id = ${dto.ticketId}::uuid FOR UPDATE`);
       const target = await tx.posTicket.findFirst({ where: { id: dto.ticketId, branchId: s.branchId }, select: { tableId: true } });
@@ -353,12 +358,12 @@ export class ReservationsService {
       opened = { id: r.ticket.id, tableId: wanted[0], version: r.ticket.version };
     }
     await this.save(tx, s, id, dto, { status: 'SEATED', ticketId: opened.id, seatedAt: now, endsAt });
+    await tx.posReservationTicket.createMany({ skipDuplicates: true, data: [{ accountId: s.accountId, reservationId: id, ticketId: opened.id }] });
     await this.assign(tx, s, id, wanted);
     await this.log(tx, s, 'pos.reservation_seated', id, { ticketId: opened.id });
     return { view: await this.one(tx, s, id), opened };
   }
 
-    await tx.posReservationTicket.createMany({ skipDuplicates: true, data: [{ accountId: s.accountId, reservationId: id, ticketId: opened.id }] });
   // --- misafir kartı ---
   private async card(tx: Tx, s: Desk, id: string, lock = false) {
     if (lock) await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_customers WHERE account_id = ${s.accountId}::uuid AND id = ${id}::uuid FOR UPDATE`);
@@ -381,13 +386,13 @@ export class ReservationsService {
   async saveGuest(tx: Tx, s: Desk, id: string, dto: GuestCardDto) {
     // Karttan önce bakılır: yanıt, misafirin engelli olup olmamasına göre değişmez.
     if (dto.block !== undefined && !s.history) throw new ForbiddenException({ statusCode: 403, code: 'GUEST_BLOCK_NOT_ALLOWED', message: tmsg('Misafir engelleme yetkiniz yok.') });
+    // Şifrelenen metni veritabanı denetlemez; açılınca bozuk çıkmasın.
+    assertSaveable({ block: dto.block });
     await this.card(tx, s, id, true);
     if (dto.note !== undefined || dto.block !== undefined) {
       await tx.posCustomer.update({ where: { id }, data: {
         ...(dto.note !== undefined ? { guestNote: dto.note || null } : {}),
         ...(dto.block !== undefined ? (dto.block ? { blockCipher: sealBlock(s, id, dto.block), blockedAt: new Date(), blockedByName: s.name } : { blockCipher: null, blockedAt: null, blockedByName: null }) : {}),
-    // Şifrelenen metni veritabanı denetlemez; açılınca bozuk çıkmasın.
-    assertSaveable({ block: dto.block });
       } });
       await audit(tx, { accountId: s.accountId, userId: s.userId }, { action: 'pos.guest_card_updated', entityType: 'PosCustomer', entityId: id, meta: { branchId: s.branchId } });
     }

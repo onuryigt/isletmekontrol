@@ -30,7 +30,7 @@ Ekran bu alanlar yokken "bilgi gizli" gibi bir şey yazmamalıdır.
 {
   "id": "…", "version": 1, "status": "CONFIRMED", "name": "Deniz Misafir", "partySize": 4, "note": null,
   "day": "2027-03-10", "time": "19:30", "startsAt": "2027-03-10T16:30:00.000Z", "endsAt": "2027-03-10T18:30:00.000Z", "durationMinutes": 120,
-  "tables": [{ "id": "…", "name": "M1" }], "seatsShort": false, "late": false, "tableBusy": false,
+  "tables": [{ "id": "…", "name": "M1" }], "tableRemoved": false, "seatsShort": false, "late": false, "tableBusy": false,
   "ticket": null,
   "guest": { "id": "…", "name": "Deniz M.", "phone": "905321112233", "note": null, "visits": 3, "lastVisitAt": "…", "member": { "id": "…", "name": "…", "code": "…" },
              "noShows": 1, "cancelled": 0, "lastNoShowAt": "…", "blocked": true, "block": { "note": "…", "at": "…", "byName": "…" } },
@@ -50,13 +50,14 @@ Ekran bu alanlar yokken "bilgi gizli" gibi bir şey yazmamalıdır.
 | `CLOSED` | Geçmiş günün iptali ya da gelmemesi (izni olmayana) | Hayır |
 
 - `name` rezervasyonun, `guest.name` müşteri kartının adıdır; farklı olabilir.
+- `tableRemoved`: ayrılan masalardan biri salon planından kaldırıldı. Başka masa verin (bölüm 5).
 - `seatsShort`: masaların sandalyesi kişi sayısına yetmiyor. Yalnız uyarıdır, kayıt engellenmez.
 - `late`: saatinden 15 dakika geçti, gelmedi. "Gelmedi" kendiliğinden işaretlenmez.
 - `tableBusy`: saatine 30 dakikadan az kaldı (ya da geçti) ama masasında açık adisyon var.
 
 ## 3. Uçlar
 
-Değiştiren her istek `clientRequestId` (UUID) taşır. Yanıt gelmezse **aynı** kimlikle yeniden gönderin: ikinci kayıt ya da adisyon açılmaz. Var olan kaydı değiştiren istek ekrandaki `version` değerini de taşır.
+Değiştiren her istek `clientRequestId` (UUID) taşır. Yanıt gelmezse **aynı** kimlikle yeniden gönderin: ikinci kayıt ya da adisyon açılmaz. Var olan kaydı değiştiren istek ekrandaki `version` değerini de taşır. Kimlikler büyük harfle de kabul edilir, yanıtta küçük harf döner.
 
 | Uç | Gövde | Yanıt |
 |---|---|---|
@@ -81,7 +82,7 @@ Değiştiren her istek `clientRequestId` (UUID) taşır. Yanıt gelmezse **aynı
 ## 4. Oturtma ve adisyon
 
 1. Masa boşsa yeni adisyon açılır: ad, kişi sayısı ve telefon (üyeyse üyeliği) adisyona geçer. Kasa açılışı, masalı satış gibi adisyon kuralları aynen geçerlidir ve kendi hata kodlarını verir.
-2. Masada açık adisyon varsa `409 TABLE_OCCUPIED` ve `tickets: [{ id, number, tableId }]` döner. Kasiyere sorun: `ticketId` ile o adisyona bağlayın ya da `newTicket: true` ile ayrı adisyon açın (işletme masada birden çok adisyona izin veriyorsa). Bağlanan adisyonun dolu alanları değişmez.
+2. Masada açık adisyon varsa `409 TABLE_OCCUPIED` ve `tickets: [{ id, number, tableId }]` döner. Kasiyere sorun: `ticketId` ile o adisyona bağlayın ya da `newTicket: true` ile ayrı adisyon açın (işletme masada birden çok adisyona izin veriyorsa). Bağlanan adisyonun dolu alanları değişmez. Satış yapamayan terminal (mutfak ekranı gibi) iki yolda da `403 TERMINAL_ROLE` alır.
 3. Süre verilmezse rezervasyondaki süre oturduğu andan başlar ve sıradaki rezervasyona kadar **kısalır**: `endsAt` misafire söylenecek "masa şu saatte lazım" bilgisidir. Süreyi elle verirseniz kısalmaz, çakışırsa `409`.
 4. Bekleyen misafir (`WAITING`) doğrudan oturtulur; onay bekleyen istek önce onaylanır.
 
@@ -90,7 +91,7 @@ Adisyon sonradan değişince rezervasyona ayrıca istek gerekmez, okunurken izle
 | Adisyonda | Rezervasyonda |
 |---|---|
 | Masa taşıma | Yalnız yeni masa tutulur; ayrılan masalardan birine taşındıysa hepsi kalır |
-| Birleştirme | Birleştiği adisyonu ve onun masasını izler |
+| Birleştirme | Birleştiği adisyonu ve onun masasını izler; aynı adisyondaki rezervasyonlar birbiriyle çakışmaz, süreleri uzatılabilir |
 | Birleştirmeyi geri alma | Kendi adisyonuna ve masasına döner |
 | Ödeme | `COMPLETED`, masalar boşalır; adisyon yeniden açılırsa `SEATED` olur |
 | İptal | `TICKET_CANCELLED`, masalar boşalır, ziyaret sayılmaz |
@@ -107,6 +108,17 @@ Rezervasyonlu masaya kapıdan gelen misafir oturtulabilir, adisyon da taşınabi
 
 Telefon, not ve engel taşımaz; planı gören herkese gelir. Rezervasyon değişince kasalara mevcut `floor` olayı gider; plan ve liste yenilenmelidir. Dakikayı `serverNow` ile güncel tutun.
 
+**Masa kaldırma (salon planı).** Üzerinde süren ya da ileri tarihli rezervasyon olan masa kaldırılmak istenirse üç uç da (`PATCH /pos/tables/:id`, `PUT /pos/areas/:id/layout`, `PATCH /pos/areas/:id` ile `archived: true`) `409` döner:
+
+```json
+{ "code": "POS_TABLE_HAS_RESERVATION", "count": 2, "nextAt": "2027-03-10T16:30:00.000Z", "message": "…" }
+```
+
+- İleti ne yapılacağını söyler: rezervasyonlara başka masa verin ya da iptal edin. Onay alanını bilmeyen eski panelde de yol budur; rezervasyon kalmayınca masa eskisi gibi kaldırılır.
+- Yeni ekran sayıyı ve en yakın saati gösterip "yine de kaldır" derse aynı isteğe `acceptReservations: true` eklenir. Açık adisyonu olan masa bununla da kaldırılamaz (`POS_TABLE_HAS_OPEN`).
+- Onaylanınca rezervasyonlar iptal **olmaz**: `CONFIRMED` kalır, `tableRemoved: true` olur. Oturturken ve onaylarken kaldırılan masa sayılmaz: geriye masa kalıyorsa onunla oturtulur, kalmıyorsa oturtma `400 RESERVATION_TABLE_REQUIRED` verir ve `tableIds` ile başka masa ister. Masa geri getirilirse `tableRemoved` kendiliğinden kalkar.
+- Kaldırılan masa artık planda görünmediği için rezervasyonu da planda görünmez; listeyi izleyin.
+
 ## 6. Misafir kartı
 
 Ayrı defter yoktur: misafir, paket servisteki müşteri kartıdır (`docs/sozlesme/musteri-karti.md`). Telefon verilince kart bulunur, yoksa açılır. Kayıtlı ad değişmez. Telefonsuz rezervasyonun kartı olmaz (`guest: null`).
@@ -121,7 +133,21 @@ Ayrı defter yoktur: misafir, paket servisteki müşteri kartıdır (`docs/sozle
 - `reservations` (son 20 kayıt) yalnız `POS_GUEST_HISTORY` izniyle gelir.
 - `block` dolu metinse misafir engellenir, `null` engeli kaldırır. İzni olmayanın gönderdiği `block` her zaman `403` alır; ekran alanı göstermemeli ve göndermemelidir.
 - Engelli misafire kayıt açarken izinli kişi `409 RESERVATION_GUEST_BLOCKED` alır. Notu gösterin, onaylarsa isteği `acceptBlocked: true` ile yeniden gönderin.
-- Silme (KVKK): kart, adresler, not ve engel silinir; rezervasyonlar "Silinmiş misafir" adıyla sayı olarak kalır. Engel de silindiği için kişi yeniden gelirse tanınmaz; silmeden önce bunu söyleyin. Sadakat üyeliği ayrıdır: üye silinince rezervasyon adları, misafir notu ve engel notu da silinir.
+- Silme (KVKK): kart, adresler, not ve engel silinir; rezervasyonlar "Silinmiş misafir" adıyla sayı olarak kalır. Engel de silindiği için kişi yeniden gelirse tanınmaz; silmeden önce bunu söyleyin. Açık rezervasyonu, siparişi ya da adisyonu olan misafir silinmez (`409 GUEST_BUSY`).
+- Sadakat üyeliği ayrıdır. Üye silinince aynı kişinin rezervasyon ve adisyondaki adı, misafir notu ve engel notu da silinir. Saati geçmemiş onaylı, bekleyen ve bekleme listesindeki kayıtları "Üyelik silindi" nedeniyle iptal edilir, masaları boşalır; oturan misafirin kaydı ve hesabı sürer. Kasalara ayrıca olay gitmez, plan bir sonraki yenilemede güncellenir.
+
+**Silmede ne gider, ne kalır**
+
+| Yer | Sonuç |
+|---|---|
+| Rezervasyonun bugüne dek açtığı ya da bağlandığı bütün adisyonlar (iptal edilip yeniden oturtulan dahil) | Ad ve müşteri etiketi silinir |
+| Misafirin telefonu ya da aynı telefonlu üyeliğin kartı okutulmuş öteki adisyonlar | Ad ve etiket silinir; tutar ve ürünler kalır |
+| Müşterisi seçilmemiş adisyona elle yazılmış ad | **Kalır.** Serbest metindir, kime ait olduğu bilinemez. Silinmesi istenirse adisyonda elle boşaltılır |
+| Adisyon olay kaydı: açılışta ya da sonradan elle yazılan ad, müşteri seçerken yazılan kısa ad ve maskeli telefon ("Ayşe U. · 0532 *** ** 01") | **Kalır.** Olay kaydı değiştirilemez, veritabanı güncellemeyi reddeder. Rezervasyondan açılan adisyonun açılış olayında ad yoktur, yalnız rezervasyon kimliği vardır |
+| Yazdırma kuyruğundaki basılmış fiş kopyaları | **Kalır.** Üzerinde ad olabilir |
+| Fatura ve öteki mali belgeler | **Kalır** (yasal saklama süresi) |
+
+Silme ekranında "kişinin bütün izleri silindi" denmemelidir.
 
 ## 7. Hatalar
 
@@ -134,7 +160,11 @@ Ayrı defter yoktur: misafir, paket servisteki müşteri kartıdır (`docs/sozle
 | `RESERVATION_GUEST_BLOCKED` | 409 | Uyarıyı gösterin, `acceptBlocked` ile yineleyin |
 | `RESERVATION_REQUEST_USED` | 409 | Yeni `clientRequestId` üretin |
 | `TABLE_OCCUPIED`, `TICKET_LOCKED`, `TICKET_CLOSED` | 409 | Adisyon hataları; ilki için bölüm 4 |
-| `GUEST_BUSY` | 409 | Açık rezervasyonu ya da siparişi var, silinmez |
+| `GUEST_BUSY` | 409 | Açık rezervasyonu, siparişi ya da adisyonu var, silinmez |
+| `GUEST_CHANGED` | 409 | Misafir kartı aynı anda silindi; aynı isteği yeniden gönderin |
+| `POS_TABLE_HAS_RESERVATION` | 409 | Masa kaldırma; bölüm 5 |
+| `TEXT_INVALID` | 400 | `field` alanında kaydedilemeyen karakter var |
+| `TERMINAL_ROLE` | 403 | Bu terminal satış yapamaz |
 | `RESERVATION_TIME_REQUIRED`, `RESERVATION_TIME_INVALID`, `RESERVATION_PAST` | 400 | Gün ve saat alanında gösterin |
 | `RESERVATION_TABLE_REQUIRED`, `RESERVATION_TICKET_NO_TABLE`, `POS_TABLE_NOT_FOUND` | 400 | Masa seçtirin |
 | `RESERVATION_NOT_ALLOWED`, `GUEST_BLOCK_NOT_ALLOWED` | 403 | İzin yok |

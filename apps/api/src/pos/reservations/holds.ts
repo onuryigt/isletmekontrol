@@ -118,6 +118,24 @@ export async function branchTables(tx: Tx, branchId: string, ids: string[]) {
   return ids.map((id) => rows.find((r) => r.id === id)!);
 }
 
+/**
+ * Yaklaşan ya da oturan rezervasyonu olan masa sorulmadan arşivlenmez. `tableLock` altında çağrılır:
+ * denetimden sonra masaya rezervasyon yazılamaz.
+ */
+export async function assertNoReservation(tx: Tx, s: { accountId: string; branchId: string }, tables: { id: string; name: string }[]) {
+  if (!tables.length) return;
+  const now = new Date();
+  const holds = (await holdsIn(tx, s, now, plus(now, 367 * MAX_DURATION))).filter((h) => h.tableIds.some((id) => tables.some((t) => t.id === id)));
+  if (!holds.length) return;
+  const [first] = holds;
+  const branch = await tx.branch.findUniqueOrThrow({ where: { id: s.branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
+  const at = localClock(first.startsAt, branch.timezone ?? branch.business.timezone ?? 'Europe/Istanbul');
+  const [y, m, d] = at.day.split('-');
+  throw new ConflictException({ statusCode: 409, code: 'POS_TABLE_HAS_RESERVATION', count: holds.length, nextAt: first.startsAt,
+    message: tmsg('"{masa}" masasına bağlı rezervasyon var (toplam {sayi}, en yakını {gun} {saat}). Önce rezervasyonlara başka masa verin ya da onları iptal edin.', {
+      masa: tables.find((t) => first.tableIds.includes(t.id))!.name, sayi: holds.length, gun: `${d}.${m}.${y}`, saat: formatHm(at.minute) }) });
+}
+
 export interface PlanTable {
   id: string;
   areaId: string;
