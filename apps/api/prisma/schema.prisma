@@ -264,6 +264,7 @@ model Account {
   loyaltyPrograms         LoyaltyProgram[]
   loyaltyMembers          LoyaltyMember[]
   loyaltyTransactions     LoyaltyTransaction[]
+  loyaltyMemberPhones     LoyaltyMemberPhone[]
   loyaltyRedeemCodes      LoyaltyRedeemCode[]
   posTerminals            PosTerminal[]
   posStaffPins            PosStaffPin[]
@@ -7671,6 +7672,7 @@ model LoyaltyMember {
   adjustRequests LoyaltyAdjustRequest[]
   fraudReviews   LoyaltyFraudReview[]
   kioskSessions  PosKioskMember[]
+  oldPhones      LoyaltyMemberPhone[]
 
   @@unique([accountId, id])
   @@unique([businessId, code])
@@ -7717,6 +7719,25 @@ model LoyaltyTransaction {
   @@index([businessId, createdAt])
   @@index([saleId])
   @@map("loyalty_transactions")
+}
+
+/// Üyenin bıraktığı telefonun özeti: o güne dek bu numarayla yazılmış izler üye silinince bulunur.
+model LoyaltyMemberPhone {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  phoneHash  String   @map("phone_hash")
+  /// Telefonun değiştiği an.
+  until      DateTime
+
+  account Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  member  LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_member_phones_member_fkey")
+
+  @@index([accountId])
+  @@index([memberId])
+  @@index([businessId, phoneHash])
+  @@map("loyalty_member_phones")
 }
 
 /// Ödül kullanımı için üyeye SMS ile giden tek kullanımlık kod (yalnızca özeti saklanır).

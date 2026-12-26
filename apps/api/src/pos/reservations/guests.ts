@@ -7,11 +7,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
-import { Prisma, type PosCustomer } from '@prisma/client';
+import { type LoyaltyMember, Prisma, type PosCustomer } from '@prisma/client';
 import { auditMany } from '../../audit/audit';
 import { idList } from '../../db/id-list';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
+import { inTrace, memberTraces, type Trace, traceList } from '../../loyalty/member-traces';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 import { maskCustomer, phoneRefHash } from '../../sales/customer-ref';
 import { cardData, linksOf, linkView } from '../delivery/customer-card';
@@ -97,81 +98,141 @@ export async function guestViews(tx: Tx, s: BranchScope, cards: PosCustomer[], h
   }));
 }
 
-/** İzi silinen kişi: aynı telefonlu kartları, adisyonlarda geçebilecek kimlikleri ve maskeli telefonu. */
+/** İzi silinen kişi. Kartı ve kimlikleri, numaranın onda durduğu süreyle sınırlıdır. */
 interface Person {
   accountId: string;
+  businessId: string;
   branchIds: string[];
-  customerIds: string[];
-  refs: string[];
-  mask: string | null;
+  /** Müşteri kartları: `ref` kartın kimliğidir. */
+  cards: Trace[];
+  traces: Trace[];
+  /** Kayıtlı adları; adisyondaki aynı ad onundur. */
+  names: string[];
+  masks: string[];
+}
+
+interface Trail {
+  reservations: string[];
+  /** Kişinin kimliğini taşıyan adisyonlar. */
+  own: string[];
+  sales: string[];
+}
+
+async function ownTickets(tx: Tx, p: Person) {
+  const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT t.id FROM ${traceList(p.traces)} JOIN pos_tickets t ON t.customer_ref = w.ref AND ${inTrace(Prisma.sql`t.opened_at`)}
+      WHERE t.account_id = ${p.accountId}::uuid AND t.branch_id = ANY(${p.branchIds}::uuid[])`);
+  return rows.map((r) => r.id);
+}
+
+/** Kişinin kimliği hâlâ yazılı satışlar. */
+async function ownSales(tx: Tx, p: Person) {
+  const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT s.id FROM ${traceList(p.traces)} JOIN sales s ON s.customer_ref = w.ref AND ${inTrace(Prisma.sql`coalesce(s.opened_at, s.sold_at)`)}
+      WHERE s.business_id = ${p.businessId}::uuid AND s.branch_id = ANY(${p.branchIds}::uuid[])`);
+  return rows.map((r) => r.id);
 }
 
 /**
- * Kişinin rezervasyonlarını, sonra adisyonlarını kilitler; ikisi de kimlik sırasıyla. Silme yolunun kilit sırası:
- * kart → rezervasyon → adisyon → satış → puan hareketi → üye. Oturtma rezervasyondan adisyona, kasa adisyondan
- * satışa ve üyeye, içe aktarılan satış da satıştan üyeye ilerler; hiçbiri geriye dönmez.
+ * Kişinin rezervasyonlarını, adisyonlarını, sonra satışlarını kilitler; hepsi kimlik sırasıyla. Silme yolunun kilit sırası:
+ * kart → rezervasyon → adisyon → satış → puan hareketi → kiosk girişi → üye → kullanım kodu. Oturtma rezervasyondan
+ * adisyona, kasa adisyondan satışa ve üyeye, içe aktarılan satış da satıştan üyeye ilerler; hiçbiri geriye dönmez.
+ * Adisyonu kilitlenmemiş satışa dokunulmaz: adisyonu tutan kasa onu yazıp üyeyi bekleyebilir.
  */
-async function lockTrail(tx: Tx, p: Person) {
-  await tx.$queryRaw(Prisma.sql`SELECT r.id FROM ${idList(p.customerIds)} JOIN pos_reservations r ON r.customer_id = w.id WHERE r.account_id = ${p.accountId}::uuid ORDER BY r.id FOR UPDATE OF r`);
-  await tx.$queryRaw(Prisma.sql`
+async function lockTrail(tx: Tx, p: Person): Promise<Trail> {
+  const reservations = (await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT r.id FROM ${traceList(p.cards)} JOIN pos_reservations r ON r.customer_id = w.ref::uuid AND ${inTrace(Prisma.sql`r.created_at`)}
+    WHERE r.account_id = ${p.accountId}::uuid ORDER BY r.id FOR UPDATE OF r`)).map((r) => r.id);
+  const seen = [await ownTickets(tx, p), await ownSales(tx, p)];
+  const locked = new Set((await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT t.id FROM pos_tickets t WHERE t.account_id = ${p.accountId}::uuid AND t.id IN (
-      SELECT l.ticket_id FROM ${idList(p.customerIds)} JOIN pos_reservations r ON r.customer_id = w.id JOIN pos_reservation_tickets l ON l.reservation_id = r.id
-      UNION SELECT o.id FROM pos_tickets o WHERE o.branch_id = ANY(${p.branchIds}::uuid[]) AND o.customer_ref = ANY(${p.refs}::text[]))
-    ORDER BY t.id FOR UPDATE`);
+      SELECT l.ticket_id FROM ${idList(reservations)} JOIN pos_reservation_tickets l ON l.reservation_id = w.id
+      UNION SELECT w.id FROM ${idList(seen[0])}
+      UNION SELECT o.id FROM ${idList(seen[1])} JOIN pos_tickets o ON o.sale_id = w.id)
+    ORDER BY t.id FOR UPDATE`)).map((r) => r.id));
+  const sales = await tx.$queryRaw<{ id: string; ticketId: string | null }[]>(Prisma.sql`
+    SELECT s.id, t.id AS "ticketId" FROM ${idList(await ownSales(tx, p))} JOIN sales s ON s.id = w.id LEFT JOIN pos_tickets t ON t.sale_id = s.id`);
+  const free = sales.filter((s) => !s.ticketId || locked.has(s.ticketId)).map((s) => s.id);
+  await tx.$queryRaw(Prisma.sql`SELECT s.id FROM ${idList(free)} JOIN sales s ON s.id = w.id ORDER BY s.id FOR NO KEY UPDATE OF s`);
+  return { reservations, own: (await ownTickets(tx, p)).filter((id) => locked.has(id)), sales: free };
 }
 
 /**
  * Kişisel veriyi rezervasyonlardan ve adisyonlardan siler: ad, not ve kart bağı gider; gün, kişi sayısı ve
- * sonuç kalır. Rezervasyonun bağlandığı adisyonda başkasının adı ve etiketi durabilir, onlara dokunulmaz.
- * `lockTrail` altında çağrılır.
+ * sonuç kalır. Adisyonda başka misafirin adı ve etiketi durabilir, onlara dokunulmaz. `lockTrail` altında çağrılır.
  */
-async function anonymize(tx: Tx, p: Person) {
-  await tx.posTicket.updateMany({ where: { branchId: { in: p.branchIds }, customerRef: { in: p.refs } }, data: { customerName: null, customerLabel: null } });
-  if (!p.customerIds.length) return;
-  const linked = Prisma.sql`FROM ${idList(p.customerIds)} JOIN pos_reservations r ON r.customer_id = w.id JOIN pos_reservation_tickets l ON l.reservation_id = r.id
+async function anonymize(tx: Tx, p: Person, { reservations, own }: Trail) {
+  // Kişinin kimliğini taşıyan adisyonun etiketi onundur. Ad, başka misafirin rezervasyonundan geldiyse kalır.
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE pos_tickets t SET customer_label = NULL, customer_name = CASE WHEN t.customer_name <> ALL(${p.names}::text[]) AND EXISTS (
+      SELECT 1 FROM pos_reservation_tickets l JOIN pos_reservations r ON r.id = l.reservation_id
+      WHERE l.ticket_id = t.id AND r.name = t.customer_name AND r.id <> ALL(${reservations}::uuid[])) THEN t.customer_name END
+    FROM ${idList(own)} WHERE t.id = w.id`);
+  if (!reservations.length) return;
+  const linked = Prisma.sql`FROM ${idList(reservations)} JOIN pos_reservations r ON r.id = w.id JOIN pos_reservation_tickets l ON l.reservation_id = r.id
     WHERE t.id = l.ticket_id AND t.account_id = ${p.accountId}::uuid`;
   // Müşterisi seçilmemiş adisyonu bu rezervasyon açtıysa ad, sonradan düzeltilmiş olsa da misafirindir.
   await tx.$executeRaw(Prisma.sql`
     UPDATE pos_tickets t SET customer_name = NULL ${linked} AND (t.customer_name = r.name OR (t.customer_ref IS NULL AND EXISTS (
       SELECT 1 FROM pos_ticket_events e WHERE e.ticket_id = t.id AND e.type = 'OPEN' AND e.payload->>'reservationId' = r.id::text)))`);
   // Kartı başka telefonlu üyeye bağlı misafirde adisyonun kimliği üyenin, etiketteki telefon misafirindir.
-  if (p.mask) await tx.$executeRaw(Prisma.sql`UPDATE pos_tickets t SET customer_label = NULL ${linked} AND right(t.customer_label, ${p.mask.length}::int) = ${p.mask}`);
+  if (p.masks.length) await tx.$executeRaw(Prisma.sql`UPDATE pos_tickets t SET customer_label = NULL ${linked} AND EXISTS (SELECT 1 FROM unnest(${p.masks}::text[]) k WHERE right(t.customer_label, length(k)) = k)`);
   await tx.$executeRaw(Prisma.sql`
-    UPDATE pos_reservations r SET name = ${ERASED}, note = NULL, close_reason = NULL, customer_id = NULL, version = r.version + 1, updated_at = now() FROM ${idList(p.customerIds)}
-    WHERE r.customer_id = w.id AND r.account_id = ${p.accountId}::uuid`);
+    UPDATE pos_reservations r SET name = ${ERASED}, note = NULL, close_reason = NULL, customer_id = NULL, version = r.version + 1, updated_at = now() FROM ${idList(reservations)}
+    WHERE r.id = w.id AND r.account_id = ${p.accountId}::uuid`);
 }
 
 /**
- * Üye silinince (KVKK) aynı kişinin misafir bilgisi de silinir: rezervasyon ve adisyondaki adı, misafir notu, engel notu.
- * Saati geçmemiş rezervasyonları iptal edilir; adsız kayıt masa tutmasın. Aynı kişi, aynı telefondur: üyeye elle
- * bağlanmış başka telefonlu kart başka kişinindir, yalnız bağı kopar.
+ * Adisyon ve satıştaki kimlik boşalır; adisyona işaret konur. Kimlik kalsaydı iade gibi sonraki bir kayıt onu satışa
+ * geri yazardı. Açık adisyonun kampanyası kimliğe bağlıdır: orada kapanışa kadar durur, satışa hiç yazılmaz
+ * (tickets.service `commit`). İşaret kapanan adisyonda da kalır: yeniden açılırsa uygulanmış kampanyası düşmez.
  */
-export async function forgetMemberGuest(tx: Tx, actor: { accountId: string; userId: string; name: string }, m: { id: string; businessId: string; code: string; phoneHash: string | null }) {
+async function dropRefs(tx: Tx, { own, sales }: Pick<Trail, 'own' | 'sales'>) {
+  await tx.$executeRaw(Prisma.sql`UPDATE pos_tickets t SET customer_erased_at = now(), updated_at = now(), customer_ref = CASE WHEN t.status = 'OPEN' THEN t.customer_ref END FROM ${idList(own)} WHERE t.id = w.id`);
+  await tx.$executeRaw(Prisma.sql`UPDATE sales s SET customer_ref = NULL, updated_at = now() FROM ${idList(sales)} WHERE s.id = w.id`);
+}
+
+/**
+ * Üye silinince (KVKK) aynı kişinin misafir bilgisi de silinir: rezervasyon ve adisyondaki adı, misafir notu, engel notu,
+ * satıştaki kimliği. Saati geçmemiş rezervasyonları iptal edilir; adsız kayıt masa tutmasın. Aynı kişi, aynı telefondur
+ * (eski telefonu dahil): üyeye elle bağlanmış başka telefonlu kart başka kişinindir, yalnız bağı kopar.
+ *
+ * Dönen işlev, üye satırı kilitlendikten sonra çağrılır: o arada başka adisyona, satışa ya da yeni karta yazılmış iz var mı.
+ */
+export async function forgetMemberGuest(tx: Tx, actor: { accountId: string; userId: string; name: string }, m: LoyaltyMember): Promise<() => Promise<boolean>> {
   const { accountId } = actor;
-  const cards = await tx.posCustomer.findMany({ where: { accountId, branch: { businessId: m.businessId }, OR: [{ memberId: m.id }, ...(m.phoneHash ? [{ phoneHash: m.phoneHash }] : [])] } });
+  const traces = await memberTraces(tx, m);
+  const window = new Map<string, Trace[]>();
+  for (const t of traces) if (t.ref.startsWith('p:')) window.set(t.ref.slice(2), [...(window.get(t.ref.slice(2)) ?? []), t]);
+  const find = () => tx.posCustomer.findMany({ where: { accountId, branch: { businessId: m.businessId }, OR: [{ memberId: m.id }, { phoneHash: { in: [...window.keys()] } }] } });
+  const cards = await find();
   // Aynı anda alınan rezervasyon ya bizden önce yazılmıştır ve aşağıda bulunur ya da bizi bekler.
   if (cards.length) await tx.$queryRaw(Prisma.sql`SELECT c.id FROM ${idList(cards.map((c) => c.id))} JOIN pos_customers c ON c.id = w.id WHERE c.account_id = ${accountId}::uuid ORDER BY c.id FOR UPDATE OF c`);
-  const own = cards.filter((c) => c.phoneHash === m.phoneHash);
+  const own = cards.filter((c) => window.has(c.phoneHash));
   const ids = own.map((c) => c.id);
-  const phone = own.map((c) => guestPhone({ accountId, branchId: c.branchId }, c)).find((x) => !!x);
+  const phones = own.map((c) => guestPhone({ accountId, branchId: c.branchId }, c)).filter((x): x is string => !!x);
   const branches = await tx.branch.findMany({ where: { businessId: m.businessId }, select: { id: true } });
-  const person: Person = { accountId, branchIds: branches.map((b) => b.id), customerIds: ids, refs: [`c:${m.code}`, ...(m.phoneHash ? [`p:${m.phoneHash}`] : [])], mask: phone ? maskCustomer(phone) : null };
-  await lockTrail(tx, person);
+  const person: Person = {
+    accountId, businessId: m.businessId, branchIds: branches.map((b) => b.id), traces,
+    cards: own.flatMap((c) => window.get(c.phoneHash)!.map(({ since, until }) => ({ ref: c.id, since, until }))),
+    // Numara başkasına geçtiyse karttaki ad onun olabilir.
+    names: [m.name, ...own.filter((c) => c.phoneHash === m.phoneHash).map((c) => c.name)], masks: [...new Set(phones.map((x) => maskCustomer(x)!))],
+  };
+  const trail = await lockTrail(tx, person);
   const now = new Date();
   // Kilitten sonra okunur: o sırada oturtulan misafirin kaydı iptal edilmez.
-  const ahead = ids.length ? await tx.posReservation.findMany({ where: { accountId, customerId: { in: ids }, status: { in: AHEAD }, endsAt: { gt: now } }, select: { id: true, branchId: true } }) : [];
-  await anonymize(tx, person);
+  const ahead = trail.reservations.length ? await tx.posReservation.findMany({ where: { accountId, id: { in: trail.reservations }, status: { in: AHEAD }, endsAt: { gt: now } }, select: { id: true, branchId: true } }) : [];
+  await anonymize(tx, person, trail);
   if (ahead.length) {
     await tx.posReservation.updateMany({ where: { accountId, id: { in: ahead.map((r) => r.id) }, status: { in: AHEAD } }, data: { status: 'CANCELLED', closedAt: now, closedByName: actor.name, closeReason: MEMBER_ERASED } });
     await auditMany(tx, actor, ahead.map((r) => ({ action: 'pos.reservation_closed' as const, entityType: 'PosReservation', entityId: r.id, meta: { branchId: r.branchId } })));
   }
   if (cards.length) await tx.posCustomer.updateMany({ where: { accountId, memberId: m.id }, data: { memberId: null } });
-  if (ids.length) await tx.posCustomer.updateMany({ where: { id: { in: ids } }, data: { guestNote: null, blockCipher: null, blockedAt: null, blockedByName: null } });
-  const where = { branchId: { in: person.branchIds }, customerRef: { in: person.refs } };
-  // Kimlik kalsaydı iade gibi sonraki bir kayıt onu satışa geri yazardı. Açık adisyonun kampanyası kimliğe bağlıdır:
-  // orada işaret konur, satışa hiç yazılmaz ve kapanınca boşalır (tickets.service `commit`).
-  await tx.posTicket.updateMany({ where: { ...where, status: 'OPEN' }, data: { customerErasedAt: now } });
-  await tx.posTicket.updateMany({ where: { ...where, status: { not: 'OPEN' } }, data: { customerRef: null } });
+  // Numara başkasına geçtiyse ve o kişi rezervasyon yaptıysa karttaki not artık onundur.
+  if (ids.length) await tx.posCustomer.updateMany({ where: { id: { in: ids }, reservations: { none: {} } }, data: { guestNote: null, blockCipher: null, blockedAt: null, blockedByName: null } });
+  await dropRefs(tx, trail);
+  const done = new Set([...cards.map((c) => c.id), ...trail.own]);
+  return async () => [...(await find()).map((c) => c.id), ...(await ownTickets(tx, person))].some((id) => !done.has(id)) || (await ownSales(tx, person)).length > 0;
 }
 
 /** Misafirin kendi telefonu ve aynı telefonlu üyeliğinin kart kodu. Karta elle bağlanan başka telefonlu üye başka kişidir. */
@@ -187,17 +248,17 @@ export async function guestRefs(tx: Tx, s: BranchScope, c: Pick<PosCustomer, 'ph
 export async function eraseGuest(tx: Tx, s: BranchScope, c: PosCustomer, assertIdle: (refs: string[]) => Promise<void>) {
   const { member, refs } = await guestRefs(tx, s, c);
   const phone = guestPhone(s, c);
-  const person: Person = { accountId: s.accountId, branchIds: [s.branchId], customerIds: [c.id], refs, mask: phone && maskCustomer(phone) };
+  const any = { since: null, until: null };
+  const person: Person = {
+    accountId: s.accountId, businessId: s.businessId, branchIds: [s.branchId], cards: [{ ref: c.id, ...any }],
+    traces: refs.map((ref) => ({ ref, ...any })), names: [c.name], masks: phone ? [maskCustomer(phone)!] : [],
+  };
   await assertIdle(refs);
-  await lockTrail(tx, person);
+  const trail = await lockTrail(tx, person);
   await assertIdle(refs);
-  await anonymize(tx, person);
+  await anonymize(tx, person, trail);
   await tx.posDelivery.updateMany({ where: { branchId: s.branchId, customerId: c.id }, data: { customerId: null, addressId: null, note: '' } });
   // Aynı telefonlu üye varsa fişler üyeliğe aittir; üye silinince onlar da kopar.
-  if (!member) {
-    const customerRef = refs[0];
-    await tx.posTicket.updateMany({ where: { branchId: s.branchId, customerRef }, data: { customerRef: null } });
-    await tx.sale.updateMany({ where: { branchId: s.branchId, customerRef }, data: { customerRef: null } });
-  }
+  if (!member) await dropRefs(tx, trail);
   await tx.posCustomer.delete({ where: { id: c.id } });
 }

@@ -23,6 +23,8 @@
 20270301257100_rezervasyon_izinleri f79c0c178b608856c31302f40551e573f705bbfa5be6047a6511a3d3e5fb78f3
 # Adisyona boş geçilebilen bir zaman sütunu; eski sürüm okumaz ve yazmaz.
 20270301257200_silinen_musteri_isareti c63d1b4f2ac3448edc753a48fb3e00ef1c5904a606510da88f45edae9162d641
+# Yeni tablo: üyenin eski telefonlarının özeti; eski sürüm okumaz ve yazmaz.
+20270301259400_uye_eski_telefonlari 8a163c7a0557fbd1d74f76d52d6c77dfb0f69f104c792f5678fa7ad9dd96a874
 # Ödeme yöntemine varsayılanı olan rol listesi ve boş geçilebilen bahşiş tavanı; eski sürüm ikisini de yazmaz.
 20270301270000_odeme_yontemi_kurallari 22cc85fae42651bc1f17e34f1b93b112f388e76ff99e5d31cabca3fc19e2acb8
 # Ürüne boş geçilebilen satış saati; eski sürüm okumaz ve yazmaz.
