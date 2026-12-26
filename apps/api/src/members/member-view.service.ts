@@ -15,6 +15,7 @@ import type { UsedSession } from '../account/member-session-gate';
 import { sessionActive } from '../account/sessions.service';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { MemberViewClaims, PlatformTokens } from '../platform/platform-tokens';
 import { managedPerson, type ManagedPerson } from './manage-person';
 import { type OwnWork, viewedAccess } from './member-view';
@@ -54,7 +55,8 @@ export class MemberViewService {
       if (person.status !== 'ACTIVE' || person.loginType === 'TILL') {
         throw new ConflictException({ statusCode: 409, code: 'MEMBER_VIEW_NO_PANEL', message: 'Bu kişi panele girmiyor; gösterilecek bir panel yok.' });
       }
-      // Aynı anda tek görüntüleme: öncekini unutup yenisini açan yöneticide eskisi biter.
+      // Aynı anda tek görüntüleme: öncekini unutup yenisini açan yöneticide eskisi biter. Kilit, birlikte gelen başlatmaları sıraya koyar.
+      await lockRow(tx, 'memberships', access.membershipId);
       const open = await tx.memberViewSession.findMany({ where: { viewerMembershipId: access.membershipId, endedAt: null, expiresAt: { gt: now } }, select: { id: true, viewedMembershipId: true } });
       for (const o of open) await this.close(tx, access, o.id, o.viewedMembershipId, now);
       const row = await tx.memberViewSession.create({

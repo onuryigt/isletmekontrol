@@ -34,6 +34,15 @@ describe('personelin gözünden görme sınırları', () => {
     expect([a.userId, a.membershipId, a.roleId]).toEqual(['gorus', 'gorus', 'r-p']);
   });
 
+  it('kendi hakkındaki kayıt kuralı hem bakan hem görülen için sürer; hesap sahibi bakıyorsa yalnız görülen için', () => {
+    const person = make('p', [['TASK_VIEW', 'ACCOUNT']]);
+    const about = (a: Access) => ['m-p', 'm-v', 'm-x'].filter((id) => a.isAbout(id));
+    const a = view(person, make('v', [['TASK_VIEW', 'ACCOUNT']]));
+    for (const each of [a, a.only(new Set(['TASK_VIEW'])), a.withoutBranches(['b1']), a.withScopeCeiling('TASK_VIEW')]) expect(about(each)).toEqual(['m-p', 'm-v']);
+    expect(about(view(person, make('v', [['TASK_VIEW', 'ACCOUNT']], { isOwner: true })))).toEqual(['m-p']);
+    expect(about(person)).toEqual(['m-p']);
+  });
+
   it('kişinin kendi işi: yalnız kaydı olan bütün şubeleri gören kişiye, yalnız o listelerde kişinin kimliğiyle', () => {
     const person = make('p', [['SHIFT_VIEW', 'OWN'], ['TASK_VIEW', 'OWN'], ['LEAVE_REQUEST', 'OWN']], at('b1'));
     const viewer = make('v', [['SHIFT_VIEW', 'BRANCH'], ['TASK_VIEW', 'OWN'], ['LEAVE_REQUEST', 'OWN']], at('b1'));

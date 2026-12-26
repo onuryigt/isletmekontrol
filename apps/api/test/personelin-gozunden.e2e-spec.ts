@@ -214,6 +214,46 @@ describe('personelin gözünden görme', () => {
     await dead(v6);
   });
 
+  it('kişinin kendi hakkında göremediği özlük kaydı ve düzeltme isteği görüntülemeyle de açılmaz: ne bakanınki ne görülenin', async () => {
+    const file: [string, string][] = [['MEMBER_VIEW', 'ACCOUNT'], ['PERSONNEL_VIEW', 'ACCOUNT']];
+    await newRole('Özlük Yöneticisi', [['MEMBER_MANAGE', 'ACCOUNT'], ...file]);
+    await newRole('Özlük Gören', file);
+    const viewer = await kit.invite('Özlük Yöneticisi', [{ branchId: A.branchId }], 'Vedat Yönetici');
+    const viewed = await kit.invite('Özlük Gören', [{ branchId: A.branchId }], 'Gül Gören');
+    const other = await kit.invite('Personel', [{ branchId: A.branchId }], 'Olcay Başka');
+    const records = (id: string) => `/personnel/people/${id}/records`;
+    const changeOf = new Map<string, string>();
+    for (const p of [viewer, viewed, other]) {
+      await api(A).post(records(p.membershipId)).send({ kind: 'WARNING', occurredOn: '2026-01-05', title: 'Gizli kayıt', body: 'Ayrıntı', visibleToMember: false }).expect(201);
+      await api(p).post('/personnel/my-file/changes').send({ city: 'İzmir' }).expect(200);
+      changeOf.set(p.membershipId, (await db.query('SELECT id FROM member_profile_changes WHERE membership_id = $1', [p.membershipId])).rows[0].id);
+    }
+    const listed = async (by: { token: string }) => (await api(by).get('/personnel/change-requests').expect(200)).body.changes.map((c: any) => c.person.id).sort();
+    const change = (id: string) => `/personnel/change-requests/${changeOf.get(id)}`;
+    const own = [viewer.membershipId, viewed.membershipId];
+    for (const [by, hidden] of [[viewer, own.slice(0, 1)], [await start(viewed.membershipId, viewer), own], [await start(viewed.membershipId), own.slice(1)]] as const) {
+      for (const id of [...own, other.membershipId]) {
+        const hides = hidden.includes(id);
+        expect([id, (await api(by).get(records(id))).status]).toEqual([id, hides ? 403 : 200]);
+        expect([id, (await api(by).get(change(id))).status]).toEqual([id, hides ? 404 : 200]);
+        const card = (await api(by).get(`/personnel/people/${id}`).expect(200)).body;
+        expect([id, card.can.recordsView]).toEqual([id, !hides]);
+      }
+      expect(await listed(by)).toEqual([...own, other.membershipId].filter((id) => !hidden.includes(id)).sort());
+    }
+  });
+
+  it('aynı anda gelen başlatmalarda da yönetici bir kişiyi görür; ötekiler bitmiş ve kaydolmuştur', async () => {
+    const lone = await kit.invite('Şube Müdürü', [{ branchId: A.branchId }], 'Tek Müdür');
+    for (let round = 0; round < 3; round += 1) {
+      const views = await Promise.all([lead, staff, lead, staff].map((p) => start(p.membershipId, lone)));
+      const alive = await Promise.all(views.map(async (v) => (await api(v).get('/me/access')).status));
+      expect(alive.filter((s) => s === 200)).toHaveLength(1);
+      const ended = (await db.query("SELECT count(*)::int AS n FROM audit_logs WHERE action = 'member.view_ended' AND meta->>'sessionId' = ANY($1)", [views.map((v) => v.viewSessionId)])).rows[0].n;
+      expect(ended).toBe(3);
+    }
+  });
+
   it('birden çok hesapta üye olan kişide yalnız bu hesap görünür', async () => {
     const B = await signup(app, 'İkinci Hesap');
     const email = (await db.query('SELECT u.email FROM users u JOIN memberships m ON m.user_id = u.id WHERE m.id = $1', [staff.membershipId])).rows[0].email;

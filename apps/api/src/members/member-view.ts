@@ -10,7 +10,9 @@
  * Kimlik: görüntüleme kişinin kendisi sayılmaz. İstekler kişinin üyelik ve
  * kullanıcı kimliğiyle değil, görüntülemenin kimliğiyle çalışır; "kendi
  * kaydım" diye açılan yerler kişinin kaydını getirmez. Tek istisna, bakanın
- * zaten gördüğü vardiya, mesai ve görev listeleridir.
+ * zaten gördüğü vardiya, mesai ve görev listeleridir. Kişinin kendi hakkında
+ * göremediği kayıtlar (uyarı, ikaz, düzeltme isteği) hem bakan hem görülen
+ * kişi için kapalı kalır (`Access.isAbout`).
  *
  * Yollar: izin bildirmeyen uç, aşağıdaki listede yoksa kapalıdır.
  */
@@ -54,7 +56,12 @@ export function viewedAccess(person: Access, viewer: Access, s: ViewScope): Acce
   });
   const work = OWN_WORK.find((key) => OWN_WORK_PATHS[key].test(s.path));
   const own = !!work && shared.includes(work) && seesWork(work);
-  return person.only(new Set(shared), { userId: s.viewId, membershipId: own ? person.membershipId : s.viewId });
+  return person.only(new Set(shared), {
+    userId: s.viewId,
+    membershipId: own ? person.membershipId : s.viewId,
+    // Hesap sahibi kendi hakkındaki kayıtları zaten görür.
+    about: viewer.isOwner ? [person.membershipId] : [person.membershipId, viewer.membershipId],
+  });
 }
 
 const isOwnWork = (key: string): key is OwnWork => (OWN_WORK as readonly string[]).includes(key);
