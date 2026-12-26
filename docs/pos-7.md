@@ -77,6 +77,8 @@ kayıtlarına yansır. Deneme için ayrı bir hesap kullanın.
   koşullu güncellemeyi kazanan işlem koyar. Anlık onay aynı işlemde gönderir.
 - Pano şubede bugün tamamlanan ve hâlâ açık siparişleri gösterir.
   Kurye telefonu açık vardiyaya atanmış siparişlerle sınırlıdır.
+  Elinde nakit ya da teslim edilmemiş paket olan kurye çıkarılamaz, pasife
+  alınamaz, ayrılışı kaydedilemez (`docs/asama-39.md`, "Açık kurye vardiyası").
   Kapanışta kurye devri nakit toplamına ikinci kez eklenmez. Komisyon
   ve reçete maliyeti sipariş açılışında alınır. Eksik maliyetle kâr
   gösterilmez. En az sepet paket, gel-al ve dış siparişlerde uygulanır.

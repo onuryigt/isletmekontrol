@@ -4,6 +4,7 @@ const dict: Dictionary = {
   'PIN değişmiş olabilir. Kişi kartından durumunu kontrol edin.': 'ПИН-код мог измениться. Проверьте карточку сотрудника.',
   'Şube artık listede yok. Yeni bir şube seçin veya kişiyi pasife alın.': 'Филиала больше нет в списке. Выберите другой или деактивируйте сотрудника.',
   'Açık işler kontrol edilemedi. Ayrılışı kaydetmeden önce kasayı ve mesaiyi kontrol edin.': 'Не удалось проверить незавершённые операции. Проверьте кассу и рабочее время до оформления увольнения.',
+  'Kapatılmış şubenin bağı kaydedince kaldırılacak.': 'При сохранении привязка к закрытому филиалу будет удалена.',
   'Yeni PIN üret': 'Создать новый ПИН-код',
   'Eski PIN iptal edilir ve açık kasa oturumları kapanır.': 'Старый ПИН-код перестанет действовать. Активные сеансы на кассах завершатся.',
   'Açık adisyon sayısı': 'Открытые счета',

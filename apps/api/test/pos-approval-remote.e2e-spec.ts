@@ -281,7 +281,9 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     const { id } = await prepare();
     expect((await lookup(id)).recipients).toEqual([manager.membershipId]);
     const override = '/members/' + seller.membershipId + '/permission-overrides/POS_APPROVE';
-    await api(a).put(override).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    // Onay yetkisi kazanan kişinin başkasının belirlediği PIN'i silinir, kasadaki oturumu biter; talebi durur.
+    expect((await api(a).put(override).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200)).body.pinRemoved).toBe(true);
+    await pos().get(endpoint).expect(401);
     try {
       await api(a).put(settings()).send({ ...policy(), people: [{ membershipId: manager.membershipId }, { membershipId: seller.membershipId }] }).expect(200);
       // Alıcılara girse bile: yetkisi ve onaycı seçimi tamken tek engel talebin kendisinin olmasıdır.
@@ -297,6 +299,8 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     } finally {
       await api(a).put(settings()).send(policy()).expect(200);
       await api(a).delete(override).expect(200);
+      await api(a).put('/pos/staff/' + seller.membershipId + '/pin').send({ pin: '5829' }).expect(200);
+      sellerToken = await login(device.deviceToken, seller.membershipId, '5829');
     }
   });
 

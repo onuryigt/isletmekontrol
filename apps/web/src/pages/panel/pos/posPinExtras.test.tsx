@@ -50,6 +50,22 @@ describe('davette satış ekranı PIN\'i', () => {
     await waitFor(() => expect(api.find('POST', '/invitations')).toHaveLength(1));
     expect(api.find('POST', '/invitations')[0].body).not.toHaveProperty('posPin');
   });
+
+  it.each(['POS_APPROVE', 'POS_MANAGE'])('%s taşıyan rolde PIN alanı yerine açıklama çıkar; önce yazılan PIN gönderilmez', async (permission) => {
+    const manager: Role = { ...role(true), id: 'r-mudur', name: 'Müdür', templateKey: null, permissions: [...role(true).permissions, { permission, scope: 'BRANCH' }] };
+    const { api } = renderApp('/panel/kisiler', { ...signedIn, routes: { ...signedInRoutes(posOwner()), 'GET /roles': [role(true), manager], 'POST /invitations': created } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Kişi davet et' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('E-posta'), 'ayse@ornek.com');
+    await userEvent.type(within(dialog).getByLabelText(/Satış ekranı PIN'i/), '3691');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Rol' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Müdür' }));
+    expect(within(dialog).queryByLabelText(/Satış ekranı PIN'i/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Bu roldeki kişi satış ekranı PIN'ini kendisi belirler (Hesabım sayfasından).")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Davet oluştur' }));
+    await waitFor(() => expect(api.find('POST', '/invitations')).toHaveLength(1));
+    expect(api.find('POST', '/invitations')[0].body).not.toHaveProperty('posPin');
+  });
 });
 
 describe('Hesabım: kendi PIN\'im', () => {

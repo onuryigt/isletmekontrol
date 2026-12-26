@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { AccessService } from '../access/access.service';
+import { PIN_SESSION_PERMISSIONS } from '../access/till-permissions';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
@@ -184,6 +185,6 @@ export class PosAuthService {
     if (!loaded.ok || !loaded.access.coversBranch('POS_SELL', { id: term.branchId, businessId: term.businessId })) {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_NOT_ALLOWED', message: 'Bu şubede satış yapma yetkiniz yok.' });
     }
-    return { ...term, membershipId: member.id, userId: member.userId, staffName: member.user.fullName, access: loaded.access };
+    return { ...term, membershipId: member.id, userId: member.userId, staffName: member.user.fullName, access: loaded.access.only(PIN_SESSION_PERMISSIONS) };
   }
 }

@@ -623,6 +623,7 @@ export const AUDIT_ACTIONS = {
   'pos.pin_set': 'Satış ekranı PIN\'i belirlendi',
   'pos.pin_taken': 'Aynı şubede kullanılan PIN reddedildi',
   'pos.pin_cleared': 'Satış ekranı PIN\'i kaldırıldı',
+  'pos.courier_shift_closed': 'Boş kurye vardiyası, kişinin yetkisi kalktığı için kapatıldı',
   'pos.pin_locked': 'Satış ekranı PIN\'i hatalı denemeyle kilitlendi',
   'pos.menu_category_created': 'Satış ekranına kategori eklendi',
   'pos.menu_category_updated': 'Satış ekranı kategorisi değişti',

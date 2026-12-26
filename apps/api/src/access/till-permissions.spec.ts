@@ -1,7 +1,7 @@
 import { Access } from './access';
 import { PERMISSIONS } from './permissions';
 import { ROLE_TEMPLATES } from './role-templates';
-import { TILL_PERMISSIONS, tillRoleProblem } from './till-permissions';
+import { PIN_PERMISSIONS, PIN_SESSION_PERMISSIONS, TILL_PERMISSIONS, tillRoleProblem } from './till-permissions';
 
 const roleOf = (t: (typeof ROLE_TEMPLATES)[number]) => ({ isOwner: !!t.isOwner, permissions: t.permissions.map(([permission, scope]) => ({ permission: permission as string, scope })) });
 const branch = { id: 's1', businessId: 'b1' };
@@ -86,5 +86,31 @@ describe('kasa personelinin yetki tavanı', () => {
       blockedReason: 'NOT_TILL_PERMISSION',
       blockedPermissions: [{ permission: 'POS_SELL', scope: 'BUSINESS' }],
     });
+  });
+});
+
+describe('PIN oturumunun izinleri', () => {
+  const key = (p: { key: string }) => p.key;
+
+  it('panel yetkisi yoktur: kişi, rol, özlük, ücret, finans, rapor ve hesap izinleri listede değildir', () => {
+    const outside = PERMISSIONS.filter((p) => PIN_SESSION_PERMISSIONS.has(p.key) && !p.key.startsWith('POS_')).map(key).sort();
+    // Bu test düşerse: PIN'i bilen kişi yeni bir panel izni kazanıyor demektir. İzin kasada gerçekten kullanılıyor olmalı.
+    expect(outside).toEqual(['AI_USE', 'ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'STOCK_MANAGE', 'STOCK_VIEW', 'TASK_MANAGE', 'TASK_VIEW']);
+    expect(PIN_PERMISSIONS.has('AI_USE')).toBe(false);
+  });
+
+  it('kasa ekranının bütün izinleri sayılır; merkez kasa ve bildirim izinleri panel işidir', () => {
+    const left = PERMISSIONS.map(key).filter((p) => p.startsWith('POS_') && !PIN_PERMISSIONS.has(p)).sort();
+    expect(left).toEqual(['POS_HUB_MANAGE', 'POS_ORDER_NOTIFY', 'POS_PAYMENT_NOTIFY']);
+  });
+
+  it('daraltılan yetki hiçbir şey eklemez; birim, modül, şube kapaması ve sahiplik aynı kalır', () => {
+    const base = { userId: 'u', accountId: 'a', membershipId: 'm', roleId: 'r', unitBusinessIds: [], unitBranches: [{ branchId: 's1', businessId: 'b1' }], branchBlocks: [{ branchId: 's1', blocked: ['STOCK' as const] }] };
+    const all = PERMISSIONS.map((p) => ({ permission: p.key as string, scope: 'BRANCH' as const }));
+    const full = new Access({ ...base, isOwner: false, permissions: all, modules: ['POS', 'SALES', 'STOCK'] });
+    const pin = full.only(PIN_SESSION_PERMISSIONS);
+    for (const p of PERMISSIONS.map(key)) expect({ p, has: pin.has(p) }).toEqual({ p, has: full.has(p) && PIN_SESSION_PERMISSIONS.has(p) });
+    expect([pin.coversBranch('POS_SELL', branch), pin.coversBranch('STOCK_VIEW', branch), pin.isOwner, pin.membershipId]).toEqual([true, false, false, 'm']);
+    expect(new Access({ ...base, isOwner: true, permissions: [] }).only(PIN_SESSION_PERMISSIONS).isOwner).toBe(true);
   });
 });

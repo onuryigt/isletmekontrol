@@ -19,7 +19,7 @@ import type {
 } from '../api/phase54';
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
-import { t as translate, tx } from '../i18n';
+import { currentLanguage, t as translate, tx } from '../i18n';
 
 export function qs(params: Record<string, string | undefined | null>) {
   const p = new URLSearchParams();
@@ -93,8 +93,8 @@ export function weekSummary(days: WorkingDay[]): string {
 
 export const OVERRIDE_KEYS = ['member-overrides', 'permission-overrides', 'me-access', 'access'];
 export const useMemberOverrides = (membershipId: string | undefined, enabled = true) =>
-  useAccountQuery<MemberOverrides>('member-overrides', `/members/${membershipId}/permission-overrides`, !!membershipId && enabled, [membershipId]);
-export const useAccountOverrides = (enabled = true) => useAccountQuery<AccountOverride[]>('permission-overrides', '/permission-overrides', enabled);
+  useAccountQuery<MemberOverrides>('member-overrides', `/members/${membershipId}/permission-overrides`, !!membershipId && enabled, [membershipId, currentLanguage()]);
+export const useAccountOverrides = (enabled = true) => useAccountQuery<AccountOverride[]>('permission-overrides', '/permission-overrides', enabled, [currentLanguage()]);
 
 /** Kişi başına etkin (süresi geçmemiş) istisna sayısı. */
 export function overrideCountByMember(rows: AccountOverride[] | undefined): Map<string, number> {

@@ -192,7 +192,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         lines: ticket.lines.map(l => ({ id: l.id, name: l.name, quantity: Number(l.quantity), refundedQuantity: Number(l.refundedQuantity),
           requestedQuantity: command.lines?.filter(p => p.lineId === l.id).reduce((n, p) => n + (p.quantity ?? Number(l.quantity) - Number(l.refundedQuantity)), 0),
           unitPrice: l.unitPrice, selected: l.id === command.lineId || !!command.lineIds?.includes(l.id) || !!command.lines?.some(p => p.lineId === l.id) })),
-        payments: ticket.payments.map(p => ({ id: p.id, name: p.name, amount: p.amount, status: p.status,
+        payments: ticket.payments.map(p => ({ id: p.id, name: p.name, kind: p.kind, amount: p.amount, status: p.status,
           selected: command.type === 'REFUND' ? parts.some(part => part.id === p.id) : p.id === command.paymentId,
           requestedRefund: parts.find(part => part.id === p.id)?.amount, refunded: p.refundedAmount, device: ['TERMINAL', 'QR'].includes(p.source) })),
         restock: command.type === 'REFUND' ? command.restock ?? true : undefined,

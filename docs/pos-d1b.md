@@ -44,7 +44,7 @@
 - Paket fiyatında sıfır geçerli tutardır. Boşaltılan alan POS-7 kanal kaydını kaldırır ve şube fiyatına döner. Yalnız değişen şubeler gönderilir.
 - Gün sınırı işletmenin saat dilimine göre belirlenir. Satışın iş günü varsa o gün kullanılır. Katalogdaki satış tutarı fişteki hareketi gösterir. Ciro dışı ürünler de burada görünür. Ciro raporu bu tutarı ayırır.
 - Geri alma işletmenin en son toplu fiyat ve KDV kaydıyla sınırlıdır. Ad ve barkod değişiklikleri kapsam dışıdır. Bekleyen plan iptal edilince aynı andaki önceki plan geri gelir. Uygulanmış tutar sonradan değiştirilmişse o fiyat atlanır.
-- Yeni uçlar `POS_MANAGE` ve hesap bağlamını kullanır. Satış özeti şube kapsamına iner. Katalog yazımı işletme yetkisi ister. PIN durumu kişinin satış yaptığı şubelerle kesişime bağlıdır. E2e senaryoları ikinci hesap ve sınırlı şube yöneticisi içerir.
+- Yeni uçlar `POS_MANAGE` ve hesap bağlamını kullanır. Satış özeti şube kapsamına iner. Katalog yazımı işletme yetkisi ister. PIN durumu, PIN'i yönetebilene görünür (kural: `docs/pos-1.md`, "Kim kimin PIN'ini yönetir"). E2e senaryoları ikinci hesap ve sınırlı şube yöneticisi içerir.
 - POS-5 için mevcut satış satırı ve ödeme arayüzü, D1c için `OptionGroupLinks`, POS-7 için mevcut kanal fiyatı kullanıldı. Dış servis, gerçek cihaz ve yeni bağımlılık gerekmedi.
 
 ## Doğrulama

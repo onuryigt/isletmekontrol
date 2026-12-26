@@ -41,8 +41,10 @@ import { useAccountMutation, useMembers, usePermissionCatalog, useRoles } from '
 import { useAccess } from '../../lib/session';
 import { overrideCountByMember, useAccountOverrides } from '../../lib/phase54';
 import type { AccountOverride } from '../../api/phase54';
+import { POS_PIN_STATUS_INVALIDATE } from '../../lib/posD1b';
 import { posRolePresets } from '../pos/rolePresets';
-import { copyPermissions, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, subgroupsOf, toggleGroup } from './roleInsights';
+import { copyPermissions, groupKeyOf, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, subgroupsOf, toggleGroup } from './roleInsights';
+import { retryIfBusy } from '../../lib/pinBusy';
 import { RoleTwoFactorSection } from './RoleTwoFactorSection';
 import { t, currentLocale } from '../../i18n';
 
@@ -59,9 +61,10 @@ export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permiss
 function groupCatalog(catalog: PermissionDef[]) {
   const groups = new Map<string, PermissionDef[]>();
   for (const def of catalog) {
-    const list = groups.get(def.group) ?? [];
+    const key = groupKeyOf(def);
+    const list = groups.get(key) ?? [];
     list.push(def);
-    groups.set(def.group, list);
+    groups.set(key, list);
   }
   return [...groups.entries()];
 }
@@ -273,7 +276,11 @@ export function RoleDialog({
       .filter(([, scope]) => scope)
       .map(([permission, scope]) => ({ permission, scope })),
   });
-  const save = useAccountMutation<void>((api) => (role ? api.patch(`/roles/${role.id}`, payload()) : api.post('/roles', payload())), ['roles', 'access']);
+  const save = useAccountMutation<void, { pinRemoved?: number } | undefined>(
+    (api) => (role ? api.patch(`/roles/${role.id}`, payload()) : api.post('/roles', payload())),
+    ['roles', 'access', ...POS_PIN_STATUS_INVALIDATE],
+  );
+  const submit = () => save.mutate(undefined, { onSuccess: (r) => !r?.pinRemoved && onClose() });
   const chosen = catalog.filter((d) => perms[d.key]).length;
   const nameOk = name.trim().length >= 2;
   const [query, setQuery] = useState('');
@@ -283,6 +290,24 @@ export function RoleDialog({
     .filter(([, defs]) => defs.length > 0);
   const percent = catalog.length ? Math.round((chosen * 100) / catalog.length) : 0;
 
+  // İzin artınca başkasının verdiği PIN'ler kalkar. Pencerede söylenir: uzun rol listesinde sayfanın başı görünmez.
+  if (save.data?.pinRemoved) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+        <DialogTitle>{name.trim()}</DialogTitle>
+        <DialogContent>
+          <Alert severity="info">
+            {t("Satış ekranı PIN'i kaldırılan kişi sayısı: {n}. Bu kişiler yeni PIN'lerini Hesabım sayfasından kendileri belirlemeli.", { n: save.data.pinRemoved })}
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={onClose} sx={{ minHeight: 48 }}>
+            {t('Tamam')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{role ? t('{name} rolünü düzenle', { name: role.name }) : t('Yeni rol')}</DialogTitle>
@@ -296,9 +321,14 @@ export function RoleDialog({
           </Typography>
         </Stack>
         <LinearProgress variant="determinate" value={percent} aria-label={t('Açık izin oranı: {chosen}/{length}', { chosen, length: catalog.length })} />
+        {/* Uzun listede aşağıdayken de görünsün. */}
+        {save.error && (
+          <Box sx={{ mt: 1.5 }}>
+            <ErrorAlert error={save.error} onRetry={retryIfBusy(save.error, submit)} />
+          </Box>
+        )}
       </Box>
       <DialogContent dividers>
-        <ErrorAlert error={save.error} />
         <Stack spacing={2}>
           {!role && (bases.length > 0 || Object.keys(initialMoves(catalog, access)).length > 0) && (
             <TextField select label={t('Şu rolden başla')} value={base} onChange={(e) => startWith(e.target.value)} helperText={t('İzinleri bir rolden kopyalayıp değiştirin.')}>
@@ -334,10 +364,11 @@ export function RoleDialog({
               {t('Aramaya uyan izin yok.')}
             </Typography>
           )}
-          {visibleGroups.map(([group, defs]) => {
+          {visibleGroups.map(([key, defs]) => {
+            const group = defs[0].group;
             const st = groupState(defs, perms, optionsOf);
             return (
-            <Box key={group} component="section" aria-label={t('{group} izinleri', { group })}>
+            <Box key={key} component="section" aria-label={t('{group} izinleri', { group })}>
               <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}>
                 <Typography variant="subtitle2" component="h3">
                   {group}{' '}
@@ -360,11 +391,11 @@ export function RoleDialog({
                   }
                 />
               </Stack>
-              {subgroupsOf(group, defs).map((sub) => (
-              <Box key={sub.title ?? 'all'} component={sub.title ? 'section' : 'div'} aria-label={sub.title ? `${group}: ${sub.title}` : undefined} sx={sub.title ? { mb: 1.5 } : undefined}>
+              {subgroupsOf(key, defs).map((sub) => (
+              <Box key={sub.title ?? 'all'} component={sub.title ? 'section' : 'div'} aria-label={sub.title ? `${group}: ${t(sub.title)}` : undefined} sx={sub.title ? { mb: 1.5 } : undefined}>
               {sub.title && (
                 <Typography variant="overline" component="h4" color="text.secondary" sx={{ display: 'block', lineHeight: 2 }}>
-                  {sub.title}
+                  {t(sub.title)}
                 </Typography>
               )}
               <Stack spacing={1}>
@@ -404,7 +435,7 @@ export function RoleDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending || !nameOk} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={save.isPending || !nameOk} onClick={submit}>
           {t('Kaydet')}
         </Button>
       </DialogActions>
@@ -469,7 +500,7 @@ function RoleMatrix({
   const byPermission = new Map<string, AccountOverride[]>();
   for (const o of active) byPermission.set(o.permission, [...(byPermission.get(o.permission) ?? []), o]);
   const rows = permissionMatrix(roles, catalog).filter((r) => !onlyDiff || r.differs);
-  const groups = [...new Set(rows.map((r) => r.group))];
+  const groups = [...new Map(rows.map((r) => [r.groupKey, r.group]))];
   return (
     <>
       <FormControlLabel control={<Switch checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label={t('Yalnız rollere göre değişenler')} sx={{ mb: 1 }} />
@@ -477,7 +508,7 @@ function RoleMatrix({
         <Table size="small" aria-label={t('İzin karşılaştırması')}>
           <TableHead>
             <TableRow>
-              <TableCell>{t('İzin|yetki')}</TableCell>
+              <TableCell sx={{ minWidth: 160 }}>{t('İzin|yetki')}</TableCell>
               {roles.map((r) => (
                 <TableCell key={r.id} align="center">
                   {r.name}
@@ -486,15 +517,15 @@ function RoleMatrix({
             </TableRow>
           </TableHead>
           <TableBody>
-            {groups.map((g) => (
-              <Fragment key={g}>
+            {groups.map(([key, group]) => (
+              <Fragment key={key}>
                 <TableRow>
                   <TableCell colSpan={roles.length + 1} sx={{ fontWeight: 600, bgcolor: 'action.hover' }}>
-                    {g}
+                    {group}
                   </TableCell>
                 </TableRow>
                 {rows
-                  .filter((r) => r.group === g)
+                  .filter((r) => r.groupKey === key)
                   .map((r) => (
                     <TableRow key={r.key}>
                       <TableCell>

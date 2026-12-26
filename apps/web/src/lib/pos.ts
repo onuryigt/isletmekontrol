@@ -691,7 +691,7 @@ export interface TicketLine {
   netAfterDiscounts?: number;
   /** İade edilen adet. */
   refundedQuantity?: number;
-  /** İade edilebilir kalan ve üstüne eklenen servis payı (eski sunucuda yok: servis dönmez). */
+  /** İade edilebilir kalan; servis payı ayrı, puanla ödenen pay dahil. */
   refundable?: { quantity: number; amount: number; service: number };
 }
 
@@ -875,6 +875,7 @@ export interface TicketRefund {
   byName: string | null;
   createdAt: string;
   lines: { lineId: string; name: string; quantity: number; amount: number }[];
+  payments?: { paymentId: string; kind: PaymentKind; amount: number }[];
 }
 
 export interface Ticket {

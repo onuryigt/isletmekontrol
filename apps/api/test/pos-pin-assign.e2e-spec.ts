@@ -241,7 +241,8 @@ describe('PIN verme ve kaldırma', () => {
     expect(await row(p.membershipId)).toBeUndefined();
     await depart(p.membershipId).expect(200);
     await stale();
-    await api(A).patch(`/members/${p.membershipId}`).send({ status: 'ACTIVE' }).expect(200);
+    const { version } = (await api(A).get(`/personnel/people/${p.membershipId}`).expect(200)).body.person;
+    await api(A).patch(`/members/${p.membershipId}`).send({ status: 'ACTIVE', expectedVersion: version }).expect(200);
     expect(await row(p.membershipId)).toBeUndefined();
   });
 

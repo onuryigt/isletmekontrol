@@ -19,22 +19,24 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import type { DepartureReason, Member, PersonView } from '../../../api/types';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime, fmtDay } from '../../../lib/format';
+import { fmtDate, fmtDay } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, DEPARTURE_REASONS, PERSON_INVALIDATE, PERSON_STATE, todayKey, useOwnershipOptions } from '../../../lib/personnel';
 import { useAccountMutation, useRoles } from '../../../lib/queries';
-import { useAccess, useSession } from '../../../lib/session';
+import { useAccess } from '../../../lib/session';
 import { usePersonConflict } from '../usePersonConflict';
+import { retryIfBusy } from '../../../lib/pinBusy';
 import { MemberDialog } from '../PeopleDialogs';
 import { WageDialog } from '../WageDialog';
 import { PosPinSection } from '../pos/PosPinSection';
+import { OpenWork, useDepartureCheck } from './OpenWork';
 import { Fact, FactGrid, type PersonTabProps } from './parts';
 import { t } from '../../../i18n';
 import { rich, slot } from '../richText';
@@ -43,6 +45,11 @@ export function AccountTab({ id, card }: PersonTabProps) {
   const { data: access } = useAccess();
   const p = card.person;
   const roles = useRoles(can(access, 'ROLE_VIEW') && card.can.manageAccount);
+  // Rol ve birimler: kişinin bütün birimleri kapsanmalı. Kasa personelinin penceresinde ad da düzeltilir; ad yetki değişikliği değildir.
+  const editMember = card.can.editMember ?? card.can.manageAccount;
+  const changeRole = editMember && (card.can.changeRole !== false || p.loginType === 'TILL');
+  // Kapatılmış şubesi kapsam dışında kalan kişi yalnız pasife alınabilir.
+  const changeStatus = card.can.depart && (editMember || (p.loginType !== 'TILL' && p.status === 'ACTIVE'));
   const [dialog, setDialog] = useState<'member' | 'wage' | 'depart' | 'rehire' | 'transfer' | null>(null);
   const member: Member = { id: p.id, version: p.version, loginType: p.loginType, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
 
@@ -52,8 +59,8 @@ export function AccountTab({ id, card }: PersonTabProps) {
         title={t('Hesap ve rol')}
         subtitle={t('Rol, kişinin ne görebileceğini; birimler hangi işletme ve şubelerde çalıştığını belirler.')}
         action={
-          card.can.manageAccount && (
-            <Button onClick={() => setDialog('member')}>{t('Rol ve birimleri düzenle')}</Button>
+          card.can.manageAccount && (changeRole || changeStatus) && (
+            <Button onClick={() => setDialog('member')} sx={{ minHeight: 48 }}>{changeRole ? t('Rol ve birimleri düzenle') : t('Durumu düzenle')}</Button>
           )
         }
       >
@@ -118,7 +125,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
         </SectionCard>
       )}
 
-      {dialog === 'member' && <MemberDialog key={id} member={member} roles={roles.data ?? []} onClose={() => setDialog(null)} />}
+      {dialog === 'member' && <MemberDialog key={id} member={member} roles={roles.data ?? []} changeRole={changeRole} onClose={() => setDialog(null)} />}
       {dialog === 'wage' && <WageDialog membershipId={id} personName={p.user.fullName} onClose={() => setDialog(null)} />}
       {dialog === 'depart' && <DepartDialog version={p.version} key={id} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
       {dialog === 'rehire' && <RehireDialog key={id} version={p.version} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
@@ -206,22 +213,9 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
   );
 }
 
-interface DepartureCheck {
-  openAttendance: { branchName: string; clockInAt: string } | null;
-  openDrawers: { branchName: string; terminalName: string; openedAt: string }[];
-  openTickets: number;
-  hasPin: boolean;
-}
-
 function DepartDialog({ version, id, name, hiredOn, onClose }: { version?: string; id: string; name: string; hiredOn: string | null; onClose(): void }) {
   const [expectedVersion] = useState(version);
-  const { accountId, api, user } = useSession();
-  const check = useQuery({
-    queryKey: ['departure-check', accountId, user?.id, id],
-    queryFn: () => api.get<DepartureCheck>('/personnel/people/' + id + '/departure-check'),
-    retry: false, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false,
-  });
-  const work = check.data;
+  const check = useDepartureCheck(id);
   const [leftOn, setLeftOn] = useState(todayKey());
   const [reason, setReason] = useState<DepartureReason>('RESIGNED');
   const [note, setNote] = useState('');
@@ -235,10 +229,10 @@ function DepartDialog({ version, id, name, hiredOn, onClose }: { version?: strin
   const stale = usePersonConflict(save.error);
   const disabled = stale || save.isPending || !leftOn || future || beforeHire || check.isFetching;
 
+  const send = () => save.mutate(undefined, { onSuccess: onClose });
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (disabled) return;
-    save.mutate(undefined, { onSuccess: onClose });
+    if (!disabled) send();
   }
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
@@ -246,22 +240,9 @@ function DepartDialog({ version, id, name, hiredOn, onClose }: { version?: strin
         <DialogTitle>{name}{t(': işten ayrılış')}</DialogTitle>
         <DialogContent>
           <Box sx={{ mb: 2 }}>
-            {check.isFetching ? <Loading rows={1} /> : check.isError ? (
-              <Alert severity="warning" action={<Button disabled={save.isPending} onClick={() => void check.refetch()}>{t('Tekrar dene')}</Button>}>
-                {t('Açık işler kontrol edilemedi. Ayrılışı kaydetmeden önce kasayı ve mesaiyi kontrol edin.')}
-              </Alert>
-            )
-              : work && (
-                <Alert severity={work.openAttendance || work.openDrawers.length || work.openTickets ? 'warning' : 'info'}>
-                  <strong>{t('Açık adisyon sayısı')} · {work.openTickets}</strong>
-                  {work.openAttendance && <div>{t('Açık mesai')} · {work.openAttendance.branchName} · {fmtDateTime(work.openAttendance.clockInAt)}</div>}
-                  {work.openDrawers.map((drawer, i) => <div key={i}>{t('Açık kasa')} · {drawer.branchName} · {drawer.terminalName} · {fmtDateTime(drawer.openedAt)}</div>)}
-                  <div>{t('Ayrılıştan önce kasaları sayın ve çevrimdışı işlemleri eşitleyin.')}</div>
-                  {work.hasPin && <div>{t('Ayrılış kaydedilince PIN kaldırılır.')}</div>}
-                </Alert>
-              )}
+            <OpenWork check={check} busy={save.isPending} leaving />
           </Box>
-          <ErrorAlert error={save.error} />
+          <ErrorAlert error={save.error} onRetry={retryIfBusy(save.error, () => !disabled && send())} />
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {t('Kişi hesaba giremez ve Ayrılanlar listesine taşınır. Kartı ve geçmiş kayıtları silinmez; ayrılışı sonradan geri alabilirsiniz.')}
           </Typography>
@@ -307,11 +288,13 @@ function RehireDialog({ version, id, name, hiredOn, onClose }: { version?: strin
   const save = useAccountMutation<void>((api) => api.post(`/personnel/people/${id}/rehire`, { expectedVersion, ...(mode === 'new' ? { hiredOn: newHiredOn } : {}) }), [...PERSON_INVALIDATE, 'branch-staff']);
   const stale = usePersonConflict(save.error);
   const future = newHiredOn > todayKey();
+  const disabled = stale || save.isPending || (mode === 'new' && (!newHiredOn || future));
+  const send = () => save.mutate(undefined, { onSuccess: onClose });
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{name}{t(': yeniden işe al')}</DialogTitle>
       <DialogContent>
-        <ErrorAlert error={save.error} />
+        <ErrorAlert error={save.error} onRetry={retryIfBusy(save.error, () => !disabled && send())} />
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {t('Ayrılış kaydı kaldırılır; kişi eski rolü ve birimleriyle hesaba yeniden girebilir.')}
         </Typography>
@@ -335,7 +318,7 @@ function RehireDialog({ version, id, name, hiredOn, onClose }: { version?: strin
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={stale || save.isPending || (mode === 'new' && (!newHiredOn || future))} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={disabled} onClick={send}>
           {t('Yeniden işe al')}
         </Button>
       </DialogActions>
@@ -354,8 +337,8 @@ function TransferDialog({ id, name, onClose }: { id: string; name: string; onClo
   const transfer = useAccountMutation<void>((api) => api.post('/account/ownership-transfer', { membershipId: id, password, newRoleId: roleId }), PERSON_INVALIDATE);
   const eligible = options.data?.candidates.some((c) => c.membershipId === id) ?? false;
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  function submit(e?: FormEvent) {
+    e?.preventDefault();
     transfer.mutate(undefined, {
       onSuccess: async () => {
         // Yetkiler değişti: her şey yeniden yüklensin.
@@ -369,7 +352,7 @@ function TransferDialog({ id, name, onClose }: { id: string; name: string; onClo
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Hesap sahipliğini devret')}</DialogTitle>
         <DialogContent>
-          <ErrorAlert error={transfer.error ?? options.error} />
+          <ErrorAlert error={transfer.error ?? options.error} onRetry={retryIfBusy(transfer.error, submit)} />
           {options.isPending ? (
             <Loading rows={2} />
           ) : !eligible ? (

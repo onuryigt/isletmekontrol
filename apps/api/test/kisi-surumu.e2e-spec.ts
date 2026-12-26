@@ -137,13 +137,15 @@ describe('kişi sürümü', () => {
       expect(res.body).toMatchObject({ status: 'ACTIVE', leftOn: null, version: await version(p.id) });
     });
 
-    it('sürüm göndermeyen istemci önceki gibi çalışır', async () => {
+    it('sürüm göndermeyen istemci önceki gibi çalışır; yalnız kayıtlı ayrılışı geri alamaz', async () => {
       const p = await add();
       await patch(p.id, { status: 'DISABLED' }).expect(200);
       const { expectedVersion: _none, ...old } = staleForm('');
       expect((await patch(p.id, old).expect(200)).body.status).toBe('ACTIVE');
       await depart(p.id).expect(200);
-      expect((await patch(p.id, old).expect(200)).body).toMatchObject({ status: 'ACTIVE', leftOn: null });
+      const before = await stored(p.id);
+      expect((await patch(p.id, old).expect(409)).body.code).toBe('MEMBER_DEPARTED');
+      expect(await stored(p.id)).toEqual(before);
     });
 
     it('yetkisi olmayan kişi sürümden değişiklik öğrenemez; ileti istek dilinde döner', async () => {
@@ -212,7 +214,7 @@ describe('kişi sürümü', () => {
         ['ayrılış', () => depart(p.id)],
         ['yeniden işe alma', () => rehire(p.id, { hiredOn: '2026-01-05' })],
         ['ikinci ayrılış', () => depart(p.id)],
-        ['etkinleştirerek işe alma', () => patch(p.id, { status: 'ACTIVE', fullName: 'Dördüncü Ad' })],
+        ['etkinleştirerek işe alma', () => patch(p.id, { status: 'ACTIVE', fullName: 'Dördüncü Ad', expectedVersion: seen[seen.length - 1] })],
       ];
       for (const [name, step] of steps) {
         const { body } = await step().expect(200);
@@ -406,6 +408,19 @@ describe('kişi sürümü', () => {
       } finally {
         await api(A).put(policy).send({ revision: 1, blocked: [] }).expect(200);
       }
+    });
+
+    it('listede düzenlenebilir bilgisi kaydetme kuralıyla aynıdır: kişinin bütün şubeleri kapsanmalı', async () => {
+      const boss = await invite('Şube Müdürü', [{ branchId: A.branchId }], 'Dar Müdür');
+      const both = await add({ roleId: cashierRole, branchIds: [A.branchId, kadikoy] });
+      const one = await add({ roleId: cashierRole, branchIds: [A.branchId] });
+      const panel = await invite('Personel', [{ branchId: A.branchId }, { branchId: kadikoy }], 'İki Şubeli');
+      for (const [id, manageable] of [[both.id, false], [one.id, true], [panel.membershipId, false]] as const) {
+        expect((await row(id, boss)).manageable).toBe(manageable);
+        expect((await api(boss).get(`/personnel/people/${id}`).expect(200)).body.can).toMatchObject({ manageAccount: true, editMember: manageable });
+        await patch(id, { status: 'ACTIVE' }, boss).expect(manageable ? 200 : 403);
+      }
+      expect((await row(both.id)).manageable).toBe(true);
     });
 
     it('panel üyesinde şube bırakmak PIN yetkisi istemez', async () => {

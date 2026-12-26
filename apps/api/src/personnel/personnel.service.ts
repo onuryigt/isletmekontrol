@@ -9,26 +9,32 @@
  * Satış ekranı PIN'i ve kasa oturumları silinir; yeniden işe alınana yeni PIN
  * verilir. Kişi silinmez: geçmiş vardiyaları, puantajı ve raporlardaki yeri kalır.
  */
+import { t } from '../i18n/dictionary';
+import { requestLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { assertMayChange, personChanges } from '../access/person-rights';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { loginTypeOf } from '../members/login-type';
 import { assertMemberVersion } from '../members/member-version';
 import { assertTillRoom } from '../members/till-rules';
+import { lockCourierShifts, openCourierShifts, settleCourierShifts } from '../pos/delivery/courier-guard';
+import { membersWithAccess } from '../pos/members';
 import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
+import { pinRight } from '../pos/pin-rights';
 import { dayStartIn } from '../reports/period';
 import { detectImage } from '../workforce/task-photo-storage';
 import { dayIn } from '../workforce/dates';
 import { activeBranches } from '../workforce/workplace';
 import { documentSummaries, emptySummary } from './document-summary';
 import { maskIban, maskTail, sealField, tryOpenField } from './field-crypto';
-import { assertHireDay, covers, DEFAULT_TZ, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, personState, personView, todayDay } from './person';
+import { assertHireDay, covers, coversWhole, DEFAULT_TZ, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, personState, personView, todayDay } from './person';
 import { DepartureDto, EmploymentDto, PeopleQueryDto, RehireDto } from './personnel.dto';
 import { maxPersonnelFileBytes, PersonnelFileStorage, UploadedFile } from './personnel-file-storage';
 import { parseProfileInput, PLAIN_FIELDS, plainToData, ProfileInputDto, SENSITIVE_COLUMN, SENSITIVE_FIELDS, SensitiveField, SensitiveValues } from './profile-fields';
@@ -202,6 +208,7 @@ export class PersonnelService {
     return this.db.run(access, async (tx) => {
       const ctx = await this.visiblePerson(tx, access, id);
       const rights = personRights(access, ctx);
+      const changes = rights.manageAccount ? await personChanges(tx, access, id) : null;
       const profile = await tx.memberProfile.findUnique({ where: { membershipId: id }, select: { photoKey: true } });
       const [summary, pending, departedBy] = await Promise.all([
         rights.fileView ? documentSummaries(tx, [id], new Set(ctx.member.status === 'ACTIVE' ? [id] : []), today) : null,
@@ -222,7 +229,10 @@ export class PersonnelService {
         },
         can: {
           manageAccount: rights.manageAccount,
-          depart: rights.depart,
+          editMember: rights.editMember,
+          depart: rights.depart && !!changes?.EMPLOYMENT,
+          /** Rolü, birimleri ve kişiye özel izinleri: kişinin yetkisi yetkilininkinden geniş olmamalı. */
+          changeRole: !!changes?.RIGHTS,
           fileView: rights.fileView,
           fileManage: rights.fileManage,
           recordsView: rights.recordsView,
@@ -335,6 +345,15 @@ export class PersonnelService {
     if (!covers(access, 'MEMBER_MANAGE', ctx)) throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
   }
 
+  /** İşten çıkış ve yeniden işe alma kişinin bütün açık şubelerini kapsamayı ister. */
+  private async assertManageWhole(tx: Tx, access: Access, ctx: PersonCtx) {
+    this.assertManageAccount(access, ctx);
+    if (!coversWhole(access, 'MEMBER_MANAGE', ctx.member)) {
+      throw new ForbiddenException('Bu kişi yetkiniz dışındaki bir şubede de çalışıyor. Bu işlemi bütün şubelerini yöneten biri yapabilir.');
+    }
+    await assertMayChange(tx, access, ctx.member.id, 'EMPLOYMENT');
+  }
+
   async updateEmployment(access: Access, id: string, dto: EmploymentDto) {
     const today = todayDay();
     return this.db.run(access, async (tx) => {
@@ -381,12 +400,13 @@ export class PersonnelService {
   async depart(access: Access, id: string, dto: DepartureDto) {
     const today = todayDay();
     return runPinTx(this.db, access, async (tx) => {
-      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı. Kişi kilitten sonra okunur.
+      // Kilit sırası her yerde aynı: hesabın PIN kilidi, şubelerin paket kilidi, sonra üyelik satırı. Kişi kilitten sonra okunur.
       await lockAccountPins(tx, access.accountId);
+      const shifts = await lockCourierShifts(tx, access.accountId, [id]);
       await lockRow(tx, 'memberships', id);
       const ctx = await this.visiblePerson(tx, access, id);
       if (ctx.self) throw new ForbiddenException('Kendi işten çıkışınızı kaydedemezsiniz.');
-      this.assertManageAccount(access, ctx);
+      await this.assertManageWhole(tx, access, ctx);
       const m = ctx.member;
       assertMemberVersion(dto.expectedVersion, m);
       if (m.leftOn) throw new ConflictException('Bu kişinin işten çıkışı zaten kayıtlı.');
@@ -394,6 +414,7 @@ export class PersonnelService {
       if (dto.leftOn > today) throw new BadRequestException('Ayrılış tarihi bugünden ileri olamaz. Kişi ayrıldığı gün kaydedin.');
       if (m.hiredOn && dto.leftOn < isoDay(m.hiredOn)) throw new BadRequestException('Ayrılış tarihi işe giriş tarihinden önce olamaz.');
       if (m.role.isOwner) await this.assertAnotherOwner(tx, m.id);
+      await settleCourierShifts(tx, access, shifts);
       await tx.membership.update({
         where: { id },
         data: {
@@ -427,10 +448,19 @@ export class PersonnelService {
   }
 
   /**
-   * Ayrılıştan önce açık kalan işler: mesai, kasa ve adisyon. Yalnız uyarıdır,
-   * ayrılışı engellemez. Garsonu olmayan adisyon, açan kişinin sayılır.
+   * Ayrılıştan önce açık kalan işler: mesai, kasa, adisyon ve kurye vardiyası.
+   * İlk üçü uyarıdır; nakdi ya da paketi olan kurye vardiyası ayrılışı engeller
+   * (`courier-guard`). Garsonu olmayan adisyon, açan kişinin sayılır; kapsam
+   * dışındakiler sayılmaz, `openTicketsElsewhere` yalnız var olduklarını söyler.
+   * PIN'in var olup olmadığı yalnız PIN'i yönetebilene döner, yoksa `null`.
+   *
+   * Yetkilinin kapsamadığı şubedeki mesai, kasa ve kurye vardiyası yalnız "var" olarak döner:
+   * `elsewhere` işaretlidir, adlar genel bir addır, saat denetimin yapıldığı
+   * andır (ekran geçerli bir tarih bekler). Kapsam dışındaki kasaların sayısı
+   * verilmez, hepsi tek satırdır.
    */
-  async departureCheck(access: Access, id: string) {
+  async departureCheck(access: Access, id: string, now = new Date()) {
+    const lang = await requestLanguage();
     return this.db.run(access, async (tx) => {
       const ctx = await this.visiblePerson(tx, access, id);
       if (ctx.self) throw new ForbiddenException('Kendi işten çıkışınızı kaydedemezsiniz.');
@@ -438,21 +468,49 @@ export class PersonnelService {
       const attendance = await tx.attendanceRecord.findFirst({
         where: { membershipId: id, clockOutAt: null },
         orderBy: { clockInAt: 'desc' },
-        select: { clockInAt: true, branch: { select: { name: true } } },
+        select: { clockInAt: true, branch: { select: { id: true, businessId: true, name: true } } },
       });
       const drawers = await tx.posDrawerSession.findMany({
         where: { cashierId: id, closedAt: null },
         orderBy: { openedAt: 'asc' },
         select: { terminalId: true, branchId: true, openedAt: true },
       });
-      const terminals = drawers.length ? await tx.posTerminal.findMany({ where: { id: { in: drawers.map((d) => d.terminalId) } }, select: { id: true, name: true } }) : [];
-      const branches = drawers.length ? await tx.branch.findMany({ where: { id: { in: drawers.map((d) => d.branchId) } }, select: { id: true, name: true } }) : [];
-      const nameIn = (rows: { id: string; name: string }[], key: string) => rows.find((r) => r.id === key)?.name ?? '';
+      const branches = drawers.length ? await tx.branch.findMany({ where: { id: { in: drawers.map((d) => d.branchId) } }, select: { id: true, businessId: true, name: true } }) : [];
+      const seen = drawers.flatMap((d) => {
+        const branch = branches.find((b) => b.id === d.branchId);
+        return branch && access.coversBranch('MEMBER_MANAGE', branch) ? [{ ...d, branchName: branch.name }] : [];
+      });
+      const terminals = seen.length ? await tx.posTerminal.findMany({ where: { id: { in: seen.map((d) => d.terminalId) } }, select: { id: true, name: true } }) : [];
+      // Kasası artık açılamayan şubenin vardiyası kapatılamaz ve ayrılışı engellemez: listede yer almaz.
+      const shifts = (await openCourierShifts(tx, access.accountId, [id])).filter((s) => s.closable);
+      const seenShifts = shifts.filter((s) => access.coversBranch('MEMBER_MANAGE', s.branch));
+      const tickets = await tx.posTicket.groupBy({
+        by: ['branchId'],
+        where: { status: 'OPEN', OR: [{ waiterMembershipId: id }, { waiterMembershipId: null, openedByMembershipId: id }] },
+        _count: { _all: true },
+      });
+      const all = await tx.branch.findMany({ select: { id: true, businessId: true, archivedAt: true } });
+      const coveredTickets = tickets.filter((g) => access.coversBranch('MEMBER_MANAGE', all.find((b) => b.id === g.branchId)!));
+      const [person] = await membersWithAccess(tx, access.accountId, { ids: [id], anyStatus: true });
+      const managesPin = pinRight(access, person, all.filter((b) => !b.archivedAt)) === 'OK';
+      const elsewhere = { branchName: t(lang, 'Başka bir şube'), elsewhere: true };
       return {
-        openAttendance: attendance ? { branchName: attendance.branch.name, clockInAt: attendance.clockInAt } : null,
-        openDrawers: drawers.map((d) => ({ terminalName: nameIn(terminals, d.terminalId), branchName: nameIn(branches, d.branchId), openedAt: d.openedAt })),
-        openTickets: await tx.posTicket.count({ where: { status: 'OPEN', OR: [{ waiterMembershipId: id }, { waiterMembershipId: null, openedByMembershipId: id }] } }),
-        hasPin: (await tx.posStaffPin.count({ where: { membershipId: id } })) > 0,
+        openAttendance: !attendance
+          ? null
+          : access.coversBranch('MEMBER_MANAGE', attendance.branch)
+            ? { branchName: attendance.branch.name, clockInAt: attendance.clockInAt }
+            : { ...elsewhere, clockInAt: now },
+        openDrawers: [
+          ...seen.map((d) => ({ terminalName: terminals.find((x) => x.id === d.terminalId)?.name ?? '', branchName: d.branchName, openedAt: d.openedAt })),
+          ...(seen.length < drawers.length ? [{ ...elsewhere, terminalName: t(lang, 'Kasa'), openedAt: now }] : []),
+        ],
+        openTickets: coveredTickets.reduce((n, g) => n + g._count._all, 0),
+        openTicketsElsewhere: coveredTickets.length < tickets.length,
+        openCourierShifts: [
+          ...seenShifts.map((s) => ({ branchName: s.branch.name, openedAt: s.openedAt, hasCash: s.cash !== 0, packages: s.packages })),
+          ...(seenShifts.length < shifts.length ? [{ ...elsewhere, openedAt: now, hasCash: null, packages: null }] : []),
+        ],
+        hasPin: managesPin ? (await tx.posStaffPin.count({ where: { membershipId: id } })) > 0 : null,
       };
     });
   }
@@ -464,7 +522,7 @@ export class PersonnelService {
       await lockAccountPins(tx, access.accountId);
       await lockRow(tx, 'memberships', id);
       const ctx = await this.visiblePerson(tx, access, id);
-      this.assertManageAccount(access, ctx);
+      await this.assertManageWhole(tx, access, ctx);
       const m = ctx.member;
       assertMemberVersion(dto.expectedVersion, m);
       if (!m.leftOn) throw new ConflictException('Bu kişi ayrılanlar listesinde değil.');

@@ -162,17 +162,20 @@ describe('iadede ikinci onay', () => {
     }
     const t = await paid([[k.items.buyuk, 1]]);
     expect((await cmd(k.M(), t, { ...REFUND, approval: { membershipId: ownerId, pin: '4682' } }, 403)).code).toBe('POS_APPROVER_PIN_INVALID');
-    // PIN kaldırılıp yeniden belirlenerek de aşılamaz.
-    await k.kit.api(k.manager).delete(`/pos/staff/${ownerId}/pin`).expect(200);
+    // PIN kaldırılıp yeniden belirlenerek de aşılamaz: müdür sahibin PIN'ini kaldıramaz, sahip kaldırsa da belirleyemez.
+    expect((await k.kit.api(k.manager).delete(`/pos/staff/${ownerId}/pin`).expect(403)).body.code).toBe('POS_PIN_WIDER_RIGHTS');
+    await k.kit.api(k.A).delete(`/pos/staff/${ownerId}/pin`).expect(200);
     await pin(k.manager, ownerId, '4682').expect(403);
     await pin(k.A, ownerId, '7531').expect(200);
     const waiter = await k.kit.invite('Personel', [{ branchId: k.A.branchId }], 'Ece Kasa');
     await pin(k.manager, waiter.membershipId, '1597').expect(200);
     await pin(boss, boss.membershipId, '9753').expect(200);
-    // Kural kapalıyken ya da ikinci onayların ikisi de kapalıyken eskisi gibi.
+    // Kural kapalıyken ya da ikinci onayların ikisi de kapalıyken yetkisi yeten belirler; kendinden geniş yetkilininkini yine belirleyemez.
     await put(k.A, rule(40_000, false)).expect(200);
-    await pin(k.manager, boss.membershipId, '9753').expect(200);
+    await pin(boss, k.manager.membershipId, '8642').expect(200);
+    expect((await pin(k.manager, boss.membershipId, '4682').expect(403)).body.code).toBe('POS_PIN_WIDER_RIGHTS');
     await put(k.A, { ...rule(40_000), refundSecondApproval: false, paymentVoidApproval: false }).expect(200);
-    await pin(k.manager, boss.membershipId, '9753').expect(200);
+    await pin(boss, k.manager.membershipId, '8642').expect(200);
+    expect((await pin(k.manager, boss.membershipId, '4682').expect(403)).body.code).toBe('POS_PIN_WIDER_RIGHTS');
   });
 });
