@@ -167,6 +167,10 @@ model Account {
   payments                Payment[]
   notifications           Notification[]
   pushDevices             PushDevice[]
+  memberSessions          MemberSession[]
+  memberSecurity          MemberSecurity[]
+  memberPhoneLinks        MemberPhoneLink[]
+  memberViewSessions      MemberViewSession[]
   notificationPrefs       NotificationPreference[]
   auditLogs               AuditLog[]
   salesSources            SalesSource[]
@@ -662,6 +666,11 @@ model Membership {
   notificationPref     NotificationPreference?
   outbox               NotificationOutbox[]
   posStaffPin          PosStaffPin?
+  memberSessions       MemberSession[]
+  securitySettings     MemberSecurity[]
+  phoneLinks           MemberPhoneLink[]
+  viewsOpened          MemberViewSession[]      @relation("MemberViewViewer")
+  viewsOfMe            MemberViewSession[]      @relation("MemberViewViewed")
   payRates             MemberPayRate[]
   posMappings          PosMapping[]
   staffSales           Sale[]
@@ -1838,6 +1847,8 @@ model PushDevice {
   token        String
   /// IOS ya da ANDROID.
   platform     String
+  /// Telefonun kaydolduğu oturum; kapanınca adres silinir. Eski kayıtlarda boş.
+  sessionId    String?  @map("session_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -7776,6 +7787,93 @@ model UserSession {
 
   @@index([userId, createdAt])
   @@map("user_sessions")
+}
+
+/// Kişinin bu hesapta kullandığı panel/telefon oturumu. Oturumun kendisi
+/// kişiye aittir (`UserSession`); başka hesapta kullandığı oturum burada görünmez.
+model MemberSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  membershipId  String    @map("membership_id") @db.Uuid
+  sessionId     String    @map("session_id") @db.Uuid
+  userAgent     String?   @map("user_agent") @db.VarChar(300)
+  appVersion    String?   @map("app_version") @db.VarChar(40)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at")
+  /// Dolu: bu oturum bu hesapta artık kullanılamaz.
+  revokedAt     DateTime? @map("revoked_at")
+  revokedByName String?   @map("revoked_by_name")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([membershipId, sessionId])
+  @@index([accountId, lastSeenAt])
+  @@map("member_sessions")
+}
+
+/// Kişi başına güvenlik ayarı (bu hesapta). Satır yoksa her şey varsayılandır.
+model MemberSecurity {
+  membershipId       String    @id @map("membership_id") @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  /// Bu andan önce açılmış oturumlar bu hesapta geçersizdir.
+  sessionsValidAfter DateTime? @map("sessions_valid_after")
+  /// Kişi satış ekranına yalnız telefonundaki QR onayıyla girer; PIN'i hiçbir yerde geçmez.
+  tillQrOnly         Boolean   @default(false) @map("till_qr_only")
+  tillQrOnlyAt       DateTime? @map("till_qr_only_at")
+  tillQrOnlyByName   String?   @map("till_qr_only_by_name")
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("member_security")
+}
+
+/// Çalışanın telefonunu bağlaması için süreli, tek kullanımlık bağlantı.
+model MemberPhoneLink {
+  id             String    @id @default(uuid()) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  membershipId   String    @map("membership_id") @db.Uuid
+  /// LOGIN: kişi kendi parolasıyla girer. SETUP: kasa personeli parolasını kendisi belirler.
+  mode           String    @db.VarChar(10)
+  secretHash     String    @map("secret_hash")
+  /// Bağlantıyı üreten üyelik; kullanılırken yetkisi yeniden denetlenir.
+  createdById    String    @map("created_by_id") @db.Uuid
+  createdByName  String?   @map("created_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  expiresAt      DateTime  @map("expires_at")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  usedAt         DateTime? @map("used_at")
+  revokedAt      DateTime? @map("revoked_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, membershipId, createdAt])
+  @@map("member_phone_links")
+}
+
+/// Yöneticinin seçtiği kişinin yetkisiyle açtığı salt okunur görüntüleme.
+model MemberViewSession {
+  id                 String    @id @default(uuid()) @db.Uuid
+  accountId          String    @map("account_id") @db.Uuid
+  viewerMembershipId String    @map("viewer_membership_id") @db.Uuid
+  /// Görüntülemeyi başlatan panel oturumu; o kapanınca görüntüleme de biter.
+  viewerSessionId    String    @map("viewer_session_id") @db.Uuid
+  viewedMembershipId String    @map("viewed_membership_id") @db.Uuid
+  startedAt          DateTime  @default(now()) @map("started_at")
+  expiresAt          DateTime  @map("expires_at")
+  endedAt            DateTime? @map("ended_at")
+
+  account Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  viewer  Membership @relation("MemberViewViewer", fields: [accountId, viewerMembershipId], references: [accountId, id], onDelete: Cascade)
+  viewed  Membership @relation("MemberViewViewed", fields: [accountId, viewedMembershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId, startedAt])
+  @@index([viewerMembershipId])
+  @@map("member_view_sessions")
 }
 
 /// E-posta değişikliği isteği: yeni adrese giden bağlantıyla onaylanır.

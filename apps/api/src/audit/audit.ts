@@ -49,6 +49,7 @@ export const AUDIT_ACTIONS = {
   'member.till_created': 'Kasa personeli eklendi',
   'member.joined': 'Kişi davetle katıldı',
   'member.updated': 'Kişinin rolü veya birimleri değişti',
+  'member.sessions_closed': 'Kişinin açık oturumları kapatıldı',
   'member.removed': 'Kişi hesaptan çıkarıldı',
   'member.self_deleted': 'Kişi kendi hesabını sildi',
   'member.employment_updated': 'Kişinin işe giriş tarihi veya mesai ayarı değişti',

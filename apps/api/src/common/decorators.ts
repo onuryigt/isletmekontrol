@@ -1,6 +1,7 @@
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
 
 import type { PermissionKey } from '../access/permissions';
+import type { UsedSession } from '../account/member-session-gate';
 
 export const PUBLIC_KEY = 'auth:public';
 export const USER_ONLY_KEY = 'auth:userOnly';
@@ -57,4 +58,9 @@ export const CurrentUserId = createParamDecorator((_: unknown, ctx: ExecutionCon
 /** Jetondaki oturum kimliği (54. aşama). Eski jetonlarda yok. */
 export const CurrentSessionId = createParamDecorator((_: unknown, ctx: ExecutionContext): string | undefined => {
   return ctx.switchToHttp().getRequest().sessionId;
+});
+
+/** Jetonun oturumu ve açılış anı (hesaptaki kullanım denetimi için, bkz. `member-session-gate`). */
+export const CurrentSession = createParamDecorator((_: unknown, ctx: ExecutionContext): UsedSession | undefined => {
+  return ctx.switchToHttp().getRequest().session;
 });

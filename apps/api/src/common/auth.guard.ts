@@ -18,6 +18,8 @@ import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { Reflector } from '@nestjs/core';
 
 import { Access } from '../access/access';
+import type { UsedSession } from '../account/member-session-gate';
+import { sessionEnded } from '../account/session-errors';
 import { AccessService } from '../access/access.service';
 import { moduleDisabled } from '../modules/errors';
 import { requestMetaStorage } from '../db/request-context';
@@ -73,11 +75,12 @@ export class AuthGuard implements CanActivate {
     if (view) return this.viewRequest(req, view, context);
 
     const authorization = req.headers['authorization'];
-    const { userId, emailVerified, sessionId, twoFactorEnabled } = this.reflector.getAllAndOverride<boolean>(SIGN_OUT_KEY, targets)
+    const { userId, emailVerified, sessionId, openedAt, twoFactorEnabled } = this.reflector.getAllAndOverride<boolean>(SIGN_OUT_KEY, targets)
       ? await this.tokens.verifyForSignOut(authorization)
       : await this.tokens.verify(authorization);
     req.userId = userId;
     req.sessionId = sessionId;
+    req.session = { id: sessionId, openedAt } satisfies Partial<UsedSession>;
     req.emailVerified = emailVerified;
     if (portal) {
       const meta = requestMetaStorage.getStore();
@@ -111,7 +114,9 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException('Hesap seçilmedi.');
     }
 
-    const loaded = await this.accessService.load(userId, accountId);
+    const loaded = await this.accessService.load(userId, accountId, req.session);
+    // Yönetici bu oturumu bu hesapta kapattı: kişi yeniden giriş yapar.
+    if (!loaded.ok && loaded.reason === 'SESSION_ENDED') throw sessionEnded();
     if (!loaded.ok) throw new ForbiddenException('Bu hesaba erişiminiz yok.');
     if (loaded.accountStatus === 'SUSPENDED') {
       throw new ForbiddenException('Hesap askıya alınmış.');

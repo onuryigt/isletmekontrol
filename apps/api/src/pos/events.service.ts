@@ -38,7 +38,9 @@ export type PosEventType =
   /** Kilit devralındı: eski sahibin terminaline. */
   | 'takeover'
   /** Kişiyi ilgilendiren bir şey değişti (anahtar şube değil, `personKey`). */
-  | 'person';
+  | 'person'
+  /** Kişinin bu hesaptaki oturumu kapatıldı (`personKey`): o oturumun canlı bağlantıları kapanır. */
+  | 'session';
 
 export interface PosEvent {
   type: PosEventType;
@@ -60,6 +62,8 @@ export interface PosEvent {
   topic?: string;
   /** person: kişinin zilinde yeni bildirim var. */
   inbox?: boolean;
+  /** session: kapatılan oturumlar; yoksa hepsi. */
+  sessions?: string[];
 }
 
 /** Kişiye özel olayların dinleme anahtarı; şube kimlikleriyle karışmaz. */

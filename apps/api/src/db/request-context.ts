@@ -61,6 +61,8 @@ export interface RequestMeta {
   diagnosticCode?: string;
   ip?: string;
   userAgent?: string;
+  /** İstemcinin bildirdiği uygulama sürümü (`X-App-Version`); yalnız gösterilir, karar verdirmez. */
+  appVersion?: string;
   /** Günlük kayıtlarını ve hata olaylarını aynı isteğe bağlar. */
   requestId?: string;
   method?: string;

@@ -592,14 +592,14 @@ export class NotificationsService {
   }
 
   /** Telefonu bildirim almak üzere kaydeder (giriş yapınca). Aynı cihaz başka kişideyse ona geçer. */
-  async registerDevice(access: Access, token: string, platform: 'IOS' | 'ANDROID') {
+  async registerDevice(access: Access, token: string, platform: 'IOS' | 'ANDROID', sessionId: string | null = null) {
     if (!isExpoPushToken(token)) throw new BadRequestException('Bildirim adresi geçersiz.');
     return this.db.run(access, async (tx) => {
       const existing = await tx.pushDevice.findFirst({ where: { token } });
       if (existing) {
-        await tx.pushDevice.update({ where: { id: existing.id }, data: { membershipId: access.membershipId, platform } });
+        await tx.pushDevice.update({ where: { id: existing.id }, data: { membershipId: access.membershipId, platform, sessionId } });
       } else {
-        await tx.pushDevice.create({ data: { accountId: access.accountId, membershipId: access.membershipId, token, platform } });
+        await tx.pushDevice.create({ data: { accountId: access.accountId, membershipId: access.membershipId, token, platform, sessionId } });
       }
       return { registered: true };
     });

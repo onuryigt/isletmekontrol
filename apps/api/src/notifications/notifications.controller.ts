@@ -21,7 +21,9 @@ import {
 } from 'class-validator';
 
 import { Access } from '../access/access';
-import { AllowWhenReadOnly, CurrentAccess, RequirePermission } from '../common/decorators';
+import { LiveSessionsService } from '../account/live-sessions.service';
+import type { UsedSession } from '../account/member-session-gate';
+import { AllowWhenReadOnly, CurrentAccess, CurrentSession, CurrentSessionId, RequirePermission } from '../common/decorators';
 import { personKey, PosEventsService } from '../pos/events.service';
 import { openPersonStream } from './live-stream';
 import { NotificationsService } from './notifications.service';
@@ -247,6 +249,7 @@ export class NotificationsController {
   constructor(
     private readonly service: NotificationsService,
     private readonly events: PosEventsService,
+    private readonly liveSessions: LiveSessionsService,
   ) {}
 
   /**
@@ -254,8 +257,8 @@ export class NotificationsController {
    * değişince işaret gelir. İçerik gitmez; ekran kendi uçlarından tazeler.
    */
   @Get('stream')
-  stream(@CurrentAccess() access: Access, @Res() res: Response) {
-    openPersonStream(res, (fn) => this.events.subscribe(personKey(access.membershipId), fn));
+  stream(@CurrentAccess() access: Access, @CurrentSession() session: UsedSession | undefined, @Res() res: Response) {
+    openPersonStream(res, (fn) => this.events.subscribe(personKey(access.membershipId), fn), (end) => this.liveSessions.follow(access, session, end));
   }
 
   @Get()
@@ -386,8 +389,8 @@ export class NotificationsController {
   @AllowWhenReadOnly()
   @HttpCode(200)
   @Post('devices')
-  registerDevice(@CurrentAccess() access: Access, @Body() body: RegisterDeviceDto) {
-    return this.service.registerDevice(access, body.token, body.platform);
+  registerDevice(@CurrentAccess() access: Access, @CurrentSessionId() sessionId: string | undefined, @Body() body: RegisterDeviceDto) {
+    return this.service.registerDevice(access, body.token, body.platform, sessionId);
   }
 
   /** Telefon uygulaması: çıkış yapıldı, bu cihaza artık bildirim gitmesin. */
