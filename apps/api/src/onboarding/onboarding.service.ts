@@ -4,9 +4,9 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { OnboardingBusinessDto } from './dto';
-import { emailText } from '../members/login-type';
 import { CELEBRATE_MS, findFirstSale } from './first-sale';
 import { markDone, markSkipped, progress, SAVED_STEPS, type SavedStep } from './steps';
+import { emailText } from '../members/login-type';
 
 function validTimeZone(tz: string) {
   try {

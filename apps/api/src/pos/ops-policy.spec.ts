@@ -35,6 +35,39 @@ describe('POS-4 yetki, rol limiti ve onay kuralı', () => {
     expect(decide({ action: 'DISCOUNT', amount: 9000, percent: 90, hasPermission: false, isApprover: true, limit, rule: null }).reasons).toEqual(['PERMISSION']);
   });
 
+  it('iadede kural onaycıyı da bağlar (ayar açıkken); öteki işlemler ve rol limiti bağlamaz', () => {
+    const base = { hasPermission: true, isApprover: true, limit: null, rule: { enabled: true, threshold: 50_000 } };
+    expect(decide({ ...base, action: 'REFUND', amount: 93_500, bindsApprover: true }).reasons).toEqual(['RULE']);
+    expect(decide({ ...base, action: 'REFUND', amount: 49_999, bindsApprover: true }).required).toBe(false);
+    expect(decide({ ...base, action: 'REFUND', amount: 93_500, bindsApprover: true, rule: { enabled: false, threshold: 0 } }).required).toBe(false);
+    expect(decide({ ...base, action: 'REFUND', amount: 93_500 }).required).toBe(false);
+    expect(decide({ ...base, action: 'DISCOUNT', amount: 93_500, bindsApprover: true }).required).toBe(false);
+  });
+
+  it('iade eşiği aynı satışın bugünkü iadeleriyle birlikte tartılır', () => {
+    const base = { action: 'REFUND' as const, hasPermission: true, isApprover: false, limit: null, rule: { enabled: true, threshold: 50_000 } };
+    expect(decide({ ...base, amount: 20_000, refundedToday: 29_999 }).required).toBe(false);
+    const d = decide({ ...base, amount: 20_000, refundedToday: 30_000 });
+    expect(d.reasons).toEqual(['RULE']);
+    expect(d.details.join(' ')).toContain('500,00 ₺');
+  });
+
+  it('alınmış ödemeyi silmek iade sınırına uyar: onaycıyı da bağlar, iadelerle toplanır, bir kez sorulur', () => {
+    const rule = { enabled: true, threshold: 50_000 };
+    const base = { action: 'PAYMENT_DELETE' as const, hasPermission: true, isApprover: true, limit: null, rule: null, payoutRule: rule };
+    expect(decide({ ...base, amount: 50_000 })).toEqual({ required: true, reasons: ['RULE'], details: [expect.stringContaining('500,00 ₺ ve üstü')] });
+    expect(decide({ ...base, amount: 49_999 }).required).toBe(false);
+    expect(decide({ ...base, amount: 20_000, refundedToday: 10_000, voidedToday: 20_000 }).details.join(' ')).toContain('toplamı 500,00 ₺ oluyor');
+    expect(decide({ ...base, amount: 93_500, payoutRule: { enabled: false, threshold: 0 } }).required).toBe(false);
+    expect(decide({ ...base, amount: 93_500, payoutRule: null }).required).toBe(false);
+    // Bahşiş ödemeyle birlikte geri verilir.
+    expect(decide({ ...base, amount: 30_000, tip: 20_000 })).toMatchObject({ reasons: ['RULE'], details: [expect.any(String), 'Ödemeyle birlikte 200,00 ₺ bahşiş de geri verilir.'] });
+    expect(decide({ ...base, amount: 30_000, tip: 19_999 }).required).toBe(false);
+    // Kasiyerde ödeme silmenin kendi kuralı da açıksa yine tek sebep.
+    expect(decide({ ...base, amount: 93_500, isApprover: false, rule }).reasons).toEqual(['RULE']);
+    expect(decide({ ...base, action: 'REFUND', payoutRule: null, bindsApprover: true, rule, amount: 20_000, voidedToday: 30_000 }).reasons).toEqual(['RULE']);
+  });
+
   it('fiyat artışı kurala düşmez (tutar 0), düşüş yüzde limitine tabidir', () => {
     const limit = { ...noLimit, maxPriceDropPercent: 20 };
     expect(decide({ action: 'PRICE_DROP', amount: 0, percent: 0, hasPermission: true, isApprover: false, limit, rule: { enabled: true, threshold: 0 } }).required).toBe(false);

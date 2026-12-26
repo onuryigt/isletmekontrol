@@ -40,7 +40,7 @@ import { applyChannel } from './delivery/channels';
 import { lineTotal } from './money';
 import { loadMenuDefs } from './option-defs';
 import { OPEN_RETURN, refundParts } from './payments';
-import type { TicketCommandDto } from './pos.dto';
+import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { applyDuePrices } from './price-schedule';
 import { type ResolvedChild, resolveSelection, SelectionError } from './selection';
@@ -94,6 +94,7 @@ export const EVENT_LABEL: Record<string, string> = {
   PAYMENT_VOID: 'Ödeme silindi',
   PAYMENT_EDIT: 'Ödeme düzeltildi',
   PAYMENT_RETURN: 'Ödeme iade edildi',
+  PAYMENT_RESTORE: 'Silinen ödeme geri alındı',
   REOPEN: 'Adisyon yeniden açıldı',
   REFUND: 'İade',
   REFUND_RESULT: 'Cihaz iade sonucu',
@@ -530,11 +531,21 @@ export class PosPanelTicketsService {
   }
 
   /** Ödeme sil (yalnız açık adisyonda; motor kuralları). */
-  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody) {
+  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null } as TicketCommandDto);
+      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
+    } finally {
+      await this.release(ctx, id);
+    }
+  }
+
+  /** Yanlışlıkla silinen ödemeyi geri getirir (motor kuralları). */
+  async restorePayment(access: Access, id: string, paymentId: string) {
+    const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
+    try {
+      return { ticket: (await this.run(ctx, id, t.version, { type: 'PAYMENT_RESTORE', paymentId } as TicketCommandDto)).ticket };
     } finally {
       await this.release(ctx, id);
     }
@@ -544,10 +555,10 @@ export class PosPanelTicketsService {
    * Kasası sayılmış ödemeyi açık adisyonda iade et (iadenin yetkisi ve onay
    * kuralı). Para bugünden çıktığı için onaylı eski kapanış buna engel değildir.
    */
-  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody) {
+  async returnPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_REFUND');
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null } as TicketCommandDto);
+      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_RETURN', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
     } finally {
       await this.release(ctx, id);

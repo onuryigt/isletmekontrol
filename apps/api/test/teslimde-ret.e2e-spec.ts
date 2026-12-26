@@ -11,9 +11,9 @@ import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 describe('teslimde geri çevrilen mal', () => {
-  let app: INestApplication, db: Client, A: SignedUp, B: SignedUp, depo: string, kg: string, cat: string, supplier: string, no = 0;
+  let app: INestApplication, db: Client, A: SignedUp, B: SignedUp, depo: string, arka: string, kg: string, cat: string, supplier: string, no = 0;
   const api = (p = A) => as(app, p.token, p.accountId);
-  const level = async (productId: string) => (await db.query('SELECT COALESCE(sum(quantity),0)::float8 AS q FROM stock_levels WHERE warehouse_id = $1 AND product_id = $2', [depo, productId])).rows[0].q as number;
+  const level = async (productId: string, warehouse = depo) => (await db.query('SELECT COALESCE(sum(quantity),0)::float8 AS q FROM stock_levels WHERE warehouse_id = $1 AND product_id = $2', [warehouse, productId])).rows[0].q as number;
   const product = async (name: string) => (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name, unitId: kg }).expect(201)).body.id as string;
   const order = async (productId: string, quantity = 10, supplierId = supplier) => {
     const o = (await api().post('/purchasing/orders').send({ warehouseId: depo, supplierId, lines: [{ productId, unitId: kg, quantity, unitPrice: 1_000 }] }).expect(201)).body;
@@ -21,9 +21,9 @@ describe('teslimde geri çevrilen mal', () => {
     return { id: o.id as string, line: o.lines[0].id as string };
   };
   const receive = (id: string, line: object, receiptCount?: number) => api().post(`/purchasing/orders/${id}/receipts`).send({ ...(receiptCount !== undefined && { receiptCount }), lines: [line] });
-  const invoice = async (productId: string, quantity: number, unitPrice = 1_000) =>
-    (await api().post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplier, documentNo: `RET2027${String(++no).padStart(9, '0')}`, documentDate: today(), stockWarehouseId: depo,
-      lines: [{ productName: 'Kalem', quantity, unit: 'Kg', unitPrice, vatRate: 1, stockProductId: productId, stockUnitId: kg }] }).expect(201)).body.id as string;
+  const invoice = async (productId: string, quantity: number, unitPrice = 1_000, documentDate = today(), { second, warehouse = depo }: { second?: number; warehouse?: string } = {}) =>
+    (await api().post('/finance/invoices').send({ branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplier, documentNo: `RET2027${String(++no).padStart(9, '0')}`, documentDate, stockWarehouseId: warehouse,
+      lines: [quantity, ...(second ? [second] : [])].map((n) => ({ productName: 'Kalem', quantity: n, unit: 'Kg', unitPrice, vatRate: 1, stockProductId: productId, stockUnitId: kg })) }).expect(201)).body.id as string;
   const newSupplier = async (name: string) => (await api().post('/finance/parties').send({ businessId: A.businessId, name, isSupplier: true }).expect(201)).body.id as string;
   const card = async (id = supplier) => (await api().get(`/purchasing/scorecard/${id}`).expect(200)).body;
 
@@ -36,6 +36,7 @@ describe('teslimde geri çevrilen mal', () => {
     for (const m of ['STOCK', 'FINANCE']) await api().put('/modules/' + m).send({ enabled: true }).expect(200);
     kg = (await api().get('/stock/units').expect(200)).body.items.find((u: any) => u.abbreviation === 'kg').id;
     depo = (await api().get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.isSales).id;
+    arka = (await api().post('/stock/warehouses').send({ branchId: A.branchId, name: 'Arka depo' }).expect(201)).body.id;
     cat = (await api().post('/stock/categories').send({ businessId: A.businessId, name: 'Sebze' }).expect(201)).body.id;
     supplier = await newSupplier('Hal Toptan');
   });
@@ -255,6 +256,122 @@ describe('teslimde geri çevrilen mal', () => {
     expect(await level(p)).toBe(12);
   });
 
+  it('iki faturadan düşülen ret kendi partisine ve gününe döner', async () => {
+    const lots = async (id: string) => Object.fromEntries((await db.query('SELECT lot_no AS n, remaining::float8 AS r FROM stock_lots WHERE product_id = $1 AND remaining <> 0', [id])).rows.map((x) => [x.n, x.r]));
+    const d = new Date(`${today()}T00:00:00Z`); d.setUTCDate(0);
+    const last = d.toISOString().slice(0, 10);
+    for (const [name, prices] of [['Kaşar', [1_000, 2_000]], ['Lor', [1_000, 1_000]]] as const) {
+      const p = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name, unitId: kg, trackLots: true }).expect(201)).body.id as string;
+      await stockIn(p, 5, 500, { lotNo: 'ESKI', expiryDate: '2099-01-05' });
+      const o = await order(p), a = await invoice(p, 4, prices[0]), b = await invoice(p, 6, prices[1], last);
+      for (const inv of [a, b]) { await approve(inv); await match(o.id, inv); }
+      await receive(o.id, reject(o.line, 0, 10), 0).expect(201);
+      expect(await lots(p)).toEqual({ ESKI: 5 });
+      for (const [x, y] of [[a, b], [b, a]]) {
+        await unapprove(x); expect([name, await lots(p)]).toEqual([name, { ESKI: 5 }]);
+        // Ortalama gün gün hesaplanır; iki günün yalnız biri geri alınmışken bakılmaz.
+        await unapprove(y); expect([name, await lots(p), await average(p)]).toEqual([name, { ESKI: 5 }, 500]);
+        await approve(y); expect([name, await lots(p)]).toEqual([name, { ESKI: 5 }]);
+        await approve(x); expect([name, await lots(p), await average(p)]).toEqual([name, { ESKI: 5 }, 500]);
+      }
+    }
+  });
+
+  it('iki ayrı teslimin reddi aynı fatura girişinden iki kez düşülmez', async () => {
+    for (const [first, second] of [[6, 4], [3, 7]]) {
+      const p = await product(`Ceviz ${first}`), o = await order(p), a = await invoice(p, 4, 1_000), b = await invoice(p, 6, 2_000, today(), { warehouse: arka });
+      await stockIn(p, 5, 500);
+      for (const inv of [a, b]) { await approve(inv); await match(o.id, inv); }
+      const state = async () => [await level(p), await level(p, arka), await average(p)];
+      await receive(o.id, reject(o.line, 0, first), 0).expect(201);
+      await receive(o.id, reject(o.line, 0, second), 1).expect(201);
+      expect([first, await state()]).toEqual([first, [5, 0, 500]]);
+      for (const step of [() => unapprove(b), () => unapprove(a), () => approve(b), () => approve(a)]) { await step(); expect([first, await state()]).toEqual([first, [5, 0, 500]]); }
+    }
+  });
+
+  it('düşülen mal, çıktığı fatura ayrılınca oradan döner; öteki faturanın payına dokunulmaz', async () => {
+    for (const first of [true, false]) {
+      const p = await product(`Kaju ${first}`), o = await order(p), a = await invoice(p, 5), b = await invoice(p, 5, 2_000, today(), { warehouse: arka });
+      for (const inv of [a, b]) { await approve(inv); expect((await link(inv, o.line, 5)).status).toBe(200); }
+      const state = async () => [await level(p), await level(p, arka)];
+      for (const n of [0, 1]) await receive(o.id, reject(o.line, 0, 5), n).expect(201);
+      expect(await state()).toEqual([0, 0]);
+      const x = first ? a : b;
+      await unapprove(x); expect(await state()).toEqual([0, 0]);
+      await approve(x); expect(await state()).toEqual([0, 0]);
+    }
+  });
+
+  it('giden faturadan düşülen ret, siparişin başka faturasında yer varsa oradan düşülür', async () => {
+    const p = await product('Çiğ badem'), o = await order(p), a = await invoice(p, 10), b = await invoice(p, 10, 2_000, today(), { warehouse: arka });
+    for (const inv of [a, b]) { await approve(inv); await match(o.id, inv); }
+    await receive(o.id, reject(o.line, 0, 10), 0).expect(201);
+    // Yalnız bir faturanın malı düştü; onun onayı kalkınca ret ötekinden düşer.
+    await unapprove((await level(p)) === 0 ? a : b);
+    expect([await level(p), await level(p, arka)]).toEqual([0, 0]);
+  });
+
+  it('iki siparişe bağlı ortak faturadan her sipariş kendi payı kadar düşer', async () => {
+    const p = await product('Ortak fındık'), x = await order(p), y = await order(p), a = await invoice(p, 10), b = await invoice(p, 10, 2_000, today(), { warehouse: arka });
+    for (const inv of [a, b]) {
+      await approve(inv);
+      const l = (await db.query('SELECT id FROM ledger_invoice_lines WHERE invoice_id = $1', [inv])).rows[0].id;
+      await api().put(`/purchasing/invoices/${inv}/links`).send({ note: 'Fark biliniyor', links: [x, y].map((o) => ({ invoiceLineId: l, orderLineId: o.line, quantity: 5 })) }).expect(200);
+    }
+    const state = async () => [await level(p), await level(p, arka)];
+    const both = await Promise.all([x, y].map((o) => receive(o.id, reject(o.line, 0, 10), 0)));
+    expect(both.map((r) => r.status)).toEqual([201, 201]);
+    expect(await state()).toEqual([0, 0]);
+    for (const step of [() => unapprove(a), () => approve(a), () => unapprove(b), () => approve(b)]) { await step(); expect(await state()).toEqual([0, 0]); }
+  });
+
+  it('girişi yazılmamış eski ret de çıktığı depoya döner', async () => {
+    for (const first of [0, 1]) {
+      const p = await product(`Eski ret ${first}`), o = await order(p), a = await invoice(p, 5), b = await invoice(p, 5, 2_000, today(), { warehouse: arka });
+      await stockIn(p, 5, 500);
+      for (const inv of [a, b]) { await approve(inv); await match(o.id, inv); }
+      await receive(o.id, reject(o.line, 0, 10), 0).expect(201);
+      await db.query("UPDATE stock_movements SET origin_id = NULL WHERE product_id = $1 AND source_type = 'PURCHASE_REJECT'", [p]);
+      const state = async () => [await level(p), await level(p, arka)];
+      expect(await state()).toEqual([5, 0]);
+      for (const inv of first ? [b, a] : [a, b]) for (const step of [unapprove, approve]) { await step(inv); expect(await state()).toEqual([5, 0]); }
+    }
+  });
+
+  it('aynı iki ürünü tersine alan ve geri çeviren teslimler birbirini kilitlemez', async () => {
+    const p = await product('Çapraz bir'), q = await product('Çapraz iki');
+    for (let n = 0; n < 6; n++) {
+      const o = await Promise.all([[p, q], [q, p]].map(async (ids) => {
+        const b = (await api().post('/purchasing/orders').send({ warehouseId: depo, supplierId: supplier, lines: ids.map((productId) => ({ productId, unitId: kg, quantity: 5, unitPrice: 1_000 })) }).expect(201)).body;
+        await api().post(`/purchasing/orders/${b.id}/approve`).expect(201);
+        return { id: b.id as string, lines: b.lines.map((l: any) => l.id) as string[] };
+      }));
+      // Faturada yalnız geri çevrilecek mal var: birinci siparişin q'su, ikincinin p'si.
+      const inv = await invoice(q, 5), other = await invoice(p, 5);
+      for (const [i, order] of [[inv, o[0]], [other, o[1]]] as const) {
+        await approve(i);
+        const l = (await db.query('SELECT id FROM ledger_invoice_lines WHERE invoice_id = $1', [i])).rows[0].id;
+        await api().put(`/purchasing/invoices/${i}/links`).send({ note: 'x', links: [{ invoiceLineId: l, orderLineId: order.lines[1], quantity: 5 }] }).expect(200);
+      }
+      const both = await Promise.all(o.map((x) => api().post(`/purchasing/orders/${x.id}/receipts`).send({ receiptCount: 0, lines: [{ orderLineId: x.lines[0], quantity: 5 }, reject(x.lines[1], 0, 5)] })));
+      expect(both.map((r) => r.status)).toEqual([201, 201]);
+      expect([await level(p), await level(q)]).toEqual([5 * (n + 1), 5 * (n + 1)]);
+    }
+  });
+
+  it('faturada iki satır olan ürünün reddi iki partiden de düşer', async () => {
+    const p = (await api().post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name: 'Tulum', unitId: kg, trackLots: true }).expect(201)).body.id as string;
+    const o = await order(p, 12), inv = await invoice(p, 7, 1_000, today(), { second: 5 });
+    await stockIn(p, 5, 1_000, { lotNo: 'ESKI', expiryDate: '2099-01-05' });
+    await approve(inv); await match(o.id, inv);
+    await receive(o.id, reject(o.line, 0, 12), 0).expect(201);
+    const lots = async () => (await db.query('SELECT lot_no AS n, remaining::float8 AS r FROM stock_lots WHERE product_id = $1 AND remaining <> 0', [p])).rows;
+    expect(await lots()).toEqual([{ n: 'ESKI', r: 5 }]);
+    await unapprove(inv); expect(await lots()).toEqual([{ n: 'ESKI', r: 5 }]);
+    await approve(inv); expect(await lots()).toEqual([{ n: 'ESKI', r: 5 }]);
+  });
+
   it('teslimin ayı kapandıysa bu ayın faturası yine geri alınır, eşlenir ve onaylanır', async () => {
     const d = new Date(`${today()}T00:00:00Z`); d.setUTCDate(0);
     const last = d.toISOString().slice(0, 10);
@@ -267,7 +384,17 @@ describe('teslimde geri çevrilen mal', () => {
     await approve(inv); await match(o.id, inv); await o.take();
     const q = await product('Badem'), x = await old(q, (id) => reject(id, 0, 10)), late = await invoice(q, 10);
     await approve(late); await x.take();
+    // Aynı fiyatlı iki fatura, girişleri farklı ayda: açık aydaki geri alınırken kapalı güne yazılmaz.
+    const pairs: { product: string; open: string }[] = [];
+    for (const [name, openFirst] of [['Antep', true], ['Siirt', false]] as const) {
+      const r = await product(name), y = await old(r, (id) => reject(id, 0, 10)), dates = openFirst ? [today(), last] : [last, today()];
+      const made = [await invoice(r, 5, 1_000, dates[0]), await invoice(r, 5, 1_000, dates[1])];
+      for (const i of made) { await approve(i); await match(y.id, i); }
+      await y.take();
+      pairs.push({ product: r, open: made[openFirst ? 0 : 1] });
+    }
     await api().post('/accounting/periods/close').send({ businessId: A.businessId, period: last.slice(0, 7), acceptPending: true, note: 'Ay sonu' }).expect(201);
+    for (const x of pairs) { await unapprove(x.open); expect(await level(x.product)).toBe(0); await approve(x.open); expect(await level(x.product)).toBe(0); }
     await unapprove(inv); expect(await level(p)).toBe(0);
     await approve(inv); expect(await level(p)).toBe(7);
     await match(x.id, late); expect(await level(q)).toBe(0);

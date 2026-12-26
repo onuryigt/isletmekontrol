@@ -9,9 +9,13 @@
  *
  * POS_APPROVE yetkisi olan kişi (onaycı) kendi işleminde kurallardan ve rol
  * limitlerinden muaftır; yine de işlemin kendi yetkisi gerekir (yoksa başka
- * bir onaycı onaylar). Onaylayan kişide hem POS_APPROVE hem işlemin yetkisi
- * bulunmalıdır ve isteyenle aynı kişi olamaz.
+ * bir onaycı onaylar). İade ayrıdır: işletme ayarı kapatmadıkça iade kuralı
+ * onaycıyı da bağlar, yalnız hesap sahibi beklemez. Alınmış ödemeyi silmek de
+ * (ayrı ayarla) aynı iade sınırına uyar. Onaylayan kişide hem POS_APPROVE hem
+ * işlemin yetkisi bulunmalıdır ve isteyenle aynı kişi olamaz.
  */
+
+import { tmsg } from '../i18n/msg';
 
 /** Onay kuralı işlemleri: Kardo'nun 7 işlemi + iade; POS-5: ödeme düzenleme ve yeniden açma. */
 export const APPROVAL_ACTIONS = ['LINE_VOID', 'TICKET_CANCEL', 'TREAT', 'PRICE_DROP', 'PAYMENT_DELETE', 'WASTE', 'DISCOUNT', 'REFUND', 'PAYMENT_EDIT', 'REOPEN'] as const;
@@ -88,8 +92,23 @@ export interface DecisionInput {
   limit: RoleLimitValues | null;
   /** Bugün bu kişinin aynı türde yaptıkları (günlük limit). */
   usedToday?: { amount: number; count: number };
+  /** Bu işlemdeki kalem sayısı; boşsa 1. */
+  count?: number;
   rule: { enabled: boolean; threshold: number } | null;
+  /** İade kuralı onay yetkisi olan bu kişiye de uygulanır. */
+  bindsApprover?: boolean;
+  /** Aynı satışta bugün daha önce iade edilen tutar: eşik toplamla karşılaştırılır. */
+  refundedToday?: number;
+  /** Aynı satışta bugün silinen alınmış ödemeler: iadelerle birlikte toplanır. */
+  voidedToday?: number;
+  /** Silinen ödemenin bahşişi: müşteriye ödemeyle birlikte döner, sınıra girer. */
+  tip?: number;
+  /** Alınmış ödemeyi silmede iade kuralı (hesap sahibi hariç herkese). */
+  payoutRule?: { enabled: boolean; threshold: number } | null;
 }
+
+/** Aynı satıştan bugün çıkan parayla birlikte iade sınırı aşılıyor mu. */
+export const overRefundLimit = (rule: { enabled: boolean; threshold: number } | null | undefined, amount: number, before: number) => !!rule?.enabled && amount > 0 && before + amount >= rule.threshold;
 
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 
@@ -118,7 +137,7 @@ export function decide(i: DecisionInput): Decision {
         details.push(`Rol limiti: günde en çok ${tl(l.maxTreatDaily)} ikram (bugün ${tl(i.usedToday?.amount ?? 0)}).`);
       }
       if (i.action === 'LINE_VOID' || i.action === 'WASTE' || i.action === 'TICKET_CANCEL') {
-        if (l.maxVoidCountDaily !== null && (i.usedToday?.count ?? 0) + 1 > l.maxVoidCountDaily) {
+        if (l.maxVoidCountDaily !== null && (i.usedToday?.count ?? 0) + (i.count ?? 1) > l.maxVoidCountDaily) {
           reasons.add('LIMIT');
           details.push(`Rol limiti: günde en çok ${l.maxVoidCountDaily} iptal (bugün ${i.usedToday?.count ?? 0}).`);
         }
@@ -132,10 +151,26 @@ export function decide(i: DecisionInput): Decision {
         details.push(`Rol limiti: fiyat en çok %${l.maxPriceDropPercent} düşürülebilir.`);
       }
     }
-    if (i.rule?.enabled && i.amount >= i.rule.threshold && i.amount > 0) {
+  }
+  const before = (i.refundedToday ?? 0) + (i.voidedToday ?? 0);
+  const out = i.amount + (i.tip ?? 0);
+  const totalToday = () => i.voidedToday
+    ? tmsg('Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.', { tutar: tl(before + out) })
+    : `Bu satışta bugünkü iadelerin toplamı ${tl(before + i.amount)} oluyor.`;
+  if (!i.isApprover || (i.action === 'REFUND' && i.bindsApprover)) {
+    if (i.rule?.enabled && (i.action === 'REFUND' ? before : 0) + i.amount >= i.rule.threshold && i.amount > 0) {
       reasons.add('RULE');
       details.push(i.rule.threshold > 0 ? `İşletme kuralı: ${tl(i.rule.threshold)} ve üstü onay ister.` : 'İşletme kuralı: bu işlem her zaman onay ister.');
+      if (i.action === 'REFUND' && before && i.rule.threshold > 0) details.push(totalToday());
     }
+  }
+  if (i.payoutRule && overRefundLimit(i.payoutRule, out, before)) {
+    reasons.add('RULE');
+    details.push(i.payoutRule.threshold > 0
+      ? tmsg('Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.', { tutar: tl(i.payoutRule.threshold) })
+      : tmsg('Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.'));
+    if (i.tip) details.push(tmsg('Ödemeyle birlikte {tutar} bahşiş de geri verilir.', { tutar: tl(i.tip) }));
+    if (before && i.payoutRule.threshold > 0) details.push(totalToday());
   }
   return { required: reasons.size > 0, reasons: [...reasons], details };
 }

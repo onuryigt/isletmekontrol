@@ -92,6 +92,7 @@ describe('POS-1b katalog ekleri', () => {
       shortcutKey: null,
       loyaltyAllowed: true,
       allowTip: false,
+      tipMaxPercent: null,
       terminal: true,
       permission: null,
       shortcut: null,

@@ -34,9 +34,9 @@ import { EmailVerificationService, markEmailVerified } from './email-verificatio
 import { SessionsService } from '../account/sessions.service';
 import { TwoFactorService } from '../account/two-factor.service';
 import { t } from '../i18n/dictionary';
-import { emailText } from '../members/login-type';
 import { accountSettingUp } from '../onboarding/onboarding.service';
 import { looksAutomated } from './form-guard';
+import { emailText } from '../members/login-type';
 
 const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 

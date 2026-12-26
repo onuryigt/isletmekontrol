@@ -47,7 +47,7 @@ function server(rows: Row[], t: Terms, promos: Promo[], now: string, frozenPromo
   }
   const pricing = priceOf({
     discountType: t.discount?.type, discountValue: t.discount?.value, discountMaxAmount: t.discount?.maxAmount, serviceChargeType: t.service?.type, serviceChargeValue: t.service?.value,
-    guestCount: t.guests, promoDiscount: frozenPromo ?? res!.ticket.amount, lines: priceLines(rows),
+    guestCount: t.guests, extraDiscounts: [], promoDiscount: frozenPromo ?? res!.ticket.amount, lines: priceLines(rows),
   });
   return { rows, pricing, promo: res };
 }

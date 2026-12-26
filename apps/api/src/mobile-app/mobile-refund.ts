@@ -41,6 +41,12 @@ export interface Reserve {
   clientRequestId?: string | null;
 }
 
+/** Adisyondan yapılan iadenin kimliği; adisyondan geçmeyen iadede tutar ayrılmadan önce tartılacak onay kuralı. */
+export interface PreparedRefund {
+  refundId?: string;
+  gate?: (tx: Tx, amount: number) => Promise<unknown>;
+}
+
 /** Tutarı ayırır; ödeme alınmış değilse ya da kalan yetmiyorsa null. */
 export async function reserveRefund(tx: Tx, p: Pick<MobilePayment, 'id' | 'accountId' | 'businessId'>, r: Reserve): Promise<MobilePaymentRefund | null> {
   const n = await tx.$executeRaw`

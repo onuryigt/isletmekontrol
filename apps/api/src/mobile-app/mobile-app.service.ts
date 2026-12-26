@@ -31,7 +31,7 @@ import { joinScope, joinToken } from '../pos/loyalty-join.controller';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { lockMembers, lockRequest, refuseReused, requestReused } from './mobile-repeat';
 import { answered, MOBILE_PAY_PROVIDER, MobilePayProvider, requireMobilePay } from './mobile-pay';
-import { ATTEMPT_MS, CloseAction, leftOf, reserveRefund, settleRefund } from './mobile-refund';
+import { ATTEMPT_MS, CloseAction, leftOf, PreparedRefund, reserveRefund, settleRefund } from './mobile-refund';
 import { openConnectionSecret, sealConnectionSecret } from '../pos-hub/secret';
 import { allowedEndpoint, generatePushKeys, MOBILE_PUSH_SENDER, PushKeys, PushSender } from './web-push';
 import { tmsg } from '../i18n/msg';
@@ -808,17 +808,19 @@ export class MobileAppService {
    * gelen ikinci istek 409 alır. Adisyondaki ödemesi önce `beforeRefund` ile silinir; iade orada ayrılmışsa
    * (`prepared`) burada yalnız sonuca bağlanır.
    */
-  async closePayment(access: Access, businessId: string, id: string, action: CloseAction, reason: string, clientRequestId?: string | null, prepared?: string | null) {
+  async closePayment(access: Access, businessId: string, id: string, action: CloseAction, reason: string, clientRequestId?: string | null, prepared: PreparedRefund = {}) {
     requireMobilePay(this.pay);
     const why = reason.trim().slice(0, 200);
     const start = await this.db.run(access, async (tx) => {
       await this.business(tx, access, businessId);
       const key = await lockRequest(tx, clientRequestId);
+      // Kilit sırası adisyon komutuyla aynıdır: önce adisyon, sonra uygulama ödemesi.
+      await tx.$queryRaw`SELECT 1 FROM pos_tickets WHERE id = (SELECT ticket_id FROM mobile_payments WHERE id = ${id}::uuid AND account_id = ${access.accountId}::uuid) FOR UPDATE`;
       // Adisyona işleme ve iade bu satırda sıraya girer: aşağıdaki karar ödemenin son hâline göredir.
       await tx.$queryRaw`SELECT 1 FROM mobile_payments WHERE id = ${id}::uuid FOR UPDATE`;
       const p = await tx.mobilePayment.findFirst({ where: { id, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
-      if (prepared) return { refundId: prepared, repeat: false, retry: false };
+      if (prepared.refundId) return { refundId: prepared.refundId, repeat: false, retry: false };
       const prev = key && (await tx.mobilePaymentRefund.findFirst({ where: { clientRequestId: key } }));
       if (prev) {
         if (prev.paymentId !== p.id || prev.closeAction !== action || prev.reason !== why) requestReused();
@@ -834,6 +836,8 @@ export class MobileAppService {
       if (owed) return { refundId: owed.id, repeat: false, retry: true };
       // `beforeRefund` baktıktan sonra adisyona işlendi: adisyondan silinmeden iade edilirse hesap ödenmiş kalır.
       if (p.ticketPaymentId && (await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } }))?.status === 'SUCCESS') throw new ConflictException('Ödeme bu arada değişti.');
+      // Onay, tutarın ayrıldığı işlemde bir kez tartılır; reddedilirse hiçbir şey yazılmaz.
+      if (leftOf(p) > 0) await prepared.gate?.(tx, leftOf(p));
       const r = leftOf(p) > 0 && (await reserveRefund(tx, p, { amount: leftOf(p), reason: why, byName: (await actorName(tx, access)) || 'Panel', byMembershipId: access.membershipId, ticketAction: 'NONE', closeAction: action, clientRequestId: key }));
       if (!r) throw new ConflictException('Bu ödemenin iadesi zaten sürüyor ya da tamamlandı.');
       return { refundId: r.id, repeat: false, retry: false };
