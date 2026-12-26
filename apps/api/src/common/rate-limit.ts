@@ -179,6 +179,10 @@ export const LIMITS = {
   kioskPair: [{ name: 'kiosk-pair', limit: 20, windowSec: 15 * MIN, by: ['ip'] }],
   /** Kiosk her 20 sn'de yeni QR ister; aynı ağda birden çok kiosk olabilir. */
   kioskQr: [{ name: 'kiosk-qr', limit: 900, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Kasa personeli ekleme: yanıt, PIN'in şubede kullanıldığını söyler; deneme sayısı sınırlı kalsın. */
+  tillStaffCreate: [{ name: 'till-staff-create', limit: 60, windowSec: HOUR, by: ['user'] }],
+  /** PIN verme (yönetici ve kişinin kendisi): her istek şubedeki PIN'lerle tek tek karşılaştırma yapar. */
+  staffPinSet: [{ name: 'staff-pin-set', limit: 120, windowSec: HOUR, by: ['user'] }],
   /** Personelin QR okutması: şubede herkes aynı ağdan gelir, sınır kişi başına. */
   qrScan: [{ name: 'qr-scan', limit: 30, windowSec: 15 * MIN, by: ['ip', 'user'] }],
 } satisfies Record<string, RateRule[]>;

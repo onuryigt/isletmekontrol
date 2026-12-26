@@ -171,6 +171,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   'TOTAL': ['TOTAAL','ИТОГО','JAMI','SUMA','TOTAL','UKUPNO'],
   'Take payment': ['Afrekenen','Принять оплату','To‘lov olish','Przyjmij płatność','Încasează','Naplati'],
   'Split / other': ['Delen / meer','Разделить / ещё','Bo‘lish / boshqa','Podziel / inne','Împarte / altele','Podeli / drugo'],
+  'Payments': ['Betalingen','Платежи','To‘lovlar','Płatności','Plăți','Plaćanja'],
   'Close ticket': ['Bon sluiten','Закрыть счёт','Hisobni yopish','Zamknij rachunek','Închide nota','Zatvori račun'],
   'Paid. Ticket still open. Do not charge again.': ['Betaald. Bon open. Niet opnieuw afrekenen.','Оплачено. Счёт открыт. Не берите оплату повторно.','To‘landi. Hisob ochiq. Qayta to‘lov olmang.','Zapłacono. Rachunek otwarty. Nie pobieraj ponownie.','Plătit. Nota e deschisă. Nu încasați din nou.','Plaćeno. Račun je otvoren. Ne naplaćujte ponovo.'],
   'Amount': ['Bedrag','Сумма','Summa','Kwota','Sumă','Iznos'],

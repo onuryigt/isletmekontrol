@@ -412,6 +412,8 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 
 **İade:**
 - Yalnız PAID adisyonda; açık adisyonda ödeme silinir ya da kasası sayıldıysa `PAYMENT_RETURN` ile iade edilir (400 `POS_REFUND_INVALID`).
+- Onay: iade kuralı onay yetkisi olan kişiye de uygulanır ve eşik aynı satışın bugünkü iadeleriyle toplanarak tartılır; hesap sahibi beklemez. Alınmış ödemeyi silmek de aynı sınıra uyar. Ayrıntı: `docs/pos-4.md`, "Büyük iadede ikinci onay" ve "Alınmış ödemeyi silmede ikinci onay".
+- Kısmi iadede servis ücreti dönmüyorsa iade penceresi bunu yazar.
 - Tutar (`refund-quote.ts`): kısmide kalemlerin net payı ve servis ücretinden payı, tam iadede kalan tahsilatın tamamı. Servis kalemlere net tutarlarıyla bir kez paylaştırılır ve birikimli adetle iade edilir; parçaların toplamı sıradan bağımsız olarak ödenene eşittir. Tutarı olan bütün kalemleri kapatan kısmi iade kalanın tamamını verir. İade yalnız tahsil edilenden: Ödenmez ve personel puanı yazılan pay ile bahşiş geri verilmez.
 - Puanla ödenen pay: kalemin tutarı satışta kalan parası ve puan payı olarak ikiye ayrılır; para yönteminden, puan üyeye döner. Ödül ürününde aynı kalemin önce ödül adedi puanıyla döner. Örnek: 300 + 100 liralık adisyonda 120 puan ve 280 nakit varsa 100 liralık kalemin iadesi 70 nakit ve 30 puandır.
 - Hiç para alınmamış kalem (Ödenmez, personel puanı, ikram) tek başına iade edilmez: `POS_REFUND_INVALID`, "İade tutarı sıfır." Tam iadede ya da parası alınan bir kalemle birlikte seçilince 0 tutarla döner; adedi iade edilmiş sayılır, `restock` açıksa stoğa girer. Adisyonda iade edilecek tahsilat kalmadıysa stok panelden düzeltilir.
@@ -523,6 +525,8 @@ Sipariş terminali ödeme alamaz (403 `TERMINAL_ROLE`); yetkisiz kişi 403 `POS_
 | `POS_SPLIT_INVALID`, `POS_SPLIT_NONE`, `POS_SPLIT_DONE` | 400 | Kişi sayısı 2–999 dışı, geçersiz parça; bölme yok; paylar bitti |
 | `POS_TENDERED_SHORT` | 400 | Biçimsiz ödemede eksik nakit |
 | `POS_TIP_DISABLED`, `POS_TIP_NOT_ALLOWED` | 400 | Bahşiş kapalı / yöntem bahşiş almaz |
+| `POS_TIP_LIMIT` | 400 | Bahşiş yöntemin yüzde tavanını aşıyor |
+| `POS_METHOD_ROLE` | 403 | Yöntem kişinin rolüne kapalı (`docs/sozlesme/odeme-yontemi-kurallari.md`) |
 | `POS_SKIP_VALIDATION_REJECTED` | 400 | İstemci cihaz doğrulamasını atlamak istedi |
 | `TERMINAL_UNAVAILABLE` | 409 | Sürücü yok ve yöntem entegrasyonsuz kapatılamaz |
 | `PAYMENT_VOID_FAILED` | 409 | Cihaz iptali reddetti; ödeme geçerli kaldı |

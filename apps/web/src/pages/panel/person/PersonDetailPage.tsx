@@ -113,7 +113,7 @@ export function PersonDetailPage() {
           </Typography>
           <Typography variant="body2" sx={{ color: ds.ink3, mt: 0.25 }}>
             {[
-              p.user.email,
+              p.loginType === 'TILL' ? translate('Kasa personeli') : p.user.email,
               p.user.phone,
               p.state === 'DEPARTED'
                 ? translate('{tarih} tarihinde ayrıldı', { tarih: p.leftOn ? fmtDate(p.leftOn) : '' }) + (p.leaveReason ? ` · ${translate(DEPARTURE_REASON_LABEL[p.leaveReason])}` : '') + (p.seniority ? ` · ${translate('{sure} çalıştı', { sure: p.seniority.text })}` : '')

@@ -83,7 +83,7 @@ export function refundShares(r: { lines: RefundLine[]; payments: { kind?: string
 const BATCH = 1000;
 const DISCOUNT = { discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true } as const;
 const TICKET_FIELDS = {
-  id: true, ...DISCOUNT, serviceChargeType: true, serviceChargeValue: true, guestCount: true,
+  id: true, ...DISCOUNT, extraDiscounts: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true,
   lines: { select: { id: true, kind: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, removedAt: true, ...DISCOUNT } },
   refunds: { where: { kind: { not: OPEN_RETURN }, saleId: { not: null } }, orderBy: { seq: 'asc' }, select: { payments: true, lines: true } },
 } satisfies Prisma.PosTicketSelect;

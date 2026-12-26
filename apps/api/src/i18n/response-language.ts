@@ -4,7 +4,8 @@
  * Bütün hata yanıtları (Nest'in istisna süzgeci, veritabanı hata süzgeci,
  * kimlik kapısı, doğrulama) sonunda `res.json` ile yazılır. Bu ara katman
  * durum kodu 400 ve üstü olan JSON yanıtın yalnız `message` alanını (metin ya
- * da metin dizisi) istek diline çevirir. Hata kodu (`code`), durum kodu ve
+ * da metin dizisi) ve onay isteyen yanıtın kişiye gösterilen gerekçelerini
+ * (`details`) istek diline çevirir. Hata kodu (`code`), durum kodu ve
  * diğer alanlar değişmez. Türkçe istekte gövdeye hiç dokunulmaz: yanıt bayt
  * bayt aynıdır.
  */
@@ -16,17 +17,22 @@ import { requestLanguageSync, resolveRequestLanguage, runWithRequestLanguage, ty
 
 export function translateErrorBody<T>(body: T, lang: Lang): T {
   if (lang === 'tr' || !body || typeof body !== 'object' || Array.isArray(body)) return body;
-  const b = body as Record<string, unknown>;
+  let b = body as Record<string, unknown>;
+  if (b.approvalRequired === true && Array.isArray(b.details) && b.details.every((d) => typeof d === 'string')) {
+    const details = b.details as string[];
+    const next = details.map((d) => translateText(lang, d));
+    if (next.some((d, i) => d !== details[i])) b = { ...b, details: next };
+  }
   const message = b.message;
   if (typeof message === 'string') {
     const next = translateText(lang, message);
-    return next === message ? body : ({ ...b, message: next } as T);
+    return next === message ? (b as T) : ({ ...b, message: next } as T);
   }
   if (Array.isArray(message) && message.every((m) => typeof m === 'string')) {
     const next = (message as string[]).map((m) => translateText(lang, m));
-    return next.every((m, i) => m === message[i]) ? body : ({ ...b, message: next } as T);
+    return next.every((m, i) => m === message[i]) ? (b as T) : ({ ...b, message: next } as T);
   }
-  return body;
+  return b as T;
 }
 
 export function responseLanguageMiddleware(db?: PrismaService) {

@@ -37,6 +37,9 @@ export function resolveRule(rules: RuleRow[], action: string, branchId: string, 
   return biz ? { enabled: biz.enabled, threshold: biz.threshold, scope: 'BUSINESS' } : null;
 }
 
+/** Kural gevşiyor mu: kapanıyor ya da eşiği yükseliyor. */
+export const loosens = (before: ResolvedRule | null, after: ResolvedRule | null) => !!before?.enabled && (!after?.enabled || after.threshold > before.threshold);
+
 /** Karar süresinin üst sınırı (terminal saatine güvenilmez; eski istekler kırpılır). */
 export const DECISION_WINDOW_MS = 2 * 3_600_000;
 

@@ -89,6 +89,22 @@ describe('k4-sadakat 6 · kısmi iade penceresi', () => {
     expect(await dialog.findByText('Bu adisyonda puan ya da başka bir ödeme daha var. İadeyi kasadan, adisyondan yapın.')).toBeInTheDocument();
   });
 
+  it('sunucu ikinci onay isterse onay penceresi açılır; aynı iade PIN ile yeniden gider', async () => {
+    mount(open);
+    post.mockRejectedValueOnce(new ApiError(403, 'İade için yönetici onayı gerekli.', 'POS_APPROVAL_REQUIRED', { action: 'REFUND', actionLabel: 'İade', amount: 2550, reasons: ['RULE'], details: ['İşletme kuralı: 20,00 ₺ ve üstü onay ister.'], approvers: [{ membershipId: 'm2', name: 'Banu Yönetici' }] }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Kısmi iade' }));
+    fireEvent.change(await dialog.findByRole('textbox', { name: 'İade tutarı (TL)' }), { target: { value: '25,50' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: /İade nedeni/ }), { target: { value: 'Fazla' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'İade et' }));
+    const ask = within(await screen.findByRole('dialog', { name: 'Yönetici onayı' }));
+    expect(ask.getByText(/20,00 ₺ ve üstü onay ister/)).toBeInTheDocument();
+    expect(ask.queryByRole('button', { name: 'Uzaktan onay iste' })).toBeNull();
+    for (const k of '9753') fireEvent.click(ask.getByRole('button', { name: k }));
+    fireEvent.click(ask.getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith('/mobile-admin/payments/p1/refunds', { businessId: 'b1', amount: 2550, reason: 'Fazla', approval: { membershipId: 'm2', pin: '9753' } }));
+    expect(await screen.findByText('Kısmi iade yapıldı.')).toBeInTheDocument();
+  });
+
   it('kalem tutarı sunucuyla aynı biçimde (adet payı, kuruşa yuvarlanır)', () => {
     expect(linesAmount([{ id: 'x', name: 'X', quantity: 3, total: 1000, refundable: 3 }], { x: 1 })).toBe(333);
   });

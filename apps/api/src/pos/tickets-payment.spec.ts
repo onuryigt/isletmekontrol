@@ -35,7 +35,7 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
     $queryRaw: jest.fn().mockResolvedValue([]),
     posTerminal: { findUniqueOrThrow: async () => ({ branch: { businessId: ctx.businessId } }), findUnique: async () => ({ name: 'Kasa' }) },
     posSettings: { findUnique: async () => null },
-    posPaymentMethod: { findUnique: async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType: 'CARD', loyaltyAllowed: true }) },
+    posPaymentMethod: { findUnique: async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType: 'CARD', loyaltyAllowed: true, roleIds: [], tipMaxPercent: null }) },
     posTicket: {
       findUnique: async () => ({ ...ticket, payments: rows.slice() }),
       update: jest.fn(({ data }) => Object.assign(ticket, data)),
@@ -73,6 +73,8 @@ function setup(rows: ReturnType<typeof payment>[] = []) {
     posReason: { findMany: async () => [] },
     posOpsPolicy: { findUnique: async () => null },
     posRemotePolicy: { findUnique: async () => null },
+    // İade kuralı artık onay yetkisi olan kişi için de okunur.
+    posApprovalRule: { findMany: async () => [] },
     posTicketEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn((_event: { data: { type: string; payload: unknown } }) => ({ id: 'olay' })) },
   };
   const db = {
@@ -100,7 +102,7 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
   it('üretimde deneme yöntemini listeden çıkarır ve eski kasanın gönderdiği yöntemi de reddeder', async () => {
     jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
     const { send, tx } = setup();
-    const demo = { id: 'demo', businessId: ctx.businessId, kind: 'MOBILE', provider: 'UYGULAMA', terminalType: 'NONE', loyaltyAllowed: true, allowCloseWithoutIntegration: true };
+    const demo = { id: 'demo', businessId: ctx.businessId, kind: 'MOBILE', provider: 'UYGULAMA', terminalType: 'NONE', loyaltyAllowed: true, roleIds: [], tipMaxPercent: null, allowCloseWithoutIntegration: true };
     const terminal = { ...demo, id: 'terminal', terminalType: 'MOBILE' };
     const other = { ...demo, id: 'other', provider: 'KASA' };
     const methods = { findFirst: async () => demo, findMany: async () => [demo, terminal, other] };
@@ -128,7 +130,7 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
 
   it.each(['NONE', 'CASH'])('zorunlu cihaz onayı %s kanalıyla atlanamaz', async terminalType => {
     const { send, terminal, tx } = setup();
-    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, allowCloseWithoutIntegration: false });
+    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, roleIds: [], tipMaxPercent: null, allowCloseWithoutIntegration: false });
     await expect(send({ type: 'PAY', paymentMethodId: 'kart', mode: 'FULL', amount: 799, externalCardConfirmed: true }))
       .rejects.toMatchObject({ response: { code: 'TERMINAL_UNAVAILABLE' } });
     expect(tx.posTicketPayment.create).not.toHaveBeenCalled();
@@ -138,7 +140,7 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
   it.each(['CARD', 'NONE', 'CASH'])('bağlı cihaz yoksa kasiyer ayrı cihazdaki tahsilatı açıkça doğrular (%s)', async terminalType => {
     const { send, terminal, tx } = setup();
     Object.defineProperty(terminal, 'available', { value: terminalType !== 'CARD' });
-    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, allowCloseWithoutIntegration: true });
+    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, roleIds: [], tipMaxPercent: null, allowCloseWithoutIntegration: true });
     const pay = { type: 'PAY' as const, paymentMethodId: 'kart', mode: 'AMOUNT' as const, amount: 500 };
     await expect(send(pay)).rejects.toMatchObject({ response: { code: 'EXTERNAL_CARD_CONFIRM_REQUIRED' } });
     await expect(send({ ...pay, externalCardConfirmed: true, mode: 'FULL' })).rejects.toMatchObject({ response: { code: 'POS_CARD_AMOUNT_CHANGED' } });
@@ -161,7 +163,7 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
     const cash = { ...payment('SUCCESS', 500), id: 'nakit', name: 'Nakit', kind: 'CASH', source: 'MANUAL' };
     const { send, terminal, tx } = setup([cash]);
     Object.defineProperty(terminal, 'available', { value: false });
-    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, allowCloseWithoutIntegration: false });
+    tx.posPaymentMethod.findUnique = async () => ({ id: 'kart', businessId: ctx.businessId, kind: 'CARD', terminalType, loyaltyAllowed: true, roleIds: [], tipMaxPercent: null, allowCloseWithoutIntegration: false });
     await expect(send({ type: 'PAYMENT_EDIT', paymentId: cash.id, paymentMethodId: 'kart' }))
       .rejects.toMatchObject({ status: 409, response: { code: 'PAYMENT_EDIT_TERMINAL' } });
     expect(tx.posTicketPayment.update).not.toHaveBeenCalled();

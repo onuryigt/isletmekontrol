@@ -40,6 +40,7 @@ import { reportPeriod } from '../reports/period';
 import { businessModelOf } from '../accounts/business-model';
 import { BRANCH_ONLY, buildNetwork, EXTRA_PERMISSION, extraPermissionError, NETWORK_CATALOG, reportBranches, requireBranchModel } from './network-reports';
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
+import { classifyMenu, MENU_CLASS, MenuClass } from './menu-engineering';
 import { CostInfo, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
 import { loadCostParts } from './product-cost-data';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
@@ -133,6 +134,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q', 'cost', 'costMethod', 'costScope'] },
   { slug: 'channels', title: 'Kanal payları', group: GROUPS.records, description: 'Salon, gel-al, self servis ve paket servisin cirodaki payı; paket siparişlerde pazaryeri ile komisyonsuz kanal ayrımı, tahmini komisyon ve günlük yığılmış kanal grafiği.', filters: ['range'] },
   { slug: 'campaigns', title: 'Kampanyalar', group: GROUPS.compare, description: 'Kampanyanın kullanıldığı fiş, verdiği indirim ve kapsamındaki ürünlerin aynı uzunluktaki önceki döneme göre adet ve ciro farkı.', filters: ['range'] },
+  { slug: 'menu-engineering', title: 'Menü kârlılığı', group: GROUPS.products, description: 'Her ürün kendi kategorisinde ne kadar satıyor, adedinden ne kazandırıyor: öne çıkarılacak, fiyatı gözden geçirilecek ve menüden çıkarılabilecek ürünler.', filters: ['range', 'categories', 'group', 'channel'] },
   { slug: 'matrix', title: 'Zaman kırılımı', group: GROUPS.products, description: 'Ürün, kategori, garson, ödeme tipi ya da kanal; saat, haftanın günü, gün, hafta, ay ya da yıl sütunlarında. Yıllık görünüm beş yıla kadar geri gider.', filters: ['range', 'dim', 'bucket', 'measure', 'category', 'group', 'products', 'staffs', 'devices', 'minQty'] },
   { slug: 'category-compare', title: 'Kategori karşılaştırma', group: GROUPS.compare, description: 'İki serbest tarih aralığını kategori ya da ürün bazında yan yana koyar: adet, tutar, fark.', filters: ['range', 'range2', 'groupBy'] },
   { slug: 'day-compare', title: 'Gün karşılaştırma', group: GROUPS.compare, description: 'İki günü aynı saate kadar karşılaştırır: toplam, ödeme tipleri ve kanallar.', filters: ['day', 'day2', 'until'] },
@@ -302,7 +304,7 @@ export interface ExportScope {
 }
 
 /** Bu süzgeçle hazırlanan rapor reçete maliyeti gösterebilir mi. */
-export const costReport = (slug: string, cost: unknown): boolean => slug === 'treats' || (slug === 'sell-counts' && cost === 'yes');
+export const costReport = (slug: string, cost: unknown): boolean => slug === 'treats' || slug === 'menu-engineering' || (slug === 'sell-counts' && cost === 'yes');
 
 interface Ctx {
   slug?: DepthReport;
@@ -328,12 +330,12 @@ const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları g
 /** Bir iki yılın fişini ya da kalemini okuyan raporlar: varsayılan işlem süresi (5 sn) yoğun şubede yetmeyebilir. */
 const LONG_TIMEOUT_MS = 30_000;
 const LONG_REPORTS = new Set<string>(['treats', 'branches', 'register', 'channels', 'campaigns', 'matrix', 'covers', 'tables', 'tables-none', 'table-history',
-  'sell-counts', 'category-compare', 'staff-matrix', 'unusual-treats', 'branch-sell-counts', 'branch-vat', 'branch-count-diff', 'option-sales']);
+  'sell-counts', 'menu-engineering', 'category-compare', 'staff-matrix', 'unusual-treats', 'branch-sell-counts', 'branch-vat', 'branch-count-diff', 'option-sales']);
 const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
 
 /** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */
 const itemFiltered = (slug: string | undefined, q: DepthQueryDto) =>
-  ['items', 'sell-counts', 'category-compare', 'treats', 'staff-matrix'].includes(slug ?? '') ||
+  ['items', 'sell-counts', 'menu-engineering', 'category-compare', 'treats', 'staff-matrix'].includes(slug ?? '') ||
   (slug === 'days-side' && (q.groupBy === 'category' || q.groupBy === 'product')) ||
   (slug === 'matrix' && !!(q.dim === 'category' || q.dim === 'product' || q.category || q.product || q.products || q.categories || q.groupId));
 /** Ortak fiş süzgeçlerini okumayan raporlar. */
@@ -570,6 +572,8 @@ export class SalesDepthService {
         return this.channels(ctx);
       case 'campaigns':
         return this.campaigns(ctx);
+      case 'menu-engineering':
+        return this.menuEngineering(ctx);
       default:
         return this.network(slug, ctx);
     }
@@ -1585,6 +1589,50 @@ export class SalesDepthService {
     };
   }
 
+  /** Satış sayılarının adet ve maliyetinden: ürün kendi kategorisinde ne kadar satıyor, adedinden ne kazandırıyor. */
+  private async menuEngineering(ctx: Ctx): Promise<ReportResult> {
+    const inner: Ctx = { ...ctx, q: { ...ctx.q, groupBy: 'product', cost: 'yes', deleted: undefined, minQty: undefined } };
+    const { range, rows: sold, costInfo } = await this.sellCounts(inner);
+    // İndirme yetkisi buna bakar: dosyada maliyet varsa indirirken yeniden aranır.
+    ctx.costShown = inner.costShown;
+    // Birim iç raporda okunur; yanıtın ve dosya başlıklarının birimi de odur.
+    ctx.money = inner.money;
+    const rows = classifyMenu(sold.map((r) => {
+      const paid = num(r.quantity) - num(r.treatQty);
+      return {
+        label: String(r.label), category: String(r.category), sold: qty(paid), revenue: num(r.revenue), link: r._link, recipe: r._recipe,
+        netPrice: paid > 0 && !num(r.unknown) ? Math.round(num(r.base) / paid) : null, unitCost: r._costState === 'FULL' ? num(r.unitCost) : null,
+      };
+    })).sort((a, b) => b.revenue - a.revenue);
+    const total = rows.reduce((a, r) => a + r.revenue, 0);
+    const kinds = (Object.keys(MENU_CLASS) as MenuClass[]).map((kind) => ({ kind, list: rows.filter((r) => r.kind === kind) })).filter((k) => k.list.length);
+    const count = (kind: MenuClass) => rows.filter((r) => r.kind === kind).length;
+    const profitOf = (list: typeof rows) => (list.some((r) => r.profit !== null) ? list.reduce((a, r) => a + (r.profit ?? 0), 0) : null);
+    return {
+      range,
+      columns: [c('label', 'Ürün'), c('category', 'Kategori'), c('kind', 'Sınıf'), c('advice', 'Öneri'), c('sold', 'Satılan adet', 'number'), c('categoryShare', 'Kategorideki payı', 'percent'), c('netPrice', 'Ortalama fiyat (KDV hariç)', 'money'), c('unitCost', 'Ortalama adet maliyeti', 'money'), c('unitProfit', 'Adet başına kâr', 'money'), c('categoryProfit', 'Kategori ortalaması', 'money'), c('profit', 'Brüt kâr', 'money'), c('revenue', 'Tutar', 'money')],
+      rows: rows.map(({ link, recipe, kind, ...r }) => ({ ...r, kind: MENU_CLASS[kind].label, advice: MENU_CLASS[kind].advice, _kind: kind, _link: link, ...(recipe ? { _recipe: recipe } : {}) })),
+      totals: { sold: qty(rows.reduce((a, r) => a + r.sold, 0)), profit: profitOf(rows), revenue: total },
+      cards: [
+        { key: 'star', label: 'Çok satan, çok kazandıran', value: count('STAR'), kind: 'number' },
+        { key: 'volume', label: 'Çok satan, az kazandıran', value: count('VOLUME'), kind: 'number' },
+        { key: 'hidden', label: 'Az satan, çok kazandıran', value: count('HIDDEN'), kind: 'number' },
+        { key: 'weak', label: 'Az satan, az kazandıran', value: count('WEAK'), kind: 'number' },
+        { key: 'noCost', label: 'Maliyeti eksik', value: count('NO_COST'), kind: 'number' },
+      ],
+      sections: [{
+        title: 'Sınıflara göre',
+        columns: [c('kind', 'Sınıf'), c('products', 'Ürün çeşidi', 'number'), c('revenue', 'Tutar', 'money'), c('share', 'Pay', 'percent'), c('profit', 'Brüt kâr', 'money'), c('advice', 'Öneri')],
+        rows: kinds.map(({ kind, list }) => {
+          const revenue = list.reduce((a, r) => a + r.revenue, 0);
+          return { kind: MENU_CLASS[kind].label, products: list.length, revenue, share: pct(revenue, total), profit: profitOf(list), advice: MENU_CLASS[kind].advice };
+        }),
+      }],
+      notes: ['Ürünler kendi kategorisiyle kıyaslanır. Kategorideki eşit payın en az %70 kadarı satılan ürün çok satan, adet başına kârı kategori ortalamasına ulaşan ürün çok kazandıran sayılır.', 'İkramlar sayılmaz. Menü içinde satılan ürün menüdeki payına düşen fiyatla girer. Üçten az ürünü olan kategoride kıyas yapılmaz.'],
+      ...(costInfo ? { costInfo } : {}),
+    };
+  }
+
   // ---- S12, S22: zaman kırılımı ----
 
   /** Kırılım verilmezse aralığa göre: 92 güne kadar gün, 179 güne kadar hafta, daha uzunda ay. */
@@ -2434,7 +2482,7 @@ export class SalesDepthService {
     const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`s.discount_total > 0`, ...this.saleFilters(ctx.q)]);
     const raw = await ctx.tx.$queryRaw<Row[]>(sql`
       SELECT ${key} AS label, COUNT(*)::int AS n,
-        SUM(COALESCE((SELECT GREATEST(1, (t.discount_type IS NOT NULL)::int + (t.promo_discount>0)::int +
+        SUM(COALESCE((SELECT GREATEST(1, (t.discount_type IS NOT NULL)::int + jsonb_array_length(t.extra_discounts) + (t.promo_discount>0)::int +
           (SELECT COUNT(*) FROM pos_ticket_lines l WHERE l.ticket_id=t.id AND l.account_id=t.account_id
             AND l.removed_at IS NULL AND l.discount_type IS NOT NULL))
           FROM pos_tickets t WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id LIMIT 1),

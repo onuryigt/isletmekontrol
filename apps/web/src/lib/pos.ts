@@ -941,6 +941,7 @@ export interface Ticket {
   tipTotal?: number;
   refundedTotal?: number;
   refundableTotal?: number;
+  refundableService?: number;
   split?: TicketSplit | null;
   reopenCount?: number;
   partyId?: string | null;

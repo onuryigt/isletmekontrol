@@ -8,6 +8,7 @@ import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, ToggleButton, To
 import { useState } from 'react';
 
 import { useDs } from '../../../design/ds';
+import { t as translate } from '../../../i18n';
 import { fmtMoney } from '../../../lib/format';
 import type { Ticket, TicketLine } from '../../../lib/pos';
 import { qtyText } from '../ticketModel';
@@ -46,13 +47,18 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
   // Hesap yenilenince seçim, kalemin yeni kalanını aşamaz.
   const pickedOf = (l: TicketLine) => Math.min(qty.get(l.id) ?? 0, refundable(l));
   const share = (l: TicketLine) => refundShare(l, pickedOf(l), returned.get(l.id));
-  const partialAmount = Math.min(fullAmount, lines.reduce((a, l) => a + share(l), 0));
+  // Servis payı sunucudan gelir. Kalan bütün kalemler seçilince iade tama döner.
+  const service = lines.reduce((a, l) => a + lineSelectionAmount({ net: l.refundable?.service ?? 0, quantity: refundable(l), paid: false }, pickedOf(l)), 0);
+  const closing = !!lines.some((l) => l.refundable) && lines.every((l) => pickedOf(l) >= refundable(l));
+  const partialAmount = closing ? fullAmount : Math.min(fullAmount, lines.reduce((a, l) => a + share(l), 0) + service);
   const picked = lines.map((l) => ({ lineId: l.id, quantity: pickedOf(l) })).filter((x) => x.quantity > 0);
   const pending = (ticket.refundAttempts ?? []).filter((a) => a.status === 'PENDING');
   const failed = (ticket.refundAttempts ?? []).filter((a) => a.status === 'FAILED');
   const waiting = !!pending.length || unsettled === ticket;
   const { quote, legacy, loading, error, retry } = useRefundQuote(ticket, mode === 'FULL' ? undefined : picked, waiting, loadPreview);
   const amount = quote?.amount ?? (legacy ? (mode === 'FULL' ? fullAmount : partialAmount) : 0);
+
+  const serviceKept = mode === 'PARTIAL' && picked.length > 0 && !closing && !(quote ? quote.service : service) && (ticket.refundableService ?? ticket.serviceChargeTotal ?? 0) > 0;
 
   const preview = quote?.parts ?? (legacy ? refundPreview(ticket, amount) : null);
   const split = pointsSplit((preview ?? []).map((p) => ({ kind: p.payment.kind, amount: p.amount })));
@@ -136,6 +142,7 @@ export function RefundDialog({ loadPreview, ticket, reasons, hint, onSubmit, onC
           {manual && <Alert severity="warning">{t('Harici ödemede para aktarımını ilgili sistemden ayrıca doğrulayın.', 'For external payments, confirm the transfer in that system as well.')}</Alert>}
         </Stack>
       ) : <Alert severity="warning">{t('İade dağılımı kesinleştirilemedi. Ödeme kayıtlarını kontrol edin.', 'The refund breakdown could not be confirmed. Check the payment records.')}</Alert>)}
+      {serviceKept && <Typography variant="body2" role="status" sx={{ mb: 1 }}>{translate('Bu iadede servis ücreti geri verilmez.')}</Typography>}
       <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label="Ürünleri stoğa geri al" sx={{ minHeight: 48 }} />
     </ReasonPrompt>
   );

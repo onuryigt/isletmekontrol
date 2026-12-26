@@ -209,11 +209,15 @@ export interface Branch {
 }
 
 export interface Unit {
+  locked?: boolean;
+  archived?: boolean;
   businessId?: string | null;
   branchId?: string | null;
 }
 
 export interface Member {
+  version?: string;
+  loginType?: 'PANEL' | 'TILL';
   id: string;
   status: MembershipStatus;
   user: User;
@@ -247,6 +251,8 @@ export interface DocumentSummary {
 }
 
 export interface PersonView {
+  version?: string;
+  loginType?: Member['loginType'];
   id: string;
   status: MembershipStatus;
   state: PersonState;
@@ -3323,6 +3329,7 @@ export interface MemberProfile {
   today: string;
   timeZone: string;
   person: {
+    loginType?: Member['loginType'];
     id: string;
     fullName: string;
     email: string;
