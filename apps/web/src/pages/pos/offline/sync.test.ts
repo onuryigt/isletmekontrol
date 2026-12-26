@@ -6,7 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 
 import { createPosDb, memoryDb, type PosDb } from './idb';
 import { type NewOutboxEntry, Outbox } from './outbox';
-import { type CashDiffBody, remainingPaymentId, lineMapFor, mapAddedLines, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent, type SyncTransport } from './sync';
+import { type CashDiffBody, remainingPaymentId, lineMapFor, mapAddedLines, type OpStatus, type OpenBody, type ReplayCommandBody, type ReplayOp, type ReplayResult, SyncEngine, type SyncDeps, type SyncEvent, type SyncTransport } from './sync';
 
 const uuid = () => crypto.randomUUID();
 
@@ -273,6 +273,70 @@ describe('eşitleyici (sync)', () => {
     }
   });
 
+  const receipt = { id: 'p1', kind: 'CASH', name: 'Nakit', amount: 2000, tendered: null, change: 0, status: 'SUCCESS', offline: true, matchStatus: null };
+  const refund = { id: 'd1', amount: 2000, resolution: 'REFUNDED', reason: 'CLOSED' };
+
+  it.each<[string, Partial<OpStatus>]>([
+    ['ödeme yok', {}], ['kimlik boş', { payment: { ...receipt, id: '' } }],
+    ['tutar farklı', { payment: { ...receipt, amount: 1000 } }],
+    ['işlem farklı', { payment: receipt, clientOpId: 'other' }],
+    ['adisyon farklı', { payment: receipt, ticketId: 'other' }],
+    ['kasa farkı var', { payment: receipt, cashDiff: refund }],
+    ...['PENDING', 'PENDING_DEVICE_VOID', 'FAILED', 'VOIDED'].map((status): [string, Partial<OpStatus>] => [status, { payment: { ...receipt, status } }]),
+  ])('işlenmiş yanıtı tek başına ödemeyi kapatmaz ve ikinci iade engellenir (%s)', async (_, patch) => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const e = await s.outbox.add(s.base({
+      ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', message: 'Kalan değişti', status: 409, options: ['pay_part_refunded'], at: new Date().toISOString(),
+        pay: { amount: 2000, remaining: 1500, expectedRemaining: 2000, closed: false } },
+    }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn(async () => { throw new ApiError(409, 'İşlenmiş', 'POS_OP_APPLIED'); });
+    transport.cashDiff = diff;
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id), ...patch });
+    await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+    await expect(s.engine.resolve(e.seq, 'pay_part_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    expect(s.outbox.find(e.seq)?.conflict?.options).toEqual(['verify_payment']);
+    expect(diff).toHaveBeenCalledTimes(1);
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id), payment: receipt });
+    await s.engine.resolve(e.seq, 'verify_payment');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(diff).toHaveBeenCalledTimes(1);
+  });
+
+  it('iade edilmiş fark yalnız aynı işlem ve tutarla kapanır, eski seçenek tekrar para hareketi yaratmaz', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    const e = await s.outbox.add(s.base({
+      ticketId: id, state: 'conflict',
+      cmd: { type: 'PAY', paymentMethodId: 'cash', mode: 'AMOUNT', amount: 2000, expectedRemaining: 2000 },
+      conflict: { kind: 'payment', code: 'POS_PAYMENT_HELD_RESOLVED', message: 'Önceki karar', status: 409,
+        options: ['pay_diff_refunded'], at: new Date().toISOString() },
+    }));
+    const transport: SyncTransport = s.srv.transport;
+    const diff = vi.fn(async () => { throw new Error('İkinci iade'); });
+    transport.cashDiff = diff;
+    await expect(s.engine.resolve(e.seq, 'pay_diff_refunded')).rejects.toMatchObject({ code: 'POS_PAYMENT_CHANGED' });
+    for (const cashDiff of [{ ...refund, amount: 500 }, { ...refund, resolution: 'KEPT' }, { ...refund, id: '' }]) {
+      transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff });
+      await expect(s.engine.resolve(e.seq, 'verify_payment')).rejects.toMatchObject({ code: 'POS_PAYMENT_UNVERIFIED' });
+      expect(s.outbox.size).toBe(1);
+    }
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: false, cashDiff: refund, abandoned: { at: '2026-12-01', byName: 'Ali' } });
+    await s.engine.resolve(e.seq, 'verify_payment');
+    s.engine.stop();
+    expect(s.outbox.size).toBe(0);
+    expect(s.events).toContainEqual(expect.objectContaining({ type: 'paymentVerified', outcome: 'refunded' }));
+    expect(diff).not.toHaveBeenCalled();
+  });
+
   it('fazla tahsilat çözülürken ödemenin önceden işlendiği doğrulanırsa iade kaydı gösterilmez', async () => {
     const s = setup();
     const { id } = await s.openOffline([]);
@@ -288,7 +352,7 @@ describe('eşitleyici (sync)', () => {
     }));
     const transport: SyncTransport = s.srv.transport;
     transport.cashDiff = async () => { throw new ApiError(409, 'İşlenmiş', 'POS_OP_APPLIED'); };
-    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id) });
+    transport.opStatus = async clientOpId => ({ clientOpId, applied: true, ticket: s.srv.tickets.get(id), payment: receipt });
     await s.engine.resolve(e.seq, 'pay_part_refunded');
     await s.engine.drain();
     s.engine.stop();

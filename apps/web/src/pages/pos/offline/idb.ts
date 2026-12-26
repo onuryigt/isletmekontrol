@@ -36,6 +36,8 @@ export interface PosDb {
   /** Kendiliğinden artan depolarda (`outbox`, `synclog`) anahtar kayıttadır; diğerlerinde `key` verilir. */
   put<T>(store: StoreName, value: T, key?: IDBValidKey, check?: (rows: T[]) => void): Promise<IDBValidKey>;
   delete(store: StoreName, key: IDBValidKey | IDBValidKey[]): Promise<void>;
+  /** Okuma ve koşullu silme aynı işlemde yapılır. */
+  deleteIf<T>(store: StoreName, key: IDBValidKey, matches: (current: T) => boolean): Promise<boolean>;
   /**
    * Kendiliğinden artan depoda kaydı yalnız hâlâ duruyorsa yazar (aynı işlemde
    * denetlenir): başka sekme silmişse silinmiş kayıt geri gelmez. Yazıldıysa true.
@@ -97,6 +99,9 @@ export function memoryDb(): PosDb {
     },
     async delete(s: StoreName, key: IDBValidKey | IDBValidKey[]) {
       for (const k of Array.isArray(key) ? key : [key]) m(s).delete(k);
+    },
+    async deleteIf<T>(s: StoreName, key: IDBValidKey, matches: (current: T) => boolean) {
+      return m(s).has(key) && matches(m(s).get(key) as T) && m(s).delete(key);
     },
     async putIfExists<T>(s: StoreName, value: T, matches?: (current: T) => boolean) {
       const k = (value as Record<string, unknown>)[AUTO_KEY[s]!] as IDBValidKey;
@@ -267,6 +272,21 @@ export function createPosDb(factory?: IDBFactory | null, name = POS_DB_NAME): Po
       const tx = transaction(s, 'readwrite');
       for (const k of keys) tx.objectStore(s).delete(k);
       await txDone(tx);
+    },
+    async deleteIf<T>(s: StoreName, key: IDBValidKey, matches: (current: T) => boolean) {
+      await ready;
+      if (fallback) return fallback.deleteIf(s, key, matches);
+      const tx = transaction(s, 'readwrite');
+      const st = tx.objectStore(s);
+      const r = st.get(key);
+      let removed = false;
+      r.onsuccess = () => {
+        if (r.result === undefined || !matches(r.result as T)) return;
+        st.delete(key);
+        removed = true;
+      };
+      await txDone(tx);
+      return removed;
     },
     async putIfExists<T>(s: StoreName, value: T, matches?: (current: T) => boolean) {
       await ready;
